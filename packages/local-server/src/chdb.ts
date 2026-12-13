@@ -11,7 +11,16 @@
 // struct, so there is no struct-offset fragility across libchdb versions.
 
 import { CString, dlopen, FFIType, type Pointer, ptr, read, toArrayBuffer } from "bun:ffi"
-import { Effect, Option, Result, Schema, type Scope, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Effect,
+	Option,
+	Result,
+	Schema,
+	type Scope,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { existsSync } from "node:fs"
 import { lstatSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -296,7 +305,7 @@ export const applyRawTelemetryRetentionFloor = (db: Pick<Chdb, "query" | "exec">
  * still reports 262144), while the session `SET` — the same path
  * `session_timezone` uses — does, and holds for the connection's lifetime.
  */
-export const MAX_QUERY_SIZE_BYTES = 64 * 1024 * 1024
+export const MAX_QUERY_SIZE_BYTES = Num.multiply(Num.multiply(64, 1024), 1024)
 
 /**
  * MergeTree defaults for every config Maple generates. chDB keeps no outdated
@@ -557,7 +566,7 @@ export class Chdb {
 	// result limit, a timeout, `throwIf`) to the NEXT query's result. Consume it
 	// here so it never reaches another caller.
 	#drainPartialOutput(): void {
-		for (let attempt = 0; attempt < 3; attempt++) {
+		for (let attempt = 0; attempt < 3; attempt = Num.increment(attempt)) {
 			const res = this.#sym.chdb_query(this.#conn, ptr(DRAIN_SQL), ptr(DRAIN_FORMAT))
 			if (isNullPointer(res)) return
 			const errPtr = this.#sym.chdb_result_error(res)

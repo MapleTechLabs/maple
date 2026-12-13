@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, String as Str } from "effect"
 import { SpanId, TraceId } from "@maple/domain"
 import type { SpanNode } from "@maple/ui/lib/types"
 
@@ -24,7 +24,7 @@ function node(
 		serviceName: "api",
 		spanKind: "Internal",
 		durationMs: 10,
-		startTime: new Date(T0 + offsetMs).toISOString(),
+		startTime: DateTime.formatIso(DateTime.makeUnsafe(T0 + offsetMs)),
 		statusCode: "Ok",
 		statusMessage: "",
 		spanAttributes: {},

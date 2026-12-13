@@ -1,7 +1,7 @@
 // `maple promql` in table mode: one row per series with its last value, min/avg/max and a
 // sparkline of the listed points. JSON mode prints `query_promql`'s output unchanged.
 
-import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 import type { PromqlSampleValue } from "@maple/domain/mcp-outputs"
 import type { PromqlOutput } from "../core/promql"
 import { formatDecimal, renderFields, renderTable, type View } from "./output"
@@ -38,33 +38,48 @@ export const formatLabels = (labels: Readonly<Record<string, string>>): string =
  */
 export const sparkline = (values: ReadonlyArray<Sample>, width = SPARK_WIDTH): string => {
 	const finite = (v: Sample): v is number => typeof v === "number"
-	const columns = Math.min(width, values.length)
+	const columns = Num.ReducerMin.combine(width, values.length)
 	if (columns === 0) return ""
 	const buckets = Arr.makeBy(columns, (i) => {
 		const slice = Arr.filter(
 			values.slice(
-				Math.floor((i * values.length) / columns),
-				Math.floor(((i + 1) * values.length) / columns),
+				Math.floor(Num.divideUnsafe(Num.multiply(i, values.length), columns)),
+				Math.floor(Num.divideUnsafe(Num.multiply(Num.increment(i), values.length), columns)),
 			),
 			finite,
 		)
-		return slice.length === 0 ? undefined : Arr.reduce(slice, 0, (a, b) => a + b) / slice.length
+		return slice.length === 0
+			? undefined
+			: Num.divideUnsafe(
+					Arr.reduce(slice, 0, (a, b) => Num.sum(a, b)),
+					slice.length,
+				)
 	})
 	const present = Arr.filter(buckets, (v): v is number => v !== undefined)
 	if (present.length === 0) return Str.repeat(columns)(" ")
-	const min = Math.min(...present)
-	const span = Math.max(...present) - min
+	const min = Num.ReducerMin.combineAll(present)
+	const span = Num.subtract(Num.ReducerMax.combineAll(present), min)
 	return Arr.join(
 		Arr.map(buckets, (v) =>
 			v === undefined
 				? " "
-				: (SPARK[span === 0 ? 3 : Math.round(((v - min) / span) * (SPARK.length - 1))] ?? " "),
+				: (SPARK[
+						span === 0
+							? 3
+							: Num.round(
+									Num.multiply(
+										Num.divideUnsafe(Num.subtract(v, min), span),
+										Num.decrement(SPARK.length),
+									),
+									0,
+								)
+					] ?? " "),
 		),
 		"",
 	)
 }
 
-const last = (series: Series): Sample | undefined => series.points[series.points.length - 1]?.v
+const last = (series: Series): Sample | undefined => series.points[Num.decrement(series.points.length)]?.v
 
 /** The labels every series carries with the same value, when there is more than one series. */
 export const commonLabels = (series: ReadonlyArray<Series>): Readonly<Record<string, string>> => {
@@ -112,7 +127,7 @@ export const promqlNotes = (d: PromqlOutput): ReadonlyArray<string> => [
 		: []),
 	...(Arr.some(d.series, (s) => s.totalPoints > s.points.length)
 		? [
-				`trend shows the last ${Math.max(...Arr.map(d.series, (s) => s.points.length))} points of each series`,
+				`trend shows the last ${Num.ReducerMax.combineAll(Arr.map(d.series, (s) => s.points.length))} points of each series`,
 			]
 		: []),
 ]

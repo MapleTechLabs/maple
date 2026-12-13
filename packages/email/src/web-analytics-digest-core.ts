@@ -3,6 +3,7 @@
  * and the headline/subject derivation. Kept apart from the renderer so the
  * backend can build subjects and content checks without the compiled markup.
  */
+import * as Num from "effect/Number"
 import type { EmailBrand } from "./brand"
 import { deltaArrow, fmtDeltaAbs, fmtNum, type Delta } from "./weekly-digest-core"
 
@@ -115,18 +116,18 @@ export interface WebAnalyticsDigestProps {
 }
 
 export function fmtDuration(ms: number): string {
-	const totalSeconds = Math.round(ms / 1000)
+	const totalSeconds = Num.round(Num.divideUnsafe(ms, 1000), 0)
 	if (totalSeconds < 60) return `${totalSeconds}s`
-	const minutes = Math.floor(totalSeconds / 60)
-	const seconds = totalSeconds % 60
+	const minutes = Math.floor(Num.divideUnsafe(totalSeconds, 60))
+	const seconds = Num.remainder(totalSeconds, 60)
 	if (minutes < 60) return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`
-	return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+	return `${Math.floor(Num.divideUnsafe(minutes, 60))}h ${Num.remainder(minutes, 60)}m`
 }
 
 export function fmtShare(share: number): string {
-	const pct = share * 100
+	const pct = Num.multiply(share, 100)
 	if (pct > 0 && pct < 1) return "<1%"
-	return `${Math.round(pct)}%`
+	return `${Num.round(pct, 0)}%`
 }
 
 /** "up 18.2%", "down 4.0%", or null when there is nothing honest to say. */

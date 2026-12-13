@@ -15,7 +15,7 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Clock, Duration, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Clock, Duration, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -205,7 +205,7 @@ const silenceCheckout = (orgId: OrgId, userId: UserId, minutes = 60) =>
 			new AlertSilenceCreateRequest({
 				reason: "checkout deploy",
 				matchers: { services: ["checkout"] },
-				endsAt: decodeIso(new Date(nowMs + minutes * 60_000).toISOString()),
+				endsAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(nowMs + minutes * 60_000))),
 			}),
 		)
 		return { end: silences.end(orgId, userId, adminGrants, silence.id) }

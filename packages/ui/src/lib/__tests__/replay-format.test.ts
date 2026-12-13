@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime"
 import { describe, expect, it } from "vitest"
 
 import { formatClock, formatSessionDuration, isSessionLive, sessionDurationMs } from "../replay-format"
@@ -30,7 +31,7 @@ describe("formatSessionDuration", () => {
 // actually live. Recency is the half that makes the answer true.
 
 const NOW = Date.parse("2026-09-09T12:00:00Z")
-const at = (isoMinutesAgo: number) => new Date(NOW - isoMinutesAgo * 60_000).toISOString()
+const at = (isoMinutesAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - isoMinutesAgo * 60_000))
 
 describe("isSessionLive", () => {
 	it("is live while the heartbeat is inside the window", () => {

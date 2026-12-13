@@ -9,7 +9,7 @@
  */
 import type { ChatConversationKey } from "@maple/primitives"
 import type { Duration } from "effect"
-import { Context, Effect, Schema } from "effect"
+import { Number as Num, Context, Effect, Schema } from "effect"
 import { ChatConnectorId } from "./connector"
 import type { ConnectorConfig, ConnectorConfigKey, InboundAction, InboundMessage } from "./ingress"
 import type { ChatBlock } from "./render/blocks"
@@ -345,7 +345,7 @@ export const withRateLimitRetry = <A, E, L, R, R2>(
 			Effect.catchIf<E, E & L, A, Failure, R | R2>(isRateLimited, (limited) =>
 				count >= MAX_RATE_LIMIT_ATTEMPTS || GIVES_UP_AT_ONCE.has(options.operation)
 					? Effect.fail(options.gaveUp({ status: 429, reason: "rate_limited" }))
-					: Effect.andThen(options.pause(limited), tryOnce(count + 1)),
+					: Effect.andThen(options.pause(limited), tryOnce(Num.increment(count))),
 			),
 		)
 	return tryOnce(1)

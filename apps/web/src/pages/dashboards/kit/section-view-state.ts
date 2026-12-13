@@ -1,5 +1,5 @@
 import type { DashboardSection, SectionMembership } from "@maple/widgets/dashboard"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 // Per-viewer section view state, encoded in the URL.
 //
@@ -63,7 +63,7 @@ export function parseActiveTabs(value: string | undefined): ReadonlyMap<string, 
 		if (Option.isNone(found)) continue
 		const separator = found.value
 		const sectionId = Str.trim(Str.slice(0, separator)(entry))
-		const tabId = Str.trim(Str.slice(separator + 1)(entry))
+		const tabId = Str.trim(Str.slice(Num.increment(separator))(entry))
 		if (sectionId.length === 0 || tabId.length === 0) continue
 		pairs.set(sectionId, tabId)
 	}

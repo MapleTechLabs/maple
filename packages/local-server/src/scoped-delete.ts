@@ -2,7 +2,16 @@
 // telemetry (optionally one deployment.environment and/or everything before an
 // hour) leaves the raw tables and every table derived from them. See docs/local-mode.md.
 
-import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { existsSync } from "node:fs"
 import type { Chdb } from "./chdb"
 import { decodeJsonEachRow, decodeRowCounts } from "./chdb-rows"
@@ -18,7 +27,7 @@ import { serviceMapRollupInserts } from "./service-map-rollup"
 import { dataDirSidecarPath } from "./store-version"
 
 const HOUR_MS = 3_600_000
-const DAY_MS = 24 * HOUR_MS
+const DAY_MS = Num.multiply(24, HOUR_MS)
 
 type Db = Pick<Chdb, "query" | "exec">
 
@@ -226,7 +235,8 @@ const requestedDimensions = (request: ScopedDeleteRequest): ReadonlyArray<Dimens
 	Arr.filter(DIMENSIONS, (dimension) => request[dimension] !== undefined)
 
 /** Bucketed rollups cannot split an hour, so every table uses the same hour cutoff. */
-export const floorToHour = (ms: number): number => Math.floor(ms / HOUR_MS) * HOUR_MS
+export const floorToHour = (ms: number): number =>
+	Num.multiply(Math.floor(Num.divideUnsafe(ms, HOUR_MS)), HOUR_MS)
 
 const sqlString = (value: string): string => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
 
@@ -260,7 +270,7 @@ const filterPredicate = (entry: ScopedPlan, request: ScopedDeleteRequest): strin
 	if (!Arr.every(dims, (dimension) => declares(entry, dimension))) return null
 	const parts = scopePredicates(entry, request, dims)
 	if (request.beforeMs !== undefined)
-		parts.push(`${entry.time} < toDateTime(${Math.floor(request.beforeMs / 1000)})`)
+		parts.push(`${entry.time} < toDateTime(${Math.floor(Num.divideUnsafe(request.beforeMs, 1000))})`)
 	if (entry.keep !== undefined) parts.push(`NOT (${entry.keep})`)
 	return Arr.join(parts, " AND ")
 }
@@ -632,7 +642,7 @@ const affectedHours = (
 			const sealed = new Set(sealedHours)
 			for (const hour of hours) if (!sealed.has(hour)) hours.delete(hour)
 		}
-		return [...hours].sort((a, b) => a - b)
+		return [...hours].sort((a, b) => Num.subtract(a, b))
 	})
 
 /**
@@ -663,7 +673,9 @@ const recomputable = (
 	for (const hour of hours) {
 		const covered = Arr.every(
 			ttls,
-			(days) => days === null || hour * 1000 + days * DAY_MS > nowMs + DAY_MS,
+			(days) =>
+				days === null ||
+				Num.sum(Num.multiply(hour, 1000), Num.multiply(days, DAY_MS)) > Num.sum(nowMs, DAY_MS),
 		)
 		;(covered ? kept : skipped).push(hour)
 	}
@@ -708,7 +720,7 @@ const recomputeViaViews = (
 		// One UTC day per INSERT keeps each recompute's GROUP BY bounded.
 		const days = new Map<number, number[]>()
 		for (const hour of hours) {
-			const day = Math.floor(hour / 86_400)
+			const day = Math.floor(Num.divideUnsafe(hour, 86_400))
 			days.set(day, [...(days.get(day) ?? []), hour])
 		}
 		yield* Effect.forEach(
@@ -778,7 +790,7 @@ const recomputeServiceMap = (
 	Effect.gen(function* () {
 		const hours = [
 			...new Set(Arr.flatMap(rebuilds, (rebuild) => hoursByTable[rebuild.table] ?? [])),
-		].sort((a, b) => a - b)
+		].sort((a, b) => Num.subtract(a, b))
 		if (hours.length === 0) return
 		yield* Effect.forEach(rebuilds, (rebuild) => clearHours(db, rebuild, request, hours), {
 			discard: true,
@@ -786,7 +798,7 @@ const recomputeServiceMap = (
 		yield* Effect.forEach(
 			hours,
 			(hour) =>
-				serviceMapRollupInserts(hour * 1000).pipe(
+				serviceMapRollupInserts(Num.multiply(hour, 1000)).pipe(
 					Effect.mapError(
 						(cause) =>
 							new ScopedDeleteError({ message: `service map rollup: ${cause.message}`, cause }),
@@ -948,7 +960,7 @@ export const resumePendingDelete = (db: Db, manifest: LocalSchemaManifest, dataD
 		for (const table of new Set([...Rec.keys(pending.value.rebuildHours), ...Rec.keys(current.kept)]))
 			rebuildHours[table] = [
 				...new Set([...(pending.value.rebuildHours[table] ?? []), ...(current.kept[table] ?? [])]),
-			].sort((a, b) => a - b)
+			].sort((a, b) => Num.subtract(a, b))
 		yield* applyPending(db, manifest, dataDir, { ...pending.value, rebuildHours })
 		return Option.some(pending.value.request)
 	})
@@ -1013,7 +1025,9 @@ export const runScopedDelete = (
 		const report: ScopedDeleteReport = {
 			request,
 			dryRun: options.dryRun,
-			deletedRows: Arr.reduce(tables, 0, (sum, t) => sum + (t.strategy === "filter" ? t.rows : 0)),
+			deletedRows: Arr.reduce(tables, 0, (sum, t) =>
+				Num.sum(sum, t.strategy === "filter" ? t.rows : 0),
+			),
 			tables,
 		}
 		if (options.dryRun) return report

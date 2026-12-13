@@ -1,5 +1,5 @@
 import { Gen, Oracle } from "@maple/oracle"
-import { Arbitrary, Array as Arr, Effect, Exit, Function, type Tracer } from "effect"
+import { Array as Arr, Effect, Exit, Function, type Tracer } from "effect"
 import { makeSpanBuffer } from "./flushable-tracer.js"
 
 const actions = ["start", "end", "disable", "enable", "drain", "fail", "seal"] as const
@@ -101,7 +101,7 @@ Oracle.test(
 			"PrivacyOptions.requireConsent, SpanBuffer.restore and seal, Effect SDK README on failed flushes",
 		limits: "Successful spans, LIFO ends, only the most recent drain may fail, below capacity.",
 		histories: {
-			arbitrary: Arbitrary.array(Gen.pick(actions), { maxLength: 40 }),
+			arbitrary: Gen.array(Gen.pick(actions), { maxLength: 40 }),
 			constructed: [
 				{ name: "late grant", history: ["disable", "start", "enable", "end", "start", "end"] },
 				{ name: "withdrawal", history: ["start", "disable", "enable", "end"] },

@@ -1,7 +1,16 @@
 // BOUNDARY-FILE: Direct route payloads vary by caller and are normalized only for cache identity.
 import type { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { canonicalJSON, normalizeCacheSetArrays } from "@maple/query-client"
-import { Array as Arr, Match, Option, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Array as Arr,
+	Match,
+	Option,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { parseWarehouseDateTime } from "../datetime"
 import { resolveDirectRouteCachePolicy, type DirectRouteCachePolicyInput } from "./cache-policy"
 
@@ -25,8 +34,11 @@ export function snapToWindow(dateStr: string, windowSeconds: number): string {
 	// and cross-hour boundaries cleanly for windows up to 1h.
 	const ms = parseWarehouseDateTime(dateStr)
 	if (Number.isNaN(ms)) return dateStr
-	const snappedMs = Math.floor(ms / (windowSeconds * 1000)) * (windowSeconds * 1000)
-	const iso = new Date(snappedMs).toISOString()
+	const snappedMs = Num.multiply(
+		Math.floor(Num.divideUnsafe(ms, Num.multiply(windowSeconds, 1000))),
+		Num.multiply(windowSeconds, 1000),
+	)
+	const iso = DateTime.formatIso(DateTime.makeUnsafe(snappedMs))
 	return `${Str.slice(0, 10)(iso)} ${Str.slice(11, 19)(iso)}`
 }
 
@@ -62,8 +74,8 @@ export const cacheTtlForQueryKind = snapWindowForQueryKind
 // the requested range. Two disjoint ranges could then have identical keys.
 function rangeSnapSeconds(startTime: unknown, endTime: unknown, seconds: number): number {
 	if (seconds === 0 || typeof startTime !== "string" || typeof endTime !== "string") return seconds
-	const width = parseWarehouseDateTime(endTime) - parseWarehouseDateTime(startTime)
-	return width > seconds * 1000 ? seconds : 0
+	const width = Num.subtract(parseWarehouseDateTime(endTime), parseWarehouseDateTime(startTime))
+	return width > Num.multiply(seconds, 1000) ? seconds : 0
 }
 
 // Even aligned exact bounds must key apart from a formerly snapped answer.

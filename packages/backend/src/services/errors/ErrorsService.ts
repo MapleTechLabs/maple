@@ -18,7 +18,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues } from "@maple/db/tables"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Clock, Context, Effect, Layer } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer } from "effect"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
@@ -36,7 +36,7 @@ import { ErrorIssueNotifications } from "./error-issue-notifications"
 
 export { CANDIDATE_RETENTION_MS, NOTIFICATION_DELIVERY_PRUNE_BATCH } from "./error-org-evaluation"
 
-const DEFAULT_LEASE_DURATION_MS = 30 * 60_000
+const DEFAULT_LEASE_DURATION_MS = Num.multiply(30, 60_000)
 export interface ErrorsServiceApi {
 	readonly transitionIssue: (
 		orgId: OrgId,
@@ -258,7 +258,7 @@ const make: Effect.Effect<
 		// Only while the issue is still in this state, so a move that loses its race takes no lease.
 		opts?: { readonly whileState?: WorkflowState },
 	) {
-		const leaseExpiresAt = timestamp + leaseMs
+		const leaseExpiresAt = Num.sum(timestamp, leaseMs)
 		const claimed = yield* dbExecute((db) =>
 			db.run(
 				PG.update(ErrorIssues)

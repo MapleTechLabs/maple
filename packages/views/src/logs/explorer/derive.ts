@@ -2,7 +2,7 @@ import { formatWarehouseDateTime } from "@maple/query-client"
 import { inferBucketSeconds } from "@maple/ui/lib/format"
 import { SEVERITY_ORDER } from "@maple/ui/lib/severity"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import type { LogVolumeBucket } from "../log-source"
 
 export const PAGE_SIZE = 100
@@ -26,10 +26,10 @@ export const brushRange = (
 	const leftMs = toEpochMs(left)
 	const rightMs = toEpochMs(right)
 	if (Number.isNaN(leftMs) || Number.isNaN(rightMs) || leftMs === rightMs) return undefined
-	const bucketMs = (inferBucketSeconds(buckets) ?? 300) * 1000
+	const bucketMs = Num.multiply(inferBucketSeconds(buckets) ?? 300, 1000)
 	return {
-		startTime: formatWarehouseDateTime(Math.min(leftMs, rightMs)),
-		endTime: formatWarehouseDateTime(Math.max(leftMs, rightMs) + bucketMs),
+		startTime: formatWarehouseDateTime(Num.ReducerMin.combine(leftMs, rightMs)),
+		endTime: formatWarehouseDateTime(Num.sum(Num.ReducerMax.combine(leftMs, rightMs), bucketMs)),
 	}
 }
 
@@ -41,4 +41,9 @@ export const volumeSeriesKeys = (buckets: ReadonlyArray<LogVolumeBucket>): Reado
 }
 
 export const volumeTotal = (buckets: ReadonlyArray<LogVolumeBucket>): number =>
-	Arr.reduce(buckets, 0, (sum, bucket) => sum + Arr.reduce(Rec.values(bucket.counts), 0, (s, v) => s + v))
+	Arr.reduce(buckets, 0, (sum, bucket) =>
+		Num.sum(
+			sum,
+			Arr.reduce(Rec.values(bucket.counts), 0, (s, v) => Num.sum(s, v)),
+		),
+	)

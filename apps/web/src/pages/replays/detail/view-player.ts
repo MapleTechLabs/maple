@@ -21,7 +21,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { docsUrl } from "../../../kit/docs"
 import {
 	COMPLETE_ATTRIBUTE,
@@ -72,8 +72,20 @@ const IDLE_HATCH = "repeating-linear-gradient(45deg, transparent 0 2px, rgba(0,0
 
 /** `[left, width]` in percent of `totalMs` for the span `[fromMs, untilMs]`, clamped to the track. */
 const spanPct = (fromMs: number, untilMs: number, totalMs: number): readonly [number, number] => {
-	const leftPct = Math.max(0, Math.min(100, (fromMs / totalMs) * 100))
-	return [leftPct, Math.max(0, Math.min(100 - leftPct, ((untilMs - fromMs) / totalMs) * 100))]
+	const leftPct = Num.ReducerMax.combine(
+		0,
+		Num.ReducerMin.combine(100, Num.multiply(Num.divideUnsafe(fromMs, totalMs), 100)),
+	)
+	return [
+		leftPct,
+		Num.ReducerMax.combine(
+			0,
+			Num.ReducerMin.combine(
+				Num.subtract(100, leftPct),
+				Num.multiply(Num.divideUnsafe(Num.subtract(untilMs, fromMs), totalMs), 100),
+			),
+		),
+	]
 }
 
 const idleBandsView = (h: H, intervals: ReadonlyArray<Interval>, totalMs: number) =>
@@ -115,7 +127,7 @@ const markersView = (h: H, markers: ReadonlyArray<Marker>, totalMs: number) =>
 						.attr(
 							"style",
 							styleText({
-								left: `${Math.min(100, Math.max(0, (marker.ms / totalMs) * 100))}%`,
+								left: `${Num.ReducerMin.combine(100, Num.ReducerMax.combine(0, Num.multiply(Num.divideUnsafe(marker.ms, totalMs), 100)))}%`,
 							}),
 						),
 				),
@@ -140,7 +152,7 @@ export const bufferedTrack = (h: H, model: Model) =>
 	bufferedView(
 		h,
 		model.loader.seedCount === 0 ? 0 : loadedFromMs(model),
-		model.loader.seedCount === 0 ? 0 : Math.min(loadedUntilMs(model), model.player.totalMs),
+		model.loader.seedCount === 0 ? 0 : Num.ReducerMin.combine(loadedUntilMs(model), model.player.totalMs),
 		model.player.totalMs,
 	)
 
@@ -399,8 +411,8 @@ export const scrubSurface = (h: H, model: Model, surface: "transport" | "timelin
 			role: "slider",
 			"aria-label": surface === "transport" ? "Seek" : "Seek on timeline",
 			"aria-valuemin": "0",
-			"aria-valuemax": String(Math.round(totalMs)),
-			"aria-valuenow": String(Math.round(currentMs)),
+			"aria-valuemax": String(Num.round(totalMs, 0)),
+			"aria-valuenow": String(Num.round(currentMs, 0)),
 			"aria-valuetext": `${formatClock(currentMs)} of ${formatClock(totalMs)}`,
 			"aria-keyshortcuts": "ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End",
 			"aria-disabled": disabled ? "true" : "false",
@@ -431,7 +443,13 @@ export const scrubHandle = (h: H, pct: number, timeline: boolean) => [
 
 const scrubber = (h: H, model: Model) => {
 	const playhead = playheadOf(model)
-	const pct = playhead.totalMs > 0 ? Math.min(100, (playhead.currentMs / playhead.totalMs) * 100) : 0
+	const pct =
+		playhead.totalMs > 0
+			? Num.ReducerMin.combine(
+					100,
+					Num.multiply(Num.divideUnsafe(playhead.currentMs, playhead.totalMs), 100),
+				)
+			: 0
 	return scrubSurface(h, model, "transport").children(
 		h.div
 			.class("absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-muted")

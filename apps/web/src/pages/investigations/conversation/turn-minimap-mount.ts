@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Mount } from "effect/ui"
-import { Effect, Queue, Schema, Stream, Array as Arr } from "effect"
+import { Number as Num, Effect, Queue, Schema, Stream, Array as Arr } from "effect"
 
 // The rail's DOM side: its width, which rows intersect the viewport, the pointer and keyboard
 // preview, and the jump itself (smooth, row at the top).
@@ -13,14 +13,23 @@ const indexFromPointer = (rail: Element, clientY: number, count: number): number
 	const rect = rail.getBoundingClientRect()
 	if (count <= 0 || rect.height <= 0) return null
 	if (count === 1) return 0
-	const progress = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
-	return Math.max(0, Math.min(count - 1, Math.round(progress * (count - 1))))
+	const progress = Num.ReducerMax.combine(
+		0,
+		Num.ReducerMin.combine(1, Num.divideUnsafe(Num.subtract(clientY, rect.top), rect.height)),
+	)
+	return Num.ReducerMax.combine(
+		0,
+		Num.ReducerMin.combine(
+			Num.decrement(count),
+			Num.round(Num.multiply(progress, Num.decrement(count)), 0),
+		),
+	)
 }
 
 const scrollToRow = (viewport: Element | null, id: string): void => {
 	const row = viewport?.querySelector(`[data-message-id="${CSS.escape(id)}"]`)
 	if (viewport instanceof HTMLElement && row instanceof HTMLElement)
-		viewport.scrollTo({ top: row.offsetTop - viewport.offsetTop, behavior: "smooth" })
+		viewport.scrollTo({ top: Num.subtract(row.offsetTop, viewport.offsetTop), behavior: "smooth" })
 }
 
 /** What the rail reports: its width, the rows in view, the turn the pointer or keys preview. */
@@ -86,11 +95,11 @@ export const attachMinimap = (element: Element, emit: (event: MinimapEvent) => v
 	}
 	const onKey = (event: Event) => {
 		if (!(event instanceof KeyboardEvent) || event.target !== rail()) return
-		const last = count() - 1
+		const last = Num.decrement(count())
 		const from = active ?? Number(rail()?.getAttribute("data-turn-current") ?? "0")
 		const next = new Map([
-			["ArrowDown", Math.min(last, from + 1)],
-			["ArrowUp", Math.max(0, from - 1)],
+			["ArrowDown", Num.ReducerMin.combine(last, Num.increment(from))],
+			["ArrowUp", Num.ReducerMax.combine(0, Num.decrement(from))],
 			["Home", 0],
 			["End", last],
 		]).get(event.key)

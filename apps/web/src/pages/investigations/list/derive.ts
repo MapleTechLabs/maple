@@ -7,7 +7,7 @@ import {
 	sortInvestigations,
 	type InvestigationKindKey,
 } from "@maple/web-data/investigations/display"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { InvestigationsSearch } from "../../../route/search"
 import type { InvestigationPage } from "../../../queries/investigations"
 
@@ -44,12 +44,12 @@ export const visibleOf = (search: Search, all: ReadonlyArray<V2Investigation>) =
 	return sortInvestigations(filtered, search.sort ?? "updated", search.dir ?? "desc")
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** The triage strip's numbers, from the fetched pages. */
 export const triageStatsOf = (all: ReadonlyArray<V2Investigation>, nowMs: number) => {
 	const review = Arr.filter(all, (entry) => entry.status === "diagnosed")
-	const cutoff = nowMs - DAY_MS
+	const cutoff = Num.subtract(nowMs, DAY_MS)
 	return {
 		running: Arr.filter(all, (entry) => entry.status === "investigating").length,
 		review: review.length,

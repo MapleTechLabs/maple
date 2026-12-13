@@ -15,7 +15,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec } from "effect"
 import { ChartCard } from "../../../kit/ChartCard"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 import {
@@ -68,7 +68,7 @@ export const previousOf = (v: CostView, totals: CostTotalsResponse): PreviousPer
 const Figures = (h: H, totals: CostTotalsResponse, previous: PreviousPeriod) => {
 	const previousSynced = previous === "synced"
 	const currency = totals.currency
-	const change = totals.cost - totals.previousCost
+	const change = Num.subtract(totals.cost, totals.previousCost)
 	const lines = notes(totals)
 	return VStack(h, { gap: "2" }).children(
 		StatRail(h, { columns: 3 }).children(
@@ -101,7 +101,10 @@ const Figures = (h: H, totals: CostTotalsResponse, previous: PreviousPeriod) => 
 			}),
 			StatRailItem(h, {
 				eyebrow: "Average per day",
-				value: formatMoney(totals.days > 0 ? totals.cost / totals.days : 0, currency),
+				value: formatMoney(
+					totals.days > 0 ? Num.divideUnsafe(totals.cost, totals.days) : 0,
+					currency,
+				),
 				subline: "Per UTC day",
 				compact: true,
 			}),

@@ -26,7 +26,7 @@ import {
 } from "./charts"
 import { GCP_IDLE_IN_TRANSACTION, GCP_LIMIT_FRACTION } from "./list-model"
 import { gcpMetricReader, serverErrors, unhealthy, type GcpMetricReader } from "./tabs"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 const { mean, rate } = gcpSeries
 
@@ -84,7 +84,7 @@ const valuesOf = (rows: ReadonlyArray<StripRow>, name: string) =>
 
 const peakOf = (rows: ReadonlyArray<StripRow>, name: string) => {
 	const values = valuesOf(rows, name)
-	return values.length === 0 ? undefined : Math.max(...values)
+	return values.length === 0 ? undefined : Num.ReducerMax.combineAll(values)
 }
 
 const figure = (value: number | undefined, unit: ChartUnit) =>
@@ -120,7 +120,10 @@ function failedStrip(
 		colors: FAILED_COLORS,
 		summary: {
 			value: formatNumber(failures),
-			caption: total > 0 ? `${formatErrorRate(failures / total)} of ${formatNumber(total)}` : undefined,
+			caption:
+				total > 0
+					? `${formatErrorRate(Num.divideUnsafe(failures, total))} of ${formatNumber(total)}`
+					: undefined,
 			alert: failures > 0,
 		},
 	}
@@ -160,8 +163,8 @@ function latencyStrip(
 		unit: "milliseconds",
 		rows: gcpLineRows([mean("p95", metric, "0.95", MS), mean("p50", metric, "0.5", MS)], points, window),
 		summary: {
-			value: p95 === undefined ? EMPTY_VALUE : formatLatency(p95 * MS),
-			caption: p50 === undefined ? "p95" : `p95 · p50 ${formatLatency(p50 * MS)}`,
+			value: p95 === undefined ? EMPTY_VALUE : formatLatency(Num.multiply(p95, MS)),
+			caption: p50 === undefined ? "p95" : `p95 · p50 ${formatLatency(Num.multiply(p50, MS))}`,
 		},
 	}
 }
@@ -187,7 +190,7 @@ function classesStrip(
 			// The chart is a rate; the value is the window's total, so the caption says so.
 			caption:
 				total > 0
-					? `total · ${formatPercent(read.total(metric, healthy) / total)} ${healthy}`
+					? `total · ${formatPercent(Num.divideUnsafe(read.total(metric, healthy), total))} ${healthy}`
 					: "total",
 		},
 	}
@@ -245,20 +248,22 @@ function cloudSqlStrips(
 		points,
 		window,
 	)
-	const peakOpen = Math.max(
+	const peakOpen = Num.ReducerMax.combineAll([
 		0,
 		...Arr.map(
 			gcpLineRows([mean("open", `${DATABASE}.connection.count`)], points, window),
 			(row) => row.value,
 		),
-	)
+	])
 	const execution = `${DATABASE}.query.execution.time`
 	const lockShare: GcpSeries = {
 		name: "lock wait",
 		metric: `${DATABASE}.query.lock.time`,
 		value: (bucket) => {
 			const total = bucket.total(execution)
-			return total > 0 ? bucket.total(`${DATABASE}.query.lock.time`) / total : undefined
+			return total > 0
+				? Num.divideUnsafe(bucket.total(`${DATABASE}.query.lock.time`), total)
+				: undefined
 		},
 	}
 	const lockRows = gcpLineRows([lockShare], points, window)
@@ -278,7 +283,8 @@ function cloudSqlStrips(
 			summary: {
 				value: decimal(peakOpen),
 				caption: maxConnections === null ? "peak open" : `peak of ${maxConnections} max`,
-				alert: maxConnections !== null && peakOpen >= GCP_LIMIT_FRACTION * maxConnections,
+				alert:
+					maxConnections !== null && peakOpen >= Num.multiply(GCP_LIMIT_FRACTION, maxConnections),
 			},
 		},
 		{
@@ -291,7 +297,7 @@ function cloudSqlStrips(
 				value: figure(peakOf(lockRows, "lock wait"), "percent"),
 				caption:
 					executed > 0
-						? `peak · I/O wait ${formatPercent(read.total(`${DATABASE}.query.io.time`) / executed)}`
+						? `peak · I/O wait ${formatPercent(Num.divideUnsafe(read.total(`${DATABASE}.query.io.time`), executed))}`
 						: "peak",
 			},
 		},
@@ -467,8 +473,11 @@ export function gcpTracedErrors(
 ): number | null {
 	const matched = Arr.filter(rows, (row) => row.serviceName === serviceName)
 	if (matched.length === 0) return null
-	return Math.round(
-		Arr.reduce(matched, 0, (sum, row) => sum + row.errorRate * row.throughput * windowSeconds),
+	return Num.round(
+		Arr.reduce(matched, 0, (sum, row) =>
+			Num.sum(sum, Num.multiply(Num.multiply(row.errorRate, row.throughput), windowSeconds)),
+		),
+		0,
 	)
 }
 
@@ -517,14 +526,21 @@ export function gcpTraceGap(
 			instances: read.mean(source.instances, "active"),
 		}
 	})
-	const platformErrors = Arr.reduce(buckets, 0, (sum, bucket) => sum + bucket.failed)
-	if (platformErrors < 2 * tracedErrors || platformErrors - tracedErrors < GAP_MIN_UNTRACED) return null
-	const worst = Math.max(...Arr.map(buckets, (bucket) => bucket.failed))
-	const erroring = Arr.filter(buckets, (bucket) => bucket.failed >= worst * ERROR_BUCKET_SHARE)
-	const peak = Math.max(0, ...Arr.map(buckets, (bucket) => bucket.instances ?? 0))
+	const platformErrors = Arr.reduce(buckets, 0, (sum, bucket) => Num.sum(sum, bucket.failed))
+	if (
+		platformErrors < Num.multiply(2, tracedErrors) ||
+		Num.subtract(platformErrors, tracedErrors) < GAP_MIN_UNTRACED
+	)
+		return null
+	const worst = Num.ReducerMax.combineAll(Arr.map(buckets, (bucket) => bucket.failed))
+	const erroring = Arr.filter(buckets, (bucket) => bucket.failed >= Num.multiply(worst, ERROR_BUCKET_SHARE))
+	const peak = Num.ReducerMax.combineAll([0, ...Arr.map(buckets, (bucket) => bucket.instances ?? 0)])
 	const atPeak =
 		peak > 0 &&
-		Arr.every(erroring, (bucket) => bucket.instances !== undefined && bucket.instances >= peak * AT_PEAK)
+		Arr.every(
+			erroring,
+			(bucket) => bucket.instances !== undefined && bucket.instances >= Num.multiply(peak, AT_PEAK),
+		)
 	const firstErroring = erroring[0]
 	const lastErroring = erroring.at(-1)
 	if (firstErroring === undefined || lastErroring === undefined) return null
@@ -532,8 +548,8 @@ export function gcpTraceGap(
 		platformErrors,
 		tracedErrors,
 		fromMs: firstErroring.at,
-		untilMs: lastErroring.at + bucketSeconds * 1000,
-		peakInstances: atPeak ? Math.round(peak) : undefined,
+		untilMs: Num.sum(lastErroring.at, Num.multiply(bucketSeconds, 1000)),
+		peakInstances: atPeak ? Num.round(peak, 0) : undefined,
 	}
 }
 
@@ -573,7 +589,7 @@ const share = (label: string, value: number | undefined) =>
 	[label, percentOf(value), gcpShareTone(value)] as const
 
 /** Bytes as whole GB, as the Cloud SQL console sizes a disk. */
-const gibibytes = (bytes: number) => Math.round(bytes / 1024 ** 3).toLocaleString()
+const gibibytes = (bytes: number) => Num.round(Num.divideUnsafe(bytes, 1024 ** 3), 0).toLocaleString()
 
 /**
  * What the rail says about a workload beyond its identity: Cloud Run's container over the window,
@@ -597,7 +613,10 @@ export function gcpRailFacts(
 					concurrency === undefined ? undefined : `${decimal(concurrency)} per instance, p95`,
 				],
 				// Billable seconds: the instance time the window costs.
-				["billable", billed > 0 ? `${formatLatency(billed * MS)} in this window` : undefined],
+				[
+					"billable",
+					billed > 0 ? `${formatLatency(Num.multiply(billed, MS))} in this window` : undefined,
+				],
 			])
 		}
 		case "cloudFunctions": {
@@ -610,7 +629,7 @@ export function gcpRailFacts(
 			const quota = latest(points, bucketSeconds, `${DATABASE}.disk.limit`)
 			const disk =
 				used !== undefined && quota !== undefined && quota > 0
-					? used / quota
+					? Num.divideUnsafe(used, quota)
 					: latest(points, bucketSeconds, `${DATABASE}.disk.utilization`)
 			return facts([
 				[
@@ -620,7 +639,7 @@ export function gcpRailFacts(
 						: percentOf(disk),
 					gcpShareTone(disk),
 				],
-				["replica lag", lag === undefined ? undefined : formatLatency(lag * MS)],
+				["replica lag", lag === undefined ? undefined : formatLatency(Num.multiply(lag, MS))],
 			])
 		}
 		case "gke":

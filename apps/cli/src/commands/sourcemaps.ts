@@ -1,7 +1,7 @@
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import { Array as Arr, Console, Effect, Option, Redacted, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Console, Effect, Option, Redacted, Stream, String as Str } from "effect"
 import * as ChildProcess from "effect/process/ChildProcess"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { MapleConfig } from "../core/config"
@@ -47,9 +47,10 @@ const inject = Command.make("inject", {
 			})
 			const count = (status: string) => Arr.filter(results, (r) => r.status === status).length
 			yield* Console.log(
-				`${dryRun ? "Would inject" : "Injected"} ${count("injected")} file(s); skipped ${count("already_injected")} already injected, ${count("no_map")} without a source map` +
-					(count("invalid_map") > 0 ? `, ${count("invalid_map")} with an unreadable map` : "") +
-					(count("unsafe_map") > 0 ? `, ${count("unsafe_map")} with a map outside ${dir}` : ""),
+				`${
+					`${dryRun ? "Would inject" : "Injected"} ${count("injected")} file(s); skipped ${count("already_injected")} already injected, ${count("no_map")} without a source map` +
+					(count("invalid_map") > 0 ? `, ${count("invalid_map")} with an unreadable map` : "")
+				}${count("unsafe_map") > 0 ? `, ${count("unsafe_map")} with a map outside ${dir}` : ""}`,
 			)
 		}),
 	),
@@ -90,7 +91,9 @@ const remoteTarget = Effect.gen(function* () {
 })
 
 const formatBytes = (n: number): string =>
-	n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MiB` : `${(n / 1024).toFixed(1)} KiB`
+	n >= Num.multiply(1024, 1024)
+		? `${Num.divideUnsafe(Num.divideUnsafe(n, 1024), 1024).toFixed(1)} MiB`
+		: `${Num.divideUnsafe(n, 1024).toFixed(1)} KiB`
 
 const reportOutcome = (outcome: UploadOutcome): Effect.Effect<void> => {
 	switch (outcome._tag) {
@@ -170,7 +173,7 @@ const upload = Command.make("upload", {
 			)
 			const count = (tag: UploadOutcome["_tag"]) => Arr.filter(outcomes, (o) => o._tag === tag).length
 			const bytes = Arr.reduce(outcomes, 0, (sum, o) =>
-				o._tag === "uploaded" ? sum + o.sizeBytes : sum,
+				o._tag === "uploaded" ? Num.sum(sum, o.sizeBytes) : sum,
 			)
 			yield* Console.log(
 				`Uploaded ${count("uploaded")} source map(s) (${formatBytes(bytes)}); ${count("skipped")} skipped, ${count("failed")} failed`,

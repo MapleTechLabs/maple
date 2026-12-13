@@ -5,7 +5,7 @@ import type { Query } from "effect/ui"
  * The shell's reads as update steps (pure): when the sidebar's boot reads go out, the on-call pill's
  * schedule, the org's surfaces, sources and namespaces, and how each org-stamped answer lands.
  */
-import { Array as Arr, Effect, Equal, Option, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Effect, Equal, Option, Record as Rec } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { integrationsAnswered, PENDING_INTEGRATIONS, settledSurfaces } from "../../data/infra-surfaces"
 import type { Resources } from "../../platform/resources"
@@ -186,7 +186,9 @@ export const onCallWoke = (model: ShellState, nowMs: number): ShellStep =>
 					? stayShell(model)
 					: readOnCall(model)
 			const moved = { ...model, onCallNowMs: nowMs }
-			return nowMs - model.onCallNowMs >= ONCALL_WAKE_MIN_MS ? readOnCall(moved) : stayShell(moved)
+			return Num.subtract(nowMs, model.onCallNowMs) >= ONCALL_WAKE_MIN_MS
+				? readOnCall(moved)
+				: stayShell(moved)
 		},
 	})
 

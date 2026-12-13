@@ -14,7 +14,7 @@ import {
 	SPAN_KINDS,
 	SPAN_STATUSES,
 } from "@maple/domain/ingest-rules"
-import { Arbitrary, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Arbitrary, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { present, type FixtureCase } from "./conformance"
 
 type Json = Schema.Json
@@ -27,10 +27,10 @@ const int = (minimum: number, maximum: number) =>
 	Arbitrary.schema(Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum, maximum })))
 
 const oneOf = <A>(...choices: ReadonlyArray<Arbitrary.Arbitrary<A>>): Arbitrary.Arbitrary<A> =>
-	Arbitrary.flatMap(int(0, choices.length - 1), (index) => Arr.getUnsafe(choices, index))
+	Arbitrary.flatMap(int(0, Num.decrement(choices.length)), (index) => Arr.getUnsafe(choices, index))
 
 const element = <A>(items: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
-	Arbitrary.map(int(0, items.length - 1), (index) => Arr.getUnsafe(items, index))
+	Arbitrary.map(int(0, Num.decrement(items.length)), (index) => Arr.getUnsafe(items, index))
 
 /** A subset of `items`, in their order, with at least `min` of them. */
 const subset = <A>(items: ReadonlyArray<A>, min = 0): Arbitrary.Arbitrary<Array<A>> =>
@@ -159,7 +159,7 @@ const shortText = Arbitrary.map(
 const longText = Arbitrary.map(
 	Arbitrary.all([element(["a", "é", "日", "😀", "a b "]), int(-40, 40), element(PII)]),
 	([filler, offset, secret]) => {
-		const target = INGEST_RULE_LIMITS.scanBytes + offset
+		const target = Num.sum(INGEST_RULE_LIMITS.scanBytes, offset)
 		const head = Arr.join(Array.from(Str.repeat(target)(filler)).slice(0, target), "")
 		return `${head}${secret} tail`
 	},
@@ -192,9 +192,11 @@ const valueAt = (depth: number): Arbitrary.Arbitrary<Json> =>
 				scalar,
 				scalar,
 				scalar,
-				Arbitrary.array(valueAt(depth - 1), { maxLength: 3 }),
+				Arbitrary.array(valueAt(Num.decrement(depth)), { maxLength: 3 }),
 				Arbitrary.map(
-					Arbitrary.array(Arbitrary.all([element(KEYS), valueAt(depth - 1)]), { maxLength: 3 }),
+					Arbitrary.array(Arbitrary.all([element(KEYS), valueAt(Num.decrement(depth))]), {
+						maxLength: 3,
+					}),
 					(entries) => Rec.fromEntries(entries),
 				),
 			)
@@ -362,7 +364,7 @@ export const pattern: Arbitrary.Arbitrary<string> = Arbitrary.filter(
 			]),
 			([lead, pieces, tail]) =>
 				`${lead}${Arr.join(
-					Arr.map(pieces, ([atom, quantifier]) => atom + quantifier),
+					Arr.map(pieces, ([atom, quantifier]) => `${atom}${quantifier}`),
 					"",
 				)}${tail}`,
 		),
@@ -464,7 +466,7 @@ export const ruleFor = (signal: IngestRuleSignal): Arbitrary.Arbitrary<IngestRul
 								_tag: "redact",
 								keys,
 								detectors:
-									keys.length + patterns.length + detectors.length === 0
+									Num.sum(Num.sum(keys.length, patterns.length), detectors.length) === 0
 										? ["email"]
 										: detectors,
 								patterns,

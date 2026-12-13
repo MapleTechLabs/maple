@@ -25,7 +25,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { DetectedModel } from "../model/kit/detected-models"
 import { buildSessionAxis, type SessionAxis } from "../model/kit/session-axis"
 import { virtualize, type VirtualWindow } from "../model/kit/virtualize"
@@ -103,8 +103,11 @@ export const TurnHeader = (
 	locale: string,
 ) => {
 	const { turn } = row
-	const left = axis.fraction(turn.startMs) * 100
-	const width = Math.max(0.4, (axis.fraction(turn.endMs) - axis.fraction(turn.startMs)) * 100)
+	const left = Num.multiply(axis.fraction(turn.startMs), 100)
+	const width = Num.ReducerMax.combine(
+		0.4,
+		Num.multiply(Num.subtract(axis.fraction(turn.endMs), axis.fraction(turn.startMs)), 100),
+	)
 	const traceId = turn.traceIds[0]
 	return HStack(h, {
 		align: "center",
@@ -119,7 +122,7 @@ export const TurnHeader = (
 					Eyebrow(h, { className: hstackClass({ gap: "1", className: "shrink-0" }) }, [
 						TraceLink(h, traceId, turn.anchor.timestamp),
 						...(turn.traceIds.length > 1
-							? [h.span.children("+", String(turn.traceIds.length - 1))]
+							? [h.span.children("+", String(Num.decrement(turn.traceIds.length)))]
 							: []),
 					]),
 			),
@@ -237,7 +240,7 @@ const Ruler = (
 								"absolute whitespace-nowrap normal-case tabular-nums",
 								tickAnchor(index, axis.ticks),
 							),
-							style: styleText({ left: `${tick.fraction * 100}%` }),
+							style: styleText({ left: `${Num.multiply(tick.fraction, 100)}%` }),
 						})
 						.children(tick.label),
 				),
@@ -245,7 +248,7 @@ const Ruler = (
 					h.span.key(gap.id).attrs({
 						"aria-hidden": "true",
 						class: "absolute inset-y-0 border-border border-l-2 border-dashed",
-						style: styleText({ left: `${axis.fraction(gap.startMs) * 100}%` }),
+						style: styleText({ left: `${Num.multiply(axis.fraction(gap.startMs), 100)}%` }),
 					}),
 				),
 			),
@@ -338,8 +341,8 @@ export const Waterfall = (h: H, options: WaterfallOptions) => {
 												"data-index": String(item.index),
 												class: "absolute inset-x-0 top-0",
 												style: styleText({
-													height: `${item.end - item.start}px`,
-													transform: `translateY(${item.start - scrollMargin}px)`,
+													height: `${Num.subtract(item.end, item.start)}px`,
+													transform: `translateY(${Num.subtract(item.start, scrollMargin)}px)`,
 												}),
 											})
 											.children(rowView(row)),

@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import { parseWarehouseDateTime } from "../datetime"
 import { alignDown, type FillPlan } from "./ranges"
@@ -22,8 +23,8 @@ const mergePoints = (
 	// so an inclusive warehouse result cannot overwrite the next cached bucket.
 	const alignedStart = alignDown(startMs, bucketMs)
 	for (const { range, points } of fills) {
-		const from = Math.max(alignedStart, alignDown(range.startMs, bucketMs))
-		addPoints(points, from, Math.min(endMs, range.endMs))
+		const from = Num.ReducerMax.combine(alignedStart, alignDown(range.startMs, bucketMs))
+		addPoints(points, from, Num.ReducerMin.combine(endMs, range.endMs))
 	}
 	return [...byBucket.values()].sort((a, b) => (a.bucket < b.bucket ? -1 : a.bucket > b.bucket ? 1 : 0))
 }
@@ -36,13 +37,13 @@ export const cacheOutcome = (
 ): BucketCacheOutcome => {
 	const { requestedBuckets, bucketsHit } = plan
 	const counts = { hit: 0, miss: 0, timeout: 0, skipped: 0, error: 0 }
-	for (const read of reads) counts[read.status]++
+	for (const read of reads) counts[read.status] = Num.increment(counts[read.status])
 	return {
 		points: mergePoints(window, plan, fills),
 		requestedBuckets,
 		bucketsHit,
 		bucketsReused: plan.reused.length,
-		bucketsMissed: requestedBuckets - bucketsHit,
+		bucketsMissed: Num.subtract(requestedBuckets, bucketsHit),
 		missingRangeCount: plan.missingRangeCount,
 		warehouseQueryCount: plan.ranges.length,
 		segmentsHit: counts.hit,

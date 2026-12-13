@@ -1,6 +1,6 @@
 import type { UserActivityItem, UserProfileItem } from "@maple/domain/http"
 import { ErrorIssueId } from "@maple/domain/http"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { PresetValue } from "../../kit/time-controls"
 import { AppRoute, hrefOf } from "../../route"
@@ -70,15 +70,20 @@ export const detailInputs = (
 }
 
 const HOUR_MS = 3_600_000
-const DAY_MS = 24 * HOUR_MS
+const DAY_MS = Num.multiply(24, HOUR_MS)
 
 /**
  * The calendar's window: the last 365 UTC days, ending on the current hour so its request key holds
  * steady within the hour. It ignores the page's time range.
  */
 export const calendarWindow = (nowMs: number) => {
-	const endMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
-	const startMs = Math.floor((endMs - (CALENDAR_DAYS - 1) * DAY_MS) / DAY_MS) * DAY_MS
+	const endMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+	const startMs = Num.multiply(
+		Math.floor(
+			Num.divideUnsafe(Num.subtract(endMs, Num.multiply(Num.decrement(CALENDAR_DAYS), DAY_MS)), DAY_MS),
+		),
+		DAY_MS,
+	)
 	return { startTime: formatWarehouseDateTime(startMs), endTime: formatWarehouseDateTime(endMs) }
 }
 

@@ -3,7 +3,7 @@
 import type { Html } from "effect/ui/html"
 import type { MapleRegion } from "@maple/domain/organization-regions"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // Each region's flag on one 3:2 box (Effect UI), as onboarding's `region-flag`.
 
@@ -18,30 +18,36 @@ const REGION_FLAG_COLORS = {
 /** The flags' outline, drawn white at 14% so it shows on dark surfaces. */
 const OUTLINE = REGION_FLAG_COLORS.us.white
 
-const US_STRIPE = H / 13
-const US_CANTON_W = W * 0.4
-const US_CANTON_H = US_STRIPE * 7
+const US_STRIPE = Num.divideUnsafe(H, 13)
+const US_CANTON_W = Num.multiply(W, 0.4)
+const US_CANTON_H = Num.multiply(US_STRIPE, 7)
 const US_STARS = Arr.flatMap(
 	Arr.makeBy(9, (row) => row),
 	(row) =>
-		Arr.makeBy(row % 2 === 0 ? 6 : 5, (col) => ({
-			cx: (row % 2 === 0 ? 2 : 4) * (US_CANTON_W / 24) + col * 4 * (US_CANTON_W / 24),
-			cy: (row + 1) * (US_CANTON_H / 10),
+		Arr.makeBy(Num.remainder(row, 2) === 0 ? 6 : 5, (col) => ({
+			cx: Num.sum(
+				Num.multiply(Num.remainder(row, 2) === 0 ? 2 : 4, Num.divideUnsafe(US_CANTON_W, 24)),
+				Num.multiply(Num.multiply(col, 4), Num.divideUnsafe(US_CANTON_W, 24)),
+			),
+			cy: Num.multiply(Num.increment(row), Num.divideUnsafe(US_CANTON_H, 10)),
 		})),
 )
 
-const EU_OUTER = H / 18
+const EU_OUTER = Num.divideUnsafe(H, 18)
 const EU_STAR_POINTS = Arr.join(
 	Arr.makeBy(10, (i) => {
-		const angle = -Math.PI / 2 + (i * Math.PI) / 5
-		const radius = i % 2 === 0 ? EU_OUTER : EU_OUTER * 0.382
-		return `${(radius * Math.cos(angle)).toFixed(3)},${(radius * Math.sin(angle)).toFixed(3)}`
+		const angle = Num.sum(Num.divideUnsafe(-Math.PI, 2), Num.divideUnsafe(Num.multiply(i, Math.PI), 5))
+		const radius = Num.remainder(i, 2) === 0 ? EU_OUTER : Num.multiply(EU_OUTER, 0.382)
+		return `${Num.multiply(radius, Math.cos(angle)).toFixed(3)},${Num.multiply(radius, Math.sin(angle)).toFixed(3)}`
 	}),
 	" ",
 )
 const EU_STARS = Arr.makeBy(12, (i) => {
-	const angle = (i * Math.PI) / 6
-	return { x: W / 2 + (H / 3) * Math.sin(angle), y: H / 2 - (H / 3) * Math.cos(angle) }
+	const angle = Num.divideUnsafe(Num.multiply(i, Math.PI), 6)
+	return {
+		x: Num.sum(Num.divideUnsafe(W, 2), Num.multiply(Num.divideUnsafe(H, 3), Math.sin(angle))),
+		y: Num.subtract(Num.divideUnsafe(H, 2), Num.multiply(Num.divideUnsafe(H, 3), Math.cos(angle))),
+	}
 })
 
 const usFlag = <M>(h: Html.H<M>) => {
@@ -50,7 +56,7 @@ const usFlag = <M>(h: Html.H<M>) => {
 		h.rect.attrs({ width: String(W), height: String(H), fill: white }),
 		...Arr.makeBy(7, (i) =>
 			h.rect.attrs({
-				y: String(i * 2 * US_STRIPE),
+				y: String(Num.multiply(Num.multiply(i, 2), US_STRIPE)),
 				width: String(W),
 				height: String(US_STRIPE),
 				fill: primary,
@@ -97,8 +103,8 @@ export const RegionFlag = <M>(h: Html.H<M>, region: MapleRegion, className?: str
 			h.rect.attrs({
 				x: "0.5",
 				y: "0.5",
-				width: String(W - 1),
-				height: String(H - 1),
+				width: String(Num.decrement(W)),
+				height: String(Num.decrement(H)),
 				rx: "3.5",
 				fill: "none",
 				stroke: OUTLINE,

@@ -15,7 +15,7 @@
  * else: the path they are requested at, the operation that resolves them, and
  * how long the answer may be cached. {@link CHART_KINDS} is those three facts.
  */
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import { type HttpClient, HttpClientResponse } from "effect/http"
 import { ShareChartResponse } from "@maple/domain/http"
 import { chartCard, rankedCard, type ChartCard } from "./chart-card"
@@ -77,7 +77,10 @@ export const chartRequestFromPath = (
 	if (Option.isNone(matched)) return undefined
 	const kind = matched.value
 
-	const encoded = Str.slice(kind.pathPrefix.length, pathname.length - CHART_SUFFIX.length)(pathname)
+	const encoded = Str.slice(
+		kind.pathPrefix.length,
+		Num.subtract(pathname.length, CHART_SUFFIX.length),
+	)(pathname)
 	// A malformed escape must not throw: this runs before the SPA shell, and a
 	// throw is a 500 on an unauthenticated route whose every bad request looks the same.
 	const decoded = decodeSegment(encoded)

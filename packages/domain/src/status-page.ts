@@ -1,11 +1,12 @@
 import {
+	Number as Num,
+	DateTime,
 	Effect,
 	Option,
 	Schema,
 	SchemaTransformation,
 	Struct,
 	Array as Arr,
-	Number as N,
 	String as Str,
 } from "effect"
 import {
@@ -34,14 +35,14 @@ export const STATUS_PAGE_WINDOW_DAYS = 90
 /** Resolved incidents stay listed, with their updates, this long. */
 export const STATUS_PAGE_INCIDENT_HISTORY_DAYS = 14
 /** Past this, the page says live checks are delayed instead of implying all is well. */
-export const STATUS_PAGE_STALE_AFTER_MS = 5 * 60_000
+export const STATUS_PAGE_STALE_AFTER_MS = Num.multiply(5, 60_000)
 /** Longest page link (website, logo, privacy, terms) the service stores; the editor checks it too. */
 export const STATUS_PAGE_MAX_URL_LENGTH = 2048
 /**
  * Largest uploaded logo or favicon, in bytes. An upload is stored as a base64 `data:` URL in the
  * page's URL column, so the edge serves it from the snapshot with no extra storage.
  */
-export const STATUS_PAGE_MAX_IMAGE_BYTES = 128 * 1024
+export const STATUS_PAGE_MAX_IMAGE_BYTES = Num.multiply(128, 1024)
 /** The image types an upload may be; the editor's file picker accepts the same. */
 export const STATUS_PAGE_IMAGE_TYPES = [
 	"image/png",
@@ -55,11 +56,17 @@ export const STATUS_PAGE_IMAGE_TYPES = [
 const IMAGE_DATA_URL_PATTERN =
 	/^data:image\/(?:png|jpeg|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/u
 /** Base64 of the largest upload, plus room for the longest `data:<type>;base64,` prefix: a cheap first cut. */
-const MAX_IMAGE_DATA_URL_LENGTH = Math.ceil(STATUS_PAGE_MAX_IMAGE_BYTES / 3) * 4 + 64
+const MAX_IMAGE_DATA_URL_LENGTH = Num.sum(
+	Num.multiply(Math.ceil(Num.divideUnsafe(STATUS_PAGE_MAX_IMAGE_BYTES, 3)), 4),
+	64,
+)
 
 /** Bytes a base64 payload decodes to: three per four characters, less one per `=`. */
 const decodedBytes = (base64: string): number =>
-	(base64.length / 4) * 3 - (Str.endsWith("==")(base64) ? 2 : Str.endsWith("=")(base64) ? 1 : 0)
+	Num.subtract(
+		Num.multiply(Num.divideUnsafe(base64.length, 4), 3),
+		Str.endsWith("==")(base64) ? 2 : Str.endsWith("=")(base64) ? 1 : 0,
+	)
 
 /** An uploaded image: a base64 `data:` URL of an allowed image type, at most the size cap decoded. */
 export const isStatusPageImageDataUrl = (value: string): boolean => {
@@ -211,7 +218,7 @@ export const customDomainIssue = (hostname: string): string | null => {
 		return "Use letters, digits and hyphens between the dots, like status.acme.com."
 	if (/^[0-9]+$/u.test(labels.at(-1) ?? "")) return "Enter a hostname, not an IP address."
 	const suffixLabels = TWO_LABEL_PUBLIC_SUFFIXES.has(Arr.join(labels.slice(-2), ".")) ? 2 : 1
-	if (labels.length < suffixLabels + 2)
+	if (labels.length < Num.sum(suffixLabels, 2))
 		return "Use a subdomain, like status.acme.com: an apex domain cannot point at Maple."
 	const reserved = Arr.findFirst(
 		RESERVED_CUSTOM_DOMAIN_SUFFIXES,
@@ -635,23 +642,33 @@ export const mixHex = (a: string, b: string, weight: number): string => {
 	const [ar, ag, ab] = hexChannels(a)
 	const [br, bg, bb] = hexChannels(b)
 	const channel = (x: number, y: number) =>
-		Str.padStart(2, "0")(Math.round(x * weight + y * (1 - weight)).toString(16))
+		Str.padStart(
+			2,
+			"0",
+		)(
+			Num.round(Num.sum(Num.multiply(x, weight), Num.multiply(y, Num.subtract(1, weight))), 0).toString(
+				16,
+			),
+		)
 	return `#${channel(ar, br)}${channel(ag, bg)}${channel(ab, bb)}`
 }
 
 /** WCAG 2 relative luminance of a `#rrggbb` colour. */
 export const relativeLuminance = (hex: string): number => {
 	const [r, g, b] = Arr.map(hexChannels(hex), (value) => {
-		const c = value / 255
-		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+		const c = Num.divideUnsafe(value, 255)
+		return c <= 0.04045 ? Num.divideUnsafe(c, 12.92) : Num.divideUnsafe(Num.sum(c, 0.055), 1.055) ** 2.4
 	})
-	return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
+	return Num.sum(
+		Num.sum(Num.multiply(0.2126, r ?? 0), Num.multiply(0.7152, g ?? 0)),
+		Num.multiply(0.0722, b ?? 0),
+	)
 }
 
 /** WCAG 2 contrast ratio, 1 to 21. */
 export const contrastRatio = (a: string, b: string): number => {
-	const [light, dark] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x)
-	return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05)
+	const [light, dark] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => Num.subtract(y, x))
+	return Num.divideUnsafe(Num.sum(light ?? 0, 0.05), Num.sum(dark ?? 0, 0.05))
 }
 
 /** The most-blended mix of `fg` into `bg` (from 62% up to 100%) that keeps AA on `bg` and `card`. */
@@ -666,7 +683,7 @@ const readableMix = (fg: string, bg: string, card: string): string =>
 		() => fg,
 	)
 
-const MUTED_WEIGHTS = Array.from({ length: 39 }, (_, step) => 0.62 + step * 0.01)
+const MUTED_WEIGHTS = Array.from({ length: 39 }, (_, step) => Num.sum(0.62, Num.multiply(step, 0.01)))
 
 const withOverrides = (tokens: StatusPageThemeTokens, theme: StatusPageTheme): StatusPageThemeTokens => {
 	const bg = theme.background ?? tokens.bg
@@ -690,7 +707,7 @@ const withOverrides = (tokens: StatusPageThemeTokens, theme: StatusPageTheme): S
 	}
 }
 
-const TINT_WEIGHTS = Array.from({ length: 10 }, (_, step) => 0.22 - step * 0.02)
+const TINT_WEIGHTS = Array.from({ length: 10 }, (_, step) => Num.subtract(0.22, Num.multiply(step, 0.02)))
 
 /** The strongest mix of `status` into `card` (22% down to 4%) that keeps `fg` text at AA on it. */
 const statusTint = (status: string, card: string, fg: string): string =>
@@ -761,7 +778,7 @@ export const STATUS_PAGE_MIN_CONTRAST = 4.5
 
 /** Two decimals, never rounded up to a passing 4.50. */
 const formatRatio = (ratio: number): string => {
-	const rounded = Math.round(ratio * 100) / 100
+	const rounded = Num.divideUnsafe(Num.round(Num.multiply(ratio, 100), 0), 100)
 	const shown = rounded >= STATUS_PAGE_MIN_CONTRAST && ratio < STATUS_PAGE_MIN_CONTRAST ? 4.49 : rounded
 	return `${shown.toFixed(2)}:1`
 }
@@ -780,8 +797,8 @@ export const themeContrastIssue = (theme: StatusPageTheme): string | null => {
 		if (onCard < STATUS_PAGE_MIN_CONTRAST)
 			return [`Text on cards has a contrast of ${formatRatio(onCard)}; it needs at least 4.5:1.`]
 		// Status colours come from the preset, so an overridden card or background can wash them out.
-		const statusRatio = Math.min(
-			...Arr.flatMap(STATUS_COLOR_TOKENS, (key) => [
+		const statusRatio = Num.ReducerMin.combineAll(
+			Arr.flatMap(STATUS_COLOR_TOKENS, (key) => [
 				contrastRatio(tokens[key], tokens.bg),
 				contrastRatio(tokens[key], tokens.card),
 			]),
@@ -965,8 +982,8 @@ export const applyOverlay = (
 	overlay: StatusPageOverlay,
 ): StatusPageSnapshot => {
 	const imported = importedEntryIds(snapshot)
-	const entries = Arr.filter(overlay.entries, (entry) => !imported.has(entry.id)).sort(
-		(a, b) => a.at - b.at,
+	const entries = Arr.filter(overlay.entries, (entry) => !imported.has(entry.id)).sort((a, b) =>
+		Num.subtract(a.at, b.at),
 	)
 	if (entries.length === 0) return snapshot
 	const incidents = Arr.reduce(entries, snapshot.incidents, (list, entry) => {
@@ -1084,7 +1101,8 @@ export const isListedIncident = (
 	}
 	return (
 		incident.resolvedAt !== null &&
-		incident.resolvedAt >= nowMs - STATUS_PAGE_INCIDENT_HISTORY_DAYS * 86_400_000
+		incident.resolvedAt >=
+			Num.subtract(nowMs, Num.multiply(STATUS_PAGE_INCIDENT_HISTORY_DAYS, 86_400_000))
 	)
 }
 
@@ -1153,8 +1171,8 @@ export const worstDayState = (states: ReadonlyArray<StatusPageDayState>): Status
 /** What the checks alone say: scattered failed checks are noise, sustained ones and downtime are not. */
 const checksDayState = (bar: StatusPageDayBar): StatusPageDayState => {
 	if (bar.checks === 0) return "none"
-	if (bar.downChecks >= bar.checks * DAY_DOWN_SHARE) return "down"
-	if (bar.downChecks > 0 || bar.failures >= bar.checks * DAY_FAILED_SHARE) return "degraded"
+	if (bar.downChecks >= Num.multiply(bar.checks, DAY_DOWN_SHARE)) return "down"
+	if (bar.downChecks > 0 || bar.failures >= Num.multiply(bar.checks, DAY_FAILED_SHARE)) return "degraded"
 	return "ok"
 }
 
@@ -1180,21 +1198,23 @@ export const classifyDay = (
 }
 
 /** Checks that went wrong on a day: failed, or taken while down (a passing check can be one while it recovers). */
-export const badChecks = (day: StatusPageDayBar): number => N.max(day.failures, day.downChecks)
+export const badChecks = (day: StatusPageDayBar): number => Num.max(day.failures, day.downChecks)
 
 /** Share of checks that neither failed nor were taken while down, as a percentage; null when nothing was checked. */
 export const uptimePercent = (days: ReadonlyArray<StatusPageDayBar>): number | null => {
-	const checks = Arr.reduce(days, 0, (sum, day) => sum + day.checks)
+	const checks = Arr.reduce(days, 0, (sum, day) => Num.sum(sum, day.checks))
 	if (checks === 0) return null
-	const bad = Arr.reduce(days, 0, (sum, day) => sum + badChecks(day))
-	return ((checks - bad) / checks) * 100
+	const bad = Arr.reduce(days, 0, (sum, day) => Num.sum(sum, badChecks(day)))
+	return Num.multiply(Num.divideUnsafe(Num.subtract(checks, bad), checks), 100)
 }
 
-export const utcDay = (ms: number): string => Str.slice(0, 10)(new Date(ms).toISOString())
+export const utcDay = (ms: number): string => Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 /** The last `count` UTC days ending today, oldest first. */
 export const lastDays = (nowMs: number, count: number): ReadonlyArray<string> =>
-	Array.from({ length: count }, (_, index) => utcDay(nowMs - (count - 1 - index) * 86_400_000))
+	Array.from({ length: count }, (_, index) =>
+		utcDay(Num.subtract(nowMs, Num.multiply(Num.subtract(Num.decrement(count), index), 86_400_000))),
+	)
 
 /** One bar per day of the window, empty where no row exists. */
 export const fillDays = (
@@ -1219,13 +1239,14 @@ export const pageFreshness = (input: {
 	readonly heartbeat: StatusPagePublisherHeartbeat | null
 	readonly nowMs: number
 }): StatusPageFreshness => {
-	const publisherAt = Math.max(input.snapshot.generatedAt, input.heartbeat?.at ?? 0)
+	const publisherAt = Num.ReducerMax.combine(input.snapshot.generatedAt, input.heartbeat?.at ?? 0)
 	const monitored = Arr.some(input.snapshot.components, (component) => component.monitored)
 	const probesSeenAt = input.heartbeat?.probesSeenAt ?? null
 	// Monitors with no probe time to confirm them (heartbeat unreadable, or no probe ran) are not live.
 	if (monitored && probesSeenAt === null) return { _tag: "delayed", updatedAt: publisherAt }
-	const updatedAt = monitored && probesSeenAt !== null ? Math.min(publisherAt, probesSeenAt) : publisherAt
-	return input.nowMs - updatedAt > STATUS_PAGE_STALE_AFTER_MS
+	const updatedAt =
+		monitored && probesSeenAt !== null ? Num.ReducerMin.combine(publisherAt, probesSeenAt) : publisherAt
+	return Num.subtract(input.nowMs, updatedAt) > STATUS_PAGE_STALE_AFTER_MS
 		? { _tag: "delayed", updatedAt }
 		: { _tag: "live", updatedAt }
 }

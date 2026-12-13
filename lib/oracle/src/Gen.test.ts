@@ -61,4 +61,64 @@ describe("generators", () => {
 	it("rejects an empty set of choices before sampling", () => {
 		expect(() => Gen.pick([])).toThrow(RangeError)
 	})
+
+	it("never picks a zero-weight branch and honors fractional weights", () => {
+		const branch = (name: string) => Gen.Constant(name)
+		const picks = Gen.sample(
+			Gen.weighted(
+				{ weight: 0, arbitrary: branch("never") },
+				{ weight: 0.25, arbitrary: branch("rare") },
+				{ weight: 0, arbitrary: branch("never") },
+				{ weight: 0.75, arbitrary: branch("common") },
+			),
+			{ seed: 42, count: 400 },
+		)
+		expect(Arr.contains(picks, "never")).toBe(false)
+		const rare = Arr.filter(picks, (p) => p === "rare").length
+		expect(rare).toBeGreaterThan(40)
+		expect(rare).toBeLessThan(200)
+	})
+
+	it("keeps the middle of a 1:98:1 split, and tiny equal weights even", () => {
+		const branch = (name: string) => Gen.Constant(name)
+		const count = (picks: ReadonlyArray<string>, name: string) =>
+			Arr.filter(picks, (p) => p === name).length
+		const split = Gen.sample(
+			Gen.weighted(
+				{ weight: 1, arbitrary: branch("low") },
+				{ weight: 98, arbitrary: branch("middle") },
+				{ weight: 1, arbitrary: branch("high") },
+			),
+			{ seed: 42, count: 10_000 },
+		)
+		expect(count(split, "middle")).toBeGreaterThan(9_400)
+		const tiny = Gen.sample(
+			Gen.weighted(
+				{ weight: Number.MIN_VALUE, arbitrary: branch("a") },
+				{ weight: Number.MIN_VALUE, arbitrary: branch("b") },
+			),
+			{ seed: 42, count: 4_000 },
+		)
+		expect(count(tiny, "a")).toBeGreaterThan(1_600)
+		expect(count(tiny, "a")).toBeLessThan(2_400)
+		const swamped = Gen.sample(
+			Gen.weighted(...Arr.makeBy(10, () => ({ weight: 1, arbitrary: branch("tiny") })), {
+				weight: 1_000_000,
+				arbitrary: branch("huge"),
+			}),
+			{ seed: 42, count: 10_000 },
+		)
+		expect(count(swamped, "tiny")).toBeLessThan(20)
+	})
+
+	it("rejects invalid weights before sampling", () => {
+		const one = { weight: 1, arbitrary: Gen.boolean }
+		expect(() => Gen.weighted({ ...one, weight: 0 })).toThrow(RangeError)
+		expect(() => Gen.weighted(one, { ...one, weight: -1 })).toThrow(RangeError)
+		expect(() => Gen.weighted(one, { ...one, weight: Number.NaN })).toThrow(RangeError)
+		expect(() => Gen.weighted(one, { ...one, weight: Number.POSITIVE_INFINITY })).toThrow(RangeError)
+		expect(() =>
+			Gen.weighted({ ...one, weight: Number.MAX_VALUE }, { ...one, weight: Number.MAX_VALUE }),
+		).toThrow(RangeError)
+	})
 })

@@ -8,7 +8,7 @@ import {
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { PresetValue } from "../../kit/time-controls"
 import { AppRoute, hrefOf } from "../../route"
@@ -233,9 +233,9 @@ export const blankToUndefined = (value: string | undefined): string | undefined 
 
 const DAY_MS = 86_400_000
 const WIDER_PRESETS = [
-	["1w", 7 * DAY_MS],
-	["1mo", 30 * DAY_MS],
-	["3mo", 90 * DAY_MS],
+	["1w", Num.multiply(7, DAY_MS)],
+	["1mo", Num.multiply(30, DAY_MS)],
+	["3mo", Num.multiply(90, DAY_MS)],
 ] as const
 
 /**
@@ -244,11 +244,11 @@ const WIDER_PRESETS = [
  */
 export const widerPreset = (window: TimeWindow | null, preset: string | undefined): string | undefined => {
 	const shown = Arr.findFirstIndex(WIDER_PRESETS, ([name]) => name === preset)
-	if (Option.isSome(shown)) return WIDER_PRESETS[shown.value + 1]?.[0]
-	const length = window === null ? 0 : toEpochMs(window.endTime) - toEpochMs(window.startTime)
+	if (Option.isSome(shown)) return WIDER_PRESETS[Num.increment(shown.value)]?.[0]
+	const length = window === null ? 0 : Num.subtract(toEpochMs(window.endTime), toEpochMs(window.startTime))
 	return Option.getOrUndefined(
 		Option.map(
-			Arr.findFirst(WIDER_PRESETS, ([, ms]) => ms > length * 1.01),
+			Arr.findFirst(WIDER_PRESETS, ([, ms]) => ms > Num.multiply(length, 1.01)),
 			([name]) => name,
 		),
 	)
@@ -260,9 +260,9 @@ export const shownPreset = (search: Search): string | undefined =>
 
 /** A bucket width as `1d`, `6h`, `1h 45m` or `15m`: chart buckets are whole minutes, not always whole hours. */
 export const bucketLabel = (seconds: number): string => {
-	const days = Math.floor(seconds / 86_400)
-	const hours = Math.floor((seconds % 86_400) / 3_600)
-	const minutes = Math.round((seconds % 3_600) / 60)
+	const days = Math.floor(Num.divideUnsafe(seconds, 86_400))
+	const hours = Math.floor(Num.divideUnsafe(Num.remainder(seconds, 86_400), 3_600))
+	const minutes = Num.round(Num.divideUnsafe(Num.remainder(seconds, 3_600), 60), 0)
 	const parts = [days > 0 ? `${days}d` : "", hours > 0 ? `${hours}h` : "", minutes > 0 ? `${minutes}m` : ""]
 	return (
 		Arr.join(

@@ -14,7 +14,16 @@ import {
 	type MetricSumRow,
 } from "@maple/backend/services/warehouse/metric-rows"
 import { timestampMs } from "@maple/backend/platform/time"
-import { Option, Order, Predicate, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Option,
+	Order,
+	Predicate,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import {
 	gcpAlignmentMs,
 	type GcpBucketOptions,
@@ -100,19 +109,19 @@ export const gcpResourceAttributes = (
  */
 const bucketBounds = (options: GcpBucketOptions, index: number): readonly [number, number] => {
 	const between = (bound: (edge: number) => number, lastEdge: number): readonly [number, number] => [
-		index === 0 ? Math.min(0, bound(0)) : bound(index - 1),
-		bound(Math.min(index, lastEdge)),
+		index === 0 ? Num.ReducerMin.combine(0, bound(0)) : bound(Num.decrement(index)),
+		bound(Num.ReducerMin.combine(index, lastEdge)),
 	]
 	if (options.linearBuckets) {
 		const { numFiniteBuckets, width, offset = 0 } = options.linearBuckets
-		return between((edge) => offset + width * edge, numFiniteBuckets)
+		return between((edge) => Num.sum(offset, Num.multiply(width, edge)), numFiniteBuckets)
 	}
 	if (options.exponentialBuckets) {
 		const { numFiniteBuckets, growthFactor, scale } = options.exponentialBuckets
-		return between((edge) => scale * growthFactor ** edge, numFiniteBuckets)
+		return between((edge) => Num.multiply(scale, growthFactor ** edge), numFiniteBuckets)
 	}
 	const bounds = options.explicitBuckets?.bounds ?? []
-	return between((edge) => bounds[edge] ?? 0, bounds.length - 1)
+	return between((edge) => bounds[edge] ?? 0, Num.decrement(bounds.length))
 }
 
 type GcpDistribution = NonNullable<NonNullable<GcpTimeSeries["points"]>[number]["value"]["distributionValue"]>
@@ -120,15 +129,21 @@ type GcpDistribution = NonNullable<NonNullable<GcpTimeSeries["points"]>[number][
 /** Quantile `q` by linear interpolation inside its bucket, as Cloud Monitoring's own percentile reducers do. */
 export const distributionQuantile = (distribution: GcpDistribution, q: number): number | undefined => {
 	const counts = Arr.map(distribution.bucketCounts ?? [], Number)
-	const rank = q * Arr.reduce(counts, 0, (sum, count) => sum + count)
+	const rank = Num.multiply(
+		q,
+		Arr.reduce(counts, 0, (sum, count) => Num.sum(sum, count)),
+	)
 	if (rank === 0 || distribution.bucketOptions === undefined) return undefined
 	let seen = 0
 	for (const [index, count] of counts.entries()) {
-		if (count > 0 && seen + count >= rank) {
+		if (count > 0 && Num.sum(seen, count) >= rank) {
 			const [lower, upper] = bucketBounds(distribution.bucketOptions, index)
-			return lower + (upper - lower) * ((rank - seen) / count)
+			return Num.sum(
+				lower,
+				Num.multiply(Num.subtract(upper, lower), Num.divideUnsafe(Num.subtract(rank, seen), count)),
+			)
 		}
-		seen += count
+		seen = Num.sum(seen, count)
 	}
 	return undefined
 }
@@ -147,7 +162,7 @@ export const mapGcpResource = (result: GcpResourceSearchResult) => {
 	// Pub/Sub answers its full path (`projects/<p>/topics/<id>`) as the display name.
 	const displayName =
 		Predicate.isString(result.displayName) && Str.startsWith("projects/")(result.displayName)
-			? Str.slice(Option.getOrElse(Str.lastIndexOf("/")(result.displayName), () => -1) + 1)(
+			? Str.slice(Num.increment(Option.getOrElse(Str.lastIndexOf("/")(result.displayName), () => -1)))(
 					result.displayName,
 				)
 			: result.displayName
@@ -188,10 +203,8 @@ export const gcpTopSeries = (
 ): ReadonlySet<string> => {
 	const byResource = new Map<string, Array<{ readonly key: string; readonly total: number }>>()
 	for (const item of series) {
-		const total = Arr.reduce(
-			item.points ?? [],
-			0,
-			(sum, point) => sum + (point.value.doubleValue ?? Number(point.value.int64Value ?? 0)),
+		const total = Arr.reduce(item.points ?? [], 0, (sum, point) =>
+			Num.sum(sum, point.value.doubleValue ?? Number(point.value.int64Value ?? 0)),
 		)
 		if (!(total > 0)) continue
 		const resource = resourceKey(group, item)
@@ -246,7 +259,9 @@ export const mapGcpTimeSeries = (
 		}
 		const row = (endMs: number, value: number, metricAttributes: MetricAttrs): MetricGaugeRow => ({
 			timestamp: fmtMetricTs(endMs),
-			start_timestamp: fmtMetricTs(metric.kind === "sum" ? endMs - gcpAlignmentMs(query) : endMs),
+			start_timestamp: fmtMetricTs(
+				metric.kind === "sum" ? Num.subtract(endMs, gcpAlignmentMs(query)) : endMs,
+			),
 			metric_name: metric.name,
 			metric_description: metric.description,
 			metric_unit: metric.unit,
@@ -258,7 +273,7 @@ export const mapGcpTimeSeries = (
 			scope_name: GCP_SCOPE_NAME,
 			scope_version: "",
 			scope_attributes: {},
-			value: value * metric.scale,
+			value: Num.multiply(value, metric.scale),
 			flags: 0,
 			exemplars_trace_id: [],
 			exemplars_span_id: [],

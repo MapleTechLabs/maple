@@ -3,7 +3,7 @@ import type { MapleDb } from "@maple/db/client"
 import { AlertDestinations, AlertRuleClaims, AlertRules } from "@maple/db/tables"
 import type { ManagedSignalType } from "@maple/domain/http"
 import type { AlertDestinationId, AlertRuleId, OrgId, UserId } from "@maple/primitives"
-import { Array as Arr, Effect, Option } from "effect"
+import { Number as Num, Array as Arr, Effect, Option } from "effect"
 
 export const missingDestination = Effect.fnUntraced(function* (
 	db: MapleDb,
@@ -86,7 +86,7 @@ export const makeManagedRuleWriter = <E>(
 		const current = rows[0]
 		if (current === undefined || current.signalType !== fields.signalType)
 			return yield* Effect.fail(invalid("The backing alert rule could not be found"))
-		const updatedAt = Math.max(now, current.updatedAt + 1)
+		const updatedAt = Num.ReducerMax.combine(now, Num.increment(current.updatedAt))
 		// Match the scheduler's lock order. An observation made before this edit cannot commit.
 		yield* db.run(PG.deleteFrom(AlertRuleClaims).where(($) => [$.orgId.eq(orgId), $.ruleId.eq(id)]))
 		yield* db.run(

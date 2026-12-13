@@ -7,7 +7,7 @@ import {
 
 import type { SpendFeatureId as CapFeatureId } from "./spend-feature"
 import type { FeatureSpend, SpendFeatureId, SpendModel } from "./spend"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 export const spendLimitFor = (
 	customer: BillingCustomer | undefined,
@@ -82,7 +82,7 @@ export const maximumInvoiceCents = (
 	return Arr.reduce(model.features, model.baseCents, (maximum, feature) => {
 		const limit = spendLimitFor(customer, feature.featureId)?.overageLimit
 		if (!capApplies(feature) || limit === undefined || feature.ratePerUnit === null) return maximum
-		return maximum + Math.round(limit * feature.ratePerUnit * 100)
+		return Num.sum(maximum, Num.round(Num.multiply(Num.multiply(limit, feature.ratePerUnit), 100), 0))
 	})
 }
 

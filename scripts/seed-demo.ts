@@ -9,6 +9,7 @@
  */
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import {
+	Number as Num,
 	Clock,
 	Console,
 	DateTime,
@@ -183,7 +184,9 @@ const resetDemo = Effect.fn("seedDemo.reset")(function* (orgId: string, incident
 	)
 
 	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-	const watermark = DateTime.formatIso(DateTime.makeUnsafe(incidentAt - 5 * MINUTE))
+	const watermark = DateTime.formatIso(
+		DateTime.makeUnsafe(Num.subtract(incidentAt, Num.multiply(5, MINUTE))),
+	)
 	yield* spawner
 		.string(
 			ChildProcess.make("psql", [
@@ -232,7 +235,9 @@ const post = Effect.fn("seedDemo.post")(
 )
 
 const chunk = <T>(items: ReadonlyArray<T>, size: number): ReadonlyArray<ReadonlyArray<T>> =>
-	Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size))
+	Array.from({ length: Math.ceil(Num.divideUnsafe(items.length, size)) }, (_, i) =>
+		items.slice(Num.multiply(i, size), Num.multiply(Num.increment(i), size)),
+	)
 
 const requestsFor = (out: WindowOutput) => [
 	...Arr.flatMap(out.spans, (group) =>
@@ -252,9 +257,9 @@ const requestsFor = (out: WindowOutput) => [
 ]
 
 const count = <T>(groups: ReadonlyArray<Grouped<T>>) =>
-	Arr.reduce(groups, 0, (total, group) => total + group.items.length)
+	Arr.reduce(groups, 0, (total, group) => Num.sum(total, group.items.length))
 
-const clock = (ms: number) => Str.slice(0, 5)(new Date(ms).toTimeString())
+const clock = (ms: number) => Str.slice(0, 5)(DateTime.toDateUtc(DateTime.makeUnsafe(ms)).toTimeString())
 
 const seed = Command.make(
 	"seed-demo",
@@ -326,7 +331,18 @@ const seed = Command.make(
 			onSome: (state) => DateTime.toEpochMillis(state.anchor),
 			onNone: () =>
 				flags.anchor === "now"
-					? Math.floor(Date.now() / (5 * MINUTE)) * 5 * MINUTE
+					? Num.multiply(
+							Num.multiply(
+								Math.floor(
+									Num.divideUnsafe(
+										DateTime.nowUnsafe().epochMilliseconds,
+										Num.multiply(5, MINUTE),
+									),
+								),
+								5,
+							),
+							MINUTE,
+						)
 					: Option.match(Schema.decodeOption(Schema.DateTimeUtcFromString)(flags.anchor), {
 							onSome: DateTime.toEpochMillis,
 							onNone: () => Number.NaN,
@@ -360,16 +376,16 @@ const seed = Command.make(
 		const incidentBeforeAnchorMs = Option.match(previous, {
 			onSome: (state) =>
 				state.incidentAt === undefined
-					? flags.incidentMinutes * MINUTE
-					: anchor - DateTime.toEpochMillis(state.incidentAt),
-			onNone: () => flags.incidentMinutes * MINUTE,
+					? Num.multiply(flags.incidentMinutes, MINUTE)
+					: Num.subtract(anchor, DateTime.toEpochMillis(state.incidentAt)),
+			onNone: () => Num.multiply(flags.incidentMinutes, MINUTE),
 		})
 		const world = new World({
 			anchor,
 			// A resumed run keeps the original window, so pods, versions and the incident line up.
 			windowMs: Option.match(previous, {
-				onSome: (state) => anchor - DateTime.toEpochMillis(state.start),
-				onNone: () => hours * HOUR,
+				onSome: (state) => Num.subtract(anchor, DateTime.toEpochMillis(state.start)),
+				onNone: () => Num.multiply(hours, HOUR),
 			}),
 			incidentBeforeAnchorMs,
 			peakTracesPerMinute: flags.rate,
@@ -388,16 +404,17 @@ const seed = Command.make(
 
 		const totals = { traces: 0, errors: 0, spans: 0, logs: 0 }
 		// Seeded per window, so a follow run never replays the backfill's trace ids.
-		const rngFor = (from: number) => new Rng(Math.imul(seed, 0x9e3779b1) ^ Math.floor(from / MINUTE))
+		const rngFor = (from: number) =>
+			new Rng(Math.imul(seed, 0x9e3779b1) ^ Math.floor(Num.divideUnsafe(from, MINUTE)))
 		const sendWindow = (from: number, to: number) =>
 			Effect.gen(function* () {
 				const out = generateWindow(world, rngFor(from), from, to)
 				const spans = count(out.spans)
 				const logs = count(out.logs)
-				totals.traces += out.traceCount
-				totals.errors += out.errorTraceCount
-				totals.spans += spans
-				totals.logs += logs
+				totals.traces = Num.sum(totals.traces, out.traceCount)
+				totals.errors = Num.sum(totals.errors, out.errorTraceCount)
+				totals.spans = Num.sum(totals.spans, spans)
+				totals.logs = Num.sum(totals.logs, logs)
 				if (!flags.dryRun) {
 					yield* Effect.forEach(requestsFor(out), ({ path, body }) => post(target, path, body), {
 						concurrency: 4,
@@ -409,8 +426,12 @@ const seed = Command.make(
 						`${Str.padStart(7)(String(spans))} spans  ${Str.padStart(6)(String(logs))} logs`,
 				)
 			})
-		const windows = Array.from({ length: hours }, (_, i) => anchor - hours * HOUR + i * HOUR)
-		yield* Effect.forEach(windows, (from) => sendWindow(from, Math.min(from + HOUR, anchor)))
+		const windows = Array.from({ length: hours }, (_, i) =>
+			Num.sum(Num.subtract(anchor, Num.multiply(hours, HOUR)), Num.multiply(i, HOUR)),
+		)
+		yield* Effect.forEach(windows, (from) =>
+			sendWindow(from, Num.ReducerMin.combine(Num.sum(from, HOUR), anchor)),
+		)
 
 		yield* Console.log(
 			`\n${flags.dryRun ? "would send" : "sent"} ${totals.traces} traces (${totals.errors} failed), ${totals.spans} spans, ${totals.logs} logs`,
@@ -421,10 +442,10 @@ const seed = Command.make(
 			fs.writeFileString(
 				STATE_FILE,
 				`${encodeStateJson({
-					anchor: new Date(anchor).toISOString(),
-					start: new Date(world.start).toISOString(),
-					incidentAt: new Date(world.incidentAt).toISOString(),
-					followedThrough: new Date(followedThrough).toISOString(),
+					anchor: DateTime.formatIso(DateTime.makeUnsafe(anchor)),
+					start: DateTime.formatIso(DateTime.makeUnsafe(world.start)),
+					incidentAt: DateTime.formatIso(DateTime.makeUnsafe(world.incidentAt)),
+					followedThrough: DateTime.formatIso(DateTime.makeUnsafe(followedThrough)),
 					orgId: Option.getOrNull(orgId),
 					seed,
 				})}\n`,
@@ -442,14 +463,14 @@ const seed = Command.make(
 		yield* Console.log(`\nfollowing from ${clock(cursor)}: one window per minute, Ctrl-C to stop`)
 		return yield* Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
-			const end = Math.floor(now / MINUTE) * MINUTE
+			const end = Num.multiply(Math.floor(Num.divideUnsafe(now, MINUTE)), MINUTE)
 			const catchUp = Array.from(
-				{ length: Math.ceil((end - cursor) / HOUR) },
-				(_, i) => cursor + i * HOUR,
+				{ length: Math.ceil(Num.divideUnsafe(Num.subtract(end, cursor), HOUR)) },
+				(_, i) => Num.sum(cursor, Num.multiply(i, HOUR)),
 			)
 			yield* Effect.forEach(catchUp, (from) =>
 				Effect.gen(function* () {
-					const to = Math.min(from + HOUR, end)
+					const to = Num.ReducerMin.combine(Num.sum(from, HOUR), end)
 					yield* sendWindow(from, to)
 					cursor = to
 					yield* writeState(cursor)
@@ -461,7 +482,9 @@ const seed = Command.make(
 				),
 			)
 			const sleepFrom = yield* Clock.currentTimeMillis
-			yield* Effect.sleep(`${MINUTE - (sleepFrom % MINUTE) + 2_000} millis`)
+			yield* Effect.sleep(
+				`${Num.sum(Num.subtract(MINUTE, Num.remainder(sleepFrom, MINUTE)), 2_000)} millis`,
+			)
 		}).pipe(Effect.forever)
 	}),
 ).pipe(Command.withDescription("Seed the local stack with the Acme Shop demo world"))

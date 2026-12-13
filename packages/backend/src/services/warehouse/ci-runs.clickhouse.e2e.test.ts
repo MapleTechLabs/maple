@@ -19,9 +19,9 @@ const ORG_ID = OrgId.make("org_ci_runs_e2e")
 const READS_ORG_ID = OrgId.make("org_ci_reads_e2e")
 
 // Anchored to now: `traces` carries a 30-day TTL enforced at insert.
-const BASE_MS = Date.now() - 2 * 3_600_000
+const BASE_MS = DateTime.nowUnsafe().epochMilliseconds - 2 * 3_600_000
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 const REPO = "map('service.name', 'github-actions', 'vcs.owner.name', 'acme', 'vcs.repository.name', 'api')"
 

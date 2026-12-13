@@ -5,7 +5,7 @@
  * to: the popup opened, started and watched (`page/integrations/subscription.ts`), the callback
  * page's `postMessage` and the cross-tab relay (`connect-returns.ts`). Tests provide a scripted one.
  */
-import { Context, Effect, Layer, Queue, Stream } from "effect"
+import { Number as Num, Context, Effect, Layer, Queue, Stream } from "effect"
 import {
 	type ConnectAttempt,
 	type ConnectProvider,
@@ -13,11 +13,7 @@ import {
 	PROVIDERS,
 	startConnect,
 } from "../model/connect"
-import {
-	type ConnectReturn,
-	openerReturns,
-	relayedReturns,
-} from "../model/connect-returns"
+import { type ConnectReturn, openerReturns, relayedReturns } from "../model/connect-returns"
 import { openPopup } from "../model/subscription"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../../platform/api-clients"
 
@@ -82,7 +78,8 @@ const ticker = (polls: boolean, isClosed: () => boolean, graceMs: number | null)
 		Effect.gen(function* () {
 			const tick = (ticks: number) =>
 				Effect.sync(() => {
-					if (polls && ticks % POLL_EVERY_TICKS === 0) Queue.offerUnsafe(queue, { _tag: "Polled" })
+					if (polls && Num.remainder(ticks, POLL_EVERY_TICKS) === 0)
+						Queue.offerUnsafe(queue, { _tag: "Polled" })
 					if (graceMs === null && isClosed()) {
 						Queue.offerUnsafe(queue, { _tag: "Closed" })
 						return false
@@ -91,7 +88,7 @@ const ticker = (polls: boolean, isClosed: () => boolean, graceMs: number | null)
 				})
 			const ticking = (ticks: number): Effect.Effect<void> =>
 				Effect.flatMap(Effect.delay(tick(ticks), POPUP_TICK_MS), (isOpen) =>
-					isOpen ? ticking(ticks + 1) : Effect.void,
+					isOpen ? ticking(Num.increment(ticks)) : Effect.void,
 				)
 			yield* Effect.forkScoped(ticking(1))
 			if (graceMs !== null)

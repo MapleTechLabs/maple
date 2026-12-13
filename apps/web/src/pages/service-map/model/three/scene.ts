@@ -17,7 +17,7 @@ import { moveTool, type Placement } from "./move-tool"
 import { canPlace } from "../factory/occupancy"
 import { CELL_SIZE, sceneToCell } from "../factory/grid"
 import { type Layout, layoutOf, makeWorld, sceneryKey, sceneryOf, type World } from "./world"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 // The 3D service map: an orthographic, flat renderer (dpr 1 to 2, antialias, alpha), its demand
 // or always frame loop, the camera rig and machine picking. The lazy scene chunk's entry; the view owns all DOM.
@@ -74,10 +74,10 @@ const noPop = (): Pop | null => null
 
 /** An orthographic camera framed to the canvas size: one unit is one pixel at zoom 1. */
 const fitFrustum = (camera: THREE.OrthographicCamera, { width, height }: Size) => {
-	camera.left = width / -2
-	camera.right = width / 2
-	camera.top = height / 2
-	camera.bottom = height / -2
+	camera.left = Num.divideUnsafe(width, -2)
+	camera.right = Num.divideUnsafe(width, 2)
+	camera.top = Num.divideUnsafe(height, 2)
+	camera.bottom = Num.divideUnsafe(height, -2)
 	camera.updateProjectionMatrix()
 }
 
@@ -101,7 +101,10 @@ const aim = (camera: THREE.Camera, event: ToolPointer, size: Size): THREE.Raycas
 	// Ink strokes should only catch clicks close to the visible line.
 	raycaster.params.Line.threshold = 0.055
 	raycaster.setFromCamera(
-		new THREE.Vector2((event.offsetX / size.width) * 2 - 1, -(event.offsetY / size.height) * 2 + 1),
+		new THREE.Vector2(
+			Num.decrement(Num.multiply(Num.divideUnsafe(event.offsetX, size.width), 2)),
+			Num.increment(Num.multiply(-Num.divideUnsafe(event.offsetY, size.height), 2)),
+		),
 		camera,
 	)
 	return raycaster
@@ -205,19 +208,34 @@ const GRID_MARGIN = 24
 /** Customize mode's floor grid: one line per cell over the districts and a margin, faint ink,
  * just above the meadow. Lines fall on cell edges, since a cell's centre is `cell * CELL_SIZE`. */
 const editGrid = (ink: string, districts: ReadonlyArray<District>) => {
-	const toCell = (value: number) => Math.round(value / CELL_SIZE)
-	const minX = Math.min(0, ...Arr.map(districts, (d) => toCell(d.position[0] - d.width / 2)))
-	const maxX = Math.max(0, ...Arr.map(districts, (d) => toCell(d.position[0] + d.width / 2)))
-	const minZ = Math.min(0, ...Arr.map(districts, (d) => toCell(d.position[2] - d.depth / 2)))
-	const maxZ = Math.max(0, ...Arr.map(districts, (d) => toCell(d.position[2] + d.depth / 2)))
-	const cells = Math.max(maxX - minX, maxZ - minZ) + GRID_MARGIN * 2
-	const grid = new THREE.GridHelper(cells * CELL_SIZE, cells, ink, ink)
+	const toCell = (value: number) => Num.round(Num.divideUnsafe(value, CELL_SIZE), 0)
+	const minX = Num.ReducerMin.combineAll([
+		0,
+		...Arr.map(districts, (d) => toCell(Num.subtract(d.position[0], Num.divideUnsafe(d.width, 2)))),
+	])
+	const maxX = Num.ReducerMax.combineAll([
+		0,
+		...Arr.map(districts, (d) => toCell(Num.sum(d.position[0], Num.divideUnsafe(d.width, 2)))),
+	])
+	const minZ = Num.ReducerMin.combineAll([
+		0,
+		...Arr.map(districts, (d) => toCell(Num.subtract(d.position[2], Num.divideUnsafe(d.depth, 2)))),
+	])
+	const maxZ = Num.ReducerMax.combineAll([
+		0,
+		...Arr.map(districts, (d) => toCell(Num.sum(d.position[2], Num.divideUnsafe(d.depth, 2)))),
+	])
+	const cells = Num.sum(
+		Num.ReducerMax.combine(Num.subtract(maxX, minX), Num.subtract(maxZ, minZ)),
+		Num.multiply(GRID_MARGIN, 2),
+	)
+	const grid = new THREE.GridHelper(Num.multiply(cells, CELL_SIZE), cells, ink, ink)
 	// An even count puts lines through the centre, so shift the centre half a cell onto an edge.
-	const half = cells % 2 === 0 ? CELL_SIZE / 2 : 0
+	const half = Num.remainder(cells, 2) === 0 ? Num.divideUnsafe(CELL_SIZE, 2) : 0
 	grid.position.set(
-		Math.round((minX + maxX) / 2) * CELL_SIZE + half,
+		Num.sum(Num.multiply(Num.round(Num.divideUnsafe(Num.sum(minX, maxX), 2), 0), CELL_SIZE), half),
 		0.02,
-		Math.round((minZ + maxZ) / 2) * CELL_SIZE + half,
+		Num.sum(Num.multiply(Num.round(Num.divideUnsafe(Num.sum(minZ, maxZ), 2), 0), CELL_SIZE), half),
 	)
 	Arr.forEach([grid.material].flat(), (material) => {
 		material.transparent = true
@@ -287,11 +305,11 @@ export function startScene(
 		built: build(sceneryHolder, world, initial, null, flowing),
 	}
 	const invalidate = () => {
-		state.pending = Math.min(60, state.pending + 1)
+		state.pending = Num.ReducerMin.combine(60, Num.increment(state.pending))
 	}
 	const resize = () => {
 		state.size = measure(container)
-		renderer.setPixelRatio(Math.min(Math.max(1, window.devicePixelRatio), 2))
+		renderer.setPixelRatio(Num.ReducerMin.combine(Num.ReducerMax.combine(1, window.devicePixelRatio), 2))
 		renderer.setSize(state.size.width, state.size.height, true)
 		fitFrustum(camera, state.size)
 		invalidate()
@@ -330,7 +348,11 @@ export function startScene(
 		world
 			.machine(id)
 			?.getObjectByName(MACHINE_BODY)
-			?.scale.set(1 - lift / 2, 1 + lift, 1 - lift / 2)
+			?.scale.set(
+				Num.subtract(1, Num.divideUnsafe(lift, 2)),
+				Num.sum(1, lift),
+				Num.subtract(1, Num.divideUnsafe(lift, 2)),
+			)
 	const loop = (now: number) => {
 		state.raf = requestAnimationFrame(loop)
 		const idle = state.pending === 0 && now > state.awakeUntil
@@ -343,10 +365,11 @@ export function startScene(
 		)
 			return
 		// Ambient traffic alone runs at 30 to 40 fps; camera moves and clicks draw every frame.
-		if (live.input.flight !== "playing" && idle && now - state.last < AMBIENT_FRAME_MS) return
+		if (live.input.flight !== "playing" && idle && Num.subtract(now, state.last) < AMBIENT_FRAME_MS)
+			return
 		const projectSpots = state.pending > 0
-		state.pending = Math.max(0, state.pending - 1)
-		const delta = (now - state.last) / 1000
+		state.pending = Num.ReducerMax.combine(0, Num.decrement(state.pending))
+		const delta = Num.divideUnsafe(Num.subtract(now, state.last), 1000)
 		state.last = now
 		rig()
 		if (deck !== null) {
@@ -372,7 +395,7 @@ export function startScene(
 				const inside = x >= 0 && x <= state.size.width && y >= 0 && y <= state.size.height
 				button.style.visibility = inside ? "visible" : "hidden"
 				if (spot.landmark === "lighthouse") button.setAttribute("aria-pressed", String(spot.visible))
-				button.style.transform = `translate(${x - spot.width / 2}px,${y - spot.height / 2}px)`
+				button.style.transform = `translate(${Num.subtract(x, Num.divideUnsafe(spot.width, 2))}px,${Num.subtract(y, Num.divideUnsafe(spot.height, 2))}px)`
 				button.style.width = `${spot.width}px`
 				button.style.height = `${spot.height}px`
 			}
@@ -380,8 +403,16 @@ export function startScene(
 		const pop = state.pop
 		if (pop !== null) {
 			// A newly selected machine squashes and springs back once, standing on its pad.
-			const t = Math.max(0, now - pop.start) / POP_MS
-			squash(pop.id, t >= 1 ? 0 : 0.1 * Math.sin(t * 2.5 * Math.PI) * (1 - t) ** 2)
+			const t = Num.divideUnsafe(Num.ReducerMax.combine(0, Num.subtract(now, pop.start)), POP_MS)
+			squash(
+				pop.id,
+				t >= 1
+					? 0
+					: Num.multiply(
+							Num.multiply(0.1, Math.sin(Num.multiply(Num.multiply(t, 2.5), Math.PI))),
+							Num.subtract(1, t) ** 2,
+						),
+			)
 			if (t >= 1) state.pop = null
 		}
 		renderer.render(scene, camera)
@@ -431,7 +462,7 @@ export function startScene(
 		if (spot.landmark === "seaplane") onFlight("ready")
 		else {
 			const duration = spot.trigger(live.input.reducedMotion)
-			state.awakeUntil = Math.max(state.awakeUntil, performance.now() + duration)
+			state.awakeUntil = Num.ReducerMax.combine(state.awakeUntil, Num.sum(performance.now(), duration))
 			invalidate()
 		}
 		return true
@@ -453,7 +484,7 @@ export function startScene(
 		select: onSelect,
 		quack: (count) => quacks.quack(count),
 		wake: (ms) => {
-			state.awakeUntil = Math.max(state.awakeUntil, performance.now() + ms)
+			state.awakeUntil = Num.ReducerMax.combine(state.awakeUntil, Num.sum(performance.now(), ms))
 		},
 		invalidate,
 		previewMachine,
@@ -515,7 +546,7 @@ export function startScene(
 			if (input.selectedId !== null && input.selectedId !== previous.selectedId && input.flowing) {
 				const start = performance.now()
 				state.pop = { id: input.selectedId, start }
-				state.awakeUntil = Math.max(state.awakeUntil, start + POP_MS)
+				state.awakeUntil = Num.ReducerMax.combine(state.awakeUntil, Num.sum(start, POP_MS))
 			}
 			// A camera command changes no scene prop, but the zoom still needs frames to land.
 			if (

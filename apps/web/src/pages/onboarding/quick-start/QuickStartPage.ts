@@ -7,7 +7,7 @@
  */
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Array as Arr, Record as Rec, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Stream, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { connectPollTicks } from "../model/quick-start-connect"
 import { ADMIN_ONLY, isAlreadyInvited, loadingTeam, ready, selfHostedTeam } from "../model/quick-start-team"
@@ -172,7 +172,7 @@ const openedDrawer = ($: Step, platform: StackPlatform) => {
 				: {
 						platform,
 						isOpen: true,
-						instance: (previous?.instance ?? 0) + 1,
+						instance: Num.increment(previous?.instance ?? 0),
 						isExited: false,
 						hasCreated: false,
 					},
@@ -323,7 +323,9 @@ export const QuickStartPage = QuickStartDef.make({
 		},
 		ElapsedConnectPoll: ($) => {
 			const platforms = $.model.state?.stack.platforms ?? []
-			return $.evolve({ connect: { ...$.model.connect, polls: $.model.connect.polls + 1 } }).run(
+			return $.evolve({
+				connect: { ...$.model.connect, polls: Num.increment($.model.connect.polls) },
+			}).run(
 				LoadConnectPresence.make({ orgId: $.props.orgId }),
 				...(platforms.length === 0 ? [] : [LoadConnected.make({ orgId: $.props.orgId, platforms })]),
 			)

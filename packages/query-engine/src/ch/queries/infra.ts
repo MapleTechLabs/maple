@@ -43,7 +43,7 @@ import {
 	type KeyedMap,
 	type PartialColumns,
 } from "./infra-partials"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 const HOSTMETRIC_NAMES = [
 	"system.cpu.utilization",
@@ -954,7 +954,7 @@ const steadyDivisor = ($: DivisorColumns, usageMetric: string, shareMetric: stri
 		CH.if_(
 			lowest
 				.gt(0)
-				.and(highest.lte(lowest.mul(1 + 1e-9)))
+				.and(highest.lte(lowest.mul(Num.sum(1, 1e-9))))
 				.and(CH.sumIf($.PositiveSamples, usage).eq(CH.sumIf($.PositiveSamples, share))),
 			highest,
 			CH.lit(0),

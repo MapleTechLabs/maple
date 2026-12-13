@@ -38,6 +38,7 @@ import {
 	type RailwayEnvironmentRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	DateTime,
 	Clock,
 	Context,
@@ -75,20 +76,20 @@ import {
 } from "@maple/backend/services/ingest/ingest-sender"
 
 const SAMPLE_RATE_SECONDS = 60
-const SAMPLE_MS = SAMPLE_RATE_SECONDS * 1000
+const SAMPLE_MS = Num.multiply(SAMPLE_RATE_SECONDS, 1000)
 /** Railway's newest samples are still being averaged; stay this far behind now. */
-const SAFETY_LAG_MS = 2 * 60_000
+const SAFETY_LAG_MS = Num.multiply(2, 60_000)
 /** History pulled on a fresh environment. Railway keeps 30 days; an hour fills the charts. */
-const INITIAL_BACKFILL_MS = 60 * 60_000
+const INITIAL_BACKFILL_MS = Num.multiply(60, 60_000)
 /** Cap per call, so a long outage catches up without one huge response. */
-const MAX_WINDOW_MS = 6 * 60 * 60_000
-const DISCOVERY_TTL_MS = 60 * 60_000
-const LEASE_MS = 4 * 60_000
+const MAX_WINDOW_MS = Num.multiply(Num.multiply(6, 60), 60_000)
+const DISCOVERY_TTL_MS = Num.multiply(60, 60_000)
+const LEASE_MS = Num.multiply(4, 60_000)
 /**
  * A tick must finish inside its lease or the next one overlaps it. Discovery is capped at 60s,
  * each environment at 30s (Railway) + 30s (ingest), and no environment starts after this budget.
  */
-const TICK_BUDGET_MS = 2.5 * 60_000
+const TICK_BUDGET_MS = Num.multiply(2.5, 60_000)
 const DISCOVERY_TIMEOUT = Duration.seconds(60)
 const MAX_ENVIRONMENT_CALLS_PER_TICK = 15
 /**
@@ -107,13 +108,13 @@ const encodeServices = Schema.encodeSync(ServicesJson)
 const SYSTEM_USER_ID = decodeUserId("system-railway-metrics")
 
 /** An environment with no good poll in this long reads stale, the same window as the inventory. */
-const ENVIRONMENT_STALE_MS = 30 * 60_000
+const ENVIRONMENT_STALE_MS = Num.multiply(30, 60_000)
 
 const TOKEN_REJECTED_REASON = "Railway rejected the token. Reconnect Railway with a new token."
 
 const toPersistenceError = makePersistenceErrorMapper(IntegrationsPersistenceError, "Railway database error")
 
-const floorToSample = (ms: number) => ms - (ms % SAMPLE_MS)
+const floorToSample = (ms: number) => Num.subtract(ms, Num.remainder(ms, SAMPLE_MS))
 
 const parseServices = (json: string): Readonly<Record<string, string>> =>
 	decodeServices(json).pipe((option) => (option._tag === "Some" ? option.value : {}))
@@ -133,7 +134,9 @@ const railwayFailure = (
 				_tag: "RateLimited",
 				message: error.message,
 				retryAfterMs:
-					error.retryAfterSeconds === undefined ? undefined : error.retryAfterSeconds * 1000,
+					error.retryAfterSeconds === undefined
+						? undefined
+						: Num.multiply(error.retryAfterSeconds, 1000),
 			}
 		case "upstream":
 		case "invalid_response":
@@ -143,10 +146,10 @@ const railwayFailure = (
 
 /** Next window for an environment, or null when it is caught up. */
 export const nextWindow = (watermarkAt: number | null, now: number) => {
-	const horizonMs = floorToSample(now - SAFETY_LAG_MS)
-	const startMs = watermarkAt === null ? horizonMs - INITIAL_BACKFILL_MS : watermarkAt
+	const horizonMs = floorToSample(Num.subtract(now, SAFETY_LAG_MS))
+	const startMs = watermarkAt === null ? Num.subtract(horizonMs, INITIAL_BACKFILL_MS) : watermarkAt
 	// Cap the end, not the start: a long gap catches up one window per tick instead of being skipped.
-	const endMs = Math.min(horizonMs, startMs + MAX_WINDOW_MS)
+	const endMs = Num.ReducerMin.combine(horizonMs, Num.sum(startMs, MAX_WINDOW_MS))
 	return startMs < endMs ? { startMs, endMs } : null
 }
 
@@ -410,7 +413,7 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 					const now = yield* Clock.currentTimeMillis
 					yield* fetchEnvironmentMetrics(httpClient, token, {
 						environmentId: probe.environmentId,
-						startMs: floorToSample(now) - 5 * 60_000,
+						startMs: Num.subtract(floorToSample(now), Num.multiply(5, 60_000)),
 						endMs: floorToSample(now),
 						sampleRateSeconds: SAMPLE_RATE_SECONDS,
 					}).pipe(Effect.mapError(toConnectError))
@@ -625,7 +628,7 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 				const now = yield* Clock.currentTimeMillis
 				// A paused source reads nothing; its watermarks follow the clock so a resume starts at now.
 				const followClock = Effect.gen(function* () {
-					const horizonMs = floorToSample(now - SAFETY_LAG_MS)
+					const horizonMs = floorToSample(Num.subtract(now, SAFETY_LAG_MS))
 					yield* dbExecute((db) =>
 						db.run(
 							PG.update(RailwayEnvironments)
@@ -676,7 +679,8 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 						)
 
 				const needsDiscovery =
-					claimed.discoveredAt === null || now - claimed.discoveredAt >= DISCOVERY_TTL_MS
+					claimed.discoveredAt === null ||
+					Num.subtract(now, claimed.discoveredAt) >= DISCOVERY_TTL_MS
 				const discoveryCalls = needsDiscovery ? 2 : 0
 				const discovery = needsDiscovery
 					? yield* Effect.result(
@@ -720,7 +724,7 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 					(item) => item.window !== null,
 				)
 					// Most-behind first, so a tight call budget still spreads across environments.
-					.sort((a, b) => (a.window?.startMs ?? 0) - (b.window?.startMs ?? 0))
+					.sort((a, b) => Num.subtract(a.window?.startMs ?? 0, b.window?.startMs ?? 0))
 					.slice(0, MAX_ENVIRONMENT_CALLS_PER_TICK)
 
 				// `stopped` ends the pass: later environments are not polled this tick.
@@ -740,10 +744,11 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 							? Effect.succeed(tally)
 							: Effect.gen(function* () {
 									// The rest catch up next tick; their watermarks are untouched.
-									if ((yield* Clock.currentTimeMillis) - now >= TICK_BUDGET_MS) {
+									const currentTimeMs = yield* Clock.currentTimeMillis
+									if (Num.subtract(currentTimeMs, now) >= TICK_BUDGET_MS) {
 										return { ...tally, budgetSpent: true }
 									}
-									const called = { ...tally, callsMade: tally.callsMade + 1 }
+									const called = { ...tally, callsMade: Num.increment(tally.callsMade) }
 									const result = yield* Effect.result(
 										pollEnvironment(row, token, ingestKey.value, window, sourceId),
 									)
@@ -765,13 +770,16 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 											lastErrorAt: null,
 											updatedAt: now,
 										})
-										return { ...called, rowsIngested: called.rowsIngested + outcome }
+										return {
+											...called,
+											rowsIngested: Num.sum(called.rowsIngested, outcome),
+										}
 									}
 									const failure = outcome
 									const message = pollFailureMessage(failure)
 									const failed = {
 										...called,
-										failures: called.failures + 1,
+										failures: Num.increment(called.failures),
 										lastError: message,
 									}
 									yield* Effect.logWarning("railway environment poll failed", {
@@ -853,8 +861,10 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 				})
 				return {
 					orgs: connections.length,
-					rowsIngested: Arr.reduce(summaries, 0, (sum, summary) => sum + summary.rowsIngested),
-					failures: Arr.reduce(summaries, 0, (sum, summary) => sum + summary.failures),
+					rowsIngested: Arr.reduce(summaries, 0, (sum, summary) =>
+						Num.sum(sum, summary.rowsIngested),
+					),
+					failures: Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.failures)),
 					skipped: Arr.filter(summaries, (summary) => summary.skipped !== null).length,
 				} satisfies RailwayPollAllOrgsSummary
 			}).pipe(Effect.withSpan("RailwayMetricsService.pollAllOrgs"))

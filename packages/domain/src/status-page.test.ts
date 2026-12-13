@@ -1,4 +1,4 @@
-import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { StatusPageComponentId, StatusPageId } from "@maple/primitives"
 import {
@@ -440,7 +440,7 @@ describe("resolveStatusPageTheme", () => {
 				contrastRatio(tokens.primaryFg, tokens.primary),
 			)
 		})
-		expect(Math.min(...fills)).toBeGreaterThanOrEqual(4.5)
+		expect(Num.ReducerMin.combineAll(fills)).toBeGreaterThanOrEqual(4.5)
 	})
 
 	it("fills the brand colour with a custom accent, with readable text on it", () => {
@@ -579,11 +579,14 @@ describe("theme readability", () => {
 			const resolved = resolveStatusPageTheme(theme({ preset }))
 			return Arr.flatMap([resolved.light, resolved.dark], (tokens) =>
 				Arr.map([tokens.ok, tokens.degraded, tokens.partial, tokens.major], (colour) =>
-					Math.min(contrastRatio(colour, tokens.bg), contrastRatio(colour, tokens.card)),
+					Num.ReducerMin.combine(
+						contrastRatio(colour, tokens.bg),
+						contrastRatio(colour, tokens.card),
+					),
 				),
 			)
 		})
-		expect(Math.min(...worst)).toBeGreaterThanOrEqual(4.5)
+		expect(Num.ReducerMin.combineAll(worst)).toBeGreaterThanOrEqual(4.5)
 	})
 })
 

@@ -3,7 +3,7 @@
 /** `/infra/cloudflare`: zones, Workers and queues, or why there are none yet. */
 import { Component, Subscription } from "effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Array as Arr, Clock, Duration, Effect, Stream } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { cloudflareAccounts } from "../model/cloudflare/accounts"
@@ -177,7 +177,7 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 			$.evolve({ queueSort: nextSort($.model.queueSort, key, { stringKeys: ["queueName"] }) }),
 		ClickedRetryStatus: ($) => $.run(RefreshCloudflareIngest.make({})),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshCloudflareInfra.make({}))
 				.run(CompleteCloudflareReloadSpin.make({ version: refreshVersion }))

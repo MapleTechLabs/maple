@@ -370,12 +370,12 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 				const byType = new Map<string, number>()
 				let total = 0
 				for (const { assetType, projectId, count } of counts) {
-					byType.set(assetType, (byType.get(assetType) ?? 0) + count)
+					byType.set(assetType, Num.sum(byType.get(assetType) ?? 0, count))
 					if (
 						(filter.assetType === undefined || filter.assetType === assetType) &&
 						(filter.projectId === undefined || filter.projectId === projectId)
 					) {
-						total += count
+						total = Num.sum(total, count)
 					}
 				}
 				return {
@@ -383,7 +383,7 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 					total:
 						filter.name === undefined
 							? total
-							: Arr.reduce(named, 0, (sum, { count }) => sum + count),
+							: Arr.reduce(named, 0, (sum, { count }) => Num.sum(sum, count)),
 					types: Arr.map([...byType], ([assetType, count]) => ({ assetType, count })).sort((a, b) =>
 						Str.localeCompare(b.assetType)(a.assetType),
 					),

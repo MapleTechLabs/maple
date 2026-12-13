@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html"
 import type { DeploymentEdge, DeploymentResource } from "@maple/domain/deployments"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	fitLabel,
 	LABEL_GAP,
@@ -40,8 +40,8 @@ const TONE_LABEL = {
 const label = <M>(h: Html.H<M>, node: WiringNode, x: number, anchor: "start" | "end") =>
 	h.svgText
 		.attrs({
-			x: String(anchor === "end" ? x - LABEL_GAP : x + LABEL_GAP),
-			y: String(node.y + (node.kind ? -2 : 4)),
+			x: String(anchor === "end" ? Num.subtract(x, LABEL_GAP) : Num.sum(x, LABEL_GAP)),
+			y: String(Num.sum(node.y, node.kind ? -2 : 4)),
 			"text-anchor": anchor,
 			class: node.external ? "fill-muted-foreground text-2xs" : "fill-foreground text-2xs",
 		})
@@ -51,8 +51,8 @@ const kindLabel = <M>(h: Html.H<M>, node: WiringNode, x: number, anchor: "start"
 	node.kind
 		? h.svgText
 				.attrs({
-					x: String(anchor === "end" ? x - LABEL_GAP : x + LABEL_GAP),
-					y: String(node.y + 10),
+					x: String(anchor === "end" ? Num.subtract(x, LABEL_GAP) : Num.sum(x, LABEL_GAP)),
+					y: String(Num.sum(node.y, 10)),
 					"text-anchor": anchor,
 					class: "fill-muted-foreground text-3xs",
 				})

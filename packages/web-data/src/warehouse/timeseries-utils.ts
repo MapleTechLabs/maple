@@ -1,15 +1,15 @@
 import { bucketTimeline, computeBucketSecondsForRange, formatWarehouseDateTime } from "@maple/query-client"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime as DT, Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 const TINYBIRD_DATETIME_RE = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(\.\d+)?$/
 
 function toEpochMs(value: string): number {
-	return new Date(Str.replace(" ", "T")(value) + "Z").getTime()
+	return Option.getOrUndefined(DT.make(Str.replace(" ", "T")(value) + "Z"))?.epochMilliseconds ?? Number.NaN
 }
 
 function ceilToBucketMs(epochMs: number, bucketSeconds: number): number {
-	const bucketMs = bucketSeconds * 1000
-	return Math.ceil(epochMs / bucketMs) * bucketMs
+	const bucketMs = Num.multiply(bucketSeconds, 1000)
+	return Num.multiply(Math.ceil(Num.divideUnsafe(epochMs, bucketMs)), bucketMs)
 }
 
 /**
@@ -24,12 +24,14 @@ export function firstFullBucketIso(startTime: string | undefined, bucketSeconds:
 	if (!startTime) return null
 	const startMs = toEpochMs(startTime)
 	if (Number.isNaN(startMs)) return null
-	return new Date(ceilToBucketMs(startMs, bucketSeconds)).toISOString()
+	return DT.formatIso(DT.makeUnsafe(ceilToBucketMs(startMs, bucketSeconds)))
 }
 
 /** Default trailing 24-hour warehouse window in ClickHouse datetime format. */
 export const default24hTimeRange = (nowMillis: number) => ({
-	startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
+	startTime: formatWarehouseDateTime(
+		Num.subtract(nowMillis, Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+	),
 	endTime: formatWarehouseDateTime(nowMillis),
 })
 
@@ -68,8 +70,8 @@ export function trimSparseLeadingBuckets<T>(
 		const v = getValue(current)
 		const next = getValue(following)
 		if (next <= 0) break
-		if (v >= next * nextRatio) break
-		cutoff++
+		if (v >= Num.multiply(next, nextRatio)) break
+		cutoff = Num.increment(cutoff)
 	}
 	return rows.slice(cutoff)
 }
@@ -85,12 +87,12 @@ export function toIsoBucket(value: string | Date): string {
 		onSome: (match) => `${match[1]}T${match[2]}${match[3] ?? ""}Z`,
 	})
 
-	const parsed = new Date(normalized).getTime()
+	const parsed = Option.getOrUndefined(DT.make(normalized))?.epochMilliseconds ?? Number.NaN
 	if (Number.isNaN(parsed)) {
 		return raw
 	}
 
-	return new Date(parsed).toISOString()
+	return DT.formatIso(DT.makeUnsafe(parsed))
 }
 
 /**
@@ -117,7 +119,7 @@ export function computeBucketSeconds(startTime?: string, endTime?: string, targe
  */
 export function quantizeToMinute(bucketSeconds: number): number {
 	if (!Number.isFinite(bucketSeconds) || bucketSeconds <= 60) return 60
-	return Math.ceil(bucketSeconds / 60) * 60
+	return Num.multiply(Math.ceil(Num.divideUnsafe(bucketSeconds, 60)), 60)
 }
 
 export function buildBucketTimeline(

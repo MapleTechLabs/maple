@@ -43,7 +43,7 @@ import {
 	parseSecretReport,
 	TRIVY_SCRIPT,
 } from "@maple/domain/repo-scan-reports"
-import { Array as Arr, Effect, Result, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Result, String as Str } from "effect"
 
 const IMAGE = "maple-sandbox:verify"
 const TOKEN = "ghs_a_secret_that_must_never_land_on_disk"
@@ -105,7 +105,7 @@ let failures = 0
 const check = (name: string, ok: boolean, detail = "") => {
 	if (ok) console.log(`  ok    ${name}`)
 	else {
-		failures += 1
+		failures = Num.increment(failures)
 		console.log(
 			`  FAIL  ${name}${detail ? `\n        ${Str.replaceAll("\n", "\n        ")(detail)}` : ""}`,
 		)
@@ -127,7 +127,7 @@ const inImage = (program: string, dockerArgs: ReadonlyArray<string> = []) => {
 			"-c",
 			program,
 		],
-		{ encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+		{ encoding: "utf8", maxBuffer: Num.multiply(Num.multiply(32, 1024), 1024) },
 	)
 	return { stdout: result.stdout ?? "", stderr: result.stderr ?? "", status: result.status ?? -1 }
 }
@@ -346,8 +346,11 @@ console.log("\na restored backup")
 
 console.log("\nthe command wrapper")
 {
-	const wrapped = (command: string, args: ReadonlyArray<string>, maxOutputBytes = 48 * 1024): string =>
-		wrapCommand({ command, args, maxOutputBytes })
+	const wrapped = (
+		command: string,
+		args: ReadonlyArray<string>,
+		maxOutputBytes = Num.multiply(48, 1024),
+	): string => wrapCommand({ command, args, maxOutputBytes })
 
 	const one = (label: string, program: string) => {
 		const run = withCheckout([`echo "===${label}==="`, program, `echo "===${label}-END==="`])
@@ -701,7 +704,7 @@ console.log("\nthe repository scanners")
 		token: TOKEN,
 	})
 	const wrapped = (args: ReadonlyArray<string>) =>
-		wrapCommand({ command: "sh", args, maxOutputBytes: 8 * 1024 * 1024 })
+		wrapCommand({ command: "sh", args, maxOutputBytes: Num.multiply(Num.multiply(8, 1024), 1024) })
 	// The real clone, then each scanner exactly as the api runs it: unprivileged, in its own
 	// network namespace, and in a container with no network at all.
 	const run = inImage(

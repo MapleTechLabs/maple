@@ -1,7 +1,17 @@
 // SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
 import { createHash } from "node:crypto"
 import { quoteClickHouseString } from "@maple/domain/clickhouse"
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str, Struct } from "effect"
+import {
+	Number as Num,
+	DateTime as DT,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+	Struct,
+} from "effect"
 import { decodeJsonEachRow, decodeJsonObjectRows } from "../chdb-rows"
 import { LEGACY_LOCAL_SCHEMA } from "../schema-identity"
 import { localSchemaIdentity, localSchemaSnapshot } from "../local-schema-history"
@@ -34,42 +44,42 @@ export const LEGACY_RAW_TABLES = [
 		timeColumn: "TimestampTime",
 		retentionDays: 30,
 		batchRows: 2000,
-		batchBytes: 4 * 1024 * 1024,
+		batchBytes: Num.multiply(Num.multiply(4, 1024), 1024),
 	},
 	{
 		name: "traces",
 		timeColumn: "Timestamp",
 		retentionDays: 30,
 		batchRows: 2000,
-		batchBytes: 4 * 1024 * 1024,
+		batchBytes: Num.multiply(Num.multiply(4, 1024), 1024),
 	},
 	{
 		name: "metrics_sum",
 		timeColumn: "TimeUnix",
 		retentionDays: 90,
 		batchRows: 4000,
-		batchBytes: 4 * 1024 * 1024,
+		batchBytes: Num.multiply(Num.multiply(4, 1024), 1024),
 	},
 	{
 		name: "metrics_gauge",
 		timeColumn: "TimeUnix",
 		retentionDays: 90,
 		batchRows: 4000,
-		batchBytes: 4 * 1024 * 1024,
+		batchBytes: Num.multiply(Num.multiply(4, 1024), 1024),
 	},
 	{
 		name: "metrics_histogram",
 		timeColumn: "TimeUnix",
 		retentionDays: 90,
 		batchRows: 2000,
-		batchBytes: 4 * 1024 * 1024,
+		batchBytes: Num.multiply(Num.multiply(4, 1024), 1024),
 	},
 	{
 		name: "metrics_exponential_histogram",
 		timeColumn: "TimeUnix",
 		retentionDays: 90,
 		batchRows: 2000,
-		batchBytes: 4 * 1024 * 1024,
+		batchBytes: Num.multiply(Num.multiply(4, 1024), 1024),
 	},
 ] as const
 
@@ -328,7 +338,19 @@ const retentionStartAt = (
 ): Effect.Effect<string, LocalStoreMigrationFailedError> => {
 	const cutoff = Date.parse(cutoffAt)
 	return Number.isFinite(cutoff)
-		? Effect.succeed(new Date(cutoff - retentionDays * 24 * 60 * 60 * 1000).toISOString())
+		? Effect.succeed(
+				DT.formatIso(
+					DT.makeUnsafe(
+						Num.subtract(
+							cutoff,
+							Num.multiply(
+								Num.multiply(Num.multiply(Num.multiply(retentionDays, 24), 60), 60),
+								1000,
+							),
+						),
+					),
+				),
+			)
 		: Effect.fail(migrationFailed(`invalid migration cutoff: ${cutoffAt}`))
 }
 
@@ -530,7 +552,7 @@ export const advanceDuplicateKeyProgress = (
 ): Pick<CopyProgress, "duplicateCount" | "duplicateGroupExhausted"> => ({
 	duplicateCount:
 		previousKey === lastKey && !previous.duplicateGroupExhausted
-			? previous.duplicateCount + selectedLastKeyCount
+			? Num.sum(previous.duplicateCount, selectedLastKeyCount)
 			: selectedLastKeyCount,
 	duplicateGroupExhausted: false,
 })
@@ -605,10 +627,10 @@ export const nextFetchRowLimit = (
 	fetchedBytes: number,
 ): number => {
 	if (fetchedRows === 0 || fetchedBytes <= 0) return INITIAL_FETCH_ROWS
-	const averageRowBytes = fetchedBytes / fetchedRows
+	const averageRowBytes = Num.divideUnsafe(fetchedBytes, fetchedRows)
 	// Aim slightly past the byte budget so a typical batch still fills it.
-	const target = Math.ceil((table.batchBytes * 1.25) / averageRowBytes)
-	return Math.max(1, Math.min(table.batchRows, target))
+	const target = Math.ceil(Num.divideUnsafe(Num.multiply(table.batchBytes, 1.25), averageRowBytes))
+	return Num.ReducerMax.combine(1, Num.ReducerMin.combine(table.batchRows, target))
 }
 
 /** The `AND (...)` cursor predicate after `progress`'s last copied key, or "" at the start. */
@@ -689,11 +711,17 @@ const boundedBatch = (
 		(acc, candidate) => {
 			if (acc.full) return acc
 			const candidateBytes = Buffer.byteLength(candidate.encoded)
-			if (acc.selected.length > 0 && acc.byteLength + candidateBytes + 1 > batchBytes)
+			if (
+				acc.selected.length > 0 &&
+				Num.increment(Num.sum(acc.byteLength, candidateBytes)) > batchBytes
+			)
 				return { ...acc, full: true }
 			return {
 				selected: Arr.append(acc.selected, candidate),
-				byteLength: acc.byteLength + candidateBytes + (acc.selected.length === 0 ? 0 : 1),
+				byteLength: Num.sum(
+					Num.sum(acc.byteLength, candidateBytes),
+					acc.selected.length === 0 ? 0 : 1,
+				),
 				full: false,
 			}
 		},
@@ -771,8 +799,8 @@ const copyBatch = Effect.fnUntraced(function* (
 		)}`,
 	)
 	loop.progress = {
-		rows: progress.rows + payload.length,
-		bytes: progress.bytes + byteLength,
+		rows: Num.sum(progress.rows, payload.length),
+		bytes: Num.sum(progress.bytes, byteLength),
 		lastTimestamp: pending.lastTimestamp,
 		lastHash: pending.lastHash,
 		lastTieBreak: pending.lastTieBreak,
@@ -797,7 +825,7 @@ const copyTable = (
 		const loop = {
 			current: initial,
 			progress: copyProgressFor(initial, table.name),
-			fetchRows: Math.min(table.batchRows, INITIAL_FETCH_ROWS),
+			fetchRows: Num.ReducerMin.combine(table.batchRows, INITIAL_FETCH_ROWS),
 		}
 		let more = true
 		return Effect.whileLoop({
@@ -824,7 +852,7 @@ const recoverPendingBatch = Effect.fnUntraced(function* (
 	const previous = copyProgressFor(progress, table.name)
 	const targetRows = Number(current.rowCount)
 	if (targetRows === previous.rows) return Struct.omit(progress, ["pendingBatch"])
-	if (targetRows !== previous.rows + pending.rowCount)
+	if (targetRows !== Num.sum(previous.rows, pending.rowCount))
 		return yield* migrationFailed(
 			"pending migration batch has ambiguous target state; refusing to guess or duplicate rows",
 		)
@@ -858,8 +886,8 @@ const recoverPendingBatch = Effect.fnUntraced(function* (
 		copied: {
 			...progress.copied,
 			[table.name]: {
-				rows: previous.rows + pending.rowCount,
-				bytes: previous.bytes + pending.byteLength,
+				rows: Num.sum(previous.rows, pending.rowCount),
+				bytes: Num.sum(previous.bytes, pending.byteLength),
 				lastTimestamp: pending.lastTimestamp,
 				lastHash: pending.lastHash,
 				lastTieBreak: pending.lastTieBreak,

@@ -10,7 +10,7 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { LINKED_CURSOR_STYLE, LINKED_ZOOM_CLASS, MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { GRID_ROW_HEIGHT } from "../kit/grid-breakpoints"
 import { GRID_INSTRUCTIONS_ID } from "../kit/tile-shell"
 import { type CanvasGrid, canvasGridFor, rootWidgetsOf } from "./grid"
@@ -49,8 +49,8 @@ const handleMessageOf = (event: HandleEvent): ViewMessage => {
 }
 
 const gridArea = (item: GridItem) => ({
-	gridColumn: `${item.x + 1} / span ${item.w}`,
-	gridRow: `${item.y + 1} / span ${item.h}`,
+	gridColumn: `${Num.increment(item.x)} / span ${item.w}`,
+	gridRow: `${Num.increment(item.y)} / span ${item.h}`,
 })
 
 const ResizeHandle = (h: H) =>
@@ -127,8 +127,8 @@ const GestureLayers = (h: H, gesture: GridGesture | null, shown: Layout) => {
 					style: styleText({
 						left: px(gesture.rect.left),
 						top: px(gesture.rect.top),
-						width: px(Math.max(0, gesture.rect.width + gesture.dx)),
-						height: px(Math.max(0, gesture.rect.height + gesture.dy)),
+						width: px(Num.ReducerMax.combine(0, Num.sum(gesture.rect.width, gesture.dx))),
+						height: px(Num.ReducerMax.combine(0, Num.sum(gesture.rect.height, gesture.dy))),
 					}),
 				})
 				.children(

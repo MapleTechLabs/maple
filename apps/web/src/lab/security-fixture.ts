@@ -8,14 +8,14 @@ import {
 	SecurityAuditTargetsResponse,
 	SecurityAuditUnitsResponse,
 } from "@maple/domain/http"
-import { Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr, Record as Rec } from "effect"
 
 // Security Center fixtures for `/lab/security` and the page scene tests: four targets, one run in
 // each state, findings of every verdict. Built relative to `now` so relative times read the same.
 
 const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
+const HOUR = Num.multiply(60, MINUTE)
+const DAY = Num.multiply(24, HOUR)
 
 export const TARGET_IDS = {
 	gateway: "5ec0a0d1-0000-4000-8000-000000000001",
@@ -58,8 +58,8 @@ const target = (
 	discoveryModel: profile === "quick" ? "openai/gpt-6-luna" : null,
 	validationModel: null,
 	createdBy: "user_maya",
-	createdAt: now - 20 * DAY,
-	updatedAt: now - 20 * DAY,
+	createdAt: Num.subtract(now, Num.multiply(20, DAY)),
+	updatedAt: Num.subtract(now, Num.multiply(20, DAY)),
 })
 
 export const targetsOf = (now: number) =>
@@ -119,7 +119,7 @@ const run = (seed: RunSeed) => ({
 	outputTokens: seed.output,
 	costUsd: seed.cost,
 	// The default $0.02 sandbox fee per agent invocation.
-	sandboxUsd: Math.round(seed.spent * 2) / 100,
+	sandboxUsd: Num.divideUnsafe(Num.round(Num.multiply(seed.spent, 2), 0), 100),
 	discoveryModel:
 		seed.profile === "quick" ? "openai/gpt-6-luna" : "deepseek/deepseek-v4.1-flash-1017:nitro",
 	validationModel: "anthropic/claude-sonnet-5.5",
@@ -140,7 +140,7 @@ const runSeeds = (now: number): ReadonlyArray<RunSeed> => [
 		input: 9_020_000,
 		output: 391_000,
 		cost: 97.15,
-		startedAt: now - 72 * MINUTE,
+		startedAt: Num.subtract(now, Num.multiply(72, MINUTE)),
 		finishedAt: null,
 	},
 	{
@@ -153,8 +153,8 @@ const runSeeds = (now: number): ReadonlyArray<RunSeed> => [
 		input: 9_420_000,
 		output: 380_000,
 		cost: 412.8,
-		startedAt: now - 2 * HOUR - 221 * MINUTE,
-		finishedAt: now - 2 * HOUR,
+		startedAt: Num.subtract(Num.subtract(now, Num.multiply(2, HOUR)), Num.multiply(221, MINUTE)),
+		finishedAt: Num.subtract(now, Num.multiply(2, HOUR)),
 	},
 	{
 		id: RUN_IDS.billing,
@@ -167,8 +167,8 @@ const runSeeds = (now: number): ReadonlyArray<RunSeed> => [
 		input: 5_610_000,
 		output: 224_000,
 		cost: 61.02,
-		startedAt: now - DAY - 126 * MINUTE,
-		finishedAt: now - DAY,
+		startedAt: Num.subtract(Num.subtract(now, DAY), Num.multiply(126, MINUTE)),
+		finishedAt: Num.subtract(now, DAY),
 		incompleteReason: "org_spend_limit_reached",
 	},
 	{
@@ -182,8 +182,8 @@ const runSeeds = (now: number): ReadonlyArray<RunSeed> => [
 		input: 1_200_000,
 		output: 52_000,
 		cost: 14.6,
-		startedAt: now - 3 * DAY,
-		finishedAt: now - 3 * DAY + 40 * MINUTE,
+		startedAt: Num.subtract(now, Num.multiply(3, DAY)),
+		finishedAt: Num.sum(Num.subtract(now, Num.multiply(3, DAY)), Num.multiply(40, MINUTE)),
 		incompleteReason: "cancelled",
 	},
 	{
@@ -197,8 +197,8 @@ const runSeeds = (now: number): ReadonlyArray<RunSeed> => [
 		input: 0,
 		output: 0,
 		cost: 0,
-		startedAt: now - 4 * DAY,
-		finishedAt: now - 4 * DAY + MINUTE,
+		startedAt: Num.subtract(now, Num.multiply(4, DAY)),
+		finishedAt: Num.sum(Num.subtract(now, Num.multiply(4, DAY)), MINUTE),
 		error: "The audit could not start: the sandbox did not come up in time.",
 	},
 ]
@@ -215,8 +215,8 @@ const deepRunSeeds = (now: number): ReadonlyArray<RunSeed> => [
 		input: 11_300_000,
 		output: 402_000,
 		cost: 38.4,
-		startedAt: now - 3 * HOUR,
-		finishedAt: now - 3 * HOUR + 70 * MINUTE,
+		startedAt: Num.subtract(now, Num.multiply(3, HOUR)),
+		finishedAt: Num.sum(Num.subtract(now, Num.multiply(3, HOUR)), Num.multiply(70, MINUTE)),
 		incompleteReason:
 			"critic_unavailable: post-wave critic after wave 2; record_verification_incomplete; org_budget_unavailable",
 	},
@@ -230,19 +230,19 @@ const deepRunSeeds = (now: number): ReadonlyArray<RunSeed> => [
 		input: 1_900_000,
 		output: 71_000,
 		cost: null,
-		startedAt: now - 24 * MINUTE,
+		startedAt: Num.subtract(now, Num.multiply(24, MINUTE)),
 		finishedAt: null,
 	},
 ]
 
 /** The org's settings: $1,184 of its $2,000 this month, on the default models. */
 export const settingsOf = (now: number) => {
-	const date = new Date(now)
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(now))
 	return Schema.decodeSync(SecurityAuditSettings)({
 		monthlySpendLimitUsd: 2_000,
 		spentUsd: 1_184.32,
 		since: Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1),
-		resetsAt: Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1),
+		resetsAt: Date.UTC(date.getUTCFullYear(), Num.increment(date.getUTCMonth()), 1),
 		discoveryModel: "deepseek/deepseek-v4.1-flash-1017:nitro",
 		validationModel: "anthropic/claude-sonnet-5.5",
 	})
@@ -350,7 +350,7 @@ export const runDetailOf = (now: number, runId: string) => {
 						],
 					},
 		unitCounts: counts,
-		unitTotal: Arr.reduce(Rec.values(counts), 0, (sum, count) => sum + count),
+		unitTotal: Arr.reduce(Rec.values(counts), 0, (sum, count) => Num.sum(sum, count)),
 	})
 }
 
@@ -457,7 +457,7 @@ const RECON: ReadonlyArray<EventSeed> = [
 ]
 
 /** Minutes into the deep incomplete run (started 180 minutes ago) as minutes ago. */
-const intoDeepRun = (minute: number) => 180 - minute
+const intoDeepRun = (minute: number) => Num.subtract(180, minute)
 
 /** The deep run's log, newest first: three stop reasons, failed and discarded agents. */
 const DEEP_INCOMPLETE_LOG: ReadonlyArray<EventSeed> = [
@@ -606,7 +606,7 @@ export const eventsOf = (now: number, runId: string) =>
 	Schema.decodeSync(SecurityAuditEventsResponse)({
 		events: Arr.map(EVENTS_BY_RUN.get(runId) ?? [], (event, index) => ({
 			id: `${runId}_evt_${index}`,
-			at: now - event.ago * MINUTE,
+			at: Num.subtract(now, Num.multiply(event.ago, MINUTE)),
 			kind: event.kind,
 			role: event.role ?? null,
 			agentId: event.agentId ?? null,
@@ -948,7 +948,7 @@ const FINDINGS: ReadonlyArray<FindingSeed> = [
 		file: "src/routes/exports.ts",
 		line: 88,
 		runId: RUN_IDS.gateway,
-		ago: 2 * HOUR,
+		ago: Num.multiply(2, HOUR),
 	},
 	{
 		fingerprint: "webhook-timing-1d4c",
@@ -959,7 +959,7 @@ const FINDINGS: ReadonlyArray<FindingSeed> = [
 		file: "src/webhooks/verify.ts",
 		line: 41,
 		runId: RUN_IDS.gateway,
-		ago: 2 * HOUR,
+		ago: Num.multiply(2, HOUR),
 	},
 	{
 		fingerprint: "open-redirect-2b7f",
@@ -970,8 +970,8 @@ const FINDINGS: ReadonlyArray<FindingSeed> = [
 		file: "app/auth/callback.ts",
 		line: 23,
 		runId: RUN_IDS.dashboard,
-		ago: 18 * MINUTE,
-		createdAgo: 18 * MINUTE,
+		ago: Num.multiply(18, MINUTE),
+		createdAgo: Num.multiply(18, MINUTE),
 	},
 	{
 		fingerprint: "refund-owner-c0d4",
@@ -984,7 +984,7 @@ const FINDINGS: ReadonlyArray<FindingSeed> = [
 		runId: RUN_IDS.billing,
 		firstRunId: RUN_IDS.billingCancelled,
 		ago: DAY,
-		createdAgo: 3 * DAY,
+		createdAgo: Num.multiply(3, DAY),
 	},
 	{
 		fingerprint: "webhook-replay-77aa",
@@ -1017,7 +1017,7 @@ const FINDINGS: ReadonlyArray<FindingSeed> = [
 		file: "src/auth/refresh.ts",
 		line: 72,
 		runId: RUN_IDS.gateway,
-		ago: 2 * HOUR,
+		ago: Num.multiply(2, HOUR),
 	},
 	{
 		fingerprint: "stripe-email-meta-5e21",
@@ -1040,7 +1040,7 @@ const FINDINGS: ReadonlyArray<FindingSeed> = [
 		file: "src/middleware/limit.ts",
 		line: 19,
 		runId: RUN_IDS.gateway,
-		ago: 2 * HOUR,
+		ago: Num.multiply(2, HOUR),
 	},
 	{
 		fingerprint: "cors-wildcard-6b02",
@@ -1052,7 +1052,7 @@ const FINDINGS: ReadonlyArray<FindingSeed> = [
 		file: "src/app.ts",
 		line: 12,
 		runId: RUN_IDS.gateway,
-		ago: 3 * DAY,
+		ago: Num.multiply(3, DAY),
 	},
 	{
 		fingerprint: "proration-twice-c4b1",
@@ -1076,7 +1076,7 @@ const FINDINGS: ReadonlyArray<FindingSeed> = [
 		file: "src/proxy/image.ts",
 		line: 64,
 		runId: RUN_IDS.gateway,
-		ago: 2 * HOUR,
+		ago: Num.multiply(2, HOUR),
 	},
 	{
 		fingerprint: "admin-export-role-ff10",
@@ -1109,7 +1109,7 @@ const deepLead = (
 	file,
 	line,
 	runId: DEEP_RUN_IDS.incomplete,
-	ago: 110 * MINUTE,
+	ago: Num.multiply(110, MINUTE),
 })
 
 /** Six leads to validate and two disproved, all from the deep run that stopped early. */
@@ -1182,15 +1182,15 @@ const findingOf = (seed: FindingSeed, now: number) => ({
 			? "The edge proxy overwrites X-Forwarded-For before the request reaches us."
 			: null,
 	statusChangedBy: seed.status === "dismissed" ? "user_maya" : null,
-	statusChangedAt: seed.status === "dismissed" ? now - HOUR : null,
+	statusChangedAt: seed.status === "dismissed" ? Num.subtract(now, HOUR) : null,
 	record: record(seed),
 	firstSeenRunId: seed.firstRunId ?? seed.runId,
 	lastSeenRunId: seed.runId,
 	firstSeenRef: "9f3c2a1",
 	lastSeenRef: "9f3c2a1b7e0d4c6a8b2e1f3d5c7a9b0e2d4f6a8c",
 	fixedRunId: seed.status === "fixed" ? RUN_IDS.gateway : null,
-	createdAt: now - (seed.createdAgo ?? 5 * DAY),
-	updatedAt: now - seed.ago,
+	createdAt: Num.subtract(now, seed.createdAgo ?? Num.multiply(5, DAY)),
+	updatedAt: Num.subtract(now, seed.ago),
 })
 
 export const findingsOf = (now: number, targetId: string) =>
@@ -1225,7 +1225,7 @@ export const githubStatusOf = (connected = true) =>
 		repositoryDiscovery: null,
 		repositories: connected
 			? Arr.map(["payments-api", "api-gateway", "web-dashboard", "billing-service"], (name, index) => ({
-					id: `00000c01-0000-4000-8000-00000000000${index + 1}`,
+					id: `00000c01-0000-4000-8000-00000000000${Num.increment(index)}`,
 					fullName: `acme/${name}`,
 					htmlUrl: `https://github.com/acme/${name}`,
 					isPrivate: true,

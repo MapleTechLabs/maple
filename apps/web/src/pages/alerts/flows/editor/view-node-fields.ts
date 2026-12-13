@@ -33,7 +33,7 @@ import {
 	type AlertRuleRow,
 	rowToAlertDestinationDocument,
 } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import type { StatusPageTarget } from "../../model/flows/data"
 import { chainRefs, destinationRefs, ruleRefs } from "../../model/flows/editor-derive"
 import { isUnset, UNSET_COMPONENT, UNSET_DESTINATION } from "../../model/flows/graph"
@@ -69,8 +69,8 @@ type Fields = ReadonlyArray<View.Content<Msg> | false>
 /** The first `path_N` no path uses: a removed path's id is never handed out twice. */
 const nextPathId = (paths: ReadonlyArray<{ readonly id: string }>): string => {
 	const taken = new Set(Arr.map(paths, (path) => path.id))
-	const free = Arr.findFirst(Arr.range(1, paths.length + 1), (n) => !taken.has(`path_${n}`))
-	return `path_${Option.getOrElse(free, () => paths.length + 1)}`
+	const free = Arr.findFirst(Arr.range(1, Num.increment(paths.length)), (n) => !taken.has(`path_${n}`))
+	return `path_${Option.getOrElse(free, () => Num.increment(paths.length))}`
 }
 const nonEmpty = <A>(xs: ReadonlyArray<A>): Option.Option<Arr.NonEmptyReadonlyArray<A>> =>
 	Arr.isReadonlyArrayNonEmpty(xs) ? Option.some(xs) : Option.none()
@@ -626,7 +626,7 @@ const branchFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"branch">): Fie
 							h,
 							{
 								id: fieldId(node.id, `p${index}-id`),
-								text: `Path ${index + 1}`,
+								text: `Path ${Num.increment(index)}`,
 								error: v.model.fieldErrors[idKey],
 							},
 							TextInput(h, v.model, {

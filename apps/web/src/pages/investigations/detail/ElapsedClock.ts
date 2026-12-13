@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { Typography } from "@maple/views/kit/Typography"
 import { splitDuration } from "@maple/web-data/investigations/display"
-import { Clock, Duration, Effect, Schema, Stream } from "effect"
+import { Number as Num, Clock, Duration, Effect, Schema, Stream } from "effect"
 
 // A running pass's elapsed time, counting up once a second in its own component: the tick redraws
 // this figure, not the investigation page around it.
@@ -43,7 +43,12 @@ export const ElapsedClock = Html.component({
 	subscriptions: () => [Subscription.make("elapsed-clock", true, () => tick)],
 	view: (h, model) => {
 		// A page clock read after this mounted is newer than the component's own.
-		const elapsed = splitDuration(Math.max(0, Math.max(model.nowMs, h.props.nowMs) - h.props.sinceMs))
+		const elapsed = splitDuration(
+			Num.ReducerMax.combine(
+				0,
+				Num.subtract(Num.ReducerMax.combine(model.nowMs, h.props.nowMs), h.props.sinceMs),
+			),
+		)
 		return h.props.variant === "stat"
 			? StatFigure(h, { value: elapsed.value, unit: elapsed.unit, valueClassName: "text-foreground" })
 			: Typography(h, { tone: "foreground" }).children(` · ${elapsed.value}${elapsed.unit}`)

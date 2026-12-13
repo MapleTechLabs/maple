@@ -13,7 +13,7 @@ import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { DEFAULT_PRESET, linkTime } from "../model/vercel/data"
 import { type VercelProjectRow, vercelProjectRow } from "../model/vercel/list-model"
@@ -317,7 +317,7 @@ export const VercelProjectPageNoDeps = VercelProjectDef.make({
 		},
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshVercel.make({}))
 				.run(CompleteVercelProjectReloadSpin.make({ version: refreshVersion }))

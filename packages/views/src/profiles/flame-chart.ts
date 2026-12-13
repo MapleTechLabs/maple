@@ -1,6 +1,6 @@
 import { getSpanColorStyle } from "@maple/ui/lib/colors"
 import { nonZeroOr } from "@maple/ui/lib/number"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import {
 	type FlameLayout,
 	type FlameNode,
@@ -49,7 +49,7 @@ export interface FlameChart {
 }
 
 const ROW_PITCH = 18
-const ROW_HEIGHT = ROW_PITCH - 1
+const ROW_HEIGHT = Num.decrement(ROW_PITCH)
 const RULER_HEIGHT = 20
 const OVERVIEW_HEIGHT = 36
 const FONT_SIZE = 11
@@ -102,7 +102,7 @@ const sourceOf = (node: ProfileNode): string =>
 	node.file === "" ? "" : node.line > 0 ? `${node.file}:${node.line}` : node.file
 
 const percent = (share: number): string =>
-	`${share >= 0.1 ? (share * 100).toFixed(0) : (share * 100).toFixed(share >= 0.01 ? 1 : 2)}%`
+	`${share >= 0.1 ? Num.multiply(share, 100).toFixed(0) : Num.multiply(share, 100).toFixed(share >= 0.01 ? 1 : 2)}%`
 
 export const createFlameChart = (
 	surface: HTMLElement,
@@ -160,31 +160,34 @@ export const createFlameChart = (
 		  }
 		| undefined
 
-	const contentHeight = (): number => (layout?.rows ?? 0) * ROW_PITCH
-	const maxScroll = (): number => Math.max(0, contentHeight() - viewHeight)
-	const clampScroll = (value: number): number => Math.min(maxScroll(), Math.max(0, value))
+	const contentHeight = (): number => Num.multiply(layout?.rows ?? 0, ROW_PITCH)
+	const maxScroll = (): number => Num.ReducerMax.combine(0, Num.subtract(contentHeight(), viewHeight))
+	const clampScroll = (value: number): number =>
+		Num.ReducerMin.combine(maxScroll(), Num.ReducerMax.combine(0, value))
 
 	// --- drawing ---
 
 	const resize = (): void => {
 		width = surface.clientWidth
-		viewHeight = Math.min(contentHeight(), options.maxRows * ROW_PITCH)
+		viewHeight = Num.ReducerMin.combine(contentHeight(), Num.multiply(options.maxRows, ROW_PITCH))
 		const dpr = nonZeroOr(window.devicePixelRatio, 1)
-		const mainHeight = RULER_HEIGHT + viewHeight
-		main.width = Math.round(width * dpr)
-		main.height = Math.round(mainHeight * dpr)
+		const mainHeight = Num.sum(RULER_HEIGHT, viewHeight)
+		main.width = Num.round(Num.multiply(width, dpr), 0)
+		main.height = Num.round(Num.multiply(mainHeight, dpr), 0)
 		main.style.height = `${mainHeight}px`
-		overview.width = Math.round(width * dpr)
-		overview.height = Math.round(OVERVIEW_HEIGHT * dpr)
+		overview.width = Num.round(Num.multiply(width, dpr), 0)
+		overview.height = Num.round(Num.multiply(OVERVIEW_HEIGHT, dpr), 0)
 		overview.style.height = `${OVERVIEW_HEIGHT}px`
 		scrollY = clampScroll(scrollY)
 	}
 
 	const label = (name: string, available: number): string => {
-		const fits = Math.floor((available - LABEL_PADDING * 2) / charWidth)
+		const fits = Math.floor(
+			Num.divideUnsafe(Num.subtract(available, Num.multiply(LABEL_PADDING, 2)), charWidth),
+		)
 		if (fits >= name.length) return name
 		// @effect-diagnostics-next-line preferEffectString:off -- per-frame draw path; the curried Str.slice allocates a closure per label
-		return fits < 2 ? "" : `${name.slice(0, fits - 1)}…`
+		return fits < 2 ? "" : `${name.slice(0, Num.decrement(fits))}…`
 	}
 
 	const drawOverview = (dpr: number): void => {
@@ -193,62 +196,79 @@ export const createFlameChart = (
 		context.setTransform(dpr, 0, 0, dpr, 0, 0)
 		context.clearRect(0, 0, width, OVERVIEW_HEIGHT)
 		// Under a pixel for a deep profile, so its deepest rows still fit in the strip.
-		const rowHeight = Math.min(4, (OVERVIEW_HEIGHT - 6) / layout.rows)
+		const rowHeight = Num.ReducerMin.combine(
+			4,
+			Num.divideUnsafe(Num.subtract(OVERVIEW_HEIGHT, 6), layout.rows),
+		)
 		const mini = (frame: FlameNode): void => {
-			const frameWidth = (frame.x1 - frame.x0) * width
+			const frameWidth = Num.multiply(Num.subtract(frame.x1, frame.x0), width)
 			if (frameWidth < 0.5) return
 			context.fillStyle = colourOf(frame.node).fill
-			context.fillRect(frame.x0 * width, 3 + frame.node.depth * rowHeight, frameWidth, rowHeight)
+			context.fillRect(
+				Num.multiply(frame.x0, width),
+				Num.sum(3, Num.multiply(frame.node.depth, rowHeight)),
+				frameWidth,
+				rowHeight,
+			)
 			for (const child of frame.children) mini(child)
 		}
 		mini(layout.root)
 		if (isZoomed(viewport)) {
-			const left = viewport.start * width
-			const right = viewport.end * width
+			const left = Num.multiply(viewport.start, width)
+			const right = Num.multiply(viewport.end, width)
 			context.fillStyle = palette.background
 			context.globalAlpha = 0.7
 			context.fillRect(0, 0, left, OVERVIEW_HEIGHT)
-			context.fillRect(right, 0, width - right, OVERVIEW_HEIGHT)
+			context.fillRect(right, 0, Num.subtract(width, right), OVERVIEW_HEIGHT)
 			context.globalAlpha = 1
 			context.strokeStyle = palette.primary
 			context.lineWidth = 1.5
-			context.strokeRect(left + 0.75, 0.75, Math.max(right - left - 1.5, 2), OVERVIEW_HEIGHT - 1.5)
+			context.strokeRect(
+				Num.sum(left, 0.75),
+				0.75,
+				Num.ReducerMax.combine(Num.subtract(Num.subtract(right, left), 1.5), 2),
+				Num.subtract(OVERVIEW_HEIGHT, 1.5),
+			)
 		}
 		context.fillStyle = palette.border
-		context.fillRect(0, OVERVIEW_HEIGHT - 1, width, 1)
+		context.fillRect(0, Num.decrement(OVERVIEW_HEIGHT), width, 1)
 	}
 
 	const rectOf = (frame: FlameNode): { x: number; y: number; w: number } | undefined => {
 		const left = toPixel(viewport, frame.x0, width)
 		const right = toPixel(viewport, frame.x1, width)
 		if (right < 0 || left > width) return undefined
-		const x = Math.max(left, -2)
-		const w = Math.min(right, width + 2) - x
-		return { x, y: RULER_HEIGHT + frame.node.depth * ROW_PITCH - scrollY, w }
+		const x = Num.ReducerMax.combine(left, -2)
+		const w = Num.subtract(Num.ReducerMin.combine(right, Num.sum(width, 2)), x)
+		return {
+			x,
+			y: Num.subtract(Num.sum(RULER_HEIGHT, Num.multiply(frame.node.depth, ROW_PITCH)), scrollY),
+			w,
+		}
 	}
 
 	const drawRuler = (context: CanvasRenderingContext2D, height: number): void => {
 		if (props === undefined || layout === undefined) return
-		const span = (viewport.end - viewport.start) * layout.root.node.total
-		const step = rulerStep(span, Math.max(2, Math.floor(width / 120)))
+		const span = Num.multiply(Num.subtract(viewport.end, viewport.start), layout.root.node.total)
+		const step = rulerStep(span, Num.ReducerMax.combine(2, Math.floor(Num.divideUnsafe(width, 120))))
 		context.font = palette.font
 		context.textBaseline = "middle"
 		if (step > 0) {
-			for (let value = 0; value <= span; value += step) {
-				const x = Math.round((value / span) * width) + 0.5
+			for (let value = 0; value <= span; value = Num.sum(value, step)) {
+				const x = Num.sum(Num.round(Num.multiply(Num.divideUnsafe(value, span), width), 0), 0.5)
 				context.globalAlpha = 0.5
 				context.fillStyle = palette.border
 				context.fillRect(x, 0, 1, height)
 				context.globalAlpha = 1
 				const text = value === 0 ? "0" : props.formatValue(value)
-				if (x + 4 + text.length * charWidth < width) {
+				if (Num.sum(Num.sum(x, 4), Num.multiply(text.length, charWidth)) < width) {
 					context.fillStyle = palette.muted
-					context.fillText(text, x + 4, RULER_HEIGHT / 2)
+					context.fillText(text, Num.sum(x, 4), Num.divideUnsafe(RULER_HEIGHT, 2))
 				}
 			}
 		}
 		context.fillStyle = palette.border
-		context.fillRect(0, RULER_HEIGHT - 1, width, 1)
+		context.fillRect(0, Num.decrement(RULER_HEIGHT), width, 1)
 	}
 
 	const draw = (): void => {
@@ -256,7 +276,7 @@ export const createFlameChart = (
 		const dpr = nonZeroOr(window.devicePixelRatio, 1)
 		const context = main.getContext("2d")
 		if (context === null) return
-		const height = RULER_HEIGHT + viewHeight
+		const height = Num.sum(RULER_HEIGHT, viewHeight)
 		context.setTransform(dpr, 0, 0, dpr, 0, 0)
 		context.clearRect(0, 0, width, height)
 		drawRuler(context, height)
@@ -270,10 +290,10 @@ export const createFlameChart = (
 			const rect = rectOf(node)
 			// Callees sit inside their caller, so nothing under an off-screen or sub-pixel frame shows.
 			if (rect === undefined || rect.w < 0.5 || rect.y > height) return
-			if (rect.y + ROW_PITCH > RULER_HEIGHT) {
+			if (Num.sum(rect.y, ROW_PITCH) > RULER_HEIGHT) {
 				const colour = colourOf(node.node)
 				// A 1px gutter between neighbours, as long as the frame can spare it.
-				const w = rect.w > 2 ? rect.w - 1 : rect.w
+				const w = rect.w > 2 ? Num.decrement(rect.w) : rect.w
 				context.globalAlpha = dims && !matches.has(node.node.id) ? 0.22 : 1
 				context.fillStyle = colour.fill
 				context.fillRect(rect.x, rect.y, w, ROW_HEIGHT)
@@ -285,11 +305,15 @@ export const createFlameChart = (
 				}
 				if (w > LABEL_MIN_WIDTH) {
 					// A frame running off the left edge keeps its label in view.
-					const textX = Math.max(rect.x, 0)
-					const text = label(node.node.name, rect.x + w - textX)
+					const textX = Num.ReducerMax.combine(rect.x, 0)
+					const text = label(node.node.name, Num.subtract(Num.sum(rect.x, w), textX))
 					if (text !== "") {
 						context.fillStyle = colour.text
-						context.fillText(text, textX + LABEL_PADDING, rect.y + ROW_HEIGHT / 2 + 0.5)
+						context.fillText(
+							text,
+							Num.sum(textX, LABEL_PADDING),
+							Num.sum(Num.sum(rect.y, Num.divideUnsafe(ROW_HEIGHT, 2)), 0.5),
+						)
 					}
 				}
 				context.globalAlpha = 1
@@ -303,10 +327,10 @@ export const createFlameChart = (
 			context.strokeStyle = palette.foreground
 			context.lineWidth = 1.5
 			context.strokeRect(
-				outline.x + 0.75,
-				outline.y + 0.75,
-				Math.max(outline.w - 2.5, 1),
-				ROW_HEIGHT - 1.5,
+				Num.sum(outline.x, 0.75),
+				Num.sum(outline.y, 0.75),
+				Num.ReducerMax.combine(Num.subtract(outline.w, 2.5), 1),
+				Num.subtract(ROW_HEIGHT, 1.5),
 			)
 		}
 		context.restore()
@@ -346,11 +370,20 @@ export const createFlameChart = (
 
 	function step(): void {
 		if (animation !== undefined) {
-			const t = Math.min(1, (performance.now() - animation.startedAt) / ANIMATION_MS)
-			const eased = 1 - (1 - t) ** 3
+			const t = Num.ReducerMin.combine(
+				1,
+				Num.divideUnsafe(Num.subtract(performance.now(), animation.startedAt), ANIMATION_MS),
+			)
+			const eased = Num.subtract(1, Num.subtract(1, t) ** 3)
 			viewport = {
-				start: animation.from.start + (animation.to.start - animation.from.start) * eased,
-				end: animation.from.end + (animation.to.end - animation.from.end) * eased,
+				start: Num.sum(
+					animation.from.start,
+					Num.multiply(Num.subtract(animation.to.start, animation.from.start), eased),
+				),
+				end: Num.sum(
+					animation.from.end,
+					Num.multiply(Num.subtract(animation.to.end, animation.from.end), eased),
+				),
 			}
 			if (t >= 1) animation = undefined
 			reportViewport()
@@ -373,7 +406,7 @@ export const createFlameChart = (
 
 	const point = (event: MouseEvent, canvas: HTMLCanvasElement): { x: number; y: number } => {
 		const box = canvas.getBoundingClientRect()
-		return { x: event.clientX - box.left, y: event.clientY - box.top }
+		return { x: Num.subtract(event.clientX, box.left), y: Num.subtract(event.clientY, box.top) }
 	}
 
 	const frameUnder = (event: MouseEvent): FlameNode | undefined => {
@@ -384,7 +417,7 @@ export const createFlameChart = (
 		return flameNodeAt(
 			layout,
 			toAxis(viewport, x, width),
-			Math.floor((y - RULER_HEIGHT + scrollY) / ROW_PITCH),
+			Math.floor(Num.divideUnsafe(Num.sum(Num.subtract(y, RULER_HEIGHT), scrollY), ROW_PITCH)),
 		)
 	}
 
@@ -400,17 +433,17 @@ export const createFlameChart = (
 		tooltipBody.textContent = Arr.join(
 			[
 				...(sourceOf(node) === "" ? [] : [sourceOf(node)]),
-				`${props.formatValue(node.total)} total, ${percent(total === 0 ? 0 : node.total / total)} of the profile`,
+				`${props.formatValue(node.total)} total, ${percent(total === 0 ? 0 : Num.divideUnsafe(node.total, total))} of the profile`,
 				`${props.formatValue(node.self)} in the function itself`,
 			],
 			"\n",
 		)
 		tooltip.classList.remove("hidden")
 		const box = surface.getBoundingClientRect()
-		const x = event.clientX - box.left
-		const y = event.clientY - box.top
-		tooltip.style.left = `${Math.max(4, Math.min(x + 14, width - tooltip.offsetWidth - 4))}px`
-		tooltip.style.top = `${y + 18}px`
+		const x = Num.subtract(event.clientX, box.left)
+		const y = Num.subtract(event.clientY, box.top)
+		tooltip.style.left = `${Num.ReducerMax.combine(4, Num.ReducerMin.combine(Num.sum(x, 14), Num.subtract(Num.subtract(width, tooltip.offsetWidth), 4)))}px`
+		tooltip.style.top = `${Num.sum(y, 18)}px`
 	}
 
 	const select = (frame: FlameNode | undefined): void => {
@@ -421,14 +454,20 @@ export const createFlameChart = (
 
 	/** Brings a frame picked from the keyboard into the window and onto a visible row. */
 	const reveal = (frame: FlameNode): void => {
-		const centre = (frame.x0 + frame.x1) / 2
+		const centre = Num.divideUnsafe(Num.sum(frame.x0, frame.x1), 2)
 		if (centre < viewport.start || centre > viewport.end) {
-			const span = viewport.end - viewport.start
-			jumpTo(panViewport(viewport, centre - span / 2 - viewport.start))
+			const span = Num.subtract(viewport.end, viewport.start)
+			jumpTo(
+				panViewport(
+					viewport,
+					Num.subtract(Num.subtract(centre, Num.divideUnsafe(span, 2)), viewport.start),
+				),
+			)
 		}
-		const top = frame.node.depth * ROW_PITCH
+		const top = Num.multiply(frame.node.depth, ROW_PITCH)
 		if (top < scrollY) scrollY = top
-		else if (top + ROW_PITCH > scrollY + viewHeight) scrollY = clampScroll(top + ROW_PITCH - viewHeight)
+		else if (Num.sum(top, ROW_PITCH) > Num.sum(scrollY, viewHeight))
+			scrollY = clampScroll(Num.subtract(Num.sum(top, ROW_PITCH), viewHeight))
 	}
 
 	const onPointerDown = (event: PointerEvent): void => {
@@ -442,10 +481,13 @@ export const createFlameChart = (
 		if (event.currentTarget instanceof Element) event.currentTarget.setPointerCapture(event.pointerId)
 		if (onOverview) {
 			// A press outside the window starts a new one there; inside, it grabs the window.
-			const x = at.x / width
+			const x = Num.divideUnsafe(at.x, width)
 			if (x < viewport.start || x > viewport.end || !isZoomed(viewport)) {
-				const span = isZoomed(viewport) ? viewport.end - viewport.start : 0.2
-				drag.viewport = panViewport({ start: 0, end: span }, x - span / 2)
+				const span = isZoomed(viewport) ? Num.subtract(viewport.end, viewport.start) : 0.2
+				drag.viewport = panViewport(
+					{ start: 0, end: span },
+					Num.subtract(x, Num.divideUnsafe(span, 2)),
+				)
 				jumpTo(drag.viewport)
 			}
 		}
@@ -464,21 +506,21 @@ export const createFlameChart = (
 			return
 		}
 		const at = point(event, drag.onOverview ? overview : main)
-		const dx = at.x - drag.x
-		const dy = at.y - drag.y
+		const dx = Num.subtract(at.x, drag.x)
+		const dy = Num.subtract(at.y, drag.y)
 		if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
 		drag.moved = true
 		hideTooltip()
 		if (drag.onOverview) {
-			jumpTo(panViewport(drag.viewport, dx / width))
+			jumpTo(panViewport(drag.viewport, Num.divideUnsafe(dx, width)))
 			return
 		}
 		main.style.cursor = "grabbing"
 		pointerX = at.x
-		const span = drag.viewport.end - drag.viewport.start
+		const span = Num.subtract(drag.viewport.end, drag.viewport.start)
 		// A finger's vertical movement belongs to the page.
-		if (!drag.isTouch) scrollY = clampScroll(drag.scrollY - dy)
-		jumpTo(panViewport(drag.viewport, (-dx / width) * span))
+		if (!drag.isTouch) scrollY = clampScroll(Num.subtract(drag.scrollY, dy))
+		jumpTo(panViewport(drag.viewport, Num.multiply(Num.divideUnsafe(-dx, width), span)))
 	}
 
 	const onPointerUp = (event: PointerEvent): void => {
@@ -520,7 +562,9 @@ export const createFlameChart = (
 		// A trackpad pinch arrives as a wheel with ctrl held.
 		if (event.ctrlKey || event.metaKey) {
 			event.preventDefault()
-			const factor = Math.exp(Math.max(-60, Math.min(60, event.deltaY)) * 0.012)
+			const factor = Math.exp(
+				Num.multiply(Num.ReducerMax.combine(-60, Num.ReducerMin.combine(60, event.deltaY)), 0.012),
+			)
 			jumpTo(zoomViewport(viewport, toAxis(viewport, x, width), factor))
 			hideTooltip()
 			return
@@ -529,12 +573,20 @@ export const createFlameChart = (
 		if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
 			if (!isZoomed(viewport)) return
 			event.preventDefault()
-			jumpTo(panViewport(viewport, (horizontal / width) * (viewport.end - viewport.start)))
+			jumpTo(
+				panViewport(
+					viewport,
+					Num.multiply(
+						Num.divideUnsafe(horizontal, width),
+						Num.subtract(viewport.end, viewport.start),
+					),
+				),
+			)
 			hideTooltip()
 			return
 		}
 		// A plain scroll moves the rows while there are rows to move, and the page after that.
-		const next = clampScroll(scrollY + event.deltaY)
+		const next = clampScroll(Num.sum(scrollY, event.deltaY))
 		if (next === scrollY) return
 		event.preventDefault()
 		scrollY = next
@@ -545,7 +597,7 @@ export const createFlameChart = (
 	const onKeyDown = (event: KeyboardEvent): void => {
 		const current = layout
 		if (current === undefined || event.ctrlKey || event.metaKey || event.altKey) return
-		const span = viewport.end - viewport.start
+		const span = Num.subtract(viewport.end, viewport.start)
 		const anchor = zoomAnchor(viewport, pointerX, width)
 		const selected = selectedId === null ? undefined : current.byId.get(selectedId)
 		// With nothing selected an arrow starts a selection. At the tree's edge it stays put, and
@@ -567,13 +619,13 @@ export const createFlameChart = (
 					return true
 				case "s":
 				case "-":
-					animateTo(zoomViewport(viewport, anchor, 1 / ZOOM_STEP))
+					animateTo(zoomViewport(viewport, anchor, Num.divideUnsafe(1, ZOOM_STEP)))
 					return true
 				case "a":
-					animateTo(panViewport(viewport, -span * PAN_STEP))
+					animateTo(panViewport(viewport, Num.multiply(-span, PAN_STEP)))
 					return true
 				case "d":
-					animateTo(panViewport(viewport, span * PAN_STEP))
+					animateTo(panViewport(viewport, Num.multiply(span, PAN_STEP)))
 					return true
 				case "ArrowLeft":
 					return move("left")
@@ -628,14 +680,14 @@ export const createFlameChart = (
 		const chart = `Flame chart of ${props.formatValue(total)}`
 		if (selected === undefined) return `${chart}, no frame selected`
 		const { node } = selected
-		return `${chart}. Selected ${node.name}: ${props.formatValue(node.total)}, ${percent(total === 0 ? 0 : node.total / total)} of the profile`
+		return `${chart}. Selected ${node.name}: ${props.formatValue(node.total)}, ${percent(total === 0 ? 0 : Num.divideUnsafe(node.total, total))} of the profile`
 	}
 
 	const measureFont = (): void => {
 		const context = main.getContext("2d")
 		if (context === null) return
 		context.font = palette.font
-		charWidth = nonZeroOr(context.measureText("0000000000").width / 10, charWidth)
+		charWidth = nonZeroOr(Num.divideUnsafe(context.measureText("0000000000").width, 10), charWidth)
 	}
 
 	const sizeObserver = new ResizeObserver(() => {

@@ -37,7 +37,19 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewMergeSteps, PrReviews, type PrReviewRow } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Duration, Effect, Exit, Layer, Option, Result, Schema } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	Result,
+	Schema,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -299,8 +311,10 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								.set({
 									mergeCommitSha: merge.mergeCommitSha,
 									postMergeStatus: "waiting",
-									postMergeAfter:
-										merge.mergedAtMs + Duration.toMillis(POST_MERGE_FIRST_LOOK),
+									postMergeAfter: Num.sum(
+										merge.mergedAtMs,
+										Duration.toMillis(POST_MERGE_FIRST_LOOK),
+									),
 									updatedAt: nowMs,
 								})
 								.where(($) => [

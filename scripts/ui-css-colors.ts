@@ -7,7 +7,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 
 const root = join(import.meta.dir, "..")
 const DIRS = ["apps/web/src", "apps/local-ui/src", "packages/views/src", "packages/ui/src"]
@@ -44,9 +44,9 @@ const BOUNDARY = /[;{}]/
 /** The declaration around `index`, or undefined when the match sits in a selector or at-rule prelude. */
 const declarationAt = (source: string, index: number): { property: string } | undefined => {
 	let start = index
-	while (start > 0 && !BOUNDARY.test(source[start - 1] ?? "")) start--
+	while (start > 0 && !BOUNDARY.test(source[Num.decrement(start)] ?? "")) start = Num.decrement(start)
 	let end = index
-	while (end < source.length && !BOUNDARY.test(source[end] ?? "")) end++
+	while (end < source.length && !BOUNDARY.test(source[end] ?? "")) end = Num.increment(end)
 	if (source[end] === "{") return undefined
 	const segment = source.slice(start, index)
 	const colon = segment.indexOf(":")

@@ -1,5 +1,5 @@
 // A GitHub billing usage report as `cost_daily` rows: one per day, product, SKU and repository.
-import { Array as Arr, DateTime, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Record as Rec, Schema, String as Str } from "effect"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 
 /** A day alone, or a UTC timestamp to the second, with or without a fraction. */
@@ -61,7 +61,7 @@ const dayOf = (item: UsageItem): string => Str.slice(0, 10)(item.date)
 const repositoryOf = (item: UsageItem): string => item.repositoryName ?? ""
 
 const sum = (items: ReadonlyArray<UsageItem>, of: (item: UsageItem) => number): number =>
-	Arr.reduce(items, 0, (total, item) => total + of(item))
+	Arr.reduce(items, 0, (total, item) => Num.sum(total, of(item)))
 
 /**
  * The window's days of a report, summed per day, product, SKU and repository. Billed is the net

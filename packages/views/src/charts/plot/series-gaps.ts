@@ -1,6 +1,6 @@
 import { lineY } from "@tanstack/charts"
 import { decorative } from "@tanstack/charts/mark/decorative"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * There is no `connectNulls`.
@@ -38,7 +38,7 @@ export function dropNullPoints<T>(rows: readonly T[], value: (row: T) => SeriesV
 }
 
 /** The longest silence a line draws straight through, unless one empty bucket is longer. */
-export const MAX_BRIDGED_GAP_MS = 5 * 60_000
+export const MAX_BRIDGED_GAP_MS = Num.multiply(5, 60_000)
 
 export interface SeriesRuns<T> {
 	/** Readings close enough to share a line; each run draws as its own line. */
@@ -62,7 +62,7 @@ const smallestStep = (times: ReadonlyArray<number>): number =>
 		(acc: { min: number; previous: number | null }, time) => ({
 			min:
 				acc.previous !== null && time > acc.previous
-					? Math.min(acc.min, time - acc.previous)
+					? Num.ReducerMin.combine(acc.min, Num.subtract(time, acc.previous))
 					: acc.min,
 			previous: time,
 		}),
@@ -79,11 +79,17 @@ export function seriesRuns<T>(
 	at: (row: T) => Date,
 ): SeriesRuns<T> {
 	const step = smallestStep(Arr.map(rows, (row) => at(row).getTime()))
-	const limit = Number.isFinite(step) ? Math.max(MAX_BRIDGED_GAP_MS, 2 * step) : MAX_BRIDGED_GAP_MS
+	const limit = Number.isFinite(step)
+		? Num.ReducerMax.combine(MAX_BRIDGED_GAP_MS, Num.multiply(2, step))
+		: MAX_BRIDGED_GAP_MS
 	const runs = Arr.reduce(dropNullPoints(rows, value), [], (acc: Array<Array<T>>, row) => {
 		const current = acc.at(-1)
 		const last = current?.at(-1)
-		if (current === undefined || last === undefined || at(row).getTime() - at(last).getTime() > limit) {
+		if (
+			current === undefined ||
+			last === undefined ||
+			Num.subtract(at(row).getTime(), at(last).getTime()) > limit
+		) {
 			acc.push([row])
 		} else {
 			current.push(row)
@@ -92,7 +98,7 @@ export function seriesRuns<T>(
 	})
 	const silences = Arr.flatMap(runs, (run, index) => {
 		const from = run.at(-1)
-		const to = runs[index + 1]?.[0]
+		const to = runs[Num.increment(index)]?.[0]
 		return from === undefined || to === undefined ? [] : [{ from, to }]
 	})
 	return { runs, lone: Arr.flatMap(runs, (run) => (run.length === 1 ? run : [])), silences }

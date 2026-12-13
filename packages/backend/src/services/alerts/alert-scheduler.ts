@@ -17,6 +17,7 @@ import type { AlertChecksRow } from "@maple/domain/tinybird"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidents, AlertRuleClaims, AlertRules, AlertRuleStates } from "@maple/db/tables"
 import {
+	Number as Num,
 	Array as Arr,
 	Cause,
 	Chunk,
@@ -104,7 +105,7 @@ const RULE_CLAIM_CHUNK_SIZE = 25
 const SCHEDULER_SPREAD_TAIL_MS = 10_000
 
 const longQueryEvalMs = (row: StoredAlertRuleRow) =>
-	alertQueryLimits(alertRuleIntervalMinutes(row)).timeSeconds * 1000 + 10_000
+	Num.sum(Num.multiply(alertQueryLimits(alertRuleIntervalMinutes(row)).timeSeconds, 1000), 10_000)
 
 /** A warehouse outage (5xx or unreachable), not a fault of the rule being evaluated. */
 const warehouseOutageOf = (error: unknown): Option.Option<WarehouseUpstreamError> =>
@@ -242,7 +243,7 @@ export const makeAlertScheduler = (options: {
 				windowEndMs: tickWindowEndMs,
 			})
 			if (due && phaseKey !== undefined) {
-				if (dueSignals.has(phaseKey)) sharedPhaseRules++
+				if (dueSignals.has(phaseKey)) sharedPhaseRules = Num.increment(sharedPhaseRules)
 				dueSignals.add(phaseKey)
 			}
 			return due
@@ -346,7 +347,9 @@ export const makeAlertScheduler = (options: {
 					ObservedValue: null,
 					SampleCount: 0,
 					WindowMinutes: row.windowMinutes,
-					WindowStart: toIngestDateTime64(tickWindowEndMs - row.windowMinutes * 60_000),
+					WindowStart: toIngestDateTime64(
+						Num.subtract(tickWindowEndMs, Num.multiply(row.windowMinutes, 60_000)),
+					),
 					WindowEnd: toIngestDateTime64(tickWindowEndMs),
 					ConsecutiveBreaches: 0,
 					ConsecutiveHealthy: 0,
@@ -386,7 +389,7 @@ export const makeAlertScheduler = (options: {
 					state != null &&
 					state.lastError === message &&
 					state.lastEvaluatedAt != null &&
-					failedAt - state.lastEvaluatedAt < STATE_HEARTBEAT_MS
+					Num.subtract(failedAt, state.lastEvaluatedAt) < STATE_HEARTBEAT_MS
 				if (unchanged) return
 				yield* dbExecute((db) =>
 					db.run(
@@ -512,7 +515,7 @@ export const makeAlertScheduler = (options: {
 				readonly pipe?: string
 			},
 		) {
-			yield* Ref.update(evaluationFailureCount, (count) => count + 1)
+			yield* Ref.update(evaluationFailureCount, (count) => Num.increment(count))
 			yield* Metric.update(AlertingMetrics.evaluationFailuresTotal, 1)
 			yield* Effect.logError("Alert rule evaluation failed").pipe(
 				Effect.annotateLogs({
@@ -545,7 +548,7 @@ export const makeAlertScheduler = (options: {
 				HashMap.set(skips, row.orgId, {
 					rules: Option.match(HashMap.get(skips, row.orgId), {
 						onNone: () => 1,
-						onSome: (entry) => entry.rules + 1,
+						onSome: (entry) => Num.increment(entry.rules),
 					}),
 					upstreamStatus,
 					message: error.message,
@@ -562,9 +565,15 @@ export const makeAlertScheduler = (options: {
 		// cannot run past it, so a rule's warehouse work ends before its claim
 		// (dated at or after tickStart) expires and the next tick re-claims it.
 		// Rules not started are left unclaimed or expire, and run next tick.
-		const deadline = tickStart + Math.min(lane.tickBudgetMs(), lane.lockTtlMs - SCHEDULER_LOCK_MARGIN_MS)
+		const deadline = Num.sum(
+			tickStart,
+			Num.ReducerMin.combine(
+				lane.tickBudgetMs(),
+				Num.subtract(lane.lockTtlMs, SCHEDULER_LOCK_MARGIN_MS),
+			),
+		)
 		const deferredRules = yield* Ref.make(0)
-		const deferRules = (count: number) => Ref.update(deferredRules, (n) => n + count)
+		const deferRules = (count: number) => Ref.update(deferredRules, (n) => Num.sum(n, count))
 		// Claims released after the pool drains, so these rules are due next tick: won but
 		// never started, failed, or (with their earlier claim) never claimed this tick.
 		const retryClaims = yield* Ref.make(Chunk.empty<{ id: AlertRuleId; timestamp: number }>())
@@ -576,7 +585,7 @@ export const makeAlertScheduler = (options: {
 						Arr.filterMap(chunk, (row) => {
 							// A live claim belongs to another tick still evaluating the rule.
 							const claimedAt = lastClaimedAt.get(row.id) ?? 0
-							return claimedAt > 0 && claimedAt < tickStart - lane.lockTtlMs
+							return claimedAt > 0 && claimedAt < Num.subtract(tickStart, lane.lockTtlMs)
 								? Result.succeed({ id: row.id, timestamp: claimedAt })
 								: Result.failVoid
 						}),
@@ -598,7 +607,13 @@ export const makeAlertScheduler = (options: {
 				evaluateRule(row.orgId, rule, rule.costBudget === null ? tickWindowEndMs : claimedAt).pipe(
 					Effect.timeoutOrElse({
 						duration: Duration.millis(
-							Math.max(0, Math.min(lane.evalTimeoutMs(row), deadline - startedAt)),
+							Num.ReducerMax.combine(
+								0,
+								Num.ReducerMin.combine(
+									lane.evalTimeoutMs(row),
+									Num.subtract(deadline, startedAt),
+								),
+							),
 						),
 						orElse: () =>
 							Effect.fail(
@@ -678,7 +693,11 @@ export const makeAlertScheduler = (options: {
 						pushBudget,
 						{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
 					)
-					yield* Metric.update(AlertingMetrics.ruleEvaluationDurationMs, (yield* now) - ruleStart)
+					const currentTimeMs = yield* now
+					yield* Metric.update(
+						AlertingMetrics.ruleEvaluationDurationMs,
+						Num.subtract(currentTimeMs, ruleStart),
+					)
 					return
 				}
 
@@ -850,7 +869,11 @@ export const makeAlertScheduler = (options: {
 					Chunk.append({ orgId: row.orgId, ruleId: row.id, grouped, staleGroupKeys }),
 				)
 
-				yield* Metric.update(AlertingMetrics.ruleEvaluationDurationMs, (yield* now) - ruleStart)
+				const currentTimeMs = yield* now
+				yield* Metric.update(
+					AlertingMetrics.ruleEvaluationDurationMs,
+					Num.subtract(currentTimeMs, ruleStart),
+				)
 			}).pipe(
 				// The rule evaluated cleanly: clear any stored evaluation error.
 				// Conditional on lastError IS NOT NULL so healthy steady-state
@@ -896,7 +919,7 @@ export const makeAlertScheduler = (options: {
 											outage,
 											outage.error.code,
 											outage.upstreamStatus,
-											failedAt - startedAt,
+											Num.subtract(failedAt, startedAt),
 										),
 									),
 								),
@@ -909,7 +932,7 @@ export const makeAlertScheduler = (options: {
 									error.error.code,
 									{
 										kind: evaluationErrorKind(error),
-										durationMs: failedAt - startedAt,
+										durationMs: Num.subtract(failedAt, startedAt),
 										claimedAt: timestamp,
 									},
 									"pipeName" in error
@@ -948,7 +971,7 @@ export const makeAlertScheduler = (options: {
 									"defect",
 									{
 										kind: "other",
-										durationMs: failedAt - startedAt,
+										durationMs: Num.subtract(failedAt, startedAt),
 										claimedAt: timestamp,
 									},
 								),
@@ -966,15 +989,18 @@ export const makeAlertScheduler = (options: {
 		// Windows snap to the minute, so a later start reads the same data; a tick that
 		// starts late gets a shorter spread, never deferrals.
 		const spreadStart = yield* now
-		const spreadMs = Math.max(
+		const spreadMs = Num.ReducerMax.combine(
 			0,
-			Math.min(runtime.schedulerSpreadMs(), deadline - SCHEDULER_SPREAD_TAIL_MS - spreadStart),
+			Num.ReducerMin.combine(
+				runtime.schedulerSpreadMs(),
+				Num.subtract(Num.subtract(deadline, SCHEDULER_SPREAD_TAIL_MS), spreadStart),
+			),
 		)
-		const startSpacingMs = dueRows.length > 0 ? spreadMs / dueRows.length : 0
-		yield* Effect.annotateCurrentSpan("maple.alerting.spread_ms", Math.round(spreadMs))
+		const startSpacingMs = dueRows.length > 0 ? Num.divideUnsafe(spreadMs, dueRows.length) : 0
+		yield* Effect.annotateCurrentSpan("maple.alerting.spread_ms", Num.round(spreadMs, 0))
 		const waitForStartSlot = (index: number) =>
 			Effect.flatMap(now, (time) => {
-				const waitMs = spreadStart + index * startSpacingMs - time
+				const waitMs = Num.subtract(Num.sum(spreadStart, Num.multiply(index, startSpacingMs)), time)
 				return waitMs > 0 ? Effect.sleep(Duration.millis(waitMs)) : Effect.void
 			})
 
@@ -1020,14 +1046,14 @@ export const makeAlertScheduler = (options: {
 			Stream.mapEffect(
 				({ row, timestamp }) =>
 					Effect.flatMap(now, (startedAt) =>
-						startedAt + lane.startRoomMs(row) >= deadline
+						Num.sum(startedAt, lane.startRoomMs(row)) >= deadline
 							? deferRules(1).pipe(
 									Effect.andThen(
 										Ref.update(retryClaims, Chunk.append({ id: row.id, timestamp })),
 									),
 								)
 							: evaluateClaimedRule(row, timestamp, startedAt).pipe(
-									Effect.andThen(Ref.update(evaluatedRules, (n) => n + 1)),
+									Effect.andThen(Ref.update(evaluatedRules, (n) => Num.increment(n))),
 								),
 					),
 				{ concurrency: lane.concurrency, unordered: true },
@@ -1054,7 +1080,7 @@ export const makeAlertScheduler = (options: {
 
 		// One warning per org for a warehouse outage, however many of its rules it hit.
 		const unavailable = yield* Ref.get(warehouseUnavailableSkips)
-		const unavailableSkipCount = HashMap.reduce(unavailable, 0, (n, entry) => n + entry.rules)
+		const unavailableSkipCount = HashMap.reduce(unavailable, 0, (n, entry) => Num.sum(n, entry.rules))
 		yield* Effect.annotateCurrentSpan(
 			"maple.alerting.rules_skipped_warehouse_unavailable",
 			unavailableSkipCount,

@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 
 // Reads over tables that hold one row per whole day: a window is floored to the midnight-UTC
@@ -5,7 +6,8 @@ import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 
 const DAY_MS = 86_400_000
 
-const floorDay = (value: string): number => Math.floor(parseWarehouseDateTime(value) / DAY_MS) * DAY_MS
+const floorDay = (value: string): number =>
+	Num.multiply(Math.floor(Num.divideUnsafe(parseWarehouseDateTime(value), DAY_MS)), DAY_MS)
 
 /**
  * The days a window covers, capped at `completeThrough` so a partial day never counts, and the
@@ -17,18 +19,24 @@ export const wholeDayWindow = (window: {
 	readonly completeThrough?: string
 }) => {
 	const start = floorDay(window.startTime)
-	const requestedEnd = Math.max(start, floorDay(window.endTime))
+	const requestedEnd = Num.ReducerMax.combine(start, floorDay(window.endTime))
 	const end =
 		window.completeThrough === undefined
 			? requestedEnd
-			: Math.min(requestedEnd, parseWarehouseDateTime(`${window.completeThrough} 00:00:00`))
-	const days = Math.max(0, Math.round((end - start) / DAY_MS) + 1)
+			: Num.ReducerMin.combine(
+					requestedEnd,
+					parseWarehouseDateTime(`${window.completeThrough} 00:00:00`),
+				)
+	const days = Num.ReducerMax.combine(
+		0,
+		Num.increment(Num.round(Num.divideUnsafe(Num.subtract(end, start), DAY_MS), 0)),
+	)
 	return {
 		startDate: formatWarehouseDateTime(start),
 		endDate: formatWarehouseDateTime(end),
 		/** The last second of the end day, for reads over timestamps rather than days. */
-		endOfDay: formatWarehouseDateTime(end + DAY_MS - 1000),
-		previousStartDate: formatWarehouseDateTime(start - days * DAY_MS),
+		endOfDay: formatWarehouseDateTime(Num.subtract(Num.sum(end, DAY_MS), 1000)),
+		previousStartDate: formatWarehouseDateTime(Num.subtract(start, Num.multiply(days, DAY_MS))),
 		/** How many days the window covers. */
 		days,
 	}

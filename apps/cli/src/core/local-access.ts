@@ -1,5 +1,6 @@
 import { networkInterfaces } from "node:os"
 import {
+	Number as Num,
 	Cause,
 	Duration,
 	Effect,
@@ -74,7 +75,7 @@ export const parseLocalHeaders = (raw: string | undefined): Readonly<Record<stri
 			if (Option.isNone(separator)) return []
 			const name = Str.toLowerCase(Str.trim(Str.slice(0, separator.value)(entry)))
 			if (name === "") return []
-			const value = Str.trim(Str.slice(separator.value + 1)(entry))
+			const value = Str.trim(Str.slice(Num.increment(separator.value))(entry))
 			const decoded = Result.try(() => decodeURIComponent(value))
 			return [[name, Result.isSuccess(decoded) ? decoded.success : value]]
 		}),

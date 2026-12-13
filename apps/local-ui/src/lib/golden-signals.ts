@@ -1,5 +1,5 @@
 import type { ChartWindow } from "./time"
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr } from "effect"
 
 /** One warehouse bucket of a service's entry-span signals. */
 export interface GoldenSignalRow {
@@ -36,14 +36,17 @@ export function fillGoldenSignals(
 	window: ChartWindow,
 ): ReadonlyArray<GoldenSignalPoint> {
 	const byBucket = new Map(Arr.map(rows, (row) => [row.bucketMs, row] as const))
-	const stepMs = window.bucketSeconds * 1000
-	const firstMs = Math.floor(window.startMs / stepMs) * stepMs
-	const count = Math.max(0, Math.floor((window.endMs - firstMs) / stepMs) + 1)
+	const stepMs = Num.multiply(window.bucketSeconds, 1000)
+	const firstMs = Num.multiply(Math.floor(Num.divideUnsafe(window.startMs, stepMs)), stepMs)
+	const count = Num.ReducerMax.combine(
+		0,
+		Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(window.endMs, firstMs), stepMs))),
+	)
 	return Array.from({ length: count }, (_, i): GoldenSignalPoint => {
-		const ms = firstMs + i * stepMs
+		const ms = Num.sum(firstMs, Num.multiply(i, stepMs))
 		const row = byBucket.get(ms)
 		return {
-			bucket: new Date(ms).toISOString(),
+			bucket: DateTime.formatIso(DateTime.makeUnsafe(ms)),
 			throughput: row?.count ?? 0,
 			totalCount: row?.count ?? 0,
 			errorRate: row?.errorRate ?? 0,

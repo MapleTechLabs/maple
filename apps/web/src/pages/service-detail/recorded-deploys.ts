@@ -36,7 +36,7 @@ export function recordedMarkers(
 		const bucket = d.started_at ?? d.finished_at
 		const ms = parseWarehouseDateTime(bucket)
 		const previous = byTime.get(ms)
-		const label = d.stack + "/" + d.stage + (d.outcome === "failed" ? " · failed" : "")
+		const label = `${d.stack}/${d.stage}${d.outcome === "failed" ? " · failed" : ""}`
 		byTime.set(ms, {
 			bucket,
 			label:

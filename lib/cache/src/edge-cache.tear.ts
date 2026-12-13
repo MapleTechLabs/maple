@@ -1,10 +1,11 @@
 import * as Oracle from "@maple/oracle/simulation"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Number as Num, Order } from "effect"
 import { makeEdgeCacheService, type EdgeCacheReadStatus } from "./edge-cache"
 import { makeOutboundSlotsCell } from "./outbound-slots"
 
 // All reads outlast the deadline. After two timeouts the next window admits only one
 // probe, even if a whole batch of readers races to get it. No successful read resets it.
+// A batch replies with its statuses sorted, since which racer wins the probe is not owed.
 const open = (bug: string | undefined) => {
 	const slots = makeOutboundSlotsCell()
 	let calls = 0
@@ -13,7 +14,7 @@ const open = (bug: string | undefined) => {
 			name: "memory",
 			get: () =>
 				Effect.gen(function* () {
-					calls++
+					calls = Num.increment(calls)
 					yield* Effect.sleep(25)
 				}),
 			put: () => Effect.void,
@@ -30,18 +31,24 @@ const edge = Oracle.effectHost({
 	maxOpsBeforeYield: 32,
 	run: (app, action: Action) => {
 		if ("Wait" in action) return Effect.as(Effect.sleep(action.Wait.ms), Arr.empty<EdgeCacheReadStatus>())
-		return Effect.forEach(
-			Arr.range(1, action.Read.clients),
-			(i) =>
-				Effect.map(
-					app.cache.rawGetDetailed(app.split ? String(i) : "bucket", String(i)),
-					(read) => read.status,
-				),
-			{ concurrency: "unbounded" },
+		return Effect.map(
+			Effect.forEach(
+				Arr.range(1, action.Read.clients),
+				(i) =>
+					Effect.map(
+						app.cache.rawGetDetailed(app.split ? String(i) : "bucket", String(i)),
+						(read) => read.status,
+					),
+				{ concurrency: "unbounded" },
+			),
+			Arr.sort(Order.String),
 		)
 	},
 	observe: (app) => ({ calls: app.calls(), slots: app.slots.held() }),
 })
+const admitted = (state: { calls: number; probeDue: boolean }, clients: number) =>
+	state.calls < 2 ? clients : state.probeDue ? 1 : 0
+
 export default Oracle.simulate({
 	id: "cache-recovery",
 	bug: "independent-breakers",
@@ -57,9 +64,17 @@ export default Oracle.simulate({
 	step(state, action) {
 		if ("Wait" in action) state.probeDue = true
 		else {
-			state.calls += state.calls < 2 ? action.Read.clients : state.probeDue ? 1 : 0
+			state.calls = Num.sum(state.calls, admitted(state, action.Read.clients))
 			state.probeDue = false
 		}
+	},
+	// Every admitted read times out; the rest are skipped. "skipped" sorts first.
+	expectedReply: (state, action) => {
+		if ("Wait" in action) return Arr.empty<EdgeCacheReadStatus>()
+		const skips = Num.subtract(action.Read.clients, admitted(state, action.Read.clients))
+		return Arr.map(Arr.range(1, action.Read.clients), (i): EdgeCacheReadStatus =>
+			i <= skips ? "skipped" : "timeout",
+		)
 	},
 	expected: (state) => ({ calls: state.calls, slots: 0 }),
 })

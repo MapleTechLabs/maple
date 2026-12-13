@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Mount, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Array as Arr, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Schema, Stream } from "effect"
 import {
 	collectAllCollapsibleIds,
 	collectAncestorIds,
@@ -178,8 +178,8 @@ export const Waterfall = WaterfallDef.make({
 		return {
 			expanded,
 			selectedSpanId: props.selectedSpanId,
-			virtualRows: Arr.map(rows, (_, index) => ({ index, start: index * height })),
-			totalSize: rows.length * height,
+			virtualRows: Arr.map(rows, (_, index) => ({ index, start: Num.multiply(index, height) })),
+			totalSize: Num.multiply(rows.length, height),
 		}
 	},
 	update: {

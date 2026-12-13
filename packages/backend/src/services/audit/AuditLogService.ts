@@ -6,6 +6,7 @@ import type { ActorId, ApiKeyId, OrgId, UserId } from "@maple/primitives"
 import { AuditLogEntryId as AuditLogEntryIdSchema } from "@maple/primitives"
 import * as CH from "@maple/query-engine/ch"
 import {
+	Number as Num,
 	Clock,
 	Context,
 	DateTime,
@@ -447,11 +448,11 @@ export function makeMemoryAuditLog(): AuditLogServiceApi {
 					(filters.actionKind !== "access" || isAuditAccessAction(entry.action)),
 			)
 				.sort((a, b) => {
-					const byTime = b.occurredAt.getTime() - a.occurredAt.getTime()
+					const byTime = Num.subtract(b.occurredAt.getTime(), a.occurredAt.getTime())
 					if (byTime !== 0) return byTime
 					return b.id < a.id ? -1 : b.id > a.id ? 1 : 0
 				})
-				.slice(filters.offset, filters.offset + filters.limit),
+				.slice(filters.offset, Num.sum(filters.offset, filters.limit)),
 		)
 	return { record, list }
 }

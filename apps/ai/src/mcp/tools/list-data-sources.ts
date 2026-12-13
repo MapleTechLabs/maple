@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import type { OrgId } from "@maple/domain/http"
 import type { DataSourceListing } from "@maple/domain/mcp-outputs"
 import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
@@ -29,13 +29,13 @@ const listDataSources = Effect.fn("McpTool.listDataSources")(function* (orgId: O
 	const sources = yield* service.list(orgId, AGENT_AUDIENCE).pipe(mapDataSourceError(TOOL))
 	if (offset > 0 && offset >= sources.length) {
 		return yield* new McpInvalidInputError({
-			message: `offset ${offset} is past the last data source: there are ${sources.length}. Use an offset below ${Math.max(1, sources.length)}.`,
+			message: `offset ${offset} is past the last data source: there are ${sources.length}. Use an offset below ${Num.ReducerMax.combine(1, sources.length)}.`,
 			parameter: "offset",
 		})
 	}
 	yield* Effect.annotateCurrentSpan({ "maple.data_source.count": sources.length })
 	return {
-		sources: Arr.map(sources.slice(offset, offset + DATA_SOURCES_PAGE_SIZE), toDataSourceSummary),
+		sources: Arr.map(sources.slice(offset, Num.sum(offset, DATA_SOURCES_PAGE_SIZE)), toDataSourceSummary),
 		total: sources.length,
 		offset,
 	}
@@ -55,7 +55,7 @@ const renderDataSourceListing = (output: typeof DataSourceListing.Type): ToolDoc
 		}
 	}
 	const first = output.sources[0]
-	const shownEnd = output.offset + output.sources.length
+	const shownEnd = Num.sum(output.offset, output.sources.length)
 	return {
 		title: `Data sources (${output.total})`,
 		blocks: [

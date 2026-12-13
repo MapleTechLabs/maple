@@ -10,7 +10,7 @@ import { ListFooter } from "@maple/views/kit/ListFooter"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { VStack } from "@maple/views/kit/Stack"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Array as Arr, Duration, Record as Rec, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Record as Rec, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { draftQuery, syncedDraft } from "../kit/search"
@@ -159,7 +159,8 @@ const update: Update = {
 	// A header click: the active column flips, another starts descending; the default drops from the URL.
 	ClickedSort: ($, { key }) =>
 		navigate($, urlSortPatch(sortOf($.props.search), key, { sortBy: "reviewed", sortDir: "desc" })),
-	ClickedLoadMore: ($) => $.evolve({ limit: Math.min($.model.limit + PAGE, MAX_ROWS) }),
+	ClickedLoadMore: ($) =>
+		$.evolve({ limit: Num.ReducerMin.combine(Num.sum($.model.limit, PAGE), MAX_ROWS) }),
 	PickedRepository: ($, { value }) => navigate($, { repo: isRepositoryId(value) ? value : undefined }),
 	PickedAuthor: ($, { value }) => navigate($, { author: value === ALL ? undefined : value }),
 	PickedStatus: ($, { value }) => navigate($, { status: isStatus(value) ? value : undefined }),
@@ -169,7 +170,7 @@ const update: Update = {
 	ClickedResetTimeRange: ($) =>
 		navigate($, { timePreset: DEFAULT_PRESET, startTime: undefined, endTime: undefined }),
 	ClickedReload: ($) => {
-		const refreshVersion = $.model.refreshVersion + 1
+		const refreshVersion = Num.increment($.model.refreshVersion)
 		return $.evolve({ refreshVersion, isReloading: true }).run(
 			CompletePullRequestsReloadSpin.make({ version: refreshVersion }),
 		)
@@ -177,7 +178,7 @@ const update: Update = {
 	CompletedReloadSpin: ($, { version }) =>
 		version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 	ChangedSearchDraft: ($, { value }) => {
-		const searchGeneration = $.model.searchGeneration + 1
+		const searchGeneration = Num.increment($.model.searchGeneration)
 		return $.evolve({ searchDraft: value, searchGeneration }).run(
 			WaitPullRequestsSearchDebounce.make({ generation: searchGeneration }),
 		)

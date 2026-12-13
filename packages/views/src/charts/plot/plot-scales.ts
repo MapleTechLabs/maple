@@ -1,3 +1,5 @@
+import * as Num from "effect/Number"
+import * as DateTime from "effect/DateTime"
 import { timeZoneOffsetMs, zonedPartsToEpochMs } from "@maple/query-client/datetime"
 import { scaleLinear as niceableScaleLinear } from "@tanstack/charts-scales/linear"
 import { scaleLog, scaleTime, scaleUtc, type ScaleTime } from "d3-scale"
@@ -93,15 +95,15 @@ export function linearYDomain(options: LinearYDomainOptions): [number, number] {
 			for (const key of keys) {
 				const value = row[key]
 				if (typeof value === "number" && Number.isFinite(value)) {
-					if (value < 0) negative += value
-					else positive += value
+					if (value < 0) negative = Num.sum(negative, value)
+					else positive = Num.sum(positive, value)
 					sawValue = true
 				}
 			}
 			if (!sawValue) continue
 			// A one-sided stack still fits to its outer edge when the axis is fitted.
-			dataMin = Math.min(dataMin, negative < 0 ? negative : positive)
-			dataMax = Math.max(dataMax, positive > 0 ? positive : negative)
+			dataMin = Num.ReducerMin.combine(dataMin, negative < 0 ? negative : positive)
+			dataMax = Num.ReducerMax.combine(dataMax, positive > 0 ? positive : negative)
 			continue
 		}
 		for (const key of keys) {
@@ -123,15 +125,17 @@ export function linearYDomain(options: LinearYDomainOptions): [number, number] {
 	// keep (positive data starts at zero rather than floating) and let a series
 	// that crosses or sits below zero describe its own floor, which is what
 	// Recharts' `"auto"` did.
-	let min = fitYAxisToData ? dataMin - (dataMax - dataMin) * FIT_PADDING_RATIO : Math.min(0, dataMin)
-	let max = fitYAxisToData ? dataMax : Math.max(0, dataMax)
+	let min = fitYAxisToData
+		? Num.subtract(dataMin, Num.multiply(Num.subtract(dataMax, dataMin), FIT_PADDING_RATIO))
+		: Num.ReducerMin.combine(0, dataMin)
+	let max = fitYAxisToData ? dataMax : Num.ReducerMax.combine(0, dataMax)
 
 	// Applied against the DATA extent, before thresholds: a soft bound yields to
 	// the data, so it replaces the base bound rather than only widening it (the
 	// old `softMin < min` test could never fire against a zero floor and positive
 	// data, which is how the setting came to do nothing at all).
-	if (softMin != null && Number.isFinite(softMin)) min = Math.min(softMin, dataMin)
-	if (softMax != null && Number.isFinite(softMax)) max = Math.max(softMax, dataMax)
+	if (softMin != null && Number.isFinite(softMin)) min = Num.ReducerMin.combine(softMin, dataMin)
+	if (softMax != null && Number.isFinite(softMax)) max = Num.ReducerMax.combine(softMax, dataMax)
 
 	// Last, so a threshold outside every other bound still lands inside the plot.
 	for (const threshold of thresholds ?? []) {
@@ -142,7 +146,7 @@ export function linearYDomain(options: LinearYDomainOptions): [number, number] {
 
 	// A degenerate domain maps every value to the same pixel, so the series
 	// collapses onto one line. Widen it rather than paint a flat chart.
-	if (max <= min) max = min + 1
+	if (max <= min) max = Num.increment(min)
 
 	return [min, max]
 }
@@ -221,22 +225,24 @@ type TickInterval = Parameters<TimeScale["ticks"]>[0]
 /** An instant re-expressed as its wall clock in `timeZone`, read as if it were UTC. */
 function toWallClock(timeZone: string, date: Date): Date {
 	const ms = date.getTime()
-	return new Date(ms + timeZoneOffsetMs(timeZone, ms))
+	return DateTime.toDateUtc(DateTime.makeUnsafe(Num.sum(ms, timeZoneOffsetMs(timeZone, ms))))
 }
 
 /** The inverse of `toWallClock`: the instant a wall clock in `timeZone` names (DST handled there). */
 function fromWallClock(timeZone: string, wallClock: Date): Date {
-	return new Date(
-		zonedPartsToEpochMs(
-			{
-				year: wallClock.getUTCFullYear(),
-				month: wallClock.getUTCMonth() + 1,
-				day: wallClock.getUTCDate(),
-				hour: wallClock.getUTCHours(),
-				minute: wallClock.getUTCMinutes(),
-				second: wallClock.getUTCSeconds(),
-			},
-			timeZone,
+	return DateTime.toDateUtc(
+		DateTime.makeUnsafe(
+			zonedPartsToEpochMs(
+				{
+					year: wallClock.getUTCFullYear(),
+					month: Num.increment(wallClock.getUTCMonth()),
+					day: wallClock.getUTCDate(),
+					hour: wallClock.getUTCHours(),
+					minute: wallClock.getUTCMinutes(),
+					second: wallClock.getUTCSeconds(),
+				},
+				timeZone,
+			),
 		),
 	)
 }
@@ -311,14 +317,17 @@ export function bucketTimeScale(domain: [Date, Date], timeZone?: string) {
 export function integerTickValues([min, max]: readonly [number, number], desired = 5): number[] {
 	const lo = Math.floor(min)
 	const hi = Math.ceil(max)
-	const span = hi - lo
+	const span = Num.subtract(hi, lo)
 	if (span <= 0) return [lo]
 
 	// Round the step up to a whole number so every tick lands on an integer, then
 	// walk the range. A step of 0 would loop forever.
-	const step = Math.max(1, Math.ceil(span / Math.max(1, desired)))
+	const step = Num.ReducerMax.combine(
+		1,
+		Math.ceil(Num.divideUnsafe(span, Num.ReducerMax.combine(1, desired))),
+	)
 	const values: number[] = []
-	for (let value = lo; value <= hi; value += step) values.push(value)
+	for (let value = lo; value <= hi; value = Num.sum(value, step)) values.push(value)
 	return values
 }
 
@@ -361,11 +370,11 @@ export function minBarLength(
 	[min, max]: readonly [number, number],
 	fraction = MIN_BAR_FRACTION,
 ): (value: number | null) => number | null {
-	const span = max - min
-	const floor = Number.isFinite(span) && span > 0 ? span * fraction : 0
+	const span = Num.subtract(max, min)
+	const floor = Number.isFinite(span) && span > 0 ? Num.multiply(span, fraction) : 0
 	return (value) => {
 		if (value === null || !Number.isFinite(value) || value === 0 || floor === 0) return value
-		if (value > 0) return Math.max(value, floor)
-		return Math.min(value, -floor)
+		if (value > 0) return Num.ReducerMax.combine(value, floor)
+		return Num.ReducerMin.combine(value, -floor)
 	}
 }

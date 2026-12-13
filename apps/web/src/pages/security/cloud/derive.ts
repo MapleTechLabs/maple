@@ -19,7 +19,7 @@ import {
 	type CloudSecurityConnectionModule,
 	type CloudSecurityServiceStatus,
 } from "@maple/domain/http"
-import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import type { CloudFindingsListResponse, CloudSecurityOverviewResponse } from "@maple/domain/http"
 import type { SecurityCloudFindingSearch, SecurityCloudSearch } from "../../../route/search"
@@ -225,7 +225,8 @@ export const deliveryOf = (
 		Arr.filter(
 			enabled,
 			(service) =>
-				service.pushedAt !== null && nowMs - service.pushedAt <= CLOUD_SECURITY_PUSH_ALIVE_MS,
+				service.pushedAt !== null &&
+				Num.subtract(nowMs, service.pushedAt) <= CLOUD_SECURITY_PUSH_ALIVE_MS,
 		),
 	)
 	return { live, allLive: live.length === sourcesOf(enabled).length, providers }
@@ -243,13 +244,13 @@ export const isTelemetryMatched = (pages: ReadonlyArray<FindingsPage>): boolean 
 	Arr.every(pages, (page) => page.telemetryMatched)
 
 export const requestsLabel = (requests: number): string =>
-	`${formatNumber(Math.round(requests))} ${Math.round(requests) === 1 ? "request" : "requests"}`
+	`${formatNumber(Num.round(requests, 0))} ${Num.round(requests, 0) === 1 ? "request" : "requests"}`
 
 /** "checkout-api, 1.2K requests" or "checkout-api and 2 more, 1.3K requests"; null when none. */
 export const affectedSummary = (finding: CloudFinding): string | null => {
 	const [first, ...rest] = finding.affectedServices
 	if (first === undefined) return null
-	const total = Arr.reduce(finding.affectedServices, 0, (sum, service) => sum + service.requests)
+	const total = Arr.reduce(finding.affectedServices, 0, (sum, service) => Num.sum(sum, service.requests))
 	const names = rest.length === 0 ? first.service : `${first.service} and ${rest.length} more`
 	return `${names}, ${requestsLabel(total)}`
 }

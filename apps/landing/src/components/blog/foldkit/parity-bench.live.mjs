@@ -1,5 +1,6 @@
 // Moves the parity bench: screens swap per page, the camera visits each bed, the gauges read
 // the run's diffs, the page lights keep score and the readout rolls to each new step.
+import * as Num from "effect/Number"
 import { lineOnTop, translateAlong } from "./iso/iso-kit.mjs"
 import { BENCH } from "./parity-bench.data.mjs"
 import {
@@ -35,16 +36,25 @@ export function mountParityBench(stage, readout) {
 	const still = matchMedia("(prefers-reduced-motion: reduce)")
 
 	const needleOf = (x, share) => {
-		const angle = share * Math.PI * 2
+		const angle = Num.multiply(Num.multiply(share, Math.PI), 2)
 		return lineOnTop(
-			[x - Math.sin(angle) * 2.6, GAUGE_Y + Math.cos(angle) * 2.6],
-			[x + Math.sin(angle) * (GAUGE_R - 3.6), GAUGE_Y - Math.cos(angle) * (GAUGE_R - 3.6)],
-			GAUGE_TOP + 0.2,
+			[
+				Num.subtract(x, Num.multiply(Math.sin(angle), 2.6)),
+				Num.sum(GAUGE_Y, Num.multiply(Math.cos(angle), 2.6)),
+			],
+			[
+				Num.sum(x, Num.multiply(Math.sin(angle), Num.subtract(GAUGE_R, 3.6))),
+				Num.subtract(GAUGE_Y, Num.multiply(Math.cos(angle), Num.subtract(GAUGE_R, 3.6))),
+			],
+			Num.sum(GAUGE_TOP, 0.2),
 			P,
 		)
 	}
-	const inOut = (p) => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2)
-	const easeOut = (p) => 1 - (1 - p) ** 3
+	const inOut = (p) =>
+		p < 0.5
+			? Num.multiply(Num.multiply(Num.multiply(4, p), p), p)
+			: Num.subtract(1, Num.divideUnsafe(Num.sum(Num.multiply(-2, p), 2) ** 3, 2))
+	const easeOut = (p) => Num.subtract(1, Num.subtract(1, p) ** 3)
 
 	// The readout rolls word by word: each new step blurs up into place, the old one blurs out.
 	const roll = document.createElement("span")
@@ -104,13 +114,15 @@ export function mountParityBench(stage, readout) {
 	let drift = 0
 	let shown = -1
 	const dial = GAUGE_KEYS.map(() => ({ at: 0, rate: 0 }))
-	const previousRun = () => RUNS[(run + RUNS.length - 1) % RUNS.length]
+	const previousRun = () => RUNS[Num.remainder(Num.decrement(Num.sum(run, RUNS.length)), RUNS.length)]
 
 	function camAt(phase) {
 		if (phase.name === "swap") return BED_CX[1]
-		if (phase.name === "toLegacy") return BED_CX[1] + (BED_CX[0] - BED_CX[1]) * inOut(phase.progress)
+		if (phase.name === "toLegacy")
+			return Num.sum(BED_CX[1], Num.multiply(Num.subtract(BED_CX[0], BED_CX[1]), inOut(phase.progress)))
 		if (phase.name === "captureLegacy") return BED_CX[0]
-		if (phase.name === "toFoldkit") return BED_CX[0] + (BED_CX[1] - BED_CX[0]) * inOut(phase.progress)
+		if (phase.name === "toFoldkit")
+			return Num.sum(BED_CX[0], Num.multiply(Num.subtract(BED_CX[1], BED_CX[0]), inOut(phase.progress)))
 		return BED_CX[1]
 	}
 
@@ -120,15 +132,26 @@ export function mountParityBench(stage, readout) {
 		const previous = previousRun()
 		if (previous.page === current.page) return { page: current.page, lift: 0, alpha: 1 }
 		// Cards rise first and fade only near the top, so the lift reads before they go.
-		const fade = (t) => 1 - Math.min(1, Math.max(0, (t - 0.55) / 0.45))
+		const fade = (t) =>
+			Num.subtract(
+				1,
+				Num.ReducerMin.combine(
+					1,
+					Num.ReducerMax.combine(0, Num.divideUnsafe(Num.subtract(t, 0.55), 0.45)),
+				),
+			)
 		const p = phase.progress
 		if (p < 0.48) {
-			const t = inOut(p / 0.48)
-			return { page: previous.page, lift: LIFT * t, alpha: fade(t) }
+			const t = inOut(Num.divideUnsafe(p, 0.48))
+			return { page: previous.page, lift: Num.multiply(LIFT, t), alpha: fade(t) }
 		}
 		if (p < 0.52) return { page: current.page, lift: LIFT, alpha: 0 }
-		const t = easeOut((p - 0.52) / 0.48)
-		return { page: current.page, lift: LIFT * (1 - t), alpha: fade(1 - t) }
+		const t = easeOut(Num.divideUnsafe(Num.subtract(p, 0.52), 0.48))
+		return {
+			page: current.page,
+			lift: Num.multiply(LIFT, Num.subtract(1, t)),
+			alpha: fade(Num.subtract(1, t)),
+		}
 	}
 
 	function draw(phase) {
@@ -175,7 +198,7 @@ export function mountParityBench(stage, readout) {
 			? verdictsAfter(run)
 			: run === 0
 				? PAGES.map(() => "idle")
-				: verdictsAfter(run - 1)
+				: verdictsAfter(Num.decrement(run))
 		leds.forEach((el, index) => el.setAttribute("data-state", verdicts[index]))
 
 		if (phase.name === "swap") {
@@ -185,7 +208,7 @@ export function mountParityBench(stage, readout) {
 				words(
 					rerun
 						? `${name} · ${current.note}`
-						: `${name} · page ${current.page + 1} of ${PAGES.length}`,
+						: `${name} · page ${Num.increment(current.page)} of ${PAGES.length}`,
 				),
 			)
 		} else if (!read) {
@@ -196,7 +219,7 @@ export function mountParityBench(stage, readout) {
 			)
 		} else {
 			const share = phase.name === "read" ? easeOut(phase.progress) : 1
-			const n = (key) => Math.round(diffs[key] * share)
+			const n = (key) => Num.round(Num.multiply(diffs[key], share), 0)
 			const counts = `${n("pixels")} px · ${n("structure")} cause · ${n("calls")} calls · ${n("a11y")} a11y`
 			// The verdict holds its space while the counts run, so the right-aligned line never shifts.
 			const pending = phase.name === "read" ? " pb-pending" : ""
@@ -213,34 +236,56 @@ export function mountParityBench(stage, readout) {
 
 	function step(dt) {
 		const calm = still.matches
-		if (!calm) clock += dt
+		if (!calm) clock = Num.sum(clock, dt)
 		if (clock >= RUN_LENGTH) {
-			clock -= RUN_LENGTH
-			run = (run + 1) % RUNS.length
+			clock = Num.subtract(clock, RUN_LENGTH)
+			run = Num.remainder(Num.increment(run), RUNS.length)
 		}
 		const phase = calm ? { name: "hold", progress: 1 } : phaseAt(clock)
 		const current = RUNS[run]
 		const diffs = diffsOf(current)
 		const read = phase.name === "read" || phase.name === "hold"
-		drift = calm ? current.drift : drift + (current.drift - drift) * (1 - Math.exp(-dt / 0.44))
+		drift = calm
+			? current.drift
+			: Num.sum(
+					drift,
+					Num.multiply(
+						Num.subtract(current.drift, drift),
+						Num.subtract(1, Math.exp(Num.divideUnsafe(-dt, 0.44))),
+					),
+				)
 		GAUGE_KEYS.forEach((key, index) => {
-			const want = read ? Math.min(diffs[key] / GAUGE_FULL[key], 0.92) : 0
+			const want = read
+				? Num.ReducerMin.combine(Num.divideUnsafe(diffs[key], GAUGE_FULL[key]), 0.92)
+				: 0
 			const d = dial[index]
 			if (calm) {
 				d.at = want
 				d.rate = 0
 				return
 			}
-			for (let i = 0; i < 4; i++) {
-				d.rate += ((want - d.at) * 102 - d.rate * 13.6) * (dt / 4)
-				d.at += d.rate * (dt / 4)
+			for (let i = 0; i < 4; i = Num.increment(i)) {
+				d.rate = Num.sum(
+					d.rate,
+					Num.multiply(
+						Num.subtract(Num.multiply(Num.subtract(want, d.at), 102), Num.multiply(d.rate, 13.6)),
+						Num.divideUnsafe(dt, 4),
+					),
+				)
+				d.at = Num.sum(d.at, Num.multiply(d.rate, Num.divideUnsafe(dt, 4)))
 			}
 		})
 		draw(phase)
 	}
 
 	function tick(now) {
-		const dt = last > 0 ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60
+		const dt =
+			last > 0
+				? Num.ReducerMin.combine(
+						Num.divideUnsafe(Num.subtract(now, last), 1000),
+						Num.divideUnsafe(1, 30),
+					)
+				: Num.divideUnsafe(1, 60)
 		last = now
 		step(dt)
 		frame = visible && !still.matches ? requestAnimationFrame(tick) : 0
@@ -252,14 +297,14 @@ export function mountParityBench(stage, readout) {
 		}
 	}
 	const next = () => {
-		run = (run + 1) % RUNS.length
+		run = Num.remainder(Num.increment(run), RUNS.length)
 		clock = 0
 		if (still.matches) step(0)
 		start()
 	}
 	new IntersectionObserver(
 		(entries) => {
-			visible = entries[entries.length - 1].isIntersecting
+			visible = entries[Num.decrement(entries.length)].isIntersecting
 			if (visible) start()
 		},
 		{ rootMargin: "120px 0px" },

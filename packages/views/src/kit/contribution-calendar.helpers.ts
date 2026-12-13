@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 import { type TriggerOptions } from "./tooltip-host.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -40,31 +40,45 @@ export const GAP_PX = 4
 
 const partsOf = (day: string) => {
 	const [year, month = 1, date = 1] = Arr.map(Str.split("-")(day), Number)
-	return { year, month, date, weekday: new Date(Date.UTC(year, month - 1, date)).getUTCDay() }
+	return {
+		year,
+		month,
+		date,
+		weekday: DateTime.toDateUtc(
+			DateTime.makeUnsafe(Date.UTC(year, Num.decrement(month), date)),
+		).getUTCDay(),
+	}
 }
 
 /** The level of a count against the busiest day: four even steps, any activity at least the first. */
 export const contributionLevel = (count: number, max: number): ContributionLevel =>
-	count <= 0 || max <= 0 ? 0 : (Math.min(4, Math.max(1, Math.ceil((count / max) * 4))) as ContributionLevel)
+	count <= 0 || max <= 0
+		? 0
+		: (Num.ReducerMin.combine(
+				4,
+				Num.ReducerMax.combine(1, Math.ceil(Num.multiply(Num.divideUnsafe(count, max), 4))),
+			) as ContributionLevel)
 
 /** Where the days fall: the blank days before the first, the week columns and the month labels. */
 export const contributionLayout = <D extends BaseContributionDay>(days: ReadonlyArray<D>) => {
 	const first = days[0]
 	const lead = first === undefined ? 0 : partsOf(first.day).weekday
-	const weeks = Math.ceil((lead + days.length) / 7)
+	const weeks = Math.ceil(Num.divideUnsafe(Num.sum(lead, days.length), 7))
 	// A month's label sits over the first week that starts in it.
 	const monthLabels = Arr.flatMap(days, (entry, index) => {
 		const parts = partsOf(entry.day)
-		const column = Math.floor((lead + index) / 7)
+		const column = Math.floor(Num.divideUnsafe(Num.sum(lead, index), 7))
 		return parts.date === 1 || index === 0
-			? [{ column, label: MONTHS[parts.month - 1] ?? "", key: entry.day }]
+			? [{ column, label: MONTHS[Num.decrement(parts.month)] ?? "", key: entry.day }]
 			: []
 	})
 	// A label too close to the next one is dropped, as GitHub does for a partial first month.
 	const months = Arr.filter(monthLabels, (label, index) => {
-		const next = monthLabels[index + 1]
+		const next = monthLabels[Num.increment(index)]
 		// The last label needs two weeks of room, or it is cut off at the edge.
-		return next === undefined ? weeks - label.column >= 2 : next.column - label.column >= 3
+		return next === undefined
+			? Num.subtract(weeks, label.column) >= 2
+			: Num.subtract(next.column, label.column) >= 3
 	})
 	return { lead, weeks, months }
 }

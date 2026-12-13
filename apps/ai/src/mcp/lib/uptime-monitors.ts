@@ -1,5 +1,5 @@
 /** Pieces the uptime monitor MCP tools share: rows, target summaries, config building, errors. */
-import { Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { DateTime, Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import type { UptimeMonitorRow } from "@maple/domain/mcp-outputs"
 import { scopeAllows, UPTIME_DEFAULT_TIMEOUT_MS } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
@@ -19,15 +19,15 @@ import { McpInvalidInputError, McpQueryError, McpUnavailableError } from "../too
 export const DEFAULT_GRACE_SECONDS = 300
 export const DEFAULT_HEARTBEAT_TIMEZONE = "UTC"
 
-const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
+const iso = (ms: number | null) => (ms === null ? null : DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 const seconds = (value: number): string =>
 	value === 0
 		? "0s"
-		: value % 3600 === 0
-			? `${value / 3600}h`
-			: value % 60 === 0
-				? `${value / 60}m`
+		: Num.remainder(value, 3600) === 0
+			? `${Num.divideUnsafe(value, 3600)}h`
+			: Num.remainder(value, 60) === 0
+				? `${Num.divideUnsafe(value, 60)}m`
 				: `${value}s`
 
 /** What a monitor checks, in one line. Userinfo and query secrets never leave the URL. */
@@ -58,7 +58,9 @@ export const targetSummary = (config: UptimeMonitorConfig): string => {
 
 /** Share of recent checks that passed; null before the first one. */
 export const uptimeRatio = (recent: ReadonlyArray<UptimeRecentCheck>): number | null =>
-	recent.length === 0 ? null : Arr.filter(recent, (check) => check.ok).length / recent.length
+	recent.length === 0
+		? null
+		: Num.divideUnsafe(Arr.filter(recent, (check) => check.ok).length, recent.length)
 
 /**
  * Whether the caller may change monitors, as the REST route judges it: the permission, a credential
@@ -92,7 +94,7 @@ export const toMonitorRow = (
 		monitor.state.lastCheck === null
 			? null
 			: {
-					at: new Date(monitor.state.lastCheck.at).toISOString(),
+					at: DateTime.formatIso(DateTime.makeUnsafe(monitor.state.lastCheck.at)),
 					ok: monitor.state.lastCheck.ok,
 					statusCode: monitor.state.lastCheck.statusCode,
 					durationMs: monitor.state.lastCheck.durationMs,

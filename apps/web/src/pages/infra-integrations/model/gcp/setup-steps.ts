@@ -7,7 +7,7 @@ import {
 	type GcpSetupPlan,
 } from "@maple/domain/gcp"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import { gcpScopeRoles } from "./connector-state"
 
 /** One value to enter in the console, or several of a kind. `copy`: exact text, in mono with a copy button. */
@@ -244,7 +244,7 @@ export function gcpManualSteps(plan: GcpSetupPlan): ReadonlyArray<GcpManualStep>
 			plan.scopeType === "project"
 				? {
 						title: "Grant the read-only roles",
-						summary: `${reader.scopeRoles.length + 1} roles`,
+						summary: `${Num.increment(reader.scopeRoles.length)} roles`,
 						intro: `${onScope("IAM & Admin › IAM", plan)} click Grant access, paste the account as a new principal and add the roles, each after the first with Add another role.`,
 						consoleUrl: scopePage("iam-admin/iam", plan),
 						fields: [
@@ -538,7 +538,7 @@ export function gcpAgentPrompt({
 	return `Connect Google Cloud ${plan.scopeType} ${plan.scopeId} to Maple with this repo's ${flavour === "terraform" ? "Terraform" : "Alchemy"}.
 
 ${Arr.join(
-	Arr.map(steps, (step, index) => `${index + 1}. ${step}`),
+	Arr.map(steps, (step, index) => `${Num.increment(index)}. ${step}`),
 	"\n",
 )}
 

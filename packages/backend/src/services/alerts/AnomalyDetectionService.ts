@@ -30,7 +30,19 @@ import {
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { EdgeCacheService } from "@maple/cache"
 import { runWarehouseOrgTurn } from "@maple/backend/services/warehouse/warehouse-org-quarantine"
-import { Array as Arr, Cause, Clock, Context, Effect, Layer, Option, Ref, Semaphore, Schema } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Cause,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Ref,
+	Semaphore,
+	Schema,
+} from "effect"
 import { isTriageSkipReason, maybeEnqueueTriage } from "@maple/backend/services/errors/ai-triage-enqueue"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -53,8 +65,8 @@ const decodeUserIdSync = Schema.decodeUnknownSync(UserIdSchema)
 const SYSTEM_USER_ID = decodeUserIdSync("system-anomaly")
 
 /** Org-level claim lock TTL — slightly under the 5-minute tick cadence. */
-const ORG_LOCK_TTL_MS = 4 * 60 * 1000
-const NO_DATA_RESOLVE_MS = 60 * 60 * 1000
+const ORG_LOCK_TTL_MS = Num.multiply(Num.multiply(4, 60), 1000)
+const NO_DATA_RESOLVE_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /**
  * Warehouse queries and baseline cache I/O in flight at once across the whole tick.
@@ -62,19 +74,19 @@ const NO_DATA_RESOLVE_MS = 60 * 60 * 1000
  * its Postgres pool. At 12 (4 orgs x 3 detectors) queries queued in the Worker for 20s.
  */
 const ANOMALY_OUTBOUND_PERMITS = 4
-const STATE_RETENTION_MS = 14 * 24 * HOUR_MS
+const STATE_RETENTION_MS = Num.multiply(Num.multiply(14, 24), HOUR_MS)
 const RETENTION_PHASE_EVERY_N_TICKS = 36
 
 /** Active-org discovery window — covers the in-progress hour plus the prior one
  *  so an org that just started sending telemetry is picked up within a tick. */
-const ANOMALY_ACTIVE_DISCOVERY_WINDOW_MS = 2 * HOUR_MS
+const ANOMALY_ACTIVE_DISCOVERY_WINDOW_MS = Num.multiply(2, HOUR_MS)
 
 /** Last-known active-org set. Lets discovery fail CLOSED (reuse the previous set)
  *  instead of evaluating every known org — the old fallback that turned a
  *  warehouse blip into a fan-out storm. See ErrorsService for the same pattern. */
 const ANOMALY_ACTIVE_ORGS_CACHE_BUCKET = "anomaly-active-orgs"
 const ANOMALY_ACTIVE_ORGS_CACHE_KEY = "active"
-const ANOMALY_ACTIVE_ORGS_CACHE_TTL_S = 6 * 60 * 60
+const ANOMALY_ACTIVE_ORGS_CACHE_TTL_S = Num.multiply(Num.multiply(6, 60), 60)
 interface AnomalyTickResult {
 	readonly orgsProcessed: number
 	readonly seriesEvaluated: number
@@ -221,7 +233,7 @@ const make: Effect.Effect<
 			return byo
 		}
 
-		const startTime = formatWarehouseDateTime(nowMs - ANOMALY_ACTIVE_DISCOVERY_WINDOW_MS)
+		const startTime = formatWarehouseDateTime(Num.subtract(nowMs, ANOMALY_ACTIVE_DISCOVERY_WINDOW_MS))
 		const routingTenant = systemTenant(routingOrg, SYSTEM_USER_ID)
 		yield* warehouse.warmRoute(routingTenant)
 		return yield* Effect.all(
@@ -311,7 +323,7 @@ const make: Effect.Effect<
 					.set({ lastTickAt: nowMs })
 					.where(($) => [
 						$.orgId.eq(orgId),
-						PG.or($.lastTickAt.isNull(), $.lastTickAt.lt(nowMs - ORG_LOCK_TTL_MS)),
+						PG.or($.lastTickAt.isNull(), $.lastTickAt.lt(Num.subtract(nowMs, ORG_LOCK_TTL_MS))),
 					])
 					// The returned row is the claim: empty means another tick holds the lock.
 					.returning("orgId"),
@@ -351,11 +363,11 @@ const make: Effect.Effect<
 		const inputs = yield* prepareDetectorInputs(systemTenant(orgId, SYSTEM_USER_ID), nowMs, settings)
 		stats.seriesEvaluated = inputs.orderedDecisions.length
 		const persisted = yield* persistDecisions(dbExecute, orgId, nowMs, inputs)
-		stats.incidentsOpened += persisted.txStats.incidentsOpened
-		stats.incidentsAttached += persisted.txStats.incidentsAttached
-		stats.incidentsReopened += persisted.txStats.incidentsReopened
-		stats.incidentsContinued += persisted.txStats.incidentsContinued
-		stats.incidentsResolved += persisted.txStats.incidentsResolved
+		stats.incidentsOpened = Num.sum(stats.incidentsOpened, persisted.txStats.incidentsOpened)
+		stats.incidentsAttached = Num.sum(stats.incidentsAttached, persisted.txStats.incidentsAttached)
+		stats.incidentsReopened = Num.sum(stats.incidentsReopened, persisted.txStats.incidentsReopened)
+		stats.incidentsContinued = Num.sum(stats.incidentsContinued, persisted.txStats.incidentsContinued)
+		stats.incidentsResolved = Num.sum(stats.incidentsResolved, persisted.txStats.incidentsResolved)
 
 		// AI auto-triage (org opt-in) runs only after the incident + detector-state
 		// transaction has committed.
@@ -430,7 +442,7 @@ const make: Effect.Effect<
 		// Bounded per tick and executed in one transaction so incident resolution
 		// and detector-state cleanup stay atomic.
 		const NO_DATA_SWEEP_BATCH_LIMIT = 100
-		const staleCutoff = nowMs - NO_DATA_RESOLVE_MS
+		const staleCutoff = Num.subtract(nowMs, NO_DATA_RESOLVE_MS)
 		const resolvedStaleCount = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
@@ -485,7 +497,7 @@ const make: Effect.Effect<
 				}),
 			),
 		)
-		stats.incidentsResolved += resolvedStaleCount
+		stats.incidentsResolved = Num.sum(stats.incidentsResolved, resolvedStaleCount)
 
 		if (runRetention) {
 			yield* dbExecute((db) =>
@@ -495,7 +507,7 @@ const make: Effect.Effect<
 						// Keep detector state for any incident still waiting in the bounded
 						// no-data sweep until the sweep resolves it and clears openIncidentId.
 						$.openIncidentId.isNull(),
-						$.lastEvaluatedAt.lt(nowMs - STATE_RETENTION_MS),
+						$.lastEvaluatedAt.lt(Num.subtract(nowMs, STATE_RETENTION_MS)),
 					]),
 				),
 			)
@@ -506,7 +518,11 @@ const make: Effect.Effect<
 
 	const runTick: AnomalyDetectionServiceApi["runTick"] = Effect.gen(function* () {
 		const nowMs = yield* Clock.currentTimeMillis
-		const runRetention = Math.floor(nowMs / TICK_CADENCE_MS) % RETENTION_PHASE_EVERY_N_TICKS === 0
+		const runRetention =
+			Num.remainder(
+				Math.floor(Num.divideUnsafe(nowMs, TICK_CADENCE_MS)),
+				RETENTION_PHASE_EVERY_N_TICKS,
+			) === 0
 
 		const ingestOrgs = yield* dbExecute((db) => db.run(PG.from(OrgIngestKeys).select("orgId").distinct()))
 		const settingsOrgs = yield* dbExecute((db) =>
@@ -557,7 +573,7 @@ const make: Effect.Effect<
 				// A parked org is skipped; one bad org cannot fail the tick.
 				runWarehouseOrgTurn(edgeCache, org, nowMs, processOrg(org, nowMs, runRetention), {
 					skipped: emptyStats,
-					failed: Ref.update(orgFailures, (n) => n + 1).pipe(Effect.as(emptyStats)),
+					failed: Ref.update(orgFailures, (n) => Num.increment(n)).pipe(Effect.as(emptyStats)),
 					failureMessage: "Anomaly tick failed for org",
 					skipMessage: "Skipping org with quarantined warehouse",
 					gateLookup: withOutboundPermit,
@@ -566,12 +582,12 @@ const make: Effect.Effect<
 		)
 
 		const totals = Arr.reduce(results, emptyStats, (acc, r) => ({
-			seriesEvaluated: acc.seriesEvaluated + r.seriesEvaluated,
-			incidentsOpened: acc.incidentsOpened + r.incidentsOpened,
-			incidentsAttached: acc.incidentsAttached + r.incidentsAttached,
-			incidentsReopened: acc.incidentsReopened + r.incidentsReopened,
-			incidentsContinued: acc.incidentsContinued + r.incidentsContinued,
-			incidentsResolved: acc.incidentsResolved + r.incidentsResolved,
+			seriesEvaluated: Num.sum(acc.seriesEvaluated, r.seriesEvaluated),
+			incidentsOpened: Num.sum(acc.incidentsOpened, r.incidentsOpened),
+			incidentsAttached: Num.sum(acc.incidentsAttached, r.incidentsAttached),
+			incidentsReopened: Num.sum(acc.incidentsReopened, r.incidentsReopened),
+			incidentsContinued: Num.sum(acc.incidentsContinued, r.incidentsContinued),
+			incidentsResolved: Num.sum(acc.incidentsResolved, r.incidentsResolved),
 		}))
 
 		const failureCount = yield* Ref.get(orgFailures)

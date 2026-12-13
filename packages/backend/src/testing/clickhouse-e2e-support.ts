@@ -11,7 +11,7 @@ import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { MAPLE_AI_STAMP_ATTRS } from "@maple/domain/gen-ai"
-import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+import { DateTime as DT, Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 
 export const clickhouseE2eEnabled = process.env.CLICKHOUSE_E2E === "1"
@@ -107,7 +107,7 @@ const cloneFromTemplate = async (templateDb: string, database: string): Promise<
 
 /** Unique per suite so parallel test files never share (or drop) a database. */
 export const uniqueDatabase = (prefix: string): string =>
-	`${prefix}_${Date.now()}_${Str.slice(0, 8)(SecureRandom.uuidV4Unsafe())}`
+	`${prefix}_${DT.nowUnsafe().epochMilliseconds}_${Str.slice(0, 8)(SecureRandom.uuidV4Unsafe())}`
 
 export const clickhouseExec = async (
 	sql: string,
@@ -162,10 +162,10 @@ export const applyRealMigrations = async (database: string): Promise<void> => {
 	let stdout = ""
 	let stderr = ""
 	child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-		stdout += chunk
+		stdout = `${stdout}${chunk}`
 	})
 	child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-		stderr += chunk
+		stderr = `${stderr}${chunk}`
 	})
 	const exitCode = await new Promise<number>((resolve, reject) => {
 		child.once("error", reject)

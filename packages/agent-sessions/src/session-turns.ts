@@ -20,7 +20,7 @@ import {
 } from "@maple/domain/gen-ai"
 import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { isRecord } from "./span-detail"
 
 /**
@@ -54,7 +54,7 @@ export function spanStartMs(span: AiSessionSpan): number {
 }
 
 export function spanEndMs(span: AiSessionSpan): number {
-	return spanStartMs(span) + span.durationMs
+	return Num.sum(spanStartMs(span), span.durationMs)
 }
 
 /**
@@ -134,7 +134,7 @@ export function spanFailed(span: AiSessionSpan): boolean {
 export function spanTtftMs(span: AiSessionSpan): number | undefined {
 	const seconds = span.genAi.responseTimeToFirstChunk
 	if (seconds === undefined || seconds <= 0) return undefined
-	const ms = seconds * 1000
+	const ms = Num.multiply(seconds, 1000)
 	// A TTFT longer than the span it belongs to is a unit mix-up somewhere
 	// upstream; drawing it would push the streaming segment negative.
 	return ms > span.durationMs ? undefined : ms
@@ -210,8 +210,8 @@ export function buildSessionTurns(spans: readonly AiSessionSpan[]): readonly Ses
 
 	// Decorate/sort/undecorate: one timestamp parse per span rather than one per
 	// comparison.
-	const ordered = Arr.map(spans, (span) => ({ span, startMs: spanStartMs(span) })).sort(
-		(a, b) => a.startMs - b.startMs,
+	const ordered = Arr.map(spans, (span) => ({ span, startMs: spanStartMs(span) })).sort((a, b) =>
+		Num.subtract(a.startMs, b.startMs),
 	)
 	const anchors = findAnchors(Arr.map(ordered, (entry) => entry.span))
 	const anchorStarts = Arr.map(anchors, (anchor) => spanStartMs(anchor.span))
@@ -225,9 +225,12 @@ export function buildSessionTurns(spans: readonly AiSessionSpan[]): readonly Ses
 	// names no turn of its own.
 	let cursor = 0
 	for (const { span, startMs } of ordered) {
-		for (let following = anchorStarts[cursor + 1]; following !== undefined && following <= startMs;) {
-			cursor++
-			following = anchorStarts[cursor + 1]
+		for (
+			let following = anchorStarts[Num.increment(cursor)];
+			following !== undefined && following <= startMs;
+		) {
+			cursor = Num.increment(cursor)
+			following = anchorStarts[Num.increment(cursor)]
 		}
 		buckets[turnOf(span) ?? cursor]?.push(span)
 	}
@@ -249,16 +252,17 @@ export function buildSessionTurns(spans: readonly AiSessionSpan[]): readonly Ses
 				lastUserMessageText(span.genAi.inputMessages) !== undefined,
 		)
 	if (anchors[0]?.kind !== "conversation" && Arr.some(buckets, opened)) {
-		for (let i = 0; i < buckets.length - 1; i++) {
+		for (let i = 0; i < Num.decrement(buckets.length); i = Num.increment(i)) {
 			const bucket = buckets[i]
-			const next = buckets[i + 1]
+			const next = buckets[Num.increment(i)]
 			if (bucket === undefined || next === undefined || opened(bucket)) continue
 			const endMs = Arr.reduce(bucket, Number.NEGATIVE_INFINITY, (max, span) =>
-				Math.max(max, spanEndMs(span)),
+				Num.ReducerMax.combine(max, spanEndMs(span)),
 			)
-			if (next[0] !== undefined && spanStartMs(next[0]) - endMs > SETUP_LEAD_MAX_MS) continue
+			if (next[0] !== undefined && Num.subtract(spanStartMs(next[0]), endMs) > SETUP_LEAD_MAX_MS)
+				continue
 			for (const span of next) bucket.push(span)
-			buckets[i + 1] = bucket
+			buckets[Num.increment(i)] = bucket
 			buckets[i] = []
 		}
 	}
@@ -274,14 +278,14 @@ export function buildSessionTurns(spans: readonly AiSessionSpan[]): readonly Ses
 		),
 		({ anchor, turnSpans }, index) => {
 			const spanIds = new Set(Arr.map(turnSpans, (span) => span.spanId))
-			const startMs = Math.min(...Arr.map(turnSpans, spanStartMs))
-			const endMs = Math.max(...Arr.map(turnSpans, spanEndMs))
+			const startMs = Num.ReducerMin.combineAll(Arr.map(turnSpans, spanStartMs))
+			const endMs = Num.ReducerMax.combineAll(Arr.map(turnSpans, spanEndMs))
 			const traceIds: string[] = []
 			for (const span of turnSpans) if (!traceIds.includes(span.traceId)) traceIds.push(span.traceId)
 
 			return {
 				id: anchor.id,
-				index: index + 1,
+				index: Num.increment(index),
 				anchorKind: anchor.kind,
 				anchor: anchor.span,
 				label: turnLabel(anchor.span, turnSpans),
@@ -293,7 +297,7 @@ export function buildSessionTurns(spans: readonly AiSessionSpan[]): readonly Ses
 					),
 				startMs,
 				endMs,
-				durationMs: endMs - startMs,
+				durationMs: Num.subtract(endMs, startMs),
 				spans: turnSpans,
 				// Only AI spans that root the turn count: a retried inference that
 				// errored and then succeeded is a retry, not a failed turn, and the
@@ -323,7 +327,7 @@ export function buildSessionTurns(spans: readonly AiSessionSpan[]): readonly Ses
  * outlives them, and its outcome is the session's.
  */
 export function finalTurnIndex(turns: readonly SessionTurn[]): number {
-	return Arr.reduce(turns, turns.length - 1, (final, turn, index) =>
+	return Arr.reduce(turns, Num.decrement(turns.length), (final, turn, index) =>
 		turn.endMs >= (turns[final]?.endMs ?? Number.NEGATIVE_INFINITY) ? index : final,
 	)
 }
@@ -594,7 +598,7 @@ const MAX_LABEL_LENGTH = 80
  */
 export function lastUserMessageText(value: unknown): string | undefined {
 	if (!Arr.isArray(value)) return undefined
-	for (let i = value.length - 1; i >= 0; i--) {
+	for (let i = Num.decrement(value.length); i >= 0; i = Num.decrement(i)) {
 		const entry: unknown = value[i]
 		// Case-insensitively: vendors write "User" as readily as "user", and the
 		// transcript's own row builders already read the role that way.
@@ -648,5 +652,5 @@ function proseLine(value: string): string | undefined {
 	const [first, second] = lines
 	if (first === undefined) return undefined
 	const line = second !== undefined && LEAD_IN.test(first) ? second : first
-	return line.length > MAX_LABEL_LENGTH ? `${Str.slice(0, MAX_LABEL_LENGTH - 1)(line)}…` : line
+	return line.length > MAX_LABEL_LENGTH ? `${Str.slice(0, Num.decrement(MAX_LABEL_LENGTH))(line)}…` : line
 }

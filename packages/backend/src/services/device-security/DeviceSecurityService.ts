@@ -13,7 +13,7 @@ import {
 	IntegrationsPersistenceError,
 	type OrgId,
 } from "@maple/domain/http"
-import { Array as Arr, Context, Effect, Layer } from "effect"
+import { Number as Num, Array as Arr, Context, Effect, Layer } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { FleetFindingsService } from "@maple/backend/services/integrations/FleetFindingsService"
@@ -96,10 +96,15 @@ export class DeviceSecurityService extends Context.Service<DeviceSecurityService
 						source,
 						rows: Arr.take(Arr.appendAll(scored, unscored), LISTED_VULNERABILITIES),
 						// The source's own total when it gives one: it reads past what it stores.
-						more: Math.max(
+						more: Num.ReducerMax.combine(
 							0,
-							Math.max(Number(counted[0]?.count ?? 0), source.reportedVulnerabilities ?? 0) -
+							Num.subtract(
+								Num.ReducerMax.combine(
+									Number(counted[0]?.count ?? 0),
+									source.reportedVulnerabilities ?? 0,
+								),
 								LISTED_VULNERABILITIES,
+							),
 						),
 						knownExploited: Number(counted[0]?.knownExploited ?? 0),
 					})),
@@ -189,10 +194,8 @@ export class DeviceSecurityService extends Context.Service<DeviceSecurityService
 								url: row.url,
 							}),
 					),
-					moreVulnerabilities: Arr.reduce(
-						withCounts,
-						0,
-						(sum, source) => sum + source.moreVulnerabilities,
+					moreVulnerabilities: Arr.reduce(withCounts, 0, (sum, source) =>
+						Num.sum(sum, source.moreVulnerabilities),
 					),
 				})
 			})

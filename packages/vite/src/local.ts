@@ -3,6 +3,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } fr
 import { createServer } from "node:net"
 import { basename, dirname, join, resolve } from "node:path"
 import {
+	Number as Num,
 	Array as Arr,
 	Config,
 	ConfigProvider,
@@ -74,7 +75,7 @@ export const preferredPort = (key: string): number => {
 	const hash = Arr.reduce(Arr.fromIterable(Buffer.from(key, "utf8")), 0x811c9dc5, (h, byte) =>
 		Math.imul(h ^ byte, 0x01000193),
 	)
-	return 41_000 + ((hash >>> 0) % 1_000)
+	return Num.sum(41_000, Num.remainder(hash >>> 0, 1_000))
 }
 
 const listenOn = (port: number) =>
@@ -346,7 +347,7 @@ const adopt = (key: string, url: string) =>
 /** Takes a lease on `running` before any yield, so a grace stop that fires meanwhile keeps it. */
 const lease = (running: Running) =>
 	Effect.gen(function* () {
-		running.refs += 1
+		running.refs = Num.increment(running.refs)
 		const pending = running.pendingStop
 		running.pendingStop = undefined
 		if (pending !== undefined) yield* Fiber.interrupt(pending)
@@ -383,7 +384,7 @@ const acquire = (
 		const existing = registry.get(key)
 		if (existing === undefined) return yield* startFor(options, root, key, dataDir)
 		if (existing._tag === "Starting") {
-			existing.refs += 1
+			existing.refs = Num.increment(existing.refs)
 			// A failed shared start already cleared its claim, so retry with this caller's own options.
 			return yield* Deferred.await(existing.result).pipe(Effect.catch(() => acquire(options, root)))
 		}
@@ -405,7 +406,7 @@ const acquire = (
 		const stillRunning = yield* findRunning(dataDir)
 		// Another acquisition may have invalidated it while this one asked.
 		if (existing.state === "Running" && Option.contains(stillRunning, existing.url)) return existing
-		existing.refs -= 1
+		existing.refs = Num.decrement(existing.refs)
 		existing.state = "Stopping"
 		if (registry.get(key) === existing) registry.delete(key)
 		return yield* acquire(options, root)
@@ -415,7 +416,7 @@ const acquire = (
  * replaced in the registry. */
 const release = (running: Running) =>
 	Effect.gen(function* () {
-		running.refs -= 1
+		running.refs = Num.decrement(running.refs)
 		if (running.refs > 0) return
 		running.pendingStop = yield* Effect.sleep(RELEASE_GRACE).pipe(
 			Effect.andThen(
@@ -547,7 +548,7 @@ export const mapleLocal = (options: MapleLocalOptions = {}): Plugin => {
 				logger.error(`[maple] the local server was not started: ${failure.message}`)
 				return
 			}
-			const running = held[held.length - 1]
+			const running = held[Num.decrement(held.length)]
 			if (running === undefined) return
 			Arr.forEach(envNotices.splice(0), (notice) => logger.warn(`[maple] ${notice}`))
 			const root = server.config.root

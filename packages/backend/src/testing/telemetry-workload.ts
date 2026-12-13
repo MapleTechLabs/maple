@@ -1,14 +1,17 @@
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 
 /**
  * The same checkout traffic for the HTTP and MCP drivers. Keep it within the tables' TTL
  * but outside the live minute. The extra rows catch missing tenant and time predicates.
  */
-export const telemetryWorkload = (org: string, now = Date.now()) => {
+export const telemetryWorkload = (org: string, now = DateTime.nowUnsafe().epochMilliseconds) => {
 	if (!/^\w+$/.test(org)) throw new Error("Expected a test organization identifier")
-	const start = Math.floor(now / 3_600_000) * 3_600_000 - 3_600_000
-	const at = (seconds: number) => formatWarehouseDateTime(start + seconds * 1000)
+	const start = Num.subtract(
+		Num.multiply(Math.floor(Num.divideUnsafe(now, 3_600_000)), 3_600_000),
+		3_600_000,
+	)
+	const at = (seconds: number) => formatWarehouseDateTime(Num.sum(start, Num.multiply(seconds, 1000)))
 	const metric = "db.client.operation.duration"
 	const spans = [
 		[org, 5, "api", "Error", "/orders"],
@@ -18,13 +21,14 @@ export const telemetryWorkload = (org: string, now = Date.now()) => {
 		[org, 305, "api", "Error", "/orders"],
 	] as const
 	const spanRows = Arr.map(spans, ([tenant, seconds, service, status, route], i) => {
-		const traceId = Str.padStart(32, "0")(String(i + 1))
-		const spanId = Str.padStart(16, "0")(String(i + 1))
+		const traceId = Str.padStart(32, "0")(String(Num.increment(i)))
+		const spanId = Str.padStart(16, "0")(String(Num.increment(i)))
 		return `('${tenant}', '${at(seconds)}', '${traceId}', '${spanId}', 'GET ${route}', 'Server', '${service}', 100000000, '${status}', 1, map('host.name', 'web'), map('http.route', '${route}', 'http.method', 'GET'))`
 	})
 	return {
 		start: at(0),
-		iso: (minute: number) => new Date(start + minute * 60_000).toISOString(),
+		iso: (minute: number) =>
+			DateTime.formatIso(DateTime.makeUnsafe(Num.sum(start, Num.multiply(minute, 60_000)))),
 		end: at(300),
 		metric,
 		inserts: [
@@ -50,7 +54,7 @@ export const timeTelemetryRead = async <A>(name: string, run: () => Promise<A>):
 	if (process.env.MAPLE_CHECK_QUERY_LATENCY !== "1") return run()
 	const start = performance.now()
 	const result = await run()
-	const ms = performance.now() - start
+	const ms = Num.subtract(performance.now(), start)
 	const timing = `${name} took ${ms.toFixed(1)} ms`
 	if (ms >= 500) throw new Error(`${timing}, expected less than 500 ms`)
 	console.info(timing)

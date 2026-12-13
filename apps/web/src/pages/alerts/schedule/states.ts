@@ -2,7 +2,7 @@
 import type { V2OnCallOverride, V2OnCallSchedule } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { RangeDays } from "../model/shared/coverage-preview"
 import type { OrgMember } from "../model/shared/org-members"
 import {
@@ -67,7 +67,7 @@ export const feedExistsFailure: LoadFailure = {
 }
 
 /** The checkout schedule's calendar link, made twelve days before the clock. */
-export const FEED_ON_SINCE = msIso(ONCALL_NOW - 12 * 86_400_000)
+export const FEED_ON_SINCE = msIso(Num.subtract(ONCALL_NOW, Num.multiply(12, 86_400_000)))
 
 /** The schedule with nobody on call now. */
 export const GAP_SCHEDULE: V2OnCallSchedule = Option.getOrThrow(

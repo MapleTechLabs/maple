@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 
 /** React Flow's camera: screen = flow * zoom + (x, y). */
 export const Viewport = Schema.Struct({ x: Schema.Number, y: Schema.Number, zoom: Schema.Number })
@@ -53,16 +53,16 @@ export interface PlacedNode {
 
 /** `getHandlePosition` from @xyflow/system for a measured handle. */
 export const handlePoint = (node: PlacedNode, handle: HandleBounds): XY => {
-	const x = node.position.x + handle.x
-	const y = node.position.y + handle.y
+	const x = Num.sum(node.position.x, handle.x)
+	const y = Num.sum(node.position.y, handle.y)
 	switch (handle.position) {
 		case "top":
-			return { x: x + handle.width / 2, y }
+			return { x: Num.sum(x, Num.divideUnsafe(handle.width, 2)), y }
 		case "right":
-			return { x: x + handle.width, y: y + handle.height / 2 }
+			return { x: Num.sum(x, handle.width), y: Num.sum(y, Num.divideUnsafe(handle.height, 2)) }
 		case "bottom":
-			return { x: x + handle.width / 2, y: y + handle.height }
+			return { x: Num.sum(x, Num.divideUnsafe(handle.width, 2)), y: Num.sum(y, handle.height) }
 		case "left":
-			return { x, y: y + handle.height / 2 }
+			return { x, y: Num.sum(y, Num.divideUnsafe(handle.height, 2)) }
 	}
 }

@@ -16,7 +16,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { styleText } from "@maple/views/kit/style-text"
 import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { runHref } from "../../model/flows/data"
 import {
 	clauseOf,
@@ -88,7 +88,7 @@ const OutlineRowView = (h: H, v: InspectorView, row: OutlineRow): ReadonlyArray<
 	const meta = KIND_META[node.kind]
 	const mine = problemsOfNode(v.problems, node.id)
 	const hasError = Arr.some(mine, (problem) => problem.severity === "error")
-	const indent = Math.min(row.depth, OUTLINE_MAX_DEPTH) * OUTLINE_INDENT
+	const indent = Num.multiply(Num.ReducerMin.combine(row.depth, OUTLINE_MAX_DEPTH), OUTLINE_INDENT)
 	return [
 		ListRow(h, {
 			as: "button",

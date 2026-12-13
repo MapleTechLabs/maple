@@ -4,7 +4,7 @@ import {
 	type V2UptimeMonitorConfig,
 } from "@maple/domain/http/v2"
 import { parseHeartbeatCron } from "@maple/domain/uptime"
-import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { UptimeMonitor } from "./derive"
 import { type AssertionDraft, type Form, emptyForm } from "./form"
 
@@ -118,10 +118,14 @@ const assertionIssue = (row: AssertionDraft): string | null => {
 const EVERY_SECONDS = { seconds: 1, minutes: 60, hours: 3600 } as const
 
 const everySeconds = (form: Form): number =>
-	isWhole(form.everyValue) ? whole(form.everyValue) * EVERY_SECONDS[form.everyUnit] : Number.NaN
+	isWhole(form.everyValue)
+		? Num.multiply(whole(form.everyValue), EVERY_SECONDS[form.everyUnit])
+		: Number.NaN
 
 export const graceSeconds = (form: Form): number =>
-	isWhole(form.graceValue) ? whole(form.graceValue) * EVERY_SECONDS[form.graceUnit] : Number.NaN
+	isWhole(form.graceValue)
+		? Num.multiply(whole(form.graceValue), EVERY_SECONDS[form.graceUnit])
+		: Number.NaN
 
 const MAX_GRACE_SECONDS = 86_400
 
@@ -231,7 +235,7 @@ const parseHeaders = (text: string): Readonly<Record<string, string>> =>
 				onNone: (): ReadonlyArray<readonly [string, string]> => [],
 				onSome: (index) => {
 					const name = Str.trim(Str.slice(0, index)(line))
-					return name === "" ? [] : [[name, Str.trim(Str.slice(index + 1)(line))]]
+					return name === "" ? [] : [[name, Str.trim(Str.slice(Num.increment(index))(line))]]
 				},
 			}),
 		),
@@ -347,10 +351,10 @@ const assertionFromWire = (
 
 /** The largest unit that divides a heartbeat interval evenly. */
 const everyOf = (seconds: number): Pick<Form, "everyValue" | "everyUnit"> =>
-	seconds % 3600 === 0
-		? { everyValue: String(seconds / 3600), everyUnit: "hours" }
-		: seconds % 60 === 0
-			? { everyValue: String(seconds / 60), everyUnit: "minutes" }
+	Num.remainder(seconds, 3600) === 0
+		? { everyValue: String(Num.divideUnsafe(seconds, 3600)), everyUnit: "hours" }
+		: Num.remainder(seconds, 60) === 0
+			? { everyValue: String(Num.divideUnsafe(seconds, 60)), everyUnit: "minutes" }
 			: { everyValue: String(seconds), everyUnit: "seconds" }
 
 export const formFromMonitor = (monitor: UptimeMonitor): Form => {
@@ -367,7 +371,7 @@ export const formFromMonitor = (monitor: UptimeMonitor): Form => {
 	switch (config.type) {
 		case "http": {
 			const assertions = Arr.map(config.assertions ?? [], (assertion, index) =>
-				assertionFromWire(assertion, index + 1),
+				assertionFromWire(assertion, Num.increment(index)),
 			)
 			return {
 				...base,
@@ -379,7 +383,7 @@ export const formFromMonitor = (monitor: UptimeMonitor): Form => {
 				),
 				body: config.body ?? "",
 				assertions,
-				nextAssertionId: assertions.length + 1,
+				nextAssertionId: Num.increment(assertions.length),
 				timeoutMs: String(config.timeout_ms ?? UPTIME_DEFAULT_TIMEOUT_MS),
 			}
 		}
@@ -407,8 +411,8 @@ export const formFromMonitor = (monitor: UptimeMonitor): Form => {
 		case "heartbeat":
 			return {
 				...base,
-				...(config.grace_seconds % 60 === 0
-					? { graceValue: String(config.grace_seconds / 60), graceUnit: "minutes" }
+				...(Num.remainder(config.grace_seconds, 60) === 0
+					? { graceValue: String(Num.divideUnsafe(config.grace_seconds, 60)), graceUnit: "minutes" }
 					: { graceValue: String(config.grace_seconds), graceUnit: "seconds" }),
 				...(config.schedule.type === "interval"
 					? { scheduleMode: "interval", ...everyOf(config.schedule.seconds) }

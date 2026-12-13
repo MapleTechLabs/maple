@@ -1,7 +1,7 @@
 import { auditResourceLabel, auditToolCallerLabel } from "@maple/domain/audit-actions"
 import { internalAgentLabel } from "@maple/domain/system-agents"
 import { decodePublicId, PublicIdPrefixes, type V2AuditLogEntry } from "@maple/domain/http/v2"
-import { Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 
 type AuditEntryResource = Pick<
 	V2AuditLogEntry,
@@ -50,7 +50,7 @@ const stringField = (metadata: Record<string, unknown> | null, key: string): str
 export function shortPublicId(id: string): string {
 	return Option.match(Str.indexOf("_")(id), {
 		onNone: () => (id.length > 8 ? Str.slice(0, 8)(id) : id),
-		onSome: (separator) => Str.slice(0, separator + 5)(id),
+		onSome: (separator) => Str.slice(0, Num.sum(separator, 5))(id),
 	})
 }
 

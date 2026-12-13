@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { rowToAlertIncidentDocument } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Option } from "effect"
+import { DateTime, Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { anomalyIncidentRow, anomalyWire } from "../model/shared/anomaly-test-fixtures"
 import { budgetIncidentRow } from "../model/shared/slo-test-fixtures"
@@ -86,7 +86,7 @@ describe("alert incident derivations", () => {
 			rowUpdatedAt: row.updated_at,
 		}
 		expect(patchedRows([row], row.id, patch)?.[0]?.status).toBe("resolved")
-		const moved = incidentRow({ updated_at: new Date(NOW).toISOString() })
+		const moved = incidentRow({ updated_at: DateTime.formatIso(DateTime.makeUnsafe(NOW)) })
 		expect(patchedRows([moved], row.id, patch)?.[0]?.status).toBe("open")
 	})
 })

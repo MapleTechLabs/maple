@@ -1,6 +1,6 @@
 import { firstEventMs, shiftRangeMeta } from "../recording/replay-meta"
 import type { PreparedRange } from "../recording/replay-prepare"
-import { Option, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Option, Array as Arr, Record as Rec } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import {
 	chunkAtOffset,
@@ -51,8 +51,8 @@ export const planOf = (model: Model): ReadonlyArray<ReplayRange> => {
 	if (manifest === undefined) return []
 	return planRanges(
 		manifest.chunks,
-		Math.min(manifest.maxBytesPerRequest, MAX_BYTES_PER_RANGE),
-		Math.min(manifest.maxChunksPerRequest, MAX_CHUNKS_PER_RANGE),
+		Num.ReducerMin.combine(manifest.maxBytesPerRequest, MAX_BYTES_PER_RANGE),
+		Num.ReducerMin.combine(manifest.maxChunksPerRequest, MAX_CHUNKS_PER_RANGE),
 	)
 }
 
@@ -63,7 +63,7 @@ export const subscribedRange = (model: Model): ReplayRange =>
 	planOf(model)[0] ?? { fromChunkSeq: 0, toChunkSeq: 0 }
 
 export const loadedThroughSeq = (loader: Loader): number =>
-	Arr.reduce(loader.loaded, -1, (max, entry) => Math.max(max, entry.lastChunkSeq))
+	Arr.reduce(loader.loaded, -1, (max, entry) => Num.ReducerMax.combine(max, entry.lastChunkSeq))
 
 export const seedEvents = (loader: Pick<Loader, "seed">): ReadonlyArray<unknown> => loader.seed
 
@@ -71,7 +71,7 @@ export const seedEvents = (loader: Pick<Loader, "seed">): ReadonlyArray<unknown>
 export const seedShiftMs = (loader: Pick<Loader, "originMs" | "seed">): number =>
 	loader.originMs === null || loader.seed.length === 0
 		? 0
-		: Math.max(0, firstEventMs(loader.seed) - loader.originMs)
+		: Num.ReducerMax.combine(0, Num.subtract(firstEventMs(loader.seed), loader.originMs))
 
 /**
  * Event bytes the player holds at once. The rest of the recording downloads in the background for its
@@ -83,12 +83,12 @@ export const MAX_PLAYABLE_BYTES = 50_000_000
 const bytesIn = (model: Model, range: ReplayRange): number =>
 	Arr.reduce(chunksOf(model), 0, (sum, chunk) =>
 		chunk.chunk_seq >= range.fromChunkSeq && chunk.chunk_seq <= range.toChunkSeq
-			? sum + chunk.byte_size
+			? Num.sum(sum, chunk.byte_size)
 			: sum,
 	)
 
 const loadedBytes = (model: Model): number =>
-	Arr.reduce(model.loader.loaded, 0, (sum, entry) => sum + bytesIn(model, entry.range))
+	Arr.reduce(model.loader.loaded, 0, (sum, entry) => Num.sum(sum, bytesIn(model, entry.range)))
 
 /**
  * The planned range after the loaded span: by plan order, not `through + 1`, since the manifest can
@@ -101,7 +101,7 @@ const nextPlanned = (model: Model): ReplayRange | undefined => {
 
 /** The checkpoint a full window slides to: the latest one before the first chunk it lacks, if past its start. */
 const slideAnchor = (model: Model) => {
-	const anchor = checkpointAtOrBefore(chunksOf(model), loadedThroughSeq(model.loader) + 1)
+	const anchor = checkpointAtOrBefore(chunksOf(model), Num.increment(loadedThroughSeq(model.loader)))
 	const windowStart = model.loader.loaded[0]?.range.fromChunkSeq ?? 0
 	return anchor !== undefined && anchor.chunk_seq > windowStart ? anchor : undefined
 }
@@ -111,7 +111,8 @@ const slideAnchor = (model: Model) => {
  * to slide (no checkpoint after its start): holding more beats a replay that freezes mid-session.
  */
 const fitsWindow = (model: Model, range: ReplayRange): boolean =>
-	loadedBytes(model) + bytesIn(model, range) <= MAX_PLAYABLE_BYTES || slideAnchor(model) === undefined
+	Num.sum(loadedBytes(model), bytesIn(model, range)) <= MAX_PLAYABLE_BYTES ||
+	slideAnchor(model) === undefined
 
 /** Range answers kept for re-seeks; the oldest go first past this many. */
 export const RANGE_CACHE_LIMIT = 12
@@ -138,7 +139,8 @@ export const loadedUntilMs = (model: Model): number => {
 		Arr.findLast(chunks, (chunk) => chunk.chunk_seq <= through),
 		{
 			onNone: () => 0,
-			onSome: (last) => chunkStartMs(last) + last.duration_ms - manifestStartMs(chunks),
+			onSome: (last) =>
+				Num.subtract(Num.sum(chunkStartMs(last), last.duration_ms), manifestStartMs(chunks)),
 		},
 	)
 }
@@ -205,7 +207,12 @@ export const advance = (model: Model, prepared: Option.Option<PreparedRange>): M
 		? [
 				...loader.loaded,
 				// Through the range's planned end, so a chunk missing from it never stalls the next range.
-				{ key, range: active, events, lastChunkSeq: Math.max(active.toChunkSeq, through) },
+				{
+					key,
+					range: active,
+					events,
+					lastChunkSeq: Num.ReducerMax.combine(active.toChunkSeq, through),
+				},
 			]
 		: loader.loaded
 	return continueDownload(
@@ -254,7 +261,7 @@ const cutSeed = (model: Model): Model => {
 			seedCount: loader.loaded.length,
 			seed: Arr.flatMap(loader.loaded, (entry) => entry.events),
 			seek: loader.seek === null ? null : { ...loader.seek, isLoading: false },
-			seedVersion: loader.seedVersion + 1,
+			seedVersion: Num.increment(loader.seedVersion),
 		},
 	}
 }
@@ -265,13 +272,13 @@ export const loadedFromMs = (model: Model): number => {
 	const chunks = chunksOf(model)
 	return Option.match(
 		Arr.findFirst(chunks, (chunk) => chunk.chunk_seq === from),
-		{ onNone: () => 0, onSome: (first) => chunkStartMs(first) - manifestStartMs(chunks) },
+		{ onNone: () => 0, onSome: (first) => Num.subtract(chunkStartMs(first), manifestStartMs(chunks)) },
 	)
 }
 
 /** Whether the recording is larger than the player may hold, so it plays in windows. */
 const isWindowed = (model: Model): boolean =>
-	Arr.reduce(chunksOf(model), 0, (sum, chunk) => sum + chunk.byte_size) > MAX_PLAYABLE_BYTES
+	Arr.reduce(chunksOf(model), 0, (sum, chunk) => Num.sum(sum, chunk.byte_size)) > MAX_PLAYABLE_BYTES
 
 const rebuildAt = (model: Model, offsetMs: number, anchorSeq: number, resume: boolean): Model => ({
 	...model,
@@ -302,7 +309,7 @@ export const reportProgress = (model: Model, offsetMs: number, isStarved = false
 	}
 	const { loader } = next
 	// The engine running dry is the window's end whatever the manifest's estimate of it says.
-	const isAtEnd = isStarved || offsetMs + 1_000 >= loadedUntilMs(next)
+	const isAtEnd = isStarved || Num.sum(offsetMs, 1_000) >= loadedUntilMs(next)
 	if (loader.seedCount === 0 || !hasMoreChunks(next) || !isAtEnd) return next
 	const playable = nextPlanned(next)
 	if (playable === undefined || fitsWindow(next, playable)) return next
@@ -354,7 +361,7 @@ export const neededFailure = (model: Model): LoadFailure | null => {
 	const next = nextPlanned(model)
 	return next !== undefined &&
 		loader.failedRanges.includes(next.fromChunkSeq) &&
-		(loader.isStarved || loader.playheadMs + 1_000 >= loadedUntilMs(model))
+		(loader.isStarved || Num.sum(loader.playheadMs, 1_000) >= loadedUntilMs(model))
 		? loader.backgroundFailure
 		: null
 }
@@ -376,5 +383,5 @@ export const isBuffering = (model: Model): boolean =>
 	model.loader.seek?.isLoading !== true &&
 	model.loader.queue.length > 0 &&
 	model.loader.seedCount > 0 &&
-	model.loader.playheadMs + 1_000 >= loadedUntilMs(model) &&
+	Num.sum(model.loader.playheadMs, 1_000) >= loadedUntilMs(model) &&
 	hasMoreChunks(model)

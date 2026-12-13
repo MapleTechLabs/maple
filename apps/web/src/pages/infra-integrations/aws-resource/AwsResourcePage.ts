@@ -12,7 +12,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { keysOf } from "../model/aws/derive"
 import { bucketRows } from "./charts"
@@ -163,7 +163,7 @@ export const AwsResourcePageNoDeps = AwsResourceDef.make({
 				},
 			}),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshAwsInfra.make({}))
 				.run(CompleteAwsResourceReloadSpin.make({ version: refreshVersion }))
@@ -200,7 +200,9 @@ export const AwsResourcePageNoDeps = AwsResourceDef.make({
 		const charted =
 			AsyncResult.isSuccess(queries.chartRuntime) && AsyncResult.isSuccess(queries.themeColors)
 		const windowMs =
-			window === null ? 0 : toEpochMs(window.window.endTime) - toEpochMs(window.window.startTime)
+			window === null
+				? 0
+				: Num.subtract(toEpochMs(window.window.endTime), toEpochMs(window.window.startTime))
 		const description = Arr.join(
 			[
 				...(cluster === "" ? [] : [`${cluster} cluster`]),

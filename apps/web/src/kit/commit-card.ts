@@ -1,4 +1,15 @@
-import { Clock, Context, Effect, Layer, Option, Predicate, Ref, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Predicate,
+	Ref,
+	Schema,
+	String as Str,
+} from "effect"
 import { IntegrationsNotConnectedError } from "@maple/domain/http"
 import { requestKey, type RequestKey } from "@maple/views/data/request-key"
 import { MapleInternalApiClient } from "../platform/api-clients"
@@ -73,7 +84,10 @@ const unlessNotConnected = <A, E, R>(orgId: string, lookup: Effect.Effect<A, E, 
 		return yield* lookup.pipe(
 			Effect.tapError((error) =>
 				isNotConnected(error)
-					? Ref.update(memo, (orgs) => new Map([...orgs, [orgId, nowMs + NOT_CONNECTED_TTL_MS]]))
+					? Ref.update(
+							memo,
+							(orgs) => new Map([...orgs, [orgId, Num.sum(nowMs, NOT_CONNECTED_TTL_MS)]]),
+						)
 					: Effect.void,
 			),
 		)

@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -17,18 +17,18 @@ export const markedTokens = (
 	error: Readonly<{ from: number; to: number }> | null,
 ): ReadonlyArray<CodeToken & { isError: boolean }> =>
 	Arr.flatMap(tokens, (token) => {
-		const end = token.start + token.text.length
+		const end = Num.sum(token.start, token.text.length)
 		if (error === null || end <= error.from || token.start >= error.to)
 			return [{ ...token, isError: false }]
 		const cuts = Arr.dedupe([
 			token.start,
-			Math.max(token.start, error.from),
-			Math.min(end, error.to),
+			Num.ReducerMax.combine(token.start, error.from),
+			Num.ReducerMin.combine(end, error.to),
 			end,
 		])
-		const spans = Arr.makeBy(cuts.length - 1, (index): readonly [number, number] => [
+		const spans = Arr.makeBy(Num.decrement(cuts.length), (index): readonly [number, number] => [
 			cuts[index] ?? 0,
-			cuts[index + 1] ?? 0,
+			cuts[Num.increment(index)] ?? 0,
 		])
 		return Arr.flatMap(spans, ([from, to]) =>
 			from === to
@@ -36,7 +36,10 @@ export const markedTokens = (
 				: [
 						{
 							...token,
-							text: Str.slice(from - token.start, to - token.start)(token.text),
+							text: Str.slice(
+								Num.subtract(from, token.start),
+								Num.subtract(to, token.start),
+							)(token.text),
 							start: from,
 							isError: from >= error.from && to <= error.to,
 						},

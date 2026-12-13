@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as Num from "effect/Number"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { capForDisplay, headLines, PREVIEW_MAX_CHARS } from "../../lib/display-text"
@@ -32,7 +33,10 @@ export const LogMessageView = <M>(h: Html.H<M>, message: LogMessage, isExpanded:
 	const isClamped = message.isLong && !isExpanded
 	const { shown, omitted } = isClamped
 		? capForDisplay(
-				headLines(message.formatted, (message.isJson ? JSON_PREVIEW_LINES : TEXT_PREVIEW_LINES) + 1),
+				headLines(
+					message.formatted,
+					Num.increment(message.isJson ? JSON_PREVIEW_LINES : TEXT_PREVIEW_LINES),
+				),
 				PREVIEW_MAX_CHARS,
 			)
 		: capForDisplay(message.formatted)

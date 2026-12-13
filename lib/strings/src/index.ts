@@ -1,6 +1,6 @@
 // String operations effect/String lacks: function replacers, position-aware reads, HTML escaping
 // and truncation. The wrappers each own the one native call they need.
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { dual } from "effect/Function"
 
 /** Receives the full match and each capture group; an unmatched optional group is `undefined`. */
@@ -8,8 +8,8 @@ export type Replacer = (match: string, ...captures: Array<string | undefined>) =
 
 // A native replacer gets `p1..pn, offset, input` and, with named groups, a trailing groups object.
 const capturesOf = (args: ReadonlyArray<unknown>): Array<string | undefined> => {
-	const trailing = typeof args[args.length - 1] === "object" ? 3 : 2
-	return Arr.map(args.slice(0, args.length - trailing), (arg) =>
+	const trailing = typeof args[Num.decrement(args.length)] === "object" ? 3 : 2
+	return Arr.map(args.slice(0, Num.subtract(args.length, trailing)), (arg) =>
 		typeof arg === "string" ? arg : undefined,
 	)
 }
@@ -80,7 +80,7 @@ export const escapeHtml = (value: string): string =>
 
 /** `text` cut to at most `max` characters, the last one an ellipsis when anything was cut. */
 export const truncate = (text: string, max: number): string =>
-	text.length <= max ? text : `${Str.slice(0, max - 1)(text)}…`
+	text.length <= max ? text : `${Str.slice(0, Num.decrement(max))(text)}…`
 
 export { fuzzySearch, makeFuzzySearch, type FuzzyKey, type FuzzyMatch, type FuzzyOptions } from "./fuzzy"
 export { editDistance, rankNameSuggestions } from "./suggestions"

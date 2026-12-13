@@ -12,12 +12,8 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { styleText } from "@maple/views/kit/style-text"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Order, String as Str } from "effect"
-import {
-	type GcpProjectHealth,
-	type RowRules,
-	sortByAttention,
-} from "../model/gcp/list-model"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
+import { type GcpProjectHealth, type RowRules, sortByAttention } from "../model/gcp/list-model"
 import type { GcpServiceView } from "../model/gcp/tabs"
 import { SearchToolbar } from "../../../kit/InfraListParts"
 import { type GcpBandSpec, gcpBand } from "./Band"
@@ -166,7 +162,7 @@ export const ProjectsStrip = (
 							h.span.attrs({
 								class: "block h-full rounded-full bg-foreground-subtle",
 								style: styleText({
-									width: `${Math.max(fraction * 100, fraction > 0 ? 1.5 : 0)}%`,
+									width: `${Num.ReducerMax.combine(Num.multiply(fraction, 100), fraction > 0 ? 1.5 : 0)}%`,
 								}),
 							}),
 						),

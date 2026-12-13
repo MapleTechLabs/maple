@@ -6,7 +6,17 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { GcpConnectors, GcpCostExports } from "@maple/db/tables"
 import { GcpServiceAccountKey } from "@maple/infra/secrets"
 import { randomUUID } from "node:crypto"
-import { Array as Arr, Clock, Context, Duration, Effect, Layer, Option, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	String as Str,
+} from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -188,7 +198,7 @@ export class GcpCostProvider extends Context.Service<GcpCostProvider, GcpCostPro
 					const httpClient = baseHttpClient.pipe(
 						HttpClient.tapRequest(() =>
 							Effect.sync(() => {
-								requests.count += 1
+								requests.count = Num.increment(requests.count)
 							}),
 						),
 					)
@@ -271,7 +281,7 @@ export class GcpCostProvider extends Context.Service<GcpCostProvider, GcpCostPro
 								)
 							}
 							const next = yield* getQueryPage(httpClient, reader, jobProject, job, undefined)
-							return yield* step(next, lines, waits + 1)
+							return yield* step(next, lines, Num.increment(waits))
 						}
 						const all = Arr.appendAll(lines, Arr.map(page.rows ?? [], lineOf))
 						if (all.length > MAX_RESULT_ROWS) {

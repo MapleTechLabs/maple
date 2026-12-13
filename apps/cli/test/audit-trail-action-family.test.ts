@@ -8,7 +8,7 @@ import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
@@ -18,9 +18,10 @@ import { describeWithChdb } from "./libchdb-test-support"
 const ORG = "org_audit_action_family"
 const ORG_ID = Schema.decodeSync(OrgId)(ORG)
 /** An hour ago on the minute: recent, so the table's TTL keeps it. */
-const AT_MS = Math.floor(Date.now() / 60_000) * 60_000 - 3_600_000
+const AT_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000 - 3_600_000
 
-const seconds = (ms: number) => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const seconds = (ms: number) =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const ACTIONS = [
 	"push.forced",

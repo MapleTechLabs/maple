@@ -15,6 +15,7 @@ import {
 } from "@maple/domain/http"
 import * as Clerk from "@distilled.cloud/clerk"
 import {
+	Number as Num,
 	Clock,
 	Array as Arr,
 	Cause,
@@ -184,7 +185,7 @@ function requestsByEnvironment(rows: ReadonlyArray<ServiceOverviewRow>): Map<str
 	const totals = new Map<string, number>()
 	for (const row of rows) {
 		const environment = row.environment
-		totals.set(environment, (totals.get(environment) ?? 0) + row.estimatedSpanCount)
+		totals.set(environment, Num.sum(totals.get(environment) ?? 0, row.estimatedSpanCount))
 	}
 	return totals
 }
@@ -225,7 +226,7 @@ function groupServicesByEnvironment(
 			requestsDelta: computeDelta(requests, previousTotals.get(environment) ?? 0),
 			services: groupServices,
 		}
-	}).sort((a, b) => b.requests - a.requests)
+	}).sort((a, b) => Num.subtract(b.requests, a.requests))
 }
 
 /**
@@ -251,23 +252,23 @@ function buildBreakdown(
 	for (const row of current) {
 		const label = dimension(row)
 		const entry = totals.get(label) ?? { requests: 0, errors: 0 }
-		entry.requests += row.estimatedSpanCount
-		entry.errors += row.estimatedErrorCount
+		entry.requests = Num.sum(entry.requests, row.estimatedSpanCount)
+		entry.errors = Num.sum(entry.errors, row.estimatedErrorCount)
 		totals.set(label, entry)
 	}
 
 	const prevTotals = new Map<string, number>()
 	for (const row of previous) {
 		const label = dimension(row)
-		prevTotals.set(label, (prevTotals.get(label) ?? 0) + row.estimatedSpanCount)
+		prevTotals.set(label, Num.sum(prevTotals.get(label) ?? 0, row.estimatedSpanCount))
 	}
 
 	return Arr.map([...totals.entries()], ([label, { requests, errors }]) => ({
 		label,
 		requests,
-		errorRate: requests > 0 ? (errors / requests) * 100 : 0,
+		errorRate: requests > 0 ? Num.multiply(Num.divideUnsafe(errors, requests), 100) : 0,
 		requestsDelta: computeDelta(requests, prevTotals.get(label) ?? 0),
-	})).sort((a, b) => b.requests - a.requests)
+	})).sort((a, b) => Num.subtract(b.requests, a.requests))
 }
 
 /**
@@ -286,10 +287,10 @@ function buildBreakdownFromRows(
 		return {
 			label,
 			requests,
-			errorRate: row.errorRate * 100,
+			errorRate: Num.multiply(row.errorRate, 100),
 			requestsDelta: computeDelta(requests, previousByName.get(label) ?? 0),
 		}
-	}).sort((a, b) => b.requests - a.requests)
+	}).sort((a, b) => Num.subtract(b.requests, a.requests))
 }
 
 export class DigestService extends Context.Service<DigestService>()("@maple/backend/services/DigestService", {
@@ -487,15 +488,15 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			// seam). Aligning the *summary* windows to the same boundaries is what
 			// makes the sparkline's bars add up to the headline Requests number —
 			// they used to be measured over different spans.
-			const DAY_MS = 24 * 60 * 60 * 1000
-			const todayStartMs = Math.floor(nowMs / DAY_MS) * DAY_MS
-			const currentStartMs = todayStartMs - 7 * DAY_MS
-			const previousStartMs = todayStartMs - 14 * DAY_MS
+			const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
+			const todayStartMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, DAY_MS)), DAY_MS)
+			const currentStartMs = Num.subtract(todayStartMs, Num.multiply(7, DAY_MS))
+			const previousStartMs = Num.subtract(todayStartMs, Num.multiply(14, DAY_MS))
 
 			const currentStart = formatWarehouseDateTime(currentStartMs)
-			const currentEnd = formatWarehouseDateTime(todayStartMs - 1000)
+			const currentEnd = formatWarehouseDateTime(Num.subtract(todayStartMs, 1000))
 			const previousStart = formatWarehouseDateTime(previousStartMs)
-			const previousEnd = formatWarehouseDateTime(currentStartMs - 1000)
+			const previousEnd = formatWarehouseDateTime(Num.subtract(currentStartMs, 1000))
 
 			const tenant = systemTenant(orgId, SYSTEM_DIGEST_USER)
 
@@ -669,35 +670,37 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			// ratio — not the 0–100 percentage the per-service rows carry.
 			const totalRequests = cur.count
 			const prevTotalRequests = prev.count
-			const totalErrors = Math.round(cur.count * cur.errorRate)
-			const prevTotalErrors = Math.round(prev.count * prev.errorRate)
+			const totalErrors = Num.round(Num.multiply(cur.count, cur.errorRate), 0)
+			const prevTotalErrors = Num.round(Num.multiply(prev.count, prev.errorRate), 0)
 
 			const curUsageData = Arr.filter(usageRows, (r) => r.period === "current")
 			const prevUsageData = Arr.filter(usageRows, (r) => r.period === "previous")
 			const sumUsage = (data: ReadonlyArray<ServiceUsageRow>) => ({
-				logs: Arr.reduce(data, 0, (s, r) => s + r.totalLogCount),
-				traces: Arr.reduce(data, 0, (s, r) => s + r.totalTraceCount),
-				metrics: Arr.reduce(
-					data,
-					0,
-					(s, r) =>
-						s +
-						r.totalSumMetricCount +
-						r.totalGaugeMetricCount +
-						r.totalHistogramMetricCount +
+				logs: Arr.reduce(data, 0, (s, r) => Num.sum(s, r.totalLogCount)),
+				traces: Arr.reduce(data, 0, (s, r) => Num.sum(s, r.totalTraceCount)),
+				metrics: Arr.reduce(data, 0, (s, r) =>
+					Num.sum(
+						Num.sum(
+							Num.sum(Num.sum(s, r.totalSumMetricCount), r.totalGaugeMetricCount),
+							r.totalHistogramMetricCount,
+						),
 						r.totalExpHistogramMetricCount,
+					),
 				),
-				totalBytes: Arr.reduce(
-					data,
-					0,
-					(s, r) =>
-						s +
-						r.totalLogSizeBytes +
-						r.totalTraceSizeBytes +
-						r.totalSumMetricSizeBytes +
-						r.totalGaugeMetricSizeBytes +
-						r.totalHistogramMetricSizeBytes +
+				totalBytes: Arr.reduce(data, 0, (s, r) =>
+					Num.sum(
+						Num.sum(
+							Num.sum(
+								Num.sum(
+									Num.sum(Num.sum(s, r.totalLogSizeBytes), r.totalTraceSizeBytes),
+									r.totalSumMetricSizeBytes,
+								),
+								r.totalGaugeMetricSizeBytes,
+							),
+							r.totalHistogramMetricSizeBytes,
+						),
 						r.totalExpHistogramMetricSizeBytes,
+					),
 				),
 			})
 			const curUsage = sumUsage(curUsageData)
@@ -728,16 +731,16 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 					environment: s.environment,
 					namespace: s.serviceNamespace,
 					requests,
-					errorRate: requests > 0 ? (errors / requests) * 100 : 0,
+					errorRate: requests > 0 ? Num.multiply(Num.divideUnsafe(errors, requests), 100) : 0,
 					p95Ms: s.p95LatencyMs,
 					requestsDelta: computeDelta(requests, prevRequestsByService.get(serviceKey(s)) ?? 0),
 				}
 			})
-				.sort((a, b) => b.requests - a.requests)
+				.sort((a, b) => Num.subtract(b.requests, a.requests))
 				.slice(0, DIGEST_SERVICE_LIMIT)
 				// Float the unhealthiest services to the top so problems surface
 				// first. Array.sort is stable, so ties keep their request order.
-				.sort((a, b) => b.errorRate - a.errorRate)
+				.sort((a, b) => Num.subtract(b.errorRate, a.errorRate))
 
 			const environmentGroups = groupServicesByEnvironment(services, curOverviewData, prevOverviewData)
 			const breakdown = {
@@ -784,7 +787,9 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			const series = Arr.map(
 				seriesRows
 					.slice()
-					.sort((a, b) => DateTime.toEpochMillis(a.bucket) - DateTime.toEpochMillis(b.bucket))
+					.sort((a, b) =>
+						Num.subtract(DateTime.toEpochMillis(a.bucket), DateTime.toEpochMillis(b.bucket)),
+					)
 					// Guard against any boundary off-by-one — keep the 7 most recent days.
 					.slice(-7),
 				(r) => {
@@ -792,7 +797,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 					return {
 						label: weekdayInitial(r.bucket),
 						requests,
-						errors: Math.round(requests * r.errorRate),
+						errors: Num.round(Num.multiply(requests, r.errorRate), 0),
 					}
 				},
 			)
@@ -803,7 +808,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				orgName,
 				dateRange: {
 					start: formatDate(currentStartMs),
-					end: formatDate(todayStartMs - DAY_MS),
+					end: formatDate(Num.subtract(todayStartMs, DAY_MS)),
 				},
 				scope,
 				summary: {
@@ -897,7 +902,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 		// pinned to the first tick of the UTC day. An in-memory limiter cannot do
 		// this: the worker builds a fresh layer per cron invocation, so any Ref it
 		// holds starts empty on every tick.
-		const SYNC_WINDOW_MS = 15 * 60 * 1000
+		const SYNC_WINDOW_MS = Num.multiply(Num.multiply(15, 60), 1000)
 		const CLERK_PAGE_SIZE = 100
 		// Orgs whose member lists are read at once: under a Worker's six open connections
 		// and well clear of Clerk's rate limit.
@@ -920,7 +925,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 					Effect.mapBoth({
 						onFailure: () => new DigestPersistenceError({ message: errorMessage }),
 						onSuccess: (page) => {
-							const next = offset + page.data.length
+							const next = Num.sum(offset, page.data.length)
 							const done = next >= page.total_count || page.data.length === 0
 							return [page.data, done ? Option.none<number>() : Option.some(next)] as const
 						},
@@ -1046,7 +1051,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			if (Option.isNone(env.CLERK_SECRET_KEY)) return
 
 			const now = yield* Clock.currentTimeMillis
-			if (now % 86_400_000 >= SYNC_WINDOW_MS) return
+			if (Num.remainder(now, 86_400_000) >= SYNC_WINDOW_MS) return
 
 			const clerk = clerkApiFor(env)
 			if (clerk === undefined) return

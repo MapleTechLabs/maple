@@ -1,4 +1,4 @@
-import { Effect, Option, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Array as Arr } from "effect"
 import * as CH from "@maple/query-engine/ch"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 
@@ -171,7 +171,7 @@ const probeOrgWindow = (
 			profile: "list",
 			context: "telemetryLivenessPulse",
 		})
-		return Arr.reduce(rows, 0, (total, row) => total + row.count)
+		return Arr.reduce(rows, 0, (total, row) => Num.sum(total, row.count))
 	}).pipe(Effect.orElseSucceed(() => null))
 
 /**
@@ -315,10 +315,10 @@ export const pickOrgBaseline = (onset: number | null, priorDay: number | null): 
 export const holdCeilingMs = (reason: LivenessReason, windowMinutes: number): number | null => {
 	switch (reason) {
 		case "volume_collapsed":
-			return Math.max(3 * windowMinutes, 30) * 60_000
+			return Num.multiply(Num.ReducerMax.combine(Num.multiply(3, windowMinutes), 30), 60_000)
 		case "no_data":
 		case "sampling_changed":
-			return 6 * 60 * 60_000
+			return Num.multiply(Num.multiply(6, 60), 60_000)
 		case "probe_failed":
 			return null
 		case "ok":
@@ -344,7 +344,7 @@ export const verdictForOrgTotals = (observed: number | null, baseline: number | 
 	if (baseline === 0) return verdict(true, "no_baseline", observed, baseline, null, null)
 	if (observed === 0) return verdict(false, "no_data", observed, baseline, 0, null)
 
-	const ratio = observed / baseline
+	const ratio = Num.divideUnsafe(observed, baseline)
 	if (ratio < LIVENESS_MIN_VOLUME_RATIO) {
 		return verdict(false, "volume_collapsed", observed, baseline, ratio, null)
 	}
@@ -367,21 +367,28 @@ export const verdictForServiceTotals = (perService: ReadonlyArray<ServiceWindowP
 		if (observed === null || baseline === null) {
 			return verdict(false, "probe_failed", 0, 0, null, null)
 		}
-		observedRaw += observed.spanCount
-		observedEst += observed.estimatedSpanCount
-		baselineRaw += baseline.spanCount
-		baselineEst += baseline.estimatedSpanCount
+		observedRaw = Num.sum(observedRaw, observed.spanCount)
+		observedEst = Num.sum(observedEst, observed.estimatedSpanCount)
+		baselineRaw = Num.sum(baselineRaw, baseline.spanCount)
+		baselineEst = Num.sum(baselineEst, baseline.estimatedSpanCount)
 		if (baseline.estimatedSpanCount > 0 && observed.estimatedSpanCount === 0) wentDark = true
 	}
 
 	if (baselineEst === 0) return verdict(true, "no_baseline", observedEst, baselineEst, null, null)
 	if (wentDark) {
-		return verdict(false, "no_data", observedEst, baselineEst, observedEst / baselineEst, null)
+		return verdict(
+			false,
+			"no_data",
+			observedEst,
+			baselineEst,
+			Num.divideUnsafe(observedEst, baselineEst),
+			null,
+		)
 	}
 
-	const ratio = observedEst / baselineEst
-	const rawRatio = baselineRaw === 0 ? null : observedRaw / baselineRaw
-	const samplingDelta = rawRatio === null ? null : Math.abs(rawRatio - ratio)
+	const ratio = Num.divideUnsafe(observedEst, baselineEst)
+	const rawRatio = baselineRaw === 0 ? null : Num.divideUnsafe(observedRaw, baselineRaw)
+	const samplingDelta = rawRatio === null ? null : Math.abs(Num.subtract(rawRatio, ratio))
 
 	// Checked before the volume floor: a sampler turned down looks exactly like a
 	// traffic drop on raw counts, and the more specific diagnosis is the useful one.

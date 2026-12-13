@@ -5,7 +5,7 @@ import {
 	AlertRuleId,
 	IsoDateTimeString,
 } from "@maple/domain/http"
-import { Effect, Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
@@ -81,7 +81,11 @@ export const summaryChecksOf = (
 						: "skipped"
 		const bucketStart = IsoDateTimeString.make(point.bucket)
 		const bucketEnd = IsoDateTimeString.make(
-			new Date(toEpochMs(point.bucket) + summary.bucketSeconds * 1000).toISOString(),
+			DateTime.formatIso(
+				DateTime.makeUnsafe(
+					Num.sum(toEpochMs(point.bucket), Num.multiply(summary.bucketSeconds, 1000)),
+				),
+			),
 		)
 		return new AlertCheckDocument({
 			timestamp: bucketStart,
@@ -94,7 +98,10 @@ export const summaryChecksOf = (
 			thresholdUpper: rule.thresholdUpper,
 			observedValue: point.observedValue,
 			sampleCount: point.totalCount,
-			windowMinutes: Math.max(1, Math.round(summary.bucketSeconds / 60)),
+			windowMinutes: Num.ReducerMax.combine(
+				1,
+				Num.round(Num.divideUnsafe(summary.bucketSeconds, 60), 0),
+			),
 			windowStart: bucketStart,
 			windowEnd: bucketEnd,
 			consecutiveBreaches: 0,

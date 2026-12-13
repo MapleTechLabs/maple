@@ -34,7 +34,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { gcpAppWait } from "../model/gcp/cloud-sql-signals"
 import type { StatementSpan } from "../model/gcp/data"
 import { type QueryPeek, statementTracesHref } from "./peek"
@@ -118,7 +118,7 @@ const Stats = (h: H, peek: QueryPeek): ReadonlyArray<View.Content<Msg>> => {
 	const { statement, traced } = peek
 	const db = statement.p95LatencyMillis
 	const app = traced?.appP95Ms
-	const rowsPerCall = statement.calls > 0 ? statement.rows / statement.calls : undefined
+	const rowsPerCall = statement.calls > 0 ? Num.divideUnsafe(statement.rows, statement.calls) : undefined
 	const wait = gcpAppWait(
 		[statement],
 		traced === undefined ? new Map() : new Map([[statement.queryHash, traced]]),
@@ -148,7 +148,7 @@ const Stats = (h: H, peek: QueryPeek): ReadonlyArray<View.Content<Msg>> => {
 				rowsPerCall === undefined
 					? null
 					: h.span(
-							`${formatNumber(Math.round(rowsPerCall))} ${Math.round(rowsPerCall) === 1 ? "row" : "rows"} per call`,
+							`${formatNumber(Num.round(rowsPerCall, 0))} ${Num.round(rowsPerCall, 0) === 1 ? "row" : "rows"} per call`,
 						),
 				h.span(`I/O wait ${formatPercent(statement.ioShare)}`),
 				statement.p50LatencyMillis === null
@@ -181,7 +181,7 @@ const Stats = (h: H, peek: QueryPeek): ReadonlyArray<View.Content<Msg>> => {
 const Callers = (h: H, peek: QueryPeek, timeSearch: TimeSearch) => {
 	const traced = peek.traced
 	const services = traced?.services ?? []
-	const more = (traced?.serviceCount ?? 0) - services.length
+	const more = Num.subtract(traced?.serviceCount ?? 0, services.length)
 	return h.section.class("space-y-2").children(
 		SectionHead(h, "Called by", more > 0 ? `the busiest, +${more} more` : "client spans"),
 		h.div.class("border-y border-border-subtle").children(
@@ -322,7 +322,7 @@ const Footer = (h: H, peek: QueryPeek, timeSearch: TimeSearch) =>
 		"flex-row items-center justify-between gap-3 border-t py-3 sm:justify-between",
 	).children(
 		Typography(h, { size: "2xs", tone: "muted", numeric: true }).children(
-			`${peek.index + 1} of ${peek.count} statements`,
+			`${Num.increment(peek.index)} of ${peek.count} statements`,
 		),
 		peek.traced === undefined
 			? null

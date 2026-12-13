@@ -8,7 +8,7 @@
 // use `uniq[If](SessionId)`. Page views come from append-only navigation events.
 // WHERE clauses use only columns written identically to both session versions.
 
-import { Array as Arr, Record as Rec, String as Str, type DateTime } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str, type DateTime } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import {
 	param,
@@ -540,7 +540,7 @@ function replaysSemiJoin(sessionId: CH.Expr<string>, filters: WebAnalyticsFilter
  * A cookieless visitor's next page load joins the same visit when it starts within this long of
  * the visit's latest end: the SDK's own session idle timeout.
  */
-const COOKIELESS_VISIT_GAP_MS = 30 * 60_000
+const COOKIELESS_VISIT_GAP_MS = Num.multiply(30, 60_000)
 
 function epochMs(ts: CH.Expr<DateTime.Utc>): CH.Expr<number> {
 	return CH.toUInt64(compileFnCall<number>("toUnixTimestamp64Milli", ts))

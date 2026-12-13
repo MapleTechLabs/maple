@@ -6,7 +6,7 @@
 // missing column becomes an error. Coercing again downstream only hid which
 // layer was responsible.
 
-import { Option, Schema, String as Str } from "effect"
+import { Number as Num, Option, Schema, String as Str } from "effect"
 import { SpanId, TraceId } from "@maple/primitives"
 import type { ListLogsRow, ListTracesRow, ErrorsByTypeRow } from "../ch/pipe-rows"
 import type { SpanResult, LogEntry, ErrorSummary } from "./types"
@@ -29,7 +29,7 @@ export const toSpanResult = (t: ListTracesRow): Option.Option<SpanResult> =>
 		spanId: Option.getOrNull(decodeSpanId(Str.trim(t.rootSpanId))),
 		spanName: t.rootSpanName,
 		serviceName: t.services[0] ?? "",
-		durationMs: t.durationMicros / 1000,
+		durationMs: Num.divideUnsafe(t.durationMicros, 1000),
 		statusCode: t.rootSpanStatusCode || (t.hasError !== 0 ? "Error" : "Unset"),
 		statusMessage: t.rootSpanStatusMessage,
 		attributes: parseProjectedAttributes(t.rootSpanAttributes),

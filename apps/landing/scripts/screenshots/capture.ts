@@ -9,6 +9,7 @@
  */
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import {
+	Number as Num,
 	Config,
 	Console,
 	DateTime,
@@ -163,7 +164,8 @@ const settle = (page: Page, shot: string) =>
 		shot,
 	)
 
-const warehouseTime = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+const warehouseTime = (ms: number) =>
+	Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const shotUrl = (base: string, shot: Shot, anchor: number) => {
 	const url = new URL(shot.route, base)
@@ -174,8 +176,14 @@ const shotUrl = (base: string, shot: Shot, anchor: number) => {
 	// Dev-only plan-gate bypass: the demo org never went through billing onboarding.
 	url.searchParams.set("quota_preview", "1")
 	if (shot.range) {
-		url.searchParams.set("startTime", warehouseTime(anchor - shot.range.fromMinutes * MINUTE))
-		url.searchParams.set("endTime", warehouseTime(anchor - shot.range.toMinutes * MINUTE))
+		url.searchParams.set(
+			"startTime",
+			warehouseTime(Num.subtract(anchor, Num.multiply(shot.range.fromMinutes, MINUTE))),
+		)
+		url.searchParams.set(
+			"endTime",
+			warehouseTime(Num.subtract(anchor, Num.multiply(shot.range.toMinutes, MINUTE))),
+		)
 	}
 	return url.toString()
 }
@@ -195,7 +203,14 @@ const capture = Effect.fn("capture.shot")(function* (
 	)
 	const fakeNow = shot.fakeNowMinutes
 	if (fakeNow !== undefined) {
-		yield* pw("clock", () => page.clock.setFixedTime(new Date(anchor + fakeNow * MINUTE)), shot.id)
+		yield* pw(
+			"clock",
+			() =>
+				page.clock.setFixedTime(
+					DateTime.toDateUtc(DateTime.makeUnsafe(Num.sum(anchor, Num.multiply(fakeNow, MINUTE)))),
+				),
+			shot.id,
+		)
 	}
 	yield* pw("navigate", () => page.goto(shotUrl(base, shot, anchor)), shot.id)
 	yield* pw("freeze", () => page.addStyleTag({ content: FREEZE_CSS }), shot.id)

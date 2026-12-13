@@ -10,7 +10,7 @@ import type { EdgeCacheServiceApi } from "@maple/cache"
 import type { AuthorizationUnavailableError, DigestPersistenceError } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Cause, Clock, Effect, Option, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Cause, Clock, Effect, Option, Array as Arr, Record as Rec } from "effect"
 import type { EmailServiceApi } from "@maple/backend/platform/EmailService"
 import type { OrgMembershipServiceApi } from "@maple/backend/services/auth/OrgMembershipService"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -158,7 +158,7 @@ export const runWeeklyDigestTick = <EP, ER, R>(input: WeeklyDigestTickInput<EP, 
 			(group) => {
 				const [head] = group
 				const skip = Effect.sync(() => {
-					deferred++
+					deferred = Num.increment(deferred)
 					return []
 				})
 				const sendGroup = Effect.gen(function* () {
@@ -195,14 +195,14 @@ export const runWeeklyDigestTick = <EP, ER, R>(input: WeeklyDigestTickInput<EP, 
 							Effect.annotateLogs({
 								digest: channel.kind,
 								orgId: head.orgId,
-								skippedCount: group.length - claimed.length,
+								skippedCount: Num.subtract(group.length, claimed.length),
 								claimedCount: claimed.length,
 							}),
 						)
 					}
 					const recipients = Arr.filter(claimed, (sub) => readsTelemetry(grants.value, sub))
 					if (recipients.length === 0) return []
-					rendered++
+					rendered = Num.increment(rendered)
 					const message = yield* input.prepare(head)
 					if (message === undefined) return []
 					return yield* Effect.forEach(recipients, (sub) => sendTo(sub, message), {
@@ -231,5 +231,5 @@ export const runWeeklyDigestTick = <EP, ER, R>(input: WeeklyDigestTickInput<EP, 
 
 		const all = results.flat()
 		const sentCount = Arr.filter(all, (r) => r.sent).length
-		return { sentCount, errorCount: all.length - sentCount, groupCount: groups.length }
+		return { sentCount, errorCount: Num.subtract(all.length, sentCount), groupCount: groups.length }
 	})

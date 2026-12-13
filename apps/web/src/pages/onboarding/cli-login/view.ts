@@ -7,7 +7,7 @@ import { Label } from "@maple/views/kit/Label"
 import * as OtpField from "@maple/views/kit/OtpField"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { CODE_FIELD_ID, CODE_LABEL_ID } from "../model/cli-login"
 import { apiPublicUrl } from "../../../platform/api-base-url"
 import { currentRegion, MAPLE_REGION_LABELS, type MapleRegion } from "../../../platform/region"
@@ -45,7 +45,10 @@ const Entry = (h: H, model: CliLoginModel) => {
 	const slot = (index: number) =>
 		index === 0
 			? OtpField.OtpFieldInput(h, config, index)
-			: OtpField.OtpFieldInput(h, config, index).attr("aria-label", `Character ${index + 1} of 8`)
+			: OtpField.OtpFieldInput(h, config, index).attr(
+					"aria-label",
+					`Character ${Num.increment(index)} of 8`,
+				)
 	return h.div
 		.class("space-y-3")
 		.children(

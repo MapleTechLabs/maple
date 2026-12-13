@@ -19,7 +19,16 @@
  *   - attributes are arrays of `{ key, value: AnyValue }`
  */
 
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	BigInt as Big,
+	DateTime,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { encodeJson } from "../json"
 import { stampAiSpan } from "./ai-stamp"
 import { formatDouble } from "./format-double"
@@ -90,7 +99,7 @@ function hexFromBytes(bytes: Uint8Array): string {
 		return ""
 	}
 	let allZero = true
-	for (let i = 0; i < bytes.length; i++) {
+	for (let i = 0; i < bytes.length; i = Num.increment(i)) {
 		if (bytes[i] !== 0) {
 			allZero = false
 			break
@@ -101,7 +110,7 @@ function hexFromBytes(bytes: Uint8Array): string {
 	}
 	let out = ""
 	for (const byte of bytes) {
-		out += Str.padStart(2, "0")(byte.toString(16))
+		out = `${out}${Str.padStart(2, "0")(byte.toString(16))}`
 	}
 	return out
 }
@@ -110,7 +119,7 @@ function base64ToBytes(b64: string): Uint8Array {
 	// `atob` is available in Bun's global scope.
 	const binary = atob(b64)
 	const bytes = new Uint8Array(binary.length)
-	for (let i = 0; i < binary.length; i++) {
+	for (let i = 0; i < binary.length; i = Num.increment(i)) {
 		bytes[i] = Option.getOrThrow(Str.charCodeAt(binary, i))
 	}
 	return bytes
@@ -158,7 +167,7 @@ function idHex(value: string | undefined, byteLength: number, field: string): st
 	if (!value) {
 		return ""
 	}
-	if (value.length === byteLength * 2 && HEX_ONLY.test(value)) {
+	if (value.length === Num.multiply(byteLength, 2) && HEX_ONLY.test(value)) {
 		const lower = Str.toLowerCase(value)
 		return ALL_ZERO_HEX.test(lower) ? "" : lower
 	}
@@ -172,10 +181,10 @@ function idHex(value: string | undefined, byteLength: number, field: string): st
 		// Report the expectation rather than the decoded byte count: for an input
 		// that looks like hex but is the wrong length, the base64 byte count is
 		// noise ("deadbeef" is 4 hex bytes, but decodes as 6 base64 bytes).
-		const base64Chars = Math.ceil(byteLength / 3) * 4
+		const base64Chars = Num.multiply(Math.ceil(Num.divideUnsafe(byteLength, 3)), 4)
 		const shown = value.length > 80 ? `${Str.slice(0, 80)(value)}…` : value
 		throw OtlpFieldError.of(
-			`${field} must be ${byteLength} bytes: expected ${byteLength * 2} hex chars (OTLP/JSON) or ${base64Chars} base64 chars (OTLP/protobuf), got ${encodeJson(shown)} (${value.length} chars)`,
+			`${field} must be ${byteLength} bytes: expected ${Num.multiply(byteLength, 2)} hex chars (OTLP/JSON) or ${base64Chars} base64 chars (OTLP/protobuf), got ${encodeJson(shown)} (${value.length} chars)`,
 		)
 	}
 	return hexFromBytes(bytes)
@@ -211,18 +220,16 @@ export function formatTimestampNano(nanos: string | number | undefined): string 
 		return epoch
 	}
 	const NS_PER_SEC = 1_000_000_000n
-	const secs = value / NS_PER_SEC
-	const frac = value % NS_PER_SEC
-	const millis = Number(secs) * 1000
+	const secs = Big.divideUnsafe(value, NS_PER_SEC)
+	const frac = Big.remainder(value, NS_PER_SEC)
+	const millis = Num.multiply(Number(secs), 1000)
 	// Out-of-range timestamps fall back to epoch, mirroring chrono's `None`.
 	if (!Number.isFinite(millis)) {
 		return epoch
 	}
-	const date = new Date(millis)
-	const iso = date.toISOString()
-	if (Number.isNaN(date.getTime())) {
-		return epoch
-	}
+	const date = DateTime.make(millis)
+	if (Option.isNone(date)) return epoch
+	const iso = DateTime.formatIso(date.value)
 	// iso is e.g. "2023-11-14T22:13:20.123Z"; keep the calendar part only.
 	const calendar = Str.replace("T", " ")(Str.slice(0, 19)(iso))
 	const frac9 = Str.padStart(9, "0")(frac.toString())
@@ -375,7 +382,7 @@ function asUint64Number(value: string | number | undefined): number {
 function duration(startNano: string | number | undefined, endNano: string | number | undefined): number {
 	const start = toBigInt(startNano)
 	const end = toBigInt(endNano)
-	const diff = end - start
+	const diff = Big.subtract(end, start)
 	return diff > 0n ? Number(diff) : 0
 }
 

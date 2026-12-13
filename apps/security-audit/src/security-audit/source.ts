@@ -4,7 +4,16 @@
  * commit the run is pinned to, and every answer is bounded so a single call cannot fill a context.
  */
 import { SKILL_REFERENCE_FILES } from "@maple/security-audit"
-import { Context, Effect, MutableHashMap, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Context,
+	Effect,
+	MutableHashMap,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { Tool, Toolkit } from "effect/ai"
 import { type GenAiContent, toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 
@@ -237,7 +246,7 @@ export const makeCallGuard = () => {
 	): Effect.Effect<A, ToolFailure> =>
 		Effect.suspend(() => {
 			const key: CallKey = { tool, params }
-			const seen = Option.getOrElse(MutableHashMap.get(dispatched, key), () => 0) + 1
+			const seen = Num.increment(Option.getOrElse(MutableHashMap.get(dispatched, key), () => 0))
 			MutableHashMap.set(dispatched, key, seen)
 			if (seen > IDENTICAL_CALL_LIMIT) {
 				return Effect.fail<ToolFailure>({
@@ -266,12 +275,14 @@ export const sourceHandlers = (source: SourceReaderApi, onCall: Effect.Effect<vo
 					yield* onCall
 					const resolved = yield* resolvePath(path)
 					if (resolved === "") return yield* answer(source.listFiles(undefined))
-					const start = Math.max(1, Math.floor(start_line ?? 1))
-					const end = Math.min(
-						Math.floor(end_line ?? start + MAX_READ_LINES - 1),
-						start + MAX_READ_LINES - 1,
+					const start = Num.ReducerMax.combine(1, Math.floor(start_line ?? 1))
+					const end = Num.ReducerMin.combine(
+						Math.floor(end_line ?? Num.decrement(Num.sum(start, MAX_READ_LINES))),
+						Num.decrement(Num.sum(start, MAX_READ_LINES)),
 					)
-					const read = yield* Effect.result(source.readFile(resolved, start, Math.max(start, end)))
+					const read = yield* Effect.result(
+						source.readFile(resolved, start, Num.ReducerMax.combine(start, end)),
+					)
 					return read._tag === "Success"
 						? render(read.success)
 						: yield* missedRead(source, resolved, read.failure)

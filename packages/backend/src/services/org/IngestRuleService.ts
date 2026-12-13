@@ -22,7 +22,17 @@ import {
 	OrgIngestRules,
 	type OrgIngestRuleRow,
 } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import type { MapleDb } from "@maple/db/client"
@@ -59,13 +69,13 @@ export interface IngestRuleStatsWindow {
 const ZERO_COUNTS: IngestRuleCounts = { matched: 0, dropped: 0, droppedBytes: 0, redactedValues: 0 }
 
 const addCounts = (left: IngestRuleCounts, right: IngestRuleCounts): IngestRuleCounts => ({
-	matched: left.matched + right.matched,
-	dropped: left.dropped + right.dropped,
-	droppedBytes: left.droppedBytes + right.droppedBytes,
-	redactedValues: left.redactedValues + right.redactedValues,
+	matched: Num.sum(left.matched, right.matched),
+	dropped: Num.sum(left.dropped, right.dropped),
+	droppedBytes: Num.sum(left.droppedBytes, right.droppedBytes),
+	redactedValues: Num.sum(left.redactedValues, right.redactedValues),
 })
 
-export const HOURLY_MAX_MS = 7 * 24 * 60 * 60 * 1000
+export const HOURLY_MAX_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 
 /** An undefined field leaves the rule's value as it is. */
 export interface IngestRulePatch {
@@ -211,7 +221,7 @@ export class IngestRuleService extends Context.Service<IngestRuleService>()(
 							])
 							if (budget !== null) return budget
 							const lastPosition = Arr.reduce(existing, -1, (max, rule) =>
-								Math.max(max, rule.position),
+								Num.ReducerMax.combine(max, rule.position),
 							)
 							yield* db.run(
 								PG.insertInto(OrgIngestRuleSettings)
@@ -226,7 +236,10 @@ export class IngestRuleService extends Context.Service<IngestRuleService>()(
 									enabled: input.enabled ?? true,
 									position:
 										input.position ??
-										Math.min(lastPosition + 1, INGEST_RULE_LIMITS.maxPosition),
+										Num.ReducerMin.combine(
+											Num.increment(lastPosition),
+											INGEST_RULE_LIMITS.maxPosition,
+										),
 									specJson: input.spec,
 									createdAt: now,
 									updatedAt: now,
@@ -338,7 +351,10 @@ export class IngestRuleService extends Context.Service<IngestRuleService>()(
 				startMs: number,
 				endMs: number,
 			) {
-				yield* Effect.annotateCurrentSpan({ orgId, "maple.ingest_rule.window_ms": endMs - startMs })
+				yield* Effect.annotateCurrentSpan({
+					orgId,
+					"maple.ingest_rule.window_ms": Num.subtract(endMs, startMs),
+				})
 				const [byRuleSignal, hourly] = yield* Effect.all(
 					[
 						dbExecute((db) =>
@@ -360,7 +376,7 @@ export class IngestRuleService extends Context.Service<IngestRuleService>()(
 									.groupBy("ruleId", "signal"),
 							),
 						),
-						endMs - startMs > HOURLY_MAX_MS
+						Num.subtract(endMs, startMs) > HOURLY_MAX_MS
 							? Effect.succeed([])
 							: dbExecute((db) =>
 									db.run(

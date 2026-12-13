@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime"
 import { describe, expect, it } from "@effect/vitest"
 import { CACHE_VERSION, generateFingerprint, isBucketCacheSegmentData } from "./segments"
 import { computeBucketSeconds } from "../datetime"
@@ -138,7 +139,7 @@ describe("segment validation", () => {
 		segmentStartMs: 0,
 		segmentEndMs: 2 * MIN,
 	}
-	const point = { bucket: new Date(0).toISOString(), series: { count: 1 } }
+	const point = { bucket: DateTime.formatIso(DateTime.makeUnsafe(0)), series: { count: 1 } }
 	const bucket = { startMs: 0, endMs: MIN, fetchedAtMs: 3 * MIN, expiresAtMs: 4 * MIN, points: [point] }
 	const segment = { ...expected, version: CACHE_VERSION, buckets: [bucket] }
 
@@ -161,8 +162,8 @@ describe("segment validation", () => {
 
 	it("rejects points outside their bucket and malformed series", () => {
 		for (const change of [
-			{ bucket: new Date(-1).toISOString() },
-			{ bucket: new Date(MIN).toISOString() },
+			{ bucket: DateTime.formatIso(DateTime.makeUnsafe(-1)) },
+			{ bucket: DateTime.formatIso(DateTime.makeUnsafe(MIN)) },
 			{ bucket: "invalid" },
 			{ series: [] },
 			{ series: null },

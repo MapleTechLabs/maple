@@ -1,5 +1,5 @@
 import type { RawSqlValidationError } from "@maple/domain/http/warehouse-errors"
-import { Clock, Effect, Schema } from "effect"
+import { Number as Num, Clock, Effect, Schema } from "effect"
 import { BackendDialect, warehouseTargetAttributes } from "./backend"
 import { WarehouseResponseLimitError } from "./response-limits"
 import { warehouseFailureAttributes, type WarehouseClassifiedError } from "./errors"
@@ -16,7 +16,7 @@ import type { prepareStatement } from "./prepare-statement"
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 /** Staged telemetry threshold before enforcing a hard default response byte cap. */
-const LARGE_RESPONSE_BYTES_WARNING = 16 * 1024 * 1024
+const LARGE_RESPONSE_BYTES_WARNING = Num.multiply(Num.multiply(16, 1024), 1024)
 
 export const tenantAttributes = (tenant: ExecutionTenant) => ({
 	orgId: tenant.orgId,
@@ -116,10 +116,10 @@ export const recordTiming = Effect.fnUntraced(function* (
 	retries: number,
 ) {
 	const now = yield* Clock.currentTimeMillis
-	const elapsed = now - sqlStartedMs
+	const elapsed = Num.subtract(now, sqlStartedMs)
 	yield* Effect.annotateCurrentSpan({
 		"db.duration_ms": elapsed,
-		"db.total_duration_ms": now - startedAtMs,
+		"db.total_duration_ms": Num.subtract(now, startedAtMs),
 		"db.retry.attempts": retries,
 	})
 	return elapsed

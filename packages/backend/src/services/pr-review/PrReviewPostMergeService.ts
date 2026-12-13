@@ -17,7 +17,17 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviews, type PrReviewRow } from "@maple/db/tables"
-import { Context, DateTime, Duration, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+} from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { transitionRow } from "@maple/backend/platform/transition-row"
@@ -233,7 +243,10 @@ export class PrReviewPostMergeService extends Context.Service<
 						title: issue.title,
 						service: issue.service,
 						beforePerHour: 0,
-						afterPerHour: Math.round((freshCounts.get(issue.fingerprintHash) ?? 0) / hours),
+						afterPerHour: Num.round(
+							Num.divideUnsafe(freshCounts.get(issue.fingerprintHash) ?? 0, hours),
+							0,
+						),
 					}),
 			)
 			const linkedIssues = Arr.map(
@@ -243,8 +256,14 @@ export class PrReviewPostMergeService extends Context.Service<
 						issueId: issue.issueId,
 						title: issue.title,
 						service: issue.service,
-						beforePerHour: Math.round((linkedBefore.get(issue.fingerprintHash) ?? 0) / hours),
-						afterPerHour: Math.round((linkedAfter.get(issue.fingerprintHash) ?? 0) / hours),
+						beforePerHour: Num.round(
+							Num.divideUnsafe(linkedBefore.get(issue.fingerprintHash) ?? 0, hours),
+							0,
+						),
+						afterPerHour: Num.round(
+							Num.divideUnsafe(linkedAfter.get(issue.fingerprintHash) ?? 0, hours),
+							0,
+						),
 					}),
 			)
 			// An empty key set means the read failed, not that every name stopped.
@@ -471,7 +490,7 @@ export class PrReviewPostMergeService extends Context.Service<
 			const count = (outcome: Outcome | "failed" | "skipped") =>
 				Arr.filter(outcomes, (value) => value === outcome).length
 			return {
-				examined: due.length - count("skipped"),
+				examined: Num.subtract(due.length, count("skipped")),
 				reported: count("reported"),
 				waiting: count("waiting"),
 				gaveUp: count("gave_up"),

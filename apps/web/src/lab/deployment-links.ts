@@ -42,10 +42,9 @@ const follow = (event: MouseEvent) => {
 				: "/lab/service-runtimes?item=rollout&service=" + encodeURIComponent(route.serviceName)
 	}
 	if (route._tag === "Traces" && route.search.services?.[0]) {
-		path =
-			"/lab/traces?item=rollout&service=" +
-			encodeURIComponent(route.search.services[0]) +
-			(route.search.attributeFilters?.[0] ? "&error=1" : "")
+		path = `${
+			"/lab/traces?item=rollout&service=" + encodeURIComponent(route.search.services[0])
+		}${route.search.attributeFilters?.[0] ? "&error=1" : ""}`
 	}
 	if (path) {
 		event.preventDefault()

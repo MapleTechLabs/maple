@@ -24,7 +24,7 @@ import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import { planDisplayName } from "../../../kit/billing/plans"
 import { denialReason } from "../../../kit/session-grants"
 import { formatAddressLines } from "./billing-profile"
@@ -163,7 +163,7 @@ const InvoicesBody = (h: H, ctx: BillingCtx) => {
 		)
 	const loaded = valueOf(ctx.queries.invoices)
 	if (loaded === null) return InvoicesSkeleton(h)
-	const invoices = [...loaded].sort((a, b) => b.createdAt - a.createdAt)
+	const invoices = [...loaded].sort((a, b) => Num.subtract(b.createdAt, a.createdAt))
 	// Unpaid invoices always stay in the compact list, however old.
 	const visible = manages
 		? Arr.filter(invoices, (invoice, index) => index < RECENT_INVOICES || isUnpaid(invoice))
@@ -322,7 +322,7 @@ export const UnpaidInvoicesNotice = (h: H, ctx: BillingCtx): ReadonlyArray<View.
 	const amount =
 		currencies.size === 1
 			? formatCurrency(
-					Arr.reduce(unpaid, 0, (sum, invoice) => sum + invoice.total),
+					Arr.reduce(unpaid, 0, (sum, invoice) => Num.sum(sum, invoice.total)),
 					oldest.currency,
 				)
 			: null

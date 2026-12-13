@@ -10,7 +10,16 @@ import {
 	GithubCostInstallations,
 } from "@maple/domain/http"
 import { CostServiceLinkId } from "@maple/primitives"
-import { Array as Arr, Number as Num, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Array as Arr,
+	Number as Num,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import type { CostGroupBy } from "../pages/cost/shared/derive"
 import { CredentialProvider, isCredentialProvider } from "../pages/cost/shared/providers"
 
@@ -21,7 +30,7 @@ export const LAB_ACCOUNT = "123456789012"
 /** The lab's "today"; its last two days are still open to a restatement. */
 export const LAB_TODAY = "2026-11-10"
 const LAB_TODAY_MS = Date.UTC(2026, 10, 10)
-export const LAB_NOW_MS = LAB_TODAY_MS + 14.5 * 3_600_000
+export const LAB_NOW_MS = Num.sum(LAB_TODAY_MS, Num.multiply(14.5, 3_600_000))
 const ESTIMATED_DAYS = 2
 const DAY_MS = 86_400_000
 
@@ -331,13 +340,25 @@ const linesWith = (links: ReadonlyArray<CostServiceLink>): ReadonlyArray<Line> =
 
 /** The day `offset` days before the lab's today, as `YYYY-MM-DD`. */
 const dayAt = (offset: number): string =>
-	Str.slice(0, 10)(new Date(LAB_TODAY_MS - offset * DAY_MS).toISOString())
+	Str.slice(
+		0,
+		10,
+	)(DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(LAB_TODAY_MS, Num.multiply(offset, DAY_MS)))))
 
 /** A line's charge `offset` days ago: its level then, with a weekly ripple so the bars are not flat. */
 const chargeAt = (entry: Line, index: number, offset: number): number => {
-	const level = entry.daily * (1 - (entry.drift * offset) / 30)
-	const ripple = 1 + 0.09 * Math.sin(offset * 0.9 + index * 1.7)
-	return Math.max(0, Math.round(level * ripple * 100) / 100)
+	const level = Num.multiply(
+		entry.daily,
+		Num.subtract(1, Num.divideUnsafe(Num.multiply(entry.drift, offset), 30)),
+	)
+	const ripple = Num.sum(
+		1,
+		Num.multiply(0.09, Math.sin(Num.sum(Num.multiply(offset, 0.9), Num.multiply(index, 1.7)))),
+	)
+	return Num.ReducerMax.combine(
+		0,
+		Num.divideUnsafe(Num.round(Num.multiply(Num.multiply(level, ripple), 100), 0), 100),
+	)
 }
 
 const matches = (entry: Line, filters: CostFilters | undefined): boolean =>
@@ -375,17 +396,21 @@ const windowOf = (request: Request) =>
 					{
 						entry,
 						current: Arr.makeBy(request.days, (day) =>
-							chargeAt(entry, index, request.days - 1 - day),
+							chargeAt(entry, index, Num.subtract(Num.decrement(request.days), day)),
 						),
 						previous: Arr.makeBy(request.days, (day) =>
-							chargeAt(entry, index, 2 * request.days - 1 - day),
+							chargeAt(
+								entry,
+								index,
+								Num.subtract(Num.decrement(Num.multiply(2, request.days)), day),
+							),
 						),
 					},
 				]
 			: [],
 	)
 
-const round = (value: number): number => Math.round(value * 100) / 100
+const round = (value: number): number => Num.divideUnsafe(Num.round(Num.multiply(value, 100), 0), 100)
 
 const decodeTotals = Schema.decodeSync(CostTotalsResponse)
 const decodeTimeseries = Schema.decodeSync(CostTimeseriesResponse)
@@ -397,7 +422,7 @@ export const labTotals = (request: Request): CostTotalsResponse => {
 	return decodeTotals({
 		cost: round(Num.sumAll(Arr.flatMap(lines, (entry) => entry.current))),
 		previousCost: round(Num.sumAll(Arr.flatMap(lines, (entry) => entry.previous))),
-		estimatedDays: lines.length === 0 ? 0 : Math.min(ESTIMATED_DAYS, request.days),
+		estimatedDays: lines.length === 0 ? 0 : Num.ReducerMin.combine(ESTIMATED_DAYS, request.days),
 		currency: lines.length === 0 ? "" : "USD",
 		currencies: lines.length === 0 ? [] : ["USD"],
 		days: request.days,
@@ -440,7 +465,7 @@ export const labTimeseries = (
 	})
 	return decodeTimeseries({
 		currency: "USD",
-		days: Arr.makeBy(request.days, (day) => dayAt(request.days - 1 - day)),
+		days: Arr.makeBy(request.days, (day) => dayAt(Num.subtract(Num.decrement(request.days), day))),
 		series: [
 			...Arr.map(Arr.take(ranked, request.limit), (group) => series(group.key, false, group.current)),
 			...(tail.length === 0
@@ -456,7 +481,7 @@ export const labTimeseries = (
 						),
 					]),
 		],
-		estimatedFrom: ranked.length === 0 ? null : dayAt(ESTIMATED_DAYS - 1),
+		estimatedFrom: ranked.length === 0 ? null : dayAt(Num.decrement(ESTIMATED_DAYS)),
 	})
 }
 
@@ -473,7 +498,7 @@ export const labBreakdown = (
 			? Order.flip(Order.mapInput(Order.Number, (row: (typeof rows)[number]) => row.cost))
 			: Order.flip(
 					Order.mapInput(Order.Number, (row: (typeof rows)[number]) =>
-						Math.abs(row.cost - row.previousCost),
+						Math.abs(Num.subtract(row.cost, row.previousCost)),
 					),
 				)
 	return decodeBreakdown({ currency: "USD", rows: Arr.sort(rows, order) })
@@ -490,7 +515,7 @@ const source = (over: Partial<SourceWire>): SourceWire => ({
 	watermarkDate: dayAt(1),
 	backfillDate: "2025-10-01",
 	historyComplete: true,
-	lastSyncedAt: LAB_NOW_MS - 47 * 60_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(47, 60_000)),
 	lastError: null,
 	lastErrorReason: null,
 	requestsThisMonth: 86,
@@ -504,7 +529,7 @@ const openRouterSource = source({
 	connectionRef: "0190f2b3-0000-7000-8000-00000000a060",
 	accountId: LAB_OPENROUTER_ACCOUNT,
 	backfillDate: dayAt(29),
-	lastSyncedAt: LAB_NOW_MS - 3 * 3_600_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(3, 3_600_000)),
 	requestsThisMonth: 0,
 })
 
@@ -515,7 +540,7 @@ const githubSource = source({
 	connectionRef: LAB_GITHUB_INSTALLATION,
 	accountId: LAB_GITHUB_ORG,
 	backfillDate: "2026-08-01",
-	lastSyncedAt: LAB_NOW_MS - 5 * 3_600_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(5, 3_600_000)),
 	requestsThisMonth: 0,
 })
 
@@ -527,7 +552,7 @@ const vercelSource = source({
 	accountId: LAB_VERCEL_TEAM.id,
 	accountName: LAB_VERCEL_TEAM.slug,
 	backfillDate: "2025-12-01",
-	lastSyncedAt: LAB_NOW_MS - 2 * 3_600_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(2, 3_600_000)),
 	requestsThisMonth: 0,
 })
 
@@ -539,7 +564,7 @@ const cloudflareSource = source({
 	accountId: LAB_CLOUDFLARE_ACCOUNT.id,
 	accountName: LAB_CLOUDFLARE_ACCOUNT.name,
 	backfillDate: "2025-12-01",
-	lastSyncedAt: LAB_NOW_MS - 2 * 3_600_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(2, 3_600_000)),
 	requestsThisMonth: 0,
 })
 
@@ -551,7 +576,7 @@ const anthropicSource = source({
 	accountId: LAB_ANTHROPIC_ORGANIZATION.id,
 	accountName: LAB_ANTHROPIC_ORGANIZATION.name,
 	backfillDate: "2026-08-01",
-	lastSyncedAt: LAB_NOW_MS - 70 * 60_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(70, 60_000)),
 	requestsThisMonth: 0,
 })
 
@@ -563,7 +588,7 @@ const openAiSource = source({
 	accountId: LAB_OPENAI_ORGANIZATION,
 	accountName: LAB_OPENAI_ORGANIZATION,
 	backfillDate: "2026-08-01",
-	lastSyncedAt: LAB_NOW_MS - 80 * 60_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(80, 60_000)),
 	requestsThisMonth: 0,
 })
 
@@ -575,7 +600,7 @@ const morphSource = source({
 	accountId: "organization",
 	accountName: "Organization",
 	backfillDate: "2026-10-01",
-	lastSyncedAt: LAB_NOW_MS - 20 * 60_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(20, 60_000)),
 	requestsThisMonth: 0,
 })
 
@@ -595,7 +620,7 @@ const planetScaleSource = source({
 	connectionRef: "0190f2b3-0000-7000-8000-00000000a065",
 	accountId: LAB_PLANETSCALE_ORGANIZATION,
 	backfillDate: "2025-11-01",
-	lastSyncedAt: LAB_NOW_MS - 90 * 60_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(90, 60_000)),
 	requestsThisMonth: 0,
 })
 
@@ -786,7 +811,7 @@ export const LAB_SOURCES = {
 				lastError:
 					"AccessDeniedException: the role is not authorized to perform ce:GetCostAndUsage. Deploy the connection's stack again.",
 				lastErrorReason: "access_denied",
-				lastSyncedAt: LAB_NOW_MS - 26 * 3_600_000,
+				lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(26, 3_600_000)),
 				watermarkDate: dayAt(3),
 				requestsThisMonth: 41,
 			}),
