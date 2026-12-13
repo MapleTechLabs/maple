@@ -152,7 +152,8 @@ describe("DocsSearch island", () => {
 		expect(document.body.style.overflow).toBe("hidden")
 		element.dispatchEvent(new Event("astro:unmount"))
 		await vi.waitFor(() => expect(document.querySelector("[data-base-ui-portal]")).toBeNull())
-		expect(document.body.style.overflow).toBe("")
+		// The lock is released a frame after the portal leaves, so it is waited for, not read at once.
+		await vi.waitFor(() => expect(document.body.style.overflow).toBe(""))
 	})
 
 	it("draws the index's page and group glyphs from their build-time markup", async () => {
