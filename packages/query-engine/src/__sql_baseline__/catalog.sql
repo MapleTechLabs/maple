@@ -11532,7 +11532,7 @@ SELECT
         GROUP BY OrgId, Hour, SourceService, ParentServerAddress, ResolvedTargetService, DeploymentEnv
         FORMAT JSON
 
--- builder:service-map:dbQueryVolumeQuery:allDatabases  [b673faec]
+-- builder:service-map:dbQueryVolumeQuery:allDatabases  [8a77f824]
 SELECT
           shape.serviceName AS serviceName,
           shape.dbSystem AS dbSystem,
@@ -11560,7 +11560,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_query_shapes_hourly.ServiceName AS bService,
-          service_map_db_query_shapes_hourly.DbSystem AS bSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(service_map_db_query_shapes_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_query_shapes_hourly.DbNamespace) AS bNamespace,
           service_map_db_query_shapes_hourly.QueryKey AS queryKey,
           any(service_map_db_query_shapes_hourly.QueryLabel) AS bLabel,
@@ -11579,7 +11579,7 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS bService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS bSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS bNamespace,
           coalesce(
   nullIf(SpanAttributes['db.query.fingerprint'], ''),
@@ -11626,7 +11626,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- builder:service-map:dbQueryVolumeQuery:scoped  [44d613e3]
+-- builder:service-map:dbQueryVolumeQuery:scoped  [da262ea6]
 SELECT
           shape.serviceName AS serviceName,
           shape.dbSystem AS dbSystem,
@@ -11654,7 +11654,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_query_shapes_hourly.ServiceName AS bService,
-          service_map_db_query_shapes_hourly.DbSystem AS bSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(service_map_db_query_shapes_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_query_shapes_hourly.DbNamespace) AS bNamespace,
           service_map_db_query_shapes_hourly.QueryKey AS queryKey,
           any(service_map_db_query_shapes_hourly.QueryLabel) AS bLabel,
@@ -11669,14 +11669,14 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
           AND service_map_db_query_shapes_hourly.ServiceName = 'api'
           AND service_map_db_query_shapes_hourly.DeploymentEnv = 'production'
         GROUP BY bService, bSystem, bNamespace, queryKey
 UNION ALL
 SELECT
           traces.ServiceName AS bService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS bSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS bNamespace,
           coalesce(
   nullIf(SpanAttributes['db.query.fingerprint'], ''),
@@ -11715,7 +11715,7 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
           AND traces.ServiceName = 'api'
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
         GROUP BY bService, bSystem, bNamespace, queryKey
@@ -11725,7 +11725,7 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesForServiceQuery:default  [210f8682]
+-- builder:service-map:serviceDbEdgesForServiceQuery:default  [4135be41]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
@@ -11739,7 +11739,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
-          service_map_db_edges_hourly.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -11757,7 +11757,7 @@ SELECT
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
-          service_map_db_edges_minutely.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
@@ -11782,7 +11782,7 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
@@ -11811,7 +11811,7 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesSQL:default  [6a23e07b]
+-- builder:service-map:serviceDbEdgesSQL:default  [72bc72d6]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
@@ -11825,7 +11825,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
-          service_map_db_edges_hourly.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -11842,7 +11842,7 @@ SELECT
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
-          service_map_db_edges_minutely.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
@@ -11866,7 +11866,7 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
@@ -11895,7 +11895,7 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesSQL:env-scoped  [23ac4af0]
+-- builder:service-map:serviceDbEdgesSQL:env-scoped  [c2c5e7f9]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
@@ -11909,7 +11909,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
-          service_map_db_edges_hourly.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -11927,7 +11927,7 @@ SELECT
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
-          service_map_db_edges_minutely.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
@@ -11952,7 +11952,7 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
@@ -11982,7 +11982,7 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbQuerySpansQuery:default  [274db5ff]
+-- builder:service-map:serviceDbQuerySpansQuery:default  [b1042160]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -11995,7 +11995,7 @@ SELECT
           AND traces.Timestamp <= toDateTime('2026-01-03 14:15:00')
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
           AND if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) IN ('orders')
           AND multiIf(
   SpanAttributes['db.query.fingerprint'] != '', SpanAttributes['db.query.fingerprint'],
@@ -12015,7 +12015,7 @@ SELECT
         LIMIT 5
         FORMAT JSON
 
--- builder:service-map:serviceDbQuerySummarySQL:default  [6c2cc268]
+-- builder:service-map:serviceDbQuerySummarySQL:default  [c8fd1f67]
 SELECT
           sum(branches.bCount) AS queryCount,
           sum(branches.bEst) AS estimatedQueryCount,
@@ -12039,7 +12039,7 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
 UNION ALL
 SELECT
           count() AS bCount,
@@ -12056,11 +12056,11 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
 ) AS branches
         FORMAT JSON
 
--- builder:service-map:serviceDbQueryTimeseriesSQL:hourly-buckets  [f4a3fb65]
+-- builder:service-map:serviceDbQueryTimeseriesSQL:hourly-buckets  [1f03681e]
 SELECT
           buckets.bucket AS bucket,
           sum(buckets.bCount) AS queryCount,
@@ -12083,7 +12083,7 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY bucket
 UNION ALL
 SELECT
@@ -12101,7 +12101,7 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY bucket
 ) AS buckets
         GROUP BY bucket
@@ -12109,7 +12109,7 @@ SELECT
         LIMIT 2000
         FORMAT JSON
 
--- builder:service-map:serviceDbQueryTimeseriesSQL:sub-hour-buckets  [c38631df]
+-- builder:service-map:serviceDbQueryTimeseriesSQL:sub-hour-buckets  [8efdf1e0]
 SELECT
           toStartOfInterval(toDateTime(traces.Timestamp), INTERVAL 300 SECOND) AS bucket,
           count() AS queryCount,
@@ -12125,13 +12125,13 @@ SELECT
           AND traces.Timestamp <= toDateTime('2026-01-03 14:15:00')
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY bucket
         ORDER BY bucket ASC
         LIMIT 2000
         FORMAT JSON
 
--- builder:service-map:serviceDbTopQueriesSQL:default  [eaaad583]
+-- builder:service-map:serviceDbTopQueriesSQL:default  [e3ef11d2]
 SELECT
           shape.queryKey AS queryKey,
           if(sampleStatement != '', substring(trimBoth(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(sampleStatement, '\'[^\']*\'', '?'), '(?i)\\bin\\s*\\([^)]*\\)', 'IN (?)'), '[0-9]+(\\.[0-9]+)?', '?'), '\\s+', ' ')), 1, 220), fallbackLabel) AS queryLabel,
@@ -12178,7 +12178,7 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY queryKey
 UNION ALL
 SELECT
@@ -12222,7 +12222,7 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY queryKey
 ) AS shapes
         GROUP BY queryKey) AS shape
@@ -12505,7 +12505,7 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceExternalEdgesSQL:default  [5eb951e4]
+-- builder:service-map:serviceExternalEdgesSQL:default  [68d67a11]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetType AS targetType,
@@ -12521,7 +12521,7 @@ SELECT
 SELECT
           service_external_edges_hourly.ServiceName AS sourceService,
           service_external_edges_hourly.TargetType AS targetType,
-          service_external_edges_hourly.TargetSystem AS targetSystem,
+          transform(TargetSystem, ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']) AS targetSystem,
           service_external_edges_hourly.TargetName AS targetName,
           sum(service_external_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_external_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -12539,9 +12539,33 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), 'messaging', (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), 'rpc', 'http') AS targetType,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), traces.SpanAttributes['messaging.system'], (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), traces.SpanAttributes['rpc.system'], '') AS targetSystem,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), if(coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '', coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']), traces.SpanAttributes['messaging.system']), (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), if(traces.SpanAttributes['rpc.service'] != '', traces.SpanAttributes['rpc.service'], traces.SpanAttributes['rpc.system']), if(traces.SpanAttributes['server.address'] != '', traces.SpanAttributes['server.address'], if(traces.SpanAttributes['http.host'] != '', traces.SpanAttributes['http.host'], traces.SpanAttributes['url.authority']))) AS targetName,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), 'messaging',
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), 'rpc',
+            'http'
+          ) AS targetType,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), SpanAttributes['messaging.system'],
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']),
+            ''
+          ) AS targetSystem,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''),
+              if(coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '', coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']), SpanAttributes['messaging.system']),
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''),
+              multiIf(
+                SpanAttributes['rpc.service'] != '', SpanAttributes['rpc.service'],
+                extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$') != '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$'),
+                transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc'])),
+            multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              SpanAttributes['http.host'] != '', SpanAttributes['http.host'],
+              extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)') != '', extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)'),
+              extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)') != '', extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)'),
+              SpanAttributes['url.authority'] != '', SpanAttributes['url.authority'],
+              SpanAttributes['peer.service'])
+          ) AS targetName,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -12556,11 +12580,24 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = ''
-          AND ((((((traces.SpanAttributes['server.address'] != '' OR traces.SpanAttributes['http.host'] != '') OR traces.SpanAttributes['url.authority'] != '') OR coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '') OR traces.SpanAttributes['messaging.system'] != '') OR traces.SpanAttributes['rpc.service'] != '') OR traces.SpanAttributes['rpc.system'] != '')
+          AND (
+               SpanAttributes['server.address'] != ''
+            OR SpanAttributes['net.peer.name'] != ''
+            OR SpanAttributes['http.host'] != ''
+            OR SpanAttributes['url.full'] != ''
+            OR SpanAttributes['http.url'] != ''
+            OR SpanAttributes['url.authority'] != ''
+            OR SpanAttributes['peer.service'] != ''
+            OR SpanAttributes['messaging.system'] != ''
+            OR SpanAttributes['rpc.service'] != ''
+            OR SpanAttributes['rpc.system.name'] != ''
+            OR SpanAttributes['rpc.system'] != ''
+            OR coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != ''
+          )
         GROUP BY sourceService, targetType, targetSystem, targetName
         HAVING targetName != ''
 ) AS edges
-        WHERE NOT ((edges.targetType = 'http' AND edges.targetName IN (SELECT
+        WHERE NOT ((edges.targetType = 'http' AND (edges.targetName IN (SELECT
           service_address_resolutions_hourly.ParentServerAddress AS ParentServerAddress
         FROM service_address_resolutions_hourly
         WHERE service_address_resolutions_hourly.OrgId = 'org_sql_catalog'
@@ -12568,13 +12605,20 @@ SELECT
           AND service_address_resolutions_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
           AND service_address_resolutions_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_address_resolutions_hourly.ParentServerAddress != ''
-        GROUP BY ParentServerAddress)))
+        GROUP BY ParentServerAddress) OR edges.targetName IN (SELECT
+          service_map_edges_hourly.TargetService AS TargetService
+        FROM service_map_edges_hourly
+        WHERE service_map_edges_hourly.OrgId = 'org_sql_catalog'
+          AND service_map_edges_hourly.SourceService = 'web'
+          AND service_map_edges_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+        GROUP BY TargetService))))
         GROUP BY sourceService, targetType, targetSystem, targetName
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceExternalEdgesSQL:env-scoped  [29394199]
+-- builder:service-map:serviceExternalEdgesSQL:env-scoped  [b63a0e06]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetType AS targetType,
@@ -12590,7 +12634,7 @@ SELECT
 SELECT
           service_external_edges_hourly.ServiceName AS sourceService,
           service_external_edges_hourly.TargetType AS targetType,
-          service_external_edges_hourly.TargetSystem AS targetSystem,
+          transform(TargetSystem, ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']) AS targetSystem,
           service_external_edges_hourly.TargetName AS targetName,
           sum(service_external_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_external_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -12609,9 +12653,33 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), 'messaging', (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), 'rpc', 'http') AS targetType,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), traces.SpanAttributes['messaging.system'], (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), traces.SpanAttributes['rpc.system'], '') AS targetSystem,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), if(coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '', coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']), traces.SpanAttributes['messaging.system']), (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), if(traces.SpanAttributes['rpc.service'] != '', traces.SpanAttributes['rpc.service'], traces.SpanAttributes['rpc.system']), if(traces.SpanAttributes['server.address'] != '', traces.SpanAttributes['server.address'], if(traces.SpanAttributes['http.host'] != '', traces.SpanAttributes['http.host'], traces.SpanAttributes['url.authority']))) AS targetName,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), 'messaging',
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), 'rpc',
+            'http'
+          ) AS targetType,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), SpanAttributes['messaging.system'],
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']),
+            ''
+          ) AS targetSystem,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''),
+              if(coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '', coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']), SpanAttributes['messaging.system']),
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''),
+              multiIf(
+                SpanAttributes['rpc.service'] != '', SpanAttributes['rpc.service'],
+                extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$') != '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$'),
+                transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc'])),
+            multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              SpanAttributes['http.host'] != '', SpanAttributes['http.host'],
+              extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)') != '', extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)'),
+              extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)') != '', extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)'),
+              SpanAttributes['url.authority'] != '', SpanAttributes['url.authority'],
+              SpanAttributes['peer.service'])
+          ) AS targetName,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -12626,12 +12694,25 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = ''
-          AND ((((((traces.SpanAttributes['server.address'] != '' OR traces.SpanAttributes['http.host'] != '') OR traces.SpanAttributes['url.authority'] != '') OR coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '') OR traces.SpanAttributes['messaging.system'] != '') OR traces.SpanAttributes['rpc.service'] != '') OR traces.SpanAttributes['rpc.system'] != '')
+          AND (
+               SpanAttributes['server.address'] != ''
+            OR SpanAttributes['net.peer.name'] != ''
+            OR SpanAttributes['http.host'] != ''
+            OR SpanAttributes['url.full'] != ''
+            OR SpanAttributes['http.url'] != ''
+            OR SpanAttributes['url.authority'] != ''
+            OR SpanAttributes['peer.service'] != ''
+            OR SpanAttributes['messaging.system'] != ''
+            OR SpanAttributes['rpc.service'] != ''
+            OR SpanAttributes['rpc.system.name'] != ''
+            OR SpanAttributes['rpc.system'] != ''
+            OR coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != ''
+          )
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
         GROUP BY sourceService, targetType, targetSystem, targetName
         HAVING targetName != ''
 ) AS edges
-        WHERE NOT ((edges.targetType = 'http' AND edges.targetName IN (SELECT
+        WHERE NOT ((edges.targetType = 'http' AND (edges.targetName IN (SELECT
           service_address_resolutions_hourly.ParentServerAddress AS ParentServerAddress
         FROM service_address_resolutions_hourly
         WHERE service_address_resolutions_hourly.OrgId = 'org_sql_catalog'
@@ -12640,7 +12721,15 @@ SELECT
           AND service_address_resolutions_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_address_resolutions_hourly.ParentServerAddress != ''
           AND service_address_resolutions_hourly.DeploymentEnv = 'production'
-        GROUP BY ParentServerAddress)))
+        GROUP BY ParentServerAddress) OR edges.targetName IN (SELECT
+          service_map_edges_hourly.TargetService AS TargetService
+        FROM service_map_edges_hourly
+        WHERE service_map_edges_hourly.OrgId = 'org_sql_catalog'
+          AND service_map_edges_hourly.SourceService = 'web'
+          AND service_map_edges_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_map_edges_hourly.DeploymentEnv = 'production'
+        GROUP BY TargetService))))
         GROUP BY sourceService, targetType, targetSystem, targetName
         ORDER BY callCount DESC
         LIMIT 200

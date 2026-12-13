@@ -20,6 +20,7 @@ import * as CH from "@maple-dev/effect-orm/clickhouse"
 import { compile, from, fromQuery, param, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import { Number as Num, Schema, Effect, Array as Arr } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { canonicalDbSystemSql } from "@maple/domain/tinybird/db-query-shape-sql"
 import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
 import { CHNumber } from "@maple/query-engine/ch/schema"
 import { utcHourFloor } from "@maple/query-engine/ch/query-helpers"
@@ -422,7 +423,8 @@ export function auditDbEdgeIdentityQuery(opts: { limit?: number } = {}) {
 	return from(Datasources.serviceMapDbEdgesHourly)
 		.select(($) => ({
 			serviceName: $.ServiceName,
-			dbSystem: $.DbSystem,
+			// Canonical like the map's nodes: rows sealed before the views aliased it hold an alias.
+			dbSystem: CH.rawExpr(canonicalDbSystemSql("DbSystem"), T.string),
 			dbNamespace: $.DbNamespace,
 			callCount: CH.sum($.CallCount),
 		}))

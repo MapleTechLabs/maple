@@ -9,15 +9,25 @@
 import { finiteOrZero } from "./format"
 import { utcHourFloor } from "./query-helpers"
 import {
+	canonicalDbSystem,
+	canonicalDbSystemSql,
 	DB_QUERY_KEY_LAZY_SQL,
 	DB_QUERY_KEY_SQL,
 	DB_QUERY_LABEL_SQL,
 	DB_STATEMENT_SQL,
+	DB_SYSTEM_ATTR_SQL,
 	HYPERDRIVE_DB_NAMESPACE,
 	OPAQUE_DB_NAMESPACE_RE,
 	presentableStatementSql,
 } from "@maple/domain/tinybird/db-query-shape-sql"
-import { deploymentEnvExpr, messagingDestinationExpr } from "@maple/domain/tinybird/semconv-renames"
+import {
+	canonicalRpcSystemSql,
+	EXTERNAL_TARGET_NAME_SQL,
+	EXTERNAL_TARGET_PRESENT_SQL,
+	EXTERNAL_TARGET_SYSTEM_SQL,
+	EXTERNAL_TARGET_TYPE_SQL,
+} from "@maple/domain/tinybird/external-edge-sql"
+import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { Number as Num, type DateTime, Schema, Effect } from "effect"
 import { utcAsWireString } from "./utc-bridge"
 import { compile, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
@@ -507,11 +517,23 @@ const edgeP95Expr = CH.rawExpr(
 	T.float64,
 )
 
-// Shared DSL expressions for identifying the database a Client/Producer span
+// Shared expressions for identifying the database a Client/Producer span
 // talks to, mirroring the write-side `DB_SYSTEM_ATTR_SQL` /
 // `DB_NAMESPACE_ATTR_SQL` fragments so raw-branch keys merge with the MV's.
-const dbSystemExpr = ($: { SpanAttributes: CH.ColumnRef<"SpanAttributes", StringMap> }) =>
+
+/** The system as the span spells it: for "is this a database span", never for identity. */
+const dbSystemRawExpr = ($: { SpanAttributes: CH.ColumnRef<"SpanAttributes", StringMap> }) =>
 	CH.coalesce(CH.nullIf($.SpanAttributes.get("db.system.name"), ""), $.SpanAttributes.get("db.system"))
+
+/** A raw span's canonical system: the write side's text, so both tiers key the same node. */
+const dbSystemExpr = () => CH.rawExpr(DB_SYSTEM_ATTR_SQL, T.string)
+
+/**
+ * A rollup row's canonical system. The views alias `db.system` since migration 0080, and rows
+ * sealed before it hold whatever the span sent (`postgres`, `mssql`): mapped again here, the two
+ * merge into one node instead of sitting side by side until the old rows expire.
+ */
+const storedDbSystemExpr = () => CH.rawExpr(canonicalDbSystemSql("DbSystem"), T.string)
 const dbNamespaceCoalesce = ($: { SpanAttributes: CH.ColumnRef<"SpanAttributes", StringMap> }) =>
 	CH.coalesce(
 		CH.nullIf($.SpanAttributes.get("db.namespace"), ""),
@@ -556,7 +578,7 @@ function serviceDbEdgesQueryBase(opts: {
 	const hourlyBranch = from(Datasources.serviceMapDbEdgesHourly)
 		.select(($) => ({
 			sourceService: $.ServiceName,
-			dbSystem: $.DbSystem,
+			dbSystem: storedDbSystemExpr(),
 			// Collapse pre-migration sealed rows that still carry the raw Hyperdrive
 			// hex namespace, so they merge with the recent branch's collapsed value.
 			dbNamespace: collapseHyperdriveNs($.DbNamespace),
@@ -608,7 +630,7 @@ function serviceDbEdgesQueryBase(opts: {
 	const minutelyBranch = from(Datasources.serviceMapDbEdgesMinutely)
 		.select(($) => ({
 			sourceService: $.ServiceName,
-			dbSystem: $.DbSystem,
+			dbSystem: storedDbSystemExpr(),
 			dbNamespace: $.DbNamespace,
 			bucketCallCount: CH.sum($.CallCount),
 			bucketErrorCount: CH.sum($.ErrorCount),
@@ -634,7 +656,7 @@ function serviceDbEdgesQueryBase(opts: {
 	const recentBranch = from(Datasources.traces)
 		.select(($) => ({
 			sourceService: $.ServiceName,
-			dbSystem: dbSystemExpr($),
+			dbSystem: dbSystemExpr(),
 			dbNamespace: dbNamespaceExpr($),
 			bucketCallCount: CH.count(),
 			bucketErrorCount: CH.countIf($.StatusCode.eq("Error")),
@@ -657,7 +679,7 @@ function serviceDbEdgesQueryBase(opts: {
 				? edgeCondition("Timestamp", minuteGrain).or($.Timestamp.lt(coverageStart))
 				: undefined,
 			$.SpanKind.in_("Client", "Producer"),
-			dbSystemExpr($).neq(""),
+			dbSystemRawExpr($).neq(""),
 			opts.deploymentEnv ? deploymentEnvExpr($.ResourceAttributes).eq(opts.deploymentEnv) : undefined,
 		])
 		.groupBy("sourceService", "dbSystem", "dbNamespace")
@@ -814,7 +836,8 @@ const signaturesHourlyFilters = (
 ) => [
 	$.OrgId.eq(orgIdParam),
 	...utcInteriorConditions($.Hour),
-	$.DbSystem.eq(params.dbSystem),
+	// Canonical on both sides: a sealed `postgres` row and a `postgres` filter both mean `postgresql`.
+	storedDbSystemExpr().eq(canonicalDbSystem(params.dbSystem)),
 	// `undefined` = unscoped; `''` is a real value (the legacy/unknown node).
 	// Collapse sealed hex → sentinel so a `dbNamespace: "hyperdrive"` filter also
 	// matches pre-migration rows that still carry the raw Hyperdrive config ID.
@@ -849,7 +872,7 @@ const serviceDbRawFilters = (
 	scope === "edge" ? edgeCondition("Timestamp") : undefined,
 	$.SpanKind.in_("Client", "Producer"),
 	$.ServiceName.neq(""),
-	dbSystemExpr($).eq(params.dbSystem),
+	dbSystemExpr().eq(canonicalDbSystem(params.dbSystem)),
 	// Same undefined-vs-'' semantics as `signaturesHourlyFilters`.
 	params.dbNamespace !== undefined ? dbNamespaceExpr($).eq(params.dbNamespace) : undefined,
 	params.sourceService ? $.ServiceName.eq(params.sourceService) : undefined,
@@ -1181,7 +1204,8 @@ export function serviceExternalEdgesSQL(
 		.select(($) => ({
 			sourceService: $.ServiceName,
 			targetType: $.TargetType,
-			targetSystem: $.TargetSystem,
+			// Rows sealed before migration 0080 hold a renamed rpc system under its old value.
+			targetSystem: CH.rawExpr(canonicalRpcSystemSql("TargetSystem"), T.string),
 			targetName: $.TargetName,
 			bucketCallCount: CH.sum($.CallCount),
 			bucketErrorCount: CH.sum($.ErrorCount),
@@ -1202,73 +1226,33 @@ export function serviceExternalEdgesSQL(
 		.groupBy("sourceService", "targetType", "targetSystem", "targetName")
 
 	// Recent branch: raw `traces` for the two PARTIAL hours at the ends of the
-	// window — the exact complement of the hourly interior above. Mirrors the
-	// `multiIf` precedence the MV uses (messaging > rpc > http) so both branches
+	// window — the exact complement of the hourly interior above. Type, system and
+	// name are the view's own SQL text (`external-edge-sql.ts`), so both branches
 	// produce identical row shapes for the same span.
 	const recentEdges = from(Datasources.traces)
-		.select(($) => {
-			const attr = (key: string) => $.SpanAttributes.get(key)
-			const destination = messagingDestinationExpr($.SpanAttributes)
-			const isMessaging = destination.neq("").or(attr("messaging.system").neq(""))
-			const isRpc = attr("rpc.service").neq("").or(attr("rpc.system").neq(""))
-			return {
-				sourceService: $.ServiceName,
-				targetType: CH.multiIf(
-					[
-						[isMessaging, CH.lit("messaging")],
-						[isRpc, CH.lit("rpc")],
-					],
-					CH.lit("http"),
-				),
-				targetSystem: CH.multiIf(
-					[
-						[isMessaging, attr("messaging.system")],
-						[isRpc, attr("rpc.system")],
-					],
-					CH.lit(""),
-				),
-				targetName: CH.multiIf(
-					[
-						[isMessaging, CH.if_(destination.neq(""), destination, attr("messaging.system"))],
-						[isRpc, CH.if_(attr("rpc.service").neq(""), attr("rpc.service"), attr("rpc.system"))],
-					],
-					CH.if_(
-						attr("server.address").neq(""),
-						attr("server.address"),
-						CH.if_(attr("http.host").neq(""), attr("http.host"), attr("url.authority")),
-					),
-				),
-				bucketCallCount: CH.count(),
-				bucketErrorCount: CH.countIf($.StatusCode.eq("Error")),
-				bucketDurationSumMs: CH.sum($.Duration.div(1000000)),
-				bucketMaxDurationMs: CH.max_($.Duration.div(1000000)),
-				bucketEstimatedSpanCount: CH.sum($.SampleRate),
-				bucketDurationQuantiles: CH.rawExpr(EDGE_TDIGEST_RAW_STATE_EXPR, EDGE_DURATION_STATE),
-			}
-		})
-		.where(($) => {
-			const attr = (key: string) => $.SpanAttributes.get(key)
-			return [
-				$.OrgId.eq(orgIdParam),
-				$.ServiceName.eq(opts.serviceName),
-				$.Timestamp.gte(param.dateTime("startTime")),
-				$.Timestamp.lte(param.dateTime("endTime")),
-				edgeCondition("Timestamp"),
-				CH.inList($.SpanKind, ["Client", "Producer"]),
-				dbSystemExpr($).eq(""),
-				attr("server.address")
-					.neq("")
-					.or(attr("http.host").neq(""))
-					.or(attr("url.authority").neq(""))
-					.or(messagingDestinationExpr($.SpanAttributes).neq(""))
-					.or(attr("messaging.system").neq(""))
-					.or(attr("rpc.service").neq(""))
-					.or(attr("rpc.system").neq("")),
-				opts.deploymentEnv
-					? deploymentEnvExpr($.ResourceAttributes).eq(opts.deploymentEnv)
-					: undefined,
-			]
-		})
+		.select(($) => ({
+			sourceService: $.ServiceName,
+			targetType: CH.rawExpr(EXTERNAL_TARGET_TYPE_SQL, T.string),
+			targetSystem: CH.rawExpr(EXTERNAL_TARGET_SYSTEM_SQL, T.string),
+			targetName: CH.rawExpr(EXTERNAL_TARGET_NAME_SQL, T.string),
+			bucketCallCount: CH.count(),
+			bucketErrorCount: CH.countIf($.StatusCode.eq("Error")),
+			bucketDurationSumMs: CH.sum($.Duration.div(1000000)),
+			bucketMaxDurationMs: CH.max_($.Duration.div(1000000)),
+			bucketEstimatedSpanCount: CH.sum($.SampleRate),
+			bucketDurationQuantiles: CH.rawExpr(EDGE_TDIGEST_RAW_STATE_EXPR, EDGE_DURATION_STATE),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.ServiceName.eq(opts.serviceName),
+			$.Timestamp.gte(param.dateTime("startTime")),
+			$.Timestamp.lte(param.dateTime("endTime")),
+			edgeCondition("Timestamp"),
+			CH.inList($.SpanKind, ["Client", "Producer"]),
+			dbSystemRawExpr($).eq(""),
+			CH.rawCond(EXTERNAL_TARGET_PRESENT_SQL),
+			opts.deploymentEnv ? deploymentEnvExpr($.ResourceAttributes).eq(opts.deploymentEnv) : undefined,
+		])
 		.groupBy("sourceService", "targetType", "targetSystem", "targetName")
 		// Deliberately HAVING, not WHERE: `targetName` is a computed output alias,
 		// and although it happens to be a pure function of grouped columns today,
@@ -1289,9 +1273,24 @@ export function serviceExternalEdgesSQL(
 		])
 		.groupBy("ParentServerAddress")
 
+	// Services this one has a traced edge to in the window. `peer.service` is meant to hold the
+	// callee's `service.name`, so a target with such a name is that service, already under
+	// "Services". Same loose hour bounds as the address lookup above: a presence check.
+	const tracedCallees = from(Datasources.serviceMapEdgesHourly)
+		.select(($) => ({ TargetService: $.TargetService }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.SourceService.eq(opts.serviceName),
+			$.Hour.gte(startHour),
+			$.Hour.lt(endHour),
+			opts.deploymentEnv ? $.DeploymentEnv.eq(opts.deploymentEnv) : undefined,
+		])
+		.groupBy("TargetService")
+
 	// Internal-service overlap suppression: drop HTTP rows whose `targetName`
-	// resolves to a known internal service in the same window — those already
-	// appear under "Services" via `serviceDependenciesSQL`. Messaging and RPC
+	// resolves to a known internal service in the same window, by address or by
+	// name — those already appear under "Services" via `serviceDependenciesSQL`.
+	// A matched server span is the strongest signal a call has. Messaging and RPC
 	// pass through unchanged (a queue or RPC service is never the same identity
 	// as an internal service name).
 	//
@@ -1313,7 +1312,17 @@ export function serviceExternalEdgesSQL(
 			p95DurationMs: edgeP95Expr,
 			estimatedSpanCount: CH.sum($.bucketEstimatedSpanCount),
 		}))
-		.where(($) => [CH.not($.targetType.eq("http").and(inSubquery($.targetName, internalResolutions)))])
+		.where(($) => [
+			CH.not(
+				$.targetType
+					.eq("http")
+					.and(
+						inSubquery($.targetName, internalResolutions).or(
+							inSubquery($.targetName, tracedCallees),
+						),
+					),
+			),
+		])
 		.groupBy("sourceService", "targetType", "targetSystem", "targetName")
 		.orderBy(["callCount", "desc"])
 		.limit(200)
@@ -1485,7 +1494,7 @@ export function dbQueryVolumeQuery(opts: DbQueryVolumeOpts) {
 	const sealed = from(Datasources.serviceMapDbQuerySignaturesHourly)
 		.select(($) => ({
 			bService: $.ServiceName,
-			bSystem: $.DbSystem,
+			bSystem: storedDbSystemExpr(),
 			bNamespace: collapseHyperdriveNs($.DbNamespace),
 			queryKey: $.QueryKey,
 			bLabel: CH.any_($.QueryLabel),
@@ -1500,7 +1509,7 @@ export function dbQueryVolumeQuery(opts: DbQueryVolumeOpts) {
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
 			...utcInteriorConditions($.Hour),
-			opts.dbSystem ? $.DbSystem.eq(opts.dbSystem) : undefined,
+			opts.dbSystem ? storedDbSystemExpr().eq(canonicalDbSystem(opts.dbSystem)) : undefined,
 			opts.serviceName ? $.ServiceName.eq(opts.serviceName) : undefined,
 			opts.deploymentEnv ? $.DeploymentEnv.eq(opts.deploymentEnv) : undefined,
 		])
@@ -1509,7 +1518,7 @@ export function dbQueryVolumeQuery(opts: DbQueryVolumeOpts) {
 	const recent = from(Datasources.traces)
 		.select(($) => ({
 			bService: $.ServiceName,
-			bSystem: dbSystemExpr($),
+			bSystem: dbSystemExpr(),
 			bNamespace: dbNamespaceExpr($),
 			queryKey: CH.rawExpr(DB_QUERY_KEY_SQL, T.string),
 			bLabel: CH.rawExpr(`any(substring(${DB_QUERY_LABEL_SQL}, 1, 220))`, T.string),
@@ -1528,7 +1537,7 @@ export function dbQueryVolumeQuery(opts: DbQueryVolumeOpts) {
 			edgeCondition("Timestamp"),
 			$.SpanKind.in_("Client", "Producer"),
 			$.ServiceName.neq(""),
-			opts.dbSystem ? dbSystemExpr($).eq(opts.dbSystem) : dbSystemExpr($).neq(""),
+			opts.dbSystem ? dbSystemExpr().eq(canonicalDbSystem(opts.dbSystem)) : dbSystemRawExpr($).neq(""),
 			opts.serviceName ? $.ServiceName.eq(opts.serviceName) : undefined,
 			opts.deploymentEnv ? deploymentEnvExpr($.ResourceAttributes).eq(opts.deploymentEnv) : undefined,
 		])

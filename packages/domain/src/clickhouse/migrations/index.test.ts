@@ -19,6 +19,7 @@ import { migration_0038_external_edges_legacy_db_system } from "./0038_external_
 import { migration_0045_ttl_only_drop_parts } from "./0045_ttl_only_drop_parts"
 import { migration_0068_service_usage_profiles } from "./0068_service_usage_profiles"
 import { migration_0077_retention_storage } from "./0077_retention_storage"
+import { migration_0080_dependency_edge_targets } from "./0080_dependency_edge_targets"
 import { latestSnapshotStatements } from "../../generated/clickhouse-schema"
 import { migrationFailureIsSkippable, migrations } from "./index"
 
@@ -476,16 +477,36 @@ describe("migration 0038: legacy db.system spans stay off the external edges", (
 		const [drop, create, ...rest] = migration_0038_external_edges_legacy_db_system.statements
 		expect(rest).toEqual([])
 		expect(drop).toBe("DROP VIEW IF EXISTS service_external_edges_hourly_mv")
-		expect(create).toBe(
-			Option.getOrUndefined(
-				Arr.findFirst(latestSnapshotStatements, (stmt) =>
-					Str.includes("service_external_edges_hourly_mv TO")(stmt),
-				),
-			),
-		)
+		// Frozen v38 DDL: migration 0080 recreates the view as the schema ships it today.
+		expect(create).toContain("CREATE MATERIALIZED VIEW IF NOT EXISTS service_external_edges_hourly_mv TO")
 		expect(create).toContain(
 			"AND coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system']) = ''",
 		)
+	})
+})
+
+describe("migration 0080: dependency edge targets", () => {
+	it("drops each edge view right before recreating it as the schema ships it, outside the ingest gate", () => {
+		const views = [
+			"service_map_db_edges_hourly_mv",
+			"service_map_db_edges_minutely_mv",
+			"service_map_db_query_shapes_hourly_mv",
+			"service_external_edges_hourly_mv",
+		]
+		expect(migration_0080_dependency_edge_targets.statements).toEqual(
+			Arr.flatMap(views, (view) => [
+				`DROP VIEW IF EXISTS ${view}`,
+				Option.getOrThrow(
+					Arr.findFirst(
+						latestSnapshotStatements,
+						Str.startsWith(`CREATE MATERIALIZED VIEW IF NOT EXISTS ${view} TO `),
+					),
+				),
+			]),
+		)
+		expect(migration_0080_dependency_edge_targets.requiredForIngest).toBe(false)
+		// A view is dropped before it is recreated: a failure must not be skipped.
+		expect(migrationFailureIsSkippable(migration_0080_dependency_edge_targets)).toBe(false)
 	})
 })
 
