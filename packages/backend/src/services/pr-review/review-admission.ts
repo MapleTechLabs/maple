@@ -14,7 +14,17 @@ import { encodeChatTurnTenant, prReviewSessionId, pullRequestTurnOrigin } from "
 import { UserId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviews } from "@maple/db/tables"
-import { Array as Arr, Clock, Effect, Exit, Option, Schema, String as Str, Number as Num } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Clock,
+	Effect,
+	Exit,
+	Option,
+	Schema,
+	String as Str,
+	Number as Num,
+} from "effect"
 import { ChatSessions } from "@maple/backend/platform/bindings"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
@@ -487,6 +497,21 @@ export const makeReviewAdmission = (options: {
 			const repository = yield* repositories
 				.resolveRepository(orgId, job.provider, job.externalRepoId)
 				.pipe(Effect.mapError(toPersistence))
+			// Counted with review on or off: Code review shows the reviews a repository could get.
+			if (job.action === "opened" && Option.isSome(repository)) {
+				const openedAt = yield* Clock.currentTimeMillis
+				yield* repositories
+					.recordPullRequestOpened(orgId, repository.value.id, openedAt)
+					.pipe(
+						Effect.catchCause((cause) =>
+							Cause.hasInterruptsOnly(cause)
+								? Effect.interrupt
+								: Effect.logWarning(
+										"[PrReview] could not count the opened pull request",
+									).pipe(Effect.annotateLogs({ orgId, cause: summarizeCause(cause) })),
+						),
+					)
+			}
 			if (Option.isNone(repository) || !repository.value.prReviewEnabled) {
 				yield* annotate("skipped", { "maple.pr_review.skip_reason": "disabled" })
 				return skip("disabled")

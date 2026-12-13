@@ -14,11 +14,12 @@ import {
 	VcsRepositoryId,
 } from "@maple/domain/http"
 import { Command } from "effect/ui"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { PrReviewConfigTag, PrReviewSettingsTag } from "../../../queries/code-review"
 import { IntegrationStatusTag } from "../../../queries/integrations"
+import { reviewRepositories, ReviewRepositoryIds, TrackCodeReview, trackToggled } from "../kit/Opportunity"
 import { SavePurpose, SettingsMessage as Msg } from "./def"
 
 /** `githubSetPrReviewSettings`: the settings are one row, written whole. */
@@ -73,11 +74,29 @@ export class SetCodeReviewPrReview extends Command.Service<SetCodeReviewPrReview
 						})
 						.pipe(
 							Effect.match({
-								onSuccess: () => Msg.SettledSetPrReview({ repositoryId, failure: null }),
-								onFailure: (error) =>
-									Msg.SettledSetPrReview({ repositoryId, failure: toLoadFailure(error) }),
+								onSuccess: (): LoadFailure | null => null,
+								onFailure: (error): LoadFailure | null => toLoadFailure(error),
 							}),
+							Effect.tap((failure) => trackToggled("settings", isEnabled, 1, failure)),
+							Effect.map((failure) => Msg.SettledSetPrReview({ repositoryId, failure })),
 						),
+		),
+	)
+}
+
+/** `githubSetPrReviewMany`: the opportunity card turns review on for its repositories at once. */
+export class ReviewOpportunityRepos extends Command.Service<ReviewOpportunityRepos>()(
+	"codeReview/ReviewOpportunity",
+	{ args: { repositoryIds: ReviewRepositoryIds }, success: Msg },
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleInternalApiClient,
+			(api) =>
+				({ repositoryIds }) =>
+					Effect.map(reviewRepositories(api, repositoryIds), (failure) =>
+						Msg.SettledReviewOpportunity({ failure }),
+					),
 		),
 	)
 }
@@ -147,6 +166,8 @@ export class RefreshPrReviewConfig extends Command.Service<RefreshPrReviewConfig
 export const settingsCommandLayers = [
 	SaveCodeReviewSettings.layer,
 	SetCodeReviewPrReview.layer,
+	ReviewOpportunityRepos.layer,
+	TrackCodeReview.layer,
 	SaveCodeReviewRepoConfig.layer,
 	RefreshPrReviewSettings.layer,
 	RefreshGithubStatus.layer,
