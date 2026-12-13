@@ -710,7 +710,7 @@ jobs:
                   files=(
                     tenant-isolation scoped-delete ai-evaluations local-service-map-rollup
                     checkpoint-merge-freeze local-store-traces-rekey local-query-guard
-                    local-query-guard.fuzz raw-sql-gate-reference funnel-scenarios retention-scenarios
+                    local-query-guard.fuzz raw-sql-gate-reference funnel-scenarios retention-scenarios list-services-namespace
                     person-properties users-identity user-analytics histogram-metrics
                     exponential-histogram-metrics metric-distribution-exemplars
                     release-verification profile-sample-types audit-trail-action-family
