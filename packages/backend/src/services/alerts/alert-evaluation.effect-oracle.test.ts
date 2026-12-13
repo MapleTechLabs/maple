@@ -104,6 +104,8 @@ interface Incident {
 
 interface Outcome {
 	readonly incidents: ReadonlyArray<Incident>
+	/** Minutes after whose check an open incident was held ("waiting on data"). */
+	readonly held: ReadonlyArray<number>
 	/** Trigger and resolve notifications, by the incident's position in `incidents`. */
 	readonly notifications: ReadonlyArray<{ readonly incident: number; readonly type: "trigger" | "resolve" }>
 }
@@ -146,38 +148,26 @@ interface ModelState {
 	readonly breachRun: number
 	readonly healthyRun: number
 	readonly incidents: ReadonlyArray<Incident & { readonly silent: boolean }>
+	readonly holding: boolean
+	readonly held: ReadonlyArray<number>
 }
 
-const INITIAL: ModelState = { breachRun: 0, healthyRun: 0, incidents: [] }
+const INITIAL: ModelState = { breachRun: 0, healthyRun: 0, incidents: [], holding: false, held: [] }
+
+/** No data while open holds the incident; the hold lasts until a breach or the incident resolves. */
+const withHold = (plan: Plan, o: Observation, minute: number, state: ModelState): ModelState => {
+	const last = state.incidents[state.incidents.length - 1]
+	const open = last !== undefined && last.resolved === null
+	const holding = open && (o.kind === "noData" || (state.holding && checkOf(plan, o) !== "breached"))
+	return { ...state, holding, held: holding ? [...state.held, minute] : state.held }
+}
 
 const model = (plan: Plan): Outcome => {
-	const final = Arr.reduce(plan.series, INITIAL, (state, o, minute): ModelState => {
-		const check = checkOf(plan, o)
-		if (check === "skipped") return state
-		const last = state.incidents[state.incidents.length - 1]
-		const open = last !== undefined && last.resolved === null
-		if (check === "breached") {
-			const breachRun = state.breachRun + 1
-			if (open || breachRun < plan.breachesToFire) return { ...state, breachRun, healthyRun: 0 }
-			// Every reopen is inside the day-long renotify interval of the first incident's trigger.
-			return {
-				breachRun,
-				healthyRun: 0,
-				incidents: [
-					...state.incidents,
-					{ opened: minute, resolved: null, silent: state.incidents.length > 0 },
-				],
-			}
-		}
-		const healthyRun = state.healthyRun + 1
-		if (!open || healthyRun < plan.resolveAfter) return { ...state, breachRun: 0, healthyRun }
-		return {
-			breachRun: 0,
-			healthyRun,
-			incidents: [...Arr.dropRight(state.incidents, 1), { ...last, resolved: minute }],
-		}
-	})
+	const final = Arr.reduce(plan.series, INITIAL, (state, o, minute) =>
+		withHold(plan, o, minute, step(plan, state, o, minute)),
+	)
 	return {
+		held: final.held,
 		incidents: Arr.map(final.incidents, ({ opened, resolved }) => ({ opened, resolved })),
 		notifications: Arr.flatMap(final.incidents, (incident, index) =>
 			incident.silent
@@ -189,6 +179,36 @@ const model = (plan: Plan): Outcome => {
 							: [{ incident: index, type: "resolve" as const }]),
 					],
 		),
+	}
+}
+
+/** One check's effect on the breach and healthy runs and the incidents. */
+const step = (plan: Plan, state: ModelState, o: Observation, minute: number): ModelState => {
+	const check = checkOf(plan, o)
+	if (check === "skipped") return state
+	const last = state.incidents[state.incidents.length - 1]
+	const open = last !== undefined && last.resolved === null
+	if (check === "breached") {
+		const breachRun = state.breachRun + 1
+		if (open || breachRun < plan.breachesToFire) return { ...state, breachRun, healthyRun: 0 }
+		// Every reopen is inside the day-long renotify interval of the first incident's trigger.
+		return {
+			...state,
+			breachRun,
+			healthyRun: 0,
+			incidents: [
+				...state.incidents,
+				{ opened: minute, resolved: null, silent: state.incidents.length > 0 },
+			],
+		}
+	}
+	const healthyRun = state.healthyRun + 1
+	if (!open || healthyRun < plan.resolveAfter) return { ...state, breachRun: 0, healthyRun }
+	return {
+		...state,
+		breachRun: 0,
+		healthyRun,
+		incidents: [...Arr.dropRight(state.incidents, 1), { ...last, resolved: minute }],
 	}
 }
 
@@ -303,16 +323,17 @@ const run = (plan: Plan) =>
 			}),
 		)
 		warehouse.series = plan.series
-		yield* Effect.forEach(
-			plan.series,
-			(_o, minute) =>
-				Effect.gen(function* () {
-					warehouse.minute = minute
-					yield* TestClock.setTime(tickAt(minute))
-					yield* alerts.runSchedulerTick()
-				}),
-			{ discard: true },
-		)
+		const held = yield* Effect.forEach(plan.series, (_o, minute) =>
+			Effect.gen(function* () {
+				warehouse.minute = minute
+				yield* TestClock.setTime(tickAt(minute))
+				yield* alerts.runSchedulerTick()
+				const after = yield* alerts.listIncidents(ORG, { limit: 100 })
+				return Arr.some(after.incidents, (i) => i.resolvedAt === null && i.holdReason !== null)
+					? [minute]
+					: []
+			}),
+		).pipe(Effect.map(Arr.flatten))
 		const listed = yield* alerts.listIncidents(ORG, { limit: 100 })
 		const incidents = Arr.sort(
 			listed.incidents,
@@ -325,6 +346,7 @@ const run = (plan: Plan) =>
 				() => -1,
 			)
 		const outcome: Outcome = {
+			held,
 			incidents: Arr.map(incidents, (i) => ({
 				opened: minuteOf(i.firstTriggeredAt),
 				resolved: i.resolvedAt === null ? null : minuteOf(i.resolvedAt),
@@ -391,8 +413,16 @@ Oracle.testLayer(
 					history: { ...base, series: [v(5), v(1), v(5), v(5)] },
 				},
 				{
-					name: "the value at the threshold with gt and gte",
+					name: "the value at the threshold with gt",
 					history: { ...base, breachesToFire: 1, series: [v(3), v(4)] },
+				},
+				{
+					name: "the value at the threshold with gte",
+					history: { ...base, comparator: "gte", breachesToFire: 1, series: [v(3), v(4)] },
+				},
+				{
+					name: "exactly the minimum sample count is a real check",
+					history: { ...base, breachesToFire: 1, series: [v(5, 10), v(1, 10), v(1, 10)] },
 				},
 				{
 					name: "a range rule at both bounds",
@@ -458,6 +488,11 @@ Oracle.testLayer(
 					...o,
 					incidents: Arr.map(o.incidents, (i) => ({ ...i, opened: i.opened - 1 })),
 				}),
+			},
+			{
+				name: "no data while open recorded no hold",
+				history: "no data while open holds the incident",
+				corrupt: (o) => ({ ...o, held: [] }),
 			},
 			{
 				name: "a resolve notification for a silent reopen",
