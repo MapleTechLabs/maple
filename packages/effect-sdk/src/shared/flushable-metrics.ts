@@ -28,7 +28,8 @@ type MetricsState =
  * Isolated cumulative registry. Drains only after changes, and `restore`
  * re-marks failed exports as pending. An observable metric (`Metric.registerUnsafe`)
  * reads its value at snapshot time and never updates, so while one is registered
- * every drain counts as changed.
+ * every consented drain reads it. It holds no cumulative state, so it never starts
+ * `Capturing`: only a real sample does, which keeps a revoke before one non-terminal.
  */
 export const makeMetricBuffer = (): MetricBuffer => {
 	let state: MetricsState = { _tag: "Uncaptured", disabled: false }
@@ -53,7 +54,6 @@ export const makeMetricBuffer = (): MetricBuffer => {
 		const hooks = metadata.hooks
 		if (hooks.update === constVoid && hooks.modify === constVoid) {
 			observables.add(key)
-			if (!isDisabled()) onUpdate()
 		} else observables.delete(key)
 		// oxlint-disable-next-line typescript/no-explicit-any -- Effect's metric registry holds every metric type
 		;(metadata as { hooks: Metric.Metric.Hooks<any, any> }).hooks = {
@@ -75,7 +75,12 @@ export const makeMetricBuffer = (): MetricBuffer => {
 	return {
 		layer: Layer.succeed(Metric.MetricRegistry, registry),
 		drain: () => {
-			if (state._tag !== "Capturing" && state._tag !== "Sealed") return []
+			// Before any sample the registry holds nothing cumulative, so a consented drain may read observables.
+			if (state._tag === "Uncaptured")
+				return state.disabled || observables.size === 0
+					? []
+					: [...Metric.snapshotUnsafe(snapshotContext)]
+			if (state._tag === "Revoked") return []
 			// Sealed drains once: `seal` marks it dirty when an observable needs a last read.
 			if (!state.dirty && (state._tag === "Sealed" || observables.size === 0)) return []
 			state = { _tag: state._tag, dirty: false }
@@ -92,13 +97,13 @@ export const makeMetricBuffer = (): MetricBuffer => {
 				if (value) state = { _tag: "Revoked", disabled: true }
 			} else {
 				state = { ...state, disabled: value }
-				// An observable registered before the grant starts capture once it arrives.
-				if (!value && state._tag === "Uncaptured" && observables.size > 0) onUpdate()
 			}
 		},
 		seal: () => {
-			if (state._tag === "Capturing") state = { _tag: "Sealed", dirty: state.dirty || observables.size > 0 }
-			else if (state._tag === "Uncaptured") state = { _tag: "Sealed", dirty: false }
+			if (state._tag === "Capturing")
+				state = { _tag: "Sealed", dirty: state.dirty || observables.size > 0 }
+			else if (state._tag === "Uncaptured")
+				state = { _tag: "Sealed", dirty: !state.disabled && observables.size > 0 }
 		},
 	}
 }

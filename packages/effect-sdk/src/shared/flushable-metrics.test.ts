@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Metric } from "effect"
+import { Array as Arr, Effect, Metric, String as Str } from "effect"
 import { makeMetricBuffer } from "./flushable-metrics.js"
 
 const contextOf = (buffer: ReturnType<typeof makeMetricBuffer>) =>
@@ -37,6 +37,23 @@ describe("makeMetricBuffer observable metrics", () => {
 		gaugeValues(buffer)
 		registration.remove()
 		assert.deepStrictEqual(buffer.drain(), [])
+	})
+
+	it("keeps metrics working when consent is revoked before the first sample", () => {
+		const buffer = makeMetricBuffer()
+		observe(buffer, () => 4)
+		buffer.setDisabled(true)
+		assert.deepStrictEqual(buffer.drain(), [])
+		buffer.setDisabled(false)
+		Effect.runSync(Metric.update(Metric.counter("requests"), 1).pipe(Effect.provide(buffer.layer)))
+		const drained = Arr.sortWith(buffer.drain(), (snapshot) => snapshot.id, Str.Order)
+		assert.deepStrictEqual(
+			Arr.map(drained, (snapshot) => [snapshot.id, snapshot.state]),
+			[
+				["queue.size", { value: 4 }],
+				["requests", { count: 1, incremental: false }],
+			],
+		)
 	})
 
 	it("waits for consent, then drains an observable registered before it", () => {
