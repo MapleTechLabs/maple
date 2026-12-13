@@ -11,7 +11,12 @@ import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
 import { chartEventMarkerMarks, placeMarkersInWindow } from "./event-markers"
 import { cursorTooltip } from "./plot-constants"
-import { formatMetricValue, METRIC_LABELS, type PlanetScaleMetric } from "../planetscale-metric-series"
+import {
+	formatMetricValue,
+	formatWithAbsolute,
+	METRIC_LABELS,
+	type PlanetScaleMetric,
+} from "../planetscale-metric-series"
 
 // The PlanetScale chart's definition.
 
@@ -89,8 +94,12 @@ export const buildPlanetScaleMetric = (
 		tooltip: cursorTooltip<MetricPoint>("pointer"),
 	})
 	const tooltipOf = (points: ReadonlyArray<ChartPoint<MetricPoint, ChartValue, number>>) =>
-		Option.map(Option.fromNullishOr(points[0]), ({ datum }) =>
-			ChartTooltip.Bucket({
+		Option.map(Option.fromNullishOr(points[0]), ({ datum }) => {
+			const index = Arr.findFirstIndex(spec.points, (point) => point.bucket === datum.bucket).pipe(
+				Option.getOrElse(() => -1),
+			)
+			const absolute = spec.absoluteValues === null ? null : (spec.absoluteValues[index] ?? null)
+			return ChartTooltip.Bucket({
 				heading: axis.heading(datum.bucket),
 				rows:
 					datum.value === null
@@ -100,10 +109,10 @@ export const buildPlanetScaleMetric = (
 									label: METRIC_LABELS[spec.metric],
 									color,
 									dashed: false,
-									value: formatMetricValue(datum.value, spec.metric),
+									value: formatWithAbsolute(datum.value, absolute, spec.metric),
 								},
 							],
-			}),
-		)
+			})
+		})
 	return { definition, focusKeyOf: (point) => point.datum.bucket, tooltipOf }
 }

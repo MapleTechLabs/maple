@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto"
  * from there, capped at {@link MAX_BACKFILL_MS}, to {@link LAG_MS} before now, and moves only once
  * the window is ingested. The org row (`databaseId` "") is the tick lease and the failure summary.
  */
-import { IntegrationsPersistenceError, UserId } from "@maple/domain/http"
+import { IntegrationsPersistenceError, IntegrationsUpstreamError, UserId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	PlanetscaleConnections,
@@ -33,6 +33,8 @@ import {
 	Schema,
 	String as Str,
 	Array as Arr,
+	Record as Rec,
+	Result,
 } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -50,9 +52,13 @@ import { branchPassesFilters, parseBranchFilters } from "./PlanetScaleDiscoveryS
 import { decodeConsumed, runPlanetScale, type SdkError } from "./planetscale/api"
 import {
 	ApiMetricSeries,
+	BASE_METRICS_BY_KIND,
 	apiMetricRows,
 	apiMetricsFor,
+	clusterMetricRows,
+	parseCpuCores,
 	type ApiMetricBranch,
+	type ClusterSku,
 } from "./planetscale/api-metrics"
 import { makePlanetScalePollState, PLANETSCALE_METRICS_DATASET } from "./planetscale/poll-state"
 
@@ -169,17 +175,72 @@ export class PlanetScaleMetricsService extends Context.Service<
 						row.branchesJson ?? [],
 						(branch) => branch.ready && branchPassesFilters(branch.name, filters),
 					),
-					(branch): ApiMetricBranch => ({
-						organization: connection.psOrganization,
-						database: row.name,
-						kind: row.kind,
-						branch: branch.name,
-						branchId: branch.id,
-						serviceName,
-					}),
+					(branch): ApiMetricBranch => {
+						const cluster =
+							branch.clusterName != null ? { clusterName: branch.clusterName } : null
+						return {
+							organization: connection.psOrganization,
+							database: row.name,
+							kind: row.kind,
+							branch: branch.name,
+							branchId: branch.id,
+							serviceName,
+							...(cluster !== null ? cluster : null),
+						}
+					},
 				),
 			)
 		})
+
+		/**
+		 * The org's cluster SKUs by name, resolved to vCPU/RAM from PlanetScale's own SKU table
+		 * (the sizes are not a closed enum, so they are discovered, never hard-coded). One call
+		 * per engine present in the branch list, per tick.
+		 */
+		const clusterSkusOf = (
+			connection: PlanetScaleConnectionRow,
+			branches: ReadonlyArray<ApiMetricBranch>,
+		) =>
+			Effect.gen(function* () {
+				const kinds = [...new Set(Arr.map(branches, (branch) => branch.kind))]
+				const entries = yield* Effect.forEach(
+					kinds,
+					(kind) =>
+						callApi(
+							connection,
+							`listing ${kind} cluster sizes of ${connection.psOrganization}`,
+							PlanetScale.listClusterSizeSkus({
+								organization: connection.psOrganization,
+								engine: kind,
+							}),
+						).pipe(
+							Effect.map((items) =>
+								Arr.filterMap(
+									items as ReadonlyArray<{ name: string; cpu: string; ram: number }>,
+									(sku) => {
+										const cpuCores = parseCpuCores(sku.cpu)
+										const ramBytes =
+											Number.isFinite(sku.ram) && sku.ram > 0 ? sku.ram : null
+										if (cpuCores === null && ramBytes === null) return Result.failVoid
+										return Result.succeed([
+											sku.name,
+											{ name: sku.name, cpuCores, ramBytes },
+										] as const)
+									},
+								),
+							),
+							Effect.catchIf(
+								() => true,
+								() =>
+									Effect.annotateCurrentSpan("maple.planetscale.sku_fetch", "failed").pipe(
+										Effect.as([] as ReadonlyArray<readonly [string, ClusterSku]>),
+									),
+							),
+						),
+					{ concurrency: 2 },
+				)
+				return Rec.fromEntries(Arr.flatMap(entries, (entry) => [...entry]))
+			})
 
 		/** Each branch's watermark: the start of the first minute it has not ingested yet. */
 		const branchWatermarks = Effect.fnUntraced(function* (connection: PlanetScaleConnectionRow) {
@@ -241,6 +302,7 @@ export class PlanetScaleMetricsService extends Context.Service<
 			watermarkAt: number | null,
 			pausedUntil: number | null,
 			ingestKey: string,
+			skus: Readonly<Record<string, ClusterSku>>,
 		) {
 			yield* Effect.annotateCurrentSpan({
 				"maple.planetscale.database": branch.database,
@@ -253,28 +315,70 @@ export class PlanetScaleMetricsService extends Context.Service<
 			const firstStartMs = Math.max(endMs - FIRST_WINDOW_MS, pausedUntil ?? 0)
 			const startMs = Math.max(watermarkAt ?? firstStartMs, endMs - MAX_BACKFILL_MS)
 			if (startMs > endMs) return 0
-			const response = yield* callApi(
-				connection,
-				`reading metrics of ${branch.organization}/${branch.database}/${branch.branch}`,
-				PlanetScale.getBranchMetrics({
-					organization: branch.organization,
-					database: branch.database,
-					branch: branch.branch,
-					// Repeated `metrics=` parameters keep only the last; one comma list keeps them all.
-					metrics: [Arr.join(apiMetricsFor(branch.kind), ",")],
-					from: DateTime.formatIso(DateTime.makeUnsafe(startMs)),
-					to: DateTime.formatIso(DateTime.makeUnsafe(endMs)),
-				}),
+			const readMetrics = (metrics: ReadonlyArray<string>) =>
+				callApi(
+					connection,
+					`reading metrics of ${branch.organization}/${branch.database}/${branch.branch}`,
+					PlanetScale.getBranchMetrics({
+						organization: branch.organization,
+						database: branch.database,
+						branch: branch.branch,
+						// Repeated `metrics=` parameters keep only the last; one comma list keeps them all.
+						metrics: [Arr.join(metrics, ",")],
+						from: DateTime.formatIso(DateTime.makeUnsafe(startMs)),
+						to: DateTime.formatIso(DateTime.makeUnsafe(endMs)),
+					}),
+				)
+			// The full list travels as one request, so a name PlanetScale does not know would
+			// fail the whole branch poll every tick and stall its watermark past the backfill.
+			// On an explicit bad-parameter rejection, fall back once to the long-served base
+			// list; authorization, rate-limit and transient failures keep their usual path.
+			// The rejection is logged first so a degraded branch (base metrics only) leaves a
+			// trace instead of looking healthy with empty workload charts.
+			const response = yield* readMetrics(apiMetricsFor(branch.kind)).pipe(
+				Effect.tapError((error) =>
+					Schema.is(IntegrationsUpstreamError)(error) && error.status === 400
+						? Effect.logWarning(
+								"PlanetScale metrics API rejected the full metric list; polling the base list only",
+							).pipe(
+								Effect.annotateLogs({
+									"maple.planetscale.database": branch.database,
+									"maple.planetscale.branch": branch.branch,
+									"maple.planetscale.message": error.message,
+								}),
+							)
+						: Effect.void,
+				),
+				Effect.catchIf(
+					(error): error is IntegrationsUpstreamError =>
+						Schema.is(IntegrationsUpstreamError)(error) && error.status === 400,
+					() =>
+						readMetrics(
+							BASE_METRICS_BY_KIND[branch.kind === "postgresql" ? "postgresql" : "mysql"],
+						).pipe(
+							Effect.tapError(() =>
+								Effect.logWarning(
+									"PlanetScale metrics API rejected even the base metric list",
+								).pipe(
+									Effect.annotateLogs({
+										"maple.planetscale.database": branch.database,
+										"maple.planetscale.branch": branch.branch,
+									}),
+								),
+							),
+						),
+				),
 			)
 			const series = yield* decodeConsumed(
 				ApiMetricSeries,
 				`metrics of ${branch.database}/${branch.branch}`,
 			)(response)
 			const nextStartMs = endMs + MINUTE_MS
-			const rows = apiMetricRows(branch, series, {
-				fromSeconds: startMs / 1000,
-				untilSeconds: nextStartMs / 1000,
-			})
+			const window = { fromSeconds: startMs / 1000, untilSeconds: nextStartMs / 1000 }
+			const rows = [
+				...apiMetricRows(branch, series, window),
+				...clusterMetricRows(branch, window, skus[branch.clusterName ?? ""] ?? null),
+			]
 			if (rows.length > 0) {
 				yield* ingest.send({
 					signal: "metrics",
@@ -398,6 +502,10 @@ export class PlanetScaleMetricsService extends Context.Service<
 			}
 			const watermarks = yield* branchWatermarks(connection)
 			const ingestKey = (yield* ingestKeys.getOrCreate(connection.orgId, SYSTEM_USER_ID)).publicKey
+			// Resolve the branches' cluster SKUs to vCPU/RAM so the utilization percentages carry
+			// an honest absolute. The grant may lack `read_organization`; a failed fetch just
+			// keeps the charts percent-only (span-annotated, no per-tick log spam).
+			const skus = yield* clusterSkusOf(connection, branches)
 
 			const results = yield* Effect.forEach(
 				branches,
@@ -412,6 +520,7 @@ export class PlanetScaleMetricsService extends Context.Service<
 							watermarks.get(branch.branchId) ?? null,
 							watermarks.get("") ?? null,
 							ingestKey,
+							skus,
 						)
 						// Billing or a refused key: the org's state, recorded on the branch but not a fault.
 						if (rows instanceof IngestRefused) {

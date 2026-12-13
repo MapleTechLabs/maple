@@ -8,11 +8,12 @@ import type { Html } from "effect/ui/html"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { ChartLoading } from "@maple/views/kit/ChartState"
-import { InfraMetricChart, infraMetricSpec } from "@maple/views/kit/charts/InfraMetricChart"
+import { InfraMetricChart, infraMetricModel } from "@maple/views/kit/charts/InfraMetricChart"
 import { gridClass } from "@maple/views/kit/grid.helpers"
 import { Array as Arr } from "effect"
 import { type MetricChart, metricChartRows } from "../pages/infra-integrations/model/kit/metric-charts"
 import { ChartCard } from "./ChartCard"
+import { SeriesLegend } from "./SeriesLegend"
 
 export type { MetricChart } from "../pages/infra-integrations/model/kit/metric-charts"
 
@@ -44,24 +45,37 @@ export const MetricChartCards = <Row extends { readonly bucket: string }, M>(
 ) => {
 	const xDomain = Arr.map(options.buckets, (row) => row.bucket)
 	return h.div.class(GRID).children(
-		...Arr.map(options.charts, (chart, index) =>
-			ChartCard(h, { title: chart.id }, [
+		...Arr.map(options.charts, (chart, index) => {
+			const { spec, info } = infraMetricModel({
+				rows: metricChartRows(chart, options.buckets),
+				unit: chart.unit,
+				xDomain,
+				theme: options.theme,
+				timeZone: options.timeZone,
+				gradientPrefix: `${options.idPrefix}-${index}`,
+			})
+			// A lone series is named by the card title; two or more need their swatches.
+			const legend =
+				chart.series.length > 1
+					? SeriesLegend(h, {
+							swatch: "line",
+							items: Arr.map(chart.series, ([label]) => ({
+								key: label,
+								label,
+								color: info.colors.get(label),
+							})),
+						})
+					: undefined
+			return ChartCard(h, { title: chart.id, legend }, [
 				InfraMetricChart(h, {
 					model: options.models[chart.id] ?? options.initChart,
 					onMessage: (message) => options.onChart(chart.id, message),
 					chartId: `${options.idPrefix}-${index}`,
-					spec: infraMetricSpec({
-						rows: metricChartRows(chart, options.buckets),
-						unit: chart.unit,
-						xDomain,
-						theme: options.theme,
-						timeZone: options.timeZone,
-						gradientPrefix: `${options.idPrefix}-${index}`,
-					}),
+					spec,
 					linkedChartId: options.linkedChartId,
 					isWaiting: options.isWaiting,
 				}),
-			]).key(chart.id),
-		),
+			]).key(chart.id)
+		}),
 	)
 }

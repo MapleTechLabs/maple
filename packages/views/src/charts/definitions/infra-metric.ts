@@ -60,6 +60,7 @@ const UNITS: ReadonlyArray<ChartUnit> = [
 	"load",
 	"bytes_per_second",
 	"bytes",
+	"storage_bytes",
 	"milliseconds",
 	"rate",
 	"count",

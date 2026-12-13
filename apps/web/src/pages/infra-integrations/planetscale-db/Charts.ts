@@ -4,12 +4,17 @@
 import type { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
+import { Option } from "effect"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ChartEventMarker } from "@maple/views/charts/event-marker-spec"
+import type { ChartSpec } from "@maple/views/charts/chart-spec"
 import { CHART_EMPTY_MESSAGE } from "@maple/views/charts/infra-metric-chart"
+import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
+import { Typography } from "@maple/views/kit/Typography"
 import { METRIC_LABELS, type PlanetScaleMetric } from "@maple/views/charts/planetscale-metric-series"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { formatCpuCores, formatStorageBytes } from "@maple/ui/lib/format"
 import { ChartLoading } from "@maple/views/kit/ChartState"
 import { PlotBoxChart } from "@maple/views/kit/charts/PlotBoxChart"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -36,6 +41,8 @@ export const CHART_TOKENS = [
 	"--severity-warn",
 	"--severity-error",
 	...Rec.values(METRIC_COLORS),
+	// The usage section's infra charts (./Usage) resolve their series colours from these.
+	...INFRA_CHART_TOKENS,
 ]
 
 const LEAD: PlanetScaleMetric = "storageUsedPercent"
@@ -115,6 +122,38 @@ const MetricCard = <M>(
 ) => {
 	const points = Arr.map(buckets, (row) => ({ bucket: row.bucket, value: row[metric] }))
 	const hasValues = Arr.some(points, (point) => point.value !== null)
+	// The absolute figure that rides beside the percent in the tooltip. PlanetScale serves
+	// no CPU-cores metric, so CPU stays percent-only; memory's bytes are its RSS, storage's
+	// are the used bytes. On multi-branch databases the percent is the worst branch while
+	// the bytes are summed over branches - exact for the single-branch databases here.
+	const absoluteValues =
+		metric === "storageUsedPercent"
+			? Arr.map(buckets, (row) => row.storageUsedBytes)
+			: metric === "memMaxPercent"
+				? Arr.map(buckets, (row) => row.memRssBytes)
+				: metric === "cpuMaxPercent"
+					? Arr.map(buckets, (row) => row.clusterCpuCores)
+					: null
+	const gaugeSpec: Extract<ChartSpec, { readonly _tag: "PlanetScaleMetric" }> = {
+		_tag: "PlanetScaleMetric",
+		metric,
+		points,
+		absoluteValues: absoluteValues ?? null,
+		colors: {
+			[metric]: resolveColor(theme, METRIC_COLORS[metric]),
+			border: resolveColor(theme, "--border"),
+			background: resolveColor(theme, "--background"),
+		},
+		markers: options.markers,
+		markerColors: {
+			neutral: resolveColor(theme, "--muted-foreground"),
+			warn: resolveColor(theme, "--severity-warn"),
+			crit: resolveColor(theme, "--severity-error"),
+			label: resolveColor(theme, "--muted-foreground"),
+		},
+		timeZone: options.timeZone,
+	}
+
 	return ChartCard(
 		h,
 		{
@@ -134,24 +173,7 @@ const MetricCard = <M>(
 						chartId: `planetscale-${metric}`,
 						ariaLabel: METRIC_LABELS[metric],
 						height: CHART_HEIGHT,
-						spec: {
-							_tag: "PlanetScaleMetric",
-							metric,
-							points,
-							colors: {
-								[metric]: resolveColor(theme, METRIC_COLORS[metric]),
-								border: resolveColor(theme, "--border"),
-								background: resolveColor(theme, "--background"),
-							},
-							markers: options.markers,
-							markerColors: {
-								neutral: resolveColor(theme, "--muted-foreground"),
-								warn: resolveColor(theme, "--severity-warn"),
-								crit: resolveColor(theme, "--severity-error"),
-								label: resolveColor(theme, "--muted-foreground"),
-							},
-							timeZone: options.timeZone,
-						},
+						spec: gaugeSpec,
 					})
 				: ChartCardMessage(h, options.emptyMessage ?? CHART_EMPTY_MESSAGE),
 		],
@@ -169,18 +191,39 @@ const LoadingCharts = <M>(h: Html.H<M>) =>
 		Arr.map([LEAD, ...GRID], (metric) => LoadingCard(h, metric)),
 	)
 
+/** The instance line: which SKU the branch runs, so the percentages have a denominator. */
+const instanceLine = <M>(h: Html.H<M>, buckets: ReadonlyArray<TimeseriesRow>) => {
+	const latest = Arr.findLast(buckets, (row) => row.clusterSamples > 0)
+	if (Option.isNone(latest) || latest.value.clusterName === null) return []
+	const parts = [latest.value.clusterName]
+	if (latest.value.clusterCpuCores !== null) {
+		parts.push(`${formatCpuCores(latest.value.clusterCpuCores)} vCPU`)
+	}
+	if (latest.value.clusterRamBytes !== null) {
+		parts.push(`${formatStorageBytes(latest.value.clusterRamBytes)} RAM`)
+	}
+	return [
+		Typography(h, { size: "2xs", tone: "faint", mono: true }).children(
+			`Instance ${Arr.join(parts, " · ")}`,
+		),
+	]
+}
+
 /** The chart section: skeletons until the series and the chart runtime are in, then the five cards. */
 export const ChartsSection = <M>(h: Html.H<M>, options: ChartsOptions<M>) => {
 	const theme = options.theme
-	const cards = (buckets: ReadonlyArray<TimeseriesRow>, isWaiting: boolean) =>
-		theme === null
-			? LoadingCharts(h)
-			: ChartGrid(
-					h,
-					Arr.map([LEAD, ...GRID], (metric) =>
-						MetricCard(h, options, metric, buckets, theme, isWaiting),
-					),
-				)
+	const cards = (buckets: ReadonlyArray<TimeseriesRow>, isWaiting: boolean) => {
+		if (theme === null) return LoadingCharts(h)
+		return [
+			...instanceLine(h, buckets),
+			ChartGrid(
+				h,
+				Arr.map([LEAD, ...GRID], (metric) =>
+					MetricCard(h, options, metric, buckets, theme, isWaiting),
+				),
+			),
+		]
+	}
 	const failed = (failure: LoadFailure) =>
 		ErrorState(h, { failure, title: "Couldn't load database metrics", onRetry: options.onRetry })
 	// A failed refetch shows the failure, as the Foldkit page did (no stale charts).

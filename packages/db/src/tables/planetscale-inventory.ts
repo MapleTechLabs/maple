@@ -53,6 +53,8 @@ export const PlanetScaleBranchInfo = Schema.Struct({
 	name: Schema.String,
 	production: Schema.Boolean,
 	ready: Schema.Boolean,
+	/** The SKU naming the branch's cluster size ("PS-40"), when the API reported it. */
+	clusterName: Schema.optionalKey(Schema.String),
 })
 export type PlanetScaleBranchInfo = typeof PlanetScaleBranchInfo.Type
 
