@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import type { StatusPageComponentStatus, StatusPageIncidentImpact } from "@maple/primitives"
 import {
 	classifyDay,
@@ -96,7 +95,7 @@ export const windowCount = (
 					Num.ReducerMax.combine(
 						count,
 						Num.increment(
-							floor(
+							Math.floor(
 								Num.divideUnsafe(
 									Num.subtract(Num.decrement(component.days.length), oldest),
 									STATUS_PAGE_WINDOW_DAYS,
@@ -118,7 +117,7 @@ export const monthCells = (year: number, month: number): ReadonlyArray<number> =
 		7,
 	)
 	const length = DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(year, month, 0))).getUTCDate()
-	const cells = Num.multiply(ceil(Num.divideUnsafe(Num.sum(lead, length), 7)), 7)
+	const cells = Num.multiply(Math.ceil(Num.divideUnsafe(Num.sum(lead, length), 7)), 7)
 	return Array.from({ length: cells }, (_, index) => {
 		const date = Num.increment(Num.subtract(index, lead))
 		return date >= 1 && date <= length ? date : 0
@@ -129,7 +128,7 @@ export const monthCells = (year: number, month: number): ReadonlyArray<number> =
 export const monthBefore = (day: string, back: number): string => {
 	const [year, month = 1] = Arr.map(Str.split("-")(day), Number)
 	const index = Num.subtract(Num.sum(Num.multiply(year, 12), Num.decrement(month)), back)
-	return `${floor(Num.divideUnsafe(index, 12))}-${Str.padStart(2, "0")(String(Num.increment(Num.remainder(index, 12))))}`
+	return `${Math.floor(Num.divideUnsafe(index, 12))}-${Str.padStart(2, "0")(String(Num.increment(Num.remainder(index, 12))))}`
 }
 
 /** Months the calendar pages through: back to the one holding the oldest day of history. */
@@ -227,13 +226,13 @@ export const calendarDays = (
 	nowMs: number,
 ): ReadonlyMap<string, CalendarDay> => {
 	// Days as integers while counting, strings only once per distinct day: this runs on every render.
-	const todayN = floor(Num.divideUnsafe(nowMs, DAY_MS))
+	const todayN = Math.floor(Num.divideUnsafe(nowMs, DAY_MS))
 	const oldestN = Num.subtract(Num.increment(todayN), STATUS_PAGE_HISTORY_DAYS)
 	const byDay = new Map<number, { tone: CalendarTone; entries: Array<number> }>()
 	Arr.forEach(entries, (entry, index) => {
-		const firstN = Num.ReducerMax.combine(floor(Num.divideUnsafe(entry.startedAt, DAY_MS)), oldestN)
+		const firstN = Num.ReducerMax.combine(Math.floor(Num.divideUnsafe(entry.startedAt, DAY_MS)), oldestN)
 		const endN = Num.ReducerMin.combine(
-			floor(Num.divideUnsafe(Num.ReducerMin.combine(entry.resolvedAt ?? nowMs, nowMs), DAY_MS)),
+			Math.floor(Num.divideUnsafe(Num.ReducerMin.combine(entry.resolvedAt ?? nowMs, nowMs), DAY_MS)),
 			todayN,
 		)
 		Arr.forEach(

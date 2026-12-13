@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -28,7 +27,7 @@ const decodeOverview = decodeJsonEachRow(
 )
 
 const nowMs = DateTime.nowUnsafe().epochMilliseconds
-const currentHourMs = floor(nowMs / HOUR_MS) * HOUR_MS
+const currentHourMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
 // Inside a full hour of the window, so the rollup tiers answer for it.
 const interiorMs = currentHourMs - 3 * HOUR_MS + 10 * 60_000
 // In the trailing partial hour, so the raw tier answers for it, even in an hour's first minute.

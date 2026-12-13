@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { parseWarehouseDateTime } from "@maple/query-client"
 import { Number as Num, Array as Arr, Order } from "effect"
 import type { Tone } from "@maple/ui/lib/tone"
@@ -33,7 +32,7 @@ const sum = (values: ReadonlyArray<number>) => Arr.reduce(values, 0, (acc, value
 
 const median = (values: ReadonlyArray<number>): number | null => {
 	const sorted = Arr.sort(values, Order.Number)
-	const middle = floor(Num.divideUnsafe(sorted.length, 2))
+	const middle = Math.floor(Num.divideUnsafe(sorted.length, 2))
 	if (sorted.length === 0) return null
 	return Num.remainder(sorted.length, 2) === 1
 		? (sorted[middle] ?? null)

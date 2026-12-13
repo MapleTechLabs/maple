@@ -1,4 +1,3 @@
-import { ceil, hypot, log10 } from "@maple/math"
 import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import { connectedIds } from "../three/spatial-layout"
 import type { Node3D, Topology3D } from "../three/types"
@@ -116,7 +115,7 @@ export const keyedTarget = (derived: Derived, current: Cell | null, direction: P
 	if (from !== undefined) return stepTarget(places, from, direction)
 	const off = (cell: Cell): number => {
 		const [x, z] = cellToPoint(cell)
-		return hypot(Num.subtract(x, centre[0]), Num.subtract(z, centre[1]))
+		return Math.hypot(Num.subtract(x, centre[0]), Num.subtract(z, centre[1]))
 	}
 	return Arr.reduce(places, null as Cell | null, (near, cell) =>
 		near === null || off(cell) < Num.subtract(off(near), 1e-9) ? cell : near,
@@ -131,8 +130,8 @@ const extentOf = (cells: ReadonlyArray<Cell>): { readonly centre: Point; readonl
 	if (first === undefined) return { centre: [0, 0], radius: NEIGHBOUR_DISTANCE }
 	const far = (from: Point) =>
 		Arr.reduce(points, from, (best, point) =>
-			hypot(Num.subtract(point[0], from[0]), Num.subtract(point[1], from[1])) >
-			hypot(Num.subtract(best[0], from[0]), Num.subtract(best[1], from[1]))
+			Math.hypot(Num.subtract(point[0], from[0]), Num.subtract(point[1], from[1])) >
+			Math.hypot(Num.subtract(best[0], from[0]), Num.subtract(best[1], from[1]))
 				? point
 				: best,
 		)
@@ -145,13 +144,13 @@ const extentOf = (cells: ReadonlyArray<Cell>): { readonly centre: Point; readonl
 		]
 	})
 	const furthest = far(centre)
-	const reach = hypot(Num.subtract(furthest[0], centre[0]), Num.subtract(furthest[1], centre[1]))
+	const reach = Math.hypot(Num.subtract(furthest[0], centre[0]), Num.subtract(furthest[1], centre[1]))
 	// Quarter-tile steps, so the camera refits when the board grows, not on every tile.
 	const step = Num.divideUnsafe(NEIGHBOUR_DISTANCE, 4)
 	return {
 		centre,
 		radius: Num.multiply(
-			ceil(
+			Math.ceil(
 				Num.divideUnsafe(
 					Num.sum(
 						Num.sum(reach, Num.multiply(HEX_SIZE, 1.1)),
@@ -171,7 +170,7 @@ export const derive = (input: SceneInput, previous: Derived | null): Derived => 
 	const nodes = sameTopology
 		? previous.nodes
 		: new Map(Arr.map(input.topology.nodes, (node) => [node.id, node] as const))
-	const logs = Arr.map(input.topology.nodes, (node) => log10(Num.sum(1, node.throughput)))
+	const logs = Arr.map(input.topology.nodes, (node) => Math.log10(Num.sum(1, node.throughput)))
 	const low = Num.ReducerMin.combineAll(logs)
 	const high = Num.ReducerMax.combineAll(logs)
 	const sizes = sameTopology

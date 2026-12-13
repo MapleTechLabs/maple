@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import {
 	AlertRulePreviewResponse,
 	UNGROUPED_GROUP_KEY,
@@ -68,7 +67,7 @@ function thresholdProximity(
 	series: AlertRulePreviewSeries,
 	preview: AlertRulePreviewResponse,
 ): { breaches: number; gap: number } {
-	const scale = Num.ReducerMax.combine(abs(preview.threshold), Number.EPSILON)
+	const scale = Num.ReducerMax.combine(Math.abs(preview.threshold), Number.EPSILON)
 	const bounds = [preview.threshold, ...(preview.thresholdUpper === null ? [] : [preview.thresholdUpper])]
 	const values = Arr.flatMap(series.points, (point) => (point.value === null ? [] : [point.value]))
 	return {
@@ -76,7 +75,7 @@ function thresholdProximity(
 		gap: Num.ReducerMin.combineAll([
 			Number.POSITIVE_INFINITY,
 			...Arr.flatMap(values, (value) =>
-				Arr.map(bounds, (bound) => Num.divideUnsafe(abs(Num.subtract(value, bound)), scale)),
+				Arr.map(bounds, (bound) => Num.divideUnsafe(Math.abs(Num.subtract(value, bound)), scale)),
 			),
 		]),
 	}

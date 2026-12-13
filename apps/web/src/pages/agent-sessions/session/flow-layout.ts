@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { AiSessionSpan } from "@maple/domain/http"
 import {
 	type AiSpanCategory,
@@ -196,7 +195,7 @@ const layoutLane = (turn: SessionTurn, laneTop: number, options: LaneOptions): F
 		columns,
 		[],
 		(heights, column, index) => {
-			const row = floor(Num.divideUnsafe(index, MAX_COLUMNS))
+			const row = Math.floor(Num.divideUnsafe(index, MAX_COLUMNS))
 			const height = Num.subtract(
 				Num.multiply(column.length, Num.sum(NODE_HEIGHT, STACK_GAP)),
 				STACK_GAP,
@@ -233,7 +232,7 @@ const layoutLane = (turn: SessionTurn, laneTop: number, options: LaneOptions): F
 					Num.multiply(Num.remainder(columnIndex, MAX_COLUMNS), Num.sum(NODE_WIDTH, COLUMN_GAP)),
 				),
 				y: Num.sum(
-					rowTops[floor(Num.divideUnsafe(columnIndex, MAX_COLUMNS))] ?? laneTop,
+					rowTops[Math.floor(Num.divideUnsafe(columnIndex, MAX_COLUMNS))] ?? laneTop,
 					Num.multiply(stackIndex, Num.sum(NODE_HEIGHT, STACK_GAP)),
 				),
 			}
@@ -248,8 +247,8 @@ const layoutLane = (turn: SessionTurn, laneTop: number, options: LaneOptions): F
 		const to = placed.get(first.spanId)
 		if (from === undefined || to === undefined || to.column <= from.column) return []
 		if (
-			floor(Num.divideUnsafe(from.column, MAX_COLUMNS)) !==
-			floor(Num.divideUnsafe(to.column, MAX_COLUMNS))
+			Math.floor(Num.divideUnsafe(from.column, MAX_COLUMNS)) !==
+			Math.floor(Num.divideUnsafe(to.column, MAX_COLUMNS))
 		)
 			return []
 		return [[from.node, to.node]]

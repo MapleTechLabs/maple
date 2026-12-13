@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { createSign, generateKeyPairSync } from "node:crypto"
 import { DateTime, ConfigProvider, Context, Layer } from "effect"
@@ -36,7 +35,7 @@ const base64UrlJson = (value: unknown) => Buffer.from(JSON.stringify(value)).toS
  * Clerk's state for a user who still has to choose an organization.
  */
 const sessionWithoutOrganization = ({ privateKey = clerkKeys.privateKey, pending = false } = {}) => {
-	const now = floor(DateTime.nowUnsafe().epochMilliseconds / 1000)
+	const now = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000)
 	// `cat` is Clerk's session-token class; @clerk/backend 3.28+ rejects a session token without it.
 	const data = `${base64UrlJson({ alg: "RS256", typ: "JWT", kid: "ins_test", cat: "cl_B7d4PD111AAA" })}.${base64UrlJson(
 		{

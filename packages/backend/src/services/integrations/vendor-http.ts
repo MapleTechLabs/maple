@@ -3,7 +3,6 @@
  * transient retries, `retry-after` on a 429, no redirects, paging, and a Client span that records
  * only the URL path. Each client maps {@link VendorHttpError} to its own errors through `toError`.
  */
-import { ceil } from "@maple/math"
 import {
 	Number as Num,
 	Clock,
@@ -285,7 +284,7 @@ export const make = <E>(options: VendorHttpOptions<E>): VendorHttpClient<E> => {
 	const resetOf = (header: string | undefined, nowMs: number) =>
 		options.rateLimitResetFormat === "epoch-seconds"
 			? Option.map(parseDeltaSeconds(header), (epoch) =>
-					Num.ReducerMax.combine(0, ceil(Num.subtract(epoch, Num.divideUnsafe(nowMs, 1000)))),
+					Num.ReducerMax.combine(0, Math.ceil(Num.subtract(epoch, Num.divideUnsafe(nowMs, 1000)))),
 				)
 			: parseDeltaSeconds(header)
 

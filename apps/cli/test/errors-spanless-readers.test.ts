@@ -3,7 +3,6 @@
 // written straight into `error_events`, the shape a later view will produce, and each read is
 // decoded by its own compiled row schema, so this proves rows and decoding, not SQL text.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -20,7 +19,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_errors_spanless"
 /** Recent, so the 90-day TTL keeps every seed. */
-const AT_MS = floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 - 3_600_000
+const AT_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 - 3_600_000
 const TRACE = "0af7651916cd43dd8448eb211c80319c"
 const SPAN = "b7ad6b7169203331"
 const LOG_TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"

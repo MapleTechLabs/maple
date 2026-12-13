@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import {
 	Number as Num,
@@ -81,7 +80,7 @@ const eventsIn = (traffic: Traffic, minutes: number) => {
 }
 
 /** A tick time at which the budget is read: the alert source reads it every fifth minute. */
-const BUDGET_TICK_MS = ceil(DEFAULT_CLOCK_EPOCH_MS / 300_000) * 300_000
+const BUDGET_TICK_MS = Math.ceil(DEFAULT_CLOCK_EPOCH_MS / 300_000) * 300_000
 
 /** The two `'YYYY-MM-DD hh:mm:ss'` bounds of a compiled liveness probe, as a length in minutes. */
 const probeMinutes = (sql: string, nowMs: number) => {

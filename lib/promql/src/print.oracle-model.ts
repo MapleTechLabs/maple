@@ -1,7 +1,6 @@
 // The model for `print.oracle.test.ts`. It states PromQL's grouping and spelling rules from the
 // Prometheus docs and imports no runtime code from production.
 import * as Num from "effect/Number"
-import { abs, floor, sign as mathSign, trunc } from "@maple/math"
 import type { BinaryOp, Expr } from "./ast"
 
 /**
@@ -117,8 +116,8 @@ export const withoutParens = (e: Expr): Expr => {
 
 /** Go's math.Round: halves away from zero; the int64 it feeds has no -0. */
 export const goRound = (x: number): number => {
-	const whole = trunc(x)
-	return Num.sum(abs(Num.subtract(x, whole)) >= 0.5 ? Num.sum(whole, mathSign(x)) : whole, 0)
+	const whole = Math.trunc(x)
+	return Num.sum(Math.abs(Num.subtract(x, whole)) >= 0.5 ? Num.sum(whole, Num.sign(x)) : whole, 0)
 }
 
 /** `@ <seconds>` as Prometheus stores it: timestamp.FromFloatSeconds, whole milliseconds. */
@@ -143,7 +142,7 @@ export const durationSpelling = (ms: number): string => {
 	if (ms < 0) return `-${durationSpelling(-ms)}`
 	const parts = UNITS.reduce<{ rest: number; out: string }>(
 		(acc, [unit, size]) => {
-			const count = floor(Num.divideUnsafe(acc.rest, size))
+			const count = Math.floor(Num.divideUnsafe(acc.rest, size))
 			return count === 0
 				? acc
 				: {

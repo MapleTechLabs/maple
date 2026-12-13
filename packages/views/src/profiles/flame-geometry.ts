@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { floor as mathFloor, log10 } from "@maple/math"
 import type { ProfileNode } from "./profile-tree"
 
 // The flame chart's geometry: where each frame sits on a 0..1 axis (its share of the profile), the
@@ -168,7 +167,7 @@ export const viewForNewRoot = (current: FlameView, isSameView: boolean, maxScrol
 export const rulerStep = (span: number, target: number): number => {
 	if (!(span > 0) || target <= 0) return 0
 	const rough = Num.divideUnsafe(span, target)
-	const magnitude = 10 ** mathFloor(log10(rough))
+	const magnitude = 10 ** Math.floor(Math.log10(rough))
 	// The smallest round step that is not finer than asked; the epsilon absorbs float noise.
 	const scaled = Num.subtract(Num.divideUnsafe(rough, magnitude), 1e-9)
 	return Num.multiply(scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 5 ? 5 : 10, magnitude)

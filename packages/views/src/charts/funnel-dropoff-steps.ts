@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { asFiniteNumber, cellText, toBreakdownRows } from "./series/breakdown-rows"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
@@ -39,12 +38,12 @@ export const fmtSpan = (ms: number): string => {
 	if (s < 600)
 		return Num.remainder(s, 60) === 0
 			? `${Num.divideUnsafe(s, 60)}m`
-			: `${floor(Num.divideUnsafe(s, 60))}m ${Num.remainder(s, 60)}s`
+			: `${Math.floor(Num.divideUnsafe(s, 60))}m ${Num.remainder(s, 60)}s`
 	const m = Num.round(Num.divideUnsafe(s, 60), 0)
 	if (m < 60) return `${m}m`
-	const h = floor(Num.divideUnsafe(m, 60))
+	const h = Math.floor(Num.divideUnsafe(m, 60))
 	if (h < 24) return Num.remainder(m, 60) === 0 ? `${h}h` : `${h}h ${Num.remainder(m, 60)}m`
-	const d = floor(Num.divideUnsafe(h, 24))
+	const d = Math.floor(Num.divideUnsafe(h, 24))
 	return Num.remainder(h, 24) === 0 ? `${d}d` : `${d}d ${Num.remainder(h, 24)}h`
 }
 

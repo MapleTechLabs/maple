@@ -1,4 +1,3 @@
-import { trunc } from "@maple/math"
 import {
 	CloudComplianceStatus,
 	type CloudFindingSeverity,
@@ -46,7 +45,7 @@ const truncate = (value: string, max: number): string => {
 const occurrencesOf = (count: number | undefined): number =>
 	count === undefined || !Number.isFinite(count)
 		? 1
-		: Num.ReducerMin.combine(Num.ReducerMax.combine(trunc(count), 1), OCCURRENCES_MAX)
+		: Num.ReducerMin.combine(Num.ReducerMax.combine(Math.trunc(count), 1), OCCURRENCES_MAX)
 
 /**
  * A finding in the stored shape, its text cut to the column limits. None when the service gave it

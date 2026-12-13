@@ -1,4 +1,4 @@
-import { floatingRemainder, PI, atan2, cos, floor as mathFloor, pow, sin } from "@maple/math"
+import { fractionalPart } from "@maple/ui/lib/number"
 import type { InkPalette } from "./palette"
 import { DEER_NECK, DEER_YAW, drawBird, drawBlimp, drawDeerHead, drawDuck } from "./maple-scenery"
 import type { Waterway } from "./maple-scenery-field"
@@ -132,10 +132,10 @@ export function ducks(
 		t: number,
 	) => {
 		const lift = Num.multiply(u, u)
-		const beat = sin(Num.multiply(Num.multiply(Num.multiply(t, PI), 2), 5))
+		const beat = Math.sin(Num.multiply(Num.multiply(Num.multiply(t, Math.PI), 2), 5))
 		body.position.set(
 			Num.multiply(Num.multiply(sign, lift), 9),
-			Num.sum(Num.multiply(pow(u, 1.4), 5.5), Num.multiply(beat, 0.015)),
+			Num.sum(Num.multiply(Math.pow(u, 1.4), 5.5), Num.multiply(beat, 0.015)),
 			0,
 		)
 		body.rotation.set(
@@ -164,7 +164,7 @@ export function ducks(
 			const body = node?.children[0]
 			const pair = wings[i]
 			if (node === undefined || body === undefined || pair === undefined) return
-			const s = floatingRemainder(
+			const s = Num.remainder(
 				Num.sum(Num.multiply(duck.phase, water.length), Num.multiply(elapsed.value, duck.speed)),
 				water.length,
 			)
@@ -175,7 +175,7 @@ export function ducks(
 				floor,
 				Num.subtract(point.z, Num.multiply(Num.multiply(point.nz, duck.lane), point.w)),
 			)
-			node.rotation.y = atan2(-point.nx, -point.nz)
+			node.rotation.y = Math.atan2(-point.nx, -point.nz)
 			// Hops and flights run on real time, so a paused map still answers the click.
 			const gone = duck.tookOffAt === null ? null : Num.subtract(t, duck.tookOffAt)
 			// Out on +x, away a while, then back in from behind along the mirrored path.
@@ -197,8 +197,9 @@ export function ducks(
 			}
 			const left = Num.ReducerMax.combine(0, Num.subtract(duck.landsAt, t))
 			const u = Num.subtract(1, Num.divideUnsafe(left, HOP))
-			body.position.y = left > 0 ? Num.multiply(sin(Num.multiply(PI, u)), 0.12) : 0
-			body.rotation.z = left > 0 ? Num.multiply(sin(Num.multiply(Num.multiply(PI, 2), u)), 0.25) : 0
+			body.position.y = left > 0 ? Num.multiply(Math.sin(Num.multiply(Math.PI, u)), 0.12) : 0
+			body.rotation.z =
+				left > 0 ? Num.multiply(Math.sin(Num.multiply(Num.multiply(Math.PI, 2), u)), 0.25) : 0
 		})
 	})
 	return groups
@@ -228,16 +229,16 @@ export function blimp(
 	// A fresh roll per mount, so a reload can bring it.
 	const seed = Num.multiply(liveRandom.nextDoubleUnsafe(), 1000)
 	scope.frames.push(() => {
-		const pass = mathFloor(Num.divideUnsafe(elapsed.value, cycle))
+		const pass = Math.floor(Num.divideUnsafe(elapsed.value, cycle))
 		const u = Num.divideUnsafe(Num.subtract(elapsed.value, Num.multiply(pass, cycle)), crossing)
 		craft.visible = u < 1 && hash(pass, seed) < BLIMP_CHANCE
 		if (!craft.visible) return
 		craft.position.set(
 			Num.sum(Num.subtract(minX, 12), Num.multiply(u, span)),
-			Num.sum(3.4, Num.multiply(sin(Num.multiply(elapsed.value, 0.5)), 0.12)),
+			Num.sum(3.4, Num.multiply(Math.sin(Num.multiply(elapsed.value, 0.5)), 0.12)),
 			Num.subtract(minZ, 2.5),
 		)
-		craft.rotation.set(0, 0, Num.multiply(sin(Num.multiply(elapsed.value, 0.35)), 0.04))
+		craft.rotation.set(0, 0, Num.multiply(Math.sin(Num.multiply(elapsed.value, 0.35)), 0.04))
 	})
 	return craft
 }
@@ -258,10 +259,16 @@ export function birds(
 			? [
 					Num.sum(Num.subtract(minX, 6), Num.multiply(u, Num.sum(Num.subtract(maxX, minX), 12))),
 					4.4,
-					Num.subtract(Num.subtract(minZ, 4), Num.multiply(sin(Num.multiply(u, PI)), 1.6)),
+					Num.subtract(
+						Num.subtract(minZ, 4),
+						Num.multiply(Math.sin(Num.multiply(u, Math.PI)), 1.6),
+					),
 				]
 			: [
-					Num.subtract(Num.subtract(minX, 4), Num.multiply(sin(Num.multiply(u, PI)), 1.6)),
+					Num.subtract(
+						Num.subtract(minX, 4),
+						Num.multiply(Math.sin(Num.multiply(u, Math.PI)), 1.6),
+					),
 					4.1,
 					Num.subtract(Num.sum(maxZ, 6), Num.multiply(u, Num.sum(Num.subtract(maxZ, minZ), 12))),
 				]
@@ -282,15 +289,14 @@ export function birds(
 				bird.lane === 0
 					? Num.sum(Num.subtract(maxX, minX), 12)
 					: Num.sum(Num.subtract(maxZ, minZ), 12)
-			const u = floatingRemainder(
+			const u = fractionalPart(
 				Num.sum(bird.phase, Num.divideUnsafe(Num.multiply(elapsed.value, 0.3), span)),
-				1,
 			)
 			const [x, y, z] = route(bird.lane, u)
 			const [ax, , az] = route(bird.lane, Num.sum(u, 0.01))
-			const yaw = atan2(-Num.subtract(az, z), Num.subtract(ax, x))
+			const yaw = Math.atan2(-Num.subtract(az, z), Num.subtract(ax, x))
 			// Wingmates hold station behind and beside the leader, in the leader's frame.
-			const [c, s] = [cos(yaw), sin(yaw)]
+			const [c, s] = [Math.cos(yaw), Math.sin(yaw)]
 			const [lx, lz] = [-bird.back, bird.side]
 			pose.position.set(
 				Num.sum(Num.sum(x, Num.multiply(lx, c)), Num.multiply(lz, s)),
@@ -320,7 +326,7 @@ export function campfire(
 	)
 	scope.frames.push(() => {
 		Arr.forEach(puffs, (node, i) => {
-			const t = floatingRemainder(Num.sum(Num.multiply(elapsed.value, 0.26), Num.divideUnsafe(i, 3)), 1)
+			const t = fractionalPart(Num.sum(Num.multiply(elapsed.value, 0.26), Num.divideUnsafe(i, 3)))
 			node.position.set(
 				Num.multiply(-t, 0.3),
 				Num.sum(0.65, Num.multiply(t, 1.1)),
@@ -329,7 +335,7 @@ export function campfire(
 			node.scale.setScalar(
 				Num.ReducerMax.combine(
 					0.001,
-					Num.multiply(sin(Num.multiply(PI, t)), Num.sum(0.7, Num.multiply(t, 0.6))),
+					Num.multiply(Math.sin(Num.multiply(Math.PI, t)), Num.sum(0.7, Num.multiply(t, 0.6))),
 				),
 			)
 		})
@@ -351,7 +357,7 @@ export function deerHead(
 	}
 	const neck = group({ position: DEER_NECK }, [sketchDrawing(draw, palette.ink)])
 	scope.frames.push(() => {
-		neck.rotation.y = Num.multiply(sin(Num.multiply(elapsed.value, 0.3)), 0.5)
+		neck.rotation.y = Num.multiply(Math.sin(Num.multiply(elapsed.value, 0.3)), 0.5)
 	})
 	return group({ position: at, rotation: [0, DEER_YAW, 0] }, [neck])
 }

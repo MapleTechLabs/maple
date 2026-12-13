@@ -2,7 +2,6 @@
  * The size check at prepare: a repository over any limit is refused whole, never partially scanned
  * and reported as covered. One bounded command measures the pinned commit in the sandbox.
  */
-import { ceil } from "@maple/math"
 import type { SecurityAuditLimits } from "@maple/backend/services/security-audit/limits"
 import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 
@@ -90,7 +89,7 @@ export const parseRepoSize = (stdout: string): Option.Option<RepoSize> => {
 			})
 }
 
-const mib = (bytes: number) => `${ceil(Num.divideUnsafe(bytes, Num.multiply(1024, 1024)))} MiB`
+const mib = (bytes: number) => `${Math.ceil(Num.divideUnsafe(bytes, Num.multiply(1024, 1024)))} MiB`
 
 /** Each limit the repository is over, as a sentence the run's failure reason carries. */
 export const repoLimitViolations = (size: RepoSize, limits: SecurityAuditLimits): ReadonlyArray<string> => [

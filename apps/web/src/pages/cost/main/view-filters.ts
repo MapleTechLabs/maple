@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's filter rail (one checkbox section per dimension) and the toolbar above the chart. */
-import { abs } from "@maple/math"
 import { cn } from "@maple/ui/lib/utils"
 import { ActiveFilterChips } from "@maple/views/kit/filters/ActiveFilterChips"
 import { FilterSection } from "@maple/views/kit/filters/FilterSection"
@@ -76,7 +75,7 @@ const compactMoney = (currency: string) => {
 					currency: code,
 				}))
 	compactFormats.set(code, format)
-	return (amount: number) => format.format(abs(amount) < 0.005 ? 0 : amount)
+	return (amount: number) => format.format(Math.abs(amount) < 0.005 ? 0 : amount)
 }
 
 const Section = (h: H, v: CostView, facets: CostFacets, dimension: CostGroupBy) =>

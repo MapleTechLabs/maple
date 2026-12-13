@@ -1,4 +1,3 @@
-import { floor as mathFloor, hypot, imul, sign } from "@maple/math"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import * as THREE from "three"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
@@ -15,19 +14,20 @@ export const seeded = (seed: string): (() => number) => {
 		value: Arr.reduce(
 			Arr.fromIterable(seed),
 			2166136261,
-			(hash, char) => imul(hash ^ Option.getOrElse(Str.codePointAt(char, 0), () => 0), 16777619) >>> 0,
+			(hash, char) =>
+				Math.imul(hash ^ Option.getOrElse(Str.codePointAt(char, 0), () => 0), 16777619) >>> 0,
 		),
 	}
 	return () => {
 		state.value = Num.sum(state.value, 0x6d2b79f5) >>> 0
-		const mixed = imul(state.value ^ (state.value >>> 15), 1 | state.value)
-		const again = Num.sum(mixed, imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
+		const mixed = Math.imul(state.value ^ (state.value >>> 15), 1 | state.value)
+		const again = Num.sum(mixed, Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
 		return Num.divideUnsafe((again ^ (again >>> 14)) >>> 0, 4294967296)
 	}
 }
 
 export const pickFrom = <A>(items: ReadonlyArray<A>, random: () => number, fallback: A): A =>
-	items[mathFloor(Num.multiply(random(), items.length))] ?? fallback
+	items[Math.floor(Num.multiply(random(), items.length))] ?? fallback
 
 /** `color` a touch lighter or darker, so a row of roofs is not one flat tone. */
 export const vary = (color: string, random: () => number, amount = 0.05): THREE.Color =>
@@ -145,7 +145,7 @@ export const loft = (
 		Arr.forEach(outline, ([x, z], index) => {
 			const outward = new THREE.Vector3(x, 0, z).normalize()
 			// A band that widens upward is an overhang and faces down; one that narrows faces up.
-			outward.y = Num.multiply(sign(Num.subtract(lower.scale, upper.scale)), 0.5)
+			outward.y = Num.multiply(Num.sign(Num.subtract(lower.scale, upper.scale)), 0.5)
 			const [a, b, c, d] = [
 				at(lower, index),
 				at(lower, Num.increment(index)),
@@ -202,7 +202,7 @@ export const ribbon = (
 		// Two points on one spot give no direction: any unit length keeps the strip finite.
 		const length = Num.ReducerMax.combine(
 			1e-6,
-			hypot(Num.subtract(after[0], before[0]), Num.subtract(after[1], before[1])),
+			Math.hypot(Num.subtract(after[0], before[0]), Num.subtract(after[1], before[1])),
 		)
 		const across: Point = [
 			Num.divideUnsafe(-Num.subtract(after[1], before[1]), length),

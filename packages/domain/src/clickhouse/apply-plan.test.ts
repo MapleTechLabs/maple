@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import type { BackfillSpec } from "./backfill"
 import * as ApplyPlan from "./apply-plan"
@@ -25,8 +24,8 @@ const spec: BackfillSpec = {
 }
 
 // min = 2026-01-01 06:00:00Z, max = 2026-01-03 09:00:00Z → spans 3 day windows.
-const LO = floor(Date.UTC(2026, 0, 1, 6, 0, 0) / 1000)
-const HI = floor(Date.UTC(2026, 0, 3, 9, 0, 0) / 1000)
+const LO = Math.floor(Date.UTC(2026, 0, 1, 6, 0, 0) / 1000)
+const HI = Math.floor(Date.UTC(2026, 0, 3, 9, 0, 0) / 1000)
 
 const boundsExec =
 	(lo: number, hi: number): ExecFn =>

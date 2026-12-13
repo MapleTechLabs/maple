@@ -1,4 +1,3 @@
-import { imul, sin } from "@maple/math"
 import { DashboardDocument } from "@maple/domain/http"
 import type { VariableValues } from "@maple/query-client"
 import fixture from "../gcp-dashboard-fixture.json"
@@ -123,7 +122,7 @@ const BUCKETS = Array.from({ length: 48 }, (_, i) =>
 const hash = (text: string): number =>
 	Num.divideUnsafe(
 		Arr.reduce(Array.from(text), 2166136261, (h, char) =>
-			imul(h ^ Option.getOrElse(Str.charCodeAt(char, 0), () => 0), 16777619),
+			Math.imul(h ^ Option.getOrElse(Str.charCodeAt(char, 0), () => 0), 16777619),
 		) >>> 0,
 		4294967296,
 	)
@@ -161,7 +160,7 @@ export const fixtureRows = (
 				const wave = Num.sum(
 					Num.sum(
 						0.5,
-						Num.multiply(0.35, sin(Num.sum(Num.divideUnsafe(i, 5), Num.multiply(seed, 6)))),
+						Num.multiply(0.35, Math.sin(Num.sum(Num.divideUnsafe(i, 5), Num.multiply(seed, 6)))),
 					),
 					Num.multiply(0.15, Num.subtract(hash(`${seed}/${i}`), 0.5)),
 				)

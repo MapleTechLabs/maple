@@ -1,4 +1,4 @@
-import { floatingRemainder, abs, sin } from "@maple/math"
+import { fractionalPart } from "@maple/ui/lib/number"
 import * as THREE from "three"
 import { FACE_TONE } from "./appearance"
 import type { Vec3 } from "./types"
@@ -8,9 +8,10 @@ import { Number as Num, Array as Arr, Record as Rec } from "effect"
 
 /** Seeded noise in [0, 1): a layout always grows the same forest. */
 export const hash = (x: number, z: number) =>
-	floatingRemainder(
-		abs(Num.multiply(sin(Num.sum(Num.multiply(x, 12.9898), Num.multiply(z, 78.233))), 43758.5453)),
-		1,
+	fractionalPart(
+		Math.abs(
+			Num.multiply(Math.sin(Num.sum(Num.multiply(x, 12.9898), Num.multiply(z, 78.233))), 43758.5453),
+		),
 	)
 
 /** The districts' bounding box, plus the ground level outside every zone. */

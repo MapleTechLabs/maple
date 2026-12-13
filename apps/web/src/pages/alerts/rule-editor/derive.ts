@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { encodeJson } from "@maple/views/data/request-key"
 import { breachSideFor } from "@maple/alerting-core/tiers"
 import { Number as Num, Array as Arr, String as Str } from "effect"
@@ -96,7 +95,7 @@ export const recoveryLabel = (comparator: AlertComparator): string =>
 export const suggestCriticalThreshold = (form: RuleForm): string => {
 	const warning = Number(form.threshold)
 	if (Str.trim(form.threshold).length === 0 || !Number.isFinite(warning)) return ""
-	const step = nonZeroOr(abs(warning), 1)
+	const step = nonZeroOr(Math.abs(warning), 1)
 	const worse =
 		breachSideFor(form.comparator) === "above" ? Num.sum(warning, step) : Num.subtract(warning, step)
 	return String(Number(worse.toPrecision(12)))

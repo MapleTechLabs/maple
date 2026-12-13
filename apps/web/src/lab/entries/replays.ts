@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { ceil } from "@maple/math"
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Number as Num, Array as Arr } from "effect"
@@ -54,7 +53,7 @@ const failure = (data: LabData) =>
 /** The day's sessions in two pages: the first ends on a cursor whose page answers or fails. */
 const fixtureOf = (item: Item, data: LabData): ReplaysListFixture => {
 	const sessions = labSessions(LIST_NOW)
-	const half = ceil(Num.divideUnsafe(sessions.length, 2))
+	const half = Math.ceil(Num.divideUnsafe(sessions.length, 2))
 	const paged = item === "has-more" || item === "next-failed"
 	const first: ReplaysPage = {
 		rows: paged ? Arr.take(sessions, half) : sessions,

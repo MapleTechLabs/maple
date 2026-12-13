@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { CompareOperationsOutput } from "@maple/domain/mcp-outputs"
@@ -8,7 +7,7 @@ import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../.
 import type { McpToolResult } from "../types"
 
 const AROUND = "2026-09-24 06:00:00"
-const DEPLOY_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 20 * 60_000) / 1000) * 1000
+const DEPLOY_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 20 * 60_000) / 1000) * 1000
 const DEPLOYED_AT = formatWarehouseDateTime(DEPLOY_MS)
 
 const op = (spanName: string, spanCount: number, errorCount = 0, p95DurationMs = 40) => ({

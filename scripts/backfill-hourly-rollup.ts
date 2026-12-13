@@ -2,7 +2,6 @@
 // Backfills an hourly rollup deployed with `BACKFILL skip` on a managed Tinybird workspace: each of
 // its views repopulated a day at a time, oldest first, paused between days. Dry run unless
 // `--execute`; runbook in docs/warehouse-rollups.md.
-import { ceil, floor } from "@maple/math"
 import { setTimeout as sleep } from "node:timers/promises"
 import { Number as Num, DateTime, Option, Array as Arr, Schema, String as Str } from "effect"
 
@@ -139,7 +138,7 @@ const until = parseInstant(
 )
 const untilMs = until.getTime()
 const fromMs = Num.multiply(
-	floor(
+	Math.floor(
 		Num.divideUnsafe(
 			parseInstant(
 				"--from",
@@ -164,11 +163,11 @@ const execute = process.argv.includes("--execute")
  * them twice, and their rows would make the day's chunk look already stored. Every hour before
  * them is backfilled in day-sized chunks, oldest first.
  */
-const rebuildEndMs = Num.sum(Num.multiply(floor(Num.divideUnsafe(untilMs, HOUR_MS)), HOUR_MS), HOUR_MS)
+const rebuildEndMs = Num.sum(Num.multiply(Math.floor(Num.divideUnsafe(untilMs, HOUR_MS)), HOUR_MS), HOUR_MS)
 const boundaryMs = Num.subtract(rebuildEndMs, Num.multiply(REBUILT_HOURS, HOUR_MS))
 const chunks = Arr.filter(
 	Arr.map(
-		Arr.range(0, Num.decrement(ceil(Num.divideUnsafe(Num.subtract(boundaryMs, fromMs), DAY_MS)))),
+		Arr.range(0, Num.decrement(Math.ceil(Num.divideUnsafe(Num.subtract(boundaryMs, fromMs), DAY_MS)))),
 		(day) => ({
 			startMs: Num.sum(fromMs, Num.multiply(day, DAY_MS)),
 			endMs: Num.ReducerMin.combine(

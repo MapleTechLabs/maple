@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import {
 	DEFAULT_LIMITS,
@@ -359,7 +358,9 @@ export class ExternalDataSourceService extends Context.Service<
 								new DataSourceRateLimitedError({
 									message:
 										"The source asked Maple to slow down; waiting for its Retry-After before calling again.",
-									retryAfterSeconds: ceil(Num.divideUnsafe(Num.subtract(until, now), 1000)),
+									retryAfterSeconds: Math.ceil(
+										Num.divideUnsafe(Num.subtract(until, now), 1000),
+									),
 									limitedBy: "maple",
 								}),
 							)

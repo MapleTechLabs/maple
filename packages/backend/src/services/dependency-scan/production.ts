@@ -1,4 +1,3 @@
-import { log10 } from "@maple/math"
 import type { DependencyScanMatchRow, DependencyScanRow } from "@maple/db/tables"
 import type { DependencyRelation } from "@maple/domain/dependency-scan"
 import type { GitCommitSha, VcsRepositoryId } from "@maple/domain/http"
@@ -142,5 +141,5 @@ export const riskScore = (
 ): number =>
 	Num.multiply(
 		Num.multiply(SEVERITY_WEIGHT[finding.severity], RELATION_WEIGHT[finding.relation]),
-		productionSpans > 0 ? Num.sum(2, log10(Num.sum(1, productionSpans))) : 1,
+		productionSpans > 0 ? Num.sum(2, Math.log10(Num.sum(1, productionSpans))) : 1,
 	)

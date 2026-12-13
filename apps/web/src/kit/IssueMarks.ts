@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { trunc } from "@maple/math"
 import type { IssueSeverity } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
@@ -49,7 +48,7 @@ const LEVELS: ReadonlyArray<PriorityLevel> = [0, 1, 2, 3, 4]
 
 export const clampPriority = (value: number): PriorityLevel =>
 	Number.isFinite(value)
-		? (LEVELS[Num.ReducerMin.combine(4, Num.ReducerMax.combine(0, trunc(value)))] ?? 0)
+		? (LEVELS[Num.ReducerMin.combine(4, Num.ReducerMax.combine(0, Math.trunc(value)))] ?? 0)
 		: 0
 
 const BARS = [

@@ -1,4 +1,3 @@
-import { abs as mathAbs, ceil, floor as mathFloor, log10 } from "@maple/math"
 import { Number as Num, DateTime, Array as Arr, Option, String as Str } from "effect"
 /**
  * Chart rendering with no DOM, no React and no chart library — for images that
@@ -173,14 +172,16 @@ export const PLOT_PAD = 12
 const MAX_DIGITS = 6
 
 const round = (n: number, digits = 1): string => {
-	const abs = mathAbs(n)
+	const abs = Math.abs(n)
 	// `toFixed` rounds anything at or under half a place away, which is how a
 	// 0.031% rate became a header reading "0" and a 0.005% threshold a chip
 	// reading "0.01%". Below that floor, decimals are added until the first
 	// significant digit shows, capped so a denormal cannot mint a 300-character
 	// label.
 	if (abs !== 0 && abs <= Num.divideUnsafe(0.5, 10 ** digits)) {
-		return String(Number(n.toFixed(Num.ReducerMin.combine(MAX_DIGITS, Num.increment(ceil(-log10(abs)))))))
+		return String(
+			Number(n.toFixed(Num.ReducerMin.combine(MAX_DIGITS, Num.increment(Math.ceil(-Math.log10(abs)))))),
+		)
 	}
 	const s = n.toFixed(digits)
 	return Str.endsWith(".0")(s) ? Str.slice(0, -2)(s) : s
@@ -199,13 +200,13 @@ export function formatValue(value: number, unit: ChartUnit, digits?: number): st
 		case "percent":
 			// Zero takes the coarse precision so a `0%` baseline reads beside `2%`
 			// and `4%` rather than as `0.00%` under them.
-			return `${round(value, digits ?? (value !== 0 && mathAbs(value) < 1 ? 2 : 1))}%`
+			return `${round(value, digits ?? (value !== 0 && Math.abs(value) < 1 ? 2 : 1))}%`
 		case "duration_ms":
-			if (mathAbs(value) >= 60_000) return `${round(Num.divideUnsafe(value, 60_000), digits)} min`
-			if (mathAbs(value) >= 1000) return `${round(Num.divideUnsafe(value, 1000), digits)} s`
+			if (Math.abs(value) >= 60_000) return `${round(Num.divideUnsafe(value, 60_000), digits)} min`
+			if (Math.abs(value) >= 1000) return `${round(Num.divideUnsafe(value, 1000), digits)} s`
 			return `${round(value, digits)} ms`
 		case "bytes": {
-			const abs = mathAbs(value)
+			const abs = Math.abs(value)
 			if (abs >= 1024 ** 3) return `${round(Num.divideUnsafe(value, 1024 ** 3), digits)} GiB`
 			if (abs >= 1024 ** 2) return `${round(Num.divideUnsafe(value, 1024 ** 2), digits)} MiB`
 			if (abs >= 1024) return `${round(Num.divideUnsafe(value, 1024), digits)} KiB`
@@ -214,7 +215,7 @@ export function formatValue(value: number, unit: ChartUnit, digits?: number): st
 		case "requests_per_sec":
 			return `${formatValue(value, "number", digits)}/s`
 		case "number": {
-			const abs = mathAbs(value)
+			const abs = Math.abs(value)
 			if (abs >= 1_000_000) return `${round(Num.divideUnsafe(value, 1_000_000), digits)}M`
 			if (abs >= 1000) return `${round(Num.divideUnsafe(value, 1000), digits)}k`
 			return round(value, digits ?? (abs < 10 && !Number.isInteger(value) ? 1 : 0))
@@ -236,7 +237,7 @@ export function niceTicks(min: number, max: number, count = 4): number[] {
 	const lo = Num.ReducerMin.combine(0, min)
 	const hi = max <= lo ? Num.increment(lo) : max
 	const rawStep = Num.divideUnsafe(Num.subtract(hi, lo), count)
-	const mag = 10 ** mathFloor(log10(rawStep))
+	const mag = 10 ** Math.floor(Math.log10(rawStep))
 	const step = Option.getOrElse(
 		Arr.findFirst(
 			Arr.map([1, 2, 2.5, 5, 10], (m) => Num.multiply(m, mag)),
@@ -245,10 +246,10 @@ export function niceTicks(min: number, max: number, count = 4): number[] {
 		() => Num.multiply(10, mag),
 	)
 	const ticks: number[] = []
-	const start = Num.multiply(mathFloor(Num.divideUnsafe(lo, step)), step)
-	const end = Num.multiply(ceil(Num.divideUnsafe(hi, step)), step)
+	const start = Num.multiply(Math.floor(Num.divideUnsafe(lo, step)), step)
+	const end = Num.multiply(Math.ceil(Num.divideUnsafe(hi, step)), step)
 	for (let t = start; t <= Num.sum(end, Num.multiply(step, 1e-9)); t = Num.sum(t, step)) {
-		ticks.push(mathAbs(t) < Num.multiply(step, 1e-9) ? 0 : t)
+		ticks.push(Math.abs(t) < Num.multiply(step, 1e-9) ? 0 : t)
 	}
 	return ticks
 }
@@ -288,7 +289,7 @@ const axisDigits = (ticks: ReadonlyArray<number>, unit: ChartUnit): number => {
 const labelledTicks = (ticks: ReadonlyArray<number>): ReadonlyArray<number> => {
 	const stride = Num.ReducerMax.combine(
 		1,
-		ceil(Num.divideUnsafe(Num.decrement(ticks.length), Num.decrement(AXIS_LABELS))),
+		Math.ceil(Num.divideUnsafe(Num.decrement(ticks.length), Num.decrement(AXIS_LABELS))),
 	)
 	const kept = Arr.filter(ticks, (_, index) => Num.remainder(index, stride) === 0)
 	const top = ticks.at(-1)
@@ -354,7 +355,7 @@ export function downsample(
 	if (first === undefined || last === undefined) return points
 	const inner = sorted.slice(1, -1)
 	const buckets = Num.subtract(max, 2)
-	const size = ceil(Num.divideUnsafe(inner.length, buckets))
+	const size = Math.ceil(Num.divideUnsafe(inner.length, buckets))
 	const kept: ChartPoint[] = [first]
 	for (let i = 0; i < inner.length; i = Num.sum(i, size)) {
 		const slice = inner.slice(i, Num.sum(i, size))
@@ -540,7 +541,7 @@ export function renderChartSvg(spec: ChartSpec): ChartRender {
 				name: series.name,
 				points,
 				latest: last[1],
-				peak: Arr.reduce(points, 0, (max, [, v]) => Num.ReducerMax.combine(max, mathAbs(v))),
+				peak: Arr.reduce(points, 0, (max, [, v]) => Num.ReducerMax.combine(max, Math.abs(v))),
 			},
 		]
 	}).sort((a, b) => Num.subtract(b.peak, a.peak))
@@ -667,7 +668,7 @@ const SPARK_LEVELS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] as
 export function sparkline(values: readonly number[], maxBuckets = 24): string {
 	if (values.length === 0) return ""
 	const buckets: number[] = []
-	const size = ceil(Num.divideUnsafe(values.length, maxBuckets))
+	const size = Math.ceil(Num.divideUnsafe(values.length, maxBuckets))
 	for (let i = 0; i < values.length; i = Num.sum(i, size)) {
 		const slice = values.slice(i, Num.sum(i, size))
 		buckets.push(
@@ -687,7 +688,7 @@ export function sparkline(values: readonly number[], maxBuckets = 24): string {
 					? 3
 					: Num.ReducerMin.combine(
 							Num.decrement(SPARK_LEVELS.length),
-							mathFloor(
+							Math.floor(
 								Num.multiply(
 									Num.divideUnsafe(Num.subtract(v, min), range),
 									SPARK_LEVELS.length,

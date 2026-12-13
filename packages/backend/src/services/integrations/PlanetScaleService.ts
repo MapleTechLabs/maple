@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import {
 	IntegrationsConfigurationError,
@@ -997,7 +996,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 				}
 
 				const limit = Num.ReducerMin.combine(
-					Num.ReducerMax.combine(mathFloor(options.limit ?? 10), 1),
+					Num.ReducerMax.combine(Math.floor(options.limit ?? 10), 1),
 					25,
 				)
 				const unavailable = (unavailableReason: string) =>

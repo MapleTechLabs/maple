@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterEach, assert, beforeAll, describe, it } from "@effect/vitest"
 import { nth } from "@maple/backend/testing/nth"
 import {
@@ -568,8 +567,8 @@ describe("GcpMetricsService", () => {
 					iss: MAPLE_ACCOUNT,
 					scope: "https://www.googleapis.com/auth/iam",
 					aud: "https://oauth2.googleapis.com/token",
-					iat: floor(now / 1000),
-					exp: floor(now / 1000) + 600,
+					iat: Math.floor(now / 1000),
+					exp: Math.floor(now / 1000) + 600,
 				})
 				assert.isTrue(
 					yield* Effect.promise(() =>

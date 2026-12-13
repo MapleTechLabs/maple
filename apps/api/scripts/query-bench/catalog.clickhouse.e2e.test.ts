@@ -14,7 +14,6 @@
 // AI builders), which lives with those builders because the core package must
 // not depend on the integrations package.
 
-import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Schema, type Exit, Array as Arr, Record as Rec, String as Str } from "effect"
 import { spawn } from "node:child_process"
@@ -130,7 +129,7 @@ describe.skipIf(!clickhouseE2eEnabled)("Query benchmark catalog analyzer sweep",
 	})
 
 	it("counts only the deployed service's regional traffic and matches its own revision", async () => {
-		const start = floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 - 60_000
+		const start = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 - 60_000
 		const org = OrgId.make("org_rollout")
 		const request = new DeploymentTrafficRequest({
 			startTime: dateTime(start),
@@ -321,7 +320,7 @@ describe.skipIf(!clickhouseE2eEnabled)("Query benchmark catalog analyzer sweep",
 		// Recent timestamps survive production TTLs. Minute-aligned bounds let
 		// the rollup avoid raw edge reads; separate parity tests cover those seams.
 		const startMs =
-			floor((DateTime.nowUnsafe().epochMilliseconds - 2 * 86_400_000) / 86_400_000) * 86_400_000 +
+			Math.floor((DateTime.nowUnsafe().epochMilliseconds - 2 * 86_400_000) / 86_400_000) * 86_400_000 +
 			10.5 * 3_600_000
 		const inputs = {
 			orgId: "org_benchmark_live",

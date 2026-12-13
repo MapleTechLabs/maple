@@ -5,7 +5,6 @@
  * held in memory. Only the edges are stood in for: the v2 API behind `HttpClient`, the rows the
  * sync delivers, and what only a browser has (the chart runtime, theme colours, the session).
  */
-import { floor } from "@maple/math"
 import {
 	alertThresholdLegacyFields,
 	publicHttpErrorBody,
@@ -318,7 +317,7 @@ const previewRule = (body: unknown) =>
 		const primary = Arr.headNonEmpty(rule.thresholds)
 		// A healthy line: a point an hour over the asked range, each half the lowest tier's value.
 		const points = Arr.makeBy(
-			floor(Num.divideUnsafe(Num.subtract(toEpochMs(end_time), start), HOUR_MS)),
+			Math.floor(Num.divideUnsafe(Num.subtract(toEpochMs(end_time), start), HOUR_MS)),
 			(hour) => ({
 				bucket: DateTime.formatIso(
 					DateTime.makeUnsafe(Num.sum(start, Num.multiply(Num.increment(hour), HOUR_MS))),

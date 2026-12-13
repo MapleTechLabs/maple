@@ -18,7 +18,6 @@
  * - `toggle` fails ~15% of the time, and `create` rejects bad input, so the
  *   Errors view has two distinct groups.
  */
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	Clock,
@@ -77,7 +76,7 @@ const storedTodos = Metric.gauge("todo.items", { description: "Todos currently s
 /** Sleep a random number of ms in [min, max] to make spans visibly wide. */
 const jitter = (minMs: number, maxMs: number) =>
 	Random.nextBetween(minMs, maxMs).pipe(
-		Effect.flatMap((delayMs) => Effect.sleep(Duration.millis(floor(delayMs)))),
+		Effect.flatMap((delayMs) => Effect.sleep(Duration.millis(Math.floor(delayMs)))),
 	)
 
 /**

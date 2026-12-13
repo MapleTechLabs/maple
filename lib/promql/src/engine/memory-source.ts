@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { lookup } from "../lookup"
 import { Number as Num, Option } from "effect"
 import type { LabelMatcher } from "../ast"
@@ -67,7 +66,7 @@ export const bucketSamples = (
 				: Num.sum(
 						request.originMs,
 						Num.multiply(
-							ceil(Num.divideUnsafe(Num.subtract(t, request.originMs), request.widthMs)),
+							Math.ceil(Num.divideUnsafe(Num.subtract(t, request.originMs), request.widthMs)),
 							request.widthMs,
 						),
 					)

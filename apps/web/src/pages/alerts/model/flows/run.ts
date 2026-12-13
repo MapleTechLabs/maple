@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { V2AlertFlow, V2AlertFlowRun } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Number as Num, Array as Arr, Option } from "effect"
@@ -67,7 +66,7 @@ export const stepDuration = (startedAt: string, endedAt: string | null): string 
 	)
 	if (seconds < 1) return "<1s"
 	if (seconds < 60) return `${seconds}s`
-	const minutes = floor(Num.divideUnsafe(seconds, 60))
+	const minutes = Math.floor(Num.divideUnsafe(seconds, 60))
 	const rest = Num.remainder(seconds, 60)
 	return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`
 }

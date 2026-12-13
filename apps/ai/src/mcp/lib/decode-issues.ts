@@ -9,7 +9,6 @@
  * the message here names each bad parameter with its type and description, and points unknown
  * keys at the parameter they were probably meant to be.
  */
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	Option,
@@ -84,7 +83,7 @@ export const suggestParameter = (key: string, known: ReadonlyArray<string>): str
 			: sharesWord
 				? Num.ReducerMin.combine(distance, 2)
 				: distance
-		const limit = Num.ReducerMax.combine(2, floor(Num.divideUnsafe(name.length, 3)))
+		const limit = Num.ReducerMax.combine(2, Math.floor(Num.divideUnsafe(name.length, 3)))
 		if (score <= limit && (best === undefined || score < best.score)) best = { name, score }
 	}
 	return best?.name

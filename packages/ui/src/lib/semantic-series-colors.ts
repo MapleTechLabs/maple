@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { getIdentityColorBySlot, getIdentitySlot, IDENTITY_SLOT_COUNT } from "./colors"
 import { HTTP_METHOD_SERIES_HEX } from "./http"
 import { SEVERITY_COLORS } from "./severity"
@@ -35,7 +34,7 @@ const STATUS_CLASS_BASES: Record<number, { l: number; c: number; h: number }> = 
 } satisfies Record<number, { l: number; c: number; h: number }>
 
 function getHttpStatusColor(code: number): string | null {
-	const classDigit = floor(Num.divideUnsafe(code, 100))
+	const classDigit = Math.floor(Num.divideUnsafe(code, 100))
 	const base = STATUS_CLASS_BASES[classDigit]
 	if (base === undefined) return null
 

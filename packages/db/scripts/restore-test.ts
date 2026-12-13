@@ -47,7 +47,6 @@
  *   RESTORE_TEST_REPORT_DIR                optional
  *   RESTORE_TEST_KEEP_BRANCH               "1" keeps the restored branch for inspection
  */
-import { floor, log10 } from "@maple/math"
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import * as Predicate from "effect/Predicate"
@@ -137,7 +136,7 @@ const hours = (a: number, b: number): number =>
 const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 /** Order of magnitude, not the number: the report is public. */
-const magnitude = (n: number): string => (n <= 0 ? "0" : `≥ ${10 ** floor(log10(n))}`)
+const magnitude = (n: number): string => (n <= 0 ? "0" : `≥ ${10 ** Math.floor(Math.log10(n))}`)
 
 /**
  * The one gate every destructive call passes through. A branch this script
@@ -202,7 +201,7 @@ const listBackups = (database: string, branch: string): ReadonlyArray<Backup> =>
 const summarizeSchedule = (backups: ReadonlyArray<Backup>) => {
 	const median = (xs: number[]): number | null => {
 		const s = Arr.filter(xs, Number.isFinite).sort((a, b) => Num.subtract(a, b))
-		return s.length === 0 ? null : (s[floor(Num.divideUnsafe(s.length, 2))] ?? null)
+		return s.length === 0 ? null : (s[Math.floor(Num.divideUnsafe(s.length, 2))] ?? null)
 	}
 	const gaps = Arr.map(backups.slice(0, -1), (b, i) =>
 		hours(ms(b.created_at), ms(backups[Num.increment(i)]?.created_at ?? null)),

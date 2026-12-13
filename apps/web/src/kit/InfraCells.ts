@@ -5,7 +5,6 @@
  * `avg → peak` cell and the offset pager under a server-paged table.
  */
 import * as Num from "effect/Number"
-import { ceil, floor } from "@maple/math"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { ListFooter } from "@maple/views/kit/ListFooter"
@@ -80,8 +79,8 @@ export const OffsetPager = <M>(h: Html.H<M>, options: OffsetPagerOptions<M>) => 
 	const hasPrevious = options.offset > 0
 	const hasNext = Num.sum(options.offset, options.shown) < options.total
 	if (!hasPrevious && !hasNext) return null
-	const page = Num.increment(floor(Num.divideUnsafe(options.offset, options.pageSize)))
-	const pages = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(options.total, options.pageSize)))
+	const page = Num.increment(Math.floor(Num.divideUnsafe(options.offset, options.pageSize)))
+	const pages = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(options.total, options.pageSize)))
 	return ListFooter(h, {
 		align: "start",
 		className: "px-0 py-1",

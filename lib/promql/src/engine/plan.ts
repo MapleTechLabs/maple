@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { floor } from "@maple/math"
 import type { AtModifier, Expr, MatrixSelector, SubqueryExpr, VectorSelector } from "../ast"
 import {
 	LOOKBACK_MS,
@@ -76,7 +75,7 @@ export const subqueryGrid = (sub: SubqueryExpr, grid: TimeGrid, params: QueryPar
 	const stepMs = sub.stepMs ?? DEFAULT_SUBQUERY_STEP_MS
 	const earliest = Num.subtract(Num.subtract(outer.startMs, sub.offsetMs), sub.rangeMs)
 	// Windows are left-open, so a point exactly on `earliest` is excluded.
-	const startMs = Num.multiply(Num.increment(floor(Num.divideUnsafe(earliest, stepMs))), stepMs)
+	const startMs = Num.multiply(Num.increment(Math.floor(Num.divideUnsafe(earliest, stepMs))), stepMs)
 	return { startMs, endMs: Num.subtract(outer.endMs, sub.offsetMs), stepMs }
 }
 
@@ -99,7 +98,7 @@ const request = (
 			? Num.sum(
 					g.startMs,
 					Num.multiply(
-						floor(Num.divideUnsafe(Num.subtract(g.endMs, g.startMs), g.stepMs)),
+						Math.floor(Num.divideUnsafe(Num.subtract(g.endMs, g.startMs), g.stepMs)),
 						g.stepMs,
 					),
 				)
@@ -211,7 +210,9 @@ export const planPushdowns = (expr: Expr, params: QueryParams): Map<Expr, Pushdo
 	const instant = isInstant(params) || params.stepMs <= 0
 	const steps = instant
 		? 1
-		: Num.increment(floor(Num.divideUnsafe(Num.subtract(params.endMs, params.startMs), params.stepMs)))
+		: Num.increment(
+				Math.floor(Num.divideUnsafe(Num.subtract(params.endMs, params.startMs), params.stepMs)),
+			)
 	const offer = (
 		node: Expr,
 		inner: { selector: VectorSelector; func: PushdownFunction; rangeMs: number },
@@ -289,7 +290,9 @@ export const MAX_POINTS_PER_SERIES = 11_000
  */
 export const resolutionError = (expr: Expr, params: QueryParams): string | undefined => {
 	const points = (g: TimeGrid) =>
-		g.stepMs > 0 ? Num.increment(floor(Num.divideUnsafe(Num.subtract(g.endMs, g.startMs), g.stepMs))) : 1
+		g.stepMs > 0
+			? Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(g.endMs, g.startMs), g.stepMs)))
+			: 1
 	const instant = isInstant(params)
 	const top: TimeGrid = instant
 		? { startMs: params.startMs, endMs: params.startMs, stepMs: 0 }
@@ -300,7 +303,7 @@ export const resolutionError = (expr: Expr, params: QueryParams): string | undef
 	// Prometheus' API counts intervals, not points: 11,000 steps (11,001 points) still pass.
 	if (
 		!instant &&
-		floor(Num.divideUnsafe(Num.subtract(params.endMs, params.startMs), params.stepMs)) >
+		Math.floor(Num.divideUnsafe(Num.subtract(params.endMs, params.startMs), params.stepMs)) >
 			MAX_POINTS_PER_SERIES
 	) {
 		return `exceeded maximum resolution of ${MAX_POINTS_PER_SERIES.toLocaleString("en-US")} points per timeseries. Try decreasing the query resolution (?step=XX)`

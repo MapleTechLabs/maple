@@ -1,28 +1,4 @@
-import {
-	PI,
-	abs as mathAbs,
-	acos as mathAcos,
-	acosh as mathAcosh,
-	asin as mathAsin,
-	asinh as mathAsinh,
-	atan as mathAtan,
-	atanh as mathAtanh,
-	ceil as mathCeil,
-	cos as mathCos,
-	cosh as mathCosh,
-	exp as mathExp,
-	floatingDivide,
-	floor as mathFloor,
-	log,
-	log10 as mathLog10,
-	log2 as mathLog2,
-	sin as mathSin,
-	sinh as mathSinh,
-	sqrt as mathSqrt,
-	tan as mathTan,
-	tanh as mathTanh,
-	trunc,
-} from "@maple/math"
+import { goDivide } from "./binary"
 import { Number as Num, BigInt as Big, Option, Result } from "effect"
 import {
 	compareLabels,
@@ -40,29 +16,29 @@ import { anchoredRegex, type RegexMatch } from "../regex"
 type R = Result.Result<InstantVector, EvalError>
 
 const SIMPLE = {
-	abs: mathAbs,
-	ceil: mathCeil,
-	floor: mathFloor,
-	exp: mathExp,
-	ln: log,
-	log2: mathLog2,
-	log10: mathLog10,
-	sqrt: mathSqrt,
+	abs: Math.abs,
+	ceil: Math.ceil,
+	floor: Math.floor,
+	exp: Math.exp,
+	ln: Math.log,
+	log2: Math.log2,
+	log10: Math.log10,
+	sqrt: Math.sqrt,
 	sgn: (v) => (v < 0 ? -1 : v > 0 ? 1 : v),
-	sin: mathSin,
-	cos: mathCos,
-	tan: mathTan,
-	asin: mathAsin,
-	acos: mathAcos,
-	atan: mathAtan,
-	sinh: mathSinh,
-	cosh: mathCosh,
-	tanh: mathTanh,
-	asinh: mathAsinh,
-	acosh: mathAcosh,
-	atanh: mathAtanh,
-	deg: (v) => Num.divideUnsafe(Num.multiply(v, 180), PI),
-	rad: (v: number) => Num.divideUnsafe(Num.multiply(v, PI), 180),
+	sin: Math.sin,
+	cos: Math.cos,
+	tan: Math.tan,
+	asin: Math.asin,
+	acos: Math.acos,
+	atan: Math.atan,
+	sinh: Math.sinh,
+	cosh: Math.cosh,
+	tanh: Math.tanh,
+	asinh: Math.asinh,
+	acosh: Math.acosh,
+	atanh: Math.atanh,
+	deg: (v) => Num.divideUnsafe(Num.multiply(v, 180), Math.PI),
+	rad: (v: number) => Num.divideUnsafe(Num.multiply(v, Math.PI), 180),
 } satisfies Record<string, (v: number) => number>
 
 /** Go's time functions on `time.Unix(floor(v), 0).UTC()`. */
@@ -84,7 +60,7 @@ const goInt64 = (value: number): bigint => {
 	if (Number.isNaN(value)) return 0n
 	if (value >= 2 ** 63) return INT64_MAX
 	if (value < -(2 ** 63)) return INT64_MIN
-	return BigInt(trunc(value))
+	return BigInt(Math.trunc(value))
 }
 
 const isLeap = (year: number): boolean =>
@@ -99,16 +75,16 @@ const civilTime = (unixSeconds: bigint): CivilTime => {
 	const secondOfDay = Number(Big.subtract(unixSeconds, Big.multiply(floorDays, 86_400n)))
 	const days = Number(floorDays)
 	const z = Num.sum(days, 719_468)
-	const era = mathFloor(Num.divideUnsafe(z, 146_097))
+	const era = Math.floor(Num.divideUnsafe(z, 146_097))
 	const dayOfEra = Num.subtract(z, Num.multiply(era, 146_097))
-	const yearOfEra = mathFloor(
+	const yearOfEra = Math.floor(
 		Num.divideUnsafe(
 			Num.subtract(
 				Num.sum(
-					Num.subtract(dayOfEra, mathFloor(Num.divideUnsafe(dayOfEra, 1460))),
-					mathFloor(Num.divideUnsafe(dayOfEra, 36_524)),
+					Num.subtract(dayOfEra, Math.floor(Num.divideUnsafe(dayOfEra, 1460))),
+					Math.floor(Num.divideUnsafe(dayOfEra, 36_524)),
 				),
-				mathFloor(Num.divideUnsafe(dayOfEra, 146_096)),
+				Math.floor(Num.divideUnsafe(dayOfEra, 146_096)),
 			),
 			365,
 		),
@@ -116,15 +92,15 @@ const civilTime = (unixSeconds: bigint): CivilTime => {
 	const dayOfMarchYear = Num.subtract(
 		dayOfEra,
 		Num.subtract(
-			Num.sum(Num.multiply(365, yearOfEra), mathFloor(Num.divideUnsafe(yearOfEra, 4))),
-			mathFloor(Num.divideUnsafe(yearOfEra, 100)),
+			Num.sum(Num.multiply(365, yearOfEra), Math.floor(Num.divideUnsafe(yearOfEra, 4))),
+			Math.floor(Num.divideUnsafe(yearOfEra, 100)),
 		),
 	)
-	const monthFromMarch = mathFloor(Num.divideUnsafe(Num.sum(Num.multiply(5, dayOfMarchYear), 2), 153))
+	const monthFromMarch = Math.floor(Num.divideUnsafe(Num.sum(Num.multiply(5, dayOfMarchYear), 2), 153))
 	const day = Num.increment(
 		Num.subtract(
 			dayOfMarchYear,
-			mathFloor(Num.divideUnsafe(Num.sum(Num.multiply(153, monthFromMarch), 2), 5)),
+			Math.floor(Num.divideUnsafe(Num.sum(Num.multiply(153, monthFromMarch), 2), 5)),
 		),
 	)
 	const month = monthFromMarch < 10 ? Num.sum(monthFromMarch, 3) : Num.subtract(monthFromMarch, 9)
@@ -139,8 +115,8 @@ const civilTime = (unixSeconds: bigint): CivilTime => {
 		day,
 		dayOfYear,
 		weekday: Num.remainder(Num.sum(Num.remainder(Num.sum(days, 4), 7), 7), 7),
-		hour: mathFloor(Num.divideUnsafe(secondOfDay, 3600)),
-		minute: mathFloor(Num.divideUnsafe(Num.remainder(secondOfDay, 3600), 60)),
+		hour: Math.floor(Num.divideUnsafe(secondOfDay, 3600)),
+		minute: Math.floor(Num.divideUnsafe(Num.remainder(secondOfDay, 3600), 60)),
 	}
 }
 
@@ -343,9 +319,9 @@ export const instantFunction = (
 		case "round": {
 			const toNearest = params.length === 0 ? Result.succeed(1) : numberParam(params, 0, func)
 			return Result.flatMap(toNearest, (n) => {
-				const inverse = floatingDivide(1, n)
+				const inverse = goDivide(1, n)
 				return mapValues(vector, evalTimeMs, (v) =>
-					floatingDivide(mathFloor(Num.sum(Num.multiply(v, inverse), 0.5)), inverse),
+					goDivide(Math.floor(Num.sum(Num.multiply(v, inverse), 0.5)), inverse),
 				)
 			})
 		}

@@ -4,7 +4,6 @@
  *
  * Pure, so the rules are tested without a database or a provider; `PrReviewService` does the I/O.
  */
-import { abs } from "@maple/math"
 import {
 	type PrReviewCategory,
 	PrReviewFinding,
@@ -379,7 +378,7 @@ const restates = (
 	finding.path === tracked.path &&
 	finding.category === tracked.category &&
 	((isScanFinding(finding) && finding.title === tracked.title) ||
-		(abs(Num.subtract(finding.line, tracked.line)) <= SAME_ISSUE_LINES &&
+		(Math.abs(Num.subtract(finding.line, tracked.line)) <= SAME_ISSUE_LINES &&
 			similarTitles(finding.title, tracked.title)))
 
 /**

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { randomBytes } from "node:crypto"
 import { fmtMetricTs } from "@maple/backend/services/warehouse/metric-rows"
 import { Number as Num, DateTime, Array as Arr } from "effect"
@@ -78,7 +77,7 @@ const SIDE_EVENTS = [
 type Rand = () => number
 
 const pick = <A extends readonly [unknown, ...ReadonlyArray<unknown>]>(rand: Rand, items: A): A[number] =>
-	items[floor(Num.multiply(rand(), items.length))] ?? items[0]
+	items[Math.floor(Num.multiply(rand(), items.length))] ?? items[0]
 const id = (prefix: string) => `${prefix}_${randomBytes(8).toString("hex")}`
 
 export interface DemoProductRows {

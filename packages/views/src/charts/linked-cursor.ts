@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import { formatDuration } from "@maple/ui/lib/format"
 import { getBrowserTimeZone, isValidIanaTimeZone } from "@maple/ui/lib/timezone"
 import { Number as Num, Effect, Option, Queue, Schema, Stream, Array as Arr } from "effect"
@@ -358,7 +357,7 @@ const listenForDrags = <A>(
 		}
 		if (drag.cancelled) return
 		if (!drag.moved) {
-			if (abs(Num.subtract(event.clientX, drag.fromX)) < DRAG_THRESHOLD_PX) return
+			if (Math.abs(Num.subtract(event.clientX, drag.fromX)) < DRAG_THRESHOLD_PX) return
 			drag.moved = true
 			setCursorVisible(false)
 			getSelection()?.removeAllRanges()
@@ -374,7 +373,7 @@ const listenForDrags = <A>(
 		state.dragEndedAt = event.timeStamp
 		if (drag.cancelled) return
 		clearBand(drag)
-		if (abs(Num.subtract(event.clientX, drag.fromX)) < DRAG_THRESHOLD_PX) return
+		if (Math.abs(Num.subtract(event.clientX, drag.fromX)) < DRAG_THRESHOLD_PX) return
 		const range = draggedRange(drag.axis, drag.left, drag.fromX, event.clientX)
 		if (range.endMs > range.startMs) selected(range)
 	}

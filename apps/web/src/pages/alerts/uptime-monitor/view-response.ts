@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The response time chart with its availability strip, and the HTTP phase breakdown. */
-import { floor } from "@maple/math"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { medianOf } from "@maple/ui/lib/number"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -119,7 +118,7 @@ const checksPerBucket = (points: ReadonlyArray<CheckPoint>): number => {
 		),
 		Order.Number,
 	)
-	return counts[floor(Num.divideUnsafe(counts.length, 2))] ?? 0
+	return counts[Math.floor(Num.divideUnsafe(counts.length, 2))] ?? 0
 }
 
 /**

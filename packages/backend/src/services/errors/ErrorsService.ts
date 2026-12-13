@@ -1,4 +1,3 @@
-import { ceil, floor as mathFloor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import {
 	ActorDocument,
@@ -1327,7 +1326,7 @@ const make: Effect.Effect<
 			if (widthMinutes <= 1) return Effect.succeed(state)
 			const nextEndMs = Num.sum(
 				windowStartMs,
-				Num.multiply(ceil(Num.divideUnsafe(widthMinutes, 2)), TICK_MINUTE_MS),
+				Num.multiply(Math.ceil(Num.divideUnsafe(widthMinutes, 2)), TICK_MINUTE_MS),
 			)
 			return scanWindow(nextEndMs).pipe(
 				Effect.flatMap((issuesRaw) =>
@@ -2014,13 +2013,13 @@ const make: Effect.Effect<
 	const runTick: ErrorsServiceApi["runTick"] = Effect.gen(function* () {
 		const nowMs = yield* Clock.currentTimeMillis
 		const cutoffMs = Num.subtract(
-			Num.multiply(mathFloor(Num.divideUnsafe(nowMs, TICK_MINUTE_MS)), TICK_MINUTE_MS),
+			Num.multiply(Math.floor(Num.divideUnsafe(nowMs, TICK_MINUTE_MS)), TICK_MINUTE_MS),
 			TICK_INGESTION_LAG_MS,
 		)
 
 		const retentionRan =
 			Num.remainder(
-				mathFloor(Num.divideUnsafe(nowMs, RETENTION_PHASE_PERIOD_MS)),
+				Math.floor(Num.divideUnsafe(nowMs, RETENTION_PHASE_PERIOD_MS)),
 				RETENTION_PHASE_EVERY_N_TICKS,
 			) === 0
 

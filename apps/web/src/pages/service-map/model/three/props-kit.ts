@@ -1,4 +1,4 @@
-import { floatingRemainder, PI, cos, imul, sin } from "@maple/math"
+import { fractionalPart } from "@maple/ui/lib/number"
 import type { MachineFinish as LegacyMachineFinish } from "./palette"
 import * as THREE from "three"
 import {
@@ -57,14 +57,15 @@ export function breeze(
 /** FNV-1a over a node id: the same service always draws the same homestead. */
 export function seedOf(id: string) {
 	return (
-		Arr.reduce(Array.from(id), 2166136261, (hash, char) => imul(hash ^ codeUnitAt(char, 0), 16777619)) >>>
-		0
+		Arr.reduce(Array.from(id), 2166136261, (hash, char) =>
+			Math.imul(hash ^ codeUnitAt(char, 0), 16777619),
+		) >>> 0
 	)
 }
 
 /** A deterministic choice in [0, n) for one named trait of a seeded machine. */
 export function variant(seed: number, salt: number, n: number) {
-	const mixed = imul(seed ^ imul(Num.increment(salt), 0x9e3779b1), 0x85ebca6b)
+	const mixed = Math.imul(seed ^ Math.imul(Num.increment(salt), 0x9e3779b1), 0x85ebca6b)
 	return Num.remainder((mixed ^ (mixed >>> 15)) >>> 0, n)
 }
 
@@ -116,8 +117,8 @@ export const range = (count: number) => Array.from({ length: Num.ReducerMax.comb
 /** An octagon of end grain on an x- or z-facing cut. */
 export function grain([x, y, z]: Vec3, normal: "x" | "z", radius: number) {
 	const at = (k: number) => {
-		const u = Num.multiply(radius, cos(Num.divideUnsafe(Num.multiply(k, PI), 4))),
-			v = Num.multiply(radius, sin(Num.divideUnsafe(Num.multiply(k, PI), 4)))
+		const u = Num.multiply(radius, Math.cos(Num.divideUnsafe(Num.multiply(k, Math.PI), 4))),
+			v = Num.multiply(radius, Math.sin(Num.divideUnsafe(Num.multiply(k, Math.PI), 4)))
 		return normal === "x" ? [x, Num.sum(y, v), Num.sum(z, u)] : [Num.sum(x, u), Num.sum(y, v), z]
 	}
 	return Arr.flatMap(range(8), (k) => [...at(k), ...at(Num.increment(k))])
@@ -148,18 +149,20 @@ export function mapleSmoke(scope: Scope, { position, finish }: { position: Vec3;
 	const phase = Num.divideUnsafe(variant(finish.seed, 32, 100), 100)
 	breeze(scope, finish, (seconds) => {
 		for (let i = 0; i < count; i = Num.increment(i)) {
-			const t = floatingRemainder(
+			const t = fractionalPart(
 				Num.sum(Num.sum(Num.multiply(seconds, speed), Num.divideUnsafe(i, count)), phase),
-				1,
 			)
 			const size = Num.multiply(
-				Num.multiply(Num.sum(0.5, Num.multiply(finish.activity, 0.58)), sin(Num.multiply(PI, t))),
+				Num.multiply(
+					Num.sum(0.5, Num.multiply(finish.activity, 0.58)),
+					Math.sin(Num.multiply(Math.PI, t)),
+				),
 				Num.sum(0.68, t),
 			)
 			pose.position.set(
 				Num.sum(
 					Num.multiply(Num.multiply(t, t), 0.64),
-					Num.multiply(0.045, sin(Num.multiply(10, t))),
+					Num.multiply(0.045, Math.sin(Num.multiply(10, t))),
 				),
 				Num.multiply(t, Num.sum(0.86, Num.multiply(finish.activity, 0.64))),
 				Num.multiply(-0.14, t),

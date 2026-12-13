@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { SQRT2, abs, atan2, floor, hypot } from "@maple/math"
 import "./dotmatrix-loader.css"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr } from "effect"
@@ -40,11 +39,11 @@ const remap = (opacity: number): number => {
 }
 
 const dot = <M>(h: Html.H<M>, index: number) => {
-	const row = floor(Num.divideUnsafe(index, 3))
+	const row = Math.floor(Num.divideUnsafe(index, 3))
 	const col = Num.remainder(index, 3)
 	const dx = Num.decrement(col)
 	const dy = Num.decrement(row)
-	const manhattan = Num.sum(abs(dx), abs(dy))
+	const manhattan = Num.sum(Math.abs(dx), Math.abs(dy))
 	const ring = Num.ReducerMax.combine(0, Num.ReducerMin.combine(2, manhattan))
 	return h.span
 		.class("dmx-dot dmx-center-ripple-3")
@@ -54,13 +53,13 @@ const dot = <M>(h: Html.H<M>, index: number) => {
 			styleText({
 				width: `${DOT_SIZE}px`,
 				height: `${DOT_SIZE}px`,
-				"--dmx-distance": String(hypot(dx, dy)),
+				"--dmx-distance": String(Math.hypot(dx, dy)),
 				"--dmx-row": String(row),
 				"--dmx-col": String(col),
 				"--dmx-x": `${Num.multiply(dx, Num.sum(DOT_SIZE, GAP))}px`,
 				"--dmx-y": `${Num.multiply(dy, Num.sum(DOT_SIZE, GAP))}px`,
-				"--dmx-angle": String(atan2(dy, dx)),
-				"--dmx-radius": String(Num.divideUnsafe(hypot(dx, dy), SQRT2)),
+				"--dmx-angle": String(Math.atan2(dy, dx)),
+				"--dmx-radius": String(Num.divideUnsafe(Math.hypot(dx, dy), Math.SQRT2)),
 				"--dmx-manhattan": String(manhattan),
 				"--dmx-center-ripple-ring": String(ring),
 				opacity: String(

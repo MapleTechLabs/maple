@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { gcpInfraMetrics, type GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { ERROR_RATE_WARN } from "@maple/ui/lib/error-rate"
@@ -60,7 +59,10 @@ export function gcpSparklineBucketSeconds(startTime: string, endTime: string): n
 	const windowSeconds = gcpWindowSeconds(startTime, endTime)
 	return Num.ReducerMax.combine(
 		60,
-		Num.multiply(ceil(Num.divideUnsafe(Num.divideUnsafe(windowSeconds, GCP_SPARKLINE_BUCKETS), 60)), 60),
+		Num.multiply(
+			Math.ceil(Num.divideUnsafe(Num.divideUnsafe(windowSeconds, GCP_SPARKLINE_BUCKETS), 60)),
+			60,
+		),
 	)
 }
 
@@ -76,10 +78,10 @@ export function gcpSparks(
 	window: { readonly startTime: string; readonly endTime: string; readonly bucketSeconds: number },
 ): GcpSparks {
 	const step = Num.multiply(window.bucketSeconds, 1000)
-	const first = Num.multiply(floor(Num.divideUnsafe(utcMs(window.startTime), step)), step)
+	const first = Num.multiply(Math.floor(Num.divideUnsafe(utcMs(window.startTime), step)), step)
 	const buckets = Num.ReducerMax.combine(
 		1,
-		Num.increment(floor(Num.divideUnsafe(Num.subtract(utcMs(window.endTime), first), step))),
+		Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(utcMs(window.endTime), first), step))),
 	)
 	const sparks = new Map<string, Map<string, Array<number>>>()
 	for (const { service, points } of reads) {

@@ -6,7 +6,6 @@
  * also what renders them into the published description: a description cannot claim a
  * default the decoder does not apply.
  */
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	Clock,
@@ -343,7 +342,8 @@ export const optionalJson = <S extends Schema.Codec<unknown, unknown>>(schema: S
 
 const clampTo = (spec: { readonly min: number; readonly max: number }) =>
 	SchemaTransformation.transform<number, number>({
-		decode: (value) => Num.ReducerMin.combine(Num.ReducerMax.combine(spec.min, floor(value)), spec.max),
+		decode: (value) =>
+			Num.ReducerMin.combine(Num.ReducerMax.combine(spec.min, Math.floor(value)), spec.max),
 		encode: (value) => value,
 	})
 

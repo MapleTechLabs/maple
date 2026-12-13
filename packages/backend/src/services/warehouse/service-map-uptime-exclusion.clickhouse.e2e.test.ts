@@ -5,7 +5,6 @@
 // live join over the partial hours, the rollup writer sealing the interior, and
 // hours sealed before the exclusion existed.
 
-import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Array as Arr, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
@@ -31,7 +30,7 @@ const MINUTE_MS = 60_000
 const chDateTime = (epochMs: number): string =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
-const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 // Unaligned at both ends, so the partial hours hold rows the live join must read.
 const START_MS = BASE_MS + 10 * HOUR_MS + 30 * MINUTE_MS
 const END_MS = BASE_MS + 13 * HOUR_MS + 15 * MINUTE_MS

@@ -1,4 +1,3 @@
-import { floatingRemainder } from "@maple/math"
 import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { tokenProperty } from "../../charts/theme-colors"
 import { VIEWPORT_ATTRIBUTE } from "../xyflow/attach"
@@ -10,7 +9,7 @@ import {
 	type PathCache,
 	type Track,
 } from "./particle-tracks"
-import { nonZeroOr } from "@maple/ui/lib/number"
+import { fractionalPart, nonZeroOr } from "@maple/ui/lib/number"
 
 // The particle canvas: one canvas, one rAF loop, a global particle budget. The edges
 // it animates arrive as `data-tracks` (the view's serialized geometry); the camera is read
@@ -113,9 +112,8 @@ const drawFrame = (
 	let painted = false
 	ctx.lineCap = "round"
 	for (const track of tracks) {
-		track.phase = floatingRemainder(
+		track.phase = fractionalPart(
 			Num.sum(track.phase, Num.divideUnsafe(Num.multiply(elapsed, PACKET_SPEED), track.spacing)),
-			1,
 		)
 		if (!visible(track)) continue
 		// A dimmer, narrower tail follows the head through each corner.

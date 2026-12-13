@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { PI, hypot } from "@maple/math"
 import { fade } from "./appearance"
 import { sketchDrawing, type Vec3 } from "./kit"
 import * as THREE from "three"
@@ -13,7 +12,7 @@ const stock = {
 	log: new THREE.CylinderGeometry(1, 1, 1, 10),
 	tier: new THREE.ConeGeometry(1, 1, 8),
 }
-const quarterTurn = Num.divideUnsafe(PI, 2)
+const quarterTurn = Num.divideUnsafe(Math.PI, 2)
 
 /** Batch all the different colours of a building's trim into one drawing.
  * Reserve ink for silhouettes so small fittings don't turn black at map scale. */
@@ -92,7 +91,10 @@ export function shakes(
 			b = at(1, v, 0)
 		const n = Num.ReducerMax.combine(
 			2,
-			Num.round(Num.divideUnsafe(hypot(Num.subtract(a[0], b[0]), Num.subtract(a[2], b[2])), 0.22), 0),
+			Num.round(
+				Num.divideUnsafe(Math.hypot(Num.subtract(a[0], b[0]), Num.subtract(a[2], b[2])), 0.22),
+				0,
+			),
 		)
 		const offset = Num.remainder(row, 2) === 0 ? 0 : 0.5
 		for (let col = 0; col < Num.sum(n, offset); col = Num.increment(col)) {

@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The incident page's derivations: the incident and its rule from the live rows, and what it sends. */
-import { floor } from "@maple/math"
 import {
 	AlertFlowId,
 	AlertFlowRunId,
@@ -46,7 +45,7 @@ const MINUTE_MS = 60_000
 
 /** The minute the incident was last seen. */
 export const minuteOf = (nowMs: number): number =>
-	Num.multiply(floor(Num.divideUnsafe(nowMs, MINUTE_MS)), MINUTE_MS)
+	Num.multiply(Math.floor(Num.divideUnsafe(nowMs, MINUTE_MS)), MINUTE_MS)
 
 /** The alert flow whose run opened the incident, and that run when known. */
 export interface IncidentFlow {

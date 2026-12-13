@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import {
 	Number as Num,
@@ -193,9 +192,9 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 			const configuredFillConcurrency = yield* fillConcurrencyConfig
 			const configuredSegmentBucketCount = yield* segmentBucketsConfig
 			const configuredReadConcurrency = yield* readConcurrencyConfig
-			const fillConcurrency = Num.ReducerMax.combine(1, floor(configuredFillConcurrency))
-			const segmentBucketCount = Num.ReducerMax.combine(1, floor(configuredSegmentBucketCount))
-			const readConcurrency = Num.ReducerMax.combine(1, floor(configuredReadConcurrency))
+			const fillConcurrency = Num.ReducerMax.combine(1, Math.floor(configuredFillConcurrency))
+			const segmentBucketCount = Num.ReducerMax.combine(1, Math.floor(configuredSegmentBucketCount))
+			const readConcurrency = Num.ReducerMax.combine(1, Math.floor(configuredReadConcurrency))
 
 			const getOrComputeBuckets = Effect.fn("BucketCacheService.getOrComputeBuckets")(function* <E, R>(
 				request: BucketCacheRequest,

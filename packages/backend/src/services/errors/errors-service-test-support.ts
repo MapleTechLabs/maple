@@ -1,6 +1,5 @@
 // Shared fixtures for the ErrorsService suites, split across files so CI can shard them.
 // Each importing test file registers its own `afterEach` cleanup for `createdDbs`.
-import { floor } from "@maple/math"
 import { assert } from "@effect/vitest"
 import { Number as Num, Clock, ConfigProvider, Effect, Layer, Schema, Array as Arr, Option } from "effect"
 import {
@@ -569,7 +568,10 @@ export const runTicksUntilCaughtUp = Effect.fn("test.runTicksUntilCaughtUp")(fun
 	}
 	for (let i = 0; i < maxTicks; i = Num.increment(i)) {
 		const nowMs = yield* Clock.currentTimeMillis
-		const cutoffMs = Num.subtract(Num.multiply(floor(Num.divideUnsafe(nowMs, 60_000)), 60_000), 60_000)
+		const cutoffMs = Num.subtract(
+			Num.multiply(Math.floor(Num.divideUnsafe(nowMs, 60_000)), 60_000),
+			60_000,
+		)
 		const cursor = yield* database.execute((db) => db.run(PG.from(ErrorTickStates).select()))
 		const behind = cursor.length === 0 || Arr.some(cursor, (row) => row.processedThrough < cutoffMs)
 		if (!behind) break

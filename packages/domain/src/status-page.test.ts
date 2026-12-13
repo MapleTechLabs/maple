@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { StatusPageComponentId, StatusPageId } from "@maple/primitives"
@@ -103,7 +102,7 @@ describe("isStatusPageImageDataUrl", () => {
 	/** Base64 that decodes to exactly `bytes` bytes. */
 	const payloadOf = (bytes: number): string => {
 		const rest = bytes % 3
-		const whole = Str.repeat(floor(bytes / 3))("AAAA")
+		const whole = Str.repeat(Math.floor(bytes / 3))("AAAA")
 		return rest === 0 ? whole : rest === 1 ? `${whole}AA==` : `${whole}AAA=`
 	}
 

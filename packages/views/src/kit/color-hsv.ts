@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /** HSV and `#rrggbb` for the colour picker: hue in degrees 0 to 360, saturation and value 0 to 1. */
@@ -32,7 +31,7 @@ export const hsvToHex = ({ hue, saturation, value }: Hsv): string => {
 	const v = clamp(value, 0, 1)
 	const sector = Num.divideUnsafe(Num.remainder(Num.sum(Num.remainder(hue, 360), 360), 360), 60)
 	const chroma = Num.multiply(v, s)
-	const x = Num.multiply(chroma, Num.subtract(1, abs(Num.decrement(Num.remainder(sector, 2)))))
+	const x = Num.multiply(chroma, Num.subtract(1, Math.abs(Num.decrement(Num.remainder(sector, 2)))))
 	const m = Num.subtract(v, chroma)
 	const [r, g, b] =
 		sector < 1

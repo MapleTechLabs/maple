@@ -13,7 +13,6 @@
  * scale to invert.
  */
 import * as Num from "effect/Number"
-import { abs } from "@maple/math"
 export function findNearestSeriesKey(
 	seriesYByKey: Readonly<Record<string, number>>,
 	candidateKeys: readonly string[],
@@ -28,7 +27,7 @@ export function findNearestSeriesKey(
 	for (const key of candidateKeys) {
 		const y = seriesYByKey[key]
 		if (y == null || !Number.isFinite(y)) continue
-		const distance = abs(Num.subtract(y, pointerY))
+		const distance = Math.abs(Num.subtract(y, pointerY))
 		if (distance < nearestDistance) {
 			nearestDistance = distance
 			nearestKey = key

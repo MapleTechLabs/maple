@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { exp, floor, sin } from "@maple/math"
 import { Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { ChartSpec } from "@maple/views/charts/chart-spec"
@@ -40,23 +39,23 @@ const TOKENS = ["--border", "--background", "var(--chart-p50)", "var(--chart-p95
  * Smooth in `at`, so sampling it a little later moves the line without changing its shape.
  */
 const valuesAt = (at: number): Readonly<Record<Percentile, number>> => {
-	const slow = exp(Num.divideUnsafe(-(Num.subtract(Num.remainder(at, 64), 40) ** 2), 30))
+	const slow = Math.exp(Num.divideUnsafe(-(Num.subtract(Num.remainder(at, 64), 40) ** 2), 30))
 	const p50 = Num.sum(
 		Num.sum(
-			Num.sum(24, Num.multiply(3, sin(Num.divideUnsafe(at, 5)))),
-			Num.multiply(1.5, sin(Num.increment(Num.divideUnsafe(at, 2.1)))),
+			Num.sum(24, Num.multiply(3, Math.sin(Num.divideUnsafe(at, 5)))),
+			Num.multiply(1.5, Math.sin(Num.increment(Num.divideUnsafe(at, 2.1)))),
 		),
 		Num.multiply(slow, 9),
 	)
 	const p95 = Num.sum(
 		Num.sum(
-			Num.sum(132, Num.multiply(14, sin(Num.increment(Num.divideUnsafe(at, 7))))),
-			Num.multiply(8, sin(Num.divideUnsafe(at, 2.6))),
+			Num.sum(132, Num.multiply(14, Math.sin(Num.increment(Num.divideUnsafe(at, 7))))),
+			Num.multiply(8, Math.sin(Num.divideUnsafe(at, 2.6))),
 		),
 		Num.multiply(slow, 150),
 	)
 	const p99 = Num.sum(
-		Num.sum(Num.multiply(p95, 1.7), Num.multiply(12, sin(Num.sum(Num.divideUnsafe(at, 3.3), 2)))),
+		Num.sum(Num.multiply(p95, 1.7), Num.multiply(12, Math.sin(Num.sum(Num.divideUnsafe(at, 3.3), 2)))),
 		Num.multiply(slow, 110),
 	)
 	return {
@@ -160,7 +159,7 @@ const ChartPlot = (h: H, model: LiveMetricsModel) =>
 
 /** The newest complete minute, one figure per percentile: they change when a minute closes, not every frame. */
 const Figures = (h: H, minutes: number) => {
-	const latest = valuesAt(Num.subtract(Num.sum(floor(minutes), WINDOW), 2))
+	const latest = valuesAt(Num.subtract(Num.sum(Math.floor(minutes), WINDOW), 2))
 	return h.div.class("mb-3 flex gap-x-5 whitespace-nowrap").children(
 		Arr.map(PERCENTILES, (key) =>
 			h.div

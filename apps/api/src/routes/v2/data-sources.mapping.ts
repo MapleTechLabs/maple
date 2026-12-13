@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import type {
 	CatalogEntryView,
 	DataSourceNotFoundError,
@@ -205,7 +204,7 @@ export const mapServiceErrors = <A, R>(effect: Effect.Effect<A, ExternalDataSour
 								{
 									retryAfterSeconds: Num.ReducerMax.combine(
 										1,
-										ceil(error.retryAfterSeconds),
+										Math.ceil(error.retryAfterSeconds),
 									),
 								}),
 					}),

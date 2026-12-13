@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Effect, Schema } from "effect"
 import { TestClock } from "effect/testing"
@@ -32,8 +31,8 @@ const requestFor = ({
 }: QuerySpecFixture) => {
 	if (query.kind === "timeseries" && query.bucketSeconds !== undefined) {
 		const step = query.bucketSeconds * 1000
-		const from = floor(parseWarehouseDateTime(startTime) / step) * step
-		const to = ceil(parseWarehouseDateTime(endTime) / step) * step
+		const from = Math.floor(parseWarehouseDateTime(startTime) / step) * step
+		const to = Math.ceil(parseWarehouseDateTime(endTime) / step) * step
 		return new QueryEngineExecuteRequest({
 			query,
 			startTime: formatWarehouseDateTime(from),

@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import { Command, Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { DateTime, Number as Num, Array as Arr, Effect, Schema } from "effect"
@@ -237,7 +236,7 @@ const compactView = (
 									h.span
 										.class("block text-fg-muted")
 										.children(
-											`${formatCurrency(Num.multiply(abs(savings), 12))} a year${savings > 0 ? ` · ${savingsPct}% less` : ""}`,
+											`${formatCurrency(Num.multiply(Math.abs(savings), 12))} a year${savings > 0 ? ` · ${savingsPct}% less` : ""}`,
 										),
 								),
 						),

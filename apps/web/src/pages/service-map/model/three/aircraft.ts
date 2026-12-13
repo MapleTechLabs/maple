@@ -1,4 +1,3 @@
-import { floatingRemainder, PI, cos, hypot, sin } from "@maple/math"
 import * as THREE from "three"
 import { Number as Num, Array as Arr } from "effect"
 import { group, mesh, place, sketchDrawing, type Vec3 } from "./kit"
@@ -22,11 +21,11 @@ export function mailPlane() {
 		const box = (position: Vec3, scale: Vec3, color: string) =>
 			s.solid(kit.box, { position, scale, color })
 		const barrel = (position: Vec3, scale: Vec3, color: string) =>
-			s.solid(kit.log, { position, scale, color, rotation: [0, 0, Num.divideUnsafe(-PI, 2)] })
+			s.solid(kit.log, { position, scale, color, rotation: [0, 0, Num.divideUnsafe(-Math.PI, 2)] })
 		s.solid(kit.cap, {
 			position: [-4, 0, 0],
 			scale: [6, 31, 6],
-			rotation: [0, 0, Num.divideUnsafe(PI, 2)],
+			rotation: [0, 0, Num.divideUnsafe(Math.PI, 2)],
 			color: crimson,
 		})
 		barrel([10, 0, 0], [6.3, 6, 6.3], crimson)
@@ -124,7 +123,7 @@ export function aircraft() {
 			0.8,
 			1.25,
 		)
-		const bank = motion ? Num.multiply(sin(Num.multiply(clock, 3)), 0.1) : 0
+		const bank = motion ? Num.multiply(Math.sin(Num.multiply(clock, 3)), 0.1) : 0
 		plane.root.position.set(
 			cover ? Num.divideUnsafe(width, 2) : p.x,
 			cover
@@ -136,7 +135,7 @@ export function aircraft() {
 		plane.body.rotation.x = cover ? Num.sum(-0.58, bank) : Num.sum(-0.34, motion ? f.bank : 0)
 		plane.propeller.rotation.x = Num.multiply(clock, 29)
 		plane.root.scale.setScalar(cover ? Num.ReducerMin.combine(3.4, Num.divideUnsafe(height, 194)) : scale)
-		if (!cover && motion && hypot(f.velocity.x, f.velocity.y) > 5) trail.unshift({ ...p })
+		if (!cover && motion && Math.hypot(f.velocity.x, f.velocity.y) > 5) trail.unshift({ ...p })
 		else if (cover) trail.length = 0
 		else trail.pop()
 		trail.length = Num.ReducerMin.combine(15, trail.length)
@@ -157,9 +156,12 @@ export function aircraft() {
 				dot(
 					spark,
 					i,
-					Num.sum(flash.x, Num.multiply(r, cos(Num.multiply(i, 2.4)))),
+					Num.sum(flash.x, Num.multiply(r, Math.cos(Num.multiply(i, 2.4)))),
 					Num.subtract(
-						Num.sum(Num.subtract(height, flash.y), Num.multiply(r, sin(Num.multiply(i, 2.4)))),
+						Num.sum(
+							Num.subtract(height, flash.y),
+							Num.multiply(r, Math.sin(Num.multiply(i, 2.4))),
+						),
 						Num.multiply(Num.multiply(u, u), 13),
 					),
 					130,
@@ -178,7 +180,7 @@ export function aircraft() {
 			place(ring, {
 				position: [to.x, Num.subtract(height, to.y), 12],
 				scale: active
-					? Num.multiply(scale, Num.sum(1, Num.multiply(0.07, sin(Num.multiply(clock, 6)))))
+					? Num.multiply(scale, Num.sum(1, Num.multiply(0.07, Math.sin(Num.multiply(clock, 6)))))
 					: Num.multiply(0.61, scale),
 			})
 			if (i === Num.decrement(f.route.length)) {
@@ -189,9 +191,9 @@ export function aircraft() {
 			}
 			const from = active ? p : f.route[Num.decrement(i)]
 			if (!from) return
-			const span = hypot(Num.subtract(to.x, from.x), Num.subtract(to.y, from.y))
+			const span = Math.hypot(Num.subtract(to.x, from.x), Num.subtract(to.y, from.y))
 			for (
-				let d = Num.sum(15, floatingRemainder(Num.multiply(clock, 24), 14));
+				let d = Num.sum(15, Num.remainder(Num.multiply(clock, 24), 14));
 				d < Num.subtract(span, 15) && count < 160;
 				d = Num.sum(d, 14)
 			) {

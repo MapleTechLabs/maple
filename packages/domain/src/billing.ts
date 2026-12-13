@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Array as Arr, Option, Predicate, Record as Rec, Schema, String as Str } from "effect"
 
 /**
@@ -156,7 +155,7 @@ export const startupTrialDays = (
 	Option.match(trialEndOf(subscriptions), {
 		onNone: () =>
 			Arr.some(trialsUsed ?? [], (trial) => trial.planId === TRIAL_PLAN_ID) ? null : undefined,
-		onSome: (end) => (end > now ? ceil(Num.divideUnsafe(Num.subtract(end, now), DAY_MS)) : null),
+		onSome: (end) => (end > now ? Math.ceil(Num.divideUnsafe(Num.subtract(end, now), DAY_MS)) : null),
 	})
 
 /** AI usage in dollars: one credit is one dollar. Chat, triage, reviews and security audits draw on it. */

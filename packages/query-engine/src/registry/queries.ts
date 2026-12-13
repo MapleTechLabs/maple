@@ -1,4 +1,3 @@
-import { ceil, floor as mathFloor } from "@maple/math"
 import type {
 	ServiceOperationsRequest,
 	ListPodsRequest,
@@ -335,7 +334,7 @@ export const metricDistribution = defineQuery({
 })
 
 const effectiveExemplarsBucketSeconds = (payload: MetricExemplarsRequest): number => {
-	const requested = Num.ReducerMax.combine(1, mathFloor(payload.bucketSeconds))
+	const requested = Num.ReducerMax.combine(1, Math.floor(payload.bucketSeconds))
 	if (payload.cell !== undefined) return requested
 	const startMs = parseWarehouseDateTime(payload.startTime)
 	const endMs = parseWarehouseDateTime(payload.endTime)
@@ -343,19 +342,21 @@ const effectiveExemplarsBucketSeconds = (payload: MetricExemplarsRequest): numbe
 	const bucketMs = Num.multiply(requested, 1000)
 	const alignedBuckets = Num.increment(
 		Num.subtract(
-			mathFloor(Num.divideUnsafe(endMs, bucketMs)),
-			mathFloor(Num.divideUnsafe(startMs, bucketMs)),
+			Math.floor(Num.divideUnsafe(endMs, bucketMs)),
+			Math.floor(Num.divideUnsafe(startMs, bucketMs)),
 		),
 	)
 	if (alignedBuckets <= MAX_TIMESERIES_POINTS) return requested
 	// Coarsen sampling buckets upward to an integer multiple of `requested` so every requested
 	// bucket stays inside a single sample partition and `coverBuckets` stays inside `coverLimit`.
-	const spanSeconds = ceil(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000))
+	const spanSeconds = Math.ceil(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000))
 	const minSampleSeconds = Num.ReducerMax.combine(
 		requested,
-		ceil(Num.divideUnsafe(spanSeconds, Num.ReducerMax.combine(1, Num.decrement(MAX_TIMESERIES_POINTS)))),
+		Math.ceil(
+			Num.divideUnsafe(spanSeconds, Num.ReducerMax.combine(1, Num.decrement(MAX_TIMESERIES_POINTS))),
+		),
 	)
-	return Num.multiply(ceil(Num.divideUnsafe(minSampleSeconds, requested)), requested)
+	return Num.multiply(Math.ceil(Num.divideUnsafe(minSampleSeconds, requested)), requested)
 }
 
 export const metricExemplars = defineQuery({
@@ -363,7 +364,7 @@ export const metricExemplars = defineQuery({
 	profile: "list",
 	cache: timeRangeCache,
 	compile: (payload: MetricExemplarsRequest, orgId: OrgId) => {
-		const requestedBucketSeconds = Num.ReducerMax.combine(1, mathFloor(payload.bucketSeconds))
+		const requestedBucketSeconds = Num.ReducerMax.combine(1, Math.floor(payload.bucketSeconds))
 		const effectiveBucketSeconds = effectiveExemplarsBucketSeconds(payload)
 		return CH.compile(
 			CH.metricExemplarsQuery({
@@ -1123,7 +1124,7 @@ export const scannerTimelineBucketSeconds = (payload: SecurityExposureRequest): 
 	)
 	return Num.ReducerMax.combine(
 		requested,
-		ceil(
+		Math.ceil(
 			Num.divideUnsafe(
 				Num.divideUnsafe(windowMs, 1000),
 				Num.decrement(CH.SCANNER_TIMELINE_MAX_BUCKETS),

@@ -12,7 +12,6 @@
  * A `CancellationReviewError` is retried there with backoff; the claim row keeps
  * a retry, or a second delivery of the webhook, from posting twice.
  */
-import { ceil, floor } from "@maple/math"
 import { ownBillingCustomer } from "@maple/backend/services/billing/billing-customer"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { type ChatBlock, chatConnectorId, type ChatOutboundError, splitBlocks } from "@maple/chat-platform"
@@ -1002,7 +1001,9 @@ export class CancellationReviewService extends Context.Service<
 								? null
 								: Num.ReducerMax.combine(
 										0,
-										floor(Num.divideUnsafe(Num.subtract(atMs, job.startedAt), DAY_MS)),
+										Math.floor(
+											Num.divideUnsafe(Num.subtract(atMs, job.startedAt), DAY_MS),
+										),
 									),
 						daysUntilEnd:
 							job.phase === "ended"
@@ -1011,7 +1012,7 @@ export class CancellationReviewService extends Context.Service<
 									? null
 									: Num.ReducerMax.combine(
 											0,
-											ceil(
+											Math.ceil(
 												Num.divideUnsafe(Num.subtract(job.expiresAt, nowMs), DAY_MS),
 											),
 										),
@@ -1025,7 +1026,7 @@ export class CancellationReviewService extends Context.Service<
 											? null
 											: Num.ReducerMax.combine(
 													0,
-													floor(
+													Math.floor(
 														Num.divideUnsafe(
 															Num.subtract(atMs, org.info.createdAtMs),
 															DAY_MS,

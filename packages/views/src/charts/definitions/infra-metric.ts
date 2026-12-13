@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import {
 	type ChartUnit,
 	formatSeriesValue,
@@ -117,7 +116,9 @@ const valueTickFormatter =
 			: unit === "cores" || unit === "load"
 				? value.toLocaleString(
 						undefined,
-						abs(value) < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 2 },
+						Math.abs(value) < 0.1
+							? { maximumSignificantDigits: 2 }
+							: { maximumFractionDigits: 2 },
 					)
 				: unit === "bytes_per_second"
 					? formatBytes(value)

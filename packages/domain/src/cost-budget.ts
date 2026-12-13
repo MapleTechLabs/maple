@@ -1,6 +1,5 @@
 // A cost budget: an amount per calendar period over a slice of the org's spend. Its alerts are
 // the tiers of a hidden `cost_budget` alert rule, so this is what the rule stores and measures.
-import { floor } from "@maple/math"
 import { Array as Arr, DateTime, Number as Num, Option, Order, Schema } from "effect"
 import { AlertSeverity } from "./alerts"
 import { CostCurrency, CostFilters, CostMetric } from "./cost"
@@ -92,7 +91,7 @@ export const costBudgetProgress = (
 	const spent = Num.sumAll(Arr.map(inPeriod, (row) => row.cost))
 	// Today is still filling: its cost is spent, but it is no day of the run rate.
 	const complete = Arr.filter(inPeriod, (row) => row.day < today)
-	const completedDays = floor(Num.divideUnsafe(Num.subtract(nowMs, window.startMs), DAY_MS))
+	const completedDays = Math.floor(Num.divideUnsafe(Num.subtract(nowMs, window.startMs), DAY_MS))
 	const throughNewest = Option.match(
 		Arr.last(
 			Arr.sort(

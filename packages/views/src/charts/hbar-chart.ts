@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import { pickValueField, toBreakdownRows } from "./series/breakdown-rows"
 import { formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
@@ -48,7 +47,7 @@ export const hbarLayout = (count: number, height: number) => {
 		height > 0
 			? Num.ReducerMax.combine(
 					1,
-					mathFloor(Num.divideUnsafe(Num.subtract(height, MORE_ROW_H), ROW_FULL_H)),
+					Math.floor(Num.divideUnsafe(Num.subtract(height, MORE_ROW_H), ROW_FULL_H)),
 				)
 			: count
 	const truncated = count > maxRows
@@ -58,7 +57,7 @@ export const hbarLayout = (count: number, height: number) => {
 				0,
 				Num.subtract(
 					count,
-					mathFloor(
+					Math.floor(
 						Num.divideUnsafe(Num.sum(Num.subtract(height, MORE_ROW_H), ROW_GAP), ROW_FULL_H),
 					),
 				),

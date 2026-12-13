@@ -1,7 +1,6 @@
 // The Google Cloud list lab's fixtures, shared with apps/web's `/lab/gcp-infra`.
 // Imports stay relative: the Foldkit typecheck resolves `@/` to its own source.
 
-import { exp, sin } from "@maple/math"
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 
 import type { GcpCloudSqlInstance } from "../pages/infra-integrations/model/gcp/inventory"
@@ -52,9 +51,9 @@ interface Service {
 }
 
 const flat = () => 1
-const wave = (bucket: number) => Num.sum(1, Num.multiply(0.08, sin(Num.divideUnsafe(bucket, 2))))
+const wave = (bucket: number) => Num.sum(1, Num.multiply(0.08, Math.sin(Num.divideUnsafe(bucket, 2))))
 const bump = (at: number) => (bucket: number) =>
-	Num.sum(1, Num.multiply(1.6, exp(Num.divideUnsafe(-(Num.subtract(bucket, at) ** 2), 3))))
+	Num.sum(1, Num.multiply(1.6, Math.exp(Num.divideUnsafe(-(Num.subtract(bucket, at) ** 2), 3))))
 const rising = (bucket: number) => Num.sum(0.85, Num.divideUnsafe(bucket, 80))
 
 const SERVICES: ReadonlyArray<Service> = [

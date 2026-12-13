@@ -1,6 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 // BOUNDARY: Test doubles preserve opaque values so the consuming boundary can be exercised.
-import { floor } from "@maple/math"
 import {
 	type AlertEvaluationIntervalMinutes,
 	AlertValidationError,
@@ -904,7 +903,7 @@ describe("AlertsService scheduler pool", () => {
 
 				// Start the tick 1.5 s before a minute boundary, so a 2 s spread crosses it.
 				const realNow = yield* Clock.currentTimeMillis
-				const tickAt = (floor(realNow / 60_000) + 2) * 60_000 - 1_500
+				const tickAt = (Math.floor(realNow / 60_000) + 2) * 60_000 - 1_500
 				yield* Ref.set(shiftMs, tickAt - realNow)
 				const tick = yield* alerts.runSchedulerTick()
 

@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import type { BreakdownItem, TimeseriesPoint } from "@maple/domain"
 import type { QueryBuilderDataSource, QueryResultContract } from "@maple/query-model"
 import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
@@ -373,13 +372,13 @@ export function computeFlags(stats: QueryStats, ctx: FlagContext = {}): ChartFla
 	}
 
 	if (Arr.isArrayNonEmpty(seriesTotals) && seriesTotals.length >= 2) {
-		const grandTotal = Arr.reduce(seriesTotals, 0, (acc, s) => Num.sum(acc, abs(s.total)))
+		const grandTotal = Arr.reduce(seriesTotals, 0, (acc, s) => Num.sum(acc, Math.abs(s.total)))
 		if (grandTotal > 0) {
 			const top = Arr.reduce(Arr.tailNonEmpty(seriesTotals), Arr.headNonEmpty(seriesTotals), (max, s) =>
-				abs(s.total) > abs(max.total) ? s : max,
+				Math.abs(s.total) > Math.abs(max.total) ? s : max,
 			)
 			if (
-				Num.divideUnsafe(abs(top.total), grandTotal) > 0.99 &&
+				Num.divideUnsafe(Math.abs(top.total), grandTotal) > 0.99 &&
 				!flags.includes("SINGLE_SERIES_DOMINATES")
 			) {
 				flags.push("SINGLE_SERIES_DOMINATES")

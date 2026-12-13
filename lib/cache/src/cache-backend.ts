@@ -1,5 +1,4 @@
 // BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
-import { floor } from "@maple/math"
 import { Number as Num, Context, Effect, Layer, Schema } from "effect"
 
 /** A storage failure reported by an `EdgeCacheBackend` operation. */
@@ -73,7 +72,7 @@ export interface MemoryBackendOptions {
 export const makeMemoryBackend = (options?: MemoryBackendOptions): MemoryCacheBackend => {
 	const maxEntries =
 		options?.maxEntries !== undefined && Number.isFinite(options.maxEntries)
-			? Num.ReducerMax.combine(0, floor(options.maxEntries))
+			? Num.ReducerMax.combine(0, Math.floor(options.maxEntries))
 			: DEFAULT_MEMORY_MAX_ENTRIES
 	const store = new Map<string, MemoryEntry>()
 	const composite = (bucket: string, hash: string) => `${bucket}:${hash}`

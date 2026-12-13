@@ -2,7 +2,6 @@
 // telemetry (optionally one deployment.environment and/or everything before an
 // hour) leaves the raw tables and every table derived from them. See docs/local-mode.md.
 
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	Clock,
@@ -236,7 +235,8 @@ const requestedDimensions = (request: ScopedDeleteRequest): ReadonlyArray<Dimens
 	Arr.filter(DIMENSIONS, (dimension) => request[dimension] !== undefined)
 
 /** Bucketed rollups cannot split an hour, so every table uses the same hour cutoff. */
-export const floorToHour = (ms: number): number => Num.multiply(floor(Num.divideUnsafe(ms, HOUR_MS)), HOUR_MS)
+export const floorToHour = (ms: number): number =>
+	Num.multiply(Math.floor(Num.divideUnsafe(ms, HOUR_MS)), HOUR_MS)
 
 const sqlString = (value: string): string => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
 
@@ -270,7 +270,7 @@ const filterPredicate = (entry: ScopedPlan, request: ScopedDeleteRequest): strin
 	if (!Arr.every(dims, (dimension) => declares(entry, dimension))) return null
 	const parts = scopePredicates(entry, request, dims)
 	if (request.beforeMs !== undefined)
-		parts.push(`${entry.time} < toDateTime(${floor(Num.divideUnsafe(request.beforeMs, 1000))})`)
+		parts.push(`${entry.time} < toDateTime(${Math.floor(Num.divideUnsafe(request.beforeMs, 1000))})`)
 	if (entry.keep !== undefined) parts.push(`NOT (${entry.keep})`)
 	return Arr.join(parts, " AND ")
 }
@@ -720,7 +720,7 @@ const recomputeViaViews = (
 		// One UTC day per INSERT keeps each recompute's GROUP BY bounded.
 		const days = new Map<number, number[]>()
 		for (const hour of hours) {
-			const day = floor(Num.divideUnsafe(hour, 86_400))
+			const day = Math.floor(Num.divideUnsafe(hour, 86_400))
 			days.set(day, [...(days.get(day) ?? []), hour])
 		}
 		yield* Effect.forEach(

@@ -1,4 +1,3 @@
-import { hypot } from "@maple/math"
 import * as XYSystem from "@xyflow/system"
 import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Message } from "./canvas"
@@ -362,7 +361,7 @@ const attachNodeDrag = (renderer: HTMLElement, emit: (message: MountMessage) => 
 			// The threshold is in client pixels; the drag starts from where the pointer crossed it.
 			if (!state.dragging) {
 				if (
-					hypot(
+					Math.hypot(
 						Num.subtract(moveEvent.clientX, event.clientX),
 						Num.subtract(moveEvent.clientY, event.clientY),
 					) <= 1

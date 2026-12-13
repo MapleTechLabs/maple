@@ -32,7 +32,6 @@
 		"@maple/domain": "workspace:*",
 		"@maple/infra": "workspace:*",
 		"@maple/ingest-rules": "workspace:*",
-		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/query-engine": "workspace:*",
 		"@maple/query-engine-integrations": "workspace:*",

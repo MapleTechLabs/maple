@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Clock, Context, Effect, Layer, Array as Arr } from "effect"
 import {
 	SourceUsage,
@@ -15,7 +14,7 @@ const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 /** 24 whole-hour buckets: from the start of the hour 23 hours ago through now. */
 const usageWindow = Effect.map(Clock.currentTimeMillis, (now) => {
 	const windowStart = Num.subtract(
-		Num.multiply(floor(Num.divideUnsafe(now, HOUR_MS)), HOUR_MS),
+		Num.multiply(Math.floor(Num.divideUnsafe(now, HOUR_MS)), HOUR_MS),
 		Num.multiply(23, HOUR_MS),
 	)
 	return {

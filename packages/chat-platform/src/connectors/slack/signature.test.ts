@@ -5,7 +5,6 @@
  * from the module under test — so a bug in how the subject builds that string cannot also produce
  * the fixture that proves it right.
  */
-import { floor } from "@maple/math"
 import { createHmac } from "node:crypto"
 import { describe, expect, it } from "vitest"
 import { MAX_TIMESTAMP_SKEW_SECONDS } from "./api"
@@ -20,7 +19,7 @@ const BODY =
 
 const NOW = 1_700_000_000_000
 
-const seconds = (now: number) => String(floor(now / 1000))
+const seconds = (now: number) => String(Math.floor(now / 1000))
 
 const sign = (timestamp: string, body: string, secret = SECRET) =>
 	`v0=${createHmac("sha256", secret).update(`v0:${timestamp}:${body}`, "utf8").digest("hex")}`

@@ -1,4 +1,3 @@
-import { PI, atan2, cbrt, floor, hypot } from "@maple/math"
 import { Number as Num, String as Str } from "effect"
 
 // OKLCH parsing and mixing for the colour ramps, with no d3: both the d3 sequential scale
@@ -39,19 +38,19 @@ const parseHexToOklch = (color: string): Oklch | null => {
 
 	// sRGB-linear → LMS → Oklab, the standard matrices from Björn Ottosson's
 	// Oklab derivation. Only used for hex fallbacks; the real tokens are oklch().
-	const lms0 = cbrt(
+	const lms0 = Math.cbrt(
 		Num.sum(
 			Num.sum(Num.multiply(0.4122214708, r), Num.multiply(0.5363325363, g)),
 			Num.multiply(0.0514459929, b),
 		),
 	)
-	const lms1 = cbrt(
+	const lms1 = Math.cbrt(
 		Num.sum(
 			Num.sum(Num.multiply(0.2119034982, r), Num.multiply(0.6806995451, g)),
 			Num.multiply(0.1073969566, b),
 		),
 	)
-	const lms2 = cbrt(
+	const lms2 = Math.cbrt(
 		Num.sum(
 			Num.sum(Num.multiply(0.0883024619, r), Num.multiply(0.2817188376, g)),
 			Num.multiply(0.6299787005, b),
@@ -73,8 +72,8 @@ const parseHexToOklch = (color: string): Oklch | null => {
 
 	return {
 		l,
-		c: hypot(a, bb),
-		h: Num.remainder(Num.sum(Num.divideUnsafe(Num.multiply(atan2(bb, a), 180), PI), 360), 360),
+		c: Math.hypot(a, bb),
+		h: Num.remainder(Num.sum(Num.divideUnsafe(Num.multiply(Math.atan2(bb, a), 180), Math.PI), 360), 360),
 	}
 }
 
@@ -121,7 +120,7 @@ export const rampColorAt = (
 	const segments = Num.decrement(stops.length)
 	if (segments <= 0) return stops[0] ?? "currentColor"
 	const scaled = Num.multiply(clamped, segments)
-	const lowIndex = Num.ReducerMin.combine(Num.decrement(segments), floor(scaled))
+	const lowIndex = Num.ReducerMin.combine(Num.decrement(segments), Math.floor(scaled))
 	const highIndex = Num.increment(lowIndex)
 	const local = Num.subtract(scaled, lowIndex)
 	if (local <= 0) return stops[lowIndex] ?? "currentColor"

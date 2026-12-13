@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	DateTime,
@@ -71,7 +70,7 @@ const intervalAfter = (interval: RetentionIntervalType, startMs: number, n: numb
 
 /** The UTC start of the interval `ms` falls in. */
 const intervalStart = (interval: RetentionIntervalType, ms: number): number => {
-	const day = floor(Num.divideUnsafe(ms, DAY_MS))
+	const day = Math.floor(Num.divideUnsafe(ms, DAY_MS))
 	switch (interval) {
 		case "day":
 			return Num.multiply(day, DAY_MS)

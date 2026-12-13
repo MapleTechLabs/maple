@@ -1,4 +1,3 @@
-import { abs as mathAbs } from "@maple/math"
 import type { EmailBrand } from "./brand"
 import { Number as Num, Array as Arr } from "effect"
 /**
@@ -192,13 +191,13 @@ export function fmtScopeValue(value: string): string {
 
 /** Absolute delta magnitude, clamped — the arrow carries the direction. */
 export function fmtDeltaAbs(delta: number): string {
-	const abs = mathAbs(delta)
+	const abs = Math.abs(delta)
 	if (abs > DELTA_DISPLAY_CAP) return `>${DELTA_DISPLAY_CAP}%`
 	return `${abs.toFixed(1)}%`
 }
 
 export function deltaArrow(delta: number): string {
-	if (mathAbs(delta) < 0.05) return "→"
+	if (Math.abs(delta) < 0.05) return "→"
 	return delta > 0 ? "↑" : "↓"
 }
 
@@ -269,11 +268,11 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 		biggestMover = `${worstSvc.label} running hot — ${fmtErrRate(worstSvc.rate)} error rate`
 	} else {
 		const swing = Arr.reduce(services, { label: "", d: 0 }, (acc, s) =>
-			s.requestsDelta.kind === "pct" && mathAbs(s.requestsDelta.value) > mathAbs(acc.d)
+			s.requestsDelta.kind === "pct" && Math.abs(s.requestsDelta.value) > Math.abs(acc.d)
 				? { label: serviceLabel(s, multiEnv), d: s.requestsDelta.value }
 				: acc,
 		)
-		if (swing.label && mathAbs(swing.d) >= 15) {
+		if (swing.label && Math.abs(swing.d) >= 15) {
 			biggestMover = `${swing.label} traffic ${swing.d > 0 ? "up" : "down"} ${fmtDeltaAbs(swing.d)} WoW`
 		}
 	}

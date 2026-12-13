@@ -1,7 +1,6 @@
 // The agent transcript bench fixture (`buildLargeSessionFixture`),
 // a session big enough to hurt: every call carries its prompt and reply, every tool a large result.
 
-import { floor, imul } from "@maple/math"
 import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http"
 import { agentSpan, llmSpan, toolSpan, userMessages } from "@maple/agent-sessions/testing"
 import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
@@ -16,8 +15,8 @@ function mulberry32(seed: number): () => number {
 	return () => {
 		state = Num.sum(state, 0x6d2b79f5) >>> 0
 		let t = state
-		t = imul(t ^ (t >>> 15), t | 1)
-		t ^= Num.sum(t, imul(t ^ (t >>> 7), t | 61))
+		t = Math.imul(t ^ (t >>> 15), t | 1)
+		t ^= Num.sum(t, Math.imul(t ^ (t >>> 7), t | 61))
 		return Num.divideUnsafe((t ^ (t >>> 14)) >>> 0, 4294967296)
 	}
 }
@@ -29,7 +28,7 @@ const WORDS = Str.split(" ")(
 function prose(random: () => number, words: number): string {
 	const out: string[] = []
 	for (let i = 0; i < words; i = Num.increment(i)) {
-		const word = Arr.getUnsafe(WORDS, floor(Num.multiply(random(), WORDS.length)))
+		const word = Arr.getUnsafe(WORDS, Math.floor(Num.multiply(random(), WORDS.length)))
 		out.push(i > 0 && Num.remainder(i, 17) === 0 ? `${word}.` : word)
 	}
 	return Arr.join(out, " ")
@@ -52,7 +51,7 @@ const SYSTEM_INSTRUCTIONS = Arr.join(
 function markdownReply(random: () => number, paragraphs: number): string {
 	const blocks: string[] = []
 	for (let p = 0; p < paragraphs; p = Num.increment(p)) {
-		blocks.push(prose(random, Num.sum(40, floor(Num.multiply(random(), 50)))))
+		blocks.push(prose(random, Num.sum(40, Math.floor(Num.multiply(random(), 50)))))
 		if (Num.remainder(p, 3) === 1) {
 			blocks.push(
 				Arr.join(
@@ -83,7 +82,7 @@ function markdownReply(random: () => number, paragraphs: number): string {
 /** A warehouse-shaped result: rows of one query, sized by `rows`. */
 function jsonResult(random: () => number, rows: number): Record<string, unknown> {
 	return {
-		query_id: `q_${floor(Num.multiply(random(), 1e9)).toString(16)}`,
+		query_id: `q_${Math.floor(Num.multiply(random(), 1e9)).toString(16)}`,
 		elapsed_ms: Num.round(Num.multiply(random(), 4000), 0),
 		rows: Array.from({ length: rows }, (_, i) => ({
 			t: DateTime.formatIso(
@@ -91,7 +90,7 @@ function jsonResult(random: () => number, rows: number): Record<string, unknown>
 			),
 			service: `checkout-api-${Num.remainder(i, 7)}`,
 			p95_ms: Number(Num.sum(80, Num.multiply(random(), 900)).toFixed(2)),
-			count: floor(Num.multiply(random(), 5000)),
+			count: Math.floor(Num.multiply(random(), 5000)),
 			error_rate: Number(Num.multiply(random(), 0.05).toFixed(4)),
 			region: random() > 0.5 ? "eu-central-1" : "us-east-1",
 		})),
@@ -140,7 +139,7 @@ export function buildLargeSessionFixture(turns: number, seed = 1): readonly AiSe
 				vendorId: VENDOR_ID,
 			}),
 		)
-		const prompt = `${prose(random, Num.sum(30, floor(Num.multiply(random(), 600))))}\n\n\`\`\`\n${textResult(random, 8)}\n\`\`\``
+		const prompt = `${prose(random, Num.sum(30, Math.floor(Num.multiply(random(), 600))))}\n\n\`\`\`\n${textResult(random, 8)}\n\`\`\``
 		for (let call = 0; call < 3; call = Num.increment(call)) {
 			const closing = call === 2
 			const tool = closing ? undefined : tools[Num.remainder(Num.sum(turn, call), tools.length)]
@@ -173,7 +172,7 @@ export function buildLargeSessionFixture(turns: number, seed = 1): readonly AiSe
 													type: "reasoning",
 													content: prose(
 														random,
-														Num.sum(200, floor(Num.multiply(random(), 200))),
+														Num.sum(200, Math.floor(Num.multiply(random(), 200))),
 													),
 												},
 											]
@@ -182,7 +181,7 @@ export function buildLargeSessionFixture(turns: number, seed = 1): readonly AiSe
 										type: "text",
 										content: markdownReply(
 											random,
-											closing ? Num.sum(6, floor(Num.multiply(random(), 6))) : 1,
+											closing ? Num.sum(6, Math.floor(Num.multiply(random(), 6))) : 1,
 										),
 									},
 									...(tool === undefined
@@ -233,8 +232,8 @@ export function buildLargeSessionFixture(turns: number, seed = 1): readonly AiSe
 								})),
 							},
 							toolCallResult: textual
-								? textResult(random, Num.sum(300, floor(Num.multiply(random(), 300))))
-								: jsonResult(random, Num.sum(80, floor(Num.multiply(random(), 1_200)))),
+								? textResult(random, Num.sum(300, Math.floor(Num.multiply(random(), 300))))
+								: jsonResult(random, Num.sum(80, Math.floor(Num.multiply(random(), 1_200)))),
 						},
 					}),
 				)

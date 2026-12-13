@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import {
@@ -235,7 +234,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			const caseSensitive = case_sensitive ?? true
 			const contextLines = Num.ReducerMin.combine(
 				5,
-				Num.ReducerMax.combine(0, floor(context_lines ?? 0)),
+				Num.ReducerMax.combine(0, Math.floor(context_lines ?? 0)),
 			)
 			// Models send `fetch(` meaning the text. Done before the call, so it costs no second
 			// round trip, and only where the pattern could not have compiled as sent.
@@ -405,8 +404,8 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			}
 			yield* checkPath("path", filePath)
 			yield* checkRef(ref)
-			const start = Num.ReducerMax.combine(1, floor(start_line ?? 1))
-			const requestedEnd = floor(end_line ?? Num.decrement(Num.sum(start, MAX_FILE_LINES)))
+			const start = Num.ReducerMax.combine(1, Math.floor(start_line ?? 1))
+			const requestedEnd = Math.floor(end_line ?? Num.decrement(Num.sum(start, MAX_FILE_LINES)))
 			if (requestedEnd < start) {
 				return yield* new McpInvalidInputError({
 					message: `end_line must be greater than or equal to start_line (${start}).`,
@@ -562,7 +561,8 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 						command: program,
 						args: argv,
 						cwd,
-						timeoutSeconds: timeout_seconds === undefined ? undefined : floor(timeout_seconds),
+						timeoutSeconds:
+							timeout_seconds === undefined ? undefined : Math.floor(timeout_seconds),
 					},
 				)
 				.pipe(Effect.mapError(fromSandboxError("sandbox_exec")))

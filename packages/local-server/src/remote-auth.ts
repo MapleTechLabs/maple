@@ -2,7 +2,6 @@
 // for OTLP writes and an access token (sign-in page, session cookie, or Bearer)
 // for everything that reads. Both come from the environment, never argv.
 
-import { ceil } from "@maple/math"
 import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 import { Number as Num, Option, pipe, Result, Schema, Array as Arr, String as Str } from "effect"
 import { MAINTENANCE_TOKEN_HEADER } from "./maintenance-auth"
@@ -283,7 +282,7 @@ export const throttleClientKey = (address: string): string => {
 }
 
 export const retryAfterSeconds = (retryAfterMs: number): string =>
-	String(ceil(Num.divideUnsafe(retryAfterMs, 1000)))
+	String(Math.ceil(Num.divideUnsafe(retryAfterMs, 1000)))
 
 const tooManyAttempts = (retryAfterMs: number): Response =>
 	new Response("too many failed attempts", {

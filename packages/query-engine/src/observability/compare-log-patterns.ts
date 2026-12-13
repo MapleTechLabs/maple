@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Effect, Array as Arr, Order, Result, String as Str } from "effect"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type {
@@ -63,7 +62,7 @@ const classify = (
 ): { change: LogPatternChange; ratio?: number; z: number } | undefined => {
 	if (Num.ReducerMax.combine(c.before, c.after) < MIN_COUNT) return undefined
 	const z = zScore(c.after, nAfter, c.before, nBefore)
-	if (abs(z) < MIN_Z) return undefined
+	if (Math.abs(z) < MIN_Z) return undefined
 	if (c.before === 0) return { change: "new", z }
 	if (c.after === 0) return { change: "gone", z }
 	const ratio = Num.divideUnsafe(Num.divideUnsafe(c.after, nAfter), Num.divideUnsafe(c.before, nBefore))
@@ -79,7 +78,7 @@ const rank = (d: Ranked): number => (d.change === "new" || d.change === "up" ? (
 
 const byRank = Order.combine(
 	Order.mapInput(Order.Number, rank),
-	Order.mapInput(Order.Number, (d: Ranked) => -abs(d.z)),
+	Order.mapInput(Order.Number, (d: Ranked) => -Math.abs(d.z)),
 )
 
 const coverage = (side: Side) =>

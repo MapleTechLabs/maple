@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, Option } from "effect"
 /**
  * Just enough DER and X.509 to verify an App Attest chain: TLV walking, OIDs, times, SPKI,
@@ -80,7 +79,7 @@ export const decodeOid = (bytes: Uint8Array, tlv: Tlv): string | undefined => {
 	if (tlv.tag !== TAG.oid || tlv.end === tlv.valueStart) return undefined
 	const [head, ...rest] = decodeArcs(value(bytes, tlv))
 	if (head === undefined) return undefined
-	const first = head < 80 ? floor(Num.divideUnsafe(head, 40)) : 2
+	const first = head < 80 ? Math.floor(Num.divideUnsafe(head, 40)) : 2
 	return Arr.join(
 		Arr.map([first, Num.subtract(head, Num.multiply(first, 40)), ...rest], (arc) => `${arc}`),
 		".",

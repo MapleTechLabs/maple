@@ -1,4 +1,3 @@
-import { floatingRemainder } from "@maple/math"
 import type { IngestRuleSpec } from "@maple/domain/ingest-rules"
 import {
 	applyRules,
@@ -169,7 +168,7 @@ export const runPreview = (spec: IngestRuleSpec, records: ReadonlyArray<RuleReco
 		// Records without a trace id sample at random in the gateway; a fixed draw per row keeps
 		// the preview's counts steady between renders.
 		const outcome = applyRules(compiled, record, () =>
-			floatingRemainder(Num.increment(floatingRemainder(Num.multiply(index, 0.618_033_988_75), 1)), 1),
+			Num.remainder(Num.increment(Num.remainder(Num.multiply(index, 0.618_033_988_75), 1)), 1),
 		)
 		if (outcome._tag === "dropped") return [{ _tag: "dropped", record }]
 		if (spec.action._tag === "parse")

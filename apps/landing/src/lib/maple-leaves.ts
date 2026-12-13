@@ -1,4 +1,3 @@
-import { PI, abs, atan2, ceil, cos, floor as mathFloor, hypot, imul, sin } from "@maple/math"
 import { Context, Random, Number as Num, Array as Arr, String as Str } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
@@ -75,13 +74,13 @@ const rand = (a: number, b: number) =>
 const lerp = (a: number, b: number, t: number) => Num.sum(a, Num.multiply(Num.subtract(b, a), t))
 
 function hash(i: number, j: number, k: number) {
-	let n = imul(i, 374761393) ^ imul(j, 668265263) ^ imul(k, 1442695041)
-	n = imul(n ^ (n >>> 13), 1274126177)
+	let n = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k, 1442695041)
+	n = Math.imul(n ^ (n >>> 13), 1274126177)
 	return Num.divideUnsafe((n ^ (n >>> 16)) >>> 0, 4294967295)
 }
 
 // Maple leaf as a polar shape: five pointy lobes, serrated edges, deep notch at the stem.
-const UP = Num.divideUnsafe(-PI, 2)
+const UP = Num.divideUnsafe(-Math.PI, 2)
 const LOBES: readonly (readonly [number, number])[] = [
 	[UP, 0.76],
 	[Num.subtract(UP, 0.95), 0.64],
@@ -90,15 +89,15 @@ const LOBES: readonly (readonly [number, number])[] = [
 	[Num.sum(UP, 1.9), 0.38],
 ]
 const RT = new Float32Array(512).map((_, k) => {
-	const th = Num.subtract(Num.multiply(Num.multiply(Num.divideUnsafe(k, 512), PI), 2), PI)
+	const th = Num.subtract(Num.multiply(Num.multiply(Num.divideUnsafe(k, 512), Math.PI), 2), Math.PI)
 	const r = Arr.reduce(LOBES, 0.2, (acc, [a, amp]) => {
-		const c = cos(Num.subtract(th, a))
+		const c = Math.cos(Num.subtract(th, a))
 		return c > 0 ? Num.ReducerMax.combine(acc, Num.sum(0.2, Num.multiply(amp, c ** 14))) : acc
 	})
 	return Num.sum(
 		r,
 		Num.multiply(
-			Num.multiply(0.06, abs(sin(Num.multiply(th, 13))) ** 3),
+			Num.multiply(0.06, Math.abs(Math.sin(Num.multiply(th, 13))) ** 3),
 			Num.divideUnsafe(Num.subtract(r, 0.2), 0.76),
 		),
 	)
@@ -107,7 +106,7 @@ const radiusAt = (th: number) =>
 	RT[
 		Num.ReducerMin.combine(
 			511,
-			mathFloor(Num.multiply(Num.divideUnsafe(Num.sum(th, PI), Num.multiply(PI, 2)), 512)),
+			Math.floor(Num.multiply(Num.divideUnsafe(Num.sum(th, Math.PI), Num.multiply(Math.PI, 2)), 512)),
 		)
 	] ?? 0.2
 
@@ -155,8 +154,8 @@ export function mountMapleLeaves(
 		canvas.width = Num.round(Num.multiply(grid.w, dpr), 0)
 		canvas.height = Num.round(Num.multiply(grid.h, dpr), 0)
 		ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
-		grid.cols = ceil(Num.divideUnsafe(grid.w, grid.cell))
-		grid.rows = ceil(Num.divideUnsafe(grid.h, grid.cell))
+		grid.cols = Math.ceil(Num.divideUnsafe(grid.w, grid.cell))
+		grid.rows = Math.ceil(Num.divideUnsafe(grid.h, grid.cell))
 		const n = Num.multiply(grid.cols, grid.rows)
 		grid.color = new Int32Array(n)
 		grid.shadow = new Float32Array(n)
@@ -184,26 +183,26 @@ export function mountMapleLeaves(
 			z,
 			tumble: liveRandom.nextDoubleUnsafe() < 0.22,
 			size: Num.multiply(Num.sum(lerp(28, 62, z), rand(0, lerp(12, 40, z))), big),
-			phase: rand(0, Num.multiply(PI, 2)),
+			phase: rand(0, Num.multiply(Math.PI, 2)),
 			omega: rand(0.75, 1.1),
 			amp: rand(34, 64),
 			vf: rand(26, 38),
 			gx: 0,
 			gy: 0,
-			baseRot: Num.sum(rand(-0.5, 0.5), liveRandom.nextDoubleUnsafe() < 0.5 ? 0 : PI),
+			baseRot: Num.sum(rand(-0.5, 0.5), liveRandom.nextDoubleUnsafe() < 0.5 ? 0 : Math.PI),
 			rot: 0,
 			rotV: Num.multiply(rand(0.8, 1.6), liveRandom.nextDoubleUnsafe() < 0.5 ? -1 : 1),
-			flip: rand(0, Num.multiply(PI, 2)),
+			flip: rand(0, Num.multiply(Math.PI, 2)),
 			flipV: rand(1.2, 2.2),
 			asx: 1,
 			back: false,
 			pal:
-				PALETTES[mathFloor(Num.multiply(liveRandom.nextDoubleUnsafe(), PALETTES.length))] ??
+				PALETTES[Math.floor(Num.multiply(liveRandom.nextDoubleUnsafe(), PALETTES.length))] ??
 				PALETTES[0],
 			groundY: groundFor(z),
 			resting,
 			sy: 1,
-			restRot: Num.sum(rand(-0.4, 0.4), liveRandom.nextDoubleUnsafe() < 0.5 ? 0 : PI),
+			restRot: Num.sum(rand(-0.4, 0.4), liveRandom.nextDoubleUnsafe() < 0.5 ? 0 : Math.PI),
 			age: 0,
 			life: rand(22, 40),
 			alpha: 1,
@@ -241,7 +240,7 @@ export function mountMapleLeaves(
 		mouse.x = x
 		mouse.y = y
 		const now = performance.now()
-		if (hypot(mouse.vx, mouse.vy) > 4 && Num.subtract(now, mouse.last) > 45) {
+		if (Math.hypot(mouse.vx, mouse.vy) > 4 && Num.subtract(now, mouse.last) > 45) {
 			mouse.last = now
 			bit(
 				Num.sum(x, rand(-10, 10)),
@@ -261,13 +260,13 @@ export function mountMapleLeaves(
 		if (e.target instanceof Element && e.target.closest("a, button, input, [role=button]")) return
 		const { x, y } = local(e)
 		for (let k = 0; k < 14; k = Num.increment(k)) {
-			const a = Num.multiply(Num.multiply(Num.divideUnsafe(k, 14), PI), 2)
-			bit(x, y, Num.multiply(cos(a), 90), Num.multiply(sin(a), 90), 0.8, false)
+			const a = Num.multiply(Num.multiply(Num.divideUnsafe(k, 14), Math.PI), 2)
+			bit(x, y, Num.multiply(Math.cos(a), 90), Num.multiply(Math.sin(a), 90), 0.8, false)
 		}
 		for (const l of leaves) {
 			const dx = Num.subtract(l.x, x)
 			const dy = Num.subtract(l.y, y)
-			const d = hypot(dx, dy)
+			const d = Math.hypot(dx, dy)
 			if (d > 220) continue
 			const f = Num.multiply(Num.subtract(1, Num.divideUnsafe(d, 220)), 150)
 			if (l.resting) liftOff(l)
@@ -288,12 +287,12 @@ export function mountMapleLeaves(
 		)
 			spawn(spawnX(), -80)
 
-		const wind = Num.sum(6, Num.multiply(sin(Num.multiply(t, 0.07)), 8))
-		const sp = hypot(mouse.vx, mouse.vy)
+		const wind = Num.sum(6, Num.multiply(Math.sin(Num.multiply(t, 0.07)), 8))
+		const sp = Math.hypot(mouse.vx, mouse.vy)
 		for (const l of leaves) {
 			const dx = Num.subtract(l.x, mouse.x)
 			const dy = Num.subtract(l.y, mouse.y)
-			const d = hypot(dx, dy)
+			const d = Math.hypot(dx, dy)
 			if (d < 140 && sp > 1) {
 				const f = Num.subtract(1, Num.divideUnsafe(d, 140))
 				if (l.resting && sp > 9) {
@@ -319,7 +318,7 @@ export function mountMapleLeaves(
 
 			const depth = Num.sum(0.45, Num.multiply(0.55, l.z))
 			l.phase = Num.sum(l.phase, Num.multiply(l.omega, dt))
-			const sw = cos(l.phase)
+			const sw = Math.cos(l.phase)
 			l.sy = lerp(l.sy, 1, Num.ReducerMin.combine(1, Num.multiply(dt, 3)))
 			let vx: number
 			let vy: number
@@ -327,14 +326,14 @@ export function mountMapleLeaves(
 				// spins end over end and drops a little quicker, barely swaying
 				l.rot = Num.sum(l.rot, Num.multiply(l.rotV, dt))
 				l.flip = Num.sum(l.flip, Num.multiply(l.flipV, dt))
-				l.asx = Num.ReducerMax.combine(0.14, abs(cos(l.flip)))
-				l.back = cos(l.flip) < 0
+				l.asx = Num.ReducerMax.combine(0.14, Math.abs(Math.cos(l.flip)))
+				l.back = Math.cos(l.flip) < 0
 				vx = Num.multiply(Num.multiply(Num.multiply(l.amp, 0.3), l.omega), sw)
 				vy = Num.multiply(l.vf, 1.15)
 			} else {
 				// pendulum: fastest drop mid-swing, nearly hangs at each end while tilted
-				l.rot = Num.sum(l.baseRot, Num.multiply(0.6, sin(l.phase)))
-				l.asx = Num.sum(0.62, Num.multiply(0.38, abs(sw)))
+				l.rot = Num.sum(l.baseRot, Num.multiply(0.6, Math.sin(l.phase)))
+				l.asx = Num.sum(0.62, Num.multiply(0.38, Math.abs(sw)))
 				l.back = false
 				vx = Num.multiply(Num.multiply(l.amp, l.omega), sw)
 				vy = Num.multiply(l.vf, Num.sum(0.12, Num.multiply(Num.multiply(1.15, sw), sw)))
@@ -348,8 +347,8 @@ export function mountMapleLeaves(
 				l.y = l.groundY
 				l.resting = true
 				l.restRot = Num.sum(
-					abs(sin(l.rot)) < 0.7
-						? Num.multiply(Num.round(Num.divideUnsafe(l.rot, PI), 0), PI)
+					Math.abs(Math.sin(l.rot)) < 0.7
+						? Num.multiply(Num.round(Num.divideUnsafe(l.rot, Math.PI), 0), Math.PI)
 						: l.rot,
 					rand(-0.3, 0.3),
 				)
@@ -389,16 +388,22 @@ export function mountMapleLeaves(
 	function rasterize(l: Leaf) {
 		const { cell, cols, rows, color, shadow } = grid
 		const s = l.size
-		const ca = cos(-l.rot)
-		const sa = sin(-l.rot)
+		const ca = Math.cos(-l.rot)
+		const sa = Math.sin(-l.rot)
 		const shade = Num.sum(0.72, Num.multiply(0.28, l.asx))
 		const fade = Num.multiply(Num.subtract(1, l.z), 0.4)
 		const off = l.z > 0.5 ? 2 : 1
 		const veinW = Num.divideUnsafe(0.5, Num.divideUnsafe(s, cell))
-		const i0 = Num.ReducerMax.combine(0, mathFloor(Num.divideUnsafe(Num.subtract(l.x, s), cell)))
-		const i1 = Num.ReducerMin.combine(Num.decrement(cols), ceil(Num.divideUnsafe(Num.sum(l.x, s), cell)))
-		const j0 = Num.ReducerMax.combine(0, mathFloor(Num.divideUnsafe(Num.subtract(l.y, s), cell)))
-		const j1 = Num.ReducerMin.combine(Num.decrement(rows), ceil(Num.divideUnsafe(Num.sum(l.y, s), cell)))
+		const i0 = Num.ReducerMax.combine(0, Math.floor(Num.divideUnsafe(Num.subtract(l.x, s), cell)))
+		const i1 = Num.ReducerMin.combine(
+			Num.decrement(cols),
+			Math.ceil(Num.divideUnsafe(Num.sum(l.x, s), cell)),
+		)
+		const j0 = Num.ReducerMax.combine(0, Math.floor(Num.divideUnsafe(Num.subtract(l.y, s), cell)))
+		const j1 = Num.ReducerMin.combine(
+			Num.decrement(rows),
+			Math.ceil(Num.divideUnsafe(Num.sum(l.y, s), cell)),
+		)
 		for (let j = j0; j <= j1; j = Num.increment(j)) {
 			for (let i = i0; i <= i1; i = Num.increment(i)) {
 				if (hash(i, j, l.id) > l.alpha) continue
@@ -409,9 +414,9 @@ export function mountMapleLeaves(
 					l.asx,
 				)
 				const v = Num.divideUnsafe(Num.sum(Num.multiply(px, sa), Num.multiply(py, ca)), s)
-				const rho = hypot(u, v)
+				const rho = Math.hypot(u, v)
 				if (rho > 1) continue
-				const th = atan2(v, u)
+				const th = Math.atan2(v, u)
 				const edge = radiusAt(th)
 				let rgb: Rgb
 				if (rho < edge) {
@@ -419,12 +424,12 @@ export function mountMapleLeaves(
 					const vein = Arr.some(
 						LOBES,
 						([a]) =>
-							cos(Num.subtract(th, a)) > 0 &&
-							Num.multiply(rho, abs(sin(Num.subtract(th, a)))) < veinW &&
+							Math.cos(Num.subtract(th, a)) > 0 &&
+							Num.multiply(rho, Math.abs(Math.sin(Num.subtract(th, a)))) < veinW &&
 							rho < Num.multiply(edge, 0.85),
 					)
 					rgb = l.pal[vein ? 2 : t < 0.42 ? 0 : t < 0.78 ? 1 : 2] ?? STEM
-				} else if (abs(u) < veinW && v > 0 && v < 0.62) {
+				} else if (Math.abs(u) < veinW && v > 0 && v < 0.62) {
 					rgb = STEM
 				} else continue
 				const lift = l.back ? 0.8 : 1
@@ -458,13 +463,13 @@ export function mountMapleLeaves(
 
 	function rasterizeBit(b: Bit) {
 		const { cell, cols, rows, glyph, glyphA } = grid
-		const i = mathFloor(Num.divideUnsafe(b.x, cell))
-		const j = mathFloor(Num.divideUnsafe(b.y, cell))
+		const i = Math.floor(Num.divideUnsafe(b.x, cell))
+		const j = Math.floor(Num.divideUnsafe(b.y, cell))
 		if (i < 0 || j < 0 || i >= cols || j >= rows) return
-		const sp = nonZeroOr(hypot(b.vx, b.vy), 1)
+		const sp = nonZeroOr(Math.hypot(b.vx, b.vy), 1)
 		const c = Num.divideUnsafe(b.vx, sp)
 		const s = Num.divideUnsafe(b.vy, sp)
-		const k = b.dot ? 4 : abs(c) > 0.92 ? 0 : abs(s) > 0.92 ? 1 : Num.multiply(c, s) > 0 ? 3 : 2
+		const k = b.dot ? 4 : Math.abs(c) > 0.92 ? 0 : Math.abs(s) > 0.92 ? 1 : Num.multiply(c, s) > 0 ? 3 : 2
 		const a = Num.divideUnsafe(b.life, b.max)
 		const idx = Num.sum(Num.multiply(j, cols), i)
 		if (a > (glyphA[idx] ?? 0)) {
@@ -493,7 +498,7 @@ export function mountMapleLeaves(
 				ctx.globalAlpha = Num.multiply(a, 0.05)
 				ctx.fillRect(
 					Num.multiply(Num.remainder(idx, cols), cell),
-					Num.multiply(mathFloor(Num.divideUnsafe(idx, cols)), cell),
+					Num.multiply(Math.floor(Num.divideUnsafe(idx, cols)), cell),
 					g,
 					g,
 				)
@@ -506,7 +511,7 @@ export function mountMapleLeaves(
 			ctx.fillStyle = `rgb(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255})`
 			ctx.fillRect(
 				Num.multiply(Num.remainder(idx, cols), cell),
-				Num.multiply(mathFloor(Num.divideUnsafe(idx, cols)), cell),
+				Num.multiply(Math.floor(Num.divideUnsafe(idx, cols)), cell),
 				g,
 				g,
 			)
@@ -522,7 +527,7 @@ export function mountMapleLeaves(
 				k === 5 ? "." : (CHARS[Num.decrement(k)] ?? "-"),
 				Num.sum(Num.multiply(Num.remainder(idx, cols), cell), Num.divideUnsafe(cell, 2)),
 				Num.sum(
-					Num.multiply(mathFloor(Num.divideUnsafe(idx, cols)), cell),
+					Num.multiply(Math.floor(Num.divideUnsafe(idx, cols)), cell),
 					Num.divideUnsafe(cell, 2),
 				),
 			)

@@ -2,7 +2,6 @@
  * Infrastructure reads for the MCP tools: the queries behind the web app's Infrastructure pages,
  * flattened onto one row shape so an agent reads hosts, pods and containers the same way.
  */
-import { ceil, floor } from "@maple/math"
 import { Number as Num, Array as Arr, DateTime, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { OrgId } from "@maple/domain"
 import { isMissingInfraMetricsHourly } from "@maple/backend/services/warehouse/missing-table"
@@ -528,7 +527,7 @@ export const seriesStats = (
 	if (last === undefined) return []
 	const peak = Arr.reduce(points, last, (best, point) => (point.value > best.value ? point : best))
 	const values = Arr.map(points, (point) => point.value)
-	const third = Num.ReducerMax.combine(1, floor(Num.divideUnsafe(values.length, 3)))
+	const third = Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(values.length, 3)))
 	const mean = (slice: ReadonlyArray<number>) =>
 		Num.divideUnsafe(
 			Arr.reduce(slice, 0, (sum, value) => Num.sum(sum, value)),
@@ -595,7 +594,7 @@ export const bucketSecondsFor = (window: InfraWindow): number => {
 	)
 	return Num.ReducerMax.combine(
 		60,
-		Num.multiply(ceil(Num.divideUnsafe(Num.divideUnsafe(seconds, 60), 60)), 60),
+		Num.multiply(Math.ceil(Num.divideUnsafe(Num.divideUnsafe(seconds, 60), 60)), 60),
 	)
 }
 

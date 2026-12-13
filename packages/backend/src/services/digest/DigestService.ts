@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { DigestSubscriptions, type DigestSubscriptionRow } from "@maple/db/tables"
 import {
@@ -490,7 +489,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			// makes the sparkline's bars add up to the headline Requests number —
 			// they used to be measured over different spans.
 			const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
-			const todayStartMs = Num.multiply(floor(Num.divideUnsafe(nowMs, DAY_MS)), DAY_MS)
+			const todayStartMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, DAY_MS)), DAY_MS)
 			const currentStartMs = Num.subtract(todayStartMs, Num.multiply(7, DAY_MS))
 			const previousStartMs = Num.subtract(todayStartMs, Num.multiply(14, DAY_MS))
 

@@ -56,7 +56,6 @@
  * on integers, three-digit fractions below 2^20 seconds, hex, octal and exponents, where the exact
  * decimal and Go's float reading agree.
  */
-import { abs, trunc } from "@maple/math"
 import { Number as Num, Result } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
 import type {
@@ -599,7 +598,7 @@ const reached = (plan: Plan): Array<string> => {
 			(e) =>
 				(e.type === "VectorSelector" || e.type === "Subquery") &&
 				e.at?.kind === "time" &&
-				abs(e.at.timeMs) >= TWO_POW_51,
+				Math.abs(e.at.timeMs) >= TWO_POW_51,
 		)
 	)
 		states.push("@ time past 2^51 ms")
@@ -627,7 +626,7 @@ const reached = (plan: Plan): Array<string> => {
 				e.type === "Binary" &&
 				e.op === "^" &&
 				e.lhs.type === "NumberLiteral" &&
-				abs(e.lhs.value) === 0,
+				Math.abs(e.lhs.value) === 0,
 		)
 	)
 		states.push("zero base of ^")
@@ -1100,7 +1099,7 @@ Oracle.test({
 	model: (seconds) => ({ kind: "time", timeMs: atMs(seconds) }),
 	reached: (seconds) => [
 		...(seconds < 0 && atMs(seconds) === 0 ? ["rounds to zero from below"] : []),
-		...(abs(seconds * 1000 - trunc(seconds * 1000)) === 0.5 ? ["a half"] : []),
+		...(Math.abs(seconds * 1000 - Math.trunc(seconds * 1000)) === 0.5 ? ["a half"] : []),
 	],
 	run: Oracle.trace((seconds: number, observe) => {
 		const result = parsed(`up @ ${String(seconds)}`)

@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import {
 	QueryEngineExecuteResponse,
 	type MetricScopesQuery,
@@ -26,7 +25,7 @@ const wholeRangeCounterLookbackSeconds = (range: {
 		2,
 		Num.ReducerMax.combine(
 			range.bucketSeconds,
-			ceil(
+			Math.ceil(
 				Num.divideUnsafe(
 					Num.subtract(
 						parseWarehouseDateTime(range.endTime),
@@ -174,7 +173,7 @@ export const executeMetricsBreakdown = Effect.fnUntraced(function* <T extends Qu
 	{ warehouse, tenant, request, range }: QueryContext<T>,
 	query: MetricsBreakdownQuery,
 ) {
-	const windowSeconds = Num.ReducerMax.combine(1, ceil(range.rangeSeconds))
+	const windowSeconds = Num.ReducerMax.combine(1, Math.ceil(range.rangeSeconds))
 	const rows = yield* executeMetricsTimeseriesRows(
 		warehouse,
 		tenant,

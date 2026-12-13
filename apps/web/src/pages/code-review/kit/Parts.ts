@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Code Review's small shared parts (Effect UI). */
-import { floor } from "@maple/math"
 import type { CodeReviewCiRun } from "@maple/domain/http"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -46,7 +45,7 @@ const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 /** `traces` drops a span 30 days after its UTC day; `ci_runs` keeps a year, so older runs have no trace. */
 export const traceKept = (startedAtMs: number, nowMs: number): boolean =>
 	nowMs <
-	Num.sum(Num.multiply(floor(Num.divideUnsafe(startedAtMs, DAY_MS)), DAY_MS), Num.multiply(30, DAY_MS))
+	Num.sum(Num.multiply(Math.floor(Num.divideUnsafe(startedAtMs, DAY_MS)), DAY_MS), Num.multiply(30, DAY_MS))
 
 /** The trace page, narrowed to the run's start so the lookup prunes partitions; none once expired. */
 export const TraceLink = <M>(h: Html.H<M>, run: CodeReviewCiRun, nowMs: number, className?: string) =>

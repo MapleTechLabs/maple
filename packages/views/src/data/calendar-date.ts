@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	DateTime,
@@ -118,11 +117,11 @@ const EPOCH_DAY_OFFSET = 719468
 
 const toRataDie = ({ year, month, day }: CalendarDate): number => {
 	const adjustedYear = month <= 2 ? Num.decrement(year) : year
-	const era = floor(Num.divideUnsafe(adjustedYear, YEARS_PER_ERA))
+	const era = Math.floor(Num.divideUnsafe(adjustedYear, YEARS_PER_ERA))
 	const yearOfEra = Num.subtract(adjustedYear, Num.multiply(era, YEARS_PER_ERA))
 	const dayOfYear = Num.decrement(
 		Num.sum(
-			floor(
+			Math.floor(
 				Num.divideUnsafe(
 					Num.sum(Num.multiply(153, month > 2 ? Num.subtract(month, 3) : Num.sum(month, 9)), 2),
 					5,
@@ -133,8 +132,8 @@ const toRataDie = ({ year, month, day }: CalendarDate): number => {
 	)
 	const dayOfEra = Num.sum(
 		Num.subtract(
-			Num.sum(Num.multiply(yearOfEra, DAYS_PER_YEAR), floor(Num.divideUnsafe(yearOfEra, 4))),
-			floor(Num.divideUnsafe(yearOfEra, 100)),
+			Num.sum(Num.multiply(yearOfEra, DAYS_PER_YEAR), Math.floor(Num.divideUnsafe(yearOfEra, 4))),
+			Math.floor(Num.divideUnsafe(yearOfEra, 100)),
 		),
 		dayOfYear,
 	)
@@ -143,16 +142,16 @@ const toRataDie = ({ year, month, day }: CalendarDate): number => {
 
 const fromRataDie = (rataDie: number): CalendarDate => {
 	const shifted = Num.sum(rataDie, EPOCH_DAY_OFFSET)
-	const era = floor(Num.divideUnsafe(shifted, DAYS_PER_ERA))
+	const era = Math.floor(Num.divideUnsafe(shifted, DAYS_PER_ERA))
 	const dayOfEra = Num.subtract(shifted, Num.multiply(era, DAYS_PER_ERA))
-	const yearOfEra = floor(
+	const yearOfEra = Math.floor(
 		Num.divideUnsafe(
 			Num.subtract(
 				Num.sum(
-					Num.subtract(dayOfEra, floor(Num.divideUnsafe(dayOfEra, 1460))),
-					floor(Num.divideUnsafe(dayOfEra, 36524)),
+					Num.subtract(dayOfEra, Math.floor(Num.divideUnsafe(dayOfEra, 1460))),
+					Math.floor(Num.divideUnsafe(dayOfEra, 36524)),
 				),
-				floor(Num.divideUnsafe(dayOfEra, 146096)),
+				Math.floor(Num.divideUnsafe(dayOfEra, 146096)),
 			),
 			DAYS_PER_YEAR,
 		),
@@ -161,14 +160,17 @@ const fromRataDie = (rataDie: number): CalendarDate => {
 	const dayOfYear = Num.subtract(
 		dayOfEra,
 		Num.subtract(
-			Num.sum(Num.multiply(DAYS_PER_YEAR, yearOfEra), floor(Num.divideUnsafe(yearOfEra, 4))),
-			floor(Num.divideUnsafe(yearOfEra, 100)),
+			Num.sum(Num.multiply(DAYS_PER_YEAR, yearOfEra), Math.floor(Num.divideUnsafe(yearOfEra, 4))),
+			Math.floor(Num.divideUnsafe(yearOfEra, 100)),
 		),
 	)
-	const monthAdjusted = floor(Num.divideUnsafe(Num.sum(Num.multiply(5, dayOfYear), 2), 153))
+	const monthAdjusted = Math.floor(Num.divideUnsafe(Num.sum(Num.multiply(5, dayOfYear), 2), 153))
 	const month = monthAdjusted < 10 ? Num.sum(monthAdjusted, 3) : Num.subtract(monthAdjusted, 9)
 	const day = Num.increment(
-		Num.subtract(dayOfYear, floor(Num.divideUnsafe(Num.sum(Num.multiply(153, monthAdjusted), 2), 5))),
+		Num.subtract(
+			dayOfYear,
+			Math.floor(Num.divideUnsafe(Num.sum(Num.multiply(153, monthAdjusted), 2), 5)),
+		),
 	)
 	return unchecked(month <= 2 ? Num.increment(year) : year, month, day)
 }
@@ -186,7 +188,7 @@ export const subtractDays: Shift = Function.dual(2, (self: CalendarDate, n: numb
 /** Clamps the day to the target month's length (Jan 31 + 1 month is Feb 28 or 29). */
 export const addMonths: Shift = Function.dual(2, (self: CalendarDate, n: number) => {
 	const totalMonths = Num.sum(Num.sum(Num.multiply(self.year, 12), Num.decrement(self.month)), n)
-	const year = floor(Num.divideUnsafe(totalMonths, 12))
+	const year = Math.floor(Num.divideUnsafe(totalMonths, 12))
 	const month = Num.increment(Num.remainder(Num.sum(Num.remainder(totalMonths, 12), 12), 12))
 	return unchecked(year, month, Num.ReducerMin.combine(self.day, daysInMonth(year, month)))
 })
@@ -225,10 +227,10 @@ const dayOfWeekIndex = (self: CalendarDate): number => {
 		Num.sum(
 			Num.sum(
 				Num.subtract(
-					Num.sum(year, floor(Num.divideUnsafe(year, 4))),
-					floor(Num.divideUnsafe(year, 100)),
+					Num.sum(year, Math.floor(Num.divideUnsafe(year, 4))),
+					Math.floor(Num.divideUnsafe(year, 100)),
 				),
-				floor(Num.divideUnsafe(year, 400)),
+				Math.floor(Num.divideUnsafe(year, 400)),
 			),
 			offset,
 		),

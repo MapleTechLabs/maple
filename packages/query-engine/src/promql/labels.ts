@@ -2,7 +2,6 @@
 // and in ClickHouse (`labelValueExpr`), so label matchers can run in the WHERE clause.
 // An empty value is a missing label, as in Prometheus.
 
-import { abs } from "@maple/math"
 import type { LabelMatcher } from "@maple/promql"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { map as chMap, sql, string as chString, uint8 as chUInt8 } from "@maple-dev/effect-orm/clickhouse"
@@ -82,7 +81,7 @@ export const formatLe = (le: number): string => {
 	const exponent = Number(exponentText)
 	const text =
 		exponent < -4 || exponent >= 6
-			? `${mantissa}e${exponent < 0 ? "-" : "+"}${Str.padStart(2, "0")(String(abs(exponent)))}`
+			? `${mantissa}e${exponent < 0 ? "-" : "+"}${Str.padStart(2, "0")(String(Math.abs(exponent)))}`
 			: String(le)
 	return /[.e]/.test(text) ? text : `${text}.0`
 }

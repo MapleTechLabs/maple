@@ -21,7 +21,6 @@
  * owns its own lifetime; a turn forked off this request would be cancelled the moment the 202 was
  * written.
  */
-import { floor } from "@maple/math"
 import {
 	ChatHistoryResponse,
 	ChatSendRequest,
@@ -260,7 +259,7 @@ const resolveSession = Effect.fn("ChatSessionsRouter.resolveSession")(function* 
 
 const cursorParam = (url: URL): number => {
 	const raw = Number(url.searchParams.get("cursor") ?? "0")
-	return Number.isFinite(raw) && raw >= 0 ? floor(raw) : 0
+	return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0
 }
 
 export const ChatSessionsRouter = HttpRouter.use((router) =>

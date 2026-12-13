@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import {
@@ -506,17 +505,17 @@ export const resolveGroupingSiblings = <EDb, ERead>(
 			: new Map<string, number>()
 		const graceOver = (hash: string) =>
 			Num.subtract(nowMs, earlierSeen.get(hash) ?? nowMs) >= MAP_PENDING_GRACE_MS
-		const minute = floor(Num.divideUnsafe(nowMs, 60_000))
+		const minute = Math.floor(Num.divideUnsafe(nowMs, 60_000))
 		const rotate = (list: ReadonlyArray<string>) => {
 			const turn = list.length === 0 ? 0 : Num.remainder(minute, list.length)
 			return [...list.slice(turn), ...list.slice(0, turn)]
 		}
 		const expired = rotate(Arr.filter(neverKeyed, (hash) => earlierSeen.has(hash) && graceOver(hash)))
 		const held = rotate(Arr.filter(neverKeyed, (hash) => earlierSeen.has(hash) && !graceOver(hash)))
-		const expiredShare = floor(Num.divideUnsafe(GROUPING_KEYS_PER_TICK, 2))
+		const expiredShare = Math.floor(Num.divideUnsafe(GROUPING_KEYS_PER_TICK, 2))
 		// Stale keys (a rules change, a first upload) get up to a quarter, so a storm of new hashes
 		// cannot stall re-keying; any share a group leaves unused goes to the groups after it.
-		const staleShare = floor(Num.divideUnsafe(GROUPING_KEYS_PER_TICK, 4))
+		const staleShare = Math.floor(Num.divideUnsafe(GROUPING_KEYS_PER_TICK, 4))
 		const stale = rotate(Arr.filter(hashes, (hash) => storedHashes.has(hash) && !current.has(hash)))
 		const unkeyed = [
 			...stale.slice(0, staleShare),

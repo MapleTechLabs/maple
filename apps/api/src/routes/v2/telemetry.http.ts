@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import { timestampMs } from "@maple/backend/platform/time"
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MetricName, QueryEngineResultMismatchError } from "@maple/domain/http"
@@ -410,7 +409,7 @@ const validateTimeseriesBucket = (
 	const bucketSeconds =
 		requestedBucketSeconds ??
 		computeBucketSeconds(parseWarehouseDateTime(startTime), parseWarehouseDateTime(endTime))
-	return Num.increment(mathFloor(Num.divideUnsafe(rangeSeconds, bucketSeconds))) > MAX_TIMESERIES_BUCKETS
+	return Num.increment(Math.floor(Num.divideUnsafe(rangeSeconds, bucketSeconds))) > MAX_TIMESERIES_BUCKETS
 		? Effect.fail(
 				V2TelemetryBucketCountTooLarge.make(
 					`bucket_seconds produces more than ${MAX_TIMESERIES_BUCKETS.toLocaleString("en-US")} buckets.`,

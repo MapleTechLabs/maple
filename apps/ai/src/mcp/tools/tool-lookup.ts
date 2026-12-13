@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { Context, Random, Number as Num, Effect, Array as Arr } from "effect"
@@ -28,7 +27,7 @@ export const mcpToolTitle = (name: string): string | undefined => {
 export const mcpToolPhrase = (name: string): string | undefined => {
 	const entry = modulesByName.get(name)
 	if (entry === undefined || entry.tool !== name) return undefined
-	return entry.phrases[floor(Num.multiply(liveRandom.nextDoubleUnsafe(), entry.phrases.length))]
+	return entry.phrases[Math.floor(Num.multiply(liveRandom.nextDoubleUnsafe(), entry.phrases.length))]
 }
 
 /** Imports one tool's module and defines that tool alone, through the registry's `define`. */

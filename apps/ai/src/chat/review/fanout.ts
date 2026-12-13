@@ -6,7 +6,6 @@
  * own read-only toolkit (the grant is exactly its tools, depth one), its own bounded budget reserved
  * from the parent's, and plain-text output the parent verifies before filing anything.
  */
-import { ceil, floor } from "@maple/math"
 import * as Agent from "@yielded/agent/agent"
 import { AgentPolicy } from "@yielded/agent/agent-policy"
 import * as Subagent from "@yielded/agent/subagent"
@@ -61,8 +60,8 @@ export const fanoutTimeRefusal = (leftMs: number): string | undefined => {
 	)
 	if (leftMs >= needed) return undefined
 	return (
-		`Not started: ${Num.ReducerMax.combine(0, floor(Num.divideUnsafe(leftMs, 1000)))} s are left in this review and a group needs ` +
-		`${ceil(Num.divideUnsafe(needed, 1000))} s. Read the most important of these files yourself with pr_file_diff, ` +
+		`Not started: ${Num.ReducerMax.combine(0, Math.floor(Num.divideUnsafe(leftMs, 1000)))} s are left in this review and a group needs ` +
+		`${Math.ceil(Num.divideUnsafe(needed, 1000))} s. Read the most important of these files yourself with pr_file_diff, ` +
 		"then call submit_review; files left unread are named on the review."
 	)
 }

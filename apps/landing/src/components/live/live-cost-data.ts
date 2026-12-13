@@ -1,4 +1,3 @@
-import { abs, sin } from "@maple/math"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { DateTime, Array as Arr, Number as Num, Option, Order, Record as Rec } from "effect"
@@ -117,7 +116,7 @@ const chargeAt = (entry: Line, index: number, offset: number): number => {
 	)
 	const ripple = Num.sum(
 		1,
-		Num.multiply(0.09, sin(Num.sum(Num.multiply(offset, 0.9), Num.multiply(index, 1.7)))),
+		Num.multiply(0.09, Math.sin(Num.sum(Num.multiply(offset, 0.9), Num.multiply(index, 1.7)))),
 	)
 	return Num.ReducerMax.combine(
 		0,
@@ -296,7 +295,7 @@ export const costView = (groupBy: Dimension, filters: ReadonlyArray<Filter>, sor
 const MONEY = new Intl.NumberFormat("en-US", { style: "currency", currency: CURRENCY })
 
 /** Under half a cent either way is no amount: it reads as zero, never as "-$0.00". */
-const isNegligible = (amount: number): boolean => abs(amount) < 0.005
+const isNegligible = (amount: number): boolean => Math.abs(amount) < 0.005
 
 export const formatMoney = (amount: number): string => MONEY.format(isNegligible(amount) ? 0 : amount)
 

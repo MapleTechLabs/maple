@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Effect, Option } from "effect"
 import * as CH from "../ch"
 import { WarehouseExecutor } from "./WarehouseExecutor"
@@ -18,7 +17,7 @@ const MAX_TRACE_LIMIT = 100
  */
 function clampTraceLimit(value: number | undefined): number {
 	if (value == null || !Number.isFinite(value) || value <= 0) return DEFAULT_TRACE_LIMIT
-	return Num.ReducerMin.combine(floor(value), MAX_TRACE_LIMIT)
+	return Num.ReducerMin.combine(Math.floor(value), MAX_TRACE_LIMIT)
 }
 
 export interface SessionTracesInput {

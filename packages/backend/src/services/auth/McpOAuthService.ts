@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
 import {
 	ApiKeyId,
@@ -399,7 +398,7 @@ export class McpOAuthService extends Context.Service<
 				)
 				return {
 					client_id: clientId,
-					client_id_issued_at: floor(Num.divideUnsafe(now, 1000)),
+					client_id_issued_at: Math.floor(Num.divideUnsafe(now, 1000)),
 					client_name: clientName,
 					...(input.clientUri ? { client_uri: input.clientUri } : undefined),
 					redirect_uris: redirectUris,

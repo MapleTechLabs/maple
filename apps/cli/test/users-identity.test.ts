@@ -1,7 +1,6 @@
 // The users directory names users from their spans and logs (chDB): `user.name` and `user.email`
 // pass through the `user_activity_hourly` views, so a user seen only in traces gets an email.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -19,7 +18,7 @@ const ORG_ID = OrgId.make("org_users_identity")
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
 /** Anchored to now: the rollup's TTL drops hours older than its horizon at insert. */
-const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 2 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 2 * DAY_MS) / DAY_MS) * DAY_MS
 const at = (hours: number): string =>
 	Str.slice(
 		0,

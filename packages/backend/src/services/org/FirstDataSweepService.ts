@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgIngestKeys, OrgOnboardingState } from "@maple/db/tables"
 import { OnboardingPersistenceError, type OrgId } from "@maple/domain/http"
@@ -57,7 +56,8 @@ const orgSlot = (orgId: string): number =>
 /** Whether an org first seen at `sinceMs` is probed on the tick at `nowMs`. */
 export const isProbeDue = (orgId: string, sinceMs: number, nowMs: number): boolean =>
 	Num.subtract(nowMs, sinceMs) < Duration.toMillis(EAGER_AGE) ||
-	Num.remainder(Num.sum(floor(Num.divideUnsafe(nowMs, HOUR_MS)), orgSlot(orgId)), LATE_EVERY_TICKS) === 0
+	Num.remainder(Num.sum(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), orgSlot(orgId)), LATE_EVERY_TICKS) ===
+		0
 
 interface Candidate {
 	readonly orgId: OrgId

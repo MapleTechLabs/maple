@@ -1,4 +1,4 @@
-import { floatingRemainder, sin } from "@maple/math"
+import { fractionalPart } from "@maple/ui/lib/number"
 import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
 import { calendarDays } from "./calendar"
 import type { UserActivityDay, UserDetail, UserRow } from "./data"
@@ -665,7 +665,7 @@ export const SOLO_GROUP = {
 
 /** A seeded random in [0, 1), so the lab's calendar is the same on every load. */
 const seeded = (seed: number) => {
-	const next = floatingRemainder(Num.multiply(sin(Num.multiply(seed, 12.9898)), 43758.5453), 1)
+	const next = fractionalPart(Num.multiply(Math.sin(Num.multiply(seed, 12.9898)), 43758.5453))
 	return next < 0 ? Num.increment(next) : next
 }
 

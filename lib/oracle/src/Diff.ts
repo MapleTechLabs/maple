@@ -3,7 +3,6 @@
  * everything else with `Object.is`, so -0 differs from 0 and NaN equals NaN (Effect's `Equal`
  * treats -0 and 0 as one, which hides exactly the edges an oracle is for).
  */
-import { abs } from "@maple/math"
 import {
 	Number as Num,
 	Array as Arr,
@@ -40,8 +39,8 @@ export const near =
 		typeof expected === "number" &&
 		Number.isFinite(actual) &&
 		Number.isFinite(expected)
-			? abs(Num.subtract(actual, expected)) <=
-				Num.multiply(relative, Num.ReducerMax.combineAll([1, abs(actual), abs(expected)]))
+			? Math.abs(Num.subtract(actual, expected)) <=
+				Num.multiply(relative, Num.ReducerMax.combineAll([1, Math.abs(actual), Math.abs(expected)]))
 			: Object.is(actual, expected)
 
 /**

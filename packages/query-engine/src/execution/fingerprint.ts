@@ -1,4 +1,3 @@
-import { imul } from "@maple/math"
 import { splitTerminalClauses } from "@maple-dev/effect-orm/sql"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { codeUnitAt, indexOfFrom } from "@maple/strings"
@@ -147,7 +146,7 @@ export const fingerprintSql = (s: string): string => {
 	let h = 0x811c9dc5
 	for (let i = 0; i < normalized.length; i = Num.increment(i)) {
 		h ^= codeUnitAt(normalized, i)
-		h = imul(h, 0x01000193)
+		h = Math.imul(h, 0x01000193)
 	}
 	return Str.padStart(8, "0")((h >>> 0).toString(16))
 }

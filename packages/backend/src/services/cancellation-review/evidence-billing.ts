@@ -3,7 +3,6 @@
  * customer's others, Autumn's invoices and billing controls, and Stripe's
  * recent charges. Each part is read on its own and is `null` when it cannot be.
  */
-import { abs } from "@maple/math"
 import type {
 	CancellationBillingEvidence as BillingEvidence,
 	CancellationInvoice,
@@ -46,7 +45,7 @@ export const reviewedSubscriptionOf = <S extends { readonly canceledAt?: number 
 	subscriptions: ReadonlyArray<S>,
 	atMs: number,
 ): S | undefined => {
-	const distance = (sub: S) => abs(Num.subtract(Num.multiply(sub.canceledAt ?? 0, 1000), atMs))
+	const distance = (sub: S) => Math.abs(Num.subtract(Num.multiply(sub.canceledAt ?? 0, 1000), atMs))
 	return Arr.sortWith(
 		Arr.filter(subscriptions, (sub) => sub.canceledAt != null && distance(sub) <= SAME_CANCELLATION_MS),
 		distance,
@@ -161,7 +160,7 @@ const otherOf = (
 			(next) =>
 				next !== sub &&
 				canceledAt !== null &&
-				Num.multiply(abs(Num.subtract(next.startDate, canceledAt)), 1000) <= PLAN_SWITCH_MS,
+				Num.multiply(Math.abs(Num.subtract(next.startDate, canceledAt)), 1000) <= PLAN_SWITCH_MS,
 		),
 		status: canceledAt === null && sub.canceledAt != null ? "active" : sub.status,
 		surveyFeedback: canceledAt === null ? null : (sub.cancellationDetails?.feedback ?? null),

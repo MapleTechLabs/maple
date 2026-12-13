@@ -12,7 +12,6 @@
 // test in `service-map.test.ts` asserts the alias set — so rows flow straight
 // into `ingest` with no reshaping.
 
-import { floor } from "@maple/math"
 import { Number as Num, Schema, Effect, Array as Arr } from "effect"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import { compile } from "@maple-dev/effect-orm/clickhouse"
@@ -52,7 +51,7 @@ export const serviceMapHourSet = (rows: ReadonlyArray<ServiceMapEdgesExistingHou
 	new Set(Arr.map(rows, (row) => row.hourTs))
 
 const hasHour = (hours: ReadonlySet<number>, hourMs: number): boolean =>
-	hours.has(floor(Num.divideUnsafe(hourMs, 1000)))
+	hours.has(Math.floor(Num.divideUnsafe(hourMs, 1000)))
 
 /** Candidates not yet sealed in `service_map_edges_hourly`. */
 export const serviceMapRollupMissingHours = (

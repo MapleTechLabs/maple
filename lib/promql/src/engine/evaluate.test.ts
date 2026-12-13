@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Array as Arr, Result, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { buildDataset, DATA_END_MS, DATA_START_MS } from "../../scripts/compliance/dataset"
@@ -55,7 +54,7 @@ const mismatch = (
 			v === w ||
 			(Number.isFinite(v) &&
 				Number.isFinite(w) &&
-				abs(v - w) <= 1e-9 * Num.ReducerMax.combineAll([1, abs(v), abs(w)]))
+				Math.abs(v - w) <= 1e-9 * Num.ReducerMax.combineAll([1, Math.abs(v), Math.abs(w)]))
 		if (!equal) return `${k}@${t}: ${v} vs ${w}`
 	}
 	return undefined

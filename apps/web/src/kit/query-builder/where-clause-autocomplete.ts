@@ -1,4 +1,3 @@
-import { trunc } from "@maple/math"
 import {
 	QUERY_BUILDER_METRIC_TYPES,
 	type QueryBuilderDataSource,
@@ -338,7 +337,7 @@ function clampCursor(expression: string, cursor: number): number {
 		return expression.length
 	}
 
-	return Num.ReducerMin.combine(Num.ReducerMax.combine(trunc(cursor), 0), expression.length)
+	return Num.ReducerMin.combine(Num.ReducerMax.combine(Math.trunc(cursor), 0), expression.length)
 }
 
 function findLastConjunctionBoundary(expression: string, cursor: number): number {

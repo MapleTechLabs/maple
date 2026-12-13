@@ -2,7 +2,6 @@
  * Log views on fixture data, for parity baselines, tests and lab entries in both apps: rows,
  * facets, volume, the Columns picker's keys, patterns and a trace's spans, all inside `WINDOW`.
  */
-import { floor } from "@maple/math"
 import { SpanId, TraceId } from "@maple/domain"
 import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import type { LogRecord } from "../kit/logs/log-row-view"
@@ -27,7 +26,7 @@ const SEVERITIES = [
 /** A plain request log at `index` seconds before 11:59:59, by severity in a fixed rotation. */
 export const fixtureLog = (index: number): LogRecord => {
 	const second = Str.padStart(2, "0")(String(Num.subtract(59, Num.remainder(index, 60))))
-	const minute = Str.padStart(2, "0")(String(Num.subtract(59, floor(Num.divideUnsafe(index, 60)))))
+	const minute = Str.padStart(2, "0")(String(Num.subtract(59, Math.floor(Num.divideUnsafe(index, 60)))))
 	const severity = Arr.getUnsafe(SEVERITIES, Num.remainder(index, SEVERITIES.length))
 	return {
 		timestamp: `2026-10-01T11:${minute}:${second}.000Z`,

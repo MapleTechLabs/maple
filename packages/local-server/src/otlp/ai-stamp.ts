@@ -2,7 +2,6 @@
 // limited to the `maple` and `unknown:genai` tiers. Named vendors, `unknown:openinference`
 // and `unknown:other` (openinference, llm.*, legacy ai.* spans) are a follow-up.
 
-import { trunc } from "@maple/math"
 import {
 	MAPLE_AI_SESSION_ID_ATTR,
 	MAPLE_AI_STAMP_ATTRS as STAMP,
@@ -256,7 +255,7 @@ function isModelCall(
 function stampUsage(attrs: Attrs, out: Attrs): void {
 	const count = (keys: readonly string[]) => {
 		const value = firstNumber(attrs, keys)
-		return value === undefined ? undefined : trunc(value)
+		return value === undefined ? undefined : Math.trunc(value)
 	}
 	const prompt = count(INPUT_KEYS) ?? 0
 	const cacheRead = count(CACHE_READ_KEYS) ?? 0

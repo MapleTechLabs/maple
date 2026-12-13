@@ -1,4 +1,3 @@
-import { ceil, floor as mathFloor } from "@maple/math"
 import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
@@ -437,7 +436,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 							})
 						}
 						const limit = Num.ReducerMin.combine(
-							Num.ReducerMax.combine(mathFloor(payload.limit ?? 15), 1),
+							Num.ReducerMax.combine(Math.floor(payload.limit ?? 15), 1),
 							50,
 						)
 						// Cloudflare applies these before ranking, which is the whole point: the live
@@ -463,11 +462,11 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						// a sub-minute window to zero width and cache the resulting empty result.
 						const MINUTE = 60_000
 						const startMs = Num.multiply(
-							mathFloor(Num.divideUnsafe(payload.startTime, MINUTE)),
+							Math.floor(Num.divideUnsafe(payload.startTime, MINUTE)),
 							MINUTE,
 						)
 						const endMs = Num.ReducerMax.combine(
-							Num.multiply(ceil(Num.divideUnsafe(payload.endTime, MINUTE)), MINUTE),
+							Num.multiply(Math.ceil(Num.divideUnsafe(payload.endTime, MINUTE)), MINUTE),
 							Num.sum(startMs, MINUTE),
 						)
 						const compute = Effect.gen(function* () {

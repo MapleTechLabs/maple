@@ -1,4 +1,4 @@
-import { floatingRemainder, PI, atan2, cos, sin } from "@maple/math"
+import { fractionalPart } from "@maple/ui/lib/number"
 import { Number as Num, Array as Arr, Option, Order, Record as Rec } from "effect"
 import * as THREE from "three"
 import type { TilePalette } from "./palette"
@@ -110,17 +110,17 @@ const cartRound = (
 	const right = new THREE.Vector3(-ahead.z, 0, ahead.x)
 	const about = (centre: THREE.Vector3, sign: number) =>
 		Arr.map([-60, -30, 0, 30, 60], (degrees) => {
-			const angle = Num.divideUnsafe(Num.multiply(degrees, PI), 180)
+			const angle = Num.divideUnsafe(Num.multiply(degrees, Math.PI), 180)
 			return centre
 				.clone()
-				.addScaledVector(ahead, Num.multiply(Num.multiply(sign, LANE), cos(angle)))
-				.addScaledVector(right, Num.multiply(Num.multiply(-sign, LANE), sin(angle)))
+				.addScaledVector(ahead, Num.multiply(Num.multiply(sign, LANE), Math.cos(angle)))
+				.addScaledVector(right, Num.multiply(Num.multiply(-sign, LANE), Math.sin(angle)))
 		})
 	const out = [from.clone().addScaledVector(right, LANE), to.clone().addScaledVector(right, LANE)]
 	const back = [to.clone().addScaledVector(right, -LANE), from.clone().addScaledVector(right, -LANE)]
 	const round = [...out, ...about(to, 1), ...back, ...about(from, -1), out[0] ?? from]
 	// The load comes off halfway round the far square.
-	return { round, loaded: Num.sum(from.distanceTo(to), Num.divideUnsafe(Num.multiply(LANE, PI), 2)) }
+	return { round, loaded: Num.sum(from.distanceTo(to), Num.divideUnsafe(Num.multiply(LANE, Math.PI), 2)) }
 }
 
 /** One instance: which mesh and slot, how far behind the vehicle's nose it rides, and whether
@@ -174,7 +174,7 @@ const engineGeometry = (palette: TilePalette): THREE.BufferGeometry =>
 	fuse([
 		part(new THREE.BoxGeometry(0.62, 0.07, 0.2), palette.steel, { position: [0, 0.035, 0] }),
 		part(
-			new THREE.CylinderGeometry(0.085, 0.085, 0.36, 8).rotateZ(Num.divideUnsafe(PI, 2)),
+			new THREE.CylinderGeometry(0.085, 0.085, 0.36, 8).rotateZ(Num.divideUnsafe(Math.PI, 2)),
 			palette.dome,
 			{
 				position: [0.1, 0.16, 0],
@@ -255,8 +255,8 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 				legs,
 				trip,
 				whereabouts: () => ({
-					along: Num.multiply(floatingRemainder(cart.progress, 1), trip),
-					loaded: Num.multiply(floatingRemainder(cart.progress, 1), trip) < loaded,
+					along: Num.multiply(fractionalPart(cart.progress), trip),
+					loaded: Num.multiply(fractionalPart(cart.progress), trip) < loaded,
 				}),
 				speed: route.speed,
 				running: route.running,
@@ -268,7 +268,7 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 				],
 				// Spread round the road, then nudged so two roads never march in step.
 				progress: Num.divideUnsafe(
-					Num.sum(index, floatingRemainder(Num.multiply(slot, 0.37), 1)),
+					Num.sum(index, fractionalPart(Num.multiply(slot, 0.37))),
 					route.count,
 				),
 			}
@@ -284,7 +284,7 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 			blocks: route.blocks ?? [],
 		}
 		// Trains leave their stations one after another, not all on the first tick.
-		const train = makeTrain(line, floatingRemainder(Num.multiply(next.engine, 1.3), 4))
+		const train = makeTrain(line, Num.remainder(Num.multiply(next.engine, 1.3), 4))
 		if (train === null) return []
 		const slot = next.engine
 		next.engine = Num.increment(next.engine)
@@ -350,7 +350,7 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 				? 0
 				: Num.divideUnsafe(Num.ReducerMax.combine(0, Num.subtract(along, start)), length),
 		)
-		pose.rotation.set(0, -atan2(Num.subtract(to.z, from.z), Num.subtract(to.x, from.x)), 0)
+		pose.rotation.set(0, -Math.atan2(Num.subtract(to.z, from.z), Num.subtract(to.x, from.x)), 0)
 		return true
 	}
 	const settle = (mover: Mover, t: number) => {
@@ -366,27 +366,32 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 		const heading = -pose.rotation.y
 		const funnel = pose.position
 			.clone()
-			.add(new THREE.Vector3(Num.multiply(cos(heading), 0.21), 0.38, Num.multiply(sin(heading), 0.21)))
+			.add(
+				new THREE.Vector3(
+					Num.multiply(Math.cos(heading), 0.21),
+					0.38,
+					Num.multiply(Math.sin(heading), 0.21),
+				),
+			)
 		const blast = Num.subtract(t, mover.pokedAt) < DASH ? 2.4 : 1
 		Arr.forEach(Arr.range(0, Num.decrement(PUFFS)), (puff) => {
-			const u = floatingRemainder(
+			const u = fractionalPart(
 				Num.sum(
 					Num.sum(Num.multiply(clock.puffed, 0.8), Num.divideUnsafe(puff, PUFFS)),
 					Num.multiply(mover.steam, 0.13),
 				),
-				1,
 			)
 			pose.position.set(
-				Num.subtract(funnel.x, Num.multiply(Num.multiply(cos(heading), u), 0.4)),
+				Num.subtract(funnel.x, Num.multiply(Num.multiply(Math.cos(heading), u), 0.4)),
 				Num.sum(funnel.y, Num.multiply(Num.multiply(u, 0.55), blast)),
-				Num.subtract(funnel.z, Num.multiply(Num.multiply(sin(heading), u), 0.4)),
+				Num.subtract(funnel.z, Num.multiply(Num.multiply(Math.sin(heading), u), 0.4)),
 			)
 			pose.rotation.set(0, 0, 0)
 			pose.scale.setScalar(
 				Num.ReducerMax.combine(
 					0.001,
 					Num.multiply(
-						Num.multiply(sin(Num.multiply(PI, u)), Num.sum(0.5, Num.multiply(u, 0.7))),
+						Num.multiply(Math.sin(Num.multiply(Math.PI, u)), Num.sum(0.5, Num.multiply(u, 0.7))),
 						blast,
 					),
 				),
@@ -409,9 +414,9 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 					.clone()
 					.add(
 						new THREE.Vector3(
-							Num.multiply(-sin(heading), aside),
+							Num.multiply(-Math.sin(heading), aside),
 							0,
-							Num.multiply(cos(heading), aside),
+							Num.multiply(Math.cos(heading), aside),
 						),
 					),
 			}
@@ -504,12 +509,11 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 			const isDashing = (mover: Mover) => Num.subtract(t, mover.pokedAt) < DASH
 			Arr.forEach(roadGoing, (cart) => {
 				const pace = isDashing(cart) ? DASH_PACE : moving && cart.running ? 1 : 0
-				cart.progress = floatingRemainder(
+				cart.progress = fractionalPart(
 					Num.sum(
 						cart.progress,
 						Num.divideUnsafe(Num.multiply(Num.multiply(step, cart.speed), pace), cart.trip),
 					),
-					1,
 				)
 			})
 			box.step(

@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { floor as mathFloor } from "@maple/math"
 import { formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
 
 // The funnel bars chart. The hovered stage is `activeKey` (its index), the hovered breakdown group
@@ -59,7 +58,7 @@ export const funnelLayout = (stageCount: number, legendCount: number, height: nu
 		height > 0
 			? Num.ReducerMax.combine(
 					1,
-					mathFloor(
+					Math.floor(
 						Num.divideUnsafe(
 							Num.sum(rowsBudget, FUNNEL_ROW_GAP),
 							Num.sum(rowMinH, FUNNEL_ROW_GAP),
@@ -72,7 +71,7 @@ export const funnelLayout = (stageCount: number, legendCount: number, height: nu
 	// With room to spare the bars thicken, so a few steps fill a tall panel instead of floating in it.
 	const barH =
 		height > 0
-			? mathFloor(
+			? Math.floor(
 					Num.ReducerMin.combine(
 						BAR_MAX_H,
 						Num.ReducerMax.combine(

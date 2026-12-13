@@ -1,4 +1,3 @@
-import { ceil, sqrt } from "@maple/math"
 import * as THREE from "three"
 import { Number as Num, Order, Schema, Array as Arr, String as Str } from "effect"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
@@ -225,7 +224,7 @@ export function decorateRoutes(routes: FactoryRoute[], edges: ReadonlyArray<Edge
 				edge,
 				radius: Num.sum(
 					0.105,
-					Num.multiply(sqrt(Num.divideUnsafe(edge.callsPerSecond, peak)), 0.085),
+					Num.multiply(Math.sqrt(Num.divideUnsafe(edge.callsPerSecond, peak)), 0.085),
 				),
 				prominent:
 					!edge.relation &&
@@ -246,7 +245,7 @@ export function beltGeometry(curve: THREE.Curve<THREE.Vector3>, width: number, s
 		uvs: number[] = [],
 		bands: number[] = []
 	const length = curve.getLength()
-	const samples = Num.ReducerMax.combine(8, ceil(Num.divideUnsafe(length, 0.105)))
+	const samples = Num.ReducerMax.combine(8, Math.ceil(Num.divideUnsafe(length, 0.105)))
 	const half = Num.divideUnsafe(width, 2)
 	const tread = Num.subtract(half, 0.06)
 	const profile = [

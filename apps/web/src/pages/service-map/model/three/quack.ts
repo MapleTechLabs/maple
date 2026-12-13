@@ -4,7 +4,6 @@
 import * as Num from "effect/Number"
 import * as Context from "effect/Context"
 import * as Random from "effect/Random"
-import { tanh } from "@maple/math"
 const liveRandom = Context.get(Context.empty(), Random.Random)
 export interface Quacker {
 	/** `times` "wak"s in a row: two for a poke, more when the duck takes fright. */
@@ -21,7 +20,7 @@ const LENGTH = 0.17
 
 // Soft clipping turns the buzz harsh and nasal.
 const GRIT = Float32Array.from({ length: 1024 }, (_, i) =>
-	tanh(Num.multiply(Num.decrement(Num.multiply(Num.divideUnsafe(i, 1023), 2)), 5)),
+	Math.tanh(Num.multiply(Num.decrement(Num.multiply(Num.divideUnsafe(i, 1023), 2)), 5)),
 )
 
 /** One "wak" at `at` seconds on `audio`'s clock, buzzing at `pitch` Hz. */

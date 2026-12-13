@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { onCallAt } from "@maple/alerting-core/oncall"
 import { OnCallOverride, UserId } from "@maple/domain/http"
 import { DateTime, Array as Arr, Option, Schema } from "effect"
@@ -42,7 +41,7 @@ const expectMatchesServer = (
 ) => {
 	const config = Option.getOrThrow(draftConfigOf(form)).config
 	const coverage = draftCoverage(form, overrides, range.startMs, range.endMs, range.startMs)
-	const count = floor((range.endMs - range.startMs) / stepMs)
+	const count = Math.floor((range.endMs - range.startMs) / stepMs)
 	Arr.forEach(Arr.range(0, count - 1), (i) => {
 		const ms = range.startMs + i * stepMs + 1
 		const server = onCallAt(config, overrides, ms)

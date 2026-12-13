@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import type { Html } from "effect/ui/html"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 import type { FindableSide, Found } from "../../lib/findable.helpers"
@@ -96,9 +95,11 @@ const Layer = <M, A>(
 		onSome: (match) => (match.side === side ? match.index : -1),
 	})
 	const rangeChunks =
-		from <= to ? Arr.range(floor(Num.divideUnsafe(from, CHUNK)), floor(Num.divideUnsafe(to, CHUNK))) : []
+		from <= to
+			? Arr.range(Math.floor(Num.divideUnsafe(from, CHUNK)), Math.floor(Num.divideUnsafe(to, CHUNK)))
+			: []
 	const chunks = Arr.sort(
-		Arr.dedupe(found < 0 ? rangeChunks : [...rangeChunks, floor(Num.divideUnsafe(found, CHUNK))]),
+		Arr.dedupe(found < 0 ? rangeChunks : [...rangeChunks, Math.floor(Num.divideUnsafe(found, CHUNK))]),
 		Order.Number,
 	)
 	return h.div

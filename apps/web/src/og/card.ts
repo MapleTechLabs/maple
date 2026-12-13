@@ -24,7 +24,6 @@
  * as literals: takumi parses `oklch()`, so they can be the same values rather
  * than a hand-converted approximation of them.
  */
-import { ceil } from "@maple/math"
 import { container, image, text, type Node } from "@takumi-rs/helpers"
 import type { ShareOgCardTile } from "@maple/domain/http"
 import { OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH } from "./share-links"
@@ -158,7 +157,7 @@ const groupRows = (group: Group): ReadonlyArray<Row> => [
 const columns = (rows: ReadonlyArray<Row>): readonly [ReadonlyArray<Row>, ReadonlyArray<Row>] => {
 	if (rows.length <= MIN_ROWS_FOR_SPLIT) return [rows, []]
 
-	const balanced = ceil(Num.divideUnsafe(rows.length, 2))
+	const balanced = Math.ceil(Num.divideUnsafe(rows.length, 2))
 	const split = rows[Num.decrement(balanced)]?.kind === "section" ? Num.decrement(balanced) : balanced
 	return [rows.slice(0, split), rows.slice(split)]
 }

@@ -14,7 +14,6 @@
 	"dependencies": {
 		"@anomaly/tear": "0.3.1",
 		"@effect/vitest": "catalog:effect",
-		"@maple/math": "workspace:*",
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {

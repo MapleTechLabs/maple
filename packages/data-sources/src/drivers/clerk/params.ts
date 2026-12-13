@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { Number as Num, Array as Arr, Effect } from "effect"
 import { DataSourceValidationError, type ResourceScalar } from "@maple/domain/data-sources"
 import type { ResolvedFilter, ServerFilterOp } from "../../resource-engine/types"
@@ -42,16 +41,16 @@ export const toParams = <N extends string>(
 			const mine = Arr.filter(filters, (f) => f.field === field)
 			const lowers = Arr.flatMap(mine, (f) =>
 				f.op === "gte"
-					? [Num.decrement(ceil(num(f.value)))]
+					? [Num.decrement(Math.ceil(num(f.value)))]
 					: f.op === "gt"
-						? [floor(num(f.value))]
+						? [Math.floor(num(f.value))]
 						: [],
 			)
 			const uppers = Arr.flatMap(mine, (f) =>
 				f.op === "lt"
-					? [ceil(num(f.value))]
+					? [Math.ceil(num(f.value))]
 					: f.op === "lte"
-						? [Num.increment(floor(num(f.value)))]
+						? [Num.increment(Math.floor(num(f.value)))]
 						: [],
 			)
 			const range = mapping.range

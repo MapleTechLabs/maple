@@ -3,7 +3,6 @@
  * grows a little each day, is quiet at weekends and keeps about a quarter of a cohort after three
  * months. Every number follows from the day it is for, so a window always reads the same.
  */
-import { exp, floor as mathFloor, sin } from "@maple/math"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
 import type {
@@ -92,15 +91,15 @@ export const WORST_SCALE: FixtureScale = { users: 1_000, sampleRate: Num.divideU
 
 /** A steady 0..1 for a whole number, so a day's wobble never changes between renders. */
 const wobble = (seed: number): number => {
-	const x = Num.multiply(sin(Num.multiply(seed, 12.9898)), 43758.5453)
-	return Num.subtract(x, mathFloor(x))
+	const x = Num.multiply(Math.sin(Num.multiply(seed, 12.9898)), 43758.5453)
+	return Num.subtract(x, Math.floor(x))
 }
 
 /** `value` moved up or down by at most `spread` (a fraction). */
 const around = (value: number, spread: number, seed: number): number =>
 	Num.multiply(value, Num.sum(1, Num.multiply(Num.decrement(Num.multiply(wobble(seed), 2)), spread)))
 
-const dayIndex = (ms: number): number => mathFloor(Num.divideUnsafe(ms, DAY_MS))
+const dayIndex = (ms: number): number => Math.floor(Num.divideUnsafe(ms, DAY_MS))
 const dayText = (ms: number): string => Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 const floorDay = (ms: number): number => Num.multiply(dayIndex(ms), DAY_MS)
 
@@ -138,7 +137,7 @@ const elapsed = (startMs: number, endMs: number): number =>
 const monthlyOn = (ms: number, scale: FixtureScale): number =>
 	Num.multiply(
 		Num.multiply(1_840, scale.users),
-		exp(Num.multiply(-0.004, Num.divideUnsafe(Num.subtract(USERS_NOW, ms), DAY_MS))),
+		Math.exp(Num.multiply(-0.004, Num.divideUnsafe(Num.subtract(USERS_NOW, ms), DAY_MS))),
 	)
 
 /** Weekdays carry the app; Saturday and Sunday see well under half of them. */
@@ -240,8 +239,11 @@ const lifecycleBucket = (
 const engagement = (scale: FixtureScale): ReadonlyArray<UsersEngagementBucket> => {
 	const weights = Arr.makeBy(28, (index) =>
 		Num.sum(
-			exp(Num.divideUnsafe(-Num.increment(index), 4)),
-			Num.multiply(0.09, exp(Num.divideUnsafe(-(Num.subtract(Num.increment(index), 19) ** 2), 14))),
+			Math.exp(Num.divideUnsafe(-Num.increment(index), 4)),
+			Num.multiply(
+				0.09,
+				Math.exp(Num.divideUnsafe(-(Num.subtract(Num.increment(index), 19) ** 2), 14)),
+			),
 		),
 	)
 	const total = Arr.reduce(weights, 0, (sum, weight) => Num.sum(sum, weight))

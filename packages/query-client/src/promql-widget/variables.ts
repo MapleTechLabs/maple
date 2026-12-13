@@ -3,7 +3,6 @@
 // Dashboard variables (`$var`, `${var}`, `${var:regex}`, `[[var]]`) are filled by the
 // widget planner; the built-ins (`$__interval`, `$__rate_interval`, `$__range`, ...) need
 // the step, so the executor fills them once it has picked one.
-import { floor } from "@maple/math"
 import { Number as Num, DateTime, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 import type { VariableValues } from "../dashboard-variables/interpolate"
@@ -203,7 +202,7 @@ const BUILTIN_REF =
 
 /** `$__from` / `$__to` in Grafana's formats: epoch ms by default, `:date:seconds`, `:date` / `:date:iso`. */
 const formatTimeMacro = (ms: number, format: string | undefined): string => {
-	if (format === "date:seconds") return String(floor(Num.divideUnsafe(ms, 1000)))
+	if (format === "date:seconds") return String(Math.floor(Num.divideUnsafe(ms, 1000)))
 	if (format === "date" || format === "date:iso") return DateTime.formatIso(DateTime.makeUnsafe(ms))
 	return String(Num.round(ms, 0))
 }

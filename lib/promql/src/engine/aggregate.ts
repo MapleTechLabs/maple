@@ -1,4 +1,3 @@
-import { abs, floor, sqrt, trunc } from "@maple/math"
 import { Number as Num, Result } from "effect"
 import type { AggregateOp } from "../ast"
 import {
@@ -24,7 +23,7 @@ export interface AggregateOptions {
 export const kahanInc = (inc: number, sum: number, c: number): readonly [number, number] => {
 	const t = Num.sum(sum, inc)
 	if (t === Infinity || t === -Infinity) return [t, 0]
-	if (abs(sum) >= abs(inc)) return [t, Num.sum(c, Num.sum(Num.subtract(sum, t), inc))]
+	if (Math.abs(sum) >= Math.abs(inc)) return [t, Num.sum(c, Num.sum(Num.subtract(sum, t), inc))]
 	return [t, Num.sum(c, Num.sum(Num.subtract(inc, t), sum))]
 }
 
@@ -133,9 +132,9 @@ export const quantile = (q: number, input: ReadonlyArray<number>): number => {
 	)
 	const n = values.length
 	const rank = Num.multiply(q, Num.decrement(n))
-	const lowerIndex = Num.ReducerMax.combine(0, floor(rank))
+	const lowerIndex = Num.ReducerMax.combine(0, Math.floor(rank))
 	const upperIndex = Num.ReducerMin.combine(Num.decrement(n), Num.increment(lowerIndex))
-	const weight = Num.subtract(rank, floor(rank))
+	const weight = Num.subtract(rank, Math.floor(rank))
 	const lower = values[lowerIndex] ?? Number.NaN
 	if (weight === 0) return lower
 	const upper = values[upperIndex] ?? Number.NaN
@@ -183,7 +182,7 @@ const topBottomK = (
 	if (Number.isNaN(param)) return Result.fail(evalError("Parameter value is NaN"))
 	if (param >= MAX_INT64)
 		return Result.fail(evalError(`Scalar value ${formatFloat(param)} overflows int64`))
-	const k = Num.ReducerMin.combine(trunc(param), input.length)
+	const k = Num.ReducerMin.combine(Math.trunc(param), input.length)
 	const out: Sample[] = []
 	for (const group of groupBy(input, opts.grouping, opts.without)) {
 		const ranked = heapSelect(group.samples, k, op === "topk").sort(rankOrder(op === "topk"))
@@ -216,7 +215,7 @@ const heapSelect = (samples: ReadonlyArray<Sample>, k: number, top: boolean): Sa
 	const up = (start: number): void => {
 		let j = start
 		while (j > 0) {
-			const i = floor(Num.divideUnsafe(Num.decrement(j), 2))
+			const i = Math.floor(Num.divideUnsafe(Num.decrement(j), 2))
 			if (!less(j, i)) break
 			swap(i, j)
 			j = i
@@ -260,7 +259,7 @@ const limitK = (input: InstantVector, opts: AggregateOptions): Result.Result<Ins
 	if (Number.isNaN(param)) return Result.fail(evalError("Parameter value is NaN"))
 	if (param >= MAX_INT64)
 		return Result.fail(evalError(`Scalar value ${formatFloat(param)} overflows int64`))
-	const k = trunc(param)
+	const k = Math.trunc(param)
 	return Result.succeed(
 		groupBy(input, opts.grouping, opts.without).flatMap((group) =>
 			group.samples.slice(0, k).map((s) => ({ labels: s.labels, value: s.value, t: opts.evalTimeMs })),
@@ -330,7 +329,7 @@ const reducer = (op: AggregateOp, param: number): ((values: ReadonlyArray<number
 		case "stdvar":
 			return stdvar
 		case "stddev":
-			return (values) => sqrt(stdvar(values))
+			return (values) => Math.sqrt(stdvar(values))
 		case "quantile":
 			return (values) => quantile(param, values)
 		default:

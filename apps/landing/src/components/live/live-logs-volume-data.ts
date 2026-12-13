@@ -1,4 +1,3 @@
-import { abs, floor, sin } from "@maple/math"
 import { Number as Num, DateTime, Array as Arr } from "effect"
 /**
  * Stub buckets for LiveLogsVolumeChart. 60 five-minute buckets ending now,
@@ -19,8 +18,8 @@ const BUCKET_MS = Num.multiply(Num.multiply(5, 60), 1000)
 const COUNT = 60
 
 function pseudoRandom(seed: number): number {
-	const x = Num.multiply(sin(Num.sum(Num.multiply(seed, 9301), 49297)), 233280)
-	return Num.subtract(x, floor(x))
+	const x = Num.multiply(Math.sin(Num.sum(Num.multiply(seed, 9301), 49297)), 233280)
+	return Num.subtract(x, Math.floor(x))
 }
 
 function generateBuckets(): LogBucket[] {
@@ -39,7 +38,10 @@ function generateBuckets(): LogBucket[] {
 			Num.sum(
 				Num.sum(6, Num.multiply(noise, 4)),
 				i >= 38 && i <= 46
-					? Num.ReducerMax.combine(0, Num.subtract(70, Num.multiply(abs(Num.subtract(42, i)), 14)))
+					? Num.ReducerMax.combine(
+							0,
+							Num.subtract(70, Num.multiply(Math.abs(Num.subtract(42, i)), 14)),
+						)
 					: 0,
 			),
 			0,
@@ -49,7 +51,7 @@ function generateBuckets(): LogBucket[] {
 				? Num.sum(
 						Num.ReducerMax.combine(
 							0,
-							Num.subtract(22, Num.multiply(abs(Num.subtract(50, i)), 6)),
+							Num.subtract(22, Num.multiply(Math.abs(Num.subtract(50, i)), 6)),
 						),
 						Num.multiply(noise, 3),
 					)

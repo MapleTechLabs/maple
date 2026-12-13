@@ -1,4 +1,3 @@
-import { trunc } from "@maple/math"
 import {
 	formatWarehouseDateTime,
 	resolveRelativeRangeToWarehouse,
@@ -24,7 +23,7 @@ export const anchoredWindow = (anchor: string, spanDurationMs: number): Option.O
 	return Option.some({
 		startTime: snapTimestamp(formatWarehouseDateTime(Num.subtract(anchorMs, DEFAULT_PAD_MS))),
 		endTime: snapTimestamp(
-			formatWarehouseDateTime(Num.sum(trunc(Num.sum(anchorMs, spanDurationMs)), DEFAULT_PAD_MS)),
+			formatWarehouseDateTime(Num.sum(Math.trunc(Num.sum(anchorMs, spanDurationMs)), DEFAULT_PAD_MS)),
 		),
 	})
 }

@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The preview hero: the editor's range picker over the widget as it would render. */
-import { floor } from "@maple/math"
 import { Mount } from "effect/ui"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { HStack } from "@maple/views/kit/Stack"
@@ -24,7 +23,7 @@ export const MeasurePreview = Mount.makeStream("widgetEditor/MeasurePreview", {}
 							Msg.MeasuredPreview({
 								widthPx: Num.ReducerMax.combine(
 									100,
-									Num.multiply(floor(Num.divideUnsafe(width, 100)), 100),
+									Num.multiply(Math.floor(Num.divideUnsafe(width, 100)), 100),
 								),
 							}),
 						)

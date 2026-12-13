@@ -6,7 +6,6 @@
  * dispatcher would make of it. Expectations list every acceptable answer (BFCL's per-argument
  * value lists), and a call anywhere in the trajectory can satisfy them, not only the first.
  */
-import { abs } from "@maple/math"
 import { Number as Num, DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { stringifyJson } from "../mcp/lib/json"
 import { readToolCall } from "../mcp/tools/registry"
@@ -264,7 +263,7 @@ export const runCheck = (
 			const pass =
 				check.percent === true
 					? // A share rounded to a whole percent is still the right share.
-						Arr.some(percents, (stated) => abs(Num.subtract(stated, wanted)) <= 0.5)
+						Arr.some(percents, (stated) => Math.abs(Num.subtract(stated, wanted)) <= 0.5)
 					: Arr.some(plain, (stated) => stated === wanted)
 			const shown =
 				check.percent === true
@@ -280,7 +279,8 @@ export const runCheck = (
 		case "answer-duration": {
 			const pass = Arr.some(
 				durationsIn(answer),
-				(stated) => abs(Num.subtract(stated, check.ms)) <= Num.multiply(check.ms, check.tolerance),
+				(stated) =>
+					Math.abs(Num.subtract(stated, check.ms)) <= Num.multiply(check.ms, check.tolerance),
 			)
 			const shown = `${Num.round(Num.divideUnsafe(check.ms, 1_000), 0)}s`
 			return {

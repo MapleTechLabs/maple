@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { OrgId } from "@maple/domain/http"
 import { Array as Arr, Deferred, Duration, Effect, Fiber, Layer, Schema } from "effect"
@@ -375,7 +374,7 @@ describe("StackSymbolicator", () => {
 			})
 			// Each parsed map is estimated at just under half the cache, so both fit only when
 			// every map is counted once.
-			const nearHalf = floor((40 * 1024 * 1024) / 2 / PARSED_MAP_SIZE_FACTOR) - 1024
+			const nearHalf = Math.floor((40 * 1024 * 1024) / 2 / PARSED_MAP_SIZE_FACTOR) - 1024
 			yield* database.execute((db) =>
 				db.run(
 					PG.update(SourceMapFiles)

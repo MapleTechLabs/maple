@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The alert flow editor's init and update: graph edits, the picker, the canvas, checks and the save. */
-import { abs } from "@maple/math"
 import {
 	type AlertFlowGraph,
 	type AlertFlowNodeKind,
@@ -237,7 +236,7 @@ const DROP_OFFSETS: ReadonlyArray<readonly [number, number]> = Arr.flatMap(Arr.r
 		? [[0, 0] as const]
 		: Arr.flatMap(Arr.range(-ring, ring), (dy) =>
 				Arr.flatMap(Arr.range(-ring, ring), (dx) =>
-					Num.ReducerMax.combine(abs(dx), abs(dy)) === ring ? [[dx, dy] as const] : [],
+					Num.ReducerMax.combine(Math.abs(dx), Math.abs(dy)) === ring ? [[dx, dy] as const] : [],
 				),
 			),
 )

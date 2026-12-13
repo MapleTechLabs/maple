@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import { GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import { defineNativePage } from "../../island"
@@ -39,7 +38,7 @@ const NAMES = [
 
 const REPOSITORIES = Arr.makeBy(246, (i) => {
 	const base = NAMES[Num.remainder(i, NAMES.length)] ?? "repo"
-	const name = i < NAMES.length ? base : `${base}-${floor(Num.divideUnsafe(i, NAMES.length))}`
+	const name = i < NAMES.length ? base : `${base}-${Math.floor(Num.divideUnsafe(i, NAMES.length))}`
 	return {
 		id: Schema.decodeSync(VcsRepositoryId)(`00000000-0000-4000-8000-${Str.padStart(12, "0")(String(i))}`),
 		fullName: `acme/${name}`,

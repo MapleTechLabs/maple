@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { sin } from "@maple/math"
 import { Component } from "effect/ui"
 import { DateTime, Number as Num, Array as Arr, Effect } from "effect"
 import { defineNativePage } from "../../island"
@@ -36,7 +35,7 @@ const wobble = (index: number, salt: number) =>
 		0.9,
 		Num.multiply(
 			Num.divideUnsafe(
-				Num.increment(sin(Num.sum(Num.multiply(index, 12.9898), Num.multiply(salt, 78.233)))),
+				Num.increment(Math.sin(Num.sum(Num.multiply(index, 12.9898), Num.multiply(salt, 78.233)))),
 				2,
 			),
 			0.2,

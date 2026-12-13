@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The SSO & SCIM tab's reads: the enterprise SSO document, and the members break-glass picks from. */
-import { ceil } from "@maple/math"
 import { Query } from "effect/ui"
 import { EnterpriseSsoDocument } from "@maple/domain/http"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -73,7 +72,7 @@ export const fetchAllMembers = <E>(
 	Effect.gen(function* () {
 		const first = yield* page(1)
 		const pageCount = Num.ReducerMin.combine(
-			ceil(Num.divideUnsafe(first.total_count, MEMBERS_PAGE_SIZE)),
+			Math.ceil(Num.divideUnsafe(first.total_count, MEMBERS_PAGE_SIZE)),
 			MAX_MEMBER_PAGES,
 		)
 		const rest = yield* Effect.forEach(pageCount > 1 ? Arr.range(2, pageCount) : [], page, {

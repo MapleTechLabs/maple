@@ -3,7 +3,6 @@
 // Line, area and bar get the wide `{ bucket, [series]: value }` rows the query
 // builder's timeseries produces; a stat or gauge gets `{ bucket, value }` for its
 // reducer; every other panel gets one row per series: `name`, the labels, `value`.
-import { ceil } from "@maple/math"
 import type { Labels, QueryResult } from "@maple/promql"
 import { Number as Num, DateTime, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
@@ -45,7 +44,8 @@ export function promqlStepSeconds(input: {
 	)
 	const raw = Num.divideUnsafe(rangeSeconds, target)
 	const nice = Arr.findFirst(NICE_STEPS_SECONDS, (step) => step >= raw)
-	const step = nice._tag === "Some" ? nice.value : Num.multiply(ceil(Num.divideUnsafe(raw, 86400)), 86400)
+	const step =
+		nice._tag === "Some" ? nice.value : Num.multiply(Math.ceil(Num.divideUnsafe(raw, 86400)), 86400)
 	const floor = input.minStepSeconds ?? PROMQL_DEFAULT_MIN_STEP_SECONDS
 	return Num.ReducerMax.combine(step, floor > 0 ? floor : 1)
 }

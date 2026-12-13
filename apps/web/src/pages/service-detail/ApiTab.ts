@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import { ENDPOINTS_LIMIT, isTruncated } from "./service-endpoints"
 import {
 	formatBytes,
@@ -155,7 +154,7 @@ const splitUnit = (text: string): Readonly<{ value: string; unit?: string }> => 
 
 /** "+12%" / "−8%"; under half a percent either way reads as unchanged. */
 const formatChange = (change: number) =>
-	abs(change) < 0.005 ? "±0%" : `${change > 0 ? "+" : "−"}${formatErrorRate(abs(change))}`
+	Math.abs(change) < 0.005 ? "±0%" : `${change > 0 ? "+" : "−"}${formatErrorRate(Math.abs(change))}`
 
 const kpiStrip = (
 	h: H,
@@ -203,7 +202,7 @@ const kpiStrip = (
 			value: formatLatency(kpis.p95DurationMs),
 			aside: kpis.p95Change === null ? "no prior data" : `${formatChange(kpis.p95Change)} vs prev`,
 			asideClassName:
-				kpis.p95Change === null || abs(kpis.p95Change) < 0.05
+				kpis.p95Change === null || Math.abs(kpis.p95Change) < 0.05
 					? undefined
 					: kpis.p95Change < 0
 						? TONE_TEXT.info

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import {
 	DateTime,
@@ -394,7 +393,7 @@ describe("v2 slos", () => {
 		}))
 
 	it("reports the SLI, budget left and burn windows from the warehouse", () => {
-		const nowMinute = floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000
+		const nowMinute = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000
 		// 2% of every minute is bad: 20x the 0.1% budget in every window.
 		const minutes = Arr.makeBy(400, (index) => ({
 			bucket: formatWarehouseDateTime(nowMinute - (index - 1) * 60_000),

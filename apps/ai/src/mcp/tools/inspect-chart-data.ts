@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { McpAuthInvalidError, McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { InspectChartDataOutput } from "@maple/domain/mcp-outputs"
@@ -25,8 +24,8 @@ const decodeRows = Schema.decodeUnknownOption(
 function formatNumber(value: number | null): string {
 	if (value === null) return "null"
 	if (!Number.isFinite(value)) return String(value)
-	if (abs(value) >= 1000) return value.toFixed(0)
-	if (abs(value) >= 1) return value.toFixed(2)
+	if (Math.abs(value) >= 1000) return value.toFixed(0)
+	if (Math.abs(value) >= 1) return value.toFixed(2)
 	return value.toFixed(4)
 }
 

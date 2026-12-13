@@ -1,4 +1,3 @@
-import { abs, floor } from "@maple/math"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
 import { edgeRate, getServiceMapNodeColor } from "../graph/service-map-utils"
 import { Number as Num, Option, Schema, Array as Arr } from "effect"
@@ -87,7 +86,7 @@ const spreadPorts = (edges: ReadonlyArray<MeasuredEdge>, side: "source" | "targe
 		// Adjacent cards with different heights still share a level connection.
 		const only = group[0]
 		if (group.length === 1 && only) {
-			if (side === "target" && abs(Num.subtract(only.target.y, only.source.y)) <= 12)
+			if (side === "target" && Math.abs(Num.subtract(only.target.y, only.source.y)) <= 12)
 				only.target = { x: only.target.x, y: only.source.y }
 			continue
 		}
@@ -123,13 +122,13 @@ const labelSpace = (cards: ReadonlyArray<Rect>) => {
 		const { x, y, width, height } = rect
 		const cells: Array<Array<Rect>> = []
 		for (
-			let i = floor(Num.divideUnsafe(x, 128));
-			i <= floor(Num.divideUnsafe(Num.sum(x, width), 128));
+			let i = Math.floor(Num.divideUnsafe(x, 128));
+			i <= Math.floor(Num.divideUnsafe(Num.sum(x, width), 128));
 			i = Num.increment(i)
 		) {
 			for (
-				let j = floor(Num.divideUnsafe(y, 128));
-				j <= floor(Num.divideUnsafe(Num.sum(y, height), 128));
+				let j = Math.floor(Num.divideUnsafe(y, 128));
+				j <= Math.floor(Num.divideUnsafe(Num.sum(y, height), 128));
 				j = Num.increment(j)
 			) {
 				const key = `${i}:${j}`

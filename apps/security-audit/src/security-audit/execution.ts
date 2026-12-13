@@ -3,7 +3,6 @@
  * run's executor prepared the commit. `AuditExecutionApi` is the port: a deployed run answers it with
  * the execution sandbox (`ExecutorService`), the local runner with a Docker executor.
  */
-import { floor } from "@maple/math"
 import type { Ecosystem, ExecutionPolicy } from "@maple/security-audit"
 import {
 	EXECUTOR_LIMITS,
@@ -111,7 +110,7 @@ export const executionPolicy = (installs: ReadonlyArray<ExecutorInstall>): Execu
 const decodeScratchPath = Schema.decodeUnknownEffect(ExecutorScratchPath)
 
 const clamp = (value: number, min: number, max: number) =>
-	Num.ReducerMin.combine(max, Num.ReducerMax.combine(min, floor(value)))
+	Num.ReducerMin.combine(max, Num.ReducerMax.combine(min, Math.floor(value)))
 
 const stream = (name: string, text: string, bytes: number, truncated: boolean) =>
 	text === "" && bytes === 0

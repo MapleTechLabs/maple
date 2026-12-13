@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import type {
 	BucketWindow,
@@ -9,7 +8,7 @@ import type {
 } from "./types"
 
 export const alignDown = (epochMs: number, stepMs: number): number =>
-	Num.multiply(floor(Num.divideUnsafe(epochMs, stepMs)), stepMs)
+	Num.multiply(Math.floor(Num.divideUnsafe(epochMs, stepMs)), stepMs)
 
 // Segments starting in the live window cannot contain settled buckets.
 export const segmentsToRead = ({ startMs, endMs, segmentMs, fluxBoundaryMs }: BucketWindow) => {
@@ -50,7 +49,7 @@ const coverage = (
 	// Keep the leading partial separate for gap telemetry. The warehouse
 	// can still fetch it together with adjacent misses.
 	let cursor = Num.ReducerMin.combine(
-		Num.multiply(ceil(Num.divideUnsafe(startMs, bucketMs)), bucketMs),
+		Num.multiply(Math.ceil(Num.divideUnsafe(startMs, bucketMs)), bucketMs),
 		endMs,
 	)
 	gap(startMs, cursor)
@@ -87,7 +86,7 @@ export const coalesceMissingRanges = (
 ): ReadonlyArray<MissingRange> => {
 	if (missing.length <= 1) return [...missing]
 
-	const maxRanges = Num.ReducerMax.combine(1, floor(options.maxRanges ?? 2))
+	const maxRanges = Num.ReducerMax.combine(1, Math.floor(options.maxRanges ?? 2))
 	const bridgeMs = Num.ReducerMax.combine(
 		Num.multiply(2, options.bucketMs),
 		Num.multiply(0.1, options.spanMs),
@@ -148,8 +147,8 @@ export const planFills = (window: BucketWindow, reads: ReadonlyArray<SegmentRead
 		endMs <= startMs
 			? 0
 			: Num.subtract(
-					ceil(Num.divideUnsafe(endMs, bucketMs)),
-					floor(Num.divideUnsafe(startMs, bucketMs)),
+					Math.ceil(Num.divideUnsafe(endMs, bucketMs)),
+					Math.floor(Num.divideUnsafe(startMs, bucketMs)),
 				)
 	return { reused, requestedBuckets, bucketsHit: cached.length, missingRangeCount: missing.length, ranges }
 }

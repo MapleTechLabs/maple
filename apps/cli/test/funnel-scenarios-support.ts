@@ -1,7 +1,6 @@
 // Shared by the funnel scenario suite: a small product-analytics simulation, its inserts into a
 // chDB store, and a reference funnel written in plain TypeScript that the compiled SQL must match.
 
-import { floor, imul } from "@maple/math"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import type { Chdb } from "@maple/local-server/chdb"
@@ -22,7 +21,7 @@ export const HOUR_MS = 3_600_000
 export const DAY_MS = 86_400_000
 
 /** Midnight 25 days back: inside `session_replays`' 30-day TTL for the whole 24-day range. */
-export const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 25 * DAY_MS) / DAY_MS) * DAY_MS
+export const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 25 * DAY_MS) / DAY_MS) * DAY_MS
 export const RANGE_DAYS = 24
 
 export interface SimEvent {
@@ -104,16 +103,16 @@ export const seeded = (seed: number) => {
 	const next = (): number => {
 		state = (state + 0x6d2b79f5) >>> 0
 		let t = state
-		t = imul(t ^ (t >>> 15), t | 1)
-		t ^= t + imul(t ^ (t >>> 7), t | 61)
+		t = Math.imul(t ^ (t >>> 15), t | 1)
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 	}
 	return {
 		next,
-		int: (max: number): number => floor(next() * max),
+		int: (max: number): number => Math.floor(next() * max),
 		chance: (probability: number): boolean => next() < probability,
 		pick: <const T extends readonly [unknown, ...ReadonlyArray<unknown>]>(items: T): T[number] =>
-			items[floor(next() * items.length)] ?? items[0],
+			items[Math.floor(next() * items.length)] ?? items[0],
 	}
 }
 export type Rng = ReturnType<typeof seeded>
@@ -685,7 +684,7 @@ const quantile = (values: ReadonlyArray<number>, level: number): number => {
 	if (values.length === 0) return 0
 	const sorted = Arr.sort(values, Order.Number)
 	const position = level * (sorted.length - 1)
-	const low = floor(position)
+	const low = Math.floor(position)
 	const lower = sorted[low] ?? 0
 	const upper = sorted[Num.ReducerMin.combine(low + 1, sorted.length - 1)] ?? lower
 	return lower + (upper - lower) * (position - low)

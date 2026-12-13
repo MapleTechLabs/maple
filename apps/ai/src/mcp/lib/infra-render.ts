@@ -1,5 +1,4 @@
 /** Markdown for infrastructure rows: one table layout per kind, shared by list_infra and inspect_infra. */
-import { floor, log as mathLog } from "@maple/math"
 import type { InfraEntityRow, InfraKind, InfraKindSection } from "@maple/domain/mcp-outputs"
 import { formatDurationFromMs, formatNumber, formatPercent, tableCell } from "./format"
 import { doc, type DocBlock } from "./tool-doc"
@@ -60,7 +59,7 @@ export const formatBytes = (bytes: number | undefined): string => {
 		Num.decrement(units.length),
 		Num.ReducerMax.combine(
 			0,
-			floor(Num.divideUnsafe(mathLog(Num.ReducerMax.combine(bytes, 1)), mathLog(1024))),
+			Math.floor(Num.divideUnsafe(Math.log(Num.ReducerMax.combine(bytes, 1)), Math.log(1024))),
 		),
 	)
 	return `${Num.divideUnsafe(bytes, 1024 ** exponent).toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`

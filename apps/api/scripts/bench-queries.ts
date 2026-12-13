@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
 // Maple owns trace mining and its query catalog. Execution lives in the published builder CLI.
-import { floor } from "@maple/math"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
@@ -242,7 +241,7 @@ const formatMs = (ms: number | null | undefined): string => {
 	if (ms < 1) return `${ms.toFixed(2)}ms`
 	if (ms < 1000) return `${Num.round(ms, 0)}ms`
 	if (ms < 60_000) return `${Num.divideUnsafe(ms, 1000).toFixed(2)}s`
-	return `${floor(Num.divideUnsafe(ms, 60_000))}m${Num.round(Num.divideUnsafe(Num.remainder(ms, 60_000), 1000), 0)}s`
+	return `${Math.floor(Num.divideUnsafe(ms, 60_000))}m${Num.round(Num.divideUnsafe(Num.remainder(ms, 60_000), 1000), 0)}s`
 }
 
 const formatRows = (n: number | null | undefined): string => {

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
@@ -61,7 +60,7 @@ const fixtures: FixtureRule[] = [
 		match: (sql) =>
 			Str.includes("FROM service_overview_spans")(sql) && Str.includes("INTERVAL 60 SECOND")(sql),
 		rows: (sql) => {
-			const minute = floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000
+			const minute = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000
 			return Arr.makeBy(1500, (index) => ({
 				bucket: formatWarehouseDateTime(minute - (index + 1) * 60_000),
 				total: 1000,

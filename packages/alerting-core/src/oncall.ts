@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, DateTime, Option, Order, String as Str } from "effect"
 import { ONCALL_LOOKAROUND_MS } from "@maple/domain/http/oncall-schedules"
 import type {
@@ -86,7 +85,7 @@ const parseLocalTime = (time: string) => ({
 
 const localDayOf = (zone: DateTime.TimeZone, ms: number): number => {
 	const parts = DateTime.toParts(DateTime.makeZonedUnsafe(ms, { timeZone: zone }))
-	return floor(Num.divideUnsafe(Date.UTC(parts.year, Num.decrement(parts.month), parts.day), DAY_MS))
+	return Math.floor(Num.divideUnsafe(Date.UTC(parts.year, Num.decrement(parts.month), parts.day), DAY_MS))
 }
 
 /** The instant of a local wall-clock time on a civil day. */
@@ -121,7 +120,7 @@ const rotationClock = (
 	if (rotation.kind === "custom") {
 		const lengthMs = Num.multiply(rotation.lengthHours, HOUR_MS)
 		return {
-			indexAt: (ms) => floor(Num.divideUnsafe(Num.subtract(ms, anchorMs), lengthMs)),
+			indexAt: (ms) => Math.floor(Num.divideUnsafe(Num.subtract(ms, anchorMs), lengthMs)),
 			bounds: (index) => ({
 				startMs: Num.sum(anchorMs, Num.multiply(index, lengthMs)),
 				endMs: Num.sum(anchorMs, Num.multiply(Num.increment(index), lengthMs)),
@@ -284,7 +283,7 @@ const shiftCovering = <S extends OnCallShift>(
 	hi = Num.decrement(shifts.length),
 ): Option.Option<S> => {
 	if (lo > hi) return Option.none()
-	const mid = floor(Num.divideUnsafe(Num.sum(lo, hi), 2))
+	const mid = Math.floor(Num.divideUnsafe(Num.sum(lo, hi), 2))
 	return Option.flatMap(Arr.get(shifts, mid), (shift) =>
 		ms < shift.startMs
 			? shiftCovering(shifts, ms, lo, Num.decrement(mid))

@@ -4,7 +4,6 @@
 // `metrics_gauge`, its sum a delta counter in `metrics_sum`. Dimensions are point attributes;
 // region and account are resource attributes.
 
-import { ceil } from "@maple/math"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, fromUnion, param, unionAll, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import {
@@ -171,7 +170,7 @@ export const awsInfraBucketCount = (startTime: string, endTime: string, bucketSe
 		1000,
 	)
 	return Number.isFinite(seconds) && seconds > 0
-		? Num.increment(ceil(Num.divideUnsafe(seconds, bucketSeconds)))
+		? Num.increment(Math.ceil(Num.divideUnsafe(seconds, bucketSeconds)))
 		: 1
 }
 

@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import { seeded } from "./solid"
 
@@ -71,7 +70,7 @@ const hiss = (
 	to: number,
 	level: number,
 ) => {
-	const frames = ceil(Num.multiply(audio.sampleRate, length))
+	const frames = Math.ceil(Num.multiply(audio.sampleRate, length))
 	const buffer = audio.createBuffer(1, frames, audio.sampleRate)
 	const samples = buffer.getChannelData(0)
 	for (let index = 0; index < frames; index = Num.increment(index))

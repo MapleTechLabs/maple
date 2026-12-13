@@ -1,4 +1,3 @@
-import { PI, abs, cos, hypot } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { biomeOf, biomesFor } from "./biome"
@@ -32,9 +31,9 @@ describe("a tile's landmark", () => {
 
 	it("keeps out of the way of the tile's roads", () => {
 		// Roads leave east and west: the landmark must not stand on either.
-		const tile = buildTile(spec("queue", 0.5, [0, PI]))
+		const tile = buildTile(spec("queue", 0.5, [0, Math.PI]))
 		const [x, z] = tile.landmark?.at ?? [0, 0]
-		expect(abs(z)).toBeGreaterThan(abs(x) * 0.4)
+		expect(Math.abs(z)).toBeGreaterThan(Math.abs(x) * 0.4)
 	})
 
 	it("gives a windmill sails and no one else", () => {
@@ -47,7 +46,7 @@ describe("a tile's pond", () => {
 	// A pond lies towards a corner, so the two hex sides beside that corner are what it must clear.
 	const clearance = (offset: number, wanted: number) => {
 		const { radius, distance } = pondFor(offset, wanted)
-		const toSide = HEX_SIZE * cos(PI / 6) - distance * cos(PI / 6)
+		const toSide = HEX_SIZE * Math.cos(Math.PI / 6) - distance * Math.cos(Math.PI / 6)
 		// Its outline bends up to 16% past the radius, with a rim of sand round it.
 		return toSide - (radius + 0.12) * 1.16
 	}
@@ -106,7 +105,7 @@ describe("a settlement", () => {
 	})
 
 	it("keeps its wall, towers and all, on the tile", () => {
-		const inradius = HEX_SIZE * cos(PI / 6)
+		const inradius = HEX_SIZE * Math.cos(Math.PI / 6)
 		Arr.forEach(sizes, (size) => expect(settlementOf(size).wall + 0.15).toBeLessThan(inradius))
 	})
 
@@ -129,7 +128,7 @@ describe("a town wall", () => {
 		const distances = Arr.flatMap([...wall.solid, ...wall.trim], (piece) => {
 			const position = piece.getAttribute("position")
 			return Arr.makeBy(position.count, (index) =>
-				hypot(position.getX(index) - spot[0], position.getZ(index) - spot[1]),
+				Math.hypot(position.getX(index) - spot[0], position.getZ(index) - spot[1]),
 			)
 		})
 		return Num.ReducerMin.combineAll(distances)
@@ -142,7 +141,7 @@ describe("a town wall", () => {
 	it("stops short of a pond on its line, towers and all", () => {
 		const pond: readonly [number, number] = [2.9, 0]
 		const shore = 1.1
-		const near = nearest(pond, (at) => hypot(at[0] - pond[0], at[1] - pond[1]) < shore)
+		const near = nearest(pond, (at) => Math.hypot(at[0] - pond[0], at[1] - pond[1]) < shore)
 		// A tower is 0.15 wide at its roof, so the stonework keeps that much back from the shore at most.
 		expect(near).toBeGreaterThan(shore - 0.16)
 	})

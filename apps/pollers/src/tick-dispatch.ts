@@ -3,7 +3,6 @@
  * the database and the warehouse. The fire hands its tick to this Worker's own fetch handler
  * over a self service binding instead, and that invocation is placed.
  */
-import { floor } from "@maple/math"
 import { authorizeWebSelfHop, dispatchSelfHop, readBoundedFailureBody } from "@maple/infra/self-hop"
 import { Number as Num, Effect, Schema } from "effect"
 import { HttpClientRequest } from "effect/http"
@@ -75,7 +74,7 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 			: HttpClientRequest.setUrlParam(
 					baseRequest,
 					"timeoutMs",
-					String(Num.ReducerMax.combine(0, floor(timeoutMs))),
+					String(Num.ReducerMax.combine(0, Math.floor(timeoutMs))),
 				)
 	const response = yield* dispatchSelfHop({
 		env,

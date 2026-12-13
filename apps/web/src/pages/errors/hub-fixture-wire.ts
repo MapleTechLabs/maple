@@ -1,5 +1,4 @@
 /** The errors hub's wire fixtures: issues, warehouse rows and investigations, as the API answers them. */
-import { floor } from "@maple/math"
 import { encodePublicId, PublicIdPrefixes, V2ErrorIssue, V2Investigation } from "@maple/domain/http/v2"
 import { Number as Num, BigInt as Big, DateTime, Array as Arr, Schema, String as Str } from "effect"
 
@@ -108,7 +107,7 @@ const bucketAt = (index: number) => {
 	const minutes = Num.sum(Num.multiply(12, 60), Num.multiply(index, 45))
 	const day = minutes >= Num.multiply(24, 60) ? "2026-10-01" : "2026-09-30"
 	const ofDay = Num.remainder(minutes, Num.multiply(24, 60))
-	return `${day} ${pad(floor(Num.divideUnsafe(ofDay, 60)))}:${pad(Num.remainder(ofDay, 60))}:00`
+	return `${day} ${pad(Math.floor(Num.divideUnsafe(ofDay, 60)))}:${pad(Num.remainder(ofDay, 60))}:00`
 }
 
 /** The first issue surges into the window's end; the others hold steady. */

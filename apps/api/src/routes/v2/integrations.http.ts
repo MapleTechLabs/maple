@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import type {
@@ -192,11 +191,11 @@ const resolveWindow = (startTime: string, endTime: string) => {
 		)
 	}
 	const MINUTE = 60_000
-	const alignedStart = Num.multiply(floor(Num.divideUnsafe(startMs, MINUTE)), MINUTE)
+	const alignedStart = Num.multiply(Math.floor(Num.divideUnsafe(startMs, MINUTE)), MINUTE)
 	return Effect.succeed({
 		startMs: alignedStart,
 		endMs: Num.ReducerMax.combine(
-			Num.multiply(ceil(Num.divideUnsafe(endMs, MINUTE)), MINUTE),
+			Num.multiply(Math.ceil(Num.divideUnsafe(endMs, MINUTE)), MINUTE),
 			Num.sum(alignedStart, MINUTE),
 		),
 	})
@@ -433,7 +432,7 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 								payload.end_time,
 							)
 							const limit = Num.ReducerMin.combine(
-								Num.ReducerMax.combine(floor(payload.limit ?? 10), 1),
+								Num.ReducerMax.combine(Math.floor(payload.limit ?? 10), 1),
 								25,
 							)
 							const cached = yield* edgeCache.getOrCompute(
@@ -471,7 +470,7 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 								payload.end_time,
 							)
 							const limit = Num.ReducerMin.combine(
-								Num.ReducerMax.combine(floor(payload.limit ?? 100), 1),
+								Num.ReducerMax.combine(Math.floor(payload.limit ?? 100), 1),
 								500,
 							)
 							const categories = payload.categories ?? []

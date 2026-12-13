@@ -2,7 +2,6 @@
  * Maple's OIDC identity for AWS: customer roles trust tokens this issuer signs, so Maple holds no
  * AWS credential. One RSA key signs them; its public half is the JWKS the API serves.
  */
-import { floor } from "@maple/math"
 import { AWS_OIDC_AUDIENCE } from "@maple/domain/aws"
 import { Number as Num, Effect, Redacted, Schema } from "effect"
 import { base64url, pemToPkcs8, RS256, signJwt } from "@maple/backend/platform/jwt"
@@ -68,7 +67,7 @@ export const makeAwsOidcSigner = Effect.fn("makeAwsOidcSigner")(function* (
 	const header = { alg: "RS256", typ: "JWT", kid: jwk.kid }
 
 	const mint = (subject: string, nowMs: number) => {
-		const iat = floor(Num.divideUnsafe(nowMs, 1000))
+		const iat = Math.floor(Num.divideUnsafe(nowMs, 1000))
 		return signJwt(key, RS256, header, {
 			iss: issuer,
 			sub: subject,

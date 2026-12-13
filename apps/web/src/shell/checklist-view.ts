@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import type { Html } from "effect/ui/html"
 import type { V2OnboardingChecklist, V2OnboardingChecklistStep } from "@maple/domain/http/v2"
 import { formatCountdown } from "@maple/ui/lib/time-format"
@@ -44,8 +43,8 @@ const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 /** Day-precision label while more than 24h remain (`13d 17h`), ticking hh:mm:ss in the final day. */
 const formatRemaining = (remainingMs: number): string => {
 	if (Number.isFinite(remainingMs) && remainingMs >= DAY_MS) {
-		const days = floor(Num.divideUnsafe(remainingMs, DAY_MS))
-		const hours = floor(Num.divideUnsafe(Num.remainder(remainingMs, DAY_MS), HOUR_MS))
+		const days = Math.floor(Num.divideUnsafe(remainingMs, DAY_MS))
+		const hours = Math.floor(Num.divideUnsafe(Num.remainder(remainingMs, DAY_MS), HOUR_MS))
 		return hours > 0 ? `${days}d ${hours}h` : `${days}d`
 	}
 	return formatCountdown(remainingMs, { fixedHours: true })

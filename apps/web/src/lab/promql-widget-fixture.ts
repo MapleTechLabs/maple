@@ -1,4 +1,3 @@
-import { floor, sin } from "@maple/math"
 import type { PromqlQueryResult } from "@maple/query-client"
 import { Number as Num, Array as Arr, Option, Record as Rec } from "effect"
 
@@ -14,7 +13,7 @@ const SERVICES = [
 ] as const
 
 export const promqlLabResult = (nowMs: number): PromqlQueryResult => {
-	const endMs = Num.multiply(floor(Num.divideUnsafe(nowMs, STEP_MS)), STEP_MS)
+	const endMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, STEP_MS)), STEP_MS)
 	const startMs = Num.subtract(endMs, Num.multiply(Num.decrement(STEPS), STEP_MS))
 	return {
 		resultType: "matrix",
@@ -28,9 +27,9 @@ export const promqlLabResult = (nowMs: number): PromqlQueryResult => {
 							Num.sum(
 								Num.sum(
 									base,
-									Num.multiply(swing, sin(Num.sum(Num.divideUnsafe(i, 9), phase))),
+									Num.multiply(swing, Math.sin(Num.sum(Num.divideUnsafe(i, 9), phase))),
 								),
-								Num.multiply(Num.divideUnsafe(swing, 3), sin(Num.divideUnsafe(i, 2.3))),
+								Num.multiply(Num.divideUnsafe(swing, 3), Math.sin(Num.divideUnsafe(i, 2.3))),
 							),
 							100,
 						),

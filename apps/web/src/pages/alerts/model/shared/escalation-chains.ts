@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type {
 	AlertDestinationId,
 	AlertIncidentId,
@@ -89,7 +88,7 @@ export const CHAIN_NOT_FOUND_CODE = "escalation_chain_not_found"
 export const formatWait = (minutes: number): string => {
 	if (minutes < 60) return `${minutes}m`
 	if (minutes === 1440) return "1d"
-	const hours = floor(Num.divideUnsafe(minutes, 60))
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
 	const rest = Num.remainder(minutes, 60)
 	return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
 }

@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { DateTime, Number as Num, Effect, Schema, Array as Arr, Record as Rec } from "effect"
 import { type InfraSeriesStats } from "@maple/domain/mcp-outputs"
 import type { McpToolRegistrar } from "./types"
@@ -115,18 +114,18 @@ const resourceKeyFor = (kind: (typeof ENTITY_KINDS)[number], workloadKind: strin
 const trend = (stat: InfraSeriesStats): string => {
 	const scale = stat.unit === "fraction" ? 100 : 1
 	const delta = Num.multiply(stat.change, scale)
-	const relative = stat.avg === 0 ? 0 : Num.divideUnsafe(abs(stat.change), abs(stat.avg))
+	const relative = stat.avg === 0 ? 0 : Num.divideUnsafe(Math.abs(stat.change), Math.abs(stat.avg))
 	if (relative < 0.05) return "flat"
 	const amount =
 		stat.unit === "fraction"
-			? `${abs(delta).toFixed(1)} pts`
+			? `${Math.abs(delta).toFixed(1)} pts`
 			: stat.unit === "bytes"
-				? `${Num.divideUnsafe(Num.divideUnsafe(abs(stat.change), 1024), 1024).toFixed(0)} MiB`
+				? `${Num.divideUnsafe(Num.divideUnsafe(Math.abs(stat.change), 1024), 1024).toFixed(0)} MiB`
 				: stat.unit === "ms"
-					? formatDurationFromMs(abs(stat.change))
+					? formatDurationFromMs(Math.abs(stat.change))
 					: stat.unit === "count"
-						? formatNumber(Num.round(abs(stat.change), 0))
-						: abs(delta).toFixed(2)
+						? formatNumber(Num.round(Math.abs(stat.change), 0))
+						: Math.abs(delta).toFixed(2)
 	return `${stat.change > 0 ? "rising +" : "falling -"}${amount}`
 }
 

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { DigestSubscriptions } from "@maple/db/tables"
 import {
@@ -134,7 +133,7 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 				// Day-aligned to UTC midnight like the ops digest, so both weeks are
 				// whole days and the daily page-view buckets split cleanly.
 				const now = yield* Clock.currentTimeMillis
-				const todayStartMs = Num.multiply(floor(Num.divideUnsafe(now, DAY_MS)), DAY_MS)
+				const todayStartMs = Num.multiply(Math.floor(Num.divideUnsafe(now, DAY_MS)), DAY_MS)
 				const currentStartMs = Num.subtract(todayStartMs, Num.multiply(7, DAY_MS))
 				const previousStartMs = Num.subtract(todayStartMs, Num.multiply(14, DAY_MS))
 

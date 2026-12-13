@@ -1,5 +1,4 @@
 /** Cloudflare statuses and usage on the fixture clock, for the card's states, tests and the lab. */
-import { floor } from "@maple/math"
 import {
 	CloudflareIntegrationStatus,
 	CloudflareUsageResponse,
@@ -153,7 +152,7 @@ export const CF_ABSENT = ABSENT.cloudflare
 const buckets = (perHour: ReadonlyArray<number>) =>
 	Arr.map(perHour, (requests, index) => ({
 		bucketStart: Num.sum(
-			Num.multiply(floor(Num.divideUnsafe(Num.subtract(NOW, Num.multiply(23, HOUR)), HOUR)), HOUR),
+			Num.multiply(Math.floor(Num.divideUnsafe(Num.subtract(NOW, Num.multiply(23, HOUR)), HOUR)), HOUR),
 			Num.multiply(index, HOUR),
 		),
 		requests,

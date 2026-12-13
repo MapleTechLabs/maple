@@ -1,4 +1,3 @@
-import { ceil as mathCeil } from "@maple/math"
 import { ALERT_EVALUATION_INTERVALS } from "@maple/domain/http/alerts"
 import { describe, expect, it } from "vitest"
 import {
@@ -241,7 +240,7 @@ describe("computeBucketSecondsForWidth", () => {
 		// 7d @ 1400px → 432s → 5m = 2016 points → 10m = 1008 → 15m = 672.
 		const bucket = computeBucketSecondsForWidth(0, 7 * DAY, { maxDataPoints: 1400 })
 		expect(bucket).toBe(900)
-		expect(mathCeil((7 * DAY) / 1000 / bucket)).toBeLessThanOrEqual(MAX_AUTO_DATA_POINTS)
+		expect(Math.ceil((7 * DAY) / 1000 / bucket)).toBeLessThanOrEqual(MAX_AUTO_DATA_POINTS)
 		// A ludicrous width is clamped to the same ceiling.
 		expect(computeBucketSecondsForWidth(0, 12 * HOUR, { maxDataPoints: 100_000 })).toBe(60)
 	})

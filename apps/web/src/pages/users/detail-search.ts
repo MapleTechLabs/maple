@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { UserActivityItem, UserProfileItem } from "@maple/domain/http"
 import { ErrorIssueId } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Schema } from "effect"
@@ -78,9 +77,9 @@ const DAY_MS = Num.multiply(24, HOUR_MS)
  * steady within the hour. It ignores the page's time range.
  */
 export const calendarWindow = (nowMs: number) => {
-	const endMs = Num.multiply(floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+	const endMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
 	const startMs = Num.multiply(
-		floor(
+		Math.floor(
 			Num.divideUnsafe(Num.subtract(endMs, Num.multiply(Num.decrement(CALENDAR_DAYS), DAY_MS)), DAY_MS),
 		),
 		DAY_MS,

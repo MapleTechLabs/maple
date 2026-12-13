@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule's checks panel: the window's totals, then every recorded evaluation, filterable and paged. */
-import { abs, floor } from "@maple/math"
 import type { AlertCheckDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { countLabel, EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
@@ -53,7 +52,7 @@ const CheckDelta = (
 	if (!Number.isFinite(delta) || delta === 0) return null
 	return Badge(h, { variant: isBreached ? "crit" : "muted", size: "xs", mono: true }).children(
 		delta > 0 ? "+" : "−",
-		formatSignalValue(rule.signalType, abs(delta)),
+		formatSignalValue(rule.signalType, Math.abs(delta)),
 	)
 }
 
@@ -212,7 +211,8 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 	const gaps = Arr.map(times.slice(1), (t, i) => Num.subtract(times[i] ?? t, t)).sort((a, b) =>
 		Num.subtract(a, b),
 	)
-	const medianGapMs = gaps.length === 0 ? null : (gaps[floor(Num.divideUnsafe(gaps.length, 2))] ?? null)
+	const medianGapMs =
+		gaps.length === 0 ? null : (gaps[Math.floor(Num.divideUnsafe(gaps.length, 2))] ?? null)
 	const gapBefore = (index: number): number | null => {
 		if (index === 0 || medianGapMs == null || medianGapMs <= 0) return null
 		const prev =

@@ -1,4 +1,4 @@
-import { floatingRemainder, PI, abs, atan2, cos, sin } from "@maple/math"
+import { fractionalPart } from "@maple/ui/lib/number"
 import type { Creek } from "./maple-scenery-field"
 import { hash } from "./maple-scenery-sketch"
 import type { InkPalette } from "./palette"
@@ -33,9 +33,8 @@ export function ripples(
 		const { length } = creek
 		Arr.forEach(seeds, (seed, i) => {
 			const s = Num.multiply(
-				floatingRemainder(
+				fractionalPart(
 					Num.sum(seed.phase, Num.divideUnsafe(Num.multiply(elapsed.value, seed.speed), length)),
-					1,
 				),
 				Num.subtract(length, 0.3),
 			)
@@ -101,12 +100,12 @@ export function fireflies(
 		Arr.forEach(anchors, ([x, , z], i) => {
 			const phase = Num.multiply(hash(x, z), 6.28)
 			pose.position.set(
-				Num.sum(x, Num.multiply(sin(Num.sum(Num.multiply(t, 0.35), phase)), 0.38)),
+				Num.sum(x, Num.multiply(Math.sin(Num.sum(Num.multiply(t, 0.35), phase)), 0.38)),
 				Num.sum(
 					Num.sum(floor, 0.45),
-					Num.multiply(sin(Num.sum(Num.multiply(t, 0.22), Num.multiply(phase, 2))), 0.2),
+					Num.multiply(Math.sin(Num.sum(Num.multiply(t, 0.22), Num.multiply(phase, 2))), 0.2),
 				),
-				Num.sum(z, Num.multiply(cos(Num.sum(Num.multiply(t, 0.29), phase)), 0.38)),
+				Num.sum(z, Num.multiply(Math.cos(Num.sum(Num.multiply(t, 0.29), phase)), 0.38)),
 			)
 			pose.updateMatrix()
 			mesh.setMatrixAt(i, pose.matrix)
@@ -167,19 +166,22 @@ export function butterflies(
 			const a = Num.sum(Num.multiply(t, 0.5), phase)
 			const b = Num.sum(Num.multiply(t, 0.41), phase)
 			pose.position.set(
-				Num.sum(x, Num.multiply(sin(a), 0.9)),
+				Num.sum(x, Num.multiply(Math.sin(a), 0.9)),
 				Num.sum(
 					Num.sum(
 						Num.sum(floor, 0.55),
-						Num.multiply(sin(Num.sum(Num.multiply(t, 0.3), Num.multiply(phase, 2))), 0.18),
+						Num.multiply(Math.sin(Num.sum(Num.multiply(t, 0.3), Num.multiply(phase, 2))), 0.18),
 					),
-					Num.multiply(sin(Num.sum(Num.multiply(t, 5), phase)), 0.03),
+					Num.multiply(Math.sin(Num.sum(Num.multiply(t, 5), phase)), 0.03),
 				),
-				Num.sum(z, Num.multiply(cos(b), 0.9)),
+				Num.sum(z, Num.multiply(Math.cos(b), 0.9)),
 			)
 			// Nose along the way it is flying.
-			const heading = atan2(Num.multiply(cos(a), 0.5), Num.multiply(-sin(b), 0.41))
-			const flap = Num.sum(0.15, Num.multiply(abs(sin(Num.sum(Num.multiply(t, 9), phase))), 1.05))
+			const heading = Math.atan2(Num.multiply(Math.cos(a), 0.5), Num.multiply(-Math.sin(b), 0.41))
+			const flap = Num.sum(
+				0.15,
+				Num.multiply(Math.abs(Math.sin(Num.sum(Num.multiply(t, 9), phase))), 1.05),
+			)
 			pose.scale.set(1, 1, 1)
 			pose.rotation.set(0, heading, 0)
 			pose.updateMatrix()
@@ -331,7 +333,7 @@ export function leafLitter(
 						),
 					),
 					new THREE.Quaternion().setFromEuler(
-						new THREE.Euler(Num.divideUnsafe(-PI, 2), 0, Num.multiply(u, 6)),
+						new THREE.Euler(Num.divideUnsafe(-Math.PI, 2), 0, Num.multiply(u, 6)),
 					),
 					new THREE.Vector3(1, 1, 1),
 				)

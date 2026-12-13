@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import type {
 	StatusPageComponentStatus,
 	StatusPageIncidentImpact,
@@ -68,32 +67,32 @@ export const formatDay = (day: string): string => {
 
 /** `just now`, `4 min ago`, `3 h ago`, `2 d ago`. The inline page script mirrors this. */
 export const formatAge = (ageMs: number): string => {
-	const minutes = mathFloor(Num.divideUnsafe(Num.ReducerMax.combine(0, ageMs), 60_000))
+	const minutes = Math.floor(Num.divideUnsafe(Num.ReducerMax.combine(0, ageMs), 60_000))
 	if (minutes < 1) return "just now"
 	if (minutes < 60) return `${minutes} min ago`
-	const hours = mathFloor(Num.divideUnsafe(minutes, 60))
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
 	if (hours < 48) return `${hours} h ago`
-	return `${mathFloor(Num.divideUnsafe(hours, 24))} d ago`
+	return `${Math.floor(Num.divideUnsafe(hours, 24))} d ago`
 }
 
 /** How long an incident lasted: `under 1 min`, `45 min`, `1 h 15 min`, `2 d 3 h`. */
 export const formatDuration = (durationMs: number): string => {
-	const minutes = mathFloor(Num.divideUnsafe(Num.ReducerMax.combine(0, durationMs), 60_000))
+	const minutes = Math.floor(Num.divideUnsafe(Num.ReducerMax.combine(0, durationMs), 60_000))
 	if (minutes < 1) return "under 1 min"
 	if (minutes < 60) return `${minutes} min`
-	const hours = mathFloor(Num.divideUnsafe(minutes, 60))
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
 	if (hours < 24)
 		return Num.remainder(minutes, 60) === 0
 			? `${hours} h`
 			: `${hours} h ${Num.remainder(minutes, 60)} min`
-	const days = mathFloor(Num.divideUnsafe(hours, 24))
+	const days = Math.floor(Num.divideUnsafe(hours, 24))
 	return Num.remainder(hours, 24) === 0 ? `${days} d` : `${days} d ${Num.remainder(hours, 24)} h`
 }
 
 /** Floors so a day with any downtime never reads as 100%. */
 export const formatPercent = (percent: number): string => {
 	// Rounds off float error first: 99.84 must not floor from 99.83999999999999.
-	const floored = Num.divideUnsafe(mathFloor(Number(Num.multiply(percent, 100).toFixed(6))), 100)
+	const floored = Num.divideUnsafe(Math.floor(Number(Num.multiply(percent, 100).toFixed(6))), 100)
 	return `${Str.replace(/\.?0+$/u, "")(floored.toFixed(2))}%`
 }
 

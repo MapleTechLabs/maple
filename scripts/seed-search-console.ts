@@ -2,7 +2,6 @@
 // Usage: TINYBIRD_HOST=... TINYBIRD_TOKEN=... bun scripts/seed-search-console.ts --org <orgId> [--site sc-domain:acme.dev] [--days 90]
 // Writes Search Console fixture rows, consistent across the site, page and query grains, through the
 // importer's row mapping and the warehouse's Events API insert (`.env.local` points at local Tinybird).
-import { floor } from "@maple/math"
 import { parseArgs } from "node:util"
 import { Number as Num, DateTime, Console, Effect, Array as Arr, Record as Rec, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -45,7 +44,7 @@ const random = () => {
 	return Num.divideUnsafe(seed, 2 ** 31)
 }
 const pick = (items: ReadonlyArray<string>): string =>
-	items[floor(Num.multiply(random(), items.length))] ?? ""
+	items[Math.floor(Num.multiply(random(), items.length))] ?? ""
 const slug = Str.replaceAll(" ", "-")
 
 const origin = Str.startsWith("sc-domain:")(siteUrl)
@@ -118,7 +117,7 @@ const days = Arr.map(Arr.range(1, dayCount), (offset) => addDays(today, -offset)
 const queryCells: ReadonlyArray<Cell> = Arr.filter(
 	Arr.flatMap(days, (date) =>
 		Arr.flatMap(rankings, (ranking) =>
-			Arr.map(COUNTRIES.slice(0, Num.sum(1, floor(Num.multiply(random(), 3)))), (country) => {
+			Arr.map(COUNTRIES.slice(0, Num.sum(1, Math.floor(Num.multiply(random(), 3)))), (country) => {
 				const impressions = Num.round(
 					Num.multiply(Num.multiply(ranking.demand, random()), country === "usa" ? 1 : 0.4),
 					0,

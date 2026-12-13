@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { createChartScene, type SceneNode } from "@tanstack/charts"
 import { DateTime, Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { describe, expect, test } from "vitest"
@@ -120,7 +119,7 @@ describe("spend chart stacked band geometry", () => {
 		const day1X = baseEdge.value.points[1]?.[0]
 		expect(day1X).toBeDefined()
 		const yBoundsAt = (points: ReadonlyArray<readonly [number, number]>, x: number) => {
-			const ys = Arr.flatMap(points, ([px, py]) => (abs(px - x) < 1e-3 ? [py] : []))
+			const ys = Arr.flatMap(points, ([px, py]) => (Math.abs(px - x) < 1e-3 ? [py] : []))
 			return { top: Num.ReducerMin.combineAll(ys), bottom: Num.ReducerMax.combineAll(ys) }
 		}
 		if (day1X === undefined) return

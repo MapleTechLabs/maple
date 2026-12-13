@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import { encodeJson } from "@maple/views/data/request-key"
 import { Number as Num, Clock, Effect, Option, Stream, Array as Arr, Record as Rec } from "effect"
 import { Mount } from "effect/ui"
@@ -46,7 +45,7 @@ export const formatElapsed = (seconds: number): string =>
 		? ""
 		: seconds < 60
 			? `${seconds}s`
-			: `${floor(Num.divideUnsafe(seconds, 60))}m ${Num.remainder(seconds, 60)}s`
+			: `${Math.floor(Num.divideUnsafe(seconds, 60))}m ${Num.remainder(seconds, 60)}s`
 
 /** Its own one-second timer from when it appeared; hidden while it has nothing to say. */
 export const MountRunningClock = Mount.makeStream("MountChatRunningClock", {}, (element: Element) =>
@@ -57,7 +56,7 @@ export const MountRunningClock = Mount.makeStream("MountChatRunningClock", {}, (
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.sync(() => {
 							const text = formatElapsed(
-								floor(Num.divideUnsafe(Num.subtract(nowMs, startedAt), 1000)),
+								Math.floor(Num.divideUnsafe(Num.subtract(nowMs, startedAt), 1000)),
 							)
 							element.textContent = text
 							element.toggleAttribute("hidden", text === "")

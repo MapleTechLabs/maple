@@ -2,7 +2,6 @@
 // OTLP profiles (the pprof-shaped `v1development` payload) flattened to `profiles` rows: one row
 // per stack, span link and attribute set per profile, the producer's samples of it summed. The
 // dictionary is resolved here and never stored.
-import { trunc } from "@maple/math"
 import { randomBytes } from "node:crypto"
 import {
 	Number as Num,
@@ -223,7 +222,7 @@ const textBytesOf = (texts: readonly string[]): number =>
 
 const toBigInt = (value: Int64 | null | undefined): bigint => {
 	if (value === undefined || value === null || value === "") return 0n
-	return typeof value === "number" ? BigInt(trunc(value)) : BigInt(value)
+	return typeof value === "number" ? BigInt(Math.trunc(value)) : BigInt(value)
 }
 
 /** Int64 cell: a number while it is exact, else the decimal string ClickHouse also reads. */

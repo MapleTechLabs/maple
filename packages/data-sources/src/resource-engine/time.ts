@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { Number as Num, Array as Arr, DateTime, Option } from "effect"
 
 /**
@@ -13,7 +12,7 @@ export interface Bucket {
 
 export const bucketStart = (ms: number, granularitySeconds: number): number => {
 	const width = Num.multiply(granularitySeconds, 1000)
-	return Num.multiply(floor(Num.divideUnsafe(ms, width)), width)
+	return Num.multiply(Math.floor(Num.divideUnsafe(ms, width)), width)
 }
 
 /** Every bucket overlapping `[startMs, endMs)`, each clipped to the window. */
@@ -24,7 +23,7 @@ export const bucketsFor = (
 ): ReadonlyArray<Bucket> => {
 	const width = Num.multiply(granularitySeconds, 1000)
 	const first = bucketStart(startMs, granularitySeconds)
-	const count = endMs <= startMs ? 0 : ceil(Num.divideUnsafe(Num.subtract(endMs, first), width))
+	const count = endMs <= startMs ? 0 : Math.ceil(Num.divideUnsafe(Num.subtract(endMs, first), width))
 	return Arr.makeBy(count, (index) => {
 		const start = Num.sum(first, Num.multiply(index, width))
 		return {
@@ -37,7 +36,7 @@ export const bucketsFor = (
 export const bucketCount = (startMs: number, endMs: number, granularitySeconds: number): number =>
 	endMs <= startMs
 		? 0
-		: ceil(
+		: Math.ceil(
 				Num.divideUnsafe(
 					Num.subtract(endMs, bucketStart(startMs, granularitySeconds)),
 					Num.multiply(granularitySeconds, 1000),

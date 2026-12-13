@@ -7,7 +7,6 @@
 // step; every other selector returns pre-aggregated buckets the evaluator
 // recombines.
 
-import { abs, ceil, floor } from "@maple/math"
 import {
 	Number as Num,
 	Context,
@@ -125,7 +124,7 @@ const MAX_PUSHDOWN_FANOUT = 4096
 const pushdownFanout = (request: PushdownRequest): number =>
 	request.steps <= 1
 		? 1
-		: Num.ReducerMin.combine(request.steps, ceil(Num.divideUnsafe(request.rangeMs, request.stepMs)))
+		: Num.ReducerMin.combine(request.steps, Math.ceil(Num.divideUnsafe(request.rangeMs, request.stepMs)))
 
 const responseLimits = { maxRows: Num.increment(DEFAULT_LIMITS.maxSeries), maxBytes: MAX_RESPONSE_BYTES }
 
@@ -173,7 +172,7 @@ export interface PromqlWidgetResult {
 /** The epoch ms a JavaScript Date can hold, and so the warehouse time formatting. */
 const MAX_DATE_MS = 8.64e15
 
-const inDateRange = (ms: number): boolean => Number.isFinite(ms) && abs(ms) <= MAX_DATE_MS
+const inDateRange = (ms: number): boolean => Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS
 
 const MAX_DISCOVERY_RANGE_MS = Num.multiply(MAX_QUERY_RANGE_SECONDS, 1000)
 
@@ -854,10 +853,10 @@ const make = Effect.gen(function* () {
 		})
 		const stepMs = Num.multiply(stepSeconds, 1000)
 		// Steps land on multiples of the step, so neighbouring refreshes share their points.
-		const alignedStart = Num.multiply(floor(Num.divideUnsafe(startMs, stepMs)), stepMs)
+		const alignedStart = Num.multiply(Math.floor(Num.divideUnsafe(startMs, stepMs)), stepMs)
 		const alignedEnd = Num.ReducerMax.combine(
 			alignedStart,
-			Num.multiply(floor(Num.divideUnsafe(endMs, stepMs)), stepMs),
+			Num.multiply(Math.floor(Num.divideUnsafe(endMs, stepMs)), stepMs),
 		)
 		const query = interpolatePromqlBuiltins(input.query, { startMs, endMs, stepMs })
 		// Range mode even for a one-step window: a chart always wants a matrix.

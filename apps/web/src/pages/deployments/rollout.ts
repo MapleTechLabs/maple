@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { parseWarehouseDateTime } from "@maple/query-client"
 import type { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import type { DeploymentTrafficRow } from "@maple/domain/http"
@@ -7,13 +6,16 @@ import type { Traffic } from "../../queries/deployments"
 import { isComparable, isErrorRateUp, isP95Up } from "../service-detail/derive-deploys"
 
 const WINDOW = Num.multiply(15, 60_000)
-const second = (ms: number) => Num.multiply(floor(Num.divideUnsafe(ms, 1000)), 1000)
+const second = (ms: number) => Num.multiply(Math.floor(Num.divideUnsafe(ms, 1000)), 1000)
 
 /** Only compare the portion already elapsed. Stop at an adjacent attempt of this stack,
  * including retries of the same commit, rather than judging its traffic as this release's. */
 export function rolloutWindow(d: V2Deployment, list: readonly V2Deployment[], now: number) {
 	const start = second(parseWarehouseDateTime(d.started_at ?? d.finished_at))
-	const finish = Num.multiply(ceil(Num.divideUnsafe(parseWarehouseDateTime(d.finished_at), 1000)), 1000)
+	const finish = Num.multiply(
+		Math.ceil(Num.divideUnsafe(parseWarehouseDateTime(d.finished_at), 1000)),
+		1000,
+	)
 	let width = Num.ReducerMin.combine(WINDOW, Num.subtract(second(now), finish))
 	for (const other of list) {
 		if (other.stack !== d.stack || other.stage !== d.stage || other.id === d.id) continue

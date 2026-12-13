@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { type ChartWindow, chartWindow, parseClickHouseDateTime, type TimeBounds } from "../../lib/time"
 import { isCounter } from "../../lib/units"
 import type { MetricEntry } from "./catalog"
@@ -73,14 +72,14 @@ export const visibleRows = (rowCount: number, viewport: GridViewport): ReadonlyA
 	const lastIndex = Num.decrement(rowCount)
 	const start = Num.ReducerMin.combine(
 		lastIndex,
-		floor(Num.divideUnsafe(viewport.scrollTop, CARD_ROW_HEIGHT)),
+		Math.floor(Num.divideUnsafe(viewport.scrollTop, CARD_ROW_HEIGHT)),
 	)
 	const end = Num.ReducerMin.combine(
 		lastIndex,
 		Num.ReducerMax.combine(
 			start,
 			Num.decrement(
-				ceil(Num.divideUnsafe(Num.sum(viewport.scrollTop, viewport.height), CARD_ROW_HEIGHT)),
+				Math.ceil(Num.divideUnsafe(Num.sum(viewport.scrollTop, viewport.height), CARD_ROW_HEIGHT)),
 			),
 		),
 	)

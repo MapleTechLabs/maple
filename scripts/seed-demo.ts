@@ -7,7 +7,6 @@
  * lands in the org `MAPLE_ORG_ID_OVERRIDE` names. The run's time anchor is
  * written to `seed-demo/.last-seed.json`; screenshots pin their time ranges to it.
  */
-import { ceil, floor, imul } from "@maple/math"
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import {
 	Number as Num,
@@ -236,7 +235,7 @@ const post = Effect.fn("seedDemo.post")(
 )
 
 const chunk = <T>(items: ReadonlyArray<T>, size: number): ReadonlyArray<ReadonlyArray<T>> =>
-	Array.from({ length: ceil(Num.divideUnsafe(items.length, size)) }, (_, i) =>
+	Array.from({ length: Math.ceil(Num.divideUnsafe(items.length, size)) }, (_, i) =>
 		items.slice(Num.multiply(i, size), Num.multiply(Num.increment(i), size)),
 	)
 
@@ -334,7 +333,7 @@ const seed = Command.make(
 				flags.anchor === "now"
 					? Num.multiply(
 							Num.multiply(
-								floor(
+								Math.floor(
 									Num.divideUnsafe(
 										DateTime.nowUnsafe().epochMilliseconds,
 										Num.multiply(5, MINUTE),
@@ -406,7 +405,7 @@ const seed = Command.make(
 		const totals = { traces: 0, errors: 0, spans: 0, logs: 0 }
 		// Seeded per window, so a follow run never replays the backfill's trace ids.
 		const rngFor = (from: number) =>
-			new Rng(imul(seed, 0x9e3779b1) ^ floor(Num.divideUnsafe(from, MINUTE)))
+			new Rng(Math.imul(seed, 0x9e3779b1) ^ Math.floor(Num.divideUnsafe(from, MINUTE)))
 		const sendWindow = (from: number, to: number) =>
 			Effect.gen(function* () {
 				const out = generateWindow(world, rngFor(from), from, to)
@@ -464,9 +463,9 @@ const seed = Command.make(
 		yield* Console.log(`\nfollowing from ${clock(cursor)}: one window per minute, Ctrl-C to stop`)
 		return yield* Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
-			const end = Num.multiply(floor(Num.divideUnsafe(now, MINUTE)), MINUTE)
+			const end = Num.multiply(Math.floor(Num.divideUnsafe(now, MINUTE)), MINUTE)
 			const catchUp = Array.from(
-				{ length: ceil(Num.divideUnsafe(Num.subtract(end, cursor), HOUR)) },
+				{ length: Math.ceil(Num.divideUnsafe(Num.subtract(end, cursor), HOUR)) },
 				(_, i) => Num.sum(cursor, Num.multiply(i, HOUR)),
 			)
 			yield* Effect.forEach(catchUp, (from) =>

@@ -1,4 +1,3 @@
-import { PI, abs as mathAbs, atan2, ceil, cos, hypot, sin } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import * as THREE from "three"
 import { beltInk, dim, fade, type InkPalette } from "./appearance"
@@ -134,20 +133,20 @@ function fittings({ link, span }: TransportProps, width: number, f: ReturnType<t
 			const t = i === 0 ? lip : i === count ? Num.subtract(1, lip) : Num.divideUnsafe(i, count)
 			const p = curve.getPointAt(t),
 				v = curve.getTangentAt(t)
-			const angle = atan2(v.x, v.z)
+			const angle = Math.atan2(v.x, v.z)
 			const rot: Vec3 = [0, angle, 0]
 			const at = (x: number, y: number): Vec3 => [
-				Num.sum(p.x, Num.multiply(cos(angle), x)),
+				Num.sum(p.x, Num.multiply(Math.cos(angle), x)),
 				Num.sum(p.y, y),
-				Num.subtract(p.z, Num.multiply(sin(angle), x)),
+				Num.subtract(p.z, Num.multiply(Math.sin(angle), x)),
 			]
 			// Trestles land on the terraces or the meadow. Leave the entire
 			// channel below each crossing clear for the lower cargo stream.
 			const clear = Arr.every(
 				span.crossings,
-				(q) => hypot(Num.subtract(p.x, q.x), Num.subtract(p.z, q.z)) > 0.64,
+				(q) => Math.hypot(Num.subtract(p.x, q.x), Num.subtract(p.z, q.z)) > 0.64,
 			)
-			const trestle = !end && clear && (p.y < 0.34 || Num.remainder(i, 2) === 1 || mathAbs(v.y) > 0.05)
+			const trestle = !end && clear && (p.y < 0.34 || Num.remainder(i, 2) === 1 || Math.abs(v.y) > 0.05)
 			const reach = Num.subtract(Num.divideUnsafe(width, 2), 0.021)
 			box(at(0, -0.091), [Num.sum(width, 0.086), 0.103, end ? 0.186 : 0.12], f.shadow, rot)
 			for (const side of [-1, 1]) {
@@ -170,10 +169,10 @@ function fittings({ link, span }: TransportProps, width: number, f: ReturnType<t
 				}
 			}
 			if (trestle && p.y > 1.15) {
-				const bays = ceil(Num.divideUnsafe(Num.subtract(p.y, 0.2), 1.35))
+				const bays = Math.ceil(Num.divideUnsafe(Num.subtract(p.y, 0.2), 1.35))
 				const rise = Num.divideUnsafe(Num.subtract(p.y, 0.2), bays)
-				const diagonal = hypot(Num.multiply(reach, 2), rise)
-				const lean = atan2(Num.multiply(reach, 2), rise)
+				const diagonal = Math.hypot(Num.multiply(reach, 2), rise)
+				const lean = Math.atan2(Num.multiply(reach, 2), rise)
 				for (let j = 0; j < bays; j = Num.increment(j)) {
 					const y = Num.subtract(-0.2, Num.multiply(j, rise))
 					box(at(0, y), [width, 0.06, 0.08], f.shadow, rot)
@@ -251,27 +250,27 @@ export function transferTable(scope: Scope, props: TransportProps, end: number) 
 		drum([0, 0.021, 0], 0.46, 0.052, f.brass)
 		drum([0, 0.046, 0], 0.383, 0.033, f.iron)
 		for (let i = 0; i < 8; i = Num.increment(i)) {
-			const a = Num.divideUnsafe(Num.multiply(Num.sum(i, 0.5), PI), 4)
-			const x = Num.multiply(0.424, sin(a)),
-				z = Num.multiply(0.424, cos(a))
+			const a = Num.divideUnsafe(Num.multiply(Num.sum(i, 0.5), Math.PI), 4)
+			const x = Num.multiply(0.424, Math.sin(a)),
+				z = Num.multiply(0.424, Math.cos(a))
 			box([x, 0.061, z], [0.067, 0.03, 0.067], f.trim, [0, a, 0])
 		}
 	})
 	const table = millwork(f, ({ box, drum }) => {
 		drum([0, 0.079, 0], 0.323, 0.054, f.rail)
 		for (let i = 0; i < 12; i = Num.increment(i)) {
-			const a = Num.divideUnsafe(Num.multiply(i, PI), 6)
+			const a = Num.divideUnsafe(Num.multiply(i, Math.PI), 6)
 			box(
-				[Num.multiply(0.309, sin(a)), 0.092, Num.multiply(0.309, cos(a))],
+				[Num.multiply(0.309, Math.sin(a)), 0.092, Num.multiply(0.309, Math.cos(a))],
 				[0.056, 0.054, 0.072],
 				f.brass,
 				[0, a, 0],
 			)
 		}
 		for (let i = 0; i < 6; i = Num.increment(i)) {
-			const a = Num.divideUnsafe(Num.multiply(i, PI), 3)
+			const a = Num.divideUnsafe(Num.multiply(i, Math.PI), 3)
 			box(
-				[Num.multiply(0.216, sin(a)), 0.118, Num.multiply(0.216, cos(a))],
+				[Num.multiply(0.216, Math.sin(a)), 0.118, Num.multiply(0.216, Math.cos(a))],
 				[0.081, 0.036, 0.189],
 				f.brass,
 				[0, a, 0],

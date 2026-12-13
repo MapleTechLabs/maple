@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import { Command, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { warehouseDateTimeToIso } from "@maple/query-client"
@@ -434,7 +433,7 @@ const PositionBar = (h: H, props: SpanPanelProps, color: string) => {
 			offsetMs < 0
 				? Typography(h, { tone: "warning" })
 						.attr("title", "Starts before the trace root: the clocks disagree")
-						.children("−", formatDuration(abs(offsetMs)), " (clock skew)")
+						.children("−", formatDuration(Math.abs(offsetMs)), " (clock skew)")
 				: h.span.children("+", formatDuration(offsetMs)),
 			h.span.children(formatDuration(total), " total"),
 		),

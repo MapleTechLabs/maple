@@ -1,4 +1,3 @@
-import { abs, floor } from "@maple/math"
 import type { DeploymentEdge, DeploymentEdgeKind, DeploymentResource } from "@maple/domain/deployments"
 import { resourceKind } from "./deployment-resources"
 import { Number as Num, Array as Arr, Order, String as Str } from "effect"
@@ -82,7 +81,7 @@ const LABEL_CHAR_PX = 6.5
 
 /** How many characters fit beside a column: left labels end at the dot, right ones start there. */
 export const labelChars = (x: number, anchor: "start" | "end", width: number = WIRING_WIDTH): number =>
-	floor(
+	Math.floor(
 		Num.divideUnsafe(
 			anchor === "end" ? Num.subtract(x, LABEL_GAP) : Num.subtract(Num.subtract(width, x), LABEL_GAP),
 			LABEL_CHAR_PX,
@@ -145,7 +144,7 @@ export const wiringLayout = (
 		if (arcTo !== undefined) {
 			// Bulges with the distance, but never past the middle, so a long arc stays in the view.
 			const bend = Num.ReducerMin.combine(
-				Num.sum(Num.sum(LEFT_X, 40), Num.multiply(abs(Num.subtract(arcTo, y1)), 0.25)),
+				Num.sum(Num.sum(LEFT_X, 40), Num.multiply(Math.abs(Num.subtract(arcTo, y1)), 0.25)),
 				mid,
 			)
 			return {

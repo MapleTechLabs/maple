@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import { Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
@@ -60,7 +59,7 @@ const pointsAt = (onNewestBar: number) =>
 	}))
 
 const hex = (seed: number): string =>
-	floor(Num.multiply(noise(seed), 0xffffff))
+	Math.floor(Num.multiply(noise(seed), 0xffffff))
 		.toString(16)
 		.padStart(6, "0")
 
@@ -76,7 +75,7 @@ const eventsAt = (arrived: number) =>
 				DateTime.makeUnsafe(
 					Num.sum(
 						Num.sum(FIRST_EVENT_MS, Num.multiply(Num.subtract(n, EVENTS_AT_START), 3000)),
-						floor(Num.multiply(noise(n), 2000)),
+						Math.floor(Num.multiply(noise(n), 2000)),
 					),
 				),
 			).slice(11, 19),

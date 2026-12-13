@@ -8,7 +8,6 @@
 // weaker, still-true sentence rather than to silence.
 
 // Framework-free.
-import { floor as mathFloor } from "@maple/math"
 import type { ListPodsResponse } from "@maple/domain/http"
 import { formatWholePercent } from "../kit/format"
 import { DateTime, Option, Number as Num, Array as Arr, Order } from "effect"
@@ -115,7 +114,7 @@ function median(values: ReadonlyArray<number>): number {
 		Arr.filter(values, (v) => Number.isFinite(v)),
 		Order.Number,
 	)
-	const mid = mathFloor(Num.divideUnsafe(sorted.length, 2))
+	const mid = Math.floor(Num.divideUnsafe(sorted.length, 2))
 	const upper = sorted[mid]
 	if (upper === undefined) return 0
 	const lower = sorted[Num.decrement(mid)]

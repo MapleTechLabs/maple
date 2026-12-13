@@ -81,16 +81,46 @@ const date = rule({
 	},
 })
 
+// Allow only statically known Math members with no Effect equivalent. Reject
+// aliases of the whole object and dynamic keys, which could hide a restricted use.
+const effectMath = new Set(["max", "min", "round", "sign", "random"])
+const nativeMath = new Set(Object.getOwnPropertyNames(Math).filter((name) => !effectMath.has(name)))
+
 const math = rule({
-	description: "Use Effect numeric helpers and Random.",
-	message: "Use Number, BigInt, Duration or Random from effect instead of Math.",
+	description: "Prefer Effect when a Math operation has an equivalent.",
+	message: "Use effect/Number for min, max, round and sign, or effect/Random for randomness.",
 	collect({ sourceCode }, report) {
+		const check = (node) => {
+			const parent = node.parent
+			if (
+				parent.type === "MemberExpression" &&
+				parent.object === node &&
+				nativeMath.has(property(parent))
+			)
+				return
+			if (
+				parent.type === "VariableDeclarator" &&
+				parent.init === node &&
+				parent.id.type === "ObjectPattern"
+			) {
+				for (const entry of parent.id.properties) {
+					if (
+						entry.type === "Property" &&
+						nativeMath.has(entry.key.value ?? (!entry.computed && entry.key.name))
+					)
+						continue
+					report(entry)
+				}
+				return
+			}
+			report(node)
+		}
 		return {
 			Identifier(node) {
-				if (node.name === "Math" && sourceCode.isGlobalReference(node)) report(node)
+				if (node.name === "Math" && sourceCode.isGlobalReference(node)) check(node)
 			},
 			MemberExpression(node) {
-				if (isGlobal(sourceCode, node, "Math")) report(node)
+				if (isGlobal(sourceCode, node, "Math")) check(node)
 			},
 		}
 	},

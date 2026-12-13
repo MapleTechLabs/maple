@@ -4,7 +4,6 @@
  * The endpoint takes one SELECT over the unified `logs` table; every value Maple puts in the SQL
  * is a timestamp it formats itself, never user input.
  */
-import { ceil, floor } from "@maple/math"
 import { SOURCE_ID_ATTRIBUTE } from "@maple/domain/http"
 import {
 	SUPABASE_LOG_PROJECT_REF_ATTRIBUTE,
@@ -45,7 +44,7 @@ export class SupabaseLogsQueryError extends Schema.TaggedError<SupabaseLogsQuery
 
 /** Next window for a project, or null when it is caught up. `startMs` is inclusive, `endMs` exclusive. */
 export const nextLogsWindow = (watermarkAt: number | null, now: number) => {
-	const horizonMs = Num.multiply(floor(Num.divideUnsafe(Num.subtract(now, LOGS_LAG_MS), 1000)), 1000)
+	const horizonMs = Num.multiply(Math.floor(Num.divideUnsafe(Num.subtract(now, LOGS_LAG_MS), 1000)), 1000)
 	const startMs = watermarkAt ?? Num.subtract(horizonMs, LOGS_INITIAL_LOOKBACK_MS)
 	const endMs = Num.ReducerMin.combine(horizonMs, Num.sum(startMs, LOGS_MAX_WINDOW_MS))
 	return startMs < endMs ? { startMs, endMs } : null
@@ -70,10 +69,10 @@ export const logsQueryRequest = (
 	ref: projectRef,
 	sql: logsQuerySql(window),
 	iso_timestamp_start: DateTime.formatIso(
-		DateTime.makeUnsafe(Num.multiply(floor(Num.divideUnsafe(window.startMs, MINUTE_MS)), MINUTE_MS)),
+		DateTime.makeUnsafe(Num.multiply(Math.floor(Num.divideUnsafe(window.startMs, MINUTE_MS)), MINUTE_MS)),
 	),
 	iso_timestamp_end: DateTime.formatIso(
-		DateTime.makeUnsafe(Num.multiply(ceil(Num.divideUnsafe(window.endMs, MINUTE_MS)), MINUTE_MS)),
+		DateTime.makeUnsafe(Num.multiply(Math.ceil(Num.divideUnsafe(window.endMs, MINUTE_MS)), MINUTE_MS)),
 	),
 })
 

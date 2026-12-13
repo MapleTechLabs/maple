@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { expect, it } from "vitest"
 import { computeTiers } from "./graph"
 import { spatialLayout } from "./spatial-layout"
@@ -36,8 +35,8 @@ it("packs arbitrary live namespaces without intersecting districts, independent 
 		for (const b of layout.districts) {
 			if (a === b) continue
 			expect(
-				abs(a.position[0] - b.position[0]) >= (a.width + b.width) / 2 ||
-					abs(a.position[2] - b.position[2]) >= (a.depth + b.depth) / 2,
+				Math.abs(a.position[0] - b.position[0]) >= (a.width + b.width) / 2 ||
+					Math.abs(a.position[2] - b.position[2]) >= (a.depth + b.depth) / 2,
 			).toBe(true)
 		}
 	expect(spatialLayout({ nodes: [], edges: [] }, "atlas")).toEqual({ positions: new Map(), districts: [] })

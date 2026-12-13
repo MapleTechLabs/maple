@@ -1,7 +1,6 @@
 // The tool analytics fixture, detail half (`SESSION_SEEDS`, the error groups,
 // `buildToolErrorDetailFixture`, `buildToolDetailFixture`).
 
-import { floor } from "@maple/math"
 import { Number as Num, BigInt as Big, DateTime, Option, Schema, Array as Arr, String as Str } from "effect"
 import {
 	EMPTY_MEASURES,
@@ -472,7 +471,7 @@ const fingerprintOf = (message: string, index: number) =>
 				),
 			)
 
-const dayStart = (ms: number) => Num.multiply(floor(Num.divideUnsafe(ms, DAY)), DAY)
+const dayStart = (ms: number) => Num.multiply(Math.floor(Num.divideUnsafe(ms, DAY)), DAY)
 
 /** The error groups of one tool, as the Errors read returns them. */
 export function buildToolErrorsFixture(tool: string, nowMs: number): ReadonlyArray<ToolErrorRow> {

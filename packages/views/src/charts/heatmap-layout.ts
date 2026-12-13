@@ -2,7 +2,6 @@
 // Constants as there.
 
 import * as Num from "effect/Number"
-import { floor } from "@maple/math"
 const MAX_CELL_W = 72
 const MAX_CELL_H = 40
 const CELL_GAP_WIDE = 2
@@ -65,7 +64,7 @@ export const solveHeatmapLayout = (input: HeatmapLayoutInput): HeatmapLayout => 
 	)
 	const yLabelChars = Num.ReducerMax.combine(
 		1,
-		floor(Num.divideUnsafe(Num.subtract(gutter, Y_LABEL_INSET_PX), Y_LABEL_CHAR_PX)),
+		Math.floor(Num.divideUnsafe(Num.subtract(gutter, Y_LABEL_INSET_PX), Y_LABEL_CHAR_PX)),
 	)
 	const chartBoxH = Num.subtract(
 		Num.subtract(containerH, LEGEND_BLOCK_H),

@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Array as Arr, Effect } from "effect"
 import type { HttpClient } from "effect/http"
 import {
@@ -70,7 +69,7 @@ const runCount = (
 	return Effect.gen(function* () {
 		yield* context.spend(1)
 		const total = yield* count(windowQuery.serverFilters)
-		const pages = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(total, query.def.pageSize)))
+		const pages = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(total, query.def.pageSize)))
 		if (total <= request.limits.maxScanRows && pages <= scanPages && pages < buckets.length) {
 			yield* Effect.annotateCurrentSpan({
 				"maple.data_source.resource_plan": "scan",
@@ -117,7 +116,7 @@ const runScan = (
 		const needed =
 			total === null
 				? plan.maxPages
-				: Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(total, def.pageSize)))
+				: Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(total, def.pageSize)))
 		if (total !== null && (total > request.limits.maxScanRows || needed > plan.maxPages)) {
 			return yield* tooBig(query, request, total)
 		}

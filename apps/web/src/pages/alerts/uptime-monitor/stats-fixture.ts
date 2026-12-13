@@ -3,7 +3,6 @@
  * hours before the clock, TTFB carrying the time, transfer near 0, a few failures and a 90-minute stop.
  * The page's tests, parity baselines and lab read it.
  */
-import { ceil, floor, sin } from "@maple/math"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Number as Num, DateTime, Array as Arr, Order, Record as Rec } from "effect"
 import type { CheckPoint, CheckSample, CheckStats, PhasePoint, UptimeWindow } from "./stats"
@@ -21,8 +20,8 @@ const checksStartMs = (nowMs: number) => Num.subtract(nowMs, Num.multiply(14, 3_
 
 /** A seeded generator, so the lab draws the same checks on every load. */
 const jitter = (seed: number): number => {
-	const x = Num.multiply(sin(Num.multiply(seed, 12.9898)), 43758.5453)
-	return Num.subtract(x, floor(x))
+	const x = Num.multiply(Math.sin(Num.multiply(seed, 12.9898)), 43758.5453)
+	return Num.subtract(x, Math.floor(x))
 }
 
 /** The checker stopped for 90 minutes four hours ago: the chart breaks its line there. */
@@ -59,7 +58,7 @@ const quantile = (sorted: ReadonlyArray<number>, q: number): number =>
 	sorted[
 		Num.ReducerMin.combine(
 			Num.decrement(sorted.length),
-			Num.ReducerMax.combine(0, Num.decrement(ceil(Num.multiply(sorted.length, q)))),
+			Num.ReducerMax.combine(0, Num.decrement(Math.ceil(Num.multiply(sorted.length, q)))),
 		)
 	] ?? 0
 
@@ -80,7 +79,7 @@ export const checkStatsFixture = (
 	const { windowMs, bucketMs: stepMs } = WINDOWS[window]
 	const startMs = Num.subtract(nowMs, windowMs)
 	const firstMs = checksStartMs(nowMs)
-	const checkCount = floor(Num.divideUnsafe(Num.subtract(nowMs, firstMs), checkEveryMs))
+	const checkCount = Math.floor(Num.divideUnsafe(Num.subtract(nowMs, firstMs), checkEveryMs))
 	const samples = Arr.filter(
 		Array.from({ length: checkCount }, (_, index) =>
 			sampleAt(Num.sum(firstMs, Num.multiply(index, checkEveryMs)), index, nowMs),

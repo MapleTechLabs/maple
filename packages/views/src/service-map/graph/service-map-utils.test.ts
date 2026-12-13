@@ -1,4 +1,3 @@
-import { hypot } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import {
 	buildFlowElements,
@@ -710,7 +709,7 @@ describe("layout anchoring on the synchronous fallback", () => {
 			Arr.reduce(survivors, 0, (sum, id) => {
 				const from = previous.get(id)!
 				const to = positions.get(id)!
-				return sum + hypot(to.x - from.x, to.y - from.y)
+				return sum + Math.hypot(to.x - from.x, to.y - from.y)
 			}) / survivors.length
 
 		const unanchored = drift(computeFlatPositions(after.nodes, after.edges))

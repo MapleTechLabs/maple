@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import type { Tone } from "@maple/ui/lib/tone"
 import { formatSpan } from "../alert-time"
@@ -133,7 +132,7 @@ export const formatDaysUptime = (days: ReadonlyArray<StatusPageDayBar>): string 
 	const percent = uptimePercent(days)
 	return percent === null
 		? null
-		: `${Num.divideUnsafe(floor(Number(Num.multiply(percent, 100).toFixed(6))), 100).toFixed(2)}%`
+		: `${Num.divideUnsafe(Math.floor(Number(Num.multiply(percent, 100).toFixed(6))), 100).toFixed(2)}%`
 }
 
 /** `99.58%`; whole shares drop the decimals. */
@@ -157,7 +156,7 @@ export const latencyPercentiles = (recent: ReadonlyArray<RecentCheck>): LatencyP
 			: (sorted[
 					Num.ReducerMin.combine(
 						Num.decrement(sorted.length),
-						Num.decrement(ceil(Num.multiply(sorted.length, q))),
+						Num.decrement(Math.ceil(Num.multiply(sorted.length, q))),
 					)
 				] ?? null)
 	return { p50: at(0.5), p95: at(0.95), p99: at(0.99) }
@@ -244,7 +243,7 @@ export const certificateSummary = (
 	if (certificate === undefined) return null
 	const expiresAt = toEpochMs(certificate.expires_at)
 	const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(expiresAt)
-	const days = floor(Num.divideUnsafe(Num.subtract(expiresAt, nowMs), DAY_MS))
+	const days = Math.floor(Num.divideUnsafe(Num.subtract(expiresAt, nowMs), DAY_MS))
 	if (expiresAt <= nowMs) return { text: `Expired ${date}`, tone: "crit" }
 	const left = days === 0 ? "expires today" : days === 1 ? "1 day left" : `${days} days left`
 	return {

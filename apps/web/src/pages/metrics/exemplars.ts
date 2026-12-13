@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
 import { formatValueByUnit } from "@maple/ui/lib/format"
 import type { ExemplarDot } from "@maple/views/charts/exemplar-overlay"
@@ -66,11 +65,11 @@ export const timeGrid = (
 ): ReadonlyArray<string> | undefined => {
 	const width = Num.multiply(bucketSeconds, 1000)
 	const first = Num.multiply(
-		floor(Num.divideUnsafe(parseWarehouseDateTime(window.startTime), width)),
+		Math.floor(Num.divideUnsafe(parseWarehouseDateTime(window.startTime), width)),
 		width,
 	)
 	const count = Num.increment(
-		floor(Num.divideUnsafe(Num.subtract(parseWarehouseDateTime(window.endTime), first), width)),
+		Math.floor(Num.divideUnsafe(Num.subtract(parseWarehouseDateTime(window.endTime), first), width)),
 	)
 	return width <= 0 || !Number.isFinite(count) || count <= 0 || count > MAX_COLUMNS
 		? undefined

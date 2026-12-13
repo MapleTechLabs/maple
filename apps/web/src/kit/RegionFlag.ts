@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { PI, cos, sin } from "@maple/math"
 import type { Html } from "effect/ui/html"
 import type { MapleRegion } from "@maple/domain/organization-regions"
 import { cn } from "@maple/ui/lib/utils"
@@ -37,17 +36,17 @@ const US_STARS = Arr.flatMap(
 const EU_OUTER = Num.divideUnsafe(H, 18)
 const EU_STAR_POINTS = Arr.join(
 	Arr.makeBy(10, (i) => {
-		const angle = Num.sum(Num.divideUnsafe(-PI, 2), Num.divideUnsafe(Num.multiply(i, PI), 5))
+		const angle = Num.sum(Num.divideUnsafe(-Math.PI, 2), Num.divideUnsafe(Num.multiply(i, Math.PI), 5))
 		const radius = Num.remainder(i, 2) === 0 ? EU_OUTER : Num.multiply(EU_OUTER, 0.382)
-		return `${Num.multiply(radius, cos(angle)).toFixed(3)},${Num.multiply(radius, sin(angle)).toFixed(3)}`
+		return `${Num.multiply(radius, Math.cos(angle)).toFixed(3)},${Num.multiply(radius, Math.sin(angle)).toFixed(3)}`
 	}),
 	" ",
 )
 const EU_STARS = Arr.makeBy(12, (i) => {
-	const angle = Num.divideUnsafe(Num.multiply(i, PI), 6)
+	const angle = Num.divideUnsafe(Num.multiply(i, Math.PI), 6)
 	return {
-		x: Num.sum(Num.divideUnsafe(W, 2), Num.multiply(Num.divideUnsafe(H, 3), sin(angle))),
-		y: Num.subtract(Num.divideUnsafe(H, 2), Num.multiply(Num.divideUnsafe(H, 3), cos(angle))),
+		x: Num.sum(Num.divideUnsafe(W, 2), Num.multiply(Num.divideUnsafe(H, 3), Math.sin(angle))),
+		y: Num.subtract(Num.divideUnsafe(H, 2), Num.multiply(Num.divideUnsafe(H, 3), Math.cos(angle))),
 	}
 })
 

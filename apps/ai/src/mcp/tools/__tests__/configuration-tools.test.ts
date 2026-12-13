@@ -4,7 +4,6 @@
  * test reads the change back through the list tool an agent would use next.
  */
 import * as DateTime from "effect/DateTime"
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
@@ -419,7 +418,7 @@ describe("manage_maintenance_window action=update", () => {
 
 	it("moves a one-off window's start and keeps its length", async () => {
 		// Window bounds are kept to the second.
-		const start = floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 + 24 * 3_600_000
+		const start = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 + 24 * 3_600_000
 		const created = await run("manage_maintenance_window", {
 			action: "create",
 			name: "Database migration",

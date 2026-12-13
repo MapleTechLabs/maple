@@ -1,4 +1,3 @@
-import { PI, abs, atan2, floor, log10, sqrt } from "@maple/math"
 import { beltDeck, transferTable, type TransportProps } from "./belt-deck"
 import { beltInk, dim, fade, type InkPalette } from "./appearance"
 import type { BeltStyle, FactoryLink } from "./factory-routing"
@@ -135,7 +134,7 @@ function logTextures(scope: Scope, palette: InkPalette) {
 			] as const) {
 				context.lineWidth = width
 				context.beginPath()
-				context.arc(32, 32, radius, 0, Num.multiply(PI, 2))
+				context.arc(32, 32, radius, 0, Num.multiply(Math.PI, 2))
 				context.stroke()
 			}
 		}),
@@ -148,7 +147,7 @@ function logTextures(scope: Scope, palette: InkPalette) {
 function logGeometry(size: number, lift: number, phases: Float32Array) {
 	const radius = Num.multiply(size, 0.34)
 	const log = new THREE.CylinderGeometry(radius, radius, Num.multiply(size, 1.45), 10)
-	log.rotateZ(Num.divideUnsafe(PI, 2))
+	log.rotateZ(Num.divideUnsafe(Math.PI, 2))
 	log.translate(0, Num.subtract(radius, lift), 0)
 	shadeFaces(log)
 	log.setAttribute("factoryPhase", new THREE.InstancedBufferAttribute(phases, 1))
@@ -158,7 +157,7 @@ function logGeometry(size: number, lift: number, phases: Float32Array) {
 /** Cargo per belt: denser on longer and busier belts, so traffic reads as a
  * working line rather than a few boxes. */
 export function cargoCount(length: number, callsPerSecond: number) {
-	const busy = THREE.MathUtils.clamp(Num.divideUnsafe(log10(Num.increment(callsPerSecond)), 3), 0, 1)
+	const busy = THREE.MathUtils.clamp(Num.divideUnsafe(Math.log10(Num.increment(callsPerSecond)), 3), 0, 1)
 	return Num.round(
 		THREE.MathUtils.clamp(Num.multiply(length, Num.sum(0.31, Num.multiply(busy, 0.54))), 1, 38),
 		0,
@@ -201,7 +200,7 @@ function parcels(
 	seed: number,
 ) {
 	const length = link.curve.getLength()
-	const capacity = Num.ReducerMax.combine(1, floor(Num.divideUnsafe(length, Num.multiply(size, 1.95))))
+	const capacity = Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(length, Num.multiply(size, 1.95))))
 	const count = Num.ReducerMin.combine(capacity, cargoCount(length, link.edge.callsPerSecond))
 	const motion = factoryMotion(scope, link, count, distance, Num.divideUnsafe(size, 2), span, seed)
 	return Arr.map(cargoSlots(cargo, motion.phases), ({ style, slots }) =>
@@ -253,7 +252,7 @@ function straightStretch(curve: THREE.Curve<THREE.Vector3>) {
 			continue
 		const a = curve.getTangentAt(Num.subtract(t, Num.divideUnsafe(span, 2))),
 			b = curve.getTangentAt(Num.sum(t, Num.divideUnsafe(span, 2)))
-		if (a.dot(b) > 0.999 && abs(a.y) < 0.01) return { point: curve.getPointAt(t), tangent: a }
+		if (a.dot(b) > 0.999 && Math.abs(a.y) < 0.01) return { point: curve.getPointAt(t), tangent: a }
 	}
 	return null
 }
@@ -270,15 +269,15 @@ function coveredSpan(
 ): Child {
 	const stretch = straightStretch(curve)
 	if (!stretch) return null
-	const r = Num.divideUnsafe(Num.sum(width, 0.24), sqrt(3))
-	const prism = new THREE.CylinderGeometry(r, r, 1.2, 3, 1, false, Num.divideUnsafe(PI, 2))
-		.rotateZ(Num.divideUnsafe(PI, 2))
+	const r = Num.divideUnsafe(Num.sum(width, 0.24), Math.sqrt(3))
+	const prism = new THREE.CylinderGeometry(r, r, 1.2, 3, 1, false, Num.divideUnsafe(Math.PI, 2))
+		.rotateZ(Num.divideUnsafe(Math.PI, 2))
 		.scale(1, 0.6, 1)
 	const { point, tangent } = stretch
 	const eave = 0.55
 	const base = Num.multiply(-0.3, r),
 		ridge = Num.multiply(0.6, r),
-		half = Num.divideUnsafe(Num.multiply(r, sqrt(3)), 2)
+		half = Num.divideUnsafe(Num.multiply(r, Math.sqrt(3)), 2)
 	const lift = Num.subtract(eave, base)
 	const z = Num.sum(Num.divideUnsafe(width, 2), 0.04)
 	const posts = Arr.flatMap([-0.5, 0.5], (x) => Arr.flatMap([-z, z], (side) => [x, 0, side, x, eave, side]))
@@ -298,7 +297,7 @@ function coveredSpan(
 	return group(
 		{
 			position: [point.x, Num.sum(point.y, 0.004), point.z],
-			rotation: [0, atan2(-tangent.z, tangent.x), 0],
+			rotation: [0, Math.atan2(-tangent.z, tangent.x), 0],
 		},
 		[
 			inkLines(posts, ink),
@@ -329,9 +328,9 @@ function lanternPost(
 		link.curve.curves,
 		(curve) =>
 			curve instanceof THREE.QuadraticBezierCurve3 &&
-			abs(Num.subtract(curve.v0.y, curve.v2.y)) < 0.001 &&
-			abs(Num.subtract(curve.v0.x, curve.v2.x)) > 0.06 &&
-			abs(Num.subtract(curve.v0.z, curve.v2.z)) > 0.06,
+			Math.abs(Num.subtract(curve.v0.y, curve.v2.y)) < 0.001 &&
+			Math.abs(Num.subtract(curve.v0.x, curve.v2.x)) > 0.06 &&
+			Math.abs(Num.subtract(curve.v0.z, curve.v2.z)) > 0.06,
 	)
 	const elbow = elbows[Num.remainder(seed, Num.ReducerMax.combine(1, elbows.length))]
 	if (!(elbow instanceof THREE.QuadraticBezierCurve3)) return null
@@ -394,7 +393,7 @@ export function factoryTransport(scope: Scope, props: TransportProps): THREE.Gro
 	const ink = beltInk(link.edge.errorRate, palette)
 	const recede = (color: string) => (dimmed ? dim(color, palette.paper, 0.82) : color)
 	const busy = THREE.MathUtils.clamp(
-		Num.divideUnsafe(log10(Num.increment(link.edge.callsPerSecond)), 3),
+		Num.divideUnsafe(Math.log10(Num.increment(link.edge.callsPerSecond)), 3),
 		0,
 		1,
 	)

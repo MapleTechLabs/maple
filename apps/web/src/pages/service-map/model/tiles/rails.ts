@@ -1,4 +1,3 @@
-import { atan2, hypot } from "@maple/math"
 import { Number as Num, Array as Arr, Order } from "effect"
 import type { Point } from "./hex"
 
@@ -71,7 +70,7 @@ const keyOf = ([x, z]: Point): string =>
 
 const sideKey = (a: Point, b: Point): string => Arr.join(Arr.sort([keyOf(a), keyOf(b)], Order.String), "~")
 
-const span = (a: Point, b: Point): number => hypot(Num.subtract(a[0], b[0]), Num.subtract(a[1], b[1]))
+const span = (a: Point, b: Point): number => Math.hypot(Num.subtract(a[0], b[0]), Num.subtract(a[1], b[1]))
 
 /** The point on the side from `corner` to `towards` where the turn at `corner` begins. The cut
  * depends only on the side's length, so every route over that side turns at the same spot. */
@@ -142,7 +141,7 @@ export const railNetwork = (routes: ReadonlyArray<RailRoute>): RailNetwork => {
 		if (first === undefined || second === undefined || last === undefined || beforeLast === undefined)
 			return
 		const heading = (from: Point, to: Point) =>
-			atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0]))
+			Math.atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0]))
 		note(stations, keyOf(first), { at: first, heading: heading(first, second) }, id)
 		note(stations, keyOf(last), { at: last, heading: heading(last, beforeLast) }, id)
 		const path: Array<Point> = [first]
@@ -226,7 +225,7 @@ export const railNetwork = (routes: ReadonlyArray<RailRoute>): RailNetwork => {
 				: [
 						{
 							at: end.at,
-							heading: atan2(
+							heading: Math.atan2(
 								Num.subtract(end.corner[1], end.at[1]),
 								Num.subtract(end.corner[0], end.at[0]),
 							),

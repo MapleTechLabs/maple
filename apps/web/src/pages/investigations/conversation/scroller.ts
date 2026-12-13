@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs, ceil } from "@maple/math"
 import { Mount } from "effect/ui"
 import { Number as Num, Effect, Schema, Stream, Array as Arr, Option } from "effect"
 
@@ -65,7 +64,7 @@ export const attachScroller = (root: Element, focusMessageId: string | null): ((
 	const setSpacer = (height: number) => {
 		const spacer = spacerOf()
 		if (spacer === null) return
-		const value = Num.ReducerMax.combine(0, ceil(height))
+		const value = Num.ReducerMax.combine(0, Math.ceil(height))
 		const gap = px(getComputedStyle(content).rowGap)
 		spacer.hidden = value === 0
 		spacer.style.height = `${value}px`
@@ -83,7 +82,7 @@ export const attachScroller = (root: Element, focusMessageId: string | null): ((
 	}
 	const scrollTo = (top: number, behavior: ScrollBehavior) => {
 		const target = Num.ReducerMax.combine(0, top)
-		if (abs(Num.subtract(viewport.scrollTop, target)) <= HALF_PIXEL) viewport.scrollTop = target
+		if (Math.abs(Num.subtract(viewport.scrollTop, target)) <= HALF_PIXEL) viewport.scrollTop = target
 		else viewport.scrollTo({ top: target, behavior })
 		syncButton()
 	}

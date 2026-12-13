@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import { getViewportForBounds } from "@xyflow/system"
 import type { PlacedNode, Rect, Viewport } from "./geometry"
 import { Number as Num, Array as Arr, Option } from "effect"
@@ -123,7 +122,7 @@ const cropsCard = (
 const nearbyZooms = (zoom: number): ReadonlyArray<number> =>
 	Arr.filter(
 		Array.from({ length: 30 }, (_, i) => {
-			const step = Num.increment(mathFloor(Num.divideUnsafe(i, 2)))
+			const step = Num.increment(Math.floor(Num.divideUnsafe(i, 2)))
 			return Num.multiply(
 				zoom,
 				Num.sum(1, Num.multiply(Num.multiply(Num.remainder(i, 2) === 0 ? -1 : 1, step), 0.01)),

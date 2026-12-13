@@ -2,7 +2,6 @@
 // one forwarded but silent), AI Gateway usage across three models, team builds, one project's
 // detail, functions and dependencies, and Speed Insights and Web Analytics readings.
 
-import { PI, floor, sin } from "@maple/math"
 import {
 	VercelAiGatewayResponse,
 	VercelDeploymentSummary,
@@ -214,7 +213,12 @@ const wave = (i: number, base: number) =>
 				1,
 				Num.multiply(
 					0.6,
-					sin(Num.subtract(Num.multiply(Num.multiply(Num.divideUnsafe(i, BUCKETS), PI), 2), 1.2)),
+					Math.sin(
+						Num.subtract(
+							Num.multiply(Num.multiply(Num.divideUnsafe(i, BUCKETS), Math.PI), 2),
+							1.2,
+						),
+					),
 				),
 			),
 		),
@@ -224,7 +228,7 @@ const bucketAt = (i: number) =>
 	DateTime.formatIso(
 		DateTime.makeUnsafe(
 			Num.multiply(
-				floor(
+				Math.floor(
 					Num.divideUnsafe(
 						Num.subtract(NOW, Num.multiply(Num.subtract(BUCKETS, i), BUCKET_MS)),
 						BUCKET_MS,

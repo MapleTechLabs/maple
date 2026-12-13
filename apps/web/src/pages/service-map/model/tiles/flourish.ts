@@ -1,4 +1,3 @@
-import { PI } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import * as THREE from "three"
 import type { Point } from "./hex"
@@ -43,7 +42,7 @@ export const makeFlourishes = (): Flourishes => {
 		root,
 		ripple: ([x, z], color) =>
 			Arr.forEach([0, 0.22], (delay) => {
-				const geometry = new THREE.RingGeometry(0.86, 1, 28).rotateX(Num.divideUnsafe(-PI, 2))
+				const geometry = new THREE.RingGeometry(0.86, 1, 28).rotateX(Num.divideUnsafe(-Math.PI, 2))
 				const material = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false })
 				const ring = new THREE.Mesh(geometry, material)
 				ring.position.set(x, 0.045, z)
@@ -89,7 +88,7 @@ export const makeFlourishes = (): Flourishes => {
 				since: now(),
 				length: BEAM,
 				pose: (u) => {
-					wedge.rotation.y = Num.multiply(Num.multiply(u, PI), 3)
+					wedge.rotation.y = Num.multiply(Num.multiply(u, Math.PI), 3)
 					// Full for most of the sweep, then it goes out.
 					material.opacity = Num.multiply(
 						0.34,

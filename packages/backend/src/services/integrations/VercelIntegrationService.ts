@@ -7,7 +7,6 @@
  * (create, patch, delete duplicates), which makes the drains converge after any race or
  * interrupted request. Telemetry itself flows through the drains; nothing here reads it.
  */
-import { abs } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import {
 	IntegrationsNotConnectedError,
@@ -626,7 +625,7 @@ export class VercelIntegrationService extends Context.Service<
 				? rule !== undefined &&
 					more.length === 0 &&
 					rule.type === "head_sampling" &&
-					abs(Num.subtract(rule.rate, forwarding.samplingRate)) < 1e-6 &&
+					Math.abs(Num.subtract(rule.rate, forwarding.samplingRate)) < 1e-6 &&
 					rule.env === undefined &&
 					rule.requestPath === undefined
 				: rule === undefined

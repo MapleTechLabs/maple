@@ -3,7 +3,6 @@
 // more than one tool prints. These are the `maple_ai.*` agent traces, not the
 // browser session replays `search_sessions` serves.
 
-import { floor } from "@maple/math"
 import { Number as Num, Effect } from "effect"
 import { type AiSessionSpan, type AiSessionTooLargeError } from "@maple/domain/http"
 import { classifyAiSpan, padSessionWindow } from "@maple/agent-sessions"
@@ -137,7 +136,7 @@ export function offsetLabel(ms: number): string {
 	if (ms < 1000) return `+${Num.round(ms, 0)}ms`
 	if (ms < 60_000) return `+${Num.divideUnsafe(ms, 1000).toFixed(1)}s`
 	const seconds = Num.round(Num.divideUnsafe(ms, 1000), 0)
-	return `+${floor(Num.divideUnsafe(seconds, 60))}m${Num.remainder(seconds, 60)}s`
+	return `+${Math.floor(Num.divideUnsafe(seconds, 60))}m${Num.remainder(seconds, 60)}s`
 }
 
 /** How a span reads: the four categories the session model classifies into. */

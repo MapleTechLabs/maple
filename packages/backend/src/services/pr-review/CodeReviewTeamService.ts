@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	CodeReviewTeam,
 	CodeReviewTeamActivity,
@@ -42,7 +41,7 @@ export const isBotLogin = (login: string) => Str.endsWith("[bot]")(login)
 export const median = (values: ReadonlyArray<number>): number | null => {
 	if (values.length === 0) return null
 	const sorted = Arr.sort(values, Order.Number)
-	const mid = floor(Num.divideUnsafe(sorted.length, 2))
+	const mid = Math.floor(Num.divideUnsafe(sorted.length, 2))
 	return Num.remainder(sorted.length, 2) === 1
 		? (sorted[mid] ?? null)
 		: Num.divideUnsafe(Num.sum(sorted[Num.decrement(mid)] ?? 0, sorted[mid] ?? 0), 2)

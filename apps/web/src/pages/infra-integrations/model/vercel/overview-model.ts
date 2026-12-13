@@ -1,6 +1,5 @@
 // Pure models behind the /infra/vercel overview: each project's worst signal and the health
 // filters over it, the linked strips' rows and the deploy markers.
-import { floor } from "@maple/math"
 import type {
 	VercelDeploymentSummary,
 	VercelInfraLatencyBucket,
@@ -139,7 +138,7 @@ export const functionLatencyRows = (buckets: ReadonlyArray<VercelInfraLatencyBuc
 
 const median = (values: ReadonlyArray<number>): number | null => {
 	const sorted = Arr.sort(values, Order.Number)
-	return sorted.length === 0 ? null : (sorted[floor(Num.divideUnsafe(sorted.length, 2))] ?? null)
+	return sorted.length === 0 ? null : (sorted[Math.floor(Num.divideUnsafe(sorted.length, 2))] ?? null)
 }
 
 /** The worst bucket's 5xx share, 0–1; null without requests. */

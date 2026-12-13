@@ -9,7 +9,6 @@
  * commented at its site.
  */
 
-import { abs } from "@maple/math"
 import type { QueryRunResult, TimeseriesPoint } from "../formula-results"
 import { isEngineUngroupedKey } from "../group-key"
 import { Number as Num, DateTime, Option, Array as Arr, Record as Rec, String as Str } from "effect"
@@ -294,7 +293,7 @@ export function appendPercentChangeSeries(
 				continue
 			}
 			row[deltaSeriesName] = Num.multiply(
-				Num.divideUnsafe(Num.subtract(currentValue, previousValue), abs(previousValue)),
+				Num.divideUnsafe(Num.subtract(currentValue, previousValue), Math.abs(previousValue)),
 				100,
 			)
 		}

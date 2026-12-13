@@ -1,5 +1,4 @@
 import * as DateTime from "effect/DateTime"
-import { abs } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import { adjustClockSkew, spanStartMs, summarizeClockSkew } from "@maple/ui/lib/span-tree"
 import type { SpanNode } from "@maple/ui/lib/types"
@@ -160,6 +159,6 @@ describe("adjustClockSkew", () => {
 		const summary = summarizeClockSkew([parent])
 
 		expect(summary?.adjustedCount).toBe(1)
-		expect(abs(summary?.maxSkewMs ?? 0)).toBeCloseTo(32.5, 6)
+		expect(Math.abs(summary?.maxSkewMs ?? 0)).toBeCloseTo(32.5, 6)
 	})
 })

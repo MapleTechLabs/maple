@@ -1,4 +1,3 @@
-import { PI, sin } from "@maple/math"
 import type { FlightPhase } from "../scene3d"
 import { spotsOf, type IslandSpot } from "./island-spots"
 import { flightDeck } from "./flight-deck"
@@ -410,7 +409,7 @@ export function startScene(
 				t >= 1
 					? 0
 					: Num.multiply(
-							Num.multiply(0.1, sin(Num.multiply(Num.multiply(t, 2.5), PI))),
+							Num.multiply(0.1, Math.sin(Num.multiply(Num.multiply(t, 2.5), Math.PI))),
 							Num.subtract(1, t) ** 2,
 						),
 			)

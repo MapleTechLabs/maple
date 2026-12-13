@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { V2IngestRule, V2IngestRuleStats } from "@maple/domain/http/v2"
 import { formatNumber, formatStorageBytes } from "@maple/ui/lib/format"
 import { Number as Num, Array as Arr, DateTime, Option, Schema } from "effect"
@@ -16,7 +15,7 @@ const HOUR_MS = 3_600_000
 const hourOf = (timestamp: string): number =>
 	Option.match(DateTime.make(timestamp), {
 		onNone: () => Number.NaN,
-		onSome: (time) => floor(Num.divideUnsafe(DateTime.toEpochMillis(time), HOUR_MS)),
+		onSome: (time) => Math.floor(Num.divideUnsafe(DateTime.toEpochMillis(time), HOUR_MS)),
 	})
 
 export type Effect = "drop" | "redact" | "parse"
@@ -85,7 +84,7 @@ export const bucketed = (values: ReadonlyArray<number>, size: number): ReadonlyA
 const lastHourOf = (timestamp: string): number =>
 	Option.match(DateTime.make(timestamp), {
 		onNone: () => Number.NaN,
-		onSome: (time) => floor(Num.divideUnsafe(Num.decrement(DateTime.toEpochMillis(time)), HOUR_MS)),
+		onSome: (time) => Math.floor(Num.divideUnsafe(Num.decrement(DateTime.toEpochMillis(time)), HOUR_MS)),
 	})
 
 /**
@@ -93,7 +92,7 @@ const lastHourOf = (timestamp: string): number =>
  * that starts mid-hour would leave out that hour's bucket entirely.
  */
 export const hourWindow = (nowMs: number, hours: number) => {
-	const endMs = Num.multiply(Num.increment(floor(Num.divideUnsafe(nowMs, HOUR_MS))), HOUR_MS)
+	const endMs = Num.multiply(Num.increment(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS))), HOUR_MS)
 	return {
 		start_time: DateTime.formatIso(
 			DateTime.makeUnsafe(Num.subtract(endMs, Num.multiply(hours, HOUR_MS))),

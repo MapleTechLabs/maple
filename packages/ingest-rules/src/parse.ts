@@ -1,4 +1,3 @@
-import { abs, floor } from "@maple/math"
 import {
 	INGEST_RULE_LIMITS,
 	PARSE_ERROR_KEY,
@@ -145,7 +144,8 @@ const MAX_SAFE = Number.MAX_SAFE_INTEGER
 const fromJson = (json: unknown): AttrValue | null => {
 	if (json === null) return null
 	if (typeof json === "string" || typeof json === "boolean") return json
-	if (typeof json === "number") return Number.isInteger(json) && abs(json) <= MAX_SAFE ? BigInt(json) : json
+	if (typeof json === "number")
+		return Number.isInteger(json) && Math.abs(json) <= MAX_SAFE ? BigInt(json) : json
 	if (Arr.isArray(json))
 		return Arr.flatMap(json, (item) => Option.toArray(Option.fromNullishOr(fromJson(item))))
 	if (typeof json === "object")
@@ -369,18 +369,20 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** Days since 1970-01-01 of a proleptic Gregorian date (Hinnant's `days_from_civil`). */
 const daysFromCivil = (year: number, month: number, day: number): number => {
 	const y = month <= 2 ? Num.decrement(year) : year
-	const era = floor(Num.divideUnsafe(y, 400))
+	const era = Math.floor(Num.divideUnsafe(y, 400))
 	const yoe = Num.subtract(y, Num.multiply(era, 400))
 	const doy = Num.decrement(
 		Num.sum(
-			floor(Num.divideUnsafe(Num.sum(Num.multiply(153, Num.sum(month, month > 2 ? -3 : 9)), 2), 5)),
+			Math.floor(
+				Num.divideUnsafe(Num.sum(Num.multiply(153, Num.sum(month, month > 2 ? -3 : 9)), 2), 5),
+			),
 			day,
 		),
 	)
 	const doe = Num.sum(
 		Num.subtract(
-			Num.sum(Num.multiply(yoe, 365), floor(Num.divideUnsafe(yoe, 4))),
-			floor(Num.divideUnsafe(yoe, 100)),
+			Num.sum(Num.multiply(yoe, 365), Math.floor(Num.divideUnsafe(yoe, 4))),
+			Math.floor(Num.divideUnsafe(yoe, 100)),
 		),
 		doy,
 	)

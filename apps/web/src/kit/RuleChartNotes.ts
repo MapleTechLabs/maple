@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import type { AlertComparator, AlertSignalType } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -128,7 +127,7 @@ const GhostNote = <M>(h: Html.H<M>, inputs: RuleChartNotesInputs) =>
 			SIGNAL_SOURCE_LABEL[inputs.otherSource],
 		),
 		inputs.divergence != null &&
-			inputs.divergence > Num.multiply(abs(inputs.threshold), 0.05) &&
+			inputs.divergence > Num.multiply(Math.abs(inputs.threshold), 0.05) &&
 			Badge(h, { variant: "warn", size: "xs" }).children(
 				"Sources differ by up to ",
 				formatSignalValue(inputs.signalType, inputs.divergence),

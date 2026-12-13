@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { AdvisorySeverity } from "@maple/domain/runtime-advisories"
 import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 
@@ -26,7 +25,7 @@ const roundUp = (value: number): number => {
 	const scaled = Num.round(Num.multiply(value, 100000), 0)
 	return Num.remainder(scaled, 10000) === 0
 		? Num.divideUnsafe(scaled, 100000)
-		: Num.divideUnsafe(Num.increment(floor(Num.divideUnsafe(scaled, 10000))), 10)
+		: Num.divideUnsafe(Num.increment(Math.floor(Num.divideUnsafe(scaled, 10000))), 10)
 }
 
 /** The base score of a `CVSS:3.x/...` vector, undefined for any other or malformed vector. */

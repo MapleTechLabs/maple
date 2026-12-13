@@ -1,4 +1,3 @@
-import { PI, abs, asin, atan2, cos, hypot, sin, tan } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import * as THREE from "three"
 import type { Biome } from "./biome"
@@ -61,9 +60,9 @@ const pitched = (
 	roof: THREE.Color,
 	eave: number,
 ): Parts => {
-	const pitch = atan2(rise, Num.divideUnsafe(width, 2))
+	const pitch = Math.atan2(rise, Num.divideUnsafe(width, 2))
 	const reach = Num.sum(Num.divideUnsafe(width, 2), eave)
-	const length = Num.divideUnsafe(reach, cos(pitch))
+	const length = Num.divideUnsafe(reach, Math.cos(pitch))
 	const thickness = 0.035
 	const plane = (side: number) =>
 		part(
@@ -72,14 +71,14 @@ const pitched = (
 				.translate(
 					Num.sum(
 						Num.divideUnsafe(Num.multiply(side, reach), 2),
-						Num.multiply(Num.multiply(side, sin(pitch)), Num.divideUnsafe(thickness, 2)),
+						Num.multiply(Num.multiply(side, Math.sin(pitch)), Num.divideUnsafe(thickness, 2)),
 					),
 					Num.sum(
 						Num.subtract(
 							Num.sum(base, rise),
-							Num.multiply(Num.divideUnsafe(reach, 2), tan(pitch)),
+							Num.multiply(Num.divideUnsafe(reach, 2), Math.tan(pitch)),
 						),
-						Num.multiply(cos(pitch), Num.divideUnsafe(thickness, 2)),
+						Num.multiply(Math.cos(pitch), Num.divideUnsafe(thickness, 2)),
 					),
 					0,
 				),
@@ -285,16 +284,16 @@ export const church = (palette: TilePalette, biome: Biome, random: () => number,
 		1,
 		false,
 		0,
-		PI,
+		Math.PI,
 	)
-		.rotateY(Num.divideUnsafe(PI, 2))
+		.rotateY(Num.divideUnsafe(Math.PI, 2))
 		.translate(
 			0,
 			Num.sum(FOOT, Num.divideUnsafe(Num.multiply(height, 0.85), 2)),
 			Num.sum(0.1, Num.divideUnsafe(depth, 2)),
 		)
-	const apseRoof = new THREE.ConeGeometry(Num.multiply(width, 0.46), 0.2, 8, 1, false, 0, PI)
-		.rotateY(Num.divideUnsafe(PI, 2))
+	const apseRoof = new THREE.ConeGeometry(Num.multiply(width, 0.46), 0.2, 8, 1, false, 0, Math.PI)
+		.rotateY(Num.divideUnsafe(Math.PI, 2))
 		.translate(
 			0,
 			Num.sum(Num.sum(FOOT, Num.multiply(height, 0.85)), 0.1),
@@ -315,7 +314,7 @@ export const church = (palette: TilePalette, biome: Biome, random: () => number,
 			]),
 			part(new THREE.ConeGeometry(0.29, 0.74, 4), roof, {
 				position: [0, Num.sum(Num.sum(FOOT, tower), 0.37), -0.5],
-				turn: Num.divideUnsafe(PI, 4),
+				turn: Num.divideUnsafe(Math.PI, 4),
 			}),
 		],
 		trim: [
@@ -346,17 +345,20 @@ export const church = (palette: TilePalette, biome: Biome, random: () => number,
 			...Arr.map([0, 1, 2, 3], (face) =>
 				part(new THREE.BoxGeometry(0.1, 0.16, 0.014), palette.steel, {
 					position: [
-						Num.multiply(sin(Num.divideUnsafe(Num.multiply(face, PI), 2)), Num.sum(0.17, PROUD)),
+						Num.multiply(
+							Math.sin(Num.divideUnsafe(Num.multiply(face, Math.PI), 2)),
+							Num.sum(0.17, PROUD),
+						),
 						Num.subtract(Num.sum(FOOT, tower), 0.16),
 						Num.sum(
 							-0.5,
 							Num.multiply(
-								cos(Num.divideUnsafe(Num.multiply(face, PI), 2)),
+								Math.cos(Num.divideUnsafe(Num.multiply(face, Math.PI), 2)),
 								Num.sum(0.17, PROUD),
 							),
 						),
 					],
-					turn: Num.divideUnsafe(Num.multiply(face, PI), 2),
+					turn: Num.divideUnsafe(Num.multiply(face, Math.PI), 2),
 				}),
 			),
 			slab(0.1, 0.17, 0.014, palette.timber, [
@@ -388,13 +390,13 @@ export const townHall = (palette: TilePalette, biome: Biome, random: () => numbe
 			]),
 			part(new THREE.ConeGeometry(0.5, 0.26, 4), roof, {
 				position: [0, Num.sum(top, 0.13), 0],
-				turn: Num.divideUnsafe(PI, 4),
+				turn: Num.divideUnsafe(Math.PI, 4),
 				scale: [1, 1, 0.82],
 			}),
 			slab(0.17, 0.26, 0.17, palette.walls[0] ?? palette.dome, [0, Num.sum(top, 0.26), 0]),
 			part(new THREE.ConeGeometry(0.14, 0.3, 4), roof, {
 				position: [0, Num.sum(top, 0.54), 0],
-				turn: Num.divideUnsafe(PI, 4),
+				turn: Num.divideUnsafe(Math.PI, 4),
 			}),
 		],
 		trim: [
@@ -417,7 +419,7 @@ export const townHall = (palette: TilePalette, biome: Biome, random: () => numbe
 				Num.divideUnsafe(depth, 2),
 			),
 			part(
-				new THREE.CylinderGeometry(0.05, 0.05, 0.012, 10).rotateX(Num.divideUnsafe(PI, 2)),
+				new THREE.CylinderGeometry(0.05, 0.05, 0.012, 10).rotateX(Num.divideUnsafe(Math.PI, 2)),
 				palette.dome,
 				{
 					position: [0, Num.sum(top, 0.31), Num.sum(0.085, PROUD)],
@@ -481,28 +483,36 @@ export const townWall = (
 	blocked: (at: readonly [number, number]) => boolean = () => false,
 ): Building => {
 	const roof = vary(pickFrom(biome.roofs, random, palette.banner), random)
-	const gate = asin(Num.ReducerMin.combine(1, Num.divideUnsafe(0.55, radius)))
+	const gate = Math.asin(Num.ReducerMin.combine(1, Num.divideUnsafe(0.55, radius)))
 	const corner = (index: number): readonly [number, number] => {
 		const angle = Num.multiply(
-			Num.multiply(Num.divideUnsafe(Num.remainder(index, WALL_CORNERS), WALL_CORNERS), PI),
+			Num.multiply(Num.divideUnsafe(Num.remainder(index, WALL_CORNERS), WALL_CORNERS), Math.PI),
 			2,
 		)
-		return [Num.multiply(cos(angle), radius), Num.multiply(sin(angle), radius)]
+		return [Num.multiply(Math.cos(angle), radius), Num.multiply(Math.sin(angle), radius)]
 	}
 	/** A stretch stands unless a way out of the town passes through it, or either of its ends
 	 * (where a tower may stand) or its middle is blocked. */
 	const stands = (index: number): boolean => {
-		const middle = Num.multiply(Num.multiply(Num.divideUnsafe(Num.sum(index, 0.5), WALL_CORNERS), PI), 2)
+		const middle = Num.multiply(
+			Num.multiply(Num.divideUnsafe(Num.sum(index, 0.5), WALL_CORNERS), Math.PI),
+			2,
+		)
 		const ends = [
 			corner(index),
 			corner(Num.increment(index)),
-			[Num.multiply(cos(middle), radius), Num.multiply(sin(middle), radius)] as const,
+			[Num.multiply(Math.cos(middle), radius), Num.multiply(Math.sin(middle), radius)] as const,
 		]
 		if (Arr.some(ends, blocked)) return false
 		return !Arr.some(
 			corridors,
 			(corridor) =>
-				abs(atan2(sin(Num.subtract(middle, corridor)), cos(Num.subtract(middle, corridor)))) < gate,
+				Math.abs(
+					Math.atan2(
+						Math.sin(Num.subtract(middle, corridor)),
+						Math.cos(Num.subtract(middle, corridor)),
+					),
+				) < gate,
 		)
 	}
 	const stretches = Arr.filter(Arr.range(0, Num.decrement(WALL_CORNERS)), stands)
@@ -518,7 +528,7 @@ export const townWall = (
 		const [from, to] = [corner(index), corner(Num.increment(index))]
 		return part(
 			new THREE.BoxGeometry(
-				Num.sum(hypot(Num.subtract(to[0], from[0]), Num.subtract(to[1], from[1])), width),
+				Num.sum(Math.hypot(Num.subtract(to[0], from[0]), Num.subtract(to[1], from[1])), width),
 				height,
 				depth,
 			),
@@ -529,7 +539,7 @@ export const townWall = (
 					y,
 					Num.divideUnsafe(Num.sum(from[1], to[1]), 2),
 				],
-				turn: -atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0])),
+				turn: -Math.atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0])),
 			},
 		)
 	}

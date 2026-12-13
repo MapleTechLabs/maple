@@ -1,4 +1,3 @@
-import { imul } from "@maple/math"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option, Schema, Stream, Array as Arr, String as Str } from "effect"
 import { decodeRows } from "./protocol"
@@ -50,7 +49,7 @@ describe("JSONEachRow framing", () => {
 					position = 0
 				const chunks: Uint8Array[] = []
 				while (position < bytes.length) {
-					state = (imul(state, 1664525) + 1013904223) >>> 0
+					state = (Math.imul(state, 1664525) + 1013904223) >>> 0
 					const size = (state % 137) + 1
 					chunks.push(bytes.subarray(position, position + size))
 					position += size

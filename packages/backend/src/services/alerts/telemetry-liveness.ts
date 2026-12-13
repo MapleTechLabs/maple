@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Effect, Option, Array as Arr } from "effect"
 import * as CH from "@maple/query-engine/ch"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -389,7 +388,7 @@ export const verdictForServiceTotals = (perService: ReadonlyArray<ServiceWindowP
 
 	const ratio = Num.divideUnsafe(observedEst, baselineEst)
 	const rawRatio = baselineRaw === 0 ? null : Num.divideUnsafe(observedRaw, baselineRaw)
-	const samplingDelta = rawRatio === null ? null : abs(Num.subtract(rawRatio, ratio))
+	const samplingDelta = rawRatio === null ? null : Math.abs(Num.subtract(rawRatio, ratio))
 
 	// Checked before the volume floor: a sampler turned down looks exactly like a
 	// traffic drop on raw counts, and the more specific diagnosis is the useful one.

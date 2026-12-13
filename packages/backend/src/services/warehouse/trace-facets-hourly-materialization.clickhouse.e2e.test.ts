@@ -6,7 +6,6 @@
 // to exactly what `trace_list_mv` holds, and migration 0034's backfill must
 // rebuild the same rollup from `trace_list_mv` alone.
 
-import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { migrations, renderStatementFull } from "@maple/domain/clickhouse"
 import * as CH from "@maple/query-engine/ch"
@@ -25,7 +24,7 @@ const ORG_ID = OrgId.make("org_trace_facets_e2e")
 
 // Anchored to now: `traces` carries a 30-day TTL enforced at insert.
 const HOUR_MS = 3_600_000
-const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 4 * HOUR_MS) / HOUR_MS) * HOUR_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 4 * HOUR_MS) / HOUR_MS) * HOUR_MS
 
 const chDateTime = (epochMs: number): string =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))

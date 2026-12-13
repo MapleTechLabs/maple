@@ -1,4 +1,3 @@
-import { PI, cos, floor, log10, sin } from "@maple/math"
 import { cooperage, flywheel, gatehouse, joinery, outfitter, sawmill } from "./machinery"
 import { framing, millwork, paving, sashes } from "./millwork"
 import { dim, fade, type InkPalette, type MachineKind } from "./appearance"
@@ -63,7 +62,7 @@ function machineActivity(throughput: number) {
 	if (!(throughput > 0)) return 0
 	return Num.ReducerMin.combine(
 		1,
-		Num.ReducerMax.combine(0.08, Num.divideUnsafe(Num.increment(log10(throughput)), 4)),
+		Num.ReducerMax.combine(0.08, Num.divideUnsafe(Num.increment(Math.log10(throughput)), 4)),
 	)
 }
 
@@ -72,7 +71,7 @@ export function machineStoreys(node: Pick<Node3D, "throughput">, view: SpatialVi
 	if (view === "cascade") return 2
 	return Num.ReducerMin.combine(
 		4,
-		Num.sum(1, floor(Num.multiply(log10(Num.ReducerMax.combine(1, node.throughput)), 0.9))),
+		Num.sum(1, Math.floor(Num.multiply(Math.log10(Num.ReducerMax.combine(1, node.throughput)), 0.9))),
 	)
 }
 
@@ -86,7 +85,7 @@ const range = (count: number) => Array.from({ length: Num.ReducerMax.combine(0, 
 
 /** Clapboard siding on the two visible walls of a 2×2-module body. */
 function clapboard(height: number) {
-	return Arr.flatMap(range(floor(Num.divideUnsafe(height, 0.16))), (i) => {
+	return Arr.flatMap(range(Math.floor(Num.divideUnsafe(height, 0.16))), (i) => {
 		const y = Num.multiply(Num.increment(i), 0.16)
 		return [
 			-HALF,
@@ -108,14 +107,14 @@ function clapboard(height: number) {
 /** A valve handwheel standing upright, facing the camera's front wall. */
 function wheel([x, y, z]: Vec3, radius: number) {
 	return Arr.flatMap(range(10), (i) => {
-		const a = Num.divideUnsafe(Num.multiply(i, PI), 5),
-			b = Num.divideUnsafe(Num.multiply(Num.increment(i), PI), 5)
+		const a = Num.divideUnsafe(Num.multiply(i, Math.PI), 5),
+			b = Num.divideUnsafe(Num.multiply(Num.increment(i), Math.PI), 5)
 		return [
-			Num.sum(x, Num.multiply(radius, cos(a))),
-			Num.sum(y, Num.multiply(radius, sin(a))),
+			Num.sum(x, Num.multiply(radius, Math.cos(a))),
+			Num.sum(y, Num.multiply(radius, Math.sin(a))),
 			z,
-			Num.sum(x, Num.multiply(radius, cos(b))),
-			Num.sum(y, Num.multiply(radius, sin(b))),
+			Num.sum(x, Num.multiply(radius, Math.cos(b))),
+			Num.sum(y, Num.multiply(radius, Math.sin(b))),
 			z,
 		]
 	})
@@ -139,7 +138,7 @@ function windowLight(center: Vec3, normal: "x" | "z", color: string) {
 		}),
 	)
 	light.position.set(...center)
-	if (normal === "x") light.rotation.y = Num.divideUnsafe(PI, 2)
+	if (normal === "x") light.rotation.y = Num.divideUnsafe(Math.PI, 2)
 	light.translateZ(0.055)
 	light.raycast = () => {}
 	return light
@@ -273,7 +272,7 @@ function storageTank(scope: Scope, { height, finish }: { height: number; finish:
 				: hoops
 	const bands = [0.16, ...vatHoopHeights, Num.subtract(height, 0.06)]
 	return group({}, [
-		group({ rotation: [0, Num.divideUnsafe(PI, 8), 0] }, [
+		group({ rotation: [0, Num.divideUnsafe(Math.PI, 8), 0] }, [
 			inkSolid({
 				geometry: body,
 				position: [0, Num.divideUnsafe(height, 2), 0],
@@ -453,7 +452,7 @@ function badgeMount(kind: MachineKind, height: number): { position: Vec3; rotati
 		case "tank":
 			return {
 				position: [0, Num.sum(height, 0.301), 0],
-				rotation: [Num.divideUnsafe(-PI, 2), 0, 0],
+				rotation: [Num.divideUnsafe(-Math.PI, 2), 0, 0],
 				scale: 0.6,
 			}
 		case "loader":
@@ -497,7 +496,7 @@ function blobShadow({ height, palette, dimmed }: { height: number; palette: InkP
 	]
 	// Shape y becomes world -z once the shape is laid flat.
 	const footprint = new THREE.Shape(Arr.map(outline, ([x, z]) => new THREE.Vector2(x, -z)))
-	const geometry = new THREE.ShapeGeometry(footprint).rotateX(Num.divideUnsafe(-PI, 2))
+	const geometry = new THREE.ShapeGeometry(footprint).rotateX(Num.divideUnsafe(-Math.PI, 2))
 	const material = new THREE.MeshBasicMaterial({
 		color: palette.night ? "#000000" : palette.ink,
 		transparent: true,

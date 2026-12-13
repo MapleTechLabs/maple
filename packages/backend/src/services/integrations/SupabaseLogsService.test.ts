@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { nth } from "@maple/backend/testing/nth"
 import {
@@ -429,7 +428,7 @@ describe("SupabaseLogsService", () => {
 		const world = makeWorld()
 		// Three rows per millisecond, so the first chunk edge (row 250) splits a millisecond.
 		world.supabase.state.logs = Array.from({ length: 600 }, (_, i) =>
-			row(`r-${Str.padStart(4, "0")(String(i))}`, ENABLED_FROM + floor(i / 3)),
+			row(`r-${Str.padStart(4, "0")(String(i))}`, ENABLED_FROM + Math.floor(i / 3)),
 		)
 		world.ingest.failRequest = 2
 		return run(

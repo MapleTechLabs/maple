@@ -8,7 +8,6 @@
 // volume guards. Throughput is deliberately stricter: only a near-total loss
 // of a historically continuous traffic stream is service-health evidence.
 
-import { abs, floor as mathFloor, sqrt } from "@maple/math"
 import type { AnomalyIncidentSeverity, AnomalySensitivity, AnomalySignalType } from "@maple/domain/http"
 import { Number as Num, Array as Arr, DateTime, String as Str } from "effect"
 
@@ -56,7 +55,7 @@ const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 export function median(values: readonly number[]): number {
 	const sorted = [...values].sort((a, b) => Num.subtract(a, b))
-	const mid = mathFloor(Num.divideUnsafe(sorted.length, 2))
+	const mid = Math.floor(Num.divideUnsafe(sorted.length, 2))
 	const upper = sorted[mid]
 	if (upper === undefined) return 0
 	const lower = sorted[Num.decrement(mid)]
@@ -67,7 +66,7 @@ export function median(values: readonly number[]): number {
 
 export function mad(values: readonly number[], m: number): number {
 	if (values.length === 0) return 0
-	return median(Arr.map(values, (v) => abs(Num.subtract(v, m))))
+	return median(Arr.map(values, (v) => Math.abs(Num.subtract(v, m))))
 }
 
 /**
@@ -193,7 +192,7 @@ export function windowBaseline<T, S>(
 	nowMs: number,
 	blend: (earlier: T, later: T, f: number) => S,
 ): BaselineWindows<S> {
-	const hourStart = Num.multiply(mathFloor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+	const hourStart = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
 	const f = Num.divideUnsafe(Num.subtract(nowMs, hourStart), HOUR_MS)
 	const all: S[] = []
 	const sameTime: S[] = []
@@ -694,8 +693,8 @@ const HALF_HOUR_MS = Num.multiply(Num.multiply(30, 60), 1000)
  */
 const observedHalfHours = (firstHourMs: number | undefined, nowMs: number): number => {
 	if (firstHourMs === undefined) return HALF_HOURS_PER_WEEK
-	const baselineEndMs = Num.multiply(mathFloor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
-	const observed = mathFloor(Num.divideUnsafe(Num.subtract(baselineEndMs, firstHourMs), HALF_HOUR_MS))
+	const baselineEndMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+	const observed = Math.floor(Num.divideUnsafe(Num.subtract(baselineEndMs, firstHourMs), HALF_HOUR_MS))
 	return Num.ReducerMin.combine(
 		HALF_HOURS_PER_WEEK,
 		Num.ReducerMax.combine(Num.divideUnsafe(SPIKE_MIN_ISSUE_AGE_MS, HALF_HOUR_MS), observed),
@@ -731,7 +730,7 @@ export function evaluateErrorSpike(
 		observedHalfHours(baseline.firstHourMs, config.nowMs),
 	)
 	const threshold = Num.ReducerMax.combineAll([
-		Num.sum(lambda, Num.ReducerMax.combine(Num.multiply(3, sqrt(lambda)), ERROR_SPIKE_MIN_COUNT)),
+		Num.sum(lambda, Num.ReducerMax.combine(Num.multiply(3, Math.sqrt(lambda)), ERROR_SPIKE_MIN_COUNT)),
 		Num.multiply(lambda, ratioGuard),
 		ERROR_SPIKE_MIN_COUNT,
 	])
@@ -746,7 +745,7 @@ export function evaluateErrorSpike(
 		status: breached ? "breached" : "healthy",
 		value: count,
 		baselineMedian: lambda,
-		baselineSigma: sqrt(Num.ReducerMax.combine(lambda, 1)),
+		baselineSigma: Math.sqrt(Num.ReducerMax.combine(lambda, 1)),
 		threshold,
 		sampleCount: Num.round(count, 0),
 		severity: count >= Num.multiply(threshold, 3) ? "critical" : "warning",
@@ -770,7 +769,7 @@ export function healthyErrorSpikeRecovery(
 	const threshold = Num.ReducerMax.combineAll([
 		Num.sum(
 			baselineMedian,
-			Num.ReducerMax.combine(Num.multiply(3, sqrt(baselineMedian)), ERROR_SPIKE_MIN_COUNT),
+			Num.ReducerMax.combine(Num.multiply(3, Math.sqrt(baselineMedian)), ERROR_SPIKE_MIN_COUNT),
 		),
 		Num.multiply(baselineMedian, ratioGuard),
 		ERROR_SPIKE_MIN_COUNT,
@@ -785,7 +784,7 @@ export function healthyErrorSpikeRecovery(
 		status: "healthy",
 		value: observation.count,
 		baselineMedian,
-		baselineSigma: sqrt(Num.ReducerMax.combine(baselineMedian, 1)),
+		baselineSigma: Math.sqrt(Num.ReducerMax.combine(baselineMedian, 1)),
 		threshold,
 		sampleCount: Num.round(observation.count, 0),
 		severity: "warning",

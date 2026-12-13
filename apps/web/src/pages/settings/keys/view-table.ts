@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Keys tab's tables: API and MCP keys, and the keys phones minted for their widgets. */
-import { floor } from "@maple/math"
 import type { V2ApiKey } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"
@@ -71,7 +70,7 @@ const RowMenu = (h: H, key: V2ApiKey, entries: ReadonlyArray<MenuEntry<Msg>>) =>
 
 /** "In 3 days" / "Today": the urgency; the date sits under it. */
 const expiresInLabel = (expiresAt: number, now: number): string => {
-	const days = floor(Num.divideUnsafe(Num.subtract(expiresAt, now), 86_400_000))
+	const days = Math.floor(Num.divideUnsafe(Num.subtract(expiresAt, now), 86_400_000))
 	if (days < 1) return "Today"
 	return days === 1 ? "In 1 day" : `In ${days} days`
 }

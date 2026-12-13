@@ -1,4 +1,3 @@
-import { PI, SQRT2, abs, tan } from "@maple/math"
 import { encodeJson } from "@maple/views/data/request-key"
 import { Number as Num, Array as Arr, String as Str, Option, Order } from "effect"
 import { connectedIds, type SpatialView } from "./spatial-layout"
@@ -35,7 +34,7 @@ export interface Size {
 const vector = (p: Vec3) => new THREE.Vector3(...p)
 
 /** 2:1 isometric, the pixel-art convention: 45° azimuth, about 30° elevation. */
-const ISOMETRIC = new THREE.Vector3(1, Num.multiply(SQRT2, tan(Num.divideUnsafe(PI, 6))), 1)
+const ISOMETRIC = new THREE.Vector3(1, Num.multiply(Math.SQRT2, Math.tan(Num.divideUnsafe(Math.PI, 6))), 1)
 	.normalize()
 	.multiplyScalar(400)
 
@@ -373,9 +372,9 @@ const projectLabels = ({
 			Arr.some(
 				occupied,
 				(other) =>
-					abs(Num.subtract(other.x, x)) <
+					Math.abs(Num.subtract(other.x, x)) <
 						Num.sum(Num.divideUnsafe(Num.sum(other.width, width), 2), 6) &&
-					abs(Num.subtract(other.y, Num.sum(y, Num.divideUnsafe(height, 2)))) <
+					Math.abs(Num.subtract(other.y, Num.sum(y, Num.divideUnsafe(height, 2)))) <
 						Num.sum(Num.divideUnsafe(Num.sum(other.height, height), 2), 4),
 			)
 		element.style.cssText = `transform:translate3d(${x}px,${y}px,0) translateX(-50%);visibility:${hidden ? "hidden" : "visible"};opacity:${element.style.opacity};background-color:${element.style.backgroundColor};color:${element.style.color}`

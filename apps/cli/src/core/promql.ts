@@ -1,7 +1,6 @@
 // PromQL in the CLI, shared by both backends: the query is parsed here first, so a syntax error
 // points at its position without a round trip, and every answer takes `query_promql`'s output shape.
 
-import { abs, ceil, floor } from "@maple/math"
 import { Number as Num, Array as Arr, Effect, Option, Order, Result, String as Str } from "effect"
 import {
 	type Expr,
@@ -108,8 +107,8 @@ const DURATION_PART = /(\d+)(ms|s|m|h|d|w|y)/g
 const secondsToMs = (seconds: number): number => {
 	const exact = Num.multiply(seconds, 1000)
 	const ms = Num.round(exact, 0)
-	return abs(Num.subtract(exact, ms)) <=
-		Num.multiply(Num.multiply(8, Number.EPSILON), Num.ReducerMax.combine(1, abs(exact)))
+	return Math.abs(Num.subtract(exact, ms)) <=
+		Num.multiply(Num.multiply(8, Number.EPSILON), Num.ReducerMax.combine(1, Math.abs(exact)))
 		? ms
 		: Number.NaN
 }
@@ -139,7 +138,7 @@ const NICE_STEPS = [
 export const defaultStepSeconds = (rangeSeconds: number): number =>
 	Option.getOrElse(
 		Arr.findFirst(NICE_STEPS, (step) => Num.divideUnsafe(rangeSeconds, step) <= 120),
-		() => ceil(Num.divideUnsafe(rangeSeconds, 120)),
+		() => Math.ceil(Num.divideUnsafe(rangeSeconds, 120)),
 	)
 
 export interface PromqlWindow extends QueryParams {
@@ -176,11 +175,11 @@ export const evaluationWindow = (p: {
 		)
 	}
 	const stepMs = Option.getOrElse(requested, () => Num.multiply(defaultStepSeconds(rangeSeconds), 1000))
-	if (floor(Num.divideUnsafe(Num.subtract(endMs, startMs), stepMs)) > MAX_POINTS_PER_SERIES) {
+	if (Math.floor(Num.divideUnsafe(Num.subtract(endMs, startMs), stepMs)) > MAX_POINTS_PER_SERIES) {
 		return Effect.fail(
 			new CliUsageError({
 				message: `--step ${Option.getOrElse(p.step, () => `${Num.divideUnsafe(stepMs, 1000)}s`)} gives more than ${MAX_POINTS_PER_SERIES} steps over this window`,
-				hint: `use at least --step ${ceil(Num.divideUnsafe(rangeSeconds, MAX_POINTS_PER_SERIES))}s, or a shorter window`,
+				hint: `use at least --step ${Math.ceil(Num.divideUnsafe(rangeSeconds, MAX_POINTS_PER_SERIES))}s, or a shorter window`,
 			}),
 		)
 	}

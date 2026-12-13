@@ -1,4 +1,3 @@
-import { abs, ceil, floor, sign } from "@maple/math"
 import { getSmoothStepPath, Position } from "@xyflow/system"
 import { Number as Num, Array as Arr } from "effect"
 import type { Rect, XY } from "../xyflow/geometry"
@@ -93,13 +92,13 @@ export const verticalLanes = () => {
 			0,
 			Num.subtract(Num.divideUnsafe(Num.subtract(to.x, from.x), 2), 28),
 		)
-		const slots = floor(Num.divideUnsafe(room, step))
+		const slots = Math.floor(Num.divideUnsafe(room, step))
 		for (let i = 0; i <= Num.multiply(2, slots); i = Num.increment(i)) {
 			const x = Num.sum(
 				center,
-				Num.multiply(ceil(Num.divideUnsafe(i, 2)), Num.remainder(i, 2) === 1 ? -step : step),
+				Num.multiply(Math.ceil(Num.divideUnsafe(i, 2)), Num.remainder(i, 2) === 1 ? -step : step),
 			)
-			const bucket = floor(Num.divideUnsafe(x, step))
+			const bucket = Math.floor(Num.divideUnsafe(x, step))
 			const runs = lanes.get(bucket) ?? []
 			if (Arr.some(runs, (run) => Num.sum(run.bottom, 5) > top && Num.subtract(run.top, 5) < bottom))
 				continue
@@ -127,7 +126,7 @@ const radius = (from: XY, to: XY) =>
 	Num.ReducerMin.combineAll([
 		16,
 		Num.divideUnsafe(Num.subtract(to.x, from.x), 2),
-		Num.divideUnsafe(abs(Num.subtract(to.y, from.y)), 2),
+		Num.divideUnsafe(Math.abs(Num.subtract(to.y, from.y)), 2),
 	])
 
 /** Reserve the two runs and the upright, including the corner arcs. */
@@ -150,7 +149,7 @@ export const markBend = ({ from, to, middle: mid }: Bend, mark: (rect: Rect) => 
 			x: Num.subtract(Num.subtract(mid, r), 3),
 			y: Num.subtract(Num.ReducerMin.combine(from.y, to.y), 3),
 			width: Num.sum(Num.multiply(2, r), 6),
-			height: Num.sum(abs(Num.subtract(to.y, from.y)), 6),
+			height: Num.sum(Math.abs(Num.subtract(to.y, from.y)), 6),
 		})
 }
 
@@ -191,7 +190,7 @@ export const edgeGeometry = (
 		const middle = lane(from, to)
 		const r = radius(from, to)
 		if (r > 0) {
-			const step = Num.multiply(sign(Num.subtract(to.y, from.y)), r)
+			const step = Num.multiply(Num.sign(Num.subtract(to.y, from.y)), r)
 			path += ` H${Num.subtract(middle, r)} Q${middle},${from.y} ${middle},${Num.sum(from.y, step)}`
 			path += ` V${Num.subtract(to.y, step)} Q${middle},${to.y} ${Num.sum(middle, r)},${to.y}`
 		}

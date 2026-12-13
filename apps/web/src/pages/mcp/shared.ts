@@ -1,5 +1,4 @@
 /** What every MCP hub page shares, framework free: its links, its window words and the wider preset. */
-import { floor } from "@maple/math"
 import {
 	KNOWN_MCP_CLIENTS,
 	KNOWN_MCP_RPC_CLIENTS,
@@ -261,8 +260,8 @@ export const shownPreset = (search: Search): string | undefined =>
 
 /** A bucket width as `1d`, `6h`, `1h 45m` or `15m`: chart buckets are whole minutes, not always whole hours. */
 export const bucketLabel = (seconds: number): string => {
-	const days = floor(Num.divideUnsafe(seconds, 86_400))
-	const hours = floor(Num.divideUnsafe(Num.remainder(seconds, 86_400), 3_600))
+	const days = Math.floor(Num.divideUnsafe(seconds, 86_400))
+	const hours = Math.floor(Num.divideUnsafe(Num.remainder(seconds, 86_400), 3_600))
 	const minutes = Num.round(Num.divideUnsafe(Num.remainder(seconds, 3_600), 60), 0)
 	const parts = [days > 0 ? `${days}d` : "", hours > 0 ? `${hours}h` : "", minutes > 0 ? `${minutes}m` : ""]
 	return (

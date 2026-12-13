@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { floor } from "@maple/math"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 
 // Reads over tables that hold one row per whole day: a window is floored to the midnight-UTC
@@ -8,7 +7,7 @@ import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 const DAY_MS = 86_400_000
 
 const floorDay = (value: string): number =>
-	Num.multiply(floor(Num.divideUnsafe(parseWarehouseDateTime(value), DAY_MS)), DAY_MS)
+	Num.multiply(Math.floor(Num.divideUnsafe(parseWarehouseDateTime(value), DAY_MS)), DAY_MS)
 
 /**
  * The days a window covers, capped at `completeThrough` so a partial day never counts, and the

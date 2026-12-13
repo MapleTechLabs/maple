@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { McpToolRegistrar } from "./types"
 import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
@@ -51,7 +50,7 @@ export function registerListAlertSilencesTool(server: McpToolRegistrar) {
 				second.length,
 				Num.ReducerMax.combine(
 					Num.subtract(params.limit, first.length),
-					floor(Num.divideUnsafe(params.limit, 2)),
+					Math.floor(Num.divideUnsafe(params.limit, 2)),
 				),
 			)
 			const shown = [

@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Virtualizer } from "@tanstack/virtual-core"
 import { Number as Num, type Stream, Array as Arr, Option } from "effect"
 import {
@@ -65,7 +64,7 @@ const scrollToSelected = (
 					Num.subtract(scroller.scrollHeight, scroller.clientHeight),
 				),
 			)
-			if (abs(Num.subtract(viewTop, target)) <= 1) {
+			if (Math.abs(Num.subtract(viewTop, target)) <= 1) {
 				if (row !== undefined) return onLatch()
 			} else {
 				scroller.scrollTop = target

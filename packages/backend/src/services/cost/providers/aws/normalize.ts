@@ -3,7 +3,6 @@
  * shapes below are the parts of a `GetCostAndUsage` answer a pull reads; like the SDK's, their
  * optional fields may hold undefined.
  */
-import { abs } from "@maple/math"
 import {
 	DateTime,
 	Array as Arr,
@@ -123,7 +122,7 @@ export const parseGroups = (
 
 // Amortized cost counts too: a commitment's day can bill nothing and still cost something.
 const magnitude = (group: CostGroup) =>
-	Num.ReducerMax.combine(abs(group.billedCost), abs(group.effectiveCost))
+	Num.ReducerMax.combine(Math.abs(group.billedCost), Math.abs(group.effectiveCost))
 
 /** A region is worth its own usage-type pull at this share of the window's cost... */
 const DETAIL_MIN_SHARE = 0.001
@@ -174,7 +173,7 @@ export const detailedRegions = (groups: ReadonlyArray<CostGroup>, days: number):
  * charge does not, however large the cell.
  */
 const reconcileTolerance = (cost: number) =>
-	Num.ReducerMin.combine(0.01, Num.ReducerMax.combine(0.0001, Num.multiply(abs(cost), 0.000001)))
+	Num.ReducerMin.combine(0.01, Num.ReducerMax.combine(0.0001, Num.multiply(Math.abs(cost), 0.000001)))
 
 /**
  * Whether a region's pull by usage type holds the same money, for every day and service, as its
@@ -202,7 +201,7 @@ export const usageReconciles = (
 		)
 	const expected = sums(ofRegion)
 	const actual = sums(usage)
-	const close = (a: number, b: number) => abs(Num.subtract(a, b)) <= reconcileTolerance(b)
+	const close = (a: number, b: number) => Math.abs(Num.subtract(a, b)) <= reconcileTolerance(b)
 	return Arr.every(Arr.dedupe(Arr.appendAll(Rec.keys(expected), Rec.keys(actual))), (key) => {
 		const [billed, effective] = expected[key] ?? [0, 0]
 		const [usageBilled, usageEffective] = actual[key] ?? [0, 0]

@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { PI, abs, atan2, cos, hypot, sin } from "@maple/math"
 import { prototypes, type Sketch, type Prototypes } from "./maple-scenery-sketch"
 import { placer } from "./maple-scenery"
 import { fade, type InkPalette } from "./appearance"
@@ -11,14 +10,14 @@ export const SEA = -0.98
 /** The width of the beach varies around the island. Water and sand use
  * this same contour so foam never swims away from the waterline. */
 export function shoreline(meadow: Meadow, i: number, offset = 0.72) {
-	const theta = Num.multiply(Num.multiply(Num.divideUnsafe(i, meadow.count), PI), 2)
+	const theta = Num.multiply(Num.multiply(Num.divideUnsafe(i, meadow.count), Math.PI), 2)
 	return meadow.point(
 		theta,
 		Num.multiply(
 			-offset,
 			Num.sum(
-				Num.sum(1, Num.multiply(0.19, sin(Num.multiply(11, theta)))),
-				Num.multiply(0.13, cos(Num.multiply(17, theta))),
+				Num.sum(1, Num.multiply(0.19, Math.sin(Num.multiply(11, theta)))),
+				Num.multiply(0.13, Math.cos(Num.multiply(17, theta))),
 			),
 		),
 	)
@@ -47,7 +46,7 @@ export function drawCoast(sketch: Sketch, stock: Prototypes, meadow: Meadow, pal
 		// Basalt outcrops and small chips break up long strips of sand.
 		if (Num.remainder(i, 7) === 1) {
 			for (let j = 0; j < 4; j = Num.increment(j)) {
-				const size = Num.sum(0.48, Num.multiply(0.35, cos(Num.sum(i, Num.multiply(j, 3)))))
+				const size = Num.sum(0.48, Num.multiply(0.35, Math.cos(Num.sum(i, Num.multiply(j, 3)))))
 				const [x, z] = shoreline(
 					meadow,
 					Num.sum(i, Num.multiply(0.16, j)),
@@ -74,7 +73,7 @@ export function drawCoast(sketch: Sketch, stock: Prototypes, meadow: Meadow, pal
 	}
 }
 
-export const anchorage = (meadow: Meadow) => meadow.point(Num.multiply(PI, 0.428), -4.7)
+export const anchorage = (meadow: Meadow) => meadow.point(Num.multiply(Math.PI, 0.428), -4.7)
 
 /** One small sloop moored outside the near shore, sails and pennant cut
  * from the same sketch as its clinker hull. */
@@ -90,12 +89,12 @@ export function sloop(scope: Scope, meadow: Meadow, palette: InkPalette, running
 		part(kit.box, [-0.42, 0.259, 0], [0.57, 0.087, 0.44], palette.trunk)
 		part(kit.box, [-0.42, 0.302, 0], [0.44, 0.032, 0.315], palette.kraft)
 		for (const x of [-0.61, -0.32, 0.25, 0.54]) {
-			const z = Num.subtract(0.421, Num.multiply(abs(x), 0.082))
+			const z = Num.subtract(0.421, Num.multiply(Math.abs(x), 0.082))
 			for (const ring of [true, false]) {
 				s.solid(kit.log, {
 					position: [x, 0.035, Num.sum(z, ring ? 0 : 0.016)],
 					scale: ring ? [0.065, 0.058, 0.065] : [0.042, 0.046, 0.042],
-					rotation: [Num.divideUnsafe(PI, 2), 0, 0],
+					rotation: [Num.divideUnsafe(Math.PI, 2), 0, 0],
 					color: ring ? palette.kraft : palette.ink,
 					outline: false,
 				})
@@ -143,8 +142,8 @@ export function sloop(scope: Scope, meadow: Meadow, palette: InkPalette, running
 	let clock = 0
 	scope.frames.push((delta) => {
 		if (running()) clock = Num.sum(clock, Num.ReducerMin.combine(delta, 0.05))
-		hull.rotation.z = Num.multiply(0.07, sin(Num.multiply(clock, 1.6)))
-		hull.position.y = Num.sum(Num.sum(SEA, 0.07), Num.multiply(sin(Num.multiply(clock, 2.7)), 0.065))
+		hull.rotation.z = Num.multiply(0.07, Math.sin(Num.multiply(clock, 1.6)))
+		hull.position.y = Num.sum(Num.sum(SEA, 0.07), Num.multiply(Math.sin(Num.multiply(clock, 2.7)), 0.065))
 	})
 	return hull
 }
@@ -173,9 +172,9 @@ export function spillway(
 			Num.sum(floor, 0.005),
 			Num.subtract(z, Num.multiply(nz, w)),
 		]
-	const theta = atan2(Num.subtract(z, meadow.cz), Num.subtract(x, meadow.cx))
-	const dx = cos(theta),
-		dz = sin(theta)
+	const theta = Math.atan2(Num.subtract(z, meadow.cz), Num.subtract(x, meadow.cx))
+	const dx = Math.cos(theta),
+		dz = Math.sin(theta)
 	const [rimX, rimZ] = meadow.point(theta)
 	let s = creek.length
 	for (const [reach, y, width] of [
@@ -194,7 +193,7 @@ export function spillway(
 			b = at(1)
 		const next = Num.sum(
 			s,
-			hypot(Num.subtract(a[0], left[0]), Num.subtract(a[1], left[1]), Num.subtract(a[2], left[2])),
+			Math.hypot(Num.subtract(a[0], left[0]), Num.subtract(a[1], left[1]), Num.subtract(a[2], left[2])),
 		)
 		stream([...left, ...right, ...a, ...a, ...right, ...b], s, next)
 		left = a

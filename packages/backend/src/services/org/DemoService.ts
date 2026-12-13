@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { DemoSeedError, DemoSeedResponse, type TenantContext } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Context, Effect, Layer, Random } from "effect"
 import { Env } from "@maple/backend/platform/Env"
@@ -44,7 +43,7 @@ export class DemoService extends Context.Service<DemoService, DemoServiceApi>()(
 						metricsSent: 0,
 					})
 				}
-				const safeHours = Num.ReducerMax.combine(1, Num.ReducerMin.combine(24, floor(hours)))
+				const safeHours = Num.ReducerMax.combine(1, Num.ReducerMin.combine(24, Math.floor(hours)))
 				const random = yield* Random.Random
 				const {
 					traceRows,

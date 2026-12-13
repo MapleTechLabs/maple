@@ -1,6 +1,5 @@
 // The project page's right rail: its slowest functions, the hosts it calls most, and its recent
 // build times.
-import { floor } from "@maple/math"
 import type { VercelDeploymentSummary, VercelInfraDependency, VercelInfraFunction } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import { buildDurationMs, isFailedBuild } from "./list-model"
@@ -53,7 +52,7 @@ export type BuildTimes = Readonly<{
 
 const median = (values: ReadonlyArray<number>): number | null => {
 	const sorted = Arr.sort(values, Order.Number)
-	const mid = floor(Num.divideUnsafe(sorted.length, 2))
+	const mid = Math.floor(Num.divideUnsafe(sorted.length, 2))
 	if (sorted.length === 0) return null
 	return Num.remainder(sorted.length, 2) === 1
 		? (sorted[mid] ?? null)

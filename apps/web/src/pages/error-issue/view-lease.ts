@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import * as Num from "effect/Number"
-import { PI } from "@maple/math"
 import type { ActorDocument } from "@maple/domain/http"
 import { formatCountdown, toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
@@ -18,7 +17,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 const DANGER_MS = 60_000
 const RING_SIZE = 36
 const RING_RADIUS = 14
-const RING_CIRCUMFERENCE = Num.multiply(Num.multiply(2, PI), RING_RADIUS)
+const RING_CIRCUMFERENCE = Num.multiply(Num.multiply(2, Math.PI), RING_RADIUS)
 const CENTER = String(Num.divideUnsafe(RING_SIZE, 2))
 
 const isoMs = (iso: string): number | null => {

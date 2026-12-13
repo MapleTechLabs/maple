@@ -4,7 +4,6 @@
 // Series colors come from `resolveSeriesColors`, so a host/pod/zone keeps its color across windows.
 
 // Framework-free: no `@/` imports.
-import { abs, ceil, floor } from "@maple/math"
 import { bucketDate } from "../charts/plot/bucket-axis"
 import {
 	EMPTY_VALUE,
@@ -36,7 +35,7 @@ export const chartBucketSecondsBetween = (startMs: number, endMs: number): numbe
 	const windowSeconds = Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 300)
 	return Num.ReducerMax.combine(
 		300,
-		Num.multiply(ceil(Num.divideUnsafe(Num.divideUnsafe(windowSeconds, 100), 300)), 300),
+		Num.multiply(Math.ceil(Num.divideUnsafe(Num.divideUnsafe(windowSeconds, 100), 300)), 300),
 	)
 }
 
@@ -61,11 +60,11 @@ export type ChartUnit =
 export function formatSeconds(seconds: number): string {
 	if (!Number.isFinite(seconds) || seconds <= 0) return EMPTY_VALUE
 	if (seconds < 60) return `${Num.round(seconds, 0)}s`
-	const m = floor(Num.divideUnsafe(seconds, 60))
+	const m = Math.floor(Num.divideUnsafe(seconds, 60))
 	if (m < 60) return `${m}m`
-	const h = floor(Num.divideUnsafe(m, 60))
+	const h = Math.floor(Num.divideUnsafe(m, 60))
 	if (h < 24) return `${h}h ${Num.remainder(m, 60)}m`
-	const d = floor(Num.divideUnsafe(h, 24))
+	const d = Math.floor(Num.divideUnsafe(h, 24))
 	return `${d}d ${Num.remainder(h, 24)}h`
 }
 
@@ -81,7 +80,7 @@ export function formatValueWithUnit(value: number, unit: ChartUnit): string {
 			return formatPercent(value)
 		case "cores":
 			// A sidecar idles at a fraction of a millicore, which three decimals round to zero.
-			return `${value.toLocaleString(undefined, abs(value) < 0.01 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 3 })} cores`
+			return `${value.toLocaleString(undefined, Math.abs(value) < 0.01 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 3 })} cores`
 		case "seconds":
 			return formatSeconds(value)
 		case "load":

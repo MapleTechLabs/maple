@@ -26,7 +26,6 @@
         "@maple/db": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
-        "@maple/math": "workspace:*",
         "@types/bun": "^1.4.5",
         "@types/node": "catalog:tooling",
         "alchemy": "catalog:alchemy",
@@ -55,7 +54,6 @@
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
         "@maple/ingest-rules": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/query-engine": "workspace:*",
         "@maple/query-engine-integrations": "workspace:*",
@@ -108,7 +106,6 @@
         "@maple/db": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/promql": "workspace:*",
         "@maple/query-engine": "workspace:*",
@@ -151,7 +148,6 @@
         "@maple/chat-platform": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",
@@ -175,7 +171,6 @@
         "@maple/domain": "workspace:*",
         "@maple/eventing-core": "workspace:*",
         "@maple/local-server": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/promql": "workspace:*",
         "@maple/query-engine": "workspace:*",
@@ -233,7 +228,6 @@
         "@maple-dev/browser": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/status-page": "workspace:*",
         "@maple/strings": "workspace:*",
@@ -270,7 +264,6 @@
         "@fontsource-variable/geist-mono": "^5.3.1",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/query-client": "workspace:*",
         "@maple/query-engine": "workspace:*",
         "@maple/ui": "workspace:*",
@@ -308,7 +301,6 @@
         "@maple/backend": "workspace:*",
         "@maple/chat-platform": "workspace:*",
         "@maple/infra": "workspace:*",
-        "@maple/math": "workspace:*",
         "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",
       },
@@ -328,7 +320,6 @@
         "@cloudflare/sandbox": "1.0.3",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/strings": "workspace:*",
         "effect": "catalog:effect",
       },
@@ -347,7 +338,6 @@
         "@effect/platform-bun": "catalog:effect",
         "@maple-dev/effect-sdk": "workspace:*",
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/prometheus-otlp": "workspace:*",
         "@maple/safe-fetch": "workspace:*",
         "@maple/strings": "workspace:*",
@@ -371,7 +361,6 @@
         "@maple/db": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/security-audit": "workspace:*",
         "@yielded/agent": "0.1.0-beta.193",
@@ -426,7 +415,6 @@
         "@maple/infra": "workspace:*",
         "@maple/ingest-rules": "workspace:*",
         "@maple/lockfiles": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/query-client": "workspace:*",
         "@maple/query-model": "workspace:*",
@@ -487,7 +475,6 @@
         "@effect/atom-react": "4.2.1",
         "@effect/platform-bun": "catalog:effect",
         "@maple-dev/effect-sdk": "workspace:*",
-        "@maple/math": "workspace:*",
         "effect": "catalog:effect",
         "react": "catalog:react",
         "react-dom": "catalog:react",
@@ -515,7 +502,6 @@
     "lib/alchemy-portless": {
       "name": "@maple/alchemy-portless",
       "dependencies": {
-        "@maple/math": "workspace:*",
         "@maple/strings": "workspace:*",
         "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",
@@ -529,7 +515,6 @@
     "lib/cache": {
       "name": "@maple/cache",
       "dependencies": {
-        "@maple/math": "workspace:*",
         "effect": "catalog:effect",
       },
       "devDependencies": {
@@ -544,7 +529,6 @@
       "version": "0.1.0",
       "devDependencies": {
         "@effect/vitest": "catalog:effect",
-        "@maple/math": "workspace:*",
         "@types/node": "catalog:tooling",
         "effect": "catalog:effect",
         "typescript": "catalog:tooling",
@@ -565,7 +549,6 @@
     "lib/lockfiles": {
       "name": "@maple/lockfiles",
       "dependencies": {
-        "@maple/math": "workspace:*",
         "@maple/strings": "workspace:*",
         "effect": "catalog:effect",
         "smol-toml": "^1.9.1",
@@ -580,18 +563,11 @@
         "vitest": "catalog:",
       },
     },
-    "lib/math": {
-      "name": "@maple/math",
-      "devDependencies": {
-        "typescript": "catalog:tooling",
-      },
-    },
     "lib/oracle": {
       "name": "@maple/oracle",
       "dependencies": {
         "@anomaly/tear": "0.3.1",
         "@effect/vitest": "catalog:effect",
-        "@maple/math": "workspace:*",
         "effect": "catalog:effect",
       },
       "devDependencies": {
@@ -630,7 +606,6 @@
       "dependencies": {
         "@lezer/common": "1.5.7",
         "@lezer/lr": "1.4.13",
-        "@maple/math": "workspace:*",
         "@prometheus-io/lezer-promql": "0.316.0",
         "effect": "catalog:effect",
         "re2js": "2.10.0",
@@ -659,7 +634,6 @@
     "lib/strings": {
       "name": "@maple/strings",
       "dependencies": {
-        "@maple/math": "workspace:*",
         "effect": "catalog:effect",
       },
       "devDependencies": {
@@ -689,7 +663,6 @@
         "@effect/ai-openrouter": "catalog:effect",
         "@maple/backend": "workspace:*",
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@yielded/agent": "0.1.0-beta.193",
         "effect": "catalog:effect",
       },
@@ -743,7 +716,6 @@
       "dependencies": {
         "@maple/domain": "workspace:*",
         "@maple/eventing-core": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "effect": "catalog:effect",
       },
@@ -763,7 +735,6 @@
         "@distilled.cloud/clerk": "1.0.0-rc.23",
         "@distilled.cloud/core": "1.0.0-rc.23",
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "effect": "catalog:effect",
       },
@@ -801,7 +772,6 @@
         "@maple/eventing-core": "workspace:*",
         "@maple/infra": "workspace:*",
         "@maple/lockfiles": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/prometheus-otlp": "workspace:*",
         "@maple/promql": "workspace:*",
@@ -877,7 +847,6 @@
       "name": "@maple/chat-platform",
       "dependencies": {
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/strings": "workspace:*",
         "effect": "catalog:effect",
@@ -911,7 +880,6 @@
       "dependencies": {
         "@maple-dev/effect-clickhouse-http": "workspace:*",
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/safe-fetch": "workspace:*",
         "@maple/strings": "workspace:*",
         "effect": "catalog:effect",
@@ -931,7 +899,6 @@
         "@electric-sql/pglite": "^0.6.2",
         "@maple-dev/effect-orm": "1.3.1",
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/security-audit": "workspace:*",
         "effect": "catalog:effect",
@@ -950,7 +917,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@maple-dev/effect-orm": "1.3.1",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/query-model": "workspace:*",
         "@maple/security-audit": "workspace:*",
@@ -987,7 +953,6 @@
     "packages/email": {
       "name": "@maple/email",
       "dependencies": {
-        "@maple/math": "workspace:*",
         "@maple/strings": "workspace:*",
         "effect": "catalog:effect",
       },
@@ -1038,7 +1003,6 @@
       "name": "@maple/ingest-rules",
       "dependencies": {
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/strings": "workspace:*",
         "effect": "catalog:effect",
         "re2js": "2.10.0",
@@ -1058,7 +1022,6 @@
         "@maple/domain": "workspace:*",
         "@maple/eventing-core": "workspace:*",
         "@maple/ingest-rules": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/query-engine": "workspace:*",
         "effect": "catalog:effect",
       },
@@ -1088,7 +1051,6 @@
       "name": "@maple/query-client",
       "dependencies": {
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/promql": "workspace:*",
         "@maple/query-model": "workspace:*",
@@ -1107,7 +1069,6 @@
         "@maple-dev/effect-orm": "1.3.1",
         "@maple/cache": "workspace:*",
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/promql": "workspace:*",
         "@maple/query-client": "workspace:*",
@@ -1127,7 +1088,6 @@
       "dependencies": {
         "@maple-dev/effect-orm": "1.3.1",
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/query-client": "workspace:*",
         "@maple/query-engine": "workspace:*",
         "effect": "catalog:effect",
@@ -1169,7 +1129,6 @@
       "name": "@maple/security-audit",
       "version": "0.0.0",
       "dependencies": {
-        "@maple/math": "workspace:*",
         "effect": "catalog:effect",
       },
       "devDependencies": {
@@ -1195,7 +1154,6 @@
       "name": "@maple/status-page",
       "dependencies": {
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/strings": "workspace:*",
         "@takumi-rs/helpers": "2.22.1",
@@ -1211,7 +1169,6 @@
       "name": "@maple/ui",
       "dependencies": {
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/query-client": "workspace:*",
         "@maple/strings": "workspace:*",
         "effect": "catalog:effect",
@@ -1234,7 +1191,6 @@
         "@floating-ui/dom": "1.8.0",
         "@maple/chat-platform": "workspace:*",
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/query-client": "workspace:*",
         "@maple/strings": "workspace:*",
         "@maple/ui": "workspace:*",
@@ -1269,7 +1225,6 @@
         "effect": "catalog:effect",
       },
       "devDependencies": {
-        "@maple/math": "workspace:*",
         "@maple/sourcemaps": "workspace:*",
         "@types/node": "catalog:tooling",
         "tsdown": "^0.23.8",
@@ -1286,7 +1241,6 @@
       "dependencies": {
         "@maple/alerting-core": "workspace:*",
         "@maple/domain": "workspace:*",
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/query-client": "workspace:*",
         "@maple/query-model": "workspace:*",
@@ -1304,7 +1258,6 @@
     "packages/widgets": {
       "name": "@maple/widgets",
       "dependencies": {
-        "@maple/math": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/query-model": "workspace:*",
         "effect": "catalog:effect",
@@ -1854,8 +1807,6 @@
     "@maple/local-ui": ["@maple/local-ui@workspace:apps/local-ui"],
 
     "@maple/lockfiles": ["@maple/lockfiles@workspace:lib/lockfiles"],
-
-    "@maple/math": ["@maple/math@workspace:lib/math"],
 
     "@maple/oracle": ["@maple/oracle@workspace:lib/oracle"],
 

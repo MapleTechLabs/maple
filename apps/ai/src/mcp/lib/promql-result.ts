@@ -1,5 +1,4 @@
 // Turns a PromQL evaluation into query_promql's output: steps, capped series, encoded values.
-import { abs, ceil } from "@maple/math"
 import { Number as Num, Array as Arr, Option, Order, String as Str, type Context, type Effect } from "effect"
 import type { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import type { PromqlSampleValue, PromqlSeries, QueryPromqlOutput } from "@maple/domain/mcp-outputs"
@@ -40,8 +39,8 @@ const DURATION_PART = /(\d+)(ms|s|m|h|d|w|y)/g
 const secondsToMs = (seconds: number): number => {
 	const exact = Num.multiply(seconds, 1000)
 	const ms = Num.round(exact, 0)
-	return abs(Num.subtract(exact, ms)) <=
-		Num.multiply(Num.multiply(8, Number.EPSILON), Num.ReducerMax.combine(1, abs(exact)))
+	return Math.abs(Num.subtract(exact, ms)) <=
+		Num.multiply(Num.multiply(8, Number.EPSILON), Num.ReducerMax.combine(1, Math.abs(exact)))
 		? ms
 		: Number.NaN
 }
@@ -71,7 +70,7 @@ const NICE_STEPS = [
 export const defaultStepSeconds = (rangeSeconds: number): number =>
 	Option.getOrElse(
 		Arr.findFirst(NICE_STEPS, (step) => Num.divideUnsafe(rangeSeconds, step) <= 120),
-		() => ceil(Num.divideUnsafe(rangeSeconds, 120)),
+		() => Math.ceil(Num.divideUnsafe(rangeSeconds, 120)),
 	)
 
 /** Prometheus' spelling of a non-finite sample, so the output survives JSON. */

@@ -7,7 +7,6 @@
  * linked, a session that recycles its connection mid-turn, a turn that fails, and the picture a
  * chart is relayed as.
  */
-import { floor } from "@maple/math"
 import { assert, describe, expect, it } from "@effect/vitest"
 import {
 	decodeChatEventPayload,
@@ -189,7 +188,7 @@ const sse = (events: ReadonlyArray<ChatEvent>): ReadableStream<Uint8Array> => {
 		)
 	const bytes = new TextEncoder().encode(payload)
 	// Cut mid-frame, so the decoder's buffer is exercised rather than assumed.
-	const cut = floor(bytes.length / 2)
+	const cut = Math.floor(bytes.length / 2)
 	return new ReadableStream<Uint8Array>({
 		start(controller) {
 			controller.enqueue(bytes.slice(0, cut))

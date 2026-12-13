@@ -5,7 +5,6 @@
  * Times in evidence sections are whole days relative to `atMs`
  * (`…DaysBeforeCancel`, negative after it), so the model never does date math.
  */
-import { trunc } from "@maple/math"
 import type { OrgId } from "@maple/domain/http"
 import { DAY_MS } from "./snapshot"
 import { Number as Num, String as Str } from "effect"
@@ -37,7 +36,7 @@ export const knownAtCancel = (atMs: number, ms: number): boolean => ms <= Num.su
  * 0 on either side, a day after is -1.
  */
 export const daysBeforeCancel = (atMs: number, ms: number): number => {
-	const days = trunc(Num.divideUnsafe(Num.subtract(atMs, ms), DAY_MS))
+	const days = Math.trunc(Num.divideUnsafe(Num.subtract(atMs, ms), DAY_MS))
 	// `Math.trunc` of a same-day negative gap is -0; report it as 0.
 	return days === 0 ? 0 : days
 }

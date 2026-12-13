@@ -1,7 +1,6 @@
 // A fake OpenAI for tests: the organization costs endpoint answered from a mutable world, with every
 // call recorded. Like the real API it answers a bucket for every day of the range, empty or not,
 // sums costs by the `group_by` fields, and pages buckets with an opaque cursor.
-import { ceil } from "@maple/math"
 import { Number as Num, DateTime, Layer, Array as Arr, Record as Rec, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
@@ -94,7 +93,7 @@ const costsAnswer = (world: FakeOpenAi, costs: ReadonlyArray<FakeCost>, params: 
 	const groupBy = params.getAll("group_by[]")
 	const size = Num.ReducerMin.combine(world.pageSize, Number(params.get("limit") ?? "7"))
 	const offset = Number(Str.replace("page_", "")(params.get("page") ?? "page_0"))
-	const days = Num.ReducerMax.combine(0, ceil(Num.divideUnsafe(Num.subtract(end, start), DAY_SECONDS)))
+	const days = Num.ReducerMax.combine(0, Math.ceil(Num.divideUnsafe(Num.subtract(end, start), DAY_SECONDS)))
 	const buckets = Arr.map(Arr.take(Arr.drop(Arr.range(0, Num.decrement(days)), offset), size), (index) => {
 		const startTime = Num.sum(start, Num.multiply(index, DAY_SECONDS))
 		return {

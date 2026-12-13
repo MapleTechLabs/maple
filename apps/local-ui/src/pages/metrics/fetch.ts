@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import * as CH from "@maple/query-engine/ch"
 import { MAX_SPARKLINES_POINTS, parseWarehouseDateTime } from "@maple/query-client"
 import type { TimeBounds } from "../../lib/time"
@@ -92,7 +91,7 @@ export const fetchSparklines = (
 		// no batch silently drops recent data at the SQL row cap.
 		const effectiveBucketSeconds = Num.ReducerMax.combine(
 			Num.ReducerMax.combine(1, bucketSeconds),
-			ceil(
+			Math.ceil(
 				Num.divideUnsafe(
 					Num.divideUnsafe(spanMs, 1000),
 					Num.ReducerMax.combine(1, Num.subtract(MAX_SPARKLINES_POINTS, 2)),
@@ -103,11 +102,11 @@ export const fetchSparklines = (
 		// Account for both partial edge buckets when sizing each batch against the SQL cap.
 		const maxBucketsPerMetric = Num.ReducerMax.combine(
 			1,
-			Num.sum(ceil(Num.divideUnsafe(spanMs, Num.multiply(effectiveBucketSeconds, 1000))), 2),
+			Num.sum(Math.ceil(Num.divideUnsafe(spanMs, Num.multiply(effectiveBucketSeconds, 1000))), 2),
 		)
 		const maxMetricsPerBatch = Num.ReducerMax.combine(
 			1,
-			floor(Num.divideUnsafe(MAX_SPARKLINES_POINTS, maxBucketsPerMetric)),
+			Math.floor(Num.divideUnsafe(MAX_SPARKLINES_POINTS, maxBucketsPerMetric)),
 		)
 		const batches = Arr.flatMap(groups, ([metricType, metricNames]) =>
 			isMetricType(metricType)

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { VcsQueueError, VcsSyncJob } from "@maple/domain/http"
 import { Number as Num, Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import {
@@ -63,7 +62,7 @@ export const QUEUE_BATCH_MAX_BYTES = Num.multiply(256, 1024)
 // seconds in [0, 86_400]. Out-of-range/fractional values cause the binding to
 // reject the send outright.
 export const clampQueueDelaySeconds = (seconds: number): number =>
-	Num.ReducerMin.combine(Num.ReducerMax.combine(0, floor(seconds)), QUEUE_MAX_DELAY_SECONDS)
+	Num.ReducerMin.combine(Num.ReducerMax.combine(0, Math.floor(seconds)), QUEUE_MAX_DELAY_SECONDS)
 
 // Serialized byte size of a message body (UTF-8) — the basis for Cloudflare's per-batch byte cap.
 const textEncoder = new TextEncoder()

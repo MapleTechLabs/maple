@@ -1,5 +1,4 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
-import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { mintOrgReadJwt } from "@maple/backend/services/auth/tinybird-jwt"
 import { DateTime, Context, Random, Array as Arr, Option, String as Str } from "effect"
@@ -190,7 +189,7 @@ const limitedToken = (namespaces: ReadonlyArray<string>, read: "compiled" | "cal
 				),
 			),
 		),
-		nowSeconds: floor(DateTime.nowUnsafe().epochMilliseconds / 1000),
+		nowSeconds: Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000),
 		ttlSeconds: 600,
 	})
 }

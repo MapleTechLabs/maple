@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	Clock,
@@ -303,7 +302,7 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 					key,
 					ES256_SIGN,
 					{ alg: "ES256", kid: config.keyId },
-					{ iss: config.teamId, iat: floor(Num.divideUnsafe(nowMs, 1000)) },
+					{ iss: config.teamId, iat: Math.floor(Num.divideUnsafe(nowMs, 1000)) },
 				).pipe(
 					Effect.mapError(
 						(error) =>
@@ -359,7 +358,9 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 					"apns-push-type": "alert",
 					"apns-priority": String(push.priority ?? 10),
 					// Alerts about the present are worthless an hour later.
-					"apns-expiration": String(Num.sum(floor(Num.divideUnsafe(currentTimeMs, 1000)), 3600)),
+					"apns-expiration": String(
+						Num.sum(Math.floor(Num.divideUnsafe(currentTimeMs, 1000)), 3600),
+					),
 					...(push.collapseId !== undefined
 						? { "apns-collapse-id": Str.slice(0, 64)(push.collapseId) }
 						: undefined),
@@ -385,7 +386,7 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 					...push.data,
 				}
 				const currentTimeMs = yield* Clock.currentTimeMillis
-				const nowSeconds = floor(Num.divideUnsafe(currentTimeMs, 1000))
+				const nowSeconds = Math.floor(Num.divideUnsafe(currentTimeMs, 1000))
 				const headers = {
 					authorization: `bearer ${token}`,
 					"apns-topic": push.bundleId,
@@ -476,7 +477,7 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 				}
 				const token = yield* currentToken
 				const currentTimeMs = yield* Clock.currentTimeMillis
-				const nowSeconds = floor(Num.divideUnsafe(currentTimeMs, 1000))
+				const nowSeconds = Math.floor(Num.divideUnsafe(currentTimeMs, 1000))
 				const body = {
 					aps: {
 						// Seconds, and Apple drops an update whose timestamp is not

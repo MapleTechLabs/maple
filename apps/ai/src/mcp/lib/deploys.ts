@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Array as Arr, Clock, DateTime, Effect, Option, Order, String as Str } from "effect"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -109,7 +108,7 @@ export const deployWindows = Effect.fn("McpTool.deployWindows")(function* (
 	if (Num.subtract(now, boundaryMs) < MIN_AFTER_MS) {
 		return yield* new McpNotReadyError({
 			message: `${service}'s newest deploy (${Str.slice(0, 7)(newest.commitSha)}) is under a minute old; its after window has nothing to compare yet.`,
-			retryAfterSeconds: ceil(
+			retryAfterSeconds: Math.ceil(
 				Num.divideUnsafe(Num.subtract(MIN_AFTER_MS, Num.subtract(now, boundaryMs)), 1000),
 			),
 		})

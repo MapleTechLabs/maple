@@ -6,7 +6,6 @@
  * many calls. `product.eval.ts` gives a model only the question and grades its answer on the same
  * facts. A scenario with no `golden` has no direct tool path yet; the eval still asks it.
  */
-import { ceil, floor } from "@maple/math"
 import { Number as Num, Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import { stringifyJson } from "../../mcp/lib/json"
 import type { EvalTask } from "../runner"
@@ -83,7 +82,7 @@ const tally = (values: ReadonlyArray<string>): ReadonlyMap<string, number> => {
 const median = (values: ReadonlyArray<number>): number => {
 	const sorted = Arr.sort(values, Order.Number)
 	const mid = Num.divideUnsafe(Num.decrement(sorted.length), 2)
-	return Num.divideUnsafe(Num.sum(sorted[floor(mid)] ?? 0, sorted[ceil(mid)] ?? 0), 2)
+	return Num.divideUnsafe(Num.sum(sorted[Math.floor(mid)] ?? 0, sorted[Math.ceil(mid)] ?? 0), 2)
 }
 
 export const productScenarios = (world: World): ReadonlyArray<Scenario> => {

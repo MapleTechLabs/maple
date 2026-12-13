@@ -1,6 +1,5 @@
 // Warehouse reads behind an SLO: the window's totals, the burn windows and the budget chart.
 // Shared by the SLO API and the burn-rate alert evaluator.
-import { ceil } from "@maple/math"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import {
 	budgetHistory,
@@ -108,7 +107,7 @@ export const readBudgetHistory = Effect.fn("SloReads.budgetHistory")(function* (
 			startTime: formatWarehouseDateTime(
 				Num.sum(
 					Num.subtract(
-						Num.multiply(ceil(Num.divideUnsafe(endMs, HOUR_MS)), HOUR_MS),
+						Num.multiply(Math.ceil(Num.divideUnsafe(endMs, HOUR_MS)), HOUR_MS),
 						Num.multiply(2, windowMs),
 					),
 					HOUR_MS,

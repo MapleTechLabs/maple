@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	ALERT_FLOW_NODE_KINDS,
 	AlertFlowGraph,
@@ -74,7 +73,7 @@ type Model = EditorState
 /** A node with no stored position and no layout yet sits on a plain grid. */
 const gridPosition = (index: number): AlertFlowPosition => ({
 	x: Num.multiply(Num.remainder(index, 3), 260),
-	y: Num.multiply(floor(Num.divideUnsafe(index, 3)), 170),
+	y: Num.multiply(Math.floor(Num.divideUnsafe(index, 3)), 170),
 })
 
 export const positionOf = (

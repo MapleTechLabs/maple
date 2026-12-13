@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	UsersActivitySeriesResponse,
 	UsersLifecycleResponse,
@@ -37,7 +36,7 @@ export const RETENTION_PERIODS = { day: 14, week: 12, month: 12 } as const satis
 
 // --- days and buckets, counted from 1970-01-01 ----------------------------------------------------
 
-const epochDayOf = (ms: number): number => floor(Num.divideUnsafe(ms, DAY_MS))
+const epochDayOf = (ms: number): number => Math.floor(Num.divideUnsafe(ms, DAY_MS))
 
 /** `YYYY-MM-DD`. */
 export const dayText = (epochDay: number): string =>

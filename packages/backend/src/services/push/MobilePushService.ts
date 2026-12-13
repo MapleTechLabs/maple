@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type {
 	AlertComparator,
 	AlertEventType,
@@ -308,7 +307,10 @@ const escalationRungsBelow = (openForMs: number): number => {
 	const last = Arr.lastNonEmpty(RENOTIFY_ESCALATION_MINUTES)
 	const rungs = Arr.filter(RENOTIFY_ESCALATION_MINUTES, (rung) => minutes >= rung).length
 	return minutes >= last
-		? Num.sum(rungs, floor(Num.divideUnsafe(Num.subtract(minutes, last), RENOTIFY_TAIL_INTERVAL_MINUTES)))
+		? Num.sum(
+				rungs,
+				Math.floor(Num.divideUnsafe(Num.subtract(minutes, last), RENOTIFY_TAIL_INTERVAL_MINUTES)),
+			)
 		: rungs
 }
 
@@ -347,10 +349,10 @@ const describeHoldForPush = (reason: AlertIncidentHoldReason): string => {
 const humanDuration = (ms: number): string => {
 	const minutes = Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(ms, 60_000), 0))
 	if (minutes < 60) return `${minutes}m`
-	const hours = floor(Num.divideUnsafe(minutes, 60))
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
 	const rest = Num.remainder(minutes, 60)
 	if (hours < 24) return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
-	const days = floor(Num.divideUnsafe(hours, 24))
+	const days = Math.floor(Num.divideUnsafe(hours, 24))
 	return `${days}d ${Num.remainder(hours, 24)}h`
 }
 
@@ -577,7 +579,7 @@ export const renderLiveActivityAttributes = (
 				? `${event.serviceNames[0]} +${Num.decrement(event.serviceNames.length)}`
 				: null),
 	signal_label: event.signalDisplay.label,
-	started_at: floor(Num.divideUnsafe(Num.subtract(nowMs, event.openForMs ?? 0), 1000)),
+	started_at: Math.floor(Num.divideUnsafe(Num.subtract(nowMs, event.openForMs ?? 0), 1000)),
 	// Which organization the incident belongs to, so a tap on the Lock Screen
 	// opens it in that org rather than in whichever one the app happens to be
 	// showing. Optional on the client (`IncidentActivityAttributes`): an
@@ -625,7 +627,7 @@ export const renderLiveActivityState = (
 		thresholdUpper: event.thresholdUpper,
 	}),
 	status: event.eventType === "resolve" ? "resolved" : "firing",
-	updated_at: floor(Num.divideUnsafe(nowMs, 1000)),
+	updated_at: Math.floor(Num.divideUnsafe(nowMs, 1000)),
 	series,
 	// The raw number, not the formatted string: the sparkline draws the
 	// threshold as a dashed rule in the same units as the series.

@@ -4,7 +4,6 @@
 // it: delta sums accumulated, histogram buckets cumulative per bound. A small reference buckets
 // those samples, and the query has to return the same bucket statistics, in bucketed and raw mode.
 
-import { abs, ceil, floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -47,7 +46,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** On the hour, six hours ago, so every row lands in one catalog hour and inside the TTL. */
-const BASE_MS = floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 6 * 3_600_000
+const BASE_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 6 * 3_600_000
 
 const ORG_A = "org_promql_a"
 const ORG_B = "org_promql_b"
@@ -68,7 +67,7 @@ const mapLiteral = (attributes: Readonly<Record<string, string>>): string =>
 	)})`
 
 const every = (fromMs: number, toMs: number, stepMs: number): ReadonlyArray<number> =>
-	Arr.makeBy(floor((toMs - fromMs) / stepMs) + 1, (i) => fromMs + i * stepMs)
+	Arr.makeBy(Math.floor((toMs - fromMs) / stepMs) + 1, (i) => fromMs + i * stepMs)
 
 interface SumSeries {
 	readonly org: string
@@ -241,7 +240,7 @@ const reference = (samples: ReadonlyArray<Sample>, req: Request): ReadonlyArray<
 		([t]) => t > req.startMs && t <= req.endMs,
 	)
 	const endOf = (t: number) =>
-		req.widthMs === 0 ? t : req.originMs + ceil((t - req.originMs) / req.widthMs) * req.widthMs
+		req.widthMs === 0 ? t : req.originMs + Math.ceil((t - req.originMs) / req.widthMs) * req.widthMs
 	const groups = Arr.groupBy(inRange, ([t]) => String(endOf(t)))
 	return Arr.map(Rec.toEntries(groups), ([end, group]) => {
 		const values = Arr.map(group, ([, v]) => v)
@@ -286,7 +285,7 @@ const accumulate = (
 	endMs: number,
 ): ReadonlyArray<Sample> => {
 	const inRange = Arr.filter(samples, ([t]) => BASE_MS + t > startMs && BASE_MS + t <= endMs)
-	const baseline = 2 * total(Arr.map(inRange, ([, v]) => abs(v)))
+	const baseline = 2 * total(Arr.map(inRange, ([, v]) => Math.abs(v)))
 	const totals = Arr.scan(
 		Arr.map(inRange, ([, v]) => v),
 		baseline,
@@ -600,7 +599,7 @@ describeWithChdb("PromQL selector source", () => {
 			t,
 			3 * k,
 		])
-		const half = floor(samples.length / 2)
+		const half = Math.floor(samples.length / 2)
 		const deployed = (version: string, part: ReadonlyArray<Sample>): SumSeries => ({
 			...counterA,
 			metric: "deploys",

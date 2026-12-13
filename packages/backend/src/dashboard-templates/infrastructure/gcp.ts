@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { GCP_METRIC_GROUPS, type GcpMetricGroup } from "@maple/domain/gcp-metrics"
 import type { DashboardVariable } from "@maple/domain/http"
 import {
@@ -436,7 +435,7 @@ function widget(tab: Tab, chart: Chart, index: number): WidgetDef {
 		},
 		layout: {
 			x: Num.multiply(Num.remainder(index, 2), 6),
-			y: Num.multiply(floor(Num.divideUnsafe(index, 2)), 6),
+			y: Num.multiply(Math.floor(Num.divideUnsafe(index, 2)), 6),
 			w: 6,
 			h: 6,
 		},

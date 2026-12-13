@@ -1,4 +1,3 @@
-import { PI as mathPI, abs, ceil, cos, floor as mathFloor, sin, sqrt } from "@maple/math"
 import { Number as Num, Array as Arr, Option } from "effect"
 import { hash } from "./maple-scenery-sketch"
 import type { District } from "./spatial-layout"
@@ -39,9 +38,12 @@ const WIND_DIRECTION = { x: 0.92, z: -0.39 }
 export const windAt = (t: number) => {
 	const gust = Num.ReducerMax.combine(
 		0,
-		Num.multiply(sin(Num.multiply(t, 0.21)), sin(Num.sum(Num.multiply(t, 0.083), 1.3))),
+		Num.multiply(Math.sin(Num.multiply(t, 0.21)), Math.sin(Num.sum(Num.multiply(t, 0.083), 1.3))),
 	)
-	return Num.sum(Num.sum(0.12, Num.multiply(0.05, sin(Num.multiply(t, 0.37)))), Num.multiply(0.28, gust))
+	return Num.sum(
+		Num.sum(0.12, Num.multiply(0.05, Math.sin(Num.multiply(t, 0.37)))),
+		Num.multiply(0.28, gust),
+	)
 }
 
 /** Where a leaf comes to rest: on a zone's grass, else the meadow floor. */
@@ -49,8 +51,8 @@ export const groundAt = (districts: ReadonlyArray<District>, floor: number, x: n
 	const zone = Arr.findFirst(
 		districts,
 		(d) =>
-			abs(Num.subtract(x, d.position[0])) <= Num.divideUnsafe(d.width, 2) &&
-			abs(Num.subtract(z, d.position[2])) <= Num.divideUnsafe(d.depth, 2),
+			Math.abs(Num.subtract(x, d.position[0])) <= Num.divideUnsafe(d.width, 2) &&
+			Math.abs(Num.subtract(z, d.position[2])) <= Num.divideUnsafe(d.depth, 2),
 	)
 	return Option.match(zone, {
 		onNone: () => Num.sum(floor, 0.012),
@@ -90,7 +92,7 @@ const landingOf = (
 		return groundAt(world.districts, world.floor, p.x, p.z)
 	}
 	const limit = Num.increment(
-		ceil(Num.divideUnsafe(Num.divideUnsafe(Num.subtract(top, world.floor), sink), SCAN)),
+		Math.ceil(Num.divideUnsafe(Num.divideUnsafe(Num.subtract(top, world.floor), sink), SCAN)),
 	)
 	const step = Option.getOrElse(
 		Arr.findFirst(
@@ -125,24 +127,24 @@ export const leafPose = (world: LeafWorld, index: number, t: number): LeafPose =
 	// A fixed cycle per leaf, long enough for the tallest fall plus rest and a pause.
 	const cycle = Num.sum(22, Num.multiply(hash(index, 9.1), 10))
 	const clock = Num.sum(t, Num.multiply(hash(index, 4.4), cycle))
-	const round = mathFloor(Num.divideUnsafe(clock, cycle))
+	const round = Math.floor(Num.divideUnsafe(clock, cycle))
 	const age = Num.subtract(clock, Num.multiply(round, cycle))
 	const pick = (salt: number) => hash(Num.sum(Num.multiply(index, 7.3), Num.multiply(round, 1.7)), salt)
 
-	const source = world.sources[mathFloor(Num.multiply(pick(1), world.sources.length))] ?? world.sources[0]
+	const source = world.sources[Math.floor(Num.multiply(pick(1), world.sources.length))] ?? world.sources[0]
 	if (source === undefined) return hidden
-	const angle = Num.multiply(Num.multiply(pick(2), mathPI), 2)
-	const reach = Num.multiply(sqrt(pick(3)), source.radius)
+	const angle = Num.multiply(Num.multiply(pick(2), Math.PI), 2)
+	const reach = Num.multiply(Math.sqrt(pick(3)), source.radius)
 	const start = {
-		x: Num.sum(source.x, Num.multiply(cos(angle), reach)),
+		x: Num.sum(source.x, Num.multiply(Math.cos(angle), reach)),
 		y: Num.multiply(source.top, Num.sum(0.7, Num.multiply(pick(4), 0.25))),
-		z: Num.sum(source.z, Num.multiply(sin(angle), reach)),
+		z: Num.sum(source.z, Num.multiply(Math.sin(angle), reach)),
 	}
 	// Flutter: a pendulum across the breeze, its own period, size and starting side.
 	const period = Num.sum(1.6, Num.multiply(pick(5), 1.4))
-	const omega = Num.divideUnsafe(Num.multiply(mathPI, 2), period)
+	const omega = Num.divideUnsafe(Num.multiply(Math.PI, 2), period)
 	const swing = Num.sum(0.16, Num.multiply(pick(6), 0.2))
-	const phase = Num.multiply(Num.multiply(pick(7), mathPI), 2)
+	const phase = Num.multiply(Num.multiply(pick(7), Math.PI), 2)
 	const sink = Num.sum(0.22, Num.multiply(pick(8), 0.12))
 	const tumbler = pick(9) < 0.2
 	// Bigger than the litter: a falling leaf is seen against the meadow from far above.
@@ -152,7 +154,7 @@ export const leafPose = (world: LeafWorld, index: number, t: number): LeafPose =
 	const across = { x: -WIND_DIRECTION.z, z: WIND_DIRECTION.x }
 
 	const at = (u: number, calm = 1) => {
-		const sway = Num.multiply(sin(Num.sum(Num.multiply(omega, u), phase)), swing)
+		const sway = Num.multiply(Math.sin(Num.sum(Num.multiply(omega, u), phase)), swing)
 		const drift = Num.multiply(wind, u)
 		return {
 			x: Num.sum(Num.sum(start.x, Num.multiply(WIND_DIRECTION.x, drift)), Num.multiply(across.x, sway)),
@@ -162,14 +164,14 @@ export const leafPose = (world: LeafWorld, index: number, t: number): LeafPose =
 				Num.subtract(start.y, Num.multiply(sink, u)),
 				Num.multiply(
 					Num.multiply(0.05, calm),
-					cos(Num.multiply(2, Num.sum(Num.multiply(omega, u), phase))),
+					Math.cos(Num.multiply(2, Num.sum(Num.multiply(omega, u), phase))),
 				),
 			),
 		}
 	}
 	const { fall, ground } = landingOf(world, index, round, start.y, sink, at)
 	const rest = Num.sum(4, Num.multiply(pick(11), 5))
-	const yaw = Num.multiply(Num.multiply(pick(12), mathPI), 2)
+	const yaw = Num.multiply(Num.multiply(pick(12), Math.PI), 2)
 
 	// Euler XYZ on a leaf drawn in its XY plane: rz spins it in its own plane (its heading once
 	// flat), ry rocks it into the swing, and rx lays it down (-PI/2 is flat).
@@ -178,8 +180,8 @@ export const leafPose = (world: LeafWorld, index: number, t: number): LeafPose =
 	const TUMBLE_RATE = 3.1
 	const landingTurn = Num.multiply(
 		Num.multiply(
-			Num.round(Num.divideUnsafe(Num.multiply(fall, TUMBLE_RATE), Num.multiply(mathPI, 2)), 0),
-			mathPI,
+			Num.round(Num.divideUnsafe(Num.multiply(fall, TUMBLE_RATE), Num.multiply(Math.PI, 2)), 0),
+			Math.PI,
 		),
 		2,
 	)
@@ -189,19 +191,22 @@ export const leafPose = (world: LeafWorld, index: number, t: number): LeafPose =
 		// Bob, rocking and pitch ease out over the last half second: it touches down flat, on the ground.
 		const calm = Num.ReducerMin.combine(1, Num.divideUnsafe(Num.subtract(fall, age), 0.5))
 		const p = at(age, calm)
-		const rock = Num.multiply(Num.multiply(cos(Num.sum(Num.multiply(omega, age), phase)), 0.75), calm)
+		const rock = Num.multiply(
+			Num.multiply(Math.cos(Num.sum(Num.multiply(omega, age), phase)), 0.75),
+			calm,
+		)
 		const grown = Num.ReducerMin.combine(1, Num.divideUnsafe(age, GROW))
 		return tumbler
 			? {
 					...p,
-					rx: Num.sum(Num.divideUnsafe(-mathPI, 2), tumble(age, calm)),
+					rx: Num.sum(Num.divideUnsafe(-Math.PI, 2), tumble(age, calm)),
 					ry: Num.multiply(rock, 0.5),
 					rz: spin(age),
 					scale: Num.multiply(size, grown),
 				}
 			: {
 					...p,
-					rx: Num.sum(Num.divideUnsafe(-mathPI, 2), Num.multiply(0.35, calm)),
+					rx: Num.sum(Num.divideUnsafe(-Math.PI, 2), Num.multiply(0.35, calm)),
 					ry: rock,
 					rz: spin(age),
 					scale: Num.multiply(size, grown),
@@ -212,7 +217,7 @@ export const leafPose = (world: LeafWorld, index: number, t: number): LeafPose =
 		x: settled.x,
 		y: ground,
 		z: settled.z,
-		rx: Num.divideUnsafe(-mathPI, 2),
+		rx: Num.divideUnsafe(-Math.PI, 2),
 		ry: 0,
 		rz: spin(fall),
 	}

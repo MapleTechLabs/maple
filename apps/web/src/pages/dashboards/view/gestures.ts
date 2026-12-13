@@ -4,7 +4,6 @@
  * Drag, resize and keyboard rearranging, and the single layout commit on drop, as pure steps over
  * the grid state (`lib/grid-engine` does the layout). See `docs/dashboard-grid.md`.
  */
-import { hypot } from "@maple/math"
 import { containerKeyOf, type DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"
 import {
 	cellAt,
@@ -217,7 +216,7 @@ export const move = (state: GridState, frame: GridFrame, pointer: PointerFrame):
 		Num.subtract(pointer.clientY, gesture.startY),
 		Num.subtract(gridOrigin.top, pointer.gridTop),
 	)
-	const travelled = hypot(
+	const travelled = Math.hypot(
 		Num.subtract(pointer.clientX, gesture.startX),
 		Num.subtract(pointer.clientY, gesture.startY),
 	)

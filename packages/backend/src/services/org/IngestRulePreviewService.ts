@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { IngestRuleValidationError, type TenantContext, type WarehouseQueryError } from "@maple/domain/http"
 import { ingestRuleProblems, type IngestRuleSpec } from "@maple/domain/ingest-rules"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
@@ -37,7 +36,7 @@ export const scanMinutes = (newestFirst: ReadonlyArray<number>): number => {
 	const busiest = Num.ReducerMax.combineAll([1, ...Arr.take(newestFirst, 2)])
 	return Num.ReducerMax.combine(
 		1,
-		floor(Num.divideUnsafe(Num.multiply(60, PREVIEW_MAX_SCAN_ROWS), busiest)),
+		Math.floor(Num.divideUnsafe(Num.multiply(60, PREVIEW_MAX_SCAN_ROWS), busiest)),
 	)
 }
 

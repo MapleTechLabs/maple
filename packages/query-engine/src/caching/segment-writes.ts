@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { ceil } from "@maple/math"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import { parseWarehouseDateTime } from "../datetime"
 import { alignDown } from "./ranges"
@@ -64,7 +63,7 @@ const pointsToCoveredBuckets = (
 	fluxBoundaryMs: number,
 ): ReadonlyArray<CachedBucket> => {
 	const pointsByStart = groupPoints(points, bucketMs)
-	const firstFullBucket = Num.multiply(ceil(Num.divideUnsafe(range.startMs, bucketMs)), bucketMs)
+	const firstFullBucket = Num.multiply(Math.ceil(Num.divideUnsafe(range.startMs, bucketMs)), bucketMs)
 	const buckets: CachedBucket[] = []
 	for (
 		let startMs = firstFullBucket;

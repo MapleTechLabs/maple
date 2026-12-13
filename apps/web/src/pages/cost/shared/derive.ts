@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import {
 	COST_FILTER_MAX_VALUE_LENGTH,
 	COST_FILTER_MAX_VALUES,
@@ -255,7 +254,7 @@ const moneyFormatOf = (currency: string): Intl.NumberFormat => {
 }
 
 /** Under half a cent either way is no amount: it reads and plots as zero, never as "-$0.00". */
-const isNegligible = (amount: number): boolean => abs(amount) < 0.005
+const isNegligible = (amount: number): boolean => Math.abs(amount) < 0.005
 
 /** An amount in the rows' billing currency, to the cent; a plain number when there is no currency. */
 export const formatMoney = (amount: number, currency: string): string =>

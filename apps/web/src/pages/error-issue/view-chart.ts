@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { ceil, floor } from "@maple/math"
 import type { IssueSeverity } from "@maple/domain/http"
 import { formatNumber } from "@maple/ui/lib/format"
 import { densifySpark, surgeRatio } from "../errors/model/kit/error-signal"
@@ -78,8 +77,8 @@ export const occurrencePointsOf = (
 	window: ChartWindow,
 ): ReadonlyArray<Point> => {
 	if (window.bucketMs <= 0 || window.endMs <= window.startMs) return points
-	const first = Num.multiply(floor(Num.divideUnsafe(window.startMs, window.bucketMs)), window.bucketMs)
-	const length = ceil(Num.divideUnsafe(Num.subtract(window.endMs, first), window.bucketMs))
+	const first = Num.multiply(Math.floor(Num.divideUnsafe(window.startMs, window.bucketMs)), window.bucketMs)
+	const length = Math.ceil(Num.divideUnsafe(Num.subtract(window.endMs, first), window.bucketMs))
 	if (length > MAX_FILLED_BUCKETS) return points
 	const counts = Arr.reduce(points, new Map<number, number>(), (sum, point) => {
 		const ms = toEpochMs(point.bucket)

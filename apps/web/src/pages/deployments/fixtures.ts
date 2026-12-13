@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Deployments page on fixture data, for its tests and lab entries: no API. */
-import { floor } from "@maple/math"
 import type { V2Deployment } from "@maple/domain/http/v2"
 import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -58,7 +57,7 @@ const fixtureData = ({ grants, list }: DeploymentsFixture) =>
 								? 24
 								: Num.sum(Num.sum(2800, Num.multiply(index, 940)), after ? 555 : 0)
 					const matched =
-						after && !stale ? (regression ? floor(Num.multiply(spans, 0.86)) : spans) : 0
+						after && !stale ? (regression ? Math.floor(Num.multiply(spans, 0.86)) : spans) : 0
 					return [
 						{
 							service,

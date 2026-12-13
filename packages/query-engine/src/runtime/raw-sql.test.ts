@@ -1,5 +1,4 @@
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
-import { ceil } from "@maple/math"
 import { assert, describe, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Option, Schema, String as Str, Array as Arr } from "effect"
 import {
@@ -386,7 +385,7 @@ describe("makeExecuteRawSql", () => {
 				executeRows(
 					Array.from({ length: 100 }, (_, value) => ({
 						value,
-						payload: Str.repeat(ceil(MAX_RAW_SQL_RESULT_BYTES / 100))("x"),
+						payload: Str.repeat(Math.ceil(MAX_RAW_SQL_RESULT_BYTES / 100))("x"),
 					})),
 				),
 			)

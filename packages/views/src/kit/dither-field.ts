@@ -1,4 +1,3 @@
-import { abs, ceil, sin, sqrt } from "@maple/math"
 import { tokenFallback } from "@maple/ui/lib/colors"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 // The onboarding backdrop: square pixels lit in the primary colour through an 8x8 ordered dither,
@@ -26,13 +25,13 @@ export const fieldAt = (x: number, y: number, seconds: number, reach: number): n
 	const dy = Num.multiply(Num.subtract(y, 1.02), 1.1)
 	const falloff = Num.subtract(
 		1,
-		Num.divideUnsafe(sqrt(Num.sum(Num.multiply(dx, dx), Num.multiply(dy, dy))), reach),
+		Num.divideUnsafe(Math.sqrt(Num.sum(Num.multiply(dx, dx), Num.multiply(dy, dy))), reach),
 	)
 	const waves = Num.sum(
 		Num.sum(
 			Num.multiply(
 				0.16,
-				sin(
+				Math.sin(
 					Num.subtract(
 						Num.sum(Num.multiply(x, 4.2), Num.multiply(y, 2.6)),
 						Num.multiply(seconds, 0.35),
@@ -41,7 +40,7 @@ export const fieldAt = (x: number, y: number, seconds: number, reach: number): n
 			),
 			Num.multiply(
 				0.1,
-				sin(
+				Math.sin(
 					Num.sum(
 						Num.subtract(Num.multiply(x, 7.5), Num.multiply(y, 5.2)),
 						Num.multiply(seconds, 0.27),
@@ -49,7 +48,10 @@ export const fieldAt = (x: number, y: number, seconds: number, reach: number): n
 				),
 			),
 		),
-		Num.multiply(0.07, sin(Num.subtract(Num.multiply(Num.sum(x, y), 11), Num.multiply(seconds, 0.5)))),
+		Num.multiply(
+			0.07,
+			Math.sin(Num.subtract(Num.multiply(Num.sum(x, y), 11), Num.multiply(seconds, 0.5))),
+		),
 	)
 	return Num.sum(falloff, waves)
 }
@@ -87,8 +89,8 @@ export const startDitherField = (canvas: HTMLCanvasElement): (() => void) => {
 	const resize = () => {
 		state.width = parent.clientWidth
 		state.height = parent.clientHeight
-		const columns = ceil(Num.divideUnsafe(state.width, CELL))
-		const rows = ceil(Num.divideUnsafe(state.height, CELL))
+		const columns = Math.ceil(Num.divideUnsafe(state.width, CELL))
+		const rows = Math.ceil(Num.divideUnsafe(state.height, CELL))
 		canvas.width = Num.multiply(columns, 2)
 		canvas.height = Num.multiply(rows, 2)
 		canvas.style.width = `${Num.multiply(columns, CELL)}px`
@@ -125,7 +127,7 @@ export const startDitherField = (canvas: HTMLCanvasElement): (() => void) => {
 		// A hidden canvas (the preview column on a phone) has nothing to draw until it is shown.
 		if (state.width === 0 || state.height === 0) return
 		const target = readReach(canvas)
-		const isSettled = abs(Num.subtract(target, state.reach)) < 0.002
+		const isSettled = Math.abs(Num.subtract(target, state.reach)) < 0.002
 		if (Num.subtract(now, state.last) >= FRAME_MS) {
 			// Time spent in a background tab is not counted, so the waves pick up where they left.
 			const elapsed =

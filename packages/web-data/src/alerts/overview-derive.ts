@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import { compareAlertThreshold } from "@maple/alerting-core/tiers"
 import { isSloBudgetIncident, sloNameFromRuleName } from "@maple/domain/slo"
@@ -249,11 +248,11 @@ export function ruleRibbon(
 		const end = incident.resolvedAt === null ? range.max : Date.parse(incident.resolvedAt)
 		const first = Num.ReducerMax.combine(
 			0,
-			Num.decrement(floor(Num.divideUnsafe(Num.subtract(start, range.min), width))),
+			Num.decrement(Math.floor(Num.divideUnsafe(Num.subtract(start, range.min), width))),
 		)
 		const last = Num.ReducerMin.combine(
 			Num.decrement(cells),
-			ceil(Num.divideUnsafe(Num.subtract(end, range.min), width)),
+			Math.ceil(Num.divideUnsafe(Num.subtract(end, range.min), width)),
 		)
 		for (let i = first; i <= last; i = Num.increment(i)) {
 			const cellStart = Num.sum(range.min, Num.multiply(i, width))

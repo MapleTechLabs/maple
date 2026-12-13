@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import * as THREE from "three"
 import { Number as Num, Context, Random, Array as Arr, Option } from "effect"
 import { aircraft } from "./aircraft"
@@ -245,7 +244,7 @@ export function flightDeck(
 			readout("points", bonus.age < 0.7 ? bonus.text : "")
 			points.style.transform = `translate3d(${bonus.x}px,${Num.subtract(Num.subtract(bonus.y, 42), motion ? Num.multiply(bonus.age, 28) : 0)}px,0) translate(-50%,-50%)`
 		}
-		if (!cover) readout("time", `${ceil(flight.time)}s`)
+		if (!cover) readout("time", `${Math.ceil(flight.time)}s`)
 		readout("score", String(flight.score))
 		readout("record", String(best))
 		readout("streak", `×${Num.ReducerMax.combine(1, flight.streak)}`)

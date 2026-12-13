@@ -5,7 +5,6 @@
  * split across two chunks, a frame carrying something this build does not understand, and a
  * session that cannot be subscribed to at all.
  */
-import { floor } from "@maple/math"
 import { describe, expect, it } from "@effect/vitest"
 import {
 	decodeChatEventPayload,
@@ -31,7 +30,7 @@ const event = (seq: number, input: ChatEventInput): ChatEvent =>
 /** Bytes in two chunks, cut mid-frame, so the decoder's buffer is exercised rather than assumed. */
 const frames = (payload: string): ReadableStream<Uint8Array> => {
 	const bytes = new TextEncoder().encode(payload)
-	const cut = floor(bytes.length / 2)
+	const cut = Math.floor(bytes.length / 2)
 	return new ReadableStream<Uint8Array>({
 		start(controller) {
 			controller.enqueue(bytes.slice(0, cut))

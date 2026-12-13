@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import { cloudflareDatasetUnavailable } from "@maple/domain/cloudflare-analytics"
 import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { DatasetSettings, WORKERS_DATASET, zoneChunkSizeFor } from "./queries"
@@ -275,7 +274,7 @@ export const planAccountBudgets = (
 	zoneSettings: ReadonlyMap<string, ZoneWatchSettings>,
 ): Array<AccountBudget> => {
 	// Zero once accounts outnumber the budget: then the oldest-first order alone rotates them.
-	const fairShare = mathFloor(Num.divideUnsafe(grantCap, Num.ReducerMax.combine(1, accountIds.length)))
+	const fairShare = Math.floor(Num.divideUnsafe(grantCap, Num.ReducerMax.combine(1, accountIds.length)))
 	const planned = Arr.map(accountIds, (accountId) => {
 		const accountRows = Arr.filter(rows, (row) => row.accountId === accountId)
 		const head = Arr.filter(buildWorkItems(accountRows, now), (item) => item.phase === "head")
@@ -330,7 +329,7 @@ export const nextGrantCap = (
 ) =>
 	clampGrantCap(
 		tick.rateLimited
-			? mathFloor(Num.divideUnsafe(cap, 2))
+			? Math.floor(Num.divideUnsafe(cap, 2))
 			: tick.callsMade >= cap
 				? Num.sum(cap, GRANT_CAP_STEP)
 				: cap,

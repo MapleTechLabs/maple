@@ -30,7 +30,6 @@
 		"@maple-dev/browser": "workspace:*",
 		"@maple/domain": "workspace:*",
 		"@maple/infra": "workspace:*",
-		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/status-page": "workspace:*",
 		"@maple/strings": "workspace:*",

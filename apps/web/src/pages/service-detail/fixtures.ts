@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import { ListDeployments, ReadDeployment } from "../../queries/deployments"
 import { fleetDeployment, deploymentsList, deploymentDetail } from "../../lab/deployments-fixture"
 /** The service page on fixture data, for its tests and lab entries: no API, no writes. */
@@ -57,7 +56,7 @@ const isBeforeSide = (answers: DetailAnswers, endTime: string) =>
 		answers.deploys.deploys,
 		(row) =>
 			formatWarehouseDateTime(
-				Num.multiply(floor(Num.divideUnsafe(toEpochMs(row.firstSeen), MINUTE_MS)), MINUTE_MS),
+				Num.multiply(Math.floor(Num.divideUnsafe(toEpochMs(row.firstSeen), MINUTE_MS)), MINUTE_MS),
 			) === endTime,
 	)
 

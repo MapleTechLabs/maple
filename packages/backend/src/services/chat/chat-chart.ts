@@ -13,7 +13,6 @@
  * which a chat platform's link length caps make unworkable for anything past a
  * toy.
  */
-import { abs } from "@maple/math"
 import {
 	chartFences,
 	parseChartSpec,
@@ -135,7 +134,7 @@ export const chatChartFrom = (
 
 /** How big a series draws, which is how it earns one of the {@link MAX_SERIES} slots. */
 const peak = (points: ReadonlyArray<ChartPoint>): number =>
-	Arr.reduce(points, 0, (max, [, value]) => Num.ReducerMax.combine(max, abs(value)))
+	Arr.reduce(points, 0, (max, [, value]) => Num.ReducerMax.combine(max, Math.abs(value)))
 
 /**
  * `{ bucket, series: { … } }` rows turned inside out: one entry per series name.

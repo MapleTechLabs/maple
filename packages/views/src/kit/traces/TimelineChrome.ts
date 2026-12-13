@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatDurationAtStep } from "@maple/ui/lib/format"
@@ -197,7 +196,7 @@ const Silhouette = <M>(
 		1,
 		Num.ReducerMin.combine(
 			4,
-			floor(Num.divideUnsafe(Num.subtract(MINIMAP_HEIGHT, 4), Num.increment(maxDepth))),
+			Math.floor(Num.divideUnsafe(Num.subtract(MINIMAP_HEIGHT, 4), Num.increment(maxDepth))),
 		),
 	)
 	const rowH = Num.ReducerMax.combine(1, Num.decrement(pitch))

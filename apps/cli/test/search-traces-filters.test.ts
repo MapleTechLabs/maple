@@ -1,7 +1,6 @@
 // `searchTraces` (the MCP search_traces tool) through the real executor on chDB: `has_error`
 // is tri-state at span and root level, and a bare `trace_id` narrows the root-level search.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -25,7 +24,7 @@ const OTHER_ORG_ID = "org_search_traces_other"
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
 /** Anchored to now: the tables' TTL drops rows older than their horizon at insert. */
-const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 2 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 2 * DAY_MS) / DAY_MS) * DAY_MS
 const at = (hours: number): string =>
 	Str.slice(
 		0,

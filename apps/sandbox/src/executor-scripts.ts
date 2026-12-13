@@ -9,7 +9,6 @@
  * cgroup and `prlimit` bounds, with only its tmpfs scratch writable. Promote copies allowlisted
  * scratch files out after every process of the command is gone.
  */
-import { ceil } from "@maple/math"
 import {
 	EXECUTOR_LIMITS,
 	type ExecutorPromotion,
@@ -341,7 +340,7 @@ export const runScript = (input: RunScriptInput): string => {
 		],
 		"\n",
 	)
-	const seconds = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(input.timeoutMs, 1000)))
+	const seconds = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(input.timeoutMs, 1000)))
 	return Arr.join(
 		[
 			"set -u",

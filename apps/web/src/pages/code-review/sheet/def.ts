@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The review sheet: props, messages, events, reads, and the Commands that answer. */
-import { ceil } from "@maple/math"
 import { type CodeReviewCiRunsQuery, type CodeReviewDetail, PrReviewId } from "@maple/domain/http"
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -95,7 +94,7 @@ export const detailOf = (
 
 /** The pull request's runs over 90 days up to the minute after the clock read when it opened. */
 export const ciRunsQuery = (detail: CodeReviewDetail, nowMs: number): CodeReviewCiRunsQuery => {
-	const now = Num.multiply(ceil(Num.divideUnsafe(nowMs, MINUTE_MS)), MINUTE_MS)
+	const now = Num.multiply(Math.ceil(Num.divideUnsafe(nowMs, MINUTE_MS)), MINUTE_MS)
 	return {
 		startTime: Num.subtract(now, LOOKBACK_MS),
 		endTime: now,

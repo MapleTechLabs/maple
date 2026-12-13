@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { createSign, generateKeyPairSync } from "node:crypto"
 import { DateTime, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
@@ -35,7 +34,7 @@ const publishableKey = `pk_live_${Buffer.from("clerk.maple.test$").toString("bas
 const base64UrlJson = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
 
 const sessionToken = (userId: UserId, role: "admin" | "member") => {
-	const now = floor(DateTime.nowUnsafe().epochMilliseconds / 1000)
+	const now = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000)
 	const header = base64UrlJson({ alg: "RS256", typ: "JWT", kid: "ins_test", cat: "cl_B7d4PD111AAA" })
 	const payload = base64UrlJson({
 		sub: userId,

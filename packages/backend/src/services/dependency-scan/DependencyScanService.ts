@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { DependencyFindingRow, DependencyScanMatchRow, DependencyScanRow } from "@maple/db/tables"
 import type { DependencyFindingId } from "@maple/domain/dependency-scan"
 import {
@@ -95,7 +94,7 @@ export class RunningCommits extends Context.Service<
 						.getOrCompute(
 							{
 								bucket: RUNNING_COMMITS_CACHE_BUCKET,
-								key: `${tenant.orgId}:${floor(Num.divideUnsafe(window.endMs, RUNNING_COMMITS_CACHE_MS))}`,
+								key: `${tenant.orgId}:${Math.floor(Num.divideUnsafe(window.endMs, RUNNING_COMMITS_CACHE_MS))}`,
 								ttlSeconds: Num.divideUnsafe(Num.multiply(2, RUNNING_COMMITS_CACHE_MS), 1000),
 								schema: RunningCommitRows,
 							},

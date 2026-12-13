@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** A user as the fake Clerk stores it; the fake renders Clerk's wire shape from this. */
@@ -51,9 +50,9 @@ export const seedClerkUsers = (
 	const next = random(seed)
 	const step = Num.divideUnsafe(Num.subtract(endMs, startMs), Num.ReducerMax.combine(count, 1))
 	return Arr.makeBy(count, (i) => {
-		const createdAt = floor(Num.sum(startMs, Num.multiply(i, step)))
+		const createdAt = Math.floor(Num.sum(startMs, Num.multiply(i, step)))
 		const signedIn =
-			Num.remainder(i, 5) === 4 ? null : Num.sum(createdAt, floor(Num.multiply(next(), 3_600_000)))
+			Num.remainder(i, 5) === 4 ? null : Num.sum(createdAt, Math.floor(Num.multiply(next(), 3_600_000)))
 		const domain = DOMAINS[Num.remainder(i, DOMAINS.length)] ?? "example.com"
 		return {
 			id: `user_${Str.padStart(5, "0")(String(i))}`,
@@ -63,7 +62,7 @@ export const seedClerkUsers = (
 			lastActiveAt:
 				signedIn === null
 					? null
-					: Num.sum(signedIn, floor(Num.multiply(Num.multiply(next(), 5), 86_400_000))),
+					: Num.sum(signedIn, Math.floor(Num.multiply(Num.multiply(next(), 5), 86_400_000))),
 			email: `person${i}@${domain}`,
 			username: Num.remainder(i, 2) === 0 ? `person${i}` : null,
 			firstName: `First${i}`,
@@ -85,8 +84,8 @@ export const seedClerkOrganizations = (
 		id: `org_${Num.increment(i)}`,
 		name: `Team ${Num.increment(i)}`,
 		slug: `team-${Num.increment(i)}`,
-		createdAt: floor(Num.sum(startMs, Num.multiply(i, step))),
-		updatedAt: floor(Num.sum(startMs, Num.multiply(i, step))),
+		createdAt: Math.floor(Num.sum(startMs, Num.multiply(i, step))),
+		updatedAt: Math.floor(Num.sum(startMs, Num.multiply(i, step))),
 	}))
 }
 

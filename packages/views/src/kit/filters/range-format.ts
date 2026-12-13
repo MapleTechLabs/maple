@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { formatDuration } from "@maple/ui/lib/format"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 
@@ -71,11 +70,11 @@ export const formatUsd = (value: number): string =>
 export const formatSeconds = (seconds: number): string => {
 	if (seconds < 60) return `${Num.divideUnsafe(Num.round(Num.multiply(seconds, 10), 0), 10)}s`
 	if (seconds < 3600) {
-		const minutes = floor(Num.divideUnsafe(seconds, 60))
+		const minutes = Math.floor(Num.divideUnsafe(seconds, 60))
 		const rest = Num.round(Num.remainder(seconds, 60), 0)
 		return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`
 	}
-	const hours = floor(Num.divideUnsafe(seconds, 3600))
+	const hours = Math.floor(Num.divideUnsafe(seconds, 3600))
 	const restMinutes = Num.round(Num.divideUnsafe(Num.remainder(seconds, 3600), 60), 0)
 	return restMinutes === 0 ? `${hours}h` : `${hours}h ${restMinutes}m`
 }

@@ -5,7 +5,6 @@
 // hairline. Collapsing maps absolute time onto a shorter axis by subtracting the
 // gaps the user chose to hide, which keeps the bars proportional to each other
 // while the axis reads in cumulative active time.
-import { ceil, floor as mathFloor } from "@maple/math"
 import { formatDurationAtStep } from "@maple/ui/lib/format"
 import { formatSessionDuration } from "@maple/ui/lib/replay-format"
 import type { IdleGap } from "@maple/agent-sessions"
@@ -45,7 +44,7 @@ function niceStepAtLeast(raw: number): number {
 	}
 	// Past the ladder (sessions that wait on a human): keep stepping by whole hours.
 	const hour = 3_600_000
-	return Num.ReducerMax.combine(hour, Num.multiply(ceil(Num.divideUnsafe(raw, hour)), hour))
+	return Num.ReducerMax.combine(hour, Num.multiply(Math.ceil(Num.divideUnsafe(raw, hour)), hour))
 }
 
 export function buildSessionAxis(options: {
@@ -86,7 +85,7 @@ export function buildSessionAxis(options: {
 function axisTicks(totalMs: number): readonly AxisTick[] {
 	const step = niceStepAtLeast(Num.divideUnsafe(totalMs, Num.decrement(AXIS_TICK_TARGET)))
 	const ticks: AxisTick[] = []
-	for (let i = 0, count = mathFloor(Num.divideUnsafe(totalMs, step)); i <= count; i = Num.increment(i)) {
+	for (let i = 0, count = Math.floor(Num.divideUnsafe(totalMs, step)); i <= count; i = Num.increment(i)) {
 		const axisMs = Num.multiply(i, step)
 		ticks.push({ fraction: Num.divideUnsafe(axisMs, totalMs), label: tickLabel(axisMs, step) })
 	}

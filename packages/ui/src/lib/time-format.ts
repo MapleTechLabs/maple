@@ -15,7 +15,6 @@
 // Import the `@maple/query-engine/datetime` leaf, never the package root — the
 // root barrel pulls the drivers and would bloat every bundle that touches `cn`.
 
-import { abs, ceil, floor as mathFloor } from "@maple/math"
 import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 
 import { EMPTY_VALUE } from "./empty-value"
@@ -63,14 +62,14 @@ export function relativeParts(
 ): RelativeParts {
 	const deltaMs = Num.subtract(nowMs, epochMs)
 	const future = deltaMs < 0
-	const seconds = mathFloor(Num.divideUnsafe(abs(deltaMs), 1000))
+	const seconds = Math.floor(Num.divideUnsafe(Math.abs(deltaMs), 1000))
 
 	if (seconds < MINUTE) return { value: seconds, unit: "s", future }
-	if (seconds < HOUR) return { value: mathFloor(Num.divideUnsafe(seconds, MINUTE)), unit: "m", future }
-	if (seconds < DAY) return { value: mathFloor(Num.divideUnsafe(seconds, HOUR)), unit: "h", future }
-	if (seconds < MONTH) return { value: mathFloor(Num.divideUnsafe(seconds, DAY)), unit: "d", future }
-	if (seconds < YEAR) return { value: mathFloor(Num.divideUnsafe(seconds, MONTH)), unit: "mo", future }
-	return { value: mathFloor(Num.divideUnsafe(seconds, YEAR)), unit: "y", future }
+	if (seconds < HOUR) return { value: Math.floor(Num.divideUnsafe(seconds, MINUTE)), unit: "m", future }
+	if (seconds < DAY) return { value: Math.floor(Num.divideUnsafe(seconds, HOUR)), unit: "h", future }
+	if (seconds < MONTH) return { value: Math.floor(Num.divideUnsafe(seconds, DAY)), unit: "d", future }
+	if (seconds < YEAR) return { value: Math.floor(Num.divideUnsafe(seconds, MONTH)), unit: "mo", future }
+	return { value: Math.floor(Num.divideUnsafe(seconds, YEAR)), unit: "y", future }
 }
 
 // Pages read the clock once at load and server clocks run slightly ahead, so an event
@@ -155,9 +154,9 @@ const pad2 = (value: number) => Str.padStart(2, "0")(value.toString())
  */
 export function formatCountdown(remainingMs: number, options: { fixedHours?: boolean } = {}): string {
 	const total =
-		Number.isFinite(remainingMs) && remainingMs > 0 ? ceil(Num.divideUnsafe(remainingMs, 1000)) : 0
-	const hours = mathFloor(Num.divideUnsafe(total, 3600))
-	const minutes = mathFloor(Num.divideUnsafe(Num.remainder(total, 3600), 60))
+		Number.isFinite(remainingMs) && remainingMs > 0 ? Math.ceil(Num.divideUnsafe(remainingMs, 1000)) : 0
+	const hours = Math.floor(Num.divideUnsafe(total, 3600))
+	const minutes = Math.floor(Num.divideUnsafe(Num.remainder(total, 3600), 60))
 	const seconds = Num.remainder(total, 60)
 	if (options.fixedHours) return `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`
 	if (hours > 0) return `${hours}:${pad2(minutes)}:${pad2(seconds)}`

@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Schema } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
@@ -91,7 +90,8 @@ const measureIndicator = (list: HTMLElement): IndicatorRect | undefined => {
 		list.clientTop,
 	)
 	const isNear =
-		abs(Num.subtract(rectLeft, tab.offsetLeft)) <= 2 && abs(Num.subtract(rectTop, tab.offsetTop)) <= 2
+		Math.abs(Num.subtract(rectLeft, tab.offsetLeft)) <= 2 &&
+		Math.abs(Num.subtract(rectTop, tab.offsetTop)) <= 2
 	const left = isNear ? rectLeft : tab.offsetLeft
 	const top = isNear ? rectTop : tab.offsetTop
 	return {

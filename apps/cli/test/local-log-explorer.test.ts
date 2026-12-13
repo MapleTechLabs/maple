@@ -1,7 +1,6 @@
 // The logs explorer's reads as Maple Local runs them: the API's `CH.logs*Query` builders fed by
 // `decodeLogsQueryOptions`, sent through the `/local/query` guard and run on chDB.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -25,7 +24,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
 /** Anchored to now: the tables' TTL drops rows older than their horizon at insert. */
-const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 2 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 2 * DAY_MS) / DAY_MS) * DAY_MS
 const at = (hours: number, nanos = "000000000"): string =>
 	`${Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(BASE_MS + hours * HOUR_MS))))}.${nanos}`
 const window = { startTime: Str.slice(0, 19)(at(0)), endTime: Str.slice(0, 19)(at(24)) }

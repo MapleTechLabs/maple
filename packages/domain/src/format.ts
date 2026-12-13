@@ -1,4 +1,3 @@
-import { abs as mathAbs, floor } from "@maple/math"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 // Formatters whose output is baked into derived data — finding labels, turn
 // subtitles, cost text — so the page and the MCP print the same strings. They
@@ -30,7 +29,7 @@ export function formatDuration(ms: number): string {
 	const totalSeconds = Num.round(s, 0)
 	if (totalSeconds < 3600)
 		return clockParts(
-			floor(Num.divideUnsafe(totalSeconds, 60)),
+			Math.floor(Num.divideUnsafe(totalSeconds, 60)),
 			"m",
 			Num.remainder(totalSeconds, 60),
 			"s",
@@ -38,13 +37,13 @@ export function formatDuration(ms: number): string {
 	const totalMinutes = Num.round(Num.divideUnsafe(ms, 60_000), 0)
 	if (totalMinutes < 1440)
 		return clockParts(
-			floor(Num.divideUnsafe(totalMinutes, 60)),
+			Math.floor(Num.divideUnsafe(totalMinutes, 60)),
 			"h",
 			Num.remainder(totalMinutes, 60),
 			"m",
 		)
 	const totalHours = Num.round(Num.divideUnsafe(ms, 3_600_000), 0)
-	return clockParts(floor(Num.divideUnsafe(totalHours, 24)), "d", Num.remainder(totalHours, 24), "h")
+	return clockParts(Math.floor(Num.divideUnsafe(totalHours, 24)), "d", Num.remainder(totalHours, 24), "h")
 }
 
 /** One decimal, without a trailing ".0": 12.2 reads "12.2", 193.0 reads "193". */
@@ -73,7 +72,7 @@ const COMPACT_TIERS = [
  */
 export function formatNumber(num: number): string {
 	if (!Number.isFinite(num)) return "—"
-	const abs = mathAbs(num)
+	const abs = Math.abs(num)
 	const tier = Arr.findFirst(
 		COMPACT_TIERS,
 		([size], i) =>
@@ -103,9 +102,9 @@ export function formatNumber(num: number): string {
 export function formatSessionDuration(ms: number | null): string {
 	if (ms == null || ms <= 0) return "—"
 	const totalSeconds = Num.round(Num.divideUnsafe(ms, 1000), 0)
-	const minutes = floor(Num.divideUnsafe(totalSeconds, 60))
+	const minutes = Math.floor(Num.divideUnsafe(totalSeconds, 60))
 	if (minutes >= 60)
-		return clockParts(floor(Num.divideUnsafe(minutes, 60)), "h", Num.remainder(minutes, 60), "m")
+		return clockParts(Math.floor(Num.divideUnsafe(minutes, 60)), "h", Num.remainder(minutes, 60), "m")
 	const seconds = Num.remainder(totalSeconds, 60)
 	return minutes > 0 ? clockParts(minutes, "m", seconds, "s") : `${seconds}s`
 }

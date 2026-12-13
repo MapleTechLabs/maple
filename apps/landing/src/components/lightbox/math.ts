@@ -4,7 +4,6 @@
  */
 
 import * as Num from "effect/Number"
-import { abs, exp, sign } from "@maple/math"
 export type Point = Readonly<{ x: number; y: number }>
 export type Size = Readonly<{ width: number; height: number }>
 
@@ -82,8 +81,8 @@ const rubberBand = (over: number, reach: number): number =>
 	reach <= 0
 		? 0
 		: Num.divideUnsafe(
-				Num.multiply(sign(over), Num.multiply(Num.multiply(abs(over), reach), RUBBER_BAND)),
-				Num.sum(reach, Num.multiply(RUBBER_BAND, abs(over))),
+				Num.multiply(Num.sign(over), Num.multiply(Num.multiply(Math.abs(over), reach), RUBBER_BAND)),
+				Num.sum(reach, Num.multiply(RUBBER_BAND, Math.abs(over))),
 			)
 
 const bandAxis = (value: number, [min, max]: readonly [number, number], reach: number): number =>
@@ -137,8 +136,8 @@ const WHEEL_SENSITIVITY = 100
 export const wheelScale = (scale: number, deltaY: number): number =>
 	Num.multiply(
 		scale,
-		Num.ReducerMin.combine(Num.sum(1, abs(Num.divideUnsafe(deltaY, WHEEL_SENSITIVITY))), 2) **
-			sign(-deltaY),
+		Num.ReducerMin.combine(Num.sum(1, Math.abs(Num.divideUnsafe(deltaY, WHEEL_SENSITIVITY))), 2) **
+			Num.sign(-deltaY),
 	)
 
 const PAN_FRICTION = 3.2
@@ -166,15 +165,15 @@ export type Pull = Readonly<{ x: number; y: number; scale: number; progress: num
 
 const damped = (distance: number, limit: number): number =>
 	Num.multiply(
-		Num.multiply(sign(distance), limit),
-		Num.subtract(1, exp(Num.divideUnsafe(-abs(distance), limit))),
+		Num.multiply(Num.sign(distance), limit),
+		Num.subtract(1, Math.exp(Num.divideUnsafe(-Math.abs(distance), limit))),
 	)
 
 /** The media under a vertical drag: it trails the finger, shrinks, and reports how far it is to a dismissal. */
 export const pullOf = (dx: number, dy: number): Pull => {
 	const y = damped(dy, Num.multiply(PULL_DISMISS_DISTANCE, 1.2))
-	const follow = dy === 0 ? 1 : Num.divideUnsafe(abs(y), abs(dy))
-	const progress = Num.ReducerMin.combine(Num.divideUnsafe(abs(dy), PULL_DISMISS_DISTANCE), 1)
+	const follow = dy === 0 ? 1 : Num.divideUnsafe(Math.abs(y), Math.abs(dy))
+	const progress = Num.ReducerMin.combine(Num.divideUnsafe(Math.abs(dy), PULL_DISMISS_DISTANCE), 1)
 	return {
 		x: damped(Num.multiply(dx, follow), Num.multiply(PULL_DISMISS_DISTANCE, 0.5)),
 		y,
@@ -185,8 +184,8 @@ export const pullOf = (dx: number, dy: number): Pull => {
 
 /** Far enough, or flicked fast enough the same way it was dragged. */
 export const isDismissal = (dy: number, velocityY: number): boolean =>
-	abs(dy) >= PULL_DISMISS_DISTANCE ||
-	(abs(velocityY) >= PULL_DISMISS_VELOCITY && sign(velocityY) === sign(dy))
+	Math.abs(dy) >= PULL_DISMISS_DISTANCE ||
+	(Math.abs(velocityY) >= PULL_DISMISS_VELOCITY && Num.sign(velocityY) === Num.sign(dy))
 
 const SNAP_SETTLE = 7.5
 const SNAP_MAX_VELOCITY = 2.5
@@ -208,7 +207,7 @@ export const snapEasing = (velocityY: number, releasedAt: number): string => {
 	const stops = Array.from({ length: Num.increment(SNAP_STOPS) }, (_, index) => {
 		const progress = Num.divideUnsafe(index, SNAP_STOPS)
 		const remaining = Num.multiply(
-			exp(Num.multiply(-SNAP_SETTLE, progress)),
+			Math.exp(Num.multiply(-SNAP_SETTLE, progress)),
 			Num.sum(1, Num.multiply(Num.sum(velocity, SNAP_SETTLE), progress)),
 		)
 		return Num.ReducerMin.combine(
@@ -241,7 +240,7 @@ export const velocityOf = (samples: ReadonlyArray<Sample>): Point => {
 export const slideAt = (offsets: ReadonlyArray<number>, position: number): number =>
 	offsets.reduce(
 		(nearest, offset, index) =>
-			abs(Num.subtract(offset, position)) < abs(Num.subtract(offsets[nearest] ?? 0, position))
+			Math.abs(Num.subtract(offset, position)) < Math.abs(Num.subtract(offsets[nearest] ?? 0, position))
 				? index
 				: nearest,
 		0,

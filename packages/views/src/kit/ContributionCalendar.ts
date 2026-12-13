@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
@@ -71,7 +70,9 @@ export const ContributionCalendar = <M>(h: Html.H<M>, options: ContributionCalen
 			"data-selected": entry.isSelected === true ? "" : undefined,
 			class: cn(cellClass, entry.href !== undefined && "block"),
 			style: styleText({
-				"grid-column-start": String(Num.sum(floor(Num.divideUnsafe(Num.sum(lead, index), 7)), 2)),
+				"grid-column-start": String(
+					Num.sum(Math.floor(Num.divideUnsafe(Num.sum(lead, index), 7)), 2),
+				),
 				"grid-row-start": String(Num.sum(Num.remainder(Num.sum(lead, index), 7), 2)),
 				"background-color": LEVEL_COLOR[entry.level],
 			}),

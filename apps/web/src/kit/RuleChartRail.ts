@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import type { AlertCheckDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { TONE_COLOR, TONE_FILL } from "@maple/ui/lib/tone"
@@ -110,7 +109,9 @@ const cellsOf = <M>(inputs: RailInputs<M>) => {
 			Option.getOrUndefined(DateTime.make(normalizeTimestampInput(check.timestamp)))
 				?.epochMilliseconds ?? Number.NaN
 		if (!Number.isFinite(t)) return acc
-		const index = floor(Num.multiply(Num.divideUnsafe(Num.subtract(t, domain.min), range), RAIL_CELLS))
+		const index = Math.floor(
+			Num.multiply(Num.divideUnsafe(Num.subtract(t, domain.min), range), RAIL_CELLS),
+		)
 		return index < 0 || index >= RAIL_CELLS
 			? acc
 			: Option.getOrElse(

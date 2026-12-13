@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { UserId as UserIdSchema, type OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgClickHouseSettings, OrgIngestKeys } from "@maple/db/tables"
@@ -82,7 +81,7 @@ export class ServiceMapRollupService extends Context.Service<
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
 			const tenant = systemTenant(orgId, SYSTEM_USER_ID)
 			const currentTimeMs = yield* Clock.currentTimeMillis
-			const currentHourMs = Num.multiply(floor(Num.divideUnsafe(currentTimeMs, HOUR_MS)), HOUR_MS)
+			const currentHourMs = Num.multiply(Math.floor(Num.divideUnsafe(currentTimeMs, HOUR_MS)), HOUR_MS)
 			const oldestHourMs = Num.subtract(currentHourMs, Num.multiply(LOOKBACK_HOURS, HOUR_MS))
 
 			const candidates = CH.serviceMapRollupCandidateHours(oldestHourMs, currentHourMs)

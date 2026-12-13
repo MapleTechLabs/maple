@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import { DateTime, Schema, String as Str } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
@@ -170,7 +169,7 @@ describe("serviceOperationsTimeseriesQuery", () => {
 })
 
 describe("hybrid minute coverage", () => {
-	const minute = (value: string) => floor(Date.parse(value) / 60_000) * 60_000
+	const minute = (value: string) => Math.floor(Date.parse(value) / 60_000) * 60_000
 
 	it("assigns every requested timestamp to exactly one branch", () => {
 		const start = Date.parse("2024-01-01T00:00:30Z")

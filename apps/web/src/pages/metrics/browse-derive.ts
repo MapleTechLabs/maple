@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import type { SparklinePoint } from "../../queries/metrics"
 import type { MetricRow } from "./shared"
@@ -54,7 +53,7 @@ export const gridPages = (
 ): ReadonlyArray<ReadonlyArray<PreviewEntry>> =>
 	Array.from(
 		{
-			length: ceil(
+			length: Math.ceil(
 				Num.divideUnsafe(
 					Num.ReducerMin.combine(Num.multiply(visiblePages, PAGE_SIZE), entries.length),
 					PAGE_SIZE,

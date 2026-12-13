@@ -5,7 +5,6 @@
  * Object owns ordering and the turn slot, and `turn-runner.ts` owns tenancy, metering and the turn
  * span. Nothing here decides *when* a tool is called — that is the engine's job now.
  */
-import { floor } from "@maple/math"
 import { evaluatePermission } from "@maple/domain/permission"
 import type { ChatMessage, ChatTurnOrigin } from "@maple/domain/chat-session"
 import * as AgentRuntime from "@yielded/agent/agent-runtime"
@@ -91,7 +90,7 @@ export const promptFromHistory = (history: ReadonlyArray<ChatMessage>): Readonly
  */
 const clipReplayedText = (text: string): string => {
 	if (text.length <= MAX_REPLAYED_CHARS) return text
-	const half = floor(Num.divideUnsafe(Num.subtract(MAX_REPLAYED_CHARS, 64), 2))
+	const half = Math.floor(Num.divideUnsafe(Num.subtract(MAX_REPLAYED_CHARS, 64), 2))
 	const omitted = Num.subtract(text.length, Num.multiply(half, 2))
 	return `${Str.slice(0, half)(text)}\n\n[${omitted} characters omitted]\n\n${Str.slice(-half)(text)}`
 }

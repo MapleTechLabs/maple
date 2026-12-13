@@ -1,4 +1,3 @@
-import { PI, sign, sin } from "@maple/math"
 import type { MachineKind } from "./palette"
 import { type Child, group, inkLines, type Scope, type Vec3 } from "./kit"
 import { breeze, inkParts, type MapleFinish, type Part, range, variant } from "./props-kit"
@@ -45,7 +44,7 @@ export function worker(
 					{
 						prism: [0.045, 0.045, 0.34, 8],
 						at: at(0.085, 0.34, 0),
-						turn: [Num.divideUnsafe(PI, 2), 0, 0],
+						turn: [Num.divideUnsafe(Math.PI, 2), 0, 0],
 					},
 				],
 				color: finish.kraft,
@@ -69,8 +68,8 @@ function warningFlag(scope: Scope, { position, finish }: { position: Vec3; finis
 	breeze(scope, finish, (seconds) => {
 		const t = Num.sum(seconds, phase)
 		cloth.rotation.y = Num.sum(
-			Num.multiply(sin(Num.multiply(t, 2.6)), 0.3),
-			Num.multiply(sin(Num.multiply(t, 4.3)), 0.08),
+			Num.multiply(Math.sin(Num.multiply(t, 2.6)), 0.3),
+			Num.multiply(Math.sin(Num.multiply(t, 4.3)), 0.08),
 		)
 	})
 	return [
@@ -111,8 +110,8 @@ function lanternRing(scope: Scope, { finish }: { finish: MapleFinish }): Child {
 	)
 	const posts = Arr.flatMap(corners, ([cx, cz]) => [
 		[cx, cz] as const,
-		[Num.multiply(sign(cx), near), cz] as const,
-		[cx, Num.multiply(sign(cz), near)] as const,
+		[Num.multiply(Num.sign(cx), near), cz] as const,
+		[cx, Num.multiply(Num.sign(cz), near)] as const,
 	])
 	// Each rope sags a little between its corner post and the post nearest the midline.
 	const span = (a: readonly [number, number], b: readonly [number, number]) => {
@@ -124,8 +123,8 @@ function lanternRing(scope: Scope, { finish }: { finish: MapleFinish }): Child {
 		return [a[0], rope, a[1], ...mid, ...mid, b[0], rope, b[1]]
 	}
 	const ropes = Arr.flatMap(corners, ([cx, cz]) => [
-		...span([cx, cz], [Num.multiply(sign(cx), near), cz]),
-		...span([cx, cz], [cx, Num.multiply(sign(cz), near)]),
+		...span([cx, cz], [Num.multiply(Num.sign(cx), near), cz]),
+		...span([cx, cz], [cx, Num.multiply(Num.sign(cz), near)]),
 	])
 	return [
 		inkParts(scope, {
@@ -314,9 +313,9 @@ function placeBit(bit: Bit, { x, z, along }: Spot): Part {
 	const axis = bit.lie === undefined ? undefined : (bit.lie === "a") === (along === "x") ? "x" : "z"
 	const turn: Vec3 =
 		axis === "x"
-			? [0, 0, Num.divideUnsafe(PI, 2)]
+			? [0, 0, Num.divideUnsafe(Math.PI, 2)]
 			: axis === "z"
-				? [Num.divideUnsafe(PI, 2), 0, 0]
+				? [Num.divideUnsafe(Math.PI, 2), 0, 0]
 				: [0, 0, 0]
 	return { prism: bit.prism, at, turn }
 }
@@ -376,7 +375,7 @@ export function yard(scope: Scope, { kind, finish }: { kind: MachineKind; finish
 				const lift = Num.sum(
 					0.08,
 					Num.multiply(
-						sin(Num.sum(Num.sum(Num.multiply(seconds, 1.9), phase), Num.multiply(i, 1.3))),
+						Math.sin(Num.sum(Num.sum(Num.multiply(seconds, 1.9), phase), Num.multiply(i, 1.3))),
 						0.2,
 					),
 				)

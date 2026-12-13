@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import { areaY, d3Curve, defineChart, dot, lineY, type ChartPoint, type ChartValue } from "@tanstack/charts"
 import { curveMonotoneX } from "d3-shape"
 import { focusCrosshair, focusDot } from "../plot/plot-focus"
@@ -433,7 +432,7 @@ export const apdexAxisFloor = (rows: ReadonlyArray<TimeseriesRow>): number => {
 	return Num.ReducerMax.combine(
 		0,
 		Num.divideUnsafe(
-			mathFloor(
+			Math.floor(
 				Num.divideUnsafe(
 					Num.round(Num.multiply(Num.subtract(Num.ReducerMin.combineAll(scores), 0.1), 1000), 0),
 					100,

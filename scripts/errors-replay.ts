@@ -37,7 +37,6 @@
  * The proposal lives in `./errors-replay/candidate.ts`. Samples, pairs and labels hold
  * customer data: keep them out of the repo.
  */
-import { ceil, floor } from "@maple/math"
 import { readFileSync, writeFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
@@ -208,8 +207,8 @@ if (values.draw !== undefined) {
 	writePairs(
 		values.draw,
 		drawPairs(rows, currentKey, {
-			within: floor(Num.divideUnsafe(pairCount, 2)),
-			across: ceil(Num.divideUnsafe(pairCount, 2)),
+			within: Math.floor(Num.divideUnsafe(pairCount, 2)),
+			across: Math.ceil(Num.divideUnsafe(pairCount, 2)),
 		}),
 	)
 }

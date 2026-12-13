@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { floor } from "@maple/math"
 import type { FunnelChartInputs } from "./funnel-chart"
 import { type Step } from "./funnel-dropoff-steps"
 
@@ -36,7 +35,7 @@ export const dropoffLayout = (
 		width > 0
 			? Num.ReducerMax.combine(
 					1,
-					floor(
+					Math.floor(
 						Num.divideUnsafe(
 							Num.sum(width, DROPOFF_STEP_GAP),
 							Num.sum(STEP_MIN_W, DROPOFF_STEP_GAP),

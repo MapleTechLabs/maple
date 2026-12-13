@@ -5,7 +5,6 @@
  * before the cancellation. Each part is read on its own and is `null` when it
  * cannot be.
  */
-import { floor } from "@maple/math"
 import type {
 	CancellationAlertChecks,
 	CancellationAuditActors,
@@ -205,7 +204,7 @@ export const errorVolumeOf = (
 	const weekOf = (day: DateTime.Utc) =>
 		Num.ReducerMin.combine(
 			Num.ReducerMax.combine(
-				floor(Num.divideUnsafe(daysBeforeCancel(atMs, DateTime.toEpochMillis(day)), 7)),
+				Math.floor(Num.divideUnsafe(daysBeforeCancel(atMs, DateTime.toEpochMillis(day)), 7)),
 				0,
 			),
 			Num.decrement(ERROR_WEEKS),

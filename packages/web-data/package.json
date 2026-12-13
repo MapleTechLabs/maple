@@ -19,7 +19,6 @@
 	"dependencies": {
 		"@maple/alerting-core": "workspace:*",
 		"@maple/domain": "workspace:*",
-		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/query-client": "workspace:*",
 		"@maple/query-model": "workspace:*",

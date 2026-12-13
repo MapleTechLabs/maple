@@ -1,7 +1,6 @@
 // The tool analytics fixture, overview half (`buildToolCells`, `buildToolAnalyticsFixture`,
 // `toolFixtureFacets`), with its view types restated here.
 
-import { PI, floor, sin } from "@maple/math"
 import type { AiToolsSeriesKind } from "@maple/domain/http"
 import {
 	EMPTY_MEASURES,
@@ -170,8 +169,8 @@ const PROFILES: ReadonlyArray<ToolProfile> = [
 
 /** Deterministic pseudo-noise: a fixture that changed on reload is useless for review. */
 function wobble(seed: number): number {
-	const x = Num.multiply(sin(Num.multiply(seed, 12.9898)), 43758.5453)
-	return Num.subtract(x, floor(x))
+	const x = Num.multiply(Math.sin(Num.multiply(seed, 12.9898)), 43758.5453)
+	return Num.subtract(x, Math.floor(x))
 }
 
 export interface ToolFixtureCell extends ToolMeasures {
@@ -194,7 +193,10 @@ export function buildToolCells(nowMs: number): ReadonlyArray<ToolFixtureCell> {
 			const hourOfDay = Num.divideUnsafe(Num.remainder(Num.divideUnsafe(bucket, HOUR), 24), 24)
 			const diurnal = Num.sum(
 				0.55,
-				Num.multiply(0.45, sin(Num.subtract(Num.multiply(Num.multiply(hourOfDay, PI), 2), 1.2))),
+				Num.multiply(
+					0.45,
+					Math.sin(Num.subtract(Num.multiply(Num.multiply(hourOfDay, Math.PI), 2), 1.2)),
+				),
 			)
 			const noise = Num.sum(
 				0.7,

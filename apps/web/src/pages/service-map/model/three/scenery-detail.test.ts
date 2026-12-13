@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import { Array as Arr } from "effect"
 import * as THREE from "three"
@@ -15,7 +14,7 @@ describe("island water", () => {
 	it("follows the irregular beach of an off-centre island and saturates offshore", () => {
 		const { texture, extent } = shoreField(meadow)
 		const { width, data } = texture.image
-		const pixel = (n: number) => floor(width * (0.5 + n / (2 * extent)))
+		const pixel = (n: number) => Math.floor(width * (0.5 + n / (2 * extent)))
 		const sample = (x: number, z: number) => data?.[pixel(x - meadow.cx) + pixel(z - meadow.cz) * width]
 		for (let i = 0; i < meadow.count; i++) {
 			const a = shoreline(meadow, i),

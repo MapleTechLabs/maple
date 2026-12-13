@@ -11,7 +11,6 @@
  * they be one?). `--changed` draws the pairs a proposal decides differently, so a
  * proposal's new merges and splits are labelled before it is scored.
  */
-import { ceil, floor } from "@maple/math"
 import { createHash } from "node:crypto"
 import { Number as Num, Array as Arr, Order, Schema, String as Str } from "effect"
 
@@ -110,8 +109,8 @@ export const drawPairs = (
 	const rest = Arr.filter(acrossPairs, (p) => p.why === "across")
 	return [
 		...pick(withinPairs, within, "within"),
-		...pick(similar, ceil(Num.divideUnsafe(across, 2)), "similar"),
-		...pick(rest, floor(Num.divideUnsafe(across, 2)), "across"),
+		...pick(similar, Math.ceil(Num.divideUnsafe(across, 2)), "similar"),
+		...pick(rest, Math.floor(Num.divideUnsafe(across, 2)), "across"),
 	]
 }
 
@@ -129,7 +128,7 @@ export const drawChangedPairs = (
 		})
 	const merges = pairsOf(candidate, current, "merge")
 	const splits = pairsOf(current, candidate, "split")
-	const half = ceil(Num.divideUnsafe(limit, 2))
+	const half = Math.ceil(Num.divideUnsafe(limit, 2))
 	const seed = (p: Pair) => pairKey(variantId(p.a), variantId(p.b))
 	return [
 		...seeded(merges, seed, "merge").slice(0, half),

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	DashboardValidationError,
@@ -180,10 +179,10 @@ function gridLayoutFromItem(
 	const rawW = asFiniteNumber(record?.width) ?? defaults.w
 	const rawH = asFiniteNumber(record?.height) ?? defaults.h
 
-	const x = Num.ReducerMin.combine(11, Num.ReducerMax.combine(0, floor(rawX)))
-	const y = Num.sum(yOffset, Num.ReducerMax.combine(0, floor(rawY)))
-	const w = Num.ReducerMin.combine(Num.subtract(12, x), Num.ReducerMax.combine(1, floor(rawW)))
-	const h = Num.ReducerMax.combine(2, floor(rawH))
+	const x = Num.ReducerMin.combine(11, Num.ReducerMax.combine(0, Math.floor(rawX)))
+	const y = Num.sum(yOffset, Num.ReducerMax.combine(0, Math.floor(rawY)))
+	const w = Num.ReducerMin.combine(Num.subtract(12, x), Num.ReducerMax.combine(1, Math.floor(rawW)))
+	const h = Num.ReducerMax.combine(2, Math.floor(rawH))
 
 	if (x !== rawX || y !== Num.sum(yOffset, rawY) || w !== rawW || h !== rawH) {
 		warnings.push(`Clamped layout for Perses panel "${panelKey}" to Maple's 12-column grid.`)

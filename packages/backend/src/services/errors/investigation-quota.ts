@@ -16,7 +16,6 @@
  * the start it is judging.
  */
 
-import { floor } from "@maple/math"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { Investigations } from "@maple/db/tables"
@@ -125,7 +124,7 @@ export type InvestigationQuotaVerdict =
  */
 export const effectiveLimit = (limit: number, severity: IssueSeverity | null | undefined): number => {
 	if (severity != null && PRIORITY_SEVERITIES.has(severity)) return limit
-	return floor(Num.multiply(limit, Num.subtract(1, RESERVED_PASS_FRACTION)))
+	return Math.floor(Num.multiply(limit, Num.subtract(1, RESERVED_PASS_FRACTION)))
 }
 
 /**

@@ -1,4 +1,3 @@
-import { imul } from "@maple/math"
 import { type ChildProcess, spawn } from "node:child_process"
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from "node:fs"
 import { createServer } from "node:net"
@@ -74,7 +73,7 @@ export const sidecarPath = (dataDir: string, name: string): string => {
 /** A port in 41000-41999 picked from the project path, so the UI keeps its address between runs. */
 export const preferredPort = (key: string): number => {
 	const hash = Arr.reduce(Arr.fromIterable(Buffer.from(key, "utf8")), 0x811c9dc5, (h, byte) =>
-		imul(h ^ byte, 0x01000193),
+		Math.imul(h ^ byte, 0x01000193),
 	)
 	return Num.sum(41_000, Num.remainder(hash >>> 0, 1_000))
 }

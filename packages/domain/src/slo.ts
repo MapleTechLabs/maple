@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { SloLatencyThresholdMs } from "@maple/primitives"
 
@@ -300,11 +299,11 @@ export const budgetHistory = (input: {
 	const slotsPerWindow = Num.round(Num.divideUnsafe(input.windowMs, input.bucketMs), 0)
 	// The oldest point's window starts one bucket after the first slot's start.
 	const slotCount = Num.decrement(Num.multiply(2, slotsPerWindow))
-	const alignedEnd = Num.multiply(ceil(Num.divideUnsafe(input.endMs, input.bucketMs)), input.bucketMs)
+	const alignedEnd = Num.multiply(Math.ceil(Num.divideUnsafe(input.endMs, input.bucketMs)), input.bucketMs)
 	const origin = Num.subtract(alignedEnd, Num.multiply(slotCount, input.bucketMs))
 	const slots = Arr.makeBy(slotCount, () => ({ total: 0, good: 0 }))
 	for (const bucket of input.buckets) {
-		const slot = slots[floor(Num.divideUnsafe(Num.subtract(bucket.startMs, origin), input.bucketMs))]
+		const slot = slots[Math.floor(Num.divideUnsafe(Num.subtract(bucket.startMs, origin), input.bucketMs))]
 		if (slot === undefined) continue
 		slot.total = Num.sum(slot.total, bucket.total)
 		slot.good = Num.sum(slot.good, bucket.good)

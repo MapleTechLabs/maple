@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { DependencyFindingId, DependencyScanId } from "@maple/domain/dependency-scan"
 import {
 	type DependencyFindingsResponse,
@@ -869,11 +868,11 @@ export const largeOrgOf = (
 	const repositories = Array.from({ length: count }, (_, index) => {
 		const random = seeded(Num.increment(index))
 		const source = sources[Num.remainder(index, sources.length)]
-		const word = WORDS[floor(Num.multiply(random(), WORDS.length))] ?? "service"
+		const word = WORDS[Math.floor(Num.multiply(random(), WORDS.length))] ?? "service"
 		return {
 			index,
 			random,
-			ecosystem: ecosystems[floor(Num.multiply(random(), ecosystems.length))] ?? "npm",
+			ecosystem: ecosystems[Math.floor(Num.multiply(random(), ecosystems.length))] ?? "npm",
 			isRunning: random() < 0.35,
 			repository:
 				source === undefined

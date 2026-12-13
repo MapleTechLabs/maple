@@ -1,4 +1,3 @@
-import { imul } from "@maple/math"
 import { Number as Num, Duration } from "effect"
 import type { ScrapeFailureReason } from "./ScrapeError"
 import { codeUnitAt } from "@maple/strings"
@@ -84,7 +83,7 @@ export const startJitterMs = (key: string, baseMs: number): number => {
 	let hash = 0x811c9dc5
 	for (let i = 0; i < key.length; i = Num.increment(i)) {
 		hash ^= codeUnitAt(key, i)
-		hash = imul(hash, 0x01000193)
+		hash = Math.imul(hash, 0x01000193)
 	}
 	return Num.remainder(hash >>> 0, baseMs)
 }

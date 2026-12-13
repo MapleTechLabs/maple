@@ -2,7 +2,6 @@
 // computed with `Intl` wall clocks and plain loops. It imports no production code, so it shares no
 // time zone or layering logic with `oncall.ts`.
 
-import { floor } from "@maple/math"
 import { Number as Num, DateTime, Array as Arr, Result, String as Str } from "effect"
 
 export interface ModelRestriction {
@@ -89,14 +88,14 @@ const localFields = (zone: string, ms: number): readonly [number, number, number
 	for (const part of formatter(zone).formatToParts(DateTime.toDateUtc(DateTime.makeUnsafe(ms))))
 		fields.set(part.type, Number(part.value))
 	const field = (name: string) => fields.get(name) ?? 0
-	const day = floor(
+	const day = Math.floor(
 		Num.divideUnsafe(Date.UTC(field("year"), Num.decrement(field("month")), field("day")), DAY_MS),
 	)
 	return [day, field("hour"), field("minute"), field("second")]
 }
 
 const offsetAt = (zone: string, ms: number): number => {
-	const whole = Num.multiply(floor(Num.divideUnsafe(ms, 1000)), 1000)
+	const whole = Num.multiply(Math.floor(Num.divideUnsafe(ms, 1000)), 1000)
 	const [day, hour, minute, second] = localFields(zone, whole)
 	return Num.subtract(
 		Num.sum(
@@ -190,14 +189,14 @@ const layerView = (zone: string, layer: ModelLayer, lo: number, hi: number): Lay
 	const lengthMs = rotation.kind === "custom" ? Num.multiply(rotation.lengthHours, HOUR_MS) : 0
 	const shiftAt = (ms: number): number =>
 		rotation.kind === "custom"
-			? floor(Num.divideUnsafe(Num.subtract(ms, layer.startsAt), lengthMs))
+			? Math.floor(Num.divideUnsafe(Num.subtract(ms, layer.startsAt), lengthMs))
 			: Arr.filter(handoffs, (handoff) => handoff <= ms).length
 	const customHandoffs: Array<number> = []
 	if (rotation.kind === "custom")
 		for (
 			let k = Num.ReducerMax.combine(
 				0,
-				floor(Num.divideUnsafe(Num.subtract(lo, layer.startsAt), lengthMs)),
+				Math.floor(Num.divideUnsafe(Num.subtract(lo, layer.startsAt), lengthMs)),
 			);
 			Num.sum(layer.startsAt, Num.multiply(k, lengthMs)) <= hi;
 			k = Num.increment(k)

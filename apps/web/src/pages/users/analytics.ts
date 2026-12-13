@@ -2,7 +2,6 @@
  * `/users?view=analytics`: what the page draws from its two reads. The stat tiles, the chart rows,
  * the retention grid's rows and the engagement spread, all in UTC days like the reads themselves.
  */
-import { abs } from "@maple/math"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { formatNumber } from "@maple/ui/lib/format"
 import type { DivergingColumn } from "@maple/views/charts/diverging-bars"
@@ -122,7 +121,7 @@ export const activeStats = (days: ReadonlyArray<UsersActiveDay>, throughMs: numb
 export const changeText = (figure: Figure): string | undefined => {
 	if (figure.previous === null || figure.previous <= 0) return undefined
 	const change = Num.divideUnsafe(Num.subtract(figure.value, figure.previous), figure.previous)
-	const percent = Num.round(Num.multiply(abs(change), 100), 0)
+	const percent = Num.round(Num.multiply(Math.abs(change), 100), 0)
 	if (percent === 0) return "0%"
 	return `${change > 0 ? "+" : "-"}${percent}%`
 }

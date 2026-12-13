@@ -1,4 +1,3 @@
-import { sign } from "@maple/math"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 // Runtime posture for the Security Center's Runtimes tab: which language runtime a service reports
 // (`process.runtime.*`, `telemetry.sdk.language`) and how its version stands against the release
@@ -93,7 +92,7 @@ export function compareVersions(a: string, b: string): number {
 		{ length: Num.ReducerMax.combine(left.length, right.length) },
 		(_, index) => Num.subtract(left[index] ?? 0, right[index] ?? 0),
 	)
-	return sign(
+	return Num.sign(
 		Option.getOrElse(
 			Arr.findFirst(differences, (difference) => difference !== 0),
 			() => 0,

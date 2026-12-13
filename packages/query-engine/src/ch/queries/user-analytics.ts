@@ -20,7 +20,6 @@
 // cannot express. Every column the raw strings name is one the same query projects, and the only
 // values written into them are whole numbers: days counted from 1970-01-01, and a period count.
 
-import { floor, log2 } from "@maple/math"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { type ColumnAccessor, from, fromQuery, unionAll } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
@@ -76,7 +75,7 @@ export const userAnalyticsBuckets = (sampleRows: number): number => {
 	const rows = Num.multiply(Num.ReducerMax.combine(0, sampleRows), USER_ANALYTICS_BUCKETS)
 	if (rows <= USER_ANALYTICS_MAX_ROWS) return USER_ANALYTICS_BUCKETS
 	const share = Num.divideUnsafe(Num.multiply(USER_ANALYTICS_BUCKETS, USER_ANALYTICS_MAX_ROWS), rows)
-	return Num.ReducerMax.combine(1, 2 ** floor(log2(share)))
+	return Num.ReducerMax.combine(1, 2 ** Math.floor(Math.log2(share)))
 }
 
 export type UserAnalyticsInterval = "day" | "week" | "month"

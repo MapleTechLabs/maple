@@ -8,7 +8,6 @@
  * step's `sql` in order; the Workflow additionally wraps each in a durable
  * `step.do(step.name, …)` for resumability + progress.
  */
-import { ceil, floor } from "@maple/math"
 import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 
 import {
@@ -99,7 +98,7 @@ const MAX_CHUNKS = 400
 
 const chunkWindowSeconds = (spanSeconds: number): number => {
 	if (spanSeconds <= 0) return DAY_SECONDS
-	const days = ceil(Num.divideUnsafe(Num.divideUnsafe(spanSeconds, MAX_CHUNKS), DAY_SECONDS))
+	const days = Math.ceil(Num.divideUnsafe(Num.divideUnsafe(spanSeconds, MAX_CHUNKS), DAY_SECONDS))
 	return Num.multiply(Num.ReducerMax.combine(1, days), DAY_SECONDS)
 }
 
@@ -165,9 +164,9 @@ const backfillChunks = (
 		]
 	}
 
-	const start = Num.multiply(floor(Num.divideUnsafe(lo, DAY_SECONDS)), DAY_SECONDS)
+	const start = Num.multiply(Math.floor(Num.divideUnsafe(lo, DAY_SECONDS)), DAY_SECONDS)
 	const windowSeconds = chunkWindowSeconds(Num.subtract(hi, start))
-	const count = Num.increment(floor(Num.divideUnsafe(Num.subtract(hi, start), windowSeconds)))
+	const count = Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(hi, start), windowSeconds)))
 	if (count <= 0) return []
 	return Arr.makeBy(count, (i) => {
 		const w = Num.sum(start, Num.multiply(i, windowSeconds))

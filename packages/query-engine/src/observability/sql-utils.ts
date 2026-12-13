@@ -6,10 +6,9 @@
  * past the cap.
  */
 import * as Num from "effect/Number"
-import { trunc } from "@maple/math"
 export function safeUInt(value: number | undefined, fallback: number, max: number): number {
 	if (value == null || !Number.isFinite(value)) return fallback
-	const truncated = trunc(value)
+	const truncated = Math.trunc(value)
 	if (truncated < 0) return 0
 	return Num.ReducerMin.combine(truncated, max)
 }

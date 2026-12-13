@@ -1,4 +1,3 @@
-import { PI, cos, sin } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import * as THREE from "three"
 import { HEX_SIZE } from "./hex"
@@ -9,7 +8,7 @@ import { earthBlock, patch } from "./tile"
 // Water spawns on its own where the land closes in on a free cell (`lakesOf`). A lake is a tile
 // like any other, cut from the same block of earth, and the first one is home to the ducks.
 
-const INRADIUS = Num.multiply(HEX_SIZE, cos(Num.divideUnsafe(PI, 6)))
+const INRADIUS = Num.multiply(HEX_SIZE, Math.cos(Num.divideUnsafe(Math.PI, 6)))
 
 /** How far from a lake's middle the ducks paddle their loop. */
 export const DUCK_LOOP = Num.multiply(INRADIUS, 0.42)
@@ -24,12 +23,12 @@ export const buildLake = (id: string, palette: TilePalette): Lake => {
 	const random = seeded(`lake:${id}`)
 	const around = (count: number, near: number, far: number) =>
 		Arr.makeBy(count, () => {
-			const angle = Num.multiply(Num.multiply(random(), PI), 2)
+			const angle = Num.multiply(Num.multiply(random(), Math.PI), 2)
 			const distance = Num.multiply(
 				INRADIUS,
 				Num.sum(near, Num.multiply(random(), Num.subtract(far, near))),
 			)
-			return [Num.multiply(cos(angle), distance), Num.multiply(sin(angle), distance)] as const
+			return [Num.multiply(Math.cos(angle), distance), Num.multiply(Math.sin(angle), distance)] as const
 		})
 	const reeds = Arr.flatMap(around(9, 0.74, 0.86), ([x, z]) =>
 		Arr.makeBy(3, (index) => {
@@ -47,7 +46,7 @@ export const buildLake = (id: string, palette: TilePalette): Lake => {
 		const size = Num.sum(0.12, Num.multiply(random(), 0.12))
 		return part(new THREE.IcosahedronGeometry(size, 0), vary(palette.rock, random, 0.05), {
 			position: [x, Num.multiply(size, 0.4), z],
-			turn: Num.multiply(random(), PI),
+			turn: Num.multiply(random(), Math.PI),
 			scale: [1, 0.7, 1.2],
 		})
 	})

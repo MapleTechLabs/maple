@@ -13,7 +13,6 @@
 	},
 	"dependencies": {
 		"@maple/domain": "workspace:*",
-		"@maple/math": "workspace:*",
 		"@maple/strings": "workspace:*",
 		"effect": "catalog:effect",
 		"re2js": "2.10.0"

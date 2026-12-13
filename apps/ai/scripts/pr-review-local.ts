@@ -25,7 +25,6 @@
  * `--code-mode` offers `run_code`, its programs run in-process (not isolated) on your machine;
  * `--code-only` also withholds the direct tools it can call.
  */
-import { floor } from "@maple/math"
 import { spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -480,7 +479,7 @@ const str = (value: string | undefined): string | undefined =>
 	value !== undefined && Str.trim(value) !== "" ? Str.trim(value) : undefined
 const num = (value: number | string | undefined): number | undefined => {
 	const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN
-	return Number.isFinite(parsed) ? floor(parsed) : undefined
+	return Number.isFinite(parsed) ? Math.floor(parsed) : undefined
 }
 
 /** A pathspec glob as a regex over the full path: `**` crosses directories, `*` and `?` do not. */

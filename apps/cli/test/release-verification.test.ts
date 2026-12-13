@@ -1,7 +1,6 @@
 // Deploy verification on a real ClickHouse engine: a version's first half hour
 // against the half hour before it, on the same service and environment.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -23,7 +22,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 const ORG = "org_verify"
 const MINUTE_MS = 60_000
 /** Three hours ago on the hour: recent, so the raw table's TTL keeps it. */
-const DEPLOY_MS = floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 3 * 3_600_000
+const DEPLOY_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 3 * 3_600_000
 
 const ts = (ms: number) =>
 	Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))

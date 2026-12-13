@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { QueryEngineValidationError, type RawSqlValidationError } from "@maple/domain/http/query-engine"
 import type { WarehouseQueryPathError } from "@maple/domain/http/warehouse-errors"
 import {
@@ -108,7 +107,7 @@ export const rawAlertRowCapDetail = (
 			: Num.increment(
 					Num.ReducerMax.combine(
 						1,
-						ceil(Num.divideUnsafe(spanMs, Num.multiply(granularitySeconds, 1000))),
+						Math.ceil(Num.divideUnsafe(spanMs, Num.multiply(granularitySeconds, 1000))),
 					),
 				)
 	const minutes = Num.divideUnsafe(granularitySeconds, 60)
@@ -117,7 +116,7 @@ export const rawAlertRowCapDetail = (
 	}
 	const series = Num.ReducerMin.combine(
 		MAX_RAW_SQL_ALERT_GROUPS,
-		floor(Num.divideUnsafe(MAX_RAW_SQL_RESULT_ROWS, windows)),
+		Math.floor(Num.divideUnsafe(MAX_RAW_SQL_RESULT_ROWS, windows)),
 	)
 	return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows. With one row per group per ${minutes}-minute window (up to ${windows} windows here), at most ${series} series fit: fewer \`group\` values, or none. A query that returns several rows per group and window needs fewer still. A shorter time range or a longer window_minutes also fits more series.`
 }

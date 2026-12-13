@@ -1,4 +1,3 @@
-import { PI, ceil, cos, exp, floor, log, log2, sin, sqrt } from "@maple/math"
 import { randomBytes } from "node:crypto"
 import { Number as Num, DateTime, Array as Arr, Option } from "effect"
 import {
@@ -129,14 +128,17 @@ const traceIdHex = () => randomBytes(16).toString("hex")
 const spanIdHex = () => randomBytes(8).toString("hex")
 
 function pick<T>(rand: Rand, arr: Arr.NonEmptyReadonlyArray<T>): T {
-	return arr[floor(Num.multiply(rand(), arr.length))] ?? Arr.headNonEmpty(arr)
+	return arr[Math.floor(Num.multiply(rand(), arr.length))] ?? Arr.headNonEmpty(arr)
 }
 
 function gaussian(rand: Rand, mean: number, stddev: number): number {
 	// `rand` draws from [0, 1); flipped to (0, 1] so the logarithm never sees zero.
 	const u1 = Num.subtract(1, rand())
 	const u2 = rand()
-	const z = Num.multiply(sqrt(Num.multiply(-2, log(u1))), cos(Num.multiply(Num.multiply(2, PI), u2)))
+	const z = Num.multiply(
+		Math.sqrt(Num.multiply(-2, Math.log(u1))),
+		Math.cos(Num.multiply(Num.multiply(2, Math.PI), u2)),
+	)
 	return Num.sum(mean, Num.multiply(z, stddev))
 }
 
@@ -228,7 +230,7 @@ function generateHttpTrace(rand: Rand, timestamp: Date, orgId: string): DemoTrac
 	const dbLatency = Num.ReducerMin.combine(Num.multiply(totalLatency, 0.6), dbLatencyMs(rand))
 	const startMs = timestamp.getTime()
 	const endMs = Num.sum(startMs, totalLatency)
-	const dbStartMs = Num.sum(startMs, floor(Num.divideUnsafe(Num.subtract(totalLatency, dbLatency), 2)))
+	const dbStartMs = Num.sum(startMs, Math.floor(Num.divideUnsafe(Num.subtract(totalLatency, dbLatency), 2)))
 
 	const httpStatus = isError ? (rand() < 0.5 ? 500 : 503) : rand() < 0.04 ? 404 : 200
 
@@ -405,7 +407,7 @@ function generateRuntimeMetrics(
 					120e6,
 					Num.multiply(
 						30e6,
-						sin(Num.sum(Num.divideUnsafe(point, 20), Num.multiply(serviceIdx, 1.7))),
+						Math.sin(Num.sum(Num.divideUnsafe(point, 20), Num.multiply(serviceIdx, 1.7))),
 					),
 				),
 				Num.multiply(Num.subtract(rand(), 0.5), 8e6),
@@ -426,7 +428,7 @@ function generateRuntimeMetrics(
 						Num.sum(
 							Num.sum(
 								50,
-								Num.multiply(18, sin(Num.sum(Num.divideUnsafe(point, 12), serviceIdx))),
+								Num.multiply(18, Math.sin(Num.sum(Num.divideUnsafe(point, 12), serviceIdx))),
 							),
 							Num.multiply(Num.subtract(rand(), 0.5), 10),
 						),
@@ -451,7 +453,7 @@ function generateRuntimeMetrics(
 									8,
 									Num.multiply(
 										3,
-										sin(
+										Math.sin(
 											Num.sum(
 												Num.divideUnsafe(point, 15),
 												Num.multiply(serviceIdx, 2.3),
@@ -511,12 +513,12 @@ function generateDurationHistograms(
 			// The worker is slower than the API, and both drift over the hour.
 			const typicalS = Num.multiply(
 				serviceIdx === 0 ? 0.03 : 0.12,
-				Num.sum(1, Num.multiply(0.4, sin(Num.sum(Num.divideUnsafe(point, 25), serviceIdx)))),
+				Num.sum(1, Num.multiply(0.4, Math.sin(Num.sum(Num.divideUnsafe(point, 25), serviceIdx)))),
 			)
 			const requests = Num.ReducerMax.combine(0, Num.round(gaussian(rand, 40, 12), 0))
 			for (let i = 0; i < requests; i = Num.increment(i)) {
 				const slow = rand() < 0.03 ? 8 : 1
-				const durationS = Num.multiply(Num.multiply(typicalS, slow), exp(gaussian(rand, 0, 0.7)))
+				const durationS = Num.multiply(Num.multiply(typicalS, slow), Math.exp(gaussian(rand, 0, 0.7)))
 				const bucket = Option.getOrElse(
 					Arr.findFirstIndex(DURATION_BOUNDS_S, (bound) => durationS <= bound),
 					() => DURATION_BOUNDS_S.length,
@@ -553,7 +555,7 @@ const EXPONENTIAL_MAX_BUCKETS = 40
 
 /** The bucket a positive value falls in: bucket i covers (base^i, base^(i+1)], base = 2^(2^-scale). */
 const exponentialBucketIndex = (value: number, scale: number) =>
-	Num.decrement(ceil(Num.multiply(log2(value), 2 ** scale)))
+	Num.decrement(Math.ceil(Num.multiply(Math.log2(value), 2 ** scale)))
 
 // Database query durations as a cumulative exponential histogram per service. Slow
 // queries turn up halfway through the window: they stretch the value range, so the
@@ -583,7 +585,7 @@ function generateQueryDurationHistograms(
 		) {
 			const typicalS = Num.multiply(
 				serviceIdx === 0 ? 0.004 : 0.015,
-				Num.sum(1, Num.multiply(0.3, sin(Num.sum(Num.divideUnsafe(point, 30), serviceIdx)))),
+				Num.sum(1, Num.multiply(0.3, Math.sin(Num.sum(Num.divideUnsafe(point, 30), serviceIdx)))),
 			)
 			const slowShare =
 				Num.subtract(tsMs, startMs) > Num.divideUnsafe(Num.subtract(endMs, startMs), 2) ? 0.02 : 0
@@ -591,7 +593,7 @@ function generateQueryDurationHistograms(
 			for (let i = 0; i < queries; i = Num.increment(i)) {
 				const durationS = Num.multiply(
 					Num.multiply(typicalS, rand() < slowShare ? 100 : 1),
-					exp(gaussian(rand, 0, 0.5)),
+					Math.exp(gaussian(rand, 0, 0.5)),
 				)
 				let index = exponentialBucketIndex(durationS, scale)
 				// One scale lower, buckets 2k and 2k + 1 become bucket k.
@@ -668,7 +670,7 @@ export function generateDemoRows({
 	const totalTraces = Num.multiply(hours, ratePerHour)
 	const startMs = Num.subtract(now, Num.multiply(Num.multiply(hours, 3600), 1000))
 	for (let i = 0; i < totalTraces; i = Num.increment(i)) {
-		const offsetMs = floor(
+		const offsetMs = Math.floor(
 			Num.multiply(Num.multiply(Num.multiply(Num.divideUnsafe(i, totalTraces), hours), 3600), 1000),
 		)
 		const ts = DateTime.toDateUtc(DateTime.makeUnsafe(Num.sum(startMs, offsetMs)))
@@ -682,7 +684,7 @@ export function generateDemoRows({
 
 	// Each seed is its own instance, so the running totals of a second seed over the same
 	// hours are a second series and not interleaved into the first.
-	const instanceId = `demo-${floor(Num.multiply(rand(), 0xffffffff)).toString(16)}`
+	const instanceId = `demo-${Math.floor(Num.multiply(rand(), 0xffffffff)).toString(16)}`
 	const { metricGaugeRows, metricSumRows } = generateRuntimeMetrics(rand, orgId, startMs, now, instanceId)
 	const metricHistogramRows = generateDurationHistograms(rand, orgId, startMs, now, instanceId)
 	const metricExponentialHistogramRows = generateQueryDurationHistograms(

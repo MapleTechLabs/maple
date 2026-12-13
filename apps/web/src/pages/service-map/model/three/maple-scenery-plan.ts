@@ -1,4 +1,3 @@
-import { PI, atan2, ceil, cos, floor as mathFloor, hypot, sin } from "@maple/math"
 import type { FactoryLink } from "./factory-routing"
 import {
 	beltGap,
@@ -52,7 +51,10 @@ export const onLand = (world: World, x: number, z: number, margin: number) =>
 /** Distance from the creek's nearer bank; negative in the water. */
 export const creekGap = (creek: Creek, x: number, z: number) =>
 	Arr.reduce(creek.samples, Infinity, (gap, p) =>
-		Num.ReducerMin.combine(gap, Num.subtract(hypot(Num.subtract(x, p.x), Num.subtract(z, p.z)), p.w)),
+		Num.ReducerMin.combine(
+			gap,
+			Num.subtract(Math.hypot(Num.subtract(x, p.x), Num.subtract(z, p.z)), p.w),
+		),
 	)
 
 /** Room for a landmark: clear of zones by `gap`, of belts by 0.75 plus a little, and of the creek. */
@@ -70,10 +72,10 @@ function along(world: World, theta: number, gap: number) {
 	const { meadow } = world
 	const at = (r: number) =>
 		[
-			Num.sum(meadow.cx, Num.multiply(cos(theta), r)),
-			Num.sum(meadow.cz, Num.multiply(sin(theta), r)),
+			Num.sum(meadow.cx, Num.multiply(Math.cos(theta), r)),
+			Num.sum(meadow.cz, Num.multiply(Math.sin(theta), r)),
 		] as const
-	const radii = Array.from({ length: ceil(Num.divideUnsafe(meadow.reach, 0.2)) }, (_, i) =>
+	const radii = Array.from({ length: Math.ceil(Num.divideUnsafe(meadow.reach, 0.2)) }, (_, i) =>
 		Num.multiply(i, 0.2),
 	)
 	// Skip the gaps between zones: only look beyond the last point still near one.
@@ -88,19 +90,19 @@ export function landmarks(world: World) {
 	const { creek, lake, meadow } = world
 	const ford = creek.at(creek.bridge),
 		snag = creek.at(Num.multiply(creek.length, 0.55))
-	const bearing = atan2(Num.subtract(lake.cz, meadow.cz), Num.subtract(lake.cx, meadow.cx))
+	const bearing = Math.atan2(Num.subtract(lake.cz, meadow.cz), Num.subtract(lake.cx, meadow.cx))
 	// The dock faces the clearing, turned away from where the creek leaves the lake.
-	const dockAngle = Num.sum(Num.sum(bearing, PI), 0.7)
+	const dockAngle = Num.sum(Num.sum(bearing, Math.PI), 0.7)
 	const shore = (angle: number, out: number) =>
 		[
-			Num.sum(lake.cx, Num.multiply(cos(angle), Num.sum(lake.radiusAt(angle), out))),
+			Num.sum(lake.cx, Num.multiply(Math.cos(angle), Num.sum(lake.radiusAt(angle), out))),
 			-0.14,
-			Num.sum(lake.cz, Num.multiply(sin(angle), Num.sum(lake.radiusAt(angle), out))),
+			Num.sum(lake.cz, Num.multiply(Math.sin(angle), Num.sum(lake.radiusAt(angle), out))),
 		] as const
-	const [fx, fz] = along(world, Num.multiply(0.8, PI), 2.2)
-	const fenceTheta = Num.multiply(0.97, PI)
+	const [fx, fz] = along(world, Num.multiply(0.8, Math.PI), 2.2)
+	const fenceTheta = Num.multiply(0.97, Math.PI)
 	const [mx, mz] = along(world, fenceTheta, 1.8)
-	const [tx, tz] = [-sin(fenceTheta), cos(fenceTheta)]
+	const [tx, tz] = [-Math.sin(fenceTheta), Math.cos(fenceTheta)]
 	// The longest fence, up to 3.4 units, whose every post keeps clear.
 	const half = Option.getOrElse(
 		Arr.findFirst([1.7, 1.2, 0.8, 0.4], (h) =>
@@ -115,7 +117,7 @@ export function landmarks(world: World) {
 	)
 	const floor = -0.14
 	return {
-		bridge: { at: [ford.x, floor, ford.z] as const, yaw: atan2(ford.nx, ford.nz) },
+		bridge: { at: [ford.x, floor, ford.z] as const, yaw: Math.atan2(ford.nx, ford.nz) },
 		campfire: [fx, floor, fz] as const,
 		fence: {
 			from: [
@@ -129,7 +131,7 @@ export function landmarks(world: World) {
 			floor,
 			Num.sum(mz, Num.multiply(tz, Num.sum(half, 0.7))),
 		] as const,
-		dock: { at: shore(dockAngle, 0.15), yaw: atan2(-cos(dockAngle), -sin(dockAngle)) },
+		dock: { at: shore(dockAngle, 0.15), yaw: Math.atan2(-Math.cos(dockAngle), -Math.sin(dockAngle)) },
 		deer: shore(Num.subtract(bearing, 0.6), 0.6),
 		perch: [
 			Num.sum(snag.x, Num.multiply(snag.nx, Num.sum(snag.w, 0.75))),
@@ -143,7 +145,7 @@ export type Landmarks = ReturnType<typeof landmarks>
 
 function blocked(marks: Landmarks, x: number, z: number) {
 	const near = ([sx, , sz]: readonly [number, number, number], r: number) =>
-		hypot(Num.subtract(x, sx), Num.subtract(z, sz)) < r
+		Math.hypot(Num.subtract(x, sx), Num.subtract(z, sz)) < r
 	if (near(marks.campfire, 1.25) || near(marks.bridge.at, 0.95) || near(marks.dock.at, 0.8)) return true
 	if (Arr.some([marks.deer, marks.fox, marks.perch], (mark) => near(mark, 0.85))) return true
 	const [ax, az] = marks.fence.from,
@@ -160,7 +162,7 @@ function blocked(marks: Landmarks, x: number, z: number) {
 		),
 	)
 	return (
-		hypot(
+		Math.hypot(
 			Num.subtract(x, Num.sum(ax, Num.multiply(dx, t))),
 			Num.subtract(z, Num.sum(az, Num.multiply(dz, t))),
 		) < 0.6
@@ -198,13 +200,13 @@ export function forestPlan(world: World, marks: Landmarks, ground: Ground) {
 	const { meadow } = world
 	const extent = Num.ReducerMax.combineAll(meadow.radii)
 	const step = 1.15
-	const cells = ceil(Num.divideUnsafe(Num.multiply(extent, 2), step))
+	const cells = Math.ceil(Num.divideUnsafe(Num.multiply(extent, 2), step))
 	return Arr.filter(
 		Array.from({ length: Num.multiply(cells, cells) }, (_, n): Plant | null => {
 			const gx = Num.sum(Num.subtract(meadow.cx, extent), Num.multiply(Num.remainder(n, cells), step)),
 				gz = Num.sum(
 					Num.subtract(meadow.cz, extent),
-					Num.multiply(mathFloor(Num.divideUnsafe(n, cells)), step),
+					Num.multiply(Math.floor(Num.divideUnsafe(n, cells)), step),
 				)
 			const x = Num.sum(gx, Num.multiply(Num.subtract(hash(gx, gz), 0.5), 0.8)),
 				z = Num.sum(gz, Num.multiply(Num.subtract(hash(gz, gx), 0.5), 0.8))
@@ -273,7 +275,7 @@ export function groundOf(world: World, marks: Landmarks) {
 		([x, , z]) => [x, z] as const,
 	)
 	const footpath = (end: Point) => {
-		const bearing = atan2(Num.subtract(end[1], meadow.cz), Num.subtract(end[0], meadow.cx))
+		const bearing = Math.atan2(Num.subtract(end[1], meadow.cz), Num.subtract(end[0], meadow.cx))
 		return Option.getOrNull(
 			Arr.findFirst(
 				Arr.map([-0.4, 0.4], (turn) => trail(along(world, Num.sum(bearing, turn), 1.1), end)),
@@ -291,13 +293,13 @@ export function groundOf(world: World, marks: Landmarks) {
 	)
 	const pathGap = (x: number, z: number) =>
 		Arr.reduce(paths.flat(), Infinity, (gap, [px, pz]) =>
-			Num.ReducerMin.combine(gap, hypot(Num.subtract(x, px), Num.subtract(z, pz))),
+			Num.ReducerMin.combine(gap, Math.hypot(Num.subtract(x, px), Num.subtract(z, pz))),
 		)
 	const clearMounds = Arr.filter(
 		Array.from({ length: 24 }, (_, i) => {
 			const radius = Num.sum(0.9, Num.multiply(hash(i, 3.3), 0.5))
 			const [x, z] = meadow.point(
-				Num.multiply(Num.multiply(hash(i, 9.9), PI), 2),
+				Num.multiply(Num.multiply(hash(i, 9.9), Math.PI), 2),
 				Num.sum(Num.sum(0.8, Num.multiply(hash(5.5, i), 1.8)), radius),
 			)
 			const room = Num.multiply(radius, 1.3)
@@ -309,9 +311,9 @@ export function groundOf(world: World, marks: Landmarks) {
 				pathGap(x, z) >= Num.sum(room, 0.3) &&
 				Arr.every(
 					landmarks,
-					([lx, lz]) => hypot(Num.subtract(x, lx), Num.subtract(z, lz)) >= Num.sum(room, 0.8),
+					([lx, lz]) => Math.hypot(Num.subtract(x, lx), Num.subtract(z, lz)) >= Num.sum(room, 0.8),
 				)
-			return clear ? { x, z, radius, steps: Num.sum(1, mathFloor(Num.multiply(hash(z, x), 2))) } : null
+			return clear ? { x, z, radius, steps: Num.sum(1, Math.floor(Num.multiply(hash(z, x), 2))) } : null
 		}),
 		(mound): mound is { x: number; z: number; radius: number; steps: number } => mound !== null,
 	)
@@ -319,7 +321,7 @@ export function groundOf(world: World, marks: Landmarks) {
 		Arr.filter(clearMounds, (mound, i) =>
 			Arr.every(
 				clearMounds.slice(0, i),
-				(other) => hypot(Num.subtract(mound.x, other.x), Num.subtract(mound.z, other.z)) > 3.5,
+				(other) => Math.hypot(Num.subtract(mound.x, other.x), Num.subtract(mound.z, other.z)) > 3.5,
 			),
 		).slice(0, 3),
 		(mound, i) =>
@@ -352,7 +354,7 @@ function walkable(world: World, x: number, z: number) {
 
 /** A winding trail: a bowed curve between two points with a little noise along it. */
 function trail([ax, az]: Point, [bx, bz]: Point): Point[] {
-	const length = nonZeroOr(hypot(Num.subtract(bx, ax), Num.subtract(bz, az)), 1)
+	const length = nonZeroOr(Math.hypot(Num.subtract(bx, ax), Num.subtract(bz, az)), 1)
 	const [px, pz] = [
 		Num.divideUnsafe(-Num.subtract(bz, az), length),
 		Num.divideUnsafe(Num.subtract(bx, ax), length),
@@ -361,7 +363,7 @@ function trail([ax, az]: Point, [bx, bz]: Point): Point[] {
 		Num.multiply(Num.subtract(hash(ax, bz), 0.5), 2),
 		Num.ReducerMin.combine(1.2, Num.multiply(length, 0.3)),
 	)
-	const count = Num.ReducerMax.combine(6, ceil(Num.divideUnsafe(length, 0.3)))
+	const count = Num.ReducerMax.combine(6, Math.ceil(Num.divideUnsafe(length, 0.3)))
 	return Array.from({ length: Num.increment(count) }, (_, i) => {
 		const t = Num.divideUnsafe(i, count)
 		const sway = Num.sum(
@@ -374,7 +376,7 @@ function trail([ax, az]: Point, [bx, bz]: Point): Point[] {
 					),
 					0.35,
 				),
-				sin(Num.multiply(PI, t)),
+				Math.sin(Num.multiply(Math.PI, t)),
 			),
 		)
 		return [

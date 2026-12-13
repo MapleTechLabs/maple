@@ -1,5 +1,4 @@
 /** The maintenance window dialog's form: its fields, the checks before a save, and the request it sends. */
-import { ceil, floor } from "@maple/math"
 import {
 	AlertMaintenanceWindowName,
 	AlertMaintenanceWindowReason,
@@ -153,7 +152,7 @@ const weekOrder = (days: ReadonlyArray<MaintenanceWeekday>): ReadonlyArray<Maint
 	)
 
 /** The dialog edits one-off times to the minute, so seconds from an API-created window never count as a change. */
-const minuteOf = (iso: string): number => floor(Num.divideUnsafe(toEpochMs(iso), 60_000))
+const minuteOf = (iso: string): number => Math.floor(Num.divideUnsafe(toEpochMs(iso), 60_000))
 
 const scheduleKey = (schedule: V2MaintenanceSchedule): string =>
 	schedule.type === "once"
@@ -264,7 +263,7 @@ const HOUR_MS = Num.multiply(60, 60_000)
 
 /** A new window: weekly at 02:00 for two hours, or once from the next full hour, in `timeZone`. */
 export const newForm = (nowMs: number, timeZone: string): Form => {
-	const nextHourMs = Num.multiply(ceil(Num.divideUnsafe(Num.increment(nowMs), HOUR_MS)), HOUR_MS)
+	const nextHourMs = Num.multiply(Math.ceil(Num.divideUnsafe(Num.increment(nowMs), HOUR_MS)), HOUR_MS)
 	return {
 		editing: null,
 		name: "",

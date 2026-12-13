@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor, sin } from "@maple/math"
 import { githubAuditCategoryStates } from "@maple/domain/github-audit"
 import {
 	CodeReviewTeam,
@@ -87,7 +86,7 @@ const activityAt = (nowMs: number) => {
 		(index) => {
 			const at = Num.subtract(nowMs, Num.multiply(Num.subtract(364, index), DAY))
 			// Busy and quiet stretches, like a real year: a release push, a summer lull.
-			const season = Num.sum(0.55, Num.multiply(0.45, sin(Num.divideUnsafe(index, 38))))
+			const season = Num.sum(0.55, Num.multiply(0.45, Math.sin(Num.divideUnsafe(index, 38))))
 			const day = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(at)))
 			const weekday = DateTime.toDateUtc(DateTime.makeUnsafe(at)).getUTCDay()
 			const busy = Num.multiply(weekday === 0 || weekday === 6 ? 0.15 : 1, season)
@@ -98,10 +97,10 @@ const activityAt = (nowMs: number) => {
 								day,
 								login,
 								repository:
-									REPOSITORIES[floor(Num.multiply(next(), REPOSITORIES.length))] ??
+									REPOSITORIES[Math.floor(Num.multiply(next(), REPOSITORIES.length))] ??
 									"acme/web",
-								opened: Num.sum(1, floor(Num.multiply(next(), 3))),
-								merged: floor(Num.multiply(next(), 3)),
+								opened: Num.sum(1, Math.floor(Num.multiply(next(), 3))),
+								merged: Math.floor(Num.multiply(next(), 3)),
 							},
 						]
 					: [],

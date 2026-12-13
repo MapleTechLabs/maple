@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { localCalendarDate, startOfDayInTimeZone } from "@maple/query-client/datetime"
 import { isValidRawSql } from "@maple/domain/raw-sql"
 import {
@@ -1274,12 +1273,12 @@ export function formatAlertDuration(startStr: string | null, endStr: string | nu
 		: DateTime.nowUnsafe().epochMilliseconds
 	const diffMs = Num.subtract(end, start)
 	if (diffMs < 0) return EMPTY_VALUE
-	const mins = floor(Num.divideUnsafe(diffMs, 60_000))
+	const mins = Math.floor(Num.divideUnsafe(diffMs, 60_000))
 	if (mins < 60) return `${mins}m`
-	const hours = floor(Num.divideUnsafe(mins, 60))
+	const hours = Math.floor(Num.divideUnsafe(mins, 60))
 	const remainMins = Num.remainder(mins, 60)
 	if (hours < 24) return remainMins > 0 ? `${hours}h ${remainMins}m` : `${hours}h`
-	const days = floor(Num.divideUnsafe(hours, 24))
+	const days = Math.floor(Num.divideUnsafe(hours, 24))
 	return `${days}d ${Num.remainder(hours, 24)}h`
 }
 

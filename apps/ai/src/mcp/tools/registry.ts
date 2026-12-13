@@ -3,7 +3,6 @@
  * The whole registry, every tool defined up front: the catalog chat, permissions, evals and tests
  * read. A public `tools/call` loads one tool instead (`tool-modules.generated.ts`, `tool-lookup.ts`).
  */
-import { floor } from "@maple/math"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import { Context, Random, Number as Num, Effect, Result, Schema, Array as Arr } from "effect"
 import { registerAddDashboardWidgetTool } from "./add-dashboard-widget"
@@ -367,7 +366,7 @@ const phrasesByName = new Map(Arr.map(mapleToolDefinitions, ({ name, phrases }) 
  */
 export const mapleToolPhrase = (name: string): string | undefined => {
 	const phrases = phrasesByName.get(name)
-	return phrases?.[floor(Num.multiply(liveRandom.nextDoubleUnsafe(), phrases.length))]
+	return phrases?.[Math.floor(Num.multiply(liveRandom.nextDoubleUnsafe(), phrases.length))]
 }
 
 /** The catalog as one surface sees it. What a surface cannot see, it cannot call either. */

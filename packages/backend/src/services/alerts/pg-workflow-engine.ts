@@ -15,7 +15,6 @@
  * - Renews the run lease while active and abandons the attempt cleanly (`instance.abandoned = true`)
  *   if another tick takes over, skipping durable finalizers so the new owner replays cleanly.
  */
-import { ceil } from "@maple/math"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
@@ -1138,7 +1137,7 @@ export const runClaimedWorkflow = <
 						}
 						return
 					}
-					const deliverAt = Num.sum(decideAt, ceil(Duration.toMillis(clock.duration)))
+					const deliverAt = Num.sum(decideAt, Math.ceil(Duration.toMillis(clock.duration)))
 					const nodeId = nodeIdFromClockName(clock.name)
 					const ok = yield* dieOnEngineFailure(
 						dbExecute((db) =>

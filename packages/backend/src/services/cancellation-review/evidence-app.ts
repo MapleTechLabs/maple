@@ -3,7 +3,6 @@
  * in Maple, read from Postgres as small aggregates. Each part is its own read
  * and is null when that read fails or is slow; the rest still arrive.
  */
-import { floor } from "@maple/math"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import {
@@ -260,7 +259,7 @@ export const onboardingOf = (row: OnboardingRow | null, atMs: number): Cancellat
 				? null
 				: Num.ReducerMax.combine(
 						0,
-						floor(Num.divideUnsafe(Num.subtract(firstData, row.createdAt), DAY_MS)),
+						Math.floor(Num.divideUnsafe(Num.subtract(firstData, row.createdAt), DAY_MS)),
 					),
 		lifecycleEmailsSent: Arr.map(
 			Arr.sortWith(

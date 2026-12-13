@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // BOUNDARY-FILE: tiles render whatever their endpoint answered; rows are untyped query results.
-import { abs } from "@maple/math"
 import type { DashboardDocument } from "@maple/domain/http"
 import { EMPTY_VALUE, formatValueByUnit } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
@@ -103,8 +102,8 @@ const cellText = (value: unknown): string =>
 const plainNumber = (value: unknown): string | undefined =>
 	typeof value === "number" && Number.isFinite(value)
 		? value.toLocaleString("en-US", {
-				useGrouping: abs(value) >= 10_000,
-				...(abs(value) < 1 && value !== 0
+				useGrouping: Math.abs(value) >= 10_000,
+				...(Math.abs(value) < 1 && value !== 0
 					? { maximumSignificantDigits: 3 }
 					: { maximumFractionDigits: 2 }),
 			})

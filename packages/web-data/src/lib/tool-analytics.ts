@@ -7,7 +7,6 @@
 // these shapes (see `api/warehouse/ai-session-tools.ts`); nothing downstream of
 // that ever sees a wire shape.
 
-import { abs, floor } from "@maple/math"
 import { AI_TOOLS_BREAKDOWN_MAX } from "@maple/domain/http"
 import {
 	EMPTY_VALUE,
@@ -186,7 +185,7 @@ export function fillSeriesBuckets(
 	const byBucket = new Map(Arr.map(points, (point) => [point.bucket, point]))
 	const filled: ToolSeriesPoint[] = []
 	for (
-		let bucket = Num.multiply(floor(Num.divideUnsafe(startMs, stepMs)), stepMs);
+		let bucket = Num.multiply(Math.floor(Num.divideUnsafe(startMs, stepMs)), stepMs);
 		bucket < endMs;
 		bucket = Num.sum(bucket, stepMs)
 	) {
@@ -395,19 +394,19 @@ export function toolDelta(
 	if (!Number.isFinite(before) || !Number.isFinite(after)) return null
 
 	const direction = (change: number, epsilon: number): ToolDelta["direction"] =>
-		abs(change) < epsilon ? "flat" : change > 0 ? "up" : "down"
+		Math.abs(change) < epsilon ? "flat" : change > 0 ? "up" : "down"
 	const rose = after > before
 	const good = metricRiseIsBad(metric) ? !rose : rose
 
 	if (metric === "error_rate") {
 		const points = Num.multiply(Num.subtract(after, before), 100)
-		return { text: `${abs(points).toFixed(1)}pp`, direction: direction(points, 0.05), good }
+		return { text: `${Math.abs(points).toFixed(1)}pp`, direction: direction(points, 0.05), good }
 	}
 	if (metric === "duration") {
 		const change = Num.subtract(after, before)
 		return {
 			// `formatDurationNs` prints zero as "—", which reads as "no reading".
-			text: change === 0 ? "0ms" : formatDurationNs(abs(change)),
+			text: change === 0 ? "0ms" : formatDurationNs(Math.abs(change)),
 			// A tenth of a millisecond is not a latency change anyone is reading.
 			direction: direction(change, 100_000),
 			good,
@@ -417,7 +416,7 @@ export function toolDelta(
 	// "up ∞%" is not a reading.
 	if (before === 0) return null
 	const change = Num.divideUnsafe(Num.subtract(after, before), before)
-	return { text: formatPercent(abs(change)), direction: direction(change, 0.001), good }
+	return { text: formatPercent(Math.abs(change)), direction: direction(change, 0.001), good }
 }
 
 /**

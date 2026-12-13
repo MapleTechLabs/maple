@@ -1,7 +1,6 @@
 // The slice of Cloudflare's REST API the cost source uses: the accounts a token reads, an account's
 // daily billable usage and its subscriptions. Each call reads the status off a plain request, and
 // every failure is one `CloudflareBillingError` whose `kind` says what the caller does next.
-import { ceil } from "@maple/math"
 import { Number as Num, Duration, Effect, Redacted, Schema, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import type { CostPullWindow } from "../../CostProvider"
@@ -266,7 +265,7 @@ export const listSubscriptions = (
 		const perPage = info?.per_page ?? PAGE_SIZE
 		const stated =
 			info?.total_pages ??
-			(total === null ? null : ceil(Num.divideUnsafe(total, Num.ReducerMax.combine(1, perPage))))
+			(total === null ? null : Math.ceil(Num.divideUnsafe(total, Num.ReducerMax.combine(1, perPage))))
 		// With neither figure, a page that is not full is the whole list. A full one may be part of it.
 		const pages = stated ?? (first.result.length < perPage ? 1 : null)
 		if (pages === null || pages > MAX_SUBSCRIPTION_PAGES) {

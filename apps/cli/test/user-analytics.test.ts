@@ -8,7 +8,6 @@
 // and bucket for bucket, including on who is NOT new in a window because their first day was
 // before it. The history spans four months, so every read crosses a month's end.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -38,7 +37,7 @@ const DAY_MS = 86_400_000
 /** The history's length in days; it ends yesterday, so nothing is past the tables' TTL. */
 const HISTORY_DAYS = 120
 /** Day 0 as days since the epoch. */
-const DAY_ZERO = floor(DateTime.nowUnsafe().epochMilliseconds / DAY_MS) - HISTORY_DAYS
+const DAY_ZERO = Math.floor(DateTime.nowUnsafe().epochMilliseconds / DAY_MS) - HISTORY_DAYS
 
 const dayText = (day: number): string =>
 	Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe((DAY_ZERO + day) * DAY_MS)))

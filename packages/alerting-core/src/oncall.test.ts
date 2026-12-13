@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { DateTime, Number as Num, Array as Arr, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { OnCallOverride, OnCallScheduleConfig } from "@maple/domain/http/oncall-schedules"
@@ -468,7 +467,10 @@ describe("render and onCallAt agree", () => {
 		const fromMs = at("2026-03-01T00:00:00Z")
 		const toMs = fromMs + 60 * 24 * HOUR
 		const render = renderOnCall(config, overrides, fromMs, toMs)
-		const samples = Arr.makeBy(floor((toMs - fromMs) / (37 * 60_000)), (i) => fromMs + i * 37 * 60_000)
+		const samples = Arr.makeBy(
+			Math.floor((toMs - fromMs) / (37 * 60_000)),
+			(i) => fromMs + i * 37 * 60_000,
+		)
 
 		const mismatches = Arr.filter(samples, (t) => {
 			const expected = Arr.findFirst(render.effective, (s) => s.startMs <= t && t < s.endMs).pipe(

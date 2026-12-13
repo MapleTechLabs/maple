@@ -12,7 +12,6 @@
 // Only builders swept through a pipe, or composed into a fixtured builder, are
 // exempt; every other builder has a fixture, so its tenant scope is checked.
 
-import { floor } from "@maple/math"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "../ch"
 import { baselineWarehouseCapabilities } from "../capabilities"
@@ -75,7 +74,7 @@ const USER_ANALYTICS_SERVICE_SCOPE = {
 	services: ["storefront-web"],
 	eventServices: ["storefront-web"],
 } as const
-const FIXTURE_END_DAY = floor(Num.divideUnsafe(DateTime.toEpochMillis(END_UTC), 86_400_000))
+const FIXTURE_END_DAY = Math.floor(Num.divideUnsafe(DateTime.toEpochMillis(END_UTC), 86_400_000))
 const USER_ANALYTICS_DAYS = { startDay: Num.subtract(FIXTURE_END_DAY, 90), endDay: FIXTURE_END_DAY }
 const USER_ANALYTICS_HISTORY = { ...USER_ANALYTICS_DAYS, historyDay: Num.subtract(FIXTURE_END_DAY, 366) }
 const USER_ANALYTICS_PARAMS = { orgId: ORG_ID }

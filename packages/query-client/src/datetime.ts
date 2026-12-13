@@ -9,7 +9,6 @@
 // DateTime string into an unambiguous UTC value. Already-zoned strings (with a
 // `Z` or numeric offset) and non-matching shapes are passed through untouched.
 
-import { abs, ceil as mathCeil, floor as mathFloor, imul } from "@maple/math"
 import {
 	Number as Num,
 	DateTime,
@@ -110,13 +109,16 @@ export function serviceHealthSnapshotHours(
 	endTime: string,
 ): { readonly startMs: number; readonly endMs: number; readonly seconds: number } {
 	const startSecondMs = Num.multiply(
-		mathFloor(Num.divideUnsafe(parseWarehouseDateTime(startTime), 1000)),
+		Math.floor(Num.divideUnsafe(parseWarehouseDateTime(startTime), 1000)),
 		1000,
 	)
-	const endSecondMs = Num.multiply(mathFloor(Num.divideUnsafe(parseWarehouseDateTime(endTime), 1000)), 1000)
-	const startMs = Num.multiply(mathFloor(Num.divideUnsafe(startSecondMs, HOUR_MS)), HOUR_MS)
+	const endSecondMs = Num.multiply(
+		Math.floor(Num.divideUnsafe(parseWarehouseDateTime(endTime), 1000)),
+		1000,
+	)
+	const startMs = Num.multiply(Math.floor(Num.divideUnsafe(startSecondMs, HOUR_MS)), HOUR_MS)
 	const endMs = Num.multiply(
-		mathFloor(Num.divideUnsafe(Num.subtract(Num.sum(endSecondMs, HOUR_MS), 1000), HOUR_MS)),
+		Math.floor(Num.divideUnsafe(Num.subtract(Num.sum(endSecondMs, HOUR_MS), 1000), HOUR_MS)),
 		HOUR_MS,
 	)
 	return {
@@ -472,7 +474,7 @@ export function timeZoneOffsetMs(timeZone: string, epochMs: number): number {
 		parts.second,
 	)
 	// Drop the sub-second part: the wall clock was read at whole seconds.
-	return Num.subtract(wallClockAsUtc, Num.multiply(mathFloor(Num.divideUnsafe(epochMs, 1000)), 1000))
+	return Num.subtract(wallClockAsUtc, Num.multiply(Math.floor(Num.divideUnsafe(epochMs, 1000)), 1000))
 }
 
 /** Midnight in `timeZone` for the day containing `epochMs`. */
@@ -719,7 +721,7 @@ export function snapRangeForCache(
 	if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return range
 
 	const gridMs = Num.multiply(cacheSnapSecondsForRange(Num.subtract(endMs, startMs)), 1000)
-	const snappedEndMs = Num.multiply(mathFloor(Num.divideUnsafe(endMs, gridMs)), gridMs)
+	const snappedEndMs = Num.multiply(Math.floor(Num.divideUnsafe(endMs, gridMs)), gridMs)
 
 	return {
 		startTime: options?.anchoredStart
@@ -868,7 +870,7 @@ export function computeBucketSeconds(
 	const minBuckets = options?.minBuckets ?? 6
 	const minBucketSeconds = options?.minBucketSeconds ?? 0
 	const rangeSeconds = Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
-	const raw = Num.ReducerMax.combine(mathCeil(Num.divideUnsafe(rangeSeconds, targetPoints)), 1)
+	const raw = Num.ReducerMax.combine(Math.ceil(Num.divideUnsafe(rangeSeconds, targetPoints)), 1)
 
 	const ladder = Arr.filter(AUTO_BUCKET_LADDER, (candidate) => candidate >= minBucketSeconds)
 	const rungs: Arr.NonEmptyReadonlyArray<number> = Arr.isReadonlyArrayNonEmpty(ladder)
@@ -876,11 +878,11 @@ export function computeBucketSeconds(
 		: [Arr.lastNonEmpty(AUTO_BUCKET_LADDER)]
 
 	let bucket: number = Arr.reduce(rungs, Arr.headNonEmpty(rungs), (best, candidate) =>
-		abs(Num.subtract(candidate, raw)) < abs(Num.subtract(best, raw)) ? candidate : best,
+		Math.abs(Num.subtract(candidate, raw)) < Math.abs(Num.subtract(best, raw)) ? candidate : best,
 	)
 
 	// Never coarser than what keeps at least `minBuckets` buckets over the range.
-	const maxBucketForMin = mathFloor(Num.divideUnsafe(rangeSeconds, minBuckets))
+	const maxBucketForMin = Math.floor(Num.divideUnsafe(rangeSeconds, minBuckets))
 	if (bucket > maxBucketForMin) {
 		const finer = Arr.filter(rungs, (candidate) => candidate <= maxBucketForMin)
 		// `rungs[0]` rather than the raw ladder's floor: `minBuckets` must not be
@@ -1026,7 +1028,7 @@ export function computeBucketSecondsForWidth(
 	const minBuckets = options.minBuckets ?? 6
 	const maxDataPoints = Num.ReducerMin.combine(
 		MAX_AUTO_DATA_POINTS,
-		Num.ReducerMax.combine(MIN_AUTO_DATA_POINTS, mathFloor(options.maxDataPoints)),
+		Num.ReducerMax.combine(MIN_AUTO_DATA_POINTS, Math.floor(options.maxDataPoints)),
 	)
 	const rangeSeconds = Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
 
@@ -1034,14 +1036,14 @@ export function computeBucketSecondsForWidth(
 
 	// The rounding can land below the raw width (e.g. 1400px over 7d → 432s → 5m
 	// = 2016 points); walk up the ladder until the window fits the budget.
-	while (mathCeil(Num.divideUnsafe(rangeSeconds, bucket)) > MAX_AUTO_DATA_POINTS) {
+	while (Math.ceil(Num.divideUnsafe(rangeSeconds, bucket)) > MAX_AUTO_DATA_POINTS) {
 		const next = Arr.findFirst(WIDTH_INTERVAL_LADDER, ([, seconds]) => seconds > bucket)
 		if (Option.isNone(next)) break
 		bucket = next.value[1]
 	}
 
 	// Never coarser than what keeps at least `minBuckets` buckets over the range.
-	const maxBucketForMin = mathFloor(Num.divideUnsafe(rangeSeconds, minBuckets))
+	const maxBucketForMin = Math.floor(Num.divideUnsafe(rangeSeconds, minBuckets))
 	if (bucket > maxBucketForMin) {
 		const finer = Arr.filter(WIDTH_INTERVAL_LADDER, ([, seconds]) => seconds <= maxBucketForMin)
 		bucket = Arr.isReadonlyArrayNonEmpty(finer)
@@ -1133,7 +1135,7 @@ export const ALERT_MAX_EVALUATION_INTERVAL_MINUTES = 5
 export const alertEvaluationIntervalMinutes = (windowMinutes: number): number =>
 	Num.ReducerMin.combine(
 		ALERT_MAX_EVALUATION_INTERVAL_MINUTES,
-		Num.ReducerMax.combine(1, mathFloor(Num.divideUnsafe(windowMinutes, 5))),
+		Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(windowMinutes, 5))),
 	)
 
 /**
@@ -1211,7 +1213,7 @@ export const nextSlowerAlertInterval = (
 const alertRulePhase = (key: string, intervalMinutes: number): number => {
 	let hash = 0x811c9dc5
 	for (let i = 0; i < key.length; i = Num.increment(i)) {
-		hash = imul(hash ^ Option.getOrElse(Str.charCodeAt(key, i), () => 0), 0x01000193)
+		hash = Math.imul(hash ^ Option.getOrElse(Str.charCodeAt(key, i), () => 0), 0x01000193)
 	}
 	return Num.remainder(hash >>> 0, intervalMinutes)
 }
@@ -1248,7 +1250,7 @@ export const isAlertRuleDue = (input: AlertRuleDueInput): boolean => {
 		(input.phaseKey !== undefined && elapsed === Num.multiply(intervalMinutes, tickMs))
 	)
 		return true
-	const tick = mathFloor(Num.divideUnsafe(input.windowEndMs, tickMs))
+	const tick = Math.floor(Num.divideUnsafe(input.windowEndMs, tickMs))
 	return (
 		Num.remainder(tick, intervalMinutes) ===
 		alertRulePhase(input.phaseKey ?? input.ruleId, intervalMinutes)
@@ -1257,12 +1259,12 @@ export const isAlertRuleDue = (input: AlertRuleDueInput): boolean => {
 
 export const floorToBucketMs = (epochMs: number, bucketSeconds: number): number => {
 	const bucketMs = Num.multiply(bucketSeconds, 1000)
-	return Num.multiply(mathFloor(Num.divideUnsafe(epochMs, bucketMs)), bucketMs)
+	return Num.multiply(Math.floor(Num.divideUnsafe(epochMs, bucketMs)), bucketMs)
 }
 
 const ceilToBucketMs = (epochMs: number, bucketSeconds: number): number => {
 	const bucketMs = Num.multiply(bucketSeconds, 1000)
-	return Num.multiply(mathCeil(Num.divideUnsafe(epochMs, bucketMs)), bucketMs)
+	return Num.multiply(Math.ceil(Num.divideUnsafe(epochMs, bucketMs)), bucketMs)
 }
 
 /**

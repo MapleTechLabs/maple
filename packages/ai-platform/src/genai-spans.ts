@@ -17,7 +17,6 @@
  * first (counted in `maple_ai.input_messages_dropped`), then truncate oversized part payloads in
  * place; tool values are wrapped and truncated as objects.
  */
-import { ceil, floor as mathFloor } from "@maple/math"
 import {
 	MAPLE_GENAI_CONTENT_REDACTED_ATTR,
 	MAPLE_GENAI_INPUT_MESSAGES_DROPPED_ATTR,
@@ -135,7 +134,7 @@ const systemInstructionsJson = (prompt: Prompt.Prompt): string | undefined => {
 	if (json.length <= SYSTEM_INSTRUCTIONS_BUDGET) return json
 	const cap = Num.ReducerMax.combine(
 		256,
-		mathFloor(Num.divideUnsafe(SYSTEM_INSTRUCTIONS_BUDGET, parts.length)),
+		Math.floor(Num.divideUnsafe(SYSTEM_INSTRUCTIONS_BUDGET, parts.length)),
 	)
 	return encodeJson(Arr.map(parts, (part) => ({ ...part, content: truncated(part.content, cap) })))
 }
@@ -266,12 +265,12 @@ export const messagesJson = (
 	if (
 		Arr.reduce(encoded.slice(start), 1, (sum, json) => Num.increment(Num.sum(sum, json.length))) > budget
 	) {
-		const perMessage = mathFloor(Num.divideUnsafe(budget, 8))
+		const perMessage = Math.floor(Num.divideUnsafe(budget, 8))
 		rendered = Arr.map(rendered, (message, index) => {
 			if (index < start) return message
 			const cap = Num.ReducerMax.combine(
 				256,
-				mathFloor(Num.divideUnsafe(perMessage, Num.ReducerMax.combine(1, message.parts.length))),
+				Math.floor(Num.divideUnsafe(perMessage, Num.ReducerMax.combine(1, message.parts.length))),
 			)
 			return { ...message, parts: Arr.map(message.parts, (part) => boundPart(part, cap)) }
 		})
@@ -624,7 +623,7 @@ const withinToolBudget = (text: string, wrap: (prefix: string) => string): strin
 			0,
 			Num.subtract(
 				prefix.length,
-				ceil(Num.divideUnsafe(Num.subtract(out.length, TOOL_JSON_BUDGET), 2)),
+				Math.ceil(Num.divideUnsafe(Num.subtract(out.length, TOOL_JSON_BUDGET), 2)),
 			),
 		)(prefix)
 		out = wrap(prefix)

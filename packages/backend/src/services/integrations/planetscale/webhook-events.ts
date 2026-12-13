@@ -1,4 +1,3 @@
-import { abs, floor, trunc } from "@maple/math"
 import { createHash, createHmac, randomUUID } from "node:crypto"
 import {
 	canonicalJson,
@@ -96,7 +95,7 @@ const validDate = (epochMs: number): Date =>
 export const planetScaleWebhookTimestampMillis = (payload: PlanetScaleWebhookPayload): number | null => {
 	if (payload.timestamp == null || !Number.isFinite(payload.timestamp) || payload.timestamp <= 0)
 		return null
-	const epochMs = trunc(Num.multiply(payload.timestamp, 1_000))
+	const epochMs = Math.trunc(Num.multiply(payload.timestamp, 1_000))
 	return Number.isSafeInteger(epochMs) ? epochMs : null
 }
 
@@ -123,7 +122,7 @@ export const checkPlanetScaleWebhookTimestamp = (
 ): PlanetScaleTimestampCheck => {
 	const timestampMs = planetScaleWebhookTimestampMillis(payload)
 	if (timestampMs === null) return { _tag: "missing" }
-	const driftMs = abs(Num.subtract(nowMs, timestampMs))
+	const driftMs = Math.abs(Num.subtract(nowMs, timestampMs))
 	return driftMs > toleranceMs ? { _tag: "stale", timestampMs, driftMs } : { _tag: "ok", timestampMs }
 }
 
@@ -548,7 +547,7 @@ const BRANCH_STATE_VERB: Record<string, string> = {
  * transition from either source lands on one row under the dedupe index.
  */
 export const truncateToSecond = (epochMs: number): number =>
-	Num.multiply(floor(Num.divideUnsafe(epochMs, 1000)), 1000)
+	Num.multiply(Math.floor(Num.divideUnsafe(epochMs, 1000)), 1000)
 
 export interface InsertPlanetScaleEventInput {
 	readonly orgId: OrgId

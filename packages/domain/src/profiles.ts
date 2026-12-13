@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Array as Arr, Order, Result } from "effect"
 
 // Continuous profiling stacks and the per-function totals read off them, shared by the flame
@@ -166,7 +165,9 @@ const acrossReleases = (name: string, file: string) => frameKey(name, file, 0)
 
 const share = (value: number, whole: number) => (whole > 0 ? Num.divideUnsafe(value, whole) : 0)
 
-const byChange = Order.mapInput(Order.flip(Order.Number), (row: FunctionChange) => abs(row.selfShareChange))
+const byChange = Order.mapInput(Order.flip(Order.Number), (row: FunctionChange) =>
+	Math.abs(row.selfShareChange),
+)
 const byAfterSelf = Order.mapInput(Order.flip(Order.Number), (row: FunctionChange) => row.afterSelf)
 
 /**

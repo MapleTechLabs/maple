@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import type { SpanEvent } from "@maple/query-client"
 import { formatDurationAtStep } from "@maple/ui/lib/format"
 import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
@@ -40,7 +39,7 @@ export function describeSpanEvent(event: SpanEvent): DescribedSpanEvent {
 /** `+12.400ms`: the event's offset into its span, to the microsecond. */
 export function formatEventOffset(offsetMs: number): string {
 	const sign = offsetMs < 0 ? "-" : "+"
-	const magnitude = abs(offsetMs)
+	const magnitude = Math.abs(offsetMs)
 	// Past a second the shared formatter rounds to the millisecond; keep the microseconds.
 	if (magnitude >= 1000)
 		return `${sign}${Str.replace(/0{1,3}$/, "")(Num.divideUnsafe(magnitude, 1000).toFixed(6))}s`

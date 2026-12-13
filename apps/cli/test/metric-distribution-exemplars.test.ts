@@ -2,7 +2,6 @@
 // ClickHouse engine (chDB). The distribution is checked against the observations each export
 // added, bucketed by hand; the exemplars against the highest values per time bucket.
 
-import { abs, floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -124,7 +123,8 @@ const window = (fromMs: number, toMs: number) => ({
 })
 
 /** What an export at `tick` lands in: its time bucket, by the bucket width. */
-const bucketOf = (tickMs: number, widthMs: number) => floor((BASE_MS + tickMs) / widthMs) * widthMs - BASE_MS
+const bucketOf = (tickMs: number, widthMs: number) =>
+	Math.floor((BASE_MS + tickMs) / widthMs) * widthMs - BASE_MS
 
 /** Every export in [fromMs, toMs] with the observations it added. */
 const exportsIn = <S extends ExportedSeries>(series: ReadonlyArray<S>, fromMs: number, toMs: number) =>
@@ -178,7 +178,7 @@ const exponentialReference = (
 			Arr.map(values, (v): Cell => {
 				const bucket = bucketOf(tick, widthMs)
 				if (v === 0) return [bucket, 0, 0, 1]
-				const k = exponentialIndex(abs(v), 0)
+				const k = exponentialIndex(Math.abs(v), 0)
 				return v > 0 ? [bucket, 2 ** k, 2 ** (k + 1), 1] : [bucket, -(2 ** (k + 1)), -(2 ** k), 1]
 			}),
 		),

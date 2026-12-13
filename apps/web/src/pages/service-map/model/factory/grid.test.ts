@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { abs } from "@maple/math"
 import { describe, expect, test } from "vitest"
 import { MODULE } from "../three/machines"
 import { spatialLayout } from "../three/spatial-layout"
@@ -15,7 +14,7 @@ describe("grid", () => {
 		for (const position of rest)
 			for (const axis of [0, 2] as const) {
 				const cells = (position[axis] - first[axis]) / CELL_SIZE
-				expect(abs(cells - Num.round(cells, 0))).toBeLessThan(1e-9)
+				expect(Math.abs(cells - Num.round(cells, 0))).toBeLessThan(1e-9)
 			}
 	})
 

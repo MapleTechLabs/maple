@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Number as Num, Cause, Clock, Effect, Exit, Array as Arr, String as Str, DateTime } from "effect"
@@ -69,7 +68,7 @@ interface WarehouseCall {
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
-const minuteOf = (ms: number) => floor(ms / MINUTE_MS) * MINUTE_MS
+const minuteOf = (ms: number) => Math.floor(ms / MINUTE_MS) * MINUTE_MS
 /** The tick's cutoff and an idle cursor's parking point, for a tick run at `nowMs`. */
 const cutoffAt = (nowMs: number) => minuteOf(nowMs) - MINUTE_MS
 const parkedAt = (nowMs: number) => cutoffAt(nowMs) - 5 * MINUTE_MS
@@ -80,7 +79,7 @@ const timeBound = (sql: string, operator: ">=" | "<", unbounded: number) => {
 	const literal = match?.[2]
 	if (literal === undefined) return unbounded
 	const ms = parseWarehouseDateTime(literal)
-	return match?.[1] === undefined ? ms : floor(ms / 60_000) * 60_000
+	return match?.[1] === undefined ? ms : Math.floor(ms / 60_000) * 60_000
 }
 
 const LOOKUP = "errorTickFirstErrorMinute"

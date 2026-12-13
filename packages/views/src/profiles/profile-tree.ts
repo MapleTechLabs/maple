@@ -1,4 +1,3 @@
-import { imul } from "@maple/math"
 import { codeUnitAt } from "@maple/strings"
 import { Number as Num, Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import { frameKey, type ProfileInput, type ProfileStack } from "@maple/domain/profiles"
@@ -53,7 +52,7 @@ const pathId = (parentId: string, key: string): string => {
 	const text = `${parentId}\u0000${key}`
 	for (let index = 0; index < text.length; index = Num.increment(index)) {
 		hash ^= codeUnitAt(text, index)
-		hash = imul(hash, 0x01000193)
+		hash = Math.imul(hash, 0x01000193)
 	}
 	return `${lastSix(parentId)}${(hash >>> 0).toString(36)}`
 }

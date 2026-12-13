@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { bucketTimeline, computeBucketSecondsForRange, formatWarehouseDateTime } from "@maple/query-client"
 import { DateTime as DT, Number as Num, Array as Arr, Option, String as Str } from "effect"
 
@@ -10,7 +9,7 @@ function toEpochMs(value: string): number {
 
 function ceilToBucketMs(epochMs: number, bucketSeconds: number): number {
 	const bucketMs = Num.multiply(bucketSeconds, 1000)
-	return Num.multiply(ceil(Num.divideUnsafe(epochMs, bucketMs)), bucketMs)
+	return Num.multiply(Math.ceil(Num.divideUnsafe(epochMs, bucketMs)), bucketMs)
 }
 
 /**
@@ -120,7 +119,7 @@ export function computeBucketSeconds(startTime?: string, endTime?: string, targe
  */
 export function quantizeToMinute(bucketSeconds: number): number {
 	if (!Number.isFinite(bucketSeconds) || bucketSeconds <= 60) return 60
-	return Num.multiply(ceil(Num.divideUnsafe(bucketSeconds, 60)), 60)
+	return Num.multiply(Math.ceil(Num.divideUnsafe(bucketSeconds, 60)), 60)
 }
 
 export function buildBucketTimeline(

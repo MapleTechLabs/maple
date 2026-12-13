@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { cn } from "@maple/ui/lib/utils"
 import { type TriggerOptions } from "./tooltip-host.helpers"
 import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
@@ -57,18 +56,18 @@ export const contributionLevel = (count: number, max: number): ContributionLevel
 		? 0
 		: (Num.ReducerMin.combine(
 				4,
-				Num.ReducerMax.combine(1, ceil(Num.multiply(Num.divideUnsafe(count, max), 4))),
+				Num.ReducerMax.combine(1, Math.ceil(Num.multiply(Num.divideUnsafe(count, max), 4))),
 			) as ContributionLevel)
 
 /** Where the days fall: the blank days before the first, the week columns and the month labels. */
 export const contributionLayout = <D extends BaseContributionDay>(days: ReadonlyArray<D>) => {
 	const first = days[0]
 	const lead = first === undefined ? 0 : partsOf(first.day).weekday
-	const weeks = ceil(Num.divideUnsafe(Num.sum(lead, days.length), 7))
+	const weeks = Math.ceil(Num.divideUnsafe(Num.sum(lead, days.length), 7))
 	// A month's label sits over the first week that starts in it.
 	const monthLabels = Arr.flatMap(days, (entry, index) => {
 		const parts = partsOf(entry.day)
-		const column = floor(Num.divideUnsafe(Num.sum(lead, index), 7))
+		const column = Math.floor(Num.divideUnsafe(Num.sum(lead, index), 7))
 		return parts.date === 1 || index === 0
 			? [{ column, label: MONTHS[Num.decrement(parts.month)] ?? "", key: entry.day }]
 			: []

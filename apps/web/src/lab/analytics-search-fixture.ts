@@ -1,4 +1,3 @@
-import { floor, sin } from "@maple/math"
 import type {
 	SearchConsoleIntegrationStatus,
 	SearchConsoleLandingPage,
@@ -145,8 +144,8 @@ export const SEARCH_LANDING: ReadonlyArray<SearchConsoleLandingPage> = Arr.map(
 
 /** A seeded wobble, so the lab draws the same month on every load. */
 const wobble = (seed: number): number => {
-	const x = Num.multiply(sin(Num.multiply(seed, 12.9898)), 43758.5453)
-	return Num.subtract(x, floor(x))
+	const x = Num.multiply(Math.sin(Num.multiply(seed, 12.9898)), 43758.5453)
+	return Num.subtract(x, Math.floor(x))
 }
 
 const DAY_MS = 86_400_000

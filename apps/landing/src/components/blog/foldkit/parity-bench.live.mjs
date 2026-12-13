@@ -1,7 +1,6 @@
 // Moves the parity bench: screens swap per page, the camera visits each bed, the gauges read
 // the run's diffs, the page lights keep score and the readout rolls to each new step.
 import * as Num from "effect/Number"
-import { PI, cos, exp, sin } from "@maple/math"
 import { lineOnTop, translateAlong } from "./iso/iso-kit.mjs"
 import { BENCH } from "./parity-bench.data.mjs"
 import {
@@ -37,12 +36,15 @@ export function mountParityBench(stage, readout) {
 	const still = matchMedia("(prefers-reduced-motion: reduce)")
 
 	const needleOf = (x, share) => {
-		const angle = Num.multiply(Num.multiply(share, PI), 2)
+		const angle = Num.multiply(Num.multiply(share, Math.PI), 2)
 		return lineOnTop(
-			[Num.subtract(x, Num.multiply(sin(angle), 2.6)), Num.sum(GAUGE_Y, Num.multiply(cos(angle), 2.6))],
 			[
-				Num.sum(x, Num.multiply(sin(angle), Num.subtract(GAUGE_R, 3.6))),
-				Num.subtract(GAUGE_Y, Num.multiply(cos(angle), Num.subtract(GAUGE_R, 3.6))),
+				Num.subtract(x, Num.multiply(Math.sin(angle), 2.6)),
+				Num.sum(GAUGE_Y, Num.multiply(Math.cos(angle), 2.6)),
+			],
+			[
+				Num.sum(x, Num.multiply(Math.sin(angle), Num.subtract(GAUGE_R, 3.6))),
+				Num.subtract(GAUGE_Y, Num.multiply(Math.cos(angle), Num.subtract(GAUGE_R, 3.6))),
 			],
 			Num.sum(GAUGE_TOP, 0.2),
 			P,
@@ -249,7 +251,7 @@ export function mountParityBench(stage, readout) {
 					drift,
 					Num.multiply(
 						Num.subtract(current.drift, drift),
-						Num.subtract(1, exp(Num.divideUnsafe(-dt, 0.44))),
+						Num.subtract(1, Math.exp(Num.divideUnsafe(-dt, 0.44))),
 					),
 				)
 		GAUGE_KEYS.forEach((key, index) => {

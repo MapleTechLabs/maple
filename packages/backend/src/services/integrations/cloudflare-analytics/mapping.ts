@@ -13,7 +13,6 @@
  * - ABR sampling: true request count = `count × avg.sampleInterval`; `sum.*` fields are already
  *   sampling-adjusted by Cloudflare, so they pass through untouched.
  */
-import { floor } from "@maple/math"
 import {
 	fmtMetricTs,
 	type MetricGaugeRow,
@@ -99,7 +98,7 @@ const sumRow = (options: Parameters<typeof baseRow>[0]): MetricSumRow => ({
 /** Collapse a raw edge status (e.g. 503) into its class ("5xx"); out-of-range → "unknown". */
 export const statusClass = (status: number | null | undefined): string => {
 	if (status == null || status < 100 || status > 599) return "unknown"
-	return `${floor(Num.divideUnsafe(status, 100))}xx`
+	return `${Math.floor(Num.divideUnsafe(status, 100))}xx`
 }
 
 /** ABR sampling: true event count = `count × avg.sampleInterval` (guarding a missing/zero interval). */

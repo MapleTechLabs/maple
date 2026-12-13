@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { AlertRulePreviewResponse } from "@maple/domain/http"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { Number as Num, Array as Arr } from "effect"
@@ -64,7 +63,7 @@ export function formatBreachDuration(ms: number | null): string {
 		return `${secs}s`
 	}
 	if (totalMins < 60) return `${totalMins}m`
-	const hours = floor(Num.divideUnsafe(totalMins, 60))
+	const hours = Math.floor(Num.divideUnsafe(totalMins, 60))
 	const mins = Num.remainder(totalMins, 60)
 	return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
 }

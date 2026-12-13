@@ -27,7 +27,6 @@
  * alert", and both cards carry the same axis: a threshold rule is easier to
  * read against a labelled grid, not harder.
  */
-import { abs } from "@maple/math"
 import { container, image, text, type Node } from "@takumi-rs/helpers"
 import {
 	formatValue,
@@ -244,7 +243,7 @@ const AXIS_MIN_SEPARATION = SMALL_ROW
 export const yAxisGutter = (labels: ReadonlyArray<PlotLabel>, limit: PlotLabel | null): Node => {
 	const clear = (tick: PlotLabel): boolean =>
 		limit === null ||
-		abs(Num.subtract(plotY(tick.yFraction), plotY(limit.yFraction))) >= AXIS_MIN_SEPARATION
+		Math.abs(Num.subtract(plotY(tick.yFraction), plotY(limit.yFraction))) >= AXIS_MIN_SEPARATION
 	const drawn = [
 		...Arr.map(Arr.filter(labels, clear), (tick) => ({ tick, color: COLOR.muted })),
 		// The limit is a value on this scale, so it belongs on the scale, at the
@@ -440,13 +439,13 @@ export interface RankedCard {
 export const rankedCard = (card: RankedCard): ChartCard => {
 	const color = unitColor(card.unit)
 	// A ranking of zeroes still draws its labels; the bars are simply hairlines.
-	const largest = Num.ReducerMax.combineAll([...Arr.map(card.points, (point) => abs(point.value)), 0])
+	const largest = Num.ReducerMax.combineAll([...Arr.map(card.points, (point) => Math.abs(point.value)), 0])
 	const barWidth = (value: number): number =>
 		largest === 0
 			? 2
 			: Num.ReducerMax.combine(
 					2,
-					Num.round(Num.multiply(Num.divideUnsafe(abs(value), largest), BAR_MAX), 0),
+					Num.round(Num.multiply(Num.divideUnsafe(Math.abs(value), largest), BAR_MAX), 0),
 				)
 
 	const height = Num.sum(

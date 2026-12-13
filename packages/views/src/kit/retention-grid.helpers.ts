@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
@@ -61,7 +60,10 @@ export const retentionLevel = (rate: number, max: number): RetentionLevel =>
 	rate <= 0 || max <= 0
 		? 0
 		: (LEVELS[
-				Num.ReducerMax.combine(0, Num.decrement(ceil(Num.multiply(Num.divideUnsafe(rate, max), 5))))
+				Num.ReducerMax.combine(
+					0,
+					Num.decrement(Math.ceil(Num.multiply(Num.divideUnsafe(rate, max), 5))),
+				)
 			] ?? 4)
 
 /** The best rate any cohort row holds; the summary row is their average, so it never exceeds it. */

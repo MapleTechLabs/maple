@@ -3,7 +3,6 @@
  * document is decoded through its real domain schema, so the fixture cannot
  * drift from the wire format, and the overview runs through `deriveOverview`.
  */
-import { cos, floor, sin } from "@maple/math"
 import { Number as Num, DateTime, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 
 import {
@@ -691,12 +690,12 @@ const allDeliveries = (nowMs: number): AlertDeliveryEventDocument[] => {
 
 const chatPreview = (nowMs: number, range: { start: number; end: number }): AlertRulePreviewResponse => {
 	const opened = Num.subtract(nowMs, Num.multiply(23, MIN))
-	const buckets = floor(Num.divideUnsafe(Num.subtract(range.end, range.start), MIN))
+	const buckets = Math.floor(Num.divideUnsafe(Num.subtract(range.end, range.start), MIN))
 	const points = Array.from({ length: buckets }, (_, i) => {
 		const t = Num.sum(range.start, Num.multiply(i, MIN))
 		const wobble = Num.sum(
-			Num.multiply(sin(Num.multiply(i, 1.7)), 0.003),
-			Num.multiply(cos(Num.multiply(i, 0.6)), 0.002),
+			Num.multiply(Math.sin(Num.multiply(i, 1.7)), 0.003),
+			Num.multiply(Math.cos(Num.multiply(i, 0.6)), 0.002),
 		)
 		const value =
 			t < Num.subtract(opened, Num.multiply(4, MIN))

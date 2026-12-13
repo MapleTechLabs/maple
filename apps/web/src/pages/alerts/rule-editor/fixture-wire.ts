@@ -1,5 +1,4 @@
 /** The rule editor's wire fixtures: saved rules and the previews the API answers, for tests and the lab. */
-import { floor, sin } from "@maple/math"
 import { AlertRulePreviewResponse } from "@maple/domain/http"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import { Number as Num, DateTime, Array as Arr, Schema } from "effect"
@@ -63,7 +62,7 @@ export const previewOf = (
 	const bucketMs = Num.multiply(30, MIN)
 	const count = Num.ReducerMax.combine(
 		1,
-		floor(Num.divideUnsafe(Num.subtract(window.max, window.min), bucketMs)),
+		Math.floor(Num.divideUnsafe(Num.subtract(window.max, window.min), bucketMs)),
 	)
 	const spans = Arr.map(bursts, (burst) => ({
 		from: Num.round(Num.multiply(count, burst.from), 0),
@@ -72,8 +71,8 @@ export const previewOf = (
 	const points = Arr.map(Arr.range(0, Num.decrement(count)), (i) => {
 		const isBurst = Arr.some(spans, (burst) => i >= burst.from && i < burst.to)
 		const value = isBurst
-			? Num.sum(0.072, Num.multiply(sin(i), 0.008))
-			: Num.sum(0.02, Num.multiply(sin(Num.multiply(i, 0.7)), 0.006))
+			? Num.sum(0.072, Num.multiply(Math.sin(i), 0.008))
+			: Num.sum(0.02, Num.multiply(Math.sin(Num.multiply(i, 0.7)), 0.006))
 		const point = {
 			bucket: DateTime.formatIso(DateTime.makeUnsafe(Num.sum(window.min, Num.multiply(i, bucketMs)))),
 			value,

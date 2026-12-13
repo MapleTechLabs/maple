@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { Exposure, Runtimes } from "../pages/security/telemetry/derive"
 import { Number as Num, DateTime, Array as Arr } from "effect"
 
@@ -233,7 +232,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 		),
 		(index) => {
 			const bucket = Num.subtract(
-				Num.multiply(floor(Num.divideUnsafe(nowMs, SIX_HOURS)), SIX_HOURS),
+				Num.multiply(Math.floor(Num.divideUnsafe(nowMs, SIX_HOURS)), SIX_HOURS),
 				Num.multiply(Num.subtract(27, index), SIX_HOURS),
 			)
 			return {

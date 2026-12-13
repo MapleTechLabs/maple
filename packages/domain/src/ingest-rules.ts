@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 import { IngestRuleId } from "@maple/primitives"
 import { RE2JS } from "re2js"
@@ -851,7 +850,7 @@ export const regexBudgetUsed = (specs: ReadonlyArray<IngestRuleSpec>): number =>
 const regexBudgetProblem = (specs: ReadonlyArray<IngestRuleSpec>, subject: string): string | null => {
 	const used = regexBudgetUsed(specs)
 	if (used <= INGEST_RULE_LIMITS.regexBudgetPerOrg) return null
-	const percent = ceil(Num.multiply(Num.divideUnsafe(used, INGEST_RULE_LIMITS.regexBudgetPerOrg), 100))
+	const percent = Math.ceil(Num.multiply(Num.divideUnsafe(used, INGEST_RULE_LIMITS.regexBudgetPerOrg), 100))
 	return `${subject} too large to compile together (${percent}% of the limit); shorten counted repeats like \\d{100} or \\w{10}, or remove patterns or regex conditions`
 }
 

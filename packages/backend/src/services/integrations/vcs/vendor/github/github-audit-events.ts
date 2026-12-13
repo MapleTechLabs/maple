@@ -1,5 +1,4 @@
 // BOUNDARY-FILE: this module reads unparsed GitHub webhook payloads and narrows them field by field.
-import { abs } from "@maple/math"
 import type {
 	AuditTrailActorType,
 	AuditTrailCategory,
@@ -498,7 +497,7 @@ export const deliveryTimeMs = (deliveryId: string, receivedAtMs: number): number
 	const [, low = "", mid = "", high = ""] = match
 	const ticks = BigInt(`0x${high}${mid}${low}`)
 	const ms = Number(Big.divideUnsafe(Big.subtract(ticks, UUID_EPOCH_OFFSET), 10_000n))
-	return abs(Num.subtract(ms, receivedAtMs)) <= DELIVERY_TIME_TOLERANCE_MS ? ms : receivedAtMs
+	return Math.abs(Num.subtract(ms, receivedAtMs)) <= DELIVERY_TIME_TOLERANCE_MS ? ms : receivedAtMs
 }
 
 /** The most of a payload the trail keeps; a larger one loses the objects the event's fields came from. */

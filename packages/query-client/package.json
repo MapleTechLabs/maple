@@ -23,7 +23,6 @@
 	},
 	"dependencies": {
 		"@maple/domain": "workspace:*",
-		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/promql": "workspace:*",
 		"@maple/query-model": "workspace:*",

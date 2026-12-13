@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	onCallAt,
 	renderOnCall,
@@ -195,8 +194,8 @@ export const gapRangeText = (gap: Interval, timeZone: string, checkedToMs: numbe
 /** "16h", "1h 30m", "3d 4h": a gap's length. Minutes show only under a day; a longer one reads in days and hours. */
 export const durationText = (ms: number): string => {
 	const minutes = Num.round(Num.divideUnsafe(ms, 60_000), 0)
-	const days = floor(Num.divideUnsafe(minutes, 1440))
-	const hours = floor(Num.divideUnsafe(Num.remainder(minutes, 1440), 60))
+	const days = Math.floor(Num.divideUnsafe(minutes, 1440))
+	const hours = Math.floor(Num.divideUnsafe(Num.remainder(minutes, 1440), 60))
 	const mins = Num.remainder(minutes, 60)
 	const parts = [
 		...(days > 0 ? [`${days}d`] : []),

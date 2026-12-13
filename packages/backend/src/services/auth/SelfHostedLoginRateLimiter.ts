@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Clock, Context, Effect, Layer, Option } from "effect"
 import { SelfHostedLoginRateLimitError } from "@maple/domain/http"
 import { SelfHostedLoginRateLimit } from "@maple/backend/platform/bindings"
@@ -77,7 +76,9 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 				return yield* limited(
 					Num.ReducerMax.combine(
 						1,
-						ceil(Num.divideUnsafe(Num.subtract(Num.sum(current.startedAt, periodMs), now), 1000)),
+						Math.ceil(
+							Num.divideUnsafe(Num.subtract(Num.sum(current.startedAt, periodMs), now), 1000),
+						),
 					),
 				)
 			}
@@ -96,7 +97,9 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 				return yield* limited(
 					Num.ReducerMax.combine(
 						1,
-						ceil(Num.divideUnsafe(Num.subtract(Num.sum(current.startedAt, periodMs), now), 1000)),
+						Math.ceil(
+							Num.divideUnsafe(Num.subtract(Num.sum(current.startedAt, periodMs), now), 1000),
+						),
 					),
 				)
 			}
@@ -123,7 +126,9 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 				return yield* limited(
 					Num.ReducerMax.combine(
 						1,
-						ceil(Num.divideUnsafe(Num.subtract(Num.sum(current.startedAt, periodMs), now), 1000)),
+						Math.ceil(
+							Num.divideUnsafe(Num.subtract(Num.sum(current.startedAt, periodMs), now), 1000),
+						),
 					),
 				)
 			}

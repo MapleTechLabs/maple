@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { AlertMaintenanceWindowId, type MaintenanceWeekday } from "@maple/domain/http"
 import {
 	AlertMaintenanceWindowPublicId,
@@ -112,8 +111,8 @@ export const formatDays = (days: ReadonlyArray<MaintenanceWeekday>): string => {
 
 /** "2h", "1h 30m", "45m", "7d". */
 export const formatDurationMinutes = (minutes: number): string => {
-	const days = floor(Num.divideUnsafe(minutes, 1440))
-	const hours = floor(Num.divideUnsafe(Num.remainder(minutes, 1440), 60))
+	const days = Math.floor(Num.divideUnsafe(minutes, 1440))
+	const hours = Math.floor(Num.divideUnsafe(Num.remainder(minutes, 1440), 60))
 	const rest = Num.remainder(minutes, 60)
 	const parts = [
 		...(days > 0 ? [`${days}d`] : []),

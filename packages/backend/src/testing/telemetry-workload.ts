@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 
@@ -8,7 +7,10 @@ import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
  */
 export const telemetryWorkload = (org: string, now = DateTime.nowUnsafe().epochMilliseconds) => {
 	if (!/^\w+$/.test(org)) throw new Error("Expected a test organization identifier")
-	const start = Num.subtract(Num.multiply(floor(Num.divideUnsafe(now, 3_600_000)), 3_600_000), 3_600_000)
+	const start = Num.subtract(
+		Num.multiply(Math.floor(Num.divideUnsafe(now, 3_600_000)), 3_600_000),
+		3_600_000,
+	)
 	const at = (seconds: number) => formatWarehouseDateTime(Num.sum(start, Num.multiply(seconds, 1000)))
 	const metric = "db.client.operation.duration"
 	const spans = [

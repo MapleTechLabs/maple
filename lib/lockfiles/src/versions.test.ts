@@ -1,9 +1,8 @@
-import { sign as mathSign } from "@maple/math"
 import * as Gen from "@maple/oracle/gen"
 import semver from "semver"
 import { describe, expect, it } from "vitest"
 import { compareCargoVersions, compareGoVersions, compareNpmVersions, compareVersions } from "./index.ts"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 const numeric = Gen.map(Gen.oneOf(Gen.int(0, 3), Gen.int(0, 2 ** 40)), String)
 const alnumId = Gen.filter(Gen.matching(/^[0-9a-zA-Z-]{1,6}$/), (s) => !/^\d+$/.test(s))
@@ -26,7 +25,7 @@ describe("compareNpmVersions", () => {
 		Gen.assert(
 			Gen.all([semverString, semverString]),
 			([a, b]) => {
-				expect(compareNpmVersions(a, b)).toBe(mathSign(semver.compare(a, b)))
+				expect(compareNpmVersions(a, b)).toBe(Num.sign(semver.compare(a, b)))
 			},
 			{ runs: 5000 },
 		)

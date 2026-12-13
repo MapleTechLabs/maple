@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import type { McpToolRegistrar } from "./types"
 import { McpInvalidInputError } from "./types"
 import { CurrentMcpTenant } from "../tenant"
@@ -62,9 +61,9 @@ export function registerQueryPromqlTool(server: McpToolRegistrar) {
 					))
 			const stepSeconds = Num.divideUnsafe(stepMs, 1000)
 			// The engine's rule, as Prometheus': at most MAX_STEPS whole steps across the window.
-			if (!instant && floor(Num.divideUnsafe(Num.subtract(endMs, startMs), stepMs)) > MAX_STEPS) {
+			if (!instant && Math.floor(Num.divideUnsafe(Num.subtract(endMs, startMs), stepMs)) > MAX_STEPS) {
 				return yield* new McpInvalidInputError({
-					message: `step "${params.step ?? `${stepSeconds}s`}" gives more than ${MAX_STEPS} steps over this window; use at least ${ceil(Num.divideUnsafe(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), MAX_STEPS))}s.`,
+					message: `step "${params.step ?? `${stepSeconds}s`}" gives more than ${MAX_STEPS} steps over this window; use at least ${Math.ceil(Num.divideUnsafe(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), MAX_STEPS))}s.`,
 					parameter: "step",
 					example: `${defaultStepSeconds(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000))}s`,
 				})

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -39,7 +38,7 @@ describeWithChdb("local service map rollup", () => {
 	let root = ""
 	let db: Chdb
 	const nowMs = DateTime.nowUnsafe().epochMilliseconds
-	const currentHourMs = floor(nowMs / HOUR_MS) * HOUR_MS
+	const currentHourMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
 	// Ticks run one settle lag later, so they see the same current hour as the seed.
 	const tickAt = nowMs + ROLLUP_SETTLE_MS
 	const twoHoursBack = currentHourMs - 2 * HOUR_MS + 10 * 60_000

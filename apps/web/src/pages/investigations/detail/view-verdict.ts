@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { countLabel, EMPTY_VALUE } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -251,7 +250,7 @@ const suspectCommitStat = <M>(h: Html.H<M>, commit: SuspectCommit) => {
 const STALL_MS = 90_000
 
 const silenceLabel = (ms: number): string => {
-	const minutes = floor(Num.divideUnsafe(ms, 60_000))
+	const minutes = Math.floor(Num.divideUnsafe(ms, 60_000))
 	return minutes < 1 ? "under a minute" : minutes === 1 ? "a minute" : `${minutes} minutes`
 }
 

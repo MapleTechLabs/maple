@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The health strip: six tiles, each value over a line spark of the window and a caption. */
-import { abs } from "@maple/math"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatBytes, formatPercent } from "@maple/ui/lib/format"
@@ -22,7 +21,7 @@ const ofTotal = (fraction: number, total: number): string | undefined =>
 	total > 0 ? `${formatBytes(Num.multiply(fraction, total))} of ${formatBytes(total)}` : undefined
 
 const signedBytes = (bytes: number): string =>
-	bytes >= 0 ? `+${formatBytes(bytes)}` : `-${formatBytes(abs(bytes))}`
+	bytes >= 0 ? `+${formatBytes(bytes)}` : `-${formatBytes(Math.abs(bytes))}`
 
 type TileOptions<M> = Readonly<{
 	label: string

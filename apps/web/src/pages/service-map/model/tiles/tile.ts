@@ -1,4 +1,3 @@
-import { PI, abs, atan2, cos, floor as mathFloor, hypot, pow, sin, sqrt } from "@maple/math"
 import { Number as Num, Array as Arr, Order } from "effect"
 import * as THREE from "three"
 import type { Node3DKind } from "../three/types"
@@ -33,9 +32,9 @@ export const TILE_DEPTH = 1.05
 
 const OUTLINE = corners(ORIGIN)
 
-const INRADIUS = Num.multiply(HEX_SIZE, cos(Num.divideUnsafe(PI, 6)))
+const INRADIUS = Num.multiply(HEX_SIZE, Math.cos(Num.divideUnsafe(Math.PI, 6)))
 
-const SIXTH = Num.divideUnsafe(PI, 3)
+const SIXTH = Num.divideUnsafe(Math.PI, 3)
 
 /** A tile's own outline around its middle, for rings and plates laid on it. */
 export const tileOutline: ReadonlyArray<Point> = OUTLINE
@@ -44,7 +43,7 @@ export const tileOutline: ReadonlyArray<Point> = OUTLINE
 export const borderReach = (angle: number): number =>
 	Num.divideUnsafe(
 		INRADIUS,
-		cos(Num.subtract(angle, Num.multiply(Num.round(Num.divideUnsafe(angle, SIXTH), 0), SIXTH))),
+		Math.cos(Num.subtract(angle, Num.multiply(Num.round(Num.divideUnsafe(angle, SIXTH), 0), SIXTH))),
 	)
 
 export interface TileSpec {
@@ -99,7 +98,7 @@ export interface Landmark {
 export const landmarkAt = (tile: Pick<Tile, "landmark">, [x, y, z]: Vec3): Landmark | null => {
 	const { landmark } = tile
 	if (landmark === null || y < 0.12) return null
-	return hypot(Num.subtract(x, landmark.at[0]), Num.subtract(z, landmark.at[1])) <= landmark.radius
+	return Math.hypot(Num.subtract(x, landmark.at[0]), Num.subtract(z, landmark.at[1])) <= landmark.radius
 		? landmark
 		: null
 }
@@ -134,7 +133,7 @@ export const tree = (palette: TilePalette, biome: Biome, random: () => number): 
 	const crown = (radius: number, x: number, y: number, z: number) =>
 		part(new THREE.IcosahedronGeometry(radius, 0), leaf(), {
 			position: [x, y, z],
-			turn: Num.multiply(random(), PI),
+			turn: Num.multiply(random(), Math.PI),
 			scale: [1, 1.15, 1],
 		})
 	const tier = (radius: number, height: number, y: number, color: string | THREE.Color) =>
@@ -179,7 +178,7 @@ export const boulder = (palette: TilePalette, random: () => number): Parts => {
 	return [
 		part(new THREE.IcosahedronGeometry(size, 0), vary(palette.rock, random, 0.05), {
 			position: [0, Num.multiply(size, 0.45), 0],
-			turn: Num.multiply(random(), PI),
+			turn: Num.multiply(random(), Math.PI),
 			scale: [1, 0.7, 1.2],
 		}),
 	]
@@ -202,7 +201,7 @@ const observatory = (palette: TilePalette, random: () => number): Parts => {
 		part(new THREE.BoxGeometry(0.42, 0.32, 0.46), wall(palette, 1), { position: [x, 0.16, 0.06] }),
 		part(new THREE.ConeGeometry(0.36, 0.22, 4), slate, {
 			position: [x, 0.43, 0.06],
-			turn: Num.divideUnsafe(PI, 4),
+			turn: Num.divideUnsafe(Math.PI, 4),
 		}),
 	]
 	return [
@@ -211,7 +210,15 @@ const observatory = (palette: TilePalette, random: () => number): Parts => {
 			position: [0, 0.53, 0],
 		}),
 		part(
-			new THREE.SphereGeometry(0.32, 14, 6, 0, Num.multiply(PI, 2), 0, Num.divideUnsafe(PI, 2)),
+			new THREE.SphereGeometry(
+				0.32,
+				14,
+				6,
+				0,
+				Num.multiply(Math.PI, 2),
+				0,
+				Num.divideUnsafe(Math.PI, 2),
+			),
 			palette.dome,
 			{
 				position: [0, 0.6, 0],
@@ -239,7 +246,7 @@ const sailsOf = (palette: TilePalette): THREE.BufferGeometry =>
 		Arr.flatMap(Arr.range(0, 3), (index) => {
 			const arm = new THREE.BoxGeometry(0.04, 0.58, 0.02).translate(0, 0.29, 0)
 			const cloth = new THREE.BoxGeometry(0.14, 0.4, 0.012).translate(0.09, 0.33, 0)
-			const turn = new THREE.Matrix4().makeRotationZ(Num.divideUnsafe(Num.multiply(index, PI), 2))
+			const turn = new THREE.Matrix4().makeRotationZ(Num.divideUnsafe(Num.multiply(index, Math.PI), 2))
 			return [
 				part(arm, palette.timber).applyMatrix4(turn),
 				part(cloth, palette.sail).applyMatrix4(turn),
@@ -250,10 +257,10 @@ const sailsOf = (palette: TilePalette): THREE.BufferGeometry =>
 const keep = (palette: TilePalette): Parts => [
 	part(new THREE.CylinderGeometry(0.35, 0.4, 0.74, 10), palette.stone, { position: [0, 0.37, 0] }),
 	...Arr.map(Arr.range(0, 5), (index) => {
-		const angle = Num.multiply(Num.multiply(Num.divideUnsafe(index, 6), PI), 2)
+		const angle = Num.multiply(Num.multiply(Num.divideUnsafe(index, 6), Math.PI), 2)
 		return part(new THREE.BoxGeometry(0.15, 0.12, 0.1), palette.stoneLight, {
-			position: [Num.multiply(cos(angle), 0.32), 0.8, Num.multiply(sin(angle), 0.32)],
-			turn: Num.sum(-angle, Num.divideUnsafe(PI, 2)),
+			position: [Num.multiply(Math.cos(angle), 0.32), 0.8, Num.multiply(Math.sin(angle), 0.32)],
+			turn: Num.sum(-angle, Num.divideUnsafe(Math.PI, 2)),
 		})
 	}),
 	part(new THREE.CylinderGeometry(0.014, 0.014, 0.56, 5), palette.timber, { position: [0, 1.02, 0] }),
@@ -297,7 +304,7 @@ export const settlementOf = (size: number) => {
 	const yard = Num.sum(0.85, Num.multiply(size, 1.85))
 	return {
 		yard,
-		houses: Num.round(Num.sum(4, Num.multiply(pow(size, 1.2), 38)), 0),
+		houses: Num.round(Num.sum(4, Num.multiply(Math.pow(size, 1.2), 38)), 0),
 		townShare: Num.ReducerMax.combine(
 			0,
 			Num.ReducerMin.combine(0.85, Num.multiply(Num.subtract(size, 0.35), 1.5)),
@@ -419,7 +426,7 @@ export const pondFor = (
 	offset: number,
 	wanted: number,
 ): { readonly radius: number; readonly distance: number } => {
-	const slope = cos(Num.divideUnsafe(PI, 6))
+	const slope = Math.cos(Num.divideUnsafe(Math.PI, 6))
 	const widest = Num.divideUnsafe(
 		Num.subtract(
 			Num.subtract(INRADIUS, Num.multiply(slope, Num.sum(offset, POND_GAP))),
@@ -436,7 +443,7 @@ interface Spot {
 	readonly angle: number
 }
 
-const span = (a: Point, b: Point): number => hypot(Num.subtract(a[0], b[0]), Num.subtract(a[1], b[1]))
+const span = (a: Point, b: Point): number => Math.hypot(Num.subtract(a[0], b[0]), Num.subtract(a[1], b[1]))
 
 /** Up to `count` spots on the tile at least `spacing` apart, between `near` units from the middle
  * and `far` of the way to the border. The corridors play no part here, so a new road removes the
@@ -455,12 +462,12 @@ export const scatter = (
 		attempt < Num.multiply(count, 30) && spots.length < count;
 		attempt = Num.increment(attempt)
 	) {
-		const angle = Num.multiply(Num.multiply(random(), PI), 2)
+		const angle = Num.multiply(Num.multiply(random(), Math.PI), 2)
 		const distance = Num.sum(
 			near,
-			Num.multiply(Num.subtract(Num.multiply(borderReach(angle), far), near), sqrt(random())),
+			Num.multiply(Num.subtract(Num.multiply(borderReach(angle), far), near), Math.sqrt(random())),
 		)
-		const at: Point = [Num.multiply(cos(angle), distance), Num.multiply(sin(angle), distance)]
+		const at: Point = [Num.multiply(Math.cos(angle), distance), Num.multiply(Math.sin(angle), distance)]
 		if (Arr.some(taken, (other) => span(other, at) < spacing)) continue
 		taken.push(at)
 		spots.push({ at, angle })
@@ -475,16 +482,16 @@ export const patch = (
 	y: number,
 	color: string,
 ): THREE.BufferGeometry => {
-	const phase = Num.multiply(Num.multiply(random(), PI), 2)
+	const phase = Num.multiply(Num.multiply(random(), Math.PI), 2)
 	const outline = Arr.makeBy(18, (index): Point => {
-		const angle = Num.multiply(Num.multiply(Num.divideUnsafe(index, 18), PI), 2)
+		const angle = Num.multiply(Num.multiply(Num.divideUnsafe(index, 18), Math.PI), 2)
 		const bend = Num.sum(
-			Num.sum(1, Num.multiply(0.1, sin(Num.sum(Num.multiply(2, angle), phase)))),
-			Num.multiply(0.06, sin(Num.sum(Num.multiply(3, angle), Num.multiply(phase, 2)))),
+			Num.sum(1, Num.multiply(0.1, Math.sin(Num.sum(Num.multiply(2, angle), phase)))),
+			Num.multiply(0.06, Math.sin(Num.sum(Num.multiply(3, angle), Num.multiply(phase, 2)))),
 		)
 		return [
-			Num.multiply(Num.multiply(radius, bend), cos(angle)),
-			Num.multiply(Num.multiply(radius, bend), sin(angle)),
+			Num.multiply(Num.multiply(radius, bend), Math.cos(angle)),
+			Num.multiply(Num.multiply(radius, bend), Math.sin(angle)),
 		]
 	})
 	return band(outline, y, 0, 1, color)
@@ -504,20 +511,23 @@ export const field = (biome: Biome, random: () => number): THREE.BufferGeometry 
 }
 
 const angleBetween = (a: number, b: number): number =>
-	abs(atan2(sin(Num.subtract(a, b)), cos(Num.subtract(a, b))))
+	Math.abs(Math.atan2(Math.sin(Num.subtract(a, b)), Math.cos(Num.subtract(a, b))))
 
 /** The tile's six corners, the one furthest from every road and railway first: the landmark
  * stands towards the first, a town hall towards the second. */
 const landmarkAngles = (corridors: ReadonlyArray<number>, random: () => number): ReadonlyArray<number> => {
-	const first = mathFloor(Num.multiply(random(), 6))
+	const first = Math.floor(Num.multiply(random(), 6))
 	const angles = Arr.makeBy(6, (index) =>
 		Num.multiply(
-			Num.divideUnsafe(PI, 180),
+			Num.divideUnsafe(Math.PI, 180),
 			Num.subtract(Num.multiply(60, Num.remainder(Num.sum(index, first), 6)), 30),
 		),
 	)
 	const clearance = (angle: number) =>
-		Num.ReducerMin.combineAll([PI, ...Arr.map(corridors, (corridor) => angleBetween(angle, corridor))])
+		Num.ReducerMin.combineAll([
+			Math.PI,
+			...Arr.map(corridors, (corridor) => angleBetween(angle, corridor)),
+		])
 	return Arr.sort(angles, Order.flip(Order.mapInput(Order.Number, clearance)))
 }
 
@@ -525,16 +535,16 @@ export const buildTile = (spec: TileSpec): Tile => {
 	const { palette, biome, corridors } = spec
 	const random = seeded(`tile:${spec.id}`)
 	const plan = planOf(spec, random)
-	const [facing = Num.divideUnsafe(-PI, 6), second = Num.divideUnsafe(PI, 6)] = landmarkAngles(
+	const [facing = Num.divideUnsafe(-Math.PI, 6), second = Num.divideUnsafe(Math.PI, 6)] = landmarkAngles(
 		corridors,
 		random,
 	)
 	const towards = (angle: number, distance: number): Point => [
-		Num.multiply(cos(angle), distance),
-		Num.multiply(sin(angle), distance),
+		Num.multiply(Math.cos(angle), distance),
+		Num.multiply(Math.sin(angle), distance),
 	]
 	/** The turn that makes a building standing out at `angle` look back at the square. */
-	const facingSquare = (angle: number): number => atan2(-cos(angle), -sin(angle))
+	const facingSquare = (angle: number): number => Math.atan2(-Math.cos(angle), -Math.sin(angle))
 	const sized: Vec3 = [plan.scale, plan.scale, plan.scale]
 	const hasLandmark = plan.landmark.solid.length > 0
 	const landmark = towards(facing, plan.offset)
@@ -543,9 +553,15 @@ export const buildTile = (spec: TileSpec): Tile => {
 	const pond = towards(facing, basin.distance)
 	const onWay = (spot: Point, room: number): boolean =>
 		Arr.some(corridors, (corridor) => {
-			const along = Num.sum(Num.multiply(spot[0], cos(corridor)), Num.multiply(spot[1], sin(corridor)))
-			const across = abs(
-				Num.subtract(Num.multiply(spot[1], cos(corridor)), Num.multiply(spot[0], sin(corridor))),
+			const along = Num.sum(
+				Num.multiply(spot[0], Math.cos(corridor)),
+				Num.multiply(spot[1], Math.sin(corridor)),
+			)
+			const across = Math.abs(
+				Num.subtract(
+					Num.multiply(spot[1], Math.cos(corridor)),
+					Num.multiply(spot[0], Math.sin(corridor)),
+				),
 			)
 			return along > 0 && across < Num.sum(0.3, room)
 		})
@@ -556,11 +572,11 @@ export const buildTile = (spec: TileSpec): Tile => {
 		(!hasLandmark || span(spot, landmark) > Num.sum(plan.clearing, room)) &&
 		(!plan.hasHall || span(spot, hall) > Num.sum(0.55, room)) &&
 		(basin.radius === 0 || span(spot, pond) > Num.sum(Num.sum(basin.radius, 0.15), room)) &&
-		(plan.wall === 0 || abs(Num.subtract(span(spot, [0, 0]), plan.wall)) > Num.sum(0.2, room)) &&
+		(plan.wall === 0 || Math.abs(Num.subtract(span(spot, [0, 0]), plan.wall)) > Num.sum(0.2, room)) &&
 		!onWay(spot, room)
 	const taken: Array<Point> = []
 	const fields = Arr.flatMap(scatter(random, plan.fields, 1.45, 1.5, 0.7, taken), (spot) => {
-		const strip = field(biome, random).rotateY(Num.multiply(random(), PI))
+		const strip = field(biome, random).rotateY(Num.multiply(random(), Math.PI))
 		return free(spot.at, 0.5) ? [strip.translate(spot.at[0], 0, spot.at[1])] : []
 	})
 	// The market is laid out before the houses, so no house is built over a stall.
@@ -570,8 +586,8 @@ export const buildTile = (spec: TileSpec): Tile => {
 			? []
 			: Arr.makeBy(plan.stalls, (index) => {
 					const angle = Num.sum(
-						Num.sum(facing, Num.divideUnsafe(PI, 5)),
-						Num.multiply(Num.multiply(Num.divideUnsafe(index, plan.stalls), PI), 2),
+						Num.sum(facing, Num.divideUnsafe(Math.PI, 5)),
+						Num.multiply(Num.multiply(Num.divideUnsafe(index, plan.stalls), Math.PI), 2),
 					)
 					return { angle, at: towards(angle, 0.86) }
 				}),

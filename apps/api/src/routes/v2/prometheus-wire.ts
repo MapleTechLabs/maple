@@ -1,7 +1,6 @@
 // Prometheus' HTTP API wire format: request parameter parsing and the exact JSON bodies
 // (`[<unix seconds>, "<value>"]` samples, Go float formatting, the error envelope).
 
-import { abs } from "@maple/math"
 import { Number as Num, DateTime, Effect, Option, Array as Arr, String as Str } from "effect"
 import { parseDurationMs, type QueryResult } from "@maple/promql"
 import { PromqlBadQueryError, PromqlExecutionError } from "@maple/backend/services/promql/PromqlQueryService"
@@ -50,7 +49,7 @@ export const MAX_DATE_MS = 8.64e15
 export const parseTime = (name: string, text: string): Effect.Effect<number, PromqlBadQueryError> => {
 	if (FLOAT.test(text)) {
 		const ms = Num.round(Num.multiply(Number(text), 1000), 0)
-		if (abs(ms) <= MAX_DATE_MS) return Effect.succeed(ms)
+		if (Math.abs(ms) <= MAX_DATE_MS) return Effect.succeed(ms)
 	} else {
 		const match = RFC3339.exec(text)
 		const parsed = match !== null && isRealTime(match) ? DateTime.make(text) : Option.none()

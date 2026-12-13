@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { AI_TOOLS_SELECTION_MAX_CHARS, AiToolErrorFingerprint } from "@maple/domain/http"
 import type { AgentToolSelection } from "@maple/domain/mcp-outputs"
 import { formatDurationFromMs, tableCell, truncate } from "./format"
@@ -125,11 +124,11 @@ export const compactTrend = (
 	opts: { readonly startMs: number; readonly endMs: number; readonly bucketSeconds: number },
 ): ReadonlyArray<number> => {
 	const width = Num.multiply(opts.bucketSeconds, 1000)
-	const gridStart = Num.multiply(floor(Num.divideUnsafe(opts.startMs, width)), width)
-	const spanned = ceil(Num.divideUnsafe(Num.subtract(opts.endMs, gridStart), width))
+	const gridStart = Num.multiply(Math.floor(Num.divideUnsafe(opts.startMs, width)), width)
+	const spanned = Math.ceil(Num.divideUnsafe(Num.subtract(opts.endMs, gridStart), width))
 	const buckets = Array.from<number>({ length: Num.ReducerMin.combine(spanned, TREND_BUCKETS) }).fill(0)
 	for (const point of points) {
-		const index = floor(
+		const index = Math.floor(
 			Num.divideUnsafe(Num.subtract(parseWarehouseDateTime(point.bucket), gridStart), width),
 		)
 		if (index >= 0 && index < buckets.length) buckets[index] = point.calls

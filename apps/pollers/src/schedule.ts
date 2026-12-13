@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, Duration, Record as Rec } from "effect"
 
 /**
@@ -99,7 +98,7 @@ export const clampDeadlineMs = (cron: string, requestedMs: number | undefined): 
 	const maxMs = deadlineMsFor(cron)
 	if (requestedMs === undefined) return maxMs
 	if (!Number.isFinite(requestedMs)) return 0
-	return Num.ReducerMax.combine(0, Num.ReducerMin.combine(maxMs, floor(requestedMs)))
+	return Num.ReducerMax.combine(0, Num.ReducerMin.combine(maxMs, Math.floor(requestedMs)))
 }
 
 /**
@@ -111,5 +110,8 @@ export const remainingDeadlineMs = (cron: string, fireStartedAtMs: number, nowMs
 	const maxMs = deadlineMsFor(cron)
 	if (maxMs <= 0) return 0
 	const elapsedMs = Num.ReducerMax.combine(0, Num.subtract(nowMs, fireStartedAtMs))
-	return Num.ReducerMax.combine(0, Num.ReducerMin.combine(maxMs, floor(Num.subtract(maxMs, elapsedMs))))
+	return Num.ReducerMax.combine(
+		0,
+		Num.ReducerMin.combine(maxMs, Math.floor(Num.subtract(maxMs, elapsedMs))),
+	)
 }

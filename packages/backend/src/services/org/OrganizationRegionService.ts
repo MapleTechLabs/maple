@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import * as Clerk from "@distilled.cloud/clerk"
 /**
  * Which regional instance serves an organization.
@@ -207,7 +206,7 @@ export const makeOrganizationRegionService = Effect.fnUntraced(function* (
 									REGIONS_CACHE_BUCKET,
 									orgId,
 									entry.value,
-									ceil(
+									Math.ceil(
 										Num.divideUnsafe(
 											regionTtlMs(entry.value, entry.value.readAtMs, "edge"),
 											1000,

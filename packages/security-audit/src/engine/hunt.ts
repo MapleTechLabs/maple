@@ -3,7 +3,6 @@
  * before any hunter launches; a `deep` run repeats waves until a post-wave critic and a separate
  * final-clean critic both accept no work.
  */
-import { ceil, floor } from "@maple/math"
 import { Number as Num, Effect, Option, Ref, Schema, Array as Arr, Record as Rec } from "effect"
 import { criticPrompt, hunterPrompt, refusedBlockRefsRepair } from "../prompts"
 import { type Candidate, candidateErrors, CriticResult, HunterResult } from "../results"
@@ -63,7 +62,7 @@ const validationReserve = (s: EngineState, perCandidate: number, balance: number
 	const fingerprints = new Set([...s.candidates.keys(), ...Arr.map(s.carried, (c) => c.record.fingerprint)])
 	return Num.ReducerMax.combine(
 		Num.multiply(fingerprints.size, perCandidate),
-		ceil(Num.multiply(balance, 0.3)),
+		Math.ceil(Num.multiply(balance, 0.3)),
 	)
 }
 
@@ -76,7 +75,7 @@ const groupUnits = (
 		return new Map(acc).set(key, [...(acc.get(key) ?? []), unit])
 	})
 	return Arr.flatMap([...bySubsystem.values()], (group) =>
-		Array.from({ length: ceil(Num.divideUnsafe(group.length, size)) }, (_, i) =>
+		Array.from({ length: Math.ceil(Num.divideUnsafe(group.length, size)) }, (_, i) =>
 			group.slice(Num.multiply(i, size), Num.multiply(Num.increment(i), size)),
 		),
 	)
@@ -500,7 +499,7 @@ export const runHunting = (engine: Engine) =>
 				const allowance =
 					input.budget === null
 						? groups.length
-						: floor(
+						: Math.floor(
 								Num.subtract(
 									Num.subtract(left, critics),
 									validationReserve(s, perCandidate, Num.subtract(left, critics)),

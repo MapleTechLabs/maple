@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { BuildingType, WorldCell, WorldRotation } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 import { BUILDINGS, type Footprint } from "./catalog"
@@ -22,7 +21,7 @@ export const rotatedFootprint = (footprint: Footprint, rotation: WorldRotation):
 
 const span = (anchor: number, size: number) =>
 	Arr.makeBy(Num.ReducerMax.combine(1, size), (i) =>
-		Num.sum(Num.subtract(anchor, floor(Num.divideUnsafe(Num.decrement(size), 2))), i),
+		Num.sum(Num.subtract(anchor, Math.floor(Num.divideUnsafe(Num.decrement(size), 2))), i),
 	)
 
 export const footprintCells = (

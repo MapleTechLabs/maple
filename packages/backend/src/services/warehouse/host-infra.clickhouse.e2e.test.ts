@@ -3,7 +3,6 @@
 // filesystem usage as bytes split by state (utilization is opt-in) and network I/O as a
 // cumulative counter per device and direction.
 
-import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { DateTime, Number as Num, Array as Arr, pipe, Record as Rec, Schema, String as Str } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
@@ -24,7 +23,7 @@ const ORG = OrgId.make("org_hosts")
 const MINUTE_MS = 60_000
 const BUCKET_MS = 10 * MINUTE_MS
 // Bucket-aligned and anchored to now so the table TTL never drops the seed.
-const START_MS = floor(DateTime.nowUnsafe().epochMilliseconds / BUCKET_MS) * BUCKET_MS - 70 * MINUTE_MS
+const START_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / BUCKET_MS) * BUCKET_MS - 70 * MINUTE_MS
 const END_MS = START_MS + 60 * MINUTE_MS
 const chDateTime = (epochMs: number): string =>
 	pipe(DateTime.formatIso(DateTime.makeUnsafe(epochMs)), Str.replace("T", " "), Str.slice(0, 19))

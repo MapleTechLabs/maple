@@ -1,4 +1,3 @@
-import { imul } from "@maple/math"
 import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 
 // Every namespace is its own kind of country. The biome decides a tile's ground, its trees, its
@@ -162,7 +161,7 @@ const hashOf = (text: string): number =>
 	Arr.reduce(
 		Arr.fromIterable(text),
 		2166136261,
-		(hash, char) => imul(hash ^ Option.getOrElse(Str.codePointAt(char, 0), () => 0), 16777619) >>> 0,
+		(hash, char) => Math.imul(hash ^ Option.getOrElse(Str.codePointAt(char, 0), () => 0), 16777619) >>> 0,
 	)
 
 /** One biome per namespace. A namespace asks for the biome its name hashes to, and the first to

@@ -1,4 +1,3 @@
-import { abs, exp, floor, hypot } from "@maple/math"
 import { getSpanColorStyle } from "@maple/ui/lib/colors"
 import { nonZeroOr } from "@maple/ui/lib/number"
 import { Number as Num, Array as Arr, String as Str } from "effect"
@@ -183,7 +182,7 @@ export const createFlameChart = (
 	}
 
 	const label = (name: string, available: number): string => {
-		const fits = floor(
+		const fits = Math.floor(
 			Num.divideUnsafe(Num.subtract(available, Num.multiply(LABEL_PADDING, 2)), charWidth),
 		)
 		if (fits >= name.length) return name
@@ -251,7 +250,7 @@ export const createFlameChart = (
 	const drawRuler = (context: CanvasRenderingContext2D, height: number): void => {
 		if (props === undefined || layout === undefined) return
 		const span = Num.multiply(Num.subtract(viewport.end, viewport.start), layout.root.node.total)
-		const step = rulerStep(span, Num.ReducerMax.combine(2, floor(Num.divideUnsafe(width, 120))))
+		const step = rulerStep(span, Num.ReducerMax.combine(2, Math.floor(Num.divideUnsafe(width, 120))))
 		context.font = palette.font
 		context.textBaseline = "middle"
 		if (step > 0) {
@@ -418,7 +417,7 @@ export const createFlameChart = (
 		return flameNodeAt(
 			layout,
 			toAxis(viewport, x, width),
-			floor(Num.divideUnsafe(Num.sum(Num.subtract(y, RULER_HEIGHT), scrollY), ROW_PITCH)),
+			Math.floor(Num.divideUnsafe(Num.sum(Num.subtract(y, RULER_HEIGHT), scrollY), ROW_PITCH)),
 		)
 	}
 
@@ -509,7 +508,7 @@ export const createFlameChart = (
 		const at = point(event, drag.onOverview ? overview : main)
 		const dx = Num.subtract(at.x, drag.x)
 		const dy = Num.subtract(at.y, drag.y)
-		if (!drag.moved && hypot(dx, dy) < DRAG_THRESHOLD) return
+		if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
 		drag.moved = true
 		hideTooltip()
 		if (drag.onOverview) {
@@ -563,7 +562,7 @@ export const createFlameChart = (
 		// A trackpad pinch arrives as a wheel with ctrl held.
 		if (event.ctrlKey || event.metaKey) {
 			event.preventDefault()
-			const factor = exp(
+			const factor = Math.exp(
 				Num.multiply(Num.ReducerMax.combine(-60, Num.ReducerMin.combine(60, event.deltaY)), 0.012),
 			)
 			jumpTo(zoomViewport(viewport, toAxis(viewport, x, width), factor))
@@ -571,7 +570,7 @@ export const createFlameChart = (
 			return
 		}
 		const horizontal = event.shiftKey ? event.deltaY : event.deltaX
-		if (event.shiftKey || abs(event.deltaX) > abs(event.deltaY)) {
+		if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
 			if (!isZoomed(viewport)) return
 			event.preventDefault()
 			jumpTo(

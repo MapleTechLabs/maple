@@ -1,4 +1,3 @@
-import { PI } from "@maple/math"
 import { Result } from "effect"
 import { describe, expect, it } from "vitest"
 import { instantFunction, natsortLess } from "./instant-functions"
@@ -24,7 +23,7 @@ describe("math functions", () => {
 			{ labels: { a: "1" }, value: 2, t: T },
 		])
 		expect(values("sgn", [-3, 0, 4])).toEqual([-1, 0, 1])
-		expect(values("deg", [PI])).toEqual([180])
+		expect(values("deg", [Math.PI])).toEqual([180])
 		expect(values("ln", [-1])).toEqual([Number.NaN])
 	})
 

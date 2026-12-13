@@ -1,4 +1,3 @@
-import { abs, atan, atan2, cos, exp, floor, hypot, log10, sign, sin, tan } from "@maple/math"
 import { encodeJson } from "@maple/views/data/request-key"
 import { Number as Num, Array as Arr, Option, Order, Record as Rec } from "effect"
 import * as THREE from "three"
@@ -175,14 +174,14 @@ const measure = (element: Element): Size => {
 
 /** A flat strip from `from` to `to`, `width` wide: a held tile's would-be roads and railways. */
 const strip = (from: Point, to: Point, y: number, width: number, material: THREE.Material): THREE.Mesh => {
-	const length = hypot(Num.subtract(to[0], from[0]), Num.subtract(to[1], from[1]))
+	const length = Math.hypot(Num.subtract(to[0], from[0]), Num.subtract(to[1], from[1]))
 	const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, 0.05, width), material)
 	mesh.position.set(
 		Num.divideUnsafe(Num.sum(from[0], to[0]), 2),
 		y,
 		Num.divideUnsafe(Num.sum(from[1], to[1]), 2),
 	)
-	mesh.rotation.y = -atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0]))
+	mesh.rotation.y = -Math.atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0]))
 	return mesh
 }
 
@@ -433,9 +432,9 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 			beacon.turn = Num.sum(beacon.turn, Num.multiply(delta, 0.7))
 			const { x, y, z } = beacon.light.position
 			beacon.light.target.position.set(
-				Num.sum(x, Num.multiply(cos(beacon.turn), 6)),
+				Num.sum(x, Num.multiply(Math.cos(beacon.turn), 6)),
 				Num.subtract(y, 1.5),
-				Num.sum(z, Num.multiply(sin(beacon.turn), 6)),
+				Num.sum(z, Num.multiply(Math.sin(beacon.turn), 6)),
 			)
 		})
 		return lit.length > 0
@@ -502,14 +501,14 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 			),
 			12,
 		)
-		if (abs(apart) < 1e-3) return false
+		if (Math.abs(apart) < 1e-3) return false
 		// A minute's tick lands at once; a jump of hours takes about a second.
 		const step = Num.ReducerMin.combine(
-			abs(apart),
-			Num.multiply(delta, Num.ReducerMax.combine(8, Num.multiply(abs(apart), 3))),
+			Math.abs(apart),
+			Num.multiply(delta, Num.ReducerMax.combine(8, Num.multiply(Math.abs(apart), 3))),
 		)
 		state.shownHour = Num.remainder(
-			Num.sum(Num.remainder(Num.sum(state.shownHour, Num.multiply(sign(apart), step)), 24), 24),
+			Num.sum(Num.remainder(Num.sum(state.shownHour, Num.multiply(Num.sign(apart), step)), 24), 24),
 			24,
 		)
 		applyLight()
@@ -734,12 +733,12 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 				link.source !== input.selectedId &&
 				link.target !== input.selectedId)
 		// How busy each road is beside the others: the quietest is a footpath, the busiest a highway.
-		const loads = Arr.map(network.roads, ({ link }) => log10(Num.sum(1, link.callsPerSecond)))
+		const loads = Arr.map(network.roads, ({ link }) => Math.log10(Num.sum(1, link.callsPerSecond)))
 		const [quietest, busiest] = [Num.ReducerMin.combineAll(loads), Num.ReducerMax.combineAll(loads)]
 		Arr.forEach(network.roads, ({ link, from, to }) => {
 			const dimmed = isDimmed(link)
 			const level = health(link.errorRate)
-			const busy = log10(Num.sum(1, link.callsPerSecond))
+			const busy = Math.log10(Num.sum(1, link.callsPerSecond))
 			const share =
 				busiest > quietest
 					? Num.divideUnsafe(Num.subtract(busy, quietest), Num.subtract(busiest, quietest))
@@ -751,7 +750,7 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 					linkId: link.id,
 					kind: "cart",
 					points: road.track,
-					count: Num.ReducerMin.combine(4, Num.sum(1, floor(busy))),
+					count: Num.ReducerMin.combine(4, Num.sum(1, Math.floor(busy))),
 					speed: Num.sum(0.5, Num.multiply(0.3, busy)),
 					color: level === "healthy" ? palette.cargo : HEALTH_COLOR[level],
 					load: loadOf(link),
@@ -791,13 +790,13 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 			const path = rail.paths.get(link.id)
 			if (path === undefined || link.callsPerSecond <= 0) return
 			const level = health(link.errorRate)
-			const busy = log10(Num.sum(1, link.callsPerSecond))
+			const busy = Math.log10(Num.sum(1, link.callsPerSecond))
 			routes.push({
 				linkId: link.id,
 				kind: "train",
 				points: Arr.map(path, ([x, z]): Vec3 => [x, RAIL_TOP, z]),
 				// A busier link pulls a longer train.
-				count: Num.ReducerMin.combine(3, Num.sum(1, floor(Num.divideUnsafe(busy, 1.5)))),
+				count: Num.ReducerMin.combine(3, Num.sum(1, Math.floor(Num.divideUnsafe(busy, 1.5)))),
 				speed: Num.sum(0.7, Num.multiply(0.3, busy)),
 				color: level === "healthy" ? palette.engine : HEALTH_COLOR[level],
 				load: loadOf(link),
@@ -914,11 +913,11 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 	const framing = () => {
 		const { radius, centre } = state.derived
 		const vertical = Num.divideUnsafe(THREE.MathUtils.degToRad(camera.fov), 2)
-		const horizontal = atan(Num.multiply(tan(vertical), camera.aspect))
+		const horizontal = Math.atan(Num.multiply(Math.tan(vertical), camera.aspect))
 		// The board lies flat, so it needs less of the frame's height than its radius.
 		const distance = Num.ReducerMax.combine(
-			Num.divideUnsafe(Num.multiply(radius, 0.78), sin(vertical)),
-			Num.divideUnsafe(Num.multiply(radius, 0.96), sin(horizontal)),
+			Num.divideUnsafe(Num.multiply(radius, 0.78), Math.sin(vertical)),
+			Num.divideUnsafe(Num.multiply(radius, 0.96), Math.sin(horizontal)),
 		)
 		const polar = 0.9
 		const azimuth = 0.55
@@ -928,19 +927,19 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		return {
 			distance,
 			target: new THREE.Vector3(
-				Num.sum(centre[0], Num.multiply(nearer, sin(azimuth))),
+				Num.sum(centre[0], Num.multiply(nearer, Math.sin(azimuth))),
 				-0.3,
-				Num.sum(centre[1], Num.multiply(nearer, cos(azimuth))),
+				Num.sum(centre[1], Num.multiply(nearer, Math.cos(azimuth))),
 			),
 			position: new THREE.Vector3(
 				Num.sum(
-					Num.sum(centre[0], Num.multiply(nearer, sin(azimuth))),
-					Num.multiply(Num.multiply(distance, sin(polar)), sin(azimuth)),
+					Num.sum(centre[0], Num.multiply(nearer, Math.sin(azimuth))),
+					Num.multiply(Num.multiply(distance, Math.sin(polar)), Math.sin(azimuth)),
 				),
-				Num.subtract(Num.multiply(distance, cos(polar)), 0.3),
+				Num.subtract(Num.multiply(distance, Math.cos(polar)), 0.3),
 				Num.sum(
-					Num.sum(centre[1], Num.multiply(nearer, cos(azimuth))),
-					Num.multiply(Num.multiply(distance, sin(polar)), cos(azimuth)),
+					Num.sum(centre[1], Num.multiply(nearer, Math.cos(azimuth))),
+					Num.multiply(Num.multiply(distance, Math.sin(polar)), Math.cos(azimuth)),
 				),
 			),
 		}
@@ -1091,9 +1090,9 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 				Arr.some(
 					placed,
 					(other) =>
-						abs(Num.subtract(other.x, left)) <
+						Math.abs(Num.subtract(other.x, left)) <
 							Num.sum(Num.divideUnsafe(Num.sum(other.width, width), 2), 4) &&
-						abs(Num.subtract(other.y, top)) <
+						Math.abs(Num.subtract(other.y, top)) <
 							Num.sum(Num.divideUnsafe(Num.sum(other.height, height), 2), 2),
 				)
 			element.style.transform = `translate3d(${left.toFixed(1)}px,${top.toFixed(1)}px,0) translateX(-50%)`
@@ -1114,7 +1113,7 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 			target?.[1] ?? view.group.position.z,
 		)
 		const before = view.group.position.distanceTo(goal)
-		view.group.position.lerp(goal, Num.subtract(1, exp(Num.multiply(-delta, 16))))
+		view.group.position.lerp(goal, Num.subtract(1, Math.exp(Num.multiply(-delta, 16))))
 		return before > 0.01
 	}
 
@@ -1209,8 +1208,10 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		const hit = Arr.head(raycaster.intersectObjects(layers.lakes.children, false))
 		return Option.getOrNull(
 			Option.flatMap(hit, ({ object, point }) =>
-				hypot(Num.subtract(point.x, object.position.x), Num.subtract(point.z, object.position.z)) <
-				Num.multiply(INRADIUS, 0.72)
+				Math.hypot(
+					Num.subtract(point.x, object.position.x),
+					Num.subtract(point.z, object.position.z),
+				) < Num.multiply(INRADIUS, 0.72)
 					? Option.some([point.x, point.z] as const)
 					: Option.none(),
 			),
@@ -1328,7 +1329,7 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 	}
 	const onClick = (event: MouseEvent) => {
 		if (
-			hypot(
+			Math.hypot(
 				Num.subtract(event.clientX, state.pressed.x),
 				Num.subtract(event.clientY, state.pressed.y),
 			) > DRAG_TOLERANCE

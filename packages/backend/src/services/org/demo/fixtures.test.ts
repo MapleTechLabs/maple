@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import { generateDemoRows } from "./fixtures"
 import { DateTime, Option, Effect, Random, Array as Arr, String as Str } from "effect"
@@ -118,7 +117,7 @@ describe("generateDemoRows metrics", () => {
 					)
 				}
 			}
-			const half = floor(samples.length / 2)
+			const half = Math.floor(samples.length / 2)
 			expect(samples[samples.length - 1]?.scale).toBeLessThan(samples[half - 1]?.scale ?? Number.NaN)
 		}
 	})

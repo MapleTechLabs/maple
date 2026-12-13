@@ -4,7 +4,6 @@
 // strings (`'YYYY-MM-DD HH:MM:SS'`, UTC); chDB returns tz-less UTC strings too.
 // Everything the user reads is rendered in the browser's local zone.
 
-import { floor } from "@maple/math"
 import { Number as Num, DateTime, Option, Array as Arr } from "effect"
 import { computeBucketSeconds, formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -62,7 +61,7 @@ export function resolveRange(key: string | undefined): TimeRange {
 
 /** Floor an instant to its minute, so anchors taken seconds apart share one query key. */
 export function snapToMinute(epochMs: number): number {
-	return Num.multiply(floor(Num.divideUnsafe(epochMs, MINUTE_MS)), MINUTE_MS)
+	return Num.multiply(Math.floor(Num.divideUnsafe(epochMs, MINUTE_MS)), MINUTE_MS)
 }
 
 /** Resolve a range key to ClickHouse DateTime bounds, padding the upper bound for clock skew. */

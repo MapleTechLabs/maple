@@ -4,7 +4,6 @@
  * The Incidents and Maintenance tabs: what is open or coming, then what is over. A row opens the
  * incident in the side sheet. A tab with nothing ever posted explains itself instead.
  */
-import { floor } from "@maple/math"
 import type { StatusPageIncidentKind } from "@maple/domain"
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"
@@ -65,7 +64,7 @@ type Column = Readonly<{
 const durationLabel = (ms: number): string => {
 	const minutes = Num.round(Num.divideUnsafe(ms, 60_000), 0)
 	if (minutes < 1) return "<1m"
-	const hours = floor(Num.divideUnsafe(minutes, 60))
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
 	const rest = Num.remainder(minutes, 60)
 	return hours === 0 ? `${rest}m` : rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
 }

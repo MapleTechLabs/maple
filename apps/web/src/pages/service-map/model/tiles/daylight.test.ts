@@ -1,5 +1,4 @@
 import { localCalendarDate } from "@maple/query-client/datetime"
-import { PI, abs, acos, hypot } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { type Clock, clockOf, daylightAt, elevationAt, hourFor, isSouthernZone, sunTimes } from "./daylight"
@@ -74,7 +73,7 @@ describe("daylightAt", () => {
 	it("always shines from above the horizon, along a unit vector", () => {
 		Arr.forEach(hours, (hour) => {
 			const [x, y, z] = daylightAt(at(hour)).direction
-			expect(hypot(x, y, z)).toBeCloseTo(1)
+			expect(Math.hypot(x, y, z)).toBeCloseTo(1)
 			expect(y).toBeGreaterThan(0.15)
 		})
 	})
@@ -95,7 +94,7 @@ describe("daylightAt", () => {
 			const cosine = Arr.reduce([0, 1, 2], 0, (sum, axis) => {
 				return sum + (before.direction[axis] ?? 0) * (after.direction[axis] ?? 0)
 			})
-			const degrees = (acos(Num.ReducerMin.combine(1, cosine)) * 180) / PI
+			const degrees = (Math.acos(Num.ReducerMin.combine(1, cosine)) * 180) / Math.PI
 			return degrees > 0.05
 				? [{ degrees, direct: Num.ReducerMax.combine(before.direct, after.direct) }]
 				: []
@@ -112,7 +111,7 @@ describe("daylightAt", () => {
 	it("never changes the light much from one quarter of an hour to the next", () => {
 		const jumps = Arr.map(Arr.zip(hours, Arr.drop(hours, 1)), ([before, after]) => {
 			const [a, b] = [daylightAt(at(before)), daylightAt(at(after))]
-			return abs(a.sunPower - b.sunPower) + abs(a.skyPower - b.skyPower)
+			return Math.abs(a.sunPower - b.sunPower) + Math.abs(a.skyPower - b.skyPower)
 		})
 		expect(Num.ReducerMax.combineAll(jumps)).toBeLessThan(0.75)
 	})

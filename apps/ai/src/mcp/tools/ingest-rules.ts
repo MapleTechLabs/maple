@@ -1,4 +1,3 @@
-import { floatingRemainder } from "@maple/math"
 /**
  * Ingest rules: drop, parse or redact telemetry before Maple stores or bills it. Anyone may list and
  * preview them; creating, changing and deleting needs an engineer or admin, like the REST routes, since a
@@ -279,7 +278,7 @@ export const previewOver = (spec: IngestRuleSpec, records: ReadonlyArray<RuleRec
 		record,
 		// Records without a trace id sample at random in the gateway; a fixed draw keeps answers stable.
 		outcome: applyRules(compiled, record, () =>
-			floatingRemainder(Num.increment(floatingRemainder(Num.multiply(index, 0.618_033_988_75), 1)), 1),
+			Num.remainder(Num.increment(Num.remainder(Num.multiply(index, 0.618_033_988_75), 1)), 1),
 		),
 	}))
 	const dropped = Arr.filter(outcomes, ({ outcome }) => outcome._tag === "dropped")

@@ -1,14 +1,13 @@
 // A synthetic shop stack's deploys, built through the same sanitizer the CLI runs, for the
 // Deployments page's tests and lab: three deploys of shop/prd (the last one failed part way)
 // and a release-only billing deploy.
-import { floor } from "@maple/math"
 import { diffSnapshots, type DeploymentSnapshot, snapshotFromAlchemyState } from "@maple/domain/deployments"
 import type { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import { DeploymentId } from "@maple/primitives"
 import { DateTime, Number as Num, Array as Arr } from "effect"
 
 export const DEPLOYMENTS_NOW_MS = Num.multiply(
-	floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, 60_000)),
+	Math.floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, 60_000)),
 	60_000,
 )
 

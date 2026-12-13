@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import {
 	CodeReviewCiAnalytics,
 	CodeReviewCiBucket,
@@ -269,14 +268,14 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 
 				// Every bucket of the window, so the chart's x axis is the window and not the data.
 				const bucketMs = Num.multiply(bucketSeconds, 1000)
-				const first = Num.multiply(floor(Num.divideUnsafe(startTime, bucketMs)), bucketMs)
+				const first = Num.multiply(Math.floor(Num.divideUnsafe(startTime, bucketMs)), bucketMs)
 				const fillSeries = (rows: ReadonlyArray<CiSeriesRow>) => {
 					const bySlot = new Map(Arr.map(rows, (row) => [DateTime.toEpochMillis(row.bucket), row]))
 					return Array.from(
 						{
 							length: Num.ReducerMax.combine(
 								0,
-								ceil(Num.divideUnsafe(Num.subtract(endTime, first), bucketMs)),
+								Math.ceil(Num.divideUnsafe(Num.subtract(endTime, first), bucketMs)),
 							),
 						},
 						(_, i) => {

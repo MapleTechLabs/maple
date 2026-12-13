@@ -1,4 +1,3 @@
-import { PI } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import * as THREE from "three"
 import type { Biome } from "./biome"
@@ -53,10 +52,10 @@ type Parts = ReadonlyArray<THREE.BufferGeometry>
 const mound = (random: () => number, color: THREE.Color): THREE.BufferGeometry => {
 	const radius = Num.sum(0.7, Num.multiply(random(), 0.6))
 	return part(
-		new THREE.SphereGeometry(radius, 7, 3, 0, Num.multiply(PI, 2), 0, Num.divideUnsafe(PI, 2)),
+		new THREE.SphereGeometry(radius, 7, 3, 0, Num.multiply(Math.PI, 2), 0, Num.divideUnsafe(Math.PI, 2)),
 		color,
 		{
-			turn: Num.multiply(random(), PI),
+			turn: Num.multiply(random(), Math.PI),
 			scale: [1, Num.sum(0.38, Num.multiply(random(), 0.2)), 1],
 		},
 	)
@@ -70,7 +69,7 @@ const peak = (palette: TilePalette, random: () => number): Parts => {
 	return [
 		part(new THREE.ConeGeometry(radius, height, 6), vary(palette.rock, random, 0.05), {
 			position: [0, Num.divideUnsafe(height, 2), 0],
-			turn: Num.multiply(random(), PI),
+			turn: Num.multiply(random(), Math.PI),
 		}),
 		part(
 			new THREE.ConeGeometry(
@@ -85,7 +84,7 @@ const peak = (palette: TilePalette, random: () => number): Parts => {
 					Num.sum(Num.multiply(height, Num.subtract(1, Num.divideUnsafe(cap, 2))), 0.01),
 					0,
 				],
-				turn: Num.multiply(random(), PI),
+				turn: Num.multiply(random(), Math.PI),
 			},
 		),
 	]
@@ -133,16 +132,18 @@ export const buildWild = ({ key, biome, feature, palette }: WildSpec): WildTile 
 		)
 	} else if (feature === "farm") {
 		const strips = Arr.map(scatter(random, 7, 1.35, 0.9, 0.74, taken), (spot) =>
-			field(biome, random).rotateY(Num.multiply(random(), PI)).translate(spot.at[0], 0, spot.at[1]),
+			field(biome, random)
+				.rotateY(Num.multiply(random(), Math.PI))
+				.translate(spot.at[0], 0, spot.at[1]),
 		)
 		const yard = [
 			placed(barn(palette, biome, random), {
 				position: [0.2, 0, -0.1],
-				turn: Num.multiply(random(), PI),
+				turn: Num.multiply(random(), Math.PI),
 			}),
 			placed(cottage(palette, biome, random), {
 				position: [-0.45, 0, 0.3],
-				turn: Num.multiply(random(), PI),
+				turn: Num.multiply(random(), Math.PI),
 			}),
 		]
 		// The barn and the cottage: no tree is planted in either.

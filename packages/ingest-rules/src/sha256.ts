@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 // Synchronous SHA-256 and HMAC-SHA256. WebCrypto is async-only, and the rule engine must run
 // inline in the browser preview, the API worker and local mode.
@@ -25,7 +24,7 @@ export const sha256 = (message: Uint8Array): Uint8Array => {
 	padded.set(message)
 	padded[message.length] = 0x80
 	const view = new DataView(padded.buffer)
-	view.setUint32(Num.subtract(padded.length, 8), floor(Num.divideUnsafe(bitLength, 2 ** 32)))
+	view.setUint32(Num.subtract(padded.length, 8), Math.floor(Num.divideUnsafe(bitLength, 2 ** 32)))
 	view.setUint32(Num.subtract(padded.length, 4), bitLength >>> 0)
 	const h = Uint32Array.from([
 		0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,

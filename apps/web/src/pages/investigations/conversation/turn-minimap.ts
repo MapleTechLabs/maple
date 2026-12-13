@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs, floor } from "@maple/math"
 import { stripChatContext } from "@maple/domain/chat-preamble"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
@@ -110,7 +109,7 @@ const hitStripWidth = (width: number): number =>
 				0,
 				Num.ReducerMin.combine(
 					HIT_STRIP_MAX_WIDTH_PX,
-					Num.subtract(floor(sideGutterPx(width)), HIT_STRIP_INSET_PX),
+					Num.subtract(Math.floor(sideGutterPx(width)), HIT_STRIP_INSET_PX),
 				),
 			)
 
@@ -236,7 +235,9 @@ export const TurnMinimap = <M>(
 												? "bg-foreground/80"
 												: "bg-foreground-faint",
 											markerWidth(
-												active === null ? null : abs(Num.subtract(index, active)),
+												active === null
+													? null
+													: Math.abs(Num.subtract(index, active)),
 											),
 										),
 									)

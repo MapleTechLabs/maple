@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import {
 	MAX_LOCKFILES,
@@ -92,7 +91,7 @@ describe("manifestsFor", () => {
 		expect(Arr.reduce(picked, 0, (total, m) => total + m.file.size)).toBeLessThanOrEqual(
 			MAX_MANIFEST_TOTAL_BYTES,
 		)
-		expect(paths.length).toBe(1 + floor((MAX_MANIFEST_TOTAL_BYTES - 100) / nearCap))
+		expect(paths.length).toBe(1 + Math.floor((MAX_MANIFEST_TOTAL_BYTES - 100) / nearCap))
 	})
 
 	it("reads no manifests for formats that record direct and dev dependencies themselves", () => {

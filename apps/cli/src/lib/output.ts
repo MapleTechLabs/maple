@@ -1,4 +1,3 @@
-import { abs as mathAbs, floor } from "@maple/math"
 import {
 	Number as Num,
 	DateTime,
@@ -95,19 +94,19 @@ export const formatPercent = (ratio: number): string => {
 /** Milliseconds with a unit that keeps 3-4 significant digits. */
 export const formatDuration = (ms: number): string => {
 	if (!Number.isFinite(ms)) return String(ms)
-	const abs = mathAbs(ms)
+	const abs = Math.abs(ms)
 	if (abs === 0) return "0ms"
 	if (abs < 1) return `${Number(Num.multiply(ms, 1000).toFixed(0))}µs`
 	if (abs < 100) return `${Number(ms.toFixed(2))}ms`
 	if (abs < 1000) return `${Number(ms.toFixed(1))}ms`
 	if (abs < 60_000) return `${Number(Num.divideUnsafe(ms, 1000).toFixed(2))}s`
-	const minutes = floor(Num.divideUnsafe(ms, 60_000))
+	const minutes = Math.floor(Num.divideUnsafe(ms, 60_000))
 	return `${minutes}m${Num.round(Num.divideUnsafe(Num.subtract(ms, Num.multiply(minutes, 60_000)), 1000), 0)}s`
 }
 
 export const formatDecimal = (n: number): string => {
 	if (Number.isInteger(n)) return integerFormat.format(n)
-	const abs = mathAbs(n)
+	const abs = Math.abs(n)
 	// Four decimals would round these to 0; a nonzero value must not read as zero.
 	if (abs < 0.00005) return n.toExponential(2)
 	const digits = abs >= 100 ? 1 : abs >= 1 ? 2 : 4

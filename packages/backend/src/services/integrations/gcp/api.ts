@@ -9,7 +9,6 @@
  * exception. Monitoring, Cloud Asset and IAM go through `@distilled.cloud/gcp`; the OAuth token
  * exchange and BigQuery stay on plain HTTP (the SDK drops BigQuery's `error.errors[].reason`).
  */
-import { floor } from "@maple/math"
 import * as Gcp from "@distilled.cloud/gcp"
 import * as CloudAsset from "@distilled.cloud/gcp/cloudasset_v1"
 import * as IamCredentials from "@distilled.cloud/gcp/iamcredentials_v1"
@@ -338,7 +337,7 @@ export const fetchMapleAccessToken = Effect.fnUntraced(function* (
 	signer: Effect.Success<ReturnType<typeof importServiceAccountKey>>,
 	nowMs: number,
 ) {
-	const issuedAt = floor(Num.divideUnsafe(nowMs, 1000))
+	const issuedAt = Math.floor(Num.divideUnsafe(nowMs, 1000))
 	const assertion = yield* signJwt(
 		signer.key,
 		RS256,

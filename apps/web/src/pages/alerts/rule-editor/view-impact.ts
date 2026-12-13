@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The before-and-after block, once the draft differs from the saved rule. */
-import { abs } from "@maple/math"
 import { type AlertRulePreviewResponse, UNGROUPED_GROUP_KEY } from "@maple/domain/http"
 import { countLabel, pluralize } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -159,7 +158,7 @@ export const EditImpact = (h: H, v: EditorView) => {
 						countLabel(after.breachCount, "alert"),
 						delta === 0
 							? "Same number of alerts in this window"
-							: `${abs(delta)} ${delta < 0 ? "fewer" : "more"} than the saved rule`,
+							: `${Math.abs(delta)} ${delta < 0 ? "fewer" : "more"} than the saved rule`,
 						delta < 0 ? "good" : delta > 0 ? "warn" : "neutral",
 					),
 					Figure(

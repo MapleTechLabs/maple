@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -121,7 +120,7 @@ describeWithChdb("scoped delete against chDB", () => {
 	let dataDir = ""
 	let db: Chdb
 	const now = DT.nowUnsafe().epochMilliseconds
-	const hourAgo = floor(now / HOUR_MS) * HOUR_MS - HOUR_MS + 60_000
+	const hourAgo = Math.floor(now / HOUR_MS) * HOUR_MS - HOUR_MS + 60_000
 	const twoHoursAgo = hourAgo - HOUR_MS
 
 	const count = (sql: string) => Number(decodeCount(db.query(sql))[0]?.n)
@@ -306,7 +305,7 @@ describeWithChdb("namespace delete against chDB", () => {
 	let root = ""
 	let dataDir = ""
 	let db: Chdb
-	const hourMs = floor(DT.nowUnsafe().epochMilliseconds / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
+	const hourMs = Math.floor(DT.nowUnsafe().epochMilliseconds / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
 	const at = hourMs + 10 * 60_000
 
 	const count = (sql: string) => Number(decodeCount(db.query(sql))[0]?.n)

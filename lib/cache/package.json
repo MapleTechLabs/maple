@@ -10,7 +10,6 @@
 		"typecheck": "tsrs --noEmit"
 	},
 	"dependencies": {
-		"@maple/math": "workspace:*",
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {

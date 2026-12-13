@@ -16,7 +16,6 @@
 	"dependencies": {
 		"@maple-dev/effect-clickhouse-http": "workspace:*",
 		"@maple/domain": "workspace:*",
-		"@maple/math": "workspace:*",
 		"@maple/safe-fetch": "workspace:*",
 		"@maple/strings": "workspace:*",
 		"effect": "catalog:effect"

@@ -1,6 +1,5 @@
 import * as Num from "effect/Number"
 import * as DateTime from "effect/DateTime"
-import { abs } from "@maple/math"
 import type { AnomalyIncidentDocument, AnomalyResolveReason, AnomalySignalType } from "@maple/domain/http"
 import { countLabel, formatErrorRate } from "@maple/ui/lib/format"
 
@@ -96,17 +95,17 @@ export function deviation(
 		const ratio = Num.divideUnsafe(incident.lastObservedValue, incident.baselineMedian)
 		const percent = Num.multiply(Num.decrement(ratio), 100)
 		const sign = percent >= 0 ? "+" : "−"
-		return { kind: "percent", sigma: null, ratio, label: `${sign}${abs(percent).toFixed(0)}%` }
+		return { kind: "percent", sigma: null, ratio, label: `${sign}${Math.abs(percent).toFixed(0)}%` }
 	}
 	const delta = Num.subtract(incident.lastObservedValue, incident.baselineMedian)
 	if (incident.baselineSigma > 0) {
 		const sigma = Num.divideUnsafe(delta, incident.baselineSigma)
-		if (abs(sigma) > SIGMA_LABEL_LIMIT && incident.baselineMedian > 0) {
+		if (Math.abs(sigma) > SIGMA_LABEL_LIMIT && incident.baselineMedian > 0) {
 			const ratio = Num.divideUnsafe(incident.lastObservedValue, incident.baselineMedian)
 			return { kind: "ratio", sigma, ratio, label: ratioLabel(ratio) }
 		}
 		const sign = sigma >= 0 ? "+" : "−"
-		return { kind: "sigma", sigma, ratio: null, label: `${sign}${abs(sigma).toFixed(1)}σ` }
+		return { kind: "sigma", sigma, ratio: null, label: `${sign}${Math.abs(sigma).toFixed(1)}σ` }
 	}
 	if (incident.baselineMedian > 0) {
 		const ratio = Num.divideUnsafe(incident.lastObservedValue, incident.baselineMedian)

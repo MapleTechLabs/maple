@@ -1,5 +1,4 @@
 // Grafana dashboard JSON to a Maple portable dashboard, with warnings for what did not carry over.
-import { abs } from "@maple/math"
 import {
 	DashboardValidationError,
 	type DashboardRefreshIntervalSeconds,
@@ -97,7 +96,7 @@ function refreshInterval(dashboard: UnknownRecord) {
 	const seconds = intervalSeconds(dashboard.refresh)
 	if (seconds === undefined) return undefined
 	return Arr.reduce(REFRESH_STEPS, 900 satisfies DashboardRefreshIntervalSeconds, (best, step) =>
-		abs(Num.subtract(step, seconds)) < abs(Num.subtract(best, seconds)) ? step : best,
+		Math.abs(Num.subtract(step, seconds)) < Math.abs(Num.subtract(best, seconds)) ? step : best,
 	)
 }
 

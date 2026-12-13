@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CiRunsOutput } from "@maple/domain/mcp-outputs"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
@@ -28,14 +27,17 @@ const formatRunDuration = (ms: number) => {
 	const seconds = Num.round(Num.divideUnsafe(ms, 1000), 0)
 	return seconds < 60
 		? `${seconds}s`
-		: `${floor(Num.divideUnsafe(seconds, 60))}m ${Num.remainder(seconds, 60)}s`
+		: `${Math.floor(Num.divideUnsafe(seconds, 60))}m ${Num.remainder(seconds, 60)}s`
 }
 
 const quantile = (sorted: ReadonlyArray<number>, q: number) =>
 	sorted.length === 0
 		? 0
 		: (sorted[
-				Num.ReducerMin.combine(Num.decrement(sorted.length), floor(Num.multiply(q, sorted.length)))
+				Num.ReducerMin.combine(
+					Num.decrement(sorted.length),
+					Math.floor(Num.multiply(q, sorted.length)),
+				)
 			] ?? 0)
 
 interface SummarizedRun {

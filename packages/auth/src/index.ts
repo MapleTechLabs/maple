@@ -7,7 +7,6 @@
 // is the one genuinely cross-service concern, so it lives in this lean package
 // (effect + @maple/domain + Clerk) rather than an app. `@clerk/backend` only verifies
 // session tokens; every Backend API call goes through `@distilled.cloud/clerk`.
-import { floor as mathFloor } from "@maple/math"
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto"
 import { type ClerkClient, createClerkClient } from "@clerk/backend"
 import * as Clerk from "@distilled.cloud/clerk"
@@ -288,7 +287,7 @@ const verifySelfHostedSessionToken = Effect.fn("AuthService.verifySelfHostedSess
 	).pipe(Effect.mapError(() => unauthorized("Invalid self-hosted session token")))
 	// JWT exp/nbf are in seconds since epoch (RFC 7519); divide Clock millis.
 	const currentTimeMs = yield* Clock.currentTimeMillis
-	const now = mathFloor(Num.divideUnsafe(currentTimeMs, 1000))
+	const now = Math.floor(Num.divideUnsafe(currentTimeMs, 1000))
 
 	// Presence, not truthiness: `exp: 0` is a token that expired at the epoch, and
 	// a truthiness guard silently turned it into a token that never expires.
@@ -576,7 +575,7 @@ export const makeLoginSelfHosted = (
 
 		const tenant = makeSelfHostedTenant(env.MAPLE_DEFAULT_ORG_ID)
 		const currentTimeMs = yield* Clock.currentTimeMillis
-		const now = mathFloor(Num.divideUnsafe(currentTimeMs, 1000))
+		const now = Math.floor(Num.divideUnsafe(currentTimeMs, 1000))
 		// Entering the root password is what starts the absolute clock. Renewal
 		// never restarts it: only another login does.
 		const sessionExpiresAt = Num.sum(now, SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS)
@@ -616,7 +615,7 @@ export const makeRefreshSelfHostedSession = (
 		const sessionKey = yield* selfHostedSessionKey(env)
 		const claims = yield* verifySelfHostedSessionToken(token, sessionKey)
 		const currentTimeMs = yield* Clock.currentTimeMillis
-		const now = mathFloor(Num.divideUnsafe(currentTimeMs, 1000))
+		const now = Math.floor(Num.divideUnsafe(currentTimeMs, 1000))
 
 		// A token minted before `session_exp` existed still gets a bounded renewal
 		// window rather than an unlimited one: its own `iat` plus the same maximum

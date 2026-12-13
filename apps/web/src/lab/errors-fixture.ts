@@ -12,7 +12,6 @@
  * sparkline is deterministic so a visual change is the only thing that ever
  * moves between two runs.
  */
-import { floor, sin } from "@maple/math"
 import { Number as Num, DateTime, Schema, Array as Arr, String as Str } from "effect"
 
 import {
@@ -69,7 +68,7 @@ function patternWeight(pattern: TrendPattern, index: number, count: number): num
 	switch (pattern) {
 		case "steady":
 			// Deterministic wobble, so it reads as real traffic rather than a bar.
-			return Num.sum(1, Num.multiply(0.25, sin(Num.multiply(index, 1.7))))
+			return Num.sum(1, Num.multiply(0.25, Math.sin(Num.multiply(index, 1.7))))
 		case "surging":
 			return Num.sum(0.15, Num.multiply(t ** 4, 6))
 		case "spiky":
@@ -77,7 +76,7 @@ function patternWeight(pattern: TrendPattern, index: number, count: number): num
 		case "decaying":
 			return Num.sum(0.1, Num.multiply(Num.subtract(1, t) ** 3, 4))
 		case "burst":
-			return index === floor(Num.multiply(count, 0.62)) ? 20 : 0.05
+			return index === Math.floor(Num.multiply(count, 0.62)) ? 20 : 0.05
 		case "silent":
 			return 0
 	}

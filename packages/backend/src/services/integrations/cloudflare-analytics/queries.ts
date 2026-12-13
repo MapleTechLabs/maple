@@ -6,7 +6,6 @@
  * schema varies by plan (free plans lack the timing-quantile fields entirely), so every metric
  * field is optional/nullable and the mapping layer treats absence as "don't emit that metric".
  */
-import { floor as mathFloor } from "@maple/math"
 import { Number as Num, DateTime, Schema, Array as Arr, String as Str } from "effect"
 
 export const HTTP_DATASET = "http_requests"
@@ -39,7 +38,7 @@ export const zoneChunkSizeFor = (nodeCount: number): number =>
 		MAX_ZONES_PER_QUERY,
 		Num.ReducerMax.combine(
 			1,
-			mathFloor(Num.divideUnsafe(MAX_QUERIES_PER_REQUEST, Num.ReducerMax.combine(1, nodeCount))),
+			Math.floor(Num.divideUnsafe(MAX_QUERIES_PER_REQUEST, Num.ReducerMax.combine(1, nodeCount))),
 		),
 	)
 
@@ -605,7 +604,7 @@ export const topTrafficQuery = (options: {
 	readonly filter?: TopTrafficFilter
 }): string => {
 	const dimension = options.dimension === "host" ? "clientRequestHTTPHost" : "clientRequestPath"
-	const limit = mathFloor(options.limit)
+	const limit = Math.floor(options.limit)
 	const filter = options.filter ?? {}
 	const active = Arr.filter(TOP_TRAFFIC_FILTERS, ([, , , read]) => read(filter) !== undefined)
 	const varDecls = Arr.join(
@@ -674,4 +673,8 @@ export const toGraphqlTime = (epochMs: number): string =>
 	Str.replace(
 		".000Z",
 		"Z",
-	)(DateTime.formatIso(DateTime.makeUnsafe(Num.multiply(mathFloor(Num.divideUnsafe(epochMs, 1000)), 1000))))
+	)(
+		DateTime.formatIso(
+			DateTime.makeUnsafe(Num.multiply(Math.floor(Num.divideUnsafe(epochMs, 1000)), 1000)),
+		),
+	)

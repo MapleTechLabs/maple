@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import { SERVICE_MAP_3D_TOPOLOGY as topology } from "../../../../lab/service-map-3d/fixture"
 import { factoryRoutes, decorateRoutes, beltGeometry, beltRuns } from "./factory-routing"
@@ -102,7 +101,7 @@ describe("factory transports", () => {
 						if (id === link.source || id === link.target) continue
 						clearance = Num.ReducerMin.combine(
 							clearance,
-							Num.ReducerMax.combine(abs(p.x - x), abs(p.z - z)),
+							Num.ReducerMax.combine(Math.abs(p.x - x), Math.abs(p.z - z)),
 						)
 					}
 				}

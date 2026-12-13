@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Array as Arr, Effect, Queue, Stream } from "effect"
 
 // A pointer drag on a component's grip lifts its row and follows the pointer within its group; the
@@ -63,8 +62,8 @@ export const landingOffset = (spans: ReadonlyArray<Span>, from: number, to: numb
  */
 export const dropIndex = (spans: ReadonlyArray<Span>, from: number, offset: number): number =>
 	Arr.reduce(spans, from, (best, _, index) =>
-		abs(Num.subtract(offset, landingOffset(spans, from, index))) <
-		abs(Num.subtract(offset, landingOffset(spans, from, best)))
+		Math.abs(Num.subtract(offset, landingOffset(spans, from, index))) <
+		Math.abs(Num.subtract(offset, landingOffset(spans, from, best)))
 			? index
 			: best,
 	)

@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { floatingRemainder, PI, atan2, cos, exp as mathExp, floor, sin } from "@maple/math"
 import * as THREE from "three"
 import { mailPlane } from "./aircraft"
 import { anchorage, SEA } from "./coast"
@@ -17,7 +16,7 @@ const ivory = "#fff9ce",
 
 /** The same little plane as in flight, moored on twin pontoons. */
 export function seaplane(scope: Scope, world: World, running: Running) {
-	const [x, z] = world.meadow.point(Num.multiply(0.055, PI), -4.7)
+	const [x, z] = world.meadow.point(Num.multiply(0.055, Math.PI), -4.7)
 	const spot = new IslandSpot("seaplane", [x, Num.sum(SEA, 0.83), z], 1.7, 1.27, () => 0)
 	const plane = mailPlane()
 	const pontoons = sketchDrawing((s) => {
@@ -38,16 +37,16 @@ export function seaplane(scope: Scope, world: World, running: Running) {
 		stock.dispose()
 	}, "#231b39")
 	plane.body.add(pontoons)
-	plane.body.rotation.x = Num.divideUnsafe(-PI, 2)
+	plane.body.rotation.x = Num.divideUnsafe(-Math.PI, 2)
 	plane.root.rotation.y = -0.18
 	plane.root.scale.setScalar(0.075)
 	spot.add(plane.root)
 	let time = 0
 	scope.frames.push((delta) => {
 		if (running()) time = Num.sum(time, Num.ReducerMin.combine(0.05, delta))
-		plane.root.position.y = Num.multiply(sin(Num.multiply(time, 1.72)), 0.07)
-		plane.root.rotation.z = Num.multiply(sin(Num.multiply(time, 1.28)), 0.042)
-		plane.propeller.rotation.x = Num.sum(0.64, Num.multiply(0.14, sin(Num.multiply(time, 1.4))))
+		plane.root.position.y = Num.multiply(Math.sin(Num.multiply(time, 1.72)), 0.07)
+		plane.root.rotation.z = Num.multiply(Math.sin(Num.multiply(time, 1.28)), 0.042)
+		plane.propeller.rotation.x = Num.sum(0.64, Num.multiply(0.14, Math.sin(Num.multiply(time, 1.4))))
 	})
 	return spot
 }
@@ -115,7 +114,7 @@ export function lighthouse(scope: Scope, world: World, running: Running, night: 
 			#include <colorspace_fragment>
 		}`,
 		}),
-		{ position: [Num.divideUnsafe(length, 2), 0, 0], rotation: [0, 0, Num.divideUnsafe(-PI, 2)] },
+		{ position: [Num.divideUnsafe(length, 2), 0, 0], rotation: [0, 0, Num.divideUnsafe(-Math.PI, 2)] },
 	)
 	sweep.add(beam)
 	sweep.rotation.z = -0.14
@@ -171,8 +170,8 @@ function dolphin(palette: InkPalette) {
 		const kit = prototypes()
 		const ring = ([x, y, r]: Vec3, i: number): Vec3 => [
 			x,
-			Num.sum(y, Num.multiply(r, cos(Num.divideUnsafe(Num.multiply(i, PI), 4)))),
-			Num.multiply(Num.multiply(r, 0.82), sin(Num.divideUnsafe(Num.multiply(i, PI), 4))),
+			Num.sum(y, Num.multiply(r, Math.cos(Num.divideUnsafe(Num.multiply(i, Math.PI), 4)))),
+			Num.multiply(Num.multiply(r, 0.82), Math.sin(Num.divideUnsafe(Num.multiply(i, Math.PI), 4))),
 		]
 		const stations: readonly Vec3[] = [
 			[-1, -0.27, 0.046],
@@ -231,7 +230,7 @@ export function dolphins(scope: Scope, world: World, palette: InkPalette) {
 					opacity: 0.76,
 					depthWrite: false,
 				}),
-				{ rotation: [Num.divideUnsafe(-PI, 2), 0, 0] },
+				{ rotation: [Num.divideUnsafe(-Math.PI, 2), 0, 0] },
 			),
 		)
 		const spray = Array.from({ length: 7 }, () =>
@@ -249,7 +248,7 @@ export function dolphins(scope: Scope, world: World, palette: InkPalette) {
 			lane.visible = elapsed >= 0 && elapsed < 3.55
 			if (!lane.visible) continue
 			const u = Num.divideUnsafe(elapsed, 1.49)
-			const jump = floor(u)
+			const jump = Math.floor(u)
 			const p = Num.subtract(u, jump)
 			const h = i === 1 ? 1.54 : 2.08
 			swimmer.visible = jump < 2
@@ -258,7 +257,7 @@ export function dolphins(scope: Scope, world: World, palette: InkPalette) {
 				Num.subtract(Num.multiply(Num.multiply(Num.multiply(4, h), p), Num.subtract(1, p)), 0.83),
 				0,
 			)
-			swimmer.rotation.z = atan2(
+			swimmer.rotation.z = Math.atan2(
 				Num.multiply(Num.multiply(4, h), Num.subtract(1, Num.multiply(2, p))),
 				5.25,
 			)
@@ -277,7 +276,7 @@ export function dolphins(scope: Scope, world: World, palette: InkPalette) {
 				if (ring.material instanceof THREE.MeshBasicMaterial)
 					ring.material.opacity = Num.multiply(0.86, Num.subtract(1, age))
 			}
-			const splash = floor(Num.divideUnsafe(Num.sum(elapsed, 0.18), 1.49))
+			const splash = Math.floor(Num.divideUnsafe(Num.sum(elapsed, 0.18), 1.49))
 			const age = Num.subtract(Num.sum(elapsed, 0.18), Num.multiply(1.49, splash))
 			for (const [k, drop] of spray.entries()) {
 				drop.visible = age < 0.67
@@ -285,10 +284,10 @@ export function dolphins(scope: Scope, world: World, palette: InkPalette) {
 				drop.position.set(
 					Num.sum(
 						Num.sum(-5.4, Num.multiply(5.25, splash)),
-						Num.multiply(Num.multiply(age, cos(a)), 1.6),
+						Num.multiply(Num.multiply(age, Math.cos(a)), 1.6),
 					),
 					Num.multiply(age, Num.subtract(Num.sum(4, Num.remainder(k, 3)), Num.multiply(9, age))),
-					Num.multiply(Num.multiply(age, sin(a)), 1.42),
+					Num.multiply(Num.multiply(age, Math.sin(a)), 1.42),
 				)
 				drop.scale.setScalar(Num.subtract(1.3, age))
 			}
@@ -319,11 +318,11 @@ function leafPoint(i: number) {
 	const n = Num.decrement(halfLeaf.length)
 	const side = i < Num.multiply(2, n) ? 1 : -1
 	const k = Num.divideUnsafe(Num.remainder(i, Num.multiply(2, n)), 2)
-	const [x, y] = halfLeaf[floor(k)] ?? [0, 0]
-	const [u, v] = halfLeaf[Num.increment(floor(k))] ?? [0, 0]
+	const [x, y] = halfLeaf[Math.floor(k)] ?? [0, 0]
+	const [u, v] = halfLeaf[Num.increment(Math.floor(k))] ?? [0, 0]
 	return [
-		Num.multiply(side, floatingRemainder(k, 1) === 0 ? x : Num.divideUnsafe(Num.sum(x, u), 2)),
-		floatingRemainder(k, 1) === 0 ? y : Num.divideUnsafe(Num.sum(y, v), 2),
+		Num.multiply(side, Number.isInteger(k) ? x : Num.divideUnsafe(Num.sum(x, u), 2)),
+		Number.isInteger(k) ? y : Num.divideUnsafe(Num.sum(y, v), 2),
 	] as const
 }
 
@@ -339,7 +338,7 @@ export function fireworks(scope: Scope, [x, y, z]: Vec3) {
 	const pose = new THREE.Object3D()
 	const colors = [amber, teal, red]
 	for (let i = 0; i < sparks.count; i = Num.increment(i)) {
-		const color = colors[floor(Num.divideUnsafe(i, Num.multiply(count, 3)))] ?? amber
+		const color = colors[Math.floor(Num.divideUnsafe(i, Num.multiply(count, 3)))] ?? amber
 		sparks.setColorAt(i, new THREE.Color(Num.remainder(i, 9) === 0 ? ivory : color))
 	}
 	const spot = reveal(scope, "campfire", [x, Num.sum(y, 0.32), z], 1, 0.92, 4.85, 3.39, (time) => {
@@ -350,7 +349,7 @@ export function fireworks(scope: Scope, [x, y, z]: Vec3) {
 			const t = Num.subtract(time, Num.multiply(j, 0.98))
 			for (let i = 0; i < count; i = Num.increment(i)) {
 				const angle = Num.multiply(i, 2.4)
-				const [u, v] = j === 2 ? leafPoint(i) : [cos(angle), sin(angle)]
+				const [u, v] = j === 2 ? leafPoint(i) : [Math.cos(angle), Math.sin(angle)]
 				const radius = j === 2 ? 2.5 : Num.sum(1.18, Num.multiply(0.36, Num.remainder(i, 3)))
 				for (let trail = 0; trail < 3; trail = Num.increment(trail)) {
 					const age = Num.subtract(t, Num.multiply(trail, 0.068))
@@ -361,7 +360,7 @@ export function fireworks(scope: Scope, [x, y, z]: Vec3) {
 					)
 					const spread = Num.multiply(
 						radius,
-						Num.subtract(1, mathExp(Num.multiply(-4.3, Num.ReducerMax.combine(0, burst)))),
+						Num.subtract(1, Math.exp(Num.multiply(-4.3, Num.ReducerMax.combine(0, burst)))),
 					)
 					const size =
 						age < 0 || burst > 1.91
@@ -398,8 +397,8 @@ export function fireworks(scope: Scope, [x, y, z]: Vec3) {
 		sparks.instanceMatrix.needsUpdate = true
 	})
 	// Face the isometric camera so the leaf reads at any zoom.
-	const stage = group({ rotation: [0, Num.divideUnsafe(PI, 4), 0] }, [
-		group({ rotation: [Num.divideUnsafe(-PI, 6), 0, 0] }, [sparks]),
+	const stage = group({ rotation: [0, Num.divideUnsafe(Math.PI, 4), 0] }, [
+		group({ rotation: [Num.divideUnsafe(-Math.PI, 6), 0, 0] }, [sparks]),
 	])
 	spot.add(stage)
 	return spot

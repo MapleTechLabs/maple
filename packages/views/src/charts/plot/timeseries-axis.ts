@@ -1,6 +1,5 @@
 import * as Num from "effect/Number"
 import * as DateTime from "effect/DateTime"
-import { ceil, floor } from "@maple/math"
 import { formatBucketLabel } from "@maple/ui/lib/format"
 import { zonedTimeScale } from "./plot-scales"
 
@@ -106,10 +105,10 @@ function dailyTickValues(axisContext: TimeseriesAxisContext): ReadonlyArray<Date
 	const bucketSeconds = axisContext.bucketSeconds
 	if (!domain || bucketSeconds === undefined || bucketSeconds < MIN_DAILY_BUCKET_SECONDS) return undefined
 	const stepMs = Num.multiply(bucketSeconds, 1000)
-	const buckets = Num.increment(floor(Num.divideUnsafe(Num.subtract(domain[1], domain[0]), stepMs)))
+	const buckets = Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(domain[1], domain[0]), stepMs)))
 	if (buckets > MAX_DAILY_TICK_DAYS) return undefined
-	const stride = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(buckets, DAILY_TICK_TARGET)))
-	return Array.from({ length: ceil(Num.divideUnsafe(buckets, stride)) }, (_, index) =>
+	const stride = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(buckets, DAILY_TICK_TARGET)))
+	return Array.from({ length: Math.ceil(Num.divideUnsafe(buckets, stride)) }, (_, index) =>
 		DateTime.toDateUtc(
 			DateTime.makeUnsafe(Num.sum(domain[0], Num.multiply(Num.multiply(index, stride), stepMs))),
 		),

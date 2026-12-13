@@ -1,5 +1,4 @@
 /** What the MCP session views compute from a read, framework free. */
-import { floor } from "@maple/math"
 import type { McpSessionItem, McpSessionRequestItem } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 
@@ -13,7 +12,7 @@ export const medianLengthMs = (sessions: ReadonlyArray<McpSessionItem>): number 
 		Arr.map(sessions, (row) => Num.subtract(row.lastSeenMs, row.firstSeenMs)),
 		Order.Number,
 	)
-	const middle = floor(Num.divideUnsafe(lengths.length, 2))
+	const middle = Math.floor(Num.divideUnsafe(lengths.length, 2))
 	return lengths.length === 0
 		? undefined
 		: Num.remainder(lengths.length, 2) === 1

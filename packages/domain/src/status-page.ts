@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import {
 	Number as Num,
 	DateTime,
@@ -58,7 +57,7 @@ const IMAGE_DATA_URL_PATTERN =
 	/^data:image\/(?:png|jpeg|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/u
 /** Base64 of the largest upload, plus room for the longest `data:<type>;base64,` prefix: a cheap first cut. */
 const MAX_IMAGE_DATA_URL_LENGTH = Num.sum(
-	Num.multiply(ceil(Num.divideUnsafe(STATUS_PAGE_MAX_IMAGE_BYTES, 3)), 4),
+	Num.multiply(Math.ceil(Num.divideUnsafe(STATUS_PAGE_MAX_IMAGE_BYTES, 3)), 4),
 	64,
 )
 

@@ -11,7 +11,6 @@
 // a load balancer's per-target-group and per-zone copies (excluded on both tiers), and a non-AWS
 // metric (the views must not write it).
 
-import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
@@ -33,7 +32,7 @@ const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
 const DAY_MS = 24 * HOUR_MS
 /** Midnight three days back: inside the 90-day TTL, so no seeded row is dropped on insert. */
-const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 /** A query bound, to the millisecond. */
 const at = (offsetMs: number): string =>
 	Str.slice(0, 23)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(BASE_MS + offsetMs))))

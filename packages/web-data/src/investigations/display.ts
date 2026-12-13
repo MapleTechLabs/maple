@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { IssueSeverity } from "@maple/domain/http"
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -218,12 +217,12 @@ export const splitDuration = (ms: number): Elapsed => {
 	// fails in microseconds), and "0 µs" reads as a broken clock rather than an
 	// instant failure. Sub-second resolution buys nothing at this display size.
 	if (ms < 1000) return { value: "<1", unit: "s" }
-	const totalSeconds = floor(Num.divideUnsafe(ms, 1000))
+	const totalSeconds = Math.floor(Num.divideUnsafe(ms, 1000))
 	if (totalSeconds < 60) return { value: String(totalSeconds), unit: "s" }
 	const seconds = Num.remainder(totalSeconds, 60)
-	const totalMinutes = floor(Num.divideUnsafe(totalSeconds, 60))
+	const totalMinutes = Math.floor(Num.divideUnsafe(totalSeconds, 60))
 	if (totalMinutes < 60) return { value: `${totalMinutes}:${pad(seconds)}`, unit: "min" }
 	const minutes = Num.remainder(totalMinutes, 60)
-	const hours = floor(Num.divideUnsafe(totalMinutes, 60))
+	const hours = Math.floor(Num.divideUnsafe(totalMinutes, 60))
 	return { value: `${hours}:${pad(minutes)}:${pad(seconds)}`, unit: "h" }
 }

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { rawBreakdownSpanVerdict } from "@maple/query-engine/runtime"
@@ -156,10 +155,10 @@ export const fittingWindow = (
 	const endMs = toMs(scan.endTime)
 	const rangeMinutes = Num.divideUnsafe(Num.subtract(endMs, toMs(scan.startTime)), 60_000)
 	// Multiply first, as rawBreakdownSpanVerdict does, so an exact fit does not land just under.
-	const minutes = floor(
+	const minutes = Math.floor(
 		Num.divideUnsafe(Num.multiply(budget, rangeMinutes), Num.ReducerMax.combine(1, estimatedSpans)),
 	)
-	const fitted = minutes >= 60 ? Num.multiply(floor(Num.divideUnsafe(minutes, 60)), 60) : minutes
+	const fitted = minutes >= 60 ? Num.multiply(Math.floor(Num.divideUnsafe(minutes, 60)), 60) : minutes
 	if (fitted < MIN_SUGGESTED_MINUTES) return undefined
 	return {
 		startTime: formatWarehouseDateTime(Num.subtract(endMs, Num.multiply(fitted, 60_000))),
@@ -193,7 +192,7 @@ const describeMinutes = (minutes: number) =>
 		? plural(minutes, "minute")
 		: minutes >= Num.multiply(48, 60) && Num.remainder(minutes, Num.multiply(24, 60)) === 0
 			? plural(Num.divideUnsafe(minutes, Num.multiply(24, 60)), "day")
-			: plural(floor(Num.divideUnsafe(minutes, 60)), "hour")
+			: plural(Math.floor(Num.divideUnsafe(minutes, 60)), "hour")
 
 type Window = { readonly startTime: string; readonly endTime: string }
 

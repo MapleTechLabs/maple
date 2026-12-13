@@ -1,7 +1,6 @@
 // Span budget for raw `traces` breakdowns: decide from `service_usage` counts
 // whether a breakdown can finish inside its time limit, before running it.
 
-import { floor } from "@maple/math"
 import type { AttributeFilter } from "@maple/domain/query-engine"
 import {
 	MAX_RAW_BREAKDOWN_SPANS,
@@ -88,8 +87,8 @@ const HOUR_MS = Num.multiply(SECONDS_PER_HOUR, 1000)
  * in-progress last hour holds less than a full hour, so this errs toward running.
  */
 const spansInWindow = (row: SpanVolumeRow, window: SpanBudgetWindow): number => {
-	const startHourMs = Num.multiply(floor(Num.divideUnsafe(window.startMs, HOUR_MS)), HOUR_MS)
-	const endHourMs = Num.multiply(floor(Num.divideUnsafe(window.endMs, HOUR_MS)), HOUR_MS)
+	const startHourMs = Num.multiply(Math.floor(Num.divideUnsafe(window.startMs, HOUR_MS)), HOUR_MS)
+	const endHourMs = Num.multiply(Math.floor(Num.divideUnsafe(window.endMs, HOUR_MS)), HOUR_MS)
 	const before = Num.divideUnsafe(Num.subtract(window.startMs, startHourMs), HOUR_MS)
 	const after = Num.divideUnsafe(Num.subtract(Num.sum(endHourMs, HOUR_MS), window.endMs), HOUR_MS)
 	return Num.ReducerMax.combine(
@@ -118,7 +117,7 @@ export function rawBreakdownSpanVerdict(
 	if (estimatedSpans <= budget) return { estimatedSpans }
 
 	// Multiply first: `budget / (spans / hours)` lands on 59.999… for an exact 60.
-	const fittingHours = floor(
+	const fittingHours = Math.floor(
 		Num.divideUnsafe(
 			Num.divideUnsafe(Num.multiply(budget, rangeSeconds), SECONDS_PER_HOUR),
 			estimatedSpans,

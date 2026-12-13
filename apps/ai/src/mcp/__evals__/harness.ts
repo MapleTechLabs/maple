@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import { hasEvalCredentials } from "../../evals/model"
 import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
@@ -101,8 +100,8 @@ export const fuzzyMatch = (expected: unknown, actual: unknown): boolean => {
 	}
 	if (typeof expected === "number" && typeof actual === "number") {
 		return (
-			abs(Num.subtract(expected, actual)) <=
-			Num.ReducerMax.combine(Num.multiply(abs(expected), NUMERIC_TOLERANCE), NUMERIC_TOLERANCE)
+			Math.abs(Num.subtract(expected, actual)) <=
+			Num.ReducerMax.combine(Num.multiply(Math.abs(expected), NUMERIC_TOLERANCE), NUMERIC_TOLERANCE)
 		)
 	}
 	if (Arr.isArray(expected) && Arr.isArray(actual)) {

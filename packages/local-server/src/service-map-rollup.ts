@@ -2,7 +2,6 @@
 // from raw spans, as `ServiceMapRollupService` does in cloud; nothing else
 // fills that table, so without it every complete hour drops off the map.
 
-import { floor } from "@maple/math"
 import * as CH from "@maple/query-engine/ch"
 import {
 	Number as Num,
@@ -114,7 +113,7 @@ const decodePresenceRows = decodeJsonEachRow(
 const decodeRows = <A>(decode: (text: string) => A, text: string, label: string) =>
 	Effect.try({ try: () => decode(text), catch: fail(`decode ${label}`) })
 
-const hourFloor = (ms: number): number => Num.multiply(floor(Num.divideUnsafe(ms, HOUR_MS)), HOUR_MS)
+const hourFloor = (ms: number): number => Num.multiply(Math.floor(Num.divideUnsafe(ms, HOUR_MS)), HOUR_MS)
 
 const utcDate = (hourMs: number): string => Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(hourMs)))
 

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import * as CH from "@maple/query-engine/ch"
 import * as Integrations from "@maple/query-engine-integrations"
@@ -234,7 +233,7 @@ const planetscaleInfraTimeseries = defineQuery({
 	compile: (payload: PlanetScaleInfraTimeseriesRequest, orgId: OrgId) => {
 		const base = {
 			...windowParams(payload, orgId),
-			bucketSeconds: Num.ReducerMax.combine(60, floor(payload.bucketSeconds)),
+			bucketSeconds: Num.ReducerMax.combine(60, Math.floor(payload.bucketSeconds)),
 			database: payload.database,
 		}
 		return payload.branch === undefined
@@ -261,7 +260,7 @@ const railwayInfraServiceTimeseries = defineQuery({
 	compile: (payload: RailwayInfraServiceTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.railwayServiceTimeseriesSQL(), {
 			...windowParams(payload, orgId),
-			bucketSeconds: Num.ReducerMax.combine(60, floor(payload.bucketSeconds)),
+			bucketSeconds: Num.ReducerMax.combine(60, Math.floor(payload.bucketSeconds)),
 			environmentId: payload.environmentId,
 			serviceId: payload.serviceId,
 		}),
@@ -299,7 +298,7 @@ const webAnalyticsFilter = (
 
 const vercelBucketed = (payload: VercelInfraTimeseriesRequest, orgId: OrgId) => ({
 	...vercelWindow(payload, orgId),
-	bucketSeconds: Num.ReducerMax.combine(60, floor(payload.bucketSeconds)),
+	bucketSeconds: Num.ReducerMax.combine(60, Math.floor(payload.bucketSeconds)),
 })
 
 const vercelInfraProjectRequests = defineQuery({
@@ -579,7 +578,7 @@ const supabaseInfraProjectCpu = defineQuery({
 
 const supabaseProjectSeriesParams = (payload: SupabaseInfraProjectTimeseriesRequest, orgId: OrgId) => ({
 	...windowParams(payload, orgId),
-	bucketSeconds: Num.ReducerMax.combine(60, floor(payload.bucketSeconds)),
+	bucketSeconds: Num.ReducerMax.combine(60, Math.floor(payload.bucketSeconds)),
 	projectRef: payload.projectRef,
 })
 

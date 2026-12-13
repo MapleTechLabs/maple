@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import { Component } from "effect/ui"
 import { SpanId, TraceId } from "@maple/domain"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
@@ -74,7 +73,7 @@ const PROFILED_FIXTURE: TraceFixture = {
 const UI_TRACE = Schema.decodeSync(TraceId)("9b1e7c2d4f6a8b0c1d2e3f4a5b6c7d8e")
 const uiId = (id: string) => Str.padEnd(16, "0")(id)
 const uiTime = (offsetMs: number) =>
-	`2026-10-01 11:43:${Num.sum(32, floor(Num.divideUnsafe(offsetMs, 1000)))}.${Str.padStart(3, "0")(`${Num.remainder(offsetMs, 1000)}`)}`
+	`2026-10-01 11:43:${Num.sum(32, Math.floor(Num.divideUnsafe(offsetMs, 1000)))}.${Str.padStart(3, "0")(`${Num.remainder(offsetMs, 1000)}`)}`
 const uiSpan = (
 	id: string,
 	name: string,

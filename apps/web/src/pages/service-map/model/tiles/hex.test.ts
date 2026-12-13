@@ -1,4 +1,3 @@
-import { hypot } from "@maple/math"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { cellToPoint, corners, disc, HEX_SIZE, hexDistance, neighbours, pointToCell } from "./hex"
@@ -27,7 +26,7 @@ describe("hex board", () => {
 			neighbours({ q: 0, r: 0 }),
 			(cell) =>
 				Arr.filter(corners(cell), (corner) =>
-					Arr.some(own, (point) => hypot(point[0] - corner[0], point[1] - corner[1]) < 1e-6),
+					Arr.some(own, (point) => Math.hypot(point[0] - corner[0], point[1] - corner[1]) < 1e-6),
 				).length,
 		)
 		expect(shared).toEqual([2, 2, 2, 2, 2, 2])

@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import {
 	type BuildingType,
 	IsoDateTimeString,
@@ -124,7 +123,7 @@ describe("resolveWorld", () => {
 		expect(shop.value.width).toBeCloseTo(orders[0] - api[0] + DISTRICT_PADDING.x * 2)
 		expect(shop.value.position[0]).toBeCloseTo((orders[0] + api[0]) / 2)
 		expect(shop.value.position[2]).toBeCloseTo((orders[2] + api[2]) / 2)
-		expect(shop.value.depth).toBeCloseTo(abs(orders[2] - api[2]) + DISTRICT_PADDING.z * 2)
+		expect(shop.value.depth).toBeCloseTo(Math.abs(orders[2] - api[2]) + DISTRICT_PADDING.z * 2)
 		// Districts nobody touched are exactly the auto ones.
 		const untouched = Arr.filter(world.districts, (d) => d.id !== "shop")
 		expect(untouched).toEqual(Arr.filter(AUTO.districts, (d) => d.id !== "shop"))
@@ -138,7 +137,7 @@ describe("resolveWorld", () => {
 		expect(Arr.some(buildingCells(pg, "tank"), (cell) => webCells.has(cellKey(cell)))).toBe(false)
 		// Clear of the 3x3 gateway, and no further than it has to be.
 		const from = autoCell("pg")
-		expect(Num.ReducerMax.combine(abs(pg.x - from.x), abs(pg.z - from.z))).toBe(3)
+		expect(Num.ReducerMax.combine(Math.abs(pg.x - from.x), Math.abs(pg.z - from.z))).toBe(3)
 		// The same edits nudge the same way.
 		expect(resolve([record("web", autoCell("pg"))]).positions.get("pg")).toEqual(
 			world.positions.get("pg"),

@@ -1,4 +1,3 @@
-import { PI, atan2, hypot } from "@maple/math"
 import { formatNumber, formatPercent, formatValueByUnit } from "@maple/ui/lib/format"
 import { muteColor } from "../oklch"
 import { defineChart, type ChartFocusStrategy, type ChartPoint } from "@tanstack/charts"
@@ -55,8 +54,8 @@ interface PolarLayoutBox {
 }
 
 const pointerAngle = (dx: number, dy: number): number => {
-	const angle = atan2(dx, -dy)
-	return angle < 0 ? Num.sum(angle, Num.multiply(PI, 2)) : angle
+	const angle = Math.atan2(dx, -dy)
+	return angle < 0 ? Num.sum(angle, Num.multiply(Math.PI, 2)) : angle
 }
 
 /** Focus that engages only over a wedge: containment, not proximity. */
@@ -70,7 +69,7 @@ const wedgeFocus = (
 		if (layout === null) return Option.none()
 		const dx = Num.subtract(x, layout.centerX)
 		const dy = Num.subtract(y, layout.centerY)
-		const distance = hypot(dx, dy)
+		const distance = Math.hypot(dx, dy)
 		if (distance < resolveInnerRadius(layout.radius, donut, innerRadius)) return Option.none()
 		if (distance > Num.multiply(layout.radius, HOVER_GROWTH)) return Option.none()
 		const angle = pointerAngle(dx, dy)
@@ -167,7 +166,7 @@ export const buildPie = (spec: PieSpec): BuiltChart<PieSlice, number, number> =>
 		? polar({
 				...frame,
 				scales: {
-					angle: { scale: scaleLinear().domain([0, Num.multiply(PI, 2)]) },
+					angle: { scale: scaleLinear().domain([0, Num.multiply(Math.PI, 2)]) },
 					radius: {
 						scale: scaleLinear().domain([0, 1]),
 						range: [innerRadiusFor, (context) => context.radius],

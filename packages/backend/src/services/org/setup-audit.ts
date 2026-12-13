@@ -17,7 +17,6 @@
 // tested (delivery works fine without ever pressing Test), onboarding checklist incomplete (owned by
 // the onboarding surface). A check that fires on every healthy org is noise, not an audit.
 
-import { floor } from "@maple/math"
 import { cloudflareDatasetUnavailable } from "@maple/domain/cloudflare-analytics"
 import {
 	Number as Num,
@@ -416,11 +415,11 @@ const plural = (count: number, singular: string, pluralForm = `${singular}s`) =>
 const conj = (count: number, singular: string, pluralForm: string) => (count === 1 ? singular : pluralForm)
 
 const formatAgo = (ms: number): string => {
-	const minutes = floor(Num.divideUnsafe(ms, 60_000))
+	const minutes = Math.floor(Num.divideUnsafe(ms, 60_000))
 	if (minutes < 60) return plural(Num.ReducerMax.combine(minutes, 1), "minute")
-	const hours = floor(Num.divideUnsafe(minutes, 60))
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
 	if (hours < 48) return plural(hours, "hour")
-	return plural(floor(Num.divideUnsafe(hours, 24)), "day")
+	return plural(Math.floor(Num.divideUnsafe(hours, 24)), "day")
 }
 
 /** A stored provider error with credentials masked, truncated so one message can't dominate the report. */

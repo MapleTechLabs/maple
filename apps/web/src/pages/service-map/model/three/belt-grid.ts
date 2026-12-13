@@ -1,4 +1,3 @@
-import { abs, floor as mathFloor } from "@maple/math"
 import { Number as Num, Array as Arr, Order } from "effect"
 import type { SpatialLayout } from "./spatial-layout"
 import type { RoutingTopology } from "./factory-routing"
@@ -61,7 +60,7 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 	const floor = (x: number) => {
 		let y = 0
 		heights.forEach((height, cx) => {
-			if (abs(Num.subtract(x, cx)) <= 2.65) y = Num.ReducerMax.combine(y, height)
+			if (Math.abs(Num.subtract(x, cx)) <= 2.65) y = Num.ReducerMax.combine(y, height)
 		})
 		return Num.sum(y, 0.15)
 	}
@@ -81,16 +80,16 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 							0,
 							Num.subtract(
 								Num.subtract(
-									abs(Num.subtract(xs[i] ?? 0, d.position[0])),
+									Math.abs(Num.subtract(xs[i] ?? 0, d.position[0])),
 									Num.divideUnsafe(d.width, 2),
 								),
 								1.6,
 							),
 							Num.subtract(
 								Num.subtract(
-									abs(
+									Math.abs(
 										Num.subtract(
-											zs[mathFloor(Num.divideUnsafe(id, columns))] ?? 0,
+											zs[Math.floor(Num.divideUnsafe(id, columns))] ?? 0,
 											d.position[2],
 										),
 									),
@@ -102,7 +101,7 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 					),
 				),
 				x: xs[i] ?? 0,
-				z: zs[mathFloor(Num.divideUnsafe(id, columns))] ?? 0,
+				z: zs[Math.floor(Num.divideUnsafe(id, columns))] ?? 0,
 				y: levels[i] ?? 0,
 				turn: false,
 				neighbours: new Set(),
@@ -119,9 +118,10 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 		centres.set(name, Num.sum(Num.multiply(row, columns), col))
 		// Reserve the whole pad, including room for the rails and elbows.
 		for (const [i, cx] of xs.entries()) {
-			if (abs(Num.subtract(cx, x)) >= 1.76) continue
+			if (Math.abs(Num.subtract(cx, x)) >= 1.76) continue
 			for (const [j, cz] of zs.entries()) {
-				if (abs(Num.subtract(cz, z)) < 1.76) at(Num.sum(Num.multiply(j, columns), i)).owner = name
+				if (Math.abs(Num.subtract(cz, z)) < 1.76)
+					at(Num.sum(Num.multiply(j, columns), i)).owner = name
 			}
 		}
 	}
@@ -157,13 +157,13 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 			if (cost > (costs.get(Num.sum(Num.multiply(2, id), Number(horizontal))) ?? Infinity)) continue
 			for (const offset of [1, -1, columns, -columns]) {
 				const next = Num.sum(id, offset)
-				const alongX = abs(offset) === 1
+				const alongX = Math.abs(offset) === 1
 				if (
 					next < 0 ||
 					next >= Num.multiply(columns, zs.length) ||
 					(alongX &&
-						mathFloor(Num.divideUnsafe(next, columns)) !==
-							mathFloor(Num.divideUnsafe(id, columns)))
+						Math.floor(Num.divideUnsafe(next, columns)) !==
+							Math.floor(Num.divideUnsafe(id, columns)))
 				)
 					continue
 				const to = at(next)
@@ -171,7 +171,10 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 				if (to.owner !== undefined && to.owner !== edge.source && to.owner !== edge.target) continue
 				const bend = previous !== null && horizontal !== alongX
 				if (bend && stop.owner !== undefined) continue
-				const length = Num.sum(abs(Num.subtract(stop.x, to.x)), abs(Num.subtract(stop.z, to.z)))
+				const length = Num.sum(
+					Math.abs(Num.subtract(stop.x, to.x)),
+					Math.abs(Num.subtract(stop.z, to.z)),
+				)
 				const shared = stop.traffic.get(to)
 				const related =
 					shared !== undefined && (shared.source === edge.source || shared.target === edge.target)
@@ -190,7 +193,10 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 				if (distance >= (costs.get(key) ?? Infinity)) continue
 				costs.set(key, distance)
 
-				const remaining = Num.sum(abs(Num.subtract(b.x, to.x)), abs(Num.subtract(b.z, to.z)))
+				const remaining = Num.sum(
+					Math.abs(Num.subtract(b.x, to.x)),
+					Math.abs(Num.subtract(b.z, to.z)),
+				)
 				enqueue(frontier, {
 					stop: to,
 					previous: current,
@@ -207,7 +213,7 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 					a,
 					at(
 						Num.sum(
-							Num.multiply(mathFloor(Num.divideUnsafe(start, columns)), columns),
+							Num.multiply(Math.floor(Num.divideUnsafe(start, columns)), columns),
 							Num.remainder(end, columns),
 						),
 					),

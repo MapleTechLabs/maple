@@ -1,6 +1,5 @@
 // A whole Agent Session's spans, paged and clipped, for code that derives from all of them: the
 // MCP session tools and the session-check scores tick.
-import { floor as mathFloor } from "@maple/math"
 import { Number as Num, Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	AI_SESSION_SPANS_MAX_SPANS,
@@ -171,7 +170,7 @@ export const loadAiSessionSpans = Effect.fn("AiSessionSpans.load")(function* (
 									...state,
 									limit: Num.ReducerMax.combine(
 										pageFloor(state),
-										mathFloor(Num.divideUnsafe(state.limit, 2)),
+										Math.floor(Num.divideUnsafe(state.limit, 2)),
 									),
 								})
 							}

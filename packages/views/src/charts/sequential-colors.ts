@@ -1,4 +1,3 @@
-import { log as mathLog } from "@maple/math"
 import { resolveSequentialDomain, type SequentialScaleType } from "./sequential-domain"
 import { Number as Num, Array as Arr } from "effect"
 import { parseOklch, rampColorAt } from "./oklch"
@@ -14,7 +13,7 @@ export const sequentialColorScale = (options: {
 }): ((value: number) => string) => {
 	const parsed = Arr.map(options.stops, parseOklch)
 	const [lo, hi] = resolveSequentialDomain(options.domain, options.scaleType)
-	const transform = options.scaleType === "log" ? mathLog : (value: number) => value
+	const transform = options.scaleType === "log" ? Math.log : (value: number) => value
 	const t0 = transform(lo)
 	const t1 = transform(hi)
 	const k = t0 === t1 ? 0 : Num.divideUnsafe(1, Num.subtract(t1, t0))

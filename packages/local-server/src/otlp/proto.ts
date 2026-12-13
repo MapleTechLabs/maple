@@ -1,5 +1,4 @@
 // BOUNDARY-FILE: This module intentionally carries opaque values; callers decode them before domain use.
-import { trunc } from "@maple/math"
 import { Number as Num, Array as Arr, Order, Result, Schema, String as Str } from "effect"
 
 /**
@@ -915,7 +914,7 @@ class WireWriter {
 /** protobufjs `fromObject` accepted a number, a decimal string or a bigint for a 64-bit field. */
 const toBigInt = (value: unknown): bigint => {
 	if (typeof value === "bigint") return value
-	if (typeof value === "number") return Number.isFinite(value) ? BigInt(trunc(value)) : 0n
+	if (typeof value === "number") return Number.isFinite(value) ? BigInt(Math.trunc(value)) : 0n
 	if (typeof value === "string" && /^\s*[-+]?\d+\s*$/.test(value)) return BigInt(Str.trim(value))
 	return 0n
 }

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { ChartWindow } from "./time"
 import { Number as Num, DateTime, Array as Arr } from "effect"
 
@@ -38,10 +37,10 @@ export function fillGoldenSignals(
 ): ReadonlyArray<GoldenSignalPoint> {
 	const byBucket = new Map(Arr.map(rows, (row) => [row.bucketMs, row] as const))
 	const stepMs = Num.multiply(window.bucketSeconds, 1000)
-	const firstMs = Num.multiply(floor(Num.divideUnsafe(window.startMs, stepMs)), stepMs)
+	const firstMs = Num.multiply(Math.floor(Num.divideUnsafe(window.startMs, stepMs)), stepMs)
 	const count = Num.ReducerMax.combine(
 		0,
-		Num.increment(floor(Num.divideUnsafe(Num.subtract(window.endMs, firstMs), stepMs))),
+		Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(window.endMs, firstMs), stepMs))),
 	)
 	return Array.from({ length: count }, (_, i): GoldenSignalPoint => {
 		const ms = Num.sum(firstMs, Num.multiply(i, stepMs))

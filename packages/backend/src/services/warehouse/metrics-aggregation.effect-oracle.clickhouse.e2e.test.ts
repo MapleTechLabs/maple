@@ -1,4 +1,3 @@
-import { floor as mathFloor, imul } from "@maple/math"
 import * as Policy from "@maple/domain/policy"
 // Oracle laws for the metrics builder's two aggregation stages: a seeded world of gauges and
 // counters goes into the real migrated tables once, queries run through the real query engine,
@@ -58,7 +57,7 @@ const MINUTE_MS = 60_000
 // Aligned to 1800 s, the least common multiple of the fuzzed bucket widths, so a
 // replayed seed sees the same bucket phase.
 const WINDOW_START_MS =
-	mathFloor((DateTime.nowUnsafe().epochMilliseconds - 6 * 60 * MINUTE_MS) / 1_800_000) * 1_800_000 + 17_000
+	Math.floor((DateTime.nowUnsafe().epochMilliseconds - 6 * 60 * MINUTE_MS) / 1_800_000) * 1_800_000 + 17_000
 const WINDOW_MS = 90 * MINUTE_MS
 
 const chDateTime = (ms: number): string =>
@@ -85,23 +84,23 @@ const prng = (seed: number) => {
 	return () => {
 		a = (a + 0x6d2b79f5) >>> 0
 		let t = a
-		t = imul(t ^ (t >>> 15), t | 1)
-		t ^= t + imul(t ^ (t >>> 7), t | 61)
+		t = Math.imul(t ^ (t >>> 15), t | 1)
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 	}
 }
 
 const buildWorld = (seed: number, kind: "gauge" | "counter"): World => {
 	const rand = prng(seed + (kind === "gauge" ? 1 : 2))
-	const pick = <A>(items: ReadonlyArray<A>): A => defined(items[mathFloor(rand() * items.length)])
+	const pick = <A>(items: ReadonlyArray<A>): A => defined(items[Math.floor(rand() * items.length)])
 	const generated = Arr.makeBy(24, (): Series => {
 		const intervalMs = pick([5_000, 10_000, 15_000, 30_000, 60_000])
 		// Series start before the window (counters need a previous sample) and some stop early.
-		const firstMs = WINDOW_START_MS - pick([0, 60_000, 300_000]) + mathFloor(rand() * 5) * 1000
+		const firstMs = WINDOW_START_MS - pick([0, 60_000, 300_000]) + Math.floor(rand() * 5) * 1000
 		const lastMs = WINDOW_START_MS + WINDOW_MS * (rand() < 0.2 ? rand() : 1.05)
 		const points: Point[] = []
 		let startMs = firstMs - 3_600_000
-		let total = mathFloor(rand() * 1000)
+		let total = Math.floor(rand() * 1000)
 		for (let ms = firstMs; ms < lastMs; ms += intervalMs) {
 			if (kind === "gauge") {
 				points.push({ ms, startMs, value: Num.round((rand() * 200 - 50) * 100, 0) / 100 })
@@ -109,10 +108,10 @@ const buildWorld = (seed: number, kind: "gauge" | "counter"): World => {
 			}
 			const reset = rand() < 0.01
 			if (reset) {
-				total = mathFloor(rand() * 5)
+				total = Math.floor(rand() * 5)
 				// Half the resets restamp StartTimeUnix the way a restarted SDK does.
 				if (rand() < 0.5) startMs = ms - 1000
-			} else total += mathFloor(rand() * 20)
+			} else total += Math.floor(rand() * 20)
 			points.push({ ms, startMs, value: total })
 		}
 		return {
@@ -249,7 +248,7 @@ const referenceSeries = (world: World, q: MetricsQuery): ExpectedSeries => {
 		const byBucket = new Map<number, Point[]>()
 		for (const p of points) {
 			if (p.ms < startMs || p.ms > endMs) continue
-			const bucket = mathFloor(p.ms / bucketMs) * bucketMs
+			const bucket = Math.floor(p.ms / bucketMs) * bucketMs
 			byBucket.set(bucket, [...(byBucket.get(bucket) ?? []), p])
 		}
 		const group = groupOf(series, q)
@@ -266,7 +265,7 @@ const referenceSeries = (world: World, q: MetricsQuery): ExpectedSeries => {
 	const out = new Map<number, Map<string, number>>()
 	for (const [bucket, groups] of cells) {
 		const covered =
-			(Num.ReducerMin.combine(bucket + bucketMs, mathFloor(endMs / 1000) * 1000) -
+			(Num.ReducerMin.combine(bucket + bucketMs, Math.floor(endMs / 1000) * 1000) -
 				Num.ReducerMax.combine(bucket, startMs)) /
 			1000
 		const row = new Map<string, number>()

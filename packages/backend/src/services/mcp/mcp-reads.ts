@@ -1,4 +1,3 @@
-import { ceil, floor as mathFloor } from "@maple/math"
 import {
 	McpOverviewResponse,
 	McpServersResponse,
@@ -54,7 +53,7 @@ const windowOf = (payload: Window): Window => {
 		1000,
 	)
 	const floor = Num.multiply(
-		ceil(Num.divideUnsafe(Num.divideUnsafe(Num.ReducerMax.combine(0, span), MAX_BUCKETS), 60)),
+		Math.ceil(Num.divideUnsafe(Num.divideUnsafe(Num.ReducerMax.combine(0, span), MAX_BUCKETS), 60)),
 		60,
 	)
 	return {
@@ -68,7 +67,7 @@ const windowOf = (payload: Window): Window => {
 const bucketsOf = (window: Window): ReadonlyArray<number> => {
 	const step = Num.multiply(window.bucketSeconds, 1000)
 	const first = Num.multiply(
-		mathFloor(Num.divideUnsafe(parseWarehouseDateTime(window.startTime), step)),
+		Math.floor(Num.divideUnsafe(parseWarehouseDateTime(window.startTime), step)),
 		step,
 	)
 	const end = parseWarehouseDateTime(window.endTime)
@@ -76,7 +75,7 @@ const bucketsOf = (window: Window): ReadonlyArray<number> => {
 		{
 			length: Num.ReducerMax.combine(
 				0,
-				Num.increment(mathFloor(Num.divideUnsafe(Num.subtract(end, first), step))),
+				Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(end, first), step))),
 			),
 		},
 		(_, i) => Num.sum(first, Num.multiply(i, step)),

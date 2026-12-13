@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Array as Arr, Effect } from "effect"
 import { DataSourceLimitError, type QueryPlanSummary } from "@maple/domain/data-sources"
 import { MAX_TIME_BUCKETS } from "../limits"
@@ -107,7 +106,7 @@ export const planResourceQuery = (
 			0,
 			Num.ReducerMin.combine(
 				Num.decrement(limits.maxCalls),
-				ceil(Num.divideUnsafe(limits.maxScanRows, def.pageSize)),
+				Math.ceil(Num.divideUnsafe(limits.maxScanRows, def.pageSize)),
 			),
 		)
 		const countsFit = bucketCalls <= Num.decrement(limits.maxCalls)
@@ -134,7 +133,7 @@ export const planResourceQuery = (
 	}
 	// List mode with only server filters reads just enough pages for `limit`.
 	if (query.measure === null && query.clientFilters.length === 0) {
-		const pages = ceil(Num.divideUnsafe(query.limit, def.pageSize))
+		const pages = Math.ceil(Num.divideUnsafe(query.limit, def.pageSize))
 		// A limit that fills whole pages needs one row past it to know whether more exist.
 		const calls = Num.sum(pages, Num.remainder(query.limit, def.pageSize) === 0 ? 1 : 0)
 		if (calls > limits.maxCalls) {
@@ -161,7 +160,7 @@ export const planResourceQuery = (
 	const probe = !estimate && query.measure !== null ? 1 : 0
 	const pageBudget = Num.ReducerMin.combine(
 		Num.subtract(Num.subtract(limits.maxCalls, estimate ? 1 : 0), probe),
-		ceil(Num.divideUnsafe(limits.maxScanRows, def.pageSize)),
+		Math.ceil(Num.divideUnsafe(limits.maxScanRows, def.pageSize)),
 	)
 	if (pageBudget < 1) {
 		return Effect.fail(

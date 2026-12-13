@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import { OTHER_COLOR } from "@maple/ui/lib/colors"
 /**
@@ -83,7 +82,7 @@ export function bucketTimeseries<Row extends Record<string, unknown>>(
 		for (const key of seriesKeys) {
 			const v = row[key]
 			if (typeof v === "number" && Number.isFinite(v)) {
-				totals.set(key, Num.sum(totals.get(key) ?? 0, abs(v)))
+				totals.set(key, Num.sum(totals.get(key) ?? 0, Math.abs(v)))
 			}
 		}
 	}

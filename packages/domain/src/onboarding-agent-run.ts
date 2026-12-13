@@ -2,7 +2,6 @@
 // with it and reports each setup stage, and the connect step shows those stages live.
 // Self-reported by the agent: progress only, never the basis of a reward or a permission.
 
-import { imul } from "@maple/math"
 import { Number as Num, Array as Arr, Schema } from "effect"
 import { HttpTaggedError } from "./http/error-policy"
 
@@ -69,7 +68,7 @@ const orgBucket = (orgId: string): number =>
 		Arr.reduce(
 			Array.from(new TextEncoder().encode(orgId)),
 			0x811c9dc5,
-			(hash, byte) => imul(hash ^ byte, 0x01000193) >>> 0,
+			(hash, byte) => Math.imul(hash ^ byte, 0x01000193) >>> 0,
 		),
 		100,
 	)

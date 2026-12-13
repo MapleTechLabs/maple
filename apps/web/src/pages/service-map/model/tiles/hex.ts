@@ -1,4 +1,3 @@
-import { PI, abs, cos, sin, sqrt as mathSqrt } from "@maple/math"
 import { Number as Num, Array as Arr, Schema } from "effect"
 
 // The board: pointy-top hexes in axial coordinates. One service's tile lies on one cell.
@@ -13,7 +12,7 @@ export type Point = readonly [number, number]
 /** Centre to corner, in world units. Neighbouring centres are `HEX_SIZE * sqrt(3)` apart. */
 export const HEX_SIZE = 4
 
-export const NEIGHBOUR_DISTANCE = Num.multiply(HEX_SIZE, mathSqrt(3))
+export const NEIGHBOUR_DISTANCE = Num.multiply(HEX_SIZE, Math.sqrt(3))
 
 export const ORIGIN: Cell = { q: 0, r: 0 }
 
@@ -37,7 +36,7 @@ export const neighbours = (cell: Cell): ReadonlyArray<Cell> =>
 export const hexDistance = (a: Cell, b: Cell): number => {
 	const dq = Num.subtract(a.q, b.q)
 	const dr = Num.subtract(a.r, b.r)
-	return Num.divideUnsafe(Num.sum(Num.sum(abs(dq), abs(dr)), abs(Num.sum(dq, dr))), 2)
+	return Num.divideUnsafe(Num.sum(Num.sum(Math.abs(dq), Math.abs(dr)), Math.abs(Num.sum(dq, dr))), 2)
 }
 
 export const cellToPoint = (cell: Cell): Point => [
@@ -52,9 +51,9 @@ export const pointToCell = ([x, z]: Point): Cell => {
 	const s = Num.subtract(-q, r)
 	const rounded = { q: Num.round(q, 0), r: Num.round(r, 0), s: Num.round(s, 0) }
 	const drift = {
-		q: abs(Num.subtract(rounded.q, q)),
-		r: abs(Num.subtract(rounded.r, r)),
-		s: abs(Num.subtract(rounded.s, s)),
+		q: Math.abs(Num.subtract(rounded.q, q)),
+		r: Math.abs(Num.subtract(rounded.r, r)),
+		s: Math.abs(Num.subtract(rounded.s, s)),
 	}
 	// The three cube coordinates sum to zero: the one that rounded furthest is recomputed.
 	if (drift.q > drift.r && drift.q > drift.s)
@@ -67,10 +66,10 @@ export const pointToCell = ([x, z]: Point): Cell => {
 export const corners = (cell: Cell): ReadonlyArray<Point> => {
 	const [x, z] = cellToPoint(cell)
 	return Arr.makeBy(6, (index) => {
-		const angle = Num.multiply(Num.divideUnsafe(PI, 180), Num.subtract(Num.multiply(60, index), 30))
+		const angle = Num.multiply(Num.divideUnsafe(Math.PI, 180), Num.subtract(Num.multiply(60, index), 30))
 		return [
-			Num.sum(x, Num.multiply(HEX_SIZE, cos(angle))),
-			Num.sum(z, Num.multiply(HEX_SIZE, sin(angle))),
+			Num.sum(x, Num.multiply(HEX_SIZE, Math.cos(angle))),
+			Num.sum(z, Num.multiply(HEX_SIZE, Math.sin(angle))),
 		] as const
 	})
 }

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import { EMPTY_VALUE, formatValueByUnit } from "@maple/ui/lib/format"
 import { gaugeGeometry } from "./gauge"
@@ -58,7 +57,7 @@ describe("gaugeGeometry threshold colors", () => {
 			],
 		})
 		expect(g.segments[0]?.color).toBe("var(--severity-error)")
-		expect(g.segments[floor(g.segments.length * 0.6)]?.color).toBe("var(--severity-warn)")
+		expect(g.segments[Math.floor(g.segments.length * 0.6)]?.color).toBe("var(--severity-warn)")
 		expect(g.segments.at(-1)?.color).toBe("var(--severity-info)")
 	})
 

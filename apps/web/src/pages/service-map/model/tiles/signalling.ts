@@ -1,4 +1,3 @@
-import { floor, sqrt } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import type { Block } from "./rails"
 
@@ -119,7 +118,7 @@ export const roomFor = (line: Line): number => {
 	)
 	return Num.ReducerMin.combine(
 		line.wagons,
-		floor(Num.sum(Num.divideUnsafe(Num.subtract(tail, 0.27), COUPLING), 1e-9)),
+		Math.floor(Num.sum(Num.divideUnsafe(Num.subtract(tail, 0.27), COUPLING), 1e-9)),
 	)
 }
 
@@ -202,7 +201,7 @@ export const makeSignalBox = (trains: ReadonlyArray<Train>): SignalBox => {
 						top,
 						Num.ReducerMax.combine(
 							0.06,
-							sqrt(Num.multiply(Num.multiply(Num.multiply(2, top), 1.5), left)),
+							Math.sqrt(Num.multiply(Num.multiply(Num.multiply(2, top), 1.5), left)),
 						),
 					)
 		train.speed =

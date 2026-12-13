@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatPercent } from "@maple/ui/lib/format"
@@ -32,10 +31,10 @@ export const Delta = <M>(h: Html.H<M>, options: DeltaOptions<M>) => {
 	if (change === null || !Number.isFinite(change)) {
 		return h.span.class(cn(deltaEmptyStyles, options.className)).children("–")
 	}
-	const flat = abs(change) < (options.flatThreshold ?? 0.001)
+	const flat = Math.abs(change) < (options.flatThreshold ?? 0.001)
 	const rose = change > 0
 	const good = (options.invert ?? false) ? !rose : rose
-	const magnitude = (options.format ?? formatPercent)(abs(change))
+	const magnitude = (options.format ?? formatPercent)(Math.abs(change))
 	const tone =
 		flat || (!good && options.muteWorse === true)
 			? deltaMutedStyles

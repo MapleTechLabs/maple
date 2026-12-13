@@ -1,4 +1,3 @@
-import { abs, ceil, floor, log as mathLog, log10 } from "@maple/math"
 import { Number as Num, DateTime, Option, Order, Array as Arr, Record as Rec, String as Str } from "effect"
 import { cellText } from "./series/breakdown-rows"
 import { formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
@@ -143,8 +142,8 @@ export const rampPositionOf = (
 	return scaleType === "log"
 		? clamp01(
 				Num.divideUnsafe(
-					mathLog(Num.divideUnsafe(Num.ReducerMax.combine(value, lo), lo)),
-					mathLog(Num.divideUnsafe(hi, lo)),
+					Math.log(Num.divideUnsafe(Num.ReducerMax.combine(value, lo), lo)),
+					Math.log(Num.divideUnsafe(hi, lo)),
 				),
 			)
 		: clamp01(Num.divideUnsafe(Num.subtract(value, lo), Num.subtract(hi, lo)))
@@ -157,7 +156,7 @@ export const formatScalar = (value: number, unit?: string): string =>
 export const roundTick = (value: number, min: number, span: number): number => {
 	if (Number.isInteger(min) && Number.isInteger(Num.sum(min, span))) return Num.round(value, 0)
 	if (value === 0) return 0
-	const magnitude = floor(log10(abs(value)))
+	const magnitude = Math.floor(Math.log10(Math.abs(value)))
 	const factor = 10 ** Num.subtract(2, magnitude)
 	return Num.divideUnsafe(Num.round(Num.multiply(value, factor), 0), factor)
 }
@@ -191,7 +190,7 @@ export const timeTooltipLabel = (iso: string, timeZone: string | undefined): str
 		onNone: () => iso,
 		onSome: (date) => {
 			const ms = DateTime.toEpochMillis(date)
-			const withSeconds = Num.remainder(floor(Num.divideUnsafe(ms, 1000)), 60) !== 0
+			const withSeconds = Num.remainder(Math.floor(Num.divideUnsafe(ms, 1000)), 60) !== 0
 			return `${dayLabel(iso, timeZone)} ${new Intl.DateTimeFormat("en-GB", {
 				timeZone,
 				hour: "2-digit",
@@ -295,7 +294,7 @@ export const timeTickColumns = (
 		return hits.length >= 2 ? Option.some(hits) : Option.none()
 	})
 	// Otherwise (odd widths, offset zones, multi-day windows): every k-th column from the first.
-	const every = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(needPx, columnPx)))
+	const every = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(needPx, columnPx)))
 	const picked = Option.getOrElse(stepped, () =>
 		Arr.filter(columns, (_, index) => Num.remainder(index, every) === 0 && fitsRight(index)),
 	)

@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import {
 	CodeReviewAnalytics,
 	type CodeReviewAnalyticsQuery,
@@ -541,7 +540,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 
 			// Every bucket of the window, so the chart's x axis is the window and not the data.
 			const bucketMs = Num.multiply(bucketSeconds, 1000)
-			const first = Num.multiply(mathFloor(Num.divideUnsafe(startTime, bucketMs)), bucketMs)
+			const first = Num.multiply(Math.floor(Num.divideUnsafe(startTime, bucketMs)), bucketMs)
 			const series = new Map<
 				number,
 				{ reviews: number; pullRequests: number; critical: number; warn: number; info: number }

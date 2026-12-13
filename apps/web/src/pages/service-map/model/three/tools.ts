@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { hypot } from "@maple/math"
 import { DRAG_TOLERANCE } from "./scene-input"
 import type * as THREE from "three"
 import type { Size } from "./camera"
@@ -68,13 +67,13 @@ export const selectTool = (): Tool => {
 		},
 		click: (event, context) => {
 			const hits = context.pickMachines(event)
-			const delta = hypot(
+			const delta = Math.hypot(
 				Num.subtract(event.offsetX, pressed.offsetX),
 				Num.subtract(event.offsetY, pressed.offsetY),
 			)
 			const first = hits[0]
 			if (first === undefined) {
-				const moved = hypot(
+				const moved = Math.hypot(
 					Num.subtract(event.clientX, pressed.x),
 					Num.subtract(event.clientY, pressed.y),
 				)

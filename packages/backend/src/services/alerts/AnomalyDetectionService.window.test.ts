@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { describe, expect, it } from "@effect/vitest"
 import { afterEach } from "vitest"
 import {
@@ -100,7 +99,7 @@ const run = (scenario: Scenario) =>
 	Effect.gen(function* () {
 		const testDb = createTestDb(createdDbs)
 		const nowMs = yield* Clock.currentTimeMillis
-		const hourStart = floor(nowMs / HOUR_MS) * HOUR_MS
+		const hourStart = Math.floor(nowMs / HOUR_MS) * HOUR_MS
 		const contexts: string[] = []
 		const baseline = Arr.flatMap(ENVS, (env) =>
 			Arr.flatMap(Arr.range(1, 7), (day) =>
@@ -241,7 +240,7 @@ describe("AnomalyDetectionService incident chart", () => {
 			// A fixed mid-hour clock, so the in-progress hour cannot roll over during the test.
 			yield* TestClock.setTime(Date.parse("2026-11-16T10:30:00Z"))
 			const nowMs = yield* Clock.currentTimeMillis
-			const hourStart = floor(nowMs / HOUR_MS) * HOUR_MS
+			const hourStart = Math.floor(nowMs / HOUR_MS) * HOUR_MS
 			const incidentId = Schema.decodeSync(AnomalyIncidentId)("00000000-0000-4000-8000-000000000071")
 			yield* Effect.promise(() =>
 				executeSql(

@@ -1,4 +1,3 @@
-import { PI, SQRT1_2, atan2, cos, hypot, sin } from "@maple/math"
 import { fade, type InkPalette } from "./appearance"
 import { drawPlant, placer } from "./maple-scenery"
 import type { Blob } from "./maple-scenery-field"
@@ -26,7 +25,7 @@ function terrace(
 		const [bx, bz] = ring[Num.remainder(Num.increment(k), ring.length)] ?? [ax, az]
 		// Fan wound so the top faces up; walls wound so they face outward.
 		sketch.flat([layer.cx, y1, layer.cz, bx, y1, bz, ax, y1, az], top)
-		const length = nonZeroOr(hypot(Num.subtract(bx, ax), Num.subtract(bz, az)), 1)
+		const length = nonZeroOr(Math.hypot(Num.subtract(bx, ax), Num.subtract(bz, az)), 1)
 		const wall = side(
 			Num.divideUnsafe(Num.subtract(bz, az), length),
 			Num.divideUnsafe(-Num.subtract(bx, ax), length),
@@ -47,7 +46,10 @@ export function towerBase(hill: readonly Blob[]): Vec3 | null {
 		crown = hill.at(-1)
 	if (!foot || !crown) return null
 	const y = Arr.reduce(hill, BASE, (height, _, i) => Num.sum(height, stepHeight(i, foot.cx)))
-	const offset = Num.multiply(Num.multiply(crown.radiusAt(Num.divideUnsafe(PI, 4)), 0.15), SQRT1_2)
+	const offset = Num.multiply(
+		Num.multiply(crown.radiusAt(Num.divideUnsafe(Math.PI, 4)), 0.15),
+		Math.SQRT1_2,
+	)
 	return [Num.sum(crown.cx, offset), y, Num.sum(crown.cz, offset)]
 }
 
@@ -66,7 +68,7 @@ export function drawHill(sketch: Sketch, stock: Prototypes, palette: InkPalette,
 	// The steep face is the side the upper steps crowd toward.
 	const sx = Num.subtract(crown.cx, foot.cx),
 		sz = Num.subtract(crown.cz, foot.cz)
-	const reach = nonZeroOr(hypot(sx, sz), 1)
+	const reach = nonZeroOr(Math.hypot(sx, sz), 1)
 	const steepness = (nx: number, nz: number) =>
 		Num.divideUnsafe(Num.sum(Num.multiply(nx, sx), Num.multiply(nz, sz)), reach)
 	const moss = fade(palette.plinth, palette.evergreen, 0.35)
@@ -81,7 +83,7 @@ export function drawHill(sketch: Sketch, stock: Prototypes, palette: InkPalette,
 		// Exposed ledges: rocks half sunk along each step's steep rim.
 		Arr.forEach(layer.outline, ([x, z], k) => {
 			const [nx, nz] = [Num.subtract(x, layer.cx), Num.subtract(z, layer.cz)]
-			const n = nonZeroOr(hypot(nx, nz), 1)
+			const n = nonZeroOr(Math.hypot(nx, nz), 1)
 			if (
 				Num.remainder(k, 3) !== 0 ||
 				steepness(Num.divideUnsafe(nx, n), Num.divideUnsafe(nz, n)) < 0.3
@@ -102,8 +104,8 @@ export function drawHill(sketch: Sketch, stock: Prototypes, palette: InkPalette,
 		// Open ground on this step: inside it, clear of the step above.
 		const open = (angle: number, depth: number) => {
 			const r = Num.multiply(layer.radiusAt(angle), depth)
-			const x = Num.sum(layer.cx, Num.multiply(cos(angle), r)),
-				z = Num.sum(layer.cz, Num.multiply(sin(angle), r))
+			const x = Num.sum(layer.cx, Num.multiply(Math.cos(angle), r)),
+				z = Num.sum(layer.cz, Num.multiply(Math.sin(angle), r))
 			return next === undefined || next.rim(x, z) < -0.3 ? ([x, z] as const) : null
 		}
 		return drawStep(sketch, stock, palette, i, hill.length, y, open)
@@ -144,8 +146,8 @@ export function drawMound(
 		const r = Num.multiply(crown.radiusAt(angle), 0.6)
 		const grass = {
 			kind: "grass" as const,
-			x: Num.sum(crown.cx, Num.multiply(cos(angle), r)),
-			z: Num.sum(crown.cz, Num.multiply(sin(angle), r)),
+			x: Num.sum(crown.cx, Num.multiply(Math.cos(angle), r)),
+			z: Num.sum(crown.cz, Num.multiply(Math.sin(angle), r)),
 		}
 		drawPlant(sketch, stock, palette, { ...grass, seed: hash(k, seed), size: 1, gap: 9 }, y)
 	}
@@ -183,10 +185,10 @@ export function drawLake(
 		part(stock.box, [0.068, 0.4, 0.03], [0.03, 0.08, 0.03], palette.trunk)
 	})
 	for (let i = 0; i < 5; i = Num.increment(i)) {
-		const angle = Num.multiply(Num.multiply(hash(i, 1.1), PI), 2)
+		const angle = Num.multiply(Num.multiply(hash(i, 1.1), Math.PI), 2)
 		const r = Num.multiply(lake.radiusAt(angle), Num.sum(0.35, Num.multiply(hash(1.3, i), 0.4)))
-		const x = Num.sum(lake.cx, Num.multiply(cos(angle), r)),
-			z = Num.sum(lake.cz, Num.multiply(sin(angle), r))
+		const x = Num.sum(lake.cx, Num.multiply(Math.cos(angle), r)),
+			z = Num.sum(lake.cz, Num.multiply(Math.sin(angle), r))
 		sketch.solid(stock.log, {
 			position: [x, Num.sum(y, 0.006), z],
 			scale: [0.13, 0.012, 0.13],
@@ -224,7 +226,7 @@ export function drawPath(
 				x,
 				z,
 			]
-		const length = nonZeroOr(hypot(Num.subtract(bx, ax), Num.subtract(bz, az)), 1)
+		const length = nonZeroOr(Math.hypot(Num.subtract(bx, ax), Num.subtract(bz, az)), 1)
 		const [nx, nz] = [
 			Num.divideUnsafe(Num.subtract(bz, az), length),
 			Num.divideUnsafe(-Num.subtract(bx, ax), length),
@@ -267,14 +269,14 @@ function drawStep(
 ) {
 	const candidates = Arr.filter(
 		Array.from({ length: 12 }, (_, k) =>
-			open(Num.sum(Num.multiply(Num.multiply(Num.divideUnsafe(k, 12), PI), 2), i), 0.62),
+			open(Num.sum(Num.multiply(Num.multiply(Num.divideUnsafe(k, 12), Math.PI), 2), i), 0.62),
 		),
 		(spot): spot is readonly [number, number] => spot !== null,
 	).sort(([ax, az], [bx, bz]) => Num.subtract(hash(ax, az), hash(bx, bz)))
 	const spots = Arr.filter(candidates, ([x, z], k) =>
 		Arr.every(
 			candidates.slice(0, k),
-			([ox, oz]) => hypot(Num.subtract(x, ox), Num.subtract(z, oz)) > 0.8,
+			([ox, oz]) => Math.hypot(Num.subtract(x, ox), Num.subtract(z, oz)) > 0.8,
 		),
 	)
 	const top = i === Num.decrement(count)
@@ -301,7 +303,7 @@ function drawStep(
 
 /** The gallery rail wraps around the lantern, below the rotating light. */
 function drawTower(sketch: Sketch, stock: Prototypes, palette: InkPalette, base: Vec3) {
-	const { part, stroke } = placer(sketch, base, Num.divideUnsafe(PI, 4))
+	const { part, stroke } = placer(sketch, base, Num.divideUnsafe(Math.PI, 4))
 	const red = palette.foliage[0] ?? palette.soil
 	for (let k = 0; k < 4; k = Num.increment(k)) {
 		const radius = Num.subtract(0.58, Num.multiply(k, 0.055))
@@ -317,9 +319,9 @@ function drawTower(sketch: Sketch, stock: Prototypes, palette: InkPalette, base:
 	part(stock.log, [0, 3.15, 0], [0.4, 0.7, 0.4], fade(palette.water, palette.iron, 0.56))
 	part(stock.log, [0, 3.49, 0], [0.55, 0.075, 0.55], palette.iron)
 	const rail = (i: number): Vec3 => [
-		Num.multiply(0.595, sin(Num.divideUnsafe(Num.multiply(i, PI), 6))),
+		Num.multiply(0.595, Math.sin(Num.divideUnsafe(Num.multiply(i, Math.PI), 6))),
 		3.045,
-		Num.multiply(0.595, cos(Num.divideUnsafe(Num.multiply(i, PI), 6))),
+		Num.multiply(0.595, Math.cos(Num.divideUnsafe(Num.multiply(i, Math.PI), 6))),
 	]
 	for (let i = 0; i < 12; i = Num.increment(i)) {
 		const [x, , z] = rail(i)
@@ -348,19 +350,21 @@ function drawStair(
 	steepness: (nx: number, nz: number) => number,
 ) {
 	const angles = Array.from({ length: 24 }, (_, k) =>
-		Num.multiply(Num.multiply(Num.divideUnsafe(k, 24), PI), 2),
+		Num.multiply(Num.multiply(Num.divideUnsafe(k, 24), Math.PI), 2),
 	)
 	const gentle = Arr.reduce(angles.slice(1), 0, (best, angle) =>
-		steepness(cos(angle), sin(angle)) < steepness(cos(best), sin(best)) ? angle : best,
+		steepness(Math.cos(angle), Math.sin(angle)) < steepness(Math.cos(best), Math.sin(best))
+			? angle
+			: best,
 	)
-	const [ox, oz] = [cos(gentle), sin(gentle)]
+	const [ox, oz] = [Math.cos(gentle), Math.sin(gentle)]
 	Arr.forEach(hill, (layer, i) => {
 		const r = layer.radiusAt(gentle)
 		const x = Num.sum(layer.cx, Num.multiply(ox, r)),
 			z = Num.sum(layer.cz, Num.multiply(oz, r))
 		const y0 = level(i),
 			h = Num.subtract(level(Num.increment(i)), y0)
-		const { part } = placer(sketch, [x, y0, z], atan2(ox, oz))
+		const { part } = placer(sketch, [x, y0, z], Math.atan2(ox, oz))
 		part(stock.box, [0, Num.divideUnsafe(h, 6), 0.28], [0.34, Num.divideUnsafe(h, 3), 0.2], palette.stone)
 		part(
 			stock.box,

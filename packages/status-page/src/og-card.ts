@@ -4,7 +4,6 @@
  * the meta tags hash into the image URL, and `statusOgCardNode` lays it out for takumi.
  * The status Worker rasterises it.
  */
-import { floor, imul } from "@maple/math"
 import { container, image, text, type Node } from "@takumi-rs/helpers"
 import {
 	DAY_STATE_RANK,
@@ -155,7 +154,7 @@ export const statusOgCardVersion = (card: StatusOgCard): string => {
 	// A loop over char codes: an uploaded logo makes the input a few hundred KB, rendered per page view.
 	const input = new TextEncoder().encode(encodeJson(card))
 	let hash = 0x811c9dc5
-	for (const byte of input) hash = imul(hash ^ byte, 0x01000193)
+	for (const byte of input) hash = Math.imul(hash ^ byte, 0x01000193)
 	return (hash >>> 0).toString(36)
 }
 
@@ -221,7 +220,7 @@ const headlineSize = (headline: string, font: StatusPageThemeFont): number =>
 		40,
 		Num.ReducerMin.combine(
 			64,
-			floor(Num.divideUnsafe(HEADLINE_WIDTH, Num.multiply(headline.length, ADVANCE[font]))),
+			Math.floor(Num.divideUnsafe(HEADLINE_WIDTH, Num.multiply(headline.length, ADVANCE[font]))),
 		),
 	)
 

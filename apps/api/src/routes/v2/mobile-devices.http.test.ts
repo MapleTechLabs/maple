@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { createSign, generateKeyPairSync } from "node:crypto"
 import {
@@ -57,7 +56,7 @@ const base64UrlJson = (value: unknown) => Buffer.from(JSON.stringify(value)).toS
 
 /** A signed-in Clerk v2 session token for `userId` in `ORG`, verified offline against `CLERK_JWT_KEY`. */
 const sessionToken = (userId: UserId = USER, role: "admin" | "member" | "analyst" = "admin") => {
-	const now = floor(DateTime.nowUnsafe().epochMilliseconds / 1000)
+	const now = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000)
 	const header = base64UrlJson({ alg: "RS256", typ: "JWT", kid: "ins_test", cat: "cl_B7d4PD111AAA" })
 	const payload = base64UrlJson({
 		sub: userId,

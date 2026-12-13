@@ -5,7 +5,6 @@
  * Both windows are whole UTC days counted back from the cancellation: `recent`
  * is the 30 days up to it, `prior` the 30 before.
  */
-import { floor } from "@maple/math"
 import type { CancellationSnapshot, DailyVolume } from "@maple/domain/http"
 import { timestampMs } from "@maple/backend/platform/time"
 import { Number as Num, Array as Arr, Order, Record as Rec } from "effect"
@@ -16,7 +15,7 @@ export const WINDOW_DAYS = 30
 const LOOKBACK_DAYS = 365
 
 const startOfUtcDay = (epochMs: number): number =>
-	Num.multiply(floor(Num.divideUnsafe(epochMs, DAY_MS)), DAY_MS)
+	Num.multiply(Math.floor(Num.divideUnsafe(epochMs, DAY_MS)), DAY_MS)
 
 /** Whole days between a UTC day and the day of the cancellation; 0 is the same day. */
 const daysBefore = (atMs: number, dayMs: number): number =>

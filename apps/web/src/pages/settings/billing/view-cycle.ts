@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** This cycle in one panel: plan and period, the three figures, the spend chart and the breakdown. */
-import { ceil } from "@maple/math"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { TRIAL_PLAN_ID } from "@maple/domain/billing"
@@ -109,7 +108,7 @@ const SpendChart = (h: H, ctx: BillingCtx, spend: SpendModel, daily: DailySpendR
 	const primary = resolveColor(colors, "--primary")
 	const projected = Num.divideUnsafe(spend.projectedCents, 100)
 	const peak = Num.ReducerMax.combineAll([projected, ...Arr.map(data, (point) => point.total ?? 0), 1])
-	const yMax = Num.multiply(ceil(Num.divideUnsafe(Num.multiply(peak, 1.1), 10)), 10)
+	const yMax = Num.multiply(Math.ceil(Num.divideUnsafe(Num.multiply(peak, 1.1), 10)), 10)
 	const latest = Option.getOrUndefined(Arr.findLast(data, (point) => !point.future))
 	const lastPoint = data[Num.decrement(data.length)]
 	const hasFuture = lastPoint !== undefined && lastPoint.future

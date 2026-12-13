@@ -28,7 +28,6 @@
 //   - A DB span landing on both the database and the external layers. Spans
 //     carrying only the legacy `db.system` sit in the raw edge and the interior.
 
-import { floor as mathFloor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { DateTime, Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import * as CH from "@maple/query-engine/ch"
@@ -60,7 +59,7 @@ const chDateTime = (epochMs: number): string =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 /** Midnight, three days back — comfortably inside the TTL horizon on both ends. */
-const BASE_MS = mathFloor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 
 // Deliberately unaligned at BOTH ends — :30:30 to :15:30 — so the leading
 // partial hour, the interior and the trailing partial hour all hold real rows.

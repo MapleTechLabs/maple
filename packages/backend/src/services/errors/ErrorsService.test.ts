@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { Context, Random, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
@@ -380,7 +379,7 @@ describe("Error issue severity, policies, and read models", () => {
 					Arr.makeBy(1001, (i) => ({
 						fingerprintHash: String(i + 1),
 						// Distinct and falling, as the query's lastSeen DESC order returns them.
-						lastSeen: `2026-11-05 ${Str.padStart(2, "0")(String(23 - floor(i / 60)))}:${Str.padStart(2, "0")(String(59 - (i % 60)))}:00`,
+						lastSeen: `2026-11-05 ${Str.padStart(2, "0")(String(23 - Math.floor(i / 60)))}:${Str.padStart(2, "0")(String(59 - (i % 60)))}:00`,
 					})),
 				),
 			),

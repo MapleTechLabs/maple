@@ -34,7 +34,6 @@
  * hex strings, *UnixNano fields are decimal-nanosecond *strings*, structs carry
  * `#[serde(default)]` so omitted fields (e.g. a root span's parentSpanId) are fine.
  */
-import { ceil, floor, imul } from "@maple/math"
 import { randomBytes } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { parseArgs } from "node:util"
@@ -88,14 +87,15 @@ const seedRng = (seed: number): void => {
 const rng = (): number => {
 	rngState |= 0
 	rngState = Num.sum(rngState, 0x6d2b79f5) | 0
-	let t = imul(rngState ^ (rngState >>> 15), 1 | rngState)
-	t = Num.sum(t, imul(t ^ (t >>> 7), 61 | t)) ^ t
+	let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState)
+	t = Num.sum(t, Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
 	return Num.divideUnsafe((t ^ (t >>> 14)) >>> 0, 4294967296)
 }
 const randInt = (min: number, max: number): number =>
-	Num.sum(min, floor(Num.multiply(rng(), Num.increment(Num.subtract(max, min)))))
+	Num.sum(min, Math.floor(Num.multiply(rng(), Num.increment(Num.subtract(max, min)))))
 const randIn = (r: Range): number => randInt(r.min, r.max)
-const pick = <T>(xs: Arr.NonEmptyReadonlyArray<T>): T => xs[floor(Num.multiply(rng(), xs.length))] ?? xs[0]
+const pick = <T>(xs: Arr.NonEmptyReadonlyArray<T>): T =>
+	xs[Math.floor(Num.multiply(rng(), xs.length))] ?? xs[0]
 const chance = (p: number): boolean => rng() < p
 
 const parseRange = (raw: string, label: string): Range => {
@@ -210,7 +210,7 @@ const generateForSha = (sha: string, at: number, opts: Options): GeneratedSha =>
 		const tid = traceId()
 		const rootId = spanId()
 		// Scatter this trace within [at - spread, at] so everything stays in the past.
-		const startMs = Num.subtract(at, floor(Num.multiply(rng(), opts.spread)))
+		const startMs = Num.subtract(at, Math.floor(Num.multiply(rng(), opts.spread)))
 		const isError = chance(opts.errorRate)
 		if (isError) errorCount = Num.increment(errorCount)
 
@@ -245,7 +245,7 @@ const generateForSha = (sha: string, at: number, opts: Options): GeneratedSha =>
 		for (let c = 0; c < childCount; c = Num.increment(c)) {
 			const childDur = Num.ReducerMax.combine(
 				1,
-				floor(Num.multiply(baseLatency, Num.sum(0.1, Num.multiply(rng(), 0.6)))),
+				Math.floor(Num.multiply(baseLatency, Num.sum(0.1, Num.multiply(rng(), 0.6)))),
 			)
 			const childStart = Num.sum(
 				startMs,
@@ -589,7 +589,7 @@ const main = async (): Promise<void> => {
 			`\n✓ sent ${totalSpans} spans (${traceReqs} request(s)) + ${totalLogs} logs to ${opts.endpoint}`,
 		)
 		console.log(
-			`  View at https://web.localhost → service "${opts.service}" (last ~${ceil(Num.divideUnsafe(Num.sum(Num.multiply(opts.shaInterval, Num.decrement(opts.shas.length)), opts.spread), 60000))}m).`,
+			`  View at https://web.localhost → service "${opts.service}" (last ~${Math.ceil(Num.divideUnsafe(Num.sum(Num.multiply(opts.shaInterval, Num.decrement(opts.shas.length)), opts.spread), 60000))}m).`,
 		)
 		console.log("  Data lands async via the collector → Tinybird; give it a few seconds to appear.\n")
 	}

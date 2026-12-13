@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The incident's right column: its escalation, its rule's groups, where to look next and the rule. */
-import { floor } from "@maple/math"
 import { type AlertIncidentDocument, type AlertRuleDocument, isManagedSignalType } from "@maple/domain/http"
 import type { V2AlertIncidentEscalation } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"
@@ -195,7 +194,7 @@ const RuleSection = <M>(
 		),
 		Order.Number,
 	)
-	const median = Arr.get(durations, floor(Num.divideUnsafe(durations.length, 2)))
+	const median = Arr.get(durations, Math.floor(Num.divideUnsafe(durations.length, 2)))
 	const scope = Arr.filter(
 		[
 			rule.groupBy != null && rule.groupBy.length > 0

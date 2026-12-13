@@ -2,7 +2,6 @@
  * How Maple reviews a pull request, as rules over the wire types in `./pr-review`: normalizing a
  * submission, scoring and confidence, merge-step keys and ticks, reviewer mentions and commands.
  */
-import { floor as mathFloor, imul } from "@maple/math"
 import { Number as Num, Array as Arr, Option, Schema, String as Str, Struct } from "effect"
 import {
 	PrReviewCategory,
@@ -146,7 +145,7 @@ const fnv1a = (text: string): string =>
 			Array.from(text),
 			0x811c9dc5,
 			(hash, char) =>
-				imul(hash ^ Option.getOrElse(Str.codePointAt(char, 0), () => 0), 0x01000193) >>> 0,
+				Math.imul(hash ^ Option.getOrElse(Str.codePointAt(char, 0), () => 0), 0x01000193) >>> 0,
 		).toString(16),
 	)
 
@@ -317,11 +316,11 @@ export const normalizePrReviewFinding = (raw: PrReviewFindingSubmission): PrRevi
 		(category === "security" && checkId !== undefined && Str.startsWith("PII-")(checkId))
 			? checkId
 			: undefined
-	const startLine = mathFloor(line)
+	const startLine = Math.floor(line)
 	const suggestion = trimmed(raw.suggestion)
 	const source = trimmed(raw.source)
 	const endLine =
-		rawEndLine !== undefined && mathFloor(rawEndLine) > startLine ? mathFloor(rawEndLine) : undefined
+		rawEndLine !== undefined && Math.floor(rawEndLine) > startLine ? Math.floor(rawEndLine) : undefined
 	return new PrReviewFinding({
 		path,
 		line: startLine,

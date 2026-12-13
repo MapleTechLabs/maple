@@ -4,7 +4,6 @@
  * Pure readings of All findings (Effect UI), as `page/security/findings/derive`: the URL's filters
  * as a request, the page's state, and the words and links each row shows.
  */
-import { ceil, floor } from "@maple/math"
 import {
 	AlertDestinationId,
 	DEFAULT_SECURITY_DUE_DAYS,
@@ -258,9 +257,9 @@ const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** "Due in 3d", "Due today", "4d overdue": how a due date reads beside its date. */
 export const dueRelative = (dueAt: number, nowMs: number): string => {
-	const days = floor(Num.divideUnsafe(Num.subtract(dueAt, nowMs), DAY_MS))
+	const days = Math.floor(Num.divideUnsafe(Num.subtract(dueAt, nowMs), DAY_MS))
 	if (dueAt <= nowMs)
-		return `${Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(Num.subtract(nowMs, dueAt), DAY_MS)))}d overdue`
+		return `${Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(Num.subtract(nowMs, dueAt), DAY_MS)))}d overdue`
 	return days === 0 ? "Due today" : `Due in ${days}d`
 }
 

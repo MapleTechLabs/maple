@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { PI, ceil, cos, floor as mathFloor, imul, sin as mathSin, sqrt } from "@maple/math"
 import * as THREE from "three"
 import { anchorage, SEA, shoreline } from "./coast"
 import type { Meadow } from "./maple-scenery-field"
@@ -11,10 +10,10 @@ const REEF = 9
  * the island changes. Only visit texels within the shallow shelf of each edge. */
 export function shoreField(meadow: Meadow) {
 	const extent = Num.sum(Num.sum(Num.ReducerMax.combineAll(meadow.radii), REEF), 2)
-	const size = THREE.MathUtils.clamp(ceil(Num.multiply(extent, 20)), 256, 1024)
+	const size = THREE.MathUtils.clamp(Math.ceil(Num.multiply(extent, 20)), 256, 1024)
 	const scale = Num.divideUnsafe(size, Num.multiply(2, extent))
 	const data = new Uint8Array(Num.multiply(size, size)).fill(255)
-	const texel = (n: number) => mathFloor(Num.multiply(Num.sum(n, extent), scale))
+	const texel = (n: number) => Math.floor(Num.multiply(Num.sum(n, extent), scale))
 	const world = (i: number) => Num.subtract(Num.divideUnsafe(Num.sum(i, 0.5), scale), extent)
 	let [ax, az] = shoreline(meadow, 0)
 	for (let k = 1; k <= meadow.count; k = Num.increment(k)) {
@@ -35,7 +34,7 @@ export function shoreField(meadow: Meadow) {
 					0,
 					1,
 				)
-				const distance = sqrt(
+				const distance = Math.sqrt(
 					Num.sum(
 						Num.subtract(x, Num.multiply(t, dx)) ** 2,
 						Num.subtract(z, Num.multiply(t, dz)) ** 2,
@@ -80,10 +79,10 @@ function makeWaves() {
 	// The spare channel is a deterministic noise lattice. Its samples are
 	// independent of the wave phases, so calm patches can cross the crests.
 	let seed = 0x4d61706c
-	const phase = Num.divideUnsafe(Num.multiply(2, PI), size)
+	const phase = Num.divideUnsafe(Num.multiply(2, Math.PI), size)
 	for (let i = 0; i < Num.multiply(size, size); i = Num.increment(i)) {
 		const u = Num.multiply(Num.remainder(i, size), phase),
-			v = Num.multiply(mathFloor(Num.divideUnsafe(i, size)), phase)
+			v = Num.multiply(Math.floor(Num.divideUnsafe(i, size)), phase)
 		let x = 0,
 			y = 0,
 			h = 0
@@ -92,10 +91,10 @@ function makeWaves() {
 				Num.sum(Num.sum(Num.multiply(u, a), Num.multiply(v, b)), a),
 				Num.multiply(Num.multiply(b, b), 0.37),
 			)
-			const slope = Num.multiply(w, cos(angle))
+			const slope = Num.multiply(w, Math.cos(angle))
 			x = Num.sum(x, Num.divideUnsafe(Num.multiply(slope, a), b))
 			y = Num.sum(y, slope)
-			h = Num.sum(h, Num.divideUnsafe(Num.multiply(Num.multiply(mathSin(angle), w), 4), b))
+			h = Num.sum(h, Num.divideUnsafe(Num.multiply(Num.multiply(Math.sin(angle), w), 4), b))
 		}
 		data[Num.multiply(4, i)] = Num.sum(128, THREE.MathUtils.clamp(Num.multiply(x, 191), -127, 127))
 		data[Num.increment(Num.multiply(4, i))] = Num.sum(
@@ -106,7 +105,7 @@ function makeWaves() {
 			128,
 			THREE.MathUtils.clamp(Num.multiply(h, 235), -127, 127),
 		)
-		seed = Num.sum(imul(seed, 1664525), 1013904223) >>> 0
+		seed = Num.sum(Math.imul(seed, 1664525), 1013904223) >>> 0
 		data[Num.sum(Num.multiply(4, i), 3)] = seed >>> 24
 	}
 	return data
@@ -240,14 +239,14 @@ export function sea(
 	})
 	material.addEventListener("dispose", () => mirror.dispose())
 	const water = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), material)
-	water.rotation.x = Num.divideUnsafe(-PI, 2)
+	water.rotation.x = Num.divideUnsafe(-Math.PI, 2)
 	water.position.set(meadow.cx, SEA, meadow.cz)
 	water.onBeforeRender = (renderer) => {
 		water.onBeforeRender = () => {}
 		const camera = new THREE.OrthographicCamera(-extent, extent, extent, -extent, 0.1, 1000)
 		camera.position.set(
 			Num.sum(meadow.cx, 200),
-			Num.subtract(SEA, Num.multiply(200, sqrt(Num.divideUnsafe(2, 3)))),
+			Num.subtract(SEA, Num.multiply(200, Math.sqrt(Num.divideUnsafe(2, 3)))),
 			Num.sum(meadow.cz, 200),
 		)
 		camera.lookAt(meadow.cx, SEA, meadow.cz)

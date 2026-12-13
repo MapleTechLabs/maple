@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { GitCommitSha, VcsRepositoryBlockedError, VcsRepoUnavailableError } from "@maple/domain/http"
 import {
 	Number as Num,
@@ -942,7 +941,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 
 			const mintAppJwt = Effect.fn("GithubAppClient.mintAppJwt")(function* (config: ResolvedAppConfig) {
 				const currentTimeMs = yield* Clock.currentTimeMillis
-				const nowSec = floor(Num.divideUnsafe(currentTimeMs, 1000))
+				const nowSec = Math.floor(Num.divideUnsafe(currentTimeMs, 1000))
 				const key = yield* importSigningKey(config.privateKeyPem)
 				// iat back-dated 60s for clock skew; exp under 10min per GitHub's limit.
 				return yield* signJwt(

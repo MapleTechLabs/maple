@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import {
 	DateTime,
@@ -606,12 +605,12 @@ describe("v2 status pages", () => {
 			const minute = 60_000
 			const startedAt = DateTime.formatIso(
 				DateTime.makeUnsafe(
-					floor(DateTime.nowUnsafe().epochMilliseconds / minute) * minute - 50 * minute,
+					Math.floor(DateTime.nowUnsafe().epochMilliseconds / minute) * minute - 50 * minute,
 				),
 			)
 			const endedAt = DateTime.formatIso(
 				DateTime.makeUnsafe(
-					floor(DateTime.nowUnsafe().epochMilliseconds / minute) * minute - 5 * minute,
+					Math.floor(DateTime.nowUnsafe().epochMilliseconds / minute) * minute - 5 * minute,
 				),
 			)
 			const opened = await harness.request("POST", "/v2/status_page_incidents", token, {

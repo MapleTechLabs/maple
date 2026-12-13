@@ -1,4 +1,3 @@
-import { ceil, trunc } from "@maple/math"
 import * as CH from "@maple/query-engine/ch"
 import {
 	AlertCheckDocument,
@@ -431,7 +430,7 @@ export class AlertReadModelsService extends Context.Service<
 
 			const clamp = (n: number | undefined, min: number, max: number, fallback: number) => {
 				if (n == null || Number.isNaN(n)) return fallback
-				return Num.ReducerMin.combine(max, Num.ReducerMax.combine(min, trunc(n)))
+				return Num.ReducerMin.combine(max, Num.ReducerMax.combine(min, Math.trunc(n)))
 			}
 			const limit = clamp(options.limit, 1, 2000, 500)
 
@@ -582,7 +581,7 @@ export class AlertReadModelsService extends Context.Service<
 			const bucketSeconds = Num.multiply(
 				Num.ReducerMax.combine(
 					1,
-					ceil(Num.divideUnsafe(Num.divideUnsafe(Num.divideUnsafe(rangeMs, 1000), 720), 60)),
+					Math.ceil(Num.divideUnsafe(Num.divideUnsafe(Num.divideUnsafe(rangeMs, 1000), 720), 60)),
 				),
 				60,
 			)

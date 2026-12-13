@@ -6,7 +6,6 @@
 // cohort for cohort, including on who is NOT in a cohort because their first event was earlier
 // than the window, which is where a hand-written retention query goes wrong.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -66,7 +65,7 @@ const sqlRetention = (
 
 /** The UTC start of the interval an absolute millisecond falls in. */
 const bucketStart = (interval: CH.RetentionInterval, absMs: number): number => {
-	const day = floor(absMs / DAY_MS)
+	const day = Math.floor(absMs / DAY_MS)
 	switch (interval) {
 		case "day":
 			return day * DAY_MS
@@ -85,7 +84,7 @@ const intervalsBetween = (interval: CH.RetentionInterval, fromMs: number, toMs: 
 		case "day":
 			return Num.round((toMs - fromMs) / DAY_MS, 0)
 		case "week":
-			return floor(Num.round((toMs - fromMs) / DAY_MS, 0) / 7)
+			return Math.floor(Num.round((toMs - fromMs) / DAY_MS, 0) / 7)
 		case "month": {
 			const from = DateTime.toDateUtc(DateTime.makeUnsafe(fromMs))
 			const to = DateTime.toDateUtc(DateTime.makeUnsafe(toMs))

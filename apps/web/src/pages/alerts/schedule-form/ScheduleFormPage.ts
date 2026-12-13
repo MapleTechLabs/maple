@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/schedules/new`: creates an on-call schedule, or edits the one `?scheduleId=` names. */
-import { floor } from "@maple/math"
 import type { V2OnCallOverride } from "@maple/domain/http/v2"
 import { Component, Subscription } from "effect/ui"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
@@ -158,7 +157,7 @@ export const scheduleFormImpl: Parameters<typeof ScheduleFormDef.make>[0] = {
 										layers: form.layers,
 										members,
 										nowMs: Num.multiply(
-											floor(Num.divideUnsafe(nowMs, MINUTE_MS)),
+											Math.floor(Num.divideUnsafe(nowMs, MINUTE_MS)),
 											MINUTE_MS,
 										),
 										isNew: !isEdit,

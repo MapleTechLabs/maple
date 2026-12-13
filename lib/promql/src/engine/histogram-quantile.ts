@@ -1,4 +1,4 @@
-import { abs, floatingDivide } from "@maple/math"
+import { goDivide } from "./binary"
 import { Number as Num, Result } from "effect"
 import { ensureUniqueLabelsets, type EvalError, labelsKey, makeLabels, METRIC_NAME } from "./labels"
 import type { InstantVector, Labels, Sample } from "./types"
@@ -25,8 +25,8 @@ export const parseGoFloat = (text: string): number | undefined => {
 const almostEqual = (a: number, b: number, epsilon: number): boolean => {
 	if (Number.isNaN(a) && Number.isNaN(b)) return true
 	if (a === b) return true
-	const absSum = Num.sum(abs(a), abs(b))
-	const diff = abs(Num.subtract(a, b))
+	const absSum = Num.sum(Math.abs(a), Math.abs(b))
+	const diff = Math.abs(Num.subtract(a, b))
 	if (a === 0 || b === 0 || absSum < MIN_NORMAL) return diff < Num.multiply(epsilon, MIN_NORMAL)
 	return Num.divideUnsafe(diff, Num.ReducerMin.combine(absSum, Number.MAX_VALUE)) < epsilon
 }
@@ -91,7 +91,7 @@ export const bucketQuantile = (q: number, input: ReadonlyArray<Bucket>): number 
 	}
 	return Num.sum(
 		bucketStart,
-		Num.multiply(Num.subtract(at(b).upperBound, bucketStart), floatingDivide(rank, count)),
+		Num.multiply(Num.subtract(at(b).upperBound, bucketStart), goDivide(rank, count)),
 	)
 }
 

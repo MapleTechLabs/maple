@@ -2,7 +2,6 @@
 // The rollup drops hours after 30 days while `trace_list_mv` keeps a trace for its own period, so
 // hours past the rollup's retention must come from the raw rows or they silently count as zero.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -81,7 +80,7 @@ describeWithChdb("trace facets keep each source's period", () => {
 	let root = ""
 	let db: Chdb
 	const nowMs = DateTime.nowUnsafe().epochMilliseconds
-	const hourMs = floor((nowMs - 2 * DAY_MS) / 3_600_000) * 3_600_000
+	const hourMs = Math.floor((nowMs - 2 * DAY_MS) / 3_600_000) * 3_600_000
 	const params = { orgId: ORG, startTime: iso(nowMs - 7 * DAY_MS), endTime: iso(nowMs) }
 	const insertRoots = (rows: ReadonlyArray<readonly [ms: number, traceId: string, days: number]>) =>
 		db.exec(

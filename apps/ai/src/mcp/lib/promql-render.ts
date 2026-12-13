@@ -1,5 +1,4 @@
 // query_promql's model-facing text: per series its labels, summary stats and a few points.
-import { abs as mathAbs, ceil } from "@maple/math"
 import {
 	Number as Num,
 	DateTime,
@@ -25,7 +24,7 @@ const SAMPLED_POINTS = 6
 export const formatSample = (value: typeof PromqlSampleValue.Type): string => {
 	if (typeof value === "string") return value
 	if (Number.isInteger(value)) return formatNumber(value)
-	const abs = mathAbs(value)
+	const abs = Math.abs(value)
 	return abs >= 1000
 		? formatNumber(Num.divideUnsafe(Num.round(Num.multiply(value, 100), 0), 100))
 		: String(Number(value.toPrecision(4)))
@@ -71,7 +70,7 @@ const lastValue = (series: Series): string =>
 /** Evenly spaced points across the series, its last point included. */
 const sampled = (series: Series): string => {
 	const n = series.points.length
-	const stride = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(n, SAMPLED_POINTS)))
+	const stride = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(n, SAMPLED_POINTS)))
 	const picked = Arr.filter(
 		series.points,
 		(_, i) => Num.remainder(Num.subtract(Num.decrement(n), i), stride) === 0,

@@ -6,7 +6,6 @@
  * passed, and chat was still broken end to end. The fold test in particular would have caught the
  * headline one on the first run.
  */
-import { ceil } from "@maple/math"
 import { afterEach, assert, describe, it, vi } from "vitest"
 import { DateTime, Effect, Array as Arr, Option, String as Str } from "effect"
 import { encodeChatTurnTenant, type ChatTurnOrigin, type ChatTurnTenant } from "@maple/domain/chat-session"
@@ -939,7 +938,7 @@ describe("ChatSession abort interrupts the running turn", () => {
 		const { session, runs, state } = recording()
 		const turn = begin(session, "u1")!.turnMessageId
 		vi.useFakeTimers({ toFake: ["Date"] })
-		const heartbeats = ceil(TURN_STALE_MS / 30_000) + 10
+		const heartbeats = Math.ceil(TURN_STALE_MS / 30_000) + 10
 		Arr.forEach(Arr.range(1, heartbeats), () => {
 			vi.setSystemTime(DateTime.nowUnsafe().epochMilliseconds + 30_000)
 			session.alarm()

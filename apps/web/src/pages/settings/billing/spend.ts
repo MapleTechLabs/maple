@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type {
 	AiCreditUsageResponse,
 	BillingCustomer,
@@ -372,7 +371,7 @@ export function buildSpendModel({
 	)
 	const dayOfCycle = Num.ReducerMin.combine(
 		cycleDays,
-		Num.increment(floor(Num.divideUnsafe(elapsedMs, DAY_MS))),
+		Num.increment(Math.floor(Num.divideUnsafe(elapsedMs, DAY_MS))),
 	)
 
 	return {
@@ -547,7 +546,7 @@ export function buildCumulativeSeries({
 	const baseDollars = Num.divideUnsafe(model.baseCents, 100)
 	const aiCreditsByDate = new Map(Arr.map(aiDaily?.days ?? [], (day) => [day.date, day.credits] as const))
 
-	const todayDayMs = Num.multiply(floor(Num.divideUnsafe(model.cycle.nowMs, DAY_MS)), DAY_MS)
+	const todayDayMs = Num.multiply(Math.floor(Num.divideUnsafe(model.cycle.nowMs, DAY_MS)), DAY_MS)
 	const storedDay = (day: DailySpendResponse["days"][number]) =>
 		Date.parse(`${day.date}T00:00:00Z`) > todayDayMs ? 0 : 1
 	const volumes = {
@@ -602,7 +601,7 @@ export function buildCumulativeSeries({
 		ai_credits: 0,
 	} satisfies Record<SpendFeatureId, number>
 
-	const todayMs = Num.multiply(floor(Num.divideUnsafe(model.cycle.nowMs, DAY_MS)), DAY_MS)
+	const todayMs = Num.multiply(Math.floor(Num.divideUnsafe(model.cycle.nowMs, DAY_MS)), DAY_MS)
 	const lastDay = daily.days[Num.decrement(daily.days.length)]
 	const lastDayMs = lastDay !== undefined ? Date.parse(`${lastDay.date}T00:00:00Z`) : todayMs
 	const projectedTotal = Num.divideUnsafe(model.projectedCents, 100)

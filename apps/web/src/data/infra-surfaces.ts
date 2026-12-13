@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { InfraPresenceRequest, type InfraSurfaceLiteral } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { Number as Num, Array as Arr, Effect, Option, Record } from "effect"
@@ -16,7 +15,7 @@ const PRESENCE_BUCKET_MS = Num.multiply(Num.multiply(5, 60), 1000)
 
 /** The window the infra surfaces probe when given none. */
 export const lastHourWindow = (nowMs: number): TimeWindow => {
-	const end = Num.multiply(floor(Num.divideUnsafe(nowMs, PRESENCE_BUCKET_MS)), PRESENCE_BUCKET_MS)
+	const end = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, PRESENCE_BUCKET_MS)), PRESENCE_BUCKET_MS)
 	return {
 		startTime: formatWarehouseDateTime(Num.subtract(end, PRESENCE_WINDOW_MS)),
 		endTime: formatWarehouseDateTime(end),

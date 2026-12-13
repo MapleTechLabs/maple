@@ -1,5 +1,5 @@
 import * as Num from "effect/Number"
-import { floatingDivide, sqrt } from "@maple/math"
+import { goDivide } from "./binary"
 import { kahanInc, quantile } from "./aggregate"
 import type { SampleBucket } from "./types"
 
@@ -268,7 +268,7 @@ export const overTime = (func: OverTimeFunction, w: Window): number | undefined 
 		case "max_over_time":
 			return m.max
 		case "stddev_over_time":
-			return sqrt(stdvar(windowValues(w)))
+			return Math.sqrt(stdvar(windowValues(w)))
 		case "stdvar_over_time":
 			return stdvar(windowValues(w))
 	}
@@ -339,7 +339,7 @@ export const linearRegression = (
 	]
 	const covXY = Num.subtract(sumXY, Num.divideUnsafe(Num.multiply(sumX, sumY), n))
 	const varX = Num.subtract(sumXX, Num.divideUnsafe(Num.multiply(sumX, sumX), n))
-	const slope = floatingDivide(covXY, varX)
+	const slope = goDivide(covXY, varX)
 	return {
 		slope,
 		intercept: Num.subtract(Num.divideUnsafe(sumY, n), Num.divideUnsafe(Num.multiply(slope, sumX), n)),

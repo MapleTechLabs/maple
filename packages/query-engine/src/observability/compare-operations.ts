@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Effect, Array as Arr, Order, Result } from "effect"
 import * as CH from "../ch"
 import { WarehouseExecutor } from "./WarehouseExecutor"
@@ -55,7 +54,7 @@ const volumeFlag = (
 ): OperationFlag | undefined => {
 	const a = after?.spanCount ?? 0
 	const b = before?.spanCount ?? 0
-	if (Num.ReducerMax.combine(a, b) < MIN_COUNT || abs(zScore(a, nA.spans, b, nB.spans)) < MIN_Z)
+	if (Num.ReducerMax.combine(a, b) < MIN_COUNT || Math.abs(zScore(a, nA.spans, b, nB.spans)) < MIN_Z)
 		return undefined
 	// An operation missing from a window cut at the cap may just have ranked below the cut.
 	if (before === undefined) return absent.before ? undefined : "new"
@@ -89,7 +88,7 @@ const errorFlag = (
 	// A new operation that fails is an emerging error even without a baseline, unless the
 	// baseline was cut at the cap and may simply not list it.
 	if (b === 0) return ea >= MIN_COUNT && !absent.before ? "errors_up" : undefined
-	if (abs(zScore(ea, a, eb, b)) < MIN_Z) return undefined
+	if (Math.abs(zScore(ea, a, eb, b)) < MIN_Z) return undefined
 	const rateB = weightedErrorRate(before)
 	const ratio = rateB === 0 ? Infinity : Num.divideUnsafe(weightedErrorRate(after), rateB)
 	return ratio >= MIN_RATIO
@@ -103,7 +102,7 @@ const latencyFlag = (before: OperationWindowRow | undefined, after: OperationWin
 	if (before === undefined || after === undefined) return undefined
 	if (before.spanCount < LATENCY_MIN_SPANS || after.spanCount < LATENCY_MIN_SPANS) return undefined
 	const delta = Num.subtract(after.p95DurationMs, before.p95DurationMs)
-	if (abs(delta) < LATENCY_MIN_DELTA_MS || before.p95DurationMs <= 0) return undefined
+	if (Math.abs(delta) < LATENCY_MIN_DELTA_MS || before.p95DurationMs <= 0) return undefined
 	const ratio = Num.divideUnsafe(after.p95DurationMs, before.p95DurationMs)
 	return ratio >= LATENCY_RATIO
 		? "slower"

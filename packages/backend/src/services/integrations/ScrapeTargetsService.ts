@@ -1,5 +1,4 @@
 // BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
-import { trunc } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import {
 	IsoDateTimeString,
@@ -1420,7 +1419,7 @@ export class ScrapeTargetsService extends Context.Service<ScrapeTargetsService, 
 			) {
 				yield* requireTarget(orgId, targetId)
 				const limit = Num.ReducerMin.combine(Num.ReducerMax.combine(query.limit ?? 50, 1), 500)
-				const offset = Num.ReducerMax.combine(trunc(query.offset ?? 0), 0)
+				const offset = Num.ReducerMax.combine(Math.trunc(query.offset ?? 0), 0)
 				return yield* dbExecute((db) =>
 					db.run(
 						PG.from(ScrapeTargetChecks)

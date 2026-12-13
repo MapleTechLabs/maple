@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type {
 	CloudflareIntegrationStatus,
 	CloudflareServiceUsage,
@@ -18,10 +17,10 @@ export interface RowUsage {
 
 /** Zero-fill the sparse hourly buckets across the whole window so gaps read as gaps. */
 const fillHourlyPoints = (usage: CloudflareUsageResponse, byStart: ReadonlyMap<number, number>) => {
-	const first = Num.multiply(floor(Num.divideUnsafe(usage.windowStart, HOUR_MS)), HOUR_MS)
+	const first = Num.multiply(Math.floor(Num.divideUnsafe(usage.windowStart, HOUR_MS)), HOUR_MS)
 	const count = Num.ReducerMax.combine(
 		0,
-		Num.increment(floor(Num.divideUnsafe(Num.subtract(usage.windowEnd, first), HOUR_MS))),
+		Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(usage.windowEnd, first), HOUR_MS))),
 	)
 	return Array.from(
 		{ length: count },

@@ -1,4 +1,3 @@
-import { ceil, sin } from "@maple/math"
 import type { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
 import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
 import type { MetricRow } from "../pages/metrics/shared"
@@ -46,7 +45,7 @@ const wobble = (index: number, salt: number) =>
 	Num.sum(
 		Num.multiply(
 			Num.divideUnsafe(
-				Num.increment(sin(Num.sum(Num.multiply(index, 12.9898), Num.multiply(salt, 78.233)))),
+				Num.increment(Math.sin(Num.sum(Num.multiply(index, 12.9898), Num.multiply(salt, 78.233)))),
 				2,
 			),
 			0.3,
@@ -70,7 +69,7 @@ const hex = (seed: number, length: number) =>
 		length,
 	)(
 		Arr.join(
-			Arr.makeBy(ceil(Num.divideUnsafe(length, 8)), (i) =>
+			Arr.makeBy(Math.ceil(Num.divideUnsafe(length, 8)), (i) =>
 				Str.padStart(
 					8,
 					"0",

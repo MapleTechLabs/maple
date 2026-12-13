@@ -1,5 +1,4 @@
 // BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
-import { floor as mathFloor } from "@maple/math"
 import {
 	Number as Num,
 	Clock,
@@ -288,7 +287,7 @@ export const makeEdgeCacheService = (
 	slots: OutboundSlotsCell = isolateOutboundSlots,
 ): EdgeCacheServiceApi => {
 	const boundedReadTimeoutMs = Number.isFinite(readTimeoutMs)
-		? Num.ReducerMax.combine(1, mathFloor(readTimeoutMs))
+		? Num.ReducerMax.combine(1, Math.floor(readTimeoutMs))
 		: DEFAULT_EDGE_CACHE_READ_TIMEOUT_MS
 	// Per-bucket timeout-rate state for the read breaker. Isolate-scoped and
 	// intentionally plain data: never an in-flight Promise or I/O handle, which
@@ -389,7 +388,7 @@ export const makeEdgeCacheService = (
 
 	const resolveReadTimeoutMs = (override: number | undefined): number =>
 		override !== undefined && Number.isFinite(override)
-			? Num.ReducerMax.combine(1, mathFloor(override))
+			? Num.ReducerMax.combine(1, Math.floor(override))
 			: boundedReadTimeoutMs
 	const getOrCompute = Effect.fn("EdgeCacheService.getOrCompute")(function* <A, E, R, I = unknown>(
 		options: EdgeCacheGetOrComputeOptions<A, I>,

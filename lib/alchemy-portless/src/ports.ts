@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { imul } from "@maple/math"
 import { createServer } from "node:net"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -15,7 +14,7 @@ const fnv1a = (input: string): number => {
 	let hash = 0x811c9dc5
 	for (let i = 0; i < input.length; i = Num.increment(i)) {
 		hash ^= codeUnitAt(input, i)
-		hash = imul(hash, 0x01000193) >>> 0
+		hash = Math.imul(hash, 0x01000193) >>> 0
 	}
 	return hash
 }

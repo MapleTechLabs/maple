@@ -6,7 +6,6 @@
 // chart renders the selected one's series — so a tile and the chart it drives
 // can never disagree about what they are showing.
 
-import { floor } from "@maple/math"
 import type { Array as Arr } from "effect"
 import { EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
 
@@ -113,7 +112,7 @@ export function formatSessionDuration(ms: number): string {
 	if (ms <= 0) return EMPTY_VALUE
 	const seconds = Num.round(Num.divideUnsafe(ms, 1000), 0)
 	if (seconds < 60) return `${seconds}s`
-	const minutes = floor(Num.divideUnsafe(seconds, 60))
+	const minutes = Math.floor(Num.divideUnsafe(seconds, 60))
 	return `${minutes}m ${Str.padStart(2, "0")(String(Num.remainder(seconds, 60)))}s`
 }
 

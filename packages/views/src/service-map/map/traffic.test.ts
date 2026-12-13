@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { describe, expect, test } from "vitest"
 import { DEFAULT_LAYOUT_CONFIG, getServiceMapNodeColor, nsAggregateId } from "../graph/service-map-utils"
@@ -131,7 +130,7 @@ describe("service map traffic", () => {
 		expect(Arr.some(close, (link) => link.label !== undefined)).toBe(false)
 		const crossed = drawableEdges(graph, { ...positions, web: positions.worker }, measured)
 		const [a, b] = Arr.map(crossed, (link) => Option.getOrThrow(Option.fromNullishOr(link.label)))
-		expect(a && b && (abs(a.x - b.x) >= 60 || abs(a.y - b.y) >= 20)).toBe(true)
+		expect(a && b && (Math.abs(a.x - b.x) >= 60 || Math.abs(a.y - b.y) >= 20)).toBe(true)
 	})
 
 	test("horizontal connections stay straight and elbow corners fit the available rise", () => {

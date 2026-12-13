@@ -1,4 +1,3 @@
-import { floor, pow } from "@maple/math"
 import { Number as Num, DateTime, Effect, Result, Schema, Array as Arr } from "effect"
 import {
 	appendTick,
@@ -354,8 +353,11 @@ export const alertDeliveryRetryDelayMs = (
 	policy: AlertDeliveryRetryPolicy = DEFAULT_ALERT_DELIVERY_RETRY_POLICY,
 ): number => {
 	const exponent = Num.ReducerMax.combine(0, Num.decrement(attemptNumber))
-	const base = Num.ReducerMin.combine(Num.multiply(policy.baseDelayMs, pow(2, exponent)), policy.maxDelayMs)
-	return Num.sum(base, Num.ReducerMax.combine(0, floor(jitterMs)))
+	const base = Num.ReducerMin.combine(
+		Num.multiply(policy.baseDelayMs, Math.pow(2, exponent)),
+		policy.maxDelayMs,
+	)
+	return Num.sum(base, Num.ReducerMax.combine(0, Math.floor(jitterMs)))
 }
 
 const noTransition = (

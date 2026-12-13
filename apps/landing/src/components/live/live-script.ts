@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs, floor, sin } from "@maple/math"
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Number as Num, Effect, Queue, Schema, Stream, Array as Arr } from "effect"
@@ -75,7 +74,7 @@ export const follow = (shown: number, target: number, byMs: number): number => {
 		target,
 		Num.multiply(Num.subtract(target, shown), 0.5 ** Num.divideUnsafe(byMs, HALF_LIFE_MS)),
 	)
-	return abs(Num.subtract(target, next)) < 0.01 ? target : next
+	return Math.abs(Num.subtract(target, next)) < 0.01 ? target : next
 }
 
 /**
@@ -87,8 +86,8 @@ export const gapMs = (index: number, quick: number, slow: number): number =>
 
 /** The same value for the same seed, in [0, 1): the server and the browser draw one frame. */
 export const noise = (seed: number): number => {
-	const x = Num.multiply(sin(Num.sum(Num.multiply(seed, 9301), 49297)), 233280)
-	return Num.subtract(x, floor(x))
+	const x = Num.multiply(Math.sin(Num.sum(Num.multiply(seed, 9301), 49297)), 233280)
+	return Num.subtract(x, Math.floor(x))
 }
 
 /** `values` as a path across a 100 by 100 box, `max` at the top. */

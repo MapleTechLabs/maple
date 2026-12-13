@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { type PanelType, WIDGET_TYPES, type WidgetVisualization } from "@maple/domain/http"
 import {
 	apdexTimeSeriesData,
@@ -135,7 +134,7 @@ export const fromPanelType = (
 
 /** One point per pixel, or per 6 px bar. */
 export const maxDataPointsForWidth = (widthPx: number, panelType: PanelType): number =>
-	Num.ReducerMax.combine(1, floor(panelType === "bar" ? Num.divideUnsafe(widthPx, 6) : widthPx))
+	Num.ReducerMax.combine(1, Math.floor(panelType === "bar" ? Num.divideUnsafe(widthPx, 6) : widthPx))
 
 /** The width assumed before a tile is measured. */
 export const DEFAULT_WIDGET_WIDTH_PX = 800

@@ -1,4 +1,3 @@
-import { abs, floor } from "@maple/math"
 import { describe, expect, test } from "vitest"
 import { ditherLevel, fieldAt } from "./dither-field"
 import { Array as Arr } from "effect"
@@ -7,7 +6,7 @@ const litShare = (reach: number, seconds = 0): number => {
 	const size = 64
 	const cells = Array.from({ length: size * size }, (_, index) => {
 		const column = index % size
-		const row = floor(index / size)
+		const row = Math.floor(index / size)
 		return ditherLevel(column, row, fieldAt(column / size, row / size, seconds, reach))
 	})
 	return Arr.filter(cells, (level) => level > 0).length / cells.length
@@ -18,7 +17,7 @@ describe("dither field", () => {
 		const blockShare = (left: number, top: number) => {
 			const levels = Array.from({ length: 64 }, (_, index) => {
 				const column = left + (index % 8)
-				const row = top + floor(index / 8)
+				const row = top + Math.floor(index / 8)
 				return ditherLevel(column, row, fieldAt(column / 64, row / 64, 0, 0.55))
 			})
 			return Arr.filter(levels, (level) => level > 0).length / levels.length
@@ -38,6 +37,6 @@ describe("dither field", () => {
 		const now = litShare(0.75, 0)
 		const later = litShare(0.75, 9)
 		expect(later).not.toBe(now)
-		expect(abs(later - now)).toBeLessThan(0.1)
+		expect(Math.abs(later - now)).toBeLessThan(0.1)
 	})
 })

@@ -1,4 +1,3 @@
-import { PI, cos, sin } from "@maple/math"
 import * as THREE from "three"
 import { type Child, group, inkBox, inkLines, inkSolid, mesh, type Scope, type Vec3 } from "./kit"
 import type { MachineFinish } from "./props"
@@ -31,7 +30,7 @@ export function flag(
 export function bunting(scope: Scope, { from, to, finish }: { from: Vec3; to: Vec3; finish: MachineFinish }) {
 	const flags = 6
 	const at = (t: number) => {
-		const sag = Num.multiply(sin(Num.multiply(PI, t)), 0.16)
+		const sag = Num.multiply(Math.sin(Num.multiply(Math.PI, t)), 0.16)
 		return [
 			Num.sum(from[0], Num.multiply(Num.subtract(to[0], from[0]), t)),
 			Num.subtract(Num.sum(from[1], Num.multiply(Num.subtract(to[1], from[1]), t)), sag),
@@ -96,7 +95,7 @@ export function lantern(_scope: Scope, { position, finish }: { position: Vec3; f
 /** The pool of light a lit lamp throws on the ground at night: steady, and never catches a click. */
 export function lampPool({ position, radius, color }: { position: Vec3; radius: number; color: string }) {
 	const pool = mesh(
-		new THREE.CircleGeometry(radius, 24).rotateX(Num.divideUnsafe(-PI, 2)),
+		new THREE.CircleGeometry(radius, 24).rotateX(Num.divideUnsafe(-Math.PI, 2)),
 		new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false }),
 		{ position },
 	)
@@ -129,15 +128,15 @@ export function mapleTap(_scope: Scope, { position, finish }: { position: Vec3; 
 
 function ringAt([x, y, z]: Vec3, radius: number, sides: number) {
 	return Array.from({ length: sides }, (_, i) => {
-		const a = Num.divideUnsafe(Num.multiply(Num.multiply(i, PI), 2), sides),
-			b = Num.divideUnsafe(Num.multiply(Num.multiply(Num.increment(i), PI), 2), sides)
+		const a = Num.divideUnsafe(Num.multiply(Num.multiply(i, Math.PI), 2), sides),
+			b = Num.divideUnsafe(Num.multiply(Num.multiply(Num.increment(i), Math.PI), 2), sides)
 		return [
-			Num.sum(x, Num.multiply(radius, sin(a))),
+			Num.sum(x, Num.multiply(radius, Math.sin(a))),
 			y,
-			Num.sum(z, Num.multiply(radius, cos(a))),
-			Num.sum(x, Num.multiply(radius, sin(b))),
+			Num.sum(z, Num.multiply(radius, Math.cos(a))),
+			Num.sum(x, Num.multiply(radius, Math.sin(b))),
 			y,
-			Num.sum(z, Num.multiply(radius, cos(b))),
+			Num.sum(z, Num.multiply(radius, Math.cos(b))),
 		]
 	}).flat()
 }
@@ -161,7 +160,7 @@ export function logPile(_scope: Scope, { finish, base }: { finish: MachineFinish
 				inkSolid({
 					geometry: log,
 					position: [0, y, Num.sum(z, 0.25)],
-					rotation: [0, 0, Num.divideUnsafe(PI, 2)],
+					rotation: [0, 0, Num.divideUnsafe(Math.PI, 2)],
 					color: finish.kraft,
 					ink: finish.ink,
 				}),
@@ -174,15 +173,15 @@ export function logPile(_scope: Scope, { finish, base }: { finish: MachineFinish
 /** Growth rings on the cut end of an x-aligned log. */
 function endGrain([x, y, z]: Vec3) {
 	return Array.from({ length: 8 }, (_, i) => {
-		const a = Num.divideUnsafe(Num.multiply(i, PI), 4),
-			b = Num.divideUnsafe(Num.multiply(Num.increment(i), PI), 4)
+		const a = Num.divideUnsafe(Num.multiply(i, Math.PI), 4),
+			b = Num.divideUnsafe(Num.multiply(Num.increment(i), Math.PI), 4)
 		return [
 			x,
-			Num.sum(y, Num.multiply(0.07, sin(a))),
-			Num.sum(z, Num.multiply(0.07, cos(a))),
+			Num.sum(y, Num.multiply(0.07, Math.sin(a))),
+			Num.sum(z, Num.multiply(0.07, Math.cos(a))),
 			x,
-			Num.sum(y, Num.multiply(0.07, sin(b))),
-			Num.sum(z, Num.multiply(0.07, cos(b))),
+			Num.sum(y, Num.multiply(0.07, Math.sin(b))),
+			Num.sum(z, Num.multiply(0.07, Math.cos(b))),
 		]
 	}).flat()
 }

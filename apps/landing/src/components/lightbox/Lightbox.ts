@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { FocusGuard } from "@maple/views/kit/presence"
@@ -574,7 +573,7 @@ const close = (model: Model): Step => {
 /** The full-size files of the open slide and its mounted neighbours that are not in yet. */
 const decodeAround = (items: ReadonlyArray<Item>, index: number, decoded: ReadonlyArray<string>) =>
 	Arr.filterMap(items, (item, at) =>
-		abs(Num.subtract(at, index)) <= PRELOAD &&
+		Math.abs(Num.subtract(at, index)) <= PRELOAD &&
 		item.kind === "image" &&
 		item.src !== item.preview &&
 		!decoded.includes(item.src)
@@ -783,7 +782,7 @@ const slide = (h: H, model: Model, item: Item, index: number) => {
 			"aria-hidden": isActive ? undefined : "true",
 		})
 		.children(
-			abs(Num.subtract(index, model.index)) <= PRELOAD &&
+			Math.abs(Num.subtract(index, model.index)) <= PRELOAD &&
 				h.div
 					.attrs({ "data-lightbox-zoom": "", class: "lightbox__zoom" })
 					.children(media(h, model, item, isActive)),

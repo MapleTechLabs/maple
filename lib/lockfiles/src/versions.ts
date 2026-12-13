@@ -1,4 +1,3 @@
-import { sign } from "@maple/math"
 import type { Ecosystem } from "./types.ts"
 import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 
@@ -81,7 +80,7 @@ const compareWith =
 		if (x === undefined || y === undefined) {
 			return x === undefined && y === undefined ? ifBothInvalid(a, b) : x === undefined ? -1 : 1
 		}
-		return sign(compareParsed(x, y))
+		return Num.sign(compareParsed(x, y))
 	}
 
 const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)

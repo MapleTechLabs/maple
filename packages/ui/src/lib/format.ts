@@ -1,4 +1,3 @@
-import { abs as mathAbs, ceil, floor as mathFloor, log10 as mathLog10 } from "@maple/math"
 import { Number as Num, DateTime, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 
 import { toEpochMs } from "./time-format"
@@ -31,15 +30,15 @@ export function formatDurationAtStep(ms: number, stepMs: number): string {
 	// Decimals needed to separate two ticks one step apart. The epsilon absorbs the float noise
 	// in log10(0.001) = -3.0000000000000004, which would otherwise ask for one extra digit.
 	const decimalsFor = (unitStep: number) =>
-		Num.ReducerMax.combine(0, -mathFloor(Num.sum(mathLog10(unitStep), 1e-9)))
+		Num.ReducerMax.combine(0, -Math.floor(Num.sum(Math.log10(unitStep), 1e-9)))
 
-	if (mathAbs(ms) < 1 && step < 1) {
+	if (Math.abs(ms) < 1 && step < 1) {
 		return `${Num.multiply(ms, 1000).toFixed(decimalsFor(Num.multiply(step, 1000)))}μs`
 	}
-	if (mathAbs(ms) < 1000) {
+	if (Math.abs(ms) < 1000) {
 		return `${ms.toFixed(Num.ReducerMin.combine(3, decimalsFor(step)))}ms`
 	}
-	if (mathAbs(ms) < 60_000) {
+	if (Math.abs(ms) < 60_000) {
 		return `${Num.divideUnsafe(ms, 1000).toFixed(Num.ReducerMin.combine(3, decimalsFor(Num.divideUnsafe(step, 1000))))}s`
 	}
 	return `${Num.divideUnsafe(ms, 60_000).toFixed(Num.ReducerMin.combine(2, decimalsFor(Num.divideUnsafe(step, 60_000))))}m`
@@ -142,15 +141,15 @@ export function formatLoad(load: number): string {
 /** Coarse uptime: `"<1m"`, minutes, hours, `"3d 4h"`, then `"2y 14d"`; a zero trailing part is dropped (`"3y"`). */
 export function formatUptime(seconds: number): string {
 	if (!Number.isFinite(seconds) || seconds <= 0) return EMPTY_VALUE
-	const m = mathFloor(Num.divideUnsafe(seconds, 60))
+	const m = Math.floor(Num.divideUnsafe(seconds, 60))
 	if (m < 1) return "<1m"
 	if (m < 60) return `${m}m`
-	const h = mathFloor(Num.divideUnsafe(m, 60))
+	const h = Math.floor(Num.divideUnsafe(m, 60))
 	if (h < 24) return `${h}h`
-	const d = mathFloor(Num.divideUnsafe(h, 24))
+	const d = Math.floor(Num.divideUnsafe(h, 24))
 	const pair = (big: string, small: number, unit: string) => (small === 0 ? big : `${big} ${small}${unit}`)
 	if (d < 365) return pair(`${d}d`, Num.remainder(h, 24), "h")
-	return pair(`${mathFloor(Num.divideUnsafe(d, 365))}y`, Num.remainder(d, 365), "d")
+	return pair(`${Math.floor(Num.divideUnsafe(d, 365))}y`, Num.remainder(d, 365), "d")
 }
 
 /** A latency in milliseconds; the duration ladder with a placeholder for missing values. */
@@ -361,7 +360,7 @@ const rateFormats = {
  */
 export function formatRate(value: number): string {
 	if (!Number.isFinite(value)) return EMPTY_VALUE
-	const abs = mathAbs(value)
+	const abs = Math.abs(value)
 	if (abs >= 1_000) return formatNumber(value)
 	if (abs >= 100) return rateFormats.whole.format(Num.round(value, 0))
 	if (abs >= 1) return rateFormats.oneDecimal.format(value)
@@ -391,10 +390,10 @@ const PERCENT_SMALLEST = 10 ** -PERCENT_MAX_DIGITS
  * `formatErrorRate`'s `<` idiom for the bottom of its range.
  */
 const percentText = (pct: number): string => {
-	const abs = mathAbs(pct)
+	const abs = Math.abs(pct)
 	if (abs === 0 || abs >= 0.05) return `${pct.toFixed(1)}%`
 	const rounded = Number(
-		pct.toFixed(Num.ReducerMin.combine(PERCENT_MAX_DIGITS, Num.increment(ceil(-mathLog10(abs))))),
+		pct.toFixed(Num.ReducerMin.combine(PERCENT_MAX_DIGITS, Num.increment(Math.ceil(-Math.log10(abs))))),
 	)
 	if (rounded !== 0) return `${rounded}%`
 	return pct < 0 ? `>-${PERCENT_SMALLEST}%` : `<${PERCENT_SMALLEST}%`
@@ -425,7 +424,7 @@ const UNIT_FORMATS = {
 
 // Spend per bucket is often a fraction of a cent, which two decimals print as "$0.00".
 const formatCurrencyAmount = (num: number, currency: string): string =>
-	num !== 0 && mathAbs(num) < 0.01
+	num !== 0 && Math.abs(num) < 0.01
 		? num.toLocaleString("en-US", { style: "currency", currency, maximumSignificantDigits: 2 })
 		: formatCurrency(num, currency)
 
@@ -494,14 +493,14 @@ const DURATION_TO_MS = new Map([
 /** d3's tick step for about `count` ticks across `span`: 1, 2 or 5 times a power of ten. */
 const tickStep = (span: number, count: number): number => {
 	const raw = Num.divideUnsafe(span, Num.ReducerMax.combine(1, count))
-	const power = 10 ** mathFloor(mathLog10(raw))
+	const power = 10 ** Math.floor(Math.log10(raw))
 	const error = Num.divideUnsafe(raw, power)
 	return Num.multiply(error >= 7.07 ? 10 : error >= 3.16 ? 5 : error >= 1.41 ? 2 : 1, power)
 }
 
 /** Decimals that keep two ticks one `step` apart distinct; the epsilon absorbs log10 float noise. */
 const stepDecimals = (step: number, cap: number): number =>
-	Num.ReducerMin.combine(cap, Num.ReducerMax.combine(0, -mathFloor(Num.sum(mathLog10(step), 1e-9))))
+	Num.ReducerMin.combine(cap, Num.ReducerMax.combine(0, -Math.floor(Num.sum(Math.log10(step), 1e-9))))
 
 const DURATION_AXIS_UNITS = [
 	{ suffix: "μs", ms: 0.001, below: 1 },
@@ -513,7 +512,7 @@ const DURATION_AXIS_UNITS = [
 
 /** The next nice step up: 1 to 2, 2 to 5, 5 to 10, at any power of ten. */
 const nextNiceStep = (step: number): number => {
-	const power = 10 ** mathFloor(Num.sum(mathLog10(step), 1e-9))
+	const power = 10 ** Math.floor(Num.sum(Math.log10(step), 1e-9))
 	const multiple = Num.divideUnsafe(step, power)
 	return Num.multiply(multiple < 1.5 ? 2 : multiple < 3.5 ? 5 : 10, power)
 }
@@ -521,8 +520,8 @@ const nextNiceStep = (step: number): number => {
 const ticksBetween = (lo: number, hi: number, step: number): number =>
 	Num.increment(
 		Num.subtract(
-			mathFloor(Num.sum(Num.divideUnsafe(hi, step), 1e-9)),
-			ceil(Num.subtract(Num.divideUnsafe(lo, step), 1e-9)),
+			Math.floor(Num.sum(Num.divideUnsafe(hi, step), 1e-9)),
+			Math.ceil(Num.subtract(Num.divideUnsafe(lo, step), 1e-9)),
 		),
 	)
 
@@ -558,8 +557,8 @@ export function axisTickValues(
 	const hi = Num.ReducerMax.combine(domain[0], domain[1])
 	if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi === lo) return [lo]
 	const step = axisStep(domain, count, options?.max)
-	const first = ceil(Num.subtract(Num.divideUnsafe(lo, step), 1e-9))
-	const last = mathFloor(Num.sum(Num.divideUnsafe(hi, step), 1e-9))
+	const first = Math.ceil(Num.subtract(Num.divideUnsafe(lo, step), 1e-9))
+	const last = Math.floor(Num.sum(Num.divideUnsafe(hi, step), 1e-9))
 	// Multiply rather than accumulate, so 0.1 steps never drift to 0.30000000000000004.
 	return Array.from({ length: Num.increment(Num.subtract(last, first)) }, (_, i) =>
 		Number(Num.multiply(Num.sum(first, i), step).toPrecision(12)),
@@ -595,7 +594,7 @@ export function axisTickFormatter(
 	}
 	// The zero tick reads "0" on every axis, never "0/s", "0.00" or "0μs".
 	const byUnit = (value: number) => (value === 0 ? "0" : formatValueByUnit(value, unit))
-	const span = mathAbs(Num.subtract(domain[1], domain[0]))
+	const span = Math.abs(Num.subtract(domain[1], domain[0]))
 	if (!Number.isFinite(span) || span === 0) return byUnit
 	const step = axisStep(domain, count, options?.max)
 	const toMs = unit === undefined ? undefined : DURATION_TO_MS.get(unit)
@@ -603,7 +602,7 @@ export function axisTickFormatter(
 		// The unit follows the largest tick drawn, not the domain top, so an axis that stops
 		// under 1s reads in ms ("0, 250ms, 500ms").
 		const ticks = axisTickValues(domain, count, options)
-		const largest = Num.multiply(Num.ReducerMax.combineAll(Arr.map(ticks, (t) => mathAbs(t))), toMs)
+		const largest = Num.multiply(Num.ReducerMax.combineAll(Arr.map(ticks, (t) => Math.abs(t))), toMs)
 		const axisUnit = Option.getOrElse(
 			Arr.findFirst(DURATION_AXIS_UNITS, (u) => largest < u.below),
 			() => DURATION_AXIS_UNITS[4],

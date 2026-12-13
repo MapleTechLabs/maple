@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { DateTime, Array as Arr, String as Str, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
@@ -409,7 +408,7 @@ describe("traceListQuery", () => {
 		]
 		type Root = (typeof roots)[number]
 		type Cursor = { timestamp: DateTime.Utc; traceId: string }
-		const second = (ts: DateTime.Utc) => floor(DateTime.toEpochMillis(ts) / 1000) * 1000
+		const second = (ts: DateTime.Utc) => Math.floor(DateTime.toEpochMillis(ts) / 1000) * 1000
 		const desc = (key: (r: Root) => number) => (a: Root, b: Root) =>
 			key(b) !== key(a) ? key(b) - key(a) : Str.localeCompare(a.traceId)(b.traceId)
 

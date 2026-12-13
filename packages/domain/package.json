@@ -166,7 +166,6 @@
 	},
 	"dependencies": {
 		"@maple-dev/effect-orm": "1.3.1",
-		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/query-model": "workspace:*",
 		"@maple/security-audit": "workspace:*",

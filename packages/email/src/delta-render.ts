@@ -3,7 +3,6 @@
  * renderer feeds the parts into its own compiled fragments.
  */
 import * as Num from "effect/Number"
-import { abs } from "@maple/math"
 import { deltaArrow, fmtDeltaAbs, type Delta } from "./weekly-digest-core"
 
 export const C = {
@@ -27,7 +26,8 @@ export function deltaParts(
 ): { arrow: string; value: string; good: boolean | null } {
 	switch (delta.kind) {
 		case "pct": {
-			if (abs(delta.value) < 0.05) return { arrow: deltaArrow(0), value: fmtDeltaAbs(0), good: null }
+			if (Math.abs(delta.value) < 0.05)
+				return { arrow: deltaArrow(0), value: fmtDeltaAbs(0), good: null }
 			const isPositive = delta.value > 0
 			return {
 				arrow: deltaArrow(delta.value),
@@ -58,7 +58,7 @@ export function trendColor(delta: Delta): string {
 	if (delta.kind === "none") return C.fgDim
 	if (delta.kind === "new") return C.green
 	if (delta.kind === "gone") return C.red
-	if (abs(delta.value) < 0.05) return C.fgDim
+	if (Math.abs(delta.value) < 0.05) return C.fgDim
 	return delta.value > 0 ? C.green : C.red
 }
 

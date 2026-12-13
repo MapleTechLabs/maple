@@ -17,7 +17,6 @@
  * span is a faithful description of a webhook POST that is simulated with a
  * sleep, which is what keeps the example runnable offline.
  */
-import { floor } from "@maple/math"
 import { Clock, Context, Duration, Effect, Layer, Random, Ref } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { type NotifyEvent, NotifyDispatchError, NotifyReceipt } from "../shared/notifier-api.ts"
@@ -30,7 +29,7 @@ const WEBHOOK_URL = `https://${WEBHOOK_HOST}/v1/notify`
 /** Sleep a random number of ms in [min, max] so spans are visibly wide. */
 const jitter = (minMs: number, maxMs: number) =>
 	Random.nextBetween(minMs, maxMs).pipe(
-		Effect.flatMap((delayMs) => Effect.sleep(Duration.millis(floor(delayMs)))),
+		Effect.flatMap((delayMs) => Effect.sleep(Duration.millis(Math.floor(delayMs)))),
 	)
 
 /**

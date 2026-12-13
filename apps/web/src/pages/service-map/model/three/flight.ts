@@ -1,4 +1,3 @@
-import { PI, atan2, ceil, cos, exp, floor, hypot, sin } from "@maple/math"
 import { Number as Num, Array as Arr, Order } from "effect"
 import type { Size } from "./camera"
 
@@ -14,7 +13,7 @@ export interface Stop extends Point {
 }
 export const DELIVERIES = 5
 export const FLIGHT_SECONDS = 30
-export const distance = (a: Point, b: Point) => hypot(Num.subtract(a.x, b.x), Num.subtract(a.y, b.y))
+export const distance = (a: Point, b: Point) => Math.hypot(Num.subtract(a.x, b.x), Num.subtract(a.y, b.y))
 const clamp = (n: number, min: number, max: number) =>
 	Num.ReducerMax.combine(min, Num.ReducerMin.combine(n, max))
 
@@ -57,14 +56,14 @@ export function dispatch(flight: Flight, stops: readonly Stop[], size: Size, rol
 		stops,
 		Order.mapInput(Order.Number, (s: Stop) => -distance(from, s)),
 	)
-	const pool = Arr.take(farthest, Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(stops.length, 3))))
-	const stop = pool[floor(Num.multiply(roll, pool.length))] ?? farthest[0]
+	const pool = Arr.take(farthest, Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(stops.length, 3))))
+	const stop = pool[Math.floor(Num.multiply(roll, pool.length))] ?? farthest[0]
 	if (!stop) return
 	flight.stop = stop
-	const count = Num.sum(2, floor(Num.divideUnsafe(flight.delivered, 2)))
+	const count = Num.sum(2, Math.floor(Num.divideUnsafe(flight.delivered, 2)))
 	const dx = Num.subtract(stop.x, from.x),
 		dy = Num.subtract(stop.y, from.y)
-	const span = hypot(dx, dy)
+	const span = Math.hypot(dx, dy)
 	const radius = Num.multiply(Num.ReducerMin.combine(width, height), 0.27)
 	// A perpendicular bow keeps successive hoops separated along the route.
 	// When the destination is very close, take a loop around the central field.
@@ -81,23 +80,23 @@ export function dispatch(flight: Flight, stops: readonly Stop[], size: Size, rol
 		) > 0
 			? 1
 			: -1
-	const origin = atan2(
+	const origin = Math.atan2(
 		Num.subtract(from.y, Num.divideUnsafe(height, 2)),
 		Num.subtract(from.x, Num.divideUnsafe(width, 2)),
 	)
 	flight.route = Array.from({ length: count }, (_, i) => {
 		const t = Num.divideUnsafe(Num.increment(i), Num.increment(count))
-		const arc = Num.multiply(Num.multiply(sin(Num.multiply(t, PI)), radius), direction)
-		const angle = Num.sum(origin, Num.multiply(Num.multiply(t, PI), 2))
+		const arc = Num.multiply(Num.multiply(Math.sin(Num.multiply(t, Math.PI)), radius), direction)
+		const angle = Num.sum(origin, Num.multiply(Num.multiply(t, Math.PI), 2))
 		const loop = span < radius
 		const x = loop
-			? Num.multiply(width, Num.sum(0.5, Num.multiply(0.33, cos(angle))))
+			? Num.multiply(width, Num.sum(0.5, Num.multiply(0.33, Math.cos(angle))))
 			: Num.subtract(
 					Num.sum(from.x, Num.multiply(t, dx)),
 					Num.divideUnsafe(Num.multiply(arc, dy), span),
 				)
 		const y = loop
-			? Num.multiply(height, Num.sum(0.52, Num.multiply(0.3, sin(angle))))
+			? Num.multiply(height, Num.sum(0.52, Num.multiply(0.3, Math.sin(angle))))
 			: Num.sum(Num.sum(from.y, Num.multiply(t, dy)), Num.divideUnsafe(Num.multiply(arc, dx), span))
 		return {
 			x: clamp(x, 30, Num.subtract(width, 30)),
@@ -119,7 +118,7 @@ export type Hit = "ring" | "delivery" | "won" | "lost"
  * Time uses the active wall clock, including dropped frames. */
 export function advance(f: Flight, steer: Steering, size: Size, delta: number): Hit | null {
 	const { width, height } = size
-	const speed = clamp(Num.multiply(hypot(width, height), 0.32), 185, 470)
+	const speed = clamp(Num.multiply(Math.hypot(width, height), 0.32), 185, 470)
 	const radius = clamp(Num.multiply(Num.ReducerMin.combine(width, height), 0.041), 18, 29)
 	const target = f.route[f.gate]
 	f.time = Num.ReducerMax.combine(0, Num.subtract(f.time, delta))
@@ -138,8 +137,8 @@ export function advance(f: Flight, steer: Steering, size: Size, delta: number): 
 		const dy = steer.target
 			? Num.multiply(Num.divideUnsafe(Num.subtract(steer.target.y, f.plane.y), speed), 9)
 			: steer.axis.y
-		const gain = Num.divideUnsafe(speed, Num.ReducerMax.combine(1, hypot(dx, dy)))
-		const drag = Num.subtract(1, exp(Num.multiply(-dt, 17)))
+		const gain = Num.divideUnsafe(speed, Num.ReducerMax.combine(1, Math.hypot(dx, dy)))
+		const drag = Num.subtract(1, Math.exp(Num.multiply(-dt, 17)))
 		f.velocity.x = Num.sum(
 			f.velocity.x,
 			Num.multiply(Num.subtract(Num.multiply(dx, gain), f.velocity.x), drag),
@@ -150,10 +149,10 @@ export function advance(f: Flight, steer: Steering, size: Size, delta: number): 
 		)
 		f.plane.x = clamp(Num.sum(f.plane.x, Num.multiply(f.velocity.x, dt)), 18, Num.subtract(width, 18))
 		f.plane.y = clamp(Num.sum(f.plane.y, Num.multiply(f.velocity.y, dt)), 18, Num.subtract(height, 18))
-		f.bank = Num.multiply(f.bank, exp(Num.multiply(-dt, 6)))
-		if (hypot(f.velocity.x, f.velocity.y) > 5) {
-			const turn = Num.subtract(atan2(f.velocity.y, f.velocity.x), f.heading)
-			const yaw = Num.multiply(atan2(sin(turn), cos(turn)), drag)
+		f.bank = Num.multiply(f.bank, Math.exp(Num.multiply(-dt, 6)))
+		if (Math.hypot(f.velocity.x, f.velocity.y) > 5) {
+			const turn = Num.subtract(Math.atan2(f.velocity.y, f.velocity.x), f.heading)
+			const yaw = Num.multiply(Math.atan2(Math.sin(turn), Math.cos(turn)), drag)
 			f.heading = Num.sum(f.heading, yaw)
 			f.bank = clamp(Num.sum(f.bank, Num.multiply(yaw, 0.57)), -0.6, 0.6)
 		}
@@ -166,7 +165,7 @@ export function advance(f: Flight, steer: Steering, size: Size, delta: number): 
 			f.score = Num.sum(f.score, 250)
 			f.delivered = Num.increment(f.delivered)
 			if (f.delivered === DELIVERIES) {
-				f.score = Num.sum(f.score, Num.multiply(ceil(f.time), 10))
+				f.score = Num.sum(f.score, Num.multiply(Math.ceil(f.time), 10))
 				return "won"
 			}
 			return "delivery"

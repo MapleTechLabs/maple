@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
@@ -731,7 +730,7 @@ const rightOf = (card: Card) => ({
 const leftOf = (card: Card) => ({ x: card.x, y: Num.sum(card.y, Num.divideUnsafe(card.h, 2)) })
 
 const stepPath = (a: { x: number; y: number }, b: { x: number; y: number }): string => {
-	if (abs(Num.subtract(a.y, b.y)) < 0.5) return `M${a.x},${a.y} H${b.x}`
+	if (Math.abs(Num.subtract(a.y, b.y)) < 0.5) return `M${a.x},${a.y} H${b.x}`
 	const mid = Num.divideUnsafe(Num.sum(a.x, b.x), 2)
 	const down = b.y > a.y ? 1 : -1
 	return Arr.join(

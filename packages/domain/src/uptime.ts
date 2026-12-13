@@ -1,4 +1,3 @@
-import { abs, floor } from "@maple/math"
 import {
 	Number as Num,
 	DateTime,
@@ -240,7 +239,7 @@ export const isCertificateExpiring = (certificate: UptimeCertificate, nowMs: num
 /** `Certificate for api.example.com expires in 9 days (2026-11-24)`, or `... expired 2 days ago (...)`. */
 export const describeCertificateExpiry = (certificate: UptimeCertificate, nowMs: number): string => {
 	const date = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(certificate.expiresAt)))
-	const days = floor(Num.divideUnsafe(abs(Num.subtract(certificate.expiresAt, nowMs)), DAY_MS))
+	const days = Math.floor(Num.divideUnsafe(Math.abs(Num.subtract(certificate.expiresAt, nowMs)), DAY_MS))
 	const span = days === 1 ? "1 day" : `${days} days`
 	const subject = certificate.subject === "" ? "Certificate" : `Certificate for ${certificate.subject}`
 	if (certificate.expiresAt <= nowMs)
@@ -310,7 +309,7 @@ export interface UptimeHttpObservation {
 
 const statusMatches = (matcher: string, code: number): boolean =>
 	Str.endsWith("xx")(matcher)
-		? floor(Num.divideUnsafe(code, 100)) === Number(matcher[0])
+		? Math.floor(Num.divideUnsafe(code, 100)) === Number(matcher[0])
 		: code === Number(matcher)
 
 const PATH_TOKEN = /[^.[\]]+|\[(\d+)\]/gu

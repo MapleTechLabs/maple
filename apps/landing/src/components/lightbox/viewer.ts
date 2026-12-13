@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { abs, hypot } from "@maple/math"
 import * as M from "./math"
 import { PART } from "./parts"
 
@@ -176,7 +175,7 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		track.scrollLeft = target
 		requestAnimationFrame(() => {
 			track.style.scrollSnapType = ""
-			if (abs(Num.subtract(track.scrollLeft, target)) >= 1) track.scrollLeft = target
+			if (Math.abs(Num.subtract(track.scrollLeft, target)) >= 1) track.scrollLeft = target
 			requestAnimationFrame(() => {
 				isJumping = false
 			})
@@ -390,7 +389,7 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 			? 1
 			: Num.ReducerMax.combine(
 					1,
-					hypot(Num.subtract(first.x, second.x), Num.subtract(first.y, second.y)),
+					Math.hypot(Num.subtract(first.x, second.x), Num.subtract(first.y, second.y)),
 				)
 	}
 
@@ -422,7 +421,7 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		const isDoubleTap =
 			prior !== null &&
 			Num.subtract(event.timeStamp, prior.at) <= DOUBLE_TAP_MS &&
-			hypot(Num.subtract(at.x, prior.x), Num.subtract(at.y, prior.y)) <= DOUBLE_TAP_PX
+			Math.hypot(Num.subtract(at.x, prior.x), Num.subtract(at.y, prior.y)) <= DOUBLE_TAP_PX
 		if (!isDoubleTap) return
 		lastTap = null
 		toggleAt(at)
@@ -526,11 +525,11 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		const dx = Num.subtract(at.x, start.x)
 		const dy = Num.subtract(at.y, start.y)
 		const slop = mode === "await-axis" ? M.PULL_LOCK_PX : TAP_SLOP_PX
-		if (!hasMoved && hypot(dx, dy) < slop) return
+		if (!hasMoved && Math.hypot(dx, dy) < slop) return
 		hasMoved = true
 		if (mode === "await-axis") {
 			// Sideways belongs to the track; anything else starts a pull from here, so it never jumps.
-			mode = abs(dy) >= abs(dx) ? "pull" : "idle"
+			mode = Math.abs(dy) >= Math.abs(dx) ? "pull" : "idle"
 			if (mode === "pull") {
 				start = at
 				showPull(M.pullOf(0, 0))
@@ -596,7 +595,7 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		const isCoasting =
 			last !== undefined &&
 			Num.subtract(event.timeStamp, last.at) <= VELOCITY_WINDOW_MS &&
-			hypot(velocity.x, velocity.y) > M.MOMENTUM_THRESHOLD
+			Math.hypot(velocity.x, velocity.y) > M.MOMENTUM_THRESHOLD
 		if (isCoasting) glide(M.coastTarget(measured, pose, velocity), COAST_MS, SETTLE)
 		else glide(M.clampPose(measured, pose), SETTLE_MS, SETTLE)
 	}
@@ -615,7 +614,7 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		const isNewGesture = Num.subtract(event.timeStamp, wheel.at) > WHEEL_GAP_MS
 		if (isNewGesture) {
 			wheel = {
-				axis: abs(event.deltaY) >= abs(event.deltaX) ? "y" : "x",
+				axis: Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? "y" : "x",
 				y: 0,
 				events: 0,
 				isSpent: false,
@@ -624,12 +623,13 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		}
 		wheel.at = event.timeStamp
 		if (wheel.axis === "x" || wheel.isSpent) return
-		if (abs(event.deltaX) > Num.multiply(2, abs(event.deltaY)) && abs(event.deltaX) >= 4) return
+		if (Math.abs(event.deltaX) > Num.multiply(2, Math.abs(event.deltaY)) && Math.abs(event.deltaX) >= 4)
+			return
 		endSnap()
 		wheel.y = Num.subtract(wheel.y, event.deltaY)
 		wheel.events = Num.increment(wheel.events)
 		window.clearTimeout(wheelIdle)
-		if (abs(wheel.y) >= M.PULL_DISMISS_DISTANCE && wheel.events >= WHEEL_PULL_EVENTS) {
+		if (Math.abs(wheel.y) >= M.PULL_DISMISS_DISTANCE && wheel.events >= WHEEL_PULL_EVENTS) {
 			wheel.isSpent = true
 			dismissPull()
 			return
@@ -646,7 +646,8 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 			if (event.ctrlKey) {
 				event.preventDefault()
 				const measured = measure()
-				if (measured === null || isScrolling || abs(event.deltaY) <= abs(event.deltaX)) return
+				if (measured === null || isScrolling || Math.abs(event.deltaY) <= Math.abs(event.deltaX))
+					return
 				halt()
 				const scale = M.wheelScale(pose.scale, event.deltaY)
 				write(M.clampPose(measured, M.zoomAbout(measured, pose, scale, local(event))))

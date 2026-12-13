@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { codeUnitAt } from "@maple/strings"
 import { Number as Num, Option, String as Str } from "effect"
 import type { AttrValue } from "./engine"
@@ -31,7 +30,7 @@ export const formatDouble = (value: number): string => {
 	if (Number.isNaN(value)) return "NaN"
 	if (!Number.isFinite(value)) return value > 0 ? "inf" : "-inf"
 	if (Object.is(value, -0)) return "-0"
-	const text = String(abs(value))
+	const text = String(Math.abs(value))
 	if (!Str.includes("e")(text)) return String(value)
 	// Shortest round-trip digits, then shifted: `1e+21` is "1000000000000000000000", `1.5e-7` "0.00000015".
 	const [mantissa, exponentText = "0"] = Str.split("e")(text)

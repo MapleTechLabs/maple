@@ -8,7 +8,6 @@
 // list the fingerprint's SQL is generated from, so a chip on the page marks a
 // span of text the grouping really did ignore.
 
-import { floor } from "@maple/math"
 import { MSG_TEXT_REDACTIONS } from "@maple/domain/tinybird/fingerprint"
 import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { matchAllIndexed } from "@maple/strings"
@@ -665,7 +664,7 @@ export function fillTrend(
 	seconds: number,
 ): ReadonlyArray<number> {
 	const step = Num.multiply(seconds, 1000)
-	const first = Num.multiply(floor(Num.divideUnsafe(startMs, step)), step)
+	const first = Num.multiply(Math.floor(Num.divideUnsafe(startMs, step)), step)
 	const counts = new Map(Arr.map(trend, (point) => [point.bucket, point.calls]))
 	const out: number[] = []
 	for (let bucket = first; bucket <= endMs; bucket = Num.sum(bucket, step))

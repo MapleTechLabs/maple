@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import { DATA_RATES, DAYS_PER_MONTH, INCLUDED_STORAGE_GB_MONTHS } from "@maple/domain/storage-pricing"
@@ -336,7 +335,7 @@ export const describeWorkload = (vendor: Vendor, values: Record<string, number>)
 
 /** A receipt line: "$49", or "−$49" for a credit. Callers render 0 as "Free". */
 export const formatLineAmount = (amount: number): string =>
-	`${amount < 0 ? "−" : ""}$${Num.round(abs(amount), 0).toLocaleString()}`
+	`${amount < 0 ? "−" : ""}$${Num.round(Math.abs(amount), 0).toLocaleString()}`
 
 export const formatCurrency = (amount: number): string => {
 	if (amount >= 100000) return `$${Num.divideUnsafe(amount, 1000).toFixed(0)}k`

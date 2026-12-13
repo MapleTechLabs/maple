@@ -7,7 +7,6 @@
  * :19090, runs every query as range and instant queries on both sides and
  * prints a diff. Exit code 1 on any mismatch.
  */
-import { abs } from "@maple/math"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -142,7 +141,8 @@ const close = (a: number, b: number): boolean =>
 	a === b ||
 	(Number.isFinite(a) &&
 		Number.isFinite(b) &&
-		abs(Num.subtract(a, b)) <= Num.multiply(1e-6, Num.ReducerMax.combineAll([1, abs(a), abs(b)])))
+		Math.abs(Num.subtract(a, b)) <=
+			Num.multiply(1e-6, Num.ReducerMax.combineAll([1, Math.abs(a), Math.abs(b)])))
 
 const diff = (typedExpected: Typed, typedActual: Typed): string | undefined => {
 	if (typedExpected.resultType !== typedActual.resultType)

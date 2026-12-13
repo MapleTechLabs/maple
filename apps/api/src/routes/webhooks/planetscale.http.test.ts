@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { IntegrationsValidationError, OrgId } from "@maple/domain/http"
 import { createHmac } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
@@ -36,7 +35,7 @@ const ENCRYPTION_KEY = Buffer.alloc(32, 5)
 const SECRET = "planetscale-webhook-secret"
 const CONNECTION_ID = "ps-connection-1"
 const WEBHOOK_PATH = `/api/integrations/planetscale/webhook/${CONNECTION_ID}`
-const freshTimestamp = () => floor(DateTime.nowUnsafe().epochMilliseconds / 1_000)
+const freshTimestamp = () => Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1_000)
 const testBody = () =>
 	JSON.stringify({
 		timestamp: freshTimestamp(),

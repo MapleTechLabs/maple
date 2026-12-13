@@ -1,4 +1,3 @@
-import { sin } from "@maple/math"
 import { AnomalyIncidentId, ErrorIssueId } from "@maple/domain/http"
 import {
 	encodePublicId,
@@ -179,7 +178,7 @@ export const anomalyTimeseriesWire = (signal: SignalCase): V2AnomalyIncidentTime
 	const values = SIGNAL_VALUES[signal]
 	const buckets = Arr.makeBy(24, (index) => {
 		const isAnomalous = index >= 16
-		const wobble = Num.sum(1, Num.multiply(0.12, sin(Num.multiply(index, 1.7))))
+		const wobble = Num.sum(1, Num.multiply(0.12, Math.sin(Num.multiply(index, 1.7))))
 		return {
 			bucket: DateTime.formatIso(
 				DateTime.makeUnsafe(

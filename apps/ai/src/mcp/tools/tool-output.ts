@@ -29,7 +29,6 @@
  * enormous ones. Either alone lets the other through.
  */
 
-import { ceil } from "@maple/math"
 import { renderToolDoc, type DocBlock, type ToolDoc } from "../lib/tool-doc"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 
@@ -165,7 +164,7 @@ const largestFitting = (total: number, fits: (n: number) => boolean): number => 
 	let lo = 0
 	let hi = total
 	while (lo < hi) {
-		const mid = ceil(Num.divideUnsafe(Num.sum(lo, hi), 2))
+		const mid = Math.ceil(Num.divideUnsafe(Num.sum(lo, hi), 2))
 		if (fits(mid)) lo = mid
 		else hi = Num.decrement(mid)
 	}

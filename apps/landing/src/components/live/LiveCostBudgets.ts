@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, Schema } from "effect"
 import { makeStaticIsland } from "../../effect-island/island"
 import { formatMoney } from "./live-cost-data"
@@ -76,7 +75,7 @@ type H = Html.H<never>
 
 /** A share of a budget, rounded down: 99.6% must not read as reached. */
 const percentText = (budget: Budget): string =>
-	`${floor(Num.multiply(Num.divideUnsafe(budget.spent, budget.amount), 100))}%`
+	`${Math.floor(Num.multiply(Num.divideUnsafe(budget.spent, budget.amount), 100))}%`
 
 /** The fill takes the tone of what is reached, so a bar over budget reads at a glance. */
 const spentCell = (h: H, budget: Budget) =>

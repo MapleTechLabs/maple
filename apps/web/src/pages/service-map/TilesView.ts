@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import { formatErrorRate } from "@maple/ui/lib/format"
 import { encodeJson } from "@maple/views/data/request-key"
 import { Layer } from "@maple/views/kit/Layer"
@@ -243,7 +242,7 @@ const scorePanel = <M>(h: Html.H<M>, model: Model, board: Board, cells: Placemen
 									size: "2xs",
 									numeric: true,
 									className: gain > 0 ? "text-severity-info" : "text-severity-error",
-								}).children(`${gain > 0 ? "+" : "−"}${abs(gain)}`),
+								}).children(`${gain > 0 ? "+" : "−"}${Math.abs(gain)}`),
 							],
 					Typography(h, {
 						size: "sm",
@@ -305,7 +304,7 @@ const tileCard = <M>(
 							? "Calls nothing on this map. Put it on any pale cell."
 							: `${onBoard} of its ${own.length} connections are on the board. Move over a pale cell.`,
 					onSome: (outcome) =>
-						`Here: ${outcome.roads} by road, ${outcome.rails} by rail${outcome.gain === 0 ? "" : ` · ${outcome.gain > 0 ? "+" : "−"}${abs(outcome.gain)} roads overall`}`,
+						`Here: ${outcome.roads} by road, ${outcome.rails} by rail${outcome.gain === 0 ? "" : ` · ${outcome.gain > 0 ? "+" : "−"}${Math.abs(outcome.gain)} roads overall`}`,
 				}),
 			),
 			HStack(h, { gap: "2", align: "center", justify: "between" }).children(

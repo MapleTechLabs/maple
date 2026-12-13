@@ -1,5 +1,4 @@
 import { localCalendarDate } from "@maple/query-client/datetime"
-import { floatingRemainder, PI, abs, cos, floor, hypot, sin } from "@maple/math"
 import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 
 // The light on the map, from the hour on the viewer's clock: where the sun (or the moon) stands,
@@ -55,7 +54,7 @@ const NOON = 12.5
 export const sunTimes = ({ day, isSouthern }: Pick<Clock, "day" | "isSouthern">) => {
 	// Longest about the 21st of June in the north, and of December in the south.
 	const season = Num.multiply(
-		cos(Num.divideUnsafe(Num.multiply(Num.multiply(2, PI), Num.subtract(day, 172)), 365)),
+		Math.cos(Num.divideUnsafe(Num.multiply(Num.multiply(2, Math.PI), Num.subtract(day, 172)), 365)),
 		isSouthern ? -1 : 1,
 	)
 	const length = Num.sum(12, Num.multiply(3.5, season))
@@ -146,23 +145,26 @@ const DAY: Look = {
  * winter one, and as far below the horizon at midnight. */
 export const elevationAt = (clock: Clock): number => {
 	const { rise, set, length } = sunTimes(clock)
-	const hour = floatingRemainder(Num.sum(floatingRemainder(clock.hour, 24), 24), 24)
+	const hour = Num.remainder(Num.sum(Num.remainder(clock.hour, 24), 24), 24)
 	if (hour >= rise && hour <= set) {
 		const highest = Num.sum(30, Num.multiply(35, Num.divideUnsafe(Num.subtract(length, 8.5), 7)))
 		return Num.multiply(
 			highest,
-			sin(Num.divideUnsafe(Num.multiply(PI, Num.subtract(hour, rise)), length)),
+			Math.sin(Num.divideUnsafe(Num.multiply(Math.PI, Num.subtract(hour, rise)), length)),
 		)
 	}
 	const since = hour > set ? Num.subtract(hour, set) : Num.subtract(Num.sum(hour, 24), set)
-	return Num.multiply(-45, sin(Num.divideUnsafe(Num.multiply(PI, since), Num.subtract(24, length))))
+	return Num.multiply(
+		-45,
+		Math.sin(Num.divideUnsafe(Num.multiply(Math.PI, since), Num.subtract(24, length))),
+	)
 }
 
 /** The light at `clock`. It changes smoothly through the day: the colours of two neighbouring
  * times of day are mixed by how high the sun stands. */
 export const daylightAt = (clock: Clock): Daylight => {
 	const { rise, length } = sunTimes(clock)
-	const hour = floatingRemainder(Num.sum(floatingRemainder(clock.hour, 24), 24), 24)
+	const hour = Num.remainder(Num.sum(Num.remainder(clock.hour, 24), 24), 24)
 	const elevation = elevationAt(clock)
 	const isMorning = hour < NOON
 	const up = smooth(-7, 3, elevation)
@@ -180,24 +182,24 @@ export const daylightAt = (clock: Clock): Daylight => {
 		DIP,
 		Num.multiply(
 			Num.subtract(1, DIP),
-			Num.ReducerMin.combine(1, Num.divideUnsafe(abs(Num.sum(elevation, 3)), 9)),
+			Num.ReducerMin.combine(1, Num.divideUnsafe(Math.abs(Num.sum(elevation, 3)), 9)),
 		),
 	)
 	const moon = Num.subtract(1, smooth(-4.5, -1.5, elevation))
 	// The sun is kept off the horizon, or the shadows would run off the edge of the board.
 	const height = Num.divideUnsafe(
-		Num.multiply(mix(Num.ReducerMax.combine(elevation, 11), 48, moon), PI),
+		Num.multiply(mix(Num.ReducerMax.combine(elevation, 11), 48, moon), Math.PI),
 		180,
 	)
-	const [x, z] = [mix(-cos(Num.multiply(PI, across)), 0.55, moon), mix(0.42, -0.6, moon)]
-	const flat = Num.ReducerMax.combine(1e-6, hypot(x, z))
+	const [x, z] = [mix(-Math.cos(Num.multiply(Math.PI, across)), 0.55, moon), mix(0.42, -0.6, moon)]
+	const flat = Num.ReducerMax.combine(1e-6, Math.hypot(x, z))
 	return {
 		timeOfDay: elevation < -3 ? "night" : elevation > 14 ? "day" : isMorning ? "dawn" : "dusk",
 		elevation,
 		direction: [
-			Num.multiply(Num.divideUnsafe(x, flat), cos(height)),
-			sin(height),
-			Num.multiply(Num.divideUnsafe(z, flat), cos(height)),
+			Num.multiply(Num.divideUnsafe(x, flat), Math.cos(height)),
+			Math.sin(height),
+			Num.multiply(Num.divideUnsafe(z, flat), Math.cos(height)),
 		],
 		sun: look.sun,
 		sunPower: Num.multiply(look.sunPower, direct),
@@ -214,7 +216,7 @@ export const clockOf = (date: Date, timeZone: string): Clock => {
 	const start = localCalendarDate(date.getFullYear(), 0, 0)
 	return {
 		hour: Num.sum(date.getHours(), Num.divideUnsafe(date.getMinutes(), 60)),
-		day: floor(Num.divideUnsafe(Num.subtract(date.getTime(), start.getTime()), 86_400_000)),
+		day: Math.floor(Num.divideUnsafe(Num.subtract(date.getTime(), start.getTime()), 86_400_000)),
 		isSouthern: isSouthernZone(timeZone),
 	}
 }

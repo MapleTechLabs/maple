@@ -2,7 +2,6 @@
 // The platform integrations write their metrics under `service.name` = the resource name. These
 // seed each one's series against the real schema and read back the resources a service runs as.
 
-import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Array as Arr, Record as Rec, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
@@ -20,7 +19,7 @@ const ORG = "org_runtimes"
 
 const MINUTE_MS = 60_000
 // Anchored to now so the table TTL never drops the seed.
-const END_MS = floor(DateTime.nowUnsafe().epochMilliseconds / MINUTE_MS) * MINUTE_MS - 10 * MINUTE_MS
+const END_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / MINUTE_MS) * MINUTE_MS - 10 * MINUTE_MS
 const START_MS = END_MS - 60 * MINUTE_MS
 const chDateTime = (epochMs: number): string =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))

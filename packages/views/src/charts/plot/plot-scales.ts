@@ -1,6 +1,5 @@
 import * as Num from "effect/Number"
 import * as DateTime from "effect/DateTime"
-import { ceil, floor as mathFloor } from "@maple/math"
 import { timeZoneOffsetMs, zonedPartsToEpochMs } from "@maple/query-client/datetime"
 import { scaleLinear as niceableScaleLinear } from "@tanstack/charts-scales/linear"
 import { scaleLog, scaleTime, scaleUtc, type ScaleTime } from "d3-scale"
@@ -316,14 +315,17 @@ export function bucketTimeScale(domain: [Date, Date], timeZone?: string) {
  * outright (`axis.ticks.values`).
  */
 export function integerTickValues([min, max]: readonly [number, number], desired = 5): number[] {
-	const lo = mathFloor(min)
-	const hi = ceil(max)
+	const lo = Math.floor(min)
+	const hi = Math.ceil(max)
 	const span = Num.subtract(hi, lo)
 	if (span <= 0) return [lo]
 
 	// Round the step up to a whole number so every tick lands on an integer, then
 	// walk the range. A step of 0 would loop forever.
-	const step = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(span, Num.ReducerMax.combine(1, desired))))
+	const step = Num.ReducerMax.combine(
+		1,
+		Math.ceil(Num.divideUnsafe(span, Num.ReducerMax.combine(1, desired))),
+	)
 	const values: number[] = []
 	for (let value = lo; value <= hi; value = Num.sum(value, step)) values.push(value)
 	return values

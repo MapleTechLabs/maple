@@ -1,4 +1,3 @@
-import { PI, abs, floor } from "@maple/math"
 import { Number as Num, Result } from "effect"
 import type { Call, Expr, LabelMatcher, MatrixSelector, SubqueryExpr, VectorSelector } from "../ast"
 import { valueTypeOf } from "../types"
@@ -324,7 +323,7 @@ class Evaluator {
 			const inner = subqueryGrid(node, grid, this.params)
 			// Checked before the grid exists: `x[1y:1ms]` would allocate billions of timestamps.
 			const points = Num.increment(
-				floor(Num.divideUnsafe(Num.subtract(inner.endMs, inner.startMs), inner.stepMs)),
+				Math.floor(Num.divideUnsafe(Num.subtract(inner.endMs, inner.startMs), inner.stepMs)),
 			)
 			if (points > MAX_POINTS_PER_SERIES) {
 				return yield* err(
@@ -463,7 +462,7 @@ class Evaluator {
 						const median = quantile(0.5, values)
 						return quantile(
 							0.5,
-							values.map((v) => abs(Num.subtract(v, median))),
+							values.map((v) => Math.abs(Num.subtract(v, median))),
 						)
 					})
 				case "double_exponential_smoothing": {
@@ -528,7 +527,7 @@ class Evaluator {
 				case "time":
 					return this.constant(grid, (t) => Num.divideUnsafe(t, 1000))
 				case "pi":
-					return this.constant(grid, () => PI)
+					return this.constant(grid, () => Math.PI)
 				case "vector": {
 					const s = yield* this.eval(first ?? { type: "NumberLiteral", value: Number.NaN }, grid)
 					const times = gridTimes(grid)

@@ -3,7 +3,6 @@
 import * as Num from "effect/Number"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
-import { abs } from "@maple/math"
 import type { Html } from "effect/ui/html"
 import { calculateSelfTime, getServiceColor } from "@maple/ui/lib/colors"
 import { formatDuration, formatPercent } from "@maple/ui/lib/format"
@@ -33,7 +32,7 @@ const statusClass = (statusCode: string): string =>
 
 const StartOffset = <M>(h: Html.H<M>, offsetMs: number) =>
 	offsetMs < 0
-		? Typography(h, { tone: "warning" }).children(`−${formatDuration(abs(offsetMs))} (clock skew)`)
+		? Typography(h, { tone: "warning" }).children(`−${formatDuration(Math.abs(offsetMs))} (clock skew)`)
 		: h.span.children(`+${formatDuration(offsetMs)}`)
 
 const DurationBlock = <M>(h: Html.H<M>, span: SpanNode, percent: number) =>

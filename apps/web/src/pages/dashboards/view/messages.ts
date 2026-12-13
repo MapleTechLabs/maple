@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's messages, and the Commands and Mounts that only touch the browser. */
-import { floor } from "@maple/math"
 import { DashboardVariableSchema } from "@maple/domain/http"
 import { Command, Mount, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
@@ -175,7 +174,7 @@ const quantizeWidthPx = (widthPx: number): number | undefined =>
 		? undefined
 		: Num.ReducerMax.combine(
 				WIDTH_STEP_PX,
-				Num.multiply(floor(Num.divideUnsafe(widthPx, WIDTH_STEP_PX)), WIDTH_STEP_PX),
+				Num.multiply(Math.floor(Num.divideUnsafe(widthPx, WIDTH_STEP_PX)), WIDTH_STEP_PX),
 			)
 
 /** What a tile's watcher saw: its quantized width, that it came into view, or that it left. */

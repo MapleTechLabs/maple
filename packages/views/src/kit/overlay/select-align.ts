@@ -5,7 +5,6 @@
  */
 
 import * as Num from "effect/Number"
-import { ceil } from "@maple/math"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 const SCROLL_EDGE_TOLERANCE_PX = 1
@@ -79,7 +78,7 @@ export const alignItemWithTrigger = (elements: AlignElements): boolean => {
 	const isFallback =
 		triggerRect.top < 20 ||
 		triggerRect.bottom > Num.subtract(viewportHeight, 20) ||
-		Num.sum(ceil(height), SCROLL_EDGE_TOLERANCE_PX) < Num.ReducerMin.combine(scrollHeight, minHeight)
+		Num.sum(Math.ceil(height), SCROLL_EDGE_TOLERANCE_PX) < Num.ReducerMin.combine(scrollHeight, minHeight)
 	if (isFallback) {
 		positioner.style.removeProperty("left")
 		positioner.style.removeProperty("height")

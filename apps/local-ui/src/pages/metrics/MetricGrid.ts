@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Local metrics page's grid of metric preview cards, virtualized by row. */
-import { ceil } from "@maple/math"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
@@ -151,7 +150,7 @@ const PreviewCard = <M>(h: Html.H<M>, options: GridOptions<M>, entry: MetricEntr
 /** Up to 500 cards in rows of the measured column count; only the rows near the viewport are drawn. */
 export const MetricGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 	const columns = columnsFor(options.viewport.width)
-	const rowCount = ceil(Num.divideUnsafe(options.entries.length, columns))
+	const rowCount = Math.ceil(Num.divideUnsafe(options.entries.length, columns))
 	return h.div
 		.class(cn("h-full overflow-auto", refreshingClass(options.isDimmed)))
 		.onMount(MeasureMetricsGrid().pipe(Mount.map(options.onMeasured)))

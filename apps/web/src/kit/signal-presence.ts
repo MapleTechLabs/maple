@@ -1,7 +1,6 @@
 // Signal presence: which telemetry signals the org has sent.
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor } from "@maple/math"
 import { Query } from "effect/ui"
 import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { LoadFailure, settled, toLoadFailure } from "@maple/views/data/load-failure"
@@ -50,5 +49,8 @@ export class GetSignalPresences extends Query.Service<GetSignalPresences>()("map
  */
 export const loadSignalPresences = (orgId: string) =>
 	Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-		readQuery(GetSignalPresences, { orgId, bucket: floor(Num.divideUnsafe(nowMs, PRESENCE_BUCKET_MS)) }),
+		readQuery(GetSignalPresences, {
+			orgId,
+			bucket: Math.floor(Num.divideUnsafe(nowMs, PRESENCE_BUCKET_MS)),
+		}),
 	).pipe(settled)

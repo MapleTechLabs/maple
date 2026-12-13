@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { trimSparseLeadingBuckets } from "@maple/web-data/warehouse/timeseries-utils"
 import { Number as Num, DateTime, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { LogVolumeBucket } from "./log-source"
@@ -28,10 +27,13 @@ export const toVolumeBuckets = (points: ReadonlyArray<VolumePoint>): ReadonlyArr
  */
 const bucketTimeline = (startMs: number, endMs: number, bucketSeconds: number): ReadonlyArray<string> => {
 	const bucketMs = Num.multiply(bucketSeconds, 1000)
-	const first = Num.multiply(ceil(Num.divideUnsafe(startMs, bucketMs)), bucketMs)
-	const last = Num.multiply(floor(Num.divideUnsafe(endMs, bucketMs)), bucketMs)
+	const first = Num.multiply(Math.ceil(Num.divideUnsafe(startMs, bucketMs)), bucketMs)
+	const last = Num.multiply(Math.floor(Num.divideUnsafe(endMs, bucketMs)), bucketMs)
 	return Arr.map(
-		Arr.range(0, Num.ReducerMax.combine(0, floor(Num.divideUnsafe(Num.subtract(last, first), bucketMs)))),
+		Arr.range(
+			0,
+			Num.ReducerMax.combine(0, Math.floor(Num.divideUnsafe(Num.subtract(last, first), bucketMs))),
+		),
 		(index) => DateTime.formatIso(DateTime.makeUnsafe(Num.sum(first, Num.multiply(index, bucketMs)))),
 	)
 }

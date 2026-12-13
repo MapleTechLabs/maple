@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	DateTime,
@@ -73,7 +72,7 @@ export const buildDeleteRequest = (flags: {
 			service: textFlag(flags.service),
 			namespace: textFlag(flags.namespace),
 			env: flags.env,
-			beforeMs: Option.map(flags.beforeMs, floor),
+			beforeMs: Option.map(flags.beforeMs, Math.floor),
 		})
 		const request = yield* Schema.decodeEffect(ScopedDeleteRequest)(present).pipe(
 			Effect.mapError(() =>

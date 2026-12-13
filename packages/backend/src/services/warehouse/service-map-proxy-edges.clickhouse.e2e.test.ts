@@ -3,7 +3,6 @@
 // `Invoke Function` span (Server), with no Client span between. The map draws that hop as an edge
 // in the live join and the rollup alike; an ordinary Server→Server parent stays no edge.
 
-import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Array as Arr, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
@@ -28,7 +27,7 @@ const MINUTE_MS = 60_000
 const chDateTime = (epochMs: number): string =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
-const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 // One partial hour, one sealed hour, one partial hour.
 const START_MS = BASE_MS + 10 * HOUR_MS + 30 * MINUTE_MS
 const SEALED_HOUR_MS = BASE_MS + 11 * HOUR_MS

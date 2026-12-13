@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import { styleText } from "@maple/views/kit/style-text"
 import type { AiCrawlPurpose, AiProduct } from "@maple/domain/ai-traffic"
 import {
@@ -185,7 +184,7 @@ const shareChange = (h: H, share: number, points: number | null) => {
 			.attr("title", "No visits from it in the previous period")
 			.children("New")
 	const before = Num.subtract(share, Num.divideUnsafe(points, 100))
-	if (abs(points) < 0.05) return Typography(h, { tone: "subtle" }).children("No change")
+	if (Math.abs(points) < 0.05) return Typography(h, { tone: "subtle" }).children("No change")
 	return h.span
 		.class(points > 0 ? "text-severity-info" : "text-severity-error")
 		.attr(

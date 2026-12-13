@@ -1,5 +1,4 @@
 // SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
-import { ceil, floor } from "@maple/math"
 import { closeSync, constants, existsSync, fsyncSync, openSync, renameSync, rmSync, statSync } from "node:fs"
 import { basename, join } from "node:path"
 import type { Chdb } from "../chdb"
@@ -674,7 +673,9 @@ export const planHourShards = (
 		Arr.makeBy(
 			Num.ReducerMax.combine(
 				0,
-				ceil(Num.divideUnsafe(Num.increment(Num.subtract(p.offsetMax, p.offsetMin)), rowsPerShard)),
+				Math.ceil(
+					Num.divideUnsafe(Num.increment(Num.subtract(p.offsetMax, p.offsetMin)), rowsPerShard),
+				),
 			),
 			(i) => {
 				const lo = Num.sum(p.offsetMin, Num.multiply(i, rowsPerShard))
@@ -858,7 +859,7 @@ const exportShardPlans = (
 								`raise maxShardBytes`,
 						)
 					}
-					const mid = Num.sum(range.offsetLo, floor(Num.divideUnsafe(width, 2)))
+					const mid = Num.sum(range.offsetLo, Math.floor(Num.divideUnsafe(width, 2)))
 					yield* exportRange(
 						hour,
 						{ part: range.part, offsetLo: range.offsetLo, offsetHiExclusive: mid },

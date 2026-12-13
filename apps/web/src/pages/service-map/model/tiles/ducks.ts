@@ -1,4 +1,3 @@
-import { PI, atan2, cos, pow, sin } from "@maple/math"
 import { Number as Num, Array as Arr, Option } from "effect"
 import * as THREE from "three"
 import { DUCK_LOOP } from "./lake"
@@ -72,14 +71,14 @@ const duckGeometry = (palette: TilePalette): THREE.BufferGeometry =>
 			scale: [1.5, 0.75, 1],
 		}),
 		part(
-			new THREE.ConeGeometry(0.05, 0.12, 5).rotateZ(Num.sum(Num.divideUnsafe(PI, 2), 0.5)),
+			new THREE.ConeGeometry(0.05, 0.12, 5).rotateZ(Num.sum(Num.divideUnsafe(Math.PI, 2), 0.5)),
 			palette.duck,
 			{
 				position: [-0.16, 0.1, 0],
 			},
 		),
 		part(new THREE.IcosahedronGeometry(0.055, 1), palette.duckHead, { position: [0.13, 0.15, 0] }),
-		part(new THREE.ConeGeometry(0.024, 0.08, 4).rotateZ(Num.divideUnsafe(-PI, 2)), palette.bill, {
+		part(new THREE.ConeGeometry(0.024, 0.08, 4).rotateZ(Num.divideUnsafe(-Math.PI, 2)), palette.bill, {
 			position: [0.2, 0.14, 0],
 		}),
 	])
@@ -146,10 +145,10 @@ export const makeFlock = (palette: TilePalette, material: THREE.Material): Flock
 	const now = () => Num.divideUnsafe(performance.now(), 1000)
 	/** Poses the body for a flight `u` of the way out (0 on the water, 1 gone), forward along +x. */
 	const fly = (duck: Duck, u: number, sign: number, t: number) => {
-		const beat = sin(Num.multiply(Num.multiply(Num.multiply(t, PI), 2), 5))
+		const beat = Math.sin(Num.multiply(Num.multiply(Num.multiply(t, Math.PI), 2), 5))
 		duck.body.position.set(
 			Num.multiply(Num.multiply(Num.multiply(sign, u), u), 9),
-			Num.sum(Num.multiply(pow(u, 1.4), 5.5), Num.multiply(beat, 0.015)),
+			Num.sum(Num.multiply(Math.pow(u, 1.4), 5.5), Num.multiply(beat, 0.015)),
 			0,
 		)
 		duck.body.rotation.set(
@@ -203,16 +202,16 @@ export const makeFlock = (palette: TilePalette, material: THREE.Material): Flock
 			const t = now()
 			return Arr.reduce(flock, false, (busy, duck) => {
 				const angle = Num.multiply(
-					Num.multiply(Num.sum(duck.phase, Num.multiply(clock.paddled, 0.035)), PI),
+					Num.multiply(Num.sum(duck.phase, Num.multiply(clock.paddled, 0.035)), Math.PI),
 					2,
 				)
 				duck.node.position.set(
-					Num.multiply(Num.multiply(cos(angle), DUCK_LOOP), duck.lane),
+					Num.multiply(Num.multiply(Math.cos(angle), DUCK_LOOP), duck.lane),
 					0,
-					Num.multiply(Num.multiply(sin(angle), DUCK_LOOP), duck.lane),
+					Num.multiply(Num.multiply(Math.sin(angle), DUCK_LOOP), duck.lane),
 				)
 				// Local +x follows the loop: the tangent of a turn about the lake's middle.
-				duck.node.rotation.y = atan2(-cos(angle), -sin(angle))
+				duck.node.rotation.y = Math.atan2(-Math.cos(angle), -Math.sin(angle))
 				const { tookOffAt, landsAt } = duck.mood
 				if (tookOffAt !== null) {
 					if (isBack(duck.mood, t)) {
@@ -230,9 +229,9 @@ export const makeFlock = (palette: TilePalette, material: THREE.Material): Flock
 				}
 				const left = Num.ReducerMax.combine(0, Num.subtract(landsAt, t))
 				const u = Num.subtract(1, Num.divideUnsafe(left, HOP))
-				duck.body.position.y = left > 0 ? Num.multiply(sin(Num.multiply(PI, u)), 0.12) : 0
+				duck.body.position.y = left > 0 ? Num.multiply(Math.sin(Num.multiply(Math.PI, u)), 0.12) : 0
 				duck.body.rotation.z =
-					left > 0 ? Num.multiply(sin(Num.multiply(Num.multiply(PI, 2), u)), 0.25) : 0
+					left > 0 ? Num.multiply(Math.sin(Num.multiply(Num.multiply(Math.PI, 2), u)), 0.25) : 0
 				return busy || left > 0
 			})
 		},

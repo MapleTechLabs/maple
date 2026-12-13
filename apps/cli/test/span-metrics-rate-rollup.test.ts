@@ -2,7 +2,6 @@
 // climbs by one per second has to read as a rate of 1/s in every bucket, the first and the
 // partial last one included.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -31,7 +30,7 @@ const decodeRows = decodeJsonEachRow(Row)
 
 const twoDigits = (n: number): string => Str.padStart(2, "0")(String(n))
 const clock = (minute: number): string =>
-	`${DAY} ${twoDigits(floor(minute / 60))}:${twoDigits(minute % 60)}:00`
+	`${DAY} ${twoDigits(Math.floor(minute / 60))}:${twoDigits(minute % 60)}:00`
 
 describeWithChdb("span-metrics calls hourly rate", () => {
 	let dir = ""

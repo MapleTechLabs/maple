@@ -1,6 +1,5 @@
 // Span event markers on the trace timeline: where along its bar each event sits.
 
-import { abs } from "@maple/math"
 import { formatDuration } from "./format"
 import { Number as Num, Array as Arr } from "effect"
 
@@ -44,7 +43,7 @@ export function spanEventMarkers(
 				Num.ReducerMax.combine(0, event.offsetMs),
 			),
 		),
-		offsetLabel: `${event.offsetMs < 0 ? "-" : "+"}${formatDuration(abs(event.offsetMs))}`,
+		offsetLabel: `${event.offsetMs < 0 ? "-" : "+"}${formatDuration(Math.abs(event.offsetMs))}`,
 		isException: event.name === "exception",
 	}))
 }

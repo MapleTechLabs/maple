@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { formatWarehouseDateTime } from "@maple/query-client/datetime"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import type { ContributionLevel } from "@maple/views/kit/contribution-calendar.helpers"
@@ -41,7 +40,7 @@ const dayStartMs = (day: string): number => {
 
 /** The calendar's UTC days, oldest first, ending today. */
 export const calendarDays = (nowMs: number, count: number = CALENDAR_DAYS): ReadonlyArray<string> => {
-	const today = Num.multiply(floor(Num.divideUnsafe(nowMs, DAY_MS)), DAY_MS)
+	const today = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, DAY_MS)), DAY_MS)
 	return Arr.makeBy(count, (index) =>
 		isoDay(Num.subtract(today, Num.multiply(Num.subtract(Num.decrement(count), index), DAY_MS))),
 	)
@@ -72,7 +71,8 @@ export const levelsOf = (totals: ReadonlyArray<number>): ((total: number) => Con
 		Arr.filter(totals, (total) => total > 0),
 		Order.Number,
 	)
-	const at = (quantile: number) => active[floor(Num.multiply(Num.decrement(active.length), quantile))] ?? 0
+	const at = (quantile: number) =>
+		active[Math.floor(Num.multiply(Num.decrement(active.length), quantile))] ?? 0
 	const [q1, q2, q3] = [at(0.25), at(0.5), at(0.75)]
 	return (total) => (total <= 0 ? 0 : total <= q1 ? 1 : total <= q2 ? 2 : total <= q3 ? 3 : 4)
 }

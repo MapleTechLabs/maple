@@ -14,7 +14,6 @@
  * TINYBIRD_TOKEN; the `.env.local` pair points at the local container). With `--ingest` the OTLP
  * goes through an ingest gateway, which stamps the key's org: the way to seed a PR preview.
  */
-import { floor } from "@maple/math"
 import { parseArgs } from "node:util"
 import {
 	type OtlpKeyValue,
@@ -64,7 +63,7 @@ const random = () => {
 const between = (low: number, high: number) => Num.sum(low, Num.multiply(random(), Num.subtract(high, low)))
 const sha = () =>
 	Arr.join(
-		Array.from({ length: 40 }, () => floor(Num.multiply(random(), 16)).toString(16)),
+		Array.from({ length: 40 }, () => Math.floor(Num.multiply(random(), 16)).toString(16)),
 		"",
 	)
 
@@ -131,7 +130,7 @@ for (let i = 0; i < runCount; i = Num.increment(i)) {
 		),
 		between(0, Num.multiply(20, MIN)),
 	)
-	const pr = Num.sum(1400, floor(Num.divideUnsafe(i, 4)))
+	const pr = Num.sum(1400, Math.floor(Num.divideUnsafe(i, 4)))
 	const branch = Num.remainder(i, 5) === 0 ? "main" : `feat/change-${pr}`
 	const headSha = sha()
 	// The last few CI runs break the same test: the red streak the tab should name.

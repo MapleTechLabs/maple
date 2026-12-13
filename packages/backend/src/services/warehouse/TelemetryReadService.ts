@@ -4,7 +4,6 @@
 // and shape the wire model; this owns the queries, their profiles and contexts.
 // Aggregations that go through the query engine stay on `QueryEngineService`.
 
-import { floor } from "@maple/math"
 import { Number as Num, Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import {
 	ServiceHealthBaselineRequest,
@@ -143,7 +142,7 @@ const make = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			// Hour-floored, like the dashboard's, so a drifting client window keeps one cache entry.
-			const endMs = Num.multiply(floor(Num.divideUnsafe(windowStartMs, HOUR_MS)), HOUR_MS)
+			const endMs = Num.multiply(Math.floor(Num.divideUnsafe(windowStartMs, HOUR_MS)), HOUR_MS)
 			const request = yield* Schema.decodeEffect(ServiceHealthBaselineRequest)({
 				startTime: formatWarehouseDateTime(Num.subtract(endMs, BASELINE_WINDOW_MS)),
 				endTime: formatWarehouseDateTime(endMs),

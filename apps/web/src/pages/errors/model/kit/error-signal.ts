@@ -9,7 +9,6 @@
 // and owner, and the investigation lived on a third route.
 //
 // An `ErrorSignal` is those three joined on the fingerprint hash.
-import { ceil, floor } from "@maple/math"
 import type {
 	ErrorIssueDocument,
 	ErrorIssueId,
@@ -242,14 +241,16 @@ export function densifySpark(
 	window: { readonly startMs: number; readonly endMs: number; readonly bucketMs: number },
 ): ReadonlyArray<number> {
 	if (window.bucketMs <= 0) return []
-	const bucketCount = ceil(Num.divideUnsafe(Num.subtract(window.endMs, window.startMs), window.bucketMs))
+	const bucketCount = Math.ceil(
+		Num.divideUnsafe(Num.subtract(window.endMs, window.startMs), window.bucketMs),
+	)
 	if (bucketCount <= 0 || !Number.isFinite(bucketCount)) return []
 
 	const dense = Array.from({ length: bucketCount }, () => 0)
 	for (const point of points) {
 		const ms = Date.parse(point.bucket)
 		if (!Number.isFinite(ms)) continue
-		const index = floor(Num.divideUnsafe(Num.subtract(ms, window.startMs), window.bucketMs))
+		const index = Math.floor(Num.divideUnsafe(Num.subtract(ms, window.startMs), window.bucketMs))
 		if (index < 0 || index >= bucketCount) continue
 		dense[index] = Num.sum(dense[index] ?? 0, point.count)
 	}

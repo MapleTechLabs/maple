@@ -3,7 +3,6 @@
 // DSL-based query definitions for metrics timeseries, breakdown, and
 // a raw-SQL builder for counter rate/increase (which requires CTEs).
 
-import { floor as mathFloor } from "@maple/math"
 import type { DateTime } from "effect"
 import { finiteOrZero } from "./format"
 import {
@@ -1046,12 +1045,14 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 		}))
 		.groupBy("traceId", "spanId", "timestamp", "value")
 	const positiveInt = (value: number | undefined, fallback: number): number =>
-		value !== undefined && Number.isFinite(value) ? Num.ReducerMax.combine(1, mathFloor(value)) : fallback
+		value !== undefined && Number.isFinite(value)
+			? Num.ReducerMax.combine(1, Math.floor(value))
+			: fallback
 	const sampleBucketSeconds =
 		opts.sampleBucketSeconds !== undefined &&
 		Number.isFinite(opts.sampleBucketSeconds) &&
 		opts.sampleBucketSeconds >= 1
-			? mathFloor(opts.sampleBucketSeconds)
+			? Math.floor(opts.sampleBucketSeconds)
 			: undefined
 	const partitionExpr =
 		sampleBucketSeconds === undefined

@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Option, Schedule } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 
@@ -20,7 +19,7 @@ export const parseRetryAfterSeconds = (header: string | undefined, nowMs: number
 		const dateMs = header === undefined ? Number.NaN : timestampMs(header)
 		return Number.isFinite(dateMs)
 			? Option.some(
-					Num.ReducerMax.combine(0, ceil(Num.divideUnsafe(Num.subtract(dateMs, nowMs), 1000))),
+					Num.ReducerMax.combine(0, Math.ceil(Num.divideUnsafe(Num.subtract(dateMs, nowMs), 1000))),
 				)
 			: Option.none()
 	})

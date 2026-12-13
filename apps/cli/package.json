@@ -20,7 +20,6 @@
 		"@maple/domain": "workspace:*",
 		"@maple/eventing-core": "workspace:*",
 		"@maple/local-server": "workspace:*",
-		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/promql": "workspace:*",
 		"@maple/query-engine": "workspace:*",

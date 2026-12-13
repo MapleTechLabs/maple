@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, DateTime, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
 import { HttpApiMiddleware } from "effect/http-api"
 import { HttpEffect, HttpServerResponse } from "effect/http"
@@ -73,7 +72,7 @@ const retryAfterHeader = (failure: unknown): string | undefined => {
 	const error = (failure as { readonly error: unknown }).error
 	if (typeof error !== "object" || error === null) return undefined
 	if ("retry_after_seconds" in error && typeof error.retry_after_seconds === "number") {
-		return String(Num.ReducerMax.combine(1, ceil(error.retry_after_seconds)))
+		return String(Num.ReducerMax.combine(1, Math.ceil(error.retry_after_seconds)))
 	}
 	if ("retry_at" in error && typeof error.retry_at === "string") {
 		const retryAt = DateTime.make(error.retry_at)

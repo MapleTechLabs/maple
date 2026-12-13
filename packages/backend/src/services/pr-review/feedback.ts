@@ -6,7 +6,6 @@
  *
  * Pure, so the rules are tested without a model or a database; `PrReviewService` does the I/O.
  */
-import { sqrt } from "@maple/math"
 import type { PrReviewFinding, PrReviewFindingStatus } from "@maple/domain/http"
 import { Number as Num, Array as Arr } from "effect"
 
@@ -68,7 +67,7 @@ export const cosineSimilarity = (a: ReadonlyArray<number>, b: ReadonlyArray<numb
 		normA = Num.sum(normA, Num.multiply(x, x))
 		normB = Num.sum(normB, Num.multiply(y, y))
 	}
-	return normA === 0 || normB === 0 ? 0 : Num.divideUnsafe(dot, sqrt(Num.multiply(normA, normB)))
+	return normA === 0 || normB === 0 ? 0 : Num.divideUnsafe(dot, Math.sqrt(Num.multiply(normA, normB)))
 }
 
 /** How many labelled examples on each side read like one finding. */

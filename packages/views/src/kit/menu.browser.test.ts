@@ -1,5 +1,4 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { abs } from "@maple/math"
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
@@ -200,7 +199,9 @@ describe("context menu in a browser", () => {
 					expect(byId("cx-portal")?.matches(":popover-open")).toBe(true)
 					const isAtPointer = () => {
 						const box = byId("cx-popup")?.getBoundingClientRect()
-						return box !== undefined && abs(box.left - 60) <= 8 && abs(box.top - 50) <= 8
+						return (
+							box !== undefined && Math.abs(box.left - 60) <= 8 && Math.abs(box.top - 50) <= 8
+						)
 					}
 					yield* waitFor(isAtPointer, "placement at the pointer")
 					press("ArrowDown")

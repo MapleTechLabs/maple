@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { ServiceIdentity } from "@maple/domain/service-identity"
 import type { EdgeBase as Edge, NodeBase as Node } from "@xyflow/system"
 import { HYPERDRIVE_DB_NAMESPACE } from "@maple/domain/tinybird/db-query-shape-sql"
@@ -825,7 +824,7 @@ function computeLayers(
 				barycenters.set(id, i)
 			} else {
 				positions.sort((a, b) => Num.subtract(a, b))
-				const mid = floor(Num.divideUnsafe(positions.length, 2))
+				const mid = Math.floor(Num.divideUnsafe(positions.length, 2))
 				const upper = positions[mid] ?? 0
 				const median =
 					Num.remainder(positions.length, 2) === 1
@@ -934,7 +933,7 @@ function priorCentroidY(ids: string[], previous: PreviousPositions): number | un
 	}
 	if (ys.length === 0) return undefined
 	ys.sort((a, b) => Num.subtract(a, b))
-	return ys[floor(Num.divideUnsafe(ys.length, 2))]
+	return ys[Math.floor(Num.divideUnsafe(ys.length, 2))]
 }
 
 export function computeFlatPositions(

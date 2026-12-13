@@ -15,7 +15,6 @@
  * IDENTIFY/RESUME handshake, the jittered first heartbeat, the zombie-connection
  * rule, `resume_gateway_url`, and the close-code table.
  */
-import { floor } from "@maple/math"
 import { Number as Num, Option, Schema, String as Str } from "effect"
 import type { ConnectorConfig, SocketDirective, SocketIngressDefinition, SocketStep } from "../../ingress.ts"
 import { BOT_TOKEN_CONFIG } from "./api.ts"
@@ -159,7 +158,7 @@ const onHello = (
 	return {
 		state: { ...next, heartbeatIntervalMs: interval, awaitingAck: false },
 		send: [resuming ? resumeFrame(state, config) : identifyFrame(config)],
-		heartbeatAt: Num.sum(now, floor(Num.divideUnsafe(interval, 2))),
+		heartbeatAt: Num.sum(now, Math.floor(Num.divideUnsafe(interval, 2))),
 	}
 }
 

@@ -7,7 +7,6 @@
  * that, scraped every 15 s for `--hours`, plus an unrelated metric of the same size
  * the scan must skip. Times each query's SQL (per selector) and evaluation.
  */
-import { floor } from "@maple/math"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -49,7 +48,7 @@ const HOURS = arg("hours", 24)
 const ORG = "org_bench"
 const HOUR_MS = 3_600_000
 const END = Num.subtract(
-	Num.multiply(floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, HOUR_MS)), HOUR_MS),
+	Num.multiply(Math.floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, HOUR_MS)), HOUR_MS),
 	HOUR_MS,
 )
 const START = Num.subtract(END, Num.multiply(HOURS, HOUR_MS))
@@ -84,12 +83,12 @@ const load = () => {
 			(number % ${POINTS}) * 12, toFloat64(number % ${POINTS}) * 3.5,
 			arrayMap(i -> toUInt64(number % ${POINTS}), range(12)),
 			[0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5], 2
-		FROM numbers(${Num.multiply(Num.ReducerMax.combine(1, floor(Num.divideUnsafe(SERIES, 5))), POINTS)})`)
+		FROM numbers(${Num.multiply(Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(SERIES, 5))), POINTS)})`)
 }
 
 const [, loadMs] = time(load)
 console.log(
-	`loaded ${Num.sum(Num.multiply(Num.multiply(SERIES, POINTS), 2), Num.multiply(floor(Num.divideUnsafe(SERIES, 5)), POINTS)).toLocaleString()} rows in ${Num.divideUnsafe(loadMs, 1000).toFixed(1)}s`,
+	`loaded ${Num.sum(Num.multiply(Num.multiply(SERIES, POINTS), 2), Num.multiply(Math.floor(Num.divideUnsafe(SERIES, 5)), POINTS)).toLocaleString()} rows in ${Num.divideUnsafe(loadMs, 1000).toFixed(1)}s`,
 )
 
 const catalogRows = decodeJsonEachRow(promqlCatalogRowSchema)(

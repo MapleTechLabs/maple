@@ -1,10 +1,9 @@
-import { PI, cos, hypot, sin } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { type Cell, cellToPoint, disc, HEX_SIZE, type Point } from "./hex"
 import { bordersOf, laneBetween } from "./lanes"
 
-const span = (a: Point, b: Point): number => hypot(a[0] - b[0], a[1] - b[1])
+const span = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1])
 
 describe("railway lanes", () => {
 	const origin: Cell = { q: 0, r: 0 }
@@ -41,8 +40,8 @@ describe("railway lanes", () => {
 			Arr.flatMap(ring, (cell) =>
 				Arr.map(Arr.range(0, 5), (index) => {
 					const [x, z] = cellToPoint(cell)
-					const angle = (PI / 180) * (60 * index - 30)
-					return `${Num.round((x + HEX_SIZE * cos(angle)) * 100, 0)},${Num.round((z + HEX_SIZE * sin(angle)) * 100, 0)}`
+					const angle = (Math.PI / 180) * (60 * index - 30)
+					return `${Num.round((x + HEX_SIZE * Math.cos(angle)) * 100, 0)},${Num.round((z + HEX_SIZE * Math.sin(angle)) * 100, 0)}`
 				}),
 			),
 		)

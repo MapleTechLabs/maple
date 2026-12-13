@@ -1,4 +1,3 @@
-import { abs, floor } from "@maple/math"
 import { Number as Num, DateTime, Array as Arr, Option, String as Str } from "effect"
 import { codeUnitAt } from "@maple/strings"
 
@@ -15,7 +14,7 @@ function hashString(str: string): number {
 	for (let i = 0; i < str.length; i = Num.increment(i)) {
 		hash = Num.sum(codeUnitAt(str, i), Num.subtract(hash << 5, hash))
 	}
-	return abs(hash)
+	return Math.abs(hash)
 }
 
 /**
@@ -92,7 +91,7 @@ export function getIdentitySlot(name: string): number {
 	const hash = hashString(name)
 	const hueIndex = Num.remainder(hash, SERVICE_HUES.length)
 	const tierIndex = Num.remainder(
-		floor(Num.divideUnsafe(hash, SERVICE_HUES.length)),
+		Math.floor(Num.divideUnsafe(hash, SERVICE_HUES.length)),
 		SERVICE_COLOR_TIERS.length,
 	)
 	return Num.sum(Num.multiply(tierIndex, SERVICE_HUES.length), hueIndex)
@@ -101,10 +100,10 @@ export function getIdentitySlot(name: string): number {
 /** The color occupying a given identity slot. Wraps, so any integer is valid. */
 export function getIdentityColorBySlot(slot: number): string {
 	const index = Num.remainder(
-		Num.sum(Num.remainder(floor(slot), IDENTITY_SLOT_COUNT), IDENTITY_SLOT_COUNT),
+		Num.sum(Num.remainder(Math.floor(slot), IDENTITY_SLOT_COUNT), IDENTITY_SLOT_COUNT),
 		IDENTITY_SLOT_COUNT,
 	)
-	const tier = cyclic(SERVICE_COLOR_TIERS, floor(Num.divideUnsafe(index, SERVICE_HUES.length)))
+	const tier = cyclic(SERVICE_COLOR_TIERS, Math.floor(Num.divideUnsafe(index, SERVICE_HUES.length)))
 	const hue = cyclic(SERVICE_HUES, index)
 	return `oklch(${tierLightness(tier.l, hue).toFixed(2)} ${tier.c} ${hue})`
 }

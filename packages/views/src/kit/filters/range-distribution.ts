@@ -1,4 +1,3 @@
-import { log2 } from "@maple/math"
 import { formatValue, type RangeUnit } from "./range-format"
 import { Number as Num, Array as Arr, Option } from "effect"
 
@@ -27,7 +26,8 @@ export const toLogBuckets = (
 	const counts = new Map(
 		Arr.map(
 			Arr.filter(raw, (item) => Number.isFinite(item.floor) && item.floor > 0),
-			(item) => [Num.round(Num.multiply(log2(item.floor), stepsPerOctave), 0), item.count] as const,
+			(item) =>
+				[Num.round(Num.multiply(Math.log2(item.floor), stepsPerOctave), 0), item.count] as const,
 		),
 	)
 	if (counts.size === 0) return []

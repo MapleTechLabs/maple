@@ -12,7 +12,6 @@
  * window is read again only when nothing of it was ingested; the exceptions are an ingest failure
  * and the hard timeout, which repeat what a poll had already flushed.
  */
-import { floor } from "@maple/math"
 import { GCP_METRIC_GROUPS, type GcpMetric, type GcpMetricGroup } from "@maple/domain/gcp-metrics"
 import { IntegrationsPersistenceError, UserId } from "@maple/domain/http"
 import type { OrgId } from "@maple/primitives"
@@ -747,7 +746,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 						// A different read goes first each tick, so a scope that always runs out of budget
 						// does not lose the same ones every time.
 						const first = Num.remainder(
-							floor(Num.divideUnsafe(window.endMs, TICK_MS)),
+							Math.floor(Num.divideUnsafe(window.endMs, TICK_MS)),
 							READS.length,
 						)
 						const reads = yield* Stream.fromIterable([

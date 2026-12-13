@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import {
 	AlertForbiddenError,
 	AlertPersistenceError,
@@ -1196,11 +1195,11 @@ export class OnCallSchedulesService extends Context.Service<
 			const nowMs = yield* runtime.now
 			// Whole UTC days, so the window's own ends move once a day and not on every fetch.
 			const fromMs = Num.multiply(
-				floor(Num.divideUnsafe(Num.subtract(nowMs, ONCALL_CALENDAR_PAST_MS), DAY_MS)),
+				Math.floor(Num.divideUnsafe(Num.subtract(nowMs, ONCALL_CALENDAR_PAST_MS), DAY_MS)),
 				DAY_MS,
 			)
 			const toMs = Num.multiply(
-				ceil(Num.divideUnsafe(Num.sum(nowMs, ONCALL_CALENDAR_AHEAD_MS), DAY_MS)),
+				Math.ceil(Num.divideUnsafe(Num.sum(nowMs, ONCALL_CALENDAR_AHEAD_MS), DAY_MS)),
 				DAY_MS,
 			)
 			// Every override that could decide who holds a moment of an override the window shows.

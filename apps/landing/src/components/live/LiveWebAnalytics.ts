@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { PI, floor, sin } from "@maple/math"
 import { Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { ChartSpec } from "@maple/views/charts/chart-spec"
@@ -36,10 +35,10 @@ const ONLINE = { atStart: 34, least: 26, most: 47 }
 
 /** How busy bucket `index` is, 0 to 1: a day's rise and fall, quieter at the weekend. */
 const busy = (index: number): number => {
-	const day = floor(Num.divideUnsafe(index, 12))
+	const day = Math.floor(Num.divideUnsafe(index, 12))
 	const hour = Num.divideUnsafe(Num.remainder(index, 12), 12)
 	return Num.multiply(
-		Num.sum(0.2, Num.multiply(0.8, Num.ReducerMax.combine(0, sin(Num.multiply(hour, PI))))),
+		Num.sum(0.2, Num.multiply(0.8, Num.ReducerMax.combine(0, Math.sin(Num.multiply(hour, Math.PI))))),
 		Num.remainder(day, 7) >= 5 ? 0.6 : 1,
 	)
 }
@@ -53,7 +52,7 @@ const pageViewsAt = (index: number): number =>
 const NEWEST_AT_START = { visitors: 96, pageViews: 340 }
 
 /** Pages visit `index` reads, two to five. */
-const pagesOf = (index: number): number => Num.sum(2, floor(Num.multiply(noise(Num.sum(index, 900)), 4)))
+const pagesOf = (index: number): number => Num.sum(2, Math.floor(Num.multiply(noise(Num.sum(index, 900)), 4)))
 
 /** Whether visit `index` is someone arriving, someone leaving, or neither, for the online count. */
 const onlineChangeOf = (index: number): number => {

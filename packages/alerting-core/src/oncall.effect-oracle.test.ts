@@ -54,7 +54,6 @@
  * `rangeLimitMs`, which no caller passes it; the 5,000-shift cap is reached only by a one-hour
  * rotation over 220 days. `absentParticipants` is not owned here.
  */
-import { floor } from "@maple/math"
 import { Number as Num, Arbitrary, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
 import { OnCallOverride, OnCallScheduleConfig } from "@maple/domain/http/oncall-schedules"
@@ -632,7 +631,7 @@ Oracle.test(
 				history: "handoff in a DST gap",
 				corrupt: corruptRender("final", (shifts) =>
 					Arr.flatMap(shifts, (s, i) => {
-						const middle = floor((s.startMs + s.endMs) / 2)
+						const middle = Math.floor((s.startMs + s.endMs) / 2)
 						return i === 0
 							? [
 									{ ...s, endMs: middle },

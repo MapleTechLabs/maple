@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
 import {
@@ -54,7 +53,7 @@ const trendBucketSeconds = (startMs: number, endMs: number): number => {
 	)
 	return Num.ReducerMin.combine(
 		windowSeconds,
-		Num.ReducerMax.combine(60, ceil(Num.divideUnsafe(windowSeconds, Num.decrement(TREND_BUCKETS)))),
+		Num.ReducerMax.combine(60, Math.ceil(Num.divideUnsafe(windowSeconds, Num.decrement(TREND_BUCKETS)))),
 	)
 }
 

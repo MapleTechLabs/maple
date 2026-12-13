@@ -18,7 +18,6 @@
  * Rollup tables can't be split below their bucket, so their range widens to whole
  * minutes/hours: other spans in the edge buckets lose their aggregates too.
  */
-import { floor as mathFloor } from "@maple/math"
 import { setTimeout as sleep } from "node:timers/promises"
 import { Number as Num, DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import * as Materializations from "../packages/domain/src/tinybird/materializations"
@@ -174,7 +173,7 @@ const floorTo = (date: Date, grain: Grain) =>
 		: DateTime.toDateUtc(
 				DateTime.makeUnsafe(
 					Num.multiply(
-						mathFloor(Num.divideUnsafe(date.getTime(), GRAIN_MS[grain])),
+						Math.floor(Num.divideUnsafe(date.getTime(), GRAIN_MS[grain])),
 						GRAIN_MS[grain],
 					),
 				),

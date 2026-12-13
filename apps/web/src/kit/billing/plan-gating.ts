@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import {
 	type AiCardGate,
 	aiCardGateOf,
@@ -196,7 +195,7 @@ export function getTrialStatus(customer: Customer | null | undefined): TrialStat
 		const msRemaining = Num.subtract(trialEndsAt.getTime(), DateTime.nowUnsafe().epochMilliseconds)
 		daysRemaining =
 			msRemaining > 0
-				? ceil(
+				? Math.ceil(
 						Num.divideUnsafe(
 							msRemaining,
 							Num.multiply(Num.multiply(Num.multiply(1000, 60), 60), 24),
@@ -219,7 +218,7 @@ const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** Days the trial has left, ending the day it ends on: 1 on its last day, 0 once over. */
 const daysLeft = (endsAt: number, nowMs: number): number =>
-	endsAt > nowMs ? ceil(Num.divideUnsafe(Num.subtract(endsAt, nowMs), DAY_MS)) : 0
+	endsAt > nowMs ? Math.ceil(Num.divideUnsafe(Num.subtract(endsAt, nowMs), DAY_MS)) : 0
 
 export interface NoCardTrial {
 	endsAt: number

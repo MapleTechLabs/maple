@@ -1,7 +1,6 @@
 // `maple promql` in table mode: one row per series with its last value, min/avg/max and a
 // sparkline of the listed points. JSON mode prints `query_promql`'s output unchanged.
 
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 import type { PromqlSampleValue } from "@maple/domain/mcp-outputs"
 import type { PromqlOutput } from "../core/promql"
@@ -44,8 +43,8 @@ export const sparkline = (values: ReadonlyArray<Sample>, width = SPARK_WIDTH): s
 	const buckets = Arr.makeBy(columns, (i) => {
 		const slice = Arr.filter(
 			values.slice(
-				floor(Num.divideUnsafe(Num.multiply(i, values.length), columns)),
-				floor(Num.divideUnsafe(Num.multiply(Num.increment(i), values.length), columns)),
+				Math.floor(Num.divideUnsafe(Num.multiply(i, values.length), columns)),
+				Math.floor(Num.divideUnsafe(Num.multiply(Num.increment(i), values.length), columns)),
 			),
 			finite,
 		)

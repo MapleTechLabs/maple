@@ -1,4 +1,3 @@
-import { PI } from "@maple/math"
 import { Result } from "effect"
 import { describe, expect, it } from "vitest"
 import type { VectorMatching } from "../ast"
@@ -30,7 +29,7 @@ describe("scalarBinary", () => {
 		expect(scalarBinary("/", 0, 0, false)).toBeNaN()
 		expect(scalarBinary("^", 1, Number.NaN, false)).toBe(1) // math.Pow(1, y) = 1
 		expect(scalarBinary("^", -1, Infinity, false)).toBe(1)
-		expect(scalarBinary("atan2", 1, 1, false)).toBeCloseTo(PI / 4)
+		expect(scalarBinary("atan2", 1, 1, false)).toBeCloseTo(Math.PI / 4)
 	})
 
 	it("comparisons between scalars return 0 or 1", () => {

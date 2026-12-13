@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import { advance, DELIVERIES, dispatch, distance, FLIGHT_SECONDS, takeOff, type Hit } from "./flight"
 import { init, Message, update } from "../scene3d"
@@ -15,7 +14,7 @@ describe("Maple Air", () => {
 			let hit: Hit | null = null
 			for (let leg = 0; leg < DELIVERIES; leg++) {
 				dispatch(f, [stop], size, 0)
-				expect(f.route).toHaveLength(3 + floor(leg / 2))
+				expect(f.route).toHaveLength(3 + Math.floor(leg / 2))
 				expect(f.route.at(-1)).toEqual(stop)
 				for (const point of f.route) {
 					expect(distance(point, f.plane)).toBeGreaterThan(30)

@@ -3,7 +3,6 @@
 // in `service_endpoint_details_hourly`, its backfill must rebuild what the view wrote, and the
 // service API tab's queries must read them back: Server spans only, raw edge and rollup alike.
 
-import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { isBackfill, migrations, renderStatementFull } from "@maple/domain/clickhouse"
 import * as CH from "@maple/query-engine/ch"
@@ -22,10 +21,10 @@ const ORG_ID = OrgId.make("org_service_api_e2e")
 const MINUTE = 60_000
 const HOUR = 3_600_000
 // Anchored to now: `traces` carries a 30-day TTL enforced at insert.
-const T0 = floor((DateTime.nowUnsafe().epochMilliseconds - 3 * HOUR) / MINUTE) * MINUTE
+const T0 = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * HOUR) / MINUTE) * MINUTE
 const WINDOW_START = T0 + 30_000
 // Two whole hours after the window's first hour: read from the hourly tier.
-const INTERIOR = floor(T0 / HOUR) * HOUR + 2 * HOUR + 10 * MINUTE
+const INTERIOR = Math.floor(T0 / HOUR) * HOUR + 2 * HOUR + 10 * MINUTE
 const chDateTime = (epochMs: number): string =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 const chDateTime64 = (epochMs: number): string =>
@@ -368,7 +367,7 @@ describe.skipIf(!clickhouseE2eEnabled)("service API tab: migration 0048 rollups 
 				params,
 			),
 		)
-		const interiorBucket = chDateTime(floor(INTERIOR / HOUR) * HOUR)
+		const interiorBucket = chDateTime(Math.floor(INTERIOR / HOUR) * HOUR)
 		const at = (rows: ReadonlyArray<Record<string, unknown>>) =>
 			pick(Option.getOrUndefined(Arr.findFirst(rows, (row) => row.bucket === interiorBucket)), keys)
 		assert.deepStrictEqual(at(merged), {

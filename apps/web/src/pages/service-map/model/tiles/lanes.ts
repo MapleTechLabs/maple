@@ -1,4 +1,3 @@
-import { hypot } from "@maple/math"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 import { type Cell, cellToPoint, corners, disc, hexDistance, type Point } from "./hex"
 
@@ -39,7 +38,8 @@ export const bordersOf = (cells: ReadonlyArray<Cell>): Borders => {
 	return { points, next }
 }
 
-const distance = (a: Point, b: Point): number => hypot(Num.subtract(a[0], b[0]), Num.subtract(a[1], b[1]))
+const distance = (a: Point, b: Point): number =>
+	Math.hypot(Num.subtract(a[0], b[0]), Num.subtract(a[1], b[1]))
 
 /** The corners at each end that other lines of the same two tiles already end at. */
 export interface Taken {

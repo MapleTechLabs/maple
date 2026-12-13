@@ -27,7 +27,6 @@
 		"@maple/db": "workspace:*",
 		"@maple/domain": "workspace:*",
 		"@maple/infra": "workspace:*",
-		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/promql": "workspace:*",
 		"@maple/query-engine": "workspace:*",

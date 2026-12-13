@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Schema } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
@@ -163,7 +162,7 @@ export const computePosition = (input: PositionInput): PopupPosition => {
 		? mainEdgeSpace(side)
 		: Num.subtract(input.viewport.height, Num.multiply(2, PADDING))
 	const crossOrigin =
-		align !== "center" && abs(shift) <= 1
+		align !== "center" && Math.abs(shift) <= 1
 			? align === "start"
 				? "0%"
 				: "100%"

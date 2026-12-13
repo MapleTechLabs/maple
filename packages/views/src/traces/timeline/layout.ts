@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { clampViewport, viewportBounds } from "../clamp-viewport"
 import { isStatusCodePreset, resolveColorValue, type ColorByField } from "../color-by"
 import {
@@ -161,7 +160,7 @@ const NICE_INTERVALS = [
 const niceIntervalAtLeast = (raw: number): number =>
 	Option.getOrElse(
 		Arr.findFirst(NICE_INTERVALS, (nice) => nice >= raw),
-		() => Num.ReducerMax.combine(60_000, Num.multiply(ceil(Num.divideUnsafe(raw, 60_000)), 60_000)),
+		() => Num.ReducerMax.combine(60_000, Num.multiply(Math.ceil(Num.divideUnsafe(raw, 60_000)), 60_000)),
 	)
 
 /** `computeTimeAxisTicks`: offsets from the trace start, budgeted against the column width. */
@@ -172,11 +171,11 @@ export const computeTimeAxisTicks = (
 ): { ticks: ReadonlyArray<number>; intervalMs: number } => {
 	const visible = Num.subtract(viewport.endMs, viewport.startMs)
 	if (!(visible > 0) || !(columnWidthPx > 0)) return { ticks: [], intervalMs: 1 }
-	const maxTicks = Num.ReducerMax.combine(1, floor(Num.divideUnsafe(columnWidthPx, MIN_TICK_PX)))
+	const maxTicks = Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(columnWidthPx, MIN_TICK_PX)))
 	const intervalMs = niceIntervalAtLeast(Num.divideUnsafe(visible, maxTicks))
 	const from = Num.subtract(viewport.startMs, traceStartMs)
 	const to = Num.subtract(viewport.endMs, traceStartMs)
-	const first = Num.multiply(ceil(Num.divideUnsafe(from, intervalMs)), intervalMs)
+	const first = Num.multiply(Math.ceil(Num.divideUnsafe(from, intervalMs)), intervalMs)
 	// Accumulates (`t += intervalMs`) rather than multiplying, so float drift stays stable.
 	const ticks = Arr.reduce<unknown, { list: Array<number>; t: number; done: boolean }>(
 		Array.from({ length: 512 }),
@@ -228,7 +227,7 @@ export const virtualRange = (count: number, scrollTop: number, height: number): 
 			? 0
 			: Num.ReducerMin.combine(
 					last,
-					Num.ReducerMax.combine(0, floor(Num.divideUnsafe(scrollTop, ROW_PITCH))),
+					Num.ReducerMax.combine(0, Math.floor(Num.divideUnsafe(scrollTop, ROW_PITCH))),
 				)
 	const limit = Num.sum(scrollTop, height)
 	const endIndex =
@@ -238,7 +237,7 @@ export const virtualRange = (count: number, scrollTop: number, height: number): 
 					last,
 					Num.ReducerMax.combine(
 						startIndex,
-						Num.decrement(ceil(Num.divideUnsafe(limit, ROW_PITCH))),
+						Num.decrement(Math.ceil(Num.divideUnsafe(limit, ROW_PITCH))),
 					),
 				)
 	const from = Num.ReducerMax.combine(Num.subtract(startIndex, OVERSCAN), 0)

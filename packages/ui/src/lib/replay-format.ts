@@ -1,7 +1,6 @@
 // Shared presentation helpers for the session-replay surfaces (list, detail, player, timeline),
 // used by both the web app and the local-mode UI so the two can't drift.
 
-import { floor } from "@maple/math"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
 import { Number as Num, String as Str } from "effect"
 
@@ -72,9 +71,9 @@ export { formatSessionDuration } from "@maple/domain/format"
  */
 export function formatClock(ms: number): string {
 	if (!Number.isFinite(ms) || ms < 0) ms = 0
-	const totalSeconds = floor(Num.divideUnsafe(ms, 1000))
-	const hours = floor(Num.divideUnsafe(totalSeconds, 3600))
-	const minutes = Num.remainder(floor(Num.divideUnsafe(totalSeconds, 60)), 60)
+	const totalSeconds = Math.floor(Num.divideUnsafe(ms, 1000))
+	const hours = Math.floor(Num.divideUnsafe(totalSeconds, 3600))
+	const minutes = Num.remainder(Math.floor(Num.divideUnsafe(totalSeconds, 60)), 60)
 	const seconds = Str.padStart(2, "0")(Num.remainder(totalSeconds, 60).toString())
 	if (hours === 0) return `${minutes}:${seconds}`
 	return `${hours}:${Str.padStart(2, "0")(minutes.toString())}:${seconds}`

@@ -25,7 +25,6 @@
 //     states. The skewed-namespace seed exists so a weighted mean and a real p95
 //     cannot coincide.
 
-import { abs, floor as mathFloor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { SLO_LATENCY_THRESHOLDS_MS, type SloLatencyThresholdMs } from "@maple/primitives"
 import { SLO_LATENCY_COVERAGE_COLUMN, sloLatencyColumnName } from "@maple/domain/tinybird/datasources"
@@ -61,7 +60,7 @@ const chDateTime = (epochMs: number): string =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 /** Midnight, three days back — comfortably inside the TTL horizon on both ends. */
-const BASE_MS = mathFloor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 
 // The window deliberately straddles BOTH seams at once: it starts at :30:30 and
 // ends at :15:30 several hours later, so the raw edge, the minute tier and the
@@ -415,7 +414,7 @@ describe.skipIf(!clickhouseE2eEnabled)("service overview raw-vs-rollup parity", 
 						for (const field of used) {
 							const expected = num(allRow[field])
 							const tolerance = /^p\d+Duration$/.test(field)
-								? Num.ReducerMax.combine(abs(expected) * 0.01, 1e-6)
+								? Num.ReducerMax.combine(Math.abs(expected) * 0.01, 1e-6)
 								: 1e-12
 							assert.closeTo(
 								num(selectedRow[field]),
@@ -577,7 +576,7 @@ describe.skipIf(!clickhouseE2eEnabled)("service overview raw-vs-rollup parity", 
 		// Both numbers are real; only one is a p95. If these ever agree the seed has
 		// stopped being skewed and this test has stopped testing anything.
 		assert.isAbove(
-			abs(mergedP95 - weightedMeanP95),
+			Math.abs(mergedP95 - weightedMeanP95),
 			1,
 			`merged p95 (${mergedP95}) and weighted mean (${weightedMeanP95}) agree — the seed is no longer skewed`,
 		)

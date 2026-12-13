@@ -1,4 +1,3 @@
-import { sin } from "@maple/math"
 import type { FactoryLink, BeltSpan } from "./factory-routing"
 import * as THREE from "three"
 import type { Scope } from "./kit"
@@ -84,7 +83,7 @@ export function factoryMotion(
 		Num.divideUnsafe(
 			Num.sum(
 				Num.sum(i, Num.divideUnsafe(Num.remainder(seed, 97), 97)),
-				Num.multiply(0.135, sin(Num.sum(Num.multiply(i, 3.79), seed))),
+				Num.multiply(0.135, Math.sin(Num.sum(Num.multiply(i, 3.79), seed))),
 			),
 			count,
 		),

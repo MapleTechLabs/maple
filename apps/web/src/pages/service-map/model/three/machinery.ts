@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { PI, cos, sin } from "@maple/math"
 import { fade } from "./appearance"
 import { group, type Scope, type Vec3 } from "./kit"
 import { millwork, shakes, type Tools } from "./millwork"
@@ -24,14 +23,20 @@ export function flywheel(scope: Scope, f: MapleFinish) {
 		drum([0.045, 0, 0], 0.223, 0.022, f.kraft, "x")
 		drum([0.064, 0, 0], 0.196, 0.024, f.ink, "x")
 		for (let i = 0; i < 6; i = Num.increment(i)) {
-			const a = Num.divideUnsafe(Num.multiply(i, PI), 3)
+			const a = Num.divideUnsafe(Num.multiply(i, Math.PI), 3)
 			box(
-				[0.075, Num.multiply(0.114, cos(a)), Num.multiply(0.114, sin(a))],
+				[0.075, Num.multiply(0.114, Math.cos(a)), Num.multiply(0.114, Math.sin(a))],
 				[0.046, 0.163, 0.048],
 				f.kraft,
 				[Num.sum(a, 0.19), 0, 0],
 			)
-			drum([0.063, Num.multiply(0.215, cos(a)), Num.multiply(0.215, sin(a))], 0.015, 0.026, f.iron, "x")
+			drum(
+				[0.063, Num.multiply(0.215, Math.cos(a)), Num.multiply(0.215, Math.sin(a))],
+				0.015,
+				0.026,
+				f.iron,
+				"x",
+			)
 		}
 		drum([0.105, 0, 0], 0.077, 0.06, f.iron, "x")
 		drum([0.145, 0, 0], 0.042, 0.035, f.tape, "x")
@@ -89,11 +94,11 @@ export function cooperage(f: MapleFinish, h: number, hoops: readonly number[]) {
 		const copper = fade(f.kraft, f.gifts[0] ?? f.timber, 0.32)
 		const seam = fade(f.face, f.timber, 0.47)
 		for (let i = -1; i <= 3; i = Num.increment(i)) {
-			const a = Num.divideUnsafe(Num.multiply(i, PI), 4)
+			const a = Num.divideUnsafe(Num.multiply(i, Math.PI), 4)
 			const radial = (u: number, y: number, d: number): Vec3 => [
-				Num.sum(Num.multiply(d, sin(a)), Num.multiply(u, cos(a))),
+				Num.sum(Num.multiply(d, Math.sin(a)), Num.multiply(u, Math.cos(a))),
 				y,
-				Num.subtract(Num.multiply(d, cos(a)), Num.multiply(u, sin(a))),
+				Num.subtract(Num.multiply(d, Math.cos(a)), Num.multiply(u, Math.sin(a))),
 			]
 			for (let j = -1; j <= 1; j = Num.increment(j)) {
 				box(radial(Num.multiply(0.16, j), Num.divideUnsafe(h, 2), 0.757), [0.012, h, 0.011], seam, [
@@ -108,9 +113,9 @@ export function cooperage(f: MapleFinish, h: number, hoops: readonly number[]) {
 			}
 			const edge = (side: number, y: number, r: number): Vec3 =>
 				radial(
-					Num.multiply(Num.multiply(side, r), sin(Num.divideUnsafe(PI, 8))),
+					Num.multiply(Num.multiply(side, r), Math.sin(Num.divideUnsafe(Math.PI, 8))),
 					y,
-					Num.multiply(r, cos(Num.divideUnsafe(PI, 8))),
+					Num.multiply(r, Math.cos(Num.divideUnsafe(Math.PI, 8))),
 				)
 			shakes(
 				sketch,
@@ -152,8 +157,8 @@ export function cooperage(f: MapleFinish, h: number, hoops: readonly number[]) {
 			const a = Num.multiply(k, 0.56)
 			box(
 				[
-					Num.sum(-0.06, Num.multiply(sin(a), 0.11)),
-					Num.sum(dial, Num.multiply(cos(a), 0.11)),
+					Num.sum(-0.06, Num.multiply(Math.sin(a), 0.11)),
+					Num.sum(dial, Num.multiply(Math.cos(a), 0.11)),
 					1.036,
 				],
 				[0.014, 0.033, 0.016],
@@ -163,7 +168,11 @@ export function cooperage(f: MapleFinish, h: number, hoops: readonly number[]) {
 		}
 		const a = Num.multiply(Num.subtract(f.activity, 0.5), 3.1)
 		box(
-			[Num.sum(-0.06, Num.multiply(sin(a), 0.04)), Num.sum(dial, Num.multiply(cos(a), 0.04)), 1.05],
+			[
+				Num.sum(-0.06, Num.multiply(Math.sin(a), 0.04)),
+				Num.sum(dial, Num.multiply(Math.cos(a), 0.04)),
+				1.05,
+			],
 			[0.019, 0.129, 0.024],
 			f.ink,
 			[0, 0, -a],
@@ -227,12 +236,12 @@ export function sawmill(scope: Scope, f: MapleFinish, height: number) {
 	})
 	const carrier = group({ position: [0, Num.subtract(height, 0.2), -0.419] }, [trolley, ropes, block])
 	drive(scope, f, (phase) => {
-		carrier.position.x = Num.subtract(-0.082, Num.multiply(0.35, cos(phase)))
+		carrier.position.x = Num.subtract(-0.082, Num.multiply(0.35, Math.cos(phase)))
 		const drop = Num.sum(
 			0.155,
 			Num.multiply(
 				Num.subtract(height, 0.99),
-				Num.sum(0.41, Num.multiply(0.29, sin(Num.multiply(phase, 2)))),
+				Num.sum(0.41, Num.multiply(0.29, Math.sin(Num.multiply(phase, 2)))),
 			),
 		)
 		ropes.scale.y = drop
@@ -286,7 +295,7 @@ export function gatehouse(scope: Scope, f: MapleFinish, posts: number) {
 	drive(scope, f, (phase) => {
 		const lift = Num.ReducerMin.combine(
 			1,
-			Num.ReducerMax.combine(0, Num.subtract(0.5, Num.multiply(1.6, cos(phase)))),
+			Num.ReducerMax.combine(0, Num.subtract(0.5, Num.multiply(1.6, Math.cos(phase)))),
 		)
 		arm.rotation.z = Num.multiply(
 			Num.multiply(Num.multiply(-1.24, lift), lift),

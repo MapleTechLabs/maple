@@ -1,4 +1,3 @@
-import { PI, abs, cos, sin } from "@maple/math"
 import { EMPTY_VALUE, formatValueByUnit } from "@maple/ui/lib/format"
 import { validateCssColor } from "@maple/ui/lib/sanitizers"
 import { Number as Num, Array as Arr, Order, String as Str, Option } from "effect"
@@ -58,10 +57,10 @@ const rampColor = (fraction: number): string => {
 }
 
 export const polar = (radius: number, degrees: number): { x: number; y: number } => {
-	const radians = Num.divideUnsafe(Num.multiply(degrees, PI), 180)
+	const radians = Num.divideUnsafe(Num.multiply(degrees, Math.PI), 180)
 	return {
-		x: Num.sum(CX, Num.multiply(radius, cos(radians))),
-		y: Num.sum(CY, Num.multiply(radius, sin(radians))),
+		x: Num.sum(CX, Num.multiply(radius, Math.cos(radians))),
+		y: Num.sum(CY, Num.multiply(radius, Math.sin(radians))),
 	}
 }
 
@@ -198,7 +197,7 @@ const scale = (min: number, max: number, span: number, options: GaugeOptions) =>
 			(placed, tick) =>
 				Arr.some(
 					[START_ANGLE, END_ANGLE, ...Arr.map(placed, (p) => p.angle)],
-					(angle) => abs(Num.subtract(angle, tick.angle)) < MIN_LABEL_GAP_DEG,
+					(angle) => Math.abs(Num.subtract(angle, tick.angle)) < MIN_LABEL_GAP_DEG,
 				)
 					? placed
 					: [...placed, tick],

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 /**
  * Drives the MCP transcript as a session being typed rather than a list fading
@@ -134,7 +133,7 @@ export function playMcp(root: HTMLElement) {
 				if (cancelled) return resolve()
 				// Catch up by elapsed time rather than one char per frame, so a
 				// dropped frame doesn't slow the line down.
-				let budget = floor(Num.divideUnsafe(Num.subtract(now, last), stepMs))
+				let budget = Math.floor(Num.divideUnsafe(Num.subtract(now, last), stepMs))
 				if (budget > 0) {
 					last = Num.sum(last, Num.multiply(budget, stepMs))
 					while (budget > 0 && part < parts.length) {

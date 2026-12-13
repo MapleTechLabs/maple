@@ -1,7 +1,6 @@
 // The profile summary on a real ClickHouse engine: windows summed once per profile, however
 // many stack rows each profile wrote.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -18,7 +17,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 const ORG = "org_profile_summary"
 const SECOND_NS = 1_000_000_000
 /** An hour ago on the minute: recent, so the table's TTL keeps it. */
-const AT_MS = floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000 - 3_600_000
+const AT_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000 - 3_600_000
 
 const seconds = (ms: number) =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))

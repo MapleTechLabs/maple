@@ -7,7 +7,6 @@
 //   - the sync's zero marker row for an emptied day showing as a key of its own,
 //   - two sources billing in different currencies adding up to one figure.
 
-import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Order, Array as Arr, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
@@ -28,7 +27,7 @@ const chDateTime = (epochMs: number): string =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 /** Midnight five days back; day 0 to 2 are the window, day -3 to -1 the period before it. */
-const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 5 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 5 * DAY_MS) / DAY_MS) * DAY_MS
 const day = (offset: number): string => chDateTime(BASE_MS + offset * DAY_MS)
 
 const FIRST_PULL = chDateTime(BASE_MS + 3 * DAY_MS)

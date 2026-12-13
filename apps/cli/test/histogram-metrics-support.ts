@@ -1,7 +1,6 @@
 // Shared pieces of the histogram metric tests: a world described by raw observations, exported
 // the way an SDK would (delta or cumulative, with restarts), and the compiled query run on chDB.
 
-import { ceil, floor, log2 } from "@maple/math"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import type { MetricsMetric, MetricType } from "@maple/domain/query-engine"
@@ -22,7 +21,8 @@ export const SECOND_MS = 1_000
 export const MINUTE_MS = 60_000
 
 /** Hour-aligned and recent: the tables drop rows past their TTL at insert time. */
-export const BASE_MS = floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 6 * 3_600_000
+export const BASE_MS =
+	Math.floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 6 * 3_600_000
 
 export interface Observation {
 	readonly atMs: number
@@ -60,7 +60,7 @@ export interface ExponentialSeries extends ExportedSeries {
 
 export const ticksOf = (series: ExportedSeries): ReadonlyArray<number> =>
 	Arr.makeBy(
-		floor((series.lastTickMs - series.firstTickMs) / series.intervalMs) + 1,
+		Math.floor((series.lastTickMs - series.firstTickMs) / series.intervalMs) + 1,
 		(i) => series.firstTickMs + i * series.intervalMs,
 	)
 
@@ -132,7 +132,7 @@ const MIN_SCALE = -10
 
 /** The bucket a magnitude falls in: bucket i covers (base^i, base^(i+1)] with base = 2^(2^-scale). */
 export const exponentialIndex = (magnitude: number, scale: number): number => {
-	const guess = ceil(log2(magnitude) * 2 ** scale) - 1
+	const guess = Math.ceil(Math.log2(magnitude) * 2 ** scale) - 1
 	// The logarithm rounds; settle on the bucket whose own edges hold the value.
 	if (2 ** (guess * 2 ** -scale) >= magnitude) return guess - 1
 	if (2 ** ((guess + 1) * 2 ** -scale) < magnitude) return guess + 1

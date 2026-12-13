@@ -15,7 +15,6 @@
 		"@maple/db": "workspace:*",
 		"@maple/domain": "workspace:*",
 		"@maple/infra": "workspace:*",
-		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/security-audit": "workspace:*",
 		"@yielded/agent": "0.1.0-beta.193",

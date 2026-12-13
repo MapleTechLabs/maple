@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { formatCost } from "@maple/agent-sessions"
 import type { SecurityAuditFinding, SecurityAuditRun, SecurityAuditTarget } from "@maple/domain/http"
 import {
@@ -163,9 +162,9 @@ export const incompleteReasonLabel = (reason: string | null): string =>
 export const formatElapsed = (ms: number): string => {
 	const seconds = Num.ReducerMax.combine(0, Num.round(Num.divideUnsafe(ms, 1000), 0))
 	if (seconds < 60) return `${seconds}s`
-	const minutes = floor(Num.divideUnsafe(seconds, 60))
+	const minutes = Math.floor(Num.divideUnsafe(seconds, 60))
 	if (minutes < 60) return `${minutes}m`
-	const hours = floor(Num.divideUnsafe(minutes, 60))
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
 	return `${hours}h ${Str.padStart(2, "0")(String(Num.remainder(minutes, 60)))}m`
 }
 

@@ -16,7 +16,6 @@
  * Every expected answer is read from these rows by the plain functions at the bottom, never
  * from the SQL under test.
  */
-import { floor, imul } from "@maple/math"
 import { pagePathMatches } from "@maple/query-model"
 import { Number as Num, DateTime, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 
@@ -98,16 +97,16 @@ const seeded = (seed: number) => {
 	const next = (): number => {
 		state = Num.sum(state, 0x6d2b79f5) >>> 0
 		let t = state
-		t = imul(t ^ (t >>> 15), t | 1)
-		t ^= Num.sum(t, imul(t ^ (t >>> 7), t | 61))
+		t = Math.imul(t ^ (t >>> 15), t | 1)
+		t ^= Num.sum(t, Math.imul(t ^ (t >>> 7), t | 61))
 		return Num.divideUnsafe((t ^ (t >>> 14)) >>> 0, 4294967296)
 	}
 	return {
 		next,
-		int: (max: number): number => floor(Num.multiply(next(), max)),
+		int: (max: number): number => Math.floor(Num.multiply(next(), max)),
 		chance: (probability: number): boolean => next() < probability,
 		pick: <T>(items: readonly [T, ...ReadonlyArray<T>]): T =>
-			items[floor(Num.multiply(next(), items.length))] ?? items[0],
+			items[Math.floor(Num.multiply(next(), items.length))] ?? items[0],
 	}
 }
 
@@ -115,7 +114,7 @@ const pad = (value: number, width: number): string => Str.padStart(width, "0")(S
 
 /** The UTC Monday 00:00 at or before `ms`. */
 export const mondayOf = (ms: number): number => {
-	const day = floor(Num.divideUnsafe(ms, DAY_MS))
+	const day = Math.floor(Num.divideUnsafe(ms, DAY_MS))
 	// 1970-01-01 was a Thursday: day 4 of a Monday-first week is index 3.
 	return Num.multiply(Num.subtract(day, Num.remainder(Num.sum(day, 3), 7)), DAY_MS)
 }
@@ -251,7 +250,7 @@ export const makeWorld = (nowMs: number): World => {
 						createdMs,
 						member === 0 ? 0 : Num.multiply(Num.sum(1, rng.int(40)), HOUR_MS),
 					)
-					const signupWeek = floor(Num.divideUnsafe(Num.subtract(signupMs, startMs), WEEK_MS))
+					const signupWeek = Math.floor(Num.divideUnsafe(Num.subtract(signupMs, startMs), WEEK_MS))
 					const role = member === 0 ? "owner" : "member"
 					users.push({ userId, groupId, visitorId, signupMs, signupWeek, role })
 					const acquisition = rng.pick(SOURCES)

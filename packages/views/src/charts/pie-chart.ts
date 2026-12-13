@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import {
 	bucketCategorical,
 	MAX_CATEGORICAL,
@@ -101,7 +100,7 @@ const holeRadiusOf = (outerRadius: number, innerRadius: number | undefined): num
 
 /** `fmtCenterTotal`: small integers spelled out, the rest formatted like the slices. */
 const fmtCenterTotal = (value: number, unit: string | undefined): string =>
-	(unit === undefined || unit === "") && Number.isInteger(value) && abs(value) < 10_000
+	(unit === undefined || unit === "") && Number.isInteger(value) && Math.abs(value) < 10_000
 		? value.toLocaleString("en-US")
 		: fmtValue(value, unit)
 

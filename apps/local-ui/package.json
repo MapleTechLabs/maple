@@ -14,7 +14,6 @@
 		"@fontsource-variable/geist-mono": "^5.3.1",
 		"@maple/domain": "workspace:*",
 		"@maple/infra": "workspace:*",
-		"@maple/math": "workspace:*",
 		"@maple/query-client": "workspace:*",
 		"@maple/query-engine": "workspace:*",
 		"@maple/ui": "workspace:*",

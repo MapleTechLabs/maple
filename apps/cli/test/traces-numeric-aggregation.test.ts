@@ -2,7 +2,6 @@
 // end on the real ClickHouse engine (chDB): the request is decoded from the JSON the dashboard sends,
 // lowered by the query engine and answered with the attribute aggregate, not the span count.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -26,7 +25,7 @@ const tenant = { orgId: Schema.decodeSync(OrgId)(ORG) }
 
 // Now-relative so the tables' TTL keeps the rows; one whole hour, two hours back.
 const HOUR_MS = 3_600_000
-const START_MS = floor(DateTime.nowUnsafe().epochMilliseconds / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
+const START_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
 const chDateTime = (ms: number): string =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 

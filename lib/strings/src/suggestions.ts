@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, Order } from "effect"
 
 /** Levenshtein distance with a single working row. */
@@ -47,7 +46,7 @@ export const rankNameSuggestions = (
 		const parts = describe(candidate)
 		const shared = Arr.filter(asked.words, (word) => parts.words.includes(word)).length
 		const distance = editDistance(asked.text, parts.text)
-		const close = distance <= Num.ReducerMax.combine(2, floor(Num.divideUnsafe(candidate.length, 4)))
+		const close = distance <= Num.ReducerMax.combine(2, Math.floor(Num.divideUnsafe(candidate.length, 4)))
 		return shared > 0 || close ? [{ name: candidate, shared, distance }] : []
 	})
 	return Arr.map(Arr.take(Arr.sort(scored, byRelevance), 3), (item) => item.name)

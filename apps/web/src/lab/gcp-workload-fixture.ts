@@ -1,7 +1,6 @@
 // The Google Cloud workload lab's fixtures, shared with apps/web's `/lab/gcp-workload`.
 // Imports stay relative: the Foldkit typecheck resolves `@/` to its own source.
 
-import { sin } from "@maple/math"
 import { DateTime, Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
@@ -62,7 +61,7 @@ const CHECKOUT_API: ReadonlyArray<GcpBucketPoint> = Array.from({ length: BUCKETS
 	const p95 = busy ? 1.84 : Num.sum(0.38, Num.multiply(0.08, ramp(index)))
 	return [
 		counter(index, `${RUN}.requests`, "2xx", Num.sum(13_000, Num.multiply(7_000, ramp(index)))),
-		counter(index, `${RUN}.requests`, "4xx", Num.sum(360, Num.multiply(40, sin(index)))),
+		counter(index, `${RUN}.requests`, "4xx", Num.sum(360, Num.multiply(40, Math.sin(index)))),
 		// Cloud Run's own 503s while no instance is free; a stray one now and then otherwise.
 		counter(index, `${RUN}.requests`, "5xx", busy ? 6_850 : Num.remainder(index, 9) === 0 ? 3 : 0),
 		gauge(index, `${RUN}.container.instance.count`, "active", active),

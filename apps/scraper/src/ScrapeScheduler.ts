@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	Clock,
@@ -45,7 +44,7 @@ const STALE_RECONCILES = 3
  * permit. A fifth of the pool, and at least 2: 2 at the default of 10.
  */
 export const orgScrapePermits = (total: number): number =>
-	Num.ReducerMax.combine(2, floor(Num.divideUnsafe(total, 5)))
+	Num.ReducerMax.combine(2, Math.floor(Num.divideUnsafe(total, 5)))
 
 /** Start offset for a new loop. A reference so tests can pin cadence to t=0. */
 export class StartJitter extends Context.Reference<(key: string, baseMs: number) => number>(

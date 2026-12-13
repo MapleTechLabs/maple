@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { Number as Num, Array as Arr, DateTime, Option, Schema, String as Str } from "effect"
 import { AlertMaintenanceWindowId, IsoDateTimeString, UserId } from "@maple/primitives"
 import { HttpTaggedError } from "./error-policy"
@@ -103,7 +102,7 @@ const weeklyOccurrences = (
 				}),
 			)
 			const anchorMs = Date.UTC(first.year, Num.decrement(first.month), first.day)
-			const dayCount = Num.sum(ceil(Num.divideUnsafe(Num.subtract(toMs, anchorMs), DAY_MS)), 2)
+			const dayCount = Num.sum(Math.ceil(Num.divideUnsafe(Num.subtract(toMs, anchorMs), DAY_MS)), 2)
 			return Arr.flatMap(Arr.range(0, dayCount), (offset) => {
 				// A UTC calendar day stands in for the zone's local date of the same number.
 				const date = DateTime.toPartsUtc(

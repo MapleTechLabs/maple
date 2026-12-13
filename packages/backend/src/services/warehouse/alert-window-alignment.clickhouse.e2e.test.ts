@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import * as Policy from "@maple/domain/policy"
 // An alert evaluates the sliding window [end - W, end) at every tick, with `end`
 // on a minute, not on a multiple of W. These run the real evaluate path against
@@ -57,7 +56,7 @@ const chDateTime = (epochMs: number): string =>
 
 // Anchored to now so the 30-day TTL never drops the seed. The tick is 10:03,
 // which is not a multiple of 5 minutes or of 60.
-const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 const TICK_MS = BASE_MS + 10 * HOUR_MS + 3 * MINUTE_MS
 const at = (hour: number, minute: number, second = 0) =>
 	BASE_MS + hour * HOUR_MS + minute * MINUTE_MS + second * 1000

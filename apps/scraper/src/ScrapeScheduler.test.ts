@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { assert, describe, it } from "@effect/vitest"
 import {
 	Number as Num,
@@ -534,7 +533,7 @@ describe("ScrapeScheduler", () => {
 				yield* TestClock.adjust(Duration.millis(windowMs))
 				assert.strictEqual(
 					scrapesOf(harness, TARGET_A, "metrics.psdb.cloud"),
-					floor((windowMs - jitter) / 60_000) + 1,
+					Math.floor((windowMs - jitter) / 60_000) + 1,
 				)
 			}),
 		)

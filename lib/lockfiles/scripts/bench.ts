@@ -2,7 +2,6 @@
  * Parses each lockfile given on the command line and prints its package count and parse time.
  * Usage: bun lib/lockfiles/scripts/bench.ts bun.lock [more lockfiles...]
  */
-import { floor } from "@maple/math"
 import { readFileSync } from "node:fs"
 import { Number as Num, Effect, Array as Arr } from "effect"
 import { parseLockfile } from "../src/index.ts"
@@ -30,7 +29,7 @@ const benchOne = (path: string) =>
 		yield* Effect.log(
 			`${
 				`${path}: ${parsed.kind}, ${parsed.packages.length} packages (${direct} direct), ${Num.divideUnsafe(content.length, 1024).toFixed(0)} KiB, ` +
-				`first ${first.ms.toFixed(1)} ms, median ${(sorted[floor(Num.divideUnsafe(RUNS, 2))] ?? 0).toFixed(1)} ms over ${RUNS} runs`
+				`first ${first.ms.toFixed(1)} ms, median ${(sorted[Math.floor(Num.divideUnsafe(RUNS, 2))] ?? 0).toFixed(1)} ms over ${RUNS} runs`
 			}${parsed.warnings.length > 0 ? `, warnings: ${Arr.join(parsed.warnings, "; ")}` : ""}`,
 		)
 	})

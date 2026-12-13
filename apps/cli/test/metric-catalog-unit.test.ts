@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -15,7 +14,7 @@ const HOUR_MS = 3_600_000
 const wire = (ms: number) =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const nowMs = DateTime.nowUnsafe().epochMilliseconds
-const hour = (ago: number) => wire(floor(nowMs / HOUR_MS) * HOUR_MS - ago * HOUR_MS)
+const hour = (ago: number) => wire(Math.floor(nowMs / HOUR_MS) * HOUR_MS - ago * HOUR_MS)
 const window = { startTime: wire(nowMs - 6 * HOUR_MS), endTime: wire(nowMs) }
 
 const row = (metric: string, hoursAgo: number, unit: string) =>

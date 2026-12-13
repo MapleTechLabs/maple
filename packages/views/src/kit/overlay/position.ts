@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import {
 	autoUpdate,
 	computePosition,
@@ -138,7 +137,7 @@ const transformOrigin = (config: PositionConfig): Middleware => ({
 		const shiftCross = isVertical ? (middlewareData.shift?.x ?? 0) : (middlewareData.shift?.y ?? 0)
 		const arrowOffset = isVertical ? (middlewareData.arrow?.x ?? 0) : (middlewareData.arrow?.y ?? 0)
 		const crossOrigin =
-			align !== "center" && abs(shiftCross) <= 1
+			align !== "center" && Math.abs(shiftCross) <= 1
 				? align === "start"
 					? "0%"
 					: "100%"

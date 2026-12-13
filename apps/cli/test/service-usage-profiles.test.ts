@@ -1,7 +1,6 @@
 // Profiles reach service_usage on a real ClickHouse engine: the view counts each stack row and
 // estimates its bytes from its frames, per org, service and hour, beside the other signals.
 
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -18,7 +17,7 @@ import { migrationStep, openStore } from "./local-store-step-test-support"
 
 const ORG = "org_service_usage_profiles"
 /** An hour ago on the hour: recent, so every TTL keeps it. */
-const HOUR_MS = floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 3_600_000
+const HOUR_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 3_600_000
 
 const seconds = (ms: number) =>
 	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))

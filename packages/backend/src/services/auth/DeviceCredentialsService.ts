@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { DeviceCredentials, DeviceProofReplays, type DeviceCredentialRow } from "@maple/db/tables"
@@ -223,7 +222,7 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 					return {
 						challenge,
 						expiresAt: Num.sum(
-							Num.multiply(floor(Num.divideUnsafe(now, 1000)), 1000),
+							Num.multiply(Math.floor(Num.divideUnsafe(now, 1000)), 1000),
 							Num.multiply(CHALLENGE_TTL_SECONDS, 1000),
 						),
 					}

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	encodePublicId,
 	V2AlertIncidentEvent,
@@ -92,7 +91,7 @@ const DAY_MS = 86_400_000
 
 /** Whose turn a shift starting at `startMs` is: counted from the epoch, so any range agrees. */
 const turnOf = (startMs: number, periodMs: number) =>
-	floor(Num.divideUnsafe(Num.sum(startMs, 43_200_000), periodMs))
+	Math.floor(Num.divideUnsafe(Num.sum(startMs, 43_200_000), periodMs))
 
 /** Hand-offs at `hour` on the days `isHandoffDay` keeps, people taking turns from `fromMs`'s week. */
 const rotation = (

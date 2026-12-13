@@ -10,7 +10,6 @@
  * a cold `git clone` of a real repository takes far longer, so the clone runs in the background
  * and callers poll it.
  */
-import { ceil, floor } from "@maple/math"
 import {
 	SANDBOX_COMMAND_ENV,
 	SANDBOX_COMMAND_HOME_VAR,
@@ -105,7 +104,7 @@ export const commandArgv = (command: string, timeoutMs?: number): ReadonlyArray<
 		: [
 				"timeout",
 				`--kill-after=${KILL_AFTER_SECONDS}`,
-				String(Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(timeoutMs, 1000)))),
+				String(Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(timeoutMs, 1000)))),
 				"bash",
 				"-c",
 				command,
@@ -116,7 +115,7 @@ export const isTimedOut = (exitCode: number, durationMs: number, timeoutMs?: num
 	timeoutMs !== undefined && (exitCode === 124 || exitCode === 137) && durationMs >= timeoutMs
 
 /** The byte bound {@link wrapCommand} cuts each stream at. */
-const outputLimit = (maxOutputBytes: number): number => Num.ReducerMax.combine(1, floor(maxOutputBytes))
+const outputLimit = (maxOutputBytes: number): number => Num.ReducerMax.combine(1, Math.floor(maxOutputBytes))
 
 const CGROUP_CMDS = "maple-cmds"
 /** Process and memory caps per command when the cgroup v2 controllers are available. */

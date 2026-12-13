@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { imul } from "@maple/math"
 import { Command, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import type { PresenceState, TelemetrySignalKind } from "@maple/views/data/signal-presence"
@@ -42,7 +41,7 @@ const tabsIdBaseFor = (id: string): number => {
 	let hash = 2166136261
 	for (let i = 0; i < id.length; i = Num.increment(i)) {
 		hash ^= Option.getOrElse(Str.charCodeAt(i)(id), () => 0)
-		hash = imul(hash, 16777619)
+		hash = Math.imul(hash, 16777619)
 	}
 	return Num.sum(1000, Num.multiply(Num.remainder(hash >>> 0, 50_000), 16))
 }

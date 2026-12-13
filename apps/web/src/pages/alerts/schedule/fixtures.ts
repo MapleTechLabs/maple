@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The schedule page on fixture data, for its tests and lab entries: no API, no writes. */
-import { ceil } from "@maple/math"
 import { Component } from "effect/ui"
 import { Number as Num, Array as Arr, Effect, Layer, Option } from "effect"
 import {
@@ -94,7 +93,7 @@ const edited = (answers: ScheduleAnswers, model: ScheduleModel, edit: ScheduleEd
 	const timeZone = schedule?.time_zone ?? "UTC"
 	switch (edit) {
 		case "override": {
-			const startMs = Num.multiply(ceil(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+			const startMs = Num.multiply(Math.ceil(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
 			const endMs = Num.sum(startMs, Num.multiply(8, HOUR_MS))
 			return {
 				...model,

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { AI_SESSION_SPANS_MAX_SPANS } from "@maple/domain/http"
 import { mapleToolCatalog, toInputSchema } from "../registry"
@@ -139,7 +138,7 @@ const sessionSpanRows = [
  *  turn, so the fixture stays about paging rather than about turns. */
 const bigSpanId = (index: number) => `b${Str.padStart(15, "0")(index.toString(16))}`
 const bigSpanTimestamp = (index: number) =>
-	`2026-08-19 10:${Str.padStart(2, "0")(String(floor(index / 60)))}:${Str.padStart(2, "0")(String(index % 60))}.000000000`
+	`2026-08-19 10:${Str.padStart(2, "0")(String(Math.floor(index / 60)))}:${Str.padStart(2, "0")(String(index % 60))}.000000000`
 const bigSessionSpanRows = [
 	sessionSpan(
 		bigSpanId(0),

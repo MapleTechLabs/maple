@@ -1,4 +1,3 @@
-import { PI } from "@maple/math"
 import { createSketch, type Sketch } from "./maple-scenery-sketch"
 import { FACE_TONE } from "./palette"
 import * as THREE from "three"
@@ -253,9 +252,9 @@ export interface InkPlateProps {
 export function inkPlate({ size, position, normal, color, ink }: InkPlateProps): THREE.Group {
 	const rotation: Vec3 =
 		normal === "y"
-			? [Num.divideUnsafe(-PI, 2), 0, 0]
+			? [Num.divideUnsafe(-Math.PI, 2), 0, 0]
 			: normal === "x"
-				? [0, Num.divideUnsafe(PI, 2), 0]
+				? [0, Num.divideUnsafe(Math.PI, 2), 0]
 				: [0, 0, 0]
 	const faces = new THREE.PlaneGeometry(size[0], size[1])
 	const lines = new THREE.EdgesGeometry(faces)

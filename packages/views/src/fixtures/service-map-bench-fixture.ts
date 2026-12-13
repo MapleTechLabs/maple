@@ -1,4 +1,3 @@
-import { floor, imul } from "@maple/math"
 import type { ServiceOverview } from "@maple/query-client"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 
@@ -99,15 +98,15 @@ function makeRng(seed: number): () => number {
 	return () => {
 		a |= 0
 		a = Num.sum(a, 0x6d2b79f5) | 0
-		let t = imul(a ^ (a >>> 15), 1 | a)
-		t = Num.sum(t, imul(t ^ (t >>> 7), 61 | t)) ^ t
+		let t = Math.imul(a ^ (a >>> 15), 1 | a)
+		t = Num.sum(t, Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
 		return Num.divideUnsafe((t ^ (t >>> 14)) >>> 0, 4294967296)
 	}
 }
 
 /** A uniformly random element of a non-empty list. */
 const pickFrom = <A>(rng: () => number, items: Arr.NonEmptyReadonlyArray<A>): A =>
-	items[floor(Num.multiply(rng(), items.length))] ?? Arr.headNonEmpty(items)
+	items[Math.floor(Num.multiply(rng(), items.length))] ?? Arr.headNonEmpty(items)
 
 const PLATFORMS: Arr.NonEmptyReadonlyArray<ServicePlatform> = [
 	"kubernetes",
@@ -219,15 +218,15 @@ export function generateBenchGraph(params: BenchParams): BenchGraph {
 			avgDurationMs: Num.sum(2, Num.multiply(rng(), 80)),
 			maxDurationMs: Num.sum(20, Num.multiply(rng(), 400)),
 			hasSampling: rng() < 0.3,
-			samplingWeight: Num.sum(1, floor(Num.multiply(rng(), 9))),
+			samplingWeight: Num.sum(1, Math.floor(Num.multiply(rng(), 9))),
 		})
 	}
-	for (let i = 1; i < serviceCount; i = Num.increment(i)) addEdge(floor(Num.multiply(rng(), i)), i)
+	for (let i = 1; i < serviceCount; i = Num.increment(i)) addEdge(Math.floor(Num.multiply(rng(), i)), i)
 	let guard = 0
 	while (edges.length < params.edges && guard < Num.multiply(params.edges, 20)) {
 		guard = Num.increment(guard)
-		const s = floor(Num.multiply(rng(), serviceCount))
-		const t = floor(Num.multiply(rng(), serviceCount))
+		const s = Math.floor(Num.multiply(rng(), serviceCount))
+		const t = Math.floor(Num.multiply(rng(), serviceCount))
 		addEdge(Num.ReducerMin.combine(s, t), Num.ReducerMax.combine(s, t))
 	}
 
@@ -240,7 +239,7 @@ export function generateBenchGraph(params: BenchParams): BenchGraph {
 		dbEdges.push({
 			sourceService: name,
 			dbSystem: pickFrom(rng, DB_SYSTEMS),
-			dbNamespace: `bench_db_${floor(Num.multiply(rng(), 3))}`,
+			dbNamespace: `bench_db_${Math.floor(Num.multiply(rng(), 3))}`,
 			callCount,
 			estimatedCallCount: callCount,
 			errorCount: Num.round(Num.multiply(callCount, errorRate), 0),
@@ -257,7 +256,7 @@ export function generateBenchGraph(params: BenchParams): BenchGraph {
 	// generated topology is identical regardless of `groups` (only namespaces
 	// change) — and `groups=0` reproduces the original namespace-less graph exactly.
 	// ~1 in 7 services is left ungrouped to exercise the unboxed region.
-	const groupCount = Num.ReducerMax.combine(0, floor(params.groups))
+	const groupCount = Num.ReducerMax.combine(0, Math.floor(params.groups))
 	const namespaceFor = (i: number): string =>
 		groupCount <= 0 || Num.remainder(i, 7) === 6 ? "" : namespaceName(Num.remainder(i, groupCount))
 
@@ -265,7 +264,7 @@ export function generateBenchGraph(params: BenchParams): BenchGraph {
 		const errorRate = rng() < 0.15 ? Num.multiply(rng(), 0.1) : Num.multiply(rng(), 0.004)
 		const throughput = Num.sum(rpsLo, Num.multiply(rng(), Num.subtract(rpsHi, rpsLo)))
 		const hasSampling = rng() < 0.3
-		const samplingWeight = hasSampling ? Num.sum(1, floor(Num.multiply(rng(), 9))) : 1
+		const samplingWeight = hasSampling ? Num.sum(1, Math.floor(Num.multiply(rng(), 9))) : 1
 		return {
 			serviceName: name,
 			serviceNamespace: namespaceFor(i),
@@ -286,7 +285,7 @@ export function generateBenchGraph(params: BenchParams): BenchGraph {
 	const workloads: ServiceWorkload[] = []
 	for (const name of names) {
 		if (platforms.get(name) !== "kubernetes") continue
-		const count = Num.sum(1, floor(Num.multiply(rng(), 3)))
+		const count = Num.sum(1, Math.floor(Num.multiply(rng(), 3)))
 		for (let w = 0; w < count; w = Num.increment(w)) {
 			workloads.push({
 				serviceName: name,
@@ -294,7 +293,7 @@ export function generateBenchGraph(params: BenchParams): BenchGraph {
 				workloadName: `${name}-${w}`,
 				namespace: "default",
 				clusterName: "bench",
-				podCount: Num.sum(1, floor(Num.multiply(rng(), 12))),
+				podCount: Num.sum(1, Math.floor(Num.multiply(rng(), 12))),
 				avgCpuLimitUtilization: rng(),
 				avgMemoryLimitUtilization: rng(),
 			})

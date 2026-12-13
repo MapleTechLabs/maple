@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import * as Policy from "@maple/domain/policy"
 import { at } from "../../testing/indexed"
 import { afterEach, assert, describe, it } from "@effect/vitest"
@@ -170,7 +169,7 @@ describe("CiAnalyticsService.analytics", () => {
 
 	it.effect("reads at most the newest year, in weekly buckets that cover it", () => {
 		const WEEK = 7 * 24 * HOUR
-		const week = (weeksAgo: number) => floor((END - weeksAgo * WEEK) / WEEK) * WEEK
+		const week = (weeksAgo: number) => Math.floor((END - weeksAgo * WEEK) / WEEK) * WEEK
 		const seriesRow = (weeksAgo: number, failed: number) => ({
 			bucket: wire(week(weeksAgo)),
 			runs: String(failed + 1),

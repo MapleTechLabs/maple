@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import {
 	Number as Num,
 	Array as Arr,
@@ -35,7 +34,7 @@ export const MAX_MEMORY_BYTES = 2_000_000_000
  */
 export const readOnlySettings = (limits: QueryLimits): Readonly<Record<string, string | number>> => ({
 	readonly: 1,
-	max_execution_time: Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(limits.timeoutMs, 1000))),
+	max_execution_time: Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(limits.timeoutMs, 1000))),
 	max_result_rows: Num.increment(limits.maxRows),
 	max_result_bytes: limits.maxBytes,
 	result_overflow_mode: "break",

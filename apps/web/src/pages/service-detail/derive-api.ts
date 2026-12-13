@@ -1,4 +1,3 @@
-import { ceil, floor, log10 } from "@maple/math"
 import { parseBucketMs } from "@maple/ui/lib/format"
 import type { ApiBucket, ApiTotals, Endpoint, StatusRow } from "./data"
 import { Number as Num, DateTime, Array as Arr, String as Str, Option, Order } from "effect"
@@ -95,13 +94,16 @@ export const bucketAxis = (
 		null,
 		(found, bucket) => found ?? parseBucketMs(bucket.bucket),
 	)
-	const origin = anchor ?? Num.multiply(floor(Num.divideUnsafe(window.startMs, step)), step)
+	const origin = anchor ?? Num.multiply(Math.floor(Num.divideUnsafe(window.startMs, step)), step)
 	// The first slot at or before the window start, the last one starting before its end.
 	const first = Num.subtract(
 		origin,
-		Num.multiply(ceil(Num.divideUnsafe(Num.subtract(origin, window.startMs), step)), step),
+		Num.multiply(Math.ceil(Num.divideUnsafe(Num.subtract(origin, window.startMs), step)), step),
 	)
-	const count = Num.ReducerMax.combine(0, ceil(Num.divideUnsafe(Num.subtract(window.endMs, first), step)))
+	const count = Num.ReducerMax.combine(
+		0,
+		Math.ceil(Num.divideUnsafe(Num.subtract(window.endMs, first), step)),
+	)
 	return Array.from({ length: count }, (_, index) => Num.sum(first, Num.multiply(index, step)))
 }
 
@@ -391,7 +393,7 @@ export const latencyHistogram = (
 	const first = points[0]
 	const last = points[Num.decrement(points.length)]
 	if (first === undefined || last === undefined || last.ms <= first.ms) return []
-	const logOf = (ms: number) => log10(Num.ReducerMax.combine(MIN_LATENCY_MS, ms))
+	const logOf = (ms: number) => Math.log10(Num.ReducerMax.combine(MIN_LATENCY_MS, ms))
 	const cdf = (ms: number): number => {
 		const x = logOf(ms)
 		if (x <= logOf(first.ms)) return first.level

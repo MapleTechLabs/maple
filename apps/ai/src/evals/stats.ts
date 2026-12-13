@@ -1,4 +1,3 @@
-import { sqrt } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 /**
  * Eval statistics, after Anthropic's "A statistical approach to model evals" and tau-bench.
@@ -39,7 +38,7 @@ const standardError = (values: ReadonlyArray<number>): number => {
 		Arr.reduce(values, 0, (sum, value) => Num.sum(sum, Num.subtract(value, m) ** 2)),
 		Num.decrement(values.length),
 	)
-	return sqrt(Num.divideUnsafe(variance, values.length))
+	return Math.sqrt(Num.divideUnsafe(variance, values.length))
 }
 
 export interface Estimate {

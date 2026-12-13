@@ -5,7 +5,6 @@
  * time series are both sampled from it, so the two views agree the way real data would. Rows
  * answer the compiled SQL, honoring its name filters, sort and limit.
  */
-import { PI, sin } from "@maple/math"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import type { FixtureRule } from "./fake-warehouse"
 import { Number as Num, DateTime as DT, Array as Arr, Option, String as Str } from "effect"
@@ -40,7 +39,10 @@ const wave =
 	(t) =>
 		Num.multiply(
 			base,
-			Num.sum(1, Num.multiply(amp, sin(Num.multiply(Num.multiply(Num.multiply(2, PI), 3), t)))),
+			Num.sum(
+				1,
+				Num.multiply(amp, Math.sin(Num.multiply(Num.multiply(Num.multiply(2, Math.PI), 3), t))),
+			),
 		)
 const OOM_PEAK_AT = 0.7
 const oom: Curve = (t) =>

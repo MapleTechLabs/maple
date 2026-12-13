@@ -5,7 +5,6 @@
  * interaction state and its table sort. The answer comes down from the page, which sends tiles in
  * batches of four.
  */
-import { floor } from "@maple/math"
 import { ALL_VALUE, type VariableValues } from "@maple/query-client"
 import { Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -49,7 +48,9 @@ export const ShareTileEvents = UiSchema.TaggedEnum({
 const quantize = (widthPx: number): Option.Option<number> =>
 	!Number.isFinite(widthPx) || widthPx <= 0
 		? Option.none()
-		: Option.some(Num.ReducerMax.combine(100, Num.multiply(floor(Num.divideUnsafe(widthPx, 100)), 100)))
+		: Option.some(
+				Num.ReducerMax.combine(100, Num.multiply(Math.floor(Num.divideUnsafe(widthPx, 100)), 100)),
+			)
 
 /** The tile's width on a 100 px grid, as data points for its panel (a bar per 6 px). */
 export const WatchTile = Mount.makeStream(
@@ -66,7 +67,7 @@ export const WatchTile = Mount.makeStream(
 								ShareTileMessage.MeasuredTile({
 									maxDataPoints: Num.ReducerMax.combine(
 										1,
-										floor(isBar ? Num.divideUnsafe(widthPx, 6) : widthPx),
+										Math.floor(isBar ? Num.divideUnsafe(widthPx, 6) : widthPx),
 									),
 								}),
 							),

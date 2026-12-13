@@ -1,6 +1,5 @@
 // Ranked fuzzy search over a list: weighted keys, a typo budget, stable order. Exact matches rank
 // by where they land (whole field, prefix, word start, mid-word); typos fall back to edit distance.
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 
 export interface FuzzyKey<A> {
@@ -240,7 +239,7 @@ export const makeFuzzySearch = <A>(
 		const query: Query = {
 			field,
 			words: Str.split(" ")(field.text),
-			maxErrors: floor(Num.multiply(options.threshold, field.chars.length)),
+			maxErrors: Math.floor(Num.multiply(options.threshold, field.chars.length)),
 		}
 		const matches = Arr.getSomes(
 			Arr.map(prepared, ({ item, refIndex, keys }) =>

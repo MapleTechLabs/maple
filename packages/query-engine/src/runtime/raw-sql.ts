@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import {
 	Number as Num,
 	Brand,
@@ -45,7 +44,7 @@ export const RAW_SQL_ROW_CAP_MESSAGE = `Raw SQL results may contain at most ${MA
 const truncatedRowCap = (rowCap: number | undefined): number =>
 	rowCap === undefined || !Number.isFinite(rowCap)
 		? MAX_RAW_SQL_RESULT_ROWS
-		: Num.ReducerMin.combine(MAX_RAW_SQL_RESULT_ROWS, Num.ReducerMax.combine(1, mathFloor(rowCap)))
+		: Num.ReducerMin.combine(MAX_RAW_SQL_RESULT_ROWS, Num.ReducerMax.combine(1, Math.floor(rowCap)))
 
 export type { RawSqlWorkload }
 

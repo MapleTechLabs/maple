@@ -1,4 +1,3 @@
-import { abs, sin } from "@maple/math"
 import type { CostFilters } from "@maple/domain/cost"
 import { CostProvider } from "@maple/domain/cost"
 import {
@@ -354,7 +353,7 @@ const chargeAt = (entry: Line, index: number, offset: number): number => {
 	)
 	const ripple = Num.sum(
 		1,
-		Num.multiply(0.09, sin(Num.sum(Num.multiply(offset, 0.9), Num.multiply(index, 1.7)))),
+		Num.multiply(0.09, Math.sin(Num.sum(Num.multiply(offset, 0.9), Num.multiply(index, 1.7)))),
 	)
 	return Num.ReducerMax.combine(
 		0,
@@ -499,7 +498,7 @@ export const labBreakdown = (
 			? Order.flip(Order.mapInput(Order.Number, (row: (typeof rows)[number]) => row.cost))
 			: Order.flip(
 					Order.mapInput(Order.Number, (row: (typeof rows)[number]) =>
-						abs(Num.subtract(row.cost, row.previousCost)),
+						Math.abs(Num.subtract(row.cost, row.previousCost)),
 					),
 				)
 	return decodeBreakdown({ currency: "USD", rows: Arr.sort(rows, order) })

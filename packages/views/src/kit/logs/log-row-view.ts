@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { warehouseDateTimeToIso, type LogRow } from "@maple/query-client"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { EMPTY_VALUE } from "@maple/ui/lib/empty-value"
@@ -85,7 +84,9 @@ const SEVERITY_NUMBER_LABELS = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATA
 export const severityLabel = (severityText: string, severityNumber?: number): string => {
 	if (Str.trim(severityText) !== "") return severityText
 	if (severityNumber !== undefined && severityNumber >= 1 && severityNumber <= 24)
-		return SEVERITY_NUMBER_LABELS[floor(Num.divideUnsafe(Num.decrement(severityNumber), 4))] ?? "UNSET"
+		return (
+			SEVERITY_NUMBER_LABELS[Math.floor(Num.divideUnsafe(Num.decrement(severityNumber), 4))] ?? "UNSET"
+		)
 	return "UNSET"
 }
 

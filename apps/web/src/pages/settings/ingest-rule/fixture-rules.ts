@@ -1,5 +1,4 @@
 /** The ingest rule editor's fixtures: saved rules, their counts, recent logs and the 24 hour count. */
-import { PI, floor, sin } from "@maple/math"
 import {
 	V2IngestRule,
 	V2IngestRulePreview,
@@ -84,9 +83,12 @@ const dayLoad = (hour: number, seed: number) =>
 				0.65,
 				Num.ReducerMax.combine(
 					0,
-					sin(
+					Math.sin(
 						Num.multiply(
-							Num.multiply(Num.divideUnsafe(Num.subtract(Num.remainder(hour, 24), 6), 24), PI),
+							Num.multiply(
+								Num.divideUnsafe(Num.subtract(Num.remainder(hour, 24), 6), 24),
+								Math.PI,
+							),
 							2,
 						),
 					),
@@ -133,7 +135,7 @@ const PEAKS: ReadonlyArray<{ id: string; seed: number; signals: Record<string, C
 
 export const statsFor = (hours: number): V2IngestRuleStats => {
 	// The window end is exclusive, so the last bucket is the hour before it.
-	const lastHour = Num.decrement(floor(Num.divideUnsafe(END_MS, HOUR)))
+	const lastHour = Num.decrement(Math.floor(Num.divideUnsafe(END_MS, HOUR)))
 	const hourly = Arr.flatMap(PEAKS, (peak) =>
 		Arr.makeBy(hours, (index) => {
 			const hour = Num.sum(Num.increment(Num.subtract(lastHour, hours)), index)

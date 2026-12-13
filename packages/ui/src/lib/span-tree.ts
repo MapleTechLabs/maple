@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, DateTime, Option, Schema, Array as Arr } from "effect"
 import { TraceId, SpanId } from "@maple/domain"
 import type { Span, SpanNode } from "./types"
@@ -232,7 +231,7 @@ export function adjustClockSkew(rootSpans: SpanNode[]): { adjustedCount: number;
 				// descendants ride along on their parent's clock, they were not
 				// each independently misplaced.
 				adjustedCount = Num.increment(adjustedCount)
-				if (abs(skewMs) > abs(maxSkewMs)) maxSkewMs = skewMs
+				if (Math.abs(skewMs) > Math.abs(maxSkewMs)) maxSkewMs = skewMs
 				shiftSubtree(child, skewMs)
 			}
 			visit(child)
@@ -256,7 +255,7 @@ export function summarizeClockSkew(
 		const skewMs = node.clockSkewMs ?? 0
 		if (skewMs !== parentSkewMs) {
 			adjustedCount = Num.increment(adjustedCount)
-			if (abs(skewMs) > abs(maxSkewMs)) maxSkewMs = skewMs
+			if (Math.abs(skewMs) > Math.abs(maxSkewMs)) maxSkewMs = skewMs
 		}
 		for (const child of node.children) visit(child, skewMs)
 	}

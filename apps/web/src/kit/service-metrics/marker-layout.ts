@@ -1,6 +1,5 @@
 // Pure geometry + derivation for the chart's commit deploy markers. Kept free of
 // rendering so it unit-tests cleanly and the overlay component stays thin.
-import { abs } from "@maple/math"
 import type { DeploymentOutcome } from "@maple/domain/deployments"
 import { shortId } from "@maple/ui/lib/ids"
 import { Number as Num, DateTime, Option, Array as Arr, Order, String as Str } from "effect"
@@ -102,7 +101,7 @@ function snapBucket(ms: number, chartMs: ReadonlyArray<{ b: string; ms: number }
 	let best: string | null = null
 	let bestDelta = Number.POSITIVE_INFINITY
 	for (const c of chartMs) {
-		const delta = abs(Num.subtract(c.ms, ms))
+		const delta = Math.abs(Num.subtract(c.ms, ms))
 		if (delta < bestDelta) {
 			bestDelta = delta
 			best = c.b

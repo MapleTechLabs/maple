@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { createHash } from "node:crypto"
 import { TinybirdOrgTokenConfigError, TinybirdOrgTokenMintError, type OrgId } from "@maple/domain"
 import {
@@ -190,7 +189,7 @@ export class TinybirdOrgTokenService extends Context.Service<
 						datasourceNames,
 						readBounds: readBounds.value,
 						rowFilters,
-						nowSeconds: floor(Num.divideUnsafe(nowMs, 1000)),
+						nowSeconds: Math.floor(Num.divideUnsafe(nowMs, 1000)),
 						ttlSeconds: JWT_TTL_SECONDS,
 						use,
 						...(rpsLimit === undefined ? undefined : { rpsLimit }),

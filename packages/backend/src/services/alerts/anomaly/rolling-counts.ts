@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { ceil, floor } from "@maple/math"
 export interface CountBucket {
 	readonly bucketMs: number
 	readonly count: number
@@ -42,12 +41,12 @@ export function rollingCountBuckets(
 	const countByBucket = new Map<number, number>()
 	for (const row of rows) {
 		if (!Number.isFinite(row.bucketMs) || !Number.isFinite(row.count)) continue
-		const bucketMs = Num.multiply(floor(Num.divideUnsafe(row.bucketMs, stepMs)), stepMs)
+		const bucketMs = Num.multiply(Math.floor(Num.divideUnsafe(row.bucketMs, stepMs)), stepMs)
 		countByBucket.set(bucketMs, Num.sum(countByBucket.get(bucketMs) ?? 0, row.count))
 	}
 
-	const firstEnd = Num.multiply(ceil(Num.divideUnsafe(startMs, stepMs)), stepMs)
-	const lastEnd = Num.multiply(floor(Num.divideUnsafe(endMs, stepMs)), stepMs)
+	const firstEnd = Num.multiply(Math.ceil(Num.divideUnsafe(startMs, stepMs)), stepMs)
+	const lastEnd = Num.multiply(Math.floor(Num.divideUnsafe(endMs, stepMs)), stepMs)
 	const points: RollingCountBucket[] = []
 	let rollingCount = 0
 

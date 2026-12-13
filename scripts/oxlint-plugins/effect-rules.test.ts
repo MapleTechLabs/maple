@@ -66,6 +66,33 @@ describe("Effect clocks and arithmetic", () => {
 		expect(lint(source)).toEqual([])
 	})
 
+	test("allows native operations and constants unavailable in Effect", () => {
+		const source = [
+			'import { Number as Num } from "effect"',
+			"const { floor, ceil: up, abs } = Math",
+			'const radius = globalThis.Math["sqrt"](Math.PI)',
+			"const angle = window.Math.atan2(y, x)",
+			"const hash = Math.imul(Math.trunc(radius), seed)",
+			"const values = inputs.map(Math.sin)",
+			"const limit = Num.max(floor(radius), up(abs(angle)))",
+		].join("\n")
+		expect(lint(source)).toEqual([])
+	})
+
+	test("reports Effect equivalents even through aliases and blocks unknown Math access", () => {
+		const source = [
+			'import { Effect } from "effect"',
+			"const { floor, min: least, random: sample } = globalThis.Math",
+			'const cap = Math["max"]',
+			"const signs = inputs.map(Math.sign)",
+			"const value = Math.round(input)",
+			"const alias = Math",
+			"const dynamic = window.Math[key]",
+			"const { sqrt, ...rest } = Math",
+		].join("\n")
+		expect(rulesOf(lint(source))).toEqual(Array(8).fill("no-native-math"))
+	})
+
 	test("recognizes global accesses and leaves shadowed names and monotonic clocks alone", () => {
 		const source = [
 			'import { Effect } from "effect"',

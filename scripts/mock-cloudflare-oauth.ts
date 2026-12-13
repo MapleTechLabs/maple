@@ -10,7 +10,6 @@
  *   CLOUDFLARE_OAUTH_REVOKE_URL=http://127.0.0.1:9781/oauth2/revoke
  *   MAPLE_CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9781
  */
-import { ceil } from "@maple/math"
 import { createHash } from "node:crypto"
 import { Context, Random, Number as Num, DateTime, Schema, Array as Arr, String as Str } from "effect"
 
@@ -196,7 +195,7 @@ const bucketsInWindow = (variables: Record<string, unknown> | undefined): string
 	const end = Number.isNaN(parsedEnd) ? DateTime.nowUnsafe().epochMilliseconds : parsedEnd
 	const out: string[] = []
 	for (
-		let t = Num.multiply(ceil(Num.divideUnsafe(start, 300_000)), 300_000);
+		let t = Num.multiply(Math.ceil(Num.divideUnsafe(start, 300_000)), 300_000);
 		t < end;
 		t = Num.sum(t, 300_000)
 	) {

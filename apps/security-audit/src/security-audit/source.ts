@@ -3,7 +3,6 @@
  * it with git over a clone, a deployed run with the repository sandbox. Every tool reads the one
  * commit the run is pinned to, and every answer is bounded so a single call cannot fill a context.
  */
-import { floor } from "@maple/math"
 import { SKILL_REFERENCE_FILES } from "@maple/security-audit"
 import {
 	Number as Num,
@@ -276,9 +275,9 @@ export const sourceHandlers = (source: SourceReaderApi, onCall: Effect.Effect<vo
 					yield* onCall
 					const resolved = yield* resolvePath(path)
 					if (resolved === "") return yield* answer(source.listFiles(undefined))
-					const start = Num.ReducerMax.combine(1, floor(start_line ?? 1))
+					const start = Num.ReducerMax.combine(1, Math.floor(start_line ?? 1))
 					const end = Num.ReducerMin.combine(
-						floor(end_line ?? Num.decrement(Num.sum(start, MAX_READ_LINES))),
+						Math.floor(end_line ?? Num.decrement(Num.sum(start, MAX_READ_LINES))),
 						Num.decrement(Num.sum(start, MAX_READ_LINES)),
 					)
 					const read = yield* Effect.result(

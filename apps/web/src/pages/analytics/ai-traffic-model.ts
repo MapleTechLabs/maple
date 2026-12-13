@@ -1,7 +1,6 @@
 // View model for the AI tab: joins the referral and crawler rows to the product
 // catalog, zero-fills the sparklines and ranks products against the previous window.
 
-import { floor } from "@maple/math"
 import {
 	AI_CRAWLERS,
 	AI_PRODUCT_CARD_COUNT,
@@ -51,7 +50,7 @@ export function sparkBucketSeconds(startTime: string, endTime: string): number {
 /** Epoch-aligned bucket starts covering the window, matching `toStartOfInterval`. */
 function bucketStarts(startTime: string, endTime: string, bucketSeconds: number): ReadonlyArray<number> {
 	const step = Num.multiply(bucketSeconds, 1000)
-	const first = Num.multiply(floor(Num.divideUnsafe(parseWarehouseDateTime(startTime), step)), step)
+	const first = Num.multiply(Math.floor(Num.divideUnsafe(parseWarehouseDateTime(startTime), step)), step)
 	const end = parseWarehouseDateTime(endTime)
 	const starts: Array<number> = []
 	for (let at = first; at <= end; at = Num.sum(at, step)) starts.push(at)

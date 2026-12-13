@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { DailySpendResponse, DailyVolume, WarehouseQueryError, type TenantContext } from "@maple/domain/http"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { Number as Num, Context, DateTime, Effect, Layer, String as Str } from "effect"
@@ -30,7 +29,7 @@ const BYTES_PER_BILLED_GB = 1_000_000_000
 export const toUtcDateKey = (epochMs: number) =>
 	Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(epochMs)))
 
-const startOfUtcDay = (epochMs: number) => Num.multiply(floor(Num.divideUnsafe(epochMs, DAY_MS)), DAY_MS)
+const startOfUtcDay = (epochMs: number) => Num.multiply(Math.floor(Num.divideUnsafe(epochMs, DAY_MS)), DAY_MS)
 
 const noEventRows: ReadonlyArray<typeof Integrations.dailyProductEventCountRowSchema.Type> = []
 

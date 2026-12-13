@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { McpInvalidInputError, McpQueryBudgetError, McpQueryError, type McpToolRegistrar } from "./types"
 import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { RawSqlValidationError } from "@maple/domain/http"
@@ -424,7 +423,7 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 					? undefined
 					: Num.ReducerMin.combine(
 							MAX_RAW_SQL_RESULT_ROWS,
-							Num.ReducerMax.combine(1, floor(params.limit)),
+							Num.ReducerMax.combine(1, Math.floor(params.limit)),
 						)
 
 			const execute = (sql: string) =>

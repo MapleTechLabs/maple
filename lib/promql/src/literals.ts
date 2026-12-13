@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { abs, floor, sign, trunc } from "@maple/math"
 import { lookup } from "./lookup"
 
 const UNIT_MS = {
@@ -32,14 +31,14 @@ const parsePlainNumber = (text: string): number | undefined => {
 
 /** Go's math.Round: halves round away from zero (JavaScript's Math.round rounds them up). */
 export const roundHalfAway = (value: number): number =>
-	Num.sum(Num.multiply(sign(value), Num.round(abs(value), 0)), 0)
+	Num.sum(Num.multiply(Num.sign(value), Num.round(Math.abs(value), 0)), 0)
 
 /** Go's time.Duration is int64 nanoseconds; longer durations are "out of range" in Prometheus. */
 const MAX_DURATION_MS = 9_223_372_036_854
 const INT64_LIMIT = 2 ** 63
 
 const inDurationRange = (ms: number): number | undefined =>
-	Number.isFinite(ms) && abs(ms) <= MAX_DURATION_MS ? ms : undefined
+	Number.isFinite(ms) && Math.abs(ms) <= MAX_DURATION_MS ? ms : undefined
 
 /** A Prometheus duration (`1h30m`, `5m`, `250ms`) or a plain number of seconds, in ms. Undefined when invalid. */
 export const parseDurationMs = (text: string): number | undefined => {
@@ -48,7 +47,9 @@ export const parseDurationMs = (text: string): number | undefined => {
 	if (seconds !== undefined) {
 		// The int64 limit applies to the rounded nanoseconds, before truncating.
 		const ns = roundHalfAway(Num.multiply(seconds, 1e9))
-		return Number.isFinite(ns) && abs(ns) < INT64_LIMIT ? trunc(Num.divideUnsafe(ns, 1e6)) : undefined
+		return Number.isFinite(ns) && Math.abs(ns) < INT64_LIMIT
+			? Math.trunc(Num.divideUnsafe(ns, 1e6))
+			: undefined
 	}
 	if (!/^(\d+(ms|y|w|d|h|m|s))+$/.test(text)) return undefined
 	let total = 0
@@ -71,7 +72,7 @@ export const formatDuration = (ms: number): string => {
 	let out = ""
 	for (const unit of UNIT_ORDER) {
 		const size = lookup(UNIT_MS, unit) ?? 1
-		const count = floor(Num.divideUnsafe(rest, size))
+		const count = Math.floor(Num.divideUnsafe(rest, size))
 		if (count > 0) {
 			out += `${count}${unit}`
 			rest = Num.subtract(rest, Num.multiply(count, size))

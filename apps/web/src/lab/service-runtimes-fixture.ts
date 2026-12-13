@@ -1,4 +1,3 @@
-import { floor, sin } from "@maple/math"
 import { ServiceName } from "@maple/domain/http"
 import { V2SourceMap } from "@maple/domain/http/v2"
 import { DateTime, Number as Num, Array as Arr, Order, Schema } from "effect"
@@ -23,8 +22,8 @@ const start = Num.subtract(RUNTIMES_NOW, Num.multiply(BUCKETS, MINUTE))
 /** A smooth, repeatable wobble in [-1, 1] per bucket. */
 const wobble = (index: number, phase: number) =>
 	Num.sum(
-		Num.multiply(sin(Num.sum(Num.divideUnsafe(index, 4), phase)), 0.6),
-		Num.multiply(sin(Num.sum(Num.divideUnsafe(index, 1.7), Num.multiply(phase, 2))), 0.4),
+		Num.multiply(Math.sin(Num.sum(Num.divideUnsafe(index, 4), phase)), 0.6),
+		Num.multiply(Math.sin(Num.sum(Num.divideUnsafe(index, 1.7), Num.multiply(phase, 2))), 0.4),
 	)
 
 /** The bucket 9b2f0d1 was first seen in: from here the error rate holds near 1.4%. */
@@ -86,7 +85,7 @@ const sideOf = (from: number, to: number) => {
 			sumOf(Arr.map(points, (point) => Num.multiply(point.totalCount, point.errorRate))),
 			0,
 		),
-		p95: p95s[floor(Num.multiply(p95s.length, 0.95))] ?? 0,
+		p95: p95s[Math.floor(Num.multiply(p95s.length, 0.95))] ?? 0,
 	}
 }
 

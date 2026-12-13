@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-client/datetime"
 import { Number as Num, Array as Arr, Option, Result } from "effect"
 import { toneBoxClass } from "./tone-box"
@@ -98,7 +97,7 @@ export const placeBar = (
 
 /** The wall-clock days the range covers in `timeZone`, each clipped to the range. */
 export const timelineDays = (fromMs: number, toMs: number, timeZone: string): ReadonlyArray<TimelineDay> => {
-	const count = Num.increment(ceil(Num.divideUnsafe(Num.subtract(toMs, fromMs), 82_800_000)))
+	const count = Num.increment(Math.ceil(Num.divideUnsafe(Num.subtract(toMs, fromMs), 82_800_000)))
 	return Arr.flatMap(Arr.range(0, count), (offset): ReadonlyArray<TimelineDay> => {
 		const startMs = zonedDayStart(fromMs, timeZone, offset)
 		const endMs = zonedDayStart(fromMs, timeZone, Num.increment(offset))

@@ -1,4 +1,3 @@
-import { ceil } from "@maple/math"
 import {
 	AI_EVALUATION_SERIES_MAX_BUCKETS,
 	type AiEvaluationScore,
@@ -80,7 +79,7 @@ const boundedBucketSeconds = (payload: GetAiEvaluatorRequest): number => {
 	)
 	return Num.ReducerMax.combine(
 		payload.bucketSeconds,
-		ceil(Num.divideUnsafe(spanSeconds, AI_EVALUATION_SERIES_MAX_BUCKETS)),
+		Math.ceil(Num.divideUnsafe(spanSeconds, AI_EVALUATION_SERIES_MAX_BUCKETS)),
 	)
 }
 

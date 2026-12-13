@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/errors`: the issues list. One instance per org; search changes arrive as props. */
-import { abs } from "@maple/math"
 import { type ErrorIssueId, IssueKind, WORKFLOW_STATE_ORDER, type WorkflowState } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { pluralize } from "@maple/ui/lib/format"
@@ -428,7 +427,7 @@ const toggledSelection = ($: Modelled, id: string, isShift: boolean): Partial<Hu
 			const [from, to] = ends.value
 			const range = Arr.take(
 				Arr.drop(ids, Num.ReducerMin.combine(from, to)),
-				Num.increment(abs(Num.subtract(to, from))),
+				Num.increment(Math.abs(Num.subtract(to, from))),
 			)
 			return { selectedIds: Arr.dedupe([...model.selectedIds, ...range]) }
 		}

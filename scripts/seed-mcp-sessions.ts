@@ -12,7 +12,6 @@
  * `notes-mcp` answers tool calls with neither a session id nor a user. Rows go to TINYBIRD_HOST
  * with TINYBIRD_TOKEN (`.env.local`).
  */
-import { floor } from "@maple/math"
 import { parseArgs } from "node:util"
 import { Number as Num, DateTime, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
@@ -39,7 +38,7 @@ const random = () => {
 }
 const hex = (length: number) =>
 	Arr.join(
-		Array.from({ length }, () => floor(Num.multiply(random(), 16)).toString(16)),
+		Array.from({ length }, () => Math.floor(Num.multiply(random(), 16)).toString(16)),
 		"",
 	)
 const timeOf = (ms: number) =>

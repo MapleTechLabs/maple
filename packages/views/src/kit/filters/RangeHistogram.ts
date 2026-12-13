@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { floor, sqrt } from "@maple/math"
 import { Mount, UiSchema } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
@@ -49,7 +48,7 @@ export const TrackRangeHistogram = Mount.makeStream(
 						const ratio = Num.divideUnsafe(Num.subtract(clientX, rect.left), rect.width)
 						return Num.ReducerMin.combine(
 							Num.decrement(bounds.length),
-							Num.ReducerMax.combine(0, floor(Num.multiply(ratio, bounds.length))),
+							Num.ReducerMax.combine(0, Math.floor(Num.multiply(ratio, bounds.length))),
 						)
 					}
 					const onDown = (event: PointerEvent) => {
@@ -160,7 +159,7 @@ export const RangeHistogram = <M>(h: Html.H<M>, options: RangeHistogramOptions<M
 		)
 	}
 	const hovered = options.hoveredIndex === undefined ? undefined : buckets[options.hoveredIndex]
-	const middle = buckets[floor(Num.divideUnsafe(buckets.length, 2))] ?? first
+	const middle = buckets[Math.floor(Num.divideUnsafe(buckets.length, 2))] ?? first
 	const bounds = Arr.map(buckets, (bucket) => ({
 		from: bucket.from,
 		to: bucket.to,
@@ -207,7 +206,7 @@ export const RangeHistogram = <M>(h: Html.H<M>, options: RangeHistogramOptions<M
 										: "bg-muted-foreground/30",
 						),
 						style: styleText({
-							height: `${bucket.count === 0 ? 2 : Num.ReducerMax.combine(8, Num.multiply(sqrt(Num.divideUnsafe(bucket.count, peak)), 100))}%`,
+							height: `${bucket.count === 0 ? 2 : Num.ReducerMax.combine(8, Num.multiply(Math.sqrt(Num.divideUnsafe(bucket.count, peak)), 100))}%`,
 						}),
 					}),
 				),

@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { sqrt } from "@maple/math"
 import type { Html } from "effect/ui/html"
 import { type CacheInfo, cacheResultStyles } from "@maple/ui/lib/cache"
 import { formatDuration } from "@maple/ui/lib/format"
@@ -151,7 +150,10 @@ export const FlowSpanNode = <M>(h: Html.H<M>, nodeId: string, data: FlowNodeData
 		totalDurationMs > 0
 			? Num.ReducerMin.combine(
 					1,
-					Num.ReducerMax.combine(0.02, sqrt(Num.divideUnsafe(railDurationMs, totalDurationMs))),
+					Num.ReducerMax.combine(
+						0.02,
+						Math.sqrt(Num.divideUnsafe(railDurationMs, totalDurationMs)),
+					),
 				)
 			: 0
 	const text = primaryText(span, desc)
@@ -239,7 +241,7 @@ export const FlowSpanNode = <M>(h: Html.H<M>, nodeId: string, data: FlowNodeData
 const LABEL_SHARE_THRESHOLD = 0.05
 
 const strokeWidthForShare = (share: number): number =>
-	Num.ReducerMin.combine(4, Num.sum(1.5, Num.multiply(2.5, sqrt(Num.ReducerMax.combine(0, share)))))
+	Num.ReducerMin.combine(4, Num.sum(1.5, Num.multiply(2.5, Math.sqrt(Num.ReducerMax.combine(0, share)))))
 
 const formatShare = (share: number): string | undefined => {
 	const pct = Num.round(Num.multiply(share, 100), 0)

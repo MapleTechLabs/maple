@@ -3,7 +3,6 @@
  * page of findings to a sink as it reads it and answers with the service's state there and the
  * next cursor. Owns the SDK imports, so `AwsSecurityFindingsService` loads it with the first poll.
  */
-import { floor } from "@maple/math"
 import * as AccessAnalyzer from "@distilled.cloud/aws/accessanalyzer"
 import * as Account from "@distilled.cloud/aws/account"
 import * as Category from "@distilled.cloud/aws/Category"
@@ -281,11 +280,18 @@ const readWindows = <E>(
 				if (read.pages < WINDOW_PAGES) return Effect.succeed({ ...stop, count: total })
 				const fitted =
 					read.oldestMs === undefined || read.oldestMs <= from
-						? floor(Num.divideUnsafe(width, 8))
-						: floor(Num.multiply(Num.subtract(to, read.oldestMs), 0.8))
-				const next = Num.max(MIN_WINDOW_MS, Num.min(fitted, floor(Num.divideUnsafe(width, 2))))
+						? Math.floor(Num.divideUnsafe(width, 8))
+						: Math.floor(Num.multiply(Num.subtract(to, read.oldestMs), 0.8))
+				const next = Num.max(MIN_WINDOW_MS, Num.min(fitted, Math.floor(Num.divideUnsafe(width, 2))))
 				// Growing back stops short of the window that was too full.
-				return go(from, next, Num.max(next, floor(Num.divideUnsafe(width, 2))), left, total, skipped)
+				return go(
+					from,
+					next,
+					Num.max(next, Math.floor(Num.divideUnsafe(width, 2))),
+					left,
+					total,
+					skipped,
+				)
 			})
 		})
 	}

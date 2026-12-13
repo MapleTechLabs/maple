@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import {
 	MAX_METRICS_GROUP_BY_KEYS,
 	PRODUCT_EVENTS_NUMERIC_METRICS,
@@ -195,7 +194,7 @@ const validatePointBudget = Effect.fn("QueryEngineService.validatePointBudget")(
 ): Effect.fn.Return<void, QueryEngineValidationError> {
 	if (request.query.kind === "timeseries") {
 		const bucketSeconds = request.query.bucketSeconds ?? computeBucketSeconds(range.startMs, range.endMs)
-		const pointCount = ceil(Num.divideUnsafe(range.rangeSeconds, bucketSeconds))
+		const pointCount = Math.ceil(Num.divideUnsafe(range.rangeSeconds, bucketSeconds))
 		if (pointCount <= MAX_TIMESERIES_POINTS) return
 
 		return yield* new QueryEngineValidationError({
@@ -215,8 +214,8 @@ const validatePointBudget = Effect.fn("QueryEngineService.validatePointBudget")(
 		// Match ClickHouse's inclusive [startTime, endTime] bounds + aligned `toStartOfInterval` buckets.
 		const bucketsPerMetric = Num.increment(
 			Num.subtract(
-				floor(Num.divideUnsafe(range.endMs, bucketMs)),
-				floor(Num.divideUnsafe(range.startMs, bucketMs)),
+				Math.floor(Num.divideUnsafe(range.endMs, bucketMs)),
+				Math.floor(Num.divideUnsafe(range.startMs, bucketMs)),
 			),
 		)
 		const totalPoints = Num.multiply(metricCount, bucketsPerMetric)

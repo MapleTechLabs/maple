@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { floor as mathFloor } from "@maple/math"
 import { parseWarehouseDateTime } from "../datetime"
 
 const DEFAULT_CACHE_SECONDS = 15
@@ -25,16 +24,16 @@ export function makeDirectRouteCachePolicy(
 	const requestedTtl = options.ttlSeconds
 	const ttlSeconds =
 		requestedTtl !== undefined && Number.isFinite(requestedTtl)
-			? Num.ReducerMax.combine(1, mathFloor(requestedTtl))
+			? Num.ReducerMax.combine(1, Math.floor(requestedTtl))
 			: DEFAULT_CACHE_SECONDS
 	const requestedSnap = options.snapWindowSeconds ?? ttlSeconds
 	const snapWindowSeconds = Number.isFinite(requestedSnap)
-		? Num.ReducerMin.combine(3600, Num.ReducerMax.combine(0, mathFloor(requestedSnap)))
+		? Num.ReducerMin.combine(3600, Num.ReducerMax.combine(0, Math.floor(requestedSnap)))
 		: DEFAULT_CACHE_SECONDS
 	const requestedVersion = options.version
 	const version =
 		requestedVersion !== undefined && Number.isFinite(requestedVersion)
-			? Num.ReducerMax.combine(1, mathFloor(requestedVersion))
+			? Num.ReducerMax.combine(1, Math.floor(requestedVersion))
 			: 1
 	return { version, ttlSeconds, snapWindowSeconds }
 }

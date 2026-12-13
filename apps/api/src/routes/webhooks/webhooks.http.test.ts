@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import * as Policy from "@maple/domain/policy"
 import { assert, describe, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
@@ -252,7 +251,7 @@ const makeRouterLayer = <ROut, E, RIn>(
 
 const signedHeaders = (secret: string, body: string, nowMs: number, id = "msg_test") =>
 	Effect.gen(function* () {
-		const timestamp = String(floor(nowMs / 1000))
+		const timestamp = String(Math.floor(nowMs / 1000))
 		const signature = yield* signSvix(secret, id, timestamp, body)
 		return { "svix-id": id, "svix-timestamp": timestamp, "svix-signature": `v1,${signature}` }
 	})

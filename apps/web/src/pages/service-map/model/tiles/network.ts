@@ -1,4 +1,3 @@
-import { atan2, cos, sin } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import { type Link, linkState, type Placements } from "./board"
 import { type Cell, cellToPoint, type Point } from "./hex"
@@ -31,13 +30,13 @@ export interface Network {
 export const STATION_DISTANCE = 1.15
 
 const towards = (from: Point, to: Point): number =>
-	atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0]))
+	Math.atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0]))
 
 const stationOf = (centre: Point, corner: Point): Point => {
 	const angle = towards(centre, corner)
 	return [
-		Num.sum(centre[0], Num.multiply(cos(angle), STATION_DISTANCE)),
-		Num.sum(centre[1], Num.multiply(sin(angle), STATION_DISTANCE)),
+		Num.sum(centre[0], Num.multiply(Math.cos(angle), STATION_DISTANCE)),
+		Num.sum(centre[1], Num.multiply(Math.sin(angle), STATION_DISTANCE)),
 	]
 }
 

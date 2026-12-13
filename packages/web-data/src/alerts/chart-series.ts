@@ -1,4 +1,3 @@
-import { abs, floor } from "@maple/math"
 import type {
 	AlertCheckDocument,
 	AlertEvaluationStatus,
@@ -76,15 +75,17 @@ export function downsample(rows: ReadonlyArray<ChartPoint>): ChartPoint[] {
 	// The guard proves non-emptiness once, so head/last below are total.
 	if (!Arr.isReadonlyArrayNonEmpty(rows) || rows.length <= MAX_PLOTTED_POINTS) return [...rows]
 	// Two survivors per bucket keeps the output within the point budget.
-	const bucketCount = floor(Num.divideUnsafe(MAX_PLOTTED_POINTS, 2))
+	const bucketCount = Math.floor(Num.divideUnsafe(MAX_PLOTTED_POINTS, 2))
 	const out: ChartPoint[] = []
 	const push = (row: ChartPoint) => {
 		if (out[Num.decrement(out.length)] !== row) out.push(row)
 	}
 	push(Arr.headNonEmpty(rows))
 	for (let bucket = 0; bucket < bucketCount; bucket = Num.increment(bucket)) {
-		const start = floor(Num.divideUnsafe(Num.multiply(bucket, rows.length), bucketCount))
-		const end = floor(Num.divideUnsafe(Num.multiply(Num.increment(bucket), rows.length), bucketCount))
+		const start = Math.floor(Num.divideUnsafe(Num.multiply(bucket, rows.length), bucketCount))
+		const end = Math.floor(
+			Num.divideUnsafe(Num.multiply(Num.increment(bucket), rows.length), bucketCount),
+		)
 		let minRow: Option.Option<ChartPoint> = Option.none()
 		let maxRow: Option.Option<ChartPoint> = Option.none()
 		let min = Number.POSITIVE_INFINITY
@@ -344,7 +345,7 @@ export const mergeGhost = (
 	const [firstRow, secondRow] = primary
 	const spacing =
 		firstRow !== undefined && secondRow !== undefined
-			? abs(Num.subtract(secondRow.t, firstRow.t))
+			? Math.abs(Num.subtract(secondRow.t, firstRow.t))
 			: fallbackSpacing
 	const tolerance = Num.ReducerMax.combine(spacing, 1)
 	let cursor = 0
@@ -354,16 +355,17 @@ export const mergeGhost = (
 		let candidate = ghostPoints[cursor] ?? Arr.headNonEmpty(ghostPoints)
 		for (
 			let next = ghostPoints[Num.increment(cursor)];
-			next !== undefined && abs(Num.subtract(next.t, row.t)) <= abs(Num.subtract(candidate.t, row.t));
+			next !== undefined &&
+			Math.abs(Num.subtract(next.t, row.t)) <= Math.abs(Num.subtract(candidate.t, row.t));
 			next = ghostPoints[Num.increment(cursor)]
 		) {
 			cursor = Num.increment(cursor)
 			candidate = next
 		}
-		if (abs(Num.subtract(candidate.t, row.t)) > tolerance) return row
+		if (Math.abs(Num.subtract(candidate.t, row.t)) > tolerance) return row
 		const own = row[SINGLE_KEY]
 		if (typeof own === "number") {
-			const gap = abs(Num.subtract(own, candidate.v))
+			const gap = Math.abs(Num.subtract(own, candidate.v))
 			if (maxGap == null || gap > maxGap) maxGap = gap
 		}
 		return { ...row, [GHOST_KEY]: candidate.v }

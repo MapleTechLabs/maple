@@ -1,4 +1,3 @@
-import { PI, ceil, sin } from "@maple/math"
 import { FACE_TONE, fade, type InkPalette } from "./appearance"
 import type { FactoryLink } from "./factory-routing"
 import type { District } from "./spatial-layout"
@@ -113,7 +112,7 @@ function meadowOutline({ id, width, depth }: District) {
 			...wave,
 			phase: Num.multiply(
 				Num.remainder(Num.multiply(salt, Num.sum(i, 3)), 360),
-				Num.divideUnsafe(PI, 180),
+				Num.divideUnsafe(Math.PI, 180),
 			),
 		}),
 	)
@@ -125,7 +124,10 @@ function meadowOutline({ id, width, depth }: District) {
 		const noise = Arr.reduce(waves, 0, (sum, { k, a, phase }) =>
 			Num.sum(
 				sum,
-				Num.multiply(a, sin(Num.sum(Num.multiply(Num.multiply(Num.multiply(2, PI), k), t), phase))),
+				Num.multiply(
+					a,
+					Math.sin(Num.sum(Num.multiply(Num.multiply(Num.multiply(2, Math.PI), k), t), phase)),
+				),
 			),
 		)
 		return point
@@ -158,7 +160,7 @@ export function meadowMat(_scope: Scope, { district, palette }: { district: Dist
 		bevelEnabled: false,
 	})
 	// Shape y becomes world -z, extrusion becomes height.
-	faces.rotateX(Num.divideUnsafe(-PI, 2)).translate(x, PLINTH_FLOOR, z)
+	faces.rotateX(Num.divideUnsafe(-Math.PI, 2)).translate(x, PLINTH_FLOOR, z)
 	shadeFaces(faces)
 	const lines = new THREE.EdgesGeometry(faces, 35)
 	const tufts = meadowTufts(edge, x, top, z, district.id)
@@ -260,7 +262,7 @@ export function wornPaths(
 	for (const link of links) {
 		const salt = linkSeed(link.id)
 		const length = link.curve.getLength()
-		const samples = Num.ReducerMax.combine(8, ceil(Num.divideUnsafe(length, 0.2)))
+		const samples = Num.ReducerMax.combine(8, Math.ceil(Num.divideUnsafe(length, 0.2)))
 		const start = Num.divideUnsafe(vertices.length, 3)
 		for (let i = 0; i <= samples; i = Num.increment(i)) {
 			const point = link.curve.getPointAt(Num.divideUnsafe(i, samples))
@@ -270,10 +272,10 @@ export function wornPaths(
 				// Ragged edges: each side frays on its own seeded rhythm.
 				const fray = Num.sum(
 					Num.multiply(
-						sin(Num.sum(Num.sum(Num.multiply(i, 1.7), salt), Num.multiply(sign, 2.3))),
+						Math.sin(Num.sum(Num.sum(Num.multiply(i, 1.7), salt), Num.multiply(sign, 2.3))),
 						0.5,
 					),
-					Num.multiply(sin(Num.sum(Num.multiply(i, 0.61), Num.multiply(salt, 0.37))), 0.5),
+					Num.multiply(Math.sin(Num.sum(Num.multiply(i, 0.61), Num.multiply(salt, 0.37))), 0.5),
 				)
 				const half = Num.sum(
 					Num.sum(link.kind === "conveyor" ? 0.36 : 0.24, 0.16),

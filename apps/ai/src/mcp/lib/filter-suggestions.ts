@@ -1,4 +1,3 @@
-import { abs, floor } from "@maple/math"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 /**
  * "Did you mean" hints for an empty result. A filter value that matches nothing
@@ -53,11 +52,14 @@ export const closestMatches = (
 			continue
 		}
 		if (hay.length > 0 && (Str.includes(needle)(hay) || Str.includes(hay)(needle))) {
-			scored.push({ name, score: Num.divideUnsafe(abs(Num.subtract(hay.length, needle.length)), 1000) })
+			scored.push({
+				name,
+				score: Num.divideUnsafe(Math.abs(Num.subtract(hay.length, needle.length)), 1000),
+			})
 			continue
 		}
 		const distance = editDistance(needle, hay)
-		if (distance <= Num.ReducerMax.combine(2, floor(Num.divideUnsafe(needle.length, 3))))
+		if (distance <= Num.ReducerMax.combine(2, Math.floor(Num.divideUnsafe(needle.length, 3))))
 			scored.push({ name, score: distance })
 		else if (abbreviates(needle, hay)) scored.push({ name, score: 2.5 })
 	}

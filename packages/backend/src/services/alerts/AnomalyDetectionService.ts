@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import {
 	AnomalyDetectorSettingsDocument,
@@ -396,7 +395,7 @@ const make: Effect.Effect<
 		orgId: OrgId,
 		nowMs: number,
 	) {
-		const key = `${orgId}:${mathFloor(Num.divideUnsafe(nowMs, HOUR_MS))}`
+		const key = `${orgId}:${Math.floor(Num.divideUnsafe(nowMs, HOUR_MS))}`
 		const [golden, logs, errorSpikes] = yield* Effect.all(
 			[
 				readBaseline<GoldenBaselineRow>(GOLDEN_BASELINE_CACHE_BUCKET, key),
@@ -887,7 +886,7 @@ const make: Effect.Effect<
 			Num.subtract(endMs, TIMESERIES_MAX_WINDOW_MS),
 		)
 
-		const currentHourStartMs = Num.multiply(mathFloor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+		const currentHourStartMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
 		// The in-progress hour's point is the detector's own observation: the last 60 minutes.
 		// It is drawn whenever the chart reaches now, even if that hour has no row yet.
 		const isLiveBucket = (hourMs: number) => hourMs >= currentHourStartMs
@@ -956,7 +955,7 @@ const make: Effect.Effect<
 				startTime: formatWarehouseDateTime(
 					Num.subtract(
 						Num.multiply(
-							mathFloor(
+							Math.floor(
 								Num.divideUnsafe(
 									Num.ReducerMin.combine(startMs, currentHourStartMs),
 									HOUR_MS,
@@ -1406,7 +1405,7 @@ const make: Effect.Effect<
 					orgId: tenant.orgId,
 					startTime: DateTime.makeUnsafe(Num.subtract(nowMs, BASELINE_WINDOW_MS)),
 					endTime: DateTime.makeUnsafe(
-						Num.multiply(mathFloor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS),
+						Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS),
 					),
 				})
 				const rows = yield* withOutboundPermit(
@@ -1524,7 +1523,7 @@ const make: Effect.Effect<
 		const muted = new Set(parseMutedSignals(settings.mutedSignalsJson))
 		const sensitivity = SENSITIVITY[settings.sensitivity] ?? SENSITIVITY.normal
 		const tenant = systemTenant(orgId, SYSTEM_USER_ID)
-		const currentHourStartMs = Num.multiply(mathFloor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+		const currentHourStartMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
 		const config = { sensitivity }
 		// Non-production environments (staging, pr-123...) are skipped unless the org opted them in.
 		const watched = (deploymentEnv: string) =>
@@ -2658,7 +2657,7 @@ const make: Effect.Effect<
 		const nowMs = yield* Clock.currentTimeMillis
 		const runRetention =
 			Num.remainder(
-				mathFloor(Num.divideUnsafe(nowMs, TICK_CADENCE_MS)),
+				Math.floor(Num.divideUnsafe(nowMs, TICK_CADENCE_MS)),
 				RETENTION_PHASE_EVERY_N_TICKS,
 			) === 0
 

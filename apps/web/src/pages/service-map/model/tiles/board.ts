@@ -1,4 +1,3 @@
-import { abs, hypot, imul, log10 } from "@maple/math"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 import type { Topology3D } from "../three/types"
 import { type Cell, cellKey, cellToPoint, hexDistance, neighbours, ORIGIN, type Point, sameCell } from "./hex"
@@ -67,7 +66,7 @@ export const linksOf = (topology: Topology): ReadonlyArray<Link> => {
 }
 
 /** How hard a link pulls its two tiles together: every link counts, busy ones a little more. */
-const pull = (link: Link): number => Num.sum(1, log10(Num.sum(1, link.callsPerSecond)))
+const pull = (link: Link): number => Num.sum(1, Math.log10(Num.sum(1, link.callsPerSecond)))
 
 interface Neighbour {
 	readonly other: string
@@ -301,7 +300,7 @@ export const placesOf = (cells: Placements, heldId: string, targets: Targets): R
  * board), a place off to the side counting as further away. `from` itself when none lies that way. */
 export const stepTarget = (places: ReadonlyArray<Cell>, from: Cell, direction: Point): Cell => {
 	const [fromX, fromZ] = cellToPoint(from)
-	const length = Num.ReducerMax.combine(1e-9, hypot(direction[0], direction[1]))
+	const length = Num.ReducerMax.combine(1e-9, Math.hypot(direction[0], direction[1]))
 	const [wayX, wayZ] = [Num.divideUnsafe(direction[0], length), Num.divideUnsafe(direction[1], length)]
 	const best = Arr.reduce(places, { cell: from, cost: Infinity }, (found, cell) => {
 		const [x, z] = cellToPoint(cell)
@@ -309,7 +308,7 @@ export const stepTarget = (places: ReadonlyArray<Cell>, from: Cell, direction: P
 			Num.multiply(Num.subtract(x, fromX), wayX),
 			Num.multiply(Num.subtract(z, fromZ), wayZ),
 		)
-		const aside = abs(
+		const aside = Math.abs(
 			Num.subtract(
 				Num.multiply(Num.subtract(x, fromX), wayZ),
 				Num.multiply(Num.subtract(z, fromZ), wayX),
@@ -460,7 +459,7 @@ export interface Wild {
 
 /** Whether a cell two steps out is land: a little over half are, so the coast is ragged. */
 const isOuterLand = (cell: Cell): boolean =>
-	Num.remainder((imul(cell.q, 73856093) ^ imul(cell.r, 19349663)) >>> 0, 100) < 42
+	Num.remainder((Math.imul(cell.q, 73856093) ^ Math.imul(cell.r, 19349663)) >>> 0, 100) < 42
 
 /** The open country round the tiles: every free cell that touches a tile and is not a lake, and
  * some of the cells beyond those. A tile put on one of them takes its place. */

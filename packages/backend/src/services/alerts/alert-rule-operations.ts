@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { highestBreachedLevel } from "@maple/alerting-core"
 import {
 	alertIntervalsFitting,
@@ -443,8 +442,11 @@ export const makeAlertRuleOperations = (options: {
 		// Tumbling windows aligned to the epoch — the same alignment the CH
 		// timeseries bucketing (toStartOfInterval) uses, so the preview grid
 		// lines up with the rows evaluateSeries returns.
-		const endMs = Num.multiply(floor(Num.divideUnsafe(requestedEndMs, windowMs)), windowMs)
-		const alignedStartMs = Num.multiply(floor(Num.divideUnsafe(requestedStartMs, windowMs)), windowMs)
+		const endMs = Num.multiply(Math.floor(Num.divideUnsafe(requestedEndMs, windowMs)), windowMs)
+		const alignedStartMs = Num.multiply(
+			Math.floor(Num.divideUnsafe(requestedStartMs, windowMs)),
+			windowMs,
+		)
 		const maxBuckets = MAX_PREVIEW_BUCKETS
 		const minStartMs = Num.subtract(endMs, Num.multiply(maxBuckets, windowMs))
 		const startMs = Num.ReducerMax.combine(alignedStartMs, minStartMs)

@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 import * as THREE from "three"
 import { describe, expect, it } from "vitest"
@@ -85,7 +84,7 @@ describe("a round trip", () => {
 		expect(farthest).toBeGreaterThan(9.5)
 		// It is back where it started after a lap, without jumping there.
 		const steps = Arr.map(Arr.zip(seen, Arr.drop(seen, 1)), ([before, after]) =>
-			abs((before[0] ?? 0) - (after[0] ?? 0)),
+			Math.abs((before[0] ?? 0) - (after[0] ?? 0)),
 		)
 		expect(Num.ReducerMax.combineAll(steps)).toBeLessThan(1.5)
 	})
@@ -110,7 +109,9 @@ describe("a round trip", () => {
 		expect(Num.ReducerMax.combineAll(noses)).toBeGreaterThan(9.5)
 		// After the far station it comes home, and it never jumps: it tops out at a unit a second.
 		expect(Num.ReducerMin.combineAll(Arr.drop(noses, turned))).toBeLessThan(2.5)
-		const steps = Arr.map(Arr.zip(noses, Arr.drop(noses, 1)), ([before, after]) => abs(before - after))
+		const steps = Arr.map(Arr.zip(noses, Arr.drop(noses, 1)), ([before, after]) =>
+			Math.abs(before - after),
+		)
 		expect(Num.ReducerMax.combineAll(steps)).toBeLessThan(1.5)
 	})
 
@@ -121,7 +122,7 @@ describe("a round trip", () => {
 		fleet.setRunning(() => false)
 		fleet.frame(0.05, true)
 		expect(
-			abs(Num.ReducerMax.combineAll(whereOn(fleet, "c>d", 5)) - Num.ReducerMax.combineAll(before)),
+			Math.abs(Num.ReducerMax.combineAll(whereOn(fleet, "c>d", 5)) - Num.ReducerMax.combineAll(before)),
 		).toBeLessThan(0.2)
 	})
 

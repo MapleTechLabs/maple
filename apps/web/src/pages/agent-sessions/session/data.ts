@@ -1,5 +1,4 @@
 /** What every session view reads, built from the pages in hand, and the drain's next request. */
-import { floor as mathFloor } from "@maple/math"
 import {
 	buildSessionSummary,
 	buildSessionTurns,
@@ -133,7 +132,7 @@ export const afterFailed = (more: MoreState, isTooLarge: boolean): MoreState => 
 	if (!isTooLarge || last.limit <= MIN_PAGE_SIZE) return { ...more, status: "failed" }
 	const halved: MoreRequest = {
 		...last,
-		limit: Num.ReducerMax.combine(MIN_PAGE_SIZE, mathFloor(Num.divideUnsafe(last.limit, 2))),
+		limit: Num.ReducerMax.combine(MIN_PAGE_SIZE, Math.floor(Num.divideUnsafe(last.limit, 2))),
 	}
 	return { ...more, requests: [...more.requests.slice(0, -1), halved] }
 }

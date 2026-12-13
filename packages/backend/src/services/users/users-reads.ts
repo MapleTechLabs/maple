@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import {
 	UserActivityResponse,
 	UserCalendarResponse,
@@ -135,7 +134,7 @@ export const bucketActivity = (
 	const span = Num.ReducerMax.combine(1, Num.subtract(window.endMs, window.startMs))
 	const empty: ReadonlyArray<number> = Arr.makeBy(buckets, () => 0)
 	return Arr.reduce(Arr.zip(hours, counts), empty, (sums, [hour, count]) => {
-		const offset = mathFloor(
+		const offset = Math.floor(
 			Num.divideUnsafe(
 				Num.multiply(Num.subtract(Num.multiply(hour, 1000), window.startMs), buckets),
 				span,
@@ -1263,7 +1262,7 @@ export const severityOf = (text: string, number: number): string =>
 		: number < 1
 			? "UNSPECIFIED"
 			: (SEVERITY_LEVELS[
-					Num.ReducerMin.combine(5, mathFloor(Num.divideUnsafe(Num.decrement(number), 4)))
+					Num.ReducerMin.combine(5, Math.floor(Num.divideUnsafe(Num.decrement(number), 4)))
 				] ?? "FATAL")
 
 const isErrorSeverity = (severity: string): boolean =>

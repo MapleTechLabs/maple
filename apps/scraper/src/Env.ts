@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	Config,
@@ -95,7 +94,7 @@ export class ScraperEnv extends Context.Service<ScraperEnv, ScraperEnvConfig>()(
 		// Unset, an org gets half the shared permits: it cannot hold them all, and a large org is
 		// not slowed while the rest sit idle. Read from the shared setting, so lowering that follows.
 		UPTIME_ORG_CONCURRENCY: Option.getOrElse(env.UPTIME_ORG_CONCURRENCY, () =>
-			Num.ReducerMax.combine(1, floor(Num.divideUnsafe(env.UPTIME_CONCURRENCY, 2))),
+			Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(env.UPTIME_CONCURRENCY, 2))),
 		),
 		MAPLE_API_URL: Str.replace(/\/$/, "")(env.MAPLE_API_URL),
 		MAPLE_INGEST_URL: Str.replace(/\/$/, "")(env.MAPLE_INGEST_URL),

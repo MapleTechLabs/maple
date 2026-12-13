@@ -7,7 +7,6 @@
  * stamped in. Lines are read in order and only ever move forward through the steps that ran; within
  * a shared second, the line that opens a step of the next step's kind is what moves them on.
  */
-import { floor, trunc } from "@maple/math"
 import type { WorkflowJobJob } from "@maple/domain/http"
 import { Number as Num, Order, Stream, Array as Arr, String as Str } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
@@ -153,7 +152,7 @@ export const jobLogRecords = <E, R>(
 
 	/** The step a line stamped at `stamp` belongs to, never one before `state.step`. */
 	const stepOf = (state: ReaderState, stamp: Stamp, text: string) => {
-		const second = Num.multiply(floor(Num.divideUnsafe(stamp.ms, 1000)), 1000)
+		const second = Num.multiply(Math.floor(Num.divideUnsafe(stamp.ms, 1000)), 1000)
 		// Past a step once the next one started in an earlier second, or this one ended in one.
 		const advance = (index: number): number => {
 			const current = steps[index]?.step
@@ -223,7 +222,7 @@ export const jobLogRecords = <E, R>(
 		]
 	}
 
-	const start: Stamp = { unixNano: `${trunc(job.startedAtMs)}000000`, ms: job.startedAtMs }
+	const start: Stamp = { unixNano: `${Math.trunc(job.startedAtMs)}000000`, ms: job.startedAtMs }
 	return lines.pipe(
 		Stream.mapAccum((): ReaderState => ({ chars: 0, stamp: start, step: -1, stepLines: 0 }), read),
 		Stream.takeUntil((entry) => entry.last),

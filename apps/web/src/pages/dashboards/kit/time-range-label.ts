@@ -1,6 +1,5 @@
 import * as Num from "effect/Number"
 import * as DateTime from "effect/DateTime"
-import { abs } from "@maple/math"
 import type { TimeRange } from "@maple/widgets/dashboard"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { pluralize } from "@maple/ui/lib/format"
@@ -28,7 +27,7 @@ export const timeRangeDisplay = (
 	const end = epochOf(endTime)
 	if (start === null || end === null) return `${startTime} - ${endTime}`
 	const diffMs = Num.subtract(end, start)
-	if (abs(Num.subtract(end, nowMs)) < MINUTE) {
+	if (Math.abs(Num.subtract(end, nowMs)) < MINUTE) {
 		const minutes = Num.round(Num.divideUnsafe(diffMs, MINUTE), 0)
 		const hours = Num.round(Num.divideUnsafe(diffMs, Num.multiply(60, MINUTE)), 0)
 		const days = Num.round(Num.divideUnsafe(diffMs, Num.multiply(Num.multiply(24, 60), MINUTE)), 0)

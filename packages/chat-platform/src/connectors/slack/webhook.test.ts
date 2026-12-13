@@ -5,7 +5,6 @@
  * is the property under test — an unsigned body must not reach a decoder, and Slack must be
  * answered inside its own request whatever happened.
  */
-import { floor } from "@maple/math"
 import { createHmac } from "node:crypto"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, String as Str } from "effect"
@@ -35,7 +34,7 @@ const call = (
 		readonly timestamp?: string
 	} = {},
 ) => {
-	const timestamp = options.timestamp ?? String(floor(NOW / 1000))
+	const timestamp = options.timestamp ?? String(Math.floor(NOW / 1000))
 	const request = HttpServerRequest.fromWeb(
 		new Request("https://chat.maple.test/connectors/slack/webhook", {
 			method: "POST",

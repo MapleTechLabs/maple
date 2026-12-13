@@ -1,4 +1,3 @@
-import { abs, ceil } from "@maple/math"
 import { area, curveLinear, curveMonotoneX, line } from "d3-shape"
 import { Number as Num, Array as Arr, Record } from "effect"
 
@@ -136,7 +135,8 @@ const stepSpring = (
 	)
 	spring.velocity = Num.sum(spring.velocity, Num.multiply(force, dt))
 	spring.value = Num.sum(spring.value, Num.multiply(spring.velocity, dt))
-	const settled = abs(Num.subtract(spring.value, spring.target)) < SETTLED && abs(spring.velocity) < SETTLED
+	const settled =
+		Math.abs(Num.subtract(spring.value, spring.target)) < SETTLED && Math.abs(spring.velocity) < SETTLED
 	if (settled) {
 		spring.value = spring.target
 		spring.velocity = 0
@@ -314,7 +314,7 @@ export const createSparkSvg = (
 		)
 		state.lastTime = time
 		// Fixed substeps keep a stiff spring stable on a slow frame.
-		const steps = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(dt, Num.divideUnsafe(1, 240))))
+		const steps = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(dt, Num.divideUnsafe(1, 240))))
 		const results = Arr.map(Arr.range(1, steps), () =>
 			Arr.every(
 				[

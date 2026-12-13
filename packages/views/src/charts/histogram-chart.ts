@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { cellText } from "./series/breakdown-rows"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { Number as Num, Option, Array as Arr, Record as Rec } from "effect"
@@ -62,7 +61,7 @@ const numericBins = (
 	const counts = new Map<number, number>()
 	for (const value of values) {
 		const index = Num.ReducerMin.combine(
-			floor(Num.divideUnsafe(Num.subtract(value, min), safeWidth)),
+			Math.floor(Num.divideUnsafe(Num.subtract(value, min), safeWidth)),
 			Num.decrement(binCount),
 		)
 		counts.set(index, Num.increment(counts.get(index) ?? 0))

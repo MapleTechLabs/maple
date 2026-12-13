@@ -19,7 +19,6 @@
  *   - attributes are arrays of `{ key, value: AnyValue }`
  */
 
-import { ceil, trunc } from "@maple/math"
 import {
 	Number as Num,
 	BigInt as Big,
@@ -182,7 +181,7 @@ function idHex(value: string | undefined, byteLength: number, field: string): st
 		// Report the expectation rather than the decoded byte count: for an input
 		// that looks like hex but is the wrong length, the base64 byte count is
 		// noise ("deadbeef" is 4 hex bytes, but decodes as 6 base64 bytes).
-		const base64Chars = Num.multiply(ceil(Num.divideUnsafe(byteLength, 3)), 4)
+		const base64Chars = Num.multiply(Math.ceil(Num.divideUnsafe(byteLength, 3)), 4)
 		const shown = value.length > 80 ? `${Str.slice(0, 80)(value)}…` : value
 		throw OtlpFieldError.of(
 			`${field} must be ${byteLength} bytes: expected ${Num.multiply(byteLength, 2)} hex chars (OTLP/JSON) or ${base64Chars} base64 chars (OTLP/protobuf), got ${encodeJson(shown)} (${value.length} chars)`,
@@ -368,7 +367,7 @@ function asInt32(value: number | string | undefined): number {
 		return 0
 	}
 	const n = typeof value === "string" ? Number(value) : value
-	return Number.isFinite(n) ? trunc(n) : 0
+	return Number.isFinite(n) ? Math.trunc(n) : 0
 }
 
 /** UInt64 count field → emitted as a JS number (matches serde_json of a u64). */

@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import { Number as Num, Array as Arr } from "effect"
 
 // Tiles move by changing their grid area, which CSS cannot transition, so a reflow under a drag
@@ -43,7 +42,7 @@ export const installGridFlip = (grid: HTMLElement): (() => void) => {
 		if (before === undefined || isLifted(cell) || grid.dataset.keyboardMoving !== undefined) return
 		const dx = Num.subtract(Num.sum(before.left, Num.subtract(drawn.left, after.left)), after.left)
 		const dy = Num.subtract(Num.sum(before.top, Num.subtract(drawn.top, after.top)), after.top)
-		if (abs(dx) < 1 && abs(dy) < 1) return
+		if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
 		const animation = cell.animate(
 			reducedMotion.matches
 				? [{ opacity: 0.4 }, { opacity: 1 }]

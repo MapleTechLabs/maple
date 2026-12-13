@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertRules, Slos } from "@maple/db/tables"
@@ -274,7 +273,7 @@ export class SlosService extends Context.Service<SlosService, SlosServiceApi>()(
 			const dbExecute = makeDbExecute(database, "SlosService", makeSloPersistenceError)
 			const reads = yield* SloReadService
 			const nowMinute = Effect.map(Clock.currentTimeMillis, (now) =>
-				Num.multiply(floor(Num.divideUnsafe(now, 60_000)), 60_000),
+				Num.multiply(Math.floor(Num.divideUnsafe(now, 60_000)), 60_000),
 			)
 
 			const selectOne = (orgId: OrgId, sloId: SloId) =>

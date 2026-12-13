@@ -1,7 +1,6 @@
 // Builds the parity bench figure: a comparator bench that photographs the React build and the
 // Foldkit build fed from one fixture tank, and reads the four diffs on dial gauges.
 // Writes src/components/blog/foldkit/parity-bench.data.mjs and a standalone page for checks.
-import { PI, cos, sin } from "@maple/math"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -722,12 +721,15 @@ function console_() {
 }
 
 const needleOf = (x, share) => {
-	const angle = Num.multiply(Num.multiply(share, PI), 2)
+	const angle = Num.multiply(Num.multiply(share, Math.PI), 2)
 	return k.lineOnTop(
-		[Num.subtract(x, Num.multiply(sin(angle), 2.6)), Num.sum(GAUGE_Y, Num.multiply(cos(angle), 2.6))],
 		[
-			Num.sum(x, Num.multiply(sin(angle), Num.subtract(GAUGE_R, 3.6))),
-			Num.subtract(GAUGE_Y, Num.multiply(cos(angle), Num.subtract(GAUGE_R, 3.6))),
+			Num.subtract(x, Num.multiply(Math.sin(angle), 2.6)),
+			Num.sum(GAUGE_Y, Num.multiply(Math.cos(angle), 2.6)),
+		],
+		[
+			Num.sum(x, Num.multiply(Math.sin(angle), Num.subtract(GAUGE_R, 3.6))),
+			Num.subtract(GAUGE_Y, Num.multiply(Math.cos(angle), Num.subtract(GAUGE_R, 3.6))),
 		],
 		Num.sum(GAUGE_TOP, 0.2),
 		P,

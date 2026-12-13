@@ -1,5 +1,4 @@
 // SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
-import { ceil } from "@maple/math"
 import { createHash } from "node:crypto"
 import { quoteClickHouseString } from "@maple/domain/clickhouse"
 import {
@@ -630,7 +629,7 @@ export const nextFetchRowLimit = (
 	if (fetchedRows === 0 || fetchedBytes <= 0) return INITIAL_FETCH_ROWS
 	const averageRowBytes = Num.divideUnsafe(fetchedBytes, fetchedRows)
 	// Aim slightly past the byte budget so a typical batch still fills it.
-	const target = ceil(Num.divideUnsafe(Num.multiply(table.batchBytes, 1.25), averageRowBytes))
+	const target = Math.ceil(Num.divideUnsafe(Num.multiply(table.batchBytes, 1.25), averageRowBytes))
 	return Num.ReducerMax.combine(1, Num.ReducerMin.combine(table.batchRows, target))
 }
 

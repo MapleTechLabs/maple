@@ -1,4 +1,3 @@
-import { floor as mathFloor } from "@maple/math"
 import { encodeJson } from "@maple/views/data/request-key"
 import {
 	type AdvisorySummary,
@@ -228,10 +227,10 @@ export const timelineValues = (
 	count: number,
 ): ReadonlyArray<number> => {
 	const bucketMs = Num.multiply(bucketSeconds, 1000)
-	const last = Num.multiply(mathFloor(Num.divideUnsafe(nowMs, bucketMs)), bucketMs)
+	const last = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, bucketMs)), bucketMs)
 	const byBucket = new Map(
 		Arr.map(exposure.timeline, (point) => [
-			Num.multiply(mathFloor(Num.divideUnsafe(toEpochMs(point.bucket), bucketMs)), bucketMs),
+			Num.multiply(Math.floor(Num.divideUnsafe(toEpochMs(point.bucket), bucketMs)), bucketMs),
 			point.requests,
 		]),
 	)
@@ -369,7 +368,7 @@ const HOUR_MS = 3_600_000
 
 /** The rollup is hourly, so a combination seen in the current hour cannot be dated closer. */
 export const isSeenThisHour = (lastSeen: string, nowMs: number): boolean =>
-	toEpochMs(lastSeen) >= Num.multiply(mathFloor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+	toEpochMs(lastSeen) >= Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
 
 export const runtimeLabelOf = (entry: RuntimeEntry): string => {
 	if ("product" in entry.posture) return RUNTIME_PRODUCTS[entry.posture.product].label

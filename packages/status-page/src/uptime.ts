@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import {
 	STATUS_PAGE_HISTORY_DAYS,
 	type StatusPageDayBar,
@@ -25,7 +24,7 @@ const percentOf = (days: ReadonlyArray<StatusPageDayBar>): number | null => {
 	const percent = uptimePercent(days)
 	return percent === null
 		? null
-		: Num.divideUnsafe(floor(Number(Num.multiply(percent, 10_000).toFixed(6))), 10_000)
+		: Num.divideUnsafe(Math.floor(Number(Num.multiply(percent, 10_000).toFixed(6))), 10_000)
 }
 
 /**

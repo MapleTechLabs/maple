@@ -3,7 +3,6 @@
  * rules' checks. Reads `alert_checks` and, for deploy gates, new service versions; the replay
  * itself is pure (`@maple/alerting-core/flow-backtest`). No side effects.
  */
-import { floor } from "@maple/math"
 import {
 	type BacktestDeploy,
 	breachEpisodes,
@@ -140,7 +139,10 @@ export class AlertFlowBacktestService extends Context.Service<
 			graph: AlertFlowGraph,
 			days: number = DEFAULT_BACKTEST_DAYS,
 		) {
-			const window = Num.ReducerMin.combine(Num.ReducerMax.combine(1, floor(days)), MAX_BACKTEST_DAYS)
+			const window = Num.ReducerMin.combine(
+				Num.ReducerMax.combine(1, Math.floor(days)),
+				MAX_BACKTEST_DAYS,
+			)
 			yield* Effect.annotateCurrentSpan({
 				orgId,
 				"maple.alert_flow.nodes": graph.nodes.length,

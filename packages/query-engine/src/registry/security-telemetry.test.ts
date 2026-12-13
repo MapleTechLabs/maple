@@ -1,4 +1,3 @@
-import { ceil as mathCeil } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import { SecurityExposureRequest } from "@maple/domain/http/query-engine"
 import { scannerTimelineBucketSeconds } from "./queries"
@@ -19,6 +18,6 @@ describe("scannerTimelineBucketSeconds", () => {
 	it("widens a bucket too fine for the window so the newest buckets are not cut", () => {
 		const bucket = scannerTimelineBucketSeconds(request(1))
 		// Epoch-aligned buckets: an unaligned 30-day window touches at most ceil(window / bucket) + 1.
-		expect(mathCeil((30 * 86400) / bucket) + 1).toBeLessThanOrEqual(2000)
+		expect(Math.ceil((30 * 86400) / bucket) + 1).toBeLessThanOrEqual(2000)
 	})
 })

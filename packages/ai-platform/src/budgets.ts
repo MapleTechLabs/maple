@@ -4,7 +4,6 @@
 
 /** Fan-out cap for tool calls issued in the same assistant turn. */
 import * as Num from "effect/Number"
-import { floor } from "@maple/math"
 export const TOOL_CONCURRENCY = 4
 
 /**
@@ -25,5 +24,5 @@ const LIVE_CONTEXT_FRACTION = 0.6
 export const liveContextLimit = (modelContextTokens: number, cap: number = MAX_LIVE_CONTEXT_TOKENS): number =>
 	Num.ReducerMax.combine(
 		1,
-		Num.ReducerMin.combine(floor(Num.multiply(modelContextTokens, LIVE_CONTEXT_FRACTION)), cap),
+		Num.ReducerMin.combine(Math.floor(Num.multiply(modelContextTokens, LIVE_CONTEXT_FRACTION)), cap),
 	)

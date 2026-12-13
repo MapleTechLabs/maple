@@ -1,6 +1,5 @@
 // Pure models behind /infra/vercel: the projects list joins the connection's inventory (names,
 // frameworks, deployments) with what the drains delivered in the window.
-import { floor } from "@maple/math"
 import type {
 	VercelAiGatewayBucket,
 	VercelDeploymentSummary,
@@ -117,7 +116,7 @@ export function fillBuckets<T extends { readonly bucket: string }>(
 	const endMs = toEpochMs(window.endTime)
 	const filled: T[] = []
 	for (
-		let ms = Num.multiply(floor(Num.divideUnsafe(toEpochMs(window.startTime), stepMs)), stepMs);
+		let ms = Num.multiply(Math.floor(Num.divideUnsafe(toEpochMs(window.startTime), stepMs)), stepMs);
 		ms < endMs;
 		ms = Num.sum(ms, stepMs)
 	) {

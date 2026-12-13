@@ -1,4 +1,3 @@
-import { ceil, floor } from "@maple/math"
 import { assert, describe, it } from "@effect/vitest"
 import {
 	DateTime,
@@ -525,7 +524,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			const compute = ({ startMs, endMs }: { startMs: number; endMs: number }) => {
 				computeCalls.push({ startMs, endMs })
 				const out: TimeseriesPoint[] = []
-				const first = floor(startMs / MIN) * MIN
+				const first = Math.floor(startMs / MIN) * MIN
 				for (let t = first; t < endMs; t += MIN) {
 					const overlap =
 						Num.ReducerMin.combine(endMs, t + MIN) - Num.ReducerMax.combine(startMs, t)
@@ -736,7 +735,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 					const counts = new Map<number, number>()
 					for (const ms of events) {
 						if (ms < startMs || ms >= endMs) continue
-						const bucket = floor(ms / step) * step
+						const bucket = Math.floor(ms / step) * step
 						counts.set(bucket, (counts.get(bucket) ?? 0) + 1)
 					}
 					return Array.from(counts, ([ms, count]) =>
@@ -766,7 +765,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 					)
 					assert.deepStrictEqual(result.points, scan(request))
 					// The cold scan covered every full bucket, including the empty ones.
-					const fullBuckets = floor(endMs / step) - ceil(startMs / step)
+					const fullBuckets = Math.floor(endMs / step) - Math.ceil(startMs / step)
 					assert.strictEqual(result.bucketsHit, index === 0 ? 0 : fullBuckets)
 					assert.isAtMost(result.warehouseQueryCount, 2)
 				}

@@ -1,7 +1,6 @@
 // A fake Cloudflare for tests: the accounts, billable usage and subscription calls answered from
 // a mutable world, with every call recorded. Usage is served the way the real API was seen to:
 // a billing period's days before `to`, and only when the period starts inside `[from, to)`.
-import { ceil } from "@maple/math"
 import { Number as Num, DateTime, Layer, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
@@ -147,7 +146,7 @@ const subscriptionsAnswer = (world: FakeCloudflare, params: URLSearchParams): Re
 					? count
 					: {
 							...count,
-							total_pages: Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(total, size))),
+							total_pages: Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(total, size))),
 						},
 			)
 }

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -96,7 +95,7 @@ describeWithChdb("v50 -> v51 service-overview SLO latency ladder", () => {
 	let targetDataDir = ""
 	let context: MigrationModuleContext
 	const nowMs = DateTime.nowUnsafe().epochMilliseconds
-	const currentHourMs = floor(nowMs / HOUR_MS) * HOUR_MS
+	const currentHourMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
 	const oldHourMs = currentHourMs - 3 * HOUR_MS
 
 	beforeAll(async () => {

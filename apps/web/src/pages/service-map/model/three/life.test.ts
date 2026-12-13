@@ -1,4 +1,3 @@
-import { hypot } from "@maple/math"
 import { mapPalette } from "./appearance"
 import * as THREE from "three"
 import { Number as Num, Array as Arr } from "effect"
@@ -76,7 +75,7 @@ describe("butterflies in the scene", () => {
 			scene.step(1)
 			return Num.ReducerMax.combineAll(
 				Arr.zipWith(Arr.chunksOf(scene.matrices(), 16), homes, (m, [x, , z]) =>
-					hypot((m[12] ?? 0) - x, (m[14] ?? 0) - z),
+					Math.hypot((m[12] ?? 0) - x, (m[14] ?? 0) - z),
 				),
 			)
 		})

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Replayer } from "@rrweb/replay"
 import { EventType, ReplayerEvents } from "@rrweb/types"
 import type { ReplayEngine, ReplayEngineCreateInput, ReplayEngineFactory } from "./replay-engine"
@@ -88,7 +87,7 @@ class RrwebEngine implements ReplayEngine {
 		this.replayer.pause(
 			Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(offsetMs), (offsetMs) =>
-					Num.increment(floor(Num.ReducerMax.combine(this.firstFrameMs, offsetMs))),
+					Num.increment(Math.floor(Num.ReducerMax.combine(this.firstFrameMs, offsetMs))),
 				),
 			),
 		)

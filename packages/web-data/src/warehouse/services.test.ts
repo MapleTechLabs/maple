@@ -1,6 +1,5 @@
 // TEST-SEAM: This focused test replaces process-global modules that have no instance-level injection seam.
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
-import { abs } from "@maple/math"
 import { describe, it } from "@effect/vitest"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { strict as assert } from "node:assert"
@@ -92,11 +91,14 @@ describe("getServiceOverview throughput resolution", () => {
 				assert.ok(svc !== undefined)
 				assert.strictEqual(svc.hasSampling, true)
 				// throughput = estimated spans / durationSeconds = 1000 / 3600
-				assert.ok(abs(svc.throughput - 1000 / 3600) < 1e-9, `throughput=${svc.throughput}`)
+				assert.ok(Math.abs(svc.throughput - 1000 / 3600) < 1e-9, `throughput=${svc.throughput}`)
 				// traced = raw spans / durationSeconds = 100 / 3600
-				assert.ok(abs(svc.tracedThroughput - 100 / 3600) < 1e-9, `traced=${svc.tracedThroughput}`)
+				assert.ok(
+					Math.abs(svc.tracedThroughput - 100 / 3600) < 1e-9,
+					`traced=${svc.tracedThroughput}`,
+				)
 				// weight = estimated / raw = 10x
-				assert.ok(abs(svc.samplingWeight - 10) < 1e-9, `weight=${svc.samplingWeight}`)
+				assert.ok(Math.abs(svc.samplingWeight - 10) < 1e-9, `weight=${svc.samplingWeight}`)
 
 				// The SpanMetrics `calls` counter must not be queried for the overview.
 				const spanMetricsCalls = Arr.filter(executeQueryEngineMock.mock.calls, (call) =>
@@ -122,8 +124,8 @@ describe("getServiceOverview throughput resolution", () => {
 			const svc = data[0]
 			assert.ok(svc !== undefined)
 			assert.strictEqual(svc.hasSampling, false)
-			assert.ok(abs(svc.throughput - 100 / 3600) < 1e-9, `throughput=${svc.throughput}`)
-			assert.ok(abs(svc.samplingWeight - 1) < 1e-9, `weight=${svc.samplingWeight}`)
+			assert.ok(Math.abs(svc.throughput - 100 / 3600) < 1e-9, `throughput=${svc.throughput}`)
+			assert.ok(Math.abs(svc.samplingWeight - 1) < 1e-9, `weight=${svc.samplingWeight}`)
 
 			// SpanMetrics timeseries must be skipped entirely when the catalog has no
 			// calls metric (no wasted query).
@@ -161,7 +163,7 @@ describe("getServiceOverview throughput resolution", () => {
 
 			assert.strictEqual(data.length, 1)
 			assert.ok(
-				abs(Arr.getUnsafe(data, 0).errorRate - 1 / 101) < 1e-12,
+				Math.abs(Arr.getUnsafe(data, 0).errorRate - 1 / 101) < 1e-12,
 				`errorRate=${Arr.getUnsafe(data, 0).errorRate}`,
 			)
 		}).pipe(mockedWarehouse),
@@ -245,7 +247,7 @@ describe("getServiceOverview throughput resolution", () => {
 			assert.strictEqual(Arr.getUnsafe(data, 0).serviceNamespace, "api")
 			// Weighted, not raw: 17/19_430 would read ~10x higher.
 			assert.ok(
-				abs(Arr.getUnsafe(data, 0).errorRate - 169.9896246566982 / 194_288.14159293) < 1e-12,
+				Math.abs(Arr.getUnsafe(data, 0).errorRate - 169.9896246566982 / 194_288.14159293) < 1e-12,
 				`errorRate=${Arr.getUnsafe(data, 0).errorRate}`,
 			)
 		}).pipe(mockedWarehouse),
@@ -300,7 +302,7 @@ describe("getServiceOverview throughput resolution", () => {
 			// 100 spans over the 24h fallback window, not over a 1h fallback duration.
 			const expected = 100 / (24 * 3600)
 			assert.ok(
-				abs(Arr.getUnsafe(data, 0).throughput - expected) < 1e-9,
+				Math.abs(Arr.getUnsafe(data, 0).throughput - expected) < 1e-9,
 				`throughput=${Arr.getUnsafe(data, 0).throughput}`,
 			)
 		}).pipe(mockedWarehouse),

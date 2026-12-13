@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 import { labelOf, NODE_W, type PathLink, type PathsLayout, type PlacedNode } from "./paths-layout"
@@ -86,7 +85,7 @@ export const pathsLabels = (graph: PathsLayout | undefined, width: number): Path
 		graph !== undefined && graph.columns.length > 1
 			? Num.divideUnsafe(Num.subtract(width, NODE_W), Num.decrement(graph.columns.length))
 			: width
-	const roomChars = floor(Num.divideUnsafe(Num.subtract(Num.multiply(columnSpan, 0.7), 20), CHAR_W))
+	const roomChars = Math.floor(Num.divideUnsafe(Num.subtract(Num.multiply(columnSpan, 0.7), 20), CHAR_W))
 	const showCounts = roomChars >= 14
 	const maxChars = Num.ReducerMax.combine(6, showCounts ? Num.subtract(roomChars, 6) : roomChars)
 	return {

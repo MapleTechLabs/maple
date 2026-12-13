@@ -1,4 +1,3 @@
-import { PI, abs, atan2, cos as mathCos, floor as mathFloor, hypot, sin as mathSin } from "@maple/math"
 import type * as THREE from "three"
 import { fade, type InkPalette } from "./appearance"
 import type { Creek, Meadow } from "./maple-scenery-field"
@@ -10,8 +9,8 @@ import { nonZeroOr } from "@maple/ui/lib/number"
 
 /** Places parts relative to an origin turned by `yaw`; extra rotation stays about y then z. */
 export function placer(sketch: Sketch, [ox, oy, oz]: Vec3, yaw: number, scale = 1) {
-	const cos = mathCos(yaw),
-		sin = mathSin(yaw)
+	const cos = Math.cos(yaw),
+		sin = Math.sin(yaw)
 	const at = ([x, y, z]: Vec3): Vec3 => [
 		Num.sum(ox, Num.multiply(Num.sum(Num.multiply(x, cos), Num.multiply(z, sin)), scale)),
 		Num.sum(oy, Num.multiply(y, scale)),
@@ -43,7 +42,7 @@ export function placer(sketch: Sketch, [ox, oy, oz]: Vec3, yaw: number, scale = 
 
 const leaf = (palette: InkPalette, index: number) =>
 	palette.foliage[
-		Num.remainder(abs(mathFloor(index)), Num.ReducerMax.combine(1, palette.foliage.length))
+		Num.remainder(Math.abs(Math.floor(index)), Num.ReducerMax.combine(1, palette.foliage.length))
 	] ?? palette.kraft
 
 /** One tree or patch of undergrowth, sized and turned by its seed. */
@@ -65,13 +64,16 @@ export function drawPlant(
 				x,
 				Num.multiply(
 					size,
-					Num.sum(0.18, Num.multiply(mathCos(Num.divideUnsafe(Num.multiply(i, PI), 4)), 0.5)),
+					Num.sum(0.18, Num.multiply(Math.cos(Num.divideUnsafe(Num.multiply(i, Math.PI), 4)), 0.5)),
 				),
 			),
 			y,
 			Num.sum(
 				z,
-				Num.multiply(Num.multiply(size, mathSin(Num.divideUnsafe(Num.multiply(i, PI), 4))), 0.39),
+				Num.multiply(
+					Num.multiply(size, Math.sin(Num.divideUnsafe(Num.multiply(i, Math.PI), 4))),
+					0.39,
+				),
 			),
 		]
 		for (let i = 0; i < 8; i = Num.increment(i))
@@ -142,11 +144,11 @@ export function drawPlant(
 /** A closed polygon on the ground plane around the local origin, as stroke pairs. */
 function ring(radius: number, y: number, sides: number): Vec3[] {
 	return Array.from({ length: sides }, (_, i): Vec3[] => {
-		const a = Num.divideUnsafe(Num.multiply(Num.multiply(i, PI), 2), sides),
-			b = Num.divideUnsafe(Num.multiply(Num.multiply(Num.increment(i), PI), 2), sides)
+		const a = Num.divideUnsafe(Num.multiply(Num.multiply(i, Math.PI), 2), sides),
+			b = Num.divideUnsafe(Num.multiply(Num.multiply(Num.increment(i), Math.PI), 2), sides)
 		return [
-			[Num.multiply(radius, mathSin(a)), y, Num.multiply(radius, mathCos(a))],
-			[Num.multiply(radius, mathSin(b)), y, Num.multiply(radius, mathCos(b))],
+			[Num.multiply(radius, Math.sin(a)), y, Num.multiply(radius, Math.cos(a))],
+			[Num.multiply(radius, Math.sin(b)), y, Num.multiply(radius, Math.cos(b))],
 		]
 	}).flat()
 }
@@ -176,7 +178,11 @@ function drawUndergrowth(
 			part(stock.crown, [0.2, 0.08, 0.1], [0.38, 0.3, 0.38], palette.evergreen)
 			return
 		case "log":
-			part(stock.log, [0, 0.1, 0], [0.1, 0.95, 0.1], palette.trunk, [0, 0, Num.divideUnsafe(PI, 2)])
+			part(stock.log, [0, 0.1, 0], [0.1, 0.95, 0.1], palette.trunk, [
+				0,
+				0,
+				Num.divideUnsafe(Math.PI, 2),
+			])
 			// A sprig of moss and a shelf fungus on the bark.
 			part(stock.cap, [0.18, 0.2, 0.04], [0.06, 0.04, 0.06], leaf(palette, 2))
 			stroke([
@@ -287,7 +293,7 @@ export function drawBridge(sketch: Sketch, stock: Prototypes, palette: InkPalett
 		const z = Num.sum(-0.55, Num.multiply(i, 0.22))
 		part(
 			stock.box,
-			[0, Num.sum(0.1, Num.multiply(mathCos(Num.multiply(z, 1.6)), 0.06)), z],
+			[0, Num.sum(0.1, Num.multiply(Math.cos(Num.multiply(z, 1.6)), 0.06)), z],
 			[0.6, 0.04, 0.18],
 			palette.kraft,
 		)
@@ -308,7 +314,7 @@ export function drawFence(
 ) {
 	const [ax, az] = fence.from,
 		[bx, bz] = fence.to
-	const length = nonZeroOr(hypot(Num.subtract(bx, ax), Num.subtract(bz, az)), 1)
+	const length = nonZeroOr(Math.hypot(Num.subtract(bx, ax), Num.subtract(bz, az)), 1)
 	const [px, pz] = [
 		Num.divideUnsafe(-Num.subtract(bz, az), length),
 		Num.divideUnsafe(Num.subtract(bx, ax), length),
@@ -340,8 +346,8 @@ export function drawFence(
 					Num.sum(floor, h),
 					Num.sum(z, Num.divideUnsafe(dz, 2)),
 				],
-				rotation: [0, atan2(dx, dz), 0],
-				scale: [0.04, 0.05, Num.sum(hypot(dx, dz), 0.08)],
+				rotation: [0, Math.atan2(dx, dz), 0],
+				scale: [0.04, 0.05, Num.sum(Math.hypot(dx, dz), 0.08)],
 				color: palette.kraft,
 			})
 	})
@@ -392,7 +398,7 @@ export function drawFox(sketch: Sketch, stock: Prototypes, palette: InkPalette, 
 	part(stock.box, [0.18, 0.22, 0], [0.11, 0.1, 0.1], coat)
 	part(stock.box, [0.26, 0.2, 0], [0.06, 0.04, 0.05], palette.birch)
 	for (const z of [-0.03, 0.03]) part(stock.tier, [0.17, 0.3, z], [0.025, 0.07, 0.025], coat)
-	part(stock.tier, [-0.27, 0.14, 0.02], [0.06, 0.24, 0.06], coat, [0, 0, Num.divideUnsafe(PI, 2)])
+	part(stock.tier, [-0.27, 0.14, 0.02], [0.06, 0.24, 0.06], coat, [0, 0, Num.divideUnsafe(Math.PI, 2)])
 	part(stock.box, [-0.4, 0.14, 0.02], [0.04, 0.04, 0.04], palette.birch)
 }
 
@@ -426,17 +432,21 @@ export function drawPerch(sketch: Sketch, stock: Prototypes, palette: InkPalette
 export function drawCampfire(sketch: Sketch, stock: Prototypes, palette: InkPalette, at: Vec3) {
 	const { part } = placer(sketch, at, 0.3)
 	for (let i = 0; i < 8; i = Num.increment(i)) {
-		const angle = Num.divideUnsafe(Num.multiply(i, PI), 4)
+		const angle = Num.divideUnsafe(Num.multiply(i, Math.PI), 4)
 		part(
 			stock.rock,
-			[Num.multiply(mathCos(angle), 0.3), 0.04, Num.multiply(mathSin(angle), 0.3)],
+			[Num.multiply(Math.cos(angle), 0.3), 0.04, Num.multiply(Math.sin(angle), 0.3)],
 			[0.45, 0.32, 0.4],
 			palette.stone,
 			[0, angle, 0],
 		)
 	}
-	for (const turn of [Num.divideUnsafe(PI, 4), Num.divideUnsafe(-PI, 4)])
-		part(stock.log, [0, 0.06, 0], [0.045, 0.46, 0.045], palette.trunk, [0, turn, Num.divideUnsafe(PI, 2)])
+	for (const turn of [Num.divideUnsafe(Math.PI, 4), Num.divideUnsafe(-Math.PI, 4)])
+		part(stock.log, [0, 0.06, 0], [0.045, 0.46, 0.045], palette.trunk, [
+			0,
+			turn,
+			Num.divideUnsafe(Math.PI, 2),
+		])
 	const ember = "#ff6727"
 	for (const side of [-1, 1]) {
 		part(stock.tier, [Num.multiply(side, 0.105), 0.27, 0], [0.156, 0.41, 0.15], ember, [
@@ -449,9 +459,13 @@ export function drawCampfire(sketch: Sketch, stock: Prototypes, palette: InkPale
 	part(stock.tier, [0.046, 0.245, 0.115], [0.1, 0.32, 0.107], palette.tape)
 	for (const [x, z, turn] of [
 		[-0.75, 0.1, 0.2],
-		[0.15, 0.78, Num.subtract(Num.divideUnsafe(PI, 2), 0.15)],
+		[0.15, 0.78, Num.subtract(Num.divideUnsafe(Math.PI, 2), 0.15)],
 	] as const)
-		part(stock.log, [x, 0.09, z], [0.09, 0.62, 0.09], palette.trunk, [0, turn, Num.divideUnsafe(PI, 2)])
+		part(stock.log, [x, 0.09, z], [0.09, 0.62, 0.09], palette.trunk, [
+			0,
+			turn,
+			Num.divideUnsafe(Math.PI, 2),
+		])
 }
 
 /** A paddling mallard facing +x: buff body, green head, gold bill. */
@@ -479,7 +493,7 @@ export function drawBird(sketch: Sketch, stock: Prototypes, color: string) {
  * built at the origin facing +x. */
 export function drawBlimp(sketch: Sketch, stock: Prototypes, palette: InkPalette) {
 	const red = palette.gifts[0] ?? palette.selected
-	const across: Vec3 = [0, 0, Num.divideUnsafe(-PI, 2)]
+	const across: Vec3 = [0, 0, Num.divideUnsafe(-Math.PI, 2)]
 	sketch.solid(stock.log, {
 		position: [0, 0, 0],
 		rotation: across,
@@ -500,7 +514,7 @@ export function drawBlimp(sketch: Sketch, stock: Prototypes, palette: InkPalette
 	})
 	sketch.solid(stock.cap, {
 		position: [-0.75, 0, 0],
-		rotation: [0, 0, Num.divideUnsafe(PI, 2)],
+		rotation: [0, 0, Num.divideUnsafe(Math.PI, 2)],
 		scale: [0.32, 0.5, 0.32],
 		color: palette.birch,
 	})
@@ -521,7 +535,7 @@ export function drawMeadow(
 	const y = -0.15
 	const grass = fade(palette.plinth, palette.paper, 0.22)
 	const rimAt = (k: number): Vec3 => {
-		const [x, z] = meadow.point(Num.multiply(Num.multiply(Num.divideUnsafe(k, meadow.count), PI), 2))
+		const [x, z] = meadow.point(Num.multiply(Num.multiply(Num.divideUnsafe(k, meadow.count), Math.PI), 2))
 		return [x, y, z]
 	}
 	for (let k = 0; k < meadow.count; k = Num.increment(k)) {
@@ -532,7 +546,7 @@ export function drawMeadow(
 		sketch.lines([...a, ...b])
 	}
 	for (let i = 0; i < 150; i = Num.increment(i)) {
-		const theta = Num.multiply(Num.multiply(hash(i, 0.5), PI), 2)
+		const theta = Num.multiply(Num.multiply(hash(i, 0.5), Math.PI), 2)
 		const [x, z] = meadow.point(theta, Num.sum(0.2, Num.multiply(hash(0.7, i), 1.8)))
 		if (!keep(x, z)) continue
 		const { part, stroke } = placer(sketch, [x, -0.14, z], Num.multiply(hash(i, i), 6))

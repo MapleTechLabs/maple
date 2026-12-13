@@ -1,4 +1,3 @@
-import { ceil, floor, log10 } from "@maple/math"
 import { Number as Num, Array as Arr, Option } from "effect"
 
 // A diverging stacked bar chart's layout: one column per bucket, a stack rising from the zero line
@@ -37,13 +36,13 @@ const STEPS = [1, 2, 2.5, 5, 10] as const
 export const niceStep = (range: number, maxTicks: number): number => {
 	if (range <= 0 || maxTicks <= 0) return 1
 	const rough = Num.divideUnsafe(range, maxTicks)
-	const magnitude = 10 ** floor(log10(rough))
+	const magnitude = 10 ** Math.floor(Math.log10(rough))
 	const factor = Option.getOrElse(
 		Arr.findFirst(STEPS, (step) => Num.multiply(step, magnitude) >= rough),
 		() => 10,
 	)
 	// Counts stay whole: a chart of people never ticks at 2.5.
-	return Num.ReducerMax.combine(1, ceil(Num.multiply(factor, magnitude)))
+	return Num.ReducerMax.combine(1, Math.ceil(Num.multiply(factor, magnitude)))
 }
 
 export type DivergingScale = Readonly<{
@@ -59,8 +58,8 @@ export const divergingScale = (columns: ReadonlyArray<DivergingColumn>, maxTicks
 	const maxUp = Arr.reduce(columns, 0, (max, column) => Num.ReducerMax.combine(max, columnUp(column)))
 	const maxDown = Arr.reduce(columns, 0, (max, column) => Num.ReducerMax.combine(max, columnDown(column)))
 	const step = niceStep(Num.sum(maxUp, maxDown), maxTicks)
-	const upSteps = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(maxUp, step)))
-	const downSteps = maxDown <= 0 ? 0 : ceil(Num.divideUnsafe(maxDown, step))
+	const upSteps = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(maxUp, step)))
+	const downSteps = maxDown <= 0 ? 0 : Math.ceil(Num.divideUnsafe(maxDown, step))
 	return {
 		up: Num.multiply(upSteps, step),
 		down: Num.multiply(downSteps, step),
@@ -85,8 +84,10 @@ const AXIS_LABEL_WIDTH = 64
 export const axisLabelEvery = (count: number, plotWidth: number): number => {
 	if (count <= 0) return 1
 	const fits =
-		plotWidth <= 0 ? 12 : Num.ReducerMax.combine(2, floor(Num.divideUnsafe(plotWidth, AXIS_LABEL_WIDTH)))
-	return Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(count, fits)))
+		plotWidth <= 0
+			? 12
+			: Num.ReducerMax.combine(2, Math.floor(Num.divideUnsafe(plotWidth, AXIS_LABEL_WIDTH)))
+	return Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(count, fits)))
 }
 
 /**

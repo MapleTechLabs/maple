@@ -1,4 +1,3 @@
-import { abs, floor } from "@maple/math"
 import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 
 /**
@@ -125,7 +124,7 @@ export const checkSvixHeaders = (options: {
 			})
 		}
 		const tolerance = options.toleranceSeconds ?? SVIX_TOLERANCE_SECONDS
-		if (abs(Num.subtract(floor(Num.divideUnsafe(options.nowMs, 1000)), ts)) > tolerance) {
+		if (Math.abs(Num.subtract(Math.floor(Num.divideUnsafe(options.nowMs, 1000)), ts)) > tolerance) {
 			return yield* new SvixVerificationError({
 				message: "svix-timestamp outside tolerance",
 				reason: "stale_timestamp",

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { generateKeyPairSync, createHash, randomUUID } from "node:crypto"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { EdgeCacheService } from "@maple/cache"
@@ -131,7 +130,7 @@ const proof = async (key: DeviceKey, options: ProofOptions) => {
 			jti: options.jti ?? randomUUID(),
 			htm: options.htm,
 			htu: options.htu,
-			iat: options.iat ?? floor(DateTime.nowUnsafe().epochMilliseconds / 1000),
+			iat: options.iat ?? Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000),
 			...(ath === undefined ? undefined : { ath }),
 		}),
 	)
@@ -584,14 +583,14 @@ describe("device token issuance", () => {
 			expect(
 				(
 					await harness.token(key, {
-						iat: floor(DateTime.nowUnsafe().epochMilliseconds / 1000) - 120,
+						iat: Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) - 120,
 					})
 				).status,
 			).toBe(400)
 			expect(
 				(
 					await harness.token(key, {
-						iat: floor(DateTime.nowUnsafe().epochMilliseconds / 1000) + 120,
+						iat: Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) + 120,
 					})
 				).status,
 			).toBe(400)

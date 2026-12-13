@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -58,7 +57,7 @@ describeWithChdb("v68 -> v69 trace_index sorts by RetentionDays", () => {
 	let freshDataDir = ""
 	let context: MigrationModuleContext
 	const nowMs = DateTime.nowUnsafe().epochMilliseconds
-	const bucket = iso(floor((nowMs - 3_600_000) / 3_600_000) * 3_600_000)
+	const bucket = iso(Math.floor((nowMs - 3_600_000) / 3_600_000) * 3_600_000)
 
 	beforeAll(async () => {
 		root = await mkdtemp(join(tmpdir(), "maple-trace-index-retention-"))

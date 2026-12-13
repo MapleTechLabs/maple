@@ -1,4 +1,3 @@
-import { abs } from "@maple/math"
 import {
 	evaluateAlertObservation,
 	interleaveAlertRulesByTenant,
@@ -355,7 +354,7 @@ export const sloRuleIsStale = (
 		rule.windowMinutes !== expected.windowMinutes ||
 		Arr.some(
 			rule.thresholds,
-			(tier) => abs(Num.subtract(tier.value, expected.valueOf(tier.severity))) > 1e-9,
+			(tier) => Math.abs(Num.subtract(tier.value, expected.valueOf(tier.severity))) > 1e-9,
 		)
 	)
 }

@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { FakeClerkUser } from "@maple/data-sources/clerk/testing"
 
@@ -7,7 +6,7 @@ const DAY_MS = 86_400_000
 /** Signups on the day `d` days back (0 = the last 24 hours): growing, with a weekend dip. */
 export const prodSignupsOnDay = (d: number): number =>
 	Num.subtract(
-		Num.sum(4, floor(Num.divideUnsafe(Num.subtract(400, d), 50))),
+		Num.sum(4, Math.floor(Num.divideUnsafe(Num.subtract(400, d), 50))),
 		Num.remainder(d, 7) >= 5 ? 2 : 0,
 	)
 
@@ -49,7 +48,7 @@ export const clerkProdUsers = (now: number): ReadonlyArray<FakeClerkUser> =>
 			const n = prodSignupsOnDay(d)
 			return Arr.makeBy(n, (k) => {
 				const i = Num.sum(Num.multiply(d, 100), k)
-				const createdAt = floor(
+				const createdAt = Math.floor(
 					Num.subtract(
 						Num.subtract(now, Num.multiply(d, DAY_MS)),
 						Num.divideUnsafe(Num.multiply(Num.sum(k, 0.5), DAY_MS), n),
@@ -74,7 +73,7 @@ export const clerkDevUsers = (now: number): ReadonlyArray<FakeClerkUser> =>
 		user(
 			`user_d${i}`,
 			`qa+${i}@acme.dev`,
-			floor(Num.subtract(now, Num.multiply(Num.sum(i, 0.5), Num.divideUnsafe(DAY_MS, 2)))),
+			Math.floor(Num.subtract(now, Num.multiply(Num.sum(i, 0.5), Num.divideUnsafe(DAY_MS, 2)))),
 			i,
 			now,
 		),

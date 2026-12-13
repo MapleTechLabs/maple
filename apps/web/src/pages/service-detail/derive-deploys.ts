@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { parseWarehouseDateTime } from "@maple/query-client"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
@@ -66,7 +65,7 @@ export const judge = (row: DeployRow, windowSeconds: number, dataEndMs: number):
 		0,
 		Num.ReducerMin.combine(
 			windowMinutes,
-			floor(Num.divideUnsafe(Num.subtract(dataEndMs, firstSeenMs), 60_000)),
+			Math.floor(Num.divideUnsafe(Num.subtract(dataEndMs, firstSeenMs), 60_000)),
 		),
 	)
 	const before = sideOf(row.beforeSpans, row.beforeErrors, row.beforeP95Ms)

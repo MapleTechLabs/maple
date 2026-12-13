@@ -6,7 +6,6 @@
  * (`email`) and the endpoint it was given (`aud`). Only someone who may act as the account can
  * make Pub/Sub sign as it, so the token stands in for a secret in the push URL.
  */
-import { floor } from "@maple/math"
 import { gcpConnectorResourceNames, gcpServiceAccountEmail } from "@maple/domain/gcp"
 import type { GcpConnectorId } from "@maple/primitives"
 import {
@@ -162,7 +161,7 @@ export const verifyGooglePushToken = Effect.fn("GcpSecurityPush.verifyToken")(fu
 	if (aud !== expected.audience) return yield* reject("wrong_audience")
 	if (email_verified === false || (expected.email !== undefined && email !== expected.email))
 		return yield* reject("wrong_account")
-	const now = floor(Num.divideUnsafe(nowMs, 1000))
+	const now = Math.floor(Num.divideUnsafe(nowMs, 1000))
 	if (Num.sum(exp, CLOCK_SKEW_SECONDS) < now || Num.subtract(iat, CLOCK_SKEW_SECONDS) > now)
 		return yield* reject("expired")
 	return { email, audience: aud } satisfies VerifiedPush

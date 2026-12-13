@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, Order } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { type DeployCheck, isErrorRateUp, isP95Up } from "./derive-deploys"
@@ -86,7 +85,7 @@ export const afterSeconds = (
 	check: Pick<DeployCheck, "firstSeenMs" | "windowMinutes">,
 	dataEndMs: number,
 ): number => {
-	const deployMs = Num.multiply(floor(Num.divideUnsafe(check.firstSeenMs, MINUTE_MS)), MINUTE_MS)
+	const deployMs = Num.multiply(Math.floor(Num.divideUnsafe(check.firstSeenMs, MINUTE_MS)), MINUTE_MS)
 	const covered = Num.subtract(
 		Num.ReducerMin.combine(dataEndMs, Num.sum(deployMs, Num.multiply(check.windowMinutes, MINUTE_MS))),
 		deployMs,
@@ -96,7 +95,7 @@ export const afterSeconds = (
 
 /** The minutes either side of the deploy, cut at the minute the warehouse placed it in. */
 export const sidesOf = (check: Pick<DeployCheck, "firstSeenMs" | "windowMinutes">, dataEndMs: number) => {
-	const deployMs = Num.multiply(floor(Num.divideUnsafe(check.firstSeenMs, MINUTE_MS)), MINUTE_MS)
+	const deployMs = Num.multiply(Math.floor(Num.divideUnsafe(check.firstSeenMs, MINUTE_MS)), MINUTE_MS)
 	const windowMs = Num.multiply(check.windowMinutes, MINUTE_MS)
 	return {
 		before: { startMs: Num.subtract(deployMs, windowMs), endMs: deployMs },

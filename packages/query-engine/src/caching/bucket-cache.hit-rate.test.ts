@@ -1,5 +1,4 @@
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
-import { ceil } from "@maple/math"
 import { assert, describe, expect, it } from "@effect/vitest"
 import { DateTime, Number as Num, ConfigProvider, Effect, Layer, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
@@ -55,7 +54,7 @@ const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
  */
 const warehousePointsFor = (startMs: number, endMs: number): TimeseriesPoint[] => {
 	const points: TimeseriesPoint[] = []
-	const first = ceil(startMs / BUCKET_MS) * BUCKET_MS
+	const first = Math.ceil(startMs / BUCKET_MS) * BUCKET_MS
 	for (let cursor = first; cursor < endMs; cursor += BUCKET_MS) {
 		points.push({ bucket: iso(cursor), series: { value: cursor / BUCKET_MS } })
 	}

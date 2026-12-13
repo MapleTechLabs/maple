@@ -1,5 +1,4 @@
 // BOUNDARY-FILE: Direct route payloads vary by caller and are normalized only for cache identity.
-import { floor } from "@maple/math"
 import type { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { canonicalJSON, normalizeCacheSetArrays } from "@maple/query-client"
 import {
@@ -36,7 +35,7 @@ export function snapToWindow(dateStr: string, windowSeconds: number): string {
 	const ms = parseWarehouseDateTime(dateStr)
 	if (Number.isNaN(ms)) return dateStr
 	const snappedMs = Num.multiply(
-		floor(Num.divideUnsafe(ms, Num.multiply(windowSeconds, 1000))),
+		Math.floor(Num.divideUnsafe(ms, Num.multiply(windowSeconds, 1000))),
 		Num.multiply(windowSeconds, 1000),
 	)
 	const iso = DateTime.formatIso(DateTime.makeUnsafe(snappedMs))

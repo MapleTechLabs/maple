@@ -1,4 +1,4 @@
-import { floatingRemainder, PI, abs, atan2, cos as mathCos, pow, sin as mathSin } from "@maple/math"
+import { fractionalPart } from "@maple/ui/lib/number"
 import { Number as Num, Array as Arr, Option } from "effect"
 import * as THREE from "three"
 import type { Point } from "./hex"
@@ -89,7 +89,7 @@ const STATIONS: ReadonlyArray<readonly [number, number]> = [
 
 export const makeSky = (): Sky => {
 	const root = new THREE.Group()
-	const body = new THREE.ConeGeometry(0.045, 0.24, 5).rotateZ(Num.divideUnsafe(-PI, 2))
+	const body = new THREE.ConeGeometry(0.045, 0.24, 5).rotateZ(Num.divideUnsafe(-Math.PI, 2))
 	const wing = new THREE.BufferGeometry()
 	wing.setAttribute(
 		"position",
@@ -119,7 +119,7 @@ export const makeSky = (): Sky => {
 		return {
 			bird,
 			heading: Num.sum(
-				Num.multiply(Num.multiply(Num.divideUnsafe(index, FLUSHED), PI), 2),
+				Num.multiply(Num.multiply(Num.divideUnsafe(index, FLUSHED), Math.PI), 2),
 				Num.multiply(index, 0.7),
 			),
 			from: [0, 0, 0],
@@ -162,18 +162,18 @@ export const makeSky = (): Sky => {
 					),
 				)
 				const out = Num.ReducerMax.combine(4, Num.multiply(radius, flight.orbit))
-				const x = Num.sum(centre[0], Num.multiply(mathCos(flight.turn), out))
-				const z = Num.sum(centre[1], Num.multiply(mathSin(flight.turn), out))
+				const x = Num.sum(centre[0], Num.multiply(Math.cos(flight.turn), out))
+				const z = Num.sum(centre[1], Num.multiply(Math.sin(flight.turn), out))
 				const y = Num.sum(
 					Num.sum(flight.height, flight.lift),
-					Num.multiply(mathSin(Num.multiply(flight.turn, 3)), 0.15),
+					Num.multiply(Math.sin(Num.multiply(flight.turn, 3)), 0.15),
 				)
 				// Local +x follows the circle, forwards for a positive pace and backwards for a negative one.
 				const yaw = Num.sum(
-					atan2(-mathCos(flight.turn), -mathSin(flight.turn)),
-					flight.pace < 0 ? PI : 0,
+					Math.atan2(-Math.cos(flight.turn), -Math.sin(flight.turn)),
+					flight.pace < 0 ? Math.PI : 0,
 				)
-				const [cos, sin] = [mathCos(yaw), mathSin(yaw)]
+				const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)]
 				flight.target.position.set(x, y, z)
 				Arr.forEach(flight.birds, (bird, index) => {
 					const [back, side] = STATIONS[index] ?? [0, 0]
@@ -186,12 +186,12 @@ export const makeSky = (): Sky => {
 					// A startled flight beats hard; a gliding one flaps a little, each bird out of step.
 					bird.flap(
 						Num.multiply(
-							mathSin(Num.sum(Num.multiply(t, startled ? 22 : 7), Num.multiply(index, 1.7))),
+							Math.sin(Num.sum(Num.multiply(t, startled ? 22 : 7), Num.multiply(index, 1.7))),
 							startled ? 1 : 0.55,
 						),
 					)
 				})
-				return startled || abs(flight.lift) > 0.02
+				return startled || Math.abs(flight.lift) > 0.02
 			})
 			const flushes = Arr.map(pool, (flushed) => {
 				const { bird, leftAt } = flushed
@@ -203,15 +203,12 @@ export const makeSky = (): Sky => {
 					return false
 				}
 				const [x, y, z] = flushed.from
-				const far = Num.multiply(
-					u,
-					Num.sum(5, Num.multiply(floatingRemainder(flushed.heading, 1), 2.5)),
-				)
+				const far = Num.multiply(u, Num.sum(5, Num.multiply(fractionalPart(flushed.heading), 2.5)))
 				bird.root.visible = true
 				bird.root.position.set(
-					Num.sum(x, Num.multiply(mathCos(flushed.heading), far)),
-					Num.sum(y, Num.multiply(pow(u, 0.7), 4.5)),
-					Num.sum(z, Num.multiply(mathSin(flushed.heading), far)),
+					Num.sum(x, Num.multiply(Math.cos(flushed.heading), far)),
+					Num.sum(y, Num.multiply(Math.pow(u, 0.7), 4.5)),
+					Num.sum(z, Num.multiply(Math.sin(flushed.heading), far)),
 				)
 				bird.root.rotation.y = -flushed.heading
 				bird.root.scale.setScalar(
@@ -226,7 +223,7 @@ export const makeSky = (): Sky => {
 						),
 					),
 				)
-				bird.flap(mathSin(Num.sum(Num.multiply(t, 24), flushed.heading)))
+				bird.flap(Math.sin(Num.sum(Num.multiply(t, 24), flushed.heading)))
 				return true
 			})
 			return Arr.some(frights, Boolean) || Arr.some(flushes, Boolean)

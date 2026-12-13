@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The schedule page's update: the clock, the calendar, overrides and the calendar feed. */
-import { ceil } from "@maple/math"
 import type { OnCallScheduleId } from "@maple/domain/http"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import { Number as Num, Option } from "effect"
@@ -66,7 +65,7 @@ export const scheduleUpdate: Update = {
 	},
 	ClickedNewOverride: ($) => {
 		const schedule = scheduleValueOf($.queries.schedule)
-		const start = Num.multiply(ceil(Num.divideUnsafe($.model.nowMs ?? 0, HOUR_MS)), HOUR_MS)
+		const start = Num.multiply(Math.ceil(Num.divideUnsafe($.model.nowMs ?? 0, HOUR_MS)), HOUR_MS)
 		return schedule === null
 			? $.model
 			: $.evolve(openedOverride($.model, schedule, start, Num.sum(start, Num.multiply(8, HOUR_MS))))

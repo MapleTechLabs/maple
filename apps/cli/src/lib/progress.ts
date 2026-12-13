@@ -1,7 +1,6 @@
 // Live step list for long-running commands on stderr. On a TTY the running step
 // is a spinner line (with an optional byte progress bar) redrawn in place and
 // replaced by ✓/✗ when it settles; elsewhere only the settled lines print.
-import { floor } from "@maple/math"
 import {
 	Number as Num,
 	Cause,
@@ -38,7 +37,7 @@ export const formatBytes = (n: number): string => {
 export const progressBar = (fraction: number, width = BAR_WIDTH): string => {
 	const clamped = Num.ReducerMin.combine(1, Num.ReducerMax.combine(0, fraction))
 	const eighths = Num.round(Num.multiply(Num.multiply(clamped, width), 8), 0)
-	const full = floor(Num.divideUnsafe(eighths, 8))
+	const full = Math.floor(Num.divideUnsafe(eighths, 8))
 	const partial = Num.remainder(eighths, 8)
 	const partialChar =
 		partial === 0 ? "" : (["▏", "▎", "▍", "▌", "▋", "▊", "▉"][Num.decrement(partial)] ?? "")
@@ -64,7 +63,7 @@ const transferSuffixes = (t: Transfer, elapsedMs: number): ReadonlyArray<string>
 		return [`  ${dim(`${formatBytes(t.received)}  ${rate}`)}`, `  ${dim(formatBytes(t.received))}`, ""]
 	}
 	const fraction = Num.divideUnsafe(t.received, t.total)
-	const pct = bold(Str.padStart(4)(`${floor(Num.multiply(fraction, 100))}%`))
+	const pct = bold(Str.padStart(4)(`${Math.floor(Num.multiply(fraction, 100))}%`))
 	return [
 		`  ${progressBar(fraction)} ${pct}  ${dim(`${formatBytes(t.received)} / ${formatBytes(t.total)}  ${rate}`)}`,
 		`  ${progressBar(fraction)} ${pct}`,
@@ -116,7 +115,8 @@ export const step = <A, E, R>(
 		const draw = Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
 			const frame =
-				SPINNER[Num.remainder(floor(Num.divideUnsafe(now, FRAME_MS)), SPINNER.length)] ?? SPINNER[0]
+				SPINNER[Num.remainder(Math.floor(Num.divideUnsafe(now, FRAME_MS)), SPINNER.length)] ??
+				SPINNER[0]
 			const current = yield* Ref.get(transfer)
 			const suffixes = Option.match(current, {
 				onNone: () => [""],

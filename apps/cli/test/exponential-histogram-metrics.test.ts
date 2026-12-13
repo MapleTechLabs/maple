@@ -5,7 +5,6 @@
 // when the values outgrow its bucket budget. A percentile is checked against a value worked
 // out by hand, and against the bucket the true percentile of those observations is in.
 
-import { ceil, exp, floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -129,7 +128,9 @@ const randomWorld = (org: string, exporters: Exporters): ReadonlyArray<Exponenti
 			firstTickMs: 0,
 			lastTickMs: 30 * MINUTE_MS,
 			// Whole numbers from 1 to about 1800, most of them small, so sums stay exact.
-			observations: Arr.makeBy(rng.int(400), () => at(rng.int(30 * 60), floor(exp(rng.next() * 7.5)))),
+			observations: Arr.makeBy(rng.int(400), () =>
+				at(rng.int(30 * 60), Math.floor(Math.exp(rng.next() * 7.5))),
+			),
 		}),
 	)
 }
@@ -181,7 +182,7 @@ const exportsIn = (
 					(tick) =>
 						tick >= RANDOM_FROM_MS &&
 						tick <= RANDOM_TO_MS &&
-						floor(tick / widthMs) * widthMs === bucketMs,
+						Math.floor(tick / widthMs) * widthMs === bucketMs,
 				),
 				(tick: number) => ({ series: s, tick, values: increaseAt(s, tick) }),
 			),
@@ -600,7 +601,7 @@ describeWithChdb("exponential histogram metrics", () => {
 						Arr.flatMap(exported, (e) => e.values),
 						Order.Number,
 					)
-					const truth = sorted[ceil(q * sorted.length) - 1] ?? Number.NaN
+					const truth = sorted[Math.ceil(q * sorted.length) - 1] ?? Number.NaN
 					const scalesIn = Arr.map(
 						Arr.filter(exported, (e) => e.values.length > 0),
 						(e) => exportedBuckets(e.series, e.tick).scale,

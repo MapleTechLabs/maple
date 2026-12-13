@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import type { V2SourceUsage } from "@maple/domain/http/v2"
 import { Number as Num, DateTime, Option, Array as Arr } from "effect"
 
@@ -14,7 +13,7 @@ export type UsageRow = Readonly<{ bucket: string; Spans: number; Logs: number; M
 export const usageRows = (usage: V2SourceUsage): ReadonlyArray<UsageRow> => {
 	// `window_end` is exclusive: the last row is the hour holding the instant before it.
 	const end = Num.multiply(
-		floor(Num.divideUnsafe(Num.decrement(epochOf(usage.window_end)), HOUR_MS)),
+		Math.floor(Num.divideUnsafe(Num.decrement(epochOf(usage.window_end)), HOUR_MS)),
 		HOUR_MS,
 	)
 	const byHour = new Map(Arr.map(usage.buckets, (bucket) => [epochOf(bucket.hour), bucket]))

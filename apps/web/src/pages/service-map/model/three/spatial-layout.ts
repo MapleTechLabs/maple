@@ -1,4 +1,3 @@
-import { ceil, floor as mathFloor, sqrt } from "@maple/math"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
 import {
 	EMPTY_VALUE,
@@ -48,13 +47,13 @@ export function spatialLayout(topology: SpatialTopology, view: SpatialView): Spa
 					Order.mapInput(byLocale, (node: SpatialNode) => node.id),
 				),
 			)
-			const columns = Num.ReducerMax.combine(1, ceil(sqrt(nodes.length)))
+			const columns = Num.ReducerMax.combine(1, Math.ceil(Math.sqrt(nodes.length)))
 			return {
 				namespace,
 				nodes,
 				columns,
 				width: Num.sum(Num.multiply(columns, 4.2), 0.7),
-				depth: Num.sum(Num.multiply(ceil(Num.divideUnsafe(nodes.length, columns)), 4.2), 1.1),
+				depth: Num.sum(Num.multiply(Math.ceil(Num.divideUnsafe(nodes.length, columns)), 4.2), 1.1),
 				tier: Num.ReducerMin.combineAll(Arr.map(nodes, (node) => tiers.get(node.id) ?? 0)),
 			}
 		}).sort((a, b) => {
@@ -66,11 +65,14 @@ export function spatialLayout(topology: SpatialTopology, view: SpatialView): Spa
 		const gap = 2.8
 		// Balance namespace stacks across columns so a large team doesn't leave
 		// an entire empty row beside the smaller database / service groups.
-		const columns = Array.from({ length: Num.ReducerMax.combine(1, ceil(sqrt(groups.length))) }, () => ({
-			groups: [] as typeof groups,
-			width: 0,
-			depth: 0,
-		}))
+		const columns = Array.from(
+			{ length: Num.ReducerMax.combine(1, Math.ceil(Math.sqrt(groups.length))) },
+			() => ({
+				groups: [] as typeof groups,
+				width: 0,
+				depth: 0,
+			}),
+		)
 		for (const group of groups) {
 			const shallowest = Arr.head(
 				Arr.sort(
@@ -111,10 +113,10 @@ export function spatialLayout(topology: SpatialTopology, view: SpatialView): Spa
 							cz,
 							Num.multiply(
 								Num.subtract(
-									mathFloor(Num.divideUnsafe(index, group.columns)),
+									Math.floor(Num.divideUnsafe(index, group.columns)),
 									Num.divideUnsafe(
 										Num.decrement(
-											ceil(Num.divideUnsafe(group.nodes.length, group.columns)),
+											Math.ceil(Num.divideUnsafe(group.nodes.length, group.columns)),
 										),
 										2,
 									),

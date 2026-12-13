@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { abs } from "@maple/math"
 import * as THREE from "three"
 import type { Size } from "./camera"
 import type { Vec3 } from "./kit"
@@ -32,8 +31,8 @@ export class IslandSpot extends THREE.Group {
 
 	contains({ offsetX, offsetY }: Pick<ToolPointer, "offsetX" | "offsetY">) {
 		return (
-			abs(Num.subtract(this.screen.x, offsetX)) <= Num.divideUnsafe(this.width, 2) &&
-			abs(Num.subtract(this.screen.y, offsetY)) <= Num.divideUnsafe(this.height, 2)
+			Math.abs(Num.subtract(this.screen.x, offsetX)) <= Num.divideUnsafe(this.width, 2) &&
+			Math.abs(Num.subtract(this.screen.y, offsetY)) <= Num.divideUnsafe(this.height, 2)
 		)
 	}
 }

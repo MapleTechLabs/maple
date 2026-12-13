@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Every check in the window as a bar: its height its duration, its stack its phases. */
-import { ceil, floor, log10 } from "@maple/math"
 import { bucketTimeScale } from "@maple/views/charts/plot/plot-scales"
 import { formatBucketLabel, formatNumber } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
@@ -35,7 +34,7 @@ const yShare = (ms: number, yMax: number): number => Num.ReducerMin.combine(1, N
 
 /** 1, 2 or 5 times a power of ten, at or above `value`. */
 const niceCeil = (value: number): number => {
-	const power = 10 ** floor(log10(Num.ReducerMax.combine(1, value)))
+	const power = 10 ** Math.floor(Math.log10(Num.ReducerMax.combine(1, value)))
 	const step = Option.getOrElse(
 		Arr.findFirst([1, 2, 5, 10], (candidate) => Num.multiply(candidate, power) >= value),
 		() => 10,
@@ -50,7 +49,7 @@ const scatterMax = (samples: ReadonlyArray<CheckSample>): number => {
 		sorted[
 			Num.ReducerMin.combine(
 				Num.decrement(sorted.length),
-				Num.decrement(ceil(Num.multiply(sorted.length, 0.99))),
+				Num.decrement(Math.ceil(Num.multiply(sorted.length, 0.99))),
 			)
 		] ?? 1
 	return niceCeil(Num.multiply(p99, 1.15))

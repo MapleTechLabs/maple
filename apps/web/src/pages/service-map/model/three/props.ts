@@ -1,4 +1,3 @@
-import { PI, abs, atan2, ceil, cos, floor as mathFloor, hypot, sin } from "@maple/math"
 import { millwork, shakes } from "./millwork"
 import * as THREE from "three"
 import { bunting } from "./decor"
@@ -141,8 +140,11 @@ export function porch(scope: Scope, { door, finish }: { door: Vec3; finish: Mapl
 	]
 	// Shingle courses run across the canopy, drawn on its upper face.
 	const courses = Arr.flatMap([-0.07, 0.04], (s) => {
-		const px = Num.subtract(Num.sum(cx, Num.multiply(s, cos(lean))), Num.multiply(0.019, sin(lean)))
-		const py = Num.sum(Num.sum(cy, Num.multiply(s, sin(lean))), Num.multiply(0.019, cos(lean)))
+		const px = Num.subtract(
+			Num.sum(cx, Num.multiply(s, Math.cos(lean))),
+			Num.multiply(0.019, Math.sin(lean)),
+		)
+		const py = Num.sum(Num.sum(cy, Num.multiply(s, Math.sin(lean))), Num.multiply(0.019, Math.cos(lean)))
 		return [px, py, Num.subtract(z, 0.36), px, py, Num.sum(z, 0.36)]
 	})
 	const planks = Arr.flatMap([-0.15, 0, 0.15], (dz) => [
@@ -304,7 +306,7 @@ export function weathervane(
 		inkParts(scope, {
 			parts: [
 				{ box: [0.34, 0.025, 0.025], at: [0, 0, 0] },
-				{ prism: [0, 0.05, 0.1, 4], at: [0.2, 0, 0], turn: [0, 0, Num.divideUnsafe(-PI, 2)] },
+				{ prism: [0, 0.05, 0.1, 4], at: [0.2, 0, 0], turn: [0, 0, Num.divideUnsafe(-Math.PI, 2)] },
 				{ box: [0.1, 0.1, 0.012], at: [-0.15, 0, 0] },
 			],
 			color: finish.iron,
@@ -314,8 +316,8 @@ export function weathervane(
 	const phase = Num.divideUnsafe(variant(finish.seed, 13, 628), 100)
 	breeze(scope, finish, (seconds) => {
 		arrow.rotation.y = Num.sum(
-			Num.sum(0.6, Num.multiply(sin(Num.sum(Num.multiply(seconds, 0.5), phase)), 0.45)),
-			Num.multiply(sin(Num.sum(Num.multiply(seconds, 1.3), phase)), 0.1),
+			Num.sum(0.6, Num.multiply(Math.sin(Num.sum(Num.multiply(seconds, 0.5), phase)), 0.45)),
+			Num.multiply(Math.sin(Num.sum(Num.multiply(seconds, 1.3), phase)), 0.1),
 		)
 	})
 	return [
@@ -339,12 +341,14 @@ export function vatHoops(
 	const parts = Arr.map(heights, (y): Part => ({
 		prism: [0.85, 0.85, 0.07, 8],
 		at: [0, y, 0],
-		turn: [0, Num.divideUnsafe(PI, 8), 0],
+		turn: [0, Num.divideUnsafe(Math.PI, 8), 0],
 	}))
 	return [
 		inkParts(scope, { parts, color: finish.iron, ink: finish.ink }),
 		inkParts(scope, {
-			parts: [{ prism: [0.9, 0.94, 0.1, 8], at: [0, 0.05, 0], turn: [0, Num.divideUnsafe(PI, 8), 0] }],
+			parts: [
+				{ prism: [0.9, 0.94, 0.1, 8], at: [0, 0.05, 0], turn: [0, Num.divideUnsafe(Math.PI, 8), 0] },
+			],
 			color: finish.stone,
 			ink: finish.ink,
 		}),
@@ -360,7 +364,7 @@ export function sugarRoof(scope: Scope, { height, finish }: { height: number; fi
 				{
 					prism: [0.44, 0.98, 0.3, 8],
 					at: [0, Num.sum(height, 0.15), 0],
-					turn: [0, Num.divideUnsafe(PI, 8), 0],
+					turn: [0, Num.divideUnsafe(Math.PI, 8), 0],
 				},
 			],
 			color: finish.shingle,
@@ -388,7 +392,7 @@ export function sugarRoof(scope: Scope, { height, finish }: { height: number; fi
 				{
 					prism: [0, 0.17, 0.1, 4],
 					at: [vent[0], Num.sum(height, 0.49), vent[2]],
-					turn: [0, Num.divideUnsafe(PI, 4), 0],
+					turn: [0, Num.divideUnsafe(Math.PI, 4), 0],
 				},
 			],
 			color: finish.shingle,
@@ -408,8 +412,8 @@ export function choppingStump(
 	const top = Num.sum(y, 0.2)
 	// The handle leans toward the camera's right from where the bit sinks in.
 	const [hx, hy] = [
-		Num.subtract(x, Num.multiply(sin(lean), 0.17)),
-		Num.sum(top, Num.multiply(cos(lean), 0.17)),
+		Num.subtract(x, Num.multiply(Math.sin(lean), 0.17)),
+		Num.sum(top, Num.multiply(Math.cos(lean), 0.17)),
 	]
 	return [
 		inkParts(scope, {
@@ -445,9 +449,9 @@ export function choppingStump(
 /** A ring of end grain lying flat on a sawn top. */
 function grainTop([x, y, z]: Vec3, radius: number) {
 	const at = (k: number) => [
-		Num.sum(x, Num.multiply(radius, sin(Num.divideUnsafe(Num.multiply(k, PI), 4)))),
+		Num.sum(x, Num.multiply(radius, Math.sin(Num.divideUnsafe(Num.multiply(k, Math.PI), 4)))),
 		y,
-		Num.sum(z, Num.multiply(radius, cos(Num.divideUnsafe(Num.multiply(k, PI), 4)))),
+		Num.sum(z, Num.multiply(radius, Math.cos(Num.divideUnsafe(Num.multiply(k, Math.PI), 4)))),
 	]
 	return Arr.flatMap(range(8), (k) => [...at(k), ...at(Num.increment(k))])
 }
@@ -479,7 +483,7 @@ export function woodSled(scope: Scope, { position, finish }: { position: Vec3; f
 				Num.sum(Num.sum(deck, 0.085), Num.multiply(row, 0.12)),
 				Num.sum(z, dz),
 			],
-			turn: [0, 0, Num.divideUnsafe(PI, 2)],
+			turn: [0, 0, Num.divideUnsafe(Math.PI, 2)],
 		}),
 	)
 	const ends = Arr.flatMap(logs, (log) => grain([Num.sum(x, 0.201), log.at[1], log.at[2]], "x", 0.035))
@@ -536,7 +540,7 @@ export function gableRoof(
 			sketch,
 			finish,
 			color ?? finish.shingle,
-			Num.ReducerMax.combine(2, ceil(Num.multiply(half, 6))),
+			Num.ReducerMax.combine(2, Math.ceil(Num.multiply(half, 6))),
 			[-w, base, half],
 			[w, base, half],
 			[-w, Num.sum(base, rise), 0],
@@ -557,21 +561,21 @@ export function gableRoof(
 					Num.sum(base, Num.divideUnsafe(rise, 2)),
 					Num.divideUnsafe(Num.multiply(side, half), 2),
 				],
-				[0.069, 0.07, Num.sum(hypot(half, rise), 0.07)],
+				[0.069, 0.07, Num.sum(Math.hypot(half, rise), 0.07)],
 				finish.tape,
-				[Num.multiply(side, atan2(rise, half)), 0, 0],
+				[Num.multiply(side, Math.atan2(rise, half)), 0, 0],
 			)
 		}
 	})
 	const end = Num.sum(Num.divideUnsafe(length, 2), 0.002)
 	const boards = Arr.flatMap(
-		Arr.filter([-0.5, -0.25, 0, 0.25, 0.5], (z) => abs(z) < Num.subtract(half, 0.1)),
+		Arr.filter([-0.5, -0.25, 0, 0.25, 0.5], (z) => Math.abs(z) < Num.subtract(half, 0.1)),
 		(z: number) => [
 			end,
 			base,
 			z,
 			end,
-			Num.sum(base, Num.multiply(rise, Num.subtract(1, Num.divideUnsafe(abs(z), half)))),
+			Num.sum(base, Num.multiply(rise, Num.subtract(1, Num.divideUnsafe(Math.abs(z), half)))),
 			z,
 		],
 	)
@@ -579,7 +583,7 @@ export function gableRoof(
 		inkSolid({
 			geometry,
 			position: [0, base, 0],
-			rotation: [0, Num.divideUnsafe(PI, 2), 0],
+			rotation: [0, Num.divideUnsafe(Math.PI, 2), 0],
 			color: color ?? finish.shingle,
 			ink: finish.ink,
 		}),
@@ -606,7 +610,11 @@ export function hangingSign(
 	const drop = Num.subtract([0.25, 0.29, 0.27][Num.remainder(cut, 3)] ?? 0.25, 0.02)
 	const sign: Part =
 		Num.remainder(cut, 3) === 2
-			? { prism: [0.13, 0.13, 0.03, 8], at: [0.01, -drop, 0], turn: [Num.divideUnsafe(PI, 2), 0, 0] }
+			? {
+					prism: [0.13, 0.13, 0.03, 8],
+					at: [0.01, -drop, 0],
+					turn: [Num.divideUnsafe(Math.PI, 2), 0, 0],
+				}
 			: {
 					box: Num.remainder(cut, 3) === 1 ? [0.2, 0.26, 0.03] : [0.3, 0.18, 0.03],
 					at: [0.01, -drop, 0],
@@ -627,7 +635,11 @@ export function hangingSign(
 		inkParts(scope, { parts: [sign], color: finish.kraft, ink: finish.ink }),
 		inkParts(scope, {
 			parts: [
-				{ box: [0.08, 0.08, 0.01], at: [0.01, -drop, 0.018], turn: [0, 0, Num.divideUnsafe(PI, 4)] },
+				{
+					box: [0.08, 0.08, 0.01],
+					at: [0.01, -drop, 0.018],
+					turn: [0, 0, Num.divideUnsafe(Math.PI, 4)],
+				},
 			],
 			color: finish.gifts[0] ?? finish.signal,
 			ink: finish.ink,
@@ -635,7 +647,7 @@ export function hangingSign(
 	])
 	const phase = Num.divideUnsafe(variant(finish.seed, 14, 628), 100)
 	breeze(scope, finish, (seconds) => {
-		swing.rotation.x = Num.multiply(sin(Num.sum(Num.multiply(seconds, 1.6), phase)), 0.12)
+		swing.rotation.x = Num.multiply(Math.sin(Num.sum(Num.multiply(seconds, 1.6), phase)), 0.12)
 	})
 	return [
 		inkParts(scope, {
@@ -660,7 +672,7 @@ export function logWalls(scope: Scope, { walls, finish }: { walls: number; finis
 		Arr.map(
 			range(
 				Num.increment(
-					mathFloor(Num.divideUnsafe(Num.subtract(Num.subtract(walls, 0.06), start), 0.14)),
+					Math.floor(Num.divideUnsafe(Num.subtract(Num.subtract(walls, 0.06), start), 0.14)),
 				),
 			),
 			(i) => Num.sum(start, Num.multiply(i, 0.14)),
@@ -703,7 +715,7 @@ export function mapleGate(scope: Scope, { posts, finish }: { posts: number; fini
 		...Arr.map(corners, ([x, z]): Part => ({
 			box: [0.22, 0.05, 0.05],
 			at: [x > 0 ? 0.43 : -0.43, Num.subtract(posts, 0.08), z],
-			turn: [0, 0, x > 0 ? Num.divideUnsafe(-PI, 4) : Num.divideUnsafe(PI, 4)],
+			turn: [0, 0, x > 0 ? Num.divideUnsafe(-Math.PI, 4) : Num.divideUnsafe(Math.PI, 4)],
 		})),
 	]
 	const footings = Arr.map(corners, ([x, z]): Part => ({ box: [0.28, 0.14, 0.28], at: [x, 0.07, z] }))

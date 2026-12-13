@@ -1,4 +1,3 @@
-import { floor } from "@maple/math"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertRules, Slos } from "@maple/db/tables"
 import { AlertThresholds, SloPersistenceError, type WarehouseReadError } from "@maple/domain/http"
@@ -70,7 +69,7 @@ const MINUTE_MS = 60_000
 export const SLO_BUDGET_READ_EVERY_MINUTES = 5
 
 const isBudgetTick = (endMs: number): boolean =>
-	Num.remainder(floor(Num.divideUnsafe(endMs, MINUTE_MS)), SLO_BUDGET_READ_EVERY_MINUTES) === 0
+	Num.remainder(Math.floor(Num.divideUnsafe(endMs, MINUTE_MS)), SLO_BUDGET_READ_EVERY_MINUTES) === 0
 
 /**
  * The alert evaluator's view of SLOs: its own service, with only the database and the

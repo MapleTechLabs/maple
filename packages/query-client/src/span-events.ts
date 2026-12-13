@@ -5,7 +5,6 @@
 // string; this turns them into one record per event with its offset from the
 // span start. Driver-free so the API, MCP and web can share it.
 
-import { floor } from "@maple/math"
 import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { parseWarehouseDateTime, warehouseDateTimeToIso } from "./datetime"
 
@@ -45,7 +44,7 @@ const parseNanos = (value: string): Option.Option<{ readonly ms: number; readonl
 	if (Number.isNaN(seconds)) return Option.none()
 	const nanos = Number(Str.padEnd(9, "0")(fraction))
 	return Option.some({
-		ms: Num.sum(seconds, floor(Num.divideUnsafe(nanos, 1e6))),
+		ms: Num.sum(seconds, Math.floor(Num.divideUnsafe(nanos, 1e6))),
 		subMsNanos: Num.remainder(nanos, 1e6),
 	})
 }

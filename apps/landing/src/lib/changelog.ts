@@ -1,5 +1,4 @@
 import * as Num from "effect/Number"
-import { ceil } from "@maple/math"
 import { getCollection, type CollectionEntry } from "astro:content"
 
 export type Release = CollectionEntry<"changelog">
@@ -18,7 +17,7 @@ export async function getSortedReleases(): Promise<Release[]> {
 }
 
 export function pageCount(total: number): number {
-	return Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(total, PAGE_SIZE)))
+	return Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(total, PAGE_SIZE)))
 }
 
 /** Page 1 is the bare index; later pages live under /changelog/page/N. */

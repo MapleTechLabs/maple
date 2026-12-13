@@ -1,5 +1,4 @@
 /** Pieces the escalation chain MCP tools share: rows, step text, step input and error mapping. */
-import { floor } from "@maple/math"
 import { Number as Num, Array as Arr, Effect, Option, Schema, SchemaIssue } from "effect"
 import {
 	UserId,
@@ -188,7 +187,7 @@ const formatWait = (minutes: number): string =>
 		? `${minutes}m`
 		: Num.remainder(minutes, 60) === 0
 			? `${Num.divideUnsafe(minutes, 60)}h`
-			: `${floor(Num.divideUnsafe(minutes, 60))}h ${Num.remainder(minutes, 60)}m`
+			: `${Math.floor(Num.divideUnsafe(minutes, 60))}h ${Num.remainder(minutes, 60)}m`
 
 const targetLabel = (target: ChainRow["steps"][number]["targets"][number]): string => {
 	switch (target.kind) {

@@ -1,5 +1,4 @@
 /** What a rule write can tell the caller about its first evaluation, from a short preview. */
-import { ceil } from "@maple/math"
 import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { IsoDateTimeString } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"
@@ -71,7 +70,7 @@ export const firstEvaluation = Effect.fn("McpTool.alertFirstEvaluation")(functio
 		? DateTime.formatIso(
 				DateTime.makeUnsafe(
 					Num.multiply(
-						ceil(Num.divideUnsafe(Num.increment(now), SCHEDULER_TICK_MS)),
+						Math.ceil(Num.divideUnsafe(Num.increment(now), SCHEDULER_TICK_MS)),
 						SCHEDULER_TICK_MS,
 					),
 				),
