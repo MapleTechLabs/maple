@@ -158,15 +158,29 @@ const seedDigestPages = (testDb: TestDb) =>
 
 /**
  * PGlite where the first statement `holds` matches waits until `release`, and statements `refuses`
- * matches fail while `gate.refusing` is set. Each `execute` gets its own client, as a pool would,
- * so the held statement blocks only itself.
+ * matches fail while `gate.refusing` is set. Statements `locks` matches wait while `gate.locked`
+ * is set, as on a row lock, until `unlock`. Each `execute` gets its own client, as a pool would,
+ * so a held statement blocks only itself.
  */
 const holdingDatabase = (
 	testDb: TestDb,
 	holds: (sql: string, params: ReadonlyArray<unknown>) => boolean,
 	refuses: (sql: string) => boolean = () => false,
+	locks: (sql: string, params: ReadonlyArray<unknown>) => boolean = () => false,
 ) => {
-	const gate = { armed: true, held: false, refusing: false, release: () => {} }
+	const waiting: Array<() => void> = []
+	const gate = {
+		armed: true,
+		held: false,
+		refusing: false,
+		release: () => {},
+		locked: false,
+		blocked: 0,
+		unlock: () => {
+			gate.locked = false
+			Arr.forEach(waiting.splice(0), (wake) => wake())
+		},
+	}
 	const query = <T>(
 		sql: string,
 		params: Array<unknown> = [],
@@ -174,6 +188,11 @@ const holdingDatabase = (
 	): Promise<Results<T>> => {
 		const run = () => testDb.pglite.query<T>(sql, params, options)
 		if (gate.refusing && refuses(sql)) return Promise.reject(new Error("connection reset"))
+		if (gate.locked && locks(sql, params))
+			return new Promise<Results<T>>((resolve) => {
+				waiting.push(() => resolve(run()))
+				gate.blocked += 1
+			})
 		if (!gate.armed || !holds(sql, params)) return run()
 		gate.armed = false
 		return new Promise<Results<T>>((resolve) => {
@@ -411,6 +430,47 @@ describe("AlertsService send ledger", () => {
 				{ discard: true },
 			)
 			held.gate.release()
+			yield* Fiber.join(tick)
+			assert.deepStrictEqual(sentTo(sent), MEMBERS)
+			const rows = yield* deliveryRows(testDb)
+			assert.deepStrictEqual(
+				Arr.map(rows, (row) => row.status),
+				Arr.replicate("success", 7),
+			)
+		}).pipe(Effect.provide(makeLayer(held.testDb, warehouse(), {}, stubEmailService(sent))))
+	})
+
+	it.effect("a row lock on a recovered digest row does not block the unsent rows' renewal", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<{ to: string; subject: string; html: string }> = []
+		// The ledger read is slow, and the recovered row is locked, as by the stalled worker's
+		// open write: every update that touches it waits for the lock.
+		const held = holdingDatabase(
+			testDb,
+			(sql) => Str.startsWith("SELECT")(sql) && Str.includes('FROM "alert_delivery_sends"')(sql),
+			undefined,
+			(sql, params) =>
+				Str.startsWith('UPDATE "alert_delivery_events"')(sql) && Arr.contains(params, DELIVERY_ID),
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			const { alerts, orgId, destinationId } = yield* seedPage(testDb)
+			yield* seedDigestPages(testDb)
+			yield* leaveClaimExpired(testDb, [DELIVERY_ID])
+			yield* recordInLedger(testDb, orgId, destinationId, DELIVERY_KEY)
+			const tick = yield* Effect.forkChild(alerts.runSchedulerTick())
+			yield* until(() => held.gate.held)
+			held.gate.locked = true
+			yield* Effect.andThen(TestClock.adjust("10 seconds"), settle)
+			held.gate.release()
+			// The recovery's success write waits on the lock past the claim's 30s lease.
+			yield* until(() => held.gate.blocked > 0)
+			yield* Effect.forEach(
+				Arr.range(1, 4),
+				() => Effect.andThen(TestClock.adjust("10 seconds"), settle),
+				{ discard: true },
+			)
+			held.gate.unlock()
 			yield* Fiber.join(tick)
 			assert.deepStrictEqual(sentTo(sent), MEMBERS)
 			const rows = yield* deliveryRows(testDb)

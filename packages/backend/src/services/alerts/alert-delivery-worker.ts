@@ -1556,15 +1556,6 @@ export const makeAlertDeliveryWorker = (options: {
 				),
 			)).flat()
 			if (!Arr.isReadonlyArrayNonEmpty(claimed)) return
-			// An email digest's claims are renewed together until every row has its outcome, so no
-			// other worker can reclaim a row between the send and its finalize. Started before the
-			// recovery below, which can be slow, so it cannot run the unsent rows' lease out.
-			const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
-			const covered = yield* Ref.make<Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow["id"]>>(
-				Arr.map(claimed, (row) => row.id),
-			)
-			if (destinationRow.type === "email")
-				yield* Effect.forkScoped(keepDeliveryLease(covered, leaseUntil))
 			// Rows a stalled earlier digest already sent are recorded from the ledger, not sent again.
 			const recorded = yield* sendLedger.sentFor({
 				orgId: destinationRow.orgId,
@@ -1572,12 +1563,16 @@ export const makeAlertDeliveryWorker = (options: {
 				deliveryKeys: Arr.map(claimed, (row) => row.deliveryKey),
 			})
 			const unsent = Arr.filter(claimed, (row) => !recorded.has(row.deliveryKey))
-			// Narrowed before any row is finalized, so a finished row never reads as a lost claim.
-			if (Arr.isReadonlyArrayNonEmpty(unsent))
-				yield* Ref.set(
-					covered,
-					Arr.map(unsent, (row) => row.id),
-				)
+			// An email digest's unsent claims are renewed together until each has its outcome, so no
+			// other worker can reclaim one between the send and its finalize. Recovered rows are never
+			// renewed: one locked by a stalled write would block the renewal and run the others out.
+			const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
+			const covered = yield* Ref.make<Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow["id"]>>(
+				Arr.map(Arr.isReadonlyArrayNonEmpty(unsent) ? unsent : claimed, (row) => row.id),
+			)
+			// Started before the recovery below, which can be slow.
+			if (destinationRow.type === "email" && Arr.isReadonlyArrayNonEmpty(unsent))
+				yield* Effect.forkScoped(keepDeliveryLease(covered, leaseUntil))
 			yield* Effect.forEach(
 				claimed,
 				(row) => {
