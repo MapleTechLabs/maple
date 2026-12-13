@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, HashSet, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 import type { LogRecord } from "../../kit/logs/log-row-view"
 import { encodePrettyJson, logPayload } from "../log-sheet/derive"
 
@@ -33,8 +33,11 @@ const csvCell = (value: string): string => {
 	return /[",\r\n]/.test(safe) ? `"${Str.replaceAll('"', '""')(safe)}"` : safe
 }
 
+// A set, not a pairwise dedupe: rows that share no key would cost a comparison per pair of keys.
 const keysOf = (logs: ReadonlyArray<LogRecord>, map: "logAttributes" | "resourceAttributes") =>
-	Arr.sort(Arr.dedupe(Arr.flatMap(logs, (log) => Rec.keys(log[map]))), Order.String)
+	Arr.sort(HashSet.fromIterable(Arr.flatMap(logs, (log) => Rec.keys(log[map]))), Order.String)
+
+const csvLine = (cells: ReadonlyArray<string>): string => Arr.join(Arr.map(cells, csvCell), ",")
 
 // An own-property read: a key such as `constructor` must not find the object prototype's.
 const ownValue = (attributes: Readonly<Record<string, string>>, key: string): string =>
@@ -49,23 +52,24 @@ export const logsToCsv = (logs: ReadonlyArray<LogRecord>): string => {
 		...Arr.map(attributeKeys, (key) => `attr.${key}`),
 		...Arr.map(resourceKeys, (key) => `resource.${key}`),
 	]
-	const rows = Arr.map(logs, (log) => [
-		log.exactTimestamp,
-		log.severityText,
-		String(log.severityNumber),
-		log.serviceName,
-		log.scopeName ?? "",
-		log.scopeVersion ?? "",
-		log.traceId ?? "",
-		log.spanId ?? "",
-		log.body,
-		...Arr.map(attributeKeys, (key) => ownValue(log.logAttributes, key)),
-		...Arr.map(resourceKeys, (key) => ownValue(log.resourceAttributes, key)),
-	])
-	return `${Arr.join(
-		Arr.map([header, ...rows], (cells) => Arr.join(Arr.map(cells, csvCell), ",")),
-		"\r\n",
-	)}\r\n`
+	// Each log becomes its line at once: holding every cell of every row first costs rows x keys
+	// strings, which rows that share few keys make far larger than the file.
+	const lines = Arr.map(logs, (log) =>
+		csvLine([
+			log.exactTimestamp,
+			log.severityText,
+			String(log.severityNumber),
+			log.serviceName,
+			log.scopeName ?? "",
+			log.scopeVersion ?? "",
+			log.traceId ?? "",
+			log.spanId ?? "",
+			log.body,
+			...Arr.map(attributeKeys, (key) => ownValue(log.logAttributes, key)),
+			...Arr.map(resourceKeys, (key) => ownValue(log.resourceAttributes, key)),
+		]),
+	)
+	return `${Arr.join([csvLine(header), ...lines], "\r\n")}\r\n`
 }
 
 /** The logs as the sheet's Raw tab writes each one, in one array. */

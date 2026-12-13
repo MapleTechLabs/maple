@@ -1,4 +1,4 @@
-import { Schema, String as Str } from "effect"
+import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { FIXTURE_ERROR_LOG, fixtureLog } from "../fixtures"
 import { logExportFile, logsToCsv, logsToJson } from "./log-export"
@@ -19,6 +19,26 @@ describe("logsToCsv", () => {
 			`${second.exactTimestamp},${second.severityText},${second.severityNumber},${second.serviceName},,,,,${second.body},,2,x,`,
 			"",
 		])
+	})
+
+	it("keeps every column when the rows share no attribute key", () => {
+		// 300 rows with 10 keys of their own each: 3,000 attribute columns.
+		const logs = Arr.makeBy(300, (row) => ({
+			...fixtureLog(row),
+			body: "b",
+			resourceAttributes: {},
+			logAttributes: Rec.fromEntries(
+				Arr.makeBy(10, (key) => [`k${row}.${key}`, `v${row}.${key}`] as const),
+			),
+		}))
+		const lines = Str.split("\r\n")(logsToCsv(logs))
+		const header = Str.split(",")(lines[0] ?? "")
+		expect(lines).toHaveLength(302)
+		expect(header).toHaveLength(3_009)
+		const row = Str.split(",")(lines[8] ?? "")
+		expect(row).toHaveLength(3_009)
+		expect(row[header.indexOf("attr.k7.3")]).toBe("v7.3")
+		expect(Arr.filter(row.slice(9), (cell) => cell !== "")).toHaveLength(10)
 	})
 
 	it("carries the scope, the trace and the span of a log that has them", () => {
