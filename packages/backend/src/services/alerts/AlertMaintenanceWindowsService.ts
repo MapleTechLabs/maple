@@ -17,7 +17,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertMaintenanceWindows, AlertRules, type AlertMaintenanceWindowRow } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import * as Policy from "@maple/domain/policy"
@@ -38,7 +38,7 @@ const MAX_WINDOWS_PER_ORG = 100
 const MATERIALIZE_PAGE = 500
 const MATERIALIZE_CONCURRENCY = 4
 /** The pass stops paging after this long, inside the 15-minute lane's 10-minute deadline. */
-const MATERIALIZE_BUDGET_MS = 8 * 60_000
+const MATERIALIZE_BUDGET_MS = Num.multiply(8, 60_000)
 
 const onceEndsAtOf = (schedule: StoredAlertMaintenanceSchedule): number | null =>
 	schedule._tag === "once" ? schedule.endsAt : null
@@ -417,7 +417,7 @@ export class AlertMaintenanceWindowsService extends Context.Service<
 						message: "The maintenance window kept changing while it was being saved. Try again.",
 					})
 				}
-				return yield* reviseAttempt(orgId, userId, windowId, change, attemptsLeft - 1)
+				return yield* reviseAttempt(orgId, userId, windowId, change, Num.decrement(attemptsLeft))
 			})
 
 		const revise = <E>(
@@ -525,14 +525,12 @@ export class AlertMaintenanceWindowsService extends Context.Service<
 					concurrency: MATERIALIZE_CONCURRENCY,
 				})
 				const next: MaterializeResult = {
-					windows: sofar.windows + rows.length,
-					silencesUpserted: Arr.reduce(
-						results,
-						sofar.silencesUpserted,
-						(sum, r) => sum + r.upserted,
+					windows: Num.sum(sofar.windows, rows.length),
+					silencesUpserted: Arr.reduce(results, sofar.silencesUpserted, (sum, r) =>
+						Num.sum(sum, r.upserted),
 					),
-					failures: Arr.reduce(results, sofar.failures, (sum, r) => sum + r.failed),
-					pages: sofar.pages + 1,
+					failures: Arr.reduce(results, sofar.failures, (sum, r) => Num.sum(sum, r.failed)),
+					pages: Num.increment(sofar.pages),
 					budgetExhausted: false,
 				}
 				const last = Arr.last(rows)
@@ -550,7 +548,7 @@ export class AlertMaintenanceWindowsService extends Context.Service<
 				null,
 				nowMs,
 				options.pageSize ?? MATERIALIZE_PAGE,
-				startedAt + MATERIALIZE_BUDGET_MS,
+				Num.sum(startedAt, MATERIALIZE_BUDGET_MS),
 				emptyResult,
 			)
 			if (result.budgetExhausted)

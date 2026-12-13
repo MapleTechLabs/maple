@@ -18,6 +18,7 @@ import {
 } from "@maple/backend/services/dashboards/grafana-dashboard-import"
 import { convertPersesDashboardToPortable } from "@maple/backend/services/dashboards/perses-dashboard-import"
 import { QUERY_BUILDER_DATA_SOURCES, QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
+import { GROUP_BY_TOKENS } from "@maple/query-engine/query-builder"
 import {
 	collectBlockingBuilderWarnings,
 	inspectWidgetsAfterMutation,
@@ -97,11 +98,12 @@ const VALID_GROUP_BY: Record<string, readonly string[]> = {
 	],
 } satisfies Record<string, readonly string[]>
 
-/** Sources whose query builder also groups by an attribute key, `attr.<key>`. */
-const ATTR_GROUP_BY_SOURCES: ReadonlySet<string> = new Set(["traces", "metrics", "product_events"])
-
-/** Sources that also group by a resource attribute, `resource.<key>` (host.name, k8s.pod.name). */
-const RESOURCE_GROUP_BY_SOURCES: ReadonlySet<string> = new Set(["metrics"])
+/** Whether the query builder groups this source by `attr.<key>` or `resource.<key>` (host.name, k8s.pod.name). */
+const groupsByPrefix = (source: string, prefix: "attr." | "resource."): boolean =>
+	Arr.some(
+		QUERY_BUILDER_DATA_SOURCES,
+		(known) => known === source && Arr.some(GROUP_BY_TOKENS[known].prefixes, (p: string) => p === prefix),
+	)
 
 /** query_data's group_by spellings, accepted here too so one vocabulary works in both tools. */
 const QUERY_DATA_GROUP_BY_ALIASES: ReadonlyMap<string, string> = new Map([
@@ -123,11 +125,11 @@ export function normalizeGroupBy(rawGroupBy: string, source: string): string {
 
 function validateGroupBy(rawGroupBy: string, source: string, widgetTitle: string): string | null {
 	const validOptions = VALID_GROUP_BY[source] ?? []
-	const allowsAttr = ATTR_GROUP_BY_SOURCES.has(source)
+	const allowsAttr = groupsByPrefix(source, "attr.")
 
 	if (validOptions.includes(rawGroupBy)) return null
 	if (allowsAttr && Str.startsWith("attr.")(rawGroupBy) && rawGroupBy.length > 5) return null
-	const allowsResource = RESOURCE_GROUP_BY_SOURCES.has(source)
+	const allowsResource = groupsByPrefix(source, "resource.")
 	if (allowsResource && Str.startsWith("resource.")(rawGroupBy) && rawGroupBy.length > 9) return null
 
 	const optsList = [
@@ -359,8 +361,8 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 		Arr.join(
 			[
 				...(VALID_GROUP_BY[source] ?? []),
-				...(ATTR_GROUP_BY_SOURCES.has(source) ? ["attr.<key>"] : []),
-				...(RESOURCE_GROUP_BY_SOURCES.has(source) ? ["resource.<key>"] : []),
+				...(groupsByPrefix(source, "attr.") ? ["attr.<key>"] : []),
+				...(groupsByPrefix(source, "resource.") ? ["resource.<key>"] : []),
 			],
 			"|",
 		)

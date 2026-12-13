@@ -15,7 +15,7 @@ import { ListRow } from "@maple/views/kit/ListRow"
 import { VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { ListGithubCostInstallations } from "../../../../queries/cost-page"
 import { COST_PROVIDERS } from "../../shared/providers"
@@ -96,7 +96,10 @@ export const GithubStepDef = Html.component({
 	queries: {
 		installations: {
 			query: ListGithubCostInstallations,
-			args: ({ props, model }) => ({ orgId: props.orgId, opening: props.opening * 1000 + model.read }),
+			args: ({ props, model }) => ({
+				orgId: props.orgId,
+				opening: Num.sum(Num.multiply(props.opening, 1000), model.read),
+			}),
 		},
 	},
 })
@@ -195,7 +198,7 @@ const Installations = (h: H, model: StepModel, installations: ReadonlyArray<Gith
 export const githubStepImpl: Parameters<typeof GithubStepDef.make>[0] = {
 	init: ($) => $.set({ read: 0, adding: null, refusal: null }),
 	update: {
-		ClickedRetry: ($) => $.evolve({ read: $.model.read + 1 }),
+		ClickedRetry: ($) => $.evolve({ read: Num.increment($.model.read) }),
 		ClickedBack: ($) => ($.model.adding !== null ? $.model : $.emit(StepEvents.ClickedBack())),
 		RequestedClose: ($) => ($.model.adding !== null ? $.model : $.emit(StepEvents.RequestedClose())),
 		ClickedAdd: ($, { installationId }) =>

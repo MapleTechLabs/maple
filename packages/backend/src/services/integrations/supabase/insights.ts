@@ -12,7 +12,7 @@ import {
 } from "@maple/domain/http"
 import * as SupabaseUnstable from "@distilled.cloud/supabase/unstable/supabase"
 import type { SupabaseProjectRef } from "@maple/primitives"
-import { Effect, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr } from "effect"
 import type { HttpClient } from "effect/http"
 import { supabaseCallSpan, supabaseSdk } from "./api"
 
@@ -140,7 +140,7 @@ export const getAdvisors = Effect.fnUntraced(function* (
 	const lints = decodeLints(kind, body.lints)
 	yield* Effect.annotateCurrentSpan({
 		"maple.supabase.lints": lints.length,
-		"maple.supabase.lints_skipped": body.lints.length - lints.length,
+		"maple.supabase.lints_skipped": Num.subtract(body.lints.length, lints.length),
 	})
 	return lints
 }, supabaseCallSpan("SupabaseApi.getAdvisors"))

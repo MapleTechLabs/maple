@@ -47,6 +47,9 @@ pub fn build_resource(cfg: ResourceConfig) -> Resource {
     if let Some(revision) = detect_head_revision() {
         attrs.push(KeyValue::new("vcs.ref.head.revision", revision));
     }
+    if let Ok(region) = env::var("MAPLE_REGION") {
+        attrs.push(KeyValue::new("maple.region", region));
+    }
     attrs.extend(detect_platform());
     // Last, so ECS task metadata overrides the env-derived platform keys.
     attrs.extend(cfg.host_attributes);
@@ -224,6 +227,7 @@ pub fn rejection_loses_data(error_type: &str) -> bool {
             | "rules_scan_budget"
             | "row_expansion"
             | "rows_exceed_queue"
+            | "encode"
     )
 }
 
@@ -304,6 +308,7 @@ pub fn grpc_server_span(rpc_service: &'static str, signal_path: &'static str) ->
         "maple.signal" = signal_path,
         "maple.org_id" = Empty,
         "maple.ingest.key_type" = Empty,
+        "maple.ingest.auth.stale" = Empty,
         "maple.source.id" = Empty,
         "maple.ingest.destination" = Empty,
         "maple.ingest.rules.count" = Empty,
@@ -325,6 +330,7 @@ pub fn auth_internal_span() -> Span {
         "maple.ingest.reject_reason" = Empty,
         "error.type" = Empty,
         "maple.ingest.cache_hit" = Empty,
+        "maple.ingest.auth.stale" = Empty,
         "maple.ingest.key_type" = Empty,
         "maple.ingest.key_id" = Empty,
         "maple.source.id" = Empty,
@@ -374,6 +380,8 @@ pub fn parse_internal_span(payload_format: &'static str, signal_path: &'static s
         "maple.ingest.payload_format" = payload_format,
         "maple.signal" = signal_path,
         "maple.ingest.item_count" = Empty,
+        // OTLP/JSON items left out of the request because they did not decode.
+        "maple.ingest.undecodable_items" = Empty,
         "maple.ingest.decode_heap_estimate" = Empty,
     )
 }
@@ -598,6 +606,7 @@ mod tests {
             &auth_internal_span(),
             &[
                 "maple.ingest.cache_hit",
+                "maple.ingest.auth.stale",
                 "maple.ingest.key_type",
                 "maple.ingest.key_id",
                 "maple.org_id",
@@ -741,6 +750,7 @@ mod tests {
             &[
                 "maple.org_id",
                 "maple.ingest.key_type",
+                "maple.ingest.auth.stale",
                 "maple.ingest.destination",
                 "rpc.grpc.status_code",
                 "error.type",

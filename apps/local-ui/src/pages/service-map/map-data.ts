@@ -1,4 +1,5 @@
 /** Service map rows for the Local service map's tests and baselines. */
+import * as Num from "effect/Number"
 import type { LocalServiceMapData } from "./data"
 
 const edge = (sourceService: string, targetService: string, callCount = 30, errorCount = 0) => ({
@@ -7,7 +8,7 @@ const edge = (sourceService: string, targetService: string, callCount = 30, erro
 	callCount,
 	estimatedCallCount: callCount,
 	errorCount,
-	errorRate: callCount > 0 ? errorCount / callCount : 0,
+	errorRate: callCount > 0 ? Num.divideUnsafe(errorCount, callCount) : 0,
 	avgDurationMs: 12,
 	maxDurationMs: 40,
 	hasSampling: false,
@@ -27,7 +28,7 @@ const overview = (serviceName: string, throughput: number) => ({
 	tracedThroughput: throughput,
 	hasSampling: false,
 	samplingWeight: 1,
-	spanCount: Math.round(throughput * 3600),
+	spanCount: Num.round(Num.multiply(throughput, 3600), 0),
 })
 
 const empty = {
@@ -50,7 +51,7 @@ export const FIXTURE_MAP: LocalServiceMapData = {
 			callCount: 80,
 			estimatedCallCount: 80,
 			errorCount: 1,
-			errorRate: 1 / 80,
+			errorRate: Num.divideUnsafe(1, 80),
 			avgDurationMs: 3,
 			maxDurationMs: 30,
 			p95DurationMs: 9,

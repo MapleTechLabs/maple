@@ -57,7 +57,7 @@ import {
 import { assertCatalogExact, rebuildCatalog } from "@maple/local-server/archives/listing"
 import { RetiredDayAuthority } from "@maple/local-server/archives/retention"
 import { ARCHIVE_SIGNALS } from "@maple/local-server/archives/signals"
-import { Effect, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Array as Arr, String as Str } from "effect"
 
 // Filesystem-level tests for generation promotion, supersession, and catalog
 // append. These exercise the durable state machine without a restored chDB; the
@@ -284,7 +284,7 @@ const COMPLETE_JOURNAL_CASES: ReadonlyArray<{
 					pinId: s.pinId,
 					checkpointId: s.checkpointId,
 					purpose: `archive:${s.generationId}`,
-					createdAt: new Date().toISOString(),
+					createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
 				})}\n`,
 			)
 		},
@@ -705,7 +705,7 @@ describe("archive generation promotion", () => {
 					pinId,
 					checkpointId,
 					purpose: `archive:${generationId}`,
-					createdAt: new Date().toISOString(),
+					createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
 				})}\n`,
 			)
 			const finalShardPath = join(
@@ -787,7 +787,7 @@ describe("archive generation promotion", () => {
 					generationId: randomUUID(),
 					signal: "traces",
 					rangeStart: "2026-06-01",
-					selectedAt: new Date().toISOString(),
+					selectedAt: DateTime.formatIso(DateTime.nowUnsafe()),
 				})}\n`,
 			)
 			await rejects(

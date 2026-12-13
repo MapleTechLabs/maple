@@ -662,6 +662,19 @@ describe("PrReviewService.onPullRequestEvent", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { begun })))
 	})
 
+	it.effect("counts an opened pull request whether or not review is on, and no other action", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* seed(false)
+			const reviews = yield* PrReviewService
+			const repositories = yield* VcsRepository
+			yield* reviews.onPullRequestEvent(orgId, job())
+			yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize", headSha: HEAD_2 }))
+			const opened = yield* repositories.pullRequestsOpenedByRepository(orgId, 0)
+			assert.deepStrictEqual([...opened.values()], [1])
+		}).pipe(Effect.provide(layerFor(testDb, {})))
+	})
+
 	it.effect("skips drafts, bots, closes and a job without a head", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
@@ -1752,6 +1765,16 @@ describe("PrReviewService.submitReview", () => {
 			assert.equal(stored.status, "skipped")
 			assert.equal(stored.skipReason, "superseded")
 			assert.isNull(stored.report)
+			// A stale report must not suppress a later review's findings as repeats.
+			const database = yield* Database
+			const tracked = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviewFindings)
+						.select("id")
+						.where(($) => [$.reviewId.eq(stored.id)]),
+				),
+			)
+			assert.isEmpty(tracked)
 			// And a late failure does not overwrite it either.
 			yield* reviews.failReview(orgId, first.reviewId!, "no_review")
 			assert.equal(
@@ -2544,7 +2567,7 @@ describe("buildPublication", () => {
 			repositoryUrl: REPO_URL,
 			isPrivate: true,
 		})
-		assert.include(summary, "| a\\\\\\|b | k | yes | e |")
+		assert.include(summary, "| a\\|b | k | yes | e |")
 	})
 
 	it("stays under GitHub's summary limit however long the report is", () => {

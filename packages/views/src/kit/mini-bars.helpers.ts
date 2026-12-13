@@ -1,5 +1,6 @@
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
+import * as Num from "effect/Number"
 export interface MiniBarsOptions {
 	/** Bucket values, oldest first. Negative and non-finite values draw as zero. */
 	readonly values: ReadonlyArray<number>
@@ -25,10 +26,14 @@ export const miniBarsLayout = (
 	count: number,
 	gap: number,
 ): { readonly barWidth: number; readonly gap: number } => {
-	const slots = Math.max(count, 1)
-	const fitted = Math.min(gap, 50 / slots)
-	return { barWidth: (100 - fitted * (slots - 1)) / slots, gap: fitted }
+	const slots = Num.ReducerMax.combine(count, 1)
+	const fitted = Num.ReducerMin.combine(gap, Num.divideUnsafe(50, slots))
+	return {
+		barWidth: Num.divideUnsafe(Num.subtract(100, Num.multiply(fitted, Num.decrement(slots))), slots),
+		gap: fitted,
+	}
 }
 
 /** A bar's share of full height (0-1): its value over `max`, never past the top. */
-export const miniBarsRatio = (value: number, max: number): number => (max > 0 ? Math.min(value / max, 1) : 0)
+export const miniBarsRatio = (value: number, max: number): number =>
+	max > 0 ? Num.ReducerMin.combine(Num.divideUnsafe(value, max), 1) : 0

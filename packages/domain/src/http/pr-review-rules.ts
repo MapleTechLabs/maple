@@ -2,7 +2,7 @@
  * How Maple reviews a pull request, as rules over the wire types in `./pr-review`: normalizing a
  * submission, scoring and confidence, merge-step keys and ticks, reviewer mentions and commands.
  */
-import { Array as Arr, Option, Schema, String as Str, Struct } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str, Struct } from "effect"
 import {
 	PrReviewCategory,
 	PrReviewChildDismissalSubmission,
@@ -159,7 +159,7 @@ const titleSlug = (title: string): string => {
 	const slug = Arr.join(Arr.filter(Str.split(/[^a-z0-9]+/)(Str.toLowerCase(title)), Str.isNonEmpty), "-")
 	if (slug.length === 0) return fnv1a(Str.trim(title))
 	if (slug.length <= SLUG_MAX && !/\P{ASCII}/u.test(title)) return slug
-	return `${Str.slice(0, SLUG_MAX - 9)(slug)}-${fnv1a(Str.trim(title))}`
+	return `${Str.slice(0, Num.subtract(SLUG_MAX, 9))(slug)}-${fnv1a(Str.trim(title))}`
 }
 
 /** How every review comment starts: `<!-- maple-pr-review <reviewId> <attempt> -->`. */
@@ -466,7 +466,10 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 	const confidence =
 		rawConfidence === undefined
 			? undefined
-			: Math.min(PR_REVIEW_CONFIDENCE_MAX, Math.max(1, Math.round(rawConfidence)))
+			: Num.ReducerMin.combine(
+					PR_REVIEW_CONFIDENCE_MAX,
+					Num.ReducerMax.combine(1, Num.round(rawConfidence, 0)),
+				)
 	const confidenceReason = trimmed(submission.confidenceReason)
 	const telemetryDismissals = Arr.flatMap(
 		listOf(submission.telemetryDismissals, decodeDismissals),
@@ -475,7 +478,7 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 			const path = trimmedPath(raw.path)
 			const line = toNumber(raw.line)
 			return name && path && line !== undefined && line >= 1
-				? [{ name, path, line: Math.round(line) }]
+				? [{ name, path, line: Num.round(line, 0) }]
 				: []
 		},
 	)
@@ -502,7 +505,10 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 			findings,
 		}),
 		filled,
-		droppedFindings: rawFindings.length - findings.length + (unreadableFindings ? 1 : 0),
+		droppedFindings: Num.sum(
+			Num.subtract(rawFindings.length, findings.length),
+			unreadableFindings ? 1 : 0,
+		),
 		submittedVerdict,
 		resolved: handlesOf(submission.resolved).slice(0, MAX_FINDINGS),
 		// Bounded and deduplicated: each one costs a file read at the head before it is accepted.
@@ -515,7 +521,7 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 			const line = toNumber(raw.line)
 			const reason = trimmed(raw.reason)
 			return path && reason && line !== undefined && line >= 1
-				? [{ path, line: Math.round(line), reason: clip(reason, MAX_BULLET) }]
+				? [{ path, line: Num.round(line, 0), reason: clip(reason, MAX_BULLET) }]
 				: []
 		}).slice(0, MAX_FINDINGS),
 		dismissed: Arr.dedupeWith(dismissed, (item, other) => item.handle === other.handle).slice(
@@ -543,8 +549,10 @@ export const scorePrReview = (
 	carriedOpen: ReadonlyArray<{ readonly severity: PrReviewSeverity }> = [],
 ): { readonly score: number; readonly grade: PrReviewGrade } => {
 	const all = [...report.findings, ...carriedOpen]
-	const penalty = Arr.reduce(all, 0, (sum, finding) => sum + PR_REVIEW_SCORE_PENALTY[finding.severity])
-	const score = Math.max(0, 100 - penalty)
+	const penalty = Arr.reduce(all, 0, (sum, finding) =>
+		Num.sum(sum, PR_REVIEW_SCORE_PENALTY[finding.severity]),
+	)
+	const score = Num.ReducerMax.combine(0, Num.subtract(100, penalty))
 	// A real issue is never "excellent", whatever the arithmetic says: the headline must agree
 	// with the verdict beside it.
 	const hasIssues = Arr.some(all, (finding) => finding.severity !== "info")
@@ -688,16 +696,20 @@ export const confidencePrReview = (
 	const unread = report.unreviewed?.length ?? 0
 	const D = PR_REVIEW_CONFIDENCE_DEDUCTION
 	// A high-risk area costs a point only beside another signal: a clean, tested change there is a 10.
-	const otherPoints =
-		criticals * D.critical +
-		warns * D.warn +
-		(report.tests === undefined ? 0 : D.tests[report.tests]) +
-		(unobservable > 0 ? D.unobservable : 0)
+	const otherPoints = Num.sum(
+		Num.sum(
+			Num.sum(Num.multiply(criticals, D.critical), Num.multiply(warns, D.warn)),
+			report.tests === undefined ? 0 : D.tests[report.tests],
+		),
+		unobservable > 0 ? D.unobservable : 0,
+	)
 	const riskPoints = report.risk === undefined || otherPoints === 0 ? 0 : D.risk[report.risk]
 
 	const deductions: ReadonlyArray<readonly [label: string, points: number]> = [
-		...(criticals > 0 ? [[findingPhrase(criticals, "critical"), criticals * D.critical] as const] : []),
-		...(warns > 0 ? [[findingPhrase(warns, "warning"), warns * D.warn] as const] : []),
+		...(criticals > 0
+			? [[findingPhrase(criticals, "critical"), Num.multiply(criticals, D.critical)] as const]
+			: []),
+		...(warns > 0 ? [[findingPhrase(warns, "warning"), Num.multiply(warns, D.warn)] as const] : []),
 		...(notes > 0 ? [[findingPhrase(notes, "note"), 0] as const] : []),
 		...(all.length === 0 ? [["no findings", 0] as const] : []),
 		...(report.tests === undefined
@@ -707,7 +719,7 @@ export const confidencePrReview = (
 		...(report.coverage.length > 0
 			? [
 					[
-						`${report.coverage.length - unobservable}/${report.coverage.length} new units observable`,
+						`${Num.subtract(report.coverage.length, unobservable)}/${report.coverage.length} new units observable`,
 						unobservable > 0 ? D.unobservable : 0,
 					] as const,
 				]
@@ -722,7 +734,7 @@ export const confidencePrReview = (
 				]
 			: []),
 	]
-	const total = Arr.reduce(deductions, 0, (sum, [, points]) => sum + points)
+	const total = Arr.reduce(deductions, 0, (sum, [, points]) => Num.sum(sum, points))
 
 	// Every cap that applies; the tightest is what the comment says held it down. A danger cap
 	// lifts the floor, so the number can read red.
@@ -783,8 +795,8 @@ export const confidencePrReview = (
 	const cap = binding?.at ?? PR_REVIEW_CONFIDENCE_MAX
 	// Ordinary warnings and soft signals say "needs attention" at worst; red is for the capped dangers.
 	const floor = Arr.some(caps, (item) => item.danger === true) ? 1 : PR_REVIEW_CONFIDENCE_FLOOR
-	const computed = Math.max(floor, PR_REVIEW_CONFIDENCE_MAX - total)
-	const confidence = toConfidence(Math.min(cap, computed))
+	const computed = Num.ReducerMax.combine(floor, Num.subtract(PR_REVIEW_CONFIDENCE_MAX, total))
+	const confidence = toConfidence(Num.ReducerMin.combine(cap, computed))
 	if (binding !== undefined && computed > cap) {
 		return {
 			confidence,
@@ -795,7 +807,7 @@ export const confidencePrReview = (
 		}
 	}
 	// The floor is shown like a cap, so the footer's points always add up to the number.
-	if (floor > 1 && PR_REVIEW_CONFIDENCE_MAX - total < floor) {
+	if (floor > 1 && Num.subtract(PR_REVIEW_CONFIDENCE_MAX, total) < floor) {
 		return {
 			confidence,
 			reason: `Kept at ${floor}: ordinary warnings and soft signals never read below ${floor}.`,
@@ -853,7 +865,7 @@ export const parseReplyCommand = (
 	const word =
 		match === null
 			? undefined
-			: /^\s*([a-z]+)\b/i.exec(Str.slice(match.index + match[0].length)(cleaned))?.[1]
+			: /^\s*([a-z]+)\b/i.exec(Str.slice(Num.sum(match.index, match[0].length))(cleaned))?.[1]
 	const lowerWord = word === undefined ? undefined : Str.toLowerCase(word)
 	const command: PrReviewReplyCommand =
 		lowerWord === "review" ? "review" : lowerWord === "fix" ? "fix" : "ask"
@@ -1017,7 +1029,7 @@ export const prReviewAutoApproval = (input: {
 			"sensitive_paths",
 			`the diff touches ${Arr.join(sensitive.slice(0, SENSITIVE_PATHS_NAMED), ", ")}${
 				sensitive.length > SENSITIVE_PATHS_NAMED
-					? ` and ${sensitive.length - SENSITIVE_PATHS_NAMED} more sensitive ${sensitive.length - SENSITIVE_PATHS_NAMED === 1 ? "path" : "paths"}`
+					? ` and ${Num.subtract(sensitive.length, SENSITIVE_PATHS_NAMED)} more sensitive ${Num.subtract(sensitive.length, SENSITIVE_PATHS_NAMED) === 1 ? "path" : "paths"}`
 					: ""
 			}`,
 		],

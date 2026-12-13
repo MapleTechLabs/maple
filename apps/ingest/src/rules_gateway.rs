@@ -28,12 +28,22 @@ const FETCH_RETRY_BACKOFF: Duration = Duration::from_secs(1);
 const LAST_KNOWN_TTL: Duration = Duration::from_hours(24);
 
 /// An org's enabled rules as stored, in `position` order, with its hash salt.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct IngestRuleRows {
     /// (rule id, `spec_json` text).
     pub(crate) rules: Vec<(String, String)>,
     /// Empty when the org has no settings row yet (then no hash rule exists either).
     pub(crate) hash_salt: String,
+}
+
+/// Hand-written so `hash_salt` is not one `{:?}` away from a log line.
+impl std::fmt::Debug for IngestRuleRows {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IngestRuleRows")
+            .field("rules", &self.rules)
+            .field("hash_salt", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// One `org_ingest_rule_stats` row's worth of counts to add.

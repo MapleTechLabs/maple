@@ -19,6 +19,11 @@ import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effec
 // hints — live in the TABLE_NOTES record below; the type system can't infer
 // them but they cause the most expensive agent mistakes.
 
+/** The exemplar arrays every raw metric table carries; the example names the table it is shown on. */
+const exemplarNote = (table: string): string =>
+	"Exemplars are index-aligned arrays, one element per sampled measurement: `ExemplarsTraceId`, `ExemplarsSpanId`, `ExemplarsTimestamp`, `ExemplarsValue`, `ExemplarsFilteredAttributes`. Empty unless the SDK attaches exemplars. " +
+	`Trace ids behind a metric: \`SELECT ExemplarTraceId, ExemplarValue FROM ${table} ARRAY JOIN ExemplarsTraceId AS ExemplarTraceId, ExemplarsValue AS ExemplarValue WHERE $__orgFilter AND $__timeFilter(TimeUnix) AND MetricName = '…' AND ExemplarTraceId != ''\`. get_metric_exemplars ranks them without SQL.`
+
 const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	logs: [
 		"`SeverityText` casing varies by SDK ('Error' from Effect services, 'ERROR' from OTel SDKs), so filter on the OTel level number instead: `SeverityNumber BETWEEN 17 AND 20` is ERROR, 13-16 WARN, 9-12 INFO, 5-8 DEBUG, 1-4 TRACE, 21-24 FATAL. Where you must use text, use `upper(SeverityText) = 'ERROR'`.",
@@ -32,6 +37,12 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"`Duration` is in NANOSECONDS (UInt64). Divide by 1e6 for milliseconds, 1e9 for seconds.",
 		"`SpanAttributes` and `ResourceAttributes` are `Map(LowCardinality(String), String)` — access with `SpanAttributes['http.route']`; missing keys return '' not NULL.",
 		"`SampleRate` defaults to 1.0; multiply counts by `SampleRate` for unbiased throughput estimates.",
+		"Span events are index-aligned arrays: element i of `EventsTimestamp`, `EventsName` and `EventsAttributes` (one Map per event) is one event. One row per event: `SELECT TraceId, SpanId, EventTime, EventName, EventAttrs['exception.type'] FROM traces ARRAY JOIN EventsTimestamp AS EventTime, EventsName AS EventName, EventsAttributes AS EventAttrs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND EventName = 'exception'`. Exceptions are already unwrapped in `error_events`.",
+		"Span links are index-aligned arrays too: `LinksTraceId`, `LinksSpanId`, `LinksTraceState` and `LinksAttributes`, one element per span this one points at (a batch consumer linking each producer). One row per link: `SELECT TraceId, SpanId, LinkedTraceId, LinkedSpanId, LinkAttrs FROM traces ARRAY JOIN LinksTraceId AS LinkedTraceId, LinksSpanId AS LinkedSpanId, LinksAttributes AS LinkAttrs WHERE $__orgFilter AND $__timeFilter(Timestamp)`.",
+		"ARRAY JOIN returns no row for a span whose arrays are empty (most spans); LEFT ARRAY JOIN keeps it.",
+		"`ScopeName` / `ScopeVersion` are the instrumentation library that made the span (`@opentelemetry/instrumentation-http`, `effect`), '' where the SDK names none.",
+		"`TraceState` is the span's W3C `tracestate` header as one string, '' on most spans. `SampleRate` already reads its `th:` sampling threshold.",
+		"`ResourceSchemaUrl` / `ScopeSchemaUrl` are the semantic-convention schema URL the SDK declared for the resource and the scope (`https://opentelemetry.io/schemas/1.27.0`), often ''.",
 		"Sorting key: `(OrgId, ServiceName, toStartOfFiveMinutes(Timestamp), TraceId)` — filter on `ServiceName` and a `Timestamp` window first.",
 		"To read whole traces by id, seek them through `trace_index`: `(ServiceName, toStartOfFiveMinutes(Timestamp), TraceId) IN (SELECT ServiceName, Bucket, TraceId FROM trace_index WHERE OrgId = … AND TraceId IN (…))`. A bare `TraceId = …` probes every daily partition.",
 		"Before scanning raw spans, check the rollups: per-service requests, errors and latency are in `service_overview_minutely` / `service_overview_hourly`, per span name in `service_operations_minutely` / `service_operations_hourly`, per HTTP route and status in `service_endpoint_details_hourly`, agent spans in `ai_trace_index`. Raw `traces` reads of the attribute maps run out of time past about a day without a `ServiceName` filter.",
@@ -152,8 +163,17 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"Check `AggregationTemporality` before choosing an aggregation: delta rows (temporality 1) already carry the per-interval increment, so `sum(Value)` per bucket is exact and a rate/lag reconstruction would double-difference them. Only cumulative rows (temporality 2) need the window function above.",
 		"`maple_ingest_org_bytes_total` / `maple_ingest_org_items_total` are delta counters written under Maple's internal org, carrying `Attributes['org_id']` (the *tenant* org whose data was ingested) and `Attributes['signal']` ('logs' | 'traces' | 'metrics'). Bytes are the real decoded payload size metered to billing — divide by 1e9 for GB. Sum them; never rate them.",
 		"An `Attributes['otel.metric.overflow'] = 'true'` datapoint means the SDK exceeded its per-interval series limit and collapsed the excess — per-org attribution is incomplete for that interval, so surface it rather than silently including it in a total.",
+		exemplarNote("metrics_sum"),
 	],
-	metrics_gauge: ["Point-in-time numeric values. Aggregate with avg/min/max/last over time buckets."],
+	metrics_gauge: [
+		"Point-in-time numeric values. Aggregate with avg/min/max/last over time buckets.",
+		exemplarNote("metrics_gauge"),
+	],
+	metric_catalog: [
+		"Where to discover metrics: one row per (`Hour`, `MetricType`, `ServiceName`, `MetricName`). `MetricType` is 'sum', 'gauge', 'histogram' or 'exponential_histogram', and names the table holding the points: `metrics_<MetricType>`.",
+		"One line per metric: `SELECT MetricName, MetricType, anyLast(MetricUnit), anyLast(MetricDescription), max(IsMonotonic), sum(DataPointCount), max(LastSeen) FROM metric_catalog WHERE $__orgFilter AND Hour >= toStartOfHour($__startTime) AND Hour <= $__endTime GROUP BY MetricName, MetricType`. `IsMonotonic` is 1 for a counter (sum metrics only).",
+		"Keeps 90 days at hour grain: `Hour` is the top of the hour, so snap the window start with `toStartOfHour` as above or a window inside one hour reads empty. list_metrics reads it without SQL.",
+	],
 	product_events: [
 		"Event properties live in `Attributes` (Map(String, String)), read with `Attributes['plan']`. There is no `Properties` column.",
 		"Keys starting `$set.`, `$set_once.`, `$unset.` (and `$group_` of each) are person and group property writes, not event properties: read the result from `person_properties`.",
@@ -164,7 +184,23 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"Join it to `product_events` on `UserId = Id` (or `GroupId = Id` for groups), pinning `Kind` and `Key` first: sorting key `(OrgId, Kind, Key, Id)`. Values are current, not as of the event.",
 	],
 	metrics_histogram: [
-		"Pre-aggregated histograms (bucket counts + sum + count). Reconstruct percentiles with `quantilesExact`/`quantileBFloat16` if needed.",
+		"One row per datapoint of an explicit-bucket histogram: `Count`, `Sum`, `Min` / `Max` (Nullable) and the buckets. `ExplicitBounds` holds N upper edges and `BucketCounts` N + 1 counts (arrays are 1-based): `BucketCounts[1]` counts the values up to and including `ExplicitBounds[1]`, `BucketCounts[i]` those above `ExplicitBounds[i - 1]` up to and including `ExplicitBounds[i]`, and the last element everything above the top edge.",
+		"`AggregationTemporality` is 1 (delta: each point holds its own interval, so points add up) or 2 (cumulative: each point is a running total since `StartTimeUnix`, so never sum across points).",
+		"Percentiles: the values are already bucketed, so `quantile*()` over these rows is wrong. Without SQL, query_data (source=metrics, metric_type=histogram, metric=p95) or query_promql (`histogram_quantile(0.95, sum by (le) (rate(<name>_bucket[5m])))`, with the PromQL name list_metrics shows) handle both temporalities and interpolate inside the bucket.",
+		"By hand, for delta points only, a percentile is the upper edge of the first bucket whose running total reaches it: `SELECT arrayFirstIndex(c -> c >= 0.95 * arraySum(counts), arrayCumSum(counts)) AS bucket, if(bucket > length(ExplicitBounds), NULL, ExplicitBounds[bucket]) AS p95 FROM (SELECT ExplicitBounds, sumForEach(BucketCounts) AS counts FROM metrics_histogram WHERE $__orgFilter AND $__timeFilter(TimeUnix) AND MetricName = '…' AND AggregationTemporality = 1 GROUP BY ExplicitBounds HAVING arraySum(counts) > 0)`. A NULL p95 means the top, unbounded bucket (a 0 is a real edge at zero), and the HAVING drops groups with no observations. Cumulative points need each series' increase over the window first (and restarts reset it): use the tools above.",
+		exemplarNote("metrics_histogram"),
+	],
+	metrics_exponential_histogram: [
+		"One row per datapoint of a base-2 exponential histogram: `Count`, `Sum`, `Min` / `Max` (Nullable) and buckets with no stored edges. `Scale` sets the resolution: edges are powers of `base = 2^(2^-Scale)` (Scale 3 gives base 1.09). `PositiveBucketCounts[i]` (1-based) counts the values above `base^(PositiveOffset + i - 1)` up to and including `base^(PositiveOffset + i)`; `NegativeOffset` / `NegativeBucketCounts` do the same for negative values by magnitude, and `ZeroCount` counts the values the producer rounded to zero: those within its zero threshold, which is not stored, so the count can include small nonzero values.",
+		"Upper edges of the positive buckets: `arrayMap(i -> pow(2, pow(2, -Scale) * (PositiveOffset + i)), arrayEnumerate(PositiveBucketCounts))`. `Scale` and the offsets change between datapoints, so never add bucket arrays across rows as they are.",
+		"`AggregationTemporality` is 1 (delta) or 2 (cumulative, a running total: never sum across points). For percentiles use query_data (source=metrics, metric_type=exponential_histogram, metric=p95), which merges the buckets across scales.",
+		exemplarNote("metrics_exponential_histogram"),
+	],
+	profiles: [
+		"Continuous profiling: one row per distinct call stack, linked span and sample attribute set per exported profile, with the producer's samples of that group summed into `Value` (`Samples` says how many). One stack can span several rows, so count stacks with `uniqExact(StackHash)`, not rows. `SampleType` is what was measured ('cpu', 'wall', 'alloc_space', 'alloc_objects', or the producer's own name) and `SampleUnit` its unit ('nanoseconds', 'bytes', 'count'): pin one `SampleType` before summing `Value`.",
+		"`Frames` is the stack, root first, so the function that was running is `Frames[-1]`; `FrameFiles` ('' if unknown) and `FrameLines` (0 if unknown) are index-aligned with it. Top functions by their own time: `SELECT Frames[-1] AS Function, sum(Value) AS Total FROM profiles WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = '…' AND SampleType = 'cpu' GROUP BY Function ORDER BY Total DESC LIMIT 20`. profile_hotspots does this without SQL.",
+		"`TraceId` / `SpanId` are the span the stack ran under, '' on most rows (only when the producer linked one): filter `SpanId != ''`, then join `traces` on both. `DurationNano` is the length of the profile's window.",
+		"`ServiceVersion` and `Environment` are plain columns, so no attribute Map read is needed for them. `StackHash` is a UInt64: select it as `toString(StackHash)`.",
 	],
 	attribute_keys_hourly: [
 		"The time column is `Hour` (a top-of-hour DateTime), NOT `Timestamp`. Use `$__timeFilter(Hour)` and snap range bounds with `toStartOfHour`.",
@@ -246,6 +282,8 @@ const ENGINE_NOTES: ReadonlyMap<string, string> = new Map([
 	],
 ])
 
+const METRIC_TABLES = ["metrics_sum", "metrics_gauge", "metrics_histogram", "metrics_exponential_histogram"]
+
 // Names agents reach for from other OTel schemas, mapped to Maple's table.
 const TABLE_NAME_ALIASES: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 	["otel_traces", ["traces"]],
@@ -253,10 +291,16 @@ const TABLE_NAME_ALIASES: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 	["spans", ["traces"]],
 	["span", ["traces"]],
 	["trace", ["traces"]],
+	["span_events", ["traces"]],
+	["span_links", ["traces"]],
+	["exemplars", METRIC_TABLES],
 	["otel_logs", ["logs"]],
 	["log", ["logs"]],
-	["metrics", ["metrics_sum", "metrics_gauge", "metrics_histogram"]],
-	["otel_metrics", ["metrics_sum", "metrics_gauge", "metrics_histogram"]],
+	["metrics", METRIC_TABLES],
+	["otel_metrics", METRIC_TABLES],
+	["profile", ["profiles"]],
+	["profiling", ["profiles"]],
+	["pprof", ["profiles"]],
 	["errors", ["error_events"]],
 	["exceptions", ["error_events"]],
 	["sessions", ["session_replays"]],

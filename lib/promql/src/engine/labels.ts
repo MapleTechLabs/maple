@@ -1,4 +1,4 @@
-import { Result } from "effect"
+import { Number as Num, Result } from "effect"
 import type { InstantVector, Labels } from "./types"
 
 export interface EvalError {
@@ -55,13 +55,13 @@ export const isValidLabelName = (name: string): boolean =>
 export const compareLabels = (a: Labels, b: Labels): number => {
 	const ea = Object.entries(a).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
 	const eb = Object.entries(b).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
-	for (let i = 0; i < Math.min(ea.length, eb.length); i++) {
+	for (let i = 0; i < Num.ReducerMin.combine(ea.length, eb.length); i = Num.increment(i)) {
 		const [na, va] = ea[i] ?? ["", ""]
 		const [nb, vb] = eb[i] ?? ["", ""]
 		if (na !== nb) return na < nb ? -1 : 1
 		if (va !== vb) return va < vb ? -1 : 1
 	}
-	return ea.length - eb.length
+	return Num.subtract(ea.length, eb.length)
 }
 
 /** Fails when two samples share a label set, as Prometheus' rangeEval does. */

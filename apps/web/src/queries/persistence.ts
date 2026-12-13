@@ -8,7 +8,7 @@
  */
 import { QueryPersistence } from "effect/ui"
 import { trySync } from "@maple/ui/lib/try-sync"
-import { Clock, Context, Effect, Layer, MutableRef } from "effect"
+import { DateTime, Clock, Context, Effect, Layer, MutableRef } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { signOutOfClerk } from "../platform/clerk"
 
@@ -31,7 +31,7 @@ const isSaving = MutableRef.make(true)
 const SIGNED_OUT_KEY = "maple.query.signedOutAt"
 
 /** When this tab's app started; a sign-out after it closes this tab's writes too. */
-const TAB_STARTED_AT = Date.now()
+const TAB_STARTED_AT = DateTime.nowUnsafe().epochMilliseconds
 
 /** Whether the session is still open for a tab started at `startedAt`, by the shared sign-out marker. */
 const isOpenIn = (store: KeyValueStore.KeyValueStore, isOpen: () => boolean, startedAt: number) =>

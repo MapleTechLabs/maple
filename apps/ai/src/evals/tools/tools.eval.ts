@@ -9,7 +9,7 @@
  * reported, never asserted. The full report is in the run's `summary.md`.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Effect, Array as Arr } from "effect"
+import { Number as Num, Effect, Array as Arr } from "effect"
 import { McpToolExecutor, type McpToolExecutorApi } from "../../mcp/dispatcher"
 import { makeEvalRuntime, type EvalRuntime } from "../../mcp/__evals__/eval-runtime"
 import {
@@ -49,45 +49,50 @@ afterAll(async () => {
 })
 
 describe.skipIf(!hasEvalCredentials())("tool-use eval", () => {
-	it("runs every selected task k times", { timeout: 60 * 60 * 1000 }, async () => {
-		const settings = runSettings()
-		const tasks = selectTasks(TOOL_TASKS, settings)
-		const runtime = rt
-		const toolExecutor = executor
-		if (runtime === undefined || toolExecutor === undefined) throw new Error("eval runtime was not built")
+	it(
+		"runs every selected task k times",
+		{ timeout: Num.multiply(Num.multiply(60, 60), 1000) },
+		async () => {
+			const settings = runSettings()
+			const tasks = selectTasks(TOOL_TASKS, settings)
+			const runtime = rt
+			const toolExecutor = executor
+			if (runtime === undefined || toolExecutor === undefined)
+				throw new Error("eval runtime was not built")
 
-		const summary = await Effect.runPromise(
-			runSuite({
-				suite: "tools",
-				model: evalModel().model.name,
-				tasks,
-				k: settings.k,
-				concurrency: settings.concurrency,
-				trial: (task) =>
-					solveChatTurn({
-						executor: toolExecutor,
-						tenant: runtime.tenant,
-						text: task.input,
-						maxToolCalls: task.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS,
-					}).pipe(
-						Effect.map((transcript) => ({
-							transcript,
-							grade: grade(task.expect, transcript.calls, transcript.answer),
-						})),
-					),
-			}),
-		)
-		console.info(`\n${renderSummary(summary)}\n`)
+			const summary = await Effect.runPromise(
+				runSuite({
+					suite: "tools",
+					model: evalModel().model.name,
+					tasks,
+					k: settings.k,
+					concurrency: settings.concurrency,
+					trial: (task) =>
+						solveChatTurn({
+							executor: toolExecutor,
+							tenant: runtime.tenant,
+							text: task.input,
+							maxToolCalls: task.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS,
+						}).pipe(
+							Effect.map((transcript) => ({
+								transcript,
+								grade: grade(task.expect, transcript.calls, transcript.answer),
+							})),
+						),
+				}),
+			)
+			console.info(`\n${renderSummary(summary)}\n`)
 
-		const regressions = Arr.filter(
-			summary.tallies,
-			(tally) =>
-				tasks.find((task) => task.id === tally.task)?.tier === "regression" &&
-				tally.passes * 2 <= tally.trials,
-		)
-		expect(
-			Arr.map(regressions, (tally) => `${tally.task} ${tally.passes}/${tally.trials}`),
-			`regression tasks failing a majority of trials; see ${summary.dir}/summary.md`,
-		).toEqual([])
-	})
+			const regressions = Arr.filter(
+				summary.tallies,
+				(tally) =>
+					tasks.find((task) => task.id === tally.task)?.tier === "regression" &&
+					Num.multiply(tally.passes, 2) <= tally.trials,
+			)
+			expect(
+				Arr.map(regressions, (tally) => `${tally.task} ${tally.passes}/${tally.trials}`),
+				`regression tasks failing a majority of trials; see ${summary.dir}/summary.md`,
+			).toEqual([])
+		},
+	)
 })

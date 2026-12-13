@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import type { FindableSide, Found } from "../../lib/findable.helpers"
 import { styleText } from "../style-text"
 
@@ -70,11 +70,17 @@ const Group = <M, A>(
 		.key(key)
 		.attr("hidden", found >= 0 ? undefined : "until-found")
 		.children(
-			Arr.flatMap(Arr.range(chunk * CHUNK, chunk * CHUNK + CHUNK - 1), (index) => {
-				const item = items[index]
-				if (item === undefined || ((index < from || index > to) && index !== found)) return []
-				return [StandIn(h, index, index === found, item, textOf, variant)]
-			}),
+			Arr.flatMap(
+				Arr.range(
+					Num.multiply(chunk, CHUNK),
+					Num.decrement(Num.sum(Num.multiply(chunk, CHUNK), CHUNK)),
+				),
+				(index) => {
+					const item = items[index]
+					if (item === undefined || ((index < from || index > to) && index !== found)) return []
+					return [StandIn(h, index, index === found, item, textOf, variant)]
+				},
+			),
 		)
 
 const Layer = <M, A>(
@@ -88,9 +94,12 @@ const Layer = <M, A>(
 		onNone: () => -1,
 		onSome: (match) => (match.side === side ? match.index : -1),
 	})
-	const rangeChunks = from <= to ? Arr.range(Math.floor(from / CHUNK), Math.floor(to / CHUNK)) : []
+	const rangeChunks =
+		from <= to
+			? Arr.range(Math.floor(Num.divideUnsafe(from, CHUNK)), Math.floor(Num.divideUnsafe(to, CHUNK)))
+			: []
 	const chunks = Arr.sort(
-		Arr.dedupe(found < 0 ? rangeChunks : [...rangeChunks, Math.floor(found / CHUNK)]),
+		Arr.dedupe(found < 0 ? rangeChunks : [...rangeChunks, Math.floor(Num.divideUnsafe(found, CHUNK))]),
 		Order.Number,
 	)
 	return h.div
@@ -98,16 +107,16 @@ const Layer = <M, A>(
 		.attrs({ "data-findable-side": side, style: LAYER_STYLE })
 		.children(
 			Arr.map(chunks, (chunk) => {
-				const first = chunk * CHUNK
-				const last = first + CHUNK - 1
+				const first = Num.multiply(chunk, CHUNK)
+				const last = Num.decrement(Num.sum(first, CHUNK))
 				// Only the part of the range inside this chunk is a lazy argument, so moving the window
 				// rebuilds the one or two chunks at its edges.
 				return h.lazy(
 					Group<M, A>,
 					`${side}-${chunk}`,
 					chunk,
-					Math.max(from, first),
-					Math.min(to, last),
+					Num.ReducerMax.combine(from, first),
+					Num.ReducerMin.combine(to, last),
 					found >= first && found <= last ? found : -1,
 					input.items,
 					input.textOf,
@@ -124,14 +133,14 @@ const Layer = <M, A>(
 export const FindableLayers = <M, A>(h: Html.H<M>, input: FindableLayersInput<A>) => {
 	const first = Arr.match(input.rendered, {
 		onEmpty: () => input.items.length,
-		onNonEmpty: (rendered) => Math.min(...rendered),
+		onNonEmpty: (rendered) => Num.ReducerMin.combineAll(rendered),
 	})
 	const last = Arr.match(input.rendered, {
-		onEmpty: () => input.items.length - 1,
-		onNonEmpty: (rendered) => Math.max(...rendered),
+		onEmpty: () => Num.decrement(input.items.length),
+		onNonEmpty: (rendered) => Num.ReducerMax.combineAll(rendered),
 	})
 	return {
-		before: Layer(h, "before", 0, first - 1, input),
-		after: Layer(h, "after", last + 1, input.items.length - 1, input),
+		before: Layer(h, "before", 0, Num.decrement(first), input),
+		after: Layer(h, "after", Num.increment(last), Num.decrement(input.items.length), input),
 	} as const
 }

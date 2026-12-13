@@ -1,3 +1,4 @@
+import { Stage } from "alchemy/Stage"
 import {
 	Array as Arr,
 	Config,
@@ -189,19 +190,38 @@ describe("a value derived from a secret", () => {
 	})
 
 	it("refuses a derived read by a deployable the secret does not list in derivedFor", () => {
-		expect(failure(resolveDerived("landing", masters, () => Effect.die("unreached")), MASTER).message).toContain(
-			"landing may not read MAPLE_INGEST_KEY_ENCRYPTION_KEY",
-		)
 		expect(
-			failure(resolveDerived("ingest", StripeSecretKey.required, () => Effect.die("unreached")), STRIPE)
-				.message,
+			failure(
+				resolveDerived("landing", masters, () => Effect.die("unreached")),
+				MASTER,
+			).message,
+		).toContain("landing may not read MAPLE_INGEST_KEY_ENCRYPTION_KEY")
+		expect(
+			failure(
+				resolveDerived("ingest", StripeSecretKey.required, () => Effect.die("unreached")),
+				STRIPE,
+			).message,
 		).toContain("ingest may not read STRIPE_SECRET_KEY")
 	})
 })
 
 describe("where a secret may be held", () => {
 	const WEBHOOK_SECRET = { CLERK_WEBHOOK_SECRET: "whsec_1" }
-	const deploy = (env: Env) => run(withSecretGuard(Effect.void), env)
+	const PREVIEW_EXCLUDED_DEV_SECRETS = {
+		CLERK_WEBHOOK_SECRET: "whsec_clerk",
+		AUTUMN_WEBHOOK_SECRET: "whsec_autumn",
+		MAPLE_SUPPORT_SLACK_BOT_TOKEN: "xoxb-support",
+		GOOGLE_ADS_CONVERSIONS_PASSWORD: "ads-password",
+	}
+	const deploy = (env: Env, stage?: string) =>
+		run(
+			stage === undefined
+				? withSecretGuard(Effect.void)
+				: Effect.provideService(withSecretGuard(Effect.void), Stage, stage),
+			env,
+		)
+	const stageFailure = (env: Env, stage: string) =>
+		failure(Effect.provideService(withSecretGuard(Effect.void), Stage, stage), env)
 
 	it("fails a deploy whose loaded environment holds a secret the catalog keeps out of it", () => {
 		const refused = failure(withSecretGuard(Effect.void), {
@@ -223,6 +243,88 @@ describe("where a secret may be held", () => {
 
 	it("refuses an environment the catalog does not know", () => {
 		expect(Exit.isFailure(deploy({ INFISICAL_ENV_SLUG: "staging" }))).toBe(true)
+	})
+
+	it("enforces preview rules on pr-<n> stages even when dev is loaded or INFISICAL_ENV_SLUG is unset", () => {
+		const withDevSlug = stageFailure(
+			{ ...PREVIEW_EXCLUDED_DEV_SECRETS, INFISICAL_ENV_SLUG: "dev" },
+			"pr-42",
+		)
+		expect(withDevSlug.cause).toBe("SourceError")
+		expect(withDevSlug.message).toContain(
+			"Stage pr-42 (preview) cannot deploy while the dev environment holds",
+		)
+		for (const key of Rec.keys(PREVIEW_EXCLUDED_DEV_SECRETS)) {
+			expect(withDevSlug.message).toContain(key)
+		}
+
+		const withoutSlug = stageFailure(WEBHOOK_SECRET, "pr-42")
+		expect(withoutSlug.cause).toBe("SourceError")
+		expect(withoutSlug.message).toContain(
+			"Stage pr-42 (preview) cannot deploy while the environment holds CLERK_WEBHOOK_SECRET",
+		)
+
+		// A pr stage with dev loaded and no preview-excluded secrets (or blank values) still deploys.
+		expect(
+			Exit.isSuccess(
+				deploy(
+					{
+						PREVIEW_SIGNIN_KEY: "preview-key",
+						CLERK_WEBHOOK_SECRET: " ",
+						INFISICAL_ENV_SLUG: "dev",
+					},
+					"pr-42",
+				),
+			),
+		).toBe(true)
+		expect(
+			Exit.isSuccess(
+				deploy({ PREVIEW_SIGNIN_KEY: "preview-key", INFISICAL_ENV_SLUG: "preview" }, "pr-42"),
+			),
+		).toBe(true)
+	})
+
+	it("enforces prod and prod-eu rules from the stage even when INFISICAL_ENV_SLUG is unset", () => {
+		const prdPreviewKey = stageFailure({ PREVIEW_SIGNIN_KEY: "preview-key" }, "prd")
+		expect(prdPreviewKey.cause).toBe("SourceError")
+		expect(prdPreviewKey.message).toContain("Stage prd (prod)")
+		expect(prdPreviewKey.message).toContain("PREVIEW_SIGNIN_KEY")
+
+		const euGoogleAds = stageFailure({ GOOGLE_ADS_CONVERSIONS_PASSWORD: "ads-password" }, "prd-eu")
+		expect(euGoogleAds.cause).toBe("SourceError")
+		expect(euGoogleAds.message).toContain("Stage prd-eu (prod-eu)")
+		expect(euGoogleAds.message).toContain("GOOGLE_ADS_CONVERSIONS_PASSWORD")
+	})
+
+	it("refuses prod/non-prod and cross-region INFISICAL_ENV_SLUG mismatches against the stage", () => {
+		expect(stageFailure({ INFISICAL_ENV_SLUG: "prod" }, "pr-42").message).toContain(
+			"Stage pr-42 cannot deploy with the prod environment loaded",
+		)
+		expect(stageFailure({ INFISICAL_ENV_SLUG: "prod-eu" }, "dev_alice").message).toContain(
+			"Stage dev_alice cannot deploy with the prod-eu environment loaded",
+		)
+		expect(stageFailure({ INFISICAL_ENV_SLUG: "dev" }, "prd").message).toContain(
+			"Stage prd expects the prod environment, but INFISICAL_ENV_SLUG is dev",
+		)
+		expect(stageFailure({ INFISICAL_ENV_SLUG: "prod" }, "prd-eu").message).toContain(
+			"Stage prd-eu expects the prod-eu environment, but INFISICAL_ENV_SLUG is prod",
+		)
+	})
+
+	it("leaves local dev stages on .env.local alone when INFISICAL_ENV_SLUG is unset, and checks dev when set", () => {
+		expect(Exit.isSuccess(deploy({ ...WEBHOOK_SECRET, ...STRIPE }, "dev_alice"))).toBe(true)
+		expect(stageFailure({ ...STRIPE, INFISICAL_ENV_SLUG: "dev" }, "dev_alice").message).toContain(
+			"The dev environment holds STRIPE_SECRET_KEY",
+		)
+		expect(Exit.isSuccess(deploy({ ...WEBHOOK_SECRET, INFISICAL_ENV_SLUG: "dev" }, "dev_alice"))).toBe(
+			true,
+		)
+	})
+
+	it("refuses an invalid stage name as a ConfigError", () => {
+		const refused = stageFailure({}, "staging")
+		expect(refused.cause).toBe("SourceError")
+		expect(refused.message).toContain('"staging" stage was removed')
 	})
 })
 

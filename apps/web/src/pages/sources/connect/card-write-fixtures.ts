@@ -24,7 +24,9 @@ import {
 	SetGithubAuditCategory,
 	SetGithubAuditLog,
 	SetGithubCiTraces,
+	SetGithubPrReviewMany,
 	SetGithubTrackedBranch,
+	TrackReviewReposToggled,
 } from "../../integrations/providers/github-model"
 import {
 	SavePlanetscaleFeatures,
@@ -48,6 +50,8 @@ export const unansweredCardWrites = Layer.mergeAll(
 	SetGithubAuditLog.toLayer(() => Effect.never),
 	SetGithubCiTraces.toLayer(() => Effect.never),
 	SetGithubTrackedBranch.toLayer(() => Effect.never),
+	SetGithubPrReviewMany.toLayer(() => Effect.never),
+	TrackReviewReposToggled.toLayer(() => Effect.void),
 	SavePlanetscaleFeatures.toLayer(() => Effect.never),
 	SelectPlanetscaleOrganization.toLayer(() => Effect.never),
 	SelectGithubInstallation.toLayer(() => Effect.never),

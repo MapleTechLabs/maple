@@ -61,8 +61,8 @@ export const MAX_PAGES = 20
 /** Pages one time window may take before it is split in half. */
 export const WINDOW_PAGES = 5
 
-const MINUTE_MS = 60 * 1000
-const DAY_MS = 24 * 60 * MINUTE_MS
+const MINUTE_MS = Num.multiply(60, 1000)
+const DAY_MS = Num.multiply(Num.multiply(24, 60), MINUTE_MS)
 
 const DENIED_CODES = new Set(["AccessDenied", "AccessDeniedException", "UnauthorizedOperation"])
 const isRegion = Schema.is(AwsRegion)
@@ -197,7 +197,7 @@ const pagesOf = <A, E>(
 	): Effect.Effect<PagesRead, AwsSecurityReadError | E> =>
 		Effect.flatMap(page(token), ({ items, next }) =>
 			Effect.flatMap(onPage(items), () => {
-				const read = { count: count + items.length, pages: pages + 1 }
+				const read = { count: Num.sum(count, items.length), pages: Num.increment(pages) }
 				if (next === undefined || next === "") return Effect.succeed({ ...read, complete: true })
 				if (read.pages >= maxPages) return Effect.succeed({ ...read, complete: false })
 				return Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -260,14 +260,15 @@ const readWindows = <E>(
 		if (pagesLeft <= 0) return Effect.succeed(stop)
 		return Effect.flatMap(Clock.currentTimeMillis, (now) => {
 			if (now >= plan.deadlineMs) return Effect.succeed(stop)
-			const to = Num.min(plan.endMs, from + span)
-			const width = to - from
+			const to = Num.min(plan.endMs, Num.sum(from, span))
+			const width = Num.subtract(to, from)
 			const smallest = width <= MIN_WINDOW_MS
 			const allowed = smallest ? pagesLeft : Num.min(WINDOW_PAGES, pagesLeft)
 			return Effect.flatMap(readWindow(from, to, allowed), (read) => {
-				const left = pagesLeft - read.pages
-				const total = count + read.count
-				if (read.complete) return go(to, Num.min(ceiling, span * 2), ceiling, left, total, skipped)
+				const left = Num.subtract(pagesLeft, read.pages)
+				const total = Num.sum(count, read.count)
+				if (read.complete)
+					return go(to, Num.min(ceiling, Num.multiply(span, 2)), ceiling, left, total, skipped)
 				if (smallest) {
 					// A whole poll's pages went to one second and it still had more: skip the rest of it.
 					if (read.pages >= plan.budgetPages)
@@ -279,11 +280,18 @@ const readWindows = <E>(
 				if (read.pages < WINDOW_PAGES) return Effect.succeed({ ...stop, count: total })
 				const fitted =
 					read.oldestMs === undefined || read.oldestMs <= from
-						? Math.floor(width / 8)
-						: Math.floor((to - read.oldestMs) * 0.8)
-				const next = Num.max(MIN_WINDOW_MS, Num.min(fitted, Math.floor(width / 2)))
+						? Math.floor(Num.divideUnsafe(width, 8))
+						: Math.floor(Num.multiply(Num.subtract(to, read.oldestMs), 0.8))
+				const next = Num.max(MIN_WINDOW_MS, Num.min(fitted, Math.floor(Num.divideUnsafe(width, 2))))
 				// Growing back stops short of the window that was too full.
-				return go(from, next, Num.max(next, Math.floor(width / 2)), left, total, skipped)
+				return go(
+					from,
+					next,
+					Num.max(next, Math.floor(Num.divideUnsafe(width, 2))),
+					left,
+					total,
+					skipped,
+				)
 			})
 		})
 	}
@@ -333,7 +341,7 @@ const sortedProgress = (
 		return { cursorAt: newest === null ? null : Num.max(newest, target.cursorAt ?? 0), lastError: null }
 	if (newest !== null && target.cursorAt !== null && newest <= target.cursorAt) {
 		return {
-			cursorAt: target.cursorAt + 1,
+			cursorAt: Num.increment(target.cursorAt),
 			lastError:
 				"More findings share one update time than a poll reads; the rest of that instant was skipped.",
 		}
@@ -581,7 +589,7 @@ const readSecurityHub = <E>(target: ReadTarget, sink: Sink<FindingRead, E>) =>
 		}
 		const passed = yield* pass(
 			{ ...active, ComplianceStatus: [{ Value: "PASSED", Comparison: "EQUALS" }] },
-			Num.max(1, MAX_PAGES - open.pages),
+			Num.max(1, Num.subtract(MAX_PAGES, open.pages)),
 		)
 		// Both passes whole: on from the newest of either. Passes cut short: on from the last one read,
 		// so the cursor read repeats some open results rather than skip a pass.
@@ -592,7 +600,7 @@ const readSecurityHub = <E>(target: ReadTarget, sink: Sink<FindingRead, E>) =>
 			: passed.newest
 		return {
 			state: "enabled",
-			findings: open.count + passed.count,
+			findings: Num.sum(open.count, passed.count),
 			...sortedProgress(target, newest, passed.complete),
 			seenIds: null,
 			windowMs: null,
@@ -637,7 +645,7 @@ export const normalizeInspector = (finding: Inspector.Finding, nowMs: number): O
  */
 export const INSPECTOR_EPOCH_MS = Date.UTC(2021, 10, 1)
 /** Inspector's update index lags a little: a read stops this far short of now. Late listings meet the refresh by id. */
-const INSPECTOR_LATE_MS = 5 * MINUTE_MS
+const INSPECTOR_LATE_MS = Num.multiply(5, MINUTE_MS)
 
 /** Inspector cannot sort by update time, so it is read in update-time windows, oldest first. */
 const readInspector = <E>(target: ReadTarget, sink: Sink<FindingRead, E>) =>
@@ -648,7 +656,7 @@ const readInspector = <E>(target: ReadTarget, sink: Sink<FindingRead, E>) =>
 		)
 		const account = Arr.findFirst(status.accounts, (state) => state.accountId === target.accountId)
 		if (Option.isNone(account) || account.value.state.status !== "ENABLED") return notEnabled
-		const endMs = target.nowMs - INSPECTOR_LATE_MS
+		const endMs = Num.subtract(target.nowMs, INSPECTOR_LATE_MS)
 		const read = yield* readWindows(
 			{
 				startMs: target.cursorAt ?? INSPECTOR_EPOCH_MS,
@@ -656,9 +664,12 @@ const readInspector = <E>(target: ReadTarget, sink: Sink<FindingRead, E>) =>
 				// The first read tries everything since the epoch at once; a full window splits itself.
 				spanMs:
 					target.cursorAt === null
-						? endMs - INSPECTOR_EPOCH_MS
-						: (target.windowMs ?? 60 * MINUTE_MS),
-				maxSpanMs: target.cursorAt === null ? endMs - INSPECTOR_EPOCH_MS : 90 * DAY_MS,
+						? Num.subtract(endMs, INSPECTOR_EPOCH_MS)
+						: (target.windowMs ?? Num.multiply(60, MINUTE_MS)),
+				maxSpanMs:
+					target.cursorAt === null
+						? Num.subtract(endMs, INSPECTOR_EPOCH_MS)
+						: Num.multiply(90, DAY_MS),
 				budgetPages: MAX_PAGES,
 				deadlineMs: target.deadlineMs,
 			},
@@ -820,7 +831,7 @@ const readAccessAnalyzer = <E>(target: ReadTarget, sink: Sink<FindingRead, E>) =
 		const seenIds = yield* Ref.get(seen)
 		return {
 			state: "enabled",
-			findings: Arr.reduce(reads, 0, (total, read) => total + read.count),
+			findings: Arr.reduce(reads, 0, (total, read) => Num.sum(total, read.count)),
 			cursorAt: target.nowMs,
 			lastError: complete ? null : "This account has more findings than one poll reads.",
 			seenIds: complete ? seenIds : null,
@@ -1033,13 +1044,13 @@ export const enabledRegions = (
  * CloudTrail lists an event up to about 15 minutes after it happened: a read stops this far short of
  * now and the next one starts where it stopped, so every event is read once, after it has arrived.
  */
-export const CLOUDTRAIL_LATE_MS = 15 * MINUTE_MS
+export const CLOUDTRAIL_LATE_MS = Num.multiply(15, MINUTE_MS)
 /** How far back the first read of a region goes. */
-export const CLOUDTRAIL_BACKFILL_MS = 60 * MINUTE_MS
+export const CLOUDTRAIL_BACKFILL_MS = Num.multiply(60, MINUTE_MS)
 /** A region whose cursor fell further behind than this restarts here, and says what it skipped. */
 const CLOUDTRAIL_MAX_BEHIND_MS = DAY_MS
 /** Each read starts this far behind the cursor, for an event CloudTrail listed after the margin. */
-export const CLOUDTRAIL_OVERLAP_MS = 3 * MINUTE_MS
+export const CLOUDTRAIL_OVERLAP_MS = Num.multiply(3, MINUTE_MS)
 /** Pages one CloudTrail read takes per poll: LookupEvents allows about 2 a second per region. */
 export const CLOUDTRAIL_PAGES = 40
 
@@ -1059,11 +1070,13 @@ export const readCloudTrail = <E>(
 	target: ReadTarget,
 	sink: Sink<AuditTrailEvent, E>,
 ): Effect.Effect<CloudTrailRead, E> => {
-	const endMs = target.nowMs - CLOUDTRAIL_LATE_MS
-	const oldestKept = endMs - CLOUDTRAIL_MAX_BEHIND_MS
+	const endMs = Num.subtract(target.nowMs, CLOUDTRAIL_LATE_MS)
+	const oldestKept = Num.subtract(endMs, CLOUDTRAIL_MAX_BEHIND_MS)
 	const dropped = target.cursorAt !== null && target.cursorAt < oldestKept
 	const startMs =
-		target.cursorAt === null ? endMs - CLOUDTRAIL_BACKFILL_MS : Num.max(oldestKept, target.cursorAt)
+		target.cursorAt === null
+			? Num.subtract(endMs, CLOUDTRAIL_BACKFILL_MS)
+			: Num.max(oldestKept, target.cursorAt)
 	// LookupEvents answers newest first: the oldest event read sizes a split window.
 	const lookupWindow = (
 		fromMs: number,
@@ -1119,7 +1132,7 @@ export const readCloudTrail = <E>(
 		const overlapFrom =
 			target.cursorAt === null || onDenseSecond
 				? startMs
-				: Num.max(oldestKept, startMs - CLOUDTRAIL_OVERLAP_MS)
+				: Num.max(oldestKept, Num.subtract(startMs, CLOUDTRAIL_OVERLAP_MS))
 		const overlap =
 			overlapFrom < startMs
 				? yield* lookupWindow(overlapFrom, startMs, WINDOW_PAGES)
@@ -1128,14 +1141,14 @@ export const readCloudTrail = <E>(
 			{
 				startMs,
 				endMs,
-				spanMs: target.windowMs ?? 15 * MINUTE_MS,
+				spanMs: target.windowMs ?? Num.multiply(15, MINUTE_MS),
 				maxSpanMs: CLOUDTRAIL_MAX_BEHIND_MS,
-				budgetPages: CLOUDTRAIL_PAGES - overlap.pages,
+				budgetPages: Num.subtract(CLOUDTRAIL_PAGES, overlap.pages),
 				deadlineMs: target.deadlineMs,
 			},
 			lookupWindow,
 		)
-		return { ...read, count: read.count + overlap.count }
+		return { ...read, count: Num.sum(read.count, overlap.count) }
 	}).pipe(
 		Effect.map((read): CloudTrailRead => ({
 			state: "enabled",

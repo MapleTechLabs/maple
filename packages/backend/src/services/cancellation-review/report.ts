@@ -14,7 +14,7 @@ import type {
 } from "@maple/domain/http"
 import type { IntegrationEntry } from "@maple/domain/integration-inventory"
 import { type CancellationSignal, dollars, formatGB, totalGB } from "./signals"
-import { Array as Arr, Order, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Order, String as Str } from "effect"
 
 /** Where a person looks the org up. */
 export interface OrgLinks {
@@ -106,7 +106,11 @@ export const mark = (m: Markup, emoji: ReportEmoji | null): string =>
 	emoji === null ? "" : `${m.emoji(emoji)} `
 
 export const day = (epochMs: number): string =>
-	new Date(epochMs).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
+	DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)).toLocaleDateString("en-US", {
+		month: "short",
+		day: "numeric",
+		timeZone: "UTC",
+	})
 
 export const plural = (count: number, noun: string) =>
 	`${count} ${
@@ -428,14 +432,14 @@ export const otherOrgFacts = (m: Markup, org: OtherOrg): string =>
 
 /** Null when every org the members belong to is shown. */
 export const otherOrgsHidden = (otherOrgs: ReadonlyArray<OtherOrg>): string | null => {
-	const hidden = otherOrgs.length - OTHER_ORGS_SHOWN
+	const hidden = Num.subtract(otherOrgs.length, OTHER_ORGS_SHOWN)
 	return hidden > 0 ? `And ${hidden} older ${hidden === 1 ? "org" : "orgs"}` : null
 }
 
 /** Slack refuses a text object past 3000 characters, which would lose the whole report. */
 const MAX_FREE_TEXT = 500
 export const clip = (value: string): string =>
-	value.length > MAX_FREE_TEXT ? `${Str.slice(0, MAX_FREE_TEXT - 1)(value)}…` : value
+	value.length > MAX_FREE_TEXT ? `${Str.slice(0, Num.decrement(MAX_FREE_TEXT))(value)}…` : value
 
 /** Stripe's survey answers are snake_case enum values (`too_expensive`); the comment is free text. */
 export const stripeFeedbackText = (m: Markup, feedback: CancellationStripeFeedback | null): string | null => {

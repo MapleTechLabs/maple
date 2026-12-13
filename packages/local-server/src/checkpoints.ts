@@ -6,6 +6,7 @@ import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node
 import { lstat, mkdir, readFile, readdir, rm, rmdir, stat } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	DateTime,
@@ -109,7 +110,7 @@ const NonNegativeInt = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanO
 /** A real UTC calendar day: "2026-99-99" matches the pattern but would break the date math. */
 const isCalendarDay = (value: string): boolean => {
 	const ms = Date.parse(`${value}T00:00:00Z`)
-	return Number.isFinite(ms) && Str.slice(0, 10)(new Date(ms).toISOString()) === value
+	return Number.isFinite(ms) && Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(ms))) === value
 }
 /** Rows per UTC day for each raw table, with the table's TTL in days, measured on `countedOn`. */
 const RetainedDaysSchema = Schema.Struct({
@@ -856,7 +857,7 @@ export const retainedDaysMatch = (left: RetainedDays, right: RetainedDays): bool
 			[leftTable.ttlDays, rightTable.ttlDays],
 			(days): days is number => days !== null,
 		)
-		const ttlDays = knownTtls.length === 0 ? null : Math.min(...knownTtls)
+		const ttlDays = knownTtls.length === 0 ? null : Num.ReducerMin.combineAll(knownTtls)
 		const firstKept =
 			ttlDays === null
 				? null
@@ -864,9 +865,20 @@ export const retainedDaysMatch = (left: RetainedDays, right: RetainedDays): bool
 						0,
 						10,
 					)(
-						new Date(
-							comparedMs - Math.max(ttlDays - RETAINED_MARGIN_DAYS, 0) * VALIDATION_DAY_MS,
-						).toISOString(),
+						DateTime.formatIso(
+							DateTime.makeUnsafe(
+								Num.subtract(
+									comparedMs,
+									Num.multiply(
+										Num.ReducerMax.combine(
+											Num.subtract(ttlDays, RETAINED_MARGIN_DAYS),
+											0,
+										),
+										VALIDATION_DAY_MS,
+									),
+								),
+							),
+						),
 					)
 		const days = new Set([...Rec.keys(leftTable.days), ...Rec.keys(rightTable.days)])
 		return Arr.every(
@@ -940,11 +952,11 @@ const dirSize = (path: string): Effect.Effect<number, CheckpointFailure> =>
 				const child = join(path, entry.name)
 				if (entry.isSymbolicLink())
 					return Effect.fail(stateError(`refusing symlink in checkpoint backup: ${child}`))
-				if (entry.isDirectory()) return Effect.map(dirSize(child), (size) => total + size)
+				if (entry.isDirectory()) return Effect.map(dirSize(child), (size) => Num.sum(total, size))
 				if (entry.isFile())
 					return Effect.map(
 						fsCall(() => stat(child)),
-						(info) => total + info.size,
+						(info) => Num.sum(total, info.size),
 					)
 				return Effect.fail(stateError(`refusing unsupported checkpoint entry: ${child}`))
 			},
@@ -989,7 +1001,7 @@ const validateRestoredDatabaseInFreshProcess = (
 				env: { ...process.env, [CHECKPOINT_REOPEN_PROBE_ENV]: resolve(dataDir) },
 				encoding: "utf8",
 				timeout: 30_000,
-				maxBuffer: 1024 * 1024,
+				maxBuffer: Num.multiply(1024, 1024),
 				stdio: ["ignore", "pipe", "pipe"],
 			}),
 		)
@@ -1607,7 +1619,7 @@ const readMaintenanceOwner = (lockPath: string): Effect.Effect<LockHolder | "abs
 
 const lockIsOlderThan = (lockPath: string, ms: number): Effect.Effect<boolean> =>
 	Effect.all([fsCall(() => stat(lockPath)), Clock.currentTimeMillis]).pipe(
-		Effect.map(([info, now]) => now - info.mtimeMs > ms),
+		Effect.map(([info, now]) => Num.subtract(now, info.mtimeMs) > ms),
 		Effect.orElseSucceed(() => false),
 	)
 
@@ -2620,7 +2632,7 @@ const recordCheckpointFailure = (dataDir: string, message: string): Effect.Effec
 		fsCall(() =>
 			durableJson(checkpointFailuresPath(dataDir), {
 				formatVersion: 1,
-				consecutiveFailures: (previous?.consecutiveFailures ?? 0) + 1,
+				consecutiveFailures: Num.increment(previous?.consecutiveFailures ?? 0),
 				lastFailureAt: DateTime.formatIso(now),
 				lastError: Str.slice(0, 2048)(message),
 			} satisfies CheckpointFailures),
@@ -2653,9 +2665,14 @@ export const checkpointRefreshBackoff = (
 	Effect.map(readCheckpointFailures(dataDir), (failures) => {
 		const consecutiveFailures = failures?.consecutiveFailures ?? 0
 		const base = Duration.toMillis(interval)
-		const cap = Math.max(base, Duration.toMillis(MAX_REFRESH_BACKOFF))
+		const cap = Num.ReducerMax.combine(base, Duration.toMillis(MAX_REFRESH_BACKOFF))
 		const delay =
-			consecutiveFailures === 0 ? base : Math.min(base * 2 ** Math.min(consecutiveFailures, 20), cap)
+			consecutiveFailures === 0
+				? base
+				: Num.ReducerMin.combine(
+						Num.multiply(base, 2 ** Num.ReducerMin.combine(consecutiveFailures, 20)),
+						cap,
+					)
 		return {
 			delay: Duration.millis(delay),
 			consecutiveFailures,

@@ -24,7 +24,7 @@
 // wearing one name, and only the shape the fixture happens to select is ever
 // executed. `routeCoverage` below reports a route that is never exercised.
 
-import { Effect, Array as Arr, String as Str, Option, Schema } from "effect"
+import { Number as Num, Effect, Array as Arr, String as Str, Option, Schema } from "effect"
 import { TracesMetric } from "@maple/domain/query-engine"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import {
@@ -744,6 +744,22 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 		endTime: SHORT_END_TIME,
 	},
 	{
+		// Hour-aligned, so only the attribute group keeps it off the hourly rollup.
+		label: "logs-timeseries-by-attribute",
+		query: {
+			kind: "timeseries",
+			source: "logs",
+			metric: "count",
+			bucketSeconds: 3600,
+			groupBy: ["severity", "attribute", "resource_attribute"],
+			filters: {
+				serviceName: service("api"),
+				groupByAttributeKey: "http.route",
+				groupByResourceAttributeKey: "k8s.pod.name",
+			},
+		},
+	},
+	{
 		label: "product-events-timeseries",
 		query: {
 			kind: "timeseries",
@@ -1098,6 +1114,15 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 		query: { kind: "attributeValues", source: "metrics", scope: "metric", attributeKey: "http.route" },
 	},
 	{
+		label: "metric-scopes",
+		query: {
+			kind: "metricScopes",
+			source: "metrics",
+			metricName: metric("http.server.requests"),
+			metricType: "sum",
+		},
+	},
+	{
 		label: "attribute-values-metrics-scoped",
 		route: "attribute_values:metric-scoped",
 		query: {
@@ -1178,7 +1203,7 @@ export function collectQuerySpecCatalog(): ReadonlyArray<CatalogEntry> {
 			}
 
 			Arr.forEach(captured, (capture, index) => {
-				const suffix = captured.length > 1 ? `#${index + 1}` : ""
+				const suffix = captured.length > 1 ? `#${Num.increment(index)}` : ""
 				entries.push({
 					id: `spec:${fixture.label}${suffix}:${variant.label}`,
 					source: "query-spec",
@@ -1329,7 +1354,7 @@ const SPLICE_CLOSE_RE = /\+ INTERVAL 1 (?:HOUR|MINUTE)\)/
 /** A `rollup-splice` boundary: the floored start, closed by its `+ INTERVAL 1` tail. */
 const hasSpliceBoundary = (sql: string): boolean => {
 	const open = SPLICE_OPEN_RE.exec(sql)
-	return open !== null && SPLICE_CLOSE_RE.test(Str.slice(open.index + open[0].length)(sql))
+	return open !== null && SPLICE_CLOSE_RE.test(Str.slice(Num.sum(open.index, open[0].length))(sql))
 }
 
 /**
@@ -1379,8 +1404,8 @@ export function routeCoverage(): ReadonlyMap<string, { true: number; false: numb
 	const coverage = new Map<string, { true: number; false: number }>()
 	const record = (name: string, value: boolean) => {
 		const current = coverage.get(name) ?? { true: 0, false: 0 }
-		if (value) current.true += 1
-		else current.false += 1
+		if (value) current.true = Num.increment(current.true)
+		else current.false = Num.increment(current.false)
 		coverage.set(name, current)
 	}
 

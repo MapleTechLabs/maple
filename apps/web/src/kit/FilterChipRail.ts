@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html"
 import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { HStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // `FilterChipRail` (Effect UI), as `page/infra-integrations/kit/filter-chip-rail`: the active
 // filters as removable chips, six until expanded, then Clear all.
@@ -28,7 +28,7 @@ export const FilterChipRail = <C extends FilterChip, M>(
 ) => {
 	if (options.chips.length === 0) return null
 	const visible = options.isExpanded ? options.chips : options.chips.slice(0, VISIBLE_LIMIT)
-	const hidden = options.chips.length - visible.length
+	const hidden = Num.subtract(options.chips.length, visible.length)
 	return HStack(h, { gap: "1.5", wrap: true })
 		.attrs({ "aria-label": "Active filters" })
 		.children(

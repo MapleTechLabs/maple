@@ -1,7 +1,7 @@
 import { Color } from "three"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
 import type { InkPalette } from "./palette"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export { FACE_TONE, type InkPalette, type MachineKind, mapPalette } from "./palette"
 
@@ -15,7 +15,7 @@ export function fade(color: string, paper: string, amount: number) {
 export function dim(color: string, paper: string, amount: number) {
 	const tone = new Color(color)
 	const hsl = tone.getHSL({ h: 0, s: 0, l: 0 })
-	tone.setHSL(hsl.h, hsl.s * 0.3, hsl.l)
+	tone.setHSL(hsl.h, Num.multiply(hsl.s, 0.3), hsl.l)
 	return `#${tone.lerp(new Color(paper), amount).getHexString()}`
 }
 
@@ -23,8 +23,8 @@ export function dim(color: string, paper: string, amount: number) {
 function mute(color: string, paper: string) {
 	const tone = new Color(color)
 	const hsl = tone.getHSL({ h: 0, s: 0, l: 0 })
-	tone.setHSL(hsl.h, hsl.s * 0.75, hsl.l)
-	return `#${tone.lerp(new Color(paper), 0.14).getHexString()}`
+	tone.setHSL(hsl.h, Num.multiply(hsl.s, 0.96), hsl.l)
+	return `#${tone.lerp(new Color(paper), 0.05).getHexString()}`
 }
 
 /** The palette the forest, meadow and critters draw with: lighter ink, muted colour.
@@ -36,7 +36,7 @@ export function sceneryPalette(palette: InkPalette): InkPalette {
 		face: m(palette.face),
 		plinth: m(palette.plinth),
 		pad: m(palette.pad),
-		ink: fade(palette.ink, palette.paper, 0.4),
+		ink: fade(palette.ink, palette.paper, 0.08),
 		belt: m(palette.belt),
 		kraft: m(palette.kraft),
 		tape: m(palette.tape),

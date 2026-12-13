@@ -31,7 +31,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { OpenApi } from "effect/http-api"
 import { MapleApiV2 } from "../packages/domain/src/http/v2/api"
 
@@ -179,6 +179,7 @@ function render(): { text: string; doc: JsonObject } {
 	dropPropertyNames(doc)
 	collapseNullableUnions(doc)
 	collapseErrorResponses(doc)
+	openClosedObjects(doc)
 	mergeDuplicateComponents(doc)
 	renameEncodedComponents(doc)
 	sweepUnreachableSchemas(doc)
@@ -232,7 +233,7 @@ function prunePaths(doc: JsonObject): void {
 /**
  * Pass 1b: drop `propertyNames`. Effect emits it beside `additionalProperties: false` for a
  * struct that rejects extra members (`DevicePublicJwk`); it restates the declared keys as a
- * union Swift cannot use, and `additionalProperties: false` already says the same thing.
+ * union Swift cannot use (and `openClosedObjects` drops the `additionalProperties: false` beside it).
  */
 function dropPropertyNames(node: JsonValue | undefined): void {
 	const array = asArray(node)
@@ -241,6 +242,20 @@ function dropPropertyNames(node: JsonValue | undefined): void {
 	if (object === undefined) return
 	delete object.propertyNames
 	Object.values(object).forEach(dropPropertyNames)
+}
+
+/**
+ * Pass 3a: drop `additionalProperties: false`. The generator turns it into a decode that throws
+ * on any unknown key, so a field the server adds later breaks every shipped build (#3018's
+ * `first_acknowledged_at` broke Home on 1.0.0 (1584)). Left out, extra keys are ignored.
+ */
+function openClosedObjects(node: JsonValue | undefined): void {
+	const array = asArray(node)
+	if (array !== undefined) return array.forEach(openClosedObjects)
+	const object = asObject(node)
+	if (object === undefined) return
+	if (object.additionalProperties === false) delete object.additionalProperties
+	Object.values(object).forEach(openClosedObjects)
 }
 
 /**
@@ -275,7 +290,7 @@ function collapseNullableUnions(doc: JsonObject): void {
 		let nullable = false
 		let collapsed = false
 
-		for (let pass = 0; pass < 8; pass++) {
+		for (let pass = 0; pass < 8; pass = Num.increment(pass)) {
 			const withoutNull = nullableInnerSchema(current)
 			if (withoutNull !== undefined) {
 				current = withoutNull
@@ -301,7 +316,7 @@ function collapseNullableUnions(doc: JsonObject): void {
 	// whatever they wrap, and every $ref to them is redirected. Iterate to a
 	// fixed point: `Union_12` wraps a number union that references `Union_11`.
 	const aliases = new Map<string, Collapsed>()
-	for (let pass = 0; pass < 8; pass++) {
+	for (let pass = 0; pass < 8; pass = Num.increment(pass)) {
 		let changed = false
 		for (const [name, rawSchema] of Object.entries(schemas)) {
 			if (aliases.has(name)) continue
@@ -330,7 +345,7 @@ function collapseNullableUnions(doc: JsonObject): void {
 		let nullable = false
 		const seen = new Set<string>()
 
-		for (let pass = 0; pass < 16; pass++) {
+		for (let pass = 0; pass < 16; pass = Num.increment(pass)) {
 			const ref = asString(current.$ref)
 			if (ref !== undefined) {
 				const name = componentNameFromRef(ref)
@@ -405,7 +420,7 @@ function nullableInnerSchema(schema: JsonObject): JsonObject | undefined {
 	if (branches === undefined || branches.length < 2) return undefined
 
 	const rest = branches.filter((branch) => branch.type !== "null")
-	if (rest.length !== branches.length - 1) return undefined
+	if (rest.length !== Num.decrement(branches.length)) return undefined
 
 	const [inner] = rest
 	if (rest.length === 1 && inner !== undefined) return mergeAnnotations(schema, inner)
@@ -597,12 +612,10 @@ function errorEnvelopeSchema(): JsonObject {
 		title: "Error",
 		description: "Every Maple API failure returns this envelope. Branch on `error._tag`.",
 		required: ["error"],
-		additionalProperties: false,
 		properties: {
 			error: {
 				type: "object",
 				required: ["_tag", "type", "code", "title", "message", "retryable", "recovery"],
-				additionalProperties: false,
 				properties: {
 					_tag: string("Stable semantic error tag. Branch on this exact value."),
 					type: string("Coarse error class, e.g. `authentication_error`."),
@@ -688,7 +701,9 @@ function mergeDuplicateComponents(doc: JsonObject): void {
 	const renames = new Map<string, string>()
 
 	for (const [base, numbered] of groups) {
-		const members = [...numbered].sort((a, b) => a.index - b.index).map((entry) => entry.name)
+		const members = [...numbered]
+			.sort((a, b) => Num.subtract(a.index, b.index))
+			.map((entry) => entry.name)
 		const baseSchema = asObject(schemas[base])
 		const all = baseSchema === undefined ? members : [base, ...members]
 		const candidates = all.map((name) => asObject(schemas[name]))
@@ -833,5 +848,5 @@ function summarize(doc: JsonObject): { pathCount: number; schemaCount: number } 
 }
 
 function byteSize(text: string): string {
-	return `${Math.round(Buffer.byteLength(text, "utf8") / 1024)} KB`
+	return `${Num.round(Num.divideUnsafe(Buffer.byteLength(text, "utf8"), 1024), 0)} KB`
 }

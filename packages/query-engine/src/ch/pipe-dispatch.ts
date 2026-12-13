@@ -30,6 +30,7 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import { compilePeriodCompare } from "./period-compare"
 import {
+	Number as Num,
 	Array as A,
 	Clock,
 	type DateTime,
@@ -74,7 +75,13 @@ import {
 	tracesDurationStatsQuery,
 	tracesFacetsQuery,
 } from "./queries/errors"
-import { errorRateByServiceQuery, logsCountQuery, logsFacetsQuery, logsListQuery } from "./queries/logs"
+import {
+	errorRateByServiceQuery,
+	logsCountQuery,
+	logsFacetsQuery,
+	logsListQuery,
+	type LogsListOpts,
+} from "./queries/logs"
 import { listMetricsQuery, metricsSummaryQuery } from "./queries/metrics"
 import { serviceDependenciesSQL } from "./queries/service-map"
 import {
@@ -138,12 +145,15 @@ type PipeCompiled = Effect.Effect<PipeCompiledQuery, QueryBuilderError>
 
 const METRIC_TYPES: ReadonlySet<string> = new Set(["sum", "gauge", "histogram", "exponential_histogram"])
 
-const DEFAULT_PIPE_WINDOW_MS = 24 * 60 * 60 * 1000
-const MAX_START_ONLY_PIPE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000
-const START_ONLY_CLOCK_SKEW_MS = 60 * 1000
+const DEFAULT_PIPE_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
+const MAX_START_ONLY_PIPE_WINDOW_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60),
+	1000,
+)
+const START_ONLY_CLOCK_SKEW_MS = Num.multiply(60, 1000)
 const MAX_PIPE_LIMIT = 10_000
 const MAX_PIPE_OFFSET = 100_000
-const MAX_PIPE_BUCKET_SECONDS = 86_400 * 30
+const MAX_PIPE_BUCKET_SECONDS = Num.multiply(86_400, 30)
 const MAX_PIPE_APDEX_MS = 3_600_000
 
 const decodeAttributeFilters = Schema.decodeUnknownOption(Schema.Array(AttributeFilter))
@@ -189,7 +199,7 @@ const resolvePipeTimeWindow = (
 			return invalidPipeTimestamp(pipe, "end_time", rawEndTime)
 		}
 		return Effect.succeed({
-			startTime: formatWarehouseDateTime(parsedEnd - DEFAULT_PIPE_WINDOW_MS),
+			startTime: formatWarehouseDateTime(Num.subtract(parsedEnd, DEFAULT_PIPE_WINDOW_MS)),
 			endTime: formatWarehouseDateTime(parsedEnd),
 		})
 	}
@@ -200,13 +210,13 @@ const resolvePipeTimeWindow = (
 			if (Number.isNaN(parsedStart)) {
 				return yield* invalidPipeTimestamp(pipe, "start_time", rawStartTime)
 			}
-			if (parsedStart > nowMs + START_ONLY_CLOCK_SKEW_MS) {
+			if (parsedStart > Num.sum(nowMs, START_ONLY_CLOCK_SKEW_MS)) {
 				return yield* new QueryBuilderError({
 					code: "InvalidLiteral",
 					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` cannot be in the future; pass an explicit \`end_time\``,
 				})
 			}
-			if (nowMs - parsedStart > MAX_START_ONLY_PIPE_WINDOW_MS) {
+			if (Num.subtract(nowMs, parsedStart) > MAX_START_ONLY_PIPE_WINDOW_MS) {
 				return yield* new QueryBuilderError({
 					code: "InvalidLiteral",
 					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` exceeds the maximum 90-day window; pass an explicit \`end_time\``,
@@ -214,11 +224,11 @@ const resolvePipeTimeWindow = (
 			}
 			return {
 				startTime: rawStartTime,
-				endTime: formatWarehouseDateTime(Math.max(nowMs, parsedStart)),
+				endTime: formatWarehouseDateTime(Num.ReducerMax.combine(nowMs, parsedStart)),
 			}
 		}
 		return {
-			startTime: formatWarehouseDateTime(nowMs - DEFAULT_PIPE_WINDOW_MS),
+			startTime: formatWarehouseDateTime(Num.subtract(nowMs, DEFAULT_PIPE_WINDOW_MS)),
 			endTime: formatWarehouseDateTime(nowMs),
 		}
 	})
@@ -366,6 +376,31 @@ export function compilePipeQuery(
 		const value = str(key)
 		return value === undefined ? undefined : [value]
 	}
+
+	/** The filters every log pipe takes: one set, so a page and its count read the same rows. */
+	const logFilterOpts = (): Effect.Effect<LogsListOpts, QueryBuilderError> =>
+		Effect.gen(function* () {
+			const minSeverity = yield* minSeverityParam()
+			const attributeFilters = yield* attributeFilterArrayParam("attribute_filters")
+			const resourceAttributeFilters = yield* attributeFilterArrayParam("resource_attribute_filters")
+			return {
+				attributeIndexMode: attributeIndexMode(capabilities, "logs"),
+				bodySearchMode: logBodySearchMode(capabilities),
+				serviceName: str("service"),
+				severity: str("severity"),
+				minSeverity,
+				traceId: str("trace_id"),
+				spanId: str("span_id"),
+				search: str("search"),
+				environments: strList("deployment_env"),
+				matchModes:
+					str("deployment_env_match_mode") === "contains"
+						? { deploymentEnv: "contains" }
+						: undefined,
+				attributeFilters,
+				resourceAttributeFilters,
+			}
+		})
 
 	/** An `equals` attribute filter, present only when its key param is. */
 	const equalsFilter = (keyParam: string, valueParam: string) => {
@@ -548,28 +583,16 @@ export function compilePipeQuery(
 			() =>
 				({ startTime, endTime }: PipeTimeWindow) =>
 					Effect.gen(function* () {
-						const minSeverity = yield* minSeverityParam()
+						const filters = yield* logFilterOpts()
 						const limit = yield* limitParam(50)
 						const offset = yield* offsetParam(0)
 						return yield* compile(
 							logsListQuery({
-								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
-								bodySearchMode: logBodySearchMode(capabilities),
-								serviceName: str("service"),
-								severity: str("severity"),
-								minSeverity,
-								traceId: str("trace_id"),
-								spanId: str("span_id"),
+								...filters,
 								cursor: str("cursor"),
-								search: str("search"),
 								limit,
 								offset,
 								order: str("order") === "asc" ? "asc" : undefined,
-								environments: strList("deployment_env"),
-								matchModes:
-									str("deployment_env_match_mode") === "contains"
-										? { deploymentEnv: "contains" }
-										: undefined,
 							}),
 							{ orgId, startTime, endTime },
 						)
@@ -580,29 +603,17 @@ export function compilePipeQuery(
 			() =>
 				({ startTime, endTime }: PipeTimeWindow) =>
 					Effect.gen(function* () {
-						const minSeverity = yield* minSeverityParam()
+						const filters = yield* logFilterOpts()
 						const limit = yield* limitParam(5000)
 						const offset = yield* offsetParam(0)
 						return yield* compile(
 							logsListQuery({
+								...filters,
 								projection: "patternSample",
-								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
-								bodySearchMode: logBodySearchMode(capabilities),
-								serviceName: str("service"),
-								severity: str("severity"),
-								minSeverity,
-								traceId: str("trace_id"),
-								spanId: str("span_id"),
 								cursor: str("cursor"),
-								search: str("search"),
 								limit,
 								offset,
 								order: str("order") === "asc" ? "asc" : undefined,
-								environments: strList("deployment_env"),
-								matchModes:
-									str("deployment_env_match_mode") === "contains"
-										? { deploymentEnv: "contains" }
-										: undefined,
 							}),
 							{ orgId, startTime, endTime },
 						)
@@ -612,25 +623,10 @@ export function compilePipeQuery(
 			"logs_count",
 			() =>
 				({ startTime, endTime }: PipeTimeWindow) =>
-					eraseType(
-						compile(
-							logsCountQuery({
-								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
-								bodySearchMode: logBodySearchMode(capabilities),
-								serviceName: str("service"),
-								severity: str("severity"),
-								traceId: str("trace_id"),
-								spanId: str("span_id"),
-								search: str("search"),
-								environments: strList("deployment_env"),
-								matchModes:
-									str("deployment_env_match_mode") === "contains"
-										? { deploymentEnv: "contains" }
-										: undefined,
-							}),
-							{ orgId, startTime, endTime },
-						),
-					),
+					Effect.gen(function* () {
+						const filters = yield* logFilterOpts()
+						return yield* compile(logsCountQuery(filters), { orgId, startTime, endTime })
+					}),
 		),
 		Match.when(
 			"logs_facets",

@@ -7,8 +7,23 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
-import { type SpanDetail, type SpanDetailRequest, TraceSource } from "@maple/views/traces/trace-source"
-import { Array as Arr, Effect, Layer, type Option, Result, Schema, String as Str } from "effect"
+import {
+	type SpanDetail,
+	type SpanDetailRequest,
+	type SpanProfile,
+	type SpanProfileRequest,
+	TraceSource,
+} from "@maple/views/traces/trace-source"
+import {
+	Number as Num,
+	Array as Arr,
+	Effect,
+	Layer,
+	type Option,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import type { SavedView } from "../../kit/saved-views/model"
 import type { TraceSearch, TracesSearch } from "../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
@@ -89,7 +104,15 @@ export const FIXTURE_DB = span(
 	2,
 	true,
 )
-const CHARGE = span("1a2b3c4d5e6f7081", "charge", "checkout", "2026-10-01 11:43:32.431", 84, [FIXTURE_DB], 1)
+export const FIXTURE_CHARGE = span(
+	"1a2b3c4d5e6f7081",
+	"charge",
+	"checkout",
+	"2026-10-01 11:43:32.431",
+	84,
+	[FIXTURE_DB],
+	1,
+)
 const CART = span("2b3c4d5e6f708192", "GET cart", "storefront", "2026-10-01 11:43:32.415", 12, [], 1)
 const ROOT = span(
 	"5649cc1dd6f78f8c",
@@ -97,13 +120,13 @@ const ROOT = span(
 	"storefront",
 	"2026-10-01 11:43:32.411",
 	120,
-	[CART, CHARGE],
+	[CART, FIXTURE_CHARGE],
 	0,
 )
 
 export const FIXTURE_TRACE_DATA: TraceData = {
 	traceId,
-	spans: [ROOT, CART, CHARGE, FIXTURE_DB],
+	spans: [ROOT, CART, FIXTURE_CHARGE, FIXTURE_DB],
 	rootSpans: [ROOT],
 	totalDurationMs: 120,
 	traceStartTime: "2026-10-01 11:43:32.411",
@@ -122,21 +145,20 @@ export type TraceFixture = Readonly<{
 	replay?: Answer<string | null> | undefined
 	/** Answers the span panel's detail read; left out, the panel stays on its first paint. */
 	spanDetail?: ((request: SpanDetailRequest) => Option.Option<SpanDetail>) | undefined
+	/** Answers the span panel's profile read; left out, the read stays pending and hides the Profile tab. */
+	spanProfile?: ((request: SpanProfileRequest) => Option.Option<SpanProfile>) | undefined
 }>
 
-/** A trace source that never answers: the span panel stays on its first paint. */
-const quietTraceSource = Layer.succeed(TraceSource, {
-	spanDetail: () => Effect.never,
-	spanLogs: () => Effect.never,
-	spanProfile: () => Effect.never,
-})
-
-/** A trace source whose detail read answers from the fixture; logs and profiles stay pending. */
-const answeringTraceSource = (spanDetail: NonNullable<TraceFixture["spanDetail"]>) =>
+/** A trace source answering whatever the fixture supplies; the rest stays pending. */
+const fixtureTraceSource = ({ spanDetail, spanProfile }: TraceFixture) =>
 	Layer.succeed(TraceSource, {
-		spanDetail: (request) => Effect.succeed(spanDetail(request)),
+		spanDetail:
+			spanDetail === undefined ? () => Effect.never : (request) => Effect.succeed(spanDetail(request)),
 		spanLogs: () => Effect.never,
-		spanProfile: () => Effect.never,
+		spanProfile:
+			spanProfile === undefined
+				? () => Effect.never
+				: (request) => Effect.succeed(spanProfile(request)),
 	})
 
 /** One trace's reads, answered from `fixture` (the hierarchy loaded by default, the rest pending). */
@@ -151,13 +173,7 @@ export const traceFixtureData = (fixture: TraceFixture = {}) =>
 		RefreshTraces.toLayer(() => Effect.void),
 		ResolveCorrelationWindow.toLayer(() => Effect.never),
 		ReadCorrelationSeries.toLayer(() => Effect.never),
-		SpanQueriesLayer.pipe(
-			Layer.provide(
-				fixture.spanDetail === undefined
-					? quietTraceSource
-					: answeringTraceSource(fixture.spanDetail),
-			),
-		),
+		SpanQueriesLayer.pipe(Layer.provide(fixtureTraceSource(fixture))),
 	)
 
 /** The app requests, dropped: no root answers them in a test. */
@@ -196,14 +212,14 @@ export const fixtureRow = (index: number, overrides: Partial<TraceRow> = {}): Tr
 	traceId: Str.padStart(32, "0")(index.toString(16)),
 	spanId: `span-${index}`,
 	isRootSpan: true,
-	startTime: `2026-10-01 11:5${index % 10}:00`,
-	durationMs: 40 + index * 37,
-	spanCount: 3 + index,
-	services: index % 2 === 0 ? ["storefront"] : ["storefront", "checkout"],
-	rootSpanName: index % 3 === 0 ? "POST /api/checkout" : "GET /cart",
-	rootName: index % 3 === 0 ? "POST /api/checkout" : "GET /cart",
+	startTime: `2026-10-01 11:5${Num.remainder(index, 10)}:00`,
+	durationMs: Num.sum(40, Num.multiply(index, 37)),
+	spanCount: Num.sum(3, index),
+	services: Num.remainder(index, 2) === 0 ? ["storefront"] : ["storefront", "checkout"],
+	rootSpanName: Num.remainder(index, 3) === 0 ? "POST /api/checkout" : "GET /cart",
+	rootName: Num.remainder(index, 3) === 0 ? "POST /api/checkout" : "GET /cart",
 	rootKind: "Server",
-	rootAttributes: { "http.method": index % 3 === 0 ? "POST" : "GET" },
+	rootAttributes: { "http.method": Num.remainder(index, 3) === 0 ? "POST" : "GET" },
 	httpStatusCode: index === 2 ? 500 : 200,
 	hasError: index === 2,
 	...overrides,
@@ -257,7 +273,7 @@ const presenceOf = (presence: TracesListFixture["presence"]) =>
 				traces:
 					presence === "absent"
 						? { status: "absent" as const, lastSeenMs: null }
-						: { status: "present" as const, lastSeenMs: FIXTURE_NOW - 3_600_000 },
+						: { status: "present" as const, lastSeenMs: Num.subtract(FIXTURE_NOW, 3_600_000) },
 			})
 
 const SAVED_VIEW_WRITES = [

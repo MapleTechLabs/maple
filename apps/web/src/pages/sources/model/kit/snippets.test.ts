@@ -19,6 +19,41 @@ describe("sourceSnippets", () => {
 		expect(run?.code).toContain("opentelemetry-instrument")
 	})
 
+	it("names an environment and a version in every env block", () => {
+		for (const platform of ["opentelemetry", "python", "nodejs", "java"] as const) {
+			const [env] = sourceSnippets(platform, "maple_src_test", "Billing API")
+			expect(env?.code).toContain(
+				'export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,service.version=1.0.0"',
+			)
+		}
+		const [browser] = sourceSnippets("browser", "maple_pk_test", "Marketing Site")
+		expect(browser?.code).toContain('environment: "production"')
+	})
+
+	it("gives an OpenTelemetry source a whole Collector config that reads the key from the environment", () => {
+		const snippets = sourceSnippets("opentelemetry", "maple_src_test", "Edge Collector")
+		expect(Arr.map(snippets, (snippet) => snippet.id)).toEqual(["env", "collector", "collector-run"])
+		const [, config, run] = snippets
+		const code = config?.code ?? ""
+		for (const section of ["receivers:", "processors:", "exporters:", "service:"])
+			expect(code).toContain(`\n${section}\n`)
+		// Each signal has a pipeline from the OTLP receiver to Maple.
+		for (const signal of ["traces", "metrics", "logs"])
+			expect(code).toContain(
+				`    ${signal}:\n      receivers: [otlp]\n      processors: [memory_limiter, batch]\n      exporters: [otlphttp/maple]`,
+			)
+		expect(code).toContain("x-maple-ingest-key: ${env:MAPLE_INGEST_KEY}")
+		expect(code).not.toContain("maple_src_test")
+		// The receiver listens on loopback only.
+		expect(code).toContain("endpoint: localhost:4317")
+		expect(code).toContain("endpoint: localhost:4318")
+		expect(code).not.toContain("0.0.0.0")
+		// An app behind the Collector is told to export to it, not to the Environment tab's endpoint.
+		expect(code).toContain("#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318")
+		expect(snippets[0]?.code).not.toContain("localhost")
+		expect(run?.code).toBe("MAPLE_INGEST_KEY=maple_src_test otelcol-contrib --config config.yaml")
+	})
+
 	it("installs a Kubernetes source with Helm, Alchemy or Terraform, keeping the key out of the files", () => {
 		const recipes = sourceRecipes("kubernetes") ?? []
 		expect(Arr.map(recipes, (recipe) => recipe.tool)).toEqual(["helm", "alchemy", "terraform"])

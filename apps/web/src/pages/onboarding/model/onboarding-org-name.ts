@@ -41,7 +41,7 @@ const titleCase = (label: string): string =>
 	Arr.join(
 		Arr.map(
 			Arr.filter(Str.split(/[-_]+/)(label), (word) => word.length > 0),
-			(word) => Str.toUpperCase(Str.slice(0, 1)(word)) + Str.slice(1)(word),
+			(word) => `${Str.toUpperCase(Str.slice(0, 1)(word))}${Str.slice(1)(word)}`,
 		),
 		" ",
 	)

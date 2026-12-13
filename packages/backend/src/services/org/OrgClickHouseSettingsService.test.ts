@@ -57,6 +57,7 @@ import {
 	shouldHealSchemaVersion,
 	normalizeHttpUrl,
 	validateClickHouseCredentialTransport,
+	validateClickHouseDatabase,
 } from "./OrgClickHouseSettingsService"
 
 // `execClickHouse` runs through Effect's HttpClient. We inject a stub `fetch` via
@@ -178,6 +179,43 @@ describe("normalizeHttpUrl", () => {
 			const error = getError(exit)
 			expect(error).toBeInstanceOf(OrgClickHouseSettingsValidationError)
 			expect((error as OrgClickHouseSettingsValidationError).message).toBe("ClickHouse URL is invalid")
+		}),
+	)
+})
+
+describe("validateClickHouseDatabase", () => {
+	it.effect("accepts valid ClickHouse database identifiers and trims surrounding whitespace", () =>
+		Effect.gen(function* () {
+			for (const [input, expected] of [
+				["default", "default"],
+				["  maple  ", "maple"],
+				["prod_otel_01", "prod_otel_01"],
+				["maple-prod", "maple-prod"],
+				["_internal", "_internal"],
+				["123_db", "123_db"],
+			] as const) {
+				expect(yield* validateClickHouseDatabase(input)).toBe(expected)
+			}
+		}),
+	)
+
+	it.effect("rejects empty names, quotes, backslashes, and non-identifier characters", () =>
+		Effect.gen(function* () {
+			for (const invalid of [
+				"",
+				"   ",
+				"x\\' OR 1=1 --",
+				"db'name",
+				"db\\name",
+				"db`name",
+				"db;DROP TABLE traces",
+				"db name",
+				"-leading-hyphen",
+				Str.repeat(129)("a"),
+			]) {
+				const exit = yield* validateClickHouseDatabase(invalid).pipe(Effect.exit)
+				expect(getError(exit)).toBeInstanceOf(OrgClickHouseSettingsValidationError)
+			}
 		}),
 	)
 })
@@ -1250,6 +1288,85 @@ describe("resolveRuntimeConfig caching", () => {
 			expect(expectSome(resaved).password).toBe("s3cret-password")
 		}).pipe(Effect.provide(buildLayer(testDb)))
 	})
+
+	it.effect("a saved database name outside the allowlist can still rotate its password", () => {
+		const testDb = createTestDb(cacheTrackedDbs)
+		const orgId = asOrgId("org_ch_legacy_database_name")
+		const userId = Schema.decodeSync(UserId)("user_ch")
+		const admin = Policy.grantsOf([asRole("org:admin")])
+		const { fetchImpl } = makeFetch(() => Promise.resolve(mockResponse("1\n", 200)))
+		const endpoint = { url: "https://clickhouse.example.test", user: "default" }
+		return Effect.gen(function* () {
+			const service = yield* OrgClickHouseSettingsService
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO org_clickhouse_settings
+					(org_id, ch_url, ch_user, ch_database, sync_status, created_at, updated_at, created_by, updated_by)
+					 VALUES ($1, $2, 'default', 'team telemetry', 'connected', NOW(), NOW(), 'u', 'u')`,
+					[orgId, endpoint.url],
+				),
+			)
+			const save = (database: string) =>
+				service
+					.upsert(
+						orgId,
+						userId,
+						admin,
+						new OrgClickHouseSettingsUpsertRequest({
+							...endpoint,
+							database,
+							password: "rotated",
+						}),
+					)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl), Effect.exit)
+
+			expect(Exit.isSuccess(yield* save("team telemetry"))).toBe(true)
+			const rotated = expectSome(yield* service.resolveRuntimeConfig(orgId))
+			expect(rotated.password).toBe("rotated")
+			expect(rotated.database).toBe("team telemetry")
+
+			expect(getError(yield* save("other telemetry"))).toBeInstanceOf(
+				OrgClickHouseSettingsValidationError,
+			)
+		}).pipe(Effect.provide(buildLayer(testDb)))
+	})
+
+	it.effect(
+		"escapes backslashes and quotes in database names when querying system tables in schemaDiff",
+		() => {
+			const testDb = createTestDb(cacheTrackedDbs)
+			const orgId = "org_ch_schema_diff_escaping"
+			const capturedSql: string[] = []
+			const decoder = new TextDecoder()
+			const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+				const body = init?.body
+				capturedSql.push(
+					typeof body === "string" ? body : body instanceof Uint8Array ? decoder.decode(body) : "",
+				)
+				return mockResponse("", 200)
+			}) as typeof globalThis.fetch
+			return Effect.gen(function* () {
+				const service = yield* OrgClickHouseSettingsService
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO org_clickhouse_settings
+						(org_id, ch_url, ch_user, ch_database, sync_status, created_at, updated_at, created_by, updated_by)
+					 VALUES ($1, $2, 'default', $3, 'connected', NOW(), NOW(), 'u', 'u')`,
+						[orgId, "https://clickhouse.example.test", "x\\' OR 1=1 --"],
+					),
+				)
+				yield* service
+					.schemaDiff(asOrgId(orgId), Policy.grantsOf([asRole("org:admin")]))
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
+				expect(capturedSql).toEqual([
+					"SELECT name, engine FROM system.tables WHERE database = 'x\\\\\\' OR 1=1 --' FORMAT JSONEachRow",
+					"SELECT table, name, type FROM system.columns WHERE database = 'x\\\\\\' OR 1=1 --' FORMAT JSONEachRow",
+				])
+			}).pipe(Effect.provide(buildLayer(testDb)))
+		},
+	)
 
 	it.effect(
 		"encrypts per-org Access client secrets at rest, never returns them, and keeps them on blank re-save",

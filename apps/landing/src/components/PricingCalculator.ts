@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Command, Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Array as Arr, Effect, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { styleText } from "@maple/views/kit/style-text"
 import { makeIsland } from "../effect-island/island"
 import { APP_SIGN_UP_URL } from "../lib/app-urls"
@@ -91,14 +91,19 @@ export const ReportCalculatorChange = Command.make(
 type H = Html.H<CalculatorMessage>
 
 /** "August 2026" from the `YYYY-MM` the price sheet carries. */
-const PRICES_VERIFIED_LABEL = new Date(`${PRICES_VERIFIED}-15T00:00:00Z`).toLocaleDateString("en-US", {
+const PRICES_VERIFIED_LABEL = DateTime.toDateUtc(
+	DateTime.makeUnsafe(`${PRICES_VERIFIED}-15T00:00:00Z`),
+).toLocaleDateString("en-US", {
 	month: "long",
 	year: "numeric",
 	timeZone: "UTC",
 })
 
 const slider = (h: H, competitor: Competitor, config: SliderConfig, value: number) => {
-	const pct = ((value - config.min) / (config.max - config.min)) * 100
+	const pct = Num.multiply(
+		Num.divideUnsafe(Num.subtract(value, config.min), Num.subtract(config.max, config.min)),
+		100,
+	)
 	const inputId = `pricing-${competitor}-${config.key}`
 	const readout = formatSliderValue(config, value)
 	return h.div
@@ -196,8 +201,9 @@ const compactView = (
 	maple: Estimate,
 	vendor: Estimate,
 ) => {
-	const savings = vendor.total - maple.total
-	const savingsPct = vendor.total > 0 ? Math.round((savings / vendor.total) * 100) : 0
+	const savings = Num.subtract(vendor.total, maple.total)
+	const savingsPct =
+		vendor.total > 0 ? Num.round(Num.multiply(Num.divideUnsafe(savings, vendor.total), 100), 0) : 0
 	return h.div
 		.class("overflow-hidden rounded-xl border border-border bg-bg-elevated")
 		.children(
@@ -230,7 +236,7 @@ const compactView = (
 									h.span
 										.class("block text-fg-muted")
 										.children(
-											`${formatCurrency(Math.abs(savings) * 12)} a year${savings > 0 ? ` · ${savingsPct}% less` : ""}`,
+											`${formatCurrency(Num.multiply(Math.abs(savings), 12))} a year${savings > 0 ? ` · ${savingsPct}% less` : ""}`,
 										),
 								),
 						),
@@ -258,7 +264,7 @@ const savingsCallout = (h: H, name: string, savings: number, savingsPct: number)
 								` than ${name}, or `,
 								h.span
 									.class("font-semibold text-primary")
-									.children(`${formatCurrency(savings * 12)}/year`),
+									.children(`${formatCurrency(Num.multiply(savings, 12))}/year`),
 								" over twelve months.",
 							),
 					),
@@ -337,8 +343,9 @@ const CalculatorView = (h: H, model: CalculatorModel, isCompact: boolean) => {
 	const maple = estimateMaple(competitor, model.values)
 	const sliders = Arr.map(config.sliders, (s) => slider(h, competitor, s, model.values[s.key] ?? s.default))
 	if (isCompact) return compactView(h, model, sliders, maple, vendor)
-	const savings = vendor.total - maple.total
-	const savingsPct = vendor.total > 0 ? Math.round((savings / vendor.total) * 100) : 0
+	const savings = Num.subtract(vendor.total, maple.total)
+	const savingsPct =
+		vendor.total > 0 ? Num.round(Num.multiply(Num.divideUnsafe(savings, vendor.total), 100), 0) : 0
 	return h.div.class("overflow-hidden rounded-xl border border-border bg-bg-elevated").children(
 		h.div
 			.class("space-y-5 p-6 md:p-8")

@@ -1,5 +1,5 @@
 import { lookup } from "../lookup"
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import type { LabelMatcher } from "../ast"
 import { anchoredRegex } from "../regex"
 import { kahanInc } from "./aggregate"
@@ -63,27 +63,34 @@ export const bucketSamples = (
 		const end =
 			request.widthMs === 0
 				? t
-				: request.originMs + Math.ceil((t - request.originMs) / request.widthMs) * request.widthMs
-		const x = (t - request.startMs) / 1000
+				: Num.sum(
+						request.originMs,
+						Num.multiply(
+							Math.ceil(Num.divideUnsafe(Num.subtract(t, request.originMs), request.widthMs)),
+							request.widthMs,
+						),
+					)
+		const x = Num.divideUnsafe(Num.subtract(t, request.startMs), 1000)
 		if (current !== undefined && current.end === end && request.widthMs !== 0) {
 			const prev = current.lastV
 			if (v < prev) {
-				current.resetSum += prev
-				current.resets += 1
+				current.resetSum = Num.sum(current.resetSum, prev)
+				current.resets = Num.increment(current.resets)
 			}
-			if (v !== prev && !(Number.isNaN(v) && Number.isNaN(prev))) current.changes += 1
+			if (v !== prev && !(Number.isNaN(v) && Number.isNaN(prev)))
+				current.changes = Num.increment(current.changes)
 			current.prevT = current.lastT
 			current.prevV = prev
 			current.lastT = t
 			current.lastV = v
-			current.count += 1
+			current.count = Num.increment(current.count)
 			;[current.sum, current.sumC] = kahanInc(v, current.sum, current.sumC)
 			if (v < current.min || Number.isNaN(current.min)) current.min = v
 			if (v > current.max || Number.isNaN(current.max)) current.max = v
-			current.sumSquares += v * v
-			current.sumT += x
-			current.sumTT += x * x
-			current.sumTV += x * v
+			current.sumSquares = Num.sum(current.sumSquares, Num.multiply(v, v))
+			current.sumT = Num.sum(current.sumT, x)
+			current.sumTT = Num.sum(current.sumTT, Num.multiply(x, x))
+			current.sumTV = Num.sum(current.sumTV, Num.multiply(x, v))
 			current.values.push(v)
 			continue
 		}
@@ -100,13 +107,13 @@ export const bucketSamples = (
 			sumC: 0,
 			min: v,
 			max: v,
-			sumSquares: v * v,
+			sumSquares: Num.multiply(v, v),
 			resetSum: 0,
 			resets: 0,
 			changes: 0,
 			sumT: x,
-			sumTT: x * x,
-			sumTV: x * v,
+			sumTT: Num.multiply(x, x),
+			sumTV: Num.multiply(x, v),
 			values: [v],
 		}
 		out.push(current)

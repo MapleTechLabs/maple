@@ -1,6 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { ServiceIdentity } from "../service-identity"
-import { Effect, Schema, String as Str } from "effect"
+import { DateTime as DT, Effect, Option, Schema, String as Str } from "effect"
 import { AWS_INFRA_KIND_IDS } from "../aws-infra"
 import { CostCurrency, CostDimension, CostFilters, CostMetric, CostProvider } from "../cost"
 import { GCP_INFRA_SERVICE_IDS, GCP_INFRA_SOURCE_IDS } from "../gcp-infra"
@@ -8,6 +8,7 @@ import { ADVISORY_SEVERITIES } from "../runtime-advisories"
 import { ATTACK_STAGES } from "../security-telemetry"
 import { SERVICE_RUNTIME_KIND_IDS } from "../service-runtimes"
 import { MAX_RAW_SQL_LENGTH } from "../raw-sql"
+import { PROFILE_FILTER_TEXT_MAX } from "../profiles"
 import { MAX_PROMQL_LEGEND_LENGTH, MAX_PROMQL_QUERY_LENGTH } from "../promql"
 import { RawSqlDisplayType } from "@maple/widgets"
 import {
@@ -1648,6 +1649,39 @@ export class ServiceDeploysRequest extends Schema.Class<ServiceDeploysRequest>("
 	),
 ) {}
 
+/** One side of a recorded deployment, bounded even when the deployment took hours. */
+export class DeploymentTrafficRequest extends Schema.Class<DeploymentTrafficRequest>(
+	"DeploymentTrafficRequest",
+)({
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+	targets: Schema.Array(
+		Schema.Struct({
+			service: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+			release: Schema.String.check(Schema.isMaxLength(256)),
+		}),
+	).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+	environment: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+	region: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
+}) {}
+
+export const DeploymentTrafficRow = Schema.Struct({
+	errorTypes: Schema.Array(Schema.String),
+	service: Schema.String,
+	spans: Schema.Number,
+	errors: Schema.Number,
+	p95Ms: Schema.Number,
+	versioned: Schema.Number,
+	matched: Schema.Number,
+	lastRevision: Schema.String,
+})
+export type DeploymentTrafficRow = typeof DeploymentTrafficRow.Type
+export class DeploymentTrafficResponse extends Schema.Class<DeploymentTrafficResponse>(
+	"DeploymentTrafficResponse",
+)({
+	rows: Schema.Array(DeploymentTrafficRow),
+}) {}
+
 export class ServiceDeploysResponse extends Schema.Class<ServiceDeploysResponse>("ServiceDeploysResponse")({
 	/** Versions first seen inside the window, newest first. */
 	deploys: Schema.Array(DeployVerificationRow),
@@ -1921,8 +1955,26 @@ export const ProfileSpanIds = Schema.Array(SpanId).check(
 /** A sample type as a producer names it (`cpu`, `alloc_space`, ...). */
 export const ProfileSampleType = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))
 
+/** A frame's function name, as a read may ask for one. */
+export const ProfileFunctionName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048))
+
 /** `nanoseconds` | `bytes` | `count`, or `""`: ingest stores a profile that names no unit that way. */
 export const ProfileSampleUnit = Schema.String.check(Schema.isMaxLength(128))
+
+/** A value a profile read is narrowed by: an instance id, a version, an attribute's key or value. */
+export const ProfileFilterText = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(PROFILE_FILTER_TEXT_MAX),
+)
+
+export const PROFILE_ATTRIBUTE_FILTERS_MAX = 8
+
+export const ProfileAttributeFilter = Schema.Struct({ key: ProfileFilterText, value: ProfileFilterText })
+export type ProfileAttributeFilter = typeof ProfileAttributeFilter.Type
+
+export const ProfileAttributeFilters = Schema.Array(ProfileAttributeFilter).check(
+	Schema.isMaxLength(PROFILE_ATTRIBUTE_FILTERS_MAX),
+)
 
 /**
  * What a profile read covers: a service's window (`serviceName`, one environment at most), or the
@@ -1935,6 +1987,12 @@ const profileScopeFields = {
 	deploymentEnv: Schema.optionalKey(DeploymentEnvironment),
 	traceId: Schema.optionalKey(TraceId),
 	spanIds: Schema.optionalKey(ProfileSpanIds),
+	/** One release of the service: a side of a version diff. */
+	serviceVersion: Schema.optionalKey(ProfileFilterText),
+	/** One process of the service (`service.instance.id`). */
+	serviceInstanceId: Schema.optionalKey(ProfileFilterText),
+	/** Every pair must match, on the resource (pod, host) or on the sample (thread). */
+	attributes: Schema.optionalKey(ProfileAttributeFilters),
 }
 
 export class ProfileSampleTypesRequest extends Schema.Class<ProfileSampleTypesRequest>(
@@ -1966,6 +2024,17 @@ export class ProfileStacksRequest extends Schema.Class<ProfileStacksRequest>("Pr
 	sampleType: ProfileSampleType,
 	/** The unit of the sample-type row being read: one type's values only add up within a unit. */
 	sampleUnit: ProfileSampleUnit,
+	/** Only the stacks with a frame of this name: what a function's callers and stacks are read from. */
+	functionName: Schema.optionalKey(ProfileFunctionName),
+}) {}
+
+/** What a scope's samples can be narrowed by, the commonest values of each; empty where unreported. */
+export class ProfileDimensionsResponse extends Schema.Class<ProfileDimensionsResponse>(
+	"ProfileDimensionsResponse",
+)({
+	instances: Schema.Array(Schema.String),
+	pods: Schema.Array(Schema.String),
+	threads: Schema.Array(Schema.String),
 }) {}
 
 /** One distinct call stack, frames root first, with the value it summed to in scope. */
@@ -2322,6 +2391,8 @@ export class ListMetricsRequest extends Schema.Class<ListMetricsRequest>("ListMe
 	service: Schema.optional(ServiceName),
 	metricType: Schema.optional(Schema.String),
 	search: Schema.optional(Schema.String),
+	/** One metric by its exact name; `search` matches any name that contains it. */
+	exactName: Schema.optional(Schema.String),
 	limit: Schema.optional(RowLimit),
 	offset: Schema.optional(RowOffset),
 }) {}
@@ -3106,8 +3177,8 @@ export class WebAnalyticsAiCrawlersResponse extends Schema.Class<WebAnalyticsAiC
 
 /** A real calendar day: `2026-02-31` round-trips through UTC to another date, so it is rejected. */
 const isCalendarDay = (value: string): boolean => {
-	const date = new Date(`${value}T00:00:00Z`)
-	return Number.isFinite(date.getTime()) && Str.startsWith(`${value}T`)(date.toISOString())
+	const date = DT.make(`${value}T00:00:00Z`)
+	return Option.isSome(date) && DT.formatIsoDateUtc(date.value) === value
 }
 
 /** A Google (Pacific) day, `YYYY-MM-DD`. */
@@ -3289,9 +3360,9 @@ const COST_WINDOW_MAX_YEAR = 2100
 const CostWindowDateTime = TinybirdDateTime.check(
 	Schema.makeFilter((value: string) => {
 		const instant = `${Str.slice(0, 10)(value)}T${Str.slice(11, 19)(value)}`
-		const date = new Date(`${instant}Z`)
+		const date = DT.make(`${instant}Z`)
 		return (
-			(Number.isFinite(date.getTime()) && Str.startsWith(instant)(date.toISOString())) ||
+			(Option.isSome(date) && Str.startsWith(instant)(DT.formatIso(date.value))) ||
 			"Expected a real calendar date and time"
 		)
 	}),
@@ -4760,6 +4831,13 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
+		HttpApiEndpoint.post("deploymentTraffic", "/deployment-traffic", {
+			payload: DeploymentTrafficRequest,
+			success: DeploymentTrafficResponse,
+			error: validatedQueryEndpointErrors,
+		}).annotate(ScopedTelemetry, true),
+	)
+	.add(
 		HttpApiEndpoint.post("serviceDeploys", "/service-deploys", {
 			payload: ServiceDeploysRequest,
 			success: ServiceDeploysResponse,
@@ -4826,6 +4904,13 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 		HttpApiEndpoint.post("profileSampleTypes", "/profile-sample-types", {
 			payload: ProfileSampleTypesRequest,
 			success: ProfileSampleTypesResponse,
+			error: validatedQueryEndpointErrors,
+		}),
+	)
+	.add(
+		HttpApiEndpoint.post("profileDimensions", "/profile-dimensions", {
+			payload: ProfileSampleTypesRequest,
+			success: ProfileDimensionsResponse,
 			error: validatedQueryEndpointErrors,
 		}),
 	)

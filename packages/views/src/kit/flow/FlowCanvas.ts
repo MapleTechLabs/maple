@@ -5,7 +5,7 @@ import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { nonZeroOr } from "@maple/ui/lib/number"
 import { getBezierPath, Position } from "@xyflow/system"
-import { Array as Arr, Effect, Option, Queue, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Stream } from "effect"
 import {
 	ANIMATION_ATTRIBUTE,
 	attachFlowCanvas,
@@ -172,6 +172,7 @@ export type FlowEdgeOptions = Readonly<{
 	type: string
 	source: string
 	target: string
+	ariaLabel?: string | undefined
 	className?: string | undefined
 	/** `false` drops `tabindex`; the edge is then an `img`. */
 	focusable?: boolean | undefined
@@ -195,7 +196,7 @@ export const FlowEdge = <M, const C extends View.Children<M>>(
 					"data-testid": `rf__edge-${edge.id}`,
 					tabindex: focusable ? "0" : undefined,
 					role: focusable ? "group" : "img",
-					"aria-label": `Edge from ${edge.source} to ${edge.target}`,
+					"aria-label": edge.ariaLabel ?? `Edge from ${edge.source} to ${edge.target}`,
 					"aria-roledescription": "edge",
 					"aria-describedby": focusable ? "react-flow__edge-desc-1" : undefined,
 				})
@@ -398,33 +399,50 @@ export const FlowMiniMap = <M>(
 ) => {
 	const { viewport, pane } = model
 	const view = {
-		x: -viewport.x / viewport.zoom,
-		y: -viewport.y / viewport.zoom,
-		width: pane.width / viewport.zoom,
-		height: pane.height / viewport.zoom,
+		x: Num.divideUnsafe(-viewport.x, viewport.zoom),
+		y: Num.divideUnsafe(-viewport.y, viewport.zoom),
+		width: Num.divideUnsafe(pane.width, viewport.zoom),
+		height: Num.divideUnsafe(pane.height, viewport.zoom),
 	}
 	const nodeBounds = measuredBounds(nodes)
 	const bounds =
 		nodeBounds === undefined
 			? view
 			: {
-					x: Math.min(nodeBounds.x, view.x),
-					y: Math.min(nodeBounds.y, view.y),
-					width:
-						Math.max(nodeBounds.x + nodeBounds.width, view.x + view.width) -
-						Math.min(nodeBounds.x, view.x),
-					height:
-						Math.max(nodeBounds.y + nodeBounds.height, view.y + view.height) -
-						Math.min(nodeBounds.y, view.y),
+					x: Num.ReducerMin.combine(nodeBounds.x, view.x),
+					y: Num.ReducerMin.combine(nodeBounds.y, view.y),
+					width: Num.subtract(
+						Num.ReducerMax.combine(
+							Num.sum(nodeBounds.x, nodeBounds.width),
+							Num.sum(view.x, view.width),
+						),
+						Num.ReducerMin.combine(nodeBounds.x, view.x),
+					),
+					height: Num.subtract(
+						Num.ReducerMax.combine(
+							Num.sum(nodeBounds.y, nodeBounds.height),
+							Num.sum(view.y, view.height),
+						),
+						Num.ReducerMin.combine(nodeBounds.y, view.y),
+					),
 				}
-	const scale = Math.max(bounds.width / MINIMAP_WIDTH, bounds.height / MINIMAP_HEIGHT)
-	const viewWidth = scale * MINIMAP_WIDTH
-	const viewHeight = scale * MINIMAP_HEIGHT
-	const offset = OFFSET_SCALE * scale
-	const x = bounds.x - (viewWidth - bounds.width) / 2 - offset
-	const y = bounds.y - (viewHeight - bounds.height) / 2 - offset
-	const width = viewWidth + offset * 2
-	const height = viewHeight + offset * 2
+	const scale = Num.ReducerMax.combine(
+		Num.divideUnsafe(bounds.width, MINIMAP_WIDTH),
+		Num.divideUnsafe(bounds.height, MINIMAP_HEIGHT),
+	)
+	const viewWidth = Num.multiply(scale, MINIMAP_WIDTH)
+	const viewHeight = Num.multiply(scale, MINIMAP_HEIGHT)
+	const offset = Num.multiply(OFFSET_SCALE, scale)
+	const x = Num.subtract(
+		Num.subtract(bounds.x, Num.divideUnsafe(Num.subtract(viewWidth, bounds.width), 2)),
+		offset,
+	)
+	const y = Num.subtract(
+		Num.subtract(bounds.y, Num.divideUnsafe(Num.subtract(viewHeight, bounds.height), 2)),
+		offset,
+	)
+	const width = Num.sum(viewWidth, Num.multiply(offset, 2))
+	const height = Num.sum(viewHeight, Num.multiply(offset, 2))
 	return h.div
 		.attrs({
 			class: `react-flow__panel react-flow__minimap ${options.className} bottom right`,
@@ -462,7 +480,7 @@ export const FlowMiniMap = <M>(
 					),
 					h.path.attrs({
 						class: "react-flow__minimap-mask",
-						d: `M${x - offset},${y - offset}h${width + offset * 2}v${height + offset * 2}h${-width - offset * 2}z
+						d: `M${Num.subtract(x, offset)},${Num.subtract(y, offset)}h${Num.sum(width, Num.multiply(offset, 2))}v${Num.sum(height, Num.multiply(offset, 2))}h${Num.subtract(-width, Num.multiply(offset, 2))}z
         M${view.x},${view.y}h${view.width}v${view.height}h${-view.width}z`,
 						"fill-rule": "evenodd",
 						"pointer-events": "none",
@@ -474,9 +492,9 @@ export const FlowMiniMap = <M>(
 /** `<Background variant="dots" gap size>`: a dot pattern that tracks the camera. */
 export const DotBackground = <M>(h: Html.H<M>, model: CanvasModel, gap: number, size: number) => {
 	const { x, y, zoom } = model.viewport
-	const scaledGap = nonZeroOr(gap * zoom, 1)
-	const scaledSize = size * zoom
-	const offset = scaledGap / 2
+	const scaledGap = nonZeroOr(Num.multiply(gap, zoom), 1)
+	const scaledSize = Num.multiply(size, zoom)
+	const offset = Num.divideUnsafe(scaledGap, 2)
 	return h.svg
 		.attrs({
 			class: "react-flow__background",
@@ -487,8 +505,8 @@ export const DotBackground = <M>(h: Html.H<M>, model: CanvasModel, gap: number, 
 			h.pattern
 				.attrs({
 					id: "pattern-1",
-					x: String(x % scaledGap),
-					y: String(y % scaledGap),
+					x: String(Num.remainder(x, scaledGap)),
+					y: String(Num.remainder(y, scaledGap)),
 					width: String(scaledGap),
 					height: String(scaledGap),
 					patternUnits: "userSpaceOnUse",
@@ -496,9 +514,9 @@ export const DotBackground = <M>(h: Html.H<M>, model: CanvasModel, gap: number, 
 				})
 				.children(
 					h.circle.attrs({
-						cx: String(scaledSize / 2),
-						cy: String(scaledSize / 2),
-						r: String(scaledSize / 2),
+						cx: String(Num.divideUnsafe(scaledSize, 2)),
+						cy: String(Num.divideUnsafe(scaledSize, 2)),
+						r: String(Num.divideUnsafe(scaledSize, 2)),
 						class: "react-flow__background-pattern dots",
 					}),
 				),

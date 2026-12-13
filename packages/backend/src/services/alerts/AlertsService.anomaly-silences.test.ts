@@ -8,13 +8,14 @@ import {
 	IsoDateTimeString,
 	type AlertSilenceMatchers,
 } from "@maple/domain/http"
-import { Array as Arr, Clock, Duration, Effect, Layer, Schema } from "effect"
+import { DateTime, Array as Arr, Clock, Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
-import { type AlertServices,
+import {
+	type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	asOrgId,
@@ -125,7 +126,7 @@ const silence = (matchers: AlertSilenceMatchers) =>
 			new AlertSilenceCreateRequest({
 				reason: "checkout maintenance",
 				matchers,
-				endsAt: iso(new Date(now + 60 * 60_000).toISOString()),
+				endsAt: iso(DateTime.formatIso(DateTime.makeUnsafe(now + 60 * 60_000))),
 			}),
 		)
 	})

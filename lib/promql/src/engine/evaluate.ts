@@ -1,4 +1,4 @@
-import { Result } from "effect"
+import { Number as Num, Result } from "effect"
 import type { Call, Expr, LabelMatcher, MatrixSelector, SubqueryExpr, VectorSelector } from "../ast"
 import { valueTypeOf } from "../types"
 import {
@@ -142,7 +142,7 @@ const selectorOf = (expr: Expr): VectorSelector | undefined => {
 /** One raw bucket per point, so subquery output feeds the same window kernel. */
 const pointsToBuckets = (points: ReadonlyArray<Point>, originMs: number): SampleBucket[] =>
 	points.map(({ t, v }) => {
-		const x = (t - originMs) / 1000
+		const x = Num.divideUnsafe(Num.subtract(t, originMs), 1000)
 		return {
 			end: t,
 			firstT: t,
@@ -155,13 +155,13 @@ const pointsToBuckets = (points: ReadonlyArray<Point>, originMs: number): Sample
 			sum: v,
 			min: v,
 			max: v,
-			sumSquares: v * v,
+			sumSquares: Num.multiply(v, v),
 			resetSum: 0,
 			resets: 0,
 			changes: 0,
 			sumT: x,
-			sumTT: x * x,
-			sumTV: x * v,
+			sumTT: Num.multiply(x, x),
+			sumTV: Num.multiply(x, v),
 			values: [v],
 		}
 	})
@@ -235,7 +235,7 @@ class Evaluator {
 
 	/** Whether `pending` more samples still fit, checked while a vector is being built. */
 	fits(pending: number): boolean {
-		return this.points + pending <= this.limits.maxPoints
+		return Num.sum(this.points, pending) <= this.limits.maxPoints
 	}
 
 	tooMany(): R<never> {
@@ -243,7 +243,7 @@ class Evaluator {
 	}
 
 	count(vectors: ReadonlyArray<InstantVector>): R<void> {
-		for (const vector of vectors) this.points += vector.length
+		for (const vector of vectors) this.points = Num.sum(this.points, vector.length)
 		return this.points > this.limits.maxPoints
 			? err(`query processing would load too many samples (more than ${this.limits.maxPoints})`)
 			: Result.succeed(undefined)
@@ -251,7 +251,7 @@ class Evaluator {
 
 	/** A consumed stage's samples are no longer live; the budget is on live samples, like Prometheus'. */
 	release(value: Steps): void {
-		for (const vector of value.vectors) this.points -= vector.length
+		for (const vector of value.vectors) this.points = Num.subtract(this.points, vector.length)
 	}
 
 	steps(times: ReadonlyArray<number>, vectors: InstantVector[]): R<Steps> {
@@ -283,12 +283,12 @@ class Evaluator {
 			const vectors: Sample[][] = []
 			let pending = 0
 			for (const t of times) {
-				const ref = (at ?? t) - selector.offsetMs
+				const ref = Num.subtract(at ?? t, selector.offsetMs)
 				const out: Sample[] = []
 				for (const series of data.series) {
-					const last = lastSample(windowOf(series.buckets, ref - this.lookbackMs, ref))
+					const last = lastSample(windowOf(series.buckets, Num.subtract(ref, this.lookbackMs), ref))
 					if (last === undefined) continue
-					pending += 1
+					pending = Num.increment(pending)
 					if (!this.fits(pending)) return yield* this.tooMany()
 					out.push({ labels: series.labels, value: last.v, t: last.t })
 				}
@@ -322,7 +322,9 @@ class Evaluator {
 		return Result.gen(this, function* () {
 			const inner = subqueryGrid(node, grid, this.params)
 			// Checked before the grid exists: `x[1y:1ms]` would allocate billions of timestamps.
-			const points = Math.floor((inner.endMs - inner.startMs) / inner.stepMs) + 1
+			const points = Num.increment(
+				Math.floor(Num.divideUnsafe(Num.subtract(inner.endMs, inner.startMs), inner.stepMs)),
+			)
 			if (points > MAX_POINTS_PER_SERIES) {
 				return yield* err(
 					`subquery resolution too fine: ${points} points per series, at most ${MAX_POINTS_PER_SERIES}; use a larger subquery step`,
@@ -369,12 +371,18 @@ class Evaluator {
 		let pending = 0
 		for (const [index, t] of times.entries()) {
 			const evalMs = arg.at ?? t
-			const to = evalMs - arg.offsetMs
+			const to = Num.subtract(evalMs, arg.offsetMs)
 			const out: Sample[] = []
 			for (const series of arg.series) {
-				const value = f(windowOf(series.buckets, to - arg.rangeMs, to), series, index, evalMs, t)
+				const value = f(
+					windowOf(series.buckets, Num.subtract(to, arg.rangeMs), to),
+					series,
+					index,
+					evalMs,
+					t,
+				)
 				if (value === undefined) continue
-				pending += 1
+				pending = Num.increment(pending)
 				if (!this.fits(pending)) return this.tooMany()
 				out.push({ labels: keepName ? series.labels : dropMetricName(series.labels), value, t })
 			}
@@ -393,11 +401,11 @@ class Evaluator {
 			if (rangeExpr === undefined) return yield* err(`missing range argument to ${call.func}`)
 			const arg = yield* this.rangeArg(rangeExpr, grid)
 			let input = 0
-			for (const series of arg.series) input += series.buckets.length
+			for (const series of arg.series) input = Num.sum(input, series.buckets.length)
 			if (!this.fits(input)) return yield* this.tooMany()
-			this.points += input
+			this.points = Num.sum(this.points, input)
 			const result = this.rangeFunctionOver(call, grid, arg, rangeIndex)
-			this.points -= input
+			this.points = Num.subtract(this.points, input)
 			return yield* result
 		})
 	}
@@ -438,7 +446,9 @@ class Evaluator {
 					// `@` pins the input window; the prediction is still made at the step's time.
 					return yield* this.overWindows(arg, grid, false, (w, _s, step, _evalMs, stepMs) => {
 						const fit = linearRegression(w, arg.timeOriginMs, stepMs)
-						return fit === undefined ? undefined : fit.slope * param(0, step) + fit.intercept
+						return fit === undefined
+							? undefined
+							: Num.sum(Num.multiply(fit.slope, param(0, step)), fit.intercept)
 					})
 				case "quantile_over_time":
 					return yield* this.overWindows(arg, grid, false, (w, _s, step) => {
@@ -452,7 +462,7 @@ class Evaluator {
 						const median = quantile(0.5, values)
 						return quantile(
 							0.5,
-							values.map((v) => Math.abs(v - median)),
+							values.map((v) => Math.abs(Num.subtract(v, median))),
 						)
 					})
 				case "double_exponential_smoothing": {
@@ -485,9 +495,9 @@ class Evaluator {
 		const labels = absentLabels(arg.selector?.matchers ?? [])
 		const times = gridTimes(grid)
 		const vectors = times.map((t): InstantVector => {
-			const to = (arg.at ?? t) - arg.offsetMs
+			const to = Num.subtract(arg.at ?? t, arg.offsetMs)
 			const present = arg.series.some((s) => {
-				const w = windowOf(s.buckets, to - arg.rangeMs, to)
+				const w = windowOf(s.buckets, Num.subtract(to, arg.rangeMs), to)
 				return w.to > w.from
 			})
 			return present ? [] : [{ labels, value: 1, t }]
@@ -515,7 +525,7 @@ class Evaluator {
 				return yield* this.rangeFunction(call, grid)
 			switch (func) {
 				case "time":
-					return this.constant(grid, (t) => t / 1000)
+					return this.constant(grid, (t) => Num.divideUnsafe(t, 1000))
 				case "pi":
 					return this.constant(grid, () => Math.PI)
 				case "vector": {
@@ -585,7 +595,7 @@ class Evaluator {
 				first === undefined && DATE_FUNCTIONS.has(func)
 					? yield* this.steps(
 							gridTimes(grid),
-							gridTimes(grid).map((t) => [{ labels: {}, value: t / 1000, t }]),
+							gridTimes(grid).map((t) => [{ labels: {}, value: Num.divideUnsafe(t, 1000), t }]),
 						)
 					: yield* this.vectorArg(first, grid)
 			const params: Value[] = []
@@ -622,7 +632,7 @@ class Evaluator {
 				const value = series.values[i]
 				const vector = vectors[step]
 				if (t === undefined || value === undefined || vector === undefined) continue
-				pending += 1
+				pending = Num.increment(pending)
 				if (!this.fits(pending)) return this.tooMany()
 				vector.push({ labels, value, t })
 			}
@@ -740,16 +750,16 @@ class Evaluator {
 	rawMatrix(expr: Expr, grid: TimeGrid): R<RangeSeries[]> {
 		return Result.flatMap(this.rangeArg(expr, grid), (arg) => {
 			const evalMs = arg.at ?? grid.startMs
-			const to = evalMs - arg.offsetMs
+			const to = Num.subtract(evalMs, arg.offsetMs)
 			const out: RangeSeries[] = []
 			let pending = 0
 			for (const series of arg.series) {
-				const w = windowOf(series.buckets, to - arg.rangeMs, to)
+				const w = windowOf(series.buckets, Num.subtract(to, arg.rangeMs), to)
 				const points: Point[] = []
-				for (let i = w.from; i < w.to; i++) {
+				for (let i = w.from; i < w.to; i = Num.increment(i)) {
 					const b = series.buckets[i]
 					if (b === undefined) continue
-					pending += 1
+					pending = Num.increment(pending)
 					if (!this.fits(pending)) return this.tooMany()
 					points.push({ t: b.lastT, v: b.lastV })
 				}

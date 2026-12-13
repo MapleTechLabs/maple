@@ -11,13 +11,16 @@ use dashmap::DashMap;
 use maple_ingest::decode_budget::{DecodeMemory, DecodeReservation};
 use maple_ingest::metrics;
 use maple_ingest::otel::entitlement_internal_span;
+use maple_ingest::rpc_status::Status as RpcStatus;
 use maple_ingest::usage_metrics::billable_gb;
 use serde::Serialize;
 use tracing::{debug, warn, Instrument, Span};
 
 use crate::key_store::OnDenied;
 use crate::sources::SourceSignal;
-use crate::{current_time_millis, decode_busy, AppState, ResolvedIngestKey, SENTINEL_ORG_ID};
+use crate::{
+    current_time_millis, decode_busy, AppState, IngestKeyType, ResolvedIngestKey, SENTINEL_ORG_ID,
+};
 
 /// Meter `value` units of `feature_id` around a WAL enqueue: gate on the cached
 /// entitlement decision, run `enqueue`, then record the quantity through the
@@ -640,6 +643,31 @@ impl ApiError {
         }
     }
 
+    /// This error as the `google.rpc.Status` an OTLP/HTTP client reads, with the
+    /// delay of a retryable refusal as `RetryInfo`.
+    pub(crate) fn rpc_status(&self) -> RpcStatus {
+        // The google.rpc.Code nearest each HTTP status. A client acts on the status.
+        let code = match self.status {
+            StatusCode::BAD_REQUEST => 3,
+            StatusCode::UNAUTHORIZED => 16,
+            StatusCode::FORBIDDEN => 7,
+            StatusCode::NOT_FOUND => 5,
+            StatusCode::REQUEST_TIMEOUT | StatusCode::GATEWAY_TIMEOUT => 4,
+            StatusCode::PAYMENT_REQUIRED
+            | StatusCode::PAYLOAD_TOO_LARGE
+            | StatusCode::TOO_MANY_REQUESTS => 8,
+            StatusCode::METHOD_NOT_ALLOWED | StatusCode::UNSUPPORTED_MEDIA_TYPE => 12,
+            StatusCode::SERVICE_UNAVAILABLE => 14,
+            status if status.is_server_error() => 13,
+            _ => 2,
+        };
+        let status = RpcStatus::new(code, self.message.clone());
+        match self.kind.retry_after_seconds {
+            Some(seconds) => status.with_retry_delay(seconds),
+            None => status,
+        }
+    }
+
     /// v2 error `type`, the closed status-family vocabulary from
     /// `docs/api-v2.md#errors`.
     pub(crate) fn error_type(&self) -> &'static str {
@@ -659,6 +687,7 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let retry_after = self.kind.retry_after_seconds;
+        let rpc_status = self.rpc_status();
         let body = ErrorBody {
             error: PublicError {
                 tag: self.kind.tag,
@@ -672,6 +701,8 @@ impl IntoResponse for ApiError {
             },
         };
         let mut response = (self.status, axum::Json(body)).into_response();
+        // Read by the OTLP paths, which answer with it in place of this envelope.
+        response.extensions_mut().insert(rpc_status);
         if let Some(seconds) = retry_after {
             if let Ok(value) = HeaderValue::from_str(&seconds.to_string()) {
                 response.headers_mut().insert(RETRY_AFTER, value);
@@ -773,8 +804,8 @@ pub(crate) enum KeyAdmission {
     Drop,
 }
 
-/// Per-request checks for a source: expiry, signal allow-list, pause
-/// and rate limit, in that order. Admits default keys unchanged.
+/// Per-request checks for a source or default public key: expiry, signal allow-list,
+/// pause and rate limit, in that order. Admits default private keys unchanged.
 /// `signals` is any-of: the key must allow at least one of them.
 pub(crate) async fn authorize_source(
     state: &AppState,
@@ -782,6 +813,12 @@ pub(crate) async fn authorize_source(
     signals: &[SourceSignal],
 ) -> Result<KeyAdmission, ApiError> {
     let Some(source) = &resolved_key.source else {
+        // The `MAPLE_TEST` sentinel resolves as a public key; its exports are acked and dropped.
+        if matches!(resolved_key.key_type, IngestKeyType::Public)
+            && resolved_key.org_id != SENTINEL_ORG_ID
+        {
+            authorize_public_key(state, resolved_key).await?;
+        }
         return Ok(KeyAdmission::Ingest);
     };
     let now_ms = current_time_millis();
@@ -844,6 +881,33 @@ pub(crate) async fn authorize_source(
         }
     }
     Ok(KeyAdmission::Ingest)
+}
+
+/// Per-key RPS guard for an org's default public ingest key (`maple_pk_`). Every signal stays
+/// allowed: setup snippets hand `maple_pk_` to servers when the viewer cannot read `maple_sk_`.
+async fn authorize_public_key(
+    state: &AppState,
+    resolved_key: &ResolvedIngestKey,
+) -> Result<(), ApiError> {
+    let Some(rps) = state.config.public_key_rate_limit_rps else {
+        return Ok(());
+    };
+    let bucket_key = format!("public_key:{}", resolved_key.key_id);
+    if !state.key_rate_limiter.try_acquire(&bucket_key, rps).await {
+        metrics::org_throttled(&resolved_key.org_id, "public_key_rate_limit");
+        warn!(
+            org_id = %resolved_key.org_id,
+            key_id = %resolved_key.key_id,
+            rate_limit_rps = rps,
+            "Public ingest key rate limit exceeded"
+        );
+        return Err(ApiError::tagged(
+            StatusCode::TOO_MANY_REQUESTS,
+            &INGEST_KEY_RATE_LIMITED,
+            format!("Public ingest key rate limit of {rps} requests per second exceeded"),
+        ));
+    }
+    Ok(())
 }
 
 /// Post-authentication per-org admission shared across HTTP ingest routes:

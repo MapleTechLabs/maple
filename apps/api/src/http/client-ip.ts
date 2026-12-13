@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Predicate, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Predicate, String as Str } from "effect"
 import type { HttpServerRequest } from "effect/http"
 
 /**
@@ -20,7 +20,7 @@ export const clientIpFromHeaders = (headers: Readonly<Record<string, string | un
 	const forwarded = headers["x-forwarded-for"]
 	if (forwarded !== undefined) {
 		const hops = Arr.filter(Arr.map(Str.split(",")(forwarded), Str.trim), (hop) => hop.length > 0)
-		const rightmost = hops[hops.length - 1]
+		const rightmost = hops[Num.decrement(hops.length)]
 		if (rightmost !== undefined) return rightmost
 	}
 	return "unknown"

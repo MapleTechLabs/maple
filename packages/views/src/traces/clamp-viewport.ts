@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { ViewportState } from "./trace-timeline-types"
 import { MIN_VISIBLE_ABS_MS } from "./trace-timeline-types"
 
@@ -25,8 +26,11 @@ export function viewportBounds(
 	traceEndMs: number,
 ): { loMs: number; hiMs: number; durationMs: number } {
 	const loMs = traceStartMs
-	const hiMs = traceEndMs + Math.max(0, traceEndMs - traceStartMs) * TRAILING_PADDING
-	return { loMs, hiMs, durationMs: hiMs - loMs }
+	const hiMs = Num.sum(
+		traceEndMs,
+		Num.multiply(Num.ReducerMax.combine(0, Num.subtract(traceEndMs, traceStartMs)), TRAILING_PADDING),
+	)
+	return { loMs, hiMs, durationMs: Num.subtract(hiMs, loMs) }
 }
 
 /**
@@ -43,24 +47,27 @@ export function clampViewport(vp: ViewportState, traceStartMs: number, traceEndM
 	// trying to inspect are µs-scale, so zoom appears not to work. Span bars clamp their
 	// rendered rect in CSS, so extreme zoom can't emit gigapixel nodes.
 	const minDuration = MIN_VISIBLE_ABS_MS
-	const maxDuration = Math.max(boundWidth, minDuration)
+	const maxDuration = Num.ReducerMax.combine(boundWidth, minDuration)
 
-	const rawDuration = vp.endMs - vp.startMs
+	const rawDuration = Num.subtract(vp.endMs, vp.startMs)
 	const duration = Number.isFinite(rawDuration)
-		? Math.max(minDuration, Math.min(rawDuration, maxDuration))
+		? Num.ReducerMax.combine(minDuration, Num.ReducerMin.combine(rawDuration, maxDuration))
 		: maxDuration
 
 	// Window as wide as (or wider than) the padded trace → center it, so neither edge
 	// clamp can push the other back out of bounds (degenerate/near-zero traces included).
 	if (duration >= boundWidth) {
-		const center = (loBound + hiBound) / 2
-		return { startMs: center - duration / 2, endMs: center + duration / 2 }
+		const center = Num.divideUnsafe(Num.sum(loBound, hiBound), 2)
+		return {
+			startMs: Num.subtract(center, Num.divideUnsafe(duration, 2)),
+			endMs: Num.sum(center, Num.divideUnsafe(duration, 2)),
+		}
 	}
 
 	// Right-clamp before left-clamp: min() first means the subsequent max() can only pull
 	// the window right, never past hiBound (duration < boundWidth guarantees room).
 	const startMs = Number.isFinite(vp.startMs)
-		? Math.max(loBound, Math.min(vp.startMs, hiBound - duration))
+		? Num.ReducerMax.combine(loBound, Num.ReducerMin.combine(vp.startMs, Num.subtract(hiBound, duration)))
 		: loBound
-	return { startMs, endMs: startMs + duration }
+	return { startMs, endMs: Num.sum(startMs, duration) }
 }

@@ -5,7 +5,7 @@
  * an agent's new page is a draft until manage_status_page action=publish, and its custom domain has its own
  * DNS lifecycle (docs/status-page-custom-domains.md).
  */
-import { Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import {
 	StatusPageIncidentMutationOutput,
 	type CreateStatusPageOutput,
@@ -75,7 +75,7 @@ const matchesSlug = Schema.is(StatusPageSlug)
 /** Not a type guard: a refused slug is still a string to quote back. */
 const isSlug = (value: string): boolean => matchesSlug(value)
 
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms))
 
 /** Service failures as tool errors: a missing or invalid reference is the caller's to fix. */

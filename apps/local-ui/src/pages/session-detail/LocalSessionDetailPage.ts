@@ -18,7 +18,7 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { hrefFor, queryOf } from "../../route"
 import { hasNewDataSince, type NativePageProps } from "../../context"
@@ -125,7 +125,7 @@ export const LocalSessionDetailView = (
 	const sessionId = sessionIdOf(props)
 	const clockMs = AsyncResult.isSuccess(queries.clock) ? queries.clock.value.nowMs : 0
 	// "Live" and "started 3m ago" follow the root's clock.
-	const nowMs = Math.max(clockMs, props.context.clockMs)
+	const nowMs = Num.ReducerMax.combine(clockMs, props.context.clockMs)
 	return VStack(h, { className: "h-full" }).children(
 		HStack(h, { gap: "3", className: stripClass("head", "shrink-0") }).children(
 			Button(h, { variant: "ghost", size: "sm", className: "gap-1.5" }, [
@@ -162,7 +162,7 @@ export const LocalSessionDetailPageNoDeps = LocalSessionDetailDef.make({
 		},
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshSessionDetail.make({}))
 				.run(RefetchedInPlace.make({}))
@@ -175,7 +175,7 @@ export const LocalSessionDetailPageNoDeps = LocalSessionDetailDef.make({
 			const copy = $.model.copy
 			switch (message._tag) {
 				case "ClickedCopy": {
-					const generation = copy.generation + 1
+					const generation = Num.increment(copy.generation)
 					return $.evolve({ copy: { ...copy, generation } }).run(
 						toCopy(WriteClipboard.make({ text: sessionIdOf($.props), generation })),
 					)

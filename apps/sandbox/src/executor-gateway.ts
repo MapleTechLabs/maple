@@ -7,7 +7,7 @@
  * added here so the container never holds it, and never `git-receive-pack`), the public npm
  * registry read-only (`/npm/`), and the probe's marker. Everything else is refused.
  */
-import { Effect, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Array as Arr, String as Str } from "effect"
 import { GATEWAY_HOST, GATEWAY_MARKER } from "./executor-probe"
 
 export interface GatewayProps {
@@ -19,10 +19,10 @@ export const NPM_UPSTREAM = "https://registry.npmjs.org/"
 const NPM_THROUGH_GATEWAY = `http://${GATEWAY_HOST}/npm/`
 
 /** Response caps: a pack or tarball past these is not a dependency install. */
-const MAX_GIT_RESPONSE_BYTES = 2 * 1024 * 1024 * 1024
-const MAX_GIT_REQUEST_BYTES = 4 * 1024 * 1024
-const MAX_NPM_TARBALL_BYTES = 512 * 1024 * 1024
-const MAX_NPM_METADATA_BYTES = 64 * 1024 * 1024
+const MAX_GIT_RESPONSE_BYTES = Num.multiply(Num.multiply(Num.multiply(2, 1024), 1024), 1024)
+const MAX_GIT_REQUEST_BYTES = Num.multiply(Num.multiply(4, 1024), 1024)
+const MAX_NPM_TARBALL_BYTES = Num.multiply(Num.multiply(512, 1024), 1024)
+const MAX_NPM_METADATA_BYTES = Num.multiply(Num.multiply(64, 1024), 1024)
 
 const FORWARDED_REQUEST_HEADERS = ["accept", "content-type", "content-encoding", "git-protocol"]
 const FORWARDED_RESPONSE_HEADERS = ["content-type", "cache-control", "etag", "last-modified"]
@@ -45,7 +45,7 @@ const capped = (body: ReadableStream<Uint8Array> | null, limit: number) => {
 	return body.pipeThrough(
 		new TransformStream<Uint8Array, Uint8Array>({
 			transform(chunk, controller) {
-				seen += chunk.byteLength
+				seen = Num.sum(seen, chunk.byteLength)
 				if (seen > limit) controller.error(new RangeError(`response exceeds ${limit} bytes`))
 				else controller.enqueue(chunk)
 			},

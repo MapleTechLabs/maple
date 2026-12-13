@@ -1,5 +1,5 @@
 import { parseWarehouseDateTime } from "@maple/query-client"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { TimeWindow } from "../../data/time-range"
@@ -18,12 +18,14 @@ const P95_MIN_DIFF_MS = 10
 
 /** Twice as often and at least half a point more; from none, half a point is enough. */
 export const isErrorRateUp = (before: number, after: number): boolean =>
-	after - before >= ERROR_RATE_MIN_DIFF - EPSILON &&
-	(before === 0 || after / before >= ERROR_RATIO - EPSILON)
+	Num.subtract(after, before) >= Num.subtract(ERROR_RATE_MIN_DIFF, EPSILON) &&
+	(before === 0 || Num.divideUnsafe(after, before) >= Num.subtract(ERROR_RATIO, EPSILON))
 
 /** A quarter slower and at least 10ms, so a 4ms → 8ms hop on an idle endpoint is not flagged. */
 export const isP95Up = (before: number, after: number): boolean =>
-	before > 0 && after / before >= P95_RATIO - EPSILON && after - before >= P95_MIN_DIFF_MS - EPSILON
+	before > 0 &&
+	Num.divideUnsafe(after, before) >= Num.subtract(P95_RATIO, EPSILON) &&
+	Num.subtract(after, before) >= Num.subtract(P95_MIN_DIFF_MS, EPSILON)
 
 export type Verdict = "errors-up" | "slower" | "verifying" | "clean" | "unjudged"
 
@@ -44,7 +46,7 @@ export type DeployCheck = Readonly<{
 
 const sideOf = (spans: number, errors: number, p95Ms: number): Side => ({
 	spans,
-	errorRate: spans > 0 ? errors / spans : 0,
+	errorRate: spans > 0 ? Num.divideUnsafe(errors, spans) : 0,
 	p95Ms,
 })
 
@@ -58,8 +60,14 @@ export const isComparable = (check: Readonly<{ before: Side; after: Side }>): bo
  */
 export const judge = (row: DeployRow, windowSeconds: number, dataEndMs: number): DeployCheck => {
 	const firstSeenMs = parseWarehouseDateTime(row.firstSeen)
-	const windowMinutes = Math.round(windowSeconds / 60)
-	const minutes = Math.max(0, Math.min(windowMinutes, Math.floor((dataEndMs - firstSeenMs) / 60_000)))
+	const windowMinutes = Num.round(Num.divideUnsafe(windowSeconds, 60), 0)
+	const minutes = Num.ReducerMax.combine(
+		0,
+		Num.ReducerMin.combine(
+			windowMinutes,
+			Math.floor(Num.divideUnsafe(Num.subtract(dataEndMs, firstSeenMs), 60_000)),
+		),
+	)
 	const before = sideOf(row.beforeSpans, row.beforeErrors, row.beforeP95Ms)
 	const after = sideOf(row.afterSpans, row.afterErrors, row.afterP95Ms)
 	const comparable = isComparable({ before, after })
@@ -109,7 +117,9 @@ export type DeployScope = Readonly<{
 /** Where the page's read stops: now, or the end of a range in the past. */
 export const dataEndOf = (model: Pick<DeployScope, "nowMs" | "window">): number => {
 	const nowMs = model.nowMs ?? 0
-	return model.window === null ? nowMs : Math.min(nowMs, parseWarehouseDateTime(model.window.endTime))
+	return model.window === null
+		? nowMs
+		: Num.ReducerMin.combine(nowMs, parseWarehouseDateTime(model.window.endTime))
 }
 
 /**
@@ -119,7 +129,7 @@ export const dataEndOf = (model: Pick<DeployScope, "nowMs" | "window">): number 
 export const deployDataEndOf = (model: DeployScope): number =>
 	AsyncData.getOrElse(
 		AsyncData.map(model.deploys, (deploys) =>
-			Math.min(model.nowMs ?? 0, parseWarehouseDateTime(deploys.readUntil)),
+			Num.ReducerMin.combine(model.nowMs ?? 0, parseWarehouseDateTime(deploys.readUntil)),
 		),
 		() => dataEndOf(model),
 	)

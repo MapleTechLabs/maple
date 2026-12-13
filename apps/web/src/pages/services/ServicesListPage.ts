@@ -1,6 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/services`: the services list. One instance per org; search changes arrive as props. */
+import { parseWarehouseDateTime } from "@maple/query-client"
+import { ReadTopology } from "../../queries/deployments"
+import { serviceKinds } from "../../kit/deployment-resources"
 import { setupPromptLayers } from "../../kit/SetupPrompt"
 import { Component, Subscription } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
@@ -22,7 +25,7 @@ import {
 import { editFacet, excludedValue, onlyValue, toggledValue } from "@maple/views/kit/filters/facet-lists"
 import { type AlertIncidentRowSchema, rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import { Array as Arr, Option, Order, Schema, Stream, Struct } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Schema, Stream, Struct } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { emptyOnFailure } from "../../data/enrichment"
@@ -199,6 +202,27 @@ const ServicesListDef = Html.component({
 							orgId: props.context.orgId,
 							input: overviewInput(props.search, window, props.context.pinnedNamespace),
 						}
+			},
+		},
+		topology: {
+			query: ReadTopology,
+			dropPrevious: true,
+			args: ({ props, queries }) => {
+				const w = windowOf(queries.window)
+				if (
+					!w ||
+					!props.context.canReadDeployments ||
+					props.context.pinnedNamespace !== null ||
+					!AsyncResult.isSuccess(queries.overview) ||
+					queries.overview.value.length === 0
+				)
+					return undefined
+				const envs = props.search.environments
+				return {
+					orgId: props.context.orgId,
+					asOf: parseWarehouseDateTime(w.endTime),
+					environments: envs?.length === 0 ? undefined : envs,
+				}
 			},
 		},
 		sparklines: {
@@ -466,6 +490,21 @@ const filterChips = (
 
 type H = Html.H<Msg>
 
+// Keep the index stable across sparkline hover renders.
+const runtimeIndex = (() => {
+	let last: Queries["topology"] | undefined
+	let kinds: ReturnType<typeof serviceKinds> | undefined
+	return (topology: Queries["topology"]) => {
+		if (last !== topology) {
+			last = topology
+			kinds =
+				AsyncResult.isSuccess(topology) && !topology.waiting
+					? serviceKinds(topology.value)
+					: undefined
+		}
+		return kinds
+	}
+})()
 const TableArea = (h: H, props: ServicesListProps, model: Model, queries: Queries) => {
 	const incidents = incidentsData(queries.incidents)
 	const overview = asData(queries.overview)
@@ -488,6 +527,10 @@ const TableArea = (h: H, props: ServicesListProps, model: Model, queries: Querie
 				(theme !== null && !AsyncResult.isInitial(queries.chartRuntime))
 			if (!isPaintReady) return LoadingState(h)
 			const ctx = stableContext({
+				runtimeKinds:
+					AsyncData.isSuccess(overview) && !queries.window.waiting
+						? runtimeIndex(queries.topology)
+						: undefined,
 				search: props.search,
 				orgId: props.context.orgId,
 				isMobile: props.media.isMobile,
@@ -558,14 +601,14 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 			href === $.model.routeHref ? $.model : $.evolve({ routeHref: href, focusedIndex: null }),
 		Revived: ($) =>
 			$.evolve({
-				visit: $.model.visit + 1,
+				visit: Num.increment($.model.visit),
 				refreshVersion: 0,
 				isReloading: false,
 				focusedIndex: null,
 				hoveredSparkline: null,
 			}).run(RefreshServicesAnomalies.make({})),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshServices.make({}))
 				.run(CompleteServicesReloadSpin.make({ version: refreshVersion }))
@@ -754,6 +797,7 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 export const servicesListLayers = [
 	ResolveServicesWindow.layer,
 	GetServicesOverview.layer,
+	ReadTopology.layer,
 	GetServicesSparklines.layer,
 	GetServicesFacets.layer,
 	GetLatencyBaseline.layer,

@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Array as Arr,
 	Duration,
 	Effect,
@@ -100,7 +101,7 @@ type ClerkLoadOptions = Readonly<Record<string, unknown>>
 
 const CLERK_LOAD_TIMEOUT = Duration.seconds(20)
 
-const sinceNavigationStart = Effect.sync(() => Math.round(performance.now()))
+const sinceNavigationStart = Effect.sync(() => Num.round(performance.now(), 0))
 
 /** Loads clerk-js the way `<ClerkProvider>` does (unless a stub already sits on `window`). */
 const loadClerkJs: Effect.Effect<LoadedClerk, ClerkLoadError> = Effect.gen(function* () {
@@ -132,7 +133,7 @@ const boot = Ref.makeUnsafe(Option.none<Boot>())
  */
 export const startClerkBoot = (): void => {
 	if (!isClerkAuthEnabled || (labEnabled && labPathOf(location.pathname) !== undefined)) return
-	const startedAtMs = Math.round(performance.now())
+	const startedAtMs = Num.round(performance.now(), 0)
 	Effect.runSync(Ref.set(boot, Option.some({ fiber: Effect.runFork(loadClerkJs), startedAtMs })))
 }
 

@@ -3,7 +3,7 @@ import { OrgId } from "@maple/domain/http"
 import { VcsInstallationId } from "@maple/domain/vcs"
 import { DateTime, Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { GithubCostSourceService } from "./GithubCostSourceService"
 import {
@@ -151,6 +151,30 @@ describe("GithubCostSourceService", () => {
 				assert.strictEqual((yield* add(ORGANIZATION)).created, false)
 				world.usageStatus = 200
 				assert.lengthOf(yield* sources(testDb), 1)
+			}),
+		)
+	})
+
+	it.effect.each([
+		["suspended", "UPDATE vcs_installations SET status = 'suspended' WHERE id = $1", "inactive"],
+		[
+			"reassigned",
+			"UPDATE vcs_installations SET external_account_id = '9999' WHERE id = $1",
+			"available",
+		],
+	] as const)("refuses an installation %s during the billing check", ([, sql, state]) => {
+		const testDb = createTestDb(trackedDbs)
+		const world = makeFakeGithub({
+			beforeUsageResponse: () => executeSql(testDb, sql, [ORGANIZATION]),
+		})
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const error = yield* Effect.flip(add(ORGANIZATION))
+				assert.strictEqual(error._tag, "@maple/http/github-cost/GithubCostNotReadyError")
+				assert.deepStrictEqual(yield* sources(testDb), [])
+				assert.strictEqual((yield* list())[0]?.state, state)
 			}),
 		)
 	})

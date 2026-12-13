@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { getSeverityInk } from "@maple/ui/lib/severity"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { ROW_LINE_CHARS, ROW_WRAPPED_CHARS, textWindow } from "../../lib/display-text"
 import { badgeVariants } from "../badge.styles"
 import { buttonVariants } from "../button.styles"
@@ -248,7 +248,7 @@ const MessageLane = <M>(
 										"\n",
 									),
 								})
-								.children(`+${row.chips.length - ROW_CHIP_LIMIT}`),
+								.children(`+${Num.subtract(row.chips.length, ROW_CHIP_LIMIT)}`),
 					),
 		)
 

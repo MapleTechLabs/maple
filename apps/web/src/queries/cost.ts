@@ -6,7 +6,7 @@ import { formatWarehouseDateTime } from "@maple/query-client/datetime"
 import { getCostBreakdown, getCostTotals } from "@maple/web-data/warehouse/cost"
 import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Clock, Effect, Schema } from "effect"
+import { Number as Num, Clock, Effect, Schema } from "effect"
 import { perDimension } from "../pages/cost/shared/derive"
 import { getBudget, listBudgets, readCostSources } from "../pages/cost/shared/budget-api"
 import { CostFacets } from "../pages/cost/shared/derive"
@@ -81,7 +81,7 @@ export class ReadBudgetFormOptions extends Query.Service<ReadBudgetFormOptions>(
 		Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
 			const window = {
-				startTime: formatWarehouseDateTime(now - OPTIONS_DAYS * DAY_MS),
+				startTime: formatWarehouseDateTime(Num.subtract(now, Num.multiply(OPTIONS_DAYS, DAY_MS))),
 				endTime: formatWarehouseDateTime(now),
 			}
 			const [totals, sources, facets] = yield* Effect.all(

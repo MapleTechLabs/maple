@@ -31,13 +31,27 @@ pub(crate) struct ReplayBlobStoreConfig {
 /// Where sealed WAL segments are shipped so a task that dies without draining
 /// does not take its backlog with it. Unset means the WAL is local-only, which
 /// is what self-hosted and local runs use.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct WalStoreSettings {
     pub(crate) store: maple_ingest::wal_store::WalStoreConfig,
     /// Static credentials, when the deployment supplies them instead of relying
     /// on the task role.
     pub(crate) access_key_id: Option<String>,
     pub(crate) secret_access_key: Option<String>,
+}
+
+/// Hand-written so `secret_access_key` is not one `{:?}` away from a log line.
+impl std::fmt::Debug for WalStoreSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WalStoreSettings")
+            .field("store", &self.store)
+            .field("access_key_id", &self.access_key_id)
+            .field(
+                "secret_access_key",
+                &self.secret_access_key.as_ref().map(|_| "[REDACTED]"),
+            )
+            .finish()
+    }
 }
 
 #[derive(Clone)]
@@ -72,6 +86,10 @@ pub(crate) struct AppConfig {
     pub(crate) org_max_in_flight: u64,
     /// Gateway instances sharing each source's requests/second limit.
     pub(crate) rate_limit_fleet_size: u32,
+    /// `INGEST_PUBLIC_KEY_RATE_LIMIT_RPS`: requests/second cap, split across `rate_limit_fleet_size`, for
+    /// each org's default public ingest key (`maple_pk_`). `None` (set via `0`) disables
+    /// the cap; private keys (`maple_sk_`) and source tokens (`maple_src_`) are unaffected.
+    pub(crate) public_key_rate_limit_rps: Option<u32>,
     /// Per-org cap on concurrent GCP Pub/Sub pushes, inside `org_max_in_flight`.
     pub(crate) gcp_org_max_in_flight: u64,
     /// Wall-clock deadline for one HTTP request, or `Duration::ZERO` to run
@@ -150,6 +168,11 @@ pub(crate) fn largest_decode_request_bytes(
 
 /// The default `INGEST_MAX_ROW_EXPANSION`.
 pub(crate) const DEFAULT_MAX_ROW_EXPANSION: u64 = 512;
+
+/// Default fleet-wide requests/second ceiling for an org's public ingest key (`maple_pk_`).
+/// Sized as an absurdity guard (0 disables it) so leaked browser keys cannot sustain
+/// unbounded request floods while normal RUM fleets and shared pollers stay unthrottled.
+pub(crate) const DEFAULT_PUBLIC_KEY_RATE_LIMIT_RPS: u32 = 1_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WriteMode {
@@ -450,6 +473,9 @@ impl AppConfig {
         }
         let rate_limit_fleet_size =
             parse_fleet_size(std::env::var("INGEST_RATE_LIMIT_FLEET_SIZE").ok())?;
+        let public_key_rate_limit_rps = parse_public_key_rate_limit_rps(
+            std::env::var("INGEST_PUBLIC_KEY_RATE_LIMIT_RPS").ok(),
+        )?;
         // Pub/Sub pushes one log entry per request, and every request is its own
         // WAL fsync on the org's lane. This bounds how deep one org's pushes can
         // queue on that lane, ahead of every other request sharing it. Pub/Sub
@@ -738,6 +764,7 @@ impl AppConfig {
             max_concurrent_requests,
             org_max_in_flight,
             rate_limit_fleet_size,
+            public_key_rate_limit_rps,
             gcp_org_max_in_flight,
             request_timeout,
             require_tls,
@@ -1262,4 +1289,13 @@ pub(crate) fn parse_fleet_size(raw: Option<String>) -> Result<u32, String> {
         Ok(fleet_size) if fleet_size > 0 => Ok(fleet_size),
         _ => Err("INGEST_RATE_LIMIT_FLEET_SIZE must be a positive integer".to_owned()),
     }
+}
+
+pub(crate) fn parse_public_key_rate_limit_rps(raw: Option<String>) -> Result<Option<u32>, String> {
+    let rps = parse_u32(
+        "INGEST_PUBLIC_KEY_RATE_LIMIT_RPS",
+        raw,
+        DEFAULT_PUBLIC_KEY_RATE_LIMIT_RPS,
+    )?;
+    Ok((rps > 0).then_some(rps))
 }

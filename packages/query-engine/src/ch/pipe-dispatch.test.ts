@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { OrgId } from "@maple/primitives"
 import { compilePipeQuery as lowerPipeQuery } from "./pipe-dispatch"
 import { baselineWarehouseCapabilities } from "../capabilities"
@@ -252,6 +252,46 @@ describe("compilePipeQuery", () => {
 		}
 	})
 
+	// The page and its count must read the same rows: a filter one pipe drops makes the total a lie.
+	describe("logs pipes share one filter set", () => {
+		const LOG_PIPES = ["list_logs", "list_log_pattern_samples", "logs_count"] as const
+
+		for (const pipe of LOG_PIPES) {
+			it(`${pipe} filters by min_severity`, () => {
+				const sql = compilePipeQuery(pipe, { ...baseParams(), min_severity: 13 })!.sql
+				expect(sql).toContain("SeverityNumber >= 13")
+			})
+
+			it(`${pipe} filters by log and resource attributes`, () => {
+				const sql = compilePipeQuery(pipe, {
+					...baseParams(),
+					attribute_filters: [{ key: "http.route", value: "/checkout", mode: "equals" }],
+					resource_attribute_filters: [{ key: "k8s.pod.name", value: "api-7d9", mode: "equals" }],
+				})!.sql
+				expect(sql).toContain("LogAttributes['http.route'] = '/checkout'")
+				expect(sql).toContain("ResourceAttributes['k8s.pod.name'] = 'api-7d9'")
+			})
+
+			it.effect(`${pipe} rejects a malformed attribute filter list`, () =>
+				Effect.gen(function* () {
+					const failure = yield* Effect.flip(
+						lowerPipeQuery(pipe, { ...baseParams(), attribute_filters: [{ value: "x" }] })!,
+					)
+					expect(failure.code).toBe("InvalidLiteral")
+				}),
+			)
+		}
+
+		it.effect("logs_count rejects a min_severity that is not an integer", () =>
+			Effect.gen(function* () {
+				const failure = yield* Effect.flip(
+					lowerPipeQuery("logs_count", { ...baseParams(), min_severity: "WARN" })!,
+				)
+				expect(failure.code).toBe("InvalidLiteral")
+			}),
+		)
+	})
+
 	it.effect("list_traces rejects an unparseable cursor instead of restarting at page one", () =>
 		Effect.gen(function* () {
 			const error = yield* Effect.flip(
@@ -486,10 +526,10 @@ describe("pipe parameter validation and bounds", () => {
 		"rejects stale or future start_time without end_time, and accepts recent starts ending at now",
 		() =>
 			Effect.gen(function* () {
-				const nowMs = Date.now()
+				const nowMs = DateTime.nowUnsafe().epochMilliseconds
 				const pad = (n: number) => Str.padStart(2, "0")(String(n))
 				const fmt = (ms: number) => {
-					const d = new Date(ms)
+					const d = DateTime.toDateUtc(DateTime.makeUnsafe(ms))
 					return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
 				}
 				const nowMinute = Str.slice(0, 16)(fmt(nowMs))

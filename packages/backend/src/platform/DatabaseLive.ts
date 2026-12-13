@@ -6,7 +6,17 @@ import {
 	truncateSql,
 } from "@maple/query-engine/execution/fingerprint"
 import * as Orm from "@maple-dev/effect-orm/database"
-import { Cause, Clock, Context, Effect, Result, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Clock,
+	Context,
+	Effect,
+	Result,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { SqlError } from "effect/sql/SqlError"
 import {
 	driverRootError,
@@ -69,7 +79,7 @@ const MAX_QUERY_MESSAGE_CHARS = 600
 const capQueryMessage = (message: string): string =>
 	message.length <= MAX_QUERY_MESSAGE_CHARS
 		? message
-		: `${Str.slice(0, MAX_QUERY_MESSAGE_CHARS)(message)}…[truncated ${message.length - MAX_QUERY_MESSAGE_CHARS} chars]`
+		: `${Str.slice(0, MAX_QUERY_MESSAGE_CHARS)(message)}…[truncated ${Num.subtract(message.length, MAX_QUERY_MESSAGE_CHARS)} chars]`
 
 /**
  * Root cause first: the Postgres diagnostic (`invalid byte sequence for
@@ -208,6 +218,7 @@ export const executeWithSpan = Effect.fn(
 		// exactly the input the warehouse would derive a shape label from, so the
 		// emitted summary can never disagree with the fallback derivation.
 		const { operation, collection, summary } = summarizeSql(sqlText)
+		const currentTimeMs = yield* Clock.currentTimeMillis
 		yield* Effect.annotateCurrentSpan({
 			...recorded,
 			"db.query.text": truncateSql(sqlText, SQL_TRACE_MAX),
@@ -215,7 +226,7 @@ export const executeWithSpan = Effect.fn(
 			"db.query.truncated": sqlText.length > SQL_TRACE_MAX,
 			"db.query.fingerprint": fingerprintSql(sqlText),
 			"db.statement_count": statements.length,
-			"db.duration_ms": (yield* Clock.currentTimeMillis) - startedMs,
+			"db.duration_ms": Num.subtract(currentTimeMs, startedMs),
 		})
 		if (summary !== "") {
 			yield* Effect.annotateCurrentSpan("db.query.summary", summary)

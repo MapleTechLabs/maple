@@ -1,16 +1,8 @@
-import { randomUUID } from "node:crypto"
 import { heartbeatCheckState, recordHeartbeatCheck, toUptimePersistenceError } from "./uptime-state"
-import { lockOrgAlertRules } from "@maple/backend/services/alerts/alert-persistence"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertRules, UptimeMonitorStates, UptimeMonitors } from "@maple/db/tables"
+import { UptimeMonitorStates, UptimeMonitors } from "@maple/db/tables"
 import { UNGROUPED_GROUP_KEY, UptimeMonitorPersistenceError } from "@maple/domain/http"
-import {
-	AlertRuleId,
-	type OrgId,
-	type UptimeMonitorId,
-	type UptimeMonitorStatus,
-	type UserId,
-} from "@maple/primitives"
+import type { AlertRuleId, OrgId, UptimeMonitorStatus } from "@maple/primitives"
 import {
 	describeCertificateExpiry,
 	describeMissedHeartbeat,
@@ -22,10 +14,10 @@ import {
 	probeStaleAfterMs,
 	type UptimeMonitorConfig,
 } from "@maple/domain/uptime"
-import { Clock, Context, Effect, Layer, Option, Ref, Array as Arr } from "effect"
+import { Number as Num, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
-import { UPTIME_OBSERVED_VALUE, uptimeRuleFields } from "@maple/backend/services/alerts/AlertRuleModel"
+import { UPTIME_OBSERVED_VALUE } from "@maple/backend/services/alerts/AlertRuleModel"
 
 /** What an `uptime` alert rule observes for its monitor on one tick, one per group. */
 export interface UptimeAlertObservation {
@@ -92,7 +84,11 @@ export const isHeartbeatOverdue = (monitor: HeartbeatWatch, nowMs: number): bool
 	if (monitor.status !== "up" && monitor.status !== "pending") return false
 	const waitingSince =
 		monitor.status === "pending"
-			? Math.max(monitor.lastPingAt ?? 0, monitor.statusChangedAt ?? 0, monitor.createdAt)
+			? Num.ReducerMax.combineAll([
+					monitor.lastPingAt ?? 0,
+					monitor.statusChangedAt ?? 0,
+					monitor.createdAt,
+				])
 			: (monitor.lastPingAt ?? monitor.createdAt)
 	return Option.exists(heartbeatDeadline(monitor.config, waitingSince), (deadline) => nowMs > deadline)
 }
@@ -119,9 +115,9 @@ export const isProbeStale = (monitor: ProbeWatch, nowMs: number): boolean => {
 	const lastCheckAt = monitor.lastCheckJson?.at ?? 0
 	const waitingSince =
 		monitor.status === "pending"
-			? Math.max(lastCheckAt, monitor.statusChangedAt ?? 0, monitor.createdAt)
-			: Math.max(lastCheckAt, monitor.createdAt)
-	return nowMs - waitingSince > probeStaleAfterMs(monitor.intervalSeconds)
+			? Num.ReducerMax.combineAll([lastCheckAt, monitor.statusChangedAt ?? 0, monitor.createdAt])
+			: Num.ReducerMax.combine(lastCheckAt, monitor.createdAt)
+	return Num.subtract(nowMs, waitingSince) > probeStaleAfterMs(monitor.intervalSeconds)
 }
 
 export interface UptimeAlertSourceApi {
@@ -135,22 +131,6 @@ export interface UptimeAlertSourceApi {
 		ruleId: AlertRuleId,
 		nowMs: number,
 	) => Effect.Effect<ReadonlyArray<UptimeAlertObservation>, UptimeMonitorPersistenceError>
-	/**
-	 * Gives enabled monitors created before backing rules existed their rule, at most
-	 * {@link MAX_RULE_BACKFILL} per call. Idempotent; once a pass finds none it is a no-op.
-	 */
-	readonly backfillRules: Effect.Effect<number, UptimeMonitorPersistenceError>
-}
-
-const MAX_RULE_BACKFILL = 100
-
-interface MonitorWithoutRule {
-	readonly id: UptimeMonitorId
-	readonly orgId: OrgId
-	readonly name: string
-	readonly serviceName: string | null
-	readonly enabled: boolean
-	readonly createdBy: UserId
 }
 
 /**
@@ -288,87 +268,7 @@ export class UptimeAlertSource extends Context.Service<UptimeAlertSource, Uptime
 				return Arr.getSomes([monitor, certificate])
 			})
 
-			// Monitors only lose the race to a rule at creation before this shipped: once none are
-			// missing, the check is skipped for the life of the process.
-			const backfillSettled = yield* Ref.make(false)
-
-			const backfillOne = (monitor: MonitorWithoutRule) =>
-				dbExecute((db) =>
-					db.transaction(
-						Effect.gen(function* () {
-							// The org lock rule writes take; the re-read makes a repeat a no-op.
-							yield* lockOrgAlertRules(db, monitor.orgId)
-							const still = yield* db.run(
-								PG.from(UptimeMonitors)
-									.select("id")
-									.where(($) => [
-										$.orgId.eq(monitor.orgId),
-										$.id.eq(monitor.id),
-										$.alertRuleId.isNull(),
-									])
-									.limit(1),
-							)
-							if (still.length === 0) return false
-							const ruleId = AlertRuleId.make(randomUUID())
-							const now = yield* Clock.currentTimeMillis
-							yield* db.run(
-								PG.insertInto(AlertRules).values({
-									id: ruleId,
-									orgId: monitor.orgId,
-									...uptimeRuleFields({ ...monitor, destinationIds: [] }),
-									lastScheduledAt: null,
-									createdAt: now,
-									updatedAt: now,
-									createdBy: monitor.createdBy,
-									updatedBy: monitor.createdBy,
-								}),
-							)
-							yield* db.run(
-								PG.update(UptimeMonitors)
-									.set({ alertRuleId: ruleId })
-									.where(($) => [$.orgId.eq(monitor.orgId), $.id.eq(monitor.id)]),
-							)
-							return true
-						}),
-					),
-				)
-
-			const backfillRules = Effect.gen(function* () {
-				if (yield* Ref.get(backfillSettled)) return 0
-				// System path across orgs: enabled monitors still missing their rule.
-				const missing = yield* dbExecute((db) =>
-					db.run(
-						PG.from(UptimeMonitors)
-							.select("id", "orgId", "name", "serviceName", "enabled", "createdBy")
-							.where(($) => [$.alertRuleId.isNull(), $.enabled.eq(true)])
-							.limit(MAX_RULE_BACKFILL),
-					),
-				)
-				if (missing.length === 0) {
-					yield* Ref.set(backfillSettled, true)
-					return 0
-				}
-				// One monitor's failure must not stop the rest; it is retried on the next pass.
-				const created = yield* Effect.forEach(missing, (monitor) =>
-					backfillOne(monitor).pipe(
-						Effect.catch((error) =>
-							Effect.logWarning("Uptime rule backfill skipped a monitor").pipe(
-								Effect.annotateLogs({
-									monitorId: monitor.id,
-									orgId: monitor.orgId,
-									error: error.message,
-								}),
-								Effect.as(false),
-							),
-						),
-					),
-				)
-				const count = Arr.filter(created, (made) => made).length
-				yield* Effect.annotateCurrentSpan("maple.uptime.rules_backfilled", count)
-				return count
-			}).pipe(Effect.withSpan("UptimeAlertSource.backfillRules"))
-
-			return { observe, backfillRules } satisfies UptimeAlertSourceApi
+			return { observe } satisfies UptimeAlertSourceApi
 		}),
 	},
 ) {

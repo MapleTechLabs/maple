@@ -3,7 +3,18 @@ import type { SourceMapFileRow } from "@maple/db/tables"
 import { SOURCE_MAP_MAX_BYTES } from "@maple/domain/http"
 import { parseJsStack, type SymbolicatedStack } from "@maple/domain/errors/js-stack"
 import type { OrgId, SourceMapFileId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Deferred, Duration, Effect, Exit, Layer, Option } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Deferred,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+} from "effect"
 import { isLookupUrl } from "./source-map-files"
 import { SourceMapReader } from "./SourceMapReader"
 import { symbolicateStack } from "./symbolicate"
@@ -17,7 +28,7 @@ export const SYMBOLICATION_MAX_MAP_BYTES = SOURCE_MAP_MAX_BYTES
 export const PARSED_MAP_SIZE_FACTOR = 6
 /** Parsed maps kept per isolate: at most this many, and this much estimated heap. */
 const MAP_CACHE_MAX_ENTRIES = 8
-const MAP_CACHE_MAX_ESTIMATED_BYTES = 40 * 1024 * 1024
+const MAP_CACHE_MAX_ESTIMATED_BYTES = Num.multiply(Num.multiply(40, 1024), 1024)
 /** How long a frame URL with no stored map is not looked up again; short, so a late upload shows soon. */
 const NEGATIVE_TTL = Duration.minutes(5)
 const NEGATIVE_MAX_ENTRIES = 10_000
@@ -28,7 +39,7 @@ const TOUCHED_MAX_ENTRIES = 10_000
  * Estimated heap of the parsed maps one request holds at once. The first map always loads (one map
  * at the upload cap is 60 MiB by estimate); later ones load only while the total stays under this.
  */
-export const REQUEST_MAX_ESTIMATED_BYTES = 64 * 1024 * 1024
+export const REQUEST_MAX_ESTIMATED_BYTES = Num.multiply(Num.multiply(64, 1024), 1024)
 /** How long one isolate trusts its answer to "does this org have any maps"; short, so a first upload shows soon. */
 const HAS_MAPS_TTL = Duration.minutes(1)
 const HAS_MAPS_MAX_ENTRIES = 10_000
@@ -119,10 +130,16 @@ export class StackSymbolicator extends Context.Service<StackSymbolicator, StackS
 				)
 				if (Option.isNone(value)) return Option.none<boolean>()
 				hasMapsAt.delete(orgId)
-				hasMapsAt.set(orgId, { value: value.value, until: now + Duration.toMillis(HAS_MAPS_TTL) })
+				hasMapsAt.set(orgId, {
+					value: value.value,
+					until: Num.sum(now, Duration.toMillis(HAS_MAPS_TTL)),
+				})
 				if (hasMapsAt.size > HAS_MAPS_MAX_ENTRIES) {
 					Arr.forEach(
-						Arr.take(Array.from(hasMapsAt.keys()), hasMapsAt.size - HAS_MAPS_MAX_ENTRIES),
+						Arr.take(
+							Array.from(hasMapsAt.keys()),
+							Num.subtract(hasMapsAt.size, HAS_MAPS_MAX_ENTRIES),
+						),
 						(key) => hasMapsAt.delete(key),
 					)
 				}
@@ -157,16 +174,16 @@ export class StackSymbolicator extends Context.Service<StackSymbolicator, StackS
 				const previous = maps.get(id)
 				if (previous !== undefined) {
 					maps.delete(id)
-					cachedBytes -= previous.bytes
+					cachedBytes = Num.subtract(cachedBytes, previous.bytes)
 				}
 				maps.set(id, entry)
-				cachedBytes += entry.bytes
+				cachedBytes = Num.sum(cachedBytes, entry.bytes)
 				Arr.forEach(Array.from(maps.keys()), (key) => {
 					if (cachedBytes <= MAP_CACHE_MAX_ESTIMATED_BYTES && maps.size <= MAP_CACHE_MAX_ENTRIES)
 						return
 					const evicted = maps.get(key)
 					maps.delete(key)
-					cachedBytes -= evicted?.bytes ?? 0
+					cachedBytes = Num.subtract(cachedBytes, evicted?.bytes ?? 0)
 				})
 			}
 
@@ -183,12 +200,12 @@ export class StackSymbolicator extends Context.Service<StackSymbolicator, StackS
 				)
 
 			const markNoMap = (keys: ReadonlyArray<string>, now: number) => {
-				const until = now + Duration.toMillis(NEGATIVE_TTL)
+				const until = Num.sum(now, Duration.toMillis(NEGATIVE_TTL))
 				Arr.forEach(keys, (key) => {
 					noMapUntil.delete(key)
 					noMapUntil.set(key, until)
 				})
-				const excess = noMapUntil.size - NEGATIVE_MAX_ENTRIES
+				const excess = Num.subtract(noMapUntil.size, NEGATIVE_MAX_ENTRIES)
 				if (excess > 0) {
 					Arr.forEach(Arr.take(Array.from(noMapUntil.keys()), excess), (key) =>
 						noMapUntil.delete(key),
@@ -233,7 +250,7 @@ export class StackSymbolicator extends Context.Service<StackSymbolicator, StackS
 					if (Option.isSome(parsed))
 						cachePut(row.id, {
 							map: parsed.value,
-							bytes: row.sizeBytes * PARSED_MAP_SIZE_FACTOR,
+							bytes: Num.multiply(row.sizeBytes, PARSED_MAP_SIZE_FACTOR),
 						})
 					return { map: parsed, cacheHit: false, failed: false }
 				})
@@ -271,7 +288,7 @@ export class StackSymbolicator extends Context.Service<StackSymbolicator, StackS
 				const due = Arr.filter(
 					ids,
 					(id) =>
-						now - (touchedAt.get(id) ?? Number.NEGATIVE_INFINITY) >=
+						Num.subtract(now, touchedAt.get(id) ?? Number.NEGATIVE_INFINITY) >=
 						Duration.toMillis(TOUCH_INTERVAL),
 				)
 				if (due.length === 0) return Effect.void
@@ -283,7 +300,7 @@ export class StackSymbolicator extends Context.Service<StackSymbolicator, StackS
 								touchedAt.set(id, now)
 							})
 							// Oldest first: a forgotten file costs one more conditional update, nothing else.
-							const excess = touchedAt.size - TOUCHED_MAX_ENTRIES
+							const excess = Num.subtract(touchedAt.size, TOUCHED_MAX_ENTRIES)
 							if (excess > 0) {
 								Arr.forEach(Arr.take(Array.from(touchedAt.keys()), excess), (id) =>
 									touchedAt.delete(id),
@@ -400,17 +417,19 @@ export class StackSymbolicator extends Context.Service<StackSymbolicator, StackS
 				}
 				// One at a time: each parse briefly holds the file, its string and the parsed map. Every
 				// loaded map stays live for the request, so past the budget the rest are left unloaded.
-				const estimate = (row: SourceMapFileRow) => row.sizeBytes * PARSED_MAP_SIZE_FACTOR
+				const estimate = (row: SourceMapFileRow) =>
+					Num.multiply(row.sizeBytes, PARSED_MAP_SIZE_FACTOR)
 				// Only rows taken count toward the budget: one left out does not crowd out a later small one.
 				const withinBudget = Arr.reduce(
 					rows,
 					{ taken: Arr.empty<SourceMapFileRow>(), planned: 0 },
 					(plan, row) =>
-						plan.taken.length === 0 || plan.planned + estimate(row) <= REQUEST_MAX_ESTIMATED_BYTES
-							? { taken: [...plan.taken, row], planned: plan.planned + estimate(row) }
+						plan.taken.length === 0 ||
+						Num.sum(plan.planned, estimate(row)) <= REQUEST_MAX_ESTIMATED_BYTES
+							? { taken: [...plan.taken, row], planned: Num.sum(plan.planned, estimate(row)) }
 							: plan,
 				).taken
-				const overBudget = rows.length - withinBudget.length
+				const overBudget = Num.subtract(rows.length, withinBudget.length)
 				if (overBudget > 0) {
 					yield* Effect.logWarning(
 						"Source maps over the per-stack memory budget were not loaded",
@@ -477,7 +496,7 @@ export class StackSymbolicator extends Context.Service<StackSymbolicator, StackS
 					"maple.stack.maps_over_budget": overBudget,
 					"maple.stack.maps_loaded": Arr.filter(loaded, (entry) => !entry.cacheHit).length,
 					"maple.stack.map_cache_hits": Arr.filter(loaded, (entry) => entry.cacheHit).length,
-					"maple.stack.negative_cache_hits": urls.length - pending.length,
+					"maple.stack.negative_cache_hits": Num.subtract(urls.length, pending.length),
 				})
 				return {
 					stack: result,

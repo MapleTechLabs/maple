@@ -6,7 +6,7 @@ import {
 	ProfileSampleTypesRequest,
 	ProfileStacksRequest,
 } from "@maple/domain/http"
-import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { beforeEach, describe, expect, test, vi } from "vitest"
@@ -15,6 +15,7 @@ import {
 	getProfile,
 	getProfileSampleTypes,
 	getProfileStacks,
+	getServiceProfile,
 	type ProfileScopeInput,
 	type ProfileStacksInput,
 } from "./profiles"
@@ -72,13 +73,32 @@ const STACKS = {
 	truncated: false,
 }
 
+const DIMENSIONS = { instances: ["i-1", "i-2"], pods: ["pod-a"], threads: [] }
+
+/** What the dimensions endpoint answers with. */
+interface Dimensions {
+	readonly instances: ReadonlyArray<string>
+	readonly pods: ReadonlyArray<string>
+	readonly threads: ReadonlyArray<string>
+}
+
 /** The API as the reads see it: sample types first, then the stacks of the row they ask for. */
-const answerWith = (types: ReadonlyArray<ReturnType<typeof sampleType>>) =>
-	mocks.fetch.mockImplementation((input) =>
-		Promise.resolve(
-			json(Str.endsWith("/profile-sample-types")(requestUrl(input)) ? { data: types } : STACKS),
-		),
-	)
+const answerWith = (
+	types: ReadonlyArray<ReturnType<typeof sampleType>>,
+	dimensions: Dimensions = DIMENSIONS,
+) =>
+	mocks.fetch.mockImplementation((input) => {
+		const url = requestUrl(input)
+		return Promise.resolve(
+			json(
+				Str.endsWith("/profile-sample-types")(url)
+					? { data: types }
+					: Str.endsWith("/profile-dimensions")(url)
+						? dimensions
+						: STACKS,
+			),
+		)
+	})
 
 const WINDOW = { startTime: "2026-11-15 11:00:00", endTime: "2026-11-15 12:00:00" }
 const SERVICE = { ...WINDOW, serviceName: "checkout-api" }
@@ -90,6 +110,68 @@ const spanIds = (count: number) => Arr.makeBy(count, (index) => Str.padStart(16,
 // A block body: vitest would call a returned mock as the hook's cleanup.
 beforeEach(() => {
 	mocks.fetch.mockReset()
+})
+
+describe("getServiceProfile", () => {
+	const TYPES = [sampleType("alloc_space", "bytes", 9_000_000), sampleType("cpu", "nanoseconds", 4_000)]
+	const paths = async () => Arr.map(await requests(), ({ path }) => path)
+	const bodiesOf = async (suffix: string) =>
+		Arr.filterMap(await requests(), ({ path, body }) =>
+			Str.endsWith(suffix)(path) ? Result.succeed(body) : Result.failVoid,
+		)
+
+	test("opens on cpu and offers every sample type and dimension of the window", async () => {
+		answerWith(TYPES)
+		const profile = Option.getOrThrow(await run(getServiceProfile({ data: SERVICE })))
+		expect([profile.sampleType, profile.sampleUnit]).toEqual(["cpu", "nanoseconds"])
+		expect(profile.sampleTypes).toEqual([
+			{ sampleType: "alloc_space", sampleUnit: "bytes", value: 9_000_000 },
+			{ sampleType: "cpu", sampleUnit: "nanoseconds", value: 4_000 },
+		])
+		expect(profile.dimensions).toEqual(DIMENSIONS)
+		expect(Arr.sort(await paths(), Str.Order)).toEqual([
+			"/internal/query-engine/profile-dimensions",
+			"/internal/query-engine/profile-sample-types",
+			"/internal/query-engine/profile-stacks",
+		])
+	})
+
+	test("offers no dimension value longer than a read takes as a filter", async () => {
+		const longest = Str.repeat(512)("t")
+		answerWith(TYPES, { instances: ["i-1"], pods: [], threads: [longest, `${longest}t`] })
+		const profile = Option.getOrThrow(await run(getServiceProfile({ data: SERVICE })))
+		expect(profile.dimensions).toEqual({ instances: ["i-1"], pods: [], threads: [longest] })
+	})
+
+	test("reads the sample type that was picked, and falls back when the window lacks it", async () => {
+		answerWith(TYPES)
+		const picked = await run(getServiceProfile({ data: SERVICE, pick: { sampleType: "alloc_space" } }))
+		expect(Option.map(picked, (found) => found.sampleUnit)).toEqual(Option.some("bytes"))
+		expect(await bodiesOf("/profile-stacks")).toEqual([
+			{ ...SERVICE, sampleType: "alloc_space", sampleUnit: "bytes" },
+		])
+		mocks.fetch.mockClear()
+		const missing = await run(getServiceProfile({ data: SERVICE, pick: { sampleType: "wall" } }))
+		expect(Option.map(missing, (found) => found.sampleType)).toEqual(Option.some("cpu"))
+	})
+
+	test("filters narrow the stacks only: the picker and the dimensions keep the whole window", async () => {
+		answerWith(TYPES)
+		const filters = { serviceInstanceId: "i-2", attributes: [{ key: "thread.name", value: "worker-1" }] }
+		await run(getServiceProfile({ data: { ...SERVICE, ...filters } }))
+		expect(await bodiesOf("/profile-stacks")).toEqual([
+			{ ...SERVICE, ...filters, sampleType: "cpu", sampleUnit: "nanoseconds" },
+		])
+		expect(await bodiesOf("/profile-dimensions")).toEqual([SERVICE])
+		// The window's types for the picker, then the narrowed ones for the profiled time.
+		expect(await bodiesOf("/profile-sample-types")).toEqual([SERVICE, { ...SERVICE, ...filters }])
+	})
+
+	test("a service that sent no profiles reads none and asks nothing more", async () => {
+		answerWith([])
+		expect(await run(getServiceProfile({ data: SERVICE }))).toEqual(Option.none())
+		expect(await paths()).toEqual(["/internal/query-engine/profile-sample-types"])
+	})
 })
 
 describe("getProfile", () => {

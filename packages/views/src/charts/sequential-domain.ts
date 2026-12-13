@@ -2,6 +2,7 @@
 // legends that label its ramp both derive from it, so a legend never disagrees with its grid.
 
 /** How a value's position along the ramp is computed. */
+import * as Num from "effect/Number"
 export type SequentialScaleType = "linear" | "log"
 
 /**
@@ -19,12 +20,12 @@ export const resolveSequentialDomain = (
 ): [number, number] => {
 	const [min, max] = domain
 	if (scaleType !== "log") return [min, max]
-	if (!(max > 0)) return [LOG_FALLBACK_FLOOR, LOG_FALLBACK_FLOOR * 10]
+	if (!(max > 0)) return [LOG_FALLBACK_FLOOR, Num.multiply(LOG_FALLBACK_FLOOR, 10)]
 	const floor =
 		min > 0
-			? Math.min(min, max)
+			? Num.ReducerMin.combine(min, max)
 			: max > LOG_FALLBACK_FLOOR
 				? LOG_FALLBACK_FLOOR
-				: max / 10 ** LOG_FALLBACK_DECADES
+				: Num.divideUnsafe(max, 10 ** LOG_FALLBACK_DECADES)
 	return [floor, max]
 }

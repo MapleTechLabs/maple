@@ -4,7 +4,7 @@
 import { type AlertRuleId, IsoDateTimeString } from "@maple/domain/http"
 import { Subscription } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
-import { Array as Arr, Clock, Duration, Effect, Option, Stream } from "effect"
+import { Number as Num, DateTime, Array as Arr, Clock, Duration, Effect, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { alertsHref } from "../../../kit/alert-links"
@@ -44,7 +44,7 @@ const resetChecksPanel = (model: RuleModel): Partial<RuleModel> => ({
 	extraChecks: [],
 	cursorOverride: null,
 	isLoadingMoreChecks: false,
-	checksGeneration: model.checksGeneration + 1,
+	checksGeneration: Num.increment(model.checksGeneration),
 })
 
 /** The minute clock, so a silence badge starts and ends on time while the page stays open. */
@@ -64,7 +64,7 @@ export const ruleUpdate: Handlers = {
 		$.evolve({ ...resetChecksPanel($.model), checkStatusFilter: filter }),
 	ClickedSignalSource: ($, { source }) => $.evolve({ signalSource: source }),
 	ClickedRailBucket: ($, { index }) => {
-		const request = $.model.bucketRequest + 1
+		const request = Num.increment($.model.bucketRequest)
 		if (index === null)
 			return $.evolve({
 				bucketRequest: request,
@@ -82,14 +82,14 @@ export const ruleUpdate: Handlers = {
 			FetchBucketChecks.make({
 				request,
 				ruleId: $.props.ruleId,
-				since: IsoDateTimeString.make(new Date(bucket.start).toISOString()),
-				until: IsoDateTimeString.make(new Date(bucket.end).toISOString()),
+				since: IsoDateTimeString.make(DateTime.formatIso(DateTime.makeUnsafe(bucket.start))),
+				until: IsoDateTimeString.make(DateTime.formatIso(DateTime.makeUnsafe(bucket.end))),
 			}),
 		)
 	},
 	ClickedClearBucket: ($) =>
 		$.evolve({
-			bucketRequest: $.model.bucketRequest + 1,
+			bucketRequest: Num.increment($.model.bucketRequest),
 			selectedBucket: null,
 			bucketChecks: [],
 			isBucketLoading: false,
@@ -172,7 +172,7 @@ export const ruleUpdate: Handlers = {
 		),
 	// The window re-reads up to now; every windowed read and the deliveries refetch.
 	ClickedReload: ($) => {
-		const refreshVersion = $.model.refreshVersion + 1
+		const refreshVersion = Num.increment($.model.refreshVersion)
 		return $.evolve({ refreshVersion, isReloading: true })
 			.run(RefreshRule.make({}))
 			.run(CompleteReloadSpin.make({ version: refreshVersion }))
@@ -191,7 +191,9 @@ export const ruleUpdate: Handlers = {
 	PickedTimeRange: ($, { patch }) => $.run(navigateTo($.props.ruleId, { ...$.props.search, ...patch })),
 	RejectedTimeRange: ($, { maxRangeSeconds }) => $.run(toast("error", rejectedRangeTitle(maxRangeSeconds))),
 	ClickedSilence: ($) =>
-		stateOf($).rule === null ? $.model : $.evolve({ silenceOpen: true, silenceOpening: (n) => n + 1 }),
+		stateOf($).rule === null
+			? $.model
+			: $.evolve({ silenceOpen: true, silenceOpening: (n) => Num.increment(n) }),
 	ClosedSilence: ($) => $.evolve({ silenceOpen: false }),
 	// The silences read again (the save invalidates them), and the clock, so the badge shows.
 	CreatedSilence: ($) =>

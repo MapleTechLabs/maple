@@ -7,7 +7,7 @@
  * chart paths go on to `runTimeseriesQuerySet`.
  */
 
-import { Effect, Result, Array as Arr } from "effect"
+import { Number as Num, Effect, Result, Array as Arr } from "effect"
 import type { QueryBuilderQueryDraftPayload } from "@maple/query-model"
 import type { QuerySpec } from "@maple/domain/query-engine"
 import { buildTimeseriesQuerySpec } from "../query-builder/model"
@@ -101,7 +101,7 @@ const executeWithFallback = <E>(
 					]
 					return window.kind === "primary"
 						? Effect.fail(error)
-						: tryWindow(index + 1, failed, lastPoints)
+						: tryWindow(Num.increment(index), failed, lastPoints)
 				}
 
 				const result = outcome.success
@@ -128,7 +128,7 @@ const executeWithFallback = <E>(
 				]
 				return hasSeries
 					? Effect.succeed({ points, attempts: next, fallbackUsed: index > 0 })
-					: tryWindow(index + 1, next, points)
+					: tryWindow(Num.increment(index), next, points)
 			}),
 		)
 	}
@@ -276,7 +276,7 @@ export const runQuerySetWindow = Effect.fnUntraced(function* <E>(
 					data: [...execution.points],
 				} satisfies QueryRunResult
 			}),
-		{ concurrency: Math.max(input.queries.length, 1) },
+		{ concurrency: Num.ReducerMax.combine(input.queries.length, 1) },
 	)
 
 	// Formulas divide by their operands, so evaluating them against a set where

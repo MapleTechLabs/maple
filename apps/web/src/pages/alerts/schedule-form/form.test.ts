@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { DateTime, Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { checkoutSchedule, ONCALL_NOW } from "../model/shared/oncall-test-fixtures"
 import {
@@ -78,7 +78,9 @@ describe("schedule form draft", () => {
 		const moved = withZone(form, "America/New_York")
 		expect(moved.layers[0]?.startsAt).toBe(shown)
 		expect(Option.map(payloadOf(moved), (payload) => payload.layers[0].starts_at)).toEqual(
-			Option.map(localInputMs(shown, "America/New_York"), (ms) => new Date(ms).toISOString()),
+			Option.map(localInputMs(shown, "America/New_York"), (ms) =>
+				DateTime.formatIso(DateTime.makeUnsafe(ms)),
+			),
 		)
 	})
 

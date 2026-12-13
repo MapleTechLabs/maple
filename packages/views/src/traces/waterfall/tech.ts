@@ -32,7 +32,7 @@ const titleCase = (system: string): string =>
 	Arr.join(
 		Arr.map(
 			Arr.filter(Str.split(/[._\s-]+/)(system), (word) => word !== ""),
-			(word) => Str.toUpperCase(Str.takeLeft(1)(word)) + Str.slice(1)(word),
+			(word) => `${Str.toUpperCase(Str.takeLeft(1)(word))}${Str.slice(1)(word)}`,
 		),
 		" ",
 	)

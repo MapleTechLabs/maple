@@ -89,7 +89,7 @@ const TOKENS = {
 	},
 	"logs:timeseries": {
 		metrics: ["count"],
-		groupBys: ["service", "severity", "none"],
+		groupBys: ["service", "severity", "attribute", "resource_attribute", "none"],
 	},
 	"logs:breakdown": {
 		metrics: ["count"],

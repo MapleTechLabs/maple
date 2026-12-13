@@ -1,7 +1,7 @@
 import { UptimeMonitorId } from "@maple/domain"
 import { AlertDestinationId, AlertRuleId } from "@maple/domain/http"
 import { V2UptimeMonitor } from "@maple/domain/http/v2"
-import { Schema } from "effect"
+import { DateTime, Number as Num, Schema } from "effect"
 import { DESTINATION_ID, NOW, ruleId } from "../alert-test-rows"
 import type { UptimeMonitor } from "./derive"
 
@@ -15,7 +15,7 @@ export const MONITOR_RULE = Schema.decodeSync(AlertRuleId)(ruleId(7))
 
 export const DESTINATION = Schema.decodeSync(AlertDestinationId)(DESTINATION_ID)
 
-const iso = (msBefore: number) => new Date(NOW - msBefore).toISOString()
+const iso = (msBefore: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, msBefore)))
 
 const SECOND = 1000
 
@@ -24,9 +24,9 @@ type Recent = UptimeMonitor["state"]["recent"]
 /** `count` checks 30 s apart, oldest first, failing where `isFailed(index)`. */
 export const recentChecks = (count: number, isFailed: (index: number) => boolean = () => false): Recent =>
 	Array.from({ length: count }, (_, index) => ({
-		at: iso((count - index) * 30 * SECOND),
+		at: iso(Num.multiply(Num.multiply(Num.subtract(count, index), 30), SECOND)),
 		ok: !isFailed(index),
-		duration_ms: isFailed(index) ? 1512 : 100 + index,
+		duration_ms: isFailed(index) ? 1512 : Num.sum(100, index),
 	}))
 
 const BASE: UptimeMonitor = {
@@ -52,9 +52,9 @@ const BASE: UptimeMonitor = {
 	state: {
 		status: "up",
 		consecutive_failures: 0,
-		status_changed_at: iso(3600 * SECOND),
+		status_changed_at: iso(Num.multiply(3600, SECOND)),
 		last_check: {
-			at: iso(30 * SECOND),
+			at: iso(Num.multiply(30, SECOND)),
 			ok: true,
 			status_code: 200,
 			duration_ms: 98,
@@ -64,8 +64,8 @@ const BASE: UptimeMonitor = {
 		recent: recentChecks(40),
 		last_ping_at: null,
 	},
-	created_at: iso(7 * 24 * 3600 * SECOND),
-	updated_at: iso(3600 * SECOND),
+	created_at: iso(Num.multiply(Num.multiply(Num.multiply(7, 24), 3600), SECOND)),
+	updated_at: iso(Num.multiply(3600, SECOND)),
 }
 
 export const httpMonitor = (fields: Partial<UptimeMonitor> = {}): UptimeMonitor => ({ ...BASE, ...fields })
@@ -78,9 +78,9 @@ export const downMonitor = (fields: Partial<UptimeMonitor> = {}): UptimeMonitor 
 		state: {
 			status: "down",
 			consecutive_failures: 4,
-			status_changed_at: iso(6 * 60 * SECOND),
+			status_changed_at: iso(Num.multiply(Num.multiply(6, 60), SECOND)),
 			last_check: {
-				at: iso(30 * SECOND),
+				at: iso(Num.multiply(30, SECOND)),
 				ok: false,
 				status_code: 503,
 				duration_ms: 1512,
@@ -109,5 +109,5 @@ export const heartbeatMonitor = (): UptimeMonitor =>
 		service_name: null,
 		config: { type: "heartbeat", schedule: { type: "interval", seconds: 86400 }, grace_seconds: 1800 },
 		heartbeat_url: "https://ingest.maple.dev/uptime/hb/abc123",
-		state: { ...BASE.state, last_ping_at: iso(3 * 3600 * SECOND) },
+		state: { ...BASE.state, last_ping_at: iso(Num.multiply(Num.multiply(3, 3600), SECOND)) },
 	})

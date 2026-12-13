@@ -5,7 +5,7 @@
 // the connection uses, so the status row and the Go live checks always agree.
 import type { V2PlanetScaleIntegration } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 /** Where branch metrics come from. Legacy wire values ("oauth", "missing") mean the API poller. */
 export type MetricsAuth = "api" | "service_token"
@@ -16,7 +16,7 @@ export const metricsAuthOf = (status: Pick<V2PlanetScaleIntegration, "metrics_au
 	status.metrics_auth === "service_token" ? "service_token" : "api"
 
 /** The poller runs every 5 minutes and reads up to 2 behind, so 20 minutes of silence is a fault. */
-const API_POLL_STALL_MS = 20 * 60 * 1000
+const API_POLL_STALL_MS = Num.multiply(Num.multiply(20, 60), 1000)
 
 /**
  * Outcome-level health of branch-metrics collection. One machine, shared by the
@@ -49,9 +49,9 @@ export function metricsHealthState(status: MetricsStatus, nowMs: number): Metric
 	// Scrapes: three intervals of silence, since one missed scrape is jitter.
 	const stallMs =
 		target !== null && metricsAuthOf(status) === "service_token"
-			? 3 * target.scrape_interval_seconds * 1000
+			? Num.multiply(Num.multiply(3, target.scrape_interval_seconds), 1000)
 			: API_POLL_STALL_MS
-	return nowMs - Date.parse(lastAt) > stallMs ? "stalled" : "healthy"
+	return Num.subtract(nowMs, Date.parse(lastAt)) > stallMs ? "stalled" : "healthy"
 }
 
 /** Collection broke after working: an error, or silence well past the cadence. */

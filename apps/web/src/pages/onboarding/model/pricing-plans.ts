@@ -3,7 +3,7 @@ import { isAdvertisedPricingFeature } from "@maple/domain/billing"
 import { formatCurrency } from "@maple/domain/format"
 import { formatCount, formatQuoteUnits, quoteUnits } from "../../../kit/billing/usage"
 import type { IconName } from "@maple/views/kit/icon.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 
 // The data side of `PricingCards`: which plans show, their prices, metered rows and buttons.
@@ -83,7 +83,7 @@ const formatDetail = (item: CatalogPlanItem): string | undefined => {
 	const unit = COUNT_UNITS.get(item.featureId)
 	const quote = quoteUnits(item.featureId, billingUnits)
 	if (amount != null && unit !== undefined && quote !== billingUnits && billingUnits > 0) {
-		const perQuote = (amount / billingUnits) * quote
+		const perQuote = Num.multiply(Num.divideUnsafe(amount, billingUnits), quote)
 		return padCents(`then $${Number(perQuote.toPrecision(6))} per ${formatQuoteUnits(quote)} ${unit}`)
 	}
 	return item.display?.secondaryText ? normalizeDetailText(item.display.secondaryText) : undefined

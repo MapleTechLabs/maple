@@ -28,7 +28,7 @@ import {
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import {
 	aggregate,
 	type CaseResult,
@@ -269,7 +269,7 @@ const spentUsd = (results: string) =>
 					.map((name) => join(results, entry.name, name, "events.jsonl")),
 		),
 		0,
-		(acc, path) => acc + usageOf(readJsonLines(path)).costUsd,
+		(acc, path) => Num.sum(acc, usageOf(readJsonLines(path)).costUsd),
 	)
 
 /**
@@ -308,9 +308,10 @@ const runCase = (
 	const out = join(args.results, key)
 	const runDir = join(out, "run")
 	// A run left by a crash keeps its spend on the books but never mixes with the new one.
-	if (existsSync(runDir)) renameSync(runDir, join(out, `run.aborted-${Date.now()}`))
+	if (existsSync(runDir))
+		renameSync(runDir, join(out, `run.aborted-${DateTime.nowUnsafe().epochMilliseconds}`))
 	mkdirSync(runDir, { recursive: true })
-	const started = Date.now()
+	const started = DateTime.nowUnsafe().epochMilliseconds
 	const runnerArgs = [
 		"scripts/security-audit-local.ts",
 		repoDir,
@@ -342,7 +343,7 @@ const runCase = (
 			const m = metricsOf({ status: "running", events, findings: [], wallClockSeconds: 0 })
 			const spent = spentUsd(args.results)
 			console.log(
-				`  ${key}: ${m.invocations} invocations, $${m.costUsd.toFixed(2)}, ${Math.round((Date.now() - started) / 60_000)}m; directory spend $${spent.toFixed(2)}`,
+				`  ${key}: ${m.invocations} invocations, $${m.costUsd.toFixed(2)}, ${Num.round(Num.divideUnsafe(Num.subtract(DateTime.nowUnsafe().epochMilliseconds, started), 60_000), 0)}m; directory spend $${spent.toFixed(2)}`,
 			)
 			if (spent > args.capUsd && !stopped.has("cap")) {
 				stopped.add("cap")
@@ -363,7 +364,10 @@ const runCase = (
 					status: stopped.has("cap") ? "stopped_at_cap" : readStatus(runDir),
 					events: readJsonLines(join(runDir, "events.jsonl")),
 					findings,
-					wallClockSeconds: (Date.now() - started) / 1000,
+					wallClockSeconds: Num.divideUnsafe(
+						Num.subtract(DateTime.nowUnsafe().epochMilliseconds, started),
+						1000,
+					),
 				}),
 				locationMatches: locationMatches(findings, c.bugs),
 				models: { discovery: args.discoveryModel ?? null, validation: args.validationModel ?? null },
@@ -386,12 +390,12 @@ const writeSummary = (args: Args) => {
 	const total = aggregate(runs, () => "all")
 	writeFileSync(
 		join(args.results, "results.json"),
-		`${encodePrettyJson({ generatedAt: new Date().toISOString(), byLanguage, byCorpus, total, runs })}\n`,
+		`${encodePrettyJson({ generatedAt: DateTime.formatIso(DateTime.nowUnsafe()), byLanguage, byCorpus, total, runs })}\n`,
 	)
 	const summary = Arr.join(
 		[
 			"# Security audit eval",
-			`Generated ${new Date().toISOString()} from ${results.length} runs; grades from ${args.grades}.`,
+			`Generated ${DateTime.formatIso(DateTime.nowUnsafe())} from ${results.length} runs; grades from ${args.grades}.`,
 			"## By language",
 			renderTable(byLanguage),
 			"## By corpus",

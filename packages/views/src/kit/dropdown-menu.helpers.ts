@@ -1,4 +1,4 @@
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import type { PopupPosition } from "./anchor"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
@@ -39,8 +39,8 @@ export const backdropStyle = (maybePosition: Option.Option<PopupPosition>): Reco
 			const [left, top, right, bottom] = [
 				anchor.x,
 				anchor.y,
-				anchor.x + anchor.width,
-				anchor.y + anchor.height,
+				Num.sum(anchor.x, anchor.width),
+				Num.sum(anchor.y, anchor.height),
 			]
 			return {
 				...base,

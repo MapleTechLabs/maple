@@ -4,7 +4,7 @@
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { DateTime, Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import type { FleetRead } from "../model/gcp/data"
 import { Navigate } from "../../../app-requests"
@@ -181,7 +181,7 @@ describe("google cloud list", () => {
 					// Read access just confirmed, nothing read yet and an error: waiting, then failing past the grace.
 					const waiting = gcpStatus([
 						{
-							setup_reported_at: new Date(NOW - 60_000).toISOString(),
+							setup_reported_at: DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 							last_metrics_received_at: null,
 							last_metrics_error: "permission denied",
 						},

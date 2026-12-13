@@ -11,7 +11,7 @@
  * would do exactly the same for a connector for any other platform.
  */
 import type { ChatConnectorId, ConnectorRequest, SocketStep } from "@maple/chat-platform"
-import { Duration, Effect, Schema, Record as Rec } from "effect"
+import { Number as Num, Duration, Effect, Schema, Record as Rec } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { InboundHandler } from "../inbound.ts"
 
@@ -138,4 +138,7 @@ export const RECONNECT_MAX_MS = 60_000
  * at a fixed interval.
  */
 export const reconnectDelayMs = (attempt: number): number =>
-	Math.min(RECONNECT_BASE_MS * 2 ** Math.max(attempt, 0), RECONNECT_MAX_MS)
+	Num.ReducerMin.combine(
+		Num.multiply(RECONNECT_BASE_MS, 2 ** Num.ReducerMax.combine(attempt, 0)),
+		RECONNECT_MAX_MS,
+	)

@@ -11,7 +11,7 @@ import type {
 	SelectorRequest,
 	SeriesData,
 } from "@maple/promql"
-import { Array as Arr, Order, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Order, Record as Rec } from "effect"
 import { compile } from "@maple-dev/effect-orm/clickhouse"
 import type { OrgId } from "@maple/primitives"
 import {
@@ -85,7 +85,7 @@ const compileSelector = (
 			widthMs: request.widthMs,
 			needsValues: request.needsValues,
 			accumulateDeltas: request.accumulateDeltas === true,
-			limit: options.maxSeries + 1,
+			limit: Num.increment(options.maxSeries),
 			conditions: ($) => Arr.map(labelMatchers, (m) => matcherCondition($, m)),
 			boundConditions: (le) =>
 				Arr.map(
@@ -278,11 +278,11 @@ const compilePushdown = (
 	byLabels: ReadonlyArray<string>,
 	options: SelectorPlanOptions,
 ) => {
-	const originMs = request.startMs - request.offsetMs
-	const lastEnd = originMs + (request.steps - 1) * request.stepMs
+	const originMs = Num.subtract(request.startMs, request.offsetMs)
+	const lastEnd = Num.sum(originMs, Num.multiply(Num.decrement(request.steps), request.stepMs))
 	const params = {
 		orgId: options.orgId,
-		startMs: originMs - request.rangeMs,
+		startMs: Num.subtract(originMs, request.rangeMs),
 		endMs: lastEnd,
 		originMs,
 		timeOriginMs: originMs,
@@ -295,9 +295,9 @@ const compilePushdown = (
 		func: request.func,
 		rangeMs: request.rangeMs,
 		steps: request.steps,
-		stepBuckets: request.steps === 1 ? 1 : request.stepMs / request.widthMs,
-		rangeBuckets: request.rangeMs / request.widthMs,
-		limit: options.maxSeries + 1,
+		stepBuckets: request.steps === 1 ? 1 : Num.divideUnsafe(request.stepMs, request.widthMs),
+		rangeBuckets: Num.divideUnsafe(request.rangeMs, request.widthMs),
+		limit: Num.increment(options.maxSeries),
 		conditions: ($) => Arr.map(labelMatchers, (m) => matcherCondition($, m)),
 		boundConditions: (le) =>
 			Arr.map(
@@ -343,8 +343,8 @@ export const buildPushdownQuery = (
 	if (Arr.some(labelMatchers, (m) => m.name === "le")) return undefined
 	// Grouping reads `le` from the bucket bound; an `le` attribute on other data is not supported.
 	if (request.aggregation?.by.includes("le") === true && target.component !== "bucket") return undefined
-	if (request.widthMs <= 0 || request.rangeMs % request.widthMs !== 0) return undefined
-	if (request.steps > 1 && request.stepMs % request.widthMs !== 0) return undefined
+	if (request.widthMs <= 0 || Num.remainder(request.rangeMs, request.widthMs) !== 0) return undefined
+	if (request.steps > 1 && Num.remainder(request.stepMs, request.widthMs) !== 0) return undefined
 	const byLabels = Arr.filter(request.aggregation?.by ?? [], (name) => name !== "le" && name !== "__name__")
 	return {
 		promName: target.promName,
@@ -493,7 +493,10 @@ export const buildSeriesLabelsQueries = (
 			]
 		}
 		const keys = Arr.sort(Arr.dedupe(Arr.map(targets, targetKey)), Order.String)
-		const batches = Arr.take(Arr.chunksOf(keys, Math.max(1, options.maxNameFilter)), options.maxNameReads)
+		const batches = Arr.take(
+			Arr.chunksOf(keys, Num.ReducerMax.combine(1, options.maxNameFilter)),
+			options.maxNameReads,
+		)
 		return Arr.map(batches, (batch) => {
 			const inBatch = new Set(batch)
 			const batchTargets = Arr.filter(targets, (t) => inBatch.has(targetKey(t)))

@@ -1,5 +1,5 @@
 /** One infrastructure entity in depth: what the web app's host/pod/node/workload/container pages show. */
-import { Array as Arr, Effect, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Effect, Record as Rec } from "effect"
 import { CH } from "@maple/query-engine"
 import { formatPercent } from "./format"
 import { formatBytes } from "./infra-render"
@@ -219,13 +219,13 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 					{ concurrency: 6 },
 				)
 				if (summary === undefined) return NOT_FOUND
-				const restarted = Arr.reduce(restarts, 0, (sum, row) => sum + row.restarts)
+				const restarted = Arr.reduce(restarts, 0, (sum, row) => Num.sum(sum, row.restarts))
 				const workingSetAvg = seriesStats({ label: "", unit: "bytes" }, ungrouped(workingSet))[0]?.avg
 				const memoryLimitBytes =
 					summary.memoryLimitBytes > 0
 						? summary.memoryLimitBytes
 						: workingSetAvg !== undefined && summary.memoryLimitPct > 0
-							? workingSetAvg / summary.memoryLimitPct
+							? Num.divideUnsafe(workingSetAvg, summary.memoryLimitPct)
 							: undefined
 				const terminatedReasons = Arr.dedupe(
 					Arr.filter(
@@ -252,7 +252,7 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						cpuCores: summary.cpuUsage,
 						cpu: summary.cpuLimitPct,
 						memory: summary.memoryLimitPct,
-						saturation: Math.max(summary.cpuLimitPct, summary.memoryLimitPct),
+						saturation: Num.ReducerMax.combine(summary.cpuLimitPct, summary.memoryLimitPct),
 						...(summary.cpuLimitPct === 0 && summary.memoryLimitPct === 0
 							? { unbounded: true }
 							: undefined),
@@ -278,7 +278,7 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 								? ""
 								: summary.memoryLimitBytes > 0
 									? formatBytes(memoryLimitBytes)
-									: `about ${Math.round(memoryLimitBytes / 2 ** 20)} MiB (working set ÷ % of limit)`,
+									: `about ${Num.round(Num.divideUnsafe(memoryLimitBytes, 2 ** 20), 0)} MiB (working set ÷ % of limit)`,
 						],
 						[
 							"memory request",
@@ -352,7 +352,7 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 					],
 					{ concurrency: 2 },
 				)
-				const podCores = Arr.reduce(pods.rows, 0, (sum, pod) => sum + (pod.cpuCores ?? 0))
+				const podCores = Arr.reduce(pods.rows, 0, (sum, pod) => Num.sum(sum, pod.cpuCores ?? 0))
 				const allPods = pods.summary === undefined || pods.rows.length >= pods.summary.total
 				const others = Arr.filter(peers.rows, (peer) => peer.name !== summary.nodeName)
 				const hasCapacity = summary.cpuAllocatable > 0 || summary.memoryAllocatable > 0
@@ -505,7 +505,7 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						[
 							"PIDs (avg)",
 							counters !== undefined && counters.pidsAvg !== null && counters.pidsAvg > 0
-								? String(Math.round(counters.pidsAvg))
+								? String(Num.round(counters.pidsAvg, 0))
 								: "",
 						],
 					]),
@@ -545,7 +545,7 @@ const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 				).pipe(Effect.map((rows) => Arr.map(rows, (row) => ({ kind, row })))),
 			{ concurrency: 3 },
 		)
-		const match = matches.flat().sort((a, b) => b.row.podCount - a.row.podCount)[0]
+		const match = matches.flat().sort((a, b) => Num.subtract(b.row.podCount, a.row.podCount))[0]
 		if (match === undefined) return NOT_FOUND
 		const { kind, row } = match
 		const workload = {
@@ -589,7 +589,7 @@ const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 			([pod, rows]) =>
 				seriesStats({ label: "memory % of limit", unit: "fraction" }, ungrouped(rows), pod),
 		)
-			.sort((a, b) => b.max - a.max)
+			.sort((a, b) => Num.subtract(b.max, a.max))
 			.slice(0, PER_POD_SERIES)
 		return {
 			found: true,
@@ -602,7 +602,7 @@ const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 				cpuCores: row.avgCpuUsage,
 				cpu: row.avgCpuLimitPct,
 				memory: row.avgMemoryLimitPct,
-				saturation: Math.max(row.avgCpuLimitPct, row.avgMemoryLimitPct),
+				saturation: Num.ReducerMax.combine(row.avgCpuLimitPct, row.avgMemoryLimitPct),
 				...(row.avgCpuLimitPct === 0 && row.avgMemoryLimitPct === 0
 					? { unbounded: true }
 					: undefined),

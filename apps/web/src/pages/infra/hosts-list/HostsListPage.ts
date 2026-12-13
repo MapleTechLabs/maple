@@ -27,7 +27,7 @@ import { toggledValue } from "@maple/views/kit/filters/facet-lists"
 import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	deriveHostFacets,
@@ -326,7 +326,7 @@ export const HostsListPageNoDeps = HostsListDef.make({
 			$.evolve({ sort: nextSort($.model.sort, key, { stringKeys: ["hostName"] }) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshInfra.make({}))
 				.run(CompleteHostsReloadSpin.make({ version: refreshVersion }))

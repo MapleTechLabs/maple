@@ -1,5 +1,14 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Arbitrary, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Arbitrary,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+	Option,
+} from "effect"
 import {
 	catchAllServices,
 	criticalUpgrades,
@@ -78,7 +87,7 @@ const toRow = (seed: RowSeed): Row => {
 		sdkName: seed.sdkVersion === "" ? "" : "effect",
 		sdkVersion: seed.sdkVersion,
 		spans: seed.spans,
-		lastSeen: new Date(WINDOW_START + seed.hour * HOUR_MS).toISOString(),
+		lastSeen: DateTime.formatIso(DateTime.makeUnsafe(WINDOW_START + seed.hour * HOUR_MS)),
 	}
 }
 
@@ -132,7 +141,7 @@ const newestHourOf = (rows: ReadonlyArray<Row>) =>
 	Arr.reduce(rows, new Map<string, number>(), (newest, row) =>
 		newest.set(
 			deploymentKey(row),
-			Math.max(newest.get(deploymentKey(row)) ?? 0, Date.parse(row.lastSeen)),
+			Num.ReducerMax.combine(newest.get(deploymentKey(row)) ?? 0, Date.parse(row.lastSeen)),
 		),
 	)
 
@@ -151,9 +160,9 @@ describe("runtime verdicts", () => {
 			const older: Row = {
 				...toRow(seed),
 				sdkVersion: "0.0.0-older",
-				lastSeen: new Date(
-					newestHourOf(runtimes.runtimes).get(deploymentKey(base))! - HOUR_MS,
-				).toISOString(),
+				lastSeen: DateTime.formatIso(
+					DateTime.makeUnsafe(newestHourOf(runtimes.runtimes).get(deploymentKey(base))! - HOUR_MS),
+				),
 			}
 			const withHistory = { ...runtimes, runtimes: [...runtimes.runtimes, older] }
 			expect(verdict(withHistory)).toEqual(verdict(runtimes))
@@ -167,7 +176,7 @@ describe("runtime verdicts", () => {
 			const shuffled = Arr.map(
 				Arr.map(runtimes.runtimes, (row, index) => ({
 					row,
-					key: keys[index % Math.max(keys.length, 1)] ?? index,
+					key: keys[index % Num.ReducerMax.combine(keys.length, 1)] ?? index,
 				})).sort((a, b) => a.key - b.key),
 				({ row }) => row,
 			)

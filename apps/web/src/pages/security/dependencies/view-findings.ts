@@ -24,7 +24,7 @@ import {
 import { DependenciesMessage as Message } from "./messages"
 import type { ViewState as Model } from "./model"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AdvisorySeverityBadge } from "../Parts"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -120,7 +120,7 @@ export const productionScanStates = (
 
 /** Spans a finding's running services served over the last day. */
 export const productionSpans = (finding: DependencyFindingView): number =>
-	Arr.reduce(finding.production, 0, (sum, service) => sum + service.spanCount)
+	Arr.reduce(finding.production, 0, (sum, service) => Num.sum(sum, service.spanCount))
 
 /**
  * What to say when no running service carries a package: a running commit not scanned yet may,
@@ -149,7 +149,7 @@ const productionCell = (
 ) => {
 	const [busiest] = finding.production
 	if (busiest === undefined) return muted(h, notRunningLabel(production, scans.get(finding.repositoryId)))
-	const others = new Set(Arr.map(finding.production, (service) => service.serviceName)).size - 1
+	const others = Num.decrement(new Set(Arr.map(finding.production, (service) => service.serviceName)).size)
 	return VStack(h, { shrink: true, as: "span", className: "max-w-48" }).children(
 		Typography(h, { size: "sm", truncate: true })
 			.attr("title", busiest.serviceName)
@@ -234,7 +234,7 @@ const findingRow = (
 						: null,
 					MiddleTruncate(h, {
 						text: finding.lockfilePath,
-						tail: Math.min(24, finding.lockfilePath.length),
+						tail: Num.ReducerMin.combine(24, finding.lockfilePath.length),
 						mono: true,
 						className: typographyClass({ size: "xs", tone: "muted" }),
 					}),
@@ -286,7 +286,7 @@ const findingsTable = (
 	)
 
 const packagesChecked = (repositories: ReadonlyArray<DependencyScanRepository>): number =>
-	Arr.reduce(repositories, 0, (sum, repository) => sum + (repository.latestScan?.packageCount ?? 0))
+	Arr.reduce(repositories, 0, (sum, repository) => Num.sum(sum, repository.latestScan?.packageCount ?? 0))
 
 /** A repository is only clean when its latest scan completed whole and read every lockfile it found. */
 export const readEverything = (repository: DependencyScanRepository): boolean =>
@@ -321,7 +321,7 @@ export const findingsSection = (
 	const repositoryId = repositoryFilterOf(model)
 	const rows = filteredFindings(findings, status, repositoryId)
 	const footer = ListFooter(h, {
-		shown: Math.min(rows.length, model.shownRows),
+		shown: Num.ReducerMin.combine(rows.length, model.shownRows),
 		total: rows.length,
 		noun: "findings",
 		hasMore: rows.length > model.shownRows,

@@ -135,6 +135,19 @@ describe("overview reads", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("starts scoped reads alongside facets when the link already supplies both defaults", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* entered({ environment: "staging", timePreset: "6h" })
+					assert.isTrue(isReading(s, "facets"))
+					for (const name of ["snapshot", "series", "logs"]) {
+						assert.deepInclude(argsOf(s, name), { environments: ["staging"] })
+					}
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("facets with production read health, series and logs for it, and store the hint", () =>
 		expect(
 			story(

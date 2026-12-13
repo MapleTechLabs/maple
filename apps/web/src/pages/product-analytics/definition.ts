@@ -15,7 +15,7 @@ import {
 	type ProductEventsFunnelWidgetParams,
 	type ProductEventsPathsWidgetParams,
 } from "@maple/query-model"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { compileFunnelStep } from "../dashboards/widget/funnel-filters"
 import {
 	completedSteps,
@@ -100,7 +100,9 @@ export const funnelBreakdownParamsOf = (search: Search): ProductEventsFunnelWidg
 }
 
 const clamp = (value: number | undefined, fallback: number, max: number): number =>
-	value === undefined || !Number.isFinite(value) ? fallback : Math.min(max, Math.max(1, Math.round(value)))
+	value === undefined || !Number.isFinite(value)
+		? fallback
+		: Num.ReducerMin.combine(max, Num.ReducerMax.combine(1, Num.round(value, 0)))
 
 export type PathsDefinition = Readonly<{
 	anchor: PathsAnchor

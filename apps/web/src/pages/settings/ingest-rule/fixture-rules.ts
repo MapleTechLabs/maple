@@ -5,7 +5,7 @@ import {
 	type V2IngestRulePreviewParams,
 	V2IngestRuleStats,
 } from "@maple/domain/http/v2"
-import { Array as Arr, Record as Rec, Schema } from "effect"
+import { Number as Num, DateTime, Array as Arr, Record as Rec, Schema } from "effect"
 import type { LogSample, PreviewSignal, Samples } from "./preview"
 
 const END_MS = Date.UTC(2026, 10, 23, 12)
@@ -76,14 +76,34 @@ export const DROP_LEGACY = rule(
 
 /** A day shape: quiet nights, a busy afternoon, deterministic per rule. */
 const dayLoad = (hour: number, seed: number) =>
-	0.35 + 0.65 * Math.max(0, Math.sin((((hour % 24) - 6) / 24) * Math.PI * 2)) + ((hour * seed) % 7) / 40
+	Num.sum(
+		Num.sum(
+			0.35,
+			Num.multiply(
+				0.65,
+				Num.ReducerMax.combine(
+					0,
+					Math.sin(
+						Num.multiply(
+							Num.multiply(
+								Num.divideUnsafe(Num.subtract(Num.remainder(hour, 24), 6), 24),
+								Math.PI,
+							),
+							2,
+						),
+					),
+				),
+			),
+		),
+		Num.divideUnsafe(Num.remainder(Num.multiply(hour, seed), 7), 40),
+	)
 
 type Cell = { matched: number; dropped: number; dropped_bytes: number; redacted_values: number }
 const scale = (cell: Cell, by: number): Cell => ({
-	matched: Math.round(cell.matched * by),
-	dropped: Math.round(cell.dropped * by),
-	dropped_bytes: Math.round(cell.dropped_bytes * by),
-	redacted_values: Math.round(cell.redacted_values * by),
+	matched: Num.round(Num.multiply(cell.matched, by), 0),
+	dropped: Num.round(Num.multiply(cell.dropped, by), 0),
+	dropped_bytes: Num.round(Num.multiply(cell.dropped_bytes, by), 0),
+	redacted_values: Num.round(Num.multiply(cell.redacted_values, by), 0),
 })
 
 /** Per hour at the peak, per signal. */
@@ -115,10 +135,10 @@ const PEAKS: ReadonlyArray<{ id: string; seed: number; signals: Record<string, C
 
 export const statsFor = (hours: number): V2IngestRuleStats => {
 	// The window end is exclusive, so the last bucket is the hour before it.
-	const lastHour = Math.floor(END_MS / HOUR) - 1
+	const lastHour = Num.decrement(Math.floor(Num.divideUnsafe(END_MS, HOUR)))
 	const hourly = Arr.flatMap(PEAKS, (peak) =>
 		Arr.makeBy(hours, (index) => {
-			const hour = lastHour - hours + 1 + index
+			const hour = Num.sum(Num.increment(Num.subtract(lastHour, hours)), index)
 			const by = dayLoad(hour, peak.seed)
 			const cells = Arr.map(Rec.values(peak.signals), (cell) => scale(cell, by))
 			return { id: peak.id, hour, cell: sum(cells) }
@@ -130,9 +150,9 @@ export const statsFor = (hours: number): V2IngestRuleStats => {
 			...scale(
 				cell,
 				Arr.reduce(
-					Arr.makeBy(hours, (index) => dayLoad(lastHour - index, peak.seed)),
+					Arr.makeBy(hours, (index) => dayLoad(Num.subtract(lastHour, index), peak.seed)),
 					0,
-					(a, b) => a + b,
+					(a, b) => Num.sum(a, b),
 				),
 			),
 		}))
@@ -140,13 +160,13 @@ export const statsFor = (hours: number): V2IngestRuleStats => {
 	})
 	return Schema.decodeUnknownSync(V2IngestRuleStats)({
 		object: "ingest_rule_stats",
-		start_time: new Date(END_MS - hours * HOUR).toISOString(),
-		end_time: new Date(END_MS).toISOString(),
+		start_time: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(END_MS, Num.multiply(hours, HOUR)))),
+		end_time: DateTime.formatIso(DateTime.makeUnsafe(END_MS)),
 		rules,
 		signals: [],
 		hourly: Arr.map(hourly, ({ id, hour, cell }) => ({
 			id,
-			bucket: new Date(hour * HOUR).toISOString(),
+			bucket: DateTime.formatIso(DateTime.makeUnsafe(Num.multiply(hour, HOUR))),
 			...cell,
 		})),
 	})
@@ -154,10 +174,10 @@ export const statsFor = (hours: number): V2IngestRuleStats => {
 
 const sum = (cells: ReadonlyArray<Cell>): Cell =>
 	Arr.reduce(cells, { matched: 0, dropped: 0, dropped_bytes: 0, redacted_values: 0 }, (a, b) => ({
-		matched: a.matched + b.matched,
-		dropped: a.dropped + b.dropped,
-		dropped_bytes: a.dropped_bytes + b.dropped_bytes,
-		redacted_values: a.redacted_values + b.redacted_values,
+		matched: Num.sum(a.matched, b.matched),
+		dropped: Num.sum(a.dropped, b.dropped),
+		dropped_bytes: Num.sum(a.dropped_bytes, b.dropped_bytes),
+		redacted_values: Num.sum(a.redacted_values, b.redacted_values),
 	}))
 
 const log = (serviceName: string, severityText: string, severityNumber: number, body: string): LogSample => ({
@@ -183,11 +203,11 @@ export const LOG_SAMPLES = [
 export const ESTIMATE = (keepPercent: number) => {
 	const stored = 8_412_000
 	const matched = 1_236_000
-	const dropped = Math.round(matched * (1 - keepPercent / 100))
+	const dropped = Num.round(Num.multiply(matched, Num.subtract(1, Num.divideUnsafe(keepPercent, 100))), 0)
 	return Schema.decodeSync(V2IngestRulePreview)({
 		object: "ingest_rule_preview",
-		start_time: new Date(END_MS - 24 * HOUR).toISOString(),
-		end_time: new Date(END_MS).toISOString(),
+		start_time: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(END_MS, Num.multiply(24, HOUR)))),
+		end_time: DateTime.formatIso(DateTime.makeUnsafe(END_MS)),
 		signals: [
 			{
 				signal: "logs",
@@ -195,7 +215,7 @@ export const ESTIMATE = (keepPercent: number) => {
 				stored,
 				matched,
 				estimated_dropped: dropped,
-				estimated_dropped_bytes: dropped * 290,
+				estimated_dropped_bytes: Num.multiply(dropped, 290),
 				services: [
 					{ service_name: "checkout", stored: 4_100_000, matched: 802_000 },
 					{ service_name: "payments", stored: 2_300_000, matched: 301_000 },

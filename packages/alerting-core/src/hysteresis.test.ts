@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { foldObservation, type HysteresisConfig, type HysteresisRow } from "./hysteresis"
 
@@ -151,7 +151,7 @@ const frozenAdvanceCounters = (
 			return previous
 		case "breached":
 			return {
-				consecutiveBreaches: Math.min(
+				consecutiveBreaches: Num.ReducerMin.combine(
 					previous.consecutiveBreaches + 1,
 					thresholds.consecutiveBreachesRequired,
 				),
@@ -160,7 +160,7 @@ const frozenAdvanceCounters = (
 		case "healthy":
 			return {
 				consecutiveBreaches: 0,
-				consecutiveHealthy: Math.min(
+				consecutiveHealthy: Num.ReducerMin.combine(
 					previous.consecutiveHealthy + 1,
 					thresholds.consecutiveHealthyRequired,
 				),
@@ -298,6 +298,7 @@ describe("host-neutral alert lifecycle parity", () => {
 			Effect.runSync(planEffect(...args))
 		for (const seed of [1, 17, 222, 363]) {
 			const config: HysteresisConfig = { breachesToOpen: 3, healthyToResolve: 2, cooldownMs: 0 }
+			let history: ReadonlyArray<number> = []
 			let row: HysteresisRow = {
 				consecutiveBreaches: 0,
 				consecutiveHealthy: 0,
@@ -335,6 +336,7 @@ describe("host-neutral alert lifecycle parity", () => {
 									],
 					},
 					state: {
+						history,
 						consecutiveBreaches: row.consecutiveBreaches,
 						consecutiveHealthy: row.consecutiveHealthy,
 					},
@@ -348,8 +350,7 @@ describe("host-neutral alert lifecycle parity", () => {
 						: null,
 					nowMs,
 				})
-				// The state is rebuilt from counters alone each tick, so this also
-				// proves a pre-history row replays exactly.
+				history = actual.state.history
 				expect(actual.state).toMatchObject({
 					consecutiveBreaches: expected.consecutiveBreaches,
 					consecutiveHealthy: expected.consecutiveHealthy,

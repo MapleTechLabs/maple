@@ -27,7 +27,7 @@ import {
 	PRODUCT_EVENTS_FUNNEL_ENDPOINT,
 	PRODUCT_EVENTS_PATHS_ENDPOINT,
 } from "@maple/widgets/dashboard"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { StepDraft } from "../../../kit/funnel-steps"
 import type { FunnelDraft, PathsDraft } from "./editor-state"
 
@@ -103,7 +103,7 @@ export const pathsInitialState = (widget: Widget): PathsDraft => {
 	const source = stored ?? routeParams
 	if (source === undefined) return defaultPathsDraft()
 	const keyBy = source.keyBy ?? "person"
-	const windowSeconds = source.windowSeconds ?? 24 * 3600
+	const windowSeconds = source.windowSeconds ?? Num.multiply(24, 3600)
 	const include = source.include ?? "all"
 	const exclude = source.exclude ?? []
 	return {
@@ -118,7 +118,7 @@ export const pathsInitialState = (widget: Widget): PathsDraft => {
 		filterClause: formatProductEventsFilterClause(stored?.filters ?? routeParams),
 		addOns: {
 			keyBy: keyBy !== "person",
-			window: windowSeconds !== 24 * 3600,
+			window: windowSeconds !== Num.multiply(24, 3600),
 			include: include !== "all",
 			exclude: exclude.length > 0,
 		},
@@ -181,7 +181,7 @@ export const funnelValidationError = (funnel: FunnelDraft): string | null => {
 	if (steps.length === 0) return "Add at least one step"
 	const incomplete = Arr.findFirstIndex(steps, (step) => completedSteps([step]).length === 0)
 	if (Option.isSome(incomplete))
-		return `Step ${incomplete.value + 1} needs an event name, page path or session value`
+		return `Step ${Num.increment(incomplete.value)} needs an event name, page path or session value`
 	if (Arr.some(steps, (step, index) => index > 0 && step.kind === "session"))
 		return "A session step is only valid as step 1"
 	const compiled = compileFunnelSteps(steps)

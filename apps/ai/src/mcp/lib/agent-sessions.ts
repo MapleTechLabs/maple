@@ -3,7 +3,7 @@
 // more than one tool prints. These are the `maple_ai.*` agent traces, not the
 // browser session replays `search_sessions` serves.
 
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { type AiSessionSpan, type AiSessionTooLargeError } from "@maple/domain/http"
 import { classifyAiSpan, padSessionWindow } from "@maple/agent-sessions"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
@@ -85,7 +85,7 @@ export function loadSummary(load: {
 	if (load.truncated !== "too_large") {
 		return { spans: load.spans.length, truncated: load.truncated === false ? "none" : "cap" }
 	}
-	const last = load.spans[load.spans.length - 1]
+	const last = load.spans[Num.decrement(load.spans.length)]
 	const resumeMs = last === undefined ? Number.NaN : parseWarehouseDateTime(last.timestamp)
 	return {
 		spans: load.spans.length,
@@ -133,10 +133,10 @@ export function clipPayload(text: string, chars: number): string {
 
 /** Offset from a session's first span. */
 export function offsetLabel(ms: number): string {
-	if (ms < 1000) return `+${Math.round(ms)}ms`
-	if (ms < 60_000) return `+${(ms / 1000).toFixed(1)}s`
-	const seconds = Math.round(ms / 1000)
-	return `+${Math.floor(seconds / 60)}m${seconds % 60}s`
+	if (ms < 1000) return `+${Num.round(ms, 0)}ms`
+	if (ms < 60_000) return `+${Num.divideUnsafe(ms, 1000).toFixed(1)}s`
+	const seconds = Num.round(Num.divideUnsafe(ms, 1000), 0)
+	return `+${Math.floor(Num.divideUnsafe(seconds, 60))}m${Num.remainder(seconds, 60)}s`
 }
 
 /** How a span reads: the four categories the session model classifies into. */

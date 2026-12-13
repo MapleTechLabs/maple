@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 
 // Log bodies and attribute values can be megabytes, and views rerun on every message. These keep
 // what a view parses and builds bounded, whatever the size of the value it shows.
@@ -48,7 +48,7 @@ export const capForDisplay = (
 ): { readonly shown: string; readonly omitted: number } =>
 	text.length <= limit
 		? { shown: text, omitted: 0 }
-		: { shown: Str.slice(0, limit)(text), omitted: text.length - limit }
+		: { shown: Str.slice(0, limit)(text), omitted: Num.subtract(text.length, limit) }
 
 /** At most `limit` characters of `text`, opening just before the first `query` match so it stays visible. */
 export const textWindow = (text: string, query: string | undefined, limit: number): string => {
@@ -59,9 +59,9 @@ export const textWindow = (text: string, query: string | undefined, limit: numbe
 			? 0
 			: Option.match(Str.indexOf(needle)(Str.toLowerCase(text)), {
 					onNone: () => 0,
-					onSome: (hit) => Math.max(0, hit - MATCH_LEAD_CHARS),
+					onSome: (hit) => Num.ReducerMax.combine(0, Num.subtract(hit, MATCH_LEAD_CHARS)),
 				})
-	return `${at > 0 ? "…" : ""}${Str.slice(at, at + limit)(text)}${at + limit < text.length ? "…" : ""}`
+	return `${at > 0 ? "…" : ""}${Str.slice(at, Num.sum(at, limit))(text)}${Num.sum(at, limit) < text.length ? "…" : ""}`
 }
 
 /** The first `count` lines of `text`. */

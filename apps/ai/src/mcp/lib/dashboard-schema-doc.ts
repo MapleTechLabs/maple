@@ -12,7 +12,7 @@ import { QUERY_BUILDER_METRIC_TYPES, QUERY_BUILDER_SIGNAL_SOURCES } from "@maple
 import { TRACES_NUMERIC_AGGREGATIONS } from "@maple/query-engine/query-builder"
 import { makeQueryDraft } from "@maple/backend/dashboard-templates/helpers"
 import { stringifyJsonPretty } from "./json"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * The agent-facing description of what a dashboard widget can be.
@@ -146,7 +146,7 @@ const exampleFunnelDefinition = () => ({
 		{ kind: "event" as const, eventName: "plan_started", attributeEquals: { plan: "pro" } },
 	],
 	keyBy: "person" as const,
-	windowSeconds: 7 * 24 * 3600,
+	windowSeconds: Num.multiply(Num.multiply(7, 24), 3600),
 })
 
 /**
@@ -436,8 +436,16 @@ const queriesSection = (): string => {
 				Arr.map(TRACES_NUMERIC_AGGREGATIONS, (fn) => `\`${fn}\``),
 				", ",
 			)}.`,
-			"This is the **only** place a bare `p50`/`p95`/`p99` is valid; latency percentiles are",
-			"spelled `p95_duration`. Metrics never accept percentiles.",
+			"On traces this is the **only** place a bare `p50`/`p95`/`p99` is valid; latency percentiles are",
+			"spelled `p95_duration`. On metrics a bare percentile is the quantile of the metric itself",
+			"(estimated from the merged buckets of a histogram).",
+			"",
+			"`apdex` (traces) scores spans against a fixed 500 ms satisfied threshold: a draft has no",
+			"threshold field. For another threshold use an alert rule with `signal_type: apdex`, or",
+			"`query_data` with `apdex_threshold_ms`.",
+			"",
+			"`seriesLimit` (any source, a string holding a positive integer) keeps only the N largest",
+			"series of a grouped timeseries, so a high-cardinality group-by does not fetch its long tail.",
 			"",
 			"### Group-by tokens",
 			"",
@@ -450,6 +458,13 @@ const queriesSection = (): string => {
 			"",
 			"Anything outside the literal list must use a supported prefix; unrecognised tokens are",
 			"dropped, which makes the write tools reject the widget rather than save a mis-scoped chart.",
+			"",
+			"`attr.<key>` is an attribute of the row itself (span attribute, log attribute, datapoint",
+			"label, `track()` prop) and `resource.<key>` one of its resource (`k8s.pod.name`,",
+			"`deployment.environment`). Keys per query: `traces` any number of `attr.` plus one",
+			"`resource.`; `logs` one `attr.` plus one `resource.`; `metrics` five in total. A key over the",
+			"limit is dropped with a warning. On `traces` and `logs`, rows that lack every grouped key",
+			"share one group: `all` on a timeseries, an empty name on a breakdown.",
 			"",
 			"### `whereClause` is a custom grammar, not SQL",
 			"",

@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { AlertFlowGraph, type AlertDestinationId, type AlertRuleId } from "@maple/domain/http"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -26,7 +26,8 @@ const NOW = DEFAULT_CLOCK_EPOCH_MS + 10 * 86_400_000
 /** When the outage starts: a day before now. */
 const T0 = NOW - 86_400_000
 
-const warehouseTime = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+const warehouseTime = (ms: number) =>
+	Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 /** One check per minute from `startMin`: B breached, H healthy. */
 const checks = (ruleId: string, startMin: number, statuses: string) =>

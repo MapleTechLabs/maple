@@ -16,7 +16,7 @@ import {
 } from "@maple/domain/http/v2"
 import { redactUrlCredentials } from "@maple/domain/url-redaction"
 import type { V2ScrapeTarget, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
-import { Effect, Array as Arr } from "effect"
+import { DateTime, Number as Num, Effect, Array as Arr } from "effect"
 import { auditDiff, redactAuditUrl } from "@/routes/v2/audit-changes"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
@@ -277,11 +277,15 @@ export const HttpV2ScrapeTargetsLive = HttpApiBuilder.group(MapleApiV2, "scrapeT
 								Effect.map((rows): ReadonlyArray<V2ScrapeTargetCheck> =>
 									Arr.map(rows, (row) => ({
 										object: "scrape_target.check" as const,
-										timestamp: timestamp(new Date(row.checkedAt).toISOString()),
+										timestamp: timestamp(
+											DateTime.formatIso(DateTime.makeUnsafe(row.checkedAt)),
+										),
 										success: row.error === null,
 										sub_target_key: row.subTargetKey === "" ? null : row.subTargetKey,
 										duration_seconds:
-											row.durationMs === null ? null : row.durationMs / 1000,
+											row.durationMs === null
+												? null
+												: Num.divideUnsafe(row.durationMs, 1000),
 										samples_scraped: row.samplesScraped,
 										samples_post_metric_relabeling: row.samplesPostRelabel,
 										message: row.error,

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's update: reads are queries, the URL owns the viewer controls, writes are Commands. */
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { ReconnectOrgCollections } from "../../../app-requests"
 import {
 	boardOf,
@@ -54,9 +54,9 @@ const hide = ($: $, widgetId: string) => {
 
 /** A new clock and the Reload spinner; a Reload also unsnaps the window, a tick keeps it snapped. */
 const reload = ($: $, clockRead: "AutoRefresh" | "Reload") => {
-	const refreshVersion = $.model.refreshVersion + 1
+	const refreshVersion = Num.increment($.model.refreshVersion)
 	// A tick reads only windows that moved; an explicit Reload reads every tile again.
-	const reloadGeneration = $.model.reloadGeneration + (clockRead === "Reload" ? 1 : 0)
+	const reloadGeneration = Num.sum($.model.reloadGeneration, clockRead === "Reload" ? 1 : 0)
 	return $.evolve({ refreshVersion, reloadGeneration, clockRead, isReloading: true }).run(
 		ReadViewClock.make({}),
 		CompleteViewReloadSpin.make({ version: refreshVersion }),
@@ -71,7 +71,7 @@ export const update: Impl["update"] = {
 		const board = boardOf($.model, $.queries)
 		return board._tag === "Ready" && board.isSnapshot
 			? $.run(ReconnectOrgCollections.make({}))
-			: $.evolve({ syncAttempt: $.model.syncAttempt + 1, isSnapshotRequested: false }).run(
+			: $.evolve({ syncAttempt: Num.increment($.model.syncAttempt), isSnapshotRequested: false }).run(
 					ReconnectOrgCollections.make({}),
 				)
 	},

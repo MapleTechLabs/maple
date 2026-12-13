@@ -15,7 +15,7 @@ import {
 	type WorkflowStep,
 } from "@maple/domain/http"
 import { CI_SERVICE_NAME } from "@maple/domain/tinybird"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 export const SCOPE_NAME = "@maple/ci-traces"
 
@@ -201,7 +201,7 @@ export const resourceOf = (repoFullName: string, url: string, sourceId?: string)
 		"vcs.owner.name": Option.getOrUndefined(Option.map(slash, (at) => Str.slice(0, at)(repoFullName))),
 		"vcs.repository.name": Option.match(slash, {
 			onNone: () => repoFullName,
-			onSome: (at) => Str.slice(at + 1)(repoFullName),
+			onSome: (at) => Str.slice(Num.increment(at))(repoFullName),
 		}),
 		"vcs.repository.url.full": repositoryUrlOf(url),
 		[SOURCE_ID_ATTRIBUTE]: sourceId,
@@ -271,7 +271,7 @@ export const workflowJobToOtlp = (
 		...refAttrs(job.headBranch, job.headSha),
 		"maple.cicd.run_attempt": job.runAttempt,
 	}
-	const queueMs = job.startedAtMs - job.queuedAtMs
+	const queueMs = Num.subtract(job.startedAtMs, job.queuedAtMs)
 	// The job span covers its wait for a runner, so a waterfall shows where the time went.
 	const queue: OtlpSpan[] =
 		// A job skipped or cancelled before a runner picked it up never waited: it never ran.

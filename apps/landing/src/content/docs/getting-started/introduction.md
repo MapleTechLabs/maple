@@ -20,6 +20,7 @@ Maple is an observability platform built on OpenTelemetry. Your applications sen
 - [Traces](/docs/explore/traces): search spans and open a trace to see every span in it.
 - [Logs](/docs/explore/logs): search logs and jump from a log line to the trace that produced it.
 - [Metrics](/docs/explore/metrics): browse and chart the metrics your services export.
+- [Profiles](/docs/explore/profiles): continuous profiling flame graphs and top functions per service and per span.
 - [Services](/docs/explore/services): throughput, error rate, and latency per service.
 - [Service map](/docs/explore/service-map): the calls between your services and databases, built from trace data.
 

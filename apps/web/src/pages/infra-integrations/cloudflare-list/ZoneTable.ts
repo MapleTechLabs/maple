@@ -18,12 +18,9 @@ import { SegmentedBar } from "@maple/views/kit/Meter"
 import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { ZoneRow } from "../model/cloudflare/data"
-import {
-	CLIENT_ERROR_NOTABLE,
-	MIN_RATED_REQUESTS,
-} from "../model/cloudflare/list-model"
+import { CLIENT_ERROR_NOTABLE, MIN_RATED_REQUESTS } from "../model/cloudflare/list-model"
 import type { ZoneSortKey } from "./def"
 import { type Sort, sortRowsByField } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
@@ -264,7 +261,7 @@ const ZoneRowView = <M>(h: Html.H<M>, zone: ZoneRow, options: RowOptions<M>) => 
 					Typography(h, { size: "3xs", tone: "muted", numeric: true }).children(
 						zone.cacheHitRate === null
 							? "nothing cacheable"
-							: `of ${formatPercentColumn(zone.requests > 0 ? zone.cacheableRequests / zone.requests : 0)} cacheable`,
+							: `of ${formatPercentColumn(zone.requests > 0 ? Num.divideUnsafe(zone.cacheableRequests, zone.requests) : 0)} cacheable`,
 					),
 				),
 			options.showLatency

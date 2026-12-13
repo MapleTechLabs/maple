@@ -3,7 +3,7 @@
  * from one sample. Keys only merge hashes, never split one; why and how it was measured is
  * in `docs/error-issue-lifecycle.md` ("The grouping key").
  */
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 
 import type { StackFrame, SymbolicatedStack } from "../errors/js-stack"
 import {
@@ -107,7 +107,7 @@ const trimFramePath = (frame: string): string => {
 	const match = framePathRe.exec(frame)
 	if (match === null) return frame
 	const [whole, lead = "", tail = ""] = match
-	return `${Str.slice(0, match.index)(frame)}${lead}${tail}${Str.slice(match.index + whole.length)(frame)}`
+	return `${Str.slice(0, match.index)(frame)}${lead}${tail}${Str.slice(Num.sum(match.index, whole.length))(frame)}`
 }
 
 /** The function a frame names, unless it is plumbing or minified away. */

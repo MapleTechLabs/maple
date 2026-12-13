@@ -8,7 +8,7 @@ import type {
 	V2StatusPagePublishResult,
 } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Option, Schema, String as Str } from "effect"
+import { Number as Num, Option, Schema, String as Str } from "effect"
 import {
 	type BrandingField,
 	hasSettingsIssues,
@@ -62,7 +62,12 @@ export const togglePoweredBy = (c: Ctx): Out =>
 	withSettings(c, (form) => ({ ...form, showPoweredBy: !form.showPoweredBy }))
 
 export const discardSettings = (c: Ctx): Out =>
-	out({ ...c.model, settingsEdits: null, settingsFailure: null, brandingRead: c.model.brandingRead + 1 })
+	out({
+		...c.model,
+		settingsEdits: null,
+		settingsFailure: null,
+		brandingRead: Num.increment(c.model.brandingRead),
+	})
 
 // BRANDING
 
@@ -75,7 +80,7 @@ export const takeBrandingImage = (c: Ctx, field: BrandingField, files: ReadonlyA
 	const file = files[0]
 	if (file === undefined || !canManage(c)) return out(settled)
 	const issue = imageUploadIssue({ type: file.type, size: file.size })
-	const read = c.model.brandingRead + 1
+	const read = Num.increment(c.model.brandingRead)
 	return issue === null
 		? out({ ...settled, brandingRead: read }, ReadBrandingImage.make({ field, read, file }))
 		: out(settled, toast("error", "Couldn't use that image", issue))
@@ -90,7 +95,7 @@ export const editBrandingImage = (c: Ctx, field: BrandingField): Out => {
 		brandingDialogField: field,
 		brandingLink: Str.startsWith("https://")(current) ? current : "",
 		brandingDrag: null,
-		brandingRead: c.model.brandingRead + 1,
+		brandingRead: Num.increment(c.model.brandingRead),
 		isBrandingOpen: true,
 	})
 }
@@ -110,14 +115,18 @@ export const readBrandingImage = (c: Ctx, field: BrandingField, read: number, da
 			: applyBrandingImage(c, field, dataUrl)
 
 export const removeBrandingImage = (c: Ctx, field: BrandingField): Out =>
-	changeSetting({ ...c, model: { ...c.model, brandingRead: c.model.brandingRead + 1 } }, field, "")
+	changeSetting(
+		{ ...c, model: { ...c.model, brandingRead: Num.increment(c.model.brandingRead) } },
+		field,
+		"",
+	)
 
 export const submitBrandingLink = (c: Ctx): Out => {
 	const link = Str.trim(c.model.brandingLink)
 	return link === "" || httpsIssue(link) !== null
 		? out(c.model)
 		: applyBrandingImage(
-				{ ...c, model: { ...c.model, brandingRead: c.model.brandingRead + 1 } },
+				{ ...c, model: { ...c.model, brandingRead: Num.increment(c.model.brandingRead) } },
 				c.model.brandingDialogField,
 				link,
 			)

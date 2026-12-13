@@ -13,7 +13,7 @@ import { Option, Schema } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { fromString as urlFromString } from "@/route/url"
 import { rendersShell } from "../shell/chrome"
-import { getAiCardGate } from "../kit/billing/plan-gating"
+import { getAiCardGate, getProfilesAccess } from "../kit/billing/plan-gating"
 import type { Inputs as OnboardingInputs } from "../pages/onboarding/model/inputs"
 import { customerOf, type Gate, planGate, wrongRegionOf } from "../pages/onboarding/model/plan-gate"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
@@ -132,7 +132,10 @@ export const planGateOf = (model: RootModel): Option.Option<Gate> =>
 export const isWrongRegion = (model: RootModel): boolean =>
 	Option.exists(planGateOf(model), (gate) => gate.wrongRegion !== null)
 
-const flagOf = (model: RootModel, flag: "securityPosture" | "securityAudit" | "llmEvals" | "alertFlows") =>
+const flagOf = (
+	model: RootModel,
+	flag: "securityPosture" | "securityAudit" | "llmEvals" | "alertFlows" | "deployments",
+) =>
 	!isClerkAuthEnabled ||
 	isLabMode() ||
 	Option.exists(clerkOrganizationOf(model), (organization) => organization.flags[flag])
@@ -160,8 +163,18 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	hasSecurityPosture: flagOf(model, "securityPosture"),
 	hasSecurityAudit: flagOf(model, "securityAudit"),
 	hasAlertFlows: flagOf(model, "alertFlows"),
+	canReadDeployments:
+		!isLabMode() &&
+		flagOf(model, "deployments") &&
+		(!isClerkAuthEnabled ||
+			Option.exists(
+				Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (s) => s.maybeGrants),
+				(grants) => Policy.can(grants, "deployments:read") && !Policy.isScoped(grants),
+			)),
 	aiCardGate:
 		isClerkAuthEnabled && !isLabMode() ? (getAiCardGate(customerOf(model.customer)) ?? null) : null,
+	profilesAccess:
+		isClerkAuthEnabled && !isLabMode() ? getProfilesAccess(customerOf(model.customer)) : "unknown",
 	requiresSession: isClerkAuthEnabled,
 })
 
@@ -177,6 +190,7 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 		hasSecurityAudit: false,
 		hasAlertFlows: false,
 		aiCardGate: null,
+		profilesAccess: "unknown" as const,
 		requiresSession: isClerkAuthEnabled,
 	})
 	if (model.session._tag === "Resolving") return Option.none()

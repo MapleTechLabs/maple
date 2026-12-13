@@ -13,7 +13,7 @@ import {
 	getErrorsSummary,
 } from "@maple/web-data/warehouse/errors"
 import { Query } from "effect/ui"
-import { Array as Arr, Clock, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { MapleApiV2Client } from "../platform/api-clients"
 import { ErrorsSummary, IssuePage, SparkSeries, VolumeRow } from "../pages/errors/hub-data"
@@ -183,7 +183,7 @@ export class GetErrorsVolume extends Query.Service<GetErrorsVolume>()("maple/Get
 					data: {
 						...dataOf(filters),
 						fingerprintHashes: [...fingerprintHashes],
-						limit: Math.max(1, fingerprintHashes.length),
+						limit: Num.ReducerMax.combine(1, fingerprintHashes.length),
 					},
 				}),
 				(response) => response.data,

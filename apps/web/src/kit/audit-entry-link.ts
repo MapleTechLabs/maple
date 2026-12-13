@@ -1,4 +1,4 @@
-import { DateTime } from "effect"
+import { Number as Num, DateTime } from "effect"
 import { AppRoute, hrefOf } from "../route/index"
 
 /**
@@ -16,7 +16,7 @@ export const auditEntryHref = (
 			search: {
 				tab: "audit-log",
 				kind: "all",
-				since: DateTime.formatIso(DateTime.makeUnsafe(occurredAtMs - 60_000)),
+				since: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(occurredAtMs, 60_000))),
 				until,
 				entry,
 			},

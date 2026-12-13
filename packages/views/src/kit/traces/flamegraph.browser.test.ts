@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
-import { Array as Arr, Effect, Fiber, Layer, Option, Schema } from "effect"
+import { DateTime, Array as Arr, Effect, Fiber, Layer, Option, Schema } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { FIXTURE_START, spanIdOf, spanNode, traceOf } from "../../fixtures/trace-fixture"
 import { Flamegraph } from "./Flamegraph"
@@ -9,7 +9,12 @@ import { Flamegraph } from "./Flamegraph"
 // The flamegraph in Chromium under a page that owns the selection: a click rings the bar through
 // `SelectedSpan`, Shift+click zooms with the crumb and minimap, Reset leaves, a hover shows the span.
 
-const at = (offsetMs: number) => new Date(new Date(FIXTURE_START).getTime() + offsetMs).toISOString()
+const at = (offsetMs: number) =>
+	DateTime.formatIso(
+		DateTime.makeUnsafe(
+			(Option.getOrUndefined(DateTime.make(FIXTURE_START))?.epochMilliseconds ?? Number.NaN) + offsetMs,
+		),
+	)
 const trace = traceOf(
 	[
 		spanNode(

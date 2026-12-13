@@ -2,6 +2,7 @@ import { isDatasourceDefinition } from "@maple-dev/effect-orm/tinybird"
 import { replaceWith } from "@maple/strings"
 import { Array as Arr, Record as Rec } from "effect"
 import * as Datasources from "../tinybird/datasources"
+import { quoteClickHouseIdentifier } from "./bookkeeping"
 
 /** Every Maple-managed table; `qualifyStatementForDatabase` qualifies bare `FROM`/`JOIN` references to them. */
 const MANAGED_TABLES: ReadonlyArray<string> = Arr.flatMap(Rec.values(Datasources), (value: unknown) =>
@@ -22,7 +23,8 @@ const MANAGED_TABLES: ReadonlyArray<string> = Arr.flatMap(Rec.values(Datasources
  */
 export const qualifyStatementForDatabase = (stmt: string, database: string): string => {
 	if (database.length === 0) return stmt
-	const ident = (name: string) => `\`${database}\`.\`${name}\``
+	const ident = (name: string) =>
+		`${quoteClickHouseIdentifier(database)}.${quoteClickHouseIdentifier(name)}`
 
 	let result = replaceWith(
 		stmt,

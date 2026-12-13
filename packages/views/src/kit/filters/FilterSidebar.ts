@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { isSameFailure, type LoadFailure } from "../../data/load-failure"
 import { Button } from "../Button"
 import { Separator } from "../Display"
@@ -109,21 +109,26 @@ export const FilterSidebarLoading = <M>(h: Html.H<M>, sectionCount = 3) =>
 			h.div.class("flex h-8 items-center py-2").children(Skeleton(h, { className: "h-2.5 w-12" })),
 			RailRule(h),
 			h.div.class("space-y-1").children(
-				Arr.map(Arr.range(0, sectionCount - 1), (section) =>
+				Arr.map(Arr.range(0, Num.decrement(sectionCount)), (section) =>
 					h.div.class("pb-2").children(
 						h.div.class("flex h-7 items-center").children(
 							Skeleton(h, {
-								className: cn("h-2", LABEL_WIDTHS[section % LABEL_WIDTHS.length]),
+								className: cn(
+									"h-2",
+									LABEL_WIDTHS[Num.remainder(section, LABEL_WIDTHS.length)],
+								),
 							}),
 						),
 						h.div.class("space-y-1.5").children(
-							Arr.map(Arr.range(0, (section === 0 ? 2 : 4) - 1), (row) =>
+							Arr.map(Arr.range(0, Num.decrement(section === 0 ? 2 : 4)), (row) =>
 								h.div.class("flex h-4 items-center gap-2").children(
 									Skeleton(h, { className: "size-3.5 shrink-0 rounded-sm" }),
 									Skeleton(h, {
 										className: cn(
 											"h-2.5",
-											OPTION_WIDTHS[(section + row) % OPTION_WIDTHS.length],
+											OPTION_WIDTHS[
+												Num.remainder(Num.sum(section, row), OPTION_WIDTHS.length)
+											],
 										),
 									}),
 									Skeleton(h, { className: "ml-auto h-2.5 w-5 shrink-0" }),

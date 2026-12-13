@@ -17,7 +17,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { deployLabel, deployTitle } from "../model/vercel/deploy-signals"
 import type { VercelProjectRow } from "../model/vercel/list-model"
 import {
@@ -26,12 +26,7 @@ import {
 	productionDeployOf,
 	SLOW_P95_MS,
 } from "../model/vercel/overview-model"
-import {
-	type Clock,
-	errorTone,
-	percentText,
-	projectHref,
-} from "../model/vercel/view-parts"
+import { type Clock, errorTone, percentText, projectHref } from "../model/vercel/view-parts"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { ColumnHead, DataTable, NUMERIC_CELL, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
@@ -106,7 +101,10 @@ const StatusMix = <M>(h: H<M>, row: VercelProjectRow) => {
 		return Typography(h, { size: "2xs", tone: "muted", mono: true, className: MIX }).children(
 			"no requests",
 		)
-	const other = Math.max(0, row.requests - row.requests4xx - row.requests5xx)
+	const other = Num.ReducerMax.combine(
+		0,
+		Num.subtract(Num.subtract(row.requests, row.requests4xx), row.requests5xx),
+	)
 	const tone = errorTone(row.errorPercent)
 	return HStack(h, { gap: "2.5", className: MIX }).children(
 		SegmentedBar(h, {
@@ -121,10 +119,10 @@ const StatusMix = <M>(h: H<M>, row: VercelProjectRow) => {
 		}),
 		tone === "neutral"
 			? Typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true }).children(
-					`${formatPercentColumn(row.requests4xx / row.requests)} 4xx`,
+					`${formatPercentColumn(Num.divideUnsafe(row.requests4xx, row.requests))} 4xx`,
 				)
 			: Typography(h, { size: "2xs", tone: "error", numeric: true, truncate: true }).children(
-					`${formatPercentColumn(row.requests5xx / row.requests)} 5xx`,
+					`${formatPercentColumn(Num.divideUnsafe(row.requests5xx, row.requests))} 5xx`,
 				),
 	)
 }

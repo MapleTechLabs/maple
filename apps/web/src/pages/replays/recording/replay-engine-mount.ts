@@ -1,5 +1,5 @@
 import type { ReplayEngine, ReplayEngineFactory } from "../engine/replay-engine"
-import { Effect, Option, Queue, Schema, Stream, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Queue, Schema, Stream, Array as Arr, String as Str } from "effect"
 import { deriveMeta, InactiveInterval } from "./replay-meta"
 import type { ReplayFormat } from "./replay-window"
 import { nonZeroOr } from "@maple/ui/lib/number"
@@ -99,8 +99,8 @@ const startEngine = <A>(
 	const meta = deriveMeta(args.events)
 	const shift = args.shiftMs
 	/** Recording time ⇄ engine time. */
-	const toEngine = (ms: number) => Math.max(0, ms - shift)
-	const now = () => engine.getCurrentTimeMs() + shift
+	const toEngine = (ms: number) => Num.ReducerMax.combine(0, Num.subtract(ms, shift))
+	const now = () => Num.sum(engine.getCurrentTimeMs(), shift)
 	const state = {
 		isPlaying: false,
 		raf: 0,
@@ -154,7 +154,7 @@ const startEngine = <A>(
 	}
 
 	const tick = () => {
-		const total = readNumber(mount, TOTAL_ATTRIBUTE, engine.totalTimeMs + shift)
+		const total = readNumber(mount, TOTAL_ATTRIBUTE, Num.sum(engine.totalTimeMs, shift))
 		const current = now()
 		const gap = Option.getOrUndefined(
 			Arr.findFirst(state.idle, (interval) => current >= interval.start && current < interval.end),
@@ -166,7 +166,7 @@ const startEngine = <A>(
 			emit(handlers.ticked(gap.end))
 		} else if (gap === undefined) {
 			state.lastJumpedEnd = -1
-			emit(handlers.ticked(Math.min(Math.max(0, current), total)))
+			emit(handlers.ticked(Num.ReducerMin.combine(Num.ReducerMax.combine(0, current), total)))
 		}
 		state.raf = requestAnimationFrame(tick)
 	}
@@ -183,7 +183,7 @@ const startEngine = <A>(
 		state.lastControl = value
 		const [, action, offset] = Str.split("|")(value)
 		const offsetMs = offset === undefined || offset === "" ? undefined : Number(offset)
-		const total = readNumber(mount, TOTAL_ATTRIBUTE, engine.totalTimeMs + shift)
+		const total = readNumber(mount, TOTAL_ATTRIBUTE, Num.sum(engine.totalTimeMs, shift))
 		if (action === "pause") {
 			engine.pause(offsetMs === undefined ? undefined : toEngine(offsetMs))
 			setPlaying(false)
@@ -221,7 +221,7 @@ const startEngine = <A>(
 	const onEvents = (event: Event) => {
 		if (!(event instanceof CustomEvent) || !Arr.isArray(event.detail)) return
 		event.preventDefault()
-		state.fed += 1
+		state.fed = Num.increment(state.fed)
 		Arr.forEach(event.detail, (item: unknown) => engine.addEvent(item))
 		if (!state.isStarved) return
 		// rrweb commits added events on a microtask; resume after they land.

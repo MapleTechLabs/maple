@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { Clock, Context, Effect, Layer, Metric } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Metric } from "effect"
 import { UptimeCheckReport, type UptimeProbeTarget } from "@maple/domain/uptime"
 import { uptimeChecksTotal } from "./Metrics"
 import { UptimeDnsProbe } from "./UptimeDnsProbe"
@@ -19,8 +19,9 @@ export interface UptimeProberApi {
 	/**
 	 * Run one check, buffer its span for the org's traces, and return the report for the API.
 	 * Never fails: a down target is an `ok: false` report, and span export is fire and forget.
+	 * `scheduledAtMs` is when the caller's interval began (before any permit wait); it bounds the retry.
 	 */
-	readonly check: (target: UptimeProbeTarget) => Effect.Effect<UptimeCheckReport>
+	readonly check: (target: UptimeProbeTarget, scheduledAtMs?: number) => Effect.Effect<UptimeCheckReport>
 }
 
 export class UptimeProber extends Context.Service<UptimeProber, UptimeProberApi>()(
@@ -47,12 +48,15 @@ export class UptimeProber extends Context.Service<UptimeProber, UptimeProberApi>
 			}
 
 			// `root`: loops fork inside `uptime.reconcile` and would otherwise nest every check under it.
-			const check = Effect.fn("uptime.check", { root: true })(function* (target: UptimeProbeTarget) {
+			const check = Effect.fn("uptime.check", { root: true })(function* (
+				target: UptimeProbeTarget,
+				scheduledAtMs?: number,
+			) {
 				const kind = target.config._tag
 				const trace = yield* newTraceContext
 				const startedAtMs = yield* Clock.currentTimeMillis
 				// A probe that dies (a bug, a runtime refusing a request) is a failed check, never a stopped loop.
-				const outcome: ProbeOutcome = yield* runProbe(target.config, trace).pipe(
+				const attempt = runProbe(target.config, trace).pipe(
 					Effect.catchDefect((defect) =>
 						Effect.as(
 							Effect.logWarning("Uptime check failed unexpectedly").pipe(
@@ -65,6 +69,20 @@ export class UptimeProber extends Context.Service<UptimeProber, UptimeProberApi>
 						),
 					),
 				)
+				const first: ProbeOutcome = yield* attempt
+				// One immediate retry, so a lost packet on a fresh connection is not a failed check. A POST
+				// or multi-step check is not repeated: the target may already have changed state.
+				const mayChangeState =
+					kind === "multistep" || (target.config._tag === "http" && target.config.method === "POST")
+				// A retry that could run past the interval is skipped, so a stalled target keeps its cadence.
+				const currentTimeMs = yield* Clock.currentTimeMillis
+				const elapsedMs = Num.subtract(currentTimeMs, scheduledAtMs ?? startedAtMs)
+				const fitsInterval =
+					Num.sum(elapsedMs, target.config.timeoutMs) < Num.multiply(target.intervalSeconds, 1000)
+				const outcome: ProbeOutcome =
+					first.ok || mayChangeState || !fitsInterval
+						? first
+						: { ...(yield* attempt), retriedAfter: first.error ?? "Check failed" }
 				const endedAtMs = yield* Clock.currentTimeMillis
 
 				yield* Effect.annotateCurrentSpan({

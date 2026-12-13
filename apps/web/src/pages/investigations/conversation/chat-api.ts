@@ -5,7 +5,18 @@ import {
 	decodeChatEvent,
 } from "@maple/domain/chat-session"
 import { apiBaseUrl } from "../../../platform/api-base-url"
-import { Clock, Effect, Option, Ref, Schedule, Schema, Stream, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Effect,
+	Option,
+	Ref,
+	Schedule,
+	Schema,
+	Stream,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { MapleSyncHttpClient } from "../../../platform/api-clients"
 import { taskOf } from "./fold"
@@ -138,9 +149,14 @@ export const tailEvents = (
 				failures: number,
 				message: string,
 			): Stream.Stream<TailOutput, never, MapleSyncHttpClient> =>
-				failures + 1 > MAX_STREAM_RETRIES
+				Num.increment(failures) > MAX_STREAM_RETRIES
 					? Stream.succeed<TailOutput>({ _tag: "Failed", message })
-					: Stream.unwrap(Effect.as(Effect.sleep(300 * (failures + 1)), connection(failures + 1)))
+					: Stream.unwrap(
+							Effect.as(
+								Effect.sleep(Num.multiply(300, Num.increment(failures))),
+								connection(Num.increment(failures)),
+							),
+						)
 			const connection = (failures: number): Stream.Stream<TailOutput, never, MapleSyncHttpClient> =>
 				Stream.unwrap(
 					// When the response arrived; a close before it counts as quick.
@@ -169,7 +185,7 @@ export const tailEvents = (
 							Stream.mapAccum(
 								() => "",
 								(buffer, chunk) => {
-									const frames = Str.split("\n\n")(buffer + chunk)
+									const frames = Str.split("\n\n")(`${buffer}${chunk}`)
 									const rest = frames.pop() ?? ""
 									return [rest, [frames]] as const
 								},
@@ -190,9 +206,9 @@ export const tailEvents = (
 								)
 								const kept = Option.match(endIndex, {
 									onNone: () => events,
-									onSome: (end) => events.slice(0, end + 1),
+									onSome: (end) => events.slice(0, Num.increment(end)),
 								})
-								const last = kept[kept.length - 1]
+								const last = kept[Num.decrement(kept.length)]
 								return Effect.as(
 									Effect.andThen(
 										last === undefined ? Effect.void : Ref.set(seq, last.seq),
@@ -212,7 +228,9 @@ export const tailEvents = (
 							Effect.gen(function* () {
 								if (yield* Ref.get(ended)) return Stream.empty
 								const delivered = (yield* Ref.get(seq)) !== from
-								const lived = (yield* Clock.currentTimeMillis) - (yield* Ref.get(openedAt))
+								const currentTimeMs = yield* Clock.currentTimeMillis
+								const openedAtMs = yield* Ref.get(openedAt)
+								const lived = Num.subtract(currentTimeMs, openedAtMs)
 								return delivered || lived >= QUICK_CLOSE_MS
 									? connection(0)
 									: retry(failures, "Lost connection to chat.")

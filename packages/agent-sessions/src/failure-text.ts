@@ -10,7 +10,7 @@
 import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
 import { classifyAiSpan } from "./session-turns"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /** Status messages a framework stamps on every failed tool call regardless of
  *  cause. They name nothing, so the recorded result is read instead. */
@@ -82,7 +82,7 @@ function wholeProse(value: unknown, depth = 0): string | undefined {
 	}
 	if (Arr.isArray(value)) {
 		for (const entry of value) {
-			const prose = wholeProse(entry, depth + 1)
+			const prose = wholeProse(entry, Num.increment(depth))
 			if (prose !== undefined) return prose
 		}
 		return undefined
@@ -91,12 +91,12 @@ function wholeProse(value: unknown, depth = 0): string | undefined {
 	const record = value as Record<string, unknown>
 	for (const key of PROSE_KEYS) {
 		if (key in record) {
-			const prose = wholeProse(record[key], depth + 1)
+			const prose = wholeProse(record[key], Num.increment(depth))
 			if (prose !== undefined) return prose
 		}
 	}
 	// `content` last and on its own: MCP results nest their text parts there.
-	return "content" in record ? wholeProse(record.content, depth + 1) : undefined
+	return "content" in record ? wholeProse(record.content, Num.increment(depth)) : undefined
 }
 
 /**
@@ -157,12 +157,14 @@ export function describeSchemaFailure(text: string): string | undefined {
 	const markerIndex = Str.indexOf(SCHEMA_PATH_MARKER)(message)
 	if (Option.isNone(markerIndex)) return undefined
 	const marker = markerIndex.value
-	const path = SCHEMA_PATH.exec(Str.slice(marker + SCHEMA_PATH_MARKER.length - 1)(message))?.[0]
+	const path = SCHEMA_PATH.exec(
+		Str.slice(Num.decrement(Num.sum(marker, SCHEMA_PATH_MARKER.length)))(message),
+	)?.[0]
 	if (path === undefined) return undefined
 	const keys = Arr.flatMap([...Str.matchAll(SCHEMA_PATH_KEY)(path)], (entry) =>
 		entry[1] === undefined ? [] : [entry[1]],
 	)
-	const field = keys[keys.length - 1]
+	const field = keys[Num.decrement(keys.length)]
 	if (field === undefined) return undefined
 	if (kind === "missing") {
 		return Str.toLowerCase(Str.trim(Str.slice(0, marker)(message))) === "missing key"

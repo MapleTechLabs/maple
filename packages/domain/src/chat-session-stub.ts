@@ -5,7 +5,7 @@
  * api, alerting and chat-bot, which hold a cross-script binding to it. Keeping them in one place
  * is what keeps those bindings structurally safe.
  */
-import { Effect, Option, Predicate, Schema, Stream, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Predicate, Schema, Stream, Array as Arr } from "effect"
 import type {
 	ChatEvent,
 	ChatEventInput,
@@ -150,10 +150,13 @@ export const durableObjectFailure = (cause: unknown): DurableObjectFailure => {
 			? Option.none()
 			: Option.some([
 					current,
-					[Predicate.hasProperty(current, "cause") ? current.cause : undefined, depth + 1],
+					[
+						Predicate.hasProperty(current, "cause") ? current.cause : undefined,
+						Num.increment(depth),
+					],
 				]),
 	)
-	const innermost = chain[chain.length - 1]
+	const innermost = chain[Num.decrement(chain.length)]
 	return {
 		retryable: Arr.some(chain, (link) => flagOf(link, "retryable")),
 		overloaded: Arr.some(chain, (link) => flagOf(link, "overloaded")),

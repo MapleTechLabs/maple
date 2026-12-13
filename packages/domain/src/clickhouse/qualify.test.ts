@@ -12,4 +12,10 @@ describe("qualifyStatementForDatabase", () => {
 		const stmt = "INSERT INTO x SELECT * FROM logs_aggregates_hourly__v4 ARRAY JOIN mapKeys(m) AS k"
 		expect(qualifyStatementForDatabase(stmt, "db")).toBe(stmt)
 	})
+
+	it("escapes backticks and backslashes in database identifiers", () => {
+		expect(
+			qualifyStatementForDatabase("DELETE FROM product_events WHERE Source = 'browser'", "x\\`db"),
+		).toBe("DELETE FROM `x\\\\``db`.`product_events` WHERE Source = 'browser'")
+	})
 })

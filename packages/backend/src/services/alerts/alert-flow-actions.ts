@@ -12,7 +12,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, AlertFlowRunSteps, AlertIncidents, type AlertIncidentRow } from "@maple/db/tables"
 import type { MapleDbError } from "@maple/db/client"
-import { Array as Arr, Effect, Metric, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Metric, Option, Schema } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -276,7 +276,7 @@ export const makeAlertFlowActions = (options: {
 									message: "The alert flow run's claim lapsed",
 								})
 							// A node that already acted (a retried tick) acts no more; two notify nodes to one
-							// destination each send. For phase-scoped v2 lifecycle executions of a shared node,
+							// destination each send. For phase-scoped lifecycle executions of a shared node,
 							// `alert_flow_activities` (keyed by phase-prefixed activity name) guards retries.
 							const acted = isPhaseScopedReplay
 								? []
@@ -383,7 +383,7 @@ export const makeAlertFlowActions = (options: {
 								}
 							}
 							const wrote = shown === "created" || shown === "attached" ? 1 : 0
-							const count = deliveries.length + (chain === null ? 0 : 1) + wrote
+							const count = Num.sum(Num.sum(deliveries.length, chain === null ? 0 : 1), wrote)
 							const stepOutcome =
 								shown === "missing"
 									? ("failed" as const)
@@ -547,5 +547,5 @@ export const makeAlertFlowActions = (options: {
 		}
 	}, Effect.mapError(toFlowPersistenceError))
 
-	return { flowAct, flowResolve, flowResolveRun, flowSilenced } as const
+	return { flowAct, flowResolveRun, flowSilenced } as const
 }

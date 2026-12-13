@@ -1,6 +1,6 @@
 import { formatBucketLabel } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
 import { Message, type Model } from "./chart"
 
 // A sparkline: one small SVG drawn by `MountSparkline` (`spark-svg.ts`), with bklit's hover
@@ -66,8 +66,8 @@ export const hoveredPointLabel = (
 		return formatBucketLabel(
 			bucket,
 			{
-				rangeMs: toEpochMs(last) - toEpochMs(first),
-				bucketSeconds: (toEpochMs(second) - toEpochMs(first)) / 1000,
+				rangeMs: Num.subtract(toEpochMs(last), toEpochMs(first)),
+				bucketSeconds: Num.divideUnsafe(Num.subtract(toEpochMs(second), toEpochMs(first)), 1000),
 				timeZone,
 			},
 			"tick",

@@ -22,6 +22,7 @@ import {
 	type WidgetDataSourceTransformSchema,
 } from "@maple/widgets/dashboard"
 import {
+	Number as Num,
 	Duration,
 	Effect,
 	Formatter,
@@ -151,7 +152,10 @@ export const planWidget = (input: PlanInput): WidgetGate => {
 					request,
 					dashboardWindow: {
 						startTime: formatWarehouseDateTime(
-							parseWarehouseDateTime(planned.window.endTime) - MAX_LIST_RANGE_SECONDS * 1000,
+							Num.subtract(
+								parseWarehouseDateTime(planned.window.endTime),
+								Num.multiply(MAX_LIST_RANGE_SECONDS, 1000),
+							),
 						),
 						endTime: planned.window.endTime,
 					},
@@ -325,15 +329,18 @@ const reduce = (rows: ReadonlyArray<Row>, reduceToValue: NonNullable<Transform["
 		case "first":
 			return values[0] ?? 0
 		case "sum":
-			return Arr.reduce(values, 0, (sum, value) => sum + value)
+			return Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value))
 		case "count":
 			return rows.length
 		case "avg":
-			return Arr.reduce(values, 0, (sum, value) => sum + value) / rows.length
+			return Num.divideUnsafe(
+				Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value)),
+				rows.length,
+			)
 		case "max":
-			return Math.max(...values)
+			return Num.ReducerMax.combineAll(values)
 		case "min":
-			return Math.min(...values)
+			return Num.ReducerMin.combineAll(values)
 	}
 }
 
@@ -397,12 +404,10 @@ export const toReadyData = (response: unknown, transform: Transform | undefined)
 	if (ratio !== undefined) {
 		const byName = new Map(Arr.map(rows, (row) => [cellText(row.name ?? ""), Number(row.value ?? 0)]))
 		const numerator = byName.get(ratio.numeratorName) ?? 0
-		const denominator = Arr.reduce(
-			ratio.denominatorNames,
-			0,
-			(sum, name) => sum + (byName.get(name) ?? 0),
+		const denominator = Arr.reduce(ratio.denominatorNames, 0, (sum, name) =>
+			Num.sum(sum, byName.get(name) ?? 0),
 		)
-		return { _tag: "Value", value: denominator > 0 ? numerator / denominator : 0 }
+		return { _tag: "Value", value: denominator > 0 ? Num.divideUnsafe(numerator, denominator) : 0 }
 	}
 	if (transform.reduceToValue !== undefined)
 		return { _tag: "Value", value: reduce(rows, transform.reduceToValue) }

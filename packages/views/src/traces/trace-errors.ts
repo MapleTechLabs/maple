@@ -1,7 +1,7 @@
 import { httpStatusTone } from "@maple/ui/lib/http"
 import { spanStartMs } from "@maple/ui/lib/span-tree"
 import type { SpanNode } from "@maple/ui/lib/types"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /** What the error checks read off a span, tree node or flat row. */
 type SpanProbe = Readonly<{
@@ -51,6 +51,6 @@ export function collectTraceErrors(rootSpans: ReadonlyArray<SpanNode>): TraceErr
 	}
 	for (const root of rootSpans) visit(root)
 
-	const byStart = (a: SpanNode, b: SpanNode) => spanStartMs(a) - spanStartMs(b)
+	const byStart = (a: SpanNode, b: SpanNode) => Num.subtract(spanStartMs(a), spanStartMs(b))
 	return { spans: spans.sort(byStart), origin: origins.sort(byStart)[0] }
 }

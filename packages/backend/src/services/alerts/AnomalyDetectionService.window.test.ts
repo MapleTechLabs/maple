@@ -7,7 +7,17 @@ import {
 	UserId,
 	WarehouseConfigError,
 } from "@maple/domain/http"
-import { Clock, ConfigProvider, Effect, Layer, Record, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	ConfigProvider,
+	Effect,
+	Layer,
+	Record,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { CacheBackend, EdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { formatWarehouseDateTime } from "@maple/query-engine"
@@ -127,8 +137,8 @@ const run = (scenario: Scenario) =>
 										row(
 											env,
 											hourStart,
-											Math.max(1, Math.round(1000 * elapsed)),
-											Math.max(1, Math.round(200 * elapsed)),
+											Num.ReducerMax.combine(1, Num.round(1000 * elapsed, 0)),
+											Num.ReducerMax.combine(1, Num.round(200 * elapsed, 0)),
 										),
 									])
 								: []

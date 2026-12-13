@@ -46,18 +46,21 @@ import {
 	runFlush,
 	makeSignalState,
 } from "../shared/flush-core.js"
+import { type DropOptions, makeDropReporter } from "../shared/export-drop.js"
 import { type LogBuffer, makeLogBuffer } from "../shared/flushable-logger.js"
 import { makeMetricBuffer } from "../shared/flushable-metrics.js"
 import { makeSpanBuffer, type SpanBuffer } from "../shared/flushable-tracer.js"
+import { headSamplerAt, type MapleSamplingOptions } from "../shared/head-sampler.js"
 import type { MapleSpanOptions } from "../shared/span-options.js"
 
 export type { FinishedSpan, MapleSpanOptions } from "../shared/span-options.js"
+export type { MapleSamplingOptions } from "../shared/head-sampler.js"
 import { makeNoOpNotice } from "../shared/no-op-notice.js"
 import { resolveResourceFromEnv } from "../server/resource.js"
 import { SDK_VERSION } from "../version.js"
 import type { MapleRegion } from "@maple/browser-session/region"
 
-export interface Config extends MapleSpanOptions {
+export interface Config extends MapleSpanOptions, MapleSamplingOptions, DropOptions {
 	/**
 	 * Service name reported in traces, logs, and metrics. Defaults to `env.OTEL_SERVICE_NAME`,
 	 * then `"unknown"`.
@@ -160,8 +163,17 @@ const resolveOnce = (env: Record<string, unknown>, config: Config): Resolved => 
 }
 
 export const make = (config: Config = {}): Telemetry => {
-	const spans: SpanBuffer = makeSpanBuffer(config)
-	const logs: LogBuffer = makeLogBuffer({ excludeLogSpans: config.excludeLogSpans })
+	// The option only: `env` arrives with the first flush, after the first spans have started.
+	const reportDrop = makeDropReporter({ onDrop: config.onDrop, logPrefix: "[MapleCloudflareSDK]" })
+	const spans: SpanBuffer = makeSpanBuffer({
+		...config,
+		onFull: reportDrop("traces", "queue_full"),
+		sampler: headSamplerAt(config.traceSampleRate),
+	})
+	const logs: LogBuffer = makeLogBuffer({
+		excludeLogSpans: config.excludeLogSpans,
+		onFull: reportDrop("logs", "queue_full"),
+	})
 	const metrics = makeMetricBuffer()
 
 	let resolved: Resolved | undefined = undefined
@@ -204,6 +216,7 @@ export const make = (config: Config = {}): Telemetry => {
 			metricsState,
 			transport: fetchTransport,
 			logPrefix: "[MapleCloudflareSDK]",
+			reportDrop,
 			onNoOp: noOpNotice,
 		})
 	})

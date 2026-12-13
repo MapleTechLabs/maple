@@ -16,7 +16,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	formatElapsed,
 	formatUsd,
@@ -303,9 +303,9 @@ export const RunStats = (
 ) => {
 	const live = isLive(run)
 	const gaps = gapCount(run)
-	const closed = run.unitTotal - gaps
+	const closed = Num.subtract(run.unitTotal, gaps)
 	const tokens = `${formatNumber(run.inputTokens)} input · ${formatNumber(run.outputTokens)} output tokens`
-	const leads = verdicts === null ? null : verdicts.confirmed + verdicts.needsValidation
+	const leads = verdicts === null ? null : Num.sum(verdicts.confirmed, verdicts.needsValidation)
 	const waiting = countOf(run, "candidate")
 	return StatRail(h, { columns: 4, className: NARROW_TWO_COLUMNS }).children(
 		StatRailItem(h, {

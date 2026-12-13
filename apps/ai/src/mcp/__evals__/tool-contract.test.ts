@@ -84,11 +84,12 @@ describe("a tool declared with define", () => {
 		expect(markdown(result)).toMatch(/Warning: `servce` [^\n]*Did you mean `service`\?/)
 	})
 
-	it("warns first, under the title, when a window key it does not take was ignored", async () => {
+	it("warns ahead of the result when a window key it does not take was ignored", async () => {
 		const result = await call("list_services", { time_range: "today" })
 		expect(result.isError).toBeUndefined()
+		// Only the telemetry notice (list_services shows service names) sits between title and warning.
 		expect(markdown(result)).toMatch(
-			/^## Services\n\nWarning: `time_range` [^\n]*Did you mean `start_time`\/`end_time`\?\n\nTime range: /,
+			/^## Services\n\nText in `telemetry` blocks[^\n]*\n\nWarning: `time_range` [^\n]*Did you mean `start_time`\/`end_time`\?\n\nTime range: /,
 		)
 	})
 

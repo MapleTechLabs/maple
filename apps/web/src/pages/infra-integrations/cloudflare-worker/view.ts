@@ -22,7 +22,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { WorkerDetail } from "../model/cloudflare/data"
 import { WORKER_HEALTH_TONE, workerHealth } from "../model/cloudflare/list-model"
 import {
@@ -152,7 +152,7 @@ export const buildStrips = <M>(
 ): ReadonlyArray<StripSeries<M>> => {
 	const { row } = data
 	const totals = workerOutcomeTotals(detail.outcomeBuckets)
-	const failureRate = totals.invocations > 0 ? totals.failures / totals.invocations : 0
+	const failureRate = totals.invocations > 0 ? Num.divideUnsafe(totals.failures, totals.invocations) : 0
 	const strips: ReadonlyArray<StripSeries<M>> = [
 		{
 			id: "cf-invocations",
@@ -163,7 +163,7 @@ export const buildStrips = <M>(
 			summary: summary(
 				h,
 				formatNumber(totals.invocations),
-				`${formatPercent(totals.invocations > 0 ? 1 - failureRate : 0)} success`,
+				`${formatPercent(totals.invocations > 0 ? Num.subtract(1, failureRate) : 0)} success`,
 			),
 		},
 		{
@@ -206,8 +206,8 @@ export const buildStrips = <M>(
 		},
 	]
 	if (!Arr.some(detail.durableObjectBuckets, (b) => b.requests > 0)) return strips
-	const calls = Arr.reduce(detail.durableObjectBuckets, 0, (acc, b) => acc + b.requests)
-	const errors = Arr.reduce(detail.durableObjectBuckets, 0, (acc, b) => acc + b.errors)
+	const calls = Arr.reduce(detail.durableObjectBuckets, 0, (acc, b) => Num.sum(acc, b.requests))
+	const errors = Arr.reduce(detail.durableObjectBuckets, 0, (acc, b) => Num.sum(acc, b.errors))
 	return [
 		...strips,
 		{
@@ -220,9 +220,11 @@ export const buildStrips = <M>(
 			summary: summary(
 				h,
 				formatNumber(calls),
-				`${formatErrorRate(calls > 0 ? errors / calls : 0)} failed`,
+				`${formatErrorRate(calls > 0 ? Num.divideUnsafe(errors, calls) : 0)} failed`,
 				undefined,
-				errors / Math.max(calls, 1) >= 0.01 ? "text-severity-error" : undefined,
+				Num.divideUnsafe(errors, Num.ReducerMax.combine(calls, 1)) >= 0.01
+					? "text-severity-error"
+					: undefined,
 			),
 		},
 		{
@@ -243,7 +245,7 @@ export const Outcomes = <M>(h: Html.H<M>, detail: WorkerDetail) => {
 		h.div.class("divide-y divide-border-subtle").children(
 			...Arr.map(totals.byStatus, ({ status, count }) => {
 				const success = status === "success"
-				const share = totals.invocations > 0 ? count / totals.invocations : 0
+				const share = totals.invocations > 0 ? Num.divideUnsafe(count, totals.invocations) : 0
 				const label = outcomeLabel(status)
 				return HStack(h, { gap: "4", align: "center", className: "px-4 py-2.5" })
 					.key(status)

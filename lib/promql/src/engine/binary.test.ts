@@ -22,6 +22,9 @@ describe("scalarBinary", () => {
 	it("follows Go float semantics for %, / and ^", () => {
 		expect(scalarBinary("%", -7, 3, false)).toBe(-1) // math.Mod keeps the dividend's sign
 		expect(scalarBinary("%", 5, 0, false)).toBeNaN()
+		expect(scalarBinary("%", 0.3, 0.1, false)).toBe(0.09999999999999998)
+		expect(scalarBinary("%", 5, Infinity, false)).toBe(5)
+		expect(scalarBinary("/", 1, -0, false)).toBe(-Infinity)
 		expect(scalarBinary("/", 1, 0, false)).toBe(Infinity)
 		expect(scalarBinary("/", 0, 0, false)).toBeNaN()
 		expect(scalarBinary("^", 1, Number.NaN, false)).toBe(1) // math.Pow(1, y) = 1

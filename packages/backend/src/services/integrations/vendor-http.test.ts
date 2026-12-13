@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
+	Number as Num,
 	Effect,
 	Layer,
 	Option,
@@ -60,7 +61,7 @@ const withClient = <A, E>(
 const sequence = (replies: ReadonlyArray<() => Response>) => {
 	let served = 0
 	return () => {
-		const reply = replies[Math.min(served, replies.length - 1)]
+		const reply = replies[Num.ReducerMin.combine(served, replies.length - 1)]
 		served++
 		return reply?.()
 	}

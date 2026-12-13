@@ -6,7 +6,7 @@
 import { ErrorIssueNotFoundError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option } from "effect"
+import { Number as Num, Array as Arr, Effect, Option } from "effect"
 import { errorIssueDetailFromV2 } from "../../data/error-issues"
 import {
 	emptyGrouping,
@@ -158,7 +158,7 @@ export const ISSUE_STATES: ReadonlyArray<readonly [string, IssueState]> = [
 	["merged-analyst", { answers: { ...loaded(MERGED), grants: ANALYST }, seed: RAIL, analyst: true }],
 	["held", { answers: loaded(HELD), seed: RAIL }],
 	["held-analyst", { answers: { ...loaded(HELD), grants: ANALYST }, seed: RAIL, analyst: true }],
-	["held-expired", { answers: loaded(HELD), seed: { ...RAIL, leaseNowMs: ISSUE_NOW + 600_000 } }],
+	["held-expired", { answers: loaded(HELD), seed: { ...RAIL, leaseNowMs: Num.sum(ISSUE_NOW, 600_000) } }],
 	["done", { answers: loaded(DONE), seed: RAIL }],
 	["awaiting-fix", { answers: loaded(IN_PROGRESS), seed: RAIL }],
 	["pull-request", { answers: loaded(IN_PROGRESS, { pullRequests: ok(PULL_REQUESTS) }), seed: RAIL }],

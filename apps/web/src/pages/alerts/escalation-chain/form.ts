@@ -17,7 +17,7 @@ import {
 	type V2EscalationStep,
 	V2EscalationTarget,
 } from "@maple/domain/http/v2"
-import { Equal, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Equal, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { ChainOutline } from "../model/shared/escalation-chains"
 
 // The escalation chain editor's form: its drafts, the API's limits as field errors, and step edits.
@@ -225,10 +225,10 @@ export const insertStep = (form: Form, index: number): Form =>
 				...form,
 				steps: Arr.insertAt(
 					form.steps,
-					Math.max(0, Math.min(index, form.steps.length)),
+					Num.ReducerMax.combine(0, Num.ReducerMin.combine(index, form.steps.length)),
 					emptyStep(form.nextKey),
 				).pipe(Option.getOrElse(() => form.steps)),
-				nextKey: form.nextKey + 1,
+				nextKey: Num.increment(form.nextKey),
 			}
 		: form
 
@@ -244,8 +244,11 @@ export const duplicateStep = (form: Form, key: string): Form =>
 				const copy: StepDraft = { ...source, key: `s${form.nextKey}` }
 				return {
 					...form,
-					steps: Option.getOrElse(Arr.insertAt(form.steps, index + 1, copy), () => form.steps),
-					nextKey: form.nextKey + 1,
+					steps: Option.getOrElse(
+						Arr.insertAt(form.steps, Num.increment(index), copy),
+						() => form.steps,
+					),
+					nextKey: Num.increment(form.nextKey),
 				}
 			},
 		},
@@ -262,7 +265,7 @@ export const moveStep = (form: Form, key: string, direction: Direction): Form =>
 		{
 			onNone: () => form,
 			onSome: (from) => {
-				const to = direction === "up" ? from - 1 : from + 1
+				const to = direction === "up" ? Num.decrement(from) : Num.increment(from)
 				const moving = form.steps[from]
 				const other = form.steps[to]
 				if (moving === undefined || other === undefined) return form

@@ -25,7 +25,7 @@ export const signalTypeToKind = (signalType: AlertSignalType): SignalKind =>
 /**
  * The query-builder aggregation each built-in signal evaluates. Mirrors the
  * evaluator's own table (`compileRulePlan`), so a switch lands on the same
- * numbers. Apdex has no builder aggregation.
+ * numbers. Apdex is left out: the builder's apdex has no threshold, so a switch would lose the rule's.
  */
 function builtinAggregation(signalType: AlertSignalType): string | null {
 	switch (signalType) {

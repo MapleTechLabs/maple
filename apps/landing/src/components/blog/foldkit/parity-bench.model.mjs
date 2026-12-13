@@ -1,11 +1,13 @@
 // The comparison the parity bench acts out. Pure: every number the figure shows comes from here.
 
 // The Foldkit button that drifts: 14 x 5 world px, moved 4 px when padding goes 16 -> 12.
+import * as Num from "effect/Number"
 export const BUTTON = { w: 14, d: 5 }
 export const DRIFT = 4
 
 // Pixels that differ when a solid w x d block slides by s along its width.
-export const changedPixels = (shift) => (shift === 0 ? 0 : 2 * Math.min(shift, BUTTON.w) * BUTTON.d)
+export const changedPixels = (shift) =>
+	shift === 0 ? 0 : Num.multiply(Num.multiply(2, Num.ReducerMin.combine(shift, BUTTON.w)), BUTTON.d)
 
 export const PAGES = ["Overview", "Traces", "Logs", "Dashboards"]
 
@@ -29,12 +31,14 @@ export const diffsOf = (run) => ({
 
 export const GAUGE_FULL = { pixels: 100, structure: 4, calls: 4, a11y: 4 }
 
-export const isIdentical = (diffs) => diffs.pixels + diffs.structure + diffs.calls + diffs.a11y === 0
+export const isIdentical = (diffs) =>
+	Num.sum(Num.sum(Num.sum(diffs.pixels, diffs.structure), diffs.calls), diffs.a11y) === 0
 
 // What each page's light shows once a run has been read: the latest verdict per page.
 export function verdictsAfter(runIndex) {
 	const verdicts = PAGES.map(() => "idle")
-	for (let i = 0; i <= runIndex; i++) verdicts[RUNS[i].page] = isIdentical(diffsOf(RUNS[i])) ? "ok" : "fail"
+	for (let i = 0; i <= runIndex; i = Num.increment(i))
+		verdicts[RUNS[i].page] = isIdentical(diffsOf(RUNS[i])) ? "ok" : "fail"
 	return verdicts
 }
 
@@ -48,13 +52,13 @@ export const PHASES = [
 	{ name: "read", length: 1.6 },
 	{ name: "hold", length: 2.4 },
 ]
-export const RUN_LENGTH = PHASES.reduce((sum, phase) => sum + phase.length, 0)
+export const RUN_LENGTH = PHASES.reduce((sum, phase) => Num.sum(sum, phase.length), 0)
 
 export function phaseAt(t) {
-	let at = ((t % RUN_LENGTH) + RUN_LENGTH) % RUN_LENGTH
+	let at = Num.remainder(Num.sum(Num.remainder(t, RUN_LENGTH), RUN_LENGTH), RUN_LENGTH)
 	for (const phase of PHASES) {
-		if (at < phase.length) return { name: phase.name, progress: at / phase.length }
-		at -= phase.length
+		if (at < phase.length) return { name: phase.name, progress: Num.divideUnsafe(at, phase.length) }
+		at = Num.subtract(at, phase.length)
 	}
 	return { name: "hold", progress: 1 }
 }

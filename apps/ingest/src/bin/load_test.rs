@@ -406,6 +406,7 @@ fn spawn_ingest(
         .env("INGEST_BATCH_MAX_BYTES", "4194304")
         .env("INGEST_BATCH_MAX_WAIT_MS", "10")
         .env("INGEST_ORG_MAX_IN_FLIGHT", "100000")
+        .env("INGEST_PUBLIC_KEY_RATE_LIMIT_RPS", "0")
         .env("RUST_LOG", "warn")
         .stdout(Stdio::null())
         .stderr(Stdio::null());

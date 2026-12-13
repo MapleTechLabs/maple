@@ -5,7 +5,7 @@ import { AlertIncidentId, AlertRuleId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2AlertIncident } from "@maple/domain/http/v2"
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
-import { Array as Arr, Effect, Schema } from "effect"
+import { DateTime, Array as Arr, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { incidentRow, NOW, ruleId, ruleRow, stateRow } from "../../../kit/alert-test-rows"
@@ -163,10 +163,10 @@ describe("alerts hub", () => {
 	it("the inbox acknowledges a firing incident and moves it out of the firing count", async () => {
 		const acknowledgedRow = incidentRow({
 			rule_name: "Payment p95 latency",
-			acknowledged_at: new Date(NOW - 60_000).toISOString(),
+			acknowledged_at: DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 			acknowledged_by_name: "Dana Kim",
 			acknowledged_via: "slack",
-			first_acknowledged_at: new Date(NOW - 60_000).toISOString(),
+			first_acknowledged_at: DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 		})
 		const answered = Schema.decodeSync(V2AlertIncident)({
 			id: encodePublicId(PublicIdPrefixes.alertIncident, incidentRow().id),
@@ -181,8 +181,8 @@ describe("alerts hub", () => {
 			comparator: "gt",
 			threshold: 1500,
 			threshold_upper: null,
-			first_triggered_at: new Date(NOW).toISOString(),
-			last_triggered_at: new Date(NOW).toISOString(),
+			first_triggered_at: DateTime.formatIso(DateTime.makeUnsafe(NOW)),
+			last_triggered_at: DateTime.formatIso(DateTime.makeUnsafe(NOW)),
 			resolved_at: null,
 			last_observed_value: 1840,
 			last_sample_count: 10,
@@ -191,7 +191,7 @@ describe("alerts hub", () => {
 			last_notified_at: null,
 			hold_reason: null,
 			held_since: null,
-			acknowledged_at: new Date(NOW - 60_000).toISOString(),
+			acknowledged_at: DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 			acknowledged_by: { user_id: null, name: "Dana Kim" },
 			acknowledged_via: "web",
 			first_acknowledged_at: null,

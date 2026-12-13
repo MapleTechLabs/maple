@@ -1,4 +1,5 @@
 /** The workload detail's fixture summary and states, shared by its baselines, parity, stories and lab. */
+import * as Num from "effect/Number"
 import type { WorkloadDetailSummaryResponse } from "@maple/domain/http"
 import type { InfraKubernetesWorkloadSearch } from "../../../route/search"
 import {
@@ -29,9 +30,9 @@ export const SUMMARY: NonNullable<WorkloadSummary> = {
 	avgCpuLimitPct: 0.92,
 	avgMemoryLimitPct: 0.4,
 	avgCpuUsage: 1.234_567,
-	cpuLimitCores: 1.234_567 / 0.92,
-	memoryLimitBytes: 2 * 1024 ** 3,
-	avgMemoryUsage: 0.4 * 2 * 1024 ** 3,
+	cpuLimitCores: Num.divideUnsafe(1.234_567, 0.92),
+	memoryLimitBytes: Num.multiply(2, 1024 ** 3),
+	avgMemoryUsage: Num.multiply(Num.multiply(0.4, 2), 1024 ** 3),
 }
 
 export const SERIES: SeriesData = seriesOf(WORKLOAD_NAME)

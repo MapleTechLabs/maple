@@ -28,7 +28,7 @@ import { DependenciesMessage as Message } from "./messages"
 import type { ViewState as Model } from "./model"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { hstackClass, vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { RepositoryName } from "./parts"
@@ -218,7 +218,9 @@ const productionCell = (h: H, repository: DependencyScanRepository) => {
 				.attr("title", Arr.join(services, ", "))
 				.children(
 					Typography(h, { size: "sm", truncate: true }).children(first),
-					services.length > 1 ? muted(h, `+${countLabel(services.length - 1, "service")}`) : null,
+					services.length > 1
+						? muted(h, `+${countLabel(Num.decrement(services.length), "service")}`)
+						: null,
 				)
 }
 

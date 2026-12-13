@@ -4,7 +4,7 @@
  * it needs an OAuth consent or a pasted token. Scrape credentials stay there too, so no secret
  * passes through a model.
  */
-import { Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { ScrapeTargetMutationOutput } from "@maple/domain/mcp-outputs"
 import { CreateScrapeTargetRequest, UpdateScrapeTargetRequest } from "@maple/domain/http"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
@@ -18,10 +18,10 @@ import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
-const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
+const iso = (ms: number | null) => (ms === null ? null : DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 /** The Railway poller ticks every 5 minutes; this long without a success after a sync is not a blip. */
-const RAILWAY_STALE_MS = 30 * 60 * 1000
+const RAILWAY_STALE_MS = Num.multiply(Num.multiply(30, 60), 1000)
 
 const queryError = (tool: string) => (error: { readonly _tag: string; readonly message: string }) =>
 	new McpQueryError({ message: error.message, pipeName: tool, cause: error })
@@ -261,7 +261,9 @@ export function registerIntegrationWriteTools(server: McpToolRegistrar) {
 						services: env.serviceCount,
 						lastSyncedAt: iso(env.lastSyncedAt),
 						lastError: env.lastError,
-						stale: env.lastSyncedAt === null || now - env.lastSyncedAt > RAILWAY_STALE_MS,
+						stale:
+							env.lastSyncedAt === null ||
+							Num.subtract(now, env.lastSyncedAt) > RAILWAY_STALE_MS,
 					}),
 				),
 			}

@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 // BOUNDARY-FILE: captured message payloads are vendor JSON, walked as `unknown`.
 
 // Envelope normalisation for the captured message fields, shared by the
@@ -71,8 +71,8 @@ const indexed = (value: unknown): readonly Record<string, unknown>[] =>
 	isRecord(value)
 		? Arr.filter(
 				Arr.map(
-					Arr.filter(Rec.keys(value), (key) => /^\d+$/.test(key)).sort(
-						(a, b) => Number(a) - Number(b),
+					Arr.filter(Rec.keys(value), (key) => /^\d+$/.test(key)).sort((a, b) =>
+						Num.subtract(Number(a), Number(b)),
 					),
 					(key) => value[key],
 				),
@@ -113,7 +113,7 @@ export const flattenedMessages = (
 				node = created
 			}
 		}
-		node[path[path.length - 1] ?? ""] = value
+		node[path[Num.decrement(path.length)] ?? ""] = value
 	}
 	const messages = Arr.map(indexed(root), (entry) => {
 		const { contents, tool_calls: toolCalls, ...message } = isRecord(entry.message) ? entry.message : {}

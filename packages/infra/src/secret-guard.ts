@@ -1,5 +1,6 @@
 // Holds every deploy to the catalog. A secret resolves only for a deployable the catalog grants it
 // to, enforced where the value is read (the `ConfigProvider`), so it covers Workers and ECS alike.
+import { Stage } from "alchemy/Stage"
 import {
 	Array as Arr,
 	Config,
@@ -10,6 +11,7 @@ import {
 	Record as Rec,
 	Redacted,
 } from "effect"
+import { type MapleDeployment, parseMapleDeploymentEffect } from "./cloudflare/stage.ts"
 import type { SecretConsumer, SecretEnvironment } from "./secret.ts"
 import * as Catalog from "./secrets.ts"
 import { type DerivedSecret, isDerivedSecret } from "./secret-slot-keys.ts"
@@ -68,14 +70,61 @@ const guard = (provider: ConfigProvider.ConfigProvider): ConfigProvider.ConfigPr
 
 const SECRET_ENVIRONMENTS = ["dev", "preview", "prod", "prod-eu"] satisfies ReadonlyArray<SecretEnvironment>
 
-/**
- * The Infisical environment the deploy job exported, not one inferred from the stage: the orphan
- * sweep destroys `pr-<n>` stages with `dev` loaded. Unset on a local `bun dev`.
- */
+const isProdEnvironment = (environment: SecretEnvironment): boolean =>
+	environment === "prod" || environment === "prod-eu"
+
+/** The Infisical environment the deploy job exported (`INFISICAL_ENV_SLUG`). Unset on local `bun dev`. */
 const loadedEnvironment = Config.option(Config.Literals(SECRET_ENVIRONMENTS, "INFISICAL_ENV_SLUG"))
 
+/**
+ * The catalog environment a deployed stage belongs to, derived from alchemy's `Stage`. Dev stages
+ * return `none` so a local `bun dev` on `.env.local` (with `INFISICAL_ENV_SLUG` unset) is left
+ * alone; CI jobs on `dev` still enforce `dev` via {@link loadedEnvironment}. `alchemy destroy`
+ * (including PR teardown and the orphan sweep) skips the stack program (`buildWithoutProgram`), so
+ * enforcing the stage's rules here does not break teardown.
+ */
+const stageEnvironment = ({ stage, region }: MapleDeployment): Option.Option<SecretEnvironment> => {
+	switch (stage.kind) {
+		case "prd":
+			return Option.some(region === "eu" ? "prod-eu" : "prod")
+		case "pr":
+			return Option.some("preview")
+		case "dev":
+			return Option.none()
+	}
+}
+
+/** Fails when `loaded` cannot legitimately supply secrets for `rawStage`. */
+const refuseEnvironmentMismatch = (
+	rawStage: string,
+	deployment: MapleDeployment,
+	loaded: SecretEnvironment,
+) => {
+	const target = stageEnvironment(deployment)
+	if (deployment.stage.kind === "prd" && Option.isSome(target) && loaded !== target.value) {
+		return Effect.fail(
+			new Config.ConfigError(
+				refusal(
+					`Stage ${rawStage} expects the ${target.value} environment, but INFISICAL_ENV_SLUG is ${loaded}.`,
+				),
+			),
+		)
+	}
+	if (deployment.stage.kind !== "prd" && isProdEnvironment(loaded)) {
+		return Effect.fail(
+			new Config.ConfigError(
+				refusal(`Stage ${rawStage} cannot deploy with the ${loaded} environment loaded.`),
+			),
+		)
+	}
+	return Effect.void
+}
+
 /** Fails when `environment` holds a secret the catalog keeps out of it. Blank counts as unset. */
-const refuseMisplaced = (environment: SecretEnvironment) =>
+const refuseMisplaced = (
+	environment: SecretEnvironment,
+	stageContext?: { readonly rawStage: string; readonly loaded: Option.Option<SecretEnvironment> },
+) =>
 	Effect.gen(function* () {
 		const provider = yield* ConfigProvider.ConfigProvider
 		const held = yield* Effect.filter(
@@ -87,25 +136,44 @@ const refuseMisplaced = (environment: SecretEnvironment) =>
 				Arr.map(held, (secret) => secret.envKey),
 				", ",
 			)
-			return yield* Effect.fail(
-				new Config.ConfigError(
-					refusal(
-						`The ${environment} environment holds ${keys}, which ${CATALOG_PATH} keeps out of it. Remove it there.`,
-					),
-				),
-			)
+			const message =
+				stageContext !== undefined && !Option.contains(stageContext.loaded, environment)
+					? Option.match(stageContext.loaded, {
+							onNone: () =>
+								`Stage ${stageContext.rawStage} (${environment}) cannot deploy while the environment holds ${keys}, which ${CATALOG_PATH} keeps out of ${environment}. Remove it there.`,
+							onSome: (loaded) =>
+								`Stage ${stageContext.rawStage} (${environment}) cannot deploy while the ${loaded} environment holds ${keys}, which ${CATALOG_PATH} keeps out of ${environment}. Load the ${environment} environment or remove it there.`,
+						})
+					: `The ${environment} environment holds ${keys}, which ${CATALOG_PATH} keeps out of it. Remove it there.`
+			return yield* Effect.fail(new Config.ConfigError(refusal(message)))
 		}
 	})
 
 /**
  * Run `effect` with the catalog guarding its config. Around the whole stack, a secret read outside
  * any deployable's scope (a Worker's init included) fails the deploy instead of going unchecked, as
- * does a secret the loaded environment may not hold.
+ * does a secret kept out of either the loaded Infisical environment or the alchemy stage's target
+ * environment (`pr-<n>` → `preview`, `prd` → `prod`, `prd-eu` → `prod-eu`).
  */
 export const withSecretGuard = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
-		const environment = yield* loadedEnvironment
-		if (Option.isSome(environment)) yield* refuseMisplaced(environment.value)
+		const loaded = yield* loadedEnvironment
+		const rawStage = yield* Effect.serviceOption(Stage)
+		if (Option.isSome(rawStage)) {
+			const deployment = yield* parseMapleDeploymentEffect(rawStage.value).pipe(
+				Effect.mapError((error) => new Config.ConfigError(refusal(error.message))),
+			)
+			if (Option.isSome(loaded)) {
+				yield* refuseEnvironmentMismatch(rawStage.value, deployment, loaded.value)
+				yield* refuseMisplaced(loaded.value)
+			}
+			const target = stageEnvironment(deployment)
+			if (Option.isSome(target) && !Option.contains(loaded, target.value)) {
+				yield* refuseMisplaced(target.value, { rawStage: rawStage.value, loaded })
+			}
+		} else if (Option.isSome(loaded)) {
+			yield* refuseMisplaced(loaded.value)
+		}
 		return yield* effect.pipe(Effect.updateService(ConfigProvider.ConfigProvider, guard))
 	})
 

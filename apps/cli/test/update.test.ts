@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as BunServices from "@effect/platform-bun/BunServices"
-import { Duration, Effect, Exit, String as Str } from "effect"
+import { DateTime, Duration, Effect, Exit, String as Str } from "effect"
 import { FileSystem } from "effect/FileSystem"
 import { FetchHttpClient } from "effect/http"
 import {
@@ -93,17 +93,17 @@ describe("shouldCheck", () => {
 	})
 
 	it("skips within the TTL window", () => {
-		const oneHourAgo = new Date(now - 60 * 60 * 1000).toISOString()
+		const oneHourAgo = DateTime.formatIso(DateTime.makeUnsafe(now - 60 * 60 * 1000))
 		strictEqual(shouldCheck(oneHourAgo, now), false)
 	})
 
 	it("checks once the TTL has elapsed", () => {
-		const stale = new Date(now - CHECK_TTL_MS - 1000).toISOString()
+		const stale = DateTime.formatIso(DateTime.makeUnsafe(now - CHECK_TTL_MS - 1000))
 		strictEqual(shouldCheck(stale, now), true)
 	})
 
 	it("checks exactly at the TTL boundary", () => {
-		const exactlyTtl = new Date(now - CHECK_TTL_MS).toISOString()
+		const exactlyTtl = DateTime.formatIso(DateTime.makeUnsafe(now - CHECK_TTL_MS))
 		strictEqual(shouldCheck(exactlyTtl, now), true)
 	})
 })

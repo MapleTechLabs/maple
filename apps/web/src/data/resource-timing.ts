@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Duration, Effect, Option, Array as Arr, String as Str } from "effect"
 
 /**
  * The browser's own timing of one API request, on the span around it.
@@ -29,7 +29,7 @@ const observe = (): void => {
 		Arr.forEach(list.getEntries(), (entry) => {
 			if (isResourceTiming(entry) && entry.initiatorType === "fetch") recent.push(entry)
 		})
-		if (recent.length > RECENT_MAX) recent.splice(0, recent.length - RECENT_MAX)
+		if (recent.length > RECENT_MAX) recent.splice(0, Num.subtract(recent.length, RECENT_MAX))
 	}).observe({ type: "resource", buffered: false })
 }
 
@@ -56,7 +56,7 @@ export const findResourceTiming = (
 		),
 	)
 
-const round = (ms: number): number => Math.round(ms * 10) / 10
+const round = (ms: number): number => Num.divideUnsafe(Num.round(Num.multiply(ms, 10), 0), 10)
 
 /** The span attributes for one entry; `doneAt` is when the caller had the decoded result. */
 export const resourceTimingAttributes = (
@@ -65,14 +65,14 @@ export const resourceTimingAttributes = (
 	doneAt: number,
 ): Record<string, number | string> => ({
 	// Before the browser issued the request: request mapping, the session token.
-	"maple.http.timing.start_delay_ms": round(entry.startTime - startedAt),
+	"maple.http.timing.start_delay_ms": round(Num.subtract(entry.startTime, startedAt)),
 	// Queued for a connection, or connecting.
-	"maple.http.timing.stalled_ms": round(entry.requestStart - entry.startTime),
+	"maple.http.timing.stalled_ms": round(Num.subtract(entry.requestStart, entry.startTime)),
 	// Request sent to first response byte: network both ways plus the server.
-	"maple.http.timing.ttfb_ms": round(entry.responseStart - entry.requestStart),
-	"maple.http.timing.download_ms": round(entry.responseEnd - entry.responseStart),
+	"maple.http.timing.ttfb_ms": round(Num.subtract(entry.responseStart, entry.requestStart)),
+	"maple.http.timing.download_ms": round(Num.subtract(entry.responseEnd, entry.responseStart)),
 	// Bytes in hand until the caller resumed: main-thread wait plus decoding.
-	"maple.http.timing.after_response_ms": round(doneAt - entry.responseEnd),
+	"maple.http.timing.after_response_ms": round(Num.subtract(doneAt, entry.responseEnd)),
 	"maple.http.timing.protocol": entry.nextHopProtocol,
 })
 

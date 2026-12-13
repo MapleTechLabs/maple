@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
-import { DateTime, Effect, Schema } from "effect"
+import { Number as Num, DateTime, Effect, Schema } from "effect"
 import {
 	type AlertMaintenanceWindowDocument,
 	AlertMaintenanceWindowUpdateRequest,
@@ -84,12 +84,19 @@ const scheduleWith = Effect.fnUntraced(function* (
 			? parseWarehouseDateTime(current.startsAt)
 			: parseWarehouseDateTime(change.starts_at)
 	// Moving the start keeps the window's length unless an end is given too.
-	const lengthMs = parseWarehouseDateTime(current.endsAt) - parseWarehouseDateTime(current.startsAt)
+	const lengthMs = Num.subtract(
+		parseWarehouseDateTime(current.endsAt),
+		parseWarehouseDateTime(current.startsAt),
+	)
 	const endsAtMs =
 		change.ends_at !== undefined
 			? parseWarehouseDateTime(change.ends_at)
-			: startsAtMs +
-				(change.duration_minutes === undefined ? lengthMs : change.duration_minutes * 60_000)
+			: Num.sum(
+					startsAtMs,
+					change.duration_minutes === undefined
+						? lengthMs
+						: Num.multiply(change.duration_minutes, 60_000),
+				)
 	return { _tag: "once", startsAt: isoAt(startsAtMs), endsAt: isoAt(endsAtMs) }
 })
 

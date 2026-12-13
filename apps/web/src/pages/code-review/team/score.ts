@@ -1,5 +1,5 @@
 import type { CodeReviewTeamMember } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { medianOf } from "@maple/ui/lib/number"
 
 // One 0-100 score per person: 80% quality, 20% merged volume against the team's median. Quality is
@@ -29,7 +29,7 @@ const COMPONENTS: ReadonlyArray<Component> = [
 		prior: 15,
 		tally: (m) => ({
 			defects: m.openAtMergeFindings,
-			trials: m.resolvedFindings + m.openAtMergeFindings,
+			trials: Num.sum(m.resolvedFindings, m.openAtMergeFindings),
 		}),
 	},
 	// Findings merged unfixed per merged pull request: fixing 1 of 1 is not fixing 40 of 45.
@@ -43,7 +43,7 @@ const COMPONENTS: ReadonlyArray<Component> = [
 	{
 		weight: 0.1,
 		prior: 20,
-		tally: (m) => ({ defects: m.firstTryRuns - m.firstTryGreen, trials: m.firstTryRuns }),
+		tally: (m) => ({ defects: Num.subtract(m.firstTryRuns, m.firstTryGreen), trials: m.firstTryRuns }),
 	},
 ]
 
@@ -56,7 +56,7 @@ export type Score = Readonly<{
 	volume: number
 }>
 
-const sum = (values: ReadonlyArray<number>) => Arr.reduce(values, 0, (total, value) => total + value)
+const sum = (values: ReadonlyArray<number>) => Arr.reduce(values, 0, (total, value) => Num.sum(total, value))
 
 /** Scores by login. People with no merged pull request have nothing to judge and are left out. */
 export const teamScores = (members: ReadonlyArray<CodeReviewTeamMember>): ReadonlyMap<string, Score> => {
@@ -69,7 +69,8 @@ export const teamScores = (members: ReadonlyArray<CodeReviewTeamMember>): Readon
 	const pooled = Arr.map(COMPONENTS, (component) => {
 		const tallies = Arr.map(members, component.tally)
 		const trials = sum(Arr.map(tallies, (tally) => tally.trials))
-		const rate = trials === 0 ? 0 : sum(Arr.map(tallies, (tally) => tally.defects)) / trials
+		const rate =
+			trials === 0 ? 0 : Num.divideUnsafe(sum(Arr.map(tallies, (tally) => tally.defects)), trials)
 		return rate > 0 ? rate : null
 	})
 
@@ -79,14 +80,31 @@ export const teamScores = (members: ReadonlyArray<CodeReviewTeamMember>): Readon
 				const team = pooled[index] ?? null
 				if (team === null) return []
 				const { defects, trials } = component.tally(member)
-				const own = (defects + component.prior * team) / (trials + component.prior)
-				return [{ weight: component.weight, goodness: team / (team + own) }]
+				const own = Num.divideUnsafe(
+					Num.sum(defects, Num.multiply(component.prior, team)),
+					Num.sum(trials, component.prior),
+				)
+				return [{ weight: component.weight, goodness: Num.divideUnsafe(team, Num.sum(team, own)) }]
 			})
 			const weights = sum(Arr.map(parts, (part) => part.weight))
 			const quality =
-				weights === 0 ? 0.5 : sum(Arr.map(parts, (part) => part.weight * part.goodness)) / weights
-			const volume = member.mergedPullRequests / (member.mergedPullRequests + teamMerged)
-			const score = 100 * (QUALITY_SHARE * quality + (1 - QUALITY_SHARE) * volume)
+				weights === 0
+					? 0.5
+					: Num.divideUnsafe(
+							sum(Arr.map(parts, (part) => Num.multiply(part.weight, part.goodness))),
+							weights,
+						)
+			const volume = Num.divideUnsafe(
+				member.mergedPullRequests,
+				Num.sum(member.mergedPullRequests, teamMerged),
+			)
+			const score = Num.multiply(
+				100,
+				Num.sum(
+					Num.multiply(QUALITY_SHARE, quality),
+					Num.multiply(Num.subtract(1, QUALITY_SHARE), volume),
+				),
+			)
 			return [member.login, { score, quality, volume }]
 		}),
 	)

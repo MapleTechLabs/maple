@@ -23,7 +23,7 @@ import {
 	formatDurationNs,
 	toolsTableFooter,
 } from "@maple/web-data/lib/tool-analytics"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { type SortState, sortRows } from "../../../kit/table-sort"
 import {
 	type ToolBreakdownRow,
@@ -191,7 +191,7 @@ const Body = <M>(h: Html.H<M>, options: ToolsTableOptions<M>): ReadonlyArray<Vie
 		...row,
 		errorRate: errorRate(row),
 	}))
-	const maxErrorRate = Arr.reduce(prepared, 0, (max, row) => Math.max(max, row.errorRate))
+	const maxErrorRate = Arr.reduce(prepared, 0, (max, row) => Num.ReducerMax.combine(max, row.errorRate))
 	const linkSearch = toolDetailLinkSearch(options.search)
 	return Arr.map(
 		sortRows(prepared, options.sort, (row, key) => SORT_FIELDS.get(key)?.(row)),

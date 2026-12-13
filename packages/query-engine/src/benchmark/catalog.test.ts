@@ -57,6 +57,7 @@ import * as profileQueries from "../ch/queries/profiles"
 import * as promqlQueries from "../ch/queries/promql"
 import * as serviceQueries from "../ch/queries/services"
 import * as sloQueries from "../ch/queries/slos"
+import * as deploymentTrafficQueries from "../ch/queries/deployment-traffic"
 import * as releaseQueries from "../ch/queries/releases"
 import * as costQueries from "../ch/queries/cost"
 import * as searchConsoleQueries from "../ch/queries/search-console"
@@ -318,6 +319,7 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	"signal-presence": signalPresenceQueries,
 	"source-usage": sourceUsageQueries,
 	"aws-ingest": awsIngestQueries,
+	"deployment-traffic": deploymentTrafficQueries,
 	releases: releaseQueries,
 	cost: costQueries,
 	"search-console": searchConsoleQueries,
@@ -355,6 +357,7 @@ const EXEMPT_BUILDERS: ReadonlySet<string> = new Set([
 	"attribute-keys/logAttributeValuesQuery",
 	"attribute-keys/metricScopedAttributeKeysQuery",
 	"attribute-keys/metricScopedAttributeValuesQuery",
+	"attribute-keys/metricInstrumentationScopesQuery",
 	"attribute-keys/metricAttributeValuesQuery",
 	"errors/errorsByTypeQuery",
 	"errors/errorsTimeseriesQuery",
@@ -396,7 +399,8 @@ const EXEMPT_BUILDERS: ReadonlySet<string> = new Set([
 describe("builder coverage", () => {
 	const fixtured = new Set(Arr.map(builderFixtures, (fixture) => `${fixture.module}/${fixture.name}`))
 
-	it("compiles every builder fixture into the catalog", () => {
+	// Compiles every fixture of every builder, ~1s locally; shared CI runners are several times slower.
+	it("compiles every builder fixture into the catalog", { timeout: 20_000 }, () => {
 		const entries = collectBuilderCatalog()
 		expect(entries.length).toBe(builderFixtures.length)
 		// The compiler derives scope from the OrgId predicates on every tenanted

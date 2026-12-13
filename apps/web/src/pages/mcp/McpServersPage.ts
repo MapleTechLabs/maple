@@ -5,7 +5,7 @@ import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { resolveColor } from "@maple/views/charts/theme-colors"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { McpServersSearch } from "../../route/search"
 import { appRequestsLayer, Navigate } from "../../app-requests"
@@ -79,7 +79,7 @@ export const McpServersPageNoDeps = McpServersDef.make({
 	update: {
 		// The window re-reads up to now; a window that cannot move (a custom range) refetches its read.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshMcp.make({}))
 				.run(CompleteMcpServersReloadSpin.make({ version: refreshVersion }))

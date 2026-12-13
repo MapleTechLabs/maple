@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // Tables of the data source world, shared by the static catalogs the playground stores and the
 // SQL that seeds the Docker ClickHouse (`scripts/data-source-world-ch.sh`), so both agree.
@@ -27,8 +27,11 @@ const DAY = 86_400
  * 1, 7 and 30 day marks so counts over those windows hold for 3 hours after seeding.
  */
 export const grid = (step: number, count: number) =>
-	`(SELECT number AS n, number * ${step} + ${step / 2} AS off FROM numbers(${count}) WHERE NOT (${Arr.join(
-		Arr.map([DAY, 7 * DAY, 30 * DAY], (mark) => `abs(toInt64(off) - ${mark}) < 10800`),
+	`(SELECT number AS n, number * ${step} + ${Num.divideUnsafe(step, 2)} AS off FROM numbers(${count}) WHERE NOT (${Arr.join(
+		Arr.map(
+			[DAY, Num.multiply(7, DAY), Num.multiply(30, DAY)],
+			(mark) => `abs(toInt64(off) - ${mark}) < 10800`,
+		),
 		" OR ",
 	)}))`
 

@@ -1,6 +1,6 @@
 import { ServiceName } from "@maple/domain/http"
 import { V2SourceMap } from "@maple/domain/http/v2"
-import { Array as Arr, Order, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Order, Schema } from "effect"
 import type { ServiceRuntime } from "../kit/service-runtimes"
 import type { Issue, Usage, Workload } from "../pages/service-detail/data"
 import type { ServiceDeploys } from "../pages/service-detail/data"
@@ -17,35 +17,41 @@ export const RUNTIMES_SERVICE = "fleet-api"
 
 const MINUTE = 60_000
 const BUCKETS = 60
-const iso = (ms: number) => new Date(ms).toISOString()
-const start = RUNTIMES_NOW - BUCKETS * MINUTE
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
+const start = Num.subtract(RUNTIMES_NOW, Num.multiply(BUCKETS, MINUTE))
 /** A smooth, repeatable wobble in [-1, 1] per bucket. */
 const wobble = (index: number, phase: number) =>
-	Math.sin(index / 4 + phase) * 0.6 + Math.sin(index / 1.7 + phase * 2) * 0.4
+	Num.sum(
+		Num.multiply(Math.sin(Num.sum(Num.divideUnsafe(index, 4), phase)), 0.6),
+		Num.multiply(Math.sin(Num.sum(Num.divideUnsafe(index, 1.7), Num.multiply(phase, 2))), 0.4),
+	)
 
 /** The bucket 9b2f0d1 was first seen in: from here the error rate holds near 1.4%. */
 const DEPLOY_INDEX = 39
 
 export const RUNTIMES_POINTS: ReadonlyArray<DetailPoint> = Array.from({ length: BUCKETS }, (_, index) => {
 	// The chart divides `throughput` by the bucket seconds: it is the bucket's request count.
-	const throughput = Math.round((42 + wobble(index, 0.3) * 6 + (index > 38 ? 4 : 0)) * 60)
-	const baseRate = 0.002 + Math.max(0, wobble(index, 1.1)) * 0.002
+	const throughput = Num.round(
+		Num.multiply(Num.sum(Num.sum(42, Num.multiply(wobble(index, 0.3), 6)), index > 38 ? 4 : 0), 60),
+		0,
+	)
+	const baseRate = Num.sum(0.002, Num.multiply(Num.ReducerMax.combine(0, wobble(index, 1.1)), 0.002))
 	const errorRate =
-		index === 41 || index === 42 ? 0.021 : index >= DEPLOY_INDEX ? baseRate + 0.011 : baseRate
-	const p50 = 18 + wobble(index, 2) * 2
+		index === 41 || index === 42 ? 0.021 : index >= DEPLOY_INDEX ? Num.sum(baseRate, 0.011) : baseRate
+	const p50 = Num.sum(18, Num.multiply(wobble(index, 2), 2))
 	return {
-		bucket: iso(start + index * MINUTE),
+		bucket: iso(Num.sum(start, Num.multiply(index, MINUTE))),
 		throughput,
 		tracedThroughput: throughput,
 		hasSampling: false,
 		samplingWeight: 1,
 		errorRate,
 		p50LatencyMs: p50,
-		p95LatencyMs: p50 * 3.1 + (index === 41 ? 60 : 0),
-		p99LatencyMs: p50 * 6.4 + (index === 41 ? 180 : 0),
+		p95LatencyMs: Num.sum(Num.multiply(p50, 3.1), index === 41 ? 60 : 0),
+		p99LatencyMs: Num.sum(Num.multiply(p50, 6.4), index === 41 ? 180 : 0),
 		apdexScore: index === 41 ? 0.91 : 0.985,
 		totalCount: throughput,
-		partial: index === BUCKETS - 1,
+		partial: index === Num.decrement(BUCKETS),
 	}
 })
 
@@ -56,10 +62,15 @@ export const SHA_DEPLOY = "9b2f0d1e47c6a3b90f2d8e15c4a7b6d3e09f1c28"
 /** The build running at the window start, then one Cloud Run revision rolled out at 14:39. */
 export const RUNTIMES_RELEASES: ReadonlyArray<Release> = [
 	{ bucket: iso(start), commitSha: SHA_OLD, count: 95_000, errorCount: 190 },
-	{ bucket: iso(start + 39 * MINUTE), commitSha: SHA_DEPLOY, count: 58_000, errorCount: 210 },
+	{
+		bucket: iso(Num.sum(start, Num.multiply(39, MINUTE))),
+		commitSha: SHA_DEPLOY,
+		count: 58_000,
+		errorCount: 210,
+	},
 ]
 
-const sumOf = (values: ReadonlyArray<number>) => Arr.reduce(values, 0, (acc, value) => acc + value)
+const sumOf = (values: ReadonlyArray<number>) => Arr.reduce(values, 0, (acc, value) => Num.sum(acc, value))
 
 /** One side of the deploy, read off the chart buckets the way the warehouse sums the minutes. */
 const sideOf = (from: number, to: number) => {
@@ -70,12 +81,15 @@ const sideOf = (from: number, to: number) => {
 	)
 	return {
 		spans: sumOf(Arr.map(points, (point) => point.totalCount)),
-		errors: Math.round(sumOf(Arr.map(points, (point) => point.totalCount * point.errorRate))),
-		p95: p95s[Math.floor(p95s.length * 0.95)] ?? 0,
+		errors: Num.round(
+			sumOf(Arr.map(points, (point) => Num.multiply(point.totalCount, point.errorRate))),
+			0,
+		),
+		p95: p95s[Math.floor(Num.multiply(p95s.length, 0.95))] ?? 0,
 	}
 }
 
-const before = sideOf(DEPLOY_INDEX - 30, DEPLOY_INDEX)
+const before = sideOf(Num.subtract(DEPLOY_INDEX, 30), DEPLOY_INDEX)
 const after = sideOf(DEPLOY_INDEX, BUCKETS)
 
 /** 9b2f0d1, 21 minutes in: errors up from about 0.3% to 1.4%. c41e7a2 predates the window. */
@@ -85,7 +99,7 @@ export const RUNTIMES_DEPLOYS: ServiceDeploys = {
 			serviceName: RUNTIMES_SERVICE,
 			environment: "production",
 			commitSha: SHA_DEPLOY,
-			firstSeen: iso(start + DEPLOY_INDEX * MINUTE),
+			firstSeen: iso(Num.sum(start, Num.multiply(DEPLOY_INDEX, MINUTE))),
 			afterSpans: after.spans,
 			afterErrors: after.errors,
 			afterP95Ms: after.p95,
@@ -106,7 +120,7 @@ export const RUNTIMES_SHIPPED: ServiceDeploys = {
 			serviceName: "fleet-web",
 			environment: "production",
 			commitSha: SHA_DEPLOY,
-			firstSeen: iso(start + (DEPLOY_INDEX + 2) * MINUTE),
+			firstSeen: iso(Num.sum(start, Num.multiply(Num.sum(DEPLOY_INDEX, 2), MINUTE))),
 			afterSpans: 18_400,
 			afterErrors: 20,
 			afterP95Ms: 140,
@@ -128,7 +142,7 @@ export const RUNTIMES_COMMITS: ReadonlyMap<string, Commit> = new Map([
 			authorName: "Ines Duarte",
 			authorLogin: "ines-d",
 			authorAvatarUrl: null,
-			committedAt: RUNTIMES_NOW - 26 * 60 * MINUTE,
+			committedAt: Num.subtract(RUNTIMES_NOW, Num.multiply(Num.multiply(26, 60), MINUTE)),
 			repoFullName: "acme/fleet",
 			htmlUrl: "https://github.com/acme/fleet",
 		},
@@ -141,7 +155,7 @@ export const RUNTIMES_COMMITS: ReadonlyMap<string, Commit> = new Map([
 			authorName: "Kenji Arai",
 			authorLogin: "karai",
 			authorAvatarUrl: null,
-			committedAt: RUNTIMES_NOW - 52 * MINUTE,
+			committedAt: Num.subtract(RUNTIMES_NOW, Num.multiply(52, MINUTE)),
 			repoFullName: "acme/fleet",
 			htmlUrl: "https://github.com/acme/fleet",
 		},
@@ -150,8 +164,8 @@ export const RUNTIMES_COMMITS: ReadonlyMap<string, Commit> = new Map([
 
 const sparkline = (base: number, phase: number) =>
 	Array.from({ length: 30 }, (_, index) => ({
-		bucket: iso(start + index * 2 * MINUTE),
-		count: Math.round(base * (1 + wobble(index, phase) * 0.25)),
+		bucket: iso(Num.sum(start, Num.multiply(Num.multiply(index, 2), MINUTE))),
+		count: Num.round(Num.multiply(base, Num.sum(1, Num.multiply(wobble(index, phase), 0.25))), 0),
 	}))
 
 const operation = (
@@ -167,11 +181,11 @@ const operation = (
 	estimatedSpanCount: spanCount,
 	errorCount,
 	estimatedErrorCount: errorCount,
-	errorRate: errorCount / spanCount,
-	avgDurationMs: p50 * 1.4,
+	errorRate: Num.divideUnsafe(errorCount, spanCount),
+	avgDurationMs: Num.multiply(p50, 1.4),
 	p50DurationMs: p50,
 	p95DurationMs: p95,
-	sparkline: sparkline(spanCount / 30, phase),
+	sparkline: sparkline(Num.divideUnsafe(spanCount, 30), phase),
 })
 
 export const RUNTIMES_OPERATIONS: ReadonlyArray<Operation> = [
@@ -207,16 +221,18 @@ export const RUNTIMES_ISSUES: ReadonlyArray<Issue> = [
 		title: "pgconn: deadlock detected (SQLSTATE 40P01) in UpsertPositions",
 		severity: "high",
 		occurrenceCount: 64,
-		firstSeenAt: iso(start + 41 * MINUTE),
-		lastSeenAt: iso(RUNTIMES_NOW - 2 * MINUTE),
+		firstSeenAt: iso(Num.sum(start, Num.multiply(41, MINUTE))),
+		lastSeenAt: iso(Num.subtract(RUNTIMES_NOW, Num.multiply(2, MINUTE))),
 	},
 	{
 		id: "iss_fleet_02",
 		title: "context deadline exceeded calling routing.Optimize",
 		severity: "medium",
 		occurrenceCount: 11,
-		firstSeenAt: iso(RUNTIMES_NOW - 3 * 24 * 60 * MINUTE),
-		lastSeenAt: iso(RUNTIMES_NOW - 44 * MINUTE),
+		firstSeenAt: iso(
+			Num.subtract(RUNTIMES_NOW, Num.multiply(Num.multiply(Num.multiply(3, 24), 60), MINUTE)),
+		),
+		lastSeenAt: iso(Num.subtract(RUNTIMES_NOW, Num.multiply(44, MINUTE))),
 	},
 ]
 
@@ -247,7 +263,7 @@ const edgeStats = (callCount: number, errorCount: number, avgDurationMs: number,
 	callCount,
 	estimatedCallCount: callCount,
 	errorCount,
-	errorRate: errorCount / callCount,
+	errorRate: Num.divideUnsafe(errorCount, callCount),
 	avgDurationMs,
 	maxDurationMs,
 	hasSampling: false,
@@ -291,7 +307,7 @@ export const RUNTIMES_SOURCE_MAPS: ReadonlyArray<V2SourceMap> = Arr.map(
 			minified_path: path,
 			size_bytes: 482_113,
 			has_sources_content: true,
-			created_at: iso(RUNTIMES_NOW - 50 * MINUTE),
-			last_used_at: index === 0 ? iso(RUNTIMES_NOW - 12 * MINUTE) : null,
+			created_at: iso(Num.subtract(RUNTIMES_NOW, Num.multiply(50, MINUTE))),
+			last_used_at: index === 0 ? iso(Num.subtract(RUNTIMES_NOW, Num.multiply(12, MINUTE))) : null,
 		}),
 )

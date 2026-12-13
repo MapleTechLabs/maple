@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option, Array as Arr } from "effect"
+import { DateTime, Effect, Array as Arr } from "effect"
 import * as f from "../lib/flags"
 import { formatCount, formatTimestamp, printResult, renderFields, renderTable } from "../lib/output"
 import { describeWindow, resolveRangeChecked } from "../core/time"
@@ -10,7 +10,7 @@ import * as Ops from "../core/operations"
 // End users and product events of the org's own apps. Both read a workspace's users directory
 // through its MCP tools, so they run in remote mode only.
 
-const isoOf = (ms: number): string => formatTimestamp(new Date(ms).toISOString())
+const isoOf = (ms: number): string => formatTimestamp(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 export const users = Command.make("users", {
 	since: Flag.String("since").pipe(
@@ -19,7 +19,7 @@ export const users = Command.make("users", {
 	),
 	start: f.start,
 	end: f.end,
-	search: Flag.optional(
+	search: f.optionalText(
 		Flag.String("search").pipe(
 			Flag.withAlias("q"),
 			Flag.withDescription("Part of a user's id, name or email"),
@@ -57,12 +57,12 @@ export const users = Command.make("users", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.listUsers({
 				range,
-				search: Option.getOrUndefined(a.search),
+				search: a.search,
 				errorsOnly: a.errors,
 				groups: a.group,
 				properties: a.property,
 				limit: a.limit,
-				cursor: Option.getOrUndefined(a.cursor),
+				cursor: a.cursor,
 			})
 			yield* printResult(result, {
 				empty: `No identified users in ${describeWindow(a, range)}`,
@@ -222,7 +222,7 @@ export const events = Command.make("events", {
 			),
 		),
 	),
-	search: Flag.optional(
+	search: f.optionalText(
 		Flag.String("search").pipe(Flag.withAlias("q"), Flag.withDescription("Part of the event name")),
 	),
 	limit: f.limitWithDefault(50),
@@ -239,8 +239,8 @@ export const events = Command.make("events", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.listProductEvents({
 				range,
-				kind: Option.getOrUndefined(a.kind),
-				search: Option.getOrUndefined(a.search),
+				kind: a.kind,
+				search: a.search,
 				limit: a.limit,
 			})
 			yield* printResult(result, {

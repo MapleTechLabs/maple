@@ -1,5 +1,5 @@
 import { elementScroll, observeElementOffset, observeElementRect, Virtualizer } from "@tanstack/virtual-core"
-import { Effect, Queue, Stream, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Queue, Stream, Array as Arr, String as Str } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -82,10 +82,14 @@ export const pageScrollerOf = (list: HTMLElement): HTMLElement =>
 
 /** The list's offset inside the scroller: the virtualizer's `scrollMargin`. */
 export const scrollMarginOf = (list: HTMLElement, scroller: HTMLElement): number =>
-	Math.max(
+	Num.ReducerMax.combine(
 		0,
-		Math.round(
-			list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop,
+		Num.round(
+			Num.sum(
+				Num.subtract(list.getBoundingClientRect().top, scroller.getBoundingClientRect().top),
+				scroller.scrollTop,
+			),
+			0,
 		),
 	)
 

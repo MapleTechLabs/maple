@@ -11,7 +11,7 @@
 
 import type { QueryRunResult, TimeseriesPoint } from "../formula-results"
 import { isEngineUngroupedKey } from "../group-key"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 
 /** A point carries data when its `series` map is non-empty. */
 export function hasAnySeriesData(points: ReadonlyArray<TimeseriesPoint>): boolean {
@@ -134,7 +134,7 @@ export function mergeQueryRunResults(
 
 		let suffix = 2
 		while (usedSeriesNames.has(`${base} (${suffix})`)) {
-			suffix += 1
+			suffix = Num.increment(suffix)
 		}
 
 		const next = `${base} (${suffix})`
@@ -240,12 +240,12 @@ export function combineRows(
 }
 
 function shiftBucket(bucket: string, offsetMs: number): string {
-	const parsed = new Date(bucket).getTime()
+	const parsed = Option.getOrUndefined(DateTime.make(bucket))?.epochMilliseconds ?? Number.NaN
 	if (Number.isNaN(parsed)) {
 		return bucket
 	}
 
-	return new Date(parsed + offsetMs).toISOString()
+	return DateTime.formatIso(DateTime.makeUnsafe(Num.sum(parsed, offsetMs)))
 }
 
 /** Move a previous-period result forward onto the current window's buckets. */
@@ -292,7 +292,10 @@ export function appendPercentChangeSeries(
 				if (currentValue === 0) row[deltaSeriesName] = 0
 				continue
 			}
-			row[deltaSeriesName] = ((currentValue - previousValue) / Math.abs(previousValue)) * 100
+			row[deltaSeriesName] = Num.multiply(
+				Num.divideUnsafe(Num.subtract(currentValue, previousValue), Math.abs(previousValue)),
+				100,
+			)
 		}
 	}
 }

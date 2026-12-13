@@ -272,12 +272,19 @@ fn attributes_cost(attributes: &[KeyValue]) -> Attributes {
 fn resource_cost(resource: Option<&Resource>, schema_url: &str) -> Attributes {
     let attributes = resource.map_or(&[][..], |resource| &resource.attributes);
     let mut cost = attributes_cost(attributes);
-    let service_name = attributes
-        .iter()
-        .rev()
-        .find(|attribute| attribute.key == "service.name")
-        .and_then(|attribute| attribute.value.as_ref())
-        .map_or(0, |value| value_cost(value).json);
+    // The last of a repeated key is the one the row's attribute map keeps.
+    let named = |key: &str| {
+        let last = attributes.iter().rev().find(|attribute| attribute.key == key);
+        let value = last.and_then(|attribute| attribute.value.as_ref());
+        value.map(value_cost).unwrap_or_default()
+    };
+    // A resource whose service name reads as empty is stored as `unknown_service`, a colon and
+    // its executable's name. Whether it reads as empty is the encoder's call (zeroed bytes do),
+    // so the longer of the two covers both.
+    let fallback = telemetry::UNKNOWN_SERVICE.len() as u64 + 1;
+    let executable = named("process.executable.name");
+    let service_name = named("service.name").json.max(fallback + executable.json);
+    cost.work += fallback + executable.work;
     cost.json += service_name + text_json(schema_url);
     cost
 }
@@ -355,6 +362,8 @@ pub struct RowPlan {
     pub routing_key: u64,
     /// Traces only: what each resource's rows carry as `events_retention_days`.
     pub events: EventsStamps,
+    /// When the request was planned: the time a log record that carries none is stored at.
+    pub received_unix_nano: u64,
 }
 
 impl RowPlan {
@@ -494,8 +503,14 @@ impl Tally {
             pieces: self.pieces,
             routing_key,
             events: EventsStamps::default(),
+            received_unix_nano: now_unix_nano(),
         }
     }
+}
+
+fn now_unix_nano() -> u64 {
+    let since_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since_epoch.map_or(0, |elapsed| u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX))
 }
 
 /// The rows `request` encodes to once `policy` has sampled it and `mappings` have
@@ -652,7 +667,8 @@ fn exemplars_cost(exemplars: &[Exemplar]) -> Cost {
 }
 
 /// The rows `request` encodes to: one per data point, each repeating its metric's
-/// name, description and unit. Summaries are not stored.
+/// name, description and unit. A summary point is several: its count, its sum and a
+/// gauge per quantile.
 pub fn metric_rows(request: &ExportMetricsServiceRequest) -> RowEstimate {
     let stamps = SourceStamps::uniform(RetentionSignal::Metrics.default_stamp());
     metric_plan("", request, u64::MAX, stamps).total
@@ -732,7 +748,36 @@ pub fn metric_plan(
                             tally.row(RowKind::ExponentialHistogram, row.json + numbers, row.work);
                         }
                     }
-                    Some(metric::Data::Summary(_)) | None => {}
+                    Some(metric::Data::Summary(summary)) => {
+                        // The two names a summary's totals are stored under, built per metric.
+                        let suffix = telemetry::SUMMARY_COUNT_SUFFIX.len() as u64;
+                        let names = 2 * (2 * (metric.name.len() as u64 + suffix) + 16);
+                        for data in &summary.data_points {
+                            let row = point(&data.attributes, &[], data.flags);
+                            let work = row.work + names;
+                            // The count's unit is "1", whatever the metric's is.
+                            let total = row.json + suffix + 1 + FLOAT_JSON + INT_JSON;
+                            tally.row(RowKind::Sum, total, work);
+                            tally.row(RowKind::Sum, total, work);
+                            // A `quantile` key of the sender's, prefixed or not, moves up one prefix.
+                            let prefix = telemetry::EXPORTED_PREFIX.len() as u64;
+                            let family = data.attributes.iter();
+                            let family = family.filter(|kv| telemetry::is_quantile_family(&kv.key));
+                            let (moved_json, moved_work) = family.fold((0, 0), |(json, work), kv| {
+                                let key = kv.key.len() as u64 + prefix;
+                                (json + prefix, work + MAP_ENTRY + key + 16)
+                            });
+                            for quantile in &data.quantile_values {
+                                // Its `quantile` attribute: the key, the text and their punctuation.
+                                let label = display_len(quantile.quantile);
+                                let key = telemetry::QUANTILE_ATTR.len() as u64;
+                                let json = row.json + FLOAT_JSON + key + 6 + label + moved_json;
+                                let work = work + MAP_ENTRY + key + 2 * label + 16 + moved_work;
+                                tally.row(RowKind::Gauge, json, work);
+                            }
+                        }
+                    }
+                    None => {}
                 }
             }
         }

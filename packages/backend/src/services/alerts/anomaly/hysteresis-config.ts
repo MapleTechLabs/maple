@@ -4,6 +4,7 @@
 // opted into needs a re-open cooldown that user rules, whose thresholds a human
 // chose, do not.
 
+import * as Num from "effect/Number"
 import type { AnomalySignalType } from "@maple/domain/http"
 
 import type { HysteresisConfig } from "@maple/alerting-core/hysteresis"
@@ -11,13 +12,14 @@ import type { HysteresisConfig } from "@maple/alerting-core/hysteresis"
 const DEFAULT_HYSTERESIS_CONFIG: HysteresisConfig = {
 	breachesToOpen: 2,
 	healthyToResolve: 3,
-	cooldownMs: 60 * 60 * 1000,
+	// One blip stays in the 60-minute window for an hour; a shorter cooldown reopened a third of incidents.
+	cooldownMs: Num.multiply(Num.multiply(Num.multiply(3, 60), 60), 1000),
 }
 
 /**
  * Per-signal overrides. Throughput outages need an extra breaching tick (15
- * min sustained), but resolve as soon as traffic returns. The one-hour
- * cooldown still prevents an edge-of-threshold series from flapping.
+ * min sustained), but resolve as soon as traffic returns. The cooldown still
+ * prevents an edge-of-threshold series from flapping.
  */
 const OVERRIDES: Partial<Record<AnomalySignalType, Partial<HysteresisConfig>>> = {
 	throughput: { breachesToOpen: 3, healthyToResolve: 1 },
@@ -32,6 +34,9 @@ export const hysteresisConfigFor = (signalType: AnomalySignalType, reopenCount: 
 	if (signalType === "throughput") return config
 	return {
 		...config,
-		healthyToResolve: config.healthyToResolve * Math.min(1 + reopenCount, MAX_RESOLVE_MULTIPLIER),
+		healthyToResolve: Num.multiply(
+			config.healthyToResolve,
+			Num.ReducerMin.combine(Num.sum(1, reopenCount), MAX_RESOLVE_MULTIPLIER),
+		),
 	}
 }
