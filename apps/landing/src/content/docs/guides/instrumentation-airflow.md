@@ -196,7 +196,7 @@ For one board per deployment, add `service.name = "airflow-prod"` to **Where** o
 
 Three rules cover most of what goes wrong. Create them under **Alerts → Rules**. See [Alert rules](/docs/alerting/alert-rules) for every field.
 
-**Failed DAG runs.** Start from the **High error rate** template and pick the Airflow service. The built-in error rate reads root spans, which for Airflow are DAG runs. Lower **Minimum samples** from 50 to a number your deployment reaches in one window, or a quiet deployment never fires.
+**Failed DAG runs.** Start from the **High error rate** template and pick the Airflow service. The built-in error rate reads entry-point spans, which for Airflow are the DAG run root spans. Lower **Minimum samples** from 50 to a number your deployment reaches in one window, or a quiet deployment never fires.
 
 **Task failures.** Open `airflow.ti.finish` on the Metrics page, set **Aggregate** to `increase`, **Where** to `attr.state = "failed"` and **Group by** to `attr.dag_id`, then click **Create alert**. The rule opens in **Query builder** with that query. Alert when the value is above 0, or above the number of failures you accept per window. Set **Breaches to fire** to 1 and **Minimum samples** to 0, because one failed task is one data point. Each DAG gets its own incident. Add `service.name = "airflow-prod"` to **Where** to scope the rule to one deployment.
 
