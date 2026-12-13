@@ -20,6 +20,9 @@ nine sections. Telemetry keeps the original ingest totals and detailed charts av
 ## Changing the layout
 
 There is no edit mode. The controls sit on the cards and every change saves at once.
+A card shows its reorder grip and its menu only while it is pointed at, holds
+keyboard focus or has the menu open, so a card at rest is only its content. Touch
+has no hover, so there the controls always show.
 
 - Drag a card by its header to reorder it. A bar shows where it lands: before the
   target in the top-left half of its box, after it in the other half. The grip takes
@@ -30,9 +33,9 @@ There is no edit mode. The controls sit on the cards and every change saves at o
   card is full width. A row that would end short gives its spare columns to its last
   card whose size was never chosen, so the automatic layout has no holes and a chosen
   size is kept. Telemetry is always Wide.
-- Services, Cloud cost and Infrastructure health have a switch for what they show
-  (for example **Needs attention**, **Slowest** or **Busiest** services). A view uses
-  the data the card already loads.
+- The card menu of Services, Cloud cost and Infrastructure health also picks what
+  the card shows (for example **Needs attention**, **Slowest** or **Busiest**
+  services). A view uses the data the card already loads.
 - **Remove card** leaves **Undo** where the card was for ten seconds and moves focus
   to it. The last card cannot be removed. A card that is added or restored takes the
   focus on its reorder grip.

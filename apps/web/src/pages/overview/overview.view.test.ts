@@ -252,7 +252,7 @@ describe("personalized overview", () => {
 	it("shows the provider breakdown the Cloud cost card was switched to", async () => {
 		const layout = { ...AUTO, cards: [{ id: "cost", size: null, view: "provider" }] } as const
 		const html = await operator({ ...LOADED, home: { layout, visits: [] } })
-		expect(html).toContain('aria-label="Cloud cost shows By provider"')
+		expect(html).toContain('aria-label="Cloud cost options"')
 		expect(html).not.toContain('aria-label="Daily cloud cost by provider"')
 	})
 
@@ -306,8 +306,6 @@ describe("personalized overview", () => {
 			},
 		})
 		const text = textOf(html)
-		// The switch's name carries the view it is on, since the label replaces its text.
-		expect(html).toContain('aria-label="Infrastructure health shows Findings"')
 		expect(text).toContain("Couldn't check Hosts")
 		expect(text).not.toContain("No findings in the last hour.")
 	})

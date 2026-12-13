@@ -42,6 +42,8 @@ import { OverviewMessage as Msg } from "./messages"
 import { loaded, type Home, type HomeModel } from "./home"
 import {
 	CardMenu,
+	QUIET,
+	QUIET_SHIFT,
 	cardView,
 	dragBar,
 	DropPreview,
@@ -51,7 +53,6 @@ import {
 	sections,
 	TakeFocus,
 	UndoSlot,
-	ViewSwitch,
 } from "./Customize"
 import { servicesHref, type SliceSearch } from "./Health"
 import type { Queries } from "./OperatorOverview"
@@ -730,15 +731,17 @@ export const Sections = (
 		const grip = DragGrip(h, {
 			label: `Reorder ${title}`,
 			onMove: (offset) => Msg.EditedSection({ id, action: offset === -1 ? "earlier" : "later" }),
+			// A mouse finds it in the gutter beside the title, so the title lines up with the card.
 			className: cn(
-				"flex size-6 items-center justify-center pointer-coarse:size-11",
-				id !== "telemetry" && "-ml-1.5",
+				"flex size-6 items-center justify-center pointer-coarse:size-11 pointer-fine:absolute pointer-fine:top-1/2 pointer-fine:-left-4 pointer-fine:w-4 pointer-fine:-translate-y-1/2",
+				id !== "telemetry" && "pointer-coarse:-ml-1.5",
+				QUIET,
 			),
 		})
 		// Telemetry has no card padding to absorb the pull, which would cover its touch targets.
 		return HStack(h, {
 			gap: "2",
-			className: cn("-my-1 min-w-0 shrink-0", id === "telemetry" && "pointer-coarse:my-0"),
+			className: cn("relative -my-1 min-w-0 shrink-0", id === "telemetry" && "pointer-coarse:my-0"),
 		})
 			.draggable({ [CARD]: id }, { effectAllowed: "move" })
 			.on("dragstart", () => Msg.StartedCardDrag({ id }))
@@ -767,9 +770,8 @@ export const Sections = (
 				),
 				HStack(h, { gap: "1", className: "ml-auto shrink-0" }).children(
 					h.span
-						.class(cn(muted, "mr-1 hidden @sm/card:inline"))
+						.class(cn(muted, "mr-1 hidden @sm/card:inline", QUIET_SHIFT))
 						.children(link?.[1] ?? "Totals across all environments"),
-					id === "services" || id === "cost" || id === "infra" ? ViewSwitch(h, home, id) : null,
 					CardMenu(h, home, id),
 				),
 			)
@@ -777,9 +779,11 @@ export const Sections = (
 	const tile = (id: SectionId) => {
 		// Telemetry is a row of cards of its own, so it gets the header without a card around it.
 		if (id === "telemetry")
-			return h.section.class("@container/card min-w-0 space-y-3").children(head(id), telemetry())
+			return h.section
+				.class("group/card @container/card min-w-0 space-y-3")
+				.children(head(id), telemetry())
 		const tip = idea && ideas[idea][0] === id ? idea : null
-		return Card(h, "@container/card h-full min-w-0 gap-3 p-4 tabular-nums").children(
+		return Card(h, "group/card @container/card h-full min-w-0 gap-3 p-4 tabular-nums").children(
 			head(id),
 			VStack(h, { gap: "3", className: "min-w-0 flex-1" }).children(
 				body(id),

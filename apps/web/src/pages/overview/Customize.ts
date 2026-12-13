@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** The Overview's layout controls. They sit on the cards themselves: there is no edit mode. */
+/** The Overview's layout controls. They sit on the cards and show on hover or focus: no edit mode. */
 import { Component, Mount } from "effect/ui"
 import { Array as Arr, Effect, Number as Num, Option, Schema } from "effect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -12,8 +12,6 @@ import type { IconName } from "@maple/views/kit/icon.helpers"
 import { CardButton } from "@maple/views/kit/CardButton"
 import { Card } from "@maple/views/kit/Card"
 import { Heading } from "@maple/views/kit/Heading"
-import { Menu } from "@maple/views/kit/Menu"
-import { MenuView } from "@maple/views/kit/MenuView"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { cn } from "@maple/ui/lib/utils"
@@ -69,17 +67,47 @@ const SIZES = [
 	["l", "Wide"],
 ] as const
 
-/** A card's own menu: its size, its place and removing it. */
+/**
+ * A card's control stays out of sight until the card is pointed at, holds keyboard focus or has
+ * its menu open. Touch has no hover, so it always shows.
+ */
+export const QUIET = cn(
+	"transition-[scale,opacity] duration-150 ease-out motion-reduce:transition-none",
+	"[@media(hover:hover)_and_(pointer:fine)]:group-[:not(:hover,:has(:focus-visible),:has([aria-expanded=true]))]/card:opacity-0",
+)
+/** The header text beside the card menu sits where the menu is until the menu shows. */
+export const QUIET_SHIFT = cn(
+	"transition-transform duration-150 ease-out motion-reduce:transition-none",
+	"[@media(hover:hover)_and_(pointer:fine)]:group-[:not(:hover,:has(:focus-visible),:has([aria-expanded=true]))]/card:translate-x-9",
+)
+
+/** A card's own menu: what it shows, its size, its place and removing it. */
 export const CardMenu = (h: H, home: Home, id: SectionId) => {
 	const title = sections[id][0]
 	const at = home.order.indexOf(id)
 	const size = sizeOf(home.state.layout, id)
+	const views = viewsOf(id)
+	const view = id === "services" || id === "cost" || id === "infra" ? cardView(home, id) : null
 	return RowActionsMenu<Msg>(h, {
 		key: `card-menu-${id}`,
 		id: `overview-card-menu-${id}`,
 		label: `${title} options`,
-		className: "pointer-coarse:size-11",
+		className: cn("pointer-coarse:size-11", QUIET),
 		entries: [
+			...(views.length === 0
+				? []
+				: [
+						{
+							_tag: "RadioGroup" as const,
+							label: "Show",
+							items: Arr.map(views, ([value, label]) => ({
+								value,
+								label,
+								isChecked: value === view,
+							})),
+						},
+						{ _tag: "Separator" as const },
+					]),
 			// Telemetry holds a row of charts, so it stays wide.
 			...(id === "telemetry"
 				? []
@@ -120,6 +148,9 @@ export const CardMenu = (h: H, home: Home, id: SectionId) => {
 		],
 		onEmit: (event) => {
 			if (event._tag === "SelectedRadio") {
+				// One menu holds both groups; their values never overlap.
+				if (Arr.some(views, ([value]) => value === event.value))
+					return Msg.PickedCardView({ id, view: event.value })
 				const picked = Arr.findFirst(CardSize.literals, (value) => value === event.value)
 				return picked._tag === "Some" ? Msg.ResizedCard({ id, size: picked.value }) : undefined
 			}
@@ -130,64 +161,29 @@ export const CardMenu = (h: H, home: Home, id: SectionId) => {
 	})
 }
 
-/** The switch for what a card shows, on the cards that offer more than one view. */
-export const ViewSwitch = (h: H, home: Home, id: Viewed) => {
-	const current = cardView(home, id)
-	const label = Option.getOrElse(
-		Option.map(
-			Arr.findFirst(viewsOf(id), ([value]) => value === current),
-			([, text]) => text,
-		),
-		() => "",
-	)
-	return Menu<Msg>(h, {
-		key: `card-view-${id}`,
-		props: { id: `overview-card-view-${id}`, align: "end" },
-		onEmit: (event) =>
-			event._tag === "SelectedRadio" ? Msg.PickedCardView({ id, view: event.value }) : undefined,
-		view: (menu) =>
-			MenuView(h, menu, {
-				className: "w-auto min-w-40",
-				entries: [
-					{
-						_tag: "RadioGroup",
-						label: "Show",
-						items: Arr.map(viewsOf(id), ([value, text]) => ({
-							value,
-							label: text,
-							isChecked: value === current,
-						})),
-					},
-				],
-				toView: ({ trigger, withTrigger }) =>
-					h.span.class("contents").children(
-						withTrigger(
-							trigger(
-								Button(
-									h,
-									{ size: "xs", variant: "ghost", className: "pointer-coarse:h-11" },
-									[
-										Typography(h, { size: "xs", tone: "muted" }).children(label),
-										Icon(h, "ChevronDownIcon", { size: 12 }),
-									],
-								),
-								// The label replaces the visible text, so it has to carry the current view.
-							).attr("aria-label", `${sections[id][0]} shows ${label}`),
-						),
-					),
-			}),
-	})
-}
-
 /** A used tile or Undo took the focus with it: the card that arrived takes it. */
 export const TakeFocus = Mount.make("FocusOverviewControl", {}, (element: HTMLElement) =>
 	Effect.sync(() => element.focus()).pipe(Effect.as(Component.noop)),
 )
 
+/**
+ * Whether the focus was last seen in `element`. A removed element gives the focus up with no
+ * blur, so by then the document cannot tell that from nothing having been focused at all.
+ */
+const watchFocus = (element: HTMLElement) => {
+	const seen = { held: element.contains(document.activeElement) }
+	element.addEventListener("focusin", () => {
+		seen.held = true
+	})
+	element.addEventListener("focusout", () => {
+		seen.held = !element.isConnected
+	})
+	return seen
+}
+
 /** Focus a removed element held is lost; the control named `to` takes it. */
-const handFocus = (element: HTMLElement, to: string) => {
-	const active = document.activeElement
-	if (active === null || active === document.body || element.contains(active))
+const handFocus = (element: HTMLElement, seen: { readonly held: boolean }, to: string) => {
+	if (seen.held || element.contains(document.activeElement))
 		document.querySelector<HTMLElement>(`[aria-label="${to}"]`)?.focus()
 }
 
@@ -199,7 +195,8 @@ const handFocus = (element: HTMLElement, to: string) => {
 export const HoldFocus = Mount.make("HoldOverviewUndoFocus", {}, (element: HTMLElement) =>
 	Effect.gen(function* () {
 		element.focus()
-		yield* Effect.addFinalizer(() => Effect.sync(() => handFocus(element, PAGE_MENU)))
+		const seen = watchFocus(element)
+		yield* Effect.addFinalizer(() => Effect.sync(() => handFocus(element, seen, PAGE_MENU)))
 		return Component.noop
 	}),
 )
@@ -210,7 +207,8 @@ export const HandFocus = Mount.make(
 	{ args: { to: Schema.String } },
 	(element: HTMLElement, { to }) =>
 		Effect.gen(function* () {
-			yield* Effect.addFinalizer(() => Effect.sync(() => handFocus(element, to)))
+			const seen = watchFocus(element)
+			yield* Effect.addFinalizer(() => Effect.sync(() => handFocus(element, seen, to)))
 			return Component.noop
 		}),
 )

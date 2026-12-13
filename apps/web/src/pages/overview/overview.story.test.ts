@@ -118,7 +118,7 @@ const isReading = (s: S, name: string) => argsOf(s, name) !== undefined
 /** The setup poll's Subscription is keyed on whether it runs. */
 const isPolling = (s: S) => Arr.contains(s.subscriptions, "setup-poll:true")
 
-const pendingArgs = (s: S, name: string): Args | undefined =>
+const pendingArgs = (s: Pick<S, "pending">, name: string): Args | undefined =>
 	asArgs(Option.getOrUndefined(Arr.findFirst(s.pending, (run) => run.command.name === name))?.command.args)
 
 const navigationParams = (s: S): URLSearchParams => {
@@ -507,6 +507,41 @@ describe("overview reads", () => {
 					page.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
 					page.expect(button("Undo")).toBeAbsent()
 					page.expect(button("Add Deployments")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("the card menu picks both what a card shows and its size", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const layout = { ...AUTO, order: ["cost", "reviews"] } as const
+					const home = { layout, visits: [] }
+					const key = homeKey("org_story", "user_fixture")
+					const page = yield* HtmlScene.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					page.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					page.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					page.loaded("home", { key, state: home })
+					for (const { name, args } of page.queryInfo)
+						if (args !== undefined && name !== "entry" && name !== "home")
+							page.keepPending(name as never)
+					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
+					const saved = (cards: Layout["cards"]) => {
+						expect(pendingArgs(page, SaveLayout.key)).toEqual({
+							key,
+							layout: { ...layout, cards },
+						})
+						page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+					}
+					// The card has no control of its own for the view: the menu holds both groups.
+					page.expect(HtmlLocator.role("button", { name: "Cloud cost options" })).toExist()
+					page.childEmit(Menu, "card-menu-cost", MenuEvents.SelectedRadio({ value: "provider" }))
+					saved([{ id: "cost", size: null, view: "provider" }])
+					page.childEmit(Menu, "card-menu-cost", MenuEvents.SelectedRadio({ value: "s" }))
+					saved([{ id: "cost", size: "s", view: "provider" }])
 				}),
 			),
 		).resolves.toBeUndefined())
