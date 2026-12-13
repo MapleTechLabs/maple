@@ -27,6 +27,19 @@ const program = Effect.log("Hello!").pipe(Effect.withSpan("hello"))
 Effect.runPromise(program.pipe(Effect.provide(TracerLive)))
 ```
 
+### CPU profiling with an existing tracer
+
+On Node.js 20.16+ and Bun, `Maple.profilingLayer()` exports CPU profiles and links samples to spans from your existing Effect tracer. Provide your tracer layer with `Layer.provideMerge` so the profiler can read it at startup and your app keeps the other services it provides.
+
+```typescript
+import { Maple } from "@maple-dev/effect-sdk/server"
+import { Layer } from "effect"
+
+const TelemetryLive = Maple.profilingLayer({ serviceName: "my-app" }).pipe(Layer.provideMerge(MyTracerLive))
+```
+
+Match your tracer's service name and set the profile destination with the server options or environment variables below. Pass [profiling options](https://maple.dev/docs/explore/profiles/#profiling-options) directly to `Maple.profilingLayer()`. If you already use `Maple.layer()`, enable profiling there with `profiling: true`.
+
 ### Environment Variables
 
 | Variable                      | Description                                                                                                         |

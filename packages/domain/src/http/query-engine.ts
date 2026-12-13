@@ -1649,6 +1649,39 @@ export class ServiceDeploysRequest extends Schema.Class<ServiceDeploysRequest>("
 	),
 ) {}
 
+/** One side of a recorded deployment, bounded even when the deployment took hours. */
+export class DeploymentTrafficRequest extends Schema.Class<DeploymentTrafficRequest>(
+	"DeploymentTrafficRequest",
+)({
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+	targets: Schema.Array(
+		Schema.Struct({
+			service: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+			release: Schema.String.check(Schema.isMaxLength(256)),
+		}),
+	).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+	environment: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+	region: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
+}) {}
+
+export const DeploymentTrafficRow = Schema.Struct({
+	errorTypes: Schema.Array(Schema.String),
+	service: Schema.String,
+	spans: Schema.Number,
+	errors: Schema.Number,
+	p95Ms: Schema.Number,
+	versioned: Schema.Number,
+	matched: Schema.Number,
+	lastRevision: Schema.String,
+})
+export type DeploymentTrafficRow = typeof DeploymentTrafficRow.Type
+export class DeploymentTrafficResponse extends Schema.Class<DeploymentTrafficResponse>(
+	"DeploymentTrafficResponse",
+)({
+	rows: Schema.Array(DeploymentTrafficRow),
+}) {}
+
 export class ServiceDeploysResponse extends Schema.Class<ServiceDeploysResponse>("ServiceDeploysResponse")({
 	/** Versions first seen inside the window, newest first. */
 	deploys: Schema.Array(DeployVerificationRow),
@@ -4794,6 +4827,13 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			payload: ServiceDetailOverviewRequest,
 			success: ServiceDetailOverviewResponse,
 			// Embeds an `execute` sub-query, so it can also surface QueryEngineValidationError.
+			error: validatedQueryEndpointErrors,
+		}).annotate(ScopedTelemetry, true),
+	)
+	.add(
+		HttpApiEndpoint.post("deploymentTraffic", "/deployment-traffic", {
+			payload: DeploymentTrafficRequest,
+			success: DeploymentTrafficResponse,
 			error: validatedQueryEndpointErrors,
 		}).annotate(ScopedTelemetry, true),
 	)

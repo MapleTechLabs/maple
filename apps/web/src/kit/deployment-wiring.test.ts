@@ -25,6 +25,8 @@ describe("wiringLayout", () => {
 		expect(Arr.map(layout.targets, (n) => n.label)).toEqual(["images", "Hyperdrive ad4c48"])
 		expect(layout.paths).toHaveLength(5)
 		expect(layout.sources[0]?.service).toBe("shop-api")
+		expect(layout.sources[0]?.kind).toBe("Cloudflare Worker")
+		expect(Arr.map(layout.targets, (n) => n.kind)).toEqual(["R2 bucket", null])
 		expect(layout.tones).toEqual(["service", "queue", "storage", "database"])
 	})
 

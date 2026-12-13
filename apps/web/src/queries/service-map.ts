@@ -113,7 +113,9 @@ export class GetServiceMapBundle extends Query.Service<GetServiceMapBundle>()("m
 	success: Schema.instanceOf(MapBundleBox),
 }) {
 	static readonly layer = this.toLayer(({ input }) =>
-		warehouseRead(Effect.map(getServiceMapBundle({ data: input }), (bundle) => new MapBundleBox(bundle))),
+		warehouseRead(
+			Effect.map(getServiceMapBundle({ data: input }), (bundle) => new MapBundleBox(bundle, input)),
+		),
 	)
 }
 

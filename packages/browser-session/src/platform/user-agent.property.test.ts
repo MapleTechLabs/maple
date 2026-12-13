@@ -1,4 +1,4 @@
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import { describe, expect, it } from "vitest"
 import { isLikelyBot, parseUserAgent } from "./user-agent"
 
@@ -34,17 +34,12 @@ const CRAWLERS = [
 
 describe("parseUserAgent", () => {
 	it("maps any string onto the closed set of facet values", () => {
-		fc.assert(
-			fc.property(
-				fc.oneof(fc.string({ unit: "binary" }), fc.constantFrom(...PEOPLE, ...CRAWLERS)),
-				(ua) => {
-					const parsed = parseUserAgent(ua)
-					expect(BROWSERS).toContain(parsed.browserName)
-					expect(OSES).toContain(parsed.osName)
-					expect(DEVICES).toContain(parsed.deviceType)
-				},
-			),
-		)
+		Gen.assert(Gen.oneOf(Gen.binaryText(), Gen.pick([...PEOPLE, ...CRAWLERS])), (ua) => {
+			const parsed = parseUserAgent(ua)
+			expect(BROWSERS).toContain(parsed.browserName)
+			expect(OSES).toContain(parsed.osName)
+			expect(DEVICES).toContain(parsed.deviceType)
+		})
 	})
 
 	it("recognizes the OS of every real-browser UA", () => {
@@ -55,33 +50,30 @@ describe("parseUserAgent", () => {
 
 describe("isLikelyBot", () => {
 	it("is false for every real browser, with or without extra product tokens", () => {
-		fc.assert(
-			fc.property(
-				fc.constantFrom(...PEOPLE),
+		Gen.assert(
+			Gen.all([
+				Gen.pick(PEOPLE),
 				// A product named `…bot` or `…crawler` is a crawler token, not a browser's extra one.
-				fc
-					.stringMatching(/^( [A-Za-z]{2,12}\/[0-9.]{1,6})?$/)
-					.filter((extra) => !/bot\/|crawler|spider|headless/i.test(extra)),
-				(ua, extra) => {
-					expect(isLikelyBot(`${ua}${extra}`)).toBe(false)
-				},
-			),
+				Gen.filter(
+					Gen.matching(/^( [A-Za-z]{2,12}\/[0-9.]{1,6})?$/),
+					(extra) => !/bot\/|crawler|spider|headless/i.test(extra),
+				),
+			]),
+			([ua, extra]) => {
+				expect(isLikelyBot(`${ua}${extra}`)).toBe(false)
+			},
 		)
 	})
 
 	it("is true for every crawler, whatever its casing", () => {
-		fc.assert(
-			fc.property(fc.constantFrom(...CRAWLERS), fc.boolean(), (ua, upper) => {
-				expect(isLikelyBot(upper ? ua.toUpperCase() : ua)).toBe(true)
-			}),
-		)
+		Gen.assert(Gen.all([Gen.pick(CRAWLERS), Gen.boolean]), ([ua, upper]) => {
+			expect(isLikelyBot(upper ? ua.toUpperCase() : ua)).toBe(true)
+		})
 	})
 
 	it("ignores case for any string", () => {
-		fc.assert(
-			fc.property(fc.string({ unit: "binary" }), (ua) => {
-				expect(isLikelyBot(ua)).toBe(isLikelyBot(ua.toLowerCase()))
-			}),
-		)
+		Gen.assert(Gen.binaryText(), (ua) => {
+			expect(isLikelyBot(ua)).toBe(isLikelyBot(ua.toLowerCase()))
+		})
 	})
 })

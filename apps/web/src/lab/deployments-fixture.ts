@@ -6,7 +6,7 @@ import type { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import { DeploymentId } from "@maple/primitives"
 import { Array as Arr } from "effect"
 
-export const DEPLOYMENTS_NOW_MS = Date.UTC(2026, 11, 4, 1, 0)
+export const DEPLOYMENTS_NOW_MS = Math.floor(Date.now() / 60_000) * 60_000
 
 const worker = (
 	fqn: string,
@@ -62,6 +62,12 @@ const shopState = (options: {
 			{ type: "send_email", name: "EMAIL" },
 			{ type: "queue", name: "ORDERS", queueName: "shop-orders" },
 		]),
+		"shop/prd/archive": {
+			resourceType: "Cloudflare.R2.Bucket",
+			fqn: "archive",
+			status: "created",
+			attr: { bucketName: "shop-archive" },
+		},
 		"shop/prd/images": {
 			resourceType: "Cloudflare.R2.Bucket",
 			fqn: "images",
@@ -100,7 +106,6 @@ const shopState = (options: {
 const snapshotOf = (options: Parameters<typeof shopState>[0]): DeploymentSnapshot =>
 	snapshotFromAlchemyState(shopState(options)).snapshot
 
-const at = (minutesAgo: number) => new Date(DEPLOYMENTS_NOW_MS - minutesAgo * 60_000).toISOString()
 const id = (n: number) => DeploymentId.make(`0000000${n}-0000-4000-8000-000000000000`)
 
 type Row = Readonly<{ deployment: V2Deployment; snapshot: DeploymentSnapshot | null }>
@@ -112,28 +117,33 @@ const row = (
 		readonly services?: ReadonlyArray<string>
 	},
 	snapshot: DeploymentSnapshot | null,
-): Row => ({
-	snapshot,
-	deployment: {
-		object: "deployment",
-		id: id(n),
-		stack: fields.stack,
-		stage: fields.stage,
-		environment: "production",
-		release: fields.release,
-		services:
-			fields.services ??
-			Arr.flatMap(snapshot?.resources ?? [], (r) => (r.service === undefined ? [] : [r.service])),
-		outcome: fields.outcome,
-		ci_url: null,
-		actor: "octocat",
-		resource_count: snapshot?.resources.length ?? 0,
-		edge_count: snapshot?.edges.length ?? 0,
-		started_at: at(fields.minutesAgo + 4),
-		finished_at: at(fields.minutesAgo),
-		created_at: at(fields.minutesAgo),
-	},
-})
+	nowMs = DEPLOYMENTS_NOW_MS,
+): Row => {
+	const at = (minutesAgo: number) => new Date(nowMs - minutesAgo * 60_000).toISOString()
+	return {
+		snapshot,
+		deployment: {
+			object: "deployment",
+			id: id(n),
+			stack: fields.stack,
+			stage: fields.stage,
+			environment: "production",
+			release: fields.release,
+			services:
+				fields.services ??
+				Arr.flatMap(snapshot?.resources ?? [], (r) => (r.service === undefined ? [] : [r.service])),
+			outcome: fields.outcome,
+			ci_url: null,
+			actor: "octocat",
+			has_snapshot: snapshot !== null,
+			resource_count: snapshot?.resources.length ?? 0,
+			edge_count: snapshot?.edges.length ?? 0,
+			started_at: at(fields.minutesAgo + 4),
+			finished_at: at(fields.minutesAgo),
+			created_at: at(fields.minutesAgo),
+		},
+	}
+}
 
 /** Newest first, as the API lists them. */
 const ROWS: ReadonlyArray<Row> = [
@@ -205,5 +215,53 @@ export const deploymentDetail = (deploymentId: string): V2DeploymentDetail | und
 		snapshot: self.snapshot,
 		previous_id: prev === null ? null : prev.deployment.id,
 		diff: self.snapshot === null ? null : diffSnapshots(prev?.snapshot ?? undefined, self.snapshot),
+	}
+}
+
+/** One shared synthetic stack for the map, service charts and cost attribution labs. */
+export const fleetDeployment = (nowMs = DEPLOYMENTS_NOW_MS): V2DeploymentDetail => {
+	const { snapshot } = snapshotFromAlchemyState(
+		{
+			web: worker("web", "example-site", "updated", "fleet-web", [
+				{ type: "service", name: "GATEWAY", service: "example-gateway" },
+			]),
+			gateway: worker("gateway", "example-gateway", "updated", "fleet-gateway", [
+				{ type: "service", name: "SEARCH", service: "example-search" },
+			]),
+			api: {
+				resourceType: "GCP.CloudRun.Service",
+				fqn: "api",
+				status: "updated",
+				attr: { serviceName: "fleet-api" },
+			},
+			worker: {
+				resourceType: "AWS.ECS.Service",
+				fqn: "worker",
+				status: "updated",
+				attr: { serviceName: "fleet-worker" },
+			},
+			search: worker("search", "example-search", "updated", "fleet-search", []),
+		},
+		new Map([
+			["api", "fleet-api"],
+			["worker", "fleet-worker"],
+		]),
+	)
+	return {
+		...row(
+			5,
+			{
+				stack: "fleet",
+				stage: "prd",
+				release: "9b2f0d1e47c6a3b90f2d8e15c4a7b6d3e09f1c28",
+				minutesAgo: 20,
+				outcome: "succeeded",
+			},
+			snapshot,
+			nowMs,
+		).deployment,
+		previous_id: null,
+		snapshot,
+		diff: diffSnapshots(undefined, snapshot),
 	}
 }
