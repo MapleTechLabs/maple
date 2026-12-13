@@ -159,7 +159,7 @@ export default {
 
 `telemetry.layer` MUST live in the same runtime as your routes — provide it to the layer composition you hand to `HttpRouter.toWebHandler`, not a separate per-request runtime, or your spans won't pick up the Tracer reference.
 
-When no ingest key is set (neither `ingestKey` nor `MAPLE_INGEST_KEY`) and the endpoint is the public Maple ingest, the SDK runs in no-op mode: buffers are drained so they don't grow across the isolate's lifetime, but no requests are made. Against any other endpoint (a local `maple start`, your own collector) it exports without an `Authorization` header. After a flush failure, the failed batch is restored ahead of newer telemetry and that signal sleeps 60s before retrying. Trace and log cooldowns are independent. An outage is logged once per signal (`flush failed`), its retries are silent, and one `flush recovered` line follows when export works again.
+When no ingest key is set (neither `ingestKey` nor `MAPLE_INGEST_KEY`) and the endpoint is the public Maple ingest, the SDK runs in no-op mode: buffers are drained so they don't grow across the isolate's lifetime, but no requests are made. Against any other endpoint (a local `maple start`, your own collector) it exports without an `Authorization` header. After a transient flush failure (network, timeout, 408, 429, 5xx), the failed batch is restored ahead of newer telemetry and that signal sleeps 60s, or as long as the response's `Retry-After` says (1s to 10min), before retrying. A batch the endpoint refuses for good is not retried: a 413 halves the request until only the oversized items are dropped (at most 16 splits per request, so one refused at any size costs a bounded number of POSTs), and any other 4xx drops the batch, logged once per status. Requests carry at most 1000 items. Trace and log cooldowns are independent. An outage is logged once per signal (`flush failed`), its retries are silent, and one `flush recovered` line follows when export works again.
 
 ### Cloudflare-specific options
 
@@ -212,6 +212,11 @@ const program = Effect.log("Hello!").pipe(Effect.withSpan("hello"))
 
 Effect.runPromise(program.pipe(Effect.provide(TracerLive)))
 ```
+
+`Maple.layer` sends telemetry every 5 seconds (`tracerExportInterval`), when the tab is
+hidden or closes, and when the layer is released. `OtlpExporter.Flusher` sends what is
+pending. It runs the same engine as [`MapleFlush.make`](#client--browser), which adds
+global error capture, Web Vitals and a `flush()` you can call outside Effect.
 
 ### React Native
 
@@ -336,7 +341,7 @@ yield * Maple.track("checkout_completed", { plan: "pro" })
 
 - **Cross-subdomain visitors.** The persistent visitor id lives in localStorage _and_ a cookie scoped to your registered domain, so a marketing site on `example.com` and the app on `app.example.com` resolve to the same `VisitorId` — that is what links an anonymous pre-signup visit to the account it becomes. Session ids stay per-origin. Scope it with `privacy: { crossSubdomainCookie, cookieDomain }`.
 
-- **Consent.** `privacy: { requireConsent: true }` holds all capture until `setConsent(true)`; Global Privacy Control is honored by default and suppresses the persistent visitor id.
+- **Consent.** `privacy: { requireConsent: true }` holds all capture until `setConsent(true)`. Global Privacy Control is honored by default and suppresses the persistent visitor id. A span exports only if capture was open when it started and stayed open, so nothing from before a grant or across a revoke is sent.
 
 If `@maple-dev/browser` is also on the page, it owns the session and this SDK's replay/emission stands down automatically — exactly one recorder runs, and spans link to that session via the shared sink. Use one or the other for replay, not both.
 
@@ -479,6 +484,11 @@ Both server and client layers accept these options:
 | `metricsExportInterval` | No                            | Metrics export interval                                                                    |
 | `shutdownTimeout`       | No                            | Graceful shutdown timeout                                                                  |
 | `traceSampleRate`       | No (server / Cloudflare only) | Share of new traces to export, `0` to `1`. Default: every trace. See [Sampling](#sampling) |
+| `onDrop`                | No                            | Called with `{ signal, count, total, reason }` when spans or log records are dropped       |
+
+`onDrop` reports `reason: "queue_full"` when a buffer is full and, on the flushable presets,
+`reason: "rejected"` when the endpoint refused a batch for good. Without it the SDK warns
+on `console` when a signal's dropped total reaches 1, 10, 100, and so on.
 
 `excludeLogSpans` (skip Effect log spans in OTLP log attributes) and the
 [span options](#span-options) below are accepted by every preset. `MapleFlush.make`

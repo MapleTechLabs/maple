@@ -1,9 +1,10 @@
 import { describe, expect, it } from "@effect/vitest"
+import { Array as Arr, Duration, Effect, Layer, Number as Num, Option, Tracer } from "effect"
 import { vi } from "vitest"
-import { Effect, Layer, Option, Tracer, Array as Arr } from "effect"
 import { makeSpanBuffer, type OtlpSpan } from "../shared/flushable-tracer.js"
+import { nowMillis, nowNanos } from "../shared/time.js"
 import { makeArgsScrubber, REDACTED } from "./args.js"
-import { makeFoldkitTracing, NAVIGATION_ARG, nowNanos } from "./tracer.js"
+import { makeFoldkitTracing, NAVIGATION_ARG } from "./tracer.js"
 
 const setup = (
 	options: {
@@ -258,7 +259,7 @@ describe("Foldkit navigation timing", () => {
 	it("keeps a navigation short when the machine slept earlier in the page's life", async () => {
 		const { buffer, tracing, runCommand } = setup()
 		// `performance.now()` stands still while the machine sleeps; the wall clock does not.
-		const wake = Date.now() + 900_000
+		const wake = Num.sum(nowMillis(), Duration.toMillis(Duration.minutes(15)))
 		const dateNow = vi.spyOn(Date, "now").mockImplementation(() => wake)
 		const id = tracing.startNavigation({
 			kind: "navigate",

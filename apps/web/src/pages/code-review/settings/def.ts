@@ -7,6 +7,7 @@ import { Html } from "effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { initOpportunity, OpportunityState } from "../kit/Opportunity"
 import { initRepoList, RepoFilter, RepoListState } from "./repositories"
 import { nativePageProps } from "../../../context"
 import { GetPrReviewConfig, GetPrReviewSettings } from "../../../queries/code-review"
@@ -49,6 +50,9 @@ export const SettingsModel = Schema.Struct({
 	configuring: Schema.NullOr(VcsRepositoryId),
 	/** The open dialog's form; the closed dialog drops it, so the next open starts again. */
 	repoForm: Schema.NullOr(RulesFormModel),
+	opportunity: OpportunityState,
+	/** This visit reported `code_review_settings_viewed`. */
+	isViewTracked: Schema.Boolean,
 })
 export type SettingsModel = typeof SettingsModel.Type
 
@@ -66,6 +70,8 @@ export const ENTRY_MODEL: SettingsModel = {
 	isDialogOpen: false,
 	configuring: null,
 	repoForm: null,
+	opportunity: initOpportunity(),
+	isViewTracked: false,
 }
 
 export const SettingsMessage = UiSchema.TaggedEnum({
@@ -86,6 +92,8 @@ export const SettingsMessage = UiSchema.TaggedEnum({
 	ToggledRepo: { repositoryId: VcsRepositoryId, fullName: Schema.String, isEnabled: Schema.Boolean },
 	SettledSetPrReview: { repositoryId: VcsRepositoryId, failure: Schema.NullOr(LoadFailure) },
 	ClickedConfigure: { repositoryId: VcsRepositoryId },
+	ClickedReviewOpportunity: {},
+	SettledReviewOpportunity: { failure: Schema.NullOr(LoadFailure) },
 	ClosedRepoDialog: {},
 	GotRepoForm: { message: RulesFormMessage },
 	SettledSaveRepoConfig: {

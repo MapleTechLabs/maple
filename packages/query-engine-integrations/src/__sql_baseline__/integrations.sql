@@ -3571,7 +3571,7 @@ SELECT
 
 -- builder:cloudflare-infra-breakdowns:cloudflareZoneFacetsQuery:default
 SELECT
-          if(metrics_sum.Attributes['server.address'] != '', metrics_sum.Attributes['server.address'], metrics_sum.Attributes['http.host']) AS name,
+          metrics_sum.Attributes['server.address'] AS name,
           sum(metrics_sum.Value) AS count,
           'host' AS facetType
         FROM metrics_sum
@@ -3580,7 +3580,7 @@ SELECT
           AND metrics_sum.MetricName = 'cloudflare.http.requests'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND if(metrics_sum.Attributes['server.address'] != '', metrics_sum.Attributes['server.address'], metrics_sum.Attributes['http.host']) != ''
+          AND metrics_sum.Attributes['server.address'] != ''
         GROUP BY name
         ORDER BY count DESC
         LIMIT 100
@@ -3776,7 +3776,7 @@ SELECT
           metrics_sum.Attributes['firewall.source'] AS source,
           metrics_sum.Attributes['firewall.action'] AS action,
           metrics_sum.Attributes['firewall.rule_id'] AS ruleId,
-          if(metrics_sum.Attributes['server.address'] != '', metrics_sum.Attributes['server.address'], metrics_sum.Attributes['http.host']) AS host,
+          metrics_sum.Attributes['server.address'] AS host,
           sum(metrics_sum.Value) AS events
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
@@ -3926,7 +3926,7 @@ SELECT
           AND metrics_sum.MetricName IN ('cloudflare.http.requests', 'cloudflare.http.bytes', 'cloudflare.http.visits')
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND if(metrics_sum.Attributes['server.address'] != '', metrics_sum.Attributes['server.address'], metrics_sum.Attributes['http.host']) IN ('example.com')
+          AND metrics_sum.Attributes['server.address'] IN ('example.com')
           AND metrics_sum.Attributes['http.status_class'] IN ('5xx')
         GROUP BY serviceName
         ORDER BY requests DESC
@@ -3996,7 +3996,7 @@ SELECT
           AND metrics_sum.MetricName = 'cloudflare.http.requests'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND if(metrics_sum.Attributes['server.address'] != '', metrics_sum.Attributes['server.address'], metrics_sum.Attributes['http.host']) IN ('example.com')
+          AND metrics_sum.Attributes['server.address'] IN ('example.com')
           AND metrics_sum.Attributes['http.status_class'] IN ('5xx')
         GROUP BY bucket, statusClass
         ORDER BY bucket ASC, statusClass ASC
@@ -4034,7 +4034,7 @@ SELECT
           AND metrics_sum.MetricName IN ('cloudflare.http.requests', 'cloudflare.http.bytes', 'cloudflare.http.visits')
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND if(metrics_sum.Attributes['server.address'] != '', metrics_sum.Attributes['server.address'], metrics_sum.Attributes['http.host']) IN ('example.com')
+          AND metrics_sum.Attributes['server.address'] IN ('example.com')
           AND metrics_sum.Attributes['http.status_class'] IN ('5xx')
         GROUP BY serviceName, bucket
         ORDER BY serviceName ASC, bucket ASC

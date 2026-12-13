@@ -4,7 +4,7 @@
  * Engine-agnostic: runs on `WorkflowEngine.layerMemory` + `TestClock` in unit tests and on
  * `PgWorkflowEngine` in production (`AlertFlowRunner`).
  *
- * Key consistency guarantees over the v1 token loop:
+ * Workflow consistency guarantees:
  * - Every node commits its encoded decision in a durable `Activity`, so retries replay memoized
  *   results instead of re-querying ClickHouse or re-evaluating gates at a newer timestamp.
  * - Multi-input non-correlate nodes use AND-join over all reachable upstream branches (branches

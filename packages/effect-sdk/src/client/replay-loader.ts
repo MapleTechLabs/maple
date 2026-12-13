@@ -19,12 +19,12 @@ import {
 	type SessionEventSink,
 	type MetadataSessionHandle,
 } from "@maple/browser-session"
+import { Number as Num, String as Str } from "effect"
+import { CLIENT_SDK_HINT } from "../version.js"
 import { browserNavigator } from "./browser-globals.js"
 import { isBrowserNoise } from "./error-noise.js"
 import { setupStandaloneSession } from "./standalone-session.js"
 import { getCurrentIdentity } from "./user.js"
-import { CLIENT_SDK_HINT } from "../version.js"
-import { String as Str } from "effect"
 
 export interface ClientReplayConfig {
 	/** Record rrweb session replays. Default `true`. */
@@ -111,7 +111,7 @@ export const startClientSession = (config: ClientSessionConfig): ClientSessionHa
 	let rotateOnNextStart = false
 
 	const stopRuntime = async (flush: boolean): Promise<void> => {
-		generation++
+		generation = Num.increment(generation)
 		const previous = runtime
 		runtime = undefined
 		if (!previous) return
@@ -140,7 +140,8 @@ export const startClientSession = (config: ClientSessionConfig): ClientSessionHa
 		const sampled = replayEnabled && claimReplaySample(config.replay?.sampleRate ?? 1)
 		const next: Runtime = { sink: startEventSink(engineConfig, session.id) }
 		runtime = next
-		const ownGeneration = ++generation
+		generation = Num.increment(generation)
+		const ownGeneration = generation
 
 		if (sampled) {
 			void import("./replay.js")

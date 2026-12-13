@@ -1,7 +1,7 @@
 /**
  * This oracle owns when an alert opens, resolves and changes severity, check by check: the anomaly
  * detector's fold (`foldObservation` in `hysteresis.ts`) and the tiered machine user rules run
- * (`encodeTick`, `appendTick`, `resolveActiveSeverity`, `countersFromHistory`, `seedHistory` in
+ * (`encodeTick`, `appendTick`, `resolveActiveSeverity`, `countersFromHistory` in
  * `tiers.ts`), checked on every value they return after every check.
  *
  * ```ts
@@ -12,7 +12,6 @@
  *   // → the worst tier with N of the last M checks breaching it, the newest among them; else the
  *   //   worst tier at or below `current` whose last R checks are not all clear; else null
  * countersFromHistory(history, policy) // → trailing breach run (capped at N), trailing all-clear run (capped at R)
- * seedHistory(counters, severity, policy) // → a pre-history row that replays the same future
  * ```
  *
  * Both machines store less than they were told. The fold caps its counters ("they are only ever
@@ -39,19 +38,16 @@
  * stored row's after a skipped check. For every policy, tier set and check sequence, the tier
  * machine's severity follows the tiers, its counters are the two trailing runs capped at N and R,
  * and its stored history is the last max(M, N, R) checks in the format rows already hold (two bits
- * per tier, warning low; clear 0, hold 1, breach 2), so a steady rule stores the same array. For
- * every row a single-tier, in-a-row rule wrote before histories existed, `seedHistory` replays the
- * same future as the full history, and keeps only what the policy reads when the rule has since
- * lowered N or R. A caller sees an alert that pages during its cooldown, never resolves, sits at the
+ * per tier, warning low; clear 0, hold 1, breach 2), so a steady rule stores the same array.
+ * A caller sees an alert that pages during its cooldown, never resolves, sits at the
  * wrong severity, or a state row rewritten on every check.
  *
  * The model (`hysteresis.oracle-model.ts`) counts runs without a cap and keeps every check, and
  * reads the rules above, nothing of production. Each check starts production from the row or
  * history the previous one stored, as the scheduler does from Postgres, so every intermediate row is
- * a resume point; fold histories also start from rows above the cap (the uncapped predecessor's) and
- * tier histories hand the counters at a chosen check to `seedHistory`. Generated checks are a few
- * milliseconds apart against cooldowns of a few milliseconds, so the quiet period's end is hit
- * exactly; constructed histories reach each edge every run.
+ * a resume point; fold histories also start from rows above the cap (the uncapped predecessor's).
+ * Generated checks are a few milliseconds apart against cooldowns of a few milliseconds, so the
+ * quiet period ends exactly on a check. Constructed histories reach each edge every run.
  *
  * Limits: one config per fold history. The anomaly detector raises `healthyToResolve` with the
  * reopen count only while the healthy run is 0, but a requirement raised under a capped run reads the
@@ -60,20 +56,12 @@
  * only with the cooldown off, since whether it sits inside a running quiet period is undecided. Fold
  * rows with both counters non-zero are not generated: nothing writes them. The tier policy stays small (N, R to 4, M to N + 5, of the
  * domain's 30) and takes the previous answer as `current`; a rule edit that moves an incident's tier
- * belongs to `planAlertLifecycle`. A row without history on a rule since edited to N of M or a
- * recovery band does not replay its window, and nothing decides whether it should.
+ * belongs to `planAlertLifecycle`.
  */
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
 import { foldObservation } from "./hysteresis"
-import {
-	appendTick,
-	classifyTier,
-	countersFromHistory,
-	encodeTick,
-	resolveActiveSeverity,
-	seedHistory,
-} from "./tiers"
+import { appendTick, classifyTier, countersFromHistory, encodeTick, resolveActiveSeverity } from "./tiers"
 import {
 	expectedClassify,
 	expectedFold,
@@ -90,7 +78,6 @@ import {
 	type TierStatus,
 	type TierStep,
 	type TierTick,
-	expectedSeededHistory,
 } from "./hysteresis.oracle-model"
 
 const START_MS = 1_000
@@ -427,10 +414,6 @@ interface TierHistory {
 	readonly ticks: ReadonlyArray<number>
 	/** encodeTick receives the levels worst first. */
 	readonly levelsWorstFirst: boolean
-	/** The check after which a pre-history row is taken, modulo the checks. */
-	readonly resumeAt: number
-	/** How much the rule lowered N and R since the pre-history row was stored. */
-	readonly loweredBy: number
 }
 
 const tierArbitrary: Gen.Arbitrary<TierHistory> = Gen.all({
@@ -440,8 +423,6 @@ const tierArbitrary: Gen.Arbitrary<TierHistory> = Gen.all({
 	healthyToResolve: Gen.int(1, 4),
 	ticks: Gen.array(Gen.int(0, 4), { minLength: 2, maxLength: 30 }),
 	levelsWorstFirst: Gen.boolean,
-	resumeAt: Gen.int(0, 30),
-	loweredBy: Gen.oneOf(Gen.Constant(0), Gen.int(0, 3)),
 })
 
 const RULES: ReadonlyArray<ReadonlyArray<Severity>> = [
@@ -476,9 +457,6 @@ const tierTick = (severities: ReadonlyArray<Severity>, code: number): TierTick =
 
 interface TierRun extends TierPlan {
 	readonly levelsWorstFirst: boolean
-	/** The check after which the seed property swaps in a pre-history row. */
-	readonly resumeAt: number
-	readonly loweredBy: number
 }
 
 const resolveTiers = (h: TierHistory): TierRun => {
@@ -490,22 +468,6 @@ const resolveTiers = (h: TierHistory): TierRun => {
 		healthyToResolve: h.healthyToResolve,
 		ticks: Arr.map(h.ticks, (code) => tierTick(severities, code)),
 		levelsWorstFirst: h.levelsWorstFirst,
-		resumeAt: h.resumeAt % (h.ticks.length - 1),
-		loweredBy: h.loweredBy,
-	}
-}
-
-/**
- * The rules histories existed for: one tier, breaches in a row, no recovery band (#1509 added N of M,
- * recovery values and histories together). A hold reads as clear there.
- */
-const resolveLegacy = (h: TierHistory): TierRun => {
-	const run = resolveTiers({ ...h, rule: h.rule % 2, extraWindow: 0 })
-	return {
-		...run,
-		ticks: Arr.map(run.ticks, (tick) =>
-			Arr.map(tick, (level) => ({ ...level, status: level.status === "breach" ? "breach" : "clear" })),
-		),
 	}
 }
 
@@ -767,196 +729,6 @@ Oracle.test({
 				Arr.map(trace, (o, i) =>
 					i === 3 && isRecord(o.value) && Arr.isArray(o.value.history)
 						? { ...o, value: { ...o.value, history: [0, ...o.value.history] } }
-						: o,
-				),
-		},
-	],
-})
-
-// ---- seeded replay ----
-
-/** The policy a pre-history row was stored under: N and R `loweredBy` higher, in a row. */
-const storedUnder = (plan: TierRun) => ({
-	breachesToOpen: plan.breachesToOpen + plan.loweredBy,
-	breachWindow: plan.breachesToOpen + plan.loweredBy,
-	healthyToResolve: plan.healthyToResolve + plan.loweredBy,
-})
-
-/** What the row's counters at `resumeAt` stood for, as `seedHistory` owes it, before any trimming. */
-const storedRuns = (plan: TierRun, kept: number) => {
-	const before = storedUnder(plan)
-	return expectedSeededHistory(
-		Arr.take(plan.ticks, plan.resumeAt + 1),
-		plan.severities[0] ?? "warning",
-		{ breaches: before.breachesToOpen, healthy: before.healthyToResolve },
-		kept,
-	)
-}
-
-/**
- * Folds every check from the full history, and from the check after `resumeAt` also from the history
- * `seedHistory` rebuilds out of the counters stored there, the way `planAlertLifecycle` reads a
- * pre-history row. The resumed fold's answers are observed, and so is the history seeded from the
- * counters the row holds when it was stored before the rule lowered N and R, which a skipped check
- * stores as it is (`planAlertLifecycle`).
- */
-const seedDriver: Oracle.Driver<TierRun> = (plan, observe) => {
-	const policy = policyOf(plan)
-	const severity = plan.severities[0] ?? "warning"
-	const before = storedUnder(plan)
-	let stored: ReadonlyArray<number> = []
-	let history: ReadonlyArray<number> = []
-	let active: Severity | null = null
-	let seeded: { history: ReadonlyArray<number>; active: Severity | null } | null = null
-	for (const [index, tick] of plan.ticks.entries()) {
-		try {
-			const code = encodeTick(levelsOf(plan, tick))
-			if (seeded !== null) {
-				const next = appendTick(seeded.history, code, policy)
-				const nextActive = resolveActiveSeverity(next, plan.severities, seeded.active, policy)
-				seeded = { history: next, active: nextActive }
-				observe("resumed", { severity: nextActive, ...countersFromHistory(next, policy) })
-			}
-			history = appendTick(history, code, policy)
-			stored = appendTick(stored, code, before)
-			active = resolveActiveSeverity(history, plan.severities, active, policy)
-			if (index === plan.resumeAt) {
-				seeded = {
-					history: seedHistory(countersFromHistory(history, policy), severity, policy),
-					active,
-				}
-				observe("seeded", seedHistory(countersFromHistory(stored, before), severity, policy))
-			}
-		} catch (error) {
-			observe("resumed", { error: String(error) })
-			return
-		}
-	}
-}
-
-interface SeedExpected {
-	readonly resumed: ReadonlyArray<TierStep>
-	readonly seeded: ReadonlyArray<number>
-}
-
-Oracle.test({
-	id: "tiers-seed",
-	statement:
-		"For every single-tier rule counting breaches in a row with no recovery value, sequence of checks and check k, folding the later checks from seedHistory(the counters stored after k, the rule's severity) gives the same severities and counters as folding them from the full history; and for counters stored under a higher N and R that the rule has since lowered, seedHistory gives the stored runs as checks (healthy ones, or breaching ones), only the last max(M, N, R) of them.",
-	authority:
-		'tiers.ts seedHistory JSDoc ("A history for a state row written before histories existed. The counters are trailing runs, at most one of them non-zero, so they replay exactly"); tiers.test.ts ("replays a pre-history state row from its counters"); #1509 added N of M, recovery values and histories in one change; appendTick JSDoc ("keeping only what the policy can still read"), which every stored history follows, and planAlertLifecycle stores a seeded history as it is on a skipped check.',
-	limits: "As tiers-severity, restricted to the rules that existed before histories, lowered by up to 3. A row without history on a rule since edited to N of M or a recovery band is not covered: it does not replay the window, and nothing decides whether it must.",
-	owns: ["src/tiers.ts#seedHistory"],
-	histories: {
-		arbitrary: tierArbitrary,
-		runs: 150,
-		seed: 1,
-		states: [
-			"resumed inside a breach run",
-			"resumed inside a healthy run",
-			"resumed with an incident open",
-			"stored runs longer than the history keeps",
-		],
-		constructed: [
-			{
-				name: "resume mid breach run",
-				enters: ["resumed inside a breach run"],
-				build: (h: TierHistory): TierHistory => ({
-					...h,
-					rule: 0,
-					breachesToOpen: 3,
-					healthyToResolve: 2,
-					ticks: [2, 0, 2, 2, 2, 0],
-					resumeAt: 2,
-					loweredBy: 0,
-				}),
-			},
-			{
-				name: "resume while open",
-				enters: ["resumed with an incident open", "resumed inside a healthy run"],
-				build: (h: TierHistory): TierHistory => ({
-					...h,
-					rule: 1,
-					breachesToOpen: 1,
-					healthyToResolve: 3,
-					ticks: [2, 0, 0, 0, 2],
-					resumeAt: 1,
-					loweredBy: 0,
-				}),
-			},
-			{
-				// Stored under N = 3 with three breaches; the rule now needs 1, so one is kept.
-				name: "row stored before the rule lowered N",
-				enters: ["stored runs longer than the history keeps", "resumed inside a breach run"],
-				build: (h: TierHistory): TierHistory => ({
-					...h,
-					rule: 0,
-					breachesToOpen: 1,
-					healthyToResolve: 1,
-					ticks: [2, 2, 2, 0],
-					resumeAt: 2,
-					loweredBy: 2,
-				}),
-			},
-		],
-	},
-	resolve: resolveLegacy,
-	model: (plan): SeedExpected => ({
-		resumed: Arr.drop(expectedTiers(plan), plan.resumeAt + 1),
-		seeded: storedRuns(plan, Math.max(plan.breachWindow, plan.breachesToOpen, plan.healthyToResolve)),
-	}),
-	reached: (plan, _trace: ReadonlyArray<Oracle.Observation>, expected) => {
-		const atResume = Option.getOrUndefined(Arr.get(expectedTiers(plan), plan.resumeAt))
-		const states: Array<string> = []
-		if (storedRuns(plan, Number.POSITIVE_INFINITY).length > expected.seeded.length)
-			states.push("stored runs longer than the history keeps")
-		if (atResume === undefined || expected.resumed.length === 0) return states
-		if (atResume.consecutiveBreaches > 0) states.push("resumed inside a breach run")
-		if (atResume.consecutiveHealthy > 0) states.push("resumed inside a healthy run")
-		if (atResume.severity !== null) states.push("resumed with an incident open")
-		return states
-	},
-	run: Oracle.trace(seedDriver),
-	check: (_plan, trace, expected) =>
-		Oracle.first(
-			Oracle.differs(
-				"seeded / seed",
-				Option.getOrUndefined(Arr.findFirst(trace, (o) => o.checkpoint === "seeded"))?.value,
-				expected.seeded,
-			),
-			Oracle.differs(
-				"resumed / seed",
-				Arr.map(
-					Arr.filter(trace, (o) => o.checkpoint === "resumed"),
-					(o) => o.value,
-				),
-				Arr.map(expected.resumed, (s) => ({
-					severity: s.severity,
-					consecutiveBreaches: s.consecutiveBreaches,
-					consecutiveHealthy: s.consecutiveHealthy,
-				})),
-			),
-		),
-	calibrations: [
-		{
-			name: "the open incident forgotten on resume",
-			label: "resumed / seed",
-			history: "resume while open",
-			corrupt: (trace) =>
-				Arr.map(trace, (o) =>
-					o.checkpoint === "resumed" && isRecord(o.value)
-						? { ...o, value: { ...o.value, severity: null } }
-						: o,
-				),
-		},
-		{
-			name: "the stored runs kept whole",
-			label: "seeded / seed",
-			history: "row stored before the rule lowered N",
-			corrupt: (trace) =>
-				Arr.map(trace, (o) =>
-					o.checkpoint === "seeded" && Arr.isArray(o.value)
-						? { ...o, value: [...o.value, ...o.value] }
 						: o,
 				),
 		},

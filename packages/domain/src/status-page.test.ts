@@ -174,13 +174,15 @@ describe("bars", () => {
 		expect(classifyDay(day, incident)).toBe(expected)
 	})
 
-	it("reports uptime as the share of checks not down", () => {
+	it("reports uptime as the share of checks that neither failed nor ran while down", () => {
 		expect(
 			uptimePercent([
 				{ day: "2026-10-27", checks: 100, failures: 0, downChecks: 0 },
 				{ day: "2026-10-28", checks: 100, failures: 2, downChecks: 1 },
 			]),
-		).toBe(99.5)
+		).toBe(99)
+		// A passing check taken while the monitor recovers still counts against the day.
+		expect(uptimePercent([{ day: "2026-10-28", checks: 100, failures: 1, downChecks: 4 }])).toBe(96)
 		expect(uptimePercent([])).toBeNull()
 	})
 
