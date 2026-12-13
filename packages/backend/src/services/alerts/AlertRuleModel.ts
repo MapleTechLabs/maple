@@ -1,4 +1,9 @@
-import { alertQueryLimits, alertRuleIntervalMinutes, alertWindowBucketSeconds } from "@maple/query-engine"
+import {
+	alertQueryLimits,
+	alertRuleIntervalMinutes,
+	alertWindowBucketSeconds,
+	canonicalJSON,
+} from "@maple/query-engine"
 import {
 	CompiledAlertQueryPlan,
 	QueryEngineAlertReducer,
@@ -45,7 +50,7 @@ import { AuditDetectionFilters } from "@maple/domain/audit-trail"
 import { StoredCostBudget } from "@maple/domain/cost-budget"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertRules, type AlertRuleRow } from "@maple/db/tables"
-import { DateTime, Array as Arr, Effect, Match, Result, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Match, Option, Order, Result, Schema, String as Str } from "effect"
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import { anyTierRouted, validateBreachWindow, validateThresholds } from "./alert-thresholds"
 import { ANOMALY_RULE_DEFAULTS, anomalySeverityCode, isDefaultAnomalyScope } from "./anomaly/anomaly-rule"
@@ -581,6 +586,38 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 		noDataBehavior,
 	})
 })
+
+const decodePhaseQuery = Schema.decodeUnknownOption(QuerySpec)
+const isServiceList = Schema.is(StringArraySchema)
+
+/** Match the input to the tick's bucket memo, before reducers and thresholds.
+ * Invalid plans keep their own phase so normalization can report the error per rule. */
+export const alertQueryPhaseKey = (
+	row: Pick<
+		StoredAlertRuleRow,
+		"orgId" | "signalType" | "windowMinutes" | "querySpecJson" | "serviceNamesJson"
+	>,
+	intervalMinutes: number,
+): string | undefined => {
+	// A late chunk can claim in the minute after its evaluated window. Keep
+	// the original phase when there is no overlap to absorb that transition.
+	if (intervalMinutes <= 1 || intervalMinutes >= row.windowMinutes) return undefined
+	if (row.signalType === "raw_query" || row.signalType === "anomaly" || isManagedSignalType(row.signalType))
+		return undefined
+	const query = decodePhaseQuery(row.querySpecJson)
+	if (Option.isNone(query) || query.value.kind !== "timeseries") return undefined
+	// Multi-service rules expand the stored unscoped spec once per service.
+	const services = row.serviceNamesJson
+	return canonicalJSON({
+		orgId: row.orgId,
+		windowMinutes: row.windowMinutes,
+		query: query.value,
+		services:
+			row.signalType !== "builder_query" && isServiceList(services) && services.length > 1
+				? Arr.sort(services, Order.String)
+				: undefined,
+	})
+}
 
 const parseCompiledPlan = (
 	row: Pick<

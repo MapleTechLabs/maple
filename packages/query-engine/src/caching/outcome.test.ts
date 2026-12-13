@@ -4,6 +4,7 @@ import { planFills } from "./ranges"
 import type { SegmentRead } from "./types"
 
 const MIN = 60_000
+const age = { fetchedAtMs: 4 * MIN, expiresAtMs: 5 * MIN }
 const window = { startMs: 0, endMs: 4 * MIN, bucketMs: MIN, segmentMs: 2 * MIN, fluxBoundaryMs: 3 * MIN }
 const point = (ms: number, value: number) => ({ bucket: new Date(ms).toISOString(), series: { value } })
 
@@ -13,8 +14,8 @@ describe("cacheOutcome", () => {
 		const cached = point(MIN, 2)
 		const request = { ...window, startMs: MIN / 2, endMs: 2 * MIN }
 		const buckets = [
-			{ startMs: 0, endMs: MIN, points: [point(0, 3)] },
-			{ startMs: MIN, endMs: 2 * MIN, points: [cached] },
+			{ ...age, startMs: 0, endMs: MIN, points: [point(0, 3)] },
+			{ ...age, startMs: MIN, endMs: 2 * MIN, points: [cached] },
 		]
 		const range = { startMs: MIN / 2, endMs: MIN }
 		const fills = [{ range, points: [partial, point(MIN, 4)] }]
@@ -31,8 +32,8 @@ describe("cacheOutcome", () => {
 				segmentStartMs: 2 * MIN,
 				status: "hit",
 				buckets: [
-					{ startMs: 3 * MIN, endMs: 4 * MIN, points: [point(3 * MIN, 1)] },
-					{ startMs: 2 * MIN, endMs: 3 * MIN, points: [point(2 * MIN, 2)] },
+					{ ...age, startMs: 3 * MIN, endMs: 4 * MIN, points: [point(3 * MIN, 1)] },
+					{ ...age, startMs: 2 * MIN, endMs: 3 * MIN, points: [point(2 * MIN, 2)] },
 				],
 			},
 		]
@@ -43,10 +44,11 @@ describe("cacheOutcome", () => {
 		const result = cacheOutcome(request, reads, plan, [{ range, points: [] }])
 		expect(result.points).toEqual([point(2 * MIN, 2)])
 		expect(result.bucketsHit).toBe(1)
+		expect(result.bucketsReused).toBe(1)
 	})
 
 	it("counts unique requested starts, raw gaps before coalescing and actual fills separately", () => {
-		const cached = { startMs: MIN, endMs: 2 * MIN, points: [] }
+		const cached = { ...age, startMs: MIN, endMs: 2 * MIN, points: [] }
 		const reads: SegmentRead[] = [
 			{ segmentStartMs: 0, status: "hit", buckets: [cached, cached] },
 			{ segmentStartMs: 2 * MIN, status: "timeout", buckets: [] },
@@ -58,6 +60,7 @@ describe("cacheOutcome", () => {
 			points,
 			requestedBuckets: 4,
 			bucketsHit: 1,
+			bucketsReused: 0,
 			bucketsMissed: 3,
 			missingRangeCount: 3,
 			warehouseQueryCount: 1,

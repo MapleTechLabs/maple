@@ -53,9 +53,9 @@ export const SESSION_ID = "a11ce5e55100c0ffee00000000000001"
 export const REPLAY_SESSION: ReplayDetail = {
 	sessionId: SESSION_ID,
 	startTime: "2026-10-01 11:18:00",
-	durationMs: 240_000,
+	durationMs: 30_000,
 	status: "ended",
-	lastActivityAt: "2026-10-01 11:22:00",
+	lastActivityAt: "2026-10-01 11:18:30",
 	userId: "user_maria",
 	userName: "Maria Garcia",
 	userEmail: "maria@example.test",
@@ -96,7 +96,7 @@ const chunk = (seq: number, isCheckpoint: boolean) => ({
 })
 
 export const MANIFEST: Manifest = {
-	chunks: [chunk(0, true), chunk(1, false)],
+	chunks: [chunk(0, true), { ...chunk(1, false), duration_ms: 29_000, event_count: 30 }],
 	maxBytesPerRequest: 6_000_000,
 	maxChunksPerRequest: 16,
 }

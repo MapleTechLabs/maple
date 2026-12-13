@@ -319,10 +319,10 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/select-view.helpers.ts` `optionsOf`, `selectLabelId`, `selectedIndexOf`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/select.helpers.ts` `listId`, `itemId`, `htmlOrNull`, `scrollArrowsOf`, `listScrolls`, `cutOutTrigger`, `Model`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/service-map/MapCommands.ts` `RunElkLayout`, `WaitLayoutGrace`, `WaitBridgePaint`, `WaitCameraWrite`, `mapCommands`: The service map's Commands (Effect UI): ELK in its worker, the layout grace, the bridge's paint and the camera write.
-- `packages/views/src/kit/service-map/MapEdge.ts` `ServiceMapEdge`: The service map's edges (Effect UI), as `service-map/map/edge`, which keeps their geometry: filter-free SVG tubes with a rate label.
+- `packages/views/src/kit/service-map/MapEdge.ts` `ServiceMapEdgeLabel`, `ServiceMapEdge`: Service map connections with directional arrows and per-second traffic labels.
 - `packages/views/src/kit/service-map/MapLayers.ts` `MapNodesLayer`, `MapEdgesLayer`, `MapMiniMapRects`, `MapParticleLayer`: The node, edge, minimap and particle layers (Effect UI), as `service-map/map/layers`, which keeps what they draw.
 - `packages/views/src/kit/service-map/MapLegend.ts` `ServiceMapLegend`: The service map legend (Effect UI), as `service-map/map/legend`, with the "+N more" popover listing every service.
-- `packages/views/src/kit/service-map/MapLoading.ts` `ServiceMapLoading`: The service map's loading state: a fixed ghost topology, generated once since it carries no data.
+- `packages/views/src/kit/service-map/MapLoading.ts` `ServiceMapLoading`: Keep the placeholder's five connections consistent with the live routes.
 - `packages/views/src/kit/service-map/MapNamespaceGroup.ts` `NamespaceBoxes`: The dotted namespace boxes (Effect UI), as `service-map/map/namespace-group`, which keeps their geometry.
 - `packages/views/src/kit/service-map/MapNodeCard.ts` `FrameworkIcon`, `CardTooltipTrigger`, `MetricCell`, `AvgCell`, `ErrCell`: The node cards' shared pieces (Effect UI), as `service-map/map/node-card`; its tables stay there.
 - `packages/views/src/kit/service-map/MapNodes.ts` `ServiceMapNode`: The service, database and namespace-aggregate node cards, and the wrapper that picks one.
@@ -473,6 +473,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/RefreshControls.ts` `RefreshControls`: Reload joined to the auto-refresh cadence menu (Effect UI), as `page/kit/refresh-controls`.
 - `apps/web/src/kit/RegionFlag.ts` `RegionFlag`: Each region's flag on one 3:2 box (Effect UI), as onboarding's `region-flag`.
 - `apps/web/src/kit/RelativeTime.ts` `RelativeTime`, `ListRelativeTime`, `MutedRelativeTime`: A timestamp as relative text (Effect UI), as `page/kit/relative-time`.
+- `apps/web/src/kit/ResourceKindLabel.ts` `ResourceKindLabel`: Show a service's provider icon, runtime name and any additional resource types.
 - `apps/web/src/kit/ResourceNotFound.ts` `ResourceNotFound`: A detail page's not-found state (Effect UI): a warning tile, title, description and a way back, as `page/kit/resource-not-found`.
 - `apps/web/src/kit/RowIdLink.ts` `RowIdLink`: A row's short id as its own link (Effect UI), above the row's stretched `RowLink`, as the Foldkit traces table drew its trace id: mono, primary, underlined.
 - `apps/web/src/kit/RuleChart.ts` `RULE`, `RuleChart`: The alert rule chart (Effect UI): the rule's signal against its thresholds, with incidents and no-data windows as bands, its notes and the checks' rail.
@@ -543,6 +544,8 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/dashboard-page.ts` `UNPINNED`, `PAGE`, `PAGE`: A dashboard page's width and gap presets, and the body class that unpins it below `md`.
 - `apps/web/src/kit/data-table.ts` `NUMERIC`, `ROW`, `headSort`: A sortable data table: its column heads, numeric cells, row links, and empty and skeleton rows.
 - `apps/web/src/kit/day-label.ts` `dayKey`, `dayLabel`: Calendar days in a time zone, for lists grouped by day ("Today", "Yesterday", "Mon 2 Nov").
+- `apps/web/src/kit/deployment-resources.ts` `resourceKind`, `resourceName`, `latestSnapshots`, `serviceKey`, `serviceKinds`: Match service names and environments to provider resources in recorded deployment graphs.
+- `apps/web/src/kit/deployment-topology.ts` `compareTopology`, `unboundResources`, `costOwner`: A direct service call or a durable object owned by another service can be verified against service-level trace edges.
 - `apps/web/src/kit/deployment-wiring.ts` `WIRING`, `WIRING`, `wiringLabel`, `LABEL`, `labelChars`, `fitLabel`, `runtimeEdges`, `wiringLayout`: The runtime wiring a deploy declared, laid out as two columns: what binds on the left (Workers, and queues that feed a consumer), what is bound on the right.
 - `apps/web/src/kit/destination-dialog/DestinationDialog.ts` `destinationDialogImpl`, `DestinationDialogNoDeps`, `DestinationDialog`: The "Add destination" / "Edit destination" dialog (Effect UI), as `page/alerts/destination`: pick a provider (or a linked chat workspace, or link one in a popup), fill its conne...
 - `apps/web/src/kit/destination-dialog/chat.ts` `IDLE`, `CHANNEL`, `channelsOf`, `labelOf`, `selectedLabel`, `ChatFields`: A `chat` destination's channel picker (Effect UI), as `page/alerts/destination/chat-fields-view`.
@@ -629,7 +632,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/service-health-rollup.ts` `HEALTH`, `alertIncidentCauseLabel`, `anomalyDirection`, `deriveServiceHealthFromCauses`, `primaryServiceHealthCause`, `healthRank`, `baselineKey`, `buildBaselineMap`: Health rollup for a single service.
 - `apps/web/src/kit/service-health.ts` `HealthIncident`, `serviceHealthCauses`: Service health inputs the overview and the services list share: the synced alert incidents, the open anomaly counts, and the causes each service row reads from them.
 - `apps/web/src/kit/service-metrics/marker-card.ts` `MARKER`: The card a commit marker opens on hover: every commit first seen in that bucket, the representative first.
-- `apps/web/src/kit/service-metrics/marker-layout.ts` `MAX`, `EDGE`, `estimateLabelWidth`, `buildCommitMarkers`, `MAX`, `shouldRenderLabels`, `layoutMarkerLabels`: Pure geometry + derivation for the chart's commit deploy markers.
+- `apps/web/src/kit/service-metrics/marker-layout.ts` `MAX`, `EDGE`, `estimateLabelWidth`, `buildCommitMarkers`, `MAX`, `shouldRenderLabels`, `markerCount`, `layoutMarkerLabels`: Pure geometry + derivation for the chart's commit deploy markers.
 - `apps/web/src/kit/service-metrics/markers.ts` `commitMarkers`, `markerShas`, `markerLayout`: Commit markers over a chart: the markers, their commit labels and their geometry (./marker-layout.ts).
 - `apps/web/src/kit/service-metrics/points.ts` `DetailPoint`, `Release`, `Commit`, `CommitFailure`, `CommitData`: What the golden-signal grid and its commit markers read, for a service or a release.
 - `apps/web/src/kit/service-runtimes.ts` `ServiceRuntime`, `runtimeLink`, `workloadLink`: Where a service runs, as links to the infra pages: its platform resources (`ServiceRuntimesResponse`) and its Kubernetes workloads.

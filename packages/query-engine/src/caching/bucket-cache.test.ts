@@ -9,6 +9,7 @@ import {
 	type BucketCacheSegmentData,
 	type TimeRange,
 } from "./bucket-cache"
+import { segmentKey } from "./segments"
 import {
 	EdgeCacheService,
 	EdgeCacheWriteDeferral,
@@ -166,6 +167,8 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			// Multiple gaps, but they collapse into a single warehouse query.
 			assert.isTrue(outcome.missingRangeCount > 1)
 			assert.strictEqual(outcome.warehouseQueryCount, 1)
+			assert.strictEqual(outcome.bucketsHit, 2)
+			assert.strictEqual(outcome.bucketsReused, 1)
 			assert.strictEqual(computeCalls.length, 1)
 			assert.deepStrictEqual(computeCalls[0], { startMs: MIN, endMs: 6 * MIN })
 
@@ -280,9 +283,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 					request.bucketSeconds,
 				),
 			)
-			const cacheKey = `v2:${request.orgId}:${fingerprint}:0`
-			// SAFETY: cast through `unknown` because we're intentionally writing a
-			// non-current version to simulate a post-migration read.
+			const cacheKey = segmentKey(request.orgId, fingerprint, 0)
 			const future = {
 				version: 99,
 				fingerprint,
@@ -290,7 +291,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 				segmentStartMs: 0,
 				segmentEndMs: 120 * MIN,
 				buckets: [],
-			} as unknown as BucketCacheSegmentData
+			}
 			yield* edge.rawPut("qe-ts-buckets", cacheKey, future, 60)
 
 			const outcome = yield* svc.getOrComputeBuckets(request, compute)
@@ -323,7 +324,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 					request.bucketSeconds,
 				),
 			)
-			yield* edge.rawPut("qe-ts-buckets", `v2:${request.orgId}:${fingerprint}:0`, "corrupt", 60)
+			yield* edge.rawPut("qe-ts-buckets", segmentKey(request.orgId, fingerprint, 0), "corrupt", 60)
 
 			const outcome = yield* svc.getOrComputeBuckets(request, () => {
 				computed++
@@ -848,4 +849,141 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			)
 		}).pipe(Effect.provide(BucketTestLive))
 	})
+})
+
+describe("BucketCacheService per-bucket freshness", () => {
+	const request = {
+		orgId,
+		dataScopeKey: "all",
+		query: { source: "logs", kind: "timeseries" },
+		bucketSeconds: 60,
+		startMs: 0,
+		endMs: MIN,
+	}
+
+	it.effect("expires populated and empty buckets at 24h even after extending the segment at 23h", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(5 * MIN)
+			const svc = yield* BucketCacheService
+			const first = point(new Date(0).toISOString(), { count: 1 })
+			const neighbor = point(new Date(2 * MIN).toISOString(), { count: 2 })
+			const full = { ...request, endMs: 3 * MIN }
+			yield* svc.getOrComputeBuckets({ ...request, endMs: 2 * MIN }, () => Effect.succeed([first]))
+			yield* TestClock.adjust("23 hours")
+			yield* svc.getOrComputeBuckets(full, (range) => {
+				assert.deepStrictEqual(range, { startMs: 2 * MIN, endMs: 3 * MIN })
+				return Effect.succeed([neighbor])
+			})
+			yield* TestClock.adjust(60 * MIN - 1)
+			const before = yield* svc.getOrComputeBuckets(full, () => Effect.die("expected a full hit"))
+			assert.strictEqual(before.bucketsReused, 3)
+			assert.deepStrictEqual(before.points, [first, neighbor])
+
+			yield* TestClock.adjust(1)
+			const changed = point(first.bucket, { count: 3 })
+			const late = point(new Date(MIN).toISOString(), { count: 4 })
+			const after = yield* svc.getOrComputeBuckets(full, (range) => {
+				assert.deepStrictEqual(range, { startMs: 0, endMs: 2 * MIN })
+				return Effect.succeed([changed, late])
+			})
+			assert.strictEqual(after.bucketsReused, 1)
+			assert.deepStrictEqual(after.points, [changed, late, neighbor])
+		}).pipe(Effect.provide(BucketTestLive)),
+	)
+
+	it.effect("uses the stricter of the original and current TTL across policy changes", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(5 * MIN)
+			const backend = makeMemoryBackend()
+			const load = (ttlSeconds: number) =>
+				BucketCacheService.make.pipe(
+					Effect.provideService(EdgeCacheService, makeEdgeCacheService(backend)),
+					Effect.provide(makeConfig({ QE_BUCKET_CACHE_TTL_SECONDS: String(ttlSeconds) })),
+				)
+			const short = yield* load(60)
+			const long = yield* load(120)
+			const other = { ...request, startMs: MIN, endMs: 2 * MIN }
+			const empty = () => Effect.succeed([])
+			yield* short.getOrComputeBuckets(request, empty)
+			yield* TestClock.adjust("30 seconds")
+			yield* long.getOrComputeBuckets(other, empty)
+			yield* TestClock.adjust("30 seconds")
+			// The longer policy cannot restore the first bucket once its original minute has elapsed.
+			assert.strictEqual((yield* long.getOrComputeBuckets(request, empty)).warehouseQueryCount, 1)
+			assert.strictEqual((yield* short.getOrComputeBuckets(other, empty)).warehouseQueryCount, 0)
+			yield* TestClock.adjust("30 seconds")
+			assert.strictEqual((yield* short.getOrComputeBuckets(other, empty)).warehouseQueryCount, 1)
+		}),
+	)
+
+	it.effect("does not restore an early fill after increasing the live window", () =>
+		Effect.gen(function* () {
+			const backend = makeMemoryBackend()
+			const read = (flux: number, count: number) =>
+				Effect.flatMap(BucketCacheService, (svc) =>
+					svc.getOrComputeBuckets(request, () =>
+						Effect.succeed([point(new Date(0).toISOString(), { count })]),
+					),
+				).pipe(
+					Effect.provide(
+						makeBucketTestLive(
+							backend,
+							makeConfig({ QE_BUCKET_CACHE_FLUX_SECONDS: String(flux) }),
+						),
+					),
+				)
+			yield* TestClock.setTime(2 * MIN)
+			yield* read(60, 1)
+			yield* TestClock.setTime(3 * MIN)
+			const live = yield* read(300, 2)
+			yield* TestClock.setTime(6 * MIN)
+			const settled = yield* read(300, 2)
+			assert.strictEqual(settled.warehouseQueryCount, 1)
+			assert.deepStrictEqual(settled.points, live.points)
+			assert.strictEqual((yield* read(300, 3)).warehouseQueryCount, 0)
+		}),
+	)
+
+	it.effect("misses a future-dated bucket after the wall clock rolls back", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(5 * MIN)
+			const svc = yield* BucketCacheService
+			yield* svc.getOrComputeBuckets(request, () => Effect.succeed([]))
+			yield* TestClock.setTime(5 * MIN - 1)
+			const read = yield* svc.getOrComputeBuckets(request, () => Effect.succeed([]))
+			assert.strictEqual(read.warehouseQueryCount, 1)
+		}).pipe(Effect.provide(BucketTestLive)),
+	)
+
+	it.effect("counts deferred write time against the original fill lifetime", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(5 * MIN)
+			const svc = yield* BucketCacheService
+			const deferred: Array<Effect.Effect<void>> = []
+			yield* svc
+				.getOrComputeBuckets(request, () => Effect.succeed([]))
+				.pipe(
+					Effect.provideService(EdgeCacheWriteDeferral, (work) =>
+						Effect.sync(() => {
+							deferred.push(work)
+						}),
+					),
+				)
+			yield* TestClock.adjust("30 seconds")
+			yield* Arr.getUnsafe(deferred, 0)
+			assert.strictEqual(
+				(yield* svc.getOrComputeBuckets(request, () => Effect.succeed([]))).bucketsReused,
+				1,
+			)
+			yield* TestClock.adjust("30 seconds")
+			assert.strictEqual(
+				(yield* svc.getOrComputeBuckets(request, () => Effect.succeed([]))).bucketsReused,
+				0,
+			)
+		}).pipe(
+			Effect.provide(
+				makeBucketTestLive(makeMemoryBackend(), makeConfig({ QE_BUCKET_CACHE_TTL_SECONDS: "60" })),
+			),
+		),
+	)
 })

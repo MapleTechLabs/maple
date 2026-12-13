@@ -11,7 +11,7 @@ import { Array as Arr } from "effect"
 
 // The dotted namespace boxes the service map derives from node extents, and their node.
 
-const FALLBACK_NODE_WIDTH = 220
+const FALLBACK_NODE_WIDTH = DEFAULT_LAYOUT_CONFIG.nodeWidth
 const FALLBACK_NODE_HEIGHT = DEFAULT_LAYOUT_CONFIG.nodeHeight
 
 const nsGroupId = (namespace: string) => `nsgroup:${encodeURIComponent(namespace)}`

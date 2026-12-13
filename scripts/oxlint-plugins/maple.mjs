@@ -702,6 +702,7 @@ const noThrowingLiveRowDecode = {
 
 import { designRules } from "./design-rules.mjs"
 import { consistencyRules } from "./consistency-rules.mjs"
+import { effectNumberRules } from "./effect-numbers.mjs"
 import { eventRules } from "./event-rules.mjs"
 import { systomicRules } from "./systomic-rules.mjs"
 import { uiKitRules } from "./ui-kit-rules.mjs"
@@ -717,6 +718,7 @@ export default {
 		...uiKitRules,
 		...consistencyRules,
 		...eventRules,
+		...effectNumberRules,
 		...conventionRules,
 		"ch-row-number": chRowNumber,
 		"dialog-body-padding": dialogBodyPadding,

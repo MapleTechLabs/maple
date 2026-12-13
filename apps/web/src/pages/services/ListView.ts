@@ -33,6 +33,8 @@ import { RollingNumber } from "@maple/views/kit/RollingNumber"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
+import { serviceKey, type ResourceKind } from "../../kit/deployment-resources"
+import { ResourceKindLabel } from "../../kit/ResourceKindLabel"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -534,6 +536,7 @@ const WithOverlays = (
 // --- the table -----------------------------------------------------------------------------------
 
 export type TableContext = Readonly<{
+	runtimeKinds?: ReadonlyMap<string, readonly ResourceKind[]> | undefined
 	search: Search
 	orgId: string
 	/** Below `md`, where the phone list replaces the table. */
@@ -554,6 +557,10 @@ export type TableContext = Readonly<{
 	presence: PresenceState
 }>
 
+const serviceRuntime = (h: H, ctx: TableContext, row: ServiceRow) => {
+	const kinds = ctx.runtimeKinds?.get(serviceKey(row.serviceName, row.environment))
+	return kinds ? h.div.class("max-w-48").children(ResourceKindLabel(h, kinds)) : null
+}
 // Each row prints its link in the table and the mobile list on every render; one map per search object.
 const serviceHrefs = new WeakMap<Search, Map<string, string>>()
 
@@ -814,6 +821,7 @@ const ServiceRowView = (
 							HealthDot(h, health),
 						]),
 					),
+				serviceRuntime(h, ctx, service),
 				subtitle !== ""
 					? Typography(h, { size: "xs", tone: "muted", truncate: true, as: "div" }).children(
 							subtitle,
@@ -1068,6 +1076,7 @@ const MobileList = (
 							HealthDot(h, healthOf(ctx.summary, service)),
 						],
 					),
+					serviceRuntime(h, ctx, service),
 					mode === "environment" && service.serviceNamespace !== ""
 						? Typography(h, { size: "xs", tone: "muted", truncate: true, as: "div" }).children(
 								service.serviceNamespace,

@@ -1145,17 +1145,19 @@ export const nextSlowerAlertInterval = (
 	)
 }
 
-// FNV-1a: a stable phase per rule, so rules sharing an interval split across its minutes.
-const alertRulePhase = (ruleId: string, intervalMinutes: number): number => {
+// FNV-1a spreads independent checks across the minutes of their interval.
+const alertRulePhase = (key: string, intervalMinutes: number): number => {
 	let hash = 0x811c9dc5
-	for (let i = 0; i < ruleId.length; i++) {
-		hash = Math.imul(hash ^ Option.getOrElse(Str.charCodeAt(ruleId, i), () => 0), 0x01000193)
+	for (let i = 0; i < key.length; i++) {
+		hash = Math.imul(hash ^ Option.getOrElse(Str.charCodeAt(key, i), () => 0), 0x01000193)
 	}
 	return (hash >>> 0) % intervalMinutes
 }
 
 export interface AlertRuleDueInput {
 	readonly ruleId: string
+	/** Rules reading the same signal can share a phase. Claims still belong to each rule. */
+	readonly phaseKey?: string | undefined
 	/** `alertRuleIntervalMinutes` for the rule. */
 	readonly intervalMinutes: number
 	/** The rule's last edit, epoch ms. */
@@ -1176,11 +1178,16 @@ export const isAlertRuleDue = (input: AlertRuleDueInput): boolean => {
 	const lastClaimedAt = input.lastClaimedAt ?? 0
 	if (lastClaimedAt <= 0 || input.updatedAt > lastClaimedAt) return true
 	// Claims land seconds into their minute, so compare on the minute.
-	if (input.windowEndMs - floorToBucketMs(lastClaimedAt, ALERT_TICK_SECONDS) > intervalMinutes * tickMs) {
+	const elapsed = input.windowEndMs - floorToBucketMs(lastClaimedAt, ALERT_TICK_SECONDS)
+	// When moving from a rule's own phase to a shared phase, the next slot may
+	// be too late to cover the full window. Check at the old deadline as well.
+	if (
+		elapsed > intervalMinutes * tickMs ||
+		(input.phaseKey !== undefined && elapsed === intervalMinutes * tickMs)
+	)
 		return true
-	}
 	const tick = Math.floor(input.windowEndMs / tickMs)
-	return tick % intervalMinutes === alertRulePhase(input.ruleId, intervalMinutes)
+	return tick % intervalMinutes === alertRulePhase(input.phaseKey ?? input.ruleId, intervalMinutes)
 }
 
 export const floorToBucketMs = (epochMs: number, bucketSeconds: number): number => {

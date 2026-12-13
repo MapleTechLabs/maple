@@ -6,24 +6,27 @@
 // resolution (env-lazy on Workers, env-auto-detect on Node, programmatic in the
 // browser) and its transport (plain `fetch` vs `fetch(keepalive)`); everything
 // downstream of a resolved endpoint lives here.
+import { isMapleIngestEndpoint } from "@maple/browser-session/region"
 import {
+	Array as Arr,
 	Cause,
 	Data,
 	DateTime,
+	Duration,
 	Effect,
+	Number as Num,
 	Option,
+	Record as Rec,
 	Redacted,
 	Result,
-	Array as Arr,
-	Record as Rec,
 	String as Str,
 } from "effect"
-import { isMapleIngestEndpoint } from "@maple/browser-session/region"
 import * as OtlpResource from "effect/observability/OtlpResource"
 import type { LogBuffer, LogRecord } from "./flushable-logger.js"
 import type { MetricBuffer } from "./flushable-metrics.js"
 import type { OtlpSpan, SpanBuffer } from "./flushable-tracer.js"
 import type { ReportDrop } from "./export-drop.js"
+import { millisToNanos, nowMillis } from "./time.js"
 
 /** Disable a signal for this long after a failed POST so a broken collector isn't hammered. */
 const COOLDOWN_MS = 60_000
@@ -36,7 +39,7 @@ const MAX_ITEMS_PER_REQUEST = 1000
 
 /** A server-sent `Retry-After` replaces the cooldown, within these bounds. */
 const MIN_RETRY_AFTER_MS = 1000
-const MAX_RETRY_AFTER_MS = 10 * 60_000
+const MAX_RETRY_AFTER_MS = 600_000
 
 /** A non-2xx answer, which decides whether a batch is retried, split or dropped. */
 export class ExportRejected extends Data.TaggedError("ExportRejected")<{
@@ -52,18 +55,18 @@ export class ExportRejected extends Data.TaggedError("ExportRejected")<{
 /** `Retry-After` in seconds or as an HTTP date, bounded; `undefined` when absent or unreadable. */
 export const parseRetryAfter = (
 	value: string | null | undefined,
-	now: number = Date.now(),
+	now: number = nowMillis(),
 ): number | undefined => {
 	if (value === null || value === undefined || Str.trim(value) === "") return undefined
 	const seconds = Number(value)
 	const date = DateTime.make(value)
 	const ms = Number.isFinite(seconds)
-		? seconds * 1000
+		? Num.multiply(seconds, 1000)
 		: Option.isSome(date)
-			? DateTime.toEpochMillis(date.value) - now
+			? Num.subtract(DateTime.toEpochMillis(date.value), now)
 			: Number.NaN
 	if (!Number.isFinite(ms)) return undefined
-	return Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_AFTER_MS, ms))
+	return Num.clamp(ms, { minimum: MIN_RETRY_AFTER_MS, maximum: MAX_RETRY_AFTER_MS })
 }
 
 /** A 4xx other than 408 (timeout) and 429 (rate limit): sending it again cannot succeed. */
@@ -296,7 +299,7 @@ const deliver = async <A>(
 	const cause = result.failure
 	if (cause._tag === "ExportRejected") {
 		if (cause.status === 413 && chunk.length > 1) {
-			const half = Math.ceil(chunk.length / 2)
+			const half = Num.round(Num.divideUnsafe(chunk.length, 2), 0)
 			return [
 				...(await deliver(chunk.slice(0, half), post)),
 				...(await deliver(chunk.slice(half), post)),
@@ -328,7 +331,7 @@ const flushSignal = async <A>(args: {
 	const { url, headers, buffer, body, state, signal, transport, logPrefix, mode, onRejected } = args
 	const ignoreCooldown = mode._tag === "Unload" || mode._tag === "Final"
 	// Silent: the failure line already announced the cooldown, and this runs on every flush tick.
-	if (!ignoreCooldown && state.disabledUntil > 0 && Date.now() < state.disabledUntil) return
+	if (!ignoreCooldown && state.disabledUntil > 0 && nowMillis() < state.disabledUntil) return
 	state.disabledUntil = 0
 	// A purge (consent withdrawn) while the POST is out bumps the epoch, so a failed batch stays dropped.
 	const drainedAt = buffer.epoch()
@@ -345,7 +348,7 @@ const flushSignal = async <A>(args: {
 	// The newest-first split posts its tail first; restores go back in drain order.
 	const outcomes = Arr.flatten(newestTail ? Arr.reverse(delivered) : delivered)
 	const rejected = Arr.filter(outcomes, (outcome) => outcome._tag === "Rejected")
-	const rejectedCount = Arr.reduce(rejected, 0, (sum, outcome) => sum + outcome.chunk.length)
+	const rejectedCount = Arr.reduce(rejected, 0, (sum, outcome) => Num.sum(sum, outcome.chunk.length))
 	if (rejectedCount > 0) {
 		onRejected?.(rejectedCount)
 		const [firstRejected] = rejected
@@ -375,14 +378,14 @@ const flushSignal = async <A>(args: {
 		drainedAt,
 	)
 	const retryAfter = Arr.reduce(failed, 0, (longest, outcome) =>
-		Math.max(longest, outcome.retryAfterMs ?? 0),
+		Num.max(longest, outcome.retryAfterMs ?? 0),
 	)
-	state.disabledUntil = Date.now() + (retryAfter > 0 ? retryAfter : COOLDOWN_MS)
-	state.failures += 1
+	state.disabledUntil = Num.sum(nowMillis(), retryAfter > 0 ? retryAfter : COOLDOWN_MS)
+	state.failures = Num.increment(state.failures)
 	// Once per outage: an endpoint a browser blocks fails every cooldown for the whole session.
 	if (state.failures === 1) {
 		console.error(
-			`${logPrefix} ${signal} flush failed; cooldown ${Math.round((state.disabledUntil - Date.now()) / 1000)}s, retries stay quiet until one succeeds:`,
+			`${logPrefix} ${signal} flush failed; cooldown ${Num.round(Duration.toSeconds(Num.subtract(state.disabledUntil, nowMillis())), 0)}s, retries stay quiet until one succeeds:`,
 			first.cause,
 		)
 	}
@@ -406,10 +409,12 @@ const newestFirst = <A>(
 	let bytes = envelope
 	while (start > 0) {
 		// +1 for the comma that joins it to the tail.
-		const next = size(items.slice(start - 1, start)) - envelope + 1
-		if (bytes + next > maxBytes) break
-		bytes += next
-		start -= 1
+		const previous = Num.decrement(start)
+		const itemBytes = Num.subtract(size(items.slice(previous, start)), envelope)
+		const next = Num.sum(bytes, Num.increment(itemBytes))
+		if (next > maxBytes) break
+		bytes = next
+		start = previous
 	}
 	return start > 0 && start < items.length ? [items.slice(start), items.slice(0, start)] : [items]
 }
@@ -640,7 +645,7 @@ const makeMetricsBody = (
 	r: Resolved,
 	startTimeUnixNano: string,
 ) => {
-	const timeUnixNano = (BigInt(Date.now()) * 1_000_000n).toString()
+	const timeUnixNano = String(millisToNanos(nowMillis()))
 	const times = { startTimeUnixNano, timeUnixNano }
 	// One metric per name, its series as data points, as Effect's exporter groups them.
 	const byName = new Map<string, Record<string, unknown> & { readonly points: Array<unknown> }>()
@@ -693,11 +698,11 @@ const makeMetricsBody = (
 				let previous = 0
 				const finiteBuckets = Arr.filter(snapshot.state.buckets, ([bound]) => Number.isFinite(bound))
 				const bucketCounts = Arr.map(finiteBuckets, ([, cumulative]) => {
-					const count = cumulative - previous
+					const count = Num.subtract(cumulative, previous)
 					previous = cumulative
 					return count
 				})
-				bucketCounts.push(snapshot.state.count - previous)
+				bucketCounts.push(Num.subtract(snapshot.state.count, previous))
 				add(snapshot, "histogram", { aggregationTemporality: 2 }, [
 					{
 						attributes,

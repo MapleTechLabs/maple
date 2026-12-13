@@ -37,6 +37,7 @@ export const NativePageContext = Schema.Struct({
 	hasSecurityAudit: Schema.Boolean,
 	/** The org is in the `alertFlows` rollout: rule pages show the flow that routes a rule. */
 	hasAlertFlows: Schema.Boolean,
+	canReadDeployments: Schema.optionalKey(Schema.Boolean),
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
 	/** Whether ingest takes the org's profiles: the Profiles tab's empty state says which case applies. */
 	profilesAccess: Schema.Literals(PROFILES_ACCESS),

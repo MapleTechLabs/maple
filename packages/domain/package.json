@@ -85,7 +85,6 @@
 		"./http/source-maps": "./src/http/source-maps.ts",
 		"./http/sources": "./src/http/sources.ts",
 		"./http/tenant": "./src/http/current-tenant.ts",
-		"./http/warehouse": "./src/http/warehouse.ts",
 		"./http/widget-types": "./src/http/widget-types.ts",
 		"./http/v2": "./src/http/v2/index.ts",
 		"./http/access-catalog": "./src/http/access-catalog.ts",
@@ -176,8 +175,8 @@
 		"re2js": "2.10.0"
 	},
 	"devDependencies": {
+		"@maple/oracle": "workspace:*",
 		"@types/node": "catalog:tooling",
-		"fast-check": "^4.11.0",
 		"typescript": "catalog:tooling",
 		"vitest": "catalog:"
 	}

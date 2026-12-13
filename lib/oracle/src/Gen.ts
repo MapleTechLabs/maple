@@ -1,41 +1,189 @@
-/**
- * The generators an oracle's histories are built from, on top of Effect's `Arbitrary`
- * (which derives from Schema, shrinks, and composes with `map` / `flatMap` / `all` / `array`).
- * These fill the gaps it leaves: integer ranges, picks, choices and options.
- */
-import { Arbitrary, Array as Arr, Option, Schema } from "effect"
+/** Shared Effect arbitraries. This entry point also works outside a Vitest worker. */
+import { Arbitrary, Array as Arr, Option, Record as Rec, Schema } from "effect"
+import type { Arbitrary as Arb } from "effect/Arbitrary"
 
-export type { Arbitrary } from "effect"
+export { all, Constant, filter, flatMap, map, schema, type Arbitrary } from "effect/Arbitrary"
+export { assert, assertAsync, sample } from "./Property"
 
-/** Integers from `min` to `max`, both included. Shrinks toward zero (or the bound nearest it). */
-export const int = (min: number, max: number): Arbitrary.Arbitrary<number> =>
-	Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: min, maximum: max })))
+export const int = (minimum: number, maximum: number) =>
+	Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })))
+export const integer = int(-2147483648, 2147483647)
+export const natural = int(0, 2147483647)
+export const boolean = Arbitrary.schema(Schema.Boolean)
+export const number = Arbitrary.schema(Schema.Number)
+export const finite = Arbitrary.schema(Schema.Finite)
+export const bigint = Arbitrary.schema(Schema.BigInt)
+export const int64 = Arbitrary.schema(
+	Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: -(2n ** 63n), maximum: 2n ** 63n - 1n })),
+)
+export const unsigned63 = Arbitrary.schema(
+	Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: 0n, maximum: 2n ** 63n - 1n })),
+)
+export const between = (minimum: number, maximum: number, options?: { readonly excludeMax: boolean }) =>
+	Arbitrary.schema(
+		Schema.Finite.check(Schema.isBetween({ minimum, maximum, exclusiveMaximum: options?.excludeMax })),
+	)
+export const date = (minimum: Date, maximum: Date) =>
+	Arbitrary.schema(Schema.Date.check(Schema.isBetweenDate({ minimum, maximum })))
 
-/** One of the given values. Shrinks toward the first. */
-export const pick = <const A extends Arr.NonEmptyReadonlyArray<string | number | boolean | null>>(
-	values: A,
-): Arbitrary.Arbitrary<A[number]> =>
-	Arbitrary.map(int(0, values.length - 1), (index) => pickAt(values, index))
+/** Pick an element, shrinking toward the first. */
+export const pick = <const A>(values: readonly A[]): Arb<A> => {
+	if (values.length === 0) throw new RangeError("Gen.pick requires at least one choice")
+	return Arbitrary.map(int(0, values.length - 1), (index) => Option.getOrThrow(Arr.get(values, index)))
+}
 
-/** A value from one of the arbitraries, each chosen equally often. Shrinks toward the first. */
-export const oneOf = <A>(
-	...arbitraries: Arr.NonEmptyReadonlyArray<Arbitrary.Arbitrary<A>>
-): Arbitrary.Arbitrary<A> =>
-	Arbitrary.flatMap(int(0, arbitraries.length - 1), (index) => pickAt(arbitraries, index))
+type Value<G> = G extends Arb<infer A> ? A : never
+export const oneOf = <G extends Arr.NonEmptyReadonlyArray<Arb<unknown>>>(
+	...items: G
+): Arb<Value<G[number]>> => Arbitrary.flatMap(pick(items), (item) => item as Arb<Value<G[number]>>)
 
-/** `null`, or a value. Shrinks toward `null`. */
-export const option = <A>(arbitrary: Arbitrary.Arbitrary<A>): Arbitrary.Arbitrary<A | null> =>
-	oneOf<A | null>(Arbitrary.Constant(null), arbitrary)
+type Weighted = { readonly arbitrary: Arb<unknown>; readonly weight: number }
+export const weighted = <G extends Arr.NonEmptyReadonlyArray<Weighted>>(
+	...items: G
+): Arb<Value<G[number]["arbitrary"]>> => {
+	const choices = Arr.flatMap(items, ({ arbitrary, weight }) => Arr.replicate(arbitrary, weight))
+	return Arbitrary.flatMap(pick(choices), (item) => item as Arb<Value<G[number]["arbitrary"]>>)
+}
 
-/** Arrays without repeats (first occurrence kept), so `maxLength` bounds the result. */
+export const option = <A>(item: Arb<A>) => oneOf(Arbitrary.Constant(null), item)
+export const optional = <A>(item: Arb<A>) => oneOf(Arbitrary.Constant(undefined), item)
+
+/** Build nested values bottom-up. Sharing the previous level keeps construction linear in depth. */
+export const recursive = <A>(leaf: Arb<A>, depth: number, branch: (child: Arb<A>) => Arb<A>) => {
+	let result = leaf
+	for (let i = 0; i < depth; i++) result = branch(result)
+	return result
+}
+
+/** Effect's default size stops at ten. Also draw from the full declared range so long
+ * histories, large payloads and boundary lengths are reachable without inflating nested data. */
+export const array = <A>(item: Arb<A>, options: Arbitrary.ArrayOptions = {}) => {
+	const small = Arbitrary.array(item, options)
+	const { minLength = 0, maxLength } = options
+	if (maxLength === undefined || maxLength <= 10 || minLength === maxLength) return small
+	const full = Arbitrary.flatMap(int(minLength, maxLength), (length) =>
+		Arbitrary.array(item, { minLength: length, maxLength: length }),
+	)
+	return oneOf(small, full)
+}
+
 export const uniqueArray = <A>(
-	item: Arbitrary.Arbitrary<A>,
-	options?: Arbitrary.ArrayOptions,
-): Arbitrary.Arbitrary<ReadonlyArray<A>> =>
+	item: Arb<A>,
+	options: Arbitrary.ArrayOptions & { readonly selector?: (value: A) => PropertyKey } = {},
+): Arb<ReadonlyArray<A>> =>
 	Arbitrary.filter(
-		Arbitrary.map(Arbitrary.array(item, options), (values) => Arr.dedupe(values)),
-		(values) => values.length >= (options?.minLength ?? 0),
+		Arbitrary.map(array(item, options), (values) => {
+			const seen = new Set<unknown>()
+			return Arr.filter(values, (value) => {
+				const key = options.selector === undefined ? value : options.selector(value)
+				if (seen.has(key)) return false
+				seen.add(key)
+				return true
+			})
+		}),
+		(values) => values.length >= (options.minLength ?? 0),
 	)
 
-/** The index always comes from `int(0, length - 1)`, so the slot exists. */
-const pickAt = <A>(values: ReadonlyArray<A>, index: number): A => Option.getOrThrow(Arr.get(values, index))
+export const dictionary = <A>(
+	key: Arb<string>,
+	value: Arb<A>,
+	options?: { minKeys?: number; maxKeys?: number },
+) =>
+	Arbitrary.map(
+		uniqueArray(Arbitrary.all([key, value]), {
+			minLength: options?.minKeys ?? 0,
+			maxLength: options?.maxKeys ?? 10,
+			selector: ([k]) => k,
+		}),
+		(pairs) => Rec.fromEntries(pairs),
+	)
+
+/** Sample presence separately so an absent member differs from a present undefined. */
+export const partial = <G extends Record<string, Arb<unknown>>, const K extends keyof G = never>(
+	fields: G,
+	required: readonly K[] = [],
+) => {
+	type Row = { [P in keyof G]: Value<G[P]> }
+	const entries = Arr.map(Rec.toEntries(fields), ([key, field]) =>
+		Arbitrary.flatMap(boolean, (present) =>
+			present || Arr.some(required, (k) => k === key)
+				? Arbitrary.map(field, (value) => [[key, value] as const])
+				: Arbitrary.Constant<Array<readonly [string, unknown]>>([]),
+		),
+	)
+	return Arbitrary.map(
+		Arbitrary.all(entries),
+		(pairs) => Rec.fromEntries(Arr.flatten(pairs)) as Partial<Row> & Pick<Row, K>,
+	)
+}
+
+export const matching = (pattern: RegExp) => Arbitrary.schema(Schema.String.check(Schema.isPattern(pattern)))
+export const uuid = Arbitrary.schema(Schema.String.check(Schema.isUUID()))
+export const jsonValue = Arbitrary.schema(Schema.Json)
+export const json = Arbitrary.map(jsonValue, Schema.encodeSync(Schema.fromJsonString(Schema.Json)))
+
+const ascii = Arbitrary.map(int(32, 126), (n) => String.fromCharCode(n))
+export const text = ({
+	unit = ascii,
+	...bounds
+}: Arbitrary.ArrayOptions & { readonly unit?: Arb<string> } = {}) =>
+	Arbitrary.map(array(unit, bounds), (chars) => Arr.join(chars, ""))
+
+const unicode = oneOf(
+	ascii,
+	pick(["é", "e\u0301", "👩‍💻", "😀", "\n", "\u0000"]),
+	Arbitrary.map(oneOf(int(0, 0xd7ff), int(0xe000, 0x10ffff)), (n) => String.fromCodePoint(n)),
+)
+const binary = oneOf(
+	unicode,
+	Arbitrary.map(int(0, 0xffff), (n) => String.fromCharCode(n)),
+	Arbitrary.map(int(0xd800, 0xdfff), (n) => String.fromCharCode(n)),
+)
+export const binaryText = (maxLength = 32) => text({ unit: binary, maxLength })
+export const unicodeText = (maxLength = 32) =>
+	Arbitrary.flatMap(int(0, maxLength), (length) =>
+		text({ unit: unicode, minLength: length, maxLength: length }),
+	)
+export const bytes = ({ minLength = 0, maxLength = 256 }: Arbitrary.ArrayOptions) =>
+	Arbitrary.flatMap(int(minLength, maxLength), (length) =>
+		Arbitrary.map(Arbitrary.array(int(0, 255), { minLength: length, maxLength: length }), (values) =>
+			Uint8Array.from(values),
+		),
+	)
+
+export const domain = matching(/^([a-z][a-z0-9]{0,10}\.){1,4}[a-z]{2,8}$/)
+export const ipV4 = Arbitrary.map(Arbitrary.array(int(0, 255), { minLength: 4, maxLength: 4 }), (parts) =>
+	Arr.join(Arr.map(parts, String), "."),
+)
+export const webPath = Arbitrary.map(
+	Arbitrary.all([pick(["http", "https"]), domain, text()]),
+	([scheme, host, path]) => `${scheme}://${host}/${encodeURIComponent(path)}`,
+)
+export const webUrl = Arbitrary.map(
+	Arbitrary.all([webPath, optional(text()), optional(text())]),
+	([url, query, hash]) =>
+		url +
+		(query === undefined ? "" : `?q=${encodeURIComponent(query)}`) +
+		(hash === undefined ? "" : `#${encodeURIComponent(hash)}`),
+)
+
+/** Values outside JSON that a browser SDK can receive from untyped JavaScript callers. */
+export const unknownValue: Arb<unknown> = oneOf(
+	jsonValue,
+	binaryText(),
+	boolean,
+	number,
+	bigint,
+	Arbitrary.Constant(undefined),
+	Arbitrary.schema(Schema.Date),
+	bytes({ maxLength: 32 }),
+	Arbitrary.map(jsonValue, (value) => Object(value) as object),
+	Arbitrary.map(jsonValue, (value) => new Map([["key", value]])),
+	Arbitrary.map(jsonValue, (value) => new Set([value])),
+	Arbitrary.map(jsonValue, (value) => Object.assign(Object.create(null) as object, { value })),
+	Arbitrary.map(jsonValue, (value) => {
+		const sparse: Schema.Json[] = []
+		sparse[1] = value
+		return sparse
+	}),
+)

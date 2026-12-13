@@ -2,7 +2,7 @@
 // retry after a transient failure, and report every drop.
 import { describe, it } from "@effect/vitest"
 import { afterEach, expect, it as vitestIt, vi } from "vitest"
-import { Array as Arr, DateTime, Effect, Redacted, Schema, String as Str } from "effect"
+import { Array as Arr, DateTime, Effect, Number as Num, Redacted, Schema, String as Str } from "effect"
 import type { ExportDrop } from "./export-drop.js"
 import { makeDropReporter } from "./export-drop.js"
 import {
@@ -16,6 +16,7 @@ import {
 import { makeLogBuffer } from "./flushable-logger.js"
 import { makeMetricBuffer } from "./flushable-metrics.js"
 import { makeSpanBuffer } from "./flushable-tracer.js"
+import { nowMillis } from "./time.js"
 
 const resolved = buildResolved(
 	{
@@ -137,7 +138,7 @@ describe("flush delivery", () => {
 			yield* Effect.promise(flush)
 			expect(spans.size()).toBe(1)
 			expect(drops).toEqual([])
-			expect(tracesState.disabledUntil - Date.now()).toBe(5000)
+			expect(Num.subtract(tracesState.disabledUntil, nowMillis())).toBe(5000)
 		}),
 	)
 

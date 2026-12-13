@@ -22,6 +22,7 @@ import {
 	source,
 	sources,
 	text,
+	timeseries,
 } from "./scene"
 
 const OPENROUTER_ID = Schema.decodeSync(CostSourceId)("0190f2b3-0000-7000-8000-00000000c060")
@@ -49,6 +50,28 @@ describe("cost page", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
+	it("can return to Daily when a cumulative window has no cost", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({
+						timeseries: { ...timeseries, series: [], estimatedFrom: null },
+						model: { chartMode: "cumulative" },
+					})
+					s.expect(text("No cost in this window"))
+						.toExist()
+						.expect(button("Cumulative"))
+						.toHaveAttribute("aria-pressed", "true")
+						.click(button("Daily"))
+						.expectNone()
+						.expect(button("Daily"))
+						.toHaveAttribute("aria-pressed", "true")
+						.expect(text("Daily cost by cloud service"))
+						.toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
 
 	it("an org with no cost source gets the connect on-ramp and no warehouse read", async () => {
 		await expect(

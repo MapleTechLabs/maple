@@ -73,6 +73,7 @@ export interface PrivacyOptions {
 type ConsentListener = (allowed: boolean) => void
 
 interface ConsentState {
+	grant?: WeakSet<object> | undefined
 	requireConsent: boolean
 	granted: boolean
 	respectDoNotTrack: boolean
@@ -255,6 +256,30 @@ export function setConsent(nextGranted: boolean): void {
 	updateEffectiveConsent(previous)
 }
 
+/** The page-wide gate can be enabled by a different SDK after an exporter starts. */
+export function requiresConsent(): boolean {
+	return consentState().requireConsent
+}
+
+/**
+ * In-memory records can share a timestamp across a revoke and re-grant. Mark
+ * them in the current grant's weak set so no identifier goes on the wire.
+ * Listen for withdrawal so even an older SDK copy can invalidate the set.
+ */
+export function currentConsentGrant(): WeakSet<object> | undefined {
+	if (!hasConsent()) return undefined
+	const state = consentState()
+	if (!state.grant) {
+		state.grant = new WeakSet()
+		const stop = onConsentChange((allowed) => {
+			if (allowed) return
+			state.grant = undefined
+			stop()
+		})
+	}
+	return state.grant
+}
+
 /** Whether capture may proceed at all. */
 export function hasConsent(): boolean {
 	const state = consentState()
@@ -315,6 +340,7 @@ export function resetConsentForTests(): void {
 	state.configured = false
 	state.deniedBeforeGate = false
 	state.listeners.clear()
+	state.grant = undefined
 	resetUrlSanitizersForTests()
 	resetPersistenceForTests()
 	// The visitor opt-out and cookie scope only tighten too, from `configurePrivacy`.

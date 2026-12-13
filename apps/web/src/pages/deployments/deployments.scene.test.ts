@@ -3,13 +3,12 @@
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { deploymentDetail, deploymentsList } from "../../lab/deployments-fixture"
+import { deploymentDetail, deploymentsList, DEPLOYMENTS_NOW_MS } from "../../lab/deployments-fixture"
 import { securityFixtureEnvelope } from "../security/fixtures"
 import { DeploymentsPageNoDeps } from "./DeploymentsPage"
 import { DeploymentsMessage, ReadClock } from "./messages"
-import { DEPLOYMENTS_NOW_MS } from "../../lab/deployments-fixture"
 
 // The page reads deploys only for a role that records them, opens the newest unless the URL names
 // one, and shows what that deploy changed.
@@ -36,7 +35,11 @@ describe("deployments page", () => {
 					s.loaded("grants", Policy.allPermissions)
 					s.loaded("list", deploymentsList)
 					s.loaded("detail", detailOf(changed.id))
+					s.loaded("traffic", { before: [], after: [] })
 					s.expect(Locator.text("What changed")).toExist()
+					s.expect(Locator.text("Resources mapped to services")).toExist()
+					s.expect(Locator.text("Cloudflare Worker")).toExist()
+					s.expect(Locator.text("api → shop-api")).toExist()
 					s.expect(Locator.text("api → search")).toExist()
 					s.expect(Locator.text("versionId changed")).toExist()
 					s.expect(HtmlLocator.role("img", { name: /^\d+ bindings, listed below$/ })).toExist()
@@ -55,11 +58,102 @@ describe("deployments page", () => {
 					s.loaded("grants", Policy.allPermissions)
 					s.loaded("list", deploymentsList)
 					s.loaded("detail", detailOf(failed.id))
+					const baseline = {
+						service: "shop-api",
+						spans: 100,
+						errors: 0,
+						errorTypes: [],
+						versioned: 100,
+						matched: 0,
+						p95Ms: 35,
+						lastRevision: "prev",
+					}
+					const traffic = {
+						before: [baseline],
+						after: [{ ...baseline, errors: 8, errorTypes: ["TimeoutError"], matched: 85 }],
+					}
+					s.loaded("traffic", traffic, { waiting: true })
+					s.expect(Locator.text("Checking traffic on each service…")).toExist()
+					s.expect(Locator.text("Partial rollout")).toBeAbsent()
+					for (const before of [
+						[],
+						[{ ...baseline, versioned: 0 }],
+						[{ ...baseline, matched: 100 }],
+					]) {
+						s.loaded("traffic", { before, after: [{ ...baseline, matched: 100 }] })
+						s.expect(Locator.text("Failed deploy · target revision observed")).toExist()
+						s.expect(Locator.text("Partial rollout")).toBeAbsent()
+					}
+					s.loaded("traffic", { before: [], after: [{ ...baseline, versioned: 0 }] })
+					s.expect(Locator.text("No versioned traffic for 4 targeted services")).toExist()
+					s.loaded("traffic", {
+						before: [],
+						after: [
+							...traffic.after,
+							{ ...baseline, service: "shop-web" },
+							{ ...baseline, service: "shop-emails", versioned: 0 },
+						],
+					})
+					s.expect(
+						Locator.text(
+							"1 of 2 services with versioned traffic reported the target revision · 2 unknown",
+						),
+					).toExist()
+					s.loaded("traffic", traffic)
+					s.expect(Locator.text("Partial rollout")).toExist()
+					s.expect(
+						HtmlLocator.role("link", { name: "100 spans · View traces for shop-api" }),
+					).toExist()
+					s.expect(Locator.text("Errors up")).toExist()
+					s.expect(Locator.text("New · TimeoutError ↗")).toExist()
+					s.expect(Locator.text("1 resource with no recorded runtime binding")).toExist()
 					s.expect(Locator.text("Failed")).toExist()
 					s.expect(Locator.text("left updating when the deploy stopped")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	it("lets the API decide traffic access when the session could not name any grants", () =>
+		run(
+			Effect.gen(function* () {
+				assert.isDefined(failed)
+				const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props(failed.id))
+				s.resolve(ReadClock, DeploymentsMessage.ReadClock({ nowMs: DEPLOYMENTS_NOW_MS }))
+				s.loaded("grants", null).loaded("list", deploymentsList).loaded("detail", detailOf(failed.id))
+				const trafficArgs = () =>
+					Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === "traffic"))?.args
+				expect(trafficArgs()).toMatchObject({ id: failed.id, environment: "production" })
+				s.loaded("traffic", { before: [], after: [] })
+				s.expect(Locator.text("Service health")).toExist()
+				s.loaded("grants", [])
+				expect(trafficArgs()).toMatchObject({ id: failed.id, environment: "production" })
+				s.loadFailed("traffic", {
+					_tag: "@maple/http/v2/InsufficientPermissionsError",
+					type: "permission_error",
+					code: "insufficient_permissions",
+					title: "Permission required",
+					message: "This needs the telemetry:read permission.",
+					retryable: false,
+					recovery: "request_access",
+				})
+				s.expect(Locator.text("Your role can't see deployment traffic.")).toExist()
+				s.expect(Locator.text("Runtime wiring")).toExist()
+			}),
+		))
+
+	it("keeps the graph available without requesting telemetry for a deployment-only reader", () =>
+		run(
+			Effect.gen(function* () {
+				assert.isDefined(failed)
+				const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props(failed.id))
+				s.resolve(ReadClock, DeploymentsMessage.ReadClock({ nowMs: DEPLOYMENTS_NOW_MS }))
+				s.loaded("grants", ["deployments:read"])
+				s.loaded("list", deploymentsList)
+				s.loaded("detail", detailOf(failed.id))
+				assert.throws(() => s.loaded("traffic", { before: [], after: [] }))
+				s.expect(Locator.text("Runtime wiring")).toExist()
+			}),
+		))
 
 	it("tells a custom role without deployments:read why, and never asks for the list", () =>
 		expect(

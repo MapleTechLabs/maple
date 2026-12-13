@@ -12,7 +12,7 @@ import { clickableRowClass } from "@maple/views/kit/table.helpers"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { docsUrl } from "../../kit/docs"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../kit/RelativeTime"
@@ -136,9 +136,11 @@ export type OccurrenceTableOptions = Readonly<{
 	userHref: (userId: string) => string
 }>
 
+const emptyMark = <M>(h: Html.H<M>) => Typography(h, { tone: "faint" }).children(EMPTY_VALUE)
+
 /** The value's view or, when the span carried none, the muted empty mark; built only when set. */
 const valueOrEmpty = <M>(h: Html.H<M>, value: string, content: () => View.Content<M>) =>
-	value === "" ? Typography(h, { tone: "faint" }).children(EMPTY_VALUE) : content()
+	value === "" ? emptyMark(h) : content()
 
 // The trace link is stretched over its row, so a click anywhere opens the trace; the user
 // link sits above it.
@@ -148,12 +150,20 @@ const ABOVE_STRETCHED = "relative z-10"
 const occurrenceRow = <M>(
 	h: Html.H<M>,
 	trace: ErrorIssueSampleTrace,
+	index: number,
 	clock: Clock,
 	options: OccurrenceTableOptions,
 ) => {
 	const { columns } = options
-	return TableRow(h, cn("group/occurrence relative", clickableRowClass()))
-		.key(`${trace.traceId}:${trace.spanId}`)
+	// An occurrence not recorded on a span has no trace view to open and no duration to show.
+	const span = Option.all({ traceId: trace.traceId, spanId: trace.spanId })
+	return TableRow(h, cn("group/occurrence relative", Option.isSome(span) && clickableRowClass()))
+		.key(
+			Option.match(span, {
+				onNone: () => `no-span:${index}`,
+				onSome: ({ traceId, spanId }) => `${traceId}:${spanId}`,
+			}),
+		)
 		.children(
 			TableCell(
 				h,
@@ -215,31 +225,35 @@ const occurrenceRow = <M>(
 			TableCell(
 				h,
 				typographyClass({ numeric: true, className: "text-right whitespace-nowrap" }),
-			).children(formatDuration(trace.durationMicros / 1000)),
+			).children(Option.isSome(span) ? formatDuration(trace.durationMicros / 1000) : emptyMark(h)),
 			TableCell(h, "text-right").children(
-				h.a
-					.class(
-						cn(
-							"inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-sunken px-2 py-0.5",
-							typographyClass({
-								size: "2xs",
-								tone: "muted",
-								mono: true,
-							}),
-							"group-hover/occurrence:border-primary-a4 group-hover/occurrence:bg-primary-a2 group-hover/occurrence:text-primary",
-							STRETCHED_LINK,
-						),
-					)
-					.attrs({
-						href: hrefOf(
-							AppRoute.Trace({
-								traceId: trace.traceId,
-								search: { t: trace.timestamp },
-							}),
-						),
-						"aria-label": `Open trace ${trace.traceId}`,
-					})
-					.children(TruncatedId(h, { value: trace.traceId, length: 12, ellipsis: true })),
+				Option.match(span, {
+					onNone: (): View.Content<M> => emptyMark(h),
+					onSome: ({ traceId }): View.Content<M> =>
+						h.a
+							.class(
+								cn(
+									"inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-sunken px-2 py-0.5",
+									typographyClass({
+										size: "2xs",
+										tone: "muted",
+										mono: true,
+									}),
+									"group-hover/occurrence:border-primary-a4 group-hover/occurrence:bg-primary-a2 group-hover/occurrence:text-primary",
+									STRETCHED_LINK,
+								),
+							)
+							.attrs({
+								href: hrefOf(
+									AppRoute.Trace({
+										traceId,
+										search: { t: trace.timestamp },
+									}),
+								),
+								"aria-label": `Open trace ${traceId}`,
+							})
+							.children(TruncatedId(h, { value: traceId, length: 12, ellipsis: true })),
+				}),
 			),
 		)
 }
@@ -273,5 +287,7 @@ export const OccurrencesTable = <M>(
 						TableHead(h, ["Trace"], "text-right"),
 					),
 				),
-				TableBody(h).children(Arr.map(traces, (trace) => occurrenceRow(h, trace, clock, options))),
+				TableBody(h).children(
+					Arr.map(traces, (trace, index) => occurrenceRow(h, trace, index, clock, options)),
+				),
 			)
