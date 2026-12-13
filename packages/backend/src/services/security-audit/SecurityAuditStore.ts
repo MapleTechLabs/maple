@@ -792,6 +792,530 @@ const sumSpend = (db: MapleDb, orgId: OrgId, since: number) =>
 		)
 		.pipe(Effect.map((rows) => Num.sum(aiCreditsUsd(rows[0]?.model ?? 0), rows[0]?.sandbox ?? 0)))
 
+const makeAuditHistory = (orgId: OrgId, dbExecute: ReturnType<typeof makeDbExecute<AuditStoreError>>) => {
+	/** The target's lifecycle rows, tolerant of records stored under an older schema. */
+	const readFindings = (targetId: SecurityAuditTargetId, fingerprint?: string) =>
+		dbExecute((db) =>
+			db.run(
+				PG.from(SecurityAuditFindings)
+					.select(($) => ({ ...$, record: PG.undecoded($.record) }))
+					.where(($) => [
+						$.orgId.eq(orgId),
+						$.targetId.eq(targetId),
+						fingerprint === undefined ? undefined : $.fingerprint.eq(fingerprint),
+					])
+					.orderBy(($) => [
+						[$.createdAt, "asc"],
+						[$.fingerprint, "asc"],
+					]),
+			),
+		).pipe(
+			Effect.flatMap((rows) =>
+				keepDecodable(
+					rows,
+					(row): Option.Option<SecurityAuditFindingRow> =>
+						Option.map(decodeFinding(row.record), (record) => ({ ...row, record })),
+					"findings",
+				),
+			),
+		)
+
+	const getRun: SecurityAuditOrgStore["getRun"] = Effect.fn("SecurityAuditStore.getRun")(
+		function* (rawRunId) {
+			const runId = yield* decodeRunId(rawRunId)
+			const rows = yield* dbExecute((db) =>
+				db.run(
+					selectRuns()
+						.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
+						.limit(1),
+				),
+			).pipe(Effect.flatMap(lenientRuns))
+			return Arr.head(rows)
+		},
+	)
+
+	const listRuns: SecurityAuditOrgStore["listRuns"] = Effect.fn("SecurityAuditStore.listRuns")(
+		function* (options) {
+			const targetId = options?.targetId
+			const statuses = options?.statuses
+			return yield* dbExecute((db) =>
+				db.run(
+					selectRuns()
+						.where(($) => [
+							$.orgId.eq(orgId),
+							targetId === undefined ? undefined : $.targetId.eq(targetId),
+							statuses === undefined ? undefined : $.status.in_(...statuses),
+						])
+						.orderBy(($) => [[$.startedAt, "desc"]])
+						.limit(options?.limit ?? DEFAULT_RUN_LIST_LIMIT),
+				),
+			).pipe(Effect.flatMap(lenientRuns))
+		},
+	)
+
+	const listUnits: SecurityAuditOrgStore["listUnits"] = Effect.fn("SecurityAuditStore.listUnits")(
+		function* (rawRunId) {
+			const runId = yield* decodeRunId(rawRunId)
+			const rows = yield* dbExecute((db) =>
+				db.run(
+					PG.from(SecurityAuditUnits)
+						.select(($) => ({
+							...$,
+							status: PG.undecoded($.status),
+							unit: PG.undecoded($.unit),
+						}))
+						.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)])
+						.orderBy(($) => [[$.coverageId, "asc"]]),
+				),
+			)
+			return yield* keepDecodable(
+				rows,
+				(row): Option.Option<SecurityAuditUnitRow> =>
+					Option.all({
+						status: decodeUnitStatus(row.status),
+						unit: decodeCoverageUnit(row.unit),
+					}).pipe(Option.map((decoded) => ({ ...row, ...decoded }))),
+				"ledger units",
+			)
+		},
+	)
+
+	const listUnitSummaries: SecurityAuditOrgStore["listUnitSummaries"] = Effect.fn(
+		"SecurityAuditStore.listUnitSummaries",
+	)(function* (rawRunId) {
+		const runId = yield* decodeRunId(rawRunId)
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(SecurityAuditUnits)
+					.select(($) => ({
+						coverageId: $.coverageId,
+						status: PG.undecoded($.status),
+						wave: $.wave,
+						agentId: $.agentId,
+						unit: UNIT_SUMMARY_EXPR,
+					}))
+					.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)])
+					.orderBy(($) => [[$.coverageId, "asc"]]),
+			),
+		)
+		const summaries = Arr.map(rows, (row) => ({
+			status: decodeUnitStatus(row.status),
+			summary: {
+				coverageId: row.coverageId,
+				wave: row.wave,
+				agentId: row.agentId,
+				fields: Option.getOrNull(decodeUnitSummary(row.unit)),
+			},
+		}))
+		yield* warnStale(
+			"ledger unit fields",
+			Arr.filter(summaries, (s) => s.summary.fields === null).length,
+			rows.length,
+		)
+		// The status column is written from the typed ledger; a row without one cannot be shown.
+		return yield* keepDecodable(
+			summaries,
+			({ status, summary }): Option.Option<SecurityAuditUnitSummary> =>
+				Option.map(status, (decoded) => ({ ...summary, status: decoded })),
+			"ledger unit statuses",
+		)
+	})
+
+	const listRunFindings: SecurityAuditOrgStore["listRunFindings"] = Effect.fn(
+		"SecurityAuditStore.listRunFindings",
+	)(function* (rawRunId) {
+		const runId = yield* decodeRunId(rawRunId)
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(SecurityAuditRunFindings)
+					.select(($) => ({ record: PG.undecoded($.record) }))
+					.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)])
+					.orderBy(($) => [[$.fingerprint, "asc"]]),
+			),
+		)
+		return yield* keepDecodable(rows, (row) => decodeFinding(row.record), "run findings")
+	})
+
+	const listRunFindingEstimates: SecurityAuditOrgStore["listRunFindingEstimates"] = Effect.fn(
+		"SecurityAuditStore.listRunFindingEstimates",
+	)(function* (rawRunId) {
+		const runId = yield* decodeRunId(rawRunId)
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(SecurityAuditRunFindings)
+					.select(($) => ({
+						fingerprint: $.fingerprint,
+						estimatedSeverity: $.estimatedSeverity,
+					}))
+					.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.estimatedSeverity.isNotNull()]),
+			),
+		)
+		return new Map(
+			Arr.flatMap(rows, (row) =>
+				row.estimatedSeverity === null ? [] : [[row.fingerprint, row.estimatedSeverity] as const],
+			),
+		)
+	})
+
+	const listRunFindingViews: SecurityAuditOrgStore["listRunFindingViews"] = Effect.fn(
+		"SecurityAuditStore.listRunFindingViews",
+	)(function* (rawRunId) {
+		const runId = yield* decodeRunId(rawRunId)
+		const runs = yield* dbExecute((db) =>
+			db.run(
+				PG.from(SecurityAuditRuns)
+					.select(($) => ({
+						targetId: $.targetId,
+						sourceRef: $.sourceRef,
+						startedAt: $.startedAt,
+					}))
+					.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
+					.limit(1),
+			),
+		)
+		const run = runs[0]
+		if (run === undefined) return []
+		const stored = yield* dbExecute((db) =>
+			db.run(
+				PG.from(SecurityAuditRunFindings)
+					.select(($) => ({
+						fingerprint: $.fingerprint,
+						verdict: $.verdict,
+						overallSeverity: $.overallSeverity,
+						estimatedSeverity: $.estimatedSeverity,
+						record: PG.undecoded($.record),
+					}))
+					.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)]),
+			),
+		)
+		const reported = yield* keepDecodable(
+			stored,
+			(row) => Option.map(decodeFinding(row.record), (record) => ({ ...row, record })),
+			"run findings",
+		)
+		const fingerprints = Arr.map(reported, (row) => row.fingerprint)
+		// The lifecycle columns only: the target's record is the latest run's, not this one's.
+		const tracked = Arr.isReadonlyArrayNonEmpty(fingerprints)
+			? yield* dbExecute((db) =>
+					db.run(
+						PG.from(SecurityAuditFindings)
+							.select(($) => ({
+								fingerprint: $.fingerprint,
+								status: $.status,
+								statusReason: $.statusReason,
+								statusChangedBy: $.statusChangedBy,
+								statusChangedAt: $.statusChangedAt,
+								firstSeenRunId: $.firstSeenRunId,
+								lastSeenRunId: $.lastSeenRunId,
+								firstSeenRef: $.firstSeenRef,
+								lastSeenRef: $.lastSeenRef,
+								fixedRunId: $.fixedRunId,
+								createdAt: $.createdAt,
+								updatedAt: $.updatedAt,
+							}))
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.targetId.eq(run.targetId),
+								$.fingerprint.in_(...fingerprints),
+							]),
+					),
+				)
+			: []
+		const byFingerprint = new Map(Arr.map(tracked, (row) => [row.fingerprint, row]))
+		const views = Arr.map(reported, (row): SecurityAuditRunFindingView => {
+			const lifecycle = byFingerprint.get(row.fingerprint) ?? {
+				status: "open" as const,
+				statusReason: null,
+				statusChangedBy: null,
+				statusChangedAt: null,
+				firstSeenRunId: runId,
+				lastSeenRunId: runId,
+				firstSeenRef: run.sourceRef,
+				lastSeenRef: run.sourceRef,
+				fixedRunId: null,
+				createdAt: run.startedAt,
+				updatedAt: run.startedAt,
+			}
+			return { ...lifecycle, ...row, orgId, targetId: run.targetId }
+		})
+		return Arr.sort(
+			views,
+			Order.combine(
+				Order.mapInput(Order.Number, (view: SecurityAuditRunFindingView) =>
+					findingRank(view.verdict, view.overallSeverity, view.estimatedSeverity),
+				),
+				Order.mapInput(Order.String, (view: SecurityAuditRunFindingView) => view.fingerprint),
+			),
+		)
+	})
+
+	const countRunFindings: SecurityAuditOrgStore["countRunFindings"] = Effect.fn(
+		"SecurityAuditStore.countRunFindings",
+	)(function* (runIds) {
+		const zeros = Rec.fromEntries(Arr.map(runIds, (id) => [id, NO_RUN_FINDINGS]))
+		if (!Arr.isReadonlyArrayNonEmpty(runIds)) return zeros
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(SecurityAuditRunFindings)
+					.select(($) => ({
+						runId: $.runId,
+						verdict: $.verdict,
+						overallSeverity: $.overallSeverity,
+						estimatedSeverity: $.estimatedSeverity,
+						count: PG.count(),
+					}))
+					.where(($) => [$.orgId.eq(orgId), $.runId.in_(...runIds)])
+					.groupBy("runId", "verdict", "overallSeverity", "estimatedSeverity"),
+			),
+		)
+		return Arr.reduce<(typeof rows)[number], Record<string, SecurityAuditRunFindingCounts>>(
+			rows,
+			zeros,
+			(counts, row) => {
+				const keys = countKeys(row.verdict, row.overallSeverity, row.estimatedSeverity)
+				const current = counts[row.runId] ?? NO_RUN_FINDINGS
+				const next = Arr.reduce(keys, current, (acc, key) => ({
+					...acc,
+					[key]: Num.sum(acc[key], row.count),
+				}))
+				return { ...counts, [row.runId]: next }
+			},
+		)
+	})
+
+	const listEvents: SecurityAuditOrgStore["listEvents"] = Effect.fn("SecurityAuditStore.listEvents")(
+		function* (rawRunId, options) {
+			const runId = yield* decodeRunId(rawRunId)
+			const beforeAt = options?.beforeAt
+			const beforeId = options?.beforeId
+			const query = PG.from(SecurityAuditEvents)
+				.select(($) => ({ ...$, detail: PG.undecoded($.detail) }))
+				.where(($) => [
+					$.orgId.eq(orgId),
+					$.runId.eq(runId),
+					beforeAt === undefined
+						? undefined
+						: beforeId === undefined
+							? $.at.lt(beforeAt)
+							: PG.or($.at.lt(beforeAt), PG.and($.at.eq(beforeAt), $.id.lt(beforeId))),
+				])
+			const limit = options?.limit
+			const rows = yield* dbExecute((db) =>
+				limit === undefined
+					? db.run(
+							query.orderBy(($) => [
+								[$.at, "asc"],
+								[$.id, "asc"],
+							]),
+						)
+					: db
+							.run(
+								query
+									.orderBy(($) => [
+										[$.at, "desc"],
+										[$.id, "desc"],
+									])
+									.limit(limit),
+							)
+							.pipe(Effect.map((page) => Arr.reverse(page))),
+			)
+			const decoded = Arr.map(rows, (row) => ({
+				row,
+				detail: lenient({
+					isNull: row.detail === null,
+					decoded: decodeEventDetail(row.detail),
+				}),
+			}))
+			yield* warnStale("event details", Arr.filter(decoded, (d) => d.detail.stale).length, rows.length)
+			return Arr.map(decoded, ({ row, detail }): SecurityAuditEventRecord => ({
+				...row,
+				detail: detail.value,
+			}))
+		},
+	)
+
+	const countUnits: SecurityAuditOrgStore["countUnits"] = Effect.fn("SecurityAuditStore.countUnits")(
+		function* (rawRunId) {
+			const runId = yield* decodeRunId(rawRunId)
+			const rows = yield* dbExecute((db) =>
+				db.run(
+					PG.from(SecurityAuditUnits)
+						.select(($) => ({ status: PG.undecoded($.status), count: PG.count() }))
+						.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)])
+						.groupBy("status"),
+				),
+			)
+			return Rec.fromEntries(Arr.map(rows, (row) => [String(row.status), row.count]))
+		},
+	)
+
+	const listFindings: SecurityAuditOrgStore["listFindings"] = Effect.fn("SecurityAuditStore.listFindings")(
+		function* (targetId) {
+			return yield* readFindings(targetId)
+		},
+	)
+
+	return {
+		getRun,
+		listRuns,
+		listUnits,
+		listUnitSummaries,
+		listRunFindings,
+		listRunFindingEstimates,
+		listRunFindingViews,
+		countRunFindings,
+		listEvents,
+		countUnits,
+		listFindings,
+	}
+}
+
+const makeAuditSpend = (orgId: OrgId, dbExecute: ReturnType<typeof makeDbExecute<AuditStoreError>>) => {
+	const reserveOrgInvocation: SecurityAuditOrgStore["reserveOrgInvocation"] = Effect.fn(
+		"SecurityAuditStore.reserveOrgInvocation",
+	)(function* (rawRunId, agentId, spend) {
+		yield* Effect.annotateCurrentSpan({
+			"maple.security_audit.spend_limit_usd": spend.limitUsd,
+			"maple.security_audit.sandbox_fee_usd": spend.sandboxFeeUsd,
+		})
+		const runId = yield* decodeRunId(rawRunId)
+		const now = yield* Clock.currentTimeMillis
+		return yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					// A cancel or settle waits on this lock, and a finished run reserves nothing.
+					// It also serialises two tries of one agent, so the check below is race-free.
+					const open = yield* lockOpenRun(db, orgId, runId, "org invocation")
+					if (Option.isNone(open)) return "run_finished" as const
+					const granted = yield* db.run(
+						PG.from(SecurityAuditOrgReservations)
+							.select("agentId")
+							.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.agentId.eq(agentId)])
+							.limit(1),
+					)
+					if (granted.length > 0) return "granted" as const
+					// Agents in flight are not priced yet, so concurrent agents can pass
+					// together; the overshoot is at most what those agents cost.
+					yield* reconcileRunCosts(db, orgId, runId)
+					const spent = yield* sumSpend(db, orgId, spend.since)
+					if (spent >= spend.limitUsd) return "spend_limit_reached" as const
+					yield* db.run(
+						PG.insertInto(SecurityAuditOrgReservations).values({
+							runId,
+							agentId,
+							orgId,
+							costUsd: null,
+							sandboxFeeUsd: spend.sandboxFeeUsd,
+							createdAt: now,
+						}),
+					)
+					yield* db.run(
+						PG.update(SecurityAuditRuns)
+							.set(($) => ({ sandboxUsd: $.sandboxUsd.add(spend.sandboxFeeUsd) }))
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
+					)
+					return "granted" as const
+				}),
+			),
+		)
+	})
+
+	const recordAgentCost: SecurityAuditOrgStore["recordAgentCost"] = Effect.fn(
+		"SecurityAuditStore.recordAgentCost",
+	)(function* (rawRunId, agentId, costUsd) {
+		const runId = yield* decodeRunId(rawRunId)
+		yield* dbExecute((db) =>
+			db.run(
+				PG.update(SecurityAuditOrgReservations)
+					.set({ costUsd })
+					.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.agentId.eq(agentId)]),
+			),
+		)
+	})
+
+	const recordFailedAttemptCost: SecurityAuditOrgStore["recordFailedAttemptCost"] = Effect.fn(
+		"SecurityAuditStore.recordFailedAttemptCost",
+	)(function* (rawRunId, attemptAgentId, costUsd) {
+		if (!(costUsd > 0)) return
+		const runId = yield* decodeRunId(rawRunId)
+		const now = yield* Clock.currentTimeMillis
+		const key = isFailedAttemptReservation(attemptAgentId)
+			? attemptAgentId
+			: failedAttemptAgentId(attemptAgentId, "0")
+		yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					// Lock the run row so a concurrent cancelRun or settle either observes this
+					// failed-attempt row or commits finishedAt before we inspect it.
+					const runs = yield* db.run(
+						PG.from(SecurityAuditRuns)
+							.select(($) => ({ finishedAt: $.finishedAt, costUsd: $.costUsd }))
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
+							.limit(1)
+							.forUpdate(),
+					)
+					const run = runs[0]
+					if (run === undefined) return yield* runNotFound(runId)
+					const inserted = yield* db.run(
+						PG.insertInto(SecurityAuditOrgReservations)
+							.values({
+								runId,
+								agentId: key,
+								orgId,
+								costUsd,
+								sandboxFeeUsd: 0,
+								createdAt: now,
+							})
+							.onConflictDoNothing({ target: ["runId", "agentId"] })
+							.returning("agentId"),
+					)
+					// If the run already finished (e.g. cancelled while an agent was in flight) and
+					// this attempt is new, fold its cost into the run total without changing invocationsSpent.
+					if (inserted.length > 0 && run.finishedAt !== null) {
+						yield* db.run(
+							PG.update(SecurityAuditRuns)
+								.set({ costUsd: Num.sum(run.costUsd ?? 0, costUsd) })
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
+						)
+					}
+				}),
+			),
+		)
+	})
+
+	const failedAttemptSpendUsd: SecurityAuditOrgStore["failedAttemptSpendUsd"] = Effect.fn(
+		"SecurityAuditStore.failedAttemptSpendUsd",
+	)(function* (rawRunId) {
+		const runId = yield* decodeRunId(rawRunId)
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(SecurityAuditOrgReservations)
+					.select(($) => ({ agentId: $.agentId, costUsd: $.costUsd }))
+					.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)]),
+			),
+		)
+		return Arr.reduce(rows, 0, (total, row) =>
+			isFailedAttemptReservation(row.agentId) && row.costUsd !== null
+				? Num.sum(total, row.costUsd)
+				: total,
+		)
+	})
+
+	const orgSpendUsd: SecurityAuditOrgStore["orgSpendUsd"] = Effect.fn("SecurityAuditStore.orgSpendUsd")(
+		function* (since) {
+			return yield* dbExecute((db) => sumSpend(db, orgId, since))
+		},
+	)
+
+	return {
+		reserveOrgInvocation,
+		recordAgentCost,
+		recordFailedAttemptCost,
+		failedAttemptSpendUsd,
+		orgSpendUsd,
+	}
+}
+
 export class SecurityAuditStore extends Context.Service<SecurityAuditStore, SecurityAuditStoreApi>()(
 	"@maple/backend/services/security-audit/SecurityAuditStore",
 	{
@@ -803,6 +1327,7 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 			const newRunId = Effect.flatMap(random.uuidV4(), decodeRunId)
 
 			const forOrg = (orgId: OrgId): SecurityAuditOrgStore => {
+				const history = makeAuditHistory(orgId, dbExecute)
 				/** Updates the org's run while it is unfinished; fails when no such run exists. */
 				const updateOpenRun = (
 					runId: SecurityAuditRunId,
@@ -820,33 +1345,6 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 										.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
 								)
 							}),
-						),
-					)
-
-				/** The target's lifecycle rows, tolerant of records stored under an older schema. */
-				const readFindings = (targetId: SecurityAuditTargetId, fingerprint?: string) =>
-					dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditFindings)
-								.select(($) => ({ ...$, record: PG.undecoded($.record) }))
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.targetId.eq(targetId),
-									fingerprint === undefined ? undefined : $.fingerprint.eq(fingerprint),
-								])
-								.orderBy(($) => [
-									[$.createdAt, "asc"],
-									[$.fingerprint, "asc"],
-								]),
-						),
-					).pipe(
-						Effect.flatMap((rows) =>
-							keepDecodable(
-								rows,
-								(row): Option.Option<SecurityAuditFindingRow> =>
-									Option.map(decodeFinding(row.record), (record) => ({ ...row, record })),
-								"findings",
-							),
 						),
 					)
 
@@ -1501,7 +1999,7 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 							}),
 						),
 					)
-					return cancelled ? yield* getRun(runId) : Option.none()
+					return cancelled ? yield* history.getRun(runId) : Option.none()
 				})
 
 				const setUsage: SecurityAuditOrgStore["setUsage"] = Effect.fn("SecurityAuditStore.setUsage")(
@@ -1520,354 +2018,6 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 						)
 					},
 				)
-
-				const getRun: SecurityAuditOrgStore["getRun"] = Effect.fn("SecurityAuditStore.getRun")(
-					function* (rawRunId) {
-						const runId = yield* decodeRunId(rawRunId)
-						const rows = yield* dbExecute((db) =>
-							db.run(
-								selectRuns()
-									.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
-									.limit(1),
-							),
-						).pipe(Effect.flatMap(lenientRuns))
-						return Arr.head(rows)
-					},
-				)
-
-				const listRuns: SecurityAuditOrgStore["listRuns"] = Effect.fn("SecurityAuditStore.listRuns")(
-					function* (options) {
-						const targetId = options?.targetId
-						const statuses = options?.statuses
-						return yield* dbExecute((db) =>
-							db.run(
-								selectRuns()
-									.where(($) => [
-										$.orgId.eq(orgId),
-										targetId === undefined ? undefined : $.targetId.eq(targetId),
-										statuses === undefined ? undefined : $.status.in_(...statuses),
-									])
-									.orderBy(($) => [[$.startedAt, "desc"]])
-									.limit(options?.limit ?? DEFAULT_RUN_LIST_LIMIT),
-							),
-						).pipe(Effect.flatMap(lenientRuns))
-					},
-				)
-
-				const listUnits: SecurityAuditOrgStore["listUnits"] = Effect.fn(
-					"SecurityAuditStore.listUnits",
-				)(function* (rawRunId) {
-					const runId = yield* decodeRunId(rawRunId)
-					const rows = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditUnits)
-								.select(($) => ({
-									...$,
-									status: PG.undecoded($.status),
-									unit: PG.undecoded($.unit),
-								}))
-								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)])
-								.orderBy(($) => [[$.coverageId, "asc"]]),
-						),
-					)
-					return yield* keepDecodable(
-						rows,
-						(row): Option.Option<SecurityAuditUnitRow> =>
-							Option.all({
-								status: decodeUnitStatus(row.status),
-								unit: decodeCoverageUnit(row.unit),
-							}).pipe(Option.map((decoded) => ({ ...row, ...decoded }))),
-						"ledger units",
-					)
-				})
-
-				const listUnitSummaries: SecurityAuditOrgStore["listUnitSummaries"] = Effect.fn(
-					"SecurityAuditStore.listUnitSummaries",
-				)(function* (rawRunId) {
-					const runId = yield* decodeRunId(rawRunId)
-					const rows = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditUnits)
-								.select(($) => ({
-									coverageId: $.coverageId,
-									status: PG.undecoded($.status),
-									wave: $.wave,
-									agentId: $.agentId,
-									unit: UNIT_SUMMARY_EXPR,
-								}))
-								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)])
-								.orderBy(($) => [[$.coverageId, "asc"]]),
-						),
-					)
-					const summaries = Arr.map(rows, (row) => ({
-						status: decodeUnitStatus(row.status),
-						summary: {
-							coverageId: row.coverageId,
-							wave: row.wave,
-							agentId: row.agentId,
-							fields: Option.getOrNull(decodeUnitSummary(row.unit)),
-						},
-					}))
-					yield* warnStale(
-						"ledger unit fields",
-						Arr.filter(summaries, (s) => s.summary.fields === null).length,
-						rows.length,
-					)
-					// The status column is written from the typed ledger; a row without one cannot be shown.
-					return yield* keepDecodable(
-						summaries,
-						({ status, summary }): Option.Option<SecurityAuditUnitSummary> =>
-							Option.map(status, (decoded) => ({ ...summary, status: decoded })),
-						"ledger unit statuses",
-					)
-				})
-
-				const listRunFindings: SecurityAuditOrgStore["listRunFindings"] = Effect.fn(
-					"SecurityAuditStore.listRunFindings",
-				)(function* (rawRunId) {
-					const runId = yield* decodeRunId(rawRunId)
-					const rows = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditRunFindings)
-								.select(($) => ({ record: PG.undecoded($.record) }))
-								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)])
-								.orderBy(($) => [[$.fingerprint, "asc"]]),
-						),
-					)
-					return yield* keepDecodable(rows, (row) => decodeFinding(row.record), "run findings")
-				})
-
-				const listRunFindingEstimates: SecurityAuditOrgStore["listRunFindingEstimates"] = Effect.fn(
-					"SecurityAuditStore.listRunFindingEstimates",
-				)(function* (rawRunId) {
-					const runId = yield* decodeRunId(rawRunId)
-					const rows = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditRunFindings)
-								.select(($) => ({
-									fingerprint: $.fingerprint,
-									estimatedSeverity: $.estimatedSeverity,
-								}))
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.runId.eq(runId),
-									$.estimatedSeverity.isNotNull(),
-								]),
-						),
-					)
-					return new Map(
-						Arr.flatMap(rows, (row) =>
-							row.estimatedSeverity === null
-								? []
-								: [[row.fingerprint, row.estimatedSeverity] as const],
-						),
-					)
-				})
-
-				const listRunFindingViews: SecurityAuditOrgStore["listRunFindingViews"] = Effect.fn(
-					"SecurityAuditStore.listRunFindingViews",
-				)(function* (rawRunId) {
-					const runId = yield* decodeRunId(rawRunId)
-					const runs = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditRuns)
-								.select(($) => ({
-									targetId: $.targetId,
-									sourceRef: $.sourceRef,
-									startedAt: $.startedAt,
-								}))
-								.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
-								.limit(1),
-						),
-					)
-					const run = runs[0]
-					if (run === undefined) return []
-					const stored = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditRunFindings)
-								.select(($) => ({
-									fingerprint: $.fingerprint,
-									verdict: $.verdict,
-									overallSeverity: $.overallSeverity,
-									estimatedSeverity: $.estimatedSeverity,
-									record: PG.undecoded($.record),
-								}))
-								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)]),
-						),
-					)
-					const reported = yield* keepDecodable(
-						stored,
-						(row) => Option.map(decodeFinding(row.record), (record) => ({ ...row, record })),
-						"run findings",
-					)
-					const fingerprints = Arr.map(reported, (row) => row.fingerprint)
-					// The lifecycle columns only: the target's record is the latest run's, not this one's.
-					const tracked = Arr.isReadonlyArrayNonEmpty(fingerprints)
-						? yield* dbExecute((db) =>
-								db.run(
-									PG.from(SecurityAuditFindings)
-										.select(($) => ({
-											fingerprint: $.fingerprint,
-											status: $.status,
-											statusReason: $.statusReason,
-											statusChangedBy: $.statusChangedBy,
-											statusChangedAt: $.statusChangedAt,
-											firstSeenRunId: $.firstSeenRunId,
-											lastSeenRunId: $.lastSeenRunId,
-											firstSeenRef: $.firstSeenRef,
-											lastSeenRef: $.lastSeenRef,
-											fixedRunId: $.fixedRunId,
-											createdAt: $.createdAt,
-											updatedAt: $.updatedAt,
-										}))
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.targetId.eq(run.targetId),
-											$.fingerprint.in_(...fingerprints),
-										]),
-								),
-							)
-						: []
-					const byFingerprint = new Map(Arr.map(tracked, (row) => [row.fingerprint, row]))
-					const views = Arr.map(reported, (row): SecurityAuditRunFindingView => {
-						const lifecycle = byFingerprint.get(row.fingerprint) ?? {
-							status: "open" as const,
-							statusReason: null,
-							statusChangedBy: null,
-							statusChangedAt: null,
-							firstSeenRunId: runId,
-							lastSeenRunId: runId,
-							firstSeenRef: run.sourceRef,
-							lastSeenRef: run.sourceRef,
-							fixedRunId: null,
-							createdAt: run.startedAt,
-							updatedAt: run.startedAt,
-						}
-						return { ...lifecycle, ...row, orgId, targetId: run.targetId }
-					})
-					return Arr.sort(
-						views,
-						Order.combine(
-							Order.mapInput(Order.Number, (view: SecurityAuditRunFindingView) =>
-								findingRank(view.verdict, view.overallSeverity, view.estimatedSeverity),
-							),
-							Order.mapInput(
-								Order.String,
-								(view: SecurityAuditRunFindingView) => view.fingerprint,
-							),
-						),
-					)
-				})
-
-				const countRunFindings: SecurityAuditOrgStore["countRunFindings"] = Effect.fn(
-					"SecurityAuditStore.countRunFindings",
-				)(function* (runIds) {
-					const zeros = Rec.fromEntries(Arr.map(runIds, (id) => [id, NO_RUN_FINDINGS]))
-					if (!Arr.isReadonlyArrayNonEmpty(runIds)) return zeros
-					const rows = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditRunFindings)
-								.select(($) => ({
-									runId: $.runId,
-									verdict: $.verdict,
-									overallSeverity: $.overallSeverity,
-									estimatedSeverity: $.estimatedSeverity,
-									count: PG.count(),
-								}))
-								.where(($) => [$.orgId.eq(orgId), $.runId.in_(...runIds)])
-								.groupBy("runId", "verdict", "overallSeverity", "estimatedSeverity"),
-						),
-					)
-					return Arr.reduce<(typeof rows)[number], Record<string, SecurityAuditRunFindingCounts>>(
-						rows,
-						zeros,
-						(counts, row) => {
-							const keys = countKeys(row.verdict, row.overallSeverity, row.estimatedSeverity)
-							const current = counts[row.runId] ?? NO_RUN_FINDINGS
-							const next = Arr.reduce(keys, current, (acc, key) => ({
-								...acc,
-								[key]: Num.sum(acc[key], row.count),
-							}))
-							return { ...counts, [row.runId]: next }
-						},
-					)
-				})
-
-				const listEvents: SecurityAuditOrgStore["listEvents"] = Effect.fn(
-					"SecurityAuditStore.listEvents",
-				)(function* (rawRunId, options) {
-					const runId = yield* decodeRunId(rawRunId)
-					const beforeAt = options?.beforeAt
-					const beforeId = options?.beforeId
-					const query = PG.from(SecurityAuditEvents)
-						.select(($) => ({ ...$, detail: PG.undecoded($.detail) }))
-						.where(($) => [
-							$.orgId.eq(orgId),
-							$.runId.eq(runId),
-							beforeAt === undefined
-								? undefined
-								: beforeId === undefined
-									? $.at.lt(beforeAt)
-									: PG.or($.at.lt(beforeAt), PG.and($.at.eq(beforeAt), $.id.lt(beforeId))),
-						])
-					const limit = options?.limit
-					const rows = yield* dbExecute((db) =>
-						limit === undefined
-							? db.run(
-									query.orderBy(($) => [
-										[$.at, "asc"],
-										[$.id, "asc"],
-									]),
-								)
-							: db
-									.run(
-										query
-											.orderBy(($) => [
-												[$.at, "desc"],
-												[$.id, "desc"],
-											])
-											.limit(limit),
-									)
-									.pipe(Effect.map((page) => Arr.reverse(page))),
-					)
-					const decoded = Arr.map(rows, (row) => ({
-						row,
-						detail: lenient({
-							isNull: row.detail === null,
-							decoded: decodeEventDetail(row.detail),
-						}),
-					}))
-					yield* warnStale(
-						"event details",
-						Arr.filter(decoded, (d) => d.detail.stale).length,
-						rows.length,
-					)
-					return Arr.map(decoded, ({ row, detail }): SecurityAuditEventRecord => ({
-						...row,
-						detail: detail.value,
-					}))
-				})
-
-				const countUnits: SecurityAuditOrgStore["countUnits"] = Effect.fn(
-					"SecurityAuditStore.countUnits",
-				)(function* (rawRunId) {
-					const runId = yield* decodeRunId(rawRunId)
-					const rows = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditUnits)
-								.select(($) => ({ status: PG.undecoded($.status), count: PG.count() }))
-								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)])
-								.groupBy("status"),
-						),
-					)
-					return Rec.fromEntries(Arr.map(rows, (row) => [String(row.status), row.count]))
-				})
-
-				const listFindings: SecurityAuditOrgStore["listFindings"] = Effect.fn(
-					"SecurityAuditStore.listFindings",
-				)(function* (targetId) {
-					return yield* readFindings(targetId)
-				})
 
 				const markFixed: SecurityAuditOrgStore["markFixed"] = Effect.fn(
 					"SecurityAuditStore.markFixed",
@@ -1957,146 +2107,6 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 					yield* updateOpenRun(runId, { executionProfile: profile }, "execution profile")
 				})
 
-				const reserveOrgInvocation: SecurityAuditOrgStore["reserveOrgInvocation"] = Effect.fn(
-					"SecurityAuditStore.reserveOrgInvocation",
-				)(function* (rawRunId, agentId, spend) {
-					yield* Effect.annotateCurrentSpan({
-						"maple.security_audit.spend_limit_usd": spend.limitUsd,
-						"maple.security_audit.sandbox_fee_usd": spend.sandboxFeeUsd,
-					})
-					const runId = yield* decodeRunId(rawRunId)
-					const now = yield* Clock.currentTimeMillis
-					return yield* dbExecute((db) =>
-						db.transaction(
-							Effect.gen(function* () {
-								// A cancel or settle waits on this lock, and a finished run reserves nothing.
-								// It also serialises two tries of one agent, so the check below is race-free.
-								const open = yield* lockOpenRun(db, orgId, runId, "org invocation")
-								if (Option.isNone(open)) return "run_finished" as const
-								const granted = yield* db.run(
-									PG.from(SecurityAuditOrgReservations)
-										.select("agentId")
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.runId.eq(runId),
-											$.agentId.eq(agentId),
-										])
-										.limit(1),
-								)
-								if (granted.length > 0) return "granted" as const
-								// Agents in flight are not priced yet, so concurrent agents can pass
-								// together; the overshoot is at most what those agents cost.
-								yield* reconcileRunCosts(db, orgId, runId)
-								const spent = yield* sumSpend(db, orgId, spend.since)
-								if (spent >= spend.limitUsd) return "spend_limit_reached" as const
-								yield* db.run(
-									PG.insertInto(SecurityAuditOrgReservations).values({
-										runId,
-										agentId,
-										orgId,
-										costUsd: null,
-										sandboxFeeUsd: spend.sandboxFeeUsd,
-										createdAt: now,
-									}),
-								)
-								yield* db.run(
-									PG.update(SecurityAuditRuns)
-										.set(($) => ({ sandboxUsd: $.sandboxUsd.add(spend.sandboxFeeUsd) }))
-										.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
-								)
-								return "granted" as const
-							}),
-						),
-					)
-				})
-
-				const recordAgentCost: SecurityAuditOrgStore["recordAgentCost"] = Effect.fn(
-					"SecurityAuditStore.recordAgentCost",
-				)(function* (rawRunId, agentId, costUsd) {
-					const runId = yield* decodeRunId(rawRunId)
-					yield* dbExecute((db) =>
-						db.run(
-							PG.update(SecurityAuditOrgReservations)
-								.set({ costUsd })
-								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.agentId.eq(agentId)]),
-						),
-					)
-				})
-
-				const recordFailedAttemptCost: SecurityAuditOrgStore["recordFailedAttemptCost"] = Effect.fn(
-					"SecurityAuditStore.recordFailedAttemptCost",
-				)(function* (rawRunId, attemptAgentId, costUsd) {
-					if (!(costUsd > 0)) return
-					const runId = yield* decodeRunId(rawRunId)
-					const now = yield* Clock.currentTimeMillis
-					const key = isFailedAttemptReservation(attemptAgentId)
-						? attemptAgentId
-						: failedAttemptAgentId(attemptAgentId, "0")
-					yield* dbExecute((db) =>
-						db.transaction(
-							Effect.gen(function* () {
-								// Lock the run row so a concurrent cancelRun or settle either observes this
-								// failed-attempt row or commits finishedAt before we inspect it.
-								const runs = yield* db.run(
-									PG.from(SecurityAuditRuns)
-										.select(($) => ({ finishedAt: $.finishedAt, costUsd: $.costUsd }))
-										.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
-										.limit(1)
-										.forUpdate(),
-								)
-								const run = runs[0]
-								if (run === undefined) return yield* runNotFound(runId)
-								const inserted = yield* db.run(
-									PG.insertInto(SecurityAuditOrgReservations)
-										.values({
-											runId,
-											agentId: key,
-											orgId,
-											costUsd,
-											sandboxFeeUsd: 0,
-											createdAt: now,
-										})
-										.onConflictDoNothing({ target: ["runId", "agentId"] })
-										.returning("agentId"),
-								)
-								// If the run already finished (e.g. cancelled while an agent was in flight) and
-								// this attempt is new, fold its cost into the run total without changing invocationsSpent.
-								if (inserted.length > 0 && run.finishedAt !== null) {
-									yield* db.run(
-										PG.update(SecurityAuditRuns)
-											.set({ costUsd: Num.sum(run.costUsd ?? 0, costUsd) })
-											.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
-									)
-								}
-							}),
-						),
-					)
-				})
-
-				const failedAttemptSpendUsd: SecurityAuditOrgStore["failedAttemptSpendUsd"] = Effect.fn(
-					"SecurityAuditStore.failedAttemptSpendUsd",
-				)(function* (rawRunId) {
-					const runId = yield* decodeRunId(rawRunId)
-					const rows = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditOrgReservations)
-								.select(($) => ({ agentId: $.agentId, costUsd: $.costUsd }))
-								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)]),
-						),
-					)
-					return Arr.reduce(rows, 0, (total, row) =>
-						isFailedAttemptReservation(row.agentId) && row.costUsd !== null
-							? Num.sum(total, row.costUsd)
-							: total,
-					)
-				})
-
-				const orgSpendUsd: SecurityAuditOrgStore["orgSpendUsd"] = Effect.fn(
-					"SecurityAuditStore.orgSpendUsd",
-				)(function* (since) {
-					return yield* dbExecute((db) => sumSpend(db, orgId, since))
-				})
-
 				const getSettings: SecurityAuditOrgStore["getSettings"] = Effect.gen(function* () {
 					const rows = yield* dbExecute((db) =>
 						db.run(
@@ -2132,20 +2142,16 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 				})
 
 				return {
-					recordAgentCost,
-					recordFailedAttemptCost,
-					failedAttemptSpendUsd,
-					orgSpendUsd,
+					...history,
+					...makeAuditSpend(orgId, dbExecute),
 					getSettings,
 					saveSettings,
 					listTargets,
 					getTarget,
 					setFindingStatus,
-					reserveOrgInvocation,
 					setExecutionProfile,
 					findConnectedRepository,
 					latestPriorRun,
-					countUnits,
 					saveMetadata,
 					saveArchitecture,
 					saveLedger,
@@ -2157,16 +2163,6 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 					finishRun,
 					cancelRun,
 					setUsage,
-					getRun,
-					listRuns,
-					listUnits,
-					listUnitSummaries,
-					listRunFindings,
-					listRunFindingEstimates,
-					listRunFindingViews,
-					countRunFindings,
-					listEvents,
-					listFindings,
 					markFixed,
 				}
 			}

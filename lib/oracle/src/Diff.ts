@@ -10,6 +10,7 @@ import {
 	Option,
 	Predicate,
 	Record as Rec,
+	Result,
 	String as Str,
 } from "effect"
 
@@ -88,20 +89,31 @@ const walk = (actual: unknown, expected: unknown, path: string, same: Same): Opt
 	return same(actual, expected) ? Option.none() : Option.some({ path, actual, expected })
 }
 
-/** A value for a failure message, -0 kept, cut at 600 characters. */
+/** A value for a failure message, -0 kept, cut at 600 characters. Total: a cycle prints
+ * `[Circular]` and a value that throws while read prints `<unprintable>`, so a failure stays typed. */
 export const show = (value: unknown): string => {
-	const text = render(value)
+	const text = Result.getOrElse(
+		Result.try(() => render(value, new Set())),
+		() => "<unprintable>",
+	)
 	return text.length > 600 ? `${Str.slice(text, 0, 600)}…` : text
 }
 
-const render = (value: unknown): string => {
+// `open` holds the arrays and records on the current path, so shared non-cyclic members still print.
+const render = (value: unknown, open: Set<object>): string => {
 	if (typeof value === "number") return Object.is(value, -0) ? "-0" : String(value)
-	if (Arr.isArray(value)) return `[${Arr.join(Arr.map(value, render), ", ")}]`
-	if (isPlain(value)) {
-		return `{ ${Arr.join(
-			Arr.map(Rec.toEntries(value), ([key, v]) => `${key}: ${render(v)}`),
-			", ",
-		)} }`
-	}
-	return Formatter.format(value)
+	if (!Arr.isArray(value) && !isPlain(value)) return Formatter.format(value)
+	if (open.has(value)) return "[Circular]"
+	open.add(value)
+	const text = Arr.isArray(value)
+		? `[${Arr.join(
+				Arr.map(value, (v) => render(v, open)),
+				", ",
+			)}]`
+		: `{ ${Arr.join(
+				Arr.map(Rec.toEntries(value), ([key, v]) => `${key}: ${render(v, open)}`),
+				", ",
+			)} }`
+	open.delete(value)
+	return text
 }

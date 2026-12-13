@@ -4,8 +4,11 @@ import { Effect, Option, Schema, String as Str } from "effect"
 import { ServiceCloudflareStatsRequest, type TenantContext } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
 import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/execution"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
+import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import {
+	QueryEngineService,
+	type QueryEngineServiceApi,
+} from "@maple/backend/services/warehouse/QueryEngineService"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -14,7 +17,7 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { makeServiceMapCloudflareReads } from "./service-map-cloudflare-reads"
+import { ServiceMapCloudflareReads } from "./service-map-cloudflare-reads"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -78,8 +81,10 @@ const insertConnection = (testDb: TestDb, orgId: string, provider: string, revok
 
 const makeHarness = Effect.gen(function* () {
 	const { warehouse, statements } = makeWarehouse()
-	const database = yield* Database
-	const reads = makeServiceMapCloudflareReads({ warehouse, queryEngine, database })
+	const reads = yield* ServiceMapCloudflareReads.make.pipe(
+		Effect.provideService(WarehouseQueryService, warehouse),
+		Effect.provideService(QueryEngineService, queryEngine),
+	)
 	return { reads, statements }
 })
 

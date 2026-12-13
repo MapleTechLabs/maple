@@ -103,7 +103,7 @@ const ruleRefsByChain = (db: MapleDb, orgId: OrgId) =>
 		.run(
 			PG.from(AlertRules)
 				.select(($) => ({ id: $.id, name: $.name, thresholdsJson: PG.undecoded($.thresholdsJson) }))
-				.where(($) => [$.orgId.eq(orgId), $.thresholdsJson.isNotNull()]),
+				.where(($) => [$.orgId.eq(orgId)]),
 		)
 		.pipe(
 			Effect.map((rows) => {

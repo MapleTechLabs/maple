@@ -45,10 +45,7 @@ import { closeLastPeriod } from "@maple/backend/services/cost/cost-budget-rule"
 import type { MaybeEnqueueTriageInput } from "@maple/backend/services/errors/ai-triage-enqueue"
 import type { OrgClickHouseSettingsServiceApi } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import type { MobilePushServiceApi } from "@maple/backend/services/push/MobilePushService"
-import {
-	UPTIME_CERTIFICATE_GROUP_KEY,
-	type UptimeAlertSourceApi,
-} from "@maple/backend/services/uptime/UptimeAlertSource"
+import { UPTIME_CERTIFICATE_GROUP_KEY } from "@maple/backend/services/uptime/UptimeAlertSource"
 import {
 	evaluationErrorKind,
 	evaluationErrorMessage,
@@ -148,7 +145,6 @@ export const makeAlertScheduler = (options: {
 	readonly workerId: string
 	readonly orgChSettings: OrgClickHouseSettingsServiceApi
 	readonly mobilePush: MobilePushServiceApi
-	readonly uptimeAlerts: UptimeAlertSourceApi
 	readonly rulePersistence: AlertRulePersistenceApi
 	readonly ruleClaims: AlertRuleClaimsApi
 	readonly evaluator: AlertRuleEvaluator
@@ -162,7 +158,6 @@ export const makeAlertScheduler = (options: {
 		workerId,
 		orgChSettings,
 		mobilePush,
-		uptimeAlerts,
 		rulePersistence,
 		ruleClaims,
 		evaluator,
@@ -696,6 +691,7 @@ export const makeAlertScheduler = (options: {
 						timestamp,
 						prefetch.openIncidentsForRule(row.orgId, row.id),
 						pushBudget,
+						{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
 					)
 					const currentTimeMs = yield* now
 					yield* Metric.update(
@@ -839,6 +835,7 @@ export const makeAlertScheduler = (options: {
 						timestamp,
 						prefetch.openIncidentsForRule(row.orgId, row.id),
 						pushBudget,
+						{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
 					)
 				}
 
@@ -1130,15 +1127,6 @@ export const makeAlertScheduler = (options: {
 			{ concurrency: 4, discard: true },
 		).pipe(Effect.withSpan("AlertsService.notifyIncidentDigests"))
 
-		// Monitors created before backing rules existed get theirs; evaluated from the next tick.
-		const backfillUptimeRules = uptimeAlerts.backfillRules.pipe(
-			Effect.catch((error) =>
-				Effect.logWarning("Uptime rule backfill failed").pipe(
-					Effect.annotateLogs({ error: error.message }),
-				),
-			),
-		)
-
 		const sweepDisabledRules = Effect.gen(function* () {
 			const disabledRulesWithOpenIncidents = yield* dbExecute((db) =>
 				db.run(
@@ -1187,7 +1175,7 @@ export const makeAlertScheduler = (options: {
 		const tail = yield* Effect.all(
 			Arr.map(
 				laneName === "standard"
-					? [housekeeping, digests, sweepDisabledRules, backfillUptimeRules]
+					? [housekeeping, digests, sweepDisabledRules]
 					: [housekeeping, digests],
 				Effect.exit,
 			),

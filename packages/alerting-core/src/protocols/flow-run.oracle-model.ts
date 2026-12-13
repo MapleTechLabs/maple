@@ -46,7 +46,8 @@ const flow = ({ fence = true, journal = true, slots = 2 } = {}): Oracle.Model<St
 		wokenForCleanup: false,
 		ticks: Arr.replicate(idle, slots),
 	},
-	allowDeadlock: true,
+	// Only the clock bound may stop the run; any other dead end is a missing transition.
+	terminal: (s) => s.now === maxTime,
 	*next(s) {
 		const active = s.status === "running" || s.status === "incident_open"
 		const available = active && (s.claimedAt === 0 || Num.sum(s.claimedAt, leaseTicks) <= s.now)

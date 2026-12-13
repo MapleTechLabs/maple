@@ -647,6 +647,16 @@ const storedReview = (testDb: TestDb) =>
 	)
 
 describe("CancellationReviewService", () => {
+	it.effect("counts only complete days of tenure and rounds a partial day of access up", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			const input = { ...job, startedAt: CANCELED_AT - DAY_MS + 1, expiresAt: CANCELED_AT + DAY_MS + 1 }
+			assert.strictEqual(yield* review(freshWorld(), testDb, input, CANCELED_AT), "posted")
+			const stored = yield* storedReview(testDb)
+			assert.deepNestedInclude(stored?.snapshot_json, { "plan.tenureDays": 0, "plan.daysUntilEnd": 2 })
+		}),
+	)
+
 	it.effect("gathers the snapshot, posts the report and records the review", () =>
 		Effect.gen(function* () {
 			const world = freshWorld()

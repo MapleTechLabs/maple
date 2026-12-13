@@ -21,7 +21,7 @@ import {
 	Number as Num,
 	String as Str,
 } from "effect"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -29,7 +29,11 @@ import { leaseClaimable, leaseStillOurs, nextImportBackoffMs } from "../integrat
 import { pollFleet } from "../integrations/poll-fleet"
 import type { CostProviderAdapter, CostProviderError } from "./CostProvider"
 import { reconcileAwsCostSources } from "./aws-cost-sources"
-import { COST_CONNECTION_PROVIDERS, reconcileCostConnectionSources } from "./cost-connection-sources"
+import {
+	type CostConnectionProvider,
+	COST_CONNECTION_PROVIDERS,
+	reconcileCostConnectionSources,
+} from "./cost-connection-sources"
 import { reconcileGithubCostSources } from "./github-cost-sources"
 import { reconcileOpenRouterCostSources } from "./openrouter-cost-sources"
 import { reconcilePlanetScaleCostSources } from "./planetscale-cost-sources"
@@ -155,11 +159,51 @@ const holdMs = (reason: FailureReason): number =>
 const SKIPPED: SourceOutcome = { status: "skipped", rowsWritten: 0, requests: 0 }
 const FAILED: SourceOutcome = { status: "failed", rowsWritten: 0, requests: 0 }
 
+const makeCostDbExecute = (database: DatabaseApi) =>
+	makeDbExecute(
+		database,
+		"CostSyncService",
+		makePersistenceErrorMapper(IntegrationsPersistenceError, "Cost sync database error"),
+	)
+
+class CostConnectionProviders extends Context.Service<CostConnectionProviders>()(
+	"@maple/backend/services/CostConnectionProviders",
+	{
+		make: Effect.gen(function* () {
+			const database = yield* Database
+			const dbExecute = makeCostDbExecute(database)
+			const adapters = {
+				cloudflare: yield* CloudflareCostProvider,
+				anthropic: yield* AnthropicCostProvider,
+				openai: yield* OpenAiCostProvider,
+				morph: yield* MorphCostProvider,
+			} satisfies Record<CostConnectionProvider, CostProviderAdapter>
+			/** The sources of every provider read with a pasted credential, in step with `cost_connections`. */
+			const reconcileConnections = Effect.fn("CostSyncService.reconcileConnections")(function* (
+				now: number,
+			) {
+				const reconciled = yield* dbExecute((db) =>
+					Effect.forEach(COST_CONNECTION_PROVIDERS, (provider) =>
+						reconcileCostConnectionSources(db, now, provider),
+					),
+				)
+				yield* Effect.annotateCurrentSpan({
+					"maple.cost.sources_created": Num.sumAll(Arr.map(reconciled, (entry) => entry.created)),
+					"maple.cost.sources_removed": Num.sumAll(Arr.map(reconciled, (entry) => entry.removed)),
+				})
+			})
+			return { adapters, reconcileConnections }
+		}),
+	},
+) {}
+
 export class CostSyncService extends Context.Service<CostSyncService, CostSyncServiceApi>()(
 	"@maple/backend/services/cost/CostSyncService",
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
+			const dbExecute = makeCostDbExecute(database)
+			const connections = yield* CostConnectionProviders.make
 			const warehouse = yield* WarehouseQueryService
 			// One adapter per provider literal: a new provider does not compile until it has one.
 			const adapters = {
@@ -167,18 +211,10 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				openrouter: yield* OpenRouterCostProvider,
 				github: yield* GithubCostProvider,
 				vercel: yield* VercelCostProvider,
-				cloudflare: yield* CloudflareCostProvider,
 				planetscale: yield* PlanetScaleCostProvider,
-				anthropic: yield* AnthropicCostProvider,
-				openai: yield* OpenAiCostProvider,
 				gcp: yield* GcpCostProvider,
-				morph: yield* MorphCostProvider,
+				...connections.adapters,
 			} satisfies Record<CostProvider, CostProviderAdapter>
-			const dbExecute = makeDbExecute(
-				database,
-				"CostSyncService",
-				makePersistenceErrorMapper(IntegrationsPersistenceError, "Cost sync database error"),
-			)
 
 			const leaseFree = ($: PG.ColumnAccessor<typeof CostSources.columns>, now: number) =>
 				// A live lease never reaches past now + LEASE_MS; anything further is a corrupt value.
@@ -230,21 +266,6 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				})
 			})
 
-			/** The sources of every provider read with a pasted credential, in step with `cost_connections`. */
-			const reconcileConnections = Effect.fn("CostSyncService.reconcileConnections")(function* (
-				now: number,
-			) {
-				const reconciled = yield* dbExecute((db) =>
-					Effect.forEach(COST_CONNECTION_PROVIDERS, (provider) =>
-						reconcileCostConnectionSources(db, now, provider),
-					),
-				)
-				yield* Effect.annotateCurrentSpan({
-					"maple.cost.sources_created": Num.sumAll(Arr.map(reconciled, (entry) => entry.created)),
-					"maple.cost.sources_removed": Num.sumAll(Arr.map(reconciled, (entry) => entry.removed)),
-				})
-			})
-
 			/** PlanetScale sources whose connection is gone or reads another organization by now. */
 			const reconcilePlanetScale = Effect.fn("CostSyncService.reconcilePlanetScale")(function* () {
 				const reconciled = yield* dbExecute((db) => reconcilePlanetScaleCostSources(db))
@@ -271,7 +292,7 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 						reconcileOpenRouter(now),
 						reconcileGithub(),
 						reconcileVercel(),
-						reconcileConnections(now),
+						connections.reconcileConnections(now),
 						reconcilePlanetScale(),
 						reconcileGcp(),
 					],

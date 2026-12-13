@@ -1,6 +1,6 @@
 // The model for `print.oracle.test.ts`. It states PromQL's grouping and spelling rules from the
 // Prometheus docs and imports no runtime code from production.
-import * as Num from "effect/Number"
+import { Number as Num } from "effect"
 import type { BinaryOp, Expr } from "./ast"
 
 /**
@@ -133,14 +133,23 @@ const UNITS: ReadonlyArray<readonly [string, number]> = [
 	["ms", 1],
 ]
 
+const YEAR_MS = 31_536_000_000
+const WEEK_MS = 604_800_000
+
 /**
- * Prometheus' model.Duration.String: each unit from years down to milliseconds that the duration
- * holds, largest first, with its count; zero is "0s"; a negative duration is "-" and its size.
+ * Prometheus' model.Duration.String: a whole number of years is "Ny", else a whole number of weeks
+ * is "Nw"; otherwise each unit from days down to milliseconds that the duration holds, largest
+ * first, with its count. Zero is "0s"; a negative duration is "-" and its size.
  */
 export const durationSpelling = (ms: number): string => {
 	if (ms === 0) return "0s"
 	if (ms < 0) return `-${durationSpelling(-ms)}`
-	const parts = UNITS.reduce<{ rest: number; out: string }>(
+	if (Num.remainder(ms, YEAR_MS) === 0) return `${Num.divideUnsafe(ms, YEAR_MS)}y`
+	if (Num.remainder(ms, WEEK_MS) === 0) return `${Num.divideUnsafe(ms, WEEK_MS)}w`
+	const parts = UNITS.filter(([unit]) => unit !== "y" && unit !== "w").reduce<{
+		rest: number
+		out: string
+	}>(
 		(acc, [unit, size]) => {
 			const count = Math.floor(Num.divideUnsafe(acc.rest, size))
 			return count === 0

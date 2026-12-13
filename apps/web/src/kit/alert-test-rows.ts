@@ -48,6 +48,15 @@ export const ruleRow = (n: number, fields: Partial<AlertRuleRow> = {}): AlertRul
 	signal_type: "p95_latency",
 	comparator: "gt",
 	threshold: 800,
+	thresholds_json: [
+		{
+			severity: fields.severity ?? "critical",
+			value: fields.threshold ?? 800,
+			upper: fields.threshold_upper ?? null,
+			recoveryValue: null,
+			destinationIds: fields.destination_ids_json ?? [DESTINATION_ID],
+		},
+	],
 	threshold_upper: null,
 	window_minutes: 5,
 	minimum_sample_count: 10,

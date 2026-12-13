@@ -149,7 +149,7 @@ export const makeAlertRuleClaims = (options: {
 					)
 					select
 						r.org_id, r.rule_id, r.group_key, r.consecutive_breaches, r.consecutive_healthy,
-						nullif(r.history_json, 'null'::jsonb), r.last_status, r.last_value,
+						r.history_json, r.last_status, r.last_value,
 						r.last_sample_count, r.last_evaluated_at, r.last_error, r.last_error_kind, r.updated_at
 					from jsonb_to_recordset(${payload}::jsonb) as r(
 						org_id text, rule_id text, group_key text, consecutive_breaches int4,

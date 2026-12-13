@@ -167,34 +167,49 @@ afterEach(() => {
 	vi.restoreAllMocks()
 })
 
+/** Run the commands, then drain past any backoff and pending re-snapshot with every answer accepted. */
+async function drive(commands: ReadonlyArray<Command>): Promise<void> {
+	vi.useFakeTimers()
+	posted = []
+	outcomes = []
+	emitted = []
+	nextSeq = 0
+	const recorder = startRecording(CONFIG, "session-1")
+	snapshot(500)
+	for (const step of commands) {
+		if (step.kind === "snapshot") snapshot(step.size)
+		else if (step.kind === "incremental") emit(INCREMENTAL, step.size, step.input ? 2 : 0)
+		else if (step.kind === "outcome") outcomes.push(step.outcome)
+		else if (step.kind === "wait") await vi.advanceTimersByTimeAsync(step.ms)
+		else {
+			outcomes.push(step.outcome)
+			await recorder.flush()
+		}
+		await vi.advanceTimersByTimeAsync(0)
+	}
+	outcomes = []
+	await vi.advanceTimersByTimeAsync(70_000)
+	await recorder.flush()
+	recorder.stop()
+}
+
+const acceptedUids = () =>
+	posted.filter((chunk) => chunk.outcome === "accepted").flatMap((chunk) => chunk.events.map((e) => e.uid))
+
 describe("startRecording, under any sequence of events, flushes and upload outcomes", () => {
 	it("uploads every kept event once, in order, in well-formed chunks that reopen at a snapshot after a loss", async () => {
+		let progressed = 0
 		await Gen.assertAsync(
 			Gen.array(command, { maxLength: 60 }),
 			async (commands) => {
-				vi.useFakeTimers()
-				posted = []
-				outcomes = []
-				emitted = []
-				nextSeq = 0
-				const recorder = startRecording(CONFIG, "session-1")
-				snapshot(500)
-				for (const step of commands) {
-					if (step.kind === "snapshot") snapshot(step.size)
-					else if (step.kind === "incremental") emit(INCREMENTAL, step.size, step.input ? 2 : 0)
-					else if (step.kind === "outcome") outcomes.push(step.outcome)
-					else if (step.kind === "wait") await vi.advanceTimersByTimeAsync(step.ms)
-					else {
-						outcomes.push(step.outcome)
-						await recorder.flush()
-					}
-					await vi.advanceTimersByTimeAsync(0)
+				await drive(commands)
+
+				// Progress: unless ingest halted the channel, the newest event reaches it once answers recover.
+				const halted = commands.some((step) => "outcome" in step && step.outcome === "exhausted")
+				if (!halted) {
+					expect(acceptedUids().at(-1)).toBe(emitted.length - 1)
+					progressed++
 				}
-				// Drain: past any backoff and pending re-snapshot, every answer accepted.
-				outcomes = []
-				await vi.advanceTimersByTimeAsync(70_000)
-				await recorder.flush()
-				recorder.stop()
 
 				const uploaded = posted.filter((chunk) => chunk.outcome !== "gzip-error")
 				// Seqs strictly increase; the chunk header matches its body.
@@ -216,9 +231,7 @@ describe("startRecording, under any sequence of events, flushes and upload outco
 					expect(sent[i]).toBeGreaterThan(Arr.getUnsafe(sent, i - 1))
 
 				// After anything was lost, the next kept event opens a snapshot.
-				const kept = posted
-					.filter((chunk) => chunk.outcome === "accepted")
-					.flatMap((chunk) => chunk.events.map((event) => event.uid))
+				const kept = acceptedUids()
 				const keptSet = new Set(kept)
 				let previous = -1
 				for (const [index, uid] of kept.entries()) {
@@ -234,6 +247,22 @@ describe("startRecording, under any sequence of events, flushes and upload outco
 				}
 			},
 			{ runs: 150 },
+		)
+		expect(progressed).toBeGreaterThan(30)
+	})
+
+	it("delivers every emitted event exactly once, in order, when every upload is accepted", async () => {
+		const allAccepted = Gen.map(command, (step): Command =>
+			step.kind === "flush" || step.kind === "outcome" ? { ...step, outcome: "accepted" } : step,
+		)
+		await Gen.assertAsync(
+			Gen.array(allAccepted, { minLength: 1, maxLength: 60 }),
+			async (commands) => {
+				await drive(commands)
+				expect(posted.every((chunk) => chunk.outcome === "accepted")).toBe(true)
+				expect(acceptedUids()).toEqual(emitted.map((event) => event.uid))
+			},
+			{ runs: 100 },
 		)
 	})
 })

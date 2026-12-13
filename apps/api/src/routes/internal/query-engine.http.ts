@@ -147,6 +147,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Layer,
 	Option,
 	Order,
 	Schema,
@@ -195,10 +196,9 @@ import {
 	withServiceApiFallback,
 } from "@maple/backend/queries/dashboard-reads"
 import { makeSearchConsoleReads } from "@maple/backend/queries/search-console-reads"
-import { makeCostReads } from "@maple/backend/queries/cost-reads"
+import { CostReads } from "@maple/backend/queries/cost-reads"
 import { makeProfileReads } from "@maple/backend/queries/profile-reads"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { makeServiceMapCloudflareReads } from "@maple/backend/queries/service-map-cloudflare-reads"
+import { ServiceMapCloudflareReads } from "@maple/backend/queries/service-map-cloudflare-reads"
 import { runQueryEngineBatch } from "@/routes/query-engine-batch"
 import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
 import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
@@ -410,11 +410,10 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 		const { runQuery, runQueryFirst } = reads
 		const serve = makeServeRows(runQuery, runQueryFirst)
 		const searchConsole = makeSearchConsoleReads({ warehouse, queryEngine })
-		const database = yield* Database
-		const cost = makeCostReads({ warehouse, queryEngine, database })
+		const cost = yield* CostReads
 		const profiles = makeProfileReads({ warehouse, queryEngine })
 		const cloudflare = makeCloudflareHandlers(warehouse, runQuery)
-		const cloudflareMap = makeServiceMapCloudflareReads({ warehouse, queryEngine, database })
+		const cloudflareMap = yield* ServiceMapCloudflareReads
 
 		const dbEdgesWithinBudget = <A, P, E extends QueryEngineDirectError, R>(
 			rollup: (tenant: TenantContext, payload: P) => Effect.Effect<ReadonlyArray<A>, E, R>,
@@ -2662,4 +2661,4 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				)
 		)
 	}),
-)
+).pipe(Layer.provide(Layer.mergeAll(CostReads.layer, ServiceMapCloudflareReads.layer)))

@@ -78,15 +78,10 @@ import { msToSqlTimestamp } from "@maple/backend/platform/time"
 import { Env } from "@maple/backend/platform/Env"
 import { secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { ensureWithinLimit, UptimeMonitorAllowance } from "./UptimeMonitorAllowance"
-import {
-	hasUnsealedBody,
-	openConfigSecrets,
-	sealConfigSecrets,
-	type StoredUptimeHeaders,
-} from "./uptime-headers"
+import { openConfigSecrets, sealConfigSecrets, type StoredUptimeHeaders } from "./uptime-headers"
 import { countCheck, upsertDailyCounts, type UptimeDailyCount } from "./uptime-daily"
 import { heartbeatCheckState, recordHeartbeatCheck, toUptimePersistenceError } from "./uptime-state"
-import { writeUptimeRule } from "./uptime-rule"
+import { makeManagedRuleWriter } from "../alerts/managed-rule-write"
 import { lockOrgAlertRules } from "@maple/backend/services/alerts/alert-persistence"
 import { bumpPagesForMonitors } from "@maple/backend/services/status-pages/outbox"
 import { uptimeRuleFields } from "@maple/backend/services/alerts/AlertRuleModel"
@@ -106,6 +101,11 @@ export class UptimeHeartbeatNotFound extends Schema.TaggedError<UptimeHeartbeatN
 	"@maple/backend/uptime/HeartbeatNotFound",
 	{ message: Schema.String },
 ) {}
+
+const writeUptimeRule = makeManagedRuleWriter(
+	(message) => new UptimeMonitorValidationError({ message }),
+	(name) => `An alert rule or monitor named '${name}' already exists; pick another name`,
+)
 
 export interface UptimeMonitorStateView {
 	readonly status: UptimeMonitorStatus
@@ -1023,12 +1023,6 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 									(id, index) => id !== locked.destinationIds[index],
 								)
 							const ruleId = locked.alertRuleId ?? AlertRuleId.make(randomUUID())
-							// A body saved before bodies were sealed leaves `config_json` on any write to its row.
-							const sealed =
-								stored ??
-								(hasUnsealedBody(lockedRow.configJson)
-									? yield* sealHeaders(orgId, monitorId, locked.config)
-									: undefined)
 							const enabledChange =
 								input.enabled !== undefined && input.enabled !== locked.enabled
 									? Option.some(input.enabled)
@@ -1050,7 +1044,7 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 											? { alertRuleId: ruleId }
 											: undefined),
 										...(name === undefined ? undefined : { name }),
-										...sealed,
+										...stored,
 										...(input.intervalSeconds === undefined
 											? undefined
 											: { intervalSeconds: input.intervalSeconds }),

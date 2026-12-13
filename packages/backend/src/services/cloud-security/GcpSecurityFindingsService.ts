@@ -102,6 +102,11 @@ export class GcpSecurityFindingsService extends Context.Service<
 		const httpClient = yield* HttpClient.HttpClient
 		const serviceAccountKey = yield* GcpServiceAccountKey
 
+		const staleGeneration = Effect.as(
+			Effect.annotateCurrentSpan("maple.cloud_security.stale_generation", true),
+			null,
+		)
+
 		const pollConnector = Effect.fn("GcpSecurityFindingsService.pollConnector")(function* (
 			row: GcpConnectorRow,
 			mapleToken: Effect.Success<ReturnType<typeof fetchMapleAccessToken>>,
@@ -116,6 +121,7 @@ export class GcpSecurityFindingsService extends Context.Service<
 				orgId: row.orgId,
 				provider: "gcp" as const,
 				connectionId: row.id,
+				securityGeneration: row.securityGeneration,
 				region: GLOBAL,
 				source: SOURCE,
 			} as const
@@ -161,7 +167,7 @@ export class GcpSecurityFindingsService extends Context.Service<
 			if (listing._tag === "Failure") {
 				const state = sccStateOfError(listing.failure)
 				yield* Effect.annotateCurrentSpan({ "maple.cloud_security.state": state })
-				yield* record(state, null, listing.failure.message)
+				if (!(yield* record(state, null, listing.failure.message))) return yield* staleGeneration
 				return { failed: state === "failing", findings: 0, resolved: 0 } satisfies ConnectorPoll
 			}
 			const { results, complete } = listing.success
@@ -169,17 +175,14 @@ export class GcpSecurityFindingsService extends Context.Service<
 				Option.toArray(
 					Option.map(readSccFinding(raw, row.scopeId, now), (read) => ({
 						...read.finding,
-						orgId: row.orgId,
-						provider: "gcp" as const,
-						connectionId: row.id,
+						...feed,
 						accountId: read.accountId,
 						region: read.region,
-						source: SOURCE,
 					})),
 				),
 			)
 			const syncedAt = yield* Clock.currentTimeMillis
-			yield* store.upsertFindings(writes, syncedAt)
+			if (!(yield* store.upsertFindings(writes, syncedAt))) return yield* staleGeneration
 			// Only a whole listing says what closed; a cut one leaves the rest to the next poll.
 			const resolved = complete
 				? yield* store.resolve(
@@ -193,15 +196,17 @@ export class GcpSecurityFindingsService extends Context.Service<
 						readStartedAt,
 					)
 				: 0
-			yield* store.pruneClosed(row.orgId, Num.subtract(now, CLOSED_FINDING_RETENTION_MS))
+			// A failed cleanup must leave the poll due, even when push delivery is healthy.
+			yield* store.pruneClosed(feed, Num.subtract(now, CLOSED_FINDING_RETENTION_MS))
 			const cursorAt = Arr.reduce(writes, 0, (max, write) =>
 				Num.ReducerMax.combine(max, write.providerUpdatedAt),
 			)
-			yield* record(
+			const recorded = yield* record(
 				"enabled",
 				cursorAt === 0 ? null : cursorAt,
 				complete ? null : `Read the first ${MAX_PAGES} pages only.`,
 			)
+			if (!recorded) return yield* staleGeneration
 			yield* Effect.annotateCurrentSpan({
 				"maple.cloud_security.findings": writes.length,
 				"maple.cloud_security.resolved": resolved,

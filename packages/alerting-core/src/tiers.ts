@@ -158,23 +158,6 @@ export const countersFromHistory = (
 })
 
 /**
- * A history for a state row written before histories existed. The counters
- * are trailing runs, at most one of them non-zero, so they replay exactly.
- */
-export const seedHistory = (
-	counters: { readonly consecutiveBreaches: number; readonly consecutiveHealthy: number },
-	severity: AlertSeverity,
-	policy: TieredHysteresisPolicy,
-): ReadonlyArray<number> => {
-	const breach = encodeTick([{ severity, status: "breach" }])
-	const ticks = [
-		...Array.from({ length: counters.consecutiveHealthy }, () => 0),
-		...Array.from({ length: counters.consecutiveBreaches }, () => breach),
-	]
-	return ticks.slice(-historyLength(policy))
-}
-
-/**
  * The tier a severity reads from: its own, else the lowest one (a rule edited
  * to drop the tier an open incident sits at).
  */

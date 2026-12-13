@@ -957,6 +957,27 @@ describe("onPullRequestEvent — auto-linking", () => {
 })
 
 describe("refuteOnPostMergeOccurrence", () => {
+	it.effect("cannot inspect or refute another org's verification window", () =>
+		Effect.gen(function* () {
+			const service = yield* IssueFixVerificationService
+			const issueId = yield* seedIssue({ seenVersions: ["v1"] })
+			yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+			yield* service.onPullRequestEvent(mergeEvent())
+			const result = yield* Effect.flip(service.listVerifications(OTHER_ORG, issueId))
+			expect(result._tag).toBe("@maple/http/errors/ErrorIssueNotFoundError")
+			const refuted = yield* service.refuteOnPostMergeOccurrence(
+				OTHER_ORG,
+				issueId,
+				["v2"],
+				yield* Clock.currentTimeMillis,
+			)
+			expect(refuted).toBe(false)
+			const { verifications } = yield* service.listVerifications(ORG, issueId)
+			expect(Arr.map(verifications, (verification) => verification.status)).toEqual(["waiting"])
+			expect(yield* readEventTypes(issueId)).not.toContain("verification_verdict")
+		}).pipe(Effect.provide(makeLayer())),
+	)
+
 	it.effect("refutes the fix when a post-merge build fires, with no agent pass", () =>
 		Effect.gen(function* () {
 			const layer = makeLayer()

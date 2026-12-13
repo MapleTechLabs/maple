@@ -1,7 +1,7 @@
 import { configurePrivacy, resetConsentForTests, setConsent } from "@maple/browser-session"
 import { Gen, Oracle } from "@maple/oracle"
 import { type Span, trace } from "@opentelemetry/api"
-import { Arbitrary, Effect, Function, Schema } from "effect"
+import { Effect, Function, Schema } from "effect"
 import { vi } from "vitest"
 import { resolveConfig } from "./config"
 import { startLogs } from "./deferred/logs"
@@ -145,7 +145,7 @@ Oracle.test(
 		authority: "PrivacyOptions.requireConsent and consentAllowedSince in @maple/browser-session",
 		limits: "One clock tick, one tracer, LIFO span ends, no network failures.",
 		histories: {
-			arbitrary: Arbitrary.array(Gen.pick(actions), { maxLength: 32 }),
+			arbitrary: Gen.array(Gen.pick(actions), { maxLength: 40 }),
 			constructed: [
 				{ name: "one nanosecond early", history: ["grant", "backdated", "start", "end"] },
 				{ name: "crossing", history: ["start", "grant", "end", "start", "end"] },

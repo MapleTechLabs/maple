@@ -212,35 +212,6 @@ export const expectedTiers = (plan: TierPlan): ReadonlyArray<TierStep> => {
 
 export const severityRank = (severity: Severity | null): number => (severity === null ? 0 : RANK[severity])
 
-/**
- * The history `seedHistory` owes for a pre-history row: the row's runs as ticks, healthy ones first,
- * then breaching ones (the two cannot both be non-zero), and only the last `kept` of them. The row's
- * counters were capped at the requirements it was written under, `caps`.
- */
-export const expectedSeededHistory = (
-	ticks: ReadonlyArray<TierTick>,
-	severity: Severity,
-	caps: { readonly breaches: number; readonly healthy: number },
-	kept: number,
-): ReadonlyArray<number> => {
-	const breaches = Num.ReducerMin.combine(
-		trailingRun(ticks, (tick) => Arr.some(tick, (level) => level.status === "breach")),
-		caps.breaches,
-	)
-	const healthy = Num.ReducerMin.combine(
-		trailingRun(ticks, (tick) => Arr.every(tick, (level) => level.status === "clear")),
-		caps.healthy,
-	)
-	const code = (status: TierStatus) => storedCode([{ severity, status }])
-	return trailing(
-		[
-			...Array.from({ length: healthy }, () => code("clear")),
-			...Array.from({ length: breaches }, () => code("breach")),
-		],
-		kept,
-	)
-}
-
 // ---- one tier's verdict on one value ----
 
 export type Comparator = "gt" | "gte" | "lt" | "lte" | "eq" | "neq" | "between" | "not_between"

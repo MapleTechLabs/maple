@@ -1,5 +1,5 @@
 /** Shared Effect arbitraries. This entry point also works outside a Vitest worker. */
-import { BigInt as Big, Number as Num, Arbitrary, Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { BigInt as Big, Arbitrary, Array as Arr, Number as Num, Option, Record as Rec, Schema } from "effect"
 import type { Arbitrary as Arb } from "effect/Arbitrary"
 
 export { all, Constant, filter, flatMap, map, schema, type Arbitrary } from "effect/Arbitrary"
@@ -40,11 +40,38 @@ export const oneOf = <G extends Arr.NonEmptyReadonlyArray<Arb<unknown>>>(
 ): Arb<Value<G[number]>> => Arbitrary.flatMap(pick(items), (item) => item as Arb<Value<G[number]>>)
 
 type Weighted = { readonly arbitrary: Arb<unknown>; readonly weight: number }
+const weightSlots = 1_000_000
+/** Pick a branch with probability proportional to its weight, rounded to millionths, shrinking
+ * toward the first positive branch. Every positive weight gets at least one millionth, so tiny
+ * weights beside a huge one are over-weighted up to that floor. A zero weight is never picked. */
 export const weighted = <G extends Arr.NonEmptyReadonlyArray<Weighted>>(
 	...items: G
 ): Arb<Value<G[number]["arbitrary"]>> => {
-	const choices = Arr.flatMap(items, ({ arbitrary, weight }) => Arr.replicate(arbitrary, weight))
-	return Arbitrary.flatMap(pick(choices), (item) => item as Arb<Value<G[number]["arbitrary"]>>)
+	if (!Arr.every(items, ({ weight }) => Number.isFinite(weight) && weight >= 0))
+		throw new RangeError("Gen.weighted requires finite, non-negative weights")
+	const positive = Arr.filter(items, ({ weight }) => weight > 0)
+	const total = Arr.reduce(positive, 0, (sum, { weight }) => Num.sum(sum, weight))
+	if (!(total > 0) || !Number.isFinite(total))
+		throw new RangeError("Gen.weighted requires at least one positive weight and a finite total")
+	// Dividing before scaling keeps tiny (even subnormal) weights in proportion.
+	const slots = Arr.map(positive, ({ weight }) =>
+		Num.max(1, Num.round(Num.multiply(Num.divideUnsafe(weight, total), weightSlots), 0)),
+	)
+	const bounds = Arr.scan(slots, 0, Num.sum).slice(1)
+	const choose = (step: number) => {
+		const index = Option.getOrElse(
+			Arr.findFirstIndex(bounds, (bound) => step < bound),
+			() => Num.decrement(positive.length),
+		)
+		return Option.getOrThrow(Arr.get(positive, index)).arbitrary
+	}
+	const size = Option.getOrElse(Arr.last(bounds), () => 1)
+	const draw = int(0, Num.decrement(size))
+	// The sum of independent draws, mod size, is uniform unless every draw was edge-biased.
+	const step = Arbitrary.map(Arbitrary.all([draw, draw, draw]), ([a, b, c]) =>
+		Num.remainder(Num.sum(Num.sum(a, b), c), size),
+	)
+	return Arbitrary.flatMap(step, (s) => choose(s) as Arb<Value<G[number]["arbitrary"]>>)
 }
 
 export const option = <A>(item: Arb<A>) => oneOf(Arbitrary.Constant(null), item)

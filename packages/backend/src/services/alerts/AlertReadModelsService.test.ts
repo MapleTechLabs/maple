@@ -64,9 +64,9 @@ const seedReadModels = async (testDb: TestDb) => {
 		testDb,
 		`INSERT INTO alert_rules
 		   (id, org_id, name, enabled, severity, signal_type, comparator, threshold, window_minutes,
-		    destination_ids_json, reducer, no_data_behavior, created_at, updated_at, created_by, updated_by)
+		    destination_ids_json, thresholds_json, reducer, no_data_behavior, created_at, updated_at, created_by, updated_by)
 		 VALUES ($1, $2, 'Read model rule', true, 'warning', 'error_rate', 'gt', 5, 5,
-		         '[]'::jsonb, 'avg', 'skip', $3, $3, 'user_read_models', 'user_read_models')`,
+		         '[]'::jsonb, jsonb_build_array(jsonb_build_object('severity','warning','value',5,'upper',null,'recoveryValue',null,'destinationIds','[]'::jsonb)), 'avg', 'skip', $3, $3, 'user_read_models', 'user_read_models')`,
 		[RULE, ORG, created],
 	)
 	await executeSql(

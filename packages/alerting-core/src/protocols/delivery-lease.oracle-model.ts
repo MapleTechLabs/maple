@@ -46,7 +46,8 @@ const lease = (b: Bounds): Oracle.Model<State> => ({
 		renewFails: 0,
 		workers: [idle, idle],
 	},
-	allowDeadlock: true,
+	// Only the clock bound may stop the run; any other dead end is a missing transition.
+	terminal: (s) => s.now === b.maxTime,
 	*next(s) {
 		const nextTime = Num.increment(s.now)
 		const mayAdvance = (w: Worker) => {

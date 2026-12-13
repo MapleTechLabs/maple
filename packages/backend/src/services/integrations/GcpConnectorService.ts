@@ -1,13 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { hashIngestKey } from "../../platform/credential-tokens"
-import {
-	CloudSecurityFindings,
-	CloudSecurityServiceStates,
-	GcpConnectors,
-	GcpResources,
-	type GcpConnectorRow,
-} from "@maple/db/tables"
+import { GcpConnectors, GcpResources, type GcpConnectorRow } from "@maple/db/tables"
 import { GCP_PROJECT_ASSET_TYPE } from "@maple/domain/gcp-metrics"
 import {
 	GCP_RESOURCES_LIMIT,
@@ -27,7 +21,7 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/primitives"
-import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
+import { Clock, Context, Effect, Layer, Number as Num, Option, Array as Arr, String as Str } from "effect"
 import { ingestKeyLookupHmacKey } from "@maple/backend/platform/Crypto"
 import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { gcpConnectorSecretSlot } from "@maple/backend/platform/secret-slots"
@@ -35,6 +29,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
 import { ingestBaseUrl } from "@maple/backend/services/ingest/ingest-sender"
+import { clearGcpSecurity } from "../cloud-security/CloudSecurityStore"
 import { gcpSetupPlan } from "@maple/domain/gcp"
 import { renderGcpAlchemy } from "./gcp/alchemy"
 import { gcpLogFilter, renderGcpCleanupScript, renderGcpSetupScript } from "./gcp/setup-scripts"
@@ -500,10 +495,14 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 								metrics: patch.metricsEnabled === true,
 								security: patch.securityEnabled === true,
 							})
+							const disablingSecurity = current.securityEnabled && !flags.securityEnabled
 							// Switched back on, a capability's last data and error no longer describe it. One
 							// reported removed is unknown again, so the first push or metrics read confirms it.
 							const changes = {
 								...flags,
+								...(disablingSecurity
+									? { securityGeneration: Num.increment(current.securityGeneration) }
+									: undefined),
 								...(flags.logsEnabled && !current.logsEnabled
 									? {
 											lastReceivedAt: null,
@@ -535,19 +534,8 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 									yield* reportPoll(db, current.sourceId, { _tag: "Ok" }, updatedAt)
 								}
 								// Security switched off: nothing reads its findings any more, so they would stay open.
-								if (current.securityEnabled && !flags.securityEnabled) {
-									yield* db.run(
-										PG.deleteFrom(CloudSecurityFindings).where(($) => [
-											$.orgId.eq(orgId),
-											$.gcpConnectorId.eq(connectorId),
-										]),
-									)
-									yield* db.run(
-										PG.deleteFrom(CloudSecurityServiceStates).where(($) => [
-											$.orgId.eq(orgId),
-											$.gcpConnectorId.eq(connectorId),
-										]),
-									)
+								if (disablingSecurity) {
+									yield* clearGcpSecurity(db, orgId, connectorId)
 								}
 							}
 							return { row: { ...current, ...changes }, invalid }

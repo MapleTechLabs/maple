@@ -32,6 +32,8 @@ mod wal;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wal_crash_props;
 
 pub use breaker::{ClickHouseBreakerConfig, ClickHouseTarget, ClickHouseTargetProvider};
 pub use encode::{

@@ -114,7 +114,7 @@ const decodeTierChainIds = Schema.decodeUnknownOption(
 	Schema.Array(Schema.Struct({ escalationChainId: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
 )
 
-/** Escalation chains a rule's tiers start; null `thresholds_json` (pre-tier rules) has none. */
+/** Escalation chains a rule's tiers start. */
 const tierEscalationChainIds = (thresholdsJson: unknown): ReadonlyArray<string> =>
 	Option.match(decodeTierChainIds(thresholdsJson), {
 		onNone: () => [],

@@ -276,7 +276,7 @@ export const makeAlertFlowActions = (options: {
 									message: "The alert flow run's claim lapsed",
 								})
 							// A node that already acted (a retried tick) acts no more; two notify nodes to one
-							// destination each send. For phase-scoped v2 lifecycle executions of a shared node,
+							// destination each send. For phase-scoped lifecycle executions of a shared node,
 							// `alert_flow_activities` (keyed by phase-prefixed activity name) guards retries.
 							const acted = isPhaseScopedReplay
 								? []
@@ -547,5 +547,5 @@ export const makeAlertFlowActions = (options: {
 		}
 	}, Effect.mapError(toFlowPersistenceError))
 
-	return { flowAct, flowResolve, flowResolveRun, flowSilenced } as const
+	return { flowAct, flowResolveRun, flowSilenced } as const
 }

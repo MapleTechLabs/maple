@@ -1,4 +1,4 @@
-import * as Num from "effect/Number"
+import { Number as Num } from "effect"
 import { lookup } from "./lookup"
 
 const UNIT_MS = {
@@ -65,6 +65,9 @@ export const parseDurationMs = (text: string): number | undefined => {
 	return inDurationRange(total)
 }
 
+// As model.Duration.String: years and weeks only when they divide the duration, so 90d not 12w6d.
+const EXACT_ONLY: ReadonlySet<string> = new Set(["y", "w"])
+
 /** Prometheus' canonical spelling of a duration, the inverse of `parseDurationMs`. */
 export const formatDuration = (ms: number): string => {
 	if (ms < 0) return `-${formatDuration(-ms)}`
@@ -72,6 +75,7 @@ export const formatDuration = (ms: number): string => {
 	let out = ""
 	for (const unit of UNIT_ORDER) {
 		const size = lookup(UNIT_MS, unit) ?? 1
+		if (EXACT_ONLY.has(unit) && Num.remainder(rest, size) !== 0) continue
 		const count = Math.floor(Num.divideUnsafe(rest, size))
 		if (count > 0) {
 			out += `${count}${unit}`

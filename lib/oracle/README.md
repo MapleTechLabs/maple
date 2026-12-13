@@ -97,14 +97,18 @@ from a `*.tear.ts` file. Import `* as Oracle` from `@maple/oracle/simulation`. T
 the next snapshot from the chosen action. Tear runs the real implementation and compares
 snapshots after each step settles. Use `Oracle.effectHost` for Effect fibers (see the cache
 tests) or `Oracle.host` with a virtual clock for promises (see the SDK flush test).
+Give `expectedReply(state, action)` to also check each action's reply. It reads the model state
+from before `step` applies the action, and a mismatch fails with the path where the reply differs
+(see the edge cache test, which sorts racing statuses so only the owed multiset is compared).
 
 ```sh
 bun run test:tear --schedule random --seed 42 --runs 100
 ```
 
-The PR workflow runs that advisory check for changes affecting these tests. Nightly and
-manual runs verify each model catches its planted fault and exercise ten fresh seeds with
-200 trials each under both `random` and `pct:3`.
+`test:tear` runs every `*.tear.ts` and `*.tear.tsx` file git knows about. The PR workflow runs for
+changes to any of them or to `lib/oracle`: the planted-fault check (each model must fail on its
+planted bug, in `check` or `reply`) gates the PR, and the fixed seed is advisory. Nightly and
+manual runs also exercise ten fresh seeds with 200 trials each under both `random` and `pct:3`.
 To verify a model, run its planted fault and copy the printed `tpbt1_…` token. The first
 replay should fail consistently and the second should pass with the fault disabled.
 
@@ -139,9 +143,65 @@ expect(Oracle.explore(model, { WithinCapacity: (n) => n >= 0 && n <= 2 })).toEqu
 
 Breadth-first search checks each reachable state once. A violation returns the invariant
 name and a shortest trace of actions and states. A state without successors returns
-`Deadlock` unless `allowDeadlock` is set. Exceeding `maxStates` (default 100,000) aborts
-the check. A pass covers the supplied bounds and safety predicates. It makes no claim about
-eventual progress or the implementation matching the model.
+`Deadlock` unless `terminal(state)` holds for it. Prefer `terminal` (for example "the clock
+reached its bound") to `allowDeadlock`, which accepts every dead end and so hides a dropped
+transition. Exceeding `maxStates` (default 100,000) aborts the check. A pass covers the
+supplied bounds and predicates. It makes no claim that the implementation matches the model.
+
+- `symmetry(state)` maps a state to a representative (say, interchangeable workers sorted).
+  States with equal representatives are explored once, from the first one found, so traces
+  stay real transitions. The mapping must be a true symmetry of the model and its checks.
+  It cannot be combined with `eventually`: a cycle in the reduced graph may not close on a
+  concrete state, so check liveness on the unreduced model.
+- The third argument takes `actionInvariants: { Name: (from, action, to) => boolean }`,
+  checked on every transition, which fail as `ActionViolated` with the transition last.
+- `eventually: { Name: (state) => boolean }` fails as `Liveness` when some behavior never
+  reaches the goal: a path to a dead end (`cycle: []`), or a lasso whose `trace` (shortest) leads
+  to a `cycle` that repeats forever. Behaviors are restricted by weak fairness per action name:
+  an action name enabled in every state of a cycle must be taken in it. `fair(action)` picks
+  which names are fair (default all). Weak fairness does not force an action that is enabled
+  only now and then. The check runs on the explored graph (strongly connected components of
+  the states missing the goal), so it holds only within the model's bounds.
+
+## Stateful commands
+
+`Commands` generates command sequences from an Effect arbitrary for one command, runs each
+sequence against a fresh real system (a scoped `setup`) and a model, and checks every step.
+A command whose `precondition` fails against the model is skipped, also when a shrunk sequence
+replays, so shrinking only removes commands. Every failure (a false `check`, a failed or
+throwing step) is typed, so the sequence shrinks and prints a replay token. `Commands.test(it,
+spec, options)` registers it with Vitest's or Bun's `it`; import `@maple/oracle/commands` in Bun
+tests. See `packages/local-server/test/local-sessions.model.test.ts`.
+
+## Model-to-code conformance
+
+`Conform.check(model, driver, options)` replays explorer paths against the real system. The
+driver builds the system fresh for each path (`setup`, scoped to the path), applies one model
+action at a time (`apply`) and observes it (`abstract`). After the setup and after every action,
+the observation must equal `options.abstraction(modelState)`, compared with `Diff`. The first
+mismatch fails with a `ConformFailure` that names the actions so far, the whole path and the
+first differing field.
+
+Paths come from `depth` (every path of that many actions, shorter where the model stops),
+`walks` (`count` random walks of up to `length` actions, replayed from `seed`) and explicit
+`paths` (checked to be paths of the model). Duplicates are dropped.
+
+```ts
+const report =
+	yield *
+	Conform.check(counter, driver, {
+		abstraction: (held) => ({ held }),
+		depth: 4,
+		walks: { count: 20, length: 12, seed: 1 },
+	})
+```
+
+A model is often looser than the code, for example by allowing an earlier retry. Keep that
+difference visible: replay the path where the two part as an expected failure, then check the
+rest on a model narrowed in the test. See
+`packages/backend/src/services/alerts/AlertsService.delivery-conform.test.ts`, which runs the
+delivery lease model against two `AlertsService` workers on PGlite. A gated database holds each
+lease renewal and success write until the path says how it ends.
 
 ## Rules of thumb
 

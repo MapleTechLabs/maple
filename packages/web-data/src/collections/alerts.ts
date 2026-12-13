@@ -85,8 +85,7 @@ export const AlertRuleRowSchema = Schema.Struct({
 	comparator: Schema.String,
 	threshold: Schema.Number,
 	threshold_upper: Schema.NullOr(Schema.Number),
-	// Optional: rows synced before the column existed omit it.
-	thresholds_json: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
+	thresholds_json: Schema.Unknown,
 	window_minutes: Schema.Number,
 	evaluation_interval_minutes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 	minimum_sample_count: Schema.Number,
@@ -207,7 +206,7 @@ export const rowToAlertRuleDocument = (
 	row: AlertRuleRow,
 	statesByRuleId: Map<string, AlertRuleStateRow>,
 ): Option.Option<AlertRuleDocument> =>
-	Option.flatMap(ruleThresholds(row), (thresholds) =>
+	Option.flatMap(decodeRuleThresholds(row.id, row.thresholds_json), (thresholds) =>
 		ruleDocument(row, statesByRuleId.get(row.id), sortAlertThresholds(thresholds)),
 	)
 
@@ -233,22 +232,6 @@ export const rowsToAlertRuleDocuments = (
 			return document
 		}),
 	)
-
-// Rows written before tiers carry none: they are one tier from the legacy columns
-// (`legacyAlertThreshold`, before its severity is known to be readable). Stored tiers this build
-// cannot read drop the rule: a legacy stand-in would overwrite the real tiers on save.
-const ruleThresholds = (row: AlertRuleRow): Option.Option<AlertThresholds> =>
-	row.thresholds_json != null
-		? decodeRuleThresholds(row.id, row.thresholds_json)
-		: decodeRuleThresholds(row.id, [
-				{
-					severity: row.severity,
-					value: row.threshold,
-					upper: row.threshold_upper,
-					recoveryValue: null,
-					destinationIds: safeParseStringArray(row.destination_ids_json),
-				},
-			])
 
 const ruleDocument = (
 	row: AlertRuleRow,
