@@ -152,6 +152,8 @@ export const explore = <S extends Schema.Json>(
 	const nodes: Array<Node<S>> = [{ action: "Init", state: initial, parent: -1, edges: [] }]
 	const index = new Map([[key(initial), 0]])
 	const parents = () => Arr.map(nodes, (node) => node.parent)
+	// Only liveness reads edges; a safety-only search counts transitions without keeping them.
+	const keepEdges = Arr.isReadonlyArrayNonEmpty(goals)
 	let transitions = 0
 
 	// Array iteration visits nodes appended during expansion, in discovery order.
@@ -159,7 +161,9 @@ export const explore = <S extends Schema.Json>(
 		for (const [invariant, holds] of checks) {
 			if (!holds(node.state)) return { _tag: "Violated", invariant, trace: path(nodes, parents(), i) }
 		}
+		let successors = 0
 		for (const [action, state] of model.next(node.state)) {
+			successors = Num.increment(successors)
 			transitions = Num.increment(transitions)
 			const id = key(state)
 			for (const [invariant, holds] of actionChecks) {
@@ -178,9 +182,9 @@ export const explore = <S extends Schema.Json>(
 				index.set(id, to)
 				nodes.push({ action, state, parent: i, edges: [] })
 			}
-			node.edges.push([action, to])
+			if (keepEdges) node.edges.push([action, to])
 		}
-		if (node.edges.length === 0 && !model.allowDeadlock && model.terminal?.(node.state) !== true)
+		if (successors === 0 && !model.allowDeadlock && model.terminal?.(node.state) !== true)
 			return { _tag: "Deadlock", trace: path(nodes, parents(), i) }
 	}
 	for (const [goal, reached] of goals) {
@@ -320,7 +324,15 @@ const liveness = <S>(
 				_tag: "Liveness",
 				goal,
 				trace: trace(u),
-				cycle: fairCycle(nodes, u, c, component, names(c), (a) => everywhere(c, a)),
+				cycle: fairCycle(
+					nodes,
+					u,
+					c,
+					component,
+					names(c),
+					(a) => everywhere(c, a),
+					(i, a) => enabled(i).has(a),
+				),
 			}
 		for (const [action, to] of succ(u)) {
 			if (via.has(to)) continue
@@ -339,13 +351,19 @@ const fairCycle = <S>(
 	component: ReadonlyArray<number>,
 	names: ReadonlyArray<string>,
 	everywhere: (action: string) => boolean,
+	enabled: (i: number, action: string) => boolean,
 ) => {
 	const inner = (i: number) => Arr.filter(at(nodes, i).edges, ([, to]) => at(component, to) === c)
-	const enabled = (i: number, action: string) => Arr.some(at(nodes, i).edges, ([a]) => a === action)
 	const steps: Array<Step<S>> = []
 	const visited = new Set([entry])
 	const taken = new Set<string>()
 	let current = entry
+	// Scans the visited states in place and stops at the first that disables `action`, so many
+	// local obligations cost one lookup each instead of a copy of the whole visited set.
+	const disabledOnCycle = (action: string) => {
+		for (const i of visited) if (!enabled(i, action)) return true
+		return false
+	}
 	const go = (edges: ReadonlyArray<Edge>) => {
 		for (const [action, to] of edges) {
 			steps.push({ action, state: at(nodes, to).state })
@@ -378,7 +396,7 @@ const fairCycle = <S>(
 			if (taken.has(action)) continue
 			go(route(takeFrom(action)))
 			go(Arr.filter(inner(current), ([a]) => a === action).slice(0, 1))
-		} else if (!Arr.some([...visited], (i) => !enabled(i, action))) {
+		} else if (!disabledOnCycle(action)) {
 			go(route((i) => !enabled(i, action)))
 		}
 	}

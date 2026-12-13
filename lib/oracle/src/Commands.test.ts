@@ -2,6 +2,12 @@ import { describe, expect, it } from "@effect/vitest"
 import { Arbitrary, Array as Arr, Effect } from "effect"
 import { Commands, Gen } from "./index"
 
+// A command that refers to itself, so plain formatting would never end.
+interface Loop {
+	readonly _tag: "Loop"
+	self?: Loop
+}
+
 type Cmd = { readonly _tag: "Push"; readonly value: number } | { readonly _tag: "Pop" }
 
 const command: Arbitrary.Arbitrary<Cmd> = Gen.oneOf(
@@ -73,6 +79,37 @@ describe("Commands", () => {
 		const pushes = Arr.filter(result.shrunkInput, (cmd) => cmd._tag === "Push")
 		expect(result.shrunkInput).toHaveLength(4)
 		expect(pushes).toHaveLength(4)
+	})
+
+	it("keeps a failure typed when a command cannot be formatted plainly", async () => {
+		const loop: Loop = { _tag: "Loop" }
+		loop.self = loop
+		const result = await Effect.runPromise(
+			Commands.check(
+				{
+					id: "loop",
+					command: Gen.Constant(loop),
+					minCommands: 1,
+					maxCommands: 1,
+					model: { initial: () => 0, precondition: () => true, next: (m: number) => m },
+					real: {
+						setup: Effect.undefined,
+						run: () => Effect.fail("boom"),
+						observe: () => Effect.undefined,
+					},
+					check: () => true,
+				},
+				{ runs: 1, seed: 1 },
+			),
+		)
+		expect(result._tag).toBe("Falsified")
+		if (result._tag !== "Falsified") return
+		expect(result.failure).toMatchObject({
+			error: {
+				_tag: "@maple/oracle/CommandsFailure",
+				message: expect.stringContaining("[Circular]"),
+			},
+		})
 	})
 
 	it("reports the executed steps and a replay token through assert", async () => {

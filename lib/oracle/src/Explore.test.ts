@@ -304,6 +304,36 @@ describe("Oracle.explore", () => {
 				],
 			})
 		})
+
+		it("checks a transition back to a visited state", () => {
+			const ring: Oracle.Model<number> = {
+				initial: 0,
+				next: (n) => [n < 2 ? ["step", n + 1] : ["reset", 0]],
+			}
+			expect(Oracle.explore(ring, {}, checks)).toEqual({
+				_tag: "ActionViolated",
+				invariant: "ByOne",
+				trace: [
+					{ action: "Init", state: 0 },
+					{ action: "step", state: 1 },
+					{ action: "step", state: 2 },
+					{ action: "reset", state: 0 },
+				],
+			})
+		})
+	})
+
+	it("counts every self-loop of a safety-only search within a one-state limit", () => {
+		const model: Oracle.Model<number> = {
+			initial: 0,
+			maxStates: 1,
+			next: () => Arr.makeBy(10_000, (i): readonly [string, number] => [`stay${i}`, 0]),
+		}
+		expect(Oracle.explore(model, { Zero: (n) => n === 0 })).toEqual({
+			_tag: "Passed",
+			states: 1,
+			transitions: 10_000,
+		})
 	})
 
 	describe("eventually", () => {
@@ -399,6 +429,32 @@ describe("Oracle.explore", () => {
 					{ action: "b", state: 2 },
 				],
 			})
+		})
+
+		it("closes a fair cycle around a large sparse ring with one local action per state", () => {
+			// "exit" is enabled everywhere but stays inside only from the last state, so the cycle
+			// walks the whole ring; each "local<i>" is enabled in one state and needs no visit.
+			const size = 2000
+			const model: Oracle.Model<number | "done"> = {
+				initial: 0,
+				terminal: (s) => s === "done",
+				*next(s) {
+					if (s === "done") return
+					yield ["step", (s + 1) % size]
+					yield ["exit", s === size - 1 ? 0 : "done"]
+					yield [`local${s}`, s]
+				},
+			}
+			const result = Oracle.explore(model, {}, { eventually: { Done: (s) => s === "done" } })
+			expect(result).toMatchObject({
+				_tag: "Liveness",
+				goal: "Done",
+				trace: [{ action: "Init", state: 0 }],
+			})
+			if (result._tag !== "Liveness") return
+			expect(result.cycle).toHaveLength(size)
+			expect(result.cycle.at(-1)).toEqual({ action: "exit", state: 0 })
+			expect(Arr.every(result.cycle.slice(0, -1), (step) => step.action === "step")).toBe(true)
 		})
 	})
 })

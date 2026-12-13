@@ -2,7 +2,7 @@
  * Model-based stateful testing: generate command sequences, run each against a fresh real system
  * and a model, and shrink a failing sequence. No Vitest import, so Bun tests can use it too.
  */
-import { Arbitrary, Array as Arr, Cause, Effect, Schema, type Scope } from "effect"
+import { Arbitrary, Array as Arr, Cause, Effect, Result, Schema, type Scope } from "effect"
 import { show } from "./Diff"
 
 export interface Spec<Cmd, M, Real, Reply, Snapshot, E, R> {
@@ -42,9 +42,13 @@ const runSequence = <Cmd, M, Real, Reply, Snapshot, E, R>(
 ) =>
 	Effect.suspend(() => {
 		const executed: Cmd[] = []
+		// Total formatting (`show` and a guarded `Cause.pretty`), so every failure stays typed and shrinks.
 		const describe = (cause: Cause.Cause<unknown>) =>
 			new CommandsFailure({
-				message: `${spec.id}: after [${Arr.join(Arr.map(executed, show), ", ")}]\n${Cause.pretty(cause)}`,
+				message: `${spec.id}: after [${Arr.join(Arr.map(executed, show), ", ")}]\n${Result.getOrElse(
+					Result.try(() => Cause.pretty(cause)),
+					() => "<unprintable cause>",
+				)}`,
 			})
 		const step = (real: Real) => (model: M, command: Cmd) =>
 			Effect.gen(function* () {
