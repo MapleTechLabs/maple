@@ -102,6 +102,11 @@ export class GcpSecurityFindingsService extends Context.Service<
 		const httpClient = yield* HttpClient.HttpClient
 		const serviceAccountKey = yield* GcpServiceAccountKey
 
+		const staleGeneration = Effect.as(
+			Effect.annotateCurrentSpan("maple.cloud_security.stale_generation", true),
+			null,
+		)
+
 		const pollConnector = Effect.fn("GcpSecurityFindingsService.pollConnector")(function* (
 			row: GcpConnectorRow,
 			mapleToken: Effect.Success<ReturnType<typeof fetchMapleAccessToken>>,
@@ -162,7 +167,7 @@ export class GcpSecurityFindingsService extends Context.Service<
 			if (listing._tag === "Failure") {
 				const state = sccStateOfError(listing.failure)
 				yield* Effect.annotateCurrentSpan({ "maple.cloud_security.state": state })
-				if (!(yield* record(state, null, listing.failure.message))) return null
+				if (!(yield* record(state, null, listing.failure.message))) return yield* staleGeneration
 				return { failed: state === "failing", findings: 0, resolved: 0 } satisfies ConnectorPoll
 			}
 			const { results, complete } = listing.success
@@ -177,7 +182,7 @@ export class GcpSecurityFindingsService extends Context.Service<
 				),
 			)
 			const syncedAt = yield* Clock.currentTimeMillis
-			if (!(yield* store.upsertFindings(writes, syncedAt))) return null
+			if (!(yield* store.upsertFindings(writes, syncedAt))) return yield* staleGeneration
 			// Only a whole listing says what closed; a cut one leaves the rest to the next poll.
 			const resolved = complete
 				? yield* store.resolve(
@@ -199,7 +204,7 @@ export class GcpSecurityFindingsService extends Context.Service<
 				cursorAt === 0 ? null : cursorAt,
 				complete ? null : `Read the first ${MAX_PAGES} pages only.`,
 			)
-			if (!recorded) return null
+			if (!recorded) return yield* staleGeneration
 			yield* Effect.annotateCurrentSpan({
 				"maple.cloud_security.findings": writes.length,
 				"maple.cloud_security.resolved": resolved,

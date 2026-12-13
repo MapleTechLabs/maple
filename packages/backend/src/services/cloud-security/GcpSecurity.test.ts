@@ -16,6 +16,7 @@ import { FetchHttpClient } from "effect/http"
 import { IntegrationsPersistenceError } from "@maple/domain/http"
 import { GcpConnectorId, GcpProjectId, OrgId } from "@maple/primitives"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
+import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recording-tracer"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -381,7 +382,9 @@ describe("GcpSecurityFindingsService", () => {
 			yield* TestClock.setTime(NOW)
 			yield* insertConnector(testDb)
 			const poller = yield* GcpSecurityFindingsService
-			const poll = yield* Effect.forkChild(poller.pollAll)
+			const { tracer, spans } = makeRecordingTracer()
+			const tracedPoll = poller.pollAll.pipe(Effect.withTracer(tracer))
+			const poll = yield* Effect.forkChild(tracedPoll)
 			const reply = yield* Deferred.await(pending)
 			yield* disableSecurity(yield* GcpConnectorService.make, reenable)
 			reply(
@@ -393,7 +396,12 @@ describe("GcpSecurityFindingsService", () => {
 			assert.deepStrictEqual(yield* rows(testDb), [])
 			assert.deepStrictEqual(yield* (yield* CloudSecurityStore).orgServiceStates(ORG), [])
 			assert.deepStrictEqual(summary, { connectors: 0, failedConnectors: 0, findings: 0, resolved: 0 })
-			const next = yield* poller.pollAll
+			const next = yield* tracedPoll
+			const polls = spansNamed(spans, "GcpSecurityFindingsService.pollConnector")
+			assert.deepStrictEqual(
+				Arr.map(polls, (span) => span.attributes.get("maple.cloud_security.stale_generation")),
+				reenable ? [true, undefined] : [true],
+			)
 			assert.strictEqual(next.connectors, reenable ? 1 : 0)
 			assert.strictEqual(next.findings, reenable ? 1 : 0)
 		}).pipe(Effect.provide(world(testDb, fetch)))
