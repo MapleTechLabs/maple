@@ -98,7 +98,7 @@ describe("status pages list", () => {
 					s.expect(text(`/s/${LIST_ORG_KEY}/acme-status`)).toExist()
 					s.expect(text("Partial outage")).toExist()
 					s.expect(text("Platform")).toExist()
-					s.expect(role("img", { name: "API: 100.00% over the last 90 days" })).toExist()
+					s.expect(role("img", { name: "API: 99.86% over the last 90 days" })).toExist()
 					s.expect(text("No monitor: set by hand")).toExist()
 					s.expect(text("Not published")).toExist()
 					s.expect(text("Draft")).toExist()

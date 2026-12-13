@@ -19,17 +19,7 @@ import {
 	type VcsRepoSyncStatus,
 	type VcsSyncJob,
 } from "@maple/domain/http"
-import {
-	Clock,
-	Context,
-	Duration,
-	Effect,
-	Layer,
-	Number as Num,
-	Option,
-	Array as Arr,
-	String as Str,
-} from "effect"
+import { Clock, Context, Effect, Layer, Number as N, Option, Array as Arr, String as Str } from "effect"
 import {
 	GITHUB_AUDIT_CATEGORIES,
 	type GithubAuditCategoryChanges,
@@ -69,8 +59,7 @@ import { newOAuthState } from "@maple/backend/services/auth/oauth/oauth-state"
 const GITHUB_PROVIDER = "github" as const
 const AUTHORIZE_PROVIDER = "github-authorize"
 const SELECTION_PROVIDER = "github-selection"
-// Today and the preceding six UTC days.
-const PR_ACTIVITY_LOOKBACK_MS = Duration.toMillis(Duration.days(6))
+const DAY_MS = 86_400_000
 
 interface GithubBranchStatus {
 	readonly name: string
@@ -836,7 +825,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 					asPersistence(
 						repo.pullRequestsOpenedByRepository(
 							installation.orgId,
-							Num.subtract(now, PR_ACTIVITY_LOOKBACK_MS),
+							N.subtract(now, N.multiply(6, DAY_MS)),
 						),
 					),
 				])
@@ -907,7 +896,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				// explain it was uninstalled/suspended on GitHub and offer a reconnect.
 				// Installation rows are never auto-deleted, so one is here whenever the org
 				// has connected before. Its repos/commits are kept too — shown read-only.
-				const deactivated = [...installations].sort((a, b) => b.updatedAt - a.updatedAt)[0]
+				const deactivated = [...installations].sort((a, b) => N.subtract(b.updatedAt, a.updatedAt))[0]
 				if (deactivated === undefined) {
 					yield* Effect.annotateCurrentSpan({
 						orgId,
@@ -1101,7 +1090,8 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				// stored set reflects exactly the current tracked branch.
 				yield* asPersistence(repo.changeTrackedBranch(orgId, repositoryId, trackedBranch))
 
-				const sinceMs = (yield* Clock.currentTimeMillis) - BACKFILL_WINDOW_MS
+				const now = yield* Clock.currentTimeMillis
+				const sinceMs = N.subtract(now, BACKFILL_WINDOW_MS)
 				yield* asPersistence(
 					queue.send({
 						kind: "sync-commits",
