@@ -358,7 +358,8 @@ describe("overview reads", () => {
 					s.send(OverviewMessage.StartedCardDrag({ id: "reviews" })).expectNone()
 					s.send(OverviewMessage.DraggedOverCard({ id: "reviews", after: true })).expectNone()
 					expect(s.model.home.drop).toBeNull()
-					s.send(OverviewMessage.DraggedOverCard({ id: "web", after: true })).expectNone()
+					// On the card right after the dragged one, "before" would move nothing: it lands after.
+					s.send(OverviewMessage.DraggedOverCard({ id: "web", after: false })).expectNone()
 					expect(s.model.home.drop).toEqual({ id: "web", after: true })
 					s.send(OverviewMessage.DroppedCard({ target: "web" })).expectExact(SaveLayout)
 					const moved: Layout = { ...layout, order: ["web", "reviews"] }

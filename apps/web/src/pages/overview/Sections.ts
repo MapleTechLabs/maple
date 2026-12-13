@@ -693,7 +693,11 @@ export const Sections = (
 				id !== "telemetry" && "-ml-1.5",
 			),
 		})
-		return HStack(h, { gap: "2", className: "-my-1 min-w-0 shrink-0" })
+		// Telemetry has no card padding to absorb the pull, which would cover its touch targets.
+		return HStack(h, {
+			gap: "2",
+			className: cn("-my-1 min-w-0 shrink-0", id === "telemetry" && "pointer-coarse:my-0"),
+		})
 			.draggable({ [CARD]: id }, { effectAllowed: "move" })
 			.on("dragstart", () => Msg.StartedCardDrag({ id }))
 			.on("dragend", () => Msg.EndedCardDrag())

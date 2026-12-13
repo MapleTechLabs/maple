@@ -675,9 +675,14 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		DraggedOverCard: ($, { id, after }) => {
 			const { dragging, drop } = $.model.home
 			// A card from another window carries no drag of this page's.
-			if (dragging === null || dragging === id || (drop?.id === id && drop.after === after))
-				return $.model
-			return $.evolve({ home: { ...$.model.home, drop: { id, after } } })
+			if (dragging === null || dragging === id) return $.model
+			const { order } = homeOf($)
+			const from = order.indexOf(dragging)
+			const to = order.indexOf(id)
+			// On a neighbour only one side moves the card, so all of the neighbour is that side.
+			const side = to === Num.increment(from) ? true : to === Num.decrement(from) ? false : after
+			if (drop?.id === id && drop.after === side) return $.model
+			return $.evolve({ home: { ...$.model.home, drop: { id, after: side } } })
 		},
 		LeftCard: ($, { id }) =>
 			$.model.home.drop?.id === id ? $.evolve({ home: { ...$.model.home, drop: null } }) : $.model,
@@ -1085,7 +1090,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 									}),
 								),
 						),
-						home.ready ? MoreCards(h, home) : null,
+						home.ready ? MoreCards(h, home, model.home.removed?.id ?? null) : null,
 						home.ready ? NotSetUp(h, home, props.context) : null,
 					],
 				),

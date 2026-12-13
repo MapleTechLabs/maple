@@ -28,7 +28,6 @@ import type { HealthIncident } from "../../kit/service-health"
 import { HEALTH_TONE, primaryServiceHealthCause } from "../../kit/service-health-rollup"
 import { AppRoute, hrefOf } from "../../route"
 import { type HealthGap, HealthGapNotice } from "../../kit/HealthGapNotice"
-import { healthGapText } from "../../kit/health-gap-notice"
 import type { HealthSnapshot } from "./data"
 import {
 	countByHealth,
@@ -182,11 +181,12 @@ export const HealthList = <M>(
 										),
 									),
 								),
-						Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
-							gap === null
-								? "Status reflects active alerts and baseline anomalies."
-								: healthGapText(gap),
-						),
+						// With a gap, the notice above already says what health leaves out.
+						gap === null
+							? Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
+									"Status reflects active alerts and baseline anomalies.",
+								)
+							: null,
 					)
 				},
 			}),

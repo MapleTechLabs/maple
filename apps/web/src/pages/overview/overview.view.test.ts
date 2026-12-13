@@ -305,8 +305,8 @@ describe("overview alert strip and health", () => {
 		expect(both).toContain(`Services ${SNAPSHOT.length}`)
 		const alerts = textOf(await operator({ ...LOADED, incidents: "failed", anomalies: ok([]) }))
 		expect(alerts).toContain("Couldn't load alert status")
-		// The notice, and the services list's caption further down.
-		expect(Str.split("Service health leaves out firing alerts.")(alerts)).toHaveLength(3)
+		// The notice says it once; the list's caption under it does not repeat it.
+		expect(Str.split("Service health leaves out firing alerts.")(alerts)).toHaveLength(2)
 		expect(alerts).not.toContain("Status reflects active alerts and baseline anomalies.")
 		const anomalies = textOf(await operator({ ...LOADED, incidents: [], anomalies: failed }))
 		expect(anomalies).toContain("Couldn't load anomalies")

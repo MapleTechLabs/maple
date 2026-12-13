@@ -223,7 +223,7 @@ export const UndoSlot = (h: H, id: SectionId | null) =>
 			Typography(h, { size: "ui", tone: "muted" }).children(
 				id === null ? "Back to the suggested layout" : `Removed ${sections[id][0]}`,
 			),
-			Button(h, { size: "sm", variant: "outline" }, [
+			Button(h, { size: "sm", variant: "outline", className: "pointer-coarse:h-11" }, [
 				Icon(h, "UndoIcon", { size: 14 }).attr("data-icon", "inline-start"),
 				"Undo",
 			])
@@ -234,13 +234,15 @@ export const UndoSlot = (h: H, id: SectionId | null) =>
 const tiles = "grid grid-cols-1 gap-3 @2xl/page:grid-cols-2 @5xl/page:grid-cols-3"
 
 /** Sections this viewer can show but does not: one click adds the card at the end. */
-export const MoreCards = (h: H, home: Home) =>
-	home.addable.length === 0
+export const MoreCards = (h: H, home: Home, removed: SectionId | null) => {
+	// While Undo stands in for a removed card, that is its one way back.
+	const addable = Arr.filter(home.addable, (id) => id !== removed)
+	return addable.length === 0
 		? null
 		: h.section.class("space-y-3").children(
 				Heading(h, { level: 2, variant: "subsection" }).children("More for your Overview"),
 				h.div.class(tiles).children(
-					Arr.map(home.addable, (id) => {
+					Arr.map(addable, (id) => {
 						const [title, icon, description] = sections[id]
 						return CardButton(h, {
 							className: "flex items-center gap-3 border-dashed bg-transparent p-3 text-left",
@@ -259,6 +261,7 @@ export const MoreCards = (h: H, home: Home) =>
 					}),
 				),
 			)
+}
 
 const setup = {
 	cost: [
@@ -325,6 +328,7 @@ export const PageMenu = (h: H, home: Home) => {
 		key: "overview-options",
 		id: "overview-options",
 		label: PAGE_MENU,
+		contentClassName: "min-w-60",
 		entries: [
 			{ _tag: "Checkbox", value: "suggestions", label: "Feature suggestions", isChecked: suggestions },
 			{
