@@ -270,6 +270,31 @@
 				"effecttsgo/prefer-schema-tagged-error": "off"
 			}
 		},
+		// The Effect SDK also reads the clock in synchronous host callbacks outside Effect.gen.
+		{
+			"files": ["packages/effect-sdk/src/**"],
+			"rules": {
+				"effecttsgo/global-date": "error",
+				"no-restricted-globals": [
+					"error",
+					{
+						"checkGlobalObject": true,
+						"globals": [
+							{
+								"name": "Math",
+								"message": "Use Number, BigInt, Duration or Random from effect."
+							}
+						]
+					}
+				]
+			}
+		},
+		// Keep test expectations independent of the runtime's arithmetic helpers.
+		{
+			"files": ["packages/effect-sdk/src/**"],
+			"excludeFiles": ["**/*.test.ts", "**/*.spec.ts"],
+			"rules": { "maple/no-native-arithmetic": "error" }
+		},
 		// Tests may use host globals and intentionally incomplete layers; production code may not.
 		{
 			"files": [

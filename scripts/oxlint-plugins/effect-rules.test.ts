@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -19,6 +19,7 @@ const lint = (source: string): ReadonlyArray<string> => {
 				"maple/no-effect-or-die": "error",
 				"maple/no-yield-in-loop": "error",
 				"maple/no-throw-in-effect": "error",
+				"maple/no-native-arithmetic": "error",
 				"maple/ch-row-number": "error",
 			},
 		}),
@@ -33,6 +34,76 @@ const lint = (source: string): ReadonlyArray<string> => {
 
 const rulesOf = (reports: ReadonlyArray<string>) =>
 	reports.map((line) => /maple\(([a-z-]+)\)/.exec(line)?.[1])
+
+describe("Effect SDK clocks and arithmetic", () => {
+	test("flags numeric operators, compound assignments and updates", () => {
+		const source = [
+			"const nanos = (BigInt(ms) + 1n) * 1_000_000n",
+			"const delta = end - start",
+			"const ratio = a / b",
+			"const rest = n % size",
+			"total += count",
+			"total *= 2",
+			"index++",
+			"--pending",
+		].join("\n")
+		expect(rulesOf(lint(source))).toEqual(Array(9).fill("no-native-arithmetic"))
+	})
+
+	test("allows Effect helpers, negative literals, comparisons, bit shifts and string literals", () => {
+		const source = [
+			"const delta = Num.subtract(end, start)",
+			"const limit = Big.sum(start, duration)",
+			"const valid = delta > -1 && limit !== 0n",
+			"const mid = Num.sum(low, high) >>> 1",
+			'let label = "count " + delta',
+			'label += "ms"',
+		].join("\n")
+		expect(lint(source)).toEqual([])
+	})
+
+	test("the CI config enforces SDK boundaries even outside Effect generators", () => {
+		// Mirror paths in a temporary project so the real overrides run without writing to the SDK.
+		const dir = mkdtempSync(join(tmpdir(), "maple-sdk-lint-"))
+		for (const name of ["node_modules", "scripts", "lib"]) {
+			symlinkSync(join(ROOT, name), join(dir, name), "dir")
+		}
+		for (const name of [".oxlintrc.json", ".oxlintrc.effect.json"]) {
+			copyFileSync(join(ROOT, name), join(dir, name))
+		}
+		writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ include: ["packages/**/*.ts"] }))
+		const source = "export const stamp = () => Math.round(Date.now()) + 1"
+		for (const path of ["effect-sdk/src", "effect-sdk/bench", "browser/src"]) {
+			const folder = join(dir, "packages", path)
+			mkdirSync(folder, { recursive: true })
+			writeFileSync(join(folder, "stamp.ts"), source)
+		}
+		writeFileSync(join(dir, "packages/effect-sdk/src/stamp.test.ts"), source)
+		const run = spawnSync(
+			OXLINT,
+			["-c", ".oxlintrc.effect.json", "--quiet", "--format", "unix", "packages"],
+			{
+				cwd: dir,
+				encoding: "utf8",
+			},
+		)
+		rmSync(dir, { recursive: true, force: true })
+		const reports = run.stdout
+			.split("\n")
+			.filter((line) =>
+				/\[Error\/(?:effecttsgo\(global-date\)|eslint\(no-restricted-globals\)|maple\(no-native-arithmetic\))\]/.test(
+					line,
+				),
+			)
+		expect(reports).toHaveLength(5)
+		for (const file of ["stamp.ts", "stamp.test.ts"]) {
+			const errors = reports.filter((line) => line.includes(`effect-sdk/src/${file}:`)).join("\n")
+			expect(errors).toContain("effecttsgo(global-date)")
+			expect(errors).toContain("eslint(no-restricted-globals)")
+			expect(errors.includes("maple(no-native-arithmetic)")).toBe(file === "stamp.ts")
+		}
+	})
+})
 
 describe("no-effect-or-die", () => {
 	test("orDie on Effect, Layer and Stream, call and value form, is flagged", () => {

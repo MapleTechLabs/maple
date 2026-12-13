@@ -9,7 +9,8 @@ export const generateId = (length: number): string => {
 	let result = ""
 	for (let i = 0; i < length; i = Num.increment(i)) {
 		// Each draw is in [0, 1), so truncating yields exactly one hex digit.
-		result += chars[Num.multiply(randomDouble(), chars.length) >>> 0]
+		const digit = chars[Num.multiply(randomDouble(), chars.length) >>> 0]
+		result = `${result}${digit}`
 	}
 	return result
 }

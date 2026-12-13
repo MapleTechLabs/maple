@@ -519,6 +519,34 @@ const noDateParse = {
 	},
 }
 
+// Oxlint's JS plugins have syntax but no type information. A template literal
+// makes a string join unambiguous when both operands are variables.
+const arithmeticOperators = new Set(["+", "-", "*", "/", "%", "+=", "-=", "*=", "/=", "%="])
+const isStringLiteral = (node) =>
+	node.type === "TemplateLiteral" || (node.type === "Literal" && typeof node.value === "string")
+
+const noNativeArithmetic = {
+	meta: {
+		type: "suggestion",
+		docs: { description: "Use Effect numeric helpers for arithmetic in the Effect SDK." },
+		messages: {
+			arithmetic:
+				"Use Number or BigInt from effect for '{{operator}}'. For string joins, use a template literal.",
+		},
+	},
+	create(context) {
+		const report = (node) =>
+			context.report({ node, messageId: "arithmetic", data: { operator: node.operator } })
+		const check = (node) => {
+			if (!arithmeticOperators.has(node.operator)) return
+			if (node.operator === "+" && isStringLiteral(node.left)) return
+			if ((node.operator === "+" || node.operator === "+=") && isStringLiteral(node.right)) return
+			report(node)
+		}
+		return { BinaryExpression: check, AssignmentExpression: check, UpdateExpression: report }
+	},
+}
+
 const DIALOG_BODY_PADDING_MESSAGE =
 	"This dialog body sits flush against the popup edge. `DialogContent` has no padding of its own: wrap the body in `<DialogPanel>` or give its outermost element horizontal padding (`p-*`/`px-*`). `AlertDialog` has no panel, so its bodies always pad themselves."
 
@@ -724,6 +752,7 @@ export default {
 		"no-date-parse": noDateParse,
 		"no-effect-die": noEffectDie,
 		"no-effect-or-die": noEffectOrDie,
+		"no-native-arithmetic": noNativeArithmetic,
 		// Shared with the published preset (lib/oxlint-config); here with a per-file burndown.
 		"no-manual-undefined-map": noManualUndefinedMap({
 			allowanceFor: undefinedMapAllowance,
