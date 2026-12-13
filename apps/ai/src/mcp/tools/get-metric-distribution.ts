@@ -85,13 +85,13 @@ const withShares = <A extends { readonly count: number }>(
 	total: number,
 ): Array<A & { readonly share: number; readonly cumulativeShare: number }> =>
 	Arr.mapAccum(buckets, 0, (running, bucket) => {
-		const next = running + bucket.count
+		const next = Num.sum(running, bucket.count)
 		return [
 			next,
 			{
 				...bucket,
-				share: total > 0 ? bucket.count / total : 0,
-				cumulativeShare: total > 0 ? next / total : 0,
+				share: total > 0 ? Num.divideUnsafe(bucket.count, total) : 0,
+				cumulativeShare: total > 0 ? Num.divideUnsafe(next, total) : 0,
 			},
 		] as const
 	})[1]
@@ -99,7 +99,7 @@ const withShares = <A extends { readonly count: number }>(
 /** Ranges ascend by upper bound; one starting below the previous upper bound is another layout's. */
 const overlaps = (buckets: ReadonlyArray<Pick<Bucket, "lowerBound" | "upperBound">>): boolean =>
 	Arr.some(buckets, (bucket, index) => {
-		const previous = buckets[index - 1]
+		const previous = buckets[Num.decrement(index)]
 		return (
 			previous !== undefined &&
 			(bucket.lowerBound ?? Number.NEGATIVE_INFINITY) <
@@ -158,12 +158,15 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 					example: 'metric_name="http.server.request.duration" metric_type="histogram"',
 				})
 			}
-			const rangeSeconds = (parseWarehouseDateTime(et) - parseWarehouseDateTime(st)) / 1000
-			const bucketSeconds = Math.max(
+			const rangeSeconds = Num.divideUnsafe(
+				Num.subtract(parseWarehouseDateTime(et), parseWarehouseDateTime(st)),
+				1000,
+			)
+			const bucketSeconds = Num.ReducerMax.combine(
 				params.bucket_seconds === undefined
 					? computeBucketSecondsForRange(st, et, "chart", 30)
-					: Math.max(1, Math.round(params.bucket_seconds)),
-				Math.ceil(rangeSeconds / (MAX_TIME_BUCKETS - 1)),
+					: Num.ReducerMax.combine(1, Num.round(params.bucket_seconds, 0)),
+				Math.ceil(Num.divideUnsafe(rangeSeconds, Num.decrement(MAX_TIME_BUCKETS))),
 			)
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
@@ -363,7 +366,7 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 			const edges = Arr.join(
 				Arr.map(
 					[0.5, 0.95, 0.99],
-					(share) => `${share * 100}% ${edgeText(output.buckets, share, output)}`,
+					(share) => `${Num.multiply(share, 100)}% ${edgeText(output.buckets, share, output)}`,
 				),
 				", ",
 			)

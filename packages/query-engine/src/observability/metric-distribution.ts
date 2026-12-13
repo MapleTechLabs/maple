@@ -143,7 +143,10 @@ export const metricDistribution = Effect.fn("Observability.metricDistribution")(
 			CH.compile(
 				CH.histogramDistributionQuery({
 					...filtersFor(metricType),
-					lookbackSeconds: Math.max(input.bucketSeconds, PREDECESSOR_LOOKBACK_SECONDS),
+					lookbackSeconds: Num.ReducerMax.combine(
+						input.bucketSeconds,
+						PREDECESSOR_LOOKBACK_SECONDS,
+					),
 				}),
 				{ ...window, metricName: input.metricName, bucketSeconds: input.bucketSeconds },
 			),
