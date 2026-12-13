@@ -500,10 +500,14 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 								metrics: patch.metricsEnabled === true,
 								security: patch.securityEnabled === true,
 							})
+							const disablingSecurity = current.securityEnabled && !flags.securityEnabled
 							// Switched back on, a capability's last data and error no longer describe it. One
 							// reported removed is unknown again, so the first push or metrics read confirms it.
 							const changes = {
 								...flags,
+								...(disablingSecurity
+									? { securityGeneration: current.securityGeneration + 1 }
+									: undefined),
 								...(flags.logsEnabled && !current.logsEnabled
 									? {
 											lastReceivedAt: null,
@@ -535,7 +539,7 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 									yield* reportPoll(db, current.sourceId, { _tag: "Ok" }, updatedAt)
 								}
 								// Security switched off: nothing reads its findings any more, so they would stay open.
-								if (current.securityEnabled && !flags.securityEnabled) {
+								if (disablingSecurity) {
 									yield* db.run(
 										PG.deleteFrom(CloudSecurityFindings).where(($) => [
 											$.orgId.eq(orgId),

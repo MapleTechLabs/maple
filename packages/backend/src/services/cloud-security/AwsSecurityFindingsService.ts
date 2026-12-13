@@ -253,18 +253,20 @@ export class AwsSecurityFindingsService extends Context.Service<
 						}
 						const write = (findings: ReadonlyArray<FindingRead>) =>
 							Effect.flatMap(Clock.currentTimeMillis, (syncedAt) =>
-								store.upsertFindings(
-									Arr.map(findings, (finding) => ({
-										...finding,
-										orgId: row.orgId,
-										provider: "aws" as const,
-										connectionId: row.id,
-										accountId: row.accountId,
-										region,
-										source,
-									})),
-									syncedAt,
-								),
+								store
+									.upsertFindings(
+										Arr.map(findings, (finding) => ({
+											...finding,
+											orgId: row.orgId,
+											provider: "aws" as const,
+											connectionId: row.id,
+											accountId: row.accountId,
+											region,
+											source,
+										})),
+										syncedAt,
+									)
+									.pipe(Effect.asVoid),
 							)
 						const read = yield* readSource(source, target, write)
 						if (read.state === "enabled" && read.seenIds !== null) {
