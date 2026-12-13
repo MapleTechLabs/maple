@@ -1,9 +1,16 @@
 import { Gen, Oracle } from "@maple/oracle"
 import { Arbitrary, Array as Arr, Effect, Exit, Function, type Tracer } from "effect"
-import { makeSpanBuffer } from "./flushable-tracer.js"
+import { makeSpanBuffer, type SpanBuffer } from "./flushable-tracer.js"
 
 const actions = ["start", "end", "disable", "enable", "drain", "fail", "seal"] as const
 type History = ReadonlyArray<(typeof actions)[number]>
+// Spans and drains common, seal rare: a seal ends capture for the rest of the history.
+const step = Gen.weighted(
+	{ arbitrary: Gen.pick(["start", "end"] as const), weight: 10 },
+	{ arbitrary: Gen.pick(["drain", "fail"] as const), weight: 6 },
+	{ arbitrary: Gen.pick(["disable", "enable"] as const), weight: 6 },
+	{ arbitrary: Gen.pick(["seal"] as const), weight: 1 },
+)
 
 // Keep the complete history of starts. A span belongs to a drain only if it began
 // after the last purge while enabled, and finished before sealing. A failed drain
@@ -53,8 +60,9 @@ function expected(history: History) {
 	return [...drains, pending]
 }
 
-const capture = (history: History) => {
-	const buffer = makeSpanBuffer()
+/** The driver over a buffer as callers get it, or with a planted slip wrapped around it. */
+const captureWith = (slip: (buffer: SpanBuffer) => SpanBuffer) => (history: History) => {
+	const buffer = slip(makeSpanBuffer())
 	return Effect.gen(function* () {
 		const open: Tracer.Span[] = []
 		const drains: string[][] = []
@@ -92,6 +100,23 @@ const capture = (history: History) => {
 	}).pipe(Effect.provide(buffer.tracerLayer))
 }
 
+const capture = captureWith(Function.identity)
+
+// Planted wrong restores, each wrapped around the real buffer.
+const behindLater = (b: SpanBuffer): SpanBuffer => ({
+	...b,
+	restore: (items, drainedAt) => {
+		const now = b.epoch()
+		const later = b.drain()
+		b.restore(items, drainedAt)
+		b.restore(later, now)
+	},
+})
+const staleEpochKept = (b: SpanBuffer): SpanBuffer => ({
+	...b,
+	restore: (items) => b.restore(items, b.epoch()),
+})
+
 Oracle.test(
 	Oracle.law({
 		id: "effect-span-capture",
@@ -101,7 +126,9 @@ Oracle.test(
 			"PrivacyOptions.requireConsent, SpanBuffer.restore and seal, Effect SDK README on failed flushes",
 		limits: "Successful spans, LIFO ends, only the most recent drain may fail, below capacity.",
 		histories: {
-			arbitrary: Arbitrary.array(Gen.pick(actions), { maxLength: 40 }),
+			// The checker sizes arrays to about 10 whatever maxLength says, so histories get a floor.
+			arbitrary: Arbitrary.array(step, { minLength: 16, maxLength: 40 }),
+			runs: 400,
 			constructed: [
 				{ name: "late grant", history: ["disable", "start", "enable", "end", "start", "end"] },
 				{ name: "withdrawal", history: ["start", "disable", "enable", "end"] },
@@ -130,6 +157,10 @@ Oracle.test(
 		model: expected,
 		run: capture,
 		check: (_history, actual, model) => Oracle.differs("drains", actual, model),
+		mutants: [
+			{ name: "a failed batch restored behind later spans", run: captureWith(behindLater) },
+			{ name: "a batch from before a purge restored", run: captureWith(staleEpochKept) },
+		],
 		calibrations: [
 			{ name: "release denied span", history: "late grant", corrupt: () => [["1", "4"]] },
 			{ name: "reverse retry", history: "final retry", corrupt: () => [["0"], ["3", "0"]] },
