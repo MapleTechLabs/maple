@@ -1253,6 +1253,25 @@ describeWithChdb("PromQL selector source", () => {
 		).toBe(3)
 	})
 
+	test("an exemplar is read with its datapoint, from the range start to five minutes after its end", () => {
+		const exported = (atMs: number, exemplar: StoredExemplar) =>
+			insertWithExemplars(db, {
+				table: "metrics_sum",
+				metric: "lagging.calls",
+				unit: "1",
+				attributes: {},
+				atMs,
+				exemplars: [exemplar],
+			})
+		// All three were recorded inside the five minute range; only the datapoint's time differs.
+		exported(9 * MINUTE_MS, [4 * MINUTE_MS, 1, TRACE.a, ""])
+		// The documented limits: a datapoint exported later than the lag, and one older than its exemplar.
+		exported(11 * MINUTE_MS, [4 * MINUTE_MS + SECOND_MS, 2, TRACE.b, ""])
+		exported(-MINUTE_MS, [MINUTE_MS, 3, TRACE.c, ""])
+		const found = exemplarsOf([{ name: "__name__", op: "=", value: "lagging_calls_total" }], 300)
+		expect(Arr.flatMap(found, (s) => Arr.map(s.exemplars, (e) => e.traceId))).toEqual([TRACE.a])
+	})
+
 	test("an le matcher on a counter's exemplars filters before the series limit", () => {
 		const zones = ["a", "b", "c", "keep"]
 		for (const zone of zones) {

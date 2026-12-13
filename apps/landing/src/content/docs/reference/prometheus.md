@@ -153,6 +153,7 @@ curl -H "Authorization: Bearer $MAPLE_API_KEY" \
 - A series returns at most 100 exemplars, spread over the range (the highest value of each slice of it), and a call at most 200 series.
 - An exemplar belongs to a datapoint, so a histogram's exemplars are reported once, under the first of its names the query uses. Its `_bucket` series carry no `le`, and an `le` matcher does not narrow them.
 - `offset` and `@` do not move the range, as in Prometheus.
+- An exemplar is found through the datapoint that carries it, which is exported or scraped after the observation. A range reads the datapoints reported from its start to 5 minutes after its end. With an export or scrape interval above 5 minutes, the newest exemplars of a range can be missing: end the range later to include them. An exemplar timestamped later than its own datapoint is not found by a range that starts after that datapoint.
 
 Exemplars reach Maple with OTLP metrics and from [scraped targets](/docs/integrations/prometheus) that expose OpenMetrics exemplars.
 

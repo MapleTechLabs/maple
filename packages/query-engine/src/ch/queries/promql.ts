@@ -1304,7 +1304,11 @@ export interface PromqlExemplarsOpts {
 	readonly limit: number
 }
 
-/** An exemplar leaves with its datapoint, an export or scrape interval after it was recorded. */
+/**
+ * An exemplar leaves with its datapoint, an export or scrape interval after it was recorded. The read
+ * prunes by datapoint time, range start to this long past its end: a longer interval loses the newest
+ * exemplars of a range, and so does one stamped after its own datapoint (both in the API docs).
+ */
 export const EXEMPLAR_EXPORT_LAG_MS = 300_000
 
 /** Every exemplar on the selected datapoints, with the series it belongs to. */
