@@ -40,7 +40,13 @@ import { GITHUB, GITHUB_NOT_CONNECTED, ANALYTICS } from "../code-review/fixture-
 import { REVIEWS } from "../code-review/pull-requests/states"
 import { READINGS, PRESENT as INFRA_PRESENT } from "../infra/overview/fixture-data"
 import type { SourceId, SourceReading } from "../infra/overview/sources"
-import { appRequestsLayer, Navigate, ShowToast, ReadInfraSurfaces } from "../../app-requests"
+import {
+	appRequestsLayer,
+	Navigate,
+	ShowToast,
+	ReadInfraSurfaces,
+	RefreshInfraSurfaces,
+} from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Inbox, Outbox } from "../../outbox"
 import {
@@ -115,6 +121,8 @@ export type OverviewAnswers = Readonly<{
 	home?: HomeState
 	/** No billing source and no GitHub connection: the sections to set up. */
 	isUnconnected?: boolean
+	/** The infrastructure sources that answer; one left out could not be checked. */
+	infraReadings?: Partial<Record<SourceId, SourceReading>>
 	facets?: Answer<OverviewFacets>
 	snapshot?: Answer<ReadonlyArray<HealthSnapshot>>
 	anomalies?: Answer<ReadonlyArray<V2AnomalyServiceCount>>
@@ -176,7 +184,7 @@ const SETUP_KEY_ANSWERS = {
 /** The page's reads answered as given, its writes dropped. */
 const fixtureData = (answers: OverviewAnswers) => {
 	const setup = answers.setup ?? null
-	const readings: Partial<Record<SourceId, SourceReading>> = READINGS
+	const readings: Partial<Record<SourceId, SourceReading>> = answers.infraReadings ?? READINGS
 	const period = { days: 14, filters: undefined }
 	return Layer.mergeAll(
 		ReadHome.toLayer(({ key }) =>
@@ -263,6 +271,7 @@ export const overviewFixtureLayer = (answers: OverviewAnswers) =>
 	Layer.mergeAll(
 		fixtureData(answers),
 		ReadInfraSurfaces.toLayer(() => Effect.void),
+		RefreshInfraSurfaces.toLayer(() => Effect.void),
 		ShowToast.toLayer(() => Effect.void),
 		Navigate.toLayer(() => Effect.void),
 		Outbox.silent,

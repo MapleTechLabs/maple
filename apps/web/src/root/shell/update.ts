@@ -3,6 +3,7 @@
  * reads. The root opens its own dialogs (palette, shortcuts, Support channel) before a message
  * reaches here, and acts on the step's `out`.
  */
+import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Option, Record as Rec, Struct } from "effect"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { isSameMenu, type Menu, popupIdOf, triggerIdOf } from "../../shell/menu"
@@ -46,6 +47,12 @@ import {
 	type Theme,
 } from "./storage"
 import { BUILT_COMMIT } from "./version"
+
+/** A refresh that fails keeps the last answer; only a first read lays out every surface. */
+const failedPresence = ({ infraPresence }: ShellState) =>
+	AsyncData.isRefreshing(infraPresence)
+		? InfraPresenceData.Success({ data: infraPresence.data })
+		: InfraPresenceData.Failure({ error: "Failed" })
 
 const closeMenu = (model: ShellState): ShellState =>
 	Option.isNone(model.openMenu) ? model : { ...model, openMenu: Option.none() }
@@ -135,7 +142,7 @@ const fold = (model: ShellState, message: ShellMessage): ShellStep => {
 		case "PressedSidebarShortcut":
 			return toggleSidebar(model, true)
 		case "RequestedInfraSurfaces":
-			return requestInfraSurfaces(model)
+			return requestInfraSurfaces(model, message.isRefresh)
 		case "RequestedSources":
 			return requestSources(model, message.isRefresh)
 		case "ChangedViewport": {
@@ -204,7 +211,7 @@ const fold = (model: ShellState, message: ShellMessage): ShellStep => {
 			return surfacesAnswered(model, message.orgId, (current) => ({
 				...current,
 				infraPresence: Option.match(message.maybeSurfaces, {
-					onNone: () => InfraPresenceData.Failure({ error: "Failed" }),
+					onNone: () => failedPresence(current),
 					onSome: (surfaces) => InfraPresenceData.Success({ data: surfaces }),
 				}),
 				integrations: message.integrations,
@@ -212,8 +219,10 @@ const fold = (model: ShellState, message: ShellMessage): ShellStep => {
 		case "FailedLoadInfraSurfaces":
 			return surfacesAnswered(model, message.orgId, (current) => ({
 				...current,
-				infraPresence: InfraPresenceData.Failure({ error: "Failed" }),
-				integrations: NO_INTEGRATIONS_CONNECTED,
+				infraPresence: failedPresence(current),
+				integrations: AsyncData.isRefreshing(current.infraPresence)
+					? current.integrations
+					: NO_INTEGRATIONS_CONNECTED,
 			}))
 		case "SucceededLoadSources":
 			return forOrg(model, message.orgId, (current) => ({

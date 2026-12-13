@@ -16,7 +16,7 @@ import { DEFAULT_QUICK_START_STATE } from "../onboarding/model/quick-start-state
 import { LAB_SOURCES } from "../../lab/cost-fixture"
 import { GITHUB } from "../code-review/fixture-data"
 import { AUTO, homeKey, type Layout } from "../../data/overview-layout"
-import { Navigate, ReadInfraSurfaces, ShowToast } from "../../app-requests"
+import { Navigate, RefreshInfraSurfaces, ShowToast } from "../../app-requests"
 import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
 import { TakeFocus } from "./Customize"
 import { DEFAULT_HINT, type FacetsHint } from "./data"
@@ -200,6 +200,12 @@ describe("overview reads", () => {
 					expect(order.at(-1)).toBe("deployments")
 					expect(order).toContain("cost")
 					expect(order).not.toContain("telemetry")
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).keepPending(ExpireUndo)
+					// Another layout write ends the Undo, so it cannot bring a dismissed suggestion back.
+					s.send(OverviewMessage.DismissedIdea({ idea: "budget" }))
+						.pipe(waiting)
+						.expectExact(ExpireUndo, SaveLayout)
+					expect(s.model.home.removed).toBeNull()
 					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
 				}),
@@ -598,7 +604,7 @@ describe("overview retries and reload", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("Reload asks the shell for a failed infrastructure probe again", () =>
+	it("Reload asks the shell which infrastructure sources exist again", () =>
 		expect(
 			story(
 				Effect.gen(function* () {
@@ -619,8 +625,8 @@ describe("overview retries and reload", () => {
 					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT }).pipe(waiting)
 					s.send(OverviewMessage.ClickedReload())
 						.pipe(waiting)
-						.expectExact(RefreshOverview, CompleteOverviewReloadSpin, ReadInfraSurfaces)
-					s.resolve(RefreshOverview, Component.noop).resolve(ReadInfraSurfaces, Component.noop)
+						.expectExact(RefreshOverview, CompleteOverviewReloadSpin, RefreshInfraSurfaces)
+					s.resolve(RefreshOverview, Component.noop).resolve(RefreshInfraSurfaces, Component.noop)
 					s.resolve(CompleteOverviewReloadSpin, OverviewMessage.CompletedReloadSpin({ version: 1 }))
 				}),
 			),

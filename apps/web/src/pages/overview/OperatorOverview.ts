@@ -117,7 +117,7 @@ import { GetAnalyticsSummary } from "../../queries/analytics"
 import { ExpireUndo, SaveLayout } from "./messages"
 import { editSections, moveSection, withCard, withOrder, type Layout } from "../../data/overview-layout"
 
-import { ReadInfraSurfaces } from "../../app-requests"
+import { ReadInfraSurfaces, RefreshInfraSurfaces } from "../../app-requests"
 import {
 	HomeModel,
 	initHome,
@@ -741,7 +741,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			if (key === null) return $.model
 			const layout = { ...state.layout, dismissed: Arr.dedupe([...state.layout.dismissed, idea]) }
 			return $.evolve({
-				home: { ...$.model.home, saved: { key, layout }, snoozed: true, preview: null },
+				home: stored($.model.home, key, layout, { snoozed: true, preview: null }),
 			}).run(SaveLayout.make({ key, layout }))
 		},
 		StoredLayout: ($, { ok }) =>
@@ -792,10 +792,8 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			})
 				.run(RefreshOverview.make({}))
 				.run(CompleteOverviewReloadSpin.make({ version: refreshVersion }))
-			// The shell owns the infrastructure probe; a failed one is not among the reads above.
-			return $.props.context.infra?.isPresenceFailed
-				? reloaded.run(ReadInfraSurfaces.make({}))
-				: reloaded
+			// The shell owns which infrastructure sources exist; the reads above only cover their detail.
+			return $.props.context.infra === null ? reloaded : reloaded.run(RefreshInfraSurfaces.make({}))
 		},
 		CompletedReloadSpin: ($, { version }) =>
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,

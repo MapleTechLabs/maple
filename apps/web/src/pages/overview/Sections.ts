@@ -63,9 +63,9 @@ const note = (h: H, text: string) => Typography(h, { as: "p", size: "xs", tone: 
 const link = (h: H, url: string, label: string) =>
 	TextLink(h, { href: url, size: "xs", tone: "primary" }).children(label, " →")
 const loading = (h: H) => SkeletonList(h, { rows: 3, rowClassName: "h-8", gap: "3" })
-const failed = (h: H) =>
+const failed = (h: H, text = "Couldn't load this section.") =>
 	HStack(h, split).children(
-		note(h, "Couldn't load this section."),
+		note(h, text),
 		Button(h, { size: "sm", variant: "outline" }, ["Try again"]).on("click", Msg.ClickedReload()),
 	)
 const answer = <A>(h: H, q: AsyncResult.AsyncResult<A, unknown>, body: (data: A) => Content): Content =>
@@ -284,10 +284,27 @@ const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: s
 			f.tone === "stale" ? muted : TONE_TEXT[f.tone],
 		)
 	if (view === "findings") {
-		if (ranked.length > 0) return h.div.class("divide-y").children(Arr.map(ranked.slice(0, 5), finding))
-		return Arr.some(rows, ({ state }) => state.status === "loading")
+		const unchecked = Arr.filter(rows, ({ state }) => state.status === "error")
+		// "No findings" only holds for the sources that answered.
+		const empty = Arr.some(rows, ({ state }) => state.status === "loading")
 			? loading(h)
-			: note(h, "No findings in the last hour.")
+			: unchecked.length === 0
+				? note(h, "No findings in the last hour.")
+				: null
+		return h.div.class("space-y-3").children(
+			ranked.length > 0
+				? h.div.class("divide-y").children(Arr.map(ranked.slice(0, 5), finding))
+				: empty,
+			unchecked.length === 0
+				? null
+				: failed(
+						h,
+						`Couldn't check ${Arr.join(
+							Arr.map(unchecked, ({ id }) => SOURCE_TITLE[id]),
+							", ",
+						)}.`,
+					),
+		)
 	}
 	const worst = ranked.slice(0, 2)
 	return h.div.class("space-y-3").children(

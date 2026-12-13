@@ -114,6 +114,24 @@ describe("personalized overview", () => {
 		expect(hrefOfLink(html, "Cloud cost")).toContain("timePreset=2w")
 		expect(hrefOfLink(html, "Code reviews")).toContain("timePreset=30d")
 	})
+	it("names the infrastructure sources it could not check instead of reporting no findings", async () => {
+		const text = textOf(
+			await operator({
+				...LOADED,
+				infraReadings: {},
+				home: {
+					layout: {
+						...AUTO,
+						order: ["infra"],
+						cards: [{ id: "infra", size: null, view: "findings" }],
+					},
+					visits: [],
+				},
+			}),
+		)
+		expect(text).toContain("Couldn't check Hosts")
+		expect(text).not.toContain("No findings in the last hour.")
+	})
 	it("honors a reviews-only layout while keeping active alerts", async () => {
 		const html = await operator({
 			...LOADED,

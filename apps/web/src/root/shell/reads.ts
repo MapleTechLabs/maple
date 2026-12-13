@@ -79,19 +79,21 @@ export const readOnCall = (model: ShellState, isForced = false): ShellStep =>
 	})
 
 /**
- * `useInfraSurfaces`: the last hour's presence probe and every integration status, once. A probe
- * that failed is asked again, so a page's reload can recover it.
+ * `useInfraSurfaces`: the last hour's presence probe and every integration status, once. A refresh
+ * (a page's reload) reads again while the last answer stays up, and retries a failed probe.
  */
-export const requestInfraSurfaces = (model: ShellState): ShellStep =>
-	Option.match(model.maybeOrgId, {
+export const requestInfraSurfaces = (model: ShellState, isRefresh: boolean): ShellStep => {
+	const next: Option.Option<ShellState["infraPresence"]> = isRefresh
+		? AsyncData.revalidateOrLoad(model.infraPresence)
+		: AsyncData.isIdle(model.infraPresence)
+			? Option.some(InfraPresenceData.Loading())
+			: Option.none()
+	return Option.match(Option.all([model.maybeOrgId, next]), {
 		onNone: () => stayShell(model),
-		onSome: (orgId) =>
-			!AsyncData.isIdle(model.infraPresence) && !AsyncData.isFailure(model.infraPresence)
-				? stayShell(model)
-				: stayShell({ ...model, infraPresence: InfraPresenceData.Loading() }, [
-						work("LoadInfraSurfaces", loadInfraSurfaces(orgId)),
-					]),
+		onSome: ([orgId, infraPresence]) =>
+			stayShell({ ...model, infraPresence }, [work("LoadInfraSurfaces", loadInfraSurfaces(orgId))]),
 	})
+}
 
 /**
  * What the sidebar reads once it mounts: always on desktop, but below `md` only when its sheet
@@ -99,7 +101,7 @@ export const requestInfraSurfaces = (model: ShellState): ShellStep =>
  */
 export const requestSidebarData = (model: ShellState): ShellStep => {
 	if (model.hasRequestedSidebarData || Option.isNone(model.maybeOrgId)) return stayShell(model)
-	return thenShell(thenShell(requestInfraSurfaces(model), readOnCall), (next) =>
+	return thenShell(thenShell(requestInfraSurfaces(model, false), readOnCall), (next) =>
 		stayShell({ ...next, hasRequestedSidebarData: true, dashboards: DashboardsData.Loading() }),
 	)
 }

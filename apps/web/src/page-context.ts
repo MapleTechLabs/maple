@@ -88,9 +88,9 @@ export const PageRequest = UiSchema.TaggedEnum({
 	RequestedNamespacePin: { maybeNamespace: Schema.Option(Schema.String) },
 	/**
 	 * The sidebar's presence probe and integration statuses. The shell owns those reads; below `md`
-	 * its sidebar is unmounted, so the page is what asks for them.
+	 * its sidebar is unmounted, so the page is what asks for them. A page's reload asks again.
 	 */
-	RequestedInfraSurfaces: {},
+	RequestedInfraSurfaces: { isRefresh: Schema.Boolean },
 	/**
 	 * A native page's rail sheet asked to close (its close button, Escape, the backdrop): the shell
 	 * holds which rail sheet is open, as it does for the sheets it draws itself.

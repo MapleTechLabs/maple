@@ -212,7 +212,7 @@ const requested = (model: RootModel, out: PageRequest, entries: ReadonlyArray<Na
 		case "RequestedNamespacePin":
 			return foldShell(model, ShellMessage.ClickedNamespace({ maybeNamespace: out.maybeNamespace }))
 		case "RequestedInfraSurfaces":
-			return foldShell(model, ShellMessage.RequestedInfraSurfaces())
+			return foldShell(model, ShellMessage.RequestedInfraSurfaces({ isRefresh: out.isRefresh }))
 		case "RequestedRailSheetClose":
 			return foldShell(model, ShellMessage.ClosedRailSheets())
 		case "RequestedReconnectOrgCollections":
