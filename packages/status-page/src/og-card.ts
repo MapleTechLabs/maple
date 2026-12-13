@@ -25,6 +25,7 @@ import { MAPLE_MARK_PATH, STATUS_GLYPH } from "./icons"
 import { COMPONENT_STATUS_LABEL, formatPercent, HERO_SENTENCE } from "./format"
 import { barState, calendarEntries, componentMarks, dayTroubleShare, troublePercent } from "./history"
 import { activeIncidents } from "./select"
+import { DEGRADED_FLOOR_PX, OUTAGE_FLOOR_PERCENT } from "./styles"
 import { resolveSafeTheme, safeTheme } from "./theme"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
@@ -209,7 +210,10 @@ const DAY_COLOR = {
 const STRIP_HEIGHT = 44
 
 /** The strip's floor in pixels, as the page's stylesheet sets it: a sliver for degraded, a third for an outage. */
-const STRIP_FLOOR = { degraded: 3, down: 15 } as const
+const STRIP_FLOOR = {
+	degraded: DEGRADED_FLOOR_PX,
+	down: N.round(N.multiply(STRIP_HEIGHT, N.multiply(OUTAGE_FLOOR_PERCENT, 0.01)), 0),
+} as const
 
 /** One day of the strip: solid, or for a degraded or outage day a faded bar with the share that went wrong at its foot. */
 const dayBar = (card: StatusOgCard, state: StatusPageDayState, fill: number): Node => {

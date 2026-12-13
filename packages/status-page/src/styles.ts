@@ -80,6 +80,11 @@ body:has(.modal.open),body:not(.js):has(.modal:target){overflow:hidden}
 @media (max-width:560px){.modal{padding:72px 0 0}}
 `
 
+/** The shortest strip a degraded day draws, so a short blip stays visible; the share card uses it too. */
+export const DEGRADED_FLOOR_PX = 3
+/** The shortest strip an outage day draws, as a share of the bar, so any outage stands out. */
+export const OUTAGE_FLOOR_PERCENT = 33
+
 export const pageStyles = `
 .sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .ico{flex:none;display:block}
@@ -130,9 +135,9 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--link);outline-offse
 .bars{display:flex;gap:2px;height:24px;margin:10px 0 0;padding:0;list-style:none}
 .bars li{flex:1;min-width:0;border-radius:calc(var(--radius)/4)}
 .d-ok{background:var(--ok)}.d-maintenance{background:var(--maint)}.d-none{background:var(--none)}
-.d-degraded{--h:max(3px,var(--f,0%));background:linear-gradient(to top,var(--degraded) var(--h),color-mix(in srgb,var(--ok) 45%,var(--card)) var(--h))}
+.d-degraded{--h:max(${DEGRADED_FLOOR_PX}px,var(--f,0%));background:linear-gradient(to top,var(--degraded) var(--h),color-mix(in srgb,var(--ok) 45%,var(--card)) var(--h))}
 .key.d-degraded{background:linear-gradient(to top,var(--degraded) 2px,color-mix(in srgb,var(--ok) 45%,var(--card)) 2px)}
-.d-down{--h:max(33%,var(--f,100%));background:linear-gradient(to top,var(--major) var(--h),color-mix(in srgb,var(--ok) 45%,var(--card)) var(--h))}
+.d-down{--h:max(${OUTAGE_FLOOR_PERCENT}%,var(--f,100%));background:linear-gradient(to top,var(--major) var(--h),color-mix(in srgb,var(--ok) 45%,var(--card)) var(--h))}
 .key.d-down{background:linear-gradient(to top,var(--major) 50%,color-mix(in srgb,var(--ok) 45%,var(--card)) 50%)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:10px 16px;list-style:none;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
 .legend li{display:flex;align-items:center;gap:6px}
