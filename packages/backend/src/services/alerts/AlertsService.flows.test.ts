@@ -692,7 +692,7 @@ describe("alert flow runs", () => {
 					groupKey,
 					consecutiveBreaches: 2,
 					consecutiveHealthy: 0,
-					historyJson: null,
+					historyJson: [],
 					lastStatus: "breached",
 					lastValue,
 					lastSampleCount: 200,
