@@ -52,7 +52,7 @@ const start = () =>
 		],
 	})
 
-// Read the stopped runtime's files. A client RPC could replay a missed wake.
+// Read SQLite directly. A client RPC could replay a missed wake.
 async function inspect(name, query) {
 	const dir = join(storage, "do", "pilot-" + name)
 	const files = (await readdir(dir)).filter((f) => f.endsWith(".sqlite") && f !== "metadata.sqlite")
@@ -63,6 +63,21 @@ async function inspect(name, query) {
 	} finally {
 		db.close()
 	}
+}
+
+// A discarded start can return while the workflow is still journaling its first activity.
+// Check both writes before shutdown, well before either three-second timer should fire.
+async function waitForSuspension() {
+	const deadline = AbortSignal.timeout(2000)
+	do {
+		const state = await inspect(
+			"ClusterWorkflow",
+			"SELECT EXISTS(SELECT 1 FROM workflow_activities WHERE exit IS NOT NULL) AND EXISTS(SELECT 1 FROM workflow_clocks WHERE fired = 0) AS suspended",
+		)
+		if (state.suspended === 1) return
+		await delay(25)
+	} while (!deadline.aborted)
+	assert.fail("Workflow did not persist its activity and pending clock before shutdown")
 }
 
 async function run(test) {
@@ -87,6 +102,7 @@ try {
 		const path = "a?due=" + (Date.now() + 3000)
 		await Promise.all([send(path, "POST"), send(path, "POST")])
 		await send("check", "POST")
+		await waitForSuspension()
 	})
 	assert.equal((await count()).n, 0)
 	const before = await inspect("ClusterWorkflow", "SELECT exit FROM workflow_activities")

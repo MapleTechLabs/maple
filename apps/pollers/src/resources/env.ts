@@ -16,7 +16,22 @@ import {
 	supabaseOAuthEnv,
 } from "@maple/infra/env"
 import * as Secrets from "@maple/infra/secrets"
-import { Config, Option, String as Str } from "effect"
+import { Config, ConfigProvider, Effect, Option, String as Str } from "effect"
+
+// Alchemy's env and dotenv providers omit empty leaf values, but their parent record still
+// lists the declared keys. Restore only these two leaves so blank never means "all orgs".
+export const preserveEmptyRolloutOverrides = (provider: ConfigProvider.ConfigProvider) =>
+	ConfigProvider.make((path) =>
+		Effect.gen(function* () {
+			const node = yield* provider.load(path)
+			if (node !== undefined || path.length !== 1) return node
+			const key = path[0]
+			if (key !== "MAPLE_POST_MERGE_CLUSTER_ORG" && key !== "MAPLE_POST_MERGE_CLUSTER_MODE") return node
+			const parent = yield* provider.load(["MAPLE", "POST", "MERGE", "CLUSTER"])
+			const field = key === "MAPLE_POST_MERGE_CLUSTER_ORG" ? "ORG" : "MODE"
+			return parent?._tag === "Record" && parent.keys.has(field) ? ConfigProvider.makeValue("") : node
+		}),
+	)
 
 // An absent override enables the production default. An explicitly blank one must never widen it.
 export const postMergeClusterEnv = Config.all({

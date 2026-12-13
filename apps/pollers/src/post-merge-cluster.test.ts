@@ -4,11 +4,12 @@ import {
 	PostMergeWorkflow,
 	postMergeWorkflowLayer,
 } from "@maple/backend/services/pr-review/post-merge-workflow"
+import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { ConfigProvider, Effect, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
 import { matchesRollout, rolloutFor, seedPostMerge } from "./post-merge-cluster"
-import { postMergeClusterEnv } from "./resources/env"
+import { postMergeClusterEnv, preserveEmptyRolloutOverrides } from "./resources/env"
 
 const wake = Schema.decodeSync(PostMergeWake)({
 	orgId: "org_rollout",
@@ -21,14 +22,19 @@ const wake = Schema.decodeSync(PostMergeWake)({
 describe("post-merge cluster rollout", () => {
 	it.effect("distinguishes missing and blank overrides at deployment", () =>
 		Effect.gen(function* () {
-			const deploy = (env: Record<string, string>) =>
-				postMergeClusterEnv
-					.parse(ConfigProvider.fromUnknown(env, { preserveEmptyStrings: true }))
-					.pipe(
-						Effect.flatMap((bindings) =>
-							rolloutFor({ MAPLE_ENVIRONMENT: "production", ...bindings }),
-						),
-					)
+			const deployFrom = (provider: ConfigProvider.ConfigProvider) =>
+				resolveWorkerEnv("pollers", postMergeClusterEnv).pipe(
+					Effect.updateService(ConfigProvider.ConfigProvider, preserveEmptyRolloutOverrides),
+					Effect.provideService(ConfigProvider.ConfigProvider, provider),
+					Effect.flatMap((bindings) =>
+						rolloutFor({ MAPLE_ENVIRONMENT: "production", ...bindings }),
+					),
+				)
+			const deploy = (env: Record<string, string>) => deployFrom(ConfigProvider.fromEnv({ env }))
+			const dotEnv = ConfigProvider.fromDotEnvContents(
+				'MAPLE_POST_MERGE_CLUSTER_ORG=""\nMAPLE_POST_MERGE_CLUSTER_MODE=active',
+			)
+			assert.isTrue(Option.isNone(yield* deployFrom(dotEnv)))
 			assert.isTrue(matchesRollout(yield* deploy({}), { ...wake, mode: "active" }))
 			for (const value of ["", "  "]) {
 				assert.isTrue(Option.isNone(yield* deploy({ MAPLE_POST_MERGE_CLUSTER_MODE: value })))

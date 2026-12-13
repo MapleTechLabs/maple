@@ -28,9 +28,9 @@ import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCl
 import { matchesRollout, rolloutFor, seedPostMerge } from "./post-merge-cluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Clock, Config, Effect, Option, Ref, Schema } from "effect"
+import { Cause, Clock, Config, ConfigProvider, Effect, Option, Ref, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
-import { pollersConfiguredEnv } from "./resources/env.ts"
+import { pollersConfiguredEnv, preserveEmptyRolloutOverrides } from "./resources/env.ts"
 import { MAX_CONCURRENT_HOPS, POLLERS_CRONS, remainingDeadlineMs, scheduleFor } from "./schedule.ts"
 import {
 	authorizePollerTickRequest,
@@ -50,7 +50,9 @@ const props = Effect.gen(function* () {
 	if (globalThis.__ALCHEMY_RUNTIME__) return { main: import.meta.url }
 	const stack = yield* MapleStack
 	const { stage, region, domains, devEnv, db } = stack
-	const env = yield* resolveWorkerEnv("pollers", pollersConfiguredEnv(stage, region, domains))
+	const env = yield* resolveWorkerEnv("pollers", pollersConfiguredEnv(stage, region, domains)).pipe(
+		Effect.updateService(ConfigProvider.ConfigProvider, preserveEmptyRolloutOverrides),
+	)
 	return {
 		main: import.meta.url,
 		...mapleWorkerProps("pollers", stack),
