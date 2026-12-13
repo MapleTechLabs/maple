@@ -115,20 +115,21 @@ describe("personalized overview", () => {
 		expect(hrefOfLink(html, "Code reviews")).toContain("timePreset=30d")
 	})
 	it("names the infrastructure sources it could not check instead of reporting no findings", async () => {
-		const text = textOf(
-			await operator({
-				...LOADED,
-				infraReadings: {},
-				home: {
-					layout: {
-						...AUTO,
-						order: ["infra"],
-						cards: [{ id: "infra", size: null, view: "findings" }],
-					},
-					visits: [],
+		const html = await operator({
+			...LOADED,
+			infraReadings: {},
+			home: {
+				layout: {
+					...AUTO,
+					order: ["infra"],
+					cards: [{ id: "infra", size: null, view: "findings" }],
 				},
-			}),
-		)
+				visits: [],
+			},
+		})
+		const text = textOf(html)
+		// The switch's name carries the view it is on, since the label replaces its text.
+		expect(html).toContain('aria-label="Infrastructure health shows Findings"')
 		expect(text).toContain("Couldn't check Hosts")
 		expect(text).not.toContain("No findings in the last hour.")
 	})

@@ -141,7 +141,13 @@ export const CardMenu = (h: H, home: Home, id: SectionId) => {
 /** The switch for what a card shows, on the cards that offer more than one view. */
 export const ViewSwitch = (h: H, home: Home, id: Viewed) => {
 	const current = cardView(home, id)
-	const label = Arr.findFirst(viewsOf(id), ([value]) => value === current)
+	const label = Option.getOrElse(
+		Option.map(
+			Arr.findFirst(viewsOf(id), ([value]) => value === current),
+			([, text]) => text,
+		),
+		() => "",
+	)
 	return Menu<Msg>(h, {
 		key: `card-view-${id}`,
 		props: { id: `overview-card-view-${id}`, align: "end" },
@@ -162,24 +168,21 @@ export const ViewSwitch = (h: H, home: Home, id: Viewed) => {
 					},
 				],
 				toView: ({ trigger, withTrigger }) =>
-					h.span
-						.class("contents")
-						.children(
-							withTrigger(
-								trigger(
-									Button(
-										h,
-										{ size: "xs", variant: "ghost", className: "pointer-coarse:h-11" },
-										[
-											Typography(h, { size: "xs", tone: "muted" }).children(
-												label._tag === "Some" ? label.value[1] : "",
-											),
-											Icon(h, "ChevronDownIcon", { size: 12 }),
-										],
-									),
-								).attr("aria-label", `${sections[id][0]} shows`),
-							),
+					h.span.class("contents").children(
+						withTrigger(
+							trigger(
+								Button(
+									h,
+									{ size: "xs", variant: "ghost", className: "pointer-coarse:h-11" },
+									[
+										Typography(h, { size: "xs", tone: "muted" }).children(label),
+										Icon(h, "ChevronDownIcon", { size: 12 }),
+									],
+								),
+								// The label replaces the visible text, so it has to carry the current view.
+							).attr("aria-label", `${sections[id][0]} shows ${label}`),
 						),
+					),
 			}),
 	})
 }
