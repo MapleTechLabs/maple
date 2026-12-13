@@ -105,6 +105,26 @@ describe("flush delivery", () => {
 		}),
 	)
 
+	it.live("stops splitting a request refused at any size after a bounded number of POSTs", () =>
+		Effect.gen(function* () {
+			vi.spyOn(console, "error").mockImplementation(() => {})
+			let posts = 0
+			const { spans, drops, flush } = setup(() => {
+				posts = Num.increment(posts)
+				return rejected(413)
+			})
+			yield* recordSpans(
+				spans,
+				Arr.makeBy(200, (i) => `s${i}`),
+			)
+			yield* Effect.promise(flush)
+			// The first POST plus two per split.
+			expect(posts).toBe(33)
+			expect(drops).toEqual([{ signal: "traces", count: 200, total: 200, reason: "rejected" }])
+			expect(spans.size()).toBe(0)
+		}),
+	)
+
 	it.live("drops a batch refused for good, logs the status once, and keeps sending", () =>
 		Effect.gen(function* () {
 			const error = vi.spyOn(console, "error").mockImplementation(() => {})

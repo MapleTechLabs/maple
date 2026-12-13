@@ -40,6 +40,11 @@ const MAX_ITEMS_PER_REQUEST = 1000
 /** A server-sent `Retry-After` replaces the cooldown, within these bounds. */
 const MIN_RETRY_AFTER_MS = 1000
 const MAX_RETRY_AFTER_MS = 600_000
+/**
+ * Splits one chunk's 413s may make. Enough to isolate one oversized item in 1000 (about
+ * 10 levels); a request refused whatever its size stops after this many and is dropped.
+ */
+const MAX_413_SPLITS = 16
 
 /** A non-2xx answer, which decides whether a batch is retried, split or dropped. */
 export class ExportRejected extends Data.TaggedError("ExportRejected")<{
@@ -282,6 +287,7 @@ type Delivery<A> =
 const deliver = async <A>(
 	chunk: ReadonlyArray<A>,
 	post: (items: ReadonlyArray<A>) => Promise<void>,
+	splits: { remaining: number } = { remaining: MAX_413_SPLITS },
 ): Promise<Array<Delivery<A>>> => {
 	const result = await Effect.runPromise(
 		Effect.result(
@@ -298,11 +304,12 @@ const deliver = async <A>(
 	if (Result.isSuccess(result)) return [{ _tag: "Sent" }]
 	const cause = result.failure
 	if (cause._tag === "ExportRejected") {
-		if (cause.status === 413 && chunk.length > 1) {
+		if (cause.status === 413 && chunk.length > 1 && splits.remaining > 0) {
+			splits.remaining = Num.decrement(splits.remaining)
 			const half = Num.round(Num.divideUnsafe(chunk.length, 2), 0)
 			return [
-				...(await deliver(chunk.slice(0, half), post)),
-				...(await deliver(chunk.slice(half), post)),
+				...(await deliver(chunk.slice(0, half), post, splits)),
+				...(await deliver(chunk.slice(half), post, splits)),
 			]
 		}
 		if (isPermanent(cause.status)) return [{ _tag: "Rejected", chunk, status: cause.status }]
