@@ -1,6 +1,7 @@
 import { ok } from "node:assert"
 import { describe, expect, it } from "vitest"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import * as Commands from "@maple/oracle/commands"
 import * as Gen from "@maple/oracle/gen"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
@@ -38,6 +39,7 @@ interface Session {
 }
 
 interface World {
+	readonly root: string
 	readonly dataDir: string
 	readonly port: number
 	readonly sessions: Session[]
@@ -150,51 +152,88 @@ const settled = async (world: World) => {
 	throw new Error(`sessions never settled: ${JSON.stringify(last)}\n${Arr.join(logs, "\n")}`)
 }
 
-class Start {
-	toString = () => "start"
-	check = (model: Readonly<{ running: number }>) => model.running < 3
-	async run(model: { running: number }, world: World) {
-		const child = Bun.spawn(["bun", SESSION, world.dataDir, String(world.port)], {
-			stdin: "ignore",
-			stdout: "pipe",
-			stderr: "pipe",
-		})
-		const log: string[] = []
-		void child.stderr.pipeTo(
-			new WritableStream({ write: (bytes) => void log.push(new TextDecoder().decode(bytes)) }),
-		)
-		const printed = await readSession(child, log)
-		expect(printed.error).toBeUndefined()
-		world.sessions.push({ process: child, endpoint: printed.endpoint!, log })
-		model.running++
-		await settled(world)
-	}
+const startSession = async (world: World) => {
+	const child = Bun.spawn(["bun", SESSION, world.dataDir, String(world.port)], {
+		stdin: "ignore",
+		stdout: "pipe",
+		stderr: "pipe",
+	})
+	const log: string[] = []
+	void child.stderr.pipeTo(
+		new WritableStream({ write: (bytes) => void log.push(new TextDecoder().decode(bytes)) }),
+	)
+	const printed = await readSession(child, log)
+	expect(printed.error).toBeUndefined()
+	world.sessions.push({ process: child, endpoint: printed.endpoint!, log })
 }
 
-class Stop {
-	constructor(readonly pick: number) {}
-	toString = () => `stop(${this.pick})`
-	check = (model: Readonly<{ running: number }>) => model.running > 0
-	async run(model: { running: number }, world: World) {
-		const [session] = world.sessions.splice(this.pick % world.sessions.length, 1)
-		ok(session !== undefined)
-		session.process.kill("SIGTERM")
-		// A session that cannot close within the deadline is a failure, not a hung test.
-		const exited = await Promise.race([session.process.exited, Bun.sleep(30_000).then(() => "timed out")])
-		if (exited === "timed out") session.process.kill("SIGKILL")
-		expect({ exited, log: exited === 0 ? "" : Arr.join(session.log, "") }).toEqual({
-			exited: 0,
-			log: "",
-		})
-		model.running--
-		await settled(world)
-	}
+const stopSession = async (world: World, pick: number) => {
+	const [session] = world.sessions.splice(pick % world.sessions.length, 1)
+	ok(session !== undefined)
+	session.process.kill("SIGTERM")
+	// A session that cannot close within the deadline is a failure, not a hung test.
+	const exited = await Promise.race([session.process.exited, Bun.sleep(30_000).then(() => "timed out")])
+	if (exited === "timed out") session.process.kill("SIGKILL")
+	expect({ exited, log: exited === 0 ? "" : Arr.join(session.log, "") }).toEqual({
+		exited: 0,
+		log: "",
+	})
+}
+
+type Command = { readonly _tag: "Start" } | { readonly _tag: "Stop"; readonly pick: number }
+interface Model {
+	readonly running: number
 }
 
 const command = Gen.oneOf(
-	Gen.Constant(new Start()),
-	Gen.map(Gen.int(0, 5), (pick) => new Stop(pick)),
+	Gen.Constant<Command>({ _tag: "Start" }),
+	Gen.map(Gen.int(0, 5), (pick): Command => ({ _tag: "Stop", pick })),
 )
+
+// After every command the sessions settle (one owner, one live endpoint), and the live count
+// matches the model. The run ends by stopping whoever is left, so the store must end closed.
+const sessions: Commands.Spec<Command, Model, World, void, number, never, never> = {
+	id: "always have exactly one owner, one live endpoint, and a clean store at the end",
+	command,
+	minCommands: 1,
+	maxCommands: 7,
+	model: {
+		initial: () => ({ running: 0 }),
+		precondition: (model, cmd) => (cmd._tag === "Start" ? model.running < 3 : model.running > 0),
+		next: (model, cmd) => ({ running: model.running + (cmd._tag === "Start" ? 1 : -1) }),
+	},
+	real: {
+		setup: Effect.acquireRelease(
+			Effect.sync(() => {
+				const root = mkdtempSync(join(tmpdir(), "maple-local-sessions-"))
+				return { root, dataDir: join(root, "data"), port: freePort(), sessions: Arr.empty<Session>() }
+			}),
+			(world) =>
+				Effect.sync(() => {
+					Arr.forEach(world.sessions, (session) => session.process.kill("SIGKILL"))
+					rmSync(world.root, { recursive: true, force: true })
+				}),
+		),
+		run: (world, cmd) =>
+			Effect.promise(() => (cmd._tag === "Start" ? startSession(world) : stopSession(world, cmd.pick))),
+		observe: (world) =>
+			Effect.promise(async () => {
+				await settled(world)
+				return world.sessions.length
+			}),
+		finish: (world) =>
+			Effect.forEach(
+				[...world.sessions],
+				() =>
+					Effect.promise(async () => {
+						await stopSession(world, 0)
+						await settled(world)
+					}),
+				{ discard: true },
+			),
+	},
+	check: (model, _reply, running) => running === model.running,
+}
 
 describe.skipIf(skipWithoutChdb)("several alchemy dev sessions on one store", () => {
 	it.each(["foreign-exit", "lost-stdout"])(
@@ -323,24 +362,5 @@ describe.skipIf(skipWithoutChdb)("several alchemy dev sessions on one store", ()
 		}
 	}, 60_000)
 
-	it("always have exactly one owner, one live endpoint, and a clean store at the end", async () => {
-		await Gen.assertAsync(
-			Gen.array(command, { minLength: 1, maxLength: 7 }),
-			async (sequence) => {
-				const root = mkdtempSync(join(tmpdir(), "maple-local-sessions-"))
-				const world: World = { dataDir: join(root, "data"), port: freePort(), sessions: [] }
-				try {
-					const model = { running: 0 }
-					for (const step of sequence) if (step.check(model)) await step.run(model, world)
-					// Stop whoever is left, so the run always ends on a closed store.
-					while (world.sessions.length > 0)
-						await new Stop(0).run({ running: world.sessions.length }, world)
-				} finally {
-					for (const session of world.sessions) session.process.kill("SIGKILL")
-					rmSync(root, { recursive: true, force: true })
-				}
-			},
-			{ runs: 6, maxShrinks: 0 },
-		)
-	}, 600_000)
+	Commands.test(it, sessions, { runs: 25, maxShrinks: 20, timeout: 900_000 })
 })

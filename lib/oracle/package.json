@@ -4,6 +4,7 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
+		"./commands": "./src/Commands.ts",
 		"./gen": "./src/Gen.ts",
 		"./simulation": "./src/Simulation.ts"
 	},

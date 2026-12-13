@@ -1466,7 +1466,7 @@
 		"lib/lockfiles/src/parsers/yarn.ts": 5,
 		"lib/lockfiles/src/versions.ts": 3,
 		"lib/oracle/src/Diff.ts": 3,
-		"lib/oracle/src/Explore.ts": 3,
+		"lib/oracle/src/Explore.ts": 2,
 		"lib/oracle/src/Gen.ts": 6,
 		"lib/oracle/src/Oracle.ts": 2,
 		"lib/oracle/src/Work.ts": 5,
