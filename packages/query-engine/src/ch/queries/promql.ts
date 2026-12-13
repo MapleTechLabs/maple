@@ -1279,7 +1279,7 @@ export interface PromqlExemplarsOpts {
 }
 
 /** An exemplar leaves with its datapoint, an export or scrape interval after it was recorded. */
-const EXEMPLAR_EXPORT_LAG_MS = 300_000
+export const EXEMPLAR_EXPORT_LAG_MS = 300_000
 
 /** Every exemplar on the selected datapoints, with the series it belongs to. */
 const exemplarRowsQuery = (opts: PromqlExemplarsOpts) =>

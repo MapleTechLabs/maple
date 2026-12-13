@@ -61,6 +61,7 @@ import {
 	canonicalPromNames,
 	catalogFromRows,
 	catalogQuery,
+	EXEMPLAR_EXPORT_LAG_MS,
 	keysForLabel,
 	labelNamesFrom,
 	matchesValue,
@@ -687,7 +688,9 @@ const make = Effect.gen(function* () {
 				message: `query reads more than ${MAX_SELECTORS} selectors`,
 			})
 		}
-		const catalog = selectors.length === 0 ? [] : yield* readCatalog(tenant, window)
+		// The read scans datapoints exported up to the lag after the range; a metric first seen there resolves too.
+		const scanned = { startMs: window.startMs, endMs: Num.sum(window.endMs, EXEMPLAR_EXPORT_LAG_MS) }
+		const catalog = selectors.length === 0 ? [] : yield* readCatalog(tenant, scanned)
 		const plans = Arr.flatMap(selectors, (selector) =>
 			Arr.map(
 				buildExemplarQueries(selector.matchers, window, catalog, {

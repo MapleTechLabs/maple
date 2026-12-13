@@ -823,6 +823,26 @@ describe("PromqlQueryService warnings", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("exemplars: the catalog covers the datapoints the exemplar read scans", () => {
+		const { statements, layer } = recordingWarehouse([
+			{ metricName: "http.duration", metricType: "histogram", unit: "s", isMonotonic: 0 },
+		])
+		return Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			// A range ending at 12:58: a metric first exported at 13:01 can carry an exemplar from 12:57.
+			yield* service.exemplars(tenant, {
+				query: "http_duration_seconds_bucket",
+				startMs: T0 + 50 * 60_000,
+				endMs: T0 + 58 * 60_000,
+			})
+			const [catalogRead = ""] = Arr.filter(statements, Str.includes("FROM metric_catalog"))
+			expect(catalogRead).toContain("'2026-07-15 13:03:00'")
+			const [exemplarRead = ""] = Arr.filter(statements, Str.includes("ExemplarsTraceId"))
+			// The read itself still keeps only exemplars recorded inside the requested range.
+			expect(exemplarRead).toContain(`at <= (${T0 + 58 * 60_000})`)
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("exemplars: refuses bad PromQL and reads nothing for a query without a selector", () =>
 		Effect.gen(function* () {
 			const service = yield* PromqlQueryService
