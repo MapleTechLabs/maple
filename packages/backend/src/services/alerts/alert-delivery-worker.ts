@@ -15,7 +15,6 @@ import {
 	type AlertDestinationRow,
 	AlertIncidents,
 	type AlertIncidentRow,
-	AlertRules,
 } from "@maple/db/tables"
 import {
 	Array as Arr,
@@ -49,7 +48,6 @@ import { decodeStoredAlertRuleMetadata, selectStoredAlertRules, storedRuleCondit
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import type { ChatAlertPosterApi } from "./ChatAlertPoster"
 import { buildChatDigestBlocks, CHAT_DIGEST_THRESHOLD, type ChatDigestItem } from "./delivery/chat-digest"
-import { relinkedToAlertsList } from "./delivery/deleted-rule-resolve"
 import { incidentAcknowledgedBy } from "./delivery/transports/chat"
 import type { WithinLease } from "./delivery/Transport"
 import type { AlertDestinationDeliveryApi, AlertIncidentNotifications } from "./alert-incident-notifications"
@@ -1211,27 +1209,12 @@ export const makeAlertDeliveryWorker = (options: {
 					),
 				),
 			)
-			// An all-clear whose rule went while it was on its way out still carries links
-			// to what is gone; its retry points at the alerts list, as a kept one does.
-			// A failed lookup keeps the links rather than losing the retry.
-			const ruleStillThere =
-				row.eventType !== "resolve"
-					? null
-					: yield* dbExecute((db) =>
-							db.run(
-								PG.from(AlertRules)
-									.select("id")
-									.where(($) => [$.orgId.eq(row.orgId), $.id.eq(row.ruleId)])
-									.limit(1),
-							),
-						).pipe(Effect.orElseSucceed(() => null))
-			const outlivedRule = ruleStillThere !== null && ruleStillThere.length === 0
+			// Never rewritten, not even the links of an all-clear whose rule went meanwhile: the
+			// retry reuses the idempotency key, so it must resend the bytes already sent.
 			const retryDelayMs = yield* computeRetryDelayMs(row.attemptNumber)
 			return {
 				eventType: decodeAlertEventTypeSync(row.eventType),
-				payload: outlivedRule
-					? Option.getOrElse(relinkedToAlertsList(retryPayload), () => retryPayload)
-					: retryPayload,
+				payload: retryPayload,
 				scheduledAt: Num.sum(failedAt, retryDelayMs),
 			}
 		})
