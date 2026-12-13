@@ -19,7 +19,17 @@ import {
 	type VcsRepoSyncStatus,
 	type VcsSyncJob,
 } from "@maple/domain/http"
-import { Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
+import {
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Number as Num,
+	Option,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import {
 	GITHUB_AUDIT_CATEGORIES,
 	type GithubAuditCategoryChanges,
@@ -59,7 +69,8 @@ import { newOAuthState } from "@maple/backend/services/auth/oauth/oauth-state"
 const GITHUB_PROVIDER = "github" as const
 const AUTHORIZE_PROVIDER = "github-authorize"
 const SELECTION_PROVIDER = "github-selection"
-const DAY_MS = 86_400_000
+// Today and the preceding six UTC days.
+const PR_ACTIVITY_LOOKBACK_MS = Duration.toMillis(Duration.days(6))
 
 interface GithubBranchStatus {
 	readonly name: string
@@ -822,7 +833,12 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				const now = yield* Clock.currentTimeMillis
 				const [repos, opened] = yield* Effect.all([
 					asPersistence(repo.listRepositoriesByInstallation(installation.id, "all")),
-					asPersistence(repo.pullRequestsOpenedByRepository(installation.orgId, now - 6 * DAY_MS)),
+					asPersistence(
+						repo.pullRequestsOpenedByRepository(
+							installation.orgId,
+							Num.subtract(now, PR_ACTIVITY_LOOKBACK_MS),
+						),
+					),
 				])
 				return yield* Effect.forEach(
 					repos,
