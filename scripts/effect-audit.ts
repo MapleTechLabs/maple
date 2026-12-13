@@ -1,9 +1,9 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
-import { Console, Effect, Graph, Option, Schema } from "effect"
+import { Console, Effect, Graph, Number as Num, Option, Schema } from "effect"
 import { CliError, Command, Flag } from "effect/cli"
 import { audit, type Audit, type Site, type Write } from "./lib/effect-audit-scan.ts"
 
-const location = (site: Site) => site.file + ":" + site.line
+const location = (site: Site) => `${site.file}:${site.line}`
 const isRepository = (name: string) => /(?:Repository|Repo|Store)$/.test(name)
 // These indices come from the same immutable graph.
 const nodeAt = (graph: Audit["graph"], index: Graph.NodeIndex) =>
@@ -36,7 +36,7 @@ export function review({ graph, consumers, writes }: Audit) {
 	}
 	for (const [index, service] of graph) {
 		const count = Graph.successors(graph, index).length
-		const largest = service.implementations.toSorted((a, b) => b.lines - a.lines)[0]
+		const largest = service.implementations.toSorted((a, b) => Num.subtract(b.lines, a.lines))[0]
 		if (largest && (count >= 10 || largest.lines >= 1000)) {
 			report(
 				"split",
@@ -73,7 +73,7 @@ export function review({ graph, consumers, writes }: Audit) {
 	for (const write of writes) {
 		const other = repositoryWrites.get(write.table)
 		if (!write.owner || !other?.owner || other.owner === write.owner) continue
-		const key = write.owner + "#" + write.table
+		const key = `${write.owner}#${write.table}`
 		if (seen.has(key)) continue
 		seen.add(key)
 		const caller = byId.get(write.owner)?.name
@@ -115,7 +115,7 @@ export const tree = Effect.fn("EffectAudit.tree")(function* (graph: Audit["graph
 	}
 	const expanded = new Set<Graph.NodeIndex>()
 	const service = nodeAt(graph, root)
-	const lines = [service.name + " at " + location(service)]
+	const lines = [`${service.name} at ${location(service)}`]
 	function renderChildren(parent: Graph.NodeIndex, indent: string) {
 		expanded.add(parent)
 		for (const child of Graph.successors(graph, parent)) {
@@ -171,7 +171,7 @@ const command = Command.make(
 			if (flags.json)
 				return yield* encodeReport(jsonReport(result, findings)).pipe(Effect.flatMap(Console.log))
 			let edges = 0
-			for (const [index] of graph) edges += Graph.successors(graph, index).length
+			for (const [index] of graph) edges = Num.sum(edges, Graph.successors(graph, index).length)
 			yield* Console.log(
 				[
 					`${files} source files, ${Graph.nodeCount(graph)} Effect keys, ${edges} service dependencies. ${findings.length} review candidates.\n`,

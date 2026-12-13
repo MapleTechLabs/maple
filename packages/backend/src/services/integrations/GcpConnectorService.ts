@@ -27,7 +27,7 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/primitives"
-import { Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
+import { Clock, Context, Effect, Layer, Number as Num, Option, Array as Arr, String as Str } from "effect"
 import { ingestKeyLookupHmacKey } from "@maple/backend/platform/Crypto"
 import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { gcpConnectorSecretSlot } from "@maple/backend/platform/secret-slots"
@@ -506,7 +506,7 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 							const changes = {
 								...flags,
 								...(disablingSecurity
-									? { securityGeneration: current.securityGeneration + 1 }
+									? { securityGeneration: Num.increment(current.securityGeneration) }
 									: undefined),
 								...(flags.logsEnabled && !current.logsEnabled
 									? {

@@ -1,5 +1,5 @@
 import { relative } from "node:path"
-import { Effect, Graph, Option, Schema } from "effect"
+import { Effect, Graph, Number as Num, Option, Schema } from "effect"
 import * as ts from "tsrs/ast"
 import { API, SymbolFlags, type Project } from "tsrs/sync"
 
@@ -30,7 +30,7 @@ function site(node: ts.Node): Site {
 	const source = node.getSourceFile()
 	return {
 		file: relative(process.cwd(), source.fileName),
-		line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+		line: Num.increment(source.getLineAndCharacterOfPosition(node.getStart()).line),
 	}
 }
 
@@ -99,7 +99,8 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		providers.add(service)
 		owners.set(body, providers)
 		const start = site(body)
-		const lines = body.getSourceFile().getLineAndCharacterOfPosition(body.end).line + 2 - start.line
+		const end = Num.increment(body.getSourceFile().getLineAndCharacterOfPosition(body.end).line)
+		const lines = Num.increment(Num.subtract(end, start.line))
 		serviceAt(service).implementations.push({ ...start, lines })
 	}
 
@@ -122,7 +123,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		const start = site(node)
 		const service = Graph.addNode(graph, {
 			...start,
-			id: start.file + "#" + name,
+			id: `${start.file}#${name}`,
 			name,
 			key: key.text,
 			implementations: [],
