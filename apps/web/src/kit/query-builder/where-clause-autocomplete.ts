@@ -459,10 +459,17 @@ function findFirstOperator(segment: string): OperatorMatch | null {
 					}
 				}
 			}
-			if (index > 0 && Str.toLowerCase(Str.slice(lookahead, lookahead + 3)(segment)) === "has") {
-				const after = segment[lookahead + 3]
+			if (
+				index > 0 &&
+				Str.toLowerCase(Str.slice(lookahead, Num.sum(lookahead, 3))(segment)) === "has"
+			) {
+				const after = segment[Num.sum(lookahead, 3)]
 				if (isSpace(after) || after === undefined) {
-					return { position: index, length: lookahead + 3 - index, operator: "!has" }
+					return {
+						position: index,
+						length: Num.subtract(Num.sum(lookahead, 3), index),
+						operator: "!has",
+					}
 				}
 			}
 			// Lone "!" with no recognized follower — skip and continue scanning
@@ -503,9 +510,9 @@ function findFirstOperator(segment: string): OperatorMatch | null {
 		}
 
 		// Never at the start of a clause: there `has` is the first letters of the `has_error` key.
-		if (index > 0 && Str.toLowerCase(Str.slice(index, index + 3)(segment)) === "has") {
-			const after = segment[index + 3]
-			if (isSpace(segment[index - 1]) && (isSpace(after) || after === undefined)) {
+		if (index > 0 && Str.toLowerCase(Str.slice(index, Num.sum(index, 3))(segment)) === "has") {
+			const after = segment[Num.sum(index, 3)]
+			if (isSpace(segment[Num.decrement(index)]) && (isSpace(after) || after === undefined)) {
 				return { position: index, length: 3, operator: "has" }
 			}
 		}
