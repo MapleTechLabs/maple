@@ -1297,9 +1297,17 @@ describeWithChdb("PromQL selector source", () => {
 			expect(Arr.map(found, (s) => s.labels.le)).toEqual([zone])
 		}
 		// A histogram's exemplars belong to the datapoint: a bucket bound still selects none away.
+		insertWithExemplars(db, {
+			table: "metrics_histogram",
+			metric: "le.duration",
+			unit: "s",
+			attributes: { route: "/le" },
+			atMs: MINUTE_MS,
+			exemplars: [[40 * SECOND_MS, 3, TRACE.c, hexId("c", 16)]],
+		})
 		const bounded = exemplarsOf(
 			[
-				{ name: "__name__", op: "=", value: "rpc_duration_seconds_bucket" },
+				{ name: "__name__", op: "=", value: "le_duration_seconds_bucket" },
 				{ name: "le", op: "=", value: "0.5" },
 			],
 			300,

@@ -705,11 +705,14 @@ export const mergeExemplarSeries = (
 	const slotMs = exemplarSlotMs(window, perSeries)
 	const slotOf = (e: PromqlExemplar) =>
 		String(Math.floor(Num.divideUnsafe(Num.subtract(e.timestampMs, window.startMs), slotMs)))
-	// seriesLabels sorts its names, and neither names nor values hold NUL in practice.
+	// seriesLabels sorts its names. Each part carries its length, so no value can pass for a label.
 	const groups = Arr.groupBy(series, (s) =>
 		Arr.join(
-			Arr.map(Rec.toEntries(s.labels), ([name, value]) => `${name}\u0000${value}`),
-			"\u0000",
+			Arr.map(
+				Rec.toEntries(s.labels),
+				([name, value]) => `${name.length}:${name}${value.length}:${value}`,
+			),
+			"",
 		),
 	)
 	return Arr.map(Rec.values(groups), (same) => {

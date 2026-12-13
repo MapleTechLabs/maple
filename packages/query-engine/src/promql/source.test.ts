@@ -158,4 +158,10 @@ describe("mergeExemplarSeries", () => {
 			b,
 		])
 	})
+
+	it("keeps label sets apart when a value holds what could pass for another label", () => {
+		const one = { source: "one", labels: { a: "x\u0000b\u0000y" }, exemplars: [exemplar(1_010, 5, "t1")] }
+		const two = { source: "two", labels: { a: "x", b: "y" }, exemplars: [exemplar(1_020, 9, "t2")] }
+		expect(mergeExemplarSeries([one, two], window, 10)).toEqual([one, two])
+	})
 })
