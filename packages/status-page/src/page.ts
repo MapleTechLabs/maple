@@ -577,7 +577,7 @@ export const renderPage = (
 		options,
 		title,
 		description: snapshot.page.description ?? summary,
-		styles: pageStyles + fillStyles(data.fills),
+		styles: `${pageStyles}${fillStyles(data.fills)}`,
 		body,
 		bodyAttrs: ` data-generated-at="${snapshot.generatedAt}" data-updated-at="${freshness.updatedAt}" data-stale-after="${STATUS_PAGE_STALE_AFTER_MS}" data-freshness="${freshness._tag}"`,
 		// Share tags would show a non-public page's status in link previews.

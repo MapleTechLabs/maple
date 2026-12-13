@@ -4387,7 +4387,7 @@
 		"packages/status-page/src/badge.ts": 1,
 		"packages/status-page/src/format.ts": 9,
 		"packages/status-page/src/history.ts": 11,
-		"packages/status-page/src/og-card.ts": 5,
+		"packages/status-page/src/og-card.ts": 4,
 		"packages/status-page/src/select.ts": 1,
 		"packages/status-page/src/styles.ts": 2,
 		"packages/status-page/src/uptime.ts": 1,

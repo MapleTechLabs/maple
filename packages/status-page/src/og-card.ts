@@ -19,7 +19,7 @@ import {
 	uptimePercent,
 } from "@maple/domain/status-page"
 import type { StatusPageComponentStatus } from "@maple/primitives"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Number as N, Schema } from "effect"
 import { safeImageUrl } from "./escape"
 import { MAPLE_MARK_PATH, STATUS_GLYPH } from "./icons"
 import { COMPONENT_STATUS_LABEL, formatPercent, HERO_SENTENCE } from "./format"
@@ -209,19 +209,18 @@ const DAY_COLOR = {
 const STRIP_HEIGHT = 44
 
 /** The strip's floor in pixels, as the page's stylesheet sets it: a sliver for degraded, a third for an outage. */
-const STRIP_FLOOR = { degraded: 3, down: Math.ceil(STRIP_HEIGHT / 3) } as const
+const STRIP_FLOOR = { degraded: 3, down: 15 } as const
 
 /** One day of the strip: solid, or for a degraded or outage day a faded bar with the share that went wrong at its foot. */
 const dayBar = (card: StatusOgCard, state: StatusPageDayState, fill: number): Node => {
-	const radius = Math.min(card.radiusPx, 3)
+	const radius = N.min(card.radiusPx, 3)
 	if (state !== "degraded" && state !== "down") {
 		return container({
 			style: { flexGrow: 1, borderRadius: radius, backgroundColor: card.tokens[DAY_COLOR[state]] },
 		})
 	}
-	const height = Math.min(
-		STRIP_HEIGHT,
-		Math.max(STRIP_FLOOR[state], Math.round((STRIP_HEIGHT * fill) / 100)),
+	const height = N.clamp({ minimum: STRIP_FLOOR[state], maximum: STRIP_HEIGHT })(
+		N.round(N.multiply(STRIP_HEIGHT, N.multiply(fill, 0.01)), 0),
 	)
 	return container({
 		style: {

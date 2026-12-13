@@ -1,4 +1,13 @@
-import { Effect, Option, Schema, SchemaTransformation, Struct, Array as Arr, String as Str } from "effect"
+import {
+	Effect,
+	Option,
+	Schema,
+	SchemaTransformation,
+	Struct,
+	Array as Arr,
+	Number as N,
+	String as Str,
+} from "effect"
 import {
 	StatusPageComponentId,
 	StatusPageComponentStatus,
@@ -1171,7 +1180,7 @@ export const classifyDay = (
 }
 
 /** Checks that went wrong on a day: failed, or taken while down (a passing check can be one while it recovers). */
-export const badChecks = (day: StatusPageDayBar): number => Math.max(day.failures, day.downChecks)
+export const badChecks = (day: StatusPageDayBar): number => N.max(day.failures, day.downChecks)
 
 /** Share of checks that neither failed nor were taken while down, as a percentage; null when nothing was checked. */
 export const uptimePercent = (days: ReadonlyArray<StatusPageDayBar>): number | null => {

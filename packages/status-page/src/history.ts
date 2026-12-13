@@ -13,7 +13,7 @@ import {
 	utcDay,
 } from "@maple/domain/status-page"
 import { INCIDENT_STATUS_LABEL, MONTHS } from "./format"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Option, Array as Arr, Number as N, String as Str } from "effect"
 
 // Paging and calendar rules for the page. The inline script mirrors `windowBounds`,
 // `monthCells` and the labels; `script.test.ts` holds the two to the same answers.
@@ -271,15 +271,20 @@ export const barState = (bar: StatusPageDayBar, mark: BarMark | undefined): Stat
  * part of the UTC day the marked incident covered (to `nowMs` while it is ongoing).
  */
 export const dayTroubleShare = (bar: StatusPageDayBar, mark: BarMark | undefined, nowMs: number): number => {
-	const checks = bar.checks === 0 ? 0 : badChecks(bar) / bar.checks
+	const checks = shareOf(badChecks(bar), bar.checks)
 	if (mark === undefined || mark.status === "operational" || mark.status === "maintenance") {
-		return Math.min(1, checks)
+		return toShare(checks)
 	}
 	const start = dayMs(bar.day)
-	const from = Math.max(mark.entry.startedAt, start)
-	const to = Math.min(mark.entry.resolvedAt ?? nowMs, nowMs, start + DAY_MS)
-	return Math.min(1, Math.max(checks, (to - from) / DAY_MS))
+	const from = N.max(mark.entry.startedAt, start)
+	const to = N.min(N.min(mark.entry.resolvedAt ?? nowMs, nowMs), N.sum(start, DAY_MS))
+	return toShare(N.max(checks, shareOf(N.subtract(to, from), DAY_MS)))
 }
+
+/** `part` of `whole`, 0 when the whole is empty. */
+const shareOf = (part: number, whole: number): number => Option.getOrElse(N.divide(part, whole), () => 0)
+
+const toShare = N.clamp({ minimum: 0, maximum: 1 })
 
 /**
  * The class carrying a strip's height. The page's CSP allows no style attributes, so each height
@@ -288,4 +293,4 @@ export const dayTroubleShare = (bar: StatusPageDayBar, mark: BarMark | undefined
 export const fillClass = (percent: number): string => `f${Str.replace(".", "_")(String(percent))}`
 
 /** A degraded day's trouble share as a CSS percentage, one decimal. */
-export const troublePercent = (share: number): number => Math.round(share * 1000) / 10
+export const troublePercent = (share: number): number => N.round(N.multiply(share, 100), 1)
