@@ -63,7 +63,7 @@ interface History {
 	readonly atHours: ReadonlyArray<number>
 }
 
-const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.all({
+const anyHistory: Arbitrary.Arbitrary<History> = Arbitrary.all({
 	kind: Gen.pick(["daily", "weekly"]),
 	handoffHour: Gen.int(0, 23),
 	startHours: Gen.int(-336, 0),
@@ -78,6 +78,49 @@ const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.all({
 	filler: Gen.pick([false, true]),
 	atHours: Arbitrary.array(Gen.int(0, 1440), { minLength: 1, maxLength: 3 }),
 })
+
+/** A plan for one targeted zone: offsets in hours from the first instant. */
+interface Zone {
+	readonly kind: "cut" | "bound" | "none"
+	readonly before: number
+	readonly length: number
+	readonly after: number
+	readonly lead: number
+}
+
+// Two of five histories plant an edge the runs (12, each on a fresh database) would rarely hit:
+// a long override cut more than 15 days past the instant, or one starting just after it.
+const zoneArbitrary: Arbitrary.Arbitrary<Zone> = Arbitrary.all({
+	kind: Gen.pick(["cut", "cut", "bound", "bound", "none"] as const),
+	before: Gen.int(0, 300),
+	length: Gen.int(1000, 1400),
+	after: Gen.int(370, 560),
+	lead: Gen.int(1, 3),
+})
+
+const planted = (h: History, zone: Zone): History => {
+	const at = h.atHours[0] ?? 0
+	if (zone.kind === "cut")
+		return {
+			...h,
+			overrides: [
+				...Arr.take(h.overrides, 2),
+				{ user: "user_ben", startHalfHours: 2 * (at - zone.before), lengthHours: zone.length },
+				{ user: "user_chen", startHalfHours: 2 * (at + zone.after), lengthHours: 48 },
+			],
+		}
+	if (zone.kind === "bound")
+		return {
+			...h,
+			overrides: [{ user: "user_ana", startHalfHours: 2 * (at + zone.lead), lengthHours: 6 }],
+		}
+	return h
+}
+
+const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.map(
+	Arbitrary.all({ history: anyHistory, zone: zoneArbitrary }),
+	({ history, zone }) => planted(history, zone),
+)
 
 // ---- plan ----
 
@@ -293,11 +336,6 @@ Oracle.testLayer(
 				"long override cut weeks past the instant",
 				"layer shift bounded by an override",
 				"gap-free",
-			],
-			// Twelve generated histories miss these on most random seeds; the constructed edges reach them.
-			constructedOnly: [
-				"long override cut weeks past the instant",
-				"layer shift bounded by an override",
 			],
 			constructed: [
 				{
