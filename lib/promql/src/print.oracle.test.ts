@@ -355,8 +355,12 @@ const branches = (depth: number): Branches => {
 			leaves.scalar,
 			binary([...ARITHMETIC, ...COMPARISON], "scalar", "scalar"),
 			unary("scalar"),
-			// A sign straight on a literal (the folding case) is otherwise rare at depth.
-			Gen.all({ k: Gen.Constant<"unary">("unary"), op: Gen.pick(["-", "+"]), expr: leaves.scalar }),
+			// `-(1)`: the parentheses keep the sign out of the literal, so the bare tree carries a sign on a number.
+			Gen.all({
+				k: Gen.Constant<"unary">("unary"),
+				op: Gen.pick(["-", "+"]),
+				expr: parenOf(leaves.scalar),
+			}),
 			parenOf(of("scalar")),
 			...anyCall("scalar"),
 		),
