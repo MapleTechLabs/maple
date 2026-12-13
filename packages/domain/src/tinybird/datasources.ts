@@ -1326,11 +1326,15 @@ export type TraceFacetsHourlyRow = InferRow<typeof traceFacetsHourly>
  * 5-minute bucket), the sort-key prefix a trace-id read seeks with
  * `(ServiceName, TRACE_BUCKET_EXPR, TraceId) IN (...)`. Replaced the full
  * TraceId-sorted copy of `traces` (`trace_detail_spans`) at ~9% of its size.
+ *
+ * Each row also counts its spans and says whether one of them is the trace's root, so a
+ * trace's span count and "no stored root" are sums over its rows. A row written before
+ * those columns existed reads `SpanCount = 0`: unknown, never "no spans".
  */
 export const traceIndex = defineDatasource("trace_index", {
 	tenantColumn: "OrgId",
 	description:
-		"Where each trace's spans live in traces: one row per (trace, service, 5-minute bucket) with the bucket's first and last span start. Populated by materialized view.",
+		"Where each trace's spans live in traces: one row per (trace, service, 5-minute bucket) with the bucket's first and last span start, its span count and whether it holds the trace's root span. Populated by materialized view.",
 	jsonPaths: false,
 	schema: {
 		OrgId: t.string().lowCardinality().brand(OrgId),
@@ -1340,6 +1344,9 @@ export const traceIndex = defineDatasource("trace_index", {
 		MinTimestamp: t.simpleAggregateFunction("min", utcDateTime64(9)),
 		MaxTimestamp: t.simpleAggregateFunction("max", utcDateTime64(9)),
 		RetentionDays: spanRetentionDaysColumn(),
+		// Appended after RetentionDays so the managed warehouse adds them in place.
+		SpanCount: t.simpleAggregateFunction("sum", t.uint64()),
+		HasRoot: t.simpleAggregateFunction("max", t.uint8()),
 	},
 	...RETENTION_COLUMN_FORWARD,
 	engine: engine.aggregatingMergeTree({
@@ -1354,6 +1361,40 @@ export const traceIndex = defineDatasource("trace_index", {
 })
 
 export type TraceIndexRow = InferRow<typeof traceIndex>
+
+/** The most links one span adds to `span_links`: the OpenTelemetry SDKs' default link limit. */
+export const SPAN_LINKS_MAX_PER_SPAN = 128
+
+/**
+ * Which spans link to a trace: one row per span link, keyed by the trace the link points at.
+ * `traces` keeps a span's links on the span, so "what links to this trace" would scan every
+ * span's link arrays; this locator answers it with a key seek (`spanLinkedFromQuery`).
+ * About one span in a thousand carries a link, so the table stays a sliver of `traces`.
+ */
+export const spanLinks = defineDatasource("span_links", {
+	tenantColumn: "OrgId",
+	description:
+		"One row per span link, keyed by the linked trace and span: the linking span's trace, id, service, name, kind and start. Answers which spans link to a trace. Populated by materialized view.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		LinkedTraceId: t.string(),
+		LinkedSpanId: t.string(),
+		Timestamp: utcDateTime64(9),
+		TraceId: t.string(),
+		SpanId: t.string(),
+		ServiceName: t.string().lowCardinality(),
+		SpanName: t.string().lowCardinality(),
+		SpanKind: t.string().lowCardinality(),
+		RetentionDays: spanRetentionDaysColumn(),
+	},
+	engine: engine.mergeTree({
+		...rowRetentionStorage("Timestamp"),
+		sortingKey: ["OrgId", "LinkedTraceId", "LinkedSpanId", "Timestamp"],
+	}),
+})
+
+export type SpanLinksRow = InferRow<typeof spanLinks>
 
 /**
  * Filtered projection of GenAI agent spans — every span the ingest gateway

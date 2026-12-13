@@ -87,6 +87,9 @@ export const isMissingUserActivityDaily = isMissingWarehouseTable(Datasources.us
 /** `user_active_days` (migration 0079) is missing; the Users page's analytics have nothing to count. */
 export const isMissingUserActiveDays = isMissingWarehouseTable(Datasources.userActiveDays)
 
+/** `span_links` (migration 0080) is missing; nothing can say which spans link to a trace. */
+export const isMissingSpanLinks = isMissingWarehouseTable(Datasources.spanLinks)
+
 /** `ai_evaluations` (migration 0072) is missing; evaluation reads degrade to no scores. */
 export const isMissingAiEvaluations = isMissingWarehouseTable(Datasources.aiEvaluations)
 

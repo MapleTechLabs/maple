@@ -144,6 +144,8 @@ describe("materialized projection order", () => {
 			["service_operations_hourly", "service_operations_hourly_mv"],
 			["service_endpoint_details_hourly", "service_endpoint_details_hourly_mv"],
 			["trace_list_mv", "trace_list_mv_mv"],
+			["trace_index", "trace_index_mv"],
+			["span_links", "span_links_mv"],
 			["trace_facets_hourly", "trace_facets_hourly_mv"],
 			["logs_aggregates_hourly", "logs_aggregates_hourly_mv"],
 			["error_events_by_time", "error_events_by_time_mv"],

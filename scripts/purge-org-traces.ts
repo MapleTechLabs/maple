@@ -84,6 +84,7 @@ const TARGETS: ReadonlyArray<Target> = [
 	raw("scanner_requests"),
 	raw("ci_runs"),
 	raw("ci_jobs"),
+	raw("span_links"),
 	raw("service_map_spans"),
 	raw("service_map_children"),
 	raw("service_overview_spans"),

@@ -71,6 +71,8 @@ const RETENTION_DAYS = {
 	session_events: 30,
 	session_replay_events: 30,
 	session_replays: 30,
+	// A span's links expire with the span that carries them.
+	span_links: 30,
 	span_metrics_calls_hourly: 90,
 	trace_index: 30,
 	// Capped at its source trace_list_mv's default and expiring each row with its span's
@@ -105,6 +107,7 @@ const SPAN_PROJECTIONS = [
 	"service_map_children",
 	"service_map_spans",
 	"service_overview_spans",
+	"span_links",
 	"trace_index",
 	"trace_list_mv",
 ] as const
