@@ -157,7 +157,9 @@ describe("Tinybird retention matrix", () => {
 		)
 		expect(fedByTraces).toHaveLength(SPAN_PROJECTIONS.length)
 		for (const pipe of fedByTraces) {
-			expect(pipe.content, pipe.name).toMatch(/\bRetentionDays\n\s+FROM traces\b/)
+			// The span's own period, copied as it is. trace_index_mv selects its two measures after it.
+			expect(pipe.content, pipe.name).toMatch(/\n\s+RetentionDays,?\n/)
+			expect(pipe.content, pipe.name).toMatch(/\n\s+FROM traces\b/)
 		}
 	})
 

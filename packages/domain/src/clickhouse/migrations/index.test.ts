@@ -19,6 +19,7 @@ import { migration_0038_external_edges_legacy_db_system } from "./0038_external_
 import { migration_0045_ttl_only_drop_parts } from "./0045_ttl_only_drop_parts"
 import { migration_0068_service_usage_profiles } from "./0068_service_usage_profiles"
 import { migration_0077_retention_storage } from "./0077_retention_storage"
+import { migration_0080_trace_index_span_count_and_links } from "./0080_trace_index_span_count_and_links"
 import { latestSnapshotStatements } from "../../generated/clickhouse-schema"
 import { migrationFailureIsSkippable, migrations } from "./index"
 
@@ -404,7 +405,8 @@ describe("migration 0077: span projections and product events carry their retent
 			)
 			expect(between, name).toContain(`SYSTEM START MERGES ${table}`)
 		}
-		for (const create of creates) {
+		// Migration 0080 rebuilt trace_index_mv with two more columns, so the schema ships that one.
+		for (const create of Arr.filter(creates, (stmt) => viewName(stmt) !== "trace_index_mv")) {
 			expect(latestSnapshotStatements, viewName(create)).toContain(create)
 		}
 	})
@@ -468,6 +470,40 @@ describe("migration 0077: span projections and product events carry their retent
 		expect(Option.getOrThrow(createTraceIndex)).toContain(
 			"ORDER BY (OrgId, TraceId, ServiceName, Bucket, RetentionDays)",
 		)
+	})
+})
+
+describe("migration 0080: trace_index counts spans and marks a root, span_links locates links", () => {
+	const statements = migration_0080_trace_index_span_count_and_links.statements
+	const snapshot = (needle: string) =>
+		Option.getOrUndefined(Arr.findFirst(latestSnapshotStatements, (stmt) => Str.includes(needle)(stmt)))
+
+	it("adds the columns before rebuilding the view that fills them, as the schema ships it", () => {
+		expect(statements.slice(0, 4)).toEqual([
+			"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS SpanCount SimpleAggregateFunction(sum, UInt64)",
+			"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS HasRoot SimpleAggregateFunction(max, UInt8)",
+			"DROP VIEW IF EXISTS trace_index_mv",
+			snapshot("trace_index_mv TO trace_index AS"),
+		])
+		expect(statements[3]).toContain("count() AS SpanCount")
+		expect(statements[3]).toContain("max(ParentSpanId = '') AS HasRoot")
+		// The locator every trace-id read seeks through is never emptied to refill it.
+		expect(Arr.some(statements, (stmt) => /TRUNCATE|INSERT INTO/.test(stmt))).toBe(false)
+	})
+
+	it("creates span_links with its whole-part TTL setting, then its view, outside the ingest gate", () => {
+		expect(statements.slice(4)).toEqual([
+			"DROP VIEW IF EXISTS span_links_mv",
+			snapshot("CREATE TABLE IF NOT EXISTS span_links "),
+			"ALTER TABLE span_links MODIFY SETTING ttl_only_drop_parts = 1",
+			snapshot("span_links_mv TO span_links AS"),
+		])
+		expect(statements[5]).toContain("ORDER BY (OrgId, LinkedTraceId, LinkedSpanId, Timestamp)")
+		// Bounded fan-out, and uneven link arrays cannot fail the insert into traces.
+		expect(statements[7]).toContain(
+			"arraySlice(arrayZip(LinksTraceId, arrayResize(LinksSpanId, length(LinksTraceId))), 1, 128)",
+		)
+		expect(migration_0080_trace_index_span_count_and_links.requiredForIngest).toBe(false)
 	})
 })
 

@@ -5,7 +5,7 @@
  * `trace_index` gains `SpanCount` and `HasRoot`, two measures on the existing grain, so this is
  * additive ALTERs plus the view rebuilt from columns it already reads. NOTHING IS BACKFILLED: a
  * row written before this migration reads `SpanCount = 0`, which readers take as unknown, never
- * as "no spans" or "no root" (`traceIndexPage` skips such traces). Refilling the locator would
+ * as "no spans" or "no root" (the index-paged `traceListQuery` skips such traces). Refilling the locator would
  * mean truncating the table every trace-id read seeks through.
  *
  * `span_links` starts empty and fills from the migration on: links recorded before it are not in
