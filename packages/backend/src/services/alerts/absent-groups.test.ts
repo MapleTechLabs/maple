@@ -2,6 +2,7 @@ import { UNGROUPED_GROUP_KEY } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, HashSet, String as Str } from "effect"
 import {
+	ABSENT_CHECK_FRESH_MS,
 	ABSENT_GROUP_MEMORY_MS,
 	MAX_ABSENT_GROUPS_PER_CHECK,
 	planAbsentGroups,
@@ -91,6 +92,22 @@ describe("planAbsentGroups", () => {
 			forget: [],
 			deferred: [],
 			expired: ["payments"],
+		})
+	})
+
+	it("leaves a silent group the rule stopped checking to the telemetry check", () => {
+		// The rule's checks failed for a day, or the group sat past the cap: nothing proves silence.
+		const silentFor = { lastReportedAt: NOW_MS - ABSENT_GROUP_MEMORY_MS - 1, firing: true }
+		const watched = group("watched", { ...silentFor, lastEvaluatedAt: NOW_MS - ABSENT_CHECK_FRESH_MS })
+		const unwatched = group("unwatched", {
+			...silentFor,
+			lastEvaluatedAt: NOW_MS - ABSENT_CHECK_FRESH_MS - 1,
+		})
+		assert.deepStrictEqual(plan([watched, unwatched]), {
+			check: [],
+			forget: [],
+			deferred: [],
+			expired: ["watched"],
 		})
 	})
 

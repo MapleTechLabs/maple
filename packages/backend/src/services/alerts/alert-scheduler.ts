@@ -17,6 +17,7 @@ import type { AlertChecksRow } from "@maple/domain/tinybird"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidents, AlertRuleClaims, AlertRules, AlertRuleStates } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
+import { SILENT_GROUP_RESOLVE_DETAIL } from "./delivery/resolution-notes"
 import {
 	Number as Num,
 	Array as Arr,
@@ -902,6 +903,7 @@ export const makeAlertScheduler = (options: {
 									nowMs: timestamp,
 								},
 								quiet.signalSince,
+								expired ? SILENT_GROUP_RESOLVE_DETAIL : null,
 							)
 						if (!expired) {
 							return signalEpisodeQuietEnded(

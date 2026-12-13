@@ -8,6 +8,12 @@ import { Array as Arr, HashSet, Number as Num, Order } from "effect"
  */
 export const ABSENT_GROUP_MEMORY_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 
+/**
+ * A firing group expires on the memory alone only if a check wrote its state this recently.
+ * After a longer gap (failing checks, a group past the cap) nothing proves it stayed silent.
+ */
+export const ABSENT_CHECK_FRESH_MS = Num.multiply(2, 3_600_000)
+
 /** Most absent groups one rule checks per tick, so a wide outage cannot open an incident per series. */
 export const MAX_ABSENT_GROUPS_PER_CHECK = 50
 
@@ -67,6 +73,9 @@ export const planAbsentGroups = (input: {
 		return since === null || Num.subtract(input.nowMs, since) > ABSENT_GROUP_MEMORY_MS
 	}
 	const isDropped = (group: RememberedGroup) => group.retired || outOfMemory(group)
+	const watched = (group: RememberedGroup) =>
+		group.lastEvaluatedAt !== null &&
+		Num.subtract(input.nowMs, group.lastEvaluatedAt) <= ABSENT_CHECK_FRESH_MS
 	const expected = Arr.sort(
 		Arr.filter(absent, (group) => !isDropped(group)),
 		checkOrder,
@@ -81,11 +90,13 @@ export const planAbsentGroups = (input: {
 			(group) => group.groupKey,
 		),
 		deferred: Arr.map(deferred, (group) => group.groupKey),
-		// Only with a recorded last report: a last check alone cannot say the group was silent.
+		// Only with a recorded last report and a recent check: otherwise the orphaned-incident
+		// pass asks the telemetry, as it does for any group that left the results.
 		expired: Arr.map(
 			Arr.filter(
 				absent,
-				(group) => group.firing && group.lastReportedAt !== null && outOfMemory(group),
+				(group) =>
+					group.firing && group.lastReportedAt !== null && outOfMemory(group) && watched(group),
 			),
 			(group) => group.groupKey,
 		),

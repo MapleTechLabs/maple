@@ -15,6 +15,7 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { MAX_ABSENT_GROUPS_PER_CHECK } from "./absent-groups"
+import { AlertFlowRunner } from "./AlertFlowRunner"
 import { AlertFlowsService } from "./AlertFlowsService"
 import type { AlertIncidentActor } from "./AlertIncidentAckService"
 import {
@@ -48,6 +49,9 @@ const tick = (alerts: AlertServices) =>
 
 const ticks = (alerts: AlertServices, count: number) =>
 	Effect.forEach(Arr.range(1, count), () => tick(alerts), { discard: true })
+
+/** Silent checks after which the state heartbeat has just written the group's row. */
+const SILENT_TICKS = 5
 
 /** Checks an hour apart: a day of silence in a few ticks. */
 const hourlyTicks = (alerts: AlertServices, hours: number) =>
@@ -566,6 +570,33 @@ describe("a grouped rule that alerts on no data", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 
+	it.effect("records a report that lands between two state heartbeats of a firing group", () => {
+		const testDb = createTestDb(trackedDbs)
+		const breaching = [healthy("checkout"), failing("payments")]
+		const state = { tracesAggregateRows: breaching }
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_absent_group_stamp_edge")
+			const rule = yield* createGroupedRule(alerts, orgId, true)
+
+			// Firing on its value, then silent: an empty window breaches too, so its state reads the same.
+			yield* alerts.runSchedulerTick()
+			yield* tick(alerts)
+			state.tracesAggregateRows = [healthy("checkout")]
+			yield* ticks(alerts, SILENT_TICKS)
+			const silent = yield* stateTimes(testDb, rule.id, "payments")
+			// The heartbeat just wrote the row, so the next check is one the gate would skip.
+			assert.strictEqual(silent.evaluated, DEFAULT_CLOCK_EPOCH_MS + (1 + SILENT_TICKS) * 60_000)
+			assert.isBelow(silent.reported ?? 0, silent.evaluated ?? 0)
+
+			state.tracesAggregateRows = breaching
+			yield* tick(alerts)
+			const back = yield* stateTimes(testDb, rule.id, "payments")
+			assert.strictEqual(back.reported, DEFAULT_CLOCK_EPOCH_MS + (2 + SILENT_TICKS) * 60_000)
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
 	it.effect("closes the incident of a group that sent no data for 24 hours, and forgets the group", () => {
 		const testDb = createTestDb(trackedDbs)
 		const both = [healthy("checkout"), healthy("payments")]
@@ -654,6 +685,7 @@ describe("a grouped rule that alerts on no data", () => {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
 			const alerts = yield* alertServices
 			const flows = yield* AlertFlowsService
+			const runner = yield* AlertFlowRunner
 			const orgId = asOrgId("org_absent_group_flow")
 			const rule = yield* createGroupedRule(alerts, orgId, true)
 			yield* flows.create(
@@ -682,6 +714,8 @@ describe("a grouped rule that alerts on no data", () => {
 			state.tracesAggregateRows = [healthy("checkout")]
 			yield* ticks(alerts, 2)
 			assert.deepStrictEqual(yield* episodes, ["payments"])
+			// The flow run tells its destination, which opens the run's incident.
+			yield* runner.runTick
 
 			yield* hourlyTicks(alerts, 23)
 			assert.deepStrictEqual(yield* episodes, ["payments"])
@@ -691,6 +725,19 @@ describe("a grouped rule that alerts on no data", () => {
 			assert.deepStrictEqual(yield* episodes, [])
 			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout"])
 			assert.deepStrictEqual(yield* telemetryChecks(testDb), { held: 0, probed: 0 })
+
+			// The flow's all-clear says why: nothing came back within a threshold.
+			yield* runner.runTick
+			const allClears = yield* Effect.promise(() =>
+				queryFirstRow<{ payloads: string }>(
+					testDb,
+					`select coalesce(string_agg(payload_json::text, ' '), '') as "payloads"
+					   from alert_delivery_events where event_type = 'resolve'`,
+					[],
+				),
+			)
+			assert.include(allClears?.payloads ?? "", "this group sent no data for 24 hours")
+			assert.notInclude(allClears?.payloads ?? "", "back within its threshold")
 
 			// Back on the very next check with one breach: a new group, which needs two.
 			state.tracesAggregateRows = [healthy("checkout"), failing("payments")]

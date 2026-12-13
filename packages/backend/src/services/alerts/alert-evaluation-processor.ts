@@ -205,7 +205,7 @@ export const makeAlertEvaluationProcessor = (options: {
 			// transition remains "none" unless a branch below overrides it.
 			const carriedIncidentId = openIncident?.id ?? null
 
-			// Written with the state row, so it can trail the group's last data by one heartbeat.
+			// Written with the state row, so it can trail a steadily reporting group by one heartbeat.
 			const reportedAt = readsData(evaluation) ? timestamp : null
 
 			// `alert_rule_states` is Electric-synced: every write advances the shape
@@ -227,7 +227,15 @@ export const makeAlertEvaluationProcessor = (options: {
 				},
 				deferred: boolean,
 			) => {
+				// Data after a check that read none: written now, or the gate would lose the report.
+				const stampDue =
+					reportedAt !== null &&
+					state != null &&
+					(state.lastReportedAt === null ||
+						state.lastEvaluatedAt === null ||
+						state.lastReportedAt < state.lastEvaluatedAt)
 				const unchanged =
+					!stampDue &&
 					state != null &&
 					state.consecutiveBreaches === fields.consecutiveBreaches &&
 					state.consecutiveHealthy === fields.consecutiveHealthy &&
