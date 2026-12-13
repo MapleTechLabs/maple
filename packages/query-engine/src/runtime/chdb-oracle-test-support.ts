@@ -11,6 +11,7 @@ import {
 	Config,
 	Context,
 	DateTime,
+	Duration,
 	Effect,
 	Layer,
 	Number,
@@ -60,19 +61,20 @@ const decodeRow = Schema.decodeUnknownEffect(
 
 const exited = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null
 
-/** SIGTERM, then the exit (the fixture closes chDB first); SIGKILL if it takes over five seconds. */
-const stopChild = (child: ChildProcess) =>
+/** Send a signal and wait up to `within` for the exit; succeeds with whether the child exited. */
+const signalAndWait = (child: ChildProcess, signal: NodeJS.Signals, within: Duration.Input) =>
 	exited(child)
-		? Effect.void
-		: Effect.callback<void>((resume) => {
-				child.once("exit", () => resume(Effect.void))
-				child.kill("SIGTERM")
-			}).pipe(
-				Effect.timeoutOrElse({
-					duration: "5 seconds",
-					orElse: () => Effect.sync(() => void child.kill("SIGKILL")),
-				}),
-			)
+		? Effect.succeed(true)
+		: Effect.callback<boolean>((resume) => {
+				child.once("exit", () => resume(Effect.succeed(true)))
+				child.kill(signal)
+			}).pipe(Effect.timeoutOrElse({ duration: within, orElse: () => Effect.succeed(exited(child)) }))
+
+/** SIGTERM (the fixture closes chDB first), SIGKILL after five seconds; whether the child is gone. */
+const stopChild = (child: ChildProcess) =>
+	Effect.flatMap(signalAndWait(child, "SIGTERM", "5 seconds"), (gone) =>
+		gone ? Effect.succeed(true) : signalAndWait(child, "SIGKILL", "2 seconds"),
+	)
 
 /** The store's directory and its process; release waits for the exit, then removes the directory. */
 const spawnStore = Effect.acquireRelease(
@@ -82,8 +84,9 @@ const spawnStore = Effect.acquireRelease(
 		return { root, child }
 	}),
 	({ root, child }) =>
-		stopChild(child).pipe(
-			Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
+		// A child that outlived SIGKILL may still hold the store, so leave the directory to the OS.
+		Effect.flatMap(stopChild(child), (gone) =>
+			gone ? Effect.sync(() => rmSync(root, { recursive: true, force: true })) : Effect.void,
 		),
 )
 
