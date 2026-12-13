@@ -86,7 +86,7 @@ const runOrphanTicks = (
 				return yield* base.compiledQuery(tenant, compiled, options)
 			}),
 	}
-	// Counts the SQL statements orphan resolution runs: each `db.run` inside its span.
+	// Counts the SQL statements orphan resolution runs: each `db.run` or raw `db.query` in its span.
 	const orphanStatements = Ref.makeUnsafe(0)
 	const countStatements = (db: MapleDb): MapleDb => {
 		const run: MapleDb["run"] = (query) =>
@@ -94,7 +94,12 @@ const runOrphanTicks = (
 				Ref.update(orphanStatements, (n) => n + 1),
 				db.run(query),
 			)
-		return { ...db, run }
+		const query: MapleDb["query"] = (statement) =>
+			Effect.andThen(
+				Ref.update(orphanStatements, (n) => n + 1),
+				db.query(statement),
+			)
+		return { ...db, run, query }
 	}
 	const countingDb: TestDb = {
 		...testDb,
@@ -282,11 +287,11 @@ describe("AlertsService orphaned group resolution", () => {
 		}),
 	)
 
-	it.effect("sends an all-clear for a page claimed while the resolve was open", () =>
+	it.effect("sends a chartless all-clear for a page that landed after the first routing read", () =>
 		Effect.gen(function* () {
-			// Flap-suppressed incidents that paged nobody: nothing is owed when the resolve routes.
-			// The resolve's last statement (dropping state rows) stands in for a worker that claims
-			// and sends svc-01's escalation page before the commit: the row commits with the resolve.
+			// Flap-suppressed incidents that paged nobody: nothing is owed at the first read, so no
+			// chart is built. svc-01's escalation page lands just as the resolve updates the incidents,
+			// before its fenced routing read, which then owes it an all-clear.
 			const result = yield* runOrphanTicks(
 				() => Effect.void,
 				() => Effect.void,
@@ -304,10 +309,11 @@ describe("AlertsService orphaned group resolution", () => {
 							     'escalation-page', 'trigger', 1, 'success', now(), '{}'::jsonb, now(), now()
 							   from alert_incidents i
 							   join alert_destinations d on d.name = 'Escalation webhook'
-							   where i.group_key = 'svc-01';
+							   where i.group_key = 'svc-01' and i.status = 'resolved'
+							     and not exists (select 1 from alert_delivery_events where delivery_key = 'escalation-page');
 							   return null;
 							 end $$ language plpgsql;
-							 create trigger page_during_resolve after delete on alert_rule_states
+							 create trigger page_during_resolve after update on alert_incidents
 							   for each statement execute function page_during_resolve();`,
 						),
 					),
@@ -318,6 +324,8 @@ describe("AlertsService orphaned group resolution", () => {
 			assert.lengthOf(resolves, 1)
 			assert.strictEqual(resolves[0]?.destinationId, result.otherDestinationId)
 			assert.isTrue(svc01._tag === "Some" && resolves[0]?.incidentId === svc01.value.id)
+			// Built inside the transaction, so without a warehouse read.
+			assert.strictEqual(result.chartReads, 0)
 		}),
 	)
 

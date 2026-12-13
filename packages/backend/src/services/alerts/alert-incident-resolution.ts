@@ -513,10 +513,10 @@ export const makeAlertIncidentResolution = (options: {
 		const candidates = Arr.getSuccesses(decisions)
 		if (!Arr.isReadonlyArrayNonEmpty(candidates)) return
 
-		// Where an all-clear goes is read three times on the same rules: before preparing, to
-		// build a payload (and its chart, a warehouse read per group) only where someone may hear
-		// it; inside the fenced resolve, which is authoritative; and after the commit, so a page
-		// claimed while the resolve was open still gets its all-clear.
+		// Where an all-clear goes is read twice on the same rules: before preparing, to build a
+		// payload (and its chart, a warehouse read per group) only where someone may hear it, and
+		// inside the fenced resolve, which decides. A page that lands after that read gets its
+		// all-clear from the delivery worker, whose late-page check waits on the resolve's lock.
 		const items = Arr.map(candidates, ({ incident, gate }) => ({
 			incident,
 			gate,
@@ -591,7 +591,7 @@ export const makeAlertIncidentResolution = (options: {
 			return { silenceId, flapPaged, owed }
 		}
 		const noPreread: NotificationPreread = { priorDeliveries: {}, destinations: new Map() }
-		const allClearPayload = (item: Item) =>
+		const allClearPayload = (item: Item, withChart: boolean) =>
 			prepareIncidentNotification(
 				orgId,
 				item.resolveRule,
@@ -602,6 +602,7 @@ export const makeAlertIncidentResolution = (options: {
 				null,
 				true,
 				noPreread,
+				withChart,
 			).pipe(Effect.map((notification) => notification.payload))
 
 		const before = yield* dbExecute((db) => readRouting(db, items))
@@ -609,7 +610,9 @@ export const makeAlertIncidentResolution = (options: {
 			items,
 			(item) =>
 				Effect.map(
-					route(item, before, {}).owed.length > 0 ? allClearPayload(item) : Effect.succeed(null),
+					route(item, before, {}).owed.length > 0
+						? allClearPayload(item, true)
+						: Effect.succeed(null),
 					(payload) => ({ ...item, payload }),
 				),
 			{ concurrency: ORPHAN_PREPARE_CONCURRENCY },
@@ -617,7 +620,8 @@ export const makeAlertIncidentResolution = (options: {
 
 		// One fenced transaction resolves the batch, queues its all-clears and drops its state
 		// rows, so a lost claim writes none of it. RETURNING skips an incident resolved since the
-		// snapshot. An all-clear owed with no payload built is left to the pass after the commit.
+		// snapshot. An all-clear owed since the first read gets a payload here, without a chart:
+		// no warehouse read runs while the claim and incident rows are locked.
 		const written = yield* writeUnderClaim(claim, (db) =>
 			Effect.gen(function* () {
 				const resolvedRows = yield* db.run(
@@ -642,10 +646,17 @@ export const makeAlertIncidentResolution = (options: {
 				const resolved = Arr.filter(prepared, (p) => resolvedIds.has(p.incident.id))
 				if (!Arr.isReadonlyArrayNonEmpty(resolved)) return []
 				const routing = yield* readRouting(db, resolved)
-				const outcomes = Arr.map(resolved, (p) => {
-					const routed = route(p, routing, p.payload ?? {})
-					return { ...p, ...routed, owed: p.payload === null ? [] : routed.owed }
-				})
+				const outcomes = yield* Effect.forEach(resolved, (p) =>
+					Effect.gen(function* () {
+						const probe = route(p, routing, {})
+						const payload =
+							p.payload === null && probe.owed.length > 0
+								? yield* allClearPayload(p, false)
+								: p.payload
+						const routed = route(p, routing, payload ?? {})
+						return { ...p, ...routed, owed: payload === null ? [] : routed.owed }
+					}),
+				)
 				yield* insertIncidentDeliveries(
 					db,
 					Arr.flatMap(outcomes, (o) => o.owed),
@@ -663,41 +674,9 @@ export const makeAlertIncidentResolution = (options: {
 			}),
 		)
 
-		// After the commit a worker sees the incident resolved, so a page it claims from here on is
-		// dropped as stale. One it claimed while the resolve was open shows up in this read, and
-		// gets its all-clear, built outside the locks. The delivery key dedupes the rest.
-		const final = Arr.isReadonlyArrayNonEmpty(written)
-			? yield* Effect.flatMap(
-					dbExecute((db) => readRouting(db, written)),
-					(after) =>
-						Effect.forEach(
-							written,
-							(outcome) =>
-								Effect.gen(function* () {
-									const sent = new Set(Arr.map(outcome.owed, (row) => row.destinationId))
-									const late = Arr.filter(
-										route(outcome, after, {}).owed,
-										(row) => !sent.has(row.destinationId),
-									)
-									if (late.length === 0) return outcome
-									const payload = outcome.payload ?? (yield* allClearPayload(outcome))
-									if (payload === null) return outcome
-									const lateIds = new Set(Arr.map(late, (row) => row.destinationId))
-									const rows = Arr.filter(route(outcome, after, payload).owed, (row) =>
-										lateIds.has(row.destinationId),
-									)
-									yield* dbExecute((db) => insertIncidentDeliveries(db, rows))
-									const flapPaged = route(outcome, after, payload).flapPaged
-									return { ...outcome, flapPaged, owed: [...outcome.owed, ...rows] }
-								}),
-							{ concurrency: ORPHAN_PREPARE_CONCURRENCY },
-						),
-				)
-			: written
-
 		// Phones and status pages hear after the commit, best effort, as before.
 		yield* Effect.forEach(
-			final,
+			written,
 			(outcome) =>
 				Effect.gen(function* () {
 					if (outcome.incident.holdReason !== null) {

@@ -423,15 +423,17 @@ export const makeAlertDeliveryWorker = (options: {
 		const queued = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
-					// Locked so two workers landing pages on one incident queue one all-clear.
-					const resolved = yield* db.run(
+					// Locked so two workers landing pages on one incident queue one all-clear. Selected by
+					// id alone, then checked: a status filter would skip a row a resolve has locked but
+					// not committed, where the lock waits for the commit and then reads it resolved.
+					const locked = yield* db.run(
 						PG.from(AlertIncidents)
 							.select()
-							.where(($) => [$.orgId.eq(row.orgId), $.id.eq(incidentId), $.status.neq("open")])
+							.where(($) => [$.orgId.eq(row.orgId), $.id.eq(incidentId)])
 							.forUpdate(),
 					)
-					const incident = Arr.head(resolved)
-					if (Option.isNone(incident)) return false
+					const incident = Arr.head(locked)
+					if (Option.isNone(incident) || incident.value.status === "open") return false
 					const covering = yield* db.run(
 						PG.from(AlertDeliveryEvents)
 							.select("id")

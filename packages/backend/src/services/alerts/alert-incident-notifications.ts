@@ -404,6 +404,8 @@ export const makeAlertIncidentNotifications = (options: {
 		silenceId: AlertSilenceId | null,
 		withPayload: boolean,
 		preread?: NotificationPreread,
+		// False where no warehouse read may run, such as inside a transaction holding locks.
+		withChart = true,
 	) {
 		// A resolve also reaches every destination this incident already
 		// notified, so a rule edit that drops one cannot orphan its alert.
@@ -448,6 +450,7 @@ export const makeAlertIncidentNotifications = (options: {
 			rule.signalType === "anomaly" ||
 			// A standing warning's chart would draw another group's series against its threshold.
 			isStandingWarning(rule, incident.groupKey ?? UNGROUPED_GROUP_KEY) ||
+			!withChart ||
 			(!anySent && !withPayload)
 				? null
 				: yield* loadChartSeries(warehouse, systemTenant(orgId, ALERTING_SYSTEM_USER_ID), {
