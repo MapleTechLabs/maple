@@ -140,22 +140,22 @@ const WRITES_PER_BATCH = 99
 
 /** One batch of an import: its writes run one after another, 2 ms each. */
 const batchSpan = (batch: number, writes: number): SpanNodeData => {
-	const first = 1 + batch * (WRITES_PER_BATCH + 1)
-	const startMs = 411 + batch * 200
+	const first = Num.increment(Num.multiply(batch, Num.increment(WRITES_PER_BATCH)))
+	const startMs = Num.sum(411, Num.multiply(batch, 200))
 	const at = (offsetMs: number) =>
-		`2026-10-01 11:43:${Str.padStart(2, "0")(String(32 + Math.floor(offsetMs / 1000)))}.${Str.padStart(3, "0")(String(offsetMs % 1000))}`
+		`2026-10-01 11:43:${Str.padStart(2, "0")(String(Num.sum(32, Math.floor(Num.divideUnsafe(offsetMs, 1000)))))}.${Str.padStart(3, "0")(String(Num.remainder(offsetMs, 1000)))}`
 	return span(
 		indexedSpanId(first),
-		`import batch ${batch + 1}`,
+		`import batch ${Num.increment(batch)}`,
 		"importer",
 		at(startMs),
 		198,
 		Arr.makeBy(writes, (write) =>
 			span(
-				indexedSpanId(first + 1 + write),
+				indexedSpanId(Num.sum(Num.increment(first), write)),
 				"INSERT shop.events",
 				"importer",
-				at(startMs + write * 2),
+				at(Num.sum(startMs, Num.multiply(write, 2))),
 				2,
 				[],
 				2,
@@ -173,7 +173,10 @@ const IMPORT_ROOT = span(
 	10_000,
 	// The read stops at 5,000 spans, mid-way through the last batch it reached.
 	Arr.makeBy(BATCHES, (batch) =>
-		batchSpan(batch, batch === BATCHES - 1 ? WRITES_PER_BATCH - 1 : WRITES_PER_BATCH),
+		batchSpan(
+			batch,
+			batch === Num.decrement(BATCHES) ? Num.decrement(WRITES_PER_BATCH) : WRITES_PER_BATCH,
+		),
 	),
 	0,
 )

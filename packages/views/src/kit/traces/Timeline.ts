@@ -678,7 +678,7 @@ export const Timeline = TimelineDef.make({
 					{
 						searchQuery: model.searchQuery,
 						// A trace read again may hold fewer matches than the cursor counted.
-						matchCursor: Math.min(model.matchCursor, matches.ids.length),
+						matchCursor: Num.ReducerMin.combine(model.matchCursor, matches.ids.length),
 						matchCount: matches.ids.length,
 						totalCount: facts.totalSpanCount,
 					},

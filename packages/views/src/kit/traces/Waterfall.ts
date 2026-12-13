@@ -274,7 +274,7 @@ export const Waterfall = WaterfallDef.make({
 				onSome: (spanId) =>
 					$.evolve({
 						matchCursor: next,
-						focusStep: $.model.focusStep + 1,
+						focusStep: Num.increment($.model.focusStep),
 						expanded: (expanded) => revealed($.props.rootSpans, expanded, spanId),
 					}),
 			})
@@ -297,7 +297,7 @@ export const Waterfall = WaterfallDef.make({
 		const isSearching = hasSearch && Str.trim(model.searchQuery) !== ""
 		const matches = searchSpans(props.rootSpans, isSearching ? model.searchQuery : "")
 		// A trace read again may hold fewer matches than the cursor counted.
-		const matchCursor = Math.min(model.matchCursor, matches.ids.length)
+		const matchCursor = Num.ReducerMin.combine(model.matchCursor, matches.ids.length)
 		const current = Option.getOrElse(matchAt(matches, matchCursor), () => "")
 		return VStack(h, { className: "h-full overflow-hidden rounded-md border" }).children(
 			hasSearch &&

@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec, String as Str } from "effect"
 import type { SpanNodeData } from "./trace-data"
 
 // Span search inside one trace, shared by the timeline and the waterfall. It reads only what the
@@ -47,9 +47,9 @@ export const stepMatchCursor = (cursor: number, count: number, isShift: boolean)
 	if (count === 0) return 0
 	const direction = isShift ? -1 : 1
 	if (cursor === 0) return isShift ? count : 1
-	return ((cursor - 1 + direction + count) % count) + 1
+	return Num.increment(Num.remainder(Num.sum(Num.sum(Num.decrement(cursor), direction), count), count))
 }
 
 /** The match the cursor is on, if any. */
 export const matchAt = (matches: SpanMatches, cursor: number): Option.Option<string> =>
-	cursor > 0 ? Arr.get(matches.ids, cursor - 1) : Option.none()
+	cursor > 0 ? Arr.get(matches.ids, Num.decrement(cursor)) : Option.none()
