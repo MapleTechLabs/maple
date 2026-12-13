@@ -56,14 +56,21 @@ describe("timeRangeCache", () => {
 		assert.strictEqual(policy.snapWindowSeconds, 900)
 	})
 
-	it("holds a settled window far longer, because its key is fixed", () => {
-		// Ends well behind now, so ingestion lag has settled and the absolute
-		// timestamps snap to themselves — a revisit hits the same entry directly.
+	it("retains settled windows longer and preserves their exact bounds", () => {
 		const policy = timeRangeCache(
 			{ startTime: at(NOW_MS - 25 * HOUR), endTime: at(NOW_MS - 24 * HOUR) },
 			NOW_MS,
 		)
 		assert.strictEqual(policy.ttlSeconds, 900)
+		assert.strictEqual(policy.snapWindowSeconds, 0)
+	})
+
+	it("keeps a short live window exact without losing the TTL for an identical repeat", () => {
+		for (const width of [4_000, 15_000]) {
+			const policy = timeRangeCache(liveRange(width), NOW_MS)
+			assert.strictEqual(policy.ttlSeconds, 15)
+			assert.strictEqual(policy.snapWindowSeconds, 0)
+		}
 	})
 
 	it("does not treat a just-closed window as settled", () => {

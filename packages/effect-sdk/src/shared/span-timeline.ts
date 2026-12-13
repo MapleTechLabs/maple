@@ -7,7 +7,7 @@
 //
 // Limitation: only Effect evaluation is observed, so CPU time in a promise continuation (the code
 // after an `await` inside `Effect.promise`) is not attributed to the enclosing span.
-import type { Fiber, Tracer } from "effect"
+import { type Fiber, Number as Num, type Tracer } from "effect"
 
 const EVALUATE = "~effect/Effect/evaluate"
 
@@ -62,7 +62,7 @@ export const makeSpanTimeline = (
 		// a span that is never exported leads nowhere.
 		spans[length] =
 			span?._tag === "Span" && span.sampled ? { traceId: span.traceId, spanId: span.spanId } : undefined
-		length += 1
+		length = Num.increment(length)
 	}
 
 	// Runs once the call stack unwinds, which is when the fibers of this turn have stopped: from
@@ -90,7 +90,10 @@ export const makeSpanTimeline = (
 			context<X>(primitive: Tracer.EffectPrimitive<X>, fiber: Fiber.Fiber<unknown, unknown>): X {
 				const span = fiber.cache.span
 				if (span !== current) note(span)
-				return primitive[EVALUATE](fiber)
+				// A custom tracer may use its context hook to propagate the active OTel span.
+				return tracer.context === undefined
+					? primitive[EVALUATE](fiber)
+					: tracer.context(primitive, fiber)
 			},
 		}),
 		setRecording: (next) => {
@@ -114,14 +117,14 @@ export const makeSpanTimeline = (
 /** The span running at `timeMs`, by binary search over the switches. */
 export const spanAt = (events: SpanEvents, timeMs: number): TimelineSpan | undefined => {
 	if (events.length === 0 || timeMs < (events.times[0] ?? Number.POSITIVE_INFINITY)) return undefined
-	const last = events.length - 1
+	const last = Num.decrement(events.length)
 	if (events.overflowed && timeMs > (events.times[last] ?? 0)) return undefined
 	let low = 0
 	let high = last
 	while (low < high) {
-		const middle = (low + high + 1) >>> 1
+		const middle = Num.increment(Num.sum(low, high)) >>> 1
 		if ((events.times[middle] ?? Number.POSITIVE_INFINITY) <= timeMs) low = middle
-		else high = middle - 1
+		else high = Num.decrement(middle)
 	}
 	return events.spans[low]
 }

@@ -289,6 +289,8 @@ export interface LogsTimeseriesOpts extends LogsQueryOpts, LogsAttributeGroupKey
 	seriesLimit?: number | undefined
 	/** One bucket per group over the whole range; see `timeseriesBucket`. Alert evaluation sets it. */
 	wholeRange?: boolean | undefined
+	/** Sliding alert windows with complete UTC hours between the two raw edges. */
+	hourlyInterior?: boolean | undefined
 }
 
 export interface LogsTimeseriesOutput {
@@ -323,20 +325,12 @@ export function canUseLogsAggregatesHourly(
 	}
 	// The MV path drops partial hours, which a sliding alert window almost always has.
 	if (opts.wholeRange) return false
-	// The rollup carries no attribute maps.
+	return canRollUpLogsSeries(opts)
+}
+
+export function canRollUpLogsSeries(opts: LogsTimeseriesOpts): boolean {
 	if (opts.groupBy?.includes("attribute") || opts.groupBy?.includes("resource_attribute")) return false
-	if (opts.traceId) return false
-	if (opts.spanId) return false
-	if (opts.search) return false
-	if (opts.minSeverity !== undefined) return false
-	if (opts.attributeFilters !== undefined && opts.attributeFilters.length > 0) return false
-	if (opts.resourceAttributeFilters !== undefined && opts.resourceAttributeFilters.length > 0) return false
-	// MV stores DeploymentEnv / ServiceNamespace as top-level columns; the
-	// `contains` substring match is only supported via positionCaseInsensitive on
-	// the raw map column.
-	if (opts.matchModes?.deploymentEnv === "contains") return false
-	if (opts.matchModes?.serviceNamespace === "contains") return false
-	return true
+	return canUseLogsAggregateInterior(opts)
 }
 
 function mvEnvironmentCondition(
@@ -386,6 +380,9 @@ export function logsTimeseriesQuery(opts: LogsTimeseriesOpts): CHQuery<ColumnDef
 		return finalizeTimeseries(mv, LOGS_TS_COLUMNS, "count", opts)
 	}
 
+	// Only additive counts are merged. Late inserts update the hourly view,
+	// and each tick still reads both partial hours from the raw table.
+	const splice = opts.wholeRange && opts.hourlyInterior && canRollUpLogsSeries(opts)
 	const raw = from(Datasources.logs)
 		.select(($) => ({
 			bucket: timeseriesBucket($.Timestamp, opts.wholeRange),
@@ -406,6 +403,7 @@ export function logsTimeseriesQuery(opts: LogsTimeseriesOpts): CHQuery<ColumnDef
 			$.Timestamp.gte(param.dateTime("startTime")),
 			$.Timestamp.lte(param.dateTime("endTime")),
 			wholeRangeEnd($.Timestamp, opts.wholeRange),
+			splice ? rawLogEdgeCondition() : undefined,
 			...serviceSeverityConditions($, opts),
 			opts.minSeverity !== undefined ? $.SeverityNumber.gte(opts.minSeverity) : undefined,
 			CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
@@ -416,7 +414,25 @@ export function logsTimeseriesQuery(opts: LogsTimeseriesOpts): CHQuery<ColumnDef
 		])
 		.groupBy("bucket", "groupName")
 		.orderBy(["bucket", "asc"], ["groupName", "asc"])
-	return finalizeTimeseries(raw, LOGS_TS_COLUMNS, "count", opts)
+	if (!splice) return finalizeTimeseries(raw, LOGS_TS_COLUMNS, "count", opts)
+
+	const interior = from(Datasources.logsAggregatesHourly)
+		.select(($) => ({
+			bucket: timeseriesBucket($.Hour, true),
+			groupName: buildLogsGroupNameExpr($, groupByService, groupBySeverity),
+			count: CH.sum($.Count),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			...utcInteriorConditions($.Hour),
+			...mvFacetConditions($, opts),
+		])
+		.groupBy("bucket", "groupName")
+	const combined = fromUnion(unionAll(raw.orderBy(), interior), "hours")
+		.select(($) => ({ bucket: $.bucket, groupName: $.groupName, count: CH.sum($.count) }))
+		.groupBy("bucket", "groupName")
+		.orderBy(["bucket", "asc"], ["groupName", "asc"])
+	return finalizeTimeseries(combined, LOGS_TS_COLUMNS, "count", opts)
 }
 
 function buildLogsGroupNameExpr(

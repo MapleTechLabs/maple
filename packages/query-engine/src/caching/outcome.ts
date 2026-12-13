@@ -41,6 +41,7 @@ export const cacheOutcome = (
 		points: mergePoints(window, plan, fills),
 		requestedBuckets,
 		bucketsHit,
+		bucketsReused: plan.reused.length,
 		bucketsMissed: requestedBuckets - bucketsHit,
 		missingRangeCount: plan.missingRangeCount,
 		warehouseQueryCount: plan.ranges.length,

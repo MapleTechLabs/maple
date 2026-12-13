@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Deferred, Effect, Fiber, Layer, Schema, Scope, Array as Arr, String as Str } from "effect"
+import { Array as Arr, DateTime, Deferred, Effect, Fiber, Layer, Schema, Scope, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
+import { TestClock } from "effect/testing"
 import { afterEach, expect, vi } from "vitest"
 import { make, makeHandle, MapleEvents } from "./events.js"
 
@@ -61,6 +62,26 @@ describe("MapleEvents (server)", () => {
 	afterEach(() => {
 		vi.restoreAllMocks()
 	})
+
+	it.effect("uses the Effect clock at capture time and respects explicit epoch timestamps", () =>
+		Effect.gen(function* () {
+			const { posts, layer } = stubClient()
+			yield* withEvents(config, layer, (events) =>
+				Effect.gen(function* () {
+					yield* TestClock.setTime(1_800_000_000_001)
+					yield* events.track("first")
+					yield* TestClock.adjust(42)
+					yield* events.track("second")
+					yield* events.track("explicit", { timestamp: 0 })
+				}),
+			)
+			expect(Arr.map(Arr.getUnsafe(posts, 0).lines, (line) => line.timestamp)).toEqual([
+				"2027-01-15T08:00:00.001Z",
+				"2027-01-15T08:00:00.043Z",
+				"1970-01-01T00:00:00.000Z",
+			])
+		}),
+	)
 
 	it.effect("posts one NDJSON line per event with the ingest key and identity fields", () =>
 		Effect.gen(function* () {
@@ -340,6 +361,29 @@ describe("MapleEvents (server)", () => {
 			expect(posts).toHaveLength(1)
 			expect(warn).toHaveBeenCalledTimes(1)
 			expect(String(Arr.getUnsafe(Arr.getUnsafe(warn.mock.calls, 0), 0))).toContain("401")
+		}),
+	)
+
+	it.effect("warns on the first rejection at epoch zero and again after the cooldown", () =>
+		Effect.gen(function* () {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+			const { layer } = stubClient(401)
+			yield* withEvents(config, layer, (events) =>
+				Effect.gen(function* () {
+					yield* TestClock.setTime(0)
+					yield* events.track("first")
+					yield* events.flush
+					expect(warn).toHaveBeenCalledTimes(1)
+					yield* TestClock.adjust(29_999)
+					yield* events.track("suppressed")
+					yield* events.flush
+					expect(warn).toHaveBeenCalledTimes(1)
+					yield* TestClock.adjust(1)
+					yield* events.track("next")
+					yield* events.flush
+					expect(warn).toHaveBeenCalledTimes(2)
+				}),
+			)
 		}),
 	)
 

@@ -1,5 +1,5 @@
 import type { MapleRegion } from "@maple/browser-session"
-import { Array as Arr, Duration, Effect, Layer } from "effect"
+import { Array as Arr, Duration, Effect, Layer, Number as Num } from "effect"
 import { OtlpExporter } from "effect/observability"
 import type { DropOptions } from "../shared/export-drop.js"
 import type { MapleSpanOptions } from "../shared/span-options.js"
@@ -78,7 +78,9 @@ const exportIntervalMs = (config: MapleClientConfig): number => {
 	const intervals = Arr.flatMap([config.tracerExportInterval, config.loggerExportInterval], (input) =>
 		input === undefined ? [] : [Duration.toMillis(Duration.fromInputUnsafe(input))],
 	)
-	return intervals.length === 0 ? DEFAULT_EXPORT_INTERVAL_MS : Math.max(1, Math.min(...intervals))
+	return Arr.isReadonlyArrayNonEmpty(intervals)
+		? Num.max(1, Arr.min(intervals, Num.Order))
+		: DEFAULT_EXPORT_INTERVAL_MS
 }
 
 /**

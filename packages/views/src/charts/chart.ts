@@ -44,6 +44,8 @@ export const Model = Schema.Struct({
 	containerHeight: Schema.Number,
 	/** Series a time-series legend has hidden, by name: a regroup renumbers the chart keys. */
 	hiddenKeys: Schema.Array(Schema.String),
+	/** The focused legend button remains focused while the pointer previews another series. */
+	focusedLegend: Schema.Option(Schema.String),
 	/** A grouped DOM chart's hovered group (a funnel breakdown), beside the hovered row. */
 	activeGroup: Schema.Option(Schema.String),
 })
@@ -58,6 +60,7 @@ export const init = (): Model => ({
 	containerHeight: 0,
 	hiddenKeys: [],
 	activeGroup: Option.none(),
+	focusedLegend: Option.none(),
 })
 
 export const Message = UiSchema.TaggedEnum({
@@ -75,6 +78,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedLegendItem: { key: Schema.String },
 	/** A hiding legend's row: `keys` are every series, so the last visible one cannot be hidden. */
 	ToggledLegendSeries: { key: Schema.String, keys: Schema.Array(Schema.String) },
+	ChangedLegendFocus: { maybeKey: Schema.Option(Schema.String) },
 	ChangedActiveGroup: { maybeGroup: Schema.Option(Schema.String) },
 	/** The pointer left a DOM chart: no row and no group is hovered. */
 	LeftChart: {},
@@ -132,6 +136,7 @@ export const update = (model: Model, message: Message): Model =>
 		EnteredLegendItem: ({ key }) => ({ ...model, activeKey: Option.some(key) }),
 		LeftLegend: () => ({ ...model, activeKey: Option.none() }),
 		ClickedLegendItem: ({ key }) => ({ ...model, highlightedKey: toggled(model.highlightedKey, key) }),
+		ChangedLegendFocus: ({ maybeKey }) => ({ ...model, focusedLegend: maybeKey }),
 		ChangedActiveGroup: ({ maybeGroup }) => ({ ...model, activeGroup: maybeGroup }),
 		LeftChart: () => ({ ...model, activeKey: Option.none(), activeGroup: Option.none() }),
 		ToggledLegendSeries: ({ key, keys }) => ({

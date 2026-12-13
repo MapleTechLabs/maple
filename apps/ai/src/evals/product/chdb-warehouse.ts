@@ -58,6 +58,7 @@ const decodeRow = Schema.decodeUnknownEffect(
 const errorTypeOf = (message: string): string | undefined => /\(([A-Z_]+)\)\s*$/.exec(Str.trim(message))?.[1]
 
 export interface ChdbWarehouse {
+	readonly readCount: () => number
 	/** One statement run for its effect: an INSERT, an OPTIMIZE. */
 	readonly exec: (sql: string) => Effect.Effect<void, ChdbWarehouseError, HttpClient.HttpClient>
 }
@@ -125,8 +126,10 @@ export const startChdbWarehouse = Effect.gen(function* () {
 			),
 		)
 
+	let reads = 0
 	const query = (sql: string) =>
 		Effect.gen(function* () {
+			reads++
 			const { status, body } = yield* send("query", normalizeSqlForClickHouseClient(sql))
 			if (status >= 400) {
 				const type = errorTypeOf(body)
@@ -162,6 +165,7 @@ export const startChdbWarehouse = Effect.gen(function* () {
 	)
 
 	const warehouse: ChdbWarehouse = {
+		readCount: () => reads,
 		exec: (sql) =>
 			send("exec", sql).pipe(
 				Effect.mapError((error) => new ChdbWarehouseError({ message: error.message })),

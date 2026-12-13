@@ -54,10 +54,94 @@ such as a warehouse seeded with a world of rows. Every history then reads the sa
 law must leave them as it found them. See
 `packages/backend/src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts`.
 
-`Gen` fills the gaps in Effect's `Arbitrary`: `int`, `pick`, `oneOf`, `option` and `uniqueArray`.
+Use `Oracle.trace(driver)` for a synchronous driver that records ordered checkpoints. Give a
+constructed edge `enters` to require specific states even when that edge runs on sampled bases.
+Set a calibration's `label` to verify which check rejects the planted fault.
+
 `Diff` compares observations member by member, using `Object.is` for leaves. Effect's `Equal`
-treats -0 and 0 as equal; `Diff` does not. For computed floats, pass `Diff.near(relative)` to
+considers -0 and 0 equal. For computed floats, pass `Diff.near(relative)` to
 `Oracle.differs` as the leaf comparison.
+
+## Properties
+
+For a single invariant, call `Gen.assert` or await `Gen.assertAsync` inside a regular test.
+Both take an Effect arbitrary, a callback and optional `Arbitrary.CheckOptions`. Import the
+standalone entry point in Bun tests to keep Vitest out of the process.
+
+```ts
+import * as Gen from "@maple/oracle/gen"
+
+it("keeps all members when sorted", () => {
+	Gen.assert(
+		Gen.array(Gen.integer, { maxLength: 80 }),
+		(xs) => {
+			expect(xs.toSorted().length).toBe(xs.length)
+		},
+		{ runs: 200 },
+	)
+})
+```
+
+Thrown assertions, rejected promises and `false` trigger shrinking. Paste the entire string
+after `Replay:` into the third argument as `{ replay: '…' }` to reproduce the counterexample.
+Effect expects replay to reproduce a failure. If it reports `PropertyPassed` after a fix,
+remove `replay` and rerun the full property with the original seed. Use `Gen.sample` for a
+batch sent to an external system.
+For text, `Gen.unicodeText()` generates well-formed Unicode and `Gen.binaryText()` also emits
+unpaired surrogates.
+
+## Concurrency simulations
+
+For a race involving fibers, timers or overlapping requests, export one `Oracle.simulate`
+from a `*.tear.ts` file. Import `* as Oracle` from `@maple/oracle/simulation`. The model predicts
+the next snapshot from the chosen action. Tear runs the real implementation and compares
+snapshots after each step settles. Use `Oracle.effectHost` for Effect fibers (see the cache
+tests) or `Oracle.host` with a virtual clock for promises (see the SDK flush test).
+
+```sh
+bun run test:tear --schedule random --seed 42 --runs 100
+```
+
+The PR workflow runs that advisory check for changes affecting these tests. Nightly and
+manual runs verify each model catches its planted fault and exercise ten fresh seeds with
+200 trials each under both `random` and `pct:3`.
+To verify a model, run its planted fault and copy the printed `tpbt1_…` token. The first
+replay should fail consistently and the second should pass with the fault disabled.
+
+```sh
+file=lib/cache/src/edge-cache.tear.ts
+bunx --no-install tear test "$file" --schedule random --seed 42 --runs 100 --plant-bug
+bunx --no-install tear test "$file" --plant-bug --replay "$token" --twice
+bunx --no-install tear test "$file" --replay "$token" --twice
+```
+
+## Exhaustive protocol checks
+
+Use `Oracle.explore` for a finite model with safety invariants. Each successor represents
+one atomic action. Include every piece of information that can affect a later action in the
+state. Use plain JSON records, dense arrays and finite numbers. The explorer freezes states
+as it discovers them, so yield a new value for each change.
+
+```ts
+const model: Oracle.Model<number> = {
+	initial: 0,
+	*next(n) {
+		if (n < 2) yield ["take", n + 1]
+		if (n > 0) yield ["release", n - 1]
+	},
+}
+expect(Oracle.explore(model, { WithinCapacity: (n) => n >= 0 && n <= 2 })).toEqual({
+	_tag: "Passed",
+	states: 3,
+	transitions: 4,
+})
+```
+
+Breadth-first search checks each reachable state once. A violation returns the invariant
+name and a shortest trace of actions and states. A state without successors returns
+`Deadlock` unless `allowDeadlock` is set. Exceeding `maxStates` (default 100,000) aborts
+the check. A pass covers the supplied bounds and safety predicates. It makes no claim about
+eventual progress or the implementation matching the model.
 
 ## Rules of thumb
 

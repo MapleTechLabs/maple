@@ -1207,7 +1207,7 @@ describe("alert flow investigation retries", () => {
 	)
 })
 
-describe("alert flow act fencing (specs/tla/alerts/AlertFlowRun.tla)", () => {
+describe("alert flow act fencing (AlertFlowRun oracle)", () => {
 	it.effect("an act from a tick whose claim lapsed queues nothing", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		return Effect.gen(function* () {

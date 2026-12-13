@@ -1,4 +1,4 @@
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import { describe, expect, it } from "vitest"
 import { stringifyWellFormed } from "./json"
 import { truncateText } from "./text"
@@ -11,40 +11,36 @@ const hasLoneSurrogateEscape = (json: string) => /(?<!\\)(?:\\\\)*\\u[dD][89a-fA
 
 describe("truncateText", () => {
 	it("never cuts a well-formed string into an ill-formed one, and keeps a prefix within max", () => {
-		fc.assert(
-			fc.property(fc.string({ unit: "grapheme" }), fc.nat(64), (text, max) => {
-				const out = truncateText(text, max)
-				expect(out.length).toBeLessThanOrEqual(max)
-				expect(text.startsWith(out)).toBe(true)
-				expect(isWellFormed(out)).toBe(true)
-				// At most the one unit of a pair it could not keep whole is lost.
-				expect(out.length).toBeGreaterThanOrEqual(Math.min(text.length, max) - 1)
-			}),
-		)
+		Gen.assert(Gen.all([Gen.unicodeText(), Gen.int(0, 64)]), ([text, max]) => {
+			const out = truncateText(text, max)
+			expect(out.length).toBeLessThanOrEqual(max)
+			expect(text.startsWith(out)).toBe(true)
+			expect(isWellFormed(out)).toBe(true)
+			// At most the one unit of a pair it could not keep whole is lost.
+			expect(out.length).toBeGreaterThanOrEqual(Math.min(text.length, max) - 1)
+		})
 	})
 
 	it("leaves a string that fits untouched, suffix and all", () => {
-		fc.assert(
-			fc.property(fc.string(), fc.string({ maxLength: 3 }), (text, suffix) => {
-				expect(truncateText(text, text.length, suffix)).toBe(text)
-			}),
-		)
+		Gen.assert(Gen.all([Gen.text(), Gen.text({ maxLength: 3 })]), ([text, suffix]) => {
+			expect(truncateText(text, text.length, suffix)).toBe(text)
+		})
 	})
 })
 
 describe("stringifyWellFormed", () => {
 	it("writes JSON with no lone surrogate that parses back to the value, each lone half as U+FFFD", () => {
-		fc.assert(
-			fc.property(fc.jsonValue(), fc.string({ unit: "binary" }), (value, text) => {
-				const row = { value, text }
-				const json = stringifyWellFormed(row)
-				expect(hasLoneSurrogateEscape(json)).toBe(false)
-				const parsed = JSON.parse(json)
-				expect(isWellFormed(parsed.text)).toBe(true)
-				expect(parsed.text.length).toBe(text.length)
-				if (isWellFormed(text)) expect(json).toBe(JSON.stringify(row))
-			}),
-		)
+		Gen.assert(Gen.all([Gen.jsonValue, Gen.binaryText()]), ([value, text]) => {
+			const row = { value, text }
+			const json = stringifyWellFormed(row)
+			expect(hasLoneSurrogateEscape(json)).toBe(false)
+			const parsed = JSON.parse(json)
+			expect(isWellFormed(parsed.text)).toBe(true)
+			expect(parsed.text.length).toBe(text.length)
+			// Nested JSON strings and keys can contain lone halves too.
+			const original = JSON.stringify(row)
+			if (!hasLoneSurrogateEscape(original)) expect(json).toBe(original)
+		})
 	})
 
 	it("keeps backslashes that only look like a surrogate escape", () => {

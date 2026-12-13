@@ -132,7 +132,10 @@ export const planGateOf = (model: RootModel): Option.Option<Gate> =>
 export const isWrongRegion = (model: RootModel): boolean =>
 	Option.exists(planGateOf(model), (gate) => gate.wrongRegion !== null)
 
-const flagOf = (model: RootModel, flag: "securityPosture" | "securityAudit" | "llmEvals" | "alertFlows") =>
+const flagOf = (
+	model: RootModel,
+	flag: "securityPosture" | "securityAudit" | "llmEvals" | "alertFlows" | "deployments",
+) =>
 	!isClerkAuthEnabled ||
 	isLabMode() ||
 	Option.exists(clerkOrganizationOf(model), (organization) => organization.flags[flag])
@@ -160,6 +163,14 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	hasSecurityPosture: flagOf(model, "securityPosture"),
 	hasSecurityAudit: flagOf(model, "securityAudit"),
 	hasAlertFlows: flagOf(model, "alertFlows"),
+	canReadDeployments:
+		!isLabMode() &&
+		flagOf(model, "deployments") &&
+		(!isClerkAuthEnabled ||
+			Option.exists(
+				Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (s) => s.maybeGrants),
+				(grants) => Policy.can(grants, "deployments:read") && !Policy.isScoped(grants),
+			)),
 	aiCardGate:
 		isClerkAuthEnabled && !isLabMode() ? (getAiCardGate(customerOf(model.customer)) ?? null) : null,
 	profilesAccess:

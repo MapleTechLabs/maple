@@ -1,6 +1,6 @@
 import { ok } from "node:assert"
 import { describe, expect, it } from "vitest"
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import insertMappings from "../src/schema/local-inserts.json"
 import { Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { encodeLogs, encodeMetrics, encodeTraces, OtlpFieldError } from "../src/otlp/encode"
@@ -104,233 +104,181 @@ const assertRowsFit = (encode: () => ReturnType<typeof encodeTraces>) => {
 }
 
 /** A value of the wrong JSON type, where a sender got the shape wrong. */
-const wrongType = fc.oneof(
-	fc.constant(null),
-	fc.integer(),
-	fc.double(),
-	fc.boolean(),
-	fc.string({ maxLength: 8 }),
-	fc.constant({}),
-	fc.constant([]),
-	fc.constant([1, "x"]),
-	fc.constant({ nested: { deeper: [] } }),
+const wrongType = Gen.oneOf(
+	Gen.Constant(null),
+	Gen.integer,
+	Gen.number,
+	Gen.boolean,
+	Gen.text({ maxLength: 8 }),
+	Gen.Constant({}),
+	Gen.Constant([]),
+	Gen.Constant([1, "x"]),
+	Gen.Constant({ nested: { deeper: [] } }),
 	// Strings where numbers, ids or base64 belong.
-	fc.constantFrom(
+	Gen.pick([
 		"",
 		"!",
 		"NaN",
 		"-1",
 		"1e400",
+		"9223372036854775808",
+		"-9223372036854775809",
 		"0x10",
 		" 1",
 		Str.repeat(30)("9"),
 		Str.repeat(12)("-9"),
 		"1.5",
 		"==",
-	),
+	]),
 )
 
 /** Mostly the right shape; now and then the wrong type in its place. */
-const w = <T>(arb: fc.Arbitrary<T>, mangled: boolean): fc.Arbitrary<unknown> =>
-	mangled ? fc.oneof({ weight: 6, arbitrary: arb }, { weight: 1, arbitrary: wrongType }) : arb
+const w = <T>(arb: Gen.Arbitrary<T>, mangled: boolean): Gen.Arbitrary<unknown> =>
+	mangled ? Gen.weighted({ weight: 6, arbitrary: arb }, { weight: 1, arbitrary: wrongType }) : arb
 
 const id = (bytes: number) =>
-	fc.oneof(
-		fc.uint8Array({ minLength: bytes, maxLength: bytes }).map((b) => Buffer.from(b).toString("base64")),
-		fc.constant(""),
+	Gen.oneOf(
+		Gen.map(Gen.bytes({ minLength: bytes, maxLength: bytes }), (b) => Buffer.from(b).toString("base64")),
+		Gen.Constant(""),
 	)
-const nanos = fc.oneof(
-	fc.bigInt({ min: 0n, max: 2n ** 63n - 1n }).map(String),
-	fc.integer({ min: 0 }),
-	fc.constant("0"),
-)
+const nanos = Gen.oneOf(Gen.map(Gen.unsigned63, String), Gen.natural, Gen.Constant("0"))
 
 const otlpBodies = (mangled: boolean) => {
-	const { anyValue } = fc.letrec<{ anyValue: unknown; keyValue: unknown }>((tie) => ({
-		anyValue: fc.oneof(
-			{ depthSize: "small" },
-			fc.record({ stringValue: w(fc.string(), mangled) }),
-			fc.record({ boolValue: w(fc.boolean(), mangled) }),
-			fc.record({ intValue: w(fc.oneof(fc.integer(), fc.bigInt().map(String)), mangled) }),
-			fc.record({
-				doubleValue: w(
-					fc.oneof(fc.double(), fc.constantFrom("NaN", "Infinity", "-Infinity")),
-					mangled,
-				),
+	const anyValue = Gen.recursive<unknown>(Gen.all({ stringValue: w(Gen.text(), mangled) }), 4, (child) =>
+		Gen.oneOf(
+			Gen.all({ stringValue: w(Gen.text(), mangled) }),
+			Gen.all({ boolValue: w(Gen.boolean, mangled) }),
+			Gen.all({ intValue: w(Gen.oneOf(Gen.integer, Gen.map(Gen.int64, String)), mangled) }),
+			Gen.all({
+				doubleValue: w(Gen.oneOf(Gen.number, Gen.pick(["NaN", "Infinity", "-Infinity"])), mangled),
 			}),
-			fc.record({ bytesValue: mangled ? fc.oneof(id(4), fc.string({ maxLength: 6 })) : id(4) }),
-			fc.record({
-				arrayValue: fc.record({ values: w(fc.array(tie("anyValue"), { maxLength: 3 }), mangled) }),
+			Gen.all({ bytesValue: mangled ? Gen.oneOf(id(4), Gen.text({ maxLength: 6 })) : id(4) }),
+			Gen.all({
+				arrayValue: Gen.all({ values: w(Gen.array(child, { maxLength: 3 }), mangled) }),
 			}),
-			fc.record({
-				kvlistValue: fc.record({ values: w(fc.array(tie("keyValue"), { maxLength: 3 }), mangled) }),
+			Gen.all({
+				kvlistValue: Gen.all({
+					values: w(
+						Gen.array(Gen.partial({ key: w(Gen.text(), mangled), value: w(child, mangled) }), {
+							maxLength: 3,
+						}),
+						mangled,
+					),
+				}),
 			}),
-			fc.constant({}),
+			Gen.Constant({}),
 		),
-		keyValue: fc.record(
-			{ key: w(fc.string(), mangled), value: w(tie("anyValue"), mangled) },
-			{ requiredKeys: [] },
-		),
-	}))
+	)
 	const attributes = w(
-		fc.array(
-			fc.record({ key: w(fc.string(), mangled), value: w(anyValue, mangled) }, { requiredKeys: [] }),
-			{
-				maxLength: 4,
-			},
-		),
+		Gen.array(Gen.partial({ key: w(Gen.text(), mangled), value: w(anyValue, mangled) }), {
+			maxLength: 4,
+		}),
 		mangled,
 	)
-	const resource = w(fc.record({ attributes }, { requiredKeys: [] }), mangled)
+	const resource = w(Gen.partial({ attributes }), mangled)
 	const scope = w(
-		fc.record(
-			{ name: w(fc.string(), mangled), version: w(fc.string(), mangled), attributes },
-			{ requiredKeys: [] },
-		),
+		Gen.partial({ name: w(Gen.text(), mangled), version: w(Gen.text(), mangled), attributes }),
 		mangled,
 	)
-	const span = fc.record(
-		{
-			traceId: w(id(16), mangled),
-			spanId: w(id(8), mangled),
-			parentSpanId: w(id(8), mangled),
-			traceState: w(fc.string(), mangled),
-			name: w(fc.string(), mangled),
-			kind: w(fc.integer({ min: 0, max: 5 }), mangled),
-			startTimeUnixNano: w(nanos, mangled),
-			endTimeUnixNano: w(nanos, mangled),
-			attributes,
-			events: w(
-				fc.array(
-					fc.record(
-						{ timeUnixNano: w(nanos, mangled), name: w(fc.string(), mangled), attributes },
-						{
-							requiredKeys: [],
-						},
-					),
-					{ maxLength: 2 },
-				),
-				mangled,
+	const span = Gen.partial({
+		traceId: w(id(16), mangled),
+		spanId: w(id(8), mangled),
+		parentSpanId: w(id(8), mangled),
+		traceState: w(Gen.text(), mangled),
+		name: w(Gen.text(), mangled),
+		kind: w(Gen.int(0, 5), mangled),
+		startTimeUnixNano: w(nanos, mangled),
+		endTimeUnixNano: w(nanos, mangled),
+		attributes,
+		events: w(
+			Gen.array(
+				Gen.partial({ timeUnixNano: w(nanos, mangled), name: w(Gen.text(), mangled), attributes }),
+				{ maxLength: 2 },
 			),
-			links: w(
-				fc.array(
-					fc.record(
-						{
-							traceId: w(id(16), mangled),
-							spanId: w(id(8), mangled),
-							traceState: w(fc.string(), mangled),
-							attributes,
-						},
-						{ requiredKeys: [] },
-					),
-					{ maxLength: 2 },
-				),
-				mangled,
-			),
-			status: w(
-				fc.record(
-					{ code: w(fc.integer({ min: 0, max: 2 }), mangled), message: w(fc.string(), mangled) },
-					{
-						requiredKeys: [],
-					},
-				),
-				mangled,
-			),
-		},
-		{ requiredKeys: [] },
-	)
-	const traces = fc.record(
-		{
-			resourceSpans: w(
-				fc.array(
-					fc.record(
-						{
-							resource,
-							schemaUrl: w(fc.string(), mangled),
-							scopeSpans: w(
-								fc.array(
-									fc.record(
-										{
-											scope,
-											schemaUrl: w(fc.string(), mangled),
-											spans: w(fc.array(span, { maxLength: 3 }), mangled),
-										},
-										{ requiredKeys: [] },
-									),
-									{ maxLength: 2 },
-								),
-								mangled,
-							),
-						},
-						{ requiredKeys: [] },
-					),
-					{ maxLength: 2 },
-				),
-				mangled,
-			),
-		},
-		{ requiredKeys: [] },
-	)
-	const logRecord = fc.record(
-		{
-			timeUnixNano: w(nanos, mangled),
-			observedTimeUnixNano: w(nanos, mangled),
-			severityNumber: w(fc.integer({ min: 0, max: 24 }), mangled),
-			severityText: w(fc.string(), mangled),
-			body: w(anyValue, mangled),
-			attributes,
-			flags: w(fc.integer({ min: 0, max: 255 }), mangled),
-			traceId: w(id(16), mangled),
-			spanId: w(id(8), mangled),
-		},
-		{ requiredKeys: [] },
-	)
-	const logs = fc.record(
-		{
-			resourceLogs: w(
-				fc.array(
-					fc.record(
-						{
-							resource,
-							schemaUrl: w(fc.string(), mangled),
-							scopeLogs: w(
-								fc.array(
-									fc.record(
-										{
-											scope,
-											schemaUrl: w(fc.string(), mangled),
-											logRecords: w(fc.array(logRecord, { maxLength: 3 }), mangled),
-										},
-										{ requiredKeys: [] },
-									),
-									{ maxLength: 2 },
-								),
-								mangled,
-							),
-						},
-						{ requiredKeys: [] },
-					),
-					{ maxLength: 2 },
-				),
-				mangled,
-			),
-		},
-		{ requiredKeys: [] },
-	)
-	const count = w(fc.oneof(fc.nat(), fc.nat().map(String)), mangled)
-	const double = w(fc.oneof(fc.double(), fc.constantFrom("NaN", "Infinity", "-Infinity")), mangled)
-	const exemplars = w(
-		fc.array(
-			fc.record(
-				{
+			mangled,
+		),
+		links: w(
+			Gen.array(
+				Gen.partial({
 					traceId: w(id(16), mangled),
 					spanId: w(id(8), mangled),
-					timeUnixNano: w(nanos, mangled),
-					asDouble: double,
-					filteredAttributes: attributes,
-				},
-				{ requiredKeys: [] },
+					traceState: w(Gen.text(), mangled),
+					attributes,
+				}),
+				{ maxLength: 2 },
 			),
+			mangled,
+		),
+		status: w(Gen.partial({ code: w(Gen.int(0, 2), mangled), message: w(Gen.text(), mangled) }), mangled),
+	})
+	const traces = Gen.partial({
+		resourceSpans: w(
+			Gen.array(
+				Gen.partial({
+					resource,
+					schemaUrl: w(Gen.text(), mangled),
+					scopeSpans: w(
+						Gen.array(
+							Gen.partial({
+								scope,
+								schemaUrl: w(Gen.text(), mangled),
+								spans: w(Gen.array(span, { maxLength: 3 }), mangled),
+							}),
+							{ maxLength: 2 },
+						),
+						mangled,
+					),
+				}),
+				{ maxLength: 2 },
+			),
+			mangled,
+		),
+	})
+	const logRecord = Gen.partial({
+		timeUnixNano: w(nanos, mangled),
+		observedTimeUnixNano: w(nanos, mangled),
+		severityNumber: w(Gen.int(0, 24), mangled),
+		severityText: w(Gen.text(), mangled),
+		body: w(anyValue, mangled),
+		attributes,
+		flags: w(Gen.int(0, 255), mangled),
+		traceId: w(id(16), mangled),
+		spanId: w(id(8), mangled),
+	})
+	const logs = Gen.partial({
+		resourceLogs: w(
+			Gen.array(
+				Gen.partial({
+					resource,
+					schemaUrl: w(Gen.text(), mangled),
+					scopeLogs: w(
+						Gen.array(
+							Gen.partial({
+								scope,
+								schemaUrl: w(Gen.text(), mangled),
+								logRecords: w(Gen.array(logRecord, { maxLength: 3 }), mangled),
+							}),
+							{ maxLength: 2 },
+						),
+						mangled,
+					),
+				}),
+				{ maxLength: 2 },
+			),
+			mangled,
+		),
+	})
+	const count = w(Gen.oneOf(Gen.natural, Gen.map(Gen.natural, String)), mangled)
+	const double = w(Gen.oneOf(Gen.number, Gen.pick(["NaN", "Infinity", "-Infinity"])), mangled)
+	const exemplars = w(
+		Gen.array(
+			Gen.partial({
+				traceId: w(id(16), mangled),
+				spanId: w(id(8), mangled),
+				timeUnixNano: w(nanos, mangled),
+				asDouble: double,
+				filteredAttributes: attributes,
+			}),
 			{ maxLength: 2 },
 		),
 		mangled,
@@ -340,138 +288,96 @@ const otlpBodies = (mangled: boolean) => {
 		startTimeUnixNano: w(nanos, mangled),
 		timeUnixNano: w(nanos, mangled),
 		exemplars,
-		flags: w(fc.nat(255), mangled),
+		flags: w(Gen.int(0, 255), mangled),
 	}
-	const numberPoint = fc.oneof(
-		fc.record({ ...point, asDouble: double }, { requiredKeys: [] }),
-		fc.record(
-			{ ...point, asInt: w(fc.oneof(fc.integer(), fc.bigInt().map(String)), mangled) },
-			{ requiredKeys: [] },
-		),
+	const numberPoint = Gen.oneOf(
+		Gen.partial({ ...point, asDouble: double }),
+		Gen.partial({ ...point, asInt: w(Gen.oneOf(Gen.integer, Gen.map(Gen.int64, String)), mangled) }),
 	)
 	const buckets = w(
-		fc.record(
-			{
-				offset: w(fc.integer({ min: -100, max: 100 }), mangled),
-				bucketCounts: w(fc.array(count, { maxLength: 4 }), mangled),
-			},
-			{ requiredKeys: [] },
-		),
+		Gen.partial({
+			offset: w(Gen.int(-100, 100), mangled),
+			bucketCounts: w(Gen.array(count, { maxLength: 4 }), mangled),
+		}),
 		mangled,
 	)
-	const histogramPoint = fc.record(
-		{
-			...point,
-			count,
-			sum: double,
-			bucketCounts: w(fc.array(count, { maxLength: 4 }), mangled),
-			explicitBounds: w(fc.array(double, { maxLength: 3 }), mangled),
-			min: double,
-			max: double,
-		},
-		{ requiredKeys: [] },
-	)
-	const expPoint = fc.record(
-		{
-			...point,
-			count,
-			sum: double,
-			scale: w(fc.integer({ min: -10, max: 20 }), mangled),
-			zeroCount: count,
-			positive: buckets,
-			negative: buckets,
-			min: double,
-			max: double,
-		},
-		{ requiredKeys: [] },
-	)
-	const points = <T>(arb: fc.Arbitrary<T>) => w(fc.array(arb, { maxLength: 3 }), mangled)
-	const temporality = w(fc.integer({ min: 0, max: 2 }), mangled)
-	const metric = fc.oneof(
-		fc.record(
-			{
-				name: w(fc.string(), mangled),
-				unit: w(fc.string(), mangled),
-				gauge: w(fc.record({ dataPoints: points(numberPoint) }, { requiredKeys: [] }), mangled),
-			},
-			{ requiredKeys: [] },
-		),
-		fc.record(
-			{
-				name: w(fc.string(), mangled),
-				sum: w(
-					fc.record(
-						{
-							dataPoints: points(numberPoint),
-							aggregationTemporality: temporality,
-							isMonotonic: w(fc.boolean(), mangled),
-						},
-						{ requiredKeys: [] },
-					),
-					mangled,
-				),
-			},
-			{ requiredKeys: [] },
-		),
-		fc.record(
-			{
-				name: w(fc.string(), mangled),
-				histogram: w(
-					fc.record(
-						{ dataPoints: points(histogramPoint), aggregationTemporality: temporality },
-						{ requiredKeys: [] },
-					),
-					mangled,
-				),
-			},
-			{ requiredKeys: [] },
-		),
-		fc.record(
-			{
-				name: w(fc.string(), mangled),
-				exponentialHistogram: w(
-					fc.record(
-						{ dataPoints: points(expPoint), aggregationTemporality: temporality },
-						{ requiredKeys: [] },
-					),
-					mangled,
-				),
-			},
-			{ requiredKeys: [] },
-		),
-	)
-	const metrics = fc.record(
-		{
-			resourceMetrics: w(
-				fc.array(
-					fc.record(
-						{
-							resource,
-							schemaUrl: w(fc.string(), mangled),
-							scopeMetrics: w(
-								fc.array(
-									fc.record(
-										{
-											scope,
-											schemaUrl: w(fc.string(), mangled),
-											metrics: w(fc.array(metric, { maxLength: 3 }), mangled),
-										},
-										{ requiredKeys: [] },
-									),
-									{ maxLength: 2 },
-								),
-								mangled,
-							),
-						},
-						{ requiredKeys: [] },
-					),
-					{ maxLength: 2 },
-				),
+	const histogramPoint = Gen.partial({
+		...point,
+		count,
+		sum: double,
+		bucketCounts: w(Gen.array(count, { maxLength: 4 }), mangled),
+		explicitBounds: w(Gen.array(double, { maxLength: 3 }), mangled),
+		min: double,
+		max: double,
+	})
+	const expPoint = Gen.partial({
+		...point,
+		count,
+		sum: double,
+		scale: w(Gen.int(-10, 20), mangled),
+		zeroCount: count,
+		positive: buckets,
+		negative: buckets,
+		min: double,
+		max: double,
+	})
+	const points = <T>(arb: Gen.Arbitrary<T>) => w(Gen.array(arb, { maxLength: 3 }), mangled)
+	const temporality = w(Gen.int(0, 2), mangled)
+	const metric = Gen.oneOf(
+		Gen.partial({
+			name: w(Gen.text(), mangled),
+			unit: w(Gen.text(), mangled),
+			gauge: w(Gen.partial({ dataPoints: points(numberPoint) }), mangled),
+		}),
+		Gen.partial({
+			name: w(Gen.text(), mangled),
+			sum: w(
+				Gen.partial({
+					dataPoints: points(numberPoint),
+					aggregationTemporality: temporality,
+					isMonotonic: w(Gen.boolean, mangled),
+				}),
 				mangled,
 			),
-		},
-		{ requiredKeys: [] },
+		}),
+		Gen.partial({
+			name: w(Gen.text(), mangled),
+			histogram: w(
+				Gen.partial({ dataPoints: points(histogramPoint), aggregationTemporality: temporality }),
+				mangled,
+			),
+		}),
+		Gen.partial({
+			name: w(Gen.text(), mangled),
+			exponentialHistogram: w(
+				Gen.partial({ dataPoints: points(expPoint), aggregationTemporality: temporality }),
+				mangled,
+			),
+		}),
 	)
+	const metrics = Gen.partial({
+		resourceMetrics: w(
+			Gen.array(
+				Gen.partial({
+					resource,
+					schemaUrl: w(Gen.text(), mangled),
+					scopeMetrics: w(
+						Gen.array(
+							Gen.partial({
+								scope,
+								schemaUrl: w(Gen.text(), mangled),
+								metrics: w(Gen.array(metric, { maxLength: 3 }), mangled),
+							}),
+							{ maxLength: 2 },
+						),
+						mangled,
+					),
+				}),
+				{ maxLength: 2 },
+			),
+			mangled,
+		),
+	})
 	return { traces, logs, metrics }
 }
 
@@ -512,26 +418,28 @@ const replaceAt = (root: unknown, path: ReadonlyArray<string | number>, replacem
  * time is what reaches the encoders: a body with several is almost always
  * refused at the boundary before any of them is read.
  */
-const oneWrongValue = <T>(arb: fc.Arbitrary<T>) =>
-	fc.tuple(arb, fc.nat(), wrongType).map(([body, pick, bad]) => {
+const oneWrongValue = <T>(arb: Gen.Arbitrary<T>) =>
+	Gen.map(Gen.all([arb, Gen.natural, wrongType]), ([body, pick, bad]) => {
 		const all = paths(body)
 		return replaceAt(body, Arr.getUnsafe(all, pick % all.length), bad)
 	})
 
 describe("OTLP protobuf ingest", () => {
 	it("encodes every span of a well-formed request into rows that fit the traces columns", () => {
-		fc.assert(
-			fc.property(valid.traces, (request) => {
+		Gen.assert(
+			valid.traces,
+			(request) => {
 				const decoded = Result.getOrThrow(decodeTraceRequest(encodeTraceRequest(request)))
 				assertRowsFit(() => encodeTraces(decoded))
-			}),
-			{ numRuns: 300 },
+			},
+			{ runs: 300 },
 		)
 	})
 
 	it("turns arbitrary bytes into a decode error or rows that fit", () => {
-		fc.assert(
-			fc.property(fc.uint8Array({ maxLength: 256 }), (bytes) => {
+		Gen.assert(
+			Gen.bytes({ maxLength: 256 }),
+			(bytes) => {
 				for (const [decode, encode] of [
 					[decodeTraceRequest, encodeTraces],
 					[decodeLogsRequest, encodeLogs],
@@ -541,8 +449,8 @@ describe("OTLP protobuf ingest", () => {
 					if (Result.isFailure(decoded)) continue // OtlpDecodeFailed: a 400
 					assertRowsFit(() => encode(decoded.success))
 				}
-			}),
-			{ numRuns: 500 },
+			},
+			{ runs: 500 },
 		)
 	})
 })
@@ -556,64 +464,57 @@ const ingestJson = (signal: "traces" | "logs" | "metrics", body: unknown) => {
 }
 
 describe("OTLP JSON ingest", () => {
-	const validBySignal: Record<"traces" | "logs" | "metrics", fc.Arbitrary<unknown>> = valid
+	const validBySignal: Record<"traces" | "logs" | "metrics", Gen.Arbitrary<unknown>> = valid
 	for (const signal of ["traces", "logs", "metrics"] as const)
 		it(`handles any single wrong value in a ${signal} body`, () => {
-			fc.assert(
-				fc.property(oneWrongValue(validBySignal[signal]), (body) => ingestJson(signal, body)),
-				{ numRuns: 2000 },
-			)
+			Gen.assert(oneWrongValue(validBySignal[signal]), (body) => ingestJson(signal, body), {
+				runs: 2000,
+			})
 		})
 
 	it("rejects a malformed trace body at the boundary or stores rows that fit", () => {
-		fc.assert(
-			fc.property(mangled.traces, (body) => ingestJson("traces", body)),
-			{ numRuns: 1000 },
-		)
+		Gen.assert(mangled.traces, (body) => ingestJson("traces", body), { runs: 1000 })
 	})
 
 	it("rejects a malformed log body at the boundary or stores rows that fit", () => {
-		fc.assert(
-			fc.property(mangled.logs, (body) => ingestJson("logs", body)),
-			{ numRuns: 1000 },
-		)
+		Gen.assert(mangled.logs, (body) => ingestJson("logs", body), { runs: 1000 })
 	})
 
 	it("rejects a malformed metrics body at the boundary or stores rows that fit", () => {
-		fc.assert(
-			fc.property(mangled.metrics, (body) => ingestJson("metrics", body)),
-			{ numRuns: 1000 },
-		)
+		Gen.assert(mangled.metrics, (body) => ingestJson("metrics", body), { runs: 1000 })
 	})
 
 	it("stores every well-formed metrics body as rows that fit", () => {
-		fc.assert(
-			fc.property(valid.metrics, (body) => {
+		Gen.assert(
+			valid.metrics,
+			(body) => {
 				expect(Result.isSuccess(checkOtlpJson("metrics", body))).toBe(true)
 				ingestJson("metrics", body)
-			}),
-			{ numRuns: 500 },
+			},
+			{ runs: 500 },
 		)
 	})
 
 	it("accepts every well-formed body the protobuf path would", () => {
-		fc.assert(
-			fc.property(valid.traces, valid.logs, (traces, logs) => {
+		Gen.assert(
+			Gen.all([valid.traces, valid.logs]),
+			([traces, logs]) => {
 				expect(Result.isSuccess(checkOtlpJson("traces", traces))).toBe(true)
 				expect(Result.isSuccess(checkOtlpJson("logs", logs))).toBe(true)
-			}),
-			{ numRuns: 300 },
+			},
+			{ runs: 300 },
 		)
 	})
 
 	it("survives any JSON value as a body", () => {
-		fc.assert(
-			fc.property(fc.jsonValue(), (body) => {
+		Gen.assert(
+			Gen.jsonValue,
+			(body) => {
 				ingestJson("traces", body)
 				ingestJson("logs", body)
 				ingestJson("metrics", body)
-			}),
-			{ numRuns: 300 },
+			},
+			{ runs: 300 },
 		)
 	})
 })

@@ -1,4 +1,4 @@
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import type { GridItem, Layout } from "../src/index.ts"
 
 // Generators shared by the property and parity suites. Layouts are deliberately
@@ -9,18 +9,18 @@ import type { GridItem, Layout } from "../src/index.ts"
 export const CANONICAL_COLS = 12
 
 export const itemArb = (cols: number) =>
-	fc
-		.record({
-			x: fc.integer({ min: -2, max: cols + 2 }),
-			y: fc.integer({ min: 0, max: 40 }),
-			w: fc.integer({ min: 1, max: cols + 2 }),
-			h: fc.integer({ min: 1, max: 10 }),
-			minW: fc.option(fc.integer({ min: 1, max: 4 }), { nil: undefined }),
-			minH: fc.option(fc.integer({ min: 1, max: 4 }), { nil: undefined }),
-			maxW: fc.option(fc.integer({ min: 4, max: Math.max(4, cols) }), { nil: undefined }),
-			maxH: fc.option(fc.integer({ min: 4, max: 12 }), { nil: undefined }),
-		})
-		.map(({ minW, minH, maxW, maxH, ...box }) => {
+	Gen.map(
+		Gen.all({
+			x: Gen.int(-2, cols + 2),
+			y: Gen.int(0, 40),
+			w: Gen.int(1, cols + 2),
+			h: Gen.int(1, 10),
+			minW: Gen.optional(Gen.int(1, 4)),
+			minH: Gen.optional(Gen.int(1, 4)),
+			maxW: Gen.optional(Gen.int(4, Math.max(4, cols))),
+			maxH: Gen.optional(Gen.int(4, 12)),
+		}),
+		({ minW, minH, maxW, maxH, ...box }) => {
 			// Absent, not `undefined`: stored layouts omit the keys.
 			const item: {
 				x: number
@@ -37,46 +37,49 @@ export const itemArb = (cols: number) =>
 			if (maxW !== undefined) item.maxW = maxW
 			if (maxH !== undefined) item.maxH = maxH
 			return item
-		})
+		},
+	)
 
-export const layoutArb = (cols: number, maxLength = 40): fc.Arbitrary<Layout> =>
-	fc
-		.array(itemArb(cols), { minLength: 0, maxLength })
-		.map((items) => items.map((item, index): GridItem => ({ i: `w${index}`, ...item })))
+export const layoutArb = (cols: number, maxLength = 40): Gen.Arbitrary<Layout> =>
+	Gen.map(Gen.array(itemArb(cols), { minLength: 0, maxLength }), (items) =>
+		items.map((item, index): GridItem => ({ i: `w${index}`, ...item })),
+	)
 
 /** A layout that is already in bounds, like anything the grid has drawn once. */
-export const cleanLayoutArb = (cols: number, maxLength = 40): fc.Arbitrary<Layout> =>
-	fc
-		.array(
-			fc
-				.record({
-					w: fc.integer({ min: 1, max: cols }),
-					h: fc.integer({ min: 1, max: 8 }),
-					x: fc.nat(),
-					y: fc.integer({ min: 0, max: 40 }),
-				})
-				.map((box) => ({ ...box, x: box.x % (cols - box.w + 1) })),
+export const cleanLayoutArb = (cols: number, maxLength = 40): Gen.Arbitrary<Layout> =>
+	Gen.map(
+		Gen.array(
+			Gen.map(
+				Gen.all({
+					w: Gen.int(1, cols),
+					h: Gen.int(1, 8),
+					x: Gen.natural,
+					y: Gen.int(0, 40),
+				}),
+				(box) => ({ ...box, x: box.x % (cols - box.w + 1) }),
+			),
 			{ minLength: 1, maxLength },
-		)
-		.map((items) => items.map((item, index): GridItem => ({ i: `w${index}`, ...item })))
+		),
+		(items) => items.map((item, index): GridItem => ({ i: `w${index}`, ...item })),
+	)
 
 export type Op =
 	| { readonly kind: "move"; readonly pick: number; readonly x: number; readonly y: number }
 	| { readonly kind: "resize"; readonly pick: number; readonly w: number; readonly h: number }
 
-export const opArb = (cols: number): fc.Arbitrary<Op> =>
-	fc.oneof(
-		fc.record({
-			kind: fc.constant("move" as const),
-			pick: fc.nat(),
-			x: fc.integer({ min: -1, max: cols }),
-			y: fc.integer({ min: -1, max: 50 }),
+export const opArb = (cols: number): Gen.Arbitrary<Op> =>
+	Gen.oneOf(
+		Gen.all({
+			kind: Gen.Constant("move" as const),
+			pick: Gen.natural,
+			x: Gen.int(-1, cols),
+			y: Gen.int(-1, 50),
 		}),
-		fc.record({
-			kind: fc.constant("resize" as const),
-			pick: fc.nat(),
-			w: fc.integer({ min: 0, max: cols + 1 }),
-			h: fc.integer({ min: 0, max: 12 }),
+		Gen.all({
+			kind: Gen.Constant("resize" as const),
+			pick: Gen.natural,
+			w: Gen.int(0, cols + 1),
+			h: Gen.int(0, 12),
 		}),
 	)
 

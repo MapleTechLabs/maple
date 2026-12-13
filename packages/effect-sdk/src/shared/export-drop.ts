@@ -1,4 +1,4 @@
-import { Result } from "effect"
+import { Number as Num, Result } from "effect"
 
 /** Telemetry an exporter gave up on. */
 export interface ExportDrop {
@@ -26,8 +26,8 @@ export type ReportDrop = (
 	reason: ExportDrop["reason"],
 ) => (count: number) => void
 
-/** The order of magnitude of a running total, -1 before anything was dropped. */
-const magnitude = (n: number) => (n === 0 ? -1 : Math.floor(Math.log10(n)))
+/** The order of magnitude of a running (integer) total, -1 before anything was dropped. */
+const magnitude = (n: number) => (n === 0 ? -1 : Num.decrement(`${n}`.length))
 
 const describe = (signal: ExportDrop["signal"], reason: ExportDrop["reason"]) => {
 	const items = signal === "traces" ? "spans" : "log records"
@@ -52,7 +52,7 @@ export const makeDropReporter = (options: DropOptions & { readonly logPrefix: st
 	return (signal, reason) => (count) => {
 		if (count <= 0) return
 		const before = totals[signal]
-		const total = before + count
+		const total = Num.sum(before, count)
 		totals[signal] = total
 		if (options.onDrop !== undefined) {
 			const onDrop = options.onDrop

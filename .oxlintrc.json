@@ -54,6 +54,10 @@
 		"maple/no-try-catch": "error",
 		"maple/no-yield-in-loop": "error",
 		"maple/no-date-parse": "error",
+		// In Effect workspace sources and modules importing Effect, including synchronous callbacks.
+		"maple/no-native-date": "error",
+		"maple/no-native-math": "error",
+		"maple/no-native-arithmetic": "error",
 		// Event cancels in a Stream stage run after the dispatch (scripts/oxlint-plugins/event-rules.mjs).
 		"maple/no-late-event-cancel": "error",
 		"typescript/no-explicit-any": "error",
@@ -80,6 +84,19 @@
 		"require-yield": "off"
 	},
 	"overrides": [
+		// Benchmarks deliberately measure host operations. Tests can calculate expected values independently.
+		{
+			"files": ["**/bench/**", "**/bench-harness.ts"],
+			"rules": {
+				"maple/no-native-date": "off",
+				"maple/no-native-math": "off",
+				"maple/no-native-arithmetic": "off"
+			}
+		},
+		{
+			"files": ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"],
+			"rules": { "maple/no-native-arithmetic": "off" }
+		},
 		// Effect AI toolkits live in apps/ai, apps/security-audit, and packages/ai-platform; elsewhere `toLayer` is Effect UI's Query and Command services.
 		{
 			"files": ["apps/ai/**", "apps/security-audit/**", "packages/ai-platform/**"],

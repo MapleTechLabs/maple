@@ -298,8 +298,9 @@ export class ErrorIssueTimeseriesPoint extends Schema.Class<ErrorIssueTimeseries
 }) {}
 
 export class ErrorIssueSampleTrace extends Schema.Class<ErrorIssueSampleTrace>("ErrorIssueSampleTrace")({
-	traceId: TraceId,
-	spanId: SpanId,
+	// `None` when the occurrence has no trace, or was not recorded on a span (an exception on a log).
+	traceId: Schema.OptionFromNullOr(TraceId),
+	spanId: Schema.OptionFromNullOr(SpanId),
 	serviceName: Schema.String,
 	timestamp: IsoDateTimeString,
 	exceptionMessage: Schema.String,

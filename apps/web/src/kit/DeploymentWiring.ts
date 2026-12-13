@@ -41,16 +41,23 @@ const label = <M>(h: Html.H<M>, node: WiringNode, x: number, anchor: "start" | "
 	h.svgText
 		.attrs({
 			x: String(anchor === "end" ? x - LABEL_GAP : x + LABEL_GAP),
-			y: String(node.y + 4),
+			y: String(node.y + (node.kind ? -2 : 4)),
 			"text-anchor": anchor,
 			class: node.external ? "fill-muted-foreground text-2xs" : "fill-foreground text-2xs",
 		})
-		.children(
-			fitLabel(
-				node.service === null ? node.label : `${node.label} · ${node.service}`,
-				labelChars(x, anchor),
-			),
-		)
+		.children(fitLabel(node.service ?? node.label, labelChars(x, anchor)))
+
+const kindLabel = <M>(h: Html.H<M>, node: WiringNode, x: number, anchor: "start" | "end") =>
+	node.kind
+		? h.svgText
+				.attrs({
+					x: String(anchor === "end" ? x - LABEL_GAP : x + LABEL_GAP),
+					y: String(node.y + 10),
+					"text-anchor": anchor,
+					class: "fill-muted-foreground text-3xs",
+				})
+				.children(fitLabel(node.kind, labelChars(x, anchor)))
+		: null
 
 const dot = <M>(h: Html.H<M>, node: WiringNode, x: number) =>
 	h.circle.attrs({
@@ -76,7 +83,7 @@ export const DeploymentWiring = <M>(
 		h.svg
 			.attrs({
 				viewBox: `0 0 ${layout.width} ${layout.height}`,
-				class: "block w-full max-w-xl",
+				class: "mx-auto block w-full max-w-xl",
 				role: "img",
 				"aria-label": `${layout.paths.length} ${layout.paths.length === 1 ? "binding" : "bindings"}, listed below`,
 			})
@@ -95,10 +102,12 @@ export const DeploymentWiring = <M>(
 				...Arr.flatMap(layout.sources, (n) => [
 					dot(h, n, layout.leftX),
 					label(h, n, layout.leftX, "end"),
+					kindLabel(h, n, layout.leftX, "end"),
 				]),
 				...Arr.flatMap(layout.targets, (n) => [
 					dot(h, n, layout.rightX),
 					label(h, n, layout.rightX, "start"),
+					kindLabel(h, n, layout.rightX, "start"),
 				]),
 			),
 		// The graph's text alternative: each binding, one item per edge.

@@ -1,5 +1,6 @@
 import { Context, Layer, Metric } from "effect"
 import { constVoid } from "effect/Function"
+import { nowNanos } from "./time.js"
 
 export interface MetricBuffer {
 	readonly layer: Layer.Layer<never>
@@ -34,7 +35,7 @@ type MetricsState =
  */
 export const makeMetricBuffer = (): MetricBuffer => {
 	let state: MetricsState = { _tag: "Uncaptured", disabled: false }
-	const startTimeUnixNano = (BigInt(Date.now()) * 1_000_000n).toString()
+	const startTimeUnixNano = String(nowNanos())
 	const isDisabled = (): boolean =>
 		state._tag === "Sealed" || (state._tag !== "Capturing" && state.disabled)
 	const onUpdate = (): void => {

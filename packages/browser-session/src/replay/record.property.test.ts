@@ -1,7 +1,7 @@
 // TEST-SEAM: This focused test replaces process-global modules that have no instance-level injection seam.
 // SAFETY-FILE: JSON in this test is emitted by the recorder under test before its fields are asserted.
 // BOUNDARY-FILE: Test doubles mirror intentionally untyped external callbacks.
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Arr from "effect/Array"
 
@@ -126,7 +126,7 @@ type Command =
 	| { kind: "outcome"; outcome: Outcome }
 	| { kind: "wait"; ms: number }
 
-const outcome = fc.constantFrom<Outcome>(
+const outcome = Gen.pick([
 	"accepted",
 	"accepted",
 	"accepted",
@@ -135,19 +135,19 @@ const outcome = fc.constantFrom<Outcome>(
 	"retry",
 	"gzip-error",
 	"exhausted",
-)
-const size = fc.oneof(fc.integer({ min: 0, max: 2_000 }), fc.integer({ min: 20_000, max: 120_000 }))
-const command: fc.Arbitrary<Command> = fc.oneof(
-	{ weight: 2, arbitrary: fc.record({ kind: fc.constant("snapshot" as const), size }) },
+])
+const size = Gen.oneOf(Gen.int(0, 2_000), Gen.int(20_000, 120_000))
+const command: Gen.Arbitrary<Command> = Gen.weighted(
+	{ weight: 2, arbitrary: Gen.all({ kind: Gen.Constant("snapshot" as const), size }) },
 	{
 		weight: 6,
-		arbitrary: fc.record({ kind: fc.constant("incremental" as const), size, input: fc.boolean() }),
+		arbitrary: Gen.all({ kind: Gen.Constant("incremental" as const), size, input: Gen.boolean }),
 	},
-	{ weight: 2, arbitrary: fc.record({ kind: fc.constant("flush" as const), outcome }) },
-	{ weight: 2, arbitrary: fc.record({ kind: fc.constant("outcome" as const), outcome }) },
+	{ weight: 2, arbitrary: Gen.all({ kind: Gen.Constant("flush" as const), outcome }) },
+	{ weight: 2, arbitrary: Gen.all({ kind: Gen.Constant("outcome" as const), outcome }) },
 	{
 		weight: 1,
-		arbitrary: fc.record({ kind: fc.constant("wait" as const), ms: fc.integer({ min: 0, max: 20_000 }) }),
+		arbitrary: Gen.all({ kind: Gen.Constant("wait" as const), ms: Gen.int(0, 20_000) }),
 	},
 )
 
@@ -169,8 +169,9 @@ afterEach(() => {
 
 describe("startRecording, under any sequence of events, flushes and upload outcomes", () => {
 	it("uploads every kept event once, in order, in well-formed chunks that reopen at a snapshot after a loss", async () => {
-		await fc.assert(
-			fc.asyncProperty(fc.array(command, { maxLength: 60 }), async (commands) => {
+		await Gen.assertAsync(
+			Gen.array(command, { maxLength: 60 }),
+			async (commands) => {
 				vi.useFakeTimers()
 				posted = []
 				outcomes = []
@@ -231,65 +232,63 @@ describe("startRecording, under any sequence of events, flushes and upload outco
 					}
 					previous = uid
 				}
-			}),
-			{ numRuns: 150 },
+			},
+			{ runs: 150 },
 		)
 	})
 })
 
 describe("startBufferedRecording, under any sequence of events", () => {
 	it("drains at most two playable segments, oldest first, under the size cap", async () => {
-		await fc.assert(
-			fc.asyncProperty(
-				fc.array(
-					fc.oneof(
-						fc.record({ kind: fc.constant("snapshot" as const), size }),
-						fc.record({ kind: fc.constant("incremental" as const), size, input: fc.boolean() }),
-						fc.record({ kind: fc.constant("drain" as const) }),
-					),
-					{ maxLength: 80 },
+		await Gen.assertAsync(
+			Gen.array(
+				Gen.oneOf(
+					Gen.all({ kind: Gen.Constant("snapshot" as const), size }),
+					Gen.all({ kind: Gen.Constant("incremental" as const), size, input: Gen.boolean }),
+					Gen.all({ kind: Gen.Constant("drain" as const) }),
 				),
-				async (commands) => {
-					posted = []
-					outcomes = []
-					emitted = []
-					nextSeq = 0
-					const recorder = startBufferedRecording(CONFIG, "session-1")
-					const drains: Posted[][] = []
-					for (const step of commands) {
-						if (step.kind === "snapshot") snapshot(step.size)
-						else if (step.kind === "incremental") emit(INCREMENTAL, step.size, step.input ? 2 : 0)
-						else {
-							const before = posted.length
-							await recorder.drain()
-							drains.push(posted.slice(before))
-						}
-					}
-					recorder.stop()
-
-					for (const segments of drains) {
-						expect(segments.length).toBeLessThanOrEqual(2)
-						const uids = segments.flatMap((chunk) => chunk.events.map((event) => event.uid))
-						for (let i = 1; i < uids.length; i++)
-							expect(uids[i]).toBeGreaterThan(Arr.getUnsafe(uids, i - 1))
-						const bytes = segments.reduce(
-							(sum, chunk) => sum + chunk.bytes - chunk.events.length - 1,
-							0,
-						)
-						expect(bytes).toBeLessThanOrEqual(4 * 1024 * 1024)
-						for (const chunk of segments) {
-							expect(chunk.events.map((event) => event.type).slice(0, 2)).toEqual([
-								META,
-								FULL_SNAPSHOT,
-							])
-							expect(chunk.isCheckpoint).toBe(true)
-							expect(chunk.eventCount).toBe(chunk.events.length)
-							expect(chunk.durationMs).toBeGreaterThanOrEqual(0)
-						}
-					}
-				},
+				{ maxLength: 80 },
 			),
-			{ numRuns: 150 },
+			async (commands) => {
+				posted = []
+				outcomes = []
+				emitted = []
+				nextSeq = 0
+				const recorder = startBufferedRecording(CONFIG, "session-1")
+				const drains: Posted[][] = []
+				for (const step of commands) {
+					if (step.kind === "snapshot") snapshot(step.size)
+					else if (step.kind === "incremental") emit(INCREMENTAL, step.size, step.input ? 2 : 0)
+					else {
+						const before = posted.length
+						await recorder.drain()
+						drains.push(posted.slice(before))
+					}
+				}
+				recorder.stop()
+
+				for (const segments of drains) {
+					expect(segments.length).toBeLessThanOrEqual(2)
+					const uids = segments.flatMap((chunk) => chunk.events.map((event) => event.uid))
+					for (let i = 1; i < uids.length; i++)
+						expect(uids[i]).toBeGreaterThan(Arr.getUnsafe(uids, i - 1))
+					const bytes = segments.reduce(
+						(sum, chunk) => sum + chunk.bytes - chunk.events.length - 1,
+						0,
+					)
+					expect(bytes).toBeLessThanOrEqual(4 * 1024 * 1024)
+					for (const chunk of segments) {
+						expect(chunk.events.map((event) => event.type).slice(0, 2)).toEqual([
+							META,
+							FULL_SNAPSHOT,
+						])
+						expect(chunk.isCheckpoint).toBe(true)
+						expect(chunk.eventCount).toBe(chunk.events.length)
+						expect(chunk.durationMs).toBeGreaterThanOrEqual(0)
+					}
+				}
+			},
+			{ runs: 150 },
 		)
 	})
 })
