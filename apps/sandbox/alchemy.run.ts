@@ -12,7 +12,7 @@ import {
 } from "@maple/infra/cloudflare"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { sandboxSecrets } from "./alchemy/secrets.ts"
 import type { Executor, Sandbox } from "./src/worker.ts"
 
@@ -40,9 +40,16 @@ const mirrorBackups = Effect.gen(function* () {
 			{
 				id: "expire-mirror-backups",
 				enabled: true,
-				deleteObjectsTransition: { condition: { type: "Age", maxAge: 8 * 24 * 60 * 60 } },
+				deleteObjectsTransition: {
+					condition: {
+						type: "Age",
+						maxAge: Num.multiply(Num.multiply(Num.multiply(8, 24), 60), 60),
+					},
+				},
 				// A container sleeping mid-upload leaves parts object expiry never sees.
-				abortMultipartUploadsTransition: { condition: { type: "Age", maxAge: 24 * 60 * 60 } },
+				abortMultipartUploadsTransition: {
+					condition: { type: "Age", maxAge: Num.multiply(Num.multiply(24, 60), 60) },
+				},
 			},
 		],
 		// A cache: every archive can be rebuilt by one clone, so a teardown may empty it.

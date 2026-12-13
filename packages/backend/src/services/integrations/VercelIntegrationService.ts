@@ -7,6 +7,7 @@
  * (create, patch, delete duplicates), which makes the drains converge after any race or
  * interrupted request. Telemetry itself flows through the drains; nothing here reads it.
  */
+import { abs } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import {
 	IntegrationsNotConnectedError,
@@ -38,6 +39,7 @@ import {
 	type VercelDeploymentRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	Context,
@@ -113,14 +115,14 @@ const NEW_TEAM_RESET = {
 	deploymentsWatermarkAt: null,
 } as const
 
-const DISCOVERY_TTL_MS = 60 * 60_000
-const LEASE_MS = 4 * 60_000
+const DISCOVERY_TTL_MS = Num.multiply(60, 60_000)
+const LEASE_MS = Num.multiply(4, 60_000)
 /** One org's pass must end inside its lease; what is left resumes next tick. */
 const POLL_BUDGET = Duration.seconds(150)
 
 /** Deployment state changes after creation, so each read re-covers the last hour. */
-const DEPLOYMENT_LOOKBACK_MS = 60 * 60_000
-const INITIAL_DEPLOYMENTS_MS = 7 * 24 * 60 * 60_000
+const DEPLOYMENT_LOOKBACK_MS = Num.multiply(60, 60_000)
+const INITIAL_DEPLOYMENTS_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
 const DEPLOYMENT_PAGES_PER_TICK = 5
 const DEPLOYMENTS_KEPT_PER_PROJECT = 50
 const ORG_CONCURRENCY = 3
@@ -300,7 +302,9 @@ const vercelPollFailure = (error: VercelApiError): PollFailure =>
 					_tag: "RateLimited",
 					message: error.message,
 					retryAfterMs:
-						error.retryAfterSeconds === undefined ? undefined : error.retryAfterSeconds * 1000,
+						error.retryAfterSeconds === undefined
+							? undefined
+							: Num.multiply(error.retryAfterSeconds, 1000),
 				}
 			: { _tag: "Upstream", message: error.message }
 
@@ -622,7 +626,7 @@ export class VercelIntegrationService extends Context.Service<
 				? rule !== undefined &&
 					more.length === 0 &&
 					rule.type === "head_sampling" &&
-					Math.abs(rule.rate - forwarding.samplingRate) < 1e-6 &&
+					abs(Num.subtract(rule.rate, forwarding.samplingRate)) < 1e-6 &&
 					rule.env === undefined &&
 					rule.requestPath === undefined
 				: rule === undefined
@@ -955,7 +959,7 @@ export class VercelIntegrationService extends Context.Service<
 					const kept = new Map<string, number>()
 					const stale = Arr.map(
 						Arr.filter(rows, (row) => {
-							const count = (kept.get(row.projectId) ?? 0) + 1
+							const count = Num.increment(kept.get(row.projectId) ?? 0)
 							kept.set(row.projectId, count)
 							return count > DEPLOYMENTS_KEPT_PER_PROJECT
 						}),
@@ -1487,7 +1491,10 @@ export class VercelIntegrationService extends Context.Service<
 				const token = yield* decryptToken(claimed)
 				let forwarding: VercelForwarding = claimed
 
-				if (claimed.discoveredAt === null || now - claimed.discoveredAt >= DISCOVERY_TTL_MS) {
+				if (
+					claimed.discoveredAt === null ||
+					Num.subtract(now, claimed.discoveredAt) >= DISCOVERY_TTL_MS
+				) {
 					const projects = yield* Effect.result(listProjects(httpClient, token, claimed.teamId))
 					if (Result.isSuccess(projects)) {
 						yield* storeProjects(orgId, claimed.teamId, projects.success, now)
@@ -1506,8 +1513,8 @@ export class VercelIntegrationService extends Context.Service<
 
 				const since =
 					claimed.deploymentsWatermarkAt === null
-						? now - INITIAL_DEPLOYMENTS_MS
-						: claimed.deploymentsWatermarkAt - DEPLOYMENT_LOOKBACK_MS
+						? Num.subtract(now, INITIAL_DEPLOYMENTS_MS)
+						: Num.subtract(claimed.deploymentsWatermarkAt, DEPLOYMENT_LOOKBACK_MS)
 				let deploymentsUpserted = 0
 				const listed = yield* Effect.result(
 					listDeployments(httpClient, token, claimed.teamId, since, DEPLOYMENT_PAGES_PER_TICK),
@@ -1515,10 +1522,10 @@ export class VercelIntegrationService extends Context.Service<
 				if (Result.isSuccess(listed)) {
 					yield* storeDeployments(orgId, claimed.teamId, listed.success, now)
 					deploymentsUpserted = listed.success.length
-					const newest = Math.max(
+					const newest = Num.ReducerMax.combineAll([
 						claimed.deploymentsWatermarkAt ?? 0,
 						...Arr.map(listed.success, (d) => d.createdAt),
-					)
+					])
 					if (newest > 0) yield* write({ deploymentsWatermarkAt: newest })
 				} else if (yield* stopFor(listed.failure)) {
 					return { ...skip(listed.failure.kind), failures: 1 }
@@ -1636,9 +1643,11 @@ export class VercelIntegrationService extends Context.Service<
 			)
 			return {
 				orgs: connections.length,
-				deploymentsUpserted: Arr.reduce(summaries, 0, (sum, s) => sum + s.deploymentsUpserted),
-				drainsRepaired: Arr.reduce(summaries, 0, (sum, s) => sum + s.drainsRepaired),
-				failures: Arr.reduce(summaries, 0, (sum, s) => sum + s.failures),
+				deploymentsUpserted: Arr.reduce(summaries, 0, (sum, s) =>
+					Num.sum(sum, s.deploymentsUpserted),
+				),
+				drainsRepaired: Arr.reduce(summaries, 0, (sum, s) => Num.sum(sum, s.drainsRepaired)),
+				failures: Arr.reduce(summaries, 0, (sum, s) => Num.sum(sum, s.failures)),
 				skipped: Arr.filter(summaries, (s) => s.skipped !== null).length,
 			} satisfies VercelPollAllOrgsSummary
 		}).pipe(Effect.withSpan("VercelIntegrationService.pollAllOrgs"))

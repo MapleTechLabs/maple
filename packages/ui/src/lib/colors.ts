@@ -1,4 +1,5 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { abs, floor } from "@maple/math"
+import { Number as Num, DateTime, Array as Arr, Option, String as Str } from "effect"
 import { codeUnitAt } from "@maple/strings"
 
 /** Neutral color for the aggregated "Other" bucket of a chart. */
@@ -6,14 +7,15 @@ export const OTHER_COLOR = "var(--muted-foreground)"
 
 /** The element at `index` modulo the list length, wrapping negatives. */
 const cyclic = <A>(items: Arr.NonEmptyReadonlyArray<A>, index: number): A =>
-	items[((index % items.length) + items.length) % items.length] ?? Arr.headNonEmpty(items)
+	items[Num.remainder(Num.sum(Num.remainder(index, items.length), items.length), items.length)] ??
+	Arr.headNonEmpty(items)
 
 function hashString(str: string): number {
 	let hash = 0
-	for (let i = 0; i < str.length; i++) {
-		hash = codeUnitAt(str, i) + ((hash << 5) - hash)
+	for (let i = 0; i < str.length; i = Num.increment(i)) {
+		hash = Num.sum(codeUnitAt(str, i), Num.subtract(hash << 5, hash))
 	}
-	return Math.abs(hash)
+	return abs(hash)
 }
 
 /**
@@ -76,27 +78,33 @@ const SERVICE_COLOR_TIERS: Arr.NonEmptyReadonlyArray<{ readonly l: number; reado
 /** Yellow through lime go olive at mid lightness, so they sit lighter; capped so service
  * names drawn in these colours still read on a white background. */
 const tierLightness = (l: number, hue: number): number =>
-	hue >= 70 && hue <= 140 ? Math.min(l + 0.08, 0.74) : l
+	hue >= 70 && hue <= 140 ? Num.ReducerMin.combine(Num.sum(l, 0.08), 0.74) : l
 
 /**
  * The identity palette flattened to a single index space: `tier * 16 + hue`.
  * Chart series resolution needs slot-addressable access so it can detect (and
  * deterministically step past) two names that hash to the same color.
  */
-export const IDENTITY_SLOT_COUNT = SERVICE_HUES.length * SERVICE_COLOR_TIERS.length
+export const IDENTITY_SLOT_COUNT = Num.multiply(SERVICE_HUES.length, SERVICE_COLOR_TIERS.length)
 
 /** The slot a name naturally hashes to — the same hue/tier pair as {@link getServiceColor}. */
 export function getIdentitySlot(name: string): number {
 	const hash = hashString(name)
-	const hueIndex = hash % SERVICE_HUES.length
-	const tierIndex = Math.floor(hash / SERVICE_HUES.length) % SERVICE_COLOR_TIERS.length
-	return tierIndex * SERVICE_HUES.length + hueIndex
+	const hueIndex = Num.remainder(hash, SERVICE_HUES.length)
+	const tierIndex = Num.remainder(
+		floor(Num.divideUnsafe(hash, SERVICE_HUES.length)),
+		SERVICE_COLOR_TIERS.length,
+	)
+	return Num.sum(Num.multiply(tierIndex, SERVICE_HUES.length), hueIndex)
 }
 
 /** The color occupying a given identity slot. Wraps, so any integer is valid. */
 export function getIdentityColorBySlot(slot: number): string {
-	const index = ((Math.floor(slot) % IDENTITY_SLOT_COUNT) + IDENTITY_SLOT_COUNT) % IDENTITY_SLOT_COUNT
-	const tier = cyclic(SERVICE_COLOR_TIERS, Math.floor(index / SERVICE_HUES.length))
+	const index = Num.remainder(
+		Num.sum(Num.remainder(floor(slot), IDENTITY_SLOT_COUNT), IDENTITY_SLOT_COUNT),
+		IDENTITY_SLOT_COUNT,
+	)
+	const tier = cyclic(SERVICE_COLOR_TIERS, floor(Num.divideUnsafe(index, SERVICE_HUES.length)))
 	const hue = cyclic(SERVICE_HUES, index)
 	return `oklch(${tierLightness(tier.l, hue).toFixed(2)} ${tier.c} ${hue})`
 }
@@ -128,8 +136,8 @@ export function getSpanColorStyle(
 
 	if (className) {
 		const classHash = hashString(className)
-		lightness = 0.45 + (classHash % 20) / 100
-		chroma = 0.12 + (classHash % 6) / 100
+		lightness = Num.sum(0.45, Num.divideUnsafe(Num.remainder(classHash, 20), 100))
+		chroma = Num.sum(0.12, Num.divideUnsafe(Num.remainder(classHash, 6), 100))
 	}
 
 	const bgColor = `oklch(${lightness} ${chroma} ${baseHue})`
@@ -161,17 +169,23 @@ export function calculateSelfTime(
 ): number {
 	if (children.length === 0) return span.durationMs
 
-	const spanStartMs = new Date(span.startTime).getTime() + (span.clockSkewMs ?? 0)
-	const spanEndMs = spanStartMs + span.durationMs
+	const spanStartMs = Num.sum(
+		Option.getOrUndefined(DateTime.make(span.startTime))?.epochMilliseconds ?? Number.NaN,
+		span.clockSkewMs ?? 0,
+	)
+	const spanEndMs = Num.sum(spanStartMs, span.durationMs)
 
 	// Calculate total time covered by children (accounting for overlaps)
 	const childIntervals = Arr.filter(
 		Arr.map(children, (child) => {
-			const childStartMs = new Date(child.startTime).getTime() + (child.clockSkewMs ?? 0)
-			const childEndMs = childStartMs + child.durationMs
+			const childStartMs = Num.sum(
+				Option.getOrUndefined(DateTime.make(child.startTime))?.epochMilliseconds ?? Number.NaN,
+				child.clockSkewMs ?? 0,
+			)
+			const childEndMs = Num.sum(childStartMs, child.durationMs)
 			return {
-				start: Math.max(childStartMs, spanStartMs),
-				end: Math.min(childEndMs, spanEndMs),
+				start: Num.ReducerMax.combine(childStartMs, spanStartMs),
+				end: Num.ReducerMin.combine(childEndMs, spanEndMs),
 			}
 		}),
 		(i) => i.end > i.start,
@@ -179,7 +193,7 @@ export function calculateSelfTime(
 
 	if (childIntervals.length === 0) return span.durationMs
 
-	childIntervals.sort((a, b) => a.start - b.start)
+	childIntervals.sort((a, b) => Num.subtract(a.start, b.start))
 	const merged: Array<{ start: number; end: number }> = []
 
 	for (const interval of childIntervals) {
@@ -187,12 +201,12 @@ export function calculateSelfTime(
 		if (last === undefined || last.end < interval.start) {
 			merged.push({ ...interval })
 		} else {
-			last.end = Math.max(last.end, interval.end)
+			last.end = Num.ReducerMax.combine(last.end, interval.end)
 		}
 	}
 
-	const childrenTime = Arr.reduce(merged, 0, (sum, i) => sum + (i.end - i.start))
-	return Math.max(0, span.durationMs - childrenTime)
+	const childrenTime = Arr.reduce(merged, 0, (sum, i) => Num.sum(sum, Num.subtract(i.end, i.start)))
+	return Num.ReducerMax.combine(0, Num.subtract(span.durationMs, childrenTime))
 }
 
 /** Last-resort colour for a token that is neither on the document nor in {@link TOKEN_FALLBACK}. */

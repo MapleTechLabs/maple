@@ -1,5 +1,5 @@
 import { createChartScene, type SceneNode } from "@tanstack/charts"
-import { Array as Arr, Option } from "effect"
+import { DateTime, Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
 import type { TimeseriesRow } from "../timeseries-rows"
 import { buildQueryBuilderBar, cellsOf, visibleSeries } from "./bar"
@@ -12,7 +12,7 @@ const SERIES = [
 
 const row = (minute: number, values: Readonly<Record<string, number>>): TimeseriesRow => ({
 	bucket: `2026-10-01 12:0${minute}:00`,
-	date: new Date(Date.UTC(2026, 9, 1, 12, minute)),
+	date: DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(2026, 9, 1, 12, minute))),
 	...values,
 })
 
@@ -89,7 +89,7 @@ describe("buildQueryBuilderBar", () => {
 	test("grouped bars keep positive width across 60 buckets and 5 series at 600px", () => {
 		const start = Date.UTC(2026, 9, 1, 12, 0)
 		const data = Arr.makeBy(60, (index) => ({
-			bucket: new Date(start + index * 60_000).toISOString(),
+			bucket: DateTime.formatIso(DateTime.makeUnsafe(start + index * 60_000)),
 			a: 10 + index,
 			b: 20 + index,
 			c: 15 + index,
@@ -120,7 +120,7 @@ describe("buildQueryBuilderBar", () => {
 	test("stacked bars keep positive width across 60 buckets in a narrow 200px chart", () => {
 		const start = Date.UTC(2026, 9, 1, 12, 0)
 		const data = Arr.makeBy(60, (index) => ({
-			bucket: new Date(start + index * 60_000).toISOString(),
+			bucket: DateTime.formatIso(DateTime.makeUnsafe(start + index * 60_000)),
 			a: 10 + index,
 			b: 20 + index,
 		}))
@@ -148,7 +148,13 @@ describe("buildQueryBuilderBar", () => {
 	test("stacked bar tooltips read top-down with shares, total, quiet zeros, partial badge, and vs avg", () => {
 		const start = Date.UTC(2026, 9, 1, 0, 0)
 		const data = [
-			{ bucket: new Date(start).toISOString(), aws: 60, anthropic: 40, other: 0, partial: true },
+			{
+				bucket: DateTime.formatIso(DateTime.makeUnsafe(start)),
+				aws: 60,
+				anthropic: 40,
+				other: 0,
+				partial: true,
+			},
 		]
 		const built = buildQueryBuilderBar({
 			_tag: "QueryBuilderBar",
@@ -175,7 +181,7 @@ describe("buildQueryBuilderBar", () => {
 				datum: {
 					row: {
 						bucket: firstRow?.bucket ?? "",
-						date: new Date(start),
+						date: DateTime.toDateUtc(DateTime.makeUnsafe(start)),
 						s1: 60,
 						s2: 40,
 						s3: 0,
@@ -189,7 +195,7 @@ describe("buildQueryBuilderBar", () => {
 					top: false,
 				},
 				datumIndex: 0,
-				xValue: new Date(start),
+				xValue: DateTime.toDateUtc(DateTime.makeUnsafe(start)),
 				yValue: 60,
 				x: 0,
 				y: 0,

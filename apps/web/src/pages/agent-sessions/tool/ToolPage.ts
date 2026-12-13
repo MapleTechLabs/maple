@@ -7,7 +7,7 @@ import { writeClipboard } from "@maple/ui/lib/clipboard"
 import * as Chart from "@maple/views/charts/chart"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
-import { Array as Arr, Effect, Option, Record as Rec, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Record as Rec, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { TimeWindow } from "../../../data/time-range"
@@ -280,7 +280,7 @@ const select = ($: Current, index: number) => {
 const step = ($: Current, offset: -1 | 1) => {
 	const fingerprints = fingerprintsOf($.queries.errors)
 	const index = fingerprints.indexOf($.props.search.error ?? "")
-	const next = fingerprints[index + offset]
+	const next = fingerprints[Num.sum(index, offset)]
 	return next === undefined || index === -1
 		? $.model
 		: $.run(
@@ -296,7 +296,7 @@ const step = ($: Current, offset: -1 | 1) => {
 /** ↑/↓ step through the groups (only inside the list), j/k through the samples. */
 export const modalKeyOf = (key: string, index: number, total: number): ModalKey | undefined => {
 	if (key === "ArrowUp" && index > 0) return "StepUp"
-	if (key === "ArrowDown" && index >= 0 && index < total - 1) return "StepDown"
+	if (key === "ArrowDown" && index >= 0 && index < Num.decrement(total)) return "StepDown"
 	if (key === "j") return "OlderSample"
 	if (key === "k") return "NewerSample"
 	return undefined
@@ -325,7 +325,7 @@ export const makeToolPage = (initial: Readonly<{ errorsSort?: ToolModel["errorsS
 			}),
 		update: {
 			ClickedReload: ($) => {
-				const refreshVersion = $.model.refreshVersion + 1
+				const refreshVersion = Num.increment($.model.refreshVersion)
 				return $.evolve({ refreshVersion, isReloading: true })
 					.run(RefreshAgentSessions.make({}))
 					.run(CompleteToolReloadSpin.make({ version: refreshVersion }))
@@ -383,9 +383,9 @@ export const makeToolPage = (initial: Readonly<{ errorsSort?: ToolModel["errorsS
 					case "StepDown":
 						return step($, 1)
 					case "OlderSample":
-						return select($, current + 1)
+						return select($, Num.increment(current))
 					case "NewerSample":
-						return select($, current - 1)
+						return select($, Num.decrement(current))
 				}
 			},
 			ClickedStep: ($, { offset }) => step($, offset),

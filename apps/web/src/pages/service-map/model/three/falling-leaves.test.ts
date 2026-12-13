@@ -1,4 +1,5 @@
-import { Array as Arr } from "effect"
+import { PI, abs, hypot } from "@maple/math"
+import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import type { District } from "./spatial-layout"
 import { groundAt, type LeafWorld, leafPose } from "./falling-leaves"
@@ -24,7 +25,7 @@ const zoneAt = (x: number): District => ({
 
 const LEAVES = Arr.makeBy(36, (i) => i)
 const FRAME = 1 / 60
-const frames = (seconds: number) => Arr.makeBy(Math.round(seconds / FRAME), (n) => n * FRAME)
+const frames = (seconds: number) => Arr.makeBy(Num.round(seconds / FRAME, 0), (n) => n * FRAME)
 
 describe("leafPose", () => {
 	it("never jumps between frames while visible: no leaf pops from the ground back to the crown", () => {
@@ -33,7 +34,7 @@ describe("leafPose", () => {
 				const a = leafPose(world, i, t)
 				const b = leafPose(world, i, t + FRAME)
 				if (a.scale === 0 || b.scale === 0) return []
-				const step = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)
+				const step = hypot(b.x - a.x, b.y - a.y, b.z - a.z)
 				return step > 0.05 ? [{ i, t, step }] : []
 			}),
 		)
@@ -45,7 +46,7 @@ describe("leafPose", () => {
 			Arr.flatMap(frames(120), (t) => {
 				const a = leafPose(world, i, t).scale
 				const b = leafPose(world, i, t + FRAME).scale
-				return Math.abs(b - a) > 0.1 ? [{ i, t, from: a, to: b }] : []
+				return abs(b - a) > 0.1 ? [{ i, t, from: a, to: b }] : []
 			}),
 		)
 		expect(popped).toEqual([])
@@ -70,8 +71,8 @@ describe("leafPose", () => {
 			}),
 		)
 		expect(resting.length).toBeGreaterThan(0)
-		expect(Arr.every(resting, ({ pose, ground }) => Math.abs(pose.y - ground) < 1e-9)).toBe(true)
-		expect(Arr.every(resting, ({ pose }) => Math.abs(pose.rx + Math.PI / 2) < 1e-9)).toBe(true)
+		expect(Arr.every(resting, ({ pose, ground }) => abs(pose.y - ground) < 1e-9)).toBe(true)
+		expect(Arr.every(resting, ({ pose }) => abs(pose.rx + PI / 2) < 1e-9)).toBe(true)
 	})
 
 	it("buds at a crown: a leaf's first visible moment is beside one of the trees, up high", () => {
@@ -86,7 +87,7 @@ describe("leafPose", () => {
 		const nearCrown = (leaf: { x: number; y: number; z: number }) =>
 			Arr.some(
 				world.sources,
-				(s) => Math.hypot(leaf.x - s.x, leaf.z - s.z) < s.radius + 0.5 && leaf.y > s.top * 0.6,
+				(s) => hypot(leaf.x - s.x, leaf.z - s.z) < s.radius + 0.5 && leaf.y > s.top * 0.6,
 			)
 		expect(Arr.every(budding, nearCrown)).toBe(true)
 	})

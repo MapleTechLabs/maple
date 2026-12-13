@@ -5,7 +5,7 @@ export default defineConfig({
 	format: "esm",
 	dts: { tsconfig: "../tsconfig.vite.dts.json" },
 	outDir: "dist",
-	// @maple/sourcemaps is private, so it is bundled. effect stays a dependency: one copy for the
+	// Bundle the private @maple/math and @maple/sourcemaps packages. effect stays a dependency: one copy for the
 	// plugin and its platform layer. vite is the user's own.
 	deps: {
 		neverBundle: ["effect", /^@effect\//, "vite"],

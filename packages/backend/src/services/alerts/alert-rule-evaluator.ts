@@ -8,7 +8,7 @@ import {
 	UNGROUPED_GROUP_KEY,
 	type WarehouseQueryPathError,
 } from "@maple/domain/http"
-import { Array as Arr, Effect, Option } from "effect"
+import { Number as Num, Array as Arr, Effect, Option } from "effect"
 import type { GroupedAlertObservation } from "@maple/query-engine/runtime"
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
@@ -204,7 +204,7 @@ export const makeAlertRuleEvaluator = (options: {
 						},
 					]
 		}
-		const startMs = endMs - rule.windowMinutes * 60_000
+		const startMs = Num.subtract(endMs, Num.multiply(rule.windowMinutes, 60_000))
 		// An audit detection counts the events that arrived in its window. The count is a
 		// fact even at zero, so an empty window reads healthy and not as missing data.
 		if (rule.signalType === "audit") {
@@ -212,7 +212,7 @@ export const makeAlertRuleEvaluator = (options: {
 			// did, must not fire on what was already there.
 			const count = yield* auditTrail
 				.count(orgId, rule.auditFilters, {
-					startMs: Math.max(startMs, rule.auditCountFrom ?? 0),
+					startMs: Num.ReducerMax.combine(startMs, rule.auditCountFrom ?? 0),
 					endMs,
 				})
 				.pipe(Effect.mapError(makePersistenceError))

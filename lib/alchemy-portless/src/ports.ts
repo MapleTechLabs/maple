@@ -1,3 +1,5 @@
+import * as Num from "effect/Number"
+import { imul } from "@maple/math"
 import { createServer } from "node:net"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -11,16 +13,16 @@ export const PortRange = { route: 40000, worker: 50000 } as const
 
 const fnv1a = (input: string): number => {
 	let hash = 0x811c9dc5
-	for (let i = 0; i < input.length; i++) {
+	for (let i = 0; i < input.length; i = Num.increment(i)) {
 		hash ^= codeUnitAt(input, i)
-		hash = Math.imul(hash, 0x01000193) >>> 0
+		hash = imul(hash, 0x01000193) >>> 0
 	}
 	return hash
 }
 
 /** The port `key` maps to before probing; stable across machines. */
 export const preferredPort = (key: string, base: number = PortRange.route): number =>
-	base + (fnv1a(key) % RANGE_SIZE)
+	Num.sum(base, Num.remainder(fnv1a(key), RANGE_SIZE))
 
 /** Bind-probe `port` on loopback (`0` = any free one); resolves the bound port. */
 const tryListen = (port: number): Effect.Effect<number | undefined> =>
@@ -50,10 +52,10 @@ export const choosePort = (key: string): Effect.Effect<number, NoFreePortError> 
 		const probe = (offset: number): Effect.Effect<number | undefined> =>
 			offset >= PROBE_WIDTH
 				? Effect.undefined
-				: tryListen(preferred + offset).pipe(
+				: tryListen(Num.sum(preferred, offset)).pipe(
 						Effect.filterOrElse(
 							(bound) => bound !== undefined,
-							() => probe(offset + 1),
+							() => probe(Num.increment(offset)),
 						),
 					)
 		const bound = yield* probe(0)

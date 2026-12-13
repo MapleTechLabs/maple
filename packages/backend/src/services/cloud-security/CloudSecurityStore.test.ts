@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Effect, Layer, Option, Order, Result, Schema } from "effect"
+import { DateTime, Array as Arr, ConfigProvider, Effect, Layer, Option, Order, Result, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AwsAccountId, AwsRegion, GcpLocation, GcpProjectId, OrgId, UserId } from "@maple/primitives"
 import { Env } from "@maple/backend/platform/Env"
@@ -666,7 +666,10 @@ describe("CloudSecurityStore", () => {
 			)
 			const [first] = yield* closedAt()
 			assert.strictEqual(
-				first?.closed_at === null ? null : new Date(first?.closed_at ?? 0).getTime(),
+				first?.closed_at === null
+					? null
+					: (Option.getOrUndefined(DateTime.make(first?.closed_at ?? 0))?.epochMilliseconds ??
+							Number.NaN),
 				100,
 			)
 			yield* store.upsertFindings([finding(connection, orgId, { providerUpdatedAt: 30 })], 1000)

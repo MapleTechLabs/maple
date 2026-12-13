@@ -17,7 +17,7 @@ import type {
 	V2OnCallScheduleCreateParams,
 } from "@maple/domain/http/v2"
 import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-client/datetime"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { msIso } from "../../../../kit/alert-time"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
@@ -112,7 +112,7 @@ const defaultStart = (nowMs: number, timeZone: string): string =>
 
 export const emptyLayer = (key: number, index: number, nowMs: number, timeZone: string): LayerDraft => ({
 	key: `l${key}`,
-	name: index === 0 ? "Primary" : `Layer ${index + 1}`,
+	name: index === 0 ? "Primary" : `Layer ${Num.increment(index)}`,
 	participants: [],
 	rotation: "weekly",
 	handoffWeekday: "mon",
@@ -262,7 +262,7 @@ export const formIssues = (form: Form): ReadonlyArray<string> => [
 	...(Option.isSome(zoneError(form.timeZone)) ? ["Time zone"] : []),
 	...(form.layers.length === 0 ? ["At least one layer"] : []),
 	...Arr.flatMap(form.layers, (layer, index) =>
-		hasLayerError(layerErrors(layer, form.timeZone)) ? [`Layer ${index + 1}`] : [],
+		hasLayerError(layerErrors(layer, form.timeZone)) ? [`Layer ${Num.increment(index)}`] : [],
 	),
 ]
 

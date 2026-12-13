@@ -1,4 +1,5 @@
-import { Effect, Result, Schema, Array as Arr } from "effect"
+import { floor, pow } from "@maple/math"
+import { Number as Num, DateTime, Effect, Result, Schema, Array as Arr } from "effect"
 import {
 	appendTick,
 	classifyTier,
@@ -66,7 +67,7 @@ export const evaluateAlertObservation = (
 ): AlertEvaluation => {
 	// Sample-weighted counts can be fractional while durable alert state commonly
 	// stores an integer. Normalize at the host-neutral boundary.
-	const sampleCount = Math.round(observation.sampleCount)
+	const sampleCount = Num.round(observation.sampleCount, 0)
 	const value = observation.hasData
 		? observation.value !== null && Number.isFinite(observation.value)
 			? observation.value
@@ -225,7 +226,7 @@ export const projectAlertLifecycleEvent = (
 					}),
 			),
 		)
-		const occurredAtDate = new Date(occurredAtMs)
+		const occurredAtDate = DateTime.toDateUtc(DateTime.makeUnsafe(occurredAtMs))
 		const occurredAt = occurredAtDate.toISOString()
 		const occurrenceId = `${input.incidentId ?? input.ruleId}:${input.eventType}:${input.occurredAtMs}`
 		return yield* makeCloudEvent({
@@ -329,7 +330,7 @@ export interface AlertDeliveryRetryPolicy {
 export const DEFAULT_ALERT_DELIVERY_RETRY_POLICY: AlertDeliveryRetryPolicy = {
 	maxAttempts: 5,
 	baseDelayMs: 60_000,
-	maxDelayMs: 15 * 60_000,
+	maxDelayMs: Num.multiply(15, 60_000),
 }
 
 /** Stable idempotency key shared by every alert delivery adapter. */
@@ -352,9 +353,9 @@ export const alertDeliveryRetryDelayMs = (
 	jitterMs: number,
 	policy: AlertDeliveryRetryPolicy = DEFAULT_ALERT_DELIVERY_RETRY_POLICY,
 ): number => {
-	const exponent = Math.max(0, attemptNumber - 1)
-	const base = Math.min(policy.baseDelayMs * Math.pow(2, exponent), policy.maxDelayMs)
-	return base + Math.max(0, Math.floor(jitterMs))
+	const exponent = Num.ReducerMax.combine(0, Num.decrement(attemptNumber))
+	const base = Num.ReducerMin.combine(Num.multiply(policy.baseDelayMs, pow(2, exponent)), policy.maxDelayMs)
+	return Num.sum(base, Num.ReducerMax.combine(0, floor(jitterMs)))
 }
 
 const noTransition = (
@@ -457,7 +458,10 @@ export const planAlertLifecycle = (input: AlertLifecycleInput): Effect.Effect<Al
 				!worsened &&
 				previousNotificationAtMs != null &&
 				previousNotificationAtMs >=
-					nowMs - (input.flapWindowMinutes ?? policy.renotifyIntervalMinutes) * 60_000
+					Num.subtract(
+						nowMs,
+						Num.multiply(input.flapWindowMinutes ?? policy.renotifyIntervalMinutes, 60_000),
+					)
 			return {
 				state,
 				transition: "opened",
@@ -499,9 +503,10 @@ export const planAlertLifecycle = (input: AlertLifecycleInput): Effect.Effect<Al
 		}
 
 		if (evaluation.status === "breached") {
-			const renotifyDueAt =
-				(openIncident.lastNotifiedAtMs ?? openIncident.firstTriggeredAtMs) +
-				policy.renotifyIntervalMinutes * 60_000
+			const renotifyDueAt = Num.sum(
+				openIncident.lastNotifiedAtMs ?? openIncident.firstTriggeredAtMs,
+				Num.multiply(policy.renotifyIntervalMinutes, 60_000),
+			)
 			const renotifyDue = !acknowledged && renotifyDueAt <= nowMs
 			return {
 				state,
@@ -538,7 +543,7 @@ export const interleaveAlertRulesByTenant = <T>(
 			const row = queue[index]
 			if (row !== undefined) fair.push(row)
 		}
-		index += 1
+		index = Num.increment(index)
 	}
 	return fair
 }

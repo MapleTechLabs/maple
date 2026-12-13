@@ -4,7 +4,7 @@ import type { V2StatusPage, V2StatusPageIncident } from "@maple/domain/http/v2"
 import { makeComponent, makeSnapshot } from "@maple/status-page/fixtures"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { DateTime, Array as Arr, Effect, Option, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { docsUrl } from "../../../kit/docs"
 import { NOW } from "../../../kit/alert-test-rows"
@@ -143,7 +143,7 @@ describe("status pages list", () => {
 	})
 
 	it("open incidents and the next maintenance link to their tabs; a draft says so", async () => {
-		const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString()
+		const at = (hours: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW + hours * 3_600_000))
 		const summary = summaryOf(statusPage(), {}, [
 			incident(1, { title: "Elevated API errors" }),
 			incident(2, { title: "Slow search", published: false }),

@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, Record as Rec, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, Order, Record as Rec, Schema } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { Topology } from "../scene3d"
 import type { Topology3D } from "../three/types"
@@ -87,7 +87,8 @@ export const OutMessage = defineMessageUnion({
 export type OutMessage = typeof OutMessage.Type
 
 /** The viewer's clock now, in their own time zone. */
-export const readClock = (): Clock => clockOf(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone)
+export const readClock = (): Clock =>
+	clockOf(DateTime.toDateUtc(DateTime.nowUnsafe()), Intl.DateTimeFormat().resolvedOptions().timeZone)
 
 /** The clock the map is lit for: the viewer's own, or theirs with the hour held. */
 export const litClockOf = (model: Pick<Model, "light">, clock: Clock): Clock => ({
@@ -243,7 +244,10 @@ export const update = (current: Model, message: Message, topology: Topology3D): 
 		ClickedLight: () => ({
 			model: {
 				...model,
-				light: LIGHT_MODES[(LIGHT_MODES.indexOf(model.light) + 1) % LIGHT_MODES.length] ?? "clock",
+				light:
+					LIGHT_MODES[
+						Num.remainder(Num.increment(LIGHT_MODES.indexOf(model.light)), LIGHT_MODES.length)
+					] ?? "clock",
 			},
 		}),
 		TickedClock: ({ clock }) => ({ model: { ...model, clock } }),
@@ -254,7 +258,7 @@ export const update = (current: Model, message: Message, topology: Topology3D): 
 		}),
 		ClosedLinkCard: () => ({ model: { ...model, pokedLinkId: null } }),
 		ClickedCamera: ({ action }) => ({
-			model: { ...model, command: { action, serial: model.command.serial + 1 } },
+			model: { ...model, command: { action, serial: Num.increment(model.command.serial) } },
 		}),
 		PickedNode: ({ nodeId }) => ({
 			model: { ...model, pokedLinkId: null },

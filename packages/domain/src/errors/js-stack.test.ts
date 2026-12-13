@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import { Array as Arr, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import {
@@ -85,7 +86,7 @@ describe("parseJsStack", () => {
 					["at eval (eval at ", "(("],
 				] as const,
 				([prefix, unit]) =>
-					`${prefix}${Str.repeat(Math.floor((length - prefix.length) / unit.length))(unit)}`,
+					`${prefix}${Str.repeat(floor((length - prefix.length) / unit.length))(unit)}`,
 			)
 		// 100k-char lines are past the frame cap; ones just under it go through the whole parser.
 		Arr.forEach(attackLines(1_999), (line) => expect(line.length).toBeLessThanOrEqual(2_000))

@@ -1,12 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { floor } from "@maple/math"
 import { ListDeployments, ReadDeployment } from "../../queries/deployments"
 import { fleetDeployment, deploymentsList, deploymentDetail } from "../../lab/deployments-fixture"
 /** The service page on fixture data, for its tests and lab entries: no API, no writes. */
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Effect, Layer, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, Stream } from "effect"
 import { resolveWindow } from "../../data/time-range"
 import type { ServiceSearch } from "../../route/search"
 import { appRequestsLayer } from "../../app-requests"
@@ -55,7 +56,9 @@ const isBeforeSide = (answers: DetailAnswers, endTime: string) =>
 	Arr.some(
 		answers.deploys.deploys,
 		(row) =>
-			formatWarehouseDateTime(Math.floor(toEpochMs(row.firstSeen) / MINUTE_MS) * MINUTE_MS) === endTime,
+			formatWarehouseDateTime(
+				Num.multiply(floor(Num.divideUnsafe(toEpochMs(row.firstSeen), MINUTE_MS)), MINUTE_MS),
+			) === endTime,
 	)
 
 /** The page's reads answered as given at `nowMs`, the chart environment ready, Reload's refreshes dropped. */

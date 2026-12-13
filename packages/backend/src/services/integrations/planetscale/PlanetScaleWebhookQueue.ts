@@ -1,7 +1,7 @@
 import { OrgId } from "@maple/domain/http"
 import { PlanetScaleWebhookQueueProducer } from "@maple/backend/platform/bindings"
 import { MapleCloudEventSchema } from "@maple/eventing-core"
-import { Context, Effect, Layer, Result, Schema } from "effect"
+import { Number as Num, Context, Effect, Layer, Result, Schema } from "effect"
 import { PlanetScaleWebhookPayload, planetScaleWebhookPayloadFromEvent } from "./webhook-events"
 
 const PlanetScaleWebhookJobBase = {
@@ -39,7 +39,7 @@ export const PlanetScaleWebhookQueueMessage = PlanetScaleWebhookQueueMessageBase
 export type PlanetScaleWebhookQueueMessage = typeof PlanetScaleWebhookQueueMessage.Type
 
 /** Cloudflare's 128 KB body limit includes the complete serialized queue job. */
-export const MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES = 120 * 1024
+export const MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES = Num.multiply(120, 1024)
 
 export class PlanetScaleWebhookQueueError extends Schema.TaggedError<PlanetScaleWebhookQueueError>()(
 	"@maple/backend/services/planetscale/PlanetScaleWebhookQueueError",

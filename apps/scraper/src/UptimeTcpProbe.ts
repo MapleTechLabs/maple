@@ -1,5 +1,6 @@
 import { createConnection, isIP } from "node:net"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -111,7 +112,8 @@ export class UptimeTcpProbe extends Context.Service<UptimeTcpProbe, UptimeTcpPro
 						Effect.timeout(Duration.millis(config.timeoutMs)),
 						Effect.result,
 					)
-					const durationMs = (yield* Clock.currentTimeMillis) - startedAt
+					const currentTimeMs = yield* Clock.currentTimeMillis
+					const durationMs = Num.subtract(currentTimeMs, startedAt)
 					if (Result.isSuccess(result)) return succeeded(durationMs)
 					const error = result.failure
 					switch (error._tag) {

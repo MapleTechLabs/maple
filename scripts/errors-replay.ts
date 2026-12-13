@@ -37,9 +37,10 @@
  * The proposal lives in `./errors-replay/candidate.ts`. Samples, pairs and labels hold
  * customer data: keep them out of the repo.
  */
+import { ceil, floor } from "@maple/math"
 import { readFileSync, writeFileSync } from "node:fs"
 import { parseArgs } from "node:util"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 import { candidateKey, currentKey, hashKey, type ReplayEvent } from "./errors-replay/candidate"
 import { drawChangedPairs, drawPairs, Label, renderPair, score, variantId } from "./errors-replay/labels"
@@ -84,7 +85,7 @@ const raw =
 const rows = decodeRows(raw)
 
 const weight = (row: Row) => row.count ?? 1
-const events = Arr.reduce(rows, 0, (sum, row) => sum + weight(row))
+const events = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, weight(row)))
 
 interface Keyed {
 	readonly row: Row
@@ -100,7 +101,8 @@ const keyed: ReadonlyArray<Keyed> = Arr.map(rows, (row) => {
 const distinct = (keys: Iterable<string>) => new Set(keys).size
 const currentGroups = distinct(Arr.map(keyed, (k) => k.current))
 const candidateGroups = distinct(Arr.map(keyed, (k) => k.candidate))
-const pct = (from: number, to: number) => (from === 0 ? "0%" : `${Math.round(((from - to) / from) * 100)}%`)
+const pct = (from: number, to: number) =>
+	from === 0 ? "0%" : `${Num.round(Num.multiply(Num.divideUnsafe(Num.subtract(from, to), from), 100), 0)}%`
 
 console.log(`\n${rows.length} sampled variants, ${events.toLocaleString()} events (${values.file})\n`)
 console.log(`  hashes            ${distinct(Arr.map(keyed, (k) => k.hash))}`)
@@ -125,7 +127,7 @@ if (hashed.length > 0) {
 	).length
 	const hashes = Object.keys(keysPerHash).length
 	console.log(
-		`  production hashes ${hashes}   (TS mirror: ${split} split, ${merged} merged${split + merged === 0 ? ", in parity" : ", NOT in parity"})`,
+		`  production hashes ${hashes}   (TS mirror: ${split} split, ${merged} merged${Num.sum(split, merged) === 0 ? ", in parity" : ", NOT in parity"})`,
 	)
 }
 
@@ -135,7 +137,7 @@ const groupBy = <K>(items: ReadonlyArray<Keyed>, key: (k: Keyed) => K) => {
 	return map
 }
 
-const clip = (s: string, n: number) => (s.length > n ? `${Str.slice(0, n - 1)(s)}…` : s)
+const clip = (s: string, n: number) => (s.length > n ? `${Str.slice(0, Num.decrement(n))(s)}…` : s)
 const oneLine = (s: string) => Str.trim(Str.replace(/\s+/g, " ")(s))
 
 console.log(`\nWhere the change lands (service · type: issues today -> proposed)\n`)
@@ -149,7 +151,7 @@ const byType = Arr.filter(
 		}),
 	),
 	(entry) => entry.before !== entry.after,
-).sort((a, b) => b.before - b.after - (a.before - a.after))
+).sort((a, b) => Num.subtract(Num.subtract(b.before, b.after), Num.subtract(a.before, a.after)))
 for (const entry of byType.slice(0, top)) {
 	console.log(
 		`  ${Str.padStart(4)(String(entry.before))} -> ${Str.padEnd(4)(String(entry.after))} ${clip(entry.label, 90)}`,
@@ -166,7 +168,7 @@ const merges = Arr.filter(
 		merged: distinct(Arr.map(items, (k) => k.current)),
 	})),
 	(entry) => entry.merged > 1,
-).sort((a, b) => b.merged - a.merged)
+).sort((a, b) => Num.subtract(b.merged, a.merged))
 for (const { items, merged } of merges.slice(0, top)) {
 	const head = items[0].row
 	console.log(`  ${merged} issues -> 1   ${head.serviceName} · ${head.exceptionType || "(no type)"}`)
@@ -205,7 +207,10 @@ const writePairs = (
 if (values.draw !== undefined) {
 	writePairs(
 		values.draw,
-		drawPairs(rows, currentKey, { within: Math.floor(pairCount / 2), across: Math.ceil(pairCount / 2) }),
+		drawPairs(rows, currentKey, {
+			within: floor(Num.divideUnsafe(pairCount, 2)),
+			across: ceil(Num.divideUnsafe(pairCount, 2)),
+		}),
 	)
 }
 if (values.changed !== undefined)

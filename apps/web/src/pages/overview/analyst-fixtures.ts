@@ -3,7 +3,7 @@
 /** The analyst Overview on fixture data, for its tests and lab entry: no API, no writes. */
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Layer, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, Stream } from "effect"
 import { NOW, ORG, ruleRow } from "../../kit/alert-test-rows"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Inbox, Outbox } from "../../outbox"
@@ -40,7 +40,10 @@ const fixtureData = (state: AnalystHomeState, patch: AnalystPatch = {}) => {
 				? Stream.never
 				: Stream.make({
 						_tag: "Rows",
-						rows: data.rules === 0 ? [] : Arr.makeBy(data.rules, (index) => ruleRow(index + 1)),
+						rows:
+							data.rules === 0
+								? []
+								: Arr.makeBy(data.rules, (index) => ruleRow(Num.increment(index))),
 					} as const),
 		),
 		ListAnalystMonitors.toLayer(() =>

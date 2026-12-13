@@ -2,7 +2,7 @@
 //
 // DSL-based query definitions for logs timeseries and breakdown.
 
-import { DateTime, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, String as Str } from "effect"
 import { finiteOrZero } from "./format"
 import { compileFnCall, subqueryExpr } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
@@ -93,8 +93,10 @@ function logBodySearchCondition(body: CH.Expr<string>, opts: LogsQueryOpts): CH.
 	if (opts.bodySearchMode === "text") {
 		// Keep headroom below ClickHouse's 64-token limit (HyperDX uses 50).
 		const batches: CH.Condition[] = []
-		for (let offset = 0; offset < tokens.length; offset += 50) {
-			batches.push(CH.hasAllTokens(normalizedBody, Arr.join(tokens.slice(offset, offset + 50), " ")))
+		for (let offset = 0; offset < tokens.length; offset = Num.sum(offset, 50)) {
+			batches.push(
+				CH.hasAllTokens(normalizedBody, Arr.join(tokens.slice(offset, Num.sum(offset, 50)), " ")),
+			)
 		}
 		return CH.and(...batches, exact)
 	}
@@ -320,7 +322,7 @@ export function canUseLogsAggregatesHourly(
 	opts: LogsTimeseriesOpts,
 	bucketSeconds: number | undefined,
 ): boolean {
-	if (bucketSeconds === undefined || bucketSeconds < 3600 || bucketSeconds % 3600 !== 0) {
+	if (bucketSeconds === undefined || bucketSeconds < 3600 || Num.remainder(bucketSeconds, 3600) !== 0) {
 		return false
 	}
 	// The MV path drops partial hours, which a sliding alert window almost always has.
@@ -776,7 +778,7 @@ export function logsListQuery(
 		.select(($) => ({ ts: $.Timestamp }))
 		.where(stage1Where)
 		.orderBy(["ts", order])
-		.limit(limit + offset)
+		.limit(Num.sum(limit, offset))
 	// Ascending reads the Nth-oldest instead, so the cutoff is the max and the gate flips.
 	const cutoffAgg = order === "asc" ? "maxOrNull" : "minOrNull"
 	const rawCutoff = subqueryExpr(

@@ -17,7 +17,7 @@
  */
 
 import { MapleBrowser, type TrackProps } from "@maple-dev/browser"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 
 // Speculation-rules prerendering (Chromium); not in TypeScript's DOM lib yet.
 declare global {
@@ -120,13 +120,19 @@ function bindScrollDepth(): void {
 
 	const measure = () => {
 		queued = false
-		const scrollable = document.documentElement.scrollHeight - window.innerHeight
+		const scrollable = Num.subtract(document.documentElement.scrollHeight, window.innerHeight)
 		// A page shorter than the viewport is 100% read the moment it is opened;
 		// reporting 25/50/75 for it would inflate every quartile.
 		const percent =
 			scrollable <= 0
 				? 100
-				: ((window.scrollY + window.innerHeight) / document.documentElement.scrollHeight) * 100
+				: Num.multiply(
+						Num.divideUnsafe(
+							Num.sum(window.scrollY, window.innerHeight),
+							document.documentElement.scrollHeight,
+						),
+						100,
+					)
 		const reached = Arr.filter(remaining, (mark) => percent >= mark)
 		if (reached.length === 0) return
 		remaining = Arr.filter(remaining, (mark) => percent < mark)

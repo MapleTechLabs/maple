@@ -11,7 +11,7 @@ import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { ServiceDot } from "@maple/views/kit/Values"
-import { Array as Arr, Option, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { zoomSearchPatch } from "../../kit/chart-zoom"
@@ -490,7 +490,7 @@ const stepTarget = (detail: Detail, step: 1 | -1): string | undefined => {
 	const rows = tableRows(detail, detail.expandedEndpointGroups)
 	return Option.match(
 		Arr.findFirstIndex(rows, (row) => row.spanName === detail.search.endpoint),
-		{ onNone: () => undefined, onSome: (index) => rows[index + step]?.spanName },
+		{ onNone: () => undefined, onSome: (index) => rows[Num.sum(index, step)]?.spanName },
 	)
 }
 
@@ -600,7 +600,7 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 	init: ($) => $.set(initialModel),
 	update: {
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshServiceDetail.make({}))
 				.run(CompleteServiceDetailReloadSpin.make({ version: refreshVersion }))
@@ -640,7 +640,8 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 			)
 		},
 		ClickedTab: ($, { tab }) => $.run(navigateTo($.props, tabSearch($.props.search, tab), true)),
-		ClickedMoreSnapshots: ($) => $.evolve({ snapshotLimit: $.model.snapshotLimit + SNAPSHOT_BATCH }),
+		ClickedMoreSnapshots: ($) =>
+			$.evolve({ snapshotLimit: Num.sum($.model.snapshotLimit, SNAPSHOT_BATCH) }),
 		ClickedToggleDeploys: ($) => $.evolve({ isDeploysExpanded: !$.model.isDeploysExpanded }),
 		ClickedSort: ($, { table, key }) =>
 			$.evolve({ sorts: { ...$.model.sorts, [table]: nextSort(table, $.model.sorts[table], key) } }),
@@ -769,12 +770,13 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 				? $.model
 				: $.evolve({
 						profileAttrSent: value,
-						profileFilterResets: $.model.profileFilterResets + 1,
+						profileFilterResets: Num.increment($.model.profileFilterResets),
 					}),
 		ClickedClearProfileFilters: ($) =>
-			$.evolve({ profileAttrSent: "", profileFilterResets: $.model.profileFilterResets + 1 }).run(
-				navigateTo($.props, withoutProfileFilters($.props.search), true),
-			),
+			$.evolve({
+				profileAttrSent: "",
+				profileFilterResets: Num.increment($.model.profileFilterResets),
+			}).run(navigateTo($.props, withoutProfileFilters($.props.search), true)),
 	},
 	subscriptions: ($) => {
 		const detail = detailOf($.props, $.model, $.queries)

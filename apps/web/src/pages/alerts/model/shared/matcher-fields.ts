@@ -1,5 +1,5 @@
 import type { V2AlertSilenceMatchers } from "@maple/domain/http/v2"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 export const MatcherField = Schema.Literals(["services", "tags", "environments"])
 
@@ -40,8 +40,10 @@ export const matchersFromTyped = (typed: TypedMatchers): V2AlertSilenceMatchers 
 }
 
 export const hasMatchers = (matchers: V2AlertSilenceMatchers): boolean =>
-	(matchers.rule_ids?.length ?? 0) +
-		(matchers.services?.length ?? 0) +
-		(matchers.tags?.length ?? 0) +
-		(matchers.environments?.length ?? 0) >
-	0
+	Num.sum(
+		Num.sum(
+			Num.sum(matchers.rule_ids?.length ?? 0, matchers.services?.length ?? 0),
+			matchers.tags?.length ?? 0,
+		),
+		matchers.environments?.length ?? 0,
+	) > 0

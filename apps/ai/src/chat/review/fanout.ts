@@ -6,12 +6,14 @@
  * own read-only toolkit (the grant is exactly its tools, depth one), its own bounded budget reserved
  * from the parent's, and plain-text output the parent verifies before filing anything.
  */
+import { ceil, floor } from "@maple/math"
 import * as Agent from "@yielded/agent/agent"
 import { AgentPolicy } from "@yielded/agent/agent-policy"
 import * as Subagent from "@yielded/agent/subagent"
 import { SubagentReservationsMemoryLive } from "@yielded/agent/subagent-reservations"
 import * as Output from "@yielded/agent/output"
 import {
+	Number as Num,
 	Clock,
 	Duration,
 	Effect,
@@ -53,12 +55,14 @@ const PARENT_FINISH = Duration.seconds(90)
  * the parent is left too little time to verify and submit.
  */
 export const fanoutTimeRefusal = (leftMs: number): string | undefined => {
-	const needed =
-		Duration.toMillis(WORKER_DURATION) + Duration.toMillis(JOIN_GRACE) + Duration.toMillis(PARENT_FINISH)
+	const needed = Num.sum(
+		Num.sum(Duration.toMillis(WORKER_DURATION), Duration.toMillis(JOIN_GRACE)),
+		Duration.toMillis(PARENT_FINISH),
+	)
 	if (leftMs >= needed) return undefined
 	return (
-		`Not started: ${Math.max(0, Math.floor(leftMs / 1000))} s are left in this review and a group needs ` +
-		`${Math.ceil(needed / 1000)} s. Read the most important of these files yourself with pr_file_diff, ` +
+		`Not started: ${Num.ReducerMax.combine(0, floor(Num.divideUnsafe(leftMs, 1000)))} s are left in this review and a group needs ` +
+		`${ceil(Num.divideUnsafe(needed, 1000))} s. Read the most important of these files yourself with pr_file_diff, ` +
 		"then call submit_review; files left unread are named on the review."
 	)
 }
@@ -218,7 +222,7 @@ export const buildReviewFanout = <Tools extends Record<string, Tool.Any>>(
 		prepareInput: (parameters) =>
 			Clock.currentTimeMillis.pipe(
 				Effect.flatMap((now) => {
-					const late = fanoutTimeRefusal(deadlineMs - now)
+					const late = fanoutTimeRefusal(Num.subtract(deadlineMs, now))
 					return late === undefined ? groupInput(parameters) : Effect.fail(late)
 				}),
 			),

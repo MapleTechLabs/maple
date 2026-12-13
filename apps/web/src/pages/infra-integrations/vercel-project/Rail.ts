@@ -21,7 +21,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { type ToneBar, ToneBars } from "@maple/views/kit/ToneBars"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { deployLabel } from "../model/vercel/deploy-signals"
 import { percentOf } from "../model/vercel/integration/vercel-model"
@@ -191,7 +191,7 @@ const FunctionsGroup = <M>(h: H<M>, functions: Read<ReadonlyArray<VercelInfraFun
 					const cold = percentOf(fn.coldStarts, fn.invocations)
 					return FigureRow(h, fn.route === "" ? "(no route)" : fn.route, [
 						Figure(h, formatLatency(fn.p95DurationMs)),
-						Figure(h, cold === null ? "0%" : formatPercent(cold / 100), "muted"),
+						Figure(h, cold === null ? "0%" : formatPercent(Num.divideUnsafe(cold, 100)), "muted"),
 					])
 				}),
 	)
@@ -205,7 +205,8 @@ const DependenciesGroup = <M>(
 		...(rows.length === 0
 			? [Note(h, "No outbound calls in this window")]
 			: Arr.map(topDependencies(rows), (dependency) => {
-					const rate = dependency.calls > 0 ? dependency.errors / dependency.calls : 0
+					const rate =
+						dependency.calls > 0 ? Num.divideUnsafe(dependency.errors, dependency.calls) : 0
 					return FigureRow(h, dependency.host, [
 						Figure(h, formatLatency(dependency.p95DurationMs)),
 						Figure(h, formatErrorRate(rate), rate >= 0.01 ? "warning" : "muted"),

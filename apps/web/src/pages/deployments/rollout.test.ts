@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { DateTime, Array as Arr, Option } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import {
 	deploymentDetail,
@@ -93,12 +93,20 @@ describe("rollout evidence", () => {
 		assert.isDefined(failed)
 		const w = rolloutWindow(failed, deploymentsList, DEPLOYMENTS_NOW_MS)
 		expect(w.end - w.finish).toBe(240000)
-		const next = { ...failed, id: d.id, started_at: new Date(w.finish + 60000).toISOString() }
+		const next = {
+			...failed,
+			id: d.id,
+			started_at: DateTime.formatIso(DateTime.makeUnsafe(w.finish + 60000)),
+		}
 		expect(rolloutWindow(failed, [next], DEPLOYMENTS_NOW_MS).end).toBe(w.finish + 60000)
 		expect(
 			rolloutWindow(failed, [{ ...next, started_at: failed.started_at }], DEPLOYMENTS_NOW_MS).end,
 		).toBe(w.finish)
-		const prior = { ...next, started_at: null, finished_at: new Date(w.start - 120000).toISOString() }
+		const prior = {
+			...next,
+			started_at: null,
+			finished_at: DateTime.formatIso(DateTime.makeUnsafe(w.start - 120000)),
+		}
 		expect(rolloutWindow(failed, [prior], DEPLOYMENTS_NOW_MS).end).toBe(w.finish + 120000)
 	})
 	it("honors independent builds and suppresses conflicting targets", () => {

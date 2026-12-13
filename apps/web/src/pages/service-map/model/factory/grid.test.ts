@@ -1,3 +1,5 @@
+import * as Num from "effect/Number"
+import { abs } from "@maple/math"
 import { describe, expect, test } from "vitest"
 import { MODULE } from "../three/machines"
 import { spatialLayout } from "../three/spatial-layout"
@@ -13,14 +15,14 @@ describe("grid", () => {
 		for (const position of rest)
 			for (const axis of [0, 2] as const) {
 				const cells = (position[axis] - first[axis]) / CELL_SIZE
-				expect(Math.abs(cells - Math.round(cells))).toBeLessThan(1e-9)
+				expect(abs(cells - Num.round(cells, 0))).toBeLessThan(1e-9)
 			}
 	})
 
 	test("every building's footprint covers a two-module machine", () => {
 		for (const type of BUILDING_TYPES) {
 			const { width, depth } = BUILDINGS[type].footprint
-			expect(Math.min(width, depth) * CELL_SIZE).toBeGreaterThanOrEqual(2 * MODULE)
+			expect(Num.ReducerMin.combine(width, depth) * CELL_SIZE).toBeGreaterThanOrEqual(2 * MODULE)
 		}
 	})
 

@@ -14,7 +14,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { UserId } from "@maple/primitives"
 import { AlertEscalationRuns, AlertMemberNotifications } from "@maple/db/tables"
-import { Clock, Context, Duration, Effect, Layer, Order, Schema, Array as Arr } from "effect"
+import { DateTime, Clock, Context, Duration, Effect, Layer, Order, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
@@ -95,7 +95,7 @@ export const mergePagesIntoEvents = (
 				actorName: null,
 				source: null,
 				page: entry.page,
-				createdAt: decodeIso(new Date(entry.createdAt).toISOString()),
+				createdAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(entry.createdAt))),
 			}),
 	)
 	// Stable: an ack and a page in the same millisecond keep the ack first.

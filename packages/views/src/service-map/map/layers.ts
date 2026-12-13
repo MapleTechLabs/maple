@@ -1,6 +1,7 @@
+import { abs, floor } from "@maple/math"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
 import { edgeRate, getServiceMapNodeColor } from "../graph/service-map-utils"
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Option, Schema, Array as Arr } from "effect"
 import { type HandleBounds, handlePoint, type MeasuredNode, type Rect } from "../xyflow/geometry"
 import { arrowBase, edgeGeometry, routingColumns, verticalLanes, labelPoint, markBend } from "./edge"
 import type { EffectiveGraph, FlowNode } from "./graph"
@@ -86,15 +87,30 @@ const spreadPorts = (edges: ReadonlyArray<MeasuredEdge>, side: "source" | "targe
 		// Adjacent cards with different heights still share a level connection.
 		const only = group[0]
 		if (group.length === 1 && only) {
-			if (side === "target" && Math.abs(only.target.y - only.source.y) <= 12)
+			if (side === "target" && abs(Num.subtract(only.target.y, only.source.y)) <= 12)
 				only.target = { x: only.target.x, y: only.source.y }
 			continue
 		}
-		const stride = Math.min(36, Math.max(0, (measured[id]?.height ?? 0) - 28) / (group.length - 1))
-		group.sort((a, b) => a[other].y - b[other].y)
+		const stride = Num.ReducerMin.combine(
+			36,
+			Num.divideUnsafe(
+				Num.ReducerMax.combine(0, Num.subtract(measured[id]?.height ?? 0, 28)),
+				Num.decrement(group.length),
+			),
+		)
+		group.sort((a, b) => Num.subtract(a[other].y, b[other].y))
 		Arr.forEach(group, (item, index) => {
 			const point = item[side]
-			item[side] = { x: point.x, y: point.y + stride * (index - (group.length - 1) / 2) }
+			item[side] = {
+				x: point.x,
+				y: Num.sum(
+					point.y,
+					Num.multiply(
+						stride,
+						Num.subtract(index, Num.divideUnsafe(Num.decrement(group.length), 2)),
+					),
+				),
+			}
 		})
 	}
 }
@@ -106,15 +122,27 @@ const labelSpace = (cards: ReadonlyArray<Rect>) => {
 	const reserve = (rect: Rect, obstacle: boolean) => {
 		const { x, y, width, height } = rect
 		const cells: Array<Array<Rect>> = []
-		for (let i = Math.floor(x / 128); i <= Math.floor((x + width) / 128); i++) {
-			for (let j = Math.floor(y / 128); j <= Math.floor((y + height) / 128); j++) {
+		for (
+			let i = floor(Num.divideUnsafe(x, 128));
+			i <= floor(Num.divideUnsafe(Num.sum(x, width), 128));
+			i = Num.increment(i)
+		) {
+			for (
+				let j = floor(Num.divideUnsafe(y, 128));
+				j <= floor(Num.divideUnsafe(Num.sum(y, height), 128));
+				j = Num.increment(j)
+			) {
 				const key = `${i}:${j}`
 				const cell = occupied.get(key) ?? []
 				if (
 					!obstacle &&
 					Arr.some(
 						cell,
-						(r) => x < r.x + r.width && x + width > r.x && y < r.y + r.height && y + height > r.y,
+						(r) =>
+							x < Num.sum(r.x, r.width) &&
+							Num.sum(x, width) > r.x &&
+							y < Num.sum(r.y, r.height) &&
+							Num.sum(y, height) > r.y,
 					)
 				)
 					return false
@@ -130,10 +158,20 @@ const labelSpace = (cards: ReadonlyArray<Rect>) => {
 		mark: (rect: Rect) => reserve(rect, true),
 		place: (bends: ReturnType<typeof edgeGeometry>["bends"], width: number, height: number) => {
 			for (const bend of bends) {
-				if (bend.to.x - bend.from.x < 90) continue
+				if (Num.subtract(bend.to.x, bend.from.x) < 90) continue
 				for (const flip of [false, true]) {
 					const point = labelPoint(bend, flip, height)
-					if (reserve({ x: point.x - width / 2, y: point.y - height / 2, width, height }, false))
+					if (
+						reserve(
+							{
+								x: Num.subtract(point.x, Num.divideUnsafe(width, 2)),
+								y: Num.subtract(point.y, Num.divideUnsafe(height, 2)),
+								width,
+								height,
+							},
+							false,
+						)
+					)
 						return point
 				}
 			}
@@ -172,12 +210,12 @@ const routeEdges = (
 		return { item, geometry, rate: edgeRate(item.edge.data) }
 	})
 	const peak = Arr.reduce(links, 0, (max, { item, rate }) =>
-		item.edge.data?.dimmed === true ? max : Math.max(max, rate),
+		item.edge.data?.dimmed === true ? max : Num.ReducerMax.combine(max, rate),
 	)
 	return Arr.map(links, ({ item, geometry, rate }) => {
 		const data = item.edge.data
 		// Reserve the meter, gap, unit and the actual number of monospaced digits.
-		const width = 40 + 7 * rateText(rate, data?.hasSampling ?? false).length
+		const width = Num.sum(40, Num.multiply(7, rateText(rate, data?.hasSampling ?? false).length))
 		const height = errorRateLevel(data?.errorRate ?? 0) === "neutral" ? 20 : 34
 		const label =
 			data?.dimmed === true || data?.relation !== undefined
@@ -192,7 +230,7 @@ const routeEdges = (
 			sourceColor: source?.color ?? "var(--muted-foreground)",
 			sourceLabel: source?.label ?? item.edge.source,
 			targetLabel: endpoints.get(item.edge.target)?.label ?? item.edge.target,
-			relativeRate: peak > 0 ? rate / peak : 0,
+			relativeRate: peak > 0 ? Num.divideUnsafe(rate, peak) : 0,
 		}
 	})
 }

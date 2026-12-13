@@ -1,12 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Deployments page on fixture data, for its tests and lab entries: no API. */
+import { floor } from "@maple/math"
 import type { V2Deployment } from "@maple/domain/http/v2"
 import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { DeploymentStorageError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Effect, Layer } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer } from "effect"
 import { deploymentDetail, deploymentsList, fleetDeployment } from "../../lab/deployments-fixture"
 import { appRequestsLayer } from "../../app-requests"
 import { ListDeployments, ReadDeployment, ReadRollout } from "../../queries/deployments"
@@ -55,8 +56,9 @@ const fixtureData = ({ grants, list }: DeploymentsFixture) =>
 							? 4000
 							: index === 2
 								? 24
-								: 2800 + index * 940 + (after ? 555 : 0)
-					const matched = after && !stale ? (regression ? Math.floor(spans * 0.86) : spans) : 0
+								: Num.sum(Num.sum(2800, Num.multiply(index, 940)), after ? 555 : 0)
+					const matched =
+						after && !stale ? (regression ? floor(Num.multiply(spans, 0.86)) : spans) : 0
 					return [
 						{
 							service,
@@ -82,7 +84,7 @@ const fixtureData = ({ grants, list }: DeploymentsFixture) =>
 										: 57
 									: regression
 										? 368
-										: 72 + index * 15 + (after ? 2 : 0),
+										: Num.sum(Num.sum(72, Num.multiply(index, 15)), after ? 2 : 0),
 						},
 					]
 				})

@@ -1,4 +1,5 @@
-import { Array as Arr } from "effect"
+import { PI, abs, hypot } from "@maple/math"
+import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Link } from "./board"
 import { type Cell, cellToPoint, HEX_SIZE, type Point } from "./hex"
@@ -13,7 +14,7 @@ const link = (source: string, target: string): Link => ({
 	dimmed: false,
 })
 
-const span = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1])
+const span = (a: Point, b: Point): number => hypot(a[0] - b[0], a[1] - b[1])
 
 const cells = new Map<string, Cell>([
 	["a", { q: 0, r: 0 }],
@@ -47,12 +48,12 @@ describe("networkOf", () => {
 	it("tells each tile which ways its roads and railways leave", () => {
 		const { corridors } = networkOf(links, cells, null)
 		// `b` has a road east and a road west; `a` has its road east and a track to a corner.
-		expect(Arr.map(corridors.get("b") ?? [], (angle) => Math.round((angle * 180) / Math.PI))).toEqual([
+		expect(Arr.map(corridors.get("b") ?? [], (angle) => Num.round((angle * 180) / PI, 0))).toEqual([
 			180, 0,
 		])
 		const [road, rail] = corridors.get("a") ?? []
 		expect(road).toBeCloseTo(0)
-		expect(Math.abs(Math.round(((rail ?? 0) * 180) / Math.PI))).toBe(30)
+		expect(abs(Num.round(((rail ?? 0) * 180) / PI, 0))).toBe(30)
 	})
 
 	it("leaves a tile in hand out, with every link that touches it", () => {

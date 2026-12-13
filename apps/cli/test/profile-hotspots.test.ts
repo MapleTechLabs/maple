@@ -2,6 +2,7 @@
 // totals, callers, stacks and a release diff, the way the MCP tool and the Profiles tab read them,
 // scoped to a trace, a span, a process, a pod, a thread or a function.
 
+import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -10,7 +11,7 @@ import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { callersOf, diffFunctions, heaviestStacks, topFunctions } from "@maple/domain/profiles"
-import { Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -19,9 +20,10 @@ import { describeWithChdb } from "./libchdb-test-support"
 const ORG = "org_profile_hotspots"
 const TRACE = "7f3a4b5c6d7e8f901234567890abcdef"
 /** An hour ago on the minute: recent, so the table's TTL keeps it. */
-const AT_MS = Math.floor(Date.now() / 60_000) * 60_000 - 3_600_000
+const AT_MS = floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000 - 3_600_000
 
-const seconds = (ms: number) => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const seconds = (ms: number) =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const SPAN = "b7ad6b7169203331"
 
@@ -277,7 +279,7 @@ describeWithChdb("profile hotspots", () => {
 				fn.name,
 				fn.beforeSelf,
 				fn.afterSelf,
-				Math.round(fn.selfShareChange * 100),
+				Num.round(fn.selfShareChange * 100, 0),
 			]),
 		).toEqual([
 			["render", 100, 700, 60],

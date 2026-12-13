@@ -1,4 +1,5 @@
 /** What every session view reads, built from the pages in hand, and the drain's next request. */
+import { floor as mathFloor } from "@maple/math"
 import {
 	buildSessionSummary,
 	buildSessionTurns,
@@ -8,7 +9,7 @@ import {
 	type SessionTurn,
 } from "@maple/agent-sessions"
 import type { AiSessionSpan } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { MIN_PAGE_SIZE, PAGE_SIZE, type SpansPage } from "../../../queries/agent-session"
 import { type MoreRequest, type MoreState, SESSION_VIEWS, type SessionView } from "./messages"
 
@@ -61,7 +62,8 @@ const progressOf = (
 ): LoadProgress | undefined => {
 	if (first.nextCursor === null) return undefined
 	const agentPages = pagesOf(landed, "ai")
-	const agentDone = agentPages.length > 0 && agentPages[agentPages.length - 1]?.nextCursor === null
+	const agentDone =
+		agentPages.length > 0 && agentPages[Num.decrement(agentPages.length)]?.nextCursor === null
 	return {
 		phase:
 			status === "failed" ? "failed" : status === "complete" ? "complete" : agentDone ? "app" : "agent",
@@ -129,7 +131,10 @@ export const afterFailed = (more: MoreState, isTooLarge: boolean): MoreState => 
 	const last = more.requests.at(-1)
 	if (last === undefined) return more
 	if (!isTooLarge || last.limit <= MIN_PAGE_SIZE) return { ...more, status: "failed" }
-	const halved: MoreRequest = { ...last, limit: Math.max(MIN_PAGE_SIZE, Math.floor(last.limit / 2)) }
+	const halved: MoreRequest = {
+		...last,
+		limit: Num.ReducerMax.combine(MIN_PAGE_SIZE, mathFloor(Num.divideUnsafe(last.limit, 2))),
+	}
 	return { ...more, requests: [...more.requests.slice(0, -1), halved] }
 }
 
@@ -140,6 +145,6 @@ export const retried = (more: MoreState): MoreState => {
 	return {
 		...more,
 		status: "loading",
-		requests: [...more.requests.slice(0, -1), { ...last, attempt: last.attempt + 1 }],
+		requests: [...more.requests.slice(0, -1), { ...last, attempt: Num.increment(last.attempt) }],
 	}
 }

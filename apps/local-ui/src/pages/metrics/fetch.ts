@@ -1,8 +1,9 @@
+import { ceil, floor } from "@maple/math"
 import * as CH from "@maple/query-engine/ch"
 import { MAX_SPARKLINES_POINTS, parseWarehouseDateTime } from "@maple/query-client"
 import type { TimeBounds } from "../../lib/time"
 import { isMetricType } from "../../lib/units"
-import { DateTime, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr } from "effect"
 import { localParams, queryRows } from "../../data/local-query"
 import { foldCatalogRows } from "./catalog"
 
@@ -83,17 +84,31 @@ export const fetchSparklines = (
 	Effect.gen(function* () {
 		const startMs = parseWarehouseDateTime(bounds.startTime)
 		const endMs = parseWarehouseDateTime(bounds.endTime)
-		const spanMs = Number.isNaN(startMs) || Number.isNaN(endMs) ? 0 : Math.max(0, endMs - startMs)
+		const spanMs =
+			Number.isNaN(startMs) || Number.isNaN(endMs)
+				? 0
+				: Num.ReducerMax.combine(0, Num.subtract(endMs, startMs))
 		// If even a single metric would exceed MAX_SPARKLINES_POINTS buckets, coarsen bucketSeconds so
 		// no batch silently drops recent data at the SQL row cap.
-		const effectiveBucketSeconds = Math.max(
-			Math.max(1, bucketSeconds),
-			Math.ceil(spanMs / 1000 / Math.max(1, MAX_SPARKLINES_POINTS - 2)),
+		const effectiveBucketSeconds = Num.ReducerMax.combine(
+			Num.ReducerMax.combine(1, bucketSeconds),
+			ceil(
+				Num.divideUnsafe(
+					Num.divideUnsafe(spanMs, 1000),
+					Num.ReducerMax.combine(1, Num.subtract(MAX_SPARKLINES_POINTS, 2)),
+				),
+			),
 		)
 		const params = { ...localParams(bounds), bucketSeconds: effectiveBucketSeconds }
 		// Account for both partial edge buckets when sizing each batch against the SQL cap.
-		const maxBucketsPerMetric = Math.max(1, Math.ceil(spanMs / (effectiveBucketSeconds * 1000)) + 2)
-		const maxMetricsPerBatch = Math.max(1, Math.floor(MAX_SPARKLINES_POINTS / maxBucketsPerMetric))
+		const maxBucketsPerMetric = Num.ReducerMax.combine(
+			1,
+			Num.sum(ceil(Num.divideUnsafe(spanMs, Num.multiply(effectiveBucketSeconds, 1000))), 2),
+		)
+		const maxMetricsPerBatch = Num.ReducerMax.combine(
+			1,
+			floor(Num.divideUnsafe(MAX_SPARKLINES_POINTS, maxBucketsPerMetric)),
+		)
 		const batches = Arr.flatMap(groups, ([metricType, metricNames]) =>
 			isMetricType(metricType)
 				? Arr.map(Arr.chunksOf(metricNames, maxMetricsPerBatch), (chunk) => ({

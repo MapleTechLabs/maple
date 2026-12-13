@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { floor } from "@maple/math"
 import type { Html } from "effect/ui/html"
 import type { V2OnboardingChecklist, V2OnboardingChecklistStep } from "@maple/domain/http/v2"
 import { formatCountdown } from "@maple/ui/lib/time-format"
@@ -14,7 +15,7 @@ import { Pressable } from "@maple/views/kit/Pressable"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, DateTime, Option } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option } from "effect"
 
 // The reward pill's pieces (Effect UI), as `shell/onboarding-checklist-view`: the pill's label, its one-time
 // pointer and the checklist panel. The component (`OnboardingChecklist`) owns the state they draw.
@@ -37,14 +38,14 @@ export type ChecklistMessages<M> = Readonly<{
 	done: M
 }>
 
-const DAY_MS = 24 * 60 * 60 * 1000
-const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
+const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /** Day-precision label while more than 24h remain (`13d 17h`), ticking hh:mm:ss in the final day. */
 const formatRemaining = (remainingMs: number): string => {
 	if (Number.isFinite(remainingMs) && remainingMs >= DAY_MS) {
-		const days = Math.floor(remainingMs / DAY_MS)
-		const hours = Math.floor((remainingMs % DAY_MS) / HOUR_MS)
+		const days = floor(Num.divideUnsafe(remainingMs, DAY_MS))
+		const hours = floor(Num.divideUnsafe(Num.remainder(remainingMs, DAY_MS), HOUR_MS))
 		return hours > 0 ? `${days}d ${hours}h` : `${days}d`
 	}
 	return formatCountdown(remainingMs, { fixedHours: true })
@@ -200,8 +201,9 @@ export const ChecklistPanel = <M>(h: Html.H<M>, inputs: ChecklistInputs, message
 	const { checklist } = inputs
 	const isClaimed = inputs.isJustClaimed || checklist.status === "claimed"
 	const deadlineMs = deadlineOf(checklist)
-	const timeLeft = deadlineMs === null ? null : formatRemaining(deadlineMs - inputs.nowMs)
-	const progress = checklist.total_count === 0 ? 0 : checklist.completed_count / checklist.total_count
+	const timeLeft = deadlineMs === null ? null : formatRemaining(Num.subtract(deadlineMs, inputs.nowMs))
+	const progress =
+		checklist.total_count === 0 ? 0 : Num.divideUnsafe(checklist.completed_count, checklist.total_count)
 	const amount = credits(checklist)
 	return h.div.children(
 		h.div.class("relative space-y-3 border-b px-4 pt-4 pb-3").children(
@@ -248,7 +250,7 @@ export const PillLabel = <M>(h: Html.H<M>, checklist: V2OnboardingChecklist, now
 	const deadlineMs = deadlineOf(checklist)
 	return checklist.status === "claimable" || deadlineMs === null
 		? h.span.children("Claim ", credits(checklist), " credits")
-		: Typography(h, { numeric: true }).children(formatRemaining(deadlineMs - nowMs))
+		: Typography(h, { numeric: true }).children(formatRemaining(Num.subtract(deadlineMs, nowMs)))
 }
 
 /** The pill shows while the window is open, or on the beat after a claim in this popover. */

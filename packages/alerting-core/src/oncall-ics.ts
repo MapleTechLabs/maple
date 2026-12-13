@@ -1,6 +1,6 @@
 // An on-call schedule as an iCalendar feed (RFC 5545): one event per shift, in UTC, so a
 // calendar app can subscribe to it by URL.
-import { Array as Arr, pipe, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, pipe, String as Str } from "effect"
 
 export interface CalendarShift {
 	readonly userId: string
@@ -32,8 +32,8 @@ const pad = (value: number, width = 2): string => Str.padStart(width, "0")(Strin
 
 /** `20261110T080000Z`: a UTC date-time in the basic format. */
 export const icsDateTime = (ms: number): string => {
-	const at = new Date(ms)
-	return `${pad(at.getUTCFullYear(), 4)}${pad(at.getUTCMonth() + 1)}${pad(at.getUTCDate())}T${pad(at.getUTCHours())}${pad(at.getUTCMinutes())}${pad(at.getUTCSeconds())}Z`
+	const at = DateTime.toDateUtc(DateTime.makeUnsafe(ms))
+	return `${pad(at.getUTCFullYear(), 4)}${pad(Num.increment(at.getUTCMonth()))}${pad(at.getUTCDate())}T${pad(at.getUTCHours())}${pad(at.getUTCMinutes())}${pad(at.getUTCSeconds())}Z`
 }
 
 /** TEXT escaping (RFC 5545 3.3.11): backslash, semicolon, comma and line breaks. */
@@ -54,10 +54,14 @@ export const foldIcsLine = (line: string): string => {
 	const folded = Arr.reduce(Arr.fromIterable(line), start, (state, character): FoldState => {
 		const size = encoder.encode(character).length
 		// A continuation line spends one octet on its leading space.
-		const limit = state.lines.length === 0 ? MAX_LINE_OCTETS : MAX_LINE_OCTETS - 1
-		return state.octets + size > limit
+		const limit = state.lines.length === 0 ? MAX_LINE_OCTETS : Num.decrement(MAX_LINE_OCTETS)
+		return Num.sum(state.octets, size) > limit
 			? { lines: [...state.lines, state.current], current: character, octets: size }
-			: { lines: state.lines, current: state.current + character, octets: state.octets + size }
+			: {
+					lines: state.lines,
+					current: `${state.current}${character}`,
+					octets: Num.sum(state.octets, size),
+				}
 	})
 	return Arr.join([...folded.lines, folded.current], `${CRLF} `)
 }

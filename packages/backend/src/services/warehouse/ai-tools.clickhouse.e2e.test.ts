@@ -27,8 +27,9 @@
 // over the result — one trace per attribution path, and one foreign org to
 // prove the scope.
 
+import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { compileUnionUnsafe, compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { MAPLE_AI_SESSION_ID_ATTR, MAPLE_AI_VENDOR_ID_ATTR } from "@maple/domain/gen-ai"
 import * as Integrations from "@maple/query-engine-integrations"
@@ -50,7 +51,7 @@ const FOREIGN_ORG_ID = OrgId.make("org_ai_tools_e2e_other")
 // insert, so a hardcoded date would one day drop every seed and leave the suite
 // comparing nothing to nothing.
 const HOUR_MS = 3_600_000
-const BASE_MS = Math.floor((Date.now() - 2 * HOUR_MS) / 1000) * 1000
+const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 2 * HOUR_MS) / 1000) * 1000
 
 /** The second bucket, half an hour on — what proves the series buckets at all. */
 const LATER_MS = BASE_MS + 1_800_000
@@ -390,7 +391,7 @@ const FOREIGN_SPAN: SeedSpan = {
 const quote = (value: string): string =>
 	`'${Str.replaceAll("'", "\\'")(Str.replaceAll("\\", "\\\\")(value))}'`
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 23)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 23)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 const chMap = (attrs: Readonly<Record<string, string>>): string =>
 	`map(${Arr.join(
 		Arr.flatMap(Rec.toEntries(attrs), ([key, value]) => [quote(key), quote(value)]),

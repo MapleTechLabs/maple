@@ -6,6 +6,7 @@
  * Runs and jobs arrive as separate webhooks in any order, so every id is derived from the
  * provider's own ids rather than generated, and both halves land in the same trace.
  */
+import { trunc } from "@maple/math"
 import { createHash } from "node:crypto"
 import {
 	SOURCE_ID_ATTRIBUTE,
@@ -15,7 +16,7 @@ import {
 	type WorkflowStep,
 } from "@maple/domain/http"
 import { CI_SERVICE_NAME } from "@maple/domain/tinybird"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 export const SCOPE_NAME = "@maple/ci-traces"
 
@@ -124,7 +125,7 @@ const failureReason = (annotations: ReadonlyArray<WorkflowJobAnnotation>) => {
 }
 
 /** ms → unix-nanosecond string; six zeros keep it exact past 2^53. */
-const unixNano = (ms: number) => `${Math.trunc(ms)}000000`
+const unixNano = (ms: number) => `${trunc(ms)}000000`
 
 /** GitHub's conclusion as the semconv `cicd.pipeline.result` value; unknown values pass through. */
 const resultOf = (conclusion: string | null): string | undefined => {
@@ -177,9 +178,7 @@ export const attrs = (entries: Record<string, string | number | null | undefined
 			{
 				key,
 				value:
-					typeof value === "number"
-						? { intValue: String(Math.trunc(value)) }
-						: { stringValue: value },
+					typeof value === "number" ? { intValue: String(trunc(value)) } : { stringValue: value },
 			},
 		]
 	})
@@ -201,7 +200,7 @@ export const resourceOf = (repoFullName: string, url: string, sourceId?: string)
 		"vcs.owner.name": Option.getOrUndefined(Option.map(slash, (at) => Str.slice(0, at)(repoFullName))),
 		"vcs.repository.name": Option.match(slash, {
 			onNone: () => repoFullName,
-			onSome: (at) => Str.slice(at + 1)(repoFullName),
+			onSome: (at) => Str.slice(Num.increment(at))(repoFullName),
 		}),
 		"vcs.repository.url.full": repositoryUrlOf(url),
 		[SOURCE_ID_ATTRIBUTE]: sourceId,
@@ -271,7 +270,7 @@ export const workflowJobToOtlp = (
 		...refAttrs(job.headBranch, job.headSha),
 		"maple.cicd.run_attempt": job.runAttempt,
 	}
-	const queueMs = job.startedAtMs - job.queuedAtMs
+	const queueMs = Num.subtract(job.startedAtMs, job.queuedAtMs)
 	// The job span covers its wait for a runner, so a waterfall shows where the time went.
 	const queue: OtlpSpan[] =
 		// A job skipped or cancelled before a runner picked it up never waited: it never ran.

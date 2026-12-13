@@ -2,6 +2,8 @@
  * Delta and palette helpers shared by the email renderers. Markup-free: each
  * renderer feeds the parts into its own compiled fragments.
  */
+import * as Num from "effect/Number"
+import { abs } from "@maple/math"
 import { deltaArrow, fmtDeltaAbs, type Delta } from "./weekly-digest-core"
 
 export const C = {
@@ -25,8 +27,7 @@ export function deltaParts(
 ): { arrow: string; value: string; good: boolean | null } {
 	switch (delta.kind) {
 		case "pct": {
-			if (Math.abs(delta.value) < 0.05)
-				return { arrow: deltaArrow(0), value: fmtDeltaAbs(0), good: null }
+			if (abs(delta.value) < 0.05) return { arrow: deltaArrow(0), value: fmtDeltaAbs(0), good: null }
 			const isPositive = delta.value > 0
 			return {
 				arrow: deltaArrow(delta.value),
@@ -57,10 +58,10 @@ export function trendColor(delta: Delta): string {
 	if (delta.kind === "none") return C.fgDim
 	if (delta.kind === "new") return C.green
 	if (delta.kind === "gone") return C.red
-	if (Math.abs(delta.value) < 0.05) return C.fgDim
+	if (abs(delta.value) < 0.05) return C.fgDim
 	return delta.value > 0 ? C.green : C.red
 }
 
 export function rowBorder(index: number, total: number): string {
-	return index < total - 1 ? `1px solid ${C.borderSubtle}` : "none"
+	return index < Num.decrement(total) ? `1px solid ${C.borderSubtle}` : "none"
 }

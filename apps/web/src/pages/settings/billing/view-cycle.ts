@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** This cycle in one panel: plan and period, the three figures, the spend chart and the breakdown. */
+import { ceil } from "@maple/math"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { TRIAL_PLAN_ID } from "@maple/domain/billing"
@@ -27,7 +28,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, Record as Rec } from "effect"
 import type { TrialStatus } from "../../../kit/billing/plan-gating"
 import { sentenceCasePlanName } from "../../../kit/billing/plans"
 import {
@@ -44,7 +45,7 @@ import { type BillingCtx, BillingTabMessage as Msg, failureOf, valueOf } from ".
 
 type H = Html.H<Msg>
 
-const dollars = (cents: number, currency: string) => formatCurrency(cents / 100, currency)
+const dollars = (cents: number, currency: string) => formatCurrency(Num.divideUnsafe(cents, 100), currency)
 
 /** The plot itself; the states around it reserve the legend strip too. */
 const CHART_HEIGHT = 150
@@ -106,11 +107,11 @@ const SpendChart = (h: H, ctx: BillingCtx, spend: SpendModel, daily: DailySpendR
 		return ChartEmpty(h, { height: SPEND_CHART_HEIGHT }, ["No ingest recorded this cycle yet"])
 	const colors: ThemeColors = valueOf(ctx.queries.themeColors) ?? {}
 	const primary = resolveColor(colors, "--primary")
-	const projected = spend.projectedCents / 100
-	const peak = Math.max(projected, ...Arr.map(data, (point) => point.total ?? 0), 1)
-	const yMax = Math.ceil((peak * 1.1) / 10) * 10
+	const projected = Num.divideUnsafe(spend.projectedCents, 100)
+	const peak = Num.ReducerMax.combineAll([projected, ...Arr.map(data, (point) => point.total ?? 0), 1])
+	const yMax = Num.multiply(ceil(Num.divideUnsafe(Num.multiply(peak, 1.1), 10)), 10)
 	const latest = Option.getOrUndefined(Arr.findLast(data, (point) => !point.future))
-	const lastPoint = data[data.length - 1]
+	const lastPoint = data[Num.decrement(data.length)]
 	const hasFuture = lastPoint !== undefined && lastPoint.future
 	const spec: ChartSpec = {
 		_tag: "SpendCumulative",
@@ -316,16 +317,22 @@ export const CyclePanel = (h: H, ctx: BillingCtx, inputs: CyclePanelInputs) => {
 					Timestamp(h, {
 						value: spend.cycle.startMs,
 						timeZone,
-						label: formatDateInTimezone(new Date(spend.cycle.startMs), {
-							timeZone,
-							withYear: false,
-						}),
+						label: formatDateInTimezone(
+							DateTime.toDateUtc(DateTime.makeUnsafe(spend.cycle.startMs)),
+							{
+								timeZone,
+								withYear: false,
+							},
+						),
 					}),
 					" – ",
 					Timestamp(h, {
 						value: spend.cycle.endMs,
 						timeZone,
-						label: formatDateInTimezone(new Date(spend.cycle.endMs), { timeZone }),
+						label: formatDateInTimezone(
+							DateTime.toDateUtc(DateTime.makeUnsafe(spend.cycle.endMs)),
+							{ timeZone },
+						),
 					}),
 				),
 				Typography(h, { tone: "muted" }).children("·"),

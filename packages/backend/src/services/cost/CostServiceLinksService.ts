@@ -15,7 +15,7 @@ import {
 	type CostServiceLinkPutRequest,
 } from "@maple/domain/http"
 import { CostServiceLinkId, type OrgId, type UserId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Effect, Layer } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
@@ -114,10 +114,8 @@ export class CostServiceLinksService extends Context.Service<
 							})
 						}
 						// Every read by service inlines all the links: together they must fit its query.
-						const bytes = Arr.reduce(
-							others,
-							costServiceLinkBytes(input),
-							(sum, link) => sum + costServiceLinkBytes(link),
+						const bytes = Arr.reduce(others, costServiceLinkBytes(input), (sum, link) =>
+							Num.sum(sum, costServiceLinkBytes(link)),
 						)
 						if (bytes > COST_SERVICE_LINKS_MAX_BYTES) {
 							return yield* new CostServiceLinkLimitError({

@@ -45,6 +45,7 @@
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {
+		"@maple/math": "workspace:*",
 		"@maple/sourcemaps": "workspace:*",
 		"@types/node": "catalog:tooling",
 		"tsdown": "^0.23.8",

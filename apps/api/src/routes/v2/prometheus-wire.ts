@@ -1,7 +1,8 @@
 // Prometheus' HTTP API wire format: request parameter parsing and the exact JSON bodies
 // (`[<unix seconds>, "<value>"]` samples, Go float formatting, the error envelope).
 
-import { DateTime, Effect, Option, Array as Arr, String as Str } from "effect"
+import { abs } from "@maple/math"
+import { Number as Num, DateTime, Effect, Option, Array as Arr, String as Str } from "effect"
 import { parseDurationMs, type QueryResult } from "@maple/promql"
 import { PromqlBadQueryError, PromqlExecutionError } from "@maple/backend/services/promql/PromqlQueryService"
 
@@ -26,7 +27,8 @@ const isRealTime = (match: RegExpExecArray): boolean => {
 		offsetMinute = 0,
 	] = Arr.map(match, (part) => (part === undefined ? undefined : Number(part)))
 	// Arithmetic, not Date.UTC, which reads years 0 to 99 as 1900 to 1999.
-	const isLeap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+	const isLeap =
+		Num.remainder(year, 4) === 0 && (Num.remainder(year, 100) !== 0 || Num.remainder(year, 400) === 0)
 	const daysInMonth = month === 2 ? (isLeap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31
 	return (
 		month >= 1 &&
@@ -47,8 +49,8 @@ export const MAX_DATE_MS = 8.64e15
 /** A Prometheus timestamp: Unix seconds with an optional fraction, or RFC3339. Epoch ms. */
 export const parseTime = (name: string, text: string): Effect.Effect<number, PromqlBadQueryError> => {
 	if (FLOAT.test(text)) {
-		const ms = Math.round(Number(text) * 1000)
-		if (Math.abs(ms) <= MAX_DATE_MS) return Effect.succeed(ms)
+		const ms = Num.round(Num.multiply(Number(text), 1000), 0)
+		if (abs(ms) <= MAX_DATE_MS) return Effect.succeed(ms)
 	} else {
 		const match = RFC3339.exec(text)
 		const parsed = match !== null && isRealTime(match) ? DateTime.make(text) : Option.none()
@@ -63,7 +65,7 @@ export const parseTime = (name: string, text: string): Effect.Effect<number, Pro
 
 /** A Prometheus duration (`30s`, `1m30s`) or float seconds. Epoch ms. */
 export const parseStep = (text: string): Effect.Effect<number, PromqlBadQueryError> => {
-	const ms = FLOAT.test(text) ? Math.round(Number(text) * 1000) : parseDurationMs(text)
+	const ms = FLOAT.test(text) ? Num.round(Num.multiply(Number(text), 1000), 0) : parseDurationMs(text)
 	return ms !== undefined && Number.isFinite(ms)
 		? Effect.succeed(ms)
 		: Effect.fail(
@@ -75,7 +77,7 @@ export const parseStep = (text: string): Effect.Effect<number, PromqlBadQueryErr
 
 /** A Prometheus `timeout`: a duration or float seconds, positive. Epoch ms. */
 export const parseTimeout = (text: string): Effect.Effect<number, PromqlBadQueryError> => {
-	const ms = FLOAT.test(text) ? Math.round(Number(text) * 1000) : parseDurationMs(text)
+	const ms = FLOAT.test(text) ? Num.round(Num.multiply(Number(text), 1000), 0) : parseDurationMs(text)
 	return ms !== undefined && Number.isFinite(ms) && ms > 0
 		? Effect.succeed(ms)
 		: Effect.fail(
@@ -95,7 +97,7 @@ export const MAX_RESPONSE_SAMPLES = 500_000
 export const resultSamples = (result: QueryResult): number => {
 	switch (result.resultType) {
 		case "matrix":
-			return Arr.reduce(result.result, 0, (total, series) => total + series.points.length)
+			return Arr.reduce(result.result, 0, (total, series) => Num.sum(total, series.points.length))
 		case "vector":
 			return result.result.length
 		case "scalar":
@@ -117,10 +119,10 @@ export const checkResultSize = (result: QueryResult): Effect.Effect<QueryResult,
 /** Moves the decimal point of `digits` (a plain decimal, no sign) by `exponent` places. */
 const shiftPoint = (digits: string, exponent: number): string => {
 	const [whole, fraction = ""] = Str.split(digits, ".")
-	const all = whole + fraction
-	const point = whole.length + exponent
+	const all = `${whole}${fraction}`
+	const point = Num.sum(whole.length, exponent)
 	if (point <= 0) return `0.${Str.repeat(-point)("0")}${all}`
-	if (point >= all.length) return all + Str.repeat(point - all.length)("0")
+	if (point >= all.length) return `${all}${Str.repeat(Num.subtract(point, all.length))("0")}`
 	return `${Str.slice(0, point)(all)}.${Str.slice(point)(all)}`
 }
 
@@ -140,7 +142,7 @@ export const formatValue = (value: number): string => {
 
 type WirePoint = readonly [number, string]
 
-const point = (t: number, v: number): WirePoint => [t / 1000, formatValue(v)]
+const point = (t: number, v: number): WirePoint => [Num.divideUnsafe(t, 1000), formatValue(v)]
 
 /** The `data` of a query response. */
 export const encodeQueryResult = (result: QueryResult) => {
@@ -164,7 +166,10 @@ export const encodeQueryResult = (result: QueryResult) => {
 		case "scalar":
 			return { resultType: result.resultType, result: point(result.result.t, result.result.v) }
 		case "string":
-			return { resultType: result.resultType, result: [result.result.t / 1000, result.result.v] }
+			return {
+				resultType: result.resultType,
+				result: [Num.divideUnsafe(result.result.t, 1000), result.result.v],
+			}
 	}
 }
 

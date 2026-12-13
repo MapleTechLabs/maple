@@ -17,7 +17,18 @@ import {
 	AlertRuleStates,
 	type AlertRuleStateRow,
 } from "@maple/db/tables"
-import { Array as Arr, Chunk, DateTime, Effect, HashMap, Metric, Ref, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Chunk,
+	DateTime,
+	Effect,
+	HashMap,
+	Metric,
+	Ref,
+	Schema,
+	String as Str,
+} from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -222,7 +233,7 @@ export const makeAlertEvaluationProcessor = (options: {
 					state.lastStatus === fields.lastStatus &&
 					state.lastError == null &&
 					state.lastEvaluatedAt != null &&
-					timestamp - state.lastEvaluatedAt < STATE_HEARTBEAT_MS
+					Num.subtract(timestamp, state.lastEvaluatedAt) < STATE_HEARTBEAT_MS
 				if (unchanged) return Effect.void
 				const stateRow: AlertRuleStateRow = {
 					orgId: row.orgId,
@@ -510,7 +521,10 @@ export const makeAlertEvaluationProcessor = (options: {
 									$.firstTriggeredAt.gte(flapsSince),
 									$.lastNotifiedAt.isNotNull(),
 									$.lastNotifiedAt.gte(
-										timestamp - flapWindowMinutesFor(normalized, groupKey) * 60_000,
+										Num.subtract(
+											timestamp,
+											Num.multiply(flapWindowMinutesFor(normalized, groupKey), 60_000),
+										),
 									),
 								])
 								.orderBy(["lastNotifiedAt", "desc"])
@@ -573,7 +587,8 @@ export const makeAlertEvaluationProcessor = (options: {
 			// or a synthesized healthy value. The host owns the durable hold
 			// clock and reason-specific ceilings.
 			let resolveEvaluation = evaluation
-			let heldForMs = openIncident?.heldSince == null ? 0 : timestamp - openIncident.heldSince
+			let heldForMs =
+				openIncident?.heldSince == null ? 0 : Num.subtract(timestamp, openIncident.heldSince)
 			if (lifecycle.hold === "missing_telemetry" && openIncident != null) {
 				const liveness = yield* telemetryStillFlowing(
 					row.orgId,
@@ -1052,7 +1067,7 @@ export const makeAlertEvaluationProcessor = (options: {
 							// Stamped at the write, not the tick's start: an ack that committed during
 							// the evaluation must not sort after the event that cleared it.
 							const writeTime = yield* now
-							const clearedAt = Math.max(timestamp, writeTime)
+							const clearedAt = Num.ReducerMax.combine(timestamp, writeTime)
 							yield* db.run(
 								PG.insertInto(AlertIncidentEvents).values({
 									id: decodeAlertIncidentEventIdSync(makeUuid()),
@@ -1338,7 +1353,7 @@ export const makeAlertEvaluationProcessor = (options: {
 		if (ownsIssue && outcome.openedIncidentId != null) {
 			const incidentId = outcome.openedIncidentId
 			const allowed = yield* Ref.modify(issueBudget, (remaining): [boolean, number] =>
-				remaining > 0 ? [true, remaining - 1] : [false, remaining],
+				remaining > 0 ? [true, Num.decrement(remaining)] : [false, remaining],
 			)
 			if (allowed) {
 				// The tier the incident opened at, so severity and threshold agree.
@@ -1390,7 +1405,9 @@ export const makeAlertEvaluationProcessor = (options: {
 			SampleCount: evaluation.sampleCount,
 			WindowMinutes: normalized.windowMinutes,
 			// The window the tick read, not the claim time: the claim lands later in the spread.
-			WindowStart: toIngestDateTime64(windowEndMs - normalized.windowMinutes * 60_000),
+			WindowStart: toIngestDateTime64(
+				Num.subtract(windowEndMs, Num.multiply(normalized.windowMinutes, 60_000)),
+			),
 			WindowEnd: toIngestDateTime64(windowEndMs),
 			ConsecutiveBreaches: outcome.consecutiveBreaches,
 			ConsecutiveHealthy: outcome.consecutiveHealthy,
@@ -1402,7 +1419,7 @@ export const makeAlertEvaluationProcessor = (options: {
 					? "continued"
 					: outcome.transition,
 			Level: highestBreachedLevel(evaluation.levels) ?? "",
-			EvaluationDurationMs: Math.max(0, evaluationEndMs - timestamp),
+			EvaluationDurationMs: Num.ReducerMax.combine(0, Num.subtract(evaluationEndMs, timestamp)),
 			ErrorMessage: null,
 			ErrorCategory: "",
 		}

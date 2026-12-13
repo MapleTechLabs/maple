@@ -1,21 +1,26 @@
 /** Markdown for infrastructure rows: one table layout per kind, shared by list_infra and inspect_infra. */
+import { floor, log as mathLog } from "@maple/math"
 import type { InfraEntityRow, InfraKind, InfraKindSection } from "@maple/domain/mcp-outputs"
 import { formatDurationFromMs, formatNumber, formatPercent, tableCell } from "./format"
 import { doc, type DocBlock } from "./tool-doc"
 import { HOT_THRESHOLD, LIMIT_THRESHOLD, pressure } from "./infra"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /** "21:54 to 22:54 UTC (1 hour)": the window with its length, so a default is visible. */
 export const windowText = (range: { readonly start: string; readonly end: string }): string => {
-	const minutes = Math.round(
-		(parseWarehouseDateTime(range.end) - parseWarehouseDateTime(range.start)) / 60_000,
+	const minutes = Num.round(
+		Num.divideUnsafe(
+			Num.subtract(parseWarehouseDateTime(range.end), parseWarehouseDateTime(range.start)),
+			60_000,
+		),
+		0,
 	)
 	const length =
-		minutes % 1440 === 0
-			? `${minutes / 1440} day${minutes === 1440 ? "" : "s"}`
-			: minutes % 60 === 0
-				? `${minutes / 60} hour${minutes === 60 ? "" : "s"}`
+		Num.remainder(minutes, 1440) === 0
+			? `${Num.divideUnsafe(minutes, 1440)} day${minutes === 1440 ? "" : "s"}`
+			: Num.remainder(minutes, 60) === 0
+				? `${Num.divideUnsafe(minutes, 60)} hour${minutes === 60 ? "" : "s"}`
 				: `${minutes} minutes`
 	return `${range.start} to ${range.end} UTC (${length})`
 }
@@ -51,16 +56,19 @@ export const ENTITY_KIND = {
 export const formatBytes = (bytes: number | undefined): string => {
 	if (bytes === undefined) return ""
 	const units = ["B", "KiB", "MiB", "GiB", "TiB"] as const
-	const exponent = Math.min(
-		units.length - 1,
-		Math.max(0, Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1024))),
+	const exponent = Num.ReducerMin.combine(
+		Num.decrement(units.length),
+		Num.ReducerMax.combine(
+			0,
+			floor(Num.divideUnsafe(mathLog(Num.ReducerMax.combine(bytes, 1)), mathLog(1024))),
+		),
 	)
-	return `${(bytes / 1024 ** exponent).toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`
+	return `${Num.divideUnsafe(bytes, 1024 ** exponent).toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`
 }
 
 const ms = (value: number | undefined): string => (value === undefined ? "" : formatDurationFromMs(value))
 const count = (value: number | undefined): string =>
-	value === undefined ? "" : formatNumber(Math.round(value))
+	value === undefined ? "" : formatNumber(Num.round(value, 0))
 
 /** Error rates the web app tones amber and red at, for kinds measured by traffic not limits. */
 const ERROR_RATE_HOT = 0.01
@@ -84,9 +92,9 @@ const cores = (value: number | undefined, peak?: number): string =>
 
 export const formatUptime = (seconds: number | undefined): string => {
 	if (seconds === undefined || seconds <= 0) return ""
-	if (seconds < 3600) return `${Math.round(seconds / 60)}m`
-	if (seconds < 86_400) return `${(seconds / 3600).toFixed(1)}h`
-	return `${(seconds / 86_400).toFixed(1)}d`
+	if (seconds < 3600) return `${Num.round(Num.divideUnsafe(seconds, 60), 0)}m`
+	if (seconds < 86_400) return `${Num.divideUnsafe(seconds, 3600).toFixed(1)}h`
+	return `${Num.divideUnsafe(seconds, 86_400).toFixed(1)}d`
 }
 
 /** Peaks are against a limit for pods and containers; hosts have no limit, so their averages and fullest disk. */
@@ -120,7 +128,7 @@ export const statusOf = (row: InfraEntityRow, kind: InfraKind): string => {
 	]
 	const hot = Arr.flatMap(resources, ([resource, level]) =>
 		level !== undefined && level >= HOT_THRESHOLD ? [{ resource, level }] : [],
-	).sort((a, b) => b.level - a.level)
+	).sort((a, b) => Num.subtract(b.level, a.level))
 	const worst = hot[0]
 	const restartText =
 		(row.restarts ?? 0) > 0 ? `${row.restarts} restart${row.restarts === 1 ? "" : "s"}` : ""
@@ -416,13 +424,13 @@ export const summaryLine = (section: InfraKindSection, status?: string): string 
 			: `${formatNumber(s.ended)} ended in the window (include_ended=true lists them)`,
 	]
 	// A cut list must say whether it cut anything that matters.
-	const flagged = (s?.saturated ?? 0) + (s?.elevated ?? 0) + (s?.unbounded ?? 0)
+	const flagged = Num.sum(Num.sum(s?.saturated ?? 0, s?.elevated ?? 0), s?.unbounded ?? 0)
 	const flaggedShown = Arr.filter(section.rows, (row) => statusOf(row, section.kind) !== "").length
 	const coverage =
 		status === undefined && total !== undefined && showing < total && flagged > 0
 			? flaggedShown >= flagged
 				? " Every flagged one is shown."
-				: ` ${formatNumber(flagged - flaggedShown)} flagged not shown: pass kind="${section.kind}" to list them.`
+				: ` ${formatNumber(Num.subtract(flagged, flaggedShown))} flagged not shown: pass kind="${section.kind}" to list them.`
 			: ""
 	return `${Arr.join(
 		Arr.filter(parts, (part) => part !== undefined),
@@ -433,5 +441,5 @@ export const summaryLine = (section: InfraKindSection, status?: string): string 
 /** The row an agent should look at first: closest to a limit, when anything is hot. */
 export const hottest = (section: InfraKindSection): InfraEntityRow | undefined =>
 	Arr.filter([...section.rows], (row) => !row.unbounded && pressure(row).level >= HOT_THRESHOLD).sort(
-		(a, b) => pressure(b).level - pressure(a).level,
+		(a, b) => Num.subtract(pressure(b).level, pressure(a).level),
 	)[0]

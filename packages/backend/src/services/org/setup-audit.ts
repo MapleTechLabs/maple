@@ -17,8 +17,18 @@
 // tested (delivery works fine without ever pressing Test), onboarding checklist incomplete (owned by
 // the onboarding surface). A check that fires on every healthy org is noise, not an audit.
 
+import { floor } from "@maple/math"
 import { cloudflareDatasetUnavailable } from "@maple/domain/cloudflare-analytics"
-import { Option, Order, pipe, Result, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Option,
+	Order,
+	pipe,
+	Result,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import type {
 	IntegrationEntry,
 	IntegrationInventory,
@@ -375,12 +385,15 @@ export interface SetupAuditInputs {
 const AUDIT_AFFECTED_LIMIT = 20
 
 /** Floor for how old an enabled rule's scheduler claim may get before it counts as stalled. */
-const RULE_SCHEDULE_STALE_FLOOR_MS = 30 * 60_000
+const RULE_SCHEDULE_STALE_FLOOR_MS = Num.multiply(30, 60_000)
 /** A claim older than this has missed at least one full interval, not just a slow tick. */
 const ruleScheduleStaleMs = (intervalMinutes: number): number =>
-	Math.max(RULE_SCHEDULE_STALE_FLOOR_MS, 2 * intervalMinutes * 60_000)
+	Num.ReducerMax.combine(
+		RULE_SCHEDULE_STALE_FLOOR_MS,
+		Num.multiply(Num.multiply(2, intervalMinutes), 60_000),
+	)
 /** Grace period before a never-scheduled rule counts as broken rather than brand new. */
-const RULE_NEVER_SCHEDULED_GRACE_MS = 2 * 60 * 60_000
+const RULE_NEVER_SCHEDULED_GRACE_MS = Num.multiply(Num.multiply(2, 60), 60_000)
 /** Max characters of a provider error quoted into a finding, ellipsis included. */
 const ERROR_EXCERPT_LIMIT = 160
 
@@ -403,26 +416,28 @@ const plural = (count: number, singular: string, pluralForm = `${singular}s`) =>
 const conj = (count: number, singular: string, pluralForm: string) => (count === 1 ? singular : pluralForm)
 
 const formatAgo = (ms: number): string => {
-	const minutes = Math.floor(ms / 60_000)
-	if (minutes < 60) return plural(Math.max(minutes, 1), "minute")
-	const hours = Math.floor(minutes / 60)
+	const minutes = floor(Num.divideUnsafe(ms, 60_000))
+	if (minutes < 60) return plural(Num.ReducerMax.combine(minutes, 1), "minute")
+	const hours = floor(Num.divideUnsafe(minutes, 60))
 	if (hours < 48) return plural(hours, "hour")
-	return plural(Math.floor(hours / 24), "day")
+	return plural(floor(Num.divideUnsafe(hours, 24)), "day")
 }
 
 /** A stored provider error with credentials masked, truncated so one message can't dominate the report. */
 const briefError = (message: string): string => {
 	const masked = maskSecrets(message)
-	return masked.length > ERROR_EXCERPT_LIMIT ? `${Str.slice(0, ERROR_EXCERPT_LIMIT - 1)(masked)}…` : masked
+	return masked.length > ERROR_EXCERPT_LIMIT
+		? `${Str.slice(0, Num.decrement(ERROR_EXCERPT_LIMIT))(masked)}…`
+		: masked
 }
 
 const percent = (numerator: number, denominator: number): string =>
-	denominator === 0 ? "0%" : `${Math.round((numerator / denominator) * 100)}%`
+	denominator === 0 ? "0%" : `${Num.round(Num.multiply(Num.divideUnsafe(numerator, denominator), 100), 0)}%`
 
 /** Like `percent`, with two significant digits below 10% so a 0.1% threshold reads as one. */
 const sharePercent = (numerator: number, denominator: number): string => {
-	const share = denominator === 0 ? 0 : (numerator / denominator) * 100
-	return share >= 10 ? `${Math.round(share)}%` : `${Number(share.toPrecision(2))}%`
+	const share = denominator === 0 ? 0 : Num.multiply(Num.divideUnsafe(numerator, denominator), 100)
+	return share >= 10 ? `${Num.round(share, 0)}%` : `${Number(share.toPrecision(2))}%`
 }
 
 const keysForScope = (warehouse: WarehouseAuditInputs, scope: string): Set<string> =>
@@ -493,7 +508,7 @@ const destinationFailureNote = (destination: AuditAlertDestination, now: number)
 	if (isAutoDisabled(destination)) {
 		const reason =
 			destination.disabledReason === null ? "" : `: ${briefError(destination.disabledReason)}`
-		return `turned off by Maple ${formatAgo(now - (destination.disabledAt ?? now))} ago${reason}`
+		return `turned off by Maple ${formatAgo(Num.subtract(now, destination.disabledAt ?? now))} ago${reason}`
 	}
 	if (!destination.enabled) return null
 	if (destination.consecutiveFailures >= DESTINATION_FAILING_STREAK) {
@@ -637,7 +652,7 @@ const alertingChecks: ReadonlyArray<AuditCheck> = [
 					]
 				}
 				if (rule.lastScheduledAt === null) {
-					return now - rule.createdAt > RULE_NEVER_SCHEDULED_GRACE_MS
+					return Num.subtract(now, rule.createdAt) > RULE_NEVER_SCHEDULED_GRACE_MS
 						? [
 								{
 									kind: "alert_rule" as const,
@@ -650,7 +665,7 @@ const alertingChecks: ReadonlyArray<AuditCheck> = [
 				}
 				// The scheduler claims a rule once per its effective interval (1 to 60 minutes, picked or
 				// slowed), so a claim older than two intervals means it fell out of the rotation.
-				const age = now - rule.lastScheduledAt
+				const age = Num.subtract(now, rule.lastScheduledAt)
 				return age > ruleScheduleStaleMs(rule.evaluationIntervalMinutes)
 					? [
 							{
@@ -746,7 +761,7 @@ const ingestionChecks: ReadonlyArray<AuditCheck> = [
 		evaluate: ({ config }) => {
 			const policy = config.samplingPolicy
 			if (policy === null || policy.traceSampleRatio >= 1) return PASS
-			const percent = Math.round(policy.traceSampleRatio * 1000) / 10
+			const percent = Num.divideUnsafe(Num.round(Num.multiply(policy.traceSampleRatio, 1000), 0), 10)
 			const kept = policy.alwaysKeepErrorSpans
 				? "Error spans are always kept."
 				: "Error spans are sampled at the same rate — errors can be missed entirely."
@@ -816,7 +831,7 @@ const ingestionChecks: ReadonlyArray<AuditCheck> = [
 		evaluate: ({ config, warehouse, now }) => {
 			if (!warehouse) return PASS
 			const present = spanKeySet(warehouse)
-			const lookbackMs = warehouse.lookbackHours * 60 * 60 * 1000
+			const lookbackMs = Num.multiply(Num.multiply(Num.multiply(warehouse.lookbackHours, 60), 60), 1000)
 			// Stored spans are post-mapping, so a working mapping's target is always present. Only a
 			// span move is decidable: it deletes its source, so a surviving source means it was skipped
 			// because the target already arrived (`apply_attribute_mappings` never overwrites).
@@ -828,7 +843,7 @@ const ingestionChecks: ReadonlyArray<AuditCheck> = [
 						mapping.sourceContext === "span" &&
 						mapping.operation === "move" &&
 						// Spans from before the mapping changed still carry the source key.
-						now - mapping.updatedAt > lookbackMs &&
+						Num.subtract(now, mapping.updatedAt) > lookbackMs &&
 						present.has(mapping.sourceKey) &&
 						present.has(mapping.targetKey),
 				),
@@ -896,10 +911,11 @@ const platformChecks: ReadonlyArray<AuditCheck> = [
 const DATA_LOSS_HOURS = 24
 
 const losingData = (lastSuccessAt: number | null, now: number): boolean =>
-	lastSuccessAt !== null && now - lastSuccessAt > DATA_LOSS_HOURS * 60 * 60_000
+	lastSuccessAt !== null &&
+	Num.subtract(now, lastSuccessAt) > Num.multiply(Num.multiply(DATA_LOSS_HOURS, 60), 60_000)
 
 /** A connection younger than this is still on its first polls, so "pending" is not a problem yet. */
-const INTEGRATION_PENDING_GRACE_MS = 60 * 60_000
+const INTEGRATION_PENDING_GRACE_MS = Num.multiply(60, 60_000)
 
 const inventoryEntry = (
 	inventory: IntegrationInventory | undefined,
@@ -931,7 +947,7 @@ const resourceNote = (resource: IntegrationResource, now: number): string => {
 		case "stale":
 			return resource.lastSuccessAt === null
 				? "no successful update yet"
-				: `no successful update for ${formatAgo(now - resource.lastSuccessAt)}`
+				: `no successful update for ${formatAgo(Num.subtract(now, resource.lastSuccessAt))}`
 		case "pending":
 			return "never polled successfully yet"
 		case "paused":
@@ -952,7 +968,8 @@ const inventoryFindings = (
 ): ReadonlyArray<AuditAffectedEntity> => {
 	const entry = inventoryEntry(inventory, provider)
 	if (entry === undefined) return []
-	const settling = entry.connectedAt !== null && now - entry.connectedAt < INTEGRATION_PENDING_GRACE_MS
+	const settling =
+		entry.connectedAt !== null && Num.subtract(now, entry.connectedAt) < INTEGRATION_PENDING_GRACE_MS
 	const resources = Arr.map(
 		Arr.filter(
 			entry.resources,
@@ -1068,16 +1085,16 @@ const integrationChecks: ReadonlyArray<AuditCheck> = [
 							? `${first.dataset} on ${group.length} zones`
 							: `${first.dataset} (${group.length})`
 				const lastErrorAt = Arr.reduce(group, 0, (latest, state) =>
-					Math.max(latest, state.lastErrorAt ?? 0),
+					Num.ReducerMax.combine(latest, state.lastErrorAt ?? 0),
 				)
 				const lastSuccessAt = Arr.reduce(group, 0, (latest, state) =>
-					Math.max(latest, state.lastSuccessAt ?? 0),
+					Num.ReducerMax.combine(latest, state.lastSuccessAt ?? 0),
 				)
 				const success =
 					lastSuccessAt === 0
 						? "never succeeded"
-						: `last success ${formatAgo(now - lastSuccessAt)} ago`
-				const error = `${briefError(first.lastError ?? "last poll failed")} (${formatAgo(now - lastErrorAt)} ago)`
+						: `last success ${formatAgo(Num.subtract(now, lastSuccessAt))} ago`
+				const error = `${briefError(first.lastError ?? "last poll failed")} (${formatAgo(Num.subtract(now, lastErrorAt))} ago)`
 				// Past the data-loss threshold the age of the gap is the finding, so it leads.
 				return {
 					kind: "integration",
@@ -1401,7 +1418,7 @@ const nameWords = (name: string): ReadonlyArray<string> =>
 const isNameVariant = (a: string, b: string): boolean => {
 	const [x, y] = [nameWords(a), nameWords(b)]
 	const [short, long] = x.length <= y.length ? [x, y] : [y, x]
-	if (short.length === 0 || long.length - short.length > 1) return false
+	if (short.length === 0 || Num.subtract(long.length, short.length) > 1) return false
 	return Arr.every(short, (word, index) => long[index] === word)
 }
 
@@ -1500,7 +1517,7 @@ export const withoutMapleServices = (warehouse: WarehouseAuditInputs): Warehouse
 	const traces = warehouse.traceCompleteness
 	const mapleRootless = Arr.filter(traces?.rootless ?? [], (row) => !isUsers(row.entryService))
 	const minus = (pick: (row: (typeof mapleRootless)[number]) => number) =>
-		Arr.reduce(mapleRootless, 0, (sum, row) => sum + pick(row))
+		Arr.reduce(mapleRootless, 0, (sum, row) => Num.sum(sum, pick(row)))
 	const scoped: WarehouseAuditInputs = {
 		...warehouse,
 		serviceUsage: Arr.filter(warehouse.serviceUsage, (row) => isUsers(row.serviceName)),
@@ -1523,12 +1540,22 @@ export const withoutMapleServices = (warehouse: WarehouseAuditInputs): Warehouse
 							Arr.filter(traces.rootless, (row) => isUsers(row.entryService)),
 							(row) => ({
 								...row,
-								orgTraceCount: row.orgTraceCount - minus((r) => r.traceCount),
-								orgRootlessCount: row.orgRootlessCount - minus((r) => r.rootlessCount),
-								orgSampledRootlessCount:
-									row.orgSampledRootlessCount - minus((r) => r.sampledRootlessCount),
-								orgExternalParentCount:
-									row.orgExternalParentCount - minus((r) => r.externalParentCount),
+								orgTraceCount: Num.subtract(
+									row.orgTraceCount,
+									minus((r) => r.traceCount),
+								),
+								orgRootlessCount: Num.subtract(
+									row.orgRootlessCount,
+									minus((r) => r.rootlessCount),
+								),
+								orgSampledRootlessCount: Num.subtract(
+									row.orgSampledRootlessCount,
+									minus((r) => r.sampledRootlessCount),
+								),
+								orgExternalParentCount: Num.subtract(
+									row.orgExternalParentCount,
+									minus((r) => r.externalParentCount),
+								),
 							}),
 						),
 					},
@@ -1580,7 +1607,7 @@ const URL_CREDENTIALS = /\/\/[^/\s:@]+:[^/\s@]+@/g
  */
 export const quoteSafely = (raw: string): string => {
 	const masked = maskSecrets(raw)
-	return masked.length > QUOTE_LIMIT ? `${Str.slice(0, QUOTE_LIMIT - 1)(masked)}…` : masked
+	return masked.length > QUOTE_LIMIT ? `${Str.slice(0, Num.decrement(QUOTE_LIMIT))(masked)}…` : masked
 }
 
 /** `raw` with credentials and long opaque runs masked and whitespace collapsed, uncapped. */
@@ -1633,7 +1660,7 @@ export const inventedKeyTwins = (keys: ReadonlyArray<string>): ReadonlyArray<rea
 	})
 
 const serviceList = (services: ReadonlyArray<string>): string =>
-	`${Arr.join(Arr.take(services, 3), ", ")}${services.length > 3 ? ` and ${services.length - 3} more` : ""}`
+	`${Arr.join(Arr.take(services, 3), ", ")}${services.length > 3 ? ` and ${Num.subtract(services.length, 3)} more` : ""}`
 
 const inventedKeyNote = (
 	key: string,
@@ -1684,10 +1711,11 @@ export const classifyLogCorrelation = (
 		(row) =>
 			traced.has(row.serviceName) &&
 			row.logCount >= LOG_CORRELATION_MIN_LOGS &&
-			row.uncorrelatedCount / row.logCount > LOG_CORRELATION_FAIL_RATIO,
+			Num.divideUnsafe(row.uncorrelatedCount, row.logCount) > LOG_CORRELATION_FAIL_RATIO,
 	)
 	const neverCorrelated = (row: AuditLogCorrelation) =>
-		(row.logCount - row.uncorrelatedCount) / row.logCount < LOG_CORRELATION_NONE_RATIO
+		Num.divideUnsafe(Num.subtract(row.logCount, row.uncorrelatedCount), row.logCount) <
+		LOG_CORRELATION_NONE_RATIO
 	return {
 		bridgeless: Arr.filter(eligible, neverCorrelated),
 		outside: Arr.filter(eligible, (row) => !neverCorrelated(row)),
@@ -1870,7 +1898,9 @@ const ingestCoverageChecks: ReadonlyArray<AuditCheck> = [
 			"Pass fields as log attributes (`order_id`, `user_id`) instead of interpolating them into the message string.",
 		evaluate: ({ warehouse }) => {
 			if (!warehouse) return PASS
-			const totalLogs = Arr.reduce(warehouse.serviceUsage, 0, (sum, service) => sum + service.logCount)
+			const totalLogs = Arr.reduce(warehouse.serviceUsage, 0, (sum, service) =>
+				Num.sum(sum, service.logCount),
+			)
 			if (totalLogs < UNSTRUCTURED_LOG_MIN_VOLUME) return PASS
 			const logKeys = keysForScope(warehouse, "log").size
 			return logKeys >= UNSTRUCTURED_LOG_KEY_LIMIT
@@ -2044,7 +2074,8 @@ const attributeQualityChecks: ReadonlyArray<AuditCheck> = [
 				Arr.filter(
 					warehouse.spanShape,
 					(service) =>
-						service.spanCount > 0 && service.noEnvCount / service.spanCount > MISSING_ENV_RATIO,
+						service.spanCount > 0 &&
+						Num.divideUnsafe(service.noEnvCount, service.spanCount) > MISSING_ENV_RATIO,
 				),
 				(service) => ({
 					kind: "service" as const,
@@ -2089,7 +2120,8 @@ const attributeQualityChecks: ReadonlyArray<AuditCheck> = [
 					: Arr.filterMap(templates, (service) => {
 							const idsInNames =
 								service.rawNameCount > SPAN_NAME_ID_MIN_RAW &&
-								service.rawNameCount >= SPAN_NAME_ID_RATIO * service.templateCount
+								service.rawNameCount >=
+									Num.multiply(SPAN_NAME_ID_RATIO, service.templateCount)
 							if (!idsInNames && service.templateCount <= SPAN_NAME_TEMPLATE_LIMIT) {
 								return Result.failVoid
 							}
@@ -2240,7 +2272,7 @@ const attributeQualityChecks: ReadonlyArray<AuditCheck> = [
 												`~${fmt(row.valueCardinality)} values on \`${row.metricName}\` (${row.serviceName})`,
 										),
 										", ",
-									)}${busiest.length > 3 ? ` and ${busiest.length - 3} more metrics` : ""}`,
+									)}${busiest.length > 3 ? ` and ${Num.subtract(busiest.length, 3)} more metrics` : ""}`,
 								}
 							},
 						)
@@ -2317,7 +2349,7 @@ const serviceMapChecks: ReadonlyArray<AuditCheck> = [
 				if (text !== "ERROR" && text !== "FATAL") continue
 				errorLogsByService.set(
 					row.serviceName,
-					(errorLogsByService.get(row.serviceName) ?? 0) + row.logCount,
+					Num.sum(errorLogsByService.get(row.serviceName) ?? 0, row.logCount),
 				)
 			}
 			const swallowed = Arr.map(
@@ -2400,10 +2432,11 @@ const serviceMapChecks: ReadonlyArray<AuditCheck> = [
 				const nameless = (edge: (typeof edges)[number]) =>
 					namelessDbNamespace(edge.dbNamespace) &&
 					!(HTTP_API_DB_SYSTEMS.has(system) && HOST_LIKE.test(edge.dbNamespace))
-				const total = Arr.reduce(edges, 0, (sum, edge) => sum + edge.callCount)
+				const total = Arr.reduce(edges, 0, (sum, edge) => Num.sum(sum, edge.callCount))
 				const unnamed = Arr.filter(edges, nameless)
-				const unnamedCalls = Arr.reduce(unnamed, 0, (sum, edge) => sum + edge.callCount)
-				if (total === 0 || unnamedCalls / total <= DB_NAMESPACE_MISSING_RATIO) return Result.failVoid
+				const unnamedCalls = Arr.reduce(unnamed, 0, (sum, edge) => Num.sum(sum, edge.callCount))
+				if (total === 0 || Num.divideUnsafe(unnamedCalls, total) <= DB_NAMESPACE_MISSING_RATIO)
+					return Result.failVoid
 				const named = Arr.filter(edges, (edge) => !nameless(edge))
 				const cause: DbIdentityCause = Arr.isReadonlyArrayNonEmpty(named)
 					? "split"
@@ -2464,7 +2497,7 @@ const serviceMapChecks: ReadonlyArray<AuditCheck> = [
 			const hyperdriveHint =
 				"Through Hyperdrive the driver only sees the binding's opaque id, so set it explicitly from your connection config."
 			const hints =
-				missing + split > 0
+				Num.sum(missing, split) > 0
 					? [MAP_02_GENERIC_HINT, ...(hyperdrive > 0 ? [hyperdriveHint] : [])]
 					: [
 							"Set `db.namespace` on database client spans to the logical database name.",
@@ -2558,7 +2591,7 @@ const INBOUND_ROUTE_LIMIT = 3
 
 /** Orphans whose parent should have arrived: neither dropped by sampling nor sent from outside. */
 const missingParents = (row: TraceCompletenessInputs["orphans"][number]): number =>
-	row.orphanCount - row.sampledOrphanCount - row.externalParentCount
+	Num.subtract(Num.subtract(row.orphanCount, row.sampledOrphanCount), row.externalParentCount)
 
 const traceCompletenessChecks: ReadonlyArray<AuditCheck> = [
 	{
@@ -2576,7 +2609,7 @@ const traceCompletenessChecks: ReadonlyArray<AuditCheck> = [
 				Arr.filter(traces.orphans, (row) => {
 					if (row.childCount < TRACE_MIN_SAMPLE) return false
 					// Sampled orphans are TRC-03's; orphans continuing an outside caller are TRC-04's.
-					return missingParents(row) / row.childCount > TRACE_GAP_RATIO
+					return Num.divideUnsafe(missingParents(row), row.childCount) > TRACE_GAP_RATIO
 				}),
 				(row) => ({
 					kind: "service" as const,
@@ -2609,16 +2642,24 @@ const traceCompletenessChecks: ReadonlyArray<AuditCheck> = [
 			// Sampled traces are the sampler's doing and external-parent ones TRC-04's: neither lost a root.
 			const rows = Arr.map(traces.rootless, (row) => ({
 				...row,
-				missing: row.rootlessCount - row.sampledRootlessCount - row.externalParentCount,
+				missing: Num.subtract(
+					Num.subtract(row.rootlessCount, row.sampledRootlessCount),
+					row.externalParentCount,
+				),
 			}))
-			const total = org.orgTraceCount - org.orgExternalParentCount
-			const missing = org.orgRootlessCount - org.orgSampledRootlessCount - org.orgExternalParentCount
+			const total = Num.subtract(org.orgTraceCount, org.orgExternalParentCount)
+			const missing = Num.subtract(
+				Num.subtract(org.orgRootlessCount, org.orgSampledRootlessCount),
+				org.orgExternalParentCount,
+			)
 			// A service with fewer than TRACE_MIN_SAMPLE sampled traces only adds to the org rate: its own
 			// misses can't fail the check or name it, or one lost root in 15 traces flips the result.
 			const judged = (row: (typeof rows)[number]) => row.traceCount >= TRACE_MIN_SAMPLE
-			const judgedMissing = Arr.reduce(Arr.filter(rows, judged), 0, (sum, row) => sum + row.missing)
+			const judgedMissing = Arr.reduce(Arr.filter(rows, judged), 0, (sum, row) =>
+				Num.sum(sum, row.missing),
+			)
 			if (missing < ROOTLESS_MIN_TRACES || judgedMissing < ROOTLESS_MIN_TRACES) return PASS
-			const ratio = missing / total
+			const ratio = Num.divideUnsafe(missing, total)
 			// Below the minimum sample a rate is noise, so it never escalates past info. A lost root
 			// distorts a waterfall but loses no data or alerts, so it caps at warn.
 			const severity = total < TRACE_MIN_SAMPLE || ratio <= ROOTLESS_WARN_RATIO ? "info" : "warn"
@@ -2635,7 +2676,7 @@ const traceCompletenessChecks: ReadonlyArray<AuditCheck> = [
 					? ""
 					: ` ${plural(unnamed, "other service")} ${conj(unnamed, "loses", "lose")} a root on too few sampled traces to name.`
 			const affected = Arr.map(
-				Arr.filter(losing, nameable).sort((a, b) => b.missing - a.missing),
+				Arr.filter(losing, nameable).sort((a, b) => Num.subtract(b.missing, a.missing)),
 				(row) => ({
 					kind: "service" as const,
 					name: row.entryService,
@@ -2646,12 +2687,16 @@ const traceCompletenessChecks: ReadonlyArray<AuditCheck> = [
 			// One upstream fact, not N service defects — but only when every sizable service shows it,
 			// so the rows must cover every trace (none cut by the query's row cap).
 			const sizable = Arr.filter(rows, (row) => row.traceCount >= TRACE_MIN_SAMPLE)
-			const everyService = Arr.reduce(rows, 0, (sum, row) => sum + row.traceCount) === org.orgTraceCount
+			const everyService =
+				Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.traceCount)) === org.orgTraceCount
 			const systemic =
 				ratio > ROOTLESS_SYSTEMIC_RATIO &&
 				everyService &&
 				sizable.length > 0 &&
-				Arr.every(sizable, (row) => row.missing / row.traceCount > ROOTLESS_SYSTEMIC_RATIO)
+				Arr.every(
+					sizable,
+					(row) => Num.divideUnsafe(row.missing, row.traceCount) > ROOTLESS_SYSTEMIC_RATIO,
+				)
 			if (systemic) {
 				return {
 					...fail(
@@ -2662,7 +2707,10 @@ const traceCompletenessChecks: ReadonlyArray<AuditCheck> = [
 				}
 			}
 
-			const perHour = Math.round((missing * modulus * 60) / traces.windowMinutes)
+			const perHour = Num.round(
+				Num.divideUnsafe(Num.multiply(Num.multiply(missing, modulus), 60), traces.windowMinutes),
+				0,
+			)
 			const counts =
 				modulus > 1
 					? `about ${perHour.toLocaleString("en-US")} traces an hour, estimated from a 1-in-${modulus} trace sample over ${plural(traces.windowMinutes, "minute")}`
@@ -2693,7 +2741,7 @@ const traceCompletenessChecks: ReadonlyArray<AuditCheck> = [
 					(row) =>
 						row.orphanCount > 0 &&
 						row.childCount >= TRACE_MIN_SAMPLE &&
-						row.sampledOrphanCount / row.orphanCount > SAMPLING_EXPLAINS_RATIO,
+						Num.divideUnsafe(row.sampledOrphanCount, row.orphanCount) > SAMPLING_EXPLAINS_RATIO,
 				),
 				(row) => ({
 					kind: "service" as const,
@@ -2770,7 +2818,7 @@ const traceCompletenessChecks: ReadonlyArray<AuditCheck> = [
 					},
 				})
 			})
-			const total = Arr.reduce(external, 0, (sum, row) => sum + row.weight)
+			const total = Arr.reduce(external, 0, (sum, row) => Num.sum(sum, row.weight))
 			// A service with one or two such traces is an anecdote; only repeated evidence is named.
 			const named = Arr.filter(external, (row) => row.weight >= TRACE_NAMED_MIN_HITS)
 			if (total < ROOTLESS_MIN_TRACES || named.length === 0) return PASS
@@ -2781,7 +2829,7 @@ const traceCompletenessChecks: ReadonlyArray<AuditCheck> = [
 				),
 				(row) => row.entity,
 			)
-			const unnamed = external.length - named.length
+			const unnamed = Num.subtract(external.length, named.length)
 			const others =
 				unnamed === 0
 					? ""
@@ -2843,7 +2891,7 @@ export function runSetupAudit(inputs: SetupAuditInputs): SetupAuditReport {
 
 	for (const check of SETUP_AUDIT_CHECKS) {
 		if (check.needsWarehouse === true && !warehouseAvailable) {
-			summary.skip += 1
+			summary.skip = Num.increment(summary.skip)
 			checks.push({
 				id: check.id,
 				category: check.category,
@@ -2860,8 +2908,8 @@ export function runSetupAudit(inputs: SetupAuditInputs): SetupAuditReport {
 
 		const evaluation = check.evaluate(scoped)
 		const severity = evaluation.severity ?? check.severity
-		if (evaluation.status === "pass") summary.pass += 1
-		else summary[severity] += 1
+		if (evaluation.status === "pass") summary.pass = Num.increment(summary.pass)
+		else summary[severity] = Num.increment(summary[severity])
 
 		checks.push({
 			id: check.id,

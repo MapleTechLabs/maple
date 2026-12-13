@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -48,10 +48,11 @@ export const normalize = (model: Model, text: string): string => {
 export const valueOf = (model: Model): string => Arr.join(model.slots, "")
 
 /** Base UI ids: the first slot is the field id, the rest `<id>-<n>`. */
-export const slotId = (id: string, index: number): string => (index === 0 ? id : `${id}-${index + 1}`)
+export const slotId = (id: string, index: number): string =>
+	index === 0 ? id : `${id}-${Num.increment(index)}`
 
 /** The roving tab stop: the first empty slot, else the last. */
 export const activeIndex = (model: Model): number => {
 	const empty = model.slots.indexOf("")
-	return empty === -1 ? model.slots.length - 1 : empty
+	return empty === -1 ? Num.decrement(model.slots.length) : empty
 }

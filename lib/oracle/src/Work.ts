@@ -16,7 +16,7 @@
  * outside Stryker, nothing is counted or judged.
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs"
-import { Array as Arr, Config, Effect, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Config, Effect, Option, Record as Rec, String as Str } from "effect"
 
 /** What StrykerJS keeps on `globalThis.__stryker__` (its default `globalNamespace`). */
 interface StrykerNamespace {
@@ -45,7 +45,7 @@ const install = (ns: StrykerNamespace): void => {
 		configurable: true,
 		enumerable: true,
 		get: () => {
-			reads += 1
+			reads = Num.increment(reads)
 			return current
 		},
 		set: (value: string | undefined) => {
@@ -56,7 +56,7 @@ const install = (ns: StrykerNamespace): void => {
 
 /** The site evaluations so far: `stryCov` calls (from the reads) plus the active mutant's hits. */
 const evaluations = (ns: StrykerNamespace, dry: boolean): number =>
-	reads / (dry ? READS_WITH_TEST_ID : READS_WITHOUT_TEST_ID) + (ns.hitCount ?? 0)
+	Num.sum(Num.divideUnsafe(reads, dry ? READS_WITH_TEST_ID : READS_WITHOUT_TEST_ID), ns.hitCount ?? 0)
 
 const workFile = Config.option(Config.NonEmptyString("MAPLE_ORACLE_WORK_FILE"))
 
@@ -96,7 +96,7 @@ export const bounded = <A, E, R>(
 			const dry = ns.activeMutant === undefined
 			const start = evaluations(ns, dry)
 			return Effect.map(effect, (a): readonly [A, Judgement] => {
-				const work = evaluations(ns, dry) - start
+				const work = Num.subtract(evaluations(ns, dry), start)
 				if (dry) {
 					appendFileSync(path.value, `${key}\t${work}\n`)
 					return [a, { _tag: "Recorded", work }]
@@ -105,7 +105,7 @@ export const bounded = <A, E, R>(
 					onNone: () => [a, { _tag: "Off" }],
 					onSome: (baseline) => [
 						a,
-						work > ratio * baseline
+						work > Num.multiply(ratio, baseline)
 							? { _tag: "Exceeded", work, baseline }
 							: { _tag: "Within", work, baseline },
 					],

@@ -194,7 +194,7 @@ const freshWorld = (): World => ({
 
 const day = (daysAgo: number, logsGB: number) =>
 	new DailyVolume({
-		date: Str.slice(0, 10)(new Date(CANCELED_AT - daysAgo * DAY_MS).toISOString()),
+		date: Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(CANCELED_AT - daysAgo * DAY_MS))),
 		logsGB,
 		tracesGB: 0,
 		metricsGB: 0,
@@ -338,14 +338,16 @@ const stubs = (world: World) =>
 								actorType: "user",
 								actorLabel: "a@acme.test",
 								outcome: "allowed",
-								occurredAt: new Date(CANCELED_AT - DAY_MS + 60_000),
+								occurredAt: DateTime.toDateUtc(
+									DateTime.makeUnsafe(CANCELED_AT - DAY_MS + 60_000),
+								),
 							} as never,
 							{
 								action: "ingest_key.revoke",
 								actorType: "user",
 								actorLabel: "a@acme.test",
 								outcome: "allowed",
-								occurredAt: new Date(CANCELED_AT - DAY_MS),
+								occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(CANCELED_AT - DAY_MS)),
 							} as never,
 						],
 						(entry: { action: string }) =>

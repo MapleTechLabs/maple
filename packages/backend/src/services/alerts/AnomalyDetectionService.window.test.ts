@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import { describe, expect, it } from "@effect/vitest"
 import { afterEach } from "vitest"
 import {
@@ -7,7 +8,17 @@ import {
 	UserId,
 	WarehouseConfigError,
 } from "@maple/domain/http"
-import { Clock, ConfigProvider, Effect, Layer, Record, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	ConfigProvider,
+	Effect,
+	Layer,
+	Record,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { CacheBackend, EdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { formatWarehouseDateTime } from "@maple/query-engine"
@@ -89,7 +100,7 @@ const run = (scenario: Scenario) =>
 	Effect.gen(function* () {
 		const testDb = createTestDb(createdDbs)
 		const nowMs = yield* Clock.currentTimeMillis
-		const hourStart = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+		const hourStart = floor(nowMs / HOUR_MS) * HOUR_MS
 		const contexts: string[] = []
 		const baseline = Arr.flatMap(ENVS, (env) =>
 			Arr.flatMap(Arr.range(1, 7), (day) =>
@@ -127,8 +138,8 @@ const run = (scenario: Scenario) =>
 										row(
 											env,
 											hourStart,
-											Math.max(1, Math.round(1000 * elapsed)),
-											Math.max(1, Math.round(200 * elapsed)),
+											Num.ReducerMax.combine(1, Num.round(1000 * elapsed, 0)),
+											Num.ReducerMax.combine(1, Num.round(200 * elapsed, 0)),
 										),
 									])
 								: []
@@ -230,7 +241,7 @@ describe("AnomalyDetectionService incident chart", () => {
 			// A fixed mid-hour clock, so the in-progress hour cannot roll over during the test.
 			yield* TestClock.setTime(Date.parse("2026-11-16T10:30:00Z"))
 			const nowMs = yield* Clock.currentTimeMillis
-			const hourStart = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+			const hourStart = floor(nowMs / HOUR_MS) * HOUR_MS
 			const incidentId = Schema.decodeSync(AnomalyIncidentId)("00000000-0000-4000-8000-000000000071")
 			yield* Effect.promise(() =>
 				executeSql(

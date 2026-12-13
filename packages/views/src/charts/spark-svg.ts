@@ -1,5 +1,6 @@
+import { abs, ceil } from "@maple/math"
 import { area, curveLinear, curveMonotoneX, line } from "d3-shape"
-import { Array as Arr, Record } from "effect"
+import { Number as Num, Array as Arr, Record } from "effect"
 
 // The sparkline as one small SVG that owns its hover motion, after bklit's sparkline: the crosshair
 // and dot spring between points, the series fades while a clipped band around the hovered point
@@ -50,11 +51,19 @@ const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: r
 /** `cubic-bezier(x1, y1, x2, y2)` at progress `t`, solved for x by bisection. */
 const cubicBezier = ([x1, y1, x2, y2]: readonly [number, number, number, number], t: number) => {
 	const at = (a: number, b: number, s: number) =>
-		3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3
+		Num.sum(
+			Num.sum(
+				Num.multiply(Num.multiply(Num.multiply(3, a), s), Num.subtract(1, s) ** 2),
+				Num.multiply(Num.multiply(Num.multiply(Num.multiply(3, b), s), s), Num.subtract(1, s)),
+			),
+			s ** 3,
+		)
 	const solve = (low: number, high: number, depth: number): number => {
-		const mid = (low + high) / 2
+		const mid = Num.divideUnsafe(Num.sum(low, high), 2)
 		if (depth === 0) return mid
-		return at(x1, x2, mid) < t ? solve(mid, high, depth - 1) : solve(low, mid, depth - 1)
+		return at(x1, x2, mid) < t
+			? solve(mid, high, Num.decrement(depth))
+			: solve(low, mid, Num.decrement(depth))
 	}
 	return at(y1, y2, solve(0, 1, 20))
 }
@@ -65,32 +74,45 @@ const cubicBezier = ([x1, y1, x2, y2]: readonly [number, number, number, number]
  */
 const domainOf = (values: ReadonlyArray<number>): readonly [number, number] => {
 	const finite = Arr.filter(values, Number.isFinite)
-	const min = Math.min(0, ...finite)
-	const max = Math.max(0, ...finite)
-	return min === max ? [min, min + 1] : [min, max]
+	const min = Num.ReducerMin.combineAll([0, ...finite])
+	const max = Num.ReducerMax.combineAll([0, ...finite])
+	return min === max ? [min, Num.increment(min)] : [min, max]
 }
 
 const layoutOf = (values: ReadonlyArray<number>, width: number, height: number): SparkLayout => {
 	const [d0, d1] = domainOf(values)
-	const innerWidth = Math.max(0, width - PADDING.left - PADDING.right)
-	const innerHeight = Math.max(0, height - PADDING.top - PADDING.bottom)
-	const yOf = (value: number) => PADDING.top + innerHeight - ((value - d0) / (d1 - d0)) * innerHeight
-	const step = values.length > 1 ? innerWidth / (values.length - 1) : 0
+	const innerWidth = Num.ReducerMax.combine(
+		0,
+		Num.subtract(Num.subtract(width, PADDING.left), PADDING.right),
+	)
+	const innerHeight = Num.ReducerMax.combine(
+		0,
+		Num.subtract(Num.subtract(height, PADDING.top), PADDING.bottom),
+	)
+	const yOf = (value: number) =>
+		Num.subtract(
+			Num.sum(PADDING.top, innerHeight),
+			Num.multiply(Num.divideUnsafe(Num.subtract(value, d0), Num.subtract(d1, d0)), innerHeight),
+		)
+	const step = values.length > 1 ? Num.divideUnsafe(innerWidth, Num.decrement(values.length)) : 0
 	return {
 		points: Arr.map(values, (value, index) => ({
-			x: PADDING.left + (values.length > 1 ? step * index : innerWidth / 2),
+			x: Num.sum(
+				PADDING.left,
+				values.length > 1 ? Num.multiply(step, index) : Num.divideUnsafe(innerWidth, 2),
+			),
 			y: Number.isFinite(value) ? yOf(value) : Number.NaN,
 		})),
-		baselineY: yOf(Math.min(Math.max(0, d0), d1)),
+		baselineY: yOf(Num.ReducerMin.combine(Num.ReducerMax.combine(0, d0), d1)),
 	}
 }
 
 const lerpLayout = (from: SparkLayout, to: SparkLayout, t: number): SparkLayout => ({
 	points: Arr.map(to.points, (point, index) => {
 		const start = from.points[index]?.y ?? point.y
-		return { x: point.x, y: start + (point.y - start) * t }
+		return { x: point.x, y: Num.sum(start, Num.multiply(Num.subtract(point.y, start), t)) }
 	}),
-	baselineY: from.baselineY + (to.baselineY - from.baselineY) * t,
+	baselineY: Num.sum(from.baselineY, Num.multiply(Num.subtract(to.baselineY, from.baselineY), t)),
 })
 
 const svgElement = <K extends keyof SVGElementTagNameMap>(
@@ -108,10 +130,13 @@ const stepSpring = (
 	config: { readonly stiffness: number; readonly damping: number },
 	dt: number,
 ) => {
-	const force = -config.stiffness * (spring.value - spring.target) - config.damping * spring.velocity
-	spring.velocity += force * dt
-	spring.value += spring.velocity * dt
-	const settled = Math.abs(spring.value - spring.target) < SETTLED && Math.abs(spring.velocity) < SETTLED
+	const force = Num.subtract(
+		Num.multiply(-config.stiffness, Num.subtract(spring.value, spring.target)),
+		Num.multiply(config.damping, spring.velocity),
+	)
+	spring.velocity = Num.sum(spring.velocity, Num.multiply(force, dt))
+	spring.value = Num.sum(spring.value, Num.multiply(spring.velocity, dt))
+	const settled = abs(Num.subtract(spring.value, spring.target)) < SETTLED && abs(spring.velocity) < SETTLED
 	if (settled) {
 		spring.value = spring.target
 		spring.velocity = 0
@@ -154,7 +179,7 @@ export const createSparkSvg = (
 	initial: SparkData,
 	onHover: (index: number | null) => void,
 ): SparkSvg => {
-	nextId += 1
+	nextId = Num.increment(nextId)
 	const id = `spark-svg-${nextId}`
 	const svg = svgElement("svg", { width: "100%", height: "100%", "aria-hidden": "true" })
 	svg.style.display = "block"
@@ -277,21 +302,26 @@ export const createSparkSvg = (
 		hoverMarks.setAttribute("transform", `translate(${springs.x.value} 0)`)
 		dot.setAttribute("cy", String(springs.y.value))
 		band.setAttribute("x", String(springs.bandX.value))
-		band.setAttribute("width", String(Math.max(0, springs.bandWidth.value)))
+		band.setAttribute("width", String(Num.ReducerMax.combine(0, springs.bandWidth.value)))
 	}
 
 	const tickSprings = (time: number) => {
-		const dt = Math.min(1 / 30, state.lastTime === 0 ? 1 / 60 : (time - state.lastTime) / 1000)
+		const dt = Num.ReducerMin.combine(
+			Num.divideUnsafe(1, 30),
+			state.lastTime === 0
+				? Num.divideUnsafe(1, 60)
+				: Num.divideUnsafe(Num.subtract(time, state.lastTime), 1000),
+		)
 		state.lastTime = time
 		// Fixed substeps keep a stiff spring stable on a slow frame.
-		const steps = Math.max(1, Math.ceil(dt / (1 / 240)))
+		const steps = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(dt, Num.divideUnsafe(1, 240))))
 		const results = Arr.map(Arr.range(1, steps), () =>
 			Arr.every(
 				[
-					stepSpring(springs.x, HOVER_SPRING, dt / steps),
-					stepSpring(springs.y, HOVER_SPRING, dt / steps),
-					stepSpring(springs.bandX, BAND_SPRING, dt / steps),
-					stepSpring(springs.bandWidth, BAND_SPRING, dt / steps),
+					stepSpring(springs.x, HOVER_SPRING, Num.divideUnsafe(dt, steps)),
+					stepSpring(springs.y, HOVER_SPRING, Num.divideUnsafe(dt, steps)),
+					stepSpring(springs.bandX, BAND_SPRING, Num.divideUnsafe(dt, steps)),
+					stepSpring(springs.bandWidth, BAND_SPRING, Num.divideUnsafe(dt, steps)),
 				],
 				(done) => done,
 			),
@@ -321,42 +351,53 @@ export const createSparkSvg = (
 		const first = state.hoverIndex === null
 		if (state.hoverIndex !== index) onHover(index)
 		state.hoverIndex = index
-		const neighbourStart = layout.points[Math.max(0, index - 1)]?.x ?? point.x
-		const neighbourEnd = layout.points[Math.min(layout.points.length - 1, index + 1)]?.x ?? point.x
-		const bandStart = Math.min(neighbourStart, point.x - MIN_BAND_WIDTH / 2)
-		const bandEnd = Math.max(neighbourEnd, point.x + MIN_BAND_WIDTH / 2)
+		const neighbourStart = layout.points[Num.ReducerMax.combine(0, Num.decrement(index))]?.x ?? point.x
+		const neighbourEnd =
+			layout.points[Num.ReducerMin.combine(Num.decrement(layout.points.length), Num.increment(index))]
+				?.x ?? point.x
+		const bandStart = Num.ReducerMin.combine(
+			neighbourStart,
+			Num.subtract(point.x, Num.divideUnsafe(MIN_BAND_WIDTH, 2)),
+		)
+		const bandEnd = Num.ReducerMax.combine(
+			neighbourEnd,
+			Num.sum(point.x, Num.divideUnsafe(MIN_BAND_WIDTH, 2)),
+		)
 		const y = Number.isFinite(point.y) ? point.y : layout.baselineY
 		dot.style.display = Number.isFinite(point.y) ? "" : "none"
 		series.style.opacity = String(INACTIVE_OPACITY)
 		highlight.style.opacity = "1"
 		hoverMarks.style.display = ""
 		// Bleeds by the stroke width so strokes at the min and max keep their full width.
-		band.setAttribute("height", String(state.height + STROKE_WIDTH * 2))
-		crosshair.setAttribute("y1", String(PADDING.top / 2))
-		crosshair.setAttribute("y2", String(state.height - PADDING.bottom / 2))
+		band.setAttribute("height", String(Num.sum(state.height, Num.multiply(STROKE_WIDTH, 2))))
+		crosshair.setAttribute("y1", String(Num.divideUnsafe(PADDING.top, 2)))
+		crosshair.setAttribute("y2", String(Num.subtract(state.height, Num.divideUnsafe(PADDING.bottom, 2))))
 		if (first || prefersReducedMotion()) {
 			// The springs start at the first hovered point rather than sliding in.
 			jump(springs.x, point.x)
 			jump(springs.y, y)
 			jump(springs.bandX, bandStart)
-			jump(springs.bandWidth, bandEnd - bandStart)
+			jump(springs.bandWidth, Num.subtract(bandEnd, bandStart))
 			paintHoverMarks()
 			return
 		}
 		springs.x.target = point.x
 		springs.y.target = y
 		springs.bandX.target = bandStart
-		springs.bandWidth.target = bandEnd - bandStart
+		springs.bandWidth.target = Num.subtract(bandEnd, bandStart)
 		startSprings()
 	}
 
 	const indexAt = (clientX: number) => {
 		const count = state.data.values.length
-		const innerWidth = state.width - PADDING.left - PADDING.right
+		const innerWidth = Num.subtract(Num.subtract(state.width, PADDING.left), PADDING.right)
 		if (count === 0 || innerWidth <= 0) return null
-		const x = clientX - svg.getBoundingClientRect().left
-		const t = (x - PADDING.left) / innerWidth
-		return Math.min(count - 1, Math.max(0, Math.round(t * (count - 1))))
+		const x = Num.subtract(clientX, svg.getBoundingClientRect().left)
+		const t = Num.divideUnsafe(Num.subtract(x, PADDING.left), innerWidth)
+		return Num.ReducerMin.combine(
+			Num.decrement(count),
+			Num.ReducerMax.combine(0, Num.round(Num.multiply(t, Num.decrement(count)), 0)),
+		)
 	}
 
 	const onPointerMove = (event: PointerEvent) => {
@@ -375,7 +416,7 @@ export const createSparkSvg = (
 		cancelAnimationFrame(state.morph)
 		const start = performance.now()
 		const frame = (time: number) => {
-			const t = Math.min(1, (time - start) / MORPH_MS)
+			const t = Num.ReducerMin.combine(1, Num.divideUnsafe(Num.subtract(time, start), MORPH_MS))
 			paint(lerpLayout(from, to, cubicBezier(EASING, t)))
 			state.morph = t < 1 ? requestAnimationFrame(frame) : 0
 		}
@@ -420,8 +461,8 @@ export const createSparkSvg = (
 
 	const resizeObserver = new ResizeObserver((entries) => {
 		const box = entries[0]?.contentRect
-		const width = Math.round(box?.width ?? 0)
-		const height = Math.round(box?.height ?? 0)
+		const width = Num.round(box?.width ?? 0, 0)
+		const height = Num.round(box?.height ?? 0, 0)
 		if (width === state.width && height === state.height) return
 		state.width = width
 		state.height = height

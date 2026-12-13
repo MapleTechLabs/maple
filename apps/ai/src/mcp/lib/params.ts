@@ -6,7 +6,9 @@
  * also what renders them into the published description: a description cannot claim a
  * default the decoder does not apply.
  */
+import { floor } from "@maple/math"
 import {
+	Number as Num,
 	Clock,
 	Effect,
 	Option,
@@ -341,7 +343,7 @@ export const optionalJson = <S extends Schema.Codec<unknown, unknown>>(schema: S
 
 const clampTo = (spec: { readonly min: number; readonly max: number }) =>
 	SchemaTransformation.transform<number, number>({
-		decode: (value) => Math.min(Math.max(spec.min, Math.floor(value)), spec.max),
+		decode: (value) => Num.ReducerMin.combine(Num.ReducerMax.combine(spec.min, floor(value)), spec.max),
 		encode: (value) => value,
 	})
 
@@ -411,8 +413,8 @@ export const environment = (description = "Only this deployment environment (e.g
 export const SERVICE_ALIASES = { service_name: "service" } as const
 
 const formatHours = (hours: number): string =>
-	hours % 24 === 0
-		? `${hours / 24} day${hours === 24 ? "" : "s"}`
+	Num.remainder(hours, 24) === 0
+		? `${Num.divideUnsafe(hours, 24)} day${hours === 24 ? "" : "s"}`
 		: `${hours} hour${hours === 1 ? "" : "s"}`
 
 export interface TimeWindowSpec {

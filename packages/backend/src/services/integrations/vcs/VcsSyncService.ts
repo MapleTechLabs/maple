@@ -35,6 +35,7 @@ import {
 	type RepoScanJob,
 } from "@maple/domain/http"
 import {
+	Number as Num,
 	Clock,
 	Duration,
 	Effect,
@@ -76,7 +77,7 @@ import { githubAuditCategoryEnabled, githubAuditCategoryOfAction } from "@maple/
 // The historical window every branch commit-sync walks — each tracked branch is
 // backfilled over the same span. Exported because the dashboard's "track a branch"
 // flow (GithubConnectService) enqueues the same jobs.
-export const BACKFILL_WINDOW_MS = 90 * 86_400_000
+export const BACKFILL_WINDOW_MS = Num.multiply(90, 86_400_000)
 // How many consecutive continuations may fetch zero commits (rate-limited before
 // any progress) before we give up. Bounds a permanently throttled installation:
 // a transient limit clears long before this, but a wedged one stops requeuing.
@@ -87,7 +88,7 @@ const decodeJob = Schema.decodeUnknownEffect(VcsSyncJob)
 /** Repositories one refused-push scan reads before it hands the rest to a follow-up job. */
 const RULE_SUITE_SCAN_BATCH = 50
 /** How far back a repository's first refused-push read looks. */
-const RULE_SUITE_FIRST_READ_MS = 60 * 60 * 1000
+const RULE_SUITE_FIRST_READ_MS = Num.multiply(Num.multiply(60, 60), 1000)
 /** How long a force push waits on GitHub for its branch's pull requests before it is kept unattributed. */
 const FORCE_PUSH_LOOKUP_BUDGET = Duration.seconds(20)
 
@@ -259,7 +260,8 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 				newBranch: string,
 			) {
 				yield* repo.changeTrackedBranch(repository.orgId, repository.id, newBranch)
-				const sinceMs = (yield* Clock.currentTimeMillis) - BACKFILL_WINDOW_MS
+				const currentTimeMs = yield* Clock.currentTimeMillis
+				const sinceMs = Num.subtract(currentTimeMs, BACKFILL_WINDOW_MS)
 				yield* queue.send(backfillJob(installation, repository, newBranch, sinceMs))
 				yield* Effect.logInfo("[VCS] Tracked branch retargeted to default after deletion").pipe(
 					Effect.annotateLogs({
@@ -429,7 +431,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					// before page 1 / at the token mint). Count consecutive such runs and stop
 					// once they exceed the cap, so a permanently throttled installation can't
 					// requeue forever. Any productive run resets the counter.
-					const staleAttempts = commits.length > 0 ? 0 : (job.staleAttempts ?? 0) + 1
+					const staleAttempts = commits.length > 0 ? 0 : Num.increment(job.staleAttempts ?? 0)
 					if (staleAttempts > MAX_BACKFILL_STALL_RETRIES) {
 						yield* repo.markRepoSyncError(
 							repository.id,
@@ -571,7 +573,9 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 				// unreliable after a rewrite, so re-walk the branch instead — old SHAs stay
 				// (kept for trace attribution), new commits are upserted.
 				const now = yield* Clock.currentTimeMillis
-				yield* queue.send(backfillJob(installation, repository, job.branch, now - BACKFILL_WINDOW_MS))
+				yield* queue.send(
+					backfillJob(installation, repository, job.branch, Num.subtract(now, BACKFILL_WINDOW_MS)),
+				)
 				yield* Effect.annotateCurrentSpan({
 					"vcs.push.outcome": "handled",
 					"vcs.push.reason": "force_push_rewalk_enqueued",
@@ -622,7 +626,8 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 						yield* retargetTrackedBranch(installation, repository, repository.defaultBranch)
 						return Option.none<KnownHead>()
 					}
-					const sinceMs = (yield* Clock.currentTimeMillis) - BACKFILL_WINDOW_MS
+					const currentTimeMs = yield* Clock.currentTimeMillis
+					const sinceMs = Num.subtract(currentTimeMs, BACKFILL_WINDOW_MS)
 					yield* queue.send(backfillJob(installation, repository, tracked, sinceMs))
 					yield* Effect.annotateCurrentSpan({
 						"vcs.repository.id": repository.id,
@@ -1183,7 +1188,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 				return {
 					externalRepoId: job.externalRepoId,
 					owner: Str.slice(0, slash)(job.repoFullName),
-					name: Str.slice(slash + 1)(job.repoFullName),
+					name: Str.slice(Num.increment(slash))(job.repoFullName),
 				}
 			}
 
@@ -1366,7 +1371,11 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 							name: target.name,
 							fullName: `${target.owner}/${target.name}`,
 						},
-						{ sinceMs: target.ruleSuitesReadUntil ?? now - RULE_SUITE_FIRST_READ_MS, nowMs: now },
+						{
+							sinceMs:
+								target.ruleSuitesReadUntil ?? Num.subtract(now, RULE_SUITE_FIRST_READ_MS),
+							nowMs: now,
+						},
 					)
 					.pipe(
 						Effect.map((found) => ({ _tag: "Read" as const, ...found })),
@@ -1419,7 +1428,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 							Effect.andThen(
 								Ref.update(written, (sofar) => ({
 									at: event.occurredAtMs,
-									count: sofar.count + 1,
+									count: Num.increment(sofar.count),
 								})),
 							),
 						),
@@ -1436,7 +1445,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 				const readUntil = failed
 					? Option.match(Arr.get(read.events, done.count), {
 							onNone: () => done.at,
-							onSome: (unwritten) => unwritten.occurredAtMs - 1,
+							onSome: (unwritten) => Num.decrement(unwritten.occurredAtMs),
 						})
 					: read.newestMs
 				if (readUntil !== undefined) yield* repo.advanceRuleSuitesReadUntil(target.id, readUntil)
@@ -1487,7 +1496,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 				const count = (status: RuleSuiteScanOutcome["status"]) =>
 					Arr.filter(outcomes, (outcome) => outcome.status === status).length
 				const retryAfter = Arr.reduce(outcomes, 0, (max, outcome) =>
-					Math.max(max, outcome.retryAfterSeconds ?? 0),
+					Num.ReducerMax.combine(max, outcome.retryAfterSeconds ?? 0),
 				)
 				const rateLimited = count("rate_limited") > 0
 				const last = Arr.last(targets)
@@ -1497,14 +1506,13 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					"vcs.rule_suites.unavailable": count("unavailable"),
 					"vcs.rule_suites.failed": count("failed"),
 					"vcs.rule_suites.rate_limited": rateLimited,
-					"vcs.rule_suites.refused": Arr.reduce(
-						outcomes,
-						0,
-						(sum, outcome) => sum + outcome.refused,
+					"vcs.rule_suites.refused": Arr.reduce(outcomes, 0, (sum, outcome) =>
+						Num.sum(sum, outcome.refused),
 					),
 					"vcs.rule_suites.continued": more || rateLimited,
 				})
-				if (rateLimited) yield* queue.send(job, { delaySeconds: Math.max(retryAfter, 60) })
+				if (rateLimited)
+					yield* queue.send(job, { delaySeconds: Num.ReducerMax.combine(retryAfter, 60) })
 				else if (more)
 					yield* queue.send({
 						kind: "rule-suite-scan",
@@ -1559,7 +1567,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 						(job.installationWaits ?? 0) < AUDIT_INSTALLATION_WAITS
 					) {
 						yield* queue.send(
-							{ ...job, installationWaits: (job.installationWaits ?? 0) + 1 },
+							{ ...job, installationWaits: Num.increment(job.installationWaits ?? 0) },
 							{ delaySeconds: AUDIT_INSTALLATION_WAIT_SECONDS },
 						)
 						yield* Effect.annotateCurrentSpan({

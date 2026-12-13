@@ -6,11 +6,12 @@
 // Spans sit exactly on every seam of several windows, aligned and not, so a boundary
 // that drifts by one bucket double-counts or drops a whole cluster of spans.
 
+import { floor } from "@maple/math"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import type { SloSli } from "@maple/domain/slo"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import {
 	applyRealMigrations,
 	clickhouseE2eEnabled,
@@ -29,11 +30,11 @@ const MINUTE_MS = 60_000
 const SECOND_MS = 1000
 
 /** Midnight three days back: inside the 30-day TTL of `traces` and `service_overview_spans`. */
-const BASE_MS = Math.floor((Date.now() - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 const at = (h: number, m: number, s = 0): number => BASE_MS + h * HOUR_MS + m * MINUTE_MS + s * SECOND_MS
 
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 interface Window {
 	readonly label: string

@@ -1,5 +1,16 @@
+import { ceil, floor } from "@maple/math"
 import { assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	ConfigProvider,
+	Effect,
+	Exit,
+	Layer,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
@@ -74,9 +85,9 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			const compute = ({ startMs, endMs }: { startMs: number; endMs: number }) => {
 				computeCalls.push({ startMs, endMs })
 				return Effect.succeed([
-					point(new Date(startMs).toISOString(), { v: 1 }),
-					point(new Date(startMs + MIN).toISOString(), { v: 2 }),
-					point(new Date(startMs + 2 * MIN).toISOString(), { v: 3 }),
+					point(DateTime.formatIso(DateTime.makeUnsafe(startMs)), { v: 1 }),
+					point(DateTime.formatIso(DateTime.makeUnsafe(startMs + MIN)), { v: 2 }),
+					point(DateTime.formatIso(DateTime.makeUnsafe(startMs + 2 * MIN)), { v: 3 }),
 				] satisfies TimeseriesPoint[])
 			}
 			const first = yield* svc.getOrComputeBuckets(request, compute)
@@ -107,7 +118,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			computeCalls.push({ startMs, endMs })
 			const out: TimeseriesPoint[] = []
 			for (let t = startMs; t < endMs; t += MIN) {
-				out.push(point(new Date(t).toISOString(), { v: t }))
+				out.push(point(DateTime.formatIso(DateTime.makeUnsafe(t)), { v: t }))
 			}
 			return Effect.succeed(out)
 		}
@@ -149,7 +160,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			computeCalls.push({ startMs, endMs })
 			const out: TimeseriesPoint[] = []
 			for (let t = startMs; t < endMs; t += MIN) {
-				out.push(point(new Date(t).toISOString(), { v: t }))
+				out.push(point(DateTime.formatIso(DateTime.makeUnsafe(t)), { v: t }))
 			}
 			return Effect.succeed(out)
 		}
@@ -188,9 +199,9 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		}
 
 		const okPoints: TimeseriesPoint[] = [
-			point(new Date(0).toISOString(), { v: 1 }),
-			point(new Date(MIN).toISOString(), { v: 2 }),
-			point(new Date(2 * MIN).toISOString(), { v: 3 }),
+			point(DateTime.formatIso(DateTime.makeUnsafe(0)), { v: 1 }),
+			point(DateTime.formatIso(DateTime.makeUnsafe(MIN)), { v: 2 }),
+			point(DateTime.formatIso(DateTime.makeUnsafe(2 * MIN)), { v: 3 }),
 		]
 
 		let computeAttempt = 0
@@ -230,7 +241,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 				computeCalls.push({ startMs, endMs, bucketSeconds })
 				const out: TimeseriesPoint[] = []
 				for (let t = startMs; t < endMs; t += bucketSeconds * 1000) {
-					out.push(point(new Date(t).toISOString(), { v: t }))
+					out.push(point(DateTime.formatIso(DateTime.makeUnsafe(t)), { v: t }))
 				}
 				return Effect.succeed(out)
 			}
@@ -259,9 +270,9 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		}
 
 		const okPoints: TimeseriesPoint[] = [
-			point(new Date(0).toISOString(), { v: 1 }),
-			point(new Date(MIN).toISOString(), { v: 2 }),
-			point(new Date(2 * MIN).toISOString(), { v: 3 }),
+			point(DateTime.formatIso(DateTime.makeUnsafe(0)), { v: 1 }),
+			point(DateTime.formatIso(DateTime.makeUnsafe(MIN)), { v: 2 }),
+			point(DateTime.formatIso(DateTime.makeUnsafe(2 * MIN)), { v: 3 }),
 		]
 
 		let computed = 0
@@ -328,7 +339,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 
 			const outcome = yield* svc.getOrComputeBuckets(request, () => {
 				computed++
-				return Effect.succeed([point(new Date(0).toISOString(), { v: 1 })])
+				return Effect.succeed([point(DateTime.formatIso(DateTime.makeUnsafe(0)), { v: 1 })])
 			})
 
 			assert.strictEqual(computed, 1)
@@ -364,7 +375,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		const compute = ({ startMs, endMs }: { startMs: number; endMs: number }) => {
 			const points: TimeseriesPoint[] = []
 			for (let cursor = startMs; cursor < endMs; cursor += MIN) {
-				points.push(point(new Date(cursor).toISOString(), { v: cursor }))
+				points.push(point(DateTime.formatIso(DateTime.makeUnsafe(cursor)), { v: cursor }))
 			}
 			return Effect.succeed(points)
 		}
@@ -411,7 +422,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			const svc = yield* BucketCacheService
 			const outcome = yield* svc.getOrComputeBuckets(request, () => {
 				computes++
-				return Effect.succeed([point(new Date(0).toISOString(), { v: 1 })])
+				return Effect.succeed([point(DateTime.formatIso(DateTime.makeUnsafe(0)), { v: 1 })])
 			})
 
 			assert.strictEqual(computes, 1)
@@ -476,7 +487,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			computeCalls++
 			const out: TimeseriesPoint[] = []
 			for (let t = startMs; t < endMs; t += MIN) {
-				out.push(point(new Date(t).toISOString(), { v: t }))
+				out.push(point(DateTime.formatIso(DateTime.makeUnsafe(t)), { v: t }))
 			}
 			return Effect.sleep("5 millis").pipe(Effect.as(out))
 		}
@@ -514,10 +525,11 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			const compute = ({ startMs, endMs }: { startMs: number; endMs: number }) => {
 				computeCalls.push({ startMs, endMs })
 				const out: TimeseriesPoint[] = []
-				const first = Math.floor(startMs / MIN) * MIN
+				const first = floor(startMs / MIN) * MIN
 				for (let t = first; t < endMs; t += MIN) {
-					const overlap = Math.min(endMs, t + MIN) - Math.max(startMs, t)
-					out.push(point(new Date(t).toISOString(), { v: overlap / 1000 }))
+					const overlap =
+						Num.ReducerMin.combine(endMs, t + MIN) - Num.ReducerMax.combine(startMs, t)
+					out.push(point(DateTime.formatIso(DateTime.makeUnsafe(t)), { v: overlap / 1000 }))
 				}
 				return Effect.succeed(out)
 			}
@@ -545,10 +557,10 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 				assert.deepStrictEqual(
 					Arr.map(outcome.points, (p) => [p.bucket, p.series.v]),
 					[
-						[new Date(0).toISOString(), 60],
-						[new Date(MIN).toISOString(), 60],
-						[new Date(2 * MIN).toISOString(), 60],
-						[new Date(3 * MIN).toISOString(), 30],
+						[DateTime.formatIso(DateTime.makeUnsafe(0)), 60],
+						[DateTime.formatIso(DateTime.makeUnsafe(MIN)), 60],
+						[DateTime.formatIso(DateTime.makeUnsafe(2 * MIN)), 60],
+						[DateTime.formatIso(DateTime.makeUnsafe(3 * MIN)), 30],
 					],
 				)
 				assert.strictEqual(persistedSegments.length, 1)
@@ -636,8 +648,8 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			yield* svc
 				.getOrComputeBuckets(request, () =>
 					Effect.succeed([
-						point(new Date(0).toISOString(), { v: 1 }),
-						point(new Date(MIN).toISOString(), { v: 2 }),
+						point(DateTime.formatIso(DateTime.makeUnsafe(0)), { v: 1 }),
+						point(DateTime.formatIso(DateTime.makeUnsafe(MIN)), { v: 2 }),
 					]),
 				)
 				.pipe(
@@ -677,8 +689,8 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 				// Step 1: warm [2m, 4m) with authoritative cached values.
 				yield* svc.getOrComputeBuckets({ ...base, startMs: 2 * MIN, endMs: 4 * MIN }, () =>
 					Effect.succeed([
-						point(new Date(2 * MIN).toISOString(), { v: 100 }),
-						point(new Date(3 * MIN).toISOString(), { v: 200 }),
+						point(DateTime.formatIso(DateTime.makeUnsafe(2 * MIN)), { v: 100 }),
+						point(DateTime.formatIso(DateTime.makeUnsafe(3 * MIN)), { v: 200 }),
 					]),
 				)
 
@@ -689,9 +701,9 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 					({ startMs, endMs }) => {
 						assert.deepStrictEqual({ startMs, endMs }, { startMs: 0, endMs: 2 * MIN })
 						return Effect.succeed([
-							point(new Date(0).toISOString(), { v: 10 }),
-							point(new Date(MIN).toISOString(), { v: 20 }),
-							point(new Date(2 * MIN).toISOString(), { v: 1 }),
+							point(DateTime.formatIso(DateTime.makeUnsafe(0)), { v: 10 }),
+							point(DateTime.formatIso(DateTime.makeUnsafe(MIN)), { v: 20 }),
+							point(DateTime.formatIso(DateTime.makeUnsafe(2 * MIN)), { v: 1 }),
 						])
 					},
 				)
@@ -699,11 +711,11 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 				assert.deepStrictEqual(
 					Arr.map(panned.points, (p) => [p.bucket, p.series.v]),
 					[
-						[new Date(0).toISOString(), 10],
-						[new Date(MIN).toISOString(), 20],
+						[DateTime.formatIso(DateTime.makeUnsafe(0)), 10],
+						[DateTime.formatIso(DateTime.makeUnsafe(MIN)), 20],
 						// Cached bucket at 2m must remain 100, never overwritten by the boundary point.
-						[new Date(2 * MIN).toISOString(), 100],
-						[new Date(3 * MIN).toISOString(), 200],
+						[DateTime.formatIso(DateTime.makeUnsafe(2 * MIN)), 100],
+						[DateTime.formatIso(DateTime.makeUnsafe(3 * MIN)), 200],
 					],
 				)
 			}).pipe(Effect.provide(BucketTestLive))
@@ -724,10 +736,12 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 					const counts = new Map<number, number>()
 					for (const ms of events) {
 						if (ms < startMs || ms >= endMs) continue
-						const bucket = Math.floor(ms / step) * step
+						const bucket = floor(ms / step) * step
 						counts.set(bucket, (counts.get(bucket) ?? 0) + 1)
 					}
-					return Array.from(counts, ([ms, count]) => point(new Date(ms).toISOString(), { count }))
+					return Array.from(counts, ([ms, count]) =>
+						point(DateTime.formatIso(DateTime.makeUnsafe(ms)), { count }),
+					)
 				}
 				const windows = [
 					[0, 12 * MIN],
@@ -752,7 +766,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 					)
 					assert.deepStrictEqual(result.points, scan(request))
 					// The cold scan covered every full bucket, including the empty ones.
-					const fullBuckets = Math.floor(endMs / step) - Math.ceil(startMs / step)
+					const fullBuckets = floor(endMs / step) - ceil(startMs / step)
 					assert.strictEqual(result.bucketsHit, index === 0 ? 0 : fullBuckets)
 					assert.isAtMost(result.warehouseQueryCount, 2)
 				}
@@ -776,7 +790,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 				endMs: 3 * MIN,
 			}
 			yield* svc.getOrComputeBuckets({ ...request, startMs: MIN, endMs: 2 * MIN }, () =>
-				Effect.succeed([point(new Date(MIN).toISOString(), { v: 3 })]),
+				Effect.succeed([point(DateTime.formatIso(DateTime.makeUnsafe(MIN)), { v: 3 })]),
 			)
 			const refreshed = yield* svc.getOrComputeBuckets(request, (range) => {
 				assert.deepStrictEqual(range, { startMs: 0, endMs: 3 * MIN })
@@ -799,8 +813,8 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 				startMs: 0,
 				endMs: 2 * MIN,
 			}
-			const head = point(new Date(0).toISOString(), { v: 2 })
-			const tail = point(new Date(MIN).toISOString(), { v: 3 })
+			const head = point(DateTime.formatIso(DateTime.makeUnsafe(0)), { v: 2 })
+			const tail = point(DateTime.formatIso(DateTime.makeUnsafe(MIN)), { v: 3 })
 			yield* svc.getOrComputeBuckets(request, () => Effect.succeed([head, tail]))
 
 			for (const fresh of [[point(tail.bucket, { v: 1 })], []]) {
@@ -833,18 +847,18 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 				() =>
 					Effect.succeed([
 						// ClickHouse `toStartOfInterval` buckets [00:30, 01:00) at 00:00.
-						point(new Date(0).toISOString(), { v: 5 }),
-						point(new Date(MIN).toISOString(), { v: 10 }),
-						point(new Date(2 * MIN).toISOString(), { v: 15 }),
+						point(DateTime.formatIso(DateTime.makeUnsafe(0)), { v: 5 }),
+						point(DateTime.formatIso(DateTime.makeUnsafe(MIN)), { v: 10 }),
+						point(DateTime.formatIso(DateTime.makeUnsafe(2 * MIN)), { v: 15 }),
 					]),
 			)
 
 			assert.deepStrictEqual(
 				Arr.map(outcome.points, (p) => [p.bucket, p.series.v]),
 				[
-					[new Date(0).toISOString(), 5],
-					[new Date(MIN).toISOString(), 10],
-					[new Date(2 * MIN).toISOString(), 15],
+					[DateTime.formatIso(DateTime.makeUnsafe(0)), 5],
+					[DateTime.formatIso(DateTime.makeUnsafe(MIN)), 10],
+					[DateTime.formatIso(DateTime.makeUnsafe(2 * MIN)), 15],
 				],
 			)
 		}).pipe(Effect.provide(BucketTestLive))
@@ -865,8 +879,8 @@ describe("BucketCacheService per-bucket freshness", () => {
 		Effect.gen(function* () {
 			yield* TestClock.setTime(5 * MIN)
 			const svc = yield* BucketCacheService
-			const first = point(new Date(0).toISOString(), { count: 1 })
-			const neighbor = point(new Date(2 * MIN).toISOString(), { count: 2 })
+			const first = point(DateTime.formatIso(DateTime.makeUnsafe(0)), { count: 1 })
+			const neighbor = point(DateTime.formatIso(DateTime.makeUnsafe(2 * MIN)), { count: 2 })
 			const full = { ...request, endMs: 3 * MIN }
 			yield* svc.getOrComputeBuckets({ ...request, endMs: 2 * MIN }, () => Effect.succeed([first]))
 			yield* TestClock.adjust("23 hours")
@@ -881,7 +895,7 @@ describe("BucketCacheService per-bucket freshness", () => {
 
 			yield* TestClock.adjust(1)
 			const changed = point(first.bucket, { count: 3 })
-			const late = point(new Date(MIN).toISOString(), { count: 4 })
+			const late = point(DateTime.formatIso(DateTime.makeUnsafe(MIN)), { count: 4 })
 			const after = yield* svc.getOrComputeBuckets(full, (range) => {
 				assert.deepStrictEqual(range, { startMs: 0, endMs: 2 * MIN })
 				return Effect.succeed([changed, late])
@@ -922,7 +936,7 @@ describe("BucketCacheService per-bucket freshness", () => {
 			const read = (flux: number, count: number) =>
 				Effect.flatMap(BucketCacheService, (svc) =>
 					svc.getOrComputeBuckets(request, () =>
-						Effect.succeed([point(new Date(0).toISOString(), { count })]),
+						Effect.succeed([point(DateTime.formatIso(DateTime.makeUnsafe(0)), { count })]),
 					),
 				).pipe(
 					Effect.provide(

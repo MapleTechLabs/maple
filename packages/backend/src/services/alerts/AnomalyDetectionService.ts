@@ -1,3 +1,4 @@
+import { floor as mathFloor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import {
 	AnomalyDetectorSettingsDocument,
@@ -41,6 +42,7 @@ import { CH, parseWarehouseDateTime, formatWarehouseDateTime } from "@maple/quer
 import { EdgeCacheService } from "@maple/cache"
 import { runWarehouseOrgTurn } from "@maple/backend/services/warehouse/warehouse-org-quarantine"
 import {
+	Number as Num,
 	Array as Arr,
 	Cause,
 	Clock,
@@ -123,23 +125,23 @@ const decodeUserIdSync = Schema.decodeUnknownSync(UserIdSchema)
 const SYSTEM_USER_ID = decodeUserIdSync("system-anomaly")
 const decodeIssueIdSync = Schema.decodeUnknownSync(ErrorIssueIdSchema)
 
-const HOUR_MS = 60 * 60 * 1000
-const BASELINE_WINDOW_MS = 7 * 24 * HOUR_MS
+const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
+const BASELINE_WINDOW_MS = Num.multiply(Num.multiply(7, 24), HOUR_MS)
 /** The earliest hour a baseline window reads: 7 days back, shifted an hour earlier, straddling two hours. */
-const BASELINE_LOOKBACK_MS = BASELINE_WINDOW_MS + 3 * HOUR_MS
-const SPIKE_WINDOW_MS = 30 * 60 * 1000
-const MINUTE_MS = 60 * 1000
+const BASELINE_LOOKBACK_MS = Num.sum(BASELINE_WINDOW_MS, Num.multiply(3, HOUR_MS))
+const SPIKE_WINDOW_MS = Num.multiply(Num.multiply(30, 60), 1000)
+const MINUTE_MS = Num.multiply(60, 1000)
 /** Org-level claim lock TTL — slightly under the 5-minute tick cadence. */
-const ORG_LOCK_TTL_MS = 4 * 60 * 1000
-const NO_DATA_RESOLVE_MS = 60 * 60 * 1000
+const ORG_LOCK_TTL_MS = Num.multiply(Num.multiply(4, 60), 1000)
+const NO_DATA_RESOLVE_MS = Num.multiply(Num.multiply(60, 60), 1000)
 const MAX_OPENS_PER_TICK = 10
 /** Cap evaluated golden-signal/log series to the busiest N per org. */
 const MAX_SERIES_PER_ORG = 200
-const STATE_RETENTION_MS = 14 * 24 * HOUR_MS
+const STATE_RETENTION_MS = Num.multiply(Num.multiply(14, 24), HOUR_MS)
 /** Keeps the per-tick state hydration a bounded IN list on a busy org. */
 const DETECTOR_STATE_FETCH_CHUNK = 500
 const RETENTION_PHASE_EVERY_N_TICKS = 36
-const TICK_CADENCE_MS = 5 * 60 * 1000
+const TICK_CADENCE_MS = Num.multiply(Num.multiply(5, 60), 1000)
 const ERROR_SPIKE_BASELINE_CACHE_BUCKET = "anomaly-errbase"
 /**
  * Read deadline for the cached 7-day baselines. A miss is a 300-400ms warehouse query, so
@@ -152,14 +154,14 @@ const GOLDEN_BASELINE_CACHE_BUCKET = "anomaly-v2-goldenbase"
 const LOG_BASELINE_CACHE_BUCKET = "anomaly-v2-logbase"
 /** Active-org discovery window — covers the in-progress hour plus the prior one
  *  so an org that just started sending telemetry is picked up within a tick. */
-const ANOMALY_ACTIVE_DISCOVERY_WINDOW_MS = 2 * HOUR_MS
+const ANOMALY_ACTIVE_DISCOVERY_WINDOW_MS = Num.multiply(2, HOUR_MS)
 /** Last-known active-org set. Lets discovery fail CLOSED (reuse the previous set)
  *  instead of evaluating every known org — the old fallback that turned a
  *  warehouse blip into a fan-out storm. See ErrorsService for the same pattern. */
 const ANOMALY_ACTIVE_ORGS_CACHE_BUCKET = "anomaly-active-orgs"
 const ANOMALY_ACTIVE_ORGS_CACHE_KEY = "active"
-const ANOMALY_ACTIVE_ORGS_CACHE_TTL_S = 6 * 60 * 60
-const BASELINE_CACHE_TTL_S = 60 * 60
+const ANOMALY_ACTIVE_ORGS_CACHE_TTL_S = Num.multiply(Num.multiply(6, 60), 60)
+const BASELINE_CACHE_TTL_S = Num.multiply(60, 60)
 /**
  * Warehouse queries and baseline cache I/O in flight at once across the whole tick.
  * The lane is its own invocation with six outbound connections; four leave two for
@@ -394,7 +396,7 @@ const make: Effect.Effect<
 		orgId: OrgId,
 		nowMs: number,
 	) {
-		const key = `${orgId}:${Math.floor(nowMs / HOUR_MS)}`
+		const key = `${orgId}:${mathFloor(Num.divideUnsafe(nowMs, HOUR_MS))}`
 		const [golden, logs, errorSpikes] = yield* Effect.all(
 			[
 				readBaseline<GoldenBaselineRow>(GOLDEN_BASELINE_CACHE_BUCKET, key),
@@ -404,15 +406,15 @@ const make: Effect.Effect<
 			{ concurrency: 3 },
 		)
 		yield* Effect.annotateCurrentSpan({
-			"maple.anomaly.baseline_hits":
-				Number(Option.isSome(golden)) +
-				Number(Option.isSome(logs)) +
+			"maple.anomaly.baseline_hits": Num.sum(
+				Num.sum(Number(Option.isSome(golden)), Number(Option.isSome(logs))),
 				Number(Option.isSome(errorSpikes)),
+			),
 		})
 		return { key, golden, logs, errorSpikes } satisfies CachedBaselines
 	})
 
-	const isoFromEpoch = (ms: number) => decodeIsoSync(new Date(ms).toISOString())
+	const isoFromEpoch = (ms: number) => decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 	// The tick historically evaluated every org with an ingest key, scanning a
 	// 7-day window for each — overwhelmingly idle orgs, which dominated Tinybird
@@ -450,7 +452,7 @@ const make: Effect.Effect<
 			return byo
 		}
 
-		const startTime = formatWarehouseDateTime(nowMs - ANOMALY_ACTIVE_DISCOVERY_WINDOW_MS)
+		const startTime = formatWarehouseDateTime(Num.subtract(nowMs, ANOMALY_ACTIVE_DISCOVERY_WINDOW_MS))
 		const routingTenant = systemTenant(routingOrg, SYSTEM_USER_ID)
 		yield* warehouse.warmRoute(routingTenant)
 		return yield* Effect.all(
@@ -733,7 +735,7 @@ const make: Effect.Effect<
 			severity: (row.criticalCount > 0 ? "critical" : "warning") satisfies AnomalyIncidentSeverity,
 			incidentCount: row.incidentCount,
 			// A group has at least one row, so max() is never null here.
-			lastTriggeredAt: new Date(row.lastTriggeredAt ?? 0).toISOString(),
+			lastTriggeredAt: DateTime.formatIso(DateTime.makeUnsafe(row.lastTriggeredAt ?? 0)),
 		}))
 	})
 
@@ -870,19 +872,22 @@ const make: Effect.Effect<
 		const row = yield* requireIncidentRow(orgId, incidentId)
 		const nowMs = yield* Clock.currentTimeMillis
 
-		const defaultStart = row.firstTriggeredAt - 24 * HOUR_MS
-		const defaultEnd = Math.min(nowMs, (row.resolvedAt ?? nowMs) + 2 * HOUR_MS)
+		const defaultStart = Num.subtract(row.firstTriggeredAt, Num.multiply(24, HOUR_MS))
+		const defaultEnd = Num.ReducerMin.combine(
+			nowMs,
+			Num.sum(row.resolvedAt ?? nowMs, Num.multiply(2, HOUR_MS)),
+		)
 		const requestedStart =
 			opts.startTime !== undefined ? parseWarehouseDateTime(opts.startTime) : defaultStart
 		const requestedEnd = opts.endTime !== undefined ? parseWarehouseDateTime(opts.endTime) : defaultEnd
-		const endMs = Math.min(Number.isFinite(requestedEnd) ? requestedEnd : defaultEnd, nowMs)
+		const endMs = Num.ReducerMin.combine(Number.isFinite(requestedEnd) ? requestedEnd : defaultEnd, nowMs)
 		const startUnclamped = Number.isFinite(requestedStart) ? requestedStart : defaultStart
-		const startMs = Math.max(
+		const startMs = Num.ReducerMax.combine(
 			startUnclamped < endMs ? startUnclamped : defaultStart,
-			endMs - TIMESERIES_MAX_WINDOW_MS,
+			Num.subtract(endMs, TIMESERIES_MAX_WINDOW_MS),
 		)
 
-		const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+		const currentHourStartMs = Num.multiply(mathFloor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
 		// The in-progress hour's point is the detector's own observation: the last 60 minutes.
 		// It is drawn whenever the chart reaches now, even if that hour has no row yet.
 		const isLiveBucket = (hourMs: number) => hourMs >= currentHourStartMs
@@ -905,7 +910,7 @@ const make: Effect.Effect<
 
 		if (row.signalType === "error_spike") {
 			unit = "count_per_30m"
-			bucketSeconds = TICK_CADENCE_MS / 1000
+			bucketSeconds = Num.divideUnsafe(TICK_CADENCE_MS, 1000)
 			// The incident threshold belongs to the primary fingerprint. Charting
 			// all service errors against that one threshold is mathematically
 			// invalid for consolidated incidents, so keep this series exact.
@@ -913,7 +918,7 @@ const make: Effect.Effect<
 				...queryWindow,
 				// Include the preceding window so the first displayed point has
 				// a complete rolling 30-minute value.
-				startTime: DateTime.makeUnsafe(startMs - SPIKE_WINDOW_MS),
+				startTime: DateTime.makeUnsafe(Num.subtract(startMs, SPIKE_WINDOW_MS)),
 				fingerprintHash: row.fingerprintHash ?? "0",
 				deploymentEnv: row.deploymentEnv,
 				bucketSeconds,
@@ -949,7 +954,18 @@ const make: Effect.Effect<
 				...queryWindow,
 				// From the hour before the first one drawn, so the in-progress point can blend in the previous hour.
 				startTime: formatWarehouseDateTime(
-					Math.floor(Math.min(startMs, currentHourStartMs) / HOUR_MS) * HOUR_MS - HOUR_MS,
+					Num.subtract(
+						Num.multiply(
+							mathFloor(
+								Num.divideUnsafe(
+									Num.ReducerMin.combine(startMs, currentHourStartMs),
+									HOUR_MS,
+								),
+							),
+							HOUR_MS,
+						),
+						HOUR_MS,
+					),
 				),
 				serviceName: row.serviceName,
 				deploymentEnv: row.deploymentEnv,
@@ -962,8 +978,8 @@ const make: Effect.Effect<
 			const logBucket = (hourMs: number, errorLogCount: number) =>
 				new AnomalyTimeseriesBucket({
 					bucket: isoFromEpoch(hourMs),
-					value: errorLogCount / CURRENT_WINDOW_MINUTES,
-					sampleCount: Math.round(errorLogCount),
+					value: Num.divideUnsafe(errorLogCount, CURRENT_WINDOW_MINUTES),
+					sampleCount: Num.round(errorLogCount, 0),
 				})
 			buckets = [
 				...Arr.map(sealedHours(rows), (r) =>
@@ -974,7 +990,7 @@ const make: Effect.Effect<
 							logBucket(
 								currentHourStartMs,
 								logWindowFromHours(
-									byHour.get(currentHourStartMs - HOUR_MS),
+									byHour.get(Num.subtract(currentHourStartMs, HOUR_MS)),
 									byHour.get(currentHourStartMs),
 									nowMs,
 								).errorLogCount,
@@ -1020,15 +1036,15 @@ const make: Effect.Effect<
 				const value =
 					signalType === "error_rate"
 						? requestCount > 0
-							? errorCount / requestCount
+							? Num.divideUnsafe(errorCount, requestCount)
 							: 0
 						: signalType === "latency_p95"
 							? p95Ms
-							: requestCount / CURRENT_WINDOW_MINUTES
+							: Num.divideUnsafe(requestCount, CURRENT_WINDOW_MINUTES)
 				return new AnomalyTimeseriesBucket({
 					bucket: isoFromEpoch(hourMs),
 					value,
-					sampleCount: Math.round(requestCount),
+					sampleCount: Num.round(requestCount, 0),
 				})
 			})
 		}
@@ -1072,7 +1088,7 @@ const make: Effect.Effect<
 			const key = seriesKey(row)
 			const entry = bySeries.get(key) ?? {}
 			if (row.hourMs >= currentHourStartMs) entry.inProgress = row
-			else if (row.hourMs >= currentHourStartMs - HOUR_MS) entry.previous = row
+			else if (row.hourMs >= Num.subtract(currentHourStartMs, HOUR_MS)) entry.previous = row
 			bySeries.set(key, entry)
 		}
 		return bySeries
@@ -1098,7 +1114,9 @@ const make: Effect.Effect<
 				tenant,
 				CH.compile(CH.anomalyTraceSignalsWindowQuery(), {
 					orgId: tenant.orgId,
-					startTime: formatWarehouseDateTime(nowMs - CURRENT_WINDOW_MINUTES * 60_000),
+					startTime: formatWarehouseDateTime(
+						Num.subtract(nowMs, Num.multiply(CURRENT_WINDOW_MINUTES, 60_000)),
+					),
 					endTime: formatWarehouseDateTime(nowMs),
 				}),
 				{ profile: "list", context: "anomalyTraceSignalsCurrent" },
@@ -1111,7 +1129,7 @@ const make: Effect.Effect<
 					tenant,
 					CH.compile(CH.anomalyTraceSignalsQuery({}), {
 						orgId: tenant.orgId,
-						startTime: formatWarehouseDateTime(currentHourStartMs - HOUR_MS),
+						startTime: formatWarehouseDateTime(Num.subtract(currentHourStartMs, HOUR_MS)),
 						endTime: formatWarehouseDateTime(nowMs),
 					}),
 					{ profile: "list", context: "anomalyTraceSignalsCurrentHourly" },
@@ -1154,7 +1172,7 @@ const make: Effect.Effect<
 					CH.anomalyTraceSignalsQuery({ hoursOfDay: baselineHoursOfDay(nowMs) }),
 					{
 						orgId: tenant.orgId,
-						startTime: formatWarehouseDateTime(nowMs - BASELINE_LOOKBACK_MS),
+						startTime: formatWarehouseDateTime(Num.subtract(nowMs, BASELINE_LOOKBACK_MS)),
 						endTime: formatWarehouseDateTime(currentHourStartMs),
 					},
 				)
@@ -1212,10 +1230,11 @@ const make: Effect.Effect<
 		}
 		// Bound per-org work to the busiest series.
 		return series
-			.sort(
-				(a, b) =>
-					Math.max(b.current.requestCount, b.baseline.length) -
-					Math.max(a.current.requestCount, a.baseline.length),
+			.sort((a, b) =>
+				Num.subtract(
+					Num.ReducerMax.combine(b.current.requestCount, b.baseline.length),
+					Num.ReducerMax.combine(a.current.requestCount, a.baseline.length),
+				),
 			)
 			.slice(0, MAX_SERIES_PER_ORG)
 	})
@@ -1238,7 +1257,7 @@ const make: Effect.Effect<
 					CH.anomalyLogVolumeQuery({ hoursOfDay: baselineHoursOfDay(nowMs) }),
 					{
 						orgId: tenant.orgId,
-						startTime: formatWarehouseDateTime(nowMs - BASELINE_LOOKBACK_MS),
+						startTime: formatWarehouseDateTime(Num.subtract(nowMs, BASELINE_LOOKBACK_MS)),
 						endTime: formatWarehouseDateTime(currentHourStartMs),
 					},
 				)
@@ -1263,7 +1282,7 @@ const make: Effect.Effect<
 		// Logs have no minute grain: the window is the in-progress hour plus the covered share of the previous one.
 		const currentCompiled = CH.compile(CH.anomalyLogVolumeQuery({}), {
 			orgId: tenant.orgId,
-			startTime: formatWarehouseDateTime(currentHourStartMs - HOUR_MS),
+			startTime: formatWarehouseDateTime(Num.subtract(currentHourStartMs, HOUR_MS)),
 			endTime: formatWarehouseDateTime(nowMs),
 		})
 		const currentRows = yield* withOutboundPermit(
@@ -1309,7 +1328,7 @@ const make: Effect.Effect<
 	) {
 		const currentCompiled = CH.compile(CH.anomalyErrorSpikeCurrentQuery({}), {
 			orgId: tenant.orgId,
-			startTime: DateTime.makeUnsafe(nowMs - SPIKE_WINDOW_MS),
+			startTime: DateTime.makeUnsafe(Num.subtract(nowMs, SPIKE_WINDOW_MS)),
 			endTime: DateTime.makeUnsafe(nowMs),
 		})
 		const currentRows = yield* withOutboundPermit(
@@ -1339,7 +1358,7 @@ const make: Effect.Effect<
 
 		// The hashes a fingerprint version bump replaced: a re-keyed hash only has history since
 		// the bump. A failed read costs that carry-over for one tick, never the evaluation.
-		const windowStartMs = nowMs - SPIKE_WINDOW_MS
+		const windowStartMs = Num.subtract(nowMs, SPIKE_WINDOW_MS)
 		const lineageCompiled = CH.compile(
 			CH.errorFingerprintLineageQuery({
 				fingerprintHashes: Arr.dedupe(Arr.map(observations, (o) => o.fingerprintHash)),
@@ -1347,7 +1366,9 @@ const make: Effect.Effect<
 			{
 				orgId: tenant.orgId,
 				// Lineage rows are stamped with their minute; the window starts mid-minute.
-				startTime: DateTime.makeUnsafe(windowStartMs - (windowStartMs % MINUTE_MS)),
+				startTime: DateTime.makeUnsafe(
+					Num.subtract(windowStartMs, Num.remainder(windowStartMs, MINUTE_MS)),
+				),
 				endTime: DateTime.makeUnsafe(nowMs),
 			},
 		)
@@ -1383,8 +1404,10 @@ const make: Effect.Effect<
 			Effect.gen(function* () {
 				const baselineCompiled = CH.compile(CH.anomalyErrorSpikeBaselineQuery({}), {
 					orgId: tenant.orgId,
-					startTime: DateTime.makeUnsafe(nowMs - BASELINE_WINDOW_MS),
-					endTime: DateTime.makeUnsafe(Math.floor(nowMs / HOUR_MS) * HOUR_MS),
+					startTime: DateTime.makeUnsafe(Num.subtract(nowMs, BASELINE_WINDOW_MS)),
+					endTime: DateTime.makeUnsafe(
+						Num.multiply(mathFloor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS),
+					),
 				})
 				const rows = yield* withOutboundPermit(
 					warehouse.compiledQuery(tenant, baselineCompiled, {
@@ -1412,7 +1435,7 @@ const make: Effect.Effect<
 					.set({ lastTickAt: nowMs })
 					.where(($) => [
 						$.orgId.eq(orgId),
-						PG.or($.lastTickAt.isNull(), $.lastTickAt.lt(nowMs - ORG_LOCK_TTL_MS)),
+						PG.or($.lastTickAt.isNull(), $.lastTickAt.lt(Num.subtract(nowMs, ORG_LOCK_TTL_MS))),
 					])
 					// The returned row is the claim: empty means another tick holds the lock.
 					.returning("orgId"),
@@ -1501,7 +1524,7 @@ const make: Effect.Effect<
 		const muted = new Set(parseMutedSignals(settings.mutedSignalsJson))
 		const sensitivity = SENSITIVITY[settings.sensitivity] ?? SENSITIVITY.normal
 		const tenant = systemTenant(orgId, SYSTEM_USER_ID)
-		const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+		const currentHourStartMs = Num.multiply(mathFloor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
 		const config = { sensitivity }
 		// Non-production environments (staging, pr-123...) are skipped unless the org opted them in.
 		const watched = (deploymentEnv: string) =>
@@ -1516,7 +1539,12 @@ const make: Effect.Effect<
 		const cachedBaselines = yield* readCachedBaselines(orgId, nowMs)
 		// One read of the maintenance occurrences that ran over the lookback.
 		const exclusions = yield* dbExecute((db) =>
-			selectBaselineExclusions(db, orgId, nowMs - BASELINE_LOOKBACK_MS, currentHourStartMs),
+			selectBaselineExclusions(
+				db,
+				orgId,
+				Num.subtract(nowMs, BASELINE_LOOKBACK_MS),
+				currentHourStartMs,
+			),
 		)
 		yield* Effect.annotateCurrentSpan({ "maple.anomaly.maintenance_exclusions": exclusions.length })
 		const [goldenSeries, logSeries, spikes] = yield* Effect.all(
@@ -1582,7 +1610,7 @@ const make: Effect.Effect<
 					observation.count < ERROR_SPIKE_MIN_COUNT
 					? healthyErrorSpikeRecovery(
 							observation,
-							state.baselineMedian ?? (baseline?.totalCount ?? 0) / 336,
+							state.baselineMedian ?? Num.divideUnsafe(baseline?.totalCount ?? 0, 336),
 							spikeConfig,
 						)
 					: evaluateErrorSpike(observation, baseline, spikeConfig),
@@ -1659,7 +1687,7 @@ const make: Effect.Effect<
 			Arr.map(openIncidentRows, (r) => [r.id, { row: r, entries: parseRowFingerprints(r) }]),
 		)
 		const incidentOnset = (row: AnomalyIncidentRow) =>
-			Math.max(row.firstTriggeredAt, row.lastReopenedAt ?? 0)
+			Num.ReducerMax.combine(row.firstTriggeredAt, row.lastReopenedAt ?? 0)
 		// Attach target per service+env: the most recently onset open spike incident.
 		const openSpikeByServiceEnv = new Map<string, IncidentRuntime>()
 		for (const runtime of incidentById.values()) {
@@ -1709,9 +1737,11 @@ const make: Effect.Effect<
 			if (a.evaluation.severity !== b.evaluation.severity) {
 				return a.evaluation.severity === "critical" ? -1 : 1
 			}
-			const ratioA = a.evaluation.threshold > 0 ? a.evaluation.value / a.evaluation.threshold : 0
-			const ratioB = b.evaluation.threshold > 0 ? b.evaluation.value / b.evaluation.threshold : 0
-			return ratioB - ratioA
+			const ratioA =
+				a.evaluation.threshold > 0 ? Num.divideUnsafe(a.evaluation.value, a.evaluation.threshold) : 0
+			const ratioB =
+				b.evaluation.threshold > 0 ? Num.divideUnsafe(b.evaluation.value, b.evaluation.threshold) : 0
+			return Num.subtract(ratioB, ratioA)
 		})
 		const orderedDecisions = [...openDecisions, ...Arr.filter(decisions, (d) => d.transition !== "open")]
 
@@ -1875,7 +1905,9 @@ const make: Effect.Effect<
 														}
 														openIncidentId = target.row.id
 														lastIncidentId = target.row.id
-														txStats.incidentsAttached += 1
+														txStats.incidentsAttached = Num.increment(
+															txStats.incidentsAttached,
+														)
 														handled = true
 													}
 												}
@@ -1889,7 +1921,7 @@ const make: Effect.Effect<
 												openBudget > 0 &&
 												lastIncidentId !== null &&
 												lastResolvedAt !== null &&
-												nowMs - lastResolvedAt <= REOPEN_WINDOW_MS
+												Num.subtract(nowMs, lastResolvedAt) <= REOPEN_WINDOW_MS
 											) {
 												const reopenTargetId = lastIncidentId
 												const priorRows = yield* db.run(
@@ -1946,7 +1978,7 @@ const make: Effect.Effect<
 														status: "open" as const,
 														resolveReason: null,
 														resolvedAt: null,
-														reopenCount: prior.reopenCount + 1,
+														reopenCount: Num.increment(prior.reopenCount),
 														lastReopenedAt: nowMs,
 														severity,
 														lastObservedValue: evaluation.value,
@@ -1984,8 +2016,10 @@ const make: Effect.Effect<
 														}
 														openIncidentId = prior.id
 														lastIncidentId = prior.id
-														openBudget -= 1
-														txStats.incidentsReopened += 1
+														openBudget = Num.decrement(openBudget)
+														txStats.incidentsReopened = Num.increment(
+															txStats.incidentsReopened,
+														)
 														handled = true
 													}
 												}
@@ -2079,8 +2113,10 @@ const make: Effect.Effect<
 												}
 												openIncidentId = incidentId
 												lastIncidentId = incidentId
-												openBudget -= 1
-												txStats.incidentsOpened += 1
+												openBudget = Num.decrement(openBudget)
+												txStats.incidentsOpened = Num.increment(
+													txStats.incidentsOpened,
+												)
 												// Defer AI auto-triage until after this transaction commits.
 												pendingTriages.push({ incidentId, errorIssueId, evaluation })
 											}
@@ -2178,7 +2214,9 @@ const make: Effect.Effect<
 													runtime.row = { ...runtime.row, ...continueSet }
 												}
 												lastIncidentId = incidentId
-												txStats.incidentsContinued += 1
+												txStats.incidentsContinued = Num.increment(
+													txStats.incidentsContinued,
+												)
 											}
 										} else if (
 											transition === "noop" &&
@@ -2332,12 +2370,15 @@ const make: Effect.Effect<
 														? {}
 														: {
 																reopenCount: runtime.row.reopenCount,
-																triggeredBefore:
-																	runtime.row.lastTriggeredAt + 1,
+																triggeredBefore: Num.increment(
+																	runtime.row.lastTriggeredAt,
+																),
 															},
 												)
 												if (resolved) {
-													txStats.incidentsResolved += 1
+													txStats.incidentsResolved = Num.increment(
+														txStats.incidentsResolved,
+													)
 												} else {
 													const current = yield* db.run(
 														PG.from(AnomalyIncidents)
@@ -2460,11 +2501,11 @@ const make: Effect.Effect<
 						),
 					)
 
-		stats.incidentsOpened += persisted.txStats.incidentsOpened
-		stats.incidentsAttached += persisted.txStats.incidentsAttached
-		stats.incidentsReopened += persisted.txStats.incidentsReopened
-		stats.incidentsContinued += persisted.txStats.incidentsContinued
-		stats.incidentsResolved += persisted.txStats.incidentsResolved
+		stats.incidentsOpened = Num.sum(stats.incidentsOpened, persisted.txStats.incidentsOpened)
+		stats.incidentsAttached = Num.sum(stats.incidentsAttached, persisted.txStats.incidentsAttached)
+		stats.incidentsReopened = Num.sum(stats.incidentsReopened, persisted.txStats.incidentsReopened)
+		stats.incidentsContinued = Num.sum(stats.incidentsContinued, persisted.txStats.incidentsContinued)
+		stats.incidentsResolved = Num.sum(stats.incidentsResolved, persisted.txStats.incidentsResolved)
 
 		// AI auto-triage (org opt-in) runs only after the incident + detector-state
 		// transaction has committed.
@@ -2539,7 +2580,7 @@ const make: Effect.Effect<
 		// Bounded per tick and executed in one transaction so incident resolution
 		// and detector-state cleanup stay atomic.
 		const NO_DATA_SWEEP_BATCH_LIMIT = 100
-		const staleCutoff = nowMs - NO_DATA_RESOLVE_MS
+		const staleCutoff = Num.subtract(nowMs, NO_DATA_RESOLVE_MS)
 		const resolvedStaleCount = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
@@ -2594,7 +2635,7 @@ const make: Effect.Effect<
 				}),
 			),
 		)
-		stats.incidentsResolved += resolvedStaleCount
+		stats.incidentsResolved = Num.sum(stats.incidentsResolved, resolvedStaleCount)
 
 		if (runRetention) {
 			yield* dbExecute((db) =>
@@ -2604,7 +2645,7 @@ const make: Effect.Effect<
 						// Keep detector state for any incident still waiting in the bounded
 						// no-data sweep until the sweep resolves it and clears openIncidentId.
 						$.openIncidentId.isNull(),
-						$.lastEvaluatedAt.lt(nowMs - STATE_RETENTION_MS),
+						$.lastEvaluatedAt.lt(Num.subtract(nowMs, STATE_RETENTION_MS)),
 					]),
 				),
 			)
@@ -2615,7 +2656,11 @@ const make: Effect.Effect<
 
 	const runTick: AnomalyDetectionServiceApi["runTick"] = Effect.gen(function* () {
 		const nowMs = yield* Clock.currentTimeMillis
-		const runRetention = Math.floor(nowMs / TICK_CADENCE_MS) % RETENTION_PHASE_EVERY_N_TICKS === 0
+		const runRetention =
+			Num.remainder(
+				mathFloor(Num.divideUnsafe(nowMs, TICK_CADENCE_MS)),
+				RETENTION_PHASE_EVERY_N_TICKS,
+			) === 0
 
 		const ingestOrgs = yield* dbExecute((db) => db.run(PG.from(OrgIngestKeys).select("orgId").distinct()))
 		const settingsOrgs = yield* dbExecute((db) =>
@@ -2666,7 +2711,7 @@ const make: Effect.Effect<
 				// A parked org is skipped; one bad org cannot fail the tick.
 				runWarehouseOrgTurn(edgeCache, org, nowMs, processOrg(org, nowMs, runRetention), {
 					skipped: emptyStats,
-					failed: Ref.update(orgFailures, (n) => n + 1).pipe(Effect.as(emptyStats)),
+					failed: Ref.update(orgFailures, (n) => Num.increment(n)).pipe(Effect.as(emptyStats)),
 					failureMessage: "Anomaly tick failed for org",
 					skipMessage: "Skipping org with quarantined warehouse",
 					gateLookup: withOutboundPermit,
@@ -2675,12 +2720,12 @@ const make: Effect.Effect<
 		)
 
 		const totals = Arr.reduce(results, emptyStats, (acc, r) => ({
-			seriesEvaluated: acc.seriesEvaluated + r.seriesEvaluated,
-			incidentsOpened: acc.incidentsOpened + r.incidentsOpened,
-			incidentsAttached: acc.incidentsAttached + r.incidentsAttached,
-			incidentsReopened: acc.incidentsReopened + r.incidentsReopened,
-			incidentsContinued: acc.incidentsContinued + r.incidentsContinued,
-			incidentsResolved: acc.incidentsResolved + r.incidentsResolved,
+			seriesEvaluated: Num.sum(acc.seriesEvaluated, r.seriesEvaluated),
+			incidentsOpened: Num.sum(acc.incidentsOpened, r.incidentsOpened),
+			incidentsAttached: Num.sum(acc.incidentsAttached, r.incidentsAttached),
+			incidentsReopened: Num.sum(acc.incidentsReopened, r.incidentsReopened),
+			incidentsContinued: Num.sum(acc.incidentsContinued, r.incidentsContinued),
+			incidentsResolved: Num.sum(acc.incidentsResolved, r.incidentsResolved),
 		}))
 
 		const failureCount = yield* Ref.get(orgFailures)

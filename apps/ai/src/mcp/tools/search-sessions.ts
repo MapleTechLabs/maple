@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr } from "effect"
 import { SearchSessionsOutput } from "@maple/domain/mcp-outputs"
 import { searchSessions } from "@maple/query-engine/observability"
 import { SESSION_TAGS, sessionTagsOf } from "@maple/domain/query-engine"
@@ -192,7 +192,9 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 					pageViews: s.pageViews,
 					clickCount: s.clickCount,
 					// A pure error-event match counts the session's error events; trust it over a 0 column.
-					errorCount: errorTypeOnly ? Math.max(s.errorCount, s.matchCount ?? 0) : s.errorCount,
+					errorCount: errorTypeOnly
+						? Num.ReducerMax.combine(s.errorCount, s.matchCount ?? 0)
+						: s.errorCount,
 					traceCount: s.traceCount,
 					urlInitial: truncate(s.urlInitial, 256),
 					tags: sessionTagsOf(s),
@@ -202,7 +204,7 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 					offset: off,
 					limit: lim,
 					hasMore,
-					...(hasMore ? { nextOffset: off + lim } : undefined),
+					...(hasMore ? { nextOffset: Num.sum(off, lim) } : undefined),
 				},
 				filters: {
 					...(params.user_id === undefined ? undefined : { userId: params.user_id }),
@@ -261,7 +263,7 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 				title: "Browser sessions",
 				scope: [
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
-					["Rows", pagination.offset > 0 ? `from ${pagination.offset + 1}` : undefined],
+					["Rows", pagination.offset > 0 ? `from ${Num.increment(pagination.offset)}` : undefined],
 				],
 				...(sessions.length === 0
 					? {
@@ -288,7 +290,7 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 											// Same fallback chain as the web list: a name beats an opaque id.
 											s.userName || s.userEmail || s.userId || "Anonymous",
 											s.startTime,
-											s.durationMs !== null ? `${Math.round(s.durationMs)}ms` : "—",
+											s.durationMs !== null ? `${Num.round(s.durationMs, 0)}ms` : "—",
 											s.browserName || "—",
 											device || "—",
 											s.country || "—",

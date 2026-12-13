@@ -1,3 +1,4 @@
+import { ceil, floor as mathFloor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import {
 	ActorDocument,
@@ -44,6 +45,7 @@ import {
 } from "@maple/db/tables"
 import { CH, parseWarehouseDateTime } from "@maple/query-engine"
 import {
+	Number as Num,
 	Array as Arr,
 	Cause,
 	Clock,
@@ -121,13 +123,13 @@ const TICK_MINUTE_MS = 60_000
 /** Wait one full minute beyond bucket close so ordinary OTLP/exporter lag lands
  * before the event-time cursor makes the bucket immutable. */
 const TICK_INGESTION_LAG_MS = TICK_MINUTE_MS
-const TICK_BOOTSTRAP_WINDOW_MS = 2 * TICK_MINUTE_MS
+const TICK_BOOTSTRAP_WINDOW_MS = Num.multiply(2, TICK_MINUTE_MS)
 /** Bound one warehouse query without dropping backlog: a lagging cursor advances
  * by at most this much per cron and continues catching up on later invocations.
  * Five minutes recovers a one-hour outage in ~12 crons while keeping the widest
  * possible apply at ~5x steady state, so a backlog can never grow a window the
  * transaction cannot commit inside its lease. */
-const TICK_MAX_WINDOW_MS = 5 * TICK_MINUTE_MS
+const TICK_MAX_WINDOW_MS = Num.multiply(5, TICK_MINUTE_MS)
 /** Time alone does not bound work: fingerprint cardinality can explode inside a
  * single minute (a UUID leaking into an exception message). Above this many
  * fingerprints the window is halved and rescanned before anything is applied. */
@@ -135,23 +137,23 @@ const TICK_MAX_WINDOW_ROWS = 20_000
 /** Halving floor. The rollup is minute-grain, so a one-minute window is
  * indivisible — below that, splitting cannot shed rows. */
 const TICK_MAX_WINDOW_SPLITS = 4
-const TICK_CLAIM_TTL_MS = 5 * TICK_MINUTE_MS
+const TICK_CLAIM_TTL_MS = Num.multiply(5, TICK_MINUTE_MS)
 const NOTIFICATION_CLAIM_TTL_MS = 30_000
 const NOTIFICATION_OUTBOX_BATCH_SIZE = 100
 const NOTIFICATION_MAX_ATTEMPTS = 5
 /** Active-org discovery window — a superset of the bootstrap scan window so an org
  *  with recent errors still gets scanned, with slack for
  *  cron jitter and MV write lag. */
-const ERROR_ACTIVE_DISCOVERY_WINDOW_MS = 15 * 60_000
+const ERROR_ACTIVE_DISCOVERY_WINDOW_MS = Num.multiply(15, 60_000)
 /** How far behind the cutoff a skipped org's cursor is parked. An error that is
  *  ingested this long after its timestamp is still ahead of the cursor when the
  *  org is scanned again; the price is that many minutes of replay on return. */
-const TICK_IDLE_CURSOR_TRAIL_MS = 5 * TICK_MINUTE_MS
+const TICK_IDLE_CURSOR_TRAIL_MS = Num.multiply(5, TICK_MINUTE_MS)
 const TICK_CURSOR_UPDATE_CHUNK = 500
 /** How far back an idle org's errors are still recovered after it went
  *  unobserved (the tick or discovery was down). Older than this, telling a
  *  customer about the error is no longer useful and the cursor skips it. */
-const TICK_IDLE_RECOVERY_HORIZON_MS = 6 * 60 * TICK_MINUTE_MS
+const TICK_IDLE_RECOVERY_HORIZON_MS = Num.multiply(Num.multiply(6, 60), TICK_MINUTE_MS)
 /** Recovery lookups per tick. They run before the active orgs are scanned and
  *  pile up exactly when the warehouse is coming back, so the rest wait a tick;
  *  an org needs one lookup unless it really has errors to recover. */
@@ -165,14 +167,17 @@ const TICK_IDLE_RECOVERY_LOOKUP_TIMEOUT_MS = 6_000
 // stale set only costs a few cheap empty scans of recently-idle orgs.
 const ACTIVE_ORGS_CACHE_BUCKET = "errors-active-orgs"
 const ACTIVE_ORGS_CACHE_KEY = "active"
-const ACTIVE_ORGS_CACHE_TTL_S = 6 * 60 * 60
+const ACTIVE_ORGS_CACHE_TTL_S = Num.multiply(Num.multiply(6, 60), 60)
 /**
  * How long a fingerprint may sit below the promotion threshold before it is
  * forgotten. Only an org past its early-promotion budget leaves fingerprints
  * waiting here, so a week lets an error that recurs a few times a week still
  * become an issue there, while one-off storm noise is still dropped.
  */
-export const CANDIDATE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
+export const CANDIDATE_RETENTION_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60),
+	1000,
+)
 const RESOLVED_RETENTION_DAYS = 14
 const ARCHIVED_RETENTION_DAYS = 90
 /** How long a delivered, failed or silenced notification outbox row is kept for debugging. */
@@ -186,10 +191,10 @@ export const NOTIFICATION_DELIVERY_PRUNE_BATCH = 1000
  */
 const RETENTION_PHASE_PERIOD_MS = 60_000
 const RETENTION_PHASE_EVERY_N_TICKS = 60
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 /** How long a pre-bump issue may go unseen before retention retires it; the tick re-keys live ones. */
-const FINGERPRINT_BUMP_GRACE_MS = 7 * DAY_MS
-const DEFAULT_LEASE_DURATION_MS = 30 * 60_000
+const FINGERPRINT_BUMP_GRACE_MS = Num.multiply(7, DAY_MS)
+const DEFAULT_LEASE_DURATION_MS = Num.multiply(30, 60_000)
 const SYSTEM_AGENT_NAME = SYSTEM_ERRORS_AGENT_NAME
 export interface ErrorsServiceApi {
 	readonly transitionIssue: (
@@ -348,7 +353,7 @@ const make: Effect.Effect<
 		}
 
 		const compiled = CH.compile(CH.activeOrgsByErrorEventsQuery(), {
-			startTime: DateTime.makeUnsafe(nowMs - ERROR_ACTIVE_DISCOVERY_WINDOW_MS),
+			startTime: DateTime.makeUnsafe(Num.subtract(nowMs, ERROR_ACTIVE_DISCOVERY_WINDOW_MS)),
 		})
 		return yield* warehouse
 			.crossOrgQuery(systemTenant(routingOrg, SYSTEM_USER_ID), compiled, {
@@ -535,7 +540,7 @@ const make: Effect.Effect<
 		// Only while the issue is still in this state, so a move that loses its race takes no lease.
 		opts?: { readonly whileState?: WorkflowState },
 	) {
-		const leaseExpiresAt = timestamp + leaseMs
+		const leaseExpiresAt = Num.sum(timestamp, leaseMs)
 		const claimed = yield* dbExecute((db) =>
 			db.run(
 				PG.update(ErrorIssues)
@@ -919,7 +924,7 @@ const make: Effect.Effect<
 									status: "processing",
 									attemptCount: $.attemptCount.add(1),
 									claimedAt: claimTime,
-									claimExpiresAt: claimTime + NOTIFICATION_CLAIM_TTL_MS,
+									claimExpiresAt: Num.sum(claimTime, NOTIFICATION_CLAIM_TTL_MS),
 									claimedBy: notificationWorkerId,
 									updatedAt: claimTime,
 								}))
@@ -959,7 +964,10 @@ const make: Effect.Effect<
 					const delivered = destination?.status === "delivered" || result.delivered > 0
 					const retryable = destination == null || destination.status === "failed"
 					const exhausted = claimed.attemptCount >= NOTIFICATION_MAX_ATTEMPTS
-					const retryDelayMs = Math.min(30_000 * 2 ** (claimed.attemptCount - 1), 15 * 60_000)
+					const retryDelayMs = Num.ReducerMin.combine(
+						Num.multiply(30_000, 2 ** Num.decrement(claimed.attemptCount)),
+						Num.multiply(15, 60_000),
+					)
 					const finishedAt = yield* Clock.currentTimeMillis
 
 					const finished = yield* dbExecute((db) =>
@@ -979,7 +987,7 @@ const make: Effect.Effect<
 										: retryable && !exhausted
 											? {
 													status: "queued",
-													scheduledAt: finishedAt + retryDelayMs,
+													scheduledAt: Num.sum(finishedAt, retryDelayMs),
 													attemptedAt: finishedAt,
 													errorMessage:
 														destination?.error ?? "Notification delivery failed",
@@ -1156,7 +1164,7 @@ const make: Effect.Effect<
 		nowMs: number,
 	) {
 		const claimToken = randomUUID()
-		const initialProcessedThrough = cutoffMs - TICK_BOOTSTRAP_WINDOW_MS
+		const initialProcessedThrough = Num.subtract(cutoffMs, TICK_BOOTSTRAP_WINDOW_MS)
 		const claim = yield* dbExecute((db) =>
 			Effect.gen(function* () {
 				yield* db.run(
@@ -1189,7 +1197,11 @@ const make: Effect.Effect<
 
 				const claimed = yield* db.run(
 					PG.update(ErrorTickStates)
-						.set({ claimToken, claimExpiresAt: nowMs + TICK_CLAIM_TTL_MS, updatedAt: nowMs })
+						.set({
+							claimToken,
+							claimExpiresAt: Num.sum(nowMs, TICK_CLAIM_TTL_MS),
+							updatedAt: nowMs,
+						})
 						.where(($) => [PG.inSubquery($.orgId, claimable)])
 						.returning("processedThrough", "bootstrapCompleted"),
 				)
@@ -1203,7 +1215,7 @@ const make: Effect.Effect<
 			claimToken,
 			isBootstrap: !row.bootstrapCompleted,
 			windowStartMs,
-			windowEndMs: Math.min(windowStartMs + TICK_MAX_WINDOW_MS, cutoffMs),
+			windowEndMs: Num.ReducerMin.combine(Num.sum(windowStartMs, TICK_MAX_WINDOW_MS), cutoffMs),
 		}
 	})
 
@@ -1308,12 +1320,18 @@ const make: Effect.Effect<
 			if (state.issuesRaw.length <= TICK_MAX_WINDOW_ROWS || state.splits >= TICK_MAX_WINDOW_SPLITS) {
 				return Effect.succeed(state)
 			}
-			const widthMinutes = Math.round((state.windowEndMs - windowStartMs) / TICK_MINUTE_MS)
+			const widthMinutes = Num.round(
+				Num.divideUnsafe(Num.subtract(state.windowEndMs, windowStartMs), TICK_MINUTE_MS),
+				0,
+			)
 			if (widthMinutes <= 1) return Effect.succeed(state)
-			const nextEndMs = windowStartMs + Math.ceil(widthMinutes / 2) * TICK_MINUTE_MS
+			const nextEndMs = Num.sum(
+				windowStartMs,
+				Num.multiply(ceil(Num.divideUnsafe(widthMinutes, 2)), TICK_MINUTE_MS),
+			)
 			return scanWindow(nextEndMs).pipe(
 				Effect.flatMap((issuesRaw) =>
-					shedWindow({ windowEndMs: nextEndMs, issuesRaw, splits: state.splits + 1 }),
+					shedWindow({ windowEndMs: nextEndMs, issuesRaw, splits: Num.increment(state.splits) }),
 				),
 			)
 		}
@@ -1380,7 +1398,10 @@ const make: Effect.Effect<
 									orgId,
 									// Lineage rows are stamped with their minute; a window can start mid-minute.
 									startTime: DateTime.makeUnsafe(
-										windowStartMs - (windowStartMs % TICK_MINUTE_MS),
+										Num.subtract(
+											windowStartMs,
+											Num.remainder(windowStartMs, TICK_MINUTE_MS),
+										),
 									),
 									endTime: DateTime.makeUnsafe(windowEndMs),
 								},
@@ -1592,14 +1613,14 @@ const make: Effect.Effect<
 							$.orgId.eq(orgId),
 							$.kind.eq("error"),
 							$.fingerprintVersion.lt(FINGERPRINT_VERSION),
-							$.lastSeenAt.lt(nowMs - FINGERPRINT_BUMP_GRACE_MS),
+							$.lastSeenAt.lt(Num.subtract(nowMs, FINGERPRINT_BUMP_GRACE_MS)),
 							$.archivedAt.isNull(),
 						])
 						.returning("id"),
 				),
 			)
 
-			const resolvedCutoff = nowMs - RESOLVED_RETENTION_DAYS * DAY_MS
+			const resolvedCutoff = Num.subtract(nowMs, Num.multiply(RESOLVED_RETENTION_DAYS, DAY_MS))
 			const archivedRows = yield* dbExecute((db) =>
 				db.run(
 					PG.update(ErrorIssues)
@@ -1621,7 +1642,7 @@ const make: Effect.Effect<
 				db.run(
 					PG.deleteFrom(ErrorFingerprintCandidates).where(($) => [
 						$.orgId.eq(orgId),
-						$.lastSeenAt.lt(nowMs - CANDIDATE_RETENTION_MS),
+						$.lastSeenAt.lt(Num.subtract(nowMs, CANDIDATE_RETENTION_MS)),
 					]),
 				),
 			)
@@ -1638,7 +1659,12 @@ const make: Effect.Effect<
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.status.in_("success", "failed", "silenced"),
-							$.updatedAt.lt(nowMs - NOTIFICATION_DELIVERY_RETENTION_DAYS * DAY_MS),
+							$.updatedAt.lt(
+								Num.subtract(
+									nowMs,
+									Num.multiply(NOTIFICATION_DELIVERY_RETENTION_DAYS, DAY_MS),
+								),
+							),
 						])
 						.limit(NOTIFICATION_DELIVERY_PRUNE_BATCH),
 				),
@@ -1655,7 +1681,7 @@ const make: Effect.Effect<
 				)
 			}
 
-			const archivedCutoff = nowMs - ARCHIVED_RETENTION_DAYS * DAY_MS
+			const archivedCutoff = Num.subtract(nowMs, Num.multiply(ARCHIVED_RETENTION_DAYS, DAY_MS))
 			const toDelete = yield* dbExecute((db) =>
 				db.run(
 					PG.from(ErrorIssues)
@@ -1775,7 +1801,7 @@ const make: Effect.Effect<
 				)
 			}
 			return {
-				issuesArchived: archivedRows.length + staleFingerprintRows.length,
+				issuesArchived: Num.sum(archivedRows.length, staleFingerprintRows.length),
 				issuesDeleted: toDelete.length,
 			}
 		})
@@ -1822,8 +1848,8 @@ const make: Effect.Effect<
 	) {
 		if (idleOrgs.length === 0) return []
 		const idle = new Set(idleOrgs)
-		const parkedAtMs = cutoffMs - TICK_IDLE_CURSOR_TRAIL_MS
-		const horizonMs = cutoffMs - TICK_IDLE_RECOVERY_HORIZON_MS
+		const parkedAtMs = Num.subtract(cutoffMs, TICK_IDLE_CURSOR_TRAIL_MS)
+		const horizonMs = Num.subtract(cutoffMs, TICK_IDLE_RECOVERY_HORIZON_MS)
 		// A lease that has lapsed belongs to a tick that died mid-org. Left in
 		// place it would pin the cursor for as long as the org stays idle.
 		const unclaimed = ($: PG.ColumnAccessor<typeof ErrorTickStates.columns>) =>
@@ -1832,7 +1858,10 @@ const make: Effect.Effect<
 			db.run(
 				PG.from(ErrorTickStates)
 					.select("orgId", "processedThrough")
-					.where(($) => [$.processedThrough.lte(parkedAtMs - TICK_MAX_WINDOW_MS), unclaimed($)]),
+					.where(($) => [
+						$.processedThrough.lte(Num.subtract(parkedAtMs, TICK_MAX_WINDOW_MS)),
+						unclaimed($),
+					]),
 			),
 		)
 		const trailing = Arr.filter(tickStates, (row) => idle.has(row.orgId))
@@ -1872,7 +1901,7 @@ const make: Effect.Effect<
 			)
 
 		const isObserved = (row: { readonly processedThrough: number }) =>
-			row.processedThrough >= nowMs - ERROR_ACTIVE_DISCOVERY_WINDOW_MS
+			row.processedThrough >= Num.subtract(nowMs, ERROR_ACTIVE_DISCOVERY_WINDOW_MS)
 
 		// A quarantined org stays where it is until the quarantine ends, so it is
 		// passed over before the cap: counted, it would keep a lookup from an org
@@ -1916,7 +1945,7 @@ const make: Effect.Effect<
 			(row) =>
 				Effect.gen(function* () {
 					const cursorMs = row.processedThrough
-					const fromMs = Math.max(cursorMs, horizonMs)
+					const fromMs = Num.ReducerMax.combine(cursorMs, horizonMs)
 					const rows = yield* (
 						warehouse
 							.compiledQuery(
@@ -1937,7 +1966,7 @@ const make: Effect.Effect<
 							Effect.annotateLogs({
 								orgId: row.orgId,
 								skippedFromMs: cursorMs,
-								skippedMs: horizonMs - cursorMs,
+								skippedMs: Num.subtract(horizonMs, cursorMs),
 							}),
 						)
 					}
@@ -1984,10 +2013,16 @@ const make: Effect.Effect<
 	// incident, audit-event, and notification-outbox writes.
 	const runTick: ErrorsServiceApi["runTick"] = Effect.gen(function* () {
 		const nowMs = yield* Clock.currentTimeMillis
-		const cutoffMs = Math.floor(nowMs / TICK_MINUTE_MS) * TICK_MINUTE_MS - TICK_INGESTION_LAG_MS
+		const cutoffMs = Num.subtract(
+			Num.multiply(mathFloor(Num.divideUnsafe(nowMs, TICK_MINUTE_MS)), TICK_MINUTE_MS),
+			TICK_INGESTION_LAG_MS,
+		)
 
 		const retentionRan =
-			Math.floor(nowMs / RETENTION_PHASE_PERIOD_MS) % RETENTION_PHASE_EVERY_N_TICKS === 0
+			Num.remainder(
+				mathFloor(Num.divideUnsafe(nowMs, RETENTION_PHASE_PERIOD_MS)),
+				RETENTION_PHASE_EVERY_N_TICKS,
+			) === 0
 
 		// `error_issue_states` and `error_issues` hold hundreds of thousands of rows
 		// across a couple dozen orgs, so a plain `SELECT DISTINCT` scanned 160k/270k
@@ -2063,19 +2098,19 @@ const make: Effect.Effect<
 					skipped: emptyResult,
 					skipMessage: "Skipping org with quarantined warehouse",
 					failureMessage: "Error tick failed for org",
-					failed: Ref.update(orgFailures, (n) => n + 1).pipe(Effect.as(emptyResult)),
+					failed: Ref.update(orgFailures, (n) => Num.increment(n)).pipe(Effect.as(emptyResult)),
 				}),
 			{ concurrency: 4 },
 		)
 
 		const totals = Arr.reduce(results, emptyResult, (acc, r) => ({
-			issuesTouched: acc.issuesTouched + r.issuesTouched,
-			incidentsOpened: acc.incidentsOpened + r.incidentsOpened,
-			incidentsResolved: acc.incidentsResolved + r.incidentsResolved,
-			issuesReopened: acc.issuesReopened + r.issuesReopened,
-			issuesArchived: acc.issuesArchived + r.issuesArchived,
-			issuesDeleted: acc.issuesDeleted + r.issuesDeleted,
-			leasesExpired: acc.leasesExpired + r.leasesExpired,
+			issuesTouched: Num.sum(acc.issuesTouched, r.issuesTouched),
+			incidentsOpened: Num.sum(acc.incidentsOpened, r.incidentsOpened),
+			incidentsResolved: Num.sum(acc.incidentsResolved, r.incidentsResolved),
+			issuesReopened: Num.sum(acc.issuesReopened, r.issuesReopened),
+			issuesArchived: Num.sum(acc.issuesArchived, r.issuesArchived),
+			issuesDeleted: Num.sum(acc.issuesDeleted, r.issuesDeleted),
+			leasesExpired: Num.sum(acc.leasesExpired, r.leasesExpired),
 		}))
 
 		// Drain after evaluator transactions commit. If delivery fails, the row is

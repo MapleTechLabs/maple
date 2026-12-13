@@ -13,6 +13,7 @@
 	"dependencies": {
 		"@lezer/common": "1.5.7",
 		"@lezer/lr": "1.4.13",
+		"@maple/math": "workspace:*",
 		"@prometheus-io/lezer-promql": "0.316.0",
 		"effect": "catalog:effect",
 		"re2js": "2.10.0"

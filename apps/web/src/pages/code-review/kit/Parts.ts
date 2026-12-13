@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Code Review's small shared parts (Effect UI). */
+import { floor } from "@maple/math"
 import type { CodeReviewCiRun } from "@maple/domain/http"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -11,7 +12,7 @@ import { Badge } from "@maple/views/kit/Display"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr } from "effect"
 import { ciResultLabel, ciResultTone } from "../model/kit/ci-format"
 import { AppRoute, hrefOf } from "../../../route"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -40,11 +41,12 @@ export const CiResultBadge = <M>(h: Html.H<M>, result: string, attempt = 1, clas
 		)
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** `traces` drops a span 30 days after its UTC day; `ci_runs` keeps a year, so older runs have no trace. */
 export const traceKept = (startedAtMs: number, nowMs: number): boolean =>
-	nowMs < Math.floor(startedAtMs / DAY_MS) * DAY_MS + 30 * DAY_MS
+	nowMs <
+	Num.sum(Num.multiply(floor(Num.divideUnsafe(startedAtMs, DAY_MS)), DAY_MS), Num.multiply(30, DAY_MS))
 
 /** The trace page, narrowed to the run's start so the lookup prunes partitions; none once expired. */
 export const TraceLink = <M>(h: Html.H<M>, run: CodeReviewCiRun, nowMs: number, className?: string) =>
@@ -58,7 +60,7 @@ export const TraceLink = <M>(h: Html.H<M>, run: CodeReviewCiRun, nowMs: number, 
 					href: hrefOf(
 						AppRoute.Trace({
 							traceId: run.traceId,
-							search: { t: new Date(run.startedAt).toISOString() },
+							search: { t: DateTime.formatIso(DateTime.makeUnsafe(run.startedAt)) },
 						}),
 					),
 				},

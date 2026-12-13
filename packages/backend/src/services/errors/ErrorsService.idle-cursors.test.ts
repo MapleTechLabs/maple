@@ -1,6 +1,7 @@
+import { floor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Cause, Clock, Effect, Exit, Array as Arr, String as Str, DateTime } from "effect"
+import { Number as Num, Cause, Clock, Effect, Exit, Array as Arr, String as Str, DateTime } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, WarehouseAuthError, WarehouseQueryError } from "@maple/domain/http"
 import { AlertDestinationId } from "@maple/primitives"
@@ -68,7 +69,7 @@ interface WarehouseCall {
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
-const minuteOf = (ms: number) => Math.floor(ms / MINUTE_MS) * MINUTE_MS
+const minuteOf = (ms: number) => floor(ms / MINUTE_MS) * MINUTE_MS
 /** The tick's cutoff and an idle cursor's parking point, for a tick run at `nowMs`. */
 const cutoffAt = (nowMs: number) => minuteOf(nowMs) - MINUTE_MS
 const parkedAt = (nowMs: number) => cutoffAt(nowMs) - 5 * MINUTE_MS
@@ -79,7 +80,7 @@ const timeBound = (sql: string, operator: ">=" | "<", unbounded: number) => {
 	const literal = match?.[2]
 	if (literal === undefined) return unbounded
 	const ms = parseWarehouseDateTime(literal)
-	return match?.[1] === undefined ? ms : Math.floor(ms / 60_000) * 60_000
+	return match?.[1] === undefined ? ms : floor(ms / 60_000) * 60_000
 }
 
 const LOOKUP = "errorTickFirstErrorMinute"
@@ -145,7 +146,7 @@ const makeIdleTickHarness = (
 				: [
 						{
 							minute: formatWarehouseDateTime(
-								Math.min(...Arr.map(stored, (error) => minuteOf(error.atMs))),
+								Num.ReducerMin.combineAll(Arr.map(stored, (error) => minuteOf(error.atMs))),
 							),
 						},
 					]
@@ -160,8 +161,12 @@ const makeIdleTickHarness = (
 			scanRow({
 				fingerprintHash,
 				count: Arr.reduce(group, 0, (total, error) => total + (error.count ?? 1)),
-				firstSeen: formatWarehouseDateTime(Math.min(...Arr.map(group, (error) => error.atMs))),
-				lastSeen: formatWarehouseDateTime(Math.max(...Arr.map(group, (error) => error.atMs))),
+				firstSeen: formatWarehouseDateTime(
+					Num.ReducerMin.combineAll(Arr.map(group, (error) => error.atMs)),
+				),
+				lastSeen: formatWarehouseDateTime(
+					Num.ReducerMax.combineAll(Arr.map(group, (error) => error.atMs)),
+				),
 			}),
 		)
 	}
@@ -1017,7 +1022,7 @@ describe("ErrorsService.runTick idle cursors", () => {
 					call.context === LOOKUP
 						? Effect.sync(() => {
 								inFlight += 1
-								peak = Math.max(peak, inFlight)
+								peak = Num.ReducerMax.combine(peak, inFlight)
 							}).pipe(
 								Effect.andThen(Effect.yieldNow),
 								Effect.andThen(

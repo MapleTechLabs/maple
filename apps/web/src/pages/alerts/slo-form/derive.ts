@@ -1,6 +1,6 @@
 import type { V2Slo } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { type Form, TARGET_PRESETS, type TargetPick } from "./form"
 
 const MIN_TARGET = 50
@@ -31,17 +31,20 @@ export const formIssues = (form: Form): ReadonlyArray<string> => [
 	...(Option.isNone(targetOf(form)) ? [`Set a target between ${MIN_TARGET}% and ${MAX_TARGET}%.`] : []),
 ]
 
-const MINUTES_PER_DAY = 24 * 60
+const MINUTES_PER_DAY = Num.multiply(24, 60)
 
 /** "43 minutes": the full outage the budget allows over the window, for the target's hint. */
 export const budgetDowntime = (targetPercent: number, windowDays: number): string => {
-	const minutes = (1 - targetPercent / 100) * windowDays * MINUTES_PER_DAY
-	if (minutes < 1) return countLabel(Math.round(minutes * 60), "second")
-	if (minutes < 120) return countLabel(Math.round(minutes), "minute")
-	const hours = minutes / 60
+	const minutes = Num.multiply(
+		Num.multiply(Num.subtract(1, Num.divideUnsafe(targetPercent, 100)), windowDays),
+		MINUTES_PER_DAY,
+	)
+	if (minutes < 1) return countLabel(Num.round(Num.multiply(minutes, 60), 0), "second")
+	if (minutes < 120) return countLabel(Num.round(minutes, 0), "minute")
+	const hours = Num.divideUnsafe(minutes, 60)
 	return hours < 48
 		? countLabel(Number(hours.toFixed(1)), "hour")
-		: countLabel(Number((hours / 24).toFixed(1)), "day")
+		: countLabel(Number(Num.divideUnsafe(hours, 24).toFixed(1)), "day")
 }
 
 /** The form the edited SLO fills: a target off the presets reads as custom. */

@@ -12,6 +12,7 @@
 // Only builders swept through a pipe, or composed into a fixtured builder, are
 // exempt; every other builder has a fixture, so its tenant scope is checked.
 
+import { floor } from "@maple/math"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "../ch"
 import { baselineWarehouseCapabilities } from "../capabilities"
@@ -35,7 +36,7 @@ import {
 	WorkloadDetailSummaryRequest,
 } from "@maple/domain/http/query-engine"
 import { utcSecondsParam } from "../ch/tables"
-import { Array as Arr, DateTime, Effect, Result, Schema } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Result, Schema } from "effect"
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
 import {
 	type BuilderFixture,
@@ -74,9 +75,9 @@ const USER_ANALYTICS_SERVICE_SCOPE = {
 	services: ["storefront-web"],
 	eventServices: ["storefront-web"],
 } as const
-const FIXTURE_END_DAY = Math.floor(DateTime.toEpochMillis(END_UTC) / 86_400_000)
-const USER_ANALYTICS_DAYS = { startDay: FIXTURE_END_DAY - 90, endDay: FIXTURE_END_DAY }
-const USER_ANALYTICS_HISTORY = { ...USER_ANALYTICS_DAYS, historyDay: FIXTURE_END_DAY - 366 }
+const FIXTURE_END_DAY = floor(Num.divideUnsafe(DateTime.toEpochMillis(END_UTC), 86_400_000))
+const USER_ANALYTICS_DAYS = { startDay: Num.subtract(FIXTURE_END_DAY, 90), endDay: FIXTURE_END_DAY }
+const USER_ANALYTICS_HISTORY = { ...USER_ANALYTICS_DAYS, historyDay: Num.subtract(FIXTURE_END_DAY, 366) }
 const USER_ANALYTICS_PARAMS = { orgId: ORG_ID }
 const SESSION_ID = "sess_0af7651916cd43dd"
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
@@ -420,7 +421,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 					}),
 				),
 				window,
@@ -436,7 +437,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelQuery({
 						steps: REFERRAL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 						filters: WEB_ANALYTICS_ALL_FILTERS,
 					}),
 				),
@@ -485,7 +486,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelBreakdownQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 						breakdownBy: "utmSource",
 						limit: 10,
 					}),
@@ -503,7 +504,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelBreakdownQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 						breakdownBy: "user:plan",
 						userPropertyFilters: [{ key: "role", value: "admin", mode: "equals" }],
 						groupPropertyFilters: [{ key: "tier", value: "gold", mode: "equals", negated: true }],
@@ -523,7 +524,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelBreakdownQuery({
 						steps: REFERRAL_STEPS,
 						keyBy: "user",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 						breakdownBy: "attribute:plan",
 						limit: 5,
 					}),
@@ -541,7 +542,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "group",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 					}),
 				),
 				window,
@@ -557,7 +558,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelCoverageQuery({
 						steps: REFERRAL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 					}),
 				),
 				window,
@@ -656,7 +657,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelTimingQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 					}),
 				),
 				window,
@@ -672,7 +673,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelLeaversQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "visitor",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 						filters: WEB_ANALYTICS_ALL_FILTERS,
 					}),
 				),

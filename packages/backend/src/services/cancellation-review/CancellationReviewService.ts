@@ -12,6 +12,7 @@
  * A `CancellationReviewError` is retried there with backoff; the claim row keeps
  * a retry, or a second delivery of the webhook, from posting twice.
  */
+import { ceil, floor } from "@maple/math"
 import { ownBillingCustomer } from "@maple/backend/services/billing/billing-customer"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { type ChatBlock, chatConnectorId, type ChatOutboundError, splitBlocks } from "@maple/chat-platform"
@@ -38,6 +39,7 @@ import {
 } from "@maple/domain/http"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	Context,
@@ -127,7 +129,7 @@ export interface CancellationToReview extends Omit<PlanCancellation, "orgId"> {
  * longest a review can run (evidence, then the model), so a second delivery
  * waits rather than posting beside it.
  */
-const CLAIM_LEASE_MS = 5 * 60 * 1000
+const CLAIM_LEASE_MS = Num.multiply(Num.multiply(5, 60), 1000)
 
 /**
  * How long any one source may take; a slow one is left out of the report. Every
@@ -381,7 +383,7 @@ export class CancellationReviewService extends Context.Service<
 			).pipe(
 				Effect.map(({ oauth, vcs, chat, ...counts }) => ({
 					...counts,
-					integrations: oauth + vcs + chat,
+					integrations: Num.sum(Num.sum(oauth, vcs), chat),
 				})),
 			)
 
@@ -431,12 +433,15 @@ export class CancellationReviewService extends Context.Service<
 					),
 					{ profile: "list", context: "cancellationReviewVisits" },
 				)
-			const rows = yield* pageViews([orgId], DAY_MS / 1000)
+			const rows = yield* pageViews([orgId], Num.divideUnsafe(DAY_MS, 1000))
 			if (rows.length === 0) {
 				// No visits, or the wrong org: the key is configurable, and an org with no
 				// page views from anyone is not the one the app reports to. Saying
 				// "nobody opened the app" off that would be wrong for every review.
-				const anyone = yield* pageViews(undefined, (WINDOW_DAYS * 2 * DAY_MS) / 1000)
+				const anyone = yield* pageViews(
+					undefined,
+					Num.divideUnsafe(Num.multiply(Num.multiply(WINDOW_DAYS, 2), DAY_MS), 1000),
+				)
 				if (anyone.length === 0) {
 					yield* Effect.logWarning(
 						"cancellation review found no app page views under the product-events key's org",
@@ -464,12 +469,17 @@ export class CancellationReviewService extends Context.Service<
 			const rows = yield* warehouse.compiledQuery(
 				tenant,
 				// Read a few extra, to still show `SESSIONS_SHOWN` once bots are dropped.
-				CH.compile(CH.sessionReplaysListQuery({ groupId: orgId, limit: SESSIONS_SHOWN * 2 }), {
-					orgId: ownOrgId,
-					startTime: formatWarehouseDateTime(atMs - WINDOW_DAYS * DAY_MS),
-					// Up to the visit the org cancelled in; later visits are not why it left.
-					endTime: formatWarehouseDateTime(atMs + EVIDENCE_GRACE_MS),
-				}),
+				CH.compile(
+					CH.sessionReplaysListQuery({ groupId: orgId, limit: Num.multiply(SESSIONS_SHOWN, 2) }),
+					{
+						orgId: ownOrgId,
+						startTime: formatWarehouseDateTime(
+							Num.subtract(atMs, Num.multiply(WINDOW_DAYS, DAY_MS)),
+						),
+						// Up to the visit the org cancelled in; later visits are not why it left.
+						endTime: formatWarehouseDateTime(Num.sum(atMs, EVIDENCE_GRACE_MS)),
+					},
+				),
 				{ profile: "list", context: "cancellationReviewSessions" },
 			)
 			const transcript = (row: (typeof rows)[number], options: CH.SessionTranscriptOpts) =>
@@ -510,8 +520,8 @@ export class CancellationReviewService extends Context.Service<
 		const readAuditLog = (orgId: OrgId, atMs: number) =>
 			auditLog
 				.list(orgId, {
-					sinceMs: atMs - WINDOW_DAYS * DAY_MS,
-					untilMs: atMs + EVIDENCE_GRACE_MS,
+					sinceMs: Num.subtract(atMs, Num.multiply(WINDOW_DAYS, DAY_MS)),
+					untilMs: Num.sum(atMs, EVIDENCE_GRACE_MS),
 					excludeActionSuffixes: AUDIT_ACCESS_ACTION_SUFFIXES,
 					limit: AUDIT_ENTRIES_SHOWN,
 					offset: 0,
@@ -565,7 +575,7 @@ export class CancellationReviewService extends Context.Service<
 							sharedMembers: [...(seen?.sharedMembers ?? []), email],
 						})
 					}
-					return [...byOrg.values()].sort((a, b) => b.createdAtMs - a.createdAtMs)
+					return [...byOrg.values()].sort((a, b) => Num.subtract(b.createdAtMs, a.createdAtMs))
 				}),
 				// Only the orgs the report shows. Every Maple org already has an Autumn
 				// customer from the app's own reads, and this never creates a Stripe one.
@@ -656,7 +666,10 @@ export class CancellationReviewService extends Context.Service<
 							return { id: existing.id, state: "posted" as const }
 						}
 						// Unposted and recently touched: another delivery is on it.
-						if (existing.postedAt === null && nowMs - existing.updatedAt < CLAIM_LEASE_MS) {
+						if (
+							existing.postedAt === null &&
+							Num.subtract(nowMs, existing.updatedAt) < CLAIM_LEASE_MS
+						) {
 							return { id: existing.id, state: "busy" as const }
 						}
 						// Take it over, unless another delivery took it between the read and here.
@@ -987,13 +1000,21 @@ export class CancellationReviewService extends Context.Service<
 						tenureDays:
 							job.startedAt === null
 								? null
-								: Math.max(0, Math.floor((atMs - job.startedAt) / DAY_MS)),
+								: Num.ReducerMax.combine(
+										0,
+										floor(Num.divideUnsafe(Num.subtract(atMs, job.startedAt), DAY_MS)),
+									),
 						daysUntilEnd:
 							job.phase === "ended"
 								? 0
 								: job.expiresAt === null
 									? null
-									: Math.max(0, Math.ceil((job.expiresAt - nowMs) / DAY_MS)),
+									: Num.ReducerMax.combine(
+											0,
+											ceil(
+												Num.divideUnsafe(Num.subtract(job.expiresAt, nowMs), DAY_MS),
+											),
+										),
 					},
 					org:
 						org === null
@@ -1002,7 +1023,15 @@ export class CancellationReviewService extends Context.Service<
 									ageDays:
 										org.info.createdAtMs === null
 											? null
-											: Math.max(0, Math.floor((atMs - org.info.createdAtMs) / DAY_MS)),
+											: Num.ReducerMax.combine(
+													0,
+													floor(
+														Num.divideUnsafe(
+															Num.subtract(atMs, org.info.createdAtMs),
+															DAY_MS,
+														),
+													),
+												),
 									members: org.members === null ? null : org.members.length,
 									everReceivedData:
 										org.state?.firstDataReceivedAt != null ||
@@ -1049,8 +1078,12 @@ export class CancellationReviewService extends Context.Service<
 								: `${Str.replace(/\/+$/, "")(env.MAPLE_APP_BASE_URL)}/replays?${new URLSearchParams(
 										{
 											groupId: orgId,
-											startTime: formatWarehouseDateTime(atMs - WINDOW_DAYS * DAY_MS),
-											endTime: formatWarehouseDateTime(atMs + EVIDENCE_GRACE_MS),
+											startTime: formatWarehouseDateTime(
+												Num.subtract(atMs, Num.multiply(WINDOW_DAYS, DAY_MS)),
+											),
+											endTime: formatWarehouseDateTime(
+												Num.sum(atMs, EVIDENCE_GRACE_MS),
+											),
 										},
 									)}`,
 						integrations,

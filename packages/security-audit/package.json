@@ -17,6 +17,7 @@
 		"vendor": "bun scripts/vendor-skill.ts"
 	},
 	"dependencies": {
+		"@maple/math": "workspace:*",
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {

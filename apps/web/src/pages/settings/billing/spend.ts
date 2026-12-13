@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import type {
 	AiCreditUsageResponse,
 	BillingCustomer,
@@ -20,7 +21,7 @@ import { spendLimitFor } from "./controls"
 import { sentenceCasePlanName } from "../../../kit/billing/plans"
 import { formatQuoteUnits, quoteUnits } from "../../../kit/billing/usage"
 import { isStorageFeatureId as isStorageFeature } from "@maple/domain/storage-pricing"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 /**
  * The billing page's spend model: one place that turns the Autumn snapshot plus
@@ -125,7 +126,7 @@ export const formatRateLabel = (feature: FeatureSpend): string | null => {
 	if (unit === undefined) return `$${feature.ratePerUnit.toFixed(2)}/GB`
 	const block = quoteUnits(feature.featureId, feature.billingUnits)
 	if (block > 1) {
-		const perBlock = feature.ratePerUnit * block
+		const perBlock = Num.multiply(feature.ratePerUnit, block)
 		return `$${Number(perBlock.toPrecision(6))}/${formatQuoteUnits(block)} ${unit}s`
 	}
 	return `$${feature.ratePerUnit}/${unit}`
@@ -153,12 +154,15 @@ export const usageMeter = (
 		const included =
 			feature.included === null || feature.used <= 0
 				? 100
-				: Math.min(100, (feature.included / feature.used) * 100)
-		return { included, overage: 100 - included }
+				: Num.ReducerMin.combine(
+						100,
+						Num.multiply(Num.divideUnsafe(feature.included, feature.used), 100),
+					)
+		return { included, overage: Num.subtract(100, included) }
 	}
 	const fill =
 		feature.included !== null && feature.included > 0
-			? Math.min(100, (feature.used / feature.included) * 100)
+			? Num.ReducerMin.combine(100, Num.multiply(Num.divideUnsafe(feature.used, feature.included), 100))
 			: 100
 	return { included: fill, overage: 0 }
 }
@@ -233,7 +237,7 @@ const chargeOf = (
 		key: `${kind}:${plan?.id ?? sub.planId}`,
 		kind,
 		name: plan?.name ?? sub.plan?.name ?? sub.planId,
-		dollars: fixed === null ? null : fixed * quantity,
+		dollars: fixed === null ? null : Num.multiply(fixed, quantity),
 		interval: plan?.price?.interval ?? null,
 	}
 }
@@ -247,10 +251,10 @@ const cycleWindow = (customer: BillingCustomer | undefined, nowMs: number) => {
 	) {
 		return { startMs: active.value.currentPeriodStart, endMs: active.value.currentPeriodEnd }
 	}
-	const now = new Date(nowMs)
+	const now = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))
 	return {
 		startMs: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-		endMs: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+		endMs: Date.UTC(now.getUTCFullYear(), Num.increment(now.getUTCMonth()), 1),
 	}
 }
 
@@ -300,7 +304,7 @@ export function buildSpendModel({
 		? 0
 		: !isPricedPlan(basePlan)
 			? null
-			: Arr.reduce(charges, 0, (sum, charge) => sum + (charge.dollars ?? 0))
+			: Arr.reduce(charges, 0, (sum, charge) => Num.sum(sum, charge.dollars ?? 0))
 
 	const pricing: Record<string, FeatureUsagePricing> = {}
 	const billingUnitsByFeature: Record<string, number> = {}
@@ -320,7 +324,7 @@ export function buildSpendModel({
 		pricing[featureId] = {
 			used: meteredUsage(balance, usage?.[featureId]?.sum),
 			included: balance?.granted ?? item?.included ?? null,
-			ratePerUnit: amount == null ? null : amount / billingUnits,
+			ratePerUnit: amount == null ? null : Num.divideUnsafe(amount, billingUnits),
 			unlimited: balance?.unlimited === true,
 			// A hard-capped feature bills no overage — see `billsOverage`.
 			...(overageAllowed === undefined ? undefined : { overageAllowed }),
@@ -336,7 +340,9 @@ export function buildSpendModel({
 		const entry = pricing[featureId]
 		if (entry === undefined) return []
 		const overUnits =
-			entry.unlimited || entry.included == null ? 0 : Math.max(0, entry.used - entry.included)
+			entry.unlimited || entry.included == null
+				? 0
+				: Num.ReducerMax.combine(0, Num.subtract(entry.used, entry.included))
 		return [
 			{
 				...entry,
@@ -356,9 +362,18 @@ export function buildSpendModel({
 	)
 
 	const cycle = cycleWindow(customer, nowMs)
-	const cycleDays = Math.max(1, Math.round((cycle.endMs - cycle.startMs) / DAY_MS))
-	const elapsedMs = Math.max(0, Math.min(nowMs, cycle.endMs) - cycle.startMs)
-	const dayOfCycle = Math.min(cycleDays, Math.floor(elapsedMs / DAY_MS) + 1)
+	const cycleDays = Num.ReducerMax.combine(
+		1,
+		Num.round(Num.divideUnsafe(Num.subtract(cycle.endMs, cycle.startMs), DAY_MS), 0),
+	)
+	const elapsedMs = Num.ReducerMax.combine(
+		0,
+		Num.subtract(Num.ReducerMin.combine(nowMs, cycle.endMs), cycle.startMs),
+	)
+	const dayOfCycle = Num.ReducerMin.combine(
+		cycleDays,
+		Num.increment(floor(Num.divideUnsafe(elapsedMs, DAY_MS))),
+	)
 
 	return {
 		currency: "usd",
@@ -370,7 +385,7 @@ export function buildSpendModel({
 			features: pricing,
 			cycleUsage: Rec.fromEntries(Arr.map(SPEND_FEATURES, (id) => [id, usage?.[id]?.sum ?? undefined])),
 			elapsedMs,
-			totalMs: cycle.endMs - cycle.startMs,
+			totalMs: Num.subtract(cycle.endMs, cycle.startMs),
 		}),
 		partial: spend.partial || unpricedAddOn,
 		features,
@@ -405,13 +420,13 @@ export interface CostLine {
 const joinFeatureLabels = (labels: ReadonlyArray<string>): string => {
 	// Lowercase the leading word only, and never an acronym: "AI credits" stays as is.
 	const lower = Arr.map(labels, (label) =>
-		/^[A-Z]{2}/.test(label) ? label : Str.toLowerCase(Str.slice(0, 1)(label)) + Str.slice(1)(label),
+		/^[A-Z]{2}/.test(label) ? label : `${Str.toLowerCase(Str.slice(0, 1)(label))}${Str.slice(1)(label)}`,
 	)
 	const phrase =
 		lower.length <= 1
 			? (lower[0] ?? "")
-			: `${Arr.join(lower.slice(0, -1), ", ")} and ${lower[lower.length - 1]}`
-	return Str.toUpperCase(Str.slice(0, 1)(phrase)) + Str.slice(1)(phrase)
+			: `${Arr.join(lower.slice(0, -1), ", ")} and ${lower[Num.decrement(lower.length)]}`
+	return `${Str.toUpperCase(Str.slice(0, 1)(phrase))}${Str.slice(1)(phrase)}`
 }
 
 /**
@@ -430,7 +445,8 @@ export function costBreakdown(model: SpendModel): ReadonlyArray<CostLine> {
 			key: charge.key,
 			label: `${sentenceCasePlanName(charge.name)} add-on`,
 			detail: detailOf(charge),
-			cents: baseKnown && charge.dollars !== null ? Math.round(charge.dollars * 100) : null,
+			cents:
+				baseKnown && charge.dollars !== null ? Num.round(Num.multiply(charge.dollars, 100), 0) : null,
 		}),
 	)
 	const planLine = Arr.map(
@@ -440,7 +456,10 @@ export function costBreakdown(model: SpendModel): ReadonlyArray<CostLine> {
 			label: `${sentenceCasePlanName(plan.name)} plan`,
 			detail: detailOf(plan),
 			cents: baseKnown
-				? model.baseCents - Arr.reduce(addOnLines, 0, (sum, line) => sum + (line.cents ?? 0))
+				? Num.subtract(
+						model.baseCents,
+						Arr.reduce(addOnLines, 0, (sum, line) => Num.sum(sum, line.cents ?? 0)),
+					)
 				: null,
 		}),
 	)
@@ -525,10 +544,10 @@ export function buildCumulativeSeries({
 }): ReadonlyArray<CumulativePoint> {
 	if (!daily || daily.days.length === 0) return []
 
-	const baseDollars = model.baseCents / 100
+	const baseDollars = Num.divideUnsafe(model.baseCents, 100)
 	const aiCreditsByDate = new Map(Arr.map(aiDaily?.days ?? [], (day) => [day.date, day.credits] as const))
 
-	const todayDayMs = Math.floor(model.cycle.nowMs / DAY_MS) * DAY_MS
+	const todayDayMs = Num.multiply(floor(Num.divideUnsafe(model.cycle.nowMs, DAY_MS)), DAY_MS)
 	const storedDay = (day: DailySpendResponse["days"][number]) =>
 		Date.parse(`${day.date}T00:00:00Z`) > todayDayMs ? 0 : 1
 	const volumes = {
@@ -553,7 +572,9 @@ export function buildCumulativeSeries({
 		{ used: number; included: number; rate: number; scale: number }
 	>()
 	for (const feature of model.features) {
-		const warehouseTotal = Arr.reduce(daily.days, 0, (sum, day) => sum + volumeOf(day, feature.featureId))
+		const warehouseTotal = Arr.reduce(daily.days, 0, (sum, day) =>
+			Num.sum(sum, volumeOf(day, feature.featureId)),
+		)
 		byFeature.set(feature.featureId, {
 			used: 0,
 			included: feature.unlimited
@@ -562,7 +583,8 @@ export function buildCumulativeSeries({
 			rate: feature.ratePerUnit ?? 0,
 			// Only scale when both sides have something to compare; otherwise the
 			// warehouse shape stands on its own.
-			scale: warehouseTotal > 0 && feature.used > 0 ? feature.used / warehouseTotal : 1,
+			scale:
+				warehouseTotal > 0 && feature.used > 0 ? Num.divideUnsafe(feature.used, warehouseTotal) : 1,
 		})
 	}
 
@@ -580,10 +602,10 @@ export function buildCumulativeSeries({
 		ai_credits: 0,
 	} satisfies Record<SpendFeatureId, number>
 
-	const todayMs = Math.floor(model.cycle.nowMs / DAY_MS) * DAY_MS
-	const lastDay = daily.days[daily.days.length - 1]
+	const todayMs = Num.multiply(floor(Num.divideUnsafe(model.cycle.nowMs, DAY_MS)), DAY_MS)
+	const lastDay = daily.days[Num.decrement(daily.days.length)]
 	const lastDayMs = lastDay !== undefined ? Date.parse(`${lastDay.date}T00:00:00Z`) : todayMs
-	const projectedTotal = model.projectedCents / 100
+	const projectedTotal = Num.divideUnsafe(model.projectedCents, 100)
 
 	return Arr.map(daily.days, (day) => {
 		const dayMs = Date.parse(`${day.date}T00:00:00Z`)
@@ -593,14 +615,19 @@ export function buildCumulativeSeries({
 			for (const featureId of SPEND_FEATURES) {
 				const state = byFeature.get(featureId)
 				if (!state) continue
-				const before = Math.max(0, state.used - state.included)
-				state.used += volumeOf(day, featureId) * state.scale
-				const after = Math.max(0, state.used - state.included)
-				accrued[featureId] += (after - before) * state.rate
+				const before = Num.ReducerMax.combine(0, Num.subtract(state.used, state.included))
+				state.used = Num.sum(state.used, Num.multiply(volumeOf(day, featureId), state.scale))
+				const after = Num.ReducerMax.combine(0, Num.subtract(state.used, state.included))
+				accrued[featureId] = Num.sum(
+					accrued[featureId],
+					Num.multiply(Num.subtract(after, before), state.rate),
+				)
 			}
 		}
 
-		const total = Arr.reduce(SPEND_FEATURES, baseDollars, (sum, featureId) => sum + accrued[featureId])
+		const total = Arr.reduce(SPEND_FEATURES, baseDollars, (sum, featureId) =>
+			Num.sum(sum, accrued[featureId]),
+		)
 
 		// Two anchors only. Recharts joins them into one straight dashed segment,
 		// which is the honest shape for a linear projection — a curve through

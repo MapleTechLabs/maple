@@ -1,4 +1,5 @@
-import { Array as Arr, Option, Schema } from "effect"
+import { floor } from "@maple/math"
+import { DateTime, Number as Num, Array as Arr, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { OnCallOverride, OnCallScheduleConfig } from "@maple/domain/http/oncall-schedules"
 import {
@@ -39,7 +40,10 @@ const sourceKey = (shift: OnCallShift) =>
 const span = (shift: OnCallShift | null) =>
 	shift === null
 		? null
-		: { start: new Date(shift.startMs).toISOString(), end: new Date(shift.endMs).toISOString() }
+		: {
+				start: DateTime.formatIso(DateTime.makeUnsafe(shift.startMs)),
+				end: DateTime.formatIso(DateTime.makeUnsafe(shift.endMs)),
+			}
 
 describe("weekly rotation", () => {
 	it("hands off every Monday at 09:00 local in rotation order", () => {
@@ -464,10 +468,7 @@ describe("render and onCallAt agree", () => {
 		const fromMs = at("2026-03-01T00:00:00Z")
 		const toMs = fromMs + 60 * 24 * HOUR
 		const render = renderOnCall(config, overrides, fromMs, toMs)
-		const samples = Arr.makeBy(
-			Math.floor((toMs - fromMs) / (37 * 60_000)),
-			(i) => fromMs + i * 37 * 60_000,
-		)
+		const samples = Arr.makeBy(floor((toMs - fromMs) / (37 * 60_000)), (i) => fromMs + i * 37 * 60_000)
 
 		const mismatches = Arr.filter(samples, (t) => {
 			const expected = Arr.findFirst(render.effective, (s) => s.startMs <= t && t < s.endMs).pipe(
@@ -478,8 +479,8 @@ describe("render and onCallAt agree", () => {
 			const sameOwner = expected.userId === actual.userId && sourceKey(expected) === sourceKey(actual)
 			// Bounds agree whenever neither window clips the shift.
 			const unclipped =
-				expected.startMs > Math.max(fromMs, t - ONCALL_LOOKAROUND_MS) &&
-				expected.endMs < Math.min(toMs, t + ONCALL_LOOKAROUND_MS)
+				expected.startMs > Num.ReducerMax.combine(fromMs, t - ONCALL_LOOKAROUND_MS) &&
+				expected.endMs < Num.ReducerMin.combine(toMs, t + ONCALL_LOOKAROUND_MS)
 			const sameBounds =
 				!unclipped || (expected.startMs === actual.startMs && expected.endMs === actual.endMs)
 			return !(sameOwner && sameBounds && actual.startMs <= t && t < actual.endMs)

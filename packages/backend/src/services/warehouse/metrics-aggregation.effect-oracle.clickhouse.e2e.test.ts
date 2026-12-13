@@ -1,3 +1,4 @@
+import { floor as mathFloor, imul } from "@maple/math"
 import * as Policy from "@maple/domain/policy"
 // Oracle laws for the metrics builder's two aggregation stages: a seeded world of gauges and
 // counters goes into the real migrated tables once, queries run through the real query engine,
@@ -9,6 +10,8 @@ import * as Policy from "@maple/domain/policy"
 
 import { assert, describe, layer } from "@effect/vitest"
 import {
+	DateTime,
+	Number as Num,
 	Arbitrary,
 	Array as Arr,
 	Context,
@@ -39,7 +42,7 @@ import {
 import { defined } from "../../testing/defined"
 import type { TenantContext } from "@maple/domain/http"
 
-const WORLD_SEED = Number(process.env.METRICS_FUZZ_SEED || Date.now() % 2 ** 31)
+const WORLD_SEED = Number(process.env.METRICS_FUZZ_SEED || DateTime.nowUnsafe().epochMilliseconds % 2 ** 31)
 
 const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_metrics_fuzz"),
@@ -54,11 +57,13 @@ const MINUTE_MS = 60_000
 // deliberately not minute-aligned, so edge buckets are partial.
 // Aligned to 1800 s, the least common multiple of the fuzzed bucket widths, so a
 // replayed seed sees the same bucket phase.
-const WINDOW_START_MS = Math.floor((Date.now() - 6 * 60 * MINUTE_MS) / 1_800_000) * 1_800_000 + 17_000
+const WINDOW_START_MS =
+	mathFloor((DateTime.nowUnsafe().epochMilliseconds - 6 * 60 * MINUTE_MS) / 1_800_000) * 1_800_000 + 17_000
 const WINDOW_MS = 90 * MINUTE_MS
 
-const chDateTime = (ms: number): string => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
-const iso = (ms: number): string => new Date(ms).toISOString()
+const chDateTime = (ms: number): string =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
+const iso = (ms: number): string => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const quote = (value: string): string => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
 
 interface Point {
@@ -80,34 +85,34 @@ const prng = (seed: number) => {
 	return () => {
 		a = (a + 0x6d2b79f5) >>> 0
 		let t = a
-		t = Math.imul(t ^ (t >>> 15), t | 1)
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+		t = imul(t ^ (t >>> 15), t | 1)
+		t ^= t + imul(t ^ (t >>> 7), t | 61)
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 	}
 }
 
 const buildWorld = (seed: number, kind: "gauge" | "counter"): World => {
 	const rand = prng(seed + (kind === "gauge" ? 1 : 2))
-	const pick = <A>(items: ReadonlyArray<A>): A => defined(items[Math.floor(rand() * items.length)])
+	const pick = <A>(items: ReadonlyArray<A>): A => defined(items[mathFloor(rand() * items.length)])
 	const generated = Arr.makeBy(24, (): Series => {
 		const intervalMs = pick([5_000, 10_000, 15_000, 30_000, 60_000])
 		// Series start before the window (counters need a previous sample) and some stop early.
-		const firstMs = WINDOW_START_MS - pick([0, 60_000, 300_000]) + Math.floor(rand() * 5) * 1000
+		const firstMs = WINDOW_START_MS - pick([0, 60_000, 300_000]) + mathFloor(rand() * 5) * 1000
 		const lastMs = WINDOW_START_MS + WINDOW_MS * (rand() < 0.2 ? rand() : 1.05)
 		const points: Point[] = []
 		let startMs = firstMs - 3_600_000
-		let total = Math.floor(rand() * 1000)
+		let total = mathFloor(rand() * 1000)
 		for (let ms = firstMs; ms < lastMs; ms += intervalMs) {
 			if (kind === "gauge") {
-				points.push({ ms, startMs, value: Math.round((rand() * 200 - 50) * 100) / 100 })
+				points.push({ ms, startMs, value: Num.round((rand() * 200 - 50) * 100, 0) / 100 })
 				continue
 			}
 			const reset = rand() < 0.01
 			if (reset) {
-				total = Math.floor(rand() * 5)
+				total = mathFloor(rand() * 5)
 				// Half the resets restamp StartTimeUnix the way a restarted SDK does.
 				if (rand() < 0.5) startMs = ms - 1000
-			} else total += Math.floor(rand() * 20)
+			} else total += mathFloor(rand() * 20)
 			points.push({ ms, startMs, value: total })
 		}
 		return {
@@ -178,9 +183,9 @@ const combine = (values: ReadonlyArray<number>, space: MetricsSpaceAggregation):
 		case "avg":
 			return total(values) / values.length
 		case "min":
-			return Math.min(...values)
+			return Num.ReducerMin.combineAll(values)
 		case "max":
-			return Math.max(...values)
+			return Num.ReducerMax.combineAll(values)
 		case "count":
 			return values.length
 	}
@@ -194,9 +199,9 @@ const reduceInTime = (points: ReadonlyArray<Point>, metric: MetricsMetric): numb
 		case "sum":
 			return total(values)
 		case "min":
-			return Math.min(...values)
+			return Num.ReducerMin.combineAll(values)
 		case "max":
-			return Math.max(...values)
+			return Num.ReducerMax.combineAll(values)
 		case "count":
 			return values.length
 		default:
@@ -244,7 +249,7 @@ const referenceSeries = (world: World, q: MetricsQuery): ExpectedSeries => {
 		const byBucket = new Map<number, Point[]>()
 		for (const p of points) {
 			if (p.ms < startMs || p.ms > endMs) continue
-			const bucket = Math.floor(p.ms / bucketMs) * bucketMs
+			const bucket = mathFloor(p.ms / bucketMs) * bucketMs
 			byBucket.set(bucket, [...(byBucket.get(bucket) ?? []), p])
 		}
 		const group = groupOf(series, q)
@@ -261,7 +266,9 @@ const referenceSeries = (world: World, q: MetricsQuery): ExpectedSeries => {
 	const out = new Map<number, Map<string, number>>()
 	for (const [bucket, groups] of cells) {
 		const covered =
-			(Math.min(bucket + bucketMs, Math.floor(endMs / 1000) * 1000) - Math.max(bucket, startMs)) / 1000
+			(Num.ReducerMin.combine(bucket + bucketMs, mathFloor(endMs / 1000) * 1000) -
+				Num.ReducerMax.combine(bucket, startMs)) /
+			1000
 		const row = new Map<string, number>()
 		for (const [group, values] of groups) {
 			const combined = combine(values, space)
@@ -277,7 +284,8 @@ const referenceSeries = (world: World, q: MetricsQuery): ExpectedSeries => {
 	if (q.seriesLimit !== null && grouped) {
 		const peaks = new Map<string, number>()
 		for (const row of out.values())
-			for (const [group, value] of row) peaks.set(group, Math.max(peaks.get(group) ?? -Infinity, value))
+			for (const [group, value] of row)
+				peaks.set(group, Num.ReducerMax.combine(peaks.get(group) ?? -Infinity, value))
 		const kept = new Set(
 			Arr.map(
 				[...peaks]
@@ -681,7 +689,7 @@ interface ObservedBreakdown {
 /** The returned rows are the top ones: no group left out holds more than the lowest returned. */
 const leftOutAbove = (rows: ObservedBreakdown["rows"], groups: Readonly<Record<string, number>>) => {
 	const returned = new Set(Arr.map(rows, (row) => row.name))
-	const floor = Math.min(...Arr.map(rows, (row) => row.value))
+	const floor = Num.ReducerMin.combineAll(Arr.map(rows, (row) => row.value))
 	return Arr.findFirst(
 		Rec.toEntries(groups),
 		([name, value]) => !returned.has(name) && value > floor && !NEAR(value, floor),
@@ -750,7 +758,7 @@ const breakdown = Oracle.law({
 			Oracle.differs(
 				"row count",
 				observed.rows.length,
-				Math.min(expected.limit, Rec.size(expected.groups)),
+				Num.ReducerMin.combine(expected.limit, Rec.size(expected.groups)),
 			),
 			Oracle.differs(
 				"rows",

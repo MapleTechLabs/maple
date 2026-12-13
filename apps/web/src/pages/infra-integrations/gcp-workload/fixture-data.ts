@@ -1,6 +1,6 @@
 /** The Google Cloud workload page's fixture reads and states, shared by its baselines (and, once ported, parity, stories and lab). */
 import { GcpResourcesResponse } from "@maple/domain/http"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type {
 	BucketPoint,
 	FleetRead,
@@ -22,7 +22,9 @@ export { type Answer, FAILURE }
 export type WorkloadSearch = typeof InfraGcpResourceSearch.Type
 
 /** The fixture's six hours end now. */
-export const NOW = new Date(`${Str.replace(" ", "T")(RANGE.endTime)}Z`).getTime()
+export const NOW =
+	Option.getOrUndefined(DateTime.make(`${Str.replace(" ", "T")(RANGE.endTime)}Z`))?.epochMilliseconds ??
+	Number.NaN
 
 const RUN = WORKLOADS.run
 const SQL = WORKLOADS.sql
@@ -38,17 +40,17 @@ const inventory = (resource: Resources["resources"][number]): Resources =>
 
 /** Query Insights' rows, as the API sends them, for the lab's statements. */
 const STATEMENT_ROWS: ReadonlyArray<Statement> = Arr.map(SQL_SIDE.statements, (row) => {
-	const executionSeconds = row.totalExecutionMillis / 1000
+	const executionSeconds = Num.divideUnsafe(row.totalExecutionMillis, 1000)
 	return {
 		queryHash: row.queryHash,
 		statement: row.querystring,
 		calls: row.calls,
 		executionSeconds,
-		lockSeconds: executionSeconds * row.lockShare,
-		ioSeconds: executionSeconds * row.ioShare,
+		lockSeconds: Num.multiply(executionSeconds, row.lockShare),
+		ioSeconds: Num.multiply(executionSeconds, row.ioShare),
 		rowCount: row.rows,
-		p50Seconds: (row.p50LatencyMillis ?? 0) / 1000,
-		p95Seconds: (row.p95LatencyMillis ?? 0) / 1000,
+		p50Seconds: Num.divideUnsafe(row.p50LatencyMillis ?? 0, 1000),
+		p95Seconds: Num.divideUnsafe(row.p95LatencyMillis ?? 0, 1000),
 	}
 })
 
@@ -73,7 +75,11 @@ export const PEEK_SPANS: ReadonlyArray<StatementSpan> =
 
 /** checkout-api's entry spans: about 3,200 errors over the six hours. */
 const OVERVIEW: ReadonlyArray<OverviewRow> = [
-	{ serviceName: "checkout-api", errorRate: 0.04, throughput: 3_200 / (6 * 3600) / 0.04 },
+	{
+		serviceName: "checkout-api",
+		errorRate: 0.04,
+		throughput: Num.divideUnsafe(Num.divideUnsafe(3_200, Num.multiply(6, 3600)), 0.04),
+	},
 ]
 
 export type WorkloadAnswers = Readonly<{

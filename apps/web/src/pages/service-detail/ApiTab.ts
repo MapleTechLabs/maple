@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { abs } from "@maple/math"
 import { ENDPOINTS_LIMIT, isTruncated } from "./service-endpoints"
 import {
 	formatBytes,
@@ -12,7 +13,7 @@ import {
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { TONE_FILL, TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { docsUrl } from "../../kit/docs"
 import { StatRail, StatRailLoading } from "../../kit/StatRail"
@@ -133,25 +134,28 @@ const kpiTile = (h: H, tile: Tile, theme: ThemeColors | null) =>
 const leadingCode = (summaries: ReadonlyArray<StatusCodeSummary> | null, isServer: boolean): string => {
 	if (summaries === null) return ""
 	const codes = Arr.filter(summaries, (summary) => isServerError(summary.code) === isServer)
-	const total = Arr.reduce(codes, 0, (sum, summary) => sum + summary.count)
+	const total = Arr.reduce(codes, 0, (sum, summary) => Num.sum(sum, summary.count))
 	const [top] = codes
 	if (top === undefined || total === 0) return "none"
-	const share = top.count / total
-	if (codes.length === 1) return `${formatNumber(Math.round(total))} · all ${top.code}`
-	return `mostly ${top.code} (${Math.round(share * 100)}%)`
+	const share = Num.divideUnsafe(top.count, total)
+	if (codes.length === 1) return `${formatNumber(Num.round(total, 0))} · all ${top.code}`
+	return `mostly ${top.code} (${Num.round(Num.multiply(share, 100), 0)}%)`
 }
 
 /** "3.0 MB/s" as value and unit, so the unit sits small beside the figure like "req/s". */
 const splitUnit = (text: string): Readonly<{ value: string; unit?: string }> => {
 	return Option.match(Str.indexOf(" ")(text), {
 		onNone: () => ({ value: text }),
-		onSome: (space) => ({ value: Str.slice(0, space)(text), unit: Str.slice(space + 1)(text) }),
+		onSome: (space) => ({
+			value: Str.slice(0, space)(text),
+			unit: Str.slice(Num.increment(space))(text),
+		}),
 	})
 }
 
 /** "+12%" / "−8%"; under half a percent either way reads as unchanged. */
 const formatChange = (change: number) =>
-	Math.abs(change) < 0.005 ? "±0%" : `${change > 0 ? "+" : "−"}${formatErrorRate(Math.abs(change))}`
+	abs(change) < 0.005 ? "±0%" : `${change > 0 ? "+" : "−"}${formatErrorRate(abs(change))}`
 
 const kpiStrip = (
 	h: H,
@@ -170,7 +174,7 @@ const kpiStrip = (
 			label: "Requests",
 			value: formatRate(kpis.requestsPerSecond),
 			unit: "req/s",
-			aside: `${formatNumber(Math.round(kpis.totalRequests))} total`,
+			aside: `${formatNumber(Num.round(kpis.totalRequests, 0))} total`,
 			values: sparks.requests,
 			token: SPARK_TOKENS.requests,
 		},
@@ -199,7 +203,7 @@ const kpiStrip = (
 			value: formatLatency(kpis.p95DurationMs),
 			aside: kpis.p95Change === null ? "no prior data" : `${formatChange(kpis.p95Change)} vs prev`,
 			asideClassName:
-				kpis.p95Change === null || Math.abs(kpis.p95Change) < 0.05
+				kpis.p95Change === null || abs(kpis.p95Change) < 0.05
 					? undefined
 					: kpis.p95Change < 0
 						? TONE_TEXT.info
@@ -340,18 +344,19 @@ const codeRow = (h: H, summary: StatusCodeSummary) => {
 					.class(cn("rounded-sm bg-muted px-1 font-medium", TONE_TEXT[isServer ? "crit" : "warn"]))
 					.children(summary.code),
 				Typography(h, { tone: "foreground", truncate: true }).children(reasonPhrase(summary.code)),
-				h.span.class("ml-auto text-foreground").children(formatNumber(Math.round(summary.count))),
+				h.span.class("ml-auto text-foreground").children(formatNumber(Num.round(summary.count, 0))),
 				h.span
 					.class("w-11 text-right text-muted-foreground")
 					.children(formatErrorRate(summary.share)),
 			),
-			h.div
-				.class("h-1 w-full rounded-full bg-muted")
-				.children(
-					h.div
-						.class(cn("h-1 rounded-full", TONE_FILL[isServer ? "crit" : "warn"]))
-						.attr("style", styleText({ width: `${Math.max(summary.share * 100, 1)}%` })),
+			h.div.class("h-1 w-full rounded-full bg-muted").children(
+				h.div.class(cn("h-1 rounded-full", TONE_FILL[isServer ? "crit" : "warn"])).attr(
+					"style",
+					styleText({
+						width: `${Num.ReducerMax.combine(Num.multiply(summary.share, 100), 1)}%`,
+					}),
 				),
+			),
 			h.span
 				.class("block w-full truncate text-3xs text-muted-foreground")
 				.children(
@@ -364,7 +369,8 @@ const codeRow = (h: H, summary: StatusCodeSummary) => {
 }
 
 const breakdownPanel = (h: H, summaries: ReadonlyArray<StatusCodeSummary> | null) => {
-	const total = summaries === null ? 0 : Arr.reduce(summaries, 0, (sum, summary) => sum + summary.count)
+	const total =
+		summaries === null ? 0 : Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.count))
 	return Panel(h, { className: "w-full shrink-0 lg:w-[400px]" }).children(
 		PanelHeader(h, {
 			title: "Non-2xx responses",
@@ -376,7 +382,7 @@ const breakdownPanel = (h: H, summaries: ReadonlyArray<StatusCodeSummary> | null
 								"title",
 								"Counted over complete hours, so the total can reach past the window's edges",
 							)
-							.children(`${formatNumber(Math.round(total))} in complete hours`),
+							.children(`${formatNumber(Num.round(total, 0))} in complete hours`),
 		}),
 		PanelBody(h, "p-4").children(
 			summaries === null
@@ -442,7 +448,9 @@ const sparksBySpanName = perBuckets(
 		return new Map(
 			Arr.map([...bySpanName], ([spanName, rows]) => [
 				spanName,
-				onAxis(axis, rows, (bucket) => bucket.estimatedSpanCount / Math.max(1, bucketSeconds)),
+				onAxis(axis, rows, (bucket) =>
+					Num.divideUnsafe(bucket.estimatedSpanCount, Num.ReducerMax.combine(1, bucketSeconds)),
+				),
 			]),
 		)
 	},

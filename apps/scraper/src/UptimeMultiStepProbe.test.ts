@@ -1,3 +1,4 @@
+import { ceil } from "@maple/math"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -245,7 +246,7 @@ describe("UptimeMultiStepProbe", () => {
 		Effect.gen(function* () {
 			const recorded: Array<RecordedRequest> = []
 			// Each value fits a variable; used more than once, the result does not fit.
-			const value = repeat("s3cr3t", Math.ceil(UPTIME_MAX_URL_LENGTH / 6))
+			const value = repeat("s3cr3t", ceil(UPTIME_MAX_URL_LENGTH / 6))
 			const url = yield* run(
 				discoverThen(step("Use", "https://api.example.com/use?v={{value}}")),
 				recorded,
@@ -255,7 +256,7 @@ describe("UptimeMultiStepProbe", () => {
 				url.error,
 				"Step 2 (Use): The URL is too long once its variables are filled in",
 			)
-			const repeats = Math.ceil(UPTIME_MAX_HEADER_VALUE_LENGTH / value.length) + 1
+			const repeats = ceil(UPTIME_MAX_HEADER_VALUE_LENGTH / value.length) + 1
 			const header = yield* run(
 				discoverThen(
 					step("Use", "https://api.example.com/use", {

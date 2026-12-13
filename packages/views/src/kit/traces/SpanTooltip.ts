@@ -1,5 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as Num from "effect/Number"
+import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
+import { abs } from "@maple/math"
 import type { Html } from "effect/ui/html"
 import { calculateSelfTime, getServiceColor } from "@maple/ui/lib/colors"
 import { formatDuration, formatPercent } from "@maple/ui/lib/format"
@@ -29,7 +33,7 @@ const statusClass = (statusCode: string): string =>
 
 const StartOffset = <M>(h: Html.H<M>, offsetMs: number) =>
 	offsetMs < 0
-		? Typography(h, { tone: "warning" }).children(`−${formatDuration(Math.abs(offsetMs))} (clock skew)`)
+		? Typography(h, { tone: "warning" }).children(`−${formatDuration(abs(offsetMs))} (clock skew)`)
 		: h.span.children(`+${formatDuration(offsetMs)}`)
 
 const DurationBlock = <M>(h: Html.H<M>, span: SpanNode, percent: number) =>
@@ -38,14 +42,16 @@ const DurationBlock = <M>(h: Html.H<M>, span: SpanNode, percent: number) =>
 		.children(
 			HStack(h, { align: "center", justify: "between", className: "text-3xs" }).children(
 				Term(h, "Duration"),
-				h.span.children(`${formatDuration(span.durationMs)} (${formatPercent(percent / 100)})`),
+				h.span.children(
+					`${formatDuration(span.durationMs)} (${formatPercent(Num.divideUnsafe(percent, 100))})`,
+				),
 			),
 			h.div
 				.class("h-1.5 w-full bg-muted overflow-hidden")
 				.children(
 					h.div
 						.class("h-full bg-primary/70")
-						.attr("style", styleText({ width: `${Math.max(percent, 1)}%` })),
+						.attr("style", styleText({ width: `${Num.ReducerMax.combine(percent, 1)}%` })),
 				),
 		)
 
@@ -80,14 +86,20 @@ const HttpBlock = <M>(h: Html.H<M>, span: SpanNode) => {
 export const SpanTooltipContent = <M>(h: Html.H<M>, span: SpanNode, options: SpanTooltipOptions = {}) => {
 	const serviceColor = getServiceColor(span.serviceName)
 	const selfTime = calculateSelfTime(span, span.children)
-	const selfPercent = span.durationMs > 0 ? (selfTime / span.durationMs) * 100 : 0
+	const selfPercent =
+		span.durationMs > 0 ? Num.multiply(Num.divideUnsafe(selfTime, span.durationMs), 100) : 0
 	const { totalDurationMs, traceStartTime } = options
 	const durationPercent =
 		totalDurationMs === undefined || totalDurationMs === 0
 			? null
-			: (span.durationMs / totalDurationMs) * 100
+			: Num.multiply(Num.divideUnsafe(span.durationMs, totalDurationMs), 100)
 	const startOffset =
-		traceStartTime === undefined ? null : spanStartMs(span) - new Date(traceStartTime).getTime()
+		traceStartTime === undefined
+			? null
+			: Num.subtract(
+					spanStartMs(span),
+					Option.getOrUndefined(DateTime.make(traceStartTime))?.epochMilliseconds ?? Number.NaN,
+				)
 	return h.div
 		.class("space-y-2 font-mono text-xs")
 		.children(
@@ -102,7 +114,9 @@ export const SpanTooltipContent = <M>(h: Html.H<M>, span: SpanNode, options: Spa
 			span.children.length > 0 &&
 				HStack(h, { align: "center", justify: "between", className: "text-3xs" }).children(
 					Term(h, "Self time"),
-					h.span.children(`${formatDuration(selfTime)} (${formatPercent(selfPercent / 100)})`),
+					h.span.children(
+						`${formatDuration(selfTime)} (${formatPercent(Num.divideUnsafe(selfPercent, 100))})`,
+					),
 				),
 			h.div
 				.class(GRID)

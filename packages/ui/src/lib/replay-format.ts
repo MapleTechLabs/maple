@@ -1,8 +1,9 @@
 // Shared presentation helpers for the session-replay surfaces (list, detail, player, timeline),
 // used by both the web app and the local-mode UI so the two can't drift.
 
+import { floor } from "@maple/math"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 /** The two columns that together say what a session is doing. */
 export interface SessionLiveness {
@@ -43,7 +44,7 @@ export function isSessionLive(session: SessionLiveness, nowMs: number): boolean 
 	// went away, and the window separates those without a special case.
 	const last = epochMs(session.lastActivityAt) ?? epochMs(session.startTime)
 	if (last === null) return false
-	return nowMs - last <= SESSION_LIVE_WINDOW_SECONDS * 1000
+	return Num.subtract(nowMs, last) <= Num.multiply(SESSION_LIVE_WINDOW_SECONDS, 1000)
 }
 
 /**
@@ -60,7 +61,7 @@ export function sessionDurationMs(session: SessionLiveness): number | null {
 	const start = epochMs(session.startTime)
 	const last = epochMs(session.lastActivityAt)
 	if (start === null || last === null) return null
-	return Math.max(0, last - start)
+	return Num.ReducerMax.combine(0, Num.subtract(last, start))
 }
 
 export { formatSessionDuration } from "@maple/domain/format"
@@ -71,10 +72,10 @@ export { formatSessionDuration } from "@maple/domain/format"
  */
 export function formatClock(ms: number): string {
 	if (!Number.isFinite(ms) || ms < 0) ms = 0
-	const totalSeconds = Math.floor(ms / 1000)
-	const hours = Math.floor(totalSeconds / 3600)
-	const minutes = Math.floor(totalSeconds / 60) % 60
-	const seconds = Str.padStart(2, "0")((totalSeconds % 60).toString())
+	const totalSeconds = floor(Num.divideUnsafe(ms, 1000))
+	const hours = floor(Num.divideUnsafe(totalSeconds, 3600))
+	const minutes = Num.remainder(floor(Num.divideUnsafe(totalSeconds, 60)), 60)
+	const seconds = Str.padStart(2, "0")(Num.remainder(totalSeconds, 60).toString())
 	if (hours === 0) return `${minutes}:${seconds}`
 	return `${hours}:${Str.padStart(2, "0")(minutes.toString())}:${seconds}`
 }

@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import { type PanelType, WIDGET_TYPES, type WidgetVisualization } from "@maple/domain/http"
 import {
 	apdexTimeSeriesData,
@@ -11,7 +12,7 @@ import {
 	pieSampleData,
 	throughputTimeSeriesData,
 } from "@maple/views/charts/series/sample-data"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 export type ChartCategory =
 	| "bar"
@@ -134,7 +135,7 @@ export const fromPanelType = (
 
 /** One point per pixel, or per 6 px bar. */
 export const maxDataPointsForWidth = (widthPx: number, panelType: PanelType): number =>
-	Math.max(1, Math.floor(panelType === "bar" ? widthPx / 6 : widthPx))
+	Num.ReducerMax.combine(1, floor(panelType === "bar" ? Num.divideUnsafe(widthPx, 6) : widthPx))
 
 /** The width assumed before a tile is measured. */
 export const DEFAULT_WIDGET_WIDTH_PX = 800

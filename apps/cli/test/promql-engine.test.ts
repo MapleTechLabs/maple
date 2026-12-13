@@ -4,11 +4,12 @@
 // evaluator, and the answer must equal the in-memory reference, which matches Prometheus 3.5
 // (lib/promql/scripts/compliance).
 
+import { SQRT1_2, SQRT2, abs, floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Record as Rec, Result, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Effect, Record as Rec, Result, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -52,7 +53,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 const ORG = "org_promql_engine"
 const HOUR_MS = 3_600_000
 /** The dataset moved to end on the hour two hours ago, inside every table's TTL. */
-const SHIFT_MS = Math.floor(Date.now() / HOUR_MS) * HOUR_MS - 2 * HOUR_MS - DATA_END_MS
+const SHIFT_MS = floor(DateTime.nowUnsafe().epochMilliseconds / HOUR_MS) * HOUR_MS - 2 * HOUR_MS - DATA_END_MS
 const START = DATA_START_MS + SHIFT_MS
 const END = DATA_END_MS + SHIFT_MS
 
@@ -64,7 +65,8 @@ const dataset: ReadonlyArray<RawSeries> = Arr.map(buildDataset(), (s) => ({
 	samples: Arr.map(s.samples, ([t, v]): readonly [number, number] => [t + SHIFT_MS, v]),
 }))
 
-const chTime = (ms: number): string => Str.replace("T", " ")(Str.slice(0, 23)(new Date(ms).toISOString()))
+const chTime = (ms: number): string =>
+	Str.replace("T", " ")(Str.slice(0, 23)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const quote = (value: string): string =>
 	`'${Str.replaceAll("'", "\\'")(Str.replaceAll("\\", "\\\\")(value))}'`
@@ -184,7 +186,7 @@ const flatten = (result: QueryResult): ReadonlyArray<readonly [string, number, n
 const sameValue = (v: number, w: number): boolean => {
 	if (Number.isNaN(v) || Number.isNaN(w)) return Number.isNaN(v) && Number.isNaN(w)
 	if (!Number.isFinite(v) || !Number.isFinite(w)) return v === w
-	return Math.abs(v - w) <= 1e-9 * Math.max(1, Math.abs(v), Math.abs(w))
+	return abs(v - w) <= 1e-9 * Num.ReducerMax.combineAll([1, abs(v), abs(w)])
 }
 
 /** The first point where the SQL path disagrees with the reference, or undefined. */
@@ -271,7 +273,7 @@ const EXPONENTIAL = [
 		offset: -1,
 		counts: [1, 1],
 		zero: 2,
-		bounds: [Math.SQRT1_2, 1, Math.SQRT2],
+		bounds: [SQRT1_2, 1, SQRT2],
 	},
 ]
 
@@ -445,8 +447,8 @@ const shiftReference = memorySource(
 	Arr.map(
 		[
 			["1.0", () => 0],
-			["2.0", (i: number) => Math.floor(i / 2) + 1],
-			["4.0", (i: number) => Math.floor(i / 2) + 1],
+			["2.0", (i: number) => floor(i / 2) + 1],
+			["4.0", (i: number) => floor(i / 2) + 1],
 			["8.0", (i: number) => i + 1],
 			["+Inf", (i: number) => i + 1],
 		] as const,
@@ -572,7 +574,9 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 							continue
 						}
 						if (Result.isFailure(got)) throw new Error(`${label}: ${got.failure}`)
-						expect(`${label}: ${mismatch(got.success, want.success) ?? "ok"}`).toBe(`${label}: ok`)
+						expect(`${label}: ${mismatch(got.success, want.success) ?? "ok"}`).toBe(
+							`${label}: ok`,
+						)
 					}
 				}
 			})
@@ -580,7 +584,7 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 
 		test("pushes most of the corpus down", () => {
 			// Each corpus query runs five cases; dozens of them have a pushable subtree.
-			expect(pushedCount).toBeGreaterThan(Math.floor(100 / shardTotal))
+			expect(pushedCount).toBeGreaterThan(floor(100 / shardTotal))
 		})
 	}
 
@@ -615,7 +619,10 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 		test("a quoted dotted attribute name is its underscore label on every path", () => {
 			const routeA = '{"http.route"="/a"}'
 			expectOtel(`api_requests_total${routeA}`, 'api_requests_total{http_route="/a"}')
-			expectOtel(`rate(api_requests_total${routeA}[5m])`, 'rate(api_requests_total{http_route="/a"}[5m])')
+			expectOtel(
+				`rate(api_requests_total${routeA}[5m])`,
+				'rate(api_requests_total{http_route="/a"}[5m])',
+			)
 			expectOtel(
 				`rate(api_requests_total${routeA}[5m]) * 1`,
 				'rate(api_requests_total{http_route="/a"}[5m])',

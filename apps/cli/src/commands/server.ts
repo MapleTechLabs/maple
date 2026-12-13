@@ -1,4 +1,4 @@
-import { Clock, DateTime, Duration, Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, DateTime, Duration, Effect, Option, Array as Arr, String as Str } from "effect"
 import { FileSystem } from "effect/FileSystem"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -216,7 +216,7 @@ const startBanner = (
 	// on them would make the glyph blink out for reasons the user can't see.
 	const lines =
 		(process.stderr.columns ?? 80) >= 72
-			? Array.from({ length: Math.max(MARK_LINES.length, content.length) }, (_, i) =>
+			? Array.from({ length: Num.ReducerMax.combine(MARK_LINES.length, content.length) }, (_, i) =>
 					Str.trimEnd(
 						`  ${amber(MARK_LINES[i] ?? Str.repeat(MARK_WIDTH)(" "))}   ${content[i] ?? ""}`,
 					),
@@ -428,7 +428,7 @@ const openUrlInBrowser = (url: string): void => {
 const logFilePath = (dataDir: string): string => dataDirSidecarPath(dataDir, "maple.log")
 
 /** `maple.log` is rotated to `maple.log.1` at a background start once it passes this. */
-const LOG_ROTATE_BYTES = 10 * 1024 * 1024
+const LOG_ROTATE_BYTES = Num.multiply(Num.multiply(10, 1024), 1024)
 
 /**
  * What to tell someone whose local store was left dirty, given whether a
@@ -831,7 +831,8 @@ const startDetached = (options: DetachedStart) =>
 				noticed: boolean,
 			): Effect.Effect<ChildReadiness, never, HttpClient.HttpClient> =>
 				Effect.gen(function* () {
-					if ((yield* Clock.currentTimeMillis) - startedAt >= BACKGROUND_READY_TIMEOUT_MS) {
+					const currentTimeMs = yield* Clock.currentTimeMillis
+					if (Num.subtract(currentTimeMs, startedAt) >= BACKGROUND_READY_TIMEOUT_MS) {
 						return { kind: "timeout" } satisfies ChildReadiness
 					}
 					yield* Effect.sleep(`${BACKGROUND_READY_POLL_MS} millis`)
@@ -855,18 +856,16 @@ const startDetached = (options: DetachedStart) =>
 						yield* Effect.annotateCurrentSpan({ "maple.server.probe_attempt": attempt })
 						return { kind: "ready" } satisfies ChildReadiness
 					}
-					if (
-						!noticed &&
-						(yield* Clock.currentTimeMillis) - startedAt > BACKGROUND_SLOW_NOTICE_MS
-					) {
+					const checkedAtMs = yield* Clock.currentTimeMillis
+					if (!noticed && Num.subtract(checkedAtMs, startedAt) > BACKGROUND_SLOW_NOTICE_MS) {
 						yield* Effect.sync(() =>
 							process.stderr.write(
 								dim("◌ still opening the store (large stores take longer)…\n"),
 							),
 						)
-						return yield* probe(attempt + 1, true)
+						return yield* probe(Num.increment(attempt), true)
 					}
-					return yield* probe(attempt + 1, noticed)
+					return yield* probe(Num.increment(attempt), noticed)
 				})
 			return yield* probe(1, false)
 		}).pipe(Effect.withSpan("server.wait_ready", { attributes: { "server.address": probeAddr } }))
@@ -894,7 +893,7 @@ const startDetached = (options: DetachedStart) =>
 				logPath,
 				timeoutMs: BACKGROUND_READY_TIMEOUT_MS,
 				message:
-					`background server did not become ready within ${BACKGROUND_READY_TIMEOUT_MS / 1000}s ` +
+					`background server did not become ready within ${Num.divideUnsafe(BACKGROUND_READY_TIMEOUT_MS, 1000)}s ` +
 					(Option.isSome(stopped)
 						? "and was stopped"
 						: `and is still shutting down (PID ${child.pid}); stop it with \`${mapleCommand("stop", options.scope)}\``) +
@@ -912,11 +911,10 @@ const startDetached = (options: DetachedStart) =>
 				: hostedDashboardUrl(options.hostedUiUrl, options.port)
 		yield* Effect.sync(() => {
 			process.stderr.write(
-				`${green("✓")} maple started in background ${dim(`(PID ${child.pid})`)}\n` +
-					`  ${dim("listening")} ${cyan(underline(bindAddr))}\n` +
-					(connectAddr === bindAddr ? "" : `  ${dim("connect")}   ${cyan(connectAddr)}\n`) +
-					(dashboardUrl === undefined ? "" : `  ${dim("dashboard")} ${cyan(dashboardUrl)}\n`) +
-					(options.authLine === undefined ? "" : `  ${dim("auth")}      ${options.authLine}\n`) +
+				`${
+					`${green("✓")} maple started in background ${dim(`(PID ${child.pid})`)}\n` +
+					`  ${dim("listening")} ${cyan(underline(bindAddr))}\n`
+				}${connectAddr === bindAddr ? "" : `  ${dim("connect")}   ${cyan(connectAddr)}\n`}${dashboardUrl === undefined ? "" : `  ${dim("dashboard")} ${cyan(dashboardUrl)}\n`}${options.authLine === undefined ? "" : `  ${dim("auth")}      ${options.authLine}\n`}` +
 					`  ${dim("env")}       export OTEL_EXPORTER_OTLP_ENDPOINT=${connectAddr}\n` +
 					`            export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf\n` +
 					`            export OTEL_SERVICE_NAME=my-service\n` +
@@ -1223,18 +1221,20 @@ export const start = Command.make("start", {
 										dataDir,
 										storeBuild: blocker.found,
 										currentBuild: blocker.current,
-										message:
+										message: `${
 											`the local store at ${prettyPath(dataDir)} is incompatible with this build's chDB ` +
 											`(store: ${blocker.found}; build: ${blocker.current}); loading it would crash chDB. ` +
 											`If a newer maple wrote it, reinstall that one (\`${bold("maple update")}\`). ` +
 											`Otherwise wipe it with \`${bold(mapleCommand("reset", scope))}\`, or start fresh via ` +
-											`\`${bold(mapleCommand("start --reset", scope))}\`.` +
+											`\`${bold(mapleCommand("start --reset", scope))}\`.`
+										}${
 											// The marker is a sidecar beside the data dir, so a volume mounted at
 											// the data dir itself loses it on every container re-creation.
-											(blocker.found === UNVERSIONED_STORE
+											blocker.found === UNVERSIONED_STORE
 												? ` The version marker lives beside the data dir (${prettyPath(storeMarkerPath(dataDir))}); ` +
 													`if ${prettyPath(dataDir)} is a mounted volume, mount its parent directory instead.`
-												: ""),
+												: ""
+										}`,
 									})
 								case "dirty": {
 									const availability = yield* checkpointAvailability(dataDir)
@@ -1276,10 +1276,10 @@ export const start = Command.make("start", {
 									dataDir,
 									policy: "restore-checkpoint",
 									checkpointAvailable: false,
-									message:
+									message: `${
 										`the local store at ${prettyPath(dataDir)} was not cleanly closed and ` +
-										`--on-dirty-store=restore-checkpoint cannot proceed. ` +
-										dirtyStoreRecoveryAdvice(availability, scope),
+										`--on-dirty-store=restore-checkpoint cannot proceed. `
+									}${dirtyStoreRecoveryAdvice(availability, scope)}`,
 								})
 							}
 							yield* Effect.sync(() =>
@@ -1447,7 +1447,7 @@ const STOP_TIMEOUT_MS = 15_000
 const STOP_POLL_MS = 100
 /** A checkpoint in progress holds the server's JS thread in `BACKUP` and the
  *  shutdown waits for its child, so stop keeps waiting while one runs. */
-const STOP_CHECKPOINT_TIMEOUT_MS = 15 * 60_000
+const STOP_CHECKPOINT_TIMEOUT_MS = Num.multiply(15, 60_000)
 
 /** Does a server that answers for this store report `pid`? The positive
  *  identity check, preferred over the process start-time heuristic. */
@@ -1544,10 +1544,11 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 					yield* Effect.sleep(`${STOP_POLL_MS} millis`)
 					if (!isProcessAlive(pid)) return Option.none<StopWait>()
 					// One dot per half-second regardless of the poll rate.
-					if (elapsed % 500 === 0) yield* Effect.sync(() => process.stderr.write(dim(".")))
+					if (Num.remainder(elapsed, 500) === 0)
+						yield* Effect.sync(() => process.stderr.write(dim(".")))
 					const busy = maintenanceInProgress(dataDir)
 					// The ordinary budget restarts once a running checkpoint releases the lock.
-					const deadline = busy ? elapsed + STOP_TIMEOUT_MS : wait.deadline
+					const deadline = busy ? Num.sum(elapsed, STOP_TIMEOUT_MS) : wait.deadline
 					if (busy && !wait.waitingNoted) {
 						yield* Effect.sync(() =>
 							process.stderr.write(
@@ -1555,7 +1556,7 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 							),
 						)
 					}
-					if (elapsed >= Math.min(deadline, STOP_CHECKPOINT_TIMEOUT_MS)) {
+					if (elapsed >= Num.ReducerMin.combine(deadline, STOP_CHECKPOINT_TIMEOUT_MS)) {
 						yield* Effect.sync(() => process.stderr.write("\n"))
 						return yield* new ServerStopTimeoutError({
 							pid,
@@ -1563,12 +1564,12 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 							message: busy
 								? `maple (PID ${pid}) is still finishing a checkpoint and exits once it completes; ` +
 									`run \`${mapleCommand("stop", scope)}\` again to keep waiting.`
-								: `maple did not stop within ${STOP_TIMEOUT_MS / 1000}s. As a last resort, ` +
+								: `maple did not stop within ${Num.divideUnsafe(STOP_TIMEOUT_MS, 1000)}s. As a last resort, ` +
 									`\`kill -9 ${pid}\`; the next start will then find the store not cleanly closed.`,
 						})
 					}
 					return Option.some({
-						elapsed: elapsed + STOP_POLL_MS,
+						elapsed: Num.sum(elapsed, STOP_POLL_MS),
 						deadline,
 						waitingNoted: wait.waitingNoted || busy,
 					})

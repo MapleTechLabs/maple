@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Redacted, Result } from "effect"
+import { Number as Num, Clock, Effect, Option, Redacted, Result } from "effect"
 import { HttpServerResponse, type HttpServerRequest } from "effect/http"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import {
@@ -15,7 +15,7 @@ import { textResponse } from "./responses"
  */
 
 /** Clerk and Autumn events are a few KB; anything this large is not one of them. */
-export const SVIX_WEBHOOK_MAX_BYTES = 1024 * 1024
+export const SVIX_WEBHOOK_MAX_BYTES = Num.multiply(1024, 1024)
 
 export type SvixReceiveOutcome =
 	| { readonly _tag: "verified"; readonly body: string; readonly messageId: string }

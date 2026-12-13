@@ -1,10 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The preview hero: the editor's range picker over the widget as it would render. */
+import { floor } from "@maple/math"
 import { Mount } from "effect/ui"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Effect, Queue, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Queue, Stream } from "effect"
 import { PRESET_VALUES } from "../../../kit/time-controls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../../kit/TimeRangePicker"
 import type { EditorH, EditorView } from "./editor"
@@ -20,7 +21,12 @@ export const MeasurePreview = Mount.makeStream("widgetEditor/MeasurePreview", {}
 					if (Number.isFinite(width) && width > 0)
 						Queue.offerUnsafe(
 							queue,
-							Msg.MeasuredPreview({ widthPx: Math.max(100, Math.floor(width / 100) * 100) }),
+							Msg.MeasuredPreview({
+								widthPx: Num.ReducerMax.combine(
+									100,
+									Num.multiply(floor(Num.divideUnsafe(width, 100)), 100),
+								),
+							}),
 						)
 				}
 				measure(element.getBoundingClientRect().width)

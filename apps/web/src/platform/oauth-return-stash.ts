@@ -1,5 +1,5 @@
 import { decodeOAuthReturnHash, type OAuthCompleteRequest } from "@maple/domain/http"
-import { Effect, Option, Schema } from "effect"
+import { Number as Num, Effect, Option, Schema } from "effect"
 
 // An OAuth return (`#maple_oauth=…`) is captured once at boot and kept in this tab's
 // sessionStorage, so it survives the route redirects and the sign-in round trip that drop the
@@ -16,7 +16,7 @@ const storageTry = <A>(message: string, thunk: () => A) =>
 	Effect.try({ try: thunk, catch: (cause) => new OAuthReturnStorageError({ message, cause }) })
 
 /** The state row's own lifetime: a return older than this can only fail. */
-const TTL_MS = 10 * 60_000
+const TTL_MS = Num.multiply(10, 60_000)
 
 export interface ReturnStorage {
 	readonly getItem: (key: string) => string | null
@@ -61,7 +61,7 @@ const readStashed = (storage: ReturnStorage) =>
 
 const decodeFresh = (raw: string, now: number): Option.Option<OAuthCompleteRequest> =>
 	decodeStashed(raw).pipe(
-		Option.filter((stashed) => stashed.savedAt <= now && now - stashed.savedAt <= TTL_MS),
+		Option.filter((stashed) => stashed.savedAt <= now && Num.subtract(now, stashed.savedAt) <= TTL_MS),
 		Option.flatMap((stashed) => decodeOAuthReturnHash(stashed.hash)),
 	)
 

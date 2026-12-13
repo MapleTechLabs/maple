@@ -9,7 +9,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidentEvents, AlertIncidents, type AlertIncidentRow, AlertRuleStates } from "@maple/db/tables"
-import { Array as Arr, Effect, Exit, HashSet, Metric, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Exit, HashSet, Metric, Schema } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -102,7 +102,7 @@ export const makeAlertIncidentResolution = (options: {
 			)
 		} else {
 			// A held incident still tells the phone it was waiting on data, not that a value recovered.
-			const heldForMs = incident.heldSince === null ? 0 : timestamp - incident.heldSince
+			const heldForMs = incident.heldSince === null ? 0 : Num.subtract(timestamp, incident.heldSince)
 			const resolveRule = ruleForResolve(normalized, incident)
 			const silence = yield* findActiveSilence(
 				orgId,

@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The response time chart with its availability strip, and the HTTP phase breakdown. */
+import { floor } from "@maple/math"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { medianOf } from "@maple/ui/lib/number"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -20,7 +21,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { chartFrameClass } from "@maple/views/kit/chart-frame.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Order, Record as Rec } from "effect"
+import { Number as Num, DateTime, Array as Arr, Order, Record as Rec } from "effect"
 import { checkHealth } from "../../../kit/uptime/derive"
 import { CHECK_HEALTH_FILL } from "../../../kit/uptime/view"
 import { UptimePanelBody } from "../../../kit/UptimeParts"
@@ -58,10 +59,12 @@ const windowDomain = (stats: CheckStats): readonly [number, number] => [
 const bucketStepMs = (points: ReadonlyArray<CheckPoint>, endMs: number): number => {
 	const starts = Arr.map(points, (point) => toEpochMs(point.bucket))
 	const gaps = Arr.flatMap(starts.slice(1), (start, index) => {
-		const gap = start - (starts[index] ?? start)
+		const gap = Num.subtract(start, starts[index] ?? start)
 		return gap > 0 ? [gap] : []
 	})
-	return gaps.length > 0 ? Math.min(...gaps) : Math.max(1, endMs - (starts[0] ?? endMs))
+	return gaps.length > 0
+		? Num.ReducerMin.combineAll(gaps)
+		: Num.ReducerMax.combine(1, Num.subtract(endMs, starts[0] ?? endMs))
 }
 
 /**
@@ -72,7 +75,7 @@ const bucketStepMs = (points: ReadonlyArray<CheckPoint>, endMs: number): number 
  */
 export const chartRows = (stats: CheckStats, intervalMs: number) => {
 	const stepMs = bucketStepMs(stats.points, stats.windowEndMs)
-	const gapAfterMs = 2 * Math.max(intervalMs, stepMs)
+	const gapAfterMs = Num.multiply(2, Num.ReducerMax.combine(intervalMs, stepMs))
 	return Arr.reduce<
 		CheckPoint,
 		{ rows: ReadonlyArray<Record<string, string | number | boolean | null>>; emptySinceMs: number | null }
@@ -80,9 +83,11 @@ export const chartRows = (stats: CheckStats, intervalMs: number) => {
 		const atMs = toEpochMs(point.bucket)
 		if (point.totalCount === 0) return { rows: acc.rows, emptySinceMs: acc.emptySinceMs ?? atMs }
 		const broken =
-			acc.rows.length > 0 && acc.emptySinceMs !== null && atMs - acc.emptySinceMs > gapAfterMs
+			acc.rows.length > 0 &&
+			acc.emptySinceMs !== null &&
+			Num.subtract(atMs, acc.emptySinceMs) > gapAfterMs
 		const gap = {
-			bucket: new Date(acc.emptySinceMs ?? atMs).toISOString(),
+			bucket: DateTime.formatIso(DateTime.makeUnsafe(acc.emptySinceMs ?? atMs)),
 			p50LatencyMs: null,
 			p95LatencyMs: null,
 			p99LatencyMs: null,
@@ -114,7 +119,7 @@ const checksPerBucket = (points: ReadonlyArray<CheckPoint>): number => {
 		),
 		Order.Number,
 	)
-	return counts[Math.floor(counts.length / 2)] ?? 0
+	return counts[floor(Num.divideUnsafe(counts.length, 2))] ?? 0
 }
 
 /**
@@ -170,7 +175,7 @@ const LatencyChart = (h: H, v: UptimeView, stats: CheckStats, context: ChartCont
 
 /** Where a time sits on the plot, as a 0 to 1 share of its width. */
 export const xShare = (ms: number, startMs: number, endMs: number): number =>
-	(ms - startMs) / Math.max(1, endMs - startMs)
+	Num.divideUnsafe(Num.subtract(ms, startMs), Num.ReducerMax.combine(1, Num.subtract(endMs, startMs)))
 
 /**
  * One segment per bucket under the chart, placed by its time on the same window as the chart: the
@@ -187,9 +192,9 @@ const AvailabilityStrip = (h: H, stats: CheckStats, timeZone: string) => {
 		h.div.class("relative h-full").children(
 			Arr.map(stats.points, (point) => {
 				const at = toEpochMs(point.bucket)
-				const left = Math.max(0, xShare(at, startMs, endMs))
-				const right = Math.min(1, xShare(at + stepMs, startMs, endMs))
-				const failed = Math.round(point.errorRate * point.totalCount)
+				const left = Num.ReducerMax.combine(0, xShare(at, startMs, endMs))
+				const right = Num.ReducerMin.combine(1, xShare(Num.sum(at, stepMs), startMs, endMs))
+				const failed = Num.round(Num.multiply(point.errorRate, point.totalCount), 0)
 				const health = checkHealth(
 					{ total: point.totalCount, failed, latencyMs: point.p95LatencyMs },
 					medianMs,
@@ -207,8 +212,8 @@ const AvailabilityStrip = (h: H, stats: CheckStats, timeZone: string) => {
 					.attr(
 						"style",
 						styleText({
-							left: `${left * 100}%`,
-							width: `max(1px, calc(${((right - left) * 100).toFixed(4)}% - 1px))`,
+							left: `${Num.multiply(left, 100)}%`,
+							width: `max(1px, calc(${Num.multiply(Num.subtract(right, left), 100).toFixed(4)}% - 1px))`,
 						}),
 					)
 			}),

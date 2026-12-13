@@ -141,12 +141,14 @@ const refuseUnsafeStore = (dataDir: string, onDirtyStore: LocalDirtyStorePolicy)
 							dataDir,
 							policy: "fail",
 							checkpointAvailable: availability.available,
-							message:
+							message: `${
 								`the local store at ${dataDir} was not cleanly closed: the process that owned it was killed before closing chDB, and reopening it can crash chDB. ` +
-								`Start with onDirtyStore: "wipe" to discard its live data and start fresh` +
-								(availability.available
+								`Start with onDirtyStore: "wipe" to discard its live data and start fresh`
+							}${
+								availability.available
 									? `, or run \`maple restore --data-dir ${dataDir}\` to recover its last checkpoint.`
-									: "."),
+									: "."
+							}`,
 						})
 					}
 					case "schema-stale":

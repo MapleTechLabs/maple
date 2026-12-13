@@ -6,12 +6,13 @@
 // cohort for cohort, including on who is NOT in a cohort because their first event was earlier
 // than the window, which is where a hand-written retention query goes wrong.
 
+import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Array as Arr, Order, Record as Rec, Result, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Order, Record as Rec, Result, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -65,7 +66,7 @@ const sqlRetention = (
 
 /** The UTC start of the interval an absolute millisecond falls in. */
 const bucketStart = (interval: CH.RetentionInterval, absMs: number): number => {
-	const day = Math.floor(absMs / DAY_MS)
+	const day = floor(absMs / DAY_MS)
 	switch (interval) {
 		case "day":
 			return day * DAY_MS
@@ -73,7 +74,7 @@ const bucketStart = (interval: CH.RetentionInterval, absMs: number): number => {
 			// 1970-01-01 was a Thursday: index 3 of a Monday-first week.
 			return (day - ((day + 3) % 7)) * DAY_MS
 		case "month": {
-			const date = new Date(absMs)
+			const date = DateTime.toDateUtc(DateTime.makeUnsafe(absMs))
 			return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)
 		}
 	}
@@ -82,12 +83,12 @@ const bucketStart = (interval: CH.RetentionInterval, absMs: number): number => {
 const intervalsBetween = (interval: CH.RetentionInterval, fromMs: number, toMs: number): number => {
 	switch (interval) {
 		case "day":
-			return Math.round((toMs - fromMs) / DAY_MS)
+			return Num.round((toMs - fromMs) / DAY_MS, 0)
 		case "week":
-			return Math.floor(Math.round((toMs - fromMs) / DAY_MS) / 7)
+			return floor(Num.round((toMs - fromMs) / DAY_MS, 0) / 7)
 		case "month": {
-			const from = new Date(fromMs)
-			const to = new Date(toMs)
+			const from = DateTime.toDateUtc(DateTime.makeUnsafe(fromMs))
+			const to = DateTime.toDateUtc(DateTime.makeUnsafe(toMs))
 			return (
 				(to.getUTCFullYear() - from.getUTCFullYear()) * 12 + (to.getUTCMonth() - from.getUTCMonth())
 			)
@@ -95,7 +96,7 @@ const intervalsBetween = (interval: CH.RetentionInterval, fromMs: number, toMs: 
 	}
 }
 
-const dayText = (absMs: number): string => Str.slice(0, 10)(new Date(absMs).toISOString())
+const dayText = (absMs: number): string => Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(absMs)))
 
 const byCohortThenPeriod: Order.Order<Row> = Order.combine(
 	Order.mapInput(Order.String, (row: Row) => row[0]),
@@ -129,7 +130,7 @@ const referenceRetention = (
 			(row) => starts(row) && row.atMs <= returnEndMs && (opts.firstEver || row.atMs >= range.fromMs),
 		)
 		if (candidates.length === 0) return
-		const firstMs = Math.min(...Arr.map(candidates, (row) => row.atMs))
+		const firstMs = Num.ReducerMin.combineAll(Arr.map(candidates, (row) => row.atMs))
 		// Half-open: a first event on the instant the window ends is the next interval's.
 		if (firstMs < range.fromMs || firstMs >= range.toMs) return
 		const cohortMs = bucketStart(opts.interval, BASE_MS + firstMs)
@@ -320,8 +321,8 @@ describeWithChdb("product event retention", () => {
 			firstEver: true,
 		}
 		const range: Range = { fromMs: -41 * DAY_MS, toMs: -39 * DAY_MS }
-		const signup = new Date(BASE_MS - 40 * DAY_MS + HOUR_MS)
-		const visit = new Date(BASE_MS - 5 * DAY_MS + HOUR_MS)
+		const signup = DateTime.toDateUtc(DateTime.makeUnsafe(BASE_MS - 40 * DAY_MS + HOUR_MS))
+		const visit = DateTime.toDateUtc(DateTime.makeUnsafe(BASE_MS - 5 * DAY_MS + HOUR_MS))
 		const cohort = Str.slice(
 			0,
 			10,
@@ -395,7 +396,12 @@ describeWithChdb("product event retention", () => {
 					(opts.didNotScope === "ever" || row.atMs >= range.fromMs),
 			)
 			return [
-				{ key, count: did.length, lastMs: Math.max(...Arr.map(did, (row) => row.atMs)), excluded },
+				{
+					key,
+					count: did.length,
+					lastMs: Num.ReducerMax.combineAll(Arr.map(did, (row) => row.atMs)),
+					excluded,
+				},
 			]
 		})
 		const members = Arr.sort(

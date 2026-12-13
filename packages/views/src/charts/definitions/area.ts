@@ -5,7 +5,7 @@ import { focusCrosshair, focusDot } from "../plot/plot-focus"
 import { areaY, d3Curve, defineChart, dot, lineY, ruleY, type ChartValue } from "@tanstack/charts"
 import { decorative } from "@tanstack/charts/mark/decorative"
 import { curveMonotoneX } from "d3-shape"
-import { Option, Array as Arr } from "effect"
+import { Number as Num, Option, Array as Arr } from "effect"
 import { thresholdMarks } from "./threshold-marks"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import {
@@ -120,11 +120,15 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 	const bases = isStacked
 		? new Map(Arr.map(plotRows, (row) => [row, stackBases(row, visible, negativeAtZero)] as const))
 		: null
-	const baseOf = (row: TimeseriesRow, key: string) => Math.max(yDomainFloor, bases?.get(row)?.[key] ?? 0)
+	const baseOf = (row: TimeseriesRow, key: string) =>
+		Num.ReducerMax.combine(yDomainFloor, bases?.get(row)?.[key] ?? 0)
 	const topOf = (row: TimeseriesRow, key: string) =>
 		isLine
 			? asFiniteNumber(row[key])
-			: Math.max(yDomainFloor, (bases?.get(row)?.[key] ?? 0) + asFiniteNumber(row[key]))
+			: Num.ReducerMax.combine(
+					yDomainFloor,
+					Num.sum(bases?.get(row)?.[key] ?? 0, asFiniteNumber(row[key])),
+				)
 
 	const dotIndexes: ReadonlyMap<string, ReadonlySet<number>> = spec.showPoints === false
 		? new Map()
@@ -148,7 +152,7 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 	const isSeriesFocused = (key: string): boolean => focusedKey !== null && key === focusedKey
 	const fillOpacityFor = (key: string, partial: boolean) => {
 		const base = isStacked ? (partial ? PARTIAL_STACKED_FILL_OPACITY : STACKED_FILL_OPACITY) : 1
-		return isSeriesDimmed(key) ? base * DIMMED_FILL_MULTIPLIER : base
+		return isSeriesDimmed(key) ? Num.multiply(base, DIMMED_FILL_MULTIPLIER) : base
 	}
 
 	const band = (rowSlice: ReadonlyArray<TimeseriesRow>, entry: Series, partial: boolean) =>
@@ -174,7 +178,7 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 			x: (row: TimeseriesRow) => row.date,
 			y: (row: TimeseriesRow) => topOf(row, entry.key),
 			stroke: entry.color,
-			strokeWidth: isSeriesFocused(entry.key) ? baseWidth + 0.5 : baseWidth,
+			strokeWidth: isSeriesFocused(entry.key) ? Num.sum(baseWidth, 0.5) : baseWidth,
 			...(dimmed ? { strokeOpacity: DIMMED_STROKE_OPACITY } : undefined),
 			...Option.match(Option.fromUndefinedOr(curve), {
 				onNone: () => undefined,

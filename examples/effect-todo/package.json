@@ -15,6 +15,7 @@
 		"@effect/atom-react": "4.2.1",
 		"@effect/platform-bun": "catalog:effect",
 		"@maple-dev/effect-sdk": "workspace:*",
+		"@maple/math": "workspace:*",
 		"effect": "catalog:effect",
 		"react": "catalog:react",
 		"react-dom": "catalog:react"

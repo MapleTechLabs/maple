@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertRules, Slos } from "@maple/db/tables"
@@ -25,7 +26,17 @@ import {
 	type SloHistoryPoint,
 	SloSli,
 } from "@maple/domain/slo"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import type { MapleDb } from "@maple/db/client"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -262,7 +273,9 @@ export class SlosService extends Context.Service<SlosService, SlosServiceApi>()(
 			const database = yield* Database
 			const dbExecute = makeDbExecute(database, "SlosService", makeSloPersistenceError)
 			const reads = yield* SloReadService
-			const nowMinute = Effect.map(Clock.currentTimeMillis, (now) => Math.floor(now / 60_000) * 60_000)
+			const nowMinute = Effect.map(Clock.currentTimeMillis, (now) =>
+				Num.multiply(floor(Num.divideUnsafe(now, 60_000)), 60_000),
+			)
 
 			const selectOne = (orgId: OrgId, sloId: SloId) =>
 				dbExecute((db) =>

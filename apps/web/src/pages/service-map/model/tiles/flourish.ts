@@ -1,4 +1,5 @@
-import { Array as Arr } from "effect"
+import { PI } from "@maple/math"
+import { Number as Num, Array as Arr } from "effect"
 import * as THREE from "three"
 import type { Point } from "./hex"
 import type { Vec3 } from "./solid"
@@ -33,7 +34,7 @@ export interface Flourishes {
 export const makeFlourishes = (): Flourishes => {
 	const root = new THREE.Group()
 	const playing: Array<Playing> = []
-	const now = () => performance.now() / 1000
+	const now = () => Num.divideUnsafe(performance.now(), 1000)
 	const play = (entry: Playing) => {
 		root.add(entry.node)
 		playing.push(entry)
@@ -42,7 +43,7 @@ export const makeFlourishes = (): Flourishes => {
 		root,
 		ripple: ([x, z], color) =>
 			Arr.forEach([0, 0.22], (delay) => {
-				const geometry = new THREE.RingGeometry(0.86, 1, 28).rotateX(-Math.PI / 2)
+				const geometry = new THREE.RingGeometry(0.86, 1, 28).rotateX(Num.divideUnsafe(-PI, 2))
 				const material = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false })
 				const ring = new THREE.Mesh(geometry, material)
 				ring.position.set(x, 0.045, z)
@@ -50,12 +51,12 @@ export const makeFlourishes = (): Flourishes => {
 				ring.visible = false
 				play({
 					node: ring,
-					since: now() + delay,
+					since: Num.sum(now(), delay),
 					length: RIPPLE,
 					pose: (u) => {
 						ring.visible = u >= 0
-						ring.scale.setScalar(0.12 + Math.max(0, u) * 0.85)
-						material.opacity = 0.75 * (1 - Math.max(0, u))
+						ring.scale.setScalar(Num.sum(0.12, Num.multiply(Num.ReducerMax.combine(0, u), 0.85)))
+						material.opacity = Num.multiply(0.75, Num.subtract(1, Num.ReducerMax.combine(0, u)))
 					},
 					free: () => {
 						geometry.dispose()
@@ -88,9 +89,16 @@ export const makeFlourishes = (): Flourishes => {
 				since: now(),
 				length: BEAM,
 				pose: (u) => {
-					wedge.rotation.y = u * Math.PI * 3
+					wedge.rotation.y = Num.multiply(Num.multiply(u, PI), 3)
 					// Full for most of the sweep, then it goes out.
-					material.opacity = 0.34 * Math.min(1, u * 8, (1 - u) * 4)
+					material.opacity = Num.multiply(
+						0.34,
+						Num.ReducerMin.combineAll([
+							1,
+							Num.multiply(u, 8),
+							Num.multiply(Num.subtract(1, u), 4),
+						]),
+					)
 				},
 				free: () => {
 					geometry.dispose()
@@ -100,13 +108,15 @@ export const makeFlourishes = (): Flourishes => {
 		},
 		frame: () => {
 			const t = now()
-			const done = Arr.filter(playing, (entry) => t - entry.since >= entry.length)
+			const done = Arr.filter(playing, (entry) => Num.subtract(t, entry.since) >= entry.length)
 			Arr.forEach(done, (entry) => {
 				root.remove(entry.node)
 				entry.free()
 				playing.splice(playing.indexOf(entry), 1)
 			})
-			Arr.forEach(playing, (entry) => entry.pose((t - entry.since) / entry.length))
+			Arr.forEach(playing, (entry) =>
+				entry.pose(Num.divideUnsafe(Num.subtract(t, entry.since), entry.length)),
+			)
 			return playing.length > 0
 		},
 		dispose: () => {

@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { foldObservation, type HysteresisConfig, type HysteresisRow } from "./hysteresis"
 
@@ -151,7 +151,7 @@ const frozenAdvanceCounters = (
 			return previous
 		case "breached":
 			return {
-				consecutiveBreaches: Math.min(
+				consecutiveBreaches: Num.ReducerMin.combine(
 					previous.consecutiveBreaches + 1,
 					thresholds.consecutiveBreachesRequired,
 				),
@@ -160,7 +160,7 @@ const frozenAdvanceCounters = (
 		case "healthy":
 			return {
 				consecutiveBreaches: 0,
-				consecutiveHealthy: Math.min(
+				consecutiveHealthy: Num.ReducerMin.combine(
 					previous.consecutiveHealthy + 1,
 					thresholds.consecutiveHealthyRequired,
 				),

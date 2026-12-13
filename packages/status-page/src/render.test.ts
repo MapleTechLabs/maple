@@ -5,7 +5,7 @@ import {
 	type StatusPageSnapshot,
 	type StatusPageTheme,
 } from "@maple/domain/status-page"
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import {
 	FIXTURE_NOW,
@@ -724,7 +724,7 @@ describe("renderStatusJson", () => {
 		const json = renderStatusJson(snapshot, delayed, "https://status.acme.com")
 		expect(Arr.map(json.incidents, (incident) => incident.id)).toEqual(["open"])
 		expect(json.incidents[0]?.started_at).toBe(
-			new Date(snapshot.incidents[0]?.startedAt ?? 0).toISOString(),
+			DateTime.formatIso(DateTime.makeUnsafe(snapshot.incidents[0]?.startedAt ?? 0)),
 		)
 		expect(json.status.delayed).toBe(true)
 		expect(json.updated_at).toBe("2026-10-28T11:00:00.000Z")

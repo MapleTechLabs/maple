@@ -1,4 +1,4 @@
-import { Effect, Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Effect, Array as Arr, Option, String as Str } from "effect"
 import * as CH from "../ch"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { TimeRange } from "./types"
@@ -27,7 +27,7 @@ export const spanErrorLabel = (span: OccurrenceSpanFacts): string => {
 	const target =
 		Str.trim(span.httpRoute) ||
 		(method !== "" && Str.startsWith(`${Str.toUpperCase(method)} `)(Str.toUpperCase(name))
-			? Str.slice(method.length + 1)(name)
+			? Str.slice(Num.increment(method.length))(name)
 			: name)
 	if (method === "" && status === "") return name === "" ? "" : `${name} (no exception)`
 	return Arr.join(

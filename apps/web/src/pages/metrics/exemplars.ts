@@ -1,7 +1,8 @@
+import { floor } from "@maple/math"
 import type { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
 import { formatValueByUnit } from "@maple/ui/lib/format"
 import type { ExemplarDot } from "@maple/views/charts/exemplar-overlay"
-import { Array as Arr, DateTime, Option, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Order, Record as Rec, String as Str } from "effect"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { keepsMetricUnit } from "./detail-derive"
 
@@ -63,12 +64,19 @@ export const timeGrid = (
 	window: { readonly startTime: string; readonly endTime: string },
 	bucketSeconds: number,
 ): ReadonlyArray<string> | undefined => {
-	const width = bucketSeconds * 1000
-	const first = Math.floor(parseWarehouseDateTime(window.startTime) / width) * width
-	const count = Math.floor((parseWarehouseDateTime(window.endTime) - first) / width) + 1
+	const width = Num.multiply(bucketSeconds, 1000)
+	const first = Num.multiply(
+		floor(Num.divideUnsafe(parseWarehouseDateTime(window.startTime), width)),
+		width,
+	)
+	const count = Num.increment(
+		floor(Num.divideUnsafe(Num.subtract(parseWarehouseDateTime(window.endTime), first), width)),
+	)
 	return width <= 0 || !Number.isFinite(count) || count <= 0 || count > MAX_COLUMNS
 		? undefined
-		: Arr.makeBy(count, (i) => DateTime.formatIso(DateTime.makeUnsafe(first + i * width)))
+		: Arr.makeBy(count, (i) =>
+				DateTime.formatIso(DateTime.makeUnsafe(Num.sum(first, Num.multiply(i, width)))),
+			)
 }
 
 /**
@@ -162,7 +170,7 @@ export const lineValuesByMs = (
 		Arr.flatMap(rows, (row) => {
 			const values = Arr.filter(Rec.values(row), (value): value is number => typeof value === "number")
 			return typeof row["bucket"] === "string" && values.length > 0
-				? [[bucketMs(row["bucket"]), Math.max(...values)] as const]
+				? [[bucketMs(row["bucket"]), Num.ReducerMax.combineAll(values)] as const]
 				: []
 		}),
 	)

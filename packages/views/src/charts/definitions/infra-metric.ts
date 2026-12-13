@@ -1,3 +1,4 @@
+import { abs } from "@maple/math"
 import {
 	type ChartUnit,
 	formatSeriesValue,
@@ -26,7 +27,7 @@ import { type SeriesRuns, seriesRuns, silenceBridges } from "../plot/series-gaps
 import { linearYDomain, niceLinearDomain } from "../plot/plot-scales"
 import { axisTickFormatter, axisTickValues, formatBytes } from "@maple/ui/lib/format"
 import { curveMonotoneX } from "d3-shape"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, Order, String as Str } from "effect"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
 import { SERIES_STROKE_WIDTH, verticalGradient } from "./fixed-metric-axes"
@@ -116,9 +117,7 @@ const valueTickFormatter =
 			: unit === "cores" || unit === "load"
 				? value.toLocaleString(
 						undefined,
-						Math.abs(value) < 0.1
-							? { maximumSignificantDigits: 2 }
-							: { maximumFractionDigits: 2 },
+						abs(value) < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 2 },
 					)
 				: unit === "bytes_per_second"
 					? formatBytes(value)
@@ -150,13 +149,13 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 	const gradientFor = (name: string) => gradientId(spec.gradientPrefix, name)
 	const curve = d3Curve(curveMonotoneX)
 	const shareScale = (point: InfraPoint) => {
-		const sum = Arr.reduce(series, 0, (total, name) => total + (valueOf(name)(point) ?? 0))
-		return isShare && sum > 1 ? 1 / sum : 1
+		const sum = Arr.reduce(series, 0, (total, name) => Num.sum(total, valueOf(name)(point) ?? 0))
+		return isShare && sum > 1 ? Num.divideUnsafe(1, sum) : 1
 	}
 	// Dots read the same scaled values the stacked bands draw.
 	const plottedOf = (name: string) => (point: InfraPoint) => {
 		const value = valueOf(name)(point)
-		return value === null || !spec.stacked ? value : value * shareScale(point)
+		return value === null || !spec.stacked ? value : Num.multiply(value, shareScale(point))
 	}
 	const cells: ReadonlyArray<InfraCell> = spec.stacked
 		? Arr.flatMap(data, (point) => {
@@ -164,7 +163,7 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 				return Arr.mapAccum(series, 0, (running, name): readonly [number, InfraCell] => {
 					const raw = valueOf(name)(point)
 					if (raw === null) return [running, { point, name, bottom: null, top: null }]
-					const top = running + raw * scale
+					const top = Num.sum(running, Num.multiply(raw, scale))
 					return [top, { point, name, bottom: running, top }]
 				})[1]
 			})
@@ -242,7 +241,7 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 				dot(runsOf.get(name)?.lone ?? [], {
 					x: at,
 					y: valueOf(name),
-					r: STROKE_WIDTH + 1,
+					r: Num.increment(STROKE_WIDTH),
 					fill: colorOf(name),
 				}),
 			)
@@ -253,14 +252,19 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 						data,
 						(point, index) =>
 							value(point) !== null &&
-							silent(value)(data[index - 1]) &&
-							silent(value)(data[index + 1]),
+							silent(value)(data[Num.decrement(index)]) &&
+							silent(value)(data[Num.increment(index)]),
 					)
-					return dot(isolated, { x: at, y: value, r: STROKE_WIDTH + 1, fill: colorOf(name) })
+					return dot(isolated, {
+						x: at,
+						y: value,
+						r: Num.increment(STROKE_WIDTH),
+						fill: colorOf(name),
+					})
 				})
 			: []
 	const thresholdColor = spec.thresholdColor
-	const labelX = axis.domainMs ? new Date(axis.domainMs[1]) : undefined
+	const labelX = axis.domainMs ? DateTime.toDateUtc(DateTime.makeUnsafe(axis.domainMs[1])) : undefined
 	const thresholdMarks =
 		thresholds.length === 0
 			? []

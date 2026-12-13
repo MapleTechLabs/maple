@@ -16,6 +16,7 @@
 	},
 	"dependencies": {
 		"@maple/domain": "workspace:*",
+		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/strings": "workspace:*",
 		"effect": "catalog:effect"

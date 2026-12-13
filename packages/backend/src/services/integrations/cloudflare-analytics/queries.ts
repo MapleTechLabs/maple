@@ -6,7 +6,8 @@
  * schema varies by plan (free plans lack the timing-quantile fields entirely), so every metric
  * field is optional/nullable and the mapping layer treats absence as "don't emit that metric".
  */
-import { Schema, Array as Arr, String as Str } from "effect"
+import { floor as mathFloor } from "@maple/math"
+import { Number as Num, DateTime, Schema, Array as Arr, String as Str } from "effect"
 
 export const HTTP_DATASET = "http_requests"
 export const HTTP_PATHS_DATASET = "http_paths"
@@ -34,7 +35,13 @@ export const MAX_QUERIES_PER_REQUEST = 10
 
 /** Largest zone chunk that keeps `zones × nodes` within {@link MAX_QUERIES_PER_REQUEST}. */
 export const zoneChunkSizeFor = (nodeCount: number): number =>
-	Math.min(MAX_ZONES_PER_QUERY, Math.max(1, Math.floor(MAX_QUERIES_PER_REQUEST / Math.max(1, nodeCount))))
+	Num.ReducerMin.combine(
+		MAX_ZONES_PER_QUERY,
+		Num.ReducerMax.combine(
+			1,
+			mathFloor(Num.divideUnsafe(MAX_QUERIES_PER_REQUEST, Num.ReducerMax.combine(1, nodeCount))),
+		),
+	)
 
 /** Max rows Cloudflare returns per selection — window sizing must keep group counts below this. */
 const GROUP_LIMIT = 5000
@@ -598,7 +605,7 @@ export const topTrafficQuery = (options: {
 	readonly filter?: TopTrafficFilter
 }): string => {
 	const dimension = options.dimension === "host" ? "clientRequestHTTPHost" : "clientRequestPath"
-	const limit = Math.floor(options.limit)
+	const limit = mathFloor(options.limit)
 	const filter = options.filter ?? {}
 	const active = Arr.filter(TOP_TRAFFIC_FILTERS, ([, , , read]) => read(filter) !== undefined)
 	const varDecls = Arr.join(
@@ -664,4 +671,7 @@ export const decodeTopTrafficResponse = Schema.decodeUnknownEffect(TopTrafficRes
 
 /** Cloudflare's `Time` scalar accepts RFC 3339; second precision keeps documents stable. */
 export const toGraphqlTime = (epochMs: number): string =>
-	Str.replace(".000Z", "Z")(new Date(Math.floor(epochMs / 1000) * 1000).toISOString())
+	Str.replace(
+		".000Z",
+		"Z",
+	)(DateTime.formatIso(DateTime.makeUnsafe(Num.multiply(mathFloor(Num.divideUnsafe(epochMs, 1000)), 1000))))

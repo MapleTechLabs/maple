@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { abs } from "@maple/math"
 import { styleText } from "@maple/views/kit/style-text"
 import type { AiCrawlPurpose, AiProduct } from "@maple/domain/ai-traffic"
 import {
@@ -20,7 +21,7 @@ import { shareBarStyle } from "./Breakdown"
 import type { TableSurface } from "./AnalyticsPanel"
 import type { AiCrawlers } from "./rows"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "@/kit/RelativeTime"
@@ -125,7 +126,7 @@ const crawlLine = (
 	return { text: ["No crawler fetches"] }
 }
 
-const formatRatio = (ratio: number) => (ratio < 10 ? ratio.toFixed(1) : formatNumber(Math.round(ratio)))
+const formatRatio = (ratio: number) => (ratio < 10 ? ratio.toFixed(1) : formatNumber(Num.round(ratio, 0)))
 
 export const aiProductCard = (
 	h: H,
@@ -136,7 +137,7 @@ export const aiProductCard = (
 	clock: Readonly<{ nowMs: number; timeZone: string }>,
 ) => {
 	const visits = referrals?.visits ?? 0
-	const served = crawl === undefined ? 0 : crawl.requests - crawl.failedRequests
+	const served = crawl === undefined ? 0 : Num.subtract(crawl.requests, crawl.failedRequests)
 	const line = crawlLine(h, product, crawl, clock)
 	return Panel(h, { className: "px-4 py-3.5 animate-in fade-in slide-in-from-bottom-1 duration-200" })
 		.attr("style", styleText({ animationDelay: `${delay}ms`, animationFillMode: "backwards" }))
@@ -155,7 +156,7 @@ export const aiProductCard = (
 								className: "shrink-0",
 							})
 								.attr("title", "Crawler fetches the site served, per visit this product sent")
-								.children(formatRatio(served / visits), " fetches / visit"),
+								.children(formatRatio(Num.divideUnsafe(served, visits)), " fetches / visit"),
 						]
 					: [],
 			),
@@ -183,8 +184,8 @@ const shareChange = (h: H, share: number, points: number | null) => {
 		return Typography(h, { tone: "subtle" })
 			.attr("title", "No visits from it in the previous period")
 			.children("New")
-	const before = share - points / 100
-	if (Math.abs(points) < 0.05) return Typography(h, { tone: "subtle" }).children("No change")
+	const before = Num.subtract(share, Num.divideUnsafe(points, 100))
+	if (abs(points) < 0.05) return Typography(h, { tone: "subtle" }).children("No change")
 	return h.span
 		.class(points > 0 ? "text-severity-info" : "text-severity-error")
 		.attr(
@@ -221,7 +222,7 @@ export const rankingTable = (h: H, ranks: ReadonlyArray<AiReferralRank>, surface
 				.children(
 					h.span
 						.class("w-5 text-right text-2xs tabular-nums text-foreground-subtle")
-						.children(String(index + 1)),
+						.children(String(Num.increment(index))),
 					HStack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0" }).children(
 						aiProductIcon(h, rank.product.id),
 						Typography(h, { size: "xs", tone: "soft", truncate: true }).children(
@@ -358,7 +359,7 @@ const crawlerMarks = (h: H, crawlers: ReadonlyArray<string>) => {
 				.key(product.id)
 				.children(aiProductIcon(h, product.id, 12)),
 		),
-		products.length > 6 ? [h.span("+", String(products.length - 6))] : [],
+		products.length > 6 ? [h.span("+", String(Num.subtract(products.length, 6)))] : [],
 	)
 }
 

@@ -17,6 +17,7 @@
 		"@distilled.cloud/clerk": "1.0.0-rc.23",
 		"@distilled.cloud/core": "1.0.0-rc.23",
 		"@maple/domain": "workspace:*",
+		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"effect": "catalog:effect"
 	},

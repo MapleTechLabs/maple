@@ -1,11 +1,12 @@
 // `maple promql` in local mode: the engine's selector reads run on a real ClickHouse engine (chDB)
 // through a WarehouseExecutor, as they do against `maple start`.
 
+import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Exit, Option, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Exit, Option, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -19,7 +20,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 
 const MINUTE_MS = 60_000
 /** On the minute, an hour ago, inside every table's TTL. */
-const BASE_MS = Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS - 60 * MINUTE_MS
+const BASE_MS = floor(DateTime.nowUnsafe().epochMilliseconds / MINUTE_MS) * MINUTE_MS - 60 * MINUTE_MS
 const RANGE = { startTime: formatEpochMsUTC(BASE_MS), endTime: formatEpochMsUTC(BASE_MS + 10 * MINUTE_MS) }
 
 const chTime = (ms: number): string => `'${formatEpochMsUTC(ms)}'`

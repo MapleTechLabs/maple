@@ -1,6 +1,6 @@
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { AlertDestinationId, AlertIncidentId, AlertRuleId, OrgId } from "@maple/domain/http"
-import { Effect, Layer, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Layer, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -50,7 +50,7 @@ const makeLayer = (testDb: TestDb, contexts: Array<string>) =>
 	)
 
 const seedReadModels = async (testDb: TestDb) => {
-	const created = new Date("2026-08-01T10:00:00.000Z")
+	const created = DateTime.toDateUtc(DateTime.makeUnsafe("2026-08-01T10:00:00.000Z"))
 	await executeSql(
 		testDb,
 		`INSERT INTO alert_destinations

@@ -1,8 +1,9 @@
+import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import type { MigrationModuleContext } from "@maple/local-server/local-store-migration-module"
@@ -12,7 +13,8 @@ import { migrationStep, openStore } from "./local-store-step-test-support"
 
 const HOUR_MS = 3_600_000
 const MS_NS = 1_000_000
-const iso = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+const iso = (ms: number) =>
+	Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const SPAN_COLUMNS =
 	"OrgId, Timestamp, TraceId, SpanId, ParentSpanId, SpanKind, ServiceName, Duration, StatusCode, SampleRate"
 
@@ -93,8 +95,8 @@ describeWithChdb("v50 -> v51 service-overview SLO latency ladder", () => {
 	let sourceDataDir = ""
 	let targetDataDir = ""
 	let context: MigrationModuleContext
-	const nowMs = Date.now()
-	const currentHourMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+	const nowMs = DateTime.nowUnsafe().epochMilliseconds
+	const currentHourMs = floor(nowMs / HOUR_MS) * HOUR_MS
 	const oldHourMs = currentHourMs - 3 * HOUR_MS
 
 	beforeAll(async () => {

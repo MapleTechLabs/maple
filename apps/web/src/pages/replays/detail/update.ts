@@ -4,7 +4,7 @@
 import { nonZeroOr } from "@maple/ui/lib/number"
 import * as Keyed from "@maple/views/data/keyed"
 import { requestKey } from "@maple/views/data/request-key"
-import { Array as Arr, Option, Result } from "effect"
+import { Number as Num, Array as Arr, Option, Result } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { PageContext } from "../../../page-context"
 import { controlValue, type TransportAction } from "../recording/replay-engine-mount"
@@ -184,7 +184,7 @@ const instruct = (
 	offsetMs?: number,
 	patch: Partial<Player> = {},
 ): Model => {
-	const controlNonce = model.player.controlNonce + 1
+	const controlNonce = Num.increment(model.player.controlNonce)
 	return {
 		...model,
 		player: {
@@ -222,7 +222,7 @@ const seekTo = (model: Model, context: Context, offsetMs: number, replay = false
 	const { player } = model
 	if (!isReady(model) || player.playback._tag === "Scrubbing" || player.playback._tag === "Buffering")
 		return { model }
-	const currentMs = Math.max(0, Math.min(offsetMs, player.totalMs))
+	const currentMs = Num.ReducerMax.combine(0, Num.ReducerMin.combine(offsetMs, player.totalMs))
 	const atEnd = currentMs === player.totalMs
 	const play = !atEnd && (replay || player.playback._tag === "Playing")
 	const placed: Model = {
@@ -239,7 +239,10 @@ const seekTo = (model: Model, context: Context, offsetMs: number, replay = false
 }
 
 const positionAt = (model: Model, ratio: number) =>
-	Math.round(Math.max(0, Math.min(1, ratio)) * model.player.totalMs)
+	Num.round(
+		Num.multiply(Num.ReducerMax.combine(0, Num.ReducerMin.combine(1, ratio)), model.player.totalMs),
+		0,
+	)
 
 /** Only the preview moves during a drag. A seek can fetch chunks and rebuild the entire DOM. */
 const startScrub = (model: Model, ratio: number): Model => {
@@ -425,7 +428,7 @@ export const update = (model: Model, message: Message, context: Context): Return
 		CancelledScrub: () => endScrub(model, context),
 		RequestedSeekRatio: ({ ratio }) => seekTo(model, context, positionAt(model, ratio)),
 		RequestedSeek: ({ offsetMs }) => seekTo(model, context, offsetMs),
-		RequestedSeekBy: ({ deltaMs }) => seekTo(model, context, model.player.currentMs + deltaMs),
+		RequestedSeekBy: ({ deltaMs }) => seekTo(model, context, Num.sum(model.player.currentMs, deltaMs)),
 		RequestedSeekToTimestamp: ({ timestamp }) => {
 			const offset = realOffsetOf(model, timestamp)
 			return offset === undefined ? { model } : seekTo(model, context, offset)

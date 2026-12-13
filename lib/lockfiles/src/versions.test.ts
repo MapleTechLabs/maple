@@ -1,3 +1,4 @@
+import { sign as mathSign } from "@maple/math"
 import * as Gen from "@maple/oracle/gen"
 import semver from "semver"
 import { describe, expect, it } from "vitest"
@@ -25,7 +26,7 @@ describe("compareNpmVersions", () => {
 		Gen.assert(
 			Gen.all([semverString, semverString]),
 			([a, b]) => {
-				expect(compareNpmVersions(a, b)).toBe(Math.sign(semver.compare(a, b)))
+				expect(compareNpmVersions(a, b)).toBe(mathSign(semver.compare(a, b)))
 			},
 			{ runs: 5000 },
 		)

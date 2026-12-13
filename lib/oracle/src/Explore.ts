@@ -1,4 +1,4 @@
-import { Array as Arr, Order, Record as Rec, type Schema } from "effect"
+import { Number as Num, Array as Arr, Order, Record as Rec, type Schema } from "effect"
 
 /** A finite transition system. Each successor is one atomic action. */
 export interface Model<S extends Schema.Json> {
@@ -62,9 +62,10 @@ const makeStateId = () => {
 	}
 
 	const arrayId = (value: Schema.JsonArray) => {
-		if (Reflect.ownKeys(value).length !== value.length + 1) throw new TypeError("Expected a dense array")
+		if (Reflect.ownKeys(value).length !== Num.increment(value.length))
+			throw new TypeError("Expected a dense array")
 		const children: number[] = []
-		for (let i = 0; i < value.length; i++) {
+		for (let i = 0; i < value.length; i = Num.increment(i)) {
 			field(value, String(i))
 			children.push(stateId(Arr.getUnsafe(value, i)))
 		}
@@ -108,7 +109,7 @@ export const explore = <S extends Schema.Json>(
 		}
 		const before = transitions
 		for (const [action, state] of model.next(node.state)) {
-			transitions++
+			transitions = Num.increment(transitions)
 			const id = stateId(state)
 			if (seen.has(id)) continue
 			if (seen.size >= limit) throw new RangeError(`Exploration exceeded ${limit} states at ${action}`)

@@ -5,6 +5,7 @@
  * The SDK's own retries are off: the client passes a no-retry policy in `sdk`. The SDK does not
  * check the bodies it returns, so each call decodes the fields Maple reads with its own schema.
  */
+import { ceil } from "@maple/math"
 import {
 	Duration,
 	Effect,
@@ -142,7 +143,7 @@ const DEFAULT_MAX_RETRY_AFTER = Duration.seconds(10)
 
 const retryAfterSecondsOf = (error: SdkFailure): number | undefined =>
 	"retryAfter" in error && Duration.isDuration(error.retryAfter)
-		? Math.ceil(Duration.toSeconds(error.retryAfter))
+		? ceil(Duration.toSeconds(error.retryAfter))
 		: undefined
 
 /** The SDK fills `HTTP <status>` in where the body had no message: that is no vendor message. */

@@ -1,3 +1,6 @@
+import * as Num from "effect/Number"
+import * as DateTime from "effect/DateTime"
+import { ceil, floor } from "@maple/math"
 import { formatBucketLabel } from "@maple/ui/lib/format"
 import { zonedTimeScale } from "./plot-scales"
 
@@ -67,10 +70,10 @@ export function timeseriesXAxis(context: TimeseriesAxisContext) {
 }
 
 /** Day buckets (allowing a DST day of 23 hours) never tick finer than a day. */
-const MIN_DAILY_BUCKET_SECONDS = 23 * 3600
+const MIN_DAILY_BUCKET_SECONDS = Num.multiply(23, 3600)
 
 const isMidnightIn = (epochMs: number, timeZone: string | undefined): boolean =>
-	new Date(epochMs).toLocaleTimeString("en-GB", {
+	DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)).toLocaleTimeString("en-GB", {
 		timeZone,
 		hour: "2-digit",
 		minute: "2-digit",
@@ -102,13 +105,14 @@ function dailyTickValues(axisContext: TimeseriesAxisContext): ReadonlyArray<Date
 	const domain = axisContext.domainMs
 	const bucketSeconds = axisContext.bucketSeconds
 	if (!domain || bucketSeconds === undefined || bucketSeconds < MIN_DAILY_BUCKET_SECONDS) return undefined
-	const stepMs = bucketSeconds * 1000
-	const buckets = Math.floor((domain[1] - domain[0]) / stepMs) + 1
+	const stepMs = Num.multiply(bucketSeconds, 1000)
+	const buckets = Num.increment(floor(Num.divideUnsafe(Num.subtract(domain[1], domain[0]), stepMs)))
 	if (buckets > MAX_DAILY_TICK_DAYS) return undefined
-	const stride = Math.max(1, Math.ceil(buckets / DAILY_TICK_TARGET))
-	return Array.from(
-		{ length: Math.ceil(buckets / stride) },
-		(_, index) => new Date(domain[0] + index * stride * stepMs),
+	const stride = Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(buckets, DAILY_TICK_TARGET)))
+	return Array.from({ length: ceil(Num.divideUnsafe(buckets, stride)) }, (_, index) =>
+		DateTime.toDateUtc(
+			DateTime.makeUnsafe(Num.sum(domain[0], Num.multiply(Num.multiply(index, stride), stepMs))),
+		),
 	)
 }
 
@@ -146,7 +150,7 @@ const MAX_EDGE_FRACTION = 0.2
 function edgeTickAnchor(axisContext: TimeseriesAxisContext) {
 	const domain = axisContext.domainMs
 	if (!domain) return undefined
-	const spanMs = domain[1] - domain[0]
+	const spanMs = Num.subtract(domain[1], domain[0])
 	if (spanMs <= 0) return undefined
 
 	return ({ value }: { value: Date }): "start" | "middle" | "end" => {
@@ -154,11 +158,14 @@ function edgeTickAnchor(axisContext: TimeseriesAxisContext) {
 		if (!Number.isFinite(at)) return "middle"
 
 		const label = formatBucketLabel(value.toISOString(), axisContext, "tick")
-		const fraction = Math.min(MAX_EDGE_FRACTION, (label.length * HALF_CHAR_PX) / NOMINAL_PLOT_WIDTH)
-		const slackMs = spanMs * fraction
+		const fraction = Num.ReducerMin.combine(
+			MAX_EDGE_FRACTION,
+			Num.divideUnsafe(Num.multiply(label.length, HALF_CHAR_PX), NOMINAL_PLOT_WIDTH),
+		)
+		const slackMs = Num.multiply(spanMs, fraction)
 
-		if (at >= domain[1] - slackMs) return "end"
-		if (at <= domain[0] + slackMs) return "start"
+		if (at >= Num.subtract(domain[1], slackMs)) return "end"
+		if (at <= Num.sum(domain[0], slackMs)) return "start"
 		return "middle"
 	}
 }

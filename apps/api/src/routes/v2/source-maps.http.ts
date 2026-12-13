@@ -10,7 +10,7 @@ import {
 import { isoTimestamp, isoTimestampOrNull, MapleApiV2, paginateOffsetQuery } from "@maple/domain/http/v2"
 import { V2InsufficientPermissions, type V2SourceMap } from "@maple/domain/http/v2"
 import type { SourceMapFileRow } from "@maple/db/tables"
-import { Array as Arr, ByteSize, Effect, Option } from "effect"
+import { Number as Num, Array as Arr, ByteSize, Effect, Option } from "effect"
 import * as Policy from "@maple/domain/policy"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { SourceMapService } from "@maple/backend/services/sourcemaps/SourceMapService"
@@ -60,7 +60,7 @@ const readLimitedBody = (
 			Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(SOURCE_MAP_MAX_BYTES)),
 			Effect.mapError((error): SourceMapTooLargeError | SourceMapInvalidError =>
 				error.reason._tag === "RequestParseError" && error.reason.reason === "BodyTooLarge"
-					? tooLarge(SOURCE_MAP_MAX_BYTES + 1)
+					? tooLarge(Num.increment(SOURCE_MAP_MAX_BYTES))
 					: new SourceMapInvalidError({ message: "The request body could not be read." }),
 			),
 		)

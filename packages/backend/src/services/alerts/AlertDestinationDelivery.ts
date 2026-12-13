@@ -13,7 +13,7 @@ import {
 } from "@maple/domain/http"
 import { MAPLE_PRODUCT_ID, type ProductId } from "@maple/domain/product"
 import { projectAlertLifecycleEvent } from "@maple/alerting-core"
-import { Effect, Result, Schema } from "effect"
+import { DateTime, Effect, Result, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import type { EnvApi } from "@maple/backend/platform/Env"
 import { secretKeyringFromEnv, type SecretKeyring } from "@maple/backend/platform/SecretBox"
@@ -222,7 +222,7 @@ export const makeAlertDestinationDelivery = (options: {
 						: null,
 				linkUrl: links.rebase(context.linkUrl),
 				chatUrl: composeRuleUrl(context, links.baseUrl),
-				sentAt: new Date(context.sentAtMs).toISOString(),
+				sentAt: DateTime.formatIso(DateTime.makeUnsafe(context.sentAtMs)),
 				// A product org's alert names its product, so a card redrawn later (an ack) keeps it.
 				...(links.productId === MAPLE_PRODUCT_ID ? undefined : { product: { name: links.name } }),
 			} satisfies {

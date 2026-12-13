@@ -2,6 +2,7 @@
 // climbs by one per second has to read as a rate of 1/s in every bucket, the first and the
 // partial last one included.
 
+import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -11,13 +12,16 @@ import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_span_calls"
 const METRIC = "traces.span.metrics.calls"
 // Yesterday, not a fixed date: the rollup's 90-day TTL would drop an older day's rows in a merge.
-const DAY = Str.slice(0, 10)(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
+const DAY = Str.slice(
+	0,
+	10,
+)(DateTime.formatIso(DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - 24 * 60 * 60 * 1000)))
 
 const Row = Schema.Struct({
 	bucket: Schema.String,
@@ -27,7 +31,7 @@ const decodeRows = decodeJsonEachRow(Row)
 
 const twoDigits = (n: number): string => Str.padStart(2, "0")(String(n))
 const clock = (minute: number): string =>
-	`${DAY} ${twoDigits(Math.floor(minute / 60))}:${twoDigits(minute % 60)}:00`
+	`${DAY} ${twoDigits(floor(minute / 60))}:${twoDigits(minute % 60)}:00`
 
 describeWithChdb("span-metrics calls hourly rate", () => {
 	let dir = ""

@@ -1,7 +1,8 @@
+import { floor } from "@maple/math"
 import * as Policy from "@maple/domain/policy"
 import { at } from "../../testing/indexed"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	OrgId,
@@ -40,7 +41,8 @@ const tenant: TenantContext = {
 
 const HOUR = 3_600_000
 const END = Date.UTC(2026, 9, 8)
-const wire = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+const wire = (ms: number) =>
+	Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const traceId = (n: number) => Str.padStart(32, "0")(n.toString(16))
 
 const run = (n: number, result: string, startedAt: number, extra: Record<string, unknown> = {}) => ({
@@ -168,7 +170,7 @@ describe("CiAnalyticsService.analytics", () => {
 
 	it.effect("reads at most the newest year, in weekly buckets that cover it", () => {
 		const WEEK = 7 * 24 * HOUR
-		const week = (weeksAgo: number) => Math.floor((END - weeksAgo * WEEK) / WEEK) * WEEK
+		const week = (weeksAgo: number) => floor((END - weeksAgo * WEEK) / WEEK) * WEEK
 		const seriesRow = (weeksAgo: number, failed: number) => ({
 			bucket: wire(week(weeksAgo)),
 			runs: String(failed + 1),

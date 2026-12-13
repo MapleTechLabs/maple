@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import { Effect, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { foldObservation, type HysteresisRow } from "./hysteresis"
@@ -287,8 +288,8 @@ describe("single-tier rules behave exactly as the consecutive-count machine did"
 	it.each([1, 2, 3, 7, 42, 1234])("seed %i", (seed) => {
 		const rolls = lcg(seed)(300)
 		const [first = 0, second = 0] = rolls
-		const n = 1 + Math.floor(first * 3)
-		const r = 1 + Math.floor(second * 3)
+		const n = 1 + floor(first * 3)
+		const r = 1 + floor(second * 3)
 		const values = Arr.map(rolls.slice(2), (roll) => (roll < 0.1 ? null : roll < 0.55 ? 15 : 5))
 
 		const tiered = replay([warnAt(10)], values, { n, r })

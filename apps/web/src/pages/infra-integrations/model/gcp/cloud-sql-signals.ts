@@ -14,7 +14,7 @@ import {
 } from "./list-model"
 import { gcpMetricReader } from "./tabs"
 import { gcpRailFacts, type GcpRailFact } from "./workload-signals"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 
 const DATABASE = "gcp.cloud_sql"
 
@@ -65,7 +65,7 @@ export const gcpSqlEdition = (edition: string | null): string | undefined =>
 		: Arr.join(
 				Arr.map(
 					Str.split("_")(edition),
-					(word) => Str.slice(0, 1)(word) + Str.toLowerCase(Str.slice(1)(word)),
+					(word) => `${Str.slice(0, 1)(word)}${Str.toLowerCase(Str.slice(1)(word))}`,
 				),
 				" ",
 			)
@@ -100,18 +100,18 @@ export function gcpStatements(
 	rows: GcpCloudSqlTopQueriesResponse["data"],
 	points: ReadonlyArray<GcpBucketPoint>,
 ): ReadonlyArray<GcpStatement> {
-	const whole = Math.max(
+	const whole = Num.ReducerMax.combine(
 		gcpMetricReader(gcpWindowPoints(points)).total(`${DATABASE}.query.execution.time`),
-		Arr.reduce(rows, 0, (sum, row) => sum + row.executionSeconds),
+		Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.executionSeconds)),
 	)
-	const share = (part: number, of: number) => (of > 0 ? part / of : 0)
+	const share = (part: number, of: number) => (of > 0 ? Num.divideUnsafe(part, of) : 0)
 	return Arr.map(rows, (row) => ({
 		queryHash: row.queryHash,
 		querystring: row.statement,
 		calls: row.calls,
-		p50LatencyMillis: row.calls > 0 ? row.p50Seconds * 1000 : null,
-		p95LatencyMillis: row.calls > 0 ? row.p95Seconds * 1000 : null,
-		totalExecutionMillis: row.executionSeconds * 1000,
+		p50LatencyMillis: row.calls > 0 ? Num.multiply(row.p50Seconds, 1000) : null,
+		p95LatencyMillis: row.calls > 0 ? Num.multiply(row.p95Seconds, 1000) : null,
+		totalExecutionMillis: Num.multiply(row.executionSeconds, 1000),
 		executionShare: share(row.executionSeconds, whole),
 		rows: row.rowCount,
 		lockShare: share(row.lockSeconds, row.executionSeconds),
@@ -217,7 +217,10 @@ export function gcpMatchStatements(
 		const services = [...new Set(Arr.map(found, (query) => query.sampleService))]
 		matched.set(row.queryHash, {
 			services,
-			serviceCount: Math.max(services.length, ...Arr.map(found, (query) => query.serviceCount)),
+			serviceCount: Num.ReducerMax.combineAll([
+				services.length,
+				...Arr.map(found, (query) => query.serviceCount),
+			]),
 			appP95Ms: top.p95DurationMs,
 			queryKeys: [...new Set(Arr.map(found, (query) => query.queryKey))],
 		})
@@ -263,7 +266,9 @@ export function gcpAppWait(
 		if (app === undefined || db === null) return []
 		const appP95Ms = app.appP95Ms
 		const [service] = app.services
-		return service !== undefined && appP95Ms >= APP_WAIT_RATIO * db && appP95Ms - db >= APP_WAIT_MIN_MS
+		return service !== undefined &&
+			appP95Ms >= Num.multiply(APP_WAIT_RATIO, db) &&
+			Num.subtract(appP95Ms, db) >= APP_WAIT_MIN_MS
 			? [{ service, statement: row.querystring, appP95Ms, dbP95Ms: db }]
 			: []
 	})
@@ -271,7 +276,11 @@ export function gcpAppWait(
 		Arr.head(
 			Arr.sort(
 				waits,
-				Order.flip(Order.mapInput(Order.Number, (wait: GcpAppWait) => wait.appP95Ms / wait.dbP95Ms)),
+				Order.flip(
+					Order.mapInput(Order.Number, (wait: GcpAppWait) =>
+						Num.divideUnsafe(wait.appP95Ms, wait.dbP95Ms),
+					),
+				),
 			),
 		),
 	)
@@ -308,7 +317,7 @@ export function gcpConnectionPeak(
 
 /** The pool ran out: open connections reached 90% of `max_connections`. */
 export const gcpPoolFull = (peak: GcpConnectionPeak | undefined): boolean =>
-	peak !== undefined && peak.max !== null && peak.open >= GCP_LIMIT_FRACTION * peak.max
+	peak !== undefined && peak.max !== null && peak.open >= Num.multiply(GCP_LIMIT_FRACTION, peak.max)
 
 /**
  * How healthy PostgreSQL is underneath: deadlocks, transaction IDs used toward wraparound, the
@@ -347,9 +356,14 @@ export function gcpCloudSqlHealth(points: ReadonlyArray<GcpBucketPoint>): Readon
 			? [
 					{
 						label: "cache hit",
-						value: `${((cached / blocks) * 100).toFixed(1)}%`,
+						value: `${Num.multiply(Num.divideUnsafe(cached, blocks), 100).toFixed(1)}%`,
 						// Higher is better: most reads should come from memory.
-						tone: cached / blocks >= 0.99 ? "ok" : cached / blocks >= 0.95 ? "warn" : "crit",
+						tone:
+							Num.divideUnsafe(cached, blocks) >= 0.99
+								? "ok"
+								: Num.divideUnsafe(cached, blocks) >= 0.95
+									? "warn"
+									: "crit",
 					} as const,
 				]
 			: []),
@@ -380,7 +394,7 @@ function cloudSqlFacts(
 			{ label: "read replica", value: replica.name },
 			...(replica.lagSeconds === undefined
 				? []
-				: [{ label: "replica lag", value: formatLatency(replica.lagSeconds * 1000) }]),
+				: [{ label: "replica lag", value: formatLatency(Num.multiply(replica.lagSeconds, 1000)) }]),
 		]),
 	]
 }

@@ -4,7 +4,7 @@
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { packageKey } from "@maple/domain/package-advisories"
 import { parseLockfile } from "@maple/lockfiles"
-import { Console, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Console, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { basename, dirname } from "node:path"
 import { PackageAdvisoryCatalog } from "../src/services/security/PackageAdvisoryCatalog"
@@ -100,8 +100,8 @@ const compare = (path: string) =>
 						)}`,
 					]
 		})
-		const total = Arr.reduce([...ours.values()], 0, (sum, list) => sum + list.length)
-		const theirTotal = Arr.reduce([...theirs.values()], 0, (sum, list) => sum + list.length)
+		const total = Arr.reduce([...ours.values()], 0, (sum, list) => Num.sum(sum, list.length))
+		const theirTotal = Arr.reduce([...theirs.values()], 0, (sum, list) => Num.sum(sum, list.length))
 		yield* Console.log(
 			`${lines.length === 0 ? "MATCH" : "DIFF "} ${path}: ${parsed.packages.length} packages, ${total} advisories (osv-scanner ${theirTotal})`,
 		)

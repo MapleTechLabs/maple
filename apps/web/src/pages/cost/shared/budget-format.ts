@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import type { CostDimension, CostFilters } from "@maple/domain/cost"
 import {
 	type CostBudgetBasis,
@@ -72,7 +73,7 @@ export const spentText = (budget: Pick<CostBudget, "amount" | "currency">, spent
 	`${formatMoney(spent, budget.currency)} of ${formatMoney(budget.amount, budget.currency)}`
 
 /** A share of a budget, rounded down: 99.6% must not read as reached before an alert opens on it. */
-export const percentText = (percent: number): string => `${Math.floor(percent)}%`
+export const percentText = (percent: number): string => `${floor(percent)}%`
 
 /** "$1,200.00 by Nov 30", or null before the period has a forecast. */
 export const forecastText = (

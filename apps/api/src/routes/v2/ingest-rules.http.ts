@@ -12,7 +12,7 @@ import {
 	V2ParameterInvalid,
 	type V2IngestRule,
 } from "@maple/domain/http/v2"
-import { Clock, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, Schema, Array as Arr } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import * as Policy from "@maple/domain/policy"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
@@ -20,9 +20,9 @@ import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService
 import { IngestRulePreviewService } from "@maple/backend/services/org/IngestRulePreviewService"
 import { diffAuditChanges, pickPresentFields } from "@/routes/v2/audit-changes"
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 const isSignal = Schema.is(IngestRuleSignal)
-const MAX_STATS_WINDOW_MS = 62 * DAY_MS
+const MAX_STATS_WINDOW_MS = Num.multiply(62, DAY_MS)
 
 const toV2IngestRule = (rule: IngestRule): V2IngestRule => ({
 	id: rule.id,
@@ -79,8 +79,10 @@ export const HttpV2IngestRulesLive = HttpApiBuilder.group(MapleApiV2, "ingestRul
 							? yield* Clock.currentTimeMillis
 							: timestampMs(query.end_time)
 					const startMs =
-						query.start_time === undefined ? endMs - DAY_MS : timestampMs(query.start_time)
-					if (!(startMs < endMs) || endMs - startMs > MAX_STATS_WINDOW_MS) {
+						query.start_time === undefined
+							? Num.subtract(endMs, DAY_MS)
+							: timestampMs(query.start_time)
+					if (!(startMs < endMs) || Num.subtract(endMs, startMs) > MAX_STATS_WINDOW_MS) {
 						return yield* V2ParameterInvalid.make(
 							"start_time must be before end_time, at most 62 days apart.",
 							{
@@ -144,9 +146,9 @@ export const HttpV2IngestRulesLive = HttpApiBuilder.group(MapleApiV2, "ingestRul
 							span_name: entry.spanName,
 							reason: entry.reason,
 							keep_percent: entry.keepPercent,
-							records: Math.round(entry.records),
-							bytes: Math.round(entry.bytes),
-							saved_bytes: Math.round(entry.savedBytes),
+							records: Num.round(entry.records, 0),
+							bytes: Num.round(entry.bytes, 0),
+							saved_bytes: Num.round(entry.savedBytes, 0),
 							share: entry.share,
 						})),
 					}

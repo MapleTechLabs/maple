@@ -8,7 +8,7 @@ import {
 	type PodInfraTimeseriesRequest,
 	type WorkloadInfraTimeseriesRequest,
 } from "@maple/domain/http"
-import { Array as Arr, Effect, Result } from "effect"
+import { Number as Num, Array as Arr, Effect, Result } from "effect"
 
 /**
  * Helpers shared between the query-engine handlers and the app-side query
@@ -55,8 +55,8 @@ export const toCloudflareFilters = (payload: {
 export const partitionWindowAround = (timestamp: string): { startTime: string; endTime: string } => {
 	const ms = parseWarehouseDateTime(timestamp)
 	return {
-		startTime: formatWarehouseDateTime(ms - 3_600_000),
-		endTime: formatWarehouseDateTime(ms + 3_600_000),
+		startTime: formatWarehouseDateTime(Num.subtract(ms, 3_600_000)),
+		endTime: formatWarehouseDateTime(Num.sum(ms, 3_600_000)),
 	}
 }
 

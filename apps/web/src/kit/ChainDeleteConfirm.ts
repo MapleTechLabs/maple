@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html"
 import type { V2EscalationChain } from "@maple/domain/http/v2"
 import { pluralize } from "@maple/ui/lib/format"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 // `page/alerts/shared/chain-delete-confirm` (Effect UI), same markup.
 
@@ -57,7 +57,7 @@ export const chainDeleteConfirm = <M>(
 						Typography(h, { size: "sm", tone: "muted" }).children(
 							names.length === 0
 								? `${ruleIds.length} ${pluralize(ruleIds.length, "rule")}`
-								: `and ${ruleIds.length - names.length} more`,
+								: `and ${Num.subtract(ruleIds.length, names.length)} more`,
 						),
 					),
 			),

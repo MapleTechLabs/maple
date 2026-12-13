@@ -11,7 +11,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 // BOUNDARY: This module owns unparsed external values and narrows them before domain use.
 import type { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import { Context, Effect, Layer, Predicate, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Context, Effect, Layer, Predicate, Array as Arr, Record as Rec } from "effect"
 import { FEEDBACK_TOOL, type McpInvalidInputError, type McpToolResult } from "./tools/types"
 import { McpRuntimeServicesLive, type McpToolRuntimeRequirements } from "./tools/runtime-services"
 import { CurrentMcpRequestTenant, CurrentMcpTenant, toRequestTenantSchema } from "./tenant"
@@ -130,10 +130,8 @@ const dispatchInSpan = Effect.fn("McpToolDispatcher.call")(function* (
 		Effect.tap((result) =>
 			Effect.annotateCurrentSpan({
 				"result.isError": result.isError === true,
-				"maple.mcp.result.chars": Arr.reduce(
-					result.content,
-					0,
-					(total, block) => total + block.text.length,
+				"maple.mcp.result.chars": Arr.reduce(result.content, 0, (total, block) =>
+					Num.sum(total, block.text.length),
 				),
 				"maple.mcp.result.structured": result.structuredContent !== undefined,
 				...(result.failureCategory === undefined

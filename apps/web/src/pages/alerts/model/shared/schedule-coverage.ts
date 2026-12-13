@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import {
 	onCallAt,
 	renderOnCall,
@@ -11,7 +12,7 @@ import type { OnCallOverride } from "@maple/domain/http"
 import type { UserId } from "@maple/primitives"
 import { zonedDateParts } from "@maple/query-client/datetime"
 import { zonedDayStart } from "@maple/views/kit/shift-timeline.helpers"
-import { Array as Arr, Option, Result, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Result, Schema, String as Str } from "effect"
 import { layerStartMs, restrictionError, type Form, type LayerDraft } from "./schedule-draft"
 
 export { type Interval }
@@ -102,7 +103,7 @@ export const draftCoverage = (
 	/** Who can still be paged; as when paging, someone who left covers nothing. Default: everyone. */
 	isPresent?: OnCallOptions["isPresent"],
 ): Coverage => {
-	const gapFrom = Math.max(fromMs, nowMs)
+	const gapFrom = Num.ReducerMax.combine(fromMs, nowMs)
 	return Option.match(draftConfigOf(form), {
 		onNone: () => ({
 			layers: Arr.map(form.layers, () => Option.none()),
@@ -140,8 +141,8 @@ export const previewRange = (
 	weekOffset: number,
 	days: number,
 ): Interval => ({
-	startMs: zonedDayStart(nowMs, timeZone, weekOffset * 7),
-	endMs: zonedDayStart(nowMs, timeZone, weekOffset * 7 + days),
+	startMs: zonedDayStart(nowMs, timeZone, Num.multiply(weekOffset, 7)),
+	endMs: zonedDayStart(nowMs, timeZone, Num.sum(Num.multiply(weekOffset, 7), days)),
 })
 
 // COPY
@@ -193,10 +194,10 @@ export const gapRangeText = (gap: Interval, timeZone: string, checkedToMs: numbe
 
 /** "16h", "1h 30m", "3d 4h": a gap's length. Minutes show only under a day; a longer one reads in days and hours. */
 export const durationText = (ms: number): string => {
-	const minutes = Math.round(ms / 60_000)
-	const days = Math.floor(minutes / 1440)
-	const hours = Math.floor((minutes % 1440) / 60)
-	const mins = minutes % 60
+	const minutes = Num.round(Num.divideUnsafe(ms, 60_000), 0)
+	const days = floor(Num.divideUnsafe(minutes, 1440))
+	const hours = floor(Num.divideUnsafe(Num.remainder(minutes, 1440), 60))
+	const mins = Num.remainder(minutes, 60)
 	const parts = [
 		...(days > 0 ? [`${days}d`] : []),
 		...(hours > 0 ? [`${hours}h`] : []),
@@ -210,7 +211,10 @@ export const longestGap = (gaps: ReadonlyArray<Interval>): Option.Option<Interva
 	Arr.reduce(gaps, Option.none<Interval>(), (best, gap) =>
 		Option.match(best, {
 			onNone: () => Option.some(gap),
-			onSome: (b) => (gap.endMs - gap.startMs > b.endMs - b.startMs ? Option.some(gap) : best),
+			onSome: (b) =>
+				Num.subtract(gap.endMs, gap.startMs) > Num.subtract(b.endMs, b.startMs)
+					? Option.some(gap)
+					: best,
 		}),
 	)
 
@@ -241,6 +245,6 @@ export const gapSummary = (gaps: ReadonlyArray<Interval>, scope: GapScope): stri
 	return Option.match(longestGap(gaps), {
 		onNone: () => "Covered in this period",
 		onSome: (longest) =>
-			`${gaps.length} ${gaps.length === 1 ? "gap" : "gaps"} in this period, longest ${durationText(longest.endMs - longest.startMs)}${isOpenGap(longest, scope.checkedToMs) ? " or longer" : ""} (${gapRangeText(longest, scope.timeZone, scope.checkedToMs)})`,
+			`${gaps.length} ${gaps.length === 1 ? "gap" : "gaps"} in this period, longest ${durationText(Num.subtract(longest.endMs, longest.startMs))}${isOpenGap(longest, scope.checkedToMs) ? " or longer" : ""} (${gapRangeText(longest, scope.timeZone, scope.checkedToMs)})`,
 	})
 }

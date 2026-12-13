@@ -5,6 +5,7 @@
 // bound fits every poller on it: twice its lease. Railway, PlanetScale, Google Cloud, Vercel and
 // Supabase use it; the pollers not on it yet still pass their own bound here, or none.
 
+import * as Num from "effect/Number"
 import * as PG from "@maple-dev/effect-orm/postgres"
 
 /**
@@ -18,15 +19,18 @@ export const leaseClaimable = <P>(
 ) =>
 	corruptBeyondMs === undefined
 		? PG.or(leaseUntil.isNull(), leaseUntil.lt(now))
-		: PG.or(leaseUntil.isNull(), leaseUntil.lt(now), leaseUntil.gt(now + corruptBeyondMs))
+		: PG.or(leaseUntil.isNull(), leaseUntil.lt(now), leaseUntil.gt(Num.sum(now, corruptBeyondMs)))
 
 /** Still the lease this tick's claim wrote, so a tick that outlived it never touches a successor's. */
 export const leaseStillOurs = <P>(leaseUntil: PG.Expr<number | null, P>, claimedUntil: number | null) =>
 	claimedUntil === null ? leaseUntil.isNull() : leaseUntil.eq(claimedUntil)
 
-const BACKOFF_BASE_MS = 15 * 60_000
-const BACKOFF_MAX_MS = 24 * 60 * 60_000
+const BACKOFF_BASE_MS = Num.multiply(15, 60_000)
+const BACKOFF_MAX_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 
 /** The backoff a claim sets: 15 minutes doubled per consecutive failure, capped at a day. */
 export const nextImportBackoffMs = (consecutiveFailures: number): number =>
-	Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.min(consecutiveFailures, 16))
+	Num.ReducerMin.combine(
+		BACKOFF_MAX_MS,
+		Num.multiply(BACKOFF_BASE_MS, 2 ** Num.ReducerMin.combine(consecutiveFailures, 16)),
+	)

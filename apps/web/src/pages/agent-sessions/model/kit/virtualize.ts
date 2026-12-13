@@ -1,5 +1,5 @@
 import { Virtualizer } from "@tanstack/virtual-core"
-import { Schema, type Stream, Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Schema, type Stream, Array as Arr, String as Str, Option } from "effect"
 import {
 	batchedOnChange,
 	DOM_OPTIONS,
@@ -105,7 +105,7 @@ const applyDirect = (instance: Instance, state: State, container: HTMLElement | 
 	}
 	Arr.forEach(instance.getVirtualItems(), (item) => {
 		const element = instance.elementsCache.get(item.key)
-		const next = item.start - state.scrollMargin
+		const next = Num.subtract(item.start, state.scrollMargin)
 		if (element === undefined || state.positions.get(element) === next) return
 		state.positions.set(element, next)
 		element.style.transform = `translate3d(0, ${next}px, 0)`

@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import {
 	STATUS_PAGE_HISTORY_DAYS,
 	type StatusPageDayBar,
@@ -5,7 +6,7 @@ import {
 	type StatusPagePublicSnapshot,
 	uptimePercent,
 } from "@maple/domain/status-page"
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr } from "effect"
 import { barComponents, barState, calendarEntries, componentMarks } from "./history"
 
 /** Most days `/api/v1/uptime.json` returns: all the snapshot carries. */
@@ -22,7 +23,9 @@ const DAY_STATUS = {
 /** Floored to 4 decimals, like the page floors to 2: a day with downtime never reads as 100. */
 const percentOf = (days: ReadonlyArray<StatusPageDayBar>): number | null => {
 	const percent = uptimePercent(days)
-	return percent === null ? null : Math.floor(Number((percent * 10_000).toFixed(6))) / 10_000
+	return percent === null
+		? null
+		: Num.divideUnsafe(floor(Number(Num.multiply(percent, 10_000).toFixed(6))), 10_000)
 }
 
 /**
@@ -65,6 +68,6 @@ export const renderUptimeJson = (
 				})),
 			}
 		}),
-		generated_at: new Date(snapshot.generatedAt).toISOString(),
+		generated_at: DateTime.formatIso(DateTime.makeUnsafe(snapshot.generatedAt)),
 	}
 }

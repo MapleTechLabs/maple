@@ -1,3 +1,4 @@
+import { PI } from "@maple/math"
 import { Result } from "effect"
 import { describe, expect, it } from "vitest"
 import { instantFunction, natsortLess } from "./instant-functions"
@@ -23,7 +24,7 @@ describe("math functions", () => {
 			{ labels: { a: "1" }, value: 2, t: T },
 		])
 		expect(values("sgn", [-3, 0, 4])).toEqual([-1, 0, 1])
-		expect(values("deg", [Math.PI])).toEqual([180])
+		expect(values("deg", [PI])).toEqual([180])
 		expect(values("ln", [-1])).toEqual([Number.NaN])
 	})
 
@@ -36,6 +37,8 @@ describe("math functions", () => {
 	it("round uses floor(v*inv + 0.5)/inv, so halves round up", () => {
 		expect(values("round", [2.5, -2.5, 1.24])).toEqual([3, -2, 1])
 		expect(values("round", [1.26, 7], [0.5])).toEqual([1.5, 7])
+		expect(values("round", [1], [0])).toEqual([Number.NaN])
+		expect(values("round", [1], [Infinity])).toEqual([Number.NaN])
 	})
 
 	it("clamp, clamp_min and clamp_max", () => {

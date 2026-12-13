@@ -1,8 +1,9 @@
+import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import type { MigrationModuleContext } from "@maple/local-server/local-store-migration-module"
@@ -10,7 +11,8 @@ import { localSchemaSnapshot } from "@maple/local-server/local-schema-history"
 import { describeWithChdb } from "./libchdb-test-support"
 import { migrationStep, openStore } from "./local-store-step-test-support"
 
-const iso = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+const iso = (ms: number) =>
+	Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const decodeColumns = decodeJsonEachRow(
 	Schema.Struct({
@@ -55,8 +57,8 @@ describeWithChdb("v68 -> v69 trace_index sorts by RetentionDays", () => {
 	let targetDataDir = ""
 	let freshDataDir = ""
 	let context: MigrationModuleContext
-	const nowMs = Date.now()
-	const bucket = iso(Math.floor((nowMs - 3_600_000) / 3_600_000) * 3_600_000)
+	const nowMs = DateTime.nowUnsafe().epochMilliseconds
+	const bucket = iso(floor((nowMs - 3_600_000) / 3_600_000) * 3_600_000)
 
 	beforeAll(async () => {
 		root = await mkdtemp(join(tmpdir(), "maple-trace-index-retention-"))

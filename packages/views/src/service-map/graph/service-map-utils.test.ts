@@ -1,3 +1,4 @@
+import { hypot } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import {
 	buildFlowElements,
@@ -15,7 +16,7 @@ import type {
 	ServiceMapOverviewRow,
 	ServicePlatform,
 } from "./service-map-types"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 const nodeById = <N extends { id: string }>(nodes: ReadonlyArray<N>, id: string): N =>
 	Option.getOrThrow(Arr.findFirst(nodes, (n) => n.id === id))
@@ -505,7 +506,7 @@ describe("computeNodePositions namespace clustering", () => {
 		const pos = computeNodePositions(nodes, edges)
 		const bandOf = (ids: string[]) => {
 			const ys = Arr.map(ids, (id) => pos.get(id)!.y)
-			return { min: Math.min(...ys), max: Math.max(...ys) }
+			return { min: Num.ReducerMin.combineAll(ys), max: Num.ReducerMax.combineAll(ys) }
 		}
 		const backend = bandOf(["api", "auth"])
 		const frontend = bandOf(["web", "cart"])
@@ -535,9 +536,12 @@ describe("computeNodePositions namespace clustering", () => {
 		const backend = ys(["api", "auth", dbNodeId("postgresql", "")])
 		const frontend = ys(["web", "cart"])
 		// The backend lane, database included, does not overlap the frontend lane.
-		const backendMax = Math.max(...backend) + NODE_H
-		const frontendMax = Math.max(...frontend) + NODE_H
-		expect(backendMax <= Math.min(...frontend) || frontendMax <= Math.min(...backend)).toBe(true)
+		const backendMax = Num.ReducerMax.combineAll(backend) + NODE_H
+		const frontendMax = Num.ReducerMax.combineAll(frontend) + NODE_H
+		expect(
+			backendMax <= Num.ReducerMin.combineAll(frontend) ||
+				frontendMax <= Num.ReducerMin.combineAll(backend),
+		).toBe(true)
 	})
 
 	it("lays out a database shared across namespaces below the namespaced clusters", () => {
@@ -556,7 +560,11 @@ describe("computeNodePositions namespace clustering", () => {
 		})
 		const pos = computeNodePositions(nodes, edges)
 		const dbY = pos.get(dbNodeId("postgresql", ""))!.y
-		const maxServiceY = Math.max(pos.get("api")!.y, pos.get("auth")!.y, pos.get("web")!.y)
+		const maxServiceY = Num.ReducerMax.combineAll([
+			pos.get("api")!.y,
+			pos.get("auth")!.y,
+			pos.get("web")!.y,
+		])
 		expect(dbY).toBeGreaterThan(maxServiceY)
 	})
 })
@@ -702,7 +710,7 @@ describe("layout anchoring on the synchronous fallback", () => {
 			Arr.reduce(survivors, 0, (sum, id) => {
 				const from = previous.get(id)!
 				const to = positions.get(id)!
-				return sum + Math.hypot(to.x - from.x, to.y - from.y)
+				return sum + hypot(to.x - from.x, to.y - from.y)
 			}) / survivors.length
 
 		const unanchored = drift(computeFlatPositions(after.nodes, after.edges))

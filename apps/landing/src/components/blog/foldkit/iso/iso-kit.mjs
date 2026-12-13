@@ -1,18 +1,32 @@
 // Vendored from the Anatomy skill kit (MIT, Copyright (c) 2026 Ryan).
+import * as Num from "effect/Number"
+import { PI, abs, atan2, ceil, cos, floor, hypot, imul, sin, sqrt } from "@maple/math"
 export const AZIMUTH = 45
 export const ELEVATION = 30
 export const SHADES = 4
-const RADIANS = Math.PI / 180
-const UNIT = Math.sqrt(1.6)
+const RADIANS = Num.divideUnsafe(PI, 180)
+const UNIT = sqrt(1.6)
 export function cameraOf({ scale, azimuth = AZIMUTH, elevation = ELEVATION }) {
-	const a = azimuth * RADIANS
-	const e = elevation * RADIANS
-	return { sinA: Math.sin(a), cosA: Math.cos(a), sinE: Math.sin(e), cosE: Math.cos(e), k: scale * UNIT }
+	const a = Num.multiply(azimuth, RADIANS)
+	const e = Num.multiply(elevation, RADIANS)
+	return { sinA: sin(a), cosA: cos(a), sinE: sin(e), cosE: cos(e), k: Num.multiply(scale, UNIT) }
 }
 export function iso([x, y, z], projection) {
 	const { origin } = projection
 	const { sinA, cosA, sinE, cosE, k } = cameraOf(projection)
-	return [origin[0] + (x * sinA - y * cosA) * k, origin[1] + ((x * cosA + y * sinA) * sinE - z * cosE) * k]
+	return [
+		Num.sum(origin[0], Num.multiply(Num.subtract(Num.multiply(x, sinA), Num.multiply(y, cosA)), k)),
+		Num.sum(
+			origin[1],
+			Num.multiply(
+				Num.subtract(
+					Num.multiply(Num.sum(Num.multiply(x, cosA), Num.multiply(y, sinA)), sinE),
+					Num.multiply(z, cosE),
+				),
+				k,
+			),
+		),
+	]
 }
 export function towardViewer(projection) {
 	const { sinA, cosA } = cameraOf(projection)
@@ -20,61 +34,85 @@ export function towardViewer(projection) {
 }
 export function depthOf([x, y, z], projection) {
 	const { sinA, cosA, sinE, cosE } = cameraOf(projection)
-	return (x * cosA + y * sinA) * cosE + z * sinE
+	return Num.sum(
+		Num.multiply(Num.sum(Num.multiply(x, cosA), Num.multiply(y, sinA)), cosE),
+		Num.multiply(z, sinE),
+	)
 }
 const tenth = (value) => {
-	const text = (Math.round(value * 10) / 10).toFixed(1).replace(/\.0$/, "")
+	const text = Num.divideUnsafe(Num.round(Num.multiply(value, 10), 0), 10)
+		.toFixed(1)
+		.replace(/\.0$/, "")
 	return text === "-0" ? "0" : text
 }
 export function pathOf(points, closed = false) {
 	if (!points.length) return ""
-	return (
-		points.map(([x, y], at) => `${at ? "L" : "M"}${tenth(x)} ${tenth(y)}`).join("") + (closed ? "Z" : "")
-	)
+	return `${points.map(([x, y], at) => `${at ? "L" : "M"}${tenth(x)} ${tenth(y)}`).join("")}${closed ? "Z" : ""}`
 }
 export const joinPaths = (paths) => paths.filter(Boolean).join("")
 export function roundedPlan({ x, y, w, d, r }, steps = 8) {
-	const radius = Math.max(0, Math.min(r, w / 2, d / 2))
+	const radius = Num.ReducerMax.combine(
+		0,
+		Num.ReducerMin.combineAll([r, Num.divideUnsafe(w, 2), Num.divideUnsafe(d, 2)]),
+	)
 	const corners = [
-		[x + w - radius, y + radius, -90],
-		[x + w - radius, y + d - radius, 0],
-		[x + radius, y + d - radius, 90],
-		[x + radius, y + radius, 180],
+		[Num.subtract(Num.sum(x, w), radius), Num.sum(y, radius), -90],
+		[Num.subtract(Num.sum(x, w), radius), Num.subtract(Num.sum(y, d), radius), 0],
+		[Num.sum(x, radius), Num.subtract(Num.sum(y, d), radius), 90],
+		[Num.sum(x, radius), Num.sum(y, radius), 180],
 	]
 	const out = []
 	for (const [cx, cy, start] of corners) {
 		const count = radius > 0 ? steps : 0
-		for (let step = 0; step <= count; step++) {
-			const angle = (start + (count > 0 ? (90 * step) / count : 45)) * RADIANS
-			out.push([cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)])
+		for (let step = 0; step <= count; step = Num.increment(step)) {
+			const angle = Num.multiply(
+				Num.sum(start, count > 0 ? Num.divideUnsafe(Num.multiply(90, step), count) : 45),
+				RADIANS,
+			)
+			out.push([
+				Num.sum(cx, Num.multiply(radius, cos(angle))),
+				Num.sum(cy, Num.multiply(radius, sin(angle))),
+			])
 		}
 	}
 	return out
 }
 function signedArea(points) {
 	let area = 0
-	for (let index = 0; index < points.length; index++) {
+	for (let index = 0; index < points.length; index = Num.increment(index)) {
 		const [ax, ay] = points[index]
-		const [bx, by] = points[(index + 1) % points.length]
-		area += ax * by - bx * ay
+		const [bx, by] = points[Num.remainder(Num.increment(index), points.length)]
+		area = Num.sum(area, Num.subtract(Num.multiply(ax, by), Num.multiply(bx, ay)))
 	}
-	return area / 2
+	return Num.divideUnsafe(area, 2)
 }
 const oriented = (points) => (signedArea(points) < 0 ? [...points].reverse() : points)
 function convexHull(points) {
-	const sorted = [...points].sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]))
+	const sorted = [...points].sort((a, b) =>
+		a[0] !== b[0] ? Num.subtract(a[0], b[0]) : Num.subtract(a[1], b[1]),
+	)
 	if (sorted.length < 3) return sorted
-	const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+	const cross = (o, a, b) =>
+		Num.subtract(
+			Num.multiply(Num.subtract(a[0], o[0]), Num.subtract(b[1], o[1])),
+			Num.multiply(Num.subtract(a[1], o[1]), Num.subtract(b[0], o[0])),
+		)
 	const lower = []
 	for (const point of sorted) {
-		while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0)
+		while (
+			lower.length >= 2 &&
+			cross(lower[Num.subtract(lower.length, 2)], lower[Num.decrement(lower.length)], point) <= 0
+		)
 			lower.pop()
 		lower.push(point)
 	}
 	const upper = []
-	for (let index = sorted.length - 1; index >= 0; index--) {
+	for (let index = Num.decrement(sorted.length); index >= 0; index = Num.decrement(index)) {
 		const point = sorted[index]
-		while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0)
+		while (
+			upper.length >= 2 &&
+			cross(upper[Num.subtract(upper.length, 2)], upper[Num.decrement(upper.length)], point) <= 0
+		)
 			upper.pop()
 		upper.push(point)
 	}
@@ -83,15 +121,19 @@ function convexHull(points) {
 function runsOf(flags, want) {
 	const count = flags.length
 	const runs = []
-	const start = flags.findIndex((flag, index) => flag !== flags[(index + count - 1) % count])
+	const start = flags.findIndex(
+		(flag, index) => flag !== flags[Num.remainder(Num.decrement(Num.sum(index, count)), count)],
+	)
 	if (start < 0)
-		return flags[0] === want ? [Array.from({ length: count + 1 }, (_, index) => index % count)] : []
+		return flags[0] === want
+			? [Array.from({ length: Num.increment(count) }, (_, index) => Num.remainder(index, count))]
+			: []
 	let run = null
-	for (let step = 0; step < count; step++) {
-		const index = (start + step) % count
+	for (let step = 0; step < count; step = Num.increment(step)) {
+		const index = Num.remainder(Num.sum(start, step), count)
 		if (flags[index] === want) {
 			if (!run) run = [index]
-			run.push((index + 1) % count)
+			run.push(Num.remainder(Num.increment(index), count))
 		} else if (run) {
 			runs.push(run)
 			run = null
@@ -107,15 +149,17 @@ export function extrude(ring, z, height, projection, options = {}) {
 	const [vx, vy] = towardViewer(projection)
 	const { sinA, cosA } = cameraOf(projection)
 	const normals = ring.map(([ax, ay], index) => {
-		const [bx, by] = ring[(index + 1) % count]
-		const dx = bx - ax
-		const dy = by - ay
-		const hyp = Math.hypot(dx, dy)
+		const [bx, by] = ring[Num.remainder(Num.increment(index), count)]
+		const dx = Num.subtract(bx, ax)
+		const dy = Num.subtract(by, ay)
+		const hyp = hypot(dx, dy)
 		const length = hyp === 0 ? 1 : hyp
-		return counter ? [dy / length, -dx / length] : [-dy / length, dx / length]
+		return counter
+			? [Num.divideUnsafe(dy, length), Num.divideUnsafe(-dx, length)]
+			: [Num.divideUnsafe(-dy, length), Num.divideUnsafe(dx, length)]
 	})
-	const facing = normals.map(([nx, ny]) => nx * vx + ny * vy > 1e-9)
-	const top = ring.map(([x, y]) => iso([x, y, z + height], projection))
+	const facing = normals.map(([nx, ny]) => Num.sum(Num.multiply(nx, vx), Num.multiply(ny, vy)) > 1e-9)
+	const top = ring.map(([x, y]) => iso([x, y, Num.sum(z, height)], projection))
 	const bottom = ring.map(([x, y]) => iso([x, y, z], projection))
 	const outline = []
 	const crease = []
@@ -125,8 +169,8 @@ export function extrude(ring, z, height, projection, options = {}) {
 		if (height > 0) outline.push(pathOf(run.map((index) => bottom[index])))
 	}
 	if (height > 0) {
-		for (let index = 0; index < count; index++) {
-			if (facing[(index + count - 1) % count] !== facing[index])
+		for (let index = 0; index < count; index = Num.increment(index)) {
+			if (facing[Num.remainder(Num.decrement(Num.sum(index, count)), count)] !== facing[index])
 				outline.push(pathOf([top[index], bottom[index]]))
 		}
 	}
@@ -135,9 +179,9 @@ export function extrude(ring, z, height, projection, options = {}) {
 		fill = pathOf(convexHull([...top, ...bottom]), true)
 	} else {
 		const parts = [pathOf(oriented(top), true), pathOf(oriented(bottom), true)]
-		for (let index = 0; index < count; index++) {
+		for (let index = 0; index < count; index = Num.increment(index)) {
 			if (!facing[index]) continue
-			const next = (index + 1) % count
+			const next = Num.remainder(Num.increment(index), count)
 			parts.push(pathOf(oriented([top[index], top[next], bottom[next], bottom[index]]), true))
 		}
 		fill = parts.join("")
@@ -145,12 +189,18 @@ export function extrude(ring, z, height, projection, options = {}) {
 	const buckets = Array.from({ length: SHADES }, () => [])
 	if (height > 0) {
 		const [lx, ly] = [-sinA, cosA]
-		for (let index = 0; index < count; index++) {
+		for (let index = 0; index < count; index = Num.increment(index)) {
 			if (!facing[index]) continue
 			const [nx, ny] = normals[index]
-			const lit = (nx * lx + ny * ly + 1) / 2
-			const shade = Math.min(SHADES - 1, Math.max(0, Math.floor(lit * SHADES)))
-			const next = (index + 1) % count
+			const lit = Num.divideUnsafe(
+				Num.increment(Num.sum(Num.multiply(nx, lx), Num.multiply(ny, ly))),
+				2,
+			)
+			const shade = Num.ReducerMin.combine(
+				Num.decrement(SHADES),
+				Num.ReducerMax.combine(0, floor(Num.multiply(lit, SHADES))),
+			)
+			const next = Num.remainder(Num.increment(index), count)
 			buckets[shade].push(pathOf(oriented([top[index], top[next], bottom[next], bottom[index]]), true))
 		}
 	}
@@ -158,21 +208,24 @@ export function extrude(ring, z, height, projection, options = {}) {
 	if (options.bevel && options.bevel > 0) {
 		const by = options.bevel
 		const inset = ring.map(([x, y], index) => {
-			const [ax, ay] = normals[(index + count - 1) % count]
+			const [ax, ay] = normals[Num.remainder(Num.decrement(Num.sum(index, count)), count)]
 			const [bx, by2] = normals[index]
-			const mx = ax + bx
-			const my = ay + by2
-			const hyp = Math.hypot(mx, my)
+			const mx = Num.sum(ax, bx)
+			const my = Num.sum(ay, by2)
+			const hyp = hypot(mx, my)
 			const length = hyp === 0 ? 1 : hyp
-			return [x - (mx / length) * by, y - (my / length) * by]
+			return [
+				Num.subtract(x, Num.multiply(Num.divideUnsafe(mx, length), by)),
+				Num.subtract(y, Num.multiply(Num.divideUnsafe(my, length), by)),
+			]
 		})
-		const insetTop = inset.map(([x, y]) => iso([x, y, z + height], projection))
+		const insetTop = inset.map(([x, y]) => iso([x, y, Num.sum(z, height)], projection))
 		bevel = runsOf(facing, true)
 			.map((run) =>
 				pathOf([
 					top[run[0]],
 					...run.slice(1, -1).map((index) => insetTop[index]),
-					top[run[run.length - 1]],
+					top[run[Num.decrement(run.length)]],
 				]),
 			)
 			.join("")
@@ -192,19 +245,19 @@ export function slabOf(plan, z, height, projection, steps = 8, bevel = 0) {
 }
 export function circleRing(cx, cy, radius, steps = 40) {
 	return Array.from({ length: steps }, (_, step) => {
-		const angle = (step / steps) * Math.PI * 2
-		return [cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)]
+		const angle = Num.multiply(Num.multiply(Num.divideUnsafe(step, steps), PI), 2)
+		return [Num.sum(cx, Num.multiply(radius, cos(angle))), Num.sum(cy, Num.multiply(radius, sin(angle)))]
 	})
 }
 export function cylinder(cx, cy, radius, z, height, projection, steps = 32, bevel = 0) {
 	return extrude(circleRing(cx, cy, radius, steps), z, height, projection, { convex: true, bevel })
 }
 export const insetPlan = ({ x, y, w, d, r }, by) => ({
-	x: x + by,
-	y: y + by,
-	w: w - by * 2,
-	d: d - by * 2,
-	r: Math.max(0, r - by),
+	x: Num.sum(x, by),
+	y: Num.sum(y, by),
+	w: Num.subtract(w, Num.multiply(by, 2)),
+	d: Num.subtract(d, Num.multiply(by, 2)),
+	r: Num.ReducerMax.combine(0, Num.subtract(r, by)),
 })
 export function onTop(points, z, projection, closed = false) {
 	return pathOf(
@@ -222,37 +275,51 @@ export const ring = (cx, cy, radius, z, projection, steps = 40) =>
 export const pointsAt = (points, projection) => points.map((point) => iso(point, projection))
 export function dotGrid(x, y, columns, rows, gap, z, projection) {
 	const dots = []
-	for (let row = 0; row < rows; row++) {
-		for (let column = 0; column < columns; column++)
-			dots.push(iso([x + column * gap, y + row * gap, z], projection))
+	for (let row = 0; row < rows; row = Num.increment(row)) {
+		for (let column = 0; column < columns; column = Num.increment(column))
+			dots.push(
+				iso(
+					[Num.sum(x, Num.multiply(column, gap)), Num.sum(y, Num.multiply(row, gap)), z],
+					projection,
+				),
+			)
 	}
 	return dots
 }
 export function corners({ x, y, w, d }, inset = 0) {
 	return [
-		[x + inset, y + inset],
-		[x + w - inset, y + inset],
-		[x + inset, y + d - inset],
-		[x + w - inset, y + d - inset],
+		[Num.sum(x, inset), Num.sum(y, inset)],
+		[Num.subtract(Num.sum(x, w), inset), Num.sum(y, inset)],
+		[Num.sum(x, inset), Num.subtract(Num.sum(y, d), inset)],
+		[Num.subtract(Num.sum(x, w), inset), Num.subtract(Num.sum(y, d), inset)],
 	]
 }
 export function boxCorners({ x, y, w, d }, z0, z1) {
 	const out = []
-	for (const px of [x, x + w]) for (const py of [y, y + d]) for (const z of [z0, z1]) out.push([px, py, z])
+	for (const px of [x, Num.sum(x, w)])
+		for (const py of [y, Num.sum(y, d)]) for (const z of [z0, z1]) out.push([px, py, z])
 	return out
 }
 export function knurl(cx, cy, radius, z0, z1, count, projection, inset = 0.4) {
 	const [vx, vy] = towardViewer(projection)
 	const lines = []
-	for (let index = 0; index < count; index++) {
-		const angle = (index / count) * Math.PI * 2
-		const nx = Math.cos(angle)
-		const ny = Math.sin(angle)
-		if (nx * vx + ny * vy < 0.15) continue
+	for (let index = 0; index < count; index = Num.increment(index)) {
+		const angle = Num.multiply(Num.multiply(Num.divideUnsafe(index, count), PI), 2)
+		const nx = cos(angle)
+		const ny = sin(angle)
+		if (Num.sum(Num.multiply(nx, vx), Num.multiply(ny, vy)) < 0.15) continue
 		lines.push(
 			segment(
-				[cx + radius * nx, cy + radius * ny, z0 + inset],
-				[cx + radius * nx, cy + radius * ny, z1 - inset],
+				[
+					Num.sum(cx, Num.multiply(radius, nx)),
+					Num.sum(cy, Num.multiply(radius, ny)),
+					Num.sum(z0, inset),
+				],
+				[
+					Num.sum(cx, Num.multiply(radius, nx)),
+					Num.sum(cy, Num.multiply(radius, ny)),
+					Num.subtract(z1, inset),
+				],
 				projection,
 			),
 		)
@@ -261,11 +328,23 @@ export function knurl(cx, cy, radius, z0, z1, count, projection, inset = 0.4) {
 }
 export function sideArc(cx, cy, radius, z, projection, steps = 24) {
 	const [vx, vy] = towardViewer(projection)
-	const facing = Math.atan2(vy, vx)
+	const facing = atan2(vy, vx)
 	const points = []
-	for (let step = 0; step <= steps; step++) {
-		const angle = facing - Math.PI / 2 + (step / steps) * Math.PI
-		points.push(iso([cx + radius * Math.cos(angle), cy + radius * Math.sin(angle), z], projection))
+	for (let step = 0; step <= steps; step = Num.increment(step)) {
+		const angle = Num.sum(
+			Num.subtract(facing, Num.divideUnsafe(PI, 2)),
+			Num.multiply(Num.divideUnsafe(step, steps), PI),
+		)
+		points.push(
+			iso(
+				[
+					Num.sum(cx, Num.multiply(radius, cos(angle))),
+					Num.sum(cy, Num.multiply(radius, sin(angle))),
+					z,
+				],
+				projection,
+			),
+		)
 	}
 	return pathOf(points)
 }
@@ -274,11 +353,11 @@ export function ringSeam(ring, z, projection) {
 	const counter = signedArea(ring) > 0
 	const [vx, vy] = towardViewer(projection)
 	const facing = ring.map(([ax, ay], index) => {
-		const [bx, by] = ring[(index + 1) % count]
-		const dx = bx - ax
-		const dy = by - ay
+		const [bx, by] = ring[Num.remainder(Num.increment(index), count)]
+		const dx = Num.subtract(bx, ax)
+		const dy = Num.subtract(by, ay)
 		const [nx, ny] = counter ? [dy, -dx] : [-dy, dx]
-		return nx * vx + ny * vy > 1e-9
+		return Num.sum(Num.multiply(nx, vx), Num.multiply(ny, vy)) > 1e-9
 	})
 	return runsOf(facing, true)
 		.map((run) => pathOf(run.map((index) => iso([ring[index][0], ring[index][1], z], projection))))
@@ -288,30 +367,36 @@ export const sideSeam = (plan, z, projection, steps = 8) => ringSeam(ringOf(plan
 export function sideRing(center, radius, axis, projection, steps = 20) {
 	const [px, py, pz] = center
 	const points = []
-	for (let step = 0; step < steps; step++) {
-		const angle = (step / steps) * Math.PI * 2
-		const u = radius * Math.cos(angle)
-		const v = radius * Math.sin(angle)
-		points.push(iso(axis === "x" ? [px, py + u, pz + v] : [px + u, py, pz + v], projection))
+	for (let step = 0; step < steps; step = Num.increment(step)) {
+		const angle = Num.multiply(Num.multiply(Num.divideUnsafe(step, steps), PI), 2)
+		const u = Num.multiply(radius, cos(angle))
+		const v = Num.multiply(radius, sin(angle))
+		points.push(
+			iso(
+				axis === "x" ? [px, Num.sum(py, u), Num.sum(pz, v)] : [Num.sum(px, u), py, Num.sum(pz, v)],
+				projection,
+			),
+		)
 	}
 	return pathOf(points, true)
 }
 export function coil(from, to, center, radius, turns, axis, projection, perTurn = 16) {
-	const count = Math.max(1, Math.round(turns * perTurn))
+	const count = Num.ReducerMax.combine(1, Num.round(Num.multiply(turns, perTurn), 0))
 	const back = []
 	const front = []
 	let run = []
 	let near = null
-	for (let index = 0; index <= count; index++) {
-		const share = index / count
-		const angle = share * turns * Math.PI * 2
-		const u = radius * Math.cos(angle)
-		const v = radius * Math.sin(angle)
-		const along = from + (to - from) * share
+	for (let index = 0; index <= count; index = Num.increment(index)) {
+		const share = Num.divideUnsafe(index, count)
+		const angle = Num.multiply(Num.multiply(Num.multiply(share, turns), PI), 2)
+		const u = Num.multiply(radius, cos(angle))
+		const v = Num.multiply(radius, sin(angle))
+		const along = Num.sum(from, Num.multiply(Num.subtract(to, from), share))
 		const point =
-			axis === "x" ? [along, center[0] + u, center[1] + v] : [center[0] + u, along, center[1] + v]
-		const normal =
-			axis === "x" ? [0, Math.cos(angle), Math.sin(angle)] : [Math.cos(angle), 0, Math.sin(angle)]
+			axis === "x"
+				? [along, Num.sum(center[0], u), Num.sum(center[1], v)]
+				: [Num.sum(center[0], u), along, Num.sum(center[1], v)]
+		const normal = axis === "x" ? [0, cos(angle), sin(angle)] : [cos(angle), 0, sin(angle)]
 		const facing = depthOf(normal, projection) > 0
 		const flat = iso(point, projection)
 		if (near === null) near = facing
@@ -330,12 +415,16 @@ export function coil(from, to, center, radius, turns, axis, projection, perTurn 
 export function topTicks(from, to, step, every, edge, z, lengths, projection, axis = "x") {
 	const minor = []
 	const major = []
-	const first = Math.ceil(from / step) * step
-	for (let at = first, index = Math.round(first / step); at <= to + 1e-9; at += step, index++) {
-		const big = index % every === 0
+	const first = Num.multiply(ceil(Num.divideUnsafe(from, step)), step)
+	for (
+		let at = first, index = Num.round(Num.divideUnsafe(first, step), 0);
+		at <= Num.sum(to, 1e-9);
+		at = Num.sum(at, step), index = Num.increment(index)
+	) {
+		const big = Num.remainder(index, every) === 0
 		const length = big ? lengths[1] : lengths[0]
 		const a = axis === "x" ? [at, edge] : [edge, at]
-		const b = axis === "x" ? [at, edge + length] : [edge + length, at]
+		const b = axis === "x" ? [at, Num.sum(edge, length)] : [Num.sum(edge, length), at]
 		;(big ? major : minor).push(lineOnTop(a, b, z, projection))
 	}
 	return { minor: minor.join(""), major: major.join("") }
@@ -343,12 +432,16 @@ export function topTicks(from, to, step, every, edge, z, lengths, projection, ax
 export function sideTicks(from, to, step, every, face, top, lengths, projection, axis = "x") {
 	const minor = []
 	const major = []
-	const first = Math.ceil(from / step) * step
-	for (let at = first, index = Math.round(first / step); at <= to + 1e-9; at += step, index++) {
-		const big = index % every === 0
+	const first = Num.multiply(ceil(Num.divideUnsafe(from, step)), step)
+	for (
+		let at = first, index = Num.round(Num.divideUnsafe(first, step), 0);
+		at <= Num.sum(to, 1e-9);
+		at = Num.sum(at, step), index = Num.increment(index)
+	) {
+		const big = Num.remainder(index, every) === 0
 		const length = big ? lengths[1] : lengths[0]
 		const a = axis === "x" ? [at, face, top] : [face, at, top]
-		const b = axis === "x" ? [at, face, top - length] : [face, at, top - length]
+		const b = axis === "x" ? [at, face, Num.subtract(top, length)] : [face, at, Num.subtract(top, length)]
 		;(big ? major : minor).push(segment(a, b, projection))
 	}
 	return { minor: minor.join(""), major: major.join("") }
@@ -363,22 +456,22 @@ export function radialTicks(
 	lengths,
 	projection,
 	from = 0,
-	span = Math.PI * 2,
+	span = Num.multiply(PI, 2),
 ) {
 	const minor = []
 	const major = []
-	const closed = Math.abs(span - Math.PI * 2) < 1e-9
-	const steps = closed ? count : count + 1
-	for (let index = 0; index < steps; index++) {
-		const angle = from + (index / count) * span
-		const big = index % every === 0
-		const inner = radius - (big ? lengths[1] : lengths[0])
-		const sx = Math.sin(angle)
-		const sy = -Math.cos(angle)
+	const closed = abs(Num.subtract(span, Num.multiply(PI, 2))) < 1e-9
+	const steps = closed ? count : Num.increment(count)
+	for (let index = 0; index < steps; index = Num.increment(index)) {
+		const angle = Num.sum(from, Num.multiply(Num.divideUnsafe(index, count), span))
+		const big = Num.remainder(index, every) === 0
+		const inner = Num.subtract(radius, big ? lengths[1] : lengths[0])
+		const sx = sin(angle)
+		const sy = -cos(angle)
 		;(big ? major : minor).push(
 			lineOnTop(
-				[cx + sx * inner, cy + sy * inner],
-				[cx + sx * radius, cy + sy * radius],
+				[Num.sum(cx, Num.multiply(sx, inner)), Num.sum(cy, Num.multiply(sy, inner))],
+				[Num.sum(cx, Num.multiply(sx, radius)), Num.sum(cy, Num.multiply(sy, radius))],
 				z,
 				projection,
 			),
@@ -390,25 +483,25 @@ export const haloOf = (plan, z, height, projection) => slabOf(plan, z, height, p
 export function axisVector(projection, [dx, dy, dz]) {
 	const origin = iso([0, 0, 0], projection)
 	const moved = iso([dx, dy, dz], projection)
-	return [moved[0] - origin[0], moved[1] - origin[1]]
+	return [Num.subtract(moved[0], origin[0]), Num.subtract(moved[1], origin[1])]
 }
-const fine = (value) => Math.round(value * 100) / 100
+const fine = (value) => Num.divideUnsafe(Num.round(Num.multiply(value, 100), 0), 100)
 export function translateAlong(projection, by) {
 	const [x, y] = axisVector(projection, by)
 	return `translate(${fine(x)} ${fine(y)})`
 }
-const thousandth = (value) => Math.round(value * 1000) / 1000
+const thousandth = (value) => Num.divideUnsafe(Num.round(Num.multiply(value, 1000), 0), 1000)
 function axesAt(at, z, projection) {
 	const origin = iso([at[0], at[1], z], projection)
 	const along = (point) => {
 		const [px, py] = iso(point, projection)
-		return [px - origin[0], py - origin[1]]
+		return [Num.subtract(px, origin[0]), Num.subtract(py, origin[1])]
 	}
 	return {
 		origin,
-		x: along([at[0] + 1, at[1], z]),
-		y: along([at[0], at[1] + 1, z]),
-		z: along([at[0], at[1], z + 1]),
+		x: along([Num.increment(at[0]), at[1], z]),
+		y: along([at[0], Num.increment(at[1]), z]),
+		z: along([at[0], at[1], Num.increment(z)]),
 	}
 }
 const matrixOf = (u, v, origin) =>
@@ -430,7 +523,7 @@ export function sideMatrix(at, z, projection, face) {
 }
 export function screenRise(height, projection) {
 	const { cosE, k } = cameraOf(projection)
-	return height * cosE * k
+	return Num.multiply(Num.multiply(height, cosE), k)
 }
 export function fitProjection(
 	points,
@@ -442,15 +535,27 @@ export function fitProjection(
 	const flat = points.map((point) => iso(point, unit))
 	const xs = flat.map(([x]) => x)
 	const ys = flat.map(([, y]) => y)
-	const left = Math.min(...xs)
-	const right = Math.max(...xs)
-	const up = Math.min(...ys)
-	const down = Math.max(...ys)
-	const scale = Math.min((width - pad * 2) / (right - left), (height - pad * 2 - headroom) / (down - up))
+	const left = Num.ReducerMin.combineAll(xs)
+	const right = Num.ReducerMax.combineAll(xs)
+	const up = Num.ReducerMin.combineAll(ys)
+	const down = Num.ReducerMax.combineAll(ys)
+	const scale = Num.ReducerMin.combine(
+		Num.divideUnsafe(Num.subtract(width, Num.multiply(pad, 2)), Num.subtract(right, left)),
+		Num.divideUnsafe(
+			Num.subtract(Num.subtract(height, Num.multiply(pad, 2)), headroom),
+			Num.subtract(down, up),
+		),
+	)
 	return {
 		origin: [
-			width / 2 - ((left + right) / 2) * scale,
-			headroom + (height - headroom) / 2 - ((up + down) / 2) * scale,
+			Num.subtract(
+				Num.divideUnsafe(width, 2),
+				Num.multiply(Num.divideUnsafe(Num.sum(left, right), 2), scale),
+			),
+			Num.subtract(
+				Num.sum(headroom, Num.divideUnsafe(Num.subtract(height, headroom), 2)),
+				Num.multiply(Num.divideUnsafe(Num.sum(up, down), 2), scale),
+			),
 		],
 		scale,
 		azimuth,
@@ -504,7 +609,7 @@ export function dotsSvg(points, { size = 0.5, tone = "mid", pulse = false } = {}
 	const dots = points
 		.map(
 			([x, y, alpha], index) =>
-				`<circle cx="${tenth(x)}" cy="${tenth(y)}" r="${size}"${alpha !== undefined && alpha < 1 ? ` fill-opacity="${Math.max(0, alpha).toFixed(2)}"` : ""}${pulse ? ` data-pulse="" style="--pulse-at:${(index * 137) % 1600}ms"` : ""}/>`,
+				`<circle cx="${tenth(x)}" cy="${tenth(y)}" r="${size}"${alpha !== undefined && alpha < 1 ? ` fill-opacity="${Num.ReducerMax.combine(0, alpha).toFixed(2)}"` : ""}${pulse ? ` data-pulse="" style="--pulse-at:${Num.remainder(Num.multiply(index, 137), 1600)}ms"` : ""}/>`,
 		)
 		.join("")
 	return `<g class="iso-dots" data-tone="${tone}">${dots}</g>`
@@ -514,8 +619,8 @@ export function fadedSvg(list, style = {}) {
 	for (const entry of list) {
 		const [d, alpha] = Array.isArray(entry) ? entry : [entry.d, entry.alpha]
 		if (!d || !(alpha > 0.02)) continue
-		const level = Math.min(1, Math.round(alpha * 20) / 20)
-		groups.set(level, (groups.get(level) ?? "") + d)
+		const level = Num.ReducerMin.combine(1, Num.divideUnsafe(Num.round(Num.multiply(alpha, 20), 0), 20))
+		groups.set(level, Num.sum(groups.get(level) ?? "", d))
 	}
 	return [...groups]
 		.map(([alpha, d]) =>
@@ -525,51 +630,73 @@ export function fadedSvg(list, style = {}) {
 }
 export function fadeLineSvg(points, { fade = [0, 0], tone = "lo", className, stops = 6 } = {}) {
 	if (points.length < 2) return ""
-	const ease = (t) => t * t * (3 - 2 * t)
+	const ease = (t) => Num.multiply(Num.multiply(t, t), Num.subtract(3, Num.multiply(2, t)))
 	const hashOf = (text) => {
 		let hash = 2166136261
-		for (let index = 0; index < text.length; index++)
-			hash = Math.imul(hash ^ text.charCodeAt(index), 16777619)
+		for (let index = 0; index < text.length; index = Num.increment(index))
+			hash = imul(hash ^ text.charCodeAt(index), 16777619)
 		return (hash >>> 0).toString(36)
 	}
 	const lengths = [0]
-	for (let index = 1; index < points.length; index++)
+	for (let index = 1; index < points.length; index = Num.increment(index))
 		lengths.push(
-			lengths[index - 1] +
-				Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1]),
+			Num.sum(
+				lengths[Num.decrement(index)],
+				hypot(
+					Num.subtract(points[index][0], points[Num.decrement(index)][0]),
+					Num.subtract(points[index][1], points[Num.decrement(index)][1]),
+				),
+			),
 		)
 	const at = (length) => {
 		let index = 1
-		while (index < points.length - 1 && lengths[index] < length) index++
-		const span = lengths[index] !== lengths[index - 1] ? lengths[index] - lengths[index - 1] : 1
-		const t = Math.max(0, Math.min(1, (length - lengths[index - 1]) / span))
+		while (index < Num.decrement(points.length) && lengths[index] < length) index = Num.increment(index)
+		const span =
+			lengths[index] !== lengths[Num.decrement(index)]
+				? Num.subtract(lengths[index], lengths[Num.decrement(index)])
+				: 1
+		const t = Num.ReducerMax.combine(
+			0,
+			Num.ReducerMin.combine(
+				1,
+				Num.divideUnsafe(Num.subtract(length, lengths[Num.decrement(index)]), span),
+			),
+		)
 		return [
-			points[index - 1][0] + (points[index][0] - points[index - 1][0]) * t,
-			points[index - 1][1] + (points[index][1] - points[index - 1][1]) * t,
+			Num.sum(
+				points[Num.decrement(index)][0],
+				Num.multiply(Num.subtract(points[index][0], points[Num.decrement(index)][0]), t),
+			),
+			Num.sum(
+				points[Num.decrement(index)][1],
+				Num.multiply(Num.subtract(points[index][1], points[Num.decrement(index)][1]), t),
+			),
 		]
 	}
 	const pieceOf = (from, to) => [
 		at(from),
-		...points.filter((_, index) => lengths[index] > from + 1e-6 && lengths[index] < to - 1e-6),
+		...points.filter(
+			(_, index) => lengths[index] > Num.sum(from, 1e-6) && lengths[index] < Num.subtract(to, 1e-6),
+		),
 		at(to),
 	]
-	const total = lengths[lengths.length - 1]
+	const total = lengths[Num.decrement(lengths.length)]
 	if (total < 1e-6) return ""
 	let [start, end] = Array.isArray(fade) ? fade : [fade, fade]
-	if (start + end > total) {
-		const share = total / (start + end)
-		start *= share
-		end *= share
+	if (Num.sum(start, end) > total) {
+		const share = Num.divideUnsafe(total, Num.sum(start, end))
+		start = Num.multiply(start, share)
+		end = Num.multiply(end, share)
 	}
 	const paint = `var(--anatomy-${tone})`
 	const ramp = (piece, rising) => {
 		const d = pathOf(piece)
 		const [x1, y1] = piece[0]
-		const [x2, y2] = piece[piece.length - 1]
+		const [x2, y2] = piece[Num.decrement(piece.length)]
 		const id = `iso-fade-${hashOf(`${d}|${tone}|${rising}`)}`
-		const marks = Array.from({ length: stops + 1 }, (_, index) => {
-			const t = index / stops
-			const alpha = ease(rising ? t : 1 - t)
+		const marks = Array.from({ length: Num.increment(stops) }, (_, index) => {
+			const t = Num.divideUnsafe(index, stops)
+			const alpha = ease(rising ? t : Num.subtract(1, t))
 			return `<stop offset="${t.toFixed(3)}" stop-opacity="${alpha.toFixed(3)}" style="stop-color:${paint}"/>`
 		}).join("")
 		const gradient = `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${tenth(x1)}" y1="${tenth(y1)}" x2="${tenth(x2)}" y2="${tenth(y2)}">${marks}</linearGradient>`
@@ -577,9 +704,9 @@ export function fadeLineSvg(points, { fade = [0, 0], tone = "lo", className, sto
 	}
 	const parts = []
 	if (start > 0.05) parts.push(ramp(pieceOf(0, start), true))
-	if (total - end - start > 0.05)
-		parts.push(lineSvg(pathOf(pieceOf(start, total - end)), { tone, className }))
-	if (end > 0.05) parts.push(ramp(pieceOf(total - end, total), false))
+	if (Num.subtract(Num.subtract(total, end), start) > 0.05)
+		parts.push(lineSvg(pathOf(pieceOf(start, Num.subtract(total, end))), { tone, className }))
+	if (end > 0.05) parts.push(ramp(pieceOf(Num.subtract(total, end), total), false))
 	return `<g class="iso-fade">${parts.join("")}</g>`
 }
 export function wireSvg(

@@ -1,7 +1,9 @@
+import { ceil as mathCeil } from "@maple/math"
 import { ALERT_EVALUATION_INTERVALS } from "@maple/domain/http/alerts"
 import { describe, expect, it } from "vitest"
 import {
 	serviceHealthSnapshotHours,
+	localCalendarDate,
 	bucketTimeline,
 	BUCKET_POLICIES,
 	cacheSnapSecondsForRange,
@@ -35,7 +37,7 @@ import {
 	zonedDateParts,
 	zonedPartsToEpochMs,
 } from "./datetime"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, DateTime as DT, Array as Arr, String as Str, Option } from "effect"
 
 describe("warehouseDateTimeToIso", () => {
 	it("appends Z to a tz-less space-separated DateTime", () => {
@@ -239,7 +241,7 @@ describe("computeBucketSecondsForWidth", () => {
 		// 7d @ 1400px → 432s → 5m = 2016 points → 10m = 1008 → 15m = 672.
 		const bucket = computeBucketSecondsForWidth(0, 7 * DAY, { maxDataPoints: 1400 })
 		expect(bucket).toBe(900)
-		expect(Math.ceil((7 * DAY) / 1000 / bucket)).toBeLessThanOrEqual(MAX_AUTO_DATA_POINTS)
+		expect(mathCeil((7 * DAY) / 1000 / bucket)).toBeLessThanOrEqual(MAX_AUTO_DATA_POINTS)
 		// A ludicrous width is clamped to the same ceiling.
 		expect(computeBucketSecondsForWidth(0, 12 * HOUR, { maxDataPoints: 100_000 })).toBe(60)
 	})
@@ -378,7 +380,9 @@ describe("alertQueryLimits", () => {
 
 	it("stays under the query engine's 30s ceiling at every interval", () => {
 		expect(
-			Math.max(...Arr.map([1, 5, 10, 15, 30, 60], (n) => alertQueryLimits(n).timeSeconds)),
+			Num.ReducerMax.combineAll(
+				Arr.map([1, 5, 10, 15, 30, 60], (n) => alertQueryLimits(n).timeSeconds),
+			),
 		).toBeLessThan(30)
 	})
 
@@ -558,7 +562,7 @@ describe("resolveRelativeRange", () => {
 	const now = AT("2026-03-08T14:30:00.000Z")
 
 	const startOfLocalDayOf = (epochMs: number): number => {
-		const d = new Date(epochMs)
+		const d = DT.toDateUtc(DT.makeUnsafe(epochMs))
 		d.setHours(0, 0, 0, 0)
 		return d.getTime()
 	}
@@ -571,7 +575,7 @@ describe("resolveRelativeRange", () => {
 	it("counts days and weeks as whole local calendar days, today included", () => {
 		// "7d" is the last seven days on the calendar — local midnight six days
 		// ago — not a rolling 168 hours that starts mid-afternoon.
-		const week = new Date(resolveRelativeRange("7d", now)!.startMs)
+		const week = DT.toDateUtc(DT.makeUnsafe(resolveRelativeRange("7d", now)!.startMs))
 		expect(week.getHours()).toBe(0)
 		expect(week.getMinutes()).toBe(0)
 		expect(week.getSeconds()).toBe(0)
@@ -602,7 +606,7 @@ describe("resolveRelativeRange", () => {
 	it("uses real calendar months, not 30-day approximations", () => {
 		// The MCP resolver used to do `days: amount * 30`, so "1mo" from 8 March
 		// landed on 6 February instead of 8 February.
-		const start = new Date(resolveRelativeRange("1mo", now)!.startMs)
+		const start = DT.toDateUtc(DT.makeUnsafe(resolveRelativeRange("1mo", now)!.startMs))
 		expect(start.getMonth()).toBe(1)
 		expect(start.getDate()).toBe(8)
 	})
@@ -610,23 +614,23 @@ describe("resolveRelativeRange", () => {
 	it("clamps the day of month when the target month is shorter", () => {
 		// 31 March minus one month is 28 February, never 3 March. Mirrors
 		// date-fns `subMonths`, which the web app relied on.
-		const march31 = new Date(2026, 2, 31, 12, 0, 0).getTime()
-		const start = new Date(resolveRelativeRange("1mo", march31)!.startMs)
+		const march31 = localCalendarDate(2026, 2, 31, 12, 0, 0).getTime()
+		const start = DT.toDateUtc(DT.makeUnsafe(resolveRelativeRange("1mo", march31)!.startMs))
 		expect(start.getMonth()).toBe(1)
 		expect(start.getDate()).toBe(28)
 	})
 
 	it("clamps across a year boundary too", () => {
-		const march31 = new Date(2026, 2, 31, 12, 0, 0).getTime()
-		const start = new Date(resolveRelativeRange("13mo", march31)!.startMs)
+		const march31 = localCalendarDate(2026, 2, 31, 12, 0, 0).getTime()
+		const start = DT.toDateUtc(DT.makeUnsafe(resolveRelativeRange("13mo", march31)!.startMs))
 		expect(start.getFullYear()).toBe(2025)
 		expect(start.getMonth()).toBe(1)
 		expect(start.getDate()).toBe(28)
 	})
 
 	it("resolves 'today' to local midnight", () => {
-		const midday = new Date(2026, 2, 8, 13, 45, 0).getTime()
-		const start = new Date(resolveRelativeRange("today", midday)!.startMs)
+		const midday = localCalendarDate(2026, 2, 8, 13, 45, 0).getTime()
+		const start = DT.toDateUtc(DT.makeUnsafe(resolveRelativeRange("today", midday)!.startMs))
 		expect(start.getHours()).toBe(0)
 		expect(start.getMinutes()).toBe(0)
 		expect(start.getSeconds()).toBe(0)

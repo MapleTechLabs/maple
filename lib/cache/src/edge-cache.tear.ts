@@ -1,5 +1,5 @@
 import * as Oracle from "@maple/oracle/simulation"
-import { Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect } from "effect"
 import { makeEdgeCacheService, type EdgeCacheReadStatus } from "./edge-cache"
 import { makeOutboundSlotsCell } from "./outbound-slots"
 
@@ -13,7 +13,7 @@ const open = (bug: string | undefined) => {
 			name: "memory",
 			get: () =>
 				Effect.gen(function* () {
-					calls++
+					calls = Num.increment(calls)
 					yield* Effect.sleep(25)
 				}),
 			put: () => Effect.void,
@@ -57,7 +57,7 @@ export default Oracle.simulate({
 	step(state, action) {
 		if ("Wait" in action) state.probeDue = true
 		else {
-			state.calls += state.calls < 2 ? action.Read.clients : state.probeDue ? 1 : 0
+			state.calls = Num.sum(state.calls, state.calls < 2 ? action.Read.clients : state.probeDue ? 1 : 0)
 			state.probeDue = false
 		}
 	},

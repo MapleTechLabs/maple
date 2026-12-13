@@ -4,7 +4,7 @@ import {
 	listWarehouseTables,
 	type TableInfo,
 } from "@maple/backend/services/warehouse/warehouse-catalog"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { matchAllIndexed, replaceWith } from "@maple/strings"
 
 /** The column an unknown-identifier error names, as written. */
@@ -41,7 +41,7 @@ export const referencedTableNames = (sql: string): ReadonlyArray<string> => {
 				)(text),
 				{ onNone: () => [], onSome: (at) => [{ name: t.name, at }] },
 			),
-		).sort((a, b) => a.at - b.at),
+		).sort((a, b) => Num.subtract(a.at, b.at)),
 		(t) => t.name,
 	)
 }
@@ -140,10 +140,10 @@ const identifierFix = (
 	if (Option.isNone(qualified)) return undefined
 	const [only, ...others] = Arr.filter(
 		qualified.value.columns,
-		(c) => fold(c.name) === fold(Str.slice(dot + 1)(written)),
+		(c) => fold(c.name) === fold(Str.slice(Num.increment(dot))(written)),
 	)
 	return only !== undefined && others.length === 0
-		? `${Str.slice(0, dot + 1)(written)}${only.name}`
+		? `${Str.slice(0, Num.increment(dot))(written)}${only.name}`
 		: undefined
 }
 
@@ -156,11 +156,11 @@ const escapeRegExp = (text: string) => Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"
 const replaceIdentifier = (sql: string, written: string, replacement: string): string => {
 	const pattern = new RegExp(`(?<![\\w.])${escapeRegExp(written)}(?![\\w.(])`, "g")
 	const spans = Arr.map(matchAllIndexed(identifierText(sql), pattern), (m) => {
-		const quote = sql[m.index - 1]
-		const quoted = (quote === "`" || quote === '"') && sql[m.index + written.length] === quote
+		const quote = sql[Num.decrement(m.index)]
+		const quoted = (quote === "`" || quote === '"') && sql[Num.sum(m.index, written.length)] === quote
 		return quoted
-			? { start: m.index - 1, end: m.index + written.length + 1 }
-			: { start: m.index, end: m.index + written.length }
+			? { start: Num.decrement(m.index), end: Num.increment(Num.sum(m.index, written.length)) }
+			: { start: m.index, end: Num.sum(m.index, written.length) }
 	})
 	return Arr.reduceRight(
 		spans,

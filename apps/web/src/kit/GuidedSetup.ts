@@ -9,7 +9,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { docsUrl } from "./docs"
 import {
 	AGENT_PROMPT_COPY,
@@ -253,7 +253,7 @@ export const ConnectInstructions = <M, R = never>(
 							code: entry.code,
 							language: entry.label,
 							lang: entry.lang,
-							className: cn(REPLAY_BLOCK_CLASS, index < blocks.length - 1 && "mb-3"),
+							className: cn(REPLAY_BLOCK_CLASS, index < Num.decrement(blocks.length) && "mb-3"),
 							copyKey: entry.id,
 							onCopy: options.onSnippetCopy?.("instrument"),
 						}),

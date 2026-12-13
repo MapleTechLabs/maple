@@ -1,4 +1,5 @@
-import { Clock, Context, Effect, Layer, Array as Arr } from "effect"
+import { floor } from "@maple/math"
+import { Number as Num, Clock, Context, Effect, Layer, Array as Arr } from "effect"
 import {
 	SourceUsage,
 	SourceUsageBucket,
@@ -9,11 +10,14 @@ import {
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 
-const HOUR_MS = 60 * 60 * 1000
+const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /** 24 whole-hour buckets: from the start of the hour 23 hours ago through now. */
 const usageWindow = Effect.map(Clock.currentTimeMillis, (now) => {
-	const windowStart = Math.floor(now / HOUR_MS) * HOUR_MS - 23 * HOUR_MS
+	const windowStart = Num.subtract(
+		Num.multiply(floor(Num.divideUnsafe(now, HOUR_MS)), HOUR_MS),
+		Num.multiply(23, HOUR_MS),
+	)
 	return {
 		windowStart,
 		windowEnd: now,
@@ -53,7 +57,7 @@ export class SourceUsageService extends Context.Service<SourceUsageService>()(
 							metrics: row.metrics,
 							bytes: row.bytes,
 						}),
-				).sort((a, b) => a.hour - b.hour)
+				).sort((a, b) => Num.subtract(a.hour, b.hour))
 				return new SourceUsage({ windowStart, windowEnd, buckets })
 			})
 

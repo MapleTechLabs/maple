@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { BIOMES } from "./biome"
@@ -45,7 +46,7 @@ describe("wildsOf", () => {
 })
 
 describe("featureOf", () => {
-	const keys = Arr.makeBy(400, (index) => `${index % 20},${Math.floor(index / 20)}`)
+	const keys = Arr.makeBy(400, (index) => `${index % 20},${floor(index / 20)}`)
 	const meadow = BIOMES[0]
 	const highland = Arr.findFirst(BIOMES, (biome) => biome.id === "highland")
 

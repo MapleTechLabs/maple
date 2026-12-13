@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -87,10 +87,10 @@ describe("Effect clocks and arithmetic", () => {
 		])
 	})
 
-	test("the CI config covers workspace helpers and direct imports, with separate allowances per rule", () => {
-		// Isolate the fixture and its baseline from the working tree.
+	test("the CI config checks every Effect workspace helper and direct import", () => {
+		// Run the actual CI configuration against an isolated fixture.
 		const dir = mkdtempSync(join(tmpdir(), "maple-effect-lint-"))
-		for (const name of ["node_modules", "lib"]) {
+		for (const name of ["node_modules", "lib", "scripts"]) {
 			symlinkSync(join(ROOT, name), join(dir, name), "dir")
 		}
 		for (const name of [".oxlintrc.json", ".oxlintrc.effect.json"]) {
@@ -100,20 +100,6 @@ describe("Effect clocks and arithmetic", () => {
 			mkdirSync(join(dir, file, ".."), { recursive: true })
 			writeFileSync(join(dir, file), text)
 		}
-		// The plugin resolves its baseline relative to itself.
-		cpSync(join(ROOT, "scripts/oxlint-plugins"), join(dir, "scripts/oxlint-plugins"), { recursive: true })
-		write(
-			"scripts/oxlint-plugins/effect-numbers-baseline.json",
-			JSON.stringify({
-				"no-native-date": {
-					"apps/api/src/legacy.ts": 1,
-					"apps/api/src/cleaned.ts": 1,
-					"apps/api/src/increased.ts": 1,
-				},
-				"no-native-math": { "apps/api/src/legacy.ts": 1 },
-			}),
-		)
-		mkdirSync(join(dir, "packages/ui/src/styles"), { recursive: true })
 		write("tsconfig.json", JSON.stringify({ include: ["**/*.ts"] }))
 		write("apps/api/package.json", JSON.stringify({ dependencies: { effect: "*" } }))
 		write("packages/effect-sdk/package.json", JSON.stringify({ peerDependencies: { effect: "*" } }))
@@ -127,39 +113,21 @@ describe("Effect clocks and arithmetic", () => {
 		]) {
 			write(`${path}/stamp.ts`, source)
 		}
-		write("apps/api/src/legacy.ts", source)
-		write("apps/api/src/cleaned.ts", "export const value = 1")
 		write("apps/api/src/increased.ts", "export const times = [Date.now(), Date.now()]")
 		write("packages/effect-sdk/src/stamp.test.ts", source)
-		write("scripts/check.ts", 'import { Effect } from "effect"\n' + source)
+		write("check.ts", 'import { Effect } from "effect"\n' + source)
 		const run = spawnSync(
 			OXLINT,
-			[
-				"-c",
-				".oxlintrc.effect.json",
-				"--quiet",
-				"--format",
-				"unix",
-				"apps",
-				"packages",
-				"scripts/check.ts",
-			],
+			["-c", ".oxlintrc.effect.json", "--quiet", "--format", "unix", "apps", "packages", "check.ts"],
 			{ cwd: dir, encoding: "utf8" },
 		)
 		rmSync(dir, { recursive: true, force: true })
 		const reports = run.stdout.split("\n").filter((line) => line.includes("maple(no-native-"))
 		const rules = (file: string) => rulesOf(reports.filter((line) => line.includes(`${file}:`))).sort()
-		for (const file of [
-			"apps/api/src/stamp.ts",
-			"packages/effect-sdk/src/stamp.ts",
-			"scripts/check.ts",
-		]) {
+		for (const file of ["apps/api/src/stamp.ts", "packages/effect-sdk/src/stamp.ts", "check.ts"]) {
 			expect(rules(file)).toEqual(["no-native-arithmetic", "no-native-date", "no-native-math"])
 		}
-		expect(rules("apps/api/src/legacy.ts")).toEqual(["no-native-arithmetic"])
 		expect(rules("apps/api/src/increased.ts")).toEqual(["no-native-date", "no-native-date"])
-		expect(rules("apps/api/src/cleaned.ts")).toEqual(["no-native-date"])
-		expect(run.stdout).toContain("bun run lint:effect-numbers-baseline")
 		expect(rules("packages/effect-sdk/src/stamp.test.ts")).toEqual(["no-native-date", "no-native-math"])
 		expect(rules("packages/effect-sdk/bench/stamp.ts")).toEqual([])
 		expect(rules("packages/browser/src/stamp.ts")).toEqual([])

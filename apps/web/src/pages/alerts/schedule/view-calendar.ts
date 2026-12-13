@@ -19,7 +19,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { PreviewShift } from "../model/shared/coverage-preview"
 import { editScheduleHref, formatShiftEdge } from "../model/shared/oncall-schedules"
 import { memberImageOf, memberName, type OrgMember } from "../model/shared/org-members"
@@ -125,12 +125,12 @@ export const CalendarSection = (h: H, v: ScheduleView) => {
 			lanes: Arr.map(schedule.layers, (layer, index) => ({
 				key: `layer-${index}`,
 				label: layer.name,
-				detail: `Layer ${index + 1}`,
+				detail: `Layer ${Num.increment(index)}`,
 				shifts: Option.map(shifts, (s) => Arr.map(s.layers[index] ?? [], previewShiftOf)),
 				emptyText: "Not active in this period",
 			})),
 			final,
-			gaps: uncoveredIntervals(final, Math.max(fromMs, nowMs), toMs),
+			gaps: uncoveredIntervals(final, Num.ReducerMax.combine(fromMs, nowMs), toMs),
 			nameOf: (userId) => memberName(v.members, userId),
 			onPrevious: Msg.ClickedPreviousWeek(),
 			onNext: Msg.ClickedNextWeek(),

@@ -1,4 +1,5 @@
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { floatingRemainder } from "@maple/math"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { tokenProperty } from "../../charts/theme-colors"
 import { VIEWPORT_ATTRIBUTE } from "../xyflow/attach"
 import {
@@ -94,26 +95,36 @@ const drawFrame = (
 	if (tracks.length === 0) return false
 	const { x: tx, y: ty, zoom } = camera
 	const { dpr } = size
-	ctx.setTransform(zoom * dpr, 0, 0, zoom * dpr, tx * dpr, ty * dpr)
+	ctx.setTransform(
+		Num.multiply(zoom, dpr),
+		0,
+		0,
+		Num.multiply(zoom, dpr),
+		Num.multiply(tx, dpr),
+		Num.multiply(ty, dpr),
+	)
 	const margin = 40
-	const left = -tx / zoom - margin
-	const top = -ty / zoom - margin
-	const right = left + size.cssW / zoom + margin * 2
-	const bottom = top + size.cssH / zoom + margin * 2
+	const left = Num.subtract(Num.divideUnsafe(-tx, zoom), margin)
+	const top = Num.subtract(Num.divideUnsafe(-ty, zoom), margin)
+	const right = Num.sum(Num.sum(left, Num.divideUnsafe(size.cssW, zoom)), Num.multiply(margin, 2))
+	const bottom = Num.sum(Num.sum(top, Num.divideUnsafe(size.cssH, zoom)), Num.multiply(margin, 2))
 	const visible = (track: Track) =>
 		!(track.maxX < left || track.minX > right || track.maxY < top || track.minY > bottom)
 	let painted = false
 	ctx.lineCap = "round"
 	for (const track of tracks) {
-		track.phase = (track.phase + (elapsed * PACKET_SPEED) / track.spacing) % 1
+		track.phase = floatingRemainder(
+			Num.sum(track.phase, Num.divideUnsafe(Num.multiply(elapsed, PACKET_SPEED), track.spacing)),
+			1,
+		)
 		if (!visible(track)) continue
 		// A dimmer, narrower tail follows the head through each corner.
-		const offset = -track.phase * track.spacing
+		const offset = Num.multiply(-track.phase, track.spacing)
 		ctx.strokeStyle = track.sourceColor
 		ctx.globalAlpha = 0.82
 		ctx.lineWidth = 2.5
 		ctx.setLineDash(track.tail)
-		ctx.lineDashOffset = offset + TAIL_OFFSET
+		ctx.lineDashOffset = Num.sum(offset, TAIL_OFFSET)
 		ctx.stroke(track.line)
 		ctx.setLineDash(track.dash)
 		ctx.lineDashOffset = offset
@@ -132,13 +143,27 @@ const drawFrame = (
 	if (!painted) return false
 	ctx.globalCompositeOperation = "destination-out"
 	ctx.fillStyle = fade
-	const scale = zoom * dpr
+	const scale = Num.multiply(zoom, dpr)
 	for (const track of tracks) {
 		if (!visible(track)) continue
 		const { start, end } = track
-		ctx.setTransform(scale, 0, 0, scale, start.x * scale + tx * dpr, start.y * scale + ty * dpr)
+		ctx.setTransform(
+			scale,
+			0,
+			0,
+			scale,
+			Num.sum(Num.multiply(start.x, scale), Num.multiply(tx, dpr)),
+			Num.sum(Num.multiply(start.y, scale), Num.multiply(ty, dpr)),
+		)
 		ctx.fillRect(-4, -4.5, 20, 9)
-		ctx.setTransform(-scale, 0, 0, scale, end.x * scale + tx * dpr, end.y * scale + ty * dpr)
+		ctx.setTransform(
+			-scale,
+			0,
+			0,
+			scale,
+			Num.sum(Num.multiply(end.x, scale), Num.multiply(tx, dpr)),
+			Num.sum(Num.multiply(end.y, scale), Num.multiply(ty, dpr)),
+		)
 		ctx.fillRect(-4, -4.5, 20, 9)
 	}
 	ctx.globalCompositeOperation = "source-over"
@@ -154,11 +179,11 @@ export const animate = (canvas: HTMLCanvasElement) => {
 	const pathCache: PathCache = new Map()
 	const size = { cssW: 0, cssH: 0, dpr: 1 }
 	const resize = () => {
-		size.dpr = Math.min(2, nonZeroOr(window.devicePixelRatio, 1))
+		size.dpr = Num.ReducerMin.combine(2, nonZeroOr(window.devicePixelRatio, 1))
 		size.cssW = canvas.clientWidth
 		size.cssH = canvas.clientHeight
-		const width = Math.max(1, Math.round(size.cssW * size.dpr))
-		const height = Math.max(1, Math.round(size.cssH * size.dpr))
+		const width = Num.ReducerMax.combine(1, Num.round(Num.multiply(size.cssW, size.dpr), 0))
+		const height = Num.ReducerMax.combine(1, Num.round(Num.multiply(size.cssH, size.dpr), 0))
 		if (canvas.width !== width) canvas.width = width
 		if (canvas.height !== height) canvas.height = height
 	}
@@ -196,7 +221,7 @@ export const animate = (canvas: HTMLCanvasElement) => {
 	const loop = (now: number) => {
 		state.raf = requestAnimationFrame(loop)
 		if (state.tracks.length === 0 && !state.painted) return
-		const elapsed = Math.min(0.1, (now - state.last) / 1000)
+		const elapsed = Num.ReducerMin.combine(0.1, Num.divideUnsafe(Num.subtract(now, state.last), 1000))
 		state.last = now
 		state.painted = drawFrame(ctx, canvas, fade, state.tracks, readCamera(), size, elapsed)
 	}

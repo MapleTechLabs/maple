@@ -1,5 +1,7 @@
+import { ceil } from "@maple/math"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import {
+	Number as Num,
 	Clock,
 	Duration,
 	Effect,
@@ -62,10 +64,14 @@ const BURN_WINDOWS = [5, 30, 60, 120, 360, 1440] as const
 
 /** The events of the `minutes` before the tick. */
 const eventsIn = (traffic: Traffic, minutes: number) => {
-	const live = traffic.silent === true ? 0 : Math.max(0, minutes - (traffic.silentMinutes ?? 0))
+	const live =
+		traffic.silent === true ? 0 : Num.ReducerMax.combine(0, minutes - (traffic.silentMinutes ?? 0))
 	const perMinute = traffic.perMinute ?? 1000
 	const silent = minutes - live
-	const badLive = Math.max(0, Math.min(minutes, traffic.badMinutes ?? minutes) - silent)
+	const badLive = Num.ReducerMax.combine(
+		0,
+		Num.ReducerMin.combine(minutes, traffic.badMinutes ?? minutes) - silent,
+	)
 	const total = live * perMinute
 	return {
 		total,
@@ -75,7 +81,7 @@ const eventsIn = (traffic: Traffic, minutes: number) => {
 }
 
 /** A tick time at which the budget is read: the alert source reads it every fifth minute. */
-const BUDGET_TICK_MS = Math.ceil(DEFAULT_CLOCK_EPOCH_MS / 300_000) * 300_000
+const BUDGET_TICK_MS = ceil(DEFAULT_CLOCK_EPOCH_MS / 300_000) * 300_000
 
 /** The two `'YYYY-MM-DD hh:mm:ss'` bounds of a compiled liveness probe, as a length in minutes. */
 const probeMinutes = (sql: string, nowMs: number) => {
@@ -83,9 +89,9 @@ const probeMinutes = (sql: string, nowMs: number) => {
 		Option.getOrElse(Str.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/g)(sql), () => []),
 		(text) => Date.parse(`${Str.replace(" ", "T")(text)}Z`),
 	)
-	const startMs = Math.min(...bounds)
-	const endMs = Math.max(...bounds)
-	return { minutes: Math.round((endMs - startMs) / 60_000), isPast: endMs < nowMs - 3_600_000 }
+	const startMs = Num.ReducerMin.combineAll(bounds)
+	const endMs = Num.ReducerMax.combineAll(bounds)
+	return { minutes: Num.round((endMs - startMs) / 60_000, 0), isPast: endMs < nowMs - 3_600_000 }
 }
 
 /**

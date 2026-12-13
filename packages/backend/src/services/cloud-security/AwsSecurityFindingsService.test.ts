@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import * as Retry from "@distilled.cloud/aws/Retry"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { AwsAccountId, type AwsModule, AwsRegion, OrgId, UserId } from "@maple/primitives"
@@ -964,7 +965,7 @@ describe("AwsSecurityFindingsService", () => {
 				// Already read: the overlap behind the cursor finds them again.
 				...Arr.makeBy(400, (index) => write(`before-${index}`, cursor - 120_000 + index * 100)),
 				// 1,500 writes in the 5 s after the cursor: thirty pages.
-				...Arr.makeBy(1500, (index) => write(`burst-${index}`, cursor + 1 + Math.floor(index * 3.3))),
+				...Arr.makeBy(1500, (index) => write(`burst-${index}`, cursor + 1 + floor(index * 3.3))),
 			],
 		}
 		return Effect.gen(function* () {

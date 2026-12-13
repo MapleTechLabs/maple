@@ -5,9 +5,10 @@
  * time series are both sampled from it, so the two views agree the way real data would. Rows
  * answer the compiled SQL, honoring its name filters, sort and limit.
  */
+import { PI, sin } from "@maple/math"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import type { FixtureRule } from "./fake-warehouse"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, DateTime as DT, Array as Arr, Option, String as Str } from "effect"
 
 export const INFRA_WORLD = {
 	cluster: "prod-eu",
@@ -24,17 +25,28 @@ export const INFRA_WORLD = {
 type Curve = (t: number) => number
 
 const SAMPLES = 60
-const samples = (curve: Curve) => Array.from({ length: SAMPLES }, (_, i) => curve(i / SAMPLES))
-const avgOf = (curve: Curve) => Arr.reduce(samples(curve), 0, (sum, v) => sum + v) / SAMPLES
-const peakOf = (curve: Curve) => Math.max(...samples(curve))
+const samples = (curve: Curve) =>
+	Array.from({ length: SAMPLES }, (_, i) => curve(Num.divideUnsafe(i, SAMPLES)))
+const avgOf = (curve: Curve) =>
+	Num.divideUnsafe(
+		Arr.reduce(samples(curve), 0, (sum, v) => Num.sum(sum, v)),
+		SAMPLES,
+	)
+const peakOf = (curve: Curve) => Num.ReducerMax.combineAll(samples(curve))
 
 /** Three full periods across the window, so the mean is `base` and the peak `base * (1 + amp)`. */
 const wave =
 	(base: number, amp = 0.08): Curve =>
 	(t) =>
-		base * (1 + amp * Math.sin(2 * Math.PI * 3 * t))
+		Num.multiply(
+			base,
+			Num.sum(1, Num.multiply(amp, sin(Num.multiply(Num.multiply(Num.multiply(2, PI), 3), t)))),
+		)
 const OOM_PEAK_AT = 0.7
-const oom: Curve = (t) => (t <= OOM_PEAK_AT ? 0.55 + (0.98 - 0.55) * (t / OOM_PEAK_AT) : 0.45)
+const oom: Curve = (t) =>
+	t <= OOM_PEAK_AT
+		? Num.sum(0.55, Num.multiply(Num.subtract(0.98, 0.55), Num.divideUnsafe(t, OOM_PEAK_AT)))
+		: 0.45
 
 type OwnerKind = "deployment" | "statefulset" | "daemonset"
 
@@ -107,8 +119,8 @@ const NODES = [
 		kubeletVersion: "v1.31.2",
 		uptime: 1_814_400,
 		cpuAllocatable: 3.92,
-		memoryUsage: 9.4 * GIB,
-		memoryAllocatable: 14.6 * GIB,
+		memoryUsage: Num.multiply(9.4, GIB),
+		memoryAllocatable: Num.multiply(14.6, GIB),
 	},
 	{
 		nodeName: "ip-10-0-3-57",
@@ -116,8 +128,8 @@ const NODES = [
 		kubeletVersion: "v1.31.2",
 		uptime: 86_400,
 		cpuAllocatable: 3.92,
-		memoryUsage: 11.8 * GIB,
-		memoryAllocatable: 14.6 * GIB,
+		memoryUsage: Num.multiply(11.8, GIB),
+		memoryAllocatable: Num.multiply(14.6, GIB),
 	},
 ]
 /** System daemons outside any pod. */
@@ -128,7 +140,7 @@ const nodeCpu =
 		Arr.reduce(
 			Arr.filter(PODS, (p) => p.nodeName === nodeName),
 			NODE_OVERHEAD_CORES,
-			(sum, p) => sum + p.cpu(t),
+			(sum, p) => Num.sum(sum, p.cpu(t)),
 		)
 
 const HOSTS = [
@@ -184,13 +196,13 @@ const windowOf = (sql: string): { start: number; end: number } => {
 		parseWarehouseDateTime(m[1] ?? ""),
 	)
 	const start = stamps[0] ?? parseWarehouseDateTime("2026-10-01 06:00:00")
-	const end = stamps[1] ?? start + 6 * 3_600_000
+	const end = stamps[1] ?? Num.sum(start, Num.multiply(6, 3_600_000))
 	return { start, end }
 }
 
-const fmt = (ms: number): string => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
-const lastSeen = (sql: string) => fmt(windowOf(sql).end - 30_000)
-const firstSeen = (sql: string) => fmt(windowOf(sql).start + 30_000)
+const fmt = (ms: number): string => Str.replace("T", " ")(Str.slice(0, 19)(DT.formatIso(DT.makeUnsafe(ms))))
+const lastSeen = (sql: string) => fmt(Num.subtract(windowOf(sql).end, 30_000))
+const firstSeen = (sql: string) => fmt(Num.sum(windowOf(sql).start, 30_000))
 
 /** Values for `ResourceAttributes['key'] = 'v'` or `IN ('a', 'b')` in the SQL; undefined when unfiltered. */
 const filterValues = (sql: string, key: string): ReadonlyArray<string> | undefined => {
@@ -247,7 +259,7 @@ const podsFor = (sql: string): ReadonlyArray<Pod> =>
 const podStats = (p: Pod) => {
 	const cpuUsage = avgOf(p.cpu)
 	const cpuUsagePeak = peakOf(p.cpu)
-	const ofLimit = (cores: number) => (p.cpuLimitCores === 0 ? 0 : cores / p.cpuLimitCores)
+	const ofLimit = (cores: number) => (p.cpuLimitCores === 0 ? 0 : Num.divideUnsafe(cores, p.cpuLimitCores))
 	const memoryLimitPct = p.unbounded ? 0 : avgOf(p.memory)
 	const memoryLimitPctPeak = p.unbounded ? 0 : peakOf(p.memory)
 	return {
@@ -258,7 +270,7 @@ const podStats = (p: Pod) => {
 		cpuLimitPctPeak: ofLimit(cpuUsagePeak),
 		memoryLimitPct,
 		memoryLimitPctPeak,
-		saturation: Math.max(ofLimit(cpuUsagePeak), memoryLimitPctPeak),
+		saturation: Num.ReducerMax.combine(ofLimit(cpuUsagePeak), memoryLimitPctPeak),
 	}
 }
 
@@ -279,16 +291,16 @@ const podListRow = (sql: string, p: Pod) => {
 		computeType: "",
 		lastSeen: lastSeen(sql),
 		...stats,
-		cpuRequestPct: stats.cpuLimitPct * 2,
-		memoryRequestPct: stats.memoryLimitPct * 1.5,
+		cpuRequestPct: Num.multiply(stats.cpuLimitPct, 2),
+		memoryRequestPct: Num.multiply(stats.memoryLimitPct, 1.5),
 		// The working-set curve's peak, limited or not, over the limit that curve uses.
 		memoryBytesPeak: peakOf(workingSet(p)),
 		memoryLimitBytes: p.unbounded ? 0 : memoryLimitOf(p),
 		cpuLimitCores: p.cpuLimitCores,
 		memoryUsage: avgOf(workingSet(p)),
 		// The request shares above are 2× and 1.5× the limit shares: requests of ½ and ⅔ the limit.
-		cpuRequestCores: p.cpuLimitCores / 2,
-		memoryRequestBytes: p.unbounded ? 0 : (memoryLimitOf(p) * 2) / 3,
+		cpuRequestCores: Num.divideUnsafe(p.cpuLimitCores, 2),
+		memoryRequestBytes: p.unbounded ? 0 : Num.divideUnsafe(Num.multiply(memoryLimitOf(p), 2), 3),
 	}
 }
 
@@ -300,19 +312,19 @@ const sortedPods = (sql: string) => {
 		onSome: (at) => /ORDER BY\s+(?:\w+\.)?(\w+)/i.exec(Str.slice(at)(sql))?.[1],
 	})
 	if (key === "podName") return rows.sort((a, b) => Str.localeCompare(b.podName)(a.podName))
-	if (key === "cpuUsage") return rows.sort((a, b) => b.cpuUsage - a.cpuUsage)
-	if (key === "memoryLimitPct") return rows.sort((a, b) => b.memoryLimitPct - a.memoryLimitPct)
-	return rows.sort((a, b) => b.saturation - a.saturation)
+	if (key === "cpuUsage") return rows.sort((a, b) => Num.subtract(b.cpuUsage, a.cpuUsage))
+	if (key === "memoryLimitPct") return rows.sort((a, b) => Num.subtract(b.memoryLimitPct, a.memoryLimitPct))
+	return rows.sort((a, b) => Num.subtract(b.saturation, a.saturation))
 }
 
 /** Buckets across the SQL's window, sampled at the same points as the list aggregates. */
 const series = (sql: string, curve: Curve, attributeValue = "") => {
 	const { start, end } = windowOf(sql)
-	const step = (end - start) / SAMPLES
+	const step = Num.divideUnsafe(Num.subtract(end, start), SAMPLES)
 	return Array.from({ length: SAMPLES }, (_, i) => ({
-		bucket: fmt(start + i * step),
+		bucket: fmt(Num.sum(start, Num.multiply(i, step))),
 		attributeValue,
-		avgValue: curve(i / SAMPLES),
+		avgValue: curve(Num.divideUnsafe(i, SAMPLES)),
 	}))
 }
 
@@ -320,7 +332,10 @@ const metricOf = (sql: string): string => /MetricName = '([^']+)'/.exec(sql)?.[1
 const meanCurve =
 	(curves: ReadonlyArray<Curve>): Curve =>
 	(t) =>
-		Arr.reduce(curves, 0, (sum, curve) => sum + curve(t)) / Math.max(1, curves.length)
+		Num.divideUnsafe(
+			Arr.reduce(curves, 0, (sum, curve) => Num.sum(sum, curve(t))),
+			Num.ReducerMax.combine(1, curves.length),
+		)
 
 const podSeries = (sql: string): ReturnType<typeof series> => {
 	const pods = podsFor(sql)
@@ -340,7 +355,15 @@ const podSeries = (sql: string): ReturnType<typeof series> => {
 		case "k8s.pod.cpu_limit_utilization":
 			return bounded.length === 0
 				? []
-				: series(sql, meanCurve(Arr.map(bounded, (p) => (t: number) => p.cpu(t) / p.cpuLimitCores)))
+				: series(
+						sql,
+						meanCurve(
+							Arr.map(
+								bounded,
+								(p) => (t: number) => Num.divideUnsafe(p.cpu(t), p.cpuLimitCores),
+							),
+						),
+					)
 		case "k8s.pod.memory_limit_utilization":
 			return bounded.length === 0 ? [] : series(sql, meanCurve(Arr.map(bounded, (p) => p.memory)))
 		case "k8s.pod.memory.working_set":
@@ -356,7 +379,7 @@ const seriesForPod = (sql: string, p: Pod) => {
 		case "k8s.pod.cpu.usage":
 			return series(sql, p.cpu, p.podName)
 		case "k8s.pod.cpu_limit_utilization":
-			return series(sql, (t) => p.cpu(t) / p.cpuLimitCores, p.podName)
+			return series(sql, (t) => Num.divideUnsafe(p.cpu(t), p.cpuLimitCores), p.podName)
 		case "k8s.pod.memory_limit_utilization":
 			return series(sql, p.memory, p.podName)
 		case "k8s.pod.memory.working_set":
@@ -400,7 +423,10 @@ const WORLD_METRICS: ReadonlyArray<WorldMetric> = [
 		unit: "By",
 		service: "otel-collector",
 		key: "host.name",
-		entities: Arr.map(HOSTS, (h) => [h.hostName, (t: number) => h.memory(t) * 16 * 2 ** 30]),
+		entities: Arr.map(HOSTS, (h) => [
+			h.hostName,
+			(t: number) => Num.multiply(Num.multiply(h.memory(t), 16), 2 ** 30),
+		]),
 	},
 	{
 		name: "system.cpu.load_average.1m",
@@ -442,7 +468,7 @@ const WORLD_METRICS: ReadonlyArray<WorldMetric> = [
 		key: "host.name",
 		entities: Arr.map(HOSTS, (h) => [
 			h.hostName,
-			() => Math.max(...Arr.map(h.filesystems, (fs) => fs.used)),
+			() => Num.ReducerMax.combineAll(Arr.map(h.filesystems, (fs) => fs.used)),
 		]),
 	},
 	{
@@ -472,7 +498,7 @@ const WORLD_METRICS: ReadonlyArray<WorldMetric> = [
 		key: "k8s.pod.name",
 		entities: Arr.map(
 			Arr.filter(PODS, (p) => !p.unbounded),
-			(p) => [p.podName, (t: number) => p.cpu(t) / p.cpuLimitCores],
+			(p) => [p.podName, (t: number) => Num.divideUnsafe(p.cpu(t), p.cpuLimitCores)],
 		),
 	},
 	{
@@ -489,7 +515,7 @@ const WORLD_METRICS: ReadonlyArray<WorldMetric> = [
 		unit: "%",
 		service: "docker-agent",
 		key: "container.name",
-		entities: Arr.map(CONTAINERS, (c) => [c.containerName, (t: number) => c.cpu(t) * 100]),
+		entities: Arr.map(CONTAINERS, (c) => [c.containerName, (t: number) => Num.multiply(c.cpu(t), 100)]),
 	},
 	{
 		name: "container.memory.percent",
@@ -497,7 +523,10 @@ const WORLD_METRICS: ReadonlyArray<WorldMetric> = [
 		unit: "%",
 		service: "docker-agent",
 		key: "container.name",
-		entities: Arr.map(CONTAINERS, (c) => [c.containerName, (t: number) => c.memory(t) * 100]),
+		entities: Arr.map(CONTAINERS, (c) => [
+			c.containerName,
+			(t: number) => Num.multiply(c.memory(t), 100),
+		]),
 	},
 ]
 
@@ -554,16 +583,16 @@ const metricCatalogRows = (sql: string) => {
 
 /** Memory limits: 512 MiB for checkout and cart, 4 GiB for postgres; unlimited pods sit near 150 MiB. */
 const MEMORY_LIMIT_BYTES = new Map([
-	["checkout", 512 * 2 ** 20],
-	["cart", 512 * 2 ** 20],
-	["postgres", 4 * 2 ** 30],
+	["checkout", Num.multiply(512, 2 ** 20)],
+	["cart", Num.multiply(512, 2 ** 20)],
+	["postgres", Num.multiply(4, 2 ** 30)],
 	["api-gateway", 2 ** 30],
 ])
 const memoryLimitOf = (p: Pod) => MEMORY_LIMIT_BYTES.get(p.owner[1]) ?? 2 ** 30
 const workingSet =
 	(p: Pod): Curve =>
 	(t) =>
-		p.unbounded ? 150 * 2 ** 20 : p.memory(t) * memoryLimitOf(p)
+		p.unbounded ? Num.multiply(150, 2 ** 20) : Num.multiply(p.memory(t), memoryLimitOf(p))
 
 /** Container restarts: the OOM-killed checkout pod restarted once in the window. */
 const RESTARTS = new Map<string, number>([[INFRA_WORLD.oomPod, 1]])
@@ -581,7 +610,10 @@ const workloadRows = (sql: string) => {
 		const pods = Arr.filter(owned, (p) => p.owner[1] === name)
 		const stats = Arr.map(pods, podStats)
 		const mean = (f: (s: (typeof stats)[number]) => number) =>
-			Arr.reduce(stats, 0, (sum, s) => sum + f(s)) / stats.length
+			Num.divideUnsafe(
+				Arr.reduce(stats, 0, (sum, s) => Num.sum(sum, f(s))),
+				stats.length,
+			)
 		return {
 			workloadName: name,
 			kind,
@@ -596,10 +628,12 @@ const workloadRows = (sql: string) => {
 			avgMemoryLimitPct: mean((s) => s.memoryLimitPct),
 			avgCpuUsage: mean((s) => s.cpuUsage),
 			avgMemoryUsage: mean((s) => s.memoryUsage),
-			peakCpuLimitPct: Math.max(...Arr.map(stats, (s) => s.cpuLimitPctPeak)),
-			peakMemoryLimitPct: Math.max(...Arr.map(stats, (s) => s.memoryLimitPctPeak)),
-			saturation: Math.max(...Arr.map(stats, (s) => Math.max(s.cpuLimitPctPeak, s.memoryLimitPctPeak))),
-			cpuUsage: Arr.reduce(stats, 0, (sum, s) => sum + s.cpuUsage),
+			peakCpuLimitPct: Num.ReducerMax.combineAll(Arr.map(stats, (s) => s.cpuLimitPctPeak)),
+			peakMemoryLimitPct: Num.ReducerMax.combineAll(Arr.map(stats, (s) => s.memoryLimitPctPeak)),
+			saturation: Num.ReducerMax.combineAll(
+				Arr.map(stats, (s) => Num.ReducerMax.combine(s.cpuLimitPctPeak, s.memoryLimitPctPeak)),
+			),
+			cpuUsage: Arr.reduce(stats, 0, (sum, s) => Num.sum(sum, s.cpuUsage)),
 			// One limit across the pods, else none (`steadyDivisor`).
 			cpuLimitCores:
 				new Set(Arr.map(pods, (p) => p.cpuLimitCores)).size === 1 ? (pods[0]?.cpuLimitCores ?? 0) : 0,
@@ -621,7 +655,7 @@ const workloadRows = (sql: string) => {
 }
 
 /** Every container runs under a 2 GiB limit; list and detail derive their bytes from it. */
-const CONTAINER_MEMORY_LIMIT_BYTES = 2 * 1024 ** 3
+const CONTAINER_MEMORY_LIMIT_BYTES = Num.multiply(2, 1024 ** 3)
 
 const containerRow = (sql: string, c: (typeof CONTAINERS)[number]) => ({
 	containerName: c.containerName,
@@ -641,9 +675,9 @@ const containerRow = (sql: string, c: (typeof CONTAINERS)[number]) => ({
 	memoryPctPeak: peakOf(c.memory),
 	cpuLimitCores: c.cpuLimitCores,
 	uptimeSeconds: 5_400,
-	saturation: Math.max(peakOf(c.cpu), peakOf(c.memory)),
+	saturation: Num.ReducerMax.combine(peakOf(c.cpu), peakOf(c.memory)),
 	// The limit the detail counters report; the bytes are its share.
-	memoryBytesPeak: peakOf(c.memory) * CONTAINER_MEMORY_LIMIT_BYTES,
+	memoryBytesPeak: Num.multiply(peakOf(c.memory), CONTAINER_MEMORY_LIMIT_BYTES),
 	memoryLimitBytes: CONTAINER_MEMORY_LIMIT_BYTES,
 })
 
@@ -657,7 +691,7 @@ export const infraFixtureRules = (): FixtureRule[] => [
 			{
 				metricType: "gauge",
 				metricCount: WORLD_METRICS.length,
-				dataPointCount: 14_400 * WORLD_METRICS.length,
+				dataPointCount: Num.multiply(14_400, WORLD_METRICS.length),
 			},
 		],
 	},
@@ -676,7 +710,7 @@ export const infraFixtureRules = (): FixtureRule[] => [
 				podName: p.podName,
 				containerName: p.owner[1],
 				restarts: RESTARTS.get(p.podName) ?? 0,
-				totalRestarts: (RESTARTS.get(p.podName) ?? 0) + 2,
+				totalRestarts: Num.sum(RESTARTS.get(p.podName) ?? 0, 2),
 				lastTerminatedReason: RESTARTS.has(p.podName) ? "OOMKilled" : "",
 			})),
 	},
@@ -685,7 +719,9 @@ export const infraFixtureRules = (): FixtureRule[] => [
 		rows: (sql) =>
 			Arr.map(podsFor(sql).slice(0, 1), (p) => ({
 				...podListRow(sql, p),
-				podStartTime: new Date(windowOf(sql).start - 3 * 86_400_000).toISOString(),
+				podStartTime: DT.formatIso(
+					DT.makeUnsafe(Num.subtract(windowOf(sql).start, Num.multiply(3, 86_400_000))),
+				),
 				sourceId: "src_infra_world",
 				firstSeen: firstSeen(sql),
 			})),
@@ -719,7 +755,10 @@ export const infraFixtureRules = (): FixtureRule[] => [
 				podStats,
 			)
 			const mean = (f: (s: (typeof stats)[number]) => number) =>
-				Arr.reduce(stats, 0, (sum, s) => sum + f(s)) / stats.length
+				Num.divideUnsafe(
+					Arr.reduce(stats, 0, (sum, s) => Num.sum(sum, f(s))),
+					stats.length,
+				)
 			return [
 				{
 					serviceName: "checkout",
@@ -746,8 +785,8 @@ export const infraFixtureRules = (): FixtureRule[] => [
 				(n) => ({
 					...n,
 					cpuUsage: avgOf(nodeCpu(n.nodeName)),
-					cpuUtilization: avgOf(nodeCpu(n.nodeName)) / n.cpuAllocatable,
-					memoryUtilization: n.memoryUsage / n.memoryAllocatable,
+					cpuUtilization: Num.divideUnsafe(avgOf(nodeCpu(n.nodeName)), n.cpuAllocatable),
+					memoryUtilization: Num.divideUnsafe(n.memoryUsage, n.memoryAllocatable),
 					clusterName: INFRA_WORLD.cluster,
 					environment: INFRA_WORLD.environment,
 					containerRuntime: "containerd://1.7.22",
@@ -781,7 +820,7 @@ export const infraFixtureRules = (): FixtureRule[] => [
 			Arr.map(
 				Arr.filter(CONTAINERS, (c) => matches(sql, "container.name", c.containerName)),
 				(c) => ({
-					memoryBytesAvg: avgOf(c.memory) * CONTAINER_MEMORY_LIMIT_BYTES,
+					memoryBytesAvg: Num.multiply(avgOf(c.memory), CONTAINER_MEMORY_LIMIT_BYTES),
 					memoryLimitBytes: CONTAINER_MEMORY_LIMIT_BYTES,
 					restartsDelta: c.restarts,
 					pidsAvg: 48,
@@ -812,7 +851,7 @@ export const infraFixtureRules = (): FixtureRule[] => [
 				Arr.map(h.filesystems, (fs) => ({
 					mountpoint: fs.mountpoint,
 					device: fs.device,
-					usedAvg: fs.used - 0.01,
+					usedAvg: Num.subtract(fs.used, 0.01),
 					usedMax: fs.used,
 				})),
 			)
@@ -829,15 +868,18 @@ export const infraFixtureRules = (): FixtureRule[] => [
 					hostArch: h.hostArch,
 					cpuPct: avgOf(h.cpu),
 					memoryPct: avgOf(h.memory),
-					diskPct: Math.max(...Arr.map(h.filesystems, (fs) => fs.used)),
+					diskPct: Num.ReducerMax.combineAll(Arr.map(h.filesystems, (fs) => fs.used)),
 					load15: avgOf(h.load15),
 					// Every world host has 8 cores and 16 GiB.
 					cpuCores: 8,
-					memoryUsedBytes: avgOf(h.memory) * 16 * GIB,
-					memoryTotalBytes: 16 * GIB,
+					memoryUsedBytes: Num.multiply(Num.multiply(avgOf(h.memory), 16), GIB),
+					memoryTotalBytes: Num.multiply(16, GIB),
 					// and a 100 GiB root disk.
-					diskUsedBytes: Math.max(...Arr.map(h.filesystems, (fs) => fs.used)) * 100 * GIB,
-					diskTotalBytes: 100 * GIB,
+					diskUsedBytes: Num.multiply(
+						Num.multiply(Num.ReducerMax.combineAll(Arr.map(h.filesystems, (fs) => fs.used)), 100),
+						GIB,
+					),
+					diskTotalBytes: Num.multiply(100, GIB),
 					cloudProvider: "aws",
 					cloudRegion: "eu-central-1",
 					sourceId: "src_infra_world",
@@ -870,14 +912,14 @@ export const infraFixtureRules = (): FixtureRule[] => [
 			const host = foundHost.value
 			if (metric === "system.cpu.utilization")
 				return [
-					...series(sql, (t) => 1 - host.cpu(t), "idle"),
-					...series(sql, (t) => host.cpu(t) * 0.8, "user"),
-					...series(sql, (t) => host.cpu(t) * 0.2, "system"),
+					...series(sql, (t) => Num.subtract(1, host.cpu(t)), "idle"),
+					...series(sql, (t) => Num.multiply(host.cpu(t), 0.8), "user"),
+					...series(sql, (t) => Num.multiply(host.cpu(t), 0.2), "system"),
 				]
 			if (metric === "system.memory.utilization")
 				return [
 					...series(sql, host.memory, "used"),
-					...series(sql, (t) => 1 - host.memory(t), "free"),
+					...series(sql, (t) => Num.subtract(1, host.memory(t)), "free"),
 				]
 			if (metric === "system.cpu.load_average.15m") return series(sql, host.load15)
 			return []

@@ -1,7 +1,7 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture before its fields are asserted.
 import { EmailAlertDestinationConfig } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Clock, Duration, Effect, Fiber, Ref, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Fiber, Ref, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { EmailDeliveryError, type EmailService } from "@maple/backend/platform/EmailService"
 import {
@@ -188,8 +188,8 @@ describe("AlertsService delivery concurrency", () => {
 			assert.strictEqual(all.length, 50)
 			// 50 rows at five at a time: ten rounds of 400ms, where one at a time takes 20s.
 			const span =
-				Math.max(...Arr.map(all, (send) => send.endedAt)) -
-				Math.min(...Arr.map(all, (send) => send.startedAt))
+				Num.ReducerMax.combineAll(Arr.map(all, (send) => send.endedAt)) -
+				Num.ReducerMin.combineAll(Arr.map(all, (send) => send.startedAt))
 			assert.isAtMost(span, (50 / 5) * SEND_MS + SEND_MS)
 			assert.strictEqual(yield* countRows(testDb, "status = 'success'"), 50)
 		})

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Locator } from "effect/ui/testing"
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { type HubAt, incidentRow, NOW, ruleRow, stateRow } from "../../../kit/alert-test-rows"
 import { Navigate } from "../../../app-requests"
@@ -12,7 +12,7 @@ import { given, inside, run, story, text } from "./scene"
 import { LOADED } from "./states"
 
 const incidentId = (n: number) => `0199a003-0000-7000-8000-00000000000${n}`
-const iso = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString()
+const iso = (minutesAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - minutesAgo * 60_000))
 
 // Inbox order: the critical one, then the warning, then the one held for data.
 const CRITICAL = incidentRow({ id: incidentId(1), rule_name: "Payment p95 latency" })

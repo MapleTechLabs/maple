@@ -4,6 +4,7 @@
  * Pure readings of All findings (Effect UI), as `page/security/findings/derive`: the URL's filters
  * as a request, the page's state, and the words and links each row shows.
  */
+import { ceil, floor } from "@maple/math"
 import {
 	AlertDestinationId,
 	DEFAULT_SECURITY_DUE_DAYS,
@@ -24,7 +25,7 @@ import { UserId } from "@maple/primitives"
 import { SECURITY_AREAS, type SecurityArea, SecurityAreaLiteral } from "@maple/domain/mcp-outputs"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { dueOf, isOverdue } from "@maple/domain/security-finding-due"
-import { Array as Arr, DateTime, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 import type { SecurityAllFindingsSearch } from "../../../route/search"
@@ -253,12 +254,13 @@ export const dayToMs = (value: string): number | null =>
 			})
 		: null
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** "Due in 3d", "Due today", "4d overdue": how a due date reads beside its date. */
 export const dueRelative = (dueAt: number, nowMs: number): string => {
-	const days = Math.floor((dueAt - nowMs) / DAY_MS)
-	if (dueAt <= nowMs) return `${Math.max(1, Math.ceil((nowMs - dueAt) / DAY_MS))}d overdue`
+	const days = floor(Num.divideUnsafe(Num.subtract(dueAt, nowMs), DAY_MS))
+	if (dueAt <= nowMs)
+		return `${Num.ReducerMax.combine(1, ceil(Num.divideUnsafe(Num.subtract(nowMs, dueAt), DAY_MS)))}d overdue`
 	return days === 0 ? "Due today" : `Due in ${days}d`
 }
 

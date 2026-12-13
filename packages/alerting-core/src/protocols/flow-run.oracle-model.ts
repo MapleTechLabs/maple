@@ -1,5 +1,5 @@
 import type { Oracle } from "@maple/oracle"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { Scenario } from "./scenario"
 
 // One PgWorkflowEngine run: gate -> notify -> incident_open. An invocation may
@@ -49,17 +49,20 @@ const flow = ({ fence = true, journal = true, slots = 2 } = {}): Oracle.Model<St
 	allowDeadlock: true,
 	*next(s) {
 		const active = s.status === "running" || s.status === "incident_open"
-		const available = active && (s.claimedAt === 0 || s.claimedAt + leaseTicks <= s.now)
-		if (s.now < maxTime) yield ["Tick", { ...s, now: s.now + 1 }]
+		const available = active && (s.claimedAt === 0 || Num.sum(s.claimedAt, leaseTicks) <= s.now)
+		if (s.now < maxTime) yield ["Tick", { ...s, now: Num.increment(s.now) }]
 		if (s.worldGatePass) yield ["WorldFlip", { ...s, worldGatePass: false }]
 		if (!s.interrupted && active) {
 			// Bulk cancellation fences stale holders immediately. A wake only signals them.
 			yield ["ExternalInterruptWake", { ...s, interrupted: true }]
-			yield ["ExternalInterruptBulk", { ...s, interrupted: true, attempt: s.attempt + 1, claimedAt: 0 }]
+			yield [
+				"ExternalInterruptBulk",
+				{ ...s, interrupted: true, attempt: Num.increment(s.attempt), claimedAt: 0 },
+			]
 		}
 
 		for (const [index, t] of s.ticks.entries()) {
-			const id = `t${index + 1}`
+			const id = `t${Num.increment(index)}`
 			const owns = s.attempt === t.held
 			const update = (patch: Partial<Tick>, run: Partial<State> = {}): State => ({
 				...s,
@@ -73,8 +76,11 @@ const flow = ({ fence = true, journal = true, slots = 2 } = {}): Oracle.Model<St
 						yield [
 							`Claim(${id})`,
 							update(
-								{ pc: s.interrupted ? "cleanup_resolve" : "gate", held: s.attempt + 1 },
-								{ attempt: s.attempt + 1, claimedAt: s.now },
+								{
+									pc: s.interrupted ? "cleanup_resolve" : "gate",
+									held: Num.increment(s.attempt),
+								},
+								{ attempt: Num.increment(s.attempt), claimedAt: s.now },
 							),
 						]
 					break
@@ -121,7 +127,7 @@ const flow = ({ fence = true, journal = true, slots = 2 } = {}): Oracle.Model<St
 							move("finish", {
 								notifyJournal: true,
 								incidentOpen: true,
-								deliveries: s.deliveries + 1,
+								deliveries: Num.increment(s.deliveries),
 							}),
 						]
 					break
@@ -135,7 +141,7 @@ const flow = ({ fence = true, journal = true, slots = 2 } = {}): Oracle.Model<St
 						move("finish", {
 							notifyJournal: true,
 							incidentOpen: true,
-							deliveries: s.deliveries + Number(t.seen === 0),
+							deliveries: Num.sum(s.deliveries, Number(t.seen === 0)),
 						}),
 					]
 					break

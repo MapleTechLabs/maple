@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type * as Policy from "@maple/domain/policy"
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { anomalyIncidentRow, scopedAnomalyRuleRow } from "../model/shared/anomaly-test-fixtures"
 import { type HubAt, incidentRow, NOW, ruleRow, stateRow } from "../../../kit/alert-test-rows"
@@ -12,7 +12,7 @@ const ACKNOWLEDGED = incidentRow({
 	id: "0199a003-0000-7000-8000-000000000002",
 	rule_name: "Payment p95 latency",
 	group_key: "checkout",
-	acknowledged_at: new Date(NOW - 60_000).toISOString(),
+	acknowledged_at: DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 	acknowledged_by_name: "Dana Kim",
 	acknowledged_via: "slack",
 })

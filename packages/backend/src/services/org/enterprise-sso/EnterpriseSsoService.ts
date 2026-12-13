@@ -34,6 +34,7 @@ import {
 } from "@maple/db/tables"
 import { EdgeCacheService } from "@maple/cache"
 import {
+	DateTime,
 	Array as Arr,
 	Clock,
 	Context,
@@ -85,7 +86,7 @@ export type SsoWriteError =
 	| EnterpriseSsoNotFoundError
 
 const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
-const iso = (ms: number) => decodeIso(new Date(ms).toISOString())
+const iso = (ms: number) => decodeIso(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 const isDomainName = Schema.is(SsoDomainName)
 const isMappedRole = Schema.is(SsoMappedRole)
 const isProvider = Schema.is(SsoProvider)

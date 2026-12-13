@@ -19,7 +19,7 @@ import {
 	type VcsRepoSyncStatus,
 	type VcsSyncJob,
 } from "@maple/domain/http"
-import { Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
 import {
 	GITHUB_AUDIT_CATEGORIES,
 	type GithubAuditCategoryChanges,
@@ -822,7 +822,12 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				const now = yield* Clock.currentTimeMillis
 				const [repos, opened] = yield* Effect.all([
 					asPersistence(repo.listRepositoriesByInstallation(installation.id, "all")),
-					asPersistence(repo.pullRequestsOpenedByRepository(installation.orgId, now - 6 * DAY_MS)),
+					asPersistence(
+						repo.pullRequestsOpenedByRepository(
+							installation.orgId,
+							Num.subtract(now, Num.multiply(6, DAY_MS)),
+						),
+					),
 				])
 				return yield* Effect.forEach(
 					repos,
@@ -891,7 +896,9 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				// explain it was uninstalled/suspended on GitHub and offer a reconnect.
 				// Installation rows are never auto-deleted, so one is here whenever the org
 				// has connected before. Its repos/commits are kept too — shown read-only.
-				const deactivated = [...installations].sort((a, b) => b.updatedAt - a.updatedAt)[0]
+				const deactivated = [...installations].sort((a, b) =>
+					Num.subtract(b.updatedAt, a.updatedAt),
+				)[0]
 				if (deactivated === undefined) {
 					yield* Effect.annotateCurrentSpan({
 						orgId,
@@ -1085,7 +1092,8 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				// stored set reflects exactly the current tracked branch.
 				yield* asPersistence(repo.changeTrackedBranch(orgId, repositoryId, trackedBranch))
 
-				const sinceMs = (yield* Clock.currentTimeMillis) - BACKFILL_WINDOW_MS
+				const currentTimeMs = yield* Clock.currentTimeMillis
+				const sinceMs = Num.subtract(currentTimeMs, BACKFILL_WINDOW_MS)
 				yield* asPersistence(
 					queue.send({
 						kind: "sync-commits",

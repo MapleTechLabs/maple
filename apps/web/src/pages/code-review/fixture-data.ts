@@ -1,6 +1,6 @@
 /** Code Review fixture answers both page versions are drawn from (baselines, native tests, the lab). */
 import { CodeReviewAnalytics, GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 
 export const ORG = "org_acme"
 
@@ -9,7 +9,7 @@ export const NOW = Date.UTC(2026, 9, 1, 12)
 export const WINDOW = { startTime: "2026-09-01 12:00:00", endTime: "2026-10-01 12:00:00" }
 
 const repoId = (index: number) =>
-	Schema.decodeSync(VcsRepositoryId)(`00000c01-0000-4000-8000-00000000000${index + 1}`)
+	Schema.decodeSync(VcsRepositoryId)(`00000c01-0000-4000-8000-00000000000${Num.increment(index)}`)
 
 export const CHECKOUT = repoId(0)
 export const PAYMENTS = repoId(1)
@@ -97,7 +97,7 @@ export const NO_ANALYTICS = Schema.decodeSync(CodeReviewAnalytics)({
 	current: zeroTotals,
 	previous: zeroTotals,
 	series: Arr.map(Arr.range(1, 4), (day) => ({
-		bucket: NOW - day * DAY,
+		bucket: Num.subtract(NOW, Num.multiply(day, DAY)),
 		reviews: 0,
 		pullRequests: 0,
 		critical: 0,
@@ -140,11 +140,11 @@ export const ANALYTICS = Schema.decodeSync(CodeReviewAnalytics)({
 		avgMergeSeconds: 61_000,
 	},
 	series: Arr.map(Arr.range(1, 4), (day) => ({
-		bucket: NOW - day * DAY,
-		reviews: 10 + day,
-		pullRequests: 8 + day,
-		critical: day % 2,
-		warn: day + 1,
+		bucket: Num.subtract(NOW, Num.multiply(day, DAY)),
+		reviews: Num.sum(10, day),
+		pullRequests: Num.sum(8, day),
+		critical: Num.remainder(day, 2),
+		warn: Num.increment(day),
 		info: 2,
 	})),
 	categories: [

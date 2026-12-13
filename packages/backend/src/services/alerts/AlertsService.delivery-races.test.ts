@@ -7,7 +7,7 @@ import {
 	WebhookAlertDestinationConfig,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Fiber, Order, Schema } from "effect"
+import { DateTime, Array as Arr, Duration, Effect, Fiber, Order, Schema } from "effect"
 import type { AlertIncidentActor } from "./AlertIncidentAckService"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { TestClock } from "effect/testing"
@@ -452,7 +452,10 @@ describe("AlertsService delivery races", () => {
 					executeSql(
 						testDb,
 						"update alert_incidents set last_delivered_event_type = null, last_notified_at = $2 where id = $1",
-						[incidentId, new Date(DEFAULT_CLOCK_EPOCH_MS - 600_000)],
+						[
+							incidentId,
+							DateTime.toDateUtc(DateTime.makeUnsafe(DEFAULT_CLOCK_EPOCH_MS - 600_000)),
+						],
 					),
 				)
 				state.tracesAggregateRows = metricRows(0.5)
@@ -551,8 +554,8 @@ describe("AlertsService hand resolve of an incident that told nobody", () => {
 						incidentId,
 						orgId,
 						rule.id,
-						new Date(fixedTime - 120_000),
-						new Date(fixedTime - 600_000),
+						DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 120_000)),
+						DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 600_000)),
 					],
 				),
 			)

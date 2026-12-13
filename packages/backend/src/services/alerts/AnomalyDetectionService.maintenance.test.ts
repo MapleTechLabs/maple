@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import { describe, expect, it } from "@effect/vitest"
 import { afterEach } from "vitest"
 import { OrgId } from "@maple/domain/http"
@@ -139,7 +140,7 @@ const runWith = (occurrence: Occurrence | null) =>
 	Effect.gen(function* () {
 		const testDb = createTestDb(createdDbs)
 		const nowMs = yield* Clock.currentTimeMillis
-		const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+		const currentHourStartMs = floor(nowMs / HOUR_MS) * HOUR_MS
 		yield* Effect.promise(() => seedSettings(testDb))
 		if (occurrence !== null)
 			yield* Effect.promise(() => seedOccurrence(testDb, currentHourStartMs, occurrence))

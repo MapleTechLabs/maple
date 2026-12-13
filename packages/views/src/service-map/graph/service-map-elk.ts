@@ -10,7 +10,7 @@ import {
 	type ServiceEdgeData,
 	type ServiceNodeData,
 } from "./service-map-utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export type { PreviousPositions }
 
@@ -102,7 +102,7 @@ function seedablePositions(
 		const at = previous.get(node.id)
 		if (at) known.set(node.id, at)
 	}
-	return known.size / nodes.length >= MIN_SEED_COVERAGE ? known : undefined
+	return Num.divideUnsafe(known.size, nodes.length) >= MIN_SEED_COVERAGE ? known : undefined
 }
 
 /**
@@ -147,7 +147,7 @@ export function buildElkGraph(
 	// falls back to ELK's 20px column gap, leaving no room for rates or arrows.
 	const spacing = {
 		"elk.layered.spacing.nodeNodeBetweenLayers": String(
-			Math.max(96, config.layerGapX - config.nodeWidth),
+			Num.ReducerMax.combine(96, Num.subtract(config.layerGapX, config.nodeWidth)),
 		),
 		"elk.spacing.nodeNode": String(config.nodeGapY),
 	}
@@ -164,7 +164,7 @@ export function buildElkGraph(
 				"elk.edgeRouting": "POLYLINE",
 				"elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
 				// Reserve room at the top for the namespace label chip.
-				"elk.padding": `[top=${NS_LABEL_HEIGHT + NS_PADDING_Y},left=${NS_PADDING_X},bottom=${NS_PADDING_Y},right=${NS_PADDING_X}]`,
+				"elk.padding": `[top=${Num.sum(NS_LABEL_HEIGHT, NS_PADDING_Y)},left=${NS_PADDING_X},bottom=${NS_PADDING_Y},right=${NS_PADDING_X}]`,
 			},
 		})
 	}
@@ -221,7 +221,9 @@ export function buildElkGraph(
 		// Keep cross-namespace edges flowing left→right with the rest of the graph.
 		layoutOptions["elk.hierarchyHandling"] = "INCLUDE_CHILDREN"
 		// Pack namespace containers close together.
-		layoutOptions["elk.spacing.componentComponent"] = String(Math.round(config.componentGapY * 0.6))
+		layoutOptions["elk.spacing.componentComponent"] = String(
+			Num.round(Num.multiply(config.componentGapY, 0.6), 0),
+		)
 	} else {
 		// Flat graph: let ELK lay out each connected component independently and
 		// pack them into a viewport-shaped block instead of one tall stack.
@@ -278,8 +280,8 @@ export async function layoutServiceMapWithElk(
 	// positions; container nodes are synthetic (recurse into them).
 	const walk = (node: ElkNode, offsetX: number, offsetY: number) => {
 		for (const child of node.children ?? []) {
-			const ax = offsetX + (child.x ?? 0)
-			const ay = offsetY + (child.y ?? 0)
+			const ax = Num.sum(offsetX, child.x ?? 0)
+			const ay = Num.sum(offsetY, child.y ?? 0)
 			if (child.children && child.children.length > 0) {
 				walk(child, ax, ay)
 			} else {

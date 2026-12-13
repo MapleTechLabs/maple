@@ -8,7 +8,7 @@ import {
 } from "./three/spatial-layout"
 import type { Edge3D, Node3DKind, Topology3D } from "./three/types"
 import type { BuildingType, WorldEntity } from "@maple/domain/http"
-import { Schema, Array as Arr, String as Str, Order } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str, Order } from "effect"
 import type { OccupancyWorld } from "./factory/occupancy"
 import { resolveWorld } from "./factory/resolve"
 
@@ -84,7 +84,7 @@ export const linkLabels = (topology: Topology3D, layout: SpatialLayout): Readonl
 	const layoutNodes: LayoutTopology["nodes"] = layoutTopology.nodes
 	const kinds = new Map<string, Node3DKind>(Arr.map(layoutNodes, (node) => [node.id, node.kind] as const))
 	const byId = new Map(Arr.map(topology.edges, (edge) => [encodeJson([edge.source, edge.target]), edge]))
-	const peak = Math.max(1, ...Arr.map(topology.edges, (edge) => edge.callsPerSecond))
+	const peak = Num.ReducerMax.combineAll([1, ...Arr.map(topology.edges, (edge) => edge.callsPerSecond)])
 	return Arr.flatMap(
 		Arr.sort<Route, Route>(
 			layoutTopology.edges,
@@ -105,7 +105,7 @@ export const linkLabels = (topology: Topology3D, layout: SpatialLayout): Readonl
 					prominent:
 						!edge.relation &&
 						(conveyor ||
-							edge.callsPerSecond >= peak * 0.15 ||
+							edge.callsPerSecond >= Num.multiply(peak, 0.15) ||
 							errorRateLevel(edge.errorRate) !== "neutral"),
 				},
 			]

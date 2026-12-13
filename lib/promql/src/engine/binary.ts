@@ -1,5 +1,6 @@
+import { atan2 as mathAtan2, floatingDivide, floatingRemainder } from "@maple/math"
 import { lookup } from "../lookup"
-import { Result } from "effect"
+import { Number as Num, Result } from "effect"
 import type { BinaryOp, VectorMatching } from "../ast"
 import { COMPARISON_OPS, SET_OPS } from "../ast"
 import {
@@ -27,19 +28,19 @@ const goPow = (x: number, y: number): number => {
 const arithmetic = (op: BinaryOp, lhs: number, rhs: number): number | undefined => {
 	switch (op) {
 		case "+":
-			return lhs + rhs
+			return Num.sum(lhs, rhs)
 		case "-":
-			return lhs - rhs
+			return Num.subtract(lhs, rhs)
 		case "*":
-			return lhs * rhs
+			return Num.multiply(lhs, rhs)
 		case "/":
-			return lhs / rhs
+			return floatingDivide(lhs, rhs)
 		case "%":
-			return lhs % rhs
+			return floatingRemainder(lhs, rhs)
 		case "^":
 			return goPow(lhs, rhs)
 		case "atan2":
-			return Math.atan2(lhs, rhs)
+			return mathAtan2(lhs, rhs)
 		default:
 			return undefined
 	}

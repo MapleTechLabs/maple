@@ -1,4 +1,4 @@
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import { LockfileParseError } from "../errors.ts"
 import { pkg } from "../internal/collect.ts"
 import type { LockedPackage, LockfileInput } from "../types.ts"
@@ -47,7 +47,7 @@ const tokenize = (code: string): ReadonlyArray<string> =>
 const parseReplace = (tokens: ReadonlyArray<string>): Replace | undefined => {
 	const arrow = tokens.indexOf("=>")
 	const left = tokens.slice(0, arrow)
-	const right = tokens.slice(arrow + 1)
+	const right = tokens.slice(Num.increment(arrow))
 	const [oldPath, oldVersion] = left
 	const [newPath, newVersion] = right
 	if (arrow === -1 || oldPath === undefined || newPath === undefined || left.length > 2 || right.length > 2)

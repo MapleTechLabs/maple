@@ -7,7 +7,7 @@ import { setupPromptFixture } from "../../kit/setup-prompt-fixtures"
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { Array as Arr, Effect, Layer, Stream, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Effect, Layer, Stream, String as Str } from "effect"
 import { incidentRow } from "../../kit/alert-test-rows"
 import type { CommitDetail, CommitFailure } from "../../kit/commit-card"
 import type { HealthIncident } from "../../kit/service-health"
@@ -111,11 +111,11 @@ const listData = (answers: ServicesListAnswers) =>
 					ids: {},
 				},
 			]
-			const finished = new Date(SERVICES_NOW - 600000).toISOString()
+			const finished = DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(SERVICES_NOW, 600000)))
 			return Effect.succeed([
 				{
 					...fleet,
-					started_at: new Date(SERVICES_NOW - 660000).toISOString(),
+					started_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(SERVICES_NOW, 660000))),
 					finished_at: finished,
 					created_at: finished,
 					resource_count: resources.length,

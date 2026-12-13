@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The rail's writes: which are in flight, their toasts, and what a severity pick asks first. */
 import { allowedTransitionsForAll, type WorkflowState } from "@maple/domain/http"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
 import type { Busy, IssueModel, IssueWrite } from "./messages"
 
@@ -55,7 +55,7 @@ export const startedBusy = (model: IssueModel, write: IssueWrite): ReadonlyArray
 /** Drops one in-flight entry of the write's kind. */
 export const settledBusy = (busy: ReadonlyArray<Busy>, write: IssueWrite): ReadonlyArray<Busy> => {
 	const at = busy.indexOf(BUSY[write._tag])
-	return at === -1 ? busy : [...busy.slice(0, at), ...busy.slice(at + 1)]
+	return at === -1 ? busy : [...busy.slice(0, at), ...busy.slice(Num.increment(at))]
 }
 
 /** Only a reachable state other than the current one moves the issue. */

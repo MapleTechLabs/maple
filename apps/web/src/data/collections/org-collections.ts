@@ -1,6 +1,7 @@
 import { createEffectCollection } from "../electric"
 import { electricSyncBaseUrl, electricSyncEnabled } from "../../platform/electric-sync-url"
 import {
+	Number as Num,
 	Context,
 	Duration,
 	Effect,
@@ -297,7 +298,7 @@ function makeOrgCollections(): Effect.Effect<
 				onSome: (set) =>
 					Effect.as(retire(set), Option.some(makeSet(set.orgId, runtime, fetchClient, client))),
 			}),
-		).pipe(Effect.andThen(SubscriptionRef.update(generation, (value) => value + 1)))
+		).pipe(Effect.andThen(SubscriptionRef.update(generation, (value) => Num.increment(value))))
 		const liveFor = <A, R>(orgId: string, build: (set: OrgCollectionSet) => Stream.Stream<A, never, R>) =>
 			SubscriptionRef.changes(generation).pipe(
 				Stream.switchMap(() => Stream.unwrap(Effect.map(forOrg(orgId), build))),

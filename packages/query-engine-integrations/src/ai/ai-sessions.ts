@@ -118,7 +118,16 @@
 // level of `aiSessionDetailsQuery` reads a derived table rather than a table,
 // and inherits `org` scope from it.
 
-import { type DateTime, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	BigInt as Big,
+	DateTime as DT,
+	Number as Num,
+	type DateTime,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { compile } from "@maple-dev/effect-orm/sql"
@@ -1070,22 +1079,29 @@ const NANOS_PER_MS = 1_000_000n
 /** `YYYY-MM-DD hh:mm:ss[.fffffffff]`, read as UTC, to nanoseconds since the epoch. */
 const warehouseNanos = (literal: string): bigint => {
 	const [datetime, fraction = ""] = Str.split(".")(literal)
-	return (
-		BigInt(Date.parse(`${Str.replace(" ", "T")(datetime)}Z`)) * NANOS_PER_MS +
-		BigInt(Str.padEnd(9, "0")(fraction))
+	return Big.sum(
+		Big.multiply(BigInt(Date.parse(`${Str.replace(" ", "T")(datetime)}Z`)), NANOS_PER_MS),
+		BigInt(Str.padEnd(9, "0")(fraction)),
 	)
 }
 
 /** Nanoseconds since the epoch as the literal the warehouse renders — nine
  *  fractional digits, so a bound round-trips exactly. */
 const warehouseDateTime = (nanos: bigint): string => {
-	const seconds = new Date(Number(nanos / NANOS_PER_SECOND) * 1000).toISOString()
-	return `${Str.replace("T", " ")(Str.slice(0, 19)(seconds))}.${Str.padStart(9, "0")((nanos % NANOS_PER_SECOND).toString())}`
+	const seconds = DT.formatIso(
+		DT.makeUnsafe(Num.multiply(Number(Big.divideUnsafe(nanos, NANOS_PER_SECOND)), 1000)),
+	)
+	return `${Str.replace("T", " ")(Str.slice(0, 19)(seconds))}.${Str.padStart(9, "0")(Big.remainder(nanos, NANOS_PER_SECOND).toString())}`
 }
 
 const nextUtcMidnight = (nanos: bigint): bigint => {
-	const day = new Date(Number(nanos / NANOS_PER_SECOND) * 1000)
-	return BigInt(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1)) * NANOS_PER_MS
+	const day = DT.toDateUtc(
+		DT.makeUnsafe(Num.multiply(Number(Big.divideUnsafe(nanos, NANOS_PER_SECOND)), 1000)),
+	)
+	return Big.multiply(
+		BigInt(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), Num.increment(day.getUTCDate()))),
+		NANOS_PER_MS,
+	)
 }
 
 /**
@@ -1109,14 +1125,14 @@ export function aiSessionDetailsSlices(
 	fanOutStart: string,
 	fanOutEnd: string,
 ): ReadonlyArray<AiSessionDetailsSlice> {
-	const pad = BigInt(FAN_OUT_PAD_SECONDS) * NANOS_PER_SECOND
-	const end = warehouseNanos(fanOutEnd) + pad
+	const pad = Big.multiply(BigInt(FAN_OUT_PAD_SECONDS), NANOS_PER_SECOND)
+	const end = Big.sum(warehouseNanos(fanOutEnd), pad)
 	const slices: Array<AiSessionDetailsSlice> = []
-	for (let at = warehouseNanos(fanOutStart) - pad; at <= end;) {
+	for (let at = Big.subtract(warehouseNanos(fanOutStart), pad); at <= end;) {
 		const midnight = nextUtcMidnight(at)
 		slices.push({
 			spansStart: warehouseDateTime(at),
-			spansEnd: warehouseDateTime(midnight - 1n < end ? midnight - 1n : end),
+			spansEnd: warehouseDateTime(Big.decrement(midnight) < end ? Big.decrement(midnight) : end),
 		})
 		at = midnight
 	}
@@ -1146,12 +1162,17 @@ export function mergeAiSessionDetails(
 			const endTime = prior.endTime > row.endTime ? prior.endTime : row.endTime
 			merged.set(row.sessionId, {
 				sessionId: row.sessionId,
-				spanCount: prior.spanCount + row.spanCount,
-				errorSpanCount: prior.errorSpanCount + row.errorSpanCount,
+				spanCount: Num.sum(prior.spanCount, row.spanCount),
+				errorSpanCount: Num.sum(prior.errorSpanCount, row.errorSpanCount),
 				serviceNames: [...new Set([...prior.serviceNames, ...row.serviceNames])],
 				startTime,
 				endTime,
-				durationMs: Number((warehouseNanos(endTime) - warehouseNanos(startTime)) / NANOS_PER_MS),
+				durationMs: Number(
+					Big.divideUnsafe(
+						Big.subtract(warehouseNanos(endTime), warehouseNanos(startTime)),
+						NANOS_PER_MS,
+					),
+				),
 			})
 		}
 	}
@@ -1209,10 +1230,7 @@ export function aiSessionFacetsQuery(): CHQuery<ColumnDefs, AiSessionFacetsOutpu
 			rawSessionId: CH.max_($.SessionId),
 			vendors: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.VendorId, $.VendorId.neq("")),
 			services: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.ServiceName, $.ServiceName.neq("")),
-			environments: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)(
-				$.DeploymentEnv,
-				$.DeploymentEnv.neq(""),
-			),
+			environments: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.DeploymentEnv, $.DeploymentEnv.neq("")),
 			models: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.Model, $.Model.neq("")),
 			agents: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.AgentName, $.AgentName.neq("")),
 			tools: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.ToolName, $.ToolName.neq("")),
@@ -1800,7 +1818,7 @@ export function aiSessionSummaryQuery() {
 		])
 		.groupBy("turnKey")
 		.orderBy(["startTime", "asc"])
-		.limit(AI_SESSION_SUMMARY_MAX_TURNS + 1)
+		.limit(Num.increment(AI_SESSION_SUMMARY_MAX_TURNS))
 		.format("JSON")
 }
 
@@ -1816,7 +1834,7 @@ export function aiTraceSummaryQuery() {
 		])
 		.groupBy("turnKey")
 		.orderBy(["startTime", "asc"])
-		.limit(AI_SESSION_SUMMARY_MAX_TURNS + 1)
+		.limit(Num.increment(AI_SESSION_SUMMARY_MAX_TURNS))
 		.format("JSON")
 }
 

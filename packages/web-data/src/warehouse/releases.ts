@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, Schema, Array as Arr } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import {
 	DeploymentEnvironment,
@@ -14,10 +14,10 @@ import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effec
 
 const dateTimeString = WarehouseDateTimeString
 
-const DEFAULT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const DEFAULT_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 
 const defaultWindow = (nowMs: number) => ({
-	startTime: formatWarehouseDateTime(nowMs - DEFAULT_WINDOW_MS),
+	startTime: formatWarehouseDateTime(Num.subtract(nowMs, DEFAULT_WINDOW_MS)),
 	endTime: formatWarehouseDateTime(nowMs),
 })
 

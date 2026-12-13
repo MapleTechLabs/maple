@@ -29,14 +29,15 @@
  * enormous ones. Either alone lets the other through.
  */
 
+import { ceil } from "@maple/math"
 import { renderToolDoc, type DocBlock, type ToolDoc } from "../lib/tool-doc"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** Line ceiling. Enough rows to see a distribution; far short of enough to reason over one by one. */
 export const MAX_TOOL_OUTPUT_LINES = 2_000
 
 /** Byte ceiling — UTF-8 bytes, not JS string length, because that is what the wire and the tokenizer see. */
-export const MAX_TOOL_OUTPUT_BYTES = 50 * 1024
+export const MAX_TOOL_OUTPUT_BYTES = Num.multiply(50, 1024)
 
 export interface TruncateToolOutputOptions {
 	readonly maxLines?: number
@@ -56,8 +57,8 @@ export const utf8ByteLength = (text: string): number => encoder.encode(text).len
 /** `512B`, `50.0KB`, `1.2MB`. */
 export const formatSize = (bytes: number): string => {
 	if (bytes < 1024) return `${bytes}B`
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`
-	return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
+	if (bytes < Num.multiply(1024, 1024)) return `${Num.divideUnsafe(bytes, 1024).toFixed(1)}KB`
+	return `${Num.divideUnsafe(bytes, Num.multiply(1024, 1024)).toFixed(1)}MB`
 }
 
 /**
@@ -67,16 +68,17 @@ export const formatSize = (bytes: number): string => {
 export const countLines = (text: string): number => {
 	if (text.length === 0) return 0
 	let lines = 1
-	for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) lines++
-	return Str.endsWith("\n")(text) ? lines - 1 : lines
+	for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", Num.increment(i)))
+		lines = Num.increment(lines)
+	return Str.endsWith("\n")(text) ? Num.decrement(lines) : lines
 }
 
 /** Keep the first `maxLines` lines, dropping the newline that would have terminated the last one. */
 const sliceToLines = (text: string, maxLines: number): string => {
 	if (maxLines <= 0) return ""
 	let cut = -1
-	for (let i = 0; i < maxLines; i++) {
-		const next = text.indexOf("\n", cut + 1)
+	for (let i = 0; i < maxLines; i = Num.increment(i)) {
+		const next = text.indexOf("\n", Num.increment(cut))
 		if (next === -1) return text
 		cut = next
 	}
@@ -96,7 +98,7 @@ const sliceToBytes = (text: string, maxBytes: number): string => {
 	const bytes = encoder.encode(text)
 	if (bytes.length <= maxBytes) return text
 	let end = maxBytes
-	while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--
+	while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end = Num.decrement(end)
 	return decoder.decode(bytes.subarray(0, end))
 }
 
@@ -134,7 +136,7 @@ export const truncateToolOutput = (
 	const kept = sliceToBytes(byLines, maxBytes)
 
 	return {
-		text: kept + marker(countLines(kept), totalLines, utf8ByteLength(kept), totalBytes),
+		text: `${kept}${marker(countLines(kept), totalLines, utf8ByteLength(kept), totalBytes)}`,
 		truncated: true,
 	}
 }
@@ -163,9 +165,9 @@ const largestFitting = (total: number, fits: (n: number) => boolean): number => 
 	let lo = 0
 	let hi = total
 	while (lo < hi) {
-		const mid = Math.ceil((lo + hi) / 2)
+		const mid = ceil(Num.divideUnsafe(Num.sum(lo, hi), 2))
 		if (fits(mid)) lo = mid
-		else hi = mid - 1
+		else hi = Num.decrement(mid)
 	}
 	return lo
 }
@@ -214,7 +216,7 @@ const budgetNotice = (maxChars: number, clipped: ClippedBlock | undefined, omitt
 }
 
 const formatNumberOfChars = (chars: number): string =>
-	chars >= 1000 ? `${Math.round(chars / 1000)}k` : String(chars)
+	chars >= 1000 ? `${Num.round(Num.divideUnsafe(chars, 1000), 0)}k` : String(chars)
 
 /**
  * Render a doc within {@link MAX_TOOL_TEXT_CHARS}. Head (title, warnings, scope, notices) and tail (paging,
@@ -224,7 +226,7 @@ const formatNumberOfChars = (chars: number): string =>
 export const renderToolDocWithinBudget = (tool: ToolDoc, maxChars: number = MAX_TOOL_TEXT_CHARS): string => {
 	const full = renderToolDoc(tool)
 	if (full.length <= maxChars) return full
-	const limit = maxChars - NOTICE_RESERVE
+	const limit = Num.subtract(maxChars, NOTICE_RESERVE)
 	const render = (blocks: ReadonlyArray<DocBlock>) => renderToolDoc({ ...tool, blocks })
 	const kept: Array<DocBlock> = []
 	let clipped: ClippedBlock | undefined
@@ -237,7 +239,7 @@ export const renderToolDocWithinBudget = (tool: ToolDoc, maxChars: number = MAX_
 		if (clipped !== undefined) kept.push(clipped.block)
 		break
 	}
-	const omitted = tool.blocks.length - kept.length
+	const omitted = Num.subtract(tool.blocks.length, kept.length)
 	const notice = budgetNotice(maxChars, clipped, omitted)
 	const paging = clippedPaging(tool, clipped)
 	const text = renderToolDoc({
@@ -247,7 +249,9 @@ export const renderToolDocWithinBudget = (tool: ToolDoc, maxChars: number = MAX_
 	})
 	if (text.length <= maxChars) return text
 	// Head and tail alone over budget: hard cut, leaving room for the cut's own marker.
-	const cut = truncateToolOutput(text, { maxBytes: Math.max(0, maxChars - HARD_CUT_MARKER_RESERVE) }).text
+	const cut = truncateToolOutput(text, {
+		maxBytes: Num.ReducerMax.combine(0, Num.subtract(maxChars, HARD_CUT_MARKER_RESERVE)),
+	}).text
 	return cut.length <= maxChars ? cut : Str.slice(0, maxChars)(cut)
 }
 
@@ -268,7 +272,7 @@ const clippedPaging = (tool: ToolDoc, clipped: ClippedBlock | undefined): ToolDo
 						...next,
 						args: {
 							...next.args,
-							offset: offset - shown + clipped.shown,
+							offset: Num.sum(Num.subtract(offset, shown), clipped.shown),
 							...(next.args.limit === undefined ? undefined : { limit: clipped.shown }),
 						},
 					},

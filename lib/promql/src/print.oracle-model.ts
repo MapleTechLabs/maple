@@ -1,5 +1,7 @@
 // The model for `print.oracle.test.ts`. It states PromQL's grouping and spelling rules from the
 // Prometheus docs and imports no runtime code from production.
+import * as Num from "effect/Number"
+import { abs, floor, sign as mathSign, trunc } from "@maple/math"
 import type { BinaryOp, Expr } from "./ast"
 
 /**
@@ -115,12 +117,12 @@ export const withoutParens = (e: Expr): Expr => {
 
 /** Go's math.Round: halves away from zero; the int64 it feeds has no -0. */
 export const goRound = (x: number): number => {
-	const whole = Math.trunc(x)
-	return (Math.abs(x - whole) >= 0.5 ? whole + Math.sign(x) : whole) + 0
+	const whole = trunc(x)
+	return Num.sum(abs(Num.subtract(x, whole)) >= 0.5 ? Num.sum(whole, mathSign(x)) : whole, 0)
 }
 
 /** `@ <seconds>` as Prometheus stores it: timestamp.FromFloatSeconds, whole milliseconds. */
-export const atMs = (seconds: number): number => goRound(seconds * 1000)
+export const atMs = (seconds: number): number => goRound(Num.multiply(seconds, 1000))
 
 const UNITS: ReadonlyArray<readonly [string, number]> = [
 	["y", 31_536_000_000],
@@ -141,8 +143,13 @@ export const durationSpelling = (ms: number): string => {
 	if (ms < 0) return `-${durationSpelling(-ms)}`
 	const parts = UNITS.reduce<{ rest: number; out: string }>(
 		(acc, [unit, size]) => {
-			const count = Math.floor(acc.rest / size)
-			return count === 0 ? acc : { rest: acc.rest - count * size, out: `${acc.out}${count}${unit}` }
+			const count = floor(Num.divideUnsafe(acc.rest, size))
+			return count === 0
+				? acc
+				: {
+						rest: Num.subtract(acc.rest, Num.multiply(count, size)),
+						out: `${acc.out}${count}${unit}`,
+					}
 		},
 		{ rest: ms, out: "" },
 	)
@@ -151,7 +158,10 @@ export const durationSpelling = (ms: number): string => {
 
 /** A unit-form duration's length: the sum of its parts (docs, Time durations). */
 export const durationValue = (parts: ReadonlyArray<readonly [number, string]>): number =>
-	parts.reduce((sum, [count, unit]) => sum + count * (UNITS.find(([u]) => u === unit)?.[1] ?? 0), 0)
+	parts.reduce(
+		(sum, [count, unit]) => Num.sum(sum, Num.multiply(count, UNITS.find(([u]) => u === unit)?.[1] ?? 0)),
+		0,
+	)
 
 /** Go's time.Duration is int64 nanoseconds: Prometheus refuses a longer duration. */
 export const MAX_DURATION_MS = 9_223_372_036_854

@@ -6,7 +6,7 @@ import {
 	type GithubRepoSummary,
 } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 import { MEMBER } from "../detail/piece-states"
 
@@ -33,7 +33,7 @@ const repo = (id: string, name: string, extra: Partial<RepoInput> = {}): RepoInp
 	isPrivate: false,
 	status: "active",
 	syncStatus: "ready",
-	lastSyncedAt: INTEGRATIONS_NOW - 600_000,
+	lastSyncedAt: Num.subtract(INTEGRATIONS_NOW, 600_000),
 	lastSyncError: null,
 	trackedBranch: "main",
 	branches: branches(["main", "release"]),

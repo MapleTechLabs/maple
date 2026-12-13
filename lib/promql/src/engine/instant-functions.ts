@@ -1,4 +1,29 @@
-import { Option, Result } from "effect"
+import {
+	PI,
+	abs as mathAbs,
+	acos as mathAcos,
+	acosh as mathAcosh,
+	asin as mathAsin,
+	asinh as mathAsinh,
+	atan as mathAtan,
+	atanh as mathAtanh,
+	ceil as mathCeil,
+	cos as mathCos,
+	cosh as mathCosh,
+	exp as mathExp,
+	floatingDivide,
+	floor as mathFloor,
+	log,
+	log10 as mathLog10,
+	log2 as mathLog2,
+	sin as mathSin,
+	sinh as mathSinh,
+	sqrt as mathSqrt,
+	tan as mathTan,
+	tanh as mathTanh,
+	trunc,
+} from "@maple/math"
+import { Number as Num, BigInt as Big, Option, Result } from "effect"
 import {
 	compareLabels,
 	dropMetricName,
@@ -15,29 +40,29 @@ import { anchoredRegex, type RegexMatch } from "../regex"
 type R = Result.Result<InstantVector, EvalError>
 
 const SIMPLE = {
-	abs: Math.abs,
-	ceil: Math.ceil,
-	floor: Math.floor,
-	exp: Math.exp,
-	ln: Math.log,
-	log2: Math.log2,
-	log10: Math.log10,
-	sqrt: Math.sqrt,
+	abs: mathAbs,
+	ceil: mathCeil,
+	floor: mathFloor,
+	exp: mathExp,
+	ln: log,
+	log2: mathLog2,
+	log10: mathLog10,
+	sqrt: mathSqrt,
 	sgn: (v) => (v < 0 ? -1 : v > 0 ? 1 : v),
-	sin: Math.sin,
-	cos: Math.cos,
-	tan: Math.tan,
-	asin: Math.asin,
-	acos: Math.acos,
-	atan: Math.atan,
-	sinh: Math.sinh,
-	cosh: Math.cosh,
-	tanh: Math.tanh,
-	asinh: Math.asinh,
-	acosh: Math.acosh,
-	atanh: Math.atanh,
-	deg: (v) => (v * 180) / Math.PI,
-	rad: (v: number) => (v * Math.PI) / 180,
+	sin: mathSin,
+	cos: mathCos,
+	tan: mathTan,
+	asin: mathAsin,
+	acos: mathAcos,
+	atan: mathAtan,
+	sinh: mathSinh,
+	cosh: mathCosh,
+	tanh: mathTanh,
+	asinh: mathAsinh,
+	acosh: mathAcosh,
+	atanh: mathAtanh,
+	deg: (v) => Num.divideUnsafe(Num.multiply(v, 180), PI),
+	rad: (v: number) => Num.divideUnsafe(Num.multiply(v, PI), 180),
 } satisfies Record<string, (v: number) => number>
 
 /** Go's time functions on `time.Unix(floor(v), 0).UTC()`. */
@@ -51,7 +76,7 @@ interface CivilTime {
 	readonly minute: number
 }
 
-const INT64_MAX = 2n ** 63n - 1n
+const INT64_MAX = Big.decrement(2n ** 63n)
 const INT64_MIN = -(2n ** 63n)
 
 /** Go's int64(f): truncates toward zero, saturating (NaN is 0) as on the arm64 reference build. */
@@ -59,43 +84,63 @@ const goInt64 = (value: number): bigint => {
 	if (Number.isNaN(value)) return 0n
 	if (value >= 2 ** 63) return INT64_MAX
 	if (value < -(2 ** 63)) return INT64_MIN
-	return BigInt(Math.trunc(value))
+	return BigInt(trunc(value))
 }
 
-const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+const isLeap = (year: number): boolean =>
+	(Num.remainder(year, 4) === 0 && Num.remainder(year, 100) !== 0) || Num.remainder(year, 400) === 0
 
 /** Proleptic Gregorian UTC fields of whole unix seconds (Hinnant's civil_from_days), past JS Date's range. */
 const civilTime = (unixSeconds: bigint): CivilTime => {
-	const floorDays = unixSeconds / 86_400n - (unixSeconds % 86_400n < 0n ? 1n : 0n)
-	const secondOfDay = Number(unixSeconds - floorDays * 86_400n)
-	const days = Number(floorDays)
-	const z = days + 719_468
-	const era = Math.floor(z / 146_097)
-	const dayOfEra = z - era * 146_097
-	const yearOfEra = Math.floor(
-		(dayOfEra -
-			Math.floor(dayOfEra / 1460) +
-			Math.floor(dayOfEra / 36_524) -
-			Math.floor(dayOfEra / 146_096)) /
-			365,
+	const floorDays = Big.subtract(
+		Big.divideUnsafe(unixSeconds, 86_400n),
+		Big.remainder(unixSeconds, 86_400n) < 0n ? 1n : 0n,
 	)
-	const dayOfMarchYear =
-		dayOfEra - (365 * yearOfEra + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100))
-	const monthFromMarch = Math.floor((5 * dayOfMarchYear + 2) / 153)
-	const day = dayOfMarchYear - Math.floor((153 * monthFromMarch + 2) / 5) + 1
-	const month = monthFromMarch < 10 ? monthFromMarch + 3 : monthFromMarch - 9
-	const year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0)
+	const secondOfDay = Number(Big.subtract(unixSeconds, Big.multiply(floorDays, 86_400n)))
+	const days = Number(floorDays)
+	const z = Num.sum(days, 719_468)
+	const era = mathFloor(Num.divideUnsafe(z, 146_097))
+	const dayOfEra = Num.subtract(z, Num.multiply(era, 146_097))
+	const yearOfEra = mathFloor(
+		Num.divideUnsafe(
+			Num.subtract(
+				Num.sum(
+					Num.subtract(dayOfEra, mathFloor(Num.divideUnsafe(dayOfEra, 1460))),
+					mathFloor(Num.divideUnsafe(dayOfEra, 36_524)),
+				),
+				mathFloor(Num.divideUnsafe(dayOfEra, 146_096)),
+			),
+			365,
+		),
+	)
+	const dayOfMarchYear = Num.subtract(
+		dayOfEra,
+		Num.subtract(
+			Num.sum(Num.multiply(365, yearOfEra), mathFloor(Num.divideUnsafe(yearOfEra, 4))),
+			mathFloor(Num.divideUnsafe(yearOfEra, 100)),
+		),
+	)
+	const monthFromMarch = mathFloor(Num.divideUnsafe(Num.sum(Num.multiply(5, dayOfMarchYear), 2), 153))
+	const day = Num.increment(
+		Num.subtract(
+			dayOfMarchYear,
+			mathFloor(Num.divideUnsafe(Num.sum(Num.multiply(153, monthFromMarch), 2), 5)),
+		),
+	)
+	const month = monthFromMarch < 10 ? Num.sum(monthFromMarch, 3) : Num.subtract(monthFromMarch, 9)
+	const year = Num.sum(Num.sum(yearOfEra, Num.multiply(era, 400)), month <= 2 ? 1 : 0)
 	// Days from 1 Jan to 1 Mar, then the March-based day count.
-	const marchFirst = 59 + (isLeap(year) ? 1 : 0)
-	const dayOfYear = month <= 2 ? dayOfMarchYear - 305 : marchFirst + dayOfMarchYear + 1
+	const marchFirst = Num.sum(59, isLeap(year) ? 1 : 0)
+	const dayOfYear =
+		month <= 2 ? Num.subtract(dayOfMarchYear, 305) : Num.increment(Num.sum(marchFirst, dayOfMarchYear))
 	return {
 		year,
 		month,
 		day,
 		dayOfYear,
-		weekday: (((days + 4) % 7) + 7) % 7,
-		hour: Math.floor(secondOfDay / 3600),
-		minute: Math.floor((secondOfDay % 3600) / 60),
+		weekday: Num.remainder(Num.sum(Num.remainder(Num.sum(days, 4), 7), 7), 7),
+		hour: mathFloor(Num.divideUnsafe(secondOfDay, 3600)),
+		minute: mathFloor(Num.divideUnsafe(Num.remainder(secondOfDay, 3600), 60)),
 	}
 }
 
@@ -105,7 +150,8 @@ const DATE = {
 	day_of_month: (d) => d.day,
 	day_of_week: (d) => d.weekday,
 	day_of_year: (d) => d.dayOfYear,
-	days_in_month: (d) => (d.month === 2 && isLeap(d.year) ? 29 : (DAYS_IN_MONTH[d.month - 1] ?? 31)),
+	days_in_month: (d) =>
+		d.month === 2 && isLeap(d.year) ? 29 : (DAYS_IN_MONTH[Num.decrement(d.month)] ?? 31),
 	hour: (d) => d.hour,
 	minute: (d) => d.minute,
 	month: (d) => d.month,
@@ -153,7 +199,7 @@ const atoi = (chunk: string): bigint | undefined => {
 export const natsortLess = (a: string, b: string): boolean => {
 	const chunksA = a.match(/\d+|\D+/g) ?? []
 	const chunksB = b.match(/\d+|\D+/g) ?? []
-	for (let i = 0; i < chunksA.length; i++) {
+	for (let i = 0; i < chunksA.length; i = Num.increment(i)) {
 		if (i >= chunksB.length) return false
 		const ca = chunksA[i] ?? ""
 		const cb = chunksB[i] ?? ""
@@ -161,8 +207,8 @@ export const natsortLess = (a: string, b: string): boolean => {
 		const ib = atoi(cb)
 		const both = ia !== undefined && ib !== undefined
 		if (both ? ia === ib : ca === cb) {
-			if (i === chunksA.length - 1) return true
-			if (i === chunksB.length - 1) return false
+			if (i === Num.decrement(chunksA.length)) return true
+			if (i === Num.decrement(chunksB.length)) return false
 			continue
 		}
 		return both ? ia < ib : ca < cb
@@ -197,8 +243,8 @@ export const expandTemplate = (template: string, match: RegexMatch): string => {
 	let rest = template
 	while (rest.length > 0) {
 		const dollar = rest.indexOf("$")
-		if (dollar < 0) return out + rest
-		out += rest.slice(0, dollar)
+		if (dollar < 0) return `${out}${rest}`
+		out = `${out}${rest.slice(0, dollar)}`
 		rest = rest.slice(dollar)
 		if (rest.startsWith("$$")) {
 			out += "$"
@@ -213,7 +259,7 @@ export const expandTemplate = (template: string, match: RegexMatch): string => {
 			continue
 		}
 		rest = rest.slice(ref[0].length)
-		out += (/^\d+$/.test(name) ? match.group(Number(name)) : match.group(name)) ?? ""
+		out = `${out}${(/^\d+$/.test(name) ? match.group(Number(name)) : match.group(name)) ?? ""}`
 	}
 	return out
 }
@@ -248,7 +294,7 @@ const labelJoin = (vector: InstantVector, params: ReadonlyArray<number | string>
 		const dst = yield* stringParam(params, 0, "label_join")
 		const sep = yield* stringParam(params, 1, "label_join")
 		const srcs: string[] = []
-		for (let i = 2; i < params.length; i++) {
+		for (let i = 2; i < params.length; i = Num.increment(i)) {
 			const src = yield* stringParam(params, i, "label_join")
 			if (!isValidLabelName(src)) {
 				return yield* Result.fail(evalError(`invalid source label name in label_join(): ${src}`))
@@ -266,7 +312,9 @@ const labelJoin = (vector: InstantVector, params: ReadonlyArray<number | string>
 	})
 
 const clamp = (vector: InstantVector, min: number, max: number, evalTimeMs: number): R =>
-	max < min ? Result.succeed([]) : mapValues(vector, evalTimeMs, (v) => Math.max(min, Math.min(max, v)))
+	max < min
+		? Result.succeed([])
+		: mapValues(vector, evalTimeMs, (v) => Num.ReducerMax.combine(min, Num.ReducerMin.combine(max, v)))
 
 export const instantFunction = (
 	func: string,
@@ -295,13 +343,19 @@ export const instantFunction = (
 		case "round": {
 			const toNearest = params.length === 0 ? Result.succeed(1) : numberParam(params, 0, func)
 			return Result.flatMap(toNearest, (n) => {
-				const inverse = 1 / n
-				return mapValues(vector, evalTimeMs, (v) => Math.floor(v * inverse + 0.5) / inverse)
+				const inverse = floatingDivide(1, n)
+				return mapValues(vector, evalTimeMs, (v) =>
+					floatingDivide(mathFloor(Num.sum(Num.multiply(v, inverse), 0.5)), inverse),
+				)
 			})
 		}
 		case "timestamp":
 			return ensureUniqueLabelsets(
-				vector.map((s) => ({ labels: dropMetricName(s.labels), value: s.t / 1000, t: evalTimeMs })),
+				vector.map((s) => ({
+					labels: dropMetricName(s.labels),
+					value: Num.divideUnsafe(s.t, 1000),
+					t: evalTimeMs,
+				})),
 			)
 		case "label_replace":
 			return labelReplace(vector, params, evalTimeMs)

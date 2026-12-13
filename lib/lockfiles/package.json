@@ -14,6 +14,7 @@
 		"fixtures:generate": "bash scripts/generate-fixtures.sh"
 	},
 	"dependencies": {
+		"@maple/math": "workspace:*",
 		"@maple/strings": "workspace:*",
 		"effect": "catalog:effect",
 		"smol-toml": "^1.9.1",

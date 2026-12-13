@@ -26,7 +26,17 @@ import { advisoryKey, advisoryTargetOf } from "@maple/domain/runtime-advisories"
 import { runtimePosture, type RuntimeProduct, runtimeProductOf } from "@maple/domain/runtime-posture"
 import { attackStagesOf } from "@maple/domain/security-telemetry"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	String as Str,
+} from "effect"
 import type { CloudFindingStatus } from "@maple/domain/cloud-security"
 import { UserId } from "@maple/primitives"
 import {
@@ -88,7 +98,7 @@ import {
 
 const DEFAULT_PAGE_LIMIT = 50
 /** The window All findings reads exposure and runtimes over, as the MCP tool does by default. */
-const TELEMETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const TELEMETRY_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 
 /** The cloud statuses a triage filter reads. */
 export const cloudStatusesOf = (status: StatusFilter): ReadonlyArray<CloudFindingStatus> => {
@@ -530,7 +540,7 @@ export class SecurityFindingsService extends Context.Service<
 			const status = request.status ?? "open"
 			const wanted = new Set<SecurityArea>(request.sources ?? SECURITY_AREAS)
 			const now = yield* Clock.currentTimeMillis
-			const startMs = now - TELEMETRY_WINDOW_MS
+			const startMs = Num.subtract(now, TELEMETRY_WINDOW_MS)
 			const window = {
 				startTime: formatWarehouseDateTime(startMs),
 				endTime: formatWarehouseDateTime(now),
@@ -636,11 +646,12 @@ export class SecurityFindingsService extends Context.Service<
 			const { ranked, triageOf, results, matched, startMs, now, tracked } = yield* rank(tenant, request)
 			const limit = request.limit ?? DEFAULT_PAGE_LIMIT
 			const offset = request.offset ?? 0
-			const page = ranked.slice(offset, offset + limit)
+			const page = ranked.slice(offset, Num.sum(offset, limit))
 			const read = {
 				findings: Arr.map(page, (row) => entryOf(row, triageOf(row))),
 				total: ranked.length,
-				nextOffset: offset + page.length < ranked.length ? offset + page.length : null,
+				nextOffset:
+					Num.sum(offset, page.length) < ranked.length ? Num.sum(offset, page.length) : null,
 				sources: Arr.map(results, (result, i): SecurityFindingSourceSummary => ({
 					source: result.area,
 					state:

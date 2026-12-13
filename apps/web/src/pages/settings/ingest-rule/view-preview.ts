@@ -16,7 +16,7 @@ import {
 	type ValueChange,
 } from "./preview"
 import type { H, V } from "./view-form"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Badge } from "@maple/views/kit/Display"
@@ -34,7 +34,9 @@ import { Typography } from "@maple/views/kit/Typography"
 const MAX_ROWS = 20
 
 const percent = (part: number, total: number) =>
-	total === 0 ? "0%" : `${Math.round((part / total) * 1000) / 10}%`
+	total === 0
+		? "0%"
+		: `${Num.divideUnsafe(Num.round(Num.multiply(Num.divideUnsafe(part, total), 1000), 0), 10)}%`
 
 const highlighted = (h: H, value: string) =>
 	h.span

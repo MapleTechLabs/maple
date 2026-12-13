@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 // What an agent may not name on a ClickHouse source with hidden entries. The SQL is read as words
 // (comments dropped, quoted names unquoted, strings decoded), so no quoting or casing hides a name.
@@ -54,9 +54,12 @@ const stringValues = (body: string): ReadonlyArray<string> | null => {
 					: escaped.length === 3
 						? String.fromCharCode(Number.parseInt(Str.slice(1)(escaped), 16))
 						: (STRING_ESCAPES.get(escaped) ?? unknown(match[0]))
-			return { out: acc.out + Str.slice(acc.at, start)(body) + piece, at: start + match[0].length }
+			return {
+				out: `${acc.out}${Str.slice(acc.at, start)(body)}${piece}`,
+				at: Num.sum(start, match[0].length),
+			}
 		})
-		return Str.toLowerCase(out + Str.slice(at)(body))
+		return Str.toLowerCase(`${out}${Str.slice(at)(body)}`)
 	}
 	return [decode((whole) => whole), decode((whole) => Str.slice(1)(whole))]
 }
@@ -164,18 +167,24 @@ const hiddenNames = (hidden: ReadonlyArray<string>, defaultDatabase: string): Hi
 				(name) => Str.slice(prefix.length)(name),
 			),
 		),
-		maxParts: Arr.reduce(full, 1, (most, name) => Math.max(most, Str.split(".")(name).length)),
+		maxParts: Arr.reduce(full, 1, (most, name) =>
+			Num.ReducerMax.combine(most, Str.split(".")(name).length),
+		),
 	}
 }
 
 /** Every spelling that starts at `start`, at most `max` parts long, shortest first. */
 const spellingsFrom = (parts: ReadonlyArray<string>, start: number, max: number): ReadonlyArray<string> => {
 	const spellings: Array<string> = []
-	return Arr.reduce(Arr.range(start, Math.min(parts.length, start + max) - 1), spellings, (all, index) => {
-		const part = parts[index] ?? ""
-		all.push(all.length === 0 ? part : `${all.at(-1) ?? ""}.${part}`)
-		return all
-	})
+	return Arr.reduce(
+		Arr.range(start, Num.decrement(Num.ReducerMin.combine(parts.length, Num.sum(start, max)))),
+		spellings,
+		(all, index) => {
+			const part = parts[index] ?? ""
+			all.push(all.length === 0 ? part : `${all.at(-1) ?? ""}.${part}`)
+			return all
+		},
+	)
 }
 
 type Match = { readonly spelling: string; readonly bare: boolean }
@@ -183,7 +192,7 @@ type Match = { readonly spelling: string; readonly bare: boolean }
 /** The hidden name `chain` spells: `db.table` anywhere in it, or the bare table where it starts. */
 const hiddenNameIn = (chain: Chain, names: HiddenNames): Option.Option<Match> => {
 	const full = Arr.findFirst(
-		Arr.flatMap(Arr.range(0, chain.parts.length - 1), (start) =>
+		Arr.flatMap(Arr.range(0, Num.decrement(chain.parts.length)), (start) =>
 			spellingsFrom(chain.parts, start, names.maxParts),
 		),
 		(spelling) => names.full.has(spelling),
@@ -194,7 +203,7 @@ const hiddenNameIn = (chain: Chain, names: HiddenNames): Option.Option<Match> =>
 			spellingsFrom(chain.parts, 0, names.maxParts),
 			// A whole chain that is called is a function (`count()`), never a table.
 			(spelling, index) =>
-				names.bare.has(spelling) && !(chain.called && index === chain.parts.length - 1),
+				names.bare.has(spelling) && !(chain.called && index === Num.decrement(chain.parts.length)),
 		),
 		(spelling) => ({ spelling, bare: true }),
 	)
@@ -215,7 +224,10 @@ export const hiddenEntryIssue = (
 	const chains = chainsOf(words)
 	const database = Str.toLowerCase(defaultDatabase)
 	const system = Arr.findFirst(chains, (chain) =>
-		Arr.some(chain.parts, (part, index) => index < chain.parts.length - 1 && SYSTEM_DATABASES.has(part)),
+		Arr.some(
+			chain.parts,
+			(part, index) => index < Num.decrement(chain.parts.length) && SYSTEM_DATABASES.has(part),
+		),
 	)
 	if (Option.isSome(system) || SYSTEM_DATABASES.has(database)) {
 		return "Agents cannot read the `system` or `information_schema` databases on this source: some of its tables are hidden from agents, and those databases list them. Use list_data_sources with this data_source for the tables you can query."
@@ -242,11 +254,11 @@ export const hiddenEntryIssue = (
 			: "A string value in this query equals the name of a table an admin hid from agents on this source. The server reads a string as a table name where a table goes, so the query cannot run with that value in it, even as a plain value in a filter. Leave it out, or ask an admin to show the table to agents."
 	}
 	const introspection = Arr.findFirst(words, (word, index) => {
-		const after = words[index + 1]
+		const after = words[Num.increment(index)]
 		return (
 			!word.quoted &&
 			INTROSPECTION.has(word.text) &&
-			words[index - 1]?.text === "(" &&
+			words[Num.decrement(index)]?.text === "(" &&
 			after !== undefined &&
 			(after.kind === "name" || after.kind === "number" || after.text === "(")
 		)
@@ -257,7 +269,7 @@ export const hiddenEntryIssue = (
 	const reader = Arr.findFirst(
 		words,
 		(word, index) =>
-			word.kind === "name" && readsByStringName(word.text) && words[index + 1]?.text === "(",
+			word.kind === "name" && readsByStringName(word.text) && words[Num.increment(index)]?.text === "(",
 	)
 	return Option.isSome(reader)
 		? `\`${reader.value.text}\` reads a table or dictionary named by a string, which cannot be checked against the tables hidden from agents on this source. Select from the table by name instead.`

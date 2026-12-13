@@ -8,7 +8,7 @@ import type {
 	SecurityAuditUnit,
 } from "@maple/domain/http"
 import type { Tone } from "@maple/ui/lib/tone"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { isLive } from "../kit/format"
 import { eventLineOf, matchesEventFilter } from "../kit/outcome"
 import type { EventFilter, RunModel, UnitFilter } from "./messages"
@@ -22,7 +22,7 @@ export const filteredEvents = (
 
 /** Newest first; the id breaks a tie in the same millisecond, as the API pages them. */
 const byNewest = (a: SecurityAuditEvent, b: SecurityAuditEvent): number =>
-	b.at !== a.at ? b.at - a.at : a.id < b.id ? 1 : a.id > b.id ? -1 : 0
+	b.at !== a.at ? Num.subtract(b.at, a.at) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0
 
 /** `page` merged into `log`: each event once, newest first. */
 export const mergeEvents = (
@@ -73,7 +73,7 @@ const GAP_STATUSES: ReadonlyArray<string> = ["deferred", "blocked", "planned", "
 export const countOf = (run: SecurityAuditRunDetail, status: string): number => run.unitCounts[status] ?? 0
 
 export const gapCount = (run: SecurityAuditRunDetail): number =>
-	Arr.reduce(GAP_STATUSES, 0, (sum, status) => sum + countOf(run, status))
+	Arr.reduce(GAP_STATUSES, 0, (sum, status) => Num.sum(sum, countOf(run, status)))
 
 export const filteredUnits = (
 	units: ReadonlyArray<SecurityAuditUnit>,
@@ -113,8 +113,8 @@ const reachedOf = (events: ReadonlyArray<SecurityAuditEvent>): Readonly<{ reache
 									? 5
 									: -1
 			return {
-				reached: Math.max(acc.reached, step),
-				wave: waveMatch === null ? acc.wave : Math.max(acc.wave, Number(waveMatch[1])),
+				reached: Num.ReducerMax.combine(acc.reached, step),
+				wave: waveMatch === null ? acc.wave : Num.ReducerMax.combine(acc.wave, Number(waveMatch[1])),
 			}
 		},
 	)
@@ -132,7 +132,7 @@ export const phasesOf = (
 	const { reached, wave } = reachedOf(events)
 	const live = isLive(run)
 	const gaps = gapCount(run)
-	const closed = run.unitTotal - gaps
+	const closed = Num.subtract(run.unitTotal, gaps)
 	const isQuick = run.profile === "quick"
 	// A finished run with units left over did not hunt everything, whether it ran out or was cancelled.
 	const huntState = (finished: boolean): PhaseState => (finished && gaps > 0 ? "warn" : "done")

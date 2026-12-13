@@ -1,4 +1,5 @@
-import { Schema } from "effect"
+import { abs } from "@maple/math"
+import { Number as Num, Schema } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
@@ -34,19 +35,20 @@ export type Model = typeof Model.Type
 export const TabKey = Schema.Literals(["ArrowLeft", "ArrowRight", "Home", "End"])
 export type TabKey = typeof TabKey.Type
 
-const wrap = (index: number, count: number): number => ((index % count) + count) % count
+const wrap = (index: number, count: number): number =>
+	Num.remainder(Num.sum(Num.remainder(index, count), count), count)
 
 /** The tab a key moves the highlight to, wrapping at the ends. */
 export const nextTabIndex = (highlightedIndex: number, count: number, key: TabKey): number => {
 	switch (key) {
 		case "ArrowLeft":
-			return wrap(highlightedIndex - 1, count)
+			return wrap(Num.decrement(highlightedIndex), count)
 		case "ArrowRight":
-			return wrap(highlightedIndex + 1, count)
+			return wrap(Num.increment(highlightedIndex), count)
 		case "Home":
 			return 0
 		case "End":
-			return count - 1
+			return Num.decrement(count)
 	}
 }
 
@@ -65,7 +67,8 @@ const cssDimensions = (element: HTMLElement): { width: number; height: number } 
 	const parsedHeight = Number.parseFloat(css.height)
 	const width = Number.isNaN(parsedWidth) ? 0 : parsedWidth
 	const height = Number.isNaN(parsedHeight) ? 0 : parsedHeight
-	const fallback = Math.round(width) !== element.offsetWidth || Math.round(height) !== element.offsetHeight
+	const fallback =
+		Num.round(width, 0) !== element.offsetWidth || Num.round(height, 0) !== element.offsetHeight
 	return fallback ? { width: element.offsetWidth, height: element.offsetHeight } : { width, height }
 }
 
@@ -77,11 +80,18 @@ const measureIndicator = (list: HTMLElement): IndicatorRect | undefined => {
 	const tabRect = tab.getBoundingClientRect()
 	const listRect = list.getBoundingClientRect()
 	const listSize = cssDimensions(list)
-	const scaleX = listSize.width > 0 ? listRect.width / listSize.width : 1
-	const scaleY = listSize.height > 0 ? listRect.height / listSize.height : 1
-	const rectLeft = (tabRect.left - listRect.left) / scaleX + list.scrollLeft - list.clientLeft
-	const rectTop = (tabRect.top - listRect.top) / scaleY + list.scrollTop - list.clientTop
-	const isNear = Math.abs(rectLeft - tab.offsetLeft) <= 2 && Math.abs(rectTop - tab.offsetTop) <= 2
+	const scaleX = listSize.width > 0 ? Num.divideUnsafe(listRect.width, listSize.width) : 1
+	const scaleY = listSize.height > 0 ? Num.divideUnsafe(listRect.height, listSize.height) : 1
+	const rectLeft = Num.subtract(
+		Num.sum(Num.divideUnsafe(Num.subtract(tabRect.left, listRect.left), scaleX), list.scrollLeft),
+		list.clientLeft,
+	)
+	const rectTop = Num.subtract(
+		Num.sum(Num.divideUnsafe(Num.subtract(tabRect.top, listRect.top), scaleY), list.scrollTop),
+		list.clientTop,
+	)
+	const isNear =
+		abs(Num.subtract(rectLeft, tab.offsetLeft)) <= 2 && abs(Num.subtract(rectTop, tab.offsetTop)) <= 2
 	const left = isNear ? rectLeft : tab.offsetLeft
 	const top = isNear ? rectTop : tab.offsetTop
 	return {
@@ -89,8 +99,8 @@ const measureIndicator = (list: HTMLElement): IndicatorRect | undefined => {
 		top,
 		width,
 		height,
-		right: list.scrollWidth - left - width,
-		bottom: list.scrollHeight - top - height,
+		right: Num.subtract(Num.subtract(list.scrollWidth, left), width),
+		bottom: Num.subtract(Num.subtract(list.scrollHeight, top), height),
 	}
 }
 

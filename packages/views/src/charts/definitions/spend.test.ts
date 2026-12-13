@@ -1,5 +1,6 @@
+import { abs } from "@maple/math"
 import { createChartScene, type SceneNode } from "@tanstack/charts"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { describe, expect, test } from "vitest"
 import { buildSpendCumulative } from "./spend"
 
@@ -10,7 +11,7 @@ const day = (
 	future: boolean,
 	projected: number | null,
 ) => ({
-	date: Str.slice(0, 10)(new Date(Date.UTC(2026, 9, 1 + index)).toISOString()),
+	date: Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 9, 1 + index)))),
 	dayMs: Date.UTC(2026, 9, 1) + index * DAY,
 	bands,
 	projected,
@@ -49,7 +50,7 @@ const hover = (point: ReturnType<typeof day>) => {
 				groupLabel: "",
 				datum: point,
 				datumIndex: 0,
-				xValue: new Date(point.dayMs),
+				xValue: DateTime.toDateUtc(DateTime.makeUnsafe(point.dayMs)),
 				yValue: 0,
 				x: 0,
 				y: 0,
@@ -119,8 +120,8 @@ describe("spend chart stacked band geometry", () => {
 		const day1X = baseEdge.value.points[1]?.[0]
 		expect(day1X).toBeDefined()
 		const yBoundsAt = (points: ReadonlyArray<readonly [number, number]>, x: number) => {
-			const ys = Arr.flatMap(points, ([px, py]) => (Math.abs(px - x) < 1e-3 ? [py] : []))
-			return { top: Math.min(...ys), bottom: Math.max(...ys) }
+			const ys = Arr.flatMap(points, ([px, py]) => (abs(px - x) < 1e-3 ? [py] : []))
+			return { top: Num.ReducerMin.combineAll(ys), bottom: Num.ReducerMax.combineAll(ys) }
 		}
 		if (day1X === undefined) return
 		const baseDay1 = yBoundsAt(baseArea.value.points, day1X)

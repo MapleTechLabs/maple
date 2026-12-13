@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The health strip: six tiles, each value over a line spark of the window and a caption. */
+import { abs } from "@maple/math"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatBytes, formatPercent } from "@maple/ui/lib/format"
@@ -10,7 +11,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { SATURATION } from "../model/supabase/health"
 import { PROVIDERS } from "../../../kit/providers"
 import { VALUE_TONE } from "../../../kit/severity-tokens"
@@ -18,10 +19,10 @@ import { type SparkPoint, type SparkWindow, WindowSparkline } from "../../../kit
 import type { HealthStrip as Strip } from "./derive"
 
 const ofTotal = (fraction: number, total: number): string | undefined =>
-	total > 0 ? `${formatBytes(fraction * total)} of ${formatBytes(total)}` : undefined
+	total > 0 ? `${formatBytes(Num.multiply(fraction, total))} of ${formatBytes(total)}` : undefined
 
 const signedBytes = (bytes: number): string =>
-	bytes >= 0 ? `+${formatBytes(bytes)}` : `-${formatBytes(Math.abs(bytes))}`
+	bytes >= 0 ? `+${formatBytes(bytes)}` : `-${formatBytes(abs(bytes))}`
 
 type TileOptions<M> = Readonly<{
 	label: string
@@ -91,10 +92,10 @@ export const HealthStrip = <M>(h: Html.H<M>, strip: Strip, window: SparkWindow, 
 		}),
 		Tile(h, window, {
 			label: "Connections",
-			value: `${Math.round(connections.current)}${limit === null ? "" : ` / ${limit}`}`,
-			isWarn: limit !== null && connections.peak >= limit * SATURATION,
+			value: `${Num.round(connections.current, 0)}${limit === null ? "" : ` / ${limit}`}`,
+			isWarn: limit !== null && connections.peak >= Num.multiply(limit, SATURATION),
 			spark: connections.spark,
-			caption: `peak ${Math.round(connections.peak)} · pooler ${Math.round(connections.pooler)} clients`,
+			caption: `peak ${Num.round(connections.peak, 0)} · pooler ${Num.round(connections.pooler, 0)} clients`,
 		}),
 		Tile(h, window, {
 			label: "Cache hit",

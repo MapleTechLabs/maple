@@ -13,6 +13,7 @@
 	},
 	"dependencies": {
 		"@maple/domain": "workspace:*",
+		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/strings": "workspace:*",
 		"@takumi-rs/helpers": "2.22.1",

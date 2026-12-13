@@ -12,7 +12,7 @@ import {
 	type StatusPageThemeAppearance,
 	type StatusPageThemePreset,
 } from "@maple/domain/status-page"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // The theme presets as small cards (Effect UI), shared by the builder's Look and the Settings
 // appearance, as `page/status-pages/shared/look` draws them.
@@ -36,7 +36,7 @@ type Scheme = ResolvedStatusPageTheme["light"]
 
 /** One mode of the preset as a tiny page: its brand mark and type, a card, and uptime bars. */
 const miniPage = <M>(h: Html.H<M>, scheme: Scheme, tokens: ResolvedStatusPageTheme) => {
-	const radius = `${Math.round(tokens.radiusPx / 3)}px`
+	const radius = `${Num.round(Num.divideUnsafe(tokens.radiusPx, 3), 0)}px`
 	return VStack(h, { gap: "1.5", justify: "center", grow: true, as: "span", className: "px-2" })
 		.attr(
 			"style",

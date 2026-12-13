@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { MAX_RAW_SQL_RESULT_BYTES, MAX_RAW_SQL_RESULT_ROWS } from "@maple/domain/raw-sql"
 import type { QueryLimits, QueryWorkload } from "./port"
 
@@ -42,19 +42,19 @@ const NICE_BUCKETS_SECONDS = [
 	900,
 	1800,
 	3600,
-	3 * 3600,
-	6 * 3600,
-	12 * 3600,
+	Num.multiply(3, 3600),
+	Num.multiply(6, 3600),
+	Num.multiply(12, 3600),
 	86_400,
-	7 * 86_400,
+	Num.multiply(7, 86_400),
 ] as const
 const TARGET_BUCKETS = 100
 
 /** A bucket width giving at most ~100 points over the window, snapped to a readable size. */
 export const defaultGranularitySeconds = (startMs: number, endMs: number): number => {
-	const spanSeconds = Math.max(1, (endMs - startMs) / 1000)
-	const wanted = spanSeconds / TARGET_BUCKETS
+	const spanSeconds = Num.ReducerMax.combine(1, Num.divideUnsafe(Num.subtract(endMs, startMs), 1000))
+	const wanted = Num.divideUnsafe(spanSeconds, TARGET_BUCKETS)
 	return Arr.findFirst(NICE_BUCKETS_SECONDS, (bucket) => bucket >= wanted).pipe((found) =>
-		found._tag === "Some" ? found.value : 30 * 86_400,
+		found._tag === "Some" ? found.value : Num.multiply(30, 86_400),
 	)
 }

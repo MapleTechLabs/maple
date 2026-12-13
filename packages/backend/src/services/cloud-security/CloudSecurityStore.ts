@@ -25,7 +25,17 @@ import type {
 	OrgId,
 } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Array as Arr, Context, Effect, Layer, Option, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { securityHubCompliance } from "./finding-read"
@@ -178,10 +188,13 @@ const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3, info: 4 } as co
 const UPSERT_CHUNK = 100
 
 /** How long after it closed a resolved finding is still refreshed by id, for a console reopen. */
-const REOPEN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const REOPEN_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 
 /** A closed finding is kept this long after Maple saw it close. */
-export const CLOSED_FINDING_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
+export const CLOSED_FINDING_RETENTION_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60),
+	1000,
+)
 
 const toPersistenceError = makePersistenceErrorMapper(
 	IntegrationsPersistenceError,
@@ -574,7 +587,7 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 								// A resolved finding is rechecked for a week after it closed, for a console reopen.
 								PG.or(
 									$.status.neq("resolved"),
-									$.closedAt.gte(syncedBefore - REOPEN_WINDOW_MS),
+									$.closedAt.gte(Num.subtract(syncedBefore, REOPEN_WINDOW_MS)),
 								),
 							])
 							.orderBy(($) => [[$.syncedAt, "asc"]])
@@ -621,7 +634,7 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				const archived = yield* resolveWhere("archived", {})
 				// Checked and still gone: a resolved row moves to the back of the recheck queue.
 				if ("only" in ids) yield* resolveWhere("resolved", {})
-				return opened.length + archived.length
+				return Num.sum(opened.length, archived.length)
 			})
 
 			const pruneClosed = Effect.fn("CloudSecurityStore.pruneClosed")(function* (
@@ -740,9 +753,10 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 					total: number,
 				): Effect.Effect<number, IntegrationsPersistenceError> =>
 					Effect.flatMap(backfillBatch(orgId), (read) =>
-						read === COMPLIANCE_BACKFILL_BATCH && batch + 1 < COMPLIANCE_BACKFILL_BATCHES
-							? go(batch + 1, total + read)
-							: Effect.succeed(total + read),
+						read === COMPLIANCE_BACKFILL_BATCH &&
+						Num.increment(batch) < COMPLIANCE_BACKFILL_BATCHES
+							? go(Num.increment(batch), Num.sum(total, read))
+							: Effect.succeed(Num.sum(total, read)),
 					)
 				const filled = yield* go(0, 0)
 				yield* Effect.annotateCurrentSpan({
@@ -813,7 +827,7 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 								[$.region, "asc"],
 								[$.source, "asc"],
 							])
-							.limit(page.limit + 1)
+							.limit(Num.increment(page.limit))
 							.offset(page.offset),
 					),
 				)
@@ -861,9 +875,9 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				}
 				const total = Arr.reduce(groups, 0, (sum, group) => {
 					const findings = Number(group.findings)
-					bySeverity[group.severity] += findings
-					bySource[group.source] += findings
-					return sum + findings
+					bySeverity[group.severity] = Num.sum(bySeverity[group.severity], findings)
+					bySource[group.source] = Num.sum(bySource[group.source], findings)
+					return Num.sum(sum, findings)
 				})
 				return { total, bySeverity, bySource } satisfies CloudFindingSummary
 			})

@@ -1,5 +1,17 @@
+import { floor } from "@maple/math"
 import { assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Exit, Layer, Option, Redacted, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	Redacted,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { InternalScrapeTarget, type ScrapeResultReport } from "@maple/domain/http/scraper-internal"
 import { ApiClient, ApiRequestError, type ApiClientApi } from "./ApiClient"
@@ -388,7 +400,7 @@ describe("ScrapeScheduler", () => {
 						? Effect.acquireUseRelease(
 								Effect.sync(() => {
 									inFlight += 1
-									peak = Math.max(peak, inFlight)
+									peak = Num.ReducerMax.combine(peak, inFlight)
 								}),
 								() => Effect.as(Effect.sleep(Duration.seconds(9)), OK_BODY),
 								() => Effect.sync(() => void (inFlight -= 1)),
@@ -522,7 +534,7 @@ describe("ScrapeScheduler", () => {
 				yield* TestClock.adjust(Duration.millis(windowMs))
 				assert.strictEqual(
 					scrapesOf(harness, TARGET_A, "metrics.psdb.cloud"),
-					Math.floor((windowMs - jitter) / 60_000) + 1,
+					floor((windowMs - jitter) / 60_000) + 1,
 				)
 			}),
 		)

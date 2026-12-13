@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 /**
  * Standard markdown → Slack's mrkdwn.
  *
@@ -121,7 +121,7 @@ const convertInline = (line: string): string => {
 		spans.push(span)
 		// A character sequence no markdown rule matches and no escaped text can contain, since NUL
 		// is not producible by the escape above.
-		return `\u0000${spans.length - 1}\u0000`
+		return `\u0000${Num.decrement(spans.length)}\u0000`
 	})
 	// @effect-diagnostics-next-line preferEffectString:off -- function replacer; Str.replace only takes a string
 	return applyInline(masked).replace(MASKED_SPAN, (_match, index: string) => spans[Number(index)] ?? "")
@@ -130,7 +130,7 @@ const convertInline = (line: string): string => {
 /** Where a table block ends: the first line that is no longer a row. */
 const tableEnd = (lines: ReadonlyArray<string>, start: number): number => {
 	let end = start
-	while (end < lines.length && TABLE_ROW.test(lines[end] ?? "")) end += 1
+	while (end < lines.length && TABLE_ROW.test(lines[end] ?? "")) end = Num.increment(end)
 	return end
 }
 
@@ -150,16 +150,16 @@ export const toMrkdwn = (markdown: string): string => {
 		if (FENCE.test(line)) {
 			// Verbatim to the closing fence, or to the end when the model never wrote one.
 			out.push("```")
-			index += 1
+			index = Num.increment(index)
 			while (index < lines.length && !FENCE.test(lines[index] ?? "")) {
 				out.push(lines[index] ?? "")
-				index += 1
+				index = Num.increment(index)
 			}
 			out.push("```")
-			index += 1
+			index = Num.increment(index)
 			continue
 		}
-		if (TABLE_ROW.test(line) && TABLE_DELIMITER.test(lines[index + 1] ?? "")) {
+		if (TABLE_ROW.test(line) && TABLE_DELIMITER.test(lines[Num.increment(index)] ?? "")) {
 			// mrkdwn has no table. A fenced block keeps the columns lined up, which is the only thing
 			// a table was carrying; rendering the pipes as prose loses it.
 			const end = tableEnd(lines, index)
@@ -173,11 +173,11 @@ export const toMrkdwn = (markdown: string): string => {
 			// mrkdwn does not nest `*`, and the markers would close the heading early.
 			const text = Str.trim(Str.replaceAll("*", "")(convertInline(heading[2] ?? "")))
 			out.push(text === "" ? "" : `*${text}*`)
-			index += 1
+			index = Num.increment(index)
 			continue
 		}
 		out.push(convertInline(Str.replace(BULLET, "$1•  ")(unescapeQuote(line))))
-		index += 1
+		index = Num.increment(index)
 	}
 	return Arr.join(out, "\n")
 }

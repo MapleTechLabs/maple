@@ -1,6 +1,6 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { truncate } from "../lib/format"
-import { Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { ackLabel, ALERT_INCIDENT_STATUSES, ALERT_SEVERITIES, formatCondition } from "../lib/alert-rules"
@@ -45,7 +45,7 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 					...(params.acknowledged === undefined
 						? undefined
 						: { acknowledged: params.acknowledged }),
-					limit: inMemoryFilter ? FILTERED_SCAN : params.limit + 1,
+					limit: inMemoryFilter ? FILTERED_SCAN : Num.increment(params.limit),
 				})
 				.pipe(
 					Effect.mapError(
@@ -75,7 +75,10 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 							Effect.flatMap((resolved) =>
 								Clock.currentTimeMillis.pipe(
 									Effect.map((now) => {
-										const cutoff = now - RECENTLY_RESOLVED_HOURS * 3_600_000
+										const cutoff = Num.subtract(
+											now,
+											Num.multiply(RECENTLY_RESOLVED_HOURS, 3_600_000),
+										)
 										return Arr.filter(
 											resolved.incidents,
 											(i) =>

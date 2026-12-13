@@ -119,7 +119,8 @@ const agentLane = (h: H, prompt: string) =>
 		],
 	})
 
-const sentenceCase = (text: string): string => Str.toUpperCase(Str.slice(0, 1)(text)) + Str.slice(1)(text)
+const sentenceCase = (text: string): string =>
+	`${Str.toUpperCase(Str.slice(0, 1)(text))}${Str.slice(1)(text)}`
 
 const investigationSummary = (investigation: V2Investigation): string =>
 	investigation.report?.suspectedCause ??

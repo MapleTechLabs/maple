@@ -4,6 +4,7 @@
  * the meta tags hash into the image URL, and `statusOgCardNode` lays it out for takumi.
  * The status Worker rasterises it.
  */
+import { floor, imul } from "@maple/math"
 import { container, image, text, type Node } from "@takumi-rs/helpers"
 import {
 	DAY_STATE_RANK,
@@ -18,7 +19,7 @@ import {
 	uptimePercent,
 } from "@maple/domain/status-page"
 import type { StatusPageComponentStatus } from "@maple/primitives"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { safeImageUrl } from "./escape"
 import { MAPLE_MARK_PATH, STATUS_GLYPH } from "./icons"
 import { COMPONENT_STATUS_LABEL, formatPercent, HERO_SENTENCE } from "./format"
@@ -133,8 +134,11 @@ export const statusOgCard = (
 		status,
 		headline: HERO_SENTENCE[status],
 		// Past the budget, the counter takes the last line.
-		details: lines.length <= MAX_DETAIL_LINES ? lines : lines.slice(0, MAX_DETAIL_LINES - 1),
-		moreDetails: lines.length <= MAX_DETAIL_LINES ? 0 : lines.length - MAX_DETAIL_LINES + 1,
+		details: lines.length <= MAX_DETAIL_LINES ? lines : lines.slice(0, Num.decrement(MAX_DETAIL_LINES)),
+		moreDetails:
+			lines.length <= MAX_DETAIL_LINES
+				? 0
+				: Num.increment(Num.subtract(lines.length, MAX_DETAIL_LINES)),
 		delayed: freshness._tag === "delayed",
 		days,
 		uptime: uptime === null ? null : formatPercent(uptime),
@@ -151,7 +155,7 @@ export const statusOgCardVersion = (card: StatusOgCard): string => {
 	// A loop over char codes: an uploaded logo makes the input a few hundred KB, rendered per page view.
 	const input = new TextEncoder().encode(encodeJson(card))
 	let hash = 0x811c9dc5
-	for (const byte of input) hash = Math.imul(hash ^ byte, 0x01000193)
+	for (const byte of input) hash = imul(hash ^ byte, 0x01000193)
 	return (hash >>> 0).toString(36)
 }
 
@@ -213,7 +217,13 @@ const ADVANCE = { sans: 0.54, serif: 0.5, mono: 0.62 } as const satisfies Record
  * everything under it is the same for every status. Nothing here can measure text.
  */
 const headlineSize = (headline: string, font: StatusPageThemeFont): number =>
-	Math.max(40, Math.min(64, Math.floor(HEADLINE_WIDTH / (headline.length * ADVANCE[font]))))
+	Num.ReducerMax.combine(
+		40,
+		Num.ReducerMin.combine(
+			64,
+			floor(Num.divideUnsafe(HEADLINE_WIDTH, Num.multiply(headline.length, ADVANCE[font]))),
+		),
+	)
 
 /** The logo when the Worker could load it, else the page name in the theme's type. */
 const brand = (card: StatusOgCard, logoLoaded: boolean, family: string): Node =>
@@ -261,7 +271,7 @@ const uptimeStrip = (card: StatusOgCard, family: string): ReadonlyArray<Node> =>
 								container({
 									style: {
 										flexGrow: 1,
-										borderRadius: Math.min(card.radiusPx, 3),
+										borderRadius: Num.ReducerMin.combine(card.radiusPx, 3),
 										backgroundColor: card.tokens[DAY_COLOR[state]],
 									},
 								}),
@@ -331,7 +341,7 @@ export const statusOgCardNode = (card: StatusOgCard, logoLoaded: boolean): Node 
 	const family = fontStack(card.font)
 	const tokens = card.tokens
 	const ok = card.status === "operational"
-	const radius = card.radiusPx * 2
+	const radius = Num.multiply(card.radiusPx, 2)
 	const more = card.moreDetails === 0 ? [] : [`+${card.moreDetails} more`]
 	return container({
 		style: {

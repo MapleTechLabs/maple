@@ -56,7 +56,8 @@
  * on integers, three-digit fractions below 2^20 seconds, hex, octal and exponents, where the exact
  * decimal and Go's float reading agree.
  */
-import { Result } from "effect"
+import { abs, trunc } from "@maple/math"
+import { Number as Num, Result } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
 import type {
 	AggregateOp,
@@ -335,7 +336,7 @@ const branches = (depth: number): Branches => {
 			const { min, max } = arity(s)
 			const types = Array.from(
 				{ length: max },
-				(_, i) => s.args[Math.min(i, s.args.length - 1)] ?? "vector",
+				(_, i) => s.args[Num.ReducerMin.combine(i, s.args.length - 1)] ?? "vector",
 			)
 			return Gen.all({
 				k: Gen.Constant<"call">("call"),
@@ -598,7 +599,7 @@ const reached = (plan: Plan): Array<string> => {
 			(e) =>
 				(e.type === "VectorSelector" || e.type === "Subquery") &&
 				e.at?.kind === "time" &&
-				Math.abs(e.at.timeMs) >= TWO_POW_51,
+				abs(e.at.timeMs) >= TWO_POW_51,
 		)
 	)
 		states.push("@ time past 2^51 ms")
@@ -626,7 +627,7 @@ const reached = (plan: Plan): Array<string> => {
 				e.type === "Binary" &&
 				e.op === "^" &&
 				e.lhs.type === "NumberLiteral" &&
-				Math.abs(e.lhs.value) === 0,
+				abs(e.lhs.value) === 0,
 		)
 	)
 		states.push("zero base of ^")
@@ -1099,7 +1100,7 @@ Oracle.test({
 	model: (seconds) => ({ kind: "time", timeMs: atMs(seconds) }),
 	reached: (seconds) => [
 		...(seconds < 0 && atMs(seconds) === 0 ? ["rounds to zero from below"] : []),
-		...(Math.abs(seconds * 1000 - Math.trunc(seconds * 1000)) === 0.5 ? ["a half"] : []),
+		...(abs(seconds * 1000 - trunc(seconds * 1000)) === 0.5 ? ["a half"] : []),
 	],
 	run: Oracle.trace((seconds: number, observe) => {
 		const result = parsed(`up @ ${String(seconds)}`)

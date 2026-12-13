@@ -1,10 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { floor } from "@maple/math"
 import { Component } from "effect/ui"
 import { SpanId, TraceId } from "@maple/domain"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
 import type { SpanEventData } from "@maple/views/traces/trace-source"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import {
 	FIXTURE_CHARGE,
@@ -54,12 +55,12 @@ const LINKED: TraceFixture = { logsCount: { ok: 12 }, replay: { ok: "session-1" 
 // Checkout handler stacks scaled to one ~34 ms span, for the span panel's Profile tab.
 const CHECKOUT_SPAN_STACKS = Arr.map(
 	Arr.filter(PROFILES_PROFILE.stacks, (row) => row.frames.includes("submitCheckout")),
-	(row) => ({ ...row, value: Math.round(row.value / 1000) }),
+	(row) => ({ ...row, value: Num.round(Num.divideUnsafe(row.value, 1000), 0) }),
 )
 const CHECKOUT_SPAN_PROFILE = {
 	sampleType: PROFILES_PROFILE.sampleType,
 	sampleUnit: PROFILES_PROFILE.sampleUnit,
-	totalValue: Arr.reduce(CHECKOUT_SPAN_STACKS, 0, (sum, row) => sum + row.value),
+	totalValue: Arr.reduce(CHECKOUT_SPAN_STACKS, 0, (sum, row) => Num.sum(sum, row.value)),
 	stacks: CHECKOUT_SPAN_STACKS,
 }
 const PROFILED_FIXTURE: TraceFixture = {
@@ -73,7 +74,7 @@ const PROFILED_FIXTURE: TraceFixture = {
 const UI_TRACE = Schema.decodeSync(TraceId)("9b1e7c2d4f6a8b0c1d2e3f4a5b6c7d8e")
 const uiId = (id: string) => Str.padEnd(16, "0")(id)
 const uiTime = (offsetMs: number) =>
-	`2026-10-01 11:43:${32 + Math.floor(offsetMs / 1000)}.${Str.padStart(3, "0")(`${offsetMs % 1000}`)}`
+	`2026-10-01 11:43:${Num.sum(32, floor(Num.divideUnsafe(offsetMs, 1000)))}.${Str.padStart(3, "0")(`${Num.remainder(offsetMs, 1000)}`)}`
 const uiSpan = (
 	id: string,
 	name: string,
@@ -97,7 +98,11 @@ const uiSpan = (
 	statusMessage: "",
 	spanAttributes: attrs,
 	resourceAttributes: { "telemetry.sdk.name": "@maple-dev/effect-sdk", "process.runtime.name": "browser" },
-	children: Arr.map(children, (child) => ({ ...child, parentSpanId: uiId(id), depth: depth + 1 })),
+	children: Arr.map(children, (child) => ({
+		...child,
+		parentSpanId: uiId(id),
+		depth: Num.increment(depth),
+	})),
 	depth,
 })
 const failed = (node: SpanNodeData, message: string): SpanNodeData => ({
@@ -109,7 +114,9 @@ const failed = (node: SpanNodeData, message: string): SpanNodeData => ({
 const nest = (node: SpanNodeData, depth: number): SpanNodeData => ({
 	...node,
 	depth,
-	children: Arr.map(node.children, (child) => nest({ ...child, parentSpanId: node.spanId }, depth + 1)),
+	children: Arr.map(node.children, (child) =>
+		nest({ ...child, parentSpanId: node.spanId }, Num.increment(depth)),
+	),
 })
 const http = (
 	id: string,
@@ -331,7 +338,7 @@ const sent = (
 	component: string,
 ): SpanEventData => ({
 	name: message,
-	timestamp: uiTime(spanStartMs + offsetMs),
+	timestamp: uiTime(Num.sum(spanStartMs, offsetMs)),
 	offsetMs,
 	attributes: {
 		"maple.effect_ui.event": "message",

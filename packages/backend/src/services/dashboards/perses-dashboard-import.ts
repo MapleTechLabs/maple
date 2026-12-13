@@ -1,4 +1,5 @@
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { floor } from "@maple/math"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	DashboardValidationError,
 	PortableDashboardDocument,
@@ -179,12 +180,12 @@ function gridLayoutFromItem(
 	const rawW = asFiniteNumber(record?.width) ?? defaults.w
 	const rawH = asFiniteNumber(record?.height) ?? defaults.h
 
-	const x = Math.min(11, Math.max(0, Math.floor(rawX)))
-	const y = yOffset + Math.max(0, Math.floor(rawY))
-	const w = Math.min(12 - x, Math.max(1, Math.floor(rawW)))
-	const h = Math.max(2, Math.floor(rawH))
+	const x = Num.ReducerMin.combine(11, Num.ReducerMax.combine(0, floor(rawX)))
+	const y = Num.sum(yOffset, Num.ReducerMax.combine(0, floor(rawY)))
+	const w = Num.ReducerMin.combine(Num.subtract(12, x), Num.ReducerMax.combine(1, floor(rawW)))
+	const h = Num.ReducerMax.combine(2, floor(rawH))
 
-	if (x !== rawX || y !== yOffset + rawY || w !== rawW || h !== rawH) {
+	if (x !== rawX || y !== Num.sum(yOffset, rawY) || w !== rawW || h !== rawH) {
 		warnings.push(`Clamped layout for Perses panel "${panelKey}" to Maple's 12-column grid.`)
 	}
 
@@ -206,9 +207,9 @@ function querySummaries(queries: readonly unknown[]): string[] {
 	return Arr.map(queries, (query, index) => {
 		const plugin = queryPluginFromQuery(query)
 		if (plugin.query) {
-			return `Query ${index + 1}: ${plugin.kind ?? "UnknownQuery"} - ${plugin.query}`
+			return `Query ${Num.increment(index)}: ${plugin.kind ?? "UnknownQuery"} - ${plugin.query}`
 		}
-		return `Query ${index + 1}: ${plugin.kind ?? "UnknownQuery"}`
+		return `Query ${Num.increment(index)}: ${plugin.kind ?? "UnknownQuery"}`
 	})
 }
 
@@ -448,9 +449,9 @@ function convertSync(input: unknown): PersesImportConversion | DashboardValidati
 			const widget = convertPanel({ panelKey, panel, layout: layoutForWidget, warnings, widgetIds })
 			widgets.push(widget)
 			placedPanels.add(panelKey)
-			gridBottom = Math.max(gridBottom, layoutForWidget.y + layoutForWidget.h)
+			gridBottom = Num.ReducerMax.combine(gridBottom, Num.sum(layoutForWidget.y, layoutForWidget.h))
 		}
-		yOffset = Math.max(yOffset, gridBottom)
+		yOffset = Num.ReducerMax.combine(yOffset, gridBottom)
 	}
 
 	if (layouts.length === 0) {

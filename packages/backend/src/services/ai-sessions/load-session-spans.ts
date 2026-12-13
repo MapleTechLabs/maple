@@ -1,6 +1,7 @@
 // A whole Agent Session's spans, paged and clipped, for code that derives from all of them: the
 // MCP session tools and the session-check scores tick.
-import { Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { floor as mathFloor } from "@maple/math"
+import { Number as Num, Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	AI_SESSION_SPANS_MAX_SPANS,
 	GetAiSessionSpansRequest,
@@ -12,7 +13,7 @@ import { lastUserMessageText } from "@maple/agent-sessions"
 import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
 
 /** Spans one call loads; past it the answer covers the session's beginning. */
-export const AI_SESSION_LOAD_MAX_SPANS = 5 * AI_SESSION_SPANS_MAX_SPANS
+export const AI_SESSION_LOAD_MAX_SPANS = Num.multiply(5, AI_SESSION_SPANS_MAX_SPANS)
 
 /** Smallest page a 413 is retried at. The byte cap trips on ROW WEIGHT, so the
  *  same page with fewer rows is what the failure asks for — the page's own
@@ -67,9 +68,9 @@ const clipStrings = (value: unknown, chars: number): unknown => {
  *  uses, and `turnLabel` checks an agent root's prompt against the first. */
 const keptMessages = (messages: ReadonlyArray<unknown>): ReadonlyArray<unknown> => {
 	const hasUserText = (message: unknown) => lastUserMessageText([message]) !== undefined
-	const last = messages.length - 1
+	const last = Num.decrement(messages.length)
 	let newest = -1
-	for (let i = last - 1; i >= 0; i--) {
+	for (let i = Num.decrement(last); i >= 0; i = Num.decrement(i)) {
 		if (hasUserText(messages[i])) {
 			newest = i
 			break
@@ -143,7 +144,10 @@ export const loadAiSessionSpans = Effect.fn("AiSessionSpans.load")(function* (
 						tenant,
 						new GetAiSessionSpansRequest({
 							sessionId: opts.sessionId,
-							limit: Math.min(state.limit, AI_SESSION_LOAD_MAX_SPANS - state.spans.length),
+							limit: Num.ReducerMin.combine(
+								state.limit,
+								Num.subtract(AI_SESSION_LOAD_MAX_SPANS, state.spans.length),
+							),
 							...window,
 							...(state.after !== undefined && { after: state.after }),
 						}),
@@ -165,7 +169,10 @@ export const loadAiSessionSpans = Effect.fn("AiSessionSpans.load")(function* (
 							if (page === HALVE) {
 								return readPage({
 									...state,
-									limit: Math.max(pageFloor(state), Math.floor(state.limit / 2)),
+									limit: Num.ReducerMax.combine(
+										pageFloor(state),
+										mathFloor(Num.divideUnsafe(state.limit, 2)),
+									),
 								})
 							}
 							if (page === undefined)

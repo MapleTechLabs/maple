@@ -4,7 +4,7 @@ import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { Message } from "../../charts/chart"
 import {
 	HBAR_MORE_ROW_H,
@@ -91,7 +91,7 @@ export const HbarChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & HbarCh
 										h.div.attrs({
 											class: cn(barFillClass(), "rounded-sm"),
 											style: styleText({
-												width: `${bar.widthPct * 100}%`,
+												width: `${Num.multiply(bar.widthPct, 100)}%`,
 												"background-color": bar.color,
 												opacity: String(fade),
 												transition: "opacity 150ms ease, width 220ms ease",
@@ -118,7 +118,7 @@ export const HbarChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & HbarCh
 						"pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-card via-card/90 to-transparent px-1 pt-4 text-3xs leading-none text-muted-foreground",
 				})
 					.attrs({
-						style: styleText({ height: `${HBAR_MORE_ROW_H + 16}px` }),
+						style: styleText({ height: `${Num.sum(HBAR_MORE_ROW_H, 16)}px` }),
 						"data-slot": "hbar-more",
 					})
 					.children(h.span.class("pb-px").children(`+${hiddenCount} more · scroll`)),

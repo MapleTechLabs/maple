@@ -62,6 +62,7 @@ import {
 	type PrReviewRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	Array as Arr,
 	Cause,
 	Clock,
@@ -364,7 +365,7 @@ const rowToReview = (row: PrReviewRow): PrReview =>
 const DAY_MS = 86_400_000
 
 /** Start of the current UTC day, for the quota window. */
-const utcDayStart = (nowMs: number): number => nowMs - (nowMs % DAY_MS)
+const utcDayStart = (nowMs: number): number => Num.subtract(nowMs, Num.remainder(nowMs, DAY_MS))
 
 const newReviewId = (): PrReviewId => Schema.decodeSync(PrReviewId)(randomUUID())
 
@@ -471,7 +472,7 @@ const renderRepositoryRules = (
 		}
 		const content = Str.trim(rule.content)
 		const kept = content.length > budget ? Str.slice(0, budget)(content) : content
-		budget -= kept.length
+		budget = Num.subtract(budget, kept.length)
 		lines.push(`<rules path="${rule.path}">`, kept)
 		if (kept.length < content.length) {
 			lines.push(
@@ -764,7 +765,10 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						model,
 						repositoryId,
 						cursor,
-						Math.min(FEEDBACK_EXAMPLE_PAGE, FEEDBACK_EXAMPLE_LIMIT - read),
+						Num.ReducerMin.combine(
+							FEEDBACK_EXAMPLE_PAGE,
+							Num.subtract(FEEDBACK_EXAMPLE_LIMIT, read),
+						),
 					).pipe(
 						Effect.flatMap((rows) => {
 							const examples = Arr.flatMap(rows, (row): ReadonlyArray<FeedbackExample> => {
@@ -775,7 +779,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								tallyFeedback(tally, embeddings[i] ?? [], examples),
 							)
 							const last = rows.at(-1)
-							const total = read + rows.length
+							const total = Num.sum(read, rows.length)
 							return last === undefined ||
 								rows.length < FEEDBACK_EXAMPLE_PAGE ||
 								total >= FEEDBACK_EXAMPLE_LIMIT
@@ -1312,8 +1316,8 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					const first = threadForFinding(finding, threads)?.comments[0]
 					return first === undefined ? [] : [{ finding, first }]
 				})
-				const up = Arr.reduce(reacted, 0, (sum, { first }) => sum + first.thumbsUp)
-				const down = Arr.reduce(reacted, 0, (sum, { first }) => sum + first.thumbsDown)
+				const up = Arr.reduce(reacted, 0, (sum, { first }) => Num.sum(sum, first.thumbsUp))
+				const down = Arr.reduce(reacted, 0, (sum, { first }) => Num.sum(sum, first.thumbsDown))
 				yield* Effect.forEach(
 					reacted,
 					({ finding, first }) =>
@@ -1774,8 +1778,10 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								.set({
 									mergeCommitSha: merge.mergeCommitSha,
 									postMergeStatus: "waiting",
-									postMergeAfter:
-										merge.mergedAtMs + Duration.toMillis(POST_MERGE_FIRST_LOOK),
+									postMergeAfter: Num.sum(
+										merge.mergedAtMs,
+										Duration.toMillis(POST_MERGE_FIRST_LOOK),
+									),
 									updatedAt: nowMs,
 								})
 								.where(($) => [
@@ -2567,18 +2573,24 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				// A diff Maple could not read itself refuses on its own.
 				const isIssue = (finding: { readonly severity: PrReviewSeverity }) =>
 					finding.severity !== "info"
-				const heldBack =
-					Arr.filter(proposed, (finding) => isIssue(finding) && !allowed.includes(finding)).length +
-					Arr.filter(feedback.suppressed, isIssue).length +
-					Arr.filter(restatedResolved, isIssue).length
+				const heldBack = Num.sum(
+					Num.sum(
+						Arr.filter(proposed, (finding) => isIssue(finding) && !allowed.includes(finding))
+							.length,
+						Arr.filter(feedback.suppressed, isIssue).length,
+					),
+					Arr.filter(restatedResolved, isIssue).length,
+				)
 				// Kept on the row, not the report, so a review of this head asked for again keeps it.
 				const heldBackRows = yield* loadHeldBack(orgId, review.repositoryId, review.number)
-				const heldBackBefore = Arr.reduce(heldBackRows, 0, (sum, row) => sum + row.heldBack)
-				const heldBackHere =
-					(Arr.findFirst(heldBackRows, (row) => row.id === reviewId).pipe(
+				const heldBackBefore = Arr.reduce(heldBackRows, 0, (sum, row) => Num.sum(sum, row.heldBack))
+				const heldBackHere = Num.sum(
+					Arr.findFirst(heldBackRows, (row) => row.id === reviewId).pipe(
 						Option.map((row) => row.heldBack),
 						Option.getOrUndefined,
-					) ?? 0) + heldBack
+					) ?? 0,
+					heldBack,
+				)
 				// The pass never read the generated paths, so approval counts them as ignored, which
 				// refuses it. Unknown generated paths refuse it too, as an unread diff does.
 				const generated =
@@ -2598,7 +2610,10 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				const approvalSignals = {
 					diffUnavailable: read === undefined || generated === undefined,
 					patchlessFiles: read === undefined ? 0 : unignored(read.patchless).length,
-					ignoredFiles: read === undefined ? 0 : read.paths.length - unignored(read.paths).length,
+					ignoredFiles:
+						read === undefined
+							? 0
+							: Num.subtract(read.paths.length, unignored(read.paths).length),
 					// From Maple's own read of the diff, never from what the model said it read.
 					...(read === undefined
 						? undefined
@@ -2621,10 +2636,12 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 									authorLogin,
 								),
 					authorLogin,
-					dismissedIssues:
+					dismissedIssues: Num.sum(
 						Arr.filter(tracked, (finding) => finding.status === "dismissed" && isIssue(finding))
-							.length + Arr.filter(dismissedByReviewer, isIssue).length,
-					filteredIssues: heldBack + heldBackBefore,
+							.length,
+						Arr.filter(dismissedByReviewer, isIssue).length,
+					),
+					filteredIssues: Num.sum(heldBack, heldBackBefore),
 				}
 				const handles = nextHandles(
 					Arr.map(tracked, (finding) => finding.handle),
@@ -2658,10 +2675,11 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					settled.wholeDiff === true
 						? 0
 						: yield* loadReviewHistory(orgId, review.repositoryId, review.number).pipe(
-								Effect.map(
-									(history) =>
-										uncheckedFixes(history, tracked) +
+								Effect.map((history) =>
+									Num.sum(
+										uncheckedFixes(history, tracked),
 										Arr.filter(resolved, isPrReviewDefectHistory).length,
+									),
 								),
 							)
 				const confidence = confidencePrReview(settled, stillOpen, request.partial === true, unchecked)
@@ -2692,7 +2710,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					"maple.pr_review.dismissed_by_reviewer": dismissedByReviewer.length,
 					"maple.pr_review.privacy.downgraded": sourced.downgraded.length,
 					"maple.pr_review.suppressed": feedback.suppressed.length,
-					"maple.pr_review.ignored": proposed.length - allowed.length,
+					"maple.pr_review.ignored": Num.subtract(proposed.length, allowed.length),
 					"maple.pr_review.privacy.scanned": read?.privacy.length ?? 0,
 					"maple.pr_review.privacy.filed": scanned.length,
 					"maple.pr_review.resolved": resolved.length,

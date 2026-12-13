@@ -1,4 +1,5 @@
-import { Array as Arr, DateTime, Option, Order, String as Str } from "effect"
+import { floor } from "@maple/math"
+import { Number as Num, Array as Arr, DateTime, Option, Order, String as Str } from "effect"
 import { ONCALL_LOOKAROUND_MS } from "@maple/domain/http/oncall-schedules"
 import type {
 	OnCallLayer,
@@ -15,7 +16,7 @@ import type { OnCallOverrideId, UserId } from "@maple/primitives"
 // 03:30); a repeated local time resolves to its first occurrence (Temporal "compatible").
 
 /** Render ranges are clamped to this length past `fromMs`. */
-export const MAX_ONCALL_RENDER_RANGE_MS = 90 * 86_400_000
+export const MAX_ONCALL_RENDER_RANGE_MS = Num.multiply(90, 86_400_000)
 /** Each layer yields at most this many rotation shifts per render; later ones are dropped. */
 export const MAX_ONCALL_SHIFTS_PER_LAYER = 5_000
 /** `onCallAt` resolves within this distance of the instant, so its bounds are clamped to it. */
@@ -73,10 +74,10 @@ const WEEKDAYS: ReadonlyArray<OnCallWeekday> = ["mon", "tue", "wed", "thu", "fri
 const weekdayIndex = (weekday: OnCallWeekday): number =>
 	Arr.findFirstIndex(WEEKDAYS, (d) => d === weekday).pipe(Option.getOrElse(() => 0))
 
-const mod = (n: number, m: number): number => ((n % m) + m) % m
+const mod = (n: number, m: number): number => Num.remainder(Num.sum(Num.remainder(n, m), m), m)
 
 // Civil days are counted from 1970-01-01 (a Thursday), independent of any zone.
-const weekdayOfDay = (day: number): number => mod(day + 3, 7)
+const weekdayOfDay = (day: number): number => mod(Num.sum(day, 3), 7)
 
 const parseLocalTime = (time: string) => ({
 	hour: Number(Str.slice(0, 2)(time)),
@@ -85,19 +86,24 @@ const parseLocalTime = (time: string) => ({
 
 const localDayOf = (zone: DateTime.TimeZone, ms: number): number => {
 	const parts = DateTime.toParts(DateTime.makeZonedUnsafe(ms, { timeZone: zone }))
-	return Math.floor(Date.UTC(parts.year, parts.month - 1, parts.day) / DAY_MS)
+	return floor(Num.divideUnsafe(Date.UTC(parts.year, Num.decrement(parts.month), parts.day), DAY_MS))
 }
 
 /** The instant of a local wall-clock time on a civil day. */
 const localTimeOnDay = (zone: DateTime.TimeZone, day: number, time: string): number => {
-	const civil = DateTime.toPartsUtc(DateTime.makeUnsafe(day * DAY_MS))
+	const civil = DateTime.toPartsUtc(DateTime.makeUnsafe(Num.multiply(day, DAY_MS)))
 	const { hour, minute } = parseLocalTime(time)
 	return DateTime.makeZoned(
 		{ year: civil.year, month: civil.month, day: civil.day, hour, minute },
 		{ timeZone: zone, adjustForTimeZone: true, disambiguation: "compatible" },
 	).pipe(
 		Option.map(DateTime.toEpochMillis),
-		Option.getOrElse(() => day * DAY_MS + hour * HOUR_MS + minute * 60_000),
+		Option.getOrElse(() =>
+			Num.sum(
+				Num.sum(Num.multiply(day, DAY_MS), Num.multiply(hour, HOUR_MS)),
+				Num.multiply(minute, 60_000),
+			),
+		),
 	)
 }
 
@@ -113,35 +119,45 @@ const rotationClock = (
 	anchorMs: number,
 ): RotationClock => {
 	if (rotation.kind === "custom") {
-		const lengthMs = rotation.lengthHours * HOUR_MS
+		const lengthMs = Num.multiply(rotation.lengthHours, HOUR_MS)
 		return {
-			indexAt: (ms) => Math.floor((ms - anchorMs) / lengthMs),
+			indexAt: (ms) => floor(Num.divideUnsafe(Num.subtract(ms, anchorMs), lengthMs)),
 			bounds: (index) => ({
-				startMs: anchorMs + index * lengthMs,
-				endMs: anchorMs + (index + 1) * lengthMs,
+				startMs: Num.sum(anchorMs, Num.multiply(index, lengthMs)),
+				endMs: Num.sum(anchorMs, Num.multiply(Num.increment(index), lengthMs)),
 			}),
 		}
 	}
 	const step = rotation.kind === "daily" ? 1 : 7
 	const weekdayOffset = (day: number) =>
-		rotation.kind === "daily" ? 0 : mod(weekdayOfDay(day) - weekdayIndex(rotation.handoffWeekday), 7)
+		rotation.kind === "daily"
+			? 0
+			: mod(Num.subtract(weekdayOfDay(day), weekdayIndex(rotation.handoffWeekday)), 7)
 	const handoffDayAt = (ms: number): number => {
 		const day = localDayOf(zone, ms)
-		const candidate = day - weekdayOffset(day)
+		const candidate = Num.subtract(day, weekdayOffset(day))
 		if (localTimeOnDay(zone, candidate, rotation.handoffTime) <= ms) return candidate
-		const previous = candidate - step
+		const previous = Num.subtract(candidate, step)
 		// A date-line jump can skip yesterday entirely. Its compatible handoff
 		// then falls today too, so before that handoff the prior shift still owns ms.
 		return step === 1 && localTimeOnDay(zone, previous, rotation.handoffTime) > ms
-			? previous - 1
+			? Num.decrement(previous)
 			: previous
 	}
 	const anchorDay = handoffDayAt(anchorMs)
 	return {
-		indexAt: (ms) => Math.round((handoffDayAt(ms) - anchorDay) / step),
+		indexAt: (ms) => Num.round(Num.divideUnsafe(Num.subtract(handoffDayAt(ms), anchorDay), step), 0),
 		bounds: (index) => ({
-			startMs: localTimeOnDay(zone, anchorDay + index * step, rotation.handoffTime),
-			endMs: localTimeOnDay(zone, anchorDay + (index + 1) * step, rotation.handoffTime),
+			startMs: localTimeOnDay(
+				zone,
+				Num.sum(anchorDay, Num.multiply(index, step)),
+				rotation.handoffTime,
+			),
+			endMs: localTimeOnDay(
+				zone,
+				Num.sum(anchorDay, Num.multiply(Num.increment(index), step)),
+				rotation.handoffTime,
+			),
 		}),
 	}
 }
@@ -150,10 +166,13 @@ const byStart = Order.mapInput(Order.Number, (interval: Interval) => interval.st
 
 const mergeIntervals = (intervals: ReadonlyArray<Interval>): Array<Interval> =>
 	Arr.reduce(Arr.sort(intervals, byStart), Arr.empty<Interval>(), (acc, next) => {
-		const last = acc[acc.length - 1]
+		const last = acc[Num.decrement(acc.length)]
 		// Accumulators are local to the fold, so in-place updates keep it linear.
 		if (last !== undefined && next.startMs <= last.endMs) {
-			acc[acc.length - 1] = { startMs: last.startMs, endMs: Math.max(last.endMs, next.endMs) }
+			acc[Num.decrement(acc.length)] = {
+				startMs: last.startMs,
+				endMs: Num.ReducerMax.combine(last.endMs, next.endMs),
+			}
 		} else {
 			acc.push(next)
 		}
@@ -169,7 +188,7 @@ const restrictionWindows = (
 ): Array<Interval> => {
 	// An overnight window can start two civil dates earlier when a date-line
 	// change moves its end from a skipped day into the first day of the range.
-	const days = Arr.range(localDayOf(zone, fromMs) - 2, localDayOf(zone, toMs))
+	const days = Arr.range(Num.subtract(localDayOf(zone, fromMs), 2), localDayOf(zone, toMs))
 	const raw = Arr.flatMap(days, (day) =>
 		Arr.flatMap(restrictions, (restriction) => {
 			const weekday = WEEKDAYS[weekdayOfDay(day)]
@@ -180,7 +199,11 @@ const restrictionWindows = (
 			return [
 				{
 					startMs: localTimeOnDay(zone, day, restriction.startTime),
-					endMs: localTimeOnDay(zone, crossesMidnight ? day + 1 : day, restriction.endTime),
+					endMs: localTimeOnDay(
+						zone,
+						crossesMidnight ? Num.increment(day) : day,
+						restriction.endTime,
+					),
 				},
 			]
 		}),
@@ -189,8 +212,8 @@ const restrictionWindows = (
 }
 
 const clip = (interval: Interval, fromMs: number, toMs: number): Option.Option<Interval> => {
-	const startMs = Math.max(interval.startMs, fromMs)
-	const endMs = Math.min(interval.endMs, toMs)
+	const startMs = Num.ReducerMax.combine(interval.startMs, fromMs)
+	const endMs = Num.ReducerMin.combine(interval.endMs, toMs)
 	return endMs > startMs ? Option.some({ startMs, endMs }) : Option.none()
 }
 
@@ -202,26 +225,34 @@ const layerShifts = (
 	toMs: number,
 	isPresent: (userId: UserId) => boolean,
 ): Array<Piece> => {
-	const startMs = Math.max(fromMs, layer.startsAt)
+	const startMs = Num.ReducerMax.combine(fromMs, layer.startsAt)
 	if (startMs >= toMs) return []
 	const clock = rotationClock(zone, layer.rotation, layer.startsAt)
 	const first = clock.indexAt(startMs)
-	const count = Math.min(clock.indexAt(toMs - 1) - first + 1, MAX_ONCALL_SHIFTS_PER_LAYER)
+	const count = Num.ReducerMin.combine(
+		Num.increment(Num.subtract(clock.indexAt(Num.decrement(toMs)), first)),
+		MAX_ONCALL_SHIFTS_PER_LAYER,
+	)
 	const source: OnCallSource = { kind: "layer", layerIndex }
 	// The shift's own person, else the next in rotation order who can be paged; none leaves a gap.
 	const participantFor = (index: number): Option.Option<UserId> =>
 		Arr.findFirst(
-			Arr.makeBy(layer.participants.length, (offset) => mod(index + offset, layer.participants.length)),
+			Arr.makeBy(layer.participants.length, (offset) =>
+				mod(Num.sum(index, offset), layer.participants.length),
+			),
 			(position) =>
 				Option.filter(Option.fromNullishOr(layer.participants[position]), (userId) =>
 					isPresent(userId),
 				),
 		)
 	const rotationShifts = Arr.flatMap(
-		Arr.makeBy(Math.max(count, 1), (i) => first + i),
+		Arr.makeBy(Num.ReducerMax.combine(count, 1), (i) => Num.sum(first, i)),
 		(index) => {
 			const bounds = clock.bounds(index)
-			const full = { startMs: Math.max(bounds.startMs, layer.startsAt), endMs: bounds.endMs }
+			const full = {
+				startMs: Num.ReducerMax.combine(bounds.startMs, layer.startsAt),
+				endMs: bounds.endMs,
+			}
 			return Option.all([clip(full, startMs, toMs), participantFor(index)]).pipe(
 				Option.map(([interval, userId]) => ({ ...interval, full, userId, source })),
 				Option.toArray,
@@ -250,15 +281,15 @@ const shiftCovering = <S extends OnCallShift>(
 	shifts: ReadonlyArray<S>,
 	ms: number,
 	lo = 0,
-	hi = shifts.length - 1,
+	hi = Num.decrement(shifts.length),
 ): Option.Option<S> => {
 	if (lo > hi) return Option.none()
-	const mid = Math.floor((lo + hi) / 2)
+	const mid = floor(Num.divideUnsafe(Num.sum(lo, hi), 2))
 	return Option.flatMap(Arr.get(shifts, mid), (shift) =>
 		ms < shift.startMs
-			? shiftCovering(shifts, ms, lo, mid - 1)
+			? shiftCovering(shifts, ms, lo, Num.decrement(mid))
 			: ms >= shift.endMs
-				? shiftCovering(shifts, ms, mid + 1, hi)
+				? shiftCovering(shifts, ms, Num.increment(mid), hi)
 				: Option.some(shift),
 	)
 }
@@ -303,14 +334,14 @@ export const renderOnCall = (
 	const { layers, effective } = renderPieces(config, overrides, fromMs, toMs, options)
 	const shifts = Arr.map(effective, toShift)
 	const final = Arr.reduce(shifts, Arr.empty<OnCallShift>(), (acc, shift) => {
-		const last = acc[acc.length - 1]
+		const last = acc[Num.decrement(acc.length)]
 		if (
 			last !== undefined &&
 			last.endMs === shift.startMs &&
 			last.userId === shift.userId &&
 			sameSource(last.source, shift.source)
 		) {
-			acc[acc.length - 1] = { ...last, endMs: shift.endMs }
+			acc[Num.decrement(acc.length)] = { ...last, endMs: shift.endMs }
 		} else {
 			acc.push(shift)
 		}
@@ -326,7 +357,10 @@ const renderPieces = (
 	toMs: number,
 	options: OnCallOptions,
 ): { readonly layers: ReadonlyArray<ReadonlyArray<Piece>>; readonly effective: Array<Piece> } => {
-	const endMs = Math.min(toMs, fromMs + (options.rangeLimitMs ?? MAX_ONCALL_RENDER_RANGE_MS))
+	const endMs = Num.ReducerMin.combine(
+		toMs,
+		Num.sum(fromMs, options.rangeLimitMs ?? MAX_ONCALL_RENDER_RANGE_MS),
+	)
 	if (endMs <= fromMs) return { layers: Arr.map(config.layers, () => []), effective: [] }
 	const zone = resolveZone(config)
 	const isPresent = options.isPresent ?? everyonePresent
@@ -346,8 +380,8 @@ const renderPieces = (
 				[fromMs, endMs],
 				Arr.flatMap(Arr.flatten(layers), (s) => [s.startMs, s.endMs]),
 				Arr.flatMap(activeOverrides, (o) => [
-					Math.max(o.startsAt, fromMs),
-					Math.min(o.endsAt, endMs),
+					Num.ReducerMax.combine(o.startsAt, fromMs),
+					Num.ReducerMin.combine(o.endsAt, endMs),
 				]),
 			]),
 			Order.Number,
@@ -382,9 +416,9 @@ const renderPieces = (
 		Option.match(winnerAt(segment.startMs), {
 			onNone: () => acc,
 			onSome: (winner) => {
-				const last = acc[acc.length - 1]
+				const last = acc[Num.decrement(acc.length)]
 				if (last !== undefined && last.endMs === segment.startMs && samePiece(last, winner)) {
-					acc[acc.length - 1] = { ...last, endMs: segment.endMs }
+					acc[Num.decrement(acc.length)] = { ...last, endMs: segment.endMs }
 				} else {
 					acc.push({ ...winner, ...segment })
 				}
@@ -410,12 +444,14 @@ export const onCallAt = (
 ): OnCallShift | null => {
 	const pieceAt = (fromMs: number, toMs: number) =>
 		shiftCovering(
-			renderPieces(config, overrides, fromMs, toMs, { ...options, rangeLimitMs: toMs - fromMs })
-				.effective,
+			renderPieces(config, overrides, fromMs, toMs, {
+				...options,
+				rangeLimitMs: Num.subtract(toMs, fromMs),
+			}).effective,
 			atMs,
 		)
-	const fromMs = atMs - ONCALL_LOOKAROUND_MS
-	const toMs = atMs + ONCALL_LOOKAROUND_MS
+	const fromMs = Num.subtract(atMs, ONCALL_LOOKAROUND_MS)
+	const toMs = Num.sum(atMs, ONCALL_LOOKAROUND_MS)
 	return Option.getOrNull(
 		pieceAt(fromMs, toMs).pipe(
 			Option.flatMap((piece) =>
@@ -443,7 +479,7 @@ export const uncoveredIntervals = (
 			if (shift.endMs <= cursor || shift.startMs >= toMs || shift.endMs <= shift.startMs)
 				return { gaps, cursor }
 			const next = shift.startMs > cursor ? [...gaps, { startMs: cursor, endMs: shift.startMs }] : gaps
-			return { gaps: next, cursor: Math.max(cursor, shift.endMs) }
+			return { gaps: next, cursor: Num.ReducerMax.combine(cursor, shift.endMs) }
 		},
 	)
 	return cursor < toMs ? [...gaps, { startMs: cursor, endMs: toMs }] : gaps

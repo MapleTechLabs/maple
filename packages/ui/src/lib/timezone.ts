@@ -1,4 +1,4 @@
-import { Option, String as Str } from "effect"
+import { DateTime, Option, String as Str } from "effect"
 import { trySync } from "./try-sync"
 
 const DEFAULT_TIMEZONE = "UTC"
@@ -16,7 +16,11 @@ export function isValidIanaTimeZone(value: string): boolean {
 	const known = knownZones.get(value)
 	if (known !== undefined) return known
 	const valid = Option.isSome(
-		trySync(() => new Intl.DateTimeFormat("en-US", { timeZone: value }).format(new Date())),
+		trySync(() =>
+			new Intl.DateTimeFormat("en-US", { timeZone: value }).format(
+				DateTime.toDateUtc(DateTime.nowUnsafe()),
+			),
+		),
 	)
 	knownZones.set(value, valid)
 	return valid

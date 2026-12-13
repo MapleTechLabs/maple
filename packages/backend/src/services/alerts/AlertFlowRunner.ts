@@ -57,6 +57,7 @@ import {
 	type AlertFlowRunRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	Array as Arr,
 	Cause,
 	Context,
@@ -108,11 +109,11 @@ export const FLOW_WAKE_SLACK_MS = 15_000
 /** Bounds one v1 run's work per tick; a longer path continues next tick. */
 const MAX_NODES_PER_ADVANCE = 50
 /** While its incident is open a run looks again this often, for lifecycle events and resolves by hand. */
-const INCIDENT_POLL_MS = 5 * 60_000
+const INCIDENT_POLL_MS = Num.multiply(5, 60_000)
 /** A waiting investigation is checked this often. */
 const INVESTIGATION_POLL_MS = 60_000
 /** How far back the deploy gate looks for a release, so one already running is not new. */
-const DEPLOY_HISTORY_MS = 24 * 60 * 60_000
+const DEPLOY_HISTORY_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 
 /** Advances in a row that may fail before the run is given up as failed. */
 const MAX_FAILURES = 10
@@ -238,8 +239,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							.select("id", "attempt", "nextWakeAt")
 							.where(($) => [
 								$.status.in_("running", "incident_open"),
-								$.nextWakeAt.lte(nowMs + FLOW_WAKE_SLACK_MS),
-								$.claimedAt.isNull().or($.claimedAt.lt(nowMs - FLOW_RUN_LEASE_MS)),
+								$.nextWakeAt.lte(Num.sum(nowMs, FLOW_WAKE_SLACK_MS)),
+								$.claimedAt
+									.isNull()
+									.or($.claimedAt.lt(Num.subtract(nowMs, FLOW_RUN_LEASE_MS))),
 							])
 							.orderBy(["nextWakeAt", "asc"], ["id", "asc"])
 							.limit(FLOW_RUNS_PER_TICK),
@@ -253,12 +256,14 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					const rows = yield* dbExecute((db) =>
 						db.run(
 							PG.update(AlertFlowRuns)
-								.set({ claimedAt: nowMs, attempt: due.attempt + 1 })
+								.set({ claimedAt: nowMs, attempt: Num.increment(due.attempt) })
 								.where(($) => [
 									$.id.eq(due.id),
 									$.attempt.eq(due.attempt),
 									$.status.in_("running", "incident_open"),
-									$.claimedAt.isNull().or($.claimedAt.lt(nowMs - FLOW_RUN_LEASE_MS)),
+									$.claimedAt
+										.isNull()
+										.or($.claimedAt.lt(Num.subtract(nowMs, FLOW_RUN_LEASE_MS))),
 								])
 								.returning(),
 						),
@@ -272,7 +277,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					const decideAt =
 						wakeAt === null
 							? nowMs
-							: Math.max(nowMs, Math.min(wakeAt, nowMs + FLOW_WAKE_SLACK_MS))
+							: Num.ReducerMax.combine(
+									nowMs,
+									Num.ReducerMin.combine(wakeAt, Num.sum(nowMs, FLOW_WAKE_SLACK_MS)),
+								)
 					return { run, nowMs: decideAt }
 				})
 
@@ -420,14 +428,17 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							orgId,
 							// A day of history before the window: a release already running then is no deploy.
 							startTime: formatWarehouseDateTime(
-								nowMs - withinMinutes * MINUTE - DEPLOY_HISTORY_MS,
+								Num.subtract(
+									Num.subtract(nowMs, Num.multiply(withinMinutes, MINUTE)),
+									DEPLOY_HISTORY_MS,
+								),
 							),
 							endTime: formatWarehouseDateTime(nowMs),
 						},
 					),
 					{ profile: "list", context: "alertFlowDeployGate" },
 				)
-				const since = nowMs - withinMinutes * MINUTE
+				const since = Num.subtract(nowMs, Num.multiply(withinMinutes, MINUTE))
 				return Arr.some(rows, (row) => Number(row.firstSeen.epochMilliseconds) >= since)
 			})
 
@@ -440,7 +451,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					systemTenant(orgId, ALERTING_SYSTEM_USER_ID),
 					CH.compile(CH.errorsByTypeQuery({ limit }), {
 						orgId,
-						startTime: formatWarehouseDateTime(nowMs - 30 * MINUTE),
+						startTime: formatWarehouseDateTime(Num.subtract(nowMs, Num.multiply(30, MINUTE))),
 						endTime: formatWarehouseDateTime(nowMs),
 					}),
 					{ profile: "list", context: "alertFlowGatherErrors" },
@@ -457,7 +468,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					systemTenant(orgId, ALERTING_SYSTEM_USER_ID),
 					CH.compile(CH.releasesListQuery({ limit }), {
 						orgId,
-						startTime: formatWarehouseDateTime(nowMs - 24 * 60 * MINUTE),
+						startTime: formatWarehouseDateTime(
+							Num.subtract(nowMs, Num.multiply(Num.multiply(24, 60), MINUTE)),
+						),
 						endTime: formatWarehouseDateTime(nowMs),
 					}),
 					{ profile: "list", context: "alertFlowGatherDeploys" },
@@ -711,7 +724,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 												$.orgId.eq(run.orgId),
 												$.flowId.eq(run.flowId),
 												$.firstTriggeredAt.gte(
-													nowMs - repeated.within_minutes * MINUTE,
+													Num.subtract(
+														nowMs,
+														Num.multiply(repeated.within_minutes, MINUTE),
+													),
 												),
 											])
 											.limit(repeated.count),
@@ -731,11 +747,16 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							incident.status === "open" &&
 							incident.acknowledgedAt === null
 						) {
-							const dueAt = incident.firstTriggeredAt + event.after_minutes * MINUTE
+							const dueAt = Num.sum(
+								incident.firstTriggeredAt,
+								Num.multiply(event.after_minutes, MINUTE),
+							)
 							if (nowMs >= dueAt) tokens = startLifecycleToken(tokens, node.id, nowMs)
 							else
 								pendingUnackAt =
-									pendingUnackAt === null ? dueAt : Math.min(pendingUnackAt, dueAt)
+									pendingUnackAt === null
+										? dueAt
+										: Num.ReducerMin.combine(pendingUnackAt, dueAt)
 						}
 					})
 				}
@@ -926,7 +947,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								if (decision.kind === "wait")
 									return {
 										kind: "wait",
-										untilMs: Math.min(decision.untilMs, nowMs + MINUTE),
+										untilMs: Num.ReducerMin.combine(
+											decision.untilMs,
+											Num.sum(nowMs, MINUTE),
+										),
 										detail: "waiting for the other signals",
 									}
 								return take(
@@ -1016,7 +1040,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								const items = yield* Effect.forEach(node.items, (item) =>
 									gatherItem(run.orgId, item, nowMs),
 								)
-								const count = Arr.reduce(items, 0, (sum, item) => sum + item.lines.length)
+								const count = Arr.reduce(items, 0, (sum, item) =>
+									Num.sum(sum, item.lines.length),
+								)
 								context = { ...context, gather: { ...context.gather, [node.id]: { count } } }
 								return take(
 									"out",
@@ -1071,7 +1097,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									investigationId = started
 									return {
 										kind: "wait",
-										untilMs: nowMs + INVESTIGATION_POLL_MS,
+										untilMs: Num.sum(nowMs, INVESTIGATION_POLL_MS),
 										detail: "investigating",
 									}
 								}
@@ -1089,7 +1115,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								if (decision.kind === "wait")
 									return {
 										kind: "wait",
-										untilMs: Math.min(decision.untilMs, nowMs + INVESTIGATION_POLL_MS),
+										untilMs: Num.ReducerMin.combine(
+											decision.untilMs,
+											Num.sum(nowMs, INVESTIGATION_POLL_MS),
+										),
 										detail: "investigating",
 									}
 								context = {
@@ -1158,11 +1187,14 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				const ended = status === "completed" || status === "suppressed"
 				// While its incident is open a run also wakes for an unacknowledged path and its poll.
 				const incidentWake = incidentOpen
-					? Math.min(pendingUnackAt ?? Number.POSITIVE_INFINITY, nowMs + INCIDENT_POLL_MS)
+					? Num.ReducerMin.combine(
+							pendingUnackAt ?? Number.POSITIVE_INFINITY,
+							Num.sum(nowMs, INCIDENT_POLL_MS),
+						)
 					: Number.POSITIVE_INFINITY
 				const nextWake =
 					status === "running"
-						? Math.min(wake ?? Number.POSITIVE_INFINITY, incidentWake)
+						? Num.ReducerMin.combine(wake ?? Number.POSITIVE_INFINITY, incidentWake)
 						: status === "incident_open"
 							? incidentWake
 							: null
@@ -1646,7 +1678,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 										.where(($) => [
 											$.orgId.eq(orgId),
 											$.flowId.eq(flowId),
-											$.firstTriggeredAt.gte(atMs - withinMinutes * MINUTE),
+											$.firstTriggeredAt.gte(
+												Num.subtract(atMs, Num.multiply(withinMinutes, MINUTE)),
+											),
 										])
 										.limit(limit),
 								),
@@ -1719,20 +1753,20 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								incidentOpen && !hasPendingSignalWork
 									? ("incident_open" as const)
 									: ("running" as const)
-							const pollCeiling = Math.min(
+							const pollCeiling = Num.ReducerMin.combineAll([
 								hasPendingInvestigate
-									? decideAt + INVESTIGATION_POLL_MS
+									? Num.sum(decideAt, INVESTIGATION_POLL_MS)
 									: Number.POSITIVE_INFINITY,
-								hasPendingCorrelate ? decideAt + MINUTE : Number.POSITIVE_INFINITY,
-								incidentOpen ? decideAt + INCIDENT_POLL_MS : Number.POSITIVE_INFINITY,
-							)
-							const computed = Math.min(
+								hasPendingCorrelate ? Num.sum(decideAt, MINUTE) : Number.POSITIVE_INFINITY,
+								incidentOpen ? Num.sum(decideAt, INCIDENT_POLL_MS) : Number.POSITIVE_INFINITY,
+							])
+							const computed = Num.ReducerMin.combine(
 								earliestClockMs ?? Number.POSITIVE_INFINITY,
 								pollCeiling,
 							)
 							return {
 								status,
-								nextWakeAt: Number.isFinite(computed) ? computed : decideAt + MINUTE,
+								nextWakeAt: Number.isFinite(computed) ? computed : Num.sum(decideAt, MINUTE),
 							}
 						}),
 					onComplete: (db, completedRun) =>
@@ -1953,7 +1987,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 											yield* dbExecute((db) =>
 												db.run(
 													PG.update(AlertFlowRuns)
-														.set({ failures: run.failures + 1, claimedAt: null })
+														.set({
+															failures: Num.increment(run.failures),
+															claimedAt: null,
+														})
 														.where(($) => [
 															$.id.eq(run.id),
 															$.attempt.eq(run.attempt),

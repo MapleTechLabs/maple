@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { Chdb, configureRawTelemetryRetentionDays } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import type { MigrationModuleContext } from "@maple/local-server/local-store-migration-module"
@@ -12,7 +12,8 @@ import { migrationStep, openStore } from "./local-store-step-test-support"
 
 const DAY_MS = 86_400_000
 const RETENTION_DAYS = 120
-const iso = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+const iso = (ms: number) =>
+	Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const SPAN_COLUMNS =
 	"OrgId, Timestamp, TraceId, SpanId, ParentSpanId, SpanName, SpanKind, ServiceName, Duration, StatusCode, SpanAttributes"
 const span = (atMs: number, n: number) =>
@@ -60,7 +61,7 @@ describeWithChdb("v33 -> v34 traces re-sort", () => {
 	let sourceDataDir = ""
 	let targetDataDir = ""
 	let context: MigrationModuleContext
-	const nowMs = Date.now()
+	const nowMs = DateTime.nowUnsafe().epochMilliseconds
 
 	beforeAll(async () => {
 		root = await mkdtemp(join(tmpdir(), "maple-traces-rekey-"))

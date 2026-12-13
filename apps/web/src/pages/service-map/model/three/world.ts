@@ -1,5 +1,5 @@
 import { encodeJson } from "@maple/views/data/request-key"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { type InkPalette, type MachineKind, sceneryPalette } from "./appearance"
 import {
 	beltRuns,
@@ -142,14 +142,17 @@ export const transportSpecs = (
 		if (!main) return []
 		const rates = new Map<BeltStyle, number>()
 		for (const { style, edge } of members) {
-			if (edge.callsPerSecond > 0) rates.set(style, (rates.get(style) ?? 0) + edge.callsPerSecond)
+			if (edge.callsPerSecond > 0) rates.set(style, Num.sum(rates.get(style) ?? 0, edge.callsPerSecond))
 		}
 		const cargo = Array.from(rates)
-		const callsPerSecond = Arr.reduce(cargo, 0, (sum, [, rate]) => sum + rate)
-		const avgLatencyMs =
-			Arr.reduce(members, 0, (sum, l) => sum + l.edge.avgLatencyMs * l.edge.callsPerSecond) /
-			Math.max(0.001, callsPerSecond)
-		const errorRate = Math.max(...Arr.map(members, (l) => l.edge.errorRate))
+		const callsPerSecond = Arr.reduce(cargo, 0, (sum, [, rate]) => Num.sum(sum, rate))
+		const avgLatencyMs = Num.divideUnsafe(
+			Arr.reduce(members, 0, (sum, l) =>
+				Num.sum(sum, Num.multiply(l.edge.avgLatencyMs, l.edge.callsPerSecond)),
+			),
+			Num.ReducerMax.combine(0.001, callsPerSecond),
+		)
+		const errorRate = Num.ReducerMax.combineAll(Arr.map(members, (l) => l.edge.errorRate))
 		const style = Arr.some(members, (l) => l.style === "freight") ? "freight" : main.style
 		const link: FactoryLink = {
 			...main,
@@ -158,7 +161,7 @@ export const transportSpecs = (
 			geometryKey: span.key,
 			style,
 			kind: style === "freight" ? "conveyor" : "pipe",
-			radius: Math.max(...Arr.map(links, (l) => l.radius)),
+			radius: Num.ReducerMax.combineAll(Arr.map(links, (l) => l.radius)),
 			edge: { ...main.edge, callsPerSecond, avgLatencyMs, errorRate },
 		}
 		const running = () => flowing() && !dimmed && callsPerSecond > 0
@@ -293,7 +296,7 @@ export const makeWorld = (parts: WorldParts = sceneParts): World => {
 		},
 		frame: (delta) => {
 			// Clamped, so the first frame after a pause or a hidden tab does not jump the wind.
-			if (wind.flowing()) wind.seconds += Math.min(delta, 0.05)
+			if (wind.flowing()) wind.seconds = Num.sum(wind.seconds, Num.ReducerMin.combine(delta, 0.05))
 			ground.frame(delta)
 			transports.frame(delta)
 			machines.frame(delta)

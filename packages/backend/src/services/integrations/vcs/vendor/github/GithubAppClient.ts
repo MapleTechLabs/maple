@@ -1,5 +1,7 @@
+import { floor } from "@maple/math"
 import { GitCommitSha, VcsRepositoryBlockedError, VcsRepoUnavailableError } from "@maple/domain/http"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -111,7 +113,7 @@ const collectPages = <A, E, R>(
 				const full = items.length >= PER_PAGE
 				return [
 					[{ items, full }],
-					full && page < maxPages ? Option.some(page + 1) : Option.none<number>(),
+					full && page < maxPages ? Option.some(Num.increment(page)) : Option.none<number>(),
 				] as const
 			}),
 		),
@@ -134,7 +136,7 @@ const INLINE_BACKOFF_CAP_S = 30
 const INSTALLATION_TOKEN_EXPIRY_SKEW_MS = 60_000
 // A cached token that lacks `actions: read` is re-minted once it is this old, so a permission
 // accepted since the mint applies within minutes, not when the token expires.
-const PERMISSION_DENIAL_RECHECK_MS = 5 * 60_000
+const PERMISSION_DENIAL_RECHECK_MS = Num.multiply(5, 60_000)
 // A token without the billing permission is re-minted once it is this old: a person who accepts the
 // permission in GitHub and tries again is not kept waiting, and two reads in a row mint once.
 const BILLING_PERMISSION_RECHECK_MS = 10_000
@@ -198,14 +200,14 @@ const readTextWithin = <E>(
 			Stream.runFoldEffect(
 				() => ({ text: "", bytes: 0 }),
 				(read, chunk: Uint8Array) =>
-					read.bytes + chunk.byteLength > maxBytes
+					Num.sum(read.bytes, chunk.byteLength) > maxBytes
 						? Effect.fail(tooLarge())
 						: Effect.succeed({
-								text: read.text + decoder.decode(chunk, { stream: true }),
-								bytes: read.bytes + chunk.byteLength,
+								text: `${read.text}${decoder.decode(chunk, { stream: true })}`,
+								bytes: Num.sum(read.bytes, chunk.byteLength),
 							}),
 			),
-			Effect.map((read) => read.text + decoder.decode()),
+			Effect.map((read) => `${read.text}${decoder.decode()}`),
 		)
 	})
 
@@ -833,7 +835,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				const retryAfterSeconds =
 					waited !== undefined && waited > INLINE_BACKOFF_CAP_S
 						? waited
-						: Math.max(waited ?? 60, 60)
+						: Num.ReducerMax.combine(waited ?? 60, 60)
 				return new GithubAppError({
 					message: `GitHub rate limited (retry after ${retryAfterSeconds}s)`,
 					...(error.status === undefined ? undefined : { status: error.status }),
@@ -939,14 +941,15 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				})
 
 			const mintAppJwt = Effect.fn("GithubAppClient.mintAppJwt")(function* (config: ResolvedAppConfig) {
-				const nowSec = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+				const currentTimeMs = yield* Clock.currentTimeMillis
+				const nowSec = floor(Num.divideUnsafe(currentTimeMs, 1000))
 				const key = yield* importSigningKey(config.privateKeyPem)
 				// iat back-dated 60s for clock skew; exp under 10min per GitHub's limit.
 				return yield* signJwt(
 					key,
 					RS256,
 					{ alg: "RS256", typ: "JWT" },
-					{ iat: nowSec - 60, exp: nowSec + 540, iss: config.appId },
+					{ iat: Num.subtract(nowSec, 60), exp: Num.sum(nowSec, 540), iss: config.appId },
 				).pipe(
 					Effect.mapError(
 						(error) =>
@@ -1042,7 +1045,10 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				Effect.fnUntraced(function* (externalInstallationId: string) {
 					const token = yield* installationToken(externalInstallationId)
 					const now = yield* Clock.currentTimeMillis
-					if (granted(token) || now - token.mintedAtMs < PERMISSION_DENIAL_RECHECK_MS) {
+					if (
+						granted(token) ||
+						Num.subtract(now, token.mintedAtMs) < PERMISSION_DENIAL_RECHECK_MS
+					) {
 						return granted(token)
 					}
 					yield* installationTokens.remove(externalInstallationId)
@@ -1069,7 +1075,10 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 			const billingToken = Effect.fnUntraced(function* (externalInstallationId: string) {
 				const cached = yield* installationToken(externalInstallationId)
 				const now = yield* Clock.currentTimeMillis
-				if (grantsBillingRead(cached) || now - cached.mintedAtMs < BILLING_PERMISSION_RECHECK_MS) {
+				if (
+					grantsBillingRead(cached) ||
+					Num.subtract(now, cached.mintedAtMs) < BILLING_PERMISSION_RECHECK_MS
+				) {
 					return cached
 				}
 				yield* installationTokens.remove(externalInstallationId)
@@ -1264,7 +1273,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 											const next = [...commits, ...decoded]
 											return decoded.length < PER_PAGE
 												? Effect.succeed({ commits: next, complete: true as const })
-												: walk(page + 1, next)
+												: walk(Num.increment(page), next)
 										},
 									}),
 								)
@@ -1396,7 +1405,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 					...(head === undefined ? { state: "all" } : { state: state ?? "open", head }),
 					sort: "updated",
 					direction: "desc",
-					per_page: String(Math.min(limit, PER_PAGE)),
+					per_page: String(Num.ReducerMin.combine(limit, PER_PAGE)),
 					page: "1",
 				})
 				const response = yield* authedGet(
@@ -1728,7 +1737,10 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 							),
 						)
 						const more = comments.length >= PER_PAGE && page < MAX_COMMENT_PAGES
-						return [comments, more ? Option.some(page + 1) : Option.none<number>()] as const
+						return [
+							comments,
+							more ? Option.some(Num.increment(page)) : Option.none<number>(),
+						] as const
 					}),
 				).pipe(
 					Stream.filter(
@@ -1741,7 +1753,9 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				// Only comments posted before the kept one: a newer review's comment stays shown.
 				const kept = Arr.filter(matching, (comment) => Str.includes(keep)(comment.body ?? ""))
 				const keptId =
-					kept.length === 0 ? Infinity : Math.max(...Arr.map(kept, (comment) => comment.id))
+					kept.length === 0
+						? Infinity
+						: Num.ReducerMax.combineAll(Arr.map(kept, (comment) => comment.id))
 				const earlier = Arr.filter(
 					matching,
 					(comment) => comment.id < keptId && !Str.includes(keep)(comment.body ?? ""),
@@ -2019,7 +2033,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 								const found = Arr.findFirst(tree, (candidate) => candidate.path === part)
 								if (Option.isNone(found)) return Effect.succeed("100644")
 								const entry = found.value
-								if (i === parts.length - 1) {
+								if (i === Num.decrement(parts.length)) {
 									if (entry.mode !== "100644" && entry.mode !== "100755")
 										return Effect.fail(
 											new GithubAppError({
@@ -2033,11 +2047,11 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 								if (entry.type !== "tree")
 									return Effect.fail(
 										new GithubAppError({
-											message: `${path} passes through ${Arr.join(parts.slice(0, i + 1), "/")}, which is not a directory (mode ${entry.mode}); it is not edited`,
+											message: `${path} passes through ${Arr.join(parts.slice(0, Num.increment(i)), "/")}, which is not a directory (mode ${entry.mode}); it is not edited`,
 											scope: "repository",
 										}),
 									)
-								return descend(i + 1, entry.sha)
+								return descend(Num.increment(i), entry.sha)
 							}),
 						)
 					}
@@ -2339,7 +2353,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 							match === undefined && comments.length >= PER_PAGE && page < MAX_COMMENT_PAGES
 						return [
 							match === undefined ? [] : [match],
-							more ? Option.some(page + 1) : Option.none<number>(),
+							more ? Option.some(Num.increment(page)) : Option.none<number>(),
 						] as const
 					}),
 				).pipe(Stream.runHead)
@@ -2536,7 +2550,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				// A read never recurses, so holding its permit cannot starve a nested one.
 				const gate = yield* Semaphore.make(TREE_WALK_CONCURRENCY)
 				const readOnce = Effect.fnUntraced(function* (sha: string, recursive: boolean) {
-					const count = yield* Ref.updateAndGet(reads, (n) => n + 1)
+					const count = yield* Ref.updateAndGet(reads, (n) => Num.increment(n))
 					if (count > MAX_TREE_WALK_READS) return Option.none<GithubRecursiveTree>()
 					// Past the entry cap the answer is already truncated; spend no more reads on it.
 					if ((yield* Ref.get(entries)) > MAX_TREE_WALK_ENTRIES)
@@ -2550,7 +2564,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 					const listing = yield* decodeTreeResponse(response)
 					// A truncated recursive read is discarded and re-listed level by level, so it is not held.
 					const held = recursive && listing.truncated ? 0 : listing.tree.length
-					const total = yield* Ref.updateAndGet(entries, (n) => n + held)
+					const total = yield* Ref.updateAndGet(entries, (n) => Num.sum(n, held))
 					return total > MAX_TREE_WALK_ENTRIES
 						? Option.none<GithubRecursiveTree>()
 						: Option.some(listing)
@@ -2599,7 +2613,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 					)
 				const walked = yield* walk(rootSha)
 				const attempted = yield* Ref.get(reads)
-				return { ...walked, reads: Math.min(attempted, MAX_TREE_WALK_READS) }
+				return { ...walked, reads: Num.ReducerMin.combine(attempted, MAX_TREE_WALK_READS) }
 			})
 
 			/**
@@ -2689,7 +2703,10 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 							annotations.length >= PER_PAGE &&
 							page < MAX_ANNOTATION_PAGES &&
 							!Arr.some(annotations, (annotation) => annotation.annotation_level === "failure")
-						return [[annotations], more ? Option.some(page + 1) : Option.none<number>()] as const
+						return [
+							[annotations],
+							more ? Option.some(Num.increment(page)) : Option.none<number>(),
+						] as const
 					}),
 				).pipe(Stream.runCollect)
 				return pages.flat()

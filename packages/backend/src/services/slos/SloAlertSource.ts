@@ -1,9 +1,21 @@
+import { floor } from "@maple/math"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertRules, Slos } from "@maple/db/tables"
 import { AlertThresholds, SloPersistenceError, type WarehouseReadError } from "@maple/domain/http"
 import type { AlertRuleId, OrgId } from "@maple/primitives"
 import type { SloBurnWindow, SloCounts } from "@maple/domain/slo"
-import { Array as Arr, Cache, Context, Data, Duration, Effect, Layer, Option, Schema } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Cache,
+	Context,
+	Data,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { makeSloPersistenceError } from "./slo-persistence"
@@ -58,7 +70,7 @@ const MINUTE_MS = 60_000
 export const SLO_BUDGET_READ_EVERY_MINUTES = 5
 
 const isBudgetTick = (endMs: number): boolean =>
-	Math.floor(endMs / MINUTE_MS) % SLO_BUDGET_READ_EVERY_MINUTES === 0
+	Num.remainder(floor(Num.divideUnsafe(endMs, MINUTE_MS)), SLO_BUDGET_READ_EVERY_MINUTES) === 0
 
 /**
  * The alert evaluator's view of SLOs: its own service, with only the database and the

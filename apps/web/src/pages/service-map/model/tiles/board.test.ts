@@ -1,3 +1,4 @@
+import { PI, cos, sin } from "@maple/math"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Edge3D, Node3D } from "../three/types"
@@ -212,8 +213,8 @@ describe("choosing a place with the keyboard", () => {
 
 	it("takes a neighbour before a further place, whichever way the board is turned", () => {
 		const ring = [middle, ...neighbours(middle), { q: 2, r: -1 }, { q: 1, r: 1 }, { q: -1, r: 2 }]
-		const turns = Arr.map(Arr.range(0, 23), (step) => (step / 24) * Math.PI * 2)
-		const reached = Arr.map(turns, (turn) => stepTarget(ring, middle, [Math.cos(turn), Math.sin(turn)]))
+		const turns = Arr.map(Arr.range(0, 23), (step) => (step / 24) * PI * 2)
+		const reached = Arr.map(turns, (turn) => stepTarget(ring, middle, [cos(turn), sin(turn)]))
 		expect(Arr.map(reached, (cell) => hexDistance(cell, middle))).toEqual(Arr.map(turns, () => 1))
 	})
 

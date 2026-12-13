@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import { ok } from "node:assert"
 import { beforeEach, describe, expect, it } from "bun:test"
 import {
@@ -591,7 +592,7 @@ describe("remote-ops window properties", () => {
 			),
 			bounds: pick(["both", "start", "end", "none"]),
 		})
-		const iso = (ms: number) => new Date(Math.floor(ms / 1000) * 1000).toISOString()
+		const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(floor(ms / 1000) * 1000))
 		const result = await Effect.runPromise(
 			Arbitrary.checkEffect(flags, ({ since, startMs, deltaSeconds, bounds }) =>
 				resolveRangeChecked({

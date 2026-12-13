@@ -37,6 +37,7 @@ import {
 	type ErrorIssueVerificationRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	DateTime,
 	Array as Arr,
 	Cause,
@@ -64,7 +65,7 @@ const decodeDateTimeSync = Schema.decodeUnknownSync(ErrorIssuePullRequestDocumen
 
 const decodeReportSummary = Schema.decodeUnknownOption(Schema.Struct({ summary: Schema.String }))
 
-const HOUR_MS = 60 * 60_000
+const HOUR_MS = Num.multiply(60, 60_000)
 
 /**
  * The issue's own occurrence rate, in occurrences per hour, over the span it has
@@ -85,9 +86,9 @@ const HOUR_MS = 60 * 60_000
 export const occurrenceRatePerHour = (
 	row: Pick<ErrorIssueRow, "occurrenceCount" | "firstSeenAt" | "lastSeenAt">,
 ): number => {
-	const spanMs = row.lastSeenAt - row.firstSeenAt
+	const spanMs = Num.subtract(row.lastSeenAt, row.firstSeenAt)
 	if (spanMs <= 0 || row.occurrenceCount <= 0) return 0
-	return row.occurrenceCount / (spanMs / HOUR_MS)
+	return Num.divideUnsafe(row.occurrenceCount, Num.divideUnsafe(spanMs, HOUR_MS))
 }
 
 /**
@@ -249,7 +250,7 @@ const make: Effect.Effect<
 
 	const newPullRequestId = () => decodePullRequestIdSync(randomUUID())
 	const newVerificationId = () => decodeVerificationIdSync(randomUUID())
-	const isoFromMs = (ms: number) => decodeDateTimeSync(new Date(ms).toISOString())
+	const isoFromMs = (ms: number) => decodeDateTimeSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 	/**
 	 * The one way a provider's view of a PR reaches its link rows, from a webhook or an attach.
@@ -724,7 +725,7 @@ const make: Effect.Effect<
 
 		const ratePerHour = occurrenceRatePerHour(issue)
 		const windowMs = verificationWindowMs({ severity: issue.severity ?? null, ratePerHour })
-		const verifyAfterMs = mergedAtMs + windowMs
+		const verifyAfterMs = Num.sum(mergedAtMs, windowMs)
 
 		const verificationId = newVerificationId()
 		// `onConflictDoNothing` against the unique partial index: the concurrent
@@ -1159,12 +1160,12 @@ const make: Effect.Effect<
 		// An inconclusive verdict re-arms one longer window rather than settling.
 		// Past the attempt cap it hands the issue back to a human instead of
 		// looping forever in `verifying`.
-		if (verdict === "inconclusive" && row.attempt + 1 < MAX_VERIFICATION_ATTEMPTS) {
+		if (verdict === "inconclusive" && Num.increment(row.attempt) < MAX_VERIFICATION_ATTEMPTS) {
 			// Wait at least as long again as the first window did, and never less
 			// than the untriaged-severity window — an inconclusive result means the
 			// last look was too short, so a shorter retry would be pointless.
-			const firstWindowMs = row.verifyAfter - row.mergedAt
-			const extendedMs = Math.max(
+			const firstWindowMs = Num.subtract(row.verifyAfter, row.mergedAt)
+			const extendedMs = Num.ReducerMax.combine(
 				verificationWindowMs({ severity: null, ratePerHour: row.baselineRatePerHour }),
 				firstWindowMs,
 			)
@@ -1180,7 +1181,7 @@ const make: Effect.Effect<
 						verdict: "inconclusive",
 						note,
 						retrying: true,
-						verifyAfter: DateTime.formatIso(DateTime.makeUnsafe(nowMs + extendedMs)),
+						verifyAfter: DateTime.formatIso(DateTime.makeUnsafe(Num.sum(nowMs, extendedMs))),
 					},
 				},
 			)
@@ -1191,8 +1192,8 @@ const make: Effect.Effect<
 							PG.update(ErrorIssueVerifications)
 								.set({
 									status: "waiting",
-									attempt: row.attempt + 1,
-									verifyAfter: nowMs + extendedMs,
+									attempt: Num.increment(row.attempt),
+									verifyAfter: Num.sum(nowMs, extendedMs),
 									verdict: null,
 									verdictNote: note,
 									investigationId: null,

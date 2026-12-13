@@ -30,6 +30,7 @@ import {
 	validateSealedRangeDate,
 } from "./paths"
 import {
+	Number as Num,
 	Clock,
 	DateTime,
 	Effect,
@@ -267,7 +268,7 @@ export class RetiredDayAuthority {
 			if (typeof timestamp !== "string" || !/^\d{4}-\d{2}-\d{2} /.test(timestamp))
 				throw new Error(`encoded ${datasource} row has no canonical UTC timestamp`)
 			const rangeDate = Str.slice(0, 10)(timestamp)
-			if (this.isRetired(rangeDate)) rejected++
+			if (this.isRetired(rangeDate)) rejected = Num.increment(rejected)
 			else accepted.push(line)
 		}
 		return { ndjson: Arr.join(accepted, "\n"), accepted: accepted.length, rejected }
@@ -395,7 +396,7 @@ const removeRetiredDays = (db: Db, dates: readonly string[]): Effect.Effect<void
 export const assertSealedUtcDay = (
 	range: string,
 	sealingLagHours = 24,
-	now = Date.now(),
+	now = DateTime.nowUnsafe().epochMilliseconds,
 ): Effect.Effect<string, ArchiveError> => validateSealedRangeDate(range, sealingLagHours, now)
 
 const safeSqlPath = (path: string): Effect.Effect<string, ArchiveError> =>

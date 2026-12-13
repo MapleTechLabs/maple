@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule's checks panel: the window's totals, then every recorded evaluation, filterable and paged. */
+import { abs, floor } from "@maple/math"
 import type { AlertCheckDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { countLabel, EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
@@ -23,7 +24,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, String as Str } from "effect"
 import { docsUrl } from "../../../kit/docs"
 import { AlertStatusBadge } from "../../../kit/AlertMarks"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -48,11 +49,11 @@ const CheckDelta = (
 	threshold: number,
 	isBreached: boolean,
 ) => {
-	const delta = observed - threshold
+	const delta = Num.subtract(observed, threshold)
 	if (!Number.isFinite(delta) || delta === 0) return null
 	return Badge(h, { variant: isBreached ? "crit" : "muted", size: "xs", mono: true }).children(
 		delta > 0 ? "+" : "−",
-		formatSignalValue(rule.signalType, Math.abs(delta)),
+		formatSignalValue(rule.signalType, abs(delta)),
 	)
 }
 
@@ -202,17 +203,28 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 			? rowSource
 			: Arr.filter(rowSource, (c) => c.status === model.checkStatusFilter)
 	const times = Arr.filter(
-		Arr.map(rowSource, (c) => new Date(c.timestamp).getTime()),
+		Arr.map(
+			rowSource,
+			(c) => Option.getOrUndefined(DateTime.make(c.timestamp))?.epochMilliseconds ?? Number.NaN,
+		),
 		(t) => Number.isFinite(t),
-	).sort((a, b) => b - a)
-	const gaps = Arr.map(times.slice(1), (t, i) => (times[i] ?? t) - t).sort((a, b) => a - b)
-	const medianGapMs = gaps.length === 0 ? null : (gaps[Math.floor(gaps.length / 2)] ?? null)
+	).sort((a, b) => Num.subtract(b, a))
+	const gaps = Arr.map(times.slice(1), (t, i) => Num.subtract(times[i] ?? t, t)).sort((a, b) =>
+		Num.subtract(a, b),
+	)
+	const medianGapMs = gaps.length === 0 ? null : (gaps[floor(Num.divideUnsafe(gaps.length, 2))] ?? null)
 	const gapBefore = (index: number): number | null => {
 		if (index === 0 || medianGapMs == null || medianGapMs <= 0) return null
-		const prev = new Date(filtered[index - 1]?.timestamp ?? "").getTime()
-		const current = new Date(filtered[index]?.timestamp ?? "").getTime()
+		const prev =
+			Option.getOrUndefined(DateTime.make(filtered[Num.decrement(index)]?.timestamp ?? ""))
+				?.epochMilliseconds ?? Number.NaN
+		const current =
+			Option.getOrUndefined(DateTime.make(filtered[index]?.timestamp ?? ""))?.epochMilliseconds ??
+			Number.NaN
 		if (!Number.isFinite(prev) || !Number.isFinite(current)) return null
-		const missing = Math.round((prev - current) / medianGapMs) - 1
+		const missing = Num.decrement(
+			Num.round(Num.divideUnsafe(Num.subtract(prev, current), medianGapMs), 0),
+		)
 		return missing >= 1 ? missing : null
 	}
 	const nextCursor =

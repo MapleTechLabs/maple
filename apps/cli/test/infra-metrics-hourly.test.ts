@@ -1,5 +1,6 @@
 // `infra_metrics_hourly` on a real ClickHouse engine: its two views fold raw infra points into one row per
 // series and hour, keep only the page keys, and carry the stats the infra pages read.
+import { abs, cos, floor as mathFloor, sin } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -10,13 +11,13 @@ import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-engine"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_infra_rollup"
 const PARITY_ORG = "org_infra_parity"
 // Yesterday, so the raw tables' TTL keeps every point.
-const DAY_MS = Math.floor(Date.now() / 86_400_000) * 86_400_000 - 86_400_000
+const DAY_MS = mathFloor(DateTime.nowUnsafe().epochMilliseconds / 86_400_000) * 86_400_000 - 86_400_000
 const HOUR_MS = 3_600_000
 const STEP_MS = 600_000
 const FIRST_MS = DAY_MS + 8 * HOUR_MS + 5 * 60_000
@@ -148,7 +149,7 @@ const hostPoints = (): ReadonlyArray<Point> =>
 				maple_source_id: host.source(ms),
 				"process.pid": String(i),
 			}
-			const wave = (seed: number) => 0.5 + 0.4 * Math.sin(i * 0.7 + seed + h)
+			const wave = (seed: number) => 0.5 + 0.4 * sin(i * 0.7 + seed + h)
 			const used = 4e9 * wave(1)
 			const disk = (mount: string, type: string, total: number, seed: number) => [
 				{
@@ -289,8 +290,8 @@ const podPoints = (): ReadonlyArray<Point> => {
 					? { "k8s.deployment.name": pod.deployment }
 					: { "k8s.statefulset.name": pod.statefulset }),
 			}
-			const cpu = 0.2 + 0.15 * (1 + Math.sin(i * 0.5 + p))
-			const memory = 3e8 * (2 + Math.cos(i * 0.3 + p))
+			const cpu = 0.2 + 0.15 * (1 + sin(i * 0.5 + p))
+			const memory = 3e8 * (2 + cos(i * 0.3 + p))
 			const gauge = (metric: string, value: number): Point => ({
 				table: "gauge",
 				resource,
@@ -378,7 +379,9 @@ const expectSameRows = (
 		Arr.forEach(Rec.toEntries(b), ([key, value]) => {
 			const actual = a[key]
 			if (typeof value === "number" && typeof actual === "number") {
-				expect(Math.abs(actual - value)).toBeLessThanOrEqual(Math.max(1e-9, Math.abs(value) * 1e-9))
+				expect(abs(actual - value)).toBeLessThanOrEqual(
+					Num.ReducerMax.combine(1e-9, abs(value) * 1e-9),
+				)
 			} else {
 				expect({ [key]: actual }).toEqual({ [key]: value })
 			}
@@ -452,8 +455,8 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 		expect(
 			Arr.map(hourly, (row) => [
 				row.podName,
-				Math.round(Number(row.cpuLimitCores)),
-				Math.round(Number(row.memoryLimitBytes)),
+				Num.round(Number(row.cpuLimitCores), 0),
+				Num.round(Number(row.memoryLimitBytes), 0),
 			]),
 		).toEqual(
 			expect.arrayContaining([
@@ -488,7 +491,7 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 		expect(
 			Arr.map(hourly, (row) => [
 				row.workloadName,
-				Math.round(Number(row.cpuLimitCores)),
+				Num.round(Number(row.cpuLimitCores), 0),
 				Number(row.restarts),
 				row.lastTerminatedReason,
 			]),

@@ -18,7 +18,20 @@
  * - `toggle` fails ~15% of the time, and `create` rejects bad input, so the
  *   Errors view has two distinct groups.
  */
-import { Clock, Context, DateTime, Duration, Effect, Exit, Layer, Metric, Random, Ref } from "effect"
+import { floor } from "@maple/math"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	Metric,
+	Random,
+	Ref,
+} from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { NotifyRequest } from "../shared/notifier-api.ts"
 import { InvalidTodoError, Todo, TodoNotFoundError, ToggleFailedError } from "../shared/api.ts"
@@ -64,7 +77,7 @@ const storedTodos = Metric.gauge("todo.items", { description: "Todos currently s
 /** Sleep a random number of ms in [min, max] to make spans visibly wide. */
 const jitter = (minMs: number, maxMs: number) =>
 	Random.nextBetween(minMs, maxMs).pipe(
-		Effect.flatMap((delayMs) => Effect.sleep(Duration.millis(Math.floor(delayMs)))),
+		Effect.flatMap((delayMs) => Effect.sleep(Duration.millis(floor(delayMs)))),
 	)
 
 /**
@@ -96,7 +109,7 @@ const measured = <A, E, R>(op: string, effect: Effect.Effect<A, E, R>) =>
 								Effect.flatMap(() =>
 									Metric.update(
 										Metric.withAttributes(operationLatency, { operation: op }),
-										finished - started,
+										Num.subtract(finished, started),
 									),
 								),
 							),

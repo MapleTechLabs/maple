@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import * as AWS from "@alchemy.run/aws"
@@ -49,7 +50,7 @@ const INGEST_GRPC_PORT = 4317
 /** OTLP/gRPC export paths: `/opentelemetry.proto.collector.<signal>.v1.<Signal>Service/Export`. */
 const OTLP_GRPC_PATH = "/opentelemetry.proto.collector.*"
 
-const GIB = 1024 * 1024 * 1024
+const GIB = Num.multiply(Num.multiply(1024, 1024), 1024)
 
 /**
  * Where each host type keeps the WAL, and its cap. c7gd hosts mount their NVMe instance
@@ -57,9 +58,9 @@ const GIB = 1024 * 1024 * 1024
  * The per-lane budget is `INGEST_QUEUE_MAX_BYTES / (WAL_SHARDS * lanes)`.
  */
 const WAL_STORAGE = {
-	"c7gd.large": { disk: "instance-store", maxBytes: 48 * GIB },
-	"c7gd.medium": { disk: "instance-store", maxBytes: 48 * GIB },
-	"t4g.small": { disk: "root-volume", maxBytes: 4 * GIB },
+	"c7gd.large": { disk: "instance-store", maxBytes: Num.multiply(48, GIB) },
+	"c7gd.medium": { disk: "instance-store", maxBytes: Num.multiply(48, GIB) },
+	"t4g.small": { disk: "root-volume", maxBytes: Num.multiply(4, GIB) },
 } as const satisfies Record<
 	MapleStackContext["profile"]["ingest"]["instanceType"],
 	{ disk: "instance-store" | "root-volume"; maxBytes: number }
@@ -254,7 +255,7 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			launchTemplate,
 			subnetIds: network.publicSubnetIds,
 			minSize: 0,
-			maxSize: maxTasks * 2,
+			maxSize: Num.multiply(maxTasks, 2),
 			healthCheckType: "EC2",
 			healthCheckGracePeriod: "2 minutes",
 			// Required by `managedTerminationProtection: "ENABLED"` on the capacity provider so

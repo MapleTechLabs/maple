@@ -17,6 +17,7 @@
 		"@maple/domain": "workspace:*",
 		"@maple/eventing-core": "workspace:*",
 		"@maple/ingest-rules": "workspace:*",
+		"@maple/math": "workspace:*",
 		"@maple/query-engine": "workspace:*",
 		"effect": "catalog:effect"
 	},

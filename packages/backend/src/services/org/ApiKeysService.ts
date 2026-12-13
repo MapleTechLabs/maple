@@ -18,7 +18,17 @@ import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { API_KEY_PREFIX, generateApiKey, hashApiKey } from "../../platform/credential-tokens"
 import { ApiKeys, type ApiKeyRow } from "@maple/db/tables"
-import { Clock, Effect, Layer, Option, Schema, Context, String as Str, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Context,
+	String as Str,
+	Array as Arr,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { currentTxid, readTxid } from "@maple/backend/platform/electric-txid"
@@ -444,12 +454,17 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				const keyPrefix = Str.slice(0, 12)(rawKey) + "..."
 				const now = yield* Clock.currentTimeMillis
 				const requestedExpiresAt =
-					params.expiresInSeconds !== undefined ? now + params.expiresInSeconds * 1000 : undefined
+					params.expiresInSeconds !== undefined
+						? Num.sum(now, Num.multiply(params.expiresInSeconds, 1000))
+						: undefined
 				// Applied to the stored time, so the clock moving between a caller's check and here cannot pass it.
 				const expiresAt =
 					params.expiresAtCeiling === undefined
 						? requestedExpiresAt
-						: Math.min(requestedExpiresAt ?? params.expiresAtCeiling, params.expiresAtCeiling)
+						: Num.ReducerMin.combine(
+								requestedExpiresAt ?? params.expiresAtCeiling,
+								params.expiresAtCeiling,
+							)
 				const kind: ApiKeyKind = params.kind ?? "standard"
 				const scopes = params.scopes == null ? null : [...params.scopes]
 				const createdByEmail = params.createdByEmail ?? null
@@ -552,7 +567,7 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				const keyHash = hashApiKey(rawKey, hmacKey)
 				const keyPrefix = Str.slice(0, 12)(rawKey) + "..."
 				const now = yield* Clock.currentTimeMillis
-				const expiresAt = now + params.expiresInSeconds * 1000
+				const expiresAt = Num.sum(now, Num.multiply(params.expiresInSeconds, 1000))
 				const scopes = [...params.scopes]
 				const createdByEmail = params.createdByEmail ?? null
 
@@ -850,7 +865,7 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 			// The Map is built per service instance rather than at module scope: module
 			// scope would share one memo across every database in a process, which breaks
 			// tests that build a fresh PGlite per case.
-			const LAST_USED_HEARTBEAT_MS = 5 * 60_000
+			const LAST_USED_HEARTBEAT_MS = Num.multiply(5, 60_000)
 			/** Bound on the per-isolate last-used memo; the oldest entry goes first. */
 			const LAST_USED_MEMO_MAX = 10_000
 			const lastUsedTouchMemo = new Map<string, number>()
@@ -860,7 +875,7 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				const now = yield* Clock.currentTimeMillis
 
 				const touchedAt = lastUsedTouchMemo.get(keyId)
-				if (touchedAt !== undefined && touchedAt > now - LAST_USED_HEARTBEAT_MS) {
+				if (touchedAt !== undefined && touchedAt > Num.subtract(now, LAST_USED_HEARTBEAT_MS)) {
 					yield* Effect.annotateCurrentSpan("maple.api_key.last_used_memo_hit", true)
 					return
 				}
@@ -872,7 +887,10 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 							.set({ lastUsedAt: now })
 							.where(($) => [
 								$.id.eq(keyId),
-								PG.or($.lastUsedAt.isNull(), $.lastUsedAt.lt(now - LAST_USED_HEARTBEAT_MS)),
+								PG.or(
+									$.lastUsedAt.isNull(),
+									$.lastUsedAt.lt(Num.subtract(now, LAST_USED_HEARTBEAT_MS)),
+								),
 							]),
 					),
 				)

@@ -24,6 +24,7 @@
 		"@maple/infra": "workspace:*",
 		"@maple/ingest-rules": "workspace:*",
 		"@maple/lockfiles": "workspace:*",
+		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/query-client": "workspace:*",
 		"@maple/query-model": "workspace:*",

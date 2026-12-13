@@ -3,7 +3,16 @@
  * everything else with `Object.is`, so -0 differs from 0 and NaN equals NaN (Effect's `Equal`
  * treats -0 and 0 as one, which hides exactly the edges an oracle is for).
  */
-import { Array as Arr, Formatter, Option, Predicate, Record as Rec, String as Str } from "effect"
+import { abs } from "@maple/math"
+import {
+	Number as Num,
+	Array as Arr,
+	Formatter,
+	Option,
+	Predicate,
+	Record as Rec,
+	String as Str,
+} from "effect"
 
 export interface Difference {
 	/** Where the values part, as `.field[index]` steps from the root. Empty at the root. */
@@ -31,7 +40,8 @@ export const near =
 		typeof expected === "number" &&
 		Number.isFinite(actual) &&
 		Number.isFinite(expected)
-			? Math.abs(actual - expected) <= relative * Math.max(1, Math.abs(actual), Math.abs(expected))
+			? abs(Num.subtract(actual, expected)) <=
+				Num.multiply(relative, Num.ReducerMax.combineAll([1, abs(actual), abs(expected)]))
 			: Object.is(actual, expected)
 
 /**
@@ -46,9 +56,9 @@ export const firstDifference = (
 
 const walk = (actual: unknown, expected: unknown, path: string, same: Same): Option.Option<Difference> => {
 	if (Arr.isArray(actual) && Arr.isArray(expected)) {
-		const length = Math.max(actual.length, expected.length)
+		const length = Num.ReducerMax.combine(actual.length, expected.length)
 		if (length === 0) return Option.none()
-		return Arr.findFirst(Arr.range(0, length - 1), (index) => {
+		return Arr.findFirst(Arr.range(0, Num.decrement(length)), (index) => {
 			const at = `${path}[${index}]`
 			const a = Arr.get(actual, index)
 			const e = Arr.get(expected, index)

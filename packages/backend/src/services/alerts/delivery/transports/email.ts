@@ -1,4 +1,4 @@
-import { Effect, Array as Arr } from "effect"
+import { Number as Num, Effect, Array as Arr } from "effect"
 import { buildAlertEmailContent } from "../../alert-email"
 import { makeDeliveryError } from "../runTransport"
 import type { EffectTransport, EffectTransportDeps, RenderInput, SecretConfigOf } from "../Transport"
@@ -57,7 +57,7 @@ export const emailTransport: EffectTransport<Config> = {
 					}),
 				)
 				return {
-					providerMessage: `Emailed ${count - failures.length} of ${count} members; failed: ${Arr.join(
+					providerMessage: `Emailed ${Num.subtract(count, failures.length)} of ${count} members; failed: ${Arr.join(
 						Arr.map(failures, (failure) => `${failure.member.email} (${failure.error})`),
 						", ",
 					)}`,

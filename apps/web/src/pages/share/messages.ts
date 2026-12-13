@@ -2,7 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The share page's Commands and mounts: the clock and frame reads, the batched tile fetch, the sign-in hop. */
 import { Command, type Component, Mount } from "effect/ui"
-import { Array as Arr, Clock, Effect, Option, Queue, Record as Rec, Schema, Stream } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Effect,
+	Option,
+	Queue,
+	Record as Rec,
+	Schema,
+	Stream,
+} from "effect"
 import { dataSourceTransform, toReadyData } from "../dashboards/model/kit/widget-data"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { decodeErrorMessage } from "../../queries/share"
@@ -142,7 +152,7 @@ export class FetchBatch extends Command.Service<FetchBatch>()("share/FetchBatch"
 /** A full navigation, carrying this share back as the redirect. */
 export const GoToSignIn = Command.make("share/GoToSignIn", {}, () =>
 	Effect.sync(() => {
-		const redirect = encodeURIComponent(window.location.pathname + window.location.search)
+		const redirect = encodeURIComponent(`${window.location.pathname}${window.location.search}`)
 		window.location.href = `/sign-in?redirect_url=${redirect}`
 	}),
 )
@@ -154,14 +164,14 @@ export const MeasureGrid = Mount.makeStream("share/MeasureGrid", {}, (element: H
 			Effect.sync(() => {
 				Queue.offerUnsafe(
 					queue,
-					ShareMessage.MeasuredGrid({ width: Math.round(element.getBoundingClientRect().width) }),
+					ShareMessage.MeasuredGrid({ width: Num.round(element.getBoundingClientRect().width, 0) }),
 				)
 				const observer = new ResizeObserver((entries) => {
 					const entry = entries.at(-1)
 					if (entry !== undefined)
 						Queue.offerUnsafe(
 							queue,
-							ShareMessage.MeasuredGrid({ width: Math.round(entry.contentRect.width) }),
+							ShareMessage.MeasuredGrid({ width: Num.round(entry.contentRect.width, 0) }),
 						)
 				})
 				observer.observe(element)

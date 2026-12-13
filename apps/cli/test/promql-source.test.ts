@@ -4,11 +4,21 @@
 // it: delta sums accumulated, histogram buckets cumulative per bound. A small reference buckets
 // those samples, and the query has to return the same bucket statistics, in bucketed and raw mode.
 
+import { abs, ceil, floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Order, Record as Rec, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Array as Arr,
+	Effect,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -37,7 +47,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** On the hour, six hours ago, so every row lands in one catalog hour and inside the TTL. */
-const BASE_MS = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 6 * 3_600_000
+const BASE_MS = floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 6 * 3_600_000
 
 const ORG_A = "org_promql_a"
 const ORG_B = "org_promql_b"
@@ -46,7 +56,7 @@ type Sample = readonly [atMs: number, value: number]
 
 /** `YYYY-MM-DD HH:MM:SS.fff` in UTC. */
 const chTime = (offsetMs: number): string =>
-	Str.replace("T", " ")(Str.slice(0, 23)(new Date(BASE_MS + offsetMs).toISOString()))
+	Str.replace("T", " ")(Str.slice(0, 23)(DateTime.formatIso(DateTime.makeUnsafe(BASE_MS + offsetMs))))
 
 const quote = (value: string): string =>
 	`'${Str.replaceAll("'", "\\'")(Str.replaceAll("\\", "\\\\")(value))}'`
@@ -58,7 +68,7 @@ const mapLiteral = (attributes: Readonly<Record<string, string>>): string =>
 	)})`
 
 const every = (fromMs: number, toMs: number, stepMs: number): ReadonlyArray<number> =>
-	Arr.makeBy(Math.floor((toMs - fromMs) / stepMs) + 1, (i) => fromMs + i * stepMs)
+	Arr.makeBy(floor((toMs - fromMs) / stepMs) + 1, (i) => fromMs + i * stepMs)
 
 interface SumSeries {
 	readonly org: string
@@ -231,7 +241,7 @@ const reference = (samples: ReadonlyArray<Sample>, req: Request): ReadonlyArray<
 		([t]) => t > req.startMs && t <= req.endMs,
 	)
 	const endOf = (t: number) =>
-		req.widthMs === 0 ? t : req.originMs + Math.ceil((t - req.originMs) / req.widthMs) * req.widthMs
+		req.widthMs === 0 ? t : req.originMs + ceil((t - req.originMs) / req.widthMs) * req.widthMs
 	const groups = Arr.groupBy(inRange, ([t]) => String(endOf(t)))
 	return Arr.map(Rec.toEntries(groups), ([end, group]) => {
 		const values = Arr.map(group, ([, v]) => v)
@@ -250,8 +260,8 @@ const reference = (samples: ReadonlyArray<Sample>, req: Request): ReadonlyArray<
 			prevV: prev[1],
 			count: group.length,
 			sum: total(values),
-			min: Math.min(...values),
-			max: Math.max(...values),
+			min: Num.ReducerMin.combineAll(values),
+			max: Num.ReducerMax.combineAll(values),
 			sumSquares: total(Arr.map(values, (v) => v * v)),
 			resetSum: total(
 				Arr.map(
@@ -276,7 +286,7 @@ const accumulate = (
 	endMs: number,
 ): ReadonlyArray<Sample> => {
 	const inRange = Arr.filter(samples, ([t]) => BASE_MS + t > startMs && BASE_MS + t <= endMs)
-	const baseline = 2 * total(Arr.map(inRange, ([, v]) => Math.abs(v)))
+	const baseline = 2 * total(Arr.map(inRange, ([, v]) => abs(v)))
 	const totals = Arr.scan(
 		Arr.map(inRange, ([, v]) => v),
 		baseline,
@@ -590,7 +600,7 @@ describeWithChdb("PromQL selector source", () => {
 			t,
 			3 * k,
 		])
-		const half = Math.floor(samples.length / 2)
+		const half = floor(samples.length / 2)
 		const deployed = (version: string, part: ReadonlyArray<Sample>): SumSeries => ({
 			...counterA,
 			metric: "deploys",

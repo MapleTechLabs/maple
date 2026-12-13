@@ -48,7 +48,7 @@ import {
 	pathsInitialState,
 	pathsValidationError,
 } from "./lowering-product"
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 
 export type Widget = DashboardDocument["widgets"][number]
 type Display = Widget["display"]
@@ -78,7 +78,7 @@ export const ROW_LIMIT_MAX = 1000
 
 export const parseRowLimit = (raw: string): number | undefined => {
 	const parsed = parsePositiveNumber(raw)
-	return parsed === undefined ? undefined : Math.min(parsed, ROW_LIMIT_MAX)
+	return parsed === undefined ? undefined : Num.ReducerMin.combine(parsed, ROW_LIMIT_MAX)
 }
 
 const parseFiniteNumber = (raw: string): number | undefined => {

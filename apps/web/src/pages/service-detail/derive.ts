@@ -3,7 +3,7 @@ import {
 	formatWarehouseDateTime,
 	parseWarehouseDateTime,
 } from "@maple/query-client"
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Option, Schema, Array as Arr } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { PageContext } from "../../page-context"
 import type { ServiceSearch } from "../../route/search"
@@ -59,7 +59,9 @@ export const singleDeploymentEnv = (environments: ReadonlyArray<string> | undefi
 export const windowSeconds = (window: TimeWindow): number => {
 	const start = parseWarehouseDateTime(window.startTime)
 	const end = parseWarehouseDateTime(window.endTime)
-	return !Number.isFinite(start) || !Number.isFinite(end) ? 0 : Math.max(0, (end - start) / 1000)
+	return !Number.isFinite(start) || !Number.isFinite(end)
+		? 0
+		: Num.ReducerMax.combine(0, Num.divideUnsafe(Num.subtract(end, start), 1000))
 }
 
 const OPERATIONS_SPARKLINE_BUCKETS = 50
@@ -67,14 +69,23 @@ export const OPERATIONS_LIMIT = 25
 
 /** `operationsBucketSeconds`: about 50 whole-minute buckets, at least one minute. */
 export const operationsBucketSeconds = (window: TimeWindow): number =>
-	Math.max(1, Math.round(windowSeconds(window) / OPERATIONS_SPARKLINE_BUCKETS / 60)) * 60
+	Num.multiply(
+		Num.ReducerMax.combine(
+			1,
+			Num.round(
+				Num.divideUnsafe(Num.divideUnsafe(windowSeconds(window), OPERATIONS_SPARKLINE_BUCKETS), 60),
+				0,
+			),
+		),
+		60,
+	)
 
 /** The API tab's charts and sparklines: the operations bucket, aligned to what the rollups tile. */
 export const apiBucketSeconds = (window: TimeWindow): number =>
 	alignServiceApiBucketSeconds(operationsBucketSeconds(window))
 
 export const callsPerSecond = (estimatedSpanCount: number, seconds: number): number =>
-	seconds <= 0 ? 0 : estimatedSpanCount / seconds
+	seconds <= 0 ? 0 : Num.divideUnsafe(estimatedSpanCount, seconds)
 
 /** The equally long window ending where this one starts. */
 export const previousWindow = (
@@ -84,10 +95,13 @@ export const previousWindow = (
 	const end = parseWarehouseDateTime(window.endTime)
 	if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return undefined
 	return {
-		previousStartTime: formatWarehouseDateTime(start - (end - start)),
+		previousStartTime: formatWarehouseDateTime(Num.subtract(start, Num.subtract(end, start))),
 		previousEndTime: formatWarehouseDateTime(start),
 	}
 }
 
 /** The open-issues window is capped at 90 days. */
-export const ISSUES_DETAIL_LIMIT_MS = 90 * 24 * 60 * 60 * 1000
+export const ISSUES_DETAIL_LIMIT_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60),
+	1000,
+)

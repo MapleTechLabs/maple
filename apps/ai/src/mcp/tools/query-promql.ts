@@ -1,3 +1,4 @@
+import { ceil, floor } from "@maple/math"
 import type { McpToolRegistrar } from "./types"
 import { McpInvalidInputError } from "./types"
 import { CurrentMcpTenant } from "../tenant"
@@ -5,11 +6,11 @@ import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import { defaultStepSeconds, parseStepMs, toOutput } from "../lib/promql-result"
 import { renderPromqlOutput } from "../lib/promql-render"
 import * as P from "../lib/params"
-import { Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { MAX_STEPS, PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 
-const WINDOW = P.timeWindow({ defaultHours: 1, maxHours: 7 * 24 })
+const WINDOW = P.timeWindow({ defaultHours: 1, maxHours: Num.multiply(7, 24) })
 
 const EXAMPLE = "sum by (job) (rate(http_server_request_duration_seconds_count[5m]))"
 
@@ -52,14 +53,20 @@ export function registerQueryPromqlTool(server: McpToolRegistrar) {
 					example: "1m",
 				})
 			}
-			const stepMs = instant ? 0 : (requested ?? defaultStepSeconds((endMs - startMs) / 1000) * 1000)
-			const stepSeconds = stepMs / 1000
+			const stepMs = instant
+				? 0
+				: (requested ??
+					Num.multiply(
+						defaultStepSeconds(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000)),
+						1000,
+					))
+			const stepSeconds = Num.divideUnsafe(stepMs, 1000)
 			// The engine's rule, as Prometheus': at most MAX_STEPS whole steps across the window.
-			if (!instant && Math.floor((endMs - startMs) / stepMs) > MAX_STEPS) {
+			if (!instant && floor(Num.divideUnsafe(Num.subtract(endMs, startMs), stepMs)) > MAX_STEPS) {
 				return yield* new McpInvalidInputError({
-					message: `step "${params.step ?? `${stepSeconds}s`}" gives more than ${MAX_STEPS} steps over this window; use at least ${Math.ceil((endMs - startMs) / 1000 / MAX_STEPS)}s.`,
+					message: `step "${params.step ?? `${stepSeconds}s`}" gives more than ${MAX_STEPS} steps over this window; use at least ${ceil(Num.divideUnsafe(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), MAX_STEPS))}s.`,
 					parameter: "step",
-					example: `${defaultStepSeconds((endMs - startMs) / 1000)}s`,
+					example: `${defaultStepSeconds(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000))}s`,
 				})
 			}
 			yield* Effect.annotateCurrentSpan({

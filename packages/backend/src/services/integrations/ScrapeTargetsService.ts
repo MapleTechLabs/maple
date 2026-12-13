@@ -1,4 +1,5 @@
 // BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
+import { trunc } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import {
 	IsoDateTimeString,
@@ -35,6 +36,7 @@ import {
 	type ScrapeTargetRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	DateTime,
 	Array as Arr,
 	Cause,
@@ -284,7 +286,7 @@ export interface ScrapeTargetsServiceApi {
 }
 
 /** A probe parses at most this much of a target's body; the scraper itself reads up to 32 MiB. */
-const PROBE_MAX_BODY_BYTES = 4 * 1024 * 1024
+const PROBE_MAX_BODY_BYTES = Num.multiply(Num.multiply(4, 1024), 1024)
 
 const toPersistenceError = makePersistenceErrorMapper(
 	ScrapeTargetPersistenceError,
@@ -1417,8 +1419,8 @@ export class ScrapeTargetsService extends Context.Service<ScrapeTargetsService, 
 				},
 			) {
 				yield* requireTarget(orgId, targetId)
-				const limit = Math.min(Math.max(query.limit ?? 50, 1), 500)
-				const offset = Math.max(Math.trunc(query.offset ?? 0), 0)
+				const limit = Num.ReducerMin.combine(Num.ReducerMax.combine(query.limit ?? 50, 1), 500)
+				const offset = Num.ReducerMax.combine(trunc(query.offset ?? 0), 0)
 				return yield* dbExecute((db) =>
 					db.run(
 						PG.from(ScrapeTargetChecks)
@@ -1486,7 +1488,7 @@ export class ScrapeTargetsService extends Context.Service<ScrapeTargetsService, 
 													0,
 													Option.match(Str.lastIndexOf("\n")(text), {
 														onNone: () => 0,
-														onSome: (i) => i + 1,
+														onSome: (i) => Num.increment(i),
 													}),
 												)(text)
 											: text,

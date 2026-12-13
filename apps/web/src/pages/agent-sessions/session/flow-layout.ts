@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import type { AiSessionSpan } from "@maple/domain/http"
 import {
 	type AiSpanCategory,
@@ -12,7 +13,7 @@ import {
 } from "@maple/agent-sessions"
 import { filterSpans, isDelegation, shortTarget } from "../model/kit/span-filters"
 import { formatDuration, formatNumber } from "@maple/ui/lib/format"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 export const NODE_WIDTH = 148
 export const NODE_HEIGHT = 52
@@ -119,7 +120,7 @@ const groupStartMs = (group: FlowGroup): number => {
 	const first = group.spans[0]
 	return first === undefined ? 0 : spanStartMs(first)
 }
-const groupEndMs = (group: FlowGroup): number => Math.max(...Arr.map(group.spans, spanEndMs))
+const groupEndMs = (group: FlowGroup): number => Num.ReducerMax.combineAll(Arr.map(group.spans, spanEndMs))
 
 /**
  * Columns from the parent relation: a group follows its parent's column; overlapping siblings
@@ -139,7 +140,7 @@ const assignColumns = (groups: ReadonlyArray<FlowGroup>): ReadonlyArray<Readonly
 		const column = sibling === undefined ? undefined : columns[sibling.column]
 		if (sibling !== undefined && column !== undefined && groupStartMs(group) < sibling.endMs) {
 			column.push(group)
-			sibling.endMs = Math.max(sibling.endMs, groupEndMs(group))
+			sibling.endMs = Num.ReducerMax.combine(sibling.endMs, groupEndMs(group))
 		} else {
 			open.set(parent, { column: columns.length, endMs: groupEndMs(group) })
 			columns.push([group])
@@ -158,8 +159,10 @@ const nodeSubtitle = (lead: AiSessionSpan, group: ReadonlyArray<AiSessionSpan>):
 		if (isLlmCall(lead)) {
 			const tokens = spanTokenBuckets(lead)
 			if (tokens !== undefined && tokens.total > 0) {
-				const completion = tokens.output + tokens.reasoning
-				return [`${formatNumber(tokens.total - completion)} → ${formatNumber(completion)}`]
+				const completion = Num.sum(tokens.output, tokens.reasoning)
+				return [
+					`${formatNumber(Num.subtract(tokens.total, completion))} → ${formatNumber(completion)}`,
+				]
 			}
 			const model = spanModel(lead)
 			return model === undefined ? [] : [shortTarget(model)]
@@ -170,7 +173,12 @@ const nodeSubtitle = (lead: AiSessionSpan, group: ReadonlyArray<AiSessionSpan>):
 	return Arr.join(
 		[
 			...head,
-			formatDuration(Math.max(...Arr.map(group, spanEndMs)) - Math.min(...Arr.map(group, spanStartMs))),
+			formatDuration(
+				Num.subtract(
+					Num.ReducerMax.combineAll(Arr.map(group, spanEndMs)),
+					Num.ReducerMin.combineAll(Arr.map(group, spanStartMs)),
+				),
+			),
 			...(group.length > 1 && failed > 0 ? [`${failed} failed`] : []),
 		],
 		" · ",
@@ -188,17 +196,21 @@ const layoutLane = (turn: SessionTurn, laneTop: number, options: LaneOptions): F
 		columns,
 		[],
 		(heights, column, index) => {
-			const row = Math.floor(index / MAX_COLUMNS)
-			const height = column.length * (NODE_HEIGHT + STACK_GAP) - STACK_GAP
+			const row = floor(Num.divideUnsafe(index, MAX_COLUMNS))
+			const height = Num.subtract(
+				Num.multiply(column.length, Num.sum(NODE_HEIGHT, STACK_GAP)),
+				STACK_GAP,
+			)
 			const next = [...heights]
-			next[row] = Math.max(heights[row] ?? 0, height)
+			next[row] = Num.ReducerMax.combine(heights[row] ?? 0, height)
 			return next
 		},
 	)
-	const rowTops = Arr.map(
-		rowHeights,
-		(_, row) =>
-			laneTop + Arr.reduce(rowHeights.slice(0, row), 0, (top, height) => top + height + WRAP_GAP),
+	const rowTops = Arr.map(rowHeights, (_, row) =>
+		Num.sum(
+			laneTop,
+			Arr.reduce(rowHeights.slice(0, row), 0, (top, height) => Num.sum(Num.sum(top, height), WRAP_GAP)),
+		),
 	)
 	const placed = new Map<string, { node: FlowNode; column: number }>()
 	const nodes = Arr.flatMap(columns, (column, columnIndex) =>
@@ -216,13 +228,14 @@ const layoutLane = (turn: SessionTurn, laneTop: number, options: LaneOptions): F
 				subtitle: nodeSubtitle(lead, group.spans),
 				isErrored: spanFailed(lead),
 				count: group.spans.length,
-				x:
-					LANE_LABEL_WIDTH +
-					CANVAS_PADDING +
-					(columnIndex % MAX_COLUMNS) * (NODE_WIDTH + COLUMN_GAP),
-				y:
-					(rowTops[Math.floor(columnIndex / MAX_COLUMNS)] ?? laneTop) +
-					stackIndex * (NODE_HEIGHT + STACK_GAP),
+				x: Num.sum(
+					Num.sum(LANE_LABEL_WIDTH, CANVAS_PADDING),
+					Num.multiply(Num.remainder(columnIndex, MAX_COLUMNS), Num.sum(NODE_WIDTH, COLUMN_GAP)),
+				),
+				y: Num.sum(
+					rowTops[floor(Num.divideUnsafe(columnIndex, MAX_COLUMNS))] ?? laneTop,
+					Num.multiply(stackIndex, Num.sum(NODE_HEIGHT, STACK_GAP)),
+				),
 			}
 			Arr.forEach(group.spans, (member) => placed.set(member.spanId, { node, column: columnIndex }))
 			return [node]
@@ -234,12 +247,17 @@ const layoutLane = (turn: SessionTurn, laneTop: number, options: LaneOptions): F
 		const from = placed.get(group.parentSpanId)
 		const to = placed.get(first.spanId)
 		if (from === undefined || to === undefined || to.column <= from.column) return []
-		if (Math.floor(from.column / MAX_COLUMNS) !== Math.floor(to.column / MAX_COLUMNS)) return []
+		if (
+			floor(Num.divideUnsafe(from.column, MAX_COLUMNS)) !==
+			floor(Num.divideUnsafe(to.column, MAX_COLUMNS))
+		)
+			return []
 		return [[from.node, to.node]]
 	})
-	const height =
-		Arr.reduce(rowHeights, 0, (total, rowHeight) => total + rowHeight) +
-		(rowHeights.length - 1) * WRAP_GAP
+	const height = Num.sum(
+		Arr.reduce(rowHeights, 0, (total, rowHeight) => Num.sum(total, rowHeight)),
+		Num.multiply(Num.decrement(rowHeights.length), WRAP_GAP),
+	)
 	return { turn, nodes, edges, height }
 }
 
@@ -255,7 +273,7 @@ export const layoutLanes = (
 			const lane = layoutLane(turn, state.top, options)
 			return lane === undefined
 				? state
-				: { lanes: [...state.lanes, lane], top: state.top + lane.height + LANE_GAP }
+				: { lanes: [...state.lanes, lane], top: Num.sum(Num.sum(state.top, lane.height), LANE_GAP) }
 		},
 	).lanes
 
@@ -264,10 +282,10 @@ export const translateExtentOf = (
 	lanes: ReadonlyArray<FlowLane>,
 ): readonly [readonly [number, number], readonly [number, number]] => {
 	const nodes = Arr.flatMap(lanes, (lane) => lane.nodes)
-	const maxX = Math.max(0, ...Arr.map(nodes, (node) => node.x + NODE_WIDTH))
-	const maxY = Math.max(0, ...Arr.map(nodes, (node) => node.y + NODE_HEIGHT))
+	const maxX = Num.ReducerMax.combineAll([0, ...Arr.map(nodes, (node) => Num.sum(node.x, NODE_WIDTH))])
+	const maxY = Num.ReducerMax.combineAll([0, ...Arr.map(nodes, (node) => Num.sum(node.y, NODE_HEIGHT))])
 	return [
 		[-PAN_MARGIN, -PAN_MARGIN],
-		[maxX + PAN_MARGIN, maxY + PAN_MARGIN],
+		[Num.sum(maxX, PAN_MARGIN), Num.sum(maxY, PAN_MARGIN)],
 	]
 }

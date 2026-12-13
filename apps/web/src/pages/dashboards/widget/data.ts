@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** What the editor reads from its Model and the stored widget: dirtiness, Apply's gate, the preview widget. */
+import { imul } from "@maple/math"
 import { type DashboardDocument, IsoDateTimeString, type TimeRange } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { codeUnitAt } from "@maple/strings"
@@ -175,7 +176,7 @@ const revisionOf = (text: string): string =>
 	Arr.reduce(
 		Array.from(text),
 		2166136261,
-		(hash, char) => Math.imul(hash ^ codeUnitAt(char, 0), 16777619) >>> 0,
+		(hash, char) => imul(hash ^ codeUnitAt(char, 0), 16777619) >>> 0,
 	).toString(36)
 
 /** The list builds its engine query fresh on each recompute, so each recompute is a new request. */

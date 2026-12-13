@@ -1,7 +1,8 @@
+import { floor as mathFloor } from "@maple/math"
 import { assert, describe, it } from "@effect/vitest"
 import { makeTimeRangeCachePolicy, timeRangeCache } from "./cache-policy"
 import { buildDirectRouteCacheKey } from "./cache-keys"
-import { String as Str } from "effect"
+import { DateTime, String as Str } from "effect"
 
 /**
  * `timeRangeCache` replaced a flat 15s TTL whose snap window was also 15s, so a
@@ -19,7 +20,7 @@ import { String as Str } from "effect"
 
 /** `YYYY-MM-DD HH:MM:SS`, the warehouse datetime format `snapToWindow` expects. */
 const at = (epochMs: number): string => {
-	const iso = new Date(epochMs).toISOString()
+	const iso = DateTime.formatIso(DateTime.makeUnsafe(epochMs))
 	return `${Str.slice(0, 10)(iso)} ${Str.slice(11, 19)(iso)}`
 }
 
@@ -105,7 +106,7 @@ describe("timeRangeCache", () => {
 		//
 		// `NOW_MS` is deliberately aligned to a 300s boundary so the assertion turns
 		// on the policy rather than on where the clock happened to fall.
-		const aligned = Math.floor(NOW_MS / 300_000) * 300_000
+		const aligned = mathFloor(NOW_MS / 300_000) * 300_000
 		const revisitMs = aligned + 30_000
 		const keyAt = (nowMs: number) =>
 			buildDirectRouteCacheKey(
@@ -134,7 +135,7 @@ describe("timeRangeCache", () => {
 	it("still mints a fresh key for a narrow live window 30s on", () => {
 		// The other half of the trade. A "last 15 minutes" view must NOT reuse a
 		// 30-second-old answer — that is the range where staleness is visible.
-		const aligned = Math.floor(NOW_MS / 300_000) * 300_000
+		const aligned = mathFloor(NOW_MS / 300_000) * 300_000
 		const keyAt = (nowMs: number) =>
 			buildDirectRouteCacheKey(
 				"org_test",

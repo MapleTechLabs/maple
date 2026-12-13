@@ -13,7 +13,7 @@ import { IngestRuleMessage as Message } from "./model"
 import { DETECTOR_LABELS } from "./summary"
 import { clause, type H, select, type V } from "./view-form"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
@@ -180,10 +180,10 @@ const stepHeader = (h: H, step: StepDraft, index: number, count: number) =>
 				tone: "muted",
 				numeric: true,
 				className: "w-4 text-center",
-			}).children(String(index + 1)),
+			}).children(String(Num.increment(index))),
 			select(h, {
 				id: stepId(step, "kind"),
-				label: `Step ${index + 1} kind`,
+				label: `Step ${Num.increment(index)} kind`,
 				value: step.kind,
 				size: "sm",
 				entries: Arr.map(StepKind.literals, (kind) => ({ value: kind, label: STEP_LABELS[kind] })),
@@ -192,13 +192,18 @@ const stepHeader = (h: H, step: StepDraft, index: number, count: number) =>
 			}),
 		),
 		HStack(h, { gap: "0.5" }).children(
-			IconButton(h, { label: `Move step ${index + 1} up`, isDisabled: index === 0 }, [
+			IconButton(h, { label: `Move step ${Num.increment(index)} up`, isDisabled: index === 0 }, [
 				Icon(h, "ArrowUpIcon"),
 			]).on("click", Message.MovedStep({ id: step.id, by: -1 })),
-			IconButton(h, { label: `Move step ${index + 1} down`, isDisabled: index === count - 1 }, [
-				Icon(h, "ArrowDownIcon"),
-			]).on("click", Message.MovedStep({ id: step.id, by: 1 })),
-			IconButton(h, { label: `Remove step ${index + 1}` }, [Icon(h, "XmarkIcon")]).on(
+			IconButton(
+				h,
+				{
+					label: `Move step ${Num.increment(index)} down`,
+					isDisabled: index === Num.decrement(count),
+				},
+				[Icon(h, "ArrowDownIcon")],
+			).on("click", Message.MovedStep({ id: step.id, by: 1 })),
+			IconButton(h, { label: `Remove step ${Num.increment(index)}` }, [Icon(h, "XmarkIcon")]).on(
 				"click",
 				Message.RemovedStep({ id: step.id }),
 			),
@@ -326,7 +331,7 @@ const parseControls = (h: H, v: V) => {
 								VStack(h, { gap: "2.5" }).children(
 									stepHeader(h, step, index, steps.length),
 									VStack(h, { gap: "2", className: "pl-6" }).children(
-										stepFields(h, step, `Step ${index + 1}`),
+										stepFields(h, step, `Step ${Num.increment(index)}`),
 									),
 								),
 							),

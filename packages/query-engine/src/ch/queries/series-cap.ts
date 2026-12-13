@@ -12,6 +12,7 @@
 // group-by), the inner query is returned unchanged so existing SQL snapshots
 // stay byte-identical.
 
+import { floor } from "@maple/math"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { fromQuery, type CHQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
@@ -89,7 +90,7 @@ export function finalizeTimeseries<Output extends Record<string, unknown>>(
 	}))
 	const capped = fromQuery(ranked, "__series_ranked")
 		.select(() => passthrough)
-		.where(() => [CH.dynamicColumn<number>("__series_rank", uint64).lte(Math.floor(limit))])
+		.where(() => [CH.dynamicColumn<number>("__series_rank", uint64).lte(floor(limit))])
 		.orderBy(["bucket", "asc"], ["groupName", "asc"])
 		.format("JSON")
 

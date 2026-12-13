@@ -1,5 +1,5 @@
 ﻿import { parseClickHouseDateTime, type WarehouseTime } from "./time"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 
 // Local timestamps over a locale and zone read once in Flags, so the views never read the
 // browser's locale or zone themselves.
@@ -42,7 +42,7 @@ const clockOf = (format: TimeFormat, ms: number): Clock => {
 const dayLabel = (format: TimeFormat, ms: number, options: Intl.DateTimeFormatOptions) =>
 	new Intl.DateTimeFormat(format.locale, { ...options, timeZone: format.timeZone }).format(ms)
 
-const millisOf = (ms: number) => pad(((ms % 1000) + 1000) % 1000, 3)
+const millisOf = (ms: number) => pad(Num.remainder(Num.sum(Num.remainder(ms, 1000), 1000), 1000), 3)
 
 /** Full local date and time with millis, for detail panels. */
 export const formatDateTime = (format: TimeFormat, chDateTime: WarehouseTime): string => {

@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { computeBucketSeconds, parseWarehouseDateTime } from "@maple/query-engine"
 import {
@@ -36,7 +36,7 @@ export function selectQueryCachePath(
 	}
 	if (!enabled) return { kind: "blob", reason: "bucket_cache_disabled" } as const
 	const bucketSeconds = query.bucketSeconds ?? computeBucketSeconds(startMs, endMs)
-	if (endMs - startMs < bucketSeconds * 1000) {
+	if (Num.subtract(endMs, startMs) < Num.multiply(bucketSeconds, 1000)) {
 		return { kind: "blob", reason: "range_below_one_bucket" } as const
 	}
 

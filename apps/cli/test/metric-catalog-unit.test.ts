@@ -1,9 +1,10 @@
+import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { LOCAL_ORG_ID } from "../src/core/executor"
@@ -11,9 +12,10 @@ import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const HOUR_MS = 3_600_000
-const wire = (ms: number) => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
-const nowMs = Date.now()
-const hour = (ago: number) => wire(Math.floor(nowMs / HOUR_MS) * HOUR_MS - ago * HOUR_MS)
+const wire = (ms: number) =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
+const nowMs = DateTime.nowUnsafe().epochMilliseconds
+const hour = (ago: number) => wire(floor(nowMs / HOUR_MS) * HOUR_MS - ago * HOUR_MS)
 const window = { startTime: wire(nowMs - 6 * HOUR_MS), endTime: wire(nowMs) }
 
 const row = (metric: string, hoursAgo: number, unit: string) =>

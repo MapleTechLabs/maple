@@ -1,5 +1,5 @@
 import { inferBucketSeconds, parseBucketMs } from "@maple/ui/lib/format"
-import { Array as Arr, Option } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option } from "effect"
 
 /**
  * A row that can be tested for partiality. `partial` is the authoritative flag
@@ -31,13 +31,13 @@ export function findFirstPartialIndex(
 	const bucketSeconds = inferBucketSeconds(rows)
 	if (bucketSeconds == null) return -1
 
-	const nowMs = options?.now ?? Date.now()
-	const intervalMs = bucketSeconds * 1000
+	const nowMs = options?.now ?? DateTime.nowUnsafe().epochMilliseconds
+	const intervalMs = Num.multiply(bucketSeconds, 1000)
 
 	for (const [index, row] of rows.entries()) {
 		const bucketMs = parseBucketMs(row.bucket)
 		if (bucketMs == null) continue
-		if (bucketMs + intervalMs > nowMs) return index
+		if (Num.sum(bucketMs, intervalMs) > nowMs) return index
 	}
 	return -1
 }
@@ -92,11 +92,11 @@ export function trimEmptyTrailingBuckets<T extends PartialCandidateRow>(
 
 	let end = rows.length
 	for (
-		let last = rows[end - 1];
+		let last = rows[Num.decrement(end)];
 		end > firstPartialIndex && end > 1 && last !== undefined && isEmptyRow(last);
-		last = rows[end - 1]
+		last = rows[Num.decrement(end)]
 	) {
-		end -= 1
+		end = Num.decrement(end)
 	}
 	return end === rows.length ? rows : rows.slice(0, end)
 }
@@ -142,5 +142,5 @@ export function splitAtFirstPartial<T extends PartialCandidateRow>(
 	// Nothing complete to bridge from — the whole series is in flight.
 	if (first === 0) return { solid: [], dashed: trimmed, hasPartial: true }
 
-	return { solid: trimmed.slice(0, first), dashed: trimmed.slice(first - 1), hasPartial: true }
+	return { solid: trimmed.slice(0, first), dashed: trimmed.slice(Num.decrement(first)), hasPartial: true }
 }

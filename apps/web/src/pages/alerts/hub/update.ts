@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The alerts hub's update: the clock, filters, the Inbox keys and the row menus; outcomes in `./update-outcomes`. */
 import { defaultDestinationForm } from "@maple/web-data/alerts/form-utils"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { handoffMs } from "../model/shared/oncall-schedules"
 import { newSloHref } from "../model/shared/slo-commands"
 import { alertsHref, createHref, incidentHref } from "../../../kit/alert-links"
@@ -26,16 +26,17 @@ export type Step = Parameters<HubUpdate["TickedClock"]>[0]
 export const hubState = ($: Step): HubState => stateOf($.props, $.model, $.queries)
 
 /** Re-read at most every 5 minutes, and at once when a shift the list shows has handed off. */
-const SCHEDULES_MAX_AGE_MS = 5 * 60_000
+const SCHEDULES_MAX_AGE_MS = Num.multiply(5, 60_000)
 
 const isSchedulesStale = (s: HubState, nowMs: number): boolean => {
 	const readAt = s.schedulesReadAtMs
 	if (readAt === null || s.schedules._tag !== "Loaded") return false
 	// A re-read asked since the last answer (failing, or in flight) waits the max age, not every tick.
 	const askedAt = s.model.schedulesAskedAtMs
-	if (askedAt !== null && askedAt > readAt && nowMs - askedAt < SCHEDULES_MAX_AGE_MS) return false
+	if (askedAt !== null && askedAt > readAt && Num.subtract(nowMs, askedAt) < SCHEDULES_MAX_AGE_MS)
+		return false
 	return (
-		nowMs - readAt >= SCHEDULES_MAX_AGE_MS ||
+		Num.subtract(nowMs, readAt) >= SCHEDULES_MAX_AGE_MS ||
 		Arr.some(listOf(s.schedules), (schedule) => Option.exists(handoffMs(schedule), (at) => at <= nowMs))
 	)
 }
@@ -63,7 +64,7 @@ export const hubUpdate: HubUpdate = {
 			return $.model.isDestinationsSnapshotRequested ? next : next.run(ReconnectOrgCollections.make({}))
 		}
 		return $.model.isSnapshotRequested && isOverviewLive($.queries)
-			? $.evolve({ isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 })
+			? $.evolve({ isSnapshotRequested: false, syncAttempt: Num.increment($.model.syncAttempt) })
 			: $.model
 	},
 	// Live destinations sync gave up before answering: read the plain-HTTP `/v2` destinations and reconnect once.
@@ -77,7 +78,7 @@ export const hubUpdate: HubUpdate = {
 		return $.model.isDestinationsSnapshotRequested
 			? $.evolve({
 					isDestinationsSnapshotRequested: false,
-					destinationsSyncAttempt: $.model.destinationsSyncAttempt + 1,
+					destinationsSyncAttempt: Num.increment($.model.destinationsSyncAttempt),
 				})
 			: $.model
 	},
@@ -97,9 +98,9 @@ export const hubUpdate: HubUpdate = {
 				isDestinationsSnapshotRequested: resetDestinations
 					? false
 					: $.model.isDestinationsSnapshotRequested,
-				syncAttempt: resetOverview ? $.model.syncAttempt + 1 : $.model.syncAttempt,
+				syncAttempt: resetOverview ? Num.increment($.model.syncAttempt) : $.model.syncAttempt,
 				destinationsSyncAttempt: resetDestinations
-					? $.model.destinationsSyncAttempt + 1
+					? Num.increment($.model.destinationsSyncAttempt)
 					: $.model.destinationsSyncAttempt,
 			})
 			return stillShowingSnapshot
@@ -199,7 +200,7 @@ export const hubUpdate: HubUpdate = {
 	ClickedNewDestination: ($) =>
 		$.evolve({
 			destinationDialog: { form: defaultDestinationForm(), editingId: null },
-			openings: (n) => n + 1,
+			openings: (n) => Num.increment(n),
 		}),
 	ClosedDestinationDialog: ($) => $.evolve({ destinationDialog: null }),
 	FailedLoadProviderLogo: ($, { type }) =>
@@ -235,7 +236,7 @@ export const hubUpdate: HubUpdate = {
 	ClickedNewSilence: ($) =>
 		$.props.search.sheet === SILENCE_SHEET && !$.model.isSilenceDismissed
 			? $.model
-			: $.evolve({ isSilenceDismissed: false, openings: (n) => n + 1 }).run(
+			: $.evolve({ isSilenceDismissed: false, openings: (n) => Num.increment(n) }).run(
 					PushHubSheet.make({ href: hubHref($), id: SILENCE_SHEET }),
 				),
 	// The panel closed itself (Cancel, Escape, a save): its `?sheet=` goes now.
@@ -249,7 +250,7 @@ export const hubUpdate: HubUpdate = {
 	ClickedNewWindow: ($) =>
 		$.model.nowMs === null
 			? $.model
-			: $.evolve({ windowDialog: { window: null }, openings: (n) => n + 1 }),
+			: $.evolve({ windowDialog: { window: null }, openings: (n) => Num.increment(n) }),
 	ClosedWindowDialog: ($) => $.evolve({ windowDialog: null }),
 	ClickedClearWindowFilter: ($) => $.run(navigate({ ...$.props.search, window: undefined }, $.props.tab)),
 	...outcomeUpdate,

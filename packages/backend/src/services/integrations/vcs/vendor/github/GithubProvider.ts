@@ -27,6 +27,7 @@ import {
 	VcsWebhookSignatureError,
 } from "@maple/domain/http"
 import {
+	Number as Num,
 	DateTime,
 	Clock,
 	Context,
@@ -86,7 +87,7 @@ const RULE_SUITE_PAGES = 3
 const RULE_SUITE_PAGE_SIZE = 100
 const RULE_SUITE_DETAILS = 20
 
-const PUSH_JOB_MAX_BYTES = QUEUE_MESSAGE_LIMIT_BYTES - 16 * 1024 // 16 KB reserve ⇒ 112 KB target
+const PUSH_JOB_MAX_BYTES = Num.subtract(QUEUE_MESSAGE_LIMIT_BYTES, Num.multiply(16, 1024)) // 16 KB reserve ⇒ 112 KB target
 
 const PushAuthor = Schema.Struct({
 	name: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -489,14 +490,14 @@ const packCommits = (
 	let slice: CommitUpsertInput[] = []
 	let sliceBytes = envelopeBytes
 	for (const c of commits) {
-		const commitBytes = Buffer.byteLength(encodeJsonSync(c)) + 1 // +1: array comma
-		if (slice.length > 0 && sliceBytes + commitBytes > PUSH_JOB_MAX_BYTES) {
+		const commitBytes = Num.increment(Buffer.byteLength(encodeJsonSync(c))) // +1: array comma
+		if (slice.length > 0 && Num.sum(sliceBytes, commitBytes) > PUSH_JOB_MAX_BYTES) {
 			slices.push(slice)
 			slice = []
 			sliceBytes = envelopeBytes
 		}
 		slice.push(c)
-		sliceBytes += commitBytes
+		sliceBytes = Num.sum(sliceBytes, commitBytes)
 	}
 	slices.push(slice)
 	return slices
@@ -1064,7 +1065,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 						pullRequestNumbers: Arr.map(run.pull_requests ?? [], (pr) => pr.number),
 						url: run.html_url,
 						startedAtMs,
-						completedAtMs: Math.max(startedAtMs, completedAtMs),
+						completedAtMs: Num.ReducerMax.combine(startedAtMs, completedAtMs),
 					}
 					return [job, ...approval]
 				})
@@ -1098,7 +1099,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 										name: boundName(step.name),
 										conclusion: step.conclusion ?? null,
 										startedAtMs: stepStart,
-										completedAtMs: Math.max(stepStart, stepEnd),
+										completedAtMs: Num.ReducerMax.combine(stepStart, stepEnd),
 									},
 								]
 					})
@@ -1121,8 +1122,8 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 						labels: ciJob.labels ?? [],
 						url: ciJob.html_url ?? "",
 						queuedAtMs,
-						startedAtMs: Math.max(queuedAtMs, startedAtMs),
-						completedAtMs: Math.max(queuedAtMs, startedAtMs, completedAtMs),
+						startedAtMs: Num.ReducerMax.combine(queuedAtMs, startedAtMs),
+						completedAtMs: Num.ReducerMax.combineAll([queuedAtMs, startedAtMs, completedAtMs]),
 						steps,
 					}
 					return [job]
@@ -1284,7 +1285,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 					const oldestMs =
 						normalized.length > 0
 							? Arr.reduce(normalized, Number.POSITIVE_INFINITY, (min, c) =>
-									Math.min(min, c.committedAt),
+									Num.ReducerMin.combine(min, c.committedAt),
 								)
 							: (opts.untilMs ?? now)
 					return {
@@ -1376,7 +1377,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 			const fetchRefusedPushes: VcsProviderClient["fetchRefusedPushes"] = Effect.fn(
 				"GithubProvider.fetchRefusedPushes",
 			)(function* (installation, repo, opts) {
-				const age = opts.nowMs - opts.sinceMs
+				const age = Num.subtract(opts.nowMs, opts.sinceMs)
 				const timePeriod = age <= 3_600_000 ? "hour" : age <= 86_400_000 ? "day" : "week"
 				const readPage = (page: number) =>
 					client.listFailedRuleSuites(
@@ -1398,7 +1399,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 								page >= RULE_SUITE_PAGES ||
 								found.length < RULE_SUITE_PAGE_SIZE ||
 								Arr.some(found, (suite) => timestampMs(suite.pushed_at) <= opts.sinceMs)
-							return last ? Effect.succeed(all) : readFrom(page + 1, all)
+							return last ? Effect.succeed(all) : readFrom(Num.increment(page), all)
 						}),
 					)
 				const suites = yield* readFrom(1, [])
@@ -1408,7 +1409,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 				const events = yield* Effect.forEach(
 					Arr.reverse(fresh),
 					(suite, index) =>
-						(index >= fresh.length - RULE_SUITE_DETAILS
+						(index >= Num.subtract(fresh.length, RULE_SUITE_DETAILS)
 							? client
 									.getRuleSuite(
 										installation.externalInstallationId,
@@ -1454,7 +1455,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 					{ concurrency: 4 },
 				)
 				const newest = Arr.reduce(fresh, Number.NEGATIVE_INFINITY, (max, suite) =>
-					Math.max(max, timestampMs(suite.pushed_at)),
+					Num.ReducerMax.combine(max, timestampMs(suite.pushed_at)),
 				)
 				yield* Effect.annotateCurrentSpan({
 					"vcs.rule_suites.time_period": timePeriod,
@@ -1464,7 +1465,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 				return {
 					events: Arr.getSomes(events),
 					newestMs: Number.isFinite(newest) ? newest : undefined,
-					truncated: fresh.length === RULE_SUITE_PAGES * RULE_SUITE_PAGE_SIZE,
+					truncated: fresh.length === Num.multiply(RULE_SUITE_PAGES, RULE_SUITE_PAGE_SIZE),
 				}
 			}, Effect.mapError(toVcsError))
 
@@ -1572,9 +1573,12 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 
 			// GitHub's `size` is KiB of the packed repository.
 			const repositorySizeBytes: VcsProviderClient["repositorySizeBytes"] = (installation, repo) =>
-				client
-					.getRepositorySizeKib(installation.externalInstallationId, repo.owner, repo.name)
-					.pipe(Effect.mapBoth({ onSuccess: (kib) => kib * 1024, onFailure: toVcsCommitError }))
+				client.getRepositorySizeKib(installation.externalInstallationId, repo.owner, repo.name).pipe(
+					Effect.mapBoth({
+						onSuccess: (kib) => Num.multiply(kib, 1024),
+						onFailure: toVcsCommitError,
+					}),
+				)
 
 			const normalizeFileStatus = (status: string): PullRequestFile["status"] => {
 				switch (status) {

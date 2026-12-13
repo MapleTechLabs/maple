@@ -59,6 +59,8 @@ import {
 	type CloudflareHyperdriveConfigRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
+	DateTime,
 	Array as Arr,
 	Clock,
 	Context,
@@ -177,26 +179,31 @@ export const hasAnalyticsScopes = (scope: string): boolean => {
 	return Arr.every(CLOUDFLARE_ANALYTICS_SCOPES, (required) => granted.has(required))
 }
 
-const LEASE_MS = 4 * 60_000
+const LEASE_MS = Num.multiply(4, 60_000)
 /**
  * How long a connection sits out after any rate-limited poll. Held as the tick lease (see
  * `releaseLease`), which stays under the `2 * LEASE_MS` corrupt-lease escape hatch.
  */
-const RATE_LIMIT_BACKOFF_MS = 5 * 60_000
+const RATE_LIMIT_BACKOFF_MS = Num.multiply(5, 60_000)
 /**
  * Escalating backoff steps for ingest refusing the org's metrics (402 billing, 401/403 key
  * refused), persisted on the anchor row (`backoffUntil`) so they outlast the lease escape hatch.
  * Clears on the first accepted ingest. Rate limits never escalate: they take the lease hold.
  */
-const INGEST_REFUSED_BACKOFF_STEPS_MS = [7 * 60_000, 15 * 60_000, 30 * 60_000, 60 * 60_000] as const
+const INGEST_REFUSED_BACKOFF_STEPS_MS = [
+	Num.multiply(7, 60_000),
+	Num.multiply(15, 60_000),
+	Num.multiply(30, 60_000),
+	Num.multiply(60, 60_000),
+] as const
 /** Zone discovery (REST pagination) runs hourly; poll ticks in between reuse the state rows. */
-const DISCOVERY_TTL_MS = 60 * 60_000
+const DISCOVERY_TTL_MS = Num.multiply(60, 60_000)
 
 const MISSING_SCOPES_ERROR =
 	"Cloudflare connection lacks the analytics scopes — reconnect the integration to update permissions"
 
 /** A dataset with no good poll in this long reads stale, the same window as the inventory. */
-const DATASET_STALE_MS = 30 * 60_000
+const DATASET_STALE_MS = Num.multiply(30, 60_000)
 
 const GRANT_REVOKED_REASON = "The Cloudflare grant was revoked. Reconnect Cloudflare."
 
@@ -213,7 +220,7 @@ const toPersistenceError = makePersistenceErrorMapper(
 )
 
 /** Integrations-page usage window: last 24h in hourly buckets. */
-const USAGE_WINDOW_MS = 24 * 60 * 60_000
+const USAGE_WINDOW_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 const USAGE_BUCKET_SECONDS = 3600
 const WORKER_SERVICE_PREFIX = "cloudflare-worker/"
 const QUEUE_SERVICE_PREFIX = "cloudflare-queue/"
@@ -221,9 +228,9 @@ const ZONE_SERVICE_PREFIX = "cloudflare/"
 
 /** Epoch ms → warehouse DateTime64 literal (`YYYY-MM-DD HH:MM:SS.mmm`, UTC). */
 const toWarehouseDateTime64 = (ms: number) => {
-	const d = new Date(ms)
+	const d = DateTime.toDateUtc(DateTime.makeUnsafe(ms))
 	const pad = (n: number, w = 2) => Str.padStart(w, "0")(n.toString())
-	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}.${pad(d.getUTCMilliseconds(), 3)}`
+	return `${d.getUTCFullYear()}-${pad(Num.increment(d.getUTCMonth()))}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}.${pad(d.getUTCMilliseconds(), 3)}`
 }
 
 /** Classify GraphQL-level errors (HTTP 200 + errors[]) into the poller's reaction. */
@@ -377,12 +384,12 @@ const isBackedOff = (backoff: ConnectionBackoff, now: number) =>
 /** The next ingest_refused step: a repeat climbs the ladder (capped at its top), another reason starts over. */
 const escalateIngestRefusedBackoff = (previous: ConnectionBackoff, end: number): ConnectionBackoff => {
 	const steps = INGEST_REFUSED_BACKOFF_STEPS_MS
-	const streak = Math.min(
-		(previous.backoffReason === "ingest_refused" ? previous.backoffStreak : 0) + 1,
+	const streak = Num.ReducerMin.combine(
+		Num.increment(previous.backoffReason === "ingest_refused" ? previous.backoffStreak : 0),
 		steps.length,
 	)
-	const step = steps[streak - 1] ?? steps[0]
-	return { backoffUntil: end + step, backoffStreak: streak, backoffReason: "ingest_refused" }
+	const step = steps[Num.decrement(streak)] ?? steps[0]
+	return { backoffUntil: Num.sum(end, step), backoffStreak: streak, backoffReason: "ingest_refused" }
 }
 
 /** What one poll did to the connection's backoff. Null leaves the stored state untouched. */
@@ -407,7 +414,7 @@ const backoffAfterPoll = (
 
 /** Take one call from the grant's shared tick budget; false once `callLimit` is spent. */
 const takeCall = (budget: Ref.Ref<number>, callLimit: number) =>
-	Ref.modify(budget, (calls) => (calls >= callLimit ? [false, calls] : [true, calls + 1]))
+	Ref.modify(budget, (calls) => (calls >= callLimit ? [false, calls] : [true, Num.increment(calls)]))
 
 /**
  * Attribute a GraphQL error to the document part that owns it. Execution errors carry a `path`
@@ -540,7 +547,7 @@ const chunkSpanAttributes = (item: WorkItem, accountId: string, now: number) => 
 		"maple.cloudflare.zones": Arr.join(zoneNames, ","),
 		"maple.cloudflare.window.start": toGraphqlTime(item.window.start),
 		"maple.cloudflare.window.end": toGraphqlTime(item.window.end),
-		"maple.cloudflare.window.lag_ms": now - item.window.end,
+		"maple.cloudflare.window.lag_ms": Num.subtract(now, item.window.end),
 	}
 }
 
@@ -548,7 +555,7 @@ const chunkSpanAttributes = (item: WorkItem, accountId: string, now: number) => 
 const chunkOutcomeAttributes = (results: ReadonlyArray<PartResult>) => ({
 	"maple.cloudflare.outcome": Arr.join(Arr.dedupe(Arr.map(results, ({ outcome }) => outcome.kind)), ","),
 	"maple.cloudflare.rows_ingested": Arr.reduce(results, 0, (sum, { outcome }) =>
-		outcome.kind === "advanced" ? sum + outcome.ingested : sum,
+		outcome.kind === "advanced" ? Num.sum(sum, outcome.ingested) : sum,
 	),
 })
 
@@ -563,7 +570,11 @@ const datasetLags = (rows: ReadonlyArray<CloudflareAnalyticsStateRow>, now: numb
 	const worst = new Map<string, DatasetLag>()
 	for (const row of rows) {
 		if (!row.enabled || row.watermarkAt === null || !DATASET_BY_ID.has(row.dataset)) continue
-		const lag = { dataset: row.dataset, zoneName: row.zoneName, lagMs: now - row.watermarkAt }
+		const lag = {
+			dataset: row.dataset,
+			zoneName: row.zoneName,
+			lagMs: Num.subtract(now, row.watermarkAt),
+		}
 		const current = worst.get(row.dataset)
 		if (current === undefined || lag.lagMs > current.lagMs) worst.set(row.dataset, lag)
 	}
@@ -953,14 +964,14 @@ export class CloudflareAnalyticsService extends Context.Service<
 			dbExecute((db): Effect.Effect<ReadonlyArray<CloudflareAnalyticsStateRow>, MapleDbError> =>
 				db.run(
 					PG.update(CloudflareAnalyticsState)
-						.set({ leaseUntil: now + LEASE_MS, updatedAt: now })
+						.set({ leaseUntil: Num.sum(now, LEASE_MS), updatedAt: now })
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.accountId.eq(accountId),
 							$.dataset.eq(WORKERS_DATASET),
 							$.zoneId.eq(""),
 							// A live lease never exceeds now + LEASE_MS; one past 2x is corrupt and reclaimed.
-							leaseClaimable($.leaseUntil, now, 2 * LEASE_MS),
+							leaseClaimable($.leaseUntil, now, Num.multiply(2, LEASE_MS)),
 							PG.or($.backoffUntil.isNull(), $.backoffUntil.lte(now)),
 						])
 						.returning(),
@@ -1311,7 +1322,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 			rows: CloudflareMetricRows,
 			sourceId: string | undefined,
 		) {
-			const total = rows.sumRows.length + rows.gaugeRows.length
+			const total = Num.sum(rows.sumRows.length, rows.gaugeRows.length)
 			if (total === 0) return 0
 			const payload = metricRowsToOtlp(rows.sumRows, rows.gaugeRows, { sourceId })
 			return yield* ingest
@@ -1539,7 +1550,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 				Arr.reduce(
 					Arr.filter(mapped, (entry) => entry.part === part),
 					0,
-					(sum, { rows }) => sum + rows.sumRows.length + rows.gaugeRows.length,
+					(sum, { rows }) => Num.sum(Num.sum(sum, rows.sumRows.length), rows.gaugeRows.length),
 				)
 
 			const emitted = yield* emitMetrics(context.ingestKey, combined, context.sourceId)
@@ -1818,7 +1829,10 @@ export class CloudflareAnalyticsService extends Context.Service<
 				// between reuse the reconciled state rows.
 				let rows: CloudflareAnalyticsStateRow[]
 				let liveScripts = parseLiveScripts(anchor.liveScriptsJson)
-				if (anchor.discoveredAt == null || now - anchor.discoveredAt > DISCOVERY_TTL_MS) {
+				if (
+					anchor.discoveredAt == null ||
+					Num.subtract(now, anchor.discoveredAt) > DISCOVERY_TTL_MS
+				) {
 					const zonesResult = yield* Effect.result(listZones(accessToken, accountId, apiBaseUrl))
 					if (Result.isFailure(zonesResult)) {
 						const error = zonesResult.failure
@@ -1984,7 +1998,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 							Effect.tap((results) =>
 								Arr.some(results, ({ outcome }) => outcome.kind === "rate-limited")
 									? Effect.void
-									: Ref.update(answeredCallsRef, (count) => count + 1),
+									: Ref.update(answeredCallsRef, (count) => Num.increment(count)),
 							),
 							Effect.catchTags({
 								"@maple/http/errors/IntegrationsRevokedError": (error) =>
@@ -2062,9 +2076,8 @@ export class CloudflareAnalyticsService extends Context.Service<
 										Match.value(outcome).pipe(
 											Match.discriminatorsExhaustive("kind")({
 												advanced: ({ ingested }) =>
-													Ref.update(
-														rowsIngestedRef,
-														(count) => count + ingested,
+													Ref.update(rowsIngestedRef, (count) =>
+														Num.sum(count, ingested),
 													).pipe(
 														Effect.andThen(Ref.set(progressedRef, true)),
 														Effect.map(() => {
@@ -2249,13 +2262,14 @@ export class CloudflareAnalyticsService extends Context.Service<
 								account_id: accountId,
 								dataset: lag.dataset,
 							}),
-							Math.round(lag.lagMs / 1000),
+							Num.round(Num.divideUnsafe(lag.lagMs, 1000), 0),
 						),
 					{ discard: true },
 				)
 
 				const rowsIngested = yield* Ref.get(rowsIngestedRef)
-				const callsMade = (yield* Ref.get(budget)) - callsAtStart
+				const callsSoFar = yield* Ref.get(budget)
+				const callsMade = Num.subtract(callsSoFar, callsAtStart)
 				const datasetFailures = yield* Ref.get(datasetFailuresRef)
 				// Metrics ship through the ingest gateway (see emitMetrics), so Autumn metering
 				// happens there — no self-report here.
@@ -2302,7 +2316,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 							accountId,
 							end,
 							anchor.leaseUntil,
-							rateLimitHold ? end + RATE_LIMIT_BACKOFF_MS : undefined,
+							rateLimitHold ? Num.sum(end, RATE_LIMIT_BACKOFF_MS) : undefined,
 							backoff ?? undefined,
 						)
 					}).pipe(
@@ -2335,7 +2349,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 				"maple.cloudflare.poll_outcome": "backoff",
 				"maple.cloudflare.backoff_reason": backoff.backoffReason ?? "",
 				"maple.cloudflare.backoff_streak": backoff.backoffStreak,
-				"maple.cloudflare.backoff_remaining_ms": (backoff.backoffUntil ?? now) - now,
+				"maple.cloudflare.backoff_remaining_ms": Num.subtract(backoff.backoffUntil ?? now, now),
 				"maple.cloudflare.calls": 0,
 				"maple.cloudflare.rows_ingested": 0,
 			})
@@ -2363,7 +2377,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 
 		// A paused source reads nothing; its head windows follow the clock so a resume starts at now.
 		const skipPausedWindows = (orgId: OrgId, now: number) => {
-			const horizon = floorToBucket(now - SAFETY_LAG_MS)
+			const horizon = floorToBucket(Num.subtract(now, SAFETY_LAG_MS))
 			return dbExecute((db) =>
 				db.run(
 					PG.update(CloudflareAnalyticsState)
@@ -2576,8 +2590,8 @@ export class CloudflareAnalyticsService extends Context.Service<
 							"; ",
 						)
 					: null,
-				callsMade: Arr.reduce(summaries, 0, (sum, summary) => sum + summary.callsMade),
-				rowsIngested: Arr.reduce(summaries, 0, (sum, summary) => sum + summary.rowsIngested),
+				callsMade: Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.callsMade)),
+				rowsIngested: Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.rowsIngested)),
 				failures: Arr.flatMap(summaries, (summary) => summary.failures),
 			} satisfies PollOrgSummary
 		})
@@ -2618,8 +2632,10 @@ export class CloudflareAnalyticsService extends Context.Service<
 					failures: [],
 				}),
 			})
-			const rowsIngested = Arr.reduce(summaries, 0, (sum, summary) => sum + summary.rowsIngested)
-			const failures = Arr.reduce(summaries, 0, (sum, summary) => sum + summary.failures.length)
+			const rowsIngested = Arr.reduce(summaries, 0, (sum, summary) =>
+				Num.sum(sum, summary.rowsIngested),
+			)
+			const failures = Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.failures.length))
 			const skipped = Arr.filter(summaries, (summary) => summary.skipped != null).length
 			const perOrg = Arr.map(summaries, (summary) => ({
 				orgId: summary.orgId,
@@ -2723,7 +2739,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 		 */
 		const getUsage = Effect.fn("CloudflareAnalyticsService.getUsage")(function* (orgId: OrgId) {
 			const now = yield* Clock.currentTimeMillis
-			const windowStart = now - USAGE_WINDOW_MS
+			const windowStart = Num.subtract(now, USAGE_WINDOW_MS)
 
 			const connection = yield* oauth.getStatus(orgId)
 			if (!connection.connected) {
@@ -2762,7 +2778,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 			// readiness decision and run concurrently with the bucketed usage query.
 			const compiledStats = CH.compile(Integrations.cloudflareUsageStatsQuery(), {
 				orgId,
-				prevStartTime: toWarehouseDateTime64(windowStart - USAGE_WINDOW_MS),
+				prevStartTime: toWarehouseDateTime64(Num.subtract(windowStart, USAGE_WINDOW_MS)),
 				currentStartTime: toWarehouseDateTime64(windowStart),
 				endTime: toWarehouseDateTime64(now),
 			})
@@ -2791,8 +2807,8 @@ export class CloudflareAnalyticsService extends Context.Service<
 			)
 			// Single-row aggregate; absent when the org has no matching rows at all.
 			const stats = statsRows[0]
-			const previousTotalRequests = Math.round(stats?.previousRequests ?? 0)
-			const firewallBlockedEvents = Math.round(stats?.firewallBlockedEvents ?? 0)
+			const previousTotalRequests = Num.round(stats?.previousRequests ?? 0, 0)
+			const firewallBlockedEvents = Num.round(stats?.firewallBlockedEvents ?? 0, 0)
 
 			interface ServiceAgg {
 				buckets: Array<CloudflareUsageBucket>
@@ -2811,7 +2827,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 				// `requests`/`datapoints` are already decoded to numbers by the query's
 				// derived row schema (`CHNumber` coerces ClickHouse's string-quoted 64-bit
 				// ints). Round requests since counts are integers.
-				const requests = Math.round(row.requests)
+				const requests = Num.round(row.requests, 0)
 				const datapoints = row.datapoints
 				agg.buckets.push(
 					new CloudflareUsageBucket({
@@ -2820,11 +2836,12 @@ export class CloudflareAnalyticsService extends Context.Service<
 						datapoints,
 					}),
 				)
-				agg.totalRequests += requests
-				agg.totalDatapoints += datapoints
+				agg.totalRequests = Num.sum(agg.totalRequests, requests)
+				agg.totalDatapoints = Num.sum(agg.totalDatapoints, datapoints)
 				const lastMs = parseWarehouseDateTime(row.lastTimeUnix)
 				if (Number.isFinite(lastMs)) {
-					agg.lastDataAt = agg.lastDataAt == null ? lastMs : Math.max(agg.lastDataAt, lastMs)
+					agg.lastDataAt =
+						agg.lastDataAt == null ? lastMs : Num.ReducerMax.combine(agg.lastDataAt, lastMs)
 				}
 				byService.set(row.serviceName, agg)
 			}
@@ -2855,14 +2872,14 @@ export class CloudflareAnalyticsService extends Context.Service<
 			}).sort((a, b) =>
 				a.kind === b.kind
 					? Str.localeCompare(b.displayName)(a.displayName)
-					: KIND_ORDER[a.kind] - KIND_ORDER[b.kind],
+					: Num.subtract(KIND_ORDER[a.kind], KIND_ORDER[b.kind]),
 			)
 
 			return new CloudflareUsageResponse({
 				windowStart,
 				windowEnd: now,
 				bucketSeconds: USAGE_BUCKET_SECONDS,
-				totalRequests: Arr.reduce(services, 0, (sum, s) => sum + s.totalRequests),
+				totalRequests: Arr.reduce(services, 0, (sum, s) => Num.sum(sum, s.totalRequests)),
 				previousTotalRequests,
 				firewallBlockedEvents,
 				services,
@@ -3113,8 +3130,8 @@ export class CloudflareAnalyticsService extends Context.Service<
 			if (Rec.isEmptyRecord<string, unknown>(set)) return current
 			const now = yield* Clock.currentTimeMillis
 			// A feature turned back on starts from now: neither its head nor its backfill reads the off window.
-			const horizon = floorToBucket(now - SAFETY_LAG_MS)
-			const backfillDone = floorToBucket(now - SAFETY_LAG_MS - BACKFILL_MS)
+			const horizon = floorToBucket(Num.subtract(now, SAFETY_LAG_MS))
+			const backfillDone = floorToBucket(Num.subtract(Num.subtract(now, SAFETY_LAG_MS), BACKFILL_MS))
 			const { next, resumed } = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {

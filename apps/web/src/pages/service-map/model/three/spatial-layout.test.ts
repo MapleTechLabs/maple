@@ -1,3 +1,4 @@
+import { abs } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import { SERVICE_MAP_3D_TOPOLOGY as topology } from "../../../../lab/service-map-3d/fixture"
 import { connectedIds, formatRate, spatialLayout } from "./spatial-layout"
@@ -25,16 +26,14 @@ describe("spatial service map", () => {
 			for (const other of layout.districts) {
 				if (district === other) continue
 				expect(
-					Math.abs(district.position[0] - other.position[0]) >=
-						(district.width + other.width) / 2 ||
-						Math.abs(district.position[2] - other.position[2]) >=
-							(district.depth + other.depth) / 2,
+					abs(district.position[0] - other.position[0]) >= (district.width + other.width) / 2 ||
+						abs(district.position[2] - other.position[2]) >= (district.depth + other.depth) / 2,
 				).toBe(true)
 			}
 			for (const node of Arr.filter(topology.nodes, (node) => node.namespace === district.id)) {
 				const position = layout.positions.get(node.id)!
-				expect(Math.abs(position[0] - district.position[0]) + 1.25).toBeLessThan(district.width / 2)
-				expect(Math.abs(position[2] - district.position[2]) + 1.075).toBeLessThan(district.depth / 2)
+				expect(abs(position[0] - district.position[0]) + 1.25).toBeLessThan(district.width / 2)
+				expect(abs(position[2] - district.position[2]) + 1.075).toBeLessThan(district.depth / 2)
 			}
 		}
 	})

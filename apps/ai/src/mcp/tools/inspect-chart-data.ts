@@ -1,5 +1,6 @@
+import { abs } from "@maple/math"
 import { McpAuthInvalidError, McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { InspectChartDataOutput } from "@maple/domain/mcp-outputs"
 import { dataSourceEndpoint } from "@maple/widgets/dashboard"
 import { CurrentMcpTenant } from "../tenant"
@@ -24,8 +25,8 @@ const decodeRows = Schema.decodeUnknownOption(
 function formatNumber(value: number | null): string {
 	if (value === null) return "null"
 	if (!Number.isFinite(value)) return String(value)
-	if (Math.abs(value) >= 1000) return value.toFixed(0)
-	if (Math.abs(value) >= 1) return value.toFixed(2)
+	if (abs(value) >= 1000) return value.toFixed(0)
+	if (abs(value) >= 1) return value.toFixed(2)
 	return value.toFixed(4)
 }
 
@@ -58,7 +59,7 @@ function queryBlocks(query: QueryResult): ReadonlyArray<DocBlock> {
 						`${series.name}: min=${formatNumber(series.min)} max=${formatNumber(series.max)} avg=${formatNumber(series.avg)} (valid=${series.validCount}, null=${series.nullCount}, zero=${series.zeroCount})`,
 				),
 				...(query.stats.seriesStats.length > 10
-					? [`+${query.stats.seriesStats.length - 10} more series`]
+					? [`+${Num.subtract(query.stats.seriesStats.length, 10)} more series`]
 					: []),
 			]),
 		)

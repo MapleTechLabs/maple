@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { sqrt } from "@maple/math"
 import type { Html } from "effect/ui/html"
 import { type CacheInfo, cacheResultStyles } from "@maple/ui/lib/cache"
 import { formatDuration } from "@maple/ui/lib/format"
@@ -8,7 +9,7 @@ import { shortId } from "@maple/ui/lib/ids"
 import { TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { getSmoothStepPath, Position } from "@xyflow/system"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { pickAttr } from "../../service-map/trace-flow/cloud-platforms"
 import type { AggregatedDuration, FlowEdgeData, FlowNodeData } from "../../service-map/trace-flow/flow-graph"
 import {
@@ -147,7 +148,12 @@ export const FlowSpanNode = <M>(h: Html.H<M>, nodeId: string, data: FlowNodeData
 	const { main, tooltip } = formatCombinedDuration(isCombined, span.durationMs, aggregatedDuration)
 	const railDurationMs = isCombined ? aggregatedDuration.avg : span.durationMs
 	const costFraction =
-		totalDurationMs > 0 ? Math.min(1, Math.max(0.02, Math.sqrt(railDurationMs / totalDurationMs))) : 0
+		totalDurationMs > 0
+			? Num.ReducerMin.combine(
+					1,
+					Num.ReducerMax.combine(0.02, sqrt(Num.divideUnsafe(railDurationMs, totalDurationMs))),
+				)
+			: 0
 	const text = primaryText(span, desc)
 	return [
 		FlowHandle(h, nodeId, "target", "top", HANDLE_CLASSES),
@@ -222,7 +228,7 @@ export const FlowSpanNode = <M>(h: Html.H<M>, nodeId: string, data: FlowNodeData
 					.children(
 						h.div.attrs({
 							class: cn("h-full", isError ? "bg-severity-error" : category.accent.rail),
-							style: `width: ${costFraction * 100}%`,
+							style: `width: ${Num.multiply(costFraction, 100)}%`,
 						}),
 					),
 			),
@@ -232,10 +238,11 @@ export const FlowSpanNode = <M>(h: Html.H<M>, nodeId: string, data: FlowNodeData
 
 const LABEL_SHARE_THRESHOLD = 0.05
 
-const strokeWidthForShare = (share: number): number => Math.min(4, 1.5 + 2.5 * Math.sqrt(Math.max(0, share)))
+const strokeWidthForShare = (share: number): number =>
+	Num.ReducerMin.combine(4, Num.sum(1.5, Num.multiply(2.5, sqrt(Num.ReducerMax.combine(0, share)))))
 
 const formatShare = (share: number): string | undefined => {
-	const pct = Math.round(share * 100)
+	const pct = Num.round(Num.multiply(share, 100), 0)
 	return pct >= 1 ? `${pct}%` : undefined
 }
 
@@ -301,7 +308,7 @@ export const TraceFlowEdge = <M>(
 			d: path,
 			fill: "none",
 			stroke: data.isError ? "var(--severity-error)" : "var(--flow-edge, var(--border))",
-			"stroke-width": String(hovered ? baseWidth + 0.5 : baseWidth),
+			"stroke-width": String(hovered ? Num.sum(baseWidth, 0.5) : baseWidth),
 			"stroke-dasharray": data.isMissing ? "4 4" : undefined,
 			style: "transition: stroke-width 150ms",
 		}),
@@ -313,8 +320,8 @@ export const TraceFlowEdge = <M>(
 		label !== null &&
 			h.foreignObject
 				.attrs({
-					x: String(labelX - 90),
-					y: String(labelY + (target.y > source.y ? -16 : 4) - 12),
+					x: String(Num.subtract(labelX, 90)),
+					y: String(Num.subtract(Num.sum(labelY, target.y > source.y ? -16 : 4), 12)),
 					width: "180",
 					height: "24",
 					class: "pointer-events-none overflow-visible",

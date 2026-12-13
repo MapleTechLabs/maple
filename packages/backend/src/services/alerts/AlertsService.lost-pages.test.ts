@@ -9,7 +9,7 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Clock, Duration, Effect, Option, String as Str } from "effect"
+import { DateTime, Array as Arr, Clock, Duration, Effect, Option, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	cleanupTestDbs,
@@ -20,7 +20,8 @@ import {
 } from "@maple/backend/testing/test-pglite"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { DELETED_RULE_IN_FLIGHT_DELAY_MS } from "./delivery/deleted-rule-resolve"
-import { type AlertServices,
+import {
+	type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	alertServices,
@@ -708,9 +709,13 @@ describe("AlertsService pages that outlive their incident", () => {
 								orgId,
 								rule.id,
 								incident.status,
-								new Date(fixedTime - 120_000),
-								incident.status === "resolved" ? new Date(fixedTime - 30_000) : null,
-								incident.acknowledged ? new Date(fixedTime - 20_000) : null,
+								DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 120_000)),
+								incident.status === "resolved"
+									? DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 30_000))
+									: null,
+								incident.acknowledged
+									? DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 20_000))
+									: null,
 								incident.acknowledged ? "sam" : null,
 								incident.acknowledged ? "web" : null,
 							],
@@ -872,7 +877,7 @@ describe("AlertsService pages that land after their incident changed", () => {
 				await executeSql(
 					testDb,
 					"update alert_incidents set status = 'resolved', resolved_at = $2 where id = $1",
-					[incidentId, new Date(fixedTime)],
+					[incidentId, DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime))],
 				)
 			}
 			// Only one incident per group can be open: the newer one opens once this one resolved.
@@ -929,9 +934,11 @@ describe("AlertsService pages that land after their incident changed", () => {
 						incidentId,
 						orgId,
 						rule.id,
-						new Date(fixedTime - 120_000),
+						DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 120_000)),
 						setup.lastDeliveredEventType,
-						setup.lastNotifiedAt === null ? null : new Date(setup.lastNotifiedAt),
+						setup.lastNotifiedAt === null
+							? null
+							: DateTime.toDateUtc(DateTime.makeUnsafe(setup.lastNotifiedAt)),
 					],
 				),
 			)
@@ -965,7 +972,12 @@ describe("AlertsService pages that land after their incident changed", () => {
 					    last_delivered_event_type, last_notified_at, created_at, updated_at)
 					 VALUES ($1, $2, $3, 'k2', 'Checkout error rate', '__total__', 'error_rate', 'critical', 'resolved',
 					    'gt', 5, $4, $4, 'dedupe-late', 'trigger', $4, $4, $4)`,
-						[newerIncidentId, orgId, rule.id, new Date(fixedTime - 1_000)],
+						[
+							newerIncidentId,
+							orgId,
+							rule.id,
+							DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 1_000)),
+						],
 					),
 				)
 				yield* Effect.promise(() =>
@@ -990,7 +1002,10 @@ describe("AlertsService pages that land after their incident changed", () => {
 							`update alert_delivery_events
 							 set status = 'processing', claimed_by = 'another-worker', claimed_at = $1, claim_expires_at = $2
 							 where delivery_key = 'newer-page'`,
-							[new Date(fixedTime - 1_000), new Date(fixedTime + 3_600_000)],
+							[
+								DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 1_000)),
+								DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime + 3_600_000)),
+							],
 						),
 					)
 				}

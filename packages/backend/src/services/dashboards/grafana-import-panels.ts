@@ -1,7 +1,7 @@
 // One Grafana panel to one Maple widget. Pure.
 import { type RawSqlDisplayType, type WidgetVisualization, widgetTypeByGrafanaType } from "@maple/domain/http"
 import { makePromqlDataSource } from "@maple/widgets/dashboard"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import {
 	type DashboardWidget,
 	type UnknownRecord,
@@ -98,7 +98,7 @@ function targetSummary(target: UnknownRecord): string {
 export function intervalSeconds(value: unknown): number | undefined {
 	const match = /^>?\s*(\d+(?:\.\d+)?)(ms|s|m|h|d|w)?$/u.exec(Str.trim(asString(value) ?? ""))
 	if (match === null) return undefined
-	const seconds = Number(match[1]) * (UNIT_SECONDS.get(match[2] ?? "s") ?? 1)
+	const seconds = Num.multiply(Number(match[1]), UNIT_SECONDS.get(match[2] ?? "s") ?? 1)
 	return seconds > 0 ? seconds : undefined
 }
 

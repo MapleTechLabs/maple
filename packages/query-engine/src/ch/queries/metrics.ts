@@ -3,6 +3,7 @@
 // DSL-based query definitions for metrics timeseries, breakdown, and
 // a raw-SQL builder for counter rate/increase (which requires CTEs).
 
+import { floor as mathFloor } from "@maple/math"
 import type { DateTime } from "effect"
 import { finiteOrZero } from "./format"
 import {
@@ -34,7 +35,7 @@ import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition } from "../../traces-shared"
 import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { finalizeTimeseries } from "./series-cap"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * WHERE conditions for `resourceAttributeFilters` — predicates on the
@@ -1045,12 +1046,12 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 		}))
 		.groupBy("traceId", "spanId", "timestamp", "value")
 	const positiveInt = (value: number | undefined, fallback: number): number =>
-		value !== undefined && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : fallback
+		value !== undefined && Number.isFinite(value) ? Num.ReducerMax.combine(1, mathFloor(value)) : fallback
 	const sampleBucketSeconds =
 		opts.sampleBucketSeconds !== undefined &&
 		Number.isFinite(opts.sampleBucketSeconds) &&
 		opts.sampleBucketSeconds >= 1
-			? Math.floor(opts.sampleBucketSeconds)
+			? mathFloor(opts.sampleBucketSeconds)
 			: undefined
 	const partitionExpr =
 		sampleBucketSeconds === undefined
@@ -1062,7 +1063,7 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 	// keeps every partition winner (`exemplarRank = 1`) while preventing unbounded result sets even
 	// if a direct caller passes a large limit or a tiny bucketSeconds over a wide range.
 	const coverLimit = MAX_TIMESERIES_POINTS
-	const coverTarget = Math.min(limit, coverLimit)
+	const coverTarget = Num.ReducerMin.combine(limit, coverLimit)
 	const ranked = fromQuery(distinct, "distinct_exemplars")
 		.select(($) => ({
 			bucket: $.bucket,
@@ -1197,7 +1198,7 @@ function canUseSpanMetricsCallsHourly(opts: MetricsRateTimeseriesOpts): boolean 
 		SPAN_METRICS_CALLS_NAMES.has(opts.metricName) &&
 		opts.bucketSeconds !== undefined &&
 		opts.bucketSeconds >= 3600 &&
-		opts.bucketSeconds % 3600 === 0 &&
+		Num.remainder(opts.bucketSeconds, 3600) === 0 &&
 		(opts.spaceAggregation === undefined || opts.spaceAggregation === "sum") &&
 		(opts.groupByAttributeKey === undefined || opts.groupByAttributeKey === "span.kind") &&
 		(opts.groupByAttributeKeys === undefined ||

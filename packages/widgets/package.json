@@ -12,6 +12,7 @@
 		"typecheck": "tsrs --noEmit"
 	},
 	"dependencies": {
+		"@maple/math": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/query-model": "workspace:*",
 		"effect": "catalog:effect"

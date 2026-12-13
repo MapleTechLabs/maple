@@ -1,0 +1,15 @@
+{
+	"name": "@maple/math",
+	"private": true,
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsrs --noEmit"
+	},
+	"devDependencies": {
+		"typescript": "catalog:tooling"
+	}
+}

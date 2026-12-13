@@ -1,6 +1,7 @@
+import { floor } from "@maple/math"
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
-import { Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Context, Random, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	ErrorPersistenceError,
@@ -40,6 +41,8 @@ import {
 	loadIssueById,
 	loadEventsForIssue,
 } from "./errors-service-test-support"
+
+const liveRandom = Context.get(Context.empty(), Random.Random)
 
 afterEach(() => cleanupTestDbs(createdDbs))
 
@@ -377,7 +380,7 @@ describe("Error issue severity, policies, and read models", () => {
 					Arr.makeBy(1001, (i) => ({
 						fingerprintHash: String(i + 1),
 						// Distinct and falling, as the query's lastSeen DESC order returns them.
-						lastSeen: `2026-11-05 ${Str.padStart(2, "0")(String(23 - Math.floor(i / 60)))}:${Str.padStart(2, "0")(String(59 - (i % 60)))}:00`,
+						lastSeen: `2026-11-05 ${Str.padStart(2, "0")(String(23 - floor(i / 60)))}:${Str.padStart(2, "0")(String(59 - (i % 60)))}:00`,
 					})),
 				),
 			),
@@ -888,7 +891,7 @@ describe("ErrorsService.transitionIssue lease renewal", () => {
 
 describe("ErrorsService.runTick org config priming", () => {
 	// Fresh org ids per run: the runtime-config memo is module-scoped.
-	const runId = Str.slice(2, 10)(Math.random().toString(36))
+	const runId = Str.slice(2, 10)(liveRandom.nextDoubleUnsafe().toString(36))
 	it.effect("resolves every scanned org's warehouse config in one batched read", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(TICK_MS)

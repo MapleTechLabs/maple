@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * Cap on the per-issue build set, so a long-lived issue cannot grow unbounded.
@@ -23,5 +23,7 @@ export const mergeVersions = (
 	const fresh = Arr.filter(observed, (version) => version !== "")
 	if (fresh.length === 0) return existing
 	const next = [...Arr.filter(existing, (version) => !fresh.includes(version)), ...new Set(fresh)]
-	return next.length > MAX_TRACKED_VERSIONS ? next.slice(next.length - MAX_TRACKED_VERSIONS) : next
+	return next.length > MAX_TRACKED_VERSIONS
+		? next.slice(Num.subtract(next.length, MAX_TRACKED_VERSIONS))
+		: next
 }

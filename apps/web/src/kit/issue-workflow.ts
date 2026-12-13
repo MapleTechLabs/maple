@@ -1,3 +1,5 @@
+import * as Num from "effect/Number"
+import { PI, cos, sin } from "@maple/math"
 import type { WorkflowState } from "@maple/domain/http"
 import { TONE_COLOR } from "@maple/ui/lib/tone"
 
@@ -28,14 +30,14 @@ const WORKFLOW_COLOR = {
 } satisfies Record<WorkflowState, string>
 
 const polarToCartesian = (cx: number, cy: number, r: number, angleDeg: number) => {
-	const rad = ((angleDeg - 90) * Math.PI) / 180
-	return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) }
+	const rad = Num.divideUnsafe(Num.multiply(Num.subtract(angleDeg, 90), PI), 180)
+	return { x: Num.sum(cx, Num.multiply(r, cos(rad))), y: Num.sum(cy, Num.multiply(r, sin(rad))) }
 }
 
 const describeArc = (cx: number, cy: number, r: number, startAngle: number, endAngle: number): string => {
 	const start = polarToCartesian(cx, cy, r, endAngle)
 	const end = polarToCartesian(cx, cy, r, startAngle)
-	const largeArc = endAngle - startAngle <= 180 ? 0 : 1
+	const largeArc = Num.subtract(endAngle, startAngle) <= 180 ? 0 : 1
 	return `M ${cx} ${cy} L ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y} Z`
 }
 

@@ -2,6 +2,7 @@
 // engine (chDB): the query builder lowers the draft, the request is decoded as the API decodes it,
 // and the engine answers with the grouped counts.
 
+import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -14,7 +15,7 @@ import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type:
 import { Chdb } from "@maple/local-server/chdb"
 import { OrgId } from "@maple/domain"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_logs_group"
@@ -22,8 +23,9 @@ const tenant = { orgId: Schema.decodeSync(OrgId)(ORG) }
 
 // Now-relative so the table's TTL keeps the rows; one whole hour, two hours back.
 const HOUR_MS = 3_600_000
-const START_MS = Math.floor(Date.now() / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
-const chDateTime = (ms: number): string => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const START_MS = floor(DateTime.nowUnsafe().epochMilliseconds / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
+const chDateTime = (ms: number): string =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 interface LogSeed {
 	readonly org?: string

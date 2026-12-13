@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import { highestBreachedLevel } from "@maple/alerting-core"
 import {
 	alertIntervalsFitting,
@@ -32,7 +33,19 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations, type AlertDestinationRow, AlertIncidents } from "@maple/db/tables"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Cause, DateTime, Effect, Exit, Fiber, HashSet, Option, Order, Struct } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Cause,
+	DateTime,
+	Effect,
+	Exit,
+	Fiber,
+	HashSet,
+	Option,
+	Order,
+	Struct,
+} from "effect"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
@@ -307,7 +320,7 @@ export const makeAlertRuleOperations = (options: {
 		orgId: OrgId,
 		rule: NormalizedRule,
 	) {
-		const probeLimitMs = alertQueryLimits(PREVIEW_RAW_INTERVAL_MINUTES).timeSeconds * 1000
+		const probeLimitMs = Num.multiply(alertQueryLimits(PREVIEW_RAW_INTERVAL_MINUTES).timeSeconds, 1000)
 		const probeNow = yield* now
 		const endMs = snapAlertWindowEndMs(probeNow)
 		const source = yield* planEvaluateSource(rule.compiledPlan, {
@@ -317,14 +330,17 @@ export const makeAlertRuleOperations = (options: {
 		const startedAt = yield* now
 		const exit = yield* Effect.exit(
 			queryEngine.evaluate(systemTenant(orgId, ALERTING_SYSTEM_USER_ID), {
-				startTime: formatWarehouseDateTime(endMs - rule.windowMinutes * 60_000),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(endMs, Num.multiply(rule.windowMinutes, 60_000)),
+				),
 				endTime: formatWarehouseDateTime(endMs),
 				source,
 				reducer: rule.compiledPlan.reducer,
 				sampleCountStrategy: rule.compiledPlan.sampleCountStrategy,
 			}),
 		)
-		const elapsedMs = (yield* now) - startedAt
+		const currentTimeMs = yield* now
+		const elapsedMs = Num.subtract(currentTimeMs, startedAt)
 		const failure = Exit.isFailure(exit)
 			? Option.match(Cause.findErrorOption(exit.cause), {
 					onNone: () => "other" as const,
@@ -351,7 +367,7 @@ export const makeAlertRuleOperations = (options: {
 			failure,
 			probeLimitMs,
 			intervalMinutes,
-			limitMs: alertQueryLimits(intervalMinutes).timeSeconds * 1000,
+			limitMs: Num.multiply(alertQueryLimits(intervalMinutes).timeSeconds, 1000),
 			// Within the window, since validation refuses a longer interval.
 			fitsIntervalMinutes:
 				failure === null
@@ -413,7 +429,7 @@ export const makeAlertRuleOperations = (options: {
 			plan.kind === "raw_sql" ? probeQueryTiming(orgId, normalized) : Effect.undefined,
 		)
 
-		const windowMs = normalized.windowMinutes * 60_000
+		const windowMs = Num.multiply(normalized.windowMinutes, 60_000)
 		const requestedStartMs = parseWarehouseDateTime(request.startTime)
 		const requestedEndMs = parseWarehouseDateTime(request.endTime)
 		if (
@@ -427,12 +443,12 @@ export const makeAlertRuleOperations = (options: {
 		// Tumbling windows aligned to the epoch — the same alignment the CH
 		// timeseries bucketing (toStartOfInterval) uses, so the preview grid
 		// lines up with the rows evaluateSeries returns.
-		const endMs = Math.floor(requestedEndMs / windowMs) * windowMs
-		const alignedStartMs = Math.floor(requestedStartMs / windowMs) * windowMs
+		const endMs = Num.multiply(floor(Num.divideUnsafe(requestedEndMs, windowMs)), windowMs)
+		const alignedStartMs = Num.multiply(floor(Num.divideUnsafe(requestedStartMs, windowMs)), windowMs)
 		const maxBuckets = MAX_PREVIEW_BUCKETS
-		const minStartMs = endMs - maxBuckets * windowMs
-		const startMs = Math.max(alignedStartMs, minStartMs)
-		if (endMs - startMs < windowMs) {
+		const minStartMs = Num.subtract(endMs, Num.multiply(maxBuckets, windowMs))
+		const startMs = Num.ReducerMax.combine(alignedStartMs, minStartMs)
+		if (Num.subtract(endMs, startMs) < windowMs) {
 			return yield* makeValidationError("Preview range must span at least one evaluation window")
 		}
 		const truncatedToStart =
@@ -441,7 +457,7 @@ export const makeAlertRuleOperations = (options: {
 				: null
 
 		const bucketStarts: number[] = []
-		for (let t = startMs; t + windowMs <= endMs; t += windowMs) {
+		for (let t = startMs; Num.sum(t, windowMs) <= endMs; t = Num.sum(t, windowMs)) {
 			bucketStarts.push(t)
 		}
 
@@ -449,7 +465,7 @@ export const makeAlertRuleOperations = (options: {
 		// provisional bucket keyed at endMs so the chart reaches "now" instead of
 		// dropping up to a full window of the freshest data. Its rows land in the
 		// epoch-aligned bucket starting at endMs, so the series query just extends.
-		const hasPartialBucket = requestedEndMs - endMs >= 60_000
+		const hasPartialBucket = Num.subtract(requestedEndMs, endMs) >= 60_000
 		const queryEndMs = hasPartialBucket ? requestedEndMs : endMs
 		const pointBuckets = hasPartialBucket ? Arr.append(bucketStarts, endMs) : bucketStarts
 
@@ -547,7 +563,7 @@ export const makeAlertRuleOperations = (options: {
 			if (charted.failure !== null) {
 				const timing = yield* Fiber.join(queryTiming)
 				return new AlertRulePreviewResponse({
-					bucketSeconds: windowMs / 1000,
+					bucketSeconds: Num.divideUnsafe(windowMs, 1000),
 					windowMinutes: normalized.windowMinutes,
 					threshold: normalized.threshold,
 					thresholdUpper: normalized.thresholdUpper,
@@ -591,7 +607,7 @@ export const makeAlertRuleOperations = (options: {
 			sampleCount: 0,
 			hasData: false,
 		}
-		const iso = (ms: number) => decodeIsoDateTimeStringSync(new Date(ms).toISOString())
+		const iso = (ms: number) => decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 		// The scheduler never evaluates a group that is missing from a tick; with
 		// alert-on-no-data it breaches only when the whole result is empty, under the
@@ -688,7 +704,7 @@ export const makeAlertRuleOperations = (options: {
 
 		const timing = yield* Fiber.join(queryTiming)
 		return new AlertRulePreviewResponse({
-			bucketSeconds: windowMs / 1000,
+			bucketSeconds: Num.divideUnsafe(windowMs, 1000),
 			windowMinutes: normalized.windowMinutes,
 			threshold: normalized.threshold,
 			thresholdUpper: normalized.thresholdUpper,

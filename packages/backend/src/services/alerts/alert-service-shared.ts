@@ -1,3 +1,4 @@
+import { abs } from "@maple/math"
 import {
 	evaluateAlertObservation,
 	interleaveAlertRulesByTenant,
@@ -34,7 +35,18 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import type { AlertIncidentRow, AlertRuleStateRow } from "@maple/db/tables"
-import { Array as Arr, Cause, Chunk, Effect, HashMap, HashSet, Option, type Ref, Schema } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Cause,
+	Chunk,
+	Effect,
+	HashMap,
+	HashSet,
+	Option,
+	type Ref,
+	Schema,
+} from "effect"
 import type { AlertChecksRow } from "@maple/domain/tinybird"
 import type { GroupedAlertObservation } from "@maple/query-engine/runtime"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -92,7 +104,7 @@ export const endsQuiet = (evaluation: EvaluatedRule): boolean =>
  * The longest a resolve by hand keeps its group quiet. A group that never reads well again (it
  * left the rule's results, its check keeps failing) would otherwise be muted for good.
  */
-export const QUIET_AFTER_RESOLVE_CEILING_MS = 24 * 60 * 60_000
+export const QUIET_AFTER_RESOLVE_CEILING_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 
 /** The service and environment an anomaly is about; null when it names neither. */
 export const anomalyIncidentLabels = (anomaly: AnomalyAlertObservation): AlertIncidentLabels | null => {
@@ -326,7 +338,7 @@ export const parseDeliveryPayload = (
 	)
 
 /** How often an open certificate warning re-notifies: once a day. */
-const STANDING_WARNING_RENOTIFY_MINUTES = 24 * 60
+const STANDING_WARNING_RENOTIFY_MINUTES = Num.multiply(24, 60)
 
 /** A certificate to renew or a spent error budget stays open for days: one reminder a day. */
 export const isStandingWarning = (rule: Pick<NormalizedRule, "signalType">, groupKey: string): boolean =>
@@ -341,7 +353,10 @@ export const sloRuleIsStale = (
 	const expected = sloRuleThresholds(targetPercent)
 	return (
 		rule.windowMinutes !== expected.windowMinutes ||
-		Arr.some(rule.thresholds, (tier) => Math.abs(tier.value - expected.valueOf(tier.severity)) > 1e-9)
+		Arr.some(
+			rule.thresholds,
+			(tier) => abs(Num.subtract(tier.value, expected.valueOf(tier.severity))) > 1e-9,
+		)
 	)
 }
 
@@ -441,7 +456,7 @@ export const computeStaleGroupKeys = (
 const groupByEqual = (a: ReadonlyArray<string> | null, b: ReadonlyArray<string> | null): boolean => {
 	if (a == null || b == null) return a == null && b == null
 	if (a.length !== b.length) return false
-	for (let i = 0; i < a.length; i++) {
+	for (let i = 0; i < a.length; i = Num.increment(i)) {
 		if (a[i] !== b[i]) return false
 	}
 	return true
@@ -488,7 +503,7 @@ export const ruleStructureChanged = (oldRule: NormalizedRule, newRule: Normalize
 // Unchanged-state ticks skip the alert_rule_states upsert so the Electric
 // shape stays quiet; lastEvaluatedAt is refreshed at most this often. Under
 // 5 minutes, so claim jitter cannot skip a refresh on a 5-minute rule.
-export const STATE_HEARTBEAT_MS = 4.5 * 60_000
+export const STATE_HEARTBEAT_MS = Num.multiply(4.5, 60_000)
 
 /**
  * The two per-rule reads the scheduler used to issue inside its loop,

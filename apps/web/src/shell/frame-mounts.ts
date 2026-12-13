@@ -6,7 +6,7 @@ import { unclaimedEscapes } from "@maple/views/kit/overlay/anchored"
 import { lockBodyScroll, manageFocus, markOutside, trapFocus } from "@maple/views/kit/overlay/portal"
 import { liftToTopLayer } from "@maple/views/kit/overlay/top-layer"
 import { applyScrollOverflow } from "@maple/views/kit/scroll-area.helpers"
-import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, Stream } from "effect"
 
 // The frame's DOM work (Effect UI): the nav's overflow fade and active-row reveal, the mobile sheet's
 // top layer, focus and Escape, and the open menu's anchor position, as `shell/mounts` did for Foldkit.
@@ -17,17 +17,22 @@ import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
  */
 const revealActiveRow = (viewport: HTMLElement): void => {
 	const rows = viewport.querySelectorAll<HTMLElement>('[data-active="true"]')
-	const row = rows.item(rows.length - 1)
+	const row = rows.item(Num.decrement(rows.length))
 	if (row === null) return
 	const section = row.closest<HTMLElement>('[data-sidebar="menu-item"]') ?? row
 	// Past the scroll area's 1.5rem edge fades, so the last sub-item reads at full strength.
 	const margin = 28
-	const target = section.offsetHeight + 2 * margin <= viewport.clientHeight ? section : row
-	const top = target.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop
-	const bottom = top + target.offsetHeight
-	if (top < viewport.scrollTop + margin) viewport.scrollTop = Math.max(0, top - margin)
-	else if (bottom > viewport.scrollTop + viewport.clientHeight - margin)
-		viewport.scrollTop = bottom - viewport.clientHeight + margin
+	const target =
+		Num.sum(section.offsetHeight, Num.multiply(2, margin)) <= viewport.clientHeight ? section : row
+	const top = Num.sum(
+		Num.subtract(target.getBoundingClientRect().top, viewport.getBoundingClientRect().top),
+		viewport.scrollTop,
+	)
+	const bottom = Num.sum(top, target.offsetHeight)
+	if (top < Num.sum(viewport.scrollTop, margin))
+		viewport.scrollTop = Num.ReducerMax.combine(0, Num.subtract(top, margin))
+	else if (bottom > Num.subtract(Num.sum(viewport.scrollTop, viewport.clientHeight), margin))
+		viewport.scrollTop = Num.sum(Num.subtract(bottom, viewport.clientHeight), margin)
 }
 
 /** Which rows are active: a re-render that leaves them alone doesn't move the nav. */

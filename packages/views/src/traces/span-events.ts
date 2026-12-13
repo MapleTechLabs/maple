@@ -1,6 +1,7 @@
+import { abs } from "@maple/math"
 import type { SpanEvent } from "@maple/query-client"
 import { formatDurationAtStep } from "@maple/ui/lib/format"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 
 /** OTel semconv attribute keys on an `exception` span event. */
 const EXCEPTION_KEYS = ["exception.type", "exception.message", "exception.stacktrace"] as const
@@ -39,8 +40,9 @@ export function describeSpanEvent(event: SpanEvent): DescribedSpanEvent {
 /** `+12.400ms`: the event's offset into its span, to the microsecond. */
 export function formatEventOffset(offsetMs: number): string {
 	const sign = offsetMs < 0 ? "-" : "+"
-	const magnitude = Math.abs(offsetMs)
+	const magnitude = abs(offsetMs)
 	// Past a second the shared formatter rounds to the millisecond; keep the microseconds.
-	if (magnitude >= 1000) return `${sign}${Str.replace(/0{1,3}$/, "")((magnitude / 1000).toFixed(6))}s`
+	if (magnitude >= 1000)
+		return `${sign}${Str.replace(/0{1,3}$/, "")(Num.divideUnsafe(magnitude, 1000).toFixed(6))}s`
 	return `${sign}${formatDurationAtStep(magnitude, 0.001)}`
 }

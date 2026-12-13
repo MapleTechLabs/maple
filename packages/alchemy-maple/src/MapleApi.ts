@@ -21,7 +21,7 @@ import {
 	type MaplePublicErrorType,
 } from "./errors"
 import { MapleEnvironment } from "./MapleEnvironment"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 /**
  * Thin JSON client for the Maple public v2 API.
@@ -130,10 +130,10 @@ const retryDelay = Effect.fn("MapleApi.retryDelay")(function* (
 		const retryAt = Date.parse(error.error.retry_at)
 		if (Number.isFinite(retryAt)) {
 			const now = yield* Clock.currentTimeMillis
-			return Duration.millis(Math.max(0, retryAt - now))
+			return Duration.millis(Num.ReducerMax.combine(0, Num.subtract(retryAt, now)))
 		}
 	}
-	return Duration.millis(Math.min(500 * 2 ** attempt, 10_000))
+	return Duration.millis(Num.ReducerMin.combine(Num.multiply(500, 2 ** attempt), 10_000))
 })
 
 export const make = Effect.gen(function* () {
@@ -209,7 +209,7 @@ export const make = Effect.gen(function* () {
 					canAutomaticallyRetry && error.error.retryable && attempt < 6
 						? retryDelay(error, attempt).pipe(
 								Effect.flatMap((delay) => Effect.sleep(delay)),
-								Effect.andThen(execute(attempt + 1)),
+								Effect.andThen(execute(Num.increment(attempt))),
 							)
 						: Effect.fail(error),
 				),

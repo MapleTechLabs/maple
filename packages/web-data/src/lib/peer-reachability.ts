@@ -26,6 +26,7 @@
  * calls that die in the same instant.
  */
 
+import * as Num from "effect/Number"
 export const PEER_OUTAGE_GRACE_MS = 15_000
 
 /** When each origin's current run of transport failures began. */
@@ -50,7 +51,7 @@ export const noteUnreachable = (origin: string, now: number): number => {
 		unreachableSince.set(origin, now)
 		return 0
 	}
-	return now - since
+	return Num.subtract(now, since)
 }
 
 /** The origin answered, so whatever run of failures preceded it is over. */
@@ -65,5 +66,5 @@ export const noteReachable = (origin: string): void => {
  */
 export const isBlipping = (origin: string, now: number): boolean => {
 	const since = unreachableSince.get(origin)
-	return since !== undefined && now - since < PEER_OUTAGE_GRACE_MS
+	return since !== undefined && Num.subtract(now, since) < PEER_OUTAGE_GRACE_MS
 }

@@ -1,4 +1,4 @@
-import { Result } from "effect"
+import { DateTime, Result } from "effect"
 import type { MessageBatch } from "@cloudflare/workers-types"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { OrgId } from "@maple/domain/http"
@@ -49,7 +49,7 @@ const makeBatch = (body: unknown) => {
 	let retried = false
 	const message: Message = {
 		id: "message_1",
-		timestamp: new Date(1_000),
+		timestamp: DateTime.toDateUtc(DateTime.makeUnsafe(1_000)),
 		body,
 		attempts: 1,
 		ack: () => {

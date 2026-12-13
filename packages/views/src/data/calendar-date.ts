@@ -1,11 +1,22 @@
-import { Array as Arr, Clock, Effect, Function, Order as EffectOrder, Schema } from "effect"
+import { floor } from "@maple/math"
+import {
+	Number as Num,
+	DateTime,
+	Array as Arr,
+	Clock,
+	Effect,
+	Function,
+	Order as EffectOrder,
+	Schema,
+} from "effect"
 
 /**
  * A day on the calendar with no time or zone (`month` 1-12), and the arithmetic the date pickers
  * use. Same values and results as the Foldkit `calendar` module it replaced. Import as
  * `import * as CalendarDate from "@maple/views/data/calendar-date"`.
  */
-export const isLeapYear = (year: number): boolean => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+export const isLeapYear = (year: number): boolean =>
+	Num.remainder(year, 4) === 0 && (Num.remainder(year, 100) !== 0 || Num.remainder(year, 400) === 0)
 
 export const daysInMonth = (year: number, month: number): number => {
 	if (month === 2) return isLeapYear(year) ? 29 : 28
@@ -36,7 +47,7 @@ export const make = (year: number, month: number, day: number): CalendarDate =>
 const unchecked = (year: number, month: number, day: number): CalendarDate => ({ year, month, day })
 
 export const fromDateLocal = (date: Date): CalendarDate =>
-	unchecked(date.getFullYear(), date.getMonth() + 1, date.getDate())
+	unchecked(date.getFullYear(), Num.increment(date.getMonth()), date.getDate())
 
 export const fromDateInZone = (date: Date, timeZone: string): CalendarDate => {
 	const parts = new Intl.DateTimeFormat("en-US", {
@@ -53,9 +64,13 @@ export const fromDateInZone = (date: Date, timeZone: string): CalendarDate => {
 }
 
 export const today = {
-	local: Effect.map(Clock.currentTimeMillis, (millis) => fromDateLocal(new Date(millis))),
+	local: Effect.map(Clock.currentTimeMillis, (millis) =>
+		fromDateLocal(DateTime.toDateUtc(DateTime.makeUnsafe(millis))),
+	),
 	inZone: (timeZone: string) =>
-		Effect.map(Clock.currentTimeMillis, (millis) => fromDateInZone(new Date(millis), timeZone)),
+		Effect.map(Clock.currentTimeMillis, (millis) =>
+			fromDateInZone(DateTime.toDateUtc(DateTime.makeUnsafe(millis)), timeZone),
+		),
 }
 
 // Comparison
@@ -102,33 +117,60 @@ const DAYS_PER_YEAR = 365
 const EPOCH_DAY_OFFSET = 719468
 
 const toRataDie = ({ year, month, day }: CalendarDate): number => {
-	const adjustedYear = month <= 2 ? year - 1 : year
-	const era = Math.floor(adjustedYear / YEARS_PER_ERA)
-	const yearOfEra = adjustedYear - era * YEARS_PER_ERA
-	const dayOfYear = Math.floor((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1
-	const dayOfEra =
-		yearOfEra * DAYS_PER_YEAR + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear
-	return era * DAYS_PER_ERA + dayOfEra - EPOCH_DAY_OFFSET
+	const adjustedYear = month <= 2 ? Num.decrement(year) : year
+	const era = floor(Num.divideUnsafe(adjustedYear, YEARS_PER_ERA))
+	const yearOfEra = Num.subtract(adjustedYear, Num.multiply(era, YEARS_PER_ERA))
+	const dayOfYear = Num.decrement(
+		Num.sum(
+			floor(
+				Num.divideUnsafe(
+					Num.sum(Num.multiply(153, month > 2 ? Num.subtract(month, 3) : Num.sum(month, 9)), 2),
+					5,
+				),
+			),
+			day,
+		),
+	)
+	const dayOfEra = Num.sum(
+		Num.subtract(
+			Num.sum(Num.multiply(yearOfEra, DAYS_PER_YEAR), floor(Num.divideUnsafe(yearOfEra, 4))),
+			floor(Num.divideUnsafe(yearOfEra, 100)),
+		),
+		dayOfYear,
+	)
+	return Num.subtract(Num.sum(Num.multiply(era, DAYS_PER_ERA), dayOfEra), EPOCH_DAY_OFFSET)
 }
 
 const fromRataDie = (rataDie: number): CalendarDate => {
-	const shifted = rataDie + EPOCH_DAY_OFFSET
-	const era = Math.floor(shifted / DAYS_PER_ERA)
-	const dayOfEra = shifted - era * DAYS_PER_ERA
-	const yearOfEra = Math.floor(
-		(dayOfEra -
-			Math.floor(dayOfEra / 1460) +
-			Math.floor(dayOfEra / 36524) -
-			Math.floor(dayOfEra / 146096)) /
+	const shifted = Num.sum(rataDie, EPOCH_DAY_OFFSET)
+	const era = floor(Num.divideUnsafe(shifted, DAYS_PER_ERA))
+	const dayOfEra = Num.subtract(shifted, Num.multiply(era, DAYS_PER_ERA))
+	const yearOfEra = floor(
+		Num.divideUnsafe(
+			Num.subtract(
+				Num.sum(
+					Num.subtract(dayOfEra, floor(Num.divideUnsafe(dayOfEra, 1460))),
+					floor(Num.divideUnsafe(dayOfEra, 36524)),
+				),
+				floor(Num.divideUnsafe(dayOfEra, 146096)),
+			),
 			DAYS_PER_YEAR,
+		),
 	)
-	const year = yearOfEra + era * YEARS_PER_ERA
-	const dayOfYear =
-		dayOfEra - (DAYS_PER_YEAR * yearOfEra + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100))
-	const monthAdjusted = Math.floor((5 * dayOfYear + 2) / 153)
-	const month = monthAdjusted < 10 ? monthAdjusted + 3 : monthAdjusted - 9
-	const day = dayOfYear - Math.floor((153 * monthAdjusted + 2) / 5) + 1
-	return unchecked(month <= 2 ? year + 1 : year, month, day)
+	const year = Num.sum(yearOfEra, Num.multiply(era, YEARS_PER_ERA))
+	const dayOfYear = Num.subtract(
+		dayOfEra,
+		Num.subtract(
+			Num.sum(Num.multiply(DAYS_PER_YEAR, yearOfEra), floor(Num.divideUnsafe(yearOfEra, 4))),
+			floor(Num.divideUnsafe(yearOfEra, 100)),
+		),
+	)
+	const monthAdjusted = floor(Num.divideUnsafe(Num.sum(Num.multiply(5, dayOfYear), 2), 153))
+	const month = monthAdjusted < 10 ? Num.sum(monthAdjusted, 3) : Num.subtract(monthAdjusted, 9)
+	const day = Num.increment(
+		Num.subtract(dayOfYear, floor(Num.divideUnsafe(Num.sum(Num.multiply(153, monthAdjusted), 2), 5))),
+	)
+	return unchecked(month <= 2 ? Num.increment(year) : year, month, day)
 }
 
 type Shift = {
@@ -137,24 +179,26 @@ type Shift = {
 }
 
 export const addDays: Shift = Function.dual(2, (self: CalendarDate, n: number) =>
-	n === 0 ? self : fromRataDie(toRataDie(self) + n),
+	n === 0 ? self : fromRataDie(Num.sum(toRataDie(self), n)),
 )
 export const subtractDays: Shift = Function.dual(2, (self: CalendarDate, n: number) => addDays(self, -n))
 
 /** Clamps the day to the target month's length (Jan 31 + 1 month is Feb 28 or 29). */
 export const addMonths: Shift = Function.dual(2, (self: CalendarDate, n: number) => {
-	const totalMonths = self.year * 12 + (self.month - 1) + n
-	const year = Math.floor(totalMonths / 12)
-	const month = (((totalMonths % 12) + 12) % 12) + 1
-	return unchecked(year, month, Math.min(self.day, daysInMonth(year, month)))
+	const totalMonths = Num.sum(Num.sum(Num.multiply(self.year, 12), Num.decrement(self.month)), n)
+	const year = floor(Num.divideUnsafe(totalMonths, 12))
+	const month = Num.increment(Num.remainder(Num.sum(Num.remainder(totalMonths, 12), 12), 12))
+	return unchecked(year, month, Num.ReducerMin.combine(self.day, daysInMonth(year, month)))
 })
-export const addYears: Shift = Function.dual(2, (self: CalendarDate, n: number) => addMonths(self, n * 12))
+export const addYears: Shift = Function.dual(2, (self: CalendarDate, n: number) =>
+	addMonths(self, Num.multiply(n, 12)),
+)
 
 /** Days from `self` to `end` (negative when `end` is earlier). */
 export const daysUntil: {
 	(end: CalendarDate): (self: CalendarDate) => number
 	(self: CalendarDate, end: CalendarDate): number
-} = Function.dual(2, (self: CalendarDate, end: CalendarDate) => toRataDie(end) - toRataDie(self))
+} = Function.dual(2, (self: CalendarDate, end: CalendarDate) => Num.subtract(toRataDie(end), toRataDie(self)))
 
 // Weeks and months
 
@@ -175,11 +219,22 @@ const daysOfWeek: ReadonlyArray<DayOfWeek> = DayOfWeek.literals
 const sakamotoOffsets: ReadonlyArray<number> = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]
 
 const dayOfWeekIndex = (self: CalendarDate): number => {
-	const year = self.month < 3 ? self.year - 1 : self.year
-	const offset = sakamotoOffsets[self.month - 1] ?? 0
-	const sum =
-		year + Math.floor(year / 4) - Math.floor(year / 100) + Math.floor(year / 400) + offset + self.day
-	return ((sum % 7) + 7) % 7
+	const year = self.month < 3 ? Num.decrement(self.year) : self.year
+	const offset = sakamotoOffsets[Num.decrement(self.month)] ?? 0
+	const sum = Num.sum(
+		Num.sum(
+			Num.sum(
+				Num.subtract(
+					Num.sum(year, floor(Num.divideUnsafe(year, 4))),
+					floor(Num.divideUnsafe(year, 100)),
+				),
+				floor(Num.divideUnsafe(year, 400)),
+			),
+			offset,
+		),
+		self.day,
+	)
+	return Num.remainder(Num.sum(Num.remainder(sum, 7), 7), 7)
 }
 
 export const dayOfWeek = (self: CalendarDate): DayOfWeek => daysOfWeek[dayOfWeekIndex(self)] ?? "Saturday"
@@ -194,7 +249,10 @@ type WeekBound = {
 }
 
 export const startOfWeek: WeekBound = Function.dual(2, (self: CalendarDate, firstDayOfWeek: DayOfWeek) =>
-	subtractDays(self, (dayOfWeekIndex(self) - daysOfWeek.indexOf(firstDayOfWeek) + 7) % 7),
+	subtractDays(
+		self,
+		Num.remainder(Num.sum(Num.subtract(dayOfWeekIndex(self), daysOfWeek.indexOf(firstDayOfWeek)), 7), 7),
+	),
 )
 export const endOfWeek: WeekBound = Function.dual(2, (self: CalendarDate, firstDayOfWeek: DayOfWeek) =>
 	addDays(startOfWeek(self, firstDayOfWeek), 6),

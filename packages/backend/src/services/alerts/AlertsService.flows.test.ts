@@ -12,7 +12,7 @@ import {
 	type AlertRuleId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Option, Schema } from "effect"
+import { DateTime, Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
@@ -1714,8 +1714,8 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 					new AlertSilenceCreateRequest({
 						reason: "Maintenance started mid-retry",
 						matchers: { ruleIds: [rule.id] },
-						startsAt: decodeIso(new Date(nowMs - 60_000).toISOString()),
-						endsAt: decodeIso(new Date(nowMs + 60 * 60_000).toISOString()),
+						startsAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(nowMs - 60_000))),
+						endsAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(nowMs + 60 * 60_000))),
 					}),
 				)
 

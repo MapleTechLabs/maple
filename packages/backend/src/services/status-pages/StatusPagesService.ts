@@ -75,7 +75,17 @@ import {
 	STATUS_PAGE_PASSWORD_MAX_LENGTH,
 	STATUS_PAGE_PASSWORD_MIN_LENGTH,
 } from "@maple/domain/status-page-access"
-import { Clock, Context, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { postgresSqlState } from "@maple/backend/platform/postgres-errors"
@@ -382,7 +392,7 @@ const validateImage = (raw: string | null, what: string) => {
 			? Effect.succeed(value)
 			: Effect.fail(
 					invalid(
-						`${what} must be a PNG, JPEG, WebP, GIF, SVG or ICO image of at most ${STATUS_PAGE_MAX_IMAGE_BYTES / 1024} KB`,
+						`${what} must be a PNG, JPEG, WebP, GIF, SVG or ICO image of at most ${Num.divideUnsafe(STATUS_PAGE_MAX_IMAGE_BYTES, 1024)} KB`,
 					),
 				)
 	return validateHttpsUrl(raw, what)
@@ -1271,7 +1281,7 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 										groupName,
 										// After the highest, not at the count: deletes leave gaps, so the count can be taken.
 										position: Arr.reduce(existing, 0, (top, row) =>
-											Math.max(top, row.position + 1),
+											Num.ReducerMax.combine(top, Num.increment(row.position)),
 										),
 										monitorId,
 										manualStatus: input.manualStatus ?? null,

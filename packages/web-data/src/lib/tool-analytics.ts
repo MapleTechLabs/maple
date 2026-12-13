@@ -7,6 +7,7 @@
 // these shapes (see `api/warehouse/ai-session-tools.ts`); nothing downstream of
 // that ever sees a wire shape.
 
+import { abs, floor } from "@maple/math"
 import { AI_TOOLS_BREAKDOWN_MAX } from "@maple/domain/http"
 import {
 	EMPTY_VALUE,
@@ -17,7 +18,7 @@ import {
 	pluralize,
 } from "@maple/ui/lib/format"
 import { OTHER_COLOR } from "@maple/ui/lib/colors"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 
 /** Which measure the strip, the chart and the breakdown columns are reading. */
 export const TOOL_METRICS = ["calls", "sessions", "error_rate", "duration"] as const
@@ -157,7 +158,7 @@ export function metricValue(measures: ToolMeasures, metric: ToolMetric, percenti
 		case "sessions":
 			return measures.sessions
 		case "error_rate":
-			return measures.calls > 0 ? measures.errors / measures.calls : 0
+			return measures.calls > 0 ? Num.divideUnsafe(measures.errors, measures.calls) : 0
 		case "duration":
 			return measures[percentile]
 	}
@@ -181,10 +182,14 @@ export function fillSeriesBuckets(
 ): ReadonlyArray<ToolSeriesPoint> {
 	const first = points[0]
 	if (first === undefined) return points
-	const stepMs = bucketSeconds * 1000
+	const stepMs = Num.multiply(bucketSeconds, 1000)
 	const byBucket = new Map(Arr.map(points, (point) => [point.bucket, point]))
 	const filled: ToolSeriesPoint[] = []
-	for (let bucket = Math.floor(startMs / stepMs) * stepMs; bucket < endMs; bucket += stepMs) {
+	for (
+		let bucket = Num.multiply(floor(Num.divideUnsafe(startMs, stepMs)), stepMs);
+		bucket < endMs;
+		bucket = Num.sum(bucket, stepMs)
+	) {
 		filled.push(byBucket.get(bucket) ?? { ...EMPTY_MEASURES, bucket, seriesKey: first.seriesKey })
 		byBucket.delete(bucket)
 	}
@@ -196,13 +201,13 @@ const byBucketTime = Order.mapInput(Order.Number, (point: { readonly bucket: num
 
 /** `errors / calls`, or 0 for a row that never ran. */
 export function errorRate(measures: Pick<ToolMeasures, "calls" | "errors">): number {
-	return measures.calls > 0 ? measures.errors / measures.calls : 0
+	return measures.calls > 0 ? Num.divideUnsafe(measures.errors, measures.calls) : 0
 }
 
 /** Nanoseconds as a latency string — the warehouse stores ns, `formatLatency` takes ms. */
 export function formatDurationNs(ns: number): string {
 	if (!Number.isFinite(ns) || ns <= 0) return EMPTY_VALUE
-	return formatLatency(ns / 1_000_000)
+	return formatLatency(Num.divideUnsafe(ns, 1_000_000))
 }
 
 /** The metric's value as the tiles, axis and columns print it; chart tooltips keep counts exact. */
@@ -278,8 +283,11 @@ export function toolSeriesColors(keys: ReadonlyArray<string>): ReadonlyMap<strin
 			out.set(key, OTHER_COLOR)
 			continue
 		}
-		out.set(key, TOOL_SERIES_COLOR_TOKENS[index % TOOL_SERIES_COLOR_TOKENS.length] ?? OTHER_COLOR)
-		index++
+		out.set(
+			key,
+			TOOL_SERIES_COLOR_TOKENS[Num.remainder(index, TOOL_SERIES_COLOR_TOKENS.length)] ?? OTHER_COLOR,
+		)
+		index = Num.increment(index)
 	}
 	return out
 }
@@ -296,10 +304,12 @@ export function toolSeriesColors(keys: ReadonlyArray<string>): ReadonlyMap<strin
 export function rankSeriesKeys(points: ReadonlyArray<ToolSeriesPoint>): ReadonlyArray<string> {
 	const calls = new Map<string, number>()
 	for (const point of points) {
-		calls.set(point.seriesKey, (calls.get(point.seriesKey) ?? 0) + point.calls)
+		calls.set(point.seriesKey, Num.sum(calls.get(point.seriesKey) ?? 0, point.calls))
 	}
 	return Arr.map(
-		[...calls.entries()].sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : Str.localeCompare(b[0])(a[0]))),
+		[...calls.entries()].sort((a, b) =>
+			b[1] !== a[1] ? Num.subtract(b[1], a[1]) : Str.localeCompare(b[0])(a[0]),
+		),
 		([key]) => key,
 	)
 }
@@ -385,19 +395,19 @@ export function toolDelta(
 	if (!Number.isFinite(before) || !Number.isFinite(after)) return null
 
 	const direction = (change: number, epsilon: number): ToolDelta["direction"] =>
-		Math.abs(change) < epsilon ? "flat" : change > 0 ? "up" : "down"
+		abs(change) < epsilon ? "flat" : change > 0 ? "up" : "down"
 	const rose = after > before
 	const good = metricRiseIsBad(metric) ? !rose : rose
 
 	if (metric === "error_rate") {
-		const points = (after - before) * 100
-		return { text: `${Math.abs(points).toFixed(1)}pp`, direction: direction(points, 0.05), good }
+		const points = Num.multiply(Num.subtract(after, before), 100)
+		return { text: `${abs(points).toFixed(1)}pp`, direction: direction(points, 0.05), good }
 	}
 	if (metric === "duration") {
-		const change = after - before
+		const change = Num.subtract(after, before)
 		return {
 			// `formatDurationNs` prints zero as "—", which reads as "no reading".
-			text: change === 0 ? "0ms" : formatDurationNs(Math.abs(change)),
+			text: change === 0 ? "0ms" : formatDurationNs(abs(change)),
 			// A tenth of a millisecond is not a latency change anyone is reading.
 			direction: direction(change, 100_000),
 			good,
@@ -406,8 +416,8 @@ export function toolDelta(
 	// Counts: a percentage, and no percentage at all against a window of zero —
 	// "up ∞%" is not a reading.
 	if (before === 0) return null
-	const change = (after - before) / before
-	return { text: formatPercent(Math.abs(change)), direction: direction(change, 0.001), good }
+	const change = Num.divideUnsafe(Num.subtract(after, before), before)
+	return { text: formatPercent(abs(change)), direction: direction(change, 0.001), good }
 }
 
 /**
@@ -425,13 +435,13 @@ export function toolsTableFooter(
 	readonly subject: string
 	readonly detail: string
 } {
-	const calls = Arr.reduce(rows, 0, (sum, row) => sum + row.calls)
-	const errors = Arr.reduce(rows, 0, (sum, row) => sum + row.errors)
+	const calls = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.calls))
+	const errors = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.errors))
 	return {
 		subject:
 			rows.length >= limit
 				? `Showing the ${formatNumber(limit)} busiest tools`
 				: `Showing all ${formatNumber(rows.length)} ${pluralize(rows.length, "tool")}`,
-		detail: `· ${formatNumber(calls)} calls · ${formatErrorRate(calls > 0 ? errors / calls : 0)} errors`,
+		detail: `· ${formatNumber(calls)} calls · ${formatErrorRate(calls > 0 ? Num.divideUnsafe(errors, calls) : 0)} errors`,
 	}
 }

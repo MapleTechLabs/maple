@@ -1,9 +1,10 @@
-import { Array as Arr } from "effect"
+import { PI, cos, hypot, sin } from "@maple/math"
+import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { type Cell, cellToPoint, disc, HEX_SIZE, type Point } from "./hex"
 import { bordersOf, laneBetween } from "./lanes"
 
-const span = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1])
+const span = (a: Point, b: Point): number => hypot(a[0] - b[0], a[1] - b[1])
 
 describe("railway lanes", () => {
 	const origin: Cell = { q: 0, r: 0 }
@@ -26,8 +27,8 @@ describe("railway lanes", () => {
 
 	it("never cuts through a tile: the track stays a full corner radius from every tile centre", () => {
 		const lane = laneBetween(borders, { q: -3, r: 1 }, { q: 3, r: -2 }).slice(1, -1)
-		const nearest = Math.min(
-			...Arr.flatMap(land, (cell) => Arr.map(lane, (point) => span(point, cellToPoint(cell)))),
+		const nearest = Num.ReducerMin.combineAll(
+			Arr.flatMap(land, (cell) => Arr.map(lane, (point) => span(point, cellToPoint(cell)))),
 		)
 		expect(nearest).toBeCloseTo(HEX_SIZE)
 	})
@@ -40,14 +41,14 @@ describe("railway lanes", () => {
 			Arr.flatMap(ring, (cell) =>
 				Arr.map(Arr.range(0, 5), (index) => {
 					const [x, z] = cellToPoint(cell)
-					const angle = (Math.PI / 180) * (60 * index - 30)
-					return `${Math.round((x + HEX_SIZE * Math.cos(angle)) * 100)},${Math.round((z + HEX_SIZE * Math.sin(angle)) * 100)}`
+					const angle = (PI / 180) * (60 * index - 30)
+					return `${Num.round((x + HEX_SIZE * cos(angle)) * 100, 0)},${Num.round((z + HEX_SIZE * sin(angle)) * 100, 0)}`
 				}),
 			),
 		)
 		expect(lane.length).toBeGreaterThan(2)
 		expect(
-			Arr.every(lane, ([x, z]) => corners.has(`${Math.round(x * 100)},${Math.round(z * 100)}`)),
+			Arr.every(lane, ([x, z]) => corners.has(`${Num.round(x * 100, 0)},${Num.round(z * 100, 0)}`)),
 		).toBe(true)
 	})
 
@@ -61,7 +62,9 @@ describe("railway lanes", () => {
 		const track = lane.slice(1, -1)
 		expect(track.length).toBeGreaterThan(2)
 		// It goes round the tile in its way: never nearer its middle than a corner is.
-		const nearest = Math.min(...Arr.map(track, (point) => span(point, cellToPoint(between))))
+		const nearest = Num.ReducerMin.combineAll(
+			Arr.map(track, (point) => span(point, cellToPoint(between))),
+		)
 		expect(nearest).toBeGreaterThanOrEqual(HEX_SIZE - 1e-6)
 	})
 })

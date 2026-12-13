@@ -1,3 +1,4 @@
+import { ceil } from "@maple/math"
 import {
 	AI_EVALUATION_SERIES_MAX_BUCKETS,
 	type AiEvaluationScore,
@@ -11,7 +12,17 @@ import {
 	LlmEvalsDisabledError,
 	type TenantContext,
 } from "@maple/domain/http"
-import { Array as Arr, Context, Effect, Layer, Option, Order, Record as Rec, Result } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Record as Rec,
+	Result,
+} from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -24,7 +35,7 @@ const EVALUATOR_SCORES_LIMIT = 100
 /** Scores one session read returns, per half (by trace, by session id). */
 const SESSION_SCORES_LIMIT = 500
 /** How far before the window a graded trace may start: an offline score lands after its trace. */
-const SESSION_LOOKBACK_MS = 6 * 3_600_000
+const SESSION_LOOKBACK_MS = Num.multiply(6, 3_600_000)
 
 type ScoreRow = Readonly<{
 	timestamp: string
@@ -63,9 +74,14 @@ const newestFirst = Order.mapInput(Order.flip(Order.String), (row: ScoreRow) => 
 
 /** A series bucket no finer than the window allows, so the newest buckets are never cut off. */
 const boundedBucketSeconds = (payload: GetAiEvaluatorRequest): number => {
-	const spanSeconds =
-		(parseWarehouseDateTime(payload.endTime) - parseWarehouseDateTime(payload.startTime)) / 1000
-	return Math.max(payload.bucketSeconds, Math.ceil(spanSeconds / AI_EVALUATION_SERIES_MAX_BUCKETS))
+	const spanSeconds = Num.divideUnsafe(
+		Num.subtract(parseWarehouseDateTime(payload.endTime), parseWarehouseDateTime(payload.startTime)),
+		1000,
+	)
+	return Num.ReducerMax.combine(
+		payload.bucketSeconds,
+		ceil(Num.divideUnsafe(spanSeconds, AI_EVALUATION_SERIES_MAX_BUCKETS)),
+	)
 }
 
 const toScore = (row: ScoreRow, sessionId: string | undefined): AiEvaluationScore => ({
@@ -183,7 +199,9 @@ const make = Effect.gen(function* () {
 		payload: { readonly startTime: string; readonly endTime: string },
 	) => ({
 		orgId: tenant.orgId,
-		startTime: formatWarehouseDateTime(parseWarehouseDateTime(payload.startTime) - SESSION_LOOKBACK_MS),
+		startTime: formatWarehouseDateTime(
+			Num.subtract(parseWarehouseDateTime(payload.startTime), SESSION_LOOKBACK_MS),
+		),
 		endTime: payload.endTime,
 	})
 

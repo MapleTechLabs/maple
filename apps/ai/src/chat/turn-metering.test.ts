@@ -18,7 +18,7 @@ import {
 	connectorSessionId,
 } from "@maple/domain/chat-session"
 import { ExternalUserId, OrgId } from "@maple/primitives"
-import { ConfigProvider, Effect, Logger, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, ConfigProvider, Effect, Logger, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { afterEach, assert, beforeEach, describe, it } from "vitest"
 import type { AiModelSpend } from "@maple/backend/services/billing/autumn-tracker"
@@ -292,10 +292,10 @@ describe("meterTurn", () => {
 		// `endTurn` waits on this finalizer, and a wedged slot is only reclaimed after `TURN_STALE_MS`.
 		globalThis.fetch = () => new Promise<Response>(() => {})
 
-		const started = Date.now()
+		const started = DateTime.nowUnsafe().epochMilliseconds
 		await meter(`${ORG}:inv-${INVESTIGATION}`, "msg-1", 1000, 100)
 
-		assert.isBelow(Date.now() - started, 30_000, "metering did not give up")
+		assert.isBelow(DateTime.nowUnsafe().epochMilliseconds - started, 30_000, "metering did not give up")
 		assert.deepEqual(tracked, [])
 	})
 

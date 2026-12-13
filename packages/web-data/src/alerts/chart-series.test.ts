@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	AlertRulePreviewPoint,
@@ -21,7 +21,7 @@ import {
 
 const T0 = Date.parse("2026-08-01T00:00:00.000Z")
 const MINUTE = 60_000
-const iso = (ms: number) => IsoDateTimeString.make(new Date(ms).toISOString())
+const iso = (ms: number) => IsoDateTimeString.make(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 const domain = { min: T0, max: T0 + 60 * MINUTE }
 
 interface PointInput {
@@ -73,7 +73,7 @@ describe("resolveChartDomain", () => {
 	// plot on the range the user picked then crams the whole series against the
 	// right edge of an empty grid, which reads as missing data, not as a clamp.
 	it("frames on what was previewed when the preview owns the axis", () => {
-		const truncated = new Date(T0 + 40 * MINUTE).toISOString()
+		const truncated = DateTime.formatIso(DateTime.makeUnsafe(T0 + 40 * MINUTE))
 		expect(resolveChartDomain(domain, truncated, { hasOverlays: false })).toEqual({
 			domain: { min: T0 + 40 * MINUTE, max: domain.max },
 			clampedToPreview: true,
@@ -82,7 +82,7 @@ describe("resolveChartDomain", () => {
 
 	// The rail and the incident lane are capped by nothing and share this domain.
 	it("keeps the requested range when overlays share the axis", () => {
-		const truncated = new Date(T0 + 40 * MINUTE).toISOString()
+		const truncated = DateTime.formatIso(DateTime.makeUnsafe(T0 + 40 * MINUTE))
 		expect(resolveChartDomain(domain, truncated, { hasOverlays: true })).toEqual({
 			domain,
 			clampedToPreview: false,
@@ -96,7 +96,7 @@ describe("resolveChartDomain", () => {
 
 	// A clamp past the end of the window would leave an inverted axis.
 	it("refuses a clamp that would not leave a range", () => {
-		const past = new Date(domain.max + MINUTE).toISOString()
+		const past = DateTime.formatIso(DateTime.makeUnsafe(domain.max + MINUTE))
 		expect(resolveChartDomain(domain, past, { hasOverlays: false })).toEqual({
 			domain,
 			clampedToPreview: false,

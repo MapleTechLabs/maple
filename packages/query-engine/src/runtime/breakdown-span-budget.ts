@@ -1,6 +1,7 @@
 // Span budget for raw `traces` breakdowns: decide from `service_usage` counts
 // whether a breakdown can finish inside its time limit, before running it.
 
+import { floor } from "@maple/math"
 import type { AttributeFilter } from "@maple/domain/query-engine"
 import {
 	MAX_RAW_BREAKDOWN_SPANS,
@@ -8,7 +9,7 @@ import {
 	formatRangeSeconds,
 } from "@maple/query-client"
 import { inclusionValues, soleValue } from "../ch/queries/query-helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 export interface SpanBudgetFilter {
 	readonly serviceName?: string | undefined
@@ -49,7 +50,11 @@ export function spanBudgetApplies(filter: SpanBudgetFilter, rangeSeconds: number
 }
 
 const compactCount = (n: number): string =>
-	n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${Math.round(n / 1e6)}M` : `${Math.round(n)}`
+	n >= 1e9
+		? `${Num.divideUnsafe(n, 1e9).toFixed(1)}B`
+		: n >= 1e6
+			? `${Num.round(Num.divideUnsafe(n, 1e6), 0)}M`
+			: `${Num.round(n, 0)}`
 
 /** Mirrors the breakdown's service WHERE: `inclusionValues` + `matchOrIn`, then exclusions. */
 const serviceMatcher = (filter: SpanBudgetFilter): ((name: string) => boolean) => {
@@ -76,18 +81,24 @@ export interface SpanBudgetWindow {
 	readonly endMs: number
 }
 
-const HOUR_MS = SECONDS_PER_HOUR * 1000
+const HOUR_MS = Num.multiply(SECONDS_PER_HOUR, 1000)
 
 /**
  * Hourly counts minus the parts of the two boundary hours outside the window. An
  * in-progress last hour holds less than a full hour, so this errs toward running.
  */
 const spansInWindow = (row: SpanVolumeRow, window: SpanBudgetWindow): number => {
-	const startHourMs = Math.floor(window.startMs / HOUR_MS) * HOUR_MS
-	const endHourMs = Math.floor(window.endMs / HOUR_MS) * HOUR_MS
-	const before = (window.startMs - startHourMs) / HOUR_MS
-	const after = (endHourMs + HOUR_MS - window.endMs) / HOUR_MS
-	return Math.max(0, row.spanCount - row.firstHourSpanCount * before - row.lastHourSpanCount * after)
+	const startHourMs = Num.multiply(floor(Num.divideUnsafe(window.startMs, HOUR_MS)), HOUR_MS)
+	const endHourMs = Num.multiply(floor(Num.divideUnsafe(window.endMs, HOUR_MS)), HOUR_MS)
+	const before = Num.divideUnsafe(Num.subtract(window.startMs, startHourMs), HOUR_MS)
+	const after = Num.divideUnsafe(Num.subtract(Num.sum(endHourMs, HOUR_MS), window.endMs), HOUR_MS)
+	return Num.ReducerMax.combine(
+		0,
+		Num.subtract(
+			Num.subtract(row.spanCount, Num.multiply(row.firstHourSpanCount, before)),
+			Num.multiply(row.lastHourSpanCount, after),
+		),
+	)
 }
 
 export function rawBreakdownSpanVerdict(
@@ -97,19 +108,25 @@ export function rawBreakdownSpanVerdict(
 	budget: number = MAX_RAW_BREAKDOWN_SPANS,
 ): SpanBudgetVerdict {
 	const matches = serviceMatcher(filter)
-	const estimatedSpans = Math.round(
+	const estimatedSpans = Num.round(
 		Arr.reduce(rows, 0, (total, row) =>
-			matches(row.serviceName) ? total + spansInWindow(row, window) : total,
+			matches(row.serviceName) ? Num.sum(total, spansInWindow(row, window)) : total,
 		),
+		0,
 	)
-	const rangeSeconds = (window.endMs - window.startMs) / 1000
+	const rangeSeconds = Num.divideUnsafe(Num.subtract(window.endMs, window.startMs), 1000)
 	if (estimatedSpans <= budget) return { estimatedSpans }
 
 	// Multiply first: `budget / (spans / hours)` lands on 59.999… for an exact 60.
-	const fittingHours = Math.floor((budget * rangeSeconds) / SECONDS_PER_HOUR / estimatedSpans)
+	const fittingHours = floor(
+		Num.divideUnsafe(
+			Num.divideUnsafe(Num.multiply(budget, rangeSeconds), SECONDS_PER_HOUR),
+			estimatedSpans,
+		),
+	)
 	const narrower =
 		fittingHours >= 1
-			? `Narrow the time range to ${formatRangeSeconds(fittingHours * SECONDS_PER_HOUR)} or less`
+			? `Narrow the time range to ${formatRangeSeconds(Num.multiply(fittingHours, SECONDS_PER_HOUR))} or less`
 			: "Narrow the time range to under an hour"
 	return {
 		estimatedSpans,
@@ -119,7 +136,9 @@ export function rawBreakdownSpanVerdict(
 				`This window holds about ${compactCount(estimatedSpans)} spans for the selected services; a breakdown over raw spans can aggregate about ${compactCount(budget)} before it times out`,
 				`${narrower}, or filter to fewer services`,
 			],
-			...(fittingHours >= 1 ? { fittingRangeSeconds: fittingHours * SECONDS_PER_HOUR } : undefined),
+			...(fittingHours >= 1
+				? { fittingRangeSeconds: Num.multiply(fittingHours, SECONDS_PER_HOUR) }
+				: undefined),
 		},
 	}
 }

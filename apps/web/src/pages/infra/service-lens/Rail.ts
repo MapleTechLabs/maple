@@ -12,7 +12,7 @@ import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { severityLevel } from "../kit/format"
 import { BAR_VALUE_TONE } from "../../../kit/severity-tokens"
@@ -45,7 +45,7 @@ export const railState = (
 	return {
 		services,
 		unlinkedCount: AsyncResult.isSuccess(workloads)
-			? Math.max((valueOf(names) ?? []).length - services.length, 0)
+			? Num.ReducerMax.combine(Num.subtract((valueOf(names) ?? []).length, services.length), 0)
 			: 0,
 		isLoading: isInitial(names) || isInitial(workloads),
 		isWaiting: isRefreshing(names) || isRefreshing(workloads),

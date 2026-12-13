@@ -2,12 +2,13 @@
 // The rollup drops hours after 30 days while `trace_list_mv` keeps a trace for its own period, so
 // hours past the rollup's retention must come from the raw rows or they silently count as zero.
 
+import { floor } from "@maple/math"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -15,7 +16,8 @@ import { describeWithChdb } from "./libchdb-test-support"
 
 const DAY_MS = 86_400_000
 const ORG = "org_facets_retention"
-const iso = (ms: number) => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const iso = (ms: number) =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const asJsonEachRow = (sql: string) => Str.replace(/\s+FORMAT\s+\w+\s*$/, "")(sql) + "\nFORMAT JSONEachRow"
 
 const decodeFacets = decodeJsonEachRow(
@@ -28,7 +30,7 @@ const decodeStats = decodeJsonEachRow(
 describeWithChdb("trace facets past the rollup's retention", () => {
 	let root = ""
 	let db: Chdb
-	const nowMs = Date.now()
+	const nowMs = DateTime.nowUnsafe().epochMilliseconds
 	// One root span 45 days back (kept by a 90-day period) and one a day back.
 	const oldMs = nowMs - 45 * DAY_MS
 	const recentMs = nowMs - DAY_MS
@@ -78,8 +80,8 @@ const decodePeriods = decodeJsonEachRow(Schema.Struct({ days: CH.CHNumber, trace
 describeWithChdb("trace facets keep each source's period", () => {
 	let root = ""
 	let db: Chdb
-	const nowMs = Date.now()
-	const hourMs = Math.floor((nowMs - 2 * DAY_MS) / 3_600_000) * 3_600_000
+	const nowMs = DateTime.nowUnsafe().epochMilliseconds
+	const hourMs = floor((nowMs - 2 * DAY_MS) / 3_600_000) * 3_600_000
 	const params = { orgId: ORG, startTime: iso(nowMs - 7 * DAY_MS), endTime: iso(nowMs) }
 	const insertRoots = (rows: ReadonlyArray<readonly [ms: number, traceId: string, days: number]>) =>
 		db.exec(

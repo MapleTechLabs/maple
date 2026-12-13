@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Layer, String as Str } from "effect"
 import { ApiV2RateLimit, ShareLinkRateLimit, type RateLimiter } from "@maple/backend/platform/bindings"
@@ -76,7 +77,7 @@ describe("ShareRateLimiter", () => {
 			const limiter = yield* ShareRateLimiter
 			yield* Effect.forEach(
 				indices(SHARE_LINK_RATE_LIMIT_REQUESTS),
-				(i) => limiter.check({ tokenHashPrefix: LINK, ip: `10.0.${Math.floor(i / 250)}.${i % 250}` }),
+				(i) => limiter.check({ tokenHashPrefix: LINK, ip: `10.0.${floor(i / 250)}.${i % 250}` }),
 				{ discard: true },
 			)
 

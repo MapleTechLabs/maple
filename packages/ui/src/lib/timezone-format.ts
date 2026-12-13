@@ -1,3 +1,4 @@
+import { DateTime as DT, Option } from "effect"
 import { warehouseDateTimeToIso } from "@maple/query-client"
 import { EMPTY_VALUE } from "./format"
 import { getBrowserTimeZone, isValidIanaTimeZone } from "./timezone"
@@ -16,8 +17,7 @@ export function normalizeTimestampInput(value: string): string {
 function toValidDate(input: TimezoneFormatInput): Date | null {
 	const normalized = typeof input === "string" ? normalizeTimestampInput(input) : input
 
-	const date = normalized instanceof Date ? normalized : new Date(normalized)
-	return Number.isNaN(date.getTime()) ? null : date
+	return Option.getOrNull(Option.map(DT.make(normalized), DT.toDateUtc))
 }
 
 function resolveTimeZone(timeZone: string): string {

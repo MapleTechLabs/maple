@@ -1,3 +1,4 @@
+import { floor } from "@maple/math"
 import {
 	encodePublicId,
 	V2AlertIncidentEvent,
@@ -10,7 +11,7 @@ import {
 import { uncoveredIntervals } from "@maple/alerting-core/oncall"
 import { ONCALL_GAP_LOOKAHEAD_MS, UserId } from "@maple/domain/http"
 import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-client/datetime"
-import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import type { OrgMember } from "./org-members"
 import { msIso } from "../../../../kit/alert-time"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -79,7 +80,10 @@ const weekdayFormatter = (timeZone: string) =>
 /** `hour`:00 on the zone's day `dayOffset` days after the one containing `ms`. */
 const wallClock = (ms: number, timeZone: string, dayOffset: number, hour: number): number => {
 	const parts = zonedDateParts(ms, timeZone)
-	return zonedPartsToEpochMs({ ...parts, day: parts.day + dayOffset, hour, minute: 0, second: 0 }, timeZone)
+	return zonedPartsToEpochMs(
+		{ ...parts, day: Num.sum(parts.day, dayOffset), hour, minute: 0, second: 0 },
+		timeZone,
+	)
 }
 
 const DAYS = Arr.range(-8, 50)
@@ -87,7 +91,8 @@ const DAYS = Arr.range(-8, 50)
 const DAY_MS = 86_400_000
 
 /** Whose turn a shift starting at `startMs` is: counted from the epoch, so any range agrees. */
-const turnOf = (startMs: number, periodMs: number) => Math.floor((startMs + 43_200_000) / periodMs)
+const turnOf = (startMs: number, periodMs: number) =>
+	floor(Num.divideUnsafe(Num.sum(startMs, 43_200_000), periodMs))
 
 /** Hand-offs at `hour` on the days `isHandoffDay` keeps, people taking turns from `fromMs`'s week. */
 const rotation = (
@@ -104,8 +109,8 @@ const rotation = (
 		(at) => isHandoffDay(weekday.format(at)),
 	)
 	return Arr.flatMap(edges, (startMs, index) => {
-		const endMs = edges[index + 1]
-		const userId = participants[turnOf(startMs, periodMs) % participants.length]
+		const endMs = edges[Num.increment(index)]
+		const userId = participants[Num.remainder(turnOf(startMs, periodMs), participants.length)]
 		return endMs === undefined || userId === undefined ? [] : [{ userId, startMs, endMs }]
 	})
 }
@@ -122,9 +127,9 @@ const nights = (
 	const weekday = weekdayFormatter(timeZone)
 	return Arr.flatMap(DAYS, (day) => {
 		const startMs = wallClock(fromMs, timeZone, day, startHour)
-		const userId = participants[turnOf(startMs, DAY_MS) % participants.length]
+		const userId = participants[Num.remainder(turnOf(startMs, DAY_MS), participants.length)]
 		return isDay(weekday.format(startMs)) && userId !== undefined
-			? [{ userId, startMs, endMs: wallClock(fromMs, timeZone, day + 1, endHour) }]
+			? [{ userId, startMs, endMs: wallClock(fromMs, timeZone, Num.increment(day), endHour) }]
 			: []
 	})
 }
@@ -135,8 +140,8 @@ const clip = <S extends Segment>(
 	toMs: number,
 ): ReadonlyArray<S> =>
 	Arr.flatMap(segments, (segment) => {
-		const startMs = Math.max(segment.startMs, fromMs)
-		const endMs = Math.min(segment.endMs, toMs)
+		const startMs = Num.ReducerMax.combine(segment.startMs, fromMs)
+		const endMs = Num.ReducerMin.combine(segment.endMs, toMs)
 		return endMs > startMs ? [{ ...segment, startMs, endMs }] : []
 	})
 
@@ -166,9 +171,9 @@ const flatten = (
 		Order.Number,
 	)
 	const pieces = Arr.flatMap(edges, (startMs, index): ReadonlyArray<Shift> => {
-		const endMs = edges[index + 1]
+		const endMs = edges[Num.increment(index)]
 		if (endMs === undefined || startMs < fromMs || endMs > toMs) return []
-		const mid = (startMs + endMs) / 2
+		const mid = Num.divideUnsafe(Num.sum(startMs, endMs), 2)
 		const override = Arr.findLast(overrides, (segment) => segment.startMs <= mid && mid < segment.endMs)
 		if (Option.isSome(override))
 			return [
@@ -201,7 +206,7 @@ const flatten = (
 	})
 	const none: ReadonlyArray<Shift> = []
 	return Arr.reduce(pieces, none, (merged, piece) => {
-		const last = merged[merged.length - 1]
+		const last = merged[Num.decrement(merged.length)]
 		return last !== undefined &&
 			last.endMs === piece.startMs &&
 			last.userId === piece.userId &&
@@ -282,13 +287,20 @@ const checkout: Spec = {
 		},
 	],
 	segments: (fromMs) => [
-		rotation([m(0), m(1), m(2)], "Europe/Berlin", fromMs, 9, (day) => day === "Mon", 7 * DAY_MS),
+		rotation(
+			[m(0), m(1), m(2)],
+			"Europe/Berlin",
+			fromMs,
+			9,
+			(day) => day === "Mon",
+			Num.multiply(7, DAY_MS),
+		),
 		Arr.filter(
 			Arr.map(
 				rotation([m(3), m(4)], "Europe/Berlin", fromMs, 9, () => true, DAY_MS),
 				(segment) => ({
 					...segment,
-					endMs: segment.startMs + 8 * 3_600_000,
+					endMs: Num.sum(segment.startMs, Num.multiply(8, 3_600_000)),
 				}),
 			),
 			(segment) => isWeekday(weekdayFormatter("Europe/Berlin").format(segment.startMs)),
@@ -364,7 +376,7 @@ const platform: Spec = {
 		},
 	],
 	segments: (fromMs) => [
-		rotation([m(1), m(5)], "Europe/London", fromMs, 10, (day) => day === "Mon", 7 * DAY_MS),
+		rotation([m(1), m(5)], "Europe/London", fromMs, 10, (day) => day === "Mon", Num.multiply(7, DAY_MS)),
 	],
 	overrides: () => [],
 	departed: [formerMemberId],
@@ -372,12 +384,17 @@ const platform: Spec = {
 
 const SPECS: ReadonlyArray<Spec> = [checkout, longName, weekends, platform]
 
-const WEEK_MS = 7 * 86_400_000
+const WEEK_MS = Num.multiply(7, 86_400_000)
 
 /** The schedule as `GET /oncall_schedules` returns it, with who is on call at `nowMs`. */
 const scheduleOf = (spec: Spec, nowMs: number): V2OnCallSchedule => {
-	const aheadMs = nowMs + ONCALL_GAP_LOOKAHEAD_MS
-	const final = flatten(spec.segments(nowMs - WEEK_MS), spec.overrides(nowMs), nowMs - WEEK_MS, aheadMs)
+	const aheadMs = Num.sum(nowMs, ONCALL_GAP_LOOKAHEAD_MS)
+	const final = flatten(
+		spec.segments(Num.subtract(nowMs, WEEK_MS)),
+		spec.overrides(nowMs),
+		Num.subtract(nowMs, WEEK_MS),
+		aheadMs,
+	)
 	const current = Arr.findFirst(final, (shift) => shift.startMs <= nowMs && nowMs < shift.endMs)
 	return decodeSchedule({
 		id: encodePublicId("onc", scheduleUuid(spec.n)),
@@ -400,8 +417,8 @@ const scheduleOf = (spec: Spec, nowMs: number): V2OnCallSchedule => {
 		departed_user_ids: spec.departed ?? [],
 		calendar_feed_created_at: spec.calendarFeedCreatedAt ?? null,
 		chain_ids: spec.n === 1 ? [encodePublicId("esc", "0199a00e-0000-7000-8000-000000000001")] : [],
-		created_at: iso(nowMs - 30 * 86_400_000),
-		updated_at: iso(nowMs - 86_400_000),
+		created_at: iso(Num.subtract(nowMs, Num.multiply(30, 86_400_000))),
+		updated_at: iso(Num.subtract(nowMs, 86_400_000)),
 	})
 }
 
@@ -466,7 +483,7 @@ export const checkoutOverrides = (nowMs: number = ONCALL_NOW): ReadonlyArray<V2O
 			starts_at: iso(override.startMs),
 			ends_at: iso(override.endMs),
 			created_by: m(0),
-			created_at: iso(nowMs - 86_400_000),
+			created_at: iso(Num.subtract(nowMs, 86_400_000)),
 		}),
 	)
 
@@ -503,7 +520,7 @@ export const pagedEvents = (incidentId: string, atMs: number): ReadonlyArray<V2A
 					status: event.status,
 					error_message: event.error,
 				},
-				created_at: iso(atMs + event.minutes * 60_000),
+				created_at: iso(Num.sum(atMs, Num.multiply(event.minutes, 60_000))),
 			}),
 	)
 

@@ -1,13 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { AlertRuleId } from "@maple/domain/http"
-import { Array as Arr, Schema } from "effect"
+import { DateTime, Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, test } from "vitest"
 import { incidentRow, NOW, ruleId, ruleRow } from "../../../kit/alert-test-rows"
 import { breadcrumbsOf, stateOf } from "./state"
 
-const iso = (msBefore: number) => new Date(NOW - msBefore).toISOString()
+const iso = (msBefore: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - msBefore))
 const incident = (id: string, rule: number, msBefore: number) =>
 	incidentRow({ id, rule_id: ruleId(rule), last_triggered_at: iso(msBefore) })
 const live = <A>(rows: ReadonlyArray<A>) => AsyncResult.success({ _tag: "Rows" as const, rows })

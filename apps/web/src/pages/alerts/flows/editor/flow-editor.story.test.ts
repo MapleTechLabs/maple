@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The alert flow editor's steps and requests (Story), as the Foldkit editor's update tests held them.
+import { abs } from "@maple/math"
 import { parseEdge } from "@maple/alerting-core/flows"
 import type { AlertFlowNode } from "@maple/domain/alert-flows"
 import { Component } from "effect/ui"
@@ -224,8 +225,7 @@ describe("alert flow editor steps", () => {
 		const moved = await Effect.runPromise(Effect.scoped(addedAfter([signal, blocker])))
 		expect(moved).not.toBeNull()
 		if (moved === null) return
-		const overlaps =
-			Math.abs(moved.x - free.x) < CARD_SIZE.width && Math.abs(moved.y - free.y) < CARD_SIZE.height
+		const overlaps = abs(moved.x - free.x) < CARD_SIZE.width && abs(moved.y - free.y) < CARD_SIZE.height
 		expect(overlaps).toBe(false)
 	})
 
@@ -246,8 +246,8 @@ describe("alert flow editor steps", () => {
 						placed,
 						(other) =>
 							other.id !== id &&
-							Math.abs(other.position.x - position.x) < CARD_SIZE.width &&
-							Math.abs(other.position.y - position.y) < CARD_SIZE.height,
+							abs(other.position.x - position.x) < CARD_SIZE.width &&
+							abs(other.position.y - position.y) < CARD_SIZE.height,
 					),
 				)
 				expect(overlaps).toBe(false)

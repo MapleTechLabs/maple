@@ -46,7 +46,7 @@ export const makeRunUsage = (): RunUsage => ({
 const MERGE_CEILING_TOKENS = 32_000
 
 const chargeInput = (spend: AiModelSpend) =>
-	spend.inputTokens + spend.cacheReadTokens + spend.cacheWriteTokens
+	Num.sum(Num.sum(spend.inputTokens, spend.cacheReadTokens), spend.cacheWriteTokens)
 
 /** What the provider billed for the call, or undefined when it reported no cost. */
 const providerCostOf = (call: ModelCallUsage): number | undefined =>
@@ -72,18 +72,18 @@ const recordCharge = (usage: RunUsage, call: ModelCallUsage) => {
 		last === undefined ||
 		last.modelId !== charge.modelId ||
 		(last.providerCostMicrousd === undefined) !== (providerCostMicrousd === undefined) ||
-		chargeInput(last) + chargeInput(charge) > MERGE_CEILING_TOKENS
+		Num.sum(chargeInput(last), chargeInput(charge)) > MERGE_CEILING_TOKENS
 	) {
 		usage.charges.push(charge)
 		return
 	}
-	last.inputTokens += charge.inputTokens
-	last.outputTokens += charge.outputTokens
-	last.cacheReadTokens += charge.cacheReadTokens
-	last.cacheWriteTokens += charge.cacheWriteTokens
-	last.reasoningTokens += charge.reasoningTokens
+	last.inputTokens = Num.sum(last.inputTokens, charge.inputTokens)
+	last.outputTokens = Num.sum(last.outputTokens, charge.outputTokens)
+	last.cacheReadTokens = Num.sum(last.cacheReadTokens, charge.cacheReadTokens)
+	last.cacheWriteTokens = Num.sum(last.cacheWriteTokens, charge.cacheWriteTokens)
+	last.reasoningTokens = Num.sum(last.reasoningTokens, charge.reasoningTokens)
 	if (last.providerCostMicrousd !== undefined && providerCostMicrousd !== undefined) {
-		last.providerCostMicrousd += providerCostMicrousd
+		last.providerCostMicrousd = Num.sum(last.providerCostMicrousd, providerCostMicrousd)
 	}
 }
 
@@ -107,9 +107,9 @@ export const accumulateUsage = (usage: RunUsage): RunBudgetHook => ({
 	guard: (effect) => effect,
 	consume: (delta: RunUsageDelta) =>
 		Effect.sync(() => {
-			usage.input += delta.inputTokens
-			usage.output += delta.outputTokens
-			usage.cacheRead += delta.usage.inputTokens.cacheRead ?? 0
+			usage.input = Num.sum(usage.input, delta.inputTokens)
+			usage.output = Num.sum(usage.output, delta.outputTokens)
+			usage.cacheRead = Num.sum(usage.cacheRead, delta.usage.inputTokens.cacheRead ?? 0)
 			// Absent only on tool-only charges, which carry no tokens.
 			if (delta.modelUsage !== undefined) recordCharge(usage, delta.modelUsage)
 		}),

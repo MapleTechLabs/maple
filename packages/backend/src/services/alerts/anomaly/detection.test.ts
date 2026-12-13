@@ -1,3 +1,4 @@
+import { floor as mathFloor } from "@maple/math"
 import { describe, expect, it } from "vitest"
 import {
 	capBusiestLogSeries,
@@ -753,7 +754,7 @@ describe("maintenanceWindowsDropped", () => {
 	it("counts the baseline windows one excluded hour removes", () => {
 		const HOUR = 60 * 60 * 1000
 		const now = Date.parse("2026-11-10T10:30:00Z")
-		const hourStart = Math.floor(now / HOUR) * HOUR
+		const hourStart = mathFloor(now / HOUR) * HOUR
 		const all = new Map(Arr.map(Arr.range(1, 8 * 24), (h) => [hourStart - h * HOUR, 1] as const))
 		const maintenance = hourStart - 24 * HOUR
 		const kept = excludeMaintenanceHours(
