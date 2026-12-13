@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import { type Model } from "./chart"
 import { ChartSpec, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { resolveColor, type ThemeColors } from "./theme-colors"
@@ -133,7 +133,10 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 		...(inputs.showPoints === undefined ? undefined : { showPoints: inputs.showPoints }),
 		...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
 		...(inputs.seriesLabels === undefined ? undefined : { seriesLabels: inputs.seriesLabels }),
-		...(inputs.marginTop === undefined ? undefined : { marginTop: inputs.marginTop }),
+		...Option.match(Option.fromUndefinedOr(inputs.marginTop), {
+			onNone: () => undefined,
+			onSome: (marginTop) => ({ marginTop }),
+		}),
 	})
 	return { legend, spec }
 }

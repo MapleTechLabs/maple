@@ -179,7 +179,9 @@ const plottedOf = <M>(
 
 /** Exemplars stretch the y axis's soft top; a soft top the widget set itself is never lowered. */
 export const stretchedAxis = (axis: TimeseriesAxisSpec, softMax: number | undefined): TimeseriesAxisSpec =>
-	softMax === undefined ? axis : { ...axis, softMax: Math.max(softMax, axis.softMax ?? softMax) }
+	softMax === undefined
+		? axis
+		: { ...axis, softMax: Num.ReducerMax.combine(softMax, axis.softMax ?? softMax) }
 
 const softMaxOf = <M>(plotted: Option.Option<PlottedOverlays<M>>): number | undefined =>
 	Option.getOrUndefined(Option.flatMapNullishOr(plotted, (drawn) => drawn.softMax))

@@ -5,7 +5,7 @@
 import type { MetricExemplarRow } from "@maple/domain/http"
 import type * as Chart from "@maple/views/charts/chart"
 import { ExemplarOverlay } from "@maple/views/kit/charts/ExemplarOverlay"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { MarkerLayer } from "../../../kit/ServiceMetricsGrid"
@@ -52,12 +52,12 @@ const MARKER_LABEL_GAP = 10
 const MARKER_GUTTER = 32
 
 const lineTop = (rows: Rows): number =>
-	Math.max(
+	Num.ReducerMax.combineAll([
 		0,
 		...Arr.flatMap(rows, (row) =>
 			Arr.filter(Rec.values(row), (value): value is number => typeof value === "number"),
 		),
-	)
+	])
 
 type Input<M> = Readonly<{
 	overlays: TileOverlays<M>

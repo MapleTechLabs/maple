@@ -4,7 +4,7 @@ import { normalizeKey, type ParsedClause, parseWhereClause } from "@maple/domain
 import { parseWarehouseDateTime } from "@maple/query-client"
 import { QueryBuilderQueryDraftSchema } from "@maple/query-model"
 import { QUERY_RESULT_ENDPOINTS } from "@maple/widgets/dashboard"
-import { Array as Arr, DateTime, Option, Order, Schema, String as Str } from "effect"
+import { Array as Arr, DateTime, Number as Num, Option, Order, Schema, String as Str } from "effect"
 import type { Release } from "../../../kit/service-metrics/points"
 import { exemplarsFitChart } from "../../metrics/exemplars"
 
@@ -257,17 +257,22 @@ export const releasePoints = (
 	// The smallest gap is the chart's interval even when its first buckets straddle an empty one;
 	// the planned interval is resolved by the read and is not on the tile.
 	const gaps = Arr.filter(
-		Arr.zipWith(grid, Arr.drop(grid, 1), (left, right) => right - left),
+		Arr.zipWith(grid, Arr.drop(grid, 1), (left, right) => Num.subtract(right, left)),
 		(gap) => gap > 0,
 	)
-	const width = Arr.isReadonlyArrayNonEmpty(gaps) ? Math.min(...gaps) : Number.POSITIVE_INFINITY
+	const width = Arr.isReadonlyArrayNonEmpty(gaps)
+		? Num.ReducerMin.combineAll(gaps)
+		: Number.POSITIVE_INFINITY
 	return Arr.flatMap(deploys, (deploy) => {
 		const ms = parseWarehouseDateTime(deploy.firstSeen)
 		if (!Number.isFinite(ms)) return []
-		const steps = Number.isFinite(width) && width > 0 ? Math.floor((ms - first) / width) : 0
+		const steps =
+			Number.isFinite(width) && width > 0
+				? Math.floor(Num.divideUnsafe(Num.subtract(ms, first), width))
+				: 0
 		return [
 			{
-				bucket: iso(Number.isFinite(width) ? first + steps * width : first),
+				bucket: iso(Number.isFinite(width) ? Num.sum(first, Num.multiply(steps, width)) : first),
 				commitSha: deploy.commitSha,
 				count: deploy.spanCount,
 				errorCount: deploy.errorCount,

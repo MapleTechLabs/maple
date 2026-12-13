@@ -3,7 +3,16 @@
 import { DashboardDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { parseWarehouseDateTime } from "@maple/query-client"
-import { Array as Arr, DateTime, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	DateTime,
+	Effect,
+	Number as Num,
+	Option,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { defineNativePage } from "../../island"
 import { GetCommitDetail } from "../../kit/CommitCard"
 import { dashboardViewSpec } from "../../pages/dashboards/view"
@@ -20,8 +29,10 @@ import { nativeShellLab } from "../native-shell-lab"
 
 // The 24 hours before the view fixtures' clock (`VIEW_NOW`), so no bucket reads as still filling.
 const START = parseWarehouseDateTime("2026-09-30 12:00:00")
-const HALF_HOUR = 30 * 60_000
-const bucketAt = (index: number): string => DateTime.formatIso(DateTime.makeUnsafe(START + index * HALF_HOUR))
+const MINUTE = 60_000
+const HALF_HOUR = Num.multiply(30, MINUTE)
+const msAt = (index: number): number => Num.sum(START, Num.multiply(index, HALF_HOUR))
+const bucketAt = (index: number): string => DateTime.formatIso(DateTime.makeUnsafe(msAt(index)))
 const BUCKETS = Arr.makeBy(48, bucketAt)
 
 const SHA = {
@@ -46,7 +57,7 @@ const commit = (sha: string, message: string, authorLogin: string, index: number
 	authorName: authorLogin,
 	authorLogin,
 	authorAvatarUrl: null,
-	committedAt: START + index * HALF_HOUR - 10 * 60_000,
+	committedAt: Num.subtract(msAt(index), Num.multiply(10, MINUTE)),
 	htmlUrl: `https://github.com/acme/checkout/commit/${sha}`,
 	repoFullName: "acme/checkout",
 })
@@ -58,14 +69,20 @@ const COMMITS = {
 } satisfies Readonly<Record<string, ReturnType<typeof commit>>>
 
 const wave = (index: number, base: number, swing: number, period: number): number =>
-	Math.round((base + swing * Math.sin(index / period)) * 1000) / 1000
+	Num.divideUnsafe(
+		Num.round(
+			Num.multiply(Num.sum(base, Num.multiply(swing, Math.sin(Num.divideUnsafe(index, period)))), 1000),
+			0,
+		),
+		1000,
+	)
 
 /** Each tile's series by its query id; the deploys move the lines a little, as deploys do. */
 type Series = (index: number) => Readonly<Record<string, number>>
 
 const SERIES = {
 	requests: (i) => ({ Requests: wave(i, i >= 14 ? 150 : 120, 28, 5) }),
-	errors: (i) => ({ Errors: Math.max(0, Math.round(wave(i, i >= 31 ? 9 : 4, 3, 3))) }),
+	errors: (i) => ({ Errors: Num.ReducerMax.combine(0, Num.round(wave(i, i >= 31 ? 9 : 4, 3, 3), 0)) }),
 	services: (i) => ({
 		checkout: wave(i, 120, 28, 5),
 		cart: wave(i, 80, 16, 7),
@@ -77,9 +94,9 @@ const SERIES = {
 
 const exemplar = (index: number, value: number, trace: string) => ({
 	bucket: bucketAt(index),
-	timestamp: DateTime.formatIso(DateTime.makeUnsafe(START + index * HALF_HOUR + 7 * 60_000)),
+	timestamp: DateTime.formatIso(DateTime.makeUnsafe(Num.sum(msAt(index), Num.multiply(7, MINUTE)))),
 	value,
-	traceId: `${trace}${Str.repeat(32 - trace.length)("0")}`,
+	traceId: `${trace}${Str.repeat(Num.subtract(32, trace.length))("0")}`,
 	spanId: `${Str.slice(0, 8)(trace)}${Str.repeat(8)("0")}`,
 	serviceName: "checkout",
 })

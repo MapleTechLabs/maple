@@ -166,8 +166,8 @@ const STRETCH_OVER_LINE = 4
  * a few times the line's own top, so one outlier cannot flatten the line.
  */
 export const exemplarSoftMax = (exemplars: ReadonlyArray<MetricExemplarRow>, lineTop: number): number => {
-	const highest = Math.max(...Arr.map(exemplars, (row) => row.value))
-	return lineTop > 0 ? Math.min(highest, lineTop * STRETCH_OVER_LINE) : highest
+	const highest = Num.ReducerMax.combineAll(Arr.map(exemplars, (row) => row.value))
+	return lineTop > 0 ? Num.ReducerMin.combine(highest, Num.multiply(lineTop, STRETCH_OVER_LINE)) : highest
 }
 
 /** A chart bucket's time in epoch ms, from the API's ISO or the warehouse's `YYYY-MM-DD HH:MM:SS`. */
