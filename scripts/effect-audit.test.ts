@@ -147,11 +147,21 @@ test("audit the implementation graph, with separate identities for aliases and s
 		expect(() => run("--html", "--json")).toThrow("Choose either")
 		expect(() => run("--html", "--tree", "Reader")).toThrow("qualified")
 		const rootId = "packages/core/src/billing.ts#Reader"
+		// Track both scanned and out-of-scope files. Leave static.ts untracked but visible to tsrs.
+		write("docs/setup & usage.md", "Never embed this file content")
+		execFileSync("git", ["init", "--quiet"], { cwd })
+		execFileSync("git", ["add", "apps", "docs", "packages/core/src/billing.ts"], { cwd })
 		const html = run("--html", "--tree", rootId)
 		expect(html).toStartWith("<!doctype html>")
 		expect(html).not.toContain("</script><script>$&")
 		const embedded = html.split('id="report">')[1]?.split("</script>")[0]
-		const data: typeof result & { root: string } = JSON.parse(embedded ?? "")
+		expect(html).not.toContain("Never embed this file content")
+		const data: typeof result & { root: string; scanned: string[]; otherFiles: string[] } = JSON.parse(
+			embedded ?? "",
+		)
+		expect(data.scanned).toHaveLength(result.files)
+		expect(data.scanned).toContain("packages/core/src/static.ts")
+		expect(data.otherFiles).toEqual(["apps/api/src/routes/orders.test.ts", "docs/setup & usage.md"])
 		expect(data.root).toBe(rootId)
 		expect(data.services).toEqual(result.services)
 		expect(data.findings).toMatchObject([

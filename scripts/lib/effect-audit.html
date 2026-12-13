@@ -401,6 +401,190 @@
 					padding-inline: 3px;
 				}
 			}
+			[hidden] {
+				display: none !important;
+			}
+			#views {
+				display: flex;
+				gap: 3px;
+				padding: 3px;
+				border-radius: 9px;
+				background: color-mix(in srgb, var(--sub) 10%, transparent);
+			}
+			#views button {
+				border: none;
+				padding: 6px 12px;
+				font-size: 13px;
+				color: var(--sub);
+			}
+			#views [aria-pressed="true"] {
+				background: var(--paper);
+				color: var(--ink);
+				box-shadow: 0 1px 3px #0001;
+				font-weight: 550;
+			}
+			#location,
+			#crumbs {
+				display: flex;
+				gap: 6px;
+				align-items: center;
+				flex-wrap: wrap;
+			}
+			#location {
+				justify-content: space-between;
+				margin-block: 10px;
+			}
+			#crumbs button {
+				padding: 3px 0;
+				border: none;
+				font-weight: 550;
+				color: var(--violet);
+			}
+			#crumbs {
+				font-weight: 550;
+			}
+			#atlas {
+				position: relative;
+				height: 380px;
+			}
+			[data-family="apps"] {
+				--family: var(--teal);
+			}
+			[data-family="packages"] {
+				--family: var(--violet);
+			}
+			[data-family="lib"] {
+				--family: light-dark(#a15a16, #ffad58);
+			}
+			[data-family="other"] {
+				--family: light-dark(#4a638d, #88b0e6);
+			}
+			.tile {
+				position: absolute;
+				border: 0;
+				border-radius: 6px;
+				overflow: hidden;
+				padding: 0;
+				background: color-mix(in srgb, var(--family) var(--tint), var(--paper));
+				text-align: left;
+				font-size: 13px;
+				font-weight: 600;
+				color: var(--ink);
+				display: flex;
+				flex-direction: column;
+				align-items: flex-start;
+				justify-content: center;
+			}
+			.tile:hover:enabled,
+			.tile:focus-visible {
+				background: color-mix(in srgb, var(--family) 35%, var(--paper));
+				box-shadow: inset 0 0 0 2px var(--family);
+			}
+			.tile span {
+				display: block;
+				padding: 0 8px;
+				max-width: 100%;
+				overflow: hidden;
+				white-space: nowrap;
+				text-overflow: ellipsis;
+			}
+			.tile .count {
+				font-size: 12px;
+				font-weight: 400;
+			}
+			.tile.large {
+				font-size: 17px;
+				justify-content: space-between;
+				padding: 12px 6px;
+			}
+			.tile.large .count {
+				font-size: 14px;
+			}
+			.tile .mark {
+				color: var(--gold);
+				font-size: 12px;
+			}
+			#coverage {
+				display: block;
+				margin-top: 9px;
+				text-align: center;
+				min-height: 18px;
+			}
+			.swatch::before {
+				content: "";
+				display: inline-block;
+				width: 9px;
+				height: 9px;
+				margin-right: 5px;
+				background: var(--family);
+				border-radius: 2px;
+			}
+			#breakdown {
+				display: grid;
+			}
+			#scope-tabs {
+				flex-wrap: wrap;
+			}
+			#scope-filter {
+				width: 160px;
+				font-size: 12px;
+				margin-bottom: 5px;
+			}
+			.entry {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) repeat(4, 12%);
+				text-align: right;
+			}
+			.entry :first-child {
+				text-align: left;
+			}
+			.entry strong {
+				font-weight: 550;
+			}
+			.entry .has-issues {
+				color: var(--gold);
+			}
+			.entry .primary {
+				font-weight: 600;
+			}
+			#entries-label {
+				color: var(--sub);
+				font-size: 12px;
+				padding-block: 4px;
+			}
+			#legend {
+				margin-top: 5px;
+			}
+			@media (max-width: 620px) {
+				#views {
+					width: 100%;
+				}
+				#views button {
+					flex: 1;
+				}
+				#scope-filter {
+					flex: 1 1 100%;
+					width: 100%;
+					font-size: 16px;
+				}
+				.entry {
+					gap: 4px;
+					grid-template-columns: minmax(0, 1fr) repeat(3, 12%) 17%;
+				}
+				#atlas {
+					height: 340px;
+				}
+				.tile.large {
+					font-size: 14px;
+					padding: 6px 0;
+				}
+				.tile span {
+					padding: 0 4px;
+				}
+				#legend {
+					gap: 8px;
+				}
+			}
 		</style>
 	</head>
 	<body>
@@ -410,46 +594,93 @@
 					<h1>Effect audit</h1>
 					<div id="summary" class="muted"></div>
 				</div>
-				<form id="search">
-					<button type="button" id="back" aria-label="Previous service" title="Previous service">
-						←
-					</button>
+				<div id="views" role="group" aria-label="View">
+					<button id="show-code">Codebase</button><button id="show-service">Service graph</button>
+				</div>
+			</header>
+			<section id="code" aria-label="Codebase map">
+				<div id="location">
+					<div id="crumbs" aria-label="Current path"></div>
+					<label class="muted"
+						>Size by
+						<select id="measure">
+							<option value="files">Files</option>
+							<option value="keys">Effect keys</option>
+							<option value="reads">Service reads</option>
+							<option value="issues">Findings</option>
+						</select></label
+					>
+				</div>
+				<div id="atlas" role="group" aria-label="Area by folder or file"></div>
+				<div class="legend muted" id="legend">
+					<span class="swatch" data-family="apps">Apps</span>
+					<span class="swatch" data-family="packages">Packages</span>
+					<span class="swatch" data-family="lib">Lib</span>
+					<span class="swatch" data-family="other">Other</span>
+					<span><b>◆</b> Findings</span>
+				</div>
+				<small id="coverage" aria-live="polite"></small>
+				<nav aria-label="Selected path details">
+					<div id="scope-tabs" class="tools"></div>
 					<input
 						type="search"
-						aria-label="Find a service"
-						list="services"
-						placeholder="Find a service…"
-						required
-						autocomplete="off"
+						id="scope-filter"
+						placeholder="Filter results…"
+						aria-label="Filter results"
 					/>
-					<datalist id="services"></datalist>
-					<button>Go</button>
-				</form>
-			</header>
-			<section id="map" aria-label="Service dependency map">
-				<div id="graph" class="columns">
-					<div class="lane" id="left"></div>
-					<div class="lane" id="right"></div>
-					<svg id="links" aria-hidden="true"></svg>
-					<div class="stack" id="callers"></div>
-					<div id="focus" aria-live="polite"></div>
-					<div class="stack" id="dependencies"></div>
-				</div>
-				<code id="source"></code>
+				</nav>
+				<div id="breakdown" aria-live="polite"></div>
+				<footer id="code-pages"></footer>
 			</section>
-			<div class="legend muted">
-				<span>Caller → service → dependency</span><span><b>◆</b> Review candidate</span>
-			</div>
-			<nav aria-label="Audit details">
-				<div class="tools" id="tabs"></div>
-				<select id="rule" aria-label="Finding category"></select>
-			</nav>
-			<div id="rows" aria-live="polite"></div>
-			<footer id="pages"></footer>
+			<section id="explorer" hidden>
+				<header>
+					<div class="muted" id="graph-summary"></div>
+					<form id="search">
+						<button
+							type="button"
+							id="back"
+							aria-label="Previous service"
+							title="Previous service"
+						>
+							←
+						</button>
+						<input
+							type="search"
+							aria-label="Find a service"
+							list="services"
+							placeholder="Find a service…"
+							required
+							autocomplete="off"
+						/>
+						<datalist id="services"></datalist>
+						<button>Go</button>
+					</form>
+				</header>
+				<section id="map" aria-label="Service dependency map">
+					<div id="graph" class="columns">
+						<div class="lane" id="left"></div>
+						<div class="lane" id="right"></div>
+						<svg id="links" aria-hidden="true"></svg>
+						<div class="stack" id="callers"></div>
+						<div id="focus" aria-live="polite"></div>
+						<div class="stack" id="dependencies"></div>
+					</div>
+					<code id="source"></code>
+				</section>
+				<div class="legend muted">
+					<span>Caller → service → dependency</span><span><b>◆</b> Review candidate</span>
+				</div>
+				<nav aria-label="Audit details">
+					<div class="tools" id="tabs"></div>
+					<select id="rule" aria-label="Finding category"></select>
+				</nav>
+				<div id="rows" aria-live="polite"></div>
+				<footer id="pages"></footer>
+			</section>
 		</main>
 		<script type="application/json" id="report"><!--audit-data--></script>
 		<script>
-			const { files, services, consumers, writes, findings, root } = JSON.parse(
+			const { files, services, consumers, writes, findings, root, scanned, otherFiles } = JSON.parse(
 				document.getElementById("report").textContent,
 			)
 			const byId = new Map(services.map((service) => [service.id, service]))
@@ -495,13 +726,8 @@
 					edges++
 				}
 			}
-			$("summary").textContent =
-				format(services.length) +
-				" keys · " +
-				format(edges) +
-				" dependencies · " +
-				format(files) +
-				" files"
+			$("graph-summary").textContent =
+				format(services.length) + " keys · " + format(edges) + " dependencies"
 			const groups = new Map()
 			for (const [rule, label] of Object.entries(labels)) {
 				const matches = findings.filter((f) => f.rule === rule)
@@ -512,15 +738,22 @@
 			const size = (f) => byId.get(f.serviceId).largest.lines
 			const splits = groups.get("split") || []
 			splits.sort((a, b) => size(b) - size(a))
+			const pageSize = 6
 			const trail = []
 			let current,
-				selectedFinding,
+				selectedSite,
 				tab = "Findings",
 				page = 0
-			function visit(id, finding, remember = true) {
+			function visit(id, site, remember = true) {
 				if (remember && current && current.id !== id) trail.push(current.id)
 				current = byId.get(id)
-				selectedFinding = finding
+				selectedSite = site
+				if (site?.rule) {
+					tab = "Findings"
+					$("rule").value = site.rule
+					const index = groups.get(site.rule).indexOf(site)
+					page = index - (index % pageSize)
+				}
 				$("back").disabled = trail.length === 0
 				input.value = ""
 				const focus = $("focus")
@@ -545,8 +778,8 @@
 				draw()
 			}
 			function source(access) {
-				const site = access || selectedFinding || current.largest || current
-				$("source").textContent = (access ? access.via + " · " : "") + locationOf(site)
+				const site = access || selectedSite || current.largest || current
+				$("source").textContent = (site.via ? site.via + " · " : "") + locationOf(site)
 			}
 			function pager(target, offset, step, count, update, label) {
 				if (count <= step) return
@@ -672,12 +905,13 @@
 				const rows = $("rows")
 				rows.replaceChildren()
 				if (!list.length) rows.append(element("p", "No " + tab.toLowerCase() + " found.", "muted"))
-				for (const item of list.slice(page, page + 6)) {
+				for (const item of list.slice(page, page + pageSize)) {
 					const s = byId.get(item.serviceId)
 					const row = s
 						? button("", () => visit(s.id, item.rule ? item : undefined), "row")
 						: element("div", "", "row")
-					if (s === current) row.setAttribute("aria-current", "true")
+					if (item.rule && (selectedSite?.rule ? selectedSite === item : s === current))
+						row.setAttribute("aria-current", "true")
 					if (item.rule === "split") {
 						row.classList.add("split")
 						const track = element("span", "", "track")
@@ -712,14 +946,14 @@
 					element(
 						"small",
 						list.length
-							? `${page + 1}–${Math.min(page + 6, list.length)} of ${list.length}${hint}`
+							? `${page + 1}–${Math.min(page + pageSize, list.length)} of ${list.length}${hint}`
 							: "",
 					),
 				)
 				pager(
 					footer,
 					page,
-					6,
+					pageSize,
 					list.length,
 					(n) => {
 						page = n
@@ -733,6 +967,302 @@
 				details()
 			}
 			visit(root || splits[0]?.serviceId || findings[0]?.serviceId || services[0].id)
+			// Aggregate by source location. A read belongs to the code that performed it, even outside a factory.
+			const paths = new Map()
+			function pathInfo(path) {
+				if (!paths.has(path)) {
+					const slash = path.lastIndexOf("/")
+					const parent = path ? pathInfo(path.slice(0, Math.max(0, slash))) : null
+					const node = {
+						path,
+						name: path.slice(slash + 1),
+						parent,
+						children: [],
+						files: 0,
+						scanned: 0,
+						keys: [],
+						reads: [],
+						issues: [],
+					}
+					paths.set(path, node)
+					if (parent) parent.children.push(node)
+				}
+				return paths.get(path)
+			}
+			function record(path, add) {
+				for (let node = pathInfo(path); node; node = node.parent) add(node)
+			}
+			for (const path of otherFiles) record(path, (n) => n.files++)
+			for (const path of scanned)
+				record(path, (n) => {
+					n.files++
+					n.scanned++
+				})
+			for (const service of services) record(service.file, (n) => n.keys.push(service))
+			for (const read of [...consumers, ...services.flatMap((s) => s.accesses)])
+				record(read.file, (n) => n.reads.push(read))
+			for (const finding of findings) record(finding.file, (n) => n.issues.push(finding))
+
+			const repo = pathInfo("")
+			const families = ["apps", "packages", "lib"]
+			const family = (n) => families.find((f) => n.path === f || n.path.startsWith(f + "/")) || "other"
+			const metrics = { files: "Files", keys: "Keys", reads: "Reads", issues: "Findings" }
+			const value = (n, metric) => (metric === "files" ? n.files : n[metric].length)
+			const weight = (n) => value(n, $("measure").value)
+			function summary(n) {
+				const files = format(n.files) + (n.files === 1 ? " file" : " files")
+				if (!n.scanned) return files + " · Outside the Effect scan"
+				return [
+					files,
+					format(n.scanned) + " scanned",
+					format(n.keys.length) + " keys",
+					format(n.reads.length) + " reads",
+					n.issues.length + " findings",
+				].join(" · ")
+			}
+			let scope = repo,
+				category = "files",
+				offset = 0,
+				entries = []
+			function showView(code) {
+				$("code").hidden = !code
+				$("explorer").hidden = code
+				$("show-code").setAttribute("aria-pressed", code)
+				$("show-service").setAttribute("aria-pressed", !code)
+				if (code) drawMap()
+				else draw()
+			}
+			$("show-code").onclick = () => showView(true)
+			$("show-service").onclick = () => showView(false)
+			function selectPath(n) {
+				scope = n
+				const trail = []
+				for (let p = n.parent; p; p = p.parent) {
+					const parent = p
+					trail.unshift(
+						button(p.name || "Repository", () => selectPath(parent)),
+						element("span", "/", "muted"),
+					)
+				}
+				$("crumbs").replaceChildren(
+					...trail,
+					element("span", n.name || (otherFiles.length ? "Repository" : "Scanned files")),
+				)
+				// At the root, surface individual workspaces instead of two enormous apps/ and packages/ tiles.
+				entries =
+					n === repo
+						? n.children.flatMap((child) =>
+								families.includes(child.path) && child.children.length
+									? child.children
+									: [child],
+							)
+						: [...n.children]
+				for (const option of $("measure").options) option.disabled = !value(n, option.value)
+				if (!weight(n)) $("measure").value = "files"
+				entries.sort(
+					(a, b) => weight(b) - weight(a) || b.files - a.files || a.path.localeCompare(b.path),
+				)
+				$("measure").disabled = entries.length === 0
+				$("atlas").hidden = $("legend").hidden = entries.length === 0
+				$("coverage").textContent = summary(n)
+				drawMap()
+				showRows(
+					entries.length
+						? "files"
+						: n.keys.length
+							? "keys"
+							: n.reads.length
+								? "reads"
+								: n.issues.length
+									? "issues"
+									: "files",
+				)
+			}
+			$("measure").onchange = () => selectPath(scope)
+			function drawMap() {
+				const box = $("atlas")
+				if (!box.clientWidth) return
+				box.replaceChildren()
+				// Bisect the longer axis near half the weight, keeping each tile proportional to its metric.
+				function place(items, total, x, y, w, h) {
+					if (items.length > 1) {
+						let cut = 1,
+							sum = weight(items[0])
+						while (cut < items.length - 1 && 2 * sum + weight(items[cut]) < total)
+							sum += weight(items[cut++])
+						const dx = w >= h ? (w * sum) / total : 0
+						const dy = w >= h ? 0 : (h * sum) / total
+						place(items.slice(0, cut), sum, x, y, dx || w, dy || h)
+						place(items.slice(cut), total - sum, x + dx, y + dy, w - dx, h - dy)
+						return
+					}
+					const n = items[0]
+					const large = w > 135 && h > 92
+					const tile = button("", () => selectPath(n), large ? "tile large" : "tile")
+					tile.dataset.family = family(n)
+					tile.style.cssText = `left:${x + 1}px;top:${y + 1}px;width:${Math.max(0, w - 2)}px;height:${Math.max(0, h - 2)}px;--tint:${16 + Math.min(18, Math.round(45 * Math.sqrt(total / weight(scope))))}%`
+					const label = n.path + " · " + summary(n)
+					tile.title = label
+					tile.setAttribute("aria-label", label)
+					const wrapped =
+						w > 55 &&
+						h > 46 &&
+						n.name.includes("-") &&
+						n.name.split("-").every((part) => part.length * 7 + 10 < w)
+					if (w > 38 && h > 22 && (w > 86 || n.name.length * 7 + 17 < w || wrapped)) {
+						const name = element("span", n.name)
+						if (wrapped && w < 105) {
+							name.style.whiteSpace = "normal"
+							name.style.paddingInline = "4px"
+						}
+						tile.append(name)
+						if (h > (wrapped ? 68 : 46))
+							tile.append(
+								element(
+									"span",
+									format(total) +
+										(w > 90
+											? " " +
+												metrics[$("measure").value]
+													.toLowerCase()
+													.replace(/s$/, total === 1 ? "" : "s")
+											: ""),
+									"count",
+								),
+							)
+					}
+					if (
+						n.issues.length &&
+						h > (wrapped ? 88 : 68) &&
+						w > 70 &&
+						$("measure").value !== "issues"
+					)
+						tile.append(
+							element("span", "◆ " + n.issues.length + (w > 124 ? " to review" : ""), "mark"),
+						)
+					tile.onfocus = tile.onpointerenter = () => ($("coverage").textContent = label)
+					tile.onblur = tile.onpointerleave = () => ($("coverage").textContent = summary(scope))
+					box.append(tile)
+				}
+				const visible = entries.filter((n) => weight(n) > 0)
+				if (visible.length) place(visible, weight(scope), 0, 0, box.clientWidth, box.clientHeight)
+				else
+					box.append(
+						element("p", "No " + metrics[$("measure").value].toLowerCase() + " here.", "muted"),
+					)
+			}
+			new ResizeObserver(drawMap).observe($("atlas"))
+			function showRows(key) {
+				category = key
+				offset = 0
+				$("scope-filter").value = ""
+				$("scope-tabs").replaceChildren()
+				for (const [id, label] of Object.entries(metrics)) {
+					const b = button(
+						(id === "files" ? "Paths" : label) +
+							" " +
+							format(id === "files" ? entries.length : scope[id].length),
+						() => showRows(id),
+					)
+					b.setAttribute("aria-pressed", key === id)
+					$("scope-tabs").append(b)
+				}
+				renderRows()
+			}
+			$("scope-filter").oninput = () => {
+				offset = 0
+				renderRows()
+			}
+			function renderRows() {
+				const query = $("scope-filter").value.toLowerCase()
+				const rows = $("breakdown")
+				rows.replaceChildren()
+				const isPath = category === "files"
+				const list = (isPath ? entries : scope[category]).filter(
+					(n) =>
+						!query ||
+						[n.path, n.name, n.file, n.target, n.message].some((s) =>
+							s?.toLowerCase().includes(query),
+						),
+				)
+				if (!list.length) {
+					rows.append(
+						element(
+							"p",
+							query
+								? "No matches."
+								: isPath
+									? scope.scanned
+										? "Scanned source file."
+										: "Outside the Effect scan."
+									: "No " + metrics[category].toLowerCase() + " here.",
+							"muted",
+						),
+					)
+				} else if (isPath) {
+					const head = element("div", "", "entry row")
+					head.id = "entries-label"
+					for (const text of ["Path", ...Object.values(metrics)]) head.append(element("span", text))
+					rows.append(head)
+				}
+				for (const n of list.slice(offset, offset + pageSize)) {
+					if (isPath) {
+						const row = button("", () => selectPath(n), "entry row")
+						row.append(element("strong", scope === repo ? n.path : n.name))
+						for (const field of Object.keys(metrics)) {
+							const cell = element("span", format(value(n, field)))
+							if (field === $("measure").value) cell.className = "primary"
+							if (field === "issues" && n.issues.length) cell.classList.add("has-issues")
+							if (field !== "files" && !n.scanned) cell.textContent = "—"
+							row.append(cell)
+						}
+						rows.append(row)
+					} else {
+						const service = byId.get(n.id || n.target || n.serviceId)
+						const row = button(
+							"",
+							() => {
+								visit(service.id, n)
+								showView(false)
+							},
+							"row",
+						)
+						const body = element("span", n.message || service.name + (n.via ? " · " + n.via : ""))
+						body.append(element("code", locationOf(n)))
+						row.append(body, element("span", "→"))
+						rows.append(row)
+					}
+				}
+				const footer = $("code-pages")
+				footer.replaceChildren(
+					element(
+						"small",
+						list.length
+							? `${offset + 1}–${Math.min(offset + pageSize, list.length)} of ${format(list.length)}`
+							: "",
+					),
+				)
+				pager(
+					footer,
+					offset,
+					pageSize,
+					list.length,
+					(next) => {
+						offset = next
+						renderRows()
+					},
+					"results",
+				)
+			}
+			$("summary").textContent =
+				format(repo.files) +
+				" files · " +
+				format(files) +
+				" scanned · " +
+				format(findings.length) +
+				" findings"
+			selectPath(repo)
+			showView(!root)
 		</script>
 	</body>
 </html>

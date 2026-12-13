@@ -2,6 +2,7 @@ import { join } from "node:path"
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import { Console, Effect, FileSystem, Graph, Number as Num, Option, Schema } from "effect"
 import { CliError, Command, Flag } from "effect/cli"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { audit, type Audit, type Site, type Write } from "./lib/effect-audit-scan.ts"
 
 const location = (site: Site) => `${site.file}:${site.line}`
@@ -160,7 +161,7 @@ export function jsonReport({ files, graph, consumers, writes }: Audit, findings:
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
 
 const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
-	result: Audit,
+	result: Effect.Success<ReturnType<typeof audit>>,
 	name: Option.Option<string>,
 ) {
 	const root = Option.isSome(name)
@@ -170,8 +171,19 @@ const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 		: null
 	const fs = yield* FileSystem.FileSystem
 	const template = yield* fs.readFileString(join(import.meta.dirname, "lib", "effect-audit.html"))
+	// Only the visual report needs the Git inventory. Include local sources seen by tsrs as well.
+	const git = yield* ChildProcessSpawner.ChildProcessSpawner
+	const tracked = yield* git
+		.string(ChildProcess.make("git", ["ls-files", "-z"]))
+		.pipe(Effect.orElseSucceed(() => ""))
+	const scanned = new Set(result.sourceFiles)
+	const otherFiles = [...new Set(tracked.split("\0"))].filter(
+		(file) => file.length > 0 && !scanned.has(file),
+	)
 	const data = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
 		...jsonReport(result, collectFindings(result)),
+		scanned: result.sourceFiles,
+		otherFiles,
 		root,
 	})
 	// Paths and literal service keys can contain script end tags or replacement patterns.
@@ -187,7 +199,9 @@ const command = Command.make(
 		),
 		html: Flag.Boolean("html").pipe(
 			Flag.withDefault(false),
-			Flag.withDescription("Export a standalone interactive graph, optionally focused with --tree"),
+			Flag.withDescription(
+				"Export an interactive codebase map and service graph, optionally focused with --tree",
+			),
 		),
 		json: Flag.Boolean("json").pipe(
 			Flag.withDefault(false),

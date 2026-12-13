@@ -285,7 +285,12 @@ export const audit = (config: string) =>
 			compilerCall("scan " + config, () => {
 				const project = api.createSnapshot({ openProjects: [config] }).getConfiguredProject(config)
 				if (!project) throw new Error("Could not load " + config)
-				return scan(project)
+				return {
+					...scan(project),
+					sourceFiles: project.parsedCommandLine.fileNames.map((file) =>
+						relative(process.cwd(), file),
+					),
+				}
 			}),
 		(api) => compilerCall("close", () => api.close()),
 	)
