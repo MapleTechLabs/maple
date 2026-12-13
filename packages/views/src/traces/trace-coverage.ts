@@ -1,5 +1,6 @@
 import { Option } from "effect"
-import type { TraceData } from "./trace-data"
+import { findSpanById } from "../service-map/trace-flow/flow-graph"
+import type { SpanNodeData, TraceData } from "./trace-data"
 
 // How much of what was sent a trace view stands for: the span cap on one read, and sampling.
 
@@ -27,9 +28,9 @@ export const truncationLabel = (trace: Coverage): Option.Option<string> => {
 	)
 }
 
-/** A sample rate as the N of "1 in N": whole when it is, else one decimal. */
+/** A sample rate as the N of "1 in N": whole from 10 up, else at most two decimals. */
 const rateText = (rate: number): string =>
-	rate.toLocaleString("en-US", { maximumFractionDigits: rate >= 10 ? 0 : 1 })
+	rate.toLocaleString("en-US", { maximumFractionDigits: rate >= 10 ? 0 : 2 })
 
 /**
  * "sampled 1 in N" for a span whose stored row stands for N spans. None when it was not sampled
@@ -39,7 +40,29 @@ export const sampledLabel = (sampleRate: number | undefined): Option.Option<stri
 	Option.fromNullishOr(sampleRate).pipe(
 		Option.filter((rate) => Number.isFinite(rate) && rate > 1),
 		Option.map(rateText),
-		// A rate that rounds down to 1 is not worth a label.
+		// A rate that rounds down to 1 (under 1.005) is not worth a label.
 		Option.filter((text) => text !== "1"),
 		Option.map((text) => `sampled 1 in ${text}`),
 	)
+
+/** Whether the loaded spans hold `spanId` itself: the placeholder for an absent parent does not count. */
+export const hasLoadedSpan = (rootSpans: ReadonlyArray<SpanNodeData>, spanId: string): boolean => {
+	const node = findSpanById(rootSpans, spanId)
+	return node !== undefined && node.isMissing !== true
+}
+
+/**
+ * What a trace says when the span its URL names is not among the loaded ones: past the span cap
+ * of a cut trace, or never stored. None when no span is named or the named one is loaded.
+ */
+export const missingSpanLabel = (
+	trace: Pick<TraceData, "rootSpans" | "truncated">,
+	spanId: string | undefined,
+): Option.Option<string> =>
+	spanId === undefined || spanId === "" || findSpanById(trace.rootSpans, spanId) !== undefined
+		? Option.none()
+		: Option.some(
+				trace.truncated === true
+					? "It is not among the spans this view loaded for the trace."
+					: "No span with that id is stored for this trace.",
+			)

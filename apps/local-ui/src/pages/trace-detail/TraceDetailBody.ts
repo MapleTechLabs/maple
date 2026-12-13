@@ -10,7 +10,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { SpanPanel, SpanPanelEvents } from "@maple/views/kit/traces/SpanPanel"
 import { Timeline, TimelineEvents } from "@maple/views/kit/traces/Timeline"
-import { TraceTruncationNotice } from "@maple/views/kit/traces/TraceTruncationNotice"
+import { MissingSpanNotice, TraceTruncationNotice } from "@maple/views/kit/traces/TraceTruncationNotice"
 import { Waterfall, WaterfallEvents } from "@maple/views/kit/traces/Waterfall"
 import { LogSheet, LogSheetEvents } from "@maple/views/logs/sheet/LogSheet"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
@@ -46,6 +46,8 @@ export type BodyInputs = Readonly<{
 	trace: TraceData
 	view: TraceView
 	selected: SpanNodeData | undefined
+	/** The span the URL names, loaded or not. */
+	spanId: string | undefined
 	timeFormat: TimeFormat
 }>
 
@@ -186,7 +188,11 @@ export const LoadedBody = (h: H, model: LocalTraceDetailModel, inputs: BodyInput
 		VStack(h, { shrink: true, grow: true }).children(
 			h.div
 				.class(stripClass("header", "shrink-0 space-y-2"))
-				.children(AnatomyStrip(h, inputs.trace), TraceTruncationNotice(h, inputs.trace)),
+				.children(
+					AnatomyStrip(h, inputs.trace),
+					TraceTruncationNotice(h, inputs.trace),
+					MissingSpanNotice(h, inputs.trace, inputs.spanId),
+				),
 			h.div.class("min-h-0 flex-1").children(TraceViewTabs(h, model, inputs)),
 		),
 		inputs.selected !== undefined && SpanPanelAside(h, inputs, inputs.selected, refreshKey),

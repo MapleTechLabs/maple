@@ -62,6 +62,11 @@ describe("stepMatchCursor", () => {
 		expect(stepMatchCursor(2, 0, false)).toBe(0)
 	})
 
+	it("steps from the last match when a trace read again left fewer than the cursor counted", () => {
+		expect(stepMatchCursor(5, 3, false)).toBe(1)
+		expect(stepMatchCursor(5, 3, true)).toBe(2)
+	})
+
 	it("the cursor names its match; none before the first step", () => {
 		const matches = searchSpans(TREE, "span")
 		expect(matchAt(matches, 0)).toEqual(Option.none())

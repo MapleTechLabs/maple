@@ -34,12 +34,13 @@ import { TabsView } from "@maple/views/kit/Tabs"
 import { TraceIdBadge } from "@maple/views/kit/TraceBadges"
 import { SpanPanel, SpanPanelEvents } from "@maple/views/kit/traces/SpanPanel"
 import { Timeline, TimelineEvents } from "@maple/views/kit/traces/Timeline"
-import { TraceTruncationNotice } from "@maple/views/kit/traces/TraceTruncationNotice"
+import { MissingSpanNotice, TraceTruncationNotice } from "@maple/views/kit/traces/TraceTruncationNotice"
 import { Waterfall, WaterfallEvents } from "@maple/views/kit/traces/Waterfall"
 import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
+import { hasLoadedSpan } from "@maple/views/traces/trace-coverage"
 import type { SpanEvents, SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { Subscription } from "effect/ui"
@@ -294,7 +295,7 @@ function correlationArgs(props: TraceViewProps, hierarchy: HierarchyResult): Cor
 }
 
 const isLoadedSpan = (hierarchy: HierarchyResult, spanId: string): boolean =>
-	Option.exists(loadedOf(hierarchy), (trace) => findSpanById(trace.data.rootSpans, spanId) !== undefined)
+	Option.exists(loadedOf(hierarchy), (trace) => hasLoadedSpan(trace.data.rootSpans, spanId))
 
 const spanNotLoadedToast = () =>
 	toast(
@@ -525,6 +526,7 @@ const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queri
 				onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
 			}),
 			TraceTruncationNotice(h, trace.data, "shrink-0"),
+			MissingSpanNotice(h, trace.data, props.spanId, "shrink-0"),
 			ErrorCallout(h, errors, selected?.spanId, picked),
 			ProductEvents(h, valueOf(queries.productEvents) ?? [], picked),
 			props.isMobile
@@ -713,6 +715,7 @@ const PeekLoaded = (
 						onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
 					}),
 					TraceTruncationNotice(h, trace.data, "shrink-0"),
+					MissingSpanNotice(h, trace.data, props.spanId, "shrink-0"),
 					ErrorCallout(h, errors, selected?.spanId, picked),
 					SplitView(
 						h,
@@ -801,7 +804,8 @@ export const TraceViewComponent = TraceViewDef.make({
 		ChangedColorBy: ($, { colorBy }) => $.evolve({ colorBy }),
 		// A link inside this trace selects its span; any other opens that trace at the span.
 		RequestedLinkedSpan: ($, { traceId, spanId }) => {
-			if (traceId !== $.props.traceId)
+			// The route keeps a pasted id's whitespace; the trace it loaded is the trimmed one.
+			if (traceId !== Str.trim($.props.traceId))
 				return $.run(
 					Navigate.make({
 						url: hrefOf(AppRoute.Trace({ traceId, search: { spanId, view: $.props.view } })),

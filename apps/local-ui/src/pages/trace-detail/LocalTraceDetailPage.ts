@@ -13,7 +13,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { LOG_LIMIT } from "@maple/views/kit/traces/SpanQueries"
-import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
+import { hasLoadedSpan } from "@maple/views/traces/trace-coverage"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { Number as Num, Array as Arr, Option, Schema } from "effect"
@@ -64,6 +64,7 @@ const Body = (h: H, model: LocalTraceDetailModel, props: NativePageProps, querie
 					trace,
 					view: viewOf(props),
 					selected: selectedSpanOf(props, trace),
+					spanId: queryOf(props.context.location).get("spanId") || undefined,
 					timeFormat: props.context.timeFormat,
 				},
 				String(model.refreshVersion),
@@ -180,9 +181,8 @@ export const LocalTraceDetailPageNoDeps = LocalTraceDetailDef.make({
 					Navigate.make({ hash: linkedSpanHash($.props, traceId, spanId), isReplace: false }),
 				)
 			// A span past the cap, or never stored, is not in the tree: selecting it would close the panel.
-			const isLoaded = Option.exists(
-				loadedTrace($.queries.trace),
-				(trace) => findSpanById(trace.rootSpans, spanId) !== undefined,
+			const isLoaded = Option.exists(loadedTrace($.queries.trace), (trace) =>
+				hasLoadedSpan(trace.rootSpans, spanId),
 			)
 			return isLoaded ? $.run(replace($.props, { spanId })) : $.model
 		},

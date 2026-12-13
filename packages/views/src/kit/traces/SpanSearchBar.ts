@@ -48,8 +48,9 @@ export const SpanSearchBar = <M>(h: Html.H<M>, state: SpanSearchState, events: S
 			.on("input", ({ value }) => events.changedSearch(value))
 			.on(
 				"keydown",
-				({ key, shift }) =>
-					(key === "Enter" && state.matchCount > 0) || key === "Escape"
+				// Enter that confirms an input method's text is not a step to the next match.
+				({ key, shift, composing }) =>
+					!composing && ((key === "Enter" && state.matchCount > 0) || key === "Escape")
 						? events.pressedSearchKey(key, shift)
 						: undefined,
 				{ preventDefault: true },

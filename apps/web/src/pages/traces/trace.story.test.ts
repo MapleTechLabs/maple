@@ -210,6 +210,21 @@ describe("trace", () => {
 			}),
 		))
 
+	it("a link to this trace selects its span when the route's id carries whitespace", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({ traceId: ` ${FIXTURE_TRACE} `, view: "waterfall" })
+				loaded(s)
+				s.send(
+					TraceViewMessage.RequestedLinkedSpan({
+						traceId: FIXTURE_TRACE,
+						spanId: FIXTURE_DB.spanId,
+					}),
+				).emitted(TraceViewEvents.SelectedSpan({ spanId: FIXTURE_DB.spanId }))
+				assert.isFalse(Arr.some(s.pending, (run) => run.command.name === Navigate.key))
+			}),
+		))
+
 	it("a link to a span of this trace that is not loaded keeps the selection and says so", () =>
 		story(
 			Effect.gen(function* () {
@@ -290,6 +305,25 @@ describe("trace page", () => {
 		assert.notInclude(whole, "Showing")
 		assert.include(counted, "Showing 4 of 12,431 spans")
 		assert.include(uncounted, "Showing 4 spans of a larger trace")
+	})
+
+	it("a URL naming a span the trace did not load says so, past the cap or never stored", async () => {
+		const at = (spanId: string | undefined, truncated: boolean) =>
+			componentHtml(
+				TracePageNoDeps,
+				traceFixtureProps(spanId === undefined ? {} : { spanId }),
+				traceFixtureLayer({ hierarchy: { ok: { ...FIXTURE_TRACE_DATA, truncated } } }),
+			)
+		const [none, loadedSpan, cut, absent] = await Promise.all([
+			at(undefined, true),
+			at(FIXTURE_DB.spanId, true),
+			at("ffffffffffffffff", true),
+			at("ffffffffffffffff", false),
+		])
+		assert.notInclude(none, "The linked span is not shown")
+		assert.notInclude(loadedSpan, "The linked span is not shown")
+		assert.include(cut, "It is not among the spans this view loaded for the trace.")
+		assert.include(absent, "No span with that id is stored for this trace.")
 	})
 
 	it("below md the selected span opens in a bottom sheet instead of the split", async () => {

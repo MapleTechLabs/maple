@@ -42,12 +42,16 @@ export const searchSpans = (rootSpans: ReadonlyArray<SpanNodeData>, query: strin
 	return matches
 }
 
-/** Enter / Shift+Enter over `count` matches: the next 1-based cursor, wrapping at both ends. */
+/**
+ * Enter / Shift+Enter over `count` matches: the next 1-based cursor, wrapping at both ends. A
+ * cursor past `count` (the trace was read again with fewer matches) steps from the last match.
+ */
 export const stepMatchCursor = (cursor: number, count: number, isShift: boolean): number => {
 	if (count === 0) return 0
 	const direction = isShift ? -1 : 1
 	if (cursor === 0) return isShift ? count : 1
-	return Num.increment(Num.remainder(Num.sum(Num.sum(Num.decrement(cursor), direction), count), count))
+	const at = Num.ReducerMin.combine(cursor, count)
+	return Num.increment(Num.remainder(Num.sum(Num.sum(Num.decrement(at), direction), count), count))
 }
 
 /** The match the cursor is on, if any. */
