@@ -14,7 +14,7 @@ import { Array as Arr, Effect, Option, type Scope, Predicate } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, expect, it } from "vitest"
 import { DEFAULT_QUICK_START_STATE } from "../onboarding/model/quick-start-state"
-import { LAB_SOURCES } from "../../lab/cost-fixture"
+import { LAB_SOURCES, labTotals } from "../../lab/cost-fixture"
 import { GITHUB } from "../code-review/fixture-data"
 import { AUTO, homeKey, type Layout } from "../../data/overview-layout"
 import { Navigate, RefreshInfraSurfaces, ShowToast } from "../../app-requests"
@@ -22,7 +22,7 @@ import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
 import { dropsAfter, HoldFocus, TakeFocus } from "./Customize"
 import { DEFAULT_HINT, type FacetsHint } from "./data"
 import type { Search } from "./derive"
-import { ABSENT, FACETS, OVERVIEW_NOW, PRESENT, SAMPLED_SERIES, SERIES } from "./fixture-data"
+import { ABSENT, FACETS, OVERVIEW_NOW, PRESENT, SAMPLED_SERIES, SERIES, SNAPSHOT } from "./fixture-data"
 import { overviewFixtureProps } from "./fixtures"
 import {
 	CompleteOverviewReloadSpin,
@@ -288,6 +288,72 @@ describe("overview reads", () => {
 					saved({ order: ["telemetry", "reviews"], suggestions: false })
 					assert.isFalse(isReading(s, "costSources"))
 					assert.isFalse(isReading(s, "snapshot"))
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("keeps the Undo count across a return to a parked page, so an old timer cannot end a new Undo", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const layout = { ...AUTO, order: ["reviews", "deployments"] } as const
+					const home = { layout, visits: [] }
+					const key = homeKey("org_story", "user_fixture")
+					const s = yield* Story.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					s.loaded("home", { key, state: home }).pipe(waiting)
+					s.send(OverviewMessage.EditedSection({ id: "deployments", action: "remove" }))
+						.pipe(waiting)
+						.expectExact(SaveLayout, ExpireUndo)
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).keepPending(ExpireUndo)
+					s.send(OverviewMessage.Revived()).pipe(waiting)
+					expect(s.model.home.removed).toBeNull()
+					expect(s.model.home.undoVersion).toBe(1)
+					s.resolve(RetryOverviewReads, Component.noop)
+						.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
+						.pipe(waiting)
+					// Until the layout is read again the page reads for every card, the removed one included.
+					s.keepPending("deployments")
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("keeps an open preview when a read that lands would lead with another suggestion", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const layout = { ...AUTO, order: ["cost", "services"] } as const
+					const home = { layout, visits: [] }
+					const key = homeKey("org_story", "user_fixture")
+					const page = yield* HtmlScene.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					page.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					page.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					page.loaded("home", { key, state: home })
+					page.loaded("facets", facetsAnswer(["production"]))
+					page.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
+					page.loaded("snapshot", SNAPSHOT)
+					const loadedNow = ["entry", "home", "facets", "snapshot"]
+					for (const { name, args } of page.queryInfo)
+						if (args !== undefined && !loadedNow.includes(name)) page.keepPending(name as never)
+					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
+					const preview = HtmlLocator.role("group", { name: "Preview" })
+					page.click(HtmlLocator.role("button", { name: /Explore the service map/ }))
+					page.expectMount(HoldFocus({}))
+					page.expect(preview).toExist()
+					// Spend with no budget lands: the budget suggestion would lead, but the open preview stays.
+					page.loaded("costSources", LAB_SOURCES.synced)
+					page.loaded("totals", { key: "0:", value: labTotals({ days: 14, filters: undefined }) })
+					page.loaded("budgets", { budgets: [] })
+					page.expect(preview).toExist()
+					page.expect(HtmlLocator.role("button", { name: /Preview budget alerts/ })).toBeAbsent()
+					page.keepPending("spend")
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -672,6 +738,7 @@ describe("overview retries and reload", () => {
 							infra: {
 								presence: null,
 								isPresenceFailed: true,
+								isConfirmed: false,
 								integrations: NO_INTEGRATIONS_CONNECTED,
 								remembered: null,
 							},

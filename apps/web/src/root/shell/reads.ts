@@ -118,6 +118,7 @@ export const enterOrg =
 			hasRequestedSidebarData: false,
 			infraPresence: InfraPresenceData.Idle(),
 			integrations: PENDING_INTEGRATIONS,
+			isInfraConfirmed: false,
 			dashboards: DashboardsData.Idle(),
 			alertsInboxCount: null,
 			onCall: OnCallData.Idle(),

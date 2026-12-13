@@ -18,6 +18,7 @@ import { NavAudience, NavSurface } from "./root/shell/nav"
 export const NativeInfraSurfaces = Schema.Struct({
 	presence: Schema.NullOr(Schema.Array(InfraSurfaceLiteral)),
 	isPresenceFailed: Schema.Boolean,
+	isConfirmed: Schema.Boolean,
 	integrations: Schema.Record(Schema.Literals(INTEGRATION_IDS), Schema.NullOr(Schema.Boolean)),
 	remembered: Schema.NullOr(Schema.Array(NavSurface)),
 })
@@ -99,6 +100,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 			: {
 					presence: context.infra.presence,
 					isPresenceFailed: context.infra.isPresenceFailed,
+					isConfirmed: context.infra.isConfirmed,
 					integrations: context.infra.integrations,
 					remembered: context.infra.remembered ?? null,
 				},

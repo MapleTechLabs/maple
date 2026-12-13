@@ -17,6 +17,7 @@ export const CLOUDFLARE_ONLY: IntegrationFlags = { ...NO_INTEGRATIONS_CONNECTED,
 export const settledInfra = (integrations: IntegrationFlags = CLOUDFLARE_ONLY) => ({
 	presence: null,
 	isPresenceFailed: false,
+	isConfirmed: true,
 	integrations,
 	remembered: undefined,
 })

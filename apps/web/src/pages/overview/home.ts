@@ -16,7 +16,6 @@ import {
 	Idea,
 	type HomeState,
 } from "../../data/overview-layout"
-import { integrationsAnswered } from "../../data/infra-surfaces"
 import { resolveWindow } from "../../data/time-range"
 import { presentSources, surfacesOf } from "../infra/overview/derive"
 import { hasSynced } from "../cost/shared/derive"
@@ -143,8 +142,9 @@ const isMissing = (s: Inputs, id: SectionId): boolean => {
 		}
 		case "infra": {
 			const infra = context.infra
-			// The set remembered from the last visit is not an answer about now.
-			if (!infra || infra.presence === null || !integrationsAnswered(infra.integrations)) return false
+			// Neither the set remembered from the last visit nor one a failed lookup left standing
+			// is an answer about now.
+			if (!infra || infra.presence === null || !infra.isConfirmed) return false
 			const surfaces = surfacesOf(infra.presence, infra)
 			return surfaces._tag === "Only" && presentSources(surfaces)?.length === 0
 		}
@@ -180,6 +180,10 @@ export const homeOf = (s: Inputs) => {
 	// A new installation still needs the service setup state.
 	if (available.length === 1 && available[0] === "telemetry") available.unshift("services")
 	const order = activeSections(state, available, allowed)
+	// A saved order with no card this viewer may still see shows the suggested cards, and reads as such.
+	const isArranged =
+		Arr.some(state.layout.order ?? [], (id) => allowed.includes(id)) ||
+		(state.layout.cards?.length ?? 0) > 0
 	const hidden = Arr.filter(allowed, (id) => !order.includes(id))
 	// Without suggestions, a section that needs setup is one more card to add.
 	// So is Code reviews for a viewer who may not set it up: the card says why it is empty.
@@ -188,7 +192,7 @@ export const homeOf = (s: Inputs) => {
 		? Arr.filter(hidden, (id) => isMissing(s, id) && canSetUp(id))
 		: []
 	const addable = Arr.filter(hidden, (id) => !missing.includes(id))
-	return { ready, key, state, allowed, available, order, infra, connected, missing, addable }
+	return { ready, key, state, allowed, available, order, isArranged, infra, connected, missing, addable }
 }
 export type Home = ReturnType<typeof homeOf>
 /** Until the local layout arrives, avoid starting reads for sections the user hid. */

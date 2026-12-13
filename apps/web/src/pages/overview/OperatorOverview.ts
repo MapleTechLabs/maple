@@ -79,7 +79,14 @@ import {
 	usageWindow,
 	windowOf,
 } from "./derive"
-import { AlertsUnavailable, HealthList, LiveAlerts, type HealthInputs, type SliceSearch } from "./Health"
+import {
+	AlertsUnavailable,
+	healthData,
+	HealthList,
+	LiveAlerts,
+	type HealthInputs,
+	type SliceSearch,
+} from "./Health"
 import {
 	CompleteOverviewReloadSpin,
 	LoadOverviewChartRuntime,
@@ -868,7 +875,8 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const isRuntimeFailed = $.model.chartRuntime._tag === "Failed"
 			const revived = $.evolve({
 				visit: Num.increment($.model.visit),
-				home: initHome,
+				// A timer from before the page was parked must not match the next removal's Undo.
+				home: { ...initHome, undoVersion: $.model.home.undoVersion },
 				refreshVersion: 0,
 				isReloading: false,
 				charts: initCharts(),
@@ -1058,8 +1066,8 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 					},
 					[
 						...LiveAlerts(h, health),
-						// The Services card says it itself, but only once its snapshot has loaded.
-						home.order.includes("services") && !AsyncData.isFailure(health.snapshot)
+						// The Services card says it itself, but only once it has rows to say it over.
+						home.order.includes("services") && AsyncData.hasData(healthData(health))
 							? null
 							: AlertsUnavailable(h, health),
 						setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup)),

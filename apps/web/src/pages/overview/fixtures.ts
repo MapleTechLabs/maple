@@ -305,6 +305,7 @@ export const overviewFixtureProps = (orgId: string, search: Search, answers: Ove
 						integrations: NO_INTEGRATIONS_CONNECTED,
 						remembered: null,
 						isPresenceFailed: false,
+						isConfirmed: true,
 					},
 				}
 			: undefined),

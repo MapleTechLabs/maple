@@ -173,6 +173,7 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	infra: {
 		presence: presenceOf(model.shell),
 		isPresenceFailed: AsyncData.isFailure(model.shell.infraPresence),
+		isConfirmed: model.shell.isInfraConfirmed,
 		integrations: model.shell.integrations,
 		remembered: model.shell.rememberedSurfaces[orgId] ?? null,
 	},

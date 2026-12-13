@@ -215,6 +215,7 @@ const fold = (model: ShellState, message: ShellMessage): ShellStep => {
 					onSome: (surfaces) => InfraPresenceData.Success({ data: surfaces }),
 				}),
 				integrations: message.integrations,
+				isInfraConfirmed: message.isComplete,
 			}))
 		case "FailedLoadInfraSurfaces":
 			return surfacesAnswered(model, message.orgId, (current) => ({
@@ -223,6 +224,7 @@ const fold = (model: ShellState, message: ShellMessage): ShellStep => {
 				integrations: AsyncData.isRefreshing(current.infraPresence)
 					? current.integrations
 					: NO_INTEGRATIONS_CONNECTED,
+				isInfraConfirmed: false,
 			}))
 		case "SucceededLoadSources":
 			return forOrg(model, message.orgId, (current) => ({

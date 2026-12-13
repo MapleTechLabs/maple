@@ -30,6 +30,7 @@ const surfacesAnswer = (
 		orgId,
 		maybeSurfaces: Option.some(surfaces),
 		integrations: statuses(connected),
+		isComplete: true,
 	})
 
 const signedIn = (overrides: Partial<ShellState> = {}): ShellState => ({
@@ -154,10 +155,26 @@ describe("native shell update: infra surfaces", () => {
 				orgId: "org_parity",
 				maybeSurfaces: Option.none(),
 				integrations: statuses({ cloudflare: true }),
+				isComplete: false,
 			}),
 		).model
 		expect(probeFailed.infraPresence._tag).toBe("Failure")
 		expect(probeFailed.integrations.cloudflare).toBe(true)
+	})
+
+	test("only an answer in full confirms the surfaces, and a failed read after it takes that back", () => {
+		const complete = answered(signedIn(), false).model
+		expect(complete.isInfraConfirmed).toBe(true)
+		const failure = ShellMessage.FailedLoadInfraSurfaces({ orgId: "org_parity" })
+		expect(updateShell(complete, failure).model.isInfraConfirmed).toBe(false)
+		// One status lookup failed: its `false` stands in, so nothing is confirmed.
+		const partial = ShellMessage.SucceededLoadInfraSurfaces({
+			orgId: "org_parity",
+			maybeSurfaces: Option.some([]),
+			integrations: statuses(),
+			isComplete: false,
+		})
+		expect(updateShell(signedIn(), partial).model.isInfraConfirmed).toBe(false)
 	})
 
 	test("a late answer for an org the shell has left remembers nothing", () => {

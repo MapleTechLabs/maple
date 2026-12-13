@@ -106,10 +106,15 @@ describe("personalized overview", () => {
 		expect(text).toContain("Firing alerts are not shown.")
 	})
 
+	it("says alerts could not be read while the Services card still waits for its rows", async () => {
+		const text = textOf(await operator({ ...LOADED, incidents: "failed", snapshot: null }))
+		expect(text).toContain("Couldn't load alert status")
+	})
+
 	it("waits for a live infrastructure answer before pitching its setup", async () => {
 		const answers = { ...LOADED, home: { layout: { ...AUTO, order: ["services"] }, visits: [] } } as const
 		const props = overviewFixtureProps("org_view", {}, answers)
-		const withInfra = (presence: [] | null) =>
+		const withInfra = (presence: [] | null, isConfirmed: boolean) =>
 			componentHtml(
 				OperatorOverviewNoDeps,
 				{
@@ -119,6 +124,7 @@ describe("personalized overview", () => {
 						infra: {
 							presence,
 							isPresenceFailed: false,
+							isConfirmed,
 							integrations: NO_INTEGRATIONS_CONNECTED,
 							remembered: [],
 						},
@@ -127,8 +133,61 @@ describe("personalized overview", () => {
 				overviewFixtureLayer(answers),
 			)
 		// Only what the last visit remembered: the probe has not answered yet.
-		expect(textOf(await withInfra(null))).not.toContain("Connect infrastructure")
-		expect(textOf(await withInfra([]))).toContain("Connect infrastructure")
+		expect(textOf(await withInfra(null, false))).not.toContain("Connect infrastructure")
+		// A lookup or a refresh failed: the empty answer that stands does not say nothing is connected.
+		expect(textOf(await withInfra([], false))).not.toContain("Connect infrastructure")
+		expect(textOf(await withInfra([], true))).toContain("Connect infrastructure")
+	})
+
+	it("says so when an empty infrastructure answer is one a failed lookup left standing", async () => {
+		const answers = { ...LOADED, home: { layout: { ...AUTO, order: ["infra"] }, visits: [] } } as const
+		const props = overviewFixtureProps("org_view", {}, answers)
+		const card = async (isConfirmed: boolean) =>
+			textOf(
+				await componentHtml(
+					OperatorOverviewNoDeps,
+					{
+						...props,
+						context: {
+							...props.context,
+							infra: {
+								presence: [],
+								isPresenceFailed: false,
+								isConfirmed,
+								integrations: NO_INTEGRATIONS_CONNECTED,
+								remembered: null,
+							},
+						},
+					},
+					overviewFixtureLayer(answers),
+				),
+			)
+		expect(await card(false)).toContain("Couldn't check every infrastructure source.")
+		expect(await card(true)).toContain("No infrastructure sources reported in the last hour.")
+	})
+
+	it("explains the suggested cards when the saved order names none this viewer may see", async () => {
+		const answers = {
+			...LOADED,
+			home: { layout: { ...AUTO, order: ["deployments"] }, visits: [] },
+		} as const
+		const props = overviewFixtureProps("org_view", {}, answers)
+		const viewer = {
+			userId: "member",
+			telemetry: true,
+			deployments: false,
+			budgets: false,
+			reviews: false,
+		}
+		const text = textOf(
+			await componentHtml(
+				OperatorOverviewNoDeps,
+				{ ...props, context: { ...props.context, overviewViewer: viewer } },
+				overviewFixtureLayer(answers),
+			),
+		)
+		expect(text).toContain("Why these sections?")
+		expect(text).not.toContain("Your layout, saved in this browser.")
 	})
 
 	it("keeps Code reviews a card to add for a viewer who may not set it up", async () => {

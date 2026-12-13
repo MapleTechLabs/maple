@@ -43,6 +43,8 @@ export interface ShellInfraSurfaces {
 	readonly presence: ReadonlyArray<InfraSurfaceLiteral> | null
 	/** The probe failed: `presence` stays `null` for good, so readers stop waiting on it. */
 	readonly isPresenceFailed: boolean
+	/** The last read answered in full; `false` when a lookup or a refresh failed, whatever still stands. */
+	readonly isConfirmed: boolean
 	readonly integrations: IntegrationFlags
 	/** The org's surfaces as of its last visit, until the live answer is complete. */
 	readonly remembered: ReadonlyArray<NavSurface> | undefined

@@ -48,6 +48,7 @@ const surfacesAnswer = (
 		orgId,
 		maybeSurfaces: Option.some(surfaces),
 		integrations: statuses(connected),
+		isComplete: true,
 	})
 
 /** The root signed in to the org on `route`, its shell entered with `shell` laid over it. */

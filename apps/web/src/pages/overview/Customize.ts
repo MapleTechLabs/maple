@@ -193,8 +193,9 @@ export const TakeFocus = Mount.make("FocusOverviewControl", {}, (element: HTMLEl
 )
 
 /**
- * Undo takes the focus the removed card gave up. When it goes while holding it (the timer ran out,
- * or a whole layout came back), the page menu takes it; a restored card takes it itself.
+ * Undo and an open preview take the focus what they replaced gave up. When one goes while holding
+ * it (the timer ran out, a read took the preview away), the page menu takes it; a restored card or
+ * the preview's link takes it itself.
  */
 export const HoldFocus = Mount.make("HoldOverviewUndoFocus", {}, (element: HTMLElement) =>
 	Effect.gen(function* () {
@@ -202,7 +203,7 @@ export const HoldFocus = Mount.make("HoldOverviewUndoFocus", {}, (element: HTMLE
 		yield* Effect.addFinalizer(() =>
 			Effect.sync(() => {
 				const active = document.activeElement
-				if (active === null || active === document.body || active === element)
+				if (active === null || active === document.body || element.contains(active))
 					document.querySelector<HTMLElement>(`[aria-label="${PAGE_MENU}"]`)?.focus()
 			}),
 		)
@@ -369,7 +370,7 @@ export const OverviewDescription = (h: H, model: HomeModel, home: Home, hasFilte
 	if (!home.ready) return hint
 	return HStack(h, { as: "span", wrap: true, className: "gap-x-3 gap-y-1" }).children(
 		hint,
-		isCustom(home.state.layout)
+		home.isArranged
 			? HStack(h, { as: "span", wrap: true, className: "gap-x-1.5" }).children(
 					model.isUnsaved
 						? "Your layout, for this visit only: this browser could not save it."
@@ -405,7 +406,7 @@ const reason = (home: Home, id: SectionId) => {
 
 /** Why the automatic layout shows these sections; a layout the user arranged needs no reason. */
 export const Explanation = (h: H, model: HomeModel, home: Home) =>
-	home.ready && model.explaining && !isCustom(home.state.layout)
+	home.ready && model.explaining && !home.isArranged
 		? Card(h, "gap-2 p-4").children(
 				Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
 					home.state.visits.length === 0

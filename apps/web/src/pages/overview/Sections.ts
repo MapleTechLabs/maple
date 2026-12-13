@@ -45,6 +45,7 @@ import {
 	cardView,
 	dragBar,
 	dropsAfter,
+	HoldFocus,
 	sections,
 	TakeFocus,
 	UndoSlot,
@@ -262,10 +263,14 @@ const cost = (h: H, q: Queries, startTime: string | undefined, view: string) =>
 
 const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: string) => {
 	if (home.infra === null) return loading(h)
-	if (home.infra.length === 0)
-		return context.infra?.isPresenceFailed
-			? note(h, "Couldn't check infrastructure sources.")
+	if (home.infra.length === 0) {
+		const probe = context.infra
+		if (probe?.isPresenceFailed) return note(h, "Couldn't check infrastructure sources.")
+		// A lookup or a refresh failed, so the empty answer that stands is not the last word.
+		return probe && probe.presence !== null && !probe.isConfirmed
+			? note(h, "Couldn't check every infrastructure source.")
 			: note(h, "No infrastructure sources reported in the last hour.")
+	}
 	const rows = Arr.map(home.infra, (id) => ({ id, state: sourceStateOf(q[id]) }))
 	const time = { timePreset: "1h" }
 	const findings = Arr.flatMap(rows, ({ state }) =>
@@ -489,11 +494,12 @@ export const errorTrend = (h: H, q: Queries) => {
 	)
 }
 
-const ideaFor = (home: Home, q: Queries, context: NativePageContext): Idea | null => {
+/** Every suggestion the page could make now, the one it would lead with first. */
+const ideasFor = (home: Home, q: Queries, context: NativePageContext): ReadonlyArray<Idea> => {
 	const { suggestions, dismissed } = home.state.layout
-	if (!home.ready || !suggestions) return null
+	if (!home.ready || !suggestions) return []
 	const totals = loaded(q.totals)?.value
-	for (const id of home.order) {
+	const forCard = (id: SectionId): ReadonlyArray<Idea> => {
 		if (
 			id === "cost" &&
 			context.overviewViewer?.budgets &&
@@ -503,7 +509,7 @@ const ideaFor = (home: Home, q: Queries, context: NativePageContext): Idea | nul
 			loaded(q.budgets)?.budgets.length === 0 &&
 			!dismissed.includes("budget")
 		)
-			return "budget"
+			return ["budget"]
 		if (
 			id === "reviews" &&
 			context.overviewViewer?.reviews &&
@@ -511,15 +517,14 @@ const ideaFor = (home: Home, q: Queries, context: NativePageContext): Idea | nul
 			loaded(q.reviewSettings)?.settings.defaults?.postMergeCheck === false &&
 			!dismissed.includes("postMerge")
 		)
-			return "postMerge"
+			return ["postMerge"]
+		return []
 	}
-	if (
-		home.order.includes("services") &&
-		(loaded(q.snapshot)?.length ?? 0) > 1 &&
-		!dismissed.includes("map")
-	)
-		return "map"
-	return null
+	const map: ReadonlyArray<Idea> =
+		home.order.includes("services") && (loaded(q.snapshot)?.length ?? 0) > 1 && !dismissed.includes("map")
+			? ["map"]
+			: []
+	return [...Arr.flatMap(home.order, forCard), ...map]
 }
 const ideas = {
 	budget: ["cost", "No cloud budget set.", "Preview budget alerts"],
@@ -603,7 +608,7 @@ const preview = (h: H, idea: Idea, q: Queries, model: HomeModel, slice: SliceSea
 	return h.div
 		.attrs({ class: "space-y-3 border-t pt-3 outline-none", tabindex: "-1", role: "group" })
 		.attr("aria-label", "Preview")
-		.onMount(TakeFocus({}))
+		.onMount(HoldFocus({}))
 		.children(
 			content,
 			Button(h, { size: "sm", variant: "outline" }, ["Close preview"]).on(
@@ -663,7 +668,13 @@ export const Sections = (
 	const time = { nowMs, timeZone: context.timeZone }
 	if (home.key !== null && !home.ready) return loading(h)
 	const layout = home.state.layout
-	const idea = model.snoozed ? null : ideaFor(home, q, context)
+	const open = ideasFor(home, q, context)
+	// An open preview stays while it still applies, even when a read that lands would lead with another.
+	const idea = model.snoozed
+		? null
+		: model.preview !== null && open.includes(model.preview)
+			? model.preview
+			: (open[0] ?? null)
 	const links = {
 		services: [servicesHref(slice), Arr.join(slice.environments ?? [], ", ") || "All environments"],
 		cost: [hrefOf(AppRoute.Cost({ search: { groupBy: "provider", timePreset: "2w" } })), "Last 2 weeks"],

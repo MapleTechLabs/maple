@@ -47,6 +47,8 @@ There is no edit mode. The controls sit on the cards and every change saves at o
   analytics when their probe answered that nothing is connected, each with what it
   would show and a link to set it up. It follows the feature suggestions setting in
   the page menu. With suggestions off these sections are ordinary cards to add.
+  An answer a failed lookup or a failed Reload left standing is not one: the section
+  stays a card to add, and its card says the sources could not all be checked.
 - Show at most one contextual suggestion. Previewing a budget or post-deploy check
   never changes workspace settings. Dismissal suppresses any replacement for the
   rest of the visit. The page menu can restore suggestions or turn them off.

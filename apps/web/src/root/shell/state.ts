@@ -80,6 +80,8 @@ export const ShellState = Schema.Struct({
 	dashboardFavorites: Schema.Array(Schema.String),
 	infraPresence: InfraPresenceData.schema,
 	integrations: Integrations,
+	/** The last surfaces read answered in full. A failed lookup or refresh keeps what stands and clears this. */
+	isInfraConfirmed: Schema.Boolean,
 	/** Each org's last settled surfaces, so the sidebar lays out once. */
 	rememberedSurfaces: Schema.Record(Schema.String, Schema.Array(NavSurface)),
 	dashboards: DashboardsData.schema,
@@ -122,6 +124,7 @@ export const initShell = (flags: ShellFlags): ShellState => ({
 	dashboardFavorites: flags.dashboardFavorites,
 	infraPresence: InfraPresenceData.Idle(),
 	integrations: PENDING_INTEGRATIONS,
+	isInfraConfirmed: false,
 	rememberedSurfaces: flags.rememberedSurfaces ?? {},
 	dashboards: DashboardsData.Idle(),
 	alertsInboxCount: null,
