@@ -469,6 +469,9 @@ describe("AlertsService email digests", () => {
 			const incidentOne = Arr.filter(all, (send) => Str.includes("group-1<")(send.html))
 			assert.lengthOf(incidentOne, 3)
 			assert.match(incidentOne[2]?.subject ?? "", /resolved/i)
+			// The digest is its own lane, so it goes out while incident 1's rows do.
+			const digest = Arr.findFirst(all, (send) => Str.includes("group-2<")(send.html))
+			assert.isTrue(digest._tag === "Some" && digest.value.startedAt < (incidentOne[0]?.endedAt ?? 0))
 			assert.strictEqual(yield* countRows(testDb, "status = 'success'"), 10)
 		})
 	})

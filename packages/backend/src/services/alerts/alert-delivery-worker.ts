@@ -1470,9 +1470,10 @@ export const makeAlertDeliveryWorker = (options: {
 		const digestOf = new Map(
 			Arr.flatMap(digestGroups, (group) => Arr.map(group, (row) => [row.id, group] as const)),
 		)
-		// A destination with a digest drains in exact queue order: a digest covers several
-		// incidents, so incident lanes could send a later row of one before its digest.
-		const digestDestinations = new Set(Arr.map(digestGroups, (group) => group[0].destinationId))
+		// A digest is one lane: its incidents have no row outside it (see `individualLanes`), so
+		// the other incidents keep their own lanes and the destination its row concurrency.
+		const laneOf = (row: AlertDeliveryEventRow) =>
+			digestOf.get(row.id)?.[0].id ?? row.incidentId ?? row.id
 
 		const deliverRow = (row: AlertDeliveryEventRow) => {
 			const group = digestOf.get(row.id)
@@ -1508,17 +1509,13 @@ export const makeAlertDeliveryWorker = (options: {
 			Record.values(Arr.groupBy(rows, (row) => row.destinationId)),
 			(destinationRows) => {
 				const destinationRow = destinationFor(destinationRows[0])
-				const concurrency = digestDestinations.has(destinationRows[0].destinationId)
-					? 1
-					: rowConcurrencyFor(destinationRow)
+				const concurrency = rowConcurrencyFor(destinationRow)
 				// One at a time keeps the exact queue order; incident lanes only when rows run in parallel.
 				const delivered =
 					concurrency === 1
 						? Effect.forEach(destinationRows, deliverInTime, { discard: true })
 						: Effect.forEach(
-								Record.values(
-									Arr.groupBy(destinationRows, (row) => row.incidentId ?? row.id),
-								),
+								Record.values(Arr.groupBy(destinationRows, laneOf)),
 								(lane) => Effect.forEach(lane, deliverInTime, { discard: true }),
 								{ concurrency, discard: true },
 							)
