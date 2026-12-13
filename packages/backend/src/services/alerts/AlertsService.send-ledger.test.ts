@@ -157,17 +157,23 @@ const seedDigestPages = (testDb: TestDb) =>
 	)
 
 /**
- * PGlite where the first statement `holds` matches waits until `release`. Each `execute` gets its
- * own client, as a pool would, so the held statement blocks only itself.
+ * PGlite where the first statement `holds` matches waits until `release`, and statements `refuses`
+ * matches fail while `gate.refusing` is set. Each `execute` gets its own client, as a pool would,
+ * so the held statement blocks only itself.
  */
-const holdingDatabase = (testDb: TestDb, holds: (sql: string, params: ReadonlyArray<unknown>) => boolean) => {
-	const gate = { armed: true, held: false, release: () => {} }
+const holdingDatabase = (
+	testDb: TestDb,
+	holds: (sql: string, params: ReadonlyArray<unknown>) => boolean,
+	refuses: (sql: string) => boolean = () => false,
+) => {
+	const gate = { armed: true, held: false, refusing: false, release: () => {} }
 	const query = <T>(
 		sql: string,
 		params: Array<unknown> = [],
 		options?: QueryOptions,
 	): Promise<Results<T>> => {
 		const run = () => testDb.pglite.query<T>(sql, params, options)
+		if (gate.refusing && refuses(sql)) return Promise.reject(new Error("connection reset"))
 		if (!gate.armed || !holds(sql, params)) return run()
 		gate.armed = false
 		return new Promise<Results<T>>((resolve) => {
@@ -412,6 +418,59 @@ describe("AlertsService send ledger", () => {
 				Arr.map(rows, (row) => row.status),
 				Arr.replicate("success", 7),
 			)
+		}).pipe(Effect.provide(makeLayer(held.testDb, warehouse(), {}, stubEmailService(sent))))
+	})
+
+	it.effect("a digest row another worker reclaimed is not sent on the other rows' renewal", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<{ to: string; subject: string; html: string }> = []
+		const RECLAIMED_ID = "00000000-0000-4000-8000-000000000c01"
+		const held = holdingDatabase(
+			testDb,
+			(sql, params) =>
+				Str.startsWith('UPDATE "alert_delivery_events" SET "attempted_at"')(sql) &&
+				Arr.contains(params, DELIVERY_ID) &&
+				Arr.contains(params, "success"),
+			Str.startsWith('UPDATE "alert_delivery_events" SET "claim_expires_at"'),
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			const { alerts, orgId, destinationId } = yield* seedPage(testDb)
+			yield* seedDigestPages(testDb)
+			yield* leaveClaimExpired(testDb, [DELIVERY_ID])
+			yield* recordInLedger(testDb, orgId, destinationId, DELIVERY_KEY)
+			// Renewal fails while the recovery stalls, so every claim of the digest runs out.
+			held.gate.refusing = true
+			const tick = yield* Effect.forkChild(alerts.runSchedulerTick())
+			yield* until(() => held.gate.held)
+			yield* Effect.forEach(
+				Arr.range(1, 4),
+				() => Effect.andThen(TestClock.adjust("10 seconds"), settle),
+				{ discard: true },
+			)
+			// Another worker's drain reclaims one row; this worker then renews the other five.
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`update alert_delivery_events
+					 set claimed_by = 'other-worker', claimed_at = to_timestamp($2::float8 / 1000),
+					     claim_expires_at = to_timestamp($3::float8 / 1000)
+					 where id = $1`,
+					[RECLAIMED_ID, NOW + 40_000, NOW + 70_000],
+				),
+			)
+			held.gate.refusing = false
+			yield* Effect.andThen(TestClock.adjust("10 seconds"), settle)
+			held.gate.release()
+			yield* Fiber.join(tick)
+			assert.deepStrictEqual(sent, [])
+			const reclaimed = yield* Effect.promise(() =>
+				testDb.pglite.query<{ status: string; claimed_by: string | null }>(
+					"select status, claimed_by from alert_delivery_events where id = $1",
+					[RECLAIMED_ID],
+				),
+			)
+			assert.deepStrictEqual(reclaimed.rows, [{ status: "processing", claimed_by: "other-worker" }])
 		}).pipe(Effect.provide(makeLayer(held.testDb, warehouse(), {}, stubEmailService(sent))))
 	})
 

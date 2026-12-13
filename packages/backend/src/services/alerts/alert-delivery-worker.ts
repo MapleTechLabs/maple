@@ -252,26 +252,29 @@ export const makeAlertDeliveryWorker = (options: {
 		)
 
 	// Held while a claimed delivery is being worked: a slow provider (email goes to each member
-	// in turn) must not outlast the lease and let another worker send it again.
+	// in turn) must not outlast the lease and let another worker send it again. `covered` is
+	// the rows still to be sent; it only shrinks, and a row leaves it before this worker finalizes it.
 	const keepDeliveryLease = (
-		deliveryEventIds: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow["id"]>,
+		covered: Ref.Ref<Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow["id"]>>,
 		leaseUntil: Ref.Ref<number>,
 	) =>
 		Effect.gen(function* () {
 			const renewedAt = yield* now
+			const ids = yield* Ref.get(covered)
 			const rows = yield* dbExecute((db) =>
 				db.run(
 					PG.update(AlertDeliveryEvents)
 						.set({ claimExpiresAt: Num.sum(renewedAt, DELIVERY_LEASE_TTL_MS) })
-						.where(($) => [
-							$.id.in_(...deliveryEventIds),
-							$.status.eq("processing"),
-							$.claimedBy.eq(workerId),
-						])
+						.where(($) => [$.id.in_(...ids), $.status.eq("processing"), $.claimedBy.eq(workerId)])
 						.returning("id"),
 				),
 			)
-			if (rows.length > 0) yield* Ref.set(leaseUntil, Num.sum(renewedAt, DELIVERY_LEASE_TTL_MS))
+			// The shared deadline authorizes every covered row, so it moves only when each was
+			// renewed: a row another worker reclaimed is lost, and must not ride on the others.
+			const renewed = new Set(Arr.map(rows, (row) => row.id))
+			const stillCovered = yield* Ref.get(covered)
+			if (Arr.every(stillCovered, (id) => renewed.has(id)))
+				yield* Ref.set(leaseUntil, Num.sum(renewedAt, DELIVERY_LEASE_TTL_MS))
 			return rows.length > 0
 		}).pipe(
 			// A failed renewal is tried again; only a lost or finished claim ends the loop.
@@ -959,7 +962,8 @@ export const makeAlertDeliveryWorker = (options: {
 			const claimed = yield* claimDeliveryEvent(row.id, claimTime)
 			if (claimed.length === 0) return
 			const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
-			yield* Effect.forkScoped(keepDeliveryLease([row.id], leaseUntil))
+			const covered = yield* Ref.make<Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow["id"]>>([row.id])
+			yield* Effect.forkScoped(keepDeliveryLease(covered, leaseUntil))
 
 			yield* Ref.update(processedCount, (count) => Num.increment(count))
 			yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, 1)
@@ -1556,19 +1560,24 @@ export const makeAlertDeliveryWorker = (options: {
 			// other worker can reclaim a row between the send and its finalize. Started before the
 			// recovery below, which can be slow, so it cannot run the unsent rows' lease out.
 			const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
+			const covered = yield* Ref.make<Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow["id"]>>(
+				Arr.map(claimed, (row) => row.id),
+			)
 			if (destinationRow.type === "email")
-				yield* Effect.forkScoped(
-					keepDeliveryLease(
-						Arr.map(claimed, (row) => row.id),
-						leaseUntil,
-					),
-				)
+				yield* Effect.forkScoped(keepDeliveryLease(covered, leaseUntil))
 			// Rows a stalled earlier digest already sent are recorded from the ledger, not sent again.
 			const recorded = yield* sendLedger.sentFor({
 				orgId: destinationRow.orgId,
 				destinationId: destinationRow.id,
 				deliveryKeys: Arr.map(claimed, (row) => row.deliveryKey),
 			})
+			const unsent = Arr.filter(claimed, (row) => !recorded.has(row.deliveryKey))
+			// Narrowed before any row is finalized, so a finished row never reads as a lost claim.
+			if (Arr.isReadonlyArrayNonEmpty(unsent))
+				yield* Ref.set(
+					covered,
+					Arr.map(unsent, (row) => row.id),
+				)
 			yield* Effect.forEach(
 				claimed,
 				(row) => {
@@ -1587,10 +1596,15 @@ export const makeAlertDeliveryWorker = (options: {
 				},
 				{ discard: true },
 			)
-			const unsent = Arr.filter(claimed, (row) => !recorded.has(row.deliveryKey))
-			if (unsent.length === 0) return
+			if (!Arr.isReadonlyArrayNonEmpty(unsent)) return
 			// Pages in the digest go out only for incidents still open, and steps only while unacknowledged.
 			const staleSteps = yield* stalePages(unsent)
+			const sendable = Arr.filter(unsent, (row) => !staleSteps.has(row.id))
+			if (Arr.isReadonlyArrayNonEmpty(sendable))
+				yield* Ref.set(
+					covered,
+					Arr.map(sendable, (row) => row.id),
+				)
 			yield* Effect.forEach(
 				Arr.filter(unsent, (row) => staleSteps.has(row.id)),
 				(row) =>
@@ -1601,7 +1615,6 @@ export const makeAlertDeliveryWorker = (options: {
 					}),
 				{ discard: true },
 			)
-			const sendable = Arr.filter(unsent, (row) => !staleSteps.has(row.id))
 			if (!Arr.isReadonlyArrayNonEmpty(sendable)) return
 			yield* Ref.update(processedCount, (count) => Num.sum(count, sendable.length))
 			yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, sendable.length)
