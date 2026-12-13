@@ -537,6 +537,9 @@ const targetInfoSeries: ReadonlyArray<ExpectedSeries> = [
 	},
 ]
 
+/** Series whose `le` is a plain attribute: no bucket bound stands behind it. */
+const ORG_LE = "org_promql_attribute_le"
+
 /** A trace or span id of one repeated hex digit. */
 const hexId = (digit: string, length: 16 | 32): string => Str.repeat(length)(digit)
 
@@ -593,6 +596,25 @@ describeWithChdb("PromQL selector source", () => {
 		db.close()
 		rmSync(root, { recursive: true, force: true })
 	})
+
+	/** The exemplars endpoint's reads as the service runs them: each plan's rows through `toExemplarSeries`. */
+	const exemplarsOf = (matchers: ReadonlyArray<Matcher>, perSeries: number, limit = 100) => {
+		const window = { startMs: BASE_MS, endMs: BASE_MS + 5 * MINUTE_MS }
+		const plans = buildExemplarQueries(matchers, window, catalogOf(db, ORG_E), {
+			orgId: OrgId.make(ORG_E),
+			perSeries,
+			limit,
+		})
+		return toExemplarSeries(
+			matchers,
+			Arr.map(plans, (plan) => ({
+				plan,
+				rows: decodeExemplars(
+					db.query(normalizeSqlForClickHouseClient(Effect.runSync(plan.compiled).sql)),
+				),
+			})),
+		)
+	}
 
 	const counters = [
 		{ labels: labels("requests_total", { route: "/a" }), samples: counterA.samples },
@@ -1129,23 +1151,6 @@ describeWithChdb("PromQL selector source", () => {
 			atMs: MINUTE_MS,
 			exemplars: [[40 * SECOND_MS, 3, TRACE.c, hexId("c", 16)]],
 		})
-		const exemplarsOf = (matchers: ReadonlyArray<Matcher>, perSeries: number) => {
-			const window = { startMs: BASE_MS, endMs: BASE_MS + 5 * MINUTE_MS }
-			const plans = buildExemplarQueries(matchers, window, catalogOf(db, ORG_E), {
-				orgId: OrgId.make(ORG_E),
-				perSeries,
-				limit: 100,
-			})
-			return toExemplarSeries(
-				matchers,
-				Arr.map(plans, (plan) => ({
-					plan,
-					rows: decodeExemplars(
-						db.query(normalizeSqlForClickHouseClient(Effect.runSync(plan.compiled).sql)),
-					),
-				})),
-			)
-		}
 		const routeAOnly = [
 			{ name: "__name__", op: "=~", value: "rpc_duration_seconds_(bucket|count)" },
 			{ name: "route", op: "=", value: "/a" },
@@ -1187,5 +1192,69 @@ describeWithChdb("PromQL selector source", () => {
 			["/a", [0.9]],
 			["/b", [3]],
 		])
+	})
+
+	test("an le matcher on a series without bucket bounds filters before the series cap", () => {
+		const zones = ["a", "b", "c", "keep"]
+		const le = (value: string) => [{ name: "le", op: "=", value }] as const
+		// A resource attribute called le is a target_info label, and a datapoint one a gauge's.
+		for (const zone of zones) {
+			insertValues(db, {
+				...gauge,
+				org: ORG_LE,
+				metric: "tank.level",
+				attributes: { le: zone },
+				resource: { "service.name": "tanks", "service.instance.id": zone, le: zone },
+				samples: [[MINUTE_MS, 1]],
+			})
+		}
+		for (const zone of zones) {
+			// One series past a cap of one is an overflow the service refuses.
+			for (const metric of ["target_info", "tank_level"]) {
+				const rows = fetchRows(db, ORG_LE, request(metric, le(zone)), 1)
+				expect(total(Arr.map(rows, (r) => r.rows.length))).toBe(1)
+				expect(
+					Arr.map(toSelectorData(request(metric, le(zone)), rows).series, (s) => s.labels.le),
+				).toEqual([zone])
+			}
+		}
+		expect(
+			sqlSeriesCount(db, ORG_LE, request("tank_level", [{ name: "le", op: "!=", value: "keep" }])),
+		).toBe(3)
+	})
+
+	test("an le matcher on a counter's exemplars filters before the series limit", () => {
+		const zones = ["a", "b", "c", "keep"]
+		for (const zone of zones) {
+			insertWithExemplars(db, {
+				table: "metrics_sum",
+				metric: "le.calls",
+				unit: "1",
+				attributes: { le: zone },
+				atMs: MINUTE_MS,
+				exemplars: [[45 * SECOND_MS, 1, TRACE.a, hexId("a", 16)]],
+			})
+		}
+		// A limit of one series: whichever sorts first must not hide the one the matcher names.
+		for (const zone of zones) {
+			const found = exemplarsOf(
+				[
+					{ name: "__name__", op: "=", value: "le_calls_total" },
+					{ name: "le", op: "=", value: zone },
+				],
+				300,
+				1,
+			)
+			expect(Arr.map(found, (s) => s.labels.le)).toEqual([zone])
+		}
+		// A histogram's exemplars belong to the datapoint: a bucket bound still selects none away.
+		const bounded = exemplarsOf(
+			[
+				{ name: "__name__", op: "=", value: "rpc_duration_seconds_bucket" },
+				{ name: "le", op: "=", value: "0.5" },
+			],
+			300,
+		)
+		expect(bounded.length).toBeGreaterThan(0)
 	})
 })

@@ -36,6 +36,7 @@ import {
 import {
 	attributeLeCondition,
 	formatLe,
+	type LabelColumns,
 	labelValueExpr,
 	leCondition,
 	matcherCondition,
@@ -67,6 +68,10 @@ export interface SelectorPlan {
 	readonly compiled: ReturnType<typeof compileSelector>
 }
 
+/** A matcher on a series without a bucket bound, whose `le` is an attribute: every one runs in SQL. */
+const unboundedCondition = ($: LabelColumns, matcher: LabelMatcher) =>
+	matcher.name === "le" ? attributeLeCondition($, matcher) : matcherCondition($, matcher)
+
 const compileSelector = (
 	request: SelectorRequest,
 	group: {
@@ -86,7 +91,11 @@ const compileSelector = (
 			needsValues: request.needsValues,
 			accumulateDeltas: request.accumulateDeltas === true,
 			limit: Num.increment(options.maxSeries),
-			conditions: ($) => Arr.map(labelMatchers, (m) => matcherCondition($, m)),
+			// A bucket's `le` is its bound (`boundConditions`); elsewhere it filters here, before the limit.
+			conditions: ($) =>
+				Arr.map(labelMatchers, (m) =>
+					group.component === "bucket" ? matcherCondition($, m) : unboundedCondition($, m),
+				),
 			boundConditions: (le) =>
 				Arr.map(
 					Arr.filter(labelMatchers, (m) => m.name === "le"),
@@ -553,6 +562,10 @@ export interface ExemplarsOptions {
 	readonly limit: number
 }
 
+/** Tables whose bucket bound is a column: `le` is not a label of their exemplar series. */
+const hasBucketBounds = (table: MetricTable) =>
+	table === "metrics_histogram" || table === "metrics_exponential_histogram"
+
 const compileExemplars = (
 	table: MetricTable,
 	targets: ReadonlyArray<PromNameTarget>,
@@ -564,10 +577,11 @@ const compileExemplars = (
 		promqlExemplarsQuery({
 			table,
 			metrics: storedMetrics(targets),
+			// A histogram's exemplars are its datapoint's, so `le` narrows none; elsewhere it is a label.
 			conditions: ($) =>
 				Arr.map(
 					Arr.filter(matchers, (m) => m.name !== "__name__"),
-					(m) => matcherCondition($, m),
+					(m) => (hasBucketBounds(table) ? matcherCondition($, m) : unboundedCondition($, m)),
 				),
 			slotMs: Math.ceil(
 				Num.divideUnsafe(
@@ -621,10 +635,6 @@ export interface PromqlExemplarSeries {
 	/** In time order. */
 	readonly exemplars: ReadonlyArray<PromqlExemplar>
 }
-
-/** Tables whose bucket bound is a column: `le` is not a label of their exemplar series. */
-const hasBucketBounds = (table: MetricTable) =>
-	table === "metrics_histogram" || table === "metrics_exponential_histogram"
 
 /** The exemplar rows of a selector as series; every matcher is checked again on the labels. */
 export const toExemplarSeries = (

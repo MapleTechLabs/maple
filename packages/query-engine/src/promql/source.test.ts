@@ -1,9 +1,9 @@
 import type { LabelMatcher, PushdownRequest, SelectorRequest } from "@maple/promql"
-import { Array as Arr } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { OrgId } from "@maple/primitives"
 import type { CatalogMetric } from "./names"
-import { buildPushdownQuery, buildSelectorQueries, selectsTargetInfo } from "./source"
+import { buildExemplarQueries, buildPushdownQuery, buildSelectorQueries, selectsTargetInfo } from "./source"
 
 const name = (op: LabelMatcher["op"], value: string): LabelMatcher => ({ name: "__name__", op, value })
 
@@ -60,5 +60,64 @@ describe("target_info", () => {
 		expect(buildPushdownQuery(request, [stored], options)).toBeUndefined()
 		const other = { ...request, metricName: "up", matchers: [name("=", "up")] }
 		expect(buildPushdownQuery(other, [{ ...stored, metricName: "up" }], options)).toBeDefined()
+	})
+})
+
+describe("an le matcher", () => {
+	const le: LabelMatcher = { name: "le", op: "=", value: "keep" }
+	const gauge: CatalogMetric = {
+		metricName: "tank.level",
+		metricType: "gauge",
+		isMonotonic: false,
+		unit: "",
+	}
+	const histogram: CatalogMetric = {
+		metricName: "rpc.duration",
+		metricType: "histogram",
+		isMonotonic: false,
+		unit: "s",
+	}
+	/** The attribute read a pushed-down `le` matcher compiles to. */
+	const ATTRIBUTE_LE = /\['le'\]\)+ = 'keep'/
+
+	const selectorSql = (metric: string, catalog: ReadonlyArray<CatalogMetric>) =>
+		Arr.map(
+			buildSelectorQueries(selector([name("=", metric), le]), catalog, options),
+			(plan) => Effect.runSync(plan.compiled).sql,
+		)
+
+	const exemplarSql = (metric: string, catalog: ReadonlyArray<CatalogMetric>) =>
+		Arr.map(
+			buildExemplarQueries([name("=", metric), le], { startMs: 0, endMs: 300_000 }, catalog, {
+				orgId: options.orgId,
+				perSeries: 100,
+				limit: 201,
+			}),
+			(plan) => Effect.runSync(plan.compiled).sql,
+		)
+
+	it("runs in SQL, before the series cap, where le is an attribute", () => {
+		for (const sql of [
+			...selectorSql("tank_level", [gauge]),
+			...selectorSql("target_info", []),
+			...selectorSql("rpc_duration_seconds_count", [histogram]),
+		]) {
+			expect(sql).toMatch(ATTRIBUTE_LE)
+		}
+		expect(selectorSql("target_info", [])).toHaveLength(1)
+	})
+
+	it("stays the bound of a bucket, never an attribute read", () => {
+		const [sql = ""] = selectorSql("rpc_duration_seconds_bucket", [histogram])
+		expect(sql).not.toMatch(ATTRIBUTE_LE)
+		// `keep` names no bound, so no bucket can match.
+		expect(sql).toContain("WHERE (0)")
+	})
+
+	it("narrows a gauge's exemplars in SQL and never a histogram's", () => {
+		expect(exemplarSql("tank_level", [gauge])).toEqual([expect.stringMatching(ATTRIBUTE_LE)])
+		const [bounded = ""] = exemplarSql("rpc_duration_seconds_bucket", [histogram])
+		expect(bounded).toContain("FROM metrics_histogram")
+		expect(bounded).not.toMatch(ATTRIBUTE_LE)
 	})
 })
