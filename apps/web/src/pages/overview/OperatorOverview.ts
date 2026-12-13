@@ -115,7 +115,15 @@ import { ListDeployments } from "../../queries/deployments"
 import { ListTopErrors } from "../../queries/analyst-home"
 import { GetAnalyticsSummary } from "../../queries/analytics"
 import { ExpireUndo, SaveLayout } from "./messages"
-import { editSections, moveSection, withCard, withOrder, type Layout } from "../../data/overview-layout"
+import {
+	activeSections,
+	editSections,
+	moveSection,
+	pinCard,
+	withCard,
+	withOrder,
+	type Layout,
+} from "../../data/overview-layout"
 
 import { ReadInfraSurfaces, RefreshInfraSurfaces } from "../../app-requests"
 import {
@@ -588,6 +596,7 @@ const stored = (home: HomeModel, key: string, layout: Layout, patch: Partial<Hom
 	...idleDrag,
 	removed: null,
 	arrived: null,
+	returned: null,
 	saved: { key, layout },
 	...patch,
 })
@@ -655,10 +664,19 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			return $.evolve({ home: stored($.model.home, key, layout) }).run(SaveLayout.make({ key, layout }))
 		},
 		UndidRemove: ($) => {
-			const { key } = homeOf($)
+			const { key, state, order, available, allowed } = homeOf($)
 			const removed = $.model.home.removed
 			if (key === null || removed === null) return $.model
-			const layout = removed.previous
+			const previous = removed.previous
+			const id = removed.id
+			// An automatic layout is ranked again; a card that no longer ranks is pinned where it was.
+			const isLost =
+				id !== null &&
+				!activeSections({ ...state, layout: previous }, available, allowed).includes(id)
+			const layout =
+				isLost && id !== null
+					? withOrder(previous, allowed, pinCard(order, id, removed.index))
+					: previous
 			return $.evolve({
 				home: stored($.model.home, key, layout, {
 					arrived: removed.id,
@@ -740,7 +758,14 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		},
 		ToggledExplanation: ($) =>
 			$.evolve({ home: { ...$.model.home, explaining: !$.model.home.explaining } }),
-		PreviewedIdea: ($, { idea }) => $.evolve({ home: { ...$.model.home, preview: idea } }),
+		PreviewedIdea: ($, { idea }) =>
+			$.evolve({
+				home: {
+					...$.model.home,
+					preview: idea,
+					returned: idea === null ? $.model.home.preview : null,
+				},
+			}),
 		ChangedBudgetPercent: ($, { percent }) =>
 			$.evolve({ home: { ...$.model.home, budgetPercent: percent } }),
 		DismissedIdea: ($, { idea }) => {
@@ -1033,7 +1058,10 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 					},
 					[
 						...LiveAlerts(h, health),
-						home.order.includes("services") ? null : AlertsUnavailable(h, health),
+						// The Services card says it itself, but only once its snapshot has loaded.
+						home.order.includes("services") && !AsyncData.isFailure(health.snapshot)
+							? null
+							: AlertsUnavailable(h, health),
 						setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup)),
 						...Arr.map(failures, ({ failure, title, onRetry }) =>
 							ErrorState(h, { failure, title, variant: "row", onRetry }),

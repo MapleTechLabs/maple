@@ -16,6 +16,7 @@ import {
 	Idea,
 	type HomeState,
 } from "../../data/overview-layout"
+import { integrationsAnswered } from "../../data/infra-surfaces"
 import { resolveWindow } from "../../data/time-range"
 import { presentSources, surfacesOf } from "../infra/overview/derive"
 import { hasSynced } from "../cost/shared/derive"
@@ -39,6 +40,8 @@ export const HomeModel = Schema.Struct({
 	),
 	/** The card an add or Undo just put back; it takes the focus its tile or button gave up. */
 	arrived: Schema.NullOr(SectionId),
+	/** The suggestion whose preview just closed; its link takes the focus back. */
+	returned: Schema.NullOr(Idea),
 	/** Counts removals, so an older Undo timer cannot expire a newer one. */
 	undoVersion: Schema.Number,
 	explaining: Schema.Boolean,
@@ -54,6 +57,7 @@ export const initHome: HomeModel = {
 	isUnsaved: false,
 	removed: null,
 	arrived: null,
+	returned: null,
 	undoVersion: 0,
 	explaining: false,
 	snoozed: false,
@@ -139,7 +143,8 @@ const isMissing = (s: Inputs, id: SectionId): boolean => {
 		}
 		case "infra": {
 			const infra = context.infra
-			if (!infra || infra.isPresenceFailed) return false
+			// The set remembered from the last visit is not an answer about now.
+			if (!infra || infra.presence === null || !integrationsAnswered(infra.integrations)) return false
 			const surfaces = surfacesOf(infra.presence, infra)
 			return surfaces._tag === "Only" && presentSources(surfaces)?.length === 0
 		}
@@ -177,7 +182,11 @@ export const homeOf = (s: Inputs) => {
 	const order = activeSections(state, available, allowed)
 	const hidden = Arr.filter(allowed, (id) => !order.includes(id))
 	// Without suggestions, a section that needs setup is one more card to add.
-	const missing = state.layout.suggestions ? Arr.filter(hidden, (id) => isMissing(s, id)) : []
+	// So is Code reviews for a viewer who may not set it up: the card says why it is empty.
+	const canSetUp = (id: SectionId) => id !== "reviews" || context.overviewViewer?.reviews === true
+	const missing = state.layout.suggestions
+		? Arr.filter(hidden, (id) => isMissing(s, id) && canSetUp(id))
+		: []
 	const addable = Arr.filter(hidden, (id) => !missing.includes(id))
 	return { ready, key, state, allowed, available, order, infra, connected, missing, addable }
 }
@@ -188,10 +197,12 @@ export const wants = (s: Inputs, ...ids: readonly SectionId[]) => {
 	return (home.key === null || home.ready) && Arr.some(ids, (id) => home.order.includes(id))
 }
 export const windowArgs = (s: Inputs, id: SectionId, preset: "1h" | "24h" | "2w" | "30d") => {
-	const now = loaded(s.queries.reloadClock) ?? loaded(s.queries.entry)?.nowMs
+	// The entry window stays snapped until Reload's clock answers, so no read runs on a key in between.
+	const reloaded = loaded(s.queries.reloadClock)
+	const now = reloaded ?? loaded(s.queries.entry)?.nowMs
 	if (now === undefined || !wants(s, id)) return undefined
 	const { timeZone, orgId } = s.props.context
-	return { orgId, ...resolveWindow({ preset, timeZone, snap: s.model.refreshVersion === 0 }, now) }
+	return { orgId, ...resolveWindow({ preset, timeZone, snap: reloaded === null }, now) }
 }
 export const sourceArgs = (source: SourceId, s: Inputs) => {
 	if (!infraSources(s.props.context)?.includes(source)) return undefined

@@ -31,6 +31,7 @@ import {
 const SERIES_POINT = Arr.getUnsafe(SERIES, 0)
 import { LOADED, type OverviewAnswers, overviewFixtureLayer, overviewFixtureProps } from "./fixtures"
 import { LAB_SOURCES } from "../../lab/cost-fixture"
+import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
 import { OperatorOverviewNoDeps } from "./OperatorOverview"
 import { MetricsGrid } from "./Metrics"
 import type { OverviewPoint } from "./data"
@@ -98,6 +99,59 @@ describe("personalized overview", () => {
 		expect(textOf(await operator({ ...LOADED, home: hidden }))).not.toContain(
 			"Couldn't load alert status",
 		)
+	})
+
+	it("says alerts could not be read when the Services card cannot, because its snapshot failed too", async () => {
+		const text = textOf(await operator({ ...LOADED, incidents: "failed", snapshot: failed }))
+		expect(text).toContain("Firing alerts are not shown.")
+	})
+
+	it("waits for a live infrastructure answer before pitching its setup", async () => {
+		const answers = { ...LOADED, home: { layout: { ...AUTO, order: ["services"] }, visits: [] } } as const
+		const props = overviewFixtureProps("org_view", {}, answers)
+		const withInfra = (presence: [] | null) =>
+			componentHtml(
+				OperatorOverviewNoDeps,
+				{
+					...props,
+					context: {
+						...props.context,
+						infra: {
+							presence,
+							isPresenceFailed: false,
+							integrations: NO_INTEGRATIONS_CONNECTED,
+							remembered: [],
+						},
+					},
+				},
+				overviewFixtureLayer(answers),
+			)
+		// Only what the last visit remembered: the probe has not answered yet.
+		expect(textOf(await withInfra(null))).not.toContain("Connect infrastructure")
+		expect(textOf(await withInfra([]))).toContain("Connect infrastructure")
+	})
+
+	it("keeps Code reviews a card to add for a viewer who may not set it up", async () => {
+		const answers = {
+			...LOADED,
+			isUnconnected: true,
+			home: { layout: { ...AUTO, order: ["services"] }, visits: [] },
+		} as const
+		const props = overviewFixtureProps("org_view", {}, answers)
+		const viewer = {
+			userId: "member",
+			telemetry: true,
+			deployments: true,
+			budgets: false,
+			reviews: false,
+		}
+		const html = await componentHtml(
+			OperatorOverviewNoDeps,
+			{ ...props, context: { ...props.context, overviewViewer: viewer } },
+			overviewFixtureLayer(answers),
+		)
+		expect(html).toContain('aria-label="Add Code reviews"')
+		expect(textOf(html)).not.toContain("Set up code reviews")
 	})
 
 	it("shows the provider breakdown the Cloud cost card was switched to", async () => {

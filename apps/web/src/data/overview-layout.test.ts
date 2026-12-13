@@ -16,6 +16,7 @@ import {
 	slotOf,
 	spansOf,
 	viewOf,
+	pinCard,
 	withCard,
 	withOrder,
 } from "./overview-layout"
@@ -109,6 +110,10 @@ describe("Overview preferences", () => {
 			"deployments",
 		])
 		expect(withOrder(AUTO, allowed, ["cost"]).order).toEqual(["cost"])
+	})
+	it("puts a card back where it was, or at the end of a shorter order", () => {
+		expect(pinCard(["services", "cost"], "telemetry", 1)).toEqual(["services", "telemetry", "cost"])
+		expect(pinCard(["services"], "telemetry", 3)).toEqual(["services", "telemetry"])
 	})
 	it("keeps a card's size and view apart from the order, so automatic ranking survives them", () => {
 		storage()

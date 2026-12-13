@@ -389,6 +389,11 @@ describe("overview reads", () => {
 							{ id: "cost", size: null, view: "provider" },
 						],
 					})
+					// Closing a preview hands the focus back to the suggestion that opened it.
+					s.send(OverviewMessage.PreviewedIdea({ idea: "budget" })).expectNone()
+					expect(s.model.home.returned).toBeNull()
+					s.send(OverviewMessage.PreviewedIdea({ idea: null })).expectNone()
+					expect(s.model.home.returned).toBe("budget")
 					// A refused write turns the caption to this visit only, until one succeeds.
 					s.send(OverviewMessage.StoredLayout({ ok: false })).expectExact(ShowToast)
 					s.resolve(ShowToast, Component.noop)

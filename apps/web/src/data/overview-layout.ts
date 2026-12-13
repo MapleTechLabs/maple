@@ -60,6 +60,11 @@ export const withOrder = (
 	...layout,
 	order: [...order, ...Arr.filter(layout.order ?? [], (id) => !allowed.includes(id))],
 })
+/** An order with a card put back where it was, or at the end if the order got shorter. */
+export const pinCard = (order: readonly SectionId[], id: SectionId, index: number) => {
+	const at = Num.min(index, order.length)
+	return [...order.slice(0, at), id, ...order.slice(at)]
+}
 /** A card's size, and whether the user chose it. */
 export const slotOf = (layout: Layout, id: SectionId) => ({
 	size: sizeOf(layout, id),

@@ -599,8 +599,11 @@ const preview = (h: H, idea: Idea, q: Queries, model: HomeModel, slice: SliceSea
 							),
 						),
 					)
+	// The link that opened it is gone, so the preview takes the focus and Tab goes on into it.
 	return h.div
-		.class("space-y-3 border-t pt-3")
+		.attrs({ class: "space-y-3 border-t pt-3 outline-none", tabindex: "-1", role: "group" })
+		.attr("aria-label", "Preview")
+		.onMount(TakeFocus({}))
 		.children(
 			content,
 			Button(h, { size: "sm", variant: "outline" }, ["Close preview"]).on(
@@ -609,20 +612,25 @@ const preview = (h: H, idea: Idea, q: Queries, model: HomeModel, slice: SliceSea
 			),
 		)
 }
-const suggestion = (h: H, idea: Idea) =>
-	HStack(h, { align: "center", justify: "between", gap: "2", className: "mt-auto border-t pt-2" }).children(
-		h.div.children(
-			note(h, ideas[idea][1]),
-			TextLinkButton(h, { size: "xs", tone: "primary", className: "py-1" })
-				.children(ideas[idea][2], " →")
-				.on("click", Msg.PreviewedIdea({ idea })),
-		),
+const suggestion = (h: H, idea: Idea, isReturned: boolean) => {
+	const open = TextLinkButton(h, { size: "xs", tone: "primary", className: "py-1" })
+		.children(ideas[idea][2], " →")
+		.on("click", Msg.PreviewedIdea({ idea }))
+	return HStack(h, {
+		align: "center",
+		justify: "between",
+		gap: "2",
+		className: "mt-auto border-t pt-2",
+	}).children(
+		// Closing the preview brings the focus back to the link that opened it.
+		h.div.children(note(h, ideas[idea][1]), isReturned ? open.onMount(TakeFocus({})) : open),
 		Button(h, { variant: "ghost", size: "sm", className: "size-8 p-0" }, [
 			Icon(h, "XmarkIcon", { size: 14 }),
 		])
 			.attr("aria-label", "Dismiss suggestion")
 			.on("click", Msg.DismissedIdea({ idea })),
 	)
+}
 
 /** What a dragged card carries: only this page's cards accept it. */
 const CARD = "application/x-maple-overview-card"
@@ -669,7 +677,8 @@ export const Sections = (
 	const body = (id: Exclude<SectionId, "telemetry">) => {
 		switch (id) {
 			case "services":
-				return services(cardView(home, id), slotOf(layout, id).size === "l" ? 6 : 3)
+				// A size changes the card's width only, so the list is as long at every size.
+				return services(cardView(home, id), 5)
 			case "cost":
 				return cost(h, q, costStart, cardView(home, id))
 			case "infra":
@@ -745,7 +754,7 @@ export const Sections = (
 					? null
 					: model.preview === tip
 						? preview(h, tip, q, model, slice)
-						: suggestion(h, tip),
+						: suggestion(h, tip, model.returned === tip),
 			),
 		)
 	}
