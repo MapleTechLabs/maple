@@ -3,7 +3,7 @@
 /** The service health overview: a layout-independent alert strip and a worst-first service summary. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num, Order } from "effect"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
@@ -107,11 +107,14 @@ export type HealthListInputs<M> = Readonly<{
 	emptyState: View.Content<M>
 	isNeverReceived: boolean
 	trend: View.Content<M> | null
+	/** `attention` keeps the worst-first order; the others rank by one measure. */
+	sort: string
+	rows: number
 }>
 
 export const HealthList = <M>(
 	h: Html.H<M>,
-	{ inputs, slice, nowMs, emptyState, isNeverReceived, trend }: HealthListInputs<M>,
+	{ inputs, slice, nowMs, emptyState, isNeverReceived, trend, sort, rows: limit }: HealthListInputs<M>,
 ) => {
 	const data = healthData(inputs)
 	const gap = healthGapOf(inputs)
@@ -135,6 +138,12 @@ export const HealthList = <M>(
 						nowMs,
 					)
 					const counts = countByHealth(rows)
+					const measure = ({ service }: EnrichedService) =>
+						sort === "slowest" ? service.p95LatencyMs : service.throughput
+					const ranked =
+						sort === "slowest" || sort === "busiest"
+							? Arr.sort(rows, Order.mapInput(Order.flip(Num.Order), measure))
+							: rows
 					const count = (label: string, value: number, health?: ServiceHealth) =>
 						HStack(h, { as: "span", inline: true, align: "center", gap: "1" }).children(
 							label,
@@ -158,7 +167,7 @@ export const HealthList = <M>(
 							: h.div.children(
 									trend,
 									DividedList(h, { as: "ul", bordered: false }).children(
-										Arr.map(rows.slice(0, 3), (row) =>
+										Arr.map(ranked.slice(0, limit), (row) =>
 											ServiceRow(h, row, slice, gap === null),
 										),
 									),

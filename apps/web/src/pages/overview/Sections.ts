@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount, type View } from "effect/ui"
-import { Array as Arr } from "effect"
+import type { View } from "effect/ui"
+import { Array as Arr, Number as Num, Option, Order } from "effect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -16,6 +16,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { Button } from "@maple/views/kit/Button"
 import { Card } from "@maple/views/kit/Card"
+import { DragGrip } from "@maple/views/kit/DragGrip"
 import { Icon } from "@maple/views/kit/Icon"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
@@ -23,7 +24,7 @@ import { styleText } from "@maple/views/kit/style-text"
 import { AppRoute, hrefOf } from "../../route"
 import { MutedRelativeTime } from "../../kit/RelativeTime"
 import type { NativePageContext } from "../../context"
-import type { SectionId, Idea } from "../../data/overview-layout"
+import { slotOf, spansOf, type SectionId, type Idea } from "../../data/overview-layout"
 import {
 	formatMoney,
 	formatMoneyChange,
@@ -39,15 +40,13 @@ import { HealthBar } from "../infra/overview/SourcesTable"
 import { sourceStateOf } from "../infra/overview/derive"
 import { OverviewMessage as Msg } from "./messages"
 import { loaded, type Home, type HomeModel } from "./home"
-import { sections, WidgetControls } from "./Customize"
-import { WidgetGrip } from "../dashboards/kit/tile-shell"
-import { MeasureViewGrid } from "../dashboards/view/grid-dom"
-import { WidgetGrid } from "../dashboards/view/WidgetGrid"
-import { personalGrid, previewLayout } from "./grid"
+import { CardMenu, cardView, dragBar, dropsAfter, sections, UndoSlot, ViewSwitch } from "./Customize"
 import { servicesHref, type SliceSearch } from "./Health"
 import type { Queries } from "./OperatorOverview"
 
 type H = Html.H<Msg>
+/** `0` when there is nothing to divide by. */
+const ratio = (part: number, whole: number) => Option.getOrElse(Num.divide(part, whole), () => 0)
 type Content = View.Content<Msg>
 const muted = typographyClass({ size: "xs", tone: "muted" })
 const split = { wrap: true, justify: "between", gap: "2" } as const
@@ -113,7 +112,7 @@ const list = (h: H, rows: readonly Content[], empty: string) =>
 	rows.length === 0 ? note(h, empty) : h.div.class("divide-y").children(rows)
 
 const colors = ["bg-chart-throughput", "bg-chart-p95", "bg-chart-p50", "bg-foreground-subtle"]
-const cost = (h: H, q: Queries, startTime: string | undefined) =>
+const cost = (h: H, q: Queries, startTime: string | undefined, view: string) =>
 	answer(h, q.costSources, ({ sources }) => {
 		if (sources.length === 0) return note(h, "Connect a billing source in Cloud cost to see daily spend.")
 		if (!hasSynced(sources)) return note(h, "Waiting for the first billing sync.")
@@ -150,10 +149,46 @@ const cost = (h: H, q: Queries, startTime: string | undefined) =>
 					)
 						return note(h, "Daily breakdown unavailable.")
 					const labels = seriesLabels("provider", series.series)
+					if (view === "provider") {
+						const spent = Num.sumAll(Arr.map(series.series, (s) => Num.max(0, s.total)))
+						const providers = Arr.map(series.series, (s, i) => ({
+							label: labels[i] ?? s.key,
+							total: s.total,
+							color: colors[i] ?? "bg-muted",
+							share: ratio(Num.max(0, s.total), spent),
+						})).sort(Order.mapInput(Order.flip(Num.Order), (provider) => provider.total))
+						return h.div.class("space-y-3").children(
+							Arr.map(providers, (provider) =>
+								h.div
+									.key(provider.label)
+									.class("space-y-1")
+									.children(
+										HStack(h, split).children(
+											h.span.class("text-ui font-medium").children(provider.label),
+											h.span
+												.class(muted)
+												.children(
+													formatMoney(provider.total, currency),
+													" · ",
+													formatPercent(provider.share),
+												),
+										),
+										h.div.class("h-1.5 overflow-hidden rounded-full bg-muted").children(
+											h.div.attrs({
+												class: cn("h-full rounded-full", provider.color),
+												style: styleText({
+													width: `${Num.multiply(100, provider.share)}%`,
+												}),
+											}),
+										),
+									),
+							),
+						)
+					}
 					const sums = Arr.map(series.days, (_, i) =>
-						Arr.reduce(series.series, 0, (sum, s) => sum + (s.points[i] ?? 0)),
+						Num.sumAll(Arr.map(series.series, (s) => s.points[i] ?? 0)),
 					)
-					const peak = Math.max(0, ...sums)
+					const peak = Arr.reduce(sums, 0, Num.max)
 					const credits = Arr.some(series.series, (s) => Arr.some(s.points, (v) => v < 0))
 					return h.div.class("space-y-2").children(
 						credits
@@ -181,7 +216,7 @@ const cost = (h: H, q: Queries, startTime: string | undefined) =>
 																height:
 																	peak === 0
 																		? "0%"
-																		: `${(100 * (s.points[i] ?? 0)) / peak}%`,
+																		: `${ratio(Num.multiply(100, s.points[i] ?? 0), peak)}%`,
 															}),
 														}),
 													),
@@ -209,14 +244,14 @@ const cost = (h: H, q: Queries, startTime: string | undefined) =>
 				comparison
 					? note(
 							h,
-							`${formatMoneyChange(totals.cost - totals.previousCost, currency)} vs previous ${countLabel(days, "day")}`,
+							`${formatMoneyChange(Num.subtract(totals.cost, totals.previousCost), currency)} vs previous ${countLabel(days, "day")}`,
 						)
 					: note(h, "Previous period unavailable until billing history is complete."),
 			)
 		})
 	})
 
-const infra = (h: H, home: Home, q: Queries, context: NativePageContext) => {
+const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: string) => {
 	if (home.infra === null) return loading(h)
 	if (home.infra.length === 0)
 		return context.infra?.isPresenceFailed
@@ -228,7 +263,24 @@ const infra = (h: H, home: Home, q: Queries, context: NativePageContext) => {
 		state.status === "ready" ? state.summary.findings : [],
 	)
 	const rank = { crit: 0, warn: 1, stale: 2 }
-	const worst = findings.sort((a, b) => rank[a.tone] - rank[b.tone]).slice(0, 2)
+	const ranked = findings.sort(Order.mapInput(Num.Order, (f) => rank[f.tone]))
+	const finding = (f: (typeof ranked)[number]) =>
+		row(
+			h,
+			findingHref(f.target, time),
+			f.title,
+			f.detail,
+			SOURCE_TITLE[f.source],
+			null,
+			f.tone === "stale" ? muted : TONE_TEXT[f.tone],
+		)
+	if (view === "findings") {
+		if (ranked.length > 0) return h.div.class("divide-y").children(Arr.map(ranked.slice(0, 5), finding))
+		return Arr.some(rows, ({ state }) => state.status === "loading")
+			? loading(h)
+			: note(h, "No findings in the last hour.")
+	}
+	const worst = ranked.slice(0, 2)
 	return h.div.class("space-y-3").children(
 		Arr.map(rows, ({ id, state }) =>
 			SelectableRow(h, { href: sourceHref(id, time), isSelected: false, className: "block space-y-1" })
@@ -252,23 +304,7 @@ const infra = (h: H, home: Home, q: Queries, context: NativePageContext) => {
 						: null,
 				),
 		),
-		worst.length > 0
-			? h.div
-					.class("divide-y border-t")
-					.children(
-						Arr.map(worst, (f) =>
-							row(
-								h,
-								findingHref(f.target, time),
-								f.title,
-								f.detail,
-								SOURCE_TITLE[f.source],
-								null,
-								f.tone === "stale" ? muted : TONE_TEXT[f.tone],
-							),
-						),
-					)
-			: null,
+		worst.length > 0 ? h.div.class("divide-y border-t").children(Arr.map(worst, finding)) : null,
 	)
 }
 
@@ -336,7 +372,7 @@ const more = (h: H, key: "web" | "agents" | "deployments" | "errors", q: Queries
 							]),
 							note(
 								h,
-								`${formatNumber(s.newSessions)} new sessions · ${Math.round(s.avgDurationMs / 1000)}s average duration`,
+								`${formatNumber(s.newSessions)} new sessions · ${Num.round(ratio(s.avgDurationMs, 1000), 0)}s average duration`,
 							),
 						),
 			)
@@ -463,7 +499,7 @@ const ideas = {
 } as const
 const preview = (h: H, idea: Idea, q: Queries, model: HomeModel, slice: SliceSearch) => {
 	const totals = loaded(q.totals)?.value
-	const limit = totals ? (totals.cost * model.budgetPercent) / 100 : 0
+	const limit = totals ? ratio(Num.multiply(totals.cost, model.budgetPercent), 100) : 0
 	const content =
 		idea === "budget" && totals
 			? h.div.class("space-y-3").children(
@@ -476,7 +512,10 @@ const preview = (h: H, idea: Idea, q: Queries, model: HomeModel, slice: SliceSea
 							"−",
 						])
 							.attr("aria-label", "Lower example limit")
-							.on("click", Msg.ChangedBudgetPercent({ percent: model.budgetPercent - 5 })),
+							.on(
+								"click",
+								Msg.ChangedBudgetPercent({ percent: Num.subtract(model.budgetPercent, 5) }),
+							),
 						"Example limit · " + formatMoney(limit, totals.currency),
 						Button(
 							h,
@@ -484,12 +523,15 @@ const preview = (h: H, idea: Idea, q: Queries, model: HomeModel, slice: SliceSea
 							["+"],
 						)
 							.attr("aria-label", "Raise example limit")
-							.on("click", Msg.ChangedBudgetPercent({ percent: model.budgetPercent + 5 })),
+							.on(
+								"click",
+								Msg.ChangedBudgetPercent({ percent: Num.sum(model.budgetPercent, 5) }),
+							),
 					),
 					h.p
 						.attr("aria-live", "polite")
 						.children(
-							`${formatPercent(totals.cost / limit)} spent · ${totals.cost >= limit ? "Critical" : totals.cost >= limit * 0.8 ? "Warning" : "Below warning threshold"}`,
+							`${formatPercent(ratio(totals.cost, limit))} spent · ${totals.cost >= limit ? "Critical" : totals.cost >= Num.multiply(limit, 0.8) ? "Warning" : "Below warning threshold"}`,
 						),
 					link(h, hrefOf(AppRoute.CostBudgetNew({ search: {} })), "Configure a budget"),
 				)
@@ -549,6 +591,22 @@ const suggestion = (h: H, idea: Idea) =>
 			.on("click", Msg.DismissedIdea({ idea })),
 	)
 
+/** What a dragged card carries: only this page's cards accept it. */
+const CARD = "application/x-maple-overview-card"
+// Twelve columns once the page is wide enough for two cards, and three small ones beyond that.
+const spanClass = (mid: number, wide: number) =>
+	cn(
+		"col-span-12 min-w-0",
+		mid === 6 ? "@3xl/page:col-span-6" : "@3xl/page:col-span-12",
+		wide === 4
+			? "@5xl/page:col-span-4"
+			: wide === 6
+				? "@5xl/page:col-span-6"
+				: wide === 8
+					? "@5xl/page:col-span-8"
+					: "@5xl/page:col-span-12",
+	)
+
 export const Sections = (
 	h: H,
 	home: Home,
@@ -558,11 +616,12 @@ export const Sections = (
 	nowMs: number,
 	slice: SliceSearch,
 	costStart: string | undefined,
-	services: () => Content,
+	services: (sort: string, rows: number) => Content,
 	telemetry: () => Content,
 ) => {
 	const time = { nowMs, timeZone: context.timeZone }
 	if (home.key !== null && !home.ready) return loading(h)
+	const layout = home.state.layout
 	const idea = model.snoozed ? null : ideaFor(home, q, context)
 	const links = {
 		services: [servicesHref(slice), Arr.join(slice.environments ?? [], ", ") || "All environments"],
@@ -577,113 +636,120 @@ export const Sections = (
 	const body = (id: Exclude<SectionId, "telemetry">) => {
 		switch (id) {
 			case "services":
-				return services()
+				return services(cardView(home, id), slotOf(layout, id).size === "l" ? 6 : 3)
 			case "cost":
-				return cost(h, q, costStart)
+				return cost(h, q, costStart, cardView(home, id))
 			case "infra":
-				return infra(h, home, q, context)
+				return infra(h, home, q, context, cardView(home, id))
 			case "reviews":
 				return review(h, q, time, context.overviewViewer?.reviews === true)
 			default:
 				return more(h, id, q, time)
 		}
 	}
-	const editing = model.draft !== null
-	const grid = personalGrid(home, model.gridWidth)
-	const wide = grid.tier.canonical
-	const positioned = wide && (editing || home.state.layout.boxes !== undefined)
-	const tile = (id: SectionId) => {
-		if (id === "telemetry" && !positioned && !editing)
-			return h.section
-				.class("min-w-0 space-y-3")
-				.children(
-					Heading(h, { level: 2, variant: "subsection" }).children(
-						"Telemetry · totals across all environments",
-					),
-					telemetry(),
-				)
+	/** The header is the drag handle; the grip beside the title also takes the arrow keys. */
+	const head = (id: SectionId) => {
 		const [title, icon] = sections[id]
 		const link = id === "telemetry" ? null : links[id]
-		const tip = idea && ideas[idea][0] === id ? idea : null
 		const glyph = Icon(h, icon, { size: 16, className: "shrink-0 text-muted-foreground" })
-		return Card(h, cn("h-full min-w-0 gap-3 p-4 tabular-nums", positioned && "overflow-hidden")).children(
-			HStack(h, { ...split, className: "shrink-0" }).children(
-				HStack(h, { gap: "2", shrink: true }).children(
-					editing && wide ? WidgetGrip(h, title) : null,
-					Heading(h, { level: 2, variant: "subsection" }).children(
-						editing || !link
-							? HStack(h, { as: "span", gap: "2" }).children(glyph, title)
-							: TextLink(h, {
-									href: link[0],
-									tone: "inherit",
-									isPrimaryOnHover: true,
-									className: "gap-2",
-								}).children(
+		return HStack(h, { gap: "2", className: "-my-1 min-w-0 shrink-0" })
+			.draggable({ [CARD]: id }, { effectAllowed: "move" })
+			.on("dragstart", () => Msg.StartedCardDrag({ id }))
+			.on("dragend", () => Msg.EndedCardDrag())
+			.children(
+				DragGrip(h, {
+					label: `Reorder ${title}`,
+					onMove: (offset) =>
+						Msg.EditedSection({ id, action: offset === -1 ? "earlier" : "later" }),
+					className: cn(
+						"flex size-6 items-center justify-center pointer-coarse:size-11",
+						id !== "telemetry" && "-ml-1.5",
+					),
+				}),
+				Heading(h, { level: 2, variant: "subsection", className: "min-w-0 truncate" }).children(
+					link
+						? TextLink(h, {
+								href: link[0],
+								tone: "inherit",
+								isPrimaryOnHover: true,
+								className: "gap-2",
+							})
+								// Without this the browser drags the link, not the card.
+								.attr("draggable", "false")
+								.children(
 									glyph,
 									title,
 									Icon(h, "ArrowRightIcon", {
 										size: 12,
 										className: "text-muted-foreground",
 									}),
-								),
-					),
+								)
+						: HStack(h, { as: "span", gap: "2" }).children(glyph, title),
 				),
-				editing
-					? WidgetControls(h, home, id, wide)
-					: h.span.class(muted).children(link?.[1] ?? "Totals across all environments"),
+				HStack(h, { gap: "1", className: "ml-auto shrink-0" }).children(
+					h.span
+						.class(cn(muted, "mr-1 hidden @sm/card:inline"))
+						.children(link?.[1] ?? "Totals across all environments"),
+					id === "services" || id === "cost" || id === "infra" ? ViewSwitch(h, home, id) : null,
+					CardMenu(h, home, id),
+				),
+			)
+	}
+	const tile = (id: SectionId) => {
+		// Telemetry is a row of cards of its own, so it gets the header without a card around it.
+		if (id === "telemetry")
+			return h.section.class("@container/card min-w-0 space-y-3").children(head(id), telemetry())
+		const tip = idea && ideas[idea][0] === id ? idea : null
+		return Card(h, "@container/card h-full min-w-0 gap-3 p-4 tabular-nums").children(
+			head(id),
+			VStack(h, { gap: "3", className: "min-w-0 flex-1" }).children(
+				body(id),
+				tip === null
+					? null
+					: model.preview === tip
+						? preview(h, tip, q, model, slice)
+						: suggestion(h, tip),
 			),
-			VStack(h, {
-				gap: "3",
-				className: cn("min-w-0 flex-1", positioned && "min-h-0 overflow-auto [&>*]:shrink-0"),
-			})
-				.attrs({ inert: editing ? "" : undefined })
-				.children(
-					id === "telemetry" ? telemetry() : body(id),
-					tip === null
-						? null
-						: model.preview === tip
-							? preview(h, tip, q, model, slice)
-							: suggestion(h, tip),
-				),
 		)
 	}
-	return h.div
-		.class("group/canvas min-w-0")
-		.onMount(MeasureViewGrid().pipe(Mount.map((width) => Msg.MeasuredHomeGrid({ width }))))
-		.children(
-			positioned
-				? WidgetGrid<Msg, never, { readonly id: SectionId }>(
-						h,
-						{
-							isEditing: editing,
-							shown: previewLayout(model, grid),
-							gesture: model.gesture,
-							keyboardMove: model.keyboardMove,
-							gridAnnouncement: model.gridAnnouncement,
-							onHandle: (event) => Msg.HomeGridInput({ event }),
-							tile: (w) => tile(w.id),
-						},
-						grid,
-					)
-				: h.div
-						.class(
-							cn(
-								"grid min-w-0 grid-cols-1 gap-3",
-								wide && "grid-cols-2",
-								model.gridWidth === 0 && "lg:grid-cols-2",
-							),
-						)
-						.children(
-							Arr.map(home.order, (id, i) => {
-								const next = home.order[i + 1]
-								const unpaired =
-									(i - home.order.lastIndexOf("telemetry", i)) % 2 === 1 &&
-									(next === undefined || next === "telemetry")
-								return h.div
-									.key(id)
-									.class(cn("min-w-0", (id === "telemetry" || unpaired) && "col-span-full"))
-									.children(tile(id))
-							}),
-						),
-		)
+	const cards = Arr.map(home.order, (id) => ({ id, isUndo: false, slot: slotOf(layout, id) }))
+	const removed = model.removed
+	const at = removed === null || removed.id === null ? 0 : Num.min(removed.index, cards.length)
+	const items =
+		removed === null
+			? cards
+			: [
+					...cards.slice(0, at),
+					{
+						id: removed.id,
+						isUndo: true,
+						// A whole-layout undo is a row of its own; a card's keeps the card's place.
+						slot:
+							removed.id === null
+								? { size: "l" as const, isChosen: true }
+								: slotOf(removed.previous, removed.id),
+					},
+					...cards.slice(at),
+				]
+	const slots = Arr.map(items, (item) => item.slot)
+	const mid = spansOf(slots, "mid")
+	const wide = spansOf(slots, "wide")
+	return h.div.class("min-w-0").children(
+		h.div.attrs({ "aria-live": "polite", class: "sr-only" }).children(model.announcement),
+		h.div.class("grid min-w-0 grid-cols-12 gap-3").children(
+			Arr.map(items, ({ id, isUndo }, i) => {
+				const span = spanClass(mid[i] ?? 12, wide[i] ?? 12)
+				if (isUndo || id === null) return h.div.key("undo").class(span).children(UndoSlot(h, id))
+				const drop = model.dragging !== null && model.dragging !== id ? model.drop : null
+				return h.div
+					.key(id)
+					.class(cn("relative", span, model.dragging === id && "opacity-50"))
+					.dropTarget({ accepts: [CARD], dropEffect: "move" })
+					.on("dragover", (box) => Msg.DraggedOverCard({ id, after: dropsAfter(box) }))
+					.on("dragleave", () => Msg.LeftCard({ id }))
+					.on("drop", () => Msg.DroppedCard({ target: id }))
+					.children(tile(id), drop?.id === id ? h.div.class(dragBar(drop.after)) : null)
+			}),
+		),
+	)
 }

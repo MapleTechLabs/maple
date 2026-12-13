@@ -36,7 +36,7 @@ import { SUMMARY } from "../analytics/fixture-data"
 import { EMPTY_SETTINGS } from "../code-review/settings/states"
 import { TOP_ERRORS } from "./analyst-fixture-data"
 import { LAB_SOURCES, labTimeseries, labTotals } from "../../lab/cost-fixture"
-import { GITHUB, ANALYTICS } from "../code-review/fixture-data"
+import { GITHUB, GITHUB_NOT_CONNECTED, ANALYTICS } from "../code-review/fixture-data"
 import { REVIEWS } from "../code-review/pull-requests/states"
 import { READINGS, PRESENT as INFRA_PRESENT } from "../infra/overview/fixture-data"
 import type { SourceId, SourceReading } from "../infra/overview/sources"
@@ -113,6 +113,8 @@ export type SetupAnswers = Readonly<{
 /** Each read's answer; a read left out never answers. */
 export type OverviewAnswers = Readonly<{
 	home?: HomeState
+	/** No billing source and no GitHub connection: the sections to set up. */
+	isUnconnected?: boolean
 	facets?: Answer<OverviewFacets>
 	snapshot?: Answer<ReadonlyArray<HealthSnapshot>>
 	anomalies?: Answer<ReadonlyArray<V2AnomalyServiceCount>>
@@ -181,7 +183,9 @@ const fixtureData = (answers: OverviewAnswers) => {
 			Effect.succeed({ key, state: answers.home ?? { layout: AUTO, visits: [] } }),
 		),
 		RecentAgentSessions.toLayer(() => Effect.succeed(Arr.take(buildRows(OVERVIEW_NOW), 4))),
-		ListCostSources.toLayer(() => Effect.succeed(LAB_SOURCES.synced)),
+		ListCostSources.toLayer(() =>
+			Effect.succeed(answers.isUnconnected ? LAB_SOURCES.none : LAB_SOURCES.synced),
+		),
 		GetCostTimeseries.toLayer(() =>
 			Effect.succeed({
 				key: "0:provider",
@@ -190,7 +194,7 @@ const fixtureData = (answers: OverviewAnswers) => {
 		),
 		GetCostTotals.toLayer(() => Effect.succeed({ key: "0:", value: labTotals(period) })),
 		ListCostBudgets.toLayer(() => Effect.succeed({ budgets: [] })),
-		GithubStatus.toLayer(() => Effect.succeed(GITHUB)),
+		GithubStatus.toLayer(() => Effect.succeed(answers.isUnconnected ? GITHUB_NOT_CONNECTED : GITHUB)),
 		GetCodeReviewAnalytics.toLayer(() => Effect.succeed(ANALYTICS)),
 		ListCodeReviewReviews.toLayer(() =>
 			Effect.succeed({ ...REVIEWS, reviews: Arr.take(REVIEWS.reviews, 3) }),
@@ -324,6 +328,27 @@ export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAn
 	["facets-loaded", {}, { facets: ok(FACETS) }],
 	["loaded", {}, LOADED],
 	["personalized", {}, { ...LOADED, home: { layout: AUTO, visits: [] } }],
+	[
+		"customized",
+		{},
+		{
+			...LOADED,
+			home: {
+				layout: {
+					...AUTO,
+					order: ["cost", "infra", "reviews", "services", "telemetry"],
+					cards: [
+						{ id: "cost", size: "s", view: "provider" },
+						{ id: "infra", size: "s", view: "findings" },
+						{ id: "reviews", size: "s", view: null },
+						{ id: "services", size: "l", view: "slowest" },
+					],
+				},
+				visits: [],
+			},
+		},
+	],
+	["not-set-up", {}, { ...LOADED, isUnconnected: true, home: { layout: AUTO, visits: [] } }],
 	["staging", { environment: "staging" }, LOADED],
 	["custom-range", { startTime: "2026-09-30 00:00:00", endTime: "2026-09-30 12:00:00" }, LOADED],
 	["preset", { timePreset: "1h" }, LOADED],

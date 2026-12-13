@@ -21,17 +21,22 @@ import { presentSources, surfacesOf } from "../infra/overview/derive"
 import { hasSynced } from "../cost/shared/derive"
 import type { SourceId } from "../infra/overview/sources"
 
-import { GridGesture, KeyboardMove } from "../dashboards/view/layout"
-
-export const idleGrid = { gesture: null, keyboardMove: null, gridAnnouncement: "" }
+/** No card is held or hovered by a drag. */
+export const idleDrag = { dragging: null, drop: null }
 export const HomeModel = Schema.Struct({
-	gridWidth: Schema.Number,
-	gesture: Schema.NullOr(GridGesture),
-	keyboardMove: Schema.NullOr(KeyboardMove),
-	gridAnnouncement: Schema.String,
-	pickerOpen: Schema.Boolean,
+	/** The card a drag holds, and the card and side it would land on. */
+	dragging: Schema.NullOr(SectionId),
+	drop: Schema.NullOr(Schema.Struct({ id: SectionId, after: Schema.Boolean })),
+	/** Read to screen readers after a move, since nothing else says where the card went. */
+	announcement: Schema.String,
 	saved: Schema.NullOr(Schema.Struct({ key: Schema.String, layout: Layout })),
-	draft: Schema.NullOr(Layout),
+	/** The card just removed and the layout to go back to, until Undo or the next change. */
+	removed: Schema.NullOr(
+		// `id` is `null` after going back to the suggested layout.
+		Schema.Struct({ id: Schema.NullOr(SectionId), index: Schema.Number, previous: Layout }),
+	),
+	/** Counts removals, so an older Undo timer cannot expire a newer one. */
+	undoVersion: Schema.Number,
 	explaining: Schema.Boolean,
 	snoozed: Schema.Boolean,
 	preview: Schema.NullOr(Idea),
@@ -39,11 +44,11 @@ export const HomeModel = Schema.Struct({
 })
 export type HomeModel = typeof HomeModel.Type
 export const initHome: HomeModel = {
-	...idleGrid,
-	gridWidth: 0,
-	pickerOpen: false,
+	...idleDrag,
+	announcement: "",
 	saved: null,
-	draft: null,
+	removed: null,
+	undoVersion: 0,
 	explaining: false,
 	snoozed: false,
 	preview: null,
@@ -77,19 +82,21 @@ const preferences = ({ props: { context }, model, queries: q }: PreferenceInputs
 	const current = ready ? stored.state : { layout: AUTO, visits: [] }
 	const state: HomeState = {
 		...current,
-		layout:
-			model.home.draft ?? (model.home.saved?.key === key ? model.home.saved.layout : current.layout),
+		layout: model.home.saved?.key === key ? model.home.saved.layout : current.layout,
 	}
 	return { key, ready, state }
 }
 
-/** An automatic layout needs the probes to rank connected sections. A saved layout can skip hidden sources. */
+/**
+ * An automatic layout needs the probes to rank connected sections, and suggestions need them to
+ * say what is not set up. A saved layout with suggestions off can skip hidden sources.
+ */
 export const workspaceArgs = (s: PreferenceInputs, id: "cost" | "reviews") => {
 	const context = s.props.context
 	if (!canReadWorkspace(context)) return undefined
 	const { ready, state } = preferences(s)
-	const order = state.layout.order
-	if (!ready || (order !== null && !order.includes(id))) return undefined
+	const { order, suggestions } = state.layout
+	if (!ready || (order !== null && !order.includes(id) && !suggestions)) return undefined
 	return { orgId: context.orgId }
 }
 
@@ -99,6 +106,34 @@ export const infraSources = (context: NativePageContext) => {
 	const surfaces = surfacesOf(infra.isPresenceFailed ? "failed" : infra.presence, infra)
 	// An unavailable probe must not fan out into ten speculative warehouse requests.
 	return surfaces._tag === "Every" ? [] : presentSources(surfaces)
+}
+/** Whether an answered probe says a section has nothing to show yet; `false` while unknown. */
+const isMissing = (s: Inputs, id: SectionId): boolean => {
+	const { context } = s.props
+	switch (id) {
+		case "cost":
+			return (
+				AsyncResult.isSuccess(s.queries.costSources) &&
+				!hasSynced(s.queries.costSources.value.sources)
+			)
+		case "reviews": {
+			const github = loaded(s.queries.github)
+			return (
+				github !== null &&
+				!(github.connected && Arr.some(github.repositories, (repo) => repo.prReviewEnabled))
+			)
+		}
+		case "infra": {
+			const infra = context.infra
+			if (!infra || infra.isPresenceFailed) return false
+			const surfaces = surfacesOf(infra.presence, infra)
+			return surfaces._tag === "Only" && presentSources(surfaces)?.length === 0
+		}
+		case "web":
+			return loaded(s.queries.presence)?.sessions?.status === "absent"
+		default:
+			return false
+	}
 }
 export const homeOf = (s: Inputs) => {
 	const {
@@ -133,7 +168,11 @@ export const homeOf = (s: Inputs) => {
 	// A new installation still needs the service setup state.
 	if (available.length === 1 && available[0] === "telemetry") available.unshift("services")
 	const order = activeSections(state, available, allowed)
-	return { ready, key, state, allowed, available, order, infra, connected }
+	const hidden = Arr.filter(allowed, (id) => !order.includes(id))
+	// Without suggestions, a section that needs setup is one more card to add.
+	const missing = state.layout.suggestions ? Arr.filter(hidden, (id) => isMissing(s, id)) : []
+	const addable = Arr.filter(hidden, (id) => !missing.includes(id))
+	return { ready, key, state, allowed, available, order, infra, connected, missing, addable }
 }
 export type Home = ReturnType<typeof homeOf>
 /** Until the local layout arrives, avoid starting reads for sections the user hid. */

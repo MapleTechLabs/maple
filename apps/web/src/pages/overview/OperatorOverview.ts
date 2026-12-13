@@ -17,7 +17,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { HStack } from "@maple/views/kit/Stack"
 import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Option, Record as Rec, Schema, Stream } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { resolveWindow, type TimeWindow } from "../../data/time-range"
@@ -114,14 +114,14 @@ import { ReadInfraSource } from "../../queries/infra-overview"
 import { ListDeployments } from "../../queries/deployments"
 import { ListTopErrors } from "../../queries/analyst-home"
 import { GetAnalyticsSummary } from "../../queries/analytics"
-import { SaveLayout } from "./messages"
+import { ExpireUndo, SaveLayout } from "./messages"
+import { editSections, moveSection, withCard, type Layout } from "../../data/overview-layout"
 
 import { ReadInfraSurfaces } from "../../app-requests"
-import { tierForWidth } from "../dashboards/kit/grid-breakpoints"
 import {
 	HomeModel,
 	initHome,
-	idleGrid,
+	idleDrag,
 	viewerKey,
 	homeOf,
 	wants,
@@ -131,9 +131,7 @@ import {
 	spendArgs,
 	reviewsArgs,
 } from "./home"
-import { Customize, CustomizeActions, EditOverview, OverviewDescription } from "./Customize"
-import { pointerEvents } from "../dashboards/view/grid-dom"
-import { changeWidgets, gridInput } from "./grid"
+import { Explanation, MoreCards, NotSetUp, OverviewDescription, PageMenu, sections } from "./Customize"
 import { Sections, errorTrend } from "./Sections"
 import { UsageCards } from "./Usage"
 
@@ -580,6 +578,15 @@ const HeaderActions = (
 	})
 }
 
+/** A layout change as the model holds it until the stored copy is read again. */
+const stored = (home: HomeModel, key: string, layout: Layout, patch: Partial<HomeModel> = {}): HomeModel => ({
+	...home,
+	...idleDrag,
+	removed: null,
+	saved: { key, layout },
+	...patch,
+})
+
 const NO_HINT: FacetsHint = { environment: null, preset: "24h", seen: false }
 
 export const OperatorOverviewNoDeps = OverviewDef.make({
@@ -603,87 +610,127 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			: next
 	},
 	update: {
-		ClickedCustomize: ($) => {
-			const { state, order } = homeOf($)
-			return $.evolve({
-				home: {
-					...$.model.home,
-					...idleGrid,
-					pickerOpen: false,
-					draft: { ...state.layout, order: state.layout.order === null ? null : order },
-					preview: null,
-					explaining: false,
-				},
-			})
-		},
-		CancelledCustomize: ($) =>
-			$.evolve({ home: { ...$.model.home, ...idleGrid, draft: null, pickerOpen: false } }),
-		SetPickerOpen: ($, { open }) => $.evolve({ home: { ...$.model.home, pickerOpen: open } }),
-		MeasuredHomeGrid: ($, { width }) =>
-			width === $.model.home.gridWidth
-				? $.model
-				: $.evolve({ home: { ...$.model.home, ...idleGrid, gridWidth: width } }),
-		HomeGridInput: ($, { event }) => $.evolve({ home: gridInput($.model.home, homeOf($), event) }),
-		RestoredDefaults: ($) => {
-			const { draft } = $.model.home
-			if (!draft) return $.model
-			return $.evolve({
-				home: {
-					...$.model.home,
-					...idleGrid,
-					draft: { order: null, suggestions: draft.suggestions, dismissed: draft.dismissed },
-				},
-			})
-		},
 		EditedSection: ($, { id, action }) => {
-			const { draft } = $.model.home
-			if (!draft) return $.model
+			const { key, state, order } = homeOf($)
+			const next = editSections(order, id, action)
+			if (key === null || next === order) return $.model
+			const layout = { ...state.layout, order: next }
+			const title = sections[id][0]
+			if (action !== "remove")
+				return $.evolve({
+					home: stored($.model.home, key, layout, {
+						announcement:
+							action === "add"
+								? `Added ${title}`
+								: `Moved ${title} to position ${Num.increment(next.indexOf(id))} of ${next.length}`,
+					}),
+				}).run(SaveLayout.make({ key, layout }))
+			const undoVersion = Num.increment($.model.home.undoVersion)
 			return $.evolve({
-				home: {
-					...$.model.home,
-					...idleGrid,
-					pickerOpen: false,
-					draft: changeWidgets(draft, homeOf($), id, action),
-				},
+				home: stored($.model.home, key, layout, {
+					removed: { id, index: order.indexOf(id), previous: state.layout },
+					undoVersion,
+					announcement: `Removed ${title}`,
+				}),
 			})
+				.run(SaveLayout.make({ key, layout }))
+				.run(ExpireUndo.make({ version: undoVersion }))
+		},
+		ResizedCard: ($, { id, size }) => {
+			const { key, state } = homeOf($)
+			if (key === null) return $.model
+			const layout = withCard(state.layout, id, { size })
+			return $.evolve({ home: stored($.model.home, key, layout) }).run(SaveLayout.make({ key, layout }))
+		},
+		PickedCardView: ($, { id, view }) => {
+			const { key, state } = homeOf($)
+			if (key === null) return $.model
+			const layout = withCard(state.layout, id, { view })
+			return $.evolve({ home: stored($.model.home, key, layout) }).run(SaveLayout.make({ key, layout }))
+		},
+		UndidRemove: ($) => {
+			const { key } = homeOf($)
+			const removed = $.model.home.removed
+			if (key === null || removed === null) return $.model
+			const layout = removed.previous
+			return $.evolve({
+				home: stored($.model.home, key, layout, {
+					announcement:
+						removed.id === null ? "Restored your layout" : `Restored ${sections[removed.id][0]}`,
+				}),
+			}).run(SaveLayout.make({ key, layout }))
+		},
+		ExpiredUndo: ($, { version }) =>
+			version === $.model.home.undoVersion && $.model.home.removed !== null
+				? $.evolve({ home: { ...$.model.home, removed: null } })
+				: $.model,
+		StartedCardDrag: ($, { id }) => $.evolve({ home: { ...$.model.home, dragging: id, drop: null } }),
+		DraggedOverCard: ($, { id, after }) => {
+			const { dragging, drop } = $.model.home
+			// A card from another window carries no drag of this page's.
+			if (dragging === null || dragging === id || (drop?.id === id && drop.after === after))
+				return $.model
+			return $.evolve({ home: { ...$.model.home, drop: { id, after } } })
+		},
+		LeftCard: ($, { id }) =>
+			$.model.home.drop?.id === id ? $.evolve({ home: { ...$.model.home, drop: null } }) : $.model,
+		DroppedCard: ($, { target }) => {
+			const { dragging, drop } = $.model.home
+			const { key, state, order } = homeOf($)
+			const next =
+				dragging === null
+					? order
+					: moveSection(order, dragging, target, drop?.id === target && drop.after)
+			if (key === null || dragging === null || next === order)
+				return $.evolve({ home: { ...$.model.home, ...idleDrag } })
+			const layout = { ...state.layout, order: next }
+			return $.evolve({
+				home: stored($.model.home, key, layout, {
+					announcement: `Moved ${sections[dragging][0]} to position ${Num.increment(next.indexOf(dragging))} of ${next.length}`,
+				}),
+			}).run(SaveLayout.make({ key, layout }))
+		},
+		EndedCardDrag: ($) =>
+			$.model.home.dragging === null && $.model.home.drop === null
+				? $.model
+				: $.evolve({ home: { ...$.model.home, ...idleDrag } }),
+		RestoredDefaults: ($) => {
+			const { key, state } = homeOf($)
+			if (key === null) return $.model
+			const { dismissed, suggestions } = state.layout
+			const layout = { order: null, dismissed, suggestions }
+			const undoVersion = Num.increment($.model.home.undoVersion)
+			return $.evolve({
+				home: stored($.model.home, key, layout, {
+					removed: { id: null, index: 0, previous: state.layout },
+					undoVersion,
+					announcement: "Back to the suggested layout",
+				}),
+			})
+				.run(SaveLayout.make({ key, layout }))
+				.run(ExpireUndo.make({ version: undoVersion }))
 		},
 		RestoredSuggestions: ($) => {
-			const { draft } = $.model.home
-			return draft
-				? $.evolve({ home: { ...$.model.home, draft: { ...draft, dismissed: [] } } })
-				: $.model
+			const { key, state } = homeOf($)
+			if (key === null) return $.model
+			const layout = { ...state.layout, dismissed: [] }
+			return $.evolve({ home: stored($.model.home, key, layout, { snoozed: false }) }).run(
+				SaveLayout.make({ key, layout }),
+			)
 		},
 		ToggledSuggestions: ($) => {
-			const { draft } = $.model.home
-			return draft
-				? $.evolve({
-						home: {
-							...$.model.home,
-							draft: { ...draft, suggestions: !draft.suggestions },
-						},
-					})
-				: $.model
+			const { key, state } = homeOf($)
+			if (key === null) return $.model
+			const layout = { ...state.layout, suggestions: !state.layout.suggestions }
+			return $.evolve({ home: stored($.model.home, key, layout, { preview: null }) }).run(
+				SaveLayout.make({ key, layout }),
+			)
 		},
 		ToggledExplanation: ($) =>
 			$.evolve({ home: { ...$.model.home, explaining: !$.model.home.explaining } }),
 		PreviewedIdea: ($, { idea }) => $.evolve({ home: { ...$.model.home, preview: idea } }),
 		ChangedBudgetPercent: ($, { percent }) =>
 			$.evolve({ home: { ...$.model.home, budgetPercent: percent } }),
-		SavedCustomize: ($) => {
-			const { key } = homeOf($)
-			const layout = $.model.home.draft
-			if (key === null || layout === null) return $.model
-			return $.evolve({
-				home: {
-					...$.model.home,
-					...idleGrid,
-					pickerOpen: false,
-					saved: { key, layout },
-					snoozed: false,
-					draft: null,
-				},
-			}).run(SaveLayout.make({ key, layout }))
-		},
 		DismissedIdea: ($, { idea }) => {
 			const { key, state } = homeOf($)
 			if (key === null) return $.model
@@ -779,7 +826,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const isRuntimeFailed = $.model.chartRuntime._tag === "Failed"
 			const revived = $.evolve({
 				visit: $.model.visit + 1,
-				home: { ...initHome, gridWidth: $.model.home.gridWidth },
+				home: initHome,
 				refreshVersion: 0,
 				isReloading: false,
 				charts: initCharts(),
@@ -886,11 +933,6 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		const polls = setup !== null && isPolling(setup, setupDataOf($.queries, setup))
 		return [
 			onIslandEvents<OverviewMessage>({ revived: () => OverviewMessage.Revived() }),
-			Subscription.make("overview-gesture", $.model.home.gesture?.widgetId ?? null, (id) =>
-				id === null || typeof window === "undefined"
-					? Stream.empty
-					: Stream.map(pointerEvents(id), (event) => OverviewMessage.HomeGridInput({ event })),
-			),
 			// Waits for the first real service: every 15 s for five minutes, then every minute.
 			Subscription.make("setup-poll", polls, (isOn) =>
 				isOn
@@ -959,33 +1001,25 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 						title: "Overview",
 						gap: "md",
 						scrollClassName: "pt-0",
-						description: model.home.draft
-							? tierForWidth(model.home.gridWidth).canonical
-								? "Drag the grip to move a widget or the bottom right corner to resize it."
-								: "Use the arrows on a widget to move it."
-							: OverviewDescription(h, model.home, home, hasFilters),
-						actions: model.home.draft
-							? CustomizeActions(h, home)
-							: HStack(h, { gap: "2", wrap: true }).children(
-									hasFilters
-										? HeaderActions(h, props, resolved, model.isReloading, facetsState)
-										: RefreshButton(h, {
-												onRefresh: OverviewMessage.ClickedReload(),
-												isPending: model.isReloading,
-												label: "Reload",
-											}),
-									home.ready ? EditOverview(h) : null,
-								),
+						description: OverviewDescription(h, model.home, home, hasFilters),
+						actions: HStack(h, { gap: "2", wrap: true }).children(
+							hasFilters
+								? HeaderActions(h, props, resolved, model.isReloading, facetsState)
+								: RefreshButton(h, {
+										onRefresh: OverviewMessage.ClickedReload(),
+										isPending: model.isReloading,
+										label: "Reload",
+									}),
+							home.ready ? PageMenu(h, home) : null,
+						),
 					},
 					[
 						...LiveAlerts(h, health),
-						setup === null || model.home.draft
-							? null
-							: SetupChecklist(h, setup, setupDataOf(queries, setup)),
+						setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup)),
 						...Arr.map(failures, ({ failure, title, onRetry }) =>
 							ErrorState(h, { failure, title, variant: "row", onRetry }),
 						),
-						Customize(h, model.home, home),
+						Explanation(h, model.home, home),
 						Sections(
 							h,
 							home,
@@ -995,7 +1029,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 							nowMs,
 							slice,
 							spendArgs({ props, model, queries })?.startTime,
-							() =>
+							(sort, rows) =>
 								HealthList(h, {
 									inputs: health,
 									trend: errorTrend(h, queries),
@@ -1003,6 +1037,8 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 									nowMs,
 									emptyState,
 									isNeverReceived: presenceOf(presence, "traces").status === "absent",
+									sort,
+									rows,
 								}),
 							() =>
 								h.div.children(
@@ -1035,6 +1071,8 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 									}),
 								),
 						),
+						home.ready ? MoreCards(h, home) : null,
+						home.ready ? NotSetUp(h, home, props.context) : null,
 					],
 				),
 			)

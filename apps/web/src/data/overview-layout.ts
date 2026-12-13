@@ -1,5 +1,5 @@
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Order, Schema, String as Str } from "effect"
 import type { AppRoute } from "../route"
 
 export const SectionId = Schema.Literals([
@@ -16,16 +16,69 @@ export const SectionId = Schema.Literals([
 export type SectionId = typeof SectionId.Type
 export const Idea = Schema.Literals(["budget", "postMerge", "map"])
 export type Idea = typeof Idea.Type
-const Placement = Schema.Struct({ id: SectionId, x: Schema.Int, y: Schema.Int, w: Schema.Int, h: Schema.Int })
+export const CardSize = Schema.Literals(["s", "m", "l"])
+export type CardSize = typeof CardSize.Type
+const CardPref = Schema.Struct({
+	id: SectionId,
+	size: Schema.NullOr(CardSize),
+	view: Schema.NullOr(Schema.String),
+})
 export const Layout = Schema.Struct({
-	// Absent for automatic and older order-only layouts. Only desktop positions are saved.
-	boxes: Schema.optionalKey(Schema.Array(Placement)),
+	// Only cards whose size or view was changed. Absent on automatic and older layouts.
+	cards: Schema.optionalKey(Schema.Array(CardPref)),
+	// `null` keeps the automatic ranking, whatever the cards hold.
 	order: Schema.NullOr(Schema.Array(SectionId)),
 	dismissed: Schema.Array(Idea),
 	suggestions: Schema.Boolean,
 })
 export type Layout = typeof Layout.Type
 export const AUTO: Layout = { order: null, dismissed: [], suggestions: true }
+export const isCustom = (layout: Layout) => layout.order !== null || (layout.cards?.length ?? 0) > 0
+const prefOf = (layout: Layout, id: SectionId) =>
+	Option.getOrUndefined(Arr.findFirst(layout.cards ?? [], (card) => card.id === id))
+/** Telemetry holds four charts, so it starts on a row of its own. */
+export const sizeOf = (layout: Layout, id: SectionId): CardSize =>
+	prefOf(layout, id)?.size ?? (id === "telemetry" ? "l" : "m")
+export const viewOf = (layout: Layout, id: SectionId) => prefOf(layout, id)?.view ?? null
+export const withCard = (
+	layout: Layout,
+	id: SectionId,
+	patch: { readonly size?: CardSize; readonly view?: string },
+): Layout => {
+	const current = prefOf(layout, id) ?? { id, size: null, view: null }
+	return {
+		...layout,
+		cards: [...Arr.filter(layout.cards ?? [], (card) => card.id !== id), { ...current, ...patch }],
+	}
+}
+/** A card's size, and whether the user chose it. */
+export const slotOf = (layout: Layout, id: SectionId) => ({
+	size: sizeOf(layout, id),
+	isChosen: (prefOf(layout, id)?.size ?? null) !== null,
+})
+/** Columns out of twelve by page width; every card is full width on a narrow page. */
+const COLUMNS = { mid: { s: 6, m: 6, l: 12 }, wide: { s: 4, m: 6, l: 12 } } as const
+/**
+ * Columns per card, in order. A row that would end short gives its spare columns to its last
+ * automatically sized card, so the default layout has no holes and a chosen size is kept.
+ */
+export const spansOf = (slots: ReadonlyArray<ReturnType<typeof slotOf>>, tier: keyof typeof COLUMNS) => {
+	const columns = Arr.map(slots, (slot) => COLUMNS[tier][slot.size])
+	// A card that does not fit the row starts the next one.
+	const rows = Arr.reduce(columns, Arr.empty<{ cards: number[]; used: number }>(), (rows, span, i) => {
+		const row = rows.at(-1)
+		return row === undefined || Num.sum(row.used, span) > 12
+			? [...rows, { cards: [i], used: span }]
+			: [...rows.slice(0, -1), { cards: [...row.cards, i], used: Num.sum(row.used, span) }]
+	})
+	const stretched = Arr.map(rows, (row) => ({
+		card: Option.getOrNull(Arr.findLast(row.cards, (i) => slots[i]?.isChosen === false)),
+		spare: Num.subtract(12, row.used),
+	}))
+	return Arr.map(columns, (span, i) =>
+		Num.sum(span, Option.getOrUndefined(Arr.findFirst(stretched, (row) => row.card === i))?.spare ?? 0),
+	)
+}
 const Visit = Schema.Struct({ day: Schema.Int, section: SectionId })
 type Visit = typeof Visit.Type
 export const HomeState = Schema.Struct({ layout: Layout, visits: Schema.Array(Visit) })
@@ -64,11 +117,13 @@ export const sectionForRoute = (tag: AppRoute["_tag"]): SectionId | null => {
 			return null
 	}
 }
-const dayOf = (ms: number) => Math.floor(ms / 86_400_000)
+const DAY = 86_400_000
+/** Whole UTC days since the epoch. */
+const dayOf = (ms: number) => Num.divideUnsafe(Num.subtract(ms, Num.remainder(ms, DAY)), DAY)
 export const recentVisits = (rows: readonly Visit[], nowMs: number) => {
 	const today = dayOf(nowMs)
 	return Arr.dedupeWith(
-		Arr.filter(rows, (v) => v.day <= today && v.day > today - 14),
+		Arr.filter(rows, (v) => v.day <= today && v.day > Num.subtract(today, 14)),
 		(a: Visit, b: Visit) => a.day === b.day && a.section === b.section,
 	)
 }
@@ -103,7 +158,10 @@ export const activeDays = (state: HomeState, id: SectionId) =>
 /** Workspace priority breaks ties. Never overwrite an explicit order when access changes. */
 export const suggestedSections = (state: HomeState, available: readonly SectionId[]) =>
 	Arr.take(
-		[...available].sort((a, b) => activeDays(state, b) - activeDays(state, a)),
+		Arr.sort(
+			available,
+			Order.mapInput(Order.flip(Num.Order), (id: SectionId) => activeDays(state, id)),
+		),
 		4,
 	)
 export const activeSections = (
@@ -114,15 +172,28 @@ export const activeSections = (
 	const picked = Arr.dedupe(Arr.filter(state.layout.order ?? [], (id) => allowed.includes(id)))
 	return picked.length > 0 ? picked : suggestedSections(state, available)
 }
-export const EditAction = Schema.Literals(["add", "remove", "up", "down"])
+export const EditAction = Schema.Literals(["add", "remove", "earlier", "later"])
 export const editSections = (order: readonly SectionId[], id: SectionId, action: typeof EditAction.Type) => {
 	const at = order.indexOf(id)
 	if (action === "add") return at < 0 ? [...order, id] : order
 	if (at < 0 || order.length === 1) return order
 	if (action === "remove") return Arr.filter(order, (k) => k !== id)
-	const to = at + (action === "up" ? -1 : 1)
-	if (to === at || to < 0 || to >= order.length) return order
+	const to = action === "earlier" ? Num.decrement(at) : Num.increment(at)
+	if (to < 0 || to >= order.length) return order
 	const next = Arr.filter(order, (k) => k !== id)
 	next.splice(to, 0, id)
 	return next
+}
+/** A drop lands the dragged section before or after the one it was dropped on. */
+export const moveSection = (
+	order: readonly SectionId[],
+	id: SectionId,
+	target: SectionId,
+	after: boolean,
+) => {
+	if (id === target || !order.includes(id) || !order.includes(target)) return order
+	const next = Arr.filter(order, (k) => k !== id)
+	const at = next.indexOf(target)
+	next.splice(after ? Num.increment(at) : at, 0, id)
+	return Arr.every(next, (k, i) => k === order[i]) ? order : next
 }

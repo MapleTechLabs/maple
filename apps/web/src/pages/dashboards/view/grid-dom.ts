@@ -4,35 +4,22 @@
  * The grid's DOM side: presses and keys on its grips and resize corners (one Mount per grid), and a
  * gesture's window listeners with the per-frame pointer step. As the Foldkit view's, with neutral events.
  */
-import { Mount, UiSchema } from "effect/ui"
-import { Effect, Queue, Stream, Schema } from "effect"
+import { Mount } from "effect/ui"
+import { Effect, Queue, Stream } from "effect"
 import { installGridFlip } from "./lib/grid-flip"
 
-/** Shared by dashboard messages and the personal Overview grid. */
-export const gridEventFields = {
-	PressedGrip: { widgetId: Schema.String, clientX: Schema.Number, clientY: Schema.Number },
-	PressedResizeHandle: { widgetId: Schema.String, clientX: Schema.Number, clientY: Schema.Number },
-	/** One animation frame of a gesture: the pointer, and where the grid now sits (it scrolls). */
-	MovedPointer: {
-		clientX: Schema.Number,
-		clientY: Schema.Number,
-		gridLeft: Schema.Number,
-		gridTop: Schema.Number,
-	},
-	ReleasedPointer: {},
-	/** `pointercancel`, Escape or the window losing focus: the gesture ends where it began. */
-	CancelledPointer: {},
-	PressedGripKey: {
-		widgetId: Schema.String,
-		label: Schema.String,
-		key: Schema.String,
-		isShift: Schema.Boolean,
-	},
-	BlurredGrip: { widgetId: Schema.String },
-}
-export const GridInput = UiSchema.TaggedEnum(gridEventFields)
-export type HandleEvent = Extract<typeof GridInput.Type, { widgetId: string }>
-export type PointerEvent_ = Exclude<typeof GridInput.Type, HandleEvent>
+/** What a grid's handles report. */
+export type HandleEvent =
+	| Readonly<{ _tag: "PressedGrip"; widgetId: string; clientX: number; clientY: number }>
+	| Readonly<{ _tag: "PressedResizeHandle"; widgetId: string; clientX: number; clientY: number }>
+	| Readonly<{ _tag: "PressedGripKey"; widgetId: string; label: string; key: string; isShift: boolean }>
+	| Readonly<{ _tag: "BlurredGrip"; widgetId: string }>
+
+/** What a gesture's window listeners report. */
+export type PointerEvent_ =
+	| Readonly<{ _tag: "MovedPointer"; clientX: number; clientY: number; gridLeft: number; gridTop: number }>
+	| Readonly<{ _tag: "ReleasedPointer" }>
+	| Readonly<{ _tag: "CancelledPointer" }>
 
 /** This grid's own cell for an event target on one of its handles (`cellOf`). */
 const handleCellOf = (container: Element, target: EventTarget | null, selector: string) => {
@@ -223,21 +210,3 @@ export const pointerEvents = (widgetId: string): Stream.Stream<PointerEvent_> =>
 			(detach) => Effect.sync(detach),
 		).pipe(Effect.flatMap(() => Effect.never)),
 	)
-
-/** The canvas width now and on every resize: the grid tier follows it. */
-export const MeasureViewGrid = Mount.makeStream("MeasureDashboardViewGrid", {}, (element: Element) =>
-	Stream.callback<number>((queue) =>
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				Queue.offerUnsafe(queue, Math.round(element.getBoundingClientRect().width))
-				const observer = new ResizeObserver((entries) => {
-					const entry = entries.at(-1)
-					if (entry !== undefined) Queue.offerUnsafe(queue, Math.round(entry.contentRect.width))
-				})
-				observer.observe(element)
-				return observer
-			}),
-			(observer) => Effect.sync(() => observer.disconnect()),
-		).pipe(Effect.flatMap(() => Effect.never)),
-	),
-)

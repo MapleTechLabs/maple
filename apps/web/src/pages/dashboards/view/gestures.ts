@@ -33,15 +33,12 @@ export type GridState = Readonly<{
 	nextLayoutGeneration: number
 }>
 
-/** A dashboard document or a single grid of personal widgets, both using the same gestures. */
-type InteractionGrid = CanvasGrid<{ readonly id: string }>
-export type GridFrame =
-	| Readonly<{ isEditing: boolean; canvas: InteractionGrid }>
-	| Readonly<{
-			document: DashboardDocument | null
-			gridWidth: number
-			isEditing: boolean
-	  }>
+/** What a step reads: the board, the measured width, and whether editing is on. */
+export type GridFrame = Readonly<{
+	document: DashboardDocument | null
+	gridWidth: number
+	isEditing: boolean
+}>
 
 /** A step's next state, and the layout write it sends. */
 export type GridStep = Readonly<{
@@ -52,8 +49,7 @@ export type GridStep = Readonly<{
 const stay = (state: GridState): GridStep => ({ state, write: null })
 
 /** The grid a widget draws in: its own container, or the root when that one is gone. */
-export const gridOfWidget = (frame: GridFrame, widgetId: string): InteractionGrid | null => {
-	if ("canvas" in frame) return holds(frame.canvas, widgetId) ? frame.canvas : null
+export const gridOfWidget = (frame: GridFrame, widgetId: string): CanvasGrid | null => {
 	const document = frame.document
 	if (document === null) return null
 	return Option.match(
@@ -71,16 +67,16 @@ export const gridOfWidget = (frame: GridFrame, widgetId: string): InteractionGri
 
 /** The grid a move began on is still the editable one: same container, columns and canonical tier. */
 export const isGestureGrid = (
-	grid: InteractionGrid | null,
+	grid: CanvasGrid | null,
 	began: Readonly<{ cols: number; key: string }>,
-): grid is InteractionGrid =>
+): grid is CanvasGrid =>
 	grid !== null && grid.tier.canonical && grid.geometry.cols === began.cols && grid.key === began.key
 
-const holds = (grid: InteractionGrid, widgetId: string) =>
+const holds = (grid: CanvasGrid, widgetId: string) =>
 	Arr.some(grid.widgets, (widget) => widget.id === widgetId)
 
 /** What the grid draws now: a live gesture's preview, a just-dropped layout, or the stored one. */
-export const shownLayoutOf = (state: GridState, grid: InteractionGrid): Layout =>
+export const shownLayoutOf = (state: GridState, grid: CanvasGrid): Layout =>
 	state.gesture !== null && state.gesture.isStarted && holds(grid, state.gesture.widgetId)
 		? state.gesture.preview
 		: state.keyboardMove !== null && holds(grid, state.keyboardMove.widgetId)

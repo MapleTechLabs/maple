@@ -6,7 +6,6 @@ import { Command, Mount, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
-import { gridEventFields } from "./grid-dom"
 import { WriteSync } from "../model/kit/store"
 import { WidgetFailure } from "../model/kit/widget-data"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
@@ -104,7 +103,25 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ClosedRestoreDialog: {},
 	ConfirmedRestore: {},
 	CompletedRestore: { versionNumber: Schema.Number, error: Schema.NullOr(Schema.String) },
-	...gridEventFields,
+	PressedGrip: { widgetId: Schema.String, clientX: Schema.Number, clientY: Schema.Number },
+	PressedResizeHandle: { widgetId: Schema.String, clientX: Schema.Number, clientY: Schema.Number },
+	/** One animation frame of a gesture: the pointer, and where the grid now sits (it scrolls). */
+	MovedPointer: {
+		clientX: Schema.Number,
+		clientY: Schema.Number,
+		gridLeft: Schema.Number,
+		gridTop: Schema.Number,
+	},
+	ReleasedPointer: {},
+	/** `pointercancel`, Escape or the window losing focus: the gesture ends where it began. */
+	CancelledPointer: {},
+	PressedGripKey: {
+		widgetId: Schema.String,
+		label: Schema.String,
+		key: Schema.String,
+		isShift: Schema.Boolean,
+	},
+	BlurredGrip: { widgetId: Schema.String },
 	/** The live board answered again. */
 	ChangedBoard: {},
 	CompletedLayoutWrite: { generation: Schema.Number, result: Schema.Result(WriteSync, Schema.String) },
@@ -131,7 +148,23 @@ export class ReloadViewPage extends Command.Service<ReloadViewPage>()("dashboard
 	static readonly layer = this.toLayer(() => Effect.sync(() => window.location.reload()))
 }
 
-export { MeasureViewGrid } from "./grid-dom"
+/** The canvas width now and on every resize: the grid tier follows it. */
+export const MeasureViewGrid = Mount.makeStream("MeasureDashboardViewGrid", {}, (element: Element) =>
+	Stream.callback<number>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				Queue.offerUnsafe(queue, Math.round(element.getBoundingClientRect().width))
+				const observer = new ResizeObserver((entries) => {
+					const entry = entries.at(-1)
+					if (entry !== undefined) Queue.offerUnsafe(queue, Math.round(entry.contentRect.width))
+				})
+				observer.observe(element)
+				return observer
+			}),
+			(observer) => Effect.sync(() => observer.disconnect()),
+		).pipe(Effect.flatMap(() => Effect.never)),
+	),
+)
 
 const WIDTH_STEP_PX = 100
 

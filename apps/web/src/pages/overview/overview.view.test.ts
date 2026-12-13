@@ -115,15 +115,21 @@ describe("personalized overview", () => {
 		expect(hrefOfLink(html, "Code reviews")).toContain("timePreset=30d")
 	})
 	it("honors a reviews-only layout while keeping active alerts", async () => {
-		const text = textOf(
-			await operator({ ...LOADED, home: { layout: { ...AUTO, order: ["reviews"] }, visits: [] } }),
-		)
+		const html = await operator({
+			...LOADED,
+			home: { layout: { ...AUTO, order: ["reviews"] }, visits: [] },
+		})
+		const text = textOf(html)
 		expect(text).toContain("Your layout")
+		expect(text).toContain("Go back to suggested")
 		expect(text).toContain("Code reviews")
 		expect(text).toContain("Firing now")
-		expect(text).not.toContain("Infrastructure health")
 		expect(text).not.toContain("Status reflects active alerts")
-		expect(text).not.toContain("Cloud cost")
+		// The hidden sections are offered as cards to add, not shown.
+		expect(text).toContain("More for your Overview")
+		expect(html).toContain('aria-label="Add Cloud cost"')
+		expect(html).not.toContain('aria-label="Reorder Cloud cost"')
+		expect(html).not.toContain('aria-label="Reorder Infrastructure health"')
 	})
 })
 describe("overview alert strip and health", () => {

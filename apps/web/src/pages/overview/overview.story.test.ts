@@ -4,7 +4,6 @@
 // and with what, what Try again and Reload ask again, the URL it writes, and the setup card.
 import { Component } from "effect/ui"
 import { HtmlScene, HtmlLocator } from "effect/ui/html/testing"
-import { MeasureViewGrid, WatchGridHandles } from "../dashboards/view/grid-dom"
 import { THEME_TOKENS } from "./Metrics"
 import { Story } from "effect/ui/testing"
 import * as Chart from "@maple/views/charts/chart"
@@ -16,7 +15,7 @@ import { assert, describe, expect, it } from "vitest"
 import { DEFAULT_QUICK_START_STATE } from "../onboarding/model/quick-start-state"
 import { LAB_SOURCES } from "../../lab/cost-fixture"
 import { GITHUB } from "../code-review/fixture-data"
-import { AUTO, homeKey } from "../../data/overview-layout"
+import { AUTO, homeKey, type Layout } from "../../data/overview-layout"
 import { Navigate, ShowToast } from "../../app-requests"
 import { DEFAULT_HINT, type FacetsHint } from "./data"
 import type { Search } from "./derive"
@@ -24,6 +23,7 @@ import { ABSENT, FACETS, OVERVIEW_NOW, PRESENT, SAMPLED_SERIES, SERIES } from ".
 import { overviewFixtureProps } from "./fixtures"
 import {
 	CompleteOverviewReloadSpin,
+	ExpireUndo,
 	OverviewMessage,
 	RefreshOverview,
 	ResolveSetupPollWindow,
@@ -162,7 +162,7 @@ describe("overview reads", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("waits for the saved layout, keeps edits in a draft and only loads visible sections", () =>
+	it("waits for the saved layout, saves each change at once and only loads visible sections", () =>
 		expect(
 			story(
 				Effect.gen(function* () {
@@ -187,44 +187,57 @@ describe("overview reads", () => {
 						"series",
 						"anomalies",
 						"hosts",
-						"costSources",
 						"totals",
 						"deployments",
 					])
 						assert.isFalse(isReading(s, name))
 					assert.isTrue(isReading(s, "incidents"))
-					s.send(OverviewMessage.ClickedCustomize()).expectNone()
-					s.send(OverviewMessage.SetPickerOpen({ open: true })).expectNone()
+					// Suggestions are on, so the probe that says cost is not set up still runs.
+					assert.isTrue(isReading(s, "costSources"))
+					const saved = (next: Partial<Layout>) => {
+						expect(pendingArgs(s, SaveLayout.key)).toEqual({
+							key,
+							layout: { ...layout, ...next },
+						})
+						s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+					}
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "add" }))
 						.pipe(waiting)
-						.expectNone()
-					assert.isFalse(s.model.home.pickerOpen)
+						.expectExact(SaveLayout)
+					saved({ order: ["reviews", "telemetry"] })
 					assert.isTrue(isReading(s, "logs"))
-					s.send(OverviewMessage.CancelledCustomize()).expectNone()
-					assert.isFalse(isReading(s, "logs"))
-					s.send(OverviewMessage.ClickedCustomize()).expectNone()
-					s.send(OverviewMessage.ToggledSuggestions()).expectNone()
-					s.send(OverviewMessage.EditedSection({ id: "services", action: "add" }))
+					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "remove" }))
 						.pipe(waiting)
-						.expectNone()
-					// Services enables the same series read again after Cancel stopped it.
-					s.keepPending("series")
-					s.send(OverviewMessage.EditedSection({ id: "services", action: "up" })).expectNone()
-					expect(s.model.home.draft?.order).toEqual(["services", "reviews"])
-					s.send(OverviewMessage.EditedSection({ id: "services", action: "down" })).expectNone()
-					s.send(OverviewMessage.SavedCustomize()).pipe(waiting).expectExact(SaveLayout)
-					expect(pendingArgs(s, SaveLayout.key)).toEqual({
-						key,
-						layout: { ...layout, order: ["reviews", "services"], suggestions: false },
-					})
-					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
-					assert.isTrue(isReading(s, "snapshot"))
-					assert.isFalse(isReading(s, "usage"))
+						.expectExact(SaveLayout, ExpireUndo)
+					s.keepPending(ExpireUndo)
+					saved({ order: ["reviews"] })
+					assert.isFalse(isReading(s, "logs"))
+					expect(s.model.home.removed).toMatchObject({ id: "telemetry", index: 1 })
+					// A timer from an earlier removal leaves this Undo alone.
+					s.send(OverviewMessage.ExpiredUndo({ version: 0 })).expectExact(ExpireUndo)
+					expect(s.model.home.removed).not.toBeNull()
+					s.send(OverviewMessage.UndidRemove()).pipe(waiting).expectExact(ExpireUndo, SaveLayout)
+					// Undo starts the telemetry reads again, with the args they had before.
+					for (const name of ["usage", "series", "logs"] as const) s.keepPending(name)
+					saved({ order: ["reviews", "telemetry"] })
+					expect(s.model.home.removed).toBeNull()
+					assert.isTrue(isReading(s, "logs"))
+					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
+					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "earlier" })).expectExact(
+						SaveLayout,
+					)
+					saved({ order: ["telemetry", "reviews"] })
+					// The first card cannot move earlier, so nothing is written.
+					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "earlier" })).expectNone()
+					s.send(OverviewMessage.ToggledSuggestions()).pipe(waiting).expectExact(SaveLayout)
+					saved({ order: ["telemetry", "reviews"], suggestions: false })
+					assert.isFalse(isReading(s, "costSources"))
+					assert.isFalse(isReading(s, "snapshot"))
 				}),
 			),
 		).resolves.toBeUndefined())
 
-	it("keeps the widgets on the page while editing and offers only missing widgets", () =>
+	it("puts the controls on the cards and offers hidden and unconnected sections below", () =>
 		expect(
 			story(
 				Effect.gen(function* () {
@@ -238,29 +251,34 @@ describe("overview reads", () => {
 					page.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
 					page.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
 					page.loaded("home", { key, state: home })
+					page.loaded("costSources", LAB_SOURCES.none)
 					for (const { name, args } of page.queryInfo)
-						if (args !== undefined && name !== "entry" && name !== "home")
+						if (
+							args !== undefined &&
+							name !== "entry" &&
+							name !== "home" &&
+							name !== "costSources"
+						)
 							page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
-					page.expectMount(MeasureViewGrid())
 					const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
-					page.mounted(MeasureViewGrid, 1100)
-					page.click(button("Edit dashboard"))
-					page.expectMount(MeasureViewGrid())
-					page.expectMount(WatchGridHandles())
-					page.expect(button("Move Code reviews")).toExist()
-					page.expect(button("Remove Web analytics")).toExist()
-					page.click(button("Add widget"))
-					page.expect(button(/Cloud cost/)).toExist()
-					page.expect(button(/Recent pull requests/)).toBeAbsent()
-					page.click(button(/Latest releases and affected services/)).keepPending("deployments")
-					page.expect(button("Move Deployments")).toExist()
-					page.expect(button(/Latest releases and affected services/)).toBeAbsent()
+					page.expect(button("Reorder Code reviews")).toExist()
+					page.expect(button("Web analytics options")).toExist()
+					page.expect(button("Overview options")).toExist()
+					page.expect(button("Edit dashboard")).toBeAbsent()
+					// Cost answered with no billing source: it is pitched, not offered as an empty card.
+					page.expect(HtmlLocator.role("link", { name: /Connect a billing source/ })).toExist()
+					page.expect(button("Add Cloud cost")).toBeAbsent()
+					page.expect(button("Add Code reviews")).toBeAbsent()
+					page.click(button("Add Deployments")).keepPending("deployments")
+					page.expect(button("Reorder Deployments")).toExist()
+					page.expect(button("Add Deployments")).toBeAbsent()
+					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
 				}),
 			),
 		).resolves.toBeUndefined())
 
-	it("previews grid gestures, drops into the draft and saves only on Done", () =>
+	it("reorders by drag, saves a size and a view on the card, and undoes a reset", () =>
 		expect(
 			story(
 				Effect.gen(function* () {
@@ -274,65 +292,41 @@ describe("overview reads", () => {
 					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
 					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
 					s.loaded("home", { key, state: home }).pipe(waiting)
-					s.send(OverviewMessage.ClickedCustomize()).expectNone()
-					const grip = (key: string, isShift = false) =>
-						s
-							.send(
-								OverviewMessage.HomeGridInput({
-									event: {
-										_tag: "PressedGripKey",
-										key,
-										isShift,
-										widgetId: "reviews",
-										label: "Code reviews",
-									},
-								}),
-							)
-							.expectNone()
-					s.send(OverviewMessage.MeasuredHomeGrid({ width: 480 })).expectNone()
-					grip(" ")
-					expect(s.model.home.keyboardMove).toBeNull()
-					s.send(OverviewMessage.MeasuredHomeGrid({ width: 1200 })).expectNone()
-					grip(" ")
-					grip("ArrowDown", true)
-					expect(s.model.home.draft).toEqual(layout)
-					grip("Escape")
-					expect(s.model.home.draft).toEqual(layout)
-					grip(" ")
-					grip("ArrowDown", true)
-					grip(" ")
-					const boxes = [
-						{ id: "reviews", x: 0, y: 0, w: 6, h: 7 },
-						{ id: "web", x: 6, y: 0, w: 6, h: 3 },
-					]
-					expect(s.model.home.draft?.boxes).toEqual(boxes)
-					s.send(
-						OverviewMessage.HomeGridInput({
-							event: { _tag: "PressedGrip", widgetId: "web", clientX: 640, clientY: 20 },
-						}),
-					).expectNone()
-					s.send(
-						OverviewMessage.HomeGridInput({
-							event: {
-								_tag: "MovedPointer",
-								clientX: 30,
-								clientY: 20,
-								gridLeft: 0,
-								gridTop: 0,
-							},
-						}),
-					).expectNone()
-					expect(s.model.home.gesture?.isStarted).toBe(true)
-					s.send(
-						OverviewMessage.HomeGridInput({ event: { _tag: "CancelledPointer" } }),
-					).expectNone()
-					expect(s.model.home.draft?.boxes).toEqual(boxes)
-					s.send(OverviewMessage.SavedCustomize()).expectExact(SaveLayout)
-					expect(pendingArgs(s, SaveLayout.key)).toEqual({ key, layout: { ...layout, boxes } })
-					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
-					s.send(OverviewMessage.ClickedCustomize()).expectNone()
-					s.send(OverviewMessage.RestoredDefaults()).pipe(waiting).expectNone()
-					expect(s.model.home.draft).toEqual(AUTO)
+					const saved = (next: Layout) => {
+						expect(pendingArgs(s, SaveLayout.key)).toEqual({ key, layout: next })
+						s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+					}
+					// A drag that never started on this page moves nothing.
+					s.send(OverviewMessage.DraggedOverCard({ id: "web", after: true })).expectNone()
+					expect(s.model.home.drop).toBeNull()
+					s.send(OverviewMessage.DroppedCard({ target: "web" })).expectNone()
+					s.send(OverviewMessage.StartedCardDrag({ id: "reviews" })).expectNone()
+					s.send(OverviewMessage.DraggedOverCard({ id: "reviews", after: true })).expectNone()
+					expect(s.model.home.drop).toBeNull()
+					s.send(OverviewMessage.DraggedOverCard({ id: "web", after: true })).expectNone()
+					expect(s.model.home.drop).toEqual({ id: "web", after: true })
+					s.send(OverviewMessage.DroppedCard({ target: "web" })).expectExact(SaveLayout)
+					const moved: Layout = { ...layout, order: ["web", "reviews"] }
+					saved(moved)
+					expect(s.model.home.dragging).toBeNull()
+					s.send(OverviewMessage.EndedCardDrag()).expectNone()
+					s.send(OverviewMessage.ResizedCard({ id: "web", size: "s" })).expectExact(SaveLayout)
+					const sized: Layout = { ...moved, cards: [{ id: "web", size: "s", view: null }] }
+					saved(sized)
+					s.send(OverviewMessage.RestoredDefaults())
+						.pipe(waiting)
+						.expectExact(SaveLayout, ExpireUndo)
+					s.keepPending(ExpireUndo)
+					saved(AUTO)
+					expect(s.model.home.removed).toMatchObject({ id: null, previous: sized })
+					s.send(OverviewMessage.UndidRemove()).pipe(waiting).expectExact(ExpireUndo, SaveLayout)
+					s.keepPending("web")
+					saved(sized)
+					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
+					s.send(OverviewMessage.PickedCardView({ id: "web", view: "provider" })).expectExact(
+						SaveLayout,
+					)
+					saved({ ...moved, cards: [{ id: "web", size: "s", view: "provider" }] })
 				}),
 			),
 		).resolves.toBeUndefined())

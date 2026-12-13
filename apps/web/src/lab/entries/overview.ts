@@ -19,6 +19,8 @@ import { nativeShellLab } from "../native-shell-lab"
 
 const ITEMS = [
 	"personalized",
+	"customized",
+	"not-set-up",
 	"loaded",
 	"all-clear",
 	"many-firing",

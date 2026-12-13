@@ -1,35 +1,90 @@
 # Engineer Overview
 
 The Overview at `/` adapts to the engineer and the workspace. Active alerts stay above
-the layout, including during customization. The analyst Overview is separate.
+the layout. The analyst Overview is separate.
 
 The fleet, timeline, impact and pulse explorations all gave engineers the same starting
 point. They left cloud spend, infrastructure pressure and pull request reviews too hard
 to find. We chose a personal layout with up to four suggested sections and a library of
 nine sections. Telemetry keeps the original ingest totals and detailed charts available.
 
+## Which sections show
+
 - Start with synced cloud costs, reporting infrastructure, enabled GitHub reviews and
   services. Other signals and recent usage can bring in web analytics, error groups,
   agent sessions, deployments or telemetry. Respect deployment access and rollout.
 - Rank by the number of distinct UTC days each area was visited in the last 14 days.
   A reload adds no weight. Workspace priority breaks ties. **Why these sections?**
-  explains the result.
-- **Edit** opens the same 12-column grid used by custom dashboards. **Add widget**
-  lists available Overview widgets. Drag the grip to move a widget or the bottom
-  right corner to resize it. With the grip focused, press Space to pick up, use
-  arrows to move or Shift + arrows to resize, then Space to drop or Escape to cancel.
-  Narrow screens use up and down buttons and keep the desktop grid dimensions.
-- **Done** saves the personal layout. **Cancel** discards the draft. Changing only
-  the feature suggestions switch preserves automatic ranking. **Restore suggested
-  layout** followed by **Done** resumes automatic ranking.
+  explains the result while the layout is automatic.
+
+## Changing the layout
+
+There is no edit mode. The controls sit on the cards and every change saves at once.
+
+- Drag a card by its header to reorder it. A bar shows where it lands: before the
+  target in the top-left half of its box, after it in the other half. The grip takes
+  the up and down arrow keys, and the card menu has **Move earlier** and **Move
+  later**, which is also the way to reorder on touch.
+- The card menu sets the size: Small is a third of the page, Medium half, Wide all of
+  it. Below 64rem of page width Small and Medium are both half, and below 48rem every
+  card is full width. A row that would end short gives its spare columns to its last
+  card whose size was never chosen, so the automatic layout has no holes and a chosen
+  size is kept. Telemetry is always Wide.
+- Services, Cloud cost and Infrastructure health have a switch for what they show
+  (for example **Needs attention**, **Slowest** or **Busiest** services). A view uses
+  the data the card already loads.
+- **Remove card** leaves **Undo** where the card was for ten seconds and moves focus
+  to it. The last card cannot be removed.
+- Reordering, adding and removing fix the order. Changing only a size or a view keeps
+  the automatic ranking. **Go back to suggested** drops the order, sizes and views,
+  and offers the same Undo.
+- **More for your Overview** lists the sections that are available and hidden. A
+  click adds the card at the end.
+- **Not set up yet** lists Cloud cost, Infrastructure health, Code reviews and Web
+  analytics when their probe answered that nothing is connected, each with what it
+  would show and a link to set it up. It follows the feature suggestions setting in
+  the page menu. With suggestions off these sections are ordinary cards to add.
 - Show at most one contextual suggestion. Previewing a budget or post-deploy check
   never changes workspace settings. Dismissal suppresses any replacement for the
-  rest of the visit. The editor can restore suggestions or turn them off.
+  rest of the visit. The page menu can restore suggestions or turn them off.
+
+## Why this model
+
+The first customizer was a separate list, the second the 12-column grid editor from
+custom dashboards behind an **Edit** button. Neither felt right, so five directions
+were prototyped side by side on the real page (2026-12-13) and this one was picked:
+controls in place, plus the setup group from the Library direction.
+
+Rejected:
+
+- **Grid editor (the previous model).** Free placement and resize handles are more
+  than a nine-card page needs, and the Edit, Done and Cancel round trip made a small
+  change feel like a task. It also reused dashboard gesture code that the Overview
+  then had to keep in step.
+- **Library panel as the whole model.** A side panel of every section with switches
+  is good for finding sections but poor for arranging them: order and size are
+  changed away from the thing they affect. Its **Not set up yet** group was kept.
+- **Views.** Named layouts (On call, Cost review) add a concept to manage before
+  anyone has asked for a second layout.
+- **Pins.** Pinning single numbers from other pages makes a wall of unrelated
+  figures and needs a pin control on every page before it is useful.
+
+Limits of this version, each a possible follow-up: sizes change a card's width and
+not its content; the tiles under **More for your Overview** describe a section
+instead of showing its numbers, because hidden sections load nothing; SLOs and
+uptime have no card yet; preferences do not sync between browsers.
+
+## Storage
 
 The layout, dismissed suggestions and recent area/day pairs live in browser storage
 scoped by organization and user. Self-hosted installations use a shared local identity.
-The activity history contains no URLs, searches or resource names. Preferences do
-not sync between browsers. If storage is blocked, changes last for the current visit.
+The activity history contains no URLs, searches or resource names. If storage is
+blocked, changes last for the current visit. Layouts saved by the grid editor keep
+their order and lose their grid positions.
 
-The lab state at `/lab/overview?item=personalized` uses fixture data and makes no
-preference writes.
+With feature suggestions on, a saved layout still asks whether cost and reviews are
+connected, so **Not set up yet** can list them. Their data is only loaded for cards
+on the page.
+
+The lab states `/lab/overview?item=personalized`, `customized` and `not-set-up` use
+fixture data and make no preference writes.

@@ -19,8 +19,7 @@ import {
 	QuickStartTag,
 	writeFacetsHint,
 } from "../../queries/overview"
-import { GridInput } from "../dashboards/view/grid-dom"
-import { Layout, SectionId, EditAction, Idea, saveLayout } from "../../data/overview-layout"
+import { Layout, SectionId, EditAction, CardSize, Idea, saveLayout } from "../../data/overview-layout"
 import { GithubStatus } from "../../queries/integrations"
 import { ListCostBudgets } from "../../queries/cost"
 import { CostDataTag, CostSourcesTag } from "../../queries/cost-page"
@@ -32,14 +31,18 @@ import { AnalystReadTags } from "../../queries/analyst-home"
 import { FacetsHint, SetupServiceRow } from "./data"
 
 export const OverviewMessage = UiSchema.TaggedEnum({
-	ClickedCustomize: {},
-	MeasuredHomeGrid: { width: Schema.Number },
-	HomeGridInput: { event: GridInput },
-	SetPickerOpen: { open: Schema.Boolean },
-	CancelledCustomize: {},
-	SavedCustomize: {},
-	RestoredDefaults: {},
+	// Every layout change saves at once: there is no edit mode to leave.
 	EditedSection: { id: SectionId, action: EditAction },
+	ResizedCard: { id: SectionId, size: CardSize },
+	PickedCardView: { id: SectionId, view: Schema.String },
+	UndidRemove: {},
+	ExpiredUndo: { version: Schema.Number },
+	StartedCardDrag: { id: SectionId },
+	DraggedOverCard: { id: SectionId, after: Schema.Boolean },
+	LeftCard: { id: SectionId },
+	DroppedCard: { target: SectionId },
+	EndedCardDrag: {},
+	RestoredDefaults: {},
 	RestoredSuggestions: {},
 	ToggledSuggestions: {},
 	ToggledExplanation: {},
@@ -192,6 +195,13 @@ export class SendOverviewTestTrace extends Command.Service<SendOverviewTestTrace
 		),
 	)
 }
+
+/** How long a removed card's Undo stays in its place. */
+export const ExpireUndo = Command.make(
+	"overview/ExpireUndo",
+	{ args: { version: Schema.Number } },
+	({ version }) => Effect.as(Effect.sleep("10 seconds"), OverviewMessage.ExpiredUndo({ version })),
+)
 
 export class SaveLayout extends Command.Service<SaveLayout>()("overview/SaveLayout", {
 	args: { key: Schema.String, layout: Layout },
