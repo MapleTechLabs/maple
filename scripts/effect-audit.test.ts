@@ -82,7 +82,7 @@ test("audit the implementation graph, with separate identities for aliases and s
 			"apps/api/src/other.ts",
 			`
 			import { Context } from "effect"
-			export class Reader extends Context.Service<Reader, {}>()("other-reader") {}
+			export class Reader extends Context.Service<Reader, {}>()("</script><script>$&</script>") {}
 		`,
 		)
 		write(
@@ -144,6 +144,24 @@ test("audit the implementation graph, with separate identities for aliases and s
 		])
 		expect(run()).toContain("7 Effect keys, 5 service dependencies")
 		expect(() => run("--tree", "Reader", "--json")).toThrow("Choose either")
+		expect(() => run("--html", "--json")).toThrow("Choose either")
+		expect(() => run("--html", "--tree", "Reader")).toThrow("qualified")
+		const rootId = "packages/core/src/billing.ts#Reader"
+		const html = run("--html", "--tree", rootId)
+		expect(html).toStartWith("<!doctype html>")
+		expect(html).not.toContain("</script><script>$&")
+		const embedded = html.split('id="report">')[1]?.split("</script>")[0]
+		const data: typeof result & { root: string } = JSON.parse(embedded ?? "")
+		expect(data.root).toBe(rootId)
+		expect(data.services).toEqual(result.services)
+		expect(data.findings).toMatchObject([
+			{ serviceId: "packages/core/src/storage.ts#Database" },
+			{ serviceId: "packages/core/src/storage.ts#OrderRepository" },
+			{ serviceId: "packages/core/src/storage.ts#OrderRepository" },
+			{ serviceId: "packages/core/src/storage.ts#OrderRepository" },
+			{ serviceId: "packages/core/src/billing.ts#BillingService" },
+			{ serviceId: "packages/core/src/storage.ts#OrderRepository" },
+		])
 		const control = result.services.find((s) => s.name === "LocalControl")
 		expect(control?.implementations).toMatchObject([{ file: "packages/core/src/static.ts", lines: 4 }])
 		expect(control?.accesses).toMatchObject([

@@ -351,8 +351,14 @@ Maple or connecting to a database.
 bun run audit:effect
 bun run audit:effect --tree ErrorsService
 bun run audit:effect --json > /tmp/maple-effect.json
+bun run audit:effect --html > /tmp/maple-effect.html
 bun test scripts/effect-audit.test.ts
 ```
+
+Open the HTML file in a browser to explore the graph offline. It starts at the largest split
+candidate when one exists. Use `--html --tree ErrorsService` to choose a starting point. Select a
+caller or dependency to follow the graph, or search for a service by name or `file#name`. The
+Findings tab covers the workspace. Reads and Writes show source locations for the selected key.
 
 The report points to route, handler and MCP code that accesses storage directly, repositories
 that depend on services, overlapping writes to Maple tables, and dependency cycles. It recognizes

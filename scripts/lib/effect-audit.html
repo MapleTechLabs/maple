@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Maple · Effect audit</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+				--ink: var(--foreground, light-dark(#202431, #e6e9f1));
+				--sub: var(--muted-foreground, light-dark(#636b7a, #a5aab8));
+				--line: var(--border, light-dark(#dee2ea, #363945));
+				--paper: var(--card, light-dark(#fff, #20232c));
+				--violet: light-dark(#6552ce, #b2a1ff);
+				--teal: light-dark(#077e78, #53cec1);
+				--gold: light-dark(#a85b09, #ffbe68);
+				--soft: color-mix(in srgb, var(--violet) 8%, transparent);
+				--mono: var(--font-mono, ui-monospace, monospace);
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				color: var(--ink);
+				font: 14px/1.45 var(--font-sans, system-ui, sans-serif);
+				font-variant-numeric: tabular-nums;
+			}
+			main {
+				max-width: 1080px;
+				margin: auto;
+				overflow-wrap: anywhere;
+			}
+			@media (min-width: 1080px) {
+				main {
+					margin-block: 28px;
+				}
+			}
+			button,
+			input,
+			select {
+				font: inherit;
+				color: inherit;
+				background: transparent;
+				padding: 6px 10px;
+				border: 1px solid var(--line);
+				border-radius: 8px;
+				min-width: 0;
+			}
+			button,
+			select {
+				cursor: pointer;
+			}
+			button:disabled {
+				opacity: 0.4;
+				cursor: default;
+			}
+			button:hover:enabled,
+			button:focus-visible {
+				background: var(--soft);
+				border-color: var(--violet);
+			}
+			small,
+			.muted,
+			code {
+				font-size: 12px;
+				color: var(--sub);
+			}
+			code {
+				font-family: var(--mono);
+			}
+			header,
+			nav,
+			footer,
+			.row,
+			.node,
+			.legend,
+			.lane,
+			.tools {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+			}
+			header,
+			nav,
+			footer {
+				justify-content: space-between;
+				flex-wrap: wrap;
+			}
+			header {
+				margin-bottom: 16px;
+			}
+			h1 {
+				font-size: 19px;
+				font-weight: 650;
+				letter-spacing: -0.5px;
+				margin: 0 0 2px;
+			}
+			form {
+				display: flex;
+				gap: 6px;
+				align-items: center;
+			}
+			input {
+				width: clamp(150px, 30vw, 320px);
+			}
+			#map {
+				border-radius: 12px;
+				border: 1px solid var(--line);
+				padding: 14px;
+				background:
+					radial-gradient(color-mix(in srgb, var(--sub) 17%, transparent) 0.8px, transparent 0.9px)
+						center / 15px 15px,
+					color-mix(in srgb, var(--sub) 3%, transparent);
+			}
+			.columns {
+				display: grid;
+				grid-template-columns: 28% 30% 28%;
+				justify-content: space-between;
+				align-items: center;
+			}
+			.lane {
+				justify-content: space-between;
+				font-size: 12px;
+				color: var(--sub);
+				gap: 3px;
+			}
+			.lane button,
+			footer button {
+				line-height: 1;
+				padding: 4px 7px;
+				font-size: 16px;
+				background: var(--paper);
+			}
+			.lane span:first-child {
+				margin-right: auto;
+			}
+			#left,
+			#callers {
+				--hue: var(--teal);
+			}
+			#right,
+			#dependencies {
+				--hue: var(--violet);
+			}
+			.lane b {
+				font-weight: 600;
+				color: var(--hue);
+			}
+			#graph {
+				position: relative;
+				min-height: 176px;
+				margin-bottom: 13px;
+				grid-template-areas: "left . right" "callers focus dependencies";
+				row-gap: 13px;
+				grid-template-rows: auto 1fr;
+			}
+			#left {
+				grid-area: left;
+			}
+			#right {
+				grid-area: right;
+			}
+			#callers {
+				grid-area: callers;
+			}
+			#dependencies {
+				grid-area: dependencies;
+			}
+			#focus {
+				grid-area: focus;
+			}
+			#links {
+				position: absolute;
+				width: 100%;
+				height: 100%;
+				inset: 0;
+				pointer-events: none;
+			}
+			#links path {
+				fill: none;
+				stroke-width: 1.5;
+				opacity: 0.6;
+			}
+			#links path.active {
+				stroke-width: 2.5;
+				opacity: 1;
+			}
+			.stack {
+				display: grid;
+				gap: 8px;
+			}
+			.node,
+			#focus {
+				position: relative;
+				background: var(--paper);
+				border: 1px solid var(--line);
+				box-shadow: 0 2px 3px #00000008;
+				border-radius: 8px;
+				padding: 9px;
+				font-size: 12px;
+				line-height: 1.35;
+				font-weight: 550;
+				text-align: left;
+			}
+			.node {
+				width: 100%;
+				min-height: 39px;
+			}
+			.node:hover:enabled,
+			.node:focus-visible {
+				border-color: var(--hue);
+				background: color-mix(in srgb, var(--hue) 6%, var(--paper));
+			}
+			.node::before,
+			#focus::before {
+				content: "";
+				flex: none;
+				width: 8px;
+				height: 8px;
+				border-radius: 50%;
+				box-shadow: inset 0 0 0 2px var(--hue);
+				background: color-mix(in srgb, var(--hue) 15%, transparent);
+			}
+			.node.flag::after {
+				content: "◆";
+				margin-left: auto;
+				color: var(--gold);
+				font-size: 10px;
+			}
+			#focus {
+				--hue: var(--violet);
+				text-align: center;
+				font-size: 15px;
+				padding: 15px 6px;
+				border-color: var(--violet);
+				background: color-mix(in srgb, var(--violet) 7%, var(--paper));
+				box-shadow: 0 0 0 4px var(--soft);
+			}
+			#focus::before {
+				display: block;
+				margin: 0 auto 7px;
+				width: 11px;
+				height: 11px;
+				background: var(--violet);
+			}
+			#focus small {
+				display: block;
+				margin-top: 5px;
+				font-weight: 400;
+			}
+			#focus .flag {
+				color: var(--gold);
+				font-weight: 550;
+			}
+			#source {
+				display: block;
+				min-height: 18px;
+				text-align: center;
+				font-size: 11.5px;
+			}
+			.legend {
+				justify-content: center;
+				flex-wrap: wrap;
+				margin-top: 8px;
+				gap: 14px;
+			}
+			.legend b {
+				color: var(--gold);
+				font-size: 10px;
+			}
+			nav {
+				margin: 18px 0 8px;
+				border-bottom: 1px solid var(--line);
+				gap: 4px;
+			}
+			nav button {
+				border: none;
+				padding: 9px 5px;
+				border-radius: 0;
+				font-size: 13px;
+			}
+			nav button[aria-pressed="true"] {
+				box-shadow: inset 0 -2px var(--violet);
+				color: var(--violet);
+				font-weight: 600;
+			}
+			select {
+				font-size: 12px;
+				margin: 3px 0;
+				padding: 5px 6px;
+				background: var(--paper);
+			}
+			#rows {
+				display: grid;
+			}
+			.row {
+				padding: 9px 6px;
+				border: 1px solid transparent;
+				border-bottom-color: var(--line);
+				border-radius: 0;
+				text-align: left;
+				font-size: 13px;
+				justify-content: space-between;
+			}
+			.row[aria-current="true"] {
+				background: var(--soft);
+				color: var(--violet);
+			}
+			.row small,
+			.row code {
+				display: block;
+				margin-top: 3px;
+				font-weight: 400;
+			}
+			.row strong {
+				font-weight: 550;
+			}
+			.split {
+				display: grid;
+				grid-template-columns: 48% 1fr 74px 64px;
+				text-align: right;
+			}
+			.split strong {
+				text-align: left;
+			}
+			.track {
+				background: color-mix(in srgb, var(--sub) 10%, transparent);
+				height: 6px;
+				border-radius: 4px;
+				overflow: hidden;
+			}
+			.track span {
+				display: block;
+				background: var(--violet);
+				height: 100%;
+				border-radius: inherit;
+			}
+			footer {
+				margin-top: 10px;
+			}
+			footer small {
+				flex: 1;
+			}
+			@media (max-width: 620px) {
+				form,
+				input {
+					flex: 1;
+				}
+				form {
+					flex-basis: 100%;
+				}
+				#map {
+					padding: 10px;
+				}
+				.columns {
+					grid-template-columns: 48% 48%;
+					align-items: start;
+				}
+				#graph {
+					grid-template-areas: "focus focus" "left right" "callers dependencies";
+					grid-template-rows: auto auto auto;
+					min-height: 0;
+					row-gap: 9px;
+					padding: 0 12px;
+				}
+				#focus {
+					margin: 0 auto;
+					padding: 9px;
+					width: 88%;
+				}
+				#focus::before {
+					display: none;
+				}
+				.node {
+					padding: 6px;
+					gap: 5px;
+					min-height: 44px;
+				}
+				.lane {
+					flex-wrap: wrap;
+				}
+				.tools {
+					gap: 2px;
+					flex-wrap: wrap;
+				}
+				.split {
+					grid-template-columns: 1fr 68px 60px;
+				}
+				.track {
+					display: none;
+				}
+				.row {
+					font-size: 12px;
+				}
+				input {
+					font-size: 16px;
+				}
+				nav button {
+					font-size: 12px;
+					padding-inline: 3px;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<header>
+				<div>
+					<h1>Effect audit</h1>
+					<div id="summary" class="muted"></div>
+				</div>
+				<form id="search">
+					<button type="button" id="back" aria-label="Previous service" title="Previous service">
+						←
+					</button>
+					<input
+						type="search"
+						aria-label="Find a service"
+						list="services"
+						placeholder="Find a service…"
+						required
+						autocomplete="off"
+					/>
+					<datalist id="services"></datalist>
+					<button>Go</button>
+				</form>
+			</header>
+			<section id="map" aria-label="Service dependency map">
+				<div id="graph" class="columns">
+					<div class="lane" id="left"></div>
+					<div class="lane" id="right"></div>
+					<svg id="links" aria-hidden="true"></svg>
+					<div class="stack" id="callers"></div>
+					<div id="focus" aria-live="polite"></div>
+					<div class="stack" id="dependencies"></div>
+				</div>
+				<code id="source"></code>
+			</section>
+			<div class="legend muted">
+				<span>Caller → service → dependency</span><span><b>◆</b> Review candidate</span>
+			</div>
+			<nav aria-label="Audit details">
+				<div class="tools" id="tabs"></div>
+				<select id="rule" aria-label="Finding category"></select>
+			</nav>
+			<div id="rows" aria-live="polite"></div>
+			<footer id="pages"></footer>
+		</main>
+		<script type="application/json" id="report"><!--audit-data--></script>
+		<script>
+			const { files, services, consumers, writes, findings, root } = JSON.parse(
+				document.getElementById("report").textContent,
+			)
+			const byId = new Map(services.map((service) => [service.id, service]))
+			const labels = {
+				split: "Split candidates",
+				"shared-write": "Shared writes",
+				"direct-storage": "Direct storage",
+				"repository-dependency": "Repository dependencies",
+				cycle: "Cycles",
+			}
+			const $ = (id) => document.getElementById(id)
+			const format = (n) => n.toLocaleString("en-US")
+			const locationOf = (site) => site.file + ":" + site.line
+			const element = (tag, text, className = "") => {
+				const item = document.createElement(tag)
+				item.className = className
+				item.textContent = text
+				return item
+			}
+			function button(label, action, className = "") {
+				const b = element("button", label, className)
+				b.type = "button"
+				b.onclick = action
+				return b
+			}
+			const named = (name) => name.replace(/([a-z])([A-Z])/g, "$1\u200b$2")
+			const names = new Map()
+			const input = $("search").querySelector("input")
+			for (const s of services) {
+				s.callers = new Map()
+				s.dependencies = new Map()
+				s.largest = s.implementations.toSorted((a, b) => b.lines - a.lines)[0]
+				s.issues = findings.filter((f) => f.serviceId === s.id)
+				names.set(s.name, names.has(s.name) ? null : s)
+			}
+			let edges = 0
+			for (const s of services.toSorted((a, b) => a.name.localeCompare(b.name))) {
+				$("services").append(new Option(s.file, names.get(s.name) ? s.name : s.id))
+				for (const access of s.accesses) {
+					if (s.dependencies.has(access.target)) continue
+					s.dependencies.set(access.target, access)
+					byId.get(access.target).callers.set(s.id, access)
+					edges++
+				}
+			}
+			$("summary").textContent =
+				format(services.length) +
+				" keys · " +
+				format(edges) +
+				" dependencies · " +
+				format(files) +
+				" files"
+			const groups = new Map()
+			for (const [rule, label] of Object.entries(labels)) {
+				const matches = findings.filter((f) => f.rule === rule)
+				if (!matches.length) continue
+				groups.set(rule, matches)
+				$("rule").append(new Option(label + " (" + matches.length + ")", rule))
+			}
+			const size = (f) => byId.get(f.serviceId).largest.lines
+			const splits = groups.get("split") || []
+			splits.sort((a, b) => size(b) - size(a))
+			const trail = []
+			let current,
+				selectedFinding,
+				tab = "Findings",
+				page = 0
+			function visit(id, finding, remember = true) {
+				if (remember && current && current.id !== id) trail.push(current.id)
+				current = byId.get(id)
+				selectedFinding = finding
+				$("back").disabled = trail.length === 0
+				input.value = ""
+				const focus = $("focus")
+				focus.replaceChildren(element("div", named(current.name)))
+				if (current.largest) focus.append(element("small", format(current.largest.lines) + " lines"))
+				if (current.issues.length)
+					focus.append(
+						element(
+							"small",
+							"◆ " +
+								(current.issues.some((f) => f.rule === "split")
+									? "Split candidate"
+									: "Review candidate"),
+							"flag",
+						),
+					)
+				source()
+				lane("left", "callers", "Used by", 0)
+				lane("right", "dependencies", "Depends on", 0)
+				if (tab !== "Findings") page = 0
+				details()
+				draw()
+			}
+			function source(access) {
+				const site = access || selectedFinding || current.largest || current
+				$("source").textContent = (access ? access.via + " · " : "") + locationOf(site)
+			}
+			function pager(target, offset, step, count, update, label) {
+				if (count <= step) return
+				for (const [delta, title, mark] of [
+					[-step, "Previous ", "‹"],
+					[step, "Next ", "›"],
+				]) {
+					const next = offset + delta
+					const b = button(mark, () => update(next))
+					b.disabled = next < 0 || next >= count
+					b.setAttribute("aria-label", title + label)
+					target.append(b)
+				}
+			}
+			function lane(side, id, label, offset) {
+				const entries = [...current[id]]
+				const header = $(side),
+					stack = $(id)
+				const title = element("span", label + " ")
+				title.append(element("b", entries.length))
+				header.replaceChildren(title)
+				pager(
+					header,
+					offset,
+					7,
+					entries.length,
+					(n) => {
+						lane(side, id, label, n)
+						draw()
+					},
+					id,
+				)
+				stack.replaceChildren()
+				if (!entries.length) stack.append(element("small", "No service " + id))
+				for (const [key, access] of entries.slice(offset, offset + 7)) {
+					const s = byId.get(key)
+					const b = button(named(s.name), () => visit(key), "node")
+					b.title = s.id + "\n" + access.via + " · " + locationOf(access)
+					b.setAttribute("aria-label", s.name + " in " + s.file)
+					if (s.issues.length) b.classList.add("flag")
+					b.onpointerenter = b.onfocus = () => {
+						source(access)
+						draw(b)
+					}
+					b.onpointerleave = b.onblur = () => {
+						source()
+						draw()
+					}
+					stack.append(b)
+				}
+			}
+			// Route edges between the actual button bounds, including wrapped names and resized windows.
+			function draw(active) {
+				const svg = $("links")
+				if (!svg.clientWidth) return
+				const parent = svg.getBoundingClientRect()
+				const focus = $("focus").getBoundingClientRect()
+				svg.replaceChildren()
+				for (const node of $("graph").querySelectorAll(".node")) {
+					const rect = node.getBoundingClientRect()
+					const incoming = node.parentElement.id === "callers"
+					const [from, to] = incoming ? [rect, focus] : [focus, rect]
+					const stacked =
+						rect.top >= focus.bottom && rect.left < focus.right && rect.right > focus.left
+					const x = (stacked && incoming ? from.left : from.right) - parent.left
+					const end = (stacked && !incoming ? to.right : to.left) - parent.left
+					const y = from.top + from.height / 2 - parent.top
+					const top = to.top + to.height / 2 - parent.top
+					const mid = stacked ? (incoming ? 1 : parent.width - 1) : (x + end) / 2
+					const curve = stacked
+						? `H${mid} V${top} H${end}`
+						: `C${mid},${y} ${mid},${top} ${end},${top}`
+					const tip = stacked && !incoming ? 5 : -5
+					const line = document.createElementNS(svg.namespaceURI, "path")
+					line.setAttribute("d", `M${x},${y} ${curve} m${tip},-3 l${-tip},3 ${tip},3`)
+					line.style.stroke = getComputedStyle(node).getPropertyValue("--hue")
+					if (node === active) line.classList.add("active")
+					svg.append(line)
+				}
+			}
+			new ResizeObserver(() => draw()).observe($("graph"))
+			$("back").onclick = () => visit(trail.pop(), undefined, false)
+			input.oninput = () => input.setCustomValidity("")
+			$("search").onsubmit = (event) => {
+				event.preventDefault()
+				const term = input.value.trim()
+				const service = byId.get(term) || names.get(term)
+				if (service) return visit(service.id)
+				input.setCustomValidity("Choose a service from the list or enter its file#name.")
+				input.reportValidity()
+			}
+			function details() {
+				const rule = $("rule").value
+				const reads = [
+					...current.accesses.map((a) => ({
+						...a,
+						serviceId: a.target,
+						title: "→ " + byId.get(a.target).name,
+					})),
+					...services.flatMap((s) =>
+						s.accesses
+							.filter((a) => a.target === current.id)
+							.map((a) => ({ ...a, serviceId: s.id, title: "← " + s.name })),
+					),
+					...consumers
+						.filter((a) => a.target === current.id)
+						.map((a) => ({ ...a, title: "← External read" })),
+				]
+				const mutations = writes.filter((w) => w.owner === current.id)
+				const sets = { Findings: findings, Reads: reads, Writes: mutations }
+				$("tabs").replaceChildren()
+				for (const [key, items] of Object.entries(sets)) {
+					const b = button(key + " " + items.length, () => {
+						tab = key
+						page = 0
+						details()
+					})
+					b.setAttribute("aria-pressed", tab === key)
+					$("tabs").append(b)
+				}
+				$("rule").hidden = tab !== "Findings" || !groups.size
+				const list = tab === "Findings" ? groups.get(rule) || [] : sets[tab]
+				const rows = $("rows")
+				rows.replaceChildren()
+				if (!list.length) rows.append(element("p", "No " + tab.toLowerCase() + " found.", "muted"))
+				for (const item of list.slice(page, page + 6)) {
+					const s = byId.get(item.serviceId)
+					const row = s
+						? button("", () => visit(s.id, item.rule ? item : undefined), "row")
+						: element("div", "", "row")
+					if (s === current) row.setAttribute("aria-current", "true")
+					if (item.rule === "split") {
+						row.classList.add("split")
+						const track = element("span", "", "track")
+						const bar = element("span", "")
+						bar.style.width = (100 * size(item)) / size(splits[0]) + "%"
+						track.append(bar)
+						const count = s.dependencies.size
+						row.append(
+							element("strong", named(s.name)),
+							track,
+							element("span", format(size(item)) + " lines"),
+							element("span", count + (count === 1 ? " dep" : " deps")),
+						)
+						row.title = locationOf(item)
+					} else {
+						const body = element(
+							"span",
+							item.message ||
+								(item.via
+									? item.title + " · " + item.via
+									: item.operation + " · " + item.table),
+						)
+						body.append(element("code", locationOf(item)))
+						row.append(body)
+					}
+					rows.append(row)
+				}
+				const footer = $("pages")
+				const hint =
+					tab === "Findings" && rule === "split" ? " · 1,000+ lines or 10+ dependencies" : ""
+				footer.replaceChildren(
+					element(
+						"small",
+						list.length
+							? `${page + 1}–${Math.min(page + 6, list.length)} of ${list.length}${hint}`
+							: "",
+					),
+				)
+				pager(
+					footer,
+					page,
+					6,
+					list.length,
+					(n) => {
+						page = n
+						details()
+					},
+					"rows",
+				)
+			}
+			$("rule").onchange = () => {
+				page = 0
+				details()
+			}
+			visit(root || splits[0]?.serviceId || findings[0]?.serviceId || services[0].id)
+		</script>
+	</body>
+</html>
