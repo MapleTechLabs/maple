@@ -18,7 +18,9 @@ import {
 	SetGithubAuditCategory,
 	SetGithubAuditLog,
 	SetGithubCiTraces,
+	SetGithubPrReviewMany,
 	SetGithubTrackedBranch,
+	TrackReviewReposToggled,
 } from "./github-model"
 import { EMPTY_SELECTION, GITHUB_STATUSES, type GithubCase, REPO_OLD, SELECTION } from "./github-states"
 
@@ -34,6 +36,7 @@ export const githubProps = (c: GithubCase): ProviderCardProps => ({
 	isAttemptOut: false,
 	disconnect: { open: c.dialog !== undefined, isPending: c.dialog === "pending" },
 	connectedVersion: 0,
+	...(c.choose === true && { flow: { stage: "choose", hasAddedTarget: false } }),
 	...(c.selection !== undefined && {
 		picker: {
 			selection: c.selection === "full" ? SELECTION : EMPTY_SELECTION,
@@ -57,6 +60,8 @@ export const githubLayer = (c: GithubCase) =>
 		SetGithubAuditCategory.toLayer(() => Effect.never),
 		SetGithubTrackedBranch.toLayer(() => Effect.never),
 		DeleteGithubRepository.toLayer(() => Effect.never),
+		SetGithubPrReviewMany.toLayer(() => Effect.never),
+		TrackReviewReposToggled.toLayer(() => Effect.void),
 		ShowToast.toLayer(() => Effect.void),
 		RetryStatuses.toLayer(() => Effect.void),
 	)
@@ -69,6 +74,7 @@ export const githubModelOf = (c: GithubCase): GithubCardModel => {
 	return {
 		...base,
 		isRefreshing: c.isRefreshing === true,
+		isSavingReview: c.isSavingReview === true,
 		refreshVersion: c.isRefreshing === true ? 1 : 0,
 		...(c.saving === "ciTraces" && {
 			ciTraces: !(status?.ciTracesEnabled ?? true),

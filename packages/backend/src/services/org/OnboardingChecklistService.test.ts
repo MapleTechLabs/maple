@@ -363,6 +363,37 @@ describe("OnboardingChecklistService.read", () => {
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 
+	it.effect("marks the optional code review step done once a repository is reviewed", () => {
+		const world = freshWorld()
+		const testDb = createTestDb(trackedDbs)
+		const reviewStep = (report: { readonly steps: ReadonlyArray<{ id: string; completed: boolean }> }) =>
+			Option.getOrUndefined(Arr.findFirst(report.steps, (step) => step.id === "review_pull_requests"))
+		return Effect.gen(function* () {
+			yield* connectGithub(testDb)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO vcs_repositories (id, org_id, provider, installation_id, external_repo_id, owner, name, full_name, html_url, created_at, updated_at)
+					 VALUES ('0b2c1c3e-1d2a-4f3b-9c8d-0000000000c3', $1, 'github', '0b2c1c3e-1d2a-4f3b-9c8d-0000000000a1', '9', 'acme', 'api', 'acme/api', 'https://github.com/acme/api', now(), now())`,
+					[ORG],
+				),
+			)
+			const service = yield* OnboardingChecklistService
+			assert.strictEqual(reviewStep(yield* service.read(tenant))?.completed, false)
+			yield* Effect.promise(() =>
+				executeSql(testDb, `UPDATE vcs_repositories SET pr_review_enabled = true WHERE org_id = $1`, [
+					ORG,
+				]),
+			)
+			const report = yield* service.read(tenant)
+			assert.deepStrictEqual(reviewStep(report), {
+				id: "review_pull_requests",
+				completed: true,
+				optional: true,
+			})
+		}).pipe(Effect.provide(makeLayer(world, testDb)))
+	})
+
 	it.effect("does not count a suspended GitHub installation as connected", () => {
 		const world = freshWorld()
 		const testDb = createTestDb(trackedDbs)

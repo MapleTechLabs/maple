@@ -26,8 +26,14 @@ import {
 } from "../../../kit/ConnectFlow"
 import type { FlowSpec, LiveHealth } from "../../sources/connect/flow"
 import type { ProviderCardProps } from "../detail/provider-card"
-import { ciTracesOf, GithubCardMessage as Msg, type GithubCardModel } from "./github-model"
-import { Deactivated, installationPickerParts, ReconnectButton } from "./github-view"
+import {
+	ciTracesOf,
+	GithubCardMessage as Msg,
+	type GithubCardModel,
+	reviewCandidatesOf,
+	reviewPicksOf,
+} from "./github-model"
+import { Deactivated, installationPickerParts, ReconnectButton, reviewLockOf } from "./github-view"
 
 type H = Html.H<Msg>
 
@@ -64,6 +70,21 @@ const liveOf = (status: GithubIntegrationStatus | null): LiveHealth => {
 			: "pending"
 }
 
+/** The review picker saves only through its button, so the hint says so while ticks are unsaved. */
+const chooseHintOf = (
+	props: ProviderCardProps,
+	model: GithubCardModel,
+	status: GithubIntegrationStatus | null,
+): string => {
+	const picks =
+		status !== null && reviewLockOf(props) === undefined && reviewCandidatesOf(status).length > 0
+			? reviewPicksOf(model, status).length
+			: 0
+	return picks > 0
+		? `Press Review ${countLabel(picks, "repository", "repositories")} to save your picks. Other switches save as you flip them.`
+		: "Switches save as you flip them."
+}
+
 export const githubFlowSpec = ({ props, model, status }: GithubFlowInputs): FlowSpec => {
 	const connected =
 		selectionOf(props) === null && status !== null && status.connected ? reachOf(status) : null
@@ -89,7 +110,7 @@ export const githubFlowSpec = ({ props, model, status }: GithubFlowInputs): Flow
 								: props.isAttemptOut
 									? "Waiting for GitHub to send you back."
 									: "Connect GitHub to continue.",
-			choose: "Switches save as you flip them.",
+			choose: chooseHintOf(props, model, status),
 			live:
 				discovery?._tag === "Pending"
 					? "Discovering repositories. Checks keep running if you leave."
