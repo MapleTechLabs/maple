@@ -183,7 +183,7 @@ export const encodeExemplars = (series: ReadonlyArray<PromqlExemplarSeries>) =>
 				...(exemplar.spanId === "" ? undefined : { span_id: exemplar.spanId }),
 			},
 			value: formatValue(exemplar.value),
-			timestamp: exemplar.timestampMs / 1000,
+			timestamp: Num.divideUnsafe(exemplar.timestampMs, 1000),
 		})),
 	}))
 

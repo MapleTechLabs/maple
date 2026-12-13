@@ -569,7 +569,12 @@ const compileExemplars = (
 					Arr.filter(matchers, (m) => m.name !== "__name__"),
 					(m) => matcherCondition($, m),
 				),
-			slotMs: Math.ceil((window.endMs - window.startMs + 1) / Math.max(1, options.perSeries)),
+			slotMs: Math.ceil(
+				Num.divideUnsafe(
+					Num.increment(Num.subtract(window.endMs, window.startMs)),
+					Num.ReducerMax.combine(1, options.perSeries),
+				),
+			),
 			limit: options.limit,
 		}),
 		{ orgId: options.orgId, startMs: window.startMs, endMs: window.endMs },

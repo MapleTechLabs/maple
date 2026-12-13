@@ -693,7 +693,7 @@ const make = Effect.gen(function* () {
 				buildExemplarQueries(selector.matchers, window, catalog, {
 					orgId: tenant.orgId,
 					perSeries: EXEMPLARS_PER_SERIES,
-					limit: EXEMPLAR_SERIES_LIMIT + 1,
+					limit: Num.increment(EXEMPLAR_SERIES_LIMIT),
 				}),
 				(plan) => ({ selector, plan }),
 			),
@@ -723,7 +723,7 @@ const make = Effect.gen(function* () {
 		const unique = Arr.dedupeWith(found, (a, b) => a.source === b.source)
 		yield* Effect.annotateCurrentSpan({
 			"maple.promql.query_length": input.query.length,
-			"maple.promql.range_ms": window.endMs - window.startMs,
+			"maple.promql.range_ms": Num.subtract(window.endMs, window.startMs),
 			"maple.promql.series": unique.length,
 		})
 		return discovered(

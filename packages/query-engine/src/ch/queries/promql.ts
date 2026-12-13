@@ -1324,7 +1324,9 @@ export function promqlExemplarsQuery(opts: PromqlExemplarsOpts) {
 			return {
 				metricName: $.metricName,
 				labelKey: $.labelKey,
-				slot: sql(T.int64)`intDiv(${$.at} - ${param.int("startMs")}, ${Math.max(1, opts.slotMs)})`,
+				slot: sql(
+					T.int64,
+				)`intDiv(${$.at} - ${param.int("startMs")}, ${Num.ReducerMax.combine(1, opts.slotMs)})`,
 				serviceName: CH.any_($.serviceName),
 				attributes: CH.any_($.attributes),
 				resourceAttributes: CH.any_($.resourceAttributes),
