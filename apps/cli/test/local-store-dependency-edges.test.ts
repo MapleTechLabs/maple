@@ -5,7 +5,6 @@ import { join } from "node:path"
 import { DateTime, Effect, Number as Num, Order, Schema, Array as Arr, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
-import type { MigrationModuleContext } from "@maple/local-server/local-store-migration-module"
 import { localSchemaSnapshot } from "@maple/local-server/local-schema-history"
 import { describeWithChdb } from "./libchdb-test-support"
 import { migrationStep, openStore } from "./local-store-step-test-support"
@@ -50,59 +49,53 @@ const DB_TABLES = [
 
 describeWithChdb("v71 -> v72 dependency edge views", () => {
 	const STEP_ID = "local-0071-to-0072-dependency-edges-peer-service-rpc"
-	let migration: ReturnType<typeof migrationStep>["migration"]
 	let root = ""
-	let sourceDataDir = ""
-	let targetDataDir = ""
-	let context: MigrationModuleContext
 	const nowMs = DateTime.nowUnsafe().epochMilliseconds
 	const oldMs = Num.subtract(nowMs, Num.multiply(3, HOUR_MS))
+	const edgeState = (db: Chdb) => ({
+		databases: Arr.map(DB_TABLES, (table) => edgeKeys(db, table, "DbSystem")),
+		external: edgeKeys(db, "service_external_edges_hourly", "TargetName"),
+	})
+	const v72 = { schemaSql: localSchemaSnapshot(72).sql, bootstrapSchema: false }
+	let kept: ReturnType<typeof edgeState>
+	let fresh: ReturnType<typeof edgeState>
 
+	// The step runs once, here, so each test passes on its own. `kept` is read before the new
+	// spans go in: it is what the migration alone left behind.
 	beforeAll(async () => {
 		root = await mkdtemp(join(tmpdir(), "maple-dependency-edge-views-"))
-		sourceDataDir = join(root, "source", "data")
-		targetDataDir = join(root, "target", "data")
+		const sourceDataDir = join(root, "source", "data")
+		const targetDataDir = join(root, "target", "data")
 		const db = Chdb.open({ dataDir: sourceDataDir, schemaSql: localSchemaSnapshot(71).sql })
 		db.exec(`INSERT INTO traces (${SPAN_COLUMNS}) VALUES ${spanRows(oldMs, "old")}`)
 		db.close()
-		;({ migration, context } = migrationStep(STEP_ID, sourceDataDir, targetDataDir, nowMs))
+		const { migration, context } = migrationStep(STEP_ID, sourceDataDir, targetDataDir, nowMs)
+		const state = await Effect.runPromise(migration.preflight(context))
+		await Effect.runPromise(migration.prepareTarget(context, state))
+		const progress = await Effect.runPromise(migration.apply(context, state, undefined))
+		await Effect.runPromise(migration.verify(context, state, progress))
+		kept = await openStore(targetDataDir, edgeState, v72)
+		fresh = await openStore(
+			targetDataDir,
+			(store) => {
+				store.exec(`INSERT INTO traces (${SPAN_COLUMNS}) VALUES ${spanRows(nowMs, "new")}`)
+				return edgeState(store)
+			},
+			v72,
+		)
 	})
 
 	afterAll(async () => {
 		if (root) await rm(root, { recursive: true, force: true })
 	})
 
-	test("keeps the rows the old views wrote, under the spelling the span sent", async () => {
-		const state = await Effect.runPromise(migration.preflight(context))
-		await Effect.runPromise(migration.prepareTarget(context, state))
-		const progress = await Effect.runPromise(migration.apply(context, state, undefined))
-		await Effect.runPromise(migration.verify(context, state, progress))
-
-		const kept = await openStore(
-			targetDataDir,
-			(db) => ({
-				databases: Arr.map(DB_TABLES, (table) => edgeKeys(db, table, "DbSystem")),
-				external: edgeKeys(db, "service_external_edges_hourly", "TargetName"),
-			}),
-			{ schemaSql: localSchemaSnapshot(72).sql, bootstrapSchema: false },
-		)
+	test("keeps the rows the old views wrote, under the spelling the span sent", () => {
 		expect(kept.databases).toEqual([["postgres x1"], ["postgres x1"], ["postgres x1"]])
 		// The old view dropped a span named only by `peer.service`; nothing is backfilled.
 		expect(kept.external).toEqual([])
 	})
 
-	test("the recreated views key new spans on the canonical system and on peer.service", async () => {
-		const fresh = await openStore(
-			targetDataDir,
-			(db) => {
-				db.exec(`INSERT INTO traces (${SPAN_COLUMNS}) VALUES ${spanRows(nowMs, "new")}`)
-				return {
-					databases: Arr.map(DB_TABLES, (table) => edgeKeys(db, table, "DbSystem")),
-					external: edgeKeys(db, "service_external_edges_hourly", "TargetName"),
-				}
-			},
-			{ schemaSql: localSchemaSnapshot(72).sql, bootstrapSchema: false },
-		)
+	test("the recreated views key new spans on the canonical system and on peer.service", () => {
 		const both = ["postgres x1", "postgresql x1"]
 		expect(fresh.databases).toEqual([both, both, both])
 		expect(fresh.external).toEqual(["payments-gateway x1"])

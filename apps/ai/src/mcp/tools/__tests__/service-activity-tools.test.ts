@@ -13,6 +13,7 @@ import {
 	RouteUsageOutput,
 	ServiceDeploymentsOutput,
 } from "@maple/domain/mcp-outputs"
+import { canonicalDbSystemSql, DB_SYSTEM_ATTR_SQL } from "@maple/domain/tinybird/db-query-shape-sql"
 import { freshnessRow } from "@maple/query-engine/observability"
 import type { McpToolResult } from "../types"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
@@ -597,8 +598,21 @@ describe("db_query_volume", () => {
 			end_time: END,
 		})
 		const sql = sqlSeen.at(-1) ?? ""
-		expect(sql).toContain("DbSystem = 'redis'")
+		// Both tiers compare the folded system: a row sealed under an older spelling still matches.
+		expect(sql).toContain(`${canonicalDbSystemSql("DbSystem")} = 'redis'`)
+		expect(sql).toContain(`${DB_SYSTEM_ATTR_SQL} = 'redis'`)
 		expect(sql).toContain("traces.ServiceName = 'api'")
+	})
+
+	it("folds an older db_system spelling to the current name before it reaches the SQL", async () => {
+		await call("db_query_volume", {
+			db_system: "Postgres",
+			start_time: "2026-09-30 12:00:00",
+			end_time: END,
+		})
+		const sql = sqlSeen.at(-1) ?? ""
+		expect(sql).toContain(`${canonicalDbSystemSql("DbSystem")} = 'postgresql'`)
+		expect(sql).not.toContain("'Postgres'")
 	})
 })
 
