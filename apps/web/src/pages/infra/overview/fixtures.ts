@@ -2,12 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The infra overview on fixture data, for its tests and lab entries: no API, no writes. */
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, ReadInfraSurfaces } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { RefreshInfra } from "../../../queries/infra"
 import { ReadInfraPresence, ReadInfraSource, RetryInfraOverview } from "../../../queries/infra-overview"
 import { answerEffect } from "../containers-list/fixtures"
-import { fixtureIngestKey, fixtureInfraWindow, silentRequests } from "../hosts-list/fixtures"
+import { fixtureIngestKey, fixtureInfraWindow } from "../hosts-list/fixtures"
 import { type OverviewAnswers, settledInfra } from "./fixture-data"
 
 const overviewData = (answers: OverviewAnswers) =>
@@ -18,14 +18,6 @@ const overviewData = (answers: OverviewAnswers) =>
 		fixtureIngestKey,
 		RefreshInfra.toLayer(() => Effect.void),
 		RetryInfraOverview.toLayer(() => Effect.void),
-	)
-
-/** Every service the overview needs, app requests dropped. */
-export const overviewFixtureLayer = (answers: OverviewAnswers) =>
-	Layer.mergeAll(
-		overviewData(answers),
-		silentRequests,
-		ReadInfraSurfaces.toLayer(() => Effect.void),
 	)
 
 /** The reads with the real app requests, for the shell lab's island. */

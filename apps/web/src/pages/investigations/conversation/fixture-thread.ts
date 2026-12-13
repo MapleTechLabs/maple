@@ -74,6 +74,3 @@ export const FIXTURE_THREAD: ReadonlyArray<UIMessage> = [
 		parts: [tool("t5", "query_data", { state: "input-available", output: undefined })],
 	},
 ]
-
-/** Every text body of the thread, for a markdown cache. */
-export const FIXTURE_ANSWER = ANSWER

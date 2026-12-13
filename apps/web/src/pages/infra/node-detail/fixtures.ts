@@ -8,7 +8,7 @@ import { RefreshInfra } from "../../../queries/infra"
 import { ListInfraPods, ReadNodeSeries, ReadNodeSummary } from "../../../queries/kubernetes"
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
-import { fixtureInfraWindow, silentRequests } from "../hosts-list/fixtures"
+import { fixtureInfraWindow } from "../hosts-list/fixtures"
 import { NODE_NAME, type NodeDetailAnswers, type NodeDetailSearch } from "./fixture-data"
 
 const detailData = (answers: NodeDetailAnswers) =>
@@ -20,10 +20,6 @@ const detailData = (answers: NodeDetailAnswers) =>
 		fixtureChartEnv,
 		RefreshInfra.toLayer(() => Effect.void),
 	)
-
-/** Every service the node detail needs, app requests dropped. */
-export const nodeDetailFixtureLayer = (answers: NodeDetailAnswers) =>
-	Layer.mergeAll(detailData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const nodeDetailIslandLayers = (answers: NodeDetailAnswers) =>

@@ -28,8 +28,6 @@ export const uptimePhaseTimingsRowSchema = Schema.Struct({
 	transferMs: CHNumber,
 })
 
-export type UptimePhaseTimingsOutput = typeof uptimePhaseTimingsRowSchema.Type
-
 /**
  * Per-bucket average of each phase over one monitor's checks that got a response. Averaging over
  * the same checks keeps the stack summing to their mean time; a phase a check skipped counts as 0
@@ -88,8 +86,6 @@ export const uptimeChecksRowSchema = Schema.Struct({
 	ttfbMs: CHNumber,
 	transferMs: CHNumber,
 })
-
-export type UptimeChecksOutput = typeof uptimeChecksRowSchema.Type
 
 /** One monitor's checks in the window, newest first, each with its outcome and phases (0 when absent). */
 export function uptimeChecksQuery(opts: UptimeChecksOpts) {

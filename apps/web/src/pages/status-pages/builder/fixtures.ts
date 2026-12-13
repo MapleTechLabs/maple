@@ -7,9 +7,8 @@ import type * as Policy from "@maple/domain/policy"
 import { slugFromName } from "@maple/domain/status-page"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Option, String as Str } from "effect"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { ListMonitors } from "../../../queries/alerts-core"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { BUILDER_NOW, type BuilderCase } from "../builder-states"
@@ -44,16 +43,6 @@ const fixtureData = (monitors: FixtureMonitors, grants: ReadonlyArray<Policy.Per
 		TrackPageCreated.toLayer(() => Effect.void),
 		TrackBuilderMonitorCreated.toLayer(() => Effect.void),
 		FocusBuilderField.toLayer(() => Effect.void),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const builderFixtureLayer = (monitors: FixtureMonitors, grants: ReadonlyArray<Policy.Permission>) =>
-	Layer.mergeAll(
-		fixtureData(monitors, grants),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The builder's props in `orgId` at UTC on a desktop viewport, on the method `setup`. */

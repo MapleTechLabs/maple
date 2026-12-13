@@ -5,9 +5,8 @@ import { Component } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { Effect, Layer, Stream } from "effect"
 import { toPublicSourceId } from "./model/kit/shared"
-import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import { ListSources } from "../../queries/sources"
 import { hubFixtureData } from "../integrations/hub-fixtures"
@@ -47,7 +46,7 @@ export const detailFixtureData = (answers: DetailAnswers, charts: "none" | "real
 		SourceUsage.toLayer(() => answer(answers.usage)),
 		ReadRetentionPolicy.toLayer(() => answer(answers.retention)),
 		RetryRetention.toLayer(() => Effect.void),
-		// In tests the chart host never loads, so the usage chart draws its frame alone (as the baselines).
+		// In tests the chart host never loads, so the usage chart draws its frame alone.
 		charts === "real" ? LoadChartRuntime.layer : LoadChartRuntime.toLayer(() => Effect.never),
 		charts === "real" ? ReadThemeColors.layer : ReadThemeColors.toLayer(() => Stream.never),
 		PauseSource.toLayer(() => Effect.never),
@@ -59,15 +58,6 @@ export const detailFixtureData = (answers: DetailAnswers, charts: "none" | "real
 		SaveSourceRetention.toLayer(() => Effect.never),
 	)
 }
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const detailFixtureLayer = (answers: DetailAnswers) =>
-	Layer.mergeAll(
-		detailFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
 
 /** The page's props at the state's route, in `orgId` at UTC on a desktop viewport. */
 export const detailFixtureProps = (orgId: string, answers: DetailAnswers) => ({

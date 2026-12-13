@@ -3,9 +3,8 @@
 /** The Analytics tab on fixture data, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { GetCodeReviewAnalytics, ResolveCodeReviewWindow } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
@@ -53,15 +52,6 @@ export const analyticsFixtureData = (answers: AnalyticsAnswers, charts: "fixture
 		ReviewLandingOpportunity.toLayer(() => Effect.never),
 		RefreshLandingGithub.toLayer(() => Effect.void),
 		TrackCodeReview.toLayer(() => Effect.void),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const analyticsFixtureLayer = (answers: AnalyticsAnswers) =>
-	Layer.mergeAll(
-		analyticsFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The page's props in `orgId` at UTC on a desktop viewport. */

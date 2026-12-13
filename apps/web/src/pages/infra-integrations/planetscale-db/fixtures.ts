@@ -15,7 +15,7 @@ import {
 	RetryPlanetscaleBranchStats,
 	RetryPlanetscaleTimeseries,
 } from "../../../queries/planetscale"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
 import { type DatabaseAnswers, type DatabaseSearch, DB, NOW } from "./fixture-data"
 
@@ -44,10 +44,6 @@ const databaseData = (answers: DatabaseAnswers) =>
 		RefreshPlanetscaleDatabase.toLayer(() => Effect.void),
 		chartEnv(answers),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const databaseFixtureLayer = (answers: DatabaseAnswers) =>
-	Layer.mergeAll(databaseData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const databaseIslandLayers = (answers: DatabaseAnswers) =>
