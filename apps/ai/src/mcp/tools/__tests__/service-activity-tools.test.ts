@@ -4,7 +4,7 @@ import { vi } from "vitest"
 import { DeploymentNotFoundError, DeploymentStorageError, DeploymentsDisabledError } from "@maple/domain/http"
 import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import {
 	DbQueryVolumeOutput,
 	IngestFreshnessOutput,
@@ -13,8 +13,8 @@ import {
 	RouteUsageOutput,
 	ServiceDeploymentsOutput,
 } from "@maple/domain/mcp-outputs"
+import { freshnessRow } from "@maple/query-engine/observability"
 import type { McpToolResult } from "../types"
-import { freshnessRow } from "../ingest-freshness"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 
@@ -567,8 +567,8 @@ describe("ingest_freshness", () => {
 		const row = freshnessRow(
 			"traces",
 			Date.parse("2026-10-01T12:00:00Z"),
-			{ count: 3, lastSeen: "2026-10-01 11:40:00" },
-			{ count: 3, lastSeen: "2026-10-01 11:00:00" },
+			Option.some({ count: 3, lastSeen: "2026-10-01 11:40:00" }),
+			Option.some({ count: 3, lastSeen: "2026-10-01 11:00:00" }),
 		)
 		expect(row).toMatchObject({ status: "delayed", lagSeconds: 1200 })
 	})
