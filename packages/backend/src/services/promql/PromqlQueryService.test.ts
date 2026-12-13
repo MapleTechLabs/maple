@@ -887,6 +887,27 @@ describe("PromqlQueryService warnings", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("exemplars: the metric limit counts a selector's metrics across every table", () => {
+		// 60 gauges and 60 counters: under the limit in each table, over it for the selector.
+		const { statements, layer } = recordingWarehouse([
+			...Arr.makeBy(60, (i) => ({
+				metricName: `m_${i}`,
+				metricType: "gauge",
+				unit: "",
+				isMonotonic: 0,
+			})),
+			...Arr.makeBy(60, (i) => ({ metricName: `c_${i}`, metricType: "sum", unit: "", isMonotonic: 1 })),
+		])
+		return Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			const error = yield* Effect.flip(
+				service.exemplars(tenant, { query: '{__name__=~"(m|c)_.*"}', ...window }),
+			)
+			expect(error.message).toMatch(/matches 120 metrics, at most 100/)
+			expect(Arr.filter(statements, Str.includes("ExemplarsTraceId"))).toEqual([])
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("exemplars: refuses bad PromQL and reads nothing for a query without a selector", () =>
 		Effect.gen(function* () {
 			const service = yield* PromqlQueryService

@@ -692,21 +692,25 @@ const make = Effect.gen(function* () {
 		// The read scans datapoints exported up to the lag after the range; a metric first seen there resolves too.
 		const scanned = { startMs: window.startMs, endMs: Num.sum(window.endMs, EXEMPLAR_EXPORT_LAG_MS) }
 		const catalog = selectors.length === 0 ? [] : yield* readCatalog(tenant, scanned)
-		const plans = Arr.flatMap(selectors, (selector) =>
-			Arr.map(
-				buildExemplarQueries(selector.matchers, window, catalog, {
-					orgId: tenant.orgId,
-					perSeries: EXEMPLARS_PER_SERIES,
-					limit: Num.increment(EXEMPLAR_SERIES_LIMIT),
-				}),
-				(plan) => ({ selector, plan }),
-			),
-		)
-		if (Arr.some(plans, ({ plan }) => plan.promNames.size > MAX_METRICS_PER_SELECTOR)) {
+		const planned = Arr.map(selectors, (selector) => {
+			const queries = buildExemplarQueries(selector.matchers, window, catalog, {
+				orgId: tenant.orgId,
+				perSeries: EXEMPLARS_PER_SERIES,
+				limit: Num.increment(EXEMPLAR_SERIES_LIMIT),
+			})
+			// As in `query`: a selector's metrics count once, over every table it reads.
+			const metrics = new Set(Arr.flatMap(queries, (plan) => [...plan.promNames.keys()])).size
+			return { selector, queries, metrics }
+		})
+		const widest = Num.ReducerMax.combineAll(Arr.map(planned, ({ metrics }) => metrics))
+		if (widest > MAX_METRICS_PER_SELECTOR) {
 			return yield* new PromqlExecutionError({
-				message: `a selector matches more than ${MAX_METRICS_PER_SELECTOR} metrics; narrow its __name__ matcher`,
+				message: `a selector matches ${widest} metrics, at most ${MAX_METRICS_PER_SELECTOR}; narrow its __name__ matcher`,
 			})
 		}
+		const plans = Arr.flatMap(planned, ({ selector, queries }) =>
+			Arr.map(queries, (plan) => ({ selector, plan })),
+		)
 		const read = yield* Effect.forEach(
 			plans,
 			({ selector, plan }) =>
