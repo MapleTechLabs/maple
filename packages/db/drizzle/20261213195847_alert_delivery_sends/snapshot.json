@@ -1,7 +1,7 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "219b4b9011228daa6de04507123a55f11486c9eaf0ed50befd087b64052da8e5",
+	"id": "711c57df9afe7678a436a57cc0593f2873f9a7a503ac1e7e397545580e3677a6",
 	"prevIds": [
 		"1123a8a0469b0667c30e4f2b919a8249ff13e775984db348d7fcbe10ebcd6488"
 	],
@@ -2481,7 +2481,7 @@
 		{
 			"kind": "column",
 			"table": "alert_delivery_sends",
-			"name": "sent_at",
+			"name": "attempted_at",
 			"position": 3,
 			"type": "timestamp with time zone",
 			"notNull": true,
@@ -2491,8 +2491,18 @@
 		{
 			"kind": "column",
 			"table": "alert_delivery_sends",
-			"name": "provider_message",
+			"name": "sent_at",
 			"position": 4,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "provider_message",
+			"position": 5,
 			"type": "text",
 			"notNull": true,
 			"default": null,
@@ -2502,7 +2512,7 @@
 			"kind": "column",
 			"table": "alert_delivery_sends",
 			"name": "provider_reference",
-			"position": 5,
+			"position": 6,
 			"type": "text",
 			"notNull": false,
 			"default": null,
@@ -2512,7 +2522,7 @@
 			"kind": "column",
 			"table": "alert_delivery_sends",
 			"name": "response_code",
-			"position": 6,
+			"position": 7,
 			"type": "integer",
 			"notNull": false,
 			"default": null,
@@ -28267,6 +28277,20 @@
 				"\"project_id\""
 			],
 			"where": null
+		},
+		{
+			"kind": "foreign_key",
+			"table": "alert_delivery_sends",
+			"name": "alert_delivery_sends_destination_id_alert_destinations_id_fk",
+			"columns": [
+				"destination_id"
+			],
+			"foreignTable": "alert_destinations",
+			"foreignColumns": [
+				"id"
+			],
+			"onDelete": "CASCADE",
+			"onUpdate": "NO ACTION"
 		},
 		{
 			"kind": "foreign_key",

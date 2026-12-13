@@ -891,7 +891,8 @@ export const makeAlertDeliveryWorker = (options: {
 		/**
 		 * What follows a send that landed, made now or found in the send ledger: its all-clear if
 		 * the incident resolved meanwhile, the success write, then the bookkeeping. False when
-		 * another worker holds the row, whose outcome stands.
+		 * another worker holds the row, whose outcome stands. `attemptedAt` is the sending claim's
+		 * time, never a reclaim's: late page checks read it as when the notification went out.
 		 */
 		const finishLanded = Effect.fnUntraced(function* (
 			row: AlertDeliveryEventRow,
@@ -901,7 +902,7 @@ export const makeAlertDeliveryWorker = (options: {
 				readonly providerReference: string | null
 				readonly responseCode: number | null
 			},
-			at: { readonly claimTime: number; readonly landedAt: number; readonly resolveIfLate: boolean },
+			at: { readonly attemptedAt: number; readonly landedAt: number; readonly resolveIfLate: boolean },
 		) {
 			// The page landed whatever happens to its claim or its own row, so this runs first.
 			if (at.resolveIfLate) {
@@ -913,7 +914,7 @@ export const makeAlertDeliveryWorker = (options: {
 				)
 			}
 			const held = yield* recordLandedDelivery(row, at.landedAt, {
-				attemptedAt: at.claimTime,
+				attemptedAt: at.attemptedAt,
 				providerMessage: result.providerMessage,
 				providerReference: result.providerReference,
 				responseCode: result.responseCode,
@@ -921,7 +922,7 @@ export const makeAlertDeliveryWorker = (options: {
 			})
 			if (!held) return false
 
-			yield* clearDestinationFailureStreak(row.destinationId, at.claimTime)
+			yield* clearDestinationFailureStreak(row.destinationId, at.attemptedAt)
 
 			if (
 				destinationType === "pagerduty" &&
@@ -929,7 +930,7 @@ export const makeAlertDeliveryWorker = (options: {
 			) {
 				// The page is recorded as sent and nothing queues this again, so a transient
 				// failure is retried here. It never fails the delivery: that would send the page again.
-				yield* acknowledgeLatePage(row, at.claimTime).pipe(
+				yield* acknowledgeLatePage(row, at.attemptedAt).pipe(
 					Effect.retry({ times: 2 }),
 					isolate("A late page could not be acknowledged at the pager", {
 						deliveryKey: row.deliveryKey,
@@ -938,7 +939,7 @@ export const makeAlertDeliveryWorker = (options: {
 			}
 
 			// An acknowledgement is not a notification: it must not restart the reminder clock.
-			yield* recordIncidentDelivery(row, at.claimTime).pipe(
+			yield* recordIncidentDelivery(row, at.attemptedAt).pipe(
 				isolate("A delivered notification could not be recorded on its incident", {
 					deliveryKey: row.deliveryKey,
 				}),
@@ -974,7 +975,7 @@ export const makeAlertDeliveryWorker = (options: {
 				yield* Effect.annotateCurrentSpan("maple.delivery.ledger_hit", true)
 				// The first worker queued any all-clear before its stalled write; this one queues none twice.
 				yield* finishLanded(row, destinationFor(row)?.type, ledgerResult(recorded), {
-					claimTime,
+					attemptedAt: recorded.attemptedAt,
 					landedAt: recorded.sentAt,
 					resolveIfLate: true,
 				})
@@ -1160,7 +1161,11 @@ export const makeAlertDeliveryWorker = (options: {
 			)
 			const deliveryEnd = yield* now
 			// First, in its own write: the success write below can stall past the lease.
-			yield* sendLedger.recordSent(ledgerTarget, deliveryEnd, result)
+			yield* sendLedger.recordSent(
+				ledgerTarget,
+				{ attemptedAt: claimTime, sentAt: deliveryEnd },
+				result,
+			)
 			yield* Metric.update(
 				AlertingMetrics.deliveryAttemptDurationMs,
 				Num.subtract(deliveryEnd, deliveryStart),
@@ -1169,7 +1174,7 @@ export const makeAlertDeliveryWorker = (options: {
 
 			// A late ticket was already filed as resolved; any other page needs its all-clear.
 			const held = yield* finishLanded(row, destinationRow.type, result, {
-				claimTime,
+				attemptedAt: claimTime,
 				landedAt: deliveryEnd,
 				resolveIfLate: staleReason === undefined,
 			})
@@ -1420,7 +1425,7 @@ export const makeAlertDeliveryWorker = (options: {
 						destinationId: destinationRow.id,
 						deliveryKeys: Arr.map(claimed, (row) => row.deliveryKey),
 					},
-					landedAt,
+					{ attemptedAt: claimTime, sentAt: landedAt },
 					{
 						providerMessage: result.providerMessage,
 						providerReference: result.providerReference,
@@ -1557,7 +1562,7 @@ export const makeAlertDeliveryWorker = (options: {
 					return sent === undefined
 						? Effect.void
 						: finishLanded(row, destinationRow.type, ledgerResult(sent), {
-								claimTime,
+								attemptedAt: sent.attemptedAt,
 								landedAt: sent.sentAt,
 								resolveIfLate: true,
 							}).pipe(

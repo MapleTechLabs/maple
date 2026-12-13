@@ -395,6 +395,8 @@ export const AlertDeliverySends = PG.table("alert_delivery_sends", {
 		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
 		destinationId: PG.column(PG.brand(PG.text, AlertDestinationId), { name: "destination_id" }),
 		deliveryKey: PG.column(PG.text, { name: "delivery_key" }),
+		/** The sending claim's time, which the delivery records as `attemptedAt` when reclaimed. */
+		attemptedAt: PG.column(PG.timestamptzMillis, { name: "attempted_at" }),
 		sentAt: PG.column(PG.timestamptzMillis, { name: "sent_at" }),
 		providerMessage: PG.column(PG.text, { name: "provider_message" }),
 		providerReference: PG.column(PG.nullable(PG.text), { name: "provider_reference" }),
@@ -405,6 +407,15 @@ export const AlertDeliverySends = PG.table("alert_delivery_sends", {
 		name: "alert_delivery_sends_pk",
 	},
 	indexes: [PG.index("alert_delivery_sends_sent_idx", ["sentAt"])],
+	// A send that returns after its destination (or org) was deleted writes nothing.
+	foreignKeys: [
+		PG.foreignKey({
+			columns: ["destinationId"],
+			references: AlertDestinations,
+			foreignColumns: ["id"],
+			onDelete: "cascade",
+		}),
+	],
 	tenantColumn: "orgId",
 })
 

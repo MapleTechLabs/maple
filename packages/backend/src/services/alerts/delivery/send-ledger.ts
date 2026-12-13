@@ -29,6 +29,12 @@ export interface LedgerTarget {
 	readonly deliveryKeys: Arr.NonEmptyReadonlyArray<string>
 }
 
+/** The sending claim's time, recorded as the delivery's `attemptedAt`, and when the send returned. */
+export interface SendTimes {
+	readonly attemptedAt: number
+	readonly sentAt: number
+}
+
 export const makeDeliverySendLedger = (dbExecute: DbExecute) => {
 	/** The sends already recorded for `target`, by delivery key. */
 	const sentFor = (target: LedgerTarget) =>
@@ -51,9 +57,9 @@ export const makeDeliverySendLedger = (dbExecute: DbExecute) => {
 
 	/**
 	 * Records that the provider accepted these deliveries. Never fails: the send has landed, and a
-	 * missing row only means a reclaim sends it again.
+	 * missing row only means a reclaim sends it again. A deleted destination refuses the row.
 	 */
-	const recordSent = (target: LedgerTarget, sentAt: number, result: DispatchResult) =>
+	const recordSent = (target: LedgerTarget, at: SendTimes, result: DispatchResult) =>
 		dbExecute((db) =>
 			db.run(
 				PG.insertInto(AlertDeliverySends)
@@ -62,7 +68,8 @@ export const makeDeliverySendLedger = (dbExecute: DbExecute) => {
 							orgId: target.orgId,
 							destinationId: target.destinationId,
 							deliveryKey,
-							sentAt,
+							attemptedAt: at.attemptedAt,
+							sentAt: at.sentAt,
 							providerMessage: result.providerMessage,
 							providerReference: result.providerReference,
 							responseCode: result.responseCode,

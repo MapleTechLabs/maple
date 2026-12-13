@@ -102,13 +102,14 @@ const leaveClaimExpired = (testDb: TestDb, ids: ReadonlyArray<string>) =>
 		),
 	)
 
+/** Sent under the stalled claim of `leaveClaimExpired`, which landed 15s later. */
 const recordInLedger = (testDb: TestDb, orgId: string, destinationId: string, deliveryKey: string) =>
 	Effect.promise(() =>
 		executeSql(
 			testDb,
-			`insert into alert_delivery_sends (org_id, destination_id, delivery_key, sent_at, provider_message)
-			 values ($1, $2, $3, to_timestamp($4::float8 / 1000), 'Emailed 3 members')`,
-			[orgId, destinationId, deliveryKey, NOW - 45_000],
+			`insert into alert_delivery_sends (org_id, destination_id, delivery_key, attempted_at, sent_at, provider_message)
+			 values ($1, $2, $3, to_timestamp($4::float8 / 1000), to_timestamp($5::float8 / 1000), 'Emailed 3 members')`,
+			[orgId, destinationId, deliveryKey, NOW - 60_000, NOW - 45_000],
 		),
 	)
 
@@ -254,6 +255,68 @@ describe("AlertsService send ledger", () => {
 				...Arr.map(Arr.range(1, 6), (index) => `digest-${index}`),
 				DELIVERY_KEY,
 			])
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, stubEmailService(sent))))
+	})
+
+	it.effect("a recovered all-clear keeps its first attempt time, so a later page still gets one", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<{ to: string; subject: string; html: string }> = []
+		const RESOLVE_ID = "00000000-0000-4000-8000-000000000a03"
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			const { alerts, orgId, destinationId } = yield* seedPage(testDb)
+			// The all-clear went out at NOW - 60s and its success write stalled. The page then
+			// landed late at NOW - 5s, after the incident resolved: that all-clear did not cover it.
+			yield* Effect.promise(async () => {
+				await executeSql(
+					testDb,
+					`update alert_incidents set status = 'resolved', resolved_at = to_timestamp($2::float8 / 1000)
+					 where id = $1`,
+					[INCIDENT_ID, NOW - 50_000],
+				)
+				await executeSql(
+					testDb,
+					`insert into alert_delivery_events (
+					   id, org_id, incident_id, rule_id, destination_id, delivery_key, event_type,
+					   attempt_number, status, scheduled_at, payload_json, created_at, updated_at
+					 ) select $2, org_id, incident_id, rule_id, destination_id, 'ledger-resolve', 'resolve', 1,
+					   'queued', to_timestamp($3::float8 / 1000),
+					   jsonb_set(payload_json, '{eventType}', '"resolve"'),
+					   to_timestamp($3::float8 / 1000), to_timestamp($3::float8 / 1000)
+					 from alert_delivery_events where id = $1`,
+					[DELIVERY_ID, RESOLVE_ID, NOW - 70_000],
+				)
+				await executeSql(
+					testDb,
+					`update alert_delivery_events
+					 set status = 'success', attempted_at = to_timestamp($2::float8 / 1000),
+					     updated_at = to_timestamp($3::float8 / 1000), provider_message = 'Emailed 3 members'
+					 where id = $1`,
+					[DELIVERY_ID, NOW - 8_000, NOW - 5_000],
+				)
+			})
+			yield* leaveClaimExpired(testDb, [RESOLVE_ID])
+			yield* recordInLedger(testDb, orgId, destinationId, "ledger-resolve")
+			// Reclaims the all-clear and records it from the ledger, sending nothing.
+			yield* alerts.runSchedulerTick()
+			assert.deepStrictEqual(sent, [])
+			const recovered = yield* Effect.promise(() =>
+				testDb.pglite.query<{ status: string; attempted_ms: number }>(
+					"select status, (extract(epoch from attempted_at) * 1000)::float8 as attempted_ms from alert_delivery_events where id = $1",
+					[RESOLVE_ID],
+				),
+			)
+			assert.deepStrictEqual(recovered.rows, [{ status: "success", attempted_ms: NOW - 60_000 }])
+			// Once the page settles, the repair sees no all-clear after it and queues one.
+			yield* TestClock.setTime(NOW + 60_000)
+			yield* alerts.runSchedulerTick()
+			const resolves = yield* Effect.promise(() =>
+				testDb.pglite.query<{ n: number }>(
+					"select count(*)::int as n from alert_delivery_events where incident_id = $1 and event_type = 'resolve'",
+					[INCIDENT_ID],
+				),
+			)
+			assert.deepStrictEqual(resolves.rows, [{ n: 2 }])
 		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, stubEmailService(sent))))
 	})
 })
