@@ -42,6 +42,7 @@ import {
 	calendarMonthCount,
 	componentMarks,
 	dayTroubleShare,
+	fillClass,
 	monthCells,
 	rangeLabel,
 	troublePercent,
@@ -137,12 +138,6 @@ const statusName = (name: string, status: StatusPageComponentStatus): string =>
 
 /** Days that draw a strip: how much of the day went wrong sets its height. */
 const stripped = (state: string): boolean => state === "degraded" || state === "down"
-
-/**
- * The class carrying a strip's height. The page's CSP allows no style attributes, so each height
- * is a rule in the page's stylesheet (`fillStyles`); the script builds the same name.
- */
-const fillClass = (percent: number): string => `f${Str.replace(".", "_")(String(percent))}`
 
 /** A degraded or outage day's fill class, how much of it went wrong; nothing for other days. */
 const troubleClass = (

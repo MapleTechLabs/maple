@@ -281,5 +281,11 @@ export const dayTroubleShare = (bar: StatusPageDayBar, mark: BarMark | undefined
 	return Math.min(1, Math.max(checks, (to - from) / DAY_MS))
 }
 
+/**
+ * The class carrying a strip's height. The page's CSP allows no style attributes, so each height
+ * is a rule in the page's stylesheet; the script's `fcls` mirrors this.
+ */
+export const fillClass = (percent: number): string => `f${Str.replace(".", "_")(String(percent))}`
+
 /** A degraded day's trouble share as a CSS percentage, one decimal. */
 export const troublePercent = (share: number): number => Math.round(share * 1000) / 10

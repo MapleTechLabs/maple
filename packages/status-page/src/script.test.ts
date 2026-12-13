@@ -5,6 +5,7 @@ import { dayTitle, formatDateTime, formatDay, formatPercent } from "./format"
 import {
 	calendarEntries,
 	calendarMonthCount,
+	fillClass,
 	monthBefore,
 	monthCells,
 	monthLabel,
@@ -27,6 +28,7 @@ interface ScriptLogic {
 		entry: { readonly tone: string; readonly title: string } | null,
 	) => string
 	readonly pct: (percent: number) => string
+	readonly fcls: (percent: number) => string
 	readonly cells: (year: number, month: number) => ReadonlyArray<number>
 	readonly mback: (day: string, back: number) => string
 	readonly stamp: (
@@ -43,8 +45,16 @@ interface ScriptLogic {
 // The shipped script source, evaluated as the browser would, to hold it to the server's answers.
 // oxlint-disable-next-line typescript/no-implied-eval -- evaluates the shipped inline script source on purpose.
 const logic: ScriptLogic = new Function(
-	`${PAGE_SCRIPT_LOGIC}return{shift,mlabel,fday,bounds,state,tip,pct,cells,mback,stamp}`,
+	`${PAGE_SCRIPT_LOGIC}return{shift,mlabel,fday,bounds,state,tip,pct,fcls,cells,mback,stamp}`,
 )()
+
+describe("the script's fill classes", () => {
+	it("name each strip height as the server's stylesheet does", () => {
+		for (const percent of [0, 0.7, 2.1, 5, 33.3, 99.9, 100]) {
+			expect(logic.fcls(percent)).toBe(fillClass(percent))
+		}
+	})
+})
 
 const DAYS = ["2026-10-28", "2026-03-01", "2024-02-29", "2026-01-01", "2025-12-31"]
 const counts = (bar: StatusPageDayBar): ReadonlyArray<number> | 0 =>
