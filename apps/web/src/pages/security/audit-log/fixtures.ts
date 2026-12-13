@@ -19,13 +19,7 @@ import type { SecurityAuditLogSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
 import { ListAuditSources, ListAuditTrail, ReadAuditTrailClock } from "../../../queries/security-audit-log"
-import {
-	type FixtureGrants,
-	grantsLayer,
-	SECURITY_NOW_MS,
-	securityFixtureEnvelope,
-	silentAppRequests,
-} from "../fixtures"
+import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS } from "../fixtures"
 import { seededAuditLogPage } from "./AuditLogPage"
 import { RetryAuditLog } from "./messages"
 
@@ -50,10 +44,6 @@ const fixtureData = (fixture: AuditLogFixture) =>
 		RetryAuditLog.toLayer(() => Effect.void),
 	)
 
-/** Every service the page needs, app requests dropped. */
-export const auditLogFixtureLayer = (fixture: AuditLogFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const auditLogFixturePage = (fixture: AuditLogFixture) =>
 	seededAuditLogPage({ expanded: fixture.expanded ?? [] })
 
@@ -70,16 +60,12 @@ export const auditLogFixtureProps = <E extends NativePageEnvelope>(
 	search: fixture.search,
 })
 
-export const auditLogFixtureEnvelope = (fixture: AuditLogFixture) =>
-	auditLogFixtureProps(securityFixtureEnvelope("org_lab"), fixture)
-
 const now = SECURITY_NOW_MS
 const firstOf = (page: AuditTrailListResponse) =>
 	Option.match(Arr.head(page.events), { onNone: () => [], onSome: (event) => [event.id] })
 
 const detailPage = auditEventsOf(now, false)
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const AUDIT_LOG_STATES: ReadonlyArray<readonly [string, AuditLogFixture]> = [
 	[
 		"audit-log",

@@ -1,4 +1,3 @@
-/** Google Cloud's card, dialog and wizard states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import type { V2GcpIntegration, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import type { GcpResourcesResponse } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -8,10 +7,7 @@ import type {
 	LogFilterDraft,
 	SetupMethod,
 } from "../../infra-integrations/model/gcp/integration/gcp-configure-schema"
-import type {
-	LogVolume,
-	RemovedConnector,
-} from "../../infra-integrations/model/gcp/integration/gcp-schema"
+import type { LogVolume, RemovedConnector } from "../../infra-integrations/model/gcp/integration/gcp-schema"
 import { FAILURE } from "../detail/piece-states"
 import {
 	GCP_CHANGES_PENDING,
@@ -187,13 +183,4 @@ export const GCP_STATES: ReadonlyArray<readonly [string, GcpCase]> = [
 	["configure-apply-alchemy-prompt", apply(fresh, { method: "alchemy", prompt: true })],
 	["configure-apply-prompt-failed", apply(fresh, { method: "terraform", prompt: false })],
 	["configure-several-folder", { status: ok(GCP_SEVERAL), configure: { stage: "choose", connector: 2 } }],
-]
-
-/** The header's status line per connection mix: one healthy, failing, waiting, nothing seen, three mixed. */
-export const GCP_HEADER_STATES: ReadonlyArray<readonly [string, V2GcpIntegration]> = [
-	["healthy", GCP_HEALTHY],
-	["failing", GCP_FAILING],
-	["waiting", GCP_WAITING],
-	["nothing-seen", GCP_NOTHING_SEEN],
-	["several", GCP_SEVERAL],
 ]

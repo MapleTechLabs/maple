@@ -27,9 +27,8 @@ import {
 	labTimeseries,
 	labTotals,
 } from "../../../lab/cost-fixture"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	GetCostBreakdown,
@@ -317,7 +316,7 @@ export const costFixtureData = (answers: CostAnswers) => {
 				? Effect.never
 				: Effect.succeed(grants === "none" ? [] : Policy.allPermissions),
 		),
-		// The chart host never loads in a fixture: the chart draws its loading state, as the baselines do.
+		// The chart host never loads in a fixture: the chart draws its loading state.
 		LoadChartRuntime.toLayer(() => Effect.never),
 		ReadThemeColors.toLayer(() => Stream.never),
 		ReadTopology.toLayer(() => Effect.succeed([fleetDeployment()])),
@@ -349,14 +348,6 @@ export const costFixtureData = (answers: CostAnswers) => {
 		RemoveCostServiceLink.toLayer(() => Effect.never),
 	)
 }
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const costFixtureLayer = (answers: CostAnswers) =>
-	Layer.mergeAll(
-		costFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
 
 /** Dialog edits keep the viewer's access from the state that opened the dialog. */
 export const costFixtureAccess = (answers: CostAnswers) => ({

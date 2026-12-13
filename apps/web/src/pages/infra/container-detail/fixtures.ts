@@ -12,7 +12,7 @@ import {
 	RetryContainerSummary,
 } from "../../../queries/infra"
 import { answerEffect } from "../containers-list/fixtures"
-import { fixtureInfraWindow, silentRequests } from "../hosts-list/fixtures"
+import { fixtureInfraWindow } from "../hosts-list/fixtures"
 import { CONTAINER_NAME, type ContainerDetailAnswers, type ContainerDetailSearch } from "./fixture-data"
 
 /** The chart library and theme answered at once. */
@@ -30,10 +30,6 @@ const detailData = (answers: ContainerDetailAnswers) =>
 		RefreshInfra.toLayer(() => Effect.void),
 		RetryContainerSummary.toLayer(() => Effect.void),
 	)
-
-/** Every service the container detail needs, app requests dropped. */
-export const containerDetailFixtureLayer = (answers: ContainerDetailAnswers) =>
-	Layer.mergeAll(detailData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const containerDetailIslandLayers = (answers: ContainerDetailAnswers) =>

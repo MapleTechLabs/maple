@@ -4,9 +4,8 @@
 import { ChartRuntimeLoadError } from "@maple/views/charts/chart-runtime"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Stream } from "effect"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import {
 	GetMcpOverview,
@@ -44,7 +43,7 @@ export type McpAnswers = Readonly<{
 
 const pending = () => Effect.never
 
-/** The chart chunk's failure, as the Foldkit hub got it. */
+/** The chart chunk's load failure. */
 export const CHARTS_FAILURE = toLoadFailure(
 	new ChartRuntimeLoadError({ message: "chunk 404", cause: "chunk 404" }),
 )
@@ -75,18 +74,6 @@ const hubData = (answers: McpAnswers) =>
 		ReadThemeColors.toLayer(() => Stream.make({})),
 		RefreshMcp.toLayer(() => Effect.void),
 	)
-
-/** Every app request dropped: no root to answer them. */
-const silentRequests = Layer.mergeAll(
-	ShowToast.toLayer(() => Effect.void),
-	Navigate.toLayer(() => Effect.void),
-	PinNamespace.toLayer(() => Effect.void),
-	OpenMcpConventions.toLayer(() => Effect.void),
-	Outbox.silent,
-)
-
-/** Every service an MCP page needs, app requests dropped. */
-export const mcpFixtureLayer = (answers: McpAnswers) => Layer.mergeAll(hubData(answers), silentRequests)
 
 /** The hub's reads with the real app requests, for the shell lab's island. */
 export const mcpIslandLayers = (answers: McpAnswers) =>

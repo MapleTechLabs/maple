@@ -6,9 +6,8 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Effect, Layer, Option } from "effect"
 import type { StatusPageSummary } from "../model/shared/derive"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListStatusPageSummaries } from "../../../queries/status-pages"
 import { type ListCase, LIST_NOW, LIST_ORG_KEY } from "../list-states"
@@ -25,16 +24,6 @@ const fixtureData = (pages: FixturePages, grants: ReadonlyArray<Policy.Permissio
 		RetryStatusPages.toLayer(() => Effect.void),
 		DeleteListedPage.toLayer(() => Effect.never),
 		OpenPageInNewTab.toLayer(() => Effect.void),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const listFixtureLayer = (pages: FixturePages, grants: ReadonlyArray<Policy.Permission>) =>
-	Layer.mergeAll(
-		fixtureData(pages, grants),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The list's props in `orgId` at UTC on a desktop viewport; its controls follow the grants query. */

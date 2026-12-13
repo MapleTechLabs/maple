@@ -34,13 +34,7 @@ import {
 	ScanRepository,
 	TriageDependencyFinding,
 } from "../../../queries/security-dependencies"
-import {
-	type FixtureGrants,
-	grantsLayer,
-	SECURITY_NOW_MS,
-	securityFixtureEnvelope,
-	silentAppRequests,
-} from "../fixtures"
+import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS } from "../fixtures"
 import { DependenciesDef, subscriptions, view } from "./DependenciesPage"
 import type { DependenciesModel } from "./model"
 import { initialModel } from "./state"
@@ -70,16 +64,6 @@ const fixtureData = (fixture: DependenciesFixture) =>
 		PollDependencyRepositories.toLayer(() => Effect.void),
 		RefreshDependencyFindings.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const dependenciesFixtureLayer = (fixture: DependenciesFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
-/** The page's props over the hosted product's envelope, at the fixture's URL. */
-export const dependenciesFixtureProps = (fixture: DependenciesFixture) => ({
-	...securityFixtureEnvelope("org_lab"),
-	search: fixture.search ?? {},
-})
 
 /** The page entered with `seed` over its entry Model. */
 export const seededDependenciesPage = (seed: Partial<DependenciesModel> = {}) =>
@@ -119,11 +103,9 @@ const large = (search: SecurityDependenciesSearch = {}): DependenciesFixture => 
 	return { repositories: ok(answers.repositories), findings: ok(answers.findings), search }
 }
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const DEPENDENCIES_STATES: ReadonlyArray<readonly [string, DependenciesFixture]> = [
 	["dependencies", populated()],
-	// The baseline dropped `data-starting-style`: the Foldkit page drew its sheet mid-entry, while a
-	// seeded Model mounts it open (no entry transition). Same open sheet.
+
 	["dependencies-finding", populated({ openFinding: FINDING_IDS.axios })],
 	["dependencies-repository", populated({ search: { repo: PAYMENTS_ID } })],
 	["dependencies-advisories", populated({ search: { view: "advisories" } })],

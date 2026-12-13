@@ -3,9 +3,8 @@
 /** The product analytics page on fixture data, for its tests and lab entry: no API, no writes. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import {
 	type AttributeKeysArgs,
 	type BreakdownsArgs,
@@ -66,19 +65,6 @@ const data = (answers: ProductAnalyticsAnswers) =>
 		RefreshProductAnalytics.toLayer(() => Effect.void),
 		RetryProductAnalytics.toLayer(() => Effect.void),
 	)
-
-/** Every app request dropped: no root to answer them. */
-const silent = Layer.mergeAll(
-	ShowToast.toLayer(() => Effect.void),
-	Navigate.toLayer(() => Effect.void),
-	CloseRailSheet.toLayer(() => Effect.void),
-	PinNamespace.toLayer(() => Effect.void),
-	Outbox.silent,
-)
-
-/** Every service the page needs, app requests dropped. */
-export const productAnalyticsFixtureLayer = (answers: ProductAnalyticsAnswers) =>
-	Layer.mergeAll(data(answers), silent)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const productAnalyticsIslandLayers = (answers: ProductAnalyticsAnswers) =>

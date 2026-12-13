@@ -1,17 +1,10 @@
-/** `/select-plan` parity states: each one as a Foldkit Model and the customer the root holds. */
 import {
-	BillingCustomer,
-	BillingTrialUse,
 	CatalogPlan,
 	CatalogPlanEligibility,
 	CatalogPlanItem,
 	CatalogPlanItemPrice,
 	CatalogPlanPrice,
-	CatalogPlansResponse,
 } from "@maple/domain/http"
-import { toLoadFailure } from "@maple/views/data/load-failure"
-import * as Foldkit from "../model/select-plan"
-import { init as initPricing, PlansData } from "../model/pricing-cards"
 
 const item = (featureId: string, included: number, amount: number, secondaryText: string) =>
 	new CatalogPlanItem({
@@ -54,45 +47,4 @@ export const MIXED = [
 	plan("scale", "Scale", 499, new CatalogPlanEligibility({ status: "scheduled" })),
 	// Add-ons are not offered here.
 	plan("addon", "Add-on", 10, undefined, true),
-]
-
-/** An org whose no-card trial ended: the reactivation framing and the Subscribe offer. */
-export const LAPSED = new BillingCustomer({
-	id: "cus_1",
-	subscriptions: [],
-	balances: {},
-	flags: {},
-	trialsUsed: [new BillingTrialUse({ planId: "trial" })],
-})
-
-const FAILURE = toLoadFailure(new Error("Billing is unreachable"))
-
-export interface State {
-	readonly name: string
-	readonly model: Foldkit.Model
-	readonly customer: BillingCustomer | undefined
-}
-
-const loaded = (plans: ReadonlyArray<CatalogPlan>) =>
-	PlansData.Success({ data: CatalogPlansResponse.make({ plans }) })
-
-const state = (
-	name: string,
-	pricing: Partial<Foldkit.Model["pricing"]>,
-	customer?: BillingCustomer,
-): State => {
-	const base: Foldkit.Model = { _tag: "SelectPlan", pricing: initPricing() }
-	return { name, model: { ...base, pricing: { ...base.pricing, ...pricing } }, customer }
-}
-
-export const STATES: ReadonlyArray<State> = [
-	state("loading", {}),
-	state("failed", { plans: PlansData.Failure({ error: FAILURE }) }),
-	state("trial", { plans: loaded([STARTUP]) }),
-	state("trial-starting", { plans: loaded([STARTUP]), loadingPlanId: "trial" }),
-	state("reactivating", { plans: loaded([STARTUP]) }, LAPSED),
-	state("reactivating-subscribing", { plans: loaded([STARTUP]), loadingPlanId: "startup" }, LAPSED),
-	state("mixed", { plans: loaded(MIXED) }, LAPSED),
-	state("confirming", { plans: loaded([STARTUP]), checkoutReturn: "Confirming" }),
-	state("timed-out", { plans: loaded([STARTUP]), checkoutReturn: "TimedOut" }, LAPSED),
 ]

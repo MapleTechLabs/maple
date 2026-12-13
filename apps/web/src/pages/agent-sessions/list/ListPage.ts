@@ -352,27 +352,6 @@ export const ListPageNoDeps = ListDef.make({
 	view: (h, model) => ListView(h, model, h.props, h.queries),
 })
 
-/** The page's view on a fixed Model, for the parity baselines; `queries` replaces reads a server render cannot reach. */
-export const listProbe = (model: ListModel, queries: Partial<ListReads> = {}) =>
-	ListDef.make({
-		init: () => model,
-		update: ($) => $.model,
-		view: (h, current) =>
-			ListView(h, current, h.props, {
-				window: h.queries.window,
-				list: queries.list ?? h.queries.list,
-				details: h.queries.details,
-				facets: h.queries.facets,
-				distributions: h.queries.distributions,
-				evaluators: h.queries.evaluators,
-				tabTotals: h.queries.tabTotals,
-				tabBreakdowns: h.queries.tabBreakdowns,
-				presence: h.queries.presence,
-				railModels: h.queries.railModels,
-				rowModels: h.queries.rowModels,
-			}),
-	})
-
 export const listDataLayers = [
 	ResolveAgentSessionsWindow.layer,
 	ListAiSessions.layer,

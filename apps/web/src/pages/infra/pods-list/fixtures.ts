@@ -17,7 +17,7 @@ import {
 } from "../../../queries/kubernetes"
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
-import { fixtureInfraWindow, fixtureIngestKey, silentRequests } from "../hosts-list/fixtures"
+import { fixtureInfraWindow, fixtureIngestKey } from "../hosts-list/fixtures"
 import type { PodsAnswers, PodsSearch } from "./fixture-data"
 
 /** The reads on `answers`. */
@@ -36,9 +36,6 @@ export const podsData = (answers: PodsAnswers) =>
 		RetryInfraPods.toLayer(() => Effect.void),
 		RetryPodSummary.toLayer(() => Effect.void),
 	)
-
-/** Every service the pods list needs, app requests dropped. */
-export const podsFixtureLayer = (answers: PodsAnswers) => Layer.mergeAll(podsData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const podsIslandLayers = (answers: PodsAnswers) => [podsData(answers), ...appRequestsLayer] as const
