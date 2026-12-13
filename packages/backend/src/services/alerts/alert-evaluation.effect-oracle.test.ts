@@ -89,7 +89,11 @@ const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.all({
 	minimumSamples: Gen.pick([0, 10]),
 	breachesToFire: Gen.int(1, 3),
 	resolveAfter: Gen.int(1, 3),
-	series: Gen.array(observation, { minLength: 1, maxLength: 12 }),
+	// Runs of one observation, so breach and healthy streaks (open, resolve, reopen) are common.
+	series: Arbitrary.map(
+		Gen.array(Arbitrary.all([observation, Gen.int(1, 4)]), { minLength: 1, maxLength: 12 }),
+		(runs) => Arr.take(Arr.flatMap(runs, ([o, n]) => Arr.replicate(o, n)), 12),
+	),
 })
 
 // ---- plan ----
@@ -396,9 +400,11 @@ Oracle.testLayer(
 		],
 		histories: {
 			arbitrary,
-			runs: 20,
+			runs: 50,
 			base,
 			states: ["opened", "resolved", "reopened silently", "skipped while open"],
+			// Open, resolve and reopen rarely fit one 12-minute series; its constructed edges reach it.
+			constructedOnly: ["reopened silently"],
 			constructed: [
 				{
 					name: "opens on the second breach and resolves on the second healthy check",

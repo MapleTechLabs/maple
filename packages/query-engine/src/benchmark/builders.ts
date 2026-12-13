@@ -1526,6 +1526,21 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	})),
 	{
+		// observability metricDistribution: the units of the datapoints a distribution read.
+		module: "metrics",
+		name: "histogramUnitsQuery",
+		label: "filtered",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.histogramUnitsQuery({
+					metricType: "histogram",
+					serviceName: "api",
+					environments: ["production"],
+				}),
+				{ ...window, metricName: "http.server.request.duration" },
+			),
+	},
+	{
 		// apps/api route `metricExemplars`: the traces behind the metric chart.
 		module: "metrics",
 		name: "metricExemplarsQuery",

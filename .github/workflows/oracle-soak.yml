@@ -1,0 +1,47 @@
+name: Oracle soak
+
+# Every oracle law at ten times its runs, on fresh random seeds. A failure prints its seed and a
+# replay token (see lib/oracle/README.md, "Reproducing a failure"); the output is kept as an artifact.
+# ClickHouse e2e laws are left out: they need the warehouse the CI e2e job starts.
+on:
+    schedule:
+        - cron: "47 3 * * *"
+    workflow_dispatch:
+        inputs:
+            runs:
+                description: "ORACLE_RUNS for every law: N, or Nx times its own runs"
+                required: false
+                default: "10x"
+
+permissions:
+    contents: read
+
+jobs:
+    soak:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - uses: ./.github/actions/setup
+              with:
+                  turbo-cache: "false"
+            - name: Run the oracle laws on fresh seeds
+              env:
+                  ORACLE_RUNS: ${{ inputs.runs || '10x' }}
+                  # Same zone as the CI test lanes, so zone-less timestamps fail here too.
+                  TZ: Asia/Kathmandu
+              # GitHub's bash runs with pipefail, so a failing vitest is not masked by tee.
+              shell: bash
+              run: |
+                  out="$RUNNER_TEMP/oracle-soak"
+                  mkdir -p "$out"
+                  mapfile -t laws < <(git ls-files '*.oracle.test.ts' '*.effect-oracle.test.ts' '*.effect-oracle.*.test.ts' | grep -v '\.e2e\.test\.ts$')
+                  printf '%s\n' "${laws[@]}"
+                  bunx vitest run "${laws[@]}" --reporter=default --reporter=json --outputFile.json="$out/results.json" 2>&1 | tee "$out/output.log"
+            - name: Keep the failure output
+              if: failure()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: oracle-soak-${{ github.run_id }}
+                  path: ${{ runner.temp }}/oracle-soak
+                  retention-days: 30
