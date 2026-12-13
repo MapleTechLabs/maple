@@ -718,7 +718,7 @@ jobs:
                     person-properties users-identity user-analytics histogram-metrics
                     exponential-histogram-metrics metric-distribution-exemplars
                     release-verification profile-sample-types audit-trail-action-family
-                    profile-hotspots service-usage-profiles search-traces-filters trace-filters
+                    profile-hotspots service-usage-profiles search-traces-filters trace-filters search-traces-any-span
                     cloud-resources traces-numeric-aggregation search-console-reads
                     ingest-rule-preview service-identity cost-service-links alert-preset-population
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
