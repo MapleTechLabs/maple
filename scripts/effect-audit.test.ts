@@ -1,10 +1,18 @@
 import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join, posix, resolve, win32 } from "node:path"
 import { Effect, Graph } from "effect"
 import { type jsonReport, review, tree } from "./effect-audit"
-import type { Access, Service } from "./lib/effect-audit-scan"
+import { type Access, auditPath, type Service } from "./lib/effect-audit-scan"
+
+test("Windows source paths match Git without changing literal POSIX backslashes", () => {
+	const git = "apps/api/src/routes/orders.ts"
+	const native = win32.relative("D:/maple", "D:/maple/" + git)
+	expect(auditPath(native, win32.sep)).toBe(git)
+	expect(auditPath(git, win32.sep)).toBe(git)
+	expect(auditPath("src/a\\b.ts", posix.sep)).toBe("src/a\\b.ts")
+})
 
 test("audit the implementation graph, with separate identities for aliases and same-named services", () => {
 	const root = resolve(import.meta.dir, "..")
