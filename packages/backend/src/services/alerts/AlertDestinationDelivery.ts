@@ -159,19 +159,23 @@ export const makeAlertDestinationDelivery = (options: {
 
 	/**
 	 * One digest email for a burst of `ruleId`'s alerts to an email destination, sent to each of
-	 * its members like a single alert, each send bounded by `withinLease`.
+	 * its members like a single alert, each send bounded by `withinLease`. A deleted rule's digest
+	 * links to the alerts list, as its single all-clears do.
 	 */
 	const dispatchEmailDigest = (
 		destination: { readonly orgId: OrgId },
 		members: ReadonlyArray<{ readonly email: string }>,
 		ruleId: AlertRuleId,
 		ruleName: string,
+		isRuleDeleted: boolean,
 		items: Arr.NonEmptyReadonlyArray<ChatDigestItem>,
 		withinLease: WithinLease = (effect) => effect,
 	): Effect.Effect<DispatchResult, AlertDeliveryFailure> =>
 		Effect.gen(function* () {
 			const links = yield* orgLinks(destination.orgId)
-			const ruleUrl = composeRuleUrl({ ruleId, eventType: "trigger" }, links.baseUrl)
+			const ruleUrl = isRuleDeleted
+				? links.rebase(composeLinkUrl(null))
+				: composeRuleUrl({ ruleId, eventType: "trigger" }, links.baseUrl)
 			const { subject, html } = yield* buildAlertDigestEmailContent(
 				ruleName,
 				items,

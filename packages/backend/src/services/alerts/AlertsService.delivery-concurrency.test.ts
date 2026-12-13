@@ -375,6 +375,35 @@ describe("AlertsService email digests", () => {
 		},
 	)
 
+	it.effect("links a deleted rule's digest to the alerts list, as its single all-clears do", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const sends = yield* Ref.make<ReadonlyArray<Send>>([])
+			yield* TestClock.setTime(fixedTime)
+			yield* Effect.gen(function* () {
+				const alerts = yield* seed(testDb, 6, resolves(1, 6))
+				// Rule deletion drops the rule and its incidents but leaves the queued all-clears.
+				yield* Effect.promise(() => executeSql(testDb, "delete from alert_incidents"))
+				yield* Effect.promise(() => executeSql(testDb, "delete from alert_rules"))
+				yield* runTick(alerts)
+			}).pipe(
+				Effect.provide(
+					makeLayer(
+						testDb,
+						makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }),
+						{},
+						timedEmail(sends),
+					),
+				),
+			)
+			const all = yield* Ref.get(sends)
+			assert.lengthOf(all, 1)
+			const html = all[0]?.html ?? ""
+			assert.include(html, 'href="http://127.0.0.1:3471/alerts"')
+			assert.notInclude(html, "http://127.0.0.1:3471/alerts/")
+		})
+	})
+
 	it.effect("sends each row on its own at the threshold and below", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {

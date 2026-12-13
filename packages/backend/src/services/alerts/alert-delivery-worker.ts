@@ -1343,6 +1343,7 @@ export const makeAlertDeliveryWorker = (options: {
 					config.members,
 					decodeAlertRuleIdSync(first.ruleId),
 					ruleFor(first)?.name ?? items[0].ruleName,
+					ruleFor(first) === undefined,
 					items,
 					withinDeliveryLease(leaseUntil),
 				)
