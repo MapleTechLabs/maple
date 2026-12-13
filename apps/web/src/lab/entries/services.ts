@@ -254,7 +254,11 @@ export const lab = nativeShellLab("Services", {
 				props: (_route, envelope) => ({
 					search: SEARCH[item],
 					...envelope,
-					context: { ...envelope.context, pinnedNamespace: item === "pinned" ? "shop" : null },
+					context: {
+						...envelope.context,
+						canReadDeployments: item === "list" || item === "by-environment",
+						pinnedNamespace: item === "pinned" ? "shop" : null,
+					},
 				}),
 			},
 		),

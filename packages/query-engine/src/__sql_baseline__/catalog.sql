@@ -1857,6 +1857,26 @@ SELECT
         GROUP BY date, sourceId, provider, account, cloudService, serviceCategory, usageType, region, resource, service, chargeCategory, currency) AS latest
         FORMAT JSON
 
+-- builder:deployment-traffic:deploymentTrafficQuery:regionalRollout  [342e8358]
+SELECT
+          traces.ServiceName AS service,
+          count() AS spans,
+          countIf(traces.StatusCode = 'Error') AS errors,
+          groupUniqArrayIf(21)(SpanAttributes['error.type'], StatusCode = 'Error' AND SpanAttributes['error.type'] != '') AS errorTypes,
+          quantile(0.95)(traces.Duration) / 1000000 AS p95Ms,
+          countIf(traces.ResourceAttributes['vcs.ref.head.revision'] NOT IN ('', 'unknown', 'N/A')) AS versioned,
+          countIf((traces.ResourceAttributes['vcs.ref.head.revision'] NOT IN ('', 'unknown', 'N/A') AND ((traces.ServiceName = 'api' AND traces.ResourceAttributes['vcs.ref.head.revision'] = 'a123456') OR (traces.ServiceName = 'web' AND traces.ResourceAttributes['vcs.ref.head.revision'] = 'b123456')))) AS matched,
+          argMax(traces.ResourceAttributes['vcs.ref.head.revision'], if(traces.ResourceAttributes['vcs.ref.head.revision'] NOT IN ('', 'unknown', 'N/A'), toUnixTimestamp64Nano(traces.Timestamp), 0)) AS lastRevision
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp < '2026-01-03 14:15:00'
+          AND traces.ServiceName IN ('api', 'web')
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
+          AND traces.ResourceAttributes['maple.region'] = 'eu'
+        GROUP BY service
+        FORMAT JSON
+
 -- builder:errors:errorCooccurringFingerprintsQuery:default  [e257ab78]
 SELECT
           toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
