@@ -5,7 +5,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
-import { Icon } from "@maple/views/kit/Icon"
+import { Icon, RowIcon } from "@maple/views/kit/Icon"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { CardButton } from "@maple/views/kit/CardButton"
 import { Dialog } from "@maple/views/kit/Dialog"
@@ -86,18 +86,12 @@ const WidgetPicker = (h: H, open: boolean, home: Home) =>
 								.key(id)
 								.on("click", Msg.EditedSection({ id, action: "add" }))
 								.children(
-									Icon(h, icon, {
-										size: 18,
-										className: "mt-0.5 shrink-0 text-muted-foreground",
-									}),
+									RowIcon(h, icon),
 									VStack(h, { gap: "1", grow: true }).children(
 										Typography(h, { size: "ui", weight: "medium" }).children(title),
 										Typography(h, { size: "xs", tone: "muted" }).children(description),
 									),
-									Icon(h, "PlusIcon", {
-										size: 14,
-										className: "mt-0.5 shrink-0 text-muted-foreground",
-									}),
+									RowIcon(h, "PlusIcon"),
 								)
 						}),
 					),

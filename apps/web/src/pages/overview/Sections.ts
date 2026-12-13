@@ -99,9 +99,13 @@ const row = (
 				.attr("title", detail)
 				.children(detail),
 		),
-		h.div
-			.class("shrink-0 text-right text-xs tabular-nums")
-			.children(h.div.class(cn("font-medium", tone)).children(value), sub),
+		Typography(h, {
+			as: "div",
+			size: "xs",
+			numeric: true,
+			align: "right",
+			className: "shrink-0",
+		}).children(h.div.class(cn("font-medium", tone)).children(value), sub),
 		Icon(h, "ArrowRightIcon", { size: 12, className: "shrink-0 text-muted-foreground" }),
 	)
 const list = (h: H, rows: readonly Content[], empty: string) =>

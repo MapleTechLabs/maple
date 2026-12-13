@@ -245,14 +245,18 @@ const ServiceRow = <M>(
 					formatLatency(service.p95LatencyMs),
 				),
 			),
-			h.div
-				.class("shrink-0 text-right text-xs tabular-nums")
-				.children(
-					h.div
-						.class(health === "unhealthy" ? TONE_TEXT.crit : "")
-						.children(formatErrorRate(service.errorRate), " errors"),
-					primary === undefined ? null : CauseBadge(h, primary),
-				),
+			Typography(h, {
+				as: "div",
+				size: "xs",
+				numeric: true,
+				align: "right",
+				className: "shrink-0",
+			}).children(
+				h.div
+					.class(health === "unhealthy" ? TONE_TEXT.crit : "")
+					.children(formatErrorRate(service.errorRate), " errors"),
+				primary === undefined ? null : CauseBadge(h, primary),
+			),
 		),
 	)
 }
