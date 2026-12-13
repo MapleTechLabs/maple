@@ -21,6 +21,10 @@ const driver = (
 
 const abstraction = (held: number) => ({ held })
 
+interface Cyclic {
+	self?: unknown
+}
+
 const actionsOf = (selected: ReadonlyArray<ReadonlyArray<Conform.Step<number>>>) =>
 	Arr.map(selected, (path) =>
 		Arr.join(
@@ -57,6 +61,72 @@ describe("Conform.paths", () => {
 		Effect.gen(function* () {
 			const failure = yield* Effect.flip(Conform.paths(counter, { abstraction, paths: [["release"]] }))
 			expect(failure.message).toBe("release is not a successor after []")
+		}),
+	)
+
+	it.effect("stops pulling successors once a level exceeds maxPaths", () =>
+		Effect.gen(function* () {
+			let pulled = 0
+			const wide: Oracle.Model<number> = {
+				initial: 0,
+				*next(n) {
+					if (n > 0) return
+					for (let i = 1; i <= 100_000; i++) {
+						pulled++
+						yield [`a${i}`, i]
+					}
+				},
+			}
+			const failure = yield* Effect.flip(Conform.paths(wide, { abstraction, depth: 1, maxPaths: 1 }))
+			expect(failure.message).toBe("Exceeded 1 paths")
+			expect(pulled).toBe(2)
+			const none = yield* Effect.flip(Conform.paths(counter, { abstraction, depth: 0, maxPaths: 0 }))
+			expect(none.message).toBe("Exceeded 0 paths")
+		}),
+	)
+
+	it.effect("expands a deep path without growing the stack", () =>
+		Effect.gen(function* () {
+			const chain: Oracle.Model<number> = { initial: 0, next: (n) => [["step", n + 1]] }
+			const selected = yield* Conform.paths(chain, { abstraction, depth: 50_000, maxPaths: 1 })
+			expect(selected[0]?.length).toBe(50_000)
+		}),
+	)
+
+	it.effect("rejects one action name leading to two different states", () =>
+		Effect.gen(function* () {
+			const ambiguous: Oracle.Model<string> = {
+				initial: "start",
+				next: (s) =>
+					s === "start"
+						? [
+								["choose", "left"],
+								["choose", "right"],
+							]
+						: s === "right"
+							? [["finish", "end"]]
+							: [],
+			}
+			const options = { abstraction: (s: string) => s }
+			const bfs = yield* Effect.flip(Conform.paths(ambiguous, { ...options, depth: 1 }))
+			expect(bfs.message).toContain("choose leads to two different states after []")
+			expect(bfs.path).toEqual(["choose"])
+			const explicit = yield* Effect.flip(
+				Conform.paths(ambiguous, { ...options, paths: [["choose", "finish"]] }),
+			)
+			expect(explicit.message).toContain("choose leads to two different states")
+			// The same action to an equal state is one transition, not an ambiguity.
+			const twice: Oracle.Model<number> = {
+				initial: 0,
+				next: (n) =>
+					n === 0
+						? [
+								["go", 1],
+								["go", 1],
+							]
+						: [],
+			}
+			expect(actionsOf(yield* Conform.paths(twice, { abstraction, depth: 2 }))).toEqual(["go"])
 		}),
 	)
 })
@@ -99,6 +169,43 @@ describe("Conform.check", () => {
 			)
 			expect(error.actions).toEqual(["take", "release"])
 			expect(error.message).toContain("The driver failed")
+		}),
+	)
+
+	it.effect("keeps the trace when the driver's error cannot be formatted", () =>
+		Effect.gen(function* () {
+			const cyclic: Cyclic = {}
+			cyclic.self = cyclic
+			const error = yield* Effect.flip(
+				Conform.check(
+					counter,
+					{
+						setup: Effect.void,
+						apply: () => Effect.fail(cyclic),
+						abstract: () => Effect.succeed({ held: 0 }),
+					},
+					{ abstraction: () => ({ held: 0 }), paths: [["take"]] },
+				),
+			)
+			expect(error.actions).toEqual(["take"])
+			expect(error.path).toEqual(["take"])
+			expect(error.message).toContain("The driver failed after [take] of [take]")
+		}),
+	)
+
+	it.effect("observes the system after apply has run", () =>
+		Effect.gen(function* () {
+			// `abstract` reads the context when called, so an eager call would see the old count.
+			const eager = {
+				setup: Effect.sync(() => ({ held: 0 })),
+				apply: (ctx: { held: number }, action: string) =>
+					Effect.sync(() => {
+						ctx.held += action === "take" ? 1 : -1
+					}),
+				abstract: (ctx: { held: number }) => Effect.succeed({ held: ctx.held }),
+			}
+			const report = yield* Conform.check(counter, eager, { abstraction, depth: 3 })
+			expect(report.steps).toBe(6)
 		}),
 	)
 })
