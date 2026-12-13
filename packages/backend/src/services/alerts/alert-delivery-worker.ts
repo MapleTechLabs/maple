@@ -536,16 +536,19 @@ export const makeAlertDeliveryWorker = (options: {
 							$.scheduledAt.gte(windowStart),
 							$.updatedAt.gte(windowStart),
 							$.updatedAt.lte(settledBefore),
-							// No upper bound on the resolve or ack time: one after the landing queues its own
-							// answer, which counts above. `resolvedAt` is the evaluation's start, so it can
-							// precede a claim that saw the incident open; only a page sent resolved is skipped.
 							PG.or(
+								// `resolvedAt` is the evaluation's start, so it can precede a claim that saw the
+								// incident open. A page landed before it is the resolve's own to answer, which
+								// queues its all-clear only after committing the incident.
 								PG.and(
 									$.i.status.neq("open"),
+									$.i.resolvedAt.lte($.updatedAt),
 									// A ticket filed after the resolve was filed resolved and needs no all-clear.
 									PG.or($.d.type.neq("linear"), $.i.resolvedAt.gte($.attemptedAt)),
 									PG.not(answered("resolve")),
 								),
+								// An ack commits with its own pager acks, so any time works: one after the
+								// landing that saw the page sent answered it above.
 								PG.and(
 									$.d.type.eq("pagerduty"),
 									$.i.status.eq("open"),
