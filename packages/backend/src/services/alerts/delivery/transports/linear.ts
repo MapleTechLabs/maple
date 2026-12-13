@@ -8,7 +8,7 @@ import {
 	AlertDeliveryTargetMissingError,
 	type LinearFeatureSwitches,
 } from "@maple/domain/http"
-import { Clock, Effect, Order, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Order, Schema, Array as Arr, String as Str } from "effect"
 import { buildSummaryLine } from "../../AlertDeliveryDispatch"
 import { displayGroup, formatAlertHeadline, formatSeverityLabel, truncate } from "../../alert-formatting"
 import { timestampMs } from "@maple/backend/platform/time"
@@ -26,7 +26,7 @@ type Config = SecretConfigOf<"linear">
 type Input = RenderInput<Config>
 
 /** A trigger within this long of the issue closing reopens it instead of opening another. */
-export const LINEAR_REOPEN_WINDOW_MS = 24 * 60 * 60 * 1000
+export const LINEAR_REOPEN_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 const MAPLE_ICON_URL = "https://maple.dev/logo512.png"
 const MAX_TITLE_CHARS = 250
@@ -365,7 +365,7 @@ const trigger = Effect.fn("LinearTransport.trigger")(function* (
 		Boolean(issue.archivedAt) ||
 		(issue !== null &&
 			isClosed(issue) &&
-			(closedAt === null || nowMs - closedAt > LINEAR_REOPEN_WINDOW_MS))
+			(closedAt === null || Num.subtract(nowMs, closedAt) > LINEAR_REOPEN_WINDOW_MS))
 	if (replace) {
 		if (!features.openIssuesEnabled) return switchedOff("Opening issues")
 		const opened = yield* createIssue(port, input, threadKey, thread?.linearIssueId ?? null)

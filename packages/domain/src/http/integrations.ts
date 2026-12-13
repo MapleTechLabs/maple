@@ -889,6 +889,8 @@ export class GithubRepoSummary extends Schema.Class<GithubRepoSummary>("GithubRe
 	branches: Schema.Array(GithubBranchSummary),
 	/** Maple reviews this repository's pull requests for observability gaps. Off by default. */
 	prReviewEnabled: Schema.Boolean,
+	/** Pull requests opened on the repository in the last 7 days, review on or off. */
+	pullRequestsOpened7d: Schema.Number,
 }) {}
 
 /**
@@ -1034,6 +1036,21 @@ export class GithubSetPrReviewRequest extends Schema.Class<GithubSetPrReviewRequ
 export class GithubSetPrReviewResponse extends Schema.Class<GithubSetPrReviewResponse>(
 	"GithubSetPrReviewResponse",
 )({
+	enabled: Schema.Boolean,
+}) {}
+
+export class GithubSetPrReviewManyRequest extends Schema.Class<GithubSetPrReviewManyRequest>(
+	"GithubSetPrReviewManyRequest",
+)({
+	repositoryIds: Schema.NonEmptyArray(VcsRepositoryId).check(Schema.isMaxLength(500)),
+	enabled: Schema.Boolean,
+}) {}
+
+export class GithubSetPrReviewManyResponse extends Schema.Class<GithubSetPrReviewManyResponse>(
+	"GithubSetPrReviewManyResponse",
+)({
+	/** The repositories that changed; already-set, removed and unknown ones are left out. */
+	repositoryIds: Schema.Array(VcsRepositoryId),
 	enabled: Schema.Boolean,
 }) {}
 
@@ -2250,6 +2267,14 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 			},
 			payload: GithubSetPrReviewRequest,
 			success: GithubSetPrReviewResponse,
+			error: [IntegrationsForbiddenError, IntegrationsValidationError, IntegrationsPersistenceError],
+		}).annotate(EndpointAccess, handlerChecks("code_review:configure", "code_review:auto_approve")),
+	)
+	.add(
+		// The opt-in for several repositories at once, one audit entry per repository changed.
+		HttpApiEndpoint.put("githubSetPrReviewMany", "/github/repositories/pr-review", {
+			payload: GithubSetPrReviewManyRequest,
+			success: GithubSetPrReviewManyResponse,
 			error: [IntegrationsForbiddenError, IntegrationsValidationError, IntegrationsPersistenceError],
 		}).annotate(EndpointAccess, handlerChecks("code_review:configure", "code_review:auto_approve")),
 	)

@@ -1,6 +1,6 @@
 // Shared by the Search Console tools: which property to read, whether its import has data yet,
 // the window (ending on the last complete day by default), and how read failures reach the model.
-import { Clock, DateTime, Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Option, Array as Arr, String as Str } from "effect"
 import { completeThrough, pacificToday, searchConsoleCoverage } from "@maple/domain/search-console"
 import { SearchConsoleService } from "@maple/backend/services/integrations/SearchConsoleService"
 import { makeSearchConsoleReads } from "@maple/backend/queries/search-console-reads"
@@ -179,7 +179,9 @@ export const windowEndingAtDataThrough = <
 	if (dataThrough === null || params.start_time !== undefined || params.end_time !== undefined)
 		return params
 	const day = dayStartMs(dataThrough)
-	return Number.isNaN(day) ? params : { ...params, end_time: warehouseDateTime(day + DAY_MS - 1000) }
+	return Number.isNaN(day)
+		? params
+		: { ...params, end_time: warehouseDateTime(Num.subtract(Num.sum(day, DAY_MS), 1000)) }
 }
 
 /**
@@ -194,8 +196,17 @@ export const daysPastDataThrough = (
 	const end = dayStartMs(Str.slice(0, 10)(window.endTime))
 	const through = dataThrough === null ? Number.NaN : dayStartMs(dataThrough)
 	if (Number.isNaN(start) || Number.isNaN(end) || Number.isNaN(through)) return { past: 0, total: 0 }
-	const total = Math.max(1, Math.round((end - start) / DAY_MS) + 1)
-	return { past: Math.min(total, Math.max(0, Math.round((end - through) / DAY_MS))), total }
+	const total = Num.ReducerMax.combine(
+		1,
+		Num.increment(Num.round(Num.divideUnsafe(Num.subtract(end, start), DAY_MS), 0)),
+	)
+	return {
+		past: Num.ReducerMin.combine(
+			total,
+			Num.ReducerMax.combine(0, Num.round(Num.divideUnsafe(Num.subtract(end, through), DAY_MS), 0)),
+		),
+		total,
+	}
 }
 
 export const searchConsoleReads = Effect.gen(function* () {

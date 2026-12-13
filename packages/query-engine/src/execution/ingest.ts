@@ -1,5 +1,5 @@
 import { WarehouseScopeError } from "@maple/domain/http/warehouse-errors"
-import { Clock, Effect, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, Array as Arr } from "effect"
 import type { GetClient } from "./client-cache"
 import { mapWarehouseError, warehouseFailureAttributes } from "./errors"
 import type { ExecutionTenant, IngestOptions, WarehouseRouteResolver } from "./ports"
@@ -81,7 +81,7 @@ export const makeIngest = (resolveRoute: WarehouseRouteResolver, getClient: GetC
 				Effect.gen(function* () {
 					const completedAtMs = yield* Clock.currentTimeMillis
 					yield* Effect.annotateCurrentSpan({
-						"db.duration_ms": completedAtMs - insertStartedAtMs,
+						"db.duration_ms": Num.subtract(completedAtMs, insertStartedAtMs),
 						"result.rowCount": rows.length,
 					})
 				}),
@@ -90,7 +90,7 @@ export const makeIngest = (resolveRoute: WarehouseRouteResolver, getClient: GetC
 				Effect.gen(function* () {
 					const completedAtMs = yield* Clock.currentTimeMillis
 					yield* Effect.annotateCurrentSpan({
-						"db.duration_ms": completedAtMs - insertStartedAtMs,
+						"db.duration_ms": Num.subtract(completedAtMs, insertStartedAtMs),
 						...warehouseFailureAttributes(error),
 					})
 					const log = bestEffort ? Effect.logWarning : Effect.logError

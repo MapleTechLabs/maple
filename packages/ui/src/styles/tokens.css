@@ -80,10 +80,6 @@
 	--sidebar-accent-foreground: var(--foreground);
 	--sidebar-border: var(--border);
 	--sidebar-ring: var(--ring);
-	/* Service-map edge "tube" hollow-interior core. Matches the canvas
-	   background so tubes read as hollow pipes in either theme (light here,
-	   the dark-canvas value lives in .dark). */
-	--service-map-edge-core: oklch(1 0 0);
 	/* Maple Air's printed mail and instrument panel keep the same palette in both themes. */
 	--maple-air-ink: #23253e;
 	--maple-air-paper: #fff3d4;
@@ -340,9 +336,6 @@
 	--sidebar-accent-foreground: var(--foreground);
 	--sidebar-border: var(--border);
 	--sidebar-ring: var(--ring);
-	/* Preserves the original dark-canvas core (slightly darker than --background
-	   for a recessed "depth" groove). */
-	--service-map-edge-core: oklch(0.15 0.005 70);
 	--bubble-tinted: oklch(from var(--primary) 0.3 calc(c * 0.4) h);
 	--bubble-tinted-hover: oklch(from var(--primary) 0.35 calc(c * 0.5) h);
 	--severity-trace: oklch(0.603 0.023 72); /* warm gray #8A7F72 */

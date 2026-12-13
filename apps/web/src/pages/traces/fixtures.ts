@@ -14,7 +14,16 @@ import {
 	type SpanProfileRequest,
 	TraceSource,
 } from "@maple/views/traces/trace-source"
-import { Array as Arr, Effect, Layer, type Option, Result, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Effect,
+	Layer,
+	type Option,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import type { SavedView } from "../../kit/saved-views/model"
 import type { TraceSearch, TracesSearch } from "../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
@@ -203,14 +212,14 @@ export const fixtureRow = (index: number, overrides: Partial<TraceRow> = {}): Tr
 	traceId: Str.padStart(32, "0")(index.toString(16)),
 	spanId: `span-${index}`,
 	isRootSpan: true,
-	startTime: `2026-10-01 11:5${index % 10}:00`,
-	durationMs: 40 + index * 37,
-	spanCount: 3 + index,
-	services: index % 2 === 0 ? ["storefront"] : ["storefront", "checkout"],
-	rootSpanName: index % 3 === 0 ? "POST /api/checkout" : "GET /cart",
-	rootName: index % 3 === 0 ? "POST /api/checkout" : "GET /cart",
+	startTime: `2026-10-01 11:5${Num.remainder(index, 10)}:00`,
+	durationMs: Num.sum(40, Num.multiply(index, 37)),
+	spanCount: Num.sum(3, index),
+	services: Num.remainder(index, 2) === 0 ? ["storefront"] : ["storefront", "checkout"],
+	rootSpanName: Num.remainder(index, 3) === 0 ? "POST /api/checkout" : "GET /cart",
+	rootName: Num.remainder(index, 3) === 0 ? "POST /api/checkout" : "GET /cart",
 	rootKind: "Server",
-	rootAttributes: { "http.method": index % 3 === 0 ? "POST" : "GET" },
+	rootAttributes: { "http.method": Num.remainder(index, 3) === 0 ? "POST" : "GET" },
 	httpStatusCode: index === 2 ? 500 : 200,
 	hasError: index === 2,
 	...overrides,
@@ -264,7 +273,7 @@ const presenceOf = (presence: TracesListFixture["presence"]) =>
 				traces:
 					presence === "absent"
 						? { status: "absent" as const, lastSeenMs: null }
-						: { status: "present" as const, lastSeenMs: FIXTURE_NOW - 3_600_000 },
+						: { status: "present" as const, lastSeenMs: Num.subtract(FIXTURE_NOW, 3_600_000) },
 			})
 
 const SAVED_VIEW_WRITES = [

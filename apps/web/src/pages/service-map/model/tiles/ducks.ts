@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import * as THREE from "three"
 import { DUCK_LOOP } from "./lake"
 import type { TilePalette } from "./palette"
@@ -47,10 +47,10 @@ export const pokeDuck = (
 	now: number,
 ): { readonly duck: DuckMood; readonly poke: Option.Option<Poke> } => {
 	if (duck.tookOffAt !== null) return { duck, poke: Option.none() }
-	const strikes = now - duck.struckAt < PATIENCE ? duck.strikes + 1 : 1
+	const strikes = Num.subtract(now, duck.struckAt) < PATIENCE ? Num.increment(duck.strikes) : 1
 	if (strikes < STARTLE)
 		return {
-			duck: { ...duck, strikes, struckAt: now, landsAt: now + HOP },
+			duck: { ...duck, strikes, struckAt: now, landsAt: Num.sum(now, HOP) },
 			poke: Option.some({ seconds: HOP, alarm: false }),
 		}
 	return {
@@ -61,7 +61,7 @@ export const pokeDuck = (
 
 /** A startled duck is back on the water once it has flown out, stayed away and glided in. */
 export const isBack = (duck: DuckMood, now: number): boolean =>
-	duck.tookOffAt !== null && now - duck.tookOffAt >= FLIGHT * 2 + AWAY
+	duck.tookOffAt !== null && Num.subtract(now, duck.tookOffAt) >= Num.sum(Num.multiply(FLIGHT, 2), AWAY)
 
 /** A mallard pointing along +x, sitting on y = 0. */
 const duckGeometry = (palette: TilePalette): THREE.BufferGeometry =>
@@ -70,11 +70,15 @@ const duckGeometry = (palette: TilePalette): THREE.BufferGeometry =>
 			position: [0, 0.055, 0],
 			scale: [1.5, 0.75, 1],
 		}),
-		part(new THREE.ConeGeometry(0.05, 0.12, 5).rotateZ(Math.PI / 2 + 0.5), palette.duck, {
-			position: [-0.16, 0.1, 0],
-		}),
+		part(
+			new THREE.ConeGeometry(0.05, 0.12, 5).rotateZ(Num.sum(Num.divideUnsafe(Math.PI, 2), 0.5)),
+			palette.duck,
+			{
+				position: [-0.16, 0.1, 0],
+			},
+		),
 		part(new THREE.IcosahedronGeometry(0.055, 1), palette.duckHead, { position: [0.13, 0.15, 0] }),
-		part(new THREE.ConeGeometry(0.024, 0.08, 4).rotateZ(-Math.PI / 2), palette.bill, {
+		part(new THREE.ConeGeometry(0.024, 0.08, 4).rotateZ(Num.divideUnsafe(-Math.PI, 2)), palette.bill, {
 			position: [0.2, 0.14, 0],
 		}),
 	])
@@ -115,7 +119,7 @@ export const makeFlock = (palette: TilePalette, material: THREE.Material): Flock
 		mesh.castShadow = true
 		const side = (sign: number) => {
 			const blade = new THREE.Mesh(wing, wingMaterial)
-			blade.position.set(-0.01, 0.1, sign * 0.14)
+			blade.position.set(-0.01, 0.1, Num.multiply(sign, 0.14))
 			blade.visible = false
 			return blade
 		}
@@ -127,17 +131,38 @@ export const makeFlock = (palette: TilePalette, material: THREE.Material): Flock
 		const node = new THREE.Group()
 		node.add(body, target)
 		root.add(node)
-		return { phase, lane: 1 + (index - 1) * 0.22, node, body, wings, target, mood: calmDuck }
+		return {
+			phase,
+			lane: Num.sum(1, Num.multiply(Num.decrement(index), 0.22)),
+			node,
+			body,
+			wings,
+			target,
+			mood: calmDuck,
+		}
 	})
 	const clock = { paddled: 0 }
-	const now = () => performance.now() / 1000
+	const now = () => Num.divideUnsafe(performance.now(), 1000)
 	/** Poses the body for a flight `u` of the way out (0 on the water, 1 gone), forward along +x. */
 	const fly = (duck: Duck, u: number, sign: number, t: number) => {
-		const beat = Math.sin(t * Math.PI * 2 * 5)
-		duck.body.position.set(sign * u * u * 9, Math.pow(u, 1.4) * 5.5 + beat * 0.015, 0)
-		duck.body.rotation.set(0, 0, sign * Math.min(1, u * 5) * 0.35)
-		duck.body.scale.setScalar(Math.max(0.001, 1 - Math.max(0, (u - 0.7) / 0.3)))
-		const stroke = 0.15 + beat * 0.85
+		const beat = Math.sin(Num.multiply(Num.multiply(Num.multiply(t, Math.PI), 2), 5))
+		duck.body.position.set(
+			Num.multiply(Num.multiply(Num.multiply(sign, u), u), 9),
+			Num.sum(Num.multiply(Math.pow(u, 1.4), 5.5), Num.multiply(beat, 0.015)),
+			0,
+		)
+		duck.body.rotation.set(
+			0,
+			0,
+			Num.multiply(Num.multiply(sign, Num.ReducerMin.combine(1, Num.multiply(u, 5))), 0.35),
+		)
+		duck.body.scale.setScalar(
+			Num.ReducerMax.combine(
+				0.001,
+				Num.subtract(1, Num.ReducerMax.combine(0, Num.divideUnsafe(Num.subtract(u, 0.7), 0.3))),
+			),
+		)
+		const stroke = Num.sum(0.15, Num.multiply(beat, 0.85))
 		const [left, right] = duck.wings
 		left.visible = true
 		right.visible = true
@@ -173,14 +198,17 @@ export const makeFlock = (palette: TilePalette, material: THREE.Material): Flock
 			return result.poke
 		},
 		frame: (delta, paddling) => {
-			if (paddling) clock.paddled += Math.min(delta, 0.05)
+			if (paddling) clock.paddled = Num.sum(clock.paddled, Num.ReducerMin.combine(delta, 0.05))
 			const t = now()
 			return Arr.reduce(flock, false, (busy, duck) => {
-				const angle = (duck.phase + clock.paddled * 0.035) * Math.PI * 2
+				const angle = Num.multiply(
+					Num.multiply(Num.sum(duck.phase, Num.multiply(clock.paddled, 0.035)), Math.PI),
+					2,
+				)
 				duck.node.position.set(
-					Math.cos(angle) * DUCK_LOOP * duck.lane,
+					Num.multiply(Num.multiply(Math.cos(angle), DUCK_LOOP), duck.lane),
 					0,
-					Math.sin(angle) * DUCK_LOOP * duck.lane,
+					Num.multiply(Num.multiply(Math.sin(angle), DUCK_LOOP), duck.lane),
 				)
 				// Local +x follows the loop: the tangent of a turn about the lake's middle.
 				duck.node.rotation.y = Math.atan2(-Math.cos(angle), -Math.sin(angle))
@@ -191,18 +219,19 @@ export const makeFlock = (palette: TilePalette, material: THREE.Material): Flock
 						settle(duck)
 						return busy
 					}
-					const gone = t - tookOffAt
+					const gone = Num.subtract(t, tookOffAt)
 					// Out ahead, away a while, then back in from behind along the mirrored path.
-					const back = gone - FLIGHT - AWAY
-					if (gone < FLIGHT) fly(duck, gone / FLIGHT, 1, t)
+					const back = Num.subtract(Num.subtract(gone, FLIGHT), AWAY)
+					if (gone < FLIGHT) fly(duck, Num.divideUnsafe(gone, FLIGHT), 1, t)
 					else if (back < 0) fly(duck, 1, 1, t)
-					else fly(duck, 1 - back / FLIGHT, -1, t)
+					else fly(duck, Num.subtract(1, Num.divideUnsafe(back, FLIGHT)), -1, t)
 					return busy || gone < FLIGHT || back >= 0
 				}
-				const left = Math.max(0, landsAt - t)
-				const u = 1 - left / HOP
-				duck.body.position.y = left > 0 ? Math.sin(Math.PI * u) * 0.12 : 0
-				duck.body.rotation.z = left > 0 ? Math.sin(Math.PI * 2 * u) * 0.25 : 0
+				const left = Num.ReducerMax.combine(0, Num.subtract(landsAt, t))
+				const u = Num.subtract(1, Num.divideUnsafe(left, HOP))
+				duck.body.position.y = left > 0 ? Num.multiply(Math.sin(Num.multiply(Math.PI, u)), 0.12) : 0
+				duck.body.rotation.z =
+					left > 0 ? Num.multiply(Math.sin(Num.multiply(Num.multiply(Math.PI, 2), u)), 0.25) : 0
 				return busy || left > 0
 			})
 		},

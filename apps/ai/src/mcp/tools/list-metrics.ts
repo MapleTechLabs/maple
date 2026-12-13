@@ -5,7 +5,7 @@ import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
 import { formatNumber, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { MetricType } from "@maple/domain/query-engine"
 import { examplePromqlFor, promqlNamesFor } from "@maple/query-engine/promql"
 
@@ -86,7 +86,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 					offset: params.offset,
 					limit: params.limit,
 					hasMore,
-					...(hasMore ? { nextOffset: params.offset + metrics.length } : undefined),
+					...(hasMore ? { nextOffset: Num.sum(params.offset, metrics.length) } : undefined),
 				},
 				summary: Arr.map(summaryResult.data, (s) => ({
 					metricType: s.metricType,

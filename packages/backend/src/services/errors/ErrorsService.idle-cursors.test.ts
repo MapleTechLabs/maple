@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Cause, Clock, Effect, Exit, Array as Arr, String as Str, DateTime } from "effect"
+import { Number as Num, Cause, Clock, Effect, Exit, Array as Arr, String as Str, DateTime } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, WarehouseAuthError, WarehouseQueryError } from "@maple/domain/http"
 import { AlertDestinationId } from "@maple/primitives"
@@ -145,7 +145,7 @@ const makeIdleTickHarness = (
 				: [
 						{
 							minute: formatWarehouseDateTime(
-								Math.min(...Arr.map(stored, (error) => minuteOf(error.atMs))),
+								Num.ReducerMin.combineAll(Arr.map(stored, (error) => minuteOf(error.atMs))),
 							),
 						},
 					]
@@ -160,8 +160,12 @@ const makeIdleTickHarness = (
 			scanRow({
 				fingerprintHash,
 				count: Arr.reduce(group, 0, (total, error) => total + (error.count ?? 1)),
-				firstSeen: formatWarehouseDateTime(Math.min(...Arr.map(group, (error) => error.atMs))),
-				lastSeen: formatWarehouseDateTime(Math.max(...Arr.map(group, (error) => error.atMs))),
+				firstSeen: formatWarehouseDateTime(
+					Num.ReducerMin.combineAll(Arr.map(group, (error) => error.atMs)),
+				),
+				lastSeen: formatWarehouseDateTime(
+					Num.ReducerMax.combineAll(Arr.map(group, (error) => error.atMs)),
+				),
 			}),
 		)
 	}
@@ -1017,7 +1021,7 @@ describe("ErrorsService.runTick idle cursors", () => {
 					call.context === LOOKUP
 						? Effect.sync(() => {
 								inFlight += 1
-								peak = Math.max(peak, inFlight)
+								peak = Num.ReducerMax.combine(peak, inFlight)
 							}).pipe(
 								Effect.andThen(Effect.yieldNow),
 								Effect.andThen(

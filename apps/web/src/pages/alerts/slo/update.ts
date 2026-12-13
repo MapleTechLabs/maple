@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The SLO page's update: retries, the alerting switch, the delete and the charts. */
+import * as Num from "effect/Number"
 import * as Chart from "@maple/views/charts/chart"
 import { slosTabHref } from "../model/shared/slo-commands"
 import { Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
@@ -24,7 +25,7 @@ export const sloUpdate: Update = {
 				? $.model
 				: $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({}))
 			: $.model.isSnapshotRequested
-				? $.evolve({ isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 })
+				? $.evolve({ isSnapshotRequested: false, syncAttempt: Num.increment($.model.syncAttempt) })
 				: $.model,
 	// Reconnect live collections; after a failed snapshot wait on live sync afresh, and while
 	// showing a degraded snapshot also re-read the HTTP fallback so stale rows refresh right away.
@@ -32,7 +33,9 @@ export const sloUpdate: Update = {
 		const reconnect = ReconnectOrgCollections.make({})
 		if (!$.model.isSnapshotRequested) return $.run(reconnect)
 		return incidentsOf($.model, $.queries).isUnavailable
-			? $.evolve({ isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 }).run(reconnect)
+			? $.evolve({ isSnapshotRequested: false, syncAttempt: Num.increment($.model.syncAttempt) }).run(
+					reconnect,
+				)
 			: $.run(reconnect, RefreshAlertsSnapshots.make({}))
 	},
 	ClickedToggleAlerting: ($) => {

@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { UsersListCursor, UsersListRequest } from "@maple/domain/http"
 import { ListUsersOutput } from "@maple/domain/mcp-outputs"
 import { formatWarehouseDateTime } from "@maple/query-engine"
@@ -16,20 +16,21 @@ import { PROPERTY_FILTER_FIELDS, propertyFilterArgs, propertyFiltersOf } from ".
 
 /** Each channel's share of the user's classified requests, most first: `mcp 92%, web 8%`. */
 const channelSplit = (channels: ReadonlyArray<UserChannel>): string => {
-	const total = Arr.reduce(channels, 0, (sum, entry) => sum + entry.requests)
+	const total = Arr.reduce(channels, 0, (sum, entry) => Num.sum(sum, entry.requests))
 	return total === 0
 		? "-"
 		: Arr.join(
 				Arr.map(
 					channels,
-					(entry) => `${entry.channel} ${Math.round((entry.requests / total) * 100)}%`,
+					(entry) =>
+						`${entry.channel} ${Num.round(Num.multiply(Num.divideUnsafe(entry.requests, total), 100), 0)}%`,
 				),
 				", ",
 			)
 }
 
 const TOOL = "list_users"
-const WINDOW = P.timeWindow({ defaultHours: 24 * 7, maxHours: MCP_DISCOVERY_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(24, 7), maxHours: MCP_DISCOVERY_MAX_HOURS })
 
 const decodeCursor = Schema.decodeUnknownEffect(UsersListCursor)
 const encodeCursor = Schema.encodeSync(UsersListCursor)
@@ -198,7 +199,9 @@ export function registerListUsersTool(server: McpToolRegistrar) {
 				next: Arr.map(
 					users
 						.toSorted((a, b) =>
-							b.errors !== a.errors ? b.errors - a.errors : b.lastSeenMs - a.lastSeenMs,
+							b.errors !== a.errors
+								? Num.subtract(b.errors, a.errors)
+								: Num.subtract(b.lastSeenMs, a.lastSeenMs),
 						)
 						.slice(0, 3),
 					(user) =>

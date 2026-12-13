@@ -2,7 +2,15 @@
 // show the same numbers the backend resolves.
 
 import { SourceSignal } from "@maple/primitives"
-import { Array as Arr, Option, Predicate, Record as Rec, Schema, SchemaTransformation } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Option,
+	Predicate,
+	Record as Rec,
+	Schema,
+	SchemaTransformation,
+} from "effect"
 
 /** A signal with a retention period: the same families a source can be limited to. */
 export const RetentionSignal = SourceSignal
@@ -113,7 +121,7 @@ export const readHorizonDays = (
 	return bySignal((signal) =>
 		retentionStampDays(
 			Arr.reduce(sources, inherited[signal], (longest, source) =>
-				Math.max(longest, source[signal] ?? longest),
+				Num.ReducerMax.combine(longest, source[signal] ?? longest),
 			),
 		),
 	)

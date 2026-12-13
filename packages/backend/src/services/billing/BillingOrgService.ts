@@ -24,7 +24,7 @@ import {
 } from "@maple/db/tables"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database, type DatabaseClient } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -194,7 +194,7 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 					{ discard: true },
 				)
 
-			const DELETION_RESERVATION_TTL_MS = 15 * 60_000
+			const DELETION_RESERVATION_TTL_MS = Num.multiply(15, 60_000)
 			/**
 			 * The structural rules, checked before the plan flag and again under the lock. Answers the
 			 * existing link when it is already this one, so a retry finishes what the first try began.
@@ -207,7 +207,7 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 							.select(($) => ({ orgId: $.orgId }))
 							.where(($) => [
 								PG.inList($.orgId, [orgId, payer]),
-								$.createdAt.gte(now - DELETION_RESERVATION_TTL_MS),
+								$.createdAt.gte(Num.subtract(now, DELETION_RESERVATION_TTL_MS)),
 							])
 							.limit(1),
 					)

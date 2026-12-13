@@ -12,6 +12,7 @@
  */
 
 /** Gap between the cursor and the tooltip's near edge. */
+import * as Num from "effect/Number"
 const CURSOR_OFFSET = 12
 /** Flip above the cursor when within this much of the canvas floor. */
 const FLIP_MARGIN = 44
@@ -33,7 +34,7 @@ export function wireHeatmap(root: HTMLElement) {
 	// We own the affordance now; drop the native tooltips so they don't
 	// double-fire a second box a second later.
 	const cells = grid.querySelectorAll<HTMLElement>(".k8s-hm-cell")
-	for (let i = 0; i < cells.length; i += 1) {
+	for (let i = 0; i < cells.length; i = Num.increment(i)) {
 		cells[i]?.removeAttribute("title")
 	}
 
@@ -66,11 +67,16 @@ export function wireHeatmap(root: HTMLElement) {
 		const w = tip.offsetWidth
 		const h = tip.offsetHeight
 
-		const flip = pendingY + FLIP_MARGIN > box.height
-		const x = Math.min(Math.max(pendingX - w / 2, 0), Math.max(box.width - w, 0))
-		const y = flip ? pendingY - h - CURSOR_OFFSET : pendingY + CURSOR_OFFSET
+		const flip = Num.sum(pendingY, FLIP_MARGIN) > box.height
+		const x = Num.ReducerMin.combine(
+			Num.ReducerMax.combine(Num.subtract(pendingX, Num.divideUnsafe(w, 2)), 0),
+			Num.ReducerMax.combine(Num.subtract(box.width, w), 0),
+		)
+		const y = flip
+			? Num.subtract(Num.subtract(pendingY, h), CURSOR_OFFSET)
+			: Num.sum(pendingY, CURSOR_OFFSET)
 
-		tip.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`
+		tip.style.transform = `translate3d(${Num.round(x, 0)}px, ${Num.round(y, 0)}px, 0)`
 	}
 
 	grid.addEventListener("pointermove", (event) => {
@@ -78,8 +84,8 @@ export function wireHeatmap(root: HTMLElement) {
 		if (!target) return
 
 		const box = canvas.getBoundingClientRect()
-		pendingX = event.clientX - box.left
-		pendingY = event.clientY - box.top
+		pendingX = Num.subtract(event.clientX, box.left)
+		pendingY = Num.subtract(event.clientY, box.top)
 		pendingCell = target
 
 		if (frame === 0) frame = requestAnimationFrame(paint)

@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { summarizeSampling } from "@maple/query-client"
 import { wireString } from "./effect-utils"
 
@@ -37,7 +38,7 @@ export function transformExternalEdge(
 	const errorCount = Number(row.errorCount ?? 0)
 	const estimatedSpanCount = Number(row.estimatedSpanCount ?? 0)
 	const sampling = summarizeSampling(estimatedSpanCount, callCount, durationSeconds)
-	const estimatedCallCount = sampling.hasSampling ? Math.round(estimatedSpanCount) : callCount
+	const estimatedCallCount = sampling.hasSampling ? Num.round(estimatedSpanCount, 0) : callCount
 	return {
 		sourceService: wireString(row.sourceService),
 		targetType: coerceTargetType(row.targetType),
@@ -46,7 +47,7 @@ export function transformExternalEdge(
 		callCount,
 		estimatedCallCount,
 		errorCount,
-		errorRate: callCount > 0 ? errorCount / callCount : 0,
+		errorRate: callCount > 0 ? Num.divideUnsafe(errorCount, callCount) : 0,
 		avgDurationMs: Number(row.avgDurationMs ?? 0),
 		maxDurationMs: Number(row.maxDurationMs ?? 0),
 		p95DurationMs: Number(row.p95DurationMs ?? 0),

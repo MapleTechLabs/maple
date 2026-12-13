@@ -61,7 +61,7 @@ Each uptime bar is one UTC day of the component, colored by what happened that d
 | Checks with no downtime (a few scattered failed checks included)                                | Operational |
 | No checks and no incident                                                                       | No data     |
 
-A day's tooltip gives the exact count of failed checks and names the incident or maintenance. Maintenance replaces what the checks say, since downtime it announced was planned. The uptime percentage is the share of checks taken while the monitor was up.
+A day's tooltip gives the exact count of failed checks and names the incident or maintenance. Maintenance replaces what the checks say, since downtime it announced was planned. On Degraded and Outage days the bar is pale with a coloured strip at its foot, as tall as the part of the day that went wrong: the larger of the failed or down share of its checks and the part of the day an incident covered. An outage strip is never shorter than a third of the bar, so outages stay easy to spot. The uptime percentage is the share of checks that neither failed nor ran while the monitor was down.
 
 The page shows "Live checks are delayed" with the time of the last known state, rather than looking green, in two cases:
 

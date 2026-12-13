@@ -4,6 +4,7 @@
  * would claim every page changed on every deploy.
  */
 
+import * as Num from "effect/Number"
 export interface DocsCrumb {
 	name: string
 	/** Site-relative path. Crumbs without one are labels only and stay out of the list. */
@@ -61,7 +62,7 @@ export const docsBreadcrumbLd = (site: string, trail: DocsCrumb[], page: { name:
 		"@type": "BreadcrumbList",
 		itemListElement: crumbs.map((crumb, index) => ({
 			"@type": "ListItem",
-			position: index + 1,
+			position: Num.increment(index),
 			name: crumb.name,
 			item: absolute(site, crumb.path),
 		})),

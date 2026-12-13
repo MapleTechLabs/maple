@@ -1,5 +1,5 @@
 import { typographyClass } from "../kit/typography.helpers"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 const KEYWORDS = new Set([
 	"SELECT",
 	"FROM",
@@ -92,7 +92,7 @@ export function tokenizeSql(code: string): SqlHighlightToken[] {
 		} else if (ident) {
 			if (KEYWORDS.has(Str.toUpperCase(ident))) {
 				tokens.push({ text: ident, start: m.index, className: "text-chart-5" })
-			} else if (Str.startsWith("(", m.index + ident.length)(code)) {
+			} else if (Str.startsWith("(", Num.sum(m.index, ident.length))(code)) {
 				tokens.push({ text: ident, start: m.index, className: "text-chart-1" })
 			} else {
 				tokens.push({ text: ident, start: m.index })
@@ -100,7 +100,7 @@ export function tokenizeSql(code: string): SqlHighlightToken[] {
 		} else {
 			tokens.push({ text: full, start: m.index })
 		}
-		last = m.index + full.length
+		last = Num.sum(m.index, full.length)
 	}
 	if (last < code.length) tokens.push({ text: Str.slice(last)(code), start: last })
 	return tokens

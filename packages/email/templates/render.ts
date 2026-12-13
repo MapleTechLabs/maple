@@ -8,7 +8,7 @@
  */
 import type { View } from "effect/ui"
 import { Html, HtmlServer } from "effect/ui/html"
-import { Effect, Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Effect, Array as Arr, Schema, String as Str } from "effect"
 
 export type H = Html.H<never>
 
@@ -65,7 +65,7 @@ export function renderUnit(unit: Unit): Promise<string> {
 		return Str.replace(
 			SLOT_ELEMENT,
 			"[[#$2]]",
-		)(Str.slice(OPEN.length, markup.length - CLOSE.length)(markup))
+		)(Str.slice(OPEN.length, Num.subtract(markup.length, CLOSE.length))(markup))
 	})
 }
 

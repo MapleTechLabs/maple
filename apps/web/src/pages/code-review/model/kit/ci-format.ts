@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { CiRunResult } from "@maple/domain/http"
 import type { Tone } from "@maple/ui/lib/tone"
 
@@ -31,15 +31,16 @@ export const ciResultTone = (result: string): Tone =>
 
 /** Passed runs over decided ones: a cancelled run says nothing about the code. */
 export function successRate(totals: { readonly succeeded: number; readonly failed: number }): number | null {
-	const decided = totals.succeeded + totals.failed
-	return decided === 0 ? null : totals.succeeded / decided
+	const decided = Num.sum(totals.succeeded, totals.failed)
+	return decided === 0 ? null : Num.divideUnsafe(totals.succeeded, decided)
 }
 
-export const failRate = (failed: number, runs: number): number | null => (runs === 0 ? null : failed / runs)
+export const failRate = (failed: number, runs: number): number | null =>
+	runs === 0 ? null : Num.divideUnsafe(failed, runs)
 
 /** Change between two rates in points (0.05 = +5pp); null without both. */
 export const rateChange = (current: number | null, previous: number | null): number | null =>
-	current === null || previous === null ? null : current - previous
+	current === null || previous === null ? null : Num.subtract(current, previous)
 
 const RUN_URL = /^(https?:\/\/[^/]+\/[^/]+\/[^/]+)\/actions\/runs\//u
 

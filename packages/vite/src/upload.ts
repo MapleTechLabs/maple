@@ -6,7 +6,17 @@ import {
 	uploadBody,
 	uploadParams,
 } from "@maple/sourcemaps"
-import { Array as Arr, Duration, Effect, Option, Redacted, Schedule, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Duration,
+	Effect,
+	Option,
+	Redacted,
+	Schedule,
+	Schema,
+	String as Str,
+} from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 
 /** One map the Maple API refused, or that never reached it (no `status`). */
@@ -91,7 +101,7 @@ export const uploadSourceMaps = (dir: string, config: UploadConfig) =>
 		})
 		const failed = Arr.getFailures(results)
 		return {
-			uploaded: results.length - failed.length,
+			uploaded: Num.subtract(results.length, failed.length),
 			skipped,
 			failed,
 		} satisfies UploadSummary

@@ -8,7 +8,7 @@ import { type Elapsed, splitDuration } from "@maple/web-data/investigations/disp
 import type { HandoffInput } from "@maple/web-data/investigations/agent-handoff"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { AppRoute, hrefOf } from "../../../route"
-import { Option, Array as Arr, String as Str, Order } from "effect"
+import { Number as Num, Option, Array as Arr, String as Str, Order } from "effect"
 import type { INVESTIGATION_TABS, InvestigationSearch } from "../../../route/search"
 
 /** One `getServiceOverview` row; the signals card picks its service's busiest. */
@@ -68,7 +68,7 @@ export const elapsedBetween = (from: string, to: string | null): Elapsed | null 
 	const start = toEpochMs(from)
 	const end = toEpochMs(to)
 	if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null
-	const ms = end - start
+	const ms = Num.subtract(end, start)
 	return ms < 60_000 ? splitDuration(ms) : { value: formatDuration(ms), unit: "" }
 }
 
@@ -92,12 +92,15 @@ export const signalWindowOf = (investigation: V2Investigation): SignalWindow | n
 	if (!endAt) return null
 	const endMs = toEpochMs(endAt)
 	if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null
-	const seconds = (endMs - startMs) / 1000
+	const seconds = Num.divideUnsafe(Num.subtract(endMs, startMs), 1000)
 	return {
 		startTime: formatWarehouseDateTime(startMs),
 		endTime: formatWarehouseDateTime(endMs),
-		bucketSeconds: Math.max(1, Math.round(seconds / BUCKETS)),
-		label: seconds >= 60 ? `${Math.round(seconds / 60)}m window` : `${Math.round(seconds)}s window`,
+		bucketSeconds: Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(seconds, BUCKETS), 0)),
+		label:
+			seconds >= 60
+				? `${Num.round(Num.divideUnsafe(seconds, 60), 0)}m window`
+				: `${Num.round(seconds, 0)}s window`,
 	}
 }
 

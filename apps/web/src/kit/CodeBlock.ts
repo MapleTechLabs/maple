@@ -11,7 +11,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { HighlightedCode } from "@maple/views/kit/logs/HighlightedCode"
 import type { Lang } from "@maple/views/lib/highlight"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { REPLAY_BLOCK_CLASS } from "./replay-privacy"
 
 // A code block (Effect UI), as `page/kit/code-block` for the options the setup guide uses:
@@ -53,7 +53,7 @@ const FOLD_SLACK = 3
 export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions<M>) => {
 	const { fold } = options
 	const lines = Str.split("\n")(options.code)
-	const isFoldable = fold !== undefined && lines.length > fold.lines + FOLD_SLACK
+	const isFoldable = fold !== undefined && lines.length > Num.sum(fold.lines, FOLD_SLACK)
 	const shown = isFoldable && !fold.isOpen ? Arr.join(Arr.take(lines, fold.lines), "\n") : options.code
 	const isWrapped =
 		options.isPlain === true || (options.fileName === undefined && !Str.includes("\n")(options.code))

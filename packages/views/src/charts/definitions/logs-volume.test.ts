@@ -1,4 +1,4 @@
-import { Option, Array as Arr } from "effect"
+import { DateTime, Option, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { buildLogsVolume, volumeTickLabel } from "./logs-volume"
 
@@ -22,9 +22,16 @@ describe("logs volume tooltip", () => {
 			markId: "bar",
 			group: null,
 			groupLabel: "",
-			datum: { row, bucket, date: new Date(0), severity: "INFO", value: 12_345, isTop: true },
+			datum: {
+				row,
+				bucket,
+				date: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
+				severity: "INFO",
+				value: 12_345,
+				isTop: true,
+			},
 			datumIndex: 0,
-			xValue: new Date(0),
+			xValue: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
 			yValue: 12_345,
 			x: 0,
 			y: 0,
@@ -54,13 +61,13 @@ describe("logs volume tooltip", () => {
 			datum: {
 				row: { bucket, ...counts },
 				bucket,
-				date: new Date(0),
+				date: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
 				severity: "INFO",
 				value: 120,
 				isTop: true,
 			},
 			datumIndex: 0,
-			xValue: new Date(0),
+			xValue: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
 			yValue: 120,
 			x: 0,
 			y: 0,
@@ -83,9 +90,9 @@ describe("logs volume tooltip", () => {
 		}
 		const label = volumeTickLabel(context)
 		expect([
-			label(new Date("2026-10-01T21:00:00Z")),
-			label(new Date("2026-10-02T00:00:00Z")),
-			label(new Date("2026-10-02T03:00:00Z")),
+			label(DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-01T21:00:00Z"))),
+			label(DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-02T00:00:00Z"))),
+			label(DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-02T03:00:00Z"))),
 		]).toEqual(["9 PM", "Oct 2", "3 AM"])
 	})
 
@@ -96,6 +103,6 @@ describe("logs volume tooltip", () => {
 			timeZone: "UTC",
 			locale: "en-US",
 		})
-		expect(label(new Date("2026-10-02T00:00:00Z"))).toBe("Oct 2")
+		expect(label(DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-02T00:00:00Z")))).toBe("Oct 2")
 	})
 })

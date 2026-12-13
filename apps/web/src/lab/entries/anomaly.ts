@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { AnomalyIncidentNotFoundError } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { defineNativePage } from "../../island"
 import { anomalyPageSpec } from "../../pages/anomalies"
 import {
@@ -94,7 +94,7 @@ const answersOf = (item: Item, data: LabData): AnomalyAnswers => {
 const seedOf = (item: Item): AnomalySeed => {
 	switch (item) {
 		case "stale":
-			return { nowMs: ANOMALY_NOW + 30 * 86_400_000 }
+			return { nowMs: Num.sum(ANOMALY_NOW, Num.multiply(30, 86_400_000)) }
 		case "link-dialog":
 			return { nowMs: ANOMALY_NOW, linkOpen: true, linkOpening: 1 }
 		case "resolve-dialog":

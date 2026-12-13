@@ -5,7 +5,7 @@ import {
 	type AlertRulePreviewSeries,
 	type AlertSkipReason,
 } from "@maple/domain/http"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 import {
 	buildRuleCreateParamsV2,
@@ -50,14 +50,16 @@ export function focusPreviewOnClosestGroups(
 	}
 	const ranked = Arr.map(
 		Arr.map(preview.series, (series) => ({ series, ...thresholdProximity(series, preview) }))
-			.sort((a, b) => (b.breaches !== a.breaches ? b.breaches - a.breaches : a.gap - b.gap))
+			.sort((a, b) =>
+				b.breaches !== a.breaches ? Num.subtract(b.breaches, a.breaches) : Num.subtract(a.gap, b.gap),
+			)
 			.slice(0, limit),
 		(entry) => entry.series,
 	)
 	return {
 		preview: new AlertRulePreviewResponse({ ...preview, series: ranked }),
 		shownGroups: Arr.map(ranked, (series) => series.groupKey),
-		hiddenGroupCount: preview.series.length - ranked.length,
+		hiddenGroupCount: Num.subtract(preview.series.length, ranked.length),
 	}
 }
 
@@ -65,15 +67,17 @@ function thresholdProximity(
 	series: AlertRulePreviewSeries,
 	preview: AlertRulePreviewResponse,
 ): { breaches: number; gap: number } {
-	const scale = Math.max(Math.abs(preview.threshold), Number.EPSILON)
+	const scale = Num.ReducerMax.combine(Math.abs(preview.threshold), Number.EPSILON)
 	const bounds = [preview.threshold, ...(preview.thresholdUpper === null ? [] : [preview.thresholdUpper])]
 	const values = Arr.flatMap(series.points, (point) => (point.value === null ? [] : [point.value]))
 	return {
 		breaches: Arr.filter(series.points, (point) => point.status === "breached").length,
-		gap: Math.min(
+		gap: Num.ReducerMin.combineAll([
 			Number.POSITIVE_INFINITY,
-			...Arr.flatMap(values, (value) => Arr.map(bounds, (bound) => Math.abs(value - bound) / scale)),
-		),
+			...Arr.flatMap(values, (value) =>
+				Arr.map(bounds, (bound) => Num.divideUnsafe(Math.abs(Num.subtract(value, bound)), scale)),
+			),
+		]),
 	}
 }
 
@@ -96,13 +100,15 @@ export function countSkippedWindows(preview: AlertRulePreviewResponse | null): S
 		empty,
 		(acc, point) =>
 			point.status !== "skipped"
-				? { ...acc, total: acc.total + 1 }
+				? { ...acc, total: Num.increment(acc.total) }
 				: {
-						total: acc.total + 1,
-						skipped: acc.skipped + 1,
+						total: Num.increment(acc.total),
+						skipped: Num.increment(acc.skipped),
 						byReason: {
 							...acc.byReason,
-							[point.skipReason ?? "no_data"]: acc.byReason[point.skipReason ?? "no_data"] + 1,
+							[point.skipReason ?? "no_data"]: Num.increment(
+								acc.byReason[point.skipReason ?? "no_data"],
+							),
 						},
 					},
 	)
@@ -118,19 +124,20 @@ export function incidentsClearedByDraft(
 	draftPreview: AlertRulePreviewResponse | null,
 ): AlertIncidentDocument[] {
 	if (draftPreview === null) return []
-	const windowMs = draftPreview.windowMinutes * 60_000
+	const windowMs = Num.multiply(draftPreview.windowMinutes, 60_000)
 	const stillOpen = new Set(
 		Arr.map(
 			Arr.filter(draftPreview.series, (series) => {
 				const lastComplete = Arr.reduce(
 					Arr.filter(series.points, (point) => point.provisional !== true),
 					Number.NEGATIVE_INFINITY,
-					(max, point) => Math.max(max, Date.parse(point.bucket)),
+					(max, point) => Num.ReducerMax.combine(max, Date.parse(point.bucket)),
 				)
 				return Arr.some(
 					draftPreview.wouldFire,
 					(span) =>
-						span.groupKey === series.groupKey && Date.parse(span.end) >= lastComplete + windowMs,
+						span.groupKey === series.groupKey &&
+						Date.parse(span.end) >= Num.sum(lastComplete, windowMs),
 				)
 			}),
 			(series) => series.groupKey,

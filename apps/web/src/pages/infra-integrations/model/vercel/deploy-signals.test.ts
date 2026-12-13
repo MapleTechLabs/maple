@@ -1,5 +1,5 @@
 import { VercelDeploymentSummary, type VercelInfraRequestBucket } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { DateTime, Option, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	deployCommitMarkers,
@@ -11,10 +11,10 @@ import {
 } from "./deploy-signals"
 
 const BUCKET_MS = 15 * 60_000
-const T0 = new Date("2026-11-10T00:00:00.000Z").getTime()
+const T0 = Option.getOrUndefined(DateTime.make("2026-11-10T00:00:00.000Z"))?.epochMilliseconds ?? Number.NaN
 
 const bucket = (i: number, requests: number, requests5xx: number): VercelInfraRequestBucket => ({
-	bucket: new Date(T0 + i * BUCKET_MS).toISOString(),
+	bucket: DateTime.formatIso(DateTime.makeUnsafe(T0 + i * BUCKET_MS)),
 	requests,
 	requests2xx: requests - requests5xx,
 	requests3xx: 0,
@@ -101,9 +101,9 @@ describe("deployCommitMarkers", () => {
 		const failed = deploy("err9999", T0 + 4 * BUCKET_MS, "ERROR")
 		const markers = deployCommitMarkers([shipped, failed])
 		expect(Arr.map(markers, (m) => [m.bucket, m.label])).toEqual([
-			[new Date(T0 + 3 * BUCKET_MS).toISOString(), "ok12345"],
+			[DateTime.formatIso(DateTime.makeUnsafe(T0 + 3 * BUCKET_MS)), "ok12345"],
 			// A failed build never went live: it sits where it was created.
-			[new Date(T0 + 4 * BUCKET_MS - 60_000).toISOString(), "failed · err9999"],
+			[DateTime.formatIso(DateTime.makeUnsafe(T0 + 4 * BUCKET_MS - 60_000)), "failed · err9999"],
 		])
 	})
 })

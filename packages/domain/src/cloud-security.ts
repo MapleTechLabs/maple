@@ -7,7 +7,7 @@ import {
 	GcpProjectId,
 	GcpResourceNumber,
 } from "@maple/primitives"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 
 // Findings Maple pulls from a cloud's own security services, stored per finding at its latest
 // version: the AWS connection's `security` module (four services) and the GCP connector's
@@ -51,7 +51,10 @@ export const AwsSecurityFeed = Schema.Literals([...AWS_FINDING_SOURCES, "cloudtr
 export type AwsSecurityFeed = typeof AwsSecurityFeed.Type
 
 /** A feed whose last EventBridge event is this recent counts as delivering: the poller slows down for it. */
-export const CLOUD_SECURITY_PUSH_ALIVE_MS = 7 * 24 * 60 * 60 * 1000
+export const CLOUD_SECURITY_PUSH_ALIVE_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60),
+	1000,
+)
 
 /** `archived`: suppressed in the service. `resolved`: the service closed it (fixed, or gone). */
 export const CloudFindingStatus = Schema.Literals(["active", "archived", "resolved"])

@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { FindErrorsOutput } from "@maple/domain/mcp-outputs"
 import {
 	findErrors,
@@ -23,7 +23,7 @@ const WINDOW = P.timeWindow({ defaultHours: 6 })
  * error-rate chart read as "find_errors misses errors"; the totals say what is and is not here.
  */
 const totalsLine = (output: typeof FindErrorsOutput.Type): string => {
-	const shownCount = Arr.reduce(output.errors, 0, (sum, e) => sum + e.count)
+	const shownCount = Arr.reduce(output.errors, 0, (sum, e) => Num.sum(sum, e.count))
 	const totals = output.totals
 	if (totals === undefined) return `Total: ${output.errors.length} error types`
 	const lines = [

@@ -8,7 +8,7 @@ import {
 	type LensInput,
 } from "./service-lens-summary"
 import type { ListPodsResponse } from "@maple/domain/http"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Array as Arr, String as Str } from "effect"
 
 type PodRow = ListPodsResponse["data"][number]
 
@@ -39,7 +39,8 @@ const pod = (saturation: number, opts?: { unbounded?: boolean }): PodRow => ({
 
 const BUCKET_SECONDS = 300
 /** Bucket `i` as the normalized ISO string the page feeds in. */
-const at = (i: number) => new Date(Date.UTC(2026, 7, 31, 10, 0, 0) + i * BUCKET_SECONDS * 1000).toISOString()
+const at = (i: number) =>
+	DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 7, 31, 10, 0, 0) + i * BUCKET_SECONDS * 1000))
 
 /** A dense, fully-served latency series. */
 const latency = (values: number[], opts?: { servedFrom?: number; servedTo?: number }) =>

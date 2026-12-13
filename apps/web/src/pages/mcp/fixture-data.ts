@@ -12,10 +12,10 @@ import type {
 	SessionsData as McpSessionsResponse,
 	ToolData as McpToolResponse,
 } from "../../queries/mcp"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 const MS = 1_000_000
-const BUCKET_MS = 15 * 60_000
+const BUCKET_MS = Num.multiply(15, 60_000)
 const FIRST_BUCKET = Date.UTC(2026, 10, 1, 9, 30)
 const BUCKETS = 13
 
@@ -24,21 +24,21 @@ export const MCP_NOW = Date.UTC(2026, 10, 1, 12, 35)
 export const MCP_WINDOW = { startTime: "2026-10-31 12:35:00", endTime: "2026-11-01 12:35:00" }
 
 const at = (hour: number, minute: number) => Date.UTC(2026, 10, 1, hour, minute)
-const bucketAt = (index: number) => FIRST_BUCKET + index * BUCKET_MS
+const bucketAt = (index: number) => Num.sum(FIRST_BUCKET, Num.multiply(index, BUCKET_MS))
 
 type Reading = readonly [calls: number, errors: number, p50: number, p90: number, p95: number]
 
 const series = (readings: Readonly<Record<number, Reading>>, seriesKey = "all"): Array<McpSeriesPoint> =>
-	Arr.map(Arr.range(0, BUCKETS - 1), (index) => {
+	Arr.map(Arr.range(0, Num.decrement(BUCKETS)), (index) => {
 		const [calls, errors, p50, p90, p95] = readings[index] ?? [0, 0, 0, 0, 0]
 		return {
 			bucket: bucketAt(index),
 			seriesKey,
 			calls,
 			errors,
-			p50: p50 * MS,
-			p90: p90 * MS,
-			p95: p95 * MS,
+			p50: Num.multiply(p50, MS),
+			p90: Num.multiply(p90, MS),
+			p95: Num.multiply(p95, MS),
 		}
 	})
 
@@ -66,10 +66,10 @@ export const SERVERS: ReadonlyArray<McpServerItem> = [
 		protocolVersion: "2025-06-18",
 		calls: 387,
 		errors: 7,
-		p95: 600 * MS,
+		p95: Num.multiply(600, MS),
 		tools: 13,
 		topClient: "curl",
-		topClientShare: 279 / 387,
+		topClientShare: Num.divideUnsafe(279, 387),
 		lastCallMs: at(12, 31),
 		spark: Arr.map(SERVER_SERIES, (point) => point.calls),
 	},
@@ -78,7 +78,7 @@ export const SERVERS: ReadonlyArray<McpServerItem> = [
 		protocolVersion: "2025-03-26",
 		calls: 42,
 		errors: 0,
-		p95: 80 * MS,
+		p95: Num.multiply(80, MS),
 		tools: 3,
 		topClient: "Claude Code",
 		topClientShare: 1,
@@ -100,8 +100,8 @@ const client = (
 	kind,
 	calls,
 	errors,
-	p50: p50Ms * MS,
-	p95: p95Ms * MS,
+	p50: Num.multiply(p50Ms, MS),
+	p95: Num.multiply(p95Ms, MS),
 	connects,
 	sources: calls === 0 ? 0 : 2,
 	lastSeenMs: at(12, 30),
@@ -131,15 +131,22 @@ export const OVERVIEW: McpOverviewResponse = {
 	series: SERVER_SERIES,
 	clientSeries: CLIENT_SERIES,
 	errorSeries: ERROR_SERIES,
-	totals: { calls: 387, errors: 7, p50: 120 * MS, p90: 360 * MS, p95: 600 * MS, statusErrors: 2 },
+	totals: {
+		calls: 387,
+		errors: 7,
+		p50: Num.multiply(120, MS),
+		p90: Num.multiply(360, MS),
+		p95: Num.multiply(600, MS),
+		statusErrors: 2,
+	},
 	tools: [
 		{
 			tool: "run_sql",
 			calls: 115,
 			errors: 7,
-			p50: 140 * MS,
-			p90: 700 * MS,
-			p95: 1196 * MS,
+			p50: Num.multiply(140, MS),
+			p90: Num.multiply(700, MS),
+			p95: Num.multiply(1196, MS),
 			topError: "tool_error",
 			lastCallMs: at(12, 31),
 			spark: [0, 0, 30, 50, 35],
@@ -148,9 +155,9 @@ export const OVERVIEW: McpOverviewResponse = {
 			tool: "list_services",
 			calls: 160,
 			errors: 0,
-			p50: 90 * MS,
-			p90: 200 * MS,
-			p95: 260 * MS,
+			p50: Num.multiply(90, MS),
+			p90: Num.multiply(200, MS),
+			p95: Num.multiply(260, MS),
 			topError: null,
 			lastCallMs: at(12, 20),
 			spark: [10, 40, 60, 50],
@@ -159,9 +166,9 @@ export const OVERVIEW: McpOverviewResponse = {
 			tool: "get_trace",
 			calls: 112,
 			errors: 0,
-			p50: 110 * MS,
-			p90: 300 * MS,
-			p95: 410 * MS,
+			p50: Num.multiply(110, MS),
+			p90: Num.multiply(300, MS),
+			p95: Num.multiply(410, MS),
 			topError: null,
 			lastCallMs: at(11, 50),
 			spark: [],
@@ -186,9 +193,9 @@ export const OVERVIEW: McpOverviewResponse = {
 		{ tool: "run_sql", errorType: "-32603", count: 1, clients: 1, lastSeenMs: at(11, 40) },
 	],
 	methods: [
-		{ method: "tools/call", calls: 387, p50: 120 * MS, p95: 600 * MS },
-		{ method: "initialize", calls: 50, p50: 0, p95: 2 * MS },
-		{ method: "tools/list", calls: 48, p50: 1 * MS, p95: 3 * MS },
+		{ method: "tools/call", calls: 387, p50: Num.multiply(120, MS), p95: Num.multiply(600, MS) },
+		{ method: "initialize", calls: 50, p50: 0, p95: Num.multiply(2, MS) },
+		{ method: "tools/list", calls: 48, p50: Num.multiply(1, MS), p95: Num.multiply(3, MS) },
 	],
 	coverage: {
 		toolCalls: 387,
@@ -228,7 +235,7 @@ const callAt = (
 	timeMs: at(12, minute),
 	client: clientName,
 	requestId: `req-${minute}`,
-	durationNs: durationMs * MS,
+	durationNs: Num.multiply(durationMs, MS),
 	errorType,
 	traceId: `trace${minute}abcdef0123456789abcdef01`,
 	spanId: `span${minute}`,
@@ -285,10 +292,10 @@ const sessionItem = (
 	userName: user === null ? null : `${user}@acme.dev`,
 	client: "Claude Code",
 	kind: "agent",
-	requests: calls + 2,
+	requests: Num.sum(calls, 2),
 	calls,
 	errors,
-	tools: Math.min(calls, 4),
+	tools: Num.ReducerMin.combine(calls, 4),
 	firstSeenMs: at(11, 2),
 	lastSeenMs: at(12, 20),
 })
@@ -296,7 +303,7 @@ const sessionItem = (
 export const SESSIONS: McpSessionsResponse = {
 	service: "maple-ai",
 	totals: { sessions: 3, failingSessions: 1, users: 2, calls: 60, errors: 3 },
-	activity: Arr.map(Arr.range(0, BUCKETS - 1), (index) => ({
+	activity: Arr.map(Arr.range(0, Num.decrement(BUCKETS)), (index) => ({
 		bucket: bucketAt(index),
 		sessions: index > 8 ? 2 : 0,
 		users: index > 8 ? 1 : 0,
@@ -338,7 +345,7 @@ const request = (
 	method,
 	tool,
 	requestId: `req-${minute}`,
-	durationNs: (tool === null ? 2 : 140) * MS,
+	durationNs: Num.multiply(tool === null ? 2 : 140, MS),
 	errorType,
 	message: errorType === null ? null : 'relation "spans" does not exist',
 	traceId: `trace${minute}abcdef0123456789abcdef01`,

@@ -91,8 +91,8 @@ const alertFlowRunsColumns = {
 	/** Advances in a row that failed; reset by every successful write. Not the fence. */
 	failures: PG.column(PG.int4, { default: 0 }),
 	acted: PG.column(PG.bool, { default: false }),
-	/** 1 = legacy token runner, 2 = effect/workflow Postgres engine. */
-	engineVersion: PG.column(PG.int4, { name: "engine_version", default: 1 }),
+	/** The workflow engine version that started this run. */
+	engineVersion: PG.column(PG.int4, { name: "engine_version", default: 2 }),
 	startedAt: PG.column(PG.timestamptzMillis, { name: "started_at" }),
 	endedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "ended_at" }),
 	updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),

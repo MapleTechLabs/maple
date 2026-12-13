@@ -1,4 +1,12 @@
-import { DateTime, Effect, Schema, SchemaTransformation, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Effect,
+	Schema,
+	SchemaTransformation,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { GetSessionTranscriptOutput, SessionTranscriptEventType } from "@maple/domain/mcp-outputs"
 import { getSessionTranscript } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
@@ -120,7 +128,7 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 						? undefined
 						: { traceId: params.around_trace_id }),
 					errorsOnly,
-					limit: lim + 1,
+					limit: Num.increment(lim),
 					offset: off,
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers("get_session_transcript")))
@@ -149,7 +157,7 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 					offset: off,
 					limit: lim,
 					hasMore,
-					...(hasMore ? { nextOffset: off + lim } : undefined),
+					...(hasMore ? { nextOffset: Num.sum(off, lim) } : undefined),
 				},
 				filters: {
 					eventTypes: types,
@@ -176,7 +184,7 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 						"Events",
 						events.length === 0
 							? undefined
-							: `${pagination.offset + 1} to ${pagination.offset + events.length}`,
+							: `${Num.increment(pagination.offset)} to ${Num.sum(pagination.offset, events.length)}`,
 					],
 					["Filter", filterNote === "" ? undefined : filterNote],
 				],

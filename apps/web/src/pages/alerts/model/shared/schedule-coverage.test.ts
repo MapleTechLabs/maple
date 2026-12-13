@@ -1,6 +1,6 @@
 import { onCallAt } from "@maple/alerting-core/oncall"
 import { OnCallOverride, UserId } from "@maple/domain/http"
-import { Array as Arr, Option, Schema } from "effect"
+import { DateTime, Array as Arr, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { emptyLayer, type Form, type LayerDraft } from "./schedule-draft"
 import {
@@ -69,7 +69,7 @@ describe("draftCoverage", () => {
 		const coverage = draftCoverage(form, [], at("2026-11-09T08:00:00Z"), at("2026-11-12T08:00:00Z"), 0)
 		expect(Arr.map(coverage.final, (s) => s.userId)).toEqual(["ana", "ben", "chen"])
 		// 09:00 Berlin is 08:00 UTC in November.
-		expect(Arr.map(coverage.final, (s) => new Date(s.startMs).toISOString())).toEqual([
+		expect(Arr.map(coverage.final, (s) => DateTime.formatIso(DateTime.makeUnsafe(s.startMs)))).toEqual([
 			"2026-11-09T08:00:00.000Z",
 			"2026-11-10T08:00:00.000Z",
 			"2026-11-11T08:00:00.000Z",

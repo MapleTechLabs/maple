@@ -13,7 +13,7 @@ import type { LocalSchemaIdentity } from "./schema-identity"
 import { adoptLegacySidecars, dataDirSidecarPath } from "./store-version"
 import { describeError, errnoCode, syscallError } from "./store-errors"
 import { LocalStoreMigrationFailedError, migrationFailed } from "./local-store-migrations/errors"
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 
 const NONTERMINAL_PHASES = new Set<MigrationPhase>([
 	"planned",
@@ -114,13 +114,16 @@ const journalChainViolation = (journal: MigrationJournal): string | undefined =>
 		([previous, step]) => !sameSchemaIdentity(previous.to, step.from),
 	)
 	if (Option.isSome(broken))
-		return `migration journal step ${broken.value + 1} does not continue the previous step`
+		return `migration journal step ${Num.increment(broken.value)} does not continue the previous step`
 	const unfinished = Arr.findFirstIndex(chain.slice(0, current), (step) => step.status !== "completed")
 	if (Option.isSome(unfinished))
 		return `migration journal step ${unfinished.value} precedes currentStepIndex but is not completed`
-	const started = Arr.findFirstIndex(chain.slice(current + 1), (step) => step.status !== "pending")
+	const started = Arr.findFirstIndex(
+		chain.slice(Num.increment(current)),
+		(step) => step.status !== "pending",
+	)
 	if (Option.isSome(started))
-		return `migration journal step ${current + 1 + started.value} follows currentStepIndex but is not pending`
+		return `migration journal step ${Num.sum(Num.increment(current), started.value)} follows currentStepIndex but is not pending`
 	if (current === chain.length) {
 		if (Arr.some(chain, (step) => step.status !== "completed"))
 			return "migration journal currentStepIndex reaches the end before all steps are completed"

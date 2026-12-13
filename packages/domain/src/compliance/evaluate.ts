@@ -1,4 +1,4 @@
-import { Array as Arr, Order, Schema } from "effect"
+import { Number as Num, Array as Arr, Order, Schema } from "effect"
 import { type ComplianceControl, type ComplianceFrameworkId, controlKey, controlsOf } from "./frameworks"
 import {
 	COMPLIANCE_RULES,
@@ -124,7 +124,7 @@ export const evaluateControl = (
 	const failingCount = Arr.reduce(
 		Arr.filter(signals.failures, (failure: FailureCount) => speaksFor(failure)),
 		0,
-		(total, failure) => total + failure.count,
+		(total, failure) => Num.sum(total, failure.count),
 	)
 	const failing = Arr.sort(Arr.filter(signals.findings, speaksFor), bySeverity)
 	const passed = Arr.filter(

@@ -7,7 +7,7 @@ import {
 	TRIAL_PLAN_ID,
 } from "@maple/domain/billing"
 import type { BillingBalance, BillingCustomer, BillingSubscription, CatalogPlan } from "@maple/domain/http"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 type Customer = BillingCustomer
 
@@ -186,14 +186,22 @@ export function getTrialStatus(customer: Customer | null | undefined): TrialStat
 		}
 	}
 
-	const isTrialing = sub.trialEndsAt != null && sub.trialEndsAt > Date.now()
+	const isTrialing = sub.trialEndsAt != null && sub.trialEndsAt > DateTime.nowUnsafe().epochMilliseconds
 	let daysRemaining: number | null = null
 	let trialEndsAt: Date | null = null
 
 	if (isTrialing && sub.trialEndsAt != null) {
-		trialEndsAt = new Date(sub.trialEndsAt)
-		const msRemaining = trialEndsAt.getTime() - Date.now()
-		daysRemaining = msRemaining > 0 ? Math.ceil(msRemaining / (1000 * 60 * 60 * 24)) : 0
+		trialEndsAt = DateTime.toDateUtc(DateTime.makeUnsafe(sub.trialEndsAt))
+		const msRemaining = Num.subtract(trialEndsAt.getTime(), DateTime.nowUnsafe().epochMilliseconds)
+		daysRemaining =
+			msRemaining > 0
+				? Math.ceil(
+						Num.divideUnsafe(
+							msRemaining,
+							Num.multiply(Num.multiply(Num.multiply(1000, 60), 60), 24),
+						),
+					)
+				: 0
 	}
 
 	return {
@@ -206,11 +214,11 @@ export function getTrialStatus(customer: Customer | null | undefined): TrialStat
 	}
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** Days the trial has left, ending the day it ends on: 1 on its last day, 0 once over. */
 const daysLeft = (endsAt: number, nowMs: number): number =>
-	endsAt > nowMs ? Math.ceil((endsAt - nowMs) / DAY_MS) : 0
+	endsAt > nowMs ? Math.ceil(Num.divideUnsafe(Num.subtract(endsAt, nowMs), DAY_MS)) : 0
 
 export interface NoCardTrial {
 	endsAt: number
@@ -269,7 +277,7 @@ export function getProfilesAccess(customer: Customer | null | undefined): Profil
 	const balance = balances[PROFILES_FEATURE]
 	if (balance === undefined) return "not_on_plan"
 	if (balance.unlimited === true || balance.overageAllowed === true) return "allowed"
-	const remaining = balance.remaining ?? (balance.granted ?? 0) - (balance.usage ?? 0)
+	const remaining = balance.remaining ?? Num.subtract(balance.granted ?? 0, balance.usage ?? 0)
 	return remaining > 0 ? "allowed" : "used_up"
 }
 
@@ -329,7 +337,7 @@ export function getFeatureQuotas(customer: Customer | null | undefined): Feature
 
 		const granted = balance.granted ?? 0
 		const usage = balance.usage ?? 0
-		const ratio = granted > 0 ? usage / granted : 0
+		const ratio = granted > 0 ? Num.divideUnsafe(usage, granted) : 0
 		const level: QuotaLevel = ratio >= 1 ? "over" : ratio >= APPROACHING_RATIO ? "approaching" : "ok"
 		quotas.push({ featureId, usage, granted, ratio, level })
 	}

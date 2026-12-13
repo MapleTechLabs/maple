@@ -34,7 +34,7 @@ export interface PlotFrameInputs<M> {
 	readonly className?: string | undefined
 	/** `null` (the Foldkit legend's `h.empty`) still draws the legend's box, empty. */
 	readonly legend?: View.Content<M> | null | undefined
-	readonly legendPlacement?: "bottom" | "right" | undefined
+	readonly legendPlacement?: "top" | "bottom" | "right" | undefined
 	readonly footer?: View.Content<M> | null | undefined
 	readonly overlay?: View.Content<M> | null | undefined
 	/** The chart reports its plot geometry (`Message.RenderedPlot`) so the owner can draw `overlay`. */
@@ -91,10 +91,12 @@ export const PlotFrame = <M>(h: Html.H<M>, inputs: PlotFrameInputs<M>) => {
 	const renderer = inputs.renderer ?? "canvas"
 	const legendPlacement = inputs.legendPlacement ?? "bottom"
 	const sideLegend = legendPlacement === "right" && inputs.legend !== undefined
+	const topLegend = legendPlacement === "top" && inputs.legend !== undefined
 	const plot = PlotBox(h, inputs, renderer, sideLegend)
 	return h.div
 		.attrs({ "data-chart-host": renderer, class: cn("flex flex-col select-none", inputs.className) })
 		.children(
+			topLegend && h.div.class("max-h-[45%] shrink-0 overflow-auto").children(inputs.legend),
 			sideLegend
 				? HStack(h, { gap: "3", align: "stretch", grow: true, className: "min-h-0" })
 						.attrs({ "data-chart-legend-row": "" })
@@ -105,6 +107,7 @@ export const PlotFrame = <M>(h: Html.H<M>, inputs: PlotFrameInputs<M>) => {
 				: plot,
 			inputs.legend !== undefined &&
 				!sideLegend &&
+				!topLegend &&
 				h.div.class("max-h-[45%] shrink-0 overflow-auto").children(inputs.legend),
 			inputs.footer !== undefined && h.div.class("shrink-0").children(inputs.footer),
 		)

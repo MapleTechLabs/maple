@@ -9,7 +9,7 @@ import {
 	type StackAnswers as StackPicks,
 } from "./onboarding-stack"
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
-import { Effect, Option, Schema, SchemaGetter, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Effect, Option, Schema, SchemaGetter, Array as Arr, Record as Rec } from "effect"
 
 // The quick start wizard's progress in localStorage `maple-onboarding-v6-<orgId>`, with normalisation
 // of older saves (their role and intent steps are gone; the answers still feed the setup checklist).
@@ -192,7 +192,7 @@ export const resolveQuickStartStep = (state: QuickStartState, hasPlan: boolean):
 /** `completeStep(id)`: mark it done and, if it is the current step, move on to the next. */
 export const completeStep = (state: QuickStartState, id: StepId, hasPlan: boolean): QuickStartState => {
 	const index = STEP_IDS.indexOf(id)
-	const next = STEP_IDS[index + 1]
+	const next = STEP_IDS[Num.increment(index)]
 	const updated: QuickStartState = {
 		...state,
 		completedSteps: { ...state.completedSteps, [id]: true },
@@ -212,7 +212,7 @@ export const deferConnect = (state: QuickStartState): QuickStartState => ({
 
 /** Onboarding is over once its last step is done. */
 export const isQuickStartFinished = (state: QuickStartState): boolean =>
-	state.completedSteps[STEP_IDS[STEP_IDS.length - 1] ?? "team"] === true
+	state.completedSteps[STEP_IDS[Num.decrement(STEP_IDS.length)] ?? "team"] === true
 
 /** A finished save with no plan behind it: back to the plan step, and no longer finished. */
 export const reopenedForPlan = (state: QuickStartState): QuickStartState => ({
@@ -221,7 +221,7 @@ export const reopenedForPlan = (state: QuickStartState): QuickStartState => ({
 	completedSteps: {
 		...state.completedSteps,
 		plan: false,
-		[STEP_IDS[STEP_IDS.length - 1] ?? "team"]: false,
+		[STEP_IDS[Num.decrement(STEP_IDS.length)] ?? "team"]: false,
 	},
 })
 

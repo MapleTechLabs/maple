@@ -10,7 +10,7 @@ import { RangeFilterSection } from "@maple/views/kit/filters/RangeFilterSection"
 import { Typography } from "@maple/views/kit/Typography"
 import type { RangePreset } from "@maple/views/kit/filters/range-distribution"
 import { formatValue } from "@maple/views/kit/filters/range-format"
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import { FilterRailFrame } from "../../kit/Placeholders"
 import { type FacetParam, type LocalTracesModel, LocalTracesMessage } from "./def"
 import type { TraceFilters } from "./filters"
@@ -24,8 +24,8 @@ const toSections = (message: Parameters<typeof LocalTracesMessage.GotFilterSecti
 /** p50 and p95 presets from the facet stats, then "> 1s". */
 const durationPresets = (maybeStats: Option.Option<DurationStats>): ReadonlyArray<RangePreset> => {
 	const stats = Option.getOrNull(maybeStats)
-	const p50 = Math.round(stats?.p50DurationMs ?? 0)
-	const p95 = Math.round(stats?.p95DurationMs ?? 0)
+	const p50 = Num.round(stats?.p50DurationMs ?? 0, 0)
+	const p95 = Num.round(stats?.p95DurationMs ?? 0, 0)
 	return [
 		...(stats !== null && stats.p50DurationMs > 0
 			? [{ key: "p50", label: "> p50", value: formatValue(p50, "ms"), min: p50 }]

@@ -12,6 +12,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { PlanetscaleConnections } from "@maple/db/tables"
 import * as PlanetScale from "@distilled.cloud/planetscale"
 import {
+	Number as Num,
 	Clock,
 	Context,
 	Duration,
@@ -485,7 +486,9 @@ export class PlanetScaleOAuthService extends Context.Service<
 			const refreshEnc = yield* oauth.sealRefreshToken(orgId, tokenResponse.refresh_token)
 			const currentTime = yield* Clock.currentTimeMillis
 			const expiresAt =
-				tokenResponse.expires_in != null ? currentTime + tokenResponse.expires_in * 1000 : null
+				tokenResponse.expires_in != null
+					? Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
+					: null
 
 			yield* oauth.upsertConnection(orgId, currentTime, {
 				externalUserId: Option.match(currentUser, {

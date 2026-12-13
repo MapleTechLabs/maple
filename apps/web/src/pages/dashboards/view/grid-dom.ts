@@ -5,7 +5,7 @@
  * gesture's window listeners with the per-frame pointer step. As the Foldkit view's, with neutral events.
  */
 import { Mount } from "effect/ui"
-import { Effect, Queue, Stream } from "effect"
+import { Number as Num, Effect, Queue, Stream } from "effect"
 import { installGridFlip } from "./lib/grid-flip"
 
 /** What a grid's handles report. */
@@ -140,8 +140,9 @@ const autoScroll = (scroller: HTMLElement, clientY: number): boolean => {
 	const top = isDocument ? 0 : scroller.getBoundingClientRect().top
 	const bottom = isDocument ? window.innerHeight : scroller.getBoundingClientRect().bottom
 	const before = scroller.scrollTop
-	if (clientY < top + EDGE_PX) scroller.scrollTop -= EDGE_STEP_PX
-	else if (clientY > bottom - EDGE_PX) scroller.scrollTop += EDGE_STEP_PX
+	if (clientY < Num.sum(top, EDGE_PX)) scroller.scrollTop = Num.subtract(scroller.scrollTop, EDGE_STEP_PX)
+	else if (clientY > Num.subtract(bottom, EDGE_PX))
+		scroller.scrollTop = Num.sum(scroller.scrollTop, EDGE_STEP_PX)
 	return scroller.scrollTop !== before
 }
 

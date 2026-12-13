@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Predicate, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Predicate, Schema, String as Str } from "effect"
 
 /**
  * How telemetry says something was hidden before Maple stored it (docs: "Redaction and privacy").
@@ -47,7 +47,7 @@ export const redactionSegments = (value: string): ReadonlyArray<RedactionSegment
 					? null
 					: Str.toLowerCase(Option.getOrElse(decodeKind(match[1]), () => match[1] ?? "")),
 		})
-		return at + match[0].length
+		return Num.sum(at, match[0].length)
 	})
 	if (last < value.length || segments.length === 0)
 		segments.push({ _tag: "Text", text: Str.slice(last)(value) })

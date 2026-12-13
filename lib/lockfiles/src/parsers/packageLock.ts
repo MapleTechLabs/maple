@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { isRecord, isRegistryVersion, pkg, splitNameAt } from "../internal/collect.ts"
 import { decodeJson } from "../internal/decode.ts"
 import { readPackageJsons } from "../internal/manifests.ts"
@@ -50,10 +50,10 @@ const fromPackagesMap = (packages: Readonly<Record<string, PackageEntry>>): Read
 		const found = Str.lastIndexOf(NODE_MODULES)(path)
 		if (Option.isNone(found) || entry.link === true || entry.version === undefined) return []
 		const at = found.value
-		const installName = Str.slice(at + NODE_MODULES.length)(path)
+		const installName = Str.slice(Num.sum(at, NODE_MODULES.length))(path)
 		const name = entry.name ?? installName
 		if (!isRegistryVersion(entry.version)) return []
-		const parent = Str.slice(0, Math.max(at - 1, 0))(path)
+		const parent = Str.slice(0, Num.ReducerMax.combine(Num.decrement(at), 0))(path)
 		const isDirect = (parent === "" ? hoisted : rootDeps.get(parent))?.has(installName) === true
 		const relation: Relation = isDirect
 			? "direct"

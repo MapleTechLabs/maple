@@ -3,7 +3,7 @@
 import { Component, Mount, UiSchema, type View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
 import {
 	ActivationDirection,
 	IndicatorRect,
@@ -58,8 +58,10 @@ export type TabsMessage = typeof TabsMessage.Type
 /** What a click on another tab asks the parent for. */
 export const TabsEvents = UiSchema.TaggedEnum({ Selected: { value: Schema.String } })
 
-export const tabId = (props: TabsProps, index: number): string => `base-ui-_r_${props.idBase + index}_`
-export const panelId = (props: TabsProps): string => `base-ui-_r_${props.idBase + props.values.length}_`
+export const tabId = (props: TabsProps, index: number): string =>
+	`base-ui-_r_${Num.sum(props.idBase, index)}_`
+export const panelId = (props: TabsProps): string =>
+	`base-ui-_r_${Num.sum(props.idBase, props.values.length)}_`
 
 const TabRef = Html.ref("Tabs.tab", "button")
 
@@ -83,7 +85,7 @@ const indexOf = (values: ReadonlyArray<string>, value: string | null): number =>
 
 const highlightedIndex = (model: TabsModel, props: TabsProps): number => {
 	const highlighted = indexOf(props.values, model.highlighted)
-	return highlighted >= 0 ? highlighted : Math.max(0, indexOf(props.values, props.selected))
+	return highlighted >= 0 ? highlighted : Num.ReducerMax.combine(0, indexOf(props.values, props.selected))
 }
 
 const isTabKey = Schema.is(TabKey)

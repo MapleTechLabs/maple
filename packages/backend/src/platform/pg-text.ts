@@ -1,4 +1,4 @@
-import { Schema, SchemaGetter, String as Str } from "effect"
+import { Number as Num, Schema, SchemaGetter, String as Str } from "effect"
 
 /**
  * Bound on a warehouse-sourced string bound for a Postgres `text` column.
@@ -12,7 +12,7 @@ export const PG_TEXT_MAX_CHARS = 4_000
 const sanitize = (maxChars: number) => (value: string) => {
 	const clean = Str.replaceAll("\u0000", "")(value)
 	if (clean.length <= maxChars) return clean
-	return `${Str.slice(0, maxChars)(clean)}…[truncated ${clean.length - maxChars} chars]`
+	return `${Str.slice(0, maxChars)(clean)}…[truncated ${Num.subtract(clean.length, maxChars)} chars]`
 }
 
 /**

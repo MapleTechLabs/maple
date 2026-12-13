@@ -65,9 +65,14 @@ export const THEME_TOKENS = BAR_CHART_TOKENS
 export const AddStep = Schema.Union([Schema.Literals(["pick", "request"]), PickedStep])
 export type AddStep = typeof AddStep.Type
 
+export const CostChartMode = Schema.Literals(["daily", "cumulative"])
+export type CostChartMode = typeof CostChartMode.Type
+
 export const CostModel = Schema.Struct({
 	filterSections: FilterSectionsModel,
 	chart: Chart.Model,
+	/** Daily stacked bars or running cumulative stacked area. */
+	chartMode: CostChartMode,
 	/** Reload's count: the window reads up to now on each. */
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
@@ -101,6 +106,7 @@ export type CostModel = typeof CostModel.Type
 export const ENTRY_MODEL = (filterSections: CostModel["filterSections"]): CostModel => ({
 	filterSections,
 	chart: Chart.init(),
+	chartMode: "daily",
 	refreshVersion: 0,
 	isReloading: false,
 	addOpen: false,

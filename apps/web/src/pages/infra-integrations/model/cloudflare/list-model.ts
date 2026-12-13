@@ -5,7 +5,7 @@ import type {
 	CloudflareWorkerRow,
 	CloudflareZoneRow,
 } from "@maple/web-data/warehouse/cloudflare-infra"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import type { CLOUDFLARE_VIEWS, WORKER_SCOPES, ZONE_SCOPES } from "../../../../route/search"
 
 export type CloudflareView = (typeof CLOUDFLARE_VIEWS)[number]
@@ -170,11 +170,11 @@ const HEALTH_RANK = { erroring: 0, slow: 1, ok: 2 } satisfies Record<WorkerHealt
 const severityWithin = (row: WorkerListRow): number => {
 	switch (workerHealth(row)) {
 		case "erroring":
-			return Math.max(row.errorRate, row.doErrorRate)
+			return Num.ReducerMax.combine(row.errorRate, row.doErrorRate)
 		case "slow":
 			return row.durationP99Ms
 		case "ok":
-			return row.requests + row.doRequests
+			return Num.sum(row.requests, row.doRequests)
 	}
 }
 

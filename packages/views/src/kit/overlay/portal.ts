@@ -1,4 +1,4 @@
-import { Array, Effect, Option, type Scope } from "effect"
+import { Number as Num, Array, Effect, Option, type Scope } from "effect"
 import { trackOpen } from "./top-layer"
 
 /**
@@ -110,12 +110,12 @@ export const lockBodyScroll: Effect.Effect<void, never, Scope.Scope> = Effect.ac
 			body.dataset["scrollLockOverflow"] = body.style.overflow
 			body.style.overflow = "hidden"
 		}
-		body.dataset["scrollLocks"] = String(count + 1)
+		body.dataset["scrollLocks"] = String(Num.increment(count))
 	}),
 	() =>
 		Effect.sync(() => {
 			const body = document.body
-			const count = Number(body.dataset["scrollLocks"] ?? "1") - 1
+			const count = Num.decrement(Number(body.dataset["scrollLocks"] ?? "1"))
 			if (count > 0) {
 				body.dataset["scrollLocks"] = String(count)
 				return
@@ -191,7 +191,7 @@ export const trapFocus = (
 				const inside = tabbables(popup)
 				const isBefore =
 					(guard.compareDocumentPosition(popup) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-				const target = isBefore ? inside[inside.length - 1] : inside[0]
+				const target = isBefore ? inside[Num.decrement(inside.length)] : inside[0]
 				;(target ?? popup).focus({ preventScroll: true })
 			}
 			container.addEventListener("focusin", onFocusIn)

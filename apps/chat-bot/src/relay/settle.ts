@@ -8,7 +8,7 @@
 import { driveChatTurn } from "@maple/chat-platform"
 import { CHAT_EVENTS_PAGE_LIMIT, type ChatEvent, ChatSessionId } from "@maple/domain/chat-session"
 import { ChatConnectorId } from "@maple/primitives"
-import { Clock, Effect, Option, Schema, Stream, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, Option, Schema, Stream, Array as Arr } from "effect"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { sessionUnreachable } from "./events.ts"
 import type { RelayPorts } from "./turn.ts"
@@ -36,7 +36,7 @@ export type RelayTurnCheckpoint = typeof RelayTurnCheckpoint.Type
 export const decodeRelayTurnCheckpoint = Schema.decodeUnknownOption(RelayTurnCheckpoint)
 
 /** Past the session's `TURN_STALE_MS` (25 min) and the relay's timeout (27 min), so a handed-off turn still settles. */
-const CHECKPOINT_TTL_MS = 35 * 60 * 1000
+const CHECKPOINT_TTL_MS = Num.multiply(Num.multiply(35, 60), 1000)
 
 /** `"pending"`: the session is still running the turn, so the checkpoint waits for its next job. */
 export type SettleOutcome = "pending" | "done"
@@ -47,7 +47,8 @@ export const settleRelayedTurn = Effect.fn("ChatBotRelay.settleTurn")(
 		yield* Effect.annotateCurrentSpan({ "maple.chat.session_id": checkpoint.sessionId })
 		const done: SettleOutcome = "done"
 		const session = ports.chatSession(checkpoint.sessionId)
-		const expired = (yield* Clock.currentTimeMillis) - checkpoint.recordedAt > CHECKPOINT_TTL_MS
+		const currentTimeMs = yield* Clock.currentTimeMillis
+		const expired = Num.subtract(currentTimeMs, checkpoint.recordedAt) > CHECKPOINT_TTL_MS
 		if (expired || session === undefined) return done
 		const unreachable = sessionUnreachable(checkpoint.sessionId, "The chat session could not be read")
 		const isThisTurnEnd = (event: ChatEvent): boolean =>
@@ -73,7 +74,7 @@ export const settleRelayedTurn = Effect.fn("ChatBotRelay.settleTurn")(
 								last.seq <= cursor ||
 								Arr.some(page, isThisTurnEnd)
 								? Effect.succeed(next)
-								: readSince(last.seq, next, pagesLeft - 1)
+								: readSince(last.seq, next, Num.decrement(pagesLeft))
 						}),
 					)
 		const events = yield* readSince(checkpoint.cursor, [], 200)

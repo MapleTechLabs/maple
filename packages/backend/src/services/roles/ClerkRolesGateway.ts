@@ -2,7 +2,7 @@ import * as Clerk from "@distilled.cloud/clerk"
 import { type ClerkApiServices, type ClerkRequestError, clerkModeApi } from "@maple/auth"
 import { type OrgId, RolesUnavailableError, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Context, Effect, Layer, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Context, Effect, Layer, Option, Schema, Stream } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 
 // Every Clerk call the roles endpoints make: the definitions in the organization's public metadata,
@@ -121,7 +121,7 @@ const make = Effect.gen(function* () {
 				}),
 			).pipe(
 				Effect.map((page) => {
-					const next = offset + page.data.length
+					const next = Num.sum(offset, page.data.length)
 					const done = next >= page.total_count || page.data.length === 0
 					return [page.data, done ? Option.none<number>() : Option.some(next)] as const
 				}),

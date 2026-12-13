@@ -8,7 +8,7 @@ import {
 	RoleName,
 	UserId,
 } from "@maple/domain/http"
-import { Effect, Layer, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Layer, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { msToDate } from "@maple/backend/platform/time"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -80,7 +80,7 @@ const seedState = (
 		],
 	)
 
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 const request = new AlertRuleUpsertRequest({
 	name: "Checkout error rate",

@@ -44,13 +44,13 @@ const inlineText = (inlines: ReadonlyArray<Markdown.Inline>): Option.Option<stri
 			switch (inline._tag) {
 				case "Text":
 				case "InlineCode":
-					return Option.some(text + inline.value)
+					return Option.some(`${text}${inline.value}`)
 				case "HardBreak":
 					return Option.some(text)
 				case "Emphasis":
 				case "Strong":
 				case "Strikethrough":
-					return Option.map(inlineText(inline.content), (inner) => text + inner)
+					return Option.map(inlineText(inline.content), (inner) => `${text}${inner}`)
 				case "Link":
 				case "Image":
 					return Option.none()

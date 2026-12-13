@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { Context, Effect, Scope } from "effect"
+import { DateTime, Context, Effect, Scope } from "effect"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Policy from "@maple/domain/policy"
 import { buildApp } from "../worker/http"
@@ -64,7 +64,7 @@ const publicKeyPem = `-----BEGIN PUBLIC KEY-----\n${Buffer.from(
 
 /** A Clerk session token for `userId` on `org_custom` as an `org:custom` member. */
 const sessionToken = async (userId: string) => {
-	const now = Math.floor(Date.now() / 1000)
+	const now = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000)
 	const encode = (value: Record<string, unknown>) =>
 		base64Url(new TextEncoder().encode(JSON.stringify(value)))
 	// `cat` is the category Clerk stamps on session tokens; without it the token reads as a machine's.

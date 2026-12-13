@@ -1,7 +1,7 @@
 import { Replayer } from "@rrweb/replay"
-import { ReplayerEvents } from "@rrweb/types"
+import { EventType, ReplayerEvents } from "@rrweb/types"
 import type { ReplayEngine, ReplayEngineCreateInput, ReplayEngineFactory } from "./replay-engine"
-import { String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 // The rrweb engine, for browser recordings. Every quirk documented here was a shipped bug once.
@@ -13,8 +13,13 @@ import { nonZeroOr } from "@maple/ui/lib/number"
  */
 const mutable = <A>(value: A): A => (Object.isFrozen(value) ? structuredClone(value) : value)
 
+const isSnapshot = Schema.is(
+	Schema.Struct({ type: Schema.Literal(EventType.FullSnapshot), timestamp: Schema.Number }),
+)
+
 class RrwebEngine implements ReplayEngine {
 	private readonly replayer: Replayer
+	private readonly firstFrameMs: number
 	private readonly fallbackViewport: ReplayEngineCreateInput["fallbackViewport"]
 
 	constructor(input: ReplayEngineCreateInput) {
@@ -32,6 +37,15 @@ class RrwebEngine implements ReplayEngine {
 			showWarning: false,
 			showDebug: false,
 			liveMode: false,
+		})
+
+		this.firstFrameMs = Option.match(Arr.findFirst(input.events, isSnapshot), {
+			onNone: () => 0,
+			onSome: (event) =>
+				Num.ReducerMax.combine(
+					0,
+					Num.subtract(event.timestamp, this.replayer.getMetaData().startTime),
+				),
 		})
 
 		// rrweb's own transport events are unreliable in @rrweb/replay (Start/Resume
@@ -68,7 +82,15 @@ class RrwebEngine implements ReplayEngine {
 	}
 
 	pause(offsetMs?: number): void {
-		this.replayer.pause(offsetMs)
+		// rrweb only casts events strictly before a paused seek. Include the target millisecond
+		// and always cast the opening snapshot, otherwise Home leaves the old DOM on screen.
+		this.replayer.pause(
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(offsetMs), (offsetMs) =>
+					Num.increment(Math.floor(Num.ReducerMax.combine(this.firstFrameMs, offsetMs))),
+				),
+			),
+		)
 	}
 
 	setSpeed(speed: number): void {
@@ -99,9 +121,15 @@ class RrwebEngine implements ReplayEngine {
 		const availW = container.clientWidth
 		const availH = container.clientHeight
 		if (availW === 0 || availH === 0 || vw === 0 || vh === 0) return
-		const scale = Math.min(availW / vw, availH / vh)
-		const offsetX = Math.max(0, (availW - vw * scale) / 2)
-		const offsetY = Math.max(0, (availH - vh * scale) / 2)
+		const scale = Num.ReducerMin.combine(Num.divideUnsafe(availW, vw), Num.divideUnsafe(availH, vh))
+		const offsetX = Num.ReducerMax.combine(
+			0,
+			Num.divideUnsafe(Num.subtract(availW, Num.multiply(vw, scale)), 2),
+		)
+		const offsetY = Num.ReducerMax.combine(
+			0,
+			Num.divideUnsafe(Num.subtract(availH, Num.multiply(vh, scale)), 2),
+		)
 		this.replayer.wrapper.style.transformOrigin = "top left"
 		this.replayer.wrapper.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`
 	}

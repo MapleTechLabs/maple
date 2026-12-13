@@ -3,7 +3,7 @@
  * filtered and paged the way AWS does it, so a test proves the requests a pull sends are the ones
  * that add up. Calls to anything else go to `fallback` (the fake STS).
  */
-import { Effect, Number as Num, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Number as Num, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { timestampMs } from "@maple/backend/platform/time"
 import type { CostExplorerResult } from "./normalize"
@@ -50,10 +50,14 @@ export interface FakeCostOptions {
 }
 
 // Sums of decimal fractions, printed the way AWS prints them: without the float tail.
-const amount = (values: ReadonlyArray<number>) => String(Math.round(Num.sumAll(values) * 1e10) / 1e10)
+const amount = (values: ReadonlyArray<number>) =>
+	String(Num.divideUnsafe(Num.round(Num.multiply(Num.sumAll(values), 1e10), 0), 1e10))
 
 const nextDay = (day: string) =>
-	Str.slice(0, 10)(new Date(timestampMs(`${day}T00:00:00Z`) + 86_400_000).toISOString())
+	Str.slice(
+		0,
+		10,
+	)(DateTime.formatIso(DateTime.makeUnsafe(Num.sum(timestampMs(`${day}T00:00:00Z`), 86_400_000))))
 
 const dimensionOf = (item: FakeCostItem, key: string) =>
 	key === "SERVICE" ? item.service : key === "REGION" ? item.region : item.usageType
@@ -116,8 +120,8 @@ export const answerCostExplorer = (
 			(entry) => entry.group,
 		),
 	}))
-	return offset + pageSize < groups.length
-		? { ResultsByTime: results, NextPageToken: `page-${offset + pageSize}` }
+	return Num.sum(offset, pageSize) < groups.length
+		? { ResultsByTime: results, NextPageToken: `page-${Num.sum(offset, pageSize)}` }
 		: { ResultsByTime: results }
 }
 
@@ -177,7 +181,7 @@ export const makeFakeCostExplorer = (
 						request.body._tag === "Uint8Array" ? decoder.decode(request.body.body) : "",
 					)
 					if (Option.isNone(decoded)) return refuse("ValidationException", "Malformed request")
-					const index = state.requests.push(decoded.value) - 1
+					const index = Num.decrement(state.requests.push(decoded.value))
 					const failure = state.failWith(decoded.value, index)
 					if (failure !== undefined) return refuse(failure, `fake ${failure}`)
 					if (decoded.value.GroupBy.length > 2) {

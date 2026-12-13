@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { createHash } from "node:crypto"
 import {
 	CUSTOM_DOMAIN_CHALLENGE_LABEL,
@@ -35,4 +36,4 @@ export const customDomainOwnershipRecord = (claim: CustomDomainClaim): StatusPag
 
 /** True when the hostname leaves room for the ownership record's name under it. */
 export const fitsOwnershipRecord = (hostname: string): boolean =>
-	CUSTOM_DOMAIN_CHALLENGE_LABEL.length + 1 + hostname.length <= DNS_NAME_MAX_LENGTH
+	Num.sum(Num.increment(CUSTOM_DOMAIN_CHALLENGE_LABEL.length), hostname.length) <= DNS_NAME_MAX_LENGTH

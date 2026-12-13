@@ -3,7 +3,7 @@
 // Writes Search Console fixture rows, consistent across the site, page and query grains, through the
 // importer's row mapping and the warehouse's Events API insert (`.env.local` points at local Tinybird).
 import { parseArgs } from "node:util"
-import { Console, Effect, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Console, Effect, Array as Arr, Record as Rec, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import type { SearchAnalyticsRow } from "../packages/backend/src/services/integrations/google-search-console/client"
 import {
@@ -40,10 +40,11 @@ if (!Number.isInteger(dayCount) || dayCount < 1) {
 
 let seed = 7
 const random = () => {
-	seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31
-	return seed / 2 ** 31
+	seed = Num.remainder(Num.sum(Num.multiply(seed, 1_103_515_245), 12_345), 2 ** 31)
+	return Num.divideUnsafe(seed, 2 ** 31)
 }
-const pick = (items: ReadonlyArray<string>): string => items[Math.floor(random() * items.length)] ?? ""
+const pick = (items: ReadonlyArray<string>): string =>
+	items[Math.floor(Num.multiply(random(), items.length))] ?? ""
 const slug = Str.replaceAll(" ", "-")
 
 const origin = Str.startsWith("sc-domain:")(siteUrl)
@@ -92,8 +93,8 @@ const rankings = Arr.flatMap(queries, (query) =>
 	Arr.map(Arr.range(1, random() < 0.3 ? 2 : 1), () => ({
 		query,
 		page: pick(pages),
-		demand: 5 + random() * 120,
-		position: 1 + random() * 30,
+		demand: Num.sum(5, Num.multiply(random(), 120)),
+		position: Num.sum(1, Num.multiply(random(), 30)),
 	})),
 )
 
@@ -108,7 +109,7 @@ interface Cell {
 	readonly positionSum: number
 }
 
-const today = pacificToday(Date.now())
+const today = pacificToday(DateTime.nowUnsafe().epochMilliseconds)
 const days = Arr.map(Arr.range(1, dayCount), (offset) => addDays(today, -offset))
 
 // The query grain is the base; page and site add anonymized traffic. Page rows carry no
@@ -116,18 +117,36 @@ const days = Arr.map(Arr.range(1, dayCount), (offset) => addDays(today, -offset)
 const queryCells: ReadonlyArray<Cell> = Arr.filter(
 	Arr.flatMap(days, (date) =>
 		Arr.flatMap(rankings, (ranking) =>
-			Arr.map(COUNTRIES.slice(0, 1 + Math.floor(random() * 3)), (country) => {
-				const impressions = Math.round(ranking.demand * random() * (country === "usa" ? 1 : 0.4))
-				const position = Math.max(1, ranking.position + (random() - 0.5) * 4)
+			Arr.map(COUNTRIES.slice(0, Num.sum(1, Math.floor(Num.multiply(random(), 3)))), (country) => {
+				const impressions = Num.round(
+					Num.multiply(Num.multiply(ranking.demand, random()), country === "usa" ? 1 : 0.4),
+					0,
+				)
+				const position = Num.ReducerMax.combine(
+					1,
+					Num.sum(ranking.position, Num.multiply(Num.subtract(random(), 0.5), 4)),
+				)
 				return {
 					date,
 					page: ranking.page,
 					query: ranking.query,
 					country,
 					device: pick(DEVICES),
-					clicks: Math.round(impressions * Math.min(0.4, 0.35 / position) * random() * 2),
+					clicks: Num.round(
+						Num.multiply(
+							Num.multiply(
+								Num.multiply(
+									impressions,
+									Num.ReducerMin.combine(0.4, Num.divideUnsafe(0.35, position)),
+								),
+								random(),
+							),
+							2,
+						),
+						0,
+					),
 					impressions,
-					positionSum: position * impressions,
+					positionSum: Num.multiply(position, impressions),
 				}
 			}),
 		),
@@ -144,19 +163,22 @@ const rollUp = (cells: ReadonlyArray<Cell>, withPage: boolean, anonymized: numbe
 		),
 		(group) => {
 			const first = group[0]
-			const clicks = Arr.reduce(group, 0, (sum, cell) => sum + cell.clicks)
-			const impressions = Arr.reduce(group, 0, (sum, cell) => sum + cell.impressions)
-			const positionSum = Arr.reduce(group, 0, (sum, cell) => sum + cell.positionSum)
-			const extra = Math.round(impressions * anonymized)
+			const clicks = Arr.reduce(group, 0, (sum, cell) => Num.sum(sum, cell.clicks))
+			const impressions = Arr.reduce(group, 0, (sum, cell) => Num.sum(sum, cell.impressions))
+			const positionSum = Arr.reduce(group, 0, (sum, cell) => Num.sum(sum, cell.positionSum))
+			const extra = Num.round(Num.multiply(impressions, anonymized), 0)
 			return {
 				...first,
 				page: withPage ? first.page : "",
 				query: "",
 				country: withPage ? "" : first.country,
 				device: withPage ? "" : first.device,
-				clicks: clicks + Math.round(clicks * anonymized),
-				impressions: impressions + extra,
-				positionSum: positionSum + (positionSum / impressions) * extra,
+				clicks: Num.sum(clicks, Num.round(Num.multiply(clicks, anonymized), 0)),
+				impressions: Num.sum(impressions, extra),
+				positionSum: Num.sum(
+					positionSum,
+					Num.multiply(Num.divideUnsafe(positionSum, impressions), extra),
+				),
 			}
 		},
 	)
@@ -178,7 +200,7 @@ const keyOf = (cell: Cell, dimension: string) =>
 					? cell.country
 					: cell.device
 
-const ingestedAt = toWarehouseDateTime64(Date.now())
+const ingestedAt = toWarehouseDateTime64(DateTime.nowUnsafe().epochMilliseconds)
 const rows = Arr.flatMap(GRAINS, (grain) =>
 	toDailyRows(
 		{ orgId, siteUrl, grain: grain.grain, dimensions: grain.dimensions, ingestedAt },
@@ -186,8 +208,8 @@ const rows = Arr.flatMap(GRAINS, (grain) =>
 			keys: Arr.map(grain.dimensions, (dimension) => keyOf(cell, dimension)),
 			clicks: cell.clicks,
 			impressions: cell.impressions,
-			ctr: cell.clicks / cell.impressions,
-			position: cell.positionSum / cell.impressions,
+			ctr: Num.divideUnsafe(cell.clicks, cell.impressions),
+			position: Num.divideUnsafe(cell.positionSum, cell.impressions),
 		})),
 	),
 )

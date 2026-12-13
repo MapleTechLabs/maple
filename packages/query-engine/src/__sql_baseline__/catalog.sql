@@ -1857,6 +1857,26 @@ SELECT
         GROUP BY date, sourceId, provider, account, cloudService, serviceCategory, usageType, region, resource, service, chargeCategory, currency) AS latest
         FORMAT JSON
 
+-- builder:deployment-traffic:deploymentTrafficQuery:regionalRollout  [342e8358]
+SELECT
+          traces.ServiceName AS service,
+          count() AS spans,
+          countIf(traces.StatusCode = 'Error') AS errors,
+          groupUniqArrayIf(21)(SpanAttributes['error.type'], StatusCode = 'Error' AND SpanAttributes['error.type'] != '') AS errorTypes,
+          quantile(0.95)(traces.Duration) / 1000000 AS p95Ms,
+          countIf(traces.ResourceAttributes['vcs.ref.head.revision'] NOT IN ('', 'unknown', 'N/A')) AS versioned,
+          countIf((traces.ResourceAttributes['vcs.ref.head.revision'] NOT IN ('', 'unknown', 'N/A') AND ((traces.ServiceName = 'api' AND traces.ResourceAttributes['vcs.ref.head.revision'] = 'a123456') OR (traces.ServiceName = 'web' AND traces.ResourceAttributes['vcs.ref.head.revision'] = 'b123456')))) AS matched,
+          argMax(traces.ResourceAttributes['vcs.ref.head.revision'], if(traces.ResourceAttributes['vcs.ref.head.revision'] NOT IN ('', 'unknown', 'N/A'), toUnixTimestamp64Nano(traces.Timestamp), 0)) AS lastRevision
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp < '2026-01-03 14:15:00'
+          AND traces.ServiceName IN ('api', 'web')
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
+          AND traces.ResourceAttributes['maple.region'] = 'eu'
+        GROUP BY service
+        FORMAT JSON
+
 -- builder:errors:errorCooccurringFingerprintsQuery:default  [e257ab78]
 SELECT
           toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
@@ -1872,6 +1892,24 @@ SELECT
           AND error_events_by_time.FingerprintHash != toUInt64('11640393269246331608')
         GROUP BY fingerprintHash
         ORDER BY traces DESC, count DESC
+        LIMIT 5
+        FORMAT JSON
+
+-- builder:errors:errorDetailSpanlessOccurrencesQuery:default  [66cef9a8]
+SELECT
+          error_events.Timestamp AS timestamp,
+          error_events.TraceId AS traceId,
+          error_events.ServiceName AS serviceName,
+          error_events.ErrorLabel AS errorLabel,
+          error_events.ExceptionType AS exceptionType,
+          error_events.ExceptionMessage AS exceptionMessage
+        FROM error_events
+        WHERE error_events.OrgId = 'org_sql_catalog'
+          AND error_events.FingerprintHash = toUInt64('11640393269246331608')
+          AND error_events.Timestamp >= '2026-01-01 10:30:00'
+          AND error_events.Timestamp <= '2026-01-03 14:15:00'
+          AND toString(error_events.SpanId) = ''
+        ORDER BY timestamp DESC
         LIMIT 5
         FORMAT JSON
 
@@ -1915,7 +1953,7 @@ SELECT
         LIMIT 1000
         FORMAT JSON
 
--- builder:errors:errorFingerprintSummaryQuery:default  [1673e30a]
+-- builder:errors:errorFingerprintSummaryQuery:default  [35b05345]
 SELECT
           count() AS occurrences,
           min(error_events.Timestamp) AS firstSeen,
@@ -1926,7 +1964,8 @@ SELECT
           argMax(error_events.StatusMessage, error_events.Timestamp) AS statusMessage,
           uniq(error_events.ServiceName) AS serviceCount,
           arraySort(groupUniqArrayIf(5)(error_events.ServiceName, error_events.ServiceName != '')) AS services,
-          countIf(error_events.ExceptionType = '') AS noExceptionCount
+          countIf(error_events.ExceptionType = '') AS noExceptionCount,
+          countIf(toString(error_events.SpanId) = '') AS spanlessCount
         FROM error_events
         WHERE error_events.OrgId = 'org_sql_catalog'
           AND error_events.FingerprintHash = toUInt64('11640393269246331608')
@@ -6518,7 +6557,7 @@ SELECT
         LIMIT 1000
         FORMAT JSON
 
--- builder:metrics:histogramDistributionQuery:exponential_histogram  [9e315c34]
+-- builder:metrics:histogramDistributionQuery:exponential_histogram  [7da8741d]
 SELECT
           cells.bucket AS bucket,
           if(isFinite(dLowers[dIdx]), dLowers[dIdx], NULL) AS lowerBound,
@@ -6577,6 +6616,23 @@ SELECT
           tupleElement(sumMap(range(posOff, posOff + toInt64(length(posInc))), posInc), 2) AS gPosCounts,
           tupleElement(sumMap(range(negOff, negOff + toInt64(length(negInc))), negInc), 1) AS gNegKeys,
           tupleElement(sumMap(range(negOff, negOff + toInt64(length(negInc))), negInc), 2) AS gNegCounts
+        FROM (SELECT
+          scaled.TimeUnix AS TimeUnix,
+          scaled.groupName AS groupName,
+          scaled.series AS series,
+          scaled.sMin AS sMin,
+          scaled.sMax AS sMax,
+          scaled.sObservations AS sObservations,
+          scaled.bScale AS bScale,
+          scaled.zeroInc AS zeroInc,
+          least(posCurOff, posPrevOff) AS posLow,
+          greatest(posCurOff + toInt64(length(posCur)), posPrevOff + toInt64(length(posPrev))) - posLow AS posSpan,
+          multiIf(empty(posPrev), posCur, empty(posCur) OR posSpan > 8192, emptyArrayFloat64(), arrayMap((c, p) -> greatest(c - p, 0), arrayResize(arrayConcat(arrayWithConstant(least(posCurOff - posLow, 8192), toFloat64(0)), posCur), least(posSpan, 8192)), arrayResize(arrayConcat(arrayWithConstant(least(posPrevOff - posLow, 8192), toFloat64(0)), posPrev), least(posSpan, 8192)))) AS posInc,
+          if(empty(posPrev), posCurOff, posLow) AS posOff,
+          least(negCurOff, negPrevOff) AS negLow,
+          greatest(negCurOff + toInt64(length(negCur)), negPrevOff + toInt64(length(negPrev))) - negLow AS negSpan,
+          multiIf(empty(negPrev), negCur, empty(negCur) OR negSpan > 8192, emptyArrayFloat64(), arrayMap((c, p) -> greatest(c - p, 0), arrayResize(arrayConcat(arrayWithConstant(least(negCurOff - negLow, 8192), toFloat64(0)), negCur), least(negSpan, 8192)), arrayResize(arrayConcat(arrayWithConstant(least(negPrevOff - negLow, 8192), toFloat64(0)), negPrev), least(negSpan, 8192)))) AS negInc,
+          if(empty(negPrev), negCurOff, negLow) AS negOff
         FROM (WITH hist_samples AS (
 SELECT
           metrics_exponential_histogram.TimeUnix AS TimeUnix,
@@ -6629,20 +6685,12 @@ SELECT
           bitShiftRight(toInt64(posOffset), curShift) AS posCurOff,
           if(whole, emptyArrayFloat64(), if(prevShift = 0, arrayMap(c -> toFloat64(c), prevPos), arrayPopFront(arrayDifference(arrayPushFront(arrayFilter((c, i, r) -> r = 1 OR bitAnd(toInt64(prevPosOffset) + i, bitShiftLeft(toInt64(1), prevShift) - 1) = 0, arrayCumSum(arrayMap(c -> toFloat64(c), prevPos)), arrayEnumerate(prevPos), arrayReverse(arrayEnumerate(prevPos))), toFloat64(0)))))) AS posPrev,
           bitShiftRight(toInt64(prevPosOffset), prevShift) AS posPrevOff,
-          least(posCurOff, posPrevOff) AS posLow,
-          greatest(posCurOff + toInt64(length(posCur)), posPrevOff + toInt64(length(posPrev))) - posLow AS posSpan,
-          multiIf(empty(posPrev), posCur, empty(posCur) OR posSpan > 8192, emptyArrayFloat64(), arrayMap((c, p) -> greatest(c - p, 0), arrayResize(arrayConcat(arrayWithConstant(least(posCurOff - posLow, 8192), toFloat64(0)), posCur), least(posSpan, 8192)), arrayResize(arrayConcat(arrayWithConstant(least(posPrevOff - posLow, 8192), toFloat64(0)), posPrev), least(posSpan, 8192)))) AS posInc,
-          if(empty(posPrev), posCurOff, posLow) AS posOff,
           if(curShift = 0, arrayMap(c -> toFloat64(c), neg), arrayPopFront(arrayDifference(arrayPushFront(arrayFilter((c, i, r) -> r = 1 OR bitAnd(toInt64(negOffset) + i, bitShiftLeft(toInt64(1), curShift) - 1) = 0, arrayCumSum(arrayMap(c -> toFloat64(c), neg)), arrayEnumerate(neg), arrayReverse(arrayEnumerate(neg))), toFloat64(0))))) AS negCur,
           bitShiftRight(toInt64(negOffset), curShift) AS negCurOff,
           if(whole, emptyArrayFloat64(), if(prevShift = 0, arrayMap(c -> toFloat64(c), prevNeg), arrayPopFront(arrayDifference(arrayPushFront(arrayFilter((c, i, r) -> r = 1 OR bitAnd(toInt64(prevNegOffset) + i, bitShiftLeft(toInt64(1), prevShift) - 1) = 0, arrayCumSum(arrayMap(c -> toFloat64(c), prevNeg)), arrayEnumerate(prevNeg), arrayReverse(arrayEnumerate(prevNeg))), toFloat64(0)))))) AS negPrev,
-          bitShiftRight(toInt64(prevNegOffset), prevShift) AS negPrevOff,
-          least(negCurOff, negPrevOff) AS negLow,
-          greatest(negCurOff + toInt64(length(negCur)), negPrevOff + toInt64(length(negPrev))) - negLow AS negSpan,
-          multiIf(empty(negPrev), negCur, empty(negCur) OR negSpan > 8192, emptyArrayFloat64(), arrayMap((c, p) -> greatest(c - p, 0), arrayResize(arrayConcat(arrayWithConstant(least(negCurOff - negLow, 8192), toFloat64(0)), negCur), least(negSpan, 8192)), arrayResize(arrayConcat(arrayWithConstant(least(negPrevOff - negLow, 8192), toFloat64(0)), negPrev), least(negSpan, 8192)))) AS negInc,
-          if(empty(negPrev), negCurOff, negLow) AS negOff
+          bitShiftRight(toInt64(prevNegOffset), prevShift) AS negPrevOff
         FROM hist_samples
-        WHERE hist_samples.TimeUnix >= '2026-01-01 10:30:00') AS exp_increases
+        WHERE hist_samples.TimeUnix >= '2026-01-01 10:30:00') AS scaled) AS exp_increases
         GROUP BY bucket, groupName, bScale) AS by_scale) AS rescaled
         GROUP BY bucket, groupName) AS merged) AS cells
         WHERE dCounts[dIdx] > 0
@@ -25860,7 +25908,7 @@ SELECT
         ORDER BY bucket ASC, groupName ASC
         FORMAT JSON
 
--- pipe:error_detail_traces:default:baseline  [15f8e52e]
+-- pipe:error_detail_traces:default:baseline  [6a5922ae]
 SELECT
           traces.TraceId AS traceId,
           min(traces.Timestamp) AS startTime,
@@ -25895,6 +25943,7 @@ SELECT
           AND error_events.FingerprintHash = toUInt64('11640393269246331608')
           AND error_events.Timestamp >= '2026-01-01 10:30:00'
           AND error_events.Timestamp <= '2026-01-03 14:15:00'
+          AND toString(error_events.TraceId) != ''
         GROUP BY TraceId
         ORDER BY lastErrorSeen DESC, TraceId DESC
         LIMIT 10) AS occurrence ON traces.TraceId = occurrence.TraceId
@@ -25919,6 +25968,7 @@ SELECT
           AND error_events.FingerprintHash = toUInt64('11640393269246331608')
           AND error_events.Timestamp >= '2026-01-01 10:30:00'
           AND error_events.Timestamp <= '2026-01-03 14:15:00'
+          AND toString(error_events.TraceId) != ''
         GROUP BY TraceId
         ORDER BY lastErrorSeen DESC, TraceId DESC
         LIMIT 10) AS matching_traces)
@@ -26745,13 +26795,13 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_metrics:default:baseline  [5f2ca142]
+-- pipe:list_metrics:default:baseline  [4f9da06a]
 SELECT
           metric_catalog.MetricName AS metricName,
           metric_catalog.MetricType AS metricType,
           metric_catalog.ServiceName AS serviceName,
           any(metric_catalog.MetricDescription) AS metricDescription,
-          any(metric_catalog.MetricUnit) AS metricUnit,
+          argMaxIf(MetricUnit, Hour, MetricUnit != '') AS metricUnit,
           sum(metric_catalog.DataPointCount) AS dataPointCount,
           min(metric_catalog.FirstSeen) AS firstSeen,
           max(metric_catalog.LastSeen) AS lastSeen,
@@ -29307,15 +29357,13 @@ SELECT
 ) AS duration_tiers
         FORMAT JSON
 
--- pipe:traces_facets:attribute-filtered:baseline  [f01a14b8]
+-- pipe:traces_facets:attribute-filtered:baseline  [21ecaa22]
 SELECT
-          service_tiers.name AS name,
-          sum(service_tiers.count) AS count,
-          'service' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.ServiceName AS name,
-          count() AS count
+          facet.2 AS name,
+          facet.3 AS count,
+          facet.1 AS facetType
+        FROM (SELECT
+          arrayJoin(arrayConcat(arrayMap(x -> ('service', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 50, arrayZip(sumMap([ServiceName], [toUInt64(1)]).1, sumMap([ServiceName], [toUInt64(1)]).2)), 1, 50)), arrayMap(x -> ('spanName', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([SpanName], [toUInt64(1)]).1, sumMap([SpanName], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('httpMethod', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([HttpMethod], [toUInt64(1)]).1, sumMap([HttpMethod], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('httpStatus', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([HttpStatusCode], [toUInt64(1)]).1, sumMap([HttpStatusCode], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('deploymentEnv', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([DeploymentEnv], [toUInt64(1)]).1, sumMap([DeploymentEnv], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('serviceNamespace', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([ServiceNamespace], [toUInt64(1)]).1, sumMap([ServiceNamespace], [toUInt64(1)]).2))), 1, 20)), [('errorCount', 'error', countIf(HasError = 1))])) AS facet
         FROM trace_list_mv
         WHERE trace_list_mv.OrgId = 'org_sql_catalog'
           AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
@@ -29326,223 +29374,23 @@ SELECT
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
+          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0
+          AND traces.TraceId IN (SELECT
           traces.TraceId AS traceId
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ResourceAttributes['host.name'] = 'web')
-        GROUP BY name
-) AS service_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-UNION ALL
-SELECT
-          spanName_tiers.name AS name,
-          sum(spanName_tiers.count) AS count,
-          'spanName' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.SpanName AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ResourceAttributes['host.name'] = 'web')
-          AND trace_list_mv.SpanName != ''
-        GROUP BY name
-) AS spanName_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          httpMethod_tiers.name AS name,
-          sum(httpMethod_tiers.count) AS count,
-          'httpMethod' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.HttpMethod AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ResourceAttributes['host.name'] = 'web')
-          AND trace_list_mv.HttpMethod != ''
-        GROUP BY name
-) AS httpMethod_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          httpStatus_tiers.name AS name,
-          sum(httpStatus_tiers.count) AS count,
-          'httpStatus' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.HttpStatusCode AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ResourceAttributes['host.name'] = 'web')
-          AND trace_list_mv.HttpStatusCode != ''
-        GROUP BY name
-) AS httpStatus_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          deploymentEnv_tiers.name AS name,
-          sum(deploymentEnv_tiers.count) AS count,
-          'deploymentEnv' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.DeploymentEnv AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ResourceAttributes['host.name'] = 'web')
-          AND trace_list_mv.DeploymentEnv != ''
-        GROUP BY name
-) AS deploymentEnv_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          serviceNamespace_tiers.name AS name,
-          sum(serviceNamespace_tiers.count) AS count,
-          'serviceNamespace' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.ServiceNamespace AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ResourceAttributes['host.name'] = 'web')
-          AND trace_list_mv.ServiceNamespace != ''
-        GROUP BY name
-) AS serviceNamespace_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          'error' AS name,
-          sum(errorCount_tiers.count) AS count,
-          'errorCount' AS facetType
-        FROM (
-SELECT
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ResourceAttributes['host.name'] = 'web')
-          AND trace_list_mv.HasError = 1
-) AS errorCount_tiers
+          AND ResourceAttributes['host.name'] = 'web'))) AS trace_facets
 FORMAT JSON
 
--- pipe:traces_facets:attribute-filtered:bloom  [8b2c191e]
+-- pipe:traces_facets:attribute-filtered:bloom  [8fcf984c]
 SELECT
-          service_tiers.name AS name,
-          sum(service_tiers.count) AS count,
-          'service' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.ServiceName AS name,
-          count() AS count
+          facet.2 AS name,
+          facet.3 AS count,
+          facet.1 AS facetType
+        FROM (SELECT
+          arrayJoin(arrayConcat(arrayMap(x -> ('service', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 50, arrayZip(sumMap([ServiceName], [toUInt64(1)]).1, sumMap([ServiceName], [toUInt64(1)]).2)), 1, 50)), arrayMap(x -> ('spanName', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([SpanName], [toUInt64(1)]).1, sumMap([SpanName], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('httpMethod', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([HttpMethod], [toUInt64(1)]).1, sumMap([HttpMethod], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('httpStatus', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([HttpStatusCode], [toUInt64(1)]).1, sumMap([HttpStatusCode], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('deploymentEnv', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([DeploymentEnv], [toUInt64(1)]).1, sumMap([DeploymentEnv], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('serviceNamespace', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([ServiceNamespace], [toUInt64(1)]).1, sumMap([ServiceNamespace], [toUInt64(1)]).2))), 1, 20)), [('errorCount', 'error', countIf(HasError = 1))])) AS facet
         FROM trace_list_mv
         WHERE trace_list_mv.OrgId = 'org_sql_catalog'
           AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
@@ -29553,223 +29401,23 @@ SELECT
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
+          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0
+          AND traces.TraceId IN (SELECT
           traces.TraceId AS traceId
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ((has(mapKeys(ResourceAttributes), 'host.name') AND has(mapValues(ResourceAttributes), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-        GROUP BY name
-) AS service_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-UNION ALL
-SELECT
-          spanName_tiers.name AS name,
-          sum(spanName_tiers.count) AS count,
-          'spanName' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.SpanName AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ((has(mapKeys(ResourceAttributes), 'host.name') AND has(mapValues(ResourceAttributes), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.SpanName != ''
-        GROUP BY name
-) AS spanName_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          httpMethod_tiers.name AS name,
-          sum(httpMethod_tiers.count) AS count,
-          'httpMethod' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.HttpMethod AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ((has(mapKeys(ResourceAttributes), 'host.name') AND has(mapValues(ResourceAttributes), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.HttpMethod != ''
-        GROUP BY name
-) AS httpMethod_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          httpStatus_tiers.name AS name,
-          sum(httpStatus_tiers.count) AS count,
-          'httpStatus' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.HttpStatusCode AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ((has(mapKeys(ResourceAttributes), 'host.name') AND has(mapValues(ResourceAttributes), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.HttpStatusCode != ''
-        GROUP BY name
-) AS httpStatus_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          deploymentEnv_tiers.name AS name,
-          sum(deploymentEnv_tiers.count) AS count,
-          'deploymentEnv' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.DeploymentEnv AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ((has(mapKeys(ResourceAttributes), 'host.name') AND has(mapValues(ResourceAttributes), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.DeploymentEnv != ''
-        GROUP BY name
-) AS deploymentEnv_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          serviceNamespace_tiers.name AS name,
-          sum(serviceNamespace_tiers.count) AS count,
-          'serviceNamespace' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.ServiceNamespace AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ((has(mapKeys(ResourceAttributes), 'host.name') AND has(mapValues(ResourceAttributes), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.ServiceNamespace != ''
-        GROUP BY name
-) AS serviceNamespace_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          'error' AS name,
-          sum(errorCount_tiers.count) AS count,
-          'errorCount' AS facetType
-        FROM (
-SELECT
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND ((has(mapKeys(ResourceAttributes), 'host.name') AND has(mapValues(ResourceAttributes), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.HasError = 1
-) AS errorCount_tiers
+          AND ((has(mapKeys(ResourceAttributes), 'host.name') AND has(mapValues(ResourceAttributes), 'web')) AND ResourceAttributes['host.name'] = 'web')))) AS trace_facets
 FORMAT JSON
 
--- pipe:traces_facets:attribute-filtered:text  [c46cf69a]
+-- pipe:traces_facets:attribute-filtered:text  [f76051c0]
 SELECT
-          service_tiers.name AS name,
-          sum(service_tiers.count) AS count,
-          'service' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.ServiceName AS name,
-          count() AS count
+          facet.2 AS name,
+          facet.3 AS count,
+          facet.1 AS facetType
+        FROM (SELECT
+          arrayJoin(arrayConcat(arrayMap(x -> ('service', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 50, arrayZip(sumMap([ServiceName], [toUInt64(1)]).1, sumMap([ServiceName], [toUInt64(1)]).2)), 1, 50)), arrayMap(x -> ('spanName', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([SpanName], [toUInt64(1)]).1, sumMap([SpanName], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('httpMethod', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([HttpMethod], [toUInt64(1)]).1, sumMap([HttpMethod], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('httpStatus', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([HttpStatusCode], [toUInt64(1)]).1, sumMap([HttpStatusCode], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('deploymentEnv', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([DeploymentEnv], [toUInt64(1)]).1, sumMap([DeploymentEnv], [toUInt64(1)]).2))), 1, 20)), arrayMap(x -> ('serviceNamespace', x.1, x.2), arraySlice(arrayPartialReverseSort(x -> x.2, 20, arrayFilter(x -> x.1 != '', arrayZip(sumMap([ServiceNamespace], [toUInt64(1)]).1, sumMap([ServiceNamespace], [toUInt64(1)]).2))), 1, 20)), [('errorCount', 'error', countIf(HasError = 1))])) AS facet
         FROM trace_list_mv
         WHERE trace_list_mv.OrgId = 'org_sql_catalog'
           AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
@@ -29780,212 +29428,14 @@ SELECT
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
+          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0
+          AND traces.TraceId IN (SELECT
           traces.TraceId AS traceId
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND (has(ResourceAttributeItems, concat('host.name', char(31), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-        GROUP BY name
-) AS service_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-UNION ALL
-SELECT
-          spanName_tiers.name AS name,
-          sum(spanName_tiers.count) AS count,
-          'spanName' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.SpanName AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND (has(ResourceAttributeItems, concat('host.name', char(31), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.SpanName != ''
-        GROUP BY name
-) AS spanName_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          httpMethod_tiers.name AS name,
-          sum(httpMethod_tiers.count) AS count,
-          'httpMethod' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.HttpMethod AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND (has(ResourceAttributeItems, concat('host.name', char(31), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.HttpMethod != ''
-        GROUP BY name
-) AS httpMethod_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          httpStatus_tiers.name AS name,
-          sum(httpStatus_tiers.count) AS count,
-          'httpStatus' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.HttpStatusCode AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND (has(ResourceAttributeItems, concat('host.name', char(31), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.HttpStatusCode != ''
-        GROUP BY name
-) AS httpStatus_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          deploymentEnv_tiers.name AS name,
-          sum(deploymentEnv_tiers.count) AS count,
-          'deploymentEnv' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.DeploymentEnv AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND (has(ResourceAttributeItems, concat('host.name', char(31), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.DeploymentEnv != ''
-        GROUP BY name
-) AS deploymentEnv_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          serviceNamespace_tiers.name AS name,
-          sum(serviceNamespace_tiers.count) AS count,
-          'serviceNamespace' AS facetType
-        FROM (
-SELECT
-          trace_list_mv.ServiceNamespace AS name,
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND (has(ResourceAttributeItems, concat('host.name', char(31), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.ServiceNamespace != ''
-        GROUP BY name
-) AS serviceNamespace_tiers
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 20
-UNION ALL
-SELECT
-          'error' AS name,
-          sum(errorCount_tiers.count) AS count,
-          'errorCount' AS facetType
-        FROM (
-SELECT
-          count() AS count
-        FROM trace_list_mv
-        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
-          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND positionCaseInsensitive(if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']), 'GE') > 0)
-          AND trace_list_mv.TraceId IN (SELECT
-          traces.TraceId AS traceId
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND (has(ResourceAttributeItems, concat('host.name', char(31), 'web')) AND ResourceAttributes['host.name'] = 'web'))
-          AND trace_list_mv.HasError = 1
-) AS errorCount_tiers
+          AND (has(ResourceAttributeItems, concat('host.name', char(31), 'web')) AND ResourceAttributes['host.name'] = 'web')))) AS trace_facets
 FORMAT JSON
 
 -- pipe:traces_facets:default:baseline  [c4b9c3ca]
@@ -31187,7 +30637,7 @@ SELECT
         LIMIT 10000
         FORMAT JSON
 
--- spec:metrics-timeseries-exponential-histogram-percentile:baseline  [b17f56ac]
+-- spec:metrics-timeseries-exponential-histogram-percentile:baseline  [bc3b374f]
 SELECT
           estimated.bucket AS bucket,
           estimated.groupName AS groupName,
@@ -31201,7 +30651,7 @@ SELECT
           walk.seriesCount AS seriesCount,
           walk.bMin AS bMin,
           walk.bMax AS bMax,
-          multiIf(bTotal <= 0 OR arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)) = 0, nan, wSigns[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)] = 0, toFloat64(0), wSigns[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)] > 0, exp2((wKeys[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)] + if(wCounts[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)] > 0, ((0.95 * bTotal) - (arrayCumSum(wCounts)[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)] - wCounts[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)])) / wCounts[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)], 0)) * exp2(-bLow)), -exp2((wKeys[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)] + 1 - if(wCounts[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)] > 0, ((0.95 * bTotal) - (arrayCumSum(wCounts)[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)] - wCounts[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)])) / wCounts[greatest(arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)), 1)], 0)) * exp2(-bLow))) AS estimate
+          multiIf(bTotal <= 0 OR wIndex = 0, nan, wSigns[wAt] = 0, toFloat64(0), wSigns[wAt] > 0, exp2((wKeys[wAt] + if(wCounts[wAt] > 0, ((0.95 * bTotal) - (arrayCumSum(wCounts)[wAt] - wCounts[wAt])) / wCounts[wAt], 0)) * exp2(-bLow)), -exp2((wKeys[wAt] + 1 - if(wCounts[wAt] > 0, ((0.95 * bTotal) - (arrayCumSum(wCounts)[wAt] - wCounts[wAt])) / wCounts[wAt], 0)) * exp2(-bLow))) AS estimate
         FROM (SELECT
           merged.bucket AS bucket,
           merged.groupName AS groupName,
@@ -31213,7 +30663,9 @@ SELECT
           merged.bTotal AS bTotal,
           arrayConcat(arrayReverse(negCounts), [bZero], posCounts) AS wCounts,
           arrayConcat(arrayReverse(negKeys), [toInt64(0)], posKeys) AS wKeys,
-          arrayConcat(arrayWithConstant(length(negKeys), toInt32(-1)), [toInt32(0)], arrayWithConstant(length(posKeys), toInt32(1))) AS wSigns
+          arrayConcat(arrayWithConstant(length(negKeys), toInt32(-1)), [toInt32(0)], arrayWithConstant(length(posKeys), toInt32(1))) AS wSigns,
+          arrayFirstIndex(c -> c >= (0.95 * bTotal), arrayCumSum(wCounts)) AS wIndex,
+          greatest(wIndex, 1) AS wAt
         FROM (SELECT
           rescaled.bucket AS bucket,
           rescaled.groupName AS groupName,
@@ -31257,6 +30709,23 @@ SELECT
           tupleElement(sumMap(range(posOff, posOff + toInt64(length(posInc))), posInc), 2) AS gPosCounts,
           tupleElement(sumMap(range(negOff, negOff + toInt64(length(negInc))), negInc), 1) AS gNegKeys,
           tupleElement(sumMap(range(negOff, negOff + toInt64(length(negInc))), negInc), 2) AS gNegCounts
+        FROM (SELECT
+          scaled.TimeUnix AS TimeUnix,
+          scaled.groupName AS groupName,
+          scaled.series AS series,
+          scaled.sMin AS sMin,
+          scaled.sMax AS sMax,
+          scaled.sObservations AS sObservations,
+          scaled.bScale AS bScale,
+          scaled.zeroInc AS zeroInc,
+          least(posCurOff, posPrevOff) AS posLow,
+          greatest(posCurOff + toInt64(length(posCur)), posPrevOff + toInt64(length(posPrev))) - posLow AS posSpan,
+          multiIf(empty(posPrev), posCur, empty(posCur) OR posSpan > 8192, emptyArrayFloat64(), arrayMap((c, p) -> greatest(c - p, 0), arrayResize(arrayConcat(arrayWithConstant(least(posCurOff - posLow, 8192), toFloat64(0)), posCur), least(posSpan, 8192)), arrayResize(arrayConcat(arrayWithConstant(least(posPrevOff - posLow, 8192), toFloat64(0)), posPrev), least(posSpan, 8192)))) AS posInc,
+          if(empty(posPrev), posCurOff, posLow) AS posOff,
+          least(negCurOff, negPrevOff) AS negLow,
+          greatest(negCurOff + toInt64(length(negCur)), negPrevOff + toInt64(length(negPrev))) - negLow AS negSpan,
+          multiIf(empty(negPrev), negCur, empty(negCur) OR negSpan > 8192, emptyArrayFloat64(), arrayMap((c, p) -> greatest(c - p, 0), arrayResize(arrayConcat(arrayWithConstant(least(negCurOff - negLow, 8192), toFloat64(0)), negCur), least(negSpan, 8192)), arrayResize(arrayConcat(arrayWithConstant(least(negPrevOff - negLow, 8192), toFloat64(0)), negPrev), least(negSpan, 8192)))) AS negInc,
+          if(empty(negPrev), negCurOff, negLow) AS negOff
         FROM (WITH hist_samples AS (
 SELECT
           metrics_exponential_histogram.TimeUnix AS TimeUnix,
@@ -31308,20 +30777,12 @@ SELECT
           bitShiftRight(toInt64(posOffset), curShift) AS posCurOff,
           if(whole, emptyArrayFloat64(), if(prevShift = 0, arrayMap(c -> toFloat64(c), prevPos), arrayPopFront(arrayDifference(arrayPushFront(arrayFilter((c, i, r) -> r = 1 OR bitAnd(toInt64(prevPosOffset) + i, bitShiftLeft(toInt64(1), prevShift) - 1) = 0, arrayCumSum(arrayMap(c -> toFloat64(c), prevPos)), arrayEnumerate(prevPos), arrayReverse(arrayEnumerate(prevPos))), toFloat64(0)))))) AS posPrev,
           bitShiftRight(toInt64(prevPosOffset), prevShift) AS posPrevOff,
-          least(posCurOff, posPrevOff) AS posLow,
-          greatest(posCurOff + toInt64(length(posCur)), posPrevOff + toInt64(length(posPrev))) - posLow AS posSpan,
-          multiIf(empty(posPrev), posCur, empty(posCur) OR posSpan > 8192, emptyArrayFloat64(), arrayMap((c, p) -> greatest(c - p, 0), arrayResize(arrayConcat(arrayWithConstant(least(posCurOff - posLow, 8192), toFloat64(0)), posCur), least(posSpan, 8192)), arrayResize(arrayConcat(arrayWithConstant(least(posPrevOff - posLow, 8192), toFloat64(0)), posPrev), least(posSpan, 8192)))) AS posInc,
-          if(empty(posPrev), posCurOff, posLow) AS posOff,
           if(curShift = 0, arrayMap(c -> toFloat64(c), neg), arrayPopFront(arrayDifference(arrayPushFront(arrayFilter((c, i, r) -> r = 1 OR bitAnd(toInt64(negOffset) + i, bitShiftLeft(toInt64(1), curShift) - 1) = 0, arrayCumSum(arrayMap(c -> toFloat64(c), neg)), arrayEnumerate(neg), arrayReverse(arrayEnumerate(neg))), toFloat64(0))))) AS negCur,
           bitShiftRight(toInt64(negOffset), curShift) AS negCurOff,
           if(whole, emptyArrayFloat64(), if(prevShift = 0, arrayMap(c -> toFloat64(c), prevNeg), arrayPopFront(arrayDifference(arrayPushFront(arrayFilter((c, i, r) -> r = 1 OR bitAnd(toInt64(prevNegOffset) + i, bitShiftLeft(toInt64(1), prevShift) - 1) = 0, arrayCumSum(arrayMap(c -> toFloat64(c), prevNeg)), arrayEnumerate(prevNeg), arrayReverse(arrayEnumerate(prevNeg))), toFloat64(0)))))) AS negPrev,
-          bitShiftRight(toInt64(prevNegOffset), prevShift) AS negPrevOff,
-          least(negCurOff, negPrevOff) AS negLow,
-          greatest(negCurOff + toInt64(length(negCur)), negPrevOff + toInt64(length(negPrev))) - negLow AS negSpan,
-          multiIf(empty(negPrev), negCur, empty(negCur) OR negSpan > 8192, emptyArrayFloat64(), arrayMap((c, p) -> greatest(c - p, 0), arrayResize(arrayConcat(arrayWithConstant(least(negCurOff - negLow, 8192), toFloat64(0)), negCur), least(negSpan, 8192)), arrayResize(arrayConcat(arrayWithConstant(least(negPrevOff - negLow, 8192), toFloat64(0)), negPrev), least(negSpan, 8192)))) AS negInc,
-          if(empty(negPrev), negCurOff, negLow) AS negOff
+          bitShiftRight(toInt64(prevNegOffset), prevShift) AS negPrevOff
         FROM hist_samples
-        WHERE hist_samples.TimeUnix >= '2026-01-01 10:30:00') AS exp_increases
+        WHERE hist_samples.TimeUnix >= '2026-01-01 10:30:00') AS scaled) AS exp_increases
         GROUP BY bucket, groupName, bScale) AS by_scale) AS rescaled
         GROUP BY bucket, groupName) AS merged) AS walk) AS estimated
         WHERE isFinite(estimate)

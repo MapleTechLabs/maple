@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { McpReadService } from "@maple/backend/services/mcp/McpReadService"
 import { McpOverviewRequest, McpToolRequest } from "@maple/domain/http"
 import { MCP_CLIENT_KINDS } from "@maple/domain/mcp-clients"
@@ -12,7 +12,8 @@ import type { McpToolRegistrar } from "./types"
 
 const WINDOW = P.timeWindow({ defaultHours: 24 })
 const NS_PER_MS = 1_000_000
-const nsToMs = (ns: number) => Math.round((ns / NS_PER_MS) * 100) / 100
+const nsToMs = (ns: number) =>
+	Num.divideUnsafe(Num.round(Num.multiply(Num.divideUnsafe(ns, NS_PER_MS), 100), 0), 100)
 
 export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 	server.define({
@@ -89,7 +90,8 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 						tool: response.tool,
 						calls: response.calls,
 						errors: response.errors,
-						errorRate: response.calls === 0 ? 0 : response.errors / response.calls,
+						errorRate:
+							response.calls === 0 ? 0 : Num.divideUnsafe(response.errors, response.calls),
 						clients: response.clients,
 						lastCallMs: response.lastCallMs,
 						errorGroups: Arr.map(response.errorGroups, (group) => ({
@@ -131,7 +133,9 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 					calls: response.totals.calls,
 					errors: response.totals.errors,
 					errorRate:
-						response.totals.calls === 0 ? 0 : response.totals.errors / response.totals.calls,
+						response.totals.calls === 0
+							? 0
+							: Num.divideUnsafe(response.totals.errors, response.totals.calls),
 					statusErrors: response.totals.statusErrors,
 					p50Ms: nsToMs(response.totals.p50),
 					p90Ms: nsToMs(response.totals.p90),
@@ -141,7 +145,7 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 					tool: row.tool,
 					calls: row.calls,
 					errors: row.errors,
-					errorRate: row.calls === 0 ? 0 : row.errors / row.calls,
+					errorRate: row.calls === 0 ? 0 : Num.divideUnsafe(row.errors, row.calls),
 					p50Ms: nsToMs(row.p50),
 					p90Ms: nsToMs(row.p90),
 					p95Ms: nsToMs(row.p95),
@@ -153,7 +157,7 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 					kind: row.kind,
 					calls: row.calls,
 					errors: row.errors,
-					errorRate: row.calls === 0 ? 0 : row.errors / row.calls,
+					errorRate: row.calls === 0 ? 0 : Num.divideUnsafe(row.errors, row.calls),
 					p50Ms: nsToMs(row.p50),
 					p95Ms: nsToMs(row.p95),
 					connects: row.connects,
@@ -284,7 +288,7 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 			]
 			if (tools.length > 0) {
 				blocks.push(
-					doc.heading(`Tools (top ${Math.min(tools.length, 25)} of ${tools.length})`),
+					doc.heading(`Tools (top ${Num.ReducerMin.combine(tools.length, 25)} of ${tools.length})`),
 					doc.table(
 						["Tool", "Calls", "Failed", "Err %", "P50", "P95", "Top Error"],
 						Arr.map(tools.slice(0, 25), (t) => [
@@ -345,8 +349,8 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 				)
 			}
 
-			const worstTool = Arr.filter([...tools], (t) => t.errors > 0).sort(
-				(a, b) => b.errorRate - a.errorRate,
+			const worstTool = Arr.filter([...tools], (t) => t.errors > 0).sort((a, b) =>
+				Num.subtract(b.errorRate, a.errorRate),
 			)[0]
 			const selectionArgs = {
 				...(output.selection.client === undefined ? undefined : { client: output.selection.client }),

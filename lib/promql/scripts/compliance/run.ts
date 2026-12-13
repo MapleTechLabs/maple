@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Result } from "effect"
+import { Number as Num, Result } from "effect"
 import { memorySource, type QueryResult, runQuery } from "../../src/index"
 import { buildDataset, DATA_END_MS, DATA_START_MS, toOpenMetrics } from "./dataset"
 import { ALL_QUERIES, EXPECTED_ERRORS, LATER_UPSTREAM_FIXES } from "./queries"
@@ -64,7 +64,7 @@ const startPrometheus = (data: string): void => {
 }
 
 const waitReady = async (): Promise<void> => {
-	for (let i = 0; i < 60; i++) {
+	for (let i = 0; i < 60; i = Num.increment(i)) {
 		const ok = await fetch(`http://localhost:${PORT}/-/ready`).then(
 			(r) => r.ok,
 			() => false,
@@ -91,7 +91,7 @@ const promQuery = async (path: string, params: Record<string, string>): Promise<
 	const { resultType, result } = body.data
 	if (resultType === "scalar") {
 		const [t, v] = result as [number, string]
-		return { resultType, series: [{ labels: {}, points: [[t * 1000, parseValue(v)]] }] }
+		return { resultType, series: [{ labels: {}, points: [[Num.multiply(t, 1000), parseValue(v)]] }] }
 	}
 	if (resultType === "vector") {
 		return {
@@ -99,7 +99,7 @@ const promQuery = async (path: string, params: Record<string, string>): Promise<
 			series: (result as Array<{ metric: Record<string, string>; value: [number, string] }>).map(
 				(s) => ({
 					labels: s.metric,
-					points: [[s.value[0] * 1000, parseValue(s.value[1])]],
+					points: [[Num.multiply(s.value[0], 1000), parseValue(s.value[1])]],
 				}),
 			),
 		}
@@ -109,7 +109,7 @@ const promQuery = async (path: string, params: Record<string, string>): Promise<
 		series: (result as Array<{ metric: Record<string, string>; values: Array<[number, string]> }>).map(
 			(s) => ({
 				labels: s.metric,
-				points: s.values.map(([t, v]) => [t * 1000, parseValue(v)]),
+				points: s.values.map(([t, v]) => [Num.multiply(t, 1000), parseValue(v)]),
 			}),
 		),
 	}
@@ -141,7 +141,8 @@ const close = (a: number, b: number): boolean =>
 	a === b ||
 	(Number.isFinite(a) &&
 		Number.isFinite(b) &&
-		Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b)))
+		Math.abs(Num.subtract(a, b)) <=
+			Num.multiply(1e-6, Num.ReducerMax.combineAll([1, Math.abs(a), Math.abs(b)])))
 
 const diff = (typedExpected: Typed, typedActual: Typed): string | undefined => {
 	if (typedExpected.resultType !== typedActual.resultType)
@@ -182,14 +183,22 @@ const main = async (): Promise<void> => {
 	for (const query of ALL_QUERIES.filter((q) => filter === undefined || q.includes(filter))) {
 		for (const stepMs of [15_000, 60_000, 37_000]) {
 			cases.push({
-				name: `range step=${stepMs / 1000}s`,
+				name: `range step=${Num.divideUnsafe(stepMs, 1000)}s`,
 				query,
-				params: { startMs: DATA_START_MS + 1800_000, endMs: DATA_END_MS - 600_000, stepMs },
+				params: {
+					startMs: Num.sum(DATA_START_MS, 1800_000),
+					endMs: Num.subtract(DATA_END_MS, 600_000),
+					stepMs,
+				},
 			})
 		}
-		for (const at of [DATA_START_MS + 3600_000, DATA_START_MS + 3600_000 + 7_000, DATA_END_MS]) {
+		for (const at of [
+			Num.sum(DATA_START_MS, 3600_000),
+			Num.sum(Num.sum(DATA_START_MS, 3600_000), 7_000),
+			DATA_END_MS,
+		]) {
 			cases.push({
-				name: `instant @${(at - DATA_START_MS) / 1000}s`,
+				name: `instant @${Num.divideUnsafe(Num.subtract(at, DATA_START_MS), 1000)}s`,
 				query,
 				params: { startMs: at, endMs: at, stepMs: 0 },
 			})
@@ -201,12 +210,12 @@ const main = async (): Promise<void> => {
 		const { startMs, endMs, stepMs } = c.params
 		const expected =
 			startMs === endMs
-				? await promQuery("query", { query: c.query, time: String(startMs / 1000) })
+				? await promQuery("query", { query: c.query, time: String(Num.divideUnsafe(startMs, 1000)) })
 				: await promQuery("query_range", {
 						query: c.query,
-						start: String(startMs / 1000),
-						end: String(endMs / 1000),
-						step: String(stepMs / 1000),
+						start: String(Num.divideUnsafe(startMs, 1000)),
+						end: String(Num.divideUnsafe(endMs, 1000)),
+						step: String(Num.divideUnsafe(stepMs, 1000)),
 					})
 		const result = runQuery(c.query, c.params, source)
 		// Both sides failing only passes for a query listed as an expected error.
@@ -226,15 +235,15 @@ const main = async (): Promise<void> => {
 		// A later upstream fix explains a different value, never an error on either side.
 		const valuesDiffer = typeof expected !== "string" && !wantsError && Result.isSuccess(result)
 		if (problem !== undefined && valuesDiffer && LATER_UPSTREAM_FIXES.has(c.query)) {
-			upstreamFixed += 1
+			upstreamFixed = Num.increment(upstreamFixed)
 			console.log(`DIFF ${c.query}  [${c.name}] (follows a later Prometheus fix)\n     ${problem}`)
 		} else if (problem !== undefined) {
-			failures += 1
+			failures = Num.increment(failures)
 			console.log(`FAIL ${c.query}  [${c.name}]\n     ${problem}`)
 		}
 	}
 	console.log(
-		`\n${cases.length - failures - upstreamFixed}/${cases.length} cases match, ${upstreamFixed} follow a later Prometheus fix`,
+		`\n${Num.subtract(Num.subtract(cases.length, failures), upstreamFixed)}/${cases.length} cases match, ${upstreamFixed} follow a later Prometheus fix`,
 	)
 	if (!keep) docker("rm", "-f", CONTAINER)
 	process.exit(failures === 0 ? 0 : 1)

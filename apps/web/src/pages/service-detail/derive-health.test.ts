@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime"
 import { describe, expect, test } from "vitest"
 import type { DetailPoint } from "../../kit/service-metrics/points"
 import { deriveHealth } from "./derive-health"
@@ -5,7 +6,7 @@ import { deriveHealth } from "./derive-health"
 const START = Date.parse("2026-11-15T11:00:00Z")
 
 const point = (index: number, patch: Partial<DetailPoint> = {}): DetailPoint => ({
-	bucket: new Date(START + index * 60_000).toISOString(),
+	bucket: DateTime.formatIso(DateTime.makeUnsafe(START + index * 60_000)),
 	throughput: 600,
 	tracedThroughput: 600,
 	hasSampling: false,

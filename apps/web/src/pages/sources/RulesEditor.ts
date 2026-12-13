@@ -21,7 +21,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { FieldIds, FieldState } from "@maple/views/kit/field.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import type { SourceSignal } from "@maple/primitives"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	type AttributeDraft,
 	expiryChoicesOf,
@@ -83,7 +83,7 @@ const Pick = <M>(
 	ToggleGroup(h, {
 		label: group.label,
 		values: [group.selected],
-		highlightedIndex: Math.max(0, group.values.indexOf(group.selected)),
+		highlightedIndex: Num.ReducerMax.combine(0, group.values.indexOf(group.selected)),
 		onClick: (value) => group.onPick(value),
 		onArrow: (index) => options.onArrow(group.label, index),
 		variant: "outline",

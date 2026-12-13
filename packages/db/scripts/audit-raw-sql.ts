@@ -14,7 +14,16 @@
  */
 import { rawSqlIssue, type RawSqlIssue } from "@maple/domain/raw-sql"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { Effect, ManagedRuntime, Redacted, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Effect,
+	ManagedRuntime,
+	Redacted,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import type * as Statement from "effect/sql/Statement"
 import { dataSourceRawSql } from "@maple/widgets/dashboard"
@@ -124,7 +133,7 @@ const audit = async (databaseUrl: string, asJson: boolean): Promise<number> => {
 		const sourceFormCounts = { kind: 0, route: 0 }
 		for (const dashboard of dashboards) {
 			for (const widget of rawSqlWidgets(dashboard.payload_json)) {
-				sourceFormCounts[widget.sourceForm] += 1
+				sourceFormCounts[widget.sourceForm] = Num.increment(sourceFormCounts[widget.sourceForm])
 				const issue = rawSqlIssue(widget.sql)
 				if (issue !== null) {
 					findings.push({
@@ -166,9 +175,9 @@ const audit = async (databaseUrl: string, asJson: boolean): Promise<number> => {
 			}
 			const byCode = new Map<string, number>()
 			for (const finding of findings)
-				byCode.set(finding.issue.code, (byCode.get(finding.issue.code) ?? 0) + 1)
+				byCode.set(finding.issue.code, Num.increment(byCode.get(finding.issue.code) ?? 0))
 			console.log("By reason:")
-			for (const [code, count] of [...byCode].sort((a, b) => b[1] - a[1])) {
+			for (const [code, count] of [...byCode].sort((a, b) => Num.subtract(b[1], a[1]))) {
 				console.log(`  ${count}× ${code}`)
 			}
 		}

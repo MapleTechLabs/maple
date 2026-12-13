@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { McpReadService } from "@maple/backend/services/mcp/McpReadService"
 import { McpServersRequest } from "@maple/domain/http"
 import { computeBucketSecondsForRange } from "@maple/query-engine"
@@ -12,7 +12,8 @@ import type { McpToolRegistrar } from "./types"
 const WINDOW = P.timeWindow({ defaultHours: 24 })
 const NS_PER_MS = 1_000_000
 
-const nsToMs = (ns: number) => Math.round((ns / NS_PER_MS) * 100) / 100
+const nsToMs = (ns: number) =>
+	Num.divideUnsafe(Num.round(Num.multiply(Num.divideUnsafe(ns, NS_PER_MS), 100), 0), 100)
 
 export function registerListMcpServersTool(server: McpToolRegistrar) {
 	server.define({
@@ -48,7 +49,7 @@ export function registerListMcpServersTool(server: McpToolRegistrar) {
 					protocolVersion: row.protocolVersion,
 					calls: row.calls,
 					errors: row.errors,
-					errorRate: row.calls === 0 ? 0 : row.errors / row.calls,
+					errorRate: row.calls === 0 ? 0 : Num.divideUnsafe(row.errors, row.calls),
 					p95Ms: nsToMs(row.p95),
 					tools: row.tools,
 					topClient: row.topClient,
@@ -59,8 +60,8 @@ export function registerListMcpServersTool(server: McpToolRegistrar) {
 		}),
 		render: (output) => {
 			const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
-			const failing = Arr.filter(output.servers, (s) => s.errors > 0).sort(
-				(a, b) => b.errorRate - a.errorRate,
+			const failing = Arr.filter(output.servers, (s) => s.errors > 0).sort((a, b) =>
+				Num.subtract(b.errorRate, a.errorRate),
 			)
 			return {
 				title: "MCP servers",
@@ -102,7 +103,7 @@ export function registerListMcpServersTool(server: McpToolRegistrar) {
 										formatNumber(s.tools),
 										s.topClient === ""
 											? "-"
-											: `${s.topClient} (${Math.round(s.topClientShare * 100)}%)`,
+											: `${s.topClient} (${Num.round(Num.multiply(s.topClientShare, 100), 0)}%)`,
 									]),
 								),
 							],

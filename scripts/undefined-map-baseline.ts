@@ -16,7 +16,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 
 const RULE = "maple/no-manual-undefined-map"
 const root = join(import.meta.dir, "..")
@@ -116,7 +116,7 @@ const countsIn = (
 		const file = filename.replaceAll("\\", "/")
 		// Only a parse or analysis failure comes without a rule code.
 		if (code === undefined) unread.add(file)
-		if (code === "maple(no-manual-undefined-map)") counts[file] = (counts[file] ?? 0) + 1
+		if (code === "maple(no-manual-undefined-map)") counts[file] = Num.increment(counts[file] ?? 0)
 	}
 	return { counts, unread: [...unread] }
 }
@@ -215,7 +215,7 @@ if (grew.length > 0 && !allowIncrease) {
 	)
 	for (const [file, count] of grew.slice(0, 40))
 		console.error(`  ${file}: ${previous[file] ?? 0} → ${count}`)
-	if (grew.length > 40) console.error(`  … and ${grew.length - 40} more`)
+	if (grew.length > 40) console.error(`  … and ${Num.subtract(grew.length, 40)} more`)
 	process.exit(1)
 }
 
@@ -231,7 +231,10 @@ for (const { pull, counts } of openPullCounts()) {
 		held.push(`  #${pull}  ${file}: ${own} → ${count}`)
 		// Each pull request's change is added to the others': two of them may land in the same file.
 		const [least, most] = windows[file] ?? [own, own]
-		windows[file] = [Math.max(0, least + Math.min(0, count - own)), most + Math.max(0, count - own)]
+		windows[file] = [
+			Num.ReducerMax.combine(0, Num.sum(least, Num.ReducerMin.combine(0, Num.subtract(count, own)))),
+			Num.sum(most, Num.ReducerMax.combine(0, Num.subtract(count, own))),
+		]
 	}
 }
 
@@ -246,7 +249,7 @@ const WINDOW = /\[\s+(\d+),\s+(\d+)\s+\]/g
 writeFileSync(baselineFile, `${encodeJsonTabbed(sorted).replace(WINDOW, "[$1, $2]")}\n`)
 
 const total = (counts: Record<string, number>) =>
-	Arr.reduce(Rec.values(counts), 0, (sum, count) => sum + count)
+	Arr.reduce(Rec.values(counts), 0, (sum, count) => Num.sum(sum, count))
 const mostOf = Rec.map(windows, ([, most]) => most)
 console.log(
 	`undefined-map baseline: ${total(previous)} → ${total(mostOf)} tolerated sites in ${Rec.keys(sorted).length} files (${total(current)} in this tree)`,

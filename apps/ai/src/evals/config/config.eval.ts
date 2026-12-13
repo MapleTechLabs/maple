@@ -8,7 +8,7 @@
  * Every task is capability tier, so the run reports and never gates. See `../README.md`.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Console, Effect } from "effect"
+import { Number as Num, Console, Effect } from "effect"
 import { McpToolExecutor, type McpToolExecutorApi } from "../../mcp/dispatcher"
 import { asCaller, makeEvalRuntime, type EvalRuntime } from "../../mcp/__evals__/eval-runtime"
 import { installFakeWarehouse, restoreWarehouse } from "../../mcp/__evals__/fake-warehouse"
@@ -41,34 +41,39 @@ afterAll(async () => {
 })
 
 describe.skipIf(!hasEvalCredentials())("configuration eval", () => {
-	it("runs every selected task k times", { timeout: 60 * 60 * 1000 }, async () => {
-		const settings = runSettings()
-		const tasks = selectTasks(CONFIG_TASKS, settings)
-		const runtime = rt
-		const toolExecutor = executor
-		if (runtime === undefined || toolExecutor === undefined) throw new Error("eval runtime was not built")
+	it(
+		"runs every selected task k times",
+		{ timeout: Num.multiply(Num.multiply(60, 60), 1000) },
+		async () => {
+			const settings = runSettings()
+			const tasks = selectTasks(CONFIG_TASKS, settings)
+			const runtime = rt
+			const toolExecutor = executor
+			if (runtime === undefined || toolExecutor === undefined)
+				throw new Error("eval runtime was not built")
 
-		const summary = await Effect.runPromise(
-			runSuite({
-				suite: "config",
-				model: evalModel().model.name,
-				tasks,
-				k: settings.k,
-				concurrency: settings.concurrency,
-				trial: (task) =>
-					solveChatTurn({
-						executor: toolExecutor,
-						tenant: runtime.tenant,
-						text: task.input,
-						maxToolCalls: task.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS,
-					}).pipe(
-						Effect.map((transcript) => ({
-							transcript,
-							grade: grade(task.expect, transcript.calls, transcript.answer),
-						})),
-					),
-			}).pipe(Effect.tap((result) => Console.info(`\n${renderSummary(result)}\n`))),
-		)
-		expect(summary.cost.trials).toBe(tasks.length * settings.k)
-	})
+			const summary = await Effect.runPromise(
+				runSuite({
+					suite: "config",
+					model: evalModel().model.name,
+					tasks,
+					k: settings.k,
+					concurrency: settings.concurrency,
+					trial: (task) =>
+						solveChatTurn({
+							executor: toolExecutor,
+							tenant: runtime.tenant,
+							text: task.input,
+							maxToolCalls: task.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS,
+						}).pipe(
+							Effect.map((transcript) => ({
+								transcript,
+								grade: grade(task.expect, transcript.calls, transcript.answer),
+							})),
+						),
+				}).pipe(Effect.tap((result) => Console.info(`\n${renderSummary(result)}\n`))),
+			)
+			expect(summary.cost.trials).toBe(Num.multiply(tasks.length, settings.k))
+		},
+	)
 })

@@ -11,7 +11,7 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { ruleHref } from "../../../kit/alert-links"
 import { chainSummary } from "../model/shared/escalation-chains"
 import { GatedControl } from "../../../kit/GatedControl"
@@ -86,7 +86,7 @@ const UsedBy = (h: H, v: ChainView) => {
 	if (v.chain === null) return null
 	const ruleIds = v.chain.rule_ids
 	const rules = Arr.filter(v.rules ?? [], (rule) => Arr.some(ruleIds, (id) => id === rule.id))
-	const others = ruleIds.length - rules.length
+	const others = Num.subtract(ruleIds.length, rules.length)
 	return VStack(h, { gap: "1.5" }).children(
 		Typography(h, { size: "xs", tone: "muted", weight: "medium" }).children(
 			ruleIds.length === 0

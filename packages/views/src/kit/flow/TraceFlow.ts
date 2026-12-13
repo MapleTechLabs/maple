@@ -3,7 +3,7 @@
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { findSpanById } from "../../service-map/trace-flow/flow-graph"
 import {
 	buildFlowGraph,
@@ -129,15 +129,18 @@ const visible = (node: PlacedNode, viewport: Viewport, pane: Pane): boolean =>
 
 const edgeVisible = (source: PlacedNode, target: PlacedNode, viewport: Viewport, pane: Pane): boolean => {
 	if (source.measured === undefined || target.measured === undefined) return false
-	const x = Math.min(source.position.x, target.position.x)
-	const y = Math.min(source.position.y, target.position.y)
-	const x2 = Math.max(source.position.x + source.measured.width, target.position.x + target.measured.width)
-	const y2 = Math.max(
-		source.position.y + source.measured.height,
-		target.position.y + target.measured.height,
+	const x = Num.ReducerMin.combine(source.position.x, target.position.x)
+	const y = Num.ReducerMin.combine(source.position.y, target.position.y)
+	const x2 = Num.ReducerMax.combine(
+		Num.sum(source.position.x, source.measured.width),
+		Num.sum(target.position.x, target.measured.width),
+	)
+	const y2 = Num.ReducerMax.combine(
+		Num.sum(source.position.y, source.measured.height),
+		Num.sum(target.position.y, target.measured.height),
 	)
 	return isRectVisible(
-		{ x, y, width: x2 === x ? 1 : x2 - x, height: y2 === y ? 1 : y2 - y },
+		{ x, y, width: x2 === x ? 1 : Num.subtract(x2, x), height: y2 === y ? 1 : Num.subtract(y2, y) },
 		viewport,
 		pane,
 	)

@@ -1,6 +1,6 @@
 /** The errors hub's wire fixtures: issues, warehouse rows and investigations, as the API answers them. */
 import { encodePublicId, PublicIdPrefixes, V2ErrorIssue, V2Investigation } from "@maple/domain/http/v2"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, BigInt as Big, DateTime, Array as Arr, Schema, String as Str } from "effect"
 
 export const HUB_ORG = "org_parity"
 export const HUB_NOW = Date.UTC(2026, 9, 1, 12)
@@ -30,11 +30,11 @@ const ASSIGNEE = {
 
 export const hubIssue = (index: number, overrides: Readonly<Record<string, unknown>> = {}): V2ErrorIssue =>
 	decodeIssue({
-		id: PUBLIC_ISSUE_IDS[index % PUBLIC_ISSUE_IDS.length],
+		id: PUBLIC_ISSUE_IDS[Num.remainder(index, PUBLIC_ISSUE_IDS.length)],
 		object: "error_issue",
 		kind: "error",
-		fingerprint_hash: String(12660752272409977512n + BigInt(index)),
-		service_name: index % 2 === 0 ? "payment-svc" : "checkout-api",
+		fingerprint_hash: String(Big.sum(12660752272409977512n, BigInt(index))),
+		service_name: Num.remainder(index, 2) === 0 ? "payment-svc" : "checkout-api",
 		exception_type: index === 1 ? "Error" : "ConnectionTimeout",
 		exception_message:
 			index === 1
@@ -54,7 +54,7 @@ export const hubIssue = (index: number, overrides: Readonly<Record<string, unkno
 		notes: null,
 		first_seen_at: "2026-09-20T10:00:00.000Z",
 		last_seen_at: index === 3 ? "2026-09-01T08:00:00.000Z" : `2026-10-01T1${index}:44:00.000Z`,
-		occurrence_count: 12 + index * 40,
+		occurrence_count: Num.sum(12, Num.multiply(index, 40)),
 		resolved_at: null,
 		last_resolved_at: null,
 		last_regressed_at: null,
@@ -94,20 +94,20 @@ export const hubVolume = (issues: ReadonlyArray<V2ErrorIssue>) =>
 		fingerprintHash: issue.fingerprint_hash,
 		errorLabel: issue.error_label,
 		sampleMessage: issue.exception_message,
-		count: 900 - index * 300,
+		count: Num.subtract(900, Num.multiply(index, 300)),
 		affectedServicesCount: 1,
-		firstSeen: new Date("2026-09-30T12:00:00Z"),
-		lastSeen: new Date("2026-10-01T11:44:00Z"),
+		firstSeen: DateTime.toDateUtc(DateTime.makeUnsafe("2026-09-30T12:00:00Z")),
+		lastSeen: DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-01T11:44:00Z")),
 	}))
 
 const pad = (value: number) => Str.padStart(2, "0")(String(value))
 
 /** Warehouse bucket `index`, 45 minutes apart from the window's start (UTC). */
 const bucketAt = (index: number) => {
-	const minutes = 12 * 60 + index * 45
-	const day = minutes >= 24 * 60 ? "2026-10-01" : "2026-09-30"
-	const ofDay = minutes % (24 * 60)
-	return `${day} ${pad(Math.floor(ofDay / 60))}:${pad(ofDay % 60)}:00`
+	const minutes = Num.sum(Num.multiply(12, 60), Num.multiply(index, 45))
+	const day = minutes >= Num.multiply(24, 60) ? "2026-10-01" : "2026-09-30"
+	const ofDay = Num.remainder(minutes, Num.multiply(24, 60))
+	return `${day} ${pad(Math.floor(Num.divideUnsafe(ofDay, 60)))}:${pad(Num.remainder(ofDay, 60))}:00`
 }
 
 /** The first issue surges into the window's end; the others hold steady. */
@@ -116,7 +116,12 @@ export const hubSpark = (issues: ReadonlyArray<V2ErrorIssue>) =>
 		fingerprintHash: issue.fingerprint_hash,
 		points: Arr.map(Arr.range(0, 31), (bucket) => ({
 			bucket: bucketAt(bucket),
-			count: index === 0 ? (bucket > 28 ? 120 : 2) : 10 + ((bucket * 7) % 5),
+			count:
+				index === 0
+					? bucket > 28
+						? 120
+						: 2
+					: Num.sum(10, Num.remainder(Num.multiply(bucket, 7), 5)),
 		})),
 	}))
 

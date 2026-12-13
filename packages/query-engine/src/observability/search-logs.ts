@@ -1,4 +1,4 @@
-import { Effect, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { ListLogsRow } from "../ch/pipe-rows"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import { WarehouseExecutor } from "./WarehouseExecutor"
@@ -100,13 +100,20 @@ export const searchLogs = Effect.fn("Observability.searchLogs")(function* (input
 		}),
 	}))
 	// Without the count, what this page proves exists.
-	const total = countResult ?? (logs.length === 0 ? 0 : offset + logs.length)
+	const total = countResult ?? (logs.length === 0 ? 0 : Num.sum(offset, logs.length))
 
 	return {
 		timeRange: input.timeRange,
 		total,
 		...(countResult === undefined ? { totalIsLowerBound: true } : undefined),
 		logs,
-		pagination: { offset, limit, hasMore: logs.length === limit },
+		pagination: {
+			offset,
+			limit,
+			// A full final page needs no follow-up unless the count timed out.
+			hasMore:
+				logs.length === limit &&
+				(countResult === undefined || Num.sum(offset, logs.length) < countResult),
+		},
 	}
 })

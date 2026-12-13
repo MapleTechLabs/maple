@@ -1,7 +1,7 @@
 // PlanetScale invoices as `cost_daily` rows. An invoice is a month, so each line item is spread
 // evenly over the days of the month its branch existed, then summed per day, database, branch and SKU.
 // The resource is `database/branch`: a branch's name alone repeats across databases.
-import { DateTime, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 import { daysOfWindow, maxDay, minDay } from "../../sync-plan"
 import type { Invoice, InvoiceLineItem } from "./invoices-api"
@@ -53,11 +53,14 @@ export interface DayShare {
 
 /** `amount` in equal shares over `days`. The last day takes what rounding left, so they add up to it. */
 export const spreadEvenly = (amount: number, days: ReadonlyArray<string>): ReadonlyArray<DayShare> => {
-	const share = amount / days.length
-	const last = days.length - 1
+	const share = Num.divideUnsafe(amount, days.length)
+	const last = Num.decrement(days.length)
 	// What the days before the last add up to, added as a reader of the rows adds them.
-	const before = Arr.reduce(Arr.dropRight(days, 1), 0, (sum) => sum + share)
-	return Arr.map(days, (day, index) => ({ day, amount: index === last ? amount - before : share }))
+	const before = Arr.reduce(Arr.dropRight(days, 1), 0, (sum) => Num.sum(sum, share))
+	return Arr.map(days, (day, index) => ({
+		day,
+		amount: index === last ? Num.subtract(amount, before) : share,
+	}))
 }
 
 interface LineShare extends DayShare {
@@ -116,7 +119,7 @@ export const toCostRows = (
 	)
 	return Arr.map(Rec.values(groups), (group): CostPullRow => {
 		const first = Arr.headNonEmpty(group)
-		const usd = Arr.reduce(group, 0, (sum, share) => sum + share.amount)
+		const usd = Arr.reduce(group, 0, (sum, share) => Num.sum(sum, share.amount))
 		return {
 			day: first.day,
 			accountId,

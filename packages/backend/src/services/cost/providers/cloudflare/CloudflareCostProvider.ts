@@ -2,7 +2,7 @@
  * Cloudflare as a cost provider: an account's daily usage charges by product and priced metric,
  * plus its subscriptions' fees, read with the API token the org saved.
  */
-import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import {
 	type CostProviderAdapter,
@@ -55,7 +55,7 @@ const toCostProviderError = (error: CloudflareBilling.CloudflareBillingError): C
 const piecesOf = (window: CostPullWindow): ReadonlyArray<CostPullWindow> =>
 	Arr.unfold(window.startDay, (startDay): Option.Option<readonly [CostPullWindow, string]> => {
 		if (startDay > window.endDay) return Option.none()
-		const last = addDays(startDay, PIECE_DAYS - 1)
+		const last = addDays(startDay, Num.decrement(PIECE_DAYS))
 		const endDay = last < window.endDay ? last : window.endDay
 		return Option.some([{ startDay, endDay }, addDays(endDay, 1)])
 	})

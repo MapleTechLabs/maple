@@ -21,7 +21,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { monitorStatusOf } from "../model/shared/derive"
 import { orNull } from "../model/shared/form"
 import { SettingsSection } from "../../../kit/SettingsSection"
@@ -101,7 +101,7 @@ export const NumberedSteps = (h: H, steps: ReadonlyArray<View.Content<Msg> | str
 				.key(String(index))
 				.children(
 					Typography(h, { size: "xs", tone: "muted", mono: true, className: "shrink-0" }).children(
-						String(index + 1),
+						String(Num.increment(index)),
 					),
 					Typography(h, { size: "xs", tone: "muted" }).children(step),
 				),

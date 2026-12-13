@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Config,
 	Context,
 	Duration,
@@ -147,7 +148,7 @@ export const probeFailure = (result: Exclude<ProbeResult, "maple">, url: string)
 	switch (result) {
 		case "busy":
 			return new ModeError({
-				message: `the Maple server at ${url} did not answer within ${Duration.toMillis(PROBE_TIMEOUT) / 1000}s; it may be busy with a long query`,
+				message: `the Maple server at ${url} did not answer within ${Num.divideUnsafe(Duration.toMillis(PROBE_TIMEOUT), 1000)}s; it may be busy with a long query`,
 				hint: "retry in a moment, or pass --local to skip the check and wait for it",
 			})
 		case "foreign":

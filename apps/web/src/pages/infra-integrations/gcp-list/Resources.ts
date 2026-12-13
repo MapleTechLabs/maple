@@ -15,7 +15,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec } from "effect"
 import type { Resources } from "../model/gcp/data"
 import { gcpResourceWorkload } from "../model/gcp/inventory"
 import { gcpAssetTypeLabel, gcpResourceName, gcpStateLabel } from "../model/gcp/tabs"
@@ -118,7 +118,7 @@ const ResourceRow = (h: H, resource: Resources["resources"][number], timeSearch:
 								MetaChip(h, labels[0] ?? ""),
 							),
 						]),
-				...(labels.length > 1 ? [MetaChip(h, `+${labels.length - 1}`)] : []),
+				...(labels.length > 1 ? [MetaChip(h, `+${Num.decrement(labels.length)}`)] : []),
 			),
 	]
 	return workload === undefined

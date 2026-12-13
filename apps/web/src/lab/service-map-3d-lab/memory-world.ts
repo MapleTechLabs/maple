@@ -5,7 +5,7 @@ import {
 	WorldEntityRecord,
 	type WorldOp,
 } from "@maple/domain/http"
-import { Array as Arr, Result, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Result, Schema } from "effect"
 import { Applied, type BatchOutcome, Conflicted } from "../../pages/service-map/model/factory/edits"
 
 // The lab's stand-in for `/internal/service-map/world`: the same revision rules over an array.
@@ -36,14 +36,14 @@ export const applyInMemory = (
 		})
 		return { records, outcome: Conflicted.make({ conflict }) }
 	}
-	const updatedAt = decodeIso(new Date(nowMs).toISOString())
+	const updatedAt = decodeIso(DateTime.formatIso(DateTime.makeUnsafe(nowMs)))
 	const put = Arr.filterMap(ops, (op) =>
 		op._tag === "Put"
 			? Result.succeed(
 					new WorldEntityRecord({
 						id: op.id,
 						entity: op.entity,
-						revision: (byId.get(op.id)?.revision ?? 0) + 1,
+						revision: Num.increment(byId.get(op.id)?.revision ?? 0),
 						updatedAt,
 						updatedBy: null,
 					}),

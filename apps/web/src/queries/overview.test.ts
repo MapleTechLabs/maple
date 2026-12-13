@@ -4,7 +4,7 @@ import { Duration, Effect, Fiber, Ref, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, test } from "vitest"
 import { makeExecuteBatcher } from "../data/execute-batcher"
-import { loadLogVolume, loadOverviewSeries } from "./overview"
+import { loadLogVolume, loadOverviewSeries, loadThroughputRefinement } from "./overview"
 
 const range = {
 	orgId: "org_acme",
@@ -15,11 +15,20 @@ const range = {
 
 const empty = (request: QueryEngineExecuteRequest): QueryEngineBatchOutcome => ({
 	outcome: "success",
-	result: { kind: "timeseries", source: request.query.source === "logs" ? "logs" : "traces", data: [] },
+	result: {
+		kind: "timeseries",
+		source:
+			request.query.source === "metrics"
+				? "metrics"
+				: request.query.source === "logs"
+					? "logs"
+					: "traces",
+		data: [],
+	},
 })
 
-describe("the overview's log volume read", () => {
-	test("a slow log volume read does not hold the request time series", () =>
+describe("the overview's independent reads", () => {
+	test("slow logs and sampling refinement do not hold the request time series", () =>
 		Effect.runPromise(
 			Effect.gen(function* () {
 				const batches = yield* Ref.make<ReadonlyArray<ReadonlyArray<string>>>([])
@@ -28,7 +37,9 @@ describe("the overview's log volume read", () => {
 					Effect.gen(function* () {
 						const sources = Arr.map(requests, (request) => request.query.source)
 						yield* Ref.update(batches, (sent) => [...sent, sources])
-						yield* Effect.sleep(Duration.millis(Arr.contains(sources, "logs") ? 6000 : 300))
+						yield* Effect.sleep(
+							Duration.millis(Arr.some(sources, (source) => source !== "traces") ? 6000 : 300),
+						)
 						return Arr.map(requests, empty)
 					}),
 				)
@@ -41,15 +52,20 @@ describe("the overview's log volume read", () => {
 					)
 
 				const logs = yield* run("logs", loadLogVolume({ ...range, namespaces: undefined }))
-				yield* run("series", loadOverviewSeries(range))
+				const refinement = yield* run(
+					"refinement",
+					loadThroughputRefinement({ ...range, environments: undefined }),
+				)
+				yield* run("series", loadOverviewSeries({ ...range, environments: undefined }))
 				yield* TestClock.adjust("400 millis")
 
-				expect(yield* Ref.get(batches)).toEqual([["logs"], ["traces"]])
+				expect(yield* Ref.get(batches)).toEqual([["logs"], ["metrics"], ["traces"]])
 				expect(yield* Ref.get(done)).toEqual(["series"])
 
 				yield* TestClock.adjust("6 seconds")
 				expect(yield* Fiber.join(logs)).toEqual([])
-				expect(yield* Ref.get(done)).toEqual(["series", "logs"])
+				expect(yield* Fiber.join(refinement)).toEqual([])
+				expect(yield* Ref.get(done)).toEqual(["series", "logs", "refinement"])
 			}).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
 		))
 })

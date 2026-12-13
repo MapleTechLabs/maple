@@ -5,7 +5,7 @@ import { Command, Component } from "effect/ui"
 import { isDefaultAnomalyRule } from "@maple/web-data/alerts/anomaly-rule"
 import { buildDestinationUpdateParamsV2, destinationToFormState } from "@maple/web-data/alerts/form-utils"
 import { rowToAlertDestinationDocument, rowToAlertRuleDocument } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, String as Str } from "effect"
 import { chainHref } from "../model/shared/escalation-chains"
 import { editScheduleHref } from "../model/shared/oncall-schedules"
 import { alertsHref, ruleHref } from "../../../kit/alert-links"
@@ -120,7 +120,11 @@ const windowPick = (s: HubState, id: string, value: string): RowPick =>
 			onSome: (window) =>
 				value === "delete"
 					? withModel({ ...s.model, confirmDeleteWindowId: window.id })
-					: withModel({ ...s.model, windowDialog: { window }, openings: s.model.openings + 1 }),
+					: withModel({
+							...s.model,
+							windowDialog: { window },
+							openings: Num.increment(s.model.openings),
+						}),
 		},
 	)
 
@@ -164,7 +168,7 @@ const destinationPick = (s: HubState, id: string, value: string): RowPick =>
 								form: destinationToFormState(destination),
 								editingId: destination.id,
 							},
-							openings: s.model.openings + 1,
+							openings: Num.increment(s.model.openings),
 						}),
 		},
 	)

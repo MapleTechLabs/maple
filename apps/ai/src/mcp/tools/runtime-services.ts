@@ -49,9 +49,10 @@ import { AgentFeedbackService } from "@maple/backend/services/feedback/AgentFeed
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
-import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
+import { SecurityAuditRunReader } from "@maple/backend/services/security-audit/SecurityAuditRunReader"
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
 import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
+import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
 import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
@@ -81,6 +82,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	AlertsService.layer,
 	AuditLogService.layer,
 	DashboardPersistenceService.layer,
+	DeploymentsService.layer,
 	ErrorActorsService.layer,
 	ErrorIssueReadModelsService.layer,
 	ErrorIssueWorkflowService.layer,
@@ -103,7 +105,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	RetentionService.layer,
 	ScrapeTargetsService.layer,
 	SearchConsoleService.layer,
-	SecurityAuditStore.layer,
+	SecurityAuditRunReader.layer,
 	// The ai Worker has no `VcsSyncQueueProducer`: dependencies read through the reader alone.
 	SecurityFindingsService.layer.pipe(Layer.provide(DependencyScanReader.layer)),
 	SetupAuditService.layer,

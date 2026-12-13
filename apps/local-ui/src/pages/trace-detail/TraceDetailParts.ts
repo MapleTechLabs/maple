@@ -18,7 +18,7 @@ import { computeServiceShares, type ServiceShare } from "@maple/views/traces/ser
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
 import { isErrorSpan } from "@maple/views/traces/trace-errors"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { EmptyNotice } from "../../kit/Placeholders"
 
 /** An Error status, or an HTTP status in the critical band, anywhere in the trace (as on web). */
@@ -62,7 +62,7 @@ export const Title = <M>(h: Html.H<M>, trace: TraceData | undefined) => {
 const ShareChip = <M>(h: Html.H<M>, share: ServiceShare) =>
 	ServiceLabel(h, { serviceName: share.serviceName, dot: "sm", size: "xs", truncate: "none" }, [
 		Typography(h, { size: "3xs", tone: "muted", numeric: true }).children(
-			formatPercent(share.percent / 100),
+			formatPercent(Num.divideUnsafe(share.percent, 100)),
 		),
 	])
 

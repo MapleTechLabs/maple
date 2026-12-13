@@ -7,7 +7,7 @@ import {
 	type ServiceHealth,
 } from "../../kit/service-health-rollup"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, String as Str, Order, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, String as Str, Order, Record as Rec, Schema } from "effect"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { VcsProviderId } from "@maple/domain/vcs"
 import { PROVIDERS } from "../../kit/providers"
@@ -48,7 +48,7 @@ export const healthSummary = (
 		const key = serviceHealthRowKey(service.serviceName, service.environment)
 		const health = deriveServiceHealthFromCauses(causesOf(service.serviceName, service.environment))
 		byRow.set(key, health)
-		counts[health] += 1
+		counts[health] = Num.increment(counts[health])
 	})
 	return { byRow, counts }
 }
@@ -186,13 +186,14 @@ export const deployInfo = (commits: ReadonlyArray<Commit>): DeployInfo | undefin
 		(best, c) => (best === undefined || c.firstSeen > best.firstSeen ? c : best),
 	)
 	const olderSpans = previous?.spanCount ?? 0
-	const latestRate = latest.spanCount > 0 ? latest.errorCount / latest.spanCount : 0
-	const olderRate = previous !== undefined && olderSpans > 0 ? previous.errorCount / olderSpans : 0
+	const latestRate = latest.spanCount > 0 ? Num.divideUnsafe(latest.errorCount, latest.spanCount) : 0
+	const olderRate =
+		previous !== undefined && olderSpans > 0 ? Num.divideUnsafe(previous.errorCount, olderSpans) : 0
 	const errorsSince =
 		latest.spanCount >= MIN_DEPLOY_COMPARE_SPANS &&
 		olderSpans >= MIN_DEPLOY_COMPARE_SPANS &&
-		latestRate >= olderRate * 2 &&
-		latestRate - olderRate >= 0.005
+		latestRate >= Num.multiply(olderRate, 2) &&
+		Num.subtract(latestRate, olderRate) >= 0.005
 	const meaningful = Arr.filter(real, (c) => c.percentage >= ROLLOUT_MIN_SHARE_PCT)
 	const rollout =
 		meaningful.length > 1
@@ -302,8 +303,8 @@ export const baselineDelta = (
 	if (baseline === undefined || baseline.spanCount < MIN_BASELINE_SPANS || baseline.p95LatencyMs <= 0) {
 		return undefined
 	}
-	const delta = (p95LatencyMs - baseline.p95LatencyMs) / baseline.p95LatencyMs
-	const pct = Math.round(delta * 100)
+	const delta = Num.divideUnsafe(Num.subtract(p95LatencyMs, baseline.p95LatencyMs), baseline.p95LatencyMs)
+	const pct = Num.round(Num.multiply(delta, 100), 0)
 	return {
 		label: `${pct > 0 ? "+" : ""}${pct}% vs 7d`,
 		className:
@@ -325,17 +326,23 @@ export const perSecondRates = (
 ): ReadonlyArray<number> =>
 	Arr.map(points, (point) => {
 		const bucketStart = toEpochMs(point.bucket)
-		const coveredSeconds =
-			(Math.min(bucketStart + window.bucketSeconds * 1000, window.endMs) -
-				Math.max(bucketStart, window.startMs)) /
-			1000
-		return coveredSeconds > 0 ? point.throughput / coveredSeconds : 0
+		const coveredSeconds = Num.divideUnsafe(
+			Num.subtract(
+				Num.ReducerMin.combine(
+					Num.sum(bucketStart, Num.multiply(window.bucketSeconds, 1000)),
+					window.endMs,
+				),
+				Num.ReducerMax.combine(bucketStart, window.startMs),
+			),
+			1000,
+		)
+		return coveredSeconds > 0 ? Num.divideUnsafe(point.throughput, coveredSeconds) : 0
 	})
 
 /** The services listed once: their sparkline series (one per service) is that row's own data. */
 export const singleRowServices = (rows: ReadonlyArray<ServiceRow>): ReadonlySet<string> => {
 	const counts = Arr.reduce(rows, new Map<string, number>(), (acc, row) =>
-		acc.set(row.serviceName, (acc.get(row.serviceName) ?? 0) + 1),
+		acc.set(row.serviceName, Num.increment(acc.get(row.serviceName) ?? 0)),
 	)
 	const single = Arr.filter(Arr.fromIterable(counts), ([, count]) => count === 1)
 	return new Set(Arr.map(single, ([name]) => name))

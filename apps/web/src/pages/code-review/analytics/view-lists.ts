@@ -11,7 +11,7 @@ import { Meter } from "@maple/views/kit/Meter"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { CATEGORY_LABELS } from "../model/kit/code-review-format"
 import { AnalyticsPanel } from "../kit/AnalyticsPanel"
 import { AuthorLink, type LinkScope, RepositoryLink } from "../kit/links"
@@ -52,7 +52,7 @@ export const RepositoryList = <M>(h: Html.H<M>, title: string, rows: ReadonlyArr
 type BarRow = Readonly<{ key: string; label: string; value: number; tone?: string }>
 
 const BarList = <M>(h: Html.H<M>, rows: ReadonlyArray<BarRow>, emptyLabel: string) => {
-	const max = Math.max(...Arr.map(rows, (row) => row.value), 1)
+	const max = Num.ReducerMax.combineAll([...Arr.map(rows, (row) => row.value), 1])
 	if (rows.length === 0) return EmptyMessage(h).children(emptyLabel)
 	return VStack(h, { gap: "2.5", as: "ul" }).children(
 		Arr.map(rows, (row) =>

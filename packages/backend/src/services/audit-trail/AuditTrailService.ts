@@ -3,7 +3,7 @@ import { AuditTrailPersistenceError } from "@maple/domain/http"
 import type { AuditTrailEntry } from "@maple/domain/http"
 import type { OrgId } from "@maple/primitives"
 import * as CH from "@maple/query-engine/ch"
-import { Clock, Context, DateTime, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, DateTime, Effect, Layer, Option, Array as Arr } from "effect"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { AuditEventSink } from "@maple/backend/services/integrations/vcs/AuditEventSink"
@@ -80,7 +80,7 @@ const listQueryInputs = (orgId: OrgId, filters: AuditTrailListFilters) => {
 		until: filters.untilMs !== undefined,
 		before: filters.before !== undefined,
 		// One row past the page says whether another page exists.
-		limit: filters.limit + 1,
+		limit: Num.increment(filters.limit),
 	}
 	const values = {
 		orgId,
@@ -206,7 +206,7 @@ export class AuditTrailService extends Context.Service<AuditTrailService, AuditT
 				return Arr.map(rows, (row) => ({
 					provider: row.provider,
 					events: row.events,
-					lastEventAt: row.events > 0 ? row.lastOccurredAt * 1000 : null,
+					lastEventAt: row.events > 0 ? Num.multiply(row.lastOccurredAt, 1000) : null,
 				}))
 			})
 

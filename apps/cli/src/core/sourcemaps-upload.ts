@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Result, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Result, Schema, String as Str } from "effect"
 import { FileSystem } from "effect/FileSystem"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { sendTraced } from "../commands/api"
@@ -159,7 +159,7 @@ export const uploadDirectory = (
 						return {
 							_tag: "skipped",
 							minifiedPath,
-							reason: `map is over ${MAX_MAP_BYTES / 1024 / 1024} MiB`,
+							reason: `map is over ${Num.divideUnsafe(Num.divideUnsafe(MAX_MAP_BYTES, 1024), 1024)} MiB`,
 						} satisfies UploadOutcome
 					const body = yield* fs.readFile(mapPath).pipe(
 						Effect.mapError(

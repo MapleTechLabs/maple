@@ -14,11 +14,13 @@ import {
 	GithubSetAuditCategoriesRequest,
 	GithubSetAuditLogRequest,
 	GithubSetCiTracesRequest,
+	GithubSetPrReviewManyRequest,
 	GithubSetTrackedBranchRequest,
 	VcsRepositoryId,
 } from "@maple/domain/http"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Duration, Effect, Option, Schema } from "effect"
+import { Array as Arr, Duration, Effect, Option, Order, Schema } from "effect"
+import { trackProduct } from "../../../data/analytics"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { GithubStatus } from "../../../queries/integrations"
 
@@ -57,6 +59,9 @@ export const GithubCardModel = Schema.Struct({
 	isBranchDialogOpen: Schema.Boolean,
 	/** The optimistic tracked branches whose saves are in flight, one per repository. */
 	savingBranches: Schema.Array(BranchChoice),
+	/** The repositories ticked for review in the connect flow; null keeps the suggested ones. */
+	reviewPicks: Schema.NullOr(Schema.Array(VcsRepositoryId)),
+	isSavingReview: Schema.Boolean,
 })
 export type GithubCardModel = typeof GithubCardModel.Type
 
@@ -80,6 +85,8 @@ export const initGithubCard = (): GithubCardModel => ({
 	pendingBranch: null,
 	isBranchDialogOpen: false,
 	savingBranches: [],
+	reviewPicks: null,
+	isSavingReview: false,
 })
 
 export const GithubCardMessage = UiSchema.TaggedEnum({
@@ -116,6 +123,9 @@ export const GithubCardMessage = UiSchema.TaggedEnum({
 		backfillQueued: Schema.Boolean,
 		failure: Failure,
 	},
+	ToggledReviewRepo: { repoId: VcsRepositoryId },
+	ClickedReviewRepos: {},
+	CompletedReviewRepos: { count: Schema.Number, failure: Failure },
 	/** `/sources/new`: where the flow stands, reported each time it changes. */
 	ReportedFlow: { spec: FlowSpec },
 })
@@ -161,6 +171,28 @@ export const trackedBranchOf = (card: GithubCardModel, repo: GithubRepoSummary):
 			),
 		)
 	)
+}
+
+/** Active repositories without review, the busiest first: what the connect flow offers to review. */
+export const reviewCandidatesOf = (status: Status): ReadonlyArray<GithubRepoSummary> =>
+	Arr.sort(
+		Arr.filter(status?.repositories ?? [], (repo) => repo.status === "active" && !repo.prReviewEnabled),
+		Order.combine(
+			Order.mapInput(Order.flip(Order.Number), (repo: GithubRepoSummary) => repo.pullRequestsOpened7d),
+			Order.mapInput(Order.String, (repo: GithubRepoSummary) => repo.fullName),
+		),
+	)
+
+/** A fresh install has no pull request counts yet, so a small one suggests every repository. */
+const SUGGEST_ALL_UP_TO = 5
+
+/** The ticked repositories: the ones picked here, else those that opened pull requests this week. */
+export const reviewPicksOf = (card: GithubCardModel, status: Status): ReadonlyArray<VcsRepositoryId> => {
+	if (card.reviewPicks !== null) return card.reviewPicks
+	const candidates = reviewCandidatesOf(status)
+	const busy = Arr.filter(candidates, (repo) => repo.pullRequestsOpened7d > 0)
+	const suggested = busy.length > 0 || candidates.length > SUGGEST_ALL_UP_TO ? busy : candidates
+	return Arr.map(suggested, (repo) => repo.id)
 }
 
 export const repoOf = (status: Status, repoId: string | null): GithubRepoSummary | undefined =>
@@ -287,6 +319,44 @@ export class DeleteGithubRepository extends Command.Service<DeleteGithubReposito
 	)
 }
 
+/** Switches review on for the repositories; answers how many changed. */
+export class SetGithubPrReviewMany extends Command.Service<SetGithubPrReviewMany>()(
+	"integrations/SetGithubPrReviewMany",
+	{
+		args: { repositoryIds: Schema.NonEmptyArray(VcsRepositoryId) },
+		success: Schema.Number,
+		error: LoadFailure,
+		invalidates: () => [GithubStatus],
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const client = yield* MapleInternalApiClient
+			return ({ repositoryIds }) =>
+				client.integrations
+					.githubSetPrReviewMany({
+						payload: new GithubSetPrReviewManyRequest({ repositoryIds, enabled: true }),
+					})
+					.pipe(
+						Effect.mapBoth({
+							onSuccess: (response) => response.repositoryIds.length,
+							onFailure: toLoadFailure,
+						}),
+					)
+		}),
+	)
+}
+
+/** `code_review_repos_toggled` from the connect flow. */
+export class TrackReviewReposToggled extends Command.Service<TrackReviewReposToggled>()(
+	"integrations/TrackReviewReposToggled",
+	{ args: { count: Schema.Number, outcome: Schema.Literals(["saved", "failed"]) } },
+) {
+	static readonly layer = this.toLayer(({ count, outcome }) =>
+		trackProduct("code_review_repos_toggled", { enabled: true, count, source: "connect_flow", outcome }),
+	)
+}
+
 /** Every layer the card's own writes need. */
 export const githubCardLayers = [
 	SetGithubCiTraces.layer,
@@ -294,4 +364,6 @@ export const githubCardLayers = [
 	SetGithubAuditCategory.layer,
 	SetGithubTrackedBranch.layer,
 	DeleteGithubRepository.layer,
+	SetGithubPrReviewMany.layer,
+	TrackReviewReposToggled.layer,
 ] as const

@@ -6,7 +6,7 @@
 import { existsSync, type Stats } from "node:fs"
 import { lstat, readdir, readFile, rm } from "node:fs/promises"
 import { basename, dirname, join, resolve } from "node:path"
-import { Effect, Option, Schema, Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, Order, String as Str } from "effect"
 import {
 	checkpointQuarantineRoot,
 	listPreservedCheckpointPins,
@@ -109,7 +109,7 @@ const treeBytes = (dataDir: string, path: string): Effect.Effect<number, Retaine
 				Effect.flatMap((entries) =>
 					Effect.forEach(entries, (entry) => treeBytes(dataDir, join(path, entry))),
 				),
-				Effect.map(Arr.reduce(0, (total, bytes) => total + bytes)),
+				Effect.map(Arr.reduce(0, (total, bytes) => Num.sum(total, bytes))),
 			)
 		}),
 	)
@@ -242,7 +242,7 @@ const preservedCheckpoints = (
 	Effect.gen(function* () {
 		const pins = yield* io(dataDir, () => listPreservedCheckpointPins(dataDir))
 		const byCheckpoint = Arr.reduce(pins, new Map<CheckpointId, number>(), (counts, pin) =>
-			counts.set(pin.checkpointId, (counts.get(pin.checkpointId) ?? 0) + 1),
+			counts.set(pin.checkpointId, Num.increment(counts.get(pin.checkpointId) ?? 0)),
 		)
 		return yield* Effect.forEach(byCheckpoint, ([checkpointId, count]) =>
 			Effect.gen(function* () {

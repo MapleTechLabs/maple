@@ -8,7 +8,18 @@
  */
 import { gcpConnectorResourceNames, gcpServiceAccountEmail } from "@maple/domain/gcp"
 import type { GcpConnectorId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Ref, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Ref,
+	Schema,
+	String as Str,
+} from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import { fromBase64url, RS256 } from "@maple/backend/platform/jwt"
 
@@ -30,9 +41,9 @@ const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"]
 /** Tolerated difference between Google's clock and this one. */
 const CLOCK_SKEW_SECONDS = 60
 /** Google publishes a key hours before it signs with it: an hour keeps rotation far inside that. */
-const KEYS_TTL_MS = 60 * 60 * 1000
+const KEYS_TTL_MS = Num.multiply(Num.multiply(60, 60), 1000)
 /** A token naming a key not in hand fetches the keys again at most this often. */
-const REFETCH_INTERVAL_MS = 60 * 1000
+const REFETCH_INTERVAL_MS = Num.multiply(60, 1000)
 
 export const PushTokenRejection = Schema.Literals([
 	"malformed",
@@ -150,8 +161,9 @@ export const verifyGooglePushToken = Effect.fn("GcpSecurityPush.verifyToken")(fu
 	if (aud !== expected.audience) return yield* reject("wrong_audience")
 	if (email_verified === false || (expected.email !== undefined && email !== expected.email))
 		return yield* reject("wrong_account")
-	const now = Math.floor(nowMs / 1000)
-	if (exp + CLOCK_SKEW_SECONDS < now || iat - CLOCK_SKEW_SECONDS > now) return yield* reject("expired")
+	const now = Math.floor(Num.divideUnsafe(nowMs, 1000))
+	if (Num.sum(exp, CLOCK_SKEW_SECONDS) < now || Num.subtract(iat, CLOCK_SKEW_SECONDS) > now)
+		return yield* reject("expired")
 	return { email, audience: aud } satisfies VerifiedPush
 })
 
@@ -182,7 +194,7 @@ export class GooglePushTokens extends Context.Service<GooglePushTokens, GooglePu
 			/** Fresh keys, or the ones in hand when Google cannot be reached: they stay valid for hours. */
 			const refresh = Effect.fn("GooglePushTokens.refresh")(function* (now: number) {
 				const cached = yield* Ref.get(cache)
-				if (now - cached.attemptedAt < REFETCH_INTERVAL_MS) return cached.keys
+				if (Num.subtract(now, cached.attemptedAt) < REFETCH_INTERVAL_MS) return cached.keys
 				yield* Ref.set(cache, { ...cached, attemptedAt: now })
 				const fetched = yield* httpClient.get(GOOGLE_CERTS_URL).pipe(
 					Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -205,7 +217,8 @@ export class GooglePushTokens extends Context.Service<GooglePushTokens, GooglePu
 			) {
 				const now = yield* Clock.currentTimeMillis
 				const cached = yield* Ref.get(cache)
-				const keys = now - cached.fetchedAt > KEYS_TTL_MS ? yield* refresh(now) : cached.keys
+				const keys =
+					Num.subtract(now, cached.fetchedAt) > KEYS_TTL_MS ? yield* refresh(now) : cached.keys
 				if (keys.size === 0) return yield* reject("keys_unavailable")
 				const first = yield* Effect.result(verifyGooglePushToken(token, keys, expected, now))
 				if (first._tag === "Success") return first.success

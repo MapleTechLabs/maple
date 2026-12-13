@@ -300,16 +300,22 @@ describe("SetupAuditService alert routing reads", () => {
 					    created_at, updated_at, created_by, updated_by)
 					 VALUES ($1, $2, $6, true, 'warning', 'error_rate', 'gt', 0.05, 5,
 					         $3::jsonb, $4::jsonb, 'avg', 'skip', now(), now(), now(), $5, $5)`,
-					[
-						id,
-						ORG,
-						JSON.stringify(destinationIds),
-						thresholds === null ? null : JSON.stringify(thresholds),
-						USER,
-						name,
-					],
+					[id, ORG, JSON.stringify(destinationIds), JSON.stringify(thresholds), USER, name],
 				)
-			await insertRule(RULE_DISABLED_ROUTE, "routes-to-disabled", [DEST_OFF], null)
+			await insertRule(
+				RULE_DISABLED_ROUTE,
+				"routes-to-disabled",
+				[DEST_OFF],
+				[
+					{
+						severity: "warning",
+						value: 0.05,
+						upper: null,
+						recoveryValue: null,
+						destinationIds: [DEST_OFF],
+					},
+				],
+			)
 			await insertRule(
 				RULE_CHAIN,
 				"pages-a-chain",

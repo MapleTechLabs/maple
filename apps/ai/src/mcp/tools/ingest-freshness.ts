@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { IngestFreshnessOutput } from "@maple/domain/mcp-outputs"
 import { INGEST_FRESHNESS_MAX_HOURS, ingestFreshness } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
@@ -9,7 +9,7 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
 const TOOL = "ingest_freshness"
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: INGEST_FRESHNESS_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: INGEST_FRESHNESS_MAX_HOURS })
 
 type Row = (typeof IngestFreshnessOutput.Type)["signals"][number]
 
@@ -17,8 +17,8 @@ const formatLag = (seconds: number): string =>
 	seconds < 120
 		? `${seconds}s`
 		: seconds < 7200
-			? `${Math.round(seconds / 60)}m`
-			: `${Math.round(seconds / 3600)}h`
+			? `${Num.round(Num.divideUnsafe(seconds, 60), 0)}m`
+			: `${Num.round(Num.divideUnsafe(seconds, 3600), 0)}h`
 
 const STATUS_TEXT = {
 	receiving: "receiving",

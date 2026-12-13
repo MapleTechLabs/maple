@@ -8,7 +8,7 @@ import type {
 import { ERROR_RATE_WARN } from "@maple/ui/lib/error-rate"
 import type { CommitMarker } from "../../../../kit/service-metrics/marker-layout"
 import type { ChartEventMarker } from "@maple/views/charts/event-marker-spec"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import type { VercelProjectScope } from "@/route/search"
 import {
 	type DeployRegression,
@@ -29,7 +29,7 @@ export const COLD_START_HEAVY_PERCENT = 10
 export type Window = Readonly<{ startMs: number; endMs: number }>
 
 const isErroring = (row: VercelProjectRow) =>
-	row.errorPercent !== null && row.errorPercent >= ERROR_RATE_WARN * 100
+	row.errorPercent !== null && row.errorPercent >= Num.multiply(ERROR_RATE_WARN, 100)
 
 /** The project's newest deployment failed, and it was created inside the window. */
 const hasFailedDeploy = (row: VercelProjectRow, window: Window) =>
@@ -102,7 +102,13 @@ export const serverErrorRateRows = (buckets: ReadonlyArray<VercelInfraRequestBuc
 	Arr.flatMap(buckets, (b) =>
 		b.requests === 0
 			? []
-			: [{ bucket: b.bucket, attributeValue: "5xx", value: b.requests5xx / b.requests }],
+			: [
+					{
+						bucket: b.bucket,
+						attributeValue: "5xx",
+						value: Num.divideUnsafe(b.requests5xx, b.requests),
+					},
+				],
 	)
 
 /** Cache hits over cache lookups per bucket, 0–1; buckets with no lookups are skipped. */
@@ -110,7 +116,13 @@ export const cacheHitRows = (buckets: ReadonlyArray<VercelInfraRequestBucket>): 
 	Arr.flatMap(buckets, (b) =>
 		b.cacheLookups === 0
 			? []
-			: [{ bucket: b.bucket, attributeValue: "", value: b.cacheHits / b.cacheLookups }],
+			: [
+					{
+						bucket: b.bucket,
+						attributeValue: "",
+						value: Num.divideUnsafe(b.cacheHits, b.cacheLookups),
+					},
+				],
 	)
 
 /** `Invoke Function` p95 and p50 per bucket; buckets without invocations are skipped. */
@@ -126,13 +138,13 @@ export const functionLatencyRows = (buckets: ReadonlyArray<VercelInfraLatencyBuc
 
 const median = (values: ReadonlyArray<number>): number | null => {
 	const sorted = Arr.sort(values, Order.Number)
-	return sorted.length === 0 ? null : (sorted[Math.floor(sorted.length / 2)] ?? null)
+	return sorted.length === 0 ? null : (sorted[Math.floor(Num.divideUnsafe(sorted.length, 2))] ?? null)
 }
 
 /** The worst bucket's 5xx share, 0–1; null without requests. */
 export const peakServerErrorRate = (buckets: ReadonlyArray<VercelInfraRequestBucket>): number | null => {
 	const rates = Arr.map(serverErrorRateRows(buckets), (row) => row.value)
-	return rates.length === 0 ? null : Math.max(...rates)
+	return rates.length === 0 ? null : Num.ReducerMax.combineAll(rates)
 }
 
 /** The typical bucket's function p95 and p50 (their medians) and the worst p95; null without invocations. */
@@ -145,7 +157,7 @@ export const functionLatencySummary = (
 	return {
 		p95,
 		p50: median(Arr.flatMap(buckets, (b) => (b.invokeP50Ms === null ? [] : [b.invokeP50Ms]))),
-		peakP95: Math.max(...p95s),
+		peakP95: Num.ReducerMax.combineAll(p95s),
 	}
 }
 

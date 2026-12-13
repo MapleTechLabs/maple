@@ -28,13 +28,19 @@ export interface BucketedCacheData {
 	readonly buckets: ReadonlyArray<CachedBucket>
 }
 
+/** A segment can be rewritten as neighboring buckets settle. Keep each fill's own lifetime. */
+export interface StoredBucket extends CachedBucket {
+	readonly fetchedAtMs: number
+	readonly expiresAtMs: number
+}
+
 export interface BucketCacheSegmentData {
-	readonly version: 2
+	readonly version: 3
 	readonly fingerprint: string
 	readonly bucketSeconds: number
 	readonly segmentStartMs: number
 	readonly segmentEndMs: number
-	readonly buckets: ReadonlyArray<CachedBucket>
+	readonly buckets: ReadonlyArray<StoredBucket>
 }
 
 export interface MissingRange {
@@ -59,7 +65,10 @@ export interface CoalesceMissingRangesOptions {
 export interface BucketCacheOutcome {
 	readonly points: ReadonlyArray<TimeseriesPoint>
 	readonly requestedBuckets: number
+	/** Available before coalescing warehouse queries across short cached stretches. */
 	readonly bucketsHit: number
+	/** Buckets served from cache after coalescing. */
+	readonly bucketsReused: number
 	readonly bucketsMissed: number
 	readonly missingRangeCount: number
 	readonly warehouseQueryCount: number
@@ -96,7 +105,7 @@ export interface BucketWindow extends TimeRange {
 export interface SegmentRead {
 	readonly segmentStartMs: number
 	readonly status: EdgeCacheReadStatus | "error"
-	readonly buckets: ReadonlyArray<CachedBucket>
+	readonly buckets: ReadonlyArray<StoredBucket>
 }
 
 export interface FilledRange {

@@ -7,7 +7,7 @@ import { shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
 import { IssueSeverity } from "@maple/domain/http"
 import * as AsyncData from "@maple/views/data/async-data"
-import { Schema, Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str, Option } from "effect"
 import { docsUrl } from "../../kit/docs"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import {
@@ -220,11 +220,11 @@ const deploysEmpty = (h: H, model: Detail) => {
 		AsyncData.map(model.overview, (overview) => overview.releases.length === 0),
 		() => false,
 	)
-	if (!hasNoVersions) return EmptyMessage(h).children("No new version deployed in this window")
+	if (!hasNoVersions) return EmptyMessage(h).children("No new version appeared in traffic in this window")
 	return EmptyMessage(h, { className: "flex flex-col items-center gap-1" }).children(
-		h.span("No deploys detected in this window"),
+		h.span("No versioned traffic in this window"),
 		Typography(h, { tone: "subtle" }).children(
-			"Deploy tracking needs spans to carry the",
+			"To identify a revision, spans need the",
 			" ",
 			InlineCode(h).children("vcs.ref.head.revision"),
 			" resource attribute.",
@@ -265,7 +265,7 @@ const deploysFrame = (
 	h: H,
 	action: View.Content<Message> | undefined,
 	children: ReadonlyArray<View.Content<Message>>,
-) => sectionCard(h, { title: "Recent deploys", action }, children)
+) => sectionCard(h, { title: "Versions first seen in traffic", action }, children)
 
 /** Flagged first, then newest; eight rows until expanded (fifty at most). */
 export const deploysPanel = (h: H, model: Detail, clock: Clock) =>
@@ -287,16 +287,20 @@ const deploysLoading = (h: H) =>
 
 const deploysReady = (h: H, model: Detail, clock: Clock) => {
 	const deploys = railOrder(deployChecksOf(model))
-	const showEnvironment = new Set(Arr.map(deploys, (deploy) => deploy.environment)).size > 1
+	const environments = new Set(Arr.map(deploys, (deploy) => deploy.environment)).size
+	const showEnvironment = environments > 1
+	const versions = new Set(Arr.map(deploys, (deploy) => deploy.sha)).size
+	const rowLabel = showEnvironment ? "check" : "version"
 	const isExpanded = model.isDeploysExpanded
 	const visible = deploys.slice(0, isExpanded ? DEPLOYS_EXPANDED : DEPLOYS_RAIL)
-	const hiddenCount = deploys.length - visible.length
+	const hiddenCount = Num.subtract(deploys.length, visible.length)
 	return deploysFrame(
 		h,
 		deploys.length === 0
 			? undefined
 			: Typography(h, { size: "xs", tone: "subtle" }).children(
-					countLabel(deploys.length, "deploy"),
+					countLabel(versions, "version"),
+					showEnvironment ? " across " + countLabel(environments, "environment") : "",
 					" in this window",
 				),
 		deploys.length === 0
@@ -309,7 +313,7 @@ const deploysReady = (h: H, model: Detail, clock: Clock) => {
 									h.div
 										.class("px-2 py-1.5 text-center text-2xs text-foreground-subtle")
 										.children(
-											`…and ${hiddenCount} more ${pluralize(hiddenCount, "deploy")} in this window`,
+											`…and ${hiddenCount} more ${pluralize(hiddenCount, rowLabel)} in this window`,
 										),
 								]
 							: [],
@@ -326,8 +330,8 @@ const deploysReady = (h: H, model: Detail, clock: Clock) => {
 												isExpanded
 													? "Show fewer"
 													: deploys.length <= DEPLOYS_EXPANDED
-														? `Show all ${deploys.length} deploys`
-														: `Show latest ${DEPLOYS_EXPANDED} deploys`,
+														? `Show all ${countLabel(deploys.length, rowLabel)}`
+														: `Show latest ${countLabel(DEPLOYS_EXPANDED, rowLabel)}`,
 											],
 										).on("click", Message.ClickedToggleDeploys()),
 									),

@@ -6,7 +6,7 @@ import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
 import { formatNumber } from "../lib/format"
 import * as P from "../lib/params"
 import { doc, type DocBlock, type NextCall, type ToolDoc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { ExploreAttributesOutput } from "@maple/domain/mcp-outputs"
 import {
 	exploreAttributeKeys,
@@ -23,7 +23,7 @@ import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/ware
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_DISCOVERY_MAX_HOURS })
 /** Product events are sparse next to spans: a week is what finds a rarely fired event's props. */
-const EVENTS_WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: MCP_DISCOVERY_MAX_HOURS })
+const EVENTS_WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: MCP_DISCOVERY_MAX_HOURS })
 
 type Output = typeof ExploreAttributesOutput.Type
 

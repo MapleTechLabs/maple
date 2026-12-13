@@ -2,7 +2,7 @@ import type { SupabaseAdvisorLint, SupabaseLogIssue, SupabaseProjectInsights } f
 import { formatPercent } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
 import { logSourceLabel, SATURATION } from "../model/supabase/health"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // "Needs attention": advisor findings, recurring error logs and connection saturation, worst first.
 
@@ -52,8 +52,8 @@ const saturationItem = (peak: number, limit: number): AttentionItem => ({
 	key: "saturation:connections",
 	label: "Saturation",
 	tone: "warn",
-	title: `Connections hit ${Math.round(peak)} / ${limit}`,
-	detail: `${formatPercent(peak / limit)} of max_connections`,
+	title: `Connections hit ${Num.round(peak, 0)} / ${limit}`,
+	detail: `${formatPercent(Num.divideUnsafe(peak, limit))} of max_connections`,
 	lastSeen: null,
 })
 
@@ -68,7 +68,7 @@ export const needsAttention = (inputs: AttentionInputs): ReadonlyArray<Attention
 	const saturation =
 		connections !== null &&
 		connections.limit !== null &&
-		connections.peak >= connections.limit * SATURATION
+		connections.peak >= Num.multiply(connections.limit, SATURATION)
 			? [saturationItem(connections.peak, connections.limit)]
 			: []
 	return [

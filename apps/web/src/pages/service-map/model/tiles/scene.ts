@@ -1,5 +1,5 @@
 import { encodeJson } from "@maple/views/data/request-key"
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec } from "effect"
 import * as THREE from "three"
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import { health, HEALTH_COLOR } from "../three/spatial-layout"
@@ -66,7 +66,7 @@ const HELD_LIFT = 1.7
 /** How long the camera takes to glide to a new framing. */
 const FIT_GLIDE_MS = 650
 
-const INRADIUS = NEIGHBOUR_DISTANCE / 2
+const INRADIUS = Num.divideUnsafe(NEIGHBOUR_DISTANCE, 2)
 
 interface Size {
 	readonly width: number
@@ -162,22 +162,26 @@ const makeTile = (tile: Tile, id: string, key: string, materials: Materials): Ti
 }
 
 const hexPlate = (): THREE.BufferGeometry =>
-	new THREE.CylinderGeometry(HEX_SIZE * 0.95, HEX_SIZE * 0.95, 0.05, 6)
+	new THREE.CylinderGeometry(Num.multiply(HEX_SIZE, 0.95), Num.multiply(HEX_SIZE, 0.95), 0.05, 6)
 
 /** Where a pointer is, as a mouse event gives it. */
 type Aim = Pick<MouseEvent, "clientX" | "clientY">
 
 const measure = (element: Element): Size => {
 	const { width, height } = element.getBoundingClientRect()
-	return { width: Math.max(1, width), height: Math.max(1, height) }
+	return { width: Num.ReducerMax.combine(1, width), height: Num.ReducerMax.combine(1, height) }
 }
 
 /** A flat strip from `from` to `to`, `width` wide: a held tile's would-be roads and railways. */
 const strip = (from: Point, to: Point, y: number, width: number, material: THREE.Material): THREE.Mesh => {
-	const length = Math.hypot(to[0] - from[0], to[1] - from[1])
+	const length = Math.hypot(Num.subtract(to[0], from[0]), Num.subtract(to[1], from[1]))
 	const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, 0.05, width), material)
-	mesh.position.set((from[0] + to[0]) / 2, y, (from[1] + to[1]) / 2)
-	mesh.rotation.y = -Math.atan2(to[1] - from[1], to[0] - from[0])
+	mesh.position.set(
+		Num.divideUnsafe(Num.sum(from[0], to[0]), 2),
+		y,
+		Num.divideUnsafe(Num.sum(from[1], to[1]), 2),
+	)
+	mesh.rotation.y = -Math.atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0]))
 	return mesh
 }
 
@@ -188,12 +192,21 @@ const coastOf = (cells: ReadonlyArray<Cell>): THREE.BufferGeometry => {
 		const [x, z] = cellToPoint(cell)
 		const ring = corners(cell)
 		return Arr.flatMap(ring, (from, index) => {
-			const to = ring[(index + 1) % ring.length]
+			const to = ring[Num.remainder(Num.increment(index), ring.length)]
 			if (to === undefined) return []
-			const middle: Point = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]
-			const beyond = pointToCell([x + (middle[0] - x) * 2, z + (middle[1] - z) * 2])
+			const middle: Point = [
+				Num.divideUnsafe(Num.sum(from[0], to[0]), 2),
+				Num.divideUnsafe(Num.sum(from[1], to[1]), 2),
+			]
+			const beyond = pointToCell([
+				Num.sum(x, Num.multiply(Num.subtract(middle[0], x), 2)),
+				Num.sum(z, Num.multiply(Num.subtract(middle[1], z), 2)),
+			])
 			if (down.has(cellKey(beyond))) return []
-			const foot = (point: Point): Point => [x + (point[0] - x) * 0.97, z + (point[1] - z) * 0.97]
+			const foot = (point: Point): Point => [
+				Num.sum(x, Num.multiply(Num.subtract(point[0], x), 0.97)),
+				Num.sum(z, Num.multiply(Num.subtract(point[1], z), 0.97)),
+			]
 			const [a, b] = [foot(from), foot(to)]
 			const top = [from[0], 0, from[1], to[0], 0, to[1]]
 			const bottom = [a[0], -TILE_DEPTH, a[1], b[0], -TILE_DEPTH, b[1]]
@@ -323,7 +336,7 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		pressed: { x: 0, y: 0 },
 	}
 	const invalidate = () => {
-		state.pending = Math.min(60, state.pending + 2)
+		state.pending = Num.ReducerMin.combine(60, Num.sum(state.pending, 2))
 	}
 	const orbit = new OrbitControls(camera, canvas)
 	orbit.enableDamping = true
@@ -416,12 +429,12 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 	const turnBeacons = (delta: number): boolean => {
 		const lit = Arr.filter(beacons, (beacon) => beacon.isLit && beacon.light.intensity > 0)
 		Arr.forEach(lit, (beacon) => {
-			beacon.turn += delta * 0.7
+			beacon.turn = Num.sum(beacon.turn, Num.multiply(delta, 0.7))
 			const { x, y, z } = beacon.light.position
 			beacon.light.target.position.set(
-				x + Math.cos(beacon.turn) * 6,
-				y - 1.5,
-				z + Math.sin(beacon.turn) * 6,
+				Num.sum(x, Num.multiply(Math.cos(beacon.turn), 6)),
+				Num.subtract(y, 1.5),
+				Num.sum(z, Num.multiply(Math.sin(beacon.turn), 6)),
 			)
 		})
 		return lit.length > 0
@@ -438,15 +451,19 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		sun.intensity = light.sunPower
 		sun.target.position.set(centre[0], 0, centre[1])
 		const [x, y, z] = light.direction
-		const far = radius * 1.6
-		sun.position.set(centre[0] + x * far, y * far, centre[1] + z * far)
+		const far = Num.multiply(radius, 1.6)
+		sun.position.set(
+			Num.sum(centre[0], Num.multiply(x, far)),
+			Num.multiply(y, far),
+			Num.sum(centre[1], Num.multiply(z, far)),
+		)
 		// The lamps come on as the sun goes down. They are real lights: they fall off with
 		// distance and light whatever stands near them.
 		Arr.forEach(lamps, (lamp) => {
-			lamp.light.intensity = lamp.power * light.lamps
+			lamp.light.intensity = Num.multiply(lamp.power, light.lamps)
 		})
 		Arr.forEach(beacons, (beacon) => {
-			beacon.light.intensity = beacon.isLit ? BEACON_POWER * light.lamps : 0
+			beacon.light.intensity = beacon.isLit ? Num.multiply(BEACON_POWER, light.lamps) : 0
 		})
 		materials.glass.color.lerpColors(
 			glassTones.day.set(palette.glass),
@@ -462,12 +479,12 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		if (key !== state.lightKey) {
 			state.lightKey = key
 			const shadow = sun.shadow.camera
-			shadow.left = -radius * 1.1
-			shadow.right = radius * 1.1
-			shadow.top = radius * 1.1
-			shadow.bottom = -radius * 1.1
-			shadow.near = radius * 0.2
-			shadow.far = radius * 3.4
+			shadow.left = Num.multiply(-radius, 1.1)
+			shadow.right = Num.multiply(radius, 1.1)
+			shadow.top = Num.multiply(radius, 1.1)
+			shadow.bottom = Num.multiply(-radius, 1.1)
+			shadow.near = Num.multiply(radius, 0.2)
+			shadow.far = Num.multiply(radius, 3.4)
 			shadow.updateProjectionMatrix()
 		}
 		state.targetHour = input.clock.hour
@@ -477,11 +494,23 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 	/** Turns the shown hour towards the wanted one, the short way round the clock, so stepping
 	 * from one time of day to another sweeps the sun across instead of jumping. */
 	const turnClock = (delta: number): boolean => {
-		const apart = ((((state.targetHour - state.shownHour) % 24) + 36) % 24) - 12
+		const apart = Num.subtract(
+			Num.remainder(
+				Num.sum(Num.remainder(Num.subtract(state.targetHour, state.shownHour), 24), 36),
+				24,
+			),
+			12,
+		)
 		if (Math.abs(apart) < 1e-3) return false
 		// A minute's tick lands at once; a jump of hours takes about a second.
-		const step = Math.min(Math.abs(apart), delta * Math.max(8, Math.abs(apart) * 3))
-		state.shownHour = (((state.shownHour + Math.sign(apart) * step) % 24) + 24) % 24
+		const step = Num.ReducerMin.combine(
+			Math.abs(apart),
+			Num.multiply(delta, Num.ReducerMax.combine(8, Num.multiply(Math.abs(apart), 3))),
+		)
+		state.shownHour = Num.remainder(
+			Num.sum(Num.remainder(Num.sum(state.shownHour, Num.multiply(Num.sign(apart), step)), 24), 24),
+			24,
+		)
 		applyLight()
 		return true
 	}
@@ -704,13 +733,16 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 				link.source !== input.selectedId &&
 				link.target !== input.selectedId)
 		// How busy each road is beside the others: the quietest is a footpath, the busiest a highway.
-		const loads = Arr.map(network.roads, ({ link }) => Math.log10(1 + link.callsPerSecond))
-		const [quietest, busiest] = [Math.min(...loads), Math.max(...loads)]
+		const loads = Arr.map(network.roads, ({ link }) => Math.log10(Num.sum(1, link.callsPerSecond)))
+		const [quietest, busiest] = [Num.ReducerMin.combineAll(loads), Num.ReducerMax.combineAll(loads)]
 		Arr.forEach(network.roads, ({ link, from, to }) => {
 			const dimmed = isDimmed(link)
 			const level = health(link.errorRate)
-			const busy = Math.log10(1 + link.callsPerSecond)
-			const share = busiest > quietest ? (busy - quietest) / (busiest - quietest) : 0.5
+			const busy = Math.log10(Num.sum(1, link.callsPerSecond))
+			const share =
+				busiest > quietest
+					? Num.divideUnsafe(Num.subtract(busy, quietest), Num.subtract(busiest, quietest))
+					: 0.5
 			const road = buildRoad(from, to, palette, share)
 			;(dimmed ? roads.faded : roads.solid).push(road.geometry)
 			if (link.callsPerSecond > 0)
@@ -718,8 +750,8 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 					linkId: link.id,
 					kind: "cart",
 					points: road.track,
-					count: Math.min(4, 1 + Math.floor(busy)),
-					speed: 0.5 + 0.3 * busy,
+					count: Num.ReducerMin.combine(4, Num.sum(1, Math.floor(busy))),
+					speed: Num.sum(0.5, Num.multiply(0.3, busy)),
 					color: level === "healthy" ? palette.cargo : HEALTH_COLOR[level],
 					load: loadOf(link),
 					running: !dimmed,
@@ -758,14 +790,14 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 			const path = rail.paths.get(link.id)
 			if (path === undefined || link.callsPerSecond <= 0) return
 			const level = health(link.errorRate)
-			const busy = Math.log10(1 + link.callsPerSecond)
+			const busy = Math.log10(Num.sum(1, link.callsPerSecond))
 			routes.push({
 				linkId: link.id,
 				kind: "train",
 				points: Arr.map(path, ([x, z]): Vec3 => [x, RAIL_TOP, z]),
 				// A busier link pulls a longer train.
-				count: Math.min(3, 1 + Math.floor(busy / 1.5)),
-				speed: 0.7 + 0.3 * busy,
+				count: Num.ReducerMin.combine(3, Num.sum(1, Math.floor(Num.divideUnsafe(busy, 1.5)))),
+				speed: Num.sum(0.7, Num.multiply(0.3, busy)),
 				color: level === "healthy" ? palette.engine : HEALTH_COLOR[level],
 				load: loadOf(link),
 				running: !isDimmed(link),
@@ -880,37 +912,43 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 	/** Where the camera frames the whole board from, and how far it may zoom from there. */
 	const framing = () => {
 		const { radius, centre } = state.derived
-		const vertical = THREE.MathUtils.degToRad(camera.fov) / 2
-		const horizontal = Math.atan(Math.tan(vertical) * camera.aspect)
+		const vertical = Num.divideUnsafe(THREE.MathUtils.degToRad(camera.fov), 2)
+		const horizontal = Math.atan(Num.multiply(Math.tan(vertical), camera.aspect))
 		// The board lies flat, so it needs less of the frame's height than its radius.
-		const distance = Math.max(
-			(radius * 0.78) / Math.sin(vertical),
-			(radius * 0.96) / Math.sin(horizontal),
+		const distance = Num.ReducerMax.combine(
+			Num.divideUnsafe(Num.multiply(radius, 0.78), Math.sin(vertical)),
+			Num.divideUnsafe(Num.multiply(radius, 0.96), Math.sin(horizontal)),
 		)
 		const polar = 0.9
 		const azimuth = 0.55
 		// The near edge of a tilted board looks bigger than the far one: aiming a little short of
 		// the middle centres it on the screen.
-		const nearer = radius * 0.08
+		const nearer = Num.multiply(radius, 0.08)
 		return {
 			distance,
 			target: new THREE.Vector3(
-				centre[0] + nearer * Math.sin(azimuth),
+				Num.sum(centre[0], Num.multiply(nearer, Math.sin(azimuth))),
 				-0.3,
-				centre[1] + nearer * Math.cos(azimuth),
+				Num.sum(centre[1], Num.multiply(nearer, Math.cos(azimuth))),
 			),
 			position: new THREE.Vector3(
-				centre[0] + nearer * Math.sin(azimuth) + distance * Math.sin(polar) * Math.sin(azimuth),
-				distance * Math.cos(polar) - 0.3,
-				centre[1] + nearer * Math.cos(azimuth) + distance * Math.sin(polar) * Math.cos(azimuth),
+				Num.sum(
+					Num.sum(centre[0], Num.multiply(nearer, Math.sin(azimuth))),
+					Num.multiply(Num.multiply(distance, Math.sin(polar)), Math.sin(azimuth)),
+				),
+				Num.subtract(Num.multiply(distance, Math.cos(polar)), 0.3),
+				Num.sum(
+					Num.sum(centre[1], Num.multiply(nearer, Math.cos(azimuth))),
+					Num.multiply(Num.multiply(distance, Math.sin(polar)), Math.cos(azimuth)),
+				),
 			),
 		}
 	}
 	const reach = (distance: number) => {
-		orbit.minDistance = distance * 0.12
-		orbit.maxDistance = distance * 1.8
-		camera.near = distance * 0.02
-		camera.far = distance * 6
+		orbit.minDistance = Num.multiply(distance, 0.12)
+		orbit.maxDistance = Num.multiply(distance, 1.8)
+		camera.near = Num.multiply(distance, 0.02)
+		camera.far = Num.multiply(distance, 6)
 		camera.updateProjectionMatrix()
 	}
 	/** Frames the board: at once on the first frame, else a short glide, so the board never
@@ -927,9 +965,13 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		}
 		// The zoom limits take in both ends of the glide until it lands.
 		const from = camera.position.distanceTo(orbit.target)
-		orbit.minDistance = Math.min(orbit.minDistance, goal.distance * 0.12)
-		orbit.maxDistance = Math.max(orbit.maxDistance, from, goal.distance * 1.8)
-		camera.far = Math.max(camera.far, goal.distance * 6)
+		orbit.minDistance = Num.ReducerMin.combine(orbit.minDistance, Num.multiply(goal.distance, 0.12))
+		orbit.maxDistance = Num.ReducerMax.combineAll([
+			orbit.maxDistance,
+			from,
+			Num.multiply(goal.distance, 1.8),
+		])
+		camera.far = Num.ReducerMax.combine(camera.far, Num.multiply(goal.distance, 6))
 		camera.updateProjectionMatrix()
 		state.flight = {
 			fromTarget: orbit.target.clone(),
@@ -942,9 +984,9 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 	const glide = (now: number): boolean => {
 		const flight = state.flight
 		if (flight === null) return false
-		const t = Math.min(1, (now - flight.start) / FIT_GLIDE_MS)
+		const t = Num.ReducerMin.combine(1, Num.divideUnsafe(Num.subtract(now, flight.start), FIT_GLIDE_MS))
 		// Ease out: it sets off at once and settles gently.
-		const eased = 1 - (1 - t) ** 3
+		const eased = Num.subtract(1, Num.subtract(1, t) ** 3)
 		orbit.target.lerpVectors(flight.fromTarget, flight.to.target, eased)
 		camera.position.lerpVectors(flight.fromPosition, flight.to.position, eased)
 		if (t < 1) return true
@@ -955,10 +997,10 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 
 	const resize = () => {
 		state.size = measure(container)
-		const ratio = Math.min(Math.max(1, window.devicePixelRatio), 2)
+		const ratio = Num.ReducerMin.combine(Num.ReducerMax.combine(1, window.devicePixelRatio), 2)
 		renderer.setPixelRatio(ratio)
 		renderer.setSize(state.size.width, state.size.height, true)
-		camera.aspect = state.size.width / state.size.height
+		camera.aspect = Num.divideUnsafe(state.size.width, state.size.height)
 		camera.updateProjectionMatrix()
 		invalidate()
 	}
@@ -986,7 +1028,7 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 			}
 			const offset = camera.position.clone().sub(orbit.target)
 			const length = THREE.MathUtils.clamp(
-				offset.length() * (command.action === "in" ? 0.8 : 1.25),
+				Num.multiply(offset.length(), command.action === "in" ? 0.8 : 1.25),
 				orbit.minDistance,
 				orbit.maxDistance,
 			)
@@ -1002,13 +1044,14 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 	const placeLabels = () => {
 		const { input, nodes, related, cells } = state.derived
 		const toCamera = new THREE.Vector2(
-			camera.position.x - orbit.target.x,
-			camera.position.z - orbit.target.z,
+			Num.subtract(camera.position.x, orbit.target.x),
+			Num.subtract(camera.position.z, orbit.target.z),
 		).normalize()
 		const priority = (id: string) =>
-			(id === input.selectedId ? 1e9 : 0) +
-			(related?.has(id) === true ? 1e6 : 0) +
-			(nodes.get(id)?.throughput ?? 0)
+			Num.sum(
+				Num.sum(id === input.selectedId ? 1e9 : 0, related?.has(id) === true ? 1e6 : 0),
+				nodes.get(id)?.throughput ?? 0,
+			)
 		const labels = Arr.sort(
 			Arr.flatMap([...labelsRoot.querySelectorAll(`[${LABEL_ATTRIBUTE}]`)], (element) =>
 				element instanceof HTMLElement
@@ -1025,24 +1068,32 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 				return
 			}
 			const [x, z] = cellToPoint(cell)
-			const out = INRADIUS * 0.7
-			probe.set(x + toCamera.x * out, 0.05, z + toCamera.y * out).project(camera)
+			const out = Num.multiply(INRADIUS, 0.7)
+			probe
+				.set(
+					Num.sum(x, Num.multiply(toCamera.x, out)),
+					0.05,
+					Num.sum(z, Num.multiply(toCamera.y, out)),
+				)
+				.project(camera)
 			const width = element.offsetWidth
 			const height = element.offsetHeight
-			const left = (probe.x * 0.5 + 0.5) * state.size.width
-			const top = (-probe.y * 0.5 + 0.5) * state.size.height
+			const left = Num.multiply(Num.sum(Num.multiply(probe.x, 0.5), 0.5), state.size.width)
+			const top = Num.multiply(Num.sum(Num.multiply(-probe.y, 0.5), 0.5), state.size.height)
 			const hidden =
 				probe.z < -1 ||
 				probe.z > 1 ||
-				left < width / 2 ||
-				left > state.size.width - width / 2 ||
+				left < Num.divideUnsafe(width, 2) ||
+				left > Num.subtract(state.size.width, Num.divideUnsafe(width, 2)) ||
 				top < 0 ||
-				top > state.size.height - height ||
+				top > Num.subtract(state.size.height, height) ||
 				Arr.some(
 					placed,
 					(other) =>
-						Math.abs(other.x - left) < (other.width + width) / 2 + 4 &&
-						Math.abs(other.y - top) < (other.height + height) / 2 + 2,
+						Math.abs(Num.subtract(other.x, left)) <
+							Num.sum(Num.divideUnsafe(Num.sum(other.width, width), 2), 4) &&
+						Math.abs(Num.subtract(other.y, top)) <
+							Num.sum(Num.divideUnsafe(Num.sum(other.height, height), 2), 2),
 				)
 			element.style.transform = `translate3d(${left.toFixed(1)}px,${top.toFixed(1)}px,0) translateX(-50%)`
 			element.style.visibility = hidden ? "hidden" : "visible"
@@ -1062,7 +1113,7 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 			target?.[1] ?? view.group.position.z,
 		)
 		const before = view.group.position.distanceTo(goal)
-		view.group.position.lerp(goal, 1 - Math.exp(-delta * 16))
+		view.group.position.lerp(goal, Num.subtract(1, Math.exp(Num.multiply(-delta, 16))))
 		return before > 0.01
 	}
 
@@ -1071,16 +1122,16 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		const { input } = state.derived
 		const idle = state.pending === 0
 		if (!input.flowing && idle && input.heldId === null) return
-		if (idle && input.heldId === null && now - state.last < AMBIENT_FRAME_MS) return
-		const delta = Math.min(0.05, (now - state.last) / 1000)
+		if (idle && input.heldId === null && Num.subtract(now, state.last) < AMBIENT_FRAME_MS) return
+		const delta = Num.ReducerMin.combine(0.05, Num.divideUnsafe(Num.subtract(now, state.last), 1000))
 		state.last = now
-		state.pending = Math.max(0, state.pending - 1)
+		state.pending = Num.ReducerMax.combine(0, Num.decrement(state.pending))
 		rig(now)
 		if (state.cameraMoved) {
 			state.cameraMoved = false
 			retarget()
 		}
-		const seconds = now / 1000
+		const seconds = Num.divideUnsafe(now, 1000)
 		// What a click set off plays out on a paused map too: keep drawing until it all settles.
 		const playing = [
 			turnClock(delta),
@@ -1095,8 +1146,9 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		// A beam sweeping the board is motion like any other: it stops with the traffic.
 		if (input.flowing && turnBeacons(delta)) invalidate()
 		tiles.forEach((view, id) => {
-			const pace = (input.flowing ? 0.9 : 0) + ((spun.get(id) ?? 0) > seconds ? 8 : 0)
-			if (view.sails !== null) view.sails.rotation.z += delta * pace
+			const pace = Num.sum(input.flowing ? 0.9 : 0, (spun.get(id) ?? 0) > seconds ? 8 : 0)
+			if (view.sails !== null)
+				view.sails.rotation.z = Num.sum(view.sails.rotation.z, Num.multiply(delta, pace))
 		})
 		renderer.render(scene, camera)
 		placeLabels()
@@ -1108,8 +1160,15 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		const bounds = canvas.getBoundingClientRect()
 		raycaster.setFromCamera(
 			new THREE.Vector2(
-				((event.clientX - bounds.left) / bounds.width) * 2 - 1,
-				-((event.clientY - bounds.top) / bounds.height) * 2 + 1,
+				Num.decrement(
+					Num.multiply(Num.divideUnsafe(Num.subtract(event.clientX, bounds.left), bounds.width), 2),
+				),
+				Num.increment(
+					Num.multiply(
+						-Num.divideUnsafe(Num.subtract(event.clientY, bounds.top), bounds.height),
+						2,
+					),
+				),
 			),
 			camera,
 		)
@@ -1149,7 +1208,10 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		const hit = Arr.head(raycaster.intersectObjects(layers.lakes.children, false))
 		return Option.getOrNull(
 			Option.flatMap(hit, ({ object, point }) =>
-				Math.hypot(point.x - object.position.x, point.z - object.position.z) < INRADIUS * 0.72
+				Math.hypot(
+					Num.subtract(point.x, object.position.x),
+					Num.subtract(point.z, object.position.z),
+				) < Num.multiply(INRADIUS, 0.72)
 					? Option.some([point.x, point.z] as const)
 					: Option.none(),
 			),
@@ -1162,8 +1224,8 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		const landmark = view === undefined ? null : landmarkAt(view.tile, at)
 		if (view === undefined || landmark === null) return
 		const { x, z } = view.group.position
-		const top: Vec3 = [x + landmark.top[0], landmark.top[1], z + landmark.top[2]]
-		if (landmark.kind === "queue") spun.set(id, performance.now() / 1000 + 4)
+		const top: Vec3 = [Num.sum(x, landmark.top[0]), landmark.top[1], Num.sum(z, landmark.top[2])]
+		if (landmark.kind === "queue") spun.set(id, Num.sum(Num.divideUnsafe(performance.now(), 1000), 4))
 		if (landmark.kind === "service") {
 			sounds.bell()
 			birds.flush(top)
@@ -1266,7 +1328,12 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		follow(state.pointerAt)
 	}
 	const onClick = (event: MouseEvent) => {
-		if (Math.hypot(event.clientX - state.pressed.x, event.clientY - state.pressed.y) > DRAG_TOLERANCE)
+		if (
+			Math.hypot(
+				Num.subtract(event.clientX, state.pressed.x),
+				Num.subtract(event.clientY, state.pressed.y),
+			) > DRAG_TOLERANCE
+		)
 			return
 		const { input } = state.derived
 		if (input.heldId !== null) {
@@ -1281,7 +1348,8 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 			Option.map(flock.poke(duck), (poke) => {
 				if (!input.muted) quacks.quack(poke.alarm ? 3 : 2)
 				// A paused map stops drawing once the duck is out of sight: wake it for the glide back.
-				if (poke.alarm) wakes.add(window.setTimeout(invalidate, (FLIGHT + AWAY) * 1000))
+				if (poke.alarm)
+					wakes.add(window.setTimeout(invalidate, Num.multiply(Num.sum(FLIGHT, AWAY), 1000)))
 			})
 			invalidate()
 			return
@@ -1344,7 +1412,10 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 	const acrossBoard = ([right, down]: Point): Point => {
 		const ahead = camera.getWorldDirection(new THREE.Vector3())
 		const side = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion)
-		return [right * side.x - down * ahead.x, right * side.z - down * ahead.z]
+		return [
+			Num.subtract(Num.multiply(right, side.x), Num.multiply(down, ahead.x)),
+			Num.subtract(Num.multiply(right, side.z), Num.multiply(down, ahead.z)),
+		]
 	}
 	// A tile in hand can be placed without a pointer: arrows choose where, Enter puts it down.
 	const onKeyDown = (event: KeyboardEvent) => {

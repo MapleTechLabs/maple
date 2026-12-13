@@ -8,7 +8,7 @@ import {
 } from "@maple/domain/http"
 import { groupWidgetsByContainer } from "@maple/widgets/dashboard"
 import type { DocumentFields } from "./store"
-import { Array as Arr, String as Str, Option, Order } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option, Order } from "effect"
 
 type Widget = DashboardDocument["widgets"][number]
 
@@ -43,7 +43,7 @@ const containerRank = (widget: Widget, sections: ReadonlyArray<Section>): number
 				Option.flatMap(Arr.get(sections, sectionIndex), (section) =>
 					Arr.findFirstIndex(section.tabs, (tab) => tab.id === widget.tabId),
 				),
-				(tabIndex) => sectionIndex * 1000 + tabIndex,
+				(tabIndex) => Num.sum(Num.multiply(sectionIndex, 1000), tabIndex),
 			),
 	)
 	return Option.getOrElse(rank, () => -1)
@@ -181,13 +181,13 @@ type Flow = Readonly<{
 const flowContainer = (bucket: ReadonlyArray<Widget>): Flow["placed"] =>
 	Arr.reduce<Widget, Flow>(bucket, { x: 0, y: 0, rowHeight: 0, placed: [] }, (flow, widget) => {
 		const { w, h } = widget.layout
-		const wraps = flow.x + w > CANONICAL_COLS
+		const wraps = Num.sum(flow.x, w) > CANONICAL_COLS
 		const x = wraps ? 0 : flow.x
-		const y = wraps ? flow.y + flow.rowHeight : flow.y
+		const y = wraps ? Num.sum(flow.y, flow.rowHeight) : flow.y
 		return {
-			x: x + w,
+			x: Num.sum(x, w),
 			y,
-			rowHeight: wraps ? h : Math.max(flow.rowHeight, h),
+			rowHeight: wraps ? h : Num.ReducerMax.combine(flow.rowHeight, h),
 			placed: [...flow.placed, [widget, { ...widget, layout: { ...widget.layout, x, y } }]],
 		}
 	}).placed

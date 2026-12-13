@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { RadioItem } from "./radio-group.helpers"
 import { radioGroupStyles, radioIndicatorStyles, radioStyles } from "./radio-group.styles"
 import { HiddenInput, labelIdOf, spaceKey } from "./Choice"
@@ -63,7 +63,8 @@ const arrowTarget = (
 	if (step === 0) return Option.none()
 	return Option.flatMap(
 		Arr.findFirstIndex(enabled, (item) => item.value === value),
-		(index) => Arr.get(enabled, (index + step + enabled.length) % enabled.length),
+		(index) =>
+			Arr.get(enabled, Num.remainder(Num.sum(Num.sum(index, step), enabled.length), enabled.length)),
 	)
 }
 

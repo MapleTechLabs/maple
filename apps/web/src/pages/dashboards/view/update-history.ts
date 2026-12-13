@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Version history steps: the panel reads the list per opening; a preview reads its snapshot. */
+import * as Num from "effect/Number"
 import { ShowToast } from "../../../app-requests"
 import { previewedOf, type ViewDef, writeGateOf } from "./def"
 import { RestoreBoardVersion } from "./share-writes"
@@ -15,7 +16,7 @@ const closedPreview = { previewedVersionId: null, previewSectionView: {} } as co
 export const openHistory = ($: $) =>
 	$.model.isHistoryOpen
 		? $.model
-		: $.evolve({ isHistoryOpen: true, versionsGeneration: $.model.versionsGeneration + 1 })
+		: $.evolve({ isHistoryOpen: true, versionsGeneration: Num.increment($.model.versionsGeneration) })
 
 export const historyUpdate = {
 	ClickedCloseHistory: ($: $) => $.evolve({ ...closedPreview, isHistoryOpen: false }),
@@ -55,7 +56,7 @@ export const historyUpdate = {
 					...closedPreview,
 					isRestoring: false,
 					isRestoreOpen: false,
-					versionsGeneration: $.model.versionsGeneration + 1,
+					versionsGeneration: Num.increment($.model.versionsGeneration),
 				}).run(
 					ShowToast.make({
 						type: "success",

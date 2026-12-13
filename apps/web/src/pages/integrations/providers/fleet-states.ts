@@ -1,7 +1,7 @@
 /** Fleet's card states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import type * as Policy from "@maple/domain/policy"
 import { FleetIntegrationStatus } from "@maple/domain/http"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 
@@ -19,15 +19,15 @@ export const FLEET_CONNECTED = fleet({
 	apiUserRole: "observer",
 	serverVersion: "4.62.1",
 	licenseTier: "premium",
-	connectedAt: INTEGRATIONS_NOW - 86_400_000,
-	lastSyncedAt: INTEGRATIONS_NOW - 120_000,
+	connectedAt: Num.subtract(INTEGRATIONS_NOW, 86_400_000),
+	lastSyncedAt: Num.subtract(INTEGRATIONS_NOW, 120_000),
 })
 
 export const FLEET_WAITING = fleet({
 	connected: true,
 	baseUrl: "https://fleet.acme.dev",
 	apiUserRole: null,
-	connectedAt: INTEGRATIONS_NOW - 60_000,
+	connectedAt: Num.subtract(INTEGRATIONS_NOW, 60_000),
 })
 
 export const FLEET_AUTH_FAILED = fleet({

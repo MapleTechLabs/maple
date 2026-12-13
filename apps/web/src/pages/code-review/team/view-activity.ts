@@ -10,7 +10,7 @@ import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Order, Schema, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Order, Schema, String as Str } from "effect"
 import { repositoriesOf } from "../kit/Filters"
 import { AuthorLabel, AuthorLink, type LinkScope, RepositoryLink } from "../kit/links"
 import { type ActivityCount, type ActivityDay, activityByDay, daysOf, totalOf } from "./activity"
@@ -24,7 +24,11 @@ const CARD_REPOSITORIES = 4
 const dayLabelOf = (
 	day: string,
 	options: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" },
-) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { ...options, timeZone: "UTC" })
+) =>
+	DateTime.toDateUtc(DateTime.makeUnsafe(`${day}T00:00:00Z`)).toLocaleDateString("en-US", {
+		...options,
+		timeZone: "UTC",
+	})
 
 const countLine = (count: { readonly opened: number; readonly merged: number }) =>
 	Arr.join(
@@ -93,7 +97,7 @@ const DayCard = (h: H, day: string, activity: ActivityDay | undefined) => [
 					.key(person.key)
 					.children(AuthorLabel(h, person.key, "text-xs", true), CountCell(h, person)),
 			),
-			activity.people.length - CARD_PEOPLE,
+			Num.subtract(activity.people.length, CARD_PEOPLE),
 		),
 	activity !== undefined &&
 		CardSection(
@@ -104,7 +108,7 @@ const DayCard = (h: H, day: string, activity: ActivityDay | undefined) => [
 					.key(repository.key)
 					.children(RepositoryLabel(h, repository.key, true), CountCell(h, repository)),
 			),
-			activity.repositories.length - CARD_REPOSITORIES,
+			Num.subtract(activity.repositories.length, CARD_REPOSITORIES),
 		),
 ]
 
@@ -126,7 +130,7 @@ const TopList = (
 	const totals = Arr.reduce(
 		Arr.flatMap([...byDay.values()], countsOf),
 		new Map<string, number>(),
-		(sums, count) => sums.set(count.key, (sums.get(count.key) ?? 0) + totalOf(count)),
+		(sums, count) => sums.set(count.key, Num.sum(sums.get(count.key) ?? 0, totalOf(count))),
 	)
 	const ranked = Arr.sort([...totals.entries()], byTotal).slice(0, 5)
 	const max = ranked[0]?.[1] ?? 0
@@ -150,7 +154,7 @@ const TopList = (
 						h.div.attrs({
 							class: "h-full rounded-full",
 							style: styleText({
-								width: `${(total / max) * 100}%`,
+								width: `${Num.multiply(Num.divideUnsafe(total, max), 100)}%`,
 								"background-color": "var(--heatmap-amber-3)",
 							}),
 						}),
@@ -172,13 +176,13 @@ export const ActivityPanel = (
 ) => {
 	const byDay = activityByDay(team.activity)
 	const days = daysOf(team.activityStartTime, team.endTime, timeZone)
-	const max = Math.max(0, ...Arr.map([...byDay.values()], totalOf))
-	const opened = Arr.reduce(team.activity, 0, (sum, row) => sum + row.opened)
-	const merged = Arr.reduce(team.activity, 0, (sum, row) => sum + row.merged)
+	const max = Num.ReducerMax.combineAll([0, ...Arr.map([...byDay.values()], totalOf)])
+	const opened = Arr.reduce(team.activity, 0, (sum, row) => Num.sum(sum, row.opened))
+	const merged = Arr.reduce(team.activity, 0, (sum, row) => Num.sum(sum, row.merged))
 	// The calendar's year and repository, so a top list's link shows the pull requests it counted.
 	const activityScope: LinkScope = {
-		startTime: new Date(team.activityStartTime).toISOString(),
-		endTime: new Date(team.endTime).toISOString(),
+		startTime: DateTime.formatIso(DateTime.makeUnsafe(team.activityStartTime)),
+		endTime: DateTime.formatIso(DateTime.makeUnsafe(team.endTime)),
 		repo: search.repo,
 	}
 	const repositoryIds = new Map(
@@ -229,7 +233,7 @@ export const ActivityPanel = (
 						ariaLabel: "Pull requests opened and merged per day",
 						className: "px-5 pt-5 pb-4",
 						summary:
-							opened + merged === 0
+							Num.sum(opened, merged) === 0
 								? "No pull requests in the last 12 months"
 								: `${formatNumber(opened)} opened and ${formatNumber(merged)} merged in the last 12 months`,
 						days: Arr.map(days, (entry) => {

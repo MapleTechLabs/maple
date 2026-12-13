@@ -2,7 +2,7 @@
 // computed with `Intl` wall clocks and plain loops. It imports no production code, so it shares no
 // time zone or layering logic with `oncall.ts`.
 
-import { Array as Arr, Result, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Result, String as Str } from "effect"
 
 export interface ModelRestriction {
 	readonly weekdays: ReadonlyArray<string>
@@ -53,7 +53,7 @@ const HOUR_MS = 3_600_000
 const MINUTE_MS = 60_000
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 /** `renderOnCall` JSDoc: "Render ranges are clamped to this length past `fromMs`." */
-export const RENDER_RANGE_MS = 90 * DAY_MS
+export const RENDER_RANGE_MS = Num.multiply(90, DAY_MS)
 /** `renderOnCall` JSDoc: "Each layer yields at most this many rotation shifts per render; later ones are dropped." */
 export const SHIFTS_PER_LAYER = 5_000
 
@@ -85,23 +85,36 @@ const formatter = (zone: string): Intl.DateTimeFormat => {
 /** Local civil fields of an instant: [civil day since 1970-01-01, hour, minute, second]. */
 const localFields = (zone: string, ms: number): readonly [number, number, number, number] => {
 	const fields = new Map<string, number>()
-	for (const part of formatter(zone).formatToParts(new Date(ms))) fields.set(part.type, Number(part.value))
+	for (const part of formatter(zone).formatToParts(DateTime.toDateUtc(DateTime.makeUnsafe(ms))))
+		fields.set(part.type, Number(part.value))
 	const field = (name: string) => fields.get(name) ?? 0
-	const day = Math.floor(Date.UTC(field("year"), field("month") - 1, field("day")) / DAY_MS)
+	const day = Math.floor(
+		Num.divideUnsafe(Date.UTC(field("year"), Num.decrement(field("month")), field("day")), DAY_MS),
+	)
 	return [day, field("hour"), field("minute"), field("second")]
 }
 
 const offsetAt = (zone: string, ms: number): number => {
-	const whole = Math.floor(ms / 1000) * 1000
+	const whole = Num.multiply(Math.floor(Num.divideUnsafe(ms, 1000)), 1000)
 	const [day, hour, minute, second] = localFields(zone, whole)
-	return day * DAY_MS + hour * HOUR_MS + minute * MINUTE_MS + second * 1000 - whole
+	return Num.subtract(
+		Num.sum(
+			Num.sum(
+				Num.sum(Num.multiply(day, DAY_MS), Num.multiply(hour, HOUR_MS)),
+				Num.multiply(minute, MINUTE_MS),
+			),
+			Num.multiply(second, 1000),
+		),
+		whole,
+	)
 }
 
 /** The civil day an instant falls on in the zone. */
 export const localDay = (zone: string, ms: number): number => localFields(zone, ms)[0]
 
 /** Civil days count from 1970-01-01, a Thursday. */
-export const weekdayOf = (day: number): string => WEEKDAYS[(((day + 3) % 7) + 7) % 7] ?? "mon"
+export const weekdayOf = (day: number): string =>
+	WEEKDAYS[Num.remainder(Num.sum(Num.remainder(Num.sum(day, 3), 7), 7), 7)] ?? "mon"
 
 const wallCache = new Map<string, number>()
 /**
@@ -115,17 +128,27 @@ export const wallTime = (zone: string, day: number, time: string): number => {
 	if (known !== undefined) return known
 	const hour = Number(Str.slice(time, 0, 2))
 	const minute = Number(Str.slice(time, 3, 5))
-	const naive = day * DAY_MS + hour * HOUR_MS + minute * MINUTE_MS
+	const naive = Num.sum(
+		Num.sum(Num.multiply(day, DAY_MS), Num.multiply(hour, HOUR_MS)),
+		Num.multiply(minute, MINUTE_MS),
+	)
 	// Every offset in force within 36 hours: zones change at most once in that span.
-	const offsets = [...new Set(Arr.map([-36, -12, 0, 12, 36], (h) => offsetAt(zone, naive + h * HOUR_MS)))]
+	const offsets = [
+		...new Set(
+			Arr.map([-36, -12, 0, 12, 36], (h) => offsetAt(zone, Num.sum(naive, Num.multiply(h, HOUR_MS)))),
+		),
+	]
 	const exact = Arr.filter(
-		Arr.map(offsets, (offset) => naive - offset),
+		Arr.map(offsets, (offset) => Num.subtract(naive, offset)),
 		(ms) => {
 			const [d, h, m, s] = localFields(zone, ms)
 			return d === day && h === hour && m === minute && s === 0
 		},
 	)
-	const resolved = exact.length > 0 ? Math.min(...exact) : naive - Math.min(...offsets)
+	const resolved =
+		exact.length > 0
+			? Num.ReducerMin.combineAll(exact)
+			: Num.subtract(naive, Num.ReducerMin.combineAll(offsets))
 	wallCache.set(key, resolved)
 	return resolved
 }
@@ -143,10 +166,10 @@ interface LayerView {
 
 const layerView = (zone: string, layer: ModelLayer, lo: number, hi: number): LayerView => {
 	const rotation = layer.rotation
-	const firstDay = localDay(zone, Math.min(lo, layer.startsAt)) - 8
-	const lastDay = localDay(zone, hi) + 8
+	const firstDay = Num.subtract(localDay(zone, Num.ReducerMin.combine(lo, layer.startsAt)), 8)
+	const lastDay = Num.sum(localDay(zone, hi), 8)
 	const days: Array<number> = []
-	for (let day = firstDay; day <= lastDay; day++) days.push(day)
+	for (let day = firstDay; day <= lastDay; day = Num.increment(day)) days.push(day)
 
 	// Handoffs after the anchor; the shift index counts them (the domain schema: "participant 0
 	// holds the shift containing this instant").
@@ -163,19 +186,22 @@ const layerView = (zone: string, layer: ModelLayer, lo: number, hi: number): Lay
 					),
 					(ms) => ms > layer.startsAt,
 				)
-	const lengthMs = rotation.kind === "custom" ? rotation.lengthHours * HOUR_MS : 0
+	const lengthMs = rotation.kind === "custom" ? Num.multiply(rotation.lengthHours, HOUR_MS) : 0
 	const shiftAt = (ms: number): number =>
 		rotation.kind === "custom"
-			? Math.floor((ms - layer.startsAt) / lengthMs)
+			? Math.floor(Num.divideUnsafe(Num.subtract(ms, layer.startsAt), lengthMs))
 			: Arr.filter(handoffs, (handoff) => handoff <= ms).length
 	const customHandoffs: Array<number> = []
 	if (rotation.kind === "custom")
 		for (
-			let k = Math.max(0, Math.floor((lo - layer.startsAt) / lengthMs));
-			layer.startsAt + k * lengthMs <= hi;
-			k++
+			let k = Num.ReducerMax.combine(
+				0,
+				Math.floor(Num.divideUnsafe(Num.subtract(lo, layer.startsAt), lengthMs)),
+			);
+			Num.sum(layer.startsAt, Num.multiply(k, lengthMs)) <= hi;
+			k = Num.increment(k)
 		)
-			customHandoffs.push(layer.startsAt + k * lengthMs)
+			customHandoffs.push(Num.sum(layer.startsAt, Num.multiply(k, lengthMs)))
 
 	// A window `endTime <= startTime` crosses midnight into the next day (the domain schema).
 	const windows = Arr.flatMap(layer.restrictions, (restriction) =>
@@ -185,7 +211,7 @@ const layerView = (zone: string, layer: ModelLayer, lo: number, hi: number): Lay
 				startMs: wallTime(zone, day, restriction.startTime),
 				endMs: wallTime(
 					zone,
-					restriction.endTime <= restriction.startTime ? day + 1 : day,
+					restriction.endTime <= restriction.startTime ? Num.increment(day) : day,
 					restriction.endTime,
 				),
 			}),
@@ -244,7 +270,9 @@ const scheduleView = (
 		const layer = schedule.layers[index]
 		if (layer === undefined) return []
 		const view = layerView(schedule.timeZone, layer, lo, hi)
-		return [{ index, layer, view, firstShift: view.shiftAt(Math.max(capFrom, layer.startsAt)) }]
+		return [
+			{ index, layer, view, firstShift: view.shiftAt(Num.ReducerMax.combine(capFrom, layer.startsAt)) },
+		]
 	})
 	const winnerAt = (ms: number): Winner | null => {
 		const covering = Arr.filter(overrides, (o) => o.startsAt <= ms && ms < o.endsAt)
@@ -264,10 +292,13 @@ const scheduleView = (
 		for (const { index, layer, view, firstShift } of [...layers].reverse()) {
 			if (ms < layer.startsAt || !view.activeAt(ms)) continue
 			const shift = view.shiftAt(ms)
-			if (shift - firstShift >= SHIFTS_PER_LAYER) continue
+			if (Num.subtract(shift, firstShift) >= SHIFTS_PER_LAYER) continue
 			const count = layer.participants.length
-			for (let offset = 0; offset < count; offset++) {
-				const userId = layer.participants[(((shift + offset) % count) + count) % count]
+			for (let offset = 0; offset < count; offset = Num.increment(offset)) {
+				const userId =
+					layer.participants[
+						Num.remainder(Num.sum(Num.remainder(Num.sum(shift, offset), count), count), count)
+					]
 				if (userId !== undefined && present(userId))
 					return {
 						userId,
@@ -291,17 +322,17 @@ const scheduleView = (
 /** [lo, hi) cut at every change, each stretch named by its winner, stretches of one shift joined. */
 const partition = (view: ScheduleView, lo: number, hi: number): Array<ModelShift> => {
 	const cuts = [...new Set([lo, hi, ...Arr.filter(view.changes, (ms) => ms > lo && ms < hi)])].sort(
-		(a, b) => a - b,
+		(a, b) => Num.subtract(a, b),
 	)
 	const out: Array<ModelShift & { key: string }> = []
-	for (let i = 0; i + 1 < cuts.length; i++) {
+	for (let i = 0; Num.increment(i) < cuts.length; i = Num.increment(i)) {
 		const startMs = cuts[i] ?? lo
-		const endMs = cuts[i + 1] ?? hi
+		const endMs = cuts[Num.increment(i)] ?? hi
 		const winner = view.winnerAt(startMs)
 		if (winner === null) continue
-		const last = out[out.length - 1]
+		const last = out[Num.decrement(out.length)]
 		if (last !== undefined && last.endMs === startMs && last.key === winner.key)
-			out[out.length - 1] = { ...last, endMs }
+			out[Num.decrement(out.length)] = { ...last, endMs }
 		else out.push({ userId: winner.userId, startMs, endMs, source: winner.source, key: winner.key })
 	}
 	return Arr.map(out, ({ userId, startMs, endMs, source }) => ({ userId, startMs, endMs, source }))
@@ -322,7 +353,7 @@ export const expectedRender = (
 	toMs: number,
 	rangeLimitMs: number | undefined,
 ): ExpectedRender => {
-	const hi = Math.min(toMs, fromMs + (rangeLimitMs ?? RENDER_RANGE_MS))
+	const hi = Num.ReducerMin.combine(toMs, Num.sum(fromMs, rangeLimitMs ?? RENDER_RANGE_MS))
 	if (hi <= fromMs) return { layers: Arr.map(schedule.layers, () => []), effective: [], final: [] }
 	const effective = partition(
 		scheduleView(schedule, allLayers(schedule), true, fromMs, hi, fromMs),
@@ -332,14 +363,14 @@ export const expectedRender = (
 	// Back-to-back shifts of one person from one source read as one, for display.
 	const final: Array<ModelShift> = []
 	for (const shift of effective) {
-		const last = final[final.length - 1]
+		const last = final[Num.decrement(final.length)]
 		const sameSource =
 			last !== undefined &&
 			(last.source.kind === "override"
 				? shift.source.kind === "override" && shift.source.overrideId === last.source.overrideId
 				: shift.source.kind === "layer" && shift.source.layerIndex === last.source.layerIndex)
 		if (last !== undefined && sameSource && last.endMs === shift.startMs && last.userId === shift.userId)
-			final[final.length - 1] = { ...last, endMs: shift.endMs }
+			final[Num.decrement(final.length)] = { ...last, endMs: shift.endMs }
 		else final.push(shift)
 	}
 	const layers = Arr.map(schedule.layers, (_, index) =>
@@ -354,17 +385,17 @@ export const expectedRender = (
  * containing `atMs` lies inside `atMs` ± 91 days.
  */
 export const expectedOnCallAt = (schedule: ModelSchedule, atMs: number): ModelShift | null => {
-	const lo = atMs - 91 * DAY_MS
-	const hi = atMs + 91 * DAY_MS
+	const lo = Num.subtract(atMs, Num.multiply(91, DAY_MS))
+	const hi = Num.sum(atMs, Num.multiply(91, DAY_MS))
 	const view = scheduleView(schedule, allLayers(schedule), true, lo, hi, lo)
 	const winner = view.winnerAt(atMs)
 	if (winner === null) return null
-	const cuts = [...new Set(view.changes)].sort((a, b) => a - b)
+	const cuts = [...new Set(view.changes)].sort((a, b) => Num.subtract(a, b))
 	// Walk out from the instant while the same underlying shift holds.
 	let startMs = lo
 	for (const cut of [...cuts].reverse()) {
 		if (cut > atMs) continue
-		if (view.winnerAt(cut - 1)?.key !== winner.key) {
+		if (view.winnerAt(Num.decrement(cut))?.key !== winner.key) {
 			startMs = cut
 			break
 		}
@@ -394,15 +425,15 @@ export const expectedGaps = (
 				(ms) => ms > fromMs && ms < toMs,
 			),
 		]),
-	].sort((a, b) => a - b)
+	].sort((a, b) => Num.subtract(a, b))
 	const gaps: Array<{ startMs: number; endMs: number }> = []
-	for (let i = 0; i + 1 < cuts.length; i++) {
+	for (let i = 0; Num.increment(i) < cuts.length; i = Num.increment(i)) {
 		const startMs = cuts[i] ?? fromMs
-		const endMs = cuts[i + 1] ?? toMs
+		const endMs = cuts[Num.increment(i)] ?? toMs
 		if (Arr.some(intervals, (iv) => iv.startMs <= startMs && startMs < iv.endMs)) continue
-		const last = gaps[gaps.length - 1]
+		const last = gaps[Num.decrement(gaps.length)]
 		if (last !== undefined && last.endMs === startMs)
-			gaps[gaps.length - 1] = { startMs: last.startMs, endMs }
+			gaps[Num.decrement(gaps.length)] = { startMs: last.startMs, endMs }
 		else gaps.push({ startMs, endMs })
 	}
 	return gaps
@@ -417,7 +448,11 @@ export const isSkippedWallTime = (zone: string, day: number, time: string): bool
 /** A wall time the zone shows twice on that day (a fall-back overlap). */
 export const isRepeatedWallTime = (zone: string, day: number, time: string): boolean => {
 	const first = wallTime(zone, day, time)
-	const later = [...Arr.map([1, 2], (h) => first + (h * HOUR_MS) / 2), first + HOUR_MS, first + 2 * HOUR_MS]
+	const later = [
+		...Arr.map([1, 2], (h) => Num.sum(first, Num.divideUnsafe(Num.multiply(h, HOUR_MS), 2))),
+		Num.sum(first, HOUR_MS),
+		Num.sum(first, Num.multiply(2, HOUR_MS)),
+	]
 	const [d, h, m] = localFields(zone, first)
 	return Arr.some(later, (ms) => {
 		const [d2, h2, m2, s2] = localFields(zone, ms)

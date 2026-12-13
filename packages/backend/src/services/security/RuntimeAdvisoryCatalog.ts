@@ -17,6 +17,7 @@ import {
 	sortAdvisories,
 } from "@maple/domain/runtime-advisories"
 import {
+	Number as Num,
 	Context,
 	Effect,
 	Layer,
@@ -35,9 +36,9 @@ import * as VendorHttp from "@maple/backend/services/integrations/vendor-http"
 // matched against each version here. A version whose read fails is left out.
 
 const CACHE_BUCKET = "runtime-advisories"
-const CACHE_TTL_SECONDS = 24 * 60 * 60
+const CACHE_TTL_SECONDS = Num.multiply(Num.multiply(24, 60), 60)
 /** A failed read is remembered briefly, so an outage costs one timeout per version, not one per request. */
-const FAILURE_TTL_SECONDS = 10 * 60
+const FAILURE_TTL_SECONDS = Num.multiply(10, 60)
 const CACHE_READ_TIMEOUT_MS = 150
 const REQUEST_TIMEOUT = "3 seconds"
 const SUMMARY_MAX_LENGTH = 160
@@ -171,7 +172,7 @@ const truncate = (raw: string | null | undefined): string | null => {
 	const text = Str.trim(raw ?? "")
 	if (text === "") return null
 	return text.length > SUMMARY_MAX_LENGTH
-		? `${Str.trimEnd(Str.slice(0, SUMMARY_MAX_LENGTH - 1)(text))}…`
+		? `${Str.trimEnd(Str.slice(0, Num.decrement(SUMMARY_MAX_LENGTH))(text))}…`
 		: text
 }
 
@@ -350,7 +351,7 @@ export class RuntimeAdvisoryCatalog extends Context.Service<
 				)
 			}
 			const name = source.package
-			const spend = Ref.modify(budget, (left) => [left > 0, left - 1] as const).pipe(
+			const spend = Ref.modify(budget, (left) => [left > 0, Num.decrement(left)] as const).pipe(
 				Effect.flatMap((allowed) =>
 					allowed
 						? Effect.void

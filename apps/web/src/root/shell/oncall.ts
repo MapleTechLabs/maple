@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Schema } from "effect"
 
 // The sidebar's on-call pill: each schedule's current shift as the schedules list reads it, what
 // the pill says, and when it asks again.
@@ -42,7 +42,7 @@ export type OnCallUntil = Readonly<{ short: string; rest: string }>
 
 const untilFormatters = new Map<string, Intl.DateTimeFormat>()
 
-const SIX_DAYS_MS = 6 * 24 * 60 * 60_000
+const SIX_DAYS_MS = Num.multiply(Num.multiply(Num.multiply(6, 24), 60), 60_000)
 
 /** Built from parts, as ICU builds differ in how they join a date and a time. */
 export const formatUntil = (ms: number, timeZone: string, nowMs: number): OnCallUntil => {
@@ -68,7 +68,7 @@ export const formatUntil = (ms: number, timeZone: string, nowMs: number): OnCall
 		)
 	const time = `${part("hour")}:${part("minute")}`
 	const date = `${part("day")} ${part("month")}`
-	return ms - nowMs > SIX_DAYS_MS
+	return Num.subtract(ms, nowMs) > SIX_DAYS_MS
 		? { short: `${date}, ${time}`, rest: part("timeZoneName") }
 		: { short: `${part("weekday")} ${time}`, rest: `${part("timeZoneName")}, ${date}` }
 }
@@ -94,7 +94,7 @@ export const onCallStatusOf = (snapshot: OnCallSnapshot, nowMs: number): OnCallS
 		onSome: (shift) => ({
 			_tag: "OnCall",
 			scheduleName: shift.scheduleName,
-			otherSchedules: live.length - 1,
+			otherSchedules: Num.decrement(live.length),
 			until:
 				shift.endsAtMs === null ? null : formatUntil(shift.endsAtMs, snapshot.viewerTimeZone, nowMs),
 		}),
@@ -104,7 +104,7 @@ export const onCallStatusOf = (snapshot: OnCallSnapshot, nowMs: number): OnCallS
 /** The next handoff on any schedule, when who is on call may change. */
 export const nextHandoffMs = (snapshot: OnCallSnapshot): number | null => {
 	const ends = Arr.flatMap(snapshot.shifts, (shift) => (shift.endsAtMs === null ? [] : [shift.endsAtMs]))
-	return ends.length === 0 ? null : Math.min(...ends)
+	return ends.length === 0 ? null : Num.ReducerMin.combineAll(ends)
 }
 
 // WHEN TO ASK AGAIN
@@ -112,22 +112,25 @@ export const nextHandoffMs = (snapshot: OnCallSnapshot): number | null => {
 /** The API may lag a handoff by a moment. */
 const HANDOFF_SETTLE_MS = 5_000
 export const ONCALL_RETRY_MS = 60_000
-const ONCALL_RETRY_CAP_MS = 15 * 60_000
+const ONCALL_RETRY_CAP_MS = Num.multiply(15, 60_000)
 /** A new shift, override or first schedule shows up in no handoff the tab knows, so it checks hourly. */
-export const ONCALL_IDLE_READ_MS = 60 * 60_000
+export const ONCALL_IDLE_READ_MS = Num.multiply(60, 60_000)
 /** Focus re-reads at most this often. */
 export const ONCALL_WAKE_MIN_MS = 60_000
 /**
  * An org's "no schedules" answer is trusted this long. Minutes, not a day: only a schedule written
  * in this tab clears it, so a teammate's first schedule shows once it ages out.
  */
-export const NO_SCHEDULES_TTL_MS = 5 * 60_000
+export const NO_SCHEDULES_TTL_MS = Num.multiply(5, 60_000)
 
 export type OnCallSchedule = Readonly<{ nextReadAtMs: number | null; backoffMs: number }>
 
 const backedOff = (nowMs: number, backoffMs: number): OnCallSchedule => {
-	const next = backoffMs === 0 ? ONCALL_RETRY_MS : Math.min(backoffMs * 2, ONCALL_RETRY_CAP_MS)
-	return { nextReadAtMs: nowMs + next, backoffMs: next }
+	const next =
+		backoffMs === 0
+			? ONCALL_RETRY_MS
+			: Num.ReducerMin.combine(Num.multiply(backoffMs, 2), ONCALL_RETRY_CAP_MS)
+	return { nextReadAtMs: Num.sum(nowMs, next), backoffMs: next }
 }
 
 /**
@@ -141,9 +144,10 @@ export const scheduleAfterAnswer = (
 ): OnCallSchedule => {
 	const handoff = nextHandoffMs(snapshot)
 	if (handoff !== null && handoff <= nowMs) return backedOff(nowMs, backoffMs)
-	const idle = nowMs + ONCALL_IDLE_READ_MS
+	const idle = Num.sum(nowMs, ONCALL_IDLE_READ_MS)
 	return {
-		nextReadAtMs: handoff === null ? idle : Math.min(handoff + HANDOFF_SETTLE_MS, idle),
+		nextReadAtMs:
+			handoff === null ? idle : Num.ReducerMin.combine(Num.sum(handoff, HANDOFF_SETTLE_MS), idle),
 		backoffMs: 0,
 	}
 }
@@ -154,7 +158,7 @@ export const scheduleAfterFailure = (nowMs: number, backoffMs: number): OnCallSc
 
 /** The cached "no schedules" answer for an org is still fresh. */
 export const isNoSchedulesFresh = (checkedAtMs: number | undefined, nowMs: number): boolean =>
-	checkedAtMs !== undefined && nowMs - checkedAtMs < NO_SCHEDULES_TTL_MS
+	checkedAtMs !== undefined && Num.subtract(nowMs, checkedAtMs) < NO_SCHEDULES_TTL_MS
 
 // COPY
 

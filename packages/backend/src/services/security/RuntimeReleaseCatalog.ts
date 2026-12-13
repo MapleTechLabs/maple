@@ -1,15 +1,15 @@
 import { EdgeCacheService } from "@maple/cache"
 import { RUNTIME_PRODUCTS, type RuntimeProduct, type RuntimeRelease } from "@maple/domain/runtime-posture"
-import { Context, Effect, Layer, Option, Schema, Record as Rec, Array as Arr } from "effect"
+import { Number as Num, Context, Effect, Layer, Option, Schema, Record as Rec, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 
 // Release cycles for the Security Center's Runtimes tab, read from endoflife.date. One read per
 // runtime a day; a runtime whose read fails is left out, so the tab says "unavailable" for it.
 
 const CACHE_BUCKET = "runtime-releases"
-const CACHE_TTL_SECONDS = 24 * 60 * 60
+const CACHE_TTL_SECONDS = Num.multiply(Num.multiply(24, 60), 60)
 /** A failed read is remembered briefly, so an outage costs one timeout per runtime, not one per request. */
-const FAILURE_TTL_SECONDS = 10 * 60
+const FAILURE_TTL_SECONDS = Num.multiply(10, 60)
 const CACHE_READ_TIMEOUT_MS = 150
 const REQUEST_TIMEOUT = "2 seconds"
 

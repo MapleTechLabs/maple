@@ -28,6 +28,7 @@ import {
 	type AlertMemberNotificationRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	Array as Arr,
 	Context,
 	Effect,
@@ -277,9 +278,9 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 										}
 									: {
 											status: "sending",
-											attemptNumber: row.attemptNumber + 1,
+											attemptNumber: Num.increment(row.attemptNumber),
 											claimedAt: nowMs,
-											claimExpiresAt: nowMs + LEASE_TTL_MS,
+											claimExpiresAt: Num.sum(nowMs, LEASE_TTL_MS),
 											updatedAt: nowMs,
 										},
 							)
@@ -421,7 +422,10 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				Effect.gen(function* () {
 					const context = input.context
 					const nowMs = yield* runtime.now
-					const openForMs = Math.max(0, nowMs - incident.firstTriggeredAt)
+					const openForMs = Num.ReducerMax.combine(
+						0,
+						Num.subtract(nowMs, incident.firstTriggeredAt),
+					)
 					// What the phone's Lock Screen card is drawn from, as an incident push draws it.
 					const subject: LiveActivitySubject = {
 						orgId: row.orgId,
@@ -546,7 +550,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					"maple.alert.incident_id": row.incidentId,
 					"maple.escalation.run_id": row.runId,
 					"maple.escalation.recipient_channel": row.channel,
-					"maple.escalation.attempt": row.attemptNumber + 1,
+					"maple.escalation.attempt": Num.increment(row.attemptNumber),
 				})
 				const annotateStatus = (status: string) =>
 					Effect.annotateCurrentSpan("maple.escalation.recipient_status", status)
@@ -557,7 +561,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					yield* annotateStatus("failed")
 					return "failed" as const
 				}
-				const attemptNumber = row.attemptNumber + 1
+				const attemptNumber = Num.increment(row.attemptNumber)
 				// Same rule as a queued step to a destination: a resolve or ack that won the race wins.
 				const incident = yield* incidentOf(row)
 				if (
@@ -627,7 +631,10 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					retry
 						? {
 								status: "queued",
-								scheduledAt: attemptedAt + alertDeliveryRetryDelayMs(attemptNumber, jitter),
+								scheduledAt: Num.sum(
+									attemptedAt,
+									alertDeliveryRetryDelayMs(attemptNumber, jitter),
+								),
 								attemptedAt,
 								errorMessage: attempt.message,
 							}
@@ -703,13 +710,14 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				})
 
 			const drain = Effect.gen(function* () {
-				const deadline = (yield* runtime.now) + DRAIN_BUDGET_MS
+				const currentTimeMs = yield* runtime.now
+				const deadline = Num.sum(currentTimeMs, DRAIN_BUDGET_MS)
 				const totals = yield* Ref.make({ processedCount: 0, failureCount: 0 })
 				yield* drainBatch(deadline).pipe(
 					Effect.tap((batch) =>
 						Ref.update(totals, (sum) => ({
-							processedCount: sum.processedCount + batch.processedCount,
-							failureCount: sum.failureCount + batch.failureCount,
+							processedCount: Num.sum(sum.processedCount, batch.processedCount),
+							failureCount: Num.sum(sum.failureCount, batch.failureCount),
 						})),
 					),
 					Effect.zipWith(

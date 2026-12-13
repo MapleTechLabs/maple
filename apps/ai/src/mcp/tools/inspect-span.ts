@@ -6,7 +6,16 @@ import { formatDurationFromMs, toSecondTimestamp, untrustedText } from "../lib/f
 import * as P from "../lib/params"
 import { readHorizonDays } from "../lib/read-horizon"
 import { doc, type DocBlock } from "../lib/tool-doc"
-import { DateTime, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { hasAiSignal, renderAiSpan } from "../lib/render-ai-span"
 import { InspectSpanOutput } from "@maple/domain/mcp-outputs"
 import { detectPlatform, type PlatformSummary } from "@maple/domain/cloud-platform"
@@ -193,7 +202,8 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 					: Option.getOrUndefined(Option.map(DateTime.make(timestampMs), DateTime.toDateUtc))
 
 			// Without a timestamp the trace is located as far back as the org keeps traces.
-			const lookbackHours = (yield* readHorizonDays("traces")) * 24
+			const horizonDays = yield* readHorizonDays("traces")
+			const lookbackHours = Num.multiply(horizonDays, 24)
 			const result = yield* withTenantExecutor(
 				spanDetail({
 					traceId: trace_id,
@@ -316,7 +326,7 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 
 const undecoded = (reason: string) => Effect.succeed({ _tag: "undecoded" as const, reason })
 
-const DECODE_LOOKAHEAD_MS = 24 * 60 * 60_000
+const DECODE_LOOKAHEAD_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 
 /**
  * The span's trace, read as agent spans and decoded. The decode is an add-on:
@@ -350,7 +360,7 @@ const decodeAiSpan = Effect.fn("McpInspectSpan.decodeAiSpan")(
 		const window =
 			opts.timestampMs === undefined
 				? (yield* reads.resolveWindow(tenant, sessionId)).window
-				: padSessionWindow(opts.timestampMs, opts.timestampMs + DECODE_LOOKAHEAD_MS)
+				: padSessionWindow(opts.timestampMs, Num.sum(opts.timestampMs, DECODE_LOOKAHEAD_MS))
 		// No bounds at all: the trace carries nothing the AI reads can key on, so
 		// the raw attributes below are the whole answer.
 		if (window === undefined) return undefined

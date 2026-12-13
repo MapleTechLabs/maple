@@ -34,6 +34,8 @@ The SDK ships five entry points, each with its own page:
 - [**Effect UI**](/docs/sdks/effect-ui): Effect UI (`effect/ui`) apps. Navigation traces, Command and query interaction stories, scrubbed args, failure reports and slow-phase spans.
 - [**Foldkit**](/docs/sdks/effect-foldkit): Foldkit apps. Wraps the browser entry point and groups Command spans under page loads and navigations, with crash reports and slow-phase spans.
 
+Already have an OpenTelemetry provider on Node.js or Bun? [Add CPU profiling to your existing Effect tracer](/docs/sdks/effect-server#profile-with-a-custom-tracer) with `Maple.profilingLayer()`. Your provider keeps its global configuration, sampler and exporters.
+
 ## Custom spans
 
 Use `Effect.withSpan` to trace operations. Add attributes with `Effect.annotateCurrentSpan`:

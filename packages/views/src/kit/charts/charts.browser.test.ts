@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Mount, UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
-import { Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
+import { DateTime, Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { userEvent } from "vitest/browser"
 import * as Chart from "../../charts/chart"
@@ -27,7 +27,7 @@ const CSS = `
 `
 
 const START = Date.UTC(2026, 11, 1, 12)
-const bucket = (index: number) => new Date(START + index * 60_000).toISOString()
+const bucket = (index: number) => DateTime.formatIso(DateTime.makeUnsafe(START + index * 60_000))
 
 /** A CPU series over twelve minutes; `step` reshapes it. */
 const cpuRows = (step: number): ReadonlyArray<LongRow> =>

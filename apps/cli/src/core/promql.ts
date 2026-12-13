@@ -1,7 +1,7 @@
 // PromQL in the CLI, shared by both backends: the query is parsed here first, so a syntax error
 // points at its position without a round trip, and every answer takes `query_promql`'s output shape.
 
-import { Array as Arr, Effect, Option, Order, Result, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Order, Result, String as Str } from "effect"
 import {
 	type Expr,
 	MAX_POINTS_PER_SERIES,
@@ -33,17 +33,20 @@ export const caretLines = (query: string, position: number): ReadonlyArray<strin
 		lines,
 		{ offset: 0, line: Option.none<{ text: string; column: number }>() },
 		(acc, text) => {
-			const end = acc.offset + text.length
+			const end = Num.sum(acc.offset, text.length)
 			const line =
 				Option.isNone(acc.line) && position <= end
-					? Option.some({ text, column: Math.max(0, position - acc.offset) })
+					? Option.some({
+							text,
+							column: Num.ReducerMax.combine(0, Num.subtract(position, acc.offset)),
+						})
 					: acc.line
-			return { offset: end + 1, line }
+			return { offset: Num.increment(end), line }
 		},
 	)
 	const { text, column } = Option.getOrElse(located.line, () => ({
-		text: lines[lines.length - 1] ?? "",
-		column: (lines[lines.length - 1] ?? "").length,
+		text: lines[Num.decrement(lines.length)] ?? "",
+		column: (lines[Num.decrement(lines.length)] ?? "").length,
 	}))
 	return [`  ${text}`, `  ${Str.repeat(column)(" ")}^`]
 }
@@ -102,9 +105,12 @@ const DURATION_PART = /(\d+)(ms|s|m|h|d|w|y)/g
 
 /** Decimal seconds as whole milliseconds, up to float rounding; a real fraction of one is refused. */
 const secondsToMs = (seconds: number): number => {
-	const exact = seconds * 1000
-	const ms = Math.round(exact)
-	return Math.abs(exact - ms) <= 8 * Number.EPSILON * Math.max(1, Math.abs(exact)) ? ms : Number.NaN
+	const exact = Num.multiply(seconds, 1000)
+	const ms = Num.round(exact, 0)
+	return Math.abs(Num.subtract(exact, ms)) <=
+		Num.multiply(Num.multiply(8, Number.EPSILON), Num.ReducerMax.combine(1, Math.abs(exact)))
+		? ms
+		: Number.NaN
 }
 
 /**
@@ -114,10 +120,8 @@ const secondsToMs = (seconds: number): number => {
 export const parseStepMs = (raw: string): number | undefined => {
 	const text = Str.trim(raw)
 	const ms = DURATION.test(text)
-		? Arr.reduce(
-				Arr.fromIterable(Str.matchAll(DURATION_PART)(text)),
-				0,
-				(total, part) => total + Number(part[1]) * unitMs(part[2]),
+		? Arr.reduce(Arr.fromIterable(Str.matchAll(DURATION_PART)(text)), 0, (total, part) =>
+				Num.sum(total, Num.multiply(Number(part[1]), unitMs(part[2]))),
 			)
 		: text === ""
 			? Number.NaN
@@ -133,8 +137,8 @@ const NICE_STEPS = [
 /** The smallest round step that keeps a range at no more than 120 points. */
 export const defaultStepSeconds = (rangeSeconds: number): number =>
 	Option.getOrElse(
-		Arr.findFirst(NICE_STEPS, (step) => rangeSeconds / step <= 120),
-		() => Math.ceil(rangeSeconds / 120),
+		Arr.findFirst(NICE_STEPS, (step) => Num.divideUnsafe(rangeSeconds, step) <= 120),
+		() => Math.ceil(Num.divideUnsafe(rangeSeconds, 120)),
 	)
 
 export interface PromqlWindow extends QueryParams {
@@ -151,9 +155,9 @@ export const evaluationWindow = (p: {
 	const endMs = parseTimestampMs(p.range.endTime) ?? Number.NaN
 	if (p.instant) return Effect.succeed({ range: p.range, startMs: endMs, endMs, stepMs: 0, stepSeconds: 0 })
 	const startMs = parseTimestampMs(p.range.startTime) ?? Number.NaN
-	const rangeSeconds = (endMs - startMs) / 1000
+	const rangeSeconds = Num.divideUnsafe(Num.subtract(endMs, startMs), 1000)
 	// The hosted tool narrows a longer window without saying so; refuse it in both modes instead.
-	if (rangeSeconds > MAX_RANGE_DAYS * 86_400) {
+	if (rangeSeconds > Num.multiply(MAX_RANGE_DAYS, 86_400)) {
 		return Effect.fail(
 			new CliUsageError({
 				message: `a PromQL range covers at most ${MAX_RANGE_DAYS}d`,
@@ -170,16 +174,22 @@ export const evaluationWindow = (p: {
 			}),
 		)
 	}
-	const stepMs = Option.getOrElse(requested, () => defaultStepSeconds(rangeSeconds) * 1000)
-	if (Math.floor((endMs - startMs) / stepMs) > MAX_POINTS_PER_SERIES) {
+	const stepMs = Option.getOrElse(requested, () => Num.multiply(defaultStepSeconds(rangeSeconds), 1000))
+	if (Math.floor(Num.divideUnsafe(Num.subtract(endMs, startMs), stepMs)) > MAX_POINTS_PER_SERIES) {
 		return Effect.fail(
 			new CliUsageError({
-				message: `--step ${Option.getOrElse(p.step, () => `${stepMs / 1000}s`)} gives more than ${MAX_POINTS_PER_SERIES} steps over this window`,
-				hint: `use at least --step ${Math.ceil(rangeSeconds / MAX_POINTS_PER_SERIES)}s, or a shorter window`,
+				message: `--step ${Option.getOrElse(p.step, () => `${Num.divideUnsafe(stepMs, 1000)}s`)} gives more than ${MAX_POINTS_PER_SERIES} steps over this window`,
+				hint: `use at least --step ${Math.ceil(Num.divideUnsafe(rangeSeconds, MAX_POINTS_PER_SERIES))}s, or a shorter window`,
 			}),
 		)
 	}
-	return Effect.succeed({ range: p.range, startMs, endMs, stepMs, stepSeconds: stepMs / 1000 })
+	return Effect.succeed({
+		range: p.range,
+		startMs,
+		endMs,
+		stepMs,
+		stepSeconds: Num.divideUnsafe(stepMs, 1000),
+	})
 }
 
 /** Prometheus' spelling of a non-finite sample, so the output survives JSON. */
@@ -223,9 +233,14 @@ const seriesStats = (series: RawSeries) => {
 	)
 	if (values.length === 0) return undefined
 	return {
-		min: encodeSample(Arr.reduce(values, Infinity, (a, b) => Math.min(a, b))),
-		avg: encodeSample(Arr.reduce(values, 0, (a, b) => a + b) / values.length),
-		max: encodeSample(Arr.reduce(values, -Infinity, (a, b) => Math.max(a, b))),
+		min: encodeSample(Arr.reduce(values, Infinity, (a, b) => Num.ReducerMin.combine(a, b))),
+		avg: encodeSample(
+			Num.divideUnsafe(
+				Arr.reduce(values, 0, (a, b) => Num.sum(a, b)),
+				values.length,
+			),
+		),
+		max: encodeSample(Arr.reduce(values, -Infinity, (a, b) => Num.ReducerMax.combine(a, b))),
 	}
 }
 

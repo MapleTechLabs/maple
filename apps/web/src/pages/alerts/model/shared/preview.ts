@@ -10,7 +10,7 @@ import {
 import { mapBuilderChartFailure } from "@maple/web-data/alerts/preview-failure"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
-import { Effect, Option, Schema, String as Str } from "effect"
+import { DateTime, Effect, Option, Schema, String as Str } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 
 /** A failed preview: the message to show, or `null` for "no data" (the friendly empty chart). */
@@ -49,7 +49,7 @@ export const toPreviewForm = (form: RuleFormState): RuleFormState => ({
 })
 
 const toIso = (warehouseTime: string) =>
-	IsoDateTimeString.make(new Date(normalizeTimestampInput(warehouseTime)).toISOString())
+	IsoDateTimeString.make(DateTime.formatIso(DateTime.makeUnsafe(normalizeTimestampInput(warehouseTime))))
 
 /** The preview request for a form and window, `None` while it is not previewable. */
 export const previewPayload = (

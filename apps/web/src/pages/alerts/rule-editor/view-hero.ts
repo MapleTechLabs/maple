@@ -26,7 +26,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { conditionSubject, groupBySummary, previewIdentityKey } from "./derive"
 import type { RuleForm } from "./form"
@@ -157,7 +157,7 @@ const SkippedWarning = (h: H, v: EditorView, form: RuleForm) => {
 	const preview = AsyncResult.isSuccess(v.queries.preview) ? v.queries.preview.value : null
 	const skipped = countSkippedWindows(preview)
 	if (skipped.skipped === 0) return null
-	const share = skipped.skipped / Math.max(skipped.total, 1)
+	const share = Num.divideUnsafe(skipped.skipped, Num.ReducerMax.combine(skipped.total, 1))
 	const reasons = Arr.filter(
 		[
 			skipped.byReason.below_min_samples > 0

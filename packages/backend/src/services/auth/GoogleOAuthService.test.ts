@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
+import { Number as Num, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { OrgId, UserId } from "@maple/domain/http"
@@ -78,7 +78,7 @@ const mockGoogle = (options: MockOptions = {}): MockGoogle => {
 				return jsonResponse({ access_token: "g-access-refreshed", expires_in: 3599, scope: SCOPE })
 			}
 			const subs = options.accountSubs ?? ["google-user-1"]
-			const sub = subs[Math.min(exchanges, subs.length - 1)]
+			const sub = subs[Num.ReducerMin.combine(exchanges, subs.length - 1)]
 			exchanges += 1
 			return jsonResponse({
 				access_token: "g-access",

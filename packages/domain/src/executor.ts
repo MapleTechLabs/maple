@@ -5,7 +5,7 @@
  * then each agent command runs inside the executor's isolation (no network, its own uid, a bounded
  * scratch, resource limits). Everything crosses a service binding as JSON, so it is data only.
  */
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import { SandboxCheckout } from "./sandbox"
 
 export const EXECUTOR_PREPARE_PATH = "/internal/executor/prepare"
@@ -17,25 +17,25 @@ export const EXECUTOR_DESTROY_PATH = "/internal/executor/destroy"
  * How long an idle executor lives. Recon and synthesis send it no commands after prepare, so this
  * outlasts parallel recon and two syntheses at the audit agent rail. The run destroys it when it ends.
  */
-export const EXECUTOR_INACTIVITY_TIMEOUT_MS = 4 * 60 * 60 * 1000
+export const EXECUTOR_INACTIVITY_TIMEOUT_MS = Num.multiply(Num.multiply(Num.multiply(4, 60), 60), 1000)
 
 /** What every target-controlled command is held to; the agents' prompt quotes {@link executorLimitsText}. */
 export const EXECUTOR_LIMITS = {
-	memoryBytes: 1024 * 1024 * 1024,
+	memoryBytes: Num.multiply(Num.multiply(1024, 1024), 1024),
 	processes: 256,
-	fileSizeBytes: 64 * 1024 * 1024,
+	fileSizeBytes: Num.multiply(Num.multiply(64, 1024), 1024),
 	openFiles: 1024,
-	scratchBytes: 512 * 1024 * 1024,
+	scratchBytes: Num.multiply(Num.multiply(512, 1024), 1024),
 	defaultTimeoutMs: 60_000,
 	maxTimeoutMs: 300_000,
 	/** Per output stream; the rest is counted, not returned. */
-	outputBytes: 32 * 1024,
-	promotedFileBytes: 256 * 1024,
-	promotedTotalBytes: 1024 * 1024,
+	outputBytes: Num.multiply(32, 1024),
+	promotedFileBytes: Num.multiply(256, 1024),
+	promotedTotalBytes: Num.multiply(1024, 1024),
 	promotedFiles: 16,
 } as const
 
-const mib = (bytes: number) => `${Math.round(bytes / (1024 * 1024))} MiB`
+const mib = (bytes: number) => `${Num.round(Num.divideUnsafe(bytes, Num.multiply(1024, 1024)), 0)} MiB`
 
 export const executorLimitsText = (): string =>
 	Arr.join(
@@ -45,15 +45,15 @@ export const executorLimitsText = (): string =>
 			`${EXECUTOR_LIMITS.processes} processes`,
 			`${mib(EXECUTOR_LIMITS.fileSizeBytes)} per written file`,
 			`${mib(EXECUTOR_LIMITS.scratchBytes)} scratch`,
-			`${EXECUTOR_LIMITS.maxTimeoutMs / 1000}s wall clock per command`,
+			`${Num.divideUnsafe(EXECUTOR_LIMITS.maxTimeoutMs, 1000)}s wall clock per command`,
 			"the checkout and its installed dependencies are read-only; only your scratch is writable",
-			`up to ${EXECUTOR_LIMITS.promotedFiles} promoted scratch files per command, ${EXECUTOR_LIMITS.promotedFileBytes / 1024} KiB each, ${EXECUTOR_LIMITS.promotedTotalBytes / 1024} KiB in total`,
+			`up to ${EXECUTOR_LIMITS.promotedFiles} promoted scratch files per command, ${Num.divideUnsafe(EXECUTOR_LIMITS.promotedFileBytes, 1024)} KiB each, ${Num.divideUnsafe(EXECUTOR_LIMITS.promotedTotalBytes, 1024)} KiB in total`,
 		],
 		"; ",
 	)
 
 const Bounded = (max: number) => Schema.String.check(Schema.isMaxLength(max))
-const Message = Bounded(4 * 1024)
+const Message = Bounded(Num.multiply(4, 1024))
 
 /** One executor per run; the key is the run id. */
 export const ExecutorKey = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/u))
@@ -103,7 +103,7 @@ export class ExecutorRunRequest extends Schema.Class<ExecutorRunRequest>("Execut
 	executorKey: ExecutorKey,
 	agentId: ExecutorAgentId,
 	/** A bash program, run as the agent's own unprivileged uid. */
-	command: Bounded(16 * 1024).check(
+	command: Bounded(Num.multiply(16, 1024)).check(
 		Schema.makeFilter((value: string) => !Str.includes("\u0000")(value), {
 			title: "executorCommand",
 			expected: "a command with no NUL byte",
@@ -176,7 +176,7 @@ export class ExecutorArtifact extends Schema.Class<ExecutorArtifact>("ExecutorAr
 	bytes: Schema.Finite,
 	sha256: Schema.String,
 	/** The first few KiB as UTF-8, so the agent can cite what it promoted. */
-	preview: Bounded(8 * 1024),
+	preview: Bounded(Num.multiply(8, 1024)),
 }) {}
 
 export class ExecutorRejectedArtifact extends Schema.Class<ExecutorRejectedArtifact>(

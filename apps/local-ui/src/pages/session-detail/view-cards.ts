@@ -18,7 +18,7 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { parseClickHouseDateTime, type WarehouseTime } from "../../lib/time"
 import { hrefFor } from "../../route"
@@ -131,9 +131,9 @@ const offsetLabel = (startTime: WarehouseTime, ts: WarehouseTime): string => {
 	const start = parseClickHouseDateTime(startTime)
 	const at = parseClickHouseDateTime(ts)
 	if (start === null || at === null) return ""
-	const deltaMs = Math.max(0, at - start)
+	const deltaMs = Num.ReducerMax.combine(0, Num.subtract(at, start))
 	if (deltaMs < 1000) return `+${deltaMs}ms`
-	return `+${(deltaMs / 1000).toFixed(1)}s`
+	return `+${Num.divideUnsafe(deltaMs, 1000).toFixed(1)}s`
 }
 
 const EVENT_ICONS: ReadonlyMap<string, IconName> = new Map([
@@ -175,7 +175,7 @@ const EventBody = (h: H, event: TranscriptEvent) => {
 				.children(
 					event.netStatus !== 0 ? String(event.netStatus) : "-",
 					" · ",
-					String(Math.round(event.netDurationMs)),
+					String(Num.round(event.netDurationMs, 0)),
 					"ms",
 				),
 		)

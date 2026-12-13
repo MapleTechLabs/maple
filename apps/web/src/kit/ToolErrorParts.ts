@@ -9,7 +9,7 @@ import { inlineCodeClassName } from "@maple/views/kit/inline-code.helpers"
 import { RelativeTime } from "./RelativeTime"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Heading } from "@maple/views/kit/Heading"
@@ -81,8 +81,8 @@ export const ErrorTextHeading = <M>(h: Html.H<M>, tokens: ReadonlyArray<ErrorTex
 
 	const pathIndex = foundPath.value
 	const path = tokens[pathIndex]
-	const atIndex = tokens[pathIndex - 1]?.kind === "at" ? pathIndex - 1 : pathIndex
-	const tail = tokens.slice(pathIndex + 1)
+	const atIndex = tokens[Num.decrement(pathIndex)]?.kind === "at" ? Num.decrement(pathIndex) : pathIndex
+	const tail = tokens.slice(Num.increment(pathIndex))
 	return Heading(h, {
 		level: 2,
 		variant: "code",
@@ -142,8 +142,8 @@ export const ErrorTextLine = <M>(h: Html.H<M>, tokens: ReadonlyArray<ErrorTextTo
 	if (Option.isNone(foundPath))
 		return h.span.class(cn("min-w-0 truncate whitespace-pre", className)).children(LineTokens(h, tokens))
 	const pathIndex = foundPath.value
-	const atIndex = tokens[pathIndex - 1]?.kind === "at" ? pathIndex - 1 : pathIndex
-	const tail = tokens.slice(pathIndex + 1)
+	const atIndex = tokens[Num.decrement(pathIndex)]?.kind === "at" ? Num.decrement(pathIndex) : pathIndex
+	const tail = tokens.slice(Num.increment(pathIndex))
 	return h.span
 		.class(cn("flex min-w-0 items-baseline", className))
 		.children(
@@ -152,7 +152,7 @@ export const ErrorTextLine = <M>(h: Html.H<M>, tokens: ReadonlyArray<ErrorTextTo
 			),
 			h.span
 				.class("shrink-0 whitespace-pre")
-				.children(LineTokens(h, tokens.slice(atIndex, pathIndex + 1))),
+				.children(LineTokens(h, tokens.slice(atIndex, Num.increment(pathIndex)))),
 			tail.length > 0
 				? [h.span.class("min-w-0 flex-[1_1_0] truncate whitespace-pre").children(LineTokens(h, tail))]
 				: [],
@@ -220,7 +220,7 @@ export const FailureStatusLine = <M>(
 								}),
 							],
 							options.calls > 0
-								? `· ${formatErrorRate(options.failures / options.calls)} of ${formatNumber(options.calls)} calls`
+								? `· ${formatErrorRate(Num.divideUnsafe(options.failures, options.calls))} of ${formatNumber(options.calls)} calls`
 								: undefined,
 						]
 					: [

@@ -1,4 +1,5 @@
 // The evals pages' shared readings of a score set: pass rate, mean, a score's verdict tone.
+import * as Num from "effect/Number"
 import type { AiEvaluationMeasures, AiEvaluationScore } from "@maple/domain/http"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { formatNumber, formatPercentColumn } from "@maple/ui/lib/format"
@@ -22,7 +23,7 @@ export const scoresWindow = (
 	return search.endTime === undefined &&
 		Number.isFinite(endMs) &&
 		endMs <= nowMs &&
-		nowMs - endMs < LIVE_WINDOW_SLACK_MS
+		Num.subtract(nowMs, endMs) < LIVE_WINDOW_SLACK_MS
 		? { startTime: window.startTime, endTime: formatWarehouseDateTime(nowMs) }
 		: window
 }
@@ -32,8 +33,8 @@ export const NO_VALUE = "-"
 
 /** `pass / (pass + fail)`, absent when nothing in the set carried a verdict. */
 export const passRateOf = (measures: AiEvaluationMeasures): number | undefined => {
-	const decided = measures.passCount + measures.failCount
-	return decided === 0 ? undefined : measures.passCount / decided
+	const decided = Num.sum(measures.passCount, measures.failCount)
+	return decided === 0 ? undefined : Num.divideUnsafe(measures.passCount, decided)
 }
 
 export const passRateLabel = (measures: AiEvaluationMeasures): string => {

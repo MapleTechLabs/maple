@@ -1,5 +1,5 @@
 import { AlertIncidentDocument, AlertRulePreviewResponse } from "@maple/domain/http"
-import { Schema, Array as Arr, Record as Rec } from "effect"
+import { DateTime, Schema, Array as Arr, Record as Rec } from "effect"
 import { describe, expect, it } from "vitest"
 
 import { defaultRuleForm } from "./form-utils"
@@ -15,7 +15,7 @@ const decodeIncident = Schema.decodeUnknownSync(AlertIncidentDocument)
 
 const T0 = Date.parse("2026-10-15T12:00:00.000Z")
 const MIN = 60_000
-const at = (minutes: number) => new Date(T0 + minutes * MIN).toISOString()
+const at = (minutes: number) => DateTime.formatIso(DateTime.makeUnsafe(T0 + minutes * MIN))
 
 type PointSpec = { value: number | null; status?: string; skipReason?: string }
 

@@ -1,5 +1,5 @@
 import { describe, it } from "@effect/vitest"
-import { Effect, Fiber, Ref, Stream, Array as Arr } from "effect"
+import { Number as Num, Effect, Fiber, Ref, Stream, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { expect } from "vitest"
@@ -19,7 +19,9 @@ const tailWith = (bodies: ReadonlyArray<string>) =>
 				Effect.map((index) =>
 					HttpClientResponse.fromWeb(
 						request,
-						new Response(bodies[Math.min(index, bodies.length - 1)], { status: 200 }),
+						new Response(bodies[Num.ReducerMin.combine(index, bodies.length - 1)], {
+							status: 200,
+						}),
 					),
 				),
 			),
@@ -116,7 +118,7 @@ describe("loadHistory", () => {
 			const client = HttpClient.make((request) =>
 				Ref.getAndUpdate(requests, (count) => count + 1).pipe(
 					Effect.map((index) => {
-						const status = statuses[Math.min(index, statuses.length - 1)] ?? 200
+						const status = statuses[Num.ReducerMin.combine(index, statuses.length - 1)] ?? 200
 						return HttpClientResponse.fromWeb(
 							request,
 							new Response(status === 200 ? history : "{}", { status }),

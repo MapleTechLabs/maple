@@ -15,7 +15,7 @@ export class MaskingInstruction {
 	}
 
 	mask(content: string, maskPrefix: string, maskSuffix: string): string {
-		const replacement = maskPrefix + this.maskWith + maskSuffix
+		const replacement = `${maskPrefix}${this.maskWith}${maskSuffix}`
 		this.regex.lastIndex = 0
 		return Str.replace(this.regex, replacement)(content)
 	}

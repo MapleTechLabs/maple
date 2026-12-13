@@ -1,5 +1,5 @@
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { Effect, Option, Redacted, Result, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Redacted, Result, Schema, Array as Arr } from "effect"
 import { UserId } from "@maple/domain/http"
 import { UptimeIntervalSeconds } from "@maple/primitives"
 import { UptimeCheckReportList, UptimeProbeTarget } from "@maple/domain/uptime"
@@ -13,7 +13,7 @@ import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMoni
 const UPTIME_SYSTEM_USER = Schema.decodeSync(UserId)("system-uptime-prober")
 const decodeReportsEffect = Schema.decodeUnknownEffect(Schema.fromJsonString(UptimeCheckReportList))
 /** A batch is at most 1,000 reports with capped errors, each well under 8 KB. */
-const MAX_UPTIME_RESULTS_BYTES = 8 * 1024 * 1024
+const MAX_UPTIME_RESULTS_BYTES = Num.multiply(Num.multiply(8, 1024), 1024)
 const decodeInterval = Schema.decodeUnknownOption(UptimeIntervalSeconds)
 /** Heartbeat tokens are 24 url-safe characters; anything else is refused before a lookup. */
 const HEARTBEAT_TOKEN = /^[A-Za-z0-9_-]{16,64}$/u
