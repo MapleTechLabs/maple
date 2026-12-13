@@ -272,6 +272,11 @@ export default Alchemy.Stack(
   updates or replaces nothing is not recorded: `alchemy dev`, `plan`, destroys, state commands, and
   a deploy with no changes. Run `maple deployments record` in CI if every release needs a marker.
 - `environment` is a name for every stage, or a function of the stage.
+- To verify traffic after a deploy, use the same environment and revision that your spans report.
+  Set `region` only if your spans carry `maple.region`. It accepts a string or a stage function.
+  For independently built resources, `releases: { api: apiCommit }` overrides the stack revision for
+  the resource named `api`. Values are expected revisions. Maple checks what actually served from
+  `vcs.ref.head.revision` on spans.
 - Needs `MAPLE_API_KEY` with the `deployments:write` scope (and `MAPLE_API_URL` for a self-hosted Maple),
   and the Deployments beta enabled for the workspace. Without a key, outside the beta, or when Maple
   cannot be reached, the deploy carries on with a warning.

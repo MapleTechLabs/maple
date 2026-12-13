@@ -1,4 +1,5 @@
-import { Array as Arr, String as Str } from "effect"
+import { fractionalPart } from "@maple/ui/lib/number"
+import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
 import { calendarDays } from "./calendar"
 import type { UserActivityDay, UserDetail, UserRow } from "./data"
 import type { UsersSummary } from "./ListView"
@@ -11,9 +12,9 @@ export const USERS_NOW = Date.UTC(2026, 10, 4, 13, 4)
 export const USERS_TIME_ZONE = "Europe/Stockholm"
 
 const MIN = 60_000
-const HOUR = 60 * MIN
-const DAY = 24 * HOUR
-const ago = (ms: number): number => USERS_NOW - ms
+const HOUR = Num.multiply(60, MIN)
+const DAY = Num.multiply(24, HOUR)
+const ago = (ms: number): number => Num.subtract(USERS_NOW, ms)
 
 const MAYA: UserRow = {
 	userId: "usr_4b1x9q",
@@ -22,8 +23,8 @@ const MAYA: UserRow = {
 	groupId: "grp_northwind",
 	groupName: "Northwind Traders",
 	namespaces: ["storefront", "payments", "data"],
-	firstSeenMs: ago(33 * DAY),
-	lastSeenMs: ago(2 * MIN),
+	firstSeenMs: ago(Num.multiply(33, DAY)),
+	lastSeenMs: ago(Num.multiply(2, MIN)),
 	sessions: 14,
 	errors: 3,
 	requests: 2_140,
@@ -44,8 +45,8 @@ export const USER_ROWS: ReadonlyArray<UserRow> = [
 		groupId: "grp_globex",
 		groupName: "Globex Corporation",
 		namespaces: ["storefront"],
-		firstSeenMs: ago(47 * DAY),
-		lastSeenMs: ago(11 * MIN),
+		firstSeenMs: ago(Num.multiply(47, DAY)),
+		lastSeenMs: ago(Num.multiply(11, MIN)),
 		sessions: 6,
 		errors: 0,
 		requests: 840,
@@ -60,8 +61,8 @@ export const USER_ROWS: ReadonlyArray<UserRow> = [
 		groupId: "grp_initech",
 		groupName: "Initech",
 		namespaces: ["storefront", "data"],
-		firstSeenMs: ago(66 * DAY),
-		lastSeenMs: ago(38 * MIN),
+		firstSeenMs: ago(Num.multiply(66, DAY)),
+		lastSeenMs: ago(Num.multiply(38, MIN)),
 		sessions: 22,
 		errors: 12,
 		requests: 5_420,
@@ -79,8 +80,8 @@ export const USER_ROWS: ReadonlyArray<UserRow> = [
 		groupId: null,
 		groupName: null,
 		namespaces: ["storefront", "payments"],
-		firstSeenMs: ago(1 * DAY),
-		lastSeenMs: ago(1 * HOUR),
+		firstSeenMs: ago(Num.multiply(1, DAY)),
+		lastSeenMs: ago(Num.multiply(1, HOUR)),
 		sessions: 3,
 		errors: 1,
 		requests: 212,
@@ -98,8 +99,8 @@ export const USER_ROWS: ReadonlyArray<UserRow> = [
 		groupId: null,
 		groupName: null,
 		namespaces: ["data"],
-		firstSeenMs: ago(14 * DAY),
-		lastSeenMs: ago(3 * HOUR),
+		firstSeenMs: ago(Num.multiply(14, DAY)),
+		lastSeenMs: ago(Num.multiply(3, HOUR)),
 		sessions: 0,
 		errors: 2,
 		requests: 96,
@@ -114,8 +115,8 @@ export const USER_ROWS: ReadonlyArray<UserRow> = [
 		groupId: "grp_hooli",
 		groupName: null,
 		namespaces: ["storefront", "data"],
-		firstSeenMs: ago(115 * DAY),
-		lastSeenMs: ago(5 * HOUR),
+		firstSeenMs: ago(Num.multiply(115, DAY)),
+		lastSeenMs: ago(Num.multiply(5, HOUR)),
 		sessions: 9,
 		errors: 0,
 		requests: 1_310,
@@ -133,8 +134,8 @@ export const USER_ROWS: ReadonlyArray<UserRow> = [
 		groupId: "grp_stark",
 		groupName: "Stark Industries International Holdings, Research and Development EMEA",
 		namespaces: ["storefront"],
-		firstSeenMs: ago(7 * DAY),
-		lastSeenMs: ago(26 * HOUR),
+		firstSeenMs: ago(Num.multiply(7, DAY)),
+		lastSeenMs: ago(Num.multiply(26, HOUR)),
 		sessions: 4,
 		errors: 0,
 		requests: 0,
@@ -149,8 +150,8 @@ export const USER_ROWS: ReadonlyArray<UserRow> = [
 		groupId: "grp_northwind",
 		groupName: "Northwind Traders",
 		namespaces: ["data", "payments"],
-		firstSeenMs: ago(153 * DAY),
-		lastSeenMs: ago(30 * HOUR),
+		firstSeenMs: ago(Num.multiply(153, DAY)),
+		lastSeenMs: ago(Num.multiply(30, HOUR)),
 		sessions: 0,
 		errors: 5,
 		requests: 18_400,
@@ -191,7 +192,7 @@ export const USER_DETAIL: UserDetail = {
 			{ browser: "Safari 18", os: "iOS 18", sessions: 3 },
 		],
 		location: "Stockholm, SE",
-		recordedMs: 2 * HOUR + 41 * MIN,
+		recordedMs: Num.sum(Num.multiply(2, HOUR), Num.multiply(41, MIN)),
 		issues: 3,
 		issueHits: 4,
 		failedRate: 0.014,
@@ -215,7 +216,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "web",
 			kind: "error",
-			atMs: ago(2 * MIN),
+			atMs: ago(Num.multiply(2, MIN)),
 			title: 'TypeError: Cannot read properties of undefined (reading "total")',
 			detail: "web · CheckoutSummary.tsx:88",
 			tone: "crit",
@@ -224,7 +225,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "api",
 			kind: "request",
-			atMs: ago(2 * MIN + 2_000),
+			atMs: ago(Num.sum(Num.multiply(2, MIN), 2_000)),
 			title: "POST /api/checkout 502 in 1.81s",
 			detail: "api → billing · 23 spans",
 			tone: "crit",
@@ -233,7 +234,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "billing",
 			kind: "log",
-			atMs: ago(3 * MIN),
+			atMs: ago(Num.multiply(3, MIN)),
 			title: "card token refresh retried",
 			detail: "billing · WARN",
 			tone: "warn",
@@ -242,7 +243,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "maple-ai",
 			kind: "mcp",
-			atMs: ago(2 * MIN + 30_000),
+			atMs: ago(Num.sum(Num.multiply(2, MIN), 30_000)),
 			title: "Codex connected",
 			detail: "maple-ai · no tool calls",
 			tone: "neutral",
@@ -251,7 +252,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "maple-ai",
 			kind: "event",
-			atMs: ago(2 * MIN + 40_000),
+			atMs: ago(Num.sum(Num.multiply(2, MIN), 40_000)),
 			title: "mcp_tool_called",
 			detail: "trace · source=mcp, tool=find_errors",
 			tone: "neutral",
@@ -260,7 +261,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "maple-ai",
 			kind: "event",
-			atMs: ago(2 * MIN + 50_000),
+			atMs: ago(Num.sum(Num.multiply(2, MIN), 50_000)),
 			title: "mcp_tool_called",
 			detail: "trace · source=mcp, tool=run_sql",
 			tone: "neutral",
@@ -269,7 +270,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "web",
 			kind: "event",
-			atMs: ago(3 * MIN + 20_000),
+			atMs: ago(Num.sum(Num.multiply(3, MIN), 20_000)),
 			title: "checkout_started",
 			detail: "browser · /checkout · cart_items=3",
 			tone: "neutral",
@@ -278,7 +279,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "web",
 			kind: "session",
-			atMs: ago(6 * MIN),
+			atMs: ago(Num.multiply(6, MIN)),
 			title: "Session started on /pricing",
 			detail: "Chrome 130 · macOS · 6m 12s · 5 pages",
 			tone: "neutral",
@@ -287,7 +288,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "api",
 			kind: "event",
-			atMs: ago(19 * HOUR),
+			atMs: ago(Num.multiply(19, HOUR)),
 			title: "plan_upgraded",
 			detail: "server · from=starter to=pro",
 			tone: "neutral",
@@ -296,7 +297,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "web",
 			kind: "session",
-			atMs: ago(19 * HOUR + 9 * MIN),
+			atMs: ago(Num.sum(Num.multiply(19, HOUR), Num.multiply(9, MIN))),
 			title: "Session started on /settings/billing",
 			detail: "Safari 18 · iOS · 12m 4s · 9 pages",
 			tone: "neutral",
@@ -305,7 +306,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "search-indexer-worker",
 			kind: "request",
-			atMs: ago(27 * HOUR),
+			atMs: ago(Num.multiply(27, HOUR)),
 			title: "GET /reports/:id slow, 3.2s",
 			detail: "search-indexer-worker · route p95 900ms",
 			tone: "warn",
@@ -314,7 +315,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "web",
 			kind: "error",
-			atMs: ago(2 * DAY + 3 * HOUR),
+			atMs: ago(Num.sum(Num.multiply(2, DAY), Num.multiply(3, HOUR))),
 			title: "ChunkLoadError: Loading chunk 412 failed",
 			detail: "web · resolved since",
 			tone: "crit",
@@ -325,8 +326,8 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "web",
 			sessionId: "s_01HZ9K2",
-			startedMs: ago(6 * MIN),
-			durationMs: 6 * MIN + 12_000,
+			startedMs: ago(Num.multiply(6, MIN)),
+			durationMs: Num.sum(Num.multiply(6, MIN), 12_000),
 			pages: 5,
 			errors: 2,
 			entry: "/pricing",
@@ -336,8 +337,8 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "web",
 			sessionId: "s_01HZ7Q8",
-			startedMs: ago(19 * HOUR + 9 * MIN),
-			durationMs: 12 * MIN + 4_000,
+			startedMs: ago(Num.sum(Num.multiply(19, HOUR), Num.multiply(9, MIN))),
+			durationMs: Num.sum(Num.multiply(12, MIN), 4_000),
 			pages: 9,
 			errors: 0,
 			entry: "/settings/billing",
@@ -347,8 +348,8 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "web",
 			sessionId: "s_01HZ3M1",
-			startedMs: ago(2 * DAY + 3 * HOUR),
-			durationMs: 24 * MIN + 40_000,
+			startedMs: ago(Num.sum(Num.multiply(2, DAY), Num.multiply(3, HOUR))),
+			durationMs: Num.sum(Num.multiply(24, MIN), 40_000),
 			pages: 18,
 			errors: 1,
 			entry: "/dashboard",
@@ -358,8 +359,8 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "web",
 			sessionId: "s_01HYX0P",
-			startedMs: ago(3 * DAY + 4 * HOUR),
-			durationMs: 3 * MIN + 10_000,
+			startedMs: ago(Num.sum(Num.multiply(3, DAY), Num.multiply(4, HOUR))),
+			durationMs: Num.sum(Num.multiply(3, MIN), 10_000),
 			pages: 3,
 			errors: 0,
 			entry: "/login",
@@ -369,8 +370,8 @@ export const USER_DETAIL: UserDetail = {
 		{
 			service: "web",
 			sessionId: "s_01HYR4C",
-			startedMs: ago(5 * DAY),
-			durationMs: 41 * MIN + 22_000,
+			startedMs: ago(Num.multiply(5, DAY)),
+			durationMs: Num.sum(Num.multiply(41, MIN), 22_000),
 			pages: 27,
 			errors: 0,
 			entry: "/dashboard",
@@ -385,7 +386,7 @@ export const USER_DETAIL: UserDetail = {
 			message: 'Cannot read properties of undefined (reading "total")',
 			service: "web",
 			hits: 2,
-			lastSeenMs: ago(2 * MIN),
+			lastSeenMs: ago(Num.multiply(2, MIN)),
 			status: "triage",
 			href: "/errors/issues/iss_412",
 		},
@@ -395,7 +396,7 @@ export const USER_DETAIL: UserDetail = {
 			message: "card authorization timed out after 1500ms",
 			service: "billing",
 			hits: 1,
-			lastSeenMs: ago(2 * MIN),
+			lastSeenMs: ago(Num.multiply(2, MIN)),
 			status: "in_progress",
 			href: "/errors/issues/iss_398",
 		},
@@ -405,7 +406,7 @@ export const USER_DETAIL: UserDetail = {
 			message: "Loading chunk 412 failed",
 			service: "web",
 			hits: 1,
-			lastSeenMs: ago(2 * DAY + 3 * HOUR),
+			lastSeenMs: ago(Num.sum(Num.multiply(2, DAY), Num.multiply(3, HOUR))),
 			status: "done",
 			href: "/errors/issues/iss_377",
 		},
@@ -414,7 +415,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			traceId: "9f2c41",
 			href: "/traces/9f2c41",
-			atMs: ago(2 * MIN),
+			atMs: ago(Num.multiply(2, MIN)),
 			rootSpan: "POST /api/checkout",
 			service: "api",
 			durationMs: 1_810,
@@ -424,17 +425,17 @@ export const USER_DETAIL: UserDetail = {
 		...Arr.map([0, 1, 2, 3], (index) => ({
 			traceId: `c4a0${index}`,
 			href: `/traces/c4a0${index}`,
-			atMs: ago(2 * MIN + (index + 1) * 8_000),
+			atMs: ago(Num.sum(Num.multiply(2, MIN), Num.multiply(Num.increment(index), 8_000))),
 			rootSpan: "GET /api/cart",
 			service: "api",
-			durationMs: 60 + index * 9,
+			durationMs: Num.sum(60, Num.multiply(index, 9)),
 			status: "Ok",
 			isError: false,
 		})),
 		{
 			traceId: "7a1e02",
 			href: "/traces/7a1e02",
-			atMs: ago(3 * MIN),
+			atMs: ago(Num.multiply(3, MIN)),
 			rootSpan: "GET /api/cart",
 			service: "api",
 			durationMs: 84,
@@ -444,7 +445,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			traceId: "61bd9e",
 			href: "/traces/61bd9e",
-			atMs: ago(5 * MIN),
+			atMs: ago(Num.multiply(5, MIN)),
 			rootSpan: "GET /api/pricing",
 			service: "api",
 			durationMs: 120,
@@ -454,7 +455,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			traceId: "33c0aa",
 			href: "/traces/33c0aa",
-			atMs: ago(6 * MIN),
+			atMs: ago(Num.multiply(6, MIN)),
 			rootSpan: "documentLoad /pricing",
 			service: "web",
 			durationMs: 940,
@@ -464,7 +465,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			traceId: "e40f17",
 			href: "/traces/e40f17",
-			atMs: ago(27 * HOUR),
+			atMs: ago(Num.multiply(27, HOUR)),
 			rootSpan: "GET /reports/:id",
 			service: "search-indexer-worker",
 			durationMs: 3_200,
@@ -474,7 +475,7 @@ export const USER_DETAIL: UserDetail = {
 		{
 			traceId: "0b77d3",
 			href: "/traces/0b77d3",
-			atMs: ago(27 * HOUR + 3 * MIN),
+			atMs: ago(Num.sum(Num.multiply(27, HOUR), Num.multiply(3, MIN))),
 			rootSpan: "POST /api/events",
 			service: "api",
 			durationMs: 22,
@@ -507,48 +508,48 @@ export const USER_DETAIL: UserDetail = {
 		],
 		(operation, index) => ({
 			...operation,
-			lastSeenMs: ago((index + 1) * 3 * MIN),
+			lastSeenMs: ago(Num.multiply(Num.multiply(Num.increment(index), 3), MIN)),
 			href: `/traces?spanNames=${encodeURIComponent(operation.name)}`,
 		}),
 	),
 	logs: [
 		{
-			atMs: ago(2 * MIN),
+			atMs: ago(Num.multiply(2, MIN)),
 			severity: "ERROR",
 			service: "billing",
 			body: "card authorization timed out after 1500ms (attempt 2)",
 			href: "/traces/9f2c41",
 		},
 		{
-			atMs: ago(3 * MIN),
+			atMs: ago(Num.multiply(3, MIN)),
 			severity: "WARN",
 			service: "billing",
 			body: "card token refresh retried",
 			href: null,
 		},
 		{
-			atMs: ago(3 * MIN + 20_000),
+			atMs: ago(Num.sum(Num.multiply(3, MIN), 20_000)),
 			severity: "INFO",
 			service: "api",
 			body: "cart loaded items=3 currency=SEK",
 			href: null,
 		},
 		{
-			atMs: ago(6 * MIN),
+			atMs: ago(Num.multiply(6, MIN)),
 			severity: "INFO",
 			service: "web",
 			body: "session started visitor=v_93kd02",
 			href: null,
 		},
 		{
-			atMs: ago(27 * HOUR),
+			atMs: ago(Num.multiply(27, HOUR)),
 			severity: "WARN",
 			service: "search-indexer-worker",
 			body: "query exceeded soft budget 2000ms",
 			href: null,
 		},
 		{
-			atMs: ago(27 * HOUR + 3 * MIN),
+			atMs: ago(Num.sum(Num.multiply(27, HOUR), Num.multiply(3, MIN))),
 			severity: "DEBUG",
 			service: "api",
 			body: "event batch accepted n=12",
@@ -557,42 +558,42 @@ export const USER_DETAIL: UserDetail = {
 	],
 	events: [
 		{
-			atMs: ago(3 * MIN + 20_000),
+			atMs: ago(Num.sum(Num.multiply(3, MIN), 20_000)),
 			name: "checkout_started",
 			service: "web",
 			source: "browser",
 			detail: "/checkout · cart_items=3",
 		},
 		{
-			atMs: ago(5 * MIN + 40_000),
+			atMs: ago(Num.sum(Num.multiply(5, MIN), 40_000)),
 			name: "page_view",
 			service: "web",
 			source: "browser",
 			detail: "/pricing · ref=google.com",
 		},
 		{
-			atMs: ago(19 * HOUR),
+			atMs: ago(Num.multiply(19, HOUR)),
 			name: "plan_upgraded",
 			service: "api",
 			source: "server",
 			detail: "from=starter to=pro",
 		},
 		{
-			atMs: ago(19 * HOUR + 7 * MIN),
+			atMs: ago(Num.sum(Num.multiply(19, HOUR), Num.multiply(7, MIN))),
 			name: "page_view",
 			service: "web",
 			source: "browser",
 			detail: "/settings/billing",
 		},
 		{
-			atMs: ago(2 * DAY + 2 * HOUR),
+			atMs: ago(Num.sum(Num.multiply(2, DAY), Num.multiply(2, HOUR))),
 			name: "report_exported",
 			service: "web",
 			source: "browser",
 			detail: "/reports/q3 · format=csv",
 		},
 		{
-			atMs: ago(33 * DAY),
+			atMs: ago(Num.multiply(33, DAY)),
 			name: "signup_completed",
 			service: "api",
 			source: "server",
@@ -620,8 +621,8 @@ export const USER_DETAIL: UserDetail = {
 			calls: 29,
 			errors: 0,
 			tools: 3,
-			firstSeenMs: ago(26 * HOUR),
-			lastSeenMs: ago(25 * HOUR),
+			firstSeenMs: ago(Num.multiply(26, HOUR)),
+			lastSeenMs: ago(Num.multiply(25, HOUR)),
 			href: "/mcp-servers/docs-mcp/sessions/user%3A1730700000000%3AQ3Vyc29y%3AdV9tYXlh",
 		},
 	],
@@ -664,8 +665,8 @@ export const SOLO_GROUP = {
 
 /** A seeded random in [0, 1), so the lab's calendar is the same on every load. */
 const seeded = (seed: number) => {
-	const next = (Math.sin(seed * 12.9898) * 43758.5453) % 1
-	return next < 0 ? next + 1 : next
+	const next = fractionalPart(Num.multiply(Math.sin(Num.multiply(seed, 12.9898)), 43758.5453))
+	return next < 0 ? Num.increment(next) : next
 }
 
 /**
@@ -676,24 +677,29 @@ export const USER_CALENDAR: ReadonlyArray<UserActivityDay> = Arr.flatMap(
 	calendarDays(USERS_NOW),
 	(day, index): ReadonlyArray<UserActivityDay> => {
 		const [year, month = 1, date = 1] = Arr.map(Str.split("-")(day), Number)
-		const weekday = new Date(Date.UTC(year, month - 1, date)).getUTCDay()
+		const weekday = DateTime.toDateUtc(
+			DateTime.makeUnsafe(Date.UTC(year, Num.decrement(month), date)),
+		).getUTCDay()
 		const isWeekend = weekday === 0 || weekday === 6
-		const roll = seeded(index + 1)
+		const roll = seeded(Num.increment(index))
 		const isBeforeSignup = index < 120
 		const isOff = index >= 265 && index <= 278
 		const isQuiet = index < 150 ? roll < 0.55 : isWeekend ? roll < 0.75 : roll < 0.12
 		if (isBeforeSignup || isOff || (isQuiet && index < 357)) return []
-		const ramp = 0.3 + ((index - 120) / 245) * 0.9
-		const requests = Math.round((isWeekend ? 20 : 120 + roll * 380) * ramp)
+		const ramp = Num.sum(0.3, Num.multiply(Num.divideUnsafe(Num.subtract(index, 120), 245), 0.9))
+		const requests = Num.round(
+			Num.multiply(isWeekend ? 20 : Num.sum(120, Num.multiply(roll, 380)), ramp),
+			0,
+		)
 		const hasErrors = index >= 330 && index <= 340 && roll > 0.35
 		return [
 			{
 				day,
 				requests,
-				failedRequests: hasErrors ? Math.round(requests * 0.04) : 0,
-				errorLogs: hasErrors ? Math.round(roll * 3) : 0,
-				sessions: isWeekend ? 0 : Math.round(roll * 4),
-				events: Math.round(requests * 0.12),
+				failedRequests: hasErrors ? Num.round(Num.multiply(requests, 0.04), 0) : 0,
+				errorLogs: hasErrors ? Num.round(Num.multiply(roll, 3), 0) : 0,
+				sessions: isWeekend ? 0 : Num.round(Num.multiply(roll, 4), 0),
+				events: Num.round(Num.multiply(requests, 0.12), 0),
 			},
 		]
 	},

@@ -17,7 +17,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { MetricStripLoading } from "../../kit/MetricStrip"
 import { SEMCONV_MCP_URL } from "./view-data"
 
@@ -133,7 +133,7 @@ const WidenAction = <M>(h: Html.H<M>, widen: Widen<M> | undefined) =>
 export const connectedText = (names: ReadonlyArray<string>): string =>
 	names.length <= 2
 		? Arr.join(names, " and ")
-		: `${Arr.join(Arr.take(names, 2), ", ")} and ${names.length - 2} more`
+		: `${Arr.join(Arr.take(names, 2), ", ")} and ${Num.subtract(names.length, 2)} more`
 
 /** The server answered nothing in the window. */
 export const QuietWindow = <M>(

@@ -1,5 +1,5 @@
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 
 // A thin line sparkline placed on the time window: a few recent buckets sit at the right end,
 // and a missing bucket (or a null value) breaks the line instead of being bridged.
@@ -24,7 +24,7 @@ export const sparkSegments = (
 	window: SparkWindow,
 	floor?: number,
 ): ReadonlyArray<ReadonlyArray<readonly [number, number]>> => {
-	const span = window.endMs - window.startMs
+	const span = Num.subtract(window.endMs, window.startMs)
 	const placed = Arr.sort(
 		Arr.filter(
 			Arr.map(points, (point) => ({ at: toEpochMs(point.bucket), value: point.value })),
@@ -36,21 +36,38 @@ export const sparkSegments = (
 		point.value === null || !Number.isFinite(point.value) ? [] : [point.value],
 	)
 	if (span <= 0 || values.length === 0) return []
-	const min = Math.min(...values, ...(floor === undefined ? [] : [floor]))
-	const max = Math.max(...values)
-	const x = (at: number) => Math.min(Math.max(((at - window.startMs) / span) * WIDTH, 0), WIDTH)
+	const min = Num.ReducerMin.combineAll([...values, ...(floor === undefined ? [] : [floor])])
+	const max = Num.ReducerMax.combineAll(values)
+	const x = (at: number) =>
+		Num.ReducerMin.combine(
+			Num.ReducerMax.combine(
+				Num.multiply(Num.divideUnsafe(Num.subtract(at, window.startMs), span), WIDTH),
+				0,
+			),
+			WIDTH,
+		)
 	const y = (value: number) =>
-		max === min ? HEIGHT / 2 : PAD + (1 - (value - min) / (max - min)) * (HEIGHT - PAD * 2)
+		max === min
+			? Num.divideUnsafe(HEIGHT, 2)
+			: Num.sum(
+					PAD,
+					Num.multiply(
+						Num.subtract(1, Num.divideUnsafe(Num.subtract(value, min), Num.subtract(max, min))),
+						Num.subtract(HEIGHT, Num.multiply(PAD, 2)),
+					),
+				)
 	return Arr.filter(
 		Arr.reduce<(typeof placed)[number], ReadonlyArray<ReadonlyArray<readonly [number, number]>>>(
 			placed,
 			[],
 			(runs, point, index) => {
 				if (point.value === null || !Number.isFinite(point.value)) return [...runs, []]
-				const previous = placed[index - 1]
-				const isGap = previous === undefined || point.at - previous.at > window.bucketMs * 1.5
+				const previous = placed[Num.decrement(index)]
+				const isGap =
+					previous === undefined ||
+					Num.subtract(point.at, previous.at) > Num.multiply(window.bucketMs, 1.5)
 				const xy: readonly [number, number] = [x(point.at), y(point.value)]
-				const last = runs[runs.length - 1]
+				const last = runs[Num.decrement(runs.length)]
 				return isGap || last === undefined ? [...runs, [xy]] : [...runs.slice(0, -1), [...last, xy]]
 			},
 		),

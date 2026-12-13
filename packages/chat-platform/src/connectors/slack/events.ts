@@ -5,7 +5,7 @@
  * in a thread continues it, a button click applies an approval, and an uninstall unlinks a
  * workspace. Everything else Slack delivers is dropped here rather than carried further.
  */
-import { Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 import type { InboundEvent } from "../../ingress"
 import { SLACK_CONNECTOR_ID } from "./id"
 import { botUserIdOf, type SlackBlockActions, type SlackEventCallback, type SlackEventBody } from "./payloads"
@@ -34,7 +34,7 @@ export const stripMention = (text: string, botUserId: string): string => {
 						: Str.slice(
 								Option.match(Str.indexOf(">")(part), {
 									onNone: () => 0,
-									onSome: (at) => at + 1,
+									onSome: (at) => Num.increment(at),
 								}),
 							)(part),
 				),

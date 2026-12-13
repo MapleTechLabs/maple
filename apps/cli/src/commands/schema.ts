@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import { randomUUID } from "node:crypto"
@@ -270,12 +270,15 @@ export const schemaAbandon = Command.make("abandon", {
 			if (jsonFormatRequested()) return yield* writeJson({ quarantine, source: dataDir, sourceDirty })
 			yield* Effect.sync(() =>
 				process.stdout.write(
-					(quarantine === null
-						? `${dim("No unfinished staged migration was found.")}\n`
-						: `${green("✓")} staged target quarantined\n  ${dim("quarantine")} ${quarantine}\n  ${dim("source")}    ${dataDir}\n`) +
-						(sourceDirty
+					`${
+						quarantine === null
+							? `${dim("No unfinished staged migration was found.")}\n`
+							: `${green("✓")} staged target quarantined\n  ${dim("quarantine")} ${quarantine}\n  ${dim("source")}    ${dataDir}\n`
+					}${
+						sourceDirty
 							? `${amber("!")} the source was not cleanly closed. Recover it with ${bold(mapleCommand("restore --yes", commandScope({ dataDir })))} if it has a checkpoint, otherwise ${bold(mapleCommand("start --reset", commandScope({ dataDir })))} (this discards its live telemetry).\n`
-							: ""),
+							: ""
+					}`,
 				),
 			)
 		}),
@@ -284,9 +287,10 @@ export const schemaAbandon = Command.make("abandon", {
 
 const formatBytes = (bytes: number): string => {
 	if (bytes < 1024) return `${bytes} B`
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-	if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
-	return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`
+	if (bytes < Num.multiply(1024, 1024)) return `${Num.divideUnsafe(bytes, 1024).toFixed(1)} KiB`
+	if (bytes < Num.multiply(Num.multiply(1024, 1024), 1024))
+		return `${Num.divideUnsafe(bytes, Num.multiply(1024, 1024)).toFixed(1)} MiB`
+	return `${Num.divideUnsafe(bytes, Num.multiply(Num.multiply(1024, 1024), 1024)).toFixed(2)} GiB`
 }
 
 const LEFTOVER_KINDS: ReadonlyArray<readonly [RetainedLeftover["kind"], string]> = [
@@ -308,14 +312,14 @@ const renderInventory = (inventory: RetainedInventory): string => {
 	if (inventory.leftovers.length === 0) {
 		lines.push(`${green("✓")} no retained leftovers for ${inventory.dataDir}`)
 	} else {
-		const total = Arr.reduce(inventory.leftovers, 0, (sum, item) => sum + item.bytes)
+		const total = Arr.reduce(inventory.leftovers, 0, (sum, item) => Num.sum(sum, item.bytes))
 		lines.push(
 			`${inventory.leftovers.length} retained leftover(s) for ${inventory.dataDir} (${formatBytes(total)}):`,
 		)
 		for (const [kind, label] of LEFTOVER_KINDS) {
 			const items = Arr.filter(inventory.leftovers, (item) => item.kind === kind)
 			if (items.length === 0) continue
-			const bytes = Arr.reduce(items, 0, (sum, item) => sum + item.bytes)
+			const bytes = Arr.reduce(items, 0, (sum, item) => Num.sum(sum, item.bytes))
 			lines.push(`  ${bold(label)}: ${items.length} (${formatBytes(bytes)})`)
 			for (const item of items.slice(0, PATHS_PER_KIND)) {
 				lines.push(
@@ -323,7 +327,7 @@ const renderInventory = (inventory: RetainedInventory): string => {
 				)
 			}
 			if (items.length > PATHS_PER_KIND)
-				lines.push(`    ${dim(`… and ${items.length - PATHS_PER_KIND} more`)}`)
+				lines.push(`    ${dim(`… and ${Num.subtract(items.length, PATHS_PER_KIND)} more`)}`)
 		}
 	}
 	if (inventory.preserved.length > 0) {
@@ -361,13 +365,14 @@ export const schemaGc = Command.make("gc", {
 				if (json) return yield* writeJson({ applied: false, ...inventory })
 				yield* Effect.sync(() =>
 					process.stdout.write(
-						renderInventory(inventory) +
-							(inventory.leftovers.length === 0 && inventory.preserved.length === 0
+						`${renderInventory(inventory)}${
+							inventory.leftovers.length === 0 && inventory.preserved.length === 0
 								? ""
 								: `${dim("dry run: nothing was removed.")} Re-run with ${bold(mapleCommand("schema gc --apply", commandScope({ dataDir })))} to delete the leftovers` +
 									(inventory.preserved.length === 0
 										? ".\n"
-										: `, and add ${bold("--release-preserved")} to also release the preserved checkpoints.\n`)),
+										: `, and add ${bold("--release-preserved")} to also release the preserved checkpoints.\n`)
+						}`,
 					),
 				)
 				return
@@ -384,7 +389,7 @@ export const schemaGc = Command.make("gc", {
 				catch: commandError,
 			})
 			if (json) return yield* writeJson({ applied: true, removed, ...released })
-			const reclaimed = Arr.reduce(removed, 0, (sum, item) => sum + item.bytes)
+			const reclaimed = Arr.reduce(removed, 0, (sum, item) => Num.sum(sum, item.bytes))
 			yield* Effect.sync(() =>
 				process.stdout.write(
 					`${green("✓")} removed ${removed.length} retained leftover(s), reclaimed ${formatBytes(reclaimed)}\n` +

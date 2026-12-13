@@ -19,7 +19,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
 import { iconColor } from "@maple/views/kit/icon.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { type Menu, popupIdOf } from "./menu"
 import { hasNamespaceSearch, namespaceRows } from "../root/shell/namespace-search"
 import { type NavGroup, type NavSurface, partitionSubItems } from "../root/shell/nav"
@@ -72,7 +72,7 @@ const Items = <M>(
 	offset = 0,
 ) =>
 	Arr.map(entries, (entry, index) => {
-		const id = `${popupIdOf(menu)}-item-${offset + index}`
+		const id = `${popupIdOf(menu)}-item-${Num.sum(offset, index)}`
 		const options = { id, onSelect: entry.onSelect, onHighlight: inputs.onHighlight(id) }
 		if (entry.href === undefined) return MenuItem(h, options, entry.content)
 		const link = MenuLinkItem(h, { ...options, href: entry.href }, entry.content)

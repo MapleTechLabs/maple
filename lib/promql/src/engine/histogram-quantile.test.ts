@@ -25,6 +25,18 @@ const basic = buckets([
 ])
 
 describe("histogramQuantile", () => {
+	it("returns NaN for the zero quantile of an empty first bucket", () => {
+		expect(
+			q(
+				0,
+				buckets([
+					["1", 0],
+					["+Inf", 2],
+				]),
+			),
+		).toEqual([Number.NaN])
+	})
+
 	it("interpolates linearly inside the bucket that holds the rank", () => {
 		expect(q(0.5, basic)).toEqual([0.5]) // rank 20 fills (0.1,0.5]: 0.1 + 0.4 * (10/10)
 		expect(q(0.75, basic)).toEqual([0.75]) // rank 30: 0.5 + 0.5 * (10/20)

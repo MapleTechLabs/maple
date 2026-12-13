@@ -1,7 +1,7 @@
 /** The tool error modal's data: what its reads return, and the pure readings its views make of them. */
 import { AiToolErrorSampleCursor } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 
 export const ToolErrorSessionRow = Schema.Struct({
@@ -103,4 +103,7 @@ export const pagingOf = (model: Pick<ModalState, "pages">): Paging => {
 
 /** The open sample: the selection clamped to what is loaded. */
 export const currentOf = (model: Pick<ModalState, "pages" | "selected">): number =>
-	Math.min(model.selected, Math.max(occurrencesOf(model).length - 1, 0))
+	Num.ReducerMin.combine(
+		model.selected,
+		Num.ReducerMax.combine(Num.decrement(occurrencesOf(model).length), 0),
+	)

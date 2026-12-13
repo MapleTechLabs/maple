@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
-import { Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Context, Random, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	ErrorPersistenceError,
@@ -40,6 +40,8 @@ import {
 	loadIssueById,
 	loadEventsForIssue,
 } from "./errors-service-test-support"
+
+const liveRandom = Context.get(Context.empty(), Random.Random)
 
 afterEach(() => cleanupTestDbs(createdDbs))
 
@@ -888,7 +890,7 @@ describe("ErrorsService.transitionIssue lease renewal", () => {
 
 describe("ErrorsService.runTick org config priming", () => {
 	// Fresh org ids per run: the runtime-config memo is module-scoped.
-	const runId = Str.slice(2, 10)(Math.random().toString(36))
+	const runId = Str.slice(2, 10)(liveRandom.nextDoubleUnsafe().toString(36))
 	it.effect("resolves every scanned org's warehouse config in one batched read", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(TICK_MS)

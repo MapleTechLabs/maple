@@ -1,5 +1,5 @@
 import type { SessionRow } from "../pages/agent-sessions/list/schemas"
-import { String as Str } from "effect"
+import { DateTime, Number as Num, String as Str } from "effect"
 
 // Agent session rows chosen for the shapes that break
 // the list's columns (an unnamed session, an unidentified vendor, ms beside hours, no usage at all).
@@ -41,12 +41,13 @@ const NO_TOKENS = {
 	cost: 0,
 }
 
-const iso = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+const iso = (ms: number) =>
+	Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 export const buildRows = (nowMs: number): ReadonlyArray<SessionRow> => {
 	const at = (minutesAgo: number, durationMs: number) => {
-		const start = nowMs - minutesAgo * 60_000
-		return { startTime: iso(start), endTime: iso(start + durationMs), durationMs }
+		const start = Num.subtract(nowMs, Num.multiply(minutesAgo, 60_000))
+		return { startTime: iso(start), endTime: iso(Num.sum(start, durationMs)), durationMs }
 	}
 	return [
 		{ ...BASE, ...at(4, 184_000) },

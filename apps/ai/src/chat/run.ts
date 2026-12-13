@@ -14,6 +14,7 @@ import type * as RunEvent from "@yielded/agent/run-event"
 import * as ThreadHistory from "@yielded/agent/thread-history"
 import { ThreadId } from "@yielded/agent/identifiers"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	Duration,
@@ -70,9 +71,9 @@ export const promptFromHistory = (history: ReadonlyArray<ChatMessage>): Readonly
 	let chars = 0
 	for (const message of Arr.reverse(spoken)) {
 		if (kept.length >= MAX_REPLAYED_MESSAGES) break
-		if (chars + message.text.length > MAX_REPLAYED_CHARS && kept.length > 0) break
+		if (Num.sum(chars, message.text.length) > MAX_REPLAYED_CHARS && kept.length > 0) break
 		const text = kept.length === 0 ? clipReplayedText(message.text) : message.text
-		chars += text.length
+		chars = Num.sum(chars, text.length)
 		kept.push({ role: message.role, text })
 	}
 	kept.reverse()
@@ -89,8 +90,8 @@ export const promptFromHistory = (history: ReadonlyArray<ChatMessage>): Readonly
  */
 const clipReplayedText = (text: string): string => {
 	if (text.length <= MAX_REPLAYED_CHARS) return text
-	const half = Math.floor((MAX_REPLAYED_CHARS - 64) / 2)
-	const omitted = text.length - half * 2
+	const half = Math.floor(Num.divideUnsafe(Num.subtract(MAX_REPLAYED_CHARS, 64), 2))
+	const omitted = Num.subtract(text.length, Num.multiply(half, 2))
 	return `${Str.slice(0, half)(text)}\n\n[${omitted} characters omitted]\n\n${Str.slice(-half)(text)}`
 }
 
@@ -246,7 +247,7 @@ const runChatTurnFrom = (input: ChatRunInput, startedAt: number) => {
 					Toolkit.merge(direct, ...(codeMode === undefined ? [] : [codeMode.toolkit])),
 					input.model,
 					input.usage,
-					startedAt + Duration.toMillis(Duration.fromInputUnsafe(agent.budget.maxDuration)),
+					Num.sum(startedAt, Duration.toMillis(Duration.fromInputUnsafe(agent.budget.maxDuration))),
 					codeMode === undefined ? undefined : CODE_MODE_GUIDANCE,
 					Rec.keys(codeTools),
 					review.childFindings,
@@ -316,7 +317,7 @@ const runChatTurnFrom = (input: ChatRunInput, startedAt: number) => {
 		programCallsOf: (toolCallId: string) => {
 			const calls = Arr.filter([...programCalls.values()], (call) =>
 				Str.startsWith(`${toolCallId}#`)(call.callId),
-			).sort((a, b) => programCallIndex(a.callId) - programCallIndex(b.callId))
+			).sort((a, b) => Num.subtract(programCallIndex(a.callId), programCallIndex(b.callId)))
 			Arr.forEach(calls, (call) => programCalls.delete(call.callId))
 			return calls
 		},
@@ -364,17 +365,29 @@ const runChatTurnFrom = (input: ChatRunInput, startedAt: number) => {
 			Effect.andThen(
 				childSettled(event),
 				Effect.sync(() => {
-					if (event._tag === "CompactionPerformed") compactions += 1
+					if (event._tag === "CompactionPerformed") compactions = Num.increment(compactions)
 					if (
 						(event._tag === "SubagentCompleted" ||
 							event._tag === "SubagentFailed" ||
 							event._tag === "SubagentInterrupted") &&
 						event.usage !== undefined
 					) {
-						input.usage.delegated.modelCalls += event.usage.modelCalls
-						input.usage.delegated.input += event.usage.inputTokens
-						input.usage.delegated.output += event.usage.outputTokens
-						input.usage.delegated.costMicrousd += event.usage.costMicrousd
+						input.usage.delegated.modelCalls = Num.sum(
+							input.usage.delegated.modelCalls,
+							event.usage.modelCalls,
+						)
+						input.usage.delegated.input = Num.sum(
+							input.usage.delegated.input,
+							event.usage.inputTokens,
+						)
+						input.usage.delegated.output = Num.sum(
+							input.usage.delegated.output,
+							event.usage.outputTokens,
+						)
+						input.usage.delegated.costMicrousd = Num.sum(
+							input.usage.delegated.costMicrousd,
+							event.usage.costMicrousd,
+						)
 					}
 					if (settledTerminal(event)) return
 					for (const chat of toChatEvents(event, context)) input.append(chat)

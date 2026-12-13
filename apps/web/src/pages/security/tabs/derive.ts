@@ -16,7 +16,7 @@ import type {
 } from "@maple/domain/http"
 import type { SecurityAuditFindingStatus } from "@maple/domain/security-audit"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketOf, type BucketCounts, countsFromRun, isUnverified, SEVERITY_BUCKETS } from "../kit/findings"
 import { type Gate, gateOf, isLive, isSameMonth, locationOf } from "../kit/format"
@@ -73,7 +73,7 @@ export const targetsOf = (data: TabsData): ReadonlyArray<SecurityAuditTarget> =>
 export const runsOf = (data: TabsData): ReadonlyArray<SecurityAuditRun> =>
 	Option.match(dataOf(data.runs), {
 		onNone: () => [],
-		onSome: (response) => [...response.runs].sort((a, b) => b.startedAt - a.startedAt),
+		onSome: (response) => [...response.runs].sort((a, b) => Num.subtract(b.startedAt, a.startedAt)),
 	})
 
 /** Live runs in either list: polling keeps going while any is. */
@@ -170,18 +170,23 @@ export const openLeads = (
 	findings: ReadonlyArray<SecurityAuditFinding>,
 ): ReadonlyArray<SecurityAuditFinding> =>
 	[...openConfirmed(findings), ...openNeedsValidation(findings)].sort((a, b) => {
-		const bySeverity = SEVERITY_BUCKETS.indexOf(bucketOf(a)) - SEVERITY_BUCKETS.indexOf(bucketOf(b))
+		const bySeverity = Num.subtract(
+			SEVERITY_BUCKETS.indexOf(bucketOf(a)),
+			SEVERITY_BUCKETS.indexOf(bucketOf(b)),
+		)
 		if (bySeverity !== 0) return bySeverity
-		const byVerified = Number(isUnverified(a)) - Number(isUnverified(b))
+		const byVerified = Num.subtract(Number(isUnverified(a)), Number(isUnverified(b)))
 		if (byVerified !== 0) return byVerified
-		return b.updatedAt - a.updatedAt
+		return Num.subtract(b.updatedAt, a.updatedAt)
 	})
 
 /** Closed units out of the ledger: what the run got to, whatever it found. */
 const CLOSED_UNIT_STATUSES: ReadonlyArray<string> = ["covered", "candidate", "not_applicable", "out_of_scope"]
 
 export const coverageOf = (detail: SecurityAuditRunDetail): Readonly<{ closed: number; total: number }> => ({
-	closed: Arr.reduce(CLOSED_UNIT_STATUSES, 0, (sum, status) => sum + (detail.unitCounts[status] ?? 0)),
+	closed: Arr.reduce(CLOSED_UNIT_STATUSES, 0, (sum, status) =>
+		Num.sum(sum, detail.unitCounts[status] ?? 0),
+	),
 	total: detail.unitTotal,
 })
 
@@ -200,9 +205,9 @@ export const coverageAcross = (data: TabsData): Coverage | null => {
 				details,
 				{ closed: 0, total: 0, targets: 0 },
 				(sum: Coverage, { closed, total }): Coverage => ({
-					closed: sum.closed + closed,
-					total: sum.total + total,
-					targets: sum.targets + 1,
+					closed: Num.sum(sum.closed, closed),
+					total: Num.sum(sum.total, total),
+					targets: Num.increment(sum.targets),
 				}),
 			)
 }
@@ -240,7 +245,7 @@ const mergeRuns = (lists: ReadonlyArray<ReadonlyArray<SecurityAuditRun>>): Reado
 			const held = byId.get(run.id)
 			return byId.set(run.id, held === undefined ? run : fresher(held, run))
 		}).values(),
-	].sort((a, b) => b.startedAt - a.startedAt)
+	].sort((a, b) => Num.subtract(b.startedAt, a.startedAt))
 
 /** A target's runs: its own list and the polled global list together, so neither goes stale. */
 export const runsForTarget = (data: TabsData, targetId: string): ReadonlyArray<SecurityAuditRun> =>
@@ -304,9 +309,9 @@ export const spendThisMonth = (data: TabsData): Spend => {
 		Arr.filter(allRuns(data), (run) => isSameMonth(run.startedAt, data.nowMs)),
 		{ costUsd: 0, tokens: 0, unpriced: 0, isPartial },
 		(sum: Spend, run): Spend => ({
-			costUsd: sum.costUsd + (run.costUsd ?? 0) + run.sandboxUsd,
-			tokens: sum.tokens + run.inputTokens + run.outputTokens,
-			unpriced: sum.unpriced + (run.costUsd === null ? 1 : 0),
+			costUsd: Num.sum(Num.sum(sum.costUsd, run.costUsd ?? 0), run.sandboxUsd),
+			tokens: Num.sum(Num.sum(sum.tokens, run.inputTokens), run.outputTokens),
+			unpriced: Num.sum(sum.unpriced, run.costUsd === null ? 1 : 0),
 			isPartial: sum.isPartial,
 		}),
 	)
@@ -365,7 +370,8 @@ export const filteredFindings = (
 
 /** New: first reported in the last day. */
 export const isNewFinding = (finding: SecurityAuditFinding, nowMs: number): boolean =>
-	finding.status === "open" && nowMs - finding.createdAt < 24 * 60 * 60 * 1000
+	finding.status === "open" &&
+	Num.subtract(nowMs, finding.createdAt) < Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** A finding a later run marked fixed that came back. */
 export const isReopened = (finding: SecurityAuditFinding): boolean =>
@@ -383,7 +389,7 @@ export const resolvedCounts = (findings: ReadonlyArray<SecurityAuditFinding>): R
 	const fixed = countForTab(findings, "fixed")
 	const dismissed = countForTab(findings, "dismissed")
 	const acceptedRisk = countForTab(findings, "accepted_risk")
-	return { fixed, dismissed, acceptedRisk, total: fixed + dismissed + acceptedRisk }
+	return { fixed, dismissed, acceptedRisk, total: Num.sum(Num.sum(fixed, dismissed), acceptedRisk) }
 }
 
 /** How many findings a run marked fixed (and that have not come back since). */

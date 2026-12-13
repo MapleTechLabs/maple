@@ -18,7 +18,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	type VercelIssue,
 	vercelIssues,
@@ -124,7 +124,7 @@ const DisconnectConfirm = (h: H, props: Props, status: Status) => {
 	const drains = [
 		"the ",
 		...Arr.flatMap(names, (name, index) => [
-			...(index === 0 ? [] : [index === names.length - 1 ? " and " : ", "]),
+			...(index === 0 ? [] : [index === Num.decrement(names.length) ? " and " : ", "]),
 			mono(name),
 		]),
 		names.length > 1 ? " drains" : " drain",

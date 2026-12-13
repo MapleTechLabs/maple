@@ -1,7 +1,7 @@
 /** Search Console's card states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import type * as Policy from "@maple/domain/policy"
 import { SearchConsoleAvailableSitesResponse, SearchConsoleIntegrationStatus } from "@maple/domain/http"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 
@@ -18,7 +18,7 @@ const site = (n: number, siteUrl: string, enabled: boolean, lastError: string | 
 	enabled,
 	watermarkDate: null,
 	backfillDate: null,
-	lastSyncedAt: INTEGRATIONS_NOW - 3_600_000,
+	lastSyncedAt: Num.subtract(INTEGRATIONS_NOW, 3_600_000),
 	lastError,
 })
 

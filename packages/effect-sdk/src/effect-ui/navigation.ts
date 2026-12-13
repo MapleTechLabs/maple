@@ -4,12 +4,11 @@
 // navigation ends once its children went quiet (150ms), or after a second when it started none, and
 // at most after 30s (`maple.navigation.interrupted`). Web vitals link to the page load's span.
 import type { SpanLink } from "@maple/sdk-core"
-import { Context, Exit, Option, Record as Rec, Tracer } from "effect"
-import { nowNanos } from "../foldkit/tracer.js"
+import { BigInt as Big, Context, Exit, Number as Num, Option, Record as Rec, Tracer } from "effect"
+import { millisToNanos, nowNanos } from "../shared/time.js"
 
 type SpanOptions = Parameters<Tracer.Tracer["span"]>[0]
 
-const NANOS_PER_MS = 1_000_000n
 const QUIET_MS = 150
 const START_GRACE_MS = 1_000
 const MAX_MS = 30_000
@@ -77,9 +76,9 @@ export const makeNavigations = () => {
 		clearTimeout(navigation.quietTimer)
 		if (current === navigation) current = undefined
 		if (navigation.span === undefined) return
-		const cap = navigation.startTime + BigInt(MAX_MS) * NANOS_PER_MS
+		const cap = Big.sum(navigation.startTime, millisToNanos(MAX_MS))
 		if (interrupted || endTime > cap) navigation.span.attribute("maple.navigation.interrupted", true)
-		const end = endTime > cap ? cap : endTime < navigation.startTime ? navigation.startTime : endTime
+		const end = Big.clamp(endTime, { minimum: navigation.startTime, maximum: cap })
 		navigation.span.end(end, Exit.void)
 	}
 
@@ -109,7 +108,7 @@ export const makeNavigations = () => {
 	}
 
 	const childEnded = (navigation: Navigation, endTime: bigint): void => {
-		navigation.pending -= 1
+		navigation.pending = Num.decrement(navigation.pending)
 		if (endTime > navigation.lastEnd) navigation.lastEnd = endTime
 		if (navigation.pending <= 0 && navigation.isOpen) armQuiet(navigation, QUIET_MS)
 	}
@@ -184,7 +183,7 @@ export const makeNavigations = () => {
 			span: (options: SpanOptions): Tracer.Span => {
 				const navigation = current
 				if (navigation === undefined || Option.isSome(options.parent)) return tracer.span(options)
-				navigation.pending += 1
+				navigation.pending = Num.increment(navigation.pending)
 				clearTimeout(navigation.quietTimer)
 				const parent = spanOf(navigation, tracer)
 				return new ChildSpan(
@@ -203,7 +202,7 @@ export const makeNavigations = () => {
 		// The navigation ends at its last child or message, so its span covers its events.
 		if (time > navigation.lastEnd) navigation.lastEnd = time
 		if (navigation.events >= MAX_EVENTS) return true
-		navigation.events += 1
+		navigation.events = Num.increment(navigation.events)
 		spanOf(navigation, inner).event(name, time, attributes)
 		return true
 	}

@@ -16,6 +16,7 @@ import {
 	VcsRepositoryId,
 } from "@maple/domain/http"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -49,16 +50,16 @@ import { VcsRepository } from "./VcsRepository"
 /** Edge-cache bucket for probe answers, keyed `orgId:sha`, shared across isolates. */
 const PROBE_CACHE_BUCKET = "vcs-commit-probe"
 /** A definitive miss (or a found commit waiting to be stored): stored SHAs win anyway. */
-const PROBE_ANSWER_TTL_S = 15 * 60
+const PROBE_ANSWER_TTL_S = Num.multiply(15, 60)
 /** A miss cut short by the deadline or by provider errors: a retry may still find it. */
-const PROBE_INCONCLUSIVE_TTL_S = 2 * 60
+const PROBE_INCONCLUSIVE_TTL_S = Num.multiply(2, 60)
 
 /** Most repos one probe asks; an unknown SHA used to walk every repo (277 calls). */
 const PROBE_REPO_CAP = 40
 const PROBE_CONCURRENCY = 8
 const PROBE_DEADLINE = Duration.seconds(8)
 /** Repos are probed newest-activity first; older commits than this do not rank a repo. */
-const PROBE_ACTIVITY_WINDOW_MS = 90 * 24 * 60 * 60 * 1000
+const PROBE_ACTIVITY_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60), 1000)
 
 const ProbeCacheEntry = Schema.Union([
 	Schema.TaggedStruct("missing", {}),
@@ -333,7 +334,7 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 				)
 				const now = yield* Clock.currentTimeMillis
 				const activity = yield* asPersistence(
-					repo.latestCommitAtByRepository(orgId, now - PROBE_ACTIVITY_WINDOW_MS),
+					repo.latestCommitAtByRepository(orgId, Num.subtract(now, PROBE_ACTIVITY_WINDOW_MS)),
 				)
 				const latestById = new Map(Arr.map(activity, (row) => [row.repositoryId, row.latestAt ?? 0]))
 				const byActivity = Order.mapInput(
@@ -357,7 +358,7 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 				const probeOne = (candidate: ProbeCandidate) =>
 					Effect.gen(function* () {
 						if (yield* Deferred.isDone(hit)) return
-						yield* Ref.update(probedRef, (count) => count + 1)
+						yield* Ref.update(probedRef, (count) => Num.increment(count))
 						const outcome = yield* Effect.result(
 							candidate.provider.fetchCommit(
 								candidate.installation,
@@ -371,7 +372,7 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 						)
 						// Best-effort: a repo that errors is skipped; another may have the commit.
 						if (Result.isFailure(outcome))
-							return yield* Ref.update(failedRef, (count) => count + 1)
+							return yield* Ref.update(failedRef, (count) => Num.increment(count))
 						if (Option.isSome(outcome.success)) {
 							yield* Deferred.succeed(hit, {
 								normalized: outcome.success.value,
@@ -579,7 +580,7 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 				const toProbe = Arr.take(unanswered, BULK_PROBE_LIMIT)
 				yield* Effect.annotateCurrentSpan({
 					"vcs.commit.stored_hits": stored.length,
-					"vcs.commit.cached": cachedEntries.length - unanswered.length,
+					"vcs.commit.cached": Num.subtract(cachedEntries.length, unanswered.length),
 					"vcs.commit.probed": toProbe.length,
 				})
 				const answered = [...details, ...cachedHits]
@@ -662,8 +663,12 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 							answerable,
 							(entry) => entry.head.repositoryId === repositoryId,
 						)
-						const afterMs = Math.min(...Arr.map(inRepo, (entry) => entry.base.committedAt))
-						const untilMs = Math.max(...Arr.map(inRepo, (entry) => entry.head.committedAt))
+						const afterMs = Num.ReducerMin.combineAll(
+							Arr.map(inRepo, (entry) => entry.base.committedAt),
+						)
+						const untilMs = Num.ReducerMax.combineAll(
+							Arr.map(inRepo, (entry) => entry.head.committedAt),
+						)
 						return asPersistence(
 							repo.listCommitsInWindow(orgId, repositoryId, {
 								afterMs,

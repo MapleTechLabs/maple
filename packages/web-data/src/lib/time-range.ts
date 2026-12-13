@@ -5,7 +5,7 @@ import {
 	snapRangeForCache,
 	WarehouseTimeInput,
 } from "@maple/query-client"
-import { Option, Schema, String as Str } from "effect"
+import { Number as Num, Option, Schema, String as Str } from "effect"
 
 export interface TimeRange {
 	startTime: string
@@ -23,8 +23,8 @@ export function snapTimestamp(value: string): string {
 	if (value.length !== 19 || value[4] !== "-" || value[10] !== " ") return value
 	const seconds = parseInt(Str.slice(17, 19)(value), 10)
 	if (Number.isNaN(seconds)) return value
-	const snapped = seconds - (seconds % CACHE_SNAP_INTERVAL_S)
-	return Str.slice(0, 17)(value) + Str.padStart(2, "0")(snapped.toString())
+	const snapped = Num.subtract(seconds, Num.remainder(seconds, CACHE_SNAP_INTERVAL_S))
+	return `${Str.slice(0, 17)(value)}${Str.padStart(2, "0")(snapped.toString())}`
 }
 
 export interface ResolveTimeRangeOptions {

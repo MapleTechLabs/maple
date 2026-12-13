@@ -1,5 +1,5 @@
 import { WarehouseQueryError, WarehouseUpstreamError } from "@maple/domain/http/warehouse-errors"
-import { Duration, Effect, Schedule, Schema } from "effect"
+import { Number as Num, Duration, Effect, Schedule, Schema } from "effect"
 import type { QueryProfileName } from "../profiles"
 
 // Only retry transient upstream failures (5xx, 408, rate-limit 429s, network blips). Non-transient
@@ -39,7 +39,7 @@ export const clientTimeoutMs = (
 ): number | undefined => {
 	if (profile === "unbounded") return undefined
 	return maxExecutionTimeS !== undefined
-		? maxExecutionTimeS * 1000 + CLIENT_TIMEOUT_BUFFER_MS
+		? Num.sum(Num.multiply(maxExecutionTimeS, 1000), CLIENT_TIMEOUT_BUFFER_MS)
 		: MANAGED_QUERY_HARD_TIMEOUT_MS
 }
 
@@ -65,6 +65,12 @@ export const retryRead = <A, E, R>(
 	return attempt.pipe(
 		deadline(attemptMs, "client"),
 		Effect.retry(transientRetry),
-		deadline(attemptMs * (1 + MAX_TRANSIENT_RETRIES) + RETRY_TOTAL_DEADLINE_SLACK_MS, "total retry"),
+		deadline(
+			Num.sum(
+				Num.multiply(attemptMs, Num.sum(1, MAX_TRANSIENT_RETRIES)),
+				RETRY_TOTAL_DEADLINE_SLACK_MS,
+			),
+			"total retry",
+		),
 	)
 }

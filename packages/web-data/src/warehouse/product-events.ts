@@ -4,7 +4,7 @@
 // packages/query-engine/src/ch/queries/product-events.ts for the semantics of
 // `keyBy`, the session step, and the breakdown grouping.
 
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { TraceId } from "@maple/domain"
 import {
 	ProductEventNamesRequest,
@@ -182,7 +182,7 @@ export type GetProductEventsFunnelWidgetInput = (typeof ProductEventsFunnelWidge
 
 /** The default key and window a widget without them runs with. */
 const WIDGET_DEFAULT_KEY_BY = "person"
-const WIDGET_DEFAULT_WINDOW_SECONDS = 24 * 3600
+const WIDGET_DEFAULT_WINDOW_SECONDS = Num.multiply(24, 3600)
 
 export function getProductEventsFunnelWidget({ data }: { data: GetProductEventsFunnelWidgetInput }) {
 	return getProductEventsFunnelWidgetEffect({ data })

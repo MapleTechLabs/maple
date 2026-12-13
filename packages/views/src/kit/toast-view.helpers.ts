@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import { Number as Num, Array } from "effect"
 import { type IconName } from "./icon.helpers"
 import { LIMIT, type Toast, type ToastType } from "./toast.helpers"
 
@@ -29,8 +29,8 @@ export const placements = (toasts: ReadonlyArray<Toast>): ReadonlyArray<Placemen
 		}
 		return [
 			{
-				visible: isEnding ? state.visible : state.visible + 1,
-				offsetY: state.offsetY + (toast.height ?? 0),
+				visible: isEnding ? state.visible : Num.increment(state.visible),
+				offsetY: Num.sum(state.offsetY, toast.height ?? 0),
 			},
 			placement,
 		]

@@ -1,7 +1,7 @@
 import { createSketch, type Sketch } from "./maple-scenery-sketch"
 import { FACE_TONE } from "./palette"
 import * as THREE from "three"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // Scene parts as plain three construction. Only the lazy scene chunk imports this folder.
 // A part returns `Child`: its children in declaration order, so materials are created in a
@@ -95,12 +95,12 @@ export const disposeScope = (scope: Scope, root: THREE.Object3D): void => {
 /** Bake the isometric face tones into vertex colors so materials stay unlit. */
 export function shadeFaces(geometry: THREE.BufferGeometry) {
 	const normal = geometry.getAttribute("normal")
-	const colors = new Float32Array(normal.count * 3)
-	for (let i = 0; i < normal.count; i++) {
+	const colors = new Float32Array(Num.multiply(normal.count, 3))
+	for (let i = 0; i < normal.count; i = Num.increment(i)) {
 		const [x, y, z] = [normal.getX(i), normal.getY(i), normal.getZ(i)]
 		const tone =
 			y > 0.5 ? FACE_TONE.top : z > 0.5 ? FACE_TONE.front : x > 0.5 ? FACE_TONE.side : FACE_TONE.hidden
-		colors.set([tone, tone, tone], i * 3)
+		colors.set([tone, tone, tone], Num.multiply(i, 3))
 	}
 	geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3))
 	return geometry
@@ -111,15 +111,66 @@ function seams([w, h, d]: Vec3, cell: number) {
 	const points: number[] = []
 	const steps = (length: number) =>
 		Array.from(
-			{ length: Math.max(0, Math.round(length / cell) - 1) },
-			(_, i) => -length / 2 + (i + 1) * (length / Math.round(length / cell)),
+			{
+				length: Num.ReducerMax.combine(
+					0,
+					Num.decrement(Num.round(Num.divideUnsafe(length, cell), 0)),
+				),
+			},
+			(_, i) =>
+				Num.sum(
+					Num.divideUnsafe(-length, 2),
+					Num.multiply(
+						Num.increment(i),
+						Num.divideUnsafe(length, Num.round(Num.divideUnsafe(length, cell), 0)),
+					),
+				),
 		)
 	for (const y of steps(h))
-		points.push(-w / 2, y, d / 2, w / 2, y, d / 2, w / 2, y, d / 2, w / 2, y, -d / 2)
+		points.push(
+			Num.divideUnsafe(-w, 2),
+			y,
+			Num.divideUnsafe(d, 2),
+			Num.divideUnsafe(w, 2),
+			y,
+			Num.divideUnsafe(d, 2),
+			Num.divideUnsafe(w, 2),
+			y,
+			Num.divideUnsafe(d, 2),
+			Num.divideUnsafe(w, 2),
+			y,
+			Num.divideUnsafe(-d, 2),
+		)
 	for (const x of steps(w))
-		points.push(x, -h / 2, d / 2, x, h / 2, d / 2, x, h / 2, -d / 2, x, h / 2, d / 2)
+		points.push(
+			x,
+			Num.divideUnsafe(-h, 2),
+			Num.divideUnsafe(d, 2),
+			x,
+			Num.divideUnsafe(h, 2),
+			Num.divideUnsafe(d, 2),
+			x,
+			Num.divideUnsafe(h, 2),
+			Num.divideUnsafe(-d, 2),
+			x,
+			Num.divideUnsafe(h, 2),
+			Num.divideUnsafe(d, 2),
+		)
 	for (const z of steps(d))
-		points.push(w / 2, -h / 2, z, w / 2, h / 2, z, -w / 2, h / 2, z, w / 2, h / 2, z)
+		points.push(
+			Num.divideUnsafe(w, 2),
+			Num.divideUnsafe(-h, 2),
+			z,
+			Num.divideUnsafe(w, 2),
+			Num.divideUnsafe(h, 2),
+			z,
+			Num.divideUnsafe(-w, 2),
+			Num.divideUnsafe(h, 2),
+			z,
+			Num.divideUnsafe(w, 2),
+			Num.divideUnsafe(h, 2),
+			z,
+		)
 	return points
 }
 
@@ -200,7 +251,11 @@ export interface InkPlateProps {
 /** A flat outlined plate lying on a face, for doors, windows and decals. */
 export function inkPlate({ size, position, normal, color, ink }: InkPlateProps): THREE.Group {
 	const rotation: Vec3 =
-		normal === "y" ? [-Math.PI / 2, 0, 0] : normal === "x" ? [0, Math.PI / 2, 0] : [0, 0, 0]
+		normal === "y"
+			? [Num.divideUnsafe(-Math.PI, 2), 0, 0]
+			: normal === "x"
+				? [0, Num.divideUnsafe(Math.PI, 2), 0]
+				: [0, 0, 0]
 	const faces = new THREE.PlaneGeometry(size[0], size[1])
 	const lines = new THREE.EdgesGeometry(faces)
 	return group({ position, rotation }, [

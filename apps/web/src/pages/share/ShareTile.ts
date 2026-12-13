@@ -11,7 +11,7 @@ import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"
-import { Array as Arr, Effect, Option, Queue, Record as Rec, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Record as Rec, Schema, Stream } from "effect"
 import { toPanelType } from "../dashboards/model/kit/chart-registry"
 import type { WidgetDataState } from "../dashboards/model/kit/data-state"
 import { TableSort, widgetTile } from "../dashboards/kit/tiles"
@@ -48,7 +48,9 @@ export const ShareTileEvents = UiSchema.TaggedEnum({
 const quantize = (widthPx: number): Option.Option<number> =>
 	!Number.isFinite(widthPx) || widthPx <= 0
 		? Option.none()
-		: Option.some(Math.max(100, Math.floor(widthPx / 100) * 100))
+		: Option.some(
+				Num.ReducerMax.combine(100, Num.multiply(Math.floor(Num.divideUnsafe(widthPx, 100)), 100)),
+			)
 
 /** The tile's width on a 100 px grid, as data points for its panel (a bar per 6 px). */
 export const WatchTile = Mount.makeStream(
@@ -63,7 +65,10 @@ export const WatchTile = Mount.makeStream(
 							Queue.offerUnsafe(
 								queue,
 								ShareTileMessage.MeasuredTile({
-									maxDataPoints: Math.max(1, Math.floor(isBar ? widthPx / 6 : widthPx)),
+									maxDataPoints: Num.ReducerMax.combine(
+										1,
+										Math.floor(isBar ? Num.divideUnsafe(widthPx, 6) : widthPx),
+									),
 								}),
 							),
 						)

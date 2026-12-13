@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as Num from "effect/Number"
 import { resolveWindow } from "../../data/time-range"
 import { CATALOG_LIMIT, TABLE_PAGE_SIZE } from "./browse-derive"
 import { defineNativePage, type NativePageSpec } from "../../island"
@@ -35,7 +36,7 @@ export const metricsBrowsePageSpec: NativePageSpec<"Metrics", typeof MetricsBrow
 			},
 			nowMs,
 		)
-		const limit = (search.view ?? "grid") === "grid" ? CATALOG_LIMIT : TABLE_PAGE_SIZE + 1
+		const limit = (search.view ?? "grid") === "grid" ? CATALOG_LIMIT : Num.increment(TABLE_PAGE_SIZE)
 		return [
 			preloadQuery(GetMetricsSummary, { orgId, ...window }),
 			preloadQuery(ListMetrics, listArgs(orgId, search, window, limit)),

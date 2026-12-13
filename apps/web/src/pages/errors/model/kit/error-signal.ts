@@ -19,7 +19,7 @@ import type {
 import type { V2Investigation } from "@maple/domain/http/v2"
 import type { ErrorByType } from "@maple/web-data/warehouse/errors"
 import type { ErrorsSparkSeries } from "@maple/web-data/warehouse/errors"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * What a row says about where this fingerprint stands. One slot, resolved by
@@ -169,7 +169,7 @@ const mergeSparkPoints = (
 ): ReadonlyArray<{ readonly bucket: string; readonly count: number }> => {
 	if (series.length <= 1) return series[0] ?? []
 	const byBucket = Arr.reduce(Arr.flatten(series), new Map<string, number>(), (acc, point) =>
-		acc.set(point.bucket, (acc.get(point.bucket) ?? 0) + point.count),
+		acc.set(point.bucket, Num.sum(acc.get(point.bucket) ?? 0, point.count)),
 	)
 	return Arr.map(
 		[...byBucket.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
@@ -201,10 +201,10 @@ export function buildErrorSignals(input: {
 			volumes.length === 0
 				? undefined
 				: {
-						count: Arr.reduce(volumes, 0, (sum, row) => sum + row.count),
+						count: Arr.reduce(volumes, 0, (sum, row) => Num.sum(sum, row.count)),
 						// A lower bound: hashes that hit different services are not unioned here.
-						affectedServicesCount: Math.max(
-							...Arr.map(volumes, (row) => row.affectedServicesCount),
+						affectedServicesCount: Num.ReducerMax.combineAll(
+							Arr.map(volumes, (row) => row.affectedServicesCount),
 						),
 					}
 		return {
@@ -241,16 +241,18 @@ export function densifySpark(
 	window: { readonly startMs: number; readonly endMs: number; readonly bucketMs: number },
 ): ReadonlyArray<number> {
 	if (window.bucketMs <= 0) return []
-	const bucketCount = Math.ceil((window.endMs - window.startMs) / window.bucketMs)
+	const bucketCount = Math.ceil(
+		Num.divideUnsafe(Num.subtract(window.endMs, window.startMs), window.bucketMs),
+	)
 	if (bucketCount <= 0 || !Number.isFinite(bucketCount)) return []
 
 	const dense = Array.from({ length: bucketCount }, () => 0)
 	for (const point of points) {
 		const ms = Date.parse(point.bucket)
 		if (!Number.isFinite(ms)) continue
-		const index = Math.floor((ms - window.startMs) / window.bucketMs)
+		const index = Math.floor(Num.divideUnsafe(Num.subtract(ms, window.startMs), window.bucketMs))
 		if (index < 0 || index >= bucketCount) continue
-		dense[index] = (dense[index] ?? 0) + point.count
+		dense[index] = Num.sum(dense[index] ?? 0, point.count)
 	}
 	return dense
 }
@@ -269,15 +271,20 @@ const SURGE_MIN_EVENTS = 20
 const SURGE_TAIL_FRACTION = 0.2
 
 export function surgeRatio(dense: ReadonlyArray<number>): number | null {
-	const total = Arr.reduce(dense, 0, (sum, value) => sum + value)
+	const total = Arr.reduce(dense, 0, (sum, value) => Num.sum(sum, value))
 	if (total < SURGE_MIN_EVENTS) return null
-	const tailLength = Math.max(1, Math.round(dense.length * SURGE_TAIL_FRACTION))
-	const tail = Arr.reduce(dense.slice(dense.length - tailLength), 0, (sum, value) => sum + value)
+	const tailLength = Num.ReducerMax.combine(
+		1,
+		Num.round(Num.multiply(dense.length, SURGE_TAIL_FRACTION), 0),
+	)
+	const tail = Arr.reduce(dense.slice(Num.subtract(dense.length, tailLength)), 0, (sum, value) =>
+		Num.sum(sum, value),
+	)
 	// Against the window's own average tail, so "surging" means "faster than it
 	// has been", not merely "nonzero at the end".
-	const expected = total * (tailLength / dense.length)
+	const expected = Num.multiply(total, Num.divideUnsafe(tailLength, dense.length))
 	if (expected <= 0) return null
-	return tail / expected
+	return Num.divideUnsafe(tail, expected)
 }
 
 /**

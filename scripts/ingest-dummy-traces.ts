@@ -37,7 +37,7 @@
 import { randomBytes } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { parseArgs } from "node:util"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, BigInt as Big, DateTime, Schema, Array as Arr, String as Str } from "effect"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const encodeJsonPretty = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
@@ -86,14 +86,16 @@ const seedRng = (seed: number): void => {
 }
 const rng = (): number => {
 	rngState |= 0
-	rngState = (rngState + 0x6d2b79f5) | 0
+	rngState = Num.sum(rngState, 0x6d2b79f5) | 0
 	let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState)
-	t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-	return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+	t = Num.sum(t, Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+	return Num.divideUnsafe((t ^ (t >>> 14)) >>> 0, 4294967296)
 }
-const randInt = (min: number, max: number): number => min + Math.floor(rng() * (max - min + 1))
+const randInt = (min: number, max: number): number =>
+	Num.sum(min, Math.floor(Num.multiply(rng(), Num.increment(Num.subtract(max, min)))))
 const randIn = (r: Range): number => randInt(r.min, r.max)
-const pick = <T>(xs: Arr.NonEmptyReadonlyArray<T>): T => xs[Math.floor(rng() * xs.length)] ?? xs[0]
+const pick = <T>(xs: Arr.NonEmptyReadonlyArray<T>): T =>
+	xs[Math.floor(Num.multiply(rng(), xs.length))] ?? xs[0]
 const chance = (p: number): boolean => rng() < p
 
 const parseRange = (raw: string, label: string): Range => {
@@ -111,11 +113,11 @@ const parseDurationMs = (raw: string, label: string): number => {
 	const n = Number(m![1])
 	switch (m![2]) {
 		case "h":
-			return n * 3_600_000
+			return Num.multiply(n, 3_600_000)
 		case "m":
-			return n * 60_000
+			return Num.multiply(n, 60_000)
 		case "s":
-			return n * 1000
+			return Num.multiply(n, 1000)
 		default:
 			return n // bare number = ms
 	}
@@ -123,7 +125,7 @@ const parseDurationMs = (raw: string, label: string): number => {
 
 const traceId = (): string => randomBytes(16).toString("hex")
 const spanId = (): string => randomBytes(8).toString("hex")
-const nano = (ms: number): string => (BigInt(Math.round(ms)) * 1_000_000n).toString()
+const nano = (ms: number): string => Big.multiply(BigInt(Num.round(ms, 0)), 1_000_000n).toString()
 const attr = (key: string, value: string | number): Record<string, unknown> =>
 	typeof value === "number"
 		? { key, value: { intValue: String(value) } }
@@ -204,16 +206,16 @@ const generateForSha = (sha: string, at: number, opts: Options): GeneratedSha =>
 	const traceCount = randIn(opts.tracesPerSha)
 	let errorCount = 0
 
-	for (let i = 0; i < traceCount; i++) {
+	for (let i = 0; i < traceCount; i = Num.increment(i)) {
 		const tid = traceId()
 		const rootId = spanId()
 		// Scatter this trace within [at - spread, at] so everything stays in the past.
-		const startMs = at - Math.floor(rng() * opts.spread)
+		const startMs = Num.subtract(at, Math.floor(Num.multiply(rng(), opts.spread)))
 		const isError = chance(opts.errorRate)
-		if (isError) errorCount++
+		if (isError) errorCount = Num.increment(errorCount)
 
 		const { method, route } = pick(ROUTES)
-		const baseLatency = randInt(20, 400) + (isError ? randInt(100, 1200) : 0)
+		const baseLatency = Num.sum(randInt(20, 400), isError ? randInt(100, 1200) : 0)
 		const status = isError ? 500 : 200
 
 		const rootAttrs = [
@@ -230,7 +232,7 @@ const generateForSha = (sha: string, at: number, opts: Options): GeneratedSha =>
 			name: `${method} ${route}`,
 			kind: SPAN_KIND_SERVER,
 			startTimeUnixNano: nano(startMs),
-			endTimeUnixNano: nano(startMs + baseLatency),
+			endTimeUnixNano: nano(Num.sum(startMs, baseLatency)),
 			attributes: rootAttrs,
 			status: isError
 				? { code: STATUS_ERROR, message: "internal server error" }
@@ -240,11 +242,17 @@ const generateForSha = (sha: string, at: number, opts: Options): GeneratedSha =>
 		// Child spans, all parented to the root (flat tree, plenty for the UI).
 		const childCount = randIn(opts.children)
 		const childSpans: Record<string, unknown>[] = []
-		for (let c = 0; c < childCount; c++) {
-			const childDur = Math.max(1, Math.floor(baseLatency * (0.1 + rng() * 0.6)))
-			const childStart = startMs + randInt(0, Math.max(0, baseLatency - childDur))
+		for (let c = 0; c < childCount; c = Num.increment(c)) {
+			const childDur = Num.ReducerMax.combine(
+				1,
+				Math.floor(Num.multiply(baseLatency, Num.sum(0.1, Num.multiply(rng(), 0.6)))),
+			)
+			const childStart = Num.sum(
+				startMs,
+				randInt(0, Num.ReducerMax.combine(0, Num.subtract(baseLatency, childDur))),
+			)
 			// The last child of a failing request is the thing that failed.
-			const childErrored = isError && c === childCount - 1
+			const childErrored = isError && c === Num.decrement(childCount)
 
 			// Pick a child flavor (weighted), which decides kind + name + attributes.
 			let kind: number
@@ -289,7 +297,7 @@ const generateForSha = (sha: string, at: number, opts: Options): GeneratedSha =>
 				name,
 				kind,
 				startTimeUnixNano: nano(childStart),
-				endTimeUnixNano: nano(childStart + childDur),
+				endTimeUnixNano: nano(Num.sum(childStart, childDur)),
 				attributes: childAttrs,
 				status: childErrored ? { code: STATUS_ERROR } : { code: STATUS_UNSET },
 			})
@@ -297,10 +305,10 @@ const generateForSha = (sha: string, at: number, opts: Options): GeneratedSha =>
 
 		if (isError) {
 			const ex = pick(EXCEPTIONS)
-			const failing = childSpans[childSpans.length - 1] ?? root
+			const failing = childSpans[Num.decrement(childSpans.length)] ?? root
 			failing.events = [
 				{
-					timeUnixNano: nano(startMs + baseLatency - 1),
+					timeUnixNano: nano(Num.decrement(Num.sum(startMs, baseLatency))),
 					name: "exception",
 					attributes: [
 						attr("exception.type", ex.type),
@@ -317,10 +325,10 @@ const generateForSha = (sha: string, at: number, opts: Options): GeneratedSha =>
 		spans.push(root, ...childSpans)
 
 		const logCount = randIn(opts.logsPerTrace)
-		for (let l = 0; l < logCount; l++) {
+		for (let l = 0; l < logCount; l = Num.increment(l)) {
 			const errLog = isError && l === 0
 			logs.push({
-				timeUnixNano: nano(startMs + randInt(0, baseLatency)),
+				timeUnixNano: nano(Num.sum(startMs, randInt(0, baseLatency))),
 				severityNumber: errLog ? SEVERITY_ERROR : chance(0.15) ? SEVERITY_WARN : SEVERITY_INFO,
 				severityText: errLog ? "ERROR" : chance(0.15) ? "WARN" : "INFO",
 				body: {
@@ -350,7 +358,7 @@ const resourceAttrs = (opts: Options, sha: string): Record<string, unknown>[] =>
 
 const chunk = <T>(xs: T[], size: number): T[][] => {
 	const out: T[][] = []
-	for (let i = 0; i < xs.length; i += size) out.push(xs.slice(i, i + size))
+	for (let i = 0; i < xs.length; i = Num.sum(i, size)) out.push(xs.slice(i, Num.sum(i, size)))
 	return out
 }
 
@@ -380,10 +388,10 @@ const postOtlp = async (opts: Options, path: string, body: unknown): Promise<voi
 const shortSha = (sha: string): string => (HEX40.test(sha) ? Str.slice(0, 7)(sha) : Str.slice(0, 10)(sha))
 
 const summarize = (generated: GeneratedSha[], opts: Options): void => {
-	const totalSpans = Arr.reduce(generated, 0, (n, g) => n + g.spans.length)
-	const totalLogs = Arr.reduce(generated, 0, (n, g) => n + g.logs.length)
-	const totalTraces = Arr.reduce(generated, 0, (n, g) => n + g.traceCount)
-	const totalErrors = Arr.reduce(generated, 0, (n, g) => n + g.errorCount)
+	const totalSpans = Arr.reduce(generated, 0, (n, g) => Num.sum(n, g.spans.length))
+	const totalLogs = Arr.reduce(generated, 0, (n, g) => Num.sum(n, g.logs.length))
+	const totalTraces = Arr.reduce(generated, 0, (n, g) => Num.sum(n, g.traceCount))
+	const totalErrors = Arr.reduce(generated, 0, (n, g) => Num.sum(n, g.errorCount))
 
 	console.log(`\n  service: ${opts.service}   env: ${opts.env}   endpoint: ${opts.endpoint}`)
 	console.log(
@@ -391,7 +399,7 @@ const summarize = (generated: GeneratedSha[], opts: Options): void => {
 	)
 	for (const g of generated) {
 		console.log(
-			`  ${Str.padEnd(12)(shortSha(g.sha))} ${Str.padEnd(20)(Str.replace("T", " ")(Str.slice(0, 19)(new Date(g.at).toISOString())))} ` +
+			`  ${Str.padEnd(12)(shortSha(g.sha))} ${Str.padEnd(20)(Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(g.at)))))} ` +
 				`${Str.padStart(6)(String(g.traceCount))} ${Str.padStart(6)(String(g.spans.length))} ${Str.padStart(5)(String(g.logs.length))} ${Str.padStart(4)(String(g.errorCount))}`,
 		)
 	}
@@ -485,7 +493,8 @@ const main = async (): Promise<void> => {
 	}
 
 	const anchorRaw = values.anchor?.trim()
-	const anchor = !anchorRaw || anchorRaw === "now" ? Date.now() : Date.parse(anchorRaw)
+	const anchor =
+		!anchorRaw || anchorRaw === "now" ? DateTime.nowUnsafe().epochMilliseconds : Date.parse(anchorRaw)
 	if (Number.isNaN(anchor))
 		fail(`--anchor: could not parse "${anchorRaw}" (use "now" or an ISO-8601 timestamp)`)
 
@@ -509,7 +518,14 @@ const main = async (): Promise<void> => {
 	// SHA i sits at anchor - (N-1-i)*interval, so the newest SHA lands on the anchor
 	// and earlier ones march back in time.
 	const generated = Arr.map(opts.shas, (sha, i) =>
-		generateForSha(sha, opts.anchor - (opts.shas.length - 1 - i) * opts.shaInterval, opts),
+		generateForSha(
+			sha,
+			Num.subtract(
+				opts.anchor,
+				Num.multiply(Num.subtract(Num.decrement(opts.shas.length), i), opts.shaInterval),
+			),
+			opts,
+		),
 	)
 
 	if (!opts.quiet) summarize(generated, opts)
@@ -552,7 +568,7 @@ const main = async (): Promise<void> => {
 					},
 				],
 			})
-			traceReqs++
+			traceReqs = Num.increment(traceReqs)
 		}
 	}
 
@@ -567,13 +583,13 @@ const main = async (): Promise<void> => {
 	if (resourceLogs.length > 0) await postOtlp(opts, "/v1/logs", { resourceLogs })
 
 	if (!opts.quiet) {
-		const totalSpans = Arr.reduce(generated, 0, (n, g) => n + g.spans.length)
-		const totalLogs = Arr.reduce(generated, 0, (n, g) => n + g.logs.length)
+		const totalSpans = Arr.reduce(generated, 0, (n, g) => Num.sum(n, g.spans.length))
+		const totalLogs = Arr.reduce(generated, 0, (n, g) => Num.sum(n, g.logs.length))
 		console.log(
 			`\n✓ sent ${totalSpans} spans (${traceReqs} request(s)) + ${totalLogs} logs to ${opts.endpoint}`,
 		)
 		console.log(
-			`  View at https://web.localhost → service "${opts.service}" (last ~${Math.ceil((opts.shaInterval * (opts.shas.length - 1) + opts.spread) / 60000)}m).`,
+			`  View at https://web.localhost → service "${opts.service}" (last ~${Math.ceil(Num.divideUnsafe(Num.sum(Num.multiply(opts.shaInterval, Num.decrement(opts.shas.length)), opts.spread), 60000))}m).`,
 		)
 		console.log("  Data lands async via the collector → Tinybird; give it a few seconds to appear.\n")
 	}

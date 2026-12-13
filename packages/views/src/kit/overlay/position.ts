@@ -10,7 +10,7 @@ import {
 	size,
 	type VirtualElement,
 } from "@floating-ui/dom"
-import { Array as Arr, Effect, Option, Queue, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream, String as Str } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 /**
@@ -109,15 +109,21 @@ const fakeArrow: Middleware = {
 		const axis = isYAxis ? "y" : "x"
 		const length = isYAxis ? "height" : "width"
 		const coord = isYAxis ? y : x
-		const endDiff = rects.reference[length] + rects.reference[axis] - coord - rects.floating[length]
-		const startDiff = coord - rects.reference[axis]
+		const endDiff = Num.subtract(
+			Num.subtract(Num.sum(rects.reference[length], rects.reference[axis]), coord),
+			rects.floating[length],
+		)
+		const startDiff = Num.subtract(coord, rects.reference[axis])
 		const clientSize = nonZeroOr(
 			isYAxis ? elements.floating.clientHeight : elements.floating.clientWidth,
 			rects.floating[length],
 		)
-		const center = clientSize / 2 + (endDiff / 2 - startDiff / 2)
-		const clamped = Math.min(Math.max(0, center), clientSize)
-		return { data: { [axis]: clamped, centerOffset: center - clamped } }
+		const center = Num.sum(
+			Num.divideUnsafe(clientSize, 2),
+			Num.subtract(Num.divideUnsafe(endDiff, 2), Num.divideUnsafe(startDiff, 2)),
+		)
+		const clamped = Num.ReducerMin.combine(Num.ReducerMax.combine(0, center), clientSize)
+		return { data: { [axis]: clamped, centerOffset: Num.subtract(center, clamped) } }
 	},
 }
 
@@ -153,10 +159,10 @@ const middlewareFor = (floating: HTMLElement, config: PositionConfig): Array<Mid
 	const padding = { top: pad, right: pad, bottom: pad, left: pad }
 	const flipMiddleware = flip({
 		padding: {
-			top: pad + 1 + (config.side === "bottom" ? 1 : 0),
-			right: pad + 1 + (config.side === "left" ? 1 : 0),
-			bottom: pad + 1 + (config.side === "top" ? 1 : 0),
-			left: pad + 1 + (config.side === "right" ? 1 : 0),
+			top: Num.sum(Num.increment(pad), config.side === "bottom" ? 1 : 0),
+			right: Num.sum(Num.increment(pad), config.side === "left" ? 1 : 0),
+			bottom: Num.sum(Num.increment(pad), config.side === "top" ? 1 : 0),
+			left: Num.sum(Num.increment(pad), config.side === "right" ? 1 : 0),
 		},
 		mainAxis: !config.shiftCrossAxis,
 		crossAxis: "alignment",
@@ -185,7 +191,13 @@ const middlewareFor = (floating: HTMLElement, config: PositionConfig): Array<Mid
 				const { x, y, width, height } = rects.reference
 				const dpr = nonZeroOr(window.devicePixelRatio, 1)
 				const snap = (start: number, extent: number) =>
-					(Math.round((start + extent) * dpr) - Math.round(start * dpr)) / dpr
+					Num.divideUnsafe(
+						Num.subtract(
+							Num.round(Num.multiply(Num.sum(start, extent), dpr), 0),
+							Num.round(Num.multiply(start, dpr), 0),
+						),
+						dpr,
+					)
 				floating.style.setProperty("--anchor-width", `${snap(x, width)}px`)
 				floating.style.setProperty("--anchor-height", `${snap(y, height)}px`)
 			},
@@ -204,7 +216,7 @@ const applyCoordinates = (floating: HTMLElement, config: PositionConfig, x: numb
 		return
 	}
 	const dpr = nonZeroOr(window.devicePixelRatio, 1)
-	const round = (value: number) => Math.round(value * dpr) / dpr
+	const round = (value: number) => Num.divideUnsafe(Num.round(Num.multiply(value, dpr), 0), dpr)
 	floating.style.top = "0px"
 	floating.style.left = "0px"
 	floating.style.transform = `translate(${round(x)}px, ${round(y)}px)`

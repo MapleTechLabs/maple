@@ -4,6 +4,7 @@
  * per tool call would ship the entire row up to a hundred times a run) or a review's comment.
  */
 import {
+	Number as Num,
 	Clock,
 	Duration,
 	Effect,
@@ -65,7 +66,7 @@ const ArgText = Schema.Union([Scalar, Schema.NonEmptyArray(Scalar)]).pipe(
 		decode: SchemaGetter.transform((value) => {
 			if (typeof value !== "object") return scalarText(value)
 			const first = scalarText(value[0])
-			return first === "" || value.length === 1 ? first : `${first} +${value.length - 1}`
+			return first === "" || value.length === 1 ? first : `${first} +${Num.decrement(value.length)}`
 		}),
 		encode: SchemaGetter.forbidden(() => "a step label is never encoded back into arguments"),
 	}),
@@ -74,7 +75,7 @@ const decodeArg = Schema.decodeUnknownOption(ArgText)
 
 const clamp = (value: string): string => {
 	const line = Str.trim(Str.split("\n")(value)[0])
-	return line.length > ARG_MAX ? `${Str.trimEnd(Str.slice(0, ARG_MAX - 1)(line))}…` : line
+	return line.length > ARG_MAX ? `${Str.trimEnd(Str.slice(0, Num.decrement(ARG_MAX))(line))}…` : line
 }
 
 /** The one argument worth showing, or nothing: a label padded with a time bound reads as detail while carrying none. */
@@ -160,7 +161,7 @@ export const makeProgressFeed = Effect.fnUntraced(function* (options: {
 			batch.length === 0
 				? current
 				: {
-						stepCount: current.stepCount + batch.length,
+						stepCount: Num.sum(current.stepCount, batch.length),
 						steps: [
 							...current.steps,
 							...Arr.map(batch, (call) => ({

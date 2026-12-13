@@ -25,7 +25,18 @@ import {
 	type StatusPageOverlayEntry,
 	isResolvedStatus as isResolved,
 } from "@maple/domain/status-page"
-import { Clock, Context, Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { repairMissingAutoIncidents, repairOrphanedAutoIncidents } from "./auto-incidents"
@@ -173,7 +184,7 @@ const applyToIncident = (db: MapleDb, scope: PageScope, entry: StatusPageOverlay
 				}) === null
 			// Judged when posted, so a late import keeps a valid start; a change that only held
 			// then reaches the row only if nothing touched it since. A refused one still posts its words.
-			const allowedWhenPosted = allowedAt(Math.min(entry.at, now))
+			const allowedWhenPosted = allowedAt(Num.ReducerMin.combine(entry.at, now))
 			const status =
 				entry.status !== null &&
 				(allowedAt(now) || (allowedWhenPosted && existing.updatedAt <= entry.at))
@@ -187,7 +198,7 @@ const applyToIncident = (db: MapleDb, scope: PageScope, entry: StatusPageOverlay
 						impact: entry.impact ?? existing.impact,
 						resolvedAt: isResolved(status) ? (existing.resolvedAt ?? entry.at) : null,
 						// Never moves back: an older entry must not make a newer change look stale.
-						updatedAt: Math.max(existing.updatedAt, entry.at),
+						updatedAt: Num.ReducerMax.combine(existing.updatedAt, entry.at),
 						...(entry.title === null ? undefined : { title: entry.title }),
 					})
 					// Compare-and-set on what was read: any concurrent post or sweep retries this.
@@ -444,9 +455,9 @@ export class StatusPageReconciler extends Context.Service<StatusPageReconciler, 
 				)
 				const result: StatusPageReconcileAllResult = {
 					pages: pages.length,
-					imported: Arr.reduce(done, 0, (sum, r) => sum + r.imported),
-					cleared: Arr.reduce(done, 0, (sum, r) => sum + r.cleared),
-					failed: outcomes.length - done.length,
+					imported: Arr.reduce(done, 0, (sum, r) => Num.sum(sum, r.imported)),
+					cleared: Arr.reduce(done, 0, (sum, r) => Num.sum(sum, r.cleared)),
+					failed: Num.subtract(outcomes.length, done.length),
 				}
 				yield* Effect.annotateCurrentSpan({
 					"maple.status_page.page_count": result.pages,
@@ -463,7 +474,7 @@ export class StatusPageReconciler extends Context.Service<StatusPageReconciler, 
 				// Opens what the open hook missed, then resolves what the resolve hook missed.
 				const opened = yield* dbExecute((db) => repairMissingAutoIncidents(db, nowMs))
 				const resolved = yield* dbExecute((db) => repairOrphanedAutoIncidents(db, nowMs))
-				const repaired = opened + resolved
+				const repaired = Num.sum(opened, resolved)
 				yield* Effect.annotateCurrentSpan({ "maple.status_page.repaired_count": repaired })
 				return repaired
 			}).pipe(Effect.withSpan("StatusPageReconciler.repairAutoIncidents"))

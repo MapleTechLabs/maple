@@ -3,7 +3,17 @@
  * preview them; creating, changing and deleting needs an engineer or admin, like the REST routes, since a
  * rule rewrites or discards the whole organization's incoming data.
  */
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	DateTime,
+	BigInt as Big,
+	Number as Num,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { type IngestRuleRow } from "@maple/domain/mcp-outputs"
 import {
 	decodePublicId,
@@ -221,7 +231,9 @@ const changedValues = (before: RuleRecord, after: RuleRecord): ReadonlyArray<str
 			: []
 	const time =
 		after.timeUnixNano !== undefined && after.timeUnixNano !== before.timeUnixNano
-			? [`time -> ${new Date(Number(after.timeUnixNano / 1_000_000n)).toISOString()}`]
+			? [
+					`time -> ${DateTime.formatIso(DateTime.makeUnsafe(Number(Big.divideUnsafe(after.timeUnixNano, 1_000_000n))))}`,
+				]
 			: []
 	const body =
 		before.body !== undefined && (after.body === undefined || !sameValue(before.body, after.body))
@@ -265,7 +277,9 @@ export const previewOver = (spec: IngestRuleSpec, records: ReadonlyArray<RuleRec
 	const outcomes = Arr.map(records, (record, index) => ({
 		record,
 		// Records without a trace id sample at random in the gateway; a fixed draw keeps answers stable.
-		outcome: applyRules(compiled, record, () => (((index * 0.618_033_988_75) % 1) + 1) % 1),
+		outcome: applyRules(compiled, record, () =>
+			Num.remainder(Num.increment(Num.remainder(Num.multiply(index, 0.618_033_988_75), 1)), 1),
+		),
 	}))
 	const dropped = Arr.filter(outcomes, ({ outcome }) => outcome._tag === "dropped")
 	const redacted = Arr.flatMap(outcomes, ({ record, outcome }) =>
@@ -281,10 +295,11 @@ export const previewOver = (spec: IngestRuleSpec, records: ReadonlyArray<RuleRec
 		sampled: records.length,
 		dropped: dropped.length,
 		redactedRecords: redacted.length,
-		redactedValues: Arr.reduce(
-			redacted,
-			0,
-			(total, { outcome }) => total + Arr.reduce([...outcome.redactions.values()], 0, (a, b) => a + b),
+		redactedValues: Arr.reduce(redacted, 0, (total, { outcome }) =>
+			Num.sum(
+				total,
+				Arr.reduce([...outcome.redactions.values()], 0, (a, b) => Num.sum(a, b)),
+			),
 		),
 		...(spec.action._tag === "parse" ? { parsed: parsed.length, parseFailed: failed.length } : undefined),
 		examples: [

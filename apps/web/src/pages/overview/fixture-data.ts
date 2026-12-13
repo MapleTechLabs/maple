@@ -3,7 +3,7 @@ import { parseWarehouseDateTime } from "@maple/query-client"
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { FixedMetricRow } from "@maple/views/charts/chart-spec"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { HealthIncident } from "../../kit/service-health"
 import type { HealthSnapshot, OverviewFacets, OverviewPoint, RefinementPoint, Usage } from "./data"
 
@@ -119,16 +119,16 @@ const BUCKETS = ["2026-10-01 09:00:00", "2026-10-01 10:00:00", "2026-10-01 11:00
 
 export const overviewPoint = (bucket: string, index: number, hasSampling = false): OverviewPoint => ({
 	bucket,
-	throughput: 100 + index * 20,
-	tracedThroughput: 100 + index * 20,
+	throughput: Num.sum(100, Num.multiply(index, 20)),
+	tracedThroughput: Num.sum(100, Num.multiply(index, 20)),
 	hasSampling,
 	samplingWeight: hasSampling ? 4 : 1,
-	errorRate: 0.01 * (index + 1),
-	p50LatencyMs: 20 + index,
-	p95LatencyMs: 80 + index * 5,
-	p99LatencyMs: 120 + index * 10,
+	errorRate: Num.multiply(0.01, Num.increment(index)),
+	p50LatencyMs: Num.sum(20, index),
+	p95LatencyMs: Num.sum(80, Num.multiply(index, 5)),
+	p99LatencyMs: Num.sum(120, Num.multiply(index, 10)),
 	apdexScore: 0.95,
-	totalCount: 100 + index * 20,
+	totalCount: Num.sum(100, Num.multiply(index, 20)),
 	partial: false,
 })
 
@@ -140,17 +140,17 @@ export const SAMPLED_SERIES: ReadonlyArray<OverviewPoint> = Arr.map(BUCKETS, (bu
 )
 export const REFINEMENT: ReadonlyArray<RefinementPoint> = Arr.map(BUCKETS, (bucket, index) => ({
 	bucket,
-	throughput: 400 + index * 80,
+	throughput: Num.sum(400, Num.multiply(index, 80)),
 }))
 
 export const LOG_SERIES: ReadonlyArray<FixedMetricRow> = Arr.map(BUCKETS, (bucket, index) => ({
 	bucket,
-	throughput: 2000 + index * 300,
+	throughput: Num.sum(2000, Num.multiply(index, 300)),
 }))
 
 export const PRESENT: SignalPresences = {
-	traces: { status: "present", lastSeenMs: OVERVIEW_NOW - 60_000 },
-	logs: { status: "present", lastSeenMs: OVERVIEW_NOW - 60_000 },
+	traces: { status: "present", lastSeenMs: Num.subtract(OVERVIEW_NOW, 60_000) },
+	logs: { status: "present", lastSeenMs: Num.subtract(OVERVIEW_NOW, 60_000) },
 }
 
 export const ABSENT: SignalPresences = {

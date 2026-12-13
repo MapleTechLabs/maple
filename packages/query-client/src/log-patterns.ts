@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { LOG_TEMPLATE_MASKS, makeLogTemplateMiner } from "./drain"
 import { rowText } from "./row-text"
 
@@ -52,7 +52,7 @@ export const clusterLogPatterns = (
 		const mined = miner.addLogMessage(body)
 		const existing = clusters.get(mined.clusterId)
 		if (existing) {
-			existing.count += 1
+			existing.count = Num.increment(existing.count)
 			if (mined.changeType !== "none") {
 				existing.template = mined.templateMined
 			}
@@ -80,14 +80,14 @@ export const clusterLogPatterns = (
 		severityCounts: mapToObject(c.severityCounts),
 		serviceCounts: mapToObject(c.serviceCounts),
 	}))
-		.sort((a, b) => b.count - a.count)
+		.sort((a, b) => Num.subtract(b.count, a.count))
 		.slice(0, limit)
 
 	return { patterns, clusterCount: clusters.size }
 }
 
 export const incrementCount = (m: Map<string, number>, key: string): void => {
-	m.set(key, (m.get(key) ?? 0) + 1)
+	m.set(key, Num.increment(m.get(key) ?? 0))
 }
 
 export const mapToObject = (m: Map<string, number>): Record<string, number> => {

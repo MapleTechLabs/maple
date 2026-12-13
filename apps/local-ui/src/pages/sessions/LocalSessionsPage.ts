@@ -19,7 +19,7 @@ import { ListFooter } from "@maple/views/kit/ListFooter"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { Command } from "effect/ui"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { isLocalSessionLive } from "../../lib/session-liveness"
@@ -177,7 +177,7 @@ export const LocalSessionsView = (
 }
 
 const typed = (model: LocalSessionsModel, props: NativePageProps, text: string) => {
-	const searchVersion = model.searchVersion + 1
+	const searchVersion = Num.increment(model.searchVersion)
 	return {
 		next: { searchText: text, searchSent: hashSearchOf(props), searchVersion },
 		wait: WaitSessionsSearch.make({ version: searchVersion }),
@@ -204,7 +204,7 @@ export const LocalSessionsPageNoDeps = LocalSessionsDef.make({
 	update: {
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshSessions.make({}))
 				.run(RefetchedInPlace.make({}))

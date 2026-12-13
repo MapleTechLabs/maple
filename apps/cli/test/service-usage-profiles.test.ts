@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -17,9 +17,10 @@ import { migrationStep, openStore } from "./local-store-step-test-support"
 
 const ORG = "org_service_usage_profiles"
 /** An hour ago on the hour: recent, so every TTL keeps it. */
-const HOUR_MS = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000
+const HOUR_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 3_600_000
 
-const seconds = (ms: number) => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const seconds = (ms: number) =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const insertProfile = (db: Chdb, orgId: string, atMs: number, frames: ReadonlyArray<string>) => {
 	const list = (items: ReadonlyArray<string>) => `[${Arr.join(items, ", ")}]`
@@ -85,7 +86,12 @@ describeWithChdb("v59 -> v60 service_usage profile columns", () => {
 		)
 		db.close()
 
-		const { migration, context } = migrationStep(STEP_ID, sourceDataDir, targetDataDir, Date.now())
+		const { migration, context } = migrationStep(
+			STEP_ID,
+			sourceDataDir,
+			targetDataDir,
+			DateTime.nowUnsafe().epochMilliseconds,
+		)
 		const state = await Effect.runPromise(migration.preflight(context))
 		await Effect.runPromise(migration.prepareTarget(context, state))
 		const progress = await Effect.runPromise(migration.apply(context, state, undefined))

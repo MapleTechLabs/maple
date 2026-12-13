@@ -1,5 +1,5 @@
 import { AlertRuleDocument } from "@maple/domain/http"
-import { Array as Arr, Option, Schema } from "effect"
+import { DateTime, Array as Arr, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import type { AlertRuleStateRow } from "../collections/alerts"
 import { buildDiagnosis, diagnosisVerdict, intervalBeforeSlowdown, type DiagnosisInput } from "./diagnosis"
@@ -7,7 +7,7 @@ import { buildDiagnosis, diagnosisVerdict, intervalBeforeSlowdown, type Diagnosi
 const decodeRuleDoc = Schema.decodeUnknownSync(AlertRuleDocument)
 
 const NOW = Date.parse("2026-07-06T12:00:00.000Z")
-const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString()
+const iso = (msAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - msAgo))
 const DEST_ID = "00000000-0000-4000-8000-00000000dddd"
 
 function makeRule(overrides: Record<string, unknown> = {}): AlertRuleDocument {

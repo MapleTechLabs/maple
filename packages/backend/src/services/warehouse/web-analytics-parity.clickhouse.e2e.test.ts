@@ -22,7 +22,7 @@
 //     network rows must never reach `product_events`, and custom rows must.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Result, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Result, Array as Arr, Record as Rec, String as Str } from "effect"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import {
@@ -47,9 +47,9 @@ const ORG_ID = "org_web_analytics_parity"
  */
 const DAY_MS = 86_400_000
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 /** Midnight, three days back — comfortably inside the TTL horizon on both ends. */
-const BASE_MS = Math.floor((Date.now() - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 const at = (offsetMs: number): string => chDateTime(BASE_MS + offsetMs)
 
 const START_TIME = at(0)

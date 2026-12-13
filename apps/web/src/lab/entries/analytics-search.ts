@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Order } from "effect"
 import { defineNativePage } from "../../island"
 import { analyticsPageSpec } from "../../pages/analytics"
 import { AnalyticsPageNoDeps } from "../../pages/analytics/AnalyticsPage"
@@ -158,7 +158,7 @@ const answerOf =
 								conversions:
 									args["conversionEvent"] === undefined
 										? null
-										: Math.round(row.sessions * 0.06),
+										: Num.round(Num.multiply(row.sessions, 0.06), 0),
 							})),
 				)
 			default:

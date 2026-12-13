@@ -5,14 +5,23 @@ import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import type { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
-import { Array as Arr, Option, Order, Record as Rec, Result, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Array as Arr,
+	Option,
+	Order,
+	Record as Rec,
+	Result,
+	String as Str,
+} from "effect"
 
 export const MINUTE_MS = 60_000
 export const HOUR_MS = 3_600_000
 export const DAY_MS = 86_400_000
 
 /** Midnight 25 days back: inside `session_replays`' 30-day TTL for the whole 24-day range. */
-export const BASE_MS = Math.floor((Date.now() - 25 * DAY_MS) / DAY_MS) * DAY_MS
+export const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 25 * DAY_MS) / DAY_MS) * DAY_MS
 export const RANGE_DAYS = 24
 
 export interface SimEvent {
@@ -117,7 +126,7 @@ const pad = (value: number, width: number): string => Str.padStart(width, "0")(S
 
 /** `YYYY-MM-DD HH:MM:SS.ffffff` in UTC. */
 export const chTimestamp = (offsetMs: number, micro = 0): string =>
-	`${Str.replace("T", " ")(Str.slice(0, 23)(new Date(BASE_MS + offsetMs).toISOString()))}${pad(micro, 3)}`
+	`${Str.replace("T", " ")(Str.slice(0, 23)(DateTime.formatIso(DateTime.makeUnsafe(BASE_MS + offsetMs))))}${pad(micro, 3)}`
 
 const mapLiteral = (attributes: Readonly<Record<string, string>>): string =>
 	`map(${Arr.join(
@@ -493,12 +502,12 @@ const levelWithExclusions = (rows: ReadonlyArray<FunnelRow>, stepCount: number, 
 				const arrives = index > 0 && row.matches[index] === true && before[index - 1] === true
 				return (stood && row.drops[index] !== true) || (arrives && row.dropsArrival[index] !== true)
 			})
-			depth = Math.max(
+			depth = Num.ReducerMax.combine(
 				depth,
 				1 + Arr.findLastIndex(standing, (stood) => stood).pipe(Option.getOrElse(() => 0)),
 			)
 		}
-		return Math.max(best, depth)
+		return Num.ReducerMax.combine(best, depth)
 	})
 
 const walk = (
@@ -677,7 +686,7 @@ const quantile = (values: ReadonlyArray<number>, level: number): number => {
 	const position = level * (sorted.length - 1)
 	const low = Math.floor(position)
 	const lower = sorted[low] ?? 0
-	const upper = sorted[Math.min(low + 1, sorted.length - 1)] ?? lower
+	const upper = sorted[Num.ReducerMin.combine(low + 1, sorted.length - 1)] ?? lower
 	return lower + (upper - lower) * (position - low)
 }
 

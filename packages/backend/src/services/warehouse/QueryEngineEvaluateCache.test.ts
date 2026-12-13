@@ -9,8 +9,10 @@ import { type QueryEngineEvaluateRequest } from "@maple/domain/query-engine"
 import {
 	makeQueryEngineEvaluate,
 	makeQueryEngineEvaluateSeries,
+	withAlertEvaluationScope,
 	type AlertEvaluateRequest,
 } from "@maple/query-engine/runtime"
+import { CurrentDataScope } from "./data-scope"
 import { QueryEngineService } from "./QueryEngineService"
 import {
 	WarehouseQueryService,
@@ -443,7 +445,7 @@ describe("QueryEngineService.cachedDirect TTL", () => {
 })
 
 describe("QueryEngineService.evaluate", () => {
-	it.effect("runs every alert evaluation against the warehouse without touching the edge cache", () =>
+	it.effect("bypasses edge storage and reports only same-scope scheduler reuse", () =>
 		Effect.gen(function* () {
 			const edgeOps = yield* Ref.make<ReadonlyArray<string>>([])
 			const queries = yield* Ref.make(0)
@@ -486,15 +488,29 @@ describe("QueryEngineService.evaluate", () => {
 			const [first, second] = yield* Effect.gen(function* () {
 				const qe = yield* QueryEngineService
 				const request = countRequest("sum")
-				return [yield* qe.evaluate(tenant, request), yield* qe.evaluate(tenant, request)] as const
+				const first = yield* qe.evaluate(tenant, request)
+				const second = yield* qe.evaluate(tenant, request)
+				yield* withAlertEvaluationScope(
+					Effect.gen(function* () {
+						yield* qe.evaluate(tenant, request)
+						yield* qe.evaluate(tenant, countRequest("max"))
+						yield* qe.evaluate(tenant, request).pipe(
+							Effect.provideService(CurrentDataScope, {
+								_tag: "Namespaces",
+								namespaces: ["checkout"],
+							}),
+						)
+					}),
+				)
+				return [first, second] as const
 			}).pipe(Effect.provide(layer), Effect.withTracer(tracer))
 
 			const expected = yield* makeQueryEngineEvaluate(evalStub(COUNT_ROWS))(tenant, countRequest("sum"))
 			assert.deepStrictEqual(first, expected)
 			assert.deepStrictEqual(second, expected)
 			assert.deepStrictEqual(yield* Ref.get(edgeOps), [])
-			assert.strictEqual(yield* Ref.get(queries), 2)
-			// The "Query Engine Cache" dashboard reads this span; every evaluation is now a miss.
+			assert.strictEqual(yield* Ref.get(queries), 4)
+			// The "Query Engine Cache" dashboard reads this span; ordinary evaluations bypass the memo.
 			assert.deepStrictEqual(
 				Arr.map(spansNamed(spans, "QueryEngineService.cachedEvaluate"), (span) => [
 					span.attributes.get("cache.hit"),
@@ -503,6 +519,9 @@ describe("QueryEngineService.evaluate", () => {
 				[
 					[false, "none"],
 					[false, "none"],
+					[false, "invocation"],
+					[true, "invocation"],
+					[false, "invocation"],
 				],
 			)
 		}),

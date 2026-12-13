@@ -94,15 +94,12 @@ describe("EndpointAccess", () => {
 		}
 	})
 
-	it(
-		"delegates api_keys list and retrieve to the handler so key-creating roles without telemetry:read can read them",
-		() => {
-			for (const called of [find(v2.apiKeys, "list"), find(v2.apiKeys, "retrieve")]) {
-				expect(decideEndpointAccess(["api_keys:create_mcp"], called)._tag).toBe("Allowed")
-				expect(decideEndpointAccess(ANALYST, called)._tag).toBe("Allowed")
-			}
-		},
-	)
+	it("delegates api_keys list and retrieve to the handler so key-creating roles without telemetry:read can read them", () => {
+		for (const called of [find(v2.apiKeys, "list"), find(v2.apiKeys, "retrieve")]) {
+			expect(decideEndpointAccess(["api_keys:create_mcp"], called)._tag).toBe("Allowed")
+			expect(decideEndpointAccess(ANALYST, called)._tag).toBe("Allowed")
+		}
+	})
 
 	it("leaves a read marked personal open to a role without telemetry:read", () => {
 		const billingOnly: Policy.Grants = ["billing:manage"]
@@ -351,6 +348,7 @@ describe("a role limited to namespaces", () => {
 			(called) => decideEndpointAccess(LIMITED, called)._tag === "Allowed" && isScopeAware(called),
 		)
 		expect(Arr.map(reached, ({ endpoint }) => endpoint.identifier).sort()).toEqual([
+			"deploymentTraffic",
 			"errorRateByService",
 			"executeBatch",
 			"getLog",

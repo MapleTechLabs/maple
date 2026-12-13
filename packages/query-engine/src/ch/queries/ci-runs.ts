@@ -5,7 +5,7 @@
 // and step / runner-wait spans under each job. Migration 0047's views keep the runs in `ci_runs`
 // and the jobs in `ci_jobs` with those attributes as columns; every read here goes to them.
 
-import { DateTime, Array as Arr, Option } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, param, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -132,7 +132,7 @@ export const ciRedStreak = <R extends { readonly result: string }>(
 	)
 	const greenAt = Arr.findFirstIndex(judged, (run) => run.result === "success")
 	const streak = Option.match(greenAt, { onNone: () => judged, onSome: (index) => judged.slice(0, index) })
-	const firstFailed = streak[streak.length - 1]
+	const firstFailed = streak[Num.decrement(streak.length)]
 	return firstFailed === undefined
 		? undefined
 		: {
@@ -155,12 +155,18 @@ export const ciRunsSpanMs = (
 	runs.length === 0
 		? undefined
 		: {
-				startMs: Math.min(...Arr.map(runs, (run) => DateTime.toEpochMillis(run.startedAt))),
+				startMs: Num.ReducerMin.combineAll(
+					Arr.map(runs, (run) => DateTime.toEpochMillis(run.startedAt)),
+				),
 				// A second past the end: span timestamps keep the milliseconds the run's own end rounds off.
-				endMs:
-					Math.max(
-						...Arr.map(runs, (run) => DateTime.toEpochMillis(run.startedAt) + run.durationMs),
-					) + 1000,
+				endMs: Num.sum(
+					Num.ReducerMax.combineAll(
+						Arr.map(runs, (run) =>
+							Num.sum(DateTime.toEpochMillis(run.startedAt), run.durationMs),
+						),
+					),
+					1000,
+				),
 			}
 
 /** What the CI analytics read: one repository and workflow, or every one. */

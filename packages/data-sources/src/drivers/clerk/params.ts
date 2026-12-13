@@ -1,4 +1,4 @@
-import { Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect } from "effect"
 import { DataSourceValidationError, type ResourceScalar } from "@maple/domain/data-sources"
 import type { ResolvedFilter, ServerFilterOp } from "../../resource-engine/types"
 
@@ -41,7 +41,7 @@ export const toParams = <N extends string>(
 			const mine = Arr.filter(filters, (f) => f.field === field)
 			const lowers = Arr.flatMap(mine, (f) =>
 				f.op === "gte"
-					? [Math.ceil(num(f.value)) - 1]
+					? [Num.decrement(Math.ceil(num(f.value)))]
 					: f.op === "gt"
 						? [Math.floor(num(f.value))]
 						: [],
@@ -50,7 +50,7 @@ export const toParams = <N extends string>(
 				f.op === "lt"
 					? [Math.ceil(num(f.value))]
 					: f.op === "lte"
-						? [Math.floor(num(f.value)) + 1]
+						? [Num.increment(Math.floor(num(f.value)))]
 						: [],
 			)
 			const range = mapping.range
@@ -60,10 +60,10 @@ export const toParams = <N extends string>(
 					: [
 							...(lowers.length === 0
 								? []
-								: [[range.after, String(Math.max(...lowers))] as const]),
+								: [[range.after, String(Num.ReducerMax.combineAll(lowers))] as const]),
 							...(uppers.length === 0
 								? []
-								: [[range.before, String(Math.min(...uppers))] as const]),
+								: [[range.before, String(Num.ReducerMin.combineAll(uppers))] as const]),
 						]
 			const values = Arr.flatMap(mine, (f) => (f.op === "eq" || f.op === "in" ? list(f.value) : []))
 			if (values.length > MAX_VALUES) {

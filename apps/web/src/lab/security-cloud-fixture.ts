@@ -7,7 +7,7 @@ import {
 	CloudFindingsListResponse as ListSchema,
 } from "@maple/domain/http"
 import { cloudFindingConsoleUrl } from "@maple/domain/cloud-security"
-import { Array as Arr, Order, Schema } from "effect"
+import { Number as Num, Array as Arr, Order, Schema } from "effect"
 
 // Cloud security findings for `/lab/security?state=cloud*` and the Cloud tab's scene tests: one
 // production AWS account in two regions, with a GuardDuty threat on a host that serves checkout,
@@ -59,7 +59,7 @@ const service = (
 	source,
 	state,
 	lastError,
-	checkedAt: nowMs - 4 * MINUTE,
+	checkedAt: Num.subtract(nowMs, Num.multiply(4, MINUTE)),
 	pushedAt: null,
 })
 
@@ -76,7 +76,7 @@ const sccService = (
 	source: "security_command_center",
 	state,
 	lastError: options.lastError ?? null,
-	checkedAt: nowMs - 3 * MINUTE,
+	checkedAt: Num.subtract(nowMs, Num.multiply(3, MINUTE)),
 	pushedAt: options.pushedAt ?? null,
 })
 
@@ -117,7 +117,7 @@ export const populatedOverview = (nowMs: number): CloudSecurityOverviewResponse 
 				),
 				(row) =>
 					row.source === "guardduty" || row.source === "securityhub"
-						? { ...row, pushedAt: nowMs - 2 * MINUTE }
+						? { ...row, pushedAt: Num.subtract(nowMs, Num.multiply(2, MINUTE)) }
 						: row,
 			),
 			service(nowMs, "inspector", "eu-west-1", "not_enabled"),
@@ -253,7 +253,7 @@ const findingOf = (nowMs: number, wire: Wire) => {
 	const isGcp = wire.source === "security_command_center"
 	const region = wire.region ?? (isGcp ? "global" : "us-east-1")
 	const accountId = wire.account ?? (isGcp ? GCP_PROJECT : ACCOUNT_ID)
-	const lastSeenAt = nowMs - wire.minutesAgo * MINUTE
+	const lastSeenAt = Num.subtract(nowMs, Num.multiply(wire.minutesAgo, MINUTE))
 	return {
 		provider: isGcp ? "gcp" : "aws",
 		connectionId: isGcp ? GCP_CONNECTOR_ID : CONNECTION_ID,
@@ -270,9 +270,9 @@ const findingOf = (nowMs: number, wire: Wire) => {
 		resourceId: wire.resourceId,
 		resourceName: wire.resourceName ?? null,
 		occurrences: wire.occurrences ?? 1,
-		firstSeenAt: lastSeenAt - 3 * 24 * 60 * MINUTE,
+		firstSeenAt: Num.subtract(lastSeenAt, Num.multiply(Num.multiply(Num.multiply(3, 24), 60), MINUTE)),
 		lastSeenAt,
-		syncedAt: nowMs - 4 * MINUTE,
+		syncedAt: Num.subtract(nowMs, Num.multiply(4, MINUTE)),
 		consoleUrl: cloudFindingConsoleUrl({
 			source: wire.source,
 			accountId,
@@ -414,10 +414,10 @@ const ordered = (wires: ReadonlyArray<Wire>) =>
 const servicesWithGcp = (nowMs: number) => [
 	...Arr.map(enabledEverywhere(nowMs), (row) =>
 		row.source === "guardduty" || row.source === "securityhub"
-			? { ...row, pushedAt: nowMs - 2 * MINUTE }
+			? { ...row, pushedAt: Num.subtract(nowMs, Num.multiply(2, MINUTE)) }
 			: row,
 	),
-	sccService(nowMs, "enabled", { pushedAt: nowMs - 6 * MINUTE }),
+	sccService(nowMs, "enabled", { pushedAt: Num.subtract(nowMs, Num.multiply(6, MINUTE)) }),
 ]
 
 /** AWS and Google Cloud both connected and granted. */
@@ -454,7 +454,7 @@ export const gcpOnlyOverview = (nowMs: number): CloudSecurityOverviewResponse =>
 			bySeverity: { critical: 1, high: 2, medium: 1, low: 1, info: 0 },
 			bySource: { ...ZERO_SOURCE, security_command_center: 5 },
 		},
-		services: [sccService(nowMs, "enabled", { pushedAt: nowMs - 6 * MINUTE })],
+		services: [sccService(nowMs, "enabled", { pushedAt: Num.subtract(nowMs, Num.multiply(6, MINUTE)) })],
 	})
 
 export const gcpFindingsOf = (nowMs: number): CloudFindingsListResponse =>

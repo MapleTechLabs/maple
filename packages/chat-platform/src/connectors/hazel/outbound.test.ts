@@ -3,7 +3,7 @@
  * through a message's live state, a 429 waited out, and the conversation a mention opens.
  */
 import { assert, describe, expect, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Fiber, Layer, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Fiber, Layer, Option, String as Str } from "effect"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { TestClock } from "effect/testing"
 import { encodeChatActionToken } from "../../action-token"
@@ -33,7 +33,7 @@ const stub = (routes: ReadonlyArray<readonly [string, Reply | ReadonlyArray<Repl
 		const list = Arr.isArray<Reply | ReadonlyArray<Reply>>(replies) ? replies : [replies]
 		const index = counts.get(prefix) ?? 0
 		counts.set(prefix, index + 1)
-		const reply = list[Math.min(index, list.length - 1)]
+		const reply = list[Num.ReducerMin.combine(index, list.length - 1)]
 		assert.isDefined(reply)
 		return Effect.succeed(
 			HttpClientResponse.fromWeb(request, new Response(reply.body, { status: reply.status })),

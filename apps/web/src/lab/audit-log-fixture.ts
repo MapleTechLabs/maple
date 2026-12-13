@@ -1,5 +1,5 @@
 import { encodePublicId, type PublicIdPrefix, PublicIdPrefixes, V2AuditLogEntry } from "@maple/domain/http/v2"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Schema, String as Str } from "effect"
 
 // Audit log entries for `/lab/audit-log`: a morning of changes, reads, tool calls and refusals
 // across users, an API key, an agent and Maple itself.
@@ -57,7 +57,9 @@ const ACTORS = {
 } as const
 
 const entry = (wire: Wire): V2AuditLogEntry => {
-	const occurred = new Date(AUDIT_NOW - wire.minutesAgo * 60_000).toISOString()
+	const occurred = DateTime.formatIso(
+		DateTime.makeUnsafe(Num.subtract(AUDIT_NOW, Num.multiply(wire.minutesAgo, 60_000))),
+	)
 	return decode({
 		id: encodePublicId(PublicIdPrefixes.auditLogEntry, uuid(wire.n)),
 		object: "audit_log_entry",
@@ -73,7 +75,7 @@ const entry = (wire: Wire): V2AuditLogEntry => {
 		resource_id:
 			wire.resource?.prefix === undefined
 				? null
-				: encodePublicId(wire.resource.prefix, uuid(wire.n + 100)),
+				: encodePublicId(wire.resource.prefix, uuid(Num.sum(wire.n, 100))),
 		changes: wire.changes ?? null,
 		metadata: wire.metadata ?? null,
 		request_id: wire.source === "system" ? null : `8f2c1a9d4b7e${Str.padStart(4, "0")(String(wire.n))}`,
@@ -204,7 +206,7 @@ export const AUDIT_ENTRIES: ReadonlyArray<V2AuditLogEntry> = Arr.map(
 		},
 		{
 			n: 10,
-			minutesAgo: 60 * 20,
+			minutesAgo: Num.multiply(60, 20),
 			action: "error_issue.regression",
 			actor: "system",
 			source: "system",
@@ -212,7 +214,7 @@ export const AUDIT_ENTRIES: ReadonlyArray<V2AuditLogEntry> = Arr.map(
 		},
 		{
 			n: 11,
-			minutesAgo: 60 * 22,
+			minutesAgo: Num.multiply(60, 22),
 			action: "dashboard_share.created",
 			actor: "linus",
 			source: "dashboard",
@@ -222,7 +224,7 @@ export const AUDIT_ENTRIES: ReadonlyArray<V2AuditLogEntry> = Arr.map(
 		},
 		{
 			n: 12,
-			minutesAgo: 60 * 26,
+			minutesAgo: Num.multiply(60, 26),
 			action: "source.rolled",
 			actor: "ada",
 			source: "dashboard",
@@ -231,7 +233,7 @@ export const AUDIT_ENTRIES: ReadonlyArray<V2AuditLogEntry> = Arr.map(
 		},
 		{
 			n: 13,
-			minutesAgo: 60 * 50,
+			minutesAgo: Num.multiply(60, 50),
 			action: "ingest_key.rolled",
 			actor: "ada",
 			source: "dashboard",
@@ -239,7 +241,7 @@ export const AUDIT_ENTRIES: ReadonlyArray<V2AuditLogEntry> = Arr.map(
 		},
 		{
 			n: 14,
-			minutesAgo: 60 * 75,
+			minutesAgo: Num.multiply(60, 75),
 			action: "mcp_tool.called",
 			actor: "bot",
 			source: "chat_platform",
@@ -259,7 +261,7 @@ export const AUDIT_ENTRIES: ReadonlyArray<V2AuditLogEntry> = Arr.map(
 		},
 		{
 			n: 15,
-			minutesAgo: 60 * 96,
+			minutesAgo: Num.multiply(60, 96),
 			action: "mcp_tool.called",
 			actor: "review",
 			source: "system",
@@ -274,7 +276,7 @@ export const AUDIT_ENTRIES: ReadonlyArray<V2AuditLogEntry> = Arr.map(
 		},
 		{
 			n: 16,
-			minutesAgo: 60 * 96 + 1,
+			minutesAgo: Num.increment(Num.multiply(60, 96)),
 			action: "telemetry.sql_executed",
 			actor: "review",
 			source: "system",

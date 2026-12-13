@@ -3,6 +3,7 @@
  * dashboards, run through the registry against the real services and a migrated database. Each
  * test reads the change back through the list tool an agent would use next.
  */
+import * as DateTime from "effect/DateTime"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
@@ -73,7 +74,9 @@ describe("manage_ingest_source", () => {
 	})
 
 	it("pauses until a time, and refuses one that has already passed", async () => {
-		const until = new Date(Date.now() + 24 * 3_600_000).toISOString()
+		const until = DateTime.formatIso(
+			DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds + 24 * 3_600_000),
+		)
 		const paused = await text("manage_ingest_source", {
 			action: "pause",
 			source: W.source,
@@ -394,7 +397,9 @@ describe("manage_maintenance_window action=update", () => {
 		const oneOff = await run("manage_maintenance_window", {
 			action: "update",
 			maintenance_window_id: id,
-			ends_at: new Date(Date.now() + 3_600_000).toISOString(),
+			ends_at: DateTime.formatIso(
+				DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds + 3_600_000),
+			),
 		})
 		expect(oneOff.isError).toBe(true)
 		expect(markdown(oneOff)).toContain("repeats weekly")
@@ -413,12 +418,12 @@ describe("manage_maintenance_window action=update", () => {
 
 	it("moves a one-off window's start and keeps its length", async () => {
 		// Window bounds are kept to the second.
-		const start = Math.floor(Date.now() / 1000) * 1000 + 24 * 3_600_000
+		const start = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 + 24 * 3_600_000
 		const created = await run("manage_maintenance_window", {
 			action: "create",
 			name: "Database migration",
 			schedule_type: "once",
-			starts_at: new Date(start).toISOString(),
+			starts_at: DateTime.formatIso(DateTime.makeUnsafe(start)),
 			duration_minutes: 90,
 			services: ["checkout"],
 		})
@@ -429,10 +434,10 @@ describe("manage_maintenance_window action=update", () => {
 		const moved = await text("manage_maintenance_window", {
 			action: "update",
 			maintenance_window_id: id,
-			starts_at: new Date(later).toISOString(),
+			starts_at: DateTime.formatIso(DateTime.makeUnsafe(later)),
 		})
 		expect(moved).toContain(
-			`once ${new Date(later).toISOString()} to ${new Date(later + 90 * 60_000).toISOString()}`,
+			`once ${DateTime.formatIso(DateTime.makeUnsafe(later))} to ${DateTime.formatIso(DateTime.makeUnsafe(later + 90 * 60_000))}`,
 		)
 	})
 })

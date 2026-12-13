@@ -84,3 +84,57 @@ export function renderAlertNotification(props: AlertNotificationProps): string {
 		{ preheaderPad: escapeHtml(preheaderPadding(previewText)), detailRows },
 	)
 }
+
+/** One incident in a digest: its state and its group, coloured like the single alert email. */
+export interface AlertDigestLine {
+	/** Human event label, e.g. "Triggered" / "Resolved". */
+	eventLabel: string
+	/** Group key, or "all". */
+	group: string
+	/** Hex accent color for the event/severity. */
+	accentColor: string
+}
+
+export interface AlertDigestProps {
+	ruleName: string
+	/** The headline label, e.g. "12 alerts". */
+	eventLabel: string
+	eventEmoji: string
+	/** What the lines add up to, e.g. "8 triggered, 4 resolved". */
+	summary: string
+	accentColor: string
+	lines: ReadonlyArray<AlertDigestLine>
+	/** The rule's page, since a digest covers many incidents. */
+	linkUrl: string
+	brand?: EmailBrand | undefined
+}
+
+/** The alert email laid out for a burst of one rule: one detail row per incident. */
+export function renderAlertDigest(props: AlertDigestProps): string {
+	const { ruleName, eventLabel, eventEmoji, summary, accentColor, lines, linkUrl } = props
+	const previewText = `${eventLabel}: ${ruleName}: ${summary}`
+	const detailRows = Arr.join(
+		Arr.map(lines, (line) =>
+			fill(FRAGMENTS.detailRow, {
+				label: line.eventLabel,
+				value: line.group,
+				valueColor: line.accentColor,
+			}),
+		),
+		"\n",
+	)
+	return fill(
+		PAGE,
+		{
+			previewText,
+			accentColor,
+			eventLabel,
+			eventEmoji,
+			ruleName: truncate(ruleName, 80),
+			observedSummary: summary,
+			linkUrl,
+			...brandValues(props.brand),
+		},
+		{ preheaderPad: escapeHtml(preheaderPadding(previewText)), detailRows },
+	)
+}

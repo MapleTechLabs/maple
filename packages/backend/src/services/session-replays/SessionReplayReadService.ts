@@ -3,7 +3,7 @@
 // and the wire shape; this owns the queries, their profiles and the
 // "does the session exist at all" fallback that tells an empty page from a 404.
 
-import { Context, Effect, Layer, Option } from "effect"
+import { Number as Num, Context, Effect, Layer, Option } from "effect"
 import type { DateTime } from "effect"
 import { MAX_REPLAY_CHUNKS_PER_REQUEST, MAX_REPLAY_EVENTS_RESPONSE_BYTES } from "@maple/domain/http/v2"
 import { CH } from "@maple/query-engine"
@@ -185,7 +185,7 @@ const make = Effect.gen(function* () {
 					profile: "list",
 					context: "v2GetReplayEvents",
 					responseLimits: {
-						maxRows: MAX_REPLAY_CHUNKS_PER_REQUEST + 1,
+						maxRows: Num.increment(MAX_REPLAY_CHUNKS_PER_REQUEST),
 						maxBytes: MAX_REPLAY_EVENTS_RESPONSE_BYTES,
 					},
 				},

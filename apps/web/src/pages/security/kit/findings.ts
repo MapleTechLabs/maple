@@ -1,5 +1,5 @@
 import type { SecurityAuditFinding, SecurityAuditRunFindingCounts } from "@maple/domain/http"
-import { Schema, Array as Arr, String as Str, Order } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str, Order } from "effect"
 
 // Findings by what to fix first: a confirmed finding under its severity, a lead under its estimated
 // one, and an unscored lead or a disproved claim under its verdict.
@@ -58,7 +58,7 @@ const ZERO = {
 export const countByBucket = (findings: ReadonlyArray<SecurityAuditFinding>): BucketCounts =>
 	Arr.reduce<SecurityAuditFinding, BucketCounts>(findings, ZERO, (counts, finding) => {
 		const bucket = bucketOf(finding)
-		return { ...counts, [bucket]: counts[bucket] + 1 }
+		return { ...counts, [bucket]: Num.increment(counts[bucket]) }
 	})
 
 export const countsFromRun = (counts: SecurityAuditRunFindingCounts): BucketCounts => ({

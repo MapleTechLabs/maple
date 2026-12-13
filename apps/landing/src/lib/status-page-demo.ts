@@ -7,6 +7,7 @@
  * The story: Checkout API's linked monitor goes down (a down monitor is a major outage)
  * and an incident is open. `operational` is the same page a minute earlier.
  */
+import * as Num from "effect/Number"
 import type { StatusPageFreshness, StatusPageThemePreset } from "@maple/domain/status-page"
 import { renderBadgeSvg, renderPage, renderStatusJson } from "@maple/status-page"
 import { FIXTURE_NOW, makeComponent, makeDays, makeIncident, makeSnapshot } from "@maple/status-page/fixtures"
@@ -33,28 +34,28 @@ export const DEMO_THEMES = [
 const DAY = 86_400_000
 const CHECKOUT_ID = "1c4c9b8e-6f2a-4d1e-9a5b-2f6c8d7e1a01"
 const PAGE_URL = "https://status.acme.com"
-const FRESH: StatusPageFreshness = { _tag: "live", updatedAt: FIXTURE_NOW - 60_000 }
+const FRESH: StatusPageFreshness = { _tag: "live", updatedAt: Num.subtract(FIXTURE_NOW, 60_000) }
 
 const MAINTENANCE = makeIncident("2c4c9b8e-6f2a-4d1e-9a5b-2f6c8d7e1a02", {
 	kind: "maintenance",
 	title: "Database upgrade",
 	status: "scheduled",
-	startedAt: FIXTURE_NOW + 2 * DAY,
-	scheduledStart: FIXTURE_NOW + 2 * DAY,
-	scheduledEnd: FIXTURE_NOW + 2 * DAY + 3_600_000,
+	startedAt: Num.sum(FIXTURE_NOW, Num.multiply(2, DAY)),
+	scheduledStart: Num.sum(FIXTURE_NOW, Num.multiply(2, DAY)),
+	scheduledEnd: Num.sum(Num.sum(FIXTURE_NOW, Num.multiply(2, DAY)), 3_600_000),
 })
 
 const INCIDENT = makeIncident("2c4c9b8e-6f2a-4d1e-9a5b-2f6c8d7e1a01", {
 	title: "Failed payments at checkout",
 	impact: "major",
-	startedAt: FIXTURE_NOW - 26 * 60_000,
+	startedAt: Num.subtract(FIXTURE_NOW, Num.multiply(26, 60_000)),
 	componentIds: [CHECKOUT_ID],
 	updates: [
 		{
 			id: "3c4c9b8e-6f2a-4d1e-9a5b-2f6c8d7e1a01",
 			status: "investigating",
 			body: "Some card payments are failing. We're looking into it and will post again within 30 minutes.",
-			at: FIXTURE_NOW - 26 * 60_000,
+			at: Num.subtract(FIXTURE_NOW, Num.multiply(26, 60_000)),
 			source: "dashboard",
 			overlayEntryId: null,
 		},

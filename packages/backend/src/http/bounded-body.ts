@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect"
+import { Number as Num, Effect, Schema, Stream } from "effect"
 import type { HttpServerRequest } from "effect/http"
 
 export class RequestBodyTooLargeError extends Schema.TaggedError<RequestBodyTooLargeError>()(
@@ -38,11 +38,11 @@ export const readBoundedText = (
 			),
 			() => ({ bytes: 0, text: "" }),
 			(read, chunk: Uint8Array) =>
-				read.bytes + chunk.byteLength > maxBytes
+				Num.sum(read.bytes, chunk.byteLength) > maxBytes
 					? Effect.fail(tooLarge)
 					: Effect.succeed({
-							bytes: read.bytes + chunk.byteLength,
-							text: read.text + decoder.decode(chunk, { stream: true }),
+							bytes: Num.sum(read.bytes, chunk.byteLength),
+							text: `${read.text}${decoder.decode(chunk, { stream: true })}`,
 						}),
-		).pipe(Effect.map(({ text }) => text + decoder.decode()))
+		).pipe(Effect.map(({ text }) => `${text}${decoder.decode()}`))
 	})

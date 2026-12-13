@@ -4,7 +4,7 @@ import {
 	type CloudflareConnectedAccountStatus,
 	CloudflareIntegrationStatus,
 } from "@maple/domain/http"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
 import type {
 	PlatformResources,
 	Status,
@@ -55,8 +55,10 @@ export const status = (
 		connectedByUserId: null,
 		scope: "analytics",
 		analyticsCapable: true,
-		connectedAt: NOW - 3 * 24 * 60 * MIN,
-		zones: Arr.map(MAKI_ZONES, (zone) => zoneStatus(zone.zoneName, NOW - 2 * MIN)),
+		connectedAt: Num.subtract(NOW, Num.multiply(Num.multiply(Num.multiply(3, 24), 60), MIN)),
+		zones: Arr.map(MAKI_ZONES, (zone) =>
+			zoneStatus(zone.zoneName, Num.subtract(NOW, Num.multiply(2, MIN))),
+		),
 		workers: null,
 		...overrides,
 	})
@@ -68,7 +70,11 @@ export const ZONE_BUCKETS: ReadonlyArray<ZoneBucket> = Arr.flatMap(
 		Arr.map(values, (requests, index) => ({
 			serviceName,
 			zoneName: Str.replace("cloudflare/", "")(serviceName),
-			bucket: new Date(NOW - (12 - index) * 60 * MIN).toISOString(),
+			bucket: DateTime.formatIso(
+				DateTime.makeUnsafe(
+					Num.subtract(NOW, Num.multiply(Num.multiply(Num.subtract(12, index), 60), MIN)),
+				),
+			),
 			requests,
 			errors5xx: 0,
 			cacheHits: 0,
@@ -139,7 +145,13 @@ export const CLOUDFLARE_STATES: ReadonlyArray<readonly [string, CloudflareAnswer
 	["no-sparks", { ...LOADED, timeseries: { failed: FAILURE } }],
 	["collecting", { ...LOADED, status: { ok: status({ zones: [zoneStatus("maple.dev", null)] }) } }],
 	["no-traffic", { status: { ok: status() }, ...EMPTY_DATA }],
-	["discovering", { status: { ok: status({ zones: [], connectedAt: NOW - 5 * MIN }) }, ...EMPTY_DATA }],
+	[
+		"discovering",
+		{
+			status: { ok: status({ zones: [], connectedAt: Num.subtract(NOW, Num.multiply(5, MIN)) }) },
+			...EMPTY_DATA,
+		},
+	],
 	["stalled", { status: { ok: status({ zones: [] }) }, ...EMPTY_DATA }],
 	["multi-account", MULTI_LOADED],
 	["multi-account-workers", { ...MULTI_LOADED, search: { view: "workers" } }],

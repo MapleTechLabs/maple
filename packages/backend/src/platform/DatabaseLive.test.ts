@@ -3,7 +3,18 @@ import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgOnboardingState } from "@maple/db/tables"
 import { OrgId } from "@maple/primitives"
-import { Cause, Effect, Exit, Schema, Tracer, Array as Arr, String as Str, Clock, Option } from "effect"
+import {
+	DateTime,
+	Cause,
+	Effect,
+	Exit,
+	Schema,
+	Tracer,
+	Array as Arr,
+	String as Str,
+	Clock,
+	Option,
+} from "effect"
 import { ConnectionError, SqlError, UniqueViolation } from "effect/sql/SqlError"
 import { Database, DatabaseError, executeWithSpan } from "./DatabaseLive"
 import { PGLITE_DB_NAMESPACE } from "../testing/DatabasePgliteLive"
@@ -159,7 +170,11 @@ describe("Database execute span instrumentation", () => {
 
 			const error = yield* database
 				.execute((db) =>
-					db.transaction(db.execute(Orm.sql`select ${new Date(0)}::timestamptz as at`)),
+					db.transaction(
+						db.execute(
+							Orm.sql`select ${DateTime.toDateUtc(DateTime.makeUnsafe(0))}::timestamptz as at`,
+						),
+					),
 				)
 				.pipe(Effect.flip)
 

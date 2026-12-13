@@ -6,13 +6,7 @@ import { alertWindowBucketSeconds, BUCKET_POLICIES, computeBucketSeconds } from 
 import { computeAlertBuckets } from "./alert-buckets"
 import { memoizeAlertBuckets } from "./alert-evaluation-scope"
 import { reduceAlertBuckets } from "./alert-reducer"
-import type {
-	AlertEvaluateRequest,
-	BucketGroupObs,
-	GroupedAlertObservation,
-	QueryEngineWarehouse,
-	QueryTenant,
-} from "./ports"
+import type { AlertEvaluateRequest, BucketGroupObs, QueryEngineWarehouse, QueryTenant } from "./ports"
 import { validateEvaluate } from "./validation"
 
 /**
@@ -74,14 +68,12 @@ const prepareAlertEvaluation = Effect.fnUntraced(function* (request: AlertEvalua
 	return query.bucketSeconds ?? computeBucketSeconds(startMs, endMs, BUCKET_POLICIES.alert)
 })
 
-export const makeQueryEngineEvaluate = <T extends QueryTenant>(warehouse: QueryEngineWarehouse<T>) =>
+export const makeQueryEngineEvaluateWithCache = <T extends QueryTenant>(warehouse: QueryEngineWarehouse<T>) =>
 	Effect.fn("QueryEngineService.evaluate")(function* (
 		tenant: T,
 		request: AlertEvaluateRequest,
-	): Effect.fn.Return<
-		ReadonlyArray<GroupedAlertObservation>,
-		QueryEngineValidationError | WarehouseQueryPathError
-	> {
+		dataScopeKey?: string,
+	) {
 		yield* Effect.annotateCurrentSpan("orgId", tenant.orgId)
 		const bucketSeconds = yield* prepareAlertEvaluation(request)
 
@@ -96,18 +88,24 @@ export const makeQueryEngineEvaluate = <T extends QueryTenant>(warehouse: QueryE
 		const load = computeAlertBuckets(warehouse, tenant, bucketRequest, bucketSeconds)
 		// Raw SQL may contain volatile functions, so it always runs; only
 		// structured queries share buckets across reducers.
-		const obs = yield* request.source.kind === "spec"
+		const { buckets, outcome } = yield* request.source.kind === "spec"
 			? memoizeAlertBuckets(
 					warehouse,
-					canonicalJSON({ tenant, request: bucketRequest, bucketSeconds }),
+					canonicalJSON({ tenant, dataScopeKey, request: bucketRequest, bucketSeconds }),
 					load,
 				)
-			: load
+			: load.pipe(Effect.map((buckets) => ({ buckets, outcome: "bypass" as const })))
 
-		const result = reduceAlertBuckets(obs, request.reducer)
-		yield* Effect.annotateCurrentSpan("result.groupCount", result.length)
-		return result
+		const observations = reduceAlertBuckets(buckets, request.reducer)
+		yield* Effect.annotateCurrentSpan("result.groupCount", observations.length)
+		return { observations, outcome }
 	})
+
+export const makeQueryEngineEvaluate = <T extends QueryTenant>(warehouse: QueryEngineWarehouse<T>) => {
+	const evaluate = makeQueryEngineEvaluateWithCache(warehouse)
+	return (tenant: T, request: AlertEvaluateRequest) =>
+		Effect.map(evaluate(tenant, request), ({ observations }) => observations)
+}
 
 /**
  * Like `makeQueryEngineEvaluate`, but returns the per-(bucket, group)

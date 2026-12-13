@@ -18,7 +18,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertMaintenanceWindows, AlertRules, AlertSilences, type AlertSilenceRow } from "@maple/db/tables"
-import { Array as Arr, Context, Effect, Layer, Schema } from "effect"
+import { Number as Num, Array as Arr, Context, Effect, Layer, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { timestampMs } from "@maple/backend/platform/time"
@@ -30,7 +30,7 @@ import { selectSilences, silenceRowToDocument, type StoredSilenceRow } from "./a
 /** Scheduled and active silences an org may hold at once. */
 const MAX_OPEN_SILENCES_PER_ORG = 200
 /** A start this far in the past still reads as "now" (a client clock a little behind). */
-const START_SKEW_MS = 5 * 60_000
+const START_SKEW_MS = Num.multiply(5, 60_000)
 
 const decodeSilenceIdSync = Schema.decodeUnknownSync(AlertSilenceIdSchema)
 
@@ -182,7 +182,7 @@ export class AlertSilencesService extends Context.Service<AlertSilencesService, 
 				if (endsAtMs <= startsAtMs)
 					return Effect.fail(validationError("endsAt must be after startsAt"))
 				if (endsAtMs <= nowMs) return Effect.fail(validationError("endsAt must be in the future"))
-				if (endsAtMs - startsAtMs > MAX_ALERT_SILENCE_DURATION_MS)
+				if (Num.subtract(endsAtMs, startsAtMs) > MAX_ALERT_SILENCE_DURATION_MS)
 					return Effect.fail(validationError("A silence can last at most 30 days"))
 				return Effect.void
 			}
@@ -232,7 +232,7 @@ export class AlertSilencesService extends Context.Service<AlertSilencesService, 
 				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
 				const requestedStart = request.startsAt === undefined ? nowMs : timestampMs(request.startsAt)
-				if (requestedStart < nowMs - START_SKEW_MS)
+				if (requestedStart < Num.subtract(nowMs, START_SKEW_MS))
 					return yield* validationError("startsAt cannot be in the past")
 				// A start within the skew stands as given, so a duration the caller added to it is kept exactly.
 				const startsAtMs = requestedStart
@@ -297,7 +297,7 @@ export class AlertSilencesService extends Context.Service<AlertSilencesService, 
 				const startsAtMs =
 					request.startsAt === undefined
 						? current.startsAt
-						: Math.max(timestampMs(request.startsAt), nowMs)
+						: Num.ReducerMax.combine(timestampMs(request.startsAt), nowMs)
 				const endsAtMs = request.endsAt === undefined ? current.endsAt : timestampMs(request.endsAt)
 				yield* validateWindow(startsAtMs, endsAtMs, nowMs)
 				if (request.matchers !== undefined) yield* requireRuleIds(orgId, request.matchers)
@@ -342,7 +342,7 @@ export class AlertSilencesService extends Context.Service<AlertSilencesService, 
 				yield* requireUnmanaged(orgId, current)
 				if (current.endsAt <= nowMs) return yield* toDocument(current, nowMs)
 				// A scheduled silence that never started collapses to an empty window at now.
-				const startsAt = Math.min(current.startsAt, nowMs)
+				const startsAt = Num.ReducerMin.combine(current.startsAt, nowMs)
 				const ended: StoredSilenceRow = {
 					...current,
 					startsAt,

@@ -17,15 +17,10 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { failureMessage } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { denialReason } from "../../../kit/session-grants"
-import {
-	groupIndexOf,
-	groupOrder,
-	moved,
-	movedGroup,
-} from "../model/shared/component-order"
+import { groupIndexOf, groupOrder, moved, movedGroup } from "../model/shared/component-order"
 import { componentDrags } from "../model/shared/component-drag"
 import type { ComponentForm } from "../model/shared/form"
 import { SLUG_TAKEN } from "../model/shared/slug"
@@ -154,7 +149,7 @@ const formInputs = (model: BuilderModel, props: BuilderProps, queries: Queries):
 /** An edit: the preview is asked for again once the edits pause. */
 const bumped = (model: BuilderModel): BuilderModel => ({
 	...model,
-	previewGeneration: model.previewGeneration + 1,
+	previewGeneration: Num.increment(model.previewGeneration),
 })
 const waitFor = (model: BuilderModel) => WaitBuilderPreview.make({ generation: model.previewGeneration })
 
@@ -188,7 +183,7 @@ const openedAdd = (model: BuilderModel, monitors: ReadonlyArray<V2UptimeMonitor>
 	return {
 		...model,
 		isAddOpen: true,
-		addSession: model.addSession + 1,
+		addSession: Num.increment(model.addSession),
 		addPicker: seedPicker(
 			Arr.filter(monitors, (monitor) => !used.has(monitor.id)),
 			false,
@@ -204,14 +199,14 @@ const submittedAdd = (model: BuilderModel): BuilderModel | null => {
 	const added = Arr.map(components, (component, index): DraftRow => ({
 		key:
 			component.monitor_id === null || component.monitor_id === undefined
-				? `c:${model.nextKey + index}`
+				? `c:${Num.sum(model.nextKey, index)}`
 				: monitorKey(component.monitor_id),
 		form: formOfDraft(component),
 	}))
 	return bumped({
 		...model,
 		rows: [...model.rows, ...added],
-		nextKey: model.nextKey + added.length,
+		nextKey: Num.sum(model.nextKey, added.length),
 		isAddOpen: false,
 	})
 }
@@ -288,7 +283,7 @@ const builderImpl = {
 		// An arrow key on the grip: one slot up (-1) or down (1), focus kept on the moved row's grip.
 		PressedMoveRow: ($, { key, offset }) => {
 			const from = groupIndexOf(placed($.model.rows), key)
-			const moved = from === null ? null : movedRow($.model, key, from + offset)
+			const moved = from === null ? null : movedRow($.model, key, Num.sum(from, offset))
 			if (moved === null) return $.model
 			const next = bumped(moved)
 			return $.set(next).run(waitFor(next), FocusBuilderField.make({ id: gripIdOf(key) }))
@@ -301,7 +296,7 @@ const builderImpl = {
 		},
 		PressedMoveGroup: ($, { group, offset }) => {
 			const from = groupOrder(placed($.model.rows)).indexOf(group)
-			const moved = from === -1 ? null : movedGroupTo($.model, group, from + offset)
+			const moved = from === -1 ? null : movedGroupTo($.model, group, Num.sum(from, offset))
 			if (moved === null) return $.model
 			const next = bumped(moved)
 			return $.set(next).run(waitFor(next), FocusBuilderField.make({ id: groupGripIdOf(group) }))

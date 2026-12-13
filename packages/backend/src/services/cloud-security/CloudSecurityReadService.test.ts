@@ -367,6 +367,7 @@ describe("CloudSecurityReadService", () => {
 					orgId,
 					provider: "gcp",
 					connectionId: connector.id,
+					securityGeneration: 0,
 					region: Schema.decodeSync(GcpLocation)("global"),
 					source: "security_command_center",
 					state: value,

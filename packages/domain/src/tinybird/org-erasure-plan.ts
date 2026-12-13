@@ -1,5 +1,5 @@
 import { isDatasourceDefinition } from "@maple-dev/effect-orm/tinybird"
-import { Array as Arr, Option, Order, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec, Schema } from "effect"
 import * as Datasources from "./datasources"
 import * as Materializations from "./materializations"
 
@@ -40,7 +40,9 @@ const depthOf = (name: string, seen: ReadonlySet<string> = new Set()): number =>
 	if (seen.has(name)) return 0
 	const sources = Arr.flatMap(feeds, ([to, source]) => (to === name ? [source] : []))
 	const next = new Set([...seen, name])
-	return Arr.reduce(sources, 0, (deepest, source) => Math.max(deepest, depthOf(source, next) + 1))
+	return Arr.reduce(sources, 0, (deepest, source) =>
+		Num.ReducerMax.combine(deepest, Num.increment(depthOf(source, next))),
+	)
 }
 
 export interface WarehouseErasureTarget {

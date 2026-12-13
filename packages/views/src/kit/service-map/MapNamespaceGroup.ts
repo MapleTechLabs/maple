@@ -21,7 +21,7 @@ import { Typography } from "../Typography"
 const box = <M>(h: Html.H<M>, label: string, hue: number, onCollapse: M) =>
 	h.div
 		.class(
-			"pointer-events-none h-full w-full rounded-xl border-[1.5px] border-dashed border-namespace-edge bg-namespace-wash",
+			"pointer-events-none h-full w-full rounded-xl border border-namespace-edge/40 bg-namespace-wash",
 		)
 		.attr("style", styleText({ "--namespace-hue": String(hue) }))
 		.children(

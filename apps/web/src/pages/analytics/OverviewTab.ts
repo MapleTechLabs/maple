@@ -1,12 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import {
-	countryLabel,
-	isGoogleSearchHost,
-	languageLabel,
-	referrerLabel,
-	utmLabel,
-} from "./model/labels"
+import { countryLabel, isGoogleSearchHost, languageLabel, referrerLabel, utmLabel } from "./model/labels"
 import {
 	ANALYTICS_METRICS,
 	type AnalyticsMetricDescriptor,
@@ -16,7 +10,7 @@ import {
 	metricDelta,
 } from "@maple/views/lib/analytics-metrics"
 import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
-import { Option, Array as Arr } from "effect"
+import { Number as Num, Option, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../route"
 import { isSameFailure } from "@maple/views/data/load-failure"
@@ -198,7 +192,7 @@ const summarySection = (
 const googleSearchNote = (model: Model, referrers: ReadonlyArray<{ name: string; count: number }>) => {
 	const status = dataOf(model.searchStatus)
 	const sessions = Arr.reduce(referrers, 0, (sum, row) =>
-		isGoogleSearchHost(row.name) ? sum + row.count : sum,
+		isGoogleSearchHost(row.name) ? Num.sum(sum, row.count) : sum,
 	)
 	if (status === undefined || sessions === 0) return undefined
 	const isImported = searchSiteOf(model.search, status) !== undefined

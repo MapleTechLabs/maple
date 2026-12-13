@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/service-map`'s messages, and the Commands that answer with them. */
+import { DeploymentsTag } from "../../queries/deployments"
 import { Command, Component, UiSchema } from "effect/ui"
 import { ApplyWorldOpsRequest, WorldDocument, WorldOp } from "@maple/domain/http"
 import * as Chart from "@maple/views/charts/chart"
@@ -70,7 +71,7 @@ export const SaveServiceMapStored = Command.make(
 
 /** Reload: the facets, bundle, overlays and the selected database's reads, past the cache. */
 export class RefreshServiceMap extends Command.Service<RefreshServiceMap>()("service-map/Refresh", {
-	invalidates: () => [ServiceMapTag, ServiceMapFacetsTag],
+	invalidates: () => [ServiceMapTag, ServiceMapFacetsTag, DeploymentsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

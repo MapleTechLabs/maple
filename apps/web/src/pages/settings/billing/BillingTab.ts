@@ -4,7 +4,7 @@
 import { Component, Subscription } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
-import { Array as Arr, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { hasPaidPlan } from "../../../kit/billing/plan-gating"
 import { parseCapInput, spendLimitFor, uncappedFeatures } from "./controls"
@@ -233,7 +233,7 @@ const update: Update = {
 	ClickedEditDetails: ($) =>
 		valueOf($.queries.profile) === null
 			? $.model
-			: $.evolve({ isDetailsOpen: true, detailsKey: $.model.detailsKey + 1 }),
+			: $.evolve({ isDetailsOpen: true, detailsKey: Num.increment($.model.detailsKey) }),
 	ClosedDetails: ($) => $.evolve({ isDetailsOpen: false }),
 	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 	ChangedLinkOrg: ($, { value }) => {

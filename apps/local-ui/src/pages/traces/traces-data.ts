@@ -1,20 +1,20 @@
 /** Trace rows and facets for the Local traces list's tests and baselines. */
-import { Array as Arr, DateTime, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, String as Str } from "effect"
 import { TEST_NOW_MS } from "../../testing/context"
 import type { TraceFacets, TraceRow } from "./rows"
 
-const at = (agoMs: number) => DateTime.makeUnsafe(TEST_NOW_MS - agoMs)
+const at = (agoMs: number) => DateTime.makeUnsafe(Num.subtract(TEST_NOW_MS, agoMs))
 
 const row = (index: number): TraceRow => ({
 	traceId: `${Str.padStart(4, "0")(String(index))}f92f3577b34da6a3ce929d0e0e4736`,
-	startTime: at(30_000 + index * 60_000),
-	durationMs: index === 0 ? 1_840.5 : 12 + index * 3.2,
-	spanCount: index === 2 ? null : 4 + index,
-	services: index % 3 === 0 ? ["web", "checkout", "payments"] : ["web"],
-	rootSpanName: index % 2 === 0 ? "GET /api/cart" : "process-order",
-	rootSpanKind: index % 2 === 0 ? "SPAN_KIND_SERVER" : "SPAN_KIND_INTERNAL",
+	startTime: at(Num.sum(30_000, Num.multiply(index, 60_000))),
+	durationMs: index === 0 ? 1_840.5 : Num.sum(12, Num.multiply(index, 3.2)),
+	spanCount: index === 2 ? null : Num.sum(4, index),
+	services: Num.remainder(index, 3) === 0 ? ["web", "checkout", "payments"] : ["web"],
+	rootSpanName: Num.remainder(index, 2) === 0 ? "GET /api/cart" : "process-order",
+	rootSpanKind: Num.remainder(index, 2) === 0 ? "SPAN_KIND_SERVER" : "SPAN_KIND_INTERNAL",
 	rootSpanAttributes:
-		index % 2 === 0
+		Num.remainder(index, 2) === 0
 			? {
 					"http.method": "GET",
 					"http.route": "/api/cart",

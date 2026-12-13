@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import {
+	DateTime,
+	Array as Arr,
+	ConfigProvider,
+	Context,
+	Effect,
+	Layer,
+	ManagedRuntime,
+	Schema,
+} from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, ScrapeTargetId, UserId } from "@maple/domain/http"
@@ -233,7 +242,7 @@ const makeHarness = () => {
 		const internalId = decodePublicId("scrp", publicId)
 		if (internalId === null) throw new Error(`Invalid scrape target public ID: ${publicId}`)
 		const targetId = Schema.decodeSync(ScrapeTargetId)(internalId)
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		return runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ScrapeTargetsService

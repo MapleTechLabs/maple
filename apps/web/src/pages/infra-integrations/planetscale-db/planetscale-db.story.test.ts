@@ -4,7 +4,7 @@
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { DateTime, Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
 import { RefreshPlanetscaleDatabase, RetryPlanetscaleBranchStats } from "../../../queries/planetscale"
@@ -74,8 +74,12 @@ describe("planetscale database", () => {
 					// The events read takes the window's bounds read as browser-local time (UTC in tests).
 					assert.deepStrictEqual(inputOf(argsOf(s, "events")), {
 						database: DB,
-						startTime: new Date(WINDOW.startTime).getTime(),
-						endTime: new Date(WINDOW.endTime).getTime(),
+						startTime:
+							Option.getOrUndefined(DateTime.make(WINDOW.startTime))?.epochMilliseconds ??
+							Number.NaN,
+						endTime:
+							Option.getOrUndefined(DateTime.make(WINDOW.endTime))?.epochMilliseconds ??
+							Number.NaN,
 					})
 					Arr.forEach([...Arr.drop(ENTRY_READS, 1), ...WINDOWED_READS], (name) =>
 						s.keepPending(name),

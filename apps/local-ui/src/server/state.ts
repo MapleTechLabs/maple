@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { UiSchema } from "effect/ui"
 
 // The server's status and the connection to it, as data.
@@ -13,7 +13,7 @@ export const RECHECK_MS = 1_000
 /** chDB answers one request at a time, so a slow query holds the probe; past this it reads as busy. */
 export const PROBE_TIMEOUT_MS = 3_000
 /** Legacy binaries (no `/local/status`): newest span/log in this window stands in for arrival time. */
-export const LEGACY_WINDOW_MS = 10 * 60 * 1000
+export const LEGACY_WINDOW_MS = Num.multiply(Num.multiply(10, 60), 1000)
 /** The server-rendered sign-in page of a self-hosted server with an access token. */
 export const LOGIN_PATH = "/login"
 

@@ -1,5 +1,5 @@
 import { encodeJson } from "@maple/views/data/request-key"
-import { Array as Arr, String as Str, Option, Order } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option, Order } from "effect"
 import { connectedIds, type SpatialView } from "./spatial-layout"
 import type { Topology3D } from "./types"
 import * as THREE from "three"
@@ -34,7 +34,9 @@ export interface Size {
 const vector = (p: Vec3) => new THREE.Vector3(...p)
 
 /** 2:1 isometric, the pixel-art convention: 45° azimuth, about 30° elevation. */
-const ISOMETRIC = new THREE.Vector3(1, Math.SQRT2 * Math.tan(Math.PI / 6), 1).normalize().multiplyScalar(400)
+const ISOMETRIC = new THREE.Vector3(1, Num.multiply(Math.SQRT2, Math.tan(Num.divideUnsafe(Math.PI, 6))), 1)
+	.normalize()
+	.multiplyScalar(400)
 
 /** Frame a little meadow around the zones, so a small topology still shows the
  * forest edge on reset without shrinking a large map much. */
@@ -49,9 +51,15 @@ const boundsOf = (layout: Layout["layout"]) => {
 				[-1, 1],
 				(z) =>
 					new THREE.Vector3(
-						district.position[0] + x * (district.width / 2 + FRAME_MARGIN),
+						Num.sum(
+							district.position[0],
+							Num.multiply(x, Num.sum(Num.divideUnsafe(district.width, 2), FRAME_MARGIN)),
+						),
 						district.position[1],
-						district.position[2] + z * (district.depth / 2 + FRAME_MARGIN),
+						Num.sum(
+							district.position[2],
+							Num.multiply(z, Num.sum(Num.divideUnsafe(district.depth, 2), FRAME_MARGIN)),
+						),
 					),
 			),
 		),
@@ -81,21 +89,26 @@ function fitCamera(camera: THREE.OrthographicCamera, bounds: ReturnType<typeof b
 		bottom = Infinity
 	for (const point of bounds.points) {
 		probe.copy(point).project(camera)
-		left = Math.min(left, probe.x)
-		right = Math.max(right, probe.x)
-		top = Math.max(top, probe.y)
-		bottom = Math.min(bottom, probe.y)
+		left = Num.ReducerMin.combine(left, probe.x)
+		right = Num.ReducerMax.combine(right, probe.x)
+		top = Num.ReducerMax.combine(top, probe.y)
+		bottom = Num.ReducerMin.combine(bottom, probe.y)
 	}
 	const shift = new THREE.Vector3()
 		.setFromMatrixColumn(camera.matrixWorld, 0)
-		.multiplyScalar(((left + right) * (camera.right - camera.left)) / 4)
+		.multiplyScalar(
+			Num.divideUnsafe(Num.multiply(Num.sum(left, right), Num.subtract(camera.right, camera.left)), 4),
+		)
 		.addScaledVector(
 			new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1),
-			((top + bottom) * (camera.top - camera.bottom)) / 4,
+			Num.divideUnsafe(Num.multiply(Num.sum(top, bottom), Num.subtract(camera.top, camera.bottom)), 4),
 		)
 	camera.position.add(shift)
 	const framing = width < 600 ? 1.63 : 1.66
-	camera.zoom = Math.min(framing / (right - left), framing / (top - bottom))
+	camera.zoom = Num.ReducerMin.combine(
+		Num.divideUnsafe(framing, Num.subtract(right, left)),
+		Num.divideUnsafe(framing, Num.subtract(top, bottom)),
+	)
 	const target = bounds.center.clone().add(shift)
 	camera.updateProjectionMatrix()
 	return target
@@ -156,10 +169,12 @@ export const frameStep = (
 export const anchorShift = (camera: THREE.OrthographicCamera, from: Size, to: Size): THREE.Vector3 =>
 	new THREE.Vector3()
 		.setFromMatrixColumn(camera.matrixWorld, 0)
-		.multiplyScalar((to.width - from.width) / 2 / camera.zoom)
+		.multiplyScalar(
+			Num.divideUnsafe(Num.divideUnsafe(Num.subtract(to.width, from.width), 2), camera.zoom),
+		)
 		.addScaledVector(
 			new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1),
-			-(to.height - from.height) / 2 / camera.zoom,
+			Num.divideUnsafe(Num.divideUnsafe(-Num.subtract(to.height, from.height), 2), camera.zoom),
 		)
 
 interface RigState {
@@ -219,7 +234,7 @@ export const cameraRig = (
 		if (newCommand && command.action !== "reset" && decided.step !== "fit") {
 			takeView()
 			camera.zoom = THREE.MathUtils.clamp(
-				camera.zoom * (command.action === "in" ? 1.25 : 0.8),
+				Num.multiply(camera.zoom, command.action === "in" ? 1.25 : 0.8),
 				0.05,
 				100,
 			)
@@ -290,8 +305,8 @@ const projectLabels = ({
 	const occupied = Arr.map(
 		Arr.filter(labels, ([id]) => Str.startsWith("overlay:")(id)),
 		([, element]) => ({
-			x: element.offsetLeft + element.offsetWidth / 2,
-			y: element.offsetTop + element.offsetHeight / 2,
+			x: Num.sum(element.offsetLeft, Num.divideUnsafe(element.offsetWidth, 2)),
+			y: Num.sum(element.offsetTop, Num.divideUnsafe(element.offsetHeight, 2)),
 			width: element.offsetWidth,
 			height: element.offsetHeight,
 		}),
@@ -331,33 +346,38 @@ const projectLabels = ({
 		const district = position
 			? undefined
 			: Option.getOrUndefined(Arr.findFirst(layout.districts, (item) => `district:${item.id}` === id))
-		if (position) probe.set(position[0], position[1], position[2] + 1.3)
+		if (position) probe.set(position[0], position[1], Num.sum(position[2], 1.3))
 		else if (district)
 			probe.set(
-				district.position[0] - district.width / 2 + 0.35,
+				Num.sum(Num.subtract(district.position[0], Num.divideUnsafe(district.width, 2)), 0.35),
 				district.position[1],
-				district.position[2] + district.depth / 2,
+				Num.sum(district.position[2], Num.divideUnsafe(district.depth, 2)),
 			)
 		else if (link) probe.copy(link.signPosition)
 		else continue
 		probe.project(camera)
-		const x = (probe.x * 0.5 + 0.5) * sizeWidth
-		const y = (-probe.y * 0.5 + 0.5) * sizeHeight + (district ? 8 : link ? -height : 4)
+		const x = Num.multiply(Num.sum(Num.multiply(probe.x, 0.5), 0.5), sizeWidth)
+		const y = Num.sum(
+			Num.multiply(Num.sum(Num.multiply(-probe.y, 0.5), 0.5), sizeHeight),
+			district ? 8 : link ? -height : 4,
+		)
 		const hidden =
 			(Boolean(position) && related !== null && !related.has(id)) ||
 			probe.z < -1 ||
 			probe.z > 1 ||
 			x < 20 ||
-			x > sizeWidth - 20 ||
+			x > Num.subtract(sizeWidth, 20) ||
 			y < 20 ||
-			y > sizeHeight - 25 ||
+			y > Num.subtract(sizeHeight, 25) ||
 			Arr.some(
 				occupied,
 				(other) =>
-					Math.abs(other.x - x) < (other.width + width) / 2 + 6 &&
-					Math.abs(other.y - (y + height / 2)) < (other.height + height) / 2 + 4,
+					Math.abs(Num.subtract(other.x, x)) <
+						Num.sum(Num.divideUnsafe(Num.sum(other.width, width), 2), 6) &&
+					Math.abs(Num.subtract(other.y, Num.sum(y, Num.divideUnsafe(height, 2)))) <
+						Num.sum(Num.divideUnsafe(Num.sum(other.height, height), 2), 4),
 			)
 		element.style.cssText = `transform:translate3d(${x}px,${y}px,0) translateX(-50%);visibility:${hidden ? "hidden" : "visible"};opacity:${element.style.opacity};background-color:${element.style.backgroundColor};color:${element.style.color}`
-		if (!hidden) occupied.push({ x, y: y + height / 2, width, height })
+		if (!hidden) occupied.push({ x, y: Num.sum(y, Num.divideUnsafe(height, 2)), width, height })
 	}
 }

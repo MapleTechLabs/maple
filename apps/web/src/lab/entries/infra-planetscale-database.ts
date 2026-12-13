@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { defineNativePage } from "../../island"
 import { planetscaleDatabasePageSpec } from "../../pages/infra-integrations/planetscale-db"
 import {
@@ -48,7 +48,13 @@ const BRANCHES = Arr.makeBy(12, (index) =>
 const WORST: DatabaseAnswers = {
 	databases: { ok: inventory([database(DB, "postgresql", "ap-southeast-2", "ready", BRANCHES)]) },
 	branchStats: {
-		ok: Arr.map(BRANCHES, (branch, index) => branchStat(branch, 120 - index * 9, 50 + index * 4)),
+		ok: Arr.map(BRANCHES, (branch, index) =>
+			branchStat(
+				branch,
+				Num.subtract(120, Num.multiply(index, 9)),
+				Num.sum(50, Num.multiply(index, 4)),
+			),
+		),
 	},
 }
 

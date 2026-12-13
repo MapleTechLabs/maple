@@ -1,6 +1,6 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { truncate } from "../lib/format"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { ALERT_CHECK_STATUSES, parseRuleId, ruleNotFound } from "../lib/alert-rules"
@@ -8,7 +8,7 @@ import * as P from "../lib/params"
 import { doc, type NextCall } from "../lib/tool-doc"
 
 /** A week covers a paused or slow rule's recent checks; `limit` bounds the rows either way. */
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24 })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24) })
 /** Rows the text shows; the rest stay in the structured output. */
 const SHOWN_ROWS = 100
 

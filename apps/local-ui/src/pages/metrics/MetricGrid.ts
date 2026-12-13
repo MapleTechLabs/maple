@@ -18,7 +18,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
 import { METRIC_TYPE_COLORS } from "@maple/views/kit/metric-type.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Effect, Queue, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Queue, Stream } from "effect"
 import { humanizeUnit, isCounter } from "../../lib/units"
 import { hrefFor } from "../../route"
 import type { MetricEntry } from "./catalog"
@@ -150,7 +150,7 @@ const PreviewCard = <M>(h: Html.H<M>, options: GridOptions<M>, entry: MetricEntr
 /** Up to 500 cards in rows of the measured column count; only the rows near the viewport are drawn. */
 export const MetricGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 	const columns = columnsFor(options.viewport.width)
-	const rowCount = Math.ceil(options.entries.length / columns)
+	const rowCount = Math.ceil(Num.divideUnsafe(options.entries.length, columns))
 	return h.div
 		.class(cn("h-full overflow-auto", refreshingClass(options.isDimmed)))
 		.onMount(MeasureMetricsGrid().pipe(Mount.map(options.onMeasured)))
@@ -158,7 +158,7 @@ export const MetricGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 			h.div
 				.attrs({
 					class: "relative m-4",
-					style: styleText({ height: `${rowCount * CARD_ROW_HEIGHT}px` }),
+					style: styleText({ height: `${Num.multiply(rowCount, CARD_ROW_HEIGHT)}px` }),
 				})
 				.children(
 					Arr.map(visibleRows(rowCount, options.viewport), (index) =>
@@ -167,13 +167,16 @@ export const MetricGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 							.attrs({
 								class: "absolute inset-x-0 grid gap-3",
 								style: styleText({
-									transform: `translateY(${index * CARD_ROW_HEIGHT}px)`,
+									transform: `translateY(${Num.multiply(index, CARD_ROW_HEIGHT)}px)`,
 									"grid-template-columns": `repeat(${columns}, minmax(0, 1fr))`,
 								}),
 							})
 							.children(
 								Arr.map(
-									options.entries.slice(index * columns, index * columns + columns),
+									options.entries.slice(
+										Num.multiply(index, columns),
+										Num.sum(Num.multiply(index, columns), columns),
+									),
 									(entry) => PreviewCard(h, options, entry),
 								),
 							),

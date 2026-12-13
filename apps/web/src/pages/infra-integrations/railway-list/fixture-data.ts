@@ -1,4 +1,5 @@
 /** The Railway list's fixture rows and states, shared by its baselines, parity, story tests and lab. */
+import * as Num from "effect/Number"
 import { RailwayEnvironmentStatus, RailwayIntegrationStatus } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { RailwayServiceRow } from "../model/railway/model"
@@ -8,7 +9,7 @@ export type RailwaySearch = typeof InfraRailwaySearch.Type
 
 export const WINDOW = { startTime: "2026-10-01 06:00:00", endTime: "2026-10-01 12:00:00" }
 export const NOW = Date.UTC(2026, 9, 1, 12)
-const SYNCED = NOW - 4 * 60_000
+const SYNCED = Num.subtract(NOW, Num.multiply(4, 60_000))
 
 type Answer<A> = { readonly ok: A } | { readonly failed: LoadFailure }
 
@@ -43,7 +44,7 @@ export const status = (
 		connected: true,
 		workspaceNames: "Acme",
 		connectedByUserId: null,
-		connectedAt: NOW - 86_400_000,
+		connectedAt: Num.subtract(NOW, 86_400_000),
 		authFailed: false,
 		lastSyncedAt: SYNCED,
 		lastError: null,
@@ -65,7 +66,7 @@ export const service = (
 	cpuMax: 0.4,
 	cpuLimit: 8,
 	memoryAvg,
-	memoryMax: memoryAvg * 1.6,
+	memoryMax: Num.multiply(memoryAvg, 1.6),
 	memoryLimit: 8e9,
 	replicas: 1,
 	lastSeen: "2026-10-01 11:58:00",

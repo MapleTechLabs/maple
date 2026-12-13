@@ -1,5 +1,5 @@
 import { encodeJson } from "@maple/views/data/request-key"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AWS_INFRA_KINDS } from "@maple/domain/aws-infra"
 import { countLabel } from "@maple/ui/lib/format"
 import type { FleetRead } from "../../infra-integrations/model/aws/data"
@@ -46,7 +46,7 @@ export const summarizeAws = (reads: ReadonlyArray<FleetRead>): SourceSummary | n
 	if (reads.length > 0 && failed.length === reads.length) return null
 	const views = Arr.flatMap(reads, resourceViews)
 	const summary = summaryOf(views)
-	const flagged = summary.counts.crit + summary.counts.warn
+	const flagged = Num.sum(summary.counts.crit, summary.counts.warn)
 	const findings = [
 		...Arr.map(
 			Arr.filter(views, (view) => view.health === "crit"),

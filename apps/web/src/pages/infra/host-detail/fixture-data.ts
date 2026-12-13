@@ -1,7 +1,7 @@
 /** The host detail's fixture summary, series and states, shared by baselines, parity, stories and lab. */
 import type { HostDetailSummaryResponse } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { InfraHostSearch } from "../../../route/search"
 
 export { NOW, WINDOW } from "../hosts-list/fixture-data"
@@ -30,19 +30,19 @@ export const SUMMARY: NonNullable<HostSummary> = {
 	diskPct: 0.35,
 	load15: 3.2,
 	cpuCores: 8,
-	memoryUsedBytes: 0.62 * 16 * 1024 ** 3,
-	memoryTotalBytes: 16 * 1024 ** 3,
-	diskUsedBytes: 0.35 * 200 * 1024 ** 3,
-	diskTotalBytes: 200 * 1024 ** 3,
+	memoryUsedBytes: Num.multiply(Num.multiply(0.62, 16), 1024 ** 3),
+	memoryTotalBytes: Num.multiply(16, 1024 ** 3),
+	diskUsedBytes: Num.multiply(Num.multiply(0.35, 200), 1024 ** 3),
+	diskTotalBytes: Num.multiply(200, 1024 ** 3),
 }
 
 const series = (names: ReadonlyArray<string>, unit: string): SeriesData => ({
 	unit,
 	rows: Arr.flatMap(names, (name, nameIndex) =>
 		Arr.makeBy(6, (index) => ({
-			bucket: `2026-10-01 11:${Str.padStart(2, "0")(String(index * 10))}:00`,
+			bucket: `2026-10-01 11:${Str.padStart(2, "0")(String(Num.multiply(index, 10)))}:00`,
 			attributeValue: name,
-			value: 0.1 + nameIndex / 10 + index / 50,
+			value: Num.sum(Num.sum(0.1, Num.divideUnsafe(nameIndex, 10)), Num.divideUnsafe(index, 50)),
 		})),
 	),
 })
@@ -52,7 +52,7 @@ export const SERIES = {
 	memory: series(["used", "cached", "free"], "bytes"),
 	filesystem: {
 		...series(["/", "/var/lib/docker"], "percent"),
-		totals: { "/": 200 * 1024 ** 3, "/var/lib/docker": 500 * 1024 ** 3 },
+		totals: { "/": Num.multiply(200, 1024 ** 3), "/var/lib/docker": Num.multiply(500, 1024 ** 3) },
 	},
 	network: series(["in", "out"], "bytes_per_second"),
 	load15: series(["load15"], "number"),

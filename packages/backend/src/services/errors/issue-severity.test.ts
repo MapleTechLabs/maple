@@ -4,7 +4,7 @@ import { AiTriageResult } from "@maple/domain/http"
 import { ErrorIssueId, OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Actors, ErrorIssueEvents, ErrorIssues, IssueEscalations } from "@maple/db/tables"
-import { Effect, Schema, Array as Arr, Clock } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, Clock } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -58,7 +58,7 @@ const setup = Effect.gen(function* () {
 		runId: "run-1",
 		severity: "high",
 		confidence: "medium",
-		timestamp: Date.now(),
+		timestamp: DateTime.nowUnsafe().epochMilliseconds,
 		...overrides,
 	})
 

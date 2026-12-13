@@ -5,7 +5,7 @@ import type {
 	McpServerErrorItem,
 	McpToolResponse,
 } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type {
 	McpCallItem,
 	McpClientItem,
@@ -113,8 +113,8 @@ export const failureKinds = (failures: Overview["failures"]): ReadonlyArray<McpF
 		failures,
 		(row) => row.errorType !== "tool_error" && !JSON_RPC_CODE.test(row.errorType),
 	)
-	const toolCount = Arr.reduce(toolErrors, 0, (sum, row) => sum + row.count)
-	const rpcCount = Arr.reduce(rpc, 0, (sum, row) => sum + row.count)
+	const toolCount = Arr.reduce(toolErrors, 0, (sum, row) => Num.sum(sum, row.count))
+	const rpcCount = Arr.reduce(rpc, 0, (sum, row) => Num.sum(sum, row.count))
 	return [
 		...Arr.map(named, (row): McpFailureKind => ({
 			label: row.errorType,

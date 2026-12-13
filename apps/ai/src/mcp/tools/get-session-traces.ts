@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr } from "effect"
 import { getSessionTraces } from "@maple/query-engine/observability"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
@@ -87,16 +87,16 @@ export function registerGetSessionTracesTool(server: McpToolRegistrar) {
 					device || "unknown client",
 					session.country || undefined,
 					session.errorCount > 0 ? `${session.errorCount} errors` : "no errors",
-					session.durationMs !== null ? `${Math.round(session.durationMs)}ms total` : undefined,
+					session.durationMs !== null ? `${Num.round(session.durationMs, 0)}ms total` : undefined,
 					session.activeTimeMs !== null
-						? `${Math.round(session.activeTimeMs)}ms active`
+						? `${Num.round(session.activeTimeMs, 0)}ms active`
 						: undefined,
-					session.idleTimeMs !== null ? `${Math.round(session.idleTimeMs)}ms idle` : undefined,
+					session.idleTimeMs !== null ? `${Num.round(session.idleTimeMs, 0)}ms idle` : undefined,
 				],
 				(part): part is string => part !== undefined,
 			)
 			// Drill-down hints: errored traces first, then the rest.
-			const ranked = [...traces].sort((a, b) => Number(b.hasError) - Number(a.hasError))
+			const ranked = [...traces].sort((a, b) => Num.subtract(Number(b.hasError), Number(a.hasError)))
 			return {
 				title: `Session ${session.sessionId}`,
 				scope: [
@@ -118,7 +118,7 @@ export function registerGetSessionTracesTool(server: McpToolRegistrar) {
 										t.traceId,
 										truncate(t.rootSpanName || "—", 40),
 										truncate(t.rootServiceName || "—", 30),
-										`${Math.round(t.durationMs)}ms`,
+										`${Num.round(t.durationMs, 0)}ms`,
 										t.hasError ? "✕" : "",
 										String(t.spanCount),
 									]),

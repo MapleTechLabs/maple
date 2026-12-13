@@ -1,7 +1,7 @@
 // Why a product-event count is empty when the events exist: they lack the identity counted by
 // (a billing webhook's event carries the account and no user). The tools that count by a key read
 // the events' identity coverage when they come back empty, and say which key would work.
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import { parseWarehouseDateTime, warehouseDateTime } from "@maple/query-engine"
 import type { FunnelKeyBy, FunnelStep } from "@maple/query-model"
@@ -67,7 +67,8 @@ export const identityNoteFor = <K extends FunnelKeyBy>(
 	const fitting = Arr.findFirst(
 		Arr.filter(KEY_BY_PREFERENCE, (candidate): candidate is K => Arr.contains(candidates, candidate)),
 		(candidate) =>
-			candidate !== keyBy && Arr.every(matched, (row) => carried(row, candidate) * 2 >= row.events),
+			candidate !== keyBy &&
+			Arr.every(matched, (row) => Num.multiply(carried(row, candidate), 2) >= row.events),
 	)
 	const onAll = Option.match(fitting, {
 		onNone: () => false,
@@ -86,7 +87,7 @@ export const identityNoteFor = <K extends FunnelKeyBy>(
 			...Arr.map(
 				uncounted,
 				(row) =>
-					`${subjects[row.step - 1] ?? "It"} matched ${formatNumber(row.events)} ${row.events === 1 ? "event" : "events"}, but none carries ${KEY_BY_IDENTITY[keyBy]}, so it cannot be counted by ${keyBy}: the 0 is missing identity, not something nobody did.`,
+					`${subjects[Num.decrement(row.step)] ?? "It"} matched ${formatNumber(row.events)} ${row.events === 1 ? "event" : "events"}, but none carries ${KEY_BY_IDENTITY[keyBy]}, so it cannot be counted by ${keyBy}: the 0 is missing identity, not something nobody did.`,
 			),
 			Option.match(fitting, {
 				onNone: () =>
@@ -113,7 +114,7 @@ export const sessionRetentionNote = (
 	readsSessions: boolean,
 	keptDays: number = DEFAULT_RETENTION_DAYS.sessions,
 ): string | undefined => {
-	const kept = nowMs - keptDays * 86_400_000
+	const kept = Num.subtract(nowMs, Num.multiply(keptDays, 86_400_000))
 	if (!readsSessions || parseWarehouseDateTime(window.startTime) >= kept) return undefined
 	const seesNothing = `Sessions are kept ${keptDays} ${keptDays === 1 ? "day" : "days"}: session steps, filters and dimensions see nothing before ${warehouseDateTime(kept)}`
 	return parseWarehouseDateTime(window.endTime) <= kept

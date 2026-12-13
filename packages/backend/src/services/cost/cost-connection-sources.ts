@@ -101,3 +101,27 @@ export const reconcileCostConnectionSources = Effect.fnUntraced(function* (
 
 	return { created: Arr.flatten(created).length, removed: removed.length }
 })
+
+/**
+ * Run after reconciliation in the credential write's transaction. Clear the old credential's
+ * backoff and revoke its lease so an in-flight pull cannot put the source back on hold.
+ */
+export const resetCostSourceForCredential = (
+	db: MapleDb,
+	now: number,
+	provider: CostConnectionProvider | "openrouter",
+	orgId: OrgId,
+	connectionRef: string,
+) =>
+	db.run(
+		PG.update(CostSources)
+			.set({
+				leaseUntil: null,
+				lastError: null,
+				lastErrorReason: null,
+				nextAttemptAt: null,
+				consecutiveFailures: 0,
+				updatedAt: now,
+			})
+			.where(($) => [$.orgId.eq(orgId), $.provider.eq(provider), $.connectionRef.eq(connectionRef)]),
+	)

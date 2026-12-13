@@ -46,7 +46,7 @@ import { catchAllServices } from "@maple/backend/services/security/findings/rows
 import type { OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { CloudSecurityStore } from "@maple/backend/services/cloud-security/CloudSecurityStore"
 import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
@@ -72,7 +72,10 @@ import {
 // and each framework's controls evaluated against them. Behind `SecurityProductAccess`.
 
 /** How far back telemetry (runtimes, scanner probes) is read. */
-export const COMPLIANCE_TELEMETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+export const COMPLIANCE_TELEMETRY_WINDOW_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60),
+	1000,
+)
 /** Open findings listed per control; the count covers the rest. */
 export const FAILING_LISTED = 25
 /** Rows listed per source as evidence at most, newest first; failing counts cover every row. */
@@ -528,7 +531,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 					const now = yield* Clock.currentTimeMillis
 					const params = {
 						orgId: tenant.orgId,
-						startTime: formatWarehouseDateTime(now - COMPLIANCE_TELEMETRY_WINDOW_MS),
+						startTime: formatWarehouseDateTime(Num.subtract(now, COMPLIANCE_TELEMETRY_WINDOW_MS)),
 						endTime: formatWarehouseDateTime(now),
 					}
 					const [runtimes, signatures, exposed] = yield* Effect.all(

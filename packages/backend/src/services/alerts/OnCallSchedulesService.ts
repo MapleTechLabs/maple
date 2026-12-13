@@ -58,6 +58,7 @@ import {
 	type OnCallShift,
 } from "@maple/alerting-core"
 import {
+	Number as Num,
 	Array as Arr,
 	Cache,
 	Context,
@@ -88,8 +89,8 @@ type ScheduleWriteError =
 type ScheduleReadError = AlertPersistenceError | OnCallScheduleNotFoundError
 
 /** How far ahead the overview draws each schedule, and how far it looks for the caller's own shifts. */
-export const ONCALL_OVERVIEW_SCHEDULE_MS = 14 * 24 * 60 * 60_000
-export const ONCALL_OVERVIEW_MY_SHIFTS_MS = 60 * 24 * 60 * 60_000
+export const ONCALL_OVERVIEW_SCHEDULE_MS = Num.multiply(Num.multiply(Num.multiply(14, 24), 60), 60_000)
+export const ONCALL_OVERVIEW_MY_SHIFTS_MS = Num.multiply(Num.multiply(Num.multiply(60, 24), 60), 60_000)
 export const MAX_ONCALL_OVERVIEW_MY_SHIFTS = 20
 
 /**
@@ -224,16 +225,16 @@ const NO_DIRECTORY = { ids: null, names: new Map<string, string>() } as const
 const scheduleNotFound = (scheduleId: OnCallScheduleId) =>
 	new OnCallScheduleNotFoundError({ message: "On-call schedule not found", scheduleId })
 
-const DAY_MS = 24 * 60 * 60_000
+const DAY_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 /** What a calendar feed shows: a week back, so a past shift does not vanish, and two months on. */
-export const ONCALL_CALENDAR_PAST_MS = 7 * DAY_MS
-export const ONCALL_CALENDAR_AHEAD_MS = 60 * DAY_MS
+export const ONCALL_CALENDAR_PAST_MS = Num.multiply(7, DAY_MS)
+export const ONCALL_CALENDAR_AHEAD_MS = Num.multiply(60, DAY_MS)
 /**
  * Shifts are rendered this far past each end of the feed's window, so one that straddles an end
  * keeps its real start and end (and so its event id) instead of the window's. It is the longest a
  * rotation shift can be; an override can be longer, and the range grows to hold the ones shown.
  */
-const ONCALL_CALENDAR_MARGIN_MS = 14 * DAY_MS
+const ONCALL_CALENDAR_MARGIN_MS = Num.multiply(14, DAY_MS)
 
 /** A shift's event id: stable across fetches, and no schedule or user id can be read off it. */
 const calendarShiftUid = (scheduleId: string, shift: { readonly userId: string; readonly startMs: number }) =>
@@ -336,7 +337,7 @@ const toDocument = (
 	const shiftOverrides = Arr.map(overrides, toOverride)
 	const presence = presenceOf(members)
 	const now = resolveOnCallAt(config, shiftOverrides, nowMs, presence)
-	const horizonMs = nowMs + ONCALL_GAP_LOOKAHEAD_MS
+	const horizonMs = Num.sum(nowMs, ONCALL_GAP_LOOKAHEAD_MS)
 	const gaps = uncoveredIntervals(
 		renderOnCall(config, shiftOverrides, nowMs, horizonMs, presence).final,
 		nowMs,
@@ -477,11 +478,11 @@ export class OnCallSchedulesService extends Context.Service<
 						...(toMs === null ? [] : [$.startsAt.lt(toMs)]),
 					])
 					.orderBy(["startsAt", "asc"])
-					.limit(MAX_ONCALL_FUTURE_OVERRIDES * 2),
+					.limit(Num.multiply(MAX_ONCALL_FUTURE_OVERRIDES, 2)),
 			)
 
 		const nowWindow = (nowMs: number) =>
-			[nowMs - ONCALL_LOOKAROUND_MS, nowMs + ONCALL_LOOKAROUND_MS] as const
+			[Num.subtract(nowMs, ONCALL_LOOKAROUND_MS), Num.sum(nowMs, ONCALL_LOOKAROUND_MS)] as const
 		/**
 		 * One schedule's overrides that decide who is on call at `atMs`: the nearest that ended before
 		 * it and the nearest that start after it (capped, each read from the instant outward, so older
@@ -535,9 +536,15 @@ export class OnCallSchedulesService extends Context.Service<
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.scheduleId.eq(scheduleId),
-									$.startsAt.lt(Math.max(...Arr.map(active, (o) => o.endsAt))),
-									$.endsAt.gt(Math.min(...Arr.map(active, (o) => o.startsAt))),
-									$.createdAt.gte(Math.min(...Arr.map(active, (o) => o.createdAt))),
+									$.startsAt.lt(
+										Num.ReducerMax.combineAll(Arr.map(active, (o) => o.endsAt)),
+									),
+									$.endsAt.gt(
+										Num.ReducerMin.combineAll(Arr.map(active, (o) => o.startsAt)),
+									),
+									$.createdAt.gte(
+										Num.ReducerMin.combineAll(Arr.map(active, (o) => o.createdAt)),
+									),
 								]),
 						)
 					: []
@@ -593,8 +600,8 @@ export class OnCallSchedulesService extends Context.Service<
 		) {
 			const nowMs = yield* runtime.now
 			const directory = yield* directoryOf(orgId)
-			const scheduleHorizonMs = nowMs + ONCALL_OVERVIEW_SCHEDULE_MS
-			const myHorizonMs = nowMs + ONCALL_OVERVIEW_MY_SHIFTS_MS
+			const scheduleHorizonMs = Num.sum(nowMs, ONCALL_OVERVIEW_SCHEDULE_MS)
+			const myHorizonMs = Num.sum(nowMs, ONCALL_OVERVIEW_MY_SHIFTS_MS)
 			const [rows, ahead, active] = yield* dbExecute((db) =>
 				Effect.all(
 					[
@@ -605,7 +612,12 @@ export class OnCallSchedulesService extends Context.Service<
 								.orderBy(["name", "asc"])
 								.limit(MAX_ONCALL_SCHEDULES_PER_ORG),
 						),
-						overlappingOverrides(db, orgId, nowMs - ONCALL_LOOKAROUND_MS, myHorizonMs),
+						overlappingOverrides(
+							db,
+							orgId,
+							Num.subtract(nowMs, ONCALL_LOOKAROUND_MS),
+							myHorizonMs,
+						),
 						// As in `list`: the window read is capped, and the overrides that decide who
 						// is on call now must never be the ones the cap drops.
 						db.run(
@@ -647,7 +659,7 @@ export class OnCallSchedulesService extends Context.Service<
 					Arr.filter(final, (shift) => shift.startMs < scheduleHorizonMs),
 					(shift): OnCallOverviewShift => ({
 						...shift,
-						endMs: Math.min(shift.endMs, scheduleHorizonMs),
+						endMs: Num.ReducerMin.combine(shift.endMs, scheduleHorizonMs),
 						continues: shift.continues || shift.endMs > scheduleHorizonMs,
 					}),
 				)
@@ -951,7 +963,7 @@ export class OnCallSchedulesService extends Context.Service<
 			if (request.endsAt <= request.startsAt) {
 				return yield* validationError("An override must end after it starts")
 			}
-			if (request.endsAt - request.startsAt > MAX_ONCALL_OVERRIDE_MS) {
+			if (Num.subtract(request.endsAt, request.startsAt) > MAX_ONCALL_OVERRIDE_MS) {
 				return yield* validationError("An override may last at most 90 days")
 			}
 			if (request.endsAt <= nowMs) {
@@ -1063,7 +1075,7 @@ export class OnCallSchedulesService extends Context.Service<
 		) {
 			yield* annotate(scheduleId)
 			if (toMs <= fromMs) return yield* validationError("The range must end after it starts")
-			const endMs = Math.min(toMs, fromMs + MAX_ONCALL_RENDER_RANGE_MS)
+			const endMs = Num.ReducerMin.combine(toMs, Num.sum(fromMs, MAX_ONCALL_RENDER_RANGE_MS))
 			const [row, overrides] = yield* dbExecute((db) =>
 				Effect.all([
 					findRow(db, orgId, scheduleId),
@@ -1182,33 +1194,45 @@ export class OnCallSchedulesService extends Context.Service<
 			}
 			const nowMs = yield* runtime.now
 			// Whole UTC days, so the window's own ends move once a day and not on every fetch.
-			const fromMs = Math.floor((nowMs - ONCALL_CALENDAR_PAST_MS) / DAY_MS) * DAY_MS
-			const toMs = Math.ceil((nowMs + ONCALL_CALENDAR_AHEAD_MS) / DAY_MS) * DAY_MS
+			const fromMs = Num.multiply(
+				Math.floor(Num.divideUnsafe(Num.subtract(nowMs, ONCALL_CALENDAR_PAST_MS), DAY_MS)),
+				DAY_MS,
+			)
+			const toMs = Num.multiply(
+				Math.ceil(Num.divideUnsafe(Num.sum(nowMs, ONCALL_CALENDAR_AHEAD_MS), DAY_MS)),
+				DAY_MS,
+			)
 			// Every override that could decide who holds a moment of an override the window shows.
 			const overrides = yield* dbExecute((db) =>
 				overlappingOverrides(
 					db,
 					schedule.orgId,
-					fromMs - MAX_ONCALL_OVERRIDE_MS,
-					toMs + MAX_ONCALL_OVERRIDE_MS,
+					Num.subtract(fromMs, MAX_ONCALL_OVERRIDE_MS),
+					Num.sum(toMs, MAX_ONCALL_OVERRIDE_MS),
 					schedule.id,
 				),
 			)
 			const shown = Arr.filter(overrides, (row) => row.endsAt > fromMs && row.startsAt < toMs)
-			const renderFromMs = Math.max(
-				fromMs - MAX_ONCALL_OVERRIDE_MS,
-				Math.min(fromMs - ONCALL_CALENDAR_MARGIN_MS, ...Arr.map(shown, (row) => row.startsAt)),
+			const renderFromMs = Num.ReducerMax.combine(
+				Num.subtract(fromMs, MAX_ONCALL_OVERRIDE_MS),
+				Num.ReducerMin.combineAll([
+					Num.subtract(fromMs, ONCALL_CALENDAR_MARGIN_MS),
+					...Arr.map(shown, (row) => row.startsAt),
+				]),
 			)
-			const renderToMs = Math.min(
-				toMs + MAX_ONCALL_OVERRIDE_MS,
-				Math.max(toMs + ONCALL_CALENDAR_MARGIN_MS, ...Arr.map(shown, (row) => row.endsAt)),
+			const renderToMs = Num.ReducerMin.combine(
+				Num.sum(toMs, MAX_ONCALL_OVERRIDE_MS),
+				Num.ReducerMax.combineAll([
+					Num.sum(toMs, ONCALL_CALENDAR_MARGIN_MS),
+					...Arr.map(shown, (row) => row.endsAt),
+				]),
 			)
 			const render = renderOnCall(
 				configOf(schedule),
 				Arr.map(overrides, toOverride),
 				renderFromMs,
 				renderToMs,
-				{ ...presenceOf(directory.ids), rangeLimitMs: renderToMs - renderFromMs },
+				{ ...presenceOf(directory.ids), rangeLimitMs: Num.subtract(renderToMs, renderFromMs) },
 			)
 			return Option.some(
 				renderOnCallCalendar({

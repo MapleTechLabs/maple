@@ -14,7 +14,7 @@ import {
 } from "@maple/domain/http/v2"
 import type { V2Source, V2SourceDeleteResponse, V2SourceUpdateParams } from "@maple/domain/http/v2"
 import { AwsConnectionId, GcpConnectorId, ScrapeTargetId } from "@maple/primitives"
-import { Effect, Option, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Option, Schema, Array as Arr } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { SourceUsageService } from "@maple/backend/services/org/SourceUsageService"
 import { SourcesService } from "@maple/backend/services/org/SourcesService"
@@ -25,7 +25,7 @@ import { diffAuditChanges, pickPresentFields } from "@/routes/v2/audit-changes"
 
 const encodePublicSourceId = Schema.encodeSync(SourcePublicId)
 const decodePublicSourceId = Schema.decodeUnknownOption(SourcePublicId)
-const toIsoTimestamp = (epochMs: number) => timestamp(new Date(epochMs).toISOString())
+const toIsoTimestamp = (epochMs: number) => timestamp(DateTime.formatIso(DateTime.makeUnsafe(epochMs)))
 
 const decodeScrapeTargetId = Schema.decodeUnknownOption(ScrapeTargetId)
 const decodeGcpConnectorId = Schema.decodeUnknownOption(GcpConnectorId)

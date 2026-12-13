@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { makeClerkApi } from "@maple/auth"
 import { OrgId } from "@maple/domain/http"
-import { Array as Arr, Effect, Layer, Redacted, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, Redacted, Schema, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import {
 	disambiguatedName,
@@ -15,7 +15,7 @@ import {
 const connections = (total: number) => (offset: number) =>
 	Effect.succeed({
 		totalCount: total,
-		data: Arr.map(Arr.range(offset, Math.min(offset + 100, total) - 1), (i) => ({
+		data: Arr.map(Arr.range(offset, Num.ReducerMin.combine(offset + 100, total) - 1), (i) => ({
 			id: `ent_${i}`,
 			domains: i === total - 1 ? ["Partner.io"] : [`org${i}.example`],
 		})),
@@ -61,7 +61,7 @@ describe("scanClaimedDomains", () => {
 			offsets.push(offset)
 			return Effect.succeed({
 				totalCount: 150,
-				data: Arr.map(Arr.range(offset, Math.min(offset + 50, 150) - 1), (i) => ({
+				data: Arr.map(Arr.range(offset, Num.ReducerMin.combine(offset + 50, 150) - 1), (i) => ({
 					id: `ent_${i}`,
 					domains: i === 75 ? ["partner.io"] : [`org${i}.example`],
 				})),
@@ -115,7 +115,7 @@ describe("connection name collisions", () => {
 		(offset: number) =>
 			Effect.succeed({
 				totalCount: total,
-				data: Arr.map(Arr.range(offset, Math.min(offset + pageSize, total) - 1), (i) =>
+				data: Arr.map(Arr.range(offset, Num.ReducerMin.combine(offset + pageSize, total) - 1), (i) =>
 					i === at
 						? { id: "ent_owner", name: "Okta" }
 						: { id: `ent_${i}`, name: `Connection ${i}` },

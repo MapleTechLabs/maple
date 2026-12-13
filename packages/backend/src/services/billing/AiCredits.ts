@@ -8,7 +8,7 @@ import { AI_CREDITS_FEATURE_ID, aiCardGateOf } from "@maple/domain/billing"
 import { BillingCustomer } from "@maple/domain/http"
 import type { OrgId } from "@maple/primitives"
 import { EdgeCacheService } from "@maple/cache"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import {
 	decodeUpstream,
@@ -49,8 +49,8 @@ const creditsResetAt = (customer: BillingCustomer, nextResetAt: number | null | 
 		(sub) => Option.fromNullishOr(sub.currentPeriodEnd),
 	)
 	if (Option.isSome(cycleEnd)) return cycleEnd.value
-	const now = new Date(nowMs)
-	return Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+	const now = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))
+	return Date.UTC(now.getUTCFullYear(), Num.increment(now.getUTCMonth()), 1)
 }
 
 export const missingAiCredits = (
@@ -105,7 +105,7 @@ export const missingAiCredits = (
 			limit.overageLimit !== undefined,
 	).pipe(Option.flatMap((limit) => Option.fromUndefinedOr(limit.overageLimit)))
 	if (Option.isNone(cap)) return Option.none()
-	const overage = (balance.usage ?? 0) - (balance.granted ?? 0)
+	const overage = Num.subtract(balance.usage ?? 0, balance.granted ?? 0)
 	if (overage < cap.value) return Option.none()
 	return Option.some(
 		new AiCreditsExhausted({

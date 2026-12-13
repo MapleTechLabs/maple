@@ -42,7 +42,7 @@ const drawn = (model: ServiceMapModel) =>
 		s.given(model)
 		s.loaded("windows", { window: MAP_WINDOW, facetsWindow: MAP_FACETS_WINDOW, nowMs: MAP_NOW })
 			.loaded("facets", ["production"])
-			.loaded("bundle", new MapBundleBox(TWO_SERVICES))
+			.loaded("bundle", new MapBundleBox(TWO_SERVICES, { ...MAP_WINDOW, deploymentEnv: "production" }))
 			.loaded("cloudflare", new CloudflareStatsBox({ services: [] }))
 			.loaded("planetscaleStats", new PlanetScaleStatsBox({ databases: [] }))
 			.loaded("planetscaleInventory", [])

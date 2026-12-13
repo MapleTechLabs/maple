@@ -3,7 +3,7 @@ import { createChartRendererAdapter } from "@tanstack/charts/adapter/renderer"
 import { canvasChartRenderer } from "@tanstack/charts/canvas"
 import { renderChartSvg } from "@tanstack/charts/svg"
 import { createSvgChartRenderer } from "@tanstack/charts/svg/renderer"
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import type { ChartSpec, ChartTooltip } from "./chart-spec"
 import type { BuiltChart } from "./definitions/built-chart"
 
@@ -25,7 +25,7 @@ export interface TimeAxis {
 
 const timeAxisOf = (scale: ResolvedScale | undefined): Option.Option<TimeAxis> => {
 	const start = scale?.domain[0]
-	const end = scale?.domain[scale.domain.length - 1]
+	const end = scale?.domain[Num.decrement(scale.domain.length)]
 	return scale !== undefined && start instanceof Date && end instanceof Date
 		? Option.some({
 				domainStartMs: start.getTime(),
@@ -46,7 +46,7 @@ export interface ValueAxis {
 
 const valueAxisOf = (scale: ResolvedScale | undefined): Option.Option<ValueAxis> => {
 	const start = scale?.domain[0]
-	const end = scale?.domain[scale.domain.length - 1]
+	const end = scale?.domain[Num.decrement(scale.domain.length)]
 	return scale !== undefined && typeof start === "number" && typeof end === "number" && start !== end
 		? Option.some({
 				valueStart: start,

@@ -10,7 +10,7 @@
 // plus the legacy aliases real spans still emit. The labels live here because a
 // label is a UI decision the convention does not make.
 
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 import { formatDuration } from "./format"
 
@@ -285,7 +285,7 @@ function labelOf(key: string, group: string): string {
 	// alone is the label — `gen_ai.usage.reasoning_tokens` reads as "Reasoning
 	// Tokens" under "Token usage", beside the counts it belongs with.
 	const namespace = namespaceOf(key)
-	const remainder = group === "other" ? path : Str.slice(namespace.length + 1)(path)
+	const remainder = group === "other" ? path : Str.slice(Num.increment(namespace.length))(path)
 	return humanizeKeyPath(remainder === "" ? path : remainder)
 }
 
@@ -297,7 +297,7 @@ function namespaceOf(key: string): string {
 function humanizeKeyPath(path: string): string {
 	const words = Arr.map(
 		Arr.filter(Str.split(/[._]/)(path), (part) => part !== ""),
-		(word) => (word === "id" ? "ID" : Str.toUpperCase(Str.slice(0, 1)(word)) + Str.slice(1)(word)),
+		(word) => (word === "id" ? "ID" : `${Str.toUpperCase(Str.slice(0, 1)(word))}${Str.slice(1)(word)}`),
 	)
 	return words.length === 0 ? path : Arr.join(words, " ")
 }
@@ -306,7 +306,7 @@ function humanizeKeyPath(path: string): string {
 function compareFields(a: GenAiField, b: GenAiField): number {
 	const orderA = FIELD_ORDER.get(a.key) ?? Number.MAX_SAFE_INTEGER
 	const orderB = FIELD_ORDER.get(b.key) ?? Number.MAX_SAFE_INTEGER
-	if (orderA !== orderB) return orderA - orderB
+	if (orderA !== orderB) return Num.subtract(orderA, orderB)
 	return Str.localeCompare(b.key)(a.key)
 }
 
@@ -318,7 +318,7 @@ function formatValue(key: string, rawValue: string): string {
 	}
 	if (key === TIME_TO_FIRST_TOKEN_KEY) {
 		const parsed = Number(rawValue)
-		return Number.isFinite(parsed) ? formatDuration(parsed * 1000) : rawValue
+		return Number.isFinite(parsed) ? formatDuration(Num.multiply(parsed, 1000)) : rawValue
 	}
 	if (LIST_KEYS.has(key)) {
 		const flat = parseFlatArray(rawValue)

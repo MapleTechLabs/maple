@@ -15,7 +15,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { skeletonMeterClass } from "@maple/views/kit/skeleton.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { StatRail, type StatRailColumns, StatRailItem } from "../../../kit/StatRail"
 import { AnalyticsPanel } from "./AnalyticsPanel"
 
@@ -23,7 +23,8 @@ import { AnalyticsPanel } from "./AnalyticsPanel"
 export const TITLE_WIDTHS = ["w-[62%]", "w-[48%]", "w-[71%]", "w-[40%]", "w-[56%]", "w-[66%]"]
 export const META_WIDTHS = ["w-[34%]", "w-[42%]", "w-[28%]", "w-[38%]", "w-[24%]", "w-[44%]"]
 
-export const pick = (widths: ReadonlyArray<string>, index: number) => widths[index % widths.length]
+export const pick = (widths: ReadonlyArray<string>, index: number) =>
+	widths[Num.remainder(index, widths.length)]
 
 export const rows = <T>(count: number, row: (index: number) => T): ReadonlyArray<T> => Arr.makeBy(count, row)
 
@@ -166,7 +167,9 @@ const RepositoryRows = <M>(h: Html.H<M>, title: string) =>
 			rows(5, (index) =>
 				HStack(h, { gap: "2.5", align: "center", as: "li", className: "h-8 py-1.5" }).children(
 					Bar(h, "size-4 shrink-0 rounded-full"),
-					h.span.class("min-w-0 flex-1").children(Bar(h, cn("h-3", pick(TITLE_WIDTHS, index + 1)))),
+					h.span
+						.class("min-w-0 flex-1")
+						.children(Bar(h, cn("h-3", pick(TITLE_WIDTHS, Num.increment(index))))),
 					Bar(h, "h-3 w-6"),
 				),
 			),

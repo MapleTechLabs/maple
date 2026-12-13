@@ -1,7 +1,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
+import { formatRate } from "@maple/ui/lib/format"
 import { BrowserHost, Html } from "effect/ui/html"
-import { Array as Arr, Effect, Fiber, Layer, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Fiber, Layer, Option, Record as Rec, Schema } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import {
 	DEFAULT_BENCH_PARAMS,
@@ -10,6 +11,8 @@ import {
 } from "../../fixtures/service-map-bench-fixture"
 import { computeNodePositions, DEFAULT_LAYOUT_CONFIG } from "../../service-map/graph/service-map-utils"
 import { buildSourceGraph } from "../../service-map/map/graph"
+import { compileTracks, type PathCache } from "../../service-map/map/particle-tracks"
+import { animate, TRACKS_ATTRIBUTE } from "../../service-map/map/particles"
 import * as ServiceMap from "../../service-map/map/service-map"
 import * as Canvas from "../../service-map/xyflow/canvas"
 import { ServiceMapView } from "./ServiceMapView"
@@ -95,11 +98,12 @@ const launched: Array<Fiber.Fiber<unknown, unknown>> = []
 afterEach(async () => {
 	await Effect.runPromise(Effect.forEach(launched.splice(0), Fiber.interrupt, { discard: true }))
 	document.body.replaceChildren()
-	document.head.querySelectorAll("style").forEach((style) => style.remove())
+	document.getElementById("map-pan-test-style")?.remove()
 })
 
 const start = () => {
 	const style = document.createElement("style")
+	style.id = "map-pan-test-style"
 	style.textContent = CSS
 	document.head.append(style)
 	const root = document.createElement("div")
@@ -129,7 +133,114 @@ const settled = (quietMs: number) =>
 		})
 	})
 
-describe("service map pan in the browser", () => {
+describe("service map in the browser", () => {
+	test("focusing a connection exposes its own rate and whether it is estimated", async () => {
+		start()
+		const { edges } = laidOut().graph
+		for (const sampled of [false, true]) {
+			const edge = Option.getOrThrow(Arr.findFirst(edges, (e) => e.data?.hasSampling === sampled))
+			const data = Option.getOrThrow(Option.fromNullishOr(edge.data))
+			const rate = sampled ? data.estimatedCallsPerSecond : data.callsPerSecond
+			const group = await vi.waitFor(() =>
+				Option.getOrThrow(
+					Option.fromNullishOr(
+						document.querySelector<SVGGElement>(`.react-flow__edge[data-id="${edge.id}"]`),
+					),
+				),
+			)
+			group.focus()
+			expect(document.activeElement).toBe(group)
+			expect(group.getAttribute("aria-label")).toContain(
+				`, ${sampled ? "estimated " : ""}${formatRate(rate)} calls per second`,
+			)
+		}
+	})
+
+	test("database connections use card names in tooltips and accessible labels", async () => {
+		start()
+		await vi.waitFor(() => {
+			expect(document.querySelector('.react-flow__edges [title*="→ bench_db_"]')).not.toBeNull()
+			expect(document.querySelector('.react-flow__edge[aria-label*=" to bench_db_"]')).not.toBeNull()
+		})
+		expect(document.querySelector('.react-flow__edges [title*="db:"]')).toBeNull()
+		expect(document.querySelector('.react-flow__edge[aria-label*="db:"]')).toBeNull()
+	})
+
+	test("packets clear the source dot and the arrow for a full dash cycle", () => {
+		const canvas = document.createElement("canvas")
+		canvas.style.cssText = "width: 180px; height: 24px"
+		canvas.setAttribute(
+			TRACKS_ATTRIBUTE,
+			'[{"id":"api-db","path":"M10,12 H160","callsPerSecond":60,"sourceColor":"steelblue"}]',
+		)
+		document.body.append(canvas)
+		const ctx = Option.getOrThrow(Option.fromNullishOr(canvas.getContext("2d")))
+		vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] })
+		const stop = animate(canvas)
+		try {
+			const dpr = canvas.width / 180
+			const hasInk = (x: number, width: number) =>
+				ctx
+					.getImageData(x * dpr, 11 * dpr, width * dpr, 2 * dpr)
+					.data.some((value, i) => i % 4 === 3 && value > 0)
+			const interior = () =>
+				ctx.getImageData(32 * dpr, 11 * dpr, 96 * dpr, 2 * dpr).data.filter((_, i) => i % 4 === 3)
+			vi.advanceTimersToNextFrame()
+			const initial = interior()
+			// One 18px repeat at 35px/s takes just over half a second.
+			for (let frame = 0; frame < 36; frame++) {
+				vi.advanceTimersToNextFrame()
+				expect(hasInk(9, 8)).toBe(false)
+				expect(hasInk(32, 96)).toBe(true)
+				expect(hasInk(153, 17)).toBe(false)
+				if (frame === 15) expect(interior()).not.toEqual(initial)
+			}
+		} finally {
+			stop()
+			vi.useRealTimers()
+		}
+	})
+
+	test("busier routes get closer packets without restarting the motion or rebuilding the path", () => {
+		const cache: PathCache = new Map()
+		const link = {
+			id: "web-api",
+			sourceColor: "steelblue",
+			path: "M0,0 H64 Q80,0 80,16 V48 Q80,64 96,64 H160",
+			callsPerSecond: 10,
+		}
+		const first = Option.getOrThrow(Arr.head(compileTracks([link], cache)))
+		const refreshed = compileTracks(
+			[{ ...link, callsPerSecond: 80, sourceColor: "coral" }],
+			cache,
+			new Map([[link.id, 0.42]]),
+		)
+		const next = Option.getOrThrow(Arr.head(refreshed))
+		expect(next.line).toBe(first.line)
+		expect(next.sourceColor).toBe("coral")
+		expect(next.headColor).not.toBe(first.headColor)
+		expect(next.phase).toBe(0.42)
+		expect(next.spacing).toBeLessThan(first.spacing)
+		expect(next.dash[0]).toBe(first.dash[0])
+	})
+
+	test("reduced motion keeps comparable throughput bars and directional links", async () => {
+		start()
+		await vi.waitFor(() => expect(document.querySelector(".react-flow__edge-path")).not.toBeNull())
+		const { nodes } = laidOut().graph
+		const peak = Arr.reduce(nodes, 0, (max, node) => Num.ReducerMax.combine(max, node.data.throughput))
+		expect(peak).toBeGreaterThan(0)
+		for (const { id, data } of nodes) {
+			const meter = document.querySelector(`[data-testid="rf__node-${id}"] [role="meter"]`)
+			expect(meter?.getAttribute("aria-valuemax")).toBe(String(peak))
+			expect(meter?.getAttribute("aria-valuenow")).toBe(String(data.throughput))
+			const fill = meter?.querySelector<HTMLElement>("div")
+			expect(Number.parseFloat(fill?.style.width ?? "")).toBeCloseTo((data.throughput / peak) * 100)
+		}
+		expect(document.querySelector("canvas[data-tracks]")).toBeNull()
+		expect(document.querySelector(".react-flow__edge-path + path")).not.toBeNull()
+	})
+
 	test("a pan step moves the camera and reuses the node, edge and minimap layers", async () => {
 		start()
 		await vi.waitFor(() =>

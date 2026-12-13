@@ -1,6 +1,17 @@
 import { Resolver } from "node:dns/promises"
 import { isIP } from "node:net"
-import { Clock, Context, Duration, Effect, Layer, Result, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Result,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import type { UptimeDnsConfig, UptimeDnsRecordType } from "@maple/domain/uptime"
 import { isPrivateAddress, parseExternalUrl } from "@maple/safe-fetch"
 import { errorCodeOf, failed, formatSeconds, type ProbeOutcome, succeeded } from "./UptimeProbe"
@@ -102,7 +113,7 @@ const MAX_LISTED_ANSWERS = 3
 
 const stripTrailingDots = (value: string): string => {
 	let end = value.length
-	while (end > 0 && value[end - 1] === ".") end -= 1
+	while (end > 0 && value[Num.decrement(end)] === ".") end = Num.decrement(end)
 	return Str.slice(0, end)(value)
 }
 
@@ -156,7 +167,7 @@ const describeMismatch = (
 	const listed = Arr.map(quotable.slice(0, MAX_LISTED_ANSWERS), (answer) =>
 		formatAnswer(config.recordType, answer),
 	)
-	const unlisted = answers.length - listed.length
+	const unlisted = Num.subtract(answers.length, listed.length)
 	const more = unlisted > 0 ? ` and ${unlisted} more` : ""
 	return `${config.recordType} records for ${config.hostname} are ${Arr.join(listed, ", ")}${more}, expected ${expected}`
 }
@@ -186,7 +197,8 @@ export class UptimeDnsProbe extends Context.Service<UptimeDnsProbe, UptimeDnsPro
 						Effect.timeout(Duration.millis(config.timeoutMs)),
 						Effect.result,
 					)
-					const durationMs = (yield* Clock.currentTimeMillis) - startedAt
+					const currentTimeMs = yield* Clock.currentTimeMillis
+					const durationMs = Num.subtract(currentTimeMs, startedAt)
 					if (Result.isFailure(result)) {
 						const error = result.failure
 						return error._tag === "TimeoutError" || error.code === "ETIMEOUT"

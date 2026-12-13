@@ -6,7 +6,7 @@ import type { AuditTrailEventsRow } from "@maple/domain/tinybird"
 import type { OrgId } from "@maple/primitives"
 import type { auditTrailEventsQuery } from "@maple/query-engine/ch"
 import { warehouseDateTime64 } from "@maple/query-engine/datetime"
-import { DateTime, Option, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Schema, String as Str } from "effect"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const decodeRawJson = Schema.decodeUnknownOption(
@@ -55,7 +55,7 @@ export const auditTrailEventToRow = (
 	OriginCountry: event.originCountry ?? "",
 	UserAgent: event.userAgent ?? "",
 	Raw: event.raw === undefined ? "" : encodeJson(event.raw),
-	Version: VERSION_CEILING_MS - ingestedAtMs,
+	Version: Num.subtract(VERSION_CEILING_MS, ingestedAtMs),
 })
 
 /** `''` in the warehouse row is "absent". */

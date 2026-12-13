@@ -10,7 +10,7 @@ import type {
 	CancellationReviewedSubscription,
 } from "@maple/domain/http"
 import { CancellationBillingInterval, CancellationStripeReason } from "@maple/domain/http"
-import { Option, Cause, Context, Effect, Layer, Order, Schema, Array as Arr } from "effect"
+import { Number as Num, Option, Cause, Context, Effect, Layer, Order, Schema, Array as Arr } from "effect"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { ensureOk } from "@maple/backend/services/billing/autumn-client"
 import { StripeClient } from "@maple/backend/services/billing/stripe-http"
@@ -21,9 +21,9 @@ import { DAY_MS } from "./snapshot"
 export const OTHER_SUBSCRIPTIONS_SHOWN = 10
 /** Invoices shown, newest first. */
 export const INVOICES_SHOWN = 12
-const CHARGE_WINDOW_MS = 180 * DAY_MS
+const CHARGE_WINDOW_MS = Num.multiply(180, DAY_MS)
 /** A Stripe cancellation this far from the reviewed one is another cancellation. */
-const SAME_CANCELLATION_MS = 2 * DAY_MS
+const SAME_CANCELLATION_MS = Num.multiply(2, DAY_MS)
 /** A subscription cancelled this close to another one starting was switched, not left. */
 const PLAN_SWITCH_MS = DAY_MS
 /** Abandoned checkouts: the first payment never went through. */
@@ -34,7 +34,7 @@ const PART_TIMEOUT = "8 seconds"
 const Nullable = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.NullOr(schema))
 
 /** Stripe stamps seconds. */
-const daysBefore = (atMs: number, seconds: number) => daysBeforeCancel(atMs, seconds * 1000)
+const daysBefore = (atMs: number, seconds: number) => daysBeforeCancel(atMs, Num.multiply(seconds, 1000))
 
 /**
  * The Stripe subscription a cancellation at `atMs` ended: the one cancelled
@@ -45,7 +45,7 @@ export const reviewedSubscriptionOf = <S extends { readonly canceledAt?: number 
 	subscriptions: ReadonlyArray<S>,
 	atMs: number,
 ): S | undefined => {
-	const distance = (sub: S) => Math.abs((sub.canceledAt ?? 0) * 1000 - atMs)
+	const distance = (sub: S) => Math.abs(Num.subtract(Num.multiply(sub.canceledAt ?? 0, 1000), atMs))
 	return Arr.sortWith(
 		Arr.filter(subscriptions, (sub) => sub.canceledAt != null && distance(sub) <= SAME_CANCELLATION_MS),
 		distance,
@@ -115,7 +115,9 @@ const reviewedOf = (sub: StripeSubscription, atMs: number): CancellationReviewed
 	// either way the interval's cost is unknown, not 0.
 	const fixedCents =
 		fixed.length > 0 && Arr.every(fixed, (item) => item.price.unitAmount != null)
-			? Arr.reduce(fixed, 0, (sum, item) => sum + (item.price.unitAmount ?? 0) * (item.quantity ?? 1))
+			? Arr.reduce(fixed, 0, (sum, item) =>
+					Num.sum(sum, Num.multiply(item.price.unitAmount ?? 0, item.quantity ?? 1)),
+				)
 			: null
 	const discount = Option.getOrUndefined(decodeDiscount(sub.discounts?.[0]))
 	return {
@@ -124,14 +126,16 @@ const reviewedOf = (sub: StripeSubscription, atMs: number): CancellationReviewed
 		trialStartedDaysBeforeCancel: sub.trialStart == null ? null : daysBefore(atMs, sub.trialStart),
 		trialEndedDaysBeforeCancel: sub.trialEnd == null ? null : daysBefore(atMs, sub.trialEnd),
 		interval,
-		pricePerIntervalDollars: fixedCents === null ? null : fixedCents / 100,
+		pricePerIntervalDollars: fixedCents === null ? null : Num.divideUnsafe(fixedCents, 100),
 		discount:
 			discount === undefined
 				? null
 				: {
 						percentOff: discount.coupon.percentOff ?? null,
 						amountOffDollars:
-							discount.coupon.amountOff == null ? null : discount.coupon.amountOff / 100,
+							discount.coupon.amountOff == null
+								? null
+								: Num.divideUnsafe(discount.coupon.amountOff, 100),
 						duration: discount.coupon.duration,
 						endsDaysBeforeCancel: discount.end == null ? null : daysBefore(atMs, discount.end),
 					},
@@ -145,7 +149,9 @@ const otherOf = (
 	atMs: number,
 ): CancellationOtherSubscription => {
 	const canceledAt =
-		sub.canceledAt != null && knownAtCancel(atMs, sub.canceledAt * 1000) ? sub.canceledAt : null
+		sub.canceledAt != null && knownAtCancel(atMs, Num.multiply(sub.canceledAt, 1000))
+			? sub.canceledAt
+			: null
 	return {
 		startedDaysBeforeCancel: daysBefore(atMs, sub.startDate),
 		canceledDaysBeforeCancel: canceledAt === null ? null : daysBefore(atMs, canceledAt),
@@ -154,7 +160,7 @@ const otherOf = (
 			(next) =>
 				next !== sub &&
 				canceledAt !== null &&
-				Math.abs(next.startDate - canceledAt) * 1000 <= PLAN_SWITCH_MS,
+				Num.multiply(Math.abs(Num.subtract(next.startDate, canceledAt)), 1000) <= PLAN_SWITCH_MS,
 		),
 		status: canceledAt === null && sub.canceledAt != null ? "active" : sub.status,
 		surveyFeedback: canceledAt === null ? null : (sub.cancellationDetails?.feedback ?? null),
@@ -173,7 +179,8 @@ export const subscriptionsEvidenceOf = (response: unknown, atMs: number) =>
 					Arr.sortWith(
 						Arr.filter(
 							started,
-							(sub) => sub !== reviewed && knownAtCancel(atMs, sub.startDate * 1000),
+							(sub) =>
+								sub !== reviewed && knownAtCancel(atMs, Num.multiply(sub.startDate, 1000)),
 						),
 						(sub: { readonly startDate: number }) => sub.startDate,
 						Order.flip(Order.Number),
@@ -274,8 +281,8 @@ export const chargesEvidenceOf = (response: unknown, atMs: number) =>
 				Arr.filter(
 					data,
 					(charge) =>
-						charge.created * 1000 >= atMs - CHARGE_WINDOW_MS &&
-						knownAtCancel(atMs, charge.created * 1000),
+						Num.multiply(charge.created, 1000) >= Num.subtract(atMs, CHARGE_WINDOW_MS) &&
+						knownAtCancel(atMs, Num.multiply(charge.created, 1000)),
 				),
 				(charge: { readonly created: number }) => charge.created,
 				Order.flip(Order.Number),

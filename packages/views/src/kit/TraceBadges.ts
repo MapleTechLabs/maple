@@ -3,7 +3,7 @@
 import type { Html } from "effect/ui/html"
 import { httpStatusTone } from "@maple/ui/lib/http"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { badgeVariants } from "./badge.styles"
 import { copyableBadgeStyles } from "./copyable-badge.styles"
 import { Badge } from "./Display"
@@ -62,7 +62,7 @@ export const ServicePills = <M>(
 					services.length > VISIBLE_SERVICES &&
 						Badge(h, { variant: "outline", className: "text-3xs" }).children(
 							"+",
-							String(services.length - VISIBLE_SERVICES),
+							String(Num.subtract(services.length, VISIBLE_SERVICES)),
 						),
 				)
 

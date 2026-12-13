@@ -1,6 +1,6 @@
 /** What the MCP session views compute from a read, framework free. */
 import type { McpSessionItem, McpSessionRequestItem } from "@maple/domain/http"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 /** Who a session's row names: `user.name`/`user.email`, else the id, else `anonymous`. */
 export const sessionUserLabel = (user: string | null, userName: string | null): string =>
@@ -9,15 +9,15 @@ export const sessionUserLabel = (user: string | null, userName: string | null): 
 /** The median session length, first request to last; none without sessions. */
 export const medianLengthMs = (sessions: ReadonlyArray<McpSessionItem>): number | undefined => {
 	const lengths = Arr.sort(
-		Arr.map(sessions, (row) => row.lastSeenMs - row.firstSeenMs),
+		Arr.map(sessions, (row) => Num.subtract(row.lastSeenMs, row.firstSeenMs)),
 		Order.Number,
 	)
-	const middle = Math.floor(lengths.length / 2)
+	const middle = Math.floor(Num.divideUnsafe(lengths.length, 2))
 	return lengths.length === 0
 		? undefined
-		: lengths.length % 2 === 1
+		: Num.remainder(lengths.length, 2) === 1
 			? lengths[middle]
-			: ((lengths[middle - 1] ?? 0) + (lengths[middle] ?? 0)) / 2
+			: Num.divideUnsafe(Num.sum(lengths[Num.decrement(middle)] ?? 0, lengths[middle] ?? 0), 2)
 }
 
 /** The session's tool calls, its other requests (`initialize`, `tools/list`) left out. */
@@ -27,10 +27,13 @@ export const sessionCalls = (
 
 /** First request to last, as the sessions list measures it. */
 export const sessionLengthMs = (requests: ReadonlyArray<McpSessionRequestItem>): number =>
-	Option.getOrElse(
-		Option.map(Arr.last(requests), (last) => last.timeMs),
-		() => 0,
-	) - (requests[0]?.timeMs ?? 0)
+	Num.subtract(
+		Option.getOrElse(
+			Option.map(Arr.last(requests), (last) => last.timeMs),
+			() => 0,
+		),
+		requests[0]?.timeMs ?? 0,
+	)
 
 /** The most first; ties keep their first-seen order. */
 const mostFirst = <A>(count: (entry: A) => number) => Order.flip(Order.mapInput(Order.Number, count))
@@ -42,7 +45,7 @@ export const linkedAgentSessions = (
 	const counts = Arr.reduce(requests, new Map<string, number>(), (acc, row) =>
 		row.agentSessionId === null
 			? acc
-			: new Map(acc).set(row.agentSessionId, (acc.get(row.agentSessionId) ?? 0) + 1),
+			: new Map(acc).set(row.agentSessionId, Num.increment(acc.get(row.agentSessionId) ?? 0)),
 	)
 	return Arr.sort(
 		Arr.map([...counts], ([sessionId, count]) => ({ sessionId, requests: count })),
@@ -60,9 +63,9 @@ export const sessionToolsOf = (
 		const entry = acc.get(row.tool) ?? { tool: row.tool, calls: 0, errors: 0, durationNs: 0 }
 		return new Map(acc).set(row.tool, {
 			tool: row.tool,
-			calls: entry.calls + 1,
-			errors: entry.errors + (row.errorType === null ? 0 : 1),
-			durationNs: entry.durationNs + row.durationNs,
+			calls: Num.increment(entry.calls),
+			errors: Num.sum(entry.errors, row.errorType === null ? 0 : 1),
+			durationNs: Num.sum(entry.durationNs, row.durationNs),
 		})
 	})
 	return Arr.sort(

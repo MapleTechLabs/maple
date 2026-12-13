@@ -6,7 +6,7 @@ import { V2SourceUsage } from "@maple/domain/http/v2"
 import { SourceId } from "@maple/primitives"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import * as ChartMessages from "@maple/views/charts/chart"
-import { Clock, DateTime, Effect, Schema } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema } from "effect"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { SourcesListTag } from "../../../queries/sources"
 import { ConnectionEvent } from "./connection-events"
@@ -90,7 +90,11 @@ export class PauseSource extends Command.Service<PauseSource>()("sources/Pause",
 								until:
 									hours === null
 										? null
-										: DateTime.formatIso(DateTime.makeUnsafe(now + hours * HOUR_MS)),
+										: DateTime.formatIso(
+												DateTime.makeUnsafe(
+													Num.sum(now, Num.multiply(hours, HOUR_MS)),
+												),
+											),
 							},
 						}),
 					).pipe(settle((failure) => Msg.CompletedPause({ failure }))),

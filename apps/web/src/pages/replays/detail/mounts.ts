@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The player's Mounts: the engine per seed, the trailing-range feeds and the page's keys. */
 import { Mount } from "effect/ui"
-import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
+import { watchPlayerInput } from "./player-input"
 import { Effect, Queue, Schedule, Schema, Stream } from "effect"
 import { REPLAY_EVENTS, runReplayEngine } from "../recording/replay-engine-mount"
 import { ReplayDetailMessage as Msg } from "./messages"
@@ -55,53 +55,11 @@ export const FeedReplayEvents = Mount.makeStream(
 		),
 )
 
-/** ToggleFullscreen fullscreens the figure, not the studio element the watcher mounts on. */
-export const isFigureFullscreen = (fullscreen: Pick<Element, "hasAttribute"> | null): boolean =>
-	fullscreen !== null && fullscreen.hasAttribute("data-replay-figure")
-
-const SEEK_STEP_MS = 5000
-
-/** The player's keyboard shortcuts and `fullscreenchange`, for the studio's lifetime. */
-export const WatchReplayPlayerKeys = Mount.makeStream("WatchReplayPlayerKeys", {}, (_element: Element) =>
+/** Both scrubbers and the shortcuts share the studio's lifetime, including fullscreen. */
+export const WatchReplayPlayer = Mount.makeStream("WatchReplayPlayer", {}, (element: HTMLElement) =>
 	Stream.callback<Msg>((queue) =>
 		Effect.acquireRelease(
-			Effect.sync(() => {
-				const onKey = (event: KeyboardEvent) => {
-					if (
-						event.metaKey ||
-						event.ctrlKey ||
-						event.altKey ||
-						isEditableTarget(event.target) ||
-						isDialogOpen()
-					)
-						return
-					if (event.code === "Space") {
-						event.preventDefault()
-						Queue.offerUnsafe(queue, Msg.ClickedPlay())
-					} else if (event.code === "ArrowLeft" || event.code === "ArrowRight") {
-						event.preventDefault()
-						Queue.offerUnsafe(
-							queue,
-							Msg.RequestedSeekBy({
-								deltaMs: event.code === "ArrowLeft" ? -SEEK_STEP_MS : SEEK_STEP_MS,
-							}),
-						)
-					}
-				}
-				const onFullscreen = () =>
-					Queue.offerUnsafe(
-						queue,
-						Msg.ChangedFullscreen({
-							isFullscreen: isFigureFullscreen(document.fullscreenElement),
-						}),
-					)
-				window.addEventListener("keydown", onKey)
-				document.addEventListener("fullscreenchange", onFullscreen)
-				return () => {
-					window.removeEventListener("keydown", onKey)
-					document.removeEventListener("fullscreenchange", onFullscreen)
-				}
-			}),
+			Effect.sync(() => watchPlayerInput(element, (message) => Queue.offerUnsafe(queue, message))),
 			(stop) => Effect.sync(stop),
 		).pipe(Effect.flatMap(() => Effect.never)),
 	),

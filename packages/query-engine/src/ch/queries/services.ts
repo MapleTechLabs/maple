@@ -2,7 +2,7 @@
 //
 // DSL-based query definitions for service overview, releases, apdex, and usage.
 
-import { type DateTime, Schema } from "effect"
+import { Number as Num, type DateTime, Schema } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { param } from "@maple-dev/effect-orm/clickhouse"
@@ -84,8 +84,8 @@ export type ServiceWindowTiers =
  * directly (and are bounded by its 30-day retention).
  */
 export function serviceWindowTiersForBucket(bucketSeconds: number): ServiceWindowTiers | "raw" {
-	if (bucketSeconds < 60 || bucketSeconds % 60 !== 0) return "raw"
-	if (bucketSeconds % 3600 === 0) return { grain: "hour", includeHourly: true }
+	if (bucketSeconds < 60 || Num.remainder(bucketSeconds, 60) !== 0) return "raw"
+	if (Num.remainder(bucketSeconds, 3600) === 0) return { grain: "hour", includeHourly: true }
 	return { grain: "minute", includeHourly: false }
 }
 

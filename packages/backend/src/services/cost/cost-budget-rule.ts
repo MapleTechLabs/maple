@@ -21,7 +21,7 @@ import {
 	alertThresholdLegacyFields,
 	sortAlertThresholds,
 } from "@maple/domain/http"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { MANAGED_RULE_PLAN } from "@maple/backend/services/alerts/AlertRuleModel"
 
 /** The rule's tiers, lowest severity first: one per alert, at its percent of the amount. */
@@ -148,7 +148,7 @@ const PERIOD_ADJECTIVE = {
 const formatMoney = (amount: number, currency: string): string =>
 	new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount)
 
-const formatPercent = (percent: number): string => `${Math.round(percent)}%`
+const formatPercent = (percent: number): string => `${Num.round(percent, 0)}%`
 
 /** What one check of a budget saw, as the incident and its notifications say it. */
 export const costBudgetReason = (

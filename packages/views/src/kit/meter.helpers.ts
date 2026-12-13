@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import {
@@ -14,7 +15,9 @@ import {
 
 /** Width for a fraction: clamped to 0..1, and a non-zero value is never thinner than `minVisible`%. */
 export const widthPercent = (fraction: number, minVisible: number): number =>
-	!Number.isFinite(fraction) || fraction <= 0 ? 0 : Math.max(Math.min(fraction, 1) * 100, minVisible)
+	!Number.isFinite(fraction) || fraction <= 0
+		? 0
+		: Num.ReducerMax.combine(Num.multiply(Num.ReducerMin.combine(fraction, 1), 100), minVisible)
 
 export interface MeterOptions {
 	readonly value: number
@@ -48,7 +51,7 @@ export const segmentStyle = (
 	sum: number,
 	minVisible: number,
 ): Record<string, string> => {
-	const width = `${Math.max((segment.value / sum) * 100, minVisible)}%`
+	const width = `${Num.ReducerMax.combine(Num.multiply(Num.divideUnsafe(segment.value, sum), 100), minVisible)}%`
 	if (segment.color === undefined) return { width }
 	return { width, "background-color": segment.color }
 }
@@ -62,7 +65,7 @@ export type LevelRamp = "low-is-good" | "high-is-good"
 
 /** Lit pips by where the level sits: the bottom two fifths, the middle fifth or the top two. */
 export const rampFill = (value: number, max: number, ramp: LevelRamp): string => {
-	const fraction = max > 0 ? value / max : 0
+	const fraction = max > 0 ? Num.divideUnsafe(value, max) : 0
 	if (fraction > 0.4 && fraction <= 0.6) return levelMeterPipMidStyles
 	const isLow = fraction <= 0.4
 	return isLow === (ramp === "low-is-good") ? levelMeterPipGoodStyles : levelMeterPipBadStyles
