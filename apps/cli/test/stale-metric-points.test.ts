@@ -10,16 +10,19 @@ import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, DateTime, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_stale_points"
 const COUNTER = "http.server.requests"
 const GAUGE = "queue.depth"
 // Hour-aligned and recent: the tables drop rows past their TTL at insert time.
-const BASE_MS = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 6 * 3_600_000
+const BASE_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 6 * 3_600_000
 const clock = (minute: number): string =>
-	Str.replace("T", " ")(Str.slice(0, 19)(new Date(BASE_MS + minute * 60_000).toISOString()))
+	Str.replace(
+		"T",
+		" ",
+	)(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(BASE_MS + minute * 60_000))))
 
 const MINUTES = 20
 const STALE_MINUTES: ReadonlyArray<number> = [10, 19]
