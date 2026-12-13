@@ -203,7 +203,8 @@ describeWithChdb("the metric catalog and key rollups", () => {
 		report("metrics_histogram", 16 * MINUTE_MS)
 		// A stale marker is no report: it does not move the last one.
 		report("metrics_gauge", 19 * MINUTE_MS, true)
-	})
+		// Every insert runs each view on its table, so a loaded machine outruns the 5 s hook default.
+	}, 60_000)
 
 	afterAll(() => {
 		db?.close()
