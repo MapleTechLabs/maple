@@ -88,7 +88,10 @@ const hostileSnapshot = makeSnapshot({
 const barsOf = (html: string, componentId: string) => {
 	const block = between(html, `data-component="${componentId}"`, `data-component="`)
 	return Arr.map(
-		allMatches(block, /<li class="d-(\w+)" data-day="([^"]+)" data-state="\w+" title="([^"]*)">/gu),
+		allMatches(
+			block,
+			/<li class="d-(\w+)"(?: style="[^"]*")? data-day="([^"]+)" data-state="\w+" title="([^"]*)">/gu,
+		),
 		(match) => ({ state: match[1], day: match[2], title: match[3] }),
 	)
 }

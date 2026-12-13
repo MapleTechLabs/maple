@@ -41,8 +41,10 @@ import {
 	calendarEntries,
 	calendarMonthCount,
 	componentMarks,
+	dayTroubleShare,
 	monthCells,
 	rangeLabel,
+	troublePercent,
 	windowCount,
 	windowDays,
 } from "./history"
@@ -133,7 +135,20 @@ const pager = (name: "window" | "month", label: string, unit: string): string =>
 const statusName = (name: string, status: StatusPageComponentStatus): string =>
 	`<span class="name"><span class="st" title="${COMPONENT_STATUS_LABEL[status]}">${statusIcon(status)}</span><span>${escapeHtml(name)}</span><span class="sr">: ${COMPONENT_STATUS_LABEL[status]}</span></span>`
 
-const renderBars = (days: ReadonlyArray<StatusPageDayBar>, marks: ReadonlyMap<string, BarMark>): string => {
+/** A degraded day carries how much of it went wrong as `--f`, the height of its strip. */
+const troubleStyle = (
+	state: string,
+	bar: StatusPageDayBar,
+	mark: BarMark | undefined,
+	nowMs: number,
+): string =>
+	state === "degraded" ? ` style="--f:${troublePercent(dayTroubleShare(bar, mark, nowMs))}%"` : ""
+
+const renderBars = (
+	days: ReadonlyArray<StatusPageDayBar>,
+	marks: ReadonlyMap<string, BarMark>,
+	nowMs: number,
+): string => {
 	const first = days[0]
 	const last = days.at(-1)
 	const label =
@@ -144,7 +159,7 @@ const renderBars = (days: ReadonlyArray<StatusPageDayBar>, marks: ReadonlyMap<st
 		Arr.map(days, (bar) => {
 			const mark = marks.get(bar.day)
 			const state = barState(bar, mark)
-			return `<li class="d-${state}" data-day="${escapeHtml(bar.day)}" data-state="${state}" title="${escapeHtml(dayTitle(bar, mark?.entry))}"></li>`
+			return `<li class="d-${state}"${troubleStyle(state, bar, mark, nowMs)} data-day="${escapeHtml(bar.day)}" data-state="${state}" title="${escapeHtml(dayTitle(bar, mark?.entry))}"></li>`
 		}),
 		"",
 	)
@@ -179,7 +194,7 @@ const renderComponent = (
 	const uptime = !showsBars
 		? ""
 		: `<span class="uptime">${percent === null ? "No data" : `${formatPercent(percent)} uptime`}</span>`
-	return `<div class="component" data-component="${escapeHtml(component.id)}"${previewIdAttr(options, "component", component.id)}><div class="row">${statusName(component.name, component.status)}${uptime}</div>${description}${showsBars ? renderBars(days, componentMarks(component.id, bars.entries, bars.nowMs)) : ""}</div>`
+	return `<div class="component" data-component="${escapeHtml(component.id)}"${previewIdAttr(options, "component", component.id)}><div class="row">${statusName(component.name, component.status)}${uptime}</div>${description}${showsBars ? renderBars(days, componentMarks(component.id, bars.entries, bars.nowMs), bars.nowMs) : ""}</div>`
 }
 
 /** The System status panel; with `onlyId`, just that component under its group's head. */
@@ -269,7 +284,8 @@ const renderCalendar = (
 /**
  * What the script pages through. Bars are `[checks, failures, downChecks]`, or 0 for no data;
  * `states` holds each day's state as a letter, decided here so the script never re-derives it;
- * `marks` maps a day's index to the entry marked on it.
+ * `marks` maps a day's index to the entry marked on it; `fills` maps a degraded day's index to
+ * the percentage of it that went wrong.
  */
 const pageData = (
 	snapshot: StatusPagePublicSnapshot,
@@ -318,6 +334,24 @@ const pageData = (
 						return mark === undefined
 							? []
 							: [[String(index), entries.indexOf(mark.entry)] as const]
+					}),
+				),
+			]),
+		),
+		fills: Rec.fromEntries(
+			Arr.map(withMarks, ({ component, marks }) => [
+				component.id,
+				Rec.fromEntries(
+					Arr.flatMap(component.days, (bar, index) => {
+						const mark = marks.get(bar.day)
+						return barState(bar, mark) === "degraded"
+							? [
+									[
+										String(index),
+										troublePercent(dayTroubleShare(bar, mark, snapshot.generatedAt)),
+									] as const,
+								]
+							: []
 					}),
 				),
 			]),

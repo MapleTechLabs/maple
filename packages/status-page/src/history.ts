@@ -264,3 +264,21 @@ export const componentMarks = (
 /** A day's state with the incidents marked on it. */
 export const barState = (bar: StatusPageDayBar, mark: BarMark | undefined): StatusPageDayState =>
 	classifyDay(bar, mark?.status)
+
+/**
+ * How much of a day went wrong, 0 to 1: the larger of the failed share of its checks and the
+ * part of the UTC day the marked incident covered (to `nowMs` while it is ongoing).
+ */
+export const dayTroubleShare = (bar: StatusPageDayBar, mark: BarMark | undefined, nowMs: number): number => {
+	const checks = bar.checks === 0 ? 0 : Math.max(bar.failures, bar.downChecks) / bar.checks
+	if (mark === undefined || mark.status === "operational" || mark.status === "maintenance") {
+		return Math.min(1, checks)
+	}
+	const start = dayMs(bar.day)
+	const from = Math.max(mark.entry.startedAt, start)
+	const to = Math.min(mark.entry.resolvedAt ?? nowMs, nowMs, start + DAY_MS)
+	return Math.min(1, Math.max(checks, (to - from) / DAY_MS))
+}
+
+/** A degraded day's trouble share as a CSS percentage, one decimal. */
+export const troublePercent = (share: number): number => Math.round(share * 1000) / 10
