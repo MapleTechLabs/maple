@@ -718,9 +718,12 @@ export type ServiceMapDbQuerySignaturesHourlyRow = InferRow<typeof serviceMapDbQ
  * DeploymentEnv) — captures Client/Producer spans WITHOUT `db.system.name`
  * (those are in `service_map_db_edges_hourly`), keyed by what they're talking to:
  *
- *   - http       — `server.address` / `http.host` / `url.authority`
- *   - messaging  — `messaging.system` + `messaging.destination.name` (legacy `messaging.destination`)
- *   - rpc        — `rpc.system` + `rpc.service`
+ *   - messaging: `messaging.system` + `messaging.destination.name` (legacy `messaging.destination`)
+ *   - rpc: `rpc.system.name` (legacy `rpc.system`) + `rpc.service` or the service part of `rpc.method`
+ *   - http: `server.address` / `net.peer.name` / `http.host` / host of `url.full` or `http.url` /
+ *     `url.authority`, and `peer.service` when the span has no host
+ *
+ * First match wins in that order; the SQL is in `external-edge-sql.ts`.
  *
  * `TargetType` is LowCardinality(String) — not Enum8 — to match the
  * `alert_checks` pattern (forward-compat with potential direct ingestion paths
