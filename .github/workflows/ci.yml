@@ -742,7 +742,7 @@ jobs:
                     checkpoint-merge-freeze local-store-traces-rekey local-query-guard
                     local-query-guard.fuzz raw-sql-gate-reference funnel-scenarios retention-scenarios list-services-namespace
                     person-properties users-identity user-analytics histogram-metrics
-                    exponential-histogram-metrics metric-distribution-exemplars
+                    exponential-histogram-metrics metric-distribution-exemplars metric-declared-units stale-metric-points
                     release-verification profile-sample-types audit-trail-action-family
                     profile-hotspots service-usage-profiles search-traces-filters trace-filters search-traces-any-span
                     cloud-resources traces-numeric-aggregation search-console-reads

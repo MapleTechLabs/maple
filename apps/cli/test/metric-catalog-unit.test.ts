@@ -17,10 +17,16 @@ const nowMs = DateTime.nowUnsafe().epochMilliseconds
 const hour = (ago: number) => wire(Math.floor(nowMs / HOUR_MS) * HOUR_MS - ago * HOUR_MS)
 const window = { startTime: wire(nowMs - 6 * HOUR_MS), endTime: wire(nowMs) }
 
-const row = (metric: string, hoursAgo: number, unit: string) =>
-	`('${LOCAL_ORG_ID}', '${hour(hoursAgo)}', 'histogram', 'api', '${metric}', '', '${unit}', 0, 10, '${hour(hoursAgo)}', '${hour(hoursAgo)}')`
+const row = (metric: string, hoursAgo: number, unit: string, description = "") =>
+	`('${LOCAL_ORG_ID}', '${hour(hoursAgo)}', 'histogram', 'api', '${metric}', '${description}', '${unit}', 0, 10, '${hour(hoursAgo)}', '${hour(hoursAgo)}')`
 
-const decode = decodeJsonEachRow(Schema.Struct({ metricName: Schema.String, metricUnit: Schema.String }))
+const decode = decodeJsonEachRow(
+	Schema.Struct({
+		metricName: Schema.String,
+		metricUnit: Schema.String,
+		metricDescription: Schema.String,
+	}),
+)
 
 describeWithChdb("a metric's unit across catalog hours", () => {
 	let root = ""
@@ -31,11 +37,11 @@ describeWithChdb("a metric's unit across catalog hours", () => {
 		db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
 		const rows = [
 			// Declared seconds, then an hour written with no unit.
-			row("http.server.request.duration", 3, "s"),
+			row("http.server.request.duration", 3, "s", "Request duration"),
 			row("http.server.request.duration", 1, ""),
 			// Changed its unit: the newer declaration is the one in force.
-			row("job.run.time", 3, "ms"),
-			row("job.run.time", 2, "s"),
+			row("job.run.time", 3, "ms", "Run time, old wording"),
+			row("job.run.time", 2, "s", "Run time"),
 			row("queue.depth", 2, ""),
 		]
 		db.exec(
@@ -56,6 +62,12 @@ describeWithChdb("a metric's unit across catalog hours", () => {
 		expect(Rec.fromEntries(Arr.map(rows, (r) => [r.metricName, r.metricUnit]))).toEqual({
 			"http.server.request.duration": "s",
 			"job.run.time": "s",
+			"queue.depth": "",
+		})
+		// The description follows the same rule: an hour written without one does not blank it.
+		expect(Rec.fromEntries(Arr.map(rows, (r) => [r.metricName, r.metricDescription]))).toEqual({
+			"http.server.request.duration": "Request duration",
+			"job.run.time": "Run time",
 			"queue.depth": "",
 		})
 	})
