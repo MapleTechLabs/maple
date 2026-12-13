@@ -1,6 +1,6 @@
 import { parser } from "@prometheus-io/lezer-promql"
 import { replaceWith } from "@maple/strings"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	lexPromql,
 	PROMQL_AGGREGATIONS,
@@ -44,7 +44,7 @@ const significant = (tokens: ReadonlyArray<PromqlToken>) =>
 const framesOf = (tokens: ReadonlyArray<PromqlToken>): ReadonlyArray<Frame> => {
 	const all = significant(tokens)
 	return Arr.reduce(all, [] as ReadonlyArray<Frame>, (stack, token, index) => {
-		const previous = index === 0 ? undefined : all[index - 1]
+		const previous = index === 0 ? undefined : all[Num.decrement(index)]
 		const top = Arr.last(stack).pipe(Option.getOrUndefined)
 		if (token.kind === "open") {
 			const before = previous?.kind === "ident" ? previous.text : null
@@ -73,7 +73,7 @@ const framesOf = (tokens: ReadonlyArray<PromqlToken>): ReadonlyArray<Frame> => {
 			isClosedString(token.text)
 		) {
 			const name = unquote(token.text)
-			const next = all[index + 1]
+			const next = all[Num.increment(index)]
 			return [
 				...stack.slice(0, -1),
 				next !== undefined && MATCH_OPS.has(next.text)
@@ -121,7 +121,7 @@ export const onlyMetricOf = (query: string): string | null => {
 	const tokens = significant(lexPromql(query))
 	const bare = Arr.filter(tokens, (token, index) => {
 		if (token.kind !== "ident" || NOT_METRIC.has(token.text)) return false
-		if (tokens[index + 1]?.text === "(") return false
+		if (tokens[Num.increment(index)]?.text === "(") return false
 		const top = Arr.last(framesOf(tokens.slice(0, index)))
 		return Option.match(top, {
 			onNone: () => true,
@@ -172,7 +172,7 @@ export const completionContextAt = (query: string, caret: number): PromqlComplet
 				return null
 			return {
 				kind: "labelValue",
-				from: from + 1,
+				from: Num.increment(from),
 				prefix: Str.slice(1)(current.text),
 				metric: top.metric,
 				label: top.label,
@@ -211,11 +211,14 @@ const placeholderFor = (
 	next: PromqlToken | undefined,
 ): string => {
 	const size = token.text.length
-	if (next?.kind === "ident" && next.start === token.start + size) return `${Str.repeat(size - 1)("0")}1`
+	if (next?.kind === "ident" && next.start === Num.sum(token.start, size))
+		return `${Str.repeat(Num.decrement(size))("0")}1`
 	// A duration needs two characters; a lone `$` stays a name, so every offset still maps back.
 	const isDuration =
 		size >= 2 && (previous?.text === "[" || previous?.text === ":" || previous?.text === "offset")
-	return isDuration ? `${Str.repeat(size - 2)("0")}1m` : `x${Str.repeat(size - 1)("_")}`
+	return isDuration
+		? `${Str.repeat(Num.subtract(size, 2))("0")}1m`
+		: `x${Str.repeat(Num.decrement(size))("_")}`
 }
 
 // Prometheus reads `1.` and `1.e2` as numbers; the grammar wants a digit after the dot.
@@ -254,7 +257,7 @@ export const promqlParseError = (query: string): PromqlParseError | null => {
 				? placeholderFor(
 						token,
 						Arr.last(significant(tokens.slice(0, index))).pipe(Option.getOrUndefined),
-						tokens[index + 1],
+						tokens[Num.increment(index)],
 					)
 				: token.text,
 		),
@@ -262,14 +265,15 @@ export const promqlParseError = (query: string): PromqlParseError | null => {
 	)
 	const error = syntaxErrorOf(withoutTrailingDots(substituted))
 	if (error === null) return null
-	const at = Math.min(error.from, query.length)
-	if (Arr.some(variables, (token) => at >= token.start && at < token.start + token.text.length)) return null
-	const near = Str.trim(Str.slice(at, Math.max(error.to, at + 1))(query))
+	const at = Num.ReducerMin.combine(error.from, query.length)
+	if (Arr.some(variables, (token) => at >= token.start && at < Num.sum(token.start, token.text.length)))
+		return null
+	const near = Str.trim(Str.slice(at, Num.ReducerMax.combine(error.to, Num.increment(at)))(query))
 	const token = Arr.findFirst(
 		tokens,
-		(t) => at >= t.start && at < t.start + t.text.length && t.kind !== "space",
+		(t) => at >= t.start && at < Num.sum(t.start, t.text.length) && t.kind !== "space",
 	)
-	const to = Option.match(token, { onNone: () => at, onSome: (t) => t.start + t.text.length })
+	const to = Option.match(token, { onNone: () => at, onSome: (t) => Num.sum(t.start, t.text.length) })
 	return {
 		message: near === "" ? "unexpected end of input" : `syntax error near "${near}"`,
 		from: at,

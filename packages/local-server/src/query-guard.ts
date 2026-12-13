@@ -3,7 +3,7 @@
 // `readonly = 1` plus result caps, so enforcement does not rest on a regex.
 
 import { disallowedTableFunction } from "@maple/domain/raw-sql"
-import { Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { Chdb } from "./chdb"
 
 /** Body prefix clients map to a clean "not allowed" error. */
@@ -25,7 +25,7 @@ export const CLIENT_QUERY_LIMITS = {
 	max_execution_time: 30,
 	max_memory_usage: 4_000_000_000,
 	max_result_rows: 1_000_000,
-	max_result_bytes: 256 * 1024 * 1024,
+	max_result_bytes: Num.multiply(Num.multiply(256, 1024), 1024),
 } as const
 
 // Settings a compiled Maple query may carry (query-engine `settingToCh`).
@@ -93,34 +93,34 @@ const scanWords = (sql: string): ReadonlyArray<Word> | undefined => {
 	let i = 0
 	const nextIsParen = (from: number) => {
 		let k = from
-		while (sql[k] === " ") k++
+		while (sql[k] === " ") k = Num.increment(k)
 		return sql[k] === "("
 	}
 	while (i < sql.length) {
-		const c = Str.slice(i, i + 1)(sql)
+		const c = Str.slice(i, Num.increment(i))(sql)
 		if (c === "'" || c === '"' || c === "`") {
-			let j = i + 1
-			while (j < sql.length && sql[j] !== c) j += sql[j] === "\\" ? 2 : 1
+			let j = Num.increment(i)
+			while (j < sql.length && sql[j] !== c) j = Num.sum(j, sql[j] === "\\" ? 2 : 1)
 			if (j >= sql.length) return undefined
 			if (c !== "'")
 				words.push({
-					text: Str.slice(i + 1, j)(sql),
+					text: Str.slice(Num.increment(i), j)(sql),
 					start: i,
-					end: j + 1,
+					end: Num.increment(j),
 					depth,
-					callee: nextIsParen(j + 1),
+					callee: nextIsParen(Num.increment(j)),
 					quoted: true,
 				})
-			i = j + 1
+			i = Num.increment(j)
 		} else if (c === "(" || c === "[" || c === "{") {
-			depth++
-			i++
+			depth = Num.increment(depth)
+			i = Num.increment(i)
 		} else if (c === ")" || c === "]" || c === "}") {
-			depth--
-			i++
+			depth = Num.decrement(depth)
+			i = Num.increment(i)
 		} else if (isWordStart(c)) {
-			let j = i + 1
-			while (j < sql.length && isWordPart(Str.slice(j, j + 1)(sql))) j++
+			let j = Num.increment(i)
+			while (j < sql.length && isWordPart(Str.slice(j, Num.increment(j))(sql))) j = Num.increment(j)
 			words.push({
 				text: Str.slice(i, j)(sql),
 				start: i,
@@ -132,10 +132,11 @@ const scanWords = (sql: string): ReadonlyArray<Word> | undefined => {
 			i = j
 		} else if (/[0-9]/.test(c)) {
 			// Numeric literals such as 1e9 or 0x1F are not words.
-			let j = i + 1
-			while (j < sql.length && /[0-9A-Za-z_.]/.test(Str.slice(j, j + 1)(sql))) j++
+			let j = Num.increment(i)
+			while (j < sql.length && /[0-9A-Za-z_.]/.test(Str.slice(j, Num.increment(j))(sql)))
+				j = Num.increment(j)
 			i = j
-		} else i++
+		} else i = Num.increment(i)
 	}
 	return words
 }
@@ -247,7 +248,7 @@ export const prepareLocalQuery = (
 		for (const [index, word] of words.entries()) {
 			if (word.callee && DENIED_FUNCTIONS.has(Str.toLowerCase(word.text)))
 				return yield* reject(`function ${word.text} is not allowed`)
-			if (word.text === "INTO" && words[index + 1]?.text === "OUTFILE")
+			if (word.text === "INTO" && words[Num.increment(index)]?.text === "OUTFILE")
 				return yield* reject("INTO OUTFILE is not allowed")
 		}
 		const tableFunction = disallowedTableFunction(canonical)
@@ -296,6 +297,7 @@ export const prepareLocalQuery = (
 export const countArrayRows = (bytes: Uint8Array): number => {
 	const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
 	let rows = 0
-	for (let at = buffer.indexOf("\n{"); at !== -1; at = buffer.indexOf("\n{", at + 2)) rows++
+	for (let at = buffer.indexOf("\n{"); at !== -1; at = buffer.indexOf("\n{", Num.sum(at, 2)))
+		rows = Num.increment(rows)
 	return rows
 }

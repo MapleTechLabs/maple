@@ -9,7 +9,7 @@
 // `input` always means the uncached prompt, `output` the visible completion,
 // and a total is always the plain sum of the buckets.
 
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
 import { formatCurrency, formatDuration, formatNumber } from "@maple/domain/format"
@@ -253,19 +253,21 @@ export function buildSessionSummary({
 }): SessionSummary {
 	// Sorted here so the first-seen orders below (agent names, vendors) are the
 	// session's own order rather than the order the warehouse returned rows in.
-	const ordered = [...spans].sort((a, b) => spanStartMs(a) - spanStartMs(b))
+	const ordered = [...spans].sort((a, b) => Num.subtract(spanStartMs(a), spanStartMs(b)))
 	const byId = new Map(Arr.map(ordered, (span) => [span.spanId, span]))
 
 	// Reduced, not spread: a partly loaded session can hold tens of thousands
 	// of spans, past what a spread argument list survives.
 	const startMs = Arr.reduce(ordered, Number.POSITIVE_INFINITY, (min, span) =>
-		Math.min(min, spanStartMs(span)),
+		Num.ReducerMin.combine(min, spanStartMs(span)),
 	)
-	const endMs = Arr.reduce(ordered, Number.NEGATIVE_INFINITY, (max, span) => Math.max(max, spanEndMs(span)))
-	const wallClockMs = endMs - startMs
+	const endMs = Arr.reduce(ordered, Number.NEGATIVE_INFINITY, (max, span) =>
+		Num.ReducerMax.combine(max, spanEndMs(span)),
+	)
+	const wallClockMs = Num.subtract(endMs, startMs)
 
 	const idleGaps = findIdleGaps(ordered)
-	const idleMs = Arr.reduce(idleGaps, 0, (total, gap) => total + gap.durationMs)
+	const idleMs = Arr.reduce(idleGaps, 0, (total, gap) => Num.sum(total, gap.durationMs))
 
 	const usage = countableUsageSpans(ordered, byId)
 	const calls = countedLlmCalls(ordered, byId, usage.bySpan, usage.costs)
@@ -279,7 +281,7 @@ export function buildSessionSummary({
 		startMs,
 		endMs,
 		wallClockMs,
-		activeMs: wallClockMs - idleMs,
+		activeMs: Num.subtract(wallClockMs, idleMs),
 		idleMs,
 		idleGaps,
 		agentTime: computeAgentTime(ordered),
@@ -312,14 +314,15 @@ interface Interval {
 
 /** Merge overlapping intervals into a disjoint, ordered cover. */
 function union(intervals: readonly Interval[]): Interval[] {
-	const sorted = Arr.filter(intervals, (interval) => interval.endMs > interval.startMs).sort(
-		(a, b) => a.startMs - b.startMs,
+	const sorted = Arr.filter(intervals, (interval) => interval.endMs > interval.startMs).sort((a, b) =>
+		Num.subtract(a.startMs, b.startMs),
 	)
 	const merged: Interval[] = []
 	for (const interval of sorted) {
-		const last = merged[merged.length - 1]
+		const last = merged[Num.decrement(merged.length)]
 		if (last !== undefined && interval.startMs <= last.endMs) {
-			if (interval.endMs > last.endMs) merged[merged.length - 1] = { ...last, endMs: interval.endMs }
+			if (interval.endMs > last.endMs)
+				merged[Num.decrement(merged.length)] = { ...last, endMs: interval.endMs }
 		} else {
 			merged.push(interval)
 		}
@@ -339,7 +342,7 @@ export function findIdleGaps(spans: readonly AiSessionSpan[]): readonly IdleGap[
 	for (const [previous, current] of Arr.zip(busy, busy.slice(1))) {
 		const startMs = previous.endMs
 		const endMs = current.startMs
-		const durationMs = endMs - startMs
+		const durationMs = Num.subtract(endMs, startMs)
 		if (durationMs > IDLE_GAP_MIN_MS) gaps.push({ id: `gap:${startMs}`, startMs, endMs, durationMs })
 	}
 	return gaps
@@ -368,7 +371,7 @@ export function findIdleGaps(spans: readonly AiSessionSpan[]): readonly IdleGap[
 function computeAgentTime(spans: readonly AiSessionSpan[]): SessionAgentTime {
 	const totals = new Map<AgentTimeKind, number>()
 	const add = (kind: AgentTimeKind, ms: number) => {
-		if (ms > 0) totals.set(kind, (totals.get(kind) ?? 0) + ms)
+		if (ms > 0) totals.set(kind, Num.sum(totals.get(kind) ?? 0, ms))
 	}
 	const byId = new Map(Arr.map(spans, (span) => [span.spanId, span]))
 	const outermostCall = (span: AiSessionSpan): AiSessionSpan => {
@@ -404,9 +407,9 @@ function computeAgentTime(spans: readonly AiSessionSpan[]): SessionAgentTime {
 		const ttftMs = spanTtftMs(call) ?? nestedTtftMs.get(call.spanId)
 		// A TTFT longer than the span itself is instrumentation disagreeing with
 		// itself; the span's own duration is the one both classes must fit in.
-		const ttft = ttftMs === undefined ? 0 : Math.min(ttftMs, call.durationMs)
+		const ttft = ttftMs === undefined ? 0 : Num.ReducerMin.combine(ttftMs, call.durationMs)
 		add("ttft", ttft)
-		add("inference", call.durationMs - ttft)
+		add("inference", Num.subtract(call.durationMs, ttft))
 	}
 
 	const segments = Arr.filter(
@@ -414,7 +417,7 @@ function computeAgentTime(spans: readonly AiSessionSpan[]): SessionAgentTime {
 		(segment) => segment.ms > 0,
 	)
 	return {
-		totalMs: Arr.reduce(segments, 0, (total, segment) => total + segment.ms),
+		totalMs: Arr.reduce(segments, 0, (total, segment) => Num.sum(total, segment.ms)),
 		segments,
 	}
 }
@@ -461,7 +464,10 @@ export function spanTokenBuckets(span: AiSessionSpan): SessionTokenTotals | unde
 function tokenTotals(buckets: Omit<SessionTokenTotals, "total">): SessionTokenTotals {
 	return {
 		...buckets,
-		total: buckets.input + buckets.cacheRead + buckets.cacheWrite + buckets.output + buckets.reasoning,
+		total: Num.sum(
+			Num.sum(Num.sum(Num.sum(buckets.input, buckets.cacheRead), buckets.cacheWrite), buckets.output),
+			buckets.reasoning,
+		),
 	}
 }
 
@@ -546,7 +552,7 @@ function collapseObservations(
 			keptTokens.delete(spanId)
 			keptCosts.delete(spanId)
 		}
-		if (reported.length > 0) keptCosts.set(representative, Math.max(...reported))
+		if (reported.length > 0) keptCosts.set(representative, Num.ReducerMax.combineAll(reported))
 	}
 	return { tokens: keptTokens, costs: keptCosts }
 }
@@ -595,7 +601,7 @@ function countedLlmCalls(
 		const current = byResponse.get(responseId)
 		if (current === undefined || (!claimed(current) && claimed(span))) byResponse.set(responseId, span)
 	}
-	return [...unkeyed, ...byResponse.values()].sort((a, b) => spanStartMs(a) - spanStartMs(b))
+	return [...unkeyed, ...byResponse.values()].sort((a, b) => Num.subtract(spanStartMs(a), spanStartMs(b)))
 }
 
 /** The spans `work.llmCalls` counts, in start order: for a reading that needs
@@ -658,14 +664,23 @@ function costBySpan(
 	}
 
 	for (const [spanId, { own, beneath }] of chargeToNearestReporter(byId, reported)) {
-		bySpan.set(spanId, Math.max(0, own - Arr.reduce(beneath, 0, (sum, c) => sum + c)))
+		bySpan.set(
+			spanId,
+			Num.ReducerMax.combine(
+				0,
+				Num.subtract(
+					own,
+					Arr.reduce(beneath, 0, (sum, c) => Num.sum(sum, c)),
+				),
+			),
+		)
 	}
 	return bySpan
 }
 
 function sumCosts(costs: Iterable<number>): number {
 	let usd = 0
-	for (const cost of costs) usd += cost
+	for (const cost of costs) usd = Num.sum(usd, cost)
 	return usd
 }
 
@@ -673,11 +688,11 @@ function sumCosts(costs: Iterable<number>): number {
  *  that under-reports its own children adds nothing rather than subtracting. */
 function excessTokens(reported: SessionTokenTotals, counted: SessionTokenTotals): SessionTokenTotals {
 	return tokenTotals({
-		input: Math.max(0, reported.input - counted.input),
-		cacheRead: Math.max(0, reported.cacheRead - counted.cacheRead),
-		cacheWrite: Math.max(0, reported.cacheWrite - counted.cacheWrite),
-		output: Math.max(0, reported.output - counted.output),
-		reasoning: Math.max(0, reported.reasoning - counted.reasoning),
+		input: Num.ReducerMax.combine(0, Num.subtract(reported.input, counted.input)),
+		cacheRead: Num.ReducerMax.combine(0, Num.subtract(reported.cacheRead, counted.cacheRead)),
+		cacheWrite: Num.ReducerMax.combine(0, Num.subtract(reported.cacheWrite, counted.cacheWrite)),
+		output: Num.ReducerMax.combine(0, Num.subtract(reported.output, counted.output)),
+		reasoning: Num.ReducerMax.combine(0, Num.subtract(reported.reasoning, counted.reasoning)),
 	})
 }
 
@@ -740,7 +755,7 @@ export function countTurnUsage(turn: SessionTurn, turns: readonly SessionTurn[])
 				return tokens === undefined ? [] : [tokens]
 			}),
 		),
-		cost: reported.length > 0 ? Arr.reduce(reported, 0, (sum, value) => sum + value) : undefined,
+		cost: reported.length > 0 ? Arr.reduce(reported, 0, (sum, value) => Num.sum(sum, value)) : undefined,
 	}
 }
 
@@ -760,12 +775,12 @@ function classifyTokenReporting(
 
 function sumTokens(totals: readonly SessionTokenTotals[]): SessionTokenTotals {
 	return Arr.reduce(totals, EMPTY_TOKENS, (sum, tokens) => ({
-		input: sum.input + tokens.input,
-		cacheRead: sum.cacheRead + tokens.cacheRead,
-		cacheWrite: sum.cacheWrite + tokens.cacheWrite,
-		output: sum.output + tokens.output,
-		reasoning: sum.reasoning + tokens.reasoning,
-		total: sum.total + tokens.total,
+		input: Num.sum(sum.input, tokens.input),
+		cacheRead: Num.sum(sum.cacheRead, tokens.cacheRead),
+		cacheWrite: Num.sum(sum.cacheWrite, tokens.cacheWrite),
+		output: Num.sum(sum.output, tokens.output),
+		reasoning: Num.sum(sum.reasoning, tokens.reasoning),
+		total: Num.sum(sum.total, tokens.total),
 	}))
 }
 
@@ -790,7 +805,7 @@ function modelUsage(
 			entry = { llmCalls: 0, tokens: [], costs: [] }
 			byModel.set(model, entry)
 		}
-		entry.llmCalls++
+		entry.llmCalls = Num.increment(entry.llmCalls)
 		const tokens = tokensBySpan.get(span.spanId)
 		if (tokens !== undefined) entry.tokens.push(tokens)
 		const cost = costsBySpan.get(span.spanId)
@@ -805,7 +820,9 @@ function modelUsage(
 		// free — the session total may still be non-zero from another model.
 		cost: entry.costs.length === 0 ? undefined : sumCosts(entry.costs),
 	})).sort((a, b) =>
-		b.llmCalls !== a.llmCalls ? b.llmCalls - a.llmCalls : b.tokens.total - a.tokens.total,
+		b.llmCalls !== a.llmCalls
+			? Num.subtract(b.llmCalls, a.llmCalls)
+			: Num.subtract(b.tokens.total, a.tokens.total),
 	)
 }
 
@@ -835,7 +852,7 @@ function toolUsage(
 		entry.events.push({
 			spanId: span.spanId,
 			startMs: spanStartMs(span),
-			durationMs: spanEndMs(span) - spanStartMs(span),
+			durationMs: Num.subtract(spanEndMs(span), spanStartMs(span)),
 			failed,
 			errorLabel: failed ? (span.genAi.errorType ?? "error") : undefined,
 			errorDetail: failed ? failureDetailText(span) : undefined,
@@ -850,17 +867,17 @@ function toolUsage(
 			calls: entry.events.length,
 			failed: Arr.filter(entry.events, (event) => event.failed).length,
 			description: entry.description,
-			totalMs: Arr.reduce(entry.events, 0, (total, event) => total + event.durationMs),
-			slowestMs: Math.max(...Arr.map(entry.events, (event) => event.durationMs)),
+			totalMs: Arr.reduce(entry.events, 0, (total, event) => Num.sum(total, event.durationMs)),
+			slowestMs: Num.ReducerMax.combineAll(Arr.map(entry.events, (event) => event.durationMs)),
 			events: entry.events,
 		}))
 			// Reach leads, time breaks the tie: what the agent kept going back to is
 			// the first thing a reader scans the ledger for.
 			.sort((a, b) =>
 				b.calls !== a.calls
-					? b.calls - a.calls
+					? Num.subtract(b.calls, a.calls)
 					: b.totalMs !== a.totalMs
-						? b.totalMs - a.totalMs
+						? Num.subtract(b.totalMs, a.totalMs)
 						: Str.localeCompare(b.name)(a.name),
 			)
 	)
@@ -1084,9 +1101,11 @@ function dedupeByResponseId(events: readonly SessionFailureEvent[]): readonly Se
 			kept.push(event)
 			continue
 		}
-		const specific = failureSpecificity(event) - failureSpecificity(slot.event)
-		const longer =
-			(rawFailureText(event.span) ?? "").length - (rawFailureText(slot.event.span) ?? "").length
+		const specific = Num.subtract(failureSpecificity(event), failureSpecificity(slot.event))
+		const longer = Num.subtract(
+			(rawFailureText(event.span) ?? "").length,
+			(rawFailureText(slot.event.span) ?? "").length,
+		)
 		if (specific > 0 || (specific === 0 && longer > 0)) {
 			kept[slot.index] = event
 			slot.event = event
@@ -1195,10 +1214,11 @@ function classifyFailure(span: AiSessionSpan): Omit<SessionFailureEvent, "span">
 function countFailures(events: readonly SessionFailureEvent[]): SessionFailureCounts {
 	const counts = { errors: 0, rateLimited: 0, contextExceeded: 0, refusals: 0 }
 	for (const event of events) {
-		if (event.kind === "rateLimited") counts.rateLimited++
-		else if (event.kind === "contextExceeded") counts.contextExceeded++
-		else if (event.kind === "refusal") counts.refusals++
-		else counts.errors++
+		if (event.kind === "rateLimited") counts.rateLimited = Num.increment(counts.rateLimited)
+		else if (event.kind === "contextExceeded")
+			counts.contextExceeded = Num.increment(counts.contextExceeded)
+		else if (event.kind === "refusal") counts.refusals = Num.increment(counts.refusals)
+		else counts.errors = Num.increment(counts.errors)
 	}
 	return counts
 }
@@ -1211,11 +1231,11 @@ function groupFailures(events: readonly SessionFailureEvent[]): readonly Session
 		groups.set(event.label, {
 			kind: event.kind,
 			label: event.label,
-			count: (existing?.count ?? 0) + 1,
+			count: Num.increment(existing?.count ?? 0),
 		})
 	}
 	return [...groups.values()].sort((a, b) =>
-		b.count !== a.count ? b.count - a.count : Str.localeCompare(b.label)(a.label),
+		b.count !== a.count ? Num.subtract(b.count, a.count) : Str.localeCompare(b.label)(a.label),
 	)
 }
 
@@ -1229,8 +1249,8 @@ export function formatCost(usd: number): string {
 /** `6.4K → 512 tok`: the prompt half of a usage figure against the completion
  *  half, shared by a call's meta line and the turn header that sums them. */
 export function tokenFlowLabel(buckets: SessionTokenTotals): string {
-	const completion = buckets.output + buckets.reasoning
-	return `${formatNumber(buckets.total - completion)} → ${formatNumber(completion)} tok`
+	const completion = Num.sum(buckets.output, buckets.reasoning)
+	return `${formatNumber(Num.subtract(buckets.total, completion))} → ${formatNumber(completion)} tok`
 }
 
 export interface CallMetaOptions {
@@ -1279,9 +1299,9 @@ function distinctInOrder(values: readonly (string | undefined)[]): readonly stri
 /** Distinct values, busiest first — the header names the dominant service. */
 function byFrequency(values: readonly string[]): readonly string[] {
 	const counts = new Map<string, number>()
-	for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)
+	for (const value of values) counts.set(value, Num.increment(counts.get(value) ?? 0))
 	return Arr.map(
-		[...counts].sort((a, b) => b[1] - a[1]),
+		[...counts].sort((a, b) => Num.subtract(b[1], a[1])),
 		([value]) => value,
 	)
 }

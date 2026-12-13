@@ -7,7 +7,7 @@ import {
 	type CostBudgetStatus,
 } from "@maple/domain/http"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import { Array as Arr, DateTime, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Schema, String as Str } from "effect"
 import { perDimension } from "../pages/cost/shared/derive"
 import type { BudgetFormOptions as FormOptions } from "../queries/cost"
 
@@ -38,8 +38,8 @@ export const budgetDestinationsOf = (orgId: string, nowMs: number): ReadonlyArra
 			last_test_error: null,
 			disabled_at: null,
 			disabled_reason: null,
-			created_at: new Date(nowMs - 30 * DAY).toISOString(),
-			updated_at: new Date(nowMs - 30 * DAY).toISOString(),
+			created_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(30, DAY)))),
+			updated_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(30, DAY)))),
 		}),
 	)
 
@@ -113,14 +113,16 @@ export const budgetsOf = (nowMs: number): CostBudgetListResponse => ({
 	budgets: Arr.map(SEEDS, (seed, index): CostBudgetStatus => {
 		const { spent, ...budget } = seed
 		return {
-			id: ruleId(`0199c000-0000-7000-8000-${Str.padStart(12, "0")(String(index + 1))}`),
+			id: ruleId(`0199c000-0000-7000-8000-${Str.padStart(12, "0")(String(Num.increment(index)))}`),
 			enabled: true,
 			currency: "USD",
 			metric: "billed",
 			...budget,
-			createdAt: nowMs - (index + 2) * DAY,
-			updatedAt: nowMs - (index + 1) * DAY,
-			progress: costBudgetProgress(budget, nowMs, [{ day: day(nowMs - DAY), cost: spent }]),
+			createdAt: Num.subtract(nowMs, Num.multiply(Num.sum(index, 2), DAY)),
+			updatedAt: Num.subtract(nowMs, Num.multiply(Num.increment(index), DAY)),
+			progress: costBudgetProgress(budget, nowMs, [
+				{ day: day(Num.subtract(nowMs, DAY)), cost: spent },
+			]),
 		}
 	}),
 })

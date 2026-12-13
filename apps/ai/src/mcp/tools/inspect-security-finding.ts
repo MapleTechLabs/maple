@@ -1,4 +1,4 @@
-import { DateTime, Effect, Option, Schema } from "effect"
+import { Number as Num, DateTime, Effect, Option, Schema } from "effect"
 import { DependencyFindingId } from "@maple/domain/dependency-scan"
 import { InspectSecurityFindingOutput } from "@maple/domain/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
@@ -24,12 +24,12 @@ import type { McpToolRegistrar } from "./types"
 
 const TOOL = "inspect_security_finding"
 /** Probes and runtimes are read over the same window list_security_findings uses, so its ids resolve. */
-const WINDOW = P.timeWindow({ defaultHours: 24 * 7, maxHours: 24 * 30 })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(24, 7), maxHours: Num.multiply(24, 30) })
 
 type Output = typeof InspectSecurityFindingOutput.Type
 type Match = Output["matches"][number]
 
-const isoOf = (ms: number) => new Date(ms).toISOString()
+const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const decodeDependencyId = Schema.decodeUnknownOption(DependencyFindingId)
 const ADVISORY_ID = /^(CVE|GHSA|GO|RUSTSEC|PYSEC|OSV|BIT)-/iu
 

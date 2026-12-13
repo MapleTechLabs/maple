@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
-import { Array as Arr, Effect, Fiber, Layer, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Fiber, Layer, Schema, String as Str } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { spanIdOf, spanNode, traceOf } from "../../fixtures/trace-fixture"
 import { Waterfall } from "./Waterfall"
@@ -98,9 +98,9 @@ describe("waterfall in the browser", () => {
 		if (element === null) throw new Error("no scroller")
 		element.scrollTop = element.scrollHeight / 2
 		element.dispatchEvent(new Event("scroll"))
-		await vi.waitFor(() => expect(Math.min(...renderedIndices())).toBeGreaterThan(200))
+		await vi.waitFor(() => expect(Num.ReducerMin.combineAll(renderedIndices())).toBeGreaterThan(200))
 		expect(renderedIndices()).not.toContain(0)
-		const first = Math.min(...renderedIndices())
+		const first = Num.ReducerMin.combineAll(renderedIndices())
 		const row = document.querySelector<HTMLElement>(`[data-index="${first}"]`)
 		expect(row?.style.transform).toBe(`translateY(${first * 28}px)`)
 	})

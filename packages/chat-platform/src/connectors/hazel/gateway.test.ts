@@ -4,7 +4,7 @@ import { socketIngress } from "../../ingress.ts"
 import { BOT_TOKEN_CONFIG, GATEWAY_URL, REGION_CONFIG } from "./api.ts"
 import { gatewayProtocol, type GatewayState } from "./gateway.ts"
 import { SESSION_CONFLICT_REASON } from "./gateway-payloads.ts"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 
 const config: ConnectorConfig = new Map([[BOT_TOKEN_CONFIG, "hzl_bot_token"]])
 const NOW = 1_700_000_000_000
@@ -40,7 +40,7 @@ const messageCreate = (content: string, overrides: Record<string, unknown> = {})
 		embeds: null,
 		replyToMessageId: null,
 		threadChannelId: null,
-		createdAt: new Date(NOW).toISOString(),
+		createdAt: DateTime.formatIso(DateTime.makeUnsafe(NOW)),
 		updatedAt: null,
 		deletedAt: null,
 	},

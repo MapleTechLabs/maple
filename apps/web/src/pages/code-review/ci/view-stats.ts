@@ -10,7 +10,7 @@ import { AreaChart } from "@maple/views/kit/charts/AreaChart"
 import { BarChart } from "@maple/views/kit/charts/BarChart"
 import { Delta, relativeChange } from "@maple/views/kit/Delta"
 import { Grid } from "@maple/views/kit/Grid"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { rateChange, successRate } from "../model/kit/ci-format"
 import { bucketIso, formatSpan } from "../model/kit/code-review-format"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
@@ -20,7 +20,7 @@ import { CiMessage as Msg, type CiModel, type CiMessage, type H, RESULT_SERIES }
 
 const durationOf = (ms: number | null) => (ms === null ? EMPTY_VALUE : formatDuration(ms))
 const rateOf = (rate: number | null) => (rate === null ? EMPTY_VALUE : formatPercent(rate))
-const points = (magnitude: number) => `${(magnitude * 100).toFixed(1)}pp`
+const points = (magnitude: number) => `${Num.multiply(magnitude, 100).toFixed(1)}pp`
 
 /** The headline tiles' labels, in order; the loading skeleton shows them too. */
 export const CI_HEADLINE_LABELS = {
@@ -79,7 +79,7 @@ export const HeadlineStrip = (
 		},
 		{
 			label: CI_HEADLINE_LABELS.ciTime,
-			value: formatSpan(current.totalDurationMs / 1000),
+			value: formatSpan(Num.divideUnsafe(current.totalDurationMs, 1000)),
 			delta: changeOf(h, current.totalDurationMs, previous.totalDurationMs, true),
 			hint: "Wall-clock time of every run added up",
 		},

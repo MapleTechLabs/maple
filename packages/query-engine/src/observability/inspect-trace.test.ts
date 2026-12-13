@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Array as Arr, String as Str } from "effect"
+import { DateTime, Deferred, Effect, Fiber, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { inspectTrace } from "./inspect-trace"
 import { traceProbeWindows } from "./locate-trace"
@@ -42,7 +42,7 @@ const spanRow = {
 
 /** The end of the hour around the hint the widening tests pass (12:00). */
 const HINTED_END = "2026-04-09 13:00:00"
-const LONG_TRACE_HINT = { timestampHint: new Date("2026-04-09T12:00:00Z") }
+const LONG_TRACE_HINT = { timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-09T12:00:00Z")) }
 /** Index rows of a trace that ran hours past that hinted hour. */
 const LONG_TRACE_ROWS = ["2026-04-09 11:50:00", "2026-04-09 15:30:00"]
 
@@ -64,8 +64,12 @@ const makeExecutor = (
 		totalSpans?: number
 		/** Answer every read, not only one that covers `window`. */
 		anyWindow?: boolean
-		/** What a read wider than the hinted hour answers: a span count, or a failure. */
-		wide?: number | "fail"
+		/** What a read wider than the hinted hour answers: a span count, a failure, or nothing. */
+		wide?: number | "fail" | "hang"
+		/** The count read never answers. */
+		countHangs?: boolean
+		/** Run by a read that never answers, once it is waiting. */
+		onHang?: Effect.Effect<unknown>
 	},
 ): WarehouseExecutorApi => ({
 	orgId: OrgId.make("org_test"),
@@ -74,6 +78,7 @@ const makeExecutor = (
 		const query = compiledQueryOf(compiled)
 		if (Str.includes("AS spanCount")(query.sql)) {
 			captured.counts.push(query.sql)
+			if (opts.countHangs === true) return Effect.andThen(opts.onHang ?? Effect.void, Effect.never)
 			return query.decodeFirstRow([{ spanCount: opts.totalSpans ?? 0 }]).pipe(Effect.orDie)
 		}
 		captured.probes.push(query.sql)
@@ -111,6 +116,8 @@ const makeExecutor = (
 					setting: "max_execution_time",
 				}),
 			)
+		if (pipe === "span_hierarchy" && isWide && opts.wide === "hang")
+			return Effect.andThen(opts.onHang ?? Effect.void, Effect.never)
 		const count = isWide && typeof opts.wide === "number" ? opts.wide : (opts.spans ?? 1)
 		const data: ReadonlyArray<Record<string, unknown>> =
 			pipe === "span_hierarchy" && inWindow
@@ -130,11 +137,31 @@ const run = (executor: WarehouseExecutorApi, options?: Parameters<typeof inspect
 		return yield* inspectTrace(TRACE_ID, options).pipe(Effect.provideService(WarehouseExecutor, executor))
 	})
 
+/** A hinted read of the long trace whose extra read never answers: the clock moves once it waits. */
+const runPastTheBudget = (captured: Captured, opts: Parameters<typeof makeExecutor>[1]) =>
+	Effect.gen(function* () {
+		const waiting = yield* Deferred.make<void>()
+		const fiber = yield* Effect.forkChild(
+			run(
+				makeExecutor(captured, {
+					anyWindow: true,
+					indexRows: LONG_TRACE_ROWS,
+					onHang: Deferred.succeed(waiting, undefined),
+					...opts,
+				}),
+				LONG_TRACE_HINT,
+			),
+		)
+		yield* Deferred.await(waiting)
+		yield* TestClock.adjust("100 seconds")
+		return yield* Fiber.join(fiber)
+	})
+
 const hierarchyCalls = (captured: Captured) =>
 	Arr.filter(captured.pipeCalls, (c) => c.pipe === "span_hierarchy")
 
 /** A timestamp hint far from where the fixture trace actually is. */
-const STALE_HINT = new Date("2026-04-05T12:00:00Z")
+const STALE_HINT = DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-05T12:00:00Z"))
 
 describe("inspectTrace", () => {
 	it.effect("locates a recent trace in the last day's partitions, then reads only its own hours", () =>
@@ -337,7 +364,7 @@ describe("inspectTrace", () => {
 					window: { start: "2026-04-09 12:00:00", end: "2026-04-09 12:00:00" },
 					indexRows: ["2026-04-09 11:58:00", "2026-04-09 12:20:00"],
 				}),
-				{ timestampHint: new Date("2026-04-09T12:00:00Z") },
+				{ timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-09T12:00:00Z")) },
 			)
 			assert.strictEqual(result.spanCount, 1)
 			assert.lengthOf(captured.probes, 1)
@@ -357,10 +384,10 @@ describe("inspectTrace", () => {
 					anyWindow: true,
 					indexRows: ["2026-04-09 11:50:00", "2026-04-09 15:30:00"],
 				}),
-				{ timestampHint: new Date("2026-04-09T12:00:00Z") },
+				{ timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-09T12:00:00Z")) },
 			)
 			assert.strictEqual(result.spanCount, 1)
-			// One index check: the wider read comes from its bounds, with no trace-wide locate.
+			// One index check: the day it reaches past the hint runs up to now, so nothing is walked.
 			assert.lengthOf(captured.probes, 1)
 			const reads = hierarchyCalls(captured)
 			assert.lengthOf(reads, 2)
@@ -368,6 +395,48 @@ describe("inspectTrace", () => {
 			assert.deepStrictEqual(result.scanned, {
 				startTime: "2026-04-09 10:50:00",
 				endTime: "2026-04-09 16:30:00",
+				widened: true,
+			})
+		}),
+	)
+
+	it.effect("follows a trace that began days before the hint back to its first span", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, {
+					anyWindow: true,
+					indexRows: [
+						"2026-04-07 08:00:00",
+						"2026-04-07 20:00:00",
+						"2026-04-08 20:00:00",
+						"2026-04-09 11:50:00",
+					],
+				}),
+				LONG_TRACE_HINT,
+			)
+			// The check, two earlier days that hold the trace, and the empty day that ends the walk.
+			assert.lengthOf(captured.probes, 4)
+			assert.strictEqual(result.scanned?.startTime, "2026-04-07 07:00:00")
+			assert.strictEqual(result.scanned?.widened, true)
+		}),
+	)
+
+	it.effect("follows a trace that ran days past the hint forward to its last span", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, {
+					anyWindow: true,
+					indexRows: ["2026-04-06 11:50:00", "2026-04-07 10:00:00", "2026-04-08 09:00:00"],
+				}),
+				{ timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-06T12:00:00Z")) },
+			)
+			// The check, the next day that holds the trace, and the empty day that ends the walk.
+			assert.lengthOf(captured.probes, 3)
+			assert.deepStrictEqual(result.scanned, {
+				startTime: "2026-04-06 10:50:00",
+				endTime: "2026-04-08 10:00:00",
 				widened: true,
 			})
 		}),
@@ -389,6 +458,8 @@ describe("inspectTrace", () => {
 			assert.strictEqual(result.spanCount, 3)
 			assert.strictEqual(result.scanned?.endTime, HINTED_END)
 			assert.strictEqual(result.scanned?.widened, false)
+			// Three spans of a longer trace: their number is not reported as the trace's.
+			assert.strictEqual(result.totalSpanCount, undefined)
 		}),
 	)
 
@@ -435,6 +506,29 @@ describe("inspectTrace", () => {
 			assert.include(captured.counts[0], "Timestamp <= '2026-04-09 16:30:00'")
 			// No second span read: past the cap already, the wider window is only counted.
 			assert.lengthOf(hierarchyCalls(captured), 1)
+		}),
+	)
+
+	it.effect("keeps the hinted spans when the widened read outlasts the time left", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* runPastTheBudget(captured, { spans: 3, wide: "hang" })
+			assert.lengthOf(hierarchyCalls(captured), 2)
+			assert.strictEqual(result.spanCount, 3)
+			assert.strictEqual(result.totalSpanCount, undefined)
+			assert.strictEqual(result.scanned?.endTime, HINTED_END)
+			assert.strictEqual(result.scanned?.widened, false)
+		}),
+	)
+
+	it.effect("leaves the span count unknown when the count outlasts the time left", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* runPastTheBudget(captured, { spans: 5001, countHangs: true })
+			assert.lengthOf(captured.counts, 1)
+			assert.strictEqual(result.truncated, true)
+			assert.strictEqual(result.spanCount, 5000)
+			assert.strictEqual(result.totalSpanCount, undefined)
 		}),
 	)
 

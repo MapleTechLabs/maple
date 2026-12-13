@@ -1,15 +1,7 @@
 import type { SupabaseAdvisorLint } from "@maple/domain/http"
-import {
-	healthReason,
-	projectHealth,
-	type ProjectHealth,
-} from "../model/supabase/health"
-import type {
-	SupabaseFleetInsights,
-	SupabaseProjectRow,
-	SupabaseStatus,
-} from "../model/supabase/model"
-import { Array as Arr, Order } from "effect"
+import { healthReason, projectHealth, type ProjectHealth } from "../model/supabase/health"
+import type { SupabaseFleetInsights, SupabaseProjectRow, SupabaseStatus } from "../model/supabase/model"
+import { Number as Num, Array as Arr, Order } from "effect"
 
 // The pure half of the overview: discovery, metrics and health joined per project.
 
@@ -71,7 +63,7 @@ export const projectViews = (
 export const fleetSummary = (projects: ReadonlyArray<ProjectView>) => {
 	const rows = Arr.flatMap(projects, (project) => (project.metrics === null ? [] : [project.metrics]))
 	const sum = (pick: (row: SupabaseProjectRow) => number) =>
-		Arr.reduce(rows, 0, (total, row) => total + pick(row))
+		Arr.reduce(rows, 0, (total, row) => Num.sum(total, pick(row)))
 	const requests = sum((row) => row.requests)
 	const errors5xx = sum((row) => row.errors5xx)
 	const unhealthy = Arr.flatMap(projects, (project) => {
@@ -88,7 +80,7 @@ export const fleetSummary = (projects: ReadonlyArray<ProjectView>) => {
 		unhealthyCount: unhealthy.length,
 		requests,
 		requestsPerMinute: sum((row) => row.requestsPerMinute),
-		errorRate5xx: requests > 0 ? errors5xx / requests : 0,
+		errorRate5xx: requests > 0 ? Num.divideUnsafe(errors5xx, requests) : 0,
 		issues: sum((row) => row.issueCount),
 		issueProjects: Arr.filter(rows, (row) => row.issueCount > 0).length,
 		dbSize: sum((row) => row.dbSize),

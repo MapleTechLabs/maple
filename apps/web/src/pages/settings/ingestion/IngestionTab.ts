@@ -8,7 +8,7 @@ import { Command, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { AttributeMappingPublicId, RecommendationPublicId, V2IngestRule } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import {
@@ -476,7 +476,10 @@ const update: Update = {
 	ClickedAddMapping: ($) =>
 		canManageMappings($.props)
 			? $.evolve({
-					mappingDialog: { opening: ($.model.mappingDialog?.opening ?? 0) + 1, editing: null },
+					mappingDialog: {
+						opening: Num.increment($.model.mappingDialog?.opening ?? 0),
+						editing: null,
+					},
 					isMappingOpen: true,
 				})
 			: $.model,
@@ -492,7 +495,7 @@ const update: Update = {
 							? $.evolve({ deletingMapping: mapping, isMappingDeleteOpen: true })
 							: $.evolve({
 									mappingDialog: {
-										opening: ($.model.mappingDialog?.opening ?? 0) + 1,
+										opening: Num.increment($.model.mappingDialog?.opening ?? 0),
 										editing: mapping,
 									},
 									isMappingOpen: true,

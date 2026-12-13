@@ -3,7 +3,7 @@
 // for everything that reads. Both come from the environment, never argv.
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto"
-import { Option, pipe, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, pipe, Result, Schema, Array as Arr, String as Str } from "effect"
 import { MAINTENANCE_TOKEN_HEADER } from "./maintenance-auth"
 import { SESSION_EVENTS_PATH, SESSION_REPLAYS_BLOB_PATH, SESSION_REPLAYS_META_PATH } from "./session-ingest"
 
@@ -14,7 +14,7 @@ export const ACCESS_TOKEN_ENV = "MAPLE_LOCAL_ACCESS_TOKEN"
 export const MIN_SECRET_LENGTH = 16
 
 export const SESSION_COOKIE = "maple_local_session"
-export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+export const SESSION_TTL_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60), 1000)
 export const LOGIN_PATH = "/login"
 export const LOGIN_ACTION_PATH = "/local/auth/login"
 /** The 401 body for an API call without the access token; the CLI reads it to name the fix. */
@@ -86,7 +86,7 @@ const readCookie = (req: Request, name: string): string | null => {
 	for (const part of Str.split(";")(req.headers.get("cookie") ?? "")) {
 		const separator = Str.indexOf("=")(part)
 		if (Option.isSome(separator) && Str.trim(Str.slice(0, separator.value)(part)) === name)
-			return Str.trim(Str.slice(separator.value + 1)(part))
+			return Str.trim(Str.slice(Num.increment(separator.value))(part))
 	}
 	return null
 }
@@ -99,7 +99,7 @@ const sessionSignature = (accessToken: string, expiresAtMs: number): string => {
 }
 
 export const issueSession = (accessToken: string, nowMs: number): string => {
-	const expiresAtMs = nowMs + SESSION_TTL_MS
+	const expiresAtMs = Num.sum(nowMs, SESSION_TTL_MS)
 	return `${expiresAtMs}.${sessionSignature(accessToken, expiresAtMs)}`
 }
 
@@ -126,7 +126,7 @@ export const sessionCookie = (req: Request, url: URL, value: string): string =>
 		[
 			`${SESSION_COOKIE}=${value}`,
 			"Path=/",
-			`Max-Age=${SESSION_TTL_MS / 1000}`,
+			`Max-Age=${Num.divideUnsafe(SESSION_TTL_MS, 1000)}`,
 			"HttpOnly",
 			"SameSite=Lax",
 			...(isSecureRequest(req, url) ? ["Secure"] : []),
@@ -223,13 +223,18 @@ export class LoginThrottle {
 	) {}
 
 	#prune(nowMs: number): void {
-		while (this.#failures.length > 0 && (this.#failures[0]?.atMs ?? 0) <= nowMs - this.windowMs)
+		while (
+			this.#failures.length > 0 &&
+			(this.#failures[0]?.atMs ?? 0) <= Num.subtract(nowMs, this.windowMs)
+		)
 			this.#failures.shift()
 	}
 
 	#retryAfter(failures: ReadonlyArray<{ readonly atMs: number }>, limit: number, nowMs: number): number {
 		const oldest = failures[0]
-		return failures.length < limit || oldest === undefined ? 0 : oldest.atMs + this.windowMs - nowMs
+		return failures.length < limit || oldest === undefined
+			? 0
+			: Num.subtract(Num.sum(oldest.atMs, this.windowMs), nowMs)
 	}
 
 	/** Milliseconds until `client` may try again; 0 when allowed now. */
@@ -237,7 +242,7 @@ export class LoginThrottle {
 		this.#prune(nowMs)
 		// Failures are only recorded below the server limit, so this scan stays short.
 		const own = Arr.filter(this.#failures, (failure) => failure.client === client)
-		return Math.max(
+		return Num.ReducerMax.combine(
 			this.#retryAfter(this.#failures, this.serverLimit, nowMs),
 			this.#retryAfter(own, this.perClientLimit, nowMs),
 		)
@@ -265,7 +270,10 @@ export const throttleClientKey = (address: string): string => {
 	const [head, tail] = Str.split("::")(bare)
 	const left = head === "" ? [] : Str.split(":")(head)
 	const right = tail === undefined || tail === "" ? [] : Str.split(":")(tail)
-	const fill = Arr.makeBy(Math.max(0, 8 - left.length - right.length), () => "0")
+	const fill = Arr.makeBy(
+		Num.ReducerMax.combine(0, Num.subtract(Num.subtract(8, left.length), right.length)),
+		() => "0",
+	)
 	const groups = tail === undefined ? left : [...left, ...fill, ...right]
 	return `${Arr.join(
 		Arr.map(groups.slice(0, 4), (group) => Number.parseInt(group, 16).toString(16)),
@@ -273,7 +281,8 @@ export const throttleClientKey = (address: string): string => {
 	)}::/64`
 }
 
-export const retryAfterSeconds = (retryAfterMs: number): string => String(Math.ceil(retryAfterMs / 1000))
+export const retryAfterSeconds = (retryAfterMs: number): string =>
+	String(Math.ceil(Num.divideUnsafe(retryAfterMs, 1000)))
 
 const tooManyAttempts = (retryAfterMs: number): Response =>
 	new Response("too many failed attempts", {

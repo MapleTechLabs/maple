@@ -1,7 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
+import { V2DeploymentRecordRequest } from "@maple/domain/http/v2"
 import { AlchemyContext } from "alchemy"
 import * as State from "alchemy/State"
-import { Array as Arr, Context, Duration, Effect, Exit, Layer, Logger, Scope, String as Str } from "effect"
+import {
+	Array as Arr,
+	Context,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	Logger,
+	Schema,
+	Scope,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import type { MapleApiContract } from "../src/MapleApi"
 import { recordDeploys, recordDeploysWith } from "../src/RecordDeploys"
@@ -75,19 +87,34 @@ describe("recordDeploys", () => {
 			Effect.gen(function* () {
 				const h = harness()
 				yield* deploy(
-					recordDeploysWith(h.api, { release: "abc123" })(State.inMemoryState()),
+					recordDeploysWith(h.api, {
+						release: "abc123",
+						region: (stage) => (stage === "prd" ? "us" : "eu"),
+						services: { api: "api-worker" },
+						releases: { api: "def456" },
+					})(State.inMemoryState()),
 					(store) => Effect.andThen(write(store, "api", "created"), write(store, "web", "updated")),
 				)
 				expect(h.posted).toHaveLength(1)
-				const body = h.posted[0] as Record<string, unknown>
+				const wire = JSON.stringify(h.posted[0])
+				const body = yield* Schema.decodeEffect(Schema.fromJsonString(V2DeploymentRecordRequest))(
+					wire,
+				)
 				expect(body).toMatchObject({
 					stack: "shop",
 					stage: "prd",
 					outcome: "succeeded",
 					release: "abc123",
-					services: ["shop-api", "shop-web"],
+					services: ["api-worker", "shop-web"],
+					snapshot: {
+						region: "us",
+						resources: [
+							{ fqn: "api", service: "api-worker", release: "def456" },
+							{ fqn: "web", service: "shop-web" },
+						],
+					},
 				})
-				expect(JSON.stringify(body)).not.toContain("never-leaves")
+				expect(wire).not.toContain("never-leaves")
 			}),
 	)
 

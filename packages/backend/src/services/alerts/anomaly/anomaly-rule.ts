@@ -5,7 +5,7 @@ import {
 	type AnomalySignalType,
 	type OrgId,
 } from "@maple/domain/http"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import { formatSignalMetric } from "../alert-formatting"
 import type { SignalDisplay } from "../alert-signal-display"
 
@@ -166,7 +166,7 @@ export const describeAnomaly = (incident: {
 		case "log_volume":
 			return `error log volume ${metric(observed, "count")}/min vs baseline ${metric(baseline, "count")}/min${where}`
 		case "error_spike":
-			return `error spike: ${metric(Math.round(observed), "count")} errors in 30 min vs baseline ${metric(baseline, "count")}${where}`
+			return `error spike: ${metric(Num.round(observed, 0), "count")} errors in 30 min vs baseline ${metric(baseline, "count")}${where}`
 	}
 }
 

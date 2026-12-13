@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Clock,
 	Context,
 	Duration,
@@ -45,7 +46,7 @@ import {
 export type HttpProbeConfig = typeof UptimeHttpConfig.Type
 
 /** Body prefix the assertions see; reading stops (and the body is cancelled) past it. */
-export const MAX_ASSERTION_BODY_BYTES = 64 * 1024
+export const MAX_ASSERTION_BODY_BYTES = Num.multiply(64, 1024)
 
 const parseUrl = (raw: string): Option.Option<URL> => Option.liftThrowable(() => new URL(raw))()
 
@@ -140,7 +141,8 @@ export class UptimeHttpProbe extends Context.Service<UptimeHttpProbe, UptimeHttp
 						Effect.flatMap((response) =>
 							Effect.gen(function* () {
 								// Latency is time to the response headers, not the body read after them.
-								const respondedInMs = (yield* Clock.currentTimeMillis) - startedAt
+								const currentTimeMs = yield* Clock.currentTimeMillis
+								const respondedInMs = Num.subtract(currentTimeMs, startedAt)
 								const read = readsBody
 									? yield* Effect.timed(
 											readTextPrefix(response, MAX_ASSERTION_BODY_BYTES),
@@ -165,7 +167,8 @@ export class UptimeHttpProbe extends Context.Service<UptimeHttpProbe, UptimeHttp
 						Effect.scoped,
 						Effect.result,
 					)
-					const elapsedMs = (yield* Clock.currentTimeMillis) - startedAt
+					const currentTimeMs = yield* Clock.currentTimeMillis
+					const elapsedMs = Num.subtract(currentTimeMs, startedAt)
 
 					if (Result.isFailure(result)) {
 						const error = result.failure
@@ -225,7 +228,7 @@ export class UptimeHttpProbe extends Context.Service<UptimeHttpProbe, UptimeHttp
 							observation,
 						) ??
 						(unsettled.length > 0
-							? `Response body is over ${MAX_ASSERTION_BODY_BYTES / 1024} KB, more than body checks read`
+							? `Response body is over ${Num.divideUnsafe(MAX_ASSERTION_BODY_BYTES, 1024)} KB, more than body checks read`
 							: null)
 					return {
 						outcome:

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Context, Effect, Layer, Ref, Schema, Array as Arr } from "effect"
+import { Number as Num, ConfigProvider, Context, Effect, Layer, Ref, Schema, Array as Arr } from "effect"
 import { HttpRouter } from "effect/http"
 import {
 	IngestKeysResponse,
@@ -58,7 +58,9 @@ const makeHarness = Effect.fnUntraced(function* (rowCount: number) {
 	const discovery = PlanetScaleDiscoveryService.of({
 		discover: (row) =>
 			Ref.updateAndGet(inFlight, (count) => count + 1).pipe(
-				Effect.flatMap((current) => Ref.update(maxInFlight, (max) => Math.max(max, current))),
+				Effect.flatMap((current) =>
+					Ref.update(maxInFlight, (max) => Num.ReducerMax.combine(max, current)),
+				),
 				Effect.andThen(Effect.sleep("20 millis")),
 				Effect.ensuring(Ref.update(inFlight, (count) => count - 1)),
 				Effect.as([

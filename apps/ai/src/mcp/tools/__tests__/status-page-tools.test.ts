@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, String as Str } from "effect"
 import { RoleName } from "@maple/domain/http"
 import {
 	ApplyStatusPageConfigOutput,
@@ -25,7 +25,7 @@ globalThis.fetch = (input, init) =>
 let rt: EvalRuntime
 beforeAll(async () => {
 	rt = makeEvalRuntime()
-	const now = Date.now()
+	const now = DateTime.nowUnsafe().epochMilliseconds
 	await executeSql(
 		rt.testDb,
 		`INSERT INTO status_pages (id, org_id, name, slug, created_by, created_at, updated_at)
@@ -273,7 +273,7 @@ describe("status page tools", () => {
 
 	it("reads delayed while the page's monitors have not reported, and live once one has", async () => {
 		const monitorId = "7f0b7d0e-0b6a-4f55-9a0e-2a4b9a0c1d09"
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		await executeSql(
 			rt.testDb,
 			`INSERT INTO uptime_monitors (id, org_id, name, kind, config_json, created_by, created_at, updated_at, enabled)
@@ -308,7 +308,12 @@ describe("status page tools", () => {
 			rt.testDb,
 			`INSERT INTO uptime_monitor_daily (monitor_id, day, org_id, checks, failures, down_checks, last_check_at)
 			 VALUES ($1, $2, $3, 1, 0, 0, to_timestamp($4 / 1000.0))`,
-			[monitorId, Str.slice(0, 10)(new Date(now).toISOString()), rt.tenant.orgId, now - 30_000],
+			[
+				monitorId,
+				Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(now))),
+				rt.tenant.orgId,
+				now - 30_000,
+			],
 		)
 		expect((await freshness()).state).toBe("live")
 	})
@@ -321,7 +326,7 @@ describe("status page tools", () => {
 		})
 		const admin = () => withRole("org:admin")
 		beforeAll(async () => {
-			const now = Date.now()
+			const now = DateTime.nowUnsafe().epochMilliseconds
 			await executeSql(
 				rt.testDb,
 				`INSERT INTO status_pages (id, org_id, name, slug, created_by, created_at, updated_at)

@@ -13,7 +13,7 @@ import type { GcpCloudSqlSettings, GcpResource } from "@maple/domain/http"
 import { appendWhereFilter } from "./where-filter"
 import { encodeLogAttributeFilter } from "@maple/views/lib/log-attribute-filters"
 import { gcpWorkloadLocation, gcpWorkloadProject } from "./tabs"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 const RUN_SERVICE = "run.googleapis.com/Service"
 
@@ -31,7 +31,9 @@ const URL_MAP = "compute.googleapis.com/UrlMap"
 
 /** The part of `text` after the first `separator`; all of it when there is none. */
 const afterFirst = (text: string, separator: string) =>
-	Str.slice(Option.match(Str.indexOf(separator)(text), { onNone: () => 0, onSome: (at) => at + 1 }))(text)
+	Str.slice(
+		Option.match(Str.indexOf(separator)(text), { onNone: () => 0, onSome: (at) => Num.increment(at) }),
+	)(text)
 
 /** The inventory type behind a service's workloads, and the identity value that names the resource. */
 const RESOURCE_OF: Record<
@@ -53,7 +55,9 @@ const RESOURCE_OF: Record<
 >
 
 const lastSegment = (name: string) =>
-	Str.slice(Option.match(Str.lastIndexOf("/")(name), { onNone: () => 0, onSome: (at) => at + 1 }))(name)
+	Str.slice(
+		Option.match(Str.lastIndexOf("/")(name), { onNone: () => 0, onSome: (at) => Num.increment(at) }),
+	)(name)
 
 /** A Cloud SQL instance's settings from the inventory, by the `<project>:<instance>` the metrics name it. */
 export interface GcpCloudSqlInstance extends GcpCloudSqlSettings {

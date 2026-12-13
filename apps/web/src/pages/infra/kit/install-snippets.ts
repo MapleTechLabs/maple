@@ -1,5 +1,5 @@
 import { ingestUrl } from "../../../platform/ingest-url"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { commandStep, fileStep, type InstallRecipe } from "../../../kit/install-recipe"
 
 // The collector's install snippets, and the recipes the install dialog and a Kubernetes, Docker or
@@ -21,7 +21,7 @@ export const helmCommand = (token: string): string => {
 		isCustomEndpoint
 			? [
 					...lines.slice(0, -1),
-					`${lines[lines.length - 1]} \\`,
+					`${lines[Num.decrement(lines.length)]} \\`,
 					`  --set-string maple.ingest.endpoint=${ingestUrl}`,
 				]
 			: lines,

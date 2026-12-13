@@ -9,7 +9,7 @@ import * as CH from "@maple/query-engine/ch"
 import { compiledQueryOf, normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { parseSpanDetailFields } from "@maple/query-engine"
 import { OrgId } from "@maple/domain"
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -20,9 +20,9 @@ const TRACE = "7f3a4b5c6d7e8f901234567890abcdef"
 const SPAN = "c1c1c1c1c1c1c1c1"
 const LINKED_TRACE = "0af7651916cd43dd8448eb211c80319c"
 /** An hour ago on the second: recent, so the table's TTL keeps it. */
-const AT_MS = Math.floor(Date.now() / 1000) * 1000 - 3_600_000
+const AT_MS = Math.floor(DateTime.toEpochMillis(DateTime.nowUnsafe()) / 1000) * 1000 - 3_600_000
 
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 /** `YYYY-MM-DD HH:MM:SS.mmm`, UTC. */
 const ts = (ms: number) => Str.slice(0, 23)(Str.replace("T", " ")(iso(ms)))
 const seconds = (ms: number) => Str.slice(0, 19)(ts(ms))

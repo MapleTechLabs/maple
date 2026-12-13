@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
 import {
 	AiToolErrorsRequest,
@@ -47,8 +47,14 @@ const DESCRIPTION_CHARS = 300
  * minute is the floor, or a narrow window would bucket by seconds.
  */
 const trendBucketSeconds = (startMs: number, endMs: number): number => {
-	const windowSeconds = Math.max(1, Math.round((endMs - startMs) / 1000))
-	return Math.min(windowSeconds, Math.max(60, Math.ceil(windowSeconds / (TREND_BUCKETS - 1))))
+	const windowSeconds = Num.ReducerMax.combine(
+		1,
+		Num.round(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 0),
+	)
+	return Num.ReducerMin.combine(
+		windowSeconds,
+		Num.ReducerMax.combine(60, Math.ceil(Num.divideUnsafe(windowSeconds, Num.decrement(TREND_BUCKETS)))),
+	)
 }
 
 const GROUP_COLUMNS = [
@@ -282,8 +288,8 @@ export function registerGetAgentToolsOverviewTool(server: McpToolRegistrar) {
 			// The tool worth looking at next is the one failing most, not the busiest; a tool with
 			// no failures has nothing to open.
 			const tools = output.tools ?? []
-			const worst = Arr.filter([...tools], (item) => item.errors > 0).sort(
-				(a, b) => b.errors / b.calls - a.errors / a.calls,
+			const worst = Arr.filter([...tools], (item) => item.errors > 0).sort((a, b) =>
+				Num.subtract(Num.divideUnsafe(b.errors, b.calls), Num.divideUnsafe(a.errors, a.calls)),
 			)[0]
 			const busiest = selection.tool === undefined ? tools[0]?.key : selection.tool
 
@@ -312,7 +318,7 @@ export function registerGetAgentToolsOverviewTool(server: McpToolRegistrar) {
 							),
 							measure(
 								"Error rate",
-								(a) => a.errors / a.calls,
+								(a) => Num.divideUnsafe(a.errors, a.calls),
 								(a) => percentOf(a.errors, a.calls),
 								formatPointsDelta,
 							),

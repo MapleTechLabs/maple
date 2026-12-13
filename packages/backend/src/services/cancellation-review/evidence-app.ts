@@ -50,6 +50,7 @@ import {
 	worstSourceStatus,
 } from "@maple/domain/source-health"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	Context,
@@ -74,10 +75,10 @@ import {
 } from "./evidence-input"
 import { DAY_MS } from "./snapshot"
 
-const WINDOW_MS = 30 * DAY_MS
-const FEEDBACK_WINDOW_MS = 90 * DAY_MS
+const WINDOW_MS = Num.multiply(30, DAY_MS)
+const FEEDBACK_WINDOW_MS = Num.multiply(90, DAY_MS)
 /** A cancellation this close to the reviewed one is the same cancellation. */
-const SAME_CANCELLATION_MS = 2 * DAY_MS
+const SAME_CANCELLATION_MS = Num.multiply(2, DAY_MS)
 /** Eleven reads, three at a time: each must leave room for the rest within the section's budget. */
 const SUB_READ_TIMEOUT = "3 seconds"
 const INTEGRATIONS_SHOWN = 15
@@ -96,7 +97,7 @@ const OPEN_ISSUE_STATES = ["triage", "regressed", "todo", "in_progress", "in_rev
  * it: still in use then reads as 0, never as a day after it.
  */
 const days = (atMs: number, ms: number | null): number | null =>
-	ms === null ? null : Math.max(0, daysBeforeCancel(atMs, ms))
+	ms === null ? null : Num.ReducerMax.combine(0, daysBeforeCancel(atMs, ms))
 
 const newest = (values: ReadonlyArray<number | null>): number | null =>
 	Arr.reduce<number | null, number | null>(values, null, (max, value) =>
@@ -146,7 +147,7 @@ const resourceCountsOf = (entry: IntegrationEntry): CancellationIntegrationHealt
 	const counts = new Map<string, number>()
 	for (const resource of entry.resources) {
 		const kind = entry.provider === "chat" ? (resource.note ?? resource.kind) : resource.kind
-		counts.set(kind, (counts.get(kind) ?? 0) + 1)
+		counts.set(kind, Num.increment(counts.get(kind) ?? 0))
 	}
 	return Arr.map([...counts], ([kind, count]) => ({ kind, count }))
 }
@@ -254,7 +255,12 @@ export const onboardingOf = (row: OnboardingRow | null, atMs: number): Cancellat
 		demoDataRequested: row.demoDataRequested,
 		firstDataDaysBeforeCancel: days(atMs, firstData),
 		signupToFirstDataDays:
-			firstData === null ? null : Math.max(0, Math.floor((firstData - row.createdAt) / DAY_MS)),
+			firstData === null
+				? null
+				: Num.ReducerMax.combine(
+						0,
+						Math.floor(Num.divideUnsafe(Num.subtract(firstData, row.createdAt), DAY_MS)),
+					),
 		lifecycleEmailsSent: Arr.map(
 			Arr.sortWith(
 				Arr.filter(emails, (email): email is readonly [CancellationLifecycleEmail, number] =>
@@ -336,7 +342,7 @@ export const priorReviewsOf = (
 	Arr.map(
 		Arr.filter(
 			Arr.map(rows, (row) => ({ row, at: row.canceledAt ?? row.createdAt })),
-			({ at }) => at < atMs - SAME_CANCELLATION_MS,
+			({ at }) => at < Num.subtract(atMs, SAME_CANCELLATION_MS),
 		).slice(0, PRIOR_REVIEWS_SHOWN),
 		({ row, at }) => ({
 			daysBeforeCancel: daysBeforeCancel(atMs, at),
@@ -361,7 +367,8 @@ export const scrapeEvidenceOf = (
 	targets: targets.targets,
 	enabledTargets: targets.enabledTargets,
 	checksLastDay: checks === null ? null : checks.checks,
-	failedCheckShareLastDay: checks === null || checks.checks === 0 ? null : checks.failed / checks.checks,
+	failedCheckShareLastDay:
+		checks === null || checks.checks === 0 ? null : Num.divideUnsafe(checks.failed, checks.checks),
 	lastSuccessDaysBeforeCancel: days(atMs, targets.lastScrapeAt),
 })
 
@@ -453,9 +460,9 @@ export class CancellationAppEvidenceReader extends Context.Service<
 
 		const readAlerts = ({ orgId, atMs }: CancellationEvidenceInput) =>
 			Effect.gen(function* () {
-				const cutoff = atMs + EVIDENCE_GRACE_MS
-				const recentStart = atMs - WINDOW_MS
-				const priorStart = atMs - 2 * WINDOW_MS
+				const cutoff = Num.sum(atMs, EVIDENCE_GRACE_MS)
+				const recentStart = Num.subtract(atMs, WINDOW_MS)
+				const priorStart = Num.subtract(atMs, Num.multiply(2, WINDOW_MS))
 				const rules = yield* one((db) =>
 					db.run(
 						PG.from(AlertRules)
@@ -530,7 +537,7 @@ export class CancellationAppEvidenceReader extends Context.Service<
 					incidentsRecent: incidents.recent,
 					incidentsPrior: incidents.prior,
 					medianIncidentMinutesRecent:
-						incidents.medianMinutes === null ? null : Math.round(incidents.medianMinutes),
+						incidents.medianMinutes === null ? null : Num.round(incidents.medianMinutes, 0),
 					notificationsSentRecent: deliveries.sent,
 					deliveryFailuresRecent: deliveries.failed,
 					destinations: destinationsAtCancel(destinations, atMs).length,
@@ -549,7 +556,7 @@ export class CancellationAppEvidenceReader extends Context.Service<
 							}))
 							.where(($) => [
 								$.orgId.eq(orgId),
-								$.firstTriggeredAt.gte(atMs - WINDOW_MS),
+								$.firstTriggeredAt.gte(Num.subtract(atMs, WINDOW_MS)),
 								$.firstTriggeredAt.lt(atMs),
 							]),
 					),
@@ -583,7 +590,7 @@ export class CancellationAppEvidenceReader extends Context.Service<
 						}))
 						.where(($) => [
 							$.orgId.eq(orgId),
-							$.createdAt.gte(atMs - WINDOW_MS),
+							$.createdAt.gte(Num.subtract(atMs, WINDOW_MS)),
 							$.createdAt.lt(atMs),
 						]),
 				),
@@ -591,8 +598,8 @@ export class CancellationAppEvidenceReader extends Context.Service<
 
 		const readErrorIssues = ({ orgId, atMs }: CancellationEvidenceInput) =>
 			Effect.gen(function* () {
-				const recentStart = atMs - WINDOW_MS
-				const cutoff = atMs + EVIDENCE_GRACE_MS
+				const recentStart = Num.subtract(atMs, WINDOW_MS)
+				const cutoff = Num.sum(atMs, EVIDENCE_GRACE_MS)
 				const issues = yield* one((db) =>
 					db.run(
 						PG.from(ErrorIssues)
@@ -628,7 +635,7 @@ export class CancellationAppEvidenceReader extends Context.Service<
 								$.orgId.eq(orgId),
 								$.a.orgId.eq(orgId),
 								$.a.type.eq("user"),
-								$.createdAt.gte(atMs - 2 * WINDOW_MS),
+								$.createdAt.gte(Num.subtract(atMs, Num.multiply(2, WINDOW_MS))),
 								$.createdAt.lt(atMs),
 							]),
 					),
@@ -648,8 +655,8 @@ export class CancellationAppEvidenceReader extends Context.Service<
 						.select("createdAt", "kind", "impact", "summary")
 						.where(($) => [
 							$.orgId.eq(orgId),
-							$.createdAt.gte(atMs - FEEDBACK_WINDOW_MS),
-							$.createdAt.lte(atMs + EVIDENCE_GRACE_MS),
+							$.createdAt.gte(Num.subtract(atMs, FEEDBACK_WINDOW_MS)),
+							$.createdAt.lte(Num.sum(atMs, EVIDENCE_GRACE_MS)),
 						])
 						.orderBy(($) => [[$.createdAt, "desc"]])
 						.limit(FEEDBACK_SHOWN),
@@ -669,13 +676,13 @@ export class CancellationAppEvidenceReader extends Context.Service<
 						.where(($) => [$.orgId.eq(orgId), $.postedAt.isNotNull()])
 						.orderBy(($) => [[$.createdAt, "desc"]])
 						// The reviewed cancellation and a duplicate of it can take two of these.
-						.limit(PRIOR_REVIEWS_SHOWN + 2),
+						.limit(Num.sum(PRIOR_REVIEWS_SHOWN, 2)),
 				),
 			).pipe(Effect.map((result) => priorReviewsOf(result, atMs)))
 
 		const readScrapeTargets = ({ orgId, atMs }: CancellationEvidenceInput) =>
 			Effect.gen(function* () {
-				const cutoff = atMs + EVIDENCE_GRACE_MS
+				const cutoff = Num.sum(atMs, EVIDENCE_GRACE_MS)
 				const targets = yield* one((db) =>
 					db.run(
 						PG.from(ScrapeTargets)
@@ -712,7 +719,7 @@ export class CancellationAppEvidenceReader extends Context.Service<
 										.where(($) => [
 											$.orgId.eq(orgId),
 											$.targetId.in_(...Arr.map(ids, (row) => row.id)),
-											$.checkedAt.gte(atMs - DAY_MS),
+											$.checkedAt.gte(Num.subtract(atMs, DAY_MS)),
 											$.checkedAt.lt(atMs),
 										]),
 								),
@@ -722,7 +729,7 @@ export class CancellationAppEvidenceReader extends Context.Service<
 
 		const readApiKeys = ({ orgId, atMs }: CancellationEvidenceInput) =>
 			rows((db) => {
-				const cutoff = atMs + EVIDENCE_GRACE_MS
+				const cutoff = Num.sum(atMs, EVIDENCE_GRACE_MS)
 				return db.run(
 					PG.from(ApiKeys)
 						.select(($) => ({
@@ -742,7 +749,7 @@ export class CancellationAppEvidenceReader extends Context.Service<
 
 		const readDigest = ({ orgId, atMs }: CancellationEvidenceInput) =>
 			one((db) => {
-				const cutoff = atMs + EVIDENCE_GRACE_MS
+				const cutoff = Num.sum(atMs, EVIDENCE_GRACE_MS)
 				return db.run(
 					PG.from(DigestSubscriptions)
 						.select(($) => {

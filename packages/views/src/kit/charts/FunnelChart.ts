@@ -4,7 +4,7 @@ import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { Message } from "../../charts/chart"
 import {
 	FUNNEL_LEGEND_H,
@@ -118,7 +118,7 @@ const BarFill = <M>(h: Html.H<M>, widthPct: number, color: string, opacity: numb
 	h.div.attrs({
 		class: cn(barFillClass(), "rounded-sm"),
 		style: styleText({
-			width: `${widthPct * 100}%`,
+			width: `${Num.multiply(widthPct, 100)}%`,
 			"background-color": color,
 			opacity: String(opacity),
 			transition: "opacity 150ms ease, width 220ms ease",
@@ -149,7 +149,7 @@ const GroupBars = <M>(
 							h,
 							group.widthPct,
 							group.color,
-							(hoverGroup !== null && hoverGroup !== group.name ? 0.35 : 1) * fade,
+							Num.multiply(hoverGroup !== null && hoverGroup !== group.name ? 0.35 : 1, fade),
 						),
 					),
 			),

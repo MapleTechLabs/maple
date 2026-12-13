@@ -1,5 +1,5 @@
 import { type DashboardDocument, IsoDateTimeString } from "@maple/domain/http"
-import { DateTime, Effect, Option, Schema, Semaphore, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Option, Schema, Semaphore, String as Str } from "effect"
 import { OrgCollections } from "../../../../data/collections/org-collections"
 import { rowToDocument } from "../../../../data/collections/dashboards"
 import type { DashboardRow } from "@maple/web-data/collections/dashboards"
@@ -49,7 +49,7 @@ const causeOf = (value: unknown): Option.Option<object> =>
 /** The most specific message down the `cause` chain. */
 export const errorMessageOf = (error: unknown, depth = 0): string => {
 	if (depth > 5) return PERSISTENCE_UNAVAILABLE
-	const nested = Option.map(causeOf(error), (inner) => errorMessageOf(inner, depth + 1))
+	const nested = Option.map(causeOf(error), (inner) => errorMessageOf(inner, Num.increment(depth)))
 	return Option.getOrElse(
 		Option.orElse(
 			Option.filter(nested, (message) => message !== PERSISTENCE_UNAVAILABLE),
@@ -90,7 +90,7 @@ const isTxidAwaitTimeout = (error: unknown, depth = 0): boolean => {
 	if ("name" in error && error.name === "TimeoutWaitingForTxIdError") return true
 	if (Option.exists(messageField(error), (message) => Str.includes("Timeout waiting for txId")(message)))
 		return true
-	return Option.exists(causeOf(error), (inner) => isTxidAwaitTimeout(inner, depth + 1))
+	return Option.exists(causeOf(error), (inner) => isTxidAwaitTimeout(inner, Num.increment(depth)))
 }
 
 /** How a write settled: synced back, or saved while this tab's live sync did not catch up. */
@@ -133,7 +133,7 @@ const isVersionConflict = (error: unknown, depth = 0): boolean => {
 	if (depth > 5 || typeof error !== "object" || error === null) return false
 	if (isConflictEnvelope(error)) return true
 	if ("_tag" in error && error._tag === "@maple/http/errors/DashboardConcurrencyError") return true
-	return Option.exists(causeOf(error), (inner) => isVersionConflict(inner, depth + 1))
+	return Option.exists(causeOf(error), (inner) => isVersionConflict(inner, Num.increment(depth)))
 }
 
 /** How long a conflicted save waits for the newer version to sync before giving up. */

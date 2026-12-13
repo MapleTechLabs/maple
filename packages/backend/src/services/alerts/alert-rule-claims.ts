@@ -9,7 +9,7 @@ import {
 	type AlertRuleStateRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, Chunk, Effect, Exit, HashMap, Metric, Ref, Schema } from "effect"
+import { Number as Num, Array as Arr, Chunk, Effect, Exit, HashMap, Metric, Ref, Schema } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import { msToSqlTimestamp } from "@maple/backend/platform/time"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
@@ -149,7 +149,7 @@ export const makeAlertRuleClaims = (options: {
 					)
 					select
 						r.org_id, r.rule_id, r.group_key, r.consecutive_breaches, r.consecutive_healthy,
-						nullif(r.history_json, 'null'::jsonb), r.last_status, r.last_value,
+						r.history_json, r.last_status, r.last_value,
 						r.last_sample_count, r.last_evaluated_at, r.last_error, r.last_error_kind, r.updated_at
 					from jsonb_to_recordset(${payload}::jsonb) as r(
 						org_id text, rule_id text, group_key text, consecutive_breaches int4,
@@ -283,22 +283,22 @@ export const makeAlertRuleClaims = (options: {
 		serviceNames: ReadonlyArray<string> = livenessServicesFor(normalized),
 	) {
 		yield* Effect.annotateCurrentSpan("orgId", orgId)
-		const windowMs = Math.max(livenessWindowMinutes(normalized), 1) * 60_000
-		const dayMs = 24 * 60 * 60_000
+		const windowMs = Num.multiply(Num.ReducerMax.combine(livenessWindowMinutes(normalized), 1), 60_000)
+		const dayMs = Num.multiply(Num.multiply(24, 60), 60_000)
 		return yield* probeLiveness({
 			warehouse,
 			tenant: systemTenant(orgId, ALERTING_SYSTEM_USER_ID),
 			serviceNames,
 			environments: normalized.environments,
-			windowStartMs: timestamp - windowMs,
+			windowStartMs: Num.subtract(timestamp, windowMs),
 			windowEndMs: timestamp,
-			baselineStartMs: incidentOpenedAtMs - windowMs,
+			baselineStartMs: Num.subtract(incidentOpenedAtMs, windowMs),
 			baselineEndMs: incidentOpenedAtMs,
 			// Yesterday, same clock time: the traffic this hour normally has.
 			// The onset window above is only the fallback for a service that
 			// did not exist a day ago.
-			priorDayBaselineStartMs: timestamp - dayMs - windowMs,
-			priorDayBaselineEndMs: timestamp - dayMs,
+			priorDayBaselineStartMs: Num.subtract(Num.subtract(timestamp, dayMs), windowMs),
+			priorDayBaselineEndMs: Num.subtract(timestamp, dayMs),
 		})
 	})
 
@@ -330,7 +330,7 @@ export const makeAlertRuleClaims = (options: {
 					incident.holdReason === null
 						? null
 						: "Auto-resolved: telemetry resumed and the breach did not",
-				heldForMs: incident.heldSince === null ? 0 : timestamp - incident.heldSince,
+				heldForMs: incident.heldSince === null ? 0 : Num.subtract(timestamp, incident.heldSince),
 			}
 		}
 		const reason = liveness.reason
@@ -341,13 +341,11 @@ export const makeAlertRuleClaims = (options: {
 		}
 		const heldSinceMs = incident.heldSince === null ? timestamp : incident.heldSince
 		const ceiling = holdCeilingMs(reason, windowMinutes)
-		if (ceiling !== null && timestamp - heldSinceMs >= ceiling) {
+		if (ceiling !== null && Num.subtract(timestamp, heldSinceMs) >= ceiling) {
 			return {
 				kind: "resolve",
-				reason: `Auto-resolved: no breach observed for ${Math.round(
-					(timestamp - heldSinceMs) / 60_000,
-				)} minutes while telemetry was ${describeHold(reason)}`,
-				heldForMs: timestamp - heldSinceMs,
+				reason: `Auto-resolved: no breach observed for ${Num.round(Num.divideUnsafe(Num.subtract(timestamp, heldSinceMs), 60_000), 0)} minutes while telemetry was ${describeHold(reason)}`,
+				heldForMs: Num.subtract(timestamp, heldSinceMs),
 			}
 		}
 		return { kind: "hold", reason, heldSinceMs, ceilingMs: ceiling }
@@ -406,7 +404,8 @@ export const makeAlertRuleClaims = (options: {
 					incidentId: incident.id,
 					groupKey: incident.groupKey,
 					holdReason: decision.reason,
-					holdCeilingMinutes: decision.ceilingMs === null ? null : decision.ceilingMs / 60_000,
+					holdCeilingMinutes:
+						decision.ceilingMs === null ? null : Num.divideUnsafe(decision.ceilingMs, 60_000),
 					observedCount: liveness.observedCount,
 					baselineCount: liveness.baselineCount,
 				}),

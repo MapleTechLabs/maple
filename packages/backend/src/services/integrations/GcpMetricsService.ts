@@ -19,6 +19,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { leaseStillOurs } from "./lease"
 import { GcpConnectors, GcpResources, type GcpConnectorRow } from "@maple/db/tables"
 import {
+	Number as Num,
 	Clock,
 	Context,
 	Duration,
@@ -80,17 +81,17 @@ import {
 } from "./gcp/mapping"
 
 const MINUTE_MS = 60_000
-const TICK_MS = 5 * MINUTE_MS
+const TICK_MS = Num.multiply(5, MINUTE_MS)
 /** The curated metrics document up to 240 s between a sample and its visibility. */
-const INGESTION_LAG_MS = 5 * MINUTE_MS
+const INGESTION_LAG_MS = Num.multiply(5, MINUTE_MS)
 /** The oldest data a poll reads: where the first one starts, and one after a long pause. */
-const MAX_WINDOW_MS = 60 * MINUTE_MS
+const MAX_WINDOW_MS = Num.multiply(60, MINUTE_MS)
 /**
  * A tick must finish inside its lease: no connector starts after the tick budget, a poll stops
  * reading at its own, and the timeout cuts off one that stalls 3.5 minutes in at the latest.
  */
-const LEASE_MS = 4 * MINUTE_MS
-const TICK_BUDGET_MS = 1.5 * MINUTE_MS
+const LEASE_MS = Num.multiply(4, MINUTE_MS)
+const TICK_BUDGET_MS = Num.multiply(1.5, MINUTE_MS)
 const POLL_BUDGET_MS = MINUTE_MS
 const CONNECTOR_TIMEOUT = Duration.minutes(2)
 const RESOURCE_SYNC_TIMEOUT = Duration.seconds(30)
@@ -109,10 +110,10 @@ const FLUSH_ROWS = 5_000
  * An organization the ingest gateway refused is not read again for this long. Shorter than the
  * oldest window a poll reads, so the minutes of the hold are read once it ends.
  */
-export const INGEST_REFUSED_HOLD_MS = 30 * MINUTE_MS
-const RESOURCE_SYNC_INTERVAL_MS = 60 * MINUTE_MS
+export const INGEST_REFUSED_HOLD_MS = Num.multiply(30, MINUTE_MS)
+const RESOURCE_SYNC_INTERVAL_MS = Num.multiply(60, MINUTE_MS)
 
-const METRIC_COUNT = Arr.reduce(GCP_METRIC_GROUPS, 0, (sum, group) => sum + group.metrics.length)
+const METRIC_COUNT = Arr.reduce(GCP_METRIC_GROUPS, 0, (sum, group) => Num.sum(sum, group.metrics.length))
 
 /**
  * What a poll reads in turn: a metric on its own, or a top group as one, its ranking metric
@@ -151,12 +152,12 @@ const tallyReads = (reads: ReadonlyArray<Read>) =>
 		},
 		(tally, [metric, outcome]) =>
 			outcome === "skipped"
-				? { ...tally, skipped: tally.skipped + 1 }
+				? { ...tally, skipped: Num.increment(tally.skipped) }
 				: outcome === false
-					? { ...tally, partial: tally.partial + 1 }
+					? { ...tally, partial: Num.increment(tally.partial) }
 					: // Cloud Monitoring answers 404 for a type that never had data in the scope.
 						outcome === true || outcome.kind === "not_found"
-						? { ...tally, complete: tally.complete + 1 }
+						? { ...tally, complete: Num.increment(tally.complete) }
 						: {
 								...tally,
 								firstFailure: tally.firstFailure ?? { type: metric.type, error: outcome },
@@ -183,8 +184,8 @@ const pages = <B extends { readonly nextPageToken?: string | undefined }, E, R>(
 			const next = Option.fromUndefinedOr(body.nextPageToken)
 			return [
 				[body],
-				page + 1 < maxPages && Option.isSome(next)
-					? Option.some({ page: page + 1, pageToken: next })
+				Num.increment(page) < maxPages && Option.isSome(next)
+					? Option.some({ page: Num.increment(page), pageToken: next })
 					: Option.none(),
 			] as const
 		}),
@@ -197,7 +198,7 @@ const SYSTEM_USER_ID = Schema.decodeSync(UserId)("system-gcp-metrics")
 
 const RETRIES = "Maple retries in 5 minutes."
 /** A rate limit that failed a whole poll holds the connector as long as the shared table says. */
-const RATE_LIMIT_RETRIES = `Maple retries in ${POLL_FAILURE_POLICY.RateLimited.holdMs / MINUTE_MS} minutes.`
+const RATE_LIMIT_RETRIES = `Maple retries in ${Num.divideUnsafe(POLL_FAILURE_POLICY.RateLimited.holdMs, MINUTE_MS)} minutes.`
 const NOT_STORED = `${RETRIES} Nothing to do.`
 
 /** What helps a scope too large for one read. A project has no parts to connect instead. */
@@ -285,8 +286,11 @@ const toPersistenceError = makePersistenceErrorMapper(
  * starts more than an hour back: after a long pause the gap is skipped, not replayed.
  */
 export const nextWindow = (watermarkAt: number | null, now: number) => {
-	const endMs = now - INGESTION_LAG_MS - ((now - INGESTION_LAG_MS) % MINUTE_MS)
-	const startMs = Math.max(watermarkAt ?? 0, endMs - MAX_WINDOW_MS)
+	const endMs = Num.subtract(
+		Num.subtract(now, INGESTION_LAG_MS),
+		Num.remainder(Num.subtract(now, INGESTION_LAG_MS), MINUTE_MS),
+	)
+	const startMs = Num.ReducerMax.combine(watermarkAt ?? 0, Num.subtract(endMs, MAX_WINDOW_MS))
 	return startMs < endMs ? { startMs, endMs } : null
 }
 
@@ -307,8 +311,8 @@ const ingestFailure = (error: IngestSendError): PollFailure =>
 				_tag: "IngestRefused",
 				message:
 					error.status === 402
-						? `Metrics are paused: this Maple organization is over its plan limit. Maple tries again in ${INGEST_REFUSED_HOLD_MS / MINUTE_MS} minutes. See Settings, Billing.`
-						: `Metrics are paused: Maple's ingest refused this organization's key. Maple tries again in ${INGEST_REFUSED_HOLD_MS / MINUTE_MS} minutes. (${error.message})`,
+						? `Metrics are paused: this Maple organization is over its plan limit. Maple tries again in ${Num.divideUnsafe(INGEST_REFUSED_HOLD_MS, MINUTE_MS)} minutes. See Settings, Billing.`
+						: `Metrics are paused: Maple's ingest refused this organization's key. Maple tries again in ${Num.divideUnsafe(INGEST_REFUSED_HOLD_MS, MINUTE_MS)} minutes. (${error.message})`,
 			}
 
 export interface GcpMetricsPollSummary {
@@ -393,7 +397,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 					yield* reportTick(connector.sourceId, outcome, lease.now)
 					return FAILED
 				}
-				const holdUntil = lease.now + INGEST_REFUSED_HOLD_MS
+				const holdUntil = Num.sum(lease.now, INGEST_REFUSED_HOLD_MS)
 				yield* lease.hold(holdUntil)
 				// A hold fails every connector it holds, so each of their sources says so.
 				const siblings = yield* dbExecute((db) =>
@@ -435,7 +439,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 				sourceId: string | undefined,
 				rows: GcpMetricRows,
 			) {
-				const total = rows.sumRows.length + rows.gaugeRows.length
+				const total = Num.sum(rows.sumRows.length, rows.gaugeRows.length)
 				if (total === 0) return 0
 				const payload = metricRowsToOtlp(rows.sumRows, rows.gaugeRows, { sourceId })
 				yield* ingest.send({
@@ -546,7 +550,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 				}
 				yield* syncSqlSettings(connector, tick, scope, reader)
 				if (complete) return null
-				return `The ${connector.scopeType} holds more than ${(MAX_RESOURCE_PAGES * RESOURCE_PAGE_SIZE).toLocaleString("en-US")} resources, so the resource list is incomplete. Metrics are unaffected. For a full list, ${whenTooLarge(connector)}.`
+				return `The ${connector.scopeType} holds more than ${Num.multiply(MAX_RESOURCE_PAGES, RESOURCE_PAGE_SIZE).toLocaleString("en-US")} resources, so the resource list is incomplete. Metrics are unaffected. For a full list, ${whenTooLarge(connector)}.`
 			})
 
 			/**
@@ -606,7 +610,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 						const reader = yield* impersonateReader(tick.httpClient, tick.mapleToken, connector)
 						if (
 							connector.resourcesSyncedAt === null ||
-							tick.now - connector.resourcesSyncedAt >= RESOURCE_SYNC_INTERVAL_MS
+							Num.subtract(tick.now, connector.resourcesSyncedAt) >= RESOURCE_SYNC_INTERVAL_MS
 						) {
 							const syncOutcome = yield* resourceSyncOutcome(connector, tick, scope, reader)
 							yield* lease.write(syncOutcome)
@@ -620,7 +624,8 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 						const outOfBudget = Effect.map(
 							Clock.currentTimeMillis,
 							(time) =>
-								time - startedAt >= POLL_BUDGET_MS || tick.budget.calls >= MAX_CALLS_PER_TICK,
+								Num.subtract(time, startedAt) >= POLL_BUDGET_MS ||
+								tick.budget.calls >= MAX_CALLS_PER_TICK,
 						)
 
 						const emptyRows: GcpMetricRows = { sumRows: [], gaugeRows: [] }
@@ -629,7 +634,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 						const ship = (rows: GcpMetricRows) =>
 							emitMetrics(tick.httpClient, ingestKey, sourceId, rows).pipe(
 								Effect.flatMap((shipped) =>
-									Ref.update(rowsIngested, (total) => total + shipped),
+									Ref.update(rowsIngested, (total) => Num.sum(total, shipped)),
 								),
 							)
 						/** A page's rows of one metric, `keep`'s series only; shipped once enough are buffered. */
@@ -647,7 +652,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 									sumRows: [...held.sumRows, ...rows.sumRows],
 									gaugeRows: [...held.gaugeRows, ...rows.gaugeRows],
 								}
-								return next.sumRows.length + next.gaugeRows.length >= FLUSH_ROWS
+								return Num.sum(next.sumRows.length, next.gaugeRows.length) >= FLUSH_ROWS
 									? [Option.some(next), emptyRows]
 									: [Option.none<GcpMetricRows>(), next]
 							})
@@ -740,7 +745,10 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 
 						// A different read goes first each tick, so a scope that always runs out of budget
 						// does not lose the same ones every time.
-						const first = Math.floor(window.endMs / TICK_MS) % READS.length
+						const first = Num.remainder(
+							Math.floor(Num.divideUnsafe(window.endMs, TICK_MS)),
+							READS.length,
+						)
 						const reads = yield* Stream.fromIterable([
 							...READS.slice(first),
 							...READS.slice(0, first),
@@ -763,15 +771,15 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 						)
 						const { complete, partial, skipped, firstFailure } = tallyReads(reads.flat())
 						// Nothing answered and nothing shipped: the window is left for the next poll.
-						if ((yield* Ref.get(rowsIngested)) === 0 && complete + partial === 0) {
+						if ((yield* Ref.get(rowsIngested)) === 0 && Num.sum(complete, partial) === 0) {
 							return firstFailure === undefined ? NOTHING : yield* firstFailure.error
 						}
 						const remaining = yield* Ref.getAndSet(buffer, emptyRows)
 						yield* ship(remaining)
 						const rowsIngestedTotal = yield* Ref.get(rowsIngested)
 
-						const incomplete = partial + skipped
-						const failed = METRIC_COUNT - complete - incomplete
+						const incomplete = Num.sum(partial, skipped)
+						const failed = Num.subtract(Num.subtract(METRIC_COUNT, complete), incomplete)
 						// The note that ends in Google's status goes last.
 						const notes = [
 							...(incomplete === 0
@@ -927,7 +935,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 				const takenPerOrg = new Map<OrgId, number>()
 				const candidates = Arr.filter(due, (row) => {
 					const taken = takenPerOrg.get(row.orgId) ?? 0
-					takenPerOrg.set(row.orgId, taken + 1)
+					takenPerOrg.set(row.orgId, Num.increment(taken))
 					return taken < MAX_CONNECTORS_PER_ORG_TICK
 				})
 				if (candidates.length === 0) return IDLE
@@ -936,7 +944,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 				const httpClient = baseHttpClient.pipe(
 					HttpClient.tapRequest(() =>
 						Effect.sync(() => {
-							budget.calls += 1
+							budget.calls = Num.increment(budget.calls)
 						}),
 					),
 				)
@@ -953,10 +961,9 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 					candidates,
 					(candidate) =>
 						Effect.gen(function* () {
-							if (
-								budget.calls >= MAX_CALLS_PER_TICK ||
-								(yield* Clock.currentTimeMillis) - now >= TICK_BUDGET_MS
-							) {
+							if (budget.calls >= MAX_CALLS_PER_TICK) return null
+							const currentTimeMs = yield* Clock.currentTimeMillis
+							if (Num.subtract(currentTimeMs, now) >= TICK_BUDGET_MS) {
 								return null
 							}
 							const polled = yield* withLease(connectorLease(candidate.id), now, (lease) =>
@@ -974,13 +981,11 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 				const polled = Arr.filter(outcomes, (outcome) => outcome !== null)
 				return {
 					polled: polled.length,
-					deferred: due.length - polled.length,
-					rowsIngested: Arr.reduce(polled, 0, (sum, outcome) => sum + outcome.rowsIngested),
+					deferred: Num.subtract(due.length, polled.length),
+					rowsIngested: Arr.reduce(polled, 0, (sum, outcome) => Num.sum(sum, outcome.rowsIngested)),
 					failures: Arr.filter(polled, (outcome) => outcome.failed).length,
-					incompleteMetrics: Arr.reduce(
-						polled,
-						0,
-						(sum, outcome) => sum + outcome.incompleteMetrics,
+					incompleteMetrics: Arr.reduce(polled, 0, (sum, outcome) =>
+						Num.sum(sum, outcome.incompleteMetrics),
 					),
 					calls: budget.calls,
 				} satisfies GcpMetricsPollSummary

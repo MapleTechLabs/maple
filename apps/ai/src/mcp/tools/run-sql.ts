@@ -1,5 +1,5 @@
 import { McpInvalidInputError, McpQueryBudgetError, McpQueryError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { RawSqlValidationError } from "@maple/domain/http"
 import { WarehouseInvalidSqlError } from "@maple/domain/http/warehouse-errors"
 import { CurrentMcpTenant } from "../tenant"
@@ -164,7 +164,7 @@ export const withColumnListOnUnknownColumn =
 		// whose schema is behind (BYO ClickHouse); a plain typo gets the real columns.
 		const expectedOn = described.find((info) => Arr.some(info.columns, (c) => c.name === column))
 		if (written !== undefined && column !== undefined && column !== written && expectedOn !== undefined) {
-			const alias = Str.slice(0, written.length - column.length - 1)(written)
+			const alias = Str.slice(0, Num.decrement(Num.subtract(written.length, column.length)))(written)
 			return new McpQueryError({
 				message:
 					`${error.message}\n\n\`${column}\` exists on \`${expectedOn.name}\`, so \`${alias}\` is not an alias in scope here. ` +
@@ -421,7 +421,10 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 			const limit =
 				params.limit === undefined || !Number.isFinite(params.limit)
 					? undefined
-					: Math.min(MAX_RAW_SQL_RESULT_ROWS, Math.max(1, Math.floor(params.limit)))
+					: Num.ReducerMin.combine(
+							MAX_RAW_SQL_RESULT_ROWS,
+							Num.ReducerMax.combine(1, Math.floor(params.limit)),
+						)
 
 			const execute = (sql: string) =>
 				runRawSql({
@@ -457,7 +460,7 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 									: (fixMacroTypos(sql) ?? fixFromError(sql, error.message))
 						return fix === undefined
 							? Effect.fail({ error, sql, rewrites })
-							: runFixing(fix.sql, [...rewrites, ...fix.rewrites], passes + 1)
+							: runFixing(fix.sql, [...rewrites, ...fix.rewrites], Num.increment(passes))
 					}),
 				)
 
@@ -529,10 +532,13 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 			)
 
 			// `limit` only lowers the fetch; the render cap keeps a wide result out of the context.
-			const rendered = rows.slice(0, Math.min(limit ?? MAX_RENDERED_ROWS, MAX_RENDERED_ROWS))
-			const maxCellChars = Math.min(
+			const rendered = rows.slice(
+				0,
+				Num.ReducerMin.combine(limit ?? MAX_RENDERED_ROWS, MAX_RENDERED_ROWS),
+			)
+			const maxCellChars = Num.ReducerMin.combine(
 				MAX_CELL_CHARS,
-				Math.max(10, Math.round(params.max_cell_chars ?? DEFAULT_CELL_CHARS)),
+				Num.ReducerMax.combine(10, Num.round(params.max_cell_chars ?? DEFAULT_CELL_CHARS, 0)),
 			)
 			return {
 				rowCount,

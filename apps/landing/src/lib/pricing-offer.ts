@@ -17,7 +17,7 @@ import { PRICING_CARD_FEATURE_IDS, TRIAL_PLAN_ID, isAdvertisedPricingFeature } f
 import * as m from "../paraglide/messages.js"
 import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import { DATA_RATES, STORAGE_FEATURE_IDS, StorageSignal } from "@maple/domain/storage-pricing"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 
 /** Same base URL and pinned version as the backend's `autumn-api.ts`. */
@@ -236,7 +236,7 @@ export const resolveOffer = (plans: Option.Option<PlansListResponse>): Offer => 
 			(item): Allotment => {
 				const featureId = item.feature_id
 				const unit = unitFor(featureId)
-				const billingUnits = Math.max(1, item.price?.billing_units ?? 1)
+				const billingUnits = Num.ReducerMax.combine(1, item.price?.billing_units ?? 1)
 				const rateUnits = unit === "events" ? EVENTS_QUOTE_UNITS : billingUnits
 				const amount = item.price?.amount
 				const retention = retentionOf(featureId, product.items)
@@ -246,12 +246,14 @@ export const resolveOffer = (plans: Option.Option<PlansListResponse>): Offer => 
 					unit,
 					included: Number(item.included ?? 0),
 					unlimited: item.unlimited === true,
-					...(amount == null ? undefined : { rate: (amount / billingUnits) * rateUnits }),
+					...(amount == null
+						? undefined
+						: { rate: Num.multiply(Num.divideUnsafe(amount, billingUnits), rateUnits) }),
 					rateUnits,
 					retention,
 				}
 			},
-		).sort((a, b) => dataFeatureRank(a.featureId) - dataFeatureRank(b.featureId)),
+		).sort((a, b) => Num.subtract(dataFeatureRank(a.featureId), dataFeatureRank(b.featureId))),
 		ctaLabel:
 			freeTrial === undefined
 				? m.cta_get_started()
@@ -275,7 +277,9 @@ const retentionOf = (
 	const rate = Option.flatMap(storage, (item) => {
 		const amount = item.price?.amount
 		const billingUnits = item.price?.billing_units ?? 1
-		return amount == null || billingUnits <= 0 ? Option.none() : Option.some(amount / billingUnits)
+		return amount == null || billingUnits <= 0
+			? Option.none()
+			: Option.some(Num.divideUnsafe(amount, billingUnits))
 	})
 	return { days: DEFAULT_RETENTION_DAYS[featureId], rate: Option.getOrUndefined(rate) }
 }
@@ -386,7 +390,7 @@ const fallbackOffer = (labels: Record<string, string>): Offer => ({
 	ctaLabel: m.pricing_start_trial({ duration: "14" }),
 })
 
-const round2 = (n: number) => Math.round(n * 100) / 100
+const round2 = (n: number) => Num.divideUnsafe(Num.round(Num.multiply(n, 100), 0), 100)
 
 export const money = (n: number) => {
 	const r = round2(n)
@@ -398,7 +402,9 @@ export const rateLabel = (n: number) => `$${n < 0.01 ? n.toFixed(3) : n.toFixed(
 
 /** Whole millions as "1M"; anything else exact. */
 const count = (n: number) =>
-	n >= 1_000_000 && n % 1_000_000 === 0 ? `${n / 1_000_000}M` : n.toLocaleString("en-US")
+	n >= 1_000_000 && Num.remainder(n, 1_000_000) === 0
+		? `${Num.divideUnsafe(n, 1_000_000)}M`
+		: n.toLocaleString("en-US")
 
 /**
  * The block a rate is quoted per, for the "then {rate} / …" sentence: 1 for

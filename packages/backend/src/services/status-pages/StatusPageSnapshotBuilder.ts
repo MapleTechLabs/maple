@@ -47,7 +47,7 @@ import {
 	type StatusPageSnapshotIncident,
 	utcDay,
 } from "@maple/domain/status-page"
-import { Context, Effect, Layer, Order, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Context, Effect, Layer, Order, Schema, Array as Arr, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { ensureMonitorsInOrg } from "./monitors"
@@ -147,7 +147,7 @@ export interface SnapshotInput {
 export const isIndexedIncident = (incident: SnapshotIncidentInput, nowMs: number): boolean =>
 	incident.published &&
 	!(incident.kind === "maintenance" && incident.status === "scheduled") &&
-	(incident.resolvedAt ?? nowMs) >= nowMs - STATUS_PAGE_HISTORY_DAYS * DAY_MS
+	(incident.resolvedAt ?? nowMs) >= Num.subtract(nowMs, Num.multiply(STATUS_PAGE_HISTORY_DAYS, DAY_MS))
 
 /** The snapshot for already-read rows; no I/O, so the rules are testable without a database. */
 const byStartedAtDesc = Order.flip(
@@ -300,7 +300,7 @@ export interface StatusPageDraft {
 /** Synthetic ids for a draft: fixed UUIDs, the page's ending in 0 and component `i`'s in `i + 1`. */
 const draftUuid = (n: number) => `00000000-0000-4000-8000-${Str.padStart(12, "0")(n.toString(16))}`
 export const DRAFT_PAGE_ID = StatusPageId.make(draftUuid(0))
-export const draftComponentId = (index: number) => StatusPageComponentId.make(draftUuid(index + 1))
+export const draftComponentId = (index: number) => StatusPageComponentId.make(draftUuid(Num.increment(index)))
 
 const DRAFT_PLACEHOLDER_NAME = "Status page"
 const DRAFT_PLACEHOLDER_SLUG = "preview"
@@ -422,7 +422,10 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 			const firstDay = lastDays(nowMs, STATUS_PAGE_HISTORY_DAYS)[0] ?? ""
 			// The calendar index starts where the bars do, midnight UTC of the first day; updates are read
 			// only for the listed incidents.
-			const indexCutoff = nowMs - (nowMs % DAY_MS) - (STATUS_PAGE_HISTORY_DAYS - 1) * DAY_MS
+			const indexCutoff = Num.subtract(
+				Num.subtract(nowMs, Num.remainder(nowMs, DAY_MS)),
+				Num.multiply(Num.decrement(STATUS_PAGE_HISTORY_DAYS), DAY_MS),
+			)
 			const input = yield* dbExecute((db) =>
 				Effect.gen(function* () {
 					const [page] = yield* db.run(
@@ -643,7 +646,7 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 							$.m.enabled.eq(true),
 							$.m.kind.neq("heartbeat"),
 							orgId === undefined ? undefined : $.m.orgId.eq(orgId),
-							PG.inList($.day, [utcDay(nowMs), utcDay(nowMs - DAY_MS)]),
+							PG.inList($.day, [utcDay(nowMs), utcDay(Num.subtract(nowMs, DAY_MS))]),
 						]),
 				),
 			)

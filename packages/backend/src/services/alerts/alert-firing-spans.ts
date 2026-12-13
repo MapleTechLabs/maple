@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Predicate, Array as Arr } from "effect"
 
 import {
 	planAlertLifecycle,
@@ -125,7 +125,7 @@ export const simulateFiringSpans = (
 									...acc.spans,
 									{
 										startMs: acc.open.startMs,
-										endMs: bucketMs + windowMs,
+										endMs: Num.sum(bucketMs, windowMs),
 										severity: acc.open.severity,
 									},
 								],
@@ -159,7 +159,7 @@ export const simulateFiringSpans = (
 					...final.spans,
 					{
 						startMs: final.open.startMs,
-						endMs: final.lastCompleteBucketMs + windowMs,
+						endMs: Num.sum(final.lastCompleteBucketMs, windowMs),
 						severity: final.open.severity,
 					},
 				]

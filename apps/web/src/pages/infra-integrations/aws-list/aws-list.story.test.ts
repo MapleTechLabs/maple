@@ -5,7 +5,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/testing/render"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { DateTime, Array as Arr, Effect, Option, type Scope } from "effect"
 import { fromString } from "@/route/url"
 import { assert, describe, expect, it, test } from "vitest"
 import type { FleetRead } from "../model/aws/data"
@@ -218,7 +218,9 @@ describe("aws list", () => {
 	it("an hour's sparkline joins points read 5 minutes apart into one line", async () => {
 		const points = Arr.makeBy(12, (index) => ({
 			keys: ["payments-api", "prod", "us-east-1", "123456789012"],
-			bucket: new Date(Date.parse("2026-10-23T11:00:00Z") + index * 300_000).toISOString(),
+			bucket: DateTime.formatIso(
+				DateTime.makeUnsafe(Date.parse("2026-10-23T11:00:00Z") + index * 300_000),
+			),
 			metric: "aws.ecs.cpu_utilization",
 			total: 40,
 			samples: 1,

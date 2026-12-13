@@ -1,4 +1,4 @@
-import { Option, Schema, String as Str } from "effect"
+import { Number as Num, Option, Schema, String as Str } from "effect"
 import { capCheckError, type UptimeCertificate } from "@maple/domain/uptime"
 import type { PhaseTimings } from "./UptimePhases"
 
@@ -74,7 +74,7 @@ export const failed = (
 ): ProbeOutcome => ({ ok: false, durationMs, statusCode, error: capCheckError(error), errorType })
 
 /** `10 s`, `2.5 s`: timeouts are whole or half seconds in practice. */
-export const formatSeconds = (ms: number): string => `${Number((ms / 1000).toFixed(1))} s`
+export const formatSeconds = (ms: number): string => `${Number(Num.divideUnsafe(ms, 1000).toFixed(1))} s`
 
 const ErrorCode = Schema.Struct({ code: Schema.String })
 const WithCause = Schema.Struct({ cause: Schema.Unknown })

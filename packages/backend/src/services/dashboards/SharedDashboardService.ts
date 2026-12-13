@@ -30,7 +30,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { generateShareToken, hashShareToken, shareTokenSuffix } from "../../platform/credential-tokens"
 import { DashboardShares, type DashboardShareRow as DashboardShareTableRow } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
+import { DateTime, Clock, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { randomUUID } from "node:crypto"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -90,11 +90,15 @@ const toDashboardShare = (row: DashboardShareRow, token: string) => {
 		mode: row.mode,
 		token,
 		tokenSuffix: row.tokenSuffix,
-		createdAt: decodeIsoDateTimeStringSync(new Date(row.createdAt).toISOString()),
-		updatedAt: decodeIsoDateTimeStringSync(new Date(row.updatedAt).toISOString()),
+		createdAt: decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(row.createdAt))),
+		updatedAt: decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(row.updatedAt))),
 		...(row.expiresAt === null
 			? undefined
-			: { expiresAt: decodeIsoDateTimeStringSync(new Date(row.expiresAt).toISOString()) }),
+			: {
+					expiresAt: decodeIsoDateTimeStringSync(
+						DateTime.formatIso(DateTime.makeUnsafe(row.expiresAt)),
+					),
+				}),
 	}
 
 	return row.widgetId === null

@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 
 /**
  * A count of outbound I/O currently holding one of the runtime's simultaneous
@@ -36,12 +36,12 @@ export const makeOutboundSlotsCell = (): OutboundSlotsCell => {
 	return {
 		held: () => held,
 		acquire: () => {
-			held += 1
+			held = Num.increment(held)
 		},
 		// Floored at zero so a double-release bug degrades the signal instead of
 		// poisoning it into permanently negative territory.
 		release: () => {
-			held = Math.max(0, held - 1)
+			held = Num.ReducerMax.combine(0, Num.decrement(held))
 		},
 	}
 }

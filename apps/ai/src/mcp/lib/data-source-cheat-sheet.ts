@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { CatalogEntryView, CatalogField, ExternalQuery, QueryLanguage } from "@maple/domain/data-sources"
 import { stringifyJson } from "./json"
 import { queryLanguageLabel } from "./data-sources"
@@ -31,7 +31,7 @@ const quoteTable = (name: string): string => {
 	return Option.match(dot, {
 		onNone: () => quoteIdentifier(name),
 		onSome: (at) =>
-			`${quoteIdentifier(Str.slice(0, at)(name))}.${quoteIdentifier(Str.slice(at + 1)(name))}`,
+			`${quoteIdentifier(Str.slice(0, at)(name))}.${quoteIdentifier(Str.slice(Num.increment(at))(name))}`,
 	})
 }
 

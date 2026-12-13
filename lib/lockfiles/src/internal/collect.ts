@@ -1,5 +1,5 @@
 import type { Ecosystem, LockedPackage, Relation } from "../types.ts"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 
 const RANK = { direct: 3, dev: 2, transitive: 1, unknown: 0 } satisfies Record<Relation, number>
 
@@ -43,7 +43,10 @@ export const splitNameAt = (spec: string): { readonly name: string; readonly res
 	// Searched past index 0, so a scoped name's leading `@` is not the separator.
 	return Option.match(Str.indexOf("@")(Str.slice(1)(spec)), {
 		onNone: () => undefined,
-		onSome: (offset) => ({ name: Str.slice(0, offset + 1)(spec), rest: Str.slice(offset + 2)(spec) }),
+		onSome: (offset) => ({
+			name: Str.slice(0, Num.increment(offset))(spec),
+			rest: Str.slice(Num.sum(offset, 2))(spec),
+		}),
 	})
 }
 

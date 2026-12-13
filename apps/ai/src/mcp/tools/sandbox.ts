@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import {
 	missedFile,
@@ -94,20 +94,20 @@ const REGEX_FAILURE =
 
 /** Index of the `]` closing the bracket expression that opens at `start`; undefined when none does. */
 const bracketEnd = (pattern: string, start: number): number | undefined => {
-	let index = start + 1
-	if (pattern.charAt(index) === "^") index += 1
+	let index = Num.increment(start)
+	if (pattern.charAt(index) === "^") index = Num.increment(index)
 	// A `]` in first position is a member, not the end.
-	if (pattern.charAt(index) === "]") index += 1
+	if (pattern.charAt(index) === "]") index = Num.increment(index)
 	while (index < pattern.length) {
 		const char = pattern.charAt(index)
 		if (char === "]") return index
-		const kind = pattern.charAt(index + 1)
+		const kind = pattern.charAt(Num.increment(index))
 		if (char === "[" && (kind === ":" || kind === "." || kind === "=")) {
-			const close = pattern.indexOf(`${kind}]`, index + 2)
+			const close = pattern.indexOf(`${kind}]`, Num.sum(index, 2))
 			if (close === -1) return undefined
-			index = close + 2
+			index = Num.sum(close, 2)
 		} else {
-			index += 1
+			index = Num.increment(index)
 		}
 	}
 	return undefined
@@ -125,18 +125,18 @@ const literalUnbalancedParens = (pattern: string): string => {
 	while (index < pattern.length) {
 		const char = pattern.charAt(index)
 		if (char === "\\") {
-			index += 2
+			index = Num.sum(index, 2)
 			continue
 		}
 		if (char === "[") {
 			const end = bracketEnd(pattern, index)
 			if (end === undefined) return pattern
-			index = end + 1
+			index = Num.increment(end)
 			continue
 		}
 		if (char === "(") open.push(index)
 		else if (char === ")" && open.pop() === undefined) lone.add(index)
-		index += 1
+		index = Num.increment(index)
 	}
 	const unbalanced = new Set([...open, ...lone])
 	if (unbalanced.size === 0) return pattern
@@ -165,7 +165,7 @@ const missedFileMessage = (path: string, ref: string | undefined, missed: Missed
 	}
 	const name = Arr.lastNonEmpty(Str.split("/")(path))
 	const where = ref === undefined ? "the repository's tracked branch" : `ref '${ref}'`
-	const more = missed.sameNameTotal - missed.sameName.length
+	const more = Num.subtract(missed.sameNameTotal, missed.sameName.length)
 	const sameName =
 		missed.sameName.length === 0
 			? `No tracked file is named '${name}' anywhere at that commit, so do not try the name in other directories.`
@@ -232,7 +232,10 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			yield* checkPath("path", path)
 			yield* checkRef(ref)
 			const caseSensitive = case_sensitive ?? true
-			const contextLines = Math.min(5, Math.max(0, Math.floor(context_lines ?? 0)))
+			const contextLines = Num.ReducerMin.combine(
+				5,
+				Num.ReducerMax.combine(0, Math.floor(context_lines ?? 0)),
+			)
 			// Models send `fetch(` meaning the text. Done before the call, so it costs no second
 			// round trip, and only where the pattern could not have compiled as sent.
 			const searched = literalUnbalancedParens(pattern)
@@ -401,16 +404,16 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			}
 			yield* checkPath("path", filePath)
 			yield* checkRef(ref)
-			const start = Math.max(1, Math.floor(start_line ?? 1))
-			const requestedEnd = Math.floor(end_line ?? start + MAX_FILE_LINES - 1)
+			const start = Num.ReducerMax.combine(1, Math.floor(start_line ?? 1))
+			const requestedEnd = Math.floor(end_line ?? Num.decrement(Num.sum(start, MAX_FILE_LINES)))
 			if (requestedEnd < start) {
 				return yield* new McpInvalidInputError({
 					message: `end_line must be greater than or equal to start_line (${start}).`,
 					parameter: "end_line",
-					example: `start_line: ${start}, end_line: ${start + 99}`,
+					example: `start_line: ${start}, end_line: ${Num.sum(start, 99)}`,
 				})
 			}
-			const end = Math.min(requestedEnd, start + MAX_FILE_LINES - 1)
+			const end = Num.ReducerMin.combine(requestedEnd, Num.decrement(Num.sum(start, MAX_FILE_LINES)))
 			const tenant = yield* CurrentMcpTenant
 			const sandbox = yield* RepoSandboxService
 			const result = yield* sandbox
@@ -447,7 +450,8 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			// empty lines would leave the rendered source not matching those numbers.
 			// awk's trailing newline is the one empty element worth removing.
 			const numbered = markerIndex === -1 ? body : body.slice(0, markerIndex)
-			const lines = numbered.at(-1) === "" ? numbered.slice(0, numbered.length - 1) : numbered
+			const lines =
+				numbered.at(-1) === "" ? numbered.slice(0, Num.decrement(numbered.length)) : numbered
 			return {
 				repository: Str.trim(repository),
 				...(ref === undefined ? undefined : { ref }),
@@ -455,7 +459,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 				wallTimeMs: result.wallTimeMs,
 				path: filePath,
 				startLine: start,
-				endLine: total === undefined ? end : Math.min(end, total),
+				endLine: total === undefined ? end : Num.ReducerMin.combine(end, total),
 				...(total === undefined ? undefined : { totalLines: total }),
 				lines,
 			}
@@ -481,7 +485,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 										repository: output.repository,
 										path: output.path,
 										ref: output.ref,
-										start_line: output.endLine + 1,
+										start_line: Num.increment(output.endLine),
 									},
 									"the lines after this range",
 								),
@@ -495,7 +499,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 	server.define({
 		name: "sandbox_exec",
 		title: "Run Command in Repository",
-		description: `Run one program inside a connected repository's checkout. \`command\` is the program name, \`args\` its arguments, one per element; nothing is parsed by a shell, so \`command: "git", args: ["log", "-5"]\`, never \`args: ["git log -5"]\`. Available: git, coreutils, awk, sed, grep, find, wc, sort, jq, node, bun; no python. The checkout is a full clone, so git history works (git log, show, blame, diff against another commit). No network, files are read-only, output is cut at ${Math.round(SANDBOX_MAX_OUTPUT_BYTES / 1024)} KiB. Use sandbox_grep and sandbox_read_file for searching and reading; use this for what they do not cover. ${SANDBOX_REF}`,
+		description: `Run one program inside a connected repository's checkout. \`command\` is the program name, \`args\` its arguments, one per element; nothing is parsed by a shell, so \`command: "git", args: ["log", "-5"]\`, never \`args: ["git log -5"]\`. Available: git, coreutils, awk, sed, grep, find, wc, sort, jq, node, bun; no python. The checkout is a full clone, so git history works (git log, show, blame, diff against another commit). No network, files are read-only, output is cut at ${Num.round(Num.divideUnsafe(SANDBOX_MAX_OUTPUT_BYTES, 1024), 0)} KiB. Use sandbox_grep and sandbox_read_file for searching and reading; use this for what they do not cover. ${SANDBOX_REF}`,
 		parameters: Schema.Struct({
 			repository: REPOSITORY,
 			command: P.text(
@@ -587,7 +591,11 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 					? [doc.heading("stderr"), doc.untrusted(Str.trimEnd(output.stderr))]
 					: []),
 				...(output.truncated
-					? [doc.text(`Output was cut at ${Math.round(output.maxOutputBytes / 1024)} KiB.`)]
+					? [
+							doc.text(
+								`Output was cut at ${Num.round(Num.divideUnsafe(output.maxOutputBytes, 1024), 0)} KiB.`,
+							),
+						]
 					: []),
 			],
 		}),

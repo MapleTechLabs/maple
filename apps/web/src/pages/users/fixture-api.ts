@@ -15,7 +15,7 @@ import {
 	type UsersGroupItem,
 	type UserTraceItem,
 } from "@maple/domain/http"
-import { Array as Arr, Option, Order, Record, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record, Schema, String as Str } from "effect"
 import type { UserDetail, UserProfile, UserRow } from "./data"
 import { filterUsers, scopeDetail, usersFacets, usersSummary } from "./fixture-filter"
 import { USER_CALENDAR, USER_DETAIL, USER_ROWS, USERS_NOW, USERS_SUMMARY } from "./fixture-week"
@@ -67,14 +67,16 @@ export const fixtureGroups = (
 			),
 		),
 		users: members.length,
-		activeToday: Arr.filter(members, (row) => row.lastSeenMs >= USERS_NOW - DAY_MS).length,
+		activeToday: Arr.filter(members, (row) => row.lastSeenMs >= Num.subtract(USERS_NOW, DAY_MS)).length,
 		withErrors: Arr.filter(members, (row) => row.errors > 0).length,
 		withReplay: Arr.filter(members, (row) => row.signals.includes("replay")).length,
-		sessions: Arr.reduce(members, 0, (sum, row) => sum + row.sessions),
-		errors: Arr.reduce(members, 0, (sum, row) => sum + row.errors),
-		requests: Arr.reduce(members, 0, (sum, row) => sum + row.requests),
-		firstSeenMs: Arr.reduce(members, USERS_NOW, (first, row) => Math.min(first, row.firstSeenMs)),
-		lastSeenMs: Arr.reduce(members, 0, (latest, row) => Math.max(latest, row.lastSeenMs)),
+		sessions: Arr.reduce(members, 0, (sum, row) => Num.sum(sum, row.sessions)),
+		errors: Arr.reduce(members, 0, (sum, row) => Num.sum(sum, row.errors)),
+		requests: Arr.reduce(members, 0, (sum, row) => Num.sum(sum, row.requests)),
+		firstSeenMs: Arr.reduce(members, USERS_NOW, (first, row) =>
+			Num.ReducerMin.combine(first, row.firstSeenMs),
+		),
+		lastSeenMs: Arr.reduce(members, 0, (latest, row) => Num.ReducerMax.combine(latest, row.lastSeenMs)),
 	}))
 	const sorted = Arr.sort(
 		groups,

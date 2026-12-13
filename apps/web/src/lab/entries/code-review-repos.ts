@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import { settingsPageSpec } from "../../pages/code-review/settings"
 import { settingsIslandFixturePage } from "../../pages/code-review/settings/fixtures"
@@ -37,13 +37,13 @@ const NAMES = [
 ]
 
 const REPOSITORIES = Arr.makeBy(246, (i) => {
-	const base = NAMES[i % NAMES.length] ?? "repo"
-	const name = i < NAMES.length ? base : `${base}-${Math.floor(i / NAMES.length)}`
+	const base = NAMES[Num.remainder(i, NAMES.length)] ?? "repo"
+	const name = i < NAMES.length ? base : `${base}-${Math.floor(Num.divideUnsafe(i, NAMES.length))}`
 	return {
 		id: Schema.decodeSync(VcsRepositoryId)(`00000000-0000-4000-8000-${Str.padStart(12, "0")(String(i))}`),
 		fullName: `acme/${name}`,
 		htmlUrl: `https://github.com/acme/${name}`,
-		isPrivate: i % 7 !== 0,
+		isPrivate: Num.remainder(i, 7) !== 0,
 		status: "active" as const,
 		syncStatus: "ready" as const,
 		lastSyncedAt: null,
@@ -51,6 +51,7 @@ const REPOSITORIES = Arr.makeBy(246, (i) => {
 		trackedBranch: null,
 		branches: [],
 		prReviewEnabled: i === 8 || i === 9,
+		pullRequestsOpened7d: Num.remainder(Num.multiply(i, 7), 23),
 	}
 })
 

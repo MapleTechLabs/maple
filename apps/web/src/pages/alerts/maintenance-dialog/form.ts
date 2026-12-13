@@ -17,7 +17,7 @@ import {
 	type V2MaintenanceSchedule,
 } from "@maple/domain/http/v2"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import { msIso } from "../../../kit/alert-time"
 import {
 	emptyTypedMatchers,
@@ -117,7 +117,7 @@ export const endsAtError = (
 				onSome: (startMs) =>
 					endMs <= startMs
 						? Option.some("End the window after it starts")
-						: endMs - startMs > MAX_ALERT_SILENCE_DURATION_MS
+						: Num.subtract(endMs, startMs) > MAX_ALERT_SILENCE_DURATION_MS
 							? Option.some("A one-off window can last at most 30 days")
 							: requiresFuture && endMs <= model.nowMs
 								? Option.some("Pick an end in the future")
@@ -152,7 +152,7 @@ const weekOrder = (days: ReadonlyArray<MaintenanceWeekday>): ReadonlyArray<Maint
 	)
 
 /** The dialog edits one-off times to the minute, so seconds from an API-created window never count as a change. */
-const minuteOf = (iso: string): number => Math.floor(toEpochMs(iso) / 60_000)
+const minuteOf = (iso: string): number => Math.floor(Num.divideUnsafe(toEpochMs(iso), 60_000))
 
 const scheduleKey = (schedule: V2MaintenanceSchedule): string =>
 	schedule.type === "once"
@@ -259,11 +259,11 @@ export const requestOf = (model: Form): Option.Option<SaveRequest> => {
 	)
 }
 
-const HOUR_MS = 60 * 60_000
+const HOUR_MS = Num.multiply(60, 60_000)
 
 /** A new window: weekly at 02:00 for two hours, or once from the next full hour, in `timeZone`. */
 export const newForm = (nowMs: number, timeZone: string): Form => {
-	const nextHourMs = Math.ceil((nowMs + 1) / HOUR_MS) * HOUR_MS
+	const nextHourMs = Num.multiply(Math.ceil(Num.divideUnsafe(Num.increment(nowMs), HOUR_MS)), HOUR_MS)
 	return {
 		editing: null,
 		name: "",
@@ -272,7 +272,7 @@ export const newForm = (nowMs: number, timeZone: string): Form => {
 		ruleIds: [],
 		kind: "weekly",
 		startsAt: localInputOf(nextHourMs, timeZone),
-		endsAt: localInputOf(nextHourMs + 2 * HOUR_MS, timeZone),
+		endsAt: localInputOf(Num.sum(nextHourMs, Num.multiply(2, HOUR_MS)), timeZone),
 		days: [],
 		startTime: DEFAULT_START_TIME,
 		durationMinutes: DEFAULT_DURATION_MINUTES,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Effect, Exit } from "effect"
+import { DateTime, Effect, Exit } from "effect"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -51,7 +51,7 @@ describe("start PID claim is exclusive", () => {
 		await withPidPath(async (pidPath) => {
 			// After a reboot the old number can name a live, unrelated process.
 			writeFileSync(pidPath, String(process.ppid))
-			const longAgo = new Date("2001-01-01T00:00:00Z")
+			const longAgo = DateTime.toDateUtc(DateTime.makeUnsafe("2001-01-01T00:00:00Z"))
 			utimesSync(pidPath, longAgo, longAgo)
 			await Effect.runPromise(claimPidFileExclusive(pidPath, { busy }))
 			expect(readFileSync(pidPath, "utf8")).toBe(String(process.pid))

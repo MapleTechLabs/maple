@@ -2,7 +2,7 @@
 // in the catalog and the nearest label names its series carry. Pure.
 
 import type { LabelMatcher } from "@maple/promql"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import {
 	canonicalPromNames,
 	type CatalogMetric,
@@ -26,16 +26,16 @@ export const editDistance = (a: string, b: string): number => {
 	const bChars = Arr.fromIterable(b)
 	const last = Arr.reduce(
 		Arr.fromIterable(a),
-		Arr.makeBy(bChars.length + 1, (j) => j),
+		Arr.makeBy(Num.increment(bChars.length), (j) => j),
 		(previous: ReadonlyArray<number>, aChar, i) => {
-			const first: Array<number> = [i + 1]
+			const first: Array<number> = [Num.increment(i)]
 			return Arr.reduce(bChars, first, (row, bChar, j) => {
 				row.push(
-					Math.min(
-						(previous[j + 1] ?? 0) + 1,
-						(row[j] ?? 0) + 1,
-						(previous[j] ?? 0) + (aChar === bChar ? 0 : 1),
-					),
+					Num.ReducerMin.combineAll([
+						Num.increment(previous[Num.increment(j)] ?? 0),
+						Num.increment(row[j] ?? 0),
+						Num.sum(previous[j] ?? 0, aChar === bChar ? 0 : 1),
+					]),
 				)
 				return row
 			})
@@ -52,11 +52,14 @@ const similarity = (target: string, targetTokens: ReadonlyArray<string>, candida
 	const tokens = tokensOf(candidate)
 	const shared = sharedTokens(targetTokens, new Set(tokens))
 	const union = new Set([...targetTokens, ...tokens]).size
-	const maxLength = Math.max(target.length, candidate.length, 1)
+	const maxLength = Num.ReducerMax.combineAll([target.length, candidate.length, 1])
 	const lower = Str.toLowerCase(target)
-	return (
-		0.6 * (union === 0 ? 0 : shared / union) +
-		0.4 * (1 - editDistance(lower, Str.toLowerCase(candidate)) / maxLength)
+	return Num.sum(
+		Num.multiply(0.6, union === 0 ? 0 : Num.divideUnsafe(shared, union)),
+		Num.multiply(
+			0.4,
+			Num.subtract(1, Num.divideUnsafe(editDistance(lower, Str.toLowerCase(candidate)), maxLength)),
+		),
 	)
 }
 

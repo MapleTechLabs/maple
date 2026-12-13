@@ -15,7 +15,7 @@ import {
 import * as Policy from "@maple/domain/policy"
 import { countLabel } from "@maple/ui/lib/format"
 import { formatAlertTimeNear } from "@maple/web-data/alerts/form-utils"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { AppRoute, hrefOf } from "../../../../route/index"
@@ -88,14 +88,14 @@ export const CHAIN_NOT_FOUND_CODE = "escalation_chain_not_found"
 export const formatWait = (minutes: number): string => {
 	if (minutes < 60) return `${minutes}m`
 	if (minutes === 1440) return "1d"
-	const hours = Math.floor(minutes / 60)
-	const rest = minutes % 60
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
+	const rest = Num.remainder(minutes, 60)
 	return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
 }
 
 /** "A", "A and B", "A and 2 more". */
 const namesOf = (names: ReadonlyArray<string>): string =>
-	names.length <= 2 ? Arr.join(names, " and ") : `${names[0]} and ${names.length - 1} more`
+	names.length <= 2 ? Arr.join(names, " and ") : `${names[0]} and ${Num.decrement(names.length)} more`
 
 const repeatPhrase = (count: number): string =>
 	count === 0
@@ -145,7 +145,7 @@ export const chainSummary = (
 							}),
 			),
 		)
-		const previous = index === 0 ? undefined : chain.steps[index - 1]
+		const previous = index === 0 ? undefined : chain.steps[Num.decrement(index)]
 		return previous === undefined ? names : `then ${names} after ${formatWait(previous.wait_minutes)}`
 	})
 	return `${Arr.join(parts, ", ")}${repeatPhrase(chain.repeat_count)}`

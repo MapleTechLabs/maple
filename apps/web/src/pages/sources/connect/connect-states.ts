@@ -160,4 +160,14 @@ export const CONNECT_STATES: ReadonlyArray<readonly [string, ConnectCase]> = [
 		},
 	],
 	...Arr.flatMap(INTEGRATIONS, integrationStates),
+	// Repositories opening pull requests without review: the busiest ticked to review.
+	[
+		"github-choose-review",
+		{
+			integration: "github",
+			list: CONNECT_SOURCES,
+			statuses: { ...ALL_ABSENT, github: ok(GITHUB_STATUSES.reviewable) },
+			stage: "choose",
+		},
+	],
 ]

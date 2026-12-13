@@ -182,3 +182,16 @@ export const settleSave = (
 				reread: false,
 			}
 }
+
+/** `code_review_settings_viewed`'s props for the status the tab read. */
+export const settingsViewedProps = (status: GithubIntegrationStatus) => {
+	const repositories = status.connected ? activeRepositories(status) : []
+	const counts = {
+		connected: status.connected,
+		repos_shown: repositories.length,
+		repos_enabled: Arr.filter(repositories, (repo) => repo.prReviewEnabled).length,
+		repos_with_prs: Arr.filter(repositories, (repo) => repo.pullRequestsOpened7d > 0).length,
+	}
+	if (repositories.length > 0) return counts
+	return { ...counts, empty_reason: status.connected ? "no_repositories" : "not_connected" }
+}

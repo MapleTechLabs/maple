@@ -1,5 +1,5 @@
 import { eventTelemetry } from "@maple/infra/worker-telemetry"
-import { Cause, Effect, Layer, Option, Schema } from "effect"
+import { Number as Num, Cause, Effect, Layer, Option, Schema } from "effect"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { EventBaseLive } from "@maple/backend/platform/DatabasePgLive"
@@ -34,7 +34,7 @@ export const CancellationReviewLive = CancellationReviewService.layer.pipe(
  * Slack to come back. A review waiting out another delivery's claim (a
  * five-minute lease) spends three attempts at most.
  */
-const retryDelaySeconds = (attempts: number) => 60 * 2 ** (attempts - 1)
+const retryDelaySeconds = (attempts: number) => Num.multiply(60, 2 ** Num.decrement(attempts))
 
 const decodeJob = Schema.decodeUnknownEffect(CancellationReviewJob)
 

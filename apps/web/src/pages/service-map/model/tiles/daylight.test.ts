@@ -1,4 +1,5 @@
-import { Array as Arr } from "effect"
+import { localCalendarDate } from "@maple/query-client/datetime"
+import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { type Clock, clockOf, daylightAt, elevationAt, hourFor, isSouthernZone, sunTimes } from "./daylight"
 
@@ -93,13 +94,15 @@ describe("daylightAt", () => {
 			const cosine = Arr.reduce([0, 1, 2], 0, (sum, axis) => {
 				return sum + (before.direction[axis] ?? 0) * (after.direction[axis] ?? 0)
 			})
-			const degrees = (Math.acos(Math.min(1, cosine)) * 180) / Math.PI
-			return degrees > 0.05 ? [{ degrees, direct: Math.max(before.direct, after.direct) }] : []
+			const degrees = (Math.acos(Num.ReducerMin.combine(1, cosine)) * 180) / Math.PI
+			return degrees > 0.05
+				? [{ degrees, direct: Num.ReducerMax.combine(before.direct, after.direct) }]
+				: []
 		})
 		expect(turns.length).toBeGreaterThan(5)
-		expect(Math.max(...Arr.map(turns, (turn) => turn.direct))).toBeLessThan(0.3)
+		expect(Num.ReducerMax.combineAll(Arr.map(turns, (turn) => turn.direct))).toBeLessThan(0.3)
 		// A little at a time: no minute turns it far.
-		expect(Math.max(...Arr.map(turns, (turn) => turn.degrees))).toBeLessThan(12)
+		expect(Num.ReducerMax.combineAll(Arr.map(turns, (turn) => turn.degrees))).toBeLessThan(12)
 		const [first, last] = [minutes[0], minutes[minutes.length - 1]]
 		expect(first?.direct).toBeGreaterThan(0.3)
 		expect(last?.direct).toBe(1)
@@ -110,7 +113,7 @@ describe("daylightAt", () => {
 			const [a, b] = [daylightAt(at(before)), daylightAt(at(after))]
 			return Math.abs(a.sunPower - b.sunPower) + Math.abs(a.skyPower - b.skyPower)
 		})
-		expect(Math.max(...jumps)).toBeLessThan(0.75)
+		expect(Num.ReducerMax.combineAll(jumps)).toBeLessThan(0.75)
 	})
 })
 
@@ -132,13 +135,13 @@ describe("held times of day", () => {
 
 describe("clockOf", () => {
 	it("reads the hour with its minutes, and the day of the year", () => {
-		const clock = clockOf(new Date(2026, 10, 11, 17, 45), "Europe/Berlin")
+		const clock = clockOf(localCalendarDate(2026, 10, 11, 17, 45), "Europe/Berlin")
 		expect(clock).toEqual({ hour: 17.75, day: 315, isSouthern: false })
 	})
 
 	it("knows a southern time zone by its name", () => {
-		expect(clockOf(new Date(2026, 0, 1, 12, 0), "Australia/Sydney").isSouthern).toBe(true)
-		expect(clockOf(new Date(2026, 0, 1, 12, 0), "America/New_York").isSouthern).toBe(false)
+		expect(clockOf(localCalendarDate(2026, 0, 1, 12, 0), "Australia/Sydney").isSouthern).toBe(true)
+		expect(clockOf(localCalendarDate(2026, 0, 1, 12, 0), "America/New_York").isSouthern).toBe(false)
 	})
 })
 

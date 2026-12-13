@@ -8,13 +8,13 @@
  * name-pinned bucket, which GC then deletes. Colocation needs a new bucket.
  */
 import { RETENTION_PERIODS } from "@maple/domain/retention"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { REGION_INFRA } from "../region.ts"
 import { stageProps } from "./stack.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as RemovalPolicy from "alchemy/RemovalPolicy"
 
-const DAY_SECONDS = 24 * 60 * 60
+const DAY_SECONDS = Num.multiply(Num.multiply(24, 60), 60)
 /** Days an object outlives its chunk row, so a listed session never plays empty. */
 const EXPIRY_SLACK_DAYS = 2
 
@@ -32,14 +32,19 @@ export const ReplayBlobs = Cloudflare.R2.Bucket(
 				id: "expire-replay-chunks",
 				enabled: true,
 				prefix: "v1/",
-				deleteObjectsTransition: { condition: { type: "Age", maxAge: 32 * DAY_SECONDS } },
+				deleteObjectsTransition: {
+					condition: { type: "Age", maxAge: Num.multiply(32, DAY_SECONDS) },
+				},
 			},
 			...Arr.map(RETENTION_PERIODS, (days) => ({
 				id: `expire-replay-chunks-r${days}`,
 				enabled: true,
 				prefix: `r${days}/`,
 				deleteObjectsTransition: {
-					condition: { type: "Age" as const, maxAge: (days + EXPIRY_SLACK_DAYS) * DAY_SECONDS },
+					condition: {
+						type: "Age" as const,
+						maxAge: Num.multiply(Num.sum(days, EXPIRY_SLACK_DAYS), DAY_SECONDS),
+					},
 				},
 			})),
 		],

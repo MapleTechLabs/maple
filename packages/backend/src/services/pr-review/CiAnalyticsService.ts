@@ -21,7 +21,17 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { VcsRepositories } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import type { CompiledQueryInput } from "@maple/query-engine/execution"
-import { Array as Arr, Clock, Context, DateTime, Effect, Layer, Option, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	DateTime,
+	Effect,
+	Layer,
+	Option,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -41,9 +51,9 @@ export interface CiAnalyticsServiceApi {
 
 const HOUR = 3_600
 const DAY = 86_400
-const CI_RETENTION_MS = CI_TTL_DAYS * DAY * 1000
+const CI_RETENTION_MS = Num.multiply(Num.multiply(CI_TTL_DAYS, DAY), 1000)
 /** The longest window read: the retention plus a day to absorb a DST change at either end. */
-export const CI_MAX_SPAN_MS = CI_RETENTION_MS + DAY * 1000
+export const CI_MAX_SPAN_MS = Num.sum(CI_RETENTION_MS, Num.multiply(DAY, 1000))
 /** Runs read per possibly red workflow to find where its streak began. */
 const STREAK_RUNS = 200
 /** How many possibly red workflows are read at once. */
@@ -56,18 +66,18 @@ const FAILED_JOBS_PER_RUN = 50
 
 /** Hourly up to two days, six-hourly to a month, daily to four months, weekly beyond. */
 export const ciBucketSeconds = (spanMs: number) =>
-	spanMs <= 2 * DAY * 1000
+	spanMs <= Num.multiply(Num.multiply(2, DAY), 1000)
 		? HOUR
-		: spanMs <= 32 * DAY * 1000
-			? 6 * HOUR
-			: spanMs <= 120 * DAY * 1000
+		: spanMs <= Num.multiply(Num.multiply(32, DAY), 1000)
+			? Num.multiply(6, HOUR)
+			: spanMs <= Num.multiply(Num.multiply(120, DAY), 1000)
 				? DAY
-				: 7 * DAY
+				: Num.multiply(7, DAY)
 
 /** The window actually read: the start is moved up to the newest `CI_MAX_SPAN_MS`. */
 export const ciWindow = (query: { readonly startTime: number; readonly endTime: number }) => {
-	const startTime = Math.max(query.startTime, query.endTime - CI_MAX_SPAN_MS)
-	return { startTime, endTime: Math.max(startTime, query.endTime) }
+	const startTime = Num.ReducerMax.combine(query.startTime, Num.subtract(query.endTime, CI_MAX_SPAN_MS))
+	return { startTime, endTime: Num.ReducerMax.combine(startTime, query.endTime) }
 }
 
 const encodeCursor = (startedAtMs: number, traceId: string) => `${startedAtMs}_${traceId}`
@@ -75,7 +85,7 @@ const decodeCursor = (cursor: string) => {
 	const at = Option.getOrElse(Str.indexOf("_")(cursor), () => -1)
 	return {
 		startedAt: DateTime.makeUnsafe(Number(Str.slice(0, at)(cursor))),
-		traceId: Str.slice(at + 1)(cursor),
+		traceId: Str.slice(Num.increment(at))(cursor),
 	}
 }
 
@@ -248,7 +258,7 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 				query: CodeReviewCiQuery,
 			) {
 				const { startTime, endTime } = ciWindow(query)
-				const spanMs = endTime - startTime
+				const spanMs = Num.subtract(endTime, startTime)
 				const bucketSeconds = ciBucketSeconds(spanMs)
 				yield* Effect.annotateCurrentSpan({
 					orgId: tenant.orgId,
@@ -257,14 +267,19 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 				})
 
 				// Every bucket of the window, so the chart's x axis is the window and not the data.
-				const bucketMs = bucketSeconds * 1000
-				const first = Math.floor(startTime / bucketMs) * bucketMs
+				const bucketMs = Num.multiply(bucketSeconds, 1000)
+				const first = Num.multiply(Math.floor(Num.divideUnsafe(startTime, bucketMs)), bucketMs)
 				const fillSeries = (rows: ReadonlyArray<CiSeriesRow>) => {
 					const bySlot = new Map(Arr.map(rows, (row) => [DateTime.toEpochMillis(row.bucket), row]))
 					return Array.from(
-						{ length: Math.max(0, Math.ceil((endTime - first) / bucketMs)) },
+						{
+							length: Num.ReducerMax.combine(
+								0,
+								Math.ceil(Num.divideUnsafe(Num.subtract(endTime, first), bucketMs)),
+							),
+						},
 						(_, i) => {
-							const bucket = first + i * bucketMs
+							const bucket = Num.sum(first, Num.multiply(i, bucketMs))
 							const row = bySlot.get(bucket)
 							return new CodeReviewCiBucket({
 								bucket,
@@ -298,12 +313,12 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 				}
 				// A previous period the tables no longer hold whole would read as a drop: compare to nothing.
 				const nowMs = yield* Clock.currentTimeMillis
-				const previousKept = startTime - spanMs >= nowMs - CI_RETENTION_MS
+				const previousKept = Num.subtract(startTime, spanMs) >= Num.subtract(nowMs, CI_RETENTION_MS)
 				const [current, previous, seriesRows, pipelineRows, jobRows] = yield* Effect.all(
 					[
 						totalsOf(tenant, scope, startTime, endTime),
 						previousKept
-							? totalsOf(tenant, scope, startTime - spanMs, startTime)
+							? totalsOf(tenant, scope, Num.subtract(startTime, spanMs), startTime)
 							: Effect.succeed(emptyTotals),
 						read(
 							tenant,
@@ -390,7 +405,7 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 				const limit = query.limit ?? DEFAULT_PAGE
 				yield* Effect.annotateCurrentSpan({
 					orgId: tenant.orgId,
-					"maple.ci.window_ms": endTime - startTime,
+					"maple.ci.window_ms": Num.subtract(endTime, startTime),
 				})
 				const scope = yield* resolveScope(tenant.orgId, query)
 				if (scope === undefined) return new CodeReviewCiRunsResponse({ runs: [], nextCursor: null })
@@ -411,7 +426,7 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 								? undefined
 								: { pullRequest: query.pullRequest }),
 							...(before === undefined ? undefined : { before }),
-							limit: limit + 1,
+							limit: Num.increment(limit),
 						}),
 						before === undefined
 							? { orgId: tenant.orgId, ...window }
@@ -437,7 +452,7 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 								CH.compile(
 									CH.ciFailedJobsQuery({
 										traceIds: failedIds,
-										limit: failedIds.length * FAILED_JOBS_PER_RUN,
+										limit: Num.multiply(failedIds.length, FAILED_JOBS_PER_RUN),
 									}),
 									{
 										orgId: tenant.orgId,
@@ -448,7 +463,7 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 								"ciFailedJobs",
 							)
 				const jobsByTrace = Arr.groupBy(failedJobs, (job) => job.traceId)
-				const last = page[page.length - 1]
+				const last = page[Num.decrement(page.length)]
 
 				return new CodeReviewCiRunsResponse({
 					runs: Arr.map(
@@ -462,7 +477,7 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 								revision: run.revision,
 								runId: run.runId,
 								// 0 when the span carried none: an attempt counts from 1, and no run is pull request 0.
-								attempt: Math.max(run.attempt, 1),
+								attempt: Num.ReducerMax.combine(run.attempt, 1),
 								trigger: run.trigger,
 								actor: run.actor,
 								pullRequest: run.pullRequest === 0 ? null : run.pullRequest,

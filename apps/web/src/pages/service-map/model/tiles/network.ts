@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { type Link, linkState, type Placements } from "./board"
 import { type Cell, cellToPoint, type Point } from "./hex"
 import { bordersOf, cornerKey, laneBetween } from "./lanes"
@@ -29,11 +29,15 @@ export interface Network {
 /** How far from a village's middle its railway station stands, towards the tile corner. */
 export const STATION_DISTANCE = 1.15
 
-const towards = (from: Point, to: Point): number => Math.atan2(to[1] - from[1], to[0] - from[0])
+const towards = (from: Point, to: Point): number =>
+	Math.atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0]))
 
 const stationOf = (centre: Point, corner: Point): Point => {
 	const angle = towards(centre, corner)
-	return [centre[0] + Math.cos(angle) * STATION_DISTANCE, centre[1] + Math.sin(angle) * STATION_DISTANCE]
+	return [
+		Num.sum(centre[0], Num.multiply(Math.cos(angle), STATION_DISTANCE)),
+		Num.sum(centre[1], Num.multiply(Math.sin(angle), STATION_DISTANCE)),
+	]
 }
 
 /** The roads and railways between the tiles on the board. A tile in hand (`without`) is left out:
@@ -81,7 +85,7 @@ export const networkOf = (
 			to: stationsOf(link.target),
 		})
 		const first = lane[1] ?? to
-		const last = lane[lane.length - 2] ?? from
+		const last = lane[Num.subtract(lane.length, 2)] ?? from
 		stationsOf(link.source).add(cornerKey(first))
 		stationsOf(link.target).add(cornerKey(last))
 		rails.push({ link, points: [stationOf(from, first), ...lane.slice(1, -1), stationOf(to, last)] })

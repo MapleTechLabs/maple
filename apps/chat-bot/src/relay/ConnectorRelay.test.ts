@@ -11,7 +11,7 @@
 import type { ChatConversation, InboundMessage } from "@maple/chat-platform"
 import { chatConnectorId } from "@maple/chat-platform"
 import { ChatConversationKey } from "@maple/domain/chat-session"
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import {
 	ConnectorRelay,
@@ -235,13 +235,13 @@ describe("remembering the conversations the bot opened", () => {
 })
 
 describe("opened markers lapse", () => {
-	const lapsedAt = () => Date.now() - OPENED_MARKER_TTL_MS - 60_000
+	const lapsedAt = () => DateTime.nowUnsafe().epochMilliseconds - OPENED_MARKER_TTL_MS - 60_000
 
 	it("stops answering unaddressed in a conversation whose marker lapsed", () =>
 		Effect.gen(function* () {
 			const state = objectState()
 			state.stored.set("opened:thread_old", lapsedAt())
-			state.stored.set("opened:thread_new", Date.now())
+			state.stored.set("opened:thread_new", DateTime.nowUnsafe().epochMilliseconds)
 			const ports = relayOn(state).relayPorts(message)
 
 			expect(yield* ports.ownsConversation(conversationKey("thread_old"))).toBe(false)
@@ -261,7 +261,7 @@ describe("opened markers lapse", () => {
 	it("deletes lapsed markers once the keep-alive lapses, and keeps live ones", async () => {
 		const state = objectState()
 		state.stored.set("opened:thread_old", lapsedAt())
-		state.stored.set("opened:thread_new", Date.now())
+		state.stored.set("opened:thread_new", DateTime.nowUnsafe().epochMilliseconds)
 		state.stored.set("opened:thread_legacy", true)
 
 		await Effect.runPromise(relayOn(state).keepAliveDue())

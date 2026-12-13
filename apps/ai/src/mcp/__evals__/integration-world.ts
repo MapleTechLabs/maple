@@ -16,7 +16,7 @@ import { parseWarehouseDateTime } from "@maple/query-engine"
 import type { EvalRuntime } from "./eval-runtime"
 import type { FixtureRule } from "./fake-warehouse"
 import { FIXTURES } from "./utils"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 
 export const INTEGRATION_WORLD = {
 	brokenRepo: "acme/api",
@@ -29,10 +29,11 @@ export const INTEGRATION_WORLD = {
 const MINUTE = 60_000
 
 export const seedIntegrationWorld = async (rt: EvalRuntime) => {
-	const now = Date.now()
-	const at = (minutesAgo: number) => new Date(now - minutesAgo * MINUTE).toISOString()
+	const now = DateTime.nowUnsafe().epochMilliseconds
+	const at = (minutesAgo: number) =>
+		DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(now, Num.multiply(minutesAgo, MINUTE))))
 	const org = FIXTURES.orgId
-	const created = at(60 * 24 * 40)
+	const created = at(Num.multiply(Num.multiply(60, 24), 40))
 	const sql = (text: string, params: unknown[]) => executeSql(rt.testDb, text, params)
 
 	// The org has received telemetry, so audit_setup runs its checks instead of stopping at onboarding.
@@ -104,7 +105,7 @@ export const seedIntegrationWorld = async (rt: EvalRuntime) => {
 		"7a1e0c3b-2f4d-4c8e-9b61-5d2a7e4f1c12",
 		"api",
 		"error",
-		at(60 * 26),
+		at(Num.multiply(60, 26)),
 		"Not Found: the GitHub App installation no longer has access to this repository",
 		false,
 	)
@@ -130,7 +131,7 @@ export const seedIntegrationWorld = async (rt: EvalRuntime) => {
 		"http_requests",
 		"z3",
 		INTEGRATION_WORLD.failingZone,
-		60 * 9,
+		Num.multiply(60, 9),
 		"authentication error (10000): the token lacks Analytics:Read on this zone",
 	)
 	await cfState("cf_workers", "workers_invocations", "", null, 4)
@@ -156,7 +157,7 @@ export const seedIntegrationWorld = async (rt: EvalRuntime) => {
 		)
 	await railwayEnv("env_prod", "production", { s1: "api", s2: "worker", s3: "web" }, 2)
 	await railwayEnv("env_staging", "staging", { s4: "api" }, 3)
-	await railwayEnv("env_preview", "preview", { s6: "api", s7: "web" }, 60 * 4)
+	await railwayEnv("env_preview", "preview", { s6: "api", s7: "web" }, Num.multiply(60, 4))
 
 	await sql(
 		`INSERT INTO planetscale_connections (id, org_id, ps_organization, connected_by_user_id,
@@ -193,7 +194,7 @@ export const seedIntegrationWorld = async (rt: EvalRuntime) => {
 		"pps_analytics",
 		"deploy_requests",
 		"db_analytics",
-		60 * 30,
+		Num.multiply(60, 30),
 		"PlanetScale API returned HTTP 404 for deploy-requests: the database's branch was renamed",
 	)
 
@@ -233,7 +234,7 @@ export const seedIntegrationWorld = async (rt: EvalRuntime) => {
 		"6f1c2a52-6b0e-4d7e-9a7e-0c1d2e3f4a52",
 		INTEGRATION_WORLD.failingScrapeTarget,
 		"http://10.0.4.12:9100/metrics",
-		60 * 30,
+		Num.multiply(60, 30),
 		"dial tcp 10.0.4.12:9100: connect: connection refused",
 		"5e0a1c3b-0000-4000-8000-0000000000c6",
 	)
@@ -315,9 +316,11 @@ const COMMITS = [
 ] as const
 
 export const seedCommitWorld = async (rt: EvalRuntime) => {
-	const now = Date.now()
+	const now = DateTime.nowUnsafe().epochMilliseconds
 	for (const [i, commit] of COMMITS.entries()) {
-		const committed = new Date(now - commit.hoursAgo * 3_600_000).toISOString()
+		const committed = DateTime.formatIso(
+			DateTime.makeUnsafe(Num.subtract(now, Num.multiply(commit.hoursAgo, 3_600_000))),
+		)
 		await executeSql(
 			rt.testDb,
 			`INSERT INTO vcs_commits (id, org_id, provider, repository_id, sha, message, author_login, committed_at,
@@ -336,7 +339,8 @@ export const seedCommitWorld = async (rt: EvalRuntime) => {
 	}
 }
 
-const wire = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+const wire = (ms: number) =>
+	Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 interface CiRunFixture {
 	readonly traceId: string
@@ -406,13 +410,13 @@ const CI_RUNS: ReadonlyArray<CiRunFixture> = Arr.map(
 		},
 	],
 	(run) => ({ ...run, traceId: Str.padEnd(32, "0")(run.traceId) }),
-).sort((a, b) => a.hoursAgo - b.hoursAgo)
+).sort((a, b) => Num.subtract(a.hoursAgo, b.hoursAgo))
 
 const inWindow = (sql: string, hoursAgo: number) => {
 	const stamps = Arr.map(Arr.fromIterable(Str.matchAll(/'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)'/g)(sql)), (m) =>
 		parseWarehouseDateTime(m[1] ?? ""),
 	)
-	const at = Date.now() - hoursAgo * 3_600_000
+	const at = Num.subtract(DateTime.nowUnsafe().epochMilliseconds, Num.multiply(hoursAgo, 3_600_000))
 	return (stamps[0] === undefined || at >= stamps[0]) && (stamps[1] === undefined || at <= stamps[1])
 }
 
@@ -443,8 +447,13 @@ export const integrationFixtureRules = (): FixtureRule[] => [
 					trigger: "push",
 					actor: "ada",
 					pullRequest: 0,
-					durationMs: run.minutes * 60_000,
-					startedAt: wire(Date.now() - run.hoursAgo * 3_600_000),
+					durationMs: Num.multiply(run.minutes, 60_000),
+					startedAt: wire(
+						Num.subtract(
+							DateTime.nowUnsafe().epochMilliseconds,
+							Num.multiply(run.hoursAgo, 3_600_000),
+						),
+					),
 				}),
 			),
 	},
@@ -458,7 +467,7 @@ export const integrationFixtureRules = (): FixtureRule[] => [
 				result: "failure",
 				reason: CI_WORLD.failureReason,
 				url: `https://github.com/acme/shop/actions/runs/9${run.hoursAgo}0001/job/1`,
-				durationMs: 9 * 60_000,
+				durationMs: Num.multiply(9, 60_000),
 			}),
 		),
 	},
@@ -476,15 +485,25 @@ export const integrationFixtureRules = (): FixtureRule[] => [
 							serviceName: "checkout",
 							environment: "production",
 							commitSha: v.commit,
-							firstSeen: wire(Date.now() - v.from * 3_600_000),
-							lastSeen: wire(Date.now() - v.to * 3_600_000),
+							firstSeen: wire(
+								Num.subtract(
+									DateTime.nowUnsafe().epochMilliseconds,
+									Num.multiply(v.from, 3_600_000),
+								),
+							),
+							lastSeen: wire(
+								Num.subtract(
+									DateTime.nowUnsafe().epochMilliseconds,
+									Num.multiply(v.to, 3_600_000),
+								),
+							),
 							spanCount: v.spans,
 							errorCount: v.errors,
 							p50LatencyMs: 84,
 							p95LatencyMs: 410,
 							p99LatencyMs: 900,
-							apdexSatisfiedCount: v.spans * 0.9,
-							apdexToleratingCount: v.spans * 0.08,
+							apdexSatisfiedCount: Num.multiply(v.spans, 0.9),
+							apdexToleratingCount: Num.multiply(v.spans, 0.08),
 						}),
 					)
 				: [],

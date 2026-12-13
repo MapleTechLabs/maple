@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { ServiceDbQuerySummaryResponse } from "@maple/domain/http"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import type { ServiceMapSearch } from "../../route/search"
@@ -33,7 +34,7 @@ export const DB_SUMMARY = new ServiceDbQuerySummaryResponse({
 		estimatedQueryCount: 186_400,
 		errorCount: 64,
 		estimatedErrorCount: 64,
-		errorRate: 64 / 186_400,
+		errorRate: Num.divideUnsafe(64, 186_400),
 		avgDurationMs: 3.8,
 		p50DurationMs: 2.1,
 		p95DurationMs: 12.6,
@@ -45,7 +46,7 @@ export const DB_SUMMARY = new ServiceDbQuerySummaryResponse({
 			queryCount: 90_000,
 			estimatedQueryCount: 90_000,
 			errorCount: 30,
-			errorRate: 30 / 90_000,
+			errorRate: Num.divideUnsafe(30, 90_000),
 			avgDurationMs: 3.6,
 			p50DurationMs: 2,
 			p95DurationMs: 11.8,
@@ -55,7 +56,7 @@ export const DB_SUMMARY = new ServiceDbQuerySummaryResponse({
 			queryCount: 96_400,
 			estimatedQueryCount: 96_400,
 			errorCount: 34,
-			errorRate: 34 / 96_400,
+			errorRate: Num.divideUnsafe(34, 96_400),
 			avgDurationMs: 4,
 			p50DurationMs: 2.2,
 			p95DurationMs: 13.4,
@@ -71,7 +72,7 @@ export const DB_SUMMARY = new ServiceDbQuerySummaryResponse({
 			queryCount: 120_000,
 			estimatedQueryCount: 120_000,
 			errorCount: 12,
-			errorRate: 12 / 120_000,
+			errorRate: Num.divideUnsafe(12, 120_000),
 			avgDurationMs: 2.4,
 			p50DurationMs: 1.8,
 			p95DurationMs: 7.2,
@@ -86,7 +87,7 @@ export const DB_SUMMARY = new ServiceDbQuerySummaryResponse({
 			queryCount: 66_400,
 			estimatedQueryCount: 66_400,
 			errorCount: 52,
-			errorRate: 52 / 66_400,
+			errorRate: Num.divideUnsafe(52, 66_400),
 			avgDurationMs: 6.3,
 			p50DurationMs: 3.1,
 			p95DurationMs: 21.5,

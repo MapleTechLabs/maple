@@ -12,7 +12,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import type { IconName } from "@maple/views/kit/icon.helpers"
-import { Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 import { type Gate, runLabelOf, runToneOf } from "./format"
 import { denialReason } from "../../../kit/session-grants"
 
@@ -64,7 +64,10 @@ export const GateState = <M>(h: Html.H<M>, gate: Gate, className?: string) => {
 
 /** `owner/` recedes so the repository name carries the row. */
 export const RepositoryName = <M>(h: Html.H<M>, fullName: string, className?: string) => {
-	const name = Option.match(Str.indexOf("/")(fullName), { onNone: () => 0, onSome: (slash) => slash + 1 })
+	const name = Option.match(Str.indexOf("/")(fullName), {
+		onNone: () => 0,
+		onSome: (slash) => Num.increment(slash),
+	})
 	return h.span
 		.attrs({ class: cn("truncate", className), title: fullName })
 		.children(

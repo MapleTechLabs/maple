@@ -9,7 +9,7 @@ import type {
 	V2UptimeMonitor,
 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Option } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option } from "effect"
 import type {
 	AlertDestinationRow,
 	AlertIncidentRow,
@@ -33,14 +33,7 @@ import { oncallMembers, populatedSchedules } from "../model/shared/oncall-test-f
 import type { OrgMember } from "../model/shared/org-members"
 import type { SloListRow } from "../model/shared/slo-commands"
 import { checkoutSlo, searchSlo, sloStatus } from "../model/shared/slo-test-fixtures"
-import {
-	destinationRow,
-	type HubAt,
-	incidentRow,
-	NOW,
-	ruleRow,
-	stateRow,
-} from "../../../kit/alert-test-rows"
+import { destinationRow, type HubAt, incidentRow, NOW, ruleRow, stateRow } from "../../../kit/alert-test-rows"
 import { downMonitor, httpMonitor, pausedMonitor } from "../../../kit/uptime/test-monitors"
 import type { ServiceNamespaces } from "./uptime-groups"
 
@@ -106,7 +99,8 @@ export const ANALYST = Policy.grantsOf(["org:analyst"])
 
 const ok = <A>(value: A) => ({ ok: value })
 const failed = { failed: "The API is down" }
-const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
+const minutesAgo = (minutes: number) =>
+	DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(minutes, 60_000))))
 
 const RULES = [
 	ruleRow(1, {

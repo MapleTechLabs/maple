@@ -24,7 +24,7 @@
 // wearing one name, and only the shape the fixture happens to select is ever
 // executed. `routeCoverage` below reports a route that is never exercised.
 
-import { Effect, Array as Arr, String as Str, Option, Schema } from "effect"
+import { Number as Num, Effect, Array as Arr, String as Str, Option, Schema } from "effect"
 import { TracesMetric } from "@maple/domain/query-engine"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import {
@@ -1203,7 +1203,7 @@ export function collectQuerySpecCatalog(): ReadonlyArray<CatalogEntry> {
 			}
 
 			Arr.forEach(captured, (capture, index) => {
-				const suffix = captured.length > 1 ? `#${index + 1}` : ""
+				const suffix = captured.length > 1 ? `#${Num.increment(index)}` : ""
 				entries.push({
 					id: `spec:${fixture.label}${suffix}:${variant.label}`,
 					source: "query-spec",
@@ -1354,7 +1354,7 @@ const SPLICE_CLOSE_RE = /\+ INTERVAL 1 (?:HOUR|MINUTE)\)/
 /** A `rollup-splice` boundary: the floored start, closed by its `+ INTERVAL 1` tail. */
 const hasSpliceBoundary = (sql: string): boolean => {
 	const open = SPLICE_OPEN_RE.exec(sql)
-	return open !== null && SPLICE_CLOSE_RE.test(Str.slice(open.index + open[0].length)(sql))
+	return open !== null && SPLICE_CLOSE_RE.test(Str.slice(Num.sum(open.index, open[0].length))(sql))
 }
 
 /**
@@ -1404,8 +1404,8 @@ export function routeCoverage(): ReadonlyMap<string, { true: number; false: numb
 	const coverage = new Map<string, { true: number; false: number }>()
 	const record = (name: string, value: boolean) => {
 		const current = coverage.get(name) ?? { true: 0, false: 0 }
-		if (value) current.true += 1
-		else current.false += 1
+		if (value) current.true = Num.increment(current.true)
+		else current.false = Num.increment(current.false)
 		coverage.set(name, current)
 	}
 

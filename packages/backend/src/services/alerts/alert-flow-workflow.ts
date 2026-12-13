@@ -4,7 +4,7 @@
  * Engine-agnostic: runs on `WorkflowEngine.layerMemory` + `TestClock` in unit tests and on
  * `PgWorkflowEngine` in production (`AlertFlowRunner`).
  *
- * Key consistency guarantees over the v1 token loop:
+ * Workflow consistency guarantees:
  * - Every node commits its encoded decision in a durable `Activity`, so retries replay memoized
  *   results instead of re-querying ClickHouse or re-evaluating gates at a newer timestamp.
  * - Multi-input non-correlate nodes use AND-join over all reachable upstream branches (branches
@@ -40,6 +40,7 @@ import type {
 import { AlertFlowId, AlertFlowRunId, AlertRuleId, OrgId, type AlertIncidentId } from "@maple/domain/http"
 import { InvestigationId } from "@maple/primitives"
 import {
+	Number as Num,
 	Array as Arr,
 	Cause,
 	Clock,
@@ -801,7 +802,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 					return true
 				}
 				// event.type === "unacknowledged": race durable clock against IncidentResolvedDeferred.
-				const dueAt = incident.firstTriggeredAt + event.after_minutes * MINUTE
+				const dueAt = Num.sum(incident.firstTriggeredAt, Num.multiply(event.after_minutes, MINUTE))
 				const winner = yield* DurableDeferred.raceAll({
 					name: `unacked:${node.id}:race`,
 					success: Schema.Literals(["due", "resolved"]),
@@ -810,7 +811,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						DurableDeferred.await(IncidentResolvedDeferred).pipe(Effect.as("resolved" as const)),
 						Effect.gen(function* () {
 							const nowMs = yield* currentDecisionNow
-							const remaining = Math.max(0, dueAt - nowMs)
+							const remaining = Num.ReducerMax.combine(0, Num.subtract(dueAt, nowMs))
 							if (remaining > 0) {
 								yield* DurableClock.sleep({
 									name: `unacked:${node.id}`,
@@ -894,8 +895,8 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 
 					case "correlate": {
 						const corrDeferred = correlateOutcomeDeferred(node.id)
-						const windowMs = node.within_minutes * MINUTE
-						const deadline = payload.startedAt + windowMs
+						const windowMs = Num.multiply(node.within_minutes, MINUTE)
+						const deadline = Num.sum(payload.startedAt, windowMs)
 						const engine = yield* WorkflowEngine.WorkflowEngine
 
 						// Live check before suspending so each poll evaluates without writing journal noise.
@@ -906,7 +907,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							const sigFacts = yield* ports.readSignals(
 								payload,
 								signalRuleIds,
-								payload.startedAt - windowMs,
+								Num.subtract(payload.startedAt, windowMs),
 							)
 							const inputs = Arr.flatMap(
 								predecessors(graph, node.id),
@@ -985,7 +986,10 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 										DurableDeferred.await(corrDeferred),
 										Effect.gen(function* () {
 											const nowMs = yield* currentDecisionNow
-											const remaining = Math.max(0, deadline - nowMs)
+											const remaining = Num.ReducerMax.combine(
+												0,
+												Num.subtract(deadline, nowMs),
+											)
 											if (remaining > 0) {
 												yield* DurableClock.sleep({
 													name: `correlate:${node.id}`,
@@ -999,7 +1003,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 											const sigFacts = yield* ports.readSignals(
 												payload,
 												signalRuleIds,
-												payload.startedAt - windowMs,
+												Num.subtract(payload.startedAt, windowMs),
 											)
 											const inputs = Arr.flatMap(
 												predecessors(graph, node.id),
@@ -1080,7 +1084,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						for (const sigId of Rec.keys(corrOutcome.signals)) {
 							nextSignalMeta.set(sigId, {
 								nodeId: node.id,
-								depth: (upstreamSignalMeta.get(sigId)?.depth ?? 0) + 1,
+								depth: Num.increment(upstreamSignalMeta.get(sigId)?.depth ?? 0),
 							})
 						}
 						yield* Activity.make({
@@ -1224,9 +1228,9 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 								return nowMs
 							}),
 						})
-						const waitDeadline = enteredAt + node.minutes * MINUTE
+						const waitDeadline = Num.sum(enteredAt, Num.multiply(node.minutes, MINUTE))
 						const waitNowMs = yield* currentDecisionNow
-						const waitRemaining = Math.max(0, waitDeadline - waitNowMs)
+						const waitRemaining = Num.ReducerMax.combine(0, Num.subtract(waitDeadline, waitNowMs))
 						if (waitRemaining > 0) {
 							yield* DurableClock.sleep({
 								name: actName(`wait:${node.id}`),
@@ -1258,7 +1262,10 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 								const decision = decideWait(
 									node,
 									enteredAt,
-									Math.max(nowMs, enteredAt + node.minutes * MINUTE),
+									Num.ReducerMax.combine(
+										nowMs,
+										Num.sum(enteredAt, Num.multiply(node.minutes, MINUTE)),
+									),
 									stillBreaching,
 								)
 								const port = decision.kind === "take" ? decision.port : "out"
@@ -1298,7 +1305,9 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 								const items = yield* Effect.forEach(node.items, (item) =>
 									ports.gatherItem(payload.orgId, item, nowMs),
 								)
-								const count = Arr.reduce(items, 0, (sum, item) => sum + item.lines.length)
+								const count = Arr.reduce(items, 0, (sum, item) =>
+									Num.sum(sum, item.lines.length),
+								)
 								const gatherDelta = { [node.id]: { count } }
 								const nextContext = applyDelta(context, { gather: gatherDelta })
 								yield* attachProjection(
@@ -1342,7 +1351,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						const ruleName = facts.ruleNames.get(payload.triggerRuleId) ?? "an alert rule"
 						const nextDiagMeta: ValueProvenance = {
 							nodeId: node.id,
-							depth: (upstreamDiagnosisMeta?.depth ?? 0) + 1,
+							depth: Num.increment(upstreamDiagnosisMeta?.depth ?? 0),
 						}
 						// Step 1 (transactional): admit quota & insert Investigations row once per node.
 						const admitted = yield* Activity.make({
@@ -1492,7 +1501,10 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						// Step 3: await diagnosis deferred raced against timeout clock (with live check before suspend).
 						const invDeferred = investigationDoneDeferred(actName(node.id))
 						const engine = yield* WorkflowEngine.WorkflowEngine
-						const deadline = admitted.startedAtMs + node.timeout_minutes * MINUTE
+						const deadline = Num.sum(
+							admitted.startedAtMs,
+							Num.multiply(node.timeout_minutes, MINUTE),
+						)
 						const priorInv = yield* engine.deferredResult(invDeferred)
 						if (Option.isNone(priorInv)) {
 							const nowMs = yield* currentDecisionNow
@@ -1557,7 +1569,10 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 										DurableDeferred.await(invDeferred),
 										Effect.gen(function* () {
 											const nowMs = yield* currentDecisionNow
-											const remaining = Math.max(0, deadline - nowMs)
+											const remaining = Num.ReducerMax.combine(
+												0,
+												Num.subtract(deadline, nowMs),
+											)
 											if (remaining > 0) {
 												yield* DurableClock.sleep({
 													name: actName(`investigate:${node.id}`),
@@ -1820,11 +1835,11 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 		// lifecycle events like `repeated` and `resolved`) gets phase-scoped activity/deferred/action keys.
 		const phaseReachCounts = new Map<string, number>()
 		for (const id of signalReachable) {
-			phaseReachCounts.set(id, (phaseReachCounts.get(id) ?? 0) + 1)
+			phaseReachCounts.set(id, Num.increment(phaseReachCounts.get(id) ?? 0))
 		}
 		for (const sub of lifecycleSubgraphs.values()) {
 			for (const id of sub) {
-				phaseReachCounts.set(id, (phaseReachCounts.get(id) ?? 0) + 1)
+				phaseReachCounts.set(id, Num.increment(phaseReachCounts.get(id) ?? 0))
 			}
 		}
 		const sharedAcrossPhases = new Set<string>(

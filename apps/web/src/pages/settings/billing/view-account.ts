@@ -20,7 +20,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { warmAvatarTone } from "@maple/views/kit/avatar-tone"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { formatCount, formatUsage } from "../../../kit/billing/usage"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SettingsSection } from "../../../kit/SettingsSection"
@@ -84,7 +84,12 @@ export const MemberSection = (h: H, ctx: BillingCtx, account: BillingAccount) =>
 const volumeLabel = (usage: BillingAccountOrgUsage): string =>
 	Arr.join(
 		[
-			formatUsage(usage.logsGB + usage.tracesGB + usage.metricsGB + (usage.profilesGB ?? 0)),
+			formatUsage(
+				Num.sum(
+					Num.sum(Num.sum(usage.logsGB, usage.tracesGB), usage.metricsGB),
+					usage.profilesGB ?? 0,
+				),
+			),
 			...(usage.browserSessions > 0 ? [`${formatCount(usage.browserSessions)} sessions`] : []),
 			...(usage.productEvents > 0 ? [`${formatCount(usage.productEvents)} events`] : []),
 		],

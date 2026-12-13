@@ -1,6 +1,6 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { truncate } from "../lib/format"
-import { Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { ListIntegrationsOutput } from "@maple/domain/mcp-outputs"
 import { INTEGRATION_PROVIDERS, type IntegrationInventory } from "@maple/domain/integration-inventory"
 import { CurrentMcpTenant } from "../tenant"
@@ -15,7 +15,7 @@ const OVERVIEW_RESOURCES = 5
 /** Resources kept for one provider: a large Cloudflare account has hundreds of zones. */
 const PROVIDER_RESOURCES = 200
 
-const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
+const iso = (ms: number | null) => (ms === null ? null : DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 type Output = typeof ListIntegrationsOutput.Type
 
@@ -215,8 +215,8 @@ export function registerListIntegrationsTool(server: McpToolRegistrar) {
 							]),
 							...(i.resources.length === 0 ? [] : [resourceTable(i)]),
 						])
-			const shown = Arr.reduce(output.integrations, 0, (n, i) => n + i.resources.length)
-			const total = Arr.reduce(output.integrations, 0, (n, i) => n + i.resourceCount)
+			const shown = Arr.reduce(output.integrations, 0, (n, i) => Num.sum(n, i.resources.length))
+			const total = Arr.reduce(output.integrations, 0, (n, i) => Num.sum(n, i.resourceCount))
 			return {
 				title: filter === undefined ? "Integrations" : `Integration: ${filter}`,
 				blocks,
@@ -269,7 +269,7 @@ const toStructured = (
 ): Output => {
 	const cap = provider === undefined ? OVERVIEW_RESOURCES : PROVIDER_RESOURCES
 	return {
-		generatedAt: new Date(now).toISOString(),
+		generatedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
 		integrations: Arr.map(
 			Arr.filter(inventory.integrations, (i) => provider === undefined || i.provider === provider),
 			(i) => ({

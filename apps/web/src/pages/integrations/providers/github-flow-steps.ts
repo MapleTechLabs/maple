@@ -11,7 +11,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { CHANGE_LATER_NOTE, FlowColumns, StatusRow, StepCard } from "../../../kit/ConnectFlow"
 import { ColumnHead, DataTable } from "../../../kit/DataTable"
 import { type CheckRow, LiveChecklist } from "../../../kit/LiveChecklist"
@@ -61,7 +61,7 @@ const syncRow = (
 		return {
 			state: "working",
 			title: "Repositories syncing",
-			detail: `${synced} synced, ${syncing} syncing, ${total - synced - syncing} queued. Commit history backfills in the background.`,
+			detail: `${synced} synced, ${syncing} syncing, ${Num.subtract(Num.subtract(total, synced), syncing)} queued. Commit history backfills in the background.`,
 			extra: Meter(h, {
 				value: synced,
 				max: total,

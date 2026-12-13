@@ -19,7 +19,7 @@ import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { LatencyValue } from "@maple/views/kit/Values"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { EventEntry, QueryInsights } from "../model/planetscale/data"
 import { RelativeTime } from "../../../kit/RelativeTime"
@@ -83,7 +83,9 @@ const ActivityLoading = <M>(h: Html.H<M>) =>
 		...Arr.makeBy(4, (index) =>
 			h.li
 				.class("border-l border-border-subtle py-1.5 pl-3")
-				.children(Skeleton(h, { className: cn("h-3", index % 2 === 0 ? "w-64" : "w-48") })),
+				.children(
+					Skeleton(h, { className: cn("h-3", Num.remainder(index, 2) === 0 ? "w-64" : "w-48") }),
+				),
 		),
 	)
 

@@ -14,7 +14,7 @@ import { mapCommands } from "@maple/views/kit/service-map/MapCommands"
 import { ServiceMapLoading } from "@maple/views/kit/service-map/MapLoading"
 import { VStack } from "@maple/views/kit/Stack"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
-import { Array as Arr, Option, Stream } from "effect"
+import { Number as Num, Array as Arr, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { hasNewDataSince, type NativePageProps, rangeOf } from "../../context"
@@ -80,7 +80,7 @@ export const LocalServiceMapView = (
 			ToolbarStats(h).children(
 				ToolbarStat(h, { value: serviceCount, label: "services" }),
 				ToolbarStat(h, { value: edgeCount, label: "connections" }),
-				ToolbarStat(h, { value: nodeCount - serviceCount, label: "databases" }),
+				ToolbarStat(h, { value: Num.subtract(nodeCount, serviceCount), label: "databases" }),
 			),
 			ToolbarStats(h).children(
 				RefreshButton(h, {
@@ -141,7 +141,7 @@ export const LocalServiceMapPageNoDeps = LocalServiceMapDef.make({
 	update: {
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshServiceMap.make({}))
 				.run(RefetchedInPlace.make({}))

@@ -72,6 +72,8 @@ describe("PlanetScaleWebhookQueue", () => {
 		]
 		for (const contradiction of contradictions)
 			assert.throws(() => Schema.decodeSync(PlanetScaleWebhookQueueMessage)(contradiction))
+		const { event: _event, ...routing } = job
+		assert.throws(() => Schema.decodeUnknownSync(PlanetScaleWebhookQueueMessage)({ ...routing, payload }))
 		assert.deepStrictEqual(Schema.decodeSync(PlanetScaleWebhookQueueMessage)(job), job)
 	})
 

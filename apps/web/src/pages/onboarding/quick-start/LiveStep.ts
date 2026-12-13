@@ -19,7 +19,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { presenceOf } from "@maple/views/data/signal-presence"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { STACK_PLATFORMS, type StackPlatform } from "../model/onboarding-stack"
 import type { LiveData, LiveFindings } from "../model/quick-start-live"
@@ -43,7 +43,7 @@ type StartCard = Readonly<{
 	href: string
 }>
 
-const percent = (rate: number): string => `${(rate * 100).toFixed(rate < 0.01 ? 2 : 1)}%`
+const percent = (rate: number): string => `${Num.multiply(rate, 100).toFixed(rate < 0.01 ? 2 : 1)}%`
 
 /** Where to look first, each card worded from the org's own last 24 hours when there is something to say. */
 const startCards = (findings: LiveFindings | null): ReadonlyArray<StartCard> => [
@@ -63,7 +63,7 @@ const startCards = (findings: LiveFindings | null): ReadonlyArray<StartCard> => 
 		finding:
 			findings?.slowest == null
 				? "Once requests arrive, the slowest one is a click away."
-				: `${findings.slowest.serviceName} at ${Math.round(findings.slowest.p95LatencyMs)} ms p95.`,
+				: `${findings.slowest.serviceName} at ${Num.round(findings.slowest.p95LatencyMs, 0)} ms p95.`,
 		action: "See its traces",
 		href: hrefOf(
 			AppRoute.Traces({
@@ -101,7 +101,7 @@ const Chip = (h: H, key: string, index: number) =>
 		className: cn("rounded-md border border-border bg-card px-2.5 py-1 text-xs", CHIP_IN),
 	})
 		.key(key)
-		.attr("style", `animation-delay: ${60 + index * 50}ms`)
+		.attr("style", `animation-delay: ${Num.sum(60, Num.multiply(index, 50))}ms`)
 
 /** The two headlines share one cell and cross-fade: the waiting one leaves upward, the live one rises in. */
 const Headline = (h: H, isLive: boolean, orgName: string) =>
@@ -226,7 +226,7 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 	const notConnected = Arr.filter(providers, (platform) => !connected.includes(platform))
 	const isOnlyTestTrace = isLiveOnlyTestTrace(connect, inputs.live)
 	const isLive = arriving.length > 0 && !isOnlyTestTrace
-	const chipCount = arriving.length + connected.length + (invited === 0 ? 0 : 1)
+	const chipCount = Num.sum(Num.sum(arriving.length, connected.length), invited === 0 ? 0 : 1)
 	// The first-data row stays while the section folds away, so it shuts around what it showed.
 	const isWaiting = notConnected.length > 0 || !isLive
 	return VStack(h, {
@@ -255,7 +255,7 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 								),
 							),
 							...Arr.map(connected, (platform, index) =>
-								Chip(h, `platform-${platform}`, arriving.length + index).children(
+								Chip(h, `platform-${platform}`, Num.sum(arriving.length, index)).children(
 									Icon(h, STACK_PLATFORMS[platform].icon, { size: 12 }),
 									STACK_PLATFORMS[platform].label,
 								),
@@ -263,9 +263,11 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 							...(invited === 0
 								? []
 								: [
-										Chip(h, "invites", arriving.length + connected.length).children(
-											`${invited} ${invited === 1 ? "invite" : "invites"} sent`,
-										),
+										Chip(
+											h,
+											"invites",
+											Num.sum(arriving.length, connected.length),
+										).children(`${invited} ${invited === 1 ? "invite" : "invites"} sent`),
 									]),
 						),
 				),

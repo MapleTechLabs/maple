@@ -1,7 +1,7 @@
 /** The rule editor's wire fixtures: saved rules and the previews the API answers, for tests and the lab. */
 import { AlertRulePreviewResponse } from "@maple/domain/http"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, DateTime, Array as Arr, Schema } from "effect"
 import { chainUuid } from "../model/shared/escalation-test-fixtures"
 import { DESTINATION_ID, destinationRow, ruleRow } from "../../../kit/alert-test-rows"
 
@@ -59,22 +59,31 @@ export const previewOf = (
 		{ from: 0.75, to: 0.76 },
 	],
 ): AlertRulePreviewResponse => {
-	const bucketMs = 30 * MIN
-	const count = Math.max(1, Math.floor((window.max - window.min) / bucketMs))
+	const bucketMs = Num.multiply(30, MIN)
+	const count = Num.ReducerMax.combine(
+		1,
+		Math.floor(Num.divideUnsafe(Num.subtract(window.max, window.min), bucketMs)),
+	)
 	const spans = Arr.map(bursts, (burst) => ({
-		from: Math.round(count * burst.from),
-		to: Math.round(count * burst.to),
+		from: Num.round(Num.multiply(count, burst.from), 0),
+		to: Num.round(Num.multiply(count, burst.to), 0),
 	}))
-	const points = Arr.map(Arr.range(0, count - 1), (i) => {
+	const points = Arr.map(Arr.range(0, Num.decrement(count)), (i) => {
 		const isBurst = Arr.some(spans, (burst) => i >= burst.from && i < burst.to)
-		const value = isBurst ? 0.072 + Math.sin(i) * 0.008 : 0.02 + Math.sin(i * 0.7) * 0.006
-		const point = { bucket: new Date(window.min + i * bucketMs).toISOString(), value, sampleCount: 300 }
+		const value = isBurst
+			? Num.sum(0.072, Num.multiply(Math.sin(i), 0.008))
+			: Num.sum(0.02, Num.multiply(Math.sin(Num.multiply(i, 0.7)), 0.006))
+		const point = {
+			bucket: DateTime.formatIso(DateTime.makeUnsafe(Num.sum(window.min, Num.multiply(i, bucketMs)))),
+			value,
+			sampleCount: 300,
+		}
 		return value > 0.05
 			? { ...point, status: "breached", level: "warning" }
 			: { ...point, status: "healthy" }
 	})
 	return decodePreview({
-		bucketSeconds: bucketMs / 1000,
+		bucketSeconds: Num.divideUnsafe(bucketMs, 1000),
 		windowMinutes: 5,
 		threshold: 0.05,
 		thresholdUpper: null,
@@ -86,8 +95,12 @@ export const previewOf = (
 		series: [{ groupKey: "all", points }],
 		wouldFire: Arr.map(spans, (burst) => ({
 			groupKey: "all",
-			start: new Date(window.min + burst.from * bucketMs).toISOString(),
-			end: new Date(window.min + burst.to * bucketMs).toISOString(),
+			start: DateTime.formatIso(
+				DateTime.makeUnsafe(Num.sum(window.min, Num.multiply(burst.from, bucketMs))),
+			),
+			end: DateTime.formatIso(
+				DateTime.makeUnsafe(Num.sum(window.min, Num.multiply(burst.to, bucketMs))),
+			),
 			severity: "warning",
 		})),
 	})

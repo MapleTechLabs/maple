@@ -10,7 +10,18 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { SearchConsoleSites } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer, Option, Redacted, Schema, String as Str, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Redacted,
+	Schema,
+	String as Str,
+	Array as Arr,
+} from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env, type EnvConfig } from "@maple/backend/platform/Env"
 import { SearchConsoleClientSecret } from "@maple/infra/secrets"
@@ -241,7 +252,10 @@ export class GoogleOAuthService extends Context.Service<GoogleOAuthService, Goog
 					refreshTokenCiphertext: refreshEnc.ciphertext,
 					refreshTokenIv: refreshEnc.iv,
 					refreshTokenTag: refreshEnc.tag,
-					expiresAt: tokens.expires_in != null ? currentTime + tokens.expires_in * 1000 : null,
+					expiresAt:
+						tokens.expires_in != null
+							? Num.sum(currentTime, Num.multiply(tokens.expires_in, 1000))
+							: null,
 				})
 				return { orgId, returnTo: stateRow.returnTo ?? null, accountEmail: claims.email ?? null }
 			})

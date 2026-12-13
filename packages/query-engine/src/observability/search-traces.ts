@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Schema, String as Str, pipe } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str, pipe } from "effect"
 import { TraceId, SpanId } from "@maple/primitives"
 import { WarehouseValidationError } from "@maple/domain/http/warehouse-errors"
 import {
@@ -70,7 +70,7 @@ export const searchTraces = Effect.fn("Observability.searchTraces")(function* (i
 			offset,
 			limit,
 			hasMore,
-			...(hasMore ? { nextOffset: offset + page.rawCount } : undefined),
+			...(hasMore ? { nextOffset: Num.sum(offset, page.rawCount) } : undefined),
 		},
 	} satisfies SearchTracesOutput
 })
@@ -136,18 +136,18 @@ const newestFirstSpanSearch = Effect.fnUntraced(function* (
 				offset,
 				limit,
 				hasMore,
-				...(hasMore ? { nextOffset: offset + rawPageCount } : undefined),
+				...(hasMore ? { nextOffset: Num.sum(offset, rawPageCount) } : undefined),
 			},
 			...(coveredFrom === undefined ? undefined : { coveredFrom }),
 		}
 	}
-	if (endMs - startMs <= RECENT_SLICE_MS || offset >= limit) {
+	if (Num.subtract(endMs, startMs) <= RECENT_SLICE_MS || offset >= limit) {
 		const page = yield* spanLevelSearch(executor, input, limit, offset)
 		return result(page.spans, page.rawCount)
 	}
 
-	const want = limit + offset
-	const splitAt = formatWarehouseDateTime(endMs - RECENT_SLICE_MS)
+	const want = Num.sum(limit, offset)
+	const splitAt = formatWarehouseDateTime(Num.subtract(endMs, RECENT_SLICE_MS))
 	const recent = yield* spanLevelSearchRaw(
 		executor,
 		{ ...input, timeRange: { startTime: splitAt, endTime: input.timeRange.endTime } },
@@ -160,11 +160,12 @@ const newestFirstSpanSearch = Effect.fnUntraced(function* (
 		return result(decodeSpanRows(pageRows), pageRows.length)
 	}
 
-	// One row over what is missing: both bounds are inclusive, so a span at `splitAt` comes back twice.
+	// Both bounds are inclusive. Every recent span could sit exactly at the split,
+	// so allow a full page before deduplicating the overlap.
 	const older = yield* spanLevelSearchRaw(
 		executor,
 		{ ...input, timeRange: { startTime: input.timeRange.startTime, endTime: splitAt } },
-		want - recent.length + 1,
+		want,
 		0,
 	).pipe(
 		Effect.map((rows) => ({ rows, cutOff: false })),

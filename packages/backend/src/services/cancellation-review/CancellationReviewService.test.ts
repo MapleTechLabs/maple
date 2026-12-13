@@ -194,7 +194,7 @@ const freshWorld = (): World => ({
 
 const day = (daysAgo: number, logsGB: number) =>
 	new DailyVolume({
-		date: Str.slice(0, 10)(new Date(CANCELED_AT - daysAgo * DAY_MS).toISOString()),
+		date: Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(CANCELED_AT - daysAgo * DAY_MS))),
 		logsGB,
 		tracesGB: 0,
 		metricsGB: 0,
@@ -338,14 +338,16 @@ const stubs = (world: World) =>
 								actorType: "user",
 								actorLabel: "a@acme.test",
 								outcome: "allowed",
-								occurredAt: new Date(CANCELED_AT - DAY_MS + 60_000),
+								occurredAt: DateTime.toDateUtc(
+									DateTime.makeUnsafe(CANCELED_AT - DAY_MS + 60_000),
+								),
 							} as never,
 							{
 								action: "ingest_key.revoke",
 								actorType: "user",
 								actorLabel: "a@acme.test",
 								outcome: "allowed",
-								occurredAt: new Date(CANCELED_AT - DAY_MS),
+								occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(CANCELED_AT - DAY_MS)),
 							} as never,
 						],
 						(entry: { action: string }) =>
@@ -645,6 +647,16 @@ const storedReview = (testDb: TestDb) =>
 	)
 
 describe("CancellationReviewService", () => {
+	it.effect("counts only complete days of tenure and rounds a partial day of access up", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			const input = { ...job, startedAt: CANCELED_AT - DAY_MS + 1, expiresAt: CANCELED_AT + DAY_MS + 1 }
+			assert.strictEqual(yield* review(freshWorld(), testDb, input, CANCELED_AT), "posted")
+			const stored = yield* storedReview(testDb)
+			assert.deepNestedInclude(stored?.snapshot_json, { "plan.tenureDays": 0, "plan.daysUntilEnd": 2 })
+		}),
+	)
+
 	it.effect("gathers the snapshot, posts the report and records the review", () =>
 		Effect.gen(function* () {
 			const world = freshWorld()

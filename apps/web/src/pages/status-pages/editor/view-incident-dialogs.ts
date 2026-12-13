@@ -19,7 +19,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	closingStatus,
 	IMPACT_LABEL,
@@ -261,7 +261,7 @@ const ComposeReview = (h: H, c: Ctx, time: TimeInputs) => {
 		isMaintenance &&
 		Option.match(localToIso(form.scheduledStart, time.timeZone), {
 			onNone: () => false,
-			onSome: (start) => start > new Date(time.nowMs).toISOString(),
+			onSome: (start) => start > DateTime.formatIso(DateTime.makeUnsafe(time.nowMs)),
 		})
 	return [
 		StepHeader(h, COMPOSE_ID, { step: "review", title: "Review before publishing" }),
@@ -550,7 +550,7 @@ const TimeFields = (
 					label: entry.label,
 					type: "datetime-local",
 					value: entry.value,
-					...(index === fields.length - 1
+					...(index === Num.decrement(fields.length)
 						? {
 								hint: isMaintenance
 									? `Times are in ${timeZone}. It moves to In progress on its own at the start.`

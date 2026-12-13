@@ -1,4 +1,4 @@
-import { Effect, Layer, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
 import { HttpApiMiddleware } from "effect/http-api"
 import { HttpEffect, HttpServerResponse } from "effect/http"
 import {
@@ -54,7 +54,7 @@ const V2SchemaErrorTransformLive = HttpApiMiddleware.layerSchemaErrorTransform(
 					V2InvalidRequest.make(`Invalid request ${Str.toLowerCase(schemaError.kind)}.`),
 				)
 			}
-			const remaining = details.length - 1
+			const remaining = Num.decrement(details.length)
 			const suffix =
 				remaining === 0
 					? ""
@@ -72,11 +72,11 @@ const retryAfterHeader = (failure: unknown): string | undefined => {
 	const error = (failure as { readonly error: unknown }).error
 	if (typeof error !== "object" || error === null) return undefined
 	if ("retry_after_seconds" in error && typeof error.retry_after_seconds === "number") {
-		return String(Math.max(1, Math.ceil(error.retry_after_seconds)))
+		return String(Num.ReducerMax.combine(1, Math.ceil(error.retry_after_seconds)))
 	}
 	if ("retry_at" in error && typeof error.retry_at === "string") {
-		const retryAt = new Date(error.retry_at)
-		if (Number.isFinite(retryAt.getTime())) return retryAt.toUTCString()
+		const retryAt = DateTime.make(error.retry_at)
+		if (Option.isSome(retryAt)) return DateTime.toDateUtc(retryAt.value).toUTCString()
 	}
 	return undefined
 }

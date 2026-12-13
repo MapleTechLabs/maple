@@ -9,20 +9,25 @@ import {
 	type SignalProjector,
 	type SignalSourceAdapter,
 } from "@maple/eventing-core"
-import type { IssueSeverity, OrgId, PlanetScaleEventCategory, WorkflowState } from "@maple/domain/http"
-import { ActorId, ErrorIssueEventId, ErrorIssueId } from "@maple/primitives"
+import type { IssueSeverity, OrgId, PlanetScaleEventCategory } from "@maple/domain/http"
+import { ActorId, ErrorIssueId } from "@maple/primitives"
+import {
+	insertDetectedIssue,
+	refreshDetectedIssue,
+	insertDetectorEvent,
+	type DetectorEvent,
+} from "@maple/backend/services/errors/detected-issue"
+import { ensureAgentActorRow } from "@maple/backend/services/errors/agent-actor-row"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
-	Actors,
 	ErrorIssues,
-	ErrorIssueEvents,
 	PlanetscaleIssueReceipts,
 	PlanetscaleDatabases,
 	PlanetscaleEvents,
 	type ErrorIssueRow,
 } from "@maple/db/tables"
-import { Clock, Effect, Option, Result, Schema, String as Str } from "effect"
+import { DateTime, Number as Num, Clock, Effect, Option, Result, Schema, String as Str } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { secretsEqual } from "@maple/backend/services/auth/secret-equal"
@@ -84,20 +89,26 @@ const EpochMillisSchema = Schema.Int.check(
 	Schema.isGreaterThanOrEqualTo(0),
 	Schema.isLessThanOrEqualTo(8_640_000_000_000_000),
 )
-const validDate = (epochMs: number): Date => new Date(Schema.decodeSync(EpochMillisSchema)(epochMs))
+const validDate = (epochMs: number): Date =>
+	DateTime.toDateUtc(DateTime.makeUnsafe(Schema.decodeSync(EpochMillisSchema)(epochMs)))
 
 export const planetScaleWebhookTimestampMillis = (payload: PlanetScaleWebhookPayload): number | null => {
 	if (payload.timestamp == null || !Number.isFinite(payload.timestamp) || payload.timestamp <= 0)
 		return null
-	const epochMs = Math.trunc(payload.timestamp * 1_000)
+	const epochMs = Math.trunc(Num.multiply(payload.timestamp, 1_000))
 	return Number.isSafeInteger(epochMs) ? epochMs : null
 }
 
 // Accepted age of the signed `timestamp`, +/-7 days: wide enough for PlanetScale retries
 // after an outage, well inside the 90-day receipt dedupe window that absorbs replays.
-export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 7 * 24 * 60 * 60
-export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS =
-	PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS * 1_000
+export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = Num.multiply(
+	Num.multiply(Num.multiply(7, 24), 60),
+	60,
+)
+export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS = Num.multiply(
+	PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS,
+	1_000,
+)
 
 export type PlanetScaleTimestampCheck =
 	| { readonly _tag: "ok"; readonly timestampMs: number }
@@ -111,7 +122,7 @@ export const checkPlanetScaleWebhookTimestamp = (
 ): PlanetScaleTimestampCheck => {
 	const timestampMs = planetScaleWebhookTimestampMillis(payload)
 	if (timestampMs === null) return { _tag: "missing" }
-	const driftMs = Math.abs(nowMs - timestampMs)
+	const driftMs = Math.abs(Num.subtract(nowMs, timestampMs))
 	return driftMs > toleranceMs ? { _tag: "stale", timestampMs, driftMs } : { _tag: "ok", timestampMs }
 }
 
@@ -275,7 +286,7 @@ export const projectPlanetScaleWebhookEvent = (
 		const decoded = yield* Schema.decodeResult(ProjectionInputSchema)(input).pipe(
 			Result.mapError(invalid),
 		)
-		const observedAt = new Date(decoded.receivedAt).toISOString()
+		const observedAt = DateTime.formatIso(DateTime.makeUnsafe(decoded.receivedAt))
 		const signals = yield* Result.try({
 			try: () =>
 				PLANETSCALE_WEBHOOK_ADAPTER.normalize(
@@ -323,7 +334,7 @@ export const planetScaleWebhookPayloadFromEvent = (
 		}),
 	)(event).pipe(
 		Result.map(({ time, data }): PlanetScaleWebhookPayload => ({
-			timestamp: timestampMs(time) / 1000,
+			timestamp: Num.divideUnsafe(timestampMs(time), 1000),
 			event: data.event,
 			organization: data.organization,
 			database: data.database,
@@ -385,7 +396,9 @@ export const deployRequestNumber = (payload: PlanetScaleWebhookPayload): string 
 
 /** The lifecycle state a `deploy_request.*` / `branch.*` event represents. */
 const stateFromEvent = (event: string): string | null => {
-	return Option.getOrNull(Option.map(Str.indexOf(".")(event), (dot) => Str.slice(dot + 1)(event)))
+	return Option.getOrNull(
+		Option.map(Str.indexOf(".")(event), (dot) => Str.slice(Num.increment(dot))(event)),
+	)
 }
 
 /** The events Maple subscribes its registered webhooks to: every one the map below acts on. */
@@ -533,7 +546,8 @@ const BRANCH_STATE_VERB: Record<string, string> = {
  * backfill carries milliseconds. Both are truncated to the second so the same
  * transition from either source lands on one row under the dedupe index.
  */
-export const truncateToSecond = (epochMs: number): number => Math.floor(epochMs / 1000) * 1000
+export const truncateToSecond = (epochMs: number): number =>
+	Num.multiply(Math.floor(Num.divideUnsafe(epochMs, 1000)), 1000)
 
 export interface InsertPlanetScaleEventInput {
 	readonly orgId: OrgId
@@ -608,8 +622,6 @@ export const insertPlanetScaleEvent: (
 const SYSTEM_INTEGRATIONS_AGENT_NAME = "system-integrations"
 
 const decodeIssueId = Schema.decodeUnknownSync(ErrorIssueId)
-const decodeEventId = Schema.decodeUnknownSync(ErrorIssueEventId)
-const decodeActorId = Schema.decodeUnknownSync(ActorId)
 
 /**
  * Synthetic dedupe key for webhook-backed issues. Real error fingerprints are
@@ -693,70 +705,33 @@ export const upsertPlanetScaleIssue: (
 					}
 
 					const ensureActor = Effect.gen(function* () {
-						const selectActor = () =>
-							db.run(
-								PG.from(Actors)
-									.select()
-									.where(($) => [
-										$.orgId.eq(input.orgId),
-										$.type.eq("agent"),
-										$.agentName.eq(SYSTEM_INTEGRATIONS_AGENT_NAME),
-									])
-									.limit(1),
-							)
-						const existing = yield* selectActor()
-						if (existing[0] !== undefined) return existing[0].id
-						yield* db.run(
-							PG.insertInto(Actors)
-								.values({
-									id: decodeActorId(randomUUID()),
-									orgId: input.orgId,
-									type: "agent",
-									userId: null,
-									agentName: SYSTEM_INTEGRATIONS_AGENT_NAME,
-									model: null,
-									capabilitiesJson: ["system", "integration-issues"],
-									createdBy: null,
-									createdAt: actorTimestamp,
-									lastActiveAt: actorTimestamp,
-								})
-								.onConflictDoNothing(),
+						const row = yield* ensureAgentActorRow(
+							db,
+							input.orgId,
+							SYSTEM_INTEGRATIONS_AGENT_NAME,
+							{
+								capabilities: ["system", "integration-issues"],
+								createdBy: null,
+								timestamp: actorTimestamp,
+							},
 						)
-						const row = (yield* selectActor())[0]
 						// The queue consumer retries on `DatabaseError`, so this unreachable
 						// state keeps the failure class it always surfaced as.
-						if (row === undefined) {
+						if (Option.isNone(row)) {
 							return yield* new DatabaseError({
 								message: "Failed to ensure system-integrations actor row",
 								cause: undefined,
 							})
 						}
-						return row.id
+						return row.value.id
 					})
 
 					const recordEvent = (
 						issueId: ErrorIssueId,
 						actorId: ActorId,
 						type: "created" | "state_change" | "regression",
-						opts: {
-							readonly fromState?: WorkflowState
-							readonly toState?: WorkflowState
-							readonly payload?: Record<string, unknown>
-						},
-					) =>
-						db.run(
-							PG.insertInto(ErrorIssueEvents).values({
-								id: decodeEventId(randomUUID()),
-								orgId: input.orgId,
-								issueId,
-								actorId,
-								type,
-								fromState: opts.fromState ?? null,
-								toState: opts.toState ?? null,
-								payloadJson: opts.payload ?? {},
-								createdAt: input.timestamp,
-							}),
-						)
+						opts: DetectorEvent,
+					) => insertDetectorEvent(db, input.orgId, issueId, actorId, type, input.timestamp, opts)
 
 					const applyExistingIssue = (prior: ErrorIssueRow) =>
 						Effect.gen(function* () {
@@ -765,17 +740,12 @@ export const upsertPlanetScaleIssue: (
 							if (snoozeHolds(prior, input.timestamp))
 								return { issueId, action: "skipped" as const }
 
-							yield* db.run(
-								PG.update(ErrorIssues)
-									.set(($) => ({
-										lastSeenAt: input.timestamp,
-										occurrenceCount: $.occurrenceCount.add(1),
-										exceptionMessage: input.description,
-										sourceRefJson,
-										updatedAt: input.timestamp,
-									}))
-									.where(($) => [$.orgId.eq(input.orgId), $.id.eq(prior.id)]),
-							)
+							yield* refreshDetectedIssue(db, prior.id, {
+								orgId: input.orgId,
+								timestamp: input.timestamp,
+								description: input.description,
+								sourceRefJson,
+							})
 
 							const reopen = issueReopenFor(prior, input.timestamp)
 							if (reopen === null) return { issueId, action: "refreshed" as const }
@@ -820,41 +790,17 @@ export const upsertPlanetScaleIssue: (
 					const candidateId = decodeIssueId(randomUUID())
 					// The transaction-scoped fingerprint lock protects the absent-row gap.
 					// Keep the conflict handling defensive for writers that predate the lock.
-					const claimed = yield* db.run(
-						PG.insertInto(ErrorIssues)
-							.values({
-								id: candidateId,
-								orgId: input.orgId,
-								kind: "integration",
-								sourceRefJson,
-								fingerprintHash,
-								serviceName,
-								exceptionType: input.title,
-								exceptionMessage: input.description,
-								errorLabel: input.title,
-								topFrame: "",
-								workflowState: "triage",
-								priority: 3,
-								severity: input.severity,
-								severitySource: "detector",
-								assignedActorId: null,
-								leaseHolderActorId: null,
-								leaseExpiresAt: null,
-								claimedAt: null,
-								notes: null,
-								firstSeenAt: input.timestamp,
-								lastSeenAt: input.timestamp,
-								occurrenceCount: 1,
-								resolvedAt: null,
-								resolvedByActorId: null,
-								snoozeUntil: null,
-								archivedAt: null,
-								createdAt: input.timestamp,
-								updatedAt: input.timestamp,
-							})
-							.onConflictDoNothing({ target: ["orgId", "fingerprintHash"] })
-							.returning("id"),
-					)
+					const claimed = yield* insertDetectedIssue(db, candidateId, {
+						orgId: input.orgId,
+						timestamp: input.timestamp,
+						sourceRefJson,
+						fingerprintHash,
+						kind: "integration",
+						serviceName,
+						title: input.title,
+						description: input.description,
+						severity: input.severity,
+					})
 
 					const insertedId = claimed[0]?.id
 					if (insertedId !== undefined) {

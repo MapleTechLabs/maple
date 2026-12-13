@@ -8,12 +8,12 @@ import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, param, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { SEVERITY_LEVELS, type IngestRuleCondition } from "@maple/domain/ingest-rules"
-import { Array as Arr, Option, pipe, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, pipe, Record as Rec, String as Str } from "effect"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { utcHourFloor } from "./query-helpers"
 
 /** The gateway scans at most this much of a value with a regex. */
-const REGEX_WINDOW = 16 * 1024
+const REGEX_WINDOW = Num.multiply(16, 1024)
 
 type StringExpr = CH.Expr<string>
 
@@ -72,11 +72,11 @@ const unicodeShorthands = (pattern: string): string =>
 				Arr.findFirst(table, ([shorthand]) => shorthand === char),
 				{ onNone: () => `\\${char}`, onSome: ([, unicode]) => unicode },
 			)
-			return { ...state, escaped: false, out: state.out + replaced }
+			return { ...state, escaped: false, out: `${state.out}${replaced}` }
 		}
 		if (char === "\\") return { ...state, escaped: true }
 		const inClass = state.inClass ? char !== "]" : char === "["
-		return { ...state, inClass, out: state.out + char }
+		return { ...state, inClass, out: `${state.out}${char}` }
 	}).out
 
 /**

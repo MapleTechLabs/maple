@@ -9,7 +9,7 @@ import { areaY, d3Curve, defineChart, dot, lineY, rect, ruleY, type ChartValue }
 import { decorative } from "@tanstack/charts/mark/decorative"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
 import { curveMonotoneX } from "d3-shape"
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr } from "effect"
 import { AlertSignalType } from "@maple/domain/http/alerts"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
@@ -45,19 +45,22 @@ export const buildAlertRule = (spec: AlertRuleSpec): BuiltChart<SignalPoint, Cha
 	const breachAbove = spec.comparator === "gt" || spec.comparator === "gte"
 	const breachBelow = spec.comparator === "lt" || spec.comparator === "lte"
 	const splitOffset = clamp01(
-		(yDomain[1] - spec.threshold) / (yDomain[1] !== yDomain[0] ? yDomain[1] - yDomain[0] : 1),
+		Num.divideUnsafe(
+			Num.subtract(yDomain[1], spec.threshold),
+			yDomain[1] !== yDomain[0] ? Num.subtract(yDomain[1], yDomain[0]) : 1,
+		),
 	)
 	const axisContext = {
-		rangeMs: spec.domainMax - spec.domainMin,
+		rangeMs: Num.subtract(spec.domainMax, spec.domainMin),
 		bucketSeconds: spec.bucketSeconds ?? undefined,
 		timeZone: spec.timeZone,
 	}
 	const formatTime = (value: number, mode: "tick" | "tooltip") =>
-		formatBucketLabel(new Date(value).toISOString(), axisContext, mode)
+		formatBucketLabel(DateTime.formatIso(DateTime.makeUnsafe(value)), axisContext, mode)
 	const points: Array<SignalPoint> = Arr.map(spec.rows, (row) => ({
 		...row,
 		t: num(row.t),
-		at: new Date(num(row.t)),
+		at: DateTime.toDateUtc(DateTime.makeUnsafe(num(row.t))),
 	}))
 	const at = (point: SignalPoint) => point.at
 	const valueOf = (key: string) => (point: SignalPoint) => {
@@ -105,8 +108,8 @@ export const buildAlertRule = (spec: AlertRuleSpec): BuiltChart<SignalPoint, Cha
 					decorative(
 						rect(bands, {
 							id,
-							x1: (b: Band) => new Date(b.x1),
-							x2: (b: Band) => new Date(b.x2),
+							x1: (b: Band) => DateTime.toDateUtc(DateTime.makeUnsafe(b.x1)),
+							x2: (b: Band) => DateTime.toDateUtc(DateTime.makeUnsafe(b.x2)),
 							y1: () => yDomain[0],
 							y2: () => yDomain[1],
 							fill,
@@ -206,7 +209,13 @@ export const buildAlertRule = (spec: AlertRuleSpec): BuiltChart<SignalPoint, Cha
 		],
 		scales: {
 			x: {
-				scale: bucketTimeScale([new Date(spec.domainMin), new Date(spec.domainMax)], spec.timeZone),
+				scale: bucketTimeScale(
+					[
+						DateTime.toDateUtc(DateTime.makeUnsafe(spec.domainMin)),
+						DateTime.toDateUtc(DateTime.makeUnsafe(spec.domainMax)),
+					],
+					spec.timeZone,
+				),
 				axis: {
 					line: false,
 					ticks: {

@@ -13,7 +13,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { afterAll, beforeAll, it } from "vitest"
-import { Option, Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Option, Schema, Array as Arr } from "effect"
 import { RoleName } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
 import { installFakeWarehouse, restoreWarehouse } from "@/mcp/__evals__/fake-warehouse"
@@ -74,7 +74,10 @@ const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))
 const log = (entry: Record<string, unknown>) => {
 	if (!env.PLAYGROUND_LOG) return
 	mkdirSync(dirname(env.PLAYGROUND_LOG), { recursive: true })
-	appendFileSync(env.PLAYGROUND_LOG, `${encodeJson({ at: new Date().toISOString(), ...entry })}\n`)
+	appendFileSync(
+		env.PLAYGROUND_LOG,
+		`${encodeJson({ at: DateTime.formatIso(DateTime.nowUnsafe()), ...entry })}\n`,
+	)
 }
 
 it("playground", async () => {
@@ -102,7 +105,7 @@ it("playground", async () => {
 		}
 		case "call": {
 			if (rt === undefined) return writeFileSync(out, "The playground runtime did not start.")
-			const started = Date.now()
+			const started = DateTime.nowUnsafe().epochMilliseconds
 			const params: unknown = decodeJson(env.PLAYGROUND_ARGS ?? "{}")
 			const result = await runToolDirect(rt, tool, params).then(
 				(value: unknown) => ({
@@ -122,7 +125,7 @@ it("playground", async () => {
 				args: params,
 				ok: result.ok,
 				chars: result.text.length,
-				ms: Date.now() - started,
+				ms: Num.subtract(DateTime.nowUnsafe().epochMilliseconds, started),
 			})
 		}
 		default:

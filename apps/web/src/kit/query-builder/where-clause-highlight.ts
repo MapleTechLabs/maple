@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 /**
  * Tokenizer for where-clause syntax highlighting. Mirrors the grammar in
@@ -44,9 +44,9 @@ export function tokenizeWhereClause(expression: string): WhereClauseToken[] {
 	let lastSignificant: WhereClauseTokenType | null = null
 
 	const push = (text: string, type: WhereClauseTokenType) => {
-		const last = tokens[tokens.length - 1]
+		const last = tokens[Num.decrement(tokens.length)]
 		if (last !== undefined && last.type === type) {
-			last.text += text
+			last.text = `${last.text}${text}`
 		} else {
 			tokens.push({ text, type })
 		}
@@ -78,9 +78,9 @@ export function tokenizeWhereClause(expression: string): WhereClauseToken[] {
 		} else if (number !== undefined) {
 			push(text, "number")
 		} else if (whitespace !== undefined) {
-			const last = tokens[tokens.length - 1]
+			const last = tokens[Num.decrement(tokens.length)]
 			if (last !== undefined && last.type === "plain") {
-				last.text += text
+				last.text = `${last.text}${text}`
 			} else {
 				tokens.push({ text, type: "plain" })
 			}

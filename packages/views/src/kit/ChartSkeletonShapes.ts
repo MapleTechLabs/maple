@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import { styleText } from "./style-text"
 
 // The heatmap, hbar, funnel, drop-off, paths, pie, gauge and stat ghosts of `ChartSkeleton`
@@ -26,7 +26,11 @@ export const HeatmapGhost = <M>(h: Html.H<M>) =>
 				"grid-template-rows": `repeat(${HEATMAP_ROWS},1fr)`,
 			}),
 		})
-		.children(Arr.makeBy(HEATMAP_COLS * HEATMAP_ROWS, () => Stub(h, "rounded-sm bg-foreground/10")))
+		.children(
+			Arr.makeBy(Num.multiply(HEATMAP_COLS, HEATMAP_ROWS), () =>
+				Stub(h, "rounded-sm bg-foreground/10"),
+			),
+		)
 
 export const HbarGhost = <M>(h: Html.H<M>) =>
 	h.div.class("flex h-full w-full flex-col justify-start gap-1.5 px-1").children(
@@ -107,7 +111,8 @@ const PATH_LABEL_H = 2.6
 
 export const PathsGhost = <M>(h: Html.H<M>) => {
 	const columns = PATH_COLUMNS.length
-	const nodeX = (column: number) => (column * (100 - PATH_NODE_W)) / (columns - 1)
+	const nodeX = (column: number) =>
+		Num.divideUnsafe(Num.multiply(column, Num.subtract(100, PATH_NODE_W)), Num.decrement(columns))
 	return h.div.class("flex h-full w-full flex-col").children(
 		h.div
 			.class("flex h-4.5 shrink-0 items-start justify-between")
@@ -116,9 +121,9 @@ export const PathsGhost = <M>(h: Html.H<M>) => {
 			.attrs({ viewBox: "0 0 100 100", preserveAspectRatio: "none", class: "min-h-0 w-full flex-1" })
 			.children(
 				Arr.map(PATH_LINKS, ([from, [sy0, sy1], [ty0, ty1]]) => {
-					const x0 = nodeX(from) + PATH_NODE_W
-					const x1 = nodeX(from + 1)
-					const cx = (x0 + x1) / 2
+					const x0 = Num.sum(nodeX(from), PATH_NODE_W)
+					const x1 = nodeX(Num.increment(from))
+					const cx = Num.divideUnsafe(Num.sum(x0, x1), 2)
 					return h.path.attrs(
 						svgAttrs({
 							d: `M${x0},${sy0} C${cx},${sy0} ${cx},${ty0} ${x1},${ty0} L${x1},${ty1} C${cx},${ty1} ${cx},${sy1} ${x0},${sy1} Z`,
@@ -128,7 +133,7 @@ export const PathsGhost = <M>(h: Html.H<M>) => {
 					)
 				}),
 				Arr.flatMap(PATH_COLUMNS, (column, i) => {
-					const last = i === columns - 1
+					const last = i === Num.decrement(columns)
 					const x = nodeX(i)
 					return Arr.map(column, ([y0, y1]) =>
 						h.g.children(
@@ -137,15 +142,17 @@ export const PathsGhost = <M>(h: Html.H<M>) => {
 									x,
 									y: y0,
 									width: PATH_NODE_W,
-									height: y1 - y0,
+									height: Num.subtract(y1, y0),
 									fill: STROKE,
 									"fill-opacity": 0.3,
 								}),
 							),
 							h.rect.attrs(
 								svgAttrs({
-									x: last ? x - 1.2 - PATH_LABEL_W : x + PATH_NODE_W + 1.2,
-									y: y0 + 0.6,
+									x: last
+										? Num.subtract(Num.subtract(x, 1.2), PATH_LABEL_W)
+										: Num.sum(Num.sum(x, PATH_NODE_W), 1.2),
+									y: Num.sum(y0, 0.6),
 									width: PATH_LABEL_W,
 									height: PATH_LABEL_H,
 									fill: STROKE,
@@ -242,7 +249,7 @@ export const DropoffGhost = <M>(h: Html.H<M>) =>
 		h.div.class("flex justify-end pb-2").children(Stub(h, "h-2.5 w-24 rounded-xs bg-foreground/10")),
 		h.div.class("grid min-h-0 flex-1 grid-cols-4 gap-3").children(
 			Arr.map(DROPOFF_HEIGHTS, (height, i) => {
-				const prev = i === 0 ? height : (DROPOFF_HEIGHTS[i - 1] ?? height)
+				const prev = i === 0 ? height : (DROPOFF_HEIGHTS[Num.decrement(i)] ?? height)
 				return h.div.class("flex min-w-0 flex-col").children(
 					h.div.class("flex flex-col gap-1.5").children(
 						Stub(h, "h-2.5 rounded-xs bg-foreground/10", {
@@ -255,7 +262,7 @@ export const DropoffGhost = <M>(h: Html.H<M>) =>
 						i > 0 &&
 							Stub(h, "absolute inset-x-0 rounded-sm bg-foreground/[0.04]", {
 								bottom: `${height}%`,
-								height: `${prev - height}%`,
+								height: `${Num.subtract(prev, height)}%`,
 							}),
 						Stub(h, "absolute inset-x-0 bottom-0 rounded-sm bg-foreground/10", {
 							height: `${height}%`,

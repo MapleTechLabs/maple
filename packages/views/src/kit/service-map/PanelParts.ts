@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as Num from "effect/Number"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { errorRateClass, errorRateLevel } from "@maple/ui/lib/error-rate"
 import { formatErrorRate, formatRate } from "@maple/ui/lib/format"
@@ -75,12 +76,15 @@ export const EdgeRow = <M>(
 	}>,
 ) => {
 	const { edge } = options
-	const safeDuration = Math.max(options.durationSeconds, 1)
-	const reqPerSec = (edge.hasSampling ? edge.estimatedCallCount : edge.callCount) / safeDuration
+	const safeDuration = Num.ReducerMax.combine(options.durationSeconds, 1)
+	const reqPerSec = Num.divideUnsafe(
+		edge.hasSampling ? edge.estimatedCallCount : edge.callCount,
+		safeDuration,
+	)
 	const isError = options.highlightError === true && errorRateLevel(edge.errorRate) === "crit"
 	const title =
 		options.explainSampling === true && edge.hasSampling
-			? `Estimated ×${edge.samplingWeight.toFixed(0)} from ${formatRate(edge.callCount / safeDuration)} traced req/s`
+			? `Estimated ×${edge.samplingWeight.toFixed(0)} from ${formatRate(Num.divideUnsafe(edge.callCount, safeDuration))} traced req/s`
 			: undefined
 	const name = HStack(h, { gap: "1.5", shrink: true }).children(
 		h.div

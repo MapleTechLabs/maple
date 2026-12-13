@@ -36,7 +36,16 @@ import {
 	shellQuote,
 	type SandboxExecResponse,
 } from "@maple/domain/sandbox"
-import { Cause, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 
 export interface SandboxExecResult {
 	readonly exitCode: number
@@ -95,7 +104,7 @@ export const commandArgv = (command: string, timeoutMs?: number): ReadonlyArray<
 		: [
 				"timeout",
 				`--kill-after=${KILL_AFTER_SECONDS}`,
-				String(Math.max(1, Math.ceil(timeoutMs / 1000))),
+				String(Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(timeoutMs, 1000)))),
 				"bash",
 				"-c",
 				command,
@@ -106,13 +115,13 @@ export const isTimedOut = (exitCode: number, durationMs: number, timeoutMs?: num
 	timeoutMs !== undefined && (exitCode === 124 || exitCode === 137) && durationMs >= timeoutMs
 
 /** The byte bound {@link wrapCommand} cuts each stream at. */
-const outputLimit = (maxOutputBytes: number): number => Math.max(1, Math.floor(maxOutputBytes))
+const outputLimit = (maxOutputBytes: number): number => Num.ReducerMax.combine(1, Math.floor(maxOutputBytes))
 
 const CGROUP_CMDS = "maple-cmds"
 /** Process and memory caps per command when the cgroup v2 controllers are available. */
 const COMMAND_PIDS_MAX = 256
 /** Covers both tmpfs mounts, whose pages count as the writer's memory, below a standard-1's 4 GiB. */
-const COMMAND_MEMORY_MAX = 2 * 1024 * 1024 * 1024
+const COMMAND_MEMORY_MAX = Num.multiply(Num.multiply(Num.multiply(2, 1024), 1024), 1024)
 /** Per-command tmpfs caps: one for `/tmp` (bound to `/var/tmp`, `/dev/shm`, `/run/lock`), one for HOME. */
 const COMMAND_TMPFS_SIZE = "1g"
 const COMMAND_HOME_SIZE = "1g"
@@ -259,7 +268,7 @@ export const parseTrailer = (
 	const found = Str.lastIndexOf(SANDBOX_TRAILER)(stdout)
 	if (Option.isNone(found)) return Option.none()
 	const at = found.value
-	const parts = Str.split(/\s+/)(Str.trim(Str.slice(at + SANDBOX_TRAILER.length)(stdout)))
+	const parts = Str.split(/\s+/)(Str.trim(Str.slice(Num.sum(at, SANDBOX_TRAILER.length))(stdout)))
 	const [exitCode, stdoutBytes, stderrBytes] = Arr.map(parts.slice(0, 3), Number)
 	const isolation = parts[3]
 	if (
@@ -349,7 +358,7 @@ export const cloneScript = (checkout: SandboxCheckout): string => {
 }
 
 /** Below this much free space a clone evicts any checkout not used in the last few minutes. */
-export const SANDBOX_MIN_FREE_KB = 2 * 1024 * 1024
+export const SANDBOX_MIN_FREE_KB = Num.multiply(Num.multiply(2, 1024), 1024)
 
 /** A checkout used this recently is never evicted, even to free space: a command may be reading it. */
 const IN_USE_MINUTES = 2
@@ -363,7 +372,7 @@ const IN_USE_MINUTES = 2
 const evictCheckoutsScript = (): ReadonlyArray<string> => {
 	const root = shellQuote(SANDBOX_WORKSPACE_ROOT)
 	return [
-		`ls -1dt ${root}/*/ 2>/dev/null | tail -n +${SANDBOX_MAX_CHECKOUTS + 1} | while read -r old; do if [ -n "$(find "$old" -maxdepth 0 -mmin +${SANDBOX_CHECKOUT_GRACE_MINUTES})" ]; then chmod -R u+w "$old" && rm -rf "$old"; fi; done`,
+		`ls -1dt ${root}/*/ 2>/dev/null | tail -n +${Num.increment(SANDBOX_MAX_CHECKOUTS)} | while read -r old; do if [ -n "$(find "$old" -maxdepth 0 -mmin +${SANDBOX_CHECKOUT_GRACE_MINUTES})" ]; then chmod -R u+w "$old" && rm -rf "$old"; fi; done`,
 		// Scratch directories a failed clone left behind: only those whose clone is no longer running.
 		`for old in ${root}/.clone-*/; do [ -d "$old" ] || continue; pid=$(basename "$old" | cut -d- -f2); if ! kill -0 "$pid" 2>/dev/null; then chmod -R u+w "$old" && rm -rf "$old"; fi; done`,
 	]
@@ -465,7 +474,7 @@ const lostMessage = (checkout: SandboxCheckout, detail: ReadonlyArray<string>): 
 	const reported = Str.trim(detail[0] ?? "")
 	const freeKb = reported === "" ? Number.NaN : Number(reported)
 	return Number.isFinite(freeKb) && freeKb < SANDBOX_MIN_FREE_KB
-		? `Cloning ${checkout.repository} stopped before it finished: the sandbox disk is nearly full (${Math.round(freeKb / 1024)} MB free). The next call frees space and clones again.`
+		? `Cloning ${checkout.repository} stopped before it finished: the sandbox disk is nearly full (${Num.round(Num.divideUnsafe(freeKb, 1024), 0)} MB free). The next call frees space and clones again.`
 		: `Cloning ${checkout.repository} stopped before it finished. Call again to retry.`
 }
 

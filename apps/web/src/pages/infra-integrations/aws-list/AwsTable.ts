@@ -23,7 +23,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	cpuShare,
 	HEALTH_TONE,
@@ -85,7 +85,7 @@ const usageCell = <M>(h: Html.H<M>, label: string, fraction: number | null) => {
 	const tone: Tone = fraction !== null && fraction >= HOT ? "warn" : "ok"
 	return HStack(h, { gap: "2" }).children(
 		Meter(h, {
-			value: Math.min(fraction ?? 0, 1),
+			value: Num.ReducerMin.combine(fraction ?? 0, 1),
 			tone,
 			className: "h-1 w-20 shrink-0",
 			label: fraction === null ? undefined : `${label} ${formatPercent(fraction)}`,
@@ -220,7 +220,7 @@ const COLUMNS = {
 			align: "right",
 			cell: (h, view) => {
 				const seconds = reading(view, "responseTime")
-				return numberCell(h, seconds === null ? null : formatLatency(seconds * 1000))
+				return numberCell(h, seconds === null ? null : formatLatency(Num.multiply(seconds, 1000)))
 			},
 		},
 	],
@@ -232,7 +232,7 @@ const COLUMNS = {
 			align: "right",
 			cell: (h, view) => {
 				const peak = view.readings["connections"]?.peak ?? null
-				return numberCell(h, peak === null ? null : String(Math.round(peak)))
+				return numberCell(h, peak === null ? null : String(Num.round(peak, 0)))
 			},
 		},
 		{

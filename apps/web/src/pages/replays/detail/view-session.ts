@@ -22,7 +22,7 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import { countryFlag, countryName } from "../../analytics/model/labels"
 import { AppRoute, hrefOf } from "../../../route"
 import { browserIconFor, deviceIconFor } from "../../../kit/SessionMarks"
@@ -105,8 +105,11 @@ const summary = (h: H, session: ReplayDetail) => {
 	const share =
 		total !== null && total > 0 && (active !== null || idle !== null)
 			? {
-					active: Math.min(100, ((active ?? 0) / total) * 100),
-					idle: Math.min(100, ((idle ?? 0) / total) * 100),
+					active: Num.ReducerMin.combine(
+						100,
+						Num.multiply(Num.divideUnsafe(active ?? 0, total), 100),
+					),
+					idle: Num.ReducerMin.combine(100, Num.multiply(Num.divideUnsafe(idle ?? 0, total), 100)),
 				}
 			: null
 	const isErrored = session.errorCount > 0
@@ -165,8 +168,8 @@ export const sessionUserHref = (
 		AppRoute.UserDetail({
 			userId,
 			search: {
-				startTime: formatWarehouseDateTime(startMs - DAY_MS),
-				endTime: formatWarehouseDateTime(endMs + DAY_MS),
+				startTime: formatWarehouseDateTime(Num.subtract(startMs, DAY_MS)),
+				endTime: formatWarehouseDateTime(Num.sum(endMs, DAY_MS)),
 			},
 		}),
 	)

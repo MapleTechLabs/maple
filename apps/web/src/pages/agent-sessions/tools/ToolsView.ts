@@ -19,7 +19,7 @@ import {
 	scopeSummary,
 	toolSeriesColors,
 } from "@maple/web-data/lib/tool-analytics"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { TimeWindow } from "../../../data/time-range"
@@ -192,7 +192,7 @@ const Loaded = (h: H, data: ViewData, totals: TotalsResult, window: AgentWindow,
 						],
 						summary: scopeSummary(
 							totals.current,
-							Arr.reduce(rows, 0, (sum, row) => sum + row.calls),
+							Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.calls)),
 						),
 						onRemove: (chip) => ToolsMessage.RemovedScopeChip({ kind: chip.kind }),
 						onClearAll: ToolsMessage.ClickedClearScope(),

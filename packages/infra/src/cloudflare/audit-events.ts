@@ -8,7 +8,7 @@ import { REGION_INFRA } from "../region.ts"
 import { stageDeployment, stageNamed } from "./stack.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as RemovalPolicy from "alchemy/RemovalPolicy"
-import { Config, Effect } from "effect"
+import { Number as Num, Config, Effect } from "effect"
 import { resolveWorkerName } from "./stage.ts"
 import type { MapleStage } from "./stage.ts"
 
@@ -43,7 +43,10 @@ export const auditArchiveLocks = (
 					id: "audit-write-once",
 					enabled: true,
 					prefix: AUDIT_ARCHIVE_PREFIX,
-					condition: { type: "Age", maxAgeSeconds: retentionDays * 24 * 60 * 60 },
+					condition: {
+						type: "Age",
+						maxAgeSeconds: Num.multiply(Num.multiply(Num.multiply(retentionDays, 24), 60), 60),
+					},
 				},
 			]
 		: []

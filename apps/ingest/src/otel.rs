@@ -47,6 +47,9 @@ pub fn build_resource(cfg: ResourceConfig) -> Resource {
     if let Some(revision) = detect_head_revision() {
         attrs.push(KeyValue::new("vcs.ref.head.revision", revision));
     }
+    if let Ok(region) = env::var("MAPLE_REGION") {
+        attrs.push(KeyValue::new("maple.region", region));
+    }
     attrs.extend(detect_platform());
     // Last, so ECS task metadata overrides the env-derived platform keys.
     attrs.extend(cfg.host_attributes);
@@ -377,6 +380,8 @@ pub fn parse_internal_span(payload_format: &'static str, signal_path: &'static s
         "maple.ingest.payload_format" = payload_format,
         "maple.signal" = signal_path,
         "maple.ingest.item_count" = Empty,
+        // OTLP/JSON items left out of the request because they did not decode.
+        "maple.ingest.undecodable_items" = Empty,
         "maple.ingest.decode_heap_estimate" = Empty,
     )
 }

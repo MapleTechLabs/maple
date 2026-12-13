@@ -24,7 +24,17 @@
  * Native `.../ai/run/{model}` calls (the Clef decision model) take the binding too, body unchanged.
  * Every other request falls through to the wrapped client untouched.
  */
-import { Context, Effect, Layer, Option, Predicate, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Predicate,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { HttpClient, HttpClientError, HttpClientResponse, type HttpClientRequest } from "effect/http"
 
 /** The subset of the Cloudflare `Ai` binding this shim uses. */
@@ -184,13 +194,13 @@ const stripNativeTrailer = (body: ReadableStream<unknown>): ReadableStream<Uint8
 					)
 					return
 				}
-				buffer += decoder.decode(chunk, { stream: true })
+				buffer = `${buffer}${decoder.decode(chunk, { stream: true })}`
 				const frames = Str.split("\n\n")(buffer)
 				buffer = frames.pop() ?? ""
 				for (const frame of frames) emit(frame, controller)
 			},
 			flush(controller) {
-				buffer += decoder.decode()
+				buffer = `${buffer}${decoder.decode()}`
 				if (Str.trim(buffer) !== "") emit(Str.replace(/\n+$/, "")(buffer), controller)
 			},
 		}),
@@ -210,7 +220,7 @@ const workersAiRunModel = (url: string): Option.Option<string> =>
 		),
 		Option.flatMap((pathname) =>
 			Option.map(Str.indexOf(RUN_MARKER)(pathname), (at) =>
-				Str.slice(at + RUN_MARKER.length)(pathname),
+				Str.slice(Num.sum(at, RUN_MARKER.length))(pathname),
 			),
 		),
 		Option.flatMap((encoded) => Option.liftThrowable(decodeURIComponent)(encoded)),

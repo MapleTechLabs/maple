@@ -15,7 +15,16 @@ import { join } from "node:path"
 import { OrgId } from "@maple/domain"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Array as Arr,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -28,10 +37,11 @@ const DAY_MS = 86_400_000
 /** The history's length in days; it ends yesterday, so nothing is past the tables' TTL. */
 const HISTORY_DAYS = 120
 /** Day 0 as days since the epoch. */
-const DAY_ZERO = Math.floor(Date.now() / DAY_MS) - HISTORY_DAYS
+const DAY_ZERO = Math.floor(DateTime.nowUnsafe().epochMilliseconds / DAY_MS) - HISTORY_DAYS
 
-const dayText = (day: number): string => Str.slice(0, 10)(new Date((DAY_ZERO + day) * DAY_MS).toISOString())
-const dayOfText = (text: string): number => Math.round(Date.parse(`${text}T00:00:00Z`) / DAY_MS) - DAY_ZERO
+const dayText = (day: number): string =>
+	Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe((DAY_ZERO + day) * DAY_MS)))
+const dayOfText = (text: string): number => Num.round(Date.parse(`${text}T00:00:00Z`) / DAY_MS, 0) - DAY_ZERO
 
 // The rows
 
@@ -214,7 +224,7 @@ const bucketOf = (interval: Interval, day: number): number => {
 			// 1970-01-01 was a Thursday: index 3 of a Monday-first week.
 			return day - ((epochDay + 3) % 7)
 		case "month": {
-			const date = new Date(epochDay * DAY_MS)
+			const date = DateTime.toDateUtc(DateTime.makeUnsafe(epochDay * DAY_MS))
 			return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / DAY_MS - DAY_ZERO
 		}
 	}
@@ -223,7 +233,7 @@ const bucketOf = (interval: Interval, day: number): number => {
 const shift = (interval: Interval, bucket: number, steps: number): number => {
 	if (interval === "day") return bucket + steps
 	if (interval === "week") return bucket + steps * 7
-	const date = new Date((DAY_ZERO + bucket) * DAY_MS)
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe((DAY_ZERO + bucket) * DAY_MS))
 	return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + steps, 1) / DAY_MS - DAY_ZERO
 }
 
@@ -315,8 +325,8 @@ const referenceRetention = (
 	const periodsApart = (cohort: number, bucket: number): number => {
 		if (interval === "day") return bucket - cohort
 		if (interval === "week") return (bucket - cohort) / 7
-		const from = new Date((DAY_ZERO + cohort) * DAY_MS)
-		const to = new Date((DAY_ZERO + bucket) * DAY_MS)
+		const from = DateTime.toDateUtc(DateTime.makeUnsafe((DAY_ZERO + cohort) * DAY_MS))
+		const to = DateTime.toDateUtc(DateTime.makeUnsafe((DAY_ZERO + bucket) * DAY_MS))
 		return (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth()
 	}
 	return count(
@@ -660,7 +670,7 @@ describeWithChdb("user analytics", () => {
 	test("holds the periods it follows a cohort for to the most it reports", () => {
 		const followed = sqlRetention(db, {}, "day", 0, END, 500)
 		const periods = Arr.map([...followed.keys()], (key) => Number(Str.split("|")(key)[1]))
-		expect(Math.max(...periods)).toBe(CH.USER_RETENTION_MAX_PERIODS)
+		expect(Num.ReducerMax.combineAll(periods)).toBe(CH.USER_RETENTION_MAX_PERIODS)
 	})
 
 	test("stores a day's events on their UTC day", () => {

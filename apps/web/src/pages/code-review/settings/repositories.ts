@@ -3,7 +3,7 @@
 /** The Settings tab's repository list (Effect UI): search, review filter, a switch and Configure per row. */
 import type { GithubRepoSummary } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
-import { pluralize } from "@maple/ui/lib/format"
+import { countLabel, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
@@ -17,12 +17,8 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
-import {
-	type RepositoryFilter,
-	SEARCH_THRESHOLD,
-	visibleRepositories,
-} from "../model/kit/repository-filter"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
+import { type RepositoryFilter, SEARCH_THRESHOLD, visibleRepositories } from "../model/kit/repository-filter"
 import { denialReason } from "../../../kit/session-grants"
 import { AppRoute, hrefOf } from "../../../route"
 
@@ -85,7 +81,10 @@ export const ManageAccessLink = <M>(h: Html.H<M>) =>
 
 /** The owner recedes so the part that differs between rows, the repository name, carries it. */
 const RepositoryName = <M>(h: Html.H<M>, fullName: string) => {
-	const cut = Option.match(Str.indexOf("/")(fullName), { onNone: () => 0, onSome: (slash) => slash + 1 })
+	const cut = Option.match(Str.indexOf("/")(fullName), {
+		onNone: () => 0,
+		onSome: (slash) => Num.increment(slash),
+	})
 	return Typography(h, { truncate: true }).children(
 		Typography(h, { tone: "muted", weight: "normal" }).children(Str.slice(0, cut)(fullName)),
 		Str.slice(cut)(fullName),
@@ -129,6 +128,13 @@ const RepositoryRow = <M>(h: Html.H<M>, repo: GithubRepoSummary, options: RepoLi
 						className: "shrink-0 max-sm:sr-only",
 					}).children("Private"),
 			),
+			// The week's pull requests, so the busiest repositories stand out; none says nothing.
+			repo.pullRequestsOpened7d > 0 &&
+				Typography(h, {
+					size: "xs",
+					tone: "muted",
+					className: "shrink-0 tabular-nums max-sm:hidden",
+				}).children(`${countLabel(repo.pullRequestsOpened7d, "PR")} this week`),
 			Button(h, { size: "sm", variant: "ghost-muted", className: "shrink-0", isDisabled: !isEnabled }, [
 				Icon(h, "GearIcon"),
 				// Icon-only below sm, so a phone row still shows the repository's name.
@@ -157,7 +163,11 @@ const FOLD_ROWS = 11
 export const RepositoryList = <M>(h: Html.H<M>, options: RepoListOptions<M>) => {
 	const { repositories, state } = options
 	const enabled = Arr.filter(repositories, (repo) => repo.prReviewEnabled).length
-	const counts = { all: repositories.length, reviewed: enabled, off: repositories.length - enabled }
+	const counts = {
+		all: repositories.length,
+		reviewed: enabled,
+		off: Num.subtract(repositories.length, enabled),
+	}
 	const showToolbar = repositories.length > SEARCH_THRESHOLD
 	const visible = visibleRepositories(repositories, {
 		search: state.search,

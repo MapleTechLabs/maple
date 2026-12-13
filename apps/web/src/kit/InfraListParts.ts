@@ -57,7 +57,7 @@ export type FleetBandOptions<S extends string, M> = Readonly<{
 	className?: string | undefined
 }>
 
-const capitalize = (text: string): string => Str.toUpperCase(Str.slice(0, 1)(text)) + Str.slice(1)(text)
+const capitalize = (text: string): string => `${Str.toUpperCase(Str.slice(0, 1)(text))}${Str.slice(1)(text)}`
 
 const BAND = "flex flex-col border-b bg-background md:flex-row md:items-stretch"
 const LEAD = "w-full px-4 py-3 md:w-72 md:shrink-0"

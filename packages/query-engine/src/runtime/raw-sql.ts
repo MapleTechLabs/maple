@@ -1,4 +1,13 @@
-import { Brand, Effect, Option, Schema, Record as Rec, String as Str, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Brand,
+	Effect,
+	Option,
+	Schema,
+	Record as Rec,
+	String as Str,
+	Array as Arr,
+} from "effect"
 import {
 	MAX_RAW_SQL_CELL_LENGTH,
 	MAX_RAW_SQL_RESULT_BYTES,
@@ -26,7 +35,7 @@ import { MAX_EXPANDED_RAW_SQL_LENGTH, tryInlineNestedCteReads } from "./raw-sql-
 // leading sorting-key filter on Maple telemetry tables.
 
 /** One extra row is the overflow sentinel for the public 1,000-row cap. */
-export const RAW_SQL_FETCH_ROW_LIMIT = MAX_RAW_SQL_RESULT_ROWS + 1
+export const RAW_SQL_FETCH_ROW_LIMIT = Num.increment(MAX_RAW_SQL_RESULT_ROWS)
 
 /** The row cap's message, so a caller that knows the row shape can explain it better. */
 export const RAW_SQL_ROW_CAP_MESSAGE = `Raw SQL results may contain at most ${MAX_RAW_SQL_RESULT_ROWS} rows`
@@ -35,7 +44,7 @@ export const RAW_SQL_ROW_CAP_MESSAGE = `Raw SQL results may contain at most ${MA
 const truncatedRowCap = (rowCap: number | undefined): number =>
 	rowCap === undefined || !Number.isFinite(rowCap)
 		? MAX_RAW_SQL_RESULT_ROWS
-		: Math.min(MAX_RAW_SQL_RESULT_ROWS, Math.max(1, Math.floor(rowCap)))
+		: Num.ReducerMin.combine(MAX_RAW_SQL_RESULT_ROWS, Num.ReducerMax.combine(1, Math.floor(rowCap)))
 
 export type { RawSqlWorkload }
 
@@ -131,35 +140,37 @@ export const escapeHiddenSemicolons = (sql: string): string => {
 	let i = 0
 	const at = (index: number) => Option.getOrElse(Str.charAt(sql, index), () => "")
 	const copyUntil = (end: number, semicolon: string) => {
-		out += replaceAllLiteral(Str.slice(i, end)(sql), ";", semicolon)
+		out = `${out}${replaceAllLiteral(Str.slice(i, end)(sql), ";", semicolon)}`
 		i = end
 	}
 	while (i < sql.length) {
 		const ch = at(i)
-		const next = at(i + 1)
+		const next = at(Num.increment(i))
 		if (ch === "-" && next === "-") {
-			const newline = Option.getOrElse(Str.indexOf("\n")(Str.slice(i)(sql)), () => sql.length - i)
-			copyUntil(i + newline, " ")
+			const newline = Option.getOrElse(Str.indexOf("\n")(Str.slice(i)(sql)), () =>
+				Num.subtract(sql.length, i),
+			)
+			copyUntil(Num.sum(i, newline), " ")
 		} else if (ch === "/" && next === "*") {
-			const close = Option.getOrElse(Str.indexOf("*/")(Str.slice(i + 2)(sql)), () => sql.length)
-			copyUntil(Math.min(i + 2 + close + 2, sql.length), " ")
+			const close = Option.getOrElse(Str.indexOf("*/")(Str.slice(Num.sum(i, 2))(sql)), () => sql.length)
+			copyUntil(Num.ReducerMin.combine(Num.sum(Num.sum(Num.sum(i, 2), close), 2), sql.length), " ")
 		} else if (ch === "'" || ch === '"' || ch === "`") {
-			out += ch
-			i += 1
+			out = `${out}${ch}`
+			i = Num.increment(i)
 			while (i < sql.length) {
 				const c = at(i)
 				if (c === "\\") {
-					out += Str.slice(i, i + 2)(sql)
-					i += 2
+					out = `${out}${Str.slice(i, Num.sum(i, 2))(sql)}`
+					i = Num.sum(i, 2)
 					continue
 				}
-				out += ch === "'" && c === ";" ? "\\x3B" : c
-				i += 1
+				out = `${out}${ch === "'" && c === ";" ? "\\x3B" : c}`
+				i = Num.increment(i)
 				if (c === ch) break
 			}
 		} else {
-			out += ch
-			i += 1
+			out = `${out}${ch}`
+			i = Num.increment(i)
 		}
 	}
 	return out
@@ -182,7 +193,7 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 	const orgLiteral = `'${escapeClickHouseString(input.orgId)}'`
 	const startLiteral = `toDateTime('${escapeClickHouseString(input.startTime)}')`
 	const endLiteral = `toDateTime('${escapeClickHouseString(input.endTime)}')`
-	const granularity = Math.max(1, Math.round(input.granularitySeconds))
+	const granularity = Num.ReducerMax.combine(1, Num.round(input.granularitySeconds, 0))
 	// An alert window is half-open; interactive ranges keep their inclusive end.
 	const endOperator = input.wholeRange ? "<" : "<="
 
@@ -226,7 +237,7 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 		} else {
 			parts.push(token)
 		}
-		last = index + token.length
+		last = Num.sum(index, token.length)
 	}
 	parts.push(Str.slice(last)(input.sql))
 	const sql = Arr.join(parts, "")
@@ -276,7 +287,7 @@ const rawSqlResultLimitError = (rows: ReadonlyArray<Record<string, unknown>>): s
 		// the user that as a 400.
 		const encoded = encodeJsonOption(row)
 		if (Option.isNone(encoded)) return "Raw SQL results must be JSON serializable"
-		totalBytes += UTF8_ENCODER.encode(encoded.value).byteLength + 1
+		totalBytes = Num.sum(totalBytes, Num.increment(UTF8_ENCODER.encode(encoded.value).byteLength))
 		if (totalBytes > MAX_RAW_SQL_RESULT_BYTES) {
 			return `Raw SQL results may contain at most ${MAX_RAW_SQL_RESULT_BYTES} encoded bytes`
 		}

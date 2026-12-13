@@ -47,7 +47,6 @@ export {
 	CF_FILTERABLE,
 	CF_METRIC,
 	cloudflareFilterConditions,
-	cloudflareHostAttr,
 	cloudflareIgnoredFilters,
 	cloudflareIgnoredFiltersFor,
 	type CfFilterKey,

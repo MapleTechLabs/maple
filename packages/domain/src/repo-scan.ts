@@ -3,7 +3,7 @@
  * and Trivy's misconfiguration checks (infrastructure as code) over one commit in the repository
  * sandbox, and follows each result as a finding.
  */
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { RepoScanTrigger, GitCommitSha, VcsRepositoryId } from "./http/vcs"
 import { UserId } from "@maple/primitives"
 import { AdvisorySeverity } from "./package-advisories"
@@ -45,9 +45,9 @@ export const RepoScanSecretStatus = Schema.Literals(["complete", "truncated", "t
 export type RepoScanSecretStatus = typeof RepoScanSecretStatus.Type
 
 /** Scan now on a repository scanned this recently is refused (and a queued duplicate not run). */
-export const REPO_SCAN_MANUAL_COOLDOWN_MS = 2 * 60 * 1000
+export const REPO_SCAN_MANUAL_COOLDOWN_MS = Num.multiply(Num.multiply(2, 60), 1000)
 /** A scan `running` longer than this died with its worker; the next scan of the repo settles it. */
-export const REPO_SCAN_ABANDONED_AFTER_MS = 30 * 60 * 1000
+export const REPO_SCAN_ABANDONED_AFTER_MS = Num.multiply(Num.multiply(30, 60), 1000)
 
 export const RepoScanSeverity = AdvisorySeverity
 export type RepoScanSeverity = AdvisorySeverity

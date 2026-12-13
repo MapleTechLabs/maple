@@ -4,7 +4,7 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PlanetscaleConnections, PlanetscaleDatabases } from "@maple/db/tables"
 import { SourceId } from "@maple/primitives"
-import { ConfigProvider, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { DateTime, ConfigProvider, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { FetchHttpClient, HttpRouter } from "effect/http"
 import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { planetScaleDatabaseWebhookSecretSlot } from "@maple/backend/platform/secret-slots"
@@ -35,7 +35,7 @@ const ENCRYPTION_KEY = Buffer.alloc(32, 5)
 const SECRET = "planetscale-webhook-secret"
 const CONNECTION_ID = "ps-connection-1"
 const WEBHOOK_PATH = `/api/integrations/planetscale/webhook/${CONNECTION_ID}`
-const freshTimestamp = () => Math.floor(Date.now() / 1_000)
+const freshTimestamp = () => Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1_000)
 const testBody = () =>
 	JSON.stringify({
 		timestamp: freshTimestamp(),

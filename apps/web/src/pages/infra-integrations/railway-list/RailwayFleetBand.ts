@@ -10,7 +10,7 @@ import { Skeleton, SkeletonMeter } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { fleetSync } from "../model/railway/list-model"
 import type { RailwayServiceRow } from "../model/railway/model"
 import { FLEET_BAND_BOXED } from "../../../kit/InfraListParts"
@@ -49,9 +49,9 @@ const pollingValue = (inputs: FleetBandInputs, failing: number): string => {
 }
 
 export const RailwayFleetBand = <M>(h: Html.H<M>, inputs: FleetBandInputs) => {
-	const ranked = [...inputs.services].sort((a, b) => b.memoryAvg - a.memoryAvg)
-	const total = Arr.reduce(ranked, 0, (sum, row) => sum + row.memoryAvg)
-	const rest = Arr.reduce(ranked.slice(STRIP_SLICES), 0, (sum, row) => sum + row.memoryAvg)
+	const ranked = [...inputs.services].sort((a, b) => Num.subtract(b.memoryAvg, a.memoryAvg))
+	const total = Arr.reduce(ranked, 0, (sum, row) => Num.sum(sum, row.memoryAvg))
+	const rest = Arr.reduce(ranked.slice(STRIP_SLICES), 0, (sum, row) => Num.sum(sum, row.memoryAvg))
 	const segments = [
 		...Arr.map(ranked.slice(0, STRIP_SLICES), (row, index) => ({
 			key: `${row.environmentId}:${row.serviceId}`,
@@ -113,7 +113,7 @@ export const RailwayFleetBand = <M>(h: Html.H<M>, inputs: FleetBandInputs) => {
 				ranked.length > LEGEND_NAMES &&
 					Typography(h, { mono: true }).children(
 						"+",
-						String(ranked.length - LEGEND_NAMES),
+						String(Num.subtract(ranked.length, LEGEND_NAMES)),
 						" more",
 					),
 			),

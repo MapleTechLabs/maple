@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as THREE from "three"
 import type { Point } from "./hex"
 import type { TilePalette } from "./palette"
@@ -21,9 +21,9 @@ export interface Way {
 
 /** A point `along` the way `heading` faces and `aside` to its right. */
 const beside = ([x, z]: Point, heading: number, along: number, aside: number): Vec3 => [
-	x + Math.cos(heading) * along - Math.sin(heading) * aside,
+	Num.subtract(Num.sum(x, Num.multiply(Math.cos(heading), along)), Num.multiply(Math.sin(heading), aside)),
 	0,
-	z + Math.sin(heading) * along + Math.cos(heading) * aside,
+	Num.sum(Num.sum(z, Num.multiply(Math.sin(heading), along)), Num.multiply(Math.cos(heading), aside)),
 ]
 
 const lifted = ([x, , z]: Vec3, y: number): Vec3 => [x, y, z]
@@ -32,13 +32,19 @@ const shade = (color: string, by: number): string => new THREE.Color(color).mult
 
 /** Points `spacing` apart from `from` towards `to`, starting and stopping `inset` short of each end. */
 const paced = (from: Point, to: Point, spacing: number, inset: number): ReadonlyArray<Point> => {
-	const length = Math.hypot(to[0] - from[0], to[1] - from[1])
-	const room = length - inset * 2
+	const length = Math.hypot(Num.subtract(to[0], from[0]), Num.subtract(to[1], from[1]))
+	const room = Num.subtract(length, Num.multiply(inset, 2))
 	if (room <= 0) return []
-	const steps = Math.max(1, Math.round(room / spacing))
-	return Arr.makeBy(steps + 1, (step): Point => {
-		const along = (inset + (room * step) / steps) / length
-		return [from[0] + (to[0] - from[0]) * along, from[1] + (to[1] - from[1]) * along]
+	const steps = Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(room, spacing), 0))
+	return Arr.makeBy(Num.increment(steps), (step): Point => {
+		const along = Num.divideUnsafe(
+			Num.sum(inset, Num.divideUnsafe(Num.multiply(room, step), steps)),
+			length,
+		)
+		return [
+			Num.sum(from[0], Num.multiply(Num.subtract(to[0], from[0]), along)),
+			Num.sum(from[1], Num.multiply(Num.subtract(to[1], from[1]), along)),
+		]
 	})
 }
 
@@ -47,16 +53,22 @@ const paced = (from: Point, to: Point, spacing: number, inset: number): Readonly
  * stepping stones, a cart road with a cobble here and there, or a paved highway between stone kerbs. Every road
  * has a darker verge, and a milestone where it crosses from one tile to the next. */
 export const buildRoad = (from: Point, to: Point, palette: TilePalette, busy = 0.5): Way => {
-	const length = Math.hypot(to[0] - from[0], to[1] - from[1])
-	const angle = Math.atan2(to[1] - from[1], to[0] - from[0])
+	const length = Math.hypot(Num.subtract(to[0], from[0]), Num.subtract(to[1], from[1]))
+	const angle = Math.atan2(Num.subtract(to[1], from[1]), Num.subtract(to[0], from[0]))
 	const at = (distance: number): Point => [
-		from[0] + Math.cos(angle) * distance,
-		from[1] + Math.sin(angle) * distance,
+		Num.sum(from[0], Num.multiply(Math.cos(angle), distance)),
+		Num.sum(from[1], Num.multiply(Math.sin(angle), distance)),
 	]
 	const start = at(SQUARE)
-	const end = at(length - SQUARE)
+	const end = at(Num.subtract(length, SQUARE))
 	const line = [start, end]
-	const width = ROAD_WIDTH.quiet + (ROAD_WIDTH.busy - ROAD_WIDTH.quiet) * Math.min(1, Math.max(0, busy))
+	const width = Num.sum(
+		ROAD_WIDTH.quiet,
+		Num.multiply(
+			Num.subtract(ROAD_WIDTH.busy, ROAD_WIDTH.quiet),
+			Num.ReducerMin.combine(1, Num.ReducerMax.combine(0, busy)),
+		),
+	)
 	const turn = -angle
 	const isPath = busy < 0.25
 	const isHighway = busy >= 0.6
@@ -64,10 +76,10 @@ export const buildRoad = (from: Point, to: Point, palette: TilePalette, busy = 0
 		? Arr.map(paced(start, end, 0.3, 0.12), ([x, z], index) =>
 				part(
 					new THREE.BoxGeometry(0.13, 0.012, 0.1),
-					index % 2 === 0 ? palette.stoneLight : palette.stone,
+					Num.remainder(index, 2) === 0 ? palette.stoneLight : palette.stone,
 					{
 						position: [x, 0.033, z],
-						turn: turn + (index % 3) * 0.4,
+						turn: Num.sum(turn, Num.multiply(Num.remainder(index, 3), 0.4)),
 					},
 				),
 			)
@@ -79,13 +91,24 @@ export const buildRoad = (from: Point, to: Point, palette: TilePalette, busy = 0
 	const cobbles = isPath
 		? []
 		: Arr.map(paced(start, end, isHighway ? 0.16 : 0.28, 0.1), ([x, z]) => {
-				const size = 0.05 + random() * 0.05
+				const size = Num.sum(0.05, Num.multiply(random(), 0.05))
 				return part(
-					new THREE.BoxGeometry(size * 1.3, 0.008, size),
-					shade(random() < 0.5 ? palette.stoneLight : palette.road, 0.9 + random() * 0.08),
+					new THREE.BoxGeometry(Num.multiply(size, 1.3), 0.008, size),
+					shade(
+						random() < 0.5 ? palette.stoneLight : palette.road,
+						Num.sum(0.9, Num.multiply(random(), 0.08)),
+					),
 					{
-						position: lifted(beside([x, z], angle, 0, (random() - 0.5) * (width - 0.12)), 0.033),
-						turn: turn + random() * Math.PI,
+						position: lifted(
+							beside(
+								[x, z],
+								angle,
+								0,
+								Num.multiply(Num.subtract(random(), 0.5), Num.subtract(width, 0.12)),
+							),
+							0.033,
+						),
+						turn: Num.sum(turn, Num.multiply(random(), Math.PI)),
 					},
 				)
 			})
@@ -94,27 +117,33 @@ export const buildRoad = (from: Point, to: Point, palette: TilePalette, busy = 0
 				Arr.map(paced(start, end, 0.2, 0.08), ([x, z], index) =>
 					part(
 						new THREE.BoxGeometry(0.15, 0.04, 0.05),
-						index % 2 === 0 ? palette.stoneLight : palette.stone,
-						{ position: lifted(beside([x, z], angle, 0, (side * width) / 2), 0.035), turn },
+						Num.remainder(index, 2) === 0 ? palette.stoneLight : palette.stone,
+						{
+							position: lifted(
+								beside([x, z], angle, 0, Num.divideUnsafe(Num.multiply(side, width), 2)),
+								0.035,
+							),
+							turn,
+						},
 					),
 				),
 			)
 		: []
 	// The milestone stands at the border between the two tiles, on the right of the road.
-	const border = at(length / 2)
+	const border = at(Num.divideUnsafe(length, 2))
 	const milestone = [
 		part(new THREE.BoxGeometry(0.07, 0.15, 0.07), palette.stoneLight, {
-			position: lifted(beside(border, angle, 0, width / 2 + 0.13), 0.075),
+			position: lifted(beside(border, angle, 0, Num.sum(Num.divideUnsafe(width, 2), 0.13)), 0.075),
 			turn,
 		}),
 		part(new THREE.BoxGeometry(0.08, 0.03, 0.08), palette.banner, {
-			position: lifted(beside(border, angle, 0, width / 2 + 0.13), 0.165),
+			position: lifted(beside(border, angle, 0, Num.sum(Num.divideUnsafe(width, 2), 0.13)), 0.165),
 			turn,
 		}),
 	]
 	return {
 		geometry: fuse([
-			ribbon(line, 0.022, width + 0.1, shade(palette.road, 0.86)),
+			ribbon(line, 0.022, Num.sum(width, 0.1), shade(palette.road, 0.86)),
 			ribbon(line, 0.03, width, palette.road),
 			...cobbles,
 			...stones,
@@ -131,12 +160,24 @@ export const buildRoad = (from: Point, to: Point, palette: TilePalette, busy = 0
 /** `line` as points at most `spacing` apart, corners kept: sleepers are laid on these. */
 const resample = (line: ReadonlyArray<Point>, spacing: number): ReadonlyArray<Point> =>
 	Arr.flatMap(line, (point, index) => {
-		const after = line[index + 1]
+		const after = line[Num.increment(index)]
 		if (after === undefined) return [point]
-		const steps = Math.max(1, Math.round(Math.hypot(after[0] - point[0], after[1] - point[1]) / spacing))
+		const steps = Num.ReducerMax.combine(
+			1,
+			Num.round(
+				Num.divideUnsafe(
+					Math.hypot(Num.subtract(after[0], point[0]), Num.subtract(after[1], point[1])),
+					spacing,
+				),
+				0,
+			),
+		)
 		return Arr.makeBy(steps, (step): Point => {
-			const t = step / steps
-			return [point[0] + (after[0] - point[0]) * t, point[1] + (after[1] - point[1]) * t]
+			const t = Num.divideUnsafe(step, steps)
+			return [
+				Num.sum(point[0], Num.multiply(Num.subtract(after[0], point[0]), t)),
+				Num.sum(point[1], Num.multiply(Num.subtract(after[1], point[1]), t)),
+			]
 		})
 	})
 
@@ -150,20 +191,41 @@ const POLE_EVERY = 9
  * and the wire from one to the next. A stretch too short for a pole has none. */
 const telegraph = (laid: ReadonlyArray<Point>, palette: TilePalette): ReadonlyArray<THREE.BufferGeometry> => {
 	const tops = Arr.flatMap(laid, ([x, z], index): Array<Vec3> => {
-		const after = laid[index + 1]
-		const isDue = index % POLE_EVERY === Math.floor(POLE_EVERY / 2)
-		if (after === undefined || !isDue || index < 3 || index > laid.length - 4) return []
-		return [lifted(beside([x, z], Math.atan2(after[1] - z, after[0] - x), 0, -0.36), 0.44)]
+		const after = laid[Num.increment(index)]
+		const isDue = Num.remainder(index, POLE_EVERY) === Math.floor(Num.divideUnsafe(POLE_EVERY, 2))
+		if (after === undefined || !isDue || index < 3 || index > Num.subtract(laid.length, 4)) return []
+		return [
+			lifted(
+				beside([x, z], Math.atan2(Num.subtract(after[1], z), Num.subtract(after[0], x)), 0, -0.36),
+				0.44,
+			),
+		]
 	})
 	const poles = Arr.flatMap(tops, ([x, y, z]) => [
-		part(new THREE.BoxGeometry(0.035, y, 0.035), palette.timber, { position: [x, y / 2, z] }),
-		part(new THREE.BoxGeometry(0.16, 0.022, 0.022), palette.timber, { position: [x, y - 0.05, z] }),
+		part(new THREE.BoxGeometry(0.035, y, 0.035), palette.timber, {
+			position: [x, Num.divideUnsafe(y, 2), z],
+		}),
+		part(new THREE.BoxGeometry(0.16, 0.022, 0.022), palette.timber, {
+			position: [x, Num.subtract(y, 0.05), z],
+		}),
 	])
 	const wires = Arr.map(Arr.zip(tops, Arr.drop(tops, 1)), ([a, b]) =>
-		part(new THREE.BoxGeometry(Math.hypot(b[0] - a[0], b[2] - a[2]), 0.008, 0.008), palette.steel, {
-			position: [(a[0] + b[0]) / 2, a[1] - 0.03, (a[2] + b[2]) / 2],
-			turn: -Math.atan2(b[2] - a[2], b[0] - a[0]),
-		}),
+		part(
+			new THREE.BoxGeometry(
+				Math.hypot(Num.subtract(b[0], a[0]), Num.subtract(b[2], a[2])),
+				0.008,
+				0.008,
+			),
+			palette.steel,
+			{
+				position: [
+					Num.divideUnsafe(Num.sum(a[0], b[0]), 2),
+					Num.subtract(a[1], 0.03),
+					Num.divideUnsafe(Num.sum(a[2], b[2]), 2),
+				],
+				turn: -Math.atan2(Num.subtract(b[2], a[2]), Num.subtract(b[0], a[0])),
+			},
+		),
 	)
 	return [...poles, ...wires]
 }
@@ -173,12 +235,12 @@ const telegraph = (laid: ReadonlyArray<Point>, palette: TilePalette): ReadonlyAr
 export const buildTrack = (line: ReadonlyArray<Point>, palette: TilePalette): THREE.BufferGeometry => {
 	const laid = resample(line, 0.2)
 	const sleepers = Arr.flatMap(laid, ([x, z], index) => {
-		const after = laid[index + 1]
-		if (after === undefined || index % 2 === 1) return []
+		const after = laid[Num.increment(index)]
+		if (after === undefined || Num.remainder(index, 2) === 1) return []
 		return [
 			part(new THREE.BoxGeometry(0.07, 0.02, 0.3), palette.timber, {
 				position: [x, 0.045, z],
-				turn: -Math.atan2(after[1] - z, after[0] - x),
+				turn: -Math.atan2(Num.subtract(after[1], z), Num.subtract(after[0], x)),
 			}),
 		]
 	})
@@ -210,10 +272,14 @@ export const buildPoints = (
 		),
 		part(new THREE.BoxGeometry(0.16, 0.03, 0.1), palette.timber, { position: lifted(post, 0.05), turn }),
 		part(new THREE.BoxGeometry(0.022, 0.3, 0.022), palette.steel, { position: lifted(post, 0.2), turn }),
-		part(new THREE.CylinderGeometry(0.06, 0.06, 0.016, 10).rotateZ(Math.PI / 2), palette.banner, {
-			position: lifted(post, 0.36),
-			turn,
-		}),
+		part(
+			new THREE.CylinderGeometry(0.06, 0.06, 0.016, 10).rotateZ(Num.divideUnsafe(Math.PI, 2)),
+			palette.banner,
+			{
+				position: lifted(post, 0.36),
+				turn,
+			},
+		),
 		part(new THREE.BoxGeometry(0.02, 0.02, 0.2), palette.steel, {
 			position: lifted(beside(at, heading, 0, 0.22), 0.07),
 			turn,
@@ -232,7 +298,7 @@ export const buildStation = (
 	palette: TilePalette,
 ): ReadonlyArray<THREE.BufferGeometry> => {
 	const turn = -heading
-	const platform = beside(at, heading, PLATFORM / 2 - 0.05, 0.33)
+	const platform = beside(at, heading, Num.subtract(Num.divideUnsafe(PLATFORM, 2), 0.05), 0.33)
 	const shelter = beside(at, heading, 0.22, 0.37)
 	return [
 		part(new THREE.BoxGeometry(0.05, 0.14, 0.26), palette.timber, {

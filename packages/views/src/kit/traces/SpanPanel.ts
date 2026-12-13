@@ -9,7 +9,7 @@ import { calculateSelfTime, getServiceColor } from "@maple/ui/lib/colors"
 import { formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { getSpanKindLabel, getSpanStatusBadgeClass } from "@maple/ui/lib/span-kind"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Option, Record as Rec, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Effect, Option, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "../../data/load-failure"
 import { formatProfileValue } from "../../profiles/profile-flamegraph-view.helpers"
@@ -223,7 +223,8 @@ const TAB_LABELS = {
 	infrastructure: { icon: "ServerIcon", text: " Infrastructure" },
 } as const satisfies Record<TabValue, { icon: IconName; text: string }>
 
-const epochOf = (value: string): number => new Date(warehouseDateTimeToIso(value)).getTime()
+const epochOf = (value: string): number =>
+	Option.getOrUndefined(DateTime.make(warehouseDateTimeToIso(value)))?.epochMilliseconds ?? Number.NaN
 
 const PanelHeader = (h: H, span: SpanNodeData, state: SpanPanelViewState) => {
 	const serviceColor = getServiceColor(span.serviceName)
@@ -297,7 +298,8 @@ const SummaryStats = (
 	const node = toSpanNode(span)
 	const duration = formatDuration(span.durationMs)
 	const selfTimeMs = span.children.length > 0 ? calculateSelfTime(node, node.children) : null
-	const traceShare = props.totalDurationMs > 0 ? span.durationMs / props.totalDurationMs : null
+	const traceShare =
+		props.totalDurationMs > 0 ? Num.divideUnsafe(span.durationMs, props.totalDurationMs) : null
 	const cacheInfo = getCacheInfo({ ...span.spanAttributes })
 	return HStack(h, {
 		gap: "4",
@@ -425,11 +427,17 @@ const PlatformSummary = (
 
 /** The span's window inside the trace's wall-clock track. */
 const PositionBar = (h: H, props: SpanPanelProps, color: string) => {
-	const offsetMs = epochOf(props.span.startTime) - epochOf(props.traceStartTime)
+	const offsetMs = Num.subtract(epochOf(props.span.startTime), epochOf(props.traceStartTime))
 	const total = props.totalDurationMs
 	if (!Number.isFinite(offsetMs) || total <= 0) return null
-	const offsetPct = Math.min(Math.max((offsetMs / total) * 100, 0), 100)
-	const widthPct = Math.min(Math.max((props.span.durationMs / total) * 100, 0.75), 100 - offsetPct)
+	const offsetPct = Num.ReducerMin.combine(
+		Num.ReducerMax.combine(Num.multiply(Num.divideUnsafe(offsetMs, total), 100), 0),
+		100,
+	)
+	const widthPct = Num.ReducerMin.combine(
+		Num.ReducerMax.combine(Num.multiply(Num.divideUnsafe(props.span.durationMs, total), 100), 0.75),
+		Num.subtract(100, offsetPct),
+	)
 	return h.div.class("py-1").children(
 		h.div.class("relative h-1.5 w-full overflow-hidden rounded-full bg-muted").children(
 			h.div.attrs({
@@ -703,7 +711,7 @@ export const SpanPanel = SpanPanelDef.make({
 		ClickedLog: ($, { key }) => $.emit(SpanPanelEvents.RequestedLog({ key })),
 		ClickedLink: ($, link) => $.emit(SpanPanelEvents.RequestedLinkedSpan(link)),
 		ClickedCopy: ($, { id, text }) => {
-			const generation = ($.model.copies[id]?.generation ?? 0) + 1
+			const generation = Num.increment($.model.copies[id]?.generation ?? 0)
 			const status = $.model.copies[id]?.status ?? "idle"
 			const copies = Rec.set($.model.copies, id, { status, generation })
 			return text === ""

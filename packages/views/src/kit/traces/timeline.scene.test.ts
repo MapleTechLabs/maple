@@ -2,7 +2,7 @@
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { DateTime, Effect, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { spanIdOf, spanNode, traceOf } from "../../fixtures/trace-fixture"
 import { Select, SelectEvents } from "../Select"
@@ -22,7 +22,7 @@ const { role } = HtmlLocator
 const text = Locator.text
 const rowOf = (name: string) => Locator.attr("data-row-id", spanIdOf(name))
 
-const at = (offsetMs: number) => new Date(1_790_855_012_411 + offsetMs).toISOString()
+const at = (offsetMs: number) => DateTime.formatIso(DateTime.makeUnsafe(1_790_855_012_411 + offsetMs))
 
 // GET /order → [GET /session, GET /charges → SELECT payments], across two services.
 const TRACE = traceOf(

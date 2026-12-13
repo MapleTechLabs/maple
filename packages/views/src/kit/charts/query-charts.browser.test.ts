@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
-import { Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
+import { DateTime, Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import * as Chart from "../../charts/chart"
 import { styleText } from "../style-text"
@@ -26,7 +26,7 @@ const NOW = START + 3_600_000
 /** Two services over twelve minutes; `step` reshapes them. */
 const rows = (step: number) =>
 	Arr.map(Arr.range(0, 11), (index) => ({
-		bucket: new Date(START + index * 60_000).toISOString(),
+		bucket: DateTime.formatIso(DateTime.makeUnsafe(START + index * 60_000)),
 		api: step === 0 ? 10 + index : 22 - index,
 		web: 4 + (index % 3),
 	}))

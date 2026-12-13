@@ -9,7 +9,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Order, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Order, Record as Rec } from "effect"
 import { alertsHref, ruleHref } from "../../kit/alert-links"
 import type { HealthIncident } from "../../kit/service-health"
 
@@ -64,7 +64,7 @@ export const heroSummaryOf = (
 	const enabled = new Set(enabledRuleIds)
 	return {
 		firing: Arr.sort(firing, byUrgency),
-		anomalyCount: openAll.length - open.length,
+		anomalyCount: Num.subtract(openAll.length, open.length),
 		rulesEnabled: enabled.size,
 		enabledFiring: Arr.filter(firing, (rule) => enabled.has(rule.ruleId)).length,
 	}
@@ -110,7 +110,7 @@ const FiringStrip = <M>(
 ) => {
 	const worst = Arr.headNonEmpty(firing).severity
 	const named = Arr.take(firing, NAMED_RULES)
-	const rest = firing.length - named.length
+	const rest = Num.subtract(firing.length, named.length)
 	const inbox = alertsHref({})
 	return Card(
 		h,

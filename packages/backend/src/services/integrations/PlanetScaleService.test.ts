@@ -3,6 +3,7 @@ import { makeGate } from "@maple/backend/testing/gate"
 import { nth } from "@maple/backend/testing/nth"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import {
+	Number as Num,
 	ConfigProvider,
 	Effect,
 	Fiber,
@@ -1367,7 +1368,10 @@ describe("PlanetScaleService pagination truncation", () => {
 			) {
 				const page = pageOf(url)
 				const start = (page - 1) * 100
-				const count = Math.min(100, Math.max(0, options.totalDatabases - start))
+				const count = Num.ReducerMin.combine(
+					100,
+					Num.ReducerMax.combine(0, options.totalDatabases - start),
+				)
 				return json({
 					next_page: start + count < options.totalDatabases ? page + 1 : null,
 					data: Array.from({ length: count }, (_, index) => ({

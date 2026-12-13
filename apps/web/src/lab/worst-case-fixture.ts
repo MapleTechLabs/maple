@@ -3,6 +3,8 @@
  * and a "demo" twin of the same shape with short benign values, so a hardening
  * pass can be screenshotted before and after on identical inputs.
  */
+import * as DateTime from "effect/DateTime"
+import * as Num from "effect/Number"
 import type { ListHostsResponse } from "@maple/domain/http"
 import type { Finding } from "../pages/infra/overview/summaries"
 
@@ -16,8 +18,8 @@ export const LONG_HOST = "ip-10-142-87-203.eu-central-1.compute.internal"
 export const LONG_IMAGE =
 	"123456789012.dkr.ecr.eu-west-1.amazonaws.com/platform/checkout-service@sha256:9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e"
 
-const NOW = Date.now()
-const ago = (ms: number) => new Date(NOW - ms).toISOString()
+const NOW = DateTime.nowUnsafe().epochMilliseconds
+const ago = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, ms)))
 
 /* Formatters ------------------------------------------------------------------------------- */
 
@@ -32,14 +34,14 @@ const host = (hostName: string, cpuPct: number, memoryPct: number, diskPct: numb
 	cpuPct,
 	memoryPct,
 	diskPct,
-	load15: cpuPct * 8,
+	load15: Num.multiply(cpuPct, 8),
 	// 8 cores, 16 GiB, a 2 TiB disk: the widest figures the lane has to hold ("11.36 / 8 cores",
 	// "15.8 GB / 16.0 GB", "2.0 TB / 2.0 TB").
 	cpuCores: 8,
-	memoryUsedBytes: Math.round(memoryPct * 16 * 1024 ** 3),
-	memoryTotalBytes: 16 * 1024 ** 3,
-	diskUsedBytes: Math.round(diskPct * 2 * 1024 ** 4),
-	diskTotalBytes: 2 * 1024 ** 4,
+	memoryUsedBytes: Num.round(Num.multiply(Num.multiply(memoryPct, 16), 1024 ** 3), 0),
+	memoryTotalBytes: Num.multiply(16, 1024 ** 3),
+	diskUsedBytes: Num.round(Num.multiply(Num.multiply(diskPct, 2), 1024 ** 4), 0),
+	diskTotalBytes: Num.multiply(2, 1024 ** 4),
 })
 
 export function hosts(mode: WorstCaseMode): ReadonlyArray<HostRow> {

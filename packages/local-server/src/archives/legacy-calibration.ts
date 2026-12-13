@@ -5,7 +5,7 @@
 import { type Dirent, readdirSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
-import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { assertCheckpointPinIdentity, checkpointPinsRoot, releaseCheckpointPin } from "../checkpoints"
 import { debugLog } from "../debug-log"
 import { ArchiveError } from "./errors"
@@ -144,7 +144,7 @@ export const retireLegacyCalibration = (
 		const removedDirectories = countDone([...scratchSteps, ...calibrationSteps])
 		const failures = failuresOf([...earlierSteps, ...calibrationSteps])
 		yield* Effect.sync(() => {
-			if (releasedPins + removedDirectories > 0)
+			if (Num.sum(releasedPins, removedDirectories) > 0)
 				debugLog(
 					"retired legacy archive calibration state",
 					`${releasedPins} pin(s), ${removedDirectories} dir(s)`,

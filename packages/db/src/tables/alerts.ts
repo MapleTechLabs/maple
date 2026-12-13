@@ -101,11 +101,8 @@ export const AlertRules = PG.table("alert_rules", {
 		comparator: PG.text,
 		threshold: PG.float8,
 		thresholdUpper: PG.column(PG.nullable(PG.float8), { name: "threshold_upper" }),
-		/**
-		 * `AlertThresholds`. Null on pre-tier rows, which read as one tier from the
-		 * legacy columns; writes keep those columns in step until they are dropped.
-		 */
-		thresholdsJson: PG.column(PG.nullable(PG.jsonb()), { name: "thresholds_json" }),
+		/** Canonical tiers. The scalar fields project them for single-threshold API clients. */
+		thresholdsJson: PG.column(PG.jsonb(), { name: "thresholds_json" }),
 		windowMinutes: PG.column(PG.int4, { name: "window_minutes" }),
 		/** Minutes between checks, as picked by the author. Null derives it from the window. */
 		evaluationIntervalMinutes: PG.column(PG.nullable(PG.int4), { name: "evaluation_interval_minutes" }),
@@ -186,9 +183,9 @@ export const AlertRuleStates = PG.table("alert_rule_states", {
 		consecutiveHealthy: PG.column(PG.int4, { name: "consecutive_healthy", default: 0 }),
 		/**
 		 * Recent non-skipped ticks, oldest first, one tier-status code each
-		 * (`encodeTick`). Null on rows written before it; seeded from the counters.
+		 * (`encodeTick`). A new group has no checks yet.
 		 */
-		historyJson: PG.column(PG.nullable(PG.jsonb(TickHistory)), { name: "history_json" }),
+		historyJson: PG.column(PG.jsonb(TickHistory), { name: "history_json", default: [] }),
 		lastStatus: PG.column(PG.nullable(PG.text), { name: "last_status" }),
 		lastValue: PG.column(PG.nullable(PG.float8), { name: "last_value" }),
 		lastSampleCount: PG.column(PG.nullable(PG.int4), { name: "last_sample_count" }),

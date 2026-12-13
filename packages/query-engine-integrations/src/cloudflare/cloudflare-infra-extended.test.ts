@@ -34,9 +34,8 @@ describe("cloudflareZoneFirewallTopSQL", () => {
 		const { sql } = compileUnsafe(cloudflareZoneFirewallTopSQL(), zoneParams)
 		expect(sql).toContain("firewall.source']")
 		expect(sql).toContain("firewall.rule_id']")
-		// Firewall rows carry the same coalesced host attribute as the HTTP breakdowns.
 		expect(sql).toContain("server.address']")
-		expect(sql).toContain("http.host']")
+		expect(sql).not.toContain("http.host']")
 		expect(sql).toContain("ORDER BY events DESC")
 		expect(sql).toContain("LIMIT 25")
 	})

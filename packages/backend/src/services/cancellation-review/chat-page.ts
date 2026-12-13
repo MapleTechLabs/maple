@@ -321,10 +321,11 @@ const otherOrgs = (orgs: ReadonlyArray<OtherOrg> | null): string => {
 			? `<div class="note">${escapeHtml(OTHER_ORGS_UNREAD)}</div>`
 			: orgs.length === 0
 				? `<div class="note">${escapeHtml(NO_OTHER_ORGS)}</div>`
-				: Arr.join(Arr.map(orgs.slice(0, OTHER_ORGS_SHOWN), otherOrgRow), "") +
-					(otherOrgsHidden(orgs) === null
-						? ""
-						: `<div class="note">${escapeHtml(otherOrgsHidden(orgs) ?? "")}</div>`)
+				: `${Arr.join(Arr.map(orgs.slice(0, OTHER_ORGS_SHOWN), otherOrgRow), "")}${
+						otherOrgsHidden(orgs) === null
+							? ""
+							: `<div class="note">${escapeHtml(otherOrgsHidden(orgs) ?? "")}</div>`
+					}`
 	return `<div class="section">${label("Members’ other orgs")}${body}</div>`
 }
 

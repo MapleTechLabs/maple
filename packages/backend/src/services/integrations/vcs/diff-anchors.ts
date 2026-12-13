@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 /**
  * Which new-side lines of a unified diff an inline review comment may anchor to.
  *
@@ -16,14 +16,14 @@ export const commentableLines = (patch: string): ReadonlyMap<number, number> => 
 	for (const line of Str.split("\n")(patch)) {
 		const header = HUNK_HEADER.exec(line)
 		if (header !== null) {
-			hunk++
+			hunk = Num.increment(hunk)
 			next = Number(header[1])
 			continue
 		}
 		if (next === undefined || Str.startsWith("-")(line) || Str.startsWith("\\")(line)) continue
 		// An added line (`+`) or a context line (` `, or empty where a tool trimmed the space).
 		lines.set(next, hunk)
-		next++
+		next = Num.increment(next)
 	}
 	return lines
 }

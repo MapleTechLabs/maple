@@ -1,7 +1,7 @@
 import { auditActionLabel, auditResourceLabel } from "@maple/domain/audit-actions"
 import type { AuditActorType, AuditOutcome } from "@maple/domain/http"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 export interface AuditLogSearch {
 	readonly range?: string | undefined
@@ -35,10 +35,22 @@ export interface AuditLogSearchUpdate {
 }
 
 export const AUDIT_RANGE_PRESETS = [
-	{ value: "24h", label: "Last 24 hours", ms: 24 * 60 * 60 * 1000 },
-	{ value: "7d", label: "Last 7 days", ms: 7 * 24 * 60 * 60 * 1000 },
-	{ value: "30d", label: "Last 30 days", ms: 30 * 24 * 60 * 60 * 1000 },
-	{ value: "90d", label: "Last 90 days", ms: 90 * 24 * 60 * 60 * 1000 },
+	{ value: "24h", label: "Last 24 hours", ms: Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000) },
+	{
+		value: "7d",
+		label: "Last 7 days",
+		ms: Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000),
+	},
+	{
+		value: "30d",
+		label: "Last 30 days",
+		ms: Num.multiply(Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60), 1000),
+	},
+	{
+		value: "90d",
+		label: "Last 90 days",
+		ms: Num.multiply(Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60), 1000),
+	},
 ] as const
 
 export type AuditRangePreset = (typeof AUDIT_RANGE_PRESETS)[number]["value"]

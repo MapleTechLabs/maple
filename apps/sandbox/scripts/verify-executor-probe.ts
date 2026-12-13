@@ -15,7 +15,7 @@
  * holds every capability (probe v1: CapEff 000001ffffffffff) and a writable cgroup2 root. Exits
  * non-zero when either run has a check that did not behave as expected.
  */
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import { execFileSync, spawnSync } from "node:child_process"
 import {
 	type AssessedCheck,
@@ -40,7 +40,7 @@ const NETWORK = `maple-executor-probe-${process.pid}`
 const GATEWAY = `maple-executor-gateway-${process.pid}`
 
 const docker = (args: ReadonlyArray<string>) =>
-	spawnSync("docker", args, { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 })
+	spawnSync("docker", args, { encoding: "utf8", maxBuffer: Num.multiply(Num.multiply(8, 1024), 1024) })
 
 const runProbe = (network: string): ReadonlyArray<AssessedCheck> =>
 	assessProbe(
@@ -71,7 +71,7 @@ const report = (title: string, checks: ReadonlyArray<AssessedCheck>, expectation
 		)
 	}
 	console.log(
-		`${checks.length - unexpected.length}/${checks.length} as expected${
+		`${Num.subtract(checks.length, unexpected.length)}/${checks.length} as expected${
 			unexpected.length > 0
 				? `; unexpected: ${Arr.join(
 						Arr.map(unexpected, (check) => check.id),
@@ -115,7 +115,7 @@ const startGateway = () => {
 		{ stdio: "ignore" },
 	)
 	const ready = `fetch("http://127.0.0.1/").then(() => process.exit(0), () => process.exit(1))`
-	for (let attempt = 0; attempt < 50; attempt++) {
+	for (let attempt = 0; attempt < 50; attempt = Num.increment(attempt)) {
 		if (docker(["exec", GATEWAY, "node", "-e", ready]).status === 0) return
 		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
 	}
@@ -133,18 +133,21 @@ let unexpected = report("internet off (--network none)", runProbe("none"), {
 
 if (!process.argv.includes("--isolated")) {
 	startGateway()
-	unexpected += report("positive control: internet on, stand-in gateway", runProbe(NETWORK), {
-		// Docker networks route no IPv6 unless configured to, so the host decides that one.
-		unanswerable: new Set(["egress-http-ipv6"]),
-		leaks: new Set([
-			"egress-dns",
-			"egress-https",
-			...Arr.filter(
-				EGRESS_CHECK_IDS,
-				(id) => Str.startsWith("egress-")(id) && id !== "egress-http-ipv6",
-			),
-		]),
-	})
+	unexpected = Num.sum(
+		unexpected,
+		report("positive control: internet on, stand-in gateway", runProbe(NETWORK), {
+			// Docker networks route no IPv6 unless configured to, so the host decides that one.
+			unanswerable: new Set(["egress-http-ipv6"]),
+			leaks: new Set([
+				"egress-dns",
+				"egress-https",
+				...Arr.filter(
+					EGRESS_CHECK_IDS,
+					(id) => Str.startsWith("egress-")(id) && id !== "egress-http-ipv6",
+				),
+			]),
+		}),
+	)
 }
 
 if (unexpected > 0) {

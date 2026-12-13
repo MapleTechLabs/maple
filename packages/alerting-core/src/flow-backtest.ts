@@ -7,7 +7,7 @@ import type { AlertFlowGraph, AlertFlowNode, AlertFlowNodeOf } from "@maple/doma
 import { isAlertFlowIncidentKind } from "@maple/domain/alert-flows"
 import type { AlertSeverity } from "@maple/domain/http/alerts"
 import { ALERT_SEVERITY_RANK } from "@maple/domain/http/alerts"
-import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import {
 	type FlowRunContext,
 	type FlowToken,
@@ -95,7 +95,7 @@ const higher = (a: AlertSeverity, b: AlertSeverity): AlertSeverity =>
 	ALERT_SEVERITY_RANK[a] >= ALERT_SEVERITY_RANK[b] ? a : b
 
 const peak = (a: number | null, b: number | null): number | null =>
-	a === null ? b : b === null ? a : Math.max(a, b)
+	a === null ? b : b === null ? a : Num.ReducerMax.combine(a, b)
 
 const byTimestamp = Order.mapInput(Order.Number, (check: BacktestCheck) => check.timestampMs)
 
@@ -285,7 +285,7 @@ const breachedSinceAt = (
 	const exact = Arr.findFirst(active, (e) => e.groupKey === groupKey)
 	if (Option.isSome(exact)) return exact.value.startMs
 	if (sameGroup || !Arr.isReadonlyArrayNonEmpty(active)) return null
-	return Math.min(...Arr.map(active, (e) => e.startMs))
+	return Num.ReducerMin.combineAll(Arr.map(active, (e) => e.startMs))
 }
 
 /** The episode `breachedSinceAt` counts: the run's own group, else (unmatched) the earliest active one. */
@@ -362,7 +362,7 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 					return input?.kind === "signal" ? [input] : []
 				})
 				const ruleIds = new Set<string>(Arr.map(inputs, (input) => input.rule_id))
-				const deadline = trigger.startMs + node.within_minutes * 60_000
+				const deadline = Num.sum(trigger.startMs, Num.multiply(node.within_minutes, 60_000))
 				// Inputs only change at episode boundaries: decide at each one up to the deadline.
 				const boundaries = Arr.flatMap(env.episodes, (e) =>
 					ruleIds.has(e.ruleId) ? (e.endMs === null ? [e.startMs] : [e.startMs, e.endMs]) : [],
@@ -371,7 +371,7 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 					Arr.dedupe(
 						Arr.filter(
 							[at, deadline, ...boundaries],
-							(t) => t >= at && t <= Math.max(at, deadline) && t <= cutoffMs,
+							(t) => t >= at && t <= Num.ReducerMax.combine(at, deadline) && t <= cutoffMs,
 						),
 					),
 					Order.Number,
@@ -422,7 +422,7 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 								(deploy) =>
 									(serviceName === null || deploy.serviceName === serviceName) &&
 									deploy.atMs <= at &&
-									deploy.atMs >= at - withinMinutes * 60_000,
+									deploy.atMs >= Num.subtract(at, Num.multiply(withinMinutes, 60_000)),
 							),
 						maintenanceOpen: false,
 						silenced: false,
@@ -433,7 +433,7 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 				return { port: holding === null ? "pass" : "suppressed", atMs: at }
 			}
 			case "wait": {
-				const untilMs = at + node.minutes * 60_000
+				const untilMs = Num.sum(at, Num.multiply(node.minutes, 60_000))
 				if (untilMs > cutoffMs) return PENDING
 				// The episode that started the run, as live: one that recovered and came back gets its own run.
 				const stillBreaching = activeAt(trigger, untilMs)
@@ -472,7 +472,7 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 	/** The incident closes once the trigger recovers (no sooner than it opened); null while it breaches. */
 	const incidentCloseMs = (openedAtMs: number): number | null => {
 		if (trigger.endMs === null) return null
-		const closeMs = Math.max(openedAtMs, trigger.endMs)
+		const closeMs = Num.ReducerMax.combine(openedAtMs, trigger.endMs)
 		return closeMs <= cutoffMs ? closeMs : null
 	}
 
@@ -487,16 +487,17 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 				state = startLifecycleToken(state, node.id, closeMs)
 			if (event.type === "repeated") {
 				env.note(NOTES.repeated)
-				const since = openedAtMs - event.within_minutes * 60_000
+				const since = Num.subtract(openedAtMs, Num.multiply(event.within_minutes, 60_000))
 				const earlier = Arr.filter(env.incidentTimes, (t) => t >= since && t <= openedAtMs).length
-				if (earlier + 1 >= event.count) state = startLifecycleToken(state, node.id, openedAtMs)
+				if (Num.increment(earlier) >= event.count)
+					state = startLifecycleToken(state, node.id, openedAtMs)
 			}
 		}
 	}
 
 	// Each node runs at most once per run, so the walk is bounded by the node count.
-	const bound = graph.nodes.length * 2 + 2
-	for (let step = 0; step < bound; step++) {
+	const bound = Num.sum(Num.multiply(graph.nodes.length, 2), 2)
+	for (let step = 0; step < bound; step = Num.increment(step)) {
 		const token = earliest(state.tokens)
 		if (token === undefined) {
 			if (lifecycleStarted || incidentAtMs === null) break
@@ -524,7 +525,7 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 			state = takePort(graph, state, node.id, "", token.enteredAtMs)
 			continue
 		}
-		lastMs = Math.max(lastMs, decision.atMs)
+		lastMs = Num.ReducerMax.combine(lastMs, decision.atMs)
 		const outgoing = edgeIndexesFrom(graph, node.id, decision.port)
 		if (Arr.isReadonlyArrayEmpty(outgoing) && !isAlertFlowIncidentKind(node.kind))
 			stops.push({ nodeId: node.id, port: decision.port })
@@ -538,13 +539,16 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 		stops,
 		incidentAtMs,
 		incomplete,
-		endMs: incomplete || closeMs === null ? Number.POSITIVE_INFINITY : Math.max(lastMs, closeMs),
+		endMs:
+			incomplete || closeMs === null
+				? Number.POSITIVE_INFINITY
+				: Num.ReducerMax.combine(lastMs, closeMs),
 	}
 }
 
 const countBy = <A>(items: ReadonlyArray<A>, key: (a: A) => string): ReadonlyMap<string, number> => {
 	const counts = new Map<string, number>()
-	for (const item of items) counts.set(key(item), (counts.get(key(item)) ?? 0) + 1)
+	for (const item of items) counts.set(key(item), Num.increment(counts.get(key(item)) ?? 0))
 	return counts
 }
 

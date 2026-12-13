@@ -15,6 +15,7 @@
 import { makeChatTranscript } from "@maple/domain/chat-transcript"
 import type { ChatEvent, ChatTurnEndEvent } from "@maple/domain/chat-session"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	Effect,
@@ -114,15 +115,19 @@ export const driveChatTurn = Effect.fn("ChatPlatform.driveChatTurn")(function* <
 				const cut = !mayPost && ending !== null && posted.length > 0 && split.length > posted.length
 				const groups = cut
 					? [
-							...split.slice(0, posted.length - 1),
-							[...(split[posted.length - 1] ?? NO_BLOCKS), ending],
+							...split.slice(0, Num.decrement(posted.length)),
+							[...(split[Num.decrement(posted.length)] ?? NO_BLOCKS), ending],
 						]
 					: split
 				const phase: ChatWritePhase = running ? "streaming" : "final"
 				// Messages a flush posts extend `posted` as it goes; the count is fixed up front.
 				yield* Effect.forEach(
 					Array.from(
-						{ length: mayPost ? Math.max(groups.length, posted.length) : posted.length },
+						{
+							length: mayPost
+								? Num.ReducerMax.combine(groups.length, posted.length)
+								: posted.length,
+						},
 						(_, index) => index,
 					),
 					(index) =>

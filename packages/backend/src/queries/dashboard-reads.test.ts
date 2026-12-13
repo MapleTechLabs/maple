@@ -85,8 +85,8 @@ const traceWarehouse = (options: {
 	readonly totalSpans?: number
 	/** What a hierarchy read past the caller's window (the widened one) answers instead. */
 	readonly wide?: number | WarehouseConfigError
-	/** A read that never answers: the count, the widened hierarchy read, or the window check. */
-	readonly stalled?: "count" | "wide" | "check"
+	/** A read that never answers: a count (any, or the widened one), the widened hierarchy read, or the window check. */
+	readonly stalled?: "count" | "wideCount" | "wide" | "check"
 }) =>
 	makeWarehouse((sql) => {
 		if (Str.includes("AS relationship")(sql)) {
@@ -102,6 +102,7 @@ const traceWarehouse = (options: {
 		}
 		if (Str.includes("AS spanCount")(sql)) {
 			if (options.stalled === "count") return Effect.never
+			if (options.stalled === "wideCount" && !Str.includes(HINT_END)(sql)) return Effect.never
 			return Effect.succeed([{ spanCount: options.totalSpans ?? options.spans }])
 		}
 		if (Str.includes("MinTimestamp <")(sql))
@@ -262,6 +263,8 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			expect(hierarchyStatements(statements)).toHaveLength(2)
 			expect(result.rows).toHaveLength(3)
 			expect(result.truncated).toBe(false)
+			// Three spans of a longer trace: their number is not the trace's.
+			expect(result.totalSpanCount).toBeUndefined()
 		}),
 	)
 
@@ -288,7 +291,7 @@ describe("makeDashboardReads.spanHierarchy", () => {
 
 	it.effect("keeps the spans around the hint when the hinted read is past the cap too", () =>
 		Effect.gen(function* () {
-			const { warehouse } = traceWarehouse({
+			const { warehouse, statements } = traceWarehouse({
 				recentProbe: [],
 				fullProbe: [],
 				nearProbe: LONG_TRACE,
@@ -304,6 +307,30 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			expect(result.rows[0]?.spanId).toBe("0000000000000000")
 			expect(result.truncated).toBe(true)
 			expect(result.totalSpanCount).toBe(182_340)
+			// No second span read: past the cap already, the wider window is only counted.
+			expect(hierarchyStatements(statements)).toHaveLength(1)
+		}),
+	)
+
+	it.effect("reports no total when a capped trace's wider count does not answer", () =>
+		Effect.gen(function* () {
+			const { warehouse } = traceWarehouse({
+				recentProbe: [],
+				fullProbe: [],
+				nearProbe: LONG_TRACE,
+				spans: 5001,
+				totalSpans: 7000,
+				stalled: "wideCount",
+			})
+			const fiber = yield* makeDashboardReads({ warehouse, queryEngine: makeQueryEngine([]) })
+				.spanHierarchy(tenant, { traceId: TRACE_ID, startTime: HINT_START, endTime: HINT_END })
+				.pipe(Effect.forkChild)
+			yield* TestClock.adjust("25 seconds")
+			const result = yield* Fiber.join(fiber)
+			expect(result.rows).toHaveLength(5000)
+			expect(result.truncated).toBe(true)
+			// 7,000 is the count inside the hint: part of a trace that runs wider, so not its total.
+			expect(result.totalSpanCount).toBeUndefined()
 		}),
 	)
 
@@ -384,6 +411,7 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			const result = yield* Fiber.join(fiber)
 			expect(result.rows).toHaveLength(3)
 			expect(result.rows[0]?.spanId).toBe("0000000000000000")
+			expect(result.totalSpanCount).toBeUndefined()
 			expect(logs.messages).toEqual(["widened trace read hit its deadline"])
 		}),
 	)

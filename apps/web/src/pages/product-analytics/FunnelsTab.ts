@@ -33,7 +33,7 @@ import {
 	TableRow,
 } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { countryLabel } from "../analytics/model/labels"
 import {
@@ -282,17 +282,17 @@ const biggestDrop = (rows: ReadonlyArray<FunnelRow>): Readonly<{ name: string; s
 		null,
 		(worst, row, index) => {
 			const before = rows[index]?.value ?? 0
-			const share = before === 0 ? 0 : 1 - row.value / before
+			const share = before === 0 ? 0 : Num.subtract(1, Num.divideUnsafe(row.value, before))
 			return worst === null || share > worst.share ? { name: row.name, share } : worst
 		},
 	)
 
 const conversionOf = (rows: ReadonlyArray<{ readonly value: number }>): number | null => {
 	const entered = rows[0]?.value ?? 0
-	return entered === 0 ? null : (rows.at(-1)?.value ?? 0) / entered
+	return entered === 0 ? null : Num.divideUnsafe(rows.at(-1)?.value ?? 0, entered)
 }
 
-const points = (magnitude: number): string => `${(magnitude * 100).toFixed(1)} pts`
+const points = (magnitude: number): string => `${Num.multiply(magnitude, 100).toFixed(1)} pts`
 
 /** The same funnel over the window before, once it answered with people in it. */
 const previousOf = (state: ViewState): ReadonlyArray<FunnelRow> | undefined => {
@@ -331,7 +331,7 @@ const Stats = (h: H, state: ViewState, rows: ReadonlyArray<FunnelRow>, keyBy: Fu
 			delta:
 				previousConversion === null || !hasSteps
 					? undefined
-					: Delta(h, { ratio: conversion - previousConversion, format: points }),
+					: Delta(h, { ratio: Num.subtract(conversion, previousConversion), format: points }),
 			subline: last === undefined ? undefined : `${formatNumber(converted)} reached ${last.name}`,
 		}),
 		StatRailItem(h, {
@@ -386,7 +386,9 @@ const LeaversCell = (h: H, row: FunnelRow, dropped: number) => {
 						tone: "muted",
 						numeric: true,
 						className: "shrink-0",
-					}).children(formatPercent(Math.min(1, leaver.count / dropped))),
+					}).children(
+						formatPercent(Num.ReducerMin.combine(1, Num.divideUnsafe(leaver.count, dropped))),
+					),
 				),
 		),
 	)
@@ -408,8 +410,8 @@ const StepsTable = (h: H, rows: ReadonlyArray<FunnelRow>, keyBy: FunnelKeyBy) =>
 		),
 		TableBody(h).children(
 			Arr.map(rows, (row, index) => {
-				const before = index === 0 ? 0 : (rows[index - 1]?.value ?? 0)
-				const dropped = Math.max(0, before - row.value)
+				const before = index === 0 ? 0 : (rows[Num.decrement(index)]?.value ?? 0)
+				const dropped = Num.ReducerMax.combine(0, Num.subtract(before, row.value))
 				return TableRow(h)
 					.key(`${index}:${row.name}`)
 					.children(
@@ -420,15 +422,17 @@ const StepsTable = (h: H, rows: ReadonlyArray<FunnelRow>, keyBy: FunnelKeyBy) =>
 									tone: "muted",
 									numeric: true,
 									className: "w-4",
-								}).children(String(index + 1)),
+								}).children(String(Num.increment(index))),
 								Typography(h, { size: "xs", mono: true, truncate: true }).children(row.name),
 							),
 						),
 						NumericTableCell(h).children(formatNumber(row.value)),
 						NumericTableCell(h).children(
-							entered === 0 ? "–" : formatPercent(row.value / entered),
+							entered === 0 ? "–" : formatPercent(Num.divideUnsafe(row.value, entered)),
 						),
-						NumericTableCell(h).children(before === 0 ? "–" : formatPercent(row.value / before)),
+						NumericTableCell(h).children(
+							before === 0 ? "–" : formatPercent(Num.divideUnsafe(row.value, before)),
+						),
 						NumericTableCell(h).children(index === 0 ? "–" : formatNumber(dropped)),
 						// Nobody reached the step: the query's zeros are not a time.
 						NumericTableCell(h).children(
@@ -486,7 +490,10 @@ const BreakdownTable = (
 	inputs: Readonly<{ label: string; breakdownBy: FunnelBreakdownBy; overall: number }>,
 ) => {
 	const best = Arr.reduce(groups, 0, (max, group) =>
-		Math.max(max, group.entered === 0 ? 0 : group.converted / group.entered),
+		Num.ReducerMax.combine(
+			max,
+			group.entered === 0 ? 0 : Num.divideUnsafe(group.converted, group.entered),
+		),
 	)
 	return Table(h, { variant: "bare", size: "sm", ariaLabel: `Conversion by ${inputs.label}` }).children(
 		TableHeader(h).children(
@@ -500,7 +507,7 @@ const BreakdownTable = (
 		),
 		TableBody(h).children(
 			Arr.map(groups, (group) => {
-				const conversion = group.entered === 0 ? 0 : group.converted / group.entered
+				const conversion = group.entered === 0 ? 0 : Num.divideUnsafe(group.converted, group.entered)
 				return TableRow(h)
 					.key(group.name)
 					.children(
@@ -528,7 +535,7 @@ const BreakdownTable = (
 						),
 						NumericTableCell(h).children(
 							Delta(h, {
-								ratio: conversion - inputs.overall,
+								ratio: Num.subtract(conversion, inputs.overall),
 								format: points,
 								comparedWith: "everyone in this window",
 							}),

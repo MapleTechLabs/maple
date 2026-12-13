@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 /**
  * The parts of a unified diff the telemetry analysis reads: each line, which side it is on, and
  * the new-side line a finding about it can anchor to.
@@ -27,24 +27,24 @@ export const parsePatch = (patch: string | null): ReadonlyArray<DiffLine> => {
 		const hunk = HUNK.exec(raw)
 		if (hunk !== null) {
 			newLine = Number(hunk[1])
-			hunkIndex += 1
+			hunkIndex = Num.increment(hunkIndex)
 			continue
 		}
 		// A deleted file's hunk starts at `+0,0`: test for the first hunk, not for line 0.
 		if (hunkIndex < 0 || Str.startsWith("\\")(raw)) continue
 		if (Str.startsWith("+")(raw)) {
 			lines.push({ kind: "add", text: Str.slice(1)(raw), newLine, hunk: hunkIndex })
-			newLine += 1
+			newLine = Num.increment(newLine)
 		} else if (Str.startsWith("-")(raw)) {
 			lines.push({
 				kind: "del",
 				text: Str.slice(1)(raw),
-				newLine: Math.max(1, newLine),
+				newLine: Num.ReducerMax.combine(1, newLine),
 				hunk: hunkIndex,
 			})
 		} else {
 			lines.push({ kind: "ctx", text: Str.slice(1)(raw), newLine, hunk: hunkIndex })
-			newLine += 1
+			newLine = Num.increment(newLine)
 		}
 	}
 	return lines
@@ -112,7 +112,7 @@ export const emittedNames = (text: string, nearby: string): ReadonlyArray<Emitte
 	const out: Array<EmittedName> = []
 	for (const literal of literalsOf(text)) {
 		const before = Str.slice(0, literal.index)(text)
-		const after = Str.slice(literal.index + literal.value.length + 2)(text)
+		const after = Str.slice(Num.sum(Num.sum(literal.index, literal.value.length), 2))(text)
 		if (SPAN_CALL.test(before)) {
 			out.push({ kind: "span", value: literal.value, templated: literal.templated })
 		} else if (METRIC_CALL.test(before)) {
@@ -148,7 +148,7 @@ const emitsAt = (
 ): boolean => {
 	const text = lines[index]
 	if (text === undefined || isCommentLine(text)) return false
-	const nearby = Arr.join(lines.slice(Math.max(0, index - 4), index), "\n")
+	const nearby = Arr.join(lines.slice(Num.ReducerMax.combine(0, Num.subtract(index, 4)), index), "\n")
 	return Arr.some(
 		emittedNames(text, nearby),
 		(emitted) => emitted.kind === kind && emitted.value === name && !emitted.templated,
@@ -165,7 +165,7 @@ export const lineEmitting = (
 	return Option.getOrUndefined(
 		Option.map(
 			Arr.findFirstIndex(lines, (_, i) => emitsAt(lines, i, name, kind)),
-			(index) => index + 1,
+			(index) => Num.increment(index),
 		),
 	)
 }
@@ -176,4 +176,4 @@ export const lineEmitsAt = (
 	line: number,
 	name: string,
 	kind: EmittedName["kind"],
-): boolean => emitsAt(Str.split("\n")(content), line - 1, name, kind)
+): boolean => emitsAt(Str.split("\n")(content), Num.decrement(line), name, kind)

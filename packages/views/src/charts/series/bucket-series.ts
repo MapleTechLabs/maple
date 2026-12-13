@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { OTHER_COLOR } from "@maple/ui/lib/colors"
 /**
  * Helpers for keeping high-cardinality charts readable by collapsing the
@@ -39,13 +39,13 @@ export function bucketCategorical(
 	rows: ReadonlyArray<CategoricalRow>,
 	max: number = MAX_CATEGORICAL,
 ): CategoricalRow[] {
-	const sorted = [...rows].sort((a, b) => b.value - a.value)
+	const sorted = [...rows].sort((a, b) => Num.subtract(b.value, a.value))
 	if (max <= 1) return sorted
 	if (sorted.length <= max) return sorted
 
-	const head = sorted.slice(0, max - 1)
-	const tail = sorted.slice(max - 1)
-	const otherValue = Arr.reduce(tail, 0, (sum, r) => sum + r.value)
+	const head = sorted.slice(0, Num.decrement(max))
+	const tail = sorted.slice(Num.decrement(max))
+	const otherValue = Arr.reduce(tail, 0, (sum, r) => Num.sum(sum, r.value))
 	return [...head, { name: OTHER_LABEL, value: otherValue, collapsedCount: tail.length }]
 }
 
@@ -82,14 +82,14 @@ export function bucketTimeseries<Row extends Record<string, unknown>>(
 		for (const key of seriesKeys) {
 			const v = row[key]
 			if (typeof v === "number" && Number.isFinite(v)) {
-				totals.set(key, (totals.get(key) ?? 0) + Math.abs(v))
+				totals.set(key, Num.sum(totals.get(key) ?? 0, Math.abs(v)))
 			}
 		}
 	}
 
-	const ranked = [...seriesKeys].sort((a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0))
-	const topKeys = ranked.slice(0, max - 1)
-	const tailKeys = new Set(ranked.slice(max - 1))
+	const ranked = [...seriesKeys].sort((a, b) => Num.subtract(totals.get(b) ?? 0, totals.get(a) ?? 0))
+	const topKeys = ranked.slice(0, Num.decrement(max))
+	const tailKeys = new Set(ranked.slice(Num.decrement(max)))
 
 	const topSet = new Set(topKeys)
 	const newRows = Arr.map(rows, (row) => {
@@ -102,7 +102,7 @@ export function bucketTimeseries<Row extends Record<string, unknown>>(
 			if (topSet.has(key)) {
 				next[key] = row[key]
 			} else if (tailKeys.has(key)) {
-				other += num
+				other = Num.sum(other, num)
 			}
 		}
 		next[OTHER_LABEL] = other

@@ -11,7 +11,7 @@ import { ShiftTimeline } from "@maple/views/kit/ShiftTimeline"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, String as Str } from "effect"
 import {
 	gapBarId,
 	previewRows,
@@ -55,7 +55,7 @@ const WIDE_GAP_LINKS = 6
 /** "10 Nov to 23 Nov": the first and last day shown. */
 const periodLabel = (fromMs: number, toMs: number, timeZone: string): string => {
 	const day = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" })
-	return `${day.format(fromMs)} to ${day.format(toMs - 1)}`
+	return `${day.format(fromMs)} to ${day.format(Num.decrement(toMs))}`
 }
 
 const SummaryLine = <M>(
@@ -77,7 +77,7 @@ const GapLinks = <M>(h: Html.H<M>, options: CoveragePreviewOptions<M>) => {
 		count > shown &&
 		Typography(h, { size: "xs", tone: "muted", className })
 			.key(`more-${shown}`)
-			.children(`and ${count - shown} more on the timeline`)
+			.children(`and ${Num.subtract(count, shown)} more on the timeline`)
 	return HStack(h, { gap: "1", wrap: true }).children(
 		Arr.map(Arr.take(options.gaps, WIDE_GAP_LINKS), (gap, index) =>
 			Button(
@@ -101,7 +101,7 @@ const GapLinks = <M>(h: Html.H<M>, options: CoveragePreviewOptions<M>) => {
 const GapSummary = <M>(h: Html.H<M>, options: CoveragePreviewOptions<M>) => {
 	const scope = {
 		timeZone: options.timeZone,
-		checkedFromMs: Math.max(options.fromMs, options.nowMs),
+		checkedFromMs: Num.ReducerMax.combine(options.fromMs, options.nowMs),
 		checkedToMs: options.toMs,
 	}
 	const summary = gapSummary(options.gaps, scope)

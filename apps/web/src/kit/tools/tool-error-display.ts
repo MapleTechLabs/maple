@@ -9,7 +9,7 @@
 // span of text the grouping really did ignore.
 
 import { MSG_TEXT_REDACTIONS } from "@maple/domain/tinybird/fingerprint"
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { matchAllIndexed } from "@maple/strings"
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
@@ -68,7 +68,8 @@ export function commonErrorPrefix(texts: ReadonlyArray<string>): string {
 	let length = first.length
 	for (const text of rest) {
 		let index = 0
-		while (index < length && index < text.length && first[index] === text[index]) index++
+		while (index < length && index < text.length && first[index] === text[index])
+			index = Num.increment(index)
 		length = index
 	}
 	return Option.match(
@@ -76,7 +77,7 @@ export function commonErrorPrefix(texts: ReadonlyArray<string>): string {
 		{
 			onNone: () => "",
 			onSome: (cut) => {
-				const prefix = Str.slice(0, cut + 2)(first)
+				const prefix = Str.slice(0, Num.sum(cut, 2))(first)
 				return Arr.every(texts, (text) => text.length > prefix.length) ? prefix : ""
 			},
 		},
@@ -150,26 +151,26 @@ interface Claim {
 function redactedRanges(text: string): ReadonlyArray<Claim> {
 	const claims: Claim[] = Arr.map(matchAllIndexed(text, TIMESTAMPS), (match) => ({
 		start: match.index,
-		end: match.index + match[0].length,
+		end: Num.sum(match.index, match[0].length),
 		label: "<ts>",
 	}))
 	for (const [pattern, replacement] of MSG_TEXT_REDACTIONS) {
 		for (const match of matchAllIndexed(text, new RegExp(pattern, "g"))) {
 			const start = match.index
-			const end = start + match[0].length
+			const end = Num.sum(start, match[0].length)
 			if (end === start || Arr.some(claims, (claim) => start < claim.end && end > claim.start)) continue
-			const label = maskLabel(match[0], replacement, text[start - 1] ?? "", text[end] ?? "")
+			const label = maskLabel(match[0], replacement, text[Num.decrement(start)] ?? "", text[end] ?? "")
 			if (label !== undefined) claims.push({ start, end, label })
 		}
 	}
-	return claims.sort((a, b) => a.start - b.start)
+	return claims.sort((a, b) => Num.subtract(a.start, b.start))
 }
 
 /** An index inside brackets is the same bug at another position: `[*]`. */
 function withIndexMasks(text: string, claims: ReadonlyArray<Claim>): ReadonlyArray<Claim> {
 	return Arr.map(claims, (claim) =>
-		claim.label === "<n>" && text[claim.start - 1] === "[" && text[claim.end] === "]"
-			? { start: claim.start - 1, end: claim.end + 1, label: "[*]" }
+		claim.label === "<n>" && text[Num.decrement(claim.start)] === "[" && text[claim.end] === "]"
+			? { start: Num.decrement(claim.start), end: Num.increment(claim.end), label: "[*]" }
 			: claim,
 	)
 }
@@ -190,7 +191,7 @@ function plainTokens(text: string, emphasizeQuoted: { value: boolean }): ErrorTe
 			if (Str.startsWith('"')(value)) emphasizeQuoted.value = false
 			tokens.push({ kind: "value", text: value })
 		}
-		cursor = match.index + value.length
+		cursor = Num.sum(match.index, value.length)
 	}
 	if (cursor < text.length) tokens.push({ kind: "text", text: Str.slice(cursor)(text) })
 	return tokens
@@ -234,7 +235,7 @@ export function errorTextTokens(text: string): ReadonlyArray<ErrorTextToken> {
 					: { kind: "mask" as const, label: "[*]", raw: segment[0] },
 			),
 		})
-		cursor = match.index + match[0].length
+		cursor = Num.sum(match.index, match[0].length)
 	}
 	tokens.push(...outsideTokens(Str.slice(cursor)(text), emphasizeQuoted))
 
@@ -264,7 +265,7 @@ export type ErrorPath = ReadonlyArray<string | number>
 /** The last `at [...]` path of a message, as keys and indices. */
 export function parseErrorPath(text: string): ErrorPath | undefined {
 	const matches = [...Str.matchAll(AT_PATH)(text)]
-	const last = matches[matches.length - 1]
+	const last = matches[Num.decrement(matches.length)]
 	if (last === undefined) return undefined
 	return Arr.map([...Str.matchAll(PATH_SEGMENT)(last[1] ?? "")], (segment) => {
 		if (segment[2] !== undefined) return Number(segment[2])
@@ -338,7 +339,7 @@ export function whatsWrong(text: string, args: unknown): WhatsWrongHint | undefi
 	}
 
 	if (MISSING_KEY.test(text)) {
-		const key = path[path.length - 1]
+		const key = path[Num.decrement(path.length)]
 		const parentPath = path.slice(0, -1)
 		const parent = resolveErrorPath(args, parentPath)
 		if (
@@ -352,8 +353,8 @@ export function whatsWrong(text: string, args: unknown): WhatsWrongHint | undefi
 		if (parentPath.length === 0) {
 			return { subject: key, text: "is required, and the arguments have no such key." }
 		}
-		const owner = parentPath[parentPath.length - 1]
-		const collection = parentPath[parentPath.length - 2]
+		const owner = parentPath[Num.decrement(parentPath.length)]
+		const collection = parentPath[Num.subtract(parentPath.length, 2)]
 		return {
 			subject: formatErrorPath(parentPath),
 			text:
@@ -384,23 +385,29 @@ export function variantDifferences(texts: ReadonlyArray<string>): ReadonlyArray<
 	const [reference] = texts
 	if (texts.length < 2 || reference === undefined)
 		return Arr.map(texts, (text) => ({ before: "", middle: text, after: "" }))
-	const shortest = Math.min(...Arr.map(texts, (text) => text.length))
+	const shortest = Num.ReducerMin.combineAll(Arr.map(texts, (text) => text.length))
 	let start = 0
-	while (start < shortest && Arr.every(texts, (text) => text[start] === reference[start])) start++
+	while (start < shortest && Arr.every(texts, (text) => text[start] === reference[start]))
+		start = Num.increment(start)
 	let end = 0
 	while (
-		end < shortest - start &&
-		Arr.every(texts, (text) => text[text.length - 1 - end] === reference[reference.length - 1 - end])
+		end < Num.subtract(shortest, start) &&
+		Arr.every(
+			texts,
+			(text) =>
+				text[Num.subtract(Num.decrement(text.length), end)] ===
+				reference[Num.subtract(Num.decrement(reference.length), end)],
+		)
 	) {
-		end++
+		end = Num.increment(end)
 	}
 	return Arr.map(texts, (text) => {
 		let from = start
-		let to = text.length - end
+		let to = Num.subtract(text.length, end)
 		// An index reads as `[0]`, not `0`.
-		if (text[from - 1] === "[" && text[to] === "]") {
-			from -= 1
-			to += 1
+		if (text[Num.decrement(from)] === "[" && text[to] === "]") {
+			from = Num.decrement(from)
+			to = Num.increment(to)
 		}
 		const prefix = Str.replace(/\s+/g, " ")(Str.slice(0, from)(text))
 		const at = Str.lastIndexOf(" at ")(prefix)
@@ -409,7 +416,7 @@ export function variantDifferences(texts: ReadonlyArray<string>): ReadonlyArray<
 		const pathTail = /^(?:\[(?:"(?:[^"\\]|\\.)*"|\d+)\])+/.exec(suffix)?.[0]
 		return {
 			before: Option.match(at, {
-				onSome: (index) => Str.slice(index + 4)(prefix),
+				onSome: (index) => Str.slice(Num.sum(index, 4))(prefix),
 				onNone: () =>
 					prefix.length > VARIANT_CONTEXT ? `…${Str.slice(-VARIANT_CONTEXT)(prefix)}` : prefix,
 			}),
@@ -446,7 +453,10 @@ const shorten = (value: string, max: number): { readonly text: string; readonly 
 	const json = stringify(value)
 	if (value.length <= max) return { text: json, hiddenBytes: 0 }
 	const kept = stringify(Str.slice(0, max)(value))
-	return { text: `${Str.slice(0, -1)(kept)} …"`, hiddenBytes: utf8Bytes(json) - utf8Bytes(kept) }
+	return {
+		text: `${Str.slice(0, -1)(kept)} …"`,
+		hiddenBytes: Num.subtract(utf8Bytes(json), utf8Bytes(kept)),
+	}
 }
 
 const describeType = (value: unknown): string =>
@@ -504,12 +514,12 @@ export function payloadLines(value: unknown, message: string): ReadonlyArray<Pay
 				: Rec.toEntries(node)
 			lines.push({ depth, text: `${label}${open}`, highlight })
 			Arr.forEach(entries, ([key, inner], index) => {
-				const innerComma = index < entries.length - 1 ? "," : ""
+				const innerComma = index < Num.decrement(entries.length) ? "," : ""
 				const innerAt = [...at, key]
 				// A sibling item of an array the path runs through: its shape alone.
 				if (Arr.isArray(node) && onPath && !isPrefix(innerAt, path) && !highlight) {
 					lines.push({
-						depth: depth + 1,
+						depth: Num.increment(depth),
 						text: `${outlineOf(inner)}${innerComma}`,
 						highlight: false,
 						folded: `item [${key}] · ${utf8Bytes(stringify(inner)).toLocaleString()} B`,
@@ -517,14 +527,14 @@ export function payloadLines(value: unknown, message: string): ReadonlyArray<Pay
 					return
 				}
 				const innerLabel = Arr.isArray(node) ? "" : `${stringify(key)}: `
-				walk(inner, innerAt, depth + 1, innerLabel, innerComma, highlight)
+				walk(inner, innerAt, Num.increment(depth), innerLabel, innerComma, highlight)
 			})
 			if (isTarget && missing) {
 				lines.push({
-					depth: depth + 1,
+					depth: Num.increment(depth),
 					text: "",
 					highlight: true,
-					missingKey: String(path[path.length - 1]),
+					missingKey: String(path[Num.decrement(path.length)]),
 				})
 			}
 			lines.push({ depth, text: `${close}${comma}`, highlight })
@@ -566,7 +576,9 @@ export function payloadLines(value: unknown, message: string): ReadonlyArray<Pay
 
 /** The bytes a set of lines shows, for "Showing 412 of 2,753 B". */
 export const payloadLinesBytes = (lines: ReadonlyArray<PayloadLine>): number =>
-	Arr.reduce(lines, 0, (sum, line) => sum + utf8Bytes(line.text) + line.depth * 2)
+	Arr.reduce(lines, 0, (sum, line) =>
+		Num.sum(Num.sum(sum, utf8Bytes(line.text)), Num.multiply(line.depth, 2)),
+	)
 
 /** A payload that parses as JSON, or `undefined` for one that does not — which
  *  includes one the read truncated. */
@@ -593,7 +605,7 @@ export type FailureStatus =
 const STOPPED_EXPECTED_FAILURES = 3
 
 /** A last failure this recent is happening now, whatever came after it. */
-const ONGOING_WITHIN_MS = 60 * 60_000
+const ONGOING_WITHIN_MS = Num.multiply(60, 60_000)
 
 /**
  * Whether a group — or a whole tool — has stopped failing.
@@ -612,9 +624,11 @@ export function failureStatus(input: {
 	readonly calls: number
 	readonly nowMs: number
 }): FailureStatus {
-	if (input.nowMs - input.lastSeen < ONGOING_WITHIN_MS) return { kind: "ongoing", lastSeen: input.lastSeen }
+	if (Num.subtract(input.nowMs, input.lastSeen) < ONGOING_WITHIN_MS)
+		return { kind: "ongoing", lastSeen: input.lastSeen }
 	if (input.callsSince === 0) return { kind: "quiet", since: input.lastSeen }
-	const expected = input.calls > 0 ? (input.callsSince * input.failures) / input.calls : 0
+	const expected =
+		input.calls > 0 ? Num.divideUnsafe(Num.multiply(input.callsSince, input.failures), input.calls) : 0
 	return expected >= STOPPED_EXPECTED_FAILURES
 		? { kind: "stopped", since: input.lastSeen, callsSince: input.callsSince }
 		: { kind: "ongoing", lastSeen: input.lastSeen }
@@ -628,12 +642,12 @@ export function errorTrendBucket(
 	startMs: number,
 	endMs: number,
 ): { readonly seconds: number; readonly unit: string } {
-	const hours = (endMs - startMs) / (HOUR * 1000)
-	if (hours <= 6) return { seconds: HOUR / 2, unit: "30 min" }
-	if (hours <= 24) return { seconds: 3 * HOUR, unit: "3 hours" }
-	if (hours <= 72) return { seconds: 12 * HOUR, unit: "12 hours" }
-	if (hours <= 31 * 24) return { seconds: 24 * HOUR, unit: "day" }
-	return { seconds: 7 * 24 * HOUR, unit: "week" }
+	const hours = Num.divideUnsafe(Num.subtract(endMs, startMs), Num.multiply(HOUR, 1000))
+	if (hours <= 6) return { seconds: Num.divideUnsafe(HOUR, 2), unit: "30 min" }
+	if (hours <= 24) return { seconds: Num.multiply(3, HOUR), unit: "3 hours" }
+	if (hours <= 72) return { seconds: Num.multiply(12, HOUR), unit: "12 hours" }
+	if (hours <= Num.multiply(31, 24)) return { seconds: Num.multiply(24, HOUR), unit: "day" }
+	return { seconds: Num.multiply(Num.multiply(7, 24), HOUR), unit: "week" }
 }
 
 /**
@@ -649,10 +663,11 @@ export function fillTrend(
 	endMs: number,
 	seconds: number,
 ): ReadonlyArray<number> {
-	const step = seconds * 1000
-	const first = Math.floor(startMs / step) * step
+	const step = Num.multiply(seconds, 1000)
+	const first = Num.multiply(Math.floor(Num.divideUnsafe(startMs, step)), step)
 	const counts = new Map(Arr.map(trend, (point) => [point.bucket, point.calls]))
 	const out: number[] = []
-	for (let bucket = first; bucket <= endMs; bucket += step) out.push(counts.get(bucket) ?? 0)
+	for (let bucket = first; bucket <= endMs; bucket = Num.sum(bucket, step))
+		out.push(counts.get(bucket) ?? 0)
 	return out
 }

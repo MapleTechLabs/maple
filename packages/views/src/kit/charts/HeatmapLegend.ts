@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { LEGEND_BLOCK_H } from "../../charts/heatmap-layout"
 import type { HeatmapLegendInputs } from "../../charts/heatmap-legend"
 import { formatScalar, rampPositionOf, roundTick, valueAtRampPosition } from "../../charts/heatmap-model"
@@ -45,12 +45,16 @@ export const HeatmapLegend = <M>(h: Html.H<M>, inputs: HeatmapLegendInputs) => {
 			HStack(h, { align: "stretch", className: "relative gap-0.5" })
 				.attr("style", styleText({ height: `${LEGEND_BAR_H}px` }))
 				.children(
-					Arr.map(Arr.range(0, LEGEND_STEPS - 1), (index) =>
+					Arr.map(Arr.range(0, Num.decrement(LEGEND_STEPS)), (index) =>
 						h.div.attrs({
 							class: "flex-1 rounded-sm",
 							style: styleText({
 								"background-color": inputs.colorAt(
-									valueAtRampPosition((index + 0.5) / LEGEND_STEPS, domain, scaleType),
+									valueAtRampPosition(
+										Num.divideUnsafe(Num.sum(index, 0.5), LEGEND_STEPS),
+										domain,
+										scaleType,
+									),
 								),
 							}),
 						}),
@@ -60,10 +64,10 @@ export const HeatmapLegend = <M>(h: Html.H<M>, inputs: HeatmapLegendInputs) => {
 							"aria-hidden": "true",
 							class: "pointer-events-none absolute -translate-x-1/2 rounded-full",
 							style: styleText({
-								left: `${rampPositionOf(inputs.hovered, domain, scaleType) * 100}%`,
+								left: `${Num.multiply(rampPositionOf(inputs.hovered, domain, scaleType), 100)}%`,
 								top: "-2px",
 								width: "2px",
-								height: `${LEGEND_BAR_H + 4}px`,
+								height: `${Num.sum(LEGEND_BAR_H, 4)}px`,
 								background: "var(--foreground)",
 							}),
 						}),
@@ -74,7 +78,7 @@ export const HeatmapLegend = <M>(h: Html.H<M>, inputs: HeatmapLegendInputs) => {
 						.attrs({
 							class: "absolute tabular-nums text-muted-foreground",
 							style: styleText({
-								left: `${t * 100}%`,
+								left: `${Num.multiply(t, 100)}%`,
 								transform: translateFor(anchor),
 								"font-size": `${LEGEND_FONT_PX}px`,
 								"line-height": "1",

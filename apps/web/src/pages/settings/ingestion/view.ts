@@ -13,7 +13,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../kit/docs"
 import { NO_KEYS, serverKey, type SetupKeys } from "../../../kit/guided-setup"
@@ -47,7 +47,10 @@ const connectionOf = (ctx: IngestionCtx) => {
 	return {
 		isConnected: real.length > 0,
 		serviceCount: real.length,
-		spansPerMinute: Arr.reduce(real, 0, (sum, row) => sum + row.spanCount) / 60,
+		spansPerMinute: Num.divideUnsafe(
+			Arr.reduce(real, 0, (sum, row) => Num.sum(sum, row.spanCount)),
+			60,
+		),
 		keys: AsyncResult.isSuccess(keys)
 			? ({ privateKey: keys.value.private_key, publicKey: keys.value.public_key } satisfies SetupKeys)
 			: NO_KEYS,
@@ -71,7 +74,7 @@ const unknownStatusBanner = (h: H) =>
 const statusBanner = (h: H, ctx: IngestionCtx) => {
 	if (AsyncResult.isFailure(ctx.queries.overview)) return unknownStatusBanner(h)
 	const connection = connectionOf(ctx)
-	const spansPerMinute = Math.round(connection.spansPerMinute)
+	const spansPerMinute = Num.round(connection.spansPerMinute, 0)
 	return Panel(h, { className: BANNER_CLASS }).children(
 		connection.isConnected
 			? StatusDot(h, { tone: "ok", size: "lg" })

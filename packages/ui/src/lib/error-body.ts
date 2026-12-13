@@ -8,7 +8,7 @@
  * shape here — pure, testable, no React — and let the component paint it.
  */
 
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
@@ -25,7 +25,7 @@ export interface ErrorBody {
 /** Cheap pre-check so we don't hand every plain sentence to `JSON.parse`. */
 function looksLikeJson(text: string): boolean {
 	const first = text[0]
-	const last = text[text.length - 1]
+	const last = text[Num.decrement(text.length)]
 	return (first === "{" && last === "}") || (first === "[" && last === "]")
 }
 
@@ -81,8 +81,8 @@ export function tokenizeJson(source: string): JsonToken[] {
 	const tokens: JsonToken[] = []
 
 	const push = (text: string, type: JsonTokenType) => {
-		const last = tokens[tokens.length - 1]
-		if (last !== undefined && last.type === type) last.text += text
+		const last = tokens[Num.decrement(tokens.length)]
+		if (last !== undefined && last.type === type) last.text = `${last.text}${text}`
 		else tokens.push({ text, type })
 	}
 

@@ -22,7 +22,7 @@ import {
 	type ListTracesInput,
 	type Trace,
 } from "@maple/web-data/warehouse/traces"
-import { Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { TracesSearch } from "../route/search"
 import { autocompleteLookup, LookupNames } from "../kit/autocomplete-lookups"
@@ -190,7 +190,7 @@ export const ListTracesArgs = Schema.Struct({
 export type ListTracesArgs = typeof ListTracesArgs.Type
 
 /** The warehouse rows the pages so far consumed: the next page starts there. */
-const nextOffset = (pages: ReadonlyArray<TracesPage>): number => pages.length * PAGE_SIZE
+const nextOffset = (pages: ReadonlyArray<TracesPage>): number => Num.multiply(pages.length, PAGE_SIZE)
 
 /**
  * The table's rows, a page of `PAGE_SIZE` at a time. A page that came back full before the noise

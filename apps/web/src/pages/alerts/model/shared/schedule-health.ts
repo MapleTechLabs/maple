@@ -1,7 +1,7 @@
 import { MAX_ONCALL_REPORTED_GAPS, ONCALL_GAP_LOOKAHEAD_MS } from "@maple/domain/http"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import { pluralize } from "@maple/ui/lib/format"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { memberOf, type OrgMember } from "./org-members"
 
 // What is wrong with a schedule, in words: stretches nobody covers, and participants who left the
@@ -11,7 +11,7 @@ type Members = ReadonlyArray<OrgMember> | null
 
 type Health = Pick<V2OnCallSchedule, "coverage_gaps" | "departed_user_ids">
 
-const LOOKAHEAD_DAYS = Math.round(ONCALL_GAP_LOOKAHEAD_MS / 86_400_000)
+const LOOKAHEAD_DAYS = Num.round(Num.divideUnsafe(ONCALL_GAP_LOOKAHEAD_MS, 86_400_000), 0)
 
 /** "3 gaps in the next 14 days"; none for a schedule with no gap ahead. The API reports up to 20. */
 export const coverageGapsText = (schedule: Health): Option.Option<string> => {
@@ -47,7 +47,7 @@ const nameList = new Intl.ListFormat("en-GB", { type: "conjunction" })
  */
 export const departedSentence = (members: Members, schedule: Health): Option.Option<string> => {
 	const named = namedDeparted(members, schedule)
-	const unnamed = schedule.departed_user_ids.length - named.length
+	const unnamed = Num.subtract(schedule.departed_user_ids.length, named.length)
 	// Alone, the unnamed one opens the sentence.
 	const one = named.length === 0 ? "A former member" : "a former member"
 	const others = unnamed === 0 ? [] : [unnamed === 1 ? one : `${unnamed} former members`]

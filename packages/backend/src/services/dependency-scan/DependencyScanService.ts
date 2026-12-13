@@ -22,7 +22,17 @@ import {
 import type { OrgId, UserId } from "@maple/primitives"
 import type { DependencyFindingStatus } from "@maple/domain/dependency-scan"
 import { EdgeCacheService } from "@maple/cache"
-import { Clock, Context, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
@@ -47,7 +57,7 @@ export const FINDINGS_LIMIT = 500
 /** Findings read before ranking, so a deployed older finding is not cut before its traffic counts. */
 const FINDINGS_CANDIDATES = 2000
 /** Production is what services served over the last day. */
-const RUNNING_WINDOW_MS = 24 * 60 * 60 * 1000
+const RUNNING_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 /** Unscanned running commits queued per read, busiest first; the next read queues more. */
 export const PRODUCTION_SCANS_PER_READ = 10
 
@@ -84,8 +94,8 @@ export class RunningCommits extends Context.Service<
 						.getOrCompute(
 							{
 								bucket: RUNNING_COMMITS_CACHE_BUCKET,
-								key: `${tenant.orgId}:${Math.floor(window.endMs / RUNNING_COMMITS_CACHE_MS)}`,
-								ttlSeconds: (2 * RUNNING_COMMITS_CACHE_MS) / 1000,
+								key: `${tenant.orgId}:${Math.floor(Num.divideUnsafe(window.endMs, RUNNING_COMMITS_CACHE_MS))}`,
+								ttlSeconds: Num.divideUnsafe(Num.multiply(2, RUNNING_COMMITS_CACHE_MS), 1000),
 								schema: RunningCommitRows,
 							},
 							warehouse.compiledQuery(
@@ -345,7 +355,7 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 			) {
 				const now = yield* Clock.currentTimeMillis
 				const rows = yield* runningCommits.read(tenant, {
-					startMs: now - RUNNING_WINDOW_MS,
+					startMs: Num.subtract(now, RUNNING_WINDOW_MS),
 					endMs: now,
 				})
 				const withSha = Arr.flatMap(rows, (row) =>
@@ -496,10 +506,12 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 				)
 				const ranked = Arr.map(rows, (row, order) => {
 					const services = byFinding.get(findingKey(row)) ?? []
-					const spans = Arr.reduce(services, 0, (sum, service) => sum + service.spanCount)
+					const spans = Arr.reduce(services, 0, (sum, service) => Num.sum(sum, service.spanCount))
 					return { row, order, services, score: riskScore(row, spans) }
 				})
-					.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.order - b.order))
+					.sort((a, b) =>
+						b.score !== a.score ? Num.subtract(b.score, a.score) : Num.subtract(a.order, b.order),
+					)
 					.slice(0, FINDINGS_LIMIT)
 				yield* Effect.annotateCurrentSpan({
 					"result.rowCount": ranked.length,

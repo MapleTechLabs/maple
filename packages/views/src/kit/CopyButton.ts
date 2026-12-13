@@ -4,7 +4,7 @@ import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Record as Rec, Schema } from "effect"
 import { afterCopyStatusHold, CopyStatus } from "./copy-button.helpers"
 import {
 	copyButtonStatusStyles,
@@ -228,7 +228,7 @@ export const CopyButton = CopyButtonDef.make({
 	init: () => ({ status: "idle", generation: 0 }),
 	update: {
 		ClickedCopy: ($) => {
-			const generation = $.model.generation + 1
+			const generation = Num.increment($.model.generation)
 			return $.props.value === ""
 				? $.evolve({ generation, status: "error" }).run(WaitCopyStatus.make({ generation }))
 				: $.evolve({ generation }).run(WriteClipboard.make({ text: $.props.value, generation }))

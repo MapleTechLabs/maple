@@ -92,7 +92,14 @@ export class GcpSecurityEventsService extends Context.Service<
 			const [row] = yield* dbExecute((db) =>
 				db.run(
 					PG.from(GcpConnectors)
-						.select("id", "orgId", "projectId", "scopeId", "securityEnabled")
+						.select(
+							"id",
+							"orgId",
+							"projectId",
+							"scopeId",
+							"securityEnabled",
+							"securityGeneration",
+						)
 						.where(($) => [$.id.eq(connectorId.value)])
 						.limit(1),
 				),
@@ -125,30 +132,16 @@ export class GcpSecurityEventsService extends Context.Service<
 					state.state === "enabled",
 			)
 			if (!readable) return ignored("unknown_location")
-			yield* store.upsertFindings(
-				[
-					{
-						...finding,
-						orgId: row.orgId,
-						provider: "gcp",
-						connectionId: row.id,
-						accountId,
-						region,
-						source: "security_command_center",
-					},
-				],
-				now,
-			)
-			yield* store.recordPush(
-				{
-					orgId: row.orgId,
-					provider: "gcp",
-					connectionId: row.id,
-					region,
-					source: "security_command_center",
-				},
-				now,
-			)
+			const feed = {
+				orgId: row.orgId,
+				provider: "gcp",
+				connectionId: row.id,
+				securityGeneration: row.securityGeneration,
+				region,
+				source: "security_command_center",
+			} as const
+			const accepted = yield* store.upsertFindings([{ ...finding, ...feed, accountId }], now)
+			if (!accepted || !(yield* store.recordPush(feed, now))) return ignored("security_off")
 			yield* Effect.annotateCurrentSpan({
 				"maple.cloud_security.severity": finding.severity,
 				"maple.cloud_security.status": finding.status,

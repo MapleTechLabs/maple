@@ -16,7 +16,7 @@ import { LOG_LIMIT } from "@maple/views/kit/traces/SpanQueries"
 import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { hrefFor, queryOf } from "../../route"
 import { hasNewDataSince, type NativePageProps } from "../../context"
@@ -152,7 +152,7 @@ export const LocalTraceDetailPageNoDeps = LocalTraceDetailDef.make({
 		ClickedBack: ($) => $.run(GoBack.make({ fallbackHash: backFallbackHash($.props) })),
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshTraceDetail.make({}))
 				.run(RefetchedInPlace.make({}))
@@ -207,11 +207,13 @@ export const LocalTraceDetailPageNoDeps = LocalTraceDetailDef.make({
 		// A log the source no longer has: the panel reads again (its `refreshKey`).
 		ReadSpanLog: ($, { log }) =>
 			log === null
-				? $.evolve({ refreshVersion: $.model.refreshVersion + 1 })
+				? $.evolve({ refreshVersion: Num.increment($.model.refreshVersion) })
 				: $.evolve({
 						sheetLog: log,
 						isSheetOpen: true,
-						sheetSession: $.model.isSheetOpen ? $.model.sheetSession : $.model.sheetSession + 1,
+						sheetSession: $.model.isSheetOpen
+							? $.model.sheetSession
+							: Num.increment($.model.sheetSession),
 						sheetHash: hashOf($.props),
 					}),
 		RequestedCloseSheet: ($) => $.evolve({ isSheetOpen: false }),

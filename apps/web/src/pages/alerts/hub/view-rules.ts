@@ -16,7 +16,7 @@ import { ruleMenuId } from "./def"
 import type { HubState } from "./state"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { GatedMenuEntries } from "../../../kit/GatedControl"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { View } from "effect/ui"
@@ -31,9 +31,9 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { BUCKETS, ROW_GRID, type RowInputs, ruleMenuEntries, ruleRow, WIDE_ONLY } from "./view-rules-row"
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 const RIBBON_DAYS = 7
-const RIBBON_CELLS = RIBBON_DAYS * 4
+const RIBBON_CELLS = Num.multiply(RIBBON_DAYS, 4)
 const FIRED_WINDOW_DAYS = 30
 const RENDER_LIMIT = 100
 
@@ -46,7 +46,7 @@ const capGroups = <T>(groups: ReadonlyArray<TagGroup<T>>, limit: number): Array<
 				? acc
 				: {
 						out: [...acc.out, { ...group, items: group.items.slice(0, acc.left) }],
-						left: acc.left - group.items.length,
+						left: Num.subtract(acc.left, group.items.length),
 					},
 	).out
 
@@ -72,9 +72,9 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 	)
 	const bucketCounts = new Map<RuleBucket, number>()
 	Arr.forEach(Arr.fromIterable(bucketByRuleId.values()), (bucket) => {
-		bucketCounts.set(bucket, (bucketCounts.get(bucket) ?? 0) + 1)
+		bucketCounts.set(bucket, Num.increment(bucketCounts.get(bucket) ?? 0))
 	})
-	const cutoff = now - FIRED_WINDOW_DAYS * DAY_MS
+	const cutoff = Num.subtract(now, Num.multiply(FIRED_WINDOW_DAYS, DAY_MS))
 	const firedByRuleId = new Map(
 		Arr.map(rules, (rule) => [
 			rule.id,
@@ -82,7 +82,7 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 				.length,
 		]),
 	)
-	const totalFired = Arr.reduce([...firedByRuleId.values()], 0, (sum, n) => sum + n)
+	const totalFired = Arr.reduce([...firedByRuleId.values()], 0, (sum, n) => Num.sum(sum, n))
 	const query = Str.toLowerCase(Str.trim(model.rulesQuery))
 	const filtered = Arr.filter(rules, (rule) => {
 		if (status !== undefined && bucketByRuleId.get(rule.id) !== status) return false
@@ -96,11 +96,11 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 	const groups = groupByTag(filtered, (rule) => rule.tags)
 	// One group of untagged rules is the whole list: its "No tag" header says nothing.
 	const isLoneUntagged = groups.length === 1 && groups[0]?.key === UNTAGGED_KEY
-	const totalRows = Arr.reduce(groups, 0, (sum, group) => sum + group.items.length)
+	const totalRows = Arr.reduce(groups, 0, (sum, group) => Num.sum(sum, group.items.length))
 	const isCapped = !model.isShowingAllRules && totalRows > RENDER_LIMIT
 	const visibleGroups = isCapped ? capGroups(groups, RENDER_LIMIT) : groups
 	const destinationsById = new Map(Arr.map(destinations, (d) => [d.id, d]))
-	const ribbonRange = { min: now - RIBBON_DAYS * DAY_MS, max: now }
+	const ribbonRange = { min: Num.subtract(now, Num.multiply(RIBBON_DAYS, DAY_MS)), max: now }
 
 	const rowOf = (rule: AlertRuleDocument, groupKey: string) => {
 		const menuId = ruleMenuId(rule.id, groupKey)

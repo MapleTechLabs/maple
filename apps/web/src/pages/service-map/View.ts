@@ -12,7 +12,7 @@ import { ServiceMapView as MapView } from "@maple/views/kit/service-map/ServiceM
 import { HStack } from "@maple/views/kit/Stack"
 import { DB_NODE_PREFIX, parseDbNodeId } from "@maple/views/service-map/graph/service-map-utils"
 import type * as ServiceMap from "@maple/views/service-map/map/service-map"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AsyncResult } from "effect/reactivity"
 import { LONG_RANGE_PRESET_VALUES } from "../../kit/time-range-picker"
@@ -23,6 +23,7 @@ import { environmentEntries } from "../../kit/EnvironmentSwitcher"
 import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
 import { asData } from "../overview/derive"
+import { DeclaredBindings } from "./DeclaredBindings"
 import { DatabasePanel } from "./DbPanel"
 import {
 	ALL_ENVIRONMENTS,
@@ -147,7 +148,7 @@ const serviceDetail = (h: H, state: MapState, serviceId: string) => {
 		infrastructure: {
 			selected: state.model.serviceTab,
 			onSelect: (value) => Msg.PickedServiceTab({ value }),
-			count: workloads.length + runtimes.length,
+			count: Num.sum(workloads.length, runtimes.length),
 			content: () => InfrastructureTab(h, workloads, runtimes, pickTimeSearch(props.search)),
 		},
 	})
@@ -299,6 +300,7 @@ export const ServiceMapView = (
 							.class("contents")
 							.children(
 								dbEdgesTimedOutNotice(h, queries),
+								DeclaredBindings(h, props, queries),
 								h.div
 									.class("-mx-4 -mb-4 h-[calc(100dvh-9rem)]")
 									.children(mapArea(h, model, props, queries)),

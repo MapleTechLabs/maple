@@ -15,7 +15,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { ALERT_SEVERITY_LABEL } from "../../alerts/model/shared/badges"
 import { amountOf, currencyChoices, filtersOf, percentOf, scopeItemValue } from "./derive"
 import { type AlertForm, type Form, SCOPE_DIMENSIONS } from "./form"
@@ -173,7 +173,8 @@ const alertSentence = (form: Form, alert: AlertForm): string =>
 		onSome: (percent) => {
 			const at = Option.match(amountOf(form), {
 				onNone: () => `${percent}% of the amount`,
-				onSome: (amount) => formatMoney((amount * percent) / 100, form.currency),
+				onSome: (amount) =>
+					formatMoney(Num.divideUnsafe(Num.multiply(amount, percent), 100), form.currency),
 			})
 			return alert.basis === "forecast"
 				? `Opens when the ${PERIODS[form.period].noun}'s forecast reaches ${at}. The forecast is the spend so far at its daily rate, after ${COST_BUDGET_FORECAST_MIN_DAYS} days of the period.`

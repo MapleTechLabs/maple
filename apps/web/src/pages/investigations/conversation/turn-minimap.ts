@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { stripChatContext } from "@maple/domain/chat-preamble"
 import { cn } from "@maple/ui/lib/utils"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Mount } from "effect/ui"
 import { isMachineTurn, messageText, type TranscriptRow } from "./transcript-rows"
 import type { Html } from "effect/ui/html"
@@ -49,7 +49,7 @@ export const deriveTurnMinimap = (
 					assistantText: null,
 				},
 			]
-		const current = acc[acc.length - 1]
+		const current = acc[Num.decrement(acc.length)]
 		const text = row.message.role === "assistant" ? compactPreview(messageText(row.message)) : null
 		return current !== undefined && text !== null
 			? [...acc.slice(0, -1), { ...current, assistantText: text }]
@@ -57,8 +57,8 @@ export const deriveTurnMinimap = (
 	})
 	const turnByRowId = new Map(
 		Arr.flatMap(rows, (row, index) => {
-			const turns = deriveTurnCount(rows.slice(0, index + 1))
-			return turns > 0 ? [[row.id, turns - 1] as const] : []
+			const turns = deriveTurnCount(rows.slice(0, Num.increment(index)))
+			return turns > 0 ? [[row.id, Num.decrement(turns)] as const] : []
 		}),
 	)
 	return { items, turnByRowId }
@@ -80,13 +80,24 @@ const resolveCurrentTurnIndex = (
 	})
 
 const minimapHeightStyle = (count: number): string =>
-	`min(${Math.max(1, (count - 1) * ITEM_SPACING_PX)}px, ${MAX_HEIGHT_CSS})`
+	`min(${Num.ReducerMax.combine(1, Num.multiply(Num.decrement(count), ITEM_SPACING_PX))}px, ${MAX_HEIGHT_CSS})`
 
 export const minimapTopPercent = (index: number, count: number): number =>
-	count <= 1 ? 0 : (Math.max(0, Math.min(index, count - 1)) / (count - 1)) * 100
+	count <= 1
+		? 0
+		: Num.multiply(
+				Num.divideUnsafe(
+					Num.ReducerMax.combine(0, Num.ReducerMin.combine(index, Num.decrement(count))),
+					Num.decrement(count),
+				),
+				100,
+			)
 
 const sideGutterPx = (width: number): number =>
-	Math.max(0, (width - Math.min(width, CONTENT_MAX_WIDTH_PX)) / 2)
+	Num.ReducerMax.combine(
+		0,
+		Num.divideUnsafe(Num.subtract(width, Num.ReducerMin.combine(width, CONTENT_MAX_WIDTH_PX)), 2),
+	)
 
 const hasPersistentGutter = (width: number): boolean =>
 	Number.isFinite(width) && width > 0 && sideGutterPx(width) >= PERSISTENT_GUTTER_PX
@@ -94,10 +105,16 @@ const hasPersistentGutter = (width: number): boolean =>
 const hitStripWidth = (width: number): number =>
 	!Number.isFinite(width) || width <= 0
 		? 0
-		: Math.max(0, Math.min(HIT_STRIP_MAX_WIDTH_PX, Math.floor(sideGutterPx(width)) - HIT_STRIP_INSET_PX))
+		: Num.ReducerMax.combine(
+				0,
+				Num.ReducerMin.combine(
+					HIT_STRIP_MAX_WIDTH_PX,
+					Num.subtract(Math.floor(sideGutterPx(width)), HIT_STRIP_INSET_PX),
+				),
+			)
 
 const previewTranslate = (index: number, count: number): string =>
-	index <= 0 ? "0%" : index >= count - 1 ? "-100%" : "-50%"
+	index <= 0 ? "0%" : index >= Num.decrement(count) ? "-100%" : "-50%"
 
 /** What the rail knows about the page: its width and the rows on screen. */
 export const MinimapState = Schema.Struct({
@@ -167,7 +184,7 @@ export const TurnMinimap = <M>(
 	const neighbour = (offset: number) =>
 		currentIndex === null
 			? Option.none()
-			: Option.map(Option.fromNullishOr(items[currentIndex + offset]), (item) => item.id)
+			: Option.map(Option.fromNullishOr(items[Num.sum(currentIndex, offset)]), (item) => item.id)
 	return h.div
 		.class(
 			cn(
@@ -217,7 +234,11 @@ export const TurnMinimap = <M>(
 											visibleTurns.has(index)
 												? "bg-foreground/80"
 												: "bg-foreground-faint",
-											markerWidth(active === null ? null : Math.abs(index - active)),
+											markerWidth(
+												active === null
+													? null
+													: Math.abs(Num.subtract(index, active)),
+											),
 										),
 									)
 									.attrs({ "aria-hidden": "true", "data-turn-id": item.id })

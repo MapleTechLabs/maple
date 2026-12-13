@@ -30,7 +30,7 @@ import {
 } from "@maple/local-server/archives/journal"
 import { reconcileArchiveGeneration } from "@maple/local-server/archives/generation"
 import { checkpointPinsRoot } from "@maple/local-server/checkpoints"
-import { Effect, String as Str } from "effect"
+import { DateTime, Effect, String as Str } from "effect"
 
 // Filesystem-level tests for the archive operation journal (Gate 3). These are
 // the fast in-process checks of the journal's fail-closed parsing, phase
@@ -391,7 +391,7 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 					pinId: initial.pinId,
 					checkpointId: initial.checkpointId,
 					purpose: initial.pinPurpose,
-					createdAt: new Date().toISOString(),
+					createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
 				})}\n`,
 			)
 			await Effect.runPromise(advancePhase(archiveDir, op, "pin-acquired"))
@@ -465,7 +465,7 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 					pinId: initial.pinId,
 					checkpointId: initial.checkpointId,
 					purpose: "archive:attacker",
-					createdAt: new Date().toISOString(),
+					createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
 				})}\n`,
 			)
 			await rejects(

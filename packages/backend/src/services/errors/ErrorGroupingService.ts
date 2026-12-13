@@ -27,7 +27,18 @@ import {
 import { computeFingerprintInputs } from "@maple/domain/tinybird/fingerprint"
 import { explainGrouping, type GroupingSample, keyOfParts } from "@maple/domain/tinybird/grouping"
 import { GroupingConfig, groupingRuleProblem } from "@maple/domain/tinybird/grouping-rules"
-import { Array as Arr, Clock, Context, DateTime, Effect, Layer, Order, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	DateTime,
+	Effect,
+	Layer,
+	Order,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { timestampMs } from "@maple/backend/platform/time"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
@@ -50,7 +61,7 @@ const SIMILAR_MIN_OVERLAP = 0.5
 
 const SYSTEM_USER_ID = Schema.decodeSync(UserIdSchema)("system-errors")
 const decodeIso = Schema.decodeUnknownSync(ErrorIssueDocument.fields.firstSeenAt)
-const isoOf = (ms: number) => decodeIso(new Date(ms).toISOString())
+const isoOf = (ms: number) => decodeIso(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 export interface ErrorGroupingServiceApi {
 	readonly getRules: (orgId: OrgId) => Effect.Effect<GroupingConfigDocument, ErrorPersistenceError>
@@ -93,7 +104,7 @@ const messageWords = (message: string): ReadonlySet<string> =>
 /** Share of words two messages have in common (Jaccard); nothing shared is no overlap. */
 const messageOverlap = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => {
 	const shared = Arr.filter([...a], (word) => b.has(word)).length
-	return shared === 0 ? 0 : shared / (a.size + b.size - shared)
+	return shared === 0 ? 0 : Num.divideUnsafe(shared, Num.subtract(Num.sum(a.size, b.size), shared))
 }
 
 const make: Effect.Effect<
@@ -227,7 +238,7 @@ const make: Effect.Effect<
 			warehouse,
 			systemTenant(orgId, SYSTEM_USER_ID),
 			orgId,
-			{ startMs: issue.firstSeenAt, endMs: issue.lastSeenAt + 60_000 },
+			{ startMs: issue.firstSeenAt, endMs: Num.sum(issue.lastSeenAt, 60_000) },
 			"errorGroupingExplain",
 			symbolicator,
 		)
@@ -357,7 +368,7 @@ const make: Effect.Effect<
 						workflowState: row.workflowState,
 						occurrenceCount: row.occurrenceCount,
 						lastSeenAt: isoOf(row.lastSeenAt),
-						similarity: Math.round(similarity * 100) / 100,
+						similarity: Num.divideUnsafe(Num.round(Num.multiply(similarity, 100), 0), 100),
 					}),
 			),
 		})

@@ -8,7 +8,7 @@ import {
 	GEN_AI_EVALUATION_EVENT,
 	MAPLE_EVALUATION_ATTRS as MAPLE,
 } from "@maple/domain/gen-ai-evaluation"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 
 /** The `source` every session-check score carries. */
 export const SESSION_CHECK_SOURCE = "maple_check"
@@ -72,7 +72,7 @@ const record = (
 /** The session's scores as one OTLP/JSON logs request. Skipped checks are not scored. */
 export const sessionCheckScoresToOtlp = (input: SessionCheckScoresInput) => {
 	const ran = Arr.filter(input.report.checks, (check) => check.status !== "skipped")
-	const flagged = input.report.counts.failed + input.report.counts.warning
+	const flagged = Num.sum(input.report.counts.failed, input.report.counts.warning)
 	const checkRecords = Arr.map(ran, (check) =>
 		record(input, {
 			name: sessionCheckEvaluatorName(check),

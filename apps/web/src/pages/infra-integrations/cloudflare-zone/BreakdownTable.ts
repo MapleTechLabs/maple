@@ -13,7 +13,7 @@ import { styleText } from "@maple/views/kit/style-text"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { BreakdownTotal } from "../model/cloudflare/data"
 import { type Sort, sortRowsByField } from "../../../kit/table-sort"
 import { ColumnHead, DataTable, DataTableEmpty } from "../../../kit/DataTable"
@@ -23,7 +23,7 @@ const ROW_CLASS = hstackClass({ gap: "4", className: stripClass("hoverRow") })
 
 /** The row's background filled to its share. */
 const shareBarStyle = (share: number): string | undefined => {
-	const pct = Math.min(100, share * 100)
+	const pct = Num.ReducerMin.combine(100, Num.multiply(share, 100))
 	if (!Number.isFinite(pct) || pct < 0.5) return undefined
 	const fill = "color-mix(in oklab, var(--primary) 14%, transparent)"
 	return styleText({

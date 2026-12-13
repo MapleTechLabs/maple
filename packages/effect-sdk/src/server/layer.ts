@@ -1,5 +1,5 @@
 import type { Duration } from "effect"
-import { Effect, Layer, Redacted } from "effect"
+import { Effect, Layer, Redacted, Tracer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { type MapleRegion, warnIfKeylessMapleIngest } from "@maple/browser-session/region"
 import { hasCredentialHeader } from "../shared/flush-core.js"
@@ -27,9 +27,9 @@ const warnIfDoomed = (resolved: ResolvedResource): void =>
 		hint: "Set MAPLE_INGEST_KEY, or point MAPLE_ENDPOINT at your own collector.",
 	})
 
-export interface MapleConfig extends MapleSpanOptions, MapleSamplingOptions {
+interface ServerExportConfig {
 	/**
-	 * Service name reported in traces, logs, and metrics. When omitted, falls
+	 * Service name reported in telemetry. When omitted, falls
 	 * back to `OTEL_SERVICE_NAME` env var, then `"unknown"`.
 	 */
 	readonly serviceName?: string | undefined
@@ -68,6 +68,10 @@ export interface MapleConfig extends MapleSpanOptions, MapleSamplingOptions {
 	 * same key.
 	 */
 	readonly attributes?: Record<string, unknown> | undefined
+	readonly shutdownTimeout?: Duration.Input | undefined
+}
+
+export interface MapleConfig extends ServerExportConfig, MapleSpanOptions, MapleSamplingOptions {
 	/** Skip Effect log spans in OTLP log attributes. Default `false`. */
 	readonly excludeLogSpans?: boolean | undefined
 	readonly maxBatchSize?: number | undefined
@@ -85,7 +89,6 @@ export interface MapleConfig extends MapleSpanOptions, MapleSamplingOptions {
 	readonly loggerExportInterval?: Duration.Input | undefined
 	readonly metricsExportInterval?: Duration.Input | undefined
 	readonly tracerExportInterval?: Duration.Input | undefined
-	readonly shutdownTimeout?: Duration.Input | undefined
 	/**
 	 * Continuous CPU profiling on Node and Bun: `true` for the defaults, or the options. Off by
 	 * default. Samples are linked to the span that was running, so a span shows its own flame
@@ -93,6 +96,52 @@ export interface MapleConfig extends MapleSpanOptions, MapleSamplingOptions {
 	 */
 	readonly profiling?: boolean | ProfilingOptions | undefined
 }
+
+const resolveExport = Effect.fnUntraced(function* (config: ServerExportConfig) {
+	const resolved = yield* resolveResource({ ...config, sdkType: "server" })
+	warnIfDoomed(resolved)
+	return {
+		baseUrl: resolved.endpoint,
+		resource: resolved.resource,
+		shutdownTimeout: config.shutdownTimeout,
+		headers: {
+			...resolved.headers,
+			"user-agent": SERVER_SDK_HINT,
+			"x-maple-sdk": SERVER_SDK_HINT,
+			...(resolved.ingestKey
+				? { Authorization: `Bearer ${Redacted.value(resolved.ingestKey)}` }
+				: undefined),
+		},
+	}
+})
+
+export interface MapleProfilingConfig extends ServerExportConfig, ProfilingOptions {}
+
+/**
+ * Export CPU profiles on Node and Bun using the current Effect tracer for span links.
+ * The existing provider keeps control of tracing, logging and metrics. Pass
+ * `linkSpans: false` to leave the tracer untouched and collect service profiles only.
+ *
+ * @example
+ * ```typescript
+ * const TelemetryLive = Maple.profilingLayer({ serviceName: "my-app" }).pipe(
+ *   Layer.provideMerge(MyTracerLive),
+ * )
+ * ```
+ */
+export const profilingLayer = (config: MapleProfilingConfig = {}) =>
+	Layer.unwrap(
+		Effect.gen(function* () {
+			const target = yield* resolveExport(config)
+			const timeline = config.linkSpans === false ? undefined : makeSpanTimeline()
+			const profiles = profilerLayer({ ...target, profiling: config, timeline }).pipe(
+				Layer.provide(FetchHttpClient.layer),
+			)
+			if (timeline === undefined) return profiles
+			const tracer = yield* Effect.tracer
+			return Layer.merge(profiles, Layer.succeed(Tracer.Tracer, timeline.instrument(tracer)))
+		}),
+	)
 
 /**
  * Create an Effect Layer that provides OpenTelemetry traces, logs, and metrics
@@ -136,33 +185,15 @@ export interface MapleConfig extends MapleSpanOptions, MapleSamplingOptions {
 export const layer = (config: MapleConfig = {}) =>
 	Layer.unwrap(
 		Effect.gen(function* () {
-			const resolved = yield* resolveResource({ ...config, sdkType: "server" })
-			// Always export. A missing ingest key is NOT a disable signal here:
-			// pointing a keyless app at a local `maple start` sink or a self-hosted
-			// OTLP collector is a supported setup, and those accept unauthenticated
-			// writes. Only the keyless-to-public-ingest combination is futile, and
-			// that one gets a warning rather than silence — see `warnIfDoomed`.
-			warnIfDoomed(resolved)
-
+			const target = yield* resolveExport(config)
 			const sampleRate = config.traceSampleRate ?? (yield* EnvConfig.traceSampleRate)
-			const headers = {
-				...resolved.headers,
-				// The exporter appends its own agent to this one.
-				"user-agent": SERVER_SDK_HINT,
-				"x-maple-sdk": SERVER_SDK_HINT,
-				...(resolved.ingestKey
-					? { Authorization: `Bearer ${Redacted.value(resolved.ingestKey)}` }
-					: undefined),
-			}
 			const profiling =
 				config.profiling === true ? {} : config.profiling === false ? undefined : config.profiling
 			const spanTimeline =
 				profiling !== undefined && profiling.linkSpans !== false ? makeSpanTimeline() : undefined
 
 			const signals = makeOtlpLayer({
-				baseUrl: resolved.endpoint,
-				resource: resolved.resource,
-				headers,
+				...target,
 				spanTimeline,
 				maxBatchSize: config.maxBatchSize,
 				maxQueueSize: config.maxQueueSize,
@@ -171,7 +202,6 @@ export const layer = (config: MapleConfig = {}) =>
 				loggerExportInterval: config.loggerExportInterval,
 				metricsExportInterval: config.metricsExportInterval,
 				tracerExportInterval: config.tracerExportInterval,
-				shutdownTimeout: config.shutdownTimeout,
 				loggerExcludeLogSpans: config.excludeLogSpans,
 				// Matches the stock `OtlpTracer` this layer used before, so existing
 				// stack traces (and the error fingerprints hashed from them) don't move.
@@ -180,17 +210,7 @@ export const layer = (config: MapleConfig = {}) =>
 			const exported =
 				profiling === undefined
 					? signals
-					: Layer.merge(
-							signals,
-							profilerLayer({
-								baseUrl: resolved.endpoint,
-								resource: resolved.resource,
-								headers,
-								profiling,
-								timeline: spanTimeline,
-								shutdownTimeout: config.shutdownTimeout,
-							}),
-						)
+					: Layer.merge(signals, profilerLayer({ ...target, profiling, timeline: spanTimeline }))
 			return exported.pipe(Layer.provide(FetchHttpClient.layer))
 		}),
 	)

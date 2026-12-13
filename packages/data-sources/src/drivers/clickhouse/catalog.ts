@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Schema, String as Str, type Types } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, String as Str, type Types } from "effect"
 import type { HttpClient } from "effect/http"
 import {
 	type CatalogEntry,
@@ -121,8 +121,8 @@ export const clickHouseCatalog = (
 			[
 				Effect.flatMap(
 					read(
-						tablesSql(connection.config.database, MAX_CATALOG_ENTRIES + 1),
-						MAX_CATALOG_ENTRIES + 1,
+						tablesSql(connection.config.database, Num.increment(MAX_CATALOG_ENTRIES)),
+						Num.increment(MAX_CATALOG_ENTRIES),
 					),
 					decodeRows(TableRow),
 				),

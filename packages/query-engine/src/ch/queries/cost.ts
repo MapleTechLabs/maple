@@ -2,7 +2,7 @@
 // whose IngestedAt is that day's max, since a provider restates recent days and can drop keys an
 // older pull still holds. Pinned to the managed route: written through `ingest` only.
 
-import { Array as Arr, type DateTime, Option, Order } from "effect"
+import { Number as Num, Array as Arr, type DateTime, Option, Order } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { defineFn, from, fromQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
@@ -100,7 +100,9 @@ const linkedService = ($: DailyAccessor, links: ReadonlyArray<CostServiceLinkRul
 		match === "resource" ? $.ResourceId : match === "cloud_service" ? $.CloudService : $.AccountId
 	const services = Arr.sort(Arr.dedupe(Arr.map(links, (link) => link.serviceName)), Order.String)
 	const positionOf = (serviceName: string) =>
-		Arr.findFirstIndex(services, (name) => name === serviceName).pipe(Option.getOrElse(() => -1)) + 1
+		Num.increment(
+			Arr.findFirstIndex(services, (name) => name === serviceName).pipe(Option.getOrElse(() => -1)),
+		)
 	// Innermost is the last field asked: an account's link applies only where nothing nearer matched.
 	const position = Arr.reduceRight(LINK_MATCH_ORDER, CH.lit(0), (fallback: CH.Expr<number>, match) => {
 		const matching = Arr.filter(links, (link) => link.match === match)
