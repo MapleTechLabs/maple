@@ -115,7 +115,8 @@ const foldArbitrary: Gen.Arbitrary<FoldHistory> = Gen.all({
 	ticks: Gen.array(
 		Gen.all({
 			status: Gen.int(0, 2),
-			dt: Gen.int(0, 3),
+			// Gaps of 1 ms are common, so checks land on every instant, the cooldown's end included.
+			dt: Gen.oneOf(Gen.int(0, 3), Gen.Constant(1)),
 			defer: Gen.boolean,
 		}),
 		{ maxLength: 30 },
@@ -146,34 +147,62 @@ const resolveFold = (h: FoldHistory): FoldPlan => {
 }
 
 /** Folds each check from the row the previous one stored, and applies the verdict as the detector does. */
-const foldDriver: Oracle.Driver<FoldPlan> = (plan, observe) => {
-	let row = plan.start
-	for (const tick of plan.ticks) {
-		try {
-			const outcome = Effect.runSync(foldObservation(row, tick.status, plan.config, tick.atMs))
-			observe("check", {
-				transition: outcome.transition,
-				consecutiveBreaches: outcome.consecutiveBreaches,
-				consecutiveHealthy: outcome.consecutiveHealthy,
-			})
-			// The counters are stored even when the open is deferred: "capped-out series keep their breach counters".
-			row = {
-				consecutiveBreaches: outcome.consecutiveBreaches,
-				consecutiveHealthy: outcome.consecutiveHealthy,
-				incidentOpen:
-					outcome.transition === "open"
-						? !tick.defer
-						: outcome.transition === "resolve"
-							? false
-							: row.incidentOpen,
-				lastResolvedAtMs: outcome.transition === "resolve" ? tick.atMs : row.lastResolvedAtMs,
+const foldDriverWith =
+	(fold: typeof foldObservation): Oracle.Driver<FoldPlan> =>
+	(plan, observe) => {
+		let row = plan.start
+		for (const tick of plan.ticks) {
+			try {
+				const outcome = Effect.runSync(fold(row, tick.status, plan.config, tick.atMs))
+				observe("check", {
+					transition: outcome.transition,
+					consecutiveBreaches: outcome.consecutiveBreaches,
+					consecutiveHealthy: outcome.consecutiveHealthy,
+				})
+				// The counters are stored even when the open is deferred: "capped-out series keep their breach counters".
+				row = {
+					consecutiveBreaches: outcome.consecutiveBreaches,
+					consecutiveHealthy: outcome.consecutiveHealthy,
+					incidentOpen:
+						outcome.transition === "open"
+							? !tick.defer
+							: outcome.transition === "resolve"
+								? false
+								: row.incidentOpen,
+					lastResolvedAtMs: outcome.transition === "resolve" ? tick.atMs : row.lastResolvedAtMs,
+				}
+			} catch (error) {
+				observe("check", { error: String(error) })
+				return
 			}
-		} catch (error) {
-			observe("check", { error: String(error) })
-			return
 		}
 	}
-}
+const foldDriver = foldDriverWith(foldObservation)
+
+// Planted wrong folds, each a natural slip wrapped around the real one.
+type Fold = typeof foldObservation
+const foldMutant = (name: string, fold: Fold) => ({ name, run: Oracle.trace(foldDriverWith(fold)) })
+/** The quiet period's end read as inside it (`<=` for `<`). */
+const cooldownEndInside: Fold = (row, status, config, nowMs) =>
+	foldObservation(
+		row,
+		status,
+		config.cooldownMs > 0 ? { ...config, cooldownMs: config.cooldownMs + 1 } : config,
+		nowMs,
+	)
+/** A skipped check counted as healthy. */
+const skippedAsHealthy: Fold = (row, status, config, nowMs) =>
+	foldObservation(row, status === "skipped" ? "healthy" : status, config, nowMs)
+/** The breach run stored without its cap. */
+const uncappedBreaches: Fold = (row, status, config, nowMs) =>
+	Effect.map(foldObservation(row, status, config, nowMs), (outcome) =>
+		status === "breached" ? { ...outcome, consecutiveBreaches: row.consecutiveBreaches + 1 } : outcome,
+	)
+/** A skipped check that resets both runs. */
+const skippedResets: Fold = (row, status, config, nowMs) =>
+	Effect.map(foldObservation(row, status, config, nowMs), (outcome) =>
+		status === "skipped" ? { ...outcome, consecutiveBreaches: 0, consecutiveHealthy: 0 } : outcome,
+	)
 
 const foldReached = (
 	plan: FoldPlan,
@@ -317,8 +346,6 @@ const foldHistories = {
 	runs: 150,
 	seed: 1,
 	states: Arr.dedupe(Arr.flatMap(foldConstructed, (c) => c.enters)),
-	// Rare in generated histories: about one random seed in 40 misses it.
-	constructedOnly: ["opens exactly at the cooldown's end"],
 	constructed: foldConstructed,
 }
 
@@ -355,6 +382,10 @@ Oracle.test({
 			pickEach(checks(trace), ["transition"]),
 			Arr.map(expected, (s) => ({ transition: s.transition })),
 		),
+	mutants: [
+		foldMutant("the cooldown's end inside the quiet period", cooldownEndInside),
+		foldMutant("a skipped check counted as healthy", skippedAsHealthy),
+	],
 	calibrations: [
 		{
 			name: "an open during the cooldown",
@@ -389,6 +420,10 @@ Oracle.test({
 				consecutiveHealthy: s.consecutiveHealthy,
 			})),
 		),
+	mutants: [
+		foldMutant("the breach run stored uncapped", uncappedBreaches),
+		foldMutant("a skipped check resets the runs", skippedResets),
+	],
 	calibrations: [
 		{
 			name: "the uncapped run stored back",
@@ -422,7 +457,8 @@ const tierArbitrary: Gen.Arbitrary<TierHistory> = Gen.all({
 	rule: Gen.int(0, 3),
 	breachesToOpen: Gen.int(1, 4),
 	extraWindow: Gen.oneOf(Gen.Constant(0), Gen.int(0, 5)),
-	healthyToResolve: Gen.int(1, 4),
+	// R of 1 is common, so a tier resolves while its breaches still sit in the window.
+	healthyToResolve: Gen.oneOf(Gen.int(1, 4), Gen.Constant(1)),
 	ticks: Gen.array(Gen.int(0, 4), { minLength: 2, maxLength: 30 }),
 	levelsWorstFirst: Gen.boolean,
 })
@@ -482,21 +518,38 @@ const policyOf = (plan: TierPlan) => ({
 const levelsOf = (plan: TierRun, tick: TierTick) => (plan.levelsWorstFirst ? Arr.reverse(tick) : tick)
 
 /** Appends each check to the stored history and asks for the severity, as the scheduler does per tick. */
-const tierDriver: Oracle.Driver<TierRun> = (plan, observe) => {
-	const policy = policyOf(plan)
-	let history: ReadonlyArray<number> = []
-	let active: Severity | null = null
-	for (const tick of plan.ticks) {
-		try {
-			history = appendTick(history, encodeTick(levelsOf(plan, tick)), policy)
-			active = resolveActiveSeverity(history, plan.severities, active, policy)
-			observe("check", { severity: active, ...countersFromHistory(history, policy), history })
-		} catch (error) {
-			observe("check", { error: String(error) })
-			return
+const tierDriverWith =
+	(code: TierCode): Oracle.Driver<TierRun> =>
+	(plan, observe) => {
+		const policy = policyOf(plan)
+		let history: ReadonlyArray<number> = []
+		let active: Severity | null = null
+		for (const tick of plan.ticks) {
+			try {
+				history = code.appendTick(history, code.encodeTick(levelsOf(plan, tick)), policy)
+				active = code.resolveActiveSeverity(history, plan.severities, active, policy)
+				observe("check", { severity: active, ...code.countersFromHistory(history, policy), history })
+			} catch (error) {
+				observe("check", { error: String(error) })
+				return
+			}
 		}
 	}
+interface TierCode {
+	readonly appendTick: typeof appendTick
+	readonly encodeTick: typeof encodeTick
+	readonly resolveActiveSeverity: typeof resolveActiveSeverity
+	readonly countersFromHistory: typeof countersFromHistory
 }
+const realTiers: TierCode = { appendTick, encodeTick, resolveActiveSeverity, countersFromHistory }
+const tierDriver = tierDriverWith(realTiers)
+const tierMutant = (name: string, code: Partial<TierCode>) => ({
+	name,
+	run: Oracle.trace(tierDriverWith({ ...realTiers, ...code })),
+})
+/** Every hold (01) in a stored code read as clear. */
+const holdsCleared = (history: ReadonlyArray<number>) =>
+	Arr.map(history, (code) => code & ~(code & 0b0101 & ~(code >> 1)))
 
 const windowFull = (plan: TierPlan, index: number) =>
 	index + 1 > Math.max(plan.breachWindow, plan.breachesToOpen, plan.healthyToResolve)
@@ -633,8 +686,6 @@ const tierHistories = {
 	runs: 150,
 	seed: 1,
 	states: TIER_STATES,
-	// Rare in generated histories: about one random seed in 40 misses it.
-	constructedOnly: ["window met on a check that does not breach"],
 	constructed: tierConstructed,
 }
 
@@ -660,6 +711,19 @@ Oracle.test({
 			fieldsOf(trace, ["severity"]),
 			Arr.map(expected, (s) => ({ severity: s.severity })),
 		),
+	mutants: [
+		tierMutant("the window M read as N", {
+			resolveActiveSeverity: (history, severities, current, policy) =>
+				resolveActiveSeverity(history, severities, current, {
+					...policy,
+					breachWindow: policy.breachesToOpen,
+				}),
+		}),
+		tierMutant("the active tier forgotten", {
+			resolveActiveSeverity: (history, severities, _current, policy) =>
+				resolveActiveSeverity(history, severities, null, policy),
+		}),
+	],
 	calibrations: [
 		{
 			name: "no de-escalation",
@@ -694,6 +758,11 @@ Oracle.test({
 				consecutiveHealthy: s.consecutiveHealthy,
 			})),
 		),
+	mutants: [
+		tierMutant("a hold counted as healthy", {
+			countersFromHistory: (history, policy) => countersFromHistory(holdsCleared(history), policy),
+		}),
+	],
 	calibrations: [
 		{
 			name: "a hold counted as healthy",
@@ -725,6 +794,12 @@ Oracle.test({
 			fieldsOf(trace, ["history"]),
 			Arr.map(expected, (s) => ({ history: s.window })),
 		),
+	mutants: [
+		tierMutant("one check too many kept", {
+			appendTick: (history, code, policy) =>
+				appendTick(history, code, { ...policy, breachWindow: policy.breachWindow + 1 }),
+		}),
+	],
 	calibrations: [
 		{
 			name: "one check too many kept",
@@ -787,24 +862,31 @@ const resolveClassify = (h: ClassifyHistory): ReadonlyArray<ClassifyCase> =>
 		recoveryValue: BANDED.includes(c.comparator) ? c.recoveryValue : null,
 	}))
 
-const classifyDriver: Oracle.Driver<ReadonlyArray<ClassifyCase>> = (plan, observe) => {
-	for (const c of plan) {
-		try {
-			observe(
-				"check",
-				classifyTier(c.value, c.comparator, {
-					severity: "warning",
-					value: c.threshold,
-					upper: c.upper,
-					recoveryValue: c.recoveryValue,
-				}),
-			)
-		} catch (error) {
-			observe("check", { error: String(error) })
-			return
+const classifyDriverWith =
+	(classify: typeof classifyTier): Oracle.Driver<ReadonlyArray<ClassifyCase>> =>
+	(plan, observe) => {
+		for (const c of plan) {
+			try {
+				observe(
+					"check",
+					classify(c.value, c.comparator, {
+						severity: "warning",
+						value: c.threshold,
+						upper: c.upper,
+						recoveryValue: c.recoveryValue,
+					}),
+				)
+			} catch (error) {
+				observe("check", { error: String(error) })
+				return
+			}
 		}
 	}
-}
+const classifyDriver = classifyDriverWith(classifyTier)
+const classifyMutant = (name: string, classify: typeof classifyTier) => ({
+	name,
+	run: Oracle.trace(classifyDriverWith(classify)),
+})
 
 const classifyReached = (
 	plan: ReadonlyArray<ClassifyCase>,
@@ -896,6 +978,18 @@ Oracle.test({
 	reached: classifyReached,
 	run: Oracle.trace(classifyDriver),
 	check: (_plan, trace, expected) => Oracle.differs("check / status", checks(trace), expected),
+	mutants: [
+		// The slip PR #3453 found only by a hand-built edge.
+		classifyMutant("between with an exclusive upper bound", (value, comparator, tier) =>
+			comparator === "between" && value === tier.upper
+				? "clear"
+				: classifyTier(value, comparator, tier),
+		),
+		classifyMutant("a value at the recovery value counted as recovered", (value, comparator, tier) => {
+			const status = classifyTier(value, comparator, tier)
+			return status === "hold" && value === tier.recoveryValue ? "clear" : status
+		}),
+	],
 	calibrations: [
 		{
 			name: "the recovery edge counted as recovered under gt",
