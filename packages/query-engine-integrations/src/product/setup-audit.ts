@@ -18,7 +18,7 @@
 
 import * as CH from "@maple-dev/effect-orm/clickhouse"
 import { compile, from, fromQuery, param, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
-import { Schema, Effect, Array as Arr } from "effect"
+import { Number as Num, Schema, Effect, Array as Arr } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
 import { CHNumber } from "@maple/query-engine/ch/schema"
@@ -741,7 +741,7 @@ export const auditServiceResourceKeyRowSchema = Schema.Struct({
  */
 export function auditServiceResourceSampleModulus(spanCountOverLookback: number): number {
 	const modulus = auditTraceSampleModulus(spanCountOverLookback)
-	return modulus > 1 ? modulus * AUDIT_SERVICE_RESOURCE_MAX_HOURS : 1
+	return modulus > 1 ? Num.multiply(modulus, AUDIT_SERVICE_RESOURCE_MAX_HOURS) : 1
 }
 
 /**
@@ -915,7 +915,7 @@ const modulusFilter = (traceId: CH.Expr<string>, modulus: number) =>
 
 /** Clamps a caller-supplied modulus into a sane power-of-two-ish range. */
 const normalizeModulus = (modulus: number | undefined) =>
-	Math.max(1, Math.min(1024, Math.round(modulus ?? 1)))
+	Num.ReducerMax.combine(1, Num.ReducerMin.combine(1024, Num.round(modulus ?? 1, 0)))
 
 /**
  * Trace-sampling divisor for the completeness joins, chosen from the org's observed span volume over

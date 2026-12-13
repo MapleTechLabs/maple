@@ -1,5 +1,5 @@
 import { ChatConnectorId } from "@maple/primitives"
-import { Effect, Queue, Schema, Stream } from "effect"
+import { Number as Num, Effect, Queue, Schema, Stream } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { Message, type Model } from "./chat-connect"
@@ -16,7 +16,7 @@ const POPUP_TICK_MS = 500
 const POLL_EVERY_TICKS = 6
 
 /** Slack's consent page can sever the opener: polling continues this long after a close. */
-const CLOSE_GRACE_MS = 5 * 60_000
+const CLOSE_GRACE_MS = Num.multiply(5, 60_000)
 
 /** A Subscription's dependencies: one attempt in one phase. */
 export const Dependencies = Schema.Struct({
@@ -65,8 +65,8 @@ const tick = (
 		Effect.sync(() => {
 			const state = { ticks: 0 }
 			const interval = window.setInterval(() => {
-				state.ticks += 1
-				if (state.ticks % POLL_EVERY_TICKS === 0) offer(Message.Polled({ attempt }))
+				state.ticks = Num.increment(state.ticks)
+				if (Num.remainder(state.ticks, POLL_EVERY_TICKS) === 0) offer(Message.Polled({ attempt }))
 				if (graceMs === null && isClosed()) {
 					window.clearInterval(interval)
 					offer(Message.ClosedPopup({ attempt }))

@@ -4,7 +4,17 @@ import {
 	isNsAggregateId,
 	NS_AGGREGATE_PREFIX,
 } from "../graph/service-map-utils"
-import { Effect, Option, Queue, Schema, Stream, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Effect,
+	Option,
+	Queue,
+	Schema,
+	Stream,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { modifyFields } from "../../data/struct"
 import { defineMessageUnion, defineTaggedUnion } from "../../data/tagged-union"
 import * as Resizable from "../../kit/resizable.helpers"
@@ -492,7 +502,7 @@ const passToCanvas = (model: Model, message: Canvas.Message): Return => ({
 
 /** `onMoveEnd`: the last camera of a burst is written 400 ms later. */
 const scheduleCameraWrite = (result: Return): Return => {
-	const version = result.model.cameraWrite + 1
+	const version = Num.increment(result.model.cameraWrite)
 	return {
 		model: { ...result.model, cameraWrite: version },
 		effects: [...(result.effects ?? []), MapEffect.WaitCameraWrite({ version })],

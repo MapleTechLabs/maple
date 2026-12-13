@@ -1,12 +1,12 @@
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { type EnrichedService, enrichServices } from "./derive"
 import type { HealthSnapshot } from "./data"
 import type { HealthIncident } from "../../kit/service-health"
 
 const NOW = Date.UTC(2026, 9, 1, 12)
-const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
+const minutesAgo = (minutes: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - minutes * 60_000))
 
 const service = (serviceName: string, environment = "production"): HealthSnapshot => ({
 	serviceName,

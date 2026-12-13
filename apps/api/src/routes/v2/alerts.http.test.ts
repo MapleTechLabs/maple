@@ -10,6 +10,7 @@ import { AlertMemberNotifier } from "@maple/backend/services/alerts/AlertMemberN
 import { ChatAlertPoster } from "@maple/backend/services/alerts/ChatAlertPoster"
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import {
+	DateTime,
 	Clock,
 	ConfigProvider,
 	Context,
@@ -1471,7 +1472,9 @@ describe("v2 alerts over HTTP", () => {
 
 	it("paginates alert checks beyond the former 2,000-row window", async () => {
 		const checkRows = Array.from({ length: 2_005 }, (_, index) => {
-			const timestamp = new Date(Date.UTC(2026, 0, 1) + (2_005 - index) * 1_000).toISOString()
+			const timestamp = DateTime.formatIso(
+				DateTime.makeUnsafe(Date.UTC(2026, 0, 1) + (2_005 - index) * 1_000),
+			)
 			return {
 				timestamp,
 				groupKey: `service=api-${Str.padStart(4, "0")(String(index))}`,
@@ -2838,14 +2841,18 @@ describe("v2 alerts over HTTP", () => {
 		)
 
 		// An override that holds now is said to be one, and hands back to the rotation when it ends.
-		const coverUntil = new Date(Date.now() + 2 * 60 * 60_000).toISOString()
+		const coverUntil = DateTime.formatIso(
+			DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds + 2 * 60 * 60_000),
+		)
 		const cover = await harness.request(
 			"POST",
 			`/v2/alerts/oncall_schedules/${solo.body.id}/overrides`,
 			key.secret,
 			{
 				user_id: "user_chen",
-				starts_at: new Date(Date.now() - 60_000).toISOString(),
+				starts_at: DateTime.formatIso(
+					DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - 60_000),
+				),
 				ends_at: coverUntil,
 			},
 		)
@@ -3283,7 +3290,7 @@ describe("v2 alerts over HTTP", () => {
 		const active = await harness.request("GET", "/v2/alerts/silences?status=active", key.secret)
 		expect(active.body.data.map((silence: { id: string }) => silence.id)).toEqual([id])
 
-		const endsAt = new Date(Date.parse(created.body.ends_at) + 60 * 60_000).toISOString()
+		const endsAt = DateTime.formatIso(DateTime.makeUnsafe(Date.parse(created.body.ends_at) + 60 * 60_000))
 		const extended = await harness.request("PATCH", `/v2/alerts/silences/${id}`, key.secret, {
 			ends_at: endsAt,
 		})
@@ -3316,7 +3323,7 @@ describe("v2 alerts over HTTP", () => {
 			reason: "x",
 			matchers: { tags: ["db"] },
 			duration_minutes: 10,
-			ends_at: new Date(Date.now() + 60_000).toISOString(),
+			ends_at: DateTime.formatIso(DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds + 60_000)),
 		})
 		const tooLong = await post({
 			reason: "x",
@@ -3326,7 +3333,7 @@ describe("v2 alerts over HTTP", () => {
 		const ended = await post({
 			reason: "x",
 			matchers: { tags: ["db"] },
-			ends_at: new Date(Date.now() - 60_000).toISOString(),
+			ends_at: DateTime.formatIso(DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - 60_000)),
 		})
 		for (const response of [noMatcher, noEnd, both, tooLong, ended]) {
 			expect(response.status).toBe(400)
@@ -3386,7 +3393,9 @@ describe("v2 alerts over HTTP", () => {
 		const manual = await harness.request("POST", "/v2/alerts/silences", key.secret, {
 			reason: "Deploy",
 			matchers: { services: ["cart"] },
-			ends_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+			ends_at: DateTime.formatIso(
+				DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds + 60 * 60_000),
+			),
 		})
 		expect(manual.status).toBe(200)
 		const filtered = await harness.request(
@@ -3459,8 +3468,12 @@ describe("v2 alerts over HTTP", () => {
 				matchers: { tags: ["db"] },
 				schedule: {
 					type: "once",
-					starts_at: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
-					ends_at: new Date(Date.now() - 60 * 60_000).toISOString(),
+					starts_at: DateTime.formatIso(
+						DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - 2 * 60 * 60_000),
+					),
+					ends_at: DateTime.formatIso(
+						DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - 60 * 60_000),
+					),
 				},
 			}),
 		])

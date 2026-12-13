@@ -2,6 +2,7 @@
  * Revoked ingest keys (`INGEST_BLOCKED_KEYS`), refused twice: at Cloudflare's edge, so their
  * traffic never reaches an ALB, and by the gateway itself after it normalizes the header.
  */
+import * as Num from "effect/Number"
 import { adopt } from "alchemy/AdoptPolicy"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as RemovalPolicy from "alchemy/RemovalPolicy"
@@ -98,19 +99,19 @@ export const buildBlockedKeysExpressions = (
 	const suffix = ")"
 	const expressions: string[] = []
 	let current: string[] = []
-	let currentLen = prefix.length + suffix.length
+	let currentLen = Num.sum(prefix.length, suffix.length)
 
 	for (const key of uniqueKeys) {
 		const [authCheck, headerCheck] = keyPredicates(key)
 		const addition = `${authCheck} or ${headerCheck}`
 		const sepLen = current.length === 0 ? 0 : 4 // " or "
-		if (current.length > 0 && currentLen + sepLen + addition.length > maxLength) {
+		if (current.length > 0 && Num.sum(Num.sum(currentLen, sepLen), addition.length) > maxLength) {
 			expressions.push(`${prefix}${current.join(" or ")}${suffix}`)
 			current = [authCheck, headerCheck]
-			currentLen = prefix.length + suffix.length + addition.length
+			currentLen = Num.sum(Num.sum(prefix.length, suffix.length), addition.length)
 		} else {
 			current.push(authCheck, headerCheck)
-			currentLen += sepLen + addition.length
+			currentLen = Num.sum(currentLen, Num.sum(sepLen, addition.length))
 		}
 	}
 	if (current.length > 0) {
@@ -133,7 +134,7 @@ const rulesForChunkedExpressions = (
 		description:
 			expressions.length === 1
 				? description
-				: `${description} (${index + 1}/${expressions.length})`,
+				: `${description} (${Num.increment(index)}/${expressions.length})`,
 		action: "block",
 		expression,
 	}))

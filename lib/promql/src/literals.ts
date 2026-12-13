@@ -1,3 +1,4 @@
+import { Number as Num } from "effect"
 import { lookup } from "./lookup"
 
 const UNIT_MS = {
@@ -29,7 +30,8 @@ const parsePlainNumber = (text: string): number | undefined => {
 }
 
 /** Go's math.Round: halves round away from zero (JavaScript's Math.round rounds them up). */
-export const roundHalfAway = (value: number): number => Math.sign(value) * Math.round(Math.abs(value)) + 0
+export const roundHalfAway = (value: number): number =>
+	Num.sum(Num.multiply(Num.sign(value), Num.round(Math.abs(value), 0)), 0)
 
 /** Go's time.Duration is int64 nanoseconds; longer durations are "out of range" in Prometheus. */
 const MAX_DURATION_MS = 9_223_372_036_854
@@ -44,8 +46,10 @@ export const parseDurationMs = (text: string): number | undefined => {
 	// As Prometheus: seconds round to nanoseconds, then truncate to the milliseconds samples use.
 	if (seconds !== undefined) {
 		// The int64 limit applies to the rounded nanoseconds, before truncating.
-		const ns = roundHalfAway(seconds * 1e9)
-		return Number.isFinite(ns) && Math.abs(ns) < INT64_LIMIT ? Math.trunc(ns / 1e6) : undefined
+		const ns = roundHalfAway(Num.multiply(seconds, 1e9))
+		return Number.isFinite(ns) && Math.abs(ns) < INT64_LIMIT
+			? Math.trunc(Num.divideUnsafe(ns, 1e6))
+			: undefined
 	}
 	if (!/^(\d+(ms|y|w|d|h|m|s))+$/.test(text)) return undefined
 	let total = 0
@@ -56,10 +60,13 @@ export const parseDurationMs = (text: string): number | undefined => {
 		// Units must appear largest first, each at most once.
 		if (order <= lastUnit) return undefined
 		lastUnit = order
-		total += Number(match[1]) * (lookup(UNIT_MS, unit) ?? 0)
+		total = Num.sum(total, Num.multiply(Number(match[1]), lookup(UNIT_MS, unit) ?? 0))
 	}
 	return inDurationRange(total)
 }
+
+// As model.Duration.String: years and weeks only when they divide the duration, so 90d not 12w6d.
+const EXACT_ONLY: ReadonlySet<string> = new Set(["y", "w"])
 
 /** Prometheus' canonical spelling of a duration, the inverse of `parseDurationMs`. */
 export const formatDuration = (ms: number): string => {
@@ -68,10 +75,11 @@ export const formatDuration = (ms: number): string => {
 	let out = ""
 	for (const unit of UNIT_ORDER) {
 		const size = lookup(UNIT_MS, unit) ?? 1
-		const count = Math.floor(rest / size)
+		if (EXACT_ONLY.has(unit) && Num.remainder(rest, size) !== 0) continue
+		const count = Math.floor(Num.divideUnsafe(rest, size))
 		if (count > 0) {
 			out += `${count}${unit}`
-			rest -= count * size
+			rest = Num.subtract(rest, Num.multiply(count, size))
 		}
 	}
 	return out === "" ? "0s" : out
@@ -87,7 +95,7 @@ export const parseNumber = (text: string): number | undefined => {
 	// Go's ParseFloat fails on overflow (`1e309`); only the spelled-out Inf is infinite.
 	if (plain !== undefined) return Number.isFinite(plain) ? plain : undefined
 	const duration = parseDurationMs(text)
-	return duration === undefined ? undefined : duration / 1000
+	return duration === undefined ? undefined : Num.divideUnsafe(duration, 1000)
 }
 
 const SIMPLE_ESCAPES = {
@@ -106,7 +114,7 @@ const SIMPLE_ESCAPES = {
 /** Unquote a PromQL string literal (Go rules: `"..."`, `'...'`, or raw backticks). */
 export const unquote = (text: string): string | undefined => {
 	const quote = text[0]
-	if (text.length < 2 || text[text.length - 1] !== quote) return undefined
+	if (text.length < 2 || text[Num.decrement(text.length)] !== quote) return undefined
 	const body = text.slice(1, -1)
 	if (quote === "`") return body
 	if (quote !== '"' && quote !== "'") return undefined
@@ -115,47 +123,47 @@ export const unquote = (text: string): string | undefined => {
 	let bytes: number[] = []
 	const flush = () => {
 		if (bytes.length > 0)
-			out += new TextDecoder("utf-8", { ignoreBOM: true }).decode(new Uint8Array(bytes))
+			out = `${out}${new TextDecoder("utf-8", { ignoreBOM: true }).decode(new Uint8Array(bytes))}`
 		bytes = []
 	}
-	for (let i = 0; i < body.length; i++) {
+	for (let i = 0; i < body.length; i = Num.increment(i)) {
 		const ch = body[i] ?? ""
-		const next = body[i + 1] ?? ""
+		const next = body[Num.increment(i)] ?? ""
 		if (ch === "\\" && next === "x") {
-			const hex = body.slice(i + 2, i + 4)
+			const hex = body.slice(Num.sum(i, 2), Num.sum(i, 4))
 			if (!/^[0-9a-fA-F]{2}$/.test(hex)) return undefined
 			bytes.push(Number.parseInt(hex, 16))
-			i += 3
+			i = Num.sum(i, 3)
 			continue
 		}
-		const octal = body.slice(i + 1, i + 4)
+		const octal = body.slice(Num.increment(i), Num.sum(i, 4))
 		if (ch === "\\" && /^[0-7]{3}$/.test(octal)) {
 			const byte = Number.parseInt(octal, 8)
 			if (byte > 255) return undefined
 			bytes.push(byte)
-			i += 3
+			i = Num.sum(i, 3)
 			continue
 		}
 		flush()
 		if (ch !== "\\") {
-			out += ch
+			out = `${out}${ch}`
 			continue
 		}
 		const simple = lookup(SIMPLE_ESCAPES, next)
 		if (simple !== undefined) {
-			out += simple
-			i += 1
+			out = `${out}${simple}`
+			i = Num.increment(i)
 			continue
 		}
 		const hexLength = next === "u" ? 4 : next === "U" ? 8 : 0
 		if (hexLength === 0) return undefined
-		const hex = body.slice(i + 2, i + 2 + hexLength)
+		const hex = body.slice(Num.sum(i, 2), Num.sum(Num.sum(i, 2), hexLength))
 		if (!/^[0-9a-fA-F]+$/.test(hex) || hex.length !== hexLength) return undefined
 		const codePoint = Number.parseInt(hex, 16)
 		// Above U+10FFFF, or a surrogate, is not a character.
 		if (codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) return undefined
-		out += String.fromCodePoint(codePoint)
-		i += 1 + hexLength
+		out = `${out}${String.fromCodePoint(codePoint)}`
+		i = Num.sum(i, Num.sum(1, hexLength))
 	}
 	flush()
 	return out

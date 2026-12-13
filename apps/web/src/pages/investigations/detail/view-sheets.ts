@@ -17,7 +17,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { CONFIDENCE_TONE } from "../../../kit/InvestigationMarks"
 import { SheetDetailHeader } from "../../../kit/SheetDetailHeader"
 import { ACTION_GLYPH } from "./view-canvas"
@@ -76,7 +76,7 @@ export const ActionSheetContent = <M>(h: Html.H<M>, options: SheetContentOptions
 				HStack(h, { gap: "2", as: "span" }).children(
 					Icon(h, glyph.icon, { size: 12, className: "shrink-0" }),
 					"Proposed action ",
-					Str.padStart(2, "0")(String(action.index + 1)),
+					Str.padStart(2, "0")(String(Num.increment(action.index))),
 					Typography(h, { tone: "faint" }).children("·"),
 					glyph.label,
 				),

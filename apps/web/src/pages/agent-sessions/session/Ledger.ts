@@ -17,7 +17,7 @@ import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { buildSessionAxis, type SessionAxis } from "../model/kit/session-axis"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { ErrorChip } from "../Marks"
@@ -31,7 +31,7 @@ const LEDGER_COUNT = "w-11 shrink-0 text-right"
 const LEDGER_TIME = "w-16 shrink-0 text-right"
 
 const callWhen = (event: SessionToolCall, sessionStartMs: number): string => {
-	const offsetMs = event.startMs - sessionStartMs
+	const offsetMs = Num.subtract(event.startMs, sessionStartMs)
 	const at = `${offsetMs <= 0 ? "0s" : formatSessionDuration(offsetMs)} in, ${formatDuration(event.durationMs)}`
 	return event.turnIndex === undefined ? at : `turn ${event.turnIndex}, ${at}`
 }
@@ -42,9 +42,9 @@ const callTitle = (toolName: string, event: SessionToolCall, sessionStartMs: num
 }
 
 const LedgerHeader = (h: H, summary: SessionSummary) => {
-	const calls = Arr.reduce(summary.tools, 0, (total, tool) => total + tool.calls)
-	const failed = Arr.reduce(summary.tools, 0, (total, tool) => total + tool.failed)
-	const toolMs = Arr.reduce(summary.tools, 0, (total, tool) => total + tool.totalMs)
+	const calls = Arr.reduce(summary.tools, 0, (total, tool) => Num.sum(total, tool.calls))
+	const failed = Arr.reduce(summary.tools, 0, (total, tool) => Num.sum(total, tool.failed))
+	const toolMs = Arr.reduce(summary.tools, 0, (total, tool) => Num.sum(total, tool.totalMs))
 	return HStack(h, {
 		align: "baseline",
 		justify: "between",
@@ -94,8 +94,10 @@ const LedgerColumns = (h: H, axis: SessionAxis) =>
 									),
 									style: styleText(
 										tick.fraction < 0.92
-											? { left: `${tick.fraction * 100}%` }
-											: { right: `${(1 - tick.fraction) * 100}%` },
+											? { left: `${Num.multiply(tick.fraction, 100)}%` }
+											: {
+													right: `${Num.multiply(Num.subtract(1, tick.fraction), 100)}%`,
+												},
 									),
 								})
 								.children(tick.label),
@@ -124,8 +126,8 @@ const CallLane = (
 				.attrs({
 					"aria-haspopup": "dialog",
 					style: styleText({
-						left: `min(${axis.fraction(event.startMs) * 100}%, 100% - 3px)`,
-						width: `max(3px, ${(event.durationMs / axis.totalMs) * 100}%)`,
+						left: `min(${Num.multiply(axis.fraction(event.startMs), 100)}%, 100% - 3px)`,
+						width: `max(3px, ${Num.multiply(Num.divideUnsafe(event.durationMs, axis.totalMs), 100)}%)`,
 					}),
 					title: callTitle(tool.name, event, sessionStartMs),
 				})

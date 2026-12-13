@@ -2,7 +2,7 @@ import type { DependencyScanMatchRow, DependencyScanRow } from "@maple/db/tables
 import type { DependencyRelation } from "@maple/domain/dependency-scan"
 import type { GitCommitSha, VcsRepositoryId } from "@maple/domain/http"
 import type { AdvisorySeverity } from "@maple/domain/package-advisories"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // Which findings the code running in production carries, and how the findings rank by it. Pure:
 // the service reads the running commits, their scans and matches, and hands them in.
@@ -55,7 +55,7 @@ export const latestCompletedPerCommit = (
 	latestScanPerCommit(Arr.filter(scans, (scan) => scan.status === "completed"))
 
 /** A failed or stuck scan is retried once it is this old, so one bad read does not stick. */
-export const RESCAN_AFTER_MS = 60 * 60 * 1000
+export const RESCAN_AFTER_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /** Whether a running commit should be scanned: never scanned, or its last scan failed or stalled. */
 export const needsScan = (
@@ -65,7 +65,7 @@ export const needsScan = (
 ): boolean => {
 	const scan = scanAt(latest, running)
 	if (scan === undefined) return true
-	return scan.status !== "completed" && nowMs - scan.startedAt > RESCAN_AFTER_MS
+	return scan.status !== "completed" && Num.subtract(nowMs, scan.startedAt) > RESCAN_AFTER_MS
 }
 
 export const scanAt = (
@@ -115,7 +115,7 @@ export function productionByFinding(
 	return new Map(
 		Arr.map([...byFinding], ([key, services]) => [
 			key,
-			[...services].sort((a, b) => b.spanCount - a.spanCount),
+			[...services].sort((a, b) => Num.subtract(b.spanCount, a.spanCount)),
 		]),
 	)
 }
@@ -139,6 +139,7 @@ export const riskScore = (
 	finding: { readonly severity: AdvisorySeverity; readonly relation: DependencyRelation },
 	productionSpans: number,
 ): number =>
-	SEVERITY_WEIGHT[finding.severity] *
-	RELATION_WEIGHT[finding.relation] *
-	(productionSpans > 0 ? 2 + Math.log10(1 + productionSpans) : 1)
+	Num.multiply(
+		Num.multiply(SEVERITY_WEIGHT[finding.severity], RELATION_WEIGHT[finding.relation]),
+		productionSpans > 0 ? Num.sum(2, Math.log10(Num.sum(1, productionSpans))) : 1,
+	)

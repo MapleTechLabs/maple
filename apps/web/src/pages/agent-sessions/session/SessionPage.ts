@@ -10,7 +10,7 @@ import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { afterCopyStatusHold } from "@maple/views/kit/copy-button.helpers"
-import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { detectionKey } from "../model/kit/detected-models"
 import { AppRoute, hrefOf } from "../../../route"
@@ -105,7 +105,7 @@ const scoresArgsOf = (
 		sessionId: props.sessionId,
 		window: {
 			startTime: formatWarehouseDateTime(startMs),
-			endTime: formatWarehouseDateTime(endMs + AI_EVALUATION_SESSION_SCORES_TAIL_MS),
+			endTime: formatWarehouseDateTime(Num.sum(endMs, AI_EVALUATION_SESSION_SCORES_TAIL_MS)),
 		},
 		traceIds,
 		attempt,
@@ -164,7 +164,7 @@ export const SessionDef = Html.component({
 					: []
 			},
 			onChange: (results, changes) => {
-				const index = results.length - 1
+				const index = Num.decrement(results.length)
 				const last = results[index]
 				if (
 					last === undefined ||
@@ -349,7 +349,8 @@ const stepDrain = (
 	next: (more: SessionModel["more"]) => SessionModel["more"],
 ) => {
 	const { more } = $.model
-	if (key !== more.key || index !== more.requests.length - 1 || more.status !== "loading") return $.model
+	if (key !== more.key || index !== Num.decrement(more.requests.length) || more.status !== "loading")
+		return $.model
 	return stamp($, { ...$.model, more: next(more) })
 }
 
@@ -479,7 +480,7 @@ export const makeSessionPage = () =>
 				stepDrain($, key, index, (more) => afterFailed(more, isTooLarge)),
 			LandedTotals: ($) => stamp($, $.model),
 			ClickedRetryLoad: ($) => $.evolve({ more: retried($.model.more) }),
-			ClickedRetryScores: ($) => $.evolve({ scoresAttempt: $.model.scoresAttempt + 1 }),
+			ClickedRetryScores: ($) => $.evolve({ scoresAttempt: Num.increment($.model.scoresAttempt) }),
 			PickedView: ($, { view }) => pickView($, view),
 			PressedViewKey: ($, { view }) => pickView($, view),
 			ChangedDisplayOpen: ($, { open }) => $.evolve({ isDisplayOpen: open }),
@@ -521,9 +522,9 @@ export const makeSessionPage = () =>
 				$.evolve({ ledgerOpen: $.model.ledgerOpen === name ? null : name }),
 			ClickedOpenTools: ($) => $.run(ScrollSessionToTools.make({})),
 			ClickedCopyId: ($, { text }) =>
-				$.evolve({ copy: { ...$.model.copy, generation: $.model.copy.generation + 1 } }).run(
-					CopySessionId.make({ text }),
-				),
+				$.evolve({
+					copy: { ...$.model.copy, generation: Num.increment($.model.copy.generation) },
+				}).run(CopySessionId.make({ text })),
 			CompletedCopyId: ($, { isCopied }) =>
 				$.evolve({ copy: { ...$.model.copy, status: isCopied ? "copied" : "error" } }).run(
 					WaitSessionCopyHold.make({ generation: $.model.copy.generation }),

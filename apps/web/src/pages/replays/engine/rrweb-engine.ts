@@ -1,7 +1,7 @@
 import { Replayer } from "@rrweb/replay"
 import { EventType, ReplayerEvents } from "@rrweb/types"
 import type { ReplayEngine, ReplayEngineCreateInput, ReplayEngineFactory } from "./replay-engine"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 // The rrweb engine, for browser recordings. Every quirk documented here was a shipped bug once.
@@ -41,7 +41,11 @@ class RrwebEngine implements ReplayEngine {
 
 		this.firstFrameMs = Option.match(Arr.findFirst(input.events, isSnapshot), {
 			onNone: () => 0,
-			onSome: (event) => Math.max(0, event.timestamp - this.replayer.getMetaData().startTime),
+			onSome: (event) =>
+				Num.ReducerMax.combine(
+					0,
+					Num.subtract(event.timestamp, this.replayer.getMetaData().startTime),
+				),
 		})
 
 		// rrweb's own transport events are unreliable in @rrweb/replay (Start/Resume
@@ -82,9 +86,8 @@ class RrwebEngine implements ReplayEngine {
 		// and always cast the opening snapshot, otherwise Home leaves the old DOM on screen.
 		this.replayer.pause(
 			Option.getOrUndefined(
-				Option.map(
-					Option.fromUndefinedOr(offsetMs),
-					(offsetMs) => Math.floor(Math.max(this.firstFrameMs, offsetMs)) + 1,
+				Option.map(Option.fromUndefinedOr(offsetMs), (offsetMs) =>
+					Num.increment(Math.floor(Num.ReducerMax.combine(this.firstFrameMs, offsetMs))),
 				),
 			),
 		)
@@ -118,9 +121,15 @@ class RrwebEngine implements ReplayEngine {
 		const availW = container.clientWidth
 		const availH = container.clientHeight
 		if (availW === 0 || availH === 0 || vw === 0 || vh === 0) return
-		const scale = Math.min(availW / vw, availH / vh)
-		const offsetX = Math.max(0, (availW - vw * scale) / 2)
-		const offsetY = Math.max(0, (availH - vh * scale) / 2)
+		const scale = Num.ReducerMin.combine(Num.divideUnsafe(availW, vw), Num.divideUnsafe(availH, vh))
+		const offsetX = Num.ReducerMax.combine(
+			0,
+			Num.divideUnsafe(Num.subtract(availW, Num.multiply(vw, scale)), 2),
+		)
+		const offsetY = Num.ReducerMax.combine(
+			0,
+			Num.divideUnsafe(Num.subtract(availH, Num.multiply(vh, scale)), 2),
+		)
 		this.replayer.wrapper.style.transformOrigin = "top left"
 		this.replayer.wrapper.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`
 	}

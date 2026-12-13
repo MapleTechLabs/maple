@@ -7,6 +7,7 @@ import { Locator, Story } from "effect/ui/testing"
 import { OrgId } from "@maple/domain"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import {
+	DateTime,
 	Array as Arr,
 	Effect,
 	Option,
@@ -412,7 +413,8 @@ describe("replay detail", () => {
 	})
 
 	test("a seek past the loaded window plays the later checkpoint at its place in the recording", () => {
-		const at = (seconds: number) => new Date(Date.UTC(2026, 9, 1, 11, 18, 0) + seconds * 1000)
+		const at = (seconds: number) =>
+			DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(2026, 9, 1, 11, 18, 0) + seconds * 1000))
 		const big = (seq: number, seconds: number, isCheckpoint: boolean, bytes: number) => ({
 			chunk_seq: seq,
 			timestamp: at(seconds).toISOString(),
@@ -522,7 +524,9 @@ describe("replay detail", () => {
 	): Manifest => ({
 		chunks: Arr.map(sizes, (chunk, seq) => ({
 			chunk_seq: seq,
-			timestamp: new Date(Date.UTC(2026, 9, 1, 11, 18, 0) + chunk.seconds * 1000).toISOString(),
+			timestamp: DateTime.formatIso(
+				DateTime.makeUnsafe(Date.UTC(2026, 9, 1, 11, 18, 0) + chunk.seconds * 1000),
+			),
 			duration_ms: 10_000,
 			event_count: 2,
 			byte_size: chunk.bytes,

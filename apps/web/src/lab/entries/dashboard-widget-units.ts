@@ -6,7 +6,7 @@ import { parseWarehouseDateTime } from "@maple/query-client"
 import { createQueryDraft, resetQueryForDataSource } from "@maple/query-client/query-builder"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"
 import { Component } from "effect/ui"
-import { Array as Arr, Effect, Layer, Option, Schema, Stream } from "effect"
+import { DateTime, Number as Num, Array as Arr, Effect, Layer, Option, Schema, Stream } from "effect"
 import { appRequestsLayer } from "../../app-requests"
 import { defineNativePage } from "../../island"
 import { dashboardWidgetSpec } from "../../pages/dashboards/widget"
@@ -74,7 +74,11 @@ const SECONDS = [0.182, 0.204, 0.191, 0.236, 0.412, 0.874, 0.655, 0.298, 0.221, 
 /** One hour of p95 in seconds, a point every five minutes. */
 const PREVIEW = {
 	data: Arr.map(SECONDS, (value, index) => ({
-		bucket: new Date(NOW - (SECONDS.length - index) * 300_000).toISOString(),
+		bucket: DateTime.formatIso(
+			DateTime.makeUnsafe(
+				Num.subtract(NOW, Num.multiply(Num.subtract(SECONDS.length, index), 300_000)),
+			),
+		),
 		A: value,
 	})),
 }

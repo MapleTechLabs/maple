@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { deploymentLinks } from "../deployment-links"
-import { Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr } from "effect"
 import { DEPLOYMENTS_NOW_MS } from "../deployments-fixture"
 import * as Policy from "@maple/domain/policy"
 import { AppRoute, nativeShellLab, serviceLabPage } from "../service-lab-page"
@@ -45,7 +45,11 @@ export const lab = deploymentLinks(
 					const regression = recent && service === "shop-api"
 					return {
 						...point,
-						bucket: new Date(DEPLOYMENTS_NOW_MS - (60 - i) * 60000).toISOString(),
+						bucket: DateTime.formatIso(
+							DateTime.makeUnsafe(
+								Num.subtract(DEPLOYMENTS_NOW_MS, Num.multiply(Num.subtract(60, i), 60000)),
+							),
+						),
 						errorRate: regression ? 0.037 : 0.0014,
 						p95LatencyMs: regression ? 368 : 72,
 					}
@@ -53,7 +57,7 @@ export const lab = deploymentLinks(
 				const deploys = {
 					deploys: [],
 					verifyWindowSeconds: 900,
-					readUntil: new Date(DEPLOYMENTS_NOW_MS).toISOString(),
+					readUntil: DateTime.formatIso(DateTime.makeUnsafe(DEPLOYMENTS_NOW_MS)),
 				}
 				return serviceLabPage(
 					service,

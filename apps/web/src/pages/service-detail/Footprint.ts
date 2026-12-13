@@ -25,7 +25,7 @@ import type { UsageTotals } from "./data"
 import { sectionCard, viewAllButton } from "./panels"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
@@ -90,7 +90,7 @@ const usageBody = (h: H, model: Detail) => {
 /** `MeterRow`: label lane, the utilisation bar, the value lane. */
 const meterRow = (h: H, label: string, fraction: number) => {
 	const finite = Number.isFinite(fraction)
-	const clamped = finite ? Math.max(0, Math.min(1, fraction)) : 0
+	const clamped = finite ? Num.ReducerMax.combine(0, Num.ReducerMin.combine(1, fraction)) : 0
 	const level = severityLevel(clamped)
 	return HStack(h, { gap: "2", align: "center", className: "leading-none" })
 		.key(label)
@@ -185,7 +185,7 @@ const declaredBody = (h: H, model: Detail) => {
 	const failed = Arr.some(model.snapshots, AsyncData.isFailure)
 	const stale = Arr.some(model.snapshots, AsyncData.isStale)
 	const loading = Arr.some(model.snapshots, AsyncData.isLoading)
-	const next = Math.min(SNAPSHOT_BATCH, model.moreSnapshots)
+	const next = Num.ReducerMin.combine(SNAPSHOT_BATCH, model.moreSnapshots)
 	if (resources.length === 0 && !failed && !stale && !loading && next === 0) return null
 	return DividedList(h, { as: "ul", bordered: false, className: "-mx-4" }).children(
 		failed || stale || loading
@@ -201,12 +201,12 @@ const declaredBody = (h: H, model: Detail) => {
 			: null,
 		...Arr.map(resources, ({ deployment: d, resource: r }) => {
 			const link: RuntimeLink = {
-				key: d.id + "/" + r.fqn,
+				key: `${d.id}/${r.fqn}`,
 				...resourceKind(r.type),
 				name: resourceName(r),
 				location: Arr.filter(
 					[
-						d.stack + "/" + d.stage,
+						`${d.stack}/${d.stage}`,
 						d.snapshot?.region ?? "",
 						d.outcome === "failed" ? "failed run" : "",
 					],
@@ -221,12 +221,9 @@ const declaredBody = (h: H, model: Detail) => {
 					.class("p-1")
 					.children(
 						Button(h, { variant: "ghost-muted", size: "sm", className: "w-full" }, [
-							"Load " +
-								next +
-								(next === 1 ? " more snapshot" : " more snapshots") +
-								(model.moreSnapshots > next
-									? " (" + model.moreSnapshots + " remaining)"
-									: ""),
+							`Load ${next} more snapshot${next === 1 ? "" : "s"}${
+								model.moreSnapshots > next ? " (" + model.moreSnapshots + " remaining)" : ""
+							}`,
 						]).on("click", Message.ClickedMoreSnapshots()),
 					)
 			: null,
@@ -292,7 +289,7 @@ const talksToBody = (h: H, model: Detail) => {
 	const targets = AsyncData.getOrElse(AsyncData.map(model.dependencies, stripTargets), () => [])
 	if (targets.length === 0) return null
 	const visible = targets.slice(0, STRIP_LIMIT)
-	const hiddenCount = targets.length - visible.length
+	const hiddenCount = Num.subtract(targets.length, visible.length)
 	const onViewAll = Message.ClickedTab({ tab: "dependencies" })
 	return HStack(h, { wrap: true, className: "gap-x-2 gap-y-1.5" }).children(
 		Arr.map(visible, (target) => stripChip(h, target, onViewAll)),

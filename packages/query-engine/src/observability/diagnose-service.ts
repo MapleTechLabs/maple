@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, pipe } from "effect"
+import { Number as Num, Array as Arr, Effect, pipe } from "effect"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { TimeRange } from "./types"
 import { toLogEntry } from "./row-mappers"
@@ -77,16 +77,21 @@ export const diagnoseService = Effect.fn("Observability.diagnoseService")(functi
 	)
 
 	const agg = aggregateServiceRows(overviewResult.data, input.serviceName)
-	const errorRate = agg.throughput > 0 ? agg.errorCount / agg.throughput : 0
+	const errorRate = agg.throughput > 0 ? Num.divideUnsafe(agg.errorCount, agg.throughput) : 0
 
 	// Weighted by span count: a quiet bucket must not count as much as a busy one.
 	const apdexTotals = Arr.reduce(apdexResult.data, { satisfied: 0, tolerating: 0, total: 0 }, (acc, a) => ({
-		satisfied: acc.satisfied + a.satisfiedCount,
-		tolerating: acc.tolerating + a.toleratingCount,
-		total: acc.total + a.totalCount,
+		satisfied: Num.sum(acc.satisfied, a.satisfiedCount),
+		tolerating: Num.sum(acc.tolerating, a.toleratingCount),
+		total: Num.sum(acc.total, a.totalCount),
 	}))
 	const avgApdex =
-		apdexTotals.total > 0 ? (apdexTotals.satisfied + apdexTotals.tolerating * 0.5) / apdexTotals.total : 0
+		apdexTotals.total > 0
+			? Num.divideUnsafe(
+					Num.sum(apdexTotals.satisfied, Num.multiply(apdexTotals.tolerating, 0.5)),
+					apdexTotals.total,
+				)
+			: 0
 
 	return {
 		serviceName: input.serviceName,
@@ -113,7 +118,7 @@ export const diagnoseService = Effect.fn("Observability.diagnoseService")(functi
 			Arr.map((t) => ({
 				traceId: t.traceId,
 				rootSpanName: t.rootSpanName,
-				durationMs: t.durationMicros / 1000,
+				durationMs: Num.divideUnsafe(t.durationMicros, 1000),
 				hasError: Boolean(t.hasError),
 				startTime: t.startTime,
 			})),

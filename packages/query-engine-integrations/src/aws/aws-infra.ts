@@ -19,7 +19,7 @@ import {
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
 import { edgeCondition, hourGrain, utcInteriorConditions } from "@maple/query-engine/ch/rollup-splice"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** Both metrics tables declare the columns read here alike. */
 type MetricsAccessor =
@@ -156,17 +156,22 @@ export function awsInfraMetricsSQL(kind: AwsInfraKindId, tier: AwsMetricsTier) {
 		}))
 		.groupBy("keys", "metric")
 		.orderBy(["keys", "asc"], ["metric", "asc"])
-		.limit(AWS_INFRA_RESOURCE_LIMIT * AWS_INFRA_KINDS[kind].metrics.length)
+		.limit(Num.multiply(AWS_INFRA_RESOURCE_LIMIT, AWS_INFRA_KINDS[kind].metrics.length))
 		.format("JSON")
 }
 
 /** How many buckets a window spans, counting the partial ones at either end. */
 export const awsInfraBucketCount = (startTime: string, endTime: string, bucketSeconds: number) => {
-	const seconds =
-		(Date.parse(`${Str.replace(" ", "T")(endTime)}Z`) -
-			Date.parse(`${Str.replace(" ", "T")(startTime)}Z`)) /
-		1000
-	return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds / bucketSeconds) + 1 : 1
+	const seconds = Num.divideUnsafe(
+		Num.subtract(
+			Date.parse(`${Str.replace(" ", "T")(endTime)}Z`),
+			Date.parse(`${Str.replace(" ", "T")(startTime)}Z`),
+		),
+		1000,
+	)
+	return Number.isFinite(seconds) && seconds > 0
+		? Num.increment(Math.ceil(Num.divideUnsafe(seconds, bucketSeconds)))
+		: 1
 }
 
 /**
@@ -202,7 +207,7 @@ export function awsInfraSparklinesSQL(kind: AwsInfraKindId, buckets: number) {
 		}))
 		.groupBy("keys", "bucket", "metric")
 		.orderBy(["keys", "asc"], ["bucket", "asc"], ["metric", "asc"])
-		.limit(AWS_INFRA_RESOURCE_LIMIT * Math.max(1, buckets))
+		.limit(Num.multiply(AWS_INFRA_RESOURCE_LIMIT, Num.ReducerMax.combine(1, buckets)))
 		.format("JSON")
 }
 
@@ -221,7 +226,7 @@ export function awsInfraTimeseriesSQL(kind: AwsInfraKindId, keys: ReadonlyArray<
 				$.Attributes.get(awsDimensionAttribute(dimension)).eq(keys[index] ?? ""),
 			),
 			...Arr.map(AWS_INFRA_RESOURCE_KEYS, (attribute, index) =>
-				$.ResourceAttributes.get(attribute).eq(keys[identity + index] ?? ""),
+				$.ResourceAttributes.get(attribute).eq(keys[Num.sum(identity, index)] ?? ""),
 			),
 		] as const
 	return fromUnion(

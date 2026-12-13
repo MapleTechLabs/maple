@@ -18,7 +18,17 @@ import {
 } from "@maple/domain/organization-feature-flags"
 import type { OrgId } from "@maple/domain/http"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
-import { Clock, Context, type Duration, Effect, Layer, Option, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	type Duration,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { clerkApiFor } from "@maple/auth"
 
@@ -78,7 +88,7 @@ export const answeringWithin = <K, A>(quietMs: number) => {
 	) {
 		const nowMs = yield* Clock.currentTimeMillis
 		const sinceMs = unanswered.get(key)
-		if (sinceMs !== undefined && nowMs - sinceMs < quietMs) return Option.none<A>()
+		if (sinceMs !== undefined && Num.subtract(nowMs, sinceMs) < quietMs) return Option.none<A>()
 		const answer = yield* Effect.timeoutOption(read, within)
 		if (Option.isNone(answer)) {
 			unanswered.set(key, nowMs)
@@ -153,7 +163,7 @@ export class OrganizationFeatureFlagsService extends Context.Service<
 			const first = yield* shared(orgId)
 			const nowMs = yield* Clock.currentTimeMillis
 			if (!first.hit) return first.value
-			if (nowMs - first.value.observedAtMs < FLAGS_SHARED_MAX_AGE_MS) {
+			if (Num.subtract(nowMs, first.value.observedAtMs) < FLAGS_SHARED_MAX_AGE_MS) {
 				yield* Effect.annotateCurrentSpan("maple.feature_flags.source", "edge_cache")
 				return first.value
 			}
@@ -161,7 +171,7 @@ export class OrganizationFeatureFlagsService extends Context.Service<
 			yield* edgeCache.invalidate({ bucket: FLAGS_EDGE_BUCKET, key: orgId })
 			const retry = yield* shared(orgId)
 			const retryNowMs = yield* Clock.currentTimeMillis
-			if (!retry.hit || retryNowMs - retry.value.observedAtMs < FLAGS_SHARED_MAX_AGE_MS)
+			if (!retry.hit || Num.subtract(retryNowMs, retry.value.observedAtMs) < FLAGS_SHARED_MAX_AGE_MS)
 				return retry.value
 			// The delete did not take: answer from Clerk without the shared tier.
 			return yield* observe(orgId)
@@ -172,7 +182,7 @@ export class OrganizationFeatureFlagsService extends Context.Service<
 			if (!clerkMode) return Option.some(ENABLED_ORGANIZATION_FEATURE_FLAGS)
 			const nowMs = yield* Clock.currentTimeMillis
 			const cached = cache.get(orgId)
-			if (cached !== undefined && nowMs - cached.observedAtMs < FLAGS_TTL_MS) {
+			if (cached !== undefined && Num.subtract(nowMs, cached.observedAtMs) < FLAGS_TTL_MS) {
 				yield* Effect.annotateCurrentSpan("maple.feature_flags.source", "cache")
 				return cached.flags
 			}

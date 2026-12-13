@@ -1,5 +1,5 @@
 // OpenRouter activity as `cost_daily` rows: one per day, model and serving provider.
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { ActivityItem } from "../../../org/openrouter-api"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 
@@ -8,7 +8,7 @@ const SERVICE_CATEGORY = "AI and Machine Learning"
 
 const dayOf = (item: ActivityItem): string => Str.slice(0, 10)(item.date)
 
-const tokensOf = (item: ActivityItem): number => (item.prompt_tokens ?? 0) + (item.completion_tokens ?? 0)
+const tokensOf = (item: ActivityItem): number => Num.sum(item.prompt_tokens ?? 0, item.completion_tokens ?? 0)
 
 /**
  * The window's days of an activity answer, summed over a model's endpoints at one provider. A row
@@ -33,7 +33,7 @@ export const toCostRows = (
 	return Arr.map(Rec.values(groups), (group): CostPullRow => {
 		const first = Arr.headNonEmpty(group)
 		const day = dayOf(first)
-		const usd = Arr.reduce(group, 0, (sum, item) => sum + item.usage)
+		const usd = Arr.reduce(group, 0, (sum, item) => Num.sum(sum, item.usage))
 		return {
 			day,
 			accountId,
@@ -50,7 +50,7 @@ export const toCostRows = (
 			billedCost: usd,
 			effectiveCost: usd,
 			listCost: usd,
-			consumedQuantity: Arr.reduce(group, 0, (sum, item) => sum + tokensOf(item)),
+			consumedQuantity: Arr.reduce(group, 0, (sum, item) => Num.sum(sum, tokensOf(item))),
 			consumedUnit: "tokens",
 			tags: {},
 			estimated: day >= openDay,

@@ -3,7 +3,7 @@
 // An SLO counts a service's entry-point spans (the spans the service overview counts) as good
 // or bad. Counts are sampling-weighted (`SampleRate`), like the service overview's estimates.
 
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { fromUnion, param, unionAll } from "@maple-dev/effect-orm/clickhouse"
 import { from } from "@maple-dev/effect-orm/clickhouse"
@@ -70,7 +70,7 @@ const rollupFilters = <
 	opts.environments.length > 0 ? CH.inList($.DeploymentEnv, opts.environments) : undefined,
 ]
 
-const nanos = (ms: number) => ms * 1_000_000
+const nanos = (ms: number) => Num.multiply(ms, 1_000_000)
 
 /** Exact counts from the per-span projection, for the partial buckets at the window's ends. */
 const rawEdges = (opts: SloScope, grain: "hour" | "minute") =>

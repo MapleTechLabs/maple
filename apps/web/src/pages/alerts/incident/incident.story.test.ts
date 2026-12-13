@@ -4,7 +4,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Schema, type Scope } from "effect"
+import { DateTime, Effect, Schema, type Scope } from "effect"
 import { AlertRuleId, AlertRulePreviewResponse } from "@maple/domain/http"
 import { assert, describe, expect, it } from "vitest"
 import { runOf } from "../model/shared/escalation-test-fixtures"
@@ -81,7 +81,7 @@ describe("alert incident", () => {
 				// A second click while the write runs starts nothing.
 				s.keepPending(SetAcknowledged).send(Msg.ClickedAcknowledge({ acknowledged: true }))
 				s.expectExact(SetAcknowledged)
-				const at = new Date(NOW - MINUTE).toISOString()
+				const at = DateTime.formatIso(DateTime.makeUnsafe(NOW - MINUTE))
 				s.resolve(
 					SetAcknowledged,
 					Msg.SucceededAcknowledge({
@@ -235,7 +235,9 @@ describe("alert incident", () => {
 		story(
 			Effect.gen(function* () {
 				const s = yield* loaded({
-					escalation: runOf("active", { nextStepAt: new Date(NOW + 10 * MINUTE).toISOString() }),
+					escalation: runOf("active", {
+						nextStepAt: DateTime.formatIso(DateTime.makeUnsafe(NOW + 10 * MINUTE)),
+					}),
 				})
 				s.send(Msg.TickedClock({ nowMs: NOW + 5 * MINUTE }))
 				assert.strictEqual(s.model.escalationRefresh, 0)
@@ -267,11 +269,18 @@ describe("alert incident", () => {
 				// The first answer the page hears sets the version; a later one that moves the row reads the clock.
 				s.loaded(
 					"incidents",
-					rows([incidentRow({ updated_at: new Date(NOW - 30_000).toISOString() })]),
+					rows([
+						incidentRow({ updated_at: DateTime.formatIso(DateTime.makeUnsafe(NOW - 30_000)) }),
+					]),
 				)
 				s.loaded(
 					"incidents",
-					rows([incidentRow({ updated_at: new Date(NOW).toISOString(), severity: "warning" })]),
+					rows([
+						incidentRow({
+							updated_at: DateTime.formatIso(DateTime.makeUnsafe(NOW)),
+							severity: "warning",
+						}),
+					]),
 				)
 				s.expectExact(ReadClock).resolve(ReadClock, Msg.ReadClock({ nowMs: NOW + MINUTE }))
 				assert.strictEqual(s.model.nowMs, NOW + MINUTE)

@@ -14,7 +14,18 @@ import {
 	MobileDevices,
 } from "@maple/db/tables"
 import { RoleName, type OrgId, type UserId } from "@maple/domain/http"
-import { Clock, Context, Effect, Layer, Predicate, Record as Rec, Result, Schema, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Predicate,
+	Record as Rec,
+	Result,
+	Schema,
+	Array as Arr,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -337,7 +348,7 @@ const make = Effect.gen(function* () {
 										? "Email"
 										: remaining.length === 1
 											? (first.name ?? first.email)
-											: `${first.name ?? first.email} +${remaining.length - 1} more`,
+											: `${first.name ?? first.email} +${Num.decrement(remaining.length)} more`,
 								channelLabel: first?.email ?? null,
 								memberUserIds: Arr.map(remaining, (member) => member.userId),
 							}

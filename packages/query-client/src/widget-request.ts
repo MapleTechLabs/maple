@@ -21,7 +21,7 @@ import { interpolateWidgetParams, type VariableValues } from "./dashboard-variab
 import { interpolateTimeMacros } from "./dashboard-variables/time-macros"
 import { parseWarehouseDateTime, resolveTimeRangeWindow, type TimeRangeInput } from "./datetime"
 import { LIST_ENDPOINTS, MAX_LIST_RANGE_SECONDS } from "./limits"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 export interface WidgetWindow {
 	readonly startTime: string
@@ -130,7 +130,13 @@ function isMetricNotSelected(endpoint: string, params: Record<string, unknown>):
 }
 
 export const windowSeconds = (window: WidgetWindow): number =>
-	Math.max(0, (parseWarehouseDateTime(window.endTime) - parseWarehouseDateTime(window.startTime)) / 1000)
+	Num.ReducerMax.combine(
+		0,
+		Num.divideUnsafe(
+			Num.subtract(parseWarehouseDateTime(window.endTime), parseWarehouseDateTime(window.startTime)),
+			1000,
+		),
+	)
 
 export function planWidgetRequest(input: PlanWidgetRequestInput): WidgetRequestPlan {
 	let window: WidgetWindow = input.dashboardWindow

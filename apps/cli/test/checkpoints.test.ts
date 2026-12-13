@@ -2,7 +2,7 @@
 import { describe, it } from "@effect/vitest"
 import { createHash } from "node:crypto"
 import { sha256File } from "@maple/local-server/checkpoint-digest"
-import { Clock, Duration, Effect, Exit, Option, Tracer, Array as Arr, String as Str } from "effect"
+import { DateTime, Clock, Duration, Effect, Exit, Option, Tracer, Array as Arr, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { deepStrictEqual, match, ok, rejects, strictEqual, throws } from "node:assert"
 import {
@@ -1417,10 +1417,10 @@ describe("checkpoint backup request has no client-side timeout", () => {
 	// ceiling would fire at ~30ms real time while the stub server answers at
 	// ~600ms — the old code deterministically failed here with its TimeoutError.
 	const scaledClock: Clock.Clock = {
-		currentTimeMillisUnsafe: () => Date.now(),
-		currentTimeMillis: Effect.sync(() => Date.now()),
-		currentTimeNanosUnsafe: () => BigInt(Date.now()) * 1_000_000n,
-		currentTimeNanos: Effect.sync(() => BigInt(Date.now()) * 1_000_000n),
+		currentTimeMillisUnsafe: () => DateTime.nowUnsafe().epochMilliseconds,
+		currentTimeMillis: Effect.sync(() => DateTime.nowUnsafe().epochMilliseconds),
+		currentTimeNanosUnsafe: () => BigInt(DateTime.nowUnsafe().epochMilliseconds) * 1_000_000n,
+		currentTimeNanos: Effect.sync(() => BigInt(DateTime.nowUnsafe().epochMilliseconds) * 1_000_000n),
 		monotonicTimeNanosUnsafe: () => process.hrtime.bigint(),
 		monotonicTimeNanos: Effect.sync(() => process.hrtime.bigint()),
 		sleep: (duration) =>

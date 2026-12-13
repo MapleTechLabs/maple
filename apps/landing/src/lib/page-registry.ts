@@ -21,6 +21,7 @@
  *    built by the pure helpers below rather than by `getRelativeLocaleUrl`.
  */
 
+import * as Num from "effect/Number"
 import type { FeaturePlan } from "./feature-plan"
 
 type Locale = "en" | "ja" | "ko"
@@ -87,8 +88,8 @@ const SIDEBAR = 0.1785
 export const APP_MAIN: Crop = {
 	x: SIDEBAR,
 	y: 0,
-	zoom: 1 / (1 - SIDEBAR),
-	aspect: ((1 - SIDEBAR) * 1440) / 810,
+	zoom: Num.divideUnsafe(1, Num.subtract(1, SIDEBAR)),
+	aspect: Num.divideUnsafe(Num.multiply(Num.subtract(1, SIDEBAR), 1440), 810),
 }
 
 /**

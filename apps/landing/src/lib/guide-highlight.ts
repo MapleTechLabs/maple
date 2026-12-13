@@ -1,4 +1,4 @@
-import { Array as Arr, String as EStr } from "effect"
+import { Number as Num, Array as Arr, String as EStr } from "effect"
 // Tiny highlighter for guide code blocks. The token classes match the colors a
 // guide uses in its diagrams (metric name, labels, value), so a block reads the
 // same way as the annotated example above it. Style the `tok-*` classes on the page.
@@ -39,15 +39,15 @@ const tokenize = (code: string, rules: Array<[RegExp, (m: RegExpExecArray) => st
 			re.lastIndex = i
 			const m = re.exec(code)
 			if (m && m.index === i && m[0].length > 0) {
-				out += render(m)
-				i += m[0].length
+				out = `${out}${render(m)}`
+				i = Num.sum(i, m[0].length)
 				matched = true
 				break
 			}
 		}
 		if (!matched) {
-			out += escape(code[i])
-			i += 1
+			out = `${out}${escape(code[i])}`
+			i = Num.increment(i)
 		}
 	}
 	return out
@@ -62,7 +62,7 @@ const promql = (code: string) =>
 		[/\{[^}\n]*\}/y, (m) => span("labels", m[0])],
 		[/\[[^\]\n]+\]/y, (m) => span("value", m[0])],
 		// The label list after by/without is labels, not metric names.
-		[/\b(by|without)(\s*)(\([^)\n]*\))/y, (m) => span("fn", m[1]) + m[2] + span("labels", m[3])],
+		[/\b(by|without)(\s*)(\([^)\n]*\))/y, (m) => `${span("fn", m[1])}${m[2]}${span("labels", m[3])}`],
 		[promqlFunctions, (m) => span("fn", m[0])],
 		[/\b\d+(?:\.\d+)?\b/y, (m) => span("value", m[0])],
 		[/[a-zA-Z_:][\w:]*/y, (m) => span("name", m[0])],
@@ -85,16 +85,10 @@ const exposition = (code: string) =>
 	Arr.join(
 		Arr.map(EStr.split("\n")(code), (line) => {
 			const meta = /^(# (?:HELP|TYPE) )(\S+)(.*)$/.exec(line)
-			if (meta) return span("comment", meta[1]) + span("name", meta[2]) + span("comment", meta[3])
+			if (meta) return `${span("comment", meta[1])}${span("name", meta[2])}${span("comment", meta[3])}`
 			const sample = /^([a-zA-Z_:][\w:]*)(\{[^}]*\})?(\s+)(\S+)(.*)$/.exec(line)
 			if (sample) {
-				return (
-					span("name", sample[1]) +
-					(sample[2] ? span("labels", sample[2]) : "") +
-					sample[3] +
-					span("value", sample[4]) +
-					escape(sample[5])
-				)
+				return `${span("name", sample[1])}${sample[2] ? span("labels", sample[2]) : ""}${sample[3]}${span("value", sample[4])}${escape(sample[5])}`
 			}
 			return escape(line)
 		}),
@@ -104,7 +98,7 @@ const exposition = (code: string) =>
 const yaml = (code: string) =>
 	tokenize(code, [
 		[/#.*/y, (m) => span("comment", m[0])],
-		[/(?<=^|\n)(\s*-?\s*)([\w./-]+)(:)/y, (m) => escape(m[1]) + span("name", m[2]) + escape(m[3])],
+		[/(?<=^|\n)(\s*-?\s*)([\w./-]+)(:)/y, (m) => `${escape(m[1])}${span("name", m[2])}${escape(m[3])}`],
 		[/"[^"\n]*"/y, (m) => span("labels", m[0])],
 		[/(?<![\w.-])\d+[a-z]*\b/y, (m) => span("value", m[0])],
 		[/[\w.-]+/y, (m) => escape(m[0])],
@@ -142,7 +136,7 @@ const consoleSession = (code: string) =>
 		Arr.map(EStr.split("\n")(code), (line) => {
 			const cmd = /^(\$ )(.*?)(\s+#.*)?$/.exec(line)
 			if (!cmd) return escape(line)
-			return span("comment", cmd[1]) + span("fn", cmd[2]) + (cmd[3] ? span("comment", cmd[3]) : "")
+			return `${span("comment", cmd[1])}${span("fn", cmd[2])}${cmd[3] ? span("comment", cmd[3]) : ""}`
 		}),
 		"\n",
 	)
@@ -247,17 +241,10 @@ const loguruOutput = (code: string) =>
 			if (entry) {
 				const [, time, sep1, level, pad, sep2, rest] = entry
 				const location = /^(\S+ - )(.*)$/.exec(rest)
-				return (
-					span("comment", time) +
-					span("comment", sep1) +
-					span(`level-${EStr.toLowerCase(level)}`, level) +
-					pad +
-					span("comment", sep2) +
-					(location ? span("comment", location[1]) + escape(location[2]) : escape(rest))
-				)
+				return `${span("comment", time)}${span("comment", sep1)}${span(`level-${EStr.toLowerCase(level)}`, level)}${pad}${span("comment", sep2)}${location ? `${span("comment", location[1])}${escape(location[2])}` : escape(rest)}`
 			}
 			const error = /^(\w+(?:Error|Exception)):(.*)$/.exec(line)
-			if (error) return span("level-error", error[1]) + escape(":" + error[2])
+			if (error) return `${span("level-error", error[1])}${escape(":" + error[2])}`
 			return /^\s*[│└]/.test(line) ? span("comment", line) : escape(line)
 		}),
 		"\n",
@@ -268,7 +255,7 @@ const loguruOutput = (code: string) =>
 const shell = (code: string) =>
 	tokenize(code, [
 		[/#.*/y, (m) => span("comment", m[0])],
-		[/(?<=^|\n|\| )(\s*)([\w.-]+)/y, (m) => escape(m[1]) + span("fn", m[2])],
+		[/(?<=^|\n|\| )(\s*)([\w.-]+)/y, (m) => `${escape(m[1])}${span("fn", m[2])}`],
 		[/'[^'\n]*'/y, (m) => span("labels", m[0])],
 		[/"[^"\n]*"/y, (m) => span("labels", m[0])],
 		[/(?<=\s)--?[\w-]+/y, (m) => span("value", m[0])],
@@ -282,16 +269,9 @@ const otelDebug = (code: string) =>
 		Arr.map(EStr.split("\n")(code), (line) => {
 			const attr = /^(\s*-> )([\w.]+)(: )(\w+\()(.*?)(\)?)$/.exec(line)
 			if (attr)
-				return (
-					span("comment", attr[1]) +
-					span("name", attr[2]) +
-					escape(attr[3]) +
-					span("comment", attr[4]) +
-					span("value", attr[5]) +
-					span("comment", attr[6])
-				)
+				return `${span("comment", attr[1])}${span("name", attr[2])}${escape(attr[3])}${span("comment", attr[4])}${span("value", attr[5])}${span("comment", attr[6])}`
 			const field = /^(\w[\w ]*)(:)(.*)$/.exec(line)
-			if (field) return span("name", field[1]) + escape(field[2]) + span("value", field[3])
+			if (field) return `${span("name", field[1])}${escape(field[2])}${span("value", field[3])}`
 			return escape(line)
 		}),
 		"\n",

@@ -14,7 +14,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import {
 	GCP_LOG_STATUS,
 	GCP_METRICS_STATUS,
@@ -72,7 +72,7 @@ const LINK_PATTERN = new RegExp(`(https://[^\\s)]*[^\\s).,]|${BILLING_PAGE})`)
 
 const Linked = (h: H, text: string): ReadonlyArray<View.Content<Msg> | string> =>
 	Arr.map(Str.split(LINK_PATTERN)(text), (part, index) =>
-		index % 2 === 0
+		Num.remainder(index, 2) === 0
 			? part
 			: part === BILLING_PAGE
 				? h.a

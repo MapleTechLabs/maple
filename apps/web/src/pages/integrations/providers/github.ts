@@ -12,7 +12,7 @@ import { reportFlow } from "../../sources/connect/flow"
 import { Command, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import type { GithubAuditCategoryId } from "@maple/domain/github-audit"
-import { Array as Arr, Duration, Effect, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Stream } from "effect"
 import { countLabel } from "@maple/ui/lib/format"
 import { pollTicks, whenPresent } from "../../../data/poll"
 import { successOf } from "../../infra-integrations/model/kit/success-of"
@@ -110,7 +110,7 @@ const update: Impl["update"] = {
 	ClosedDisconnect: ($) => $.emit(ProviderCardEvents.ClosedDisconnect()),
 	ConfirmedDisconnect: ($) => $.emit(ProviderCardEvents.ConfirmedDisconnect()),
 	ClickedRefresh: ($) => {
-		const version = $.model.refreshVersion + 1
+		const version = Num.increment($.model.refreshVersion)
 		return $.evolve({ isRefreshing: true, refreshVersion: version }).run(
 			reread,
 			SpinGithubRefresh.make({ version }),
@@ -312,7 +312,7 @@ const update: Impl["update"] = {
 			return closed.run(toast("error", "Couldn't change tracked branch", failure.message))
 		if (!backfillQueued) return closed.run(reread)
 		return closed
-			.evolve({ isForcePolling: true, forcePollVersion: $.model.forcePollVersion + 1 })
+			.evolve({ isForcePolling: true, forcePollVersion: Num.increment($.model.forcePollVersion) })
 			.run(toast("success", `Now tracking ${branch}, re-syncing commits…`), reread)
 	},
 }

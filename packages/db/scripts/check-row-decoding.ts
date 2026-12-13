@@ -15,6 +15,7 @@ import * as PgClient from "@effect/sql-pg/PgClient"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
+	Number as Num,
 	Console,
 	Effect,
 	Exit,
@@ -127,8 +128,8 @@ const decodeTable = (orm: Orm.DatabaseApi, table: AnyTable) => {
 			const raw = yield* orm.query({ sql: compiled.sql, parameters: compiled.parameters })
 			const found = [...failures, ...(yield* pageFailures(keys, raw, compiled.decodeRows))]
 			return raw.length < PAGE
-				? { rows: rows + raw.length, failures: found }
-				: yield* walk(offset + PAGE, rows + raw.length, found)
+				? { rows: Num.sum(rows, raw.length), failures: found }
+				: yield* walk(Num.sum(offset, PAGE), Num.sum(rows, raw.length), found)
 		})
 	return walk(0, 0, []).pipe(
 		Effect.map(({ rows, failures }): TableReport => ({
@@ -159,7 +160,7 @@ const check = (url: string) =>
 		const orm = Orm.fromSqlClient(sql, { dialect: PG.postgresDialect })
 		const reports = yield* Effect.forEach(allTables, (table) => checkTable(orm, table))
 		yield* Effect.forEach(reports, printReport)
-		return Arr.reduce(reports, 0, (sum, report) => sum + report.failures)
+		return Arr.reduce(reports, 0, (sum, report) => Num.sum(sum, report.failures))
 	}).pipe(
 		// The script's entry point: it owns the connection.
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide

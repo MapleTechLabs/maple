@@ -3,7 +3,7 @@
 import { Component } from "effect/ui"
 import type { AiEvaluatorSummary } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect } from "effect"
 import { defineNativePage } from "../../island"
 import { agentEvalsPageSpec } from "../../pages/agent-sessions"
 import { EvalsPageNoDeps } from "../../pages/agent-sessions/evals/EvalsPage"
@@ -21,13 +21,13 @@ type Item = (typeof ITEMS)[number]
 /** Long evaluator names, many sources, an evaluator that always errs and one that never decides. */
 const WORST: ReadonlyArray<AiEvaluatorSummary> = Arr.map(Arr.range(1, 30), (index) => ({
 	name: `support_queue_human_review_rubric_for_refund_and_billing_escalations_v${index}`,
-	scoreCount: 98_765 * index,
-	passCount: index % 5 === 0 ? 0 : 90_000 * index,
-	failCount: index % 5 === 0 ? 0 : 8_765 * index,
-	valueCount: index % 3 === 0 ? 0 : 98_765 * index,
+	scoreCount: Num.multiply(98_765, index),
+	passCount: Num.remainder(index, 5) === 0 ? 0 : Num.multiply(90_000, index),
+	failCount: Num.remainder(index, 5) === 0 ? 0 : Num.multiply(8_765, index),
+	valueCount: Num.remainder(index, 3) === 0 ? 0 : Num.multiply(98_765, index),
 	avgValue: 0.5,
 	errorCount: index === 1 ? 98_765 : index,
-	traceCount: 97_000 * index,
+	traceCount: Num.multiply(97_000, index),
 	filterablePassCount: 0,
 	filterableFailCount: 0,
 	sources: ["log", "span_event", "offline_batch_job_with_a_long_name"],

@@ -2,7 +2,7 @@ import { parseWarehouseDateTime } from "@maple/query-engine/datetime"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import { Array as Arr, Console, Effect, Option, Redacted, Result, Schema } from "effect"
+import { Number as Num, Array as Arr, Console, Effect, Option, Redacted, Result, Schema } from "effect"
 import { MapleConfig } from "../core/config"
 import { buildRecord, type DeploymentRequestError, deploymentsRequest } from "../core/deployments"
 import { CliUsageError } from "../lib/errors"
@@ -120,12 +120,9 @@ const timing = {
 }
 const when = (d: { created_at: string; started_at?: string | null; finished_at?: string }) => {
 	const finish = d.finished_at ?? d.created_at
-	return d.started_at
-		? finish +
-				"  " +
-				Math.round((parseWarehouseDateTime(finish) - parseWarehouseDateTime(d.started_at)) / 1000) +
-				"s"
-		: finish
+	if (!d.started_at) return finish
+	const elapsed = Num.subtract(parseWarehouseDateTime(finish), parseWarehouseDateTime(d.started_at))
+	return `${finish}  ${Num.round(Num.divideUnsafe(elapsed, 1000), 0)}s`
 }
 const ListRow = Schema.Struct({
 	id: Schema.String,
@@ -326,7 +323,7 @@ const show = Command.make("show", {
 						: Arr.join(d.previous_id === null ? Arr.take(lines, 10) : lines, "\n"),
 				)
 				if (d.previous_id === null && lines.length > 10)
-					yield* Console.log(`  … ${lines.length - 10} more`)
+					yield* Console.log(`  … ${Num.subtract(lines.length, 10)} more`)
 			}
 		}),
 	),

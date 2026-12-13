@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { errorRateClass, errorRateLevel } from "@maple/ui/lib/error-rate"
@@ -15,7 +15,8 @@ import { styleText } from "../style-text"
 
 /** Four bars compare call rates even when motion is disabled. */
 const signal = <M>(h: Html.H<M>, relativeRate: number, color: string) => {
-	const active = relativeRate > 0 ? Math.max(1, Math.round(relativeRate * 4)) : 0
+	const active =
+		relativeRate > 0 ? Num.ReducerMax.combine(1, Num.round(Num.multiply(relativeRate, 4), 0)) : 0
 	return h.svg
 		.attrs({
 			style: styleText({ position: "static" }),
@@ -28,8 +29,8 @@ const signal = <M>(h: Html.H<M>, relativeRate: number, color: string) => {
 		.children(
 			Arr.map([3, 5.5, 8, 10.5], (height, index) =>
 				h.rect.attrs({
-					x: String(index * 3.5),
-					y: String(11 - height),
+					x: String(Num.multiply(index, 3.5)),
+					y: String(Num.subtract(11, height)),
 					width: "2",
 					height: String(height),
 					rx: "0.8",
@@ -98,7 +99,7 @@ export const ServiceMapEdge = <M>(
 		relation || dimmed
 			? null
 			: h.circle.attrs({
-					cx: String(source.x + 3),
+					cx: String(Num.sum(source.x, 3)),
 					cy: String(source.y),
 					r: "6.5",
 					fill: link.sourceColor,
@@ -107,7 +108,7 @@ export const ServiceMapEdge = <M>(
 		relation
 			? null
 			: h.circle.attrs({
-					cx: String(source.x + 3),
+					cx: String(Num.sum(source.x, 3)),
 					cy: String(source.y),
 					r: "3",
 					fill: `color-mix(in oklab, ${link.sourceColor} 22%, var(--card))`,

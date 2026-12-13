@@ -2,7 +2,7 @@
  * The Acme world, live: the engine started and seeded, and the app's MCP services pointed at it.
  * Shared by the golden test and the model eval, so both read the same rows through the same tools.
  */
-import { Effect, Exit, Scope } from "effect"
+import { DateTime, Effect, Exit, Scope } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { makeEvalRuntime, type EvalRuntime } from "../../mcp/__evals__/eval-runtime"
 import { restoreWarehouse } from "../../mcp/__evals__/fake-warehouse"
@@ -40,7 +40,7 @@ export const startSeededRuntime = async (inserts: ReadonlyArray<string>) => {
 }
 
 export const startProductWorld = async (): Promise<ProductWorld> => {
-	const world = makeWorld(Date.now())
+	const world = makeWorld(DateTime.nowUnsafe().epochMilliseconds)
 	return {
 		...(await startSeededRuntime(worldInserts(world, FIXTURES.orgId))),
 		world,

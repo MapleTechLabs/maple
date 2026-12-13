@@ -1,5 +1,5 @@
 import type { AuditTrailEntry, AuditTrailListResponse, AuditTrailSourcesResponse } from "@maple/domain/http"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // Audit events for the Security hub's audit log lab: Maple's own changes and refusals over the
 // last two days, newest first, the shapes the page has to draw.
@@ -151,7 +151,7 @@ const SEEDS: ReadonlyArray<Seed> = [
 		raw: { source: "dashboard" },
 	},
 	{
-		minutesAgo: 24 * 60 + 12,
+		minutesAgo: Num.sum(Num.multiply(24, 60), 12),
 		action: "status_page.break_glass_rotated",
 		category: "credential",
 		actor: grace,
@@ -161,7 +161,7 @@ const SEEDS: ReadonlyArray<Seed> = [
 		raw: { source: "dashboard" },
 	},
 	{
-		minutesAgo: 24 * 60 + 95,
+		minutesAgo: Num.sum(Num.multiply(24, 60), 95),
 		action: "telemetry.sql_executed",
 		category: "data_access",
 		outcome: "denied",
@@ -171,7 +171,7 @@ const SEEDS: ReadonlyArray<Seed> = [
 		raw: { source: "mcp" },
 	},
 	{
-		minutesAgo: 24 * 60 + 300,
+		minutesAgo: Num.sum(Num.multiply(24, 60), 300),
 		action: "warehouse_settings.updated",
 		category: "configuration",
 		actor: ada,
@@ -183,14 +183,14 @@ const SEEDS: ReadonlyArray<Seed> = [
 ]
 
 const eventOf = (seed: Seed, index: number, nowMs: number): AuditTrailEntry => {
-	const occurredAt = nowMs - seed.minutesAgo * MINUTE
+	const occurredAt = Num.subtract(nowMs, Num.multiply(seed.minutesAgo, MINUTE))
 	return {
 		id: Str.padStart(32, "0")(index.toString(16)),
 		provider: seed.provider ?? "maple",
 		account: seed.account ?? null,
 		providerEventId: `alog_4CzLmR1pTxWvYbNhQd82K${index}`,
 		occurredAt,
-		ingestedAt: occurredAt + 900,
+		ingestedAt: Num.sum(occurredAt, 900),
 		actor: seed.actor,
 		action: seed.action,
 		category: seed.category,
@@ -226,7 +226,7 @@ export const auditSourcesOf = (nowMs: number): AuditTrailSourcesResponse => ({
 			account: null,
 			problem: null,
 			events: 214,
-			lastEventAt: nowMs - 4 * MINUTE,
+			lastEventAt: Num.subtract(nowMs, Num.multiply(4, MINUTE)),
 		},
 		{
 			provider: "vercel",
@@ -234,7 +234,7 @@ export const auditSourcesOf = (nowMs: number): AuditTrailSourcesResponse => ({
 			account: "Acme (6 projects)",
 			problem: null,
 			events: 37,
-			lastEventAt: nowMs - 52 * MINUTE,
+			lastEventAt: Num.subtract(nowMs, Num.multiply(52, MINUTE)),
 		},
 		{
 			provider: "gcp",
@@ -250,7 +250,7 @@ export const auditSourcesOf = (nowMs: number): AuditTrailSourcesResponse => ({
 			account: "123456789012",
 			problem: null,
 			events: 61,
-			lastEventAt: nowMs - 27 * MINUTE,
+			lastEventAt: Num.subtract(nowMs, Num.multiply(27, MINUTE)),
 		},
 		{
 			provider: "github",
@@ -258,7 +258,7 @@ export const auditSourcesOf = (nowMs: number): AuditTrailSourcesResponse => ({
 			account: "acme",
 			problem: null,
 			events: 9,
-			lastEventAt: nowMs - 18 * MINUTE,
+			lastEventAt: Num.subtract(nowMs, Num.multiply(18, MINUTE)),
 		},
 		{
 			provider: "fleet",
@@ -266,7 +266,7 @@ export const auditSourcesOf = (nowMs: number): AuditTrailSourcesResponse => ({
 			account: "Acme (fleet.acme.dev)",
 			problem: null,
 			events: 12,
-			lastEventAt: nowMs - 9 * MINUTE,
+			lastEventAt: Num.subtract(nowMs, Num.multiply(9, MINUTE)),
 		},
 	],
 })

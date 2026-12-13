@@ -7,7 +7,7 @@ import {
 	type DurationStats,
 	type AttributeValueItem,
 } from "@maple/domain/query-engine"
-import { Clock, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Schema, String as Str } from "effect"
 import { HttpClientError } from "effect/http"
 import { PublicHttpErrorBodySchema, type AnyPublicHttpErrorBody } from "@maple/domain/http"
 import { makeClientErrorBody, NetworkErrorBody } from "../lib/error-messages"
@@ -30,7 +30,11 @@ export const resolveInfraWindow = (
 	input: { startTime?: string | undefined; endTime?: string | undefined },
 	nowMillis: number,
 ) => ({
-	startTime: input.startTime ?? formatWarehouseDateTime(nowMillis - 6 * 60 * 60 * 1000),
+	startTime:
+		input.startTime ??
+		formatWarehouseDateTime(
+			Num.subtract(nowMillis, Num.multiply(Num.multiply(Num.multiply(6, 60), 60), 1000)),
+		),
 	endTime: input.endTime ?? formatWarehouseDateTime(nowMillis),
 })
 
@@ -207,7 +211,9 @@ const transportErrorOf = (cause: unknown, depth = 0): HttpClientError.TransportE
 		typeof cause === "object" && cause !== null && "cause" in cause
 			? (cause as { readonly cause: unknown }).cause
 			: undefined
-	return nested === undefined || nested === cause ? undefined : transportErrorOf(nested, depth + 1)
+	return nested === undefined || nested === cause
+		? undefined
+		: transportErrorOf(nested, Num.increment(depth))
 }
 
 /**

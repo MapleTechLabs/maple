@@ -28,7 +28,7 @@ import {
 	type ErrorIssuePullRequestRow,
 	type ErrorIssueVerificationRow,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { ErrorActorsService } from "./ErrorActorsService"
@@ -182,7 +182,7 @@ const make: Effect.Effect<
 	const newPullRequestId = () => decodePullRequestIdSync(randomUUID())
 
 	const { openMergedVerifications, operations } = makeFixVerificationWindows(dbExecute, actors, workflow)
-	const isoFromMs = (ms: number) => decodeDateTimeSync(new Date(ms).toISOString())
+	const isoFromMs = (ms: number) => decodeDateTimeSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 	/**
 	 * The one way a provider's view of a PR reaches its link rows, from a webhook or an attach.

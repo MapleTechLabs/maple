@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Duration, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Duration, Effect, Schema, String as Str } from "effect"
 import { SEARCH_DEBOUNCE } from "../data/timing.helpers"
 import { SearchInput } from "./SearchInput"
 
@@ -62,13 +62,13 @@ export const DebouncedSearchInput = Html.component({
 	init: ({ props }) => ({ draft: props.value, generation: 0 }),
 	update: {
 		ChangedDraft: ($, { value }) => {
-			const generation = $.model.generation + 1
+			const generation = Num.increment($.model.generation)
 			return $.evolve({ draft: value, generation }).run(
 				WaitSearchDebounce.make({ generation, delayMs: delayOf($.props) }),
 			)
 		},
 		ClickedClear: ($) => {
-			const generation = $.model.generation + 1
+			const generation = Num.increment($.model.generation)
 			return $.evolve({ draft: "", generation }).run(
 				WaitSearchDebounce.make({ generation, delayMs: delayOf($.props) }),
 			)

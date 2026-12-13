@@ -6,7 +6,7 @@
  * page frames the steps, owns which one shows and draws the trail and footer from it.
  */
 import { Subscription } from "effect/ui"
-import { Schema, Stream } from "effect"
+import { Number as Num, Schema, Stream } from "effect"
 
 export const FlowStage = Schema.Literals(["connect", "choose", "live"])
 export type FlowStage = typeof FlowStage.Type
@@ -37,12 +37,12 @@ export type FlowProps = typeof FlowProps.Type
 
 /** The step after `stage` this source has, if any. */
 export const nextStage = (spec: FlowSpec, stage: FlowStage): FlowStage | null =>
-	spec.stages[spec.stages.indexOf(stage) + 1] ?? null
+	spec.stages[Num.increment(spec.stages.indexOf(stage))] ?? null
 
 /** The step before `stage`, or null on the first one (Back leaves for the picker). */
 export const previousStage = (spec: FlowSpec, stage: FlowStage): FlowStage | null => {
 	const index = spec.stages.indexOf(stage)
-	return index > 0 ? (spec.stages[index - 1] ?? null) : null
+	return index > 0 ? (spec.stages[Num.decrement(index)] ?? null) : null
 }
 
 /** Continue is ready when the step has its answer; Go live has no Continue. */

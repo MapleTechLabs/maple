@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime"
 import { describe, expect, it } from "@effect/vitest"
 import { cacheOutcome } from "./outcome"
 import { planFills } from "./ranges"
@@ -6,7 +7,10 @@ import type { SegmentRead } from "./types"
 const MIN = 60_000
 const age = { fetchedAtMs: 4 * MIN, expiresAtMs: 5 * MIN }
 const window = { startMs: 0, endMs: 4 * MIN, bucketMs: MIN, segmentMs: 2 * MIN, fluxBoundaryMs: 3 * MIN }
-const point = (ms: number, value: number) => ({ bucket: new Date(ms).toISOString(), series: { value } })
+const point = (ms: number, value: number) => ({
+	bucket: DateTime.formatIso(DateTime.makeUnsafe(ms)),
+	series: { value },
+})
 
 describe("cacheOutcome", () => {
 	it("keeps a fresh partial head and clips an inclusive fill before the next cached bucket", () => {

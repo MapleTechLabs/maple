@@ -10,7 +10,7 @@ import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { DividedList } from "@maple/views/kit/Rule"
 import { Button } from "@maple/views/kit/Button"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { Html } from "effect/ui/html"
 import type { Traffic } from "../../queries/deployments"
@@ -27,7 +27,7 @@ type Row = ReturnType<typeof rolloutRows>[number]
 const link =
 	"font-medium text-foreground hover:underline active:underline underline-offset-2 focus-visible:underline"
 const bar = (h: H, row: Row) => {
-	const pct = Math.round((row.share ?? 0) * 100)
+	const pct = Num.round(Num.multiply(row.share ?? 0, 100), 0)
 	return HStack(h, { gap: "2" })
 		.attr(
 			"title",
@@ -37,7 +37,7 @@ const bar = (h: H, row: Row) => {
 			h.svg.attrs({ viewBox: "0 0 64 6", class: "w-16 h-1.5", "aria-hidden": "true" }).children(
 				h.rect.attrs({ width: "64", height: "6", rx: "3", class: "fill-muted" }),
 				h.rect.attrs({
-					width: String(64 * (row.share ?? 0)),
+					width: String(Num.multiply(64, row.share ?? 0)),
 					height: "6",
 					rx: "3",
 					class: row.share === 1 ? "fill-success" : "fill-primary",
@@ -71,7 +71,7 @@ function serviceRow(
 		AppRoute.Service({
 			serviceName: r.service,
 			search: {
-				startTime: formatWarehouseDateTime(w.start - (w.end - w.finish)),
+				startTime: formatWarehouseDateTime(Num.subtract(w.start, Num.subtract(w.end, w.finish))),
 				endTime: formatWarehouseDateTime(w.end),
 				environments: d.environment ? [d.environment] : undefined,
 			},
@@ -131,7 +131,7 @@ function serviceRow(
 		.attrs({
 			href: traces(),
 			class: link,
-			"aria-label": spanCount + " spans · View traces for " + r.service,
+			"aria-label": `${spanCount} spans · View traces for ${r.service}`,
 		})
 		.children(spanCount, compact ? " spans ↗" : " ↗")
 	if (compact)
@@ -182,7 +182,7 @@ export function RolloutPanel(
 	if (!d.environment)
 		return message("Set the deployment environment to compare traffic for these services.")
 	if (targets.length > 200) return message("This snapshot exceeds the 200-service verification limit.")
-	const width = w.end - w.finish
+	const width = Num.subtract(w.end, w.finish)
 	if (
 		AsyncResult.isFailure(result) &&
 		!result.waiting &&
@@ -236,7 +236,7 @@ export function RolloutPanel(
 		HStack(h, { gap: "2", wrap: true, className: "px-4 py-3 text-xs border-t" }).children(
 			h.strong.children(summary),
 			...Arr.map(d.diff?.unsettled ?? [], (r) =>
-				Badge(h, { variant: "warn" }).children(r.fqn + " · " + r.status),
+				Badge(h, { variant: "warn" }).children(`${r.fqn} · ${r.status}`),
 			),
 		),
 		compact

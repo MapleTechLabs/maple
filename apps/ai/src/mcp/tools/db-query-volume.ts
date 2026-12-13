@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr } from "effect"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
@@ -125,7 +125,9 @@ export function registerDbQueryVolumeTool(server: McpToolRegistrar) {
 										s.dbNamespace === "" ? s.dbSystem : `${s.dbSystem} ${s.dbNamespace}`,
 										truncate(s.query, 90),
 										formatNumber(s.calls),
-										s.calls > 0 ? formatPercent(s.errorCount / s.calls) : "",
+										s.calls > 0
+											? formatPercent(Num.divideUnsafe(s.errorCount, s.calls))
+											: "",
 										formatDurationFromMs(s.avgMs),
 										formatDurationFromMs(s.p95Ms),
 										s.lastSeen,

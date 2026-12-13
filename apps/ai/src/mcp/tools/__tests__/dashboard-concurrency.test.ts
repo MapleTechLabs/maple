@@ -11,7 +11,7 @@
 // regressions of that property.
 
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Cause, ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
+import { DateTime, Cause, ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import {
 	DashboardConcurrencyError,
 	DashboardDocument,
@@ -95,7 +95,7 @@ describe("dashboard concurrency", () => {
 						new DashboardDocument({
 							...existing,
 							widgets: [...existing.widgets, widget(widgetId)],
-							updatedAt: asIsoDateTimeString(new Date().toISOString()),
+							updatedAt: asIsoDateTimeString(DateTime.formatIso(DateTime.nowUnsafe())),
 						}),
 					),
 				)

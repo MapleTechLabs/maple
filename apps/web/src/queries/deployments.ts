@@ -5,7 +5,7 @@ import { Query } from "effect/ui"
 import { isoTimestamp, V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { DeploymentId } from "@maple/primitives"
-import { Effect, Schema, Option } from "effect"
+import { Number as Num, Effect, Schema, Option } from "effect"
 import { DeploymentTrafficRequest, DeploymentTrafficRow } from "@maple/domain/http"
 import { latestSnapshots } from "../kit/deployment-resources"
 import { formatWarehouseDateTime } from "@maple/query-client"
@@ -88,7 +88,10 @@ export class ReadRollout extends Query.Service<ReadRollout>()("maple/ReadRollout
 					})
 					.pipe(Effect.map((response) => response.rows))
 			return yield* Effect.all(
-				{ before: read(start - (end - finish), start), after: read(finish, end) },
+				{
+					before: read(Num.subtract(start, Num.subtract(end, finish)), start),
+					after: read(finish, end),
+				},
 				{ concurrency: 2 },
 			)
 		}).pipe(Effect.mapError(toLoadFailure)),

@@ -6,7 +6,7 @@ import { AlertRulePreviewResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { DateTime, Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { incidentRow, NOW, ORG, ruleRow } from "../../../kit/alert-test-rows"
 import { AppRoute, hrefOf } from "../../../route"
@@ -58,7 +58,7 @@ const loaded = (fixture: Fixture) =>
 	})
 
 const ACKNOWLEDGED = {
-	acknowledged_at: new Date(NOW - 60_000).toISOString(),
+	acknowledged_at: DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 	acknowledged_by_name: "Dana Kim",
 	acknowledged_via: "slack",
 }

@@ -56,7 +56,7 @@ const install = (ns: StrykerNamespace): void => {
 		configurable: true,
 		enumerable: true,
 		get: () => {
-			reads += 1
+			reads = Num.increment(reads)
 			return current
 		},
 		set: (value: string | undefined) => {
@@ -67,7 +67,7 @@ const install = (ns: StrykerNamespace): void => {
 
 /** The site evaluations so far: `stryCov` calls (from the reads) plus the active mutant's hits. */
 const evaluations = (ns: StrykerNamespace, dry: boolean): number =>
-	reads / (dry ? READS_WITH_TEST_ID : READS_WITHOUT_TEST_ID) + (ns.hitCount ?? 0)
+	Num.sum(Num.divideUnsafe(reads, dry ? READS_WITH_TEST_ID : READS_WITHOUT_TEST_ID), ns.hitCount ?? 0)
 
 const workFile = Config.option(Config.NonEmptyString("MAPLE_ORACLE_WORK_FILE"))
 
@@ -154,14 +154,14 @@ export const bounded = <A, E, R>(
 			const dry = ns.activeMutant === undefined
 			const start = evaluations(ns, dry)
 			return Effect.flatMap(effect, (a) => {
-				const work = evaluations(ns, dry) - start
+				const work = Num.subtract(evaluations(ns, dry), start)
 				if (dry) {
 					appendFileSync(path.value, `${encodeKey(key)}\t${work}\n`)
 					return Effect.succeed([a, { _tag: "Recorded", work }] as const)
 				}
 				return Effect.map(baselineOf(path.value, key), (baseline): readonly [A, Judgement] => [
 					a,
-					work > ratio * baseline
+					work > Num.multiply(ratio, baseline)
 						? { _tag: "Exceeded", work, baseline }
 						: { _tag: "Within", work, baseline },
 				])

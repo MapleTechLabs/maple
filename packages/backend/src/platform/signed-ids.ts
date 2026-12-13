@@ -2,7 +2,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import type { AlertRuleId, OrgId } from "@maple/primitives"
 import { ChartBreachSide, ChartUnit } from "@maple/domain/http"
-import { Option, Result, Schema, String as Str } from "effect"
+import { Number as Num, Option, Result, Schema, String as Str } from "effect"
 
 /**
  * A payload and its signature, as one URL-safe string.
@@ -38,7 +38,7 @@ const verifiedPayload = (label: string, id: string, hmacKey: string): string | u
 	// repo mints is accepted: an alias would verify but land in a different rate-limit bucket.
 	if (Buffer.from(payload, "utf8").toString("base64url") !== head) return undefined
 
-	const presented = Buffer.from(Str.slice(separator + 1)(id), "utf8")
+	const presented = Buffer.from(Str.slice(Num.increment(separator))(id), "utf8")
 	const expected = Buffer.from(signPayload(label, payload, hmacKey), "utf8")
 	// `timingSafeEqual` throws on a length mismatch, which would itself be the
 	// oracle it exists to remove.

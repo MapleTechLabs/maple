@@ -7,7 +7,18 @@ import type { SearchConsoleDailyRow } from "@maple/domain/tinybird"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { leaseClaimable, leaseStillOurs, nextImportBackoffMs } from "./lease"
 import { OAuthConnections, SearchConsoleSites, type SearchConsoleSiteRow } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer, Ref, Result, Schedule, Schema, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Ref,
+	Result,
+	Schedule,
+	Schema,
+	Array as Arr,
+} from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
@@ -37,11 +48,11 @@ import {
 } from "./google-search-console/import-plan"
 
 /** Longer than the lane deadline, so a live tick never loses its claim. */
-const LEASE_MS = 15 * 60_000
+const LEASE_MS = Num.multiply(15, 60_000)
 /** How often a current property re-imports its head. */
-const HEAD_INTERVAL_MS = 6 * 60 * 60_000
+const HEAD_INTERVAL_MS = Num.multiply(Num.multiply(6, 60), 60_000)
 /** A 429 sits the property out at least this long. */
-const QUOTA_HOLD_MS = 25 * 60_000
+const QUOTA_HOLD_MS = Num.multiply(25, 60_000)
 /** A tick that starts a little early still picks up a backoff that ends on its schedule. */
 const TICK_SLACK_MS = 60_000
 const MAX_SITES_PER_TICK = 20
@@ -128,7 +139,7 @@ export class SearchConsoleImportService extends Context.Service<
 
 		const leaseFree = ($: PG.ColumnAccessor<typeof SearchConsoleSites.columns>, now: number) =>
 			// A live lease never reaches past now + LEASE_MS; anything further is a corrupt value.
-			leaseClaimable($.leaseUntil, now, 2 * LEASE_MS)
+			leaseClaimable($.leaseUntil, now, Num.multiply(2, LEASE_MS))
 
 		/**
 		 * Enabled properties under a live grant with work to do and no backoff, healthy ones first.
@@ -152,19 +163,22 @@ export class SearchConsoleImportService extends Context.Service<
 							$.c.revokedAt.isNull(),
 							leaseFree($, now),
 							firstImport === undefined
-								? PG.or($.nextAttemptAt.isNull(), $.nextAttemptAt.lte(now + TICK_SLACK_MS))
+								? PG.or(
+										$.nextAttemptAt.isNull(),
+										$.nextAttemptAt.lte(Num.sum(now, TICK_SLACK_MS)),
+									)
 								: PG.and(
 										$.orgId.eq(firstImport.orgId),
 										PG.or(
 											$.nextAttemptAt.isNull(),
-											$.nextAttemptAt.lte(now + TICK_SLACK_MS),
+											$.nextAttemptAt.lte(Num.sum(now, TICK_SLACK_MS)),
 											$.watermarkDate.isNull(),
 										),
 									),
 							PG.or(
 								$.watermarkDate.isNull(),
 								$.lastSyncedAt.isNull(),
-								$.lastSyncedAt.lt(now - HEAD_INTERVAL_MS),
+								$.lastSyncedAt.lt(Num.subtract(now, HEAD_INTERVAL_MS)),
 								$.watermarkDate.lt(addDays(today, -HEAD_REFETCH_DAYS)),
 								$.backfillDate.isNull(),
 								$.backfillDate.gt(historyFloor(today)),
@@ -198,13 +212,15 @@ export class SearchConsoleImportService extends Context.Service<
 						.set(
 							mode === "tick"
 								? {
-										leaseUntil: now + LEASE_MS,
-										nextAttemptAt:
-											now + nextImportBackoffMs(candidate.consecutiveFailures),
-										consecutiveFailures: candidate.consecutiveFailures + 1,
+										leaseUntil: Num.sum(now, LEASE_MS),
+										nextAttemptAt: Num.sum(
+											now,
+											nextImportBackoffMs(candidate.consecutiveFailures),
+										),
+										consecutiveFailures: Num.increment(candidate.consecutiveFailures),
 										updatedAt: now,
 									}
-								: { leaseUntil: now + LEASE_MS, updatedAt: now },
+								: { leaseUntil: Num.sum(now, LEASE_MS), updatedAt: now },
 						)
 						.where(($) => [$.id.eq(candidate.id), $.enabled.eq(true), leaseFree($, now)])
 						.returning(),
@@ -306,7 +322,7 @@ export class SearchConsoleImportService extends Context.Service<
 				Effect.gen(function* () {
 					if (pages.length >= MAX_PAGES_PER_QUERY) {
 						return yield* new SearchConsoleImportRowLimitError({
-							message: `Google returned more than ${MAX_PAGES_PER_QUERY * SEARCH_ANALYTICS_MAX_ROW_LIMIT} ${grain.grain} rows for ${day}`,
+							message: `Google returned more than ${Num.multiply(MAX_PAGES_PER_QUERY, SEARCH_ANALYTICS_MAX_ROW_LIMIT)} ${grain.grain} rows for ${day}`,
 						})
 					}
 					const page = yield* querySearchAnalytics(httpClient, accessToken, site.siteUrl, {
@@ -368,8 +384,9 @@ export class SearchConsoleImportService extends Context.Service<
 
 		/** Head walks up from its start, backfill down from its end, so either frontier moves day by day. */
 		const daysOf = (plan: Exclude<ImportPlan, { readonly mode: "idle" }>): ReadonlyArray<string> => {
-			const ascending = Arr.map(Arr.range(0, daysBetween(plan.startDate, plan.endDate) - 1), (offset) =>
-				addDays(plan.startDate, offset),
+			const ascending = Arr.map(
+				Arr.range(0, Num.decrement(daysBetween(plan.startDate, plan.endDate))),
+				(offset) => addDays(plan.startDate, offset),
 			)
 			return plan.mode === "head" ? ascending : Arr.reverse(ascending)
 		}
@@ -413,8 +430,8 @@ export class SearchConsoleImportService extends Context.Service<
 									Effect.tap(() => advance(day)),
 									Effect.flatMap((rows) =>
 										Effect.andThen(
-											Ref.update(rowsWritten, (sum) => sum + rows),
-											Ref.update(completed, (sum) => sum + 1),
+											Ref.update(rowsWritten, (sum) => Num.sum(sum, rows)),
+											Ref.update(completed, (sum) => Num.increment(sum)),
 										),
 									),
 								),
@@ -463,13 +480,15 @@ export class SearchConsoleImportService extends Context.Service<
 					return { status: "failed", rowsWritten, days: completed } satisfies SiteOutcome
 				}
 				// The claim already counted this failure and set its backoff; a 429 waits at least the quota hold.
-				const backoffUntil = site.nextAttemptAt ?? now + nextImportBackoffMs(0)
+				const backoffUntil = site.nextAttemptAt ?? Num.sum(now, nextImportBackoffMs(0))
 				const quota = isSearchConsoleApiError(failure) && failure.status === 429
 				yield* finish(
 					site,
 					{
 						lastError: failure.message,
-						nextAttemptAt: quota ? Math.max(backoffUntil, now + QUOTA_HOLD_MS) : backoffUntil,
+						nextAttemptAt: quota
+							? Num.ReducerMax.combine(backoffUntil, Num.sum(now, QUOTA_HOLD_MS))
+							: backoffUntil,
 					},
 					now,
 				)
@@ -520,8 +539,8 @@ export class SearchConsoleImportService extends Context.Service<
 					imported: count("imported"),
 					skipped: count("skipped"),
 					failures: count("failed"),
-					rowsWritten: Arr.reduce(outcomes, 0, (sum, outcome) => sum + outcome.rowsWritten),
-					days: Arr.reduce(outcomes, 0, (sum, outcome) => sum + outcome.days),
+					rowsWritten: Arr.reduce(outcomes, 0, (sum, outcome) => Num.sum(sum, outcome.rowsWritten)),
+					days: Arr.reduce(outcomes, 0, (sum, outcome) => Num.sum(sum, outcome.days)),
 				} satisfies SearchConsoleImportSummary
 				yield* Effect.annotateCurrentSpan({
 					"maple.search_console.imported_sites": summary.imported,

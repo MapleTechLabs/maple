@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Array as Arr, Record as Rec, String as Str } from "effect"
 import * as Gen from "@maple/oracle/gen"
 import { describe, expect, it } from "vitest"
 import {
@@ -184,7 +184,10 @@ const ValueChurn = Gen.all({
 		chars(DIGITS, 1, 1),
 		chars(ALNUM + "_", 17, 37),
 	]),
-	date: Gen.date(new Date("2000-01-01"), new Date("2100-01-01")),
+	date: Gen.date(
+		DateTime.toDateUtc(DateTime.makeUnsafe("2000-01-01")),
+		DateTime.toDateUtc(DateTime.makeUnsafe("2100-01-01")),
+	),
 	path: chars(ALNUM + "._~%-/", 0, 40),
 })
 type ValueChurn = typeof ValueChurn extends Gen.Arbitrary<infer A> ? A : never

@@ -58,7 +58,7 @@
  * domain's 30) and takes the previous answer as `current`; a rule edit that moves an incident's tier
  * belongs to `planAlertLifecycle`.
  */
-import { Array as Arr, Effect, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Effect, Record as Rec } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
 import { foldObservation } from "./hysteresis"
 import { appendTick, classifyTier, countersFromHistory, encodeTick, resolveActiveSeverity } from "./tiers"
@@ -124,7 +124,12 @@ const foldArbitrary: Gen.Arbitrary<FoldHistory> = Gen.all({
 
 /** A check before the stored resolve exists only while the cooldown is off (see the limits). */
 const resolveFold = (h: FoldHistory): FoldPlan => {
-	const ago = h.resolvedAgo === null ? null : h.cooldownMs > 0 ? Math.max(0, h.resolvedAgo) : h.resolvedAgo
+	const ago =
+		h.resolvedAgo === null
+			? null
+			: h.cooldownMs > 0
+				? Num.ReducerMax.combine(0, h.resolvedAgo)
+				: h.resolvedAgo
 	let atMs = START_MS
 	return {
 		config: {
@@ -133,8 +138,8 @@ const resolveFold = (h: FoldHistory): FoldPlan => {
 			cooldownMs: h.cooldownMs,
 		},
 		start: {
-			consecutiveBreaches: Math.max(0, h.startRun),
-			consecutiveHealthy: Math.max(0, -h.startRun),
+			consecutiveBreaches: Num.ReducerMax.combine(0, h.startRun),
+			consecutiveHealthy: Num.ReducerMax.combine(0, -h.startRun),
 			incidentOpen: h.startOpen,
 			lastResolvedAtMs: ago === null ? null : START_MS - ago,
 		},
@@ -499,7 +504,7 @@ const tierDriver: Oracle.Driver<TierRun> = (plan, observe) => {
 }
 
 const windowFull = (plan: TierPlan, index: number) =>
-	index + 1 > Math.max(plan.breachWindow, plan.breachesToOpen, plan.healthyToResolve)
+	index + 1 > Num.ReducerMax.combineAll([plan.breachWindow, plan.breachesToOpen, plan.healthyToResolve])
 
 const tierReached = (
 	plan: TierRun,
@@ -527,7 +532,10 @@ const tierReached = (
 	if (
 		Arr.some(moves, ([from, to], i) => {
 			if (to === null || severityRank(to) <= severityRank(from)) return false
-			const lastN = Arr.drop(Arr.take(plan.ticks, i + 1), Math.max(0, i + 1 - plan.breachesToOpen))
+			const lastN = Arr.drop(
+				Arr.take(plan.ticks, i + 1),
+				Num.ReducerMax.combine(0, i + 1 - plan.breachesToOpen),
+			)
 			return !Arr.every(lastN, (tick) => statusOf(tick, to) === "breach")
 		})
 	)
@@ -536,7 +544,10 @@ const tierReached = (
 		Arr.some(moves, ([from], i) => {
 			const tick = plan.ticks[i]
 			if (tick === undefined) return false
-			const recent = Arr.drop(Arr.take(plan.ticks, i + 1), Math.max(0, i + 1 - plan.breachWindow))
+			const recent = Arr.drop(
+				Arr.take(plan.ticks, i + 1),
+				Num.ReducerMax.combine(0, i + 1 - plan.breachWindow),
+			)
 			return Arr.some(
 				plan.severities,
 				(severity) =>

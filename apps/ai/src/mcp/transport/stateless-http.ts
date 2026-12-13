@@ -25,6 +25,7 @@
  * and the 404 branch cannot be reached. See `layerStatelessMcpServer`.
  */
 import {
+	Number as Num,
 	Context,
 	Deferred,
 	Duration,
@@ -322,7 +323,7 @@ export const layerStatelessMcpHttp = (options: {
 					)
 					if (body === undefined) return jsonRpcError(null, -32700, "Parse error")
 
-					const id = yield* Ref.getAndUpdate(nextClientId, (n) => n + 1)
+					const id = yield* Ref.getAndUpdate(nextClientId, (n) => Num.increment(n))
 					// An array rather than a queue: a deadline that fires mid-drain must not lose
 					// the answers already written.
 					const responses: Array<FromServerEncoded> = []

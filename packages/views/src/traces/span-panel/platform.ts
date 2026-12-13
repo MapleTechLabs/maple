@@ -5,7 +5,7 @@ import { getDbStyle } from "@maple/views/service-map/graph/service-map-db-style"
 import { DB_ICON } from "@maple/views/service-map/map/node-card"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { toneBoxClass } from "@maple/views/kit/tone-box"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import {
 	commandEnding,
 	type EffectUiSpan,
@@ -113,7 +113,7 @@ const humanizeDbSystem = (system: string): string =>
 	Arr.join(
 		Arr.map(
 			Arr.filter(Str.split(/[_\s-]+/)(Arr.lastNonEmpty(Str.split(".")(system))), (word) => word !== ""),
-			(word) => Str.toUpperCase(Str.slice(0, 1)(word)) + Str.slice(1)(word),
+			(word) => `${Str.toUpperCase(Str.slice(0, 1)(word))}${Str.slice(1)(word)}`,
 		),
 		" ",
 	)
@@ -228,7 +228,9 @@ const effectUi = (spanName: string, attrs: Attrs): PlatformInfo | null => {
 			}
 		case "phase": {
 			const over =
-				ui.durationMs !== null && ui.thresholdMs !== null ? ui.durationMs - ui.thresholdMs : null
+				ui.durationMs !== null && ui.thresholdMs !== null
+					? Num.subtract(ui.durationMs, ui.thresholdMs)
+					: null
 			return {
 				...EFFECT_UI,
 				label: `Effect UI slow ${phaseLabel(ui.phase)}`,

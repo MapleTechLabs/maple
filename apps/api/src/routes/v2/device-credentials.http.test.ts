@@ -5,6 +5,7 @@ import { OrganizationWrongRegionError, OrgId, RoleName, UserId } from "@maple/do
 import * as Policy from "@maple/domain/policy"
 import { MapleApiV2, V2RateLimited } from "@maple/domain/http/v2"
 import {
+	DateTime,
 	ConfigProvider,
 	Context,
 	Effect,
@@ -129,7 +130,7 @@ const proof = async (key: DeviceKey, options: ProofOptions) => {
 			jti: options.jti ?? randomUUID(),
 			htm: options.htm,
 			htu: options.htu,
-			iat: options.iat ?? Math.floor(Date.now() / 1000),
+			iat: options.iat ?? Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000),
 			...(ath === undefined ? undefined : { ath }),
 		}),
 	)
@@ -479,7 +480,7 @@ describe("device credential registration", () => {
 			const refreshed = await harness.register(secret, key)
 			expect(refreshed.status).toBe(200)
 			expect(Date.parse(refreshed.body.expires_at)).toBeGreaterThan(
-				Date.now() + 29 * 24 * 60 * 60 * 1000,
+				DateTime.nowUnsafe().epochMilliseconds + 29 * 24 * 60 * 60 * 1000,
 			)
 			expect((await harness.token(key)).status).toBe(200)
 		}),
@@ -579,8 +580,20 @@ describe("device token issuance", () => {
 		"rejects a stale proof",
 		withHarness(async (harness) => {
 			const { key } = await harness.enrolled()
-			expect((await harness.token(key, { iat: Math.floor(Date.now() / 1000) - 120 })).status).toBe(400)
-			expect((await harness.token(key, { iat: Math.floor(Date.now() / 1000) + 120 })).status).toBe(400)
+			expect(
+				(
+					await harness.token(key, {
+						iat: Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) - 120,
+					})
+				).status,
+			).toBe(400)
+			expect(
+				(
+					await harness.token(key, {
+						iat: Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) + 120,
+					})
+				).status,
+			).toBe(400)
 		}),
 	)
 

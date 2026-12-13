@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import type { StoredBucket } from "./types"
 import {
@@ -78,16 +78,16 @@ describe("groupSettledBuckets", () => {
 			segmentMs: 2 * MIN,
 			fluxBoundaryMs: 3 * MIN,
 		}
-		const settled = point(new Date(MIN).toISOString(), { v: 1 })
+		const settled = point(DateTime.formatIso(DateTime.makeUnsafe(MIN)), { v: 1 })
 		const grouped = groupSettledBuckets(
 			window,
 			[
 				{
 					range: window,
 					points: [
-						point(new Date(0).toISOString()),
+						point(DateTime.formatIso(DateTime.makeUnsafe(0))),
 						settled,
-						point(new Date(3 * MIN).toISOString()),
+						point(DateTime.formatIso(DateTime.makeUnsafe(3 * MIN))),
 					],
 				},
 			],

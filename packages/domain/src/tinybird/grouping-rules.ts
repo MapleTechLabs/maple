@@ -10,7 +10,7 @@
  * the whole value: `checkout-*`, `*timeout*`, `*node_modules/@acme/*`. Fields given on a
  * rule all have to match. The last matching rule wins. Rules only merge, never split.
  */
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, BigInt as Big, Array as Arr, Option, Schema, String as Str } from "effect"
 
 export const MAX_GROUPING_RULES = 100
 export const MAX_GROUPING_PATTERN_CHARS = 300
@@ -66,20 +66,22 @@ export const groupingRuleProblem = (rule: OrgGroupingRule): string | undefined =
 const globMatcher = (glob: string): ((value: string) => boolean) => {
 	const segments = Str.split("*")(Str.toLowerCase(glob))
 	const first = segments[0] ?? ""
-	const last = segments[segments.length - 1] ?? ""
+	const last = segments[Num.decrement(segments.length)] ?? ""
 	const middle = segments.slice(1, -1)
 	return (raw) => {
 		const value = Str.toLowerCase(raw)
 		if (segments.length === 1) return value === first
-		if (!Str.startsWith(first)(value) || value.length < first.length + last.length) return false
-		const end = value.length - last.length
+		if (!Str.startsWith(first)(value) || value.length < Num.sum(first.length, last.length)) return false
+		const end = Num.subtract(value.length, last.length)
 		if (!Str.endsWith(last)(value)) return false
 		const reached = Arr.reduce(middle, first.length as number | undefined, (at, segment) => {
 			if (at === undefined) return undefined
-			const found = Option.map(Str.indexOf(segment)(Str.slice(at)(value)), (offset) => at + offset)
-			return Option.isNone(found) || found.value + segment.length > end
+			const found = Option.map(Str.indexOf(segment)(Str.slice(at)(value)), (offset) =>
+				Num.sum(at, offset),
+			)
+			return Option.isNone(found) || Num.sum(found.value, segment.length) > end
 				? undefined
-				: found.value + segment.length
+				: Num.sum(found.value, segment.length)
 		})
 		return reached !== undefined
 	}
@@ -148,7 +150,7 @@ export const stableHash = (text: string): string =>
 		"0",
 	)(
 		Arr.reduce([...new TextEncoder().encode(text)], 0xcbf29ce484222325n, (hash, byte) =>
-			BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n),
+			BigInt.asUintN(64, Big.multiply(hash ^ BigInt(byte), 0x100000001b3n)),
 		).toString(16),
 	)
 

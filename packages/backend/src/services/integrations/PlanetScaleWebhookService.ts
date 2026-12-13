@@ -23,6 +23,7 @@ import {
 } from "@maple/db/tables"
 import * as PlanetScale from "@distilled.cloud/planetscale"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	Context,
@@ -466,7 +467,7 @@ export class PlanetScaleWebhookService extends Context.Service<
 				{ concurrency: DATABASE_CONCURRENCY },
 			)
 			const registered = Arr.filter(outcomes, Boolean).length
-			const failed = outcomes.length - registered
+			const failed = Num.subtract(outcomes.length, registered)
 			yield* Effect.annotateCurrentSpan({
 				"maple.planetscale.webhook.registered": registered,
 				"maple.planetscale.webhook.failed": failed,
@@ -600,7 +601,7 @@ export class PlanetScaleWebhookService extends Context.Service<
 							const error = yield* convergeOnce(connection)
 							const finishedAt = yield* Clock.currentTimeMillis
 							yield* lease.write(pollStateResult(finishedAt, error))
-							return yield* pass(connection.eventsEnabled, attempts - 1)
+							return yield* pass(connection.eventsEnabled, Num.decrement(attempts))
 						})
 					return pass(null, CONVERGE_PASSES).pipe(
 						Effect.tapError((error) =>

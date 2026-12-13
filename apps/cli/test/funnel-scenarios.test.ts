@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Array as Arr, Result } from "effect"
+import { Number as Num, Array as Arr, Result } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { describeWithChdb } from "./libchdb-test-support"
@@ -1114,10 +1114,10 @@ describeWithChdb("product event funnels over example products", () => {
 			const round = (timing: ReadonlyArray<StepTiming>) =>
 				Arr.map(timing, (step) => [
 					step.step,
-					Math.round(step.p50Ms),
-					Math.round(step.p90Ms),
-					Math.round(step.sinceStartP50Ms),
-					Math.round(step.sinceStartP90Ms),
+					Num.round(step.p50Ms, 0),
+					Num.round(step.p90Ms, 0),
+					Num.round(step.sinceStartP50Ms, 0),
+					Num.round(step.sinceStartP90Ms, 0),
 				])
 			const mismatches = Arr.flatMap(random, ({ dataset, funnels }) =>
 				Arr.flatMap(

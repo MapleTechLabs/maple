@@ -7,7 +7,7 @@
  *   bun run measure-tokens -- -o token-stats.json   # also write JSON
  */
 import { writeFileSync } from "node:fs"
-import { Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str } from "effect"
 import { encode } from "gpt-tokenizer"
 import { inputSchemaOf, mapleToolCatalog } from "@/mcp/tools/registry"
 
@@ -31,17 +31,17 @@ const measure = (): { total: number; tools: ToolTokens[] } => {
 			name: definition.name,
 			descriptionTokens,
 			schemaTokens,
-			tokens: nameTokens + descriptionTokens + schemaTokens,
+			tokens: Num.sum(Num.sum(nameTokens, descriptionTokens), schemaTokens),
 		}
 	})
-	tools.sort((a, b) => b.tokens - a.tokens)
-	const total = tools.reduce((sum, t) => sum + t.tokens, 0)
+	tools.sort((a, b) => Num.subtract(b.tokens, a.tokens))
+	const total = tools.reduce((sum, t) => Num.sum(sum, t.tokens), 0)
 	return { total, tools }
 }
 
 const args = process.argv.slice(2)
 const outIndex = args.indexOf("-o")
-const outFile = outIndex >= 0 ? args[outIndex + 1] : undefined
+const outFile = outIndex >= 0 ? args[Num.increment(outIndex)] : undefined
 
 const { total, tools } = measure()
 
@@ -50,14 +50,11 @@ if (outFile) {
 }
 
 const pad = (value: string, width: number): string => Str.padEnd(width)(value)
-console.log(pad("tool", 32) + pad("total", 8) + pad("desc", 8) + "schema")
+console.log(`${pad("tool", 32)}${pad("total", 8)}${pad("desc", 8)}` + "schema")
 console.log(Str.repeat(56)("-"))
 for (const tool of tools) {
 	console.log(
-		pad(tool.name, 32) +
-			pad(String(tool.tokens), 8) +
-			pad(String(tool.descriptionTokens), 8) +
-			String(tool.schemaTokens),
+		`${pad(tool.name, 32)}${pad(String(tool.tokens), 8)}${pad(String(tool.descriptionTokens), 8)}${String(tool.schemaTokens)}`,
 	)
 }
 console.log(Str.repeat(56)("-"))

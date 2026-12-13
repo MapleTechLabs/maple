@@ -4,14 +4,14 @@
 // so an 85% reads the same colour here as on every other infra gauge.
 import { type Tone, VALUE_TONE } from "../../../../kit/severity-tokens"
 import { utilizationLevel } from "@maple/ui/lib/utilization"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 /** Metrics missing for the window sort below every real value. */
 export const MISSING = Number.NEGATIVE_INFINITY
 
 /** Utilization percentage (0-100) to tone, on the shared fraction thresholds. Shared by CPU, memory, and storage. */
 export function utilizationTone(percent: number): Tone {
-	const level = utilizationLevel(percent / 100)
+	const level = utilizationLevel(Num.divideUnsafe(percent, 100))
 	return level === "ok" ? "neutral" : level
 }
 

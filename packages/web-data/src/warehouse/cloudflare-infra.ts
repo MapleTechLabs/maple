@@ -5,7 +5,7 @@
 // direct-integration analytics poller. Backs /infra/cloudflare. Rates are
 // derived here as 0–1 ratios (×100 only at display, per repo convention).
 
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import {
 	CloudflareInfraPlatformResourcesRequest,
 	CloudflareInfraWorkerDetailRequest,
@@ -28,7 +28,8 @@ const WORKER_SERVICE_PREFIX = "cloudflare-worker/"
 const stripPrefix = (serviceName: string, prefix: string) =>
 	Str.startsWith(prefix)(serviceName) ? Str.slice(prefix.length)(serviceName) : serviceName
 
-const ratio = (numerator: number, denominator: number) => (denominator > 0 ? numerator / denominator : 0)
+const ratio = (numerator: number, denominator: number) =>
+	denominator > 0 ? Num.divideUnsafe(numerator, denominator) : 0
 
 export interface CloudflareZoneRow {
 	serviceName: string
@@ -192,7 +193,7 @@ export const getCloudflareZones = Effect.fn("QueryEngine.getCloudflareZones")(fu
 				requests3xx: Number(row.requests3xx ?? 0),
 				cacheHits,
 				cacheableRequests,
-				cacheHitRate: cacheableRequests > 0 ? cacheHits / cacheableRequests : null,
+				cacheHitRate: cacheableRequests > 0 ? Num.divideUnsafe(cacheHits, cacheableRequests) : null,
 				bytes: Number(row.bytes ?? 0),
 				visits: Number(row.visits ?? 0),
 				ttfbP50Ms: Number(row.ttfbP50Ms ?? 0),
@@ -712,7 +713,7 @@ export const getCloudflareZoneBreakdown = Effect.fn("QueryEngine.getCloudflareZo
 		errors5xx: Number(row.errors5xx ?? 0),
 		bytes: Number(row.bytes ?? 0),
 	}))
-	const attributed = Arr.reduce(rows, 0, (sum, row) => sum + row.requests)
+	const attributed = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.requests))
 	const breakdown: CloudflareZoneBreakdown = {
 		totals: Arr.map(rows, (row): CloudflareBreakdownTotal => ({
 			...row,
@@ -725,7 +726,7 @@ export const getCloudflareZoneBreakdown = Effect.fn("QueryEngine.getCloudflareZo
 			requests: Number(row.requests ?? 0),
 		})),
 		unattributed: result.unattributed,
-		coverage: ratio(attributed, attributed + result.unattributed),
+		coverage: ratio(attributed, Num.sum(attributed, result.unattributed)),
 		coverageStart: result.coverageStart,
 		ignoredFilters: result.ignoredFilters,
 	}

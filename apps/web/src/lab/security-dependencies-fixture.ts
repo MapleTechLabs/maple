@@ -7,13 +7,13 @@ import {
 	GitCommitSha,
 	VcsRepositoryId,
 } from "@maple/domain/http"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 
 // Fixtures for the Security Center's Dependencies tab, for `/lab/security` and the page's scene
 // tests. Built relative to `now` so relative times read the same.
 
 const HOUR = 3_600_000
-const DAY = 24 * HOUR
+const DAY = Num.multiply(24, HOUR)
 
 const repositoryId = Schema.decodeSync(VcsRepositoryId)
 const scanId = Schema.decodeSync(DependencyScanId)
@@ -99,8 +99,8 @@ const payments = (nowMs: number): DependencyScanRepository => ({
 		packageCount: 1280,
 		vulnerableCount: 5,
 		error: null,
-		startedAt: nowMs - 2 * HOUR - 40_000,
-		finishedAt: nowMs - 2 * HOUR,
+		startedAt: Num.subtract(Num.subtract(nowMs, Num.multiply(2, HOUR)), 40_000),
+		finishedAt: Num.subtract(nowMs, Num.multiply(2, HOUR)),
 	},
 })
 
@@ -138,8 +138,8 @@ const web = (nowMs: number): DependencyScanRepository => ({
 		packageCount: 412,
 		vulnerableCount: 2,
 		error: null,
-		startedAt: nowMs - DAY - 30_000,
-		finishedAt: nowMs - DAY,
+		startedAt: Num.subtract(Num.subtract(nowMs, DAY), 30_000),
+		finishedAt: Num.subtract(nowMs, DAY),
 	},
 })
 
@@ -168,8 +168,8 @@ const cli = (nowMs: number): DependencyScanRepository => ({
 		packageCount: 214,
 		vulnerableCount: 1,
 		error: null,
-		startedAt: nowMs - 3 * DAY - 20_000,
-		finishedAt: nowMs - 3 * DAY,
+		startedAt: Num.subtract(Num.subtract(nowMs, Num.multiply(3, DAY)), 20_000),
+		finishedAt: Num.subtract(nowMs, Num.multiply(3, DAY)),
 	},
 })
 
@@ -276,8 +276,8 @@ const finding = (
 		statusReason: null,
 		statusChangedBy: null,
 		statusChangedAt: null,
-		createdAt: nowMs - firstSeenAgoMs,
-		updatedAt: nowMs - 2 * HOUR,
+		createdAt: Num.subtract(nowMs, firstSeenAgoMs),
+		updatedAt: Num.subtract(nowMs, Num.multiply(2, HOUR)),
 		production,
 	}
 }
@@ -310,7 +310,7 @@ export const findingsOf = (nowMs: number): DependencyFindingsResponse => ({
 				fixedIn: "1.8.2",
 				relation: "direct",
 			},
-			9 * DAY,
+			Num.multiply(9, DAY),
 			RUNNING.payments,
 		),
 		finding(
@@ -329,7 +329,7 @@ export const findingsOf = (nowMs: number): DependencyFindingsResponse => ({
 				fixedIn: "1.12.0",
 				relation: "direct",
 			},
-			6 * DAY,
+			Num.multiply(6, DAY),
 			RUNNING.payments,
 		),
 		finding(
@@ -348,7 +348,7 @@ export const findingsOf = (nowMs: number): DependencyFindingsResponse => ({
 				fixedIn: "0.36.0",
 				relation: "transitive",
 			},
-			4 * DAY,
+			Num.multiply(4, DAY),
 			[RUNNING.payments[1]],
 		),
 		finding(
@@ -368,7 +368,7 @@ export const findingsOf = (nowMs: number): DependencyFindingsResponse => ({
 				fixedIn: "6.0.9",
 				relation: "dev",
 			},
-			2 * DAY,
+			Num.multiply(2, DAY),
 		),
 		finding(
 			nowMs,
@@ -386,7 +386,7 @@ export const findingsOf = (nowMs: number): DependencyFindingsResponse => ({
 				fixedIn: "1.38.2",
 				relation: "transitive",
 			},
-			20 * DAY,
+			Num.multiply(20, DAY),
 		),
 		finding(
 			nowMs,
@@ -423,11 +423,11 @@ export const findingsOf = (nowMs: number): DependencyFindingsResponse => ({
 					fixedIn: null,
 					relation: "dev",
 				},
-				30 * DAY,
+				Num.multiply(30, DAY),
 			),
 			status: "dismissed",
 			statusReason: "Only used by the docs build, never with user input.",
-			statusChangedAt: nowMs - 6 * DAY,
+			statusChangedAt: Num.subtract(nowMs, Num.multiply(6, DAY)),
 		},
 		{
 			...finding(
@@ -446,7 +446,7 @@ export const findingsOf = (nowMs: number): DependencyFindingsResponse => ({
 					fixedIn: "9.0.0",
 					relation: "direct",
 				},
-				40 * DAY,
+				Num.multiply(40, DAY),
 			),
 			status: "fixed",
 			fixedScanId: SCAN_IDS.payments,
@@ -482,7 +482,7 @@ export const manyRepositoriesOf = (
 	const sources = repositoriesOf(nowMs).repositories
 	const findings = findingsOf(nowMs)
 	const copies = Arr.flatMap(MANY_NAMES, (name, index) => {
-		const source = sources[index % sources.length]
+		const source = sources[Num.remainder(index, sources.length)]
 		return source === undefined
 			? []
 			: [
@@ -847,10 +847,10 @@ const WORDS = [
 
 /** A small deterministic generator, so the lab draws the same org every time. */
 const seeded = (seed: number) => {
-	let state = seed * 2654435761 + 1
+	let state = Num.increment(Num.multiply(seed, 2654435761))
 	return () => {
-		state = (state * 1103515245 + 12345) % 2147483648
-		return state / 2147483648
+		state = Num.remainder(Num.sum(Num.multiply(state, 1103515245), 12345), 2147483648)
+		return Num.divideUnsafe(state, 2147483648)
 	}
 }
 
@@ -866,13 +866,13 @@ export const largeOrgOf = (
 	const template = findingsOf(nowMs).findings[0]
 	const ecosystems = ["npm", "npm", "npm", "Go", "crates.io"] as const
 	const repositories = Array.from({ length: count }, (_, index) => {
-		const random = seeded(index + 1)
-		const source = sources[index % sources.length]
-		const word = WORDS[Math.floor(random() * WORDS.length)] ?? "service"
+		const random = seeded(Num.increment(index))
+		const source = sources[Num.remainder(index, sources.length)]
+		const word = WORDS[Math.floor(Num.multiply(random(), WORDS.length))] ?? "service"
 		return {
 			index,
 			random,
-			ecosystem: ecosystems[Math.floor(random() * ecosystems.length)] ?? "npm",
+			ecosystem: ecosystems[Math.floor(Num.multiply(random(), ecosystems.length))] ?? "npm",
 			isRunning: random() < 0.35,
 			repository:
 				source === undefined
@@ -893,12 +893,13 @@ export const largeOrgOf = (
 			: Arr.flatMap(
 					Arr.filter(
 						CATALOG,
-						(entry) => entry.ecosystem === ecosystem && random() * 100 < entry.spread,
+						(entry) =>
+							entry.ecosystem === ecosystem && Num.multiply(random(), 100) < entry.spread,
 					),
 					(entry: CatalogPackage) =>
 						Arr.map(entry.advisories, (item) => {
 							const roll = random()
-							next += 1
+							next = Num.increment(next)
 							return {
 								...template,
 								id: findingId(Str.padStart(32, "0")(next.toString(16))),

@@ -8,7 +8,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { styleText } from "@maple/views/kit/style-text"
-import { Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { makeIsland } from "../../effect-island/island"
 import { formatNumber, stubBuckets, totalCount } from "./live-logs-volume-data"
 
@@ -73,10 +73,10 @@ const spec = (colors: ThemeColors, timeZone: string): ChartSpec =>
 		timeZone,
 	})
 
-const stackedMax = Math.max(
+const stackedMax = Num.ReducerMax.combineAll([
 	1,
-	...Arr.map(stubBuckets, (bucket) => Arr.reduce(STACK_ORDER, 0, (sum, key) => sum + bucket[key])),
-)
+	...Arr.map(stubBuckets, (bucket) => Arr.reduce(STACK_ORDER, 0, (sum, key) => Num.sum(sum, bucket[key]))),
+])
 
 /**
  * The stub buckets as plain stacked columns, inset like the chart's plot area: what the server
@@ -96,7 +96,7 @@ const Preview = (h: H) =>
 							h.div.attr(
 								"style",
 								styleText({
-									height: `${(bucket[key] / stackedMax) * 100}%`,
+									height: `${Num.multiply(Num.divideUnsafe(bucket[key], stackedMax), 100)}%`,
 									"background-color": `var(${SEVERITY_TOKENS[key]})`,
 								}),
 							),

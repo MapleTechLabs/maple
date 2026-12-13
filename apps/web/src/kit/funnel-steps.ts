@@ -1,6 +1,6 @@
 import { FunnelPageStep, FunnelSessionDimension, FunnelSessionStep } from "@maple/query-model"
 import { defineTaggedUnion } from "@maple/views/data/tagged-union"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 
 // The funnel step builder: an ordered list of steps, each an event name, a page path or (first
 // step only) a session dimension. The dashboard funnel and paths editors and /product-analytics
@@ -114,7 +114,7 @@ export const applyStepEdit = (
 				step.kind === "session" ? { ...step, dimension: edit.dimension } : step,
 			)
 		case "Moved":
-			return reorderSteps(steps, edit.index, edit.index + edit.delta)
+			return reorderSteps(steps, edit.index, Num.sum(edit.index, edit.delta))
 		case "Removed":
 			return Arr.filter(steps, (_, index) => index !== edit.index)
 		case "Added":

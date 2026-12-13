@@ -69,7 +69,7 @@ import schemaV68Sql from "./schema/history/local-schema-v68.sql" with { type: "t
 import schemaV69Sql from "./schema/history/local-schema-v69.sql" with { type: "text" }
 import schemaV70Sql from "./schema/history/local-schema-v70.sql" with { type: "text" }
 import schemaV71Sql from "./schema/history/local-schema-v71.sql" with { type: "text" }
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { buildLocalSchemaManifest, type LocalSchemaManifest } from "./schema-manifest"
 import { LEGACY_LOCAL_SCHEMA, LEGACY_LOCAL_SCHEMA_VERSION, type LocalSchemaIdentity } from "./schema-identity"
 import { schemaDigest, schemaFingerprint } from "./store-version"
@@ -180,7 +180,7 @@ const snapshots = new Map<number, LocalSchemaSnapshot>()
 export const localSchemaSnapshot = (version: number): LocalSchemaSnapshot => {
 	const cached = snapshots.get(version)
 	if (cached !== undefined) return cached
-	const sql = Number.isInteger(version) && version >= 1 ? SNAPSHOT_SQL[version - 1] : undefined
+	const sql = Number.isInteger(version) && version >= 1 ? SNAPSHOT_SQL[Num.decrement(version)] : undefined
 	if (sql === undefined) throw new Error(`no bundled DDL snapshot for local schema version ${version}`)
 	const manifest = buildLocalSchemaManifest(sql)
 	const snapshot = Object.freeze({ version, sql, manifest, manifestDigest: manifest.digest })
@@ -219,7 +219,9 @@ const historyEntry = (version: number): LocalSchemaHistoryEntry => {
 		fingerprint: schemaFingerprint(snapshot.sql),
 		digest: schemaDigest(snapshot.sql),
 		manifestDigest: snapshot.manifestDigest,
-		projectRevision: headerProjectRevision(Math.min(version, LAST_RECORDED_PROJECT_REVISION)),
+		projectRevision: headerProjectRevision(
+			Num.ReducerMin.combine(version, LAST_RECORDED_PROJECT_REVISION),
+		),
 	})
 	entries.set(version, entry)
 	return entry
@@ -227,7 +229,7 @@ const historyEntry = (version: number): LocalSchemaHistoryEntry => {
 
 /** Every structural identity from v0 to the tip, indexed by version. */
 export const localSchemaHistory = (): ReadonlyArray<LocalSchemaHistoryEntry> =>
-	Arr.makeBy(LOCAL_SCHEMA_HISTORY_TIP + 1, historyEntry)
+	Arr.makeBy(Num.increment(LOCAL_SCHEMA_HISTORY_TIP), historyEntry)
 
 const identities = new Map<number, LocalSchemaIdentity>()
 

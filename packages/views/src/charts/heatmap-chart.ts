@@ -1,6 +1,6 @@
 import { DEFAULT_HEATMAP_COLOR_SCALE, type HeatmapColorScale } from "@maple/domain/http/widget-types"
 import { countLabel } from "@maple/ui/lib/format"
-import { Option, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Option, Array as Arr, Record as Rec } from "effect"
 import type { Model } from "./chart"
 import { ChartSpec } from "./chart-spec"
 import { solveHeatmapLayout } from "./heatmap-layout"
@@ -154,7 +154,7 @@ export const heatmapViewModel = (chart: Model, inputs: HeatmapChartInputs) => {
 		columns: model.xDomain.length,
 		rows: model.yDomain.length,
 		longestYLabelChars: Arr.reduce(model.yDomain, 0, (longest, value) =>
-			Math.max(longest, label(value).length),
+			Num.ReducerMax.combine(longest, label(value).length),
 		),
 		hasFootnote: footnote !== null,
 	})
@@ -184,7 +184,10 @@ export const heatmapViewModel = (chart: Model, inputs: HeatmapChartInputs) => {
 						model.xDomain,
 						timeTickColumns(
 							model.xDomain,
-							chart.containerWidth - layout.gutter - layout.rightInset,
+							Num.subtract(
+								Num.subtract(chart.containerWidth, layout.gutter),
+								layout.rightInset,
+							),
 							labelX,
 							inputs.timeZone,
 						),

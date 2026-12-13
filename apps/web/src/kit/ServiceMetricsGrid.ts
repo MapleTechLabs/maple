@@ -31,7 +31,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { firstLine, isResolvableSha } from "./commit-card"
 import { MARKER_CARD_COMMITS } from "./service-metrics/marker-card"
@@ -229,7 +229,7 @@ export const MarkerCardBody = <M>(
 	attempts: ReadonlyArray<MarkerAttempt> = [],
 ) => {
 	const shown = commits.slice(0, MARKER_CARD_COMMITS)
-	const hidden = commits.length - shown.length
+	const hidden = Num.subtract(commits.length, shown.length)
 	const count = commits.length
 	const recorded =
 		attempts.length === 0
@@ -251,7 +251,7 @@ export const MarkerCardBody = <M>(
 											size: "xs",
 											weight: "medium",
 											truncate: true,
-										}).children(d.stack + "/" + d.stage),
+										}).children(`${d.stack}/${d.stage}`),
 										Typography(h, {
 											size: "xs",
 											tone: d.outcome === "failed" ? "destructive" : "foreground",
@@ -353,20 +353,20 @@ type GroupInput = Readonly<{
 const GroupParts = <M>(h: Html.H<M>, input: GroupInput) => {
 	const { layout, plot, group, tone, trigger, labelGap, part } = input
 	const hasCard = trigger !== undefined
-	const labelTop = plot.y - LABEL_HEIGHT - labelGap
+	const labelTop = Num.subtract(Num.subtract(plot.y, LABEL_HEIGHT), labelGap)
 	const reachesLabel = layout.labeled && part === "all"
-	const dashTop = reachesLabel ? plot.y - labelGap : plot.y
-	const dashHeight = reachesLabel ? Math.max(plot.height + labelGap, 0) : plot.height
-	const badge = markerCount(group) - 1
+	const dashTop = reachesLabel ? Num.subtract(plot.y, labelGap) : plot.y
+	const dashHeight = reachesLabel ? Num.ReducerMax.combine(Num.sum(plot.height, labelGap), 0) : plot.height
+	const badge = Num.decrement(markerCount(group))
 	const dashes = Arr.map(group.dashXs, (x, index) => {
 		const dash = h.div.key(`${group.key}-dash-${index}`).attrs({
 			"data-commit-marker-dash": "",
 			class: cn("group/dash pointer-events-auto", hasCard && !layout.labeled && "cursor-pointer"),
 			style: styleText({
 				position: "absolute",
-				left: px(x - DASH_HIT),
+				left: px(Num.subtract(x, DASH_HIT)),
 				top: px(dashTop),
-				width: px(DASH_HIT * 2),
+				width: px(Num.multiply(DASH_HIT, 2)),
 				height: px(dashHeight),
 				display: "flex",
 				"justify-content": "center",
@@ -415,7 +415,7 @@ const GroupParts = <M>(h: Html.H<M>, input: GroupInput) => {
 						"bg-surface-strong text-muted-foreground",
 					),
 				)
-				.children(`+${Math.min(badge, 99)}`),
+				.children(`+${Num.ReducerMin.combine(badge, 99)}`),
 	)
 	return [...(part === "labels" ? [] : dashes), ...(layout.labeled && part !== "dashes" ? [label] : [])]
 }

@@ -5,7 +5,7 @@ import { AlertRuleId } from "@maple/domain/http"
 import { Component } from "effect/ui"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Number as Num, Effect, Layer, Schema, Stream } from "effect"
 import { NOW, ruleId } from "../../../kit/alert-test-rows"
 import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
@@ -45,7 +45,10 @@ const rows = <A>(value: ReadonlyArray<A> | undefined) =>
 export const fixtureWindow = (answers: RuleAnswers) =>
 	answers.search?.startTime !== undefined && answers.search.endTime !== undefined
 		? { startTime: answers.search.startTime, endTime: answers.search.endTime }
-		: { startTime: formatWarehouseDateTime(NOW - 24 * 3_600_000), endTime: formatWarehouseDateTime(NOW) }
+		: {
+				startTime: formatWarehouseDateTime(Num.subtract(NOW, Num.multiply(24, 3_600_000))),
+				endTime: formatWarehouseDateTime(NOW),
+			}
 
 export const fixtureRuleId = (answers: RuleAnswers) =>
 	Schema.decodeSync(AlertRuleId)(answers.ruleId ?? ruleId(answers.ruleN ?? 2))

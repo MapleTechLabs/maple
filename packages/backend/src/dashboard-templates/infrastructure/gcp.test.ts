@@ -4,7 +4,7 @@ import { GCP_METRIC_GROUPS } from "@maple/domain/gcp-metrics"
 import { mapGcpTimeSeries } from "@maple/backend/services/integrations/gcp/mapping"
 import type { MetricGaugeRow } from "@maple/backend/services/warehouse/metric-rows"
 import { gcpTemplate } from "./gcp"
-import { Record as Rec, Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Record as Rec, Array as Arr, Option, String as Str } from "effect"
 
 // What the poller stores under each curated name: one series per type carrying every label the
 // table keeps, run through the poller's own mapping.
@@ -19,7 +19,7 @@ for (const group of GCP_METRIC_GROUPS) {
 				resource: { labels: labels(["project_id", ...group.resourceLabels]) },
 				points: [
 					{
-						interval: { endTime: new Date(60_000).toISOString() },
+						interval: { endTime: DateTime.formatIso(DateTime.makeUnsafe(60_000)) },
 						value: {
 							doubleValue: 1,
 							distributionValue: {

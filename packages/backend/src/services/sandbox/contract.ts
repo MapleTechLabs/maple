@@ -2,16 +2,16 @@
  * The repository sandbox's command-execution port: a request, a versioned event stream, and its
  * typed failures. Taken over from `@yielded/agent/sandbox`, which retired it in 0.1.0-beta.189.
  */
-import { Context, Duration, Schema, type Stream } from "effect"
+import { Number as Num, Context, Duration, Schema, type Stream } from "effect"
 
 const BoundedName = Schema.NonEmptyString.check(Schema.isMaxLength(256))
-const BoundedPath = Schema.NonEmptyString.check(Schema.isMaxLength(4 * 1024))
-const BoundedArgument = Schema.String.check(Schema.isMaxLength(32 * 1024))
-const MAX_OUTPUT_BYTES = 16 * 1024 * 1024
+const BoundedPath = Schema.NonEmptyString.check(Schema.isMaxLength(Num.multiply(4, 1024)))
+const BoundedArgument = Schema.String.check(Schema.isMaxLength(Num.multiply(32, 1024)))
+const MAX_OUTPUT_BYTES = Num.multiply(Num.multiply(16, 1024), 1024)
 const MAX_ARTIFACT_RULES = 64
 const BoundedOutputText = Schema.String.check(Schema.isMaxLength(MAX_OUTPUT_BYTES))
 
-export const SANDBOX_DIAGNOSTIC_MAX_LENGTH = 8 * 1024
+export const SANDBOX_DIAGNOSTIC_MAX_LENGTH = Num.multiply(8, 1024)
 const BoundedDiagnostic = Schema.String.check(Schema.isMaxLength(SANDBOX_DIAGNOSTIC_MAX_LENGTH))
 const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
 const PositiveNumber = Schema.Finite.check(Schema.isGreaterThan(0))
@@ -74,7 +74,11 @@ export class SandboxEnvironment extends Schema.Class<SandboxEnvironment>("Sandbo
 /** Limits an implementation must either enforce or reject. */
 export class SandboxLimits extends Schema.Class<SandboxLimits>("SandboxLimits")({
 	cpuCores: Schema.optionalKey(PositiveNumber.check(Schema.isLessThanOrEqualTo(1_024))),
-	memoryBytes: Schema.optionalKey(PositiveInt.check(Schema.isLessThanOrEqualTo(1024 * 1024 * 1024 * 1024))),
+	memoryBytes: Schema.optionalKey(
+		PositiveInt.check(
+			Schema.isLessThanOrEqualTo(Num.multiply(Num.multiply(Num.multiply(1024, 1024), 1024), 1024)),
+		),
+	),
 	maxOutputBytes: MaxOutputBytes,
 	maxWallTime: FinitePositiveDuration,
 }) {}
@@ -82,7 +86,7 @@ export class SandboxLimits extends Schema.Class<SandboxLimits>("SandboxLimits")(
 /** A secret reference; raw secret values are never part of a request. */
 export class SandboxSecretHandle extends Schema.Class<SandboxSecretHandle>("SandboxSecretHandle")({
 	id: BoundedName,
-	purpose: Schema.NonEmptyString.check(Schema.isMaxLength(2 * 1024)),
+	purpose: Schema.NonEmptyString.check(Schema.isMaxLength(Num.multiply(2, 1024))),
 }) {}
 
 /** A rule for copying selected output out of the runtime. */

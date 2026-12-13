@@ -3,7 +3,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { AdClickErasures, AdConversions } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
 import type { UserId } from "@maple/domain/http"
-import { Array as Arr, Clock, Context, Duration, Effect, Layer, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Duration, Effect, Layer, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { AD_CLICK_WINDOW, type AdClick } from "./ad-click"
@@ -98,7 +98,7 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 										clickType: signup.clickType,
 										clickId: signup.clickId,
 										clickAt: signup.clickAt,
-										convertedAt: Math.max(convertedAt, signup.convertedAt),
+										convertedAt: Num.ReducerMax.combine(convertedAt, signup.convertedAt),
 									})
 									.onConflictDoNothing()
 									.returning(($) => ({ userId: $.userId })),
@@ -112,7 +112,7 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 
 			/** Conversions whose click is still inside Google's 90-day window, oldest first. */
 			const listForExport = Effect.fn("AdConversionsService.listForExport")(function* (nowMs: number) {
-				const since = nowMs - Duration.toMillis(AD_CLICK_WINDOW)
+				const since = Num.subtract(nowMs, Duration.toMillis(AD_CLICK_WINDOW))
 				const rows = yield* dbExecute((db) =>
 					db.run(
 						PG.from(AdConversions)

@@ -17,7 +17,7 @@
 //   for the user.
 
 import { ONBOARDING_TEST_TRACE_SERVICE } from "@maple/domain/onboarding-checklist"
-import { Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import type { TenantContext } from "@maple/domain/http"
@@ -110,7 +110,10 @@ const make: Effect.Effect<SignalPresenceServiceApi, never, WarehouseQueryService
 		options: SignalPresenceReadOptions = {},
 	) {
 		const now = yield* Clock.currentTimeMillis
-		const windowStart = now - WINDOW_DAYS * 24 * 60 * 60 * 1000
+		const windowStart = Num.subtract(
+			now,
+			Num.multiply(Num.multiply(Num.multiply(Num.multiply(WINDOW_DAYS, 24), 60), 60), 1000),
+		)
 
 		const query = CH.signalPresenceQuery(
 			options.excludeTestTrace === true ? { excludeServiceNames: [ONBOARDING_TEST_TRACE_SERVICE] } : {},

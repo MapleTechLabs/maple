@@ -18,7 +18,7 @@ import {
 	presentableStatementSql,
 } from "@maple/domain/tinybird/db-query-shape-sql"
 import { deploymentEnvExpr, messagingDestinationExpr } from "@maple/domain/tinybird/semconv-renames"
-import { type DateTime, Schema, Effect } from "effect"
+import { Number as Num, type DateTime, Schema, Effect } from "effect"
 import { utcAsWireString } from "./utc-bridge"
 import { compile, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import { defineCondFn, defineFn } from "@maple-dev/effect-orm/clickhouse"
@@ -788,14 +788,14 @@ const DB_DURATION_TDIGEST_STATE_EXPR =
 
 const clampBucketSeconds = (value: number | undefined): number => {
 	if (!Number.isFinite(value)) return 3600
-	const rounded = Math.round(value ?? 3600)
-	return Math.min(24 * 60 * 60, Math.max(60, rounded))
+	const rounded = Num.round(value ?? 3600, 0)
+	return Num.ReducerMin.combine(Num.multiply(Num.multiply(24, 60), 60), Num.ReducerMax.combine(60, rounded))
 }
 
 const clampTopN = (value: number | undefined): number => {
 	if (!Number.isFinite(value)) return 10
-	const rounded = Math.round(value ?? 10)
-	return Math.min(50, Math.max(1, rounded))
+	const rounded = Num.round(value ?? 10, 0)
+	return Num.ReducerMin.combine(50, Num.ReducerMax.combine(1, rounded))
 }
 
 // Filters for the sealed hourly-rollup branch (service_map_db_query_shapes_hourly).

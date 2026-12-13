@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Session rows, facets and fixture reads for the Local sessions page's tests and baselines. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { DateTime, Effect, Layer } from "effect"
+import { Number as Num, DateTime, Effect, Layer } from "effect"
 import type { NativePageProps } from "../../context"
 import { ResolveLocalWindow } from "../../data/window"
 import { RootRequests, Navigate, RefetchedInPlace, RememberRange, RequestPresence } from "../../requests"
@@ -28,11 +28,11 @@ export type FixtureSessionRow = Readonly<{
 	traceCount: number
 }>
 
-const ago = (ms: number) => DateTime.makeUnsafe(TEST_NOW_MS - ms)
+const ago = (ms: number) => DateTime.makeUnsafe(Num.subtract(TEST_NOW_MS, ms))
 
 export const sessionRow = (index: number, overrides: Partial<FixtureSessionRow> = {}): FixtureSessionRow => ({
 	sessionId: `sess-${index}-4f1c2a9b`,
-	startTime: ago(60_000 * (index + 1)),
+	startTime: ago(Num.multiply(60_000, Num.increment(index))),
 	durationMs: 45_000,
 	status: "ended",
 	lastActivityAt: null,

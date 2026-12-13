@@ -37,7 +37,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	columnDriftResolvedByApply,
@@ -371,7 +371,7 @@ const schemaDiffView = (h: H, model: DataPlatformTabModel, diff: OrgClickHouseSc
 						cn(
 							"flex flex-col gap-1 px-4 py-3",
 							index > 0 && "sm:border-l",
-							index % 2 === 1 && "border-l",
+							Num.remainder(index, 2) === 1 && "border-l",
 						),
 					)
 					.children(

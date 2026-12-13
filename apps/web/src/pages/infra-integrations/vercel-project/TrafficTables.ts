@@ -22,7 +22,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { vercelProjectLogAttrs } from "../model/vercel/list-model"
 import { type Clock, LEAD_COLUMN, ROW_CLASS } from "../model/vercel/view-parts"
@@ -48,7 +48,7 @@ const BreakdownRow = <M>(
 	options: Readonly<{ total: number; hasBytes: boolean; isSelected: boolean; onClick: M }>,
 ) => {
 	const { total } = options
-	const errorRate = row.requests > 0 ? row.requests5xx / row.requests : 0
+	const errorRate = row.requests > 0 ? Num.divideUnsafe(row.requests5xx, row.requests) : 0
 	return PickableRow(
 		h,
 		{
@@ -70,7 +70,7 @@ const BreakdownRow = <M>(
 			h.span
 				.attrs({
 					class: cn(NUMERIC_CELL, "relative w-24 text-foreground-soft"),
-					title: `${formatPercent(total > 0 ? row.requests / total : 0)} of listed requests`,
+					title: `${formatPercent(total > 0 ? Num.divideUnsafe(row.requests, total) : 0)} of listed requests`,
 				})
 				.children(formatNumber(row.requests)),
 			h.span
@@ -82,7 +82,9 @@ const BreakdownRow = <M>(
 			h.span
 				.class(cn(NUMERIC_CELL, "relative hidden w-20 text-foreground-soft md:block"))
 				.children(
-					row.cacheLookups === 0 ? EMPTY_VALUE : formatPercent(row.cacheHits / row.cacheLookups),
+					row.cacheLookups === 0
+						? EMPTY_VALUE
+						: formatPercent(Num.divideUnsafe(row.cacheHits, row.cacheLookups)),
 				),
 			options.hasBytes
 				? h.span
@@ -104,7 +106,7 @@ const BreakdownTable = <M>(
 		Order.mapInput(Order.flip(Order.Number), (row: VercelInfraBreakdownRow) => row.requests),
 	)
 	const shown = Arr.take(sorted, BREAKDOWN_ROWS)
-	const total = Arr.reduce(rows, 0, (sum, row) => sum + row.requests)
+	const total = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.requests))
 	// Vercel sends a response size only on some plans and runtimes; a column of zeros says nothing.
 	const hasBytes = Arr.some(rows, (row) => row.bytes > 0)
 	const footer = ListFooter(h, {

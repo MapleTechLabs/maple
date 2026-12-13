@@ -1,6 +1,6 @@
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import { assert, describe, expect, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Array as Arr } from "effect"
+import { DateTime, Number as Num, ConfigProvider, Effect, Layer, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
@@ -43,7 +43,7 @@ const BUCKET_MS = BUCKET_SECONDS * 1000
 // drifts into the flux boundary by accident. Aligned to a 4h segment boundary.
 const BASE_MS = 1_760_000_000_000 - (1_760_000_000_000 % (4 * 60 * MIN))
 
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 /**
  * Deterministic stand-in for the warehouse: one point per whole bucket in the
@@ -87,7 +87,7 @@ const makeInstrumentedBackend = (inner: EdgeCacheBackend = makeMemoryBackend()) 
 			Effect.sync(() => {
 				calls.push({ op: "get", key: hash })
 				inFlight++
-				peakInFlight = Math.max(peakInFlight, inFlight)
+				peakInFlight = Num.ReducerMax.combine(peakInFlight, inFlight)
 			}).pipe(
 				// Yield so concurrent reads overlap, as a real backend's I/O would.
 				Effect.andThen(Effect.yieldNow),
@@ -164,7 +164,7 @@ const runSequence = (requests: ReadonlyArray<Request>, backend: EdgeCacheBackend
 				},
 				({ startMs, endMs }) => {
 					warehouseCalls++
-					const width = Math.max(0, endMs - startMs)
+					const width = Num.ReducerMax.combine(0, endMs - startMs)
 					requestScannedMs += width
 					scannedMs += width
 					return Effect.succeed(warehousePointsFor(startMs, endMs))

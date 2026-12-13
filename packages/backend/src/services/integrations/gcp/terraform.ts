@@ -5,7 +5,7 @@ import {
 	type GcpSetupPlan,
 } from "@maple/domain/gcp"
 import type { GcpScopeType } from "@maple/primitives"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** An HCL string literal: `${` and `%{` would start a template, a newline would end the line. */
 export const hcl = (value: string): string =>
@@ -30,7 +30,7 @@ const hclList = (values: ReadonlyArray<string>) =>
 
 // `terraform fmt` aligns the equals signs of consecutive attributes.
 const attributes = (pairs: ReadonlyArray<readonly [string, string]>) => {
-	const width = Math.max(...Arr.map(pairs, ([name]) => name.length))
+	const width = Num.ReducerMax.combineAll(Arr.map(pairs, ([name]) => name.length))
 	return Arr.join(
 		Arr.map(pairs, ([name, value]) => `  ${Str.padEnd(width)(name)} = ${value}\n`),
 		"",

@@ -38,7 +38,7 @@ import {
 	type SpineNodeData,
 	type XY,
 } from "@maple/web-data/investigations/provenance-graph"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /* -------------------------------------------------------------------------------------------------
  * Grid
@@ -85,13 +85,17 @@ function grid() {
 	let rowHeight = 0
 	let seq = 0
 
-	const nextId = (prefix: string) => `${prefix}-${seq++}`
+	const nextId = (prefix: string) => {
+		const value = `${prefix}-${seq}`
+		seq = Num.increment(seq)
+		return value
+	}
 
 	const label = (text: string, at: XY, width: number) => {
 		nodes.push({
 			id: nextId("label"),
 			type: "heading",
-			position: { x: at.x, y: at.y - LABEL_OFFSET },
+			position: { x: at.x, y: Num.subtract(at.y, LABEL_OFFSET) },
 			width,
 			height: HEADING_HEIGHT,
 			data: { text },
@@ -100,20 +104,20 @@ function grid() {
 
 	/** Claim a cell of this size, wrapping the row if it no longer fits, and caption it. */
 	const reserve = (caption: string, width: number, height: number): XY => {
-		if (x > 0 && x + width > ROW_MAX) {
-			y += rowHeight + CELL_GAP_Y + LABEL_OFFSET
+		if (x > 0 && Num.sum(x, width) > ROW_MAX) {
+			y = Num.sum(y, Num.sum(Num.sum(rowHeight, CELL_GAP_Y), LABEL_OFFSET))
 			x = 0
 			rowHeight = 0
 		}
 		const at = { x, y }
 		label(caption, at, width)
-		x += width + CELL_GAP_X
-		rowHeight = Math.max(rowHeight, height)
+		x = Num.sum(x, Num.sum(width, CELL_GAP_X))
+		rowHeight = Num.ReducerMax.combine(rowHeight, height)
 		return at
 	}
 
 	const section = (title: string) => {
-		if (nodes.length > 0) y += rowHeight + SECTION_GAP
+		if (nodes.length > 0) y = Num.sum(y, Num.sum(rowHeight, SECTION_GAP))
 		x = 0
 		rowHeight = 0
 		nodes.push({
@@ -124,7 +128,7 @@ function grid() {
 			height: HEADING_HEIGHT,
 			data: { text: title },
 		})
-		y += HEADING_HEIGHT + LABEL_OFFSET + LABEL_OFFSET
+		y = Num.sum(y, Num.sum(Num.sum(HEADING_HEIGHT, LABEL_OFFSET), LABEL_OFFSET))
 	}
 
 	return { nodes, edges, nextId, reserve, section, bounds: () => ({ x, y, rowHeight }) }
@@ -138,7 +142,7 @@ const isCard = (node: ProvenanceNode) => node.type === "spine" || node.type === 
 const evenRows = (nodes: ReadonlyArray<ProvenanceNode>): ReadonlyArray<ProvenanceNode> => {
 	const tallest = new Map<number, number>()
 	Arr.forEach(Arr.filter(nodes, isCard), (node) => {
-		tallest.set(node.position.y, Math.max(tallest.get(node.position.y) ?? 0, node.height))
+		tallest.set(node.position.y, Num.ReducerMax.combine(tallest.get(node.position.y) ?? 0, node.height))
 	})
 	return Arr.map(nodes, (node) =>
 		isCard(node) ? { ...node, height: tallest.get(node.position.y) ?? node.height } : node,
@@ -231,7 +235,7 @@ const edgeCell = (
 	caption: string,
 	edge: { kind: ProvenanceEdge["kind"]; label?: string; live?: boolean },
 ) => {
-	const width = SPINE_WIDTH * 2 + EDGE_SPAN
+	const width = Num.sum(Num.multiply(SPINE_WIDTH, 2), EDGE_SPAN)
 	const position = g.reserve(caption, width, SPINE_HEIGHT)
 	const anchor = (at: XY, text: string): string => {
 		const id = g.nextId("anchor")
@@ -246,7 +250,7 @@ const edgeCell = (
 		return id
 	}
 	const source = anchor(position, "from")
-	const target = anchor({ x: position.x + SPINE_WIDTH + EDGE_SPAN, y: position.y }, "to")
+	const target = anchor({ x: Num.sum(Num.sum(position.x, SPINE_WIDTH), EDGE_SPAN), y: position.y }, "to")
 	g.edges.push({
 		id: g.nextId("edge"),
 		source,
@@ -396,7 +400,7 @@ export function buildNodeCatalogue(): NodeCatalogue {
 	g.section("ACTION · KIND")
 	let ordinal = 0
 	for (const kind of ACTION_KINDS) {
-		ordinal += 1
+		ordinal = Num.increment(ordinal)
 		actionCell(g, Str.toUpperCase(kind), {
 			kind,
 			ordinal: Str.padStart(2, "0")(String(ordinal)),
@@ -438,5 +442,5 @@ export function buildNodeCatalogue(): NodeCatalogue {
 	edgeCell(g, "ROADMAP · LIVE", { kind: "roadmap", label: "AUTOFIX", live: true })
 
 	const { y, rowHeight } = g.bounds()
-	return { nodes: evenRows(g.nodes), edges: g.edges, width: ROW_MAX, height: y + rowHeight }
+	return { nodes: evenRows(g.nodes), edges: g.edges, width: ROW_MAX, height: Num.sum(y, rowHeight) }
 }

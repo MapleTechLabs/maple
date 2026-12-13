@@ -28,14 +28,14 @@ import {
 	toV2OnCallLayer,
 	v2TimestampMs,
 } from "@maple/domain/http/v2"
-import { Array as Arr, Clock, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Schema, String as Str } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { onCallCalendarFeedUrl } from "@/routes/oncall-calendar.http"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
 
-const DEFAULT_SHIFTS_RANGE_MS = 14 * 86_400_000
+const DEFAULT_SHIFTS_RANGE_MS = Num.multiply(14, 86_400_000)
 
 const scheduleAuditDiff = auditDiff<keyof V2OnCallScheduleUpdateParams & keyof V2OnCallSchedule>({
 	fields: ["name", "description", "time_zone", "layers"],
@@ -256,7 +256,9 @@ export const HttpV2OnCallSchedulesLive = HttpApiBuilder.group(MapleApiV2, "oncal
 					const fromMs =
 						query.from === undefined ? yield* Clock.currentTimeMillis : v2TimestampMs(query.from)
 					const toMsValue =
-						query.to === undefined ? fromMs + DEFAULT_SHIFTS_RANGE_MS : v2TimestampMs(query.to)
+						query.to === undefined
+							? Num.sum(fromMs, DEFAULT_SHIFTS_RANGE_MS)
+							: v2TimestampMs(query.to)
 					const render = yield* schedules.shifts(tenant.orgId, params.id, fromMs, toMsValue)
 					return {
 						object: "oncall_shifts" as const,

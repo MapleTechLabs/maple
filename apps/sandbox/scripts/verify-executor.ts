@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { EXECUTOR_LIMITS, ExecutorPromotion } from "@maple/domain/executor"
-import { Schema } from "effect"
+import { Number as Num, DateTime, Schema } from "effect"
 import { GATEWAY_HOST } from "../src/executor-probe.ts"
 import {
 	CHECKOUT_DIR,
@@ -42,7 +42,7 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 const sh = (command: string, cwd?: string) => execFileSync("bash", ["-c", command], { cwd, encoding: "utf8" })
 const docker = (args: ReadonlyArray<string>) =>
-	spawnSync("docker", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })
+	spawnSync("docker", args, { encoding: "utf8", maxBuffer: Num.multiply(Num.multiply(16, 1024), 1024) })
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 
 /** A root shell in the executor, the way the Durable Object's `exec()` runs its scripts. */
@@ -148,7 +148,7 @@ const start = (fixtureDir: string) => {
 		["run", "--detach", "--name", EXECUTOR, "--network", NETWORK, "--privileged", IMAGE],
 		{ stdio: "ignore" },
 	)
-	for (let attempt = 0; attempt < 50; attempt++) {
+	for (let attempt = 0; attempt < 50; attempt = Num.increment(attempt)) {
 		if (docker(["logs", GATEWAY]).stdout.includes("stand-in gateway ready")) return
 		sleep(200)
 	}
@@ -171,14 +171,16 @@ const runAs = (
 	timeoutMs = 30_000,
 	cwd: "checkout" | "scratch" = "checkout",
 ): Ran => {
-	const started = Date.now()
-	const answer = exec(runScript({ agentId, callId: `call-${++calls}`, command, cwd, timeoutMs }))
+	const started = DateTime.nowUnsafe().epochMilliseconds
+	const answer = exec(
+		runScript({ agentId, callId: `call-${(calls = Num.increment(calls))}`, command, cwd, timeoutMs }),
+	)
 	const parsed = parseRunOutput(answer.stdout)
 	return {
 		exitCode: parsed?.trailer.exitCode ?? -1,
 		stdout: parsed?.body ?? answer.stdout,
 		stderr: answer.stderr,
-		ms: Date.now() - started,
+		ms: Num.subtract(DateTime.nowUnsafe().epochMilliseconds, started),
 		state: parsed?.trailer.state ?? "no trailer",
 	}
 }
@@ -372,12 +374,19 @@ refused(
 )
 refused(
 	"a fork loop",
-	runAs("hunter-a", `for i in $(seq ${EXECUTOR_LIMITS.processes + 50}); do sleep 10 & done; wait`, 60_000),
+	runAs(
+		"hunter-a",
+		`for i in $(seq ${Num.sum(EXECUTOR_LIMITS.processes, 50)}); do sleep 10 & done; wait`,
+		60_000,
+	),
 	/fork|Resource temporarily unavailable/u,
 )
 refused(
 	"a file past the size limit",
-	runAs("hunter-a", `head -c ${EXECUTOR_LIMITS.fileSizeBytes + 1024 * 1024} /dev/zero > "$HOME/../big"`),
+	runAs(
+		"hunter-a",
+		`head -c ${Num.sum(EXECUTOR_LIMITS.fileSizeBytes, Num.multiply(1024, 1024))} /dev/zero > "$HOME/../big"`,
+	),
 	/File size limit exceeded|^$/u,
 )
 const slow = runAs("hunter-a", "sleep 60", 3000)
@@ -425,10 +434,10 @@ refused(
 console.log("\n== release")
 const AGENTS = "/sys/fs/cgroup/maple-agents"
 const agentsMemory = () => Number(exec(`cat ${AGENTS}/memory.current`).stdout.trim())
-const MIB = 1024 * 1024
+const MIB = Num.multiply(1024, 1024)
 check(
 	"every agent's cgroup sits under one run-level memory bound",
-	exec(`cat ${AGENTS}/memory.max`).stdout.trim() === String(4608 * MIB) &&
+	exec(`cat ${AGENTS}/memory.max`).stdout.trim() === String(Num.multiply(4608, MIB)) &&
 		exec(`test -d ${AGENTS}/maple-agent-hunter-a && test ! -e /sys/fs/cgroup/maple-agent-hunter-a`)
 			.status === 0
 		? undefined
@@ -438,24 +447,24 @@ check(
 const before = agentsMemory()
 const filled = runAs(
 	"hunter-c",
-	`for i in 1 2 3 4; do head -c ${60 * MIB} /dev/zero > "$HOME/../fill$i" || exit 1; done; du -sm "$HOME/.."`,
+	`for i in 1 2 3 4; do head -c ${Num.multiply(60, MIB)} /dev/zero > "$HOME/../fill$i" || exit 1; done; du -sm "$HOME/.."`,
 )
 const held = agentsMemory()
 check(
 	"an idle agent's scratch stays charged to the run's bound after its command ends",
-	filled.exitCode === 0 && held - before >= 200 * MIB
+	filled.exitCode === 0 && Num.subtract(held, before) >= Num.multiply(200, MIB)
 		? undefined
-		: `grew ${Math.round((held - before) / MIB)} MiB`,
-	`${output(filled)}; ${Math.round(before / MIB)} -> ${Math.round(held / MIB)} MiB`,
+		: `grew ${Num.round(Num.divideUnsafe(Num.subtract(held, before), MIB), 0)} MiB`,
+	`${output(filled)}; ${Num.round(Num.divideUnsafe(before, MIB), 0)} -> ${Num.round(Num.divideUnsafe(held, MIB), 0)} MiB`,
 )
 const released = exec(releaseScript("hunter-c"))
 const after = agentsMemory()
 check(
 	"release frees the scratch's memory",
-	released.status === 0 && held - after >= 200 * MIB
+	released.status === 0 && Num.subtract(held, after) >= Num.multiply(200, MIB)
 		? undefined
-		: `exit ${released.status}, freed ${Math.round((held - after) / MIB)} MiB`,
-	`${released.stderr}; ${Math.round(held / MIB)} -> ${Math.round(after / MIB)} MiB`,
+		: `exit ${released.status}, freed ${Num.round(Num.divideUnsafe(Num.subtract(held, after), MIB), 0)} MiB`,
+	`${released.stderr}; ${Num.round(Num.divideUnsafe(held, MIB), 0)} -> ${Num.round(Num.divideUnsafe(after, MIB), 0)} MiB`,
 )
 check(
 	"release unmounts the scratch, removes the cgroup and the agent's files",
@@ -498,7 +507,7 @@ check(
 )
 
 const failed = results.filter((result) => result.failure !== undefined)
-console.log(`\n${results.length - failed.length}/${results.length} checks as expected`)
+console.log(`\n${Num.subtract(results.length, failed.length)}/${results.length} checks as expected`)
 if (failed.length > 0) {
 	console.error(`failed: ${failed.map((result) => result.name).join(", ")}`)
 	process.exit(1)

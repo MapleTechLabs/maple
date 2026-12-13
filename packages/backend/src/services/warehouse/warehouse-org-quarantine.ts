@@ -1,6 +1,6 @@
 import { type EdgeCacheServiceApi, unpartitioned } from "@maple/cache"
 import { WarehouseAuthError, WarehouseConfigError } from "@maple/domain/http"
-import { Cause, Effect, Option, Predicate, Schema, Array as Arr } from "effect"
+import { Number as Num, Cause, Effect, Option, Predicate, Schema, Array as Arr } from "effect"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 
 /**
@@ -17,7 +17,7 @@ import { summarizeCause } from "@maple/backend/platform/describe-cause"
  */
 
 const QUARANTINE_BUCKET = "warehouse-org-quarantine"
-const QUARANTINE_TTL_S = 6 * 60 * 60
+const QUARANTINE_TTL_S = Num.multiply(Num.multiply(6, 60), 60)
 
 type EdgeCache = EdgeCacheServiceApi
 
@@ -33,7 +33,7 @@ const hasQuarantineTag = (value: unknown, depth = 0): boolean => {
 	if (isAuthError(value) || isConfigError(value)) return true
 	// Services wrap warehouse failures in their own tagged errors (e.g.
 	// AnomalyPersistenceError) with the original error as `cause`: walk it.
-	return Predicate.hasProperty(value, "cause") && hasQuarantineTag(value.cause, depth + 1)
+	return Predicate.hasProperty(value, "cause") && hasQuarantineTag(value.cause, Num.increment(depth))
 }
 
 /** Does this cause (or anything wrapped inside it) carry an auth/config-class warehouse error? */

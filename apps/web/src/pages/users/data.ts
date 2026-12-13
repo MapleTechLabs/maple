@@ -1,7 +1,7 @@
 import type { UserCalendarDay, UserChannel, WorkflowState } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { McpClientKind } from "@maple/domain/mcp-clients"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { USER_DETAIL_TABS, type UserDetailTab } from "../../route/search"
 
 // What the users pages draw: one row per end user the SDKs identified, and one user's profile.
@@ -43,7 +43,7 @@ const CHANNEL_LABEL = {
 
 /** A share in whole percents, `<1%` for a sliver. */
 const wholePercent = (fraction: number): string =>
-	fraction > 0 && fraction < 0.01 ? "<1%" : `${Math.round(fraction * 100)}%`
+	fraction > 0 && fraction < 0.01 ? "<1%" : `${Num.round(Num.multiply(fraction, 100), 0)}%`
 
 /**
  * The channel a user's requests mostly came from, its share (`null` when it is the only one) and
@@ -52,14 +52,14 @@ const wholePercent = (fraction: number): string =>
 export const channelSummary = (
 	channels: ReadonlyArray<UserChannel>,
 ): Readonly<{ label: string; share: string | null; split: string }> | null => {
-	const total = Arr.reduce(channels, 0, (sum, entry) => sum + entry.requests)
+	const total = Arr.reduce(channels, 0, (sum, entry) => Num.sum(sum, entry.requests))
 	const [top] = channels
 	if (top === undefined || total === 0) return null
 	const part = (entry: UserChannel) =>
-		`${CHANNEL_LABEL[entry.channel]} ${wholePercent(entry.requests / total)}`
+		`${CHANNEL_LABEL[entry.channel]} ${wholePercent(Num.divideUnsafe(entry.requests, total))}`
 	return {
 		label: CHANNEL_LABEL[top.channel],
-		share: channels.length === 1 ? null : wholePercent(top.requests / total),
+		share: channels.length === 1 ? null : wholePercent(Num.divideUnsafe(top.requests, total)),
 		split: Arr.join(Arr.map(channels, part), " · "),
 	}
 }
@@ -161,7 +161,7 @@ export type UserTraceRun = Readonly<{
 export const foldRepeats = (traces: ReadonlyArray<UserTrace>): ReadonlyArray<UserTraceRun> => {
 	const none: ReadonlyArray<UserTraceRun> = []
 	return Arr.reduce(traces, none, (runs, trace) => {
-		const last = runs[runs.length - 1]
+		const last = runs[Num.decrement(runs.length)]
 		const repeats =
 			last !== undefined &&
 			last.newest.service === trace.service &&
@@ -173,7 +173,7 @@ export const foldRepeats = (traces: ReadonlyArray<UserTrace>): ReadonlyArray<Use
 			{
 				newest: last.newest,
 				slowest: trace.durationMs > last.slowest.durationMs ? trace : last.slowest,
-				count: last.count + 1,
+				count: Num.increment(last.count),
 			},
 		]
 	})
@@ -258,7 +258,7 @@ export const namespacesOf = (
 ): ReadonlyArray<Readonly<{ name: string; signals: number }>> => {
 	const named = Arr.filter(profile.services, (service) => service.namespace !== "")
 	const totals = Arr.reduce(named, new Map<string, number>(), (sum, service) =>
-		sum.set(service.namespace, (sum.get(service.namespace) ?? 0) + service.signals),
+		sum.set(service.namespace, Num.sum(sum.get(service.namespace) ?? 0, service.signals)),
 	)
 	return Arr.sort(
 		Arr.map([...totals], ([name, signals]) => ({ name, signals })),
@@ -268,7 +268,7 @@ export const namespacesOf = (
 
 /** A per-user average: one decimal under ten, whole numbers past it. */
 export const perUserText = (value: number): string =>
-	value >= 10 ? Math.round(value).toLocaleString("en-US") : value.toFixed(1)
+	value >= 10 ? Num.round(value, 0).toLocaleString("en-US") : value.toFixed(1)
 
 /** A group's display name: its name, else its id; `null` without a group. */
 export const groupLabel = (group: Pick<UserRow, "groupId" | "groupName">): string | null =>

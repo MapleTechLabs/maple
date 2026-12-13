@@ -1,7 +1,7 @@
 /** The service lens's reads turned into what it draws: the linked workload, the strips' rows, the rail. */
 import { chartBucketSeconds } from "@maple/views/lib/infra-chart-units"
 import { toIsoBucket } from "@maple/web-data/warehouse/timeseries-utils"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { TimeWindow } from "../../../data/time-range"
 import type { ServicePoint, ServiceWorkload } from "../../../queries/kubernetes"
 
@@ -28,14 +28,15 @@ export const linkedWorkload = (rows: ReadonlyArray<ServiceWorkload>): LinkedWork
 	}
 }
 
-const bucketMs = (bucket: string): number => new Date(toIsoBucket(bucket)).getTime()
+const bucketMs = (bucket: string): number =>
+	Option.getOrUndefined(DateTime.make(toIsoBucket(bucket)))?.epochMilliseconds ?? Number.NaN
 
 /** The bucket width the service series came back on, so the pod gauges match its grid. */
 export const bucketSecondsOf = (points: ReadonlyArray<ServicePoint>, window: TimeWindow): number => {
 	const first = points[0]?.bucket
 	const second = points[1]?.bucket
 	if (first && second) {
-		const delta = Math.round((bucketMs(second) - bucketMs(first)) / 1000)
+		const delta = Num.round(Num.divideUnsafe(Num.subtract(bucketMs(second), bucketMs(first)), 1000), 0)
 		if (Number.isFinite(delta) && delta > 0) return delta
 	}
 	return chartBucketSeconds(window.startTime, window.endTime)
@@ -73,10 +74,10 @@ export type RailService = Readonly<{
 }>
 
 const maxOrNull = (left: number | null, right: number | null): number | null =>
-	left === null ? right : right === null ? left : Math.max(left, right)
+	left === null ? right : right === null ? left : Num.ReducerMax.combine(left, right)
 
 const byUtilizationThenName = (left: RailService, right: RailService): -1 | 0 | 1 => {
-	const delta = (right.avgCpuLimitUtilization ?? -1) - (left.avgCpuLimitUtilization ?? -1)
+	const delta = Num.subtract(right.avgCpuLimitUtilization ?? -1, left.avgCpuLimitUtilization ?? -1)
 	return sign(delta !== 0 ? delta : Str.localeCompare(right.serviceName)(left.serviceName))
 }
 
@@ -99,7 +100,7 @@ export const railServices = (workloads: ReadonlyArray<ServiceWorkload>): Readonl
 								}
 							: {
 									serviceName: existing.serviceName,
-									podCount: existing.podCount + workload.podCount,
+									podCount: Num.sum(existing.podCount, workload.podCount),
 									avgCpuLimitUtilization: maxOrNull(
 										existing.avgCpuLimitUtilization,
 										workload.avgCpuLimitUtilization,

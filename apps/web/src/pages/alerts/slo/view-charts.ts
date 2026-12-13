@@ -17,7 +17,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { PanelChartBody } from "@maple/views/kit/Panel"
 import { Typography } from "@maple/views/kit/Typography"
 import { chartFrameClass } from "@maple/views/kit/chart-frame.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	budgetToneOf,
 	formatBudget,
@@ -101,7 +101,7 @@ export const Figures = (h: H, v: SloView) => {
 			return StatRailLoading(h, 3, 3)
 		case "Loaded": {
 			const value = status.value
-			const bad = Math.max(0, value.total_events - value.good_events)
+			const bad = Num.ReducerMax.combine(0, Num.subtract(value.total_events, value.good_events))
 			return StatRail(h, { columns: 3 }).children(
 				StatRailItem(h, {
 					eyebrow: "Current SLI",
@@ -252,7 +252,7 @@ export const SliPanel = (h: H, v: SloView) =>
 							point.sli === null ? [] : [{ bucket: point.at, SLI: point.sli }],
 						),
 						axis: thresholdAxis(
-							v.slo.target_percent / 100,
+							Num.divideUnsafe(v.slo.target_percent, 100),
 							resolveColor(ready.theme, "var(--severity-warn)"),
 							`Target ${formatTarget(v.slo)}`,
 							true,

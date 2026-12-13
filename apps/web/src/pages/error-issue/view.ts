@@ -13,7 +13,7 @@ import { Skeleton, SkeletonBlock } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { textLinkClass } from "@maple/views/kit/text-link.helpers"
-import { Array as Arr, Stream } from "effect"
+import { Number as Num, Array as Arr, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
 import { DashboardPage, type RailSheets } from "../../kit/DashboardPage"
@@ -175,7 +175,7 @@ const ChartSlot = (h: H, view: IssueView, detail: Detail) => {
 }
 
 const windowCountOf = (detail: Detail) =>
-	Arr.reduce(detail.timeseries, 0, (sum, bucket) => sum + bucket.count)
+	Arr.reduce(detail.timeseries, 0, (sum, bucket) => Num.sum(sum, bucket.count))
 
 const Overview = (h: H, view: IssueView, detail: Detail, signal: Signal | null) => {
 	const { issue } = detail
@@ -188,7 +188,7 @@ const Overview = (h: H, view: IssueView, detail: Detail, signal: Signal | null) 
 				: {
 						label: formatBucket(chartWindowOf(view.window).bucketMs),
 						count: signal.dense.length,
-						total: Arr.reduce(signal.dense, 0, (sum, count) => sum + count),
+						total: Arr.reduce(signal.dense, 0, (sum, count) => Num.sum(sum, count)),
 					},
 		surge: signal?.surge ?? null,
 		...clockOf(view),
@@ -356,7 +356,7 @@ export const IssueLoaded = (
 				active: tab,
 				showOccurrences: detail.issue.kind === "error",
 				occurrenceCount: detail.sampleTraces.length,
-				activityCount: eventCountOf(view) + escalationsOf(view).length,
+				activityCount: Num.sum(eventCountOf(view), escalationsOf(view).length),
 			}),
 			rightPanel: RightPanel(h, view, detail),
 			rails: extras.rails,

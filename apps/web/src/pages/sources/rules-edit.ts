@@ -1,12 +1,7 @@
 /** A rules draft's edits, as `page/sources/kit/rules`' `update` made them (no toggle-group submodel). */
 import { SourceAttributeMode, type SourceSignal } from "@maple/primitives"
-import { Array as Arr, Schema } from "effect"
-import {
-	expiryChoicesOf,
-	isExpiryChoice,
-	MAX_ATTRIBUTES,
-	type Model as RulesModel,
-} from "./model/kit/rules"
+import { Number as Num, Array as Arr, Schema } from "effect"
+import { expiryChoicesOf, isExpiryChoice, MAX_ATTRIBUTES, type Model as RulesModel } from "./model/kit/rules"
 
 const isMode = Schema.is(SourceAttributeMode)
 
@@ -57,7 +52,7 @@ export const addAttribute = (model: RulesModel): RulesModel =>
 					...model.attributes,
 					{ rowId: `added-${model.nextRowId}`, key: "", value: "", mode: "set" },
 				],
-				nextRowId: model.nextRowId + 1,
+				nextRowId: Num.increment(model.nextRowId),
 			}
 
 /** A pressed expiry, when it is one the draft offers. */

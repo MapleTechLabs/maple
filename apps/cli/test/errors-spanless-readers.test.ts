@@ -11,7 +11,7 @@ import * as CH from "@maple/query-engine/ch"
 import { CH as Compile, formatWarehouseDateTime } from "@maple/query-engine"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { OrgId } from "@maple/domain"
-import { Effect, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -19,7 +19,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_errors_spanless"
 /** Recent, so the 90-day TTL keeps every seed. */
-const AT_MS = Math.floor(Date.now() / 1000) * 1000 - 3_600_000
+const AT_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 - 3_600_000
 const TRACE = "0af7651916cd43dd8448eb211c80319c"
 const SPAN = "b7ad6b7169203331"
 const LOG_TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -27,7 +27,8 @@ const LOG_TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
 const MIXED = "11640393269246331608"
 const LOGS_ONLY = "11640393269246331609"
 
-const ts = (ms: number) => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const ts = (ms: number) =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const params = {
 	orgId: Schema.decodeSync(OrgId)(ORG),

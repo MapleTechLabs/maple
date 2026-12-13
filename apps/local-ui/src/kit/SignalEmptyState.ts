@@ -12,7 +12,7 @@ import { SignalEmptyState as SharedSignalEmptyState } from "@maple/views/kit/Sig
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Clock, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Option, Schema, String as Str } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { DOCS_LOCAL_MODE_SEND_TELEMETRY, MAPLE_CLOUD_SIGNUP_URL } from "../lib/links"
 import { resolveRange, WIDEST_RANGE } from "../lib/time"
@@ -39,11 +39,11 @@ const encodeJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.String))
 /** Deterministic, non-overlapping `TabsView` idBase per guide instance (stride 16, starting at 1000). */
 const tabsIdBaseFor = (id: string): number => {
 	let hash = 2166136261
-	for (let i = 0; i < id.length; i++) {
+	for (let i = 0; i < id.length; i = Num.increment(i)) {
 		hash ^= Option.getOrElse(Str.charCodeAt(i)(id), () => 0)
 		hash = Math.imul(hash, 16777619)
 	}
-	return 1000 + ((hash >>> 0) % 50_000) * 16
+	return Num.sum(1000, Num.multiply(Num.remainder(hash >>> 0, 50_000), 16))
 }
 
 type SnippetAuth = Readonly<{ needsKey: boolean; ingestKey: string }>
@@ -192,7 +192,7 @@ const SendLocalTestTrace = Command.make(
 											spanId,
 											name: "GET /test",
 											kind: 2,
-											startTimeUnixNano: `${nowMs - 40}000000`,
+											startTimeUnixNano: `${Num.subtract(nowMs, 40)}000000`,
 											endTimeUnixNano: `${nowMs}000000`,
 											attributes: [
 												{
@@ -213,8 +213,8 @@ const SendLocalTestTrace = Command.make(
 											parentSpanId: spanId,
 											name: "SELECT healthcheck",
 											kind: 3,
-											startTimeUnixNano: `${nowMs - 25}000000`,
-											endTimeUnixNano: `${nowMs - 10}000000`,
+											startTimeUnixNano: `${Num.subtract(nowMs, 25)}000000`,
+											endTimeUnixNano: `${Num.subtract(nowMs, 10)}000000`,
 											attributes: [
 												{
 													key: "db.system.name",

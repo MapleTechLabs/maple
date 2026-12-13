@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { UsersActiveDay } from "../../queries/users"
 import { fixtureLifecycle, fixtureRetention } from "./fixture-analytics"
@@ -21,7 +21,7 @@ const START = Date.UTC(2026, 9, 1)
 /** `count` days from Oct 1; day `n` has `100 + n` daily actives, 500 weekly, 1,000 monthly. */
 const days = (count: number): ReadonlyArray<UsersActiveDay> =>
 	Arr.makeBy(count, (index) => ({
-		day: Str.slice(0, 10)(new Date(START + index * DAY_MS).toISOString()),
+		day: Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(START + index * DAY_MS))),
 		daily: 100 + index,
 		weekly: 500,
 		monthly: 1_000,

@@ -19,7 +19,7 @@ import {
 import type { OrgId, SourceId, UserId } from "@maple/primitives"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
@@ -331,7 +331,7 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 			// isolate read it. A write the snapshot is sure to hold is forgotten.
 			const withWrites = (byOrg: Map<string, RetentionReadHorizon>, readAtMs: number) => {
 				state.written.forEach((write, orgId) => {
-					if (write.atMs + READ_HORIZON_WRITE_SKEW_MS < readAtMs) {
+					if (Num.sum(write.atMs, READ_HORIZON_WRITE_SKEW_MS) < readAtMs) {
 						state.written.delete(orgId)
 						return
 					}
@@ -350,7 +350,7 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 						{
 							bucket: READ_HORIZON_CACHE_BUCKET,
 							key: READ_HORIZON_CACHE_KEY,
-							ttlSeconds: READ_HORIZON_TTL_MS / 1000,
+							ttlSeconds: Num.divideUnsafe(READ_HORIZON_TTL_MS, 1000),
 							schema: CachedReadHorizons,
 							skipReadWhenSlotsHeld: true,
 						},
@@ -383,7 +383,7 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 									),
 									result.value.readAtMs,
 								),
-								freshUntil: nowMs + READ_HORIZON_TTL_MS,
+								freshUntil: Num.sum(nowMs, READ_HORIZON_TTL_MS),
 							}
 						}),
 						// A telemetry read must not fail or stall on the policy read: the last known
@@ -401,7 +401,7 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 										state.known?.byOrg ?? new Map<string, RetentionReadHorizon>(),
 										0,
 									),
-									freshUntil: failedAtMs + READ_HORIZON_RETRY_MS,
+									freshUntil: Num.sum(failedAtMs, READ_HORIZON_RETRY_MS),
 								}
 							}),
 						),
@@ -422,13 +422,17 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 					// look again shortly, since the defaults would let a bounded org read too far.
 					const startedAt = state.refreshStartedAt
 					const loading =
-						startedAt !== undefined && nowMs - startedAt < READ_HORIZON_REFRESH_STALE_MS
+						startedAt !== undefined &&
+						Num.subtract(nowMs, startedAt) < READ_HORIZON_REFRESH_STALE_MS
 					if (state.known !== undefined && (loading || nowMs < state.known.freshUntil)) {
 						return Effect.succeed(horizonOf(orgId))
 					}
-					if (loading && polls * READ_HORIZON_COLD_POLL_MS < READ_HORIZON_LOAD_TIMEOUT_MS) {
+					if (
+						loading &&
+						Num.multiply(polls, READ_HORIZON_COLD_POLL_MS) < READ_HORIZON_LOAD_TIMEOUT_MS
+					) {
 						return Effect.flatMap(Effect.sleep(Duration.millis(READ_HORIZON_COLD_POLL_MS)), () =>
-							readHorizonAfter(orgId, polls + 1),
+							readHorizonAfter(orgId, Num.increment(polls)),
 						)
 					}
 					// Marked here, in the same step as the check, so the next reader sees it.
@@ -448,7 +452,7 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 			 */
 			const rememberPolicy = (orgId: OrgId, written: RetentionPolicy) =>
 				Effect.gen(function* () {
-					state.readBacks += 1
+					state.readBacks = Num.increment(state.readBacks)
 					const readBack = state.readBacks
 					state.latestReadBack.set(orgId, readBack)
 					const committed = yield* get(orgId).pipe(

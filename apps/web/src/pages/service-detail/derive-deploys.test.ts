@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 import { deployBefore, deployChecks, judge, leadDeploy, railOrder } from "./derive-deploys"
 import type { DeployRow } from "./data"
 
@@ -11,7 +11,7 @@ const row = (sha: string, minutesAgo: number, patch: Partial<DeployRow> = {}): D
 	serviceName: "api",
 	environment: "production",
 	commitSha: sha,
-	firstSeen: new Date(NOW - minutesAgo * MINUTE).toISOString(),
+	firstSeen: DateTime.formatIso(DateTime.makeUnsafe(NOW - minutesAgo * MINUTE)),
 	afterSpans: 3000,
 	afterErrors: 30,
 	afterP95Ms: 100,

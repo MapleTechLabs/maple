@@ -17,7 +17,7 @@ import {
 } from "@maple/ui/lib/format"
 
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	GCP_INFRA_COLUMNS,
 	formatGcpValue,
@@ -95,7 +95,13 @@ export interface SourceSummary {
 const MAX_FINDINGS_PER_SOURCE = 3
 
 const okCount = (total: number, ...flagged: number[]) =>
-	Math.max(total - Arr.reduce(flagged, 0, (sum, n) => sum + n), 0)
+	Num.ReducerMax.combine(
+		Num.subtract(
+			total,
+			Arr.reduce(flagged, 0, (sum, n) => Num.sum(sum, n)),
+		),
+		0,
+	)
 
 const worstTone = (findings: ReadonlyArray<Finding>): SourceSummary["headlineTone"] =>
 	Arr.some(findings, (f) => f.tone === "crit")
@@ -112,12 +118,12 @@ const withFigure = (percent: number, figure: string | undefined) =>
 
 export function summarizeHosts(hosts: ReadonlyArray<HostRow>, referenceTime: string): SourceSummary {
 	const { total, saturated, elevated, stale } = countHostScopes(hosts, referenceTime)
-	const byPeak = [...hosts].sort((a, b) => hostPeak(b) - hostPeak(a))
+	const byPeak = [...hosts].sort((a, b) => Num.subtract(hostPeak(b), hostPeak(a)))
 	const hot = Arr.filter(byPeak, (host) => hostPeak(host) >= 0.9)
 
 	const findings: Finding[] = Arr.map(hot.slice(0, MAX_FINDINGS_PER_SOURCE), (host) => {
 		const values = [host.cpuPct, host.memoryPct, host.diskPct]
-		const worst = values.indexOf(Math.max(...values))
+		const worst = values.indexOf(Num.ReducerMax.combineAll(values))
 		return {
 			key: `host:${host.hostName}`,
 			source: "hosts",
@@ -133,7 +139,7 @@ export function summarizeHosts(hosts: ReadonlyArray<HostRow>, referenceTime: str
 			key: "hosts:saturated-rest",
 			source: "hosts",
 			tone: "crit",
-			title: `${countLabel(hot.length - MAX_FINDINGS_PER_SOURCE, "more host")} at 90% or above`,
+			title: `${countLabel(Num.subtract(hot.length, MAX_FINDINGS_PER_SOURCE), "more host")} at 90% or above`,
 			detail: "Busiest of CPU, memory and disk",
 			target: { kind: "hosts", scope: "saturated" },
 		})
@@ -198,8 +204,8 @@ export function summarizeContainers(counts: ContainerScopeCounts): SourceSummary
 			{ key: "saturated", count: saturatedContainers },
 		],
 		headline:
-			saturatedContainers + elevatedContainers > 0
-				? `${countLabel(saturatedContainers + elevatedContainers, "container")} above 60%`
+			Num.sum(saturatedContainers, elevatedContainers) > 0
+				? `${countLabel(Num.sum(saturatedContainers, elevatedContainers), "container")} above 60%`
 				: "all under 60% of limit",
 		headlineTone: worstTone(findings),
 		findings,
@@ -257,7 +263,7 @@ export function summarizeCloudflare(zones: ReadonlyArray<CloudflareZoneRow>): So
 	const erroring = Arr.filter(
 		zones,
 		(zone) => zone.requests >= MIN_ZONE_REQUESTS && errorRateLevel(zone.errorRate) !== "neutral",
-	).sort((a, b) => b.errorRate - a.errorRate)
+	).sort((a, b) => Num.subtract(b.errorRate, a.errorRate))
 	const crit = Arr.filter(erroring, (zone) => errorRateLevel(zone.errorRate) === "crit").length
 
 	const findings: Finding[] = Arr.map(erroring.slice(0, MAX_FINDINGS_PER_SOURCE), (zone) => ({
@@ -273,18 +279,18 @@ export function summarizeCloudflare(zones: ReadonlyArray<CloudflareZoneRow>): So
 	let requests = 0
 	let clientErrors = 0
 	for (const zone of zones) {
-		requests += zone.requests
-		clientErrors += zone.errors4xx
+		requests = Num.sum(requests, zone.requests)
+		clientErrors = Num.sum(clientErrors, zone.errors4xx)
 	}
 	return {
 		resources: countLabel(zones.length, "zone"),
 		segments: [
 			{ key: "ok", count: okCount(zones.length, erroring.length) },
-			{ key: "elevated", count: erroring.length - crit },
+			{ key: "elevated", count: Num.subtract(erroring.length, crit) },
 			{ key: "saturated", count: crit },
 		],
 		// 4xx, not cache share: hits over all requests read "0.1% cached" for any API-heavy account.
-		headline: `${formatNumber(requests)} requests, ${formatPercent(requests > 0 ? clientErrors / requests : 0)} 4xx`,
+		headline: `${formatNumber(requests)} requests, ${formatPercent(requests > 0 ? Num.divideUnsafe(clientErrors, requests) : 0)} 4xx`,
 		headlineTone: worstTone(findings),
 		findings,
 	}
@@ -312,8 +318,8 @@ export function summarizeRailway(services: ReadonlyArray<RailwayServiceRow>): So
 			{ key: "unbounded", count: unbounded },
 		],
 		headline:
-			saturated.length + elevated > 0
-				? `${countLabel(saturated.length + elevated, "service")} above 60% of limit`
+			Num.sum(saturated.length, elevated) > 0
+				? `${countLabel(Num.sum(saturated.length, elevated), "service")} above 60% of limit`
 				: "all under 60% of limit",
 		headlineTone: worstTone(findings),
 		findings,
@@ -324,7 +330,7 @@ export function summarizeRailway(services: ReadonlyArray<RailwayServiceRow>): So
 const MIN_PROJECT_REQUESTS = 100
 
 const projectErrorRate = (project: VercelInfraProject) =>
-	project.requests > 0 ? project.requests5xx / project.requests : 0
+	project.requests > 0 ? Num.divideUnsafe(project.requests5xx, project.requests) : 0
 
 export function summarizeVercel(projects: ReadonlyArray<VercelInfraProject>): SourceSummary {
 	const erroring = Arr.filter(
@@ -332,7 +338,7 @@ export function summarizeVercel(projects: ReadonlyArray<VercelInfraProject>): So
 		(project) =>
 			project.requests >= MIN_PROJECT_REQUESTS &&
 			errorRateLevel(projectErrorRate(project)) !== "neutral",
-	).sort((a, b) => projectErrorRate(b) - projectErrorRate(a))
+	).sort((a, b) => Num.subtract(projectErrorRate(b), projectErrorRate(a)))
 	const crit = Arr.filter(
 		erroring,
 		(project) => errorRateLevel(projectErrorRate(project)) === "crit",
@@ -352,17 +358,17 @@ export function summarizeVercel(projects: ReadonlyArray<VercelInfraProject>): So
 	let requests = 0
 	let requests5xx = 0
 	for (const project of projects) {
-		requests += project.requests
-		requests5xx += project.requests5xx
+		requests = Num.sum(requests, project.requests)
+		requests5xx = Num.sum(requests5xx, project.requests5xx)
 	}
 	return {
 		resources: countLabel(projects.length, "project"),
 		segments: [
 			{ key: "ok", count: okCount(projects.length, erroring.length) },
-			{ key: "elevated", count: erroring.length - crit },
+			{ key: "elevated", count: Num.subtract(erroring.length, crit) },
 			{ key: "saturated", count: crit },
 		],
-		headline: `${formatNumber(requests)} requests, ${formatErrorRate(requests > 0 ? requests5xx / requests : 0)} 5xx`,
+		headline: `${formatNumber(requests)} requests, ${formatErrorRate(requests > 0 ? Num.divideUnsafe(requests5xx, requests) : 0)} 5xx`,
 		headlineTone: worstTone(findings),
 		findings,
 	}
@@ -376,15 +382,16 @@ export function summarizeSupabase(
 	projects: ReadonlyArray<SupabaseProjectRow>,
 	names: ReadonlyMap<string, string>,
 ): SourceSummary {
-	const peakOf = (row: SupabaseProjectRow) => Math.max(row.cpuMax, row.memoryMax, row.diskUsedMax)
-	const byPeak = [...projects].sort((a, b) => peakOf(b) - peakOf(a))
+	const peakOf = (row: SupabaseProjectRow) =>
+		Num.ReducerMax.combineAll([row.cpuMax, row.memoryMax, row.diskUsedMax])
+	const byPeak = [...projects].sort((a, b) => Num.subtract(peakOf(b), peakOf(a)))
 	const saturated = Arr.filter(byPeak, (row) => peakOf(row) >= 0.9)
 	const elevated = Arr.filter(byPeak, (row) => peakOf(row) >= 0.6 && peakOf(row) < 0.9)
 	const findings: Finding[] = Arr.map(
 		[...saturated, ...elevated].slice(0, MAX_FINDINGS_PER_SOURCE),
 		(row) => {
 			const values = [row.cpuMax, row.memoryMax, row.diskUsedMax]
-			const worst = values.indexOf(Math.max(...values))
+			const worst = values.indexOf(Num.ReducerMax.combineAll(values))
 			const name = names.get(row.projectRef) || row.projectRef
 			return {
 				key: `supabase:${row.projectRef}`,
@@ -405,8 +412,8 @@ export function summarizeSupabase(
 			{ key: "saturated", count: saturated.length },
 		],
 		headline:
-			saturated.length + elevated.length > 0
-				? `${countLabel(saturated.length + elevated.length, "project")} above 60% at peak`
+			Num.sum(saturated.length, elevated.length) > 0
+				? `${countLabel(Num.sum(saturated.length, elevated.length), "project")} above 60% at peak`
 				: "all under 60% at peak",
 		headlineTone: worstTone(findings),
 		findings,
@@ -451,7 +458,9 @@ export function summarizeGcp(fleet: ReadonlyArray<GcpFleetService>): SourceSumma
 		(entry) => entry.tone !== "neutral",
 	)
 		// Critical before elevated, then the larger share first.
-		.sort((a, b) => (a.tone === b.tone ? b.worst.value - a.worst.value : a.tone === "crit" ? -1 : 1))
+		.sort((a, b) =>
+			a.tone === b.tone ? Num.subtract(b.worst.value, a.worst.value) : a.tone === "crit" ? -1 : 1,
+		)
 	const workloadFindings = Arr.map(flagged, ({ service, workload, tone, worst }): Finding => ({
 		key: `gcp:${service}:${Arr.join(workload.keys, "/")}`,
 		source: "gcp",
@@ -476,13 +485,13 @@ export function summarizeGcp(fleet: ReadonlyArray<GcpFleetService>): SourceSumma
 		})),
 		...Arr.filter(workloadFindings, (finding) => finding.tone !== "crit"),
 	].slice(0, MAX_FINDINGS_PER_SOURCE)
-	const total = Arr.reduce(fleet, 0, (sum, { workloads }) => sum + workloads.length)
+	const total = Arr.reduce(fleet, 0, (sum, { workloads }) => Num.sum(sum, workloads.length))
 	const crit = Arr.filter(flagged, (entry) => entry.tone === "crit").length
 	return {
 		resources: countLabel(total, "workload"),
 		segments: [
 			{ key: "ok", count: okCount(total, flagged.length) },
-			{ key: "elevated", count: flagged.length - crit },
+			{ key: "elevated", count: Num.subtract(flagged.length, crit) },
 			{ key: "saturated", count: crit },
 		],
 		headline:
@@ -519,13 +528,13 @@ export function summarizePlanetScale(databases: ReadonlyArray<PlanetScaleDatabas
 			{
 				id: "cpu",
 				tone: findingTone(utilizationTone(db.cpuMaxPercent)),
-				title: `${db.database} CPU peaked at ${formatPercent(db.cpuMaxPercent / 100)}`,
+				title: `${db.database} CPU peaked at ${formatPercent(Num.divideUnsafe(db.cpuMaxPercent, 100))}`,
 				detail: "Busiest branch in this window",
 			},
 			{
 				id: "memory",
 				tone: findingTone(utilizationTone(db.memMaxPercent)),
-				title: `${db.database} memory peaked at ${formatPercent(db.memMaxPercent / 100)}`,
+				title: `${db.database} memory peaked at ${formatPercent(Num.divideUnsafe(db.memMaxPercent, 100))}`,
 				detail: "Busiest branch in this window",
 			},
 			{
@@ -538,8 +547,10 @@ export function summarizePlanetScale(databases: ReadonlyArray<PlanetScaleDatabas
 				detail: "Share of the plan's storage in use",
 			},
 		] as const
-		if (Option.isSome(Arr.findFirst(gauges, (gauge) => gauge.tone === "crit"))) saturated++
-		else if (Option.isSome(Arr.findFirst(gauges, (gauge) => gauge.tone === "warn"))) elevated++
+		if (Option.isSome(Arr.findFirst(gauges, (gauge) => gauge.tone === "crit")))
+			saturated = Num.increment(saturated)
+		else if (Option.isSome(Arr.findFirst(gauges, (gauge) => gauge.tone === "warn")))
+			elevated = Num.increment(elevated)
 		for (const gauge of gauges) {
 			if (!gauge.tone) continue
 			findings.push({

@@ -1,7 +1,7 @@
 // Pure helpers the Perses and Grafana importers share: lenient readers over
 // untrusted JSON, widget ids, placeholder notes and ClickHouse SQL scoping.
 import { dashboardTimeBoundIssue } from "@maple/domain/raw-sql"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	type DashboardWidgetSchema,
 	type RawSqlDisplayType,
@@ -36,7 +36,8 @@ export function uniqueWidgetId(prefix: string, key: string, existing: Set<string
 	let candidate = base
 	let index = 2
 	while (existing.has(candidate)) {
-		candidate = `${base}-${index++}`
+		candidate = `${base}-${index}`
+		index = Num.increment(index)
 	}
 	existing.add(candidate)
 	return candidate
@@ -50,14 +51,14 @@ function codeOnly(sql: string): string {
 	// UTF-16 units, as `sql[i]` indexes them (an iterator would split astral characters differently).
 	const out = Str.split("")(sql)
 	const blank = (from: number, to: number) => {
-		for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " "
+		for (let k = from; k < to; k = Num.increment(k)) if (out[k] !== "\n") out[k] = " "
 	}
 	let quote: string | undefined
 	let quoteStart = 0
-	for (let i = 0; i < sql.length; i++) {
+	for (let i = 0; i < sql.length; i = Num.increment(i)) {
 		const ch = sql[i] ?? ""
 		if (quote !== undefined) {
-			if (ch === "\\") i += 1
+			if (ch === "\\") i = Num.increment(i)
 			else if (ch === quote) {
 				blank(quoteStart, i)
 				quote = undefined
@@ -66,28 +67,28 @@ function codeOnly(sql: string): string {
 		}
 		if (ch === "'" || ch === '"' || ch === "`") {
 			quote = ch
-			quoteStart = i + 1
-		} else if (ch === "-" && sql[i + 1] === "-") {
+			quoteStart = Num.increment(i)
+		} else if (ch === "-" && sql[Num.increment(i)] === "-") {
 			// A line comment runs to the newline.
-			const from = i + 2
-			while (i < sql.length && sql[i] !== "\n") i += 1
+			const from = Num.sum(i, 2)
+			while (i < sql.length && sql[i] !== "\n") i = Num.increment(i)
 			blank(from, i)
-		} else if (ch === "/" && sql[i + 1] === "*") {
+		} else if (ch === "/" && sql[Num.increment(i)] === "*") {
 			// A block comment runs to its matching close; ClickHouse nests them.
-			const from = i + 2
+			const from = Num.sum(i, 2)
 			let comments = 1
-			i += 2
+			i = Num.sum(i, 2)
 			while (i < sql.length && comments > 0) {
-				if (sql[i] === "/" && sql[i + 1] === "*") {
-					comments += 1
-					i += 2
-				} else if (sql[i] === "*" && sql[i + 1] === "/") {
-					comments -= 1
-					i += 2
-				} else i += 1
+				if (sql[i] === "/" && sql[Num.increment(i)] === "*") {
+					comments = Num.increment(comments)
+					i = Num.sum(i, 2)
+				} else if (sql[i] === "*" && sql[Num.increment(i)] === "/") {
+					comments = Num.decrement(comments)
+					i = Num.sum(i, 2)
+				} else i = Num.increment(i)
 			}
-			blank(from, comments === 0 ? i - 2 : i)
-			i -= 1
+			blank(from, comments === 0 ? Num.subtract(i, 2) : i)
+			i = Num.decrement(i)
 		}
 	}
 	if (quote !== undefined) blank(quoteStart, sql.length)
@@ -104,14 +105,14 @@ function topLevelMatches(code: string, keyword: RegExp, from = 0): Array<readonl
 	const sticky = new RegExp(`(?<![A-Za-z0-9_$])(?:${keyword.source})(?![A-Za-z0-9_])`, "iy")
 	const found: Array<readonly [number, number]> = []
 	let depth = 0
-	for (let i = 0; i < code.length; i++) {
+	for (let i = 0; i < code.length; i = Num.increment(i)) {
 		const ch = code[i]
-		if (ch === "(") depth += 1
-		else if (ch === ")") depth -= 1
+		if (ch === "(") depth = Num.increment(depth)
+		else if (ch === ")") depth = Num.decrement(depth)
 		else if (depth === 0 && i >= from) {
 			sticky.lastIndex = i
 			const match = sticky.exec(code)
-			if (match !== null) found.push([i, i + match[0].length])
+			if (match !== null) found.push([i, Num.sum(i, match[0].length)])
 		}
 	}
 	return found
@@ -158,7 +159,7 @@ function withOrgFilter(sql: string): string {
 	if (whereAt === undefined) {
 		return `${head}${endsInComment(0) ? "\n" : " "}WHERE $__orgFilter${tail}`
 	}
-	const predicateAt = whereAt + "WHERE".length
+	const predicateAt = Num.sum(whereAt, "WHERE".length)
 	const predicate = Str.trim(Str.slice(predicateAt)(head))
 	const close = endsInComment(predicateAt) ? "\n)" : ")"
 	return `${Str.slice(0, predicateAt)(head)} (${predicate}${close} AND $__orgFilter${tail}`
@@ -202,7 +203,8 @@ export function normalizeClickHouseSql(sql: string, warnings: string[], panelTit
 			`Panel "${panelTitle}" was imported as a placeholder because its ClickHouse query combines several SELECTs; add $__orgFilter to each.`,
 		)
 		return {
-			placeholderReason: "This ClickHouse query needs $__orgFilter in each of its SELECTs before it can run.",
+			placeholderReason:
+				"This ClickHouse query needs $__orgFilter in each of its SELECTs before it can run.",
 		}
 	}
 
@@ -215,7 +217,8 @@ export function normalizeClickHouseSql(sql: string, warnings: string[], panelTit
 			`Panel "${panelTitle}" was imported as a placeholder because its ClickHouse query reads a subquery; add $__orgFilter inside it.`,
 		)
 		return {
-			placeholderReason: "This ClickHouse query needs $__orgFilter inside its subquery before it can run.",
+			placeholderReason:
+				"This ClickHouse query needs $__orgFilter inside its subquery before it can run.",
 		}
 	}
 
@@ -225,7 +228,8 @@ export function normalizeClickHouseSql(sql: string, warnings: string[], panelTit
 			`Panel "${panelTitle}" was imported as a placeholder because its ClickHouse query joins tables; add $__orgFilter for each of them.`,
 		)
 		return {
-			placeholderReason: "This ClickHouse query needs $__orgFilter for each table it joins before it can run.",
+			placeholderReason:
+				"This ClickHouse query needs $__orgFilter for each table it joins before it can run.",
 		}
 	}
 

@@ -21,7 +21,7 @@ import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { HStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { percentOf } from "../model/vercel/integration/vercel-model"
 import {
 	VITAL_EXPLAINERS,
@@ -43,7 +43,7 @@ type Content<M> = View.Content<M> | null
 // Dependencies
 
 const DependencyRow = <M>(h: H<M>, dependency: VercelInfraDependency, pick: RowPick<M> | undefined) => {
-	const rate = (percentOf(dependency.errors, dependency.calls) ?? 0) / 100
+	const rate = Num.divideUnsafe(percentOf(dependency.errors, dependency.calls) ?? 0, 100)
 	return PickableRow(h, { key: dependency.host, pick }, [
 		Typography(h, { size: "xs", tone: "foreground", mono: true, truncate: true, className: LEAD_COLUMN })
 			.attrs({ title: dependency.host })

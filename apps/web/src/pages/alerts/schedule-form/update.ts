@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The schedule form's update: each message's edit of the draft, the preview and the save. */
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { scheduleHref } from "../model/shared/oncall-schedules"
 import { type Form, payloadOf } from "../model/shared/schedule-draft"
 import { Navigate } from "../../../app-requests"
@@ -136,8 +136,9 @@ export const scheduleFormUpdate: Parameters<typeof ScheduleFormDef.make>[0]["upd
 			),
 		),
 	// A draft has no past: the preview never steps back from today.
-	ClickedPreviewPrevious: ($) => $.evolve({ previewWeekOffset: (offset) => Math.max(0, offset - 1) }),
-	ClickedPreviewNext: ($) => $.evolve({ previewWeekOffset: (offset) => offset + 1 }),
+	ClickedPreviewPrevious: ($) =>
+		$.evolve({ previewWeekOffset: (offset) => Num.ReducerMax.combine(0, Num.decrement(offset)) }),
+	ClickedPreviewNext: ($) => $.evolve({ previewWeekOffset: (offset) => Num.increment(offset) }),
 	ClickedPreviewToday: ($) => $.evolve({ previewWeekOffset: 0 }),
 	PickedPreviewRange: ($, { days }) => $.evolve({ previewRange: days }),
 	ClickedPreviewGap: ($, { index }) => $.run(FocusCoverageGap.make({ scope: PREVIEW_SCOPE, index })),

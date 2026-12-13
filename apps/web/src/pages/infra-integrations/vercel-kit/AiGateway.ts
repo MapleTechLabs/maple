@@ -29,7 +29,7 @@ import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { aiGatewayProjectLabel } from "../model/vercel/list-model"
 import { projectHref, ROW_CLASS } from "../model/vercel/view-parts"
 import { docsUrl } from "../../../kit/docs"
@@ -113,7 +113,8 @@ const Bars = <M>(
 
 const NUM = "w-[96px] text-right text-xs tabular-nums text-foreground-soft"
 
-const errorRate = (errors: number, requests: number) => (requests > 0 ? errors / requests : 0)
+const errorRate = (errors: number, requests: number) =>
+	requests > 0 ? Num.divideUnsafe(errors, requests) : 0
 
 type Usage = Readonly<{
 	requests: number
@@ -263,7 +264,7 @@ const Charts = <M>(h: H<M>, timeseries: ReadonlyArray<VercelAiGatewayBucket>, st
 					AI_GATEWAY_CHART_IDS[1],
 					Arr.map(timeseries, (row) => ({
 						bucket: row.bucket,
-						Succeeded: row.requests - row.errors,
+						Succeeded: Num.subtract(row.requests, row.errors),
 						Failed: row.errors,
 					})),
 					{ stacked: true },
@@ -293,7 +294,7 @@ const Summary = <M>(h: H<M>, options: AiGatewayPanelOptions<M>) => {
 			spark: Arr.map(series, (row) => row.costUsd),
 			subline:
 				summary.requests > 0
-					? `${formatCost(summary.costUsd / summary.requests)} per request`
+					? `${formatCost(Num.divideUnsafe(summary.costUsd, summary.requests))} per request`
 					: undefined,
 		}),
 		StatRailItem(h, {
@@ -306,7 +307,7 @@ const Summary = <M>(h: H<M>, options: AiGatewayPanelOptions<M>) => {
 			eyebrow: "Tokens",
 			value: formatNumber(summary.inputTokens),
 			hint: "in",
-			spark: Arr.map(series, (row) => row.inputTokens + row.outputTokens),
+			spark: Arr.map(series, (row) => Num.sum(row.inputTokens, row.outputTokens)),
 			subline: `${formatNumber(summary.outputTokens)} out`,
 		}),
 		StatRailItem(h, {

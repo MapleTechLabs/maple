@@ -23,7 +23,18 @@ export const effectHost = <App, Action, Reply, Snapshot, E>(spec: {
 		observe: ({ app }) => spec.observe(app),
 	})
 
-/** The model sees only the chosen actions. Check its prediction after the host settles each step. */
+const mismatch = (id: string, where: string, actual: unknown, expected: unknown) => {
+	const diff = firstDifference(actual, expected)
+	if (Option.isNone(diff)) return
+	const { path, actual: seen, expected: owed } = diff.value
+	fail(`${id}${where}${path}`, `expected ${show(owed)}, observed ${show(seen)}`)
+}
+
+/**
+ * The model sees only the chosen actions. Check its prediction after the host settles each step.
+ * With `expectedReply`, each reply is also compared with what the model owed for that action,
+ * computed from the state before `step` applies it.
+ */
 export const simulate = <App, Action, Reply, Snapshot, State>(spec: {
 	readonly id: string
 	readonly bug: string
@@ -33,8 +44,12 @@ export const simulate = <App, Action, Reply, Snapshot, State>(spec: {
 	readonly choices: (state: State) => Choice<Action>[]
 	readonly step: (state: State, action: Action) => void
 	readonly expected: (state: DeepReadonly<State>) => Snapshot
-}) =>
-	test({
+	/** Reads the state before `step`; must not change it. */
+	readonly expectedReply?: (state: State, action: Action) => Reply
+}) => {
+	// Local hosts reply within the step that sent, so the owed reply waits only that long.
+	const owed = new Map<string, Reply>()
+	return test({
 		id: spec.id,
 		bug: spec.bug,
 		maxSteps: spec.maxSteps,
@@ -42,14 +57,22 @@ export const simulate = <App, Action, Reply, Snapshot, State>(spec: {
 		state: spec.initial,
 		choices: (w) => spec.choices(w.state),
 		act(w, action: Action) {
+			const owes = spec.expectedReply
+			const reply =
+				owes === undefined ? Option.none() : Option.some(structuredClone(owes(w.state, action)))
 			spec.step(w.state, action)
-			w.hosts.app.send(action)
+			const sent = w.hosts.app.send(action)
+			if (Option.isSome(reply)) owed.set(sent.id, reply.value)
+		},
+		reply(_w, sent, reply) {
+			if (spec.expectedReply === undefined) return
+			if (!owed.has(sent.id)) fail(`${spec.id}.reply`, `no owed reply for ${sent.id}`)
+			const expected = owed.get(sent.id)
+			owed.delete(sent.id)
+			mismatch(spec.id, `.reply[step ${sent.step}]`, reply, expected)
 		},
 		check(w) {
-			const diff = firstDifference(w.snapshots.app, spec.expected(w.state))
-			if (Option.isSome(diff)) {
-				const { path, actual, expected } = diff.value
-				fail(`${spec.id}${path}`, `expected ${show(expected)}, observed ${show(actual)}`)
-			}
+			mismatch(spec.id, "", w.snapshots.app, spec.expected(w.state))
 		},
 	})
+}

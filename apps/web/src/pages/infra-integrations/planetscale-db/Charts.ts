@@ -15,7 +15,7 @@ import { PlotBoxChart } from "@maple/views/kit/charts/PlotBoxChart"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Grid } from "@maple/views/kit/Grid"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeseriesRow } from "../model/planetscale/data"
 import { CHART_HEIGHT, ChartCard, ChartCardMessage } from "../../../kit/ChartCard"
@@ -69,7 +69,7 @@ export const BranchScope = <M>(
 			explanation: { id: `${options.idPrefix}-all`, text: CHART_SCOPE_EXPLANATION },
 		}).children("all branches")
 	if (options.selected.length === 1) return ScopeChip(h, {}).children(options.selected[0] ?? "")
-	const extra = options.selected.length - 2
+	const extra = Num.subtract(options.selected.length, 2)
 	return HStack(h, { gap: "1", align: "center", wrap: true, as: "span" }).children(
 		ScopeChip(h, {}).children(Arr.join(options.selected.slice(0, 2), ", "), extra > 0 && ` +${extra}`),
 		ScopeChip(h, {

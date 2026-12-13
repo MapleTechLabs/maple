@@ -15,7 +15,7 @@ import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"
 import { ListRow } from "@maple/views/kit/ListRow"
 import { TextLink } from "@maple/views/kit/TextLink"
-import { Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { ReadPlanetScaleCostStatus } from "../../../../queries/cost-page"
 import { COST_PROVIDERS } from "../../shared/providers"
@@ -107,7 +107,10 @@ export const PlanetScaleStepDef = Html.component({
 	queries: {
 		status: {
 			query: ReadPlanetScaleCostStatus,
-			args: ({ props, model }) => ({ orgId: props.orgId, opening: props.opening * 1000 + model.read }),
+			args: ({ props, model }) => ({
+				orgId: props.orgId,
+				opening: Num.sum(Num.multiply(props.opening, 1000), model.read),
+			}),
 		},
 	},
 })
@@ -187,7 +190,7 @@ const primary = (isSaving: boolean, step: PlanetScaleStepState): ConnectionStepA
 export const planetScaleStepImpl: Parameters<typeof PlanetScaleStepDef.make>[0] = {
 	init: ($) => $.set({ read: 0, isSaving: false, error: null }),
 	update: {
-		ClickedRetry: ($) => $.evolve({ read: $.model.read + 1, error: null }),
+		ClickedRetry: ($) => $.evolve({ read: Num.increment($.model.read), error: null }),
 		ClickedBack: ($) => ($.model.isSaving ? $.model : $.emit(StepEvents.ClickedBack())),
 		RequestedClose: ($) => ($.model.isSaving ? $.model : $.emit(StepEvents.RequestedClose())),
 		ClickedAdd: ($) => {
@@ -212,7 +215,7 @@ export const planetScaleStepImpl: Parameters<typeof PlanetScaleStepDef.make>[0] 
 		// whatever the reason: a grant refused or an organization bound since both leave the one on
 		// show stale, and a retry would send it again.
 		FailedAdd: ($, { error }) =>
-			$.evolve({ isSaving: false, error, read: $.model.read + 1 }).emit(
+			$.evolve({ isSaving: false, error, read: Num.increment($.model.read) }).emit(
 				StepEvents.ChangedSaving({ isSaving: false }),
 			),
 	},

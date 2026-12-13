@@ -11,7 +11,7 @@ import {
 	SidebarMenuItem,
 } from "@maple/views/kit/Sidebar"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { PinnedDashboardRow } from "../root/shell/dashboards-shape"
 import { GROUP_LABEL } from "../root/shell/nav"
 
@@ -32,7 +32,7 @@ export const PinnedDashboards = <M>(h: Html.H<M>, inputs: PinnedInputs) => {
 	const pinned = Arr.filter(inputs.dashboards ?? [], (dashboard) => inputs.favorites.includes(dashboard.id))
 	const visible = pinned.slice(0, MAX_PINNED)
 	if (inputs.dashboards === null || visible.length === 0) return []
-	const overflow = pinned.length - visible.length
+	const overflow = Num.subtract(pinned.length, visible.length)
 	const activeDashboardId = Option.flatMap(Str.match(/^\/dashboards\/([^/]+)/)(currentPath), (match) =>
 		Option.fromUndefinedOr(match[1]),
 	)

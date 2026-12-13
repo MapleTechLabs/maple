@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { Oracle } from "@maple/oracle"
 import type { Scenario } from "./scenario"
 
@@ -48,13 +49,16 @@ const allClear = (decide: "prefetch" | "queue" | "txn", stamp: Stamp): Oracle.Mo
 						...s,
 						inc: "resolved",
 						evPc: decide === "txn" ? "done" : "queue",
-						allClears: s.allClears + Number(decide === "txn" && !toldNobody),
+						allClears: Num.sum(s.allClears, Number(decide === "txn" && !toldNobody)),
 					},
 				]
 				break
 			case "queue": {
 				const skip = decide === "queue" ? toldNobody : s.snapToldNobody
-				yield ["QueueAllClear", { ...s, allClears: s.allClears + Number(!skip), evPc: "done" }]
+				yield [
+					"QueueAllClear",
+					{ ...s, allClears: Num.sum(s.allClears, Number(!skip)), evPc: "done" },
+				]
 				break
 			}
 		}

@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import * as Gen from "@maple/oracle/gen"
 import * as Arr from "effect/Array"
 import { beforeEach, describe, expect, it } from "vitest"
@@ -55,7 +56,9 @@ describe("reserveKeepalive", () => {
 					expect(total).toBeLessThanOrEqual(BUDGET)
 					expect(otlp).toBeLessThanOrEqual(OTLP_KEEPALIVE_BYTES)
 					expect(keepaliveRoom()).toBe(BUDGET - total)
-					expect(otlpKeepaliveRoom()).toBe(Math.min(OTLP_KEEPALIVE_BYTES - otlp, BUDGET - total))
+					expect(otlpKeepaliveRoom()).toBe(
+						Num.ReducerMin.combine(OTLP_KEEPALIVE_BYTES - otlp, BUDGET - total),
+					)
 				}
 			},
 			{ runs: 300 },

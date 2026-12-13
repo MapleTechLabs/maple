@@ -12,7 +12,7 @@ import { toMcpQueryError } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
 import { bucketLabels, PARTIAL_BUCKET_NOTE } from "../lib/format-query-result"
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { ErrorDetailOutput } from "@maple/domain/mcp-outputs"
 import { ErrorIssueId } from "@maple/domain/http"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
@@ -24,7 +24,7 @@ import { persistenceFailed } from "./error-issue-shared"
 const WINDOW = P.timeWindow({ defaultHours: 6 })
 
 /** How far back a fingerprint is looked up when no window is given, to find its last occurrence. */
-const ANCHOR_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000
+const ANCHOR_LOOKBACK_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60), 1000)
 
 /**
  * A FingerprintHash is a ClickHouse UInt64 rendered as a decimal string. An issue id is a
@@ -168,11 +168,11 @@ const topRoutes = (traces: ReadonlyArray<Trace>): string => {
 			),
 			" ",
 		)
-		if (key !== "") counts.set(key, (counts.get(key) ?? 0) + 1)
+		if (key !== "") counts.set(key, Num.increment(counts.get(key) ?? 0))
 	}
 	return Arr.join(
 		Arr.map(
-			[...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3),
+			[...counts.entries()].sort((a, b) => Num.subtract(b[1], a[1])).slice(0, 3),
 			([route, n]) => `${route} (${n})`,
 		),
 		", ",
@@ -183,7 +183,8 @@ const summaryBlock = (output: Output): DocBlock | undefined => {
 	const summary = output.summary
 	const error = output.error
 	if (summary === undefined && error === undefined) return undefined
-	const extraServices = summary === undefined ? 0 : summary.serviceCount - summary.services.length
+	const extraServices =
+		summary === undefined ? 0 : Num.subtract(summary.serviceCount, summary.services.length)
 	const routes = topRoutes(output.traces)
 	return doc.fields([
 		["Exception", error === undefined ? undefined : error.exceptionType || "none recorded"],
@@ -218,7 +219,7 @@ const traceBlocks =
 		const span = trace.errorSpan
 		const message = (span?.statusMessage ?? "") || trace.errorMessage || fallbackMessage || NO_EXCEPTION
 		const blocks: Array<DocBlock> = [
-			doc.heading(`Trace ${index + 1}: ${trace.traceId}`),
+			doc.heading(`Trace ${Num.increment(index)}: ${trace.traceId}`),
 			doc.fields([
 				["Root span", trace.rootSpanName],
 				["Duration", formatDurationFromMs(trace.durationMs)],
@@ -337,7 +338,7 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 				params.start_time === undefined && params.end_time === undefined
 					? {
 							startTime: formatWarehouseDateTime(
-								parseWarehouseDateTime(et) - ANCHOR_LOOKBACK_MS,
+								Num.subtract(parseWarehouseDateTime(et), ANCHOR_LOOKBACK_MS),
 							),
 							endTime: et,
 						}

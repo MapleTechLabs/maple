@@ -21,7 +21,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	accountErrorOf,
 	type ConnectedAccountEntry,
@@ -104,7 +104,7 @@ export const StatCards = (h: H, usage: CloudflareUsageResponse | null) => {
 	const workerServices = workerServicesOf(usage)
 	const totalPoints = usage.totalRequests > 0 ? toRowUsage(usage, usage.services).points : undefined
 	const active = Arr.filter(workerServices, (service) => service.totalRequests > 0)
-	const invocations = Arr.reduce(workerServices, 0, (sum, service) => sum + service.totalRequests)
+	const invocations = Arr.reduce(workerServices, 0, (sum, service) => Num.sum(sum, service.totalRequests))
 	const workerPoints = invocations > 0 ? toRowUsage(usage, workerServices).points : undefined
 	return StatRail(h, { columns: 3 }).children(
 		StatRailItem(h, {

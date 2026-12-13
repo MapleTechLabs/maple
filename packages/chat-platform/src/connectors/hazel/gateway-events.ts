@@ -5,7 +5,7 @@
  * approval. Everything else the gateway delivers — edits, deletes, channel and member changes,
  * slash commands — is dropped here.
  */
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { InboundEvent } from "../../ingress.ts"
 import { decodeInteractionCreate, decodeMessageCreate } from "./gateway-payloads.ts"
 import { HAZEL_CONNECTOR_ID } from "./id.ts"
@@ -24,14 +24,14 @@ const stripMention = (text: string, botUserId: string): string => {
 	const all = Str.split(mentionOf(botUserId))(text)
 	const parts = Arr.map(all, (part, index) => {
 		const start = index === 0 ? part : Str.replace(/^[ \t]+/u, "")(part)
-		return index === all.length - 1 ? start : Str.replace(/[ \t]+$/u, "")(start)
+		return index === Num.decrement(all.length) ? start : Str.replace(/[ \t]+$/u, "")(start)
 	})
 	// A space only where the mention sat between words, never at a line's edge.
 	let joined = ""
 	for (const part of parts) {
 		if (joined !== "" && part !== "" && !Str.endsWith("\n")(joined) && !Str.startsWith("\n")(part))
 			joined += " "
-		joined += part
+		joined = `${joined}${part}`
 	}
 	// A mention alone on its line leaves a blank one; the next line keeps its indentation.
 	return Str.trimEnd(Str.replace(/^(?:[ \t]*\r?\n)+/u, "")(joined))

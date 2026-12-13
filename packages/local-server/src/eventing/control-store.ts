@@ -14,7 +14,18 @@ import {
 	type ProjectionFailure,
 	type SignalProjectionSpec,
 } from "@maple/eventing-core"
-import { Context, Effect, Layer, Result, Schema, type Scope, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Context,
+	Effect,
+	Layer,
+	Result,
+	Schema,
+	type Scope,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { encodeJson } from "../json"
 import {
 	durableWritePromise as durableWrite,
@@ -28,7 +39,7 @@ const MAX_FAILURES_PER_TENANT = 10_000
 const stagedSourceKindKey = (tenantId: string, sourceKind: string): string =>
 	encodeJson([tenantId, sourceKind])
 export const DEFAULT_MAX_OUTBOX_EVENTS = 10_000
-export const DEFAULT_MAX_OUTBOX_BYTES = 256 * 1024 * 1024
+export const DEFAULT_MAX_OUTBOX_BYTES = Num.multiply(Num.multiply(256, 1024), 1024)
 export const DEFAULT_RETAIN_ACKNOWLEDGED_READY_EVENTS = 1_000
 
 export const eventingControlDirectory = (dataDir: string): string => join(resolve(dataDir), CONTROL_DIRECTORY)
@@ -466,7 +477,7 @@ const validateConsumerId = (consumerId: string): string => {
 
 const canonicalInstant = (value: string, label: string): number => {
 	const milliseconds = Date.parse(value)
-	if (Number.isNaN(milliseconds) || new Date(milliseconds).toISOString() !== value)
+	if (Number.isNaN(milliseconds) || DateTime.formatIso(DateTime.makeUnsafe(milliseconds)) !== value)
 		throw EventConsumerInputError.create(`${label} must be canonical ISO-8601`)
 	return milliseconds
 }
@@ -608,7 +619,7 @@ export interface LocalEventingControlStoreApi {
 	) => Effect.Effect<EventingControlSnapshotValidation, EventingControlStoreError>
 }
 
-const now = (): string => new Date().toISOString()
+const now = (): string => DateTime.formatIso(DateTime.nowUnsafe())
 
 /** Opens, migrates, and validates the database; a failure here closes the handle it opened. */
 const openDatabase = (path: string): Effect.Effect<Database, EventingControlStoreError> =>
@@ -680,9 +691,9 @@ const makeEventConsumers = (
 				 WHERE event.tenant_id = ? AND event.state = 'ready'`,
 			)
 			.get(tenantId)
-		return Math.max(
+		return Num.ReducerMax.combine(
 			0,
-			(latest?.sequence == null ? 0 : asNumber(latest.sequence)) - lastAcknowledgedSequence,
+			Num.subtract(latest?.sequence == null ? 0 : asNumber(latest.sequence), lastAcknowledgedSequence),
 		)
 	}
 	const pruneAcknowledgedReady = (tenantId: string): number => {
@@ -701,7 +712,10 @@ const makeEventConsumers = (
 				 ORDER BY readiness.sequence`,
 			)
 			.all(tenantId, asNumber(boundary.sequence))
-		const pruneCount = Math.max(0, rows.length - limits.retainAcknowledgedReadyEvents)
+		const pruneCount = Num.ReducerMax.combine(
+			0,
+			Num.subtract(rows.length, limits.retainAcknowledgedReadyEvents),
+		)
 		for (const { event_id } of rows.slice(0, pruneCount)) {
 			db.run("DELETE FROM outbox_ready_events WHERE event_id = ?", [event_id])
 			db.run("DELETE FROM outbox_events WHERE event_id = ? AND state = 'ready'", [event_id])
@@ -798,7 +812,9 @@ const makeEventConsumers = (
 							.get(tenantId)
 						const sequence = boundary?.sequence == null ? 0 : asNumber(boundary.sequence)
 						const lastAcknowledged =
-							startAt === "beginning" ? Math.max(0, sequence - 1) : sequence
+							startAt === "beginning"
+								? Num.ReducerMax.combine(0, Num.decrement(sequence))
+								: sequence
 						db.run(
 							"INSERT INTO event_consumers (consumer_id, tenant_id, active, last_acked_sequence, registered_at) VALUES (?, ?, 1, ?, ?)",
 							[consumerId, tenantId, lastAcknowledged, registeredAt],
@@ -950,7 +966,9 @@ const makeEventConsumers = (
 						}
 
 						const leaseToken = randomBytes(32).toString("hex")
-						const leaseExpiresAt = new Date(nowMilliseconds + leaseSeconds * 1_000).toISOString()
+						const leaseExpiresAt = DateTime.formatIso(
+							DateTime.makeUnsafe(Num.sum(nowMilliseconds, Num.multiply(leaseSeconds, 1_000))),
+						)
 						const last = rows.at(-1)
 						if (last === undefined)
 							throw EventConsumerConflictError.create("empty claim", consumerId)
@@ -986,7 +1004,7 @@ const makeEventConsumers = (
 						observeEventing({
 							operation: "consumer_claim",
 							outcome: claim.events.length === 0 ? "empty" : "success",
-							count: Math.max(1, claim.events.length),
+							count: Num.ReducerMax.combine(1, claim.events.length),
 						}),
 						observeEventing({ operation: "consumer_lag", outcome: "observed", lag }),
 						reclaimedExpiredLease
@@ -1204,7 +1222,7 @@ export class LocalEventingControlStore extends Context.Service<
 							 ORDER BY readiness.sequence
 							 LIMIT ?`,
 									)
-									.all(after, limit + 1)
+									.all(after, Num.increment(limit))
 							: db
 									.query<EventJsonRow, [number, number]>(
 										`SELECT sequence, event_json, staged_at, ready_at
@@ -1213,7 +1231,7 @@ export class LocalEventingControlStore extends Context.Service<
 							 ORDER BY sequence
 							 LIMIT ?`,
 									)
-									.all(after, limit + 1)
+									.all(after, Num.increment(limit))
 					const hasMore = rows.length > limit
 					const pageRows = hasMore ? rows.slice(0, limit) : rows
 					const page = Arr.map(pageRows, ({ sequence, event_json, staged_at, ready_at }) => ({
@@ -1277,7 +1295,7 @@ export class LocalEventingControlStore extends Context.Service<
 								)
 							return
 						} else {
-							const expected = latestRevision === null ? 1 : latestRevision + 1
+							const expected = latestRevision === null ? 1 : Num.increment(latestRevision)
 							if (decoded.revision !== expected)
 								throw storeError(
 									`projection revision must be ${expected}: ${decoded.tenantId}:${decoded.id}@${decoded.revision}`,
@@ -1411,16 +1429,16 @@ export class LocalEventingControlStore extends Context.Service<
 										throw storeError(
 											`staged event has no recovery fingerprint: ${event.id}`,
 										)
-									deduplicated += 1
+									deduplicated = Num.increment(deduplicated)
 								} else {
 									if (
-										outboxEvents + 1 > limits.maxOutboxEvents ||
-										outboxBytes + eventBytes > limits.maxOutboxBytes
+										Num.increment(outboxEvents) > limits.maxOutboxEvents ||
+										Num.sum(outboxBytes, eventBytes) > limits.maxOutboxBytes
 									) {
-										dropped += 1
+										dropped = Num.increment(dropped)
 										droppedByTenant.set(
 											event.tenantid,
-											(droppedByTenant.get(event.tenantid) ?? 0) + 1,
+											Num.increment(droppedByTenant.get(event.tenantid) ?? 0),
 										)
 										continue
 									}
@@ -1439,9 +1457,9 @@ export class LocalEventingControlStore extends Context.Service<
 											stagedAt,
 										],
 									)
-									inserted += 1
-									outboxEvents += 1
-									outboxBytes += eventBytes
+									inserted = Num.increment(inserted)
+									outboxEvents = Num.increment(outboxEvents)
+									outboxBytes = Num.sum(outboxBytes, eventBytes)
 								}
 								eventIds.push(event.id)
 							}
@@ -1607,7 +1625,7 @@ export class LocalEventingControlStore extends Context.Service<
 									"UPDATE outbox_events SET state = 'ready', ready_at = ? WHERE event_id = ? AND state = 'staged'",
 									[readyAt, eventId],
 								)
-								markedReady += 1
+								markedReady = Num.increment(markedReady)
 							}
 							return markedReady
 						})
@@ -1673,7 +1691,10 @@ export class LocalEventingControlStore extends Context.Service<
 					schemaVersion: asNumber(version?.user_version ?? 0),
 					projectionRevisions: count("SELECT count(*) AS count FROM projection_revisions"),
 					projectionFailures: count("SELECT count(*) AS count FROM projection_failures"),
-					stagedEvents: count("SELECT count FROM outbox_usage WHERE singleton = 1") - readyEvents,
+					stagedEvents: Num.subtract(
+						count("SELECT count FROM outbox_usage WHERE singleton = 1"),
+						readyEvents,
+					),
 					readyEvents,
 				}
 			},

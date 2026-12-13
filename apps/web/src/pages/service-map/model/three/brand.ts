@@ -3,7 +3,7 @@ import * as THREE from "three"
 import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js"
 import type { MachineBadge } from "./badge-art"
 import { type Child, group, inkBox, mesh, type Scope, type Vec3 } from "./kit"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /** Shared SVG artwork, including its knockouts, printed in ink on the sign. */
 function badgeMark(_scope: Scope, { path, size, color }: { path: string; size: number; color: string }) {
@@ -19,7 +19,7 @@ function badgeMark(_scope: Scope, { path, size, color }: { path: string; size: n
 	if (bounds) {
 		const center = bounds.getCenter(new THREE.Vector3())
 		const dimensions = bounds.getSize(new THREE.Vector3())
-		const scale = size / Math.max(dimensions.x, dimensions.y)
+		const scale = Num.divideUnsafe(size, Num.ReducerMax.combine(dimensions.x, dimensions.y))
 		mark.translate(-center.x, -center.y, 0)
 		mark.scale(scale, -scale, 1)
 	}

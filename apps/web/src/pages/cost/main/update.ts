@@ -4,7 +4,7 @@
 import * as Chart from "@maple/views/charts/chart"
 import { failureMessage } from "@maple/views/data/load-failure"
 import { updateFilterSections, withRemembered } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { CloseRailSheet, Navigate, toast } from "../../../app-requests"
 import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
@@ -28,7 +28,7 @@ const navigate = (search: Search) =>
 	Navigate.make({ url: hrefOf(AppRoute.Cost({ search })), isReplace: false })
 
 /** The dialog on `step`, as a new opening of it: its connection is read again. */
-const onStep = (opening: number, step: AddStep) => ({ addStep: step, addOpening: opening + 1 })
+const onStep = (opening: number, step: AddStep) => ({ addStep: step, addOpening: Num.increment(opening) })
 
 /** The dialog opened on `on`; refused while a write is in flight. */
 const opened = (sourceWrite: string, opening: number, on: AddOpening) =>
@@ -39,7 +39,7 @@ const opened = (sourceWrite: string, opening: number, on: AddOpening) =>
 
 export const costUpdate: Update = {
 	ClickedReload: ($) => {
-		const refreshVersion = $.model.refreshVersion + 1
+		const refreshVersion = Num.increment($.model.refreshVersion)
 		// The window reads up to now, and the sources again: a first sync may have landed.
 		return $.evolve({ refreshVersion, isReloading: true })
 			.run(RefreshCostAfterWrite.make({}))
@@ -136,7 +136,7 @@ export const costUpdate: Update = {
 		const target = $.model.removeTarget
 		return $.evolve({
 			removedIds: [...$.model.removedIds, sourceId],
-			readGeneration: $.model.readGeneration + 1,
+			readGeneration: Num.increment($.model.readGeneration),
 			removeOpen: false,
 			sourceWrite: "Settling",
 		})
@@ -156,7 +156,7 @@ export const costUpdate: Update = {
 
 	// --- service links --------------------------------------------------------------------------
 	ClickedLinkRow: ($, { target }) =>
-		$.evolve({ linkOpen: true, linkTarget: target, linkOpening: $.model.linkOpening + 1 }),
+		$.evolve({ linkOpen: true, linkTarget: target, linkOpening: Num.increment($.model.linkOpening) }),
 	ClosedLinkDialog: ($) => $.evolve({ linkOpen: false }),
 	// A read in flight was sent before the write: the re-read supersedes it.
 	ChangedLinks: ($, { toast: title }) =>

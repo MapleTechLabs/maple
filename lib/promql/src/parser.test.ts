@@ -236,6 +236,36 @@ describe("parse errors", () => {
 		expect(parseDurationMs("292y")).toBe(292 * 365 * 86_400_000)
 	})
 
+	// Pinned from Prometheus model.Duration.String: years and weeks only when they divide exactly.
+	it.each([
+		["90d", 90 * 86_400_000],
+		["1y", 365 * 86_400_000],
+		["2y", 730 * 86_400_000],
+		["2w", 14 * 86_400_000],
+		["52w", 364 * 86_400_000],
+		["8d", 8 * 86_400_000],
+		["7d1h", 7 * 86_400_000 + 3_600_000],
+		["400d", 400 * 86_400_000],
+		["372d", 372 * 86_400_000],
+		["1h30m", 5_400_000],
+		["1d1h", 90_000_000],
+		["0s", 0],
+		["1ms", 1],
+		["1s500ms", 1500],
+		["1m1s1ms", 61_001],
+		["-90d", -90 * 86_400_000],
+	])("formats %s as Prometheus does and reads it back", (text, ms) => {
+		expect(formatDuration(ms)).toBe(text)
+		if (ms >= 0) expect(parseDurationMs(text)).toBe(ms)
+	})
+
+	it("reads non-canonical spellings and prints them canonically", () => {
+		expect(formatDuration(parseDurationMs("14d") ?? -1)).toBe("2w")
+		expect(formatDuration(parseDurationMs("1w1d") ?? -1)).toBe("8d")
+		expect(formatDuration(parseDurationMs("12w6d") ?? -1)).toBe("90d")
+		expect(formatDuration(parseDurationMs("1y35d") ?? -1)).toBe("400d")
+	})
+
 	it("formats negative durations so they parse back", () => {
 		expect(formatDuration(-90_000)).toBe("-1m30s")
 		expect(parseDurationMs(formatDuration(5_400_000))).toBe(5_400_000)

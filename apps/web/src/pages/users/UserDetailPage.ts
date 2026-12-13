@@ -6,7 +6,7 @@ import { Html } from "effect/ui/html"
 import { EndUserId, type UserProfileItem } from "@maple/domain/http"
 import { type LoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Option, Schema } from "effect"
+import { Number as Num, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { UserDetailSearch } from "../../route/search"
 import type { BreadcrumbEntry } from "../../breadcrumb"
@@ -293,7 +293,7 @@ export const UserDetailPageNoDeps = UserDetailDef.make({
 	update: {
 		// The window re-reads up to now; a window that cannot move (a custom range) refetches its reads.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshUsers.make({}))
 				.run(CompleteUserReloadSpin.make({ version: refreshVersion }))

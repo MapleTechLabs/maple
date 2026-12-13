@@ -6,7 +6,7 @@ import { Html } from "effect/ui/html"
 import type { InfraSurfaceLiteral } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pickTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
@@ -129,7 +129,7 @@ export const OverviewPageNoDeps = OverviewDef.make({
 		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshInfra.make({}))
 				.run(CompleteOverviewReloadSpin.make({ version: refreshVersion }))

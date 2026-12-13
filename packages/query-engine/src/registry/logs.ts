@@ -1,5 +1,5 @@
 import type { LogsCountQuery, LogsFilters, LogsTimeseriesQuery } from "@maple/domain/query-engine"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 import { parseWarehouseDateTime } from "../datetime"
 import { logsQueryOptions } from "../logs-filters"
 import { attributeIndexMode, logBodySearchMode } from "../capabilities"
@@ -85,8 +85,8 @@ export const canUseLogsAlertRollup = ({
 		(filters?.excludedEnvironments?.length ?? 0) === 0 &&
 		!Str.includes(startTime, ".") &&
 		!Str.includes(endTime, ".") &&
-		Math.ceil(parseWarehouseDateTime(startTime) / hour) <
-			Math.floor(parseWarehouseDateTime(endTime) / hour) &&
+		Math.ceil(Num.divideUnsafe(parseWarehouseDateTime(startTime), hour)) <
+			Math.floor(Num.divideUnsafe(parseWarehouseDateTime(endTime), hour)) &&
 		CH.canRollUpLogsSeries({ ...logsQueryOptions(filters), groupBy })
 	)
 }
