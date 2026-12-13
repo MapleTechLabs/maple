@@ -931,6 +931,8 @@ describe("AlertsService pages that land after their incident changed", () => {
 		readonly failIncidentBookkeeping?: boolean
 		/** Queuing the late all-clear fails on every retry of the tick that sends the page. */
 		readonly failLateResolveOnce?: boolean
+		/** An all-clear made after the page landed has already failed for good. */
+		readonly resolveFailedAfterLanding?: boolean
 		/** The resolve stores its evaluation's start, this long before the page's claim. */
 		readonly resolvedBeforeClaimMs?: number
 	}) => {
@@ -1122,6 +1124,24 @@ describe("AlertsService pages that land after their incident changed", () => {
 						 FOR EACH ROW EXECUTE FUNCTION refuse_resolved_incident_write()`,
 						[],
 					),
+				)
+			}
+			if (setup.resolveFailedAfterLanding === true) {
+				yield* Effect.promise(() =>
+					insertDeliveryEventRow(testDb, {
+						id: "00000000-0000-4000-8000-000000000604",
+						orgId,
+						incidentId,
+						ruleId: rule.id,
+						destinationId: destination.id,
+						deliveryKey: "resolve-failed",
+						eventType: "resolve",
+						attemptNumber: 1,
+						status: "failed",
+						scheduledAt: fixedTime + 1_000,
+						createdAt: fixedTime + 1_000,
+						payloadJson: JSON.stringify({ eventType: "resolve", incidentId }),
+					}),
 				)
 			}
 			if (setup.resolveQueued === true) {
@@ -1330,17 +1350,18 @@ describe("AlertsService pages that land after their incident changed", () => {
 		}),
 	)
 
-	it.effect("repairs nothing for a late page whose all-clear is already waiting", () =>
+	it.effect("repairs nothing for a late page answered by an all-clear made after it landed", () =>
 		Effect.gen(function* () {
+			// The all-clear failed for good, so only the repair's own check keeps a second one out.
 			const { actions, allClears } = yield* run({
 				eventType: "renotify",
 				lastDeliveredEventType: null,
 				lastNotifiedAt: fixedTime - 60_000,
 				resolveWhileSending: true,
-				resolveQueued: true,
+				resolveFailedAfterLanding: true,
 				failLateResolveOnce: true,
 			})
-			assert.deepStrictEqual(actions, ["trigger", "resolve"])
+			assert.deepStrictEqual(actions, ["trigger"])
 			assert.strictEqual(allClears, 1)
 		}),
 	)
