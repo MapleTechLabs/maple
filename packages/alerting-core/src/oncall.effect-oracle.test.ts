@@ -563,8 +563,17 @@ const histories = {
 	constructed,
 	base,
 	bases: 2,
-	runs: 40,
+	runs: 100,
 	states: [...Arr.map(constructed, (c) => c.name), "nobody left"],
+	// Generated histories miss these on most seeds; only their constructed edges reach them.
+	constructedOnly: [
+		"handoff at a repeated time",
+		"handoff in a DST gap",
+		"override cut past the lookaround",
+		"shift cap",
+		"range edges",
+		"all-day window",
+	],
 }
 
 const renderPart =

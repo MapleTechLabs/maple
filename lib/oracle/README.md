@@ -35,28 +35,73 @@ Oracle.test(
 
 `Oracle.test` registers one Vitest suite per law:
 
+- **regression: name**: each entry of the law's regression corpus, first (see below).
 - **constructed: name**: each hand-built edge. An edge given as `build: (base) => history` also runs
-  on `histories.bases` sampled bases, so it is checked amid varied surroundings.
+  on `histories.bases` sampled bases (fixed seed and a random one) through Effect's checker, so a
+  failure there shrinks its base and prints the seed.
 - **generated: seed N** and **generated: random seed**: Effect's `Arbitrary.checkEffect`, which
-  shrinks a failure and prints a replay token.
+  shrinks a failure and prints a replay token. A throw or die in `resolve`, `model`, `run` or
+  `check` becomes a typed `Violation` labelled `defect`, so it shrinks too. Every failure names its
+  seed.
 - **calibration: name**: a planted wrong answer that the check must reject. Without one, a check
-  too weak to fail would pass unnoticed.
-- **reaches every state**: with `states` and `reached`, the histories must reach every named state
-  between them.
+  too weak to fail would pass unnoticed. A corruption that returns a value equal to the observation
+  fails as an ineffective calibration, apart from a check that accepts the wrong answer.
+- **law definition**: present only when the definition is wrong (`work.ratio` below 1 or not
+  finite, `states` without `reached`, a calibration naming no constructed history, and so on).
 
-`Oracle.testLayer(law, layer)` builds the layer fresh for every evaluation, so a stateful service
-(a PGlite database, a `TestClock`) never carries one history into the next. See
+Every evaluation gets a fresh `TestClock` (and `TestConsole`), so time never carries from one
+history into the next, or into shrinking.
+
+`Oracle.testLayer(law, layer)` also builds the layer fresh for every evaluation, so a stateful
+service (a PGlite database) never carries one history into the next. See
 `packages/backend/src/services/alerts/OnCallSchedulesService.effect-oracle.test.ts`.
 
 `Oracle.testIn(it, law)` registers a law inside an `@effect/vitest` `layer` block instead, which
 builds the layer once for every law in the block: for services too costly to build per history,
 such as a warehouse seeded with a world of rows. Every history then reads the same services, so a
-law must leave them as it found them. See
+law must leave them as it found them. Pass `{ fingerprint }`, an Effect over those services (a row
+count, a checksum), to check it: it runs before and after each evaluation, and any difference fails
+that history. See
 `packages/backend/src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts`.
 
 Use `Oracle.trace(driver)` for a synchronous driver that records ordered checkpoints. Give a
 constructed edge `enters` to require specific states even when that edge runs on sampled bases.
-Set a calibration's `label` to verify which check rejects the planted fault.
+Set a calibration's `label` to verify which check rejects the planted fault; do so whenever the
+check combines several verdicts with `Oracle.first`, or another check may catch the fault for the
+wrong reason.
+
+### Reaching states
+
+With `histories.states` (which needs `reached`, enforced by the types), the passing generated
+histories on the fixed seed, and again on the random seed, must reach every state at least
+`histories.minimum` times (default 1; a number, or per state). Constructed edges do not count: a
+state the generator never produces is a gap in the generator. When only a constructed edge can
+reach a state, list it in `histories.constructedOnly` too; then the
+**constructed: reaches its constructed-only states** test asks a passing constructed edge to reach
+it instead. A failure lists the count per state.
+
+A state the random seed misses now and then is rare in the generator: widen the arbitrary, raise
+`runs`, or move it to `constructedOnly`. Measure with a seed sweep before choosing:
+`for s in $(seq 1 20); do ORACLE_SEED=$s bunx vitest run <file> -t "generated: random"; done`.
+
+### Reproducing a failure
+
+- `ORACLE_SEED=N` pins every random-seed test (generated and sampled bases) to seed N, the one the
+  failure printed.
+- `ORACLE_REPLAY='<token>'`, or `Oracle.test(law, { replay: "<token>" })`, makes the fixed-seed
+  generated test replay a printed token straight to the shrunk history. Filter to that law with
+  `-t "<law id> generated: seed"`, since every law in the run would replay it.
+- `ORACLE_RUNS=N` or `ORACLE_RUNS=10x` sets the generated runs per seed, absolute or as a multiple of
+  the law's own. The nightly `Oracle soak` workflow runs every non-e2e law at `10x` on fresh seeds and
+  keeps the output as an artifact.
+
+### Regression corpus
+
+A law reads `<test file dir>/<law id>.oracle-regressions.json` when it exists (or the path in
+`{ regressions }`): a JSON array of `{ "name": string, "history": ... }`. Each entry runs first, as a
+constructed test. A failed generated run prints a ready-to-paste entry with the shrunk history. Keep
+histories JSON-representable (no `-0`, `NaN`, `bigint` or class instances): the corpus is taken as
+the law's own histories without decoding. A malformed file fails the suite.
 
 `Diff` compares observations member by member, using `Object.is` for leaves. Effect's `Equal`
 considers -0 and 0 equal. For computed floats, pass `Diff.near(relative)` to
@@ -145,7 +190,8 @@ eventual progress or the implementation matching the model.
 
 ## Rules of thumb
 
-- The model reads only the plan and never imports the code under test.
+- The model reads only the plan and never imports the code under test. In a `*.oracle-model.ts`
+  file lint allows type imports and other models only.
 - Observe typed values, not logs. A call that can throw is observed as `{ error }` data, so the law
   compares it like any other answer.
 - Every law has at least one calibration.
@@ -175,5 +221,7 @@ MAPLE_ORACLE_WORK_FILE=/tmp/stryker/work.tsv node /tmp/stryker/node_modules/@str
 The TypeScript checker drops mutants that would not compile. A law with `work: { ratio }` records
 each judged test's work (site evaluations) in Stryker's dry run, then fails a mutant that does more
 than `ratio` times that work. So a dropped shortcut, which changes no answer, is still caught (see
-`Work.ts`). On `oncall.ts` the work bound turns 27 survivors into 4: 215 killed, 180 not compiling,
-6 never reached.
+`Work.ts`). Under a mutant run, a missing work file, a malformed line or a judged test with no record
+fails the test instead of passing it. The count is process-wide, so judged tests run one at a time.
+On `oncall.ts` the work bound turns 27 survivors into 4: 215 killed, 180 not compiling, 6 never
+reached.

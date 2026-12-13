@@ -831,6 +831,21 @@ const histories = {
 	seed: 1,
 	bases: 2,
 	states: STATES,
+	// Generated trees miss these on some or all seeds; only their constructed edges reach them.
+	constructedOnly: [
+		"@ time past 2^51 ms",
+		"parenthesized base of ^",
+		"NaN or infinity",
+		"same operator on the right",
+		"same level on the left",
+		"bare name alone",
+		"zero base of ^",
+		"sign on a number",
+		"group modifier",
+		"aggregation with a parameter",
+		"name matcher after another matcher",
+		"operator inside another",
+	],
 	constructed,
 }
 

@@ -317,6 +317,8 @@ const foldHistories = {
 	runs: 150,
 	seed: 1,
 	states: Arr.dedupe(Arr.flatMap(foldConstructed, (c) => c.enters)),
+	// Rare in generated histories: about one random seed in 40 misses it.
+	constructedOnly: ["opens exactly at the cooldown's end"],
 	constructed: foldConstructed,
 }
 
@@ -631,6 +633,8 @@ const tierHistories = {
 	runs: 150,
 	seed: 1,
 	states: TIER_STATES,
+	// Rare in generated histories: about one random seed in 40 misses it.
+	constructedOnly: ["window met on a check that does not breach"],
 	constructed: tierConstructed,
 }
 

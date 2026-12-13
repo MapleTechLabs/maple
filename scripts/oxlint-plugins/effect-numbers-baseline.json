@@ -1468,7 +1468,6 @@
 		"lib/oracle/src/Diff.ts": 3,
 		"lib/oracle/src/Explore.ts": 3,
 		"lib/oracle/src/Gen.ts": 6,
-		"lib/oracle/src/Oracle.ts": 2,
 		"lib/oracle/src/Work.ts": 5,
 		"lib/promql/scripts/compliance/run.ts": 22,
 		"lib/promql/src/engine/aggregate.ts": 50,
