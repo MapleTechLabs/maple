@@ -1765,6 +1765,16 @@ describe("PrReviewService.submitReview", () => {
 			assert.equal(stored.status, "skipped")
 			assert.equal(stored.skipReason, "superseded")
 			assert.isNull(stored.report)
+			// A stale report must not suppress a later review's findings as repeats.
+			const database = yield* Database
+			const tracked = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviewFindings)
+						.select("id")
+						.where(($) => [$.reviewId.eq(stored.id)]),
+				),
+			)
+			assert.isEmpty(tracked)
 			// And a late failure does not overwrite it either.
 			yield* reviews.failReview(orgId, first.reviewId!, "no_review")
 			assert.equal(
