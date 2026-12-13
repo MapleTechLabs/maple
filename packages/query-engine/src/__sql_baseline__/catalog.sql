@@ -11497,7 +11497,7 @@ SELECT
         GROUP BY hourTs
         FORMAT JSON
 
--- builder:service-map-rollup:serviceMapResolutionsRollupSQL:default  [0db269c7]
+-- builder:service-map-rollup:serviceMapResolutionsRollupSQL:default  [f5ce68fe]
 SELECT
           p.OrgId AS OrgId,
           toStartOfHour(p.Timestamp) AS Hour,
@@ -11511,14 +11511,29 @@ SELECT
           traces.TraceId AS TraceId,
           traces.SpanId AS SpanId,
           traces.ServiceName AS ServiceName,
-          traces.SpanAttributes['server.address'] AS ServerAddress,
+          multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              '') AS ServerAddress,
           coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS DeploymentEnv
         FROM traces
         WHERE traces.SpanKind IN ('Client', 'Producer')
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp < '2026-01-03 14:15:00'
           AND traces.OrgId = 'org_sql_catalog'
-          AND traces.SpanAttributes['server.address'] != '') AS p
+          AND (SpanAttributes['server.address'] != '' OR SpanAttributes['net.peer.name'] != '' OR SpanAttributes['http.host'] != '' OR SpanAttributes['url.full'] != '' OR SpanAttributes['http.url'] != '' OR SpanAttributes['url.authority'] != '')
+          AND multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              '') != '') AS p
         INNER JOIN (SELECT
           traces.TraceId AS TraceId,
           traces.ParentSpanId AS ParentSpanId,
@@ -12505,7 +12520,7 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceExternalEdgesSQL:default  [68d67a11]
+-- builder:service-map:serviceExternalEdgesSQL:default  [dee49017]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetType AS targetType,
@@ -12555,16 +12570,16 @@ SELECT
             (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''),
               multiIf(
                 SpanAttributes['rpc.service'] != '', SpanAttributes['rpc.service'],
-                extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$') != '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$'),
+                if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')) != '', if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')),
                 transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc'])),
             multiIf(
               SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
               SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
-              SpanAttributes['http.host'] != '', SpanAttributes['http.host'],
-              extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)') != '', extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)'),
-              extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)') != '', extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)'),
-              SpanAttributes['url.authority'] != '', SpanAttributes['url.authority'],
-              SpanAttributes['peer.service'])
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              trimBoth(SpanAttributes['peer.service']))
           ) AS targetName,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
@@ -12603,7 +12618,7 @@ SELECT
         WHERE service_address_resolutions_hourly.OrgId = 'org_sql_catalog'
           AND service_address_resolutions_hourly.SourceService = 'web'
           AND service_address_resolutions_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND service_address_resolutions_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_address_resolutions_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
           AND service_address_resolutions_hourly.ParentServerAddress != ''
         GROUP BY ParentServerAddress) OR edges.targetName IN (SELECT
           service_map_edges_hourly.TargetService AS TargetService
@@ -12611,14 +12626,14 @@ SELECT
         WHERE service_map_edges_hourly.OrgId = 'org_sql_catalog'
           AND service_map_edges_hourly.SourceService = 'web'
           AND service_map_edges_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_map_edges_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
         GROUP BY TargetService))))
         GROUP BY sourceService, targetType, targetSystem, targetName
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceExternalEdgesSQL:env-scoped  [b63a0e06]
+-- builder:service-map:serviceExternalEdgesSQL:env-scoped  [71c7f87e]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetType AS targetType,
@@ -12669,16 +12684,16 @@ SELECT
             (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''),
               multiIf(
                 SpanAttributes['rpc.service'] != '', SpanAttributes['rpc.service'],
-                extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$') != '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$'),
+                if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')) != '', if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')),
                 transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc'])),
             multiIf(
               SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
               SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
-              SpanAttributes['http.host'] != '', SpanAttributes['http.host'],
-              extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)') != '', extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)'),
-              extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)') != '', extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?(\\[[^\\]]*\\]|[^/?#:]+)'),
-              SpanAttributes['url.authority'] != '', SpanAttributes['url.authority'],
-              SpanAttributes['peer.service'])
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              trimBoth(SpanAttributes['peer.service']))
           ) AS targetName,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
@@ -12718,7 +12733,7 @@ SELECT
         WHERE service_address_resolutions_hourly.OrgId = 'org_sql_catalog'
           AND service_address_resolutions_hourly.SourceService = 'web'
           AND service_address_resolutions_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND service_address_resolutions_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_address_resolutions_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
           AND service_address_resolutions_hourly.ParentServerAddress != ''
           AND service_address_resolutions_hourly.DeploymentEnv = 'production'
         GROUP BY ParentServerAddress) OR edges.targetName IN (SELECT
@@ -12727,7 +12742,7 @@ SELECT
         WHERE service_map_edges_hourly.OrgId = 'org_sql_catalog'
           AND service_map_edges_hourly.SourceService = 'web'
           AND service_map_edges_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_map_edges_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
           AND service_map_edges_hourly.DeploymentEnv = 'production'
         GROUP BY TargetService))))
         GROUP BY sourceService, targetType, targetSystem, targetName
