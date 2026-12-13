@@ -79,6 +79,7 @@ export const makeDeliverySendLedger = (dbExecute: DbExecute) => {
 			),
 		).pipe(
 			Effect.asVoid,
+			// The delivery still succeeds, so mark the span: a lost row reopens the double-send window.
 			Effect.catch((error) =>
 				Effect.logWarning("A sent notification could not be written to the send ledger").pipe(
 					Effect.annotateLogs({
@@ -86,6 +87,12 @@ export const makeDeliverySendLedger = (dbExecute: DbExecute) => {
 						deliveryKeys: Arr.join(target.deliveryKeys, ","),
 						error: error.message,
 					}),
+					Effect.andThen(
+						Effect.annotateCurrentSpan({
+							"maple.delivery.ledger_written": false,
+							"error.message": error.message,
+						}),
+					),
 				),
 			),
 			Effect.withSpan("AlertsService.recordSent", {
