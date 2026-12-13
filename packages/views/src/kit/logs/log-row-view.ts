@@ -21,6 +21,8 @@ export const LogRecord = Schema.Struct({
 	body: Schema.String,
 	traceId: Schema.UndefinedOr(TraceId),
 	spanId: Schema.UndefinedOr(SpanId),
+	scopeName: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+	scopeVersion: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	logAttributes: Schema.Record(Schema.String, Schema.String),
 	resourceAttributes: Schema.Record(Schema.String, Schema.String),
 })
