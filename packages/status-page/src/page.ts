@@ -135,14 +135,16 @@ const pager = (name: "window" | "month", label: string, unit: string): string =>
 const statusName = (name: string, status: StatusPageComponentStatus): string =>
 	`<span class="name"><span class="st" title="${COMPONENT_STATUS_LABEL[status]}">${statusIcon(status)}</span><span>${escapeHtml(name)}</span><span class="sr">: ${COMPONENT_STATUS_LABEL[status]}</span></span>`
 
-/** A degraded day carries how much of it went wrong as `--f`, the height of its strip. */
+/** Days that draw a strip: how much of the day went wrong sets its height. */
+const stripped = (state: string): boolean => state === "degraded" || state === "down"
+
+/** A degraded or outage day carries how much of it went wrong as `--f`, the height of its strip. */
 const troubleStyle = (
 	state: string,
 	bar: StatusPageDayBar,
 	mark: BarMark | undefined,
 	nowMs: number,
-): string =>
-	state === "degraded" ? ` style="--f:${troublePercent(dayTroubleShare(bar, mark, nowMs))}%"` : ""
+): string => (stripped(state) ? ` style="--f:${troublePercent(dayTroubleShare(bar, mark, nowMs))}%"` : "")
 
 const renderBars = (
 	days: ReadonlyArray<StatusPageDayBar>,
@@ -284,7 +286,7 @@ const renderCalendar = (
 /**
  * What the script pages through. Bars are `[checks, failures, downChecks]`, or 0 for no data;
  * `states` holds each day's state as a letter, decided here so the script never re-derives it;
- * `marks` maps a day's index to the entry marked on it; `fills` maps a degraded day's index to
+ * `marks` maps a day's index to the entry marked on it; `fills` maps a degraded or outage day's index to
  * the percentage of it that went wrong.
  */
 const pageData = (
@@ -344,7 +346,7 @@ const pageData = (
 				Rec.fromEntries(
 					Arr.flatMap(component.days, (bar, index) => {
 						const mark = marks.get(bar.day)
-						return barState(bar, mark) === "degraded"
+						return stripped(barState(bar, mark))
 							? [
 									[
 										String(index),
