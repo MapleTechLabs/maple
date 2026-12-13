@@ -10,10 +10,12 @@ import { Conform, type Oracle } from "@maple/oracle"
 import type { QueryOptions, Results } from "@electric-sql/pglite"
 import {
 	Array as Arr,
+	Cause,
 	Clock,
 	DateTime,
 	Deferred,
 	Effect,
+	Exit,
 	Layer,
 	Number as Num,
 	Option,
@@ -62,6 +64,8 @@ interface Worker {
 	sending: boolean
 	sent: boolean
 	done: boolean
+	/** Set when the scheduler tick failed, so a failed drain never reads as an empty one. */
+	failure: Option.Option<string>
 	renew: Option.Option<Held>
 	finalize: Option.Option<Held>
 	renewing: boolean
@@ -89,6 +93,7 @@ const newWorker = (name: string): Worker => ({
 	sending: false,
 	sent: false,
 	done: false,
+	failure: Option.none(),
 	renew: Option.none(),
 	finalize: Option.none(),
 	renewing: false,
@@ -281,7 +286,61 @@ const setup = Effect.gen(function* () {
 	return ctx
 })
 
-const step = (ctx: Ctx, action: string) =>
+const RetryRow = Schema.Struct({
+	attempt_number: Schema.Number,
+	status: Schema.String,
+	scheduled_ms: Schema.Number,
+})
+
+// alertDeliveryRetryDelayMs for attempt 1: a minute, plus up to 999 ms of jitter.
+const RETRY_DELAY = 60_000
+const RETRY_JITTER = 1_000
+
+/** The stopped attempt is failed and its retry is queued a minute after the stop. */
+const expectRetry = (ctx: Ctx, stoppedAt: number) =>
+	Effect.gen(function* () {
+		const result = yield* Effect.promise(() =>
+			ctx.db.pglite.query(
+				`select attempt_number, status, (extract(epoch from scheduled_at) * 1000)::float8 as scheduled_ms
+				 from alert_delivery_events where delivery_key = $1 order by attempt_number`,
+				[DELIVERY_KEY],
+			),
+		)
+		const rows = Schema.decodeUnknownSync(Schema.Array(RetryRow))(result.rows)
+		const stopped = Arr.get(rows, rows.length - 2)
+		const retry = Arr.last(rows)
+		const ok =
+			Option.exists(stopped, (row) => row.status === "failed") &&
+			Option.exists(
+				retry,
+				(row) =>
+					row.status === "queued" &&
+					Option.exists(stopped, (s) => row.attempt_number === s.attempt_number + 1) &&
+					row.scheduled_ms >= stoppedAt + RETRY_DELAY &&
+					row.scheduled_ms < stoppedAt + RETRY_DELAY + RETRY_JITTER,
+			)
+		if (!ok)
+			return yield* new Stuck({
+				message: `Expected a failed attempt and a retry due ${RETRY_DELAY}ms after ${stoppedAt}, got ${JSON.stringify(rows)}`,
+			})
+	})
+
+/** A worker's scheduler tick that failed, surfaced at the step where it was seen. */
+const failedTicks = (ctx: Ctx) =>
+	Effect.forEach(
+		ctx.workers,
+		({ state }) =>
+			Option.match(state.failure, {
+				onNone: () => Effect.void,
+				onSome: (cause) =>
+					Effect.fail(new Stuck({ message: `${state.name}'s scheduler tick failed: ${cause}` })),
+			}),
+		{ discard: true },
+	)
+
+const step = (ctx: Ctx, action: string) => Effect.andThen(applyStep(ctx, action), () => failedTicks(ctx))
+
+const applyStep = (ctx: Ctx, action: string) =>
 	Effect.gen(function* () {
 		if (action === "Tick") {
 			const clock = yield* Clock.currentTimeMillis
@@ -300,6 +359,11 @@ const step = (ctx: Ctx, action: string) =>
 				yield* Effect.forkScoped(
 					tick.pipe(
 						Effect.exit,
+						Effect.tap((exit) =>
+							Effect.sync(() => {
+								if (Exit.isFailure(exit)) w.failure = Option.some(Cause.pretty(exit.cause))
+							}),
+						),
 						Effect.ensuring(Effect.sync(() => (w.done = true))),
 						Effect.provide(context),
 					),
@@ -321,8 +385,10 @@ const step = (ctx: Ctx, action: string) =>
 			}
 			case "StopSend": {
 				// The send is cut where the confirmed lease has STOP_MARGIN left, inside this tick.
-				yield* TestClock.setTime(w.leaseUntil - STOP_MARGIN)
-				return yield* until(() => w.done, `${w.name} to stop sending`)
+				const stoppedAt = w.leaseUntil - STOP_MARGIN
+				yield* TestClock.setTime(stoppedAt)
+				yield* until(() => w.done, `${w.name} to stop sending`)
+				return yield* Effect.andThen(failedTicks(ctx), () => expectRetry(ctx, stoppedAt))
 			}
 			case "FinalizeOk": {
 				yield* until(() => Option.isSome(w.finalize) || w.done, `${w.name}'s success write`)
