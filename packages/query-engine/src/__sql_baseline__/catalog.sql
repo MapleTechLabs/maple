@@ -6750,6 +6750,22 @@ SELECT
         WHERE summed.dCount > 0
         ORDER BY bucket ASC
 
+-- builder:metrics:histogramUnitsQuery:filtered  [1a8ded89]
+SELECT
+          metrics_histogram.MetricUnit AS unit,
+          max(metrics_histogram.TimeUnix) AS lastSeen
+        FROM metrics_histogram
+        WHERE metrics_histogram.MetricName = 'http.server.request.duration'
+          AND metrics_histogram.OrgId = 'org_sql_catalog'
+          AND metrics_histogram.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_histogram.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_histogram.ServiceName = 'api'
+          AND coalesce(nullIf(metrics_histogram.ResourceAttributes['deployment.environment.name'], ''), metrics_histogram.ResourceAttributes['deployment.environment']) IN ('production')
+          AND bitAnd(Flags, 1) = 0
+        GROUP BY unit
+        ORDER BY lastSeen DESC
+        FORMAT JSON
+
 -- builder:metrics:metricExemplarsQuery:cell  [e82dc705]
 SELECT
           kept.bucket AS bucket,
