@@ -14,7 +14,7 @@ const namespacesOf = (
 	pipe(
 		Arr.filter(rows, (row) => row.serviceNamespace !== ""),
 		Arr.groupBy((row) => row.serviceNamespace),
-		Record.map((group) => Arr.reduce(group, 0, (total, row) => total + row.throughput)),
+		Record.map((group) => Arr.reduce(group, 0, (total, row) => Num.sum(total, row.throughput))),
 		Record.toEntries,
 		Arr.sort(Order.mapInput(Order.flip(Order.Number), ([, throughput]: [string, number]) => throughput)),
 		Arr.map(([namespace]) => namespace),

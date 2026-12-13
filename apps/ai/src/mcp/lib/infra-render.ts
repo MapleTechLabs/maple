@@ -158,7 +158,7 @@ const readingValue = (unit: InfraReading["unit"], value: number): string => {
 		case "ms":
 			return ms(value)
 		case "seconds":
-			return value < 60 ? ms(value * 1000) : formatUptime(value)
+			return value < 60 ? ms(Num.multiply(value, 1000)) : formatUptime(value)
 		case "count":
 			return count(value)
 		case "cores":
@@ -169,7 +169,8 @@ const readingValue = (unit: InfraReading["unit"], value: number): string => {
 
 /** "aws.rds.cpu_utilization 41.00% (peak 97.00%)": the stored metric name, so it can be charted. */
 export const readingText = (reading: InfraReading): string => {
-	const quantile = reading.quantile === undefined ? "" : ` p${Math.round(Number(reading.quantile) * 100)}`
+	const quantile =
+		reading.quantile === undefined ? "" : ` p${Num.round(Num.multiply(Number(reading.quantile), 100), 0)}`
 	const peak =
 		reading.peak === undefined || reading.peak === reading.value
 			? ""

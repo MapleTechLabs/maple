@@ -8,7 +8,7 @@ import { parseWarehouseDateTime } from "@maple/query-engine"
 import { AWS_INFRA_KINDS, AWS_INFRA_RESOURCE_LIMIT } from "@maple/domain/aws-infra"
 import * as Integrations from "@maple/query-engine-integrations"
 import type { FixtureRule } from "./fake-warehouse"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, DateTime, Number as Num, String as Str } from "effect"
 
 export const CLOUD_WORLD = {
 	hotDatabase: "orders-db",
@@ -37,17 +37,23 @@ const windowStart = (sql: string): number => {
 		Arr.fromIterable(Str.matchAll(/'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)'/g)(sql)),
 		(match) => parseWarehouseDateTime(match[1] ?? ""),
 	)
-	return stamps.length === 0 ? parseWarehouseDateTime("2026-10-01 06:00:00") : Math.min(...stamps)
+	return stamps.length === 0
+		? parseWarehouseDateTime("2026-10-01 06:00:00")
+		: Num.ReducerMin.combineAll(stamps)
 }
-const wire = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+const wire = (ms: number) =>
+	Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 /** Bucket starts across a six hour window, with `t` in 0..1 for curves. */
 const buckets = (sql: string) =>
-	Arr.makeBy(BUCKETS, (i) => ({ bucket: wire(windowStart(sql) + i * 1_800_000), t: i / BUCKETS }))
+	Arr.makeBy(BUCKETS, (i) => ({
+		bucket: wire(Num.sum(windowStart(sql), Num.multiply(i, 1_800_000))),
+		t: Num.divideUnsafe(i, BUCKETS),
+	}))
 
 const awsPoint = (keys: ReadonlyArray<string>, metric: string, mean: number, peak: number) => ({
 	keys,
 	metric,
-	total: mean * 360,
+	total: Num.multiply(mean, 360),
 	samples: 360,
 	peak,
 	lastSeen: LAST_SEEN,
@@ -57,7 +63,7 @@ const awsSum = (keys: ReadonlyArray<string>, metric: string, total: number) => (
 	metric,
 	total,
 	samples: 360,
-	peak: total / 100,
+	peak: Num.divideUnsafe(total, 100),
 	lastSeen: LAST_SEEN,
 })
 
@@ -66,7 +72,12 @@ const rds = (name: string, region: string, cpu: number, cpuPeak: number) => {
 	return [
 		awsPoint(keys, "aws.rds.cpu_utilization", cpu, cpuPeak),
 		awsPoint(keys, "aws.rds.database_connections", 42, 88),
-		awsPoint(keys, "aws.rds.free_storage_space", 40 * 1024 ** 3, 41 * 1024 ** 3),
+		awsPoint(
+			keys,
+			"aws.rds.free_storage_space",
+			Num.multiply(40, 1024 ** 3),
+			Num.multiply(41, 1024 ** 3),
+		),
 	]
 }
 
@@ -141,7 +152,7 @@ export const awsFixtureRules = (): FixtureRule[] => [
 			Arr.map(buckets(sql), ({ bucket, t }) => ({
 				bucket,
 				metric: "aws.rds.cpu_utilization",
-				total: (has(sql, "'us-east-1'") ? 40 : 60 + t * 40) * 30,
+				total: Num.multiply(has(sql, "'us-east-1'") ? 40 : Num.sum(60, Num.multiply(t, 40)), 30),
 				samples: 30,
 			})),
 	},
@@ -185,12 +196,18 @@ export const gcpFixtureRules = (): FixtureRule[] => [
 		rows: (sql) =>
 			Arr.flatMap(buckets(sql), ({ bucket, t }) => [
 				{ bucket, metric: "gcp.cloud_run.requests", label: "2xx", total: 7_500, samples: 30 },
-				{ bucket, metric: "gcp.cloud_run.requests", label: "5xx", total: 200 * t, samples: 30 },
+				{
+					bucket,
+					metric: "gcp.cloud_run.requests",
+					label: "5xx",
+					total: Num.multiply(200, t),
+					samples: 30,
+				},
 				{
 					bucket,
 					metric: "gcp.cloud_run.request.duration",
 					label: "0.95",
-					total: (0.4 + t) * 30,
+					total: Num.multiply(Num.sum(0.4, t), 30),
 					samples: 30,
 				},
 			]),
@@ -209,9 +226,9 @@ export const supabaseCappedRules = (): FixtureRule[] => [
 				projectRef: "proj-0000",
 				memoryAvg: 0,
 				memoryMax: 0,
-				memoryTotal: 8 * 1024 ** 3,
+				memoryTotal: Num.multiply(8, 1024 ** 3),
 				diskUsedMax: 0.4,
-				diskSize: 8 * 1024 ** 3,
+				diskSize: Num.multiply(8, 1024 ** 3),
 				dbSize: 1024 ** 3,
 				connectionsAvg: 4,
 				connectionsMax: 9,
@@ -241,10 +258,10 @@ export const supabaseFixtureRules = (): FixtureRule[] => [
 				projectRef: CLOUD_WORLD.supabaseProject,
 				memoryAvg: 0.62,
 				memoryMax: 0.71,
-				memoryTotal: 8 * 1024 ** 3,
+				memoryTotal: Num.multiply(8, 1024 ** 3),
 				diskUsedMax: 0.93,
-				diskSize: 8 * 1024 ** 3,
-				dbSize: 6 * 1024 ** 3,
+				diskSize: Num.multiply(8, 1024 ** 3),
+				dbSize: Num.multiply(6, 1024 ** 3),
 				connectionsAvg: 42,
 				connectionsMax: 88,
 				maxConnections: 100,
@@ -286,13 +303,13 @@ export const supabaseFixtureRules = (): FixtureRule[] => [
 			Arr.map(buckets(sql), ({ bucket, t }) => ({
 				bucket,
 				memoryAvg: 0.6,
-				memoryMax: 0.62 + t * 0.09,
-				memoryTotal: 8 * 1024 ** 3,
-				diskUsed: 0.8 + t * 0.13,
-				diskSize: 8 * 1024 ** 3,
-				dbSize: 6 * 1024 ** 3,
+				memoryMax: Num.sum(0.62, Num.multiply(t, 0.09)),
+				memoryTotal: Num.multiply(8, 1024 ** 3),
+				diskUsed: Num.sum(0.8, Num.multiply(t, 0.13)),
+				diskSize: Num.multiply(8, 1024 ** 3),
+				dbSize: Num.multiply(6, 1024 ** 3),
 				connectionsAvg: 42,
-				connectionsMax: 60 + t * 28,
+				connectionsMax: Num.sum(60, Num.multiply(t, 28)),
 				maxConnections: 100,
 				poolerClients: 12,
 				authUsers: 0,
@@ -307,7 +324,7 @@ export const supabaseFixtureRules = (): FixtureRule[] => [
 		rows: (sql) =>
 			Arr.map(buckets(sql), ({ bucket, t }) => ({
 				bucket,
-				cpu: 0.2 + t * 0.4,
+				cpu: Num.sum(0.2, Num.multiply(t, 0.4)),
 				commitsPerSecond: 12,
 				rollbacksPerSecond: 0,
 				cacheHitRatio: 0.99,

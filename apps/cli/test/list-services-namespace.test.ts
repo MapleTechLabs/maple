@@ -5,7 +5,7 @@ import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Effect, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Array as Arr, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { LOCAL_ORG_ID } from "../src/core/executor"
@@ -32,7 +32,7 @@ const SEEDS: ReadonlyArray<SpanSeed> = [
 describeWithChdb("list_services namespace", () => {
 	let root = ""
 	let db: Chdb
-	const nowMs = Date.now()
+	const nowMs = DateTime.nowUnsafe().epochMilliseconds
 	const atMs = nowMs - 20 * 60_000
 
 	beforeAll(() => {

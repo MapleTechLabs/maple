@@ -3,7 +3,16 @@
  * /infra/aws, /infra/gcp and /infra/supabase, flattened onto the shared infra row. A resource is
  * named as its page names it: the tab id (`resourceType`), then the first identity value.
  */
-import { Array as Arr, DateTime, Effect, Option, Order, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	DateTime,
+	Effect,
+	Number as Num,
+	Option,
+	Order,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import type { GcpMetric } from "@maple/domain/gcp-metrics"
 import type { OrgId } from "@maple/domain"
 import { CH } from "@maple/query-engine"
@@ -126,7 +135,7 @@ const atLeast = (value: Option.Option<number>, threshold: number): boolean =>
 const rateOf = (errors: number, total: Option.Option<number>): Option.Option<number> =>
 	Option.map(
 		Option.filter(total, (t) => t > 0),
-		(t) => errors / t,
+		(t) => Num.divideUnsafe(errors, t),
 	)
 
 /** Why a resource needs a look, worst first: `crit`, `warn` or `idle`, then the page's reason. */
@@ -137,7 +146,7 @@ const awsAttention = (kind: AwsInfraKindId, readings: ReadingsByKey): string | u
 	const hot =
 		atLeast(cpu, AWS_HOT) || atLeast(memory, AWS_HOT) ? "warn: CPU or memory above 80%" : undefined
 	const idle =
-		Option.exists(cpu, (v) => v < AWS_IDLE) && !atLeast(memory, AWS_IDLE * 10)
+		Option.exists(cpu, (v) => v < AWS_IDLE) && !atLeast(memory, Num.multiply(AWS_IDLE, 10))
 			? "idle: CPU under 3% for the window"
 			: undefined
 	switch (kind) {
@@ -148,7 +157,7 @@ const awsAttention = (kind: AwsInfraKindId, readings: ReadingsByKey): string | u
 			return count("statusFailed") > 0 ? "crit: status check failing" : (hot ?? idle)
 		case "loadBalancers":
 			return atLeast(
-				rateOf(count("target5xx") + count("elb5xx"), valueOf(readings, "requests")),
+				rateOf(Num.sum(count("target5xx"), count("elb5xx")), valueOf(readings, "requests")),
 				AWS_ERROR_RATE,
 			)
 				? "crit: 5xx at 1% of requests or more"
@@ -183,13 +192,13 @@ interface AwsPoint {
 /** A sum reads as its total, a gauge as the mean of its points; both in the reading's unit. */
 const awsReading = (table: "gauge" | "sum", point: AwsPoint): InfraReading => {
 	const { unit, scale } = awsUnit(point.metric)
-	const mean = point.samples > 0 ? point.total / point.samples : 0
+	const mean = point.samples > 0 ? Num.divideUnsafe(point.total, point.samples) : 0
 	return {
 		metric: point.metric,
 		unit,
-		value: (table === "sum" ? point.total : mean) * scale,
+		value: Num.multiply(table === "sum" ? point.total : mean, scale),
 		// A counter's highest minute says little next to its total.
-		...(table === "gauge" ? { peak: point.peak * scale } : undefined),
+		...(table === "gauge" ? { peak: Num.multiply(point.peak, scale) } : undefined),
 	}
 }
 
@@ -229,7 +238,7 @@ const awsRows = (kind: AwsInfraKindId, points: ReadonlyArray<AwsPoint>): Readonl
 				resourceType: kind,
 				...(kind === "ecs" ? present("cluster", keys[1]) : undefined),
 				...present("region", keys[identity]),
-				...present("project", keys[identity + 1]),
+				...present("project", keys[Num.increment(identity)]),
 				...Option.match(newest(group), {
 					onNone: () => undefined,
 					onSome: (lastSeen) => ({ lastSeen }),
@@ -314,7 +323,7 @@ const fetchAws = (window: InfraWindow, only: ResourceType | undefined) =>
 						rows: awsRows(kind, points),
 						tab: kind,
 						points: points.length,
-						limit: AWS_INFRA_RESOURCE_LIMIT * AWS_INFRA_KINDS[kind].metrics.length,
+						limit: Num.multiply(AWS_INFRA_RESOURCE_LIMIT, AWS_INFRA_KINDS[kind].metrics.length),
 					})),
 				),
 			{ concurrency: 3 },
@@ -362,8 +371,9 @@ const gcpReadings = (service: GcpInfraServiceId, points: ReadonlyArray<GcpPoint>
 	return Arr.flatMap(curatedMetrics(service), (metric): ReadonlyArray<InfraReading> => {
 		const own = Arr.filter(points, (point) => point.metric === metric.name)
 		const unit = gcpUnit(metric.unit)
-		const total = Arr.reduce(own, 0, (sum, point) => sum + point.total)
-		const mean = (point: GcpPoint) => (point.samples > 0 ? point.total / point.samples : 0)
+		const total = Arr.reduce(own, 0, (sum, point) => Num.sum(sum, point.total))
+		const mean = (point: GcpPoint) =>
+			point.samples > 0 ? Num.divideUnsafe(point.total, point.samples) : 0
 		if (own.length === 0) return []
 		switch (metric.kind) {
 			case "sum":
@@ -449,7 +459,8 @@ const fetchGcp = (window: InfraWindow, only: ResourceType | undefined) =>
 		} satisfies CloudFetch
 	})
 
-const ratio = (part: number, whole: number): number | undefined => (whole > 0 ? part / whole : undefined)
+const ratio = (part: number, whole: number): number | undefined =>
+	whole > 0 ? Num.divideUnsafe(part, whole) : undefined
 
 /** Gauges, CPU and the logs summary are three reads; a project may be in any of them. */
 const supabaseRow = (
@@ -494,7 +505,7 @@ const supabaseRow = (
 					errorLogs: row.issueCount,
 				}),
 			}),
-			saturation: Math.max(0, ...peaks),
+			saturation: Num.ReducerMax.combineAll([0, ...peaks]),
 		},
 	}
 }
@@ -597,7 +608,7 @@ const matchesAttention = (status: InfraFilters["status"]) => (row: InfraEntityRo
 /** The pages' order: what needs a look first, then by tab and name. */
 const byAttention = (rows: ReadonlyArray<InfraEntityRow>): Array<InfraEntityRow> =>
 	[...rows].sort((a, b) => {
-		const rank = attentionRank(a) - attentionRank(b)
+		const rank = Num.subtract(attentionRank(a), attentionRank(b))
 		const type = Str.localeCompare(b.resourceType ?? "")(a.resourceType ?? "")
 		return rank !== 0 ? rank : type !== 0 ? type : Str.localeCompare(b.name)(a.name)
 	})
@@ -692,7 +703,7 @@ const sharedName = (matches: ReadonlyArray<CloudRow>): Record<string, string> =>
 
 /** A counter reads per bucket as its total; a gauge or percentile as the mean of the bucket's points. */
 const bucketValue = (sum: boolean, row: { readonly total: number; readonly samples: number }): number =>
-	sum ? row.total : row.samples > 0 ? row.total / row.samples : 0
+	sum ? row.total : row.samples > 0 ? Num.divideUnsafe(row.total, row.samples) : 0
 
 /** A workload can report dozens of label values; the busiest of each metric are enough to read. */
 const GROUPS_PER_METRIC = 4
@@ -722,7 +733,8 @@ export const gcpSeries = (
 	service: GcpInfraServiceId,
 	points: ReadonlyArray<GcpBucket>,
 ): { readonly series: ReadonlyArray<InfraSeriesStats>; readonly omitted: number } => {
-	const volume = (rows: ReadonlyArray<GcpBucket>) => Arr.reduce(rows, 0, (sum, row) => sum + row.total)
+	const volume = (rows: ReadonlyArray<GcpBucket>) =>
+		Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.total))
 	const perMetric = Arr.map(curatedMetrics(service), (metric, index) => {
 		const byLabel = Rec.toEntries(
 			Arr.groupBy(
@@ -730,7 +742,7 @@ export const gcpSeries = (
 				(point) => point.label,
 			),
 		)
-		const busiest = [...byLabel].sort(([, a], [, b]) => volume(b) - volume(a))
+		const busiest = [...byLabel].sort(([, a], [, b]) => Num.subtract(volume(b), volume(a)))
 		const sum = metric.kind === "sum"
 		const ranked = Arr.flatMap(busiest, ([label, rows], rank) =>
 			Arr.map(
@@ -743,7 +755,7 @@ export const gcpSeries = (
 					label === ""
 						? undefined
 						: metric.kind === "quantiles"
-							? `p${Math.round(Number(label) * 100)}`
+							? `p${Num.round(Num.multiply(Number(label), 100), 0)}`
 							: label,
 				),
 				(stats): RankedSeries => ({ stats, metric: index, rank }),
@@ -758,10 +770,10 @@ export const gcpSeries = (
 		),
 		MAX_SERIES,
 	)
-	const groups = Arr.reduce(perMetric, 0, (total, metric) => total + metric.groups)
+	const groups = Arr.reduce(perMetric, 0, (total, metric) => Num.sum(total, metric.groups))
 	return {
 		series: Arr.map(Arr.sort(kept, Order.combine(byMetric, byRank)), (series) => series.stats),
-		omitted: groups - kept.length,
+		omitted: Num.subtract(groups, kept.length),
 	}
 }
 
@@ -786,7 +798,7 @@ export const inspectCloud = (target: CloudInspectTarget, window: InfraWindow) =>
 		// The stream, the poller and the scrape each store one point a minute.
 		const params = {
 			...windowParams(executor.orgId, window),
-			bucketSeconds: Math.max(60, bucketSecondsFor(window)),
+			bucketSeconds: Num.ReducerMax.combine(60, bucketSecondsFor(window)),
 		}
 		const run = <Row>(query: CH.CompiledQueryInput<Row>, context: string) =>
 			executor.compiledQuery(query, { profile: "aggregation", context })
@@ -819,7 +831,10 @@ export const inspectCloud = (target: CloudInspectTarget, window: InfraWindow) =>
 							{ label: sum ? `${metric.name} per bucket` : metric.name, unit },
 							Arr.map(
 								Arr.filter(points, (point) => point.metric === metric.name),
-								(point) => ({ bucket: point.bucket, value: bucketValue(sum, point) * scale }),
+								(point) => ({
+									bucket: point.bucket,
+									value: Num.multiply(bucketValue(sum, point), scale),
+								}),
 							),
 						)
 					}),
