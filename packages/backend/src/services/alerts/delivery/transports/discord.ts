@@ -7,6 +7,8 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 type Config = SecretConfigOf<"discord">
 
+// No idempotency: Discord webhook executes take no dedup key, so a resend after a stalled success
+// write posts a second message.
 export const discordTransport: HttpTransport<Config> = {
 	kind: "http",
 	type: "discord",

@@ -16,6 +16,7 @@ Maple sends a `POST` with a JSON body and these headers:
 | `content-type`         | `application/json`                                                       |
 | `x-maple-event-type`   | `trigger`, `resolve`, `renotify` or `test`                               |
 | `x-maple-delivery-key` | A stable ID for this delivery. Retries reuse it; use it to deduplicate.  |
+| `idempotency-key`      | A UUID for this delivery, the same on every attempt and every resend.    |
 | `x-maple-signature`    | Hex HMAC-SHA256 of the raw body. Only sent when a signing secret is set. |
 
 Respond with any `2xx` within **15 seconds**. The response body is ignored.
@@ -145,7 +146,9 @@ The signature covers the body only, and the body carries no delivery timestamp y
 | `404`, `410`                                   | Fails without retrying (endpoint gone)          |
 | Any other `4xx`                                | Fails without retrying (rejected)               |
 
-Alert events are attempted up to **5 times**, about 1, 2, 4 and 8 minutes apart. Every retry carries the same body and `x-maple-delivery-key`. **Send test** is attempted once.
+Alert events are attempted up to **5 times**, about 1, 2, 4 and 8 minutes apart. Every retry carries the same body, `x-maple-delivery-key` and `idempotency-key`. **Send test** is attempted once, and each press gets its own keys.
+
+Rarely, one attempt is sent twice: if Maple cannot record a delivery your endpoint accepted before its claim on the delivery runs out, another worker sends it again with the same `idempotency-key`. Treat a key you have already handled as delivered and answer `2xx`.
 
 After **3 consecutive non-retryable failures**, the destination is disabled and the reason is shown on it under **Alerts → Routing**, in **Destinations**. Fix the endpoint and re-enable it; a successful delivery resets the count.
 
@@ -153,6 +156,6 @@ After **3 consecutive non-retryable failures**, the destination is disabled and 
 
 - Read the raw body, verify the signature, then parse.
 - Return `2xx` quickly and do slow work asynchronously; anything past 15 seconds is a failed attempt.
-- Deduplicate on `x-maple-delivery-key`; retries are normal.
+- Deduplicate on `idempotency-key` (or `x-maple-delivery-key`); retries and the occasional repeat are normal.
 - Group by `incidentId` to follow one incident from `trigger` to `resolve`. `dedupeKey` is reused when the same rule and group fire again later.
 - Accept `test` events so **Send test** succeeds.

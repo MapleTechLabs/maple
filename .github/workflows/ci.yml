@@ -719,7 +719,7 @@ jobs:
                     ingest-rule-preview service-identity cost-service-links
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
                     local-store-trace-index-retention self-managed-retention-sorting-key
-                    infra-metrics-hourly logs-attribute-group-by cookieless-visits
+                    infra-metrics-hourly logs-attribute-group-by span-detail-fields cookieless-visits
                     metric-catalog-unit
                     errors-spanless-readers
                   )

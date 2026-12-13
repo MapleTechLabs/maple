@@ -170,7 +170,7 @@ import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQuerySe
 import {
 	alignServiceApiBucketSeconds,
 	CH,
-	formatWarehouseDateTime,
+	parseSpanDetailFields,
 	parseSpanEvents,
 	parseWarehouseDateTime,
 } from "@maple/query-engine"
@@ -452,7 +452,10 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("spanHierarchy", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const { rows } = yield* reads.spanHierarchy(tenant, payload)
+						const { rows, truncated, totalSpanCount } = yield* reads.spanHierarchy(
+							tenant,
+							payload,
+						)
 						const typedRows = Arr.map(rows, (row) => ({
 							...row,
 							startTime: DateTime.formatIso(row.startTime),
@@ -462,7 +465,11 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 							serviceName: decodeServiceName(row.serviceName),
 							statusCode: coerceStatusCode(row.statusCode),
 						}))
-						return new SpanHierarchyResponse({ data: typedRows })
+						return new SpanHierarchyResponse({
+							data: typedRows,
+							truncated,
+							...(totalSpanCount === undefined ? undefined : { totalSpanCount }),
+						})
 					}),
 				)
 				.handle("spanDetail", ({ payload }) =>
@@ -470,29 +477,14 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						const tenant = yield* CurrentTenant.Context
 						const row = yield* runQueryFirst(Queries.spanDetail, tenant, payload)
 						if (!row) return new SpanDetailResponse({ data: null })
-						// Events are read separately: the detail row resolves the span's
-						// service and start second, which seek its granules.
-						const startMs = DateTime.toEpochMillis(row.startTime)
-						const events = yield* runQueryFirst(Queries.spanEvents, tenant, {
-							traceId: row.traceId,
-							spanId: row.spanId,
-							serviceName: row.serviceName,
-							spanName: row.rawSpanName,
-							startTime: formatWarehouseDateTime(startMs),
-							endTime: formatWarehouseDateTime(Num.sum(startMs, 1000)),
-						}).pipe(
-							Effect.map((raw) => (raw ? parseSpanEvents(raw) : [])),
-							// Events are supplementary; a failed lookup must not hide the attributes.
-							Effect.tapError((error) => Effect.logWarning("span events lookup failed", error)),
-							Effect.orElseSucceed(() => []),
-						)
 						return new SpanDetailResponse({
 							data: {
 								traceId: decodeTraceId(row.traceId),
 								spanId: decodeSpanId(row.spanId),
 								spanAttributes: row.spanAttributes,
 								resourceAttributes: row.resourceAttributes,
-								events,
+								// Events, links, scope and sampling ride the same row as the maps.
+								...parseSpanDetailFields(row),
 							},
 						})
 					}),

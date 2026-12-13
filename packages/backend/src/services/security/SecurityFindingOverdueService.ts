@@ -88,6 +88,8 @@ export class SecurityFindingOverdueService extends Context.Service<
 					value: null,
 					sampleCount: null,
 					linkUrl: linkOf(baseUrl, finding),
+					// The due time is in the key, so a re-claimed notice sends the same body.
+					occurredAtMs: dueAt,
 				})
 				if (result.failed > 0) {
 					yield* Effect.logWarning("Security overdue notice failed for a destination").pipe(

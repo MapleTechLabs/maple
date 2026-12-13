@@ -5,6 +5,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Option, Schema, String as Str } from "effect"
 import type { DispatchContext } from "../context"
 import type { RenderInput, SecretConfigOf } from "../Transport"
+import { deliveryIdempotencyKey } from "../idempotency"
 import { googleChatTransport } from "./google-chat"
 
 const WEBHOOK_URL =
@@ -99,6 +100,13 @@ describe("googleChatTransport.render", () => {
 		assert.strictEqual(url.searchParams.get("token"), "secret-token")
 		assert.strictEqual(url.searchParams.get("messageReplyOption"), "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD")
 		assert.strictEqual(JSON.parse(render().body).thread.threadKey, "org_1:rule_1:checkout")
+	})
+
+	it("passes the delivery's idempotency key as messages.create's requestId", () => {
+		assert.strictEqual(
+			new URL(render().url).searchParams.get("requestId"),
+			deliveryIdempotencyKey(context),
+		)
 	})
 
 	it("escapes alert values inside the card's HTML text", () => {

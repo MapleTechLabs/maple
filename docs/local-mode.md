@@ -716,6 +716,9 @@ and the CLI decodes each answer with the tool's published output schema
 | `maple logs --offset`               | `search_logs`                                                         |
 | `maple log-patterns`                | `mine_log_patterns` (10k-log sample); with `--env`, a v2 100-log page |
 | `maple query "<sql>"`               | `run_sql`                                                             |
+| `maple span <trace> <span>`         | `inspect_span`                                                        |
+| `maple tables`                      | `describe_warehouse_tables`                                           |
+| `maple freshness`                   | `ingest_freshness`                                                    |
 
 This replaced a generic `POST /api/tinybird/query` endpoint that let the client
 name a pipe and have the server compile it. That endpoint is retired. A pipe

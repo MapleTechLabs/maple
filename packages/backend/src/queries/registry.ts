@@ -1174,6 +1174,8 @@ export const Queries = {
 	 */
 	spanDetail: defineQuery({
 		id: "spanDetail",
+		// 2: the row gained the span's events, links, scope and sampling columns.
+		revision: 2,
 		profile: "discovery",
 		cache: (payload: SpanDetailRequest, nowMs: number) => traceCacheTtlSeconds(payload.endTime, nowMs),
 		compile: (payload: SpanDetailRequest, orgId: OrgId) => {
@@ -1189,36 +1191,6 @@ export const Queries = {
 				narrowByTime ? { orgId, startTime: payload.startTime, endTime: payload.endTime } : { orgId },
 			)
 		},
-	}),
-
-	/**
-	 * Events of a span `spanDetail` already resolved. Keyed by the span's exact
-	 * start second, so the row it reads is written and immutable.
-	 */
-	spanEvents: defineQuery({
-		id: "spanEvents",
-		profile: "discovery",
-		cache: 600,
-		compile: (
-			payload: {
-				readonly traceId: string
-				readonly spanId: string
-				readonly serviceName: string
-				readonly spanName: string
-				readonly startTime: string
-				readonly endTime: string
-			},
-			orgId: OrgId,
-		) =>
-			CH.compile(
-				CH.spanEventsQuery({
-					traceId: payload.traceId,
-					spanId: payload.spanId,
-					serviceName: payload.serviceName,
-					spanName: payload.spanName,
-				}),
-				windowParams(payload, orgId),
-			),
 	}),
 
 	/** Event times and names for every span of a trace, for the timeline markers. */

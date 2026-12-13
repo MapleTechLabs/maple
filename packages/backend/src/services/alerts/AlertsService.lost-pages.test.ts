@@ -335,9 +335,27 @@ describe("AlertsService rule deletion with pages in other states", () => {
 		readonly body: string
 	}
 
-	const capturingFetch = (sent: Array<Sent>, failing: { resolves: boolean }) =>
+	/** Binds each idempotency key to its first body, as an IETF Idempotency-Key receiver does. */
+	interface KeyedReceiver {
+		readonly bodies: Map<string, string>
+		readonly conflicts: Array<string>
+	}
+	const keyedReceiver = (): KeyedReceiver => ({ bodies: new Map(), conflicts: [] })
+
+	const capturingFetch = (sent: Array<Sent>, failing: { resolves: boolean }, receiver?: KeyedReceiver) =>
 		(async (input: RequestInfo | URL, init?: RequestInit) => {
-			const event = new Headers(init?.headers).get("x-maple-event-type")
+			const headers = new Headers(init?.headers)
+			const event = headers.get("x-maple-event-type")
+			const key = headers.get("idempotency-key")
+			if (receiver !== undefined && key !== null) {
+				const first = receiver.bodies.get(key)
+				if (first !== undefined && first !== requestBodyText(init?.body)) {
+					receiver.conflicts.push(key)
+					return new Response("key reused with another body", { status: 422 })
+				}
+				receiver.bodies.set(key, requestBodyText(init?.body))
+			}
+			// A failed all-clear may still have landed: only its answer is lost.
 			if (event === "resolve" && failing.resolves) return new Response("down", { status: 503 })
 			const url = String(input instanceof Request ? input.url : input)
 			sent.push({
@@ -549,11 +567,17 @@ describe("AlertsService rule deletion with pages in other states", () => {
 		)
 	})
 
+	const linksOf = (body: string | undefined) => {
+		const links: { readonly linkUrl?: string; readonly chatUrl?: string } = JSON.parse(body ?? "{}")
+		return links
+	}
+
 	it.effect("still sends an all-clear that was waiting for a retry when its rule went", () => {
 		const testDb = createTestDb(trackedDbs)
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const sent: Array<Sent> = []
 		const failing = { resolves: true }
+		const receiver = keyedReceiver()
 		return Effect.gen(function* () {
 			const { alerts, orgId, rule } = yield* openIncidentWith(testDb, ["team"])
 			// The incident resolves, but its all-clear does not get through.
@@ -572,31 +596,27 @@ describe("AlertsService rule deletion with pages in other states", () => {
 				Arr.map(sent, (request) => request.event),
 				["trigger", "resolve"],
 			)
-			// Its incident and rule are gone by now: it links to the alerts list, like a rebuilt one.
-			const links: { readonly linkUrl?: string; readonly chatUrl?: string } = JSON.parse(
-				sent[1]?.body ?? "{}",
-			)
-			assert.match(links.linkUrl ?? "", /\/alerts$/)
-			assert.strictEqual(links.chatUrl, links.linkUrl)
+			// A retry reuses the idempotency key, so it keeps the body the failed attempt sent, links
+			// and all, though its incident and rule are gone by now.
+			assert.deepStrictEqual(receiver.conflicts, [])
+			assert.notMatch(linksOf(sent[1]?.body).linkUrl ?? "", /\/alerts$/)
 		}).pipe(
 			Effect.provide(
-				makeLayer(testDb, makeWarehouseStub(state), { fetch: capturingFetch(sent, failing) }),
+				makeLayer(testDb, makeWarehouseStub(state), {
+					fetch: capturingFetch(sent, failing, receiver),
+				}),
 			),
 		)
 	})
 
-	const linksOf = (body: string | undefined) => {
-		const links: { readonly linkUrl?: string; readonly chatUrl?: string } = JSON.parse(body ?? "{}")
-		return links
-	}
-
 	it.effect(
-		"relinks an all-clear that was on its way out when its rule went, for whoever takes it over",
+		"keeps the body of an all-clear that was on its way out when its rule went, for whoever takes it over",
 		() => {
 			const testDb = createTestDb(trackedDbs)
 			const state = { tracesAggregateRows: errorRateRows(10) }
 			const sent: Array<Sent> = []
 			const failing = { resolves: true }
+			const receiver = keyedReceiver()
 			return Effect.gen(function* () {
 				const { alerts, orgId, rule } = yield* openIncidentWith(testDb, ["team"])
 				state.tracesAggregateRows = errorRateRows(0.5)
@@ -616,36 +636,42 @@ describe("AlertsService rule deletion with pages in other states", () => {
 				failing.resolves = false
 				yield* ticks(alerts, 30)
 
+				// The worker that takes it over resends what may already have landed, under its key.
 				const resolve = Arr.findFirst(sent, (request) => request.event === "resolve")
-				const links = linksOf(Option.getOrUndefined(resolve)?.body)
-				assert.match(links.linkUrl ?? "", /\/alerts$/)
-				assert.strictEqual(links.chatUrl, links.linkUrl)
+				assert.isTrue(Option.isSome(resolve))
+				assert.deepStrictEqual(receiver.conflicts, [])
+				assert.notMatch(linksOf(Option.getOrUndefined(resolve)?.body).linkUrl ?? "", /\/alerts$/)
 			}).pipe(
 				Effect.provide(
-					makeLayer(testDb, makeWarehouseStub(state), { fetch: capturingFetch(sent, failing) }),
+					makeLayer(testDb, makeWarehouseStub(state), {
+						fetch: capturingFetch(sent, failing, receiver),
+					}),
 				),
 			)
 		},
 	)
 
-	it.effect("relinks the retry of an all-clear whose rule was deleted while it was being sent", () => {
+	it.effect("resends the first body in the retry of an all-clear whose rule went while it was sent", () => {
 		const testDb = createTestDb(trackedDbs)
 		const state = { tracesAggregateRows: errorRateRows(10) }
-		const resolves: Array<string> = []
+		const attempts: Array<{ readonly key: string; readonly body: string; readonly landed: boolean }> = []
 		/** Run once each, while an all-clear is on the wire; that all-clear then fails. */
 		const duringResolve: Array<() => Promise<void>> = []
-		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-			if (new Headers(init?.headers).get("x-maple-event-type") !== "resolve") {
+		const fetchImpl: typeof fetch = async (_input, init) => {
+			const headers = new Headers(init?.headers)
+			if (headers.get("x-maple-event-type") !== "resolve") {
 				return new Response("ok", { status: 200 })
 			}
+			const attempt = { key: headers.get("idempotency-key") ?? "", body: requestBodyText(init?.body) }
 			const run = duringResolve.shift()
 			if (run !== undefined) {
 				await run()
+				attempts.push({ ...attempt, landed: false })
 				return new Response("down", { status: 503 })
 			}
-			resolves.push(requestBodyText(init?.body))
+			attempts.push({ ...attempt, landed: true })
 			return new Response("ok", { status: 200 })
-		}) as typeof fetch
+		}
 		return Effect.gen(function* () {
 			const { alerts, orgId, rule } = yield* openIncidentWith(testDb, ["team"])
 			const run = Effect.runPromiseWith(yield* Effect.context())
@@ -653,10 +679,13 @@ describe("AlertsService rule deletion with pages in other states", () => {
 			state.tracesAggregateRows = errorRateRows(0.5)
 			yield* ticks(alerts, 40)
 
-			assert.isAbove(resolves.length, 0)
-			const links = linksOf(resolves[0])
-			assert.match(links.linkUrl ?? "", /\/alerts$/)
-			assert.strictEqual(links.chatUrl, links.linkUrl)
+			// The retry reuses the key, so it carries the bytes of the attempt that may have landed.
+			const [first, retry] = attempts
+			assert.isDefined(first)
+			assert.isDefined(retry)
+			assert.isTrue(retry.landed)
+			assert.strictEqual(retry.key, first.key)
+			assert.strictEqual(retry.body, first.body)
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: fetchImpl })))
 	})
 

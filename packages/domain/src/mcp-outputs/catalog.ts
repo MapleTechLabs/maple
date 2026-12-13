@@ -101,7 +101,7 @@ import {
 } from "./dashboards"
 import { ErrorDetailOutput, FindErrorsOutput } from "./errors"
 import { QueryPromqlOutput } from "./promql"
-import { GetMetricExemplarsOutput } from "./metrics"
+import { GetMetricDistributionOutput, GetMetricExemplarsOutput } from "./metrics"
 import { GetMcpServerOverviewOutput, ListMcpServersOutput } from "./mcp-servers"
 import { GetInvestigationOutput } from "./investigations"
 import {
@@ -287,6 +287,7 @@ export const McpToolOutputs = {
 	get_incident_timeline: GetIncidentTimelineOutput,
 	get_ingest_setup: GetIngestSetupOutput,
 	get_investigation: GetInvestigationOutput,
+	get_metric_distribution: GetMetricDistributionOutput,
 	get_metric_exemplars: GetMetricExemplarsOutput,
 	get_mcp_server_overview: GetMcpServerOverviewOutput,
 	list_mcp_servers: ListMcpServersOutput,
