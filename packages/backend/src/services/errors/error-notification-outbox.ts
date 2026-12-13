@@ -75,6 +75,8 @@ export const makeErrorNotificationOutbox = (
 		value: payload.count,
 		sampleCount: payload.count,
 		linkUrl: issueLinkUrl(payload.issueId),
+		// When the row was queued, so a retry or reclaim sends the same body under the same key.
+		occurredAtMs: row.createdAt,
 	})
 
 	/**

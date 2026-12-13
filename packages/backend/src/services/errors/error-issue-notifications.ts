@@ -55,6 +55,7 @@ const make = Effect.gen(function* () {
 				value: row.occurrenceCount,
 				sampleCount: row.occurrenceCount,
 				linkUrl: issueLinkUrl(row.id),
+				occurredAtMs: row.updatedAt,
 			})
 			.pipe(Effect.asVoid)
 	})
@@ -88,6 +89,7 @@ const make = Effect.gen(function* () {
 				value: row.occurrenceCount,
 				sampleCount: row.occurrenceCount,
 				linkUrl: issueLinkUrl(row.id),
+				occurredAtMs: row.claimedAt ?? row.updatedAt,
 			})
 			.pipe(Effect.asVoid)
 	})

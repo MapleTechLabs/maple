@@ -3,8 +3,8 @@
 // AlertsService workers on one PGlite database, comparing the row and the workers after each step.
 // The all-clear model is not mapped yet: its steps sit inside transactions, which one PGlite
 // connection cannot hold open beside another worker's statements.
-import { EmailAlertDestinationConfig } from "@maple/domain/http"
-import { leaseCases } from "@maple/alerting-core/delivery-lease-oracle-model"
+import { EmailAlertDestinationConfig, WebhookAlertDestinationConfig } from "@maple/domain/http"
+import { leaseCases, STALLED_TRACE } from "@maple/alerting-core/delivery-lease-oracle-model"
 import { describe, expect, it } from "@effect/vitest"
 import { Conform, type Oracle } from "@maple/oracle"
 import type { QueryOptions, Results } from "@electric-sql/pglite"
@@ -17,7 +17,6 @@ import {
 	Effect,
 	Exit,
 	Layer,
-	Number as Num,
 	Option,
 	Schema,
 	String as Str,
@@ -76,7 +75,17 @@ interface Worker {
 
 interface Provider {
 	sends: number
+	/** Alerts the destination shows: a webhook receiver counts each new `idempotency-key` once. */
+	effects: number
+	readonly keys: Set<string>
 }
+
+/** Email has no idempotency key; the webhook receiver dedupes on the key `keyOf` reads. */
+type Destination =
+	| { readonly kind: "email" }
+	| { readonly kind: "webhook"; readonly keyOf: (key: string, worker: Worker) => string }
+
+const HOOK_URL = "https://example.com/maple-hook"
 
 type WorkerContext = Effect.Success<ReturnType<typeof buildWorker>>
 
@@ -178,19 +187,47 @@ const gatedDatabase = (db: TestDb, worker: Worker) => {
 	)
 }
 
-const buildWorker = (db: TestDb, worker: Worker, provider: Provider) => {
-	const email = {
-		...stubEmailService(),
-		send: () =>
-			Effect.gen(function* () {
-				worker.sending = true
-				yield* Deferred.await(worker.landed)
-				provider.sends += 1
-				worker.sent = true
-			}),
-	}
+/** The send blocks until the path lands it, then reaches the provider. */
+const landSend = (worker: Worker, provider: Provider, key: Option.Option<string>) =>
+	Effect.gen(function* () {
+		worker.sending = true
+		yield* Deferred.await(worker.landed)
+		provider.sends += 1
+		const fresh = Option.match(key, { onNone: () => true, onSome: (k) => !provider.keys.has(k) })
+		if (fresh) provider.effects += 1
+		Option.map(key, (k) => provider.keys.add(k))
+		worker.sent = true
+	})
+
+const buildWorker = (db: TestDb, worker: Worker, provider: Provider, destination: Destination) => {
 	const warehouse = makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows })
-	return Layer.build(makeLayer({ ...db, layer: gatedDatabase(db, worker) }, warehouse, {}, email))
+	const layer = { ...db, layer: gatedDatabase(db, worker) }
+	if (destination.kind === "email") {
+		const email = { ...stubEmailService(), send: () => landSend(worker, provider, Option.none()) }
+		return Layer.build(makeLayer(layer, warehouse, {}, email))
+	}
+	const receiver: typeof fetch = (input, init) =>
+		(typeof input === "string" ? input : input instanceof URL ? input.href : input.url) !== HOOK_URL
+			? Promise.resolve(new Response("", { status: 404 }))
+			: Effect.runPromise(
+					landSend(
+						worker,
+						provider,
+						Option.map(
+							Option.fromNullishOr(new Headers(init?.headers).get("idempotency-key")),
+							(key) => destination.keyOf(key, worker),
+						),
+					),
+				).then(() => new Response("", { status: 200 }))
+	// The send waits on the path for ticks at a time, longer than the default delivery timeout.
+	return Layer.build(
+		makeLayer(
+			layer,
+			warehouse,
+			{ fetch: receiver, deliveryTimeoutMs: () => 600_000 },
+			stubEmailService(),
+		),
+	)
 }
 
 /** Waits, on the real event loop, until `ready` holds. */
@@ -206,7 +243,7 @@ const until = (ready: () => boolean, what: string) =>
 
 const settle = TestClock.withLive(Effect.sleep("10 millis"))
 
-const seed = (db: TestDb) =>
+const seed = (db: TestDb, kind: Destination["kind"]) =>
 	Effect.gen(function* () {
 		const alerts = yield* alertServices
 		const orgId = asOrgId("org_conform")
@@ -216,12 +253,19 @@ const seed = (db: TestDb) =>
 				orgId,
 				userId,
 				adminGrants,
-				new EmailAlertDestinationConfig({
-					type: "email",
-					name: "On-call inbox",
-					enabled: true,
-					memberUserIds: [asUserId("user_ops")],
-				}),
+				kind === "email"
+					? new EmailAlertDestinationConfig({
+							type: "email",
+							name: "On-call inbox",
+							enabled: true,
+							memberUserIds: [asUserId("user_ops")],
+						})
+					: new WebhookAlertDestinationConfig({
+							type: "webhook",
+							name: "Receiver",
+							enabled: true,
+							url: HOOK_URL,
+						}),
 			),
 		)
 		const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
@@ -268,23 +312,29 @@ const seed = (db: TestDb) =>
 
 const tickOf = (clock: number) => (clock - BASE - ((clock - BASE) % TICK)) / TICK
 
-const setup = Effect.gen(function* () {
-	const db = yield* Effect.acquireRelease(
-		Effect.sync(() => createTestDb()),
-		(opened) => Effect.promise(() => opened.close()),
-	)
-	const provider: Provider = { sends: 0 }
-	const workers = yield* Effect.forEach(["w1", "w2"], (name) => {
-		const state = newWorker(name)
-		return Effect.map(buildWorker(db, state, provider), (context) => ({ state, context }))
+const setup = (destination: Destination) =>
+	Effect.gen(function* () {
+		const db = yield* Effect.acquireRelease(
+			Effect.sync(() => createTestDb()),
+			(opened) => Effect.promise(() => opened.close()),
+		)
+		const provider: Provider = { sends: 0, effects: 0, keys: new Set() }
+		const workers = yield* Effect.forEach(["w1", "w2"], (name) => {
+			const state = newWorker(name)
+			return Effect.map(buildWorker(db, state, provider, destination), (context) => ({
+				state,
+				context,
+			}))
+		})
+		yield* TestClock.setTime(BASE)
+		yield* Effect.forEach(
+			Arr.take(workers, 1),
+			({ context }) => Effect.provide(seed(db, destination.kind), context),
+			{ discard: true },
+		)
+		const ctx: Ctx = { db, provider, workers }
+		return ctx
 	})
-	yield* TestClock.setTime(BASE)
-	yield* Effect.forEach(Arr.take(workers, 1), ({ context }) => Effect.provide(seed(db), context), {
-		discard: true,
-	})
-	const ctx: Ctx = { db, provider, workers }
-	return ctx
-})
 
 const RetryRow = Schema.Struct({
 	attempt_number: Schema.Number,
@@ -433,6 +483,7 @@ const observe = (ctx: Ctx) =>
 		return {
 			now: tickOf(clock),
 			sends: ctx.provider.sends,
+			effects: ctx.provider.effects,
 			status: Arr.some(rows, (row) => row.status === "success")
 				? "success"
 				: Option.isSome(holder)
@@ -450,11 +501,15 @@ const observe = (ctx: Ctx) =>
 		}
 	})
 
-const driver = {
-	setup,
+const makeDriver = (destination: Destination) => ({
+	setup: setup(destination),
 	apply: step,
 	abstract: observe,
-}
+})
+
+const driver = makeDriver({ kind: "email" })
+/** A receiver that dedupes on `idempotency-key`, as the webhook docs ask. */
+const webhookDriver = makeDriver({ kind: "webhook", keyOf: (key) => key })
 
 // A send stopped for its lease fails the attempt and queues a retry a minute out, where the
 // model leaves the row to its lease. Either way nobody holds it, so both read as queued.
@@ -470,6 +525,7 @@ const view = (s: LeaseState) => {
 	return {
 		now: s.now,
 		sends: s.sends,
+		effects: s.effects,
 		status: stopped(s) ? "queued" : s.status,
 		claimedBy: held ? s.claimedBy : "none",
 		expires: held ? s.expires : 0,
@@ -537,13 +593,12 @@ describe("AlertDeliveryLease known divergences", () => {
 		}),
 	)
 
-	// Open race (delivery-lease.oracle-model.ts StalledFinalize): the success write stalls past the
-	// lease, so a second worker claims the row and sends the page again.
-	const stalled = words(leaseCases.StalledFinalize.expected.actions)
+	// The success write stalls past the lease, so a second worker claims the row and sends again.
+	const stalled = words(STALLED_TRACE)
 
-	it.effect("StalledFinalize: the real workers follow the model's double-send trace", () =>
+	it.effect("StalledFinalize: a webhook receiver deduping on idempotency-key shows one alert", () =>
 		Effect.gen(function* () {
-			const report = yield* Conform.check(leaseCases.StalledFinalize.model, driver, {
+			const report = yield* Conform.check(leaseCases.StalledFinalize.model, webhookDriver, {
 				abstraction: view,
 				paths: [stalled],
 			})
@@ -551,17 +606,27 @@ describe("AlertDeliveryLease known divergences", () => {
 		}),
 	)
 
-	it.effect("StalledFinalize: NoDoubleSend fails on the real workers too (known open race)", () =>
+	it.effect("StalledFinalize: email has no idempotency key and still mails twice (known open)", () =>
 		Effect.gen(function* () {
-			// A system that kept NoDoubleSend would match this capped view; the real one sends twice.
+			const report = yield* Conform.check(leaseCases.StalledFinalizeNoKey.model, driver, {
+				abstraction: view,
+				paths: [stalled],
+			})
+			expect(report).toEqual({ paths: 1, steps: stalled.length })
+		}),
+	)
+
+	it.effect("calibration: a key that changes with the claim is caught as a second alert", () =>
+		Effect.gen(function* () {
+			const perClaim = makeDriver({ kind: "webhook", keyOf: (key, worker) => `${key}@${worker.id}` })
 			const failure = yield* Effect.flip(
-				Conform.check(leaseCases.StalledFinalize.model, driver, {
-					abstraction: (s) => ({ ...view(s), sends: Num.min(s.sends, 1) }),
+				Conform.check(leaseCases.StalledFinalize.model, perClaim, {
+					abstraction: view,
 					paths: [stalled],
 				}),
 			)
 			expect(failure.actions).toEqual(stalled)
-			expect(failure.message).toContain("at .sends the system has 2, the model 1")
+			expect(failure.message).toContain("at .effects the system has 2, the model 1")
 		}),
 	)
 
