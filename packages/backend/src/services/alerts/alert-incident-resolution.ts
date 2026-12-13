@@ -4,6 +4,7 @@ import {
 	AlertIncidentResolvedError,
 	AlertPersistenceError,
 	type AlertRuleId,
+	type AlertSilenceId,
 	type OrgId,
 	UNGROUPED_GROUP_KEY,
 } from "@maple/domain/http"
@@ -516,6 +517,33 @@ export const makeAlertIncidentResolution = (options: {
 		// is a warehouse read per group) before any write. Where it goes is decided in the resolve.
 		const silences = yield* activeSilences(orgId, timestamp)
 		const noPreread: NotificationPreread = { priorDeliveries: {}, destinations: new Map() }
+		// A flap-suppressed incident owes an all-clear only where a page reached: one with none
+		// skips its chart here. The resolve re-reads, and builds a payload if a page landed since.
+		const flapCandidateIds = Arr.map(
+			Arr.filter(candidates, (c) => toldNobody(c.incident)),
+			(c) => c.incident.id,
+		)
+		const pagedBefore = Arr.isReadonlyArrayNonEmpty(flapCandidateIds)
+			? yield* dbExecute((db) => db.run(pagedDestinationsByIncidentQuery(orgId, flapCandidateIds)))
+			: []
+		const pagedBeforeIds = new Set(Arr.map(pagedBefore, (row) => row.incidentId))
+		const allClearPayload = (
+			resolveRule: NormalizedRule,
+			resolvedIncident: AlertIncidentRow,
+			evaluation: EvaluatedRule,
+			silenceId: AlertSilenceId | null,
+		) =>
+			prepareIncidentNotification(
+				orgId,
+				resolveRule,
+				resolvedIncident,
+				evaluation,
+				"resolve",
+				timestamp,
+				silenceId,
+				true,
+				noPreread,
+			).pipe(Effect.map((notification) => notification.payload))
 		const prepared = yield* Effect.forEach(
 			candidates,
 			({ incident, gate }) =>
@@ -543,17 +571,10 @@ export const makeAlertIncidentResolution = (options: {
 						...clearedAcknowledgement,
 						updatedAt: timestamp,
 					}
-					const { payload } = yield* prepareIncidentNotification(
-						orgId,
-						resolveRule,
-						resolvedIncident,
-						evaluation,
-						"resolve",
-						timestamp,
-						silenceId,
-						true,
-						noPreread,
-					)
+					const payload =
+						toldNobody(incident) && !pagedBeforeIds.has(incident.id)
+							? null
+							: yield* allClearPayload(resolveRule, resolvedIncident, evaluation, silenceId)
 					return {
 						incident,
 						gate,
@@ -601,42 +622,51 @@ export const makeAlertIncidentResolution = (options: {
 							Arr.flatMap(resolvedPrepared, (p) => p.resolveRule.destinationIds),
 						)
 					: noPreread
-				const resolved = Arr.map(resolvedPrepared, (p) => ({
-					...p,
-					// Built with its payload above (`withPayload`), so never null here.
-					deliveries:
-						p.payload === null
-							? []
-							: buildIncidentDeliveries(
-									orgId,
-									p.resolveRule,
-									p.incident.id,
-									"resolve",
-									timestamp,
-									p.silenceId,
-									p.payload,
-									preread.priorDeliveries[p.incident.id] ?? [],
-									preread.destinations,
-								),
-				}))
 				const flapIds = Arr.map(
-					Arr.filter(resolved, (p) => toldNobody(p.incident)),
+					Arr.filter(resolvedPrepared, (p) => toldNobody(p.incident)),
 					(p) => p.incident.id,
 				)
 				const pagedRows = Arr.isReadonlyArrayNonEmpty(flapIds)
 					? yield* db.run(pagedDestinationsByIncidentQuery(orgId, flapIds))
 					: []
 				const pagedByIncident = Arr.groupBy(pagedRows, (row) => row.incidentId ?? "")
-				const outcomes = Arr.map(resolved, (p) => {
-					const flapPaged = toldNobody(p.incident)
-						? toDestinationSet(pagedByIncident[p.incident.id] ?? [])
-						: undefined
-					const owed =
-						flapPaged === undefined
-							? p.deliveries
-							: Arr.filter(p.deliveries, (delivery) => flapPaged.has(delivery.destinationId))
-					return { ...p, flapPaged, owed }
-				})
+				const outcomes = yield* Effect.forEach(resolvedPrepared, (p) =>
+					Effect.gen(function* () {
+						const flapPaged = toldNobody(p.incident)
+							? toDestinationSet(pagedByIncident[p.incident.id] ?? [])
+							: undefined
+						// Skipped above, but a page landed since: build its payload now.
+						const payload =
+							p.payload === null && flapPaged !== undefined && flapPaged.size > 0
+								? yield* allClearPayload(
+										p.resolveRule,
+										p.resolvedIncident,
+										p.evaluation,
+										p.silenceId,
+									)
+								: p.payload
+						const deliveries =
+							payload === null
+								? []
+								: buildIncidentDeliveries(
+										orgId,
+										p.resolveRule,
+										p.incident.id,
+										"resolve",
+										timestamp,
+										p.silenceId,
+										payload,
+										preread.priorDeliveries[p.incident.id] ?? [],
+										preread.destinations,
+									)
+						const owed =
+							flapPaged === undefined
+								? deliveries
+								: Arr.filter(deliveries, (delivery) => flapPaged.has(delivery.destinationId))
+						return { ...p, flapPaged, owed }
+					}),
+				)
+				const resolved = outcomes
 				yield* insertIncidentDeliveries(
 					db,
 					Arr.flatMap(outcomes, (o) =>

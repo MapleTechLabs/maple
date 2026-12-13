@@ -53,7 +53,10 @@ const insideSpan = (span: Tracer.AnySpan | undefined, name: string): boolean =>
 const runOrphanTicks = (
 	onProbe: (testDb: TestDb) => Effect.Effect<void>,
 	onChart: (testDb: TestDb) => Effect.Effect<void> = () => Effect.void,
+	beforeSecondTick: (testDb: TestDb) => Effect.Effect<void> = () => Effect.void,
 ) => {
+	// Warehouse reads made inside orphan resolution after its probes: the all-clears' charts.
+	const orphanChartReads = Ref.makeUnsafe(0)
 	const testDb = createTestDb(trackedDbs)
 	const state = { tracesAggregateRows: Arr.map(services, breaching) }
 	const base = makeWarehouseStub(state)
@@ -74,13 +77,13 @@ const runOrphanTicks = (
 				: base.compiledQueryFirst(tenant, compiled, options)
 		},
 		compiledQuery: (tenant, compiled, options) =>
-			Effect.andThen(
-				Effect.flatMap(
-					Ref.modify(chartHook, (n) => [n === 1, n === 1 ? 2 : n]),
-					(fire) => (fire ? onChart(testDb) : Effect.void),
-				),
-				base.compiledQuery(tenant, compiled, options),
-			),
+			Effect.gen(function* () {
+				const span = yield* Effect.currentSpan.pipe(Effect.orElseSucceed(() => undefined))
+				if (insideSpan(span, ORPHAN_SPAN)) yield* Ref.update(orphanChartReads, (n) => n + 1)
+				const fire = yield* Ref.modify(chartHook, (n) => [n === 1, n === 1 ? 2 : n])
+				if (fire) yield* onChart(testDb)
+				return yield* base.compiledQuery(tenant, compiled, options)
+			}),
 	}
 	// Counts the database round trips orphan resolution makes, each a Hyperdrive call in production.
 	const orphanRoundTrips = Ref.makeUnsafe(0)
@@ -146,6 +149,7 @@ const runOrphanTicks = (
 		assert.lengthOf(opened, GROUPS)
 
 		state.tracesAggregateRows = [breaching("svc-00")]
+		yield* beforeSecondTick(testDb)
 		yield* TestClock.adjust(Duration.minutes(1))
 		yield* alerts.runSchedulerTick()
 
@@ -165,6 +169,7 @@ const runOrphanTicks = (
 			otherDestinationId: other.id,
 			stateRows: stateRows?.n ?? 0,
 			roundTrips: yield* Ref.get(orphanRoundTrips),
+			chartReads: yield* Ref.get(orphanChartReads),
 		}
 	}).pipe(Effect.provide(makeLayer(countingDb, stub, { fetch: okFetch })))
 }
@@ -241,6 +246,29 @@ describe("AlertsService orphaned group resolution", () => {
 					e.incidentId === svc01.value.id,
 			)
 			assert.lengthOf(toOther, 1)
+		}),
+	)
+
+	it.effect("builds no chart for a flap-suppressed orphan that paged nobody", () =>
+		Effect.gen(function* () {
+			// Every incident's trigger was flap-suppressed: an inherited anchor and no page landed.
+			const result = yield* runOrphanTicks(
+				() => Effect.void,
+				() => Effect.void,
+				(testDb) =>
+					Effect.promise(() =>
+						testDb.pglite.exec(
+							`update alert_incidents set last_delivered_event_type = null, last_notified_at = now();
+							 delete from alert_delivery_events;`,
+						),
+					),
+			)
+			assert.lengthOf(
+				Arr.filter(result.incidents, (i) => i.status === "resolved"),
+				GROUPS - 1,
+			)
+			assert.isFalse(Arr.some(result.events, (e) => e.eventType === "resolve"))
+			assert.strictEqual(result.chartReads, 0)
 		}),
 	)
 
