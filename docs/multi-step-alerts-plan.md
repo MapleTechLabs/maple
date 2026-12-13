@@ -216,7 +216,7 @@ Behind a `alertFlows` rollout flag until phase 3 ships.
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `alert-flows/domain`      | Graph schema, validation, sentence summary, pure run interpreter, Oracle run model                                                    | main                                         |
 | `alert-flows/storage-api` | Tables + migration, `AlertFlowsService` (versions), HTTP API, `alertFlows` rollout flag                                               | domain                                       |
-| `alert-flows/engine`      | Run starter hooked into rule transitions, tick advancing runs, v1 node executors, shadow mode, spans                                  | storage-api                                  |
+| `alert-flows/engine`      | Run starter hooked into rule transitions, tick advancing runs, workflow activities, shadow mode, spans                                | storage-api                                  |
 | `alert-flows/canvas`      | `/alerts/flows` list, canvas editor on the service map's xyflow canvas (+ handle connect), inspector, run detail, Add steps, lab page | domain (fixtures), storage-api for live data |
 | `alert-flows/backtest`    | Replay over `alert_checks`, edge counts overlay                                                                                       | engine, canvas                               |
 | `alert-flows/agents`      | MCP tools above, outputs in `mcp-outputs`, v2 resource                                                                                | storage-api, backtest                        |
@@ -273,8 +273,7 @@ one incident. Ack, resolve and escalation work on it as on any incident.
   `PgWorkflowEngine`. Every node's decision and side effect is memoized in `alert_flow_activities`,
   durable timers and external signals (`TriggerEnded`, `IncidentAcknowledged`, `IncidentResolved`,
   `Workflow/InterruptSignal`, per-node investigation completions) live in `alert_flow_deferreds`,
-  and multi-input non-correlate nodes use AND-join semantics across upstream branches. Legacy
-  `engine_version = 1` rows drain on the previous token walker until finished.
+  and multi-input non-correlate nodes use AND-join semantics across upstream branches.
 - **Acts.** `AlertsService.flowAct` opens one incident per run (`flow_id`, `flow_run_id`, named
   after the flow), queues deliveries, starts the chain or opens a status page incident on the
   named component. It locks the run row on the claim's attempt and commits `alert_flow_runs`

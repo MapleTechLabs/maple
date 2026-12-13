@@ -16,59 +16,26 @@ import {
 	parsePullRequestUrl,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import {
-	ErrorIssues,
-	type ErrorIssueRow,
-	ErrorIssueStates,
-	OrgClickHouseSettings,
-	OrgIngestKeys,
-} from "@maple/db/tables"
-import { CH, parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Cause, Clock, Context, DateTime, Effect, Layer, Option, Ref } from "effect"
-import { STALE_MS, sweepAbandonedInvestigations } from "@maple/backend/services/errors/investigation-stale"
+import { ErrorIssues } from "@maple/db/tables"
+import { parseWarehouseDateTime } from "@maple/query-engine"
+import { Clock, Context, Effect, Layer } from "effect"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { selectDistinctOrgIds } from "@maple/backend/platform/distinct-org-ids"
 import { Env } from "@maple/backend/platform/Env"
 import { NotificationDispatcher } from "@maple/backend/services/alerts/NotificationDispatcher"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { EdgeCacheService } from "@maple/cache"
-import { runWarehouseOrgTurn } from "@maple/backend/services/warehouse/warehouse-org-quarantine"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueWorkflowService, leaseConflict } from "./ErrorIssueWorkflowService"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
 import { ErrorPolicyService } from "./ErrorPolicyService"
 import { makeErrorDatabaseExecute } from "./error-persistence"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { systemTenant } from "@maple/backend/services/auth/system-tenant"
-import { makeErrorNotificationOutbox } from "./error-notification-outbox"
-import { makeAdvanceIdleCursors } from "./error-idle-cursors"
-import { makeErrorOrgEvaluation } from "./error-org-evaluation"
-import { SYSTEM_USER_ID, TICK_MINUTE_MS, ERROR_ACTIVE_DISCOVERY_WINDOW_MS } from "./error-tick-window"
+import { ErrorTick } from "./error-tick"
+import { ErrorIssueNotifications } from "./error-issue-notifications"
 
 export { CANDIDATE_RETENTION_MS, NOTIFICATION_DELIVERY_PRUNE_BATCH } from "./error-org-evaluation"
 
-/** Wait one full minute beyond bucket close so ordinary OTLP/exporter lag lands
- * before the event-time cursor makes the bucket immutable. */
-const TICK_INGESTION_LAG_MS = TICK_MINUTE_MS
-// Last-known active-org set, cached so a discovery failure can fail CLOSED
-// (reuse the previous active set) instead of fanning out to every known org —
-// the latter melts the warehouse exactly when it is already struggling. Keyed
-// globally (discovery is cross-org, one set covers the whole managed workspace).
-// TTL generous enough to survive a multi-hour warehouse brown-out; a slightly
-// stale set only costs a few cheap empty scans of recently-idle orgs.
-const ACTIVE_ORGS_CACHE_BUCKET = "errors-active-orgs"
-const ACTIVE_ORGS_CACHE_KEY = "active"
-const ACTIVE_ORGS_CACHE_TTL_S = 6 * 60 * 60
-
-/**
- * Retention runs one tick an hour. The phase is bucketed on the CRON period,
- * not on the evaluator's catch-up window: the alerting cron fires every minute,
- * so lifecycle work is bucketed on that one-minute cadence.
- */
-const RETENTION_PHASE_PERIOD_MS = 60_000
-const RETENTION_PHASE_EVERY_N_TICKS = 60
 const DEFAULT_LEASE_DURATION_MS = 30 * 60_000
 export interface ErrorsServiceApi {
 	readonly transitionIssue: (
@@ -167,131 +134,14 @@ const make: Effect.Effect<
 	const database = yield* Database
 	const actorService = yield* ErrorActorsService
 	const workflow = yield* ErrorIssueWorkflowService
-	const policies = yield* ErrorPolicyService
 	const fixVerification = yield* IssueFixVerificationService
-	const loadPolicyRow = policies.loadNotificationPolicyRow
-	const parsePolicyDestinations = policies.parseNotificationDestinationIds
-	const warehouse = yield* WarehouseQueryService
-	const orgChSettings = yield* OrgClickHouseSettingsService
-	const edgeCache = yield* EdgeCacheService
-	const env = yield* Env
-	const dispatcher = yield* NotificationDispatcher
-
-	const processOrg = yield* makeErrorOrgEvaluation
 	const dbExecute = makeErrorDatabaseExecute(database, "ErrorsService")
 
-	const advanceIdleCursors = makeAdvanceIdleCursors(dbExecute, warehouse, edgeCache)
-
-	// The tick historically scanned the warehouse for every org that ever held
-	// an ingest key — overwhelmingly idle orgs with zero recent errors, which
-	// dominated Tinybird CPU. Instead, run ONE cross-org scan of recent error
-	// events (pinned to managed Tinybird) and only scan orgs that show up.
-	// BYO-ClickHouse orgs are invisible to that scan, so they are always treated
-	// as active. Fails CLOSED: discovery fails precisely when the warehouse is
-	// stressed, so the old "scan every known org" fallback amplified the outage
-	// into a fan-out storm. Instead reuse the last-known active set from cache;
-	// if none, fall back to just the BYO set. Orgs with existing issue/incident
-	// state are still scanned by the caller (`withState`), so auto-resolution
-	// keeps working even when discovery is down.
-
-	const resolveActiveOrgs = Effect.fn("ErrorsService.resolveActiveOrgs")(function* (
-		knownOrgs: ReadonlyArray<OrgId>,
-		nowMs: number,
-	) {
-		yield* Effect.annotateCurrentSpan("maple.errors.known_orgs", knownOrgs.length)
-		const byoRows = yield* dbExecute((db) =>
-			db.run(PG.from(OrgClickHouseSettings).select("orgId").distinct()),
-		).pipe(Effect.option)
-		// Without the BYO set an org on its own warehouse reads as idle, and
-		// managed discovery says nothing about its data: not a discovered result.
-		const byoKnown = Option.isSome(byoRows)
-		const byo = new Set<OrgId>(
-			Arr.map(
-				Option.getOrElse(byoRows, () => []),
-				(r) => r.orgId,
-			),
-		)
-
-		const [routingOrg] = knownOrgs
-		if (routingOrg === undefined) {
-			yield* Effect.annotateCurrentSpan({
-				"maple.errors.active_orgs": byo.size,
-				"maple.errors.failed_closed": false,
-			})
-			return { active: byo, discovered: byoKnown }
-		}
-
-		const compiled = CH.compile(CH.activeOrgsByErrorEventsQuery(), {
-			startTime: DateTime.makeUnsafe(nowMs - ERROR_ACTIVE_DISCOVERY_WINDOW_MS),
-		})
-		return yield* warehouse
-			.crossOrgQuery(systemTenant(routingOrg, SYSTEM_USER_ID), compiled, {
-				// Bound the one cross-org scan (no OrgId predicate ⇒ can't prune the
-				// primary key): abort server-side at 5s instead of riding the ~30s
-				// client timeout when the warehouse is slow.
-				profile: "discovery",
-				context: "errorActiveOrgsDiscovery",
-				justification:
-					"enumerate orgs with recent error events so the error-issue sweep skips idle orgs",
-			})
-			.pipe(
-				Effect.map((rows) => {
-					const active = new Set<OrgId>(byo)
-					for (const row of rows) {
-						active.add(row.orgId)
-					}
-					return { active: active, discovered: byoKnown }
-				}),
-				Effect.tap(({ active }) =>
-					Effect.annotateCurrentSpan({
-						"maple.errors.active_orgs": active.size,
-						"maple.errors.failed_closed": false,
-					}),
-				),
-				// Cache the freshly-discovered set so a later discovery failure can
-				// reuse it instead of fanning out to all known orgs. Best-effort.
-				Effect.tap(({ active }) =>
-					edgeCache
-						.rawPut(
-							ACTIVE_ORGS_CACHE_BUCKET,
-							ACTIVE_ORGS_CACHE_KEY,
-							[...active],
-							ACTIVE_ORGS_CACHE_TTL_S,
-						)
-						.pipe(Effect.ignore),
-				),
-				// Fail CLOSED on a genuine discovery failure: reuse the last-known active
-				// set. Interrupts (isolate teardown) are NOT failures — re-raise them so
-				// the tick cancels promptly instead of running the fallback.
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.gen(function* () {
-								yield* Effect.logWarning(
-									"Error active-org discovery failed; reusing last-known active set",
-								).pipe(Effect.annotateLogs({ error: summarizeCause(cause) }))
-								const cached = yield* edgeCache
-									.rawGet<ReadonlyArray<string>>(
-										ACTIVE_ORGS_CACHE_BUCKET,
-										ACTIVE_ORGS_CACHE_KEY,
-									)
-									.pipe(Effect.orElseSucceed(() => Option.none<ReadonlyArray<string>>()))
-								const active = new Set<string>(byo)
-								for (const orgId of Option.getOrElse(
-									cached,
-									() => [] as ReadonlyArray<string>,
-								)) {
-									active.add(orgId)
-								}
-								yield* Effect.annotateCurrentSpan({
-									"maple.errors.active_orgs": active.size,
-									"maple.errors.failed_closed": true,
-								})
-								return { active: active, discovered: false }
-							}),
-				),
-			)
-	})
+	const notifications = yield* ErrorIssueNotifications.make
+	const { maybeNotifyClaim, maybeNotifyTransition } = notifications
+	const { runTick } = yield* ErrorTick.make.pipe(
+		Effect.provideService(ErrorIssueNotifications, notifications),
+	)
 
 	const { touchActor } = actorService
 	const { requireIssue, hydrateIssue, recordEvent, applyTransition } = workflow
@@ -635,214 +485,6 @@ const make: Effect.Effect<
 			return yield* hydrateIssue(orgId, next)
 		},
 	)
-	const issueLinkUrl = (issueId: string) =>
-		`${env.MAPLE_APP_BASE_URL}/errors/issues/${encodeURIComponent(issueId)}`
-
-	const maybeNotifyTransition = Effect.fn("ErrorsService.maybeNotifyTransition")(function* (
-		orgId: OrgId,
-		actorId: ActorId | null,
-		row: ErrorIssueRow,
-		fromState: WorkflowState,
-	) {
-		const policyRow = yield* loadPolicyRow(orgId)
-		if (!policyRow || !policyRow.enabled) return
-		const toState = row.workflowState
-		if (toState === fromState) return
-		const destinationIds = parsePolicyDestinations(policyRow.destinationIdsJson)
-		if (destinationIds.length === 0) return
-
-		const shouldNotify =
-			(toState === "in_review" && policyRow.notifyOnTransitionInReview) ||
-			(toState === "done" && policyRow.notifyOnTransitionDone)
-		if (!shouldNotify) return
-
-		yield* dispatcher
-			.dispatch(orgId, destinationIds, {
-				deliveryKey: `err:${orgId}:${row.id}:transition:${toState}:${row.updatedAt}`,
-				ruleId: row.id,
-				ruleName: `${row.exceptionType} in ${row.serviceName}`,
-				groupKey: row.serviceName,
-				signalType: "error_rate",
-				severity: policyRow.severity,
-				comparator: "gte",
-				threshold: policyRow.minOccurrenceCount,
-				eventType: toState === "done" ? "resolve" : "trigger",
-				incidentId: row.id,
-				incidentStatus: toState === "done" ? "resolved" : "open",
-				dedupeKey: `error:${orgId}:${row.id}`,
-				windowMinutes: 2,
-				value: row.occurrenceCount,
-				sampleCount: row.occurrenceCount,
-				linkUrl: issueLinkUrl(row.id),
-			})
-			.pipe(Effect.asVoid)
-	})
-
-	const maybeNotifyClaim = Effect.fn("ErrorsService.maybeNotifyClaim")(function* (
-		orgId: OrgId,
-		actorId: ActorId,
-		row: ErrorIssueRow,
-	) {
-		const policyRow = yield* loadPolicyRow(orgId)
-		if (!policyRow || !policyRow.enabled) return
-		if (!policyRow.notifyOnClaim) return
-		const destinationIds = parsePolicyDestinations(policyRow.destinationIdsJson)
-		if (destinationIds.length === 0) return
-
-		yield* dispatcher
-			.dispatch(orgId, destinationIds, {
-				deliveryKey: `err:${orgId}:${row.id}:claim:${row.claimedAt ?? row.updatedAt}`,
-				ruleId: row.id,
-				ruleName: `${row.exceptionType} in ${row.serviceName}`,
-				groupKey: row.serviceName,
-				signalType: "error_rate",
-				severity: policyRow.severity,
-				comparator: "gte",
-				threshold: policyRow.minOccurrenceCount,
-				eventType: "trigger",
-				incidentId: row.id,
-				incidentStatus: "open",
-				dedupeKey: `error:${orgId}:${row.id}:claim`,
-				windowMinutes: 2,
-				value: row.occurrenceCount,
-				sampleCount: row.occurrenceCount,
-				linkUrl: issueLinkUrl(row.id),
-			})
-			.pipe(Effect.asVoid)
-	})
-
-	const processNotificationOutbox = makeErrorNotificationOutbox(dbExecute, dispatcher, issueLinkUrl)
-
-	// Align to the latest completed minute. Per-org cursor leases serialize
-	// overlapping cron invocations; the cursor advances atomically with issue,
-	// incident, audit-event, and notification-outbox writes.
-	const runTick: ErrorsServiceApi["runTick"] = Effect.gen(function* () {
-		const nowMs = yield* Clock.currentTimeMillis
-		const cutoffMs = Math.floor(nowMs / TICK_MINUTE_MS) * TICK_MINUTE_MS - TICK_INGESTION_LAG_MS
-
-		const retentionRan =
-			Math.floor(nowMs / RETENTION_PHASE_PERIOD_MS) % RETENTION_PHASE_EVERY_N_TICKS === 0
-
-		// `error_issue_states` and `error_issues` hold hundreds of thousands of rows
-		// across a couple dozen orgs, so a plain `SELECT DISTINCT` scanned 160k/270k
-		// rows a call — together ~36% of all database CPU. Walk the btree instead.
-		// `org_ingest_keys` stays a plain DISTINCT on purpose: it is ~1 row per org,
-		// where a loose index scan costs an index descent per row and wins nothing.
-		const [stateOrgs, issueOrgs, ingestOrgs] = yield* Effect.all(
-			[
-				dbExecute((db) => selectDistinctOrgIds(db, ErrorIssueStates)),
-				dbExecute((db) => selectDistinctOrgIds(db, ErrorIssues)),
-				dbExecute((db) => db.run(PG.from(OrgIngestKeys).select("orgId").distinct())),
-			],
-			{ concurrency: "unbounded" },
-		)
-		const knownOrgs = new Set<OrgId>([...stateOrgs, ...issueOrgs, ...Arr.map(ingestOrgs, (r) => r.orgId)])
-
-		const { active: activeOrgs, discovered } = yield* resolveActiveOrgs([...knownOrgs], nowMs)
-		// Orgs that hold issue/incident state must be scanned even with no recent
-		// errors: the scan returning empty is what drives auto-resolution and
-		// aging. Only pure ingest-key-only orgs with neither recent errors nor
-		// existing state are skipped.
-		const withState = new Set<OrgId>([...stateOrgs, ...issueOrgs])
-		const isActive = (org: OrgId) => activeOrgs.has(org) || withState.has(org)
-		// Everything `processOrg` does for an inactive org is a no-op read: lease
-		// expiry, snooze wake-up and stale-incident resolution can only match rows
-		// in error_issues / error_issue_states / error_incidents, and an org holding
-		// any of those is in `withState` by construction. Visiting the rest cost 5
-		// Postgres round-trips each per minute — ~1.6M/day, most of the statement
-		// volume on the database — to discover nothing.
-		const activeScanOrgs = Arr.filter([...knownOrgs], isActive)
-		// Housekeeping for orgs that are not being scanned: a failure here must not
-		// cost the active orgs their tick.
-		const recoveringOrgs = discovered
-			? yield* advanceIdleCursors(
-					Arr.filter([...knownOrgs], (org) => !isActive(org)),
-					cutoffMs,
-					nowMs,
-				).pipe(
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logWarning("Idle error tick cursors were not advanced").pipe(
-									Effect.annotateLogs({ error: summarizeCause(cause) }),
-									Effect.as([] as ReadonlyArray<OrgId>),
-								),
-					),
-				)
-			: []
-
-		const scanOrgs = [...activeScanOrgs, ...recoveringOrgs]
-
-		const emptyResult = {
-			issuesTouched: 0,
-			incidentsOpened: 0,
-			incidentsResolved: 0,
-			issuesReopened: 0,
-			issuesArchived: 0,
-			issuesDeleted: 0,
-			leasesExpired: 0,
-		}
-
-		// One batched read warms the org warehouse-config memo before the fan-out
-		// below, so 4 concurrent fibers do not each miss it cold. Best-effort.
-		yield* orgChSettings
-			.primeRuntimeConfigs(scanOrgs)
-			.pipe(Effect.ignore({ log: "Warn", message: "Failed to prime error tick runtime configs" }))
-
-		const orgFailures = yield* Ref.make(0)
-		const results = yield* Effect.forEach(
-			scanOrgs,
-			(org) =>
-				runWarehouseOrgTurn(edgeCache, org, nowMs, processOrg(org, cutoffMs, nowMs, retentionRan), {
-					skipped: emptyResult,
-					skipMessage: "Skipping org with quarantined warehouse",
-					failureMessage: "Error tick failed for org",
-					failed: Ref.update(orgFailures, (n) => n + 1).pipe(Effect.as(emptyResult)),
-				}),
-			{ concurrency: 4 },
-		)
-
-		const totals = Arr.reduce(results, emptyResult, (acc, r) => ({
-			issuesTouched: acc.issuesTouched + r.issuesTouched,
-			incidentsOpened: acc.incidentsOpened + r.incidentsOpened,
-			incidentsResolved: acc.incidentsResolved + r.incidentsResolved,
-			issuesReopened: acc.issuesReopened + r.issuesReopened,
-			issuesArchived: acc.issuesArchived + r.issuesArchived,
-			issuesDeleted: acc.issuesDeleted + r.issuesDeleted,
-			leasesExpired: acc.leasesExpired + r.leasesExpired,
-		}))
-
-		// Drain after evaluator transactions commit. If delivery fails, the row is
-		// rescheduled with backoff and a future tick retries it.
-		yield* processNotificationOutbox()
-
-		// One statement for every org, outside the per-org loop: an abandoned run is
-		// rare and the matching set is almost always empty, so paying a round-trip per
-		// org to discover that would cost more than the sweep saves.
-		const investigationsAbandoned = yield* dbExecute((db) =>
-			sweepAbandonedInvestigations(db, nowMs),
-		).pipe(Effect.map((rows) => rows.length))
-		if (investigationsAbandoned > 0) {
-			yield* Effect.logWarning("Failed investigations whose agent pass never returned").pipe(
-				Effect.annotateLogs({ count: investigationsAbandoned, budgetMs: STALE_MS }),
-			)
-		}
-
-		yield* Effect.annotateCurrentSpan({
-			"maple.errors.known_orgs": knownOrgs.size,
-			"maple.errors.orgs_scanned": scanOrgs.length,
-			"maple.errors.org_failures": yield* Ref.get(orgFailures),
-			"maple.investigation.abandoned": investigationsAbandoned,
-			...totals,
-		})
-
-		return {
-			orgsProcessed: scanOrgs.length,
-			...totals,
-			retentionRan,
-			investigationsAbandoned,
-		}
-	}).pipe(Effect.withSpan("ErrorsService.runTick"))
 
 	return ErrorsService.of({
 		transitionIssue,

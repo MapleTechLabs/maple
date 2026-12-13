@@ -13,7 +13,6 @@ import {
 	decideInvestigate,
 	decideWait,
 	describeNode,
-	dueTokens,
 	evaluateCondition,
 	firstHoldingGate,
 	insideWeeklyWindow,
@@ -356,7 +355,7 @@ describe("tokens", () => {
 		state = takePort(outage, state, "confirm", "holds", 0)
 		state = takePort(outage, state, "inv", "diagnosis", 0)
 		state = takePort(outage, state, "route", "otherwise", 0)
-		expect(Arr.map(dueTokens(state, 0), (token) => token.nodeId)).toEqual(["page"])
+		expect(Arr.map(state.tokens, (token) => token.nodeId)).toEqual(["page"])
 		state = takePort(outage, state, "page", "out", 0)
 		expect(state.tokens).toEqual([])
 		// A late second arrival at page (say, a replayed timeout) does not queue it again.

@@ -22,7 +22,6 @@ import {
 	AlertNotificationTemplate,
 	AlertRuleDocument,
 	AlertRuleStoredConfigInvalidError,
-	AlertSeverity as AlertSeveritySchema,
 	AlertSignalType as AlertSignalTypeSchema,
 	AlertThresholds as AlertThresholdsSchema,
 	AlertValidationError,
@@ -765,32 +764,17 @@ export const decodeStoredAlertRuleDestinationIds = (
 		),
 	)
 
-/** The rule's tiers; a pre-tier row (`thresholds_json` null) is one tier from its legacy columns. */
 const decodeStoredAlertRuleThresholds = (
 	row: StoredAlertRuleRow,
-	destinationIds: ReadonlyArray<AlertDestinationId>,
 ): Effect.Effect<AlertThresholds, AlertRuleStoredConfigInvalidError> =>
-	row.thresholdsJson === null
-		? decodeStoredRuleComponent(row.id, "thresholds", AlertSeveritySchema, row.severity).pipe(
-				Effect.map((severity) =>
-					Arr.of(
-						legacyAlertThreshold({
-							severity,
-							threshold: row.threshold,
-							thresholdUpper: row.thresholdUpper,
-							destinationIds,
-						}),
-					),
-				),
-			)
-		: decodeStoredRuleComponent(row.id, "thresholds", AlertThresholdsSchema, row.thresholdsJson).pipe(
-				Effect.map(sortAlertThresholds),
-			)
+	decodeStoredRuleComponent(row.id, "thresholds", AlertThresholdsSchema, row.thresholdsJson).pipe(
+		Effect.map(sortAlertThresholds),
+	)
 
 /** The stored condition ticks are judged against; none when the row no longer decodes. */
 export const storedRuleCondition = (row: StoredAlertRuleRow) =>
 	decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson).pipe(
-		Effect.flatMap((destinationIds) => decodeStoredAlertRuleThresholds(row, destinationIds)),
+		Effect.andThen(decodeStoredAlertRuleThresholds(row)),
 		Effect.map((thresholds) => ({ comparator: row.comparator, thresholds })),
 		Effect.option,
 	)
@@ -801,8 +785,8 @@ export const rowToRuleDocument = (
 ): Effect.Effect<AlertRuleDocument, AlertRuleStoredConfigInvalidError> =>
 	Effect.gen(function* () {
 		const stored = yield* decodeStoredAlertRuleMetadata(row)
-		const destinationIds = yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
-		const thresholds = yield* decodeStoredAlertRuleThresholds(row, destinationIds)
+		yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
+		const thresholds = yield* decodeStoredAlertRuleThresholds(row)
 		const legacy = alertThresholdLegacyFields(thresholds)
 		return yield* Effect.try({
 			try: () => {
@@ -904,8 +888,8 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 					cause,
 				}),
 		})
-		const destinationIds = yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
-		const thresholds = yield* decodeStoredAlertRuleThresholds(row, destinationIds)
+		yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
+		const thresholds = yield* decodeStoredAlertRuleThresholds(row)
 		const legacy = alertThresholdLegacyFields(thresholds)
 		const auditFilters = yield* decodeStoredAuditFilters(row)
 		const costBudget = yield* decodeStoredCostBudget(row)

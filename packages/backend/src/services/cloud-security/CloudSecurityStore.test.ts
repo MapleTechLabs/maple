@@ -291,6 +291,30 @@ describe("CloudSecurityStore", () => {
 				Arr.map(gcpOnly.rows, (row) => [row.provider, row.source]),
 				[["gcp", "security_command_center"]],
 			)
+			// Fail the second delete. Neither the first delete nor the generation bump may commit.
+			yield* Effect.promise(() =>
+				world.testDb.pglite.exec(`
+				CREATE FUNCTION reject_state_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN RAISE EXCEPTION 'state delete failed'; END $$;
+				CREATE TRIGGER reject_state_delete BEFORE DELETE ON cloud_security_service_states
+				FOR EACH ROW EXECUTE FUNCTION reject_state_delete()
+			`),
+			)
+			const failure = yield* Effect.result(gcp.update(orgId, connector.id, { securityEnabled: false }))
+			assert.isTrue(Result.isFailure(failure))
+			assert.strictEqual((yield* gcp.status(orgId)).connectors[0]?.securityEnabled, true)
+			assert.isTrue(yield* store.recordServiceState(state))
+			assert.deepStrictEqual(
+				yield* store.listFindings(
+					orgId,
+					{ status: "active", providers: ["gcp"] },
+					{ limit: 10, offset: 0 },
+				),
+				gcpOnly,
+			)
+			yield* Effect.promise(() =>
+				world.testDb.pglite.exec("DROP TRIGGER reject_state_delete ON cloud_security_service_states"),
+			)
 			// Switching findings off clears them: nothing would close them any more.
 			yield* gcp.update(orgId, connector.id, { securityEnabled: false })
 			const refreshed = finding(aws, orgId, { title: "Refreshed" })

@@ -19,6 +19,8 @@ import { parseWarehouseDateTime } from "@maple/query-engine"
 import { Queries } from "@maple/query-engine/registry"
 import {
 	Clock,
+	Context,
+	Layer,
 	DateTime,
 	Effect,
 	Number as Num,
@@ -28,7 +30,9 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
+import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { makeQueryRunners, type QueryRunnerDeps } from "@maple/backend/queries/query-runner"
 import {
@@ -363,4 +367,16 @@ export const makeCostReads = (deps: CostReadsDeps) => {
 	})
 
 	return { totals, timeseries, breakdown, sources } as const
+}
+
+export class CostReads extends Context.Service<CostReads>()("@maple/backend/queries/CostReads", {
+	make: Effect.gen(function* () {
+		return makeCostReads({
+			warehouse: yield* WarehouseQueryService,
+			queryEngine: yield* QueryEngineService,
+			database: yield* Database,
+		})
+	}),
+}) {
+	static readonly layer = Layer.effect(this, this.make)
 }

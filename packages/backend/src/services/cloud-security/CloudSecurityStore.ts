@@ -351,6 +351,27 @@ const decodeStoredCompliance = Schema.decodeUnknownOption(
 export const COMPLIANCE_BACKFILL_BATCH = 500
 export const COMPLIANCE_BACKFILL_BATCHES = 4
 
+/** Run under the connector row lock in the transaction that advances its security generation.
+ * A separate Database.execute would let cleanup commit independently of the flag change. */
+export const clearGcpSecurity = Effect.fnUntraced(function* (
+	db: MapleDb,
+	orgId: OrgId,
+	connectorId: GcpConnectorId,
+) {
+	yield* db.run(
+		PG.deleteFrom(CloudSecurityFindings).where(($) => [
+			$.orgId.eq(orgId),
+			$.gcpConnectorId.eq(connectorId),
+		]),
+	)
+	yield* db.run(
+		PG.deleteFrom(CloudSecurityServiceStates).where(($) => [
+			$.orgId.eq(orgId),
+			$.gcpConnectorId.eq(connectorId),
+		]),
+	)
+})
+
 export class CloudSecurityStore extends Context.Service<CloudSecurityStore, CloudSecurityStoreApi>()(
 	"@maple/backend/services/CloudSecurityStore",
 	{

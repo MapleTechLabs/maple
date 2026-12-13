@@ -1,13 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { hashIngestKey } from "../../platform/credential-tokens"
-import {
-	CloudSecurityFindings,
-	CloudSecurityServiceStates,
-	GcpConnectors,
-	GcpResources,
-	type GcpConnectorRow,
-} from "@maple/db/tables"
+import { GcpConnectors, GcpResources, type GcpConnectorRow } from "@maple/db/tables"
 import { GCP_PROJECT_ASSET_TYPE } from "@maple/domain/gcp-metrics"
 import {
 	GCP_RESOURCES_LIMIT,
@@ -35,6 +29,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
 import { ingestBaseUrl } from "@maple/backend/services/ingest/ingest-sender"
+import { clearGcpSecurity } from "../cloud-security/CloudSecurityStore"
 import { gcpSetupPlan } from "@maple/domain/gcp"
 import { renderGcpAlchemy } from "./gcp/alchemy"
 import { gcpLogFilter, renderGcpCleanupScript, renderGcpSetupScript } from "./gcp/setup-scripts"
@@ -540,18 +535,7 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 								}
 								// Security switched off: nothing reads its findings any more, so they would stay open.
 								if (disablingSecurity) {
-									yield* db.run(
-										PG.deleteFrom(CloudSecurityFindings).where(($) => [
-											$.orgId.eq(orgId),
-											$.gcpConnectorId.eq(connectorId),
-										]),
-									)
-									yield* db.run(
-										PG.deleteFrom(CloudSecurityServiceStates).where(($) => [
-											$.orgId.eq(orgId),
-											$.gcpConnectorId.eq(connectorId),
-										]),
-									)
+									yield* clearGcpSecurity(db, orgId, connectorId)
 								}
 							}
 							return { row: { ...current, ...changes }, invalid }

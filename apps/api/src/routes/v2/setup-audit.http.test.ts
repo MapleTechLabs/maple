@@ -199,10 +199,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 			testDb,
 			`INSERT INTO alert_rules
 			   (id, org_id, name, enabled, severity, signal_type, comparator, threshold, window_minutes,
-			    destination_ids_json, reducer, no_data_behavior, last_scheduled_at,
+			    destination_ids_json, thresholds_json, reducer, no_data_behavior, last_scheduled_at,
 			    created_at, updated_at, created_by, updated_by)
 			 VALUES ($1, $2, $3, true, 'warning', 'error_rate', 'gt', 0.05, 5,
-			         $4::jsonb, 'avg', 'skip', now(), now(), now(), $5, $5)`,
+			         $4::jsonb, jsonb_build_array(jsonb_build_object('severity','warning','value',0.05,'upper',null,'recoveryValue',null,'destinationIds',$4::jsonb)), 'avg', 'skip', now(), now(), now(), $5, $5)`,
 			[id, ORG, `rule-${id}`, JSON.stringify(destinationIds), USER],
 		)
 	}

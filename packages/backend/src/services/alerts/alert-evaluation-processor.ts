@@ -216,7 +216,6 @@ export const makeAlertEvaluationProcessor = (options: {
 					state != null &&
 					state.consecutiveBreaches === fields.consecutiveBreaches &&
 					state.consecutiveHealthy === fields.consecutiveHealthy &&
-					state.historyJson !== null &&
 					state.historyJson.length === fields.historyJson.length &&
 					Arr.every(state.historyJson, (code, index) => code === fields.historyJson[index]) &&
 					state.lastStatus === fields.lastStatus &&
