@@ -1,4 +1,4 @@
-import type { StatusPageDayBar } from "@maple/domain/status-page"
+import { badChecks, type StatusPageDayBar } from "@maple/domain/status-page"
 import { describe, expect, it } from "vitest"
 import { FIXTURE_NOW, fixtureComponentId, makeComponent, makeDays, makeSnapshot } from "./fixtures"
 import { dayTitle, formatDateTime, formatDay, formatPercent } from "./format"
@@ -29,6 +29,7 @@ interface ScriptLogic {
 	) => string
 	readonly pct: (percent: number) => string
 	readonly fcls: (percent: number) => string
+	readonly bad: (counts: ReadonlyArray<number>) => number
 	readonly cells: (year: number, month: number) => ReadonlyArray<number>
 	readonly mback: (day: string, back: number) => string
 	readonly stamp: (
@@ -45,8 +46,23 @@ interface ScriptLogic {
 // The shipped script source, evaluated as the browser would, to hold it to the server's answers.
 // oxlint-disable-next-line typescript/no-implied-eval -- evaluates the shipped inline script source on purpose.
 const logic: ScriptLogic = new Function(
-	`${PAGE_SCRIPT_LOGIC}return{shift,mlabel,fday,bounds,state,tip,pct,fcls,cells,mback,stamp}`,
+	`${PAGE_SCRIPT_LOGIC}return{shift,mlabel,fday,bounds,state,tip,pct,fcls,bad,cells,mback,stamp}`,
 )()
+
+describe("the script's uptime count", () => {
+	it("counts a day's bad checks as the server's uptime does", () => {
+		const bars = [
+			{ day: "2026-10-28", checks: 1440, failures: 72, downChecks: 0 },
+			{ day: "2026-10-28", checks: 1440, failures: 30, downChecks: 30 },
+			// A passing check taken while the monitor recovers.
+			{ day: "2026-10-28", checks: 100, failures: 1, downChecks: 4 },
+			{ day: "2026-10-28", checks: 1440, failures: 0, downChecks: 0 },
+		]
+		for (const bar of bars) {
+			expect(logic.bad([bar.checks, bar.failures, bar.downChecks])).toBe(badChecks(bar))
+		}
+	})
+})
 
 describe("the script's fill classes", () => {
 	it("name each strip height as the server's stylesheet does", () => {
