@@ -4,6 +4,7 @@ import { Mount, type View } from "effect/ui"
 import { Array as Arr } from "effect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
+import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Heading } from "@maple/views/kit/Heading"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
@@ -48,7 +49,7 @@ import type { Queries } from "./OperatorOverview"
 
 type H = Html.H<Msg>
 type Content = View.Content<Msg>
-const muted = "text-xs text-muted-foreground"
+const muted = typographyClass({ size: "xs", tone: "muted" })
 const split = { wrap: true, justify: "between", gap: "2" } as const
 const note = (h: H, text: string) => Typography(h, { as: "p", size: "xs", tone: "muted" }).children(text)
 const link = (h: H, url: string, label: string) =>
