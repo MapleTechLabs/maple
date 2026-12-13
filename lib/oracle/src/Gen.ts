@@ -38,9 +38,10 @@ export const oneOf = <G extends Arr.NonEmptyReadonlyArray<Arb<unknown>>>(
 ): Arb<Value<G[number]>> => Arbitrary.flatMap(pick(items), (item) => item as Arb<Value<G[number]>>)
 
 type Weighted = { readonly arbitrary: Arb<unknown>; readonly weight: number }
-const weightSlots = 1000
-/** Pick a branch with probability proportional to its weight (to 1/1000), shrinking toward the
- * first positive branch. Weights are finite and non-negative, a zero weight is never picked. */
+const weightSlots = 1_000_000
+/** Pick a branch with probability proportional to its weight (to one in a million: a positive weight
+ * below that still gets one slot), shrinking toward the first positive branch. Weights are finite
+ * and non-negative, a zero weight is never picked. */
 export const weighted = <G extends Arr.NonEmptyReadonlyArray<Weighted>>(
 	...items: G
 ): Arb<Value<G[number]["arbitrary"]>> => {

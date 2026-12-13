@@ -101,6 +101,14 @@ describe("generators", () => {
 		)
 		expect(count(tiny, "a")).toBeGreaterThan(1_600)
 		expect(count(tiny, "a")).toBeLessThan(2_400)
+		const swamped = Gen.sample(
+			Gen.weighted(...Arr.makeBy(10, () => ({ weight: 1, arbitrary: branch("tiny") })), {
+				weight: 1_000_000,
+				arbitrary: branch("huge"),
+			}),
+			{ seed: 42, count: 10_000 },
+		)
+		expect(count(swamped, "tiny")).toBeLessThan(20)
 	})
 
 	it("rejects invalid weights before sampling", () => {
