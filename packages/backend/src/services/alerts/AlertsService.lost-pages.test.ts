@@ -20,7 +20,8 @@ import {
 } from "@maple/backend/testing/test-pglite"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { DELETED_RULE_IN_FLIGHT_DELAY_MS } from "./delivery/deleted-rule-resolve"
-import { type AlertServices,
+import {
+	type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	alertServices,
@@ -72,6 +73,44 @@ const tick = (alerts: AlertServices, minutes = 1) =>
 
 const ticks = (alerts: AlertServices, minutes: number) =>
 	Effect.forEach(Arr.range(1, minutes), () => tick(alerts), { discard: true })
+
+/** Every insert of an `eventType` delivery row fails, as a database blip would, until the drop runs. */
+const refuseDeliveryInserts = (testDb: TestDb, eventType: "resolve" | "acknowledge") =>
+	Effect.gen(function* () {
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`CREATE FUNCTION refuse_delivery_insert() RETURNS trigger AS $$
+				 BEGIN
+				   IF NEW.event_type = TG_ARGV[0] THEN RAISE EXCEPTION 'delivery insert refused'; END IF;
+				   RETURN NEW;
+				 END $$ LANGUAGE plpgsql`,
+				[],
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`CREATE TRIGGER refuse_delivery_insert BEFORE INSERT ON alert_delivery_events
+				 FOR EACH ROW EXECUTE FUNCTION refuse_delivery_insert('${eventType}')`,
+				[],
+			),
+		)
+	})
+
+const restoreDeliveryInserts = (testDb: TestDb) =>
+	Effect.promise(() =>
+		executeSql(testDb, "DROP TRIGGER IF EXISTS refuse_delivery_insert ON alert_delivery_events", []),
+	)
+
+const countDeliveries = (testDb: TestDb, eventType: string) =>
+	Effect.promise(() =>
+		queryFirstRow<{ count: number }>(
+			testDb,
+			"select count(*)::int as count from alert_delivery_events where event_type = $1",
+			[eventType],
+		),
+	).pipe(Effect.map((row) => row?.count ?? 0))
 
 const webhook = (alerts: AlertServices, orgId: OrgId, userId: UserId, name: string) =>
 	alerts.createDestination(
@@ -655,6 +694,8 @@ describe("AlertsService pages that outlive their incident", () => {
 		readonly acknowledged: boolean
 		/** The pager was already told of the ack, for an earlier page. */
 		readonly acknowledgeAlreadySent?: boolean
+		/** Queuing the late ack fails on every retry of the tick that sends the page. */
+		readonly failLateAckOnce?: boolean
 	}) => {
 		const testDb = createTestDb(trackedDbs)
 		const actions: Array<string> = []
@@ -756,8 +797,11 @@ describe("AlertsService pages that outlive their incident", () => {
 			// Creating the destination pinged the pager; only what follows is under test.
 			actions.length = 0
 			dedupKeys.length = 0
+			if (incident.failLateAckOnce === true) yield* refuseDeliveryInserts(testDb, "acknowledge")
 			yield* alerts.runSchedulerTick()
-			yield* tick(alerts)
+			yield* restoreDeliveryInserts(testDb)
+			yield* ticks(alerts, 2)
+			const acknowledgements = yield* countDeliveries(testDb, "acknowledge")
 			const page = yield* Effect.promise(() =>
 				queryFirstRow<{ status: string; error: string | null }>(
 					testDb,
@@ -765,7 +809,7 @@ describe("AlertsService pages that outlive their incident", () => {
 					[],
 				),
 			)
-			return { actions, dedupKeys, page }
+			return { actions, dedupKeys, page, acknowledgements }
 		}).pipe(
 			Effect.provide(
 				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
@@ -821,6 +865,19 @@ describe("AlertsService pages that outlive their incident", () => {
 			assert.strictEqual(dedupKeys[1], dedupKeys[0])
 		}),
 	)
+
+	it.effect("acknowledges a late page on a later tick when queuing its ack failed", () =>
+		Effect.gen(function* () {
+			const { actions, dedupKeys, acknowledgements } = yield* run({
+				status: "open",
+				acknowledged: true,
+				failLateAckOnce: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "acknowledge"])
+			assert.strictEqual(dedupKeys[1], dedupKeys[0])
+			assert.strictEqual(acknowledgements, 1)
+		}),
+	)
 })
 
 describe("AlertsService pages that land after their incident changed", () => {
@@ -850,6 +907,8 @@ describe("AlertsService pages that land after their incident changed", () => {
 		readonly failPageFinalize?: boolean
 		/** Recording the delivery on the resolved incident fails. */
 		readonly failIncidentBookkeeping?: boolean
+		/** Queuing the late all-clear fails on every retry of the tick that sends the page. */
+		readonly failLateResolveOnce?: boolean
 	}) => {
 		const testDb = createTestDb(trackedDbs)
 		const actions: Array<string> = []
@@ -1062,8 +1121,11 @@ describe("AlertsService pages that land after their incident changed", () => {
 			// Creating the destination pinged the pager; only what follows is under test.
 			actions.length = 0
 			dedupKeys.length = 0
+			if (setup.failLateResolveOnce === true) yield* refuseDeliveryInserts(testDb, "resolve")
 			yield* alerts.runSchedulerTick()
+			yield* restoreDeliveryInserts(testDb)
 			yield* ticks(alerts, 2)
+			const allClears = yield* countDeliveries(testDb, "resolve")
 			const incident = yield* Effect.promise(() =>
 				queryFirstRow<{ lastDelivered: string | null; lastNotifiedAt: Date | null }>(
 					testDb,
@@ -1084,6 +1146,7 @@ describe("AlertsService pages that land after their incident changed", () => {
 				actions,
 				dedupKeys,
 				bodies,
+				allClears,
 				lateResolve,
 				lastDelivered: incident?.lastDelivered ?? null,
 				lastNotifiedAt: incident?.lastNotifiedAt?.getTime() ?? null,
@@ -1209,6 +1272,37 @@ describe("AlertsService pages that land after their incident changed", () => {
 			// The retry finds the incident resolved and does not page again.
 			assert.deepStrictEqual(actions, ["trigger", "resolve"])
 			assert.strictEqual(dedupKeys[1], dedupKeys[0])
+		}),
+	)
+
+	it.effect("resolves a late page on a later tick when queuing its all-clear failed", () =>
+		Effect.gen(function* () {
+			const { actions, dedupKeys, allClears } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				failLateResolveOnce: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "resolve"])
+			assert.strictEqual(dedupKeys[1], dedupKeys[0])
+			// The tick after the repair finds the all-clear sent and queues no second one.
+			assert.strictEqual(allClears, 1)
+		}),
+	)
+
+	it.effect("repairs nothing for a late page whose all-clear is already waiting", () =>
+		Effect.gen(function* () {
+			const { actions, allClears } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				resolveQueued: true,
+				failLateResolveOnce: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "resolve"])
+			assert.strictEqual(allClears, 1)
 		}),
 	)
 

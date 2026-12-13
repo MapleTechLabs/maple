@@ -24,6 +24,7 @@ import {
 	Effect,
 	Exit,
 	Metric,
+	Number as Num,
 	Option,
 	Predicate,
 	Random,
@@ -94,6 +95,15 @@ const DESTINATION_DISABLE_AFTER_FAILURES = 3
 const DISABLED_REASON_MAX_LENGTH = 500
 
 const DELIVERY_LEASE_TTL_MS = 30_000
+/** How far back the late-page repair looks, and how many it repairs per tick. */
+const LATE_PAGE_REPAIR_WINDOW_MS = Duration.toMillis(Duration.days(1))
+const LATE_PAGE_REPAIR_LIMIT = 50
+
+/** What a late all-clear or pager ack needs from the page it answers. */
+type LatePage = Pick<
+	AlertDeliveryEventRow,
+	"orgId" | "incidentId" | "destinationId" | "eventType" | "payloadJson"
+>
 /** How long before its claim ends a worker stops sending: clock skew between workers, and the abort. */
 const DELIVERY_LEASE_STOP_MARGIN_MS = 5_000
 
@@ -222,12 +232,13 @@ export const makeAlertDeliveryWorker = (options: {
 
 	// The send has landed, so a failed write must never become a failed attempt: its retry
 	// would send it again. A blip is retried; past that the row is left to its lease.
+	// `updatedAt` keeps when it landed, which the late all-clear repair reads.
 	const recordLandedDelivery = (
 		row: AlertDeliveryEventRow,
-		claimTime: number,
+		landedAt: number,
 		fields: Omit<Partial<AlertDeliveryEventRow>, "status">,
 	) =>
-		finalizeClaimedDelivery(row.id, claimTime, { ...fields, status: "success" }).pipe(
+		finalizeClaimedDelivery(row.id, landedAt, { ...fields, status: "success" }).pipe(
 			Effect.retry({ times: 2 }),
 			Effect.catch((error) =>
 				Effect.logError("A delivered notification could not be recorded as sent").pipe(
@@ -294,7 +305,7 @@ export const makeAlertDeliveryWorker = (options: {
 	 * failed). An acknowledge sent before it landed did not cover it, so one is queued now.
 	 */
 	const acknowledgeLatePage = Effect.fn("AlertsService.acknowledgeLatePage")(function* (
-		row: AlertDeliveryEventRow,
+		row: LatePage,
 		nowMs: number,
 	) {
 		const incidentId = row.incidentId
@@ -414,7 +425,7 @@ export const makeAlertDeliveryWorker = (options: {
 	 * unless a resolve sent or claimed after the page landed, or still waiting, already will.
 	 */
 	const resolveLatePage = Effect.fn("AlertsService.resolveLatePage")(function* (
-		row: AlertDeliveryEventRow,
+		row: LatePage,
 		landedAt: number,
 	) {
 		const incidentId = row.incidentId
@@ -471,6 +482,101 @@ export const makeAlertDeliveryWorker = (options: {
 			),
 		)
 		yield* Effect.annotateCurrentSpan("maple.alert.late_page_resolve_queued", queued)
+	})
+
+	/**
+	 * Pages that landed after their incident resolved, or after it was acknowledged at a pager,
+	 * with no all-clear or ack after them: the worker's own write for it failed. One read across
+	 * orgs, bounded to a day; a page landed under a lease ago may still be getting its answer.
+	 */
+	const selectUnansweredLatePages = (currentTime: number) => {
+		const windowStart = Num.subtract(currentTime, LATE_PAGE_REPAIR_WINDOW_MS)
+		const settledBefore = Num.subtract(currentTime, DELIVERY_LEASE_TTL_MS)
+		return dbExecute((db) =>
+			db.run(
+				PG.from(AlertDeliveryEvents, "p")
+					.innerJoin(AlertIncidents, "i", (p, i) => p.incidentId.eq(i.id).and(p.orgId.eq(i.orgId)))
+					.innerJoin(AlertDestinations, "d", (p, d) =>
+						p.destinationId.eq(d.id).and(p.orgId.eq(d.orgId)),
+					)
+					.select(($) => ({
+						orgId: $.orgId,
+						incidentId: $.incidentId,
+						destinationId: $.destinationId,
+						eventType: $.eventType,
+						payloadJson: $.payloadJson,
+						deliveryKey: $.deliveryKey,
+						landedAt: $.updatedAt,
+						incidentStatus: $.i.status,
+					}))
+					.where(($) => {
+						// Anything queued, created, claimed or tried after the page landed answers it.
+						const answered = (eventType: "resolve" | "acknowledge") =>
+							PG.exists(
+								PG.from(AlertDeliveryEvents, "c")
+									.select(() => ({ one: PG.lit(1) }))
+									.where((c) => [
+										c.orgId.eq($.orgId),
+										c.incidentId.eq($.incidentId),
+										c.destinationId.eq($.destinationId),
+										c.eventType.eq(eventType),
+										PG.or(
+											c.status.eq("queued"),
+											c.createdAt.gte($.updatedAt),
+											c.claimedAt.gte($.updatedAt),
+											c.attemptedAt.gte($.updatedAt),
+										),
+									]),
+							)
+						return [
+							$.status.eq("success"),
+							$.eventType.in_("trigger", "renotify"),
+							$.scheduledAt.gte(windowStart),
+							$.updatedAt.gte(windowStart),
+							$.updatedAt.lte(settledBefore),
+							PG.or(
+								// Resolved after the claim (earlier, the page was not sent or a ticket was
+								// filed resolved) and before it landed.
+								PG.and(
+									$.i.status.neq("open"),
+									$.i.resolvedAt.gte($.attemptedAt),
+									$.i.resolvedAt.lte($.updatedAt),
+									PG.not(answered("resolve")),
+								),
+								PG.and(
+									$.d.type.eq("pagerduty"),
+									$.i.status.eq("open"),
+									$.i.acknowledgedAt.lte($.updatedAt),
+									PG.not(answered("acknowledge")),
+								),
+							),
+						]
+					})
+					.orderBy(["landedAt", "asc"])
+					.limit(LATE_PAGE_REPAIR_LIMIT),
+			),
+		)
+	}
+
+	/** Queues the all-clear or pager ack a late page never got, so the pager does not stay open. */
+	const repairLatePages = Effect.fn("AlertsService.repairLatePages")(function* () {
+		const currentTime = yield* now
+		const pages = yield* selectUnansweredLatePages(currentTime)
+		yield* Effect.forEach(
+			pages,
+			(page) =>
+				(page.incidentStatus === "open"
+					? Effect.flatMap(now, (nowMs) => acknowledgeLatePage(page, nowMs))
+					: resolveLatePage(page, page.landedAt)
+				).pipe(
+					Effect.retry({ times: 2 }),
+					isolate("A late page's all-clear or ack could not be repaired", {
+						deliveryKey: page.deliveryKey,
+					}),
+				),
+			{ discard: true },
+		)
+		yield* Effect.annotateCurrentSpan("maple.alert.late_page_repairs", pages.length)
 	})
 
 	/**
@@ -963,7 +1069,7 @@ export const makeAlertDeliveryWorker = (options: {
 					}),
 				)
 			}
-			const held = yield* recordLandedDelivery(row, claimTime, {
+			const held = yield* recordLandedDelivery(row, deliveryEnd, {
 				attemptedAt: claimTime,
 				providerMessage: result.providerMessage,
 				providerReference: result.providerReference,
@@ -1256,7 +1362,7 @@ export const makeAlertDeliveryWorker = (options: {
 				claimed,
 				(row) =>
 					Effect.gen(function* () {
-						const held = yield* recordLandedDelivery(row, claimTime, {
+						const held = yield* recordLandedDelivery(row, landedAt, {
 							attemptedAt: claimTime,
 							providerMessage: result.providerMessage,
 							providerReference: result.providerReference,
@@ -1455,6 +1561,8 @@ export const makeAlertDeliveryWorker = (options: {
 	// larger than one batch does not build a backlog across ticks.
 	const processQueuedDeliveries = Effect.fn("AlertsService.processQueuedDeliveries")(function* () {
 		const deadline = (yield* now) + DELIVERY_DRAIN_BUDGET_MS
+		// Before the drain, so a repaired all-clear goes out this tick.
+		yield* repairLatePages().pipe(isolate("Late page repair failed", {}))
 		const totals = yield* Ref.make({ processedCount: 0, failureCount: 0 })
 		yield* processDeliveryBatch(deadline).pipe(
 			Effect.tap((batch) =>
