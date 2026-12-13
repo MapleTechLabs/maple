@@ -57,9 +57,13 @@ const addressable = (key: string, value: string): string => {
 
 const Fields = Schema.Record(Schema.String, Schema.Unknown)
 
-/** `route` with only the strings a URL can carry. */
+/** `route` with only the strings and numbers a URL can carry. */
 const carried = (route: AppRoute): AppRoute => {
-	const json = Str.replace(LONE_SURROGATE_ESCAPE, "\\ufffd")(JSON.stringify(route))
+	// `NaN` and the infinities print as text and never read back as numbers.
+	const printed = JSON.stringify(route, (_key, entry: unknown) =>
+		Predicate.isNumber(entry) && !Number.isFinite(entry) ? 0 : entry,
+	)
+	const json = Str.replace(LONE_SURROGATE_ESCAPE, "\\ufffd")(printed)
 	const fields = Rec.map(Schema.decodeUnknownSync(Fields)(JSON.parse(json)), (value, key) =>
 		key !== "search" && Predicate.isString(value) ? addressable(key, value) : value,
 	)

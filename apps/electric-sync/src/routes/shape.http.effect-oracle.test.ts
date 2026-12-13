@@ -156,8 +156,13 @@ const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.all({
 	org: Gen.pick(["org_alpha", "org_beta"] as const),
 	role: Gen.pick(ROLES),
 	secret: Gen.option(Gen.pick(["electric_secret"])),
-	shape: Gen.option(Gen.pick(SHAPES)),
-	scope: Gen.option(Gen.pick(SCOPES)),
+	// The one scoped shape and a valid scope drawn often, so scoped requests reach Electric.
+	shape: Gen.weighted(
+		{ weight: 1, arbitrary: Arbitrary.Constant(null) },
+		{ weight: 2, arbitrary: Arbitrary.Constant("investigation_v2") },
+		{ weight: 4, arbitrary: Gen.pick(SHAPES) },
+	),
+	scope: Gen.option(Gen.oneOf(Arbitrary.Constant("inv_1"), Gen.pick(SCOPES))),
 	extras: Gen.array(Arbitrary.all([Gen.pick(HOSTILE_KEYS), Gen.pick(VALUES)]), { maxLength: 6 }),
 	extrasFirst: Gen.boolean,
 })

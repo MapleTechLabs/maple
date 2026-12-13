@@ -393,7 +393,7 @@ export function anomalyRuleForm(form: RuleFormState): RuleFormState {
 	}
 }
 
-/** Grouped rules cannot alert on no data: a group that stops reporting is held by its incident. */
+/** A grouped rule that alerts on no data fires for a group it has seen that stops reporting. */
 export function ruleFormIsGrouped(form: RuleFormState): boolean {
 	if (form.signalType === "raw_query") return false
 	if (form.signalType === "builder_query") {
@@ -635,7 +635,7 @@ export function buildRuleCreateParamsV2(form: RuleFormState): V2AlertRuleCreateP
 		window_minutes: parsePositiveNumber(form.windowMinutes, 5),
 		evaluation_interval_minutes: formEvaluationInterval(form),
 		minimum_sample_count: parseNonNegativeNumber(form.minimumSampleCount, 0),
-		alert_on_no_data: form.alertOnNoData && !ruleFormIsGrouped(form),
+		alert_on_no_data: form.alertOnNoData,
 		consecutive_breaches_required: parsePositiveNumber(form.consecutiveBreachesRequired, 2),
 		breaches_out_of: Str.trim(form.breachesOutOf).length === 0 ? null : Number(form.breachesOutOf),
 		consecutive_healthy_required: parsePositiveNumber(form.consecutiveHealthyRequired, 2),

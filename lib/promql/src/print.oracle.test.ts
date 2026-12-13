@@ -831,6 +831,22 @@ const histories = {
 	seed: 1,
 	bases: 2,
 	states: STATES,
+	// Generated trees miss these on some or all seeds; only their constructed edges reach them.
+	constructedOnly: [
+		"@ time past 2^51 ms",
+		"parenthesized base of ^",
+		"NaN or infinity",
+		"same operator on the right",
+		"same level on the left",
+		"bare name alone",
+		"zero base of ^",
+		"sign on a number",
+		"group modifier",
+		"aggregation with a parameter",
+		"name matcher after another matcher",
+		"operator inside another",
+		"subquery of an operator",
+	],
 	constructed,
 }
 
@@ -1130,6 +1146,11 @@ const durationHistory: Gen.Arbitrary<DurationHistory> = Gen.all({
 	ms: Gen.oneOf(
 		Gen.pick([0, 1, 1000, 60_000, MAX_DURATION_MS]),
 		Gen.int(-MAX_DURATION_MS, MAX_DURATION_MS),
+		// Whole years, weeks and days, which a uniform draw over the int64 range almost never hits.
+		Gen.map(
+			Gen.all([Gen.int(-200, 200), Gen.pick([31_536_000_000, 604_800_000, 86_400_000])]),
+			([n, unit]) => Num.multiply(n, unit),
+		),
 	),
 	parts: Gen.array(Gen.all([Gen.oneOf(Gen.int(0, 1000), Gen.int(0, 400_000_000)), Gen.int(0, 6)]), {
 		minLength: 1,

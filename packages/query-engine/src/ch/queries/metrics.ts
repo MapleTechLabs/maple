@@ -862,6 +862,27 @@ export interface HistogramDistributionOutput {
 	readonly count: number
 }
 
+export interface HistogramUnitsOutput {
+	readonly unit: string
+	readonly lastSeen: DateTime.Utc
+}
+
+/**
+ * The units the filtered histogram datapoints were recorded in, most recently seen first: the
+ * datapoints the distribution counts, so a point with no recorded value is left out here too.
+ * The catalog keeps one unit per service, so it cannot say what one environment or label uses.
+ */
+export function histogramUnitsQuery(opts: MetricsFilterOpts): CHQuery<ColumnDefs, HistogramUnitsOutput> {
+	const { tbl } = resolveMetricTable(opts.metricType)
+	const timeseriesOpts: MetricsTimeseriesOpts = { ...opts }
+	return from(tbl as typeof Datasources.metricsHistogram)
+		.select(($) => ({ unit: $.MetricUnit, lastSeen: CH.max_($.TimeUnix) }))
+		.where(($) => [...metricsWhere($, timeseriesOpts), HAS_RECORDED_VALUE])
+		.groupBy("unit")
+		.orderBy(["lastSeen", "desc"])
+		.format("JSON")
+}
+
 // A finite float or NULL: JSON has no infinity.
 const finiteOrNull = (expr: string) => `if(isFinite(${expr}), ${expr}, NULL)`
 
