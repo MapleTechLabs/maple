@@ -150,8 +150,8 @@ export const makePullWebhooks = (reviewerMention: string, appBotLogin: string | 
 			const merged = pr.merged ?? false
 			// A malformed SHA is dropped, not rejected: the issue-link job does not
 			// need it, and the review trigger treats its absence as "nothing to review".
-			const headSha = Option.getOrUndefined(decodeGitShaOption(pr.head?.sha))
-			const baseSha = Option.getOrUndefined(decodeGitShaOption(pr.base?.sha))
+			const headSha = decodeGitShaOption(pr.head?.sha)
+			const baseSha = decodeGitShaOption(pr.base?.sha)
 			const mergedAtMs = pr.merged_at ? finiteOrNull(timestampMs(pr.merged_at)) : null
 			const updatedAtMs = pr.updated_at ? finiteOrNull(timestampMs(pr.updated_at)) : null
 			yield* Effect.annotateCurrentSpan({
@@ -179,11 +179,11 @@ export const makePullWebhooks = (reviewerMention: string, appBotLogin: string | 
 				mergedAtMs,
 				...(updatedAtMs === null ? undefined : { updatedAtMs }),
 				...(pr.state === "open" || pr.state === "closed" ? { prState: pr.state } : undefined),
-				...Option.match(Option.fromUndefinedOr(headSha), {
+				...Option.match(headSha, {
 					onNone: () => undefined,
 					onSome: (headSha) => ({ headSha }),
 				}),
-				...Option.match(Option.fromUndefinedOr(baseSha), {
+				...Option.match(baseSha, {
 					onNone: () => undefined,
 					onSome: (baseSha) => ({ baseSha }),
 				}),
