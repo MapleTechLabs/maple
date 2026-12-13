@@ -1886,6 +1886,21 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				const repository = yield* repositories
 					.resolveRepository(orgId, job.provider, job.externalRepoId)
 					.pipe(Effect.mapError(toPersistence))
+				// Counted with review on or off: Code review shows the reviews a repository could get.
+				if (job.action === "opened" && Option.isSome(repository)) {
+					const openedAt = yield* Clock.currentTimeMillis
+					yield* repositories
+						.recordPullRequestOpened(orgId, repository.value.id, openedAt)
+						.pipe(
+							Effect.catchCause((cause) =>
+								Cause.hasInterruptsOnly(cause)
+									? Effect.interrupt
+									: Effect.logWarning(
+											"[PrReview] could not count the opened pull request",
+										).pipe(Effect.annotateLogs({ orgId, cause: summarizeCause(cause) })),
+							),
+						)
+				}
 				if (Option.isNone(repository) || !repository.value.prReviewEnabled) {
 					yield* annotate("skipped", { "maple.pr_review.skip_reason": "disabled" })
 					return skip("disabled")
