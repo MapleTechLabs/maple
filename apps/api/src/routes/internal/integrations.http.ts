@@ -18,6 +18,7 @@ import {
 	GithubSetAuditLogResponse,
 	GithubSetAuditCategoriesResponse,
 	GithubSetPrReviewResponse,
+	GithubSetPrReviewManyResponse,
 	GithubPrReviewConfigResponse,
 	GithubPrReviewSettingsResponse,
 	GithubSetTrackedBranchResponse,
@@ -1011,6 +1012,53 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 							{ metadata: { repository_id: params.repositoryId, auto_approve: autoApprove } },
 						)
 						return new GithubSetPrReviewResponse(result)
+					}),
+				)
+				.handle("githubSetPrReviewMany", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						yield* requirePermission(tenant.permissions, "code_review:configure")
+						const settings = yield* github.getPrReviewSettings(tenant.orgId)
+						// One read for every repository; an id the org does not have is skipped below.
+						const configs = yield* github.getPrReviewConfigs(tenant.orgId, payload.repositoryIds)
+						const autoApproves = new Map(
+							Arr.map(
+								[...configs],
+								([repositoryId, stored]) =>
+									[
+										repositoryId,
+										mergePrReviewConfig(settings.defaults, stored).autoApprove === true,
+									] as const,
+							),
+						)
+						if (payload.enabled && Arr.some([...autoApproves.values()], (approves) => approves)) {
+							yield* requirePermission(tenant.permissions, "code_review:auto_approve")
+						}
+						const result = yield* github.setPrReviewEnabledMany(
+							tenant.orgId,
+							payload.repositoryIds,
+							payload.enabled,
+						)
+						yield* Effect.forEach(
+							result.repositoryIds,
+							(repositoryId) =>
+								recordHttpAudit(
+									payload.enabled
+										? "code_review.repository_enabled"
+										: "code_review.repository_disabled",
+									{
+										metadata: {
+											repository_id: repositoryId,
+											auto_approve: autoApproves.get(repositoryId) === true,
+										},
+									},
+								),
+							{ concurrency: 10, discard: true },
+						)
+						return new GithubSetPrReviewManyResponse({
+							repositoryIds: result.repositoryIds,
+							enabled: payload.enabled,
+						})
 					}),
 				)
 				// Any member may read a repository's review settings and history; changing them needs code_review:configure.

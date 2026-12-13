@@ -54,7 +54,7 @@ import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxS
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
+import { SecurityAuditRunReader } from "@maple/backend/services/security-audit/SecurityAuditRunReader"
 import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
 import { DEFAULT_READ_HORIZON, RetentionService } from "@maple/backend/services/retention/RetentionService"
 import type { McpToolRuntimeRequirements } from "../../src/mcp/tools/runtime-services"
@@ -114,7 +114,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(RetentionService)({ readHorizon: () => Effect.succeed(DEFAULT_READ_HORIZON) }),
 	Layer.mock(QueryEngineService)({}),
 	Layer.mock(PromqlQueryService)({}),
-	SecurityAuditStore.layer,
+	SecurityAuditRunReader.layer,
 	Layer.mock(SecurityFindingsService)({}),
 	WarehouseQueryService.layer,
 )

@@ -15,7 +15,9 @@ export const CHECKOUT = repoId(0)
 export const PAYMENTS = repoId(1)
 
 /** The GitHub installation with `repositories`, in order (ids end in 1, 2, ...). */
-export const githubStatusOf = (repositories: ReadonlyArray<{ name: string; reviewed: boolean }>) =>
+export const githubStatusOf = (
+	repositories: ReadonlyArray<{ name: string; reviewed: boolean; pullRequests?: number }>,
+) =>
 	Schema.decodeUnknownSync(GithubIntegrationStatus)({
 		connected: true,
 		state: "connected",
@@ -37,6 +39,7 @@ export const githubStatusOf = (repositories: ReadonlyArray<{ name: string; revie
 			trackedBranch: null,
 			branches: [],
 			prReviewEnabled: repo.reviewed,
+			pullRequestsOpened7d: repo.pullRequests ?? 0,
 		})),
 	})
 
@@ -45,6 +48,26 @@ export const GITHUB = githubStatusOf([
 	{ name: "payments", reviewed: true },
 	{ name: "docs", reviewed: false },
 ])
+
+/** Two repositories with review off opened 40 pull requests this week: the opportunity. */
+export const GITHUB_ACTIVE = githubStatusOf([
+	{ name: "checkout", reviewed: true, pullRequests: 18 },
+	{ name: "payments", reviewed: false, pullRequests: 34 },
+	{ name: "docs", reviewed: false, pullRequests: 6 },
+	{ name: "web", reviewed: false },
+])
+
+/** Connected, review off everywhere, no pull requests this week. */
+export const GITHUB_QUIET = githubStatusOf([
+	{ name: "checkout", reviewed: false },
+	{ name: "payments", reviewed: false },
+])
+
+export const GITHUB_NOT_CONNECTED = Schema.decodeSync(GithubIntegrationStatus)({
+	...Schema.encodeSync(GithubIntegrationStatus)(githubStatusOf([])),
+	connected: false,
+	state: "not_connected",
+})
 
 const zeroTotals = {
 	pullRequests: 0,

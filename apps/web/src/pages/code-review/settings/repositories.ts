@@ -3,7 +3,7 @@
 /** The Settings tab's repository list (Effect UI): search, review filter, a switch and Configure per row. */
 import type { GithubRepoSummary } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
-import { pluralize } from "@maple/ui/lib/format"
+import { countLabel, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
@@ -18,11 +18,7 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import {
-	type RepositoryFilter,
-	SEARCH_THRESHOLD,
-	visibleRepositories,
-} from "../model/kit/repository-filter"
+import { type RepositoryFilter, SEARCH_THRESHOLD, visibleRepositories } from "../model/kit/repository-filter"
 import { denialReason } from "../../../kit/session-grants"
 import { AppRoute, hrefOf } from "../../../route"
 
@@ -129,6 +125,13 @@ const RepositoryRow = <M>(h: Html.H<M>, repo: GithubRepoSummary, options: RepoLi
 						className: "shrink-0 max-sm:sr-only",
 					}).children("Private"),
 			),
+			// The week's pull requests, so the busiest repositories stand out; none says nothing.
+			repo.pullRequestsOpened7d > 0 &&
+				Typography(h, {
+					size: "xs",
+					tone: "muted",
+					className: "shrink-0 tabular-nums max-sm:hidden",
+				}).children(`${countLabel(repo.pullRequestsOpened7d, "PR")} this week`),
 			Button(h, { size: "sm", variant: "ghost-muted", className: "shrink-0", isDisabled: !isEnabled }, [
 				Icon(h, "GearIcon"),
 				// Icon-only below sm, so a phone row still shows the repository's name.

@@ -38,6 +38,7 @@ const repo = (id: string, name: string, extra: Partial<RepoInput> = {}): RepoInp
 	trackedBranch: "main",
 	branches: branches(["main", "release"]),
 	prReviewEnabled: false,
+	pullRequestsOpened7d: 0,
 	...extra,
 })
 
@@ -75,6 +76,16 @@ export const GITHUB_MANY = connected({
 	],
 })
 
+/** Repositories opening pull requests without review, one already reviewed. */
+export const GITHUB_REVIEWABLE = connected({
+	repositories: [
+		repo(REPO_API, "api", { pullRequestsOpened7d: 3 }),
+		repo(REPO_SHOP, "shop", { pullRequestsOpened7d: 12 }),
+		repo(REPO_WEB, "web"),
+		repo(REPO_DOCS, "docs", { prReviewEnabled: true, pullRequestsOpened7d: 4 }),
+	],
+})
+
 const discovery = (tag: "Pending" | "Failed"): DiscoveryInput =>
 	tag === "Pending"
 		? { _tag: "Pending", requestId: "discovery-1" }
@@ -83,6 +94,7 @@ const discovery = (tag: "Pending" | "Failed"): DiscoveryInput =>
 export const GITHUB_STATUSES = {
 	connected: GITHUB_CONNECTED,
 	many: GITHUB_MANY,
+	reviewable: GITHUB_REVIEWABLE,
 	empty: connected({ repositories: [] }),
 	removedOnly: connected({ repositories: [repo(REPO_OLD, "legacy", { status: "removed" })] }),
 	connectedPending: connected({ repositoryDiscovery: discovery("Pending") }),
@@ -139,6 +151,10 @@ export type GithubCase = Readonly<{
 	branchOpen?: Readonly<{ repoId: string; query?: string }>
 	/** The branch change confirmation, or its save in flight. */
 	branchChange?: Readonly<{ repoId: string; branch: string; isSaving: boolean }>
+	/** `/sources/new`: the connect flow's Choose step instead of the card. */
+	choose?: boolean
+	/** The connect flow's review save in flight. */
+	isSavingReview?: boolean
 }>
 
 export const GITHUB_STATES: ReadonlyArray<readonly [string, GithubCase]> = [
@@ -170,6 +186,10 @@ export const GITHUB_STATES: ReadonlyArray<readonly [string, GithubCase]> = [
 	["saving-category", { status: "connected", saving: "securityAlerts" }],
 	["repo-delete-open", { status: "many", repoDelete: "open" }],
 	["repo-delete-pending", { status: "many", repoDelete: "pending" }],
+	["flow-choose-review", { status: "reviewable", choose: true }],
+	["flow-choose-review-saving", { status: "reviewable", choose: true, isSavingReview: true }],
+	["flow-choose-review-member", { status: "reviewable", choose: true, grants: MEMBER }],
+	["flow-choose-all-reviewed", { status: "many", choose: true }],
 	["branch-open", { status: "connected", branchOpen: { repoId: REPO_SHOP } }],
 	["branch-search", { status: "many", branchOpen: { repoId: REPO_API, query: "feat" } }],
 	["branch-search-none", { status: "many", branchOpen: { repoId: REPO_API, query: "zzz" } }],
