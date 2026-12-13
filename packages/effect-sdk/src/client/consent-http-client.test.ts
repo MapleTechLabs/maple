@@ -87,6 +87,47 @@ describe("consent OTLP transport", () => {
 		expect(Arr.map(spans, (span) => span.name)).toEqual(["second-grant"])
 	})
 
+	it("drops serialized signals whose timestamp cannot distinguish two grants in the same millisecond", () => {
+		vi.useFakeTimers({ now: 1_800_000_000_000 })
+		configurePrivacy({ requireConsent: true })
+		setConsent(true)
+		const sameTick = BigInt(Date.now()) * 1_000_000n
+		const old = traceRequest([{ name: "before", startTimeUnixNano: String(sameTick + 999_999n) }])
+		const logs = HttpClientRequest.post("https://collector.test/v1/logs").pipe(
+			HttpClientRequest.bodyJsonUnsafe({
+				resourceLogs: [{ scopeLogs: [{ logRecords: [{ timeUnixNano: String(sameTick) }] }] }],
+			}),
+		)
+		setConsent(false)
+		setConsent(true)
+		expect(filterOtlpRequestForConsent(old, true)).toBeUndefined()
+		expect(filterOtlpRequestForConsent(logs, true)).toBeUndefined()
+		expect(
+			filterOtlpRequestForConsent(
+				traceRequest([
+					{
+						name: "after",
+						startTimeUnixNano: String(sameTick + 1_000_000n),
+					},
+				]),
+				true,
+			),
+		).toBeDefined()
+	})
+
+	it("applies a gate enabled by another SDK after this exporter started", () => {
+		configurePrivacy(undefined)
+		const old = traceRequest([{ name: "before", startTimeUnixNano: "1" }])
+		expect(filterOtlpRequestForConsent(old, false)).toBe(old)
+		configurePrivacy({ requireConsent: true })
+		setConsent(true)
+		expect(filterOtlpRequestForConsent(old, false)).toBeUndefined()
+		const metrics = HttpClientRequest.post("https://collector.test/v1/metrics").pipe(
+			HttpClientRequest.bodyJsonUnsafe({ resourceMetrics: [] }),
+		)
+		expect(filterOtlpRequestForConsent(metrics, false)).toBeUndefined()
+	})
+
 	it("fails closed for cumulative metrics under explicit consent gating", () => {
 		configurePrivacy({ requireConsent: true })
 		setConsent(true)

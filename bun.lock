@@ -810,10 +810,12 @@
       },
       "devDependencies": {
         "@maple/browser-session": "workspace:*",
+        "@maple/oracle": "workspace:*",
         "@maple/sdk-core": "workspace:*",
         "@types/react": "catalog:react",
         "@types/react-dom": "catalog:react",
         "@vitest/browser-playwright": "catalog:",
+        "effect": "catalog:effect",
         "fast-check": "^4.11.0",
         "playwright": "catalog:",
         "react": "catalog:react",
@@ -939,6 +941,7 @@
       "devDependencies": {
         "@effect/vitest": "catalog:effect",
         "@maple/browser-session": "workspace:*",
+        "@maple/oracle": "workspace:*",
         "@maple/sdk-core": "workspace:*",
         "@types/node": "catalog:tooling",
         "effect": "catalog:effect",

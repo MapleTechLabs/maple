@@ -149,12 +149,15 @@ export const makeMapleTracer = (
 	filter: SpanFilter,
 	exportFn: (span: SpanImpl, connectionLost?: () => string | undefined) => void,
 	watchConnection?: SpanBufferOptions["watchConnection"],
+	captureEpoch?: () => number | undefined,
 ): Tracer.Tracer => {
 	const dropSubtree = filter.dropSubtree
 	const sampler = filter.sampler
 	const baggageKeys = filter.baggageKeys
 	return Tracer.make({
 		span(spanOptions) {
+			// A span open across a purge must not arrive in the next grant's buffer.
+			const startedAt = captureEpoch?.()
 			const connectionLost = watchConnection?.()
 			const head = traceHead(sampler, spanOptions.parent)
 			const span = makeSpan({
@@ -167,7 +170,10 @@ export const makeMapleTracer = (
 					(dropSubtree === undefined || !dropSubtree(spanOptions.name)),
 				status: { _tag: "Started", startTime: spanOptions.startTime },
 				attributes: new Map(),
-				export: (span) => exportFn(span, connectionLost),
+				export: (span) => {
+					if (captureEpoch && (startedAt === undefined || startedAt !== captureEpoch())) return
+					exportFn(span, connectionLost)
+				},
 			})
 			if (baggageKeys !== undefined && span.sampled) copyBaggageAttributes(span.attributes, baggageKeys)
 			return span
@@ -218,7 +224,9 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		epoch += 1
 	}
 
-	const tracer = makeMapleTracer(filter, exportFn, options.watchConnection)
+	const tracer = makeMapleTracer(filter, exportFn, options.watchConnection, () =>
+		capture === "Open" ? epoch : undefined,
+	)
 
 	const captureException = (
 		error: unknown,

@@ -3,6 +3,8 @@ export {
 	configurePrivacy,
 	consentAllowedSince,
 	consentRevokedAt,
+	currentConsentGrant,
+	requiresConsent,
 	hasConsent,
 	mayIdentifyVisitor,
 	mayPersistIdentifier,
