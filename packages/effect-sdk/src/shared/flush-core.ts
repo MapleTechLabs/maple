@@ -371,8 +371,9 @@ const flushSignal = async <A>(args: {
 	const [first] = failed
 	if (first === undefined) {
 		// Not the unload flush: its transport reports a POST the page could not wait for as sent,
-		// so it proves nothing. A real recovery is announced by the next regular flush.
-		if (state.failures > 0 && mode._tag !== "Unload") {
+		// so it proves nothing. A real recovery is announced by the next regular flush, and not
+		// by one whose items were all just dropped as rejected.
+		if (state.failures > 0 && rejectedCount === 0 && mode._tag !== "Unload") {
 			const attempts = state.failures === 1 ? "1 failed attempt" : `${state.failures} failed attempts`
 			console.info(`${logPrefix} ${signal} flush recovered after ${attempts}`)
 			state.failures = 0
