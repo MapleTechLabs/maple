@@ -191,7 +191,7 @@ export const checkBreachWindow = (input: {
 		return invalidCondition(
 			`breaches_out_of (${breachesOutOf}) must be at least consecutive_breaches (${breachesRequired}): the rule fires when ${breachesRequired} of the last breaches_out_of checks breached.`,
 			"breaches_out_of",
-			`consecutive_breaches=${breachesRequired} breaches_out_of=${Math.min(breachesRequired + 2, MAX_ALERT_BREACH_WINDOW)}`,
+			`consecutive_breaches=${breachesRequired} breaches_out_of=${Num.ReducerMin.combine(Num.sum(breachesRequired, 2), MAX_ALERT_BREACH_WINDOW)}`,
 		)
 	}
 	return breachesOutOf > MAX_ALERT_BREACH_WINDOW
