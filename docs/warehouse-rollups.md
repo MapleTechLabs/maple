@@ -123,6 +123,47 @@ BYO ClickHouse clusters created before migration 0043 keep the old sort key: a k
 altered in place, and results are identical either way, only slower. Local stores re-sort at
 local schema v34.
 
+### Span count and the root marker
+
+Each `trace_index` row also carries `SpanCount` (spans of that trace, service and bucket) and
+`HasRoot` (1 when one of them is the root span). They ride the existing grain, so they cost two
+small columns and no extra view. Summed and maxed per trace they answer two things the roots-only
+`trace_list_mv` cannot: how many spans a trace has before its spans are read, and whether its root
+was ever stored.
+
+`traceListQuery` reads them only when asked (`traceListReadsIndex`): `root: "missing"` or `"any"`,
+a span count bound, or the `spanCount` sort. The default list still pages root spans in time order.
+
+- **The index-paged list costs more.** The index is sorted by trace id, not time, so the page groups
+  every index row of the padded window, pruned only by day partition. It is opt-in for that reason.
+  If it becomes a default view, give it a time-sorted source first.
+- **A rootless trace has no root span to filter on.** With `root: "missing"` or `"any"` only service
+  filters apply, to any span of the trace; `traceListRootOnlyFilters` names the rest and the
+  runtime refuses them. With `root: "stored"` every filter applies, through the root spans.
+- **`SpanCount = 0` means unknown.** Rows written before the columns existed read 0. A trace holding
+  one is skipped whenever the page depends on its count or its root, and the `root` facet
+  (`traceRootFacetQuery`) counts it as `unknown`. Managed and BYO stores do not backfill (it would
+  mean truncating the locator every trace-id read seeks through), so the gap closes as old spans
+  age out. Local stores rebuild the index at schema v72.
+- **A namespace-limited role cannot run it.** The index carries no namespace and is read
+  unfiltered, so a read that answers from it is refused for such a role (`docs/custom-roles.md`).
+  The default list is not affected.
+- A trace is placed by its first stored span, so it is counted once, in one window. A trace whose
+  root starts more than the ±1h pad before its first span in the window reads as rootless there.
+
+### The linked-from locator
+
+`span_links` holds one row per span link, sorted `(OrgId, LinkedTraceId, LinkedSpanId, Timestamp)`.
+Its consumer is `spanLinkedFromQuery` (`linkedFrom` in the observability reads): which spans link
+**to** a trace, the reverse of the `Links*` arrays a span detail read returns. Without it that
+question scans every span's link arrays.
+
+It is the locator shape, not a copy: only spans that carry links fan out (about one span in a
+thousand on the internal org, 2026-12), and only into the columns a result row shows. The fan-out
+is bounded by `SPAN_LINKS_MAX_PER_SPAN` (128, the SDKs' default link limit), and a link with an
+empty trace id writes no row. It deploys with `BACKFILL skip` and no replay is planned: links
+recorded before the deploy are missing from the lookup until their spans age out.
+
 ### The service-map span tables
 
 `service_map_spans` and `service_map_children` (the two sides of the service-to-service

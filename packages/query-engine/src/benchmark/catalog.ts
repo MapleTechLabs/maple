@@ -1073,6 +1073,30 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 			filters: TRACES_FILTERS,
 		},
 	},
+	{
+		// Every trace, rooted or not: the index-paged stage 1 of traceListQuery.
+		label: "traces-list-grouped-any-root",
+		query: {
+			kind: "list",
+			source: "traces",
+			groupByTrace: true,
+			limit: 50,
+			root: "any",
+			filters: { serviceName: service("api") },
+		},
+	},
+	{
+		label: "traces-list-grouped-span-count",
+		query: {
+			kind: "list",
+			source: "traces",
+			groupByTrace: true,
+			limit: 50,
+			sortBy: "spanCount",
+			minSpanCount: 20,
+			filters: TRACES_FILTERS,
+		},
+	},
 	// NB: `{kind: "list", source: "logs"}` is a declared QuerySpec variant that
 	// `QueryEngineService.execute` does not implement — log lists only reach the
 	// warehouse through the `list_logs` pipe, covered above.
@@ -1092,6 +1116,11 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 		label: "traces-facets-single-dimension",
 		route: "facets:single-dimension",
 		query: { kind: "facets", source: "traces", facet: "spanName", filters: TRACES_FILTERS },
+	},
+	{
+		label: "traces-facets-root",
+		route: "facets:root",
+		query: { kind: "facets", source: "traces", facet: "root", filters: { serviceName: service("api") } },
 	},
 	{
 		label: "logs-facets",
@@ -1456,6 +1485,21 @@ export function routeCoverage(): ReadonlyMap<string, { true: number; false: numb
 			}),
 		)
 	}
+
+	// The grouped trace list pages over root spans or, for rootless traces and span counts,
+	// over `trace_index`: two stage-1 shapes.
+	Arr.forEach(querySpecFixtures, ({ query }) => {
+		if (query.source !== "traces" || query.kind !== "list" || query.groupByTrace !== true) return
+		record(
+			"traceListReadsIndex",
+			CH.traceListReadsIndex({
+				sortBy: query.sortBy,
+				root: query.root,
+				minSpanCount: query.minSpanCount,
+				maxSpanCount: query.maxSpanCount,
+			}),
+		)
+	})
 
 	// `useProductEvents` picks the page-view source: the `product_events` rollup, or raw
 	// `session_events`. Read off the fixture labels rather than re-deriving it —

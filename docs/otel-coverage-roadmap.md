@@ -371,6 +371,14 @@ wire each one into the dashboard and the tools.
 About six migration PRs and ten consumer lanes, run four at a time because each waits on its
 migration.
 
+Lane c, built 2026-12-14: `trace_index` gained a span count and a root marker, and `span_links`
+answers the linked-from lookup. The query engine lists rootless traces and marks them (T10), sorts
+and filters the grouped trace list by span count (T15), counts traces by root state as a facet, and
+has `linkedFrom` (T1 reverse lookup). Still open for the consumer lanes: the trace list column,
+filter and rootless marker, the span panel's "linked from" section, and the tool parameters. Rows
+written before the deploy carry no count or marker; see "Span count and the root marker" in
+`docs/warehouse-rollups.md`.
+
 ### Wave 3: projects, each with its own plan
 
 Each gets a planner agent first, then two to four implementers and a reviewer.

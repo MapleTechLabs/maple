@@ -44,23 +44,52 @@ export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTena
 	const requestedColumns = query.columns
 
 	if (query.groupByTrace) {
+		const listOpts: CH.TraceListOpts = {
+			...opts,
+			// Stage 1 pins `ParentSpanId = ''` itself; the broader
+			// entry-point predicate would only widen the OR for nothing.
+			// (`rootOnly` compiles via `whenTrue`, so `false` = no clause.)
+			rootOnly: false,
+			// The root-only predicate is as selective as the clamp's
+			// "indexed filter" tier, so grouped pages keep the 200 cap.
+			limit: Num.ReducerMin.combine(query.limit ?? 25, 200),
+			offset: query.offset,
+			sortBy: query.sortBy,
+			sortDir: query.sortDir,
+			root: query.root,
+			minSpanCount: query.minSpanCount,
+			maxSpanCount: query.maxSpanCount,
+		}
+		// The trace index knows a trace's span count and whether its root is stored, nothing
+		// about the root span itself: say what it cannot answer instead of ignoring it.
+		if (CH.traceListReadsIndex(listOpts)) {
+			const rootOnlyFilters = CH.traceListRootOnlyFilters(listOpts)
+			const details = [
+				...(query.sortBy === "durationMs"
+					? [
+							"`sortBy: durationMs` is not available with `root`, a span count bound or the `spanCount` sort",
+						]
+					: []),
+				...(rootOnlyFilters.length > 0
+					? [
+							`With \`root: ${query.root}\` only service filters apply; remove: ${Arr.join(rootOnlyFilters, ", ")}`,
+						]
+					: []),
+			]
+			if (details.length > 0) {
+				return yield* new QueryEngineValidationError({
+					message: "Unsupported trace list options",
+					details,
+				})
+			}
+		}
 		const rows = yield* executeCHQuery(
 			warehouse,
 			tenant,
 			(capabilities) =>
 				CH.traceListQuery({
-					...opts,
-					// Stage 1 pins `ParentSpanId = ''` itself; the broader
-					// entry-point predicate would only widen the OR for nothing.
-					// (`rootOnly` compiles via `whenTrue`, so `false` = no clause.)
-					rootOnly: false,
+					...listOpts,
 					attributeIndexMode: attributeIndexMode(capabilities, "traces"),
-					// The root-only predicate is as selective as the clamp's
-					// "indexed filter" tier, so grouped pages keep the 200 cap.
-					limit: Num.ReducerMin.combine(query.limit ?? 25, 200),
-					offset: query.offset,
-					sortBy: query.sortBy,
-					sortDir: query.sortDir,
 				}),
 			{ orgId: tenant.orgId, startTime: request.startTime, endTime: request.endTime },
 			"traceList",
@@ -83,8 +112,23 @@ export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTena
 					rootSpanStatusCode: row.rootSpanStatusCode,
 					rootSpanAttributes: parseProjectedAttributes(row.rootSpanAttributes),
 					hasError: row.hasError === 1,
+					// No root span is stored: the `rootSpan*` fields describe the earliest span.
+					rootless: row.rootless === 1,
 				})),
 			},
+		})
+	}
+
+	const sortBy = query.sortBy
+	if (
+		sortBy === "spanCount" ||
+		query.root !== undefined ||
+		query.minSpanCount !== undefined ||
+		query.maxSpanCount !== undefined
+	) {
+		return yield* new QueryEngineValidationError({
+			message: "Unsupported trace list options",
+			details: ["`root`, `minSpanCount`, `maxSpanCount` and `sortBy: spanCount` need `groupByTrace`"],
 		})
 	}
 
@@ -117,7 +161,7 @@ export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTena
 				limit: clampedLimit,
 				offset: query.offset,
 				cursor: Option.getOrUndefined(Option.flatten(cursor)),
-				sortBy: query.sortBy,
+				sortBy,
 				sortDir: query.sortDir,
 				columns: requestedColumns,
 			}),

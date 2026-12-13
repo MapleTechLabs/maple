@@ -504,6 +504,9 @@ export type MetricsSparklinesQuery = typeof MetricsSparklinesQuery.Type
  */
 export const MAX_TRACES_LIST_OFFSET = 2_000
 
+export const TracesListRoot = Schema.Literals(["stored", "missing", "any"])
+export type TracesListRoot = typeof TracesListRoot.Type
+
 export const TracesListQuery = Schema.Struct({
 	kind: Schema.Literal("list"),
 	source: Schema.Literal("traces"),
@@ -527,8 +530,20 @@ export const TracesListQuery = Schema.Struct({
 		),
 	),
 	cursor: Schema.optional(Schema.String),
-	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs"])),
+	/** `spanCount` needs `groupByTrace` and reads the trace index (see `root`). */
+	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs", "spanCount"])),
 	sortDir: Schema.optional(Schema.Literals(["asc", "desc"])),
+	/**
+	 * Grouped list only. Which traces to list by whether their root span is stored: `stored`
+	 * (the default), `missing` for traces with no stored root, `any` for both. `missing`,
+	 * `any`, a span count bound and the `spanCount` sort read the trace index, which costs
+	 * more than the default list, cannot sort by `durationMs`, and with `missing` or `any`
+	 * applies only service filters (to any span of the trace).
+	 */
+	root: Schema.optional(TracesListRoot),
+	/** Grouped list only: traces with at least / at most this many spans. */
+	minSpanCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+	maxSpanCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 })
 export type TracesListQuery = typeof TracesListQuery.Type
 
@@ -578,6 +593,9 @@ export const TracesFacetDimension = Schema.Literals([
 	"httpStatus",
 	"deploymentEnv",
 	"serviceNamespace",
+	// Traces by whether their root span is stored (`stored`, `missing`, `unknown`). Read from
+	// the trace index only when asked for by name, and only under service filters.
+	"root",
 ])
 export type TracesFacetDimension = typeof TracesFacetDimension.Type
 
