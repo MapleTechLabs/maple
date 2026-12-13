@@ -1,3 +1,4 @@
+import { fractionalPart } from "@maple/ui/lib/number"
 import type { MachineFinish as LegacyMachineFinish } from "./palette"
 import * as THREE from "three"
 import {
@@ -11,7 +12,7 @@ import {
 	shadeFaces,
 	type Vec3,
 } from "./kit"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { codeUnitAt } from "@maple/strings"
 
 /** The shared finish, its `running` read live so a pause needs no rebuild. */
@@ -64,8 +65,8 @@ export function seedOf(id: string) {
 
 /** A deterministic choice in [0, n) for one named trait of a seeded machine. */
 export function variant(seed: number, salt: number, n: number) {
-	const mixed = Math.imul(seed ^ Math.imul(salt + 1, 0x9e3779b1), 0x85ebca6b)
-	return ((mixed ^ (mixed >>> 15)) >>> 0) % n
+	const mixed = Math.imul(seed ^ Math.imul(Num.increment(salt), 0x9e3779b1), 0x85ebca6b)
+	return Num.remainder((mixed ^ (mixed >>> 15)) >>> 0, n)
 }
 
 /** One solid in a merged batch: a box or an n-sided prism, placed and turned. */
@@ -111,24 +112,24 @@ export function inkParts(
 	return group({}, [mesh(faces, paperMaterial(color)), inkOutline(lines, ink)])
 }
 
-export const range = (count: number) => Array.from({ length: Math.max(0, count) }, (_, i) => i)
+export const range = (count: number) => Array.from({ length: Num.ReducerMax.combine(0, count) }, (_, i) => i)
 
 /** An octagon of end grain on an x- or z-facing cut. */
 export function grain([x, y, z]: Vec3, normal: "x" | "z", radius: number) {
 	const at = (k: number) => {
-		const u = radius * Math.cos((k * Math.PI) / 4),
-			v = radius * Math.sin((k * Math.PI) / 4)
-		return normal === "x" ? [x, y + v, z + u] : [x + u, y + v, z]
+		const u = Num.multiply(radius, Math.cos(Num.divideUnsafe(Num.multiply(k, Math.PI), 4))),
+			v = Num.multiply(radius, Math.sin(Num.divideUnsafe(Num.multiply(k, Math.PI), 4)))
+		return normal === "x" ? [x, Num.sum(y, v), Num.sum(z, u)] : [Num.sum(x, u), Num.sum(y, v), z]
 	}
-	return Arr.flatMap(range(8), (k) => [...at(k), ...at(k + 1)])
+	return Arr.flatMap(range(8), (k) => [...at(k), ...at(Num.increment(k))])
 }
 
 /** Smoke that reads request volume: one lazy wisp near idle, a thick fast column when busy,
  * sooty when the service is degraded, none at all when idle. Frozen when paused. */
 export function mapleSmoke(scope: Scope, { position, finish }: { position: Vec3; finish: MapleFinish }) {
 	if (finish.activity <= 0) return null
-	const count = 3 + Math.round(finish.activity * 5)
-	const speed = 0.16 + finish.activity * 0.24
+	const count = Num.sum(3, Num.round(Num.multiply(finish.activity, 5), 0))
+	const speed = Num.sum(0.16, Num.multiply(finish.activity, 0.24))
 	const color = finish.trouble === "degraded" ? finish.iron : finish.tape
 	const puffs = new THREE.InstancedMesh(
 		shadeFaces(new THREE.IcosahedronGeometry(0.15, 0)),
@@ -145,18 +146,29 @@ export function mapleSmoke(scope: Scope, { position, finish }: { position: Vec3;
 	puffs.frustumCulled = false
 	puffs.raycast = () => {}
 	const pose = new THREE.Object3D()
-	const phase = variant(finish.seed, 32, 100) / 100
+	const phase = Num.divideUnsafe(variant(finish.seed, 32, 100), 100)
 	breeze(scope, finish, (seconds) => {
-		for (let i = 0; i < count; i++) {
-			const t = (seconds * speed + i / count + phase) % 1
-			const size = (0.5 + finish.activity * 0.58) * Math.sin(Math.PI * t) * (0.68 + t)
-			pose.position.set(
-				t * t * 0.64 + 0.045 * Math.sin(10 * t),
-				t * (0.86 + finish.activity * 0.64),
-				-0.14 * t,
+		for (let i = 0; i < count; i = Num.increment(i)) {
+			const t = fractionalPart(
+				Num.sum(Num.sum(Num.multiply(seconds, speed), Num.divideUnsafe(i, count)), phase),
 			)
-			pose.scale.set(size * 1.25, size, size)
-			pose.rotation.z = t * 4 + i
+			const size = Num.multiply(
+				Num.multiply(
+					Num.sum(0.5, Num.multiply(finish.activity, 0.58)),
+					Math.sin(Num.multiply(Math.PI, t)),
+				),
+				Num.sum(0.68, t),
+			)
+			pose.position.set(
+				Num.sum(
+					Num.multiply(Num.multiply(t, t), 0.64),
+					Num.multiply(0.045, Math.sin(Num.multiply(10, t))),
+				),
+				Num.multiply(t, Num.sum(0.86, Num.multiply(finish.activity, 0.64))),
+				Num.multiply(-0.14, t),
+			)
+			pose.scale.set(Num.multiply(size, 1.25), size, size)
+			pose.rotation.z = Num.sum(Num.multiply(t, 4), i)
 			pose.updateMatrix()
 			puffs.setMatrixAt(i, pose.matrix)
 		}

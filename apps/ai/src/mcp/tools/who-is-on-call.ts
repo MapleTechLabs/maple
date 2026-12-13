@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Option, Schema } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
 import { CurrentMcpTenant } from "../tenant"
@@ -9,7 +9,7 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
 /** How far ahead the next shift is looked for. */
-const NEXT_SHIFT_HORIZON_MS = 14 * 86_400_000
+const NEXT_SHIFT_HORIZON_MS = Num.multiply(14, 86_400_000)
 
 export function registerWhoIsOnCallTool(server: McpToolRegistrar) {
 	server.define({
@@ -49,7 +49,12 @@ export function registerWhoIsOnCallTool(server: McpToolRegistrar) {
 				atHandoff !== null
 					? Option.some(atHandoff)
 					: yield* schedules
-							.shifts(tenant.orgId, schedule.id, nextFrom, nextFrom + NEXT_SHIFT_HORIZON_MS)
+							.shifts(
+								tenant.orgId,
+								schedule.id,
+								nextFrom,
+								Num.sum(nextFrom, NEXT_SHIFT_HORIZON_MS),
+							)
 							.pipe(
 								Effect.map((upcoming) =>
 									Arr.findFirst(upcoming.final, (s) => isoMs(s.startsAt) >= nextFrom),

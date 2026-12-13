@@ -18,7 +18,7 @@
 import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 
 import { EMPTY_VALUE } from "./empty-value"
-import { String as Str } from "effect"
+import { Number as Num, DateTime as DT, String as Str } from "effect"
 
 export type TimeInput = string | number | Date
 
@@ -43,10 +43,10 @@ export interface RelativeParts {
 }
 
 const MINUTE = 60
-const HOUR = MINUTE * 60
-const DAY = HOUR * 24
-const MONTH = DAY * 30
-const YEAR = DAY * 365
+const HOUR = Num.multiply(MINUTE, 60)
+const DAY = Num.multiply(HOUR, 24)
+const MONTH = Num.multiply(DAY, 30)
+const YEAR = Num.multiply(DAY, 365)
 
 /**
  * Decompose the gap between `epochMs` and `nowMs` into a value + unit. Exposed so
@@ -56,17 +56,20 @@ const YEAR = DAY * 365
  * Floors rather than rounds: "59m ago" should not become "1h ago" until an hour
  * has actually passed.
  */
-export function relativeParts(epochMs: number, nowMs: number = Date.now()): RelativeParts {
-	const deltaMs = nowMs - epochMs
+export function relativeParts(
+	epochMs: number,
+	nowMs: number = DT.nowUnsafe().epochMilliseconds,
+): RelativeParts {
+	const deltaMs = Num.subtract(nowMs, epochMs)
 	const future = deltaMs < 0
-	const seconds = Math.floor(Math.abs(deltaMs) / 1000)
+	const seconds = Math.floor(Num.divideUnsafe(Math.abs(deltaMs), 1000))
 
 	if (seconds < MINUTE) return { value: seconds, unit: "s", future }
-	if (seconds < HOUR) return { value: Math.floor(seconds / MINUTE), unit: "m", future }
-	if (seconds < DAY) return { value: Math.floor(seconds / HOUR), unit: "h", future }
-	if (seconds < MONTH) return { value: Math.floor(seconds / DAY), unit: "d", future }
-	if (seconds < YEAR) return { value: Math.floor(seconds / MONTH), unit: "mo", future }
-	return { value: Math.floor(seconds / YEAR), unit: "y", future }
+	if (seconds < HOUR) return { value: Math.floor(Num.divideUnsafe(seconds, MINUTE)), unit: "m", future }
+	if (seconds < DAY) return { value: Math.floor(Num.divideUnsafe(seconds, HOUR)), unit: "h", future }
+	if (seconds < MONTH) return { value: Math.floor(Num.divideUnsafe(seconds, DAY)), unit: "d", future }
+	if (seconds < YEAR) return { value: Math.floor(Num.divideUnsafe(seconds, MONTH)), unit: "mo", future }
+	return { value: Math.floor(Num.divideUnsafe(seconds, YEAR)), unit: "y", future }
 }
 
 // Pages read the clock once at load and server clocks run slightly ahead, so an event
@@ -74,12 +77,15 @@ export function relativeParts(epochMs: number, nowMs: number = Date.now()): Rela
 const FUTURE_SKEW_TOLERANCE_MS = 120_000
 
 const isJustNow = (epochMs: number, nowMs: number): boolean => {
-	const deltaMs = nowMs - epochMs
+	const deltaMs = Num.subtract(nowMs, epochMs)
 	return deltaMs < 5_000 && deltaMs > -FUTURE_SKEW_TOLERANCE_MS
 }
 
 /** `"3h ago"` / `"in 3h"` / `"just now"`, from an epoch-ms instant. */
-export function formatRelativeFrom(epochMs: number, nowMs: number = Date.now()): string {
+export function formatRelativeFrom(
+	epochMs: number,
+	nowMs: number = DT.nowUnsafe().epochMilliseconds,
+): string {
 	if (!Number.isFinite(epochMs)) return EMPTY_VALUE
 	if (isJustNow(epochMs, nowMs)) return "just now"
 	const { value, unit, future } = relativeParts(epochMs, nowMs)
@@ -87,7 +93,10 @@ export function formatRelativeFrom(epochMs: number, nowMs: number = Date.now()):
 }
 
 /** `"3h"` / `"now"`, from an epoch-ms instant. For dense table cells and chips. */
-export function formatRelativeShortFrom(epochMs: number, nowMs: number = Date.now()): string {
+export function formatRelativeShortFrom(
+	epochMs: number,
+	nowMs: number = DT.nowUnsafe().epochMilliseconds,
+): string {
 	if (!Number.isFinite(epochMs)) return EMPTY_VALUE
 	if (isJustNow(epochMs, nowMs)) return "now"
 	const { value, unit } = relativeParts(epochMs, nowMs)
@@ -95,16 +104,22 @@ export function formatRelativeShortFrom(epochMs: number, nowMs: number = Date.no
 }
 
 /** `"3h ago"` from an ISO string, warehouse DateTime, `Date`, or epoch-ms. */
-export function formatRelativeTime(input: TimeInput, nowMs: number = Date.now()): string {
+export function formatRelativeTime(
+	input: TimeInput,
+	nowMs: number = DT.nowUnsafe().epochMilliseconds,
+): string {
 	return formatRelativeFrom(toEpochMs(input), nowMs)
 }
 
 /** `"3h"` from an ISO string, warehouse DateTime, `Date`, or epoch-ms. */
-export function formatRelativeShort(input: TimeInput, nowMs: number = Date.now()): string {
+export function formatRelativeShort(
+	input: TimeInput,
+	nowMs: number = DT.nowUnsafe().epochMilliseconds,
+): string {
 	return formatRelativeShortFrom(toEpochMs(input), nowMs)
 }
 
-const RELATIVE_CUTOVER_MS = 7 * 24 * 60 * 60 * 1000
+const RELATIVE_CUTOVER_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 
 /**
  * Relative inside the last week, an absolute locale date beyond it. Past a few
@@ -112,16 +127,16 @@ const RELATIVE_CUTOVER_MS = 7 * 24 * 60 * 60 * 1000
  */
 export function formatRelativeTimeOrDate(
 	input: TimeInput,
-	nowMs: number = Date.now(),
+	nowMs: number = DT.nowUnsafe().epochMilliseconds,
 	timeZone?: string,
 	locale?: string,
 ): string {
 	const epochMs = toEpochMs(input)
 	if (!Number.isFinite(epochMs)) return EMPTY_VALUE
-	if (nowMs - epochMs >= RELATIVE_CUTOVER_MS) {
+	if (Num.subtract(nowMs, epochMs) >= RELATIVE_CUTOVER_MS) {
 		// The date branch is a wall-clock reading, so it takes the viewer's selected
 		// zone where the page has one; the relative branch is zone-free.
-		return new Date(epochMs).toLocaleDateString(locale, {
+		return DT.toDateUtc(DT.makeUnsafe(epochMs)).toLocaleDateString(locale, {
 			timeZone,
 			month: "short",
 			day: "numeric",
@@ -138,10 +153,11 @@ const pad2 = (value: number) => Str.padStart(2, "0")(value.toString())
  * `fixedHours` always `01:04:05` (a pill that must not change width).
  */
 export function formatCountdown(remainingMs: number, options: { fixedHours?: boolean } = {}): string {
-	const total = Number.isFinite(remainingMs) && remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0
-	const hours = Math.floor(total / 3600)
-	const minutes = Math.floor((total % 3600) / 60)
-	const seconds = total % 60
+	const total =
+		Number.isFinite(remainingMs) && remainingMs > 0 ? Math.ceil(Num.divideUnsafe(remainingMs, 1000)) : 0
+	const hours = Math.floor(Num.divideUnsafe(total, 3600))
+	const minutes = Math.floor(Num.divideUnsafe(Num.remainder(total, 3600), 60))
+	const seconds = Num.remainder(total, 60)
 	if (options.fixedHours) return `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`
 	if (hours > 0) return `${hours}:${pad2(minutes)}:${pad2(seconds)}`
 	return `${minutes}:${pad2(seconds)}`

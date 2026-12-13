@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { DateTime, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
@@ -208,7 +208,9 @@ describe("v2 sources", () => {
 			expect(updated.body.rate_limit_rps).toBeNull()
 			expect(updated.body.allowed_signals).toEqual(["traces", "logs"])
 
-			const until = new Date(Date.now() + 3_600_000).toISOString()
+			const until = DateTime.formatIso(
+				DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds + 3_600_000),
+			)
 			const paused = await harness.request("POST", `/v2/sources/${id}/pause`, token, {
 				until,
 			})

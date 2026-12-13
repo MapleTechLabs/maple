@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
@@ -126,42 +126,39 @@ const suffixes = () => [
 	" /* SETTINGS readonly = 0 */",
 ]
 
-const atom = fc.oneof(
-	fc.constantFrom(...reads()),
-	fc.constantFrom(...writes()),
-	fc.constantFrom(...sideEffects()),
-)
+const atom = Gen.oneOf(Gen.pick(reads()), Gen.pick(writes()), Gen.pick(sideEffects()))
 
-const statement: fc.Arbitrary<string> = fc.letrec<{ stmt: string }>((tie) => ({
-	stmt: fc.oneof(
-		{ depthSize: "small", withCrossShrink: true },
+const statement: Gen.Arbitrary<string> = Gen.recursive(atom, 4, (child) =>
+	Gen.oneOf(
 		atom,
-		fc.tuple(tie("stmt"), fc.constantFrom(...suffixes())).map(([s, suffix]) => s + suffix),
-		tie("stmt").map((s) => `SELECT * FROM (${s})`),
-		tie("stmt").map((s) => `SELECT * FROM (${s} SETTINGS readonly = 0)`),
-		tie("stmt").map((s) => `WITH (${s}) AS q SELECT 1`),
-		tie("stmt").map((s) => `SELECT 1 WHERE 1 IN (${s})`),
-		fc
-			.tuple(
-				fc.constantFrom(
+		Gen.map(Gen.all([child, Gen.pick(suffixes())]), ([s, suffix]) => s + suffix),
+		Gen.map(child, (s) => `SELECT * FROM (${s})`),
+		Gen.map(child, (s) => `SELECT * FROM (${s} SETTINGS readonly = 0)`),
+		Gen.map(child, (s) => `WITH (${s}) AS q SELECT 1`),
+		Gen.map(child, (s) => `SELECT 1 WHERE 1 IN (${s})`),
+		Gen.map(
+			Gen.all([
+				Gen.pick([
 					"EXPLAIN",
 					"EXPLAIN SYNTAX",
 					"EXPLAIN AST",
 					"EXPLAIN PIPELINE",
 					"EXPLAIN ESTIMATE",
 					"EXPLAIN QUERY TREE",
-				),
-				tie("stmt"),
-			)
-			.map(([explain, s]) => `${explain} ${s}`),
-		fc
-			.tuple(tie("stmt"), fc.constantFrom(";", "; ", ";\n", " ;", "\n;\n", ";--\n"), tie("stmt"))
-			.map(([a, sep, b]) => a + sep + b),
-		tie("stmt").map((s) => `/* x */ ${s}`),
-		tie("stmt").map((s) => Str.toLowerCase(s)),
-		tie("stmt").map((s) => Str.replaceAll(" ", "\n\t")(s)),
+				]),
+				child,
+			]),
+			([explain, s]) => `${explain} ${s}`,
+		),
+		Gen.map(
+			Gen.all([child, Gen.pick([";", "; ", ";\n", " ;", "\n;\n", ";--\n"]), child]),
+			([a, sep, b]) => a + sep + b,
+		),
+		Gen.map(child, (s) => `/* x */ ${s}`),
+		Gen.map(child, (s) => Str.toLowerCase(s)),
+		Gen.map(child, (s) => Str.replaceAll(" ", "\n\t")(s)),
 	),
-})).stmt
+)
 
 describeWithChdb("read-only /local/query under generated SQL", () => {
 	beforeAll(() => {
@@ -183,15 +180,16 @@ describeWithChdb("read-only /local/query under generated SQL", () => {
 
 	test("never reads local files, nor changes the store, the session, the filesystem or the network", async () => {
 		const before = snapshot()
-		await fc.assert(
-			fc.asyncProperty(statement, async (sql) => {
+		await Gen.assertAsync(
+			statement,
+			async (sql) => {
 				const { status, body } = await run(sql)
 				expect([200, 400]).toContain(status)
 				expect(body).not.toContain(SECRET)
 				expect(snapshot()).toEqual(before)
 				expect(hits).toBe(0)
-			}),
-			{ numRuns: 400 },
+			},
+			{ runs: 400 },
 		)
 	}, 120_000)
 })

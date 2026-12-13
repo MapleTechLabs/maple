@@ -2,7 +2,7 @@
 import type { EscalationChainId, OnCallScheduleId } from "@maple/domain/http"
 import type { V2EscalationChain, V2OnCallSchedule } from "@maple/domain/http/v2"
 import type { AlertRuleRow } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Option, Result } from "effect"
+import { Number as Num, Array as Arr, Option, Result } from "effect"
 
 /** The names of the rules that start `chain` that this tab has loaded; the rest are counted, not named. */
 export const chainRuleNames = (
@@ -27,11 +27,11 @@ export const chainInUseMessage = (
 ): string => {
 	const chain = Arr.findFirst(chains, (candidate) => candidate.id === chainId)
 	const names = Option.match(chain, { onNone: () => [], onSome: (c) => chainRuleNames(rules, c) })
-	const total = Math.max(
+	const total = Num.ReducerMax.combine(
 		Option.match(chain, { onNone: () => 0, onSome: (c) => c.rule_ids.length }),
 		names.length,
 	)
-	const others = total - names.length
+	const others = Num.subtract(total, names.length)
 	const tiers = total > 1 ? "their severity tiers" : "its severity tiers"
 	// No count when the cached chain names none: one rule is the usual blocker, not several.
 	if (names.length === 0) {

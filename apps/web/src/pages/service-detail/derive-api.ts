@@ -1,6 +1,6 @@
 import { parseBucketMs } from "@maple/ui/lib/format"
 import type { ApiBucket, ApiTotals, Endpoint, StatusRow } from "./data"
-import { Array as Arr, String as Str, Option, Order } from "effect"
+import { Number as Num, DateTime, Array as Arr, String as Str, Option, Order } from "effect"
 
 // Pure halves of the API tab: status mix, KPI figures, the responses chart, the non-2xx breakdown,
 // the table filters and the drawer's latency distribution.
@@ -19,9 +19,18 @@ export const statusMix = (counts: StatusCounts): StatusMix | null =>
 	counts.httpStatusCount <= 0
 		? null
 		: {
-				client: counts.http4xxCount / counts.httpStatusCount,
-				server: counts.http5xxCount / counts.httpStatusCount,
-				ok: Math.max(0, 1 - (counts.http4xxCount + counts.http5xxCount) / counts.httpStatusCount),
+				client: Num.divideUnsafe(counts.http4xxCount, counts.httpStatusCount),
+				server: Num.divideUnsafe(counts.http5xxCount, counts.httpStatusCount),
+				ok: Num.ReducerMax.combine(
+					0,
+					Num.subtract(
+						1,
+						Num.divideUnsafe(
+							Num.sum(counts.http4xxCount, counts.http5xxCount),
+							counts.httpStatusCount,
+						),
+					),
+				),
 			}
 
 /** Rows sealed before the status counters existed read as unknown, not as "no errors". */
@@ -31,7 +40,7 @@ export const knownStatusMix = (
 
 /** Bytes are exact counts of stored spans; the sampling weight scales them like the request rate. */
 const samplingScale = (totals: Readonly<{ spanCount: number; estimatedSpanCount: number }>) =>
-	totals.spanCount > 0 ? totals.estimatedSpanCount / totals.spanCount : 1
+	totals.spanCount > 0 ? Num.divideUnsafe(totals.estimatedSpanCount, totals.spanCount) : 1
 
 export type ApiKpis = Readonly<{
 	requestsPerSecond: number
@@ -45,19 +54,25 @@ export type ApiKpis = Readonly<{
 }>
 
 export const apiKpis = (totals: ApiTotals, previous: ApiTotals | null, seconds: number): ApiKpis => ({
-	requestsPerSecond: seconds > 0 ? totals.estimatedSpanCount / seconds : 0,
+	requestsPerSecond: seconds > 0 ? Num.divideUnsafe(totals.estimatedSpanCount, seconds) : 0,
 	totalRequests: totals.estimatedSpanCount,
 	mix: knownStatusMix(totals),
 	p95DurationMs: totals.p95DurationMs,
 	p95Change:
 		previous === null || previous.p95DurationMs <= 0 || previous.spanCount === 0
 			? null
-			: (totals.p95DurationMs - previous.p95DurationMs) / previous.p95DurationMs,
+			: Num.divideUnsafe(
+					Num.subtract(totals.p95DurationMs, previous.p95DurationMs),
+					previous.p95DurationMs,
+				),
 	bytesPerSecond:
 		totals.requestBodyCount === 0 || seconds <= 0
 			? null
-			: (totals.requestBodyBytes * samplingScale(totals)) / seconds,
-	avgBodyBytes: totals.requestBodyCount === 0 ? null : totals.requestBodyBytes / totals.requestBodyCount,
+			: Num.divideUnsafe(Num.multiply(totals.requestBodyBytes, samplingScale(totals)), seconds),
+	avgBodyBytes:
+		totals.requestBodyCount === 0
+			? null
+			: Num.divideUnsafe(totals.requestBodyBytes, totals.requestBodyCount),
 })
 
 /** The selected window in epoch ms, so axes span all of it and not just the buckets with data. */
@@ -73,17 +88,23 @@ export const bucketAxis = (
 	bucketSeconds: number,
 	window: WindowMs,
 ): ReadonlyArray<number> => {
-	const step = Math.max(1, bucketSeconds) * 1000
+	const step = Num.multiply(Num.ReducerMax.combine(1, bucketSeconds), 1000)
 	const anchor = Arr.reduce<ApiBucket, number | null>(
 		buckets,
 		null,
 		(found, bucket) => found ?? parseBucketMs(bucket.bucket),
 	)
-	const origin = anchor ?? Math.floor(window.startMs / step) * step
+	const origin = anchor ?? Num.multiply(Math.floor(Num.divideUnsafe(window.startMs, step)), step)
 	// The first slot at or before the window start, the last one starting before its end.
-	const first = origin - Math.ceil((origin - window.startMs) / step) * step
-	const count = Math.max(0, Math.ceil((window.endMs - first) / step))
-	return Array.from({ length: count }, (_, index) => first + index * step)
+	const first = Num.subtract(
+		origin,
+		Num.multiply(Math.ceil(Num.divideUnsafe(Num.subtract(origin, window.startMs), step)), step),
+	)
+	const count = Num.ReducerMax.combine(
+		0,
+		Math.ceil(Num.divideUnsafe(Num.subtract(window.endMs, first), step)),
+	)
+	return Array.from({ length: count }, (_, index) => Num.sum(first, Num.multiply(index, step)))
 }
 
 /**
@@ -112,7 +133,7 @@ export const onAxis = (
 ): ReadonlyArray<number> => {
 	const sums = Arr.reduce(buckets, new Map<number, number>(), (acc, bucket) => {
 		const ms = parseBucketMs(bucket.bucket)
-		return ms === null ? acc : acc.set(ms, (acc.get(ms) ?? 0) + value(bucket))
+		return ms === null ? acc : acc.set(ms, Num.sum(acc.get(ms) ?? 0, value(bucket)))
 	})
 	return Arr.map(axis, (time) => sums.get(time) ?? 0)
 }
@@ -120,13 +141,13 @@ export const onAxis = (
 /** One series per KPI tile across the window; a silent bucket reads 0, not a gap. */
 export const kpiSparks = (buckets: ReadonlyArray<ApiBucket>, bucketSeconds: number, window: WindowMs) => {
 	const axis = bucketAxis(buckets, bucketSeconds, window)
-	const perSecond = Math.max(1, bucketSeconds)
+	const perSecond = Num.ReducerMax.combine(1, bucketSeconds)
 	return {
-		requests: onAxis(axis, buckets, (bucket) => bucket.estimatedSpanCount / perSecond),
+		requests: onAxis(axis, buckets, (bucket) => Num.divideUnsafe(bucket.estimatedSpanCount, perSecond)),
 		client: onAxis(axis, buckets, (bucket) => statusMix(bucket)?.client ?? 0),
 		server: onAxis(axis, buckets, (bucket) => statusMix(bucket)?.server ?? 0),
 		p95: onAxis(axis, buckets, (bucket) => bucket.p95DurationMs),
-		bytes: onAxis(axis, buckets, (bucket) => bucket.requestBodyBytes / perSecond),
+		bytes: onAxis(axis, buckets, (bucket) => Num.divideUnsafe(bucket.requestBodyBytes, perSecond)),
 	}
 }
 
@@ -146,7 +167,7 @@ export const responseRows = (buckets: ReadonlyArray<ApiBucket>, bucketSeconds: n
 	)
 	// Every slot of the window gets rows, so the x axis spans the window and quiet buckets read 0.
 	return Arr.flatMap(bucketAxis(buckets, bucketSeconds, window), (ms) => {
-		const iso = new Date(ms).toISOString()
+		const iso = DateTime.formatIso(DateTime.makeUnsafe(ms))
 		const bucket = byTime.get(ms)
 		if (bucket === undefined)
 			return [
@@ -154,13 +175,13 @@ export const responseRows = (buckets: ReadonlyArray<ApiBucket>, bucketSeconds: n
 				{ bucket: iso, attributeValue: "4xx", value: 0 },
 				{ bucket: iso, attributeValue: "5xx", value: 0 },
 			]
-		const rate = bucket.estimatedSpanCount / Math.max(1, bucketSeconds)
+		const rate = Num.divideUnsafe(bucket.estimatedSpanCount, Num.ReducerMax.combine(1, bucketSeconds))
 		const mix = knownStatusMix(bucket)
 		if (mix === null) return [{ bucket: iso, attributeValue: "unknown", value: rate }]
 		return [
-			{ bucket: iso, attributeValue: "2xx", value: rate * mix.ok },
-			{ bucket: iso, attributeValue: "4xx", value: rate * mix.client },
-			{ bucket: iso, attributeValue: "5xx", value: rate * mix.server },
+			{ bucket: iso, attributeValue: "2xx", value: Num.multiply(rate, mix.ok) },
+			{ bucket: iso, attributeValue: "4xx", value: Num.multiply(rate, mix.client) },
+			{ bucket: iso, attributeValue: "5xx", value: Num.multiply(rate, mix.server) },
 		]
 	})
 }
@@ -212,7 +233,7 @@ const byCountDesc = Order.flip(
 )
 
 const add = (map: Map<string, number>, key: string, count: number) =>
-	map.set(key, (map.get(key) ?? 0) + count)
+	map.set(key, Num.sum(map.get(key) ?? 0, count))
 
 export type StatusCodeSummary = Readonly<{
 	code: string
@@ -236,18 +257,18 @@ export const statusCodeSummaries = (rows: ReadonlyArray<StatusRow>): ReadonlyArr
 				errorTypes: new Map<string, number>(),
 				routes: new Map<string, number>(),
 			}
-			entry.count += row.estimatedSpanCount
+			entry.count = Num.sum(entry.count, row.estimatedSpanCount)
 			if (row.errorType !== "") add(entry.errorTypes, row.errorType, row.estimatedSpanCount)
 			add(entry.routes, row.spanName, row.estimatedSpanCount)
 			return acc.set(row.httpStatusCode, entry)
 		},
 	)
-	const total = Arr.reduce([...groups.values()], 0, (sum, entry) => sum + entry.count)
+	const total = Arr.reduce([...groups.values()], 0, (sum, entry) => Num.sum(sum, entry.count))
 	return Arr.sort(
 		Arr.map([...groups], ([code, entry]) => ({
 			code,
 			count: entry.count,
-			share: total > 0 ? entry.count / total : 0,
+			share: total > 0 ? Num.divideUnsafe(entry.count, total) : 0,
 			errorTypes: ranked(entry.errorTypes),
 			routes: ranked(entry.routes),
 		})),
@@ -262,8 +283,11 @@ export const endpointStatusCodes = (rows: ReadonlyArray<StatusRow>, spanName: st
 		new Map<string, number>(),
 		(acc, row) => add(acc, row.httpStatusCode, row.estimatedSpanCount),
 	)
-	const total = Arr.reduce([...counts.values()], 0, (sum, count) => sum + count)
-	return Arr.map(ranked(counts), (entry) => ({ ...entry, share: total > 0 ? entry.count / total : 0 }))
+	const total = Arr.reduce([...counts.values()], 0, (sum, count) => Num.sum(sum, count))
+	return Arr.map(ranked(counts), (entry) => ({
+		...entry,
+		share: total > 0 ? Num.divideUnsafe(entry.count, total) : 0,
+	}))
 }
 
 /** "/v1/traces, /v1/logs +3": the leading routes of a code, by their path only. */
@@ -275,14 +299,14 @@ export const routeList = (routes: Ranked, shown = 2): string => {
 				Str.slice(
 					Option.match(Str.indexOf(" ")(route.name), {
 						onNone: () => 0,
-						onSome: (space) => space + 1,
+						onSome: (space) => Num.increment(space),
 					}),
 				)(route.name),
 			),
 		),
 	]
 	const paths = all.slice(0, shown)
-	const rest = all.length - shown
+	const rest = Num.subtract(all.length, shown)
 	return rest > 0 ? `${Arr.join(paths, ", ")} +${rest}` : Arr.join(paths, ", ")
 }
 
@@ -314,7 +338,7 @@ export const matchesFilter = (endpoint: Endpoint, filter: EndpointFilter, query:
 		case "all":
 			return true
 		case "rejecting":
-			return (knownStatusMix(endpoint)?.client ?? 0) + serverShare(endpoint) > REJECTING_SHARE
+			return Num.sum(knownStatusMix(endpoint)?.client ?? 0, serverShare(endpoint)) > REJECTING_SHARE
 		case "slow":
 			return endpoint.p95DurationMs > SLOW_P95_MS
 	}
@@ -353,20 +377,23 @@ export const latencyHistogram = (
 		Arr.filter(
 			Arr.map(levels, (level, index) => ({
 				level,
-				ms: Math.max(MIN_LATENCY_MS, valuesMs[index] ?? 0),
+				ms: Num.ReducerMax.combine(MIN_LATENCY_MS, valuesMs[index] ?? 0),
 			})),
 			(point) => Number.isFinite(point.ms),
 		),
 		[],
 		(acc, point) => [
 			...acc,
-			{ level: point.level, ms: Math.max(point.ms, acc[acc.length - 1]?.ms ?? 0) },
+			{
+				level: point.level,
+				ms: Num.ReducerMax.combine(point.ms, acc[Num.decrement(acc.length)]?.ms ?? 0),
+			},
 		],
 	)
 	const first = points[0]
-	const last = points[points.length - 1]
+	const last = points[Num.decrement(points.length)]
 	if (first === undefined || last === undefined || last.ms <= first.ms) return []
-	const logOf = (ms: number) => Math.log10(Math.max(MIN_LATENCY_MS, ms))
+	const logOf = (ms: number) => Math.log10(Num.ReducerMax.combine(MIN_LATENCY_MS, ms))
 	const cdf = (ms: number): number => {
 		const x = logOf(ms)
 		if (x <= logOf(first.ms)) return first.level
@@ -374,10 +401,18 @@ export const latencyHistogram = (
 		const upper = Arr.findFirstIndex(points, (point) => logOf(point.ms) >= x)
 		if (Option.isNone(upper)) return last.level
 		const hi = points[upper.value]
-		const lo = points[upper.value - 1]
+		const lo = points[Num.decrement(upper.value)]
 		if (hi === undefined || lo === undefined) return last.level
-		const span = logOf(hi.ms) - logOf(lo.ms)
-		return span <= 0 ? hi.level : lo.level + ((x - logOf(lo.ms)) / span) * (hi.level - lo.level)
+		const span = Num.subtract(logOf(hi.ms), logOf(lo.ms))
+		return span <= 0
+			? hi.level
+			: Num.sum(
+					lo.level,
+					Num.multiply(
+						Num.divideUnsafe(Num.subtract(x, logOf(lo.ms)), span),
+						Num.subtract(hi.level, lo.level),
+					),
+				)
 	}
 	const quantileAt = (level: number) =>
 		Option.match(
@@ -386,15 +421,15 @@ export const latencyHistogram = (
 		)
 	const p95 = quantileAt(0.95)
 	const p99 = quantileAt(0.99)
-	const step = (logOf(last.ms) - logOf(first.ms)) / HISTOGRAM_BINS
-	const mass = last.level - first.level
+	const step = Num.divideUnsafe(Num.subtract(logOf(last.ms), logOf(first.ms)), HISTOGRAM_BINS)
+	const mass = Num.subtract(last.level, first.level)
 	return Array.from({ length: HISTOGRAM_BINS }, (_, index) => {
-		const fromMs = 10 ** (logOf(first.ms) + step * index)
-		const toMs = 10 ** (logOf(first.ms) + step * (index + 1))
+		const fromMs = 10 ** Num.sum(logOf(first.ms), Num.multiply(step, index))
+		const toMs = 10 ** Num.sum(logOf(first.ms), Num.multiply(step, Num.increment(index)))
 		return {
 			fromMs,
 			toMs,
-			share: mass > 0 ? (cdf(toMs) - cdf(fromMs)) / mass : 0,
+			share: mass > 0 ? Num.divideUnsafe(Num.subtract(cdf(toMs), cdf(fromMs)), mass) : 0,
 			band: toMs <= p95 ? "p50" : toMs <= p99 ? "p95" : "p99",
 		}
 	})

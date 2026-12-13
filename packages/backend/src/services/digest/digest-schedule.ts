@@ -1,13 +1,13 @@
-import { DateTime, Option } from "effect"
+import { Number as Num, DateTime, Option } from "effect"
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /**
  * The shortest gap between two sends of one digest. Shorter than a week so a send that ran
  * late last week never blocks this week's, longer than a day so moving the hour or zone right
  * after a send cannot fire the same week's digest twice.
  */
-const MIN_RESEND_GAP_MS = 6 * DAY_MS
+const MIN_RESEND_GAP_MS = Num.multiply(6, DAY_MS)
 
 export interface DigestSchedule {
 	/** 0 = Sunday ... 6 = Saturday, in `timezone`. */
@@ -26,7 +26,7 @@ const resolveZone = (timezone: string): DateTime.TimeZone =>
  * The tick filter and the claim both guard on it, so one local-day window gets one attempt
  * even when it straddles UTC midnight.
  */
-export const digestResendCutoffMs = (nowMs: number): number => nowMs - MIN_RESEND_GAP_MS
+export const digestResendCutoffMs = (nowMs: number): number => Num.subtract(nowMs, MIN_RESEND_GAP_MS)
 
 /** The later of the last send and the last claimed attempt, the activity the gap is measured from. */
 export const lastDigestActivity = (
@@ -37,7 +37,7 @@ export const lastDigestActivity = (
 		? lastAttemptedAt
 		: lastAttemptedAt === null
 			? lastSentAt
-			: Math.max(lastSentAt, lastAttemptedAt)
+			: Num.ReducerMax.combine(lastSentAt, lastAttemptedAt)
 
 /**
  * Whether a weekly digest should go out at `nowMs`: it is the subscriber's chosen weekday in

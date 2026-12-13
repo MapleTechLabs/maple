@@ -1,5 +1,5 @@
 import type { PromqlQueryResult } from "@maple/query-client"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec } from "effect"
 
 // Request rate per service over the last hour at a 30s step, as the engine returns a range query.
 
@@ -13,18 +13,30 @@ const SERVICES = [
 ] as const
 
 export const promqlLabResult = (nowMs: number): PromqlQueryResult => {
-	const endMs = Math.floor(nowMs / STEP_MS) * STEP_MS
-	const startMs = endMs - (STEPS - 1) * STEP_MS
+	const endMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, STEP_MS)), STEP_MS)
+	const startMs = Num.subtract(endMs, Num.multiply(Num.decrement(STEPS), STEP_MS))
 	return {
 		resultType: "matrix",
 		result: Arr.map(SERVICES, ({ job, base, swing, phase }) => ({
 			labels: { job, instance: `${job}-0` },
 			points: Arr.makeBy(STEPS, (i) => ({
-				t: startMs + i * STEP_MS,
-				v:
-					Math.round(
-						(base + swing * Math.sin(i / 9 + phase) + (swing / 3) * Math.sin(i / 2.3)) * 100,
-					) / 100,
+				t: Num.sum(startMs, Num.multiply(i, STEP_MS)),
+				v: Num.divideUnsafe(
+					Num.round(
+						Num.multiply(
+							Num.sum(
+								Num.sum(
+									base,
+									Num.multiply(swing, Math.sin(Num.sum(Num.divideUnsafe(i, 9), phase))),
+								),
+								Num.multiply(Num.divideUnsafe(swing, 3), Math.sin(Num.divideUnsafe(i, 2.3))),
+							),
+							100,
+						),
+						0,
+					),
+					100,
+				),
 			})),
 		})),
 	}

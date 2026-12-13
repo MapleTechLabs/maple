@@ -10,7 +10,7 @@
 import { Command, UiSchema, View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
-import { Array as Arr, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "../../data/load-failure"
 import type { TraceSpans } from "../log-source"
@@ -291,7 +291,7 @@ const forThisLog = (
 })
 
 const startCopy = (model: LogSheetModel, copyId: string) => {
-	const generation = model.copy.generation + 1
+	const generation = Num.increment(model.copy.generation)
 	return { copy: { id: copyId, status: "idle" as const, generation }, generation }
 }
 

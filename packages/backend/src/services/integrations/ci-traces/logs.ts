@@ -8,7 +8,7 @@
  * a shared second, the line that opens a step of the next step's kind is what moves them on.
  */
 import type { WorkflowJobJob } from "@maple/domain/http"
-import { Order, Stream, Array as Arr, String as Str } from "effect"
+import { Number as Num, Order, Stream, Array as Arr, String as Str } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import {
 	type OtlpKeyValue,
@@ -91,10 +91,13 @@ interface Stamp {
 }
 
 const stampOf = (date: string, fraction: string | undefined): Stamp | undefined => {
-	const seconds = timestampMs(`${date}Z`) / 1000
+	const seconds = Num.divideUnsafe(timestampMs(`${date}Z`), 1000)
 	if (!Number.isFinite(seconds)) return undefined
 	const nanos = Str.padEnd(9, "0")(fraction ?? "")
-	return { unixNano: `${seconds}${nanos}`, ms: seconds * 1000 + Number(Str.slice(0, 3)(nanos)) }
+	return {
+		unixNano: `${seconds}${nanos}`,
+		ms: Num.sum(Num.multiply(seconds, 1000), Number(Str.slice(0, 3)(nanos))),
+	}
 }
 
 interface ReaderState {
@@ -149,24 +152,24 @@ export const jobLogRecords = <E, R>(
 
 	/** The step a line stamped at `stamp` belongs to, never one before `state.step`. */
 	const stepOf = (state: ReaderState, stamp: Stamp, text: string) => {
-		const second = Math.floor(stamp.ms / 1000) * 1000
+		const second = Num.multiply(Math.floor(Num.divideUnsafe(stamp.ms, 1000)), 1000)
 		// Past a step once the next one started in an earlier second, or this one ended in one.
 		const advance = (index: number): number => {
 			const current = steps[index]?.step
-			const next = steps[index + 1]?.step
+			const next = steps[Num.increment(index)]?.step
 			if (next === undefined || next.startedAtMs > second) return index
 			const past = current === undefined || next.startedAtMs < second || current.completedAtMs < second
-			return past ? advance(index + 1) : index
+			return past ? advance(Num.increment(index)) : index
 		}
 		const index = advance(state.step)
-		const next = steps[index + 1]
+		const next = steps[Num.increment(index)]
 		const opensNext =
 			index === state.step &&
 			state.stepLines > 0 &&
 			next !== undefined &&
 			next.step.startedAtMs <= second &&
 			headerKind(text) === next.kind
-		return opensNext ? index + 1 : index
+		return opensNext ? Num.increment(index) : index
 	}
 
 	const recordAt = (
@@ -199,17 +202,17 @@ export const jobLogRecords = <E, R>(
 		const text = Str.trimEnd(Str.replace(ANSI_ESCAPE, "")(stamped === null ? raw : (stamped[3] ?? "")))
 		if (text === "" || text === "##[endgroup]") return [{ ...state, stamp }, []]
 		const step = stepOf(state, stamp, text)
-		const stepLines = step === state.step ? state.stepLines + 1 : 1
+		const stepLines = step === state.step ? Num.increment(state.stepLines) : 1
 		const marker = MARKER.exec(text)
 		const body = marker === null ? text : Str.slice(marker[0].length)(text)
 		const clipped = body.length > MAX_LINE_CHARS ? `${Str.slice(0, MAX_LINE_CHARS)(body)}...` : body
-		const chars = state.chars + clipped.length
+		const chars = Num.sum(state.chars, clipped.length)
 		if (chars > MAX_JOB_LOG_CHARS) {
 			const notice = recordAt(
 				step,
 				stamp,
 				SEVERITY_WARN,
-				`Log truncated: Maple keeps the first ${MAX_JOB_LOG_CHARS / 1_000_000} MB of a job's log. The full log is at ${job.url}`,
+				`Log truncated: Maple keeps the first ${Num.divideUnsafe(MAX_JOB_LOG_CHARS, 1_000_000)} MB of a job's log. The full log is at ${job.url}`,
 			)
 			return [{ chars, stamp, step, stepLines }, [{ record: notice, last: true }]]
 		}

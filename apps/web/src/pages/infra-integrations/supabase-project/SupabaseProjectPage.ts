@@ -14,12 +14,9 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type {
-	SupabaseProjectRow,
-	SupabaseProjectTimeseriesRow,
-} from "../model/supabase/model"
+import type { SupabaseProjectRow, SupabaseProjectTimeseriesRow } from "../model/supabase/model"
 import { type HealthStrip as Strip, healthStrip } from "./derive"
 import { projectHealth } from "../model/supabase/health"
 import { supabaseDashboardHref, supabaseLogsHref } from "../model/supabase/links"
@@ -98,7 +95,8 @@ const THEME_TOKENS = [...INFRA_CHART_TOKENS, ...BAR_CHART_TOKENS]
 
 type Window = Readonly<{ startTime: string; endTime: string }>
 
-const bucketSecondsOf = (window: Window) => Math.max(60, chartBucketSeconds(window.startTime, window.endTime))
+const bucketSecondsOf = (window: Window) =>
+	Num.ReducerMax.combine(60, chartBucketSeconds(window.startTime, window.endTime))
 
 /** A windowed read's args: the project, the window, and (for the bucketed reads) the bucket width. */
 const projectArgs = (props: SupabaseProjectProps, window: Window) => ({
@@ -221,7 +219,7 @@ export const sparkWindowOf = (window: Window | null): SparkWindow | null =>
 		: {
 				startMs: toEpochMs(window.startTime),
 				endMs: toEpochMs(window.endTime),
-				bucketMs: bucketSecondsOf(window) * 1000,
+				bucketMs: Num.multiply(bucketSecondsOf(window), 1000),
 			}
 
 const EMPTY_WINDOW: SparkWindow = { startMs: 0, endMs: 0, bucketMs: 0 }
@@ -323,7 +321,7 @@ export const SupabaseProjectPageNoDeps = SupabaseProjectDef.make({
 		ClickedToggleTopPaths: ($) => $.evolve({ isTopPathsOpen: !$.model.isTopPathsOpen }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshSupabaseProject.make({}))
 				.run(CompleteSupabaseProjectReloadSpin.make({ version: refreshVersion }))

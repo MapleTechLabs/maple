@@ -1426,7 +1426,7 @@ describe("GcpMetricsService", () => {
 				if (!limited) return onlyRequestCount(call)
 				// A sibling's ingest refusal holds the whole organization while this poll runs.
 				await executeSql(testDb, "UPDATE gcp_connectors SET metrics_hold_until = $1", [
-					new Date(orgHoldUntil).toISOString(),
+					DateTime.formatIso(DateTime.makeUnsafe(orgHoldUntil)),
 				])
 				return googleError(429, "RESOURCE_EXHAUSTED")
 			},
@@ -1531,8 +1531,8 @@ describe("GcpMetricsService", () => {
 						const series = requestCountSeries().timeSeries[0]
 						const point = {
 							interval: {
-								startTime: new Date(endMs - minute).toISOString(),
-								endTime: new Date(endMs).toISOString(),
+								startTime: DateTime.formatIso(DateTime.makeUnsafe(endMs - minute)),
+								endTime: DateTime.formatIso(DateTime.makeUnsafe(endMs)),
 							},
 							value: { int64Value: "7" },
 						}
@@ -1565,7 +1565,7 @@ describe("GcpMetricsService", () => {
 					assert.deepInclude(yield* pollAll, { polled: 1, failures: 0 })
 					assert.strictEqual(
 						calls.monitoring.at(-1)!.params.get("interval.startTime"),
-						new Date(horizon).toISOString(),
+						DateTime.formatIso(DateTime.makeUnsafe(horizon)),
 					)
 					const resumed = yield* pollState(testDb, CONNECTOR_A)
 					assert.strictEqual(resumed.metrics_watermark_at?.getTime(), horizon + 35 * minute)

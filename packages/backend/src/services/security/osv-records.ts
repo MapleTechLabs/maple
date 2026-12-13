@@ -7,7 +7,7 @@ import {
 	lowestVersion,
 	severityOf,
 } from "@maple/domain/runtime-advisories"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { cvss3BaseScore, severityOfScore } from "./cvss"
 
 // OSV vulnerability records, slimmed to what the scanner keeps, and how the records of one
@@ -84,7 +84,7 @@ const summaryOf = (vuln: OsvVulnResponse): string | null => {
 	)
 	if (text === "") return null
 	return text.length > SUMMARY_MAX_LENGTH
-		? `${Str.trimEnd(Str.slice(0, SUMMARY_MAX_LENGTH - 1)(text))}…`
+		? `${Str.trimEnd(Str.slice(0, Num.decrement(SUMMARY_MAX_LENGTH))(text))}…`
 		: text
 }
 

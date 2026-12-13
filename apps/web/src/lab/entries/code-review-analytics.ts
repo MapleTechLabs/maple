@@ -9,7 +9,7 @@ import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/code-review-analytics?item=<state>`: the Code Review Analytics tab (Effect UI) inside the real
-// shell, over the states its parity baselines are drawn from.
+// shell, over the states its parity baselines are drawn from, and the review opportunity's states.
 
 const ITEMS = [
 	"loaded",
@@ -20,6 +20,13 @@ const ITEMS = [
 	"loading",
 	"error",
 	"github-failed",
+	"empty-no-activity",
+	"empty-not-connected",
+	"empty-opportunity",
+	"opportunity",
+	"opportunity-trial",
+	"opportunity-saving",
+	"opportunity-failed",
 ] as const
 
 const answersOf = (item: (typeof ITEMS)[number]): AnalyticsAnswers =>
@@ -40,7 +47,14 @@ export const lab = nativeShellLab("Code Review analytics", {
 		const answers = answersOf(item)
 		return defineNativePage("CodeReviewAnalytics", analyticsIslandFixturePage(answers), {
 			...analyticsPageSpec,
-			props: (_route, envelope) => ({ search: answers.search ?? {}, ...envelope }),
+			props: (_route, envelope) => ({
+				search: answers.search ?? {},
+				...envelope,
+				context: {
+					...envelope.context,
+					aiCardGate: answers.aiCardGate ?? envelope.context.aiCardGate,
+				},
+			}),
 		})
 	},
 })

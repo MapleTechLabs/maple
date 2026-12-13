@@ -1,6 +1,6 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PlanetscaleEvents, PlanetscaleIssueReceipts } from "@maple/db/tables"
-import { Clock, Effect } from "effect"
+import { Number as Num, Clock, Effect } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 
 /**
@@ -18,7 +18,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
  */
 
 /** Age cutoff. Beyond this a deploy marker has no chart left to sit on. */
-const EVENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
+const EVENT_RETENTION_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60), 1000)
 
 /** Per-org backstop against a pathological webhook loop or a huge backfill. */
 const EVENT_MAX_ROWS_PER_ORG = 20_000
@@ -29,7 +29,7 @@ const EVENT_MAX_ROWS_PER_ORG = 20_000
  */
 export const runPlanetScaleEventRetention = Effect.gen(function* () {
 	const now = yield* Clock.currentTimeMillis
-	const cutoff = now - EVENT_RETENTION_MS
+	const cutoff = Num.subtract(now, EVENT_RETENTION_MS)
 	const database = yield* Database
 
 	const { orgs, deletedByAge, deletedReceipts } = yield* database.execute((db) =>
@@ -73,7 +73,7 @@ export const runPlanetScaleEventRetention = Effect.gen(function* () {
 								.where(($) => [$.orgId.eq(org.orgId)])
 								.orderBy(["occurredAt", "desc"])
 								.limit(1)
-								.offset(EVENT_MAX_ROWS_PER_ORG - 1),
+								.offset(Num.decrement(EVENT_MAX_ROWS_PER_ORG)),
 						)
 						if (boundary === undefined) return
 						yield* db.run(

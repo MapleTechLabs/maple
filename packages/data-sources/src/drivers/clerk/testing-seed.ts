@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** A user as the fake Clerk stores it; the fake renders Clerk's wire shape from this. */
 export interface FakeClerkUser {
@@ -30,10 +30,10 @@ const DOMAINS = ["example.com", "acme.dev", "gmail.com"] as const
 
 /** Park-Miller LCG: the same seed gives the same users on every run. */
 const random = (seed: number) => {
-	let state = seed % 2_147_483_647
+	let state = Num.remainder(seed, 2_147_483_647)
 	return () => {
-		state = (state * 48_271) % 2_147_483_647
-		return state / 2_147_483_647
+		state = Num.remainder(Num.multiply(state, 48_271), 2_147_483_647)
+		return Num.divideUnsafe(state, 2_147_483_647)
 	}
 }
 
@@ -48,24 +48,28 @@ export const seedClerkUsers = (
 	seed = 42,
 ): ReadonlyArray<FakeClerkUser> => {
 	const next = random(seed)
-	const step = (endMs - startMs) / Math.max(count, 1)
+	const step = Num.divideUnsafe(Num.subtract(endMs, startMs), Num.ReducerMax.combine(count, 1))
 	return Arr.makeBy(count, (i) => {
-		const createdAt = Math.floor(startMs + i * step)
-		const signedIn = i % 5 === 4 ? null : createdAt + Math.floor(next() * 3_600_000)
-		const domain = DOMAINS[i % DOMAINS.length] ?? "example.com"
+		const createdAt = Math.floor(Num.sum(startMs, Num.multiply(i, step)))
+		const signedIn =
+			Num.remainder(i, 5) === 4 ? null : Num.sum(createdAt, Math.floor(Num.multiply(next(), 3_600_000)))
+		const domain = DOMAINS[Num.remainder(i, DOMAINS.length)] ?? "example.com"
 		return {
 			id: `user_${Str.padStart(5, "0")(String(i))}`,
 			createdAt,
 			updatedAt: createdAt,
 			lastSignInAt: signedIn,
-			lastActiveAt: signedIn === null ? null : signedIn + Math.floor(next() * 5 * 86_400_000),
+			lastActiveAt:
+				signedIn === null
+					? null
+					: Num.sum(signedIn, Math.floor(Num.multiply(Num.multiply(next(), 5), 86_400_000))),
 			email: `person${i}@${domain}`,
-			username: i % 2 === 0 ? `person${i}` : null,
+			username: Num.remainder(i, 2) === 0 ? `person${i}` : null,
 			firstName: `First${i}`,
 			lastName: `Last${i}`,
-			externalId: i % 4 === 0 ? `ext_${i}` : null,
-			banned: i % 10 === 9,
-			organizationIds: i % 3 === 0 ? ["org_1"] : [],
+			externalId: Num.remainder(i, 4) === 0 ? `ext_${i}` : null,
+			banned: Num.remainder(i, 10) === 9,
+			organizationIds: Num.remainder(i, 3) === 0 ? ["org_1"] : [],
 		}
 	})
 }
@@ -75,13 +79,13 @@ export const seedClerkOrganizations = (
 	startMs: number,
 	endMs: number,
 ): ReadonlyArray<FakeClerkOrganization> => {
-	const step = (endMs - startMs) / Math.max(count, 1)
+	const step = Num.divideUnsafe(Num.subtract(endMs, startMs), Num.ReducerMax.combine(count, 1))
 	return Arr.makeBy(count, (i) => ({
-		id: `org_${i + 1}`,
-		name: `Team ${i + 1}`,
-		slug: `team-${i + 1}`,
-		createdAt: Math.floor(startMs + i * step),
-		updatedAt: Math.floor(startMs + i * step),
+		id: `org_${Num.increment(i)}`,
+		name: `Team ${Num.increment(i)}`,
+		slug: `team-${Num.increment(i)}`,
+		createdAt: Math.floor(Num.sum(startMs, Num.multiply(i, step))),
+		updatedAt: Math.floor(Num.sum(startMs, Num.multiply(i, step))),
 	}))
 }
 

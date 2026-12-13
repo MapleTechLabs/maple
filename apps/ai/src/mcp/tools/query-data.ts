@@ -1,6 +1,16 @@
 import { McpInvalidInputError, McpQueryBudgetError, McpQueryError, type McpToolRegistrar } from "./types"
 import { describeInvalidQuerySpec, resolveTokenAliases, tokensFor } from "../lib/query-spec-tokens"
-import { Clock, Effect, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Effect,
+	Option,
+	Result,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import {
@@ -55,7 +65,7 @@ export { engineAttributeFilters }
 
 const WINDOW = P.timeWindow({ defaultHours: 6 })
 /** Product questions are about days and weeks, and events are sparse next to spans. */
-const EVENTS_WINDOW = P.timeWindow({ defaultHours: 7 * 24 })
+const EVENTS_WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24) })
 
 /** The session dimensions a product-event query filters on: parameter name to the engine's filter field. */
 const SESSION_FILTERS = {
@@ -668,7 +678,7 @@ const metricUnitText = (output: Output): string | undefined => {
 }
 
 export const renderQueryData = (output: Output): ToolDoc => {
-	const capitalize = (s: string) => Str.toUpperCase(s.charAt(0)) + Str.slice(1)(s)
+	const capitalize = (s: string) => `${Str.toUpperCase(s.charAt(0))}${Str.slice(1)(s)}`
 	const valueAttribute = output.queryContext.valueAttribute
 	const measured = valueAttribute === undefined ? output.metric : `${output.metric}(${valueAttribute})`
 	const title = `${capitalize(output.queryContext.source)} ${capitalize(output.kind)}: ${measured}`
@@ -800,7 +810,10 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 			// Moved forward here and by `execute` when the window is past a breakdown limit.
 			let st = resolvedWindow.st
 			const breakdownRangeSeconds = maxBreakdownRangeSeconds(params.source)
-			const breakdownStartMs = parseWarehouseDateTime(et) - breakdownRangeSeconds * 1000
+			const breakdownStartMs = Num.subtract(
+				parseWarehouseDateTime(et),
+				Num.multiply(breakdownRangeSeconds, 1000),
+			)
 			const clampedBreakdown =
 				params.kind === "breakdown" && parseWarehouseDateTime(st) < breakdownStartMs
 			if (clampedBreakdown) st = warehouseDateTime(breakdownStartMs)
@@ -909,7 +922,7 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 						? " Metric percentiles are p50, p75, p90, p95 and p99; for request latency use source=traces metric=p95_duration."
 						: ""
 				return yield* new McpInvalidInputError({
-					message: badToken.message + percentileNote,
+					message: `${badToken.message}${percentileNote}`,
 					parameter:
 						params.metric !== undefined &&
 						!tokensFor(params.source, params.kind).metrics.includes(params.metric)
@@ -952,7 +965,7 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 			const decisions: Array<string> = [...aliases.decisions]
 			if (clampedBreakdown)
 				decisions.push(
-					`start_time: moved to ${st}; a breakdown covers at most ${breakdownRangeSeconds / 86_400} days. Use kind="timeseries" for a longer trend.`,
+					`start_time: moved to ${st}; a breakdown covers at most ${Num.divideUnsafe(breakdownRangeSeconds, 86_400)} days. Use kind="timeseries" for a longer trend.`,
 				)
 			if (params.start_time === undefined)
 				decisions.push(
@@ -1070,7 +1083,10 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 								const narrowedMs =
 									fitting === undefined
 										? undefined
-										: parseWarehouseDateTime(et) - fitting * 1000
+										: Num.subtract(
+												parseWarehouseDateTime(et),
+												Num.multiply(fitting, 1000),
+											)
 								if (
 									narrowedMs === undefined ||
 									narrowedMs <= parseWarehouseDateTime(st) ||
@@ -1081,7 +1097,7 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 								decisions.push(
 									`start_time: moved to ${st}, the widest window this breakdown runs on (${error.details[0] ?? error.message}). Query the earlier part with its own end_time.`,
 								)
-								return execute(narrowings + 1)
+								return execute(Num.increment(narrowings))
 							}),
 						)
 				const response = yield* execute(0).pipe(

@@ -10,7 +10,7 @@
  * `coverage_id` and assignment block map without judgment of its own. A needs_validation
  * proposal or verdict may carry `estimated_severity` beside its record, never inside it.
  */
-import { Effect, Option, Schema, SchemaIssue, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, SchemaIssue, Array as Arr, String as Str } from "effect"
 import { findingsErrors } from "./validators"
 import {
 	CanonicalRefs,
@@ -42,7 +42,9 @@ const unfence = (text: string): string => {
 	if (Option.isNone(newline)) return text
 	const firstNewline = newline.value
 	const opener = Str.trim(Str.slice(3, firstNewline)(text))
-	return opener === "" || opener === "json" ? Str.trim(Str.slice(firstNewline + 1, -3)(text)) : text
+	return opener === "" || opener === "json"
+		? Str.trim(Str.slice(Num.increment(firstNewline), -3)(text))
+		: text
 }
 
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()

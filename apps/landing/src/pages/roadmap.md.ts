@@ -7,7 +7,7 @@
 import type { APIRoute } from "astro"
 import { getCollection } from "astro:content"
 import { blocks, docHeader, markdown } from "../lib/page-markdown"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 const STATUS_ORDER = ["shipped", "in-progress", "planned", "exploring"] as const
 const STATUS_HEADING: Record<(typeof STATUS_ORDER)[number], string> = {
@@ -25,7 +25,7 @@ export const GET: APIRoute = async () => {
 			.filter((entry) => entry.data.status === status)
 			.sort((a, b) =>
 				a.data.order !== b.data.order
-					? a.data.order - b.data.order
+					? Num.subtract(a.data.order, b.data.order)
 					: a.data.title.localeCompare(b.data.title),
 			)
 

@@ -15,7 +15,7 @@ import {
 import { sessionToolResults, spanMessages, spanToolCalls } from "@maple/agent-sessions"
 import { clipPayload, spanCategoryLabel } from "./agent-sessions"
 import type { SpanMessage } from "@maple/agent-sessions"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 
 /** Input-history messages kept; a long conversation re-sends its whole history
  *  on every call, and the reader asked about THIS call. */
@@ -86,7 +86,7 @@ export function renderAiSpan(
 ): { readonly lines: string[]; readonly sessionId: string | undefined } {
 	const messages = spanMessages(span)
 	const inputs = Arr.filter(messages, (message) => message.origin === "input")
-	const earlier = Math.max(0, inputs.length - INPUT_HISTORY_KEPT)
+	const earlier = Num.ReducerMax.combine(0, Num.subtract(inputs.length, INPUT_HISTORY_KEPT))
 	const keptInputs = new Set(inputs.slice(earlier))
 	const shown = Arr.filter(messages, (message) => message.origin !== "input" || keptInputs.has(message))
 	const toolCalls = spanToolCalls(span, sessionToolResults(traceSpans))

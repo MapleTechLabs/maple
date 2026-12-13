@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 /** Every app `bun dev` can run. */
 export const DEV_APPS = [
 	"api",
@@ -58,6 +58,6 @@ export const siblingUrl = (target: string): string | undefined => {
 	const parts = Str.split(".")(url.hostname)
 	const localhostIdx = parts.lastIndexOf("localhost")
 	if (localhostIdx < 1) return undefined
-	parts[localhostIdx - 1] = target
+	parts[Num.decrement(localhostIdx)] = target
 	return `${url.protocol}//${Arr.join(parts, ".")}${url.port ? `:${url.port}` : ""}`
 }

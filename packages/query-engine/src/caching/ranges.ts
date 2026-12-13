@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type {
 	BucketWindow,
 	CachedBucket,
@@ -7,14 +7,15 @@ import type {
 	SegmentRead,
 } from "./types"
 
-export const alignDown = (epochMs: number, stepMs: number): number => Math.floor(epochMs / stepMs) * stepMs
+export const alignDown = (epochMs: number, stepMs: number): number =>
+	Num.multiply(Math.floor(Num.divideUnsafe(epochMs, stepMs)), stepMs)
 
 // Segments starting in the live window cannot contain settled buckets.
 export const segmentsToRead = ({ startMs, endMs, segmentMs, fluxBoundaryMs }: BucketWindow) => {
 	const starts: number[] = []
 	if (endMs <= startMs) return starts
-	const stop = Math.min(endMs, fluxBoundaryMs)
-	for (let ms = alignDown(startMs, segmentMs); ms < stop; ms += segmentMs) starts.push(ms)
+	const stop = Num.ReducerMin.combine(endMs, fluxBoundaryMs)
+	for (let ms = alignDown(startMs, segmentMs); ms < stop; ms = Num.sum(ms, segmentMs)) starts.push(ms)
 	return starts
 }
 
@@ -25,29 +26,32 @@ const coverage = (
 	{ startMs, endMs, bucketMs, fluxBoundaryMs }: Omit<BucketWindow, "segmentMs">,
 ) => {
 	const byStart = new Map<number, CachedBucket>()
-	const settledEnd = Math.min(endMs, fluxBoundaryMs)
+	const settledEnd = Num.ReducerMin.combine(endMs, fluxBoundaryMs)
 	for (const bucket of buckets) {
 		if (
 			bucket.startMs >= startMs &&
 			bucket.endMs <= settledEnd &&
-			bucket.startMs % bucketMs === 0 &&
-			bucket.endMs === bucket.startMs + bucketMs
+			Num.remainder(bucket.startMs, bucketMs) === 0 &&
+			bucket.endMs === Num.sum(bucket.startMs, bucketMs)
 		) {
 			byStart.set(bucket.startMs, bucket)
 		}
 	}
-	const cached = [...byStart.values()].sort((a, b) => a.startMs - b.startMs)
+	const cached = [...byStart.values()].sort((a, b) => Num.subtract(a.startMs, b.startMs))
 	const missing: MissingRange[] = []
 	const gap = (from: number, to: number) => {
-		const split = Math.min(to, fluxBoundaryMs)
+		const split = Num.ReducerMin.combine(to, fluxBoundaryMs)
 		if (from < split) missing.push({ range: { startMs: from, endMs: split }, cachable: true })
-		const liveStart = Math.max(from, fluxBoundaryMs)
+		const liveStart = Num.ReducerMax.combine(from, fluxBoundaryMs)
 		if (liveStart < to) missing.push({ range: { startMs: liveStart, endMs: to }, cachable: false })
 	}
 
 	// Keep the leading partial separate for gap telemetry. The warehouse
 	// can still fetch it together with adjacent misses.
-	let cursor = Math.min(Math.ceil(startMs / bucketMs) * bucketMs, endMs)
+	let cursor = Num.ReducerMin.combine(
+		Num.multiply(Math.ceil(Num.divideUnsafe(startMs, bucketMs)), bucketMs),
+		endMs,
+	)
 	gap(startMs, cursor)
 	for (const bucket of cached) {
 		gap(cursor, bucket.startMs)
@@ -66,7 +70,10 @@ export const findMissingRanges = (
 ): ReadonlyArray<MissingRange> => coverage(buckets, { startMs, endMs, bucketMs, fluxBoundaryMs }).missing
 
 const join = (left: MissingRange, right: MissingRange): MissingRange => ({
-	range: { startMs: left.range.startMs, endMs: Math.max(left.range.endMs, right.range.endMs) },
+	range: {
+		startMs: left.range.startMs,
+		endMs: Num.ReducerMax.combine(left.range.endMs, right.range.endMs),
+	},
 	cachable: left.cachable || right.cachable,
 })
 
@@ -79,19 +86,22 @@ export const coalesceMissingRanges = (
 ): ReadonlyArray<MissingRange> => {
 	if (missing.length <= 1) return [...missing]
 
-	const maxRanges = Math.max(1, Math.floor(options.maxRanges ?? 2))
-	const bridgeMs = Math.max(2 * options.bucketMs, 0.1 * options.spanMs)
+	const maxRanges = Num.ReducerMax.combine(1, Math.floor(options.maxRanges ?? 2))
+	const bridgeMs = Num.ReducerMax.combine(
+		Num.multiply(2, options.bucketMs),
+		Num.multiply(0.1, options.spanMs),
+	)
 	const sorted = [...missing].sort((a, b) =>
 		a.range.startMs !== b.range.startMs
-			? a.range.startMs - b.range.startMs
-			: a.range.endMs - b.range.endMs,
+			? Num.subtract(a.range.startMs, b.range.startMs)
+			: Num.subtract(a.range.endMs, b.range.endMs),
 	)
 
 	const merged: Array<MissingRange> = []
 	for (const gap of sorted) {
 		const prev = merged.at(-1)
-		if (prev !== undefined && gap.range.startMs - prev.range.endMs <= bridgeMs) {
-			merged[merged.length - 1] = join(prev, gap)
+		if (prev !== undefined && Num.subtract(gap.range.startMs, prev.range.endMs) <= bridgeMs) {
+			merged[Num.decrement(merged.length)] = join(prev, gap)
 		} else {
 			merged.push(gap)
 		}
@@ -100,18 +110,18 @@ export const coalesceMissingRanges = (
 	while (merged.length > maxRanges) {
 		let bestIndex = 0
 		let bestBridge = Number.POSITIVE_INFINITY
-		for (let i = 0; i < merged.length - 1; i++) {
+		for (let i = 0; i < Num.decrement(merged.length); i = Num.increment(i)) {
 			const left = merged[i]
-			const right = merged[i + 1]
+			const right = merged[Num.increment(i)]
 			if (left === undefined || right === undefined) continue
-			const bridge = right.range.startMs - left.range.endMs
+			const bridge = Num.subtract(right.range.startMs, left.range.endMs)
 			if (bridge < bestBridge) {
 				bestBridge = bridge
 				bestIndex = i
 			}
 		}
 		const left = merged[bestIndex]
-		const right = merged[bestIndex + 1]
+		const right = merged[Num.increment(bestIndex)]
 		if (left === undefined || right === undefined) break
 		merged.splice(bestIndex, 2, join(left, right))
 	}
@@ -125,7 +135,7 @@ export const planFills = (window: BucketWindow, reads: ReadonlyArray<SegmentRead
 		Arr.flatMap(reads, (read) => read.buckets),
 		window,
 	)
-	const fills = coalesceMissingRanges(missing, { bucketMs, spanMs: endMs - startMs })
+	const fills = coalesceMissingRanges(missing, { bucketMs, spanMs: Num.subtract(endMs, startMs) })
 	const ranges = Arr.map(fills, (fill) => fill.range)
 	// Count hits before bridging. A warehouse fill owns its entire span,
 	// including any previously cached bucket for which it returned no rows.
@@ -134,7 +144,12 @@ export const planFills = (window: BucketWindow, reads: ReadonlyArray<SegmentRead
 		(bucket) => !Arr.some(ranges, (r) => r.startMs < bucket.endMs && bucket.startMs < r.endMs),
 	)
 	const requestedBuckets =
-		endMs <= startMs ? 0 : Math.ceil(endMs / bucketMs) - Math.floor(startMs / bucketMs)
+		endMs <= startMs
+			? 0
+			: Num.subtract(
+					Math.ceil(Num.divideUnsafe(endMs, bucketMs)),
+					Math.floor(Num.divideUnsafe(startMs, bucketMs)),
+				)
 	return { reused, requestedBuckets, bucketsHit: cached.length, missingRangeCount: missing.length, ranges }
 }
 

@@ -21,6 +21,7 @@ import {
 	type WorkflowJobJob,
 } from "@maple/domain/http"
 import {
+	DateTime,
 	Array as Arr,
 	Clock,
 	Deferred,
@@ -55,6 +56,9 @@ import {
 } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import {
 	DependencyScanSink,
+	PullRequestCommentSink,
+	PullRequestChecklistSink,
+	PullRequestCiApprovalSink,
 	RepoScanSink,
 	PullRequestEventSink,
 } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
@@ -2473,6 +2477,78 @@ describe("VcsSyncService orchestrator", () => {
 				}),
 			),
 		)
+	})
+
+	it.effect("routes review jobs to the installed sinks for the owning org without a synced repo", () => {
+		const testDb = createTestDb(trackedDbs)
+		const forwarded: Array<readonly [string, string]> = []
+		const reviews = Layer.mergeAll(
+			Layer.succeed(PullRequestCommentSink, {
+				onPullRequestComment: (orgId, job) =>
+					Effect.sync(() => {
+						forwarded.push([orgId, job.commentId])
+					}),
+			}),
+			Layer.succeed(PullRequestChecklistSink, {
+				onMergeStepsTicked: (orgId, job) =>
+					Effect.sync(() => {
+						forwarded.push([orgId, job.editorLogin])
+					}),
+			}),
+			Layer.succeed(PullRequestCiApprovalSink, {
+				onCiApproved: (orgId, job) =>
+					Effect.sync(() => {
+						forwarded.push([orgId, job.runId])
+					}),
+			}),
+		)
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			const orgId = asOrgId("org_reviews")
+			yield* seedInstallation(repo, orgId)
+			const target = {
+				provider: "github",
+				externalInstallationId: "42",
+				externalRepoId: "7",
+				repoFullName: "octo/repo",
+			}
+			yield* svc.processMessage({
+				...target,
+				kind: "pull-request-comment",
+				number: 3,
+				commentId: "comment",
+				surface: "conversation",
+				authorLogin: "octo",
+				authorAssociation: "MEMBER",
+				body: "@maple review",
+				url: "https://github.com/octo/repo/pull/3",
+			})
+			yield* svc.processMessage({
+				...target,
+				kind: "pull-request-checklist",
+				number: 3,
+				commentId: "checklist",
+				editorLogin: "editor",
+				ticks: [{ key: "merge", done: true }],
+			})
+			yield* svc.processMessage({
+				...target,
+				kind: "pull-request-ci-approved",
+				runId: "run",
+				headSha: SHA_A,
+				headBranch: "feature",
+				headRepoFullName: "fork/repo",
+				approverLogin: "maintainer",
+				authorLogin: "author",
+				pullRequestNumbers: [3],
+			})
+			assert.deepStrictEqual(forwarded, [
+				[orgId, "comment"],
+				[orgId, "editor"],
+				[orgId, "run"],
+			])
+		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent: [] }).pipe(Layer.provide(reviews))))
 	})
 
 	it.effect("forwards a pull-request event to the sink, resolved to the installation's org", () => {
@@ -5660,7 +5736,9 @@ describe("GithubProvider rate-limit handling", () => {
 					() =>
 						new Response("rate limited", {
 							status: 429,
-							headers: { "retry-after": new Date(600_000).toUTCString() },
+							headers: {
+								"retry-after": DateTime.toDateUtc(DateTime.makeUnsafe(600_000)).toUTCString(),
+							},
 						}),
 				]),
 			),

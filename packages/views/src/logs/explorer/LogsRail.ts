@@ -10,7 +10,7 @@ import { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { cn } from "@maple/ui/lib/utils"
 import { SEVERITY_COLORS } from "@maple/ui/lib/severity"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isSameFailure, LoadFailure } from "../../data/load-failure"
 import { SEARCH_DEBOUNCE } from "../../data/timing.helpers"
@@ -381,7 +381,7 @@ export const LogsRail = Html.component({
 		CompletedReadRememberedSections: ($, { remembered }) =>
 			$.evolve({ sections: (sections) => withRemembered(sections, remembered) }),
 		ChangedSearchText: ($, { text }) => {
-			const searchGeneration = $.model.searchGeneration + 1
+			const searchGeneration = Num.increment($.model.searchGeneration)
 			return $.evolve({ draft: text, draftFor: $.props.query.search ?? "", searchGeneration }).run(
 				WaitSearchDebounce.make({ generation: searchGeneration }),
 			)

@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Redacted, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Redacted, Schema, String as Str } from "effect"
 import {
 	type ClerkDataSourceConfig,
 	type CatalogExample,
@@ -133,7 +133,10 @@ export const clerkDriver = registerDriver<"clerk">({
 		Effect.flatMap(secretOf(connection), (secret) => {
 			// A plan over the instance's per-period share would fail RateLimited mid-run; refuse it up front.
 			const share = CLERK_CALL_SHARE[connection.config.instance].limit
-			const limits = { ...request.limits, maxCalls: Math.min(request.limits.maxCalls, share) }
+			const limits = {
+				...request.limits,
+				maxCalls: Num.ReducerMin.combine(request.limits.maxCalls, share),
+			}
 			return prepareResourceQuery(clerkResources(secret), query, { ...request, limits }, catalog)
 		}),
 })

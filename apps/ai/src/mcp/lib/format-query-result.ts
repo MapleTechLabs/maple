@@ -1,7 +1,7 @@
 import { formatDurationFromMs, formatNumber, formatPercent } from "./format"
 import type { QueryDataUnit } from "@maple/domain"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 /** The `HH:mm:ss` of a bucket timestamp, which is all a single-day table row needs. */
 export function formatBucket(bucket: string): string {
@@ -40,15 +40,20 @@ export function bucketLabels(
 			? `${Str.slice(0, 10)(Str.trim(bucket))} ${formatBucket(bucket)}`
 			: formatBucket(bucket)
 	const gaps = Arr.flatMap(starts.slice(1), (start, i) => {
-		const gap = start - (starts[i] ?? start)
+		const gap = Num.subtract(start, starts[i] ?? start)
 		return gap > 0 ? [gap] : []
 	})
 	const widthMs =
-		bucketSeconds !== undefined ? bucketSeconds * 1000 : gaps.length > 0 ? Math.min(...gaps) : undefined
-	const last = starts[starts.length - 1]
-	const lastIsPartial = widthMs !== undefined && last !== undefined && last + widthMs > bucketMs(windowEnd)
+		bucketSeconds !== undefined
+			? Num.multiply(bucketSeconds, 1000)
+			: gaps.length > 0
+				? Num.ReducerMin.combineAll(gaps)
+				: undefined
+	const last = starts[Num.decrement(starts.length)]
+	const lastIsPartial =
+		widthMs !== undefined && last !== undefined && Num.sum(last, widthMs) > bucketMs(windowEnd)
 	const labels = Arr.map(buckets, (bucket, i) =>
-		lastIsPartial && i === buckets.length - 1 ? `${label(bucket)} (partial)` : label(bucket),
+		lastIsPartial && i === Num.decrement(buckets.length) ? `${label(bucket)} (partial)` : label(bucket),
 	)
 	return { labels, lastIsPartial }
 }
@@ -66,7 +71,7 @@ export function formatMetricValue(
 	if (metric === "error_rate") return formatPercent(value)
 	// Trace counts are sample-weighted sums; fractional spans read as noise. A count of metric
 	// samples averaged across series is a real fraction, and is printed as one.
-	if (metric === "count" && options?.fractionalCounts !== true) return formatNumber(Math.round(value))
+	if (metric === "count" && options?.fractionalCounts !== true) return formatNumber(Num.round(value, 0))
 	return formatNumber(value)
 }
 

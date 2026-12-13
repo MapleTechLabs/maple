@@ -7,7 +7,7 @@
  */
 import type { OrgId } from "@maple/domain/http"
 import { DAY_MS } from "./snapshot"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 export interface CancellationEvidenceInput {
 	readonly orgId: OrgId
@@ -27,16 +27,16 @@ export interface CancellationEvidenceInput {
  * cancellation's timestamp, but what happened later is not why it left. A
  * review that runs late (a retry, a plan reviewed at expiry) must not read it.
  */
-export const EVIDENCE_GRACE_MS = 60 * 60 * 1000
+export const EVIDENCE_GRACE_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
-export const knownAtCancel = (atMs: number, ms: number): boolean => ms <= atMs + EVIDENCE_GRACE_MS
+export const knownAtCancel = (atMs: number, ms: number): boolean => ms <= Num.sum(atMs, EVIDENCE_GRACE_MS)
 
 /**
  * Whole days from `ms` to the cancellation, rounded toward it: the same day is
  * 0 on either side, a day after is -1.
  */
 export const daysBeforeCancel = (atMs: number, ms: number): number => {
-	const days = Math.trunc((atMs - ms) / DAY_MS)
+	const days = Math.trunc(Num.divideUnsafe(Num.subtract(atMs, ms), DAY_MS))
 	// `Math.trunc` of a same-day negative gap is -0; report it as 0.
 	return days === 0 ? 0 : days
 }
@@ -49,7 +49,10 @@ export const daysBeforeCancel = (atMs: number, ms: number): number => {
 export const redactText = (value: string, max: number): string => {
 	const trimmed = Str.trim(value)
 	// The cut can split an address or key: the word it cut into is dropped, never half-scrubbed.
-	const cut = trimmed.length > max * 2 ? Str.replace(/\S*$/, "")(Str.slice(0, max * 2)(trimmed)) : trimmed
+	const cut =
+		trimmed.length > Num.multiply(max, 2)
+			? Str.replace(/\S*$/, "")(Str.slice(0, Num.multiply(max, 2))(trimmed))
+			: trimmed
 	return Str.slice(
 		0,
 		max,

@@ -1,4 +1,5 @@
 /** The Members tab's fixture people, invitations and roles, shared by its baselines and parity tests. */
+import * as Num from "effect/Number"
 import { roleList, ON_CALL } from "../roles/test-roles"
 
 export const MEMBERS_NOW = Date.UTC(2026, 10, 20, 12, 0, 0)
@@ -32,7 +33,7 @@ const person = (
 	userId: `user_${id}`,
 	role,
 	customRoleId,
-	createdAtMs: MEMBERS_NOW - daysAgo * DAY,
+	createdAtMs: Num.subtract(MEMBERS_NOW, Num.multiply(daysAgo, DAY)),
 	isCurrentUser: `user_${id}` === VIEWER_ID,
 })
 
@@ -45,8 +46,18 @@ export const fixtureMembers = (): ReadonlyArray<Row> => [
 ]
 
 export const fixtureInvitations = () => [
-	{ id: "inv_dijkstra", email: "edsger@acme.test", role: "org:member", createdAtMs: MEMBERS_NOW - 3 * DAY },
-	{ id: "inv_liskov", email: "barbara@acme.test", role: "org:admin", createdAtMs: MEMBERS_NOW - 9 * DAY },
+	{
+		id: "inv_dijkstra",
+		email: "edsger@acme.test",
+		role: "org:member",
+		createdAtMs: Num.subtract(MEMBERS_NOW, Num.multiply(3, DAY)),
+	},
+	{
+		id: "inv_liskov",
+		email: "barbara@acme.test",
+		role: "org:admin",
+		createdAtMs: Num.subtract(MEMBERS_NOW, Num.multiply(9, DAY)),
+	},
 ]
 
 export const fixtureRoles = () => roleList([ON_CALL])

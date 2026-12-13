@@ -11,7 +11,7 @@
  * Env: API_URL, WEB_URL, CLERK_SECRET_KEY, optional PREVIEW_SIGNIN_KEY,
  * PREVIEW_SEED_ORG_ID and PREVIEW_SEED_EMAIL.
  */
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
@@ -63,10 +63,10 @@ const timedFetch = (url: string, init?: RequestInit) =>
 
 // 1. Wait for the API to come up; a fresh Worker can take a moment to route.
 const waitForHealth = async () => {
-	const startedAt = Date.now()
+	const startedAt = DateTime.nowUnsafe().epochMilliseconds
 	let delayMs = 2_000
 	let last = "no attempt"
-	while (Date.now() - startedAt < HEALTH_DEADLINE_MS) {
+	while (Num.subtract(DateTime.nowUnsafe().epochMilliseconds, startedAt) < HEALTH_DEADLINE_MS) {
 		const outcome = await timedFetch(`${apiUrl}/health`).then(
 			(response) => (response.status === 200 ? "ok" : `HTTP ${response.status}`),
 			(error: unknown) => `network error: ${String(error)}`,
@@ -74,9 +74,11 @@ const waitForHealth = async () => {
 		if (outcome === "ok") return
 		last = outcome
 		await Bun.sleep(delayMs)
-		delayMs = Math.min(delayMs * 2, 20_000)
+		delayMs = Num.ReducerMin.combine(Num.multiply(delayMs, 2), 20_000)
 	}
-	fail(`${apiUrl}/health did not return 200 within ${HEALTH_DEADLINE_MS / 1000}s (last: ${last})`)
+	fail(
+		`${apiUrl}/health did not return 200 within ${Num.divideUnsafe(HEALTH_DEADLINE_MS, 1000)}s (last: ${last})`,
+	)
 }
 
 await waitForHealth()
@@ -157,8 +159,12 @@ if (!skipSeed) {
 }
 
 // 5. Smoke reads across Postgres (keys, dashboards, alerts) and the warehouse.
-const endTime = new Date()
-const startTime = new Date(endTime.getTime() - 24 * 60 * 60 * 1000)
+const endTime = DateTime.toDateUtc(DateTime.nowUnsafe())
+const startTime = DateTime.toDateUtc(
+	DateTime.makeUnsafe(
+		Num.subtract(endTime.getTime(), Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+	),
+)
 const window = { start_time: startTime.toISOString(), end_time: endTime.toISOString() }
 
 await call("/v2/ingest_keys", "GET", "/v2/ingest_keys")
@@ -184,7 +190,7 @@ await fetch(`${CLERK_API}/sessions/${session.id}/revoke`, {
 	headers: { authorization: `Bearer ${secretKey}` },
 }).catch(() => undefined)
 
-const width = Math.max(...Arr.map(results, (r) => r.name.length))
+const width = Num.ReducerMax.combineAll(Arr.map(results, (r) => r.name.length))
 console.log(`\n     ${Str.padEnd(width)("Endpoint")}  Status`)
 for (const r of results) console.log(`${r.ok ? "ok  " : "FAIL"} ${Str.padEnd(width)(r.name)}  ${r.status}`)
 

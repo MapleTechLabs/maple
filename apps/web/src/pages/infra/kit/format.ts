@@ -1,3 +1,5 @@
+import * as DateTime from "effect/DateTime"
+import * as Num from "effect/Number"
 import { EMPTY_VALUE, formatBytes } from "@maple/ui/lib/format"
 import { ANY_SERIES, type ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -24,20 +26,23 @@ export const severityLevel: (fraction: number) => SeverityLevel = utilizationLev
 
 const SCRAPE_INTERVAL_MS = 30_000
 
-export function deriveHostStatus(lastSeenIso: string, reference: number | string = Date.now()): HostStatus {
+export function deriveHostStatus(
+	lastSeenIso: string,
+	reference: number | string = DateTime.nowUnsafe().epochMilliseconds,
+): HostStatus {
 	const lastSeen = toEpochMs(lastSeenIso)
 	if (!Number.isFinite(lastSeen)) return "ended"
 	const referenceMs = typeof reference === "number" ? reference : toEpochMs(reference)
-	const ref = Number.isFinite(referenceMs) ? referenceMs : Date.now()
-	const age = ref - lastSeen
-	if (age < SCRAPE_INTERVAL_MS * 2) return "active"
-	if (age < SCRAPE_INTERVAL_MS * 10) return "idle"
+	const ref = Number.isFinite(referenceMs) ? referenceMs : DateTime.nowUnsafe().epochMilliseconds
+	const age = Num.subtract(ref, lastSeen)
+	if (age < Num.multiply(SCRAPE_INTERVAL_MS, 2)) return "active"
+	if (age < Num.multiply(SCRAPE_INTERVAL_MS, 10)) return "idle"
 	return "ended"
 }
 
 /** Whole-number percent of a 0-1 fraction; table cells want "7%", not formatPercent's "7.2%". */
 export const formatWholePercent = (fraction: number) =>
-	Number.isFinite(fraction) ? `${Math.round(fraction * 100)}%` : EMPTY_VALUE
+	Number.isFinite(fraction) ? `${Num.round(Num.multiply(fraction, 100), 0)}%` : EMPTY_VALUE
 
 /**
  * A utilization column: one decimal under 10% with no trailing zero, whole numbers above,
@@ -45,10 +50,10 @@ export const formatWholePercent = (fraction: number) =>
  */
 export const formatUtilizationPercent = (fraction: number): string => {
 	if (!Number.isFinite(fraction)) return EMPTY_VALUE
-	const pct = Math.max(fraction, 0) * 100
+	const pct = Num.multiply(Num.ReducerMax.combine(fraction, 0), 100)
 	if (pct > 0 && pct < 0.1) return "<0.1%"
 	const rounded = Number(pct.toFixed(1))
-	return rounded >= 10 ? `${Math.round(pct)}%` : `${rounded}%`
+	return rounded >= 10 ? `${Num.round(pct, 0)}%` : `${rounded}%`
 }
 
 /** CPU in cores without trailing zeros: 0.004, 0.42, 1.5, 12.35. */
@@ -79,7 +84,7 @@ export const formatBytesOfAllocatable = (usage: number, allocatable: number) =>
  */
 export const formatBusyCores = (busyFraction: number, cores = 0): string | undefined =>
 	cores > 0 && Number.isFinite(busyFraction)
-		? formatCoresOfAllocatable(busyFraction * cores, cores)
+		? formatCoresOfAllocatable(Num.multiply(busyFraction, cores), cores)
 		: undefined
 
 /**
@@ -104,7 +109,7 @@ export const formatShareOfLimit = (
 	usage = 0,
 ): string | undefined =>
 	limit !== undefined && limit > 0 && Number.isFinite(share)
-		? format(share * limit, limit)
+		? format(Num.multiply(share, limit), limit)
 		: format(usage, 0)
 
 /** A chart's divisor in cores or bytes, as every series' total; none when the divisor was not derived (0). */

@@ -12,7 +12,7 @@ import * as Integrations from "@maple/query-engine-integrations"
 import { CH as Compile, formatWarehouseDateTime } from "@maple/query-engine"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { OrgId } from "@maple/domain"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -20,11 +20,12 @@ import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_ai_evaluations"
 /** Recent, so the 30- and 90-day TTLs keep every seed. */
-const AT_MS = Math.floor(Date.now() / 1000) * 1000 - 3_600_000
+const AT_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 - 3_600_000
 const TRACE = "0af7651916cd43dd8448eb211c80319c"
 const SPAN = "b7ad6b7169203331"
 
-const ts = (ms: number) => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const ts = (ms: number) =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const map = (entries: Readonly<Record<string, string>>) =>
 	`map(${Arr.join(

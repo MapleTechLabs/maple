@@ -15,7 +15,7 @@ import {
 import { formatCount, formatGb } from "./analyze"
 import { lineEmitsAt } from "./diff"
 import { sanitizePrInline } from "../sanitize-markdown"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /** Calls a day past which a file's gaps are worth a warning rather than a note. */
 export const HOT_PER_DAY = 10_000
@@ -82,7 +82,7 @@ export const renderTelemetryKickoff = (
 							Arr.map(
 								file.operations.slice(0, 3),
 								(operation) =>
-									`${operation.service} \`${operation.spanName}\` ${formatCount(operation.perDay)}/day, ${(operation.errorRate * 100).toFixed(1)}% errors, p95 ${operation.p95Ms} ms`,
+									`${operation.service} \`${operation.spanName}\` ${formatCount(operation.perDay)}/day, ${Num.multiply(operation.errorRate, 100).toFixed(1)}% errors, p95 ${operation.p95Ms} ms`,
 							),
 							"; ",
 						)})`
@@ -260,8 +260,8 @@ const groupIssues = (issues: PrReviewTelemetry["linkedIssues"]) =>
 					count: 1,
 				})
 			} else {
-				found.value.occurrences += issue.occurrences
-				found.value.count += 1
+				found.value.occurrences = Num.sum(found.value.occurrences, issue.occurrences)
+				found.value.count = Num.increment(found.value.count)
 			}
 			return rows
 		},
@@ -304,7 +304,7 @@ export const renderTelemetryMarkdown = (
 	}
 	const issues = groupIssues(telemetry.linkedIssues)
 	if (issues.length > 0 && !withText) {
-		const occurrences = Arr.reduce(issues, 0, (sum, issue) => sum + issue.occurrences)
+		const occurrences = Arr.reduce(issues, 0, (sum, issue) => Num.sum(sum, issue.occurrences))
 		sections.push(
 			`${issues.length} open error ${issues.length === 1 ? "group" : "groups"} in the changed files, ${formatCount(occurrences)} occurrences. Details are in Maple.`,
 			"",
@@ -343,7 +343,7 @@ export const renderTelemetryMarkdown = (
 							Arr.map(
 								file.operations.slice(0, 3),
 								(operation) =>
-									`${escapeCell(code(operation.spanName))} ${formatCount(operation.perDay)}/day, ${(operation.errorRate * 100).toFixed(1)}% err`,
+									`${escapeCell(code(operation.spanName))} ${formatCount(operation.perDay)}/day, ${Num.multiply(operation.errorRate, 100).toFixed(1)}% err`,
 							),
 							"<br>",
 						)} |`,

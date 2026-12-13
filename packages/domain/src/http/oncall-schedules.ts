@@ -1,4 +1,4 @@
-import { DateTime, Option, Schema } from "effect"
+import { Number as Num, DateTime, Option, Schema } from "effect"
 import {
 	EscalationChainId,
 	IsoDateTimeString,
@@ -78,7 +78,7 @@ export class OnCallGap extends Schema.Class<OnCallGap>("OnCallGap")({
 }) {}
 
 /** How far ahead a schedule's coverage gaps are reported, and how many at most. */
-export const ONCALL_GAP_LOOKAHEAD_MS = 14 * 86_400_000
+export const ONCALL_GAP_LOOKAHEAD_MS = Num.multiply(14, 86_400_000)
 export const MAX_ONCALL_REPORTED_GAPS = 20
 
 export class OnCallScheduleDocument extends Schema.Class<OnCallScheduleDocument>("OnCallScheduleDocument")({

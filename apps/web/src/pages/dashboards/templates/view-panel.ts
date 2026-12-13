@@ -27,7 +27,7 @@ import {
 import { MAX_PREVIEW_WIDGETS, type Queries } from "./def"
 import { TemplatesMessage } from "./messages"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { GatedControl } from "../../../kit/GatedControl"
@@ -96,14 +96,17 @@ export const panelRestState = (h: H) =>
 const ROW_HEIGHT = 32
 const CARD_CHROME = 58
 const MIN_HEIGHT = new Map([
-	["stat", CARD_CHROME + 80],
-	["gauge", CARD_CHROME + 108],
-	["markdown", CARD_CHROME + 28],
+	["stat", Num.sum(CARD_CHROME, 80)],
+	["gauge", Num.sum(CARD_CHROME, 108)],
+	["markdown", Num.sum(CARD_CHROME, 28)],
 ])
-const MIN_HEIGHT_DEFAULT = CARD_CHROME + 128 + 94
+const MIN_HEIGHT_DEFAULT = Num.sum(Num.sum(CARD_CHROME, 128), 94)
 
 const heightFor = (widget: PreviewWidget): number =>
-	Math.max(widget.layout.h * ROW_HEIGHT, MIN_HEIGHT.get(widget.visualization) ?? MIN_HEIGHT_DEFAULT)
+	Num.ReducerMax.combine(
+		Num.multiply(widget.layout.h, ROW_HEIGHT),
+		MIN_HEIGHT.get(widget.visualization) ?? MIN_HEIGHT_DEFAULT,
+	)
 
 /** A row of stats over a pair of charts at their real heights. */
 const previewSkeleton = (h: H) => {
@@ -163,7 +166,7 @@ const previewBody = (
 			"This template starts you with an empty dashboard.",
 		)
 	const shown = widgets.slice(0, MAX_PREVIEW_WIDGETS)
-	const hidden = widgets.length - shown.length
+	const hidden = Num.subtract(widgets.length, shown.length)
 	const cols = panel.previewWidth > 0 ? colsForWidth(panel.previewWidth) : CANONICAL_COLS
 	return VStack(h, { gap: "2" }).children(
 		h.div
@@ -178,7 +181,7 @@ const previewBody = (
 						.attr(
 							"style",
 							styleText({
-								gridColumn: `span ${Math.min(widget.layout.w, cols)}`,
+								gridColumn: `span ${Num.ReducerMin.combine(widget.layout.w, cols)}`,
 								height: `${heightFor(widget)}px`,
 							}),
 						)

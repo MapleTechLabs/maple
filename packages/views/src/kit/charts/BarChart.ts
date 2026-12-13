@@ -30,7 +30,8 @@ export const BarChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & BarChar
 				spec: parts.spec,
 				onMessage,
 				legend: TimeseriesLegend(h, model, parts.legend, onMessage),
-				legendPlacement: options.legend === "right" ? "right" : "bottom",
+				legendPlacement:
+					options.legend === "right" ? "right" : options.legend === "top" ? "top" : "bottom",
 				tooltipBody: BucketTooltipOf(h, model.tooltip),
 			}),
 		)

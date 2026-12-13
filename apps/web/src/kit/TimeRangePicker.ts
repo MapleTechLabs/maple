@@ -16,7 +16,7 @@ import { Popover, PopoverEvents, PopoverPortal, PopoverWithTrigger } from "@mapl
 import { isPopupMounted } from "@maple/views/kit/presence"
 import { badgeVariants } from "@maple/views/kit/badge.styles"
 import { kbdStyles } from "@maple/views/kit/kbd.styles"
-import { Array as Arr, Clock, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Option, Schema, String as Str } from "effect"
 import {
 	readEffectiveTimeZone,
 	readSelectedTimeZone,
@@ -109,7 +109,7 @@ export const TimeRangePickerEvents = UiSchema.TaggedEnum({
 
 /** The refused range's toast title: "This page supports a maximum range of N days". */
 export const rejectedRangeTitle = (maxRangeSeconds: number): string =>
-	`This page supports a maximum range of ${Math.round(maxRangeSeconds / 86400)} days`
+	`This page supports a maximum range of ${Num.round(Num.divideUnsafe(maxRangeSeconds, 86400), 0)} days`
 
 /** The timezone preference now: the effective zone, its offset, and whether it is the system's. */
 const readPreference = Effect.map(
@@ -504,7 +504,10 @@ export const TimeRangePicker = TimeRangePickerDef.make({
 		AppliedCustomRange: ($, { startTime, endTime }) => {
 			const maxRangeSeconds = maxRangeOf($.props)
 			return isWithin(
-				(parseWarehouseDateTime(endTime) - parseWarehouseDateTime(startTime)) / 1000,
+				Num.divideUnsafe(
+					Num.subtract(parseWarehouseDateTime(endTime), parseWarehouseDateTime(startTime)),
+					1000,
+				),
 				maxRangeSeconds,
 			)
 				? $.evolve({ open: false, custom: null }).emit(

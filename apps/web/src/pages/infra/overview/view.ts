@@ -7,7 +7,7 @@ import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { SourceMark } from "./SourceMark"
 import { SOURCE_TITLE } from "./source-names"
@@ -32,7 +32,7 @@ export const AddSource = <M>(h: Html.H<M>, missing: ReadonlyArray<SourceId>, onI
 						"Not reporting yet:",
 						" ",
 						...Arr.flatMap(missing, (id, index) =>
-							MissingMark(h, id, index === missing.length - 1),
+							MissingMark(h, id, index === Num.decrement(missing.length)),
 						),
 					),
 				),

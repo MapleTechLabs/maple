@@ -75,7 +75,17 @@ import {
 	STATUS_PAGE_PASSWORD_MAX_LENGTH,
 	STATUS_PAGE_PASSWORD_MIN_LENGTH,
 } from "@maple/domain/status-page-access"
-import { Clock, Context, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { postgresSqlState } from "@maple/backend/platform/postgres-errors"
@@ -382,7 +392,7 @@ const validateImage = (raw: string | null, what: string) => {
 			? Effect.succeed(value)
 			: Effect.fail(
 					invalid(
-						`${what} must be a PNG, JPEG, WebP, GIF, SVG or ICO image of at most ${STATUS_PAGE_MAX_IMAGE_BYTES / 1024} KB`,
+						`${what} must be a PNG, JPEG, WebP, GIF, SVG or ICO image of at most ${Num.divideUnsafe(STATUS_PAGE_MAX_IMAGE_BYTES, 1024)} KB`,
 					),
 				)
 	return validateHttpsUrl(raw, what)
@@ -840,6 +850,349 @@ const newBreakGlassToken = () => `${STATUS_PAGE_BREAK_GLASS_PREFIX}${randomBytes
 /** Newest incidents a list returns: with history included, a long-lived page stays bounded. */
 const INCIDENT_LIST_LIMIT = 200
 
+const makeIncidentManagement = (dbExecute: ReturnType<typeof makeDbExecute<StatusPagePersistenceError>>) => {
+	const requireIncident = (orgId: OrgId, incidentId: StatusPageIncidentId) =>
+		dbExecute((db) =>
+			findIncident(db, orgId, incidentId).pipe(
+				Effect.flatMap((row) => loadIncidents(db, orgId, [row])),
+			),
+		).pipe(
+			Effect.flatMap((records) =>
+				records[0] === undefined
+					? Effect.fail(incidentNotFound(incidentId))
+					: Effect.succeed(records[0]),
+			),
+		)
+
+	const listIncidents = Effect.fn("StatusPagesService.listIncidents")(function* (
+		orgId: OrgId,
+		pageId: StatusPageId,
+		options?: ListStatusPageIncidentsOptions,
+	) {
+		yield* Effect.annotateCurrentSpan({ orgId, "maple.status_page.id": pageId })
+		const includeResolved = options?.includeResolved === true
+		return yield* dbExecute((db) =>
+			Effect.gen(function* () {
+				yield* findPage(db, orgId, pageId)
+				const rows = yield* db.run(
+					PG.from(StatusPageIncidents)
+						.select()
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.pageId.eq(pageId),
+							includeResolved ? undefined : $.resolvedAt.isNull(),
+						])
+						.orderBy(["startedAt", "desc"], ["id", "desc"])
+						.limit(INCIDENT_LIST_LIMIT),
+				)
+				return yield* loadIncidents(db, orgId, rows)
+			}),
+		)
+	})
+
+	const listOrgIncidents = Effect.fn("StatusPagesService.listOrgIncidents")(function* (
+		orgId: OrgId,
+		options: ListOrgStatusPageIncidentsOptions,
+	) {
+		yield* Effect.annotateCurrentSpan({ orgId })
+		const pageId = options.pageId
+		return yield* dbExecute((db) =>
+			Effect.gen(function* () {
+				if (pageId !== null) yield* findPage(db, orgId, pageId)
+				const rows = yield* db.run(
+					PG.from(StatusPageIncidents)
+						.select()
+						.where(($) => [
+							$.orgId.eq(orgId),
+							pageId === null ? undefined : $.pageId.eq(pageId),
+							options.state === "open"
+								? $.resolvedAt.isNull()
+								: options.state === "closed"
+									? $.resolvedAt.isNotNull()
+									: undefined,
+						])
+						.orderBy(["startedAt", "desc"], ["id", "desc"])
+						.limit(options.limit)
+						.offset(options.offset),
+				)
+				return yield* loadIncidents(db, orgId, rows)
+			}),
+		)
+	})
+
+	const getIncident = Effect.fn("StatusPagesService.getIncident")(function* (
+		orgId: OrgId,
+		incidentId: StatusPageIncidentId,
+	) {
+		yield* Effect.annotateCurrentSpan({ orgId, "maple.status_page.incident_id": incidentId })
+		return yield* requireIncident(orgId, incidentId)
+	})
+
+	const createIncident = Effect.fn("StatusPagesService.createIncident")(function* (
+		orgId: OrgId,
+		pageId: StatusPageId,
+		input: CreateStatusPageIncidentInput,
+	) {
+		yield* Effect.annotateCurrentSpan({
+			orgId,
+			"maple.status_page.id": pageId,
+			"maple.status_page.incident_kind": input.kind,
+		})
+		const title = yield* validateName(input.title, "Title")
+		const body = yield* validateUpdateBody(input.body)
+		const scheduledStart = input.scheduledStart ?? null
+		const scheduledEnd = input.scheduledEnd ?? null
+		yield* validateStatusForKind(input.kind, input.status)
+		yield* validateWindow(input.kind, scheduledStart, scheduledEnd)
+		// `true` is every incident's default, so only turning it off is maintenance-only.
+		if (input.autoComplete === false) yield* validateAutoComplete(input.kind)
+		const componentIds = [...new Set(input.componentIds)]
+		const now = yield* Clock.currentTimeMillis
+		if (input.startedAt !== undefined) yield* validateStartedAt(input.kind, input.startedAt, now)
+		const status = yield* openMaintenanceStatus(
+			input.kind,
+			input.status,
+			scheduledStart,
+			scheduledEnd,
+			now,
+		)
+		const id = StatusPageIncidentId.make(randomUUID())
+		const createdBy = input.createdBy ?? null
+		yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					yield* findPage(db, orgId, pageId)
+					yield* ensureComponentsOnPage(db, orgId, pageId, componentIds)
+					yield* db.run(
+						PG.insertInto(StatusPageIncidents).values({
+							id,
+							orgId,
+							pageId,
+							kind: input.kind,
+							title,
+							impact: input.impact,
+							status,
+							published: input.published ?? true,
+							alertIncidentId: null,
+							scheduledStart,
+							scheduledEnd,
+							autoComplete: input.autoComplete ?? true,
+							startedAt: input.startedAt ?? scheduledStart ?? now,
+							resolvedAt: isClosedStatus(status) ? now : null,
+							createdBy,
+							createdAt: now,
+							updatedAt: now,
+						}),
+					)
+					yield* db.run(
+						PG.insertInto(StatusPageIncidentUpdates).values({
+							id: StatusPageIncidentUpdateId.make(randomUUID()),
+							orgId,
+							incidentId: id,
+							status,
+							body,
+							source: input.source,
+							createdBy,
+							overlayEntryId: null,
+							createdAt: now,
+						}),
+					)
+					yield* replaceIncidentComponents(db, orgId, id, componentIds)
+					yield* bumpPage(db, orgId, pageId)
+				}),
+			),
+		)
+		return yield* requireIncident(orgId, id).pipe(
+			Effect.catchTag("@maple/http/errors/StatusPageIncidentNotFoundError", () =>
+				Effect.fail(new StatusPagePersistenceError({ message: "Created incident not found" })),
+			),
+		)
+	})
+
+	const postUpdate = Effect.fn("StatusPagesService.postUpdate")(function* (
+		orgId: OrgId,
+		incidentId: StatusPageIncidentId,
+		input: PostStatusPageIncidentUpdateInput,
+	) {
+		yield* Effect.annotateCurrentSpan({ orgId, "maple.status_page.incident_id": incidentId })
+		const body = yield* validateUpdateBody(input.body)
+		const componentIds = input.componentIds === undefined ? undefined : [...new Set(input.componentIds)]
+		yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					const current = yield* findIncident(db, orgId, incidentId)
+					// Read per attempt: a retry after a concurrent sweep judges against the time now.
+					const now = yield* Clock.currentTimeMillis
+					const issue = incidentTransitionIssue(current.kind, current.status, input.status, {
+						scheduledStart: current.scheduledStart,
+						scheduledEnd: current.scheduledEnd,
+						now,
+					})
+					if (issue !== null) return yield* invalid(issue)
+					if (componentIds !== undefined)
+						yield* ensureComponentsOnPage(db, orgId, current.pageId, componentIds)
+					const closed = isClosedStatus(input.status)
+					if (input.resolvedAt !== undefined) {
+						if (!closed) return yield* invalid("Only a closing update sets when it ended")
+						yield* validateResolvedAt(input.resolvedAt, current.startedAt, now)
+					}
+					const written = yield* db.run(
+						PG.update(StatusPageIncidents)
+							.set({
+								status: input.status,
+								...(input.impact === undefined ? undefined : { impact: input.impact }),
+								...(input.publish === true ? { published: true } : undefined),
+								resolvedAt: closed ? (input.resolvedAt ?? current.resolvedAt ?? now) : null,
+								updatedAt: now,
+							})
+							// Compare-and-set on the status read: a concurrent sweep or import retries this.
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(incidentId),
+								$.status.eq(current.status),
+							])
+							.returning("id"),
+					)
+					if (written.length === 0)
+						return yield* new StatusPageIncidentStatusRaced({
+							message: "Incident status changed concurrently",
+							incidentId,
+						})
+					yield* db.run(
+						PG.insertInto(StatusPageIncidentUpdates).values({
+							id: StatusPageIncidentUpdateId.make(randomUUID()),
+							orgId,
+							incidentId,
+							status: input.status,
+							body,
+							source: input.source,
+							createdBy: input.createdBy ?? null,
+							overlayEntryId: null,
+							createdAt: now,
+						}),
+					)
+					if (componentIds !== undefined)
+						yield* replaceIncidentComponents(db, orgId, incidentId, componentIds)
+					yield* bumpPage(db, orgId, current.pageId)
+				}),
+			),
+		).pipe(
+			Effect.retry({
+				times: STATUS_RACE_RETRIES,
+				while: (error) => error._tag === "@maple/backend/status-pages/StatusPageIncidentStatusRaced",
+			}),
+			Effect.catchTag("@maple/backend/status-pages/StatusPageIncidentStatusRaced", () =>
+				Effect.fail(
+					invalid("The incident changed while this update was saved; reload and try again"),
+				),
+			),
+		)
+		return yield* requireIncident(orgId, incidentId)
+	})
+
+	const updateIncident = Effect.fn("StatusPagesService.updateIncident")(function* (
+		orgId: OrgId,
+		incidentId: StatusPageIncidentId,
+		patch: UpdateStatusPageIncidentInput,
+	) {
+		yield* Effect.annotateCurrentSpan({ orgId, "maple.status_page.incident_id": incidentId })
+		const title = patch.title === undefined ? undefined : yield* validateName(patch.title, "Title")
+		const componentIds = patch.componentIds === undefined ? undefined : [...new Set(patch.componentIds)]
+		const now = yield* Clock.currentTimeMillis
+		yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					const current = yield* findIncident(db, orgId, incidentId)
+					const scheduledStart =
+						patch.scheduledStart === undefined ? current.scheduledStart : patch.scheduledStart
+					const scheduledEnd =
+						patch.scheduledEnd === undefined ? current.scheduledEnd : patch.scheduledEnd
+					const windowChanged =
+						scheduledStart !== current.scheduledStart || scheduledEnd !== current.scheduledEnd
+					if (windowChanged) {
+						yield* validateWindow(current.kind, scheduledStart, scheduledEnd)
+						if (scheduledStart !== null && scheduledEnd !== null)
+							yield* validateWindowEdit(current, scheduledStart, scheduledEnd, now)
+					}
+					// An unchanged value (an incident read and written back) is no change.
+					if (patch.autoComplete !== undefined && patch.autoComplete !== current.autoComplete)
+						yield* validateAutoComplete(current.kind)
+					const startedAt = patch.startedAt ?? current.startedAt
+					if (patch.startedAt !== undefined)
+						yield* validateStartedAt(current.kind, patch.startedAt, now)
+					if (patch.resolvedAt !== undefined && current.resolvedAt === null)
+						return yield* invalid("Only a closed incident has an end time")
+					const resolvedAt = patch.resolvedAt ?? current.resolvedAt
+					if (
+						resolvedAt !== null &&
+						(patch.startedAt !== undefined || patch.resolvedAt !== undefined)
+					)
+						yield* validateResolvedAt(resolvedAt, startedAt, now)
+					if (componentIds !== undefined)
+						yield* ensureComponentsOnPage(db, orgId, current.pageId, componentIds)
+					yield* db.run(
+						PG.update(StatusPageIncidents)
+							.set({
+								...(title === undefined ? undefined : { title }),
+								...(patch.impact === undefined ? undefined : { impact: patch.impact }),
+								...(patch.published === undefined
+									? undefined
+									: { published: patch.published }),
+								...(windowChanged ? { scheduledStart, scheduledEnd } : undefined),
+								...(windowChanged && current.kind === "maintenance" && scheduledStart !== null
+									? { startedAt: scheduledStart }
+									: undefined),
+								...(patch.autoComplete === undefined
+									? undefined
+									: { autoComplete: patch.autoComplete }),
+								...(patch.startedAt === undefined ? undefined : { startedAt }),
+								...(patch.resolvedAt === undefined ? undefined : { resolvedAt }),
+								updatedAt: now,
+							})
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId)]),
+					)
+					if (componentIds !== undefined)
+						yield* replaceIncidentComponents(db, orgId, incidentId, componentIds)
+					yield* bumpPage(db, orgId, current.pageId)
+				}),
+			),
+		)
+		return yield* requireIncident(orgId, incidentId)
+	})
+
+	const removeIncident = Effect.fn("StatusPagesService.removeIncident")(function* (
+		orgId: OrgId,
+		incidentId: StatusPageIncidentId,
+	) {
+		yield* Effect.annotateCurrentSpan({ orgId, "maple.status_page.incident_id": incidentId })
+		yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					const current = yield* findIncident(db, orgId, incidentId)
+					yield* db.run(
+						PG.deleteFrom(StatusPageIncidents).where(($) => [
+							$.orgId.eq(orgId),
+							$.id.eq(incidentId),
+						]),
+					)
+					yield* bumpPage(db, orgId, current.pageId)
+				}),
+			),
+		)
+		return incidentId
+	})
+
+	return {
+		listIncidents,
+		listOrgIncidents,
+		getIncident,
+		createIncident,
+		postUpdate,
+		updateIncident,
+		removeIncident,
+	}
+}
+
 export class StatusPagesService extends Context.Service<StatusPagesService, StatusPagesServiceApi>()(
 	"@maple/backend/services/status-pages/StatusPagesService",
 	{
@@ -854,19 +1207,6 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 
 			const requirePage = (orgId: OrgId, pageId: StatusPageId) =>
 				dbExecute((db) => findPage(db, orgId, pageId)).pipe(Effect.map(toPageRecord))
-
-			const requireIncident = (orgId: OrgId, incidentId: StatusPageIncidentId) =>
-				dbExecute((db) =>
-					findIncident(db, orgId, incidentId).pipe(
-						Effect.flatMap((row) => loadIncidents(db, orgId, [row])),
-					),
-				).pipe(
-					Effect.flatMap((records) =>
-						records[0] === undefined
-							? Effect.fail(incidentNotFound(incidentId))
-							: Effect.succeed(records[0]),
-					),
-				)
 
 			const list = Effect.fn("StatusPagesService.list")(function* (orgId: OrgId) {
 				yield* Effect.annotateCurrentSpan({ orgId })
@@ -1271,7 +1611,7 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 										groupName,
 										// After the highest, not at the count: deletes leave gaps, so the count can be taken.
 										position: Arr.reduce(existing, 0, (top, row) =>
-											Math.max(top, row.position + 1),
+											Num.ReducerMax.combine(top, Num.increment(row.position)),
 										),
 										monitorId,
 										manualStatus: input.manualStatus ?? null,
@@ -1410,349 +1750,6 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 					),
 				)
 				return Arr.map(rows, toComponentRecord)
-			})
-
-			const listIncidents = Effect.fn("StatusPagesService.listIncidents")(function* (
-				orgId: OrgId,
-				pageId: StatusPageId,
-				options?: ListStatusPageIncidentsOptions,
-			) {
-				yield* Effect.annotateCurrentSpan({ orgId, "maple.status_page.id": pageId })
-				const includeResolved = options?.includeResolved === true
-				return yield* dbExecute((db) =>
-					Effect.gen(function* () {
-						yield* findPage(db, orgId, pageId)
-						const rows = yield* db.run(
-							PG.from(StatusPageIncidents)
-								.select()
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.pageId.eq(pageId),
-									includeResolved ? undefined : $.resolvedAt.isNull(),
-								])
-								.orderBy(["startedAt", "desc"], ["id", "desc"])
-								.limit(INCIDENT_LIST_LIMIT),
-						)
-						return yield* loadIncidents(db, orgId, rows)
-					}),
-				)
-			})
-
-			const listOrgIncidents = Effect.fn("StatusPagesService.listOrgIncidents")(function* (
-				orgId: OrgId,
-				options: ListOrgStatusPageIncidentsOptions,
-			) {
-				yield* Effect.annotateCurrentSpan({ orgId })
-				const pageId = options.pageId
-				return yield* dbExecute((db) =>
-					Effect.gen(function* () {
-						if (pageId !== null) yield* findPage(db, orgId, pageId)
-						const rows = yield* db.run(
-							PG.from(StatusPageIncidents)
-								.select()
-								.where(($) => [
-									$.orgId.eq(orgId),
-									pageId === null ? undefined : $.pageId.eq(pageId),
-									options.state === "open"
-										? $.resolvedAt.isNull()
-										: options.state === "closed"
-											? $.resolvedAt.isNotNull()
-											: undefined,
-								])
-								.orderBy(["startedAt", "desc"], ["id", "desc"])
-								.limit(options.limit)
-								.offset(options.offset),
-						)
-						return yield* loadIncidents(db, orgId, rows)
-					}),
-				)
-			})
-
-			const getIncident = Effect.fn("StatusPagesService.getIncident")(function* (
-				orgId: OrgId,
-				incidentId: StatusPageIncidentId,
-			) {
-				yield* Effect.annotateCurrentSpan({ orgId, "maple.status_page.incident_id": incidentId })
-				return yield* requireIncident(orgId, incidentId)
-			})
-
-			const createIncident = Effect.fn("StatusPagesService.createIncident")(function* (
-				orgId: OrgId,
-				pageId: StatusPageId,
-				input: CreateStatusPageIncidentInput,
-			) {
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"maple.status_page.id": pageId,
-					"maple.status_page.incident_kind": input.kind,
-				})
-				const title = yield* validateName(input.title, "Title")
-				const body = yield* validateUpdateBody(input.body)
-				const scheduledStart = input.scheduledStart ?? null
-				const scheduledEnd = input.scheduledEnd ?? null
-				yield* validateStatusForKind(input.kind, input.status)
-				yield* validateWindow(input.kind, scheduledStart, scheduledEnd)
-				// `true` is every incident's default, so only turning it off is maintenance-only.
-				if (input.autoComplete === false) yield* validateAutoComplete(input.kind)
-				const componentIds = [...new Set(input.componentIds)]
-				const now = yield* Clock.currentTimeMillis
-				if (input.startedAt !== undefined) yield* validateStartedAt(input.kind, input.startedAt, now)
-				const status = yield* openMaintenanceStatus(
-					input.kind,
-					input.status,
-					scheduledStart,
-					scheduledEnd,
-					now,
-				)
-				const id = StatusPageIncidentId.make(randomUUID())
-				const createdBy = input.createdBy ?? null
-				yield* dbExecute((db) =>
-					db.transaction(
-						Effect.gen(function* () {
-							yield* findPage(db, orgId, pageId)
-							yield* ensureComponentsOnPage(db, orgId, pageId, componentIds)
-							yield* db.run(
-								PG.insertInto(StatusPageIncidents).values({
-									id,
-									orgId,
-									pageId,
-									kind: input.kind,
-									title,
-									impact: input.impact,
-									status,
-									published: input.published ?? true,
-									alertIncidentId: null,
-									scheduledStart,
-									scheduledEnd,
-									autoComplete: input.autoComplete ?? true,
-									startedAt: input.startedAt ?? scheduledStart ?? now,
-									resolvedAt: isClosedStatus(status) ? now : null,
-									createdBy,
-									createdAt: now,
-									updatedAt: now,
-								}),
-							)
-							yield* db.run(
-								PG.insertInto(StatusPageIncidentUpdates).values({
-									id: StatusPageIncidentUpdateId.make(randomUUID()),
-									orgId,
-									incidentId: id,
-									status,
-									body,
-									source: input.source,
-									createdBy,
-									overlayEntryId: null,
-									createdAt: now,
-								}),
-							)
-							yield* replaceIncidentComponents(db, orgId, id, componentIds)
-							yield* bumpPage(db, orgId, pageId)
-						}),
-					),
-				)
-				return yield* requireIncident(orgId, id).pipe(
-					Effect.catchTag("@maple/http/errors/StatusPageIncidentNotFoundError", () =>
-						Effect.fail(
-							new StatusPagePersistenceError({ message: "Created incident not found" }),
-						),
-					),
-				)
-			})
-
-			const postUpdate = Effect.fn("StatusPagesService.postUpdate")(function* (
-				orgId: OrgId,
-				incidentId: StatusPageIncidentId,
-				input: PostStatusPageIncidentUpdateInput,
-			) {
-				yield* Effect.annotateCurrentSpan({ orgId, "maple.status_page.incident_id": incidentId })
-				const body = yield* validateUpdateBody(input.body)
-				const componentIds =
-					input.componentIds === undefined ? undefined : [...new Set(input.componentIds)]
-				yield* dbExecute((db) =>
-					db.transaction(
-						Effect.gen(function* () {
-							const current = yield* findIncident(db, orgId, incidentId)
-							// Read per attempt: a retry after a concurrent sweep judges against the time now.
-							const now = yield* Clock.currentTimeMillis
-							const issue = incidentTransitionIssue(
-								current.kind,
-								current.status,
-								input.status,
-								{
-									scheduledStart: current.scheduledStart,
-									scheduledEnd: current.scheduledEnd,
-									now,
-								},
-							)
-							if (issue !== null) return yield* invalid(issue)
-							if (componentIds !== undefined)
-								yield* ensureComponentsOnPage(db, orgId, current.pageId, componentIds)
-							const closed = isClosedStatus(input.status)
-							if (input.resolvedAt !== undefined) {
-								if (!closed) return yield* invalid("Only a closing update sets when it ended")
-								yield* validateResolvedAt(input.resolvedAt, current.startedAt, now)
-							}
-							const written = yield* db.run(
-								PG.update(StatusPageIncidents)
-									.set({
-										status: input.status,
-										...(input.impact === undefined
-											? undefined
-											: { impact: input.impact }),
-										...(input.publish === true ? { published: true } : undefined),
-										resolvedAt: closed
-											? (input.resolvedAt ?? current.resolvedAt ?? now)
-											: null,
-										updatedAt: now,
-									})
-									// Compare-and-set on the status read: a concurrent sweep or import retries this.
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.id.eq(incidentId),
-										$.status.eq(current.status),
-									])
-									.returning("id"),
-							)
-							if (written.length === 0)
-								return yield* new StatusPageIncidentStatusRaced({
-									message: "Incident status changed concurrently",
-									incidentId,
-								})
-							yield* db.run(
-								PG.insertInto(StatusPageIncidentUpdates).values({
-									id: StatusPageIncidentUpdateId.make(randomUUID()),
-									orgId,
-									incidentId,
-									status: input.status,
-									body,
-									source: input.source,
-									createdBy: input.createdBy ?? null,
-									overlayEntryId: null,
-									createdAt: now,
-								}),
-							)
-							if (componentIds !== undefined)
-								yield* replaceIncidentComponents(db, orgId, incidentId, componentIds)
-							yield* bumpPage(db, orgId, current.pageId)
-						}),
-					),
-				).pipe(
-					Effect.retry({
-						times: STATUS_RACE_RETRIES,
-						while: (error) =>
-							error._tag === "@maple/backend/status-pages/StatusPageIncidentStatusRaced",
-					}),
-					Effect.catchTag("@maple/backend/status-pages/StatusPageIncidentStatusRaced", () =>
-						Effect.fail(
-							invalid("The incident changed while this update was saved; reload and try again"),
-						),
-					),
-				)
-				return yield* requireIncident(orgId, incidentId)
-			})
-
-			const updateIncident = Effect.fn("StatusPagesService.updateIncident")(function* (
-				orgId: OrgId,
-				incidentId: StatusPageIncidentId,
-				patch: UpdateStatusPageIncidentInput,
-			) {
-				yield* Effect.annotateCurrentSpan({ orgId, "maple.status_page.incident_id": incidentId })
-				const title =
-					patch.title === undefined ? undefined : yield* validateName(patch.title, "Title")
-				const componentIds =
-					patch.componentIds === undefined ? undefined : [...new Set(patch.componentIds)]
-				const now = yield* Clock.currentTimeMillis
-				yield* dbExecute((db) =>
-					db.transaction(
-						Effect.gen(function* () {
-							const current = yield* findIncident(db, orgId, incidentId)
-							const scheduledStart =
-								patch.scheduledStart === undefined
-									? current.scheduledStart
-									: patch.scheduledStart
-							const scheduledEnd =
-								patch.scheduledEnd === undefined ? current.scheduledEnd : patch.scheduledEnd
-							const windowChanged =
-								scheduledStart !== current.scheduledStart ||
-								scheduledEnd !== current.scheduledEnd
-							if (windowChanged) {
-								yield* validateWindow(current.kind, scheduledStart, scheduledEnd)
-								if (scheduledStart !== null && scheduledEnd !== null)
-									yield* validateWindowEdit(current, scheduledStart, scheduledEnd, now)
-							}
-							// An unchanged value (an incident read and written back) is no change.
-							if (
-								patch.autoComplete !== undefined &&
-								patch.autoComplete !== current.autoComplete
-							)
-								yield* validateAutoComplete(current.kind)
-							const startedAt = patch.startedAt ?? current.startedAt
-							if (patch.startedAt !== undefined)
-								yield* validateStartedAt(current.kind, patch.startedAt, now)
-							if (patch.resolvedAt !== undefined && current.resolvedAt === null)
-								return yield* invalid("Only a closed incident has an end time")
-							const resolvedAt = patch.resolvedAt ?? current.resolvedAt
-							if (
-								resolvedAt !== null &&
-								(patch.startedAt !== undefined || patch.resolvedAt !== undefined)
-							)
-								yield* validateResolvedAt(resolvedAt, startedAt, now)
-							if (componentIds !== undefined)
-								yield* ensureComponentsOnPage(db, orgId, current.pageId, componentIds)
-							yield* db.run(
-								PG.update(StatusPageIncidents)
-									.set({
-										...(title === undefined ? undefined : { title }),
-										...(patch.impact === undefined
-											? undefined
-											: { impact: patch.impact }),
-										...(patch.published === undefined
-											? undefined
-											: { published: patch.published }),
-										...(windowChanged ? { scheduledStart, scheduledEnd } : undefined),
-										...(windowChanged &&
-										current.kind === "maintenance" &&
-										scheduledStart !== null
-											? { startedAt: scheduledStart }
-											: undefined),
-										...(patch.autoComplete === undefined
-											? undefined
-											: { autoComplete: patch.autoComplete }),
-										...(patch.startedAt === undefined ? undefined : { startedAt }),
-										...(patch.resolvedAt === undefined ? undefined : { resolvedAt }),
-										updatedAt: now,
-									})
-									.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId)]),
-							)
-							if (componentIds !== undefined)
-								yield* replaceIncidentComponents(db, orgId, incidentId, componentIds)
-							yield* bumpPage(db, orgId, current.pageId)
-						}),
-					),
-				)
-				return yield* requireIncident(orgId, incidentId)
-			})
-
-			const removeIncident = Effect.fn("StatusPagesService.removeIncident")(function* (
-				orgId: OrgId,
-				incidentId: StatusPageIncidentId,
-			) {
-				yield* Effect.annotateCurrentSpan({ orgId, "maple.status_page.incident_id": incidentId })
-				yield* dbExecute((db) =>
-					db.transaction(
-						Effect.gen(function* () {
-							const current = yield* findIncident(db, orgId, incidentId)
-							yield* db.run(
-								PG.deleteFrom(StatusPageIncidents).where(($) => [
-									$.orgId.eq(orgId),
-									$.id.eq(incidentId),
-								]),
-							)
-							yield* bumpPage(db, orgId, current.pageId)
-						}),
-					),
-				)
-				return incidentId
 			})
 
 			const getConfig = Effect.fn("StatusPagesService.getConfig")(function* (
@@ -1971,6 +1968,7 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 			})
 
 			return {
+				...makeIncidentManagement(dbExecute),
 				getConfig,
 				applyConfig,
 				list,
@@ -1988,13 +1986,6 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 				updateComponent,
 				removeComponent,
 				reorderComponents,
-				listIncidents,
-				listOrgIncidents,
-				getIncident,
-				createIncident,
-				postUpdate,
-				updateIncident,
-				removeIncident,
 			} satisfies StatusPagesServiceApi
 		}),
 	},

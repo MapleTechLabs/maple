@@ -1,4 +1,4 @@
-import { Array as Arr, DateTime, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Schema, String as Str } from "effect"
 import { AlertMaintenanceWindowId, IsoDateTimeString, UserId } from "@maple/primitives"
 import { HttpTaggedError } from "./error-policy"
 import { AlertSilenceMatchers, MAX_ALERT_SILENCE_DURATION_MS } from "./alert-silences"
@@ -25,7 +25,7 @@ export {
 	StoredAlertMaintenanceSchedule,
 } from "../alert-maintenance-windows"
 
-const DAY_MS = 24 * 60 * 60_000
+const DAY_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 
 /** `DateTime` parts number weekdays like `Date#getUTCDay`: 0 is Sunday. */
 const WEEKDAY_NUMBER = {
@@ -41,7 +41,7 @@ const WEEKDAY_NUMBER = {
 const checkOnceWindow = (startsAtMs: number, endsAtMs: number): string | true =>
 	endsAtMs <= startsAtMs
 		? "the window must end after it starts"
-		: endsAtMs - startsAtMs > MAX_ALERT_SILENCE_DURATION_MS
+		: Num.subtract(endsAtMs, startsAtMs) > MAX_ALERT_SILENCE_DURATION_MS
 			? "A one-off maintenance window can last at most 30 days"
 			: true
 
@@ -74,8 +74,8 @@ export const fromStoredMaintenanceSchedule = (
 	schedule._tag === "once"
 		? {
 				_tag: "once",
-				startsAt: decodeIso(new Date(schedule.startsAt).toISOString()),
-				endsAt: decodeIso(new Date(schedule.endsAt).toISOString()),
+				startsAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(schedule.startsAt))),
+				endsAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(schedule.endsAt))),
 			}
 		: schedule
 
@@ -92,18 +92,22 @@ const weeklyOccurrences = (
 	Option.match(DateTime.zoneMakeNamed(schedule.timeZone), {
 		onNone: () => [],
 		onSome: (timeZone) => {
-			const durationMs = schedule.durationMinutes * 60_000
+			const durationMs = Num.multiply(schedule.durationMinutes, 60_000)
 			const [hour, minute = 0] = Arr.map(Str.split(":")(schedule.startTime), Number)
 			const days = new Set<number>(Arr.map(schedule.days, (day) => WEEKDAY_NUMBER[day]))
 			// Start a day before the earliest start that could still be running at `fromMs`.
 			const first = DateTime.toParts(
-				DateTime.makeZonedUnsafe(fromMs - durationMs - DAY_MS, { timeZone }),
+				DateTime.makeZonedUnsafe(Num.subtract(Num.subtract(fromMs, durationMs), DAY_MS), {
+					timeZone,
+				}),
 			)
-			const anchorMs = Date.UTC(first.year, first.month - 1, first.day)
-			const dayCount = Math.ceil((toMs - anchorMs) / DAY_MS) + 2
+			const anchorMs = Date.UTC(first.year, Num.decrement(first.month), first.day)
+			const dayCount = Num.sum(Math.ceil(Num.divideUnsafe(Num.subtract(toMs, anchorMs), DAY_MS)), 2)
 			return Arr.flatMap(Arr.range(0, dayCount), (offset) => {
 				// A UTC calendar day stands in for the zone's local date of the same number.
-				const date = DateTime.toPartsUtc(DateTime.makeUnsafe(anchorMs + offset * DAY_MS))
+				const date = DateTime.toPartsUtc(
+					DateTime.makeUnsafe(Num.sum(anchorMs, Num.multiply(offset, DAY_MS))),
+				)
 				if (!days.has(date.weekDay)) return []
 				// "compatible" puts a start in a spring-forward gap at the zone's next valid time.
 				const start = DateTime.makeZoned(
@@ -114,7 +118,7 @@ const weeklyOccurrences = (
 					onNone: () => [],
 					onSome: (zoned) => {
 						const startsAtMs = DateTime.toEpochMillis(zoned)
-						const endsAtMs = startsAtMs + durationMs
+						const endsAtMs = Num.sum(startsAtMs, durationMs)
 						return startsAtMs < toMs && endsAtMs > fromMs ? [{ startsAtMs, endsAtMs }] : []
 					},
 				})

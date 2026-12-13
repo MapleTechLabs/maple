@@ -5,7 +5,7 @@ import type { ErrorIssueDetailResponse, ErrorIssueDocument } from "@maple/domain
 import { warehouseDateTimeToIso } from "@maple/query-client"
 import { AlertIncidentId } from "@maple/primitives"
 import type { V2InvestigationCreateParams } from "@maple/domain/http/v2"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { ErrorIssueSearch, ISSUE_TABS } from "../../route/search"
 import type { DetailQuery } from "../../queries/error-issue"
@@ -41,12 +41,22 @@ export const chartWindowOf = (window: TimeWindow): ChartWindow => {
 	const startMs = warehouseMs(window.startTime)
 	const endMs = warehouseMs(window.endTime)
 	const spanSeconds =
-		startMs !== null && endMs !== null && endMs > startMs ? (endMs - startMs) / 1000 : 12 * 3600
-	const bucketSeconds = Math.min(
+		startMs !== null && endMs !== null && endMs > startMs
+			? Num.divideUnsafe(Num.subtract(endMs, startMs), 1000)
+			: Num.multiply(12, 3600)
+	const bucketSeconds = Num.ReducerMin.combine(
 		MAX_BUCKET_SECONDS,
-		Math.max(MIN_BUCKET_SECONDS, Math.round(spanSeconds / CHART_BUCKETS)),
+		Num.ReducerMax.combine(
+			MIN_BUCKET_SECONDS,
+			Num.round(Num.divideUnsafe(spanSeconds, CHART_BUCKETS), 0),
+		),
 	)
-	return { startMs: startMs ?? 0, endMs: endMs ?? 0, bucketMs: bucketSeconds * 1000, bucketSeconds }
+	return {
+		startMs: startMs ?? 0,
+		endMs: endMs ?? 0,
+		bucketMs: Num.multiply(bucketSeconds, 1000),
+		bucketSeconds,
+	}
 }
 
 /** The v2 contract takes ISO; the window is warehouse format. */
@@ -168,5 +178,7 @@ export const bucketRangeOf = (
 	bucketMs: number,
 ): Readonly<{ startMs: number; endMs: number }> | null => {
 	const startMs = toEpochMs(bucket)
-	return Number.isFinite(startMs) ? { startMs, endMs: startMs + Math.max(1000, bucketMs - 1000) } : null
+	return Number.isFinite(startMs)
+		? { startMs, endMs: Num.sum(startMs, Num.ReducerMax.combine(1000, Num.subtract(bucketMs, 1000))) }
+		: null
 }

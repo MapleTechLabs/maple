@@ -2,7 +2,7 @@
  * Identifiers and states of the scheduled security audit: a target (one repository branch the org
  * audits), its runs, and the findings followed across runs.
  */
-import { Option, Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Option, Schema, Array as Arr } from "effect"
 
 export { executionModeLine, type ExecutionProfile } from "@maple/security-audit/ecosystems"
 import {
@@ -70,10 +70,10 @@ export const ORG_BUDGET_UNAVAILABLE = "org_budget_unavailable"
 export const securityAuditSpendWindow = (
 	epochMs: number,
 ): { readonly since: number; readonly resetsAt: number } => {
-	const now = new Date(epochMs)
+	const now = DateTime.toDateUtc(DateTime.makeUnsafe(epochMs))
 	return {
 		since: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-		resetsAt: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+		resetsAt: Date.UTC(now.getUTCFullYear(), Num.increment(now.getUTCMonth()), 1),
 	}
 }
 
@@ -151,10 +151,12 @@ type LevelBounds = readonly [number, number, number, number]
 export const SECURITY_AUDIT_RATING_LEVELS = 5
 
 const levelWithin = (bounds: LevelBounds, value: number): number =>
-	Option.getOrElse(
-		Arr.findFirstIndex(bounds, (bound) => value <= bound),
-		() => bounds.length,
-	) + 1
+	Num.increment(
+		Option.getOrElse(
+			Arr.findFirstIndex(bounds, (bound) => value <= bound),
+			() => bounds.length,
+		),
+	)
 
 /** Audit agents read far more than they write (about 4.6M input tokens a run), so input weighs 3 to 1. */
 type ListPrice = Readonly<{ inputUsd: number; outputUsd: number }>
@@ -164,7 +166,10 @@ const PRICE_LEVEL_BOUNDS: LevelBounds = [0.5, 1.5, 5, 15]
 
 /** A model's list price as a level from 1 (cheapest) to 5. */
 export const securityAuditPriceLevel = (model: ListPrice): number =>
-	levelWithin(PRICE_LEVEL_BOUNDS, (3 * model.inputUsd + model.outputUsd) / 4)
+	levelWithin(
+		PRICE_LEVEL_BOUNDS,
+		Num.divideUnsafe(Num.sum(Num.multiply(3, model.inputUsd), model.outputUsd), 4),
+	)
 
 /** Where `intelligenceIndex` comes from, as the picker's tooltip names it. */
 export const SECURITY_AUDIT_INTELLIGENCE_SOURCE = "Artificial Analysis Intelligence Index v5.0.1, high effort"

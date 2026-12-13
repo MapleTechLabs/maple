@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { pkg } from "../internal/collect.ts"
 import { decodeUnknown, parseTomlText } from "../internal/decode.ts"
 import type { LockedPackage, LockfileInput } from "../types.ts"
@@ -44,7 +44,7 @@ export const parseCargoLock = Effect.fn(function* (input: LockfileInput) {
 			? [pkg("crates.io", p.name, p.version, isDirect(p.name, p.version) ? "direct" : "transitive")]
 			: [],
 	)
-	const skipped = all.length - members.length - packages.length
+	const skipped = Num.subtract(Num.subtract(all.length, members.length), packages.length)
 	const warnings = skipped > 0 ? [`skipped ${skipped} git, path or alternate-registry packages`] : []
 	const output: ParserOutput = { kind: "cargo-lock", packages, warnings }
 	return output

@@ -44,7 +44,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import type { ErrorSignal } from "./model/kit/error-signal"
 import { SOURCE_COLOR, SOURCE_DESCRIPTION, SOURCES } from "./model/kit/source"
 import { docsUrl } from "../../kit/docs"
@@ -601,7 +601,7 @@ export const canMergeSelection = (
 	}>,
 ): boolean =>
 	signals.length >= 2 &&
-	signals.length <= MAX_ISSUE_MERGE_SOURCES + 1 &&
+	signals.length <= Num.increment(MAX_ISSUE_MERGE_SOURCES) &&
 	Arr.every(signals, (signal) => signal.issue.kind === "error" && signal.issue.archivedAt === null)
 
 export const BulkBar = (h: H, signals: ReadonlyArray<ErrorSignal>) => {

@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { SloLatencyThresholdMs } from "@maple/primitives"
 
 // Service level objectives: what counts as a good event (the SLI), the target share of good
@@ -19,7 +19,8 @@ export const SloTargetPercent = Schema.Number.check(Schema.isBetween({ minimum: 
 export type SloTargetPercent = typeof SloTargetPercent.Type
 
 /** Share of events the target allows to be bad, as a ratio: 99.9% gives 0.001. */
-export const errorBudgetRatio = (targetPercent: number): number => 1 - targetPercent / 100
+export const errorBudgetRatio = (targetPercent: number): number =>
+	Num.subtract(1, Num.divideUnsafe(targetPercent, 100))
 
 /** Sampling-weighted event counts over some window. */
 export interface SloCounts {
@@ -35,7 +36,7 @@ export interface SloCounts {
 /** The requests really seen in a window, and how many of them were bad. */
 const evidenceOf = (counts: SloCounts) => {
 	const samples = counts.samples ?? counts.total
-	return { samples, bad: Math.round(badRatio(counts) * samples) }
+	return { samples, bad: Num.round(Num.multiply(badRatio(counts), samples), 0) }
 }
 
 /** Enough was seen to judge: one failed request, however sampling weighs it, proves nothing. */
@@ -45,22 +46,24 @@ const isEnoughEvidence = (counts: SloCounts): boolean => {
 }
 
 const badRatio = (counts: SloCounts): number =>
-	counts.total > 0 ? Math.max(0, counts.total - counts.good) / counts.total : 0
+	counts.total > 0
+		? Num.divideUnsafe(Num.ReducerMax.combine(0, Num.subtract(counts.total, counts.good)), counts.total)
+		: 0
 
 /** Share of good events, or `null` when the window saw none. */
 export const sliRatio = (counts: SloCounts): number | null =>
-	counts.total > 0 ? counts.good / counts.total : null
+	counts.total > 0 ? Num.divideUnsafe(counts.good, counts.total) : null
 
 /**
  * How fast the window spends the budget: 1 spends exactly the budget over the SLO window,
  * 14.4 spends 2% of a 30-day budget in an hour. 0 when the window saw no events.
  */
 export const burnRate = (counts: SloCounts, targetPercent: number): number =>
-	badRatio(counts) / errorBudgetRatio(targetPercent)
+	Num.divideUnsafe(badRatio(counts), errorBudgetRatio(targetPercent))
 
 /** Share of the window's error budget still unspent: 1 untouched, 0 spent, negative overspent. */
 export const budgetRemaining = (counts: SloCounts, targetPercent: number): number =>
-	1 - burnRate(counts, targetPercent)
+	Num.subtract(1, burnRate(counts, targetPercent))
 
 /**
  * The multiwindow, multi-burn-rate alert tiers (Google SRE workbook, chapter 5): a tier fires
@@ -96,10 +99,19 @@ const REACHABLE_BURN_SHARE = 0.8
  */
 export const tierFactor = (tier: SloBurnTier, targetPercent: number): number =>
 	// Two decimals: it is shown to people, and `0.8 / 0.1` is not quite 8.
-	Math.min(tier.factor, Math.round((REACHABLE_BURN_SHARE / errorBudgetRatio(targetPercent)) * 100) / 100)
+	Num.ReducerMin.combine(
+		tier.factor,
+		Num.divideUnsafe(
+			Num.round(
+				Num.multiply(Num.divideUnsafe(REACHABLE_BURN_SHARE, errorBudgetRatio(targetPercent)), 100),
+				0,
+			),
+			100,
+		),
+	)
 
 /** The longest burn window: the span one burn-rate read covers. */
-export const SLO_BURN_LOOKBACK_MINUTES = Math.max(...SLO_BURN_WINDOWS_MINUTES)
+export const SLO_BURN_LOOKBACK_MINUTES = Num.ReducerMax.combineAll(SLO_BURN_WINDOWS_MINUTES)
 
 export interface SloBurnWindow extends SloCounts {
 	readonly windowMinutes: SloBurnWindowMinutes
@@ -220,11 +232,12 @@ export const budgetState = (counts: SloCounts, targetPercent: number): SloTierSt
 			: "clear"
 
 /** `5m`, `30m`, `1h`, `6h`, `24h`. */
-export const windowLabel = (minutes: number): string => (minutes >= 60 ? `${minutes / 60}h` : `${minutes}m`)
+export const windowLabel = (minutes: number): string =>
+	minutes >= 60 ? `${Num.divideUnsafe(minutes, 60)}h` : `${minutes}m`
 
 /** The longest short window: with none of them holding events, nothing can be judged at all. */
-export const SLO_LIVENESS_WINDOW_MINUTES = Math.max(
-	...Arr.map(SLO_BURN_TIERS, (tier) => tier.shortWindowMinutes),
+export const SLO_LIVENESS_WINDOW_MINUTES = Num.ReducerMax.combineAll(
+	Arr.map(SLO_BURN_TIERS, (tier) => tier.shortWindowMinutes),
 )
 
 /** The hidden burn-rate rule's name: it titles incidents and notifications. */
@@ -241,9 +254,9 @@ export interface SloBucket extends SloCounts {
 
 const sumCounts = (buckets: ReadonlyArray<SloCounts>) =>
 	Arr.reduce(buckets, { total: 0, good: 0, samples: 0 }, (acc, bucket) => ({
-		total: acc.total + bucket.total,
-		good: acc.good + bucket.good,
-		samples: acc.samples + (bucket.samples ?? bucket.total),
+		total: Num.sum(acc.total, bucket.total),
+		good: Num.sum(acc.good, bucket.good),
+		samples: Num.sum(acc.samples, bucket.samples ?? bucket.total),
 	}))
 
 /** Each burn window ending at `endMs`, summed from minute buckets. */
@@ -253,7 +266,7 @@ export const burnWindows = (
 	targetPercent: number,
 ): ReadonlyArray<SloBurnWindow> =>
 	Arr.map(SLO_BURN_WINDOWS_MINUTES, (windowMinutes) => {
-		const startMs = endMs - windowMinutes * 60_000
+		const startMs = Num.subtract(endMs, Num.multiply(windowMinutes, 60_000))
 		const counts = sumCounts(
 			Arr.filter(buckets, (bucket) => bucket.startMs >= startMs && bucket.startMs < endMs),
 		)
@@ -283,36 +296,39 @@ export const budgetHistory = (input: {
 	readonly endMs: number
 	readonly targetPercent: number
 }): ReadonlyArray<SloHistoryPoint> => {
-	const slotsPerWindow = Math.round(input.windowMs / input.bucketMs)
+	const slotsPerWindow = Num.round(Num.divideUnsafe(input.windowMs, input.bucketMs), 0)
 	// The oldest point's window starts one bucket after the first slot's start.
-	const slotCount = 2 * slotsPerWindow - 1
-	const alignedEnd = Math.ceil(input.endMs / input.bucketMs) * input.bucketMs
-	const origin = alignedEnd - slotCount * input.bucketMs
+	const slotCount = Num.decrement(Num.multiply(2, slotsPerWindow))
+	const alignedEnd = Num.multiply(Math.ceil(Num.divideUnsafe(input.endMs, input.bucketMs)), input.bucketMs)
+	const origin = Num.subtract(alignedEnd, Num.multiply(slotCount, input.bucketMs))
 	const slots = Arr.makeBy(slotCount, () => ({ total: 0, good: 0 }))
 	for (const bucket of input.buckets) {
-		const slot = slots[Math.floor((bucket.startMs - origin) / input.bucketMs)]
+		const slot = slots[Math.floor(Num.divideUnsafe(Num.subtract(bucket.startMs, origin), input.bucketMs))]
 		if (slot === undefined) continue
-		slot.total += bucket.total
-		slot.good += bucket.good
+		slot.total = Num.sum(slot.total, bucket.total)
+		slot.good = Num.sum(slot.good, bucket.good)
 	}
 	// prefix[j] sums slots [0, j).
 	const prefix = Arr.scan(slots, { total: 0, good: 0 }, (acc, slot) => ({
-		total: acc.total + slot.total,
-		good: acc.good + slot.good,
+		total: Num.sum(acc.total, slot.total),
+		good: Num.sum(acc.good, slot.good),
 	}))
 	const between = (from: number, to: number): SloCounts => {
 		const end = prefix[to] ?? { total: 0, good: 0 }
 		const start = prefix[from] ?? { total: 0, good: 0 }
-		return { total: end.total - start.total, good: end.good - start.good }
+		return { total: Num.subtract(end.total, start.total), good: Num.subtract(end.good, start.good) }
 	}
 	return Arr.makeBy(slotsPerWindow, (index) => {
-		const slot = slotsPerWindow - 1 + index
-		const last = between(slot, slot + 1)
+		const slot = Num.sum(Num.decrement(slotsPerWindow), index)
+		const last = between(slot, Num.increment(slot))
 		return {
-			atMs: Math.min(origin + (slot + 1) * input.bucketMs, input.endMs),
+			atMs: Num.ReducerMin.combine(
+				Num.sum(origin, Num.multiply(Num.increment(slot), input.bucketMs)),
+				input.endMs,
+			),
 			sli: sliRatio(last),
 			budgetRemaining: budgetRemaining(
-				between(slot + 1 - slotsPerWindow, slot + 1),
+				between(Num.subtract(Num.increment(slot), slotsPerWindow), Num.increment(slot)),
 				input.targetPercent,
 			),
 			burnRate: burnRate(last, input.targetPercent),

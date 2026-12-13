@@ -7,14 +7,11 @@ import type * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TracedService } from "../model/kit/traced"
 import { shareOfLimit } from "../model/railway/format"
-import type {
-	RailwayServiceRow,
-	RailwayServiceTimeseriesRow,
-} from "../model/railway/model"
+import type { RailwayServiceRow, RailwayServiceTimeseriesRow } from "../model/railway/model"
 import { formatCores } from "../../infra/kit/format"
 import type { TimeSearch } from "../../../kit/time-controls"
 import { pickTimeSearch } from "../../../kit/view-tabs"
@@ -73,7 +70,7 @@ export const Stats = <M>(h: Html.H<M>, service: RailwayServiceRow) => {
 			subline:
 				cpuShare === null
 					? undefined
-					: `${formatPercent(cpuShare / 100)} of ${formatCores(service.cpuLimit)} vCPU`,
+					: `${formatPercent(Num.divideUnsafe(cpuShare, 100))} of ${formatCores(service.cpuLimit)} vCPU`,
 		}),
 		StatRailItem(h, {
 			compact: true,
@@ -82,7 +79,7 @@ export const Stats = <M>(h: Html.H<M>, service: RailwayServiceRow) => {
 			subline:
 				memoryShare === null
 					? undefined
-					: `${formatPercent(memoryShare / 100)} of ${formatBytes(service.memoryLimit)}`,
+					: `${formatPercent(Num.divideUnsafe(memoryShare, 100))} of ${formatBytes(service.memoryLimit)}`,
 		}),
 		StatRailItem(h, { compact: true, eyebrow: "Peak memory", value: formatBytes(service.memoryMax) }),
 		StatRailItem(h, { compact: true, eyebrow: "Replicas", value: String(service.replicas) }),

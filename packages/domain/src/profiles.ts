@@ -1,4 +1,4 @@
-import { Array as Arr, Order, Result } from "effect"
+import { Number as Num, Array as Arr, Order, Result } from "effect"
 
 // Continuous profiling stacks and the per-function totals read off them, shared by the flame
 // graph and the MCP `profile_hotspots` tool.
@@ -56,18 +56,18 @@ const functionTotals = (
 	Arr.forEach(input.stacks, (stack) => {
 		if (stack.value <= 0) return
 		const seen = new Set<string>()
-		const leaf = stack.frames.length - 1
+		const leaf = Num.decrement(stack.frames.length)
 		Arr.forEach(stack.frames, (name, index) => {
 			const file = stack.files[index] ?? ""
 			const line = stack.lines[index] ?? 0
 			const key = keyOf(name, file, line)
 			const row = totals.get(key) ?? { name, file, line, self: 0, total: 0 }
 			totals.set(key, row)
-			if (index === leaf) row.self += stack.value
+			if (index === leaf) row.self = Num.sum(row.self, stack.value)
 			// Recursion puts a function on a stack more than once; its time is counted once.
 			if (!seen.has(key)) {
 				seen.add(key)
-				row.total += stack.value
+				row.total = Num.sum(row.total, stack.value)
 			}
 		})
 	})
@@ -104,11 +104,11 @@ export const callersOf = (
 	let total = 0
 	Arr.forEach(input.stacks, (stack) => {
 		if (stack.value <= 0 || !stack.frames.includes(functionName)) return
-		total += stack.value
+		total = Num.sum(total, stack.value)
 		const seen = new Set<string>()
 		Arr.forEach(stack.frames, (name, index) => {
 			if (name !== functionName) return
-			const above = index - 1
+			const above = Num.decrement(index)
 			const caller =
 				above < 0
 					? { name: ROOT_CALLER, file: "", line: 0 }
@@ -123,7 +123,7 @@ export const callersOf = (
 			seen.add(key)
 			const row = callers.get(key) ?? { ...caller, value: 0 }
 			callers.set(key, row)
-			row.value += stack.value
+			row.value = Num.sum(row.value, stack.value)
 		})
 	})
 	return { total, callers: Arr.take(Arr.sort([...callers.values()], byValue), limit) }
@@ -163,7 +163,7 @@ export interface FunctionChange {
 /** A release moves code, so the two sides of a comparison match a function by name and file. */
 const acrossReleases = (name: string, file: string) => frameKey(name, file, 0)
 
-const share = (value: number, whole: number) => (whole > 0 ? value / whole : 0)
+const share = (value: number, whole: number) => (whole > 0 ? Num.divideUnsafe(value, whole) : 0)
 
 const byChange = Order.mapInput(Order.flip(Order.Number), (row: FunctionChange) =>
 	Math.abs(row.selfShareChange),
@@ -189,7 +189,10 @@ export const diffFunctions = (
 		if (frame === undefined) return Result.failVoid
 		const beforeSelf = old?.self ?? 0
 		const afterSelf = current?.self ?? 0
-		const selfShareChange = share(afterSelf, after.totalValue) - share(beforeSelf, before.totalValue)
+		const selfShareChange = Num.subtract(
+			share(afterSelf, after.totalValue),
+			share(beforeSelf, before.totalValue),
+		)
 		return selfShareChange === 0
 			? Result.failVoid
 			: Result.succeed({

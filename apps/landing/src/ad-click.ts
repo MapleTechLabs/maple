@@ -1,5 +1,5 @@
 import { AD_CLICK_COOKIE, AD_CLICK_ID_PATTERN, AD_CLICK_TYPES } from "@maple/domain/ad-click"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /**
  * The ad click id a Google Ads link carries, kept in a first-party cookie the dashboard hands to
@@ -7,7 +7,7 @@ import { Array as Arr, Option, String as Str } from "effect"
  * an unknown country, or when the browser sends Global Privacy Control.
  */
 export { AD_CLICK_COOKIE }
-const MAX_AGE_SECONDS = 90 * 24 * 60 * 60
+const MAX_AGE_SECONDS = Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60)
 
 /** EU and EEA members (with their outermost regions), the UK and its dependencies, Switzerland. */
 const NO_CAPTURE_COUNTRIES: ReadonlySet<string> = new Set([

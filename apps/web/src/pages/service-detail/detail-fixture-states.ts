@@ -1,4 +1,6 @@
 // The service page's states its parity baselines draw: the route, the context and every read's answer.
+import * as Num from "effect/Number"
+import * as DateTime from "effect/DateTime"
 import type { V2SourceMap } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { ServiceRuntime } from "../../kit/service-runtimes"
@@ -126,9 +128,13 @@ const MINUTE = 60_000
 const MANY_DEPLOYS: ServiceDeploys = {
 	deploys: Array.from({ length: 10 }, (_, index) => ({
 		serviceName: RUNTIMES_SERVICE,
-		environment: index % 2 === 0 ? "production" : "staging",
-		commitSha: `v1.${20 - index}.0`,
-		firstSeen: new Date(RUNTIMES_NOW - (5 + index * 5) * MINUTE).toISOString(),
+		environment: Num.remainder(index, 2) === 0 ? "production" : "staging",
+		commitSha: `v1.${Num.subtract(20, index)}.0`,
+		firstSeen: DateTime.formatIso(
+			DateTime.makeUnsafe(
+				Num.subtract(RUNTIMES_NOW, Num.multiply(Num.sum(5, Num.multiply(index, 5)), MINUTE)),
+			),
+		),
 		afterSpans: 900,
 		afterErrors: index === 3 ? 60 : 2,
 		afterP95Ms: index === 5 ? 180 : 80,
@@ -137,7 +143,7 @@ const MANY_DEPLOYS: ServiceDeploys = {
 		beforeP95Ms: 80,
 	})),
 	verifyWindowSeconds: 1800,
-	readUntil: new Date(RUNTIMES_NOW).toISOString(),
+	readUntil: DateTime.formatIso(DateTime.makeUnsafe(RUNTIMES_NOW)),
 }
 
 /** An unconnected repository: the first resolvable deploy's lookup fails as not connected. */
@@ -202,7 +208,7 @@ export const DETAIL_STATES: ReadonlyArray<DetailState> = [
 			deploys: {
 				deploys: [],
 				verifyWindowSeconds: 1800,
-				readUntil: new Date(RUNTIMES_NOW).toISOString(),
+				readUntil: DateTime.formatIso(DateTime.makeUnsafe(RUNTIMES_NOW)),
 			},
 			usage: { totals: { logs: 0, traces: 0, metrics: 0, dataSize: 0 }, previous: null },
 			dependencies: { serviceEdges: [], dbEdges: [], externalEdges: [] },

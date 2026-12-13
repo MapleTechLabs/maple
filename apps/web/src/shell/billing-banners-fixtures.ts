@@ -1,17 +1,17 @@
 import { BillingBalance, BillingCustomer, BillingSubscription } from "@maple/domain/http"
-import { Record as Rec } from "effect"
+import { Number as Num, Record as Rec } from "effect"
 
 // Customers for every billing banner the shell draws, shared by the Foldkit baselines, the native
 // port's parity test and its Story tests.
 
-export const DAY = 24 * 60 * 60 * 1000
+export const DAY = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 export const NOW = Date.UTC(2027, 0, 15, 12)
 
 const balance = (usage: number, granted = 100) =>
 	new BillingBalance({
 		granted,
 		usage,
-		remaining: Math.max(0, granted - usage),
+		remaining: Num.ReducerMax.combine(0, Num.subtract(granted, usage)),
 		unlimited: false,
 		overageAllowed: false,
 	})
@@ -20,7 +20,11 @@ const onTrial = (daysLeft: number, balances: Readonly<Record<string, number>>) =
 	new BillingCustomer({
 		id: "org_1",
 		subscriptions: [
-			new BillingSubscription({ planId: "trial", status: "active", trialEndsAt: NOW + daysLeft * DAY }),
+			new BillingSubscription({
+				planId: "trial",
+				status: "active",
+				trialEndsAt: Num.sum(NOW, Num.multiply(daysLeft, DAY)),
+			}),
 		],
 		balances: Rec.map(balances, (usage) => balance(usage)),
 	})
@@ -64,7 +68,11 @@ export const BANNER_STATES: ReadonlyArray<BannerState> = [
 		customer: new BillingCustomer({
 			id: "org_1",
 			subscriptions: [
-				new BillingSubscription({ planId: "trial", status: "expired", trialEndsAt: NOW - DAY }),
+				new BillingSubscription({
+					planId: "trial",
+					status: "expired",
+					trialEndsAt: Num.subtract(NOW, DAY),
+				}),
 			],
 		}),
 		isQuotaApproachingDismissed: false,

@@ -106,7 +106,7 @@ describe("planAlertLifecycle", () => {
 		const opened = planAlertLifecycle({
 			policy,
 			evaluation: breached,
-			state: { consecutiveBreaches: 1, consecutiveHealthy: 0 },
+			state: { consecutiveBreaches: 1, consecutiveHealthy: 0, history: [2] },
 			openIncident: null,
 			nowMs: 600_000,
 			previousNotificationAtMs: 300_000,
@@ -121,7 +121,7 @@ describe("planAlertLifecycle", () => {
 		const resolved = planAlertLifecycle({
 			policy,
 			evaluation: healthy,
-			state: { consecutiveBreaches: 0, consecutiveHealthy: 1 },
+			state: { consecutiveBreaches: 0, consecutiveHealthy: 1, history: [0] },
 			openIncident: {
 				severity: "warning" as const,
 				firstTriggeredAtMs: 600_000,
@@ -141,7 +141,7 @@ describe("planAlertLifecycle", () => {
 		const reopened = {
 			policy: { ...policy, renotifyIntervalMinutes: 1440 },
 			evaluation: breached,
-			state: { consecutiveBreaches: 1, consecutiveHealthy: 0 },
+			state: { consecutiveBreaches: 1, consecutiveHealthy: 0, history: [2] },
 			openIncident: null,
 			nowMs: 3 * 3_600_000,
 			previousNotificationAtMs: 0,
@@ -194,7 +194,7 @@ describe("planAlertLifecycle", () => {
 		const plan = planAlertLifecycle({
 			policy,
 			evaluation: breached,
-			state: { consecutiveBreaches: 2, consecutiveHealthy: 0 },
+			state: { consecutiveBreaches: 2, consecutiveHealthy: 0, history: [2, 2] },
 			openIncident: {
 				severity: "warning" as const,
 				firstTriggeredAtMs: 0,
@@ -215,7 +215,7 @@ describe("planAlertLifecycle", () => {
 		const input = {
 			policy,
 			evaluation: noDataHealthy,
-			state: { consecutiveBreaches: 0, consecutiveHealthy: 1 },
+			state: { consecutiveBreaches: 0, consecutiveHealthy: 1, history: [0] },
 			openIncident: {
 				severity: "warning" as const,
 				firstTriggeredAtMs: 0,
@@ -247,7 +247,7 @@ describe("planAlertLifecycle", () => {
 		const input = {
 			policy,
 			evaluation,
-			state: { consecutiveBreaches: 2, consecutiveHealthy: 0 },
+			state: { consecutiveBreaches: 2, consecutiveHealthy: 0, history: [2, 2] },
 			openIncident: {
 				severity: "warning" as const,
 				firstTriggeredAtMs: 0,
@@ -346,7 +346,7 @@ describe("planAlertLifecycle", () => {
 			)
 			expect(evaluation.status).toBe("skipped")
 			expect(evaluation.skipReason).not.toBe("no_data")
-			const state = { consecutiveBreaches: 2, consecutiveHealthy: 1 }
+			const state = { consecutiveBreaches: 2, consecutiveHealthy: 1, history: [2, 0] }
 			expect(
 				planAlertLifecycle({
 					policy,

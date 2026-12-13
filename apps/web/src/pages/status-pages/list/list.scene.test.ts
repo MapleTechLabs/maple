@@ -4,7 +4,7 @@ import type { V2StatusPage, V2StatusPageIncident } from "@maple/domain/http/v2"
 import { makeComponent, makeSnapshot } from "@maple/status-page/fixtures"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { DateTime, Array as Arr, Effect, Option, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { docsUrl } from "../../../kit/docs"
 import { NOW } from "../../../kit/alert-test-rows"
@@ -98,7 +98,7 @@ describe("status pages list", () => {
 					s.expect(text(`/s/${LIST_ORG_KEY}/acme-status`)).toExist()
 					s.expect(text("Partial outage")).toExist()
 					s.expect(text("Platform")).toExist()
-					s.expect(role("img", { name: "API: 100.00% over the last 90 days" })).toExist()
+					s.expect(role("img", { name: "API: 99.86% over the last 90 days" })).toExist()
 					s.expect(text("No monitor: set by hand")).toExist()
 					s.expect(text("Not published")).toExist()
 					s.expect(text("Draft")).toExist()
@@ -143,7 +143,7 @@ describe("status pages list", () => {
 	})
 
 	it("open incidents and the next maintenance link to their tabs; a draft says so", async () => {
-		const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString()
+		const at = (hours: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW + hours * 3_600_000))
 		const summary = summaryOf(statusPage(), {}, [
 			incident(1, { title: "Elevated API errors" }),
 			incident(2, { title: "Slow search", published: false }),

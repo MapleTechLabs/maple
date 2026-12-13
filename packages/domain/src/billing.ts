@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Predicate, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Predicate, Record as Rec, Schema, String as Str } from "effect"
 
 /**
  * Shared billing gate — the single source of truth for "is this an actively
@@ -85,7 +85,7 @@ export const STARTUP_PLAN_ID = "startup"
  */
 export const SECURITY_PRODUCT_FEATURE_ID = "security_product"
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** A subscription row as the trial helpers read it. */
 export interface TrialSubscription extends PlanGatingSubscription {
@@ -139,7 +139,7 @@ export const trialEndOf = (subscriptions: ReadonlyArray<TrialSubscription>): Opt
 	const ends = Arr.flatMap(subscriptions, (sub) =>
 		sub.planId === TRIAL_PLAN_ID && sub.trialEndsAt != null ? [sub.trialEndsAt] : [],
 	)
-	return Arr.isReadonlyArrayNonEmpty(ends) ? Option.some(Math.max(...ends)) : Option.none()
+	return Arr.isReadonlyArrayNonEmpty(ends) ? Option.some(Num.ReducerMax.combineAll(ends)) : Option.none()
 }
 
 /**
@@ -155,7 +155,7 @@ export const startupTrialDays = (
 	Option.match(trialEndOf(subscriptions), {
 		onNone: () =>
 			Arr.some(trialsUsed ?? [], (trial) => trial.planId === TRIAL_PLAN_ID) ? null : undefined,
-		onSome: (end) => (end > now ? Math.ceil((end - now) / DAY_MS) : null),
+		onSome: (end) => (end > now ? Math.ceil(Num.divideUnsafe(Num.subtract(end, now), DAY_MS)) : null),
 	})
 
 /** AI usage in dollars: one credit is one dollar. Chat, triage, reviews and security audits draw on it. */
@@ -182,7 +182,7 @@ export const AI_CREDITS_MARKUP_PERCENT = 20
 
 /** What a provider charged, as the AI credits an org pays for it. */
 export const aiCreditsUsd = (providerUsd: number): number =>
-	providerUsd * (1 + AI_CREDITS_MARKUP_PERCENT / 100)
+	Num.multiply(providerUsd, Num.sum(1, Num.divideUnsafe(AI_CREDITS_MARKUP_PERCENT, 100)))
 
 /**
  * The plan features a pricing card lists, in display order. An allowlist on purpose: a feature
@@ -262,7 +262,7 @@ export interface CycleSpend {
 	readonly partial: boolean
 }
 
-const toCents = (dollars: number) => dollars * 100
+const toCents = (dollars: number) => Num.multiply(dollars, 100)
 
 /**
  * Units consumed this cycle. The balance's `usage` is the meter Autumn invoices
@@ -279,8 +279,10 @@ export const meteredUsage = (
 export function overageUnits(feature: FeatureUsagePricing): number {
 	if (feature.unlimited) return 0
 	if (feature.included == null) return 0
-	const over = Math.max(0, feature.used - feature.included)
-	return feature.overageLimit === undefined ? over : Math.min(over, Math.max(0, feature.overageLimit))
+	const over = Num.ReducerMax.combine(0, Num.subtract(feature.used, feature.included))
+	return feature.overageLimit === undefined
+		? over
+		: Num.ReducerMin.combine(over, Num.ReducerMax.combine(0, feature.overageLimit))
 }
 
 /** Can this feature bill past its allotment at all? */
@@ -301,7 +303,7 @@ export function cycleSpend({
 	readonly features: Readonly<Record<string, FeatureUsagePricing>>
 }): CycleSpend {
 	let partial = baseDollars == null
-	const baseCents = Math.round(toCents(baseDollars ?? 0))
+	const baseCents = Num.round(toCents(baseDollars ?? 0), 0)
 
 	const overageByFeature: Record<string, number> = {}
 	let overageCentsExact = 0
@@ -325,14 +327,14 @@ export function cycleSpend({
 			overageByFeature[featureId] = 0
 			continue
 		}
-		const cents = units * toCents(feature.ratePerUnit)
-		overageByFeature[featureId] = Math.round(cents)
-		overageCentsExact += cents
+		const cents = Num.multiply(units, toCents(feature.ratePerUnit))
+		overageByFeature[featureId] = Num.round(cents, 0)
+		overageCentsExact = Num.sum(overageCentsExact, cents)
 	}
 
-	const overageCents = Math.round(overageCentsExact)
+	const overageCents = Num.round(overageCentsExact, 0)
 	return {
-		totalCents: baseCents + overageCents,
+		totalCents: Num.sum(baseCents, overageCents),
 		baseCents,
 		overageCents,
 		overageByFeature,
@@ -364,11 +366,14 @@ export function projectCycleSpend({
 	readonly elapsedMs: number
 	readonly totalMs: number
 }): number {
-	const remaining = elapsedMs <= 0 || totalMs <= elapsedMs ? 0 : (totalMs - elapsedMs) / elapsedMs
+	const remaining =
+		elapsedMs <= 0 || totalMs <= elapsedMs
+			? 0
+			: Num.divideUnsafe(Num.subtract(totalMs, elapsedMs), elapsedMs)
 	const projected: Record<string, FeatureUsagePricing> = {}
 	for (const [featureId, feature] of Rec.toEntries(features)) {
-		const paced = Math.min(cycleUsage?.[featureId] ?? feature.used, feature.used)
-		projected[featureId] = { ...feature, used: feature.used + paced * remaining }
+		const paced = Num.ReducerMin.combine(cycleUsage?.[featureId] ?? feature.used, feature.used)
+		projected[featureId] = { ...feature, used: Num.sum(feature.used, Num.multiply(paced, remaining)) }
 	}
 	return cycleSpend({ baseDollars, features: projected }).totalCents
 }

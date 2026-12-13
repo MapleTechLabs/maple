@@ -18,6 +18,7 @@ import {
 	GithubSetAuditLogResponse,
 	GithubSetAuditCategoriesResponse,
 	GithubSetPrReviewResponse,
+	GithubSetPrReviewManyResponse,
 	GithubPrReviewConfigResponse,
 	GithubPrReviewSettingsResponse,
 	GithubSetTrackedBranchResponse,
@@ -59,7 +60,7 @@ import {
 	VercelDisconnectResponse,
 } from "@maple/domain/http"
 import { EdgeCacheService } from "@maple/cache"
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { graphqlQuery } from "@maple/backend/services/integrations/CloudflareApi"
 import { CloudflareAnalyticsService } from "@maple/backend/services/integrations/CloudflareAnalyticsService"
@@ -434,7 +435,10 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 								message: "endTime must be after startTime",
 							})
 						}
-						const limit = Math.min(Math.max(Math.floor(payload.limit ?? 15), 1), 50)
+						const limit = Num.ReducerMin.combine(
+							Num.ReducerMax.combine(Math.floor(payload.limit ?? 15), 1),
+							50,
+						)
 						// Cloudflare applies these before ranking, which is the whole point: the live
 						// lookup can reach keys the stored per-window top-N folded into "other".
 						const filter = {
@@ -457,8 +461,14 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						// the end (with a one-minute floor on the width): flooring both would collapse
 						// a sub-minute window to zero width and cache the resulting empty result.
 						const MINUTE = 60_000
-						const startMs = Math.floor(payload.startTime / MINUTE) * MINUTE
-						const endMs = Math.max(Math.ceil(payload.endTime / MINUTE) * MINUTE, startMs + MINUTE)
+						const startMs = Num.multiply(
+							Math.floor(Num.divideUnsafe(payload.startTime, MINUTE)),
+							MINUTE,
+						)
+						const endMs = Num.ReducerMax.combine(
+							Num.multiply(Math.ceil(Num.divideUnsafe(payload.endTime, MINUTE)), MINUTE),
+							Num.sum(startMs, MINUTE),
+						)
 						const compute = Effect.gen(function* () {
 							// The zone's state row also names the account that owns it, so the token
 							// is minted for the right connection when several accounts are connected.
@@ -537,14 +547,20 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 							for (const group of zone?.top ?? []) {
 								const key = keyOf(group)
 								const entry = byKey.get(key) ?? { requests: 0, bytes: 0, errors5xx: 0 }
-								entry.requests += abrCount(group.count, group.avg?.sampleInterval)
-								entry.bytes += group.sum?.edgeResponseBytes ?? 0
+								entry.requests = Num.sum(
+									entry.requests,
+									abrCount(group.count, group.avg?.sampleInterval),
+								)
+								entry.bytes = Num.sum(entry.bytes, group.sum?.edgeResponseBytes ?? 0)
 								byKey.set(key, entry)
 							}
 							for (const group of zone?.errors ?? []) {
 								const key = keyOf(group)
 								const entry = byKey.get(key) ?? { requests: 0, bytes: 0, errors5xx: 0 }
-								entry.errors5xx += abrCount(group.count, group.avg?.sampleInterval)
+								entry.errors5xx = Num.sum(
+									entry.errors5xx,
+									abrCount(group.count, group.avg?.sampleInterval),
+								)
 								byKey.set(key, entry)
 							}
 							const rows = Arr.map(
@@ -557,7 +573,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 										errors5xx: entry.errors5xx,
 									}),
 							)
-								.sort((a, b) => b.requests - a.requests)
+								.sort((a, b) => Num.subtract(b.requests, a.requests))
 								.slice(0, limit)
 							return new CloudflareTopTrafficResponse({ rows, unavailableReason: null })
 						})
@@ -1011,6 +1027,53 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 							{ metadata: { repository_id: params.repositoryId, auto_approve: autoApprove } },
 						)
 						return new GithubSetPrReviewResponse(result)
+					}),
+				)
+				.handle("githubSetPrReviewMany", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						yield* requirePermission(tenant.permissions, "code_review:configure")
+						const settings = yield* github.getPrReviewSettings(tenant.orgId)
+						// One read for every repository; an id the org does not have is skipped below.
+						const configs = yield* github.getPrReviewConfigs(tenant.orgId, payload.repositoryIds)
+						const autoApproves = new Map(
+							Arr.map(
+								[...configs],
+								([repositoryId, stored]) =>
+									[
+										repositoryId,
+										mergePrReviewConfig(settings.defaults, stored).autoApprove === true,
+									] as const,
+							),
+						)
+						if (payload.enabled && Arr.some([...autoApproves.values()], (approves) => approves)) {
+							yield* requirePermission(tenant.permissions, "code_review:auto_approve")
+						}
+						const result = yield* github.setPrReviewEnabledMany(
+							tenant.orgId,
+							payload.repositoryIds,
+							payload.enabled,
+						)
+						yield* Effect.forEach(
+							result.repositoryIds,
+							(repositoryId) =>
+								recordHttpAudit(
+									payload.enabled
+										? "code_review.repository_enabled"
+										: "code_review.repository_disabled",
+									{
+										metadata: {
+											repository_id: repositoryId,
+											auto_approve: autoApproves.get(repositoryId) === true,
+										},
+									},
+								),
+							{ concurrency: 10, discard: true },
+						)
+						return new GithubSetPrReviewManyResponse({
+							repositoryIds: result.repositoryIds,
+							enabled: payload.enabled,
+						})
 					}),
 				)
 				// Any member may read a repository's review settings and history; changing them needs code_review:configure.

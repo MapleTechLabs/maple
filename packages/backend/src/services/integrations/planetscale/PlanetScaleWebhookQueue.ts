@@ -1,36 +1,23 @@
 import { OrgId } from "@maple/domain/http"
 import { PlanetScaleWebhookQueueProducer } from "@maple/backend/platform/bindings"
 import { MapleCloudEventSchema } from "@maple/eventing-core"
-import { Context, Effect, Layer, Result, Schema } from "effect"
-import { PlanetScaleWebhookPayload, planetScaleWebhookPayloadFromEvent } from "./webhook-events"
+import { Number as Num, Context, Effect, Layer, Result, Schema } from "effect"
+import { planetScaleWebhookPayloadFromEvent } from "./webhook-events"
 
-const PlanetScaleWebhookJobBase = {
+export const PlanetScaleWebhookJob = Schema.Struct({
 	kind: Schema.Literal("planetscale-webhook"),
 	orgId: OrgId,
 	connectionId: Schema.String,
 	receivedAt: Schema.Number,
-} as const
-
-/** Exact queue body emitted before the typed CloudEvent migration. */
-export const LegacyPlanetScaleWebhookJob = Schema.Struct({
-	...PlanetScaleWebhookJobBase,
-	payload: PlanetScaleWebhookPayload,
-})
-
-/** Current producer contract. New writers queue only the canonical event. */
-export const PlanetScaleWebhookJob = Schema.Struct({
-	...PlanetScaleWebhookJobBase,
 	event: MapleCloudEventSchema,
 })
 export type PlanetScaleWebhookJob = typeof PlanetScaleWebhookJob.Type
 
-/** Consumer contract kept backward-compatible during rolling deployments. */
-const PlanetScaleWebhookQueueMessageBase = Schema.Union([PlanetScaleWebhookJob, LegacyPlanetScaleWebhookJob])
-export const PlanetScaleWebhookQueueMessage = PlanetScaleWebhookQueueMessageBase.pipe(
+/** Validate the event against its routing metadata before processing the message. */
+export const PlanetScaleWebhookQueueMessage = PlanetScaleWebhookJob.pipe(
 	Schema.check(
 		Schema.makeFilter(
 			(job) =>
-				!("event" in job) ||
 				Result.isSuccess(planetScaleWebhookPayloadFromEvent(job.event, job.orgId, job.connectionId)),
 			{ expected: "a supported, tenant-bound PlanetScale webhook event" },
 		),
@@ -39,7 +26,7 @@ export const PlanetScaleWebhookQueueMessage = PlanetScaleWebhookQueueMessageBase
 export type PlanetScaleWebhookQueueMessage = typeof PlanetScaleWebhookQueueMessage.Type
 
 /** Cloudflare's 128 KB body limit includes the complete serialized queue job. */
-export const MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES = 120 * 1024
+export const MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES = Num.multiply(120, 1024)
 
 export class PlanetScaleWebhookQueueError extends Schema.TaggedError<PlanetScaleWebhookQueueError>()(
 	"@maple/backend/services/planetscale/PlanetScaleWebhookQueueError",

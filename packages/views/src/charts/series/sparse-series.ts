@@ -13,6 +13,7 @@
  * (`3 + 2 × lineWidth`), i.e. the point size Grafana draws — not our r=2.5
  * dot, so the rule matches Grafana's feel rather than our smaller marker.
  */
+import * as Num from "effect/Number"
 export const POINT_DOT_DIAMETER_PX = 7
 
 /**
@@ -21,7 +22,7 @@ export const POINT_DOT_DIAMETER_PX = 7
  * (12px apart) stays clean; the same hour in the 1000px editor preview
  * (17px apart) gets its dots.
  */
-export const MIN_PX_PER_POINT_FOR_DOTS = POINT_DOT_DIAMETER_PX * 2
+export const MIN_PX_PER_POINT_FOR_DOTS = Num.multiply(POINT_DOT_DIAMETER_PX, 2)
 
 export type PointsMode = "all" | "isolated" | "none"
 
@@ -43,9 +44,10 @@ export function isolatedPointIndexes(
 	if (data.length === 0 || keys.length === 0) return result
 
 	for (const key of keys) {
-		for (let i = 0; i < data.length; i++) {
+		for (let i = 0; i < data.length; i = Num.increment(i)) {
 			if (valueAt(data[i], key) === 0) continue
-			if (valueAt(data[i - 1], key) !== 0 || valueAt(data[i + 1], key) !== 0) continue
+			if (valueAt(data[Num.decrement(i)], key) !== 0 || valueAt(data[Num.increment(i)], key) !== 0)
+				continue
 			let indexes = result.get(key)
 			if (!indexes) {
 				indexes = new Set()
@@ -64,7 +66,7 @@ export function isolatedPointIndexes(
  */
 export function pointsFit(plotWidthPx: number, pointCount: number): boolean {
 	if (pointCount <= 0 || plotWidthPx <= 0) return false
-	return plotWidthPx / pointCount >= MIN_PX_PER_POINT_FOR_DOTS
+	return Num.divideUnsafe(plotWidthPx, pointCount) >= MIN_PX_PER_POINT_FOR_DOTS
 }
 
 /**

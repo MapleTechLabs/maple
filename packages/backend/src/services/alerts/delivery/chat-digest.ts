@@ -9,7 +9,7 @@ import {
 	severityEmoji,
 	truncate,
 } from "../alert-formatting"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** More queued deliveries than this for one chat destination in a tick go out as one digest. */
 export const CHAT_DIGEST_THRESHOLD = 3
@@ -51,7 +51,7 @@ export const buildChatDigestBlocks = (
 	sentAtMs: number,
 ): ReadonlyArray<ChatBlock> => {
 	const shown = items.slice(0, CHAT_DIGEST_MAX_ITEMS)
-	const hidden = items.length - shown.length
+	const hidden = Num.subtract(items.length, shown.length)
 	const anyTrigger = Arr.some(items, (item) => item.eventType === "trigger")
 	const anyCritical = Arr.some(items, (item) => item.severity === "critical")
 	return [

@@ -38,7 +38,17 @@ import { connectors } from "@maple/chat-platform/connectors"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Clock, Effect, Layer, Option, Schema, Semaphore, Array as Arr } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Clock,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Semaphore,
+	Array as Arr,
+} from "effect"
 import { FetchHttpClient } from "effect/http"
 import { resolveConnectorConfig, type IngressConnector } from "../config.ts"
 import { InboundHandler } from "../inbound.ts"
@@ -104,7 +114,7 @@ const ESTABLISHED_MS = 60_000
  * Four attempts a day is a signal in the logs rather than a flood, and it heals
  * itself.
  */
-const STOP_RETRY_MS = 6 * 60 * 60 * 1_000
+const STOP_RETRY_MS = Num.multiply(Num.multiply(Num.multiply(6, 60), 60), 1_000)
 
 /** Close code for a directive that is not a reconnect: an ordinary, final close. */
 const NORMAL_CLOSE = 1_000
@@ -269,7 +279,7 @@ export class ConnectorSocket {
 			} else {
 				// Cleared here, not only on a directive: a connection lost to eviction or a deploy
 				// sends none, and the next quick failure would back off from a stale count.
-				if (!this.backoffCleared && now - this.connectedAt >= ESTABLISHED_MS) {
+				if (!this.backoffCleared && Num.subtract(now, this.connectedAt) >= ESTABLISHED_MS) {
 					this.backoffCleared = true
 					yield* this.storage.delete(KEY.attempt)
 				}
@@ -328,15 +338,15 @@ export class ConnectorSocket {
 
 	/** Create the socket and wire its events into the step queue. */
 	private open(url: string): void {
-		const generation = ++this.generation
+		const generation = (this.generation = Num.increment(this.generation))
 		const socket = new WebSocket(url)
 		this.socket = socket
 		this.connectedAt = undefined
 		this.backoffCleared = false
-		this.openBy = Date.now() + OPEN_TIMEOUT_MS
+		this.openBy = Num.sum(DateTime.nowUnsafe().epochMilliseconds, OPEN_TIMEOUT_MS)
 		socket.addEventListener("open", () => {
 			if (generation !== this.generation) return
-			this.connectedAt = Date.now()
+			this.connectedAt = DateTime.nowUnsafe().epochMilliseconds
 			this.openBy = undefined
 			this.ctx.waitUntil(this.ctx.storage.delete(KEY.reconnectAt))
 			this.dispatch(generation, (ingress, current, now) => ingress.onOpen(current, now))
@@ -448,9 +458,10 @@ export class ConnectorSocket {
 		now: number,
 	): Effect.Effect<void, ConnectorSocketCallFailed> {
 		return Effect.gen({ self: this }, function* () {
-			const established = this.connectedAt !== undefined && now - this.connectedAt >= ESTABLISHED_MS
+			const established =
+				this.connectedAt !== undefined && Num.subtract(now, this.connectedAt) >= ESTABLISHED_MS
 			// Bump first: the close below delivers an event this object no longer wants.
-			this.generation += 1
+			this.generation = Num.increment(this.generation)
 			const closing = this.socket
 			this.socket = undefined
 			this.connectedAt = undefined
@@ -474,7 +485,7 @@ export class ConnectorSocket {
 			yield* this.storage.delete(KEY.heartbeatAt)
 
 			if (directive._tag === "stop") {
-				yield* this.storage.put(KEY.stoppedUntil, now + STOP_RETRY_MS)
+				yield* this.storage.put(KEY.stoppedUntil, Num.sum(now, STOP_RETRY_MS))
 				const connectorId = yield* this.storage.get<string>(KEY.connectorId)
 				yield* Effect.logError(`Chat socket stopped: ${directive.reason}`).pipe(
 					Effect.annotateLogs({ "maple.chat.connector": connectorId ?? "connector" }),
@@ -484,11 +495,13 @@ export class ConnectorSocket {
 			// Consecutive failures. A connection that stayed up past `ESTABLISHED_MS`
 			// clears the count, so a long-lived socket dropping once retries promptly
 			// rather than at whatever delay it reached months ago.
-			const failures = established ? 0 : ((yield* this.storage.get<number>(KEY.attempt)) ?? 0) + 1
+			const failures = established
+				? 0
+				: Num.increment((yield* this.storage.get<number>(KEY.attempt)) ?? 0)
 			yield* this.storage.put(KEY.attempt, failures)
 			// `failures - 1`, so the FIRST failure waits `RECONNECT_BASE_MS` — the
 			// delay is indexed from zero, the count from one.
-			yield* this.storage.put(KEY.reconnectAt, now + reconnectDelayMs(failures - 1))
+			yield* this.storage.put(KEY.reconnectAt, Num.sum(now, reconnectDelayMs(Num.decrement(failures))))
 		})
 	}
 
@@ -499,10 +512,12 @@ export class ConnectorSocket {
 			const reconnectAt =
 				this.socket === undefined ? yield* this.storage.get<number>(KEY.reconnectAt) : undefined
 			const pending = Arr.filter(
-				[now + WATCHDOG_MS, heartbeatAt, reconnectAt, this.openBy],
+				[Num.sum(now, WATCHDOG_MS), heartbeatAt, reconnectAt, this.openBy],
 				(at): at is number => at !== undefined,
 			)
-			yield* this.storage.setAlarm(Math.max(Math.min(...pending), now + MIN_ALARM_MS))
+			yield* this.storage.setAlarm(
+				Num.ReducerMax.combine(Num.ReducerMin.combineAll(pending), Num.sum(now, MIN_ALARM_MS)),
+			)
 		})
 	}
 

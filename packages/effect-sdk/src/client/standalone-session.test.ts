@@ -1,7 +1,8 @@
 import { describe, it } from "@effect/vitest"
 import { getActiveSink } from "@maple/browser-session"
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Duration, Effect, Number as Num, Option, Array as Arr, String as Str } from "effect"
 import { afterEach, beforeEach, expect, vi } from "vitest"
+import { nowMillis } from "../shared/time.js"
 import { make as makeTelemetry } from "./flushable.js"
 import { resetStandaloneSessionForTests } from "./standalone-session.js"
 import { identify } from "./user.js"
@@ -144,8 +145,8 @@ describe("standalone session emission (client)", () => {
 			"maple.session",
 			JSON.stringify({
 				id: "persisted-session",
-				startedAt: Date.now(),
-				lastActivityAt: Date.now(),
+				startedAt: nowMillis(),
+				lastActivityAt: nowMillis(),
 				chunkSeq: 0,
 				metaVersion: 0,
 				visitorIsNew: false,
@@ -264,7 +265,13 @@ describe("standalone session emission (client)", () => {
 		// Expire the session, then emit another span: the old session must get an
 		// ended row carrying the first span's trace id, the new one an active row.
 		const stale = JSON.parse(store.get("maple.session")!)
-		store.set("maple.session", JSON.stringify({ ...stale, lastActivityAt: Date.now() - 31 * 60_000 }))
+		store.set(
+			"maple.session",
+			JSON.stringify({
+				...stale,
+				lastActivityAt: Num.subtract(nowMillis(), Duration.toMillis(Duration.minutes(31))),
+			}),
+		)
 		await Effect.runPromise(
 			Effect.undefined.pipe(Effect.withSpan("op-2"), Effect.provide(telemetry.layer)),
 		)

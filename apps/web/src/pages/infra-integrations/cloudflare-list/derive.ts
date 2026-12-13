@@ -1,20 +1,10 @@
 /** The Cloudflare list's derived data (as the Foldkit `cloudflare/list/derive`): rows, scopes, account shares. */
 import { type CloudflareAccount, zoneAccountIds } from "../model/cloudflare/accounts"
-import {
-	type CloudflareView,
-	mergeWorkerRows,
-	type WorkerListRow,
-} from "../model/cloudflare/list-model"
+import { type CloudflareView, mergeWorkerRows, type WorkerListRow } from "../model/cloudflare/list-model"
 import { CLOUDFLARE_VIEWS } from "../../../route/search"
-import type {
-	PlatformResources,
-	QueueRow,
-	WorkerRow,
-	ZoneBucket,
-	ZoneRow,
-} from "../model/cloudflare/data"
+import type { PlatformResources, QueueRow, WorkerRow, ZoneBucket, ZoneRow } from "../model/cloudflare/data"
 import type { CloudflareSearch } from "./def"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 /** Requests per bucket per zone, in bucket order, for the row sparklines. */
 export const requestSparks = (
@@ -155,11 +145,11 @@ export const accountShares = (
 				? Arr.map(data.platform?.queues ?? [], (queue) => [queue.accountId, queue.backlogMessages])
 				: Arr.map(data.workerRows ?? [], (row) => [row.accountId, row.requests])
 	const totals = Arr.reduce(entries, new Map<string, number>(), (acc, [id, n]) => {
-		if (id !== undefined) acc.set(id, (acc.get(id) ?? 0) + n)
+		if (id !== undefined) acc.set(id, Num.sum(acc.get(id) ?? 0, n))
 		return acc
 	})
-	const sum = Arr.reduce([...totals.values()], 0, (a, b) => a + b)
-	return new Map(Arr.map([...totals], ([id, n]) => [id, sum > 0 ? n / sum : 0]))
+	const sum = Arr.reduce([...totals.values()], 0, (a, b) => Num.sum(a, b))
+	return new Map(Arr.map([...totals], ([id, n]) => [id, sum > 0 ? Num.divideUnsafe(n, sum) : 0]))
 }
 
 export const accountCounts = (

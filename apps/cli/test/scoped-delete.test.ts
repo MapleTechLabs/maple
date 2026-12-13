@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime as DT, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -112,14 +112,14 @@ describe("scoped delete plan", () => {
 })
 
 const HOUR_MS = 3_600_000
-const iso = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+const iso = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(DT.formatIso(DT.makeUnsafe(ms))))
 const decodeCount = decodeJsonEachRow(Schema.Struct({ n: Schema.String }))
 
 describeWithChdb("scoped delete against chDB", () => {
 	let root = ""
 	let dataDir = ""
 	let db: Chdb
-	const now = Date.now()
+	const now = DT.nowUnsafe().epochMilliseconds
 	const hourAgo = Math.floor(now / HOUR_MS) * HOUR_MS - HOUR_MS + 60_000
 	const twoHoursAgo = hourAgo - HOUR_MS
 
@@ -305,7 +305,7 @@ describeWithChdb("namespace delete against chDB", () => {
 	let root = ""
 	let dataDir = ""
 	let db: Chdb
-	const hourMs = Math.floor(Date.now() / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
+	const hourMs = Math.floor(DT.nowUnsafe().epochMilliseconds / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
 	const at = hourMs + 10 * 60_000
 
 	const count = (sql: string) => Number(decodeCount(db.query(sql))[0]?.n)

@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 /**
  * Conservative, dependency-free SQL pretty-printer tuned for the ClickHouse
@@ -212,7 +212,7 @@ export function formatSql(sql: string): string {
 			else if (isAndOrBreak || afterSelectComma || firstSelectItem) sep = `\n${INDENT}`
 			else sep = spacer(prev, t)
 
-			out += sep + t.value
+			out = `${out}${sep}${t.value}`
 
 			if (t.type === "word" && top) {
 				if (isClauseBreak) clause = clauseFor(t.up)
@@ -220,10 +220,10 @@ export function formatSql(sql: string): string {
 			}
 
 			if (t.type === "punct") {
-				if (t.value === "(") depth++
-				else if (t.value === ")") depth = Math.max(0, depth - 1)
-				else if (t.value === "[") bracket++
-				else if (t.value === "]") bracket = Math.max(0, bracket - 1)
+				if (t.value === "(") depth = Num.increment(depth)
+				else if (t.value === ")") depth = Num.ReducerMax.combine(0, Num.decrement(depth))
+				else if (t.value === "[") bracket = Num.increment(bracket)
+				else if (t.value === "]") bracket = Num.ReducerMax.combine(0, Num.decrement(bracket))
 			}
 
 			prev = t

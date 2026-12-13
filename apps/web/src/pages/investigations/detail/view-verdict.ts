@@ -13,7 +13,7 @@ import { elapsedBetween } from "./derive"
 import { ElapsedClock } from "./ElapsedClock"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { hstackClass, vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
@@ -137,7 +137,7 @@ const actionText = <M>(h: Html.H<M>, action: string): Children<M> => {
 		IDENTIFIER.test(part)
 			? InlineCode(
 					h,
-					PUNCTUATION_AFTER.test(parts[index + 1] ?? "") ? { className: "pr-px" } : {},
+					PUNCTUATION_AFTER.test(parts[Num.increment(index)] ?? "") ? { className: "pr-px" } : {},
 				).children(Str.replace(/^`|`$/g, "")(part))
 			: part,
 	)
@@ -165,7 +165,7 @@ const nextActions = <M>(h: Html.H<M>, actions: ReadonlyArray<string>) =>
 									tone: "muted",
 									numeric: true,
 									className: "shrink-0",
-								}).children(String(index + 1)),
+								}).children(String(Num.increment(index))),
 								h.span
 									.class("min-w-0 [overflow-wrap:anywhere]")
 									.children(actionText(h, action)),
@@ -250,7 +250,7 @@ const suspectCommitStat = <M>(h: Html.H<M>, commit: SuspectCommit) => {
 const STALL_MS = 90_000
 
 const silenceLabel = (ms: number): string => {
-	const minutes = Math.floor(ms / 60_000)
+	const minutes = Math.floor(Num.divideUnsafe(ms, 60_000))
 	return minutes < 1 ? "under a minute" : minutes === 1 ? "a minute" : `${minutes} minutes`
 }
 
@@ -258,7 +258,8 @@ const silenceLabel = (ms: number): string => {
 const runProgress = <M>(h: Html.H<M>, investigation: V2Investigation, nowMs: number, className: string) => {
 	const progress = investigation.progress
 	const isRunning = investigation.status === "investigating"
-	const silentFor = progress === null ? 0 : Math.max(0, nowMs - progress.updatedAt)
+	const silentFor =
+		progress === null ? 0 : Num.ReducerMax.combine(0, Num.subtract(nowMs, progress.updatedAt))
 	const isStalled = isRunning && silentFor > STALL_MS
 	const steps = progress?.steps ?? []
 	if (steps.length === 0)
@@ -281,7 +282,7 @@ const runProgress = <M>(h: Html.H<M>, investigation: V2Investigation, nowMs: num
 		]),
 		h.ol.class("flex flex-col").children(
 			Arr.map(steps, (step, index) => {
-				const isLast = index === steps.length - 1
+				const isLast = index === Num.decrement(steps.length)
 				return h.li
 					.key(`${step.at}-${step.tool}-${index}`)
 					.class(hstackClass({ align: "baseline", gap: "2.5", className: "py-1 text-xs" }))
@@ -394,7 +395,7 @@ const partialList = <M>(
 ): View.Content<M> | null => {
 	if (items.length === 0) return null
 	const visible = items.slice(0, PARTIAL_VISIBLE_MAX)
-	const hidden = items.length - visible.length
+	const hidden = Num.subtract(items.length, visible.length)
 	return VStack(h, { gap: "2", shrink: true }).children(
 		Eyebrow(h, {}, [label]),
 		VStack(h, { gap: "1.5", as: "ul" }).children(

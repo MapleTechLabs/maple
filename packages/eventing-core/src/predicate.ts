@@ -1,5 +1,14 @@
 import { predicateInputBudgetIssue } from "./input-budget"
-import { Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	BigInt as Big,
+	Option,
+	Result,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import type {
 	FieldRef,
 	NormalizedSignal,
@@ -66,7 +75,8 @@ export const decodeSignalProjectionSpec = (candidate: unknown): SignalProjection
 	return Schema.decodeUnknownSync(SignalProjectionSpecSchema)(candidate)
 }
 
-const isLeapYear = (year: number): boolean => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+const isLeapYear = (year: number): boolean =>
+	Num.remainder(year, 4) === 0 && (Num.remainder(year, 100) !== 0 || Num.remainder(year, 400) === 0)
 
 const daysInMonth = (year: number, month: number): number => {
 	switch (month) {
@@ -111,17 +121,17 @@ export const timestampToEpochNanos = (value: string): bigint | null => {
 		const offsetHours = Number(match[10])
 		const offsetMinutePart = Number(match[11])
 		if (offsetHours > 23 || offsetMinutePart > 59) return null
-		offsetMinutes = offsetHours * 60 + offsetMinutePart
+		offsetMinutes = Num.sum(Num.multiply(offsetHours, 60), offsetMinutePart)
 		if (match[9] === "-") offsetMinutes = -offsetMinutes
 	}
 
-	const date = new Date(0)
-	date.setUTCFullYear(year, month - 1, day)
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(0))
+	date.setUTCFullYear(year, Num.decrement(month), day)
 	date.setUTCHours(hour, minute, second, 0)
-	const milliseconds = date.getTime() - offsetMinutes * 60_000
+	const milliseconds = Num.subtract(date.getTime(), Num.multiply(offsetMinutes, 60_000))
 	if (!Number.isFinite(milliseconds)) return null
 	const nanos = BigInt(Str.padEnd(9, "0")(fraction))
-	return BigInt(milliseconds) * 1_000_000n + nanos
+	return Big.sum(Big.multiply(BigInt(milliseconds), 1_000_000n), nanos)
 }
 
 export const validateSignalScalar = (scalar: SignalScalar, path = "value"): readonly ValidationIssue[] => {
@@ -161,7 +171,7 @@ export const validateSignalPredicate = (predicate: SignalPredicate): readonly Va
 	let nodes = 0
 
 	const visit = (node: SignalPredicate, path: string, depth: number): void => {
-		nodes += 1
+		nodes = Num.increment(nodes)
 		if (nodes > MAX_PREDICATE_NODES) return
 		if (depth > MAX_PREDICATE_DEPTH) {
 			issues.push({ path, message: `predicate depth exceeds ${MAX_PREDICATE_DEPTH}` })
@@ -177,10 +187,10 @@ export const validateSignalPredicate = (predicate: SignalPredicate): readonly Va
 						message: `${node.op} requires at least one clause`,
 					})
 				for (const [i, clause] of node.clauses.entries())
-					visit(clause, `${path}.clauses[${i}]`, depth + 1)
+					visit(clause, `${path}.clauses[${i}]`, Num.increment(depth))
 				break
 			case "not":
-				visit(node.clause, `${path}.clause`, depth + 1)
+				visit(node.clause, `${path}.clause`, Num.increment(depth))
 				break
 			case "exists":
 				break

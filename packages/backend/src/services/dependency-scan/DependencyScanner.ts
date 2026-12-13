@@ -18,6 +18,7 @@ import {
 import { type PackageAdvisory, PackageEcosystem, packageKey } from "@maple/domain/package-advisories"
 import { parseLockfile, unsupportedReason } from "@maple/lockfiles"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	Context,
@@ -62,14 +63,14 @@ import { RESCAN_AFTER_MS } from "./production"
 const PARSE_CACHE_BUCKET = "lockfile-packages"
 /** Part of the parse cache key: bump it when a parser fix should reach lockfiles already cached. */
 const PARSER_VERSION = 4
-const PARSE_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
+const PARSE_CACHE_TTL_SECONDS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60)
 const PLAN_CACHE_BUCKET = "dependency-scan-plan"
 /** Part of the plan cache key: bump it when lockfile or manifest selection changes. */
 const PLAN_VERSION = 3
 /** Part of the advisory fingerprint: bump it so every stored fingerprint misses once. */
 const FINGERPRINT_VERSION = 2
 /** Larger lockfiles are recorded as too large rather than read into the Worker's memory. */
-export const MAX_LOCKFILE_BYTES = 8 * 1024 * 1024
+export const MAX_LOCKFILE_BYTES = Num.multiply(Num.multiply(8, 1024), 1024)
 /** Two lockfiles at a time keeps a monorepo's largest pair well inside a Worker's memory. */
 const READ_CONCURRENCY = 2
 const MANIFEST_CONCURRENCY = 4
@@ -473,7 +474,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 						.failAbandonedScans({
 							orgId,
 							repositoryId: repository.id,
-							startedBefore: startedAt - RESCAN_AFTER_MS,
+							startedBefore: Num.subtract(startedAt, RESCAN_AFTER_MS),
 						})
 						.pipe(
 							Effect.catchTag(
@@ -556,7 +557,8 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 							scans,
 							(scan) =>
 								scan.status === "completed" ||
-								(scan.status === "running" && now - scan.startedAt <= RESCAN_AFTER_MS),
+								(scan.status === "running" &&
+									Num.subtract(now, scan.startedAt) <= RESCAN_AFTER_MS),
 						)
 						if (covered) return { _tag: "Unchanged" } satisfies DependencyScanOutcome
 					}
@@ -687,7 +689,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 					yield* Effect.annotateCurrentSpan({
 						"vcs.commit.sha": commitSha,
 						"maple.depscan.lockfile_count": selected.length,
-						"maple.depscan.lockfiles_skipped": skipped.length + omitted,
+						"maple.depscan.lockfiles_skipped": Num.sum(skipped.length, omitted),
 						"maple.depscan.tree_truncated": truncated,
 					})
 
@@ -817,7 +819,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 									headChange ??
 									(omitted === 0
 										? undefined
-										: `${omitted} lockfiles past the ${MAX_LOCKFILES + MAX_SKIPPED_LOCKFILES} a scan records were left out`) ??
+										: `${omitted} lockfiles past the ${Num.sum(MAX_LOCKFILES, MAX_SKIPPED_LOCKFILES)} a scan records were left out`) ??
 									(advisories.unread === 0
 										? undefined
 										: `${advisories.unread} known vulnerabilities past the ${MAX_VULNERABILITIES} a scan reads were left out`),

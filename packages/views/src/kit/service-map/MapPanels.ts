@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Message, type Model } from "../../service-map/xyflow/canvas"
 import type { MiniMapNode } from "../../service-map/map/panels"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -60,16 +60,16 @@ export const ServiceMapControls = <M>(h: Html.H<M>, model: Model, toMessage: (me
 			),
 		)
 
-const GAP = 16
+const GAP = 20
 const DOT_SIZE = 1
 const PATTERN_ID = "service-map-dot-pattern"
 
 /** React Flow's dotted background, tracking the camera. */
 export const ServiceMapBackground = <M>(h: Html.H<M>, model: Model) => {
 	const { x, y, zoom } = model.viewport
-	const scaledGap = nonZeroOr(GAP * zoom, 1)
-	const radius = (DOT_SIZE * zoom) / 2
-	const offset = 1 + scaledGap / 2
+	const scaledGap = nonZeroOr(Num.multiply(GAP, zoom), 1)
+	const radius = Num.divideUnsafe(Num.multiply(DOT_SIZE, zoom), 2)
+	const offset = Num.sum(1, Num.divideUnsafe(scaledGap, 2))
 	return h.svg
 		.class("react-flow__background")
 		.attrs({ "data-testid": "rf__background", "aria-hidden": "true" })
@@ -79,25 +79,25 @@ export const ServiceMapBackground = <M>(h: Html.H<M>, model: Model) => {
 				.id(PATTERN_ID)
 				.attrs({
 					patternUnits: "userSpaceOnUse",
-					x: String(x % scaledGap),
-					y: String(y % scaledGap),
+					x: String(Num.remainder(x, scaledGap)),
+					y: String(Num.remainder(y, scaledGap)),
 					width: String(scaledGap),
 					height: String(scaledGap),
 					patternTransform: `translate(-${offset},-${offset})`,
 				})
 				.children(
 					h.circle
-						.class("react-flow__background-pattern dots")
+						.class("react-flow__background-pattern dots opacity-40")
 						.attrs({ cx: String(radius), cy: String(radius), r: String(radius) }),
 				),
 			h.rect.attrs({ x: "0", y: "0", width: "100%", height: "100%", fill: `url(#${PATTERN_ID})` }),
 		)
 }
 
-const MINIMAP_WIDTH = 200
-const MINIMAP_HEIGHT = 150
+const MINIMAP_WIDTH = 156
+const MINIMAP_HEIGHT = 104
 const MINIMAP_OFFSET = 5
-const MINIMAP_MASK = "oklch(0.15 0 0 / 0.8)"
+const MINIMAP_MASK = "color-mix(in oklab, var(--background) 78%, transparent)"
 
 /** The minimap's node rects; memoized by the caller so camera moves only touch the viewBox and mask. */
 export const MiniMapRects = <M>(h: Html.H<M>, nodes: ReadonlyArray<MiniMapNode>) =>
@@ -124,40 +124,50 @@ export const ServiceMapMiniMap = <M>(
 	rects: View.Content<M>,
 ) => {
 	const { viewport, pane } = model
-	const zoom = Math.max(viewport.zoom, 0.001)
+	const zoom = Num.ReducerMax.combine(viewport.zoom, 0.001)
 	const view = {
-		x: -viewport.x / zoom,
-		y: -viewport.y / zoom,
-		width: pane.width / zoom,
-		height: pane.height / zoom,
+		x: Num.divideUnsafe(-viewport.x, zoom),
+		y: Num.divideUnsafe(-viewport.y, zoom),
+		width: Num.divideUnsafe(pane.width, zoom),
+		height: Num.divideUnsafe(pane.height, zoom),
 	}
 	let minX = Number.POSITIVE_INFINITY
 	let minY = Number.POSITIVE_INFINITY
 	let maxX = Number.NEGATIVE_INFINITY
 	let maxY = Number.NEGATIVE_INFINITY
 	for (const node of nodes) {
-		minX = Math.min(minX, node.x)
-		minY = Math.min(minY, node.y)
-		maxX = Math.max(maxX, node.x + node.width)
-		maxY = Math.max(maxY, node.y + node.height)
+		minX = Num.ReducerMin.combine(minX, node.x)
+		minY = Num.ReducerMin.combine(minY, node.y)
+		maxX = Num.ReducerMax.combine(maxX, Num.sum(node.x, node.width))
+		maxY = Num.ReducerMax.combine(maxY, Num.sum(node.y, node.height))
 	}
 	const content = Number.isFinite(minX)
 		? {
-				x: Math.min(minX, view.x),
-				y: Math.min(minY, view.y),
-				width: Math.max(maxX, view.x + view.width) - Math.min(minX, view.x),
-				height: Math.max(maxY, view.y + view.height) - Math.min(minY, view.y),
+				x: Num.ReducerMin.combine(minX, view.x),
+				y: Num.ReducerMin.combine(minY, view.y),
+				width: Num.subtract(
+					Num.ReducerMax.combine(maxX, Num.sum(view.x, view.width)),
+					Num.ReducerMin.combine(minX, view.x),
+				),
+				height: Num.subtract(
+					Num.ReducerMax.combine(maxY, Num.sum(view.y, view.height)),
+					Num.ReducerMin.combine(minY, view.y),
+				),
 			}
 		: view
-	const scale = Math.max(content.width / MINIMAP_WIDTH, content.height / MINIMAP_HEIGHT, 0.001)
-	const offset = MINIMAP_OFFSET * scale
-	const viewWidth = scale * MINIMAP_WIDTH + offset * 2
-	const viewHeight = scale * MINIMAP_HEIGHT + offset * 2
-	const x = content.x - (viewWidth - content.width) / 2
-	const y = content.y - (viewHeight - content.height) / 2
+	const scale = Num.ReducerMax.combineAll([
+		Num.divideUnsafe(content.width, MINIMAP_WIDTH),
+		Num.divideUnsafe(content.height, MINIMAP_HEIGHT),
+		0.001,
+	])
+	const offset = Num.multiply(MINIMAP_OFFSET, scale)
+	const viewWidth = Num.sum(Num.multiply(scale, MINIMAP_WIDTH), Num.multiply(offset, 2))
+	const viewHeight = Num.sum(Num.multiply(scale, MINIMAP_HEIGHT), Num.multiply(offset, 2))
+	const x = Num.subtract(content.x, Num.divideUnsafe(Num.subtract(viewWidth, content.width), 2))
+	const y = Num.subtract(content.y, Num.divideUnsafe(Num.subtract(viewHeight, content.height), 2))
 	return h.div
 		.class(
-			"react-flow__panel bottom right react-flow__minimap pointer-events-none !bg-surface-sunken !border-border max-sm:hidden",
+			"react-flow__panel bottom right react-flow__minimap pointer-events-none overflow-hidden rounded-lg border !bg-card !border-border max-sm:hidden",
 		)
 		.attr("style", styleText({ "--xy-minimap-mask-background-color-props": MINIMAP_MASK }))
 		.children(
@@ -177,7 +187,7 @@ export const ServiceMapMiniMap = <M>(
 						"fill-rule": "evenodd",
 						d: `M${x},${y}h${viewWidth}v${viewHeight}h${-viewWidth}z M${view.x},${view.y}h${view.width}v${view.height}h${-view.width}z`,
 					}),
-					h.rect.class("fill-none stroke-foreground/60").attrs({
+					h.rect.class("fill-none stroke-foreground/35").attrs({
 						x: String(view.x),
 						y: String(view.y),
 						width: String(view.width),

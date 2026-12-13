@@ -1,6 +1,6 @@
 // Cloudflare billing as `cost_daily` rows: usage charges per day and priced metric, and each paid
 // subscription's fee on the day its billing period starts.
-import { DateTime, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 import type { Subscription, UsageRow } from "./cloudflare-billing-api"
 
@@ -35,7 +35,7 @@ const inWindow = (day: string, window: CostPullWindow): boolean =>
 const keyOf = (parts: ReadonlyArray<string>): string => Arr.join(parts, "\u0000")
 
 const sum = <A>(items: ReadonlyArray<A>, of: (item: A) => number): number =>
-	Arr.reduce(items, 0, (total, item) => total + of(item))
+	Arr.reduce(items, 0, (total, item) => Num.sum(total, of(item)))
 
 /**
  * The window's usage charges, one row per day, product and priced metric. Cloudflare answers a
@@ -136,8 +136,8 @@ const periodStarts = (subscription: Subscription): ReadonlyArray<string> => {
 	const starts = Arr.makeBy(frequency.periods, (index) => {
 		const day = DateTime.formatIsoDateUtc(
 			DateTime.subtract(from, {
-				months: (frequency.step.months ?? 0) * index,
-				days: (frequency.step.days ?? 0) * index,
+				months: Num.multiply(frequency.step.months ?? 0, index),
+				days: Num.multiply(frequency.step.days ?? 0, index),
 			}),
 		)
 		// A start on the 29th to 31st is clamped in shorter months, which shifts every step before

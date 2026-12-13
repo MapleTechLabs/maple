@@ -4,7 +4,7 @@ import {
 	McpQueryBudgetError,
 	type McpToolRegistrar,
 } from "./types"
-import { Effect, Schema, Struct, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Struct, Array as Arr, String as Str } from "effect"
 import { IsoDateTimeString } from "@maple/domain"
 import { AlertRulePreviewRequest, type AlertRulePreviewResponse } from "@maple/domain/http"
 import { scopeAllows } from "@maple/domain/http/v2"
@@ -23,7 +23,7 @@ import { doc, type DocBlock, type NextCall } from "../lib/tool-doc"
 import { buildAlertRuleRequest, CreateAlertRuleParameters } from "./create-alert-rule"
 import { buildUpdatedRequest } from "./update-alert-rule"
 
-const WINDOW = P.timeWindow({ defaultHours: 24, maxHours: 7 * 24 })
+const WINDOW = P.timeWindow({ defaultHours: 24, maxHours: Num.multiply(7, 24) })
 /** Most recent windows the text shows per group; the rest stay in the structured output. */
 const SHOWN_POINTS = 12
 const SHOWN_GROUPS = 20
@@ -84,9 +84,9 @@ const summarizeGroups = (preview: AlertRulePreviewResponse): Output["groups"] =>
 			noData: count((p) => p.skipReason === "no_data"),
 			belowMinSamples: count((p) => p.skipReason === "below_min_samples"),
 			noValue: count((p) => p.skipReason === "no_value"),
-			minValue: values.length > 0 ? Math.min(...values) : null,
-			maxValue: values.length > 0 ? Math.max(...values) : null,
-			totalSamples: Arr.reduce(series.points, 0, (sum, p) => sum + p.sampleCount),
+			minValue: values.length > 0 ? Num.ReducerMin.combineAll(values) : null,
+			maxValue: values.length > 0 ? Num.ReducerMax.combineAll(values) : null,
+			totalSamples: Arr.reduce(series.points, 0, (sum, p) => Num.sum(sum, p.sampleCount)),
 		}
 	})
 
@@ -101,8 +101,8 @@ const previewWarnings = (
 		readonly minimumSampleCount: number
 	},
 ): ReadonlyArray<string> => {
-	const windows = Arr.reduce(groups, 0, (sum, g) => sum + g.windows)
-	const noData = Arr.reduce(groups, 0, (sum, g) => sum + g.noData)
+	const windows = Arr.reduce(groups, 0, (sum, g) => Num.sum(sum, g.windows))
+	const noData = Arr.reduce(groups, 0, (sum, g) => Num.sum(sum, g.noData))
 	const warnings: Array<string> = []
 	if (windows > 0 && noData === windows) {
 		warnings.push(
@@ -121,7 +121,7 @@ const previewWarnings = (
 
 const formatValue = (value: number | null): string => (value === null ? "-" : String(value))
 
-const seconds = (ms: number): string => `${Number((ms / 1000).toFixed(1))}s`
+const seconds = (ms: number): string => `${Number(Num.divideUnsafe(ms, 1000).toFixed(1))}s`
 
 /** One check's duration against the interval's limit, and the intervals it fits. */
 const timingLine = (timing: NonNullable<Output["queryTiming"]>): string => {

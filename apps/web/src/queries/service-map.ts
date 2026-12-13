@@ -17,7 +17,7 @@ import {
 	getServiceMapCloudflare,
 	getServiceMapPlanetScale,
 } from "@maple/web-data/warehouse/service-map"
-import { Array as Arr, Clock, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Schema } from "effect"
 import { loadServicesFacets } from "./overview"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { MapleApiV2Client, MapleInternalApiClient } from "../platform/api-clients"
@@ -37,7 +37,7 @@ export const ServiceMapTag = Query.Tag("service-map")
 /** The facets alone, which their Try again asks again. */
 export const ServiceMapFacetsTag = Query.Tag("service-map-facets")
 
-const FACETS_RANGE_MS = 24 * 60 * 60 * 1000
+const FACETS_RANGE_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 export const MapWindows = Schema.Struct({
 	window: TimeWindow,
@@ -71,7 +71,7 @@ export class ResolveServiceMapWindow extends Query.Service<ResolveServiceMapWind
 				nowMs,
 			),
 			facetsWindow: snapRangeForCache({
-				startTime: formatWarehouseDateTime(nowMs - FACETS_RANGE_MS),
+				startTime: formatWarehouseDateTime(Num.subtract(nowMs, FACETS_RANGE_MS)),
 				endTime: formatWarehouseDateTime(nowMs),
 			}),
 			nowMs,
@@ -113,7 +113,9 @@ export class GetServiceMapBundle extends Query.Service<GetServiceMapBundle>()("m
 	success: Schema.instanceOf(MapBundleBox),
 }) {
 	static readonly layer = this.toLayer(({ input }) =>
-		warehouseRead(Effect.map(getServiceMapBundle({ data: input }), (bundle) => new MapBundleBox(bundle))),
+		warehouseRead(
+			Effect.map(getServiceMapBundle({ data: input }), (bundle) => new MapBundleBox(bundle, input)),
+		),
 	)
 }
 

@@ -1,5 +1,5 @@
 import type * as CH from "@maple/query-engine/ch"
-import { DateTime, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Schema, Array as Arr, String as Str } from "effect"
 
 // `MetricEntry` and `foldCatalogRows`: the metric catalog folded from its rows.
 
@@ -37,7 +37,7 @@ export const foldCatalogRows = (rows: ReadonlyArray<CH.ListMetricsOutput>): Metr
 		const existing = byMetric.get(key)
 		if (existing) {
 			if (!existing.serviceNames.includes(row.serviceName)) existing.serviceNames.push(row.serviceName)
-			existing.dataPointCount += row.dataPointCount
+			existing.dataPointCount = Num.sum(existing.dataPointCount, row.dataPointCount)
 			// ISO strings of one format compare chronologically.
 			const lastSeen = DateTime.formatIso(row.lastSeen)
 			const firstSeen = DateTime.formatIso(row.firstSeen)
@@ -63,6 +63,8 @@ export const foldCatalogRows = (rows: ReadonlyArray<CH.ListMetricsOutput>): Metr
 	const serviceFacets = Arr.map([...byService.entries()], ([name, metrics]) => ({
 		name,
 		count: metrics.size,
-	})).sort((a, b) => (b.count !== a.count ? b.count - a.count : Str.localeCompare(b.name)(a.name)))
+	})).sort((a, b) =>
+		b.count !== a.count ? Num.subtract(b.count, a.count) : Str.localeCompare(b.name)(a.name),
+	)
 	return { entries: [...byMetric.values()], serviceFacets }
 }

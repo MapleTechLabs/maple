@@ -1,7 +1,7 @@
 import type { V2DataSource } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { isDataIntegration } from "../../../route/data-integrations"
 import { ENVIRONMENT_LABEL } from "../../settings/data-sources/schemas"
@@ -21,7 +21,11 @@ import {
 	type HubFilter,
 	INTEGRATION_CATEGORIES,
 } from "./catalog"
-import { DATA_SOURCE_KIND_ENTRIES, DATA_SOURCE_KIND_ENTRY, type DataSourceKindEntry } from "../../../kit/providers"
+import {
+	DATA_SOURCE_KIND_ENTRIES,
+	DATA_SOURCE_KIND_ENTRY,
+	type DataSourceKindEntry,
+} from "../../../kit/providers"
 import type { Model } from "./model"
 
 /** What the hub's rows read: the status reads, the clock, the data sources flag and the grants. */
@@ -200,8 +204,10 @@ export const hubRowsOf = (model: HubState): HubRows => {
 			model.hasDataSources &&
 			(model.statuses.dataSources.data._tag === "Failure" ||
 				model.statuses.dataSources.data._tag === "Stale"),
-		loading:
-			Arr.filter(integrations, ({ overview }) => overview === null).length + (sources === null ? 1 : 0),
+		loading: Num.sum(
+			Arr.filter(integrations, ({ overview }) => overview === null).length,
+			sources === null ? 1 : 0,
+		),
 		shelves: Arr.filter(
 			[
 				...Arr.take(integrationShelves, telemetryCount),

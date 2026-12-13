@@ -1,7 +1,7 @@
 import type { IssueSeverity } from "@maple/domain/http"
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // Investigation display logic shared by apps/web (`components/investigations/`) and the Foldkit app.
 
@@ -152,11 +152,11 @@ function sortWeight(investigation: V2Investigation, key: InvestigationSortKey): 
 		}
 		case "severity": {
 			const severity = investigationSeverity(investigation)
-			return severity === null ? null : SEVERITY_ORDER.length - severityRank(severity)
+			return severity === null ? null : Num.subtract(SEVERITY_ORDER.length, severityRank(severity))
 		}
 		case "confidence": {
 			const confidence = investigation.confidence
-			return confidence === null ? null : CONFIDENCE_LEVELS - CONFIDENCE_RANK[confidence]
+			return confidence === null ? null : Num.subtract(CONFIDENCE_LEVELS, CONFIDENCE_RANK[confidence])
 		}
 	}
 }
@@ -183,10 +183,10 @@ export function sortInvestigations(
 		if (left !== right) {
 			if (left === null) return 1
 			if (right === null) return -1
-			return direction === "desc" ? right - left : left - right
+			return direction === "desc" ? Num.subtract(right, left) : Num.subtract(left, right)
 		}
 		return updatedWeight(b) !== updatedWeight(a)
-			? updatedWeight(b) - updatedWeight(a)
+			? Num.subtract(updatedWeight(b), updatedWeight(a))
 			: Str.localeCompare(b.id)(a.id)
 	})
 }
@@ -217,12 +217,12 @@ export const splitDuration = (ms: number): Elapsed => {
 	// fails in microseconds), and "0 µs" reads as a broken clock rather than an
 	// instant failure. Sub-second resolution buys nothing at this display size.
 	if (ms < 1000) return { value: "<1", unit: "s" }
-	const totalSeconds = Math.floor(ms / 1000)
+	const totalSeconds = Math.floor(Num.divideUnsafe(ms, 1000))
 	if (totalSeconds < 60) return { value: String(totalSeconds), unit: "s" }
-	const seconds = totalSeconds % 60
-	const totalMinutes = Math.floor(totalSeconds / 60)
+	const seconds = Num.remainder(totalSeconds, 60)
+	const totalMinutes = Math.floor(Num.divideUnsafe(totalSeconds, 60))
 	if (totalMinutes < 60) return { value: `${totalMinutes}:${pad(seconds)}`, unit: "min" }
-	const minutes = totalMinutes % 60
-	const hours = Math.floor(totalMinutes / 60)
+	const minutes = Num.remainder(totalMinutes, 60)
+	const hours = Math.floor(Num.divideUnsafe(totalMinutes, 60))
 	return { value: `${hours}:${pad(minutes)}:${pad(seconds)}`, unit: "h" }
 }

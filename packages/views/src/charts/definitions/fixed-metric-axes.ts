@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { ChartLinearGradient } from "@tanstack/charts"
 import type { GradientId } from "./gradient-id"
 
@@ -33,4 +34,4 @@ export const verticalGradient = (
 
 /** `roundCapDasharray` (plot-paint.ts): the round cap moves from the dash into the gap. */
 export const roundCapDasharray = (on: number, off: number, strokeWidth: number): string =>
-	`${Math.max(0.01, on - strokeWidth)} ${off + strokeWidth}`
+	`${Num.ReducerMax.combine(0.01, Num.subtract(on, strokeWidth))} ${Num.sum(off, strokeWidth)}`

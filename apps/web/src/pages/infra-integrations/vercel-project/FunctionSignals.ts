@@ -17,7 +17,7 @@ import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { CommitMarker } from "../../../kit/service-metrics/marker-layout"
 import { functionRows } from "../model/vercel/project-signals"
 import { CorrelationStrips, type StripSeries } from "../../../kit/CorrelationStrips"
@@ -32,13 +32,13 @@ const Summary = <M>(h: H<M>, value: string, caption: string): ReadonlyArray<View
 const sum = (
 	buckets: ReadonlyArray<VercelInfraFunctionBucket>,
 	pick: (b: VercelInfraFunctionBucket) => number,
-) => Arr.reduce(buckets, 0, (total, bucket) => total + pick(bucket))
+) => Arr.reduce(buckets, 0, (total, bucket) => Num.sum(total, pick(bucket)))
 
 /** The largest bucket value: a window-wide quantile would need the raw spans, the peak needs none. */
 const peak = (
 	buckets: ReadonlyArray<VercelInfraFunctionBucket>,
 	pick: (b: VercelInfraFunctionBucket) => number,
-) => Arr.reduce(buckets, 0, (max, bucket) => Math.max(max, pick(bucket)))
+) => Arr.reduce(buckets, 0, (max, bucket) => Num.ReducerMax.combine(max, pick(bucket)))
 
 const strips = <M>(
 	h: H<M>,
@@ -64,7 +64,7 @@ const strips = <M>(
 			unit: "percent",
 			summary: Summary(
 				h,
-				invocations === 0 ? EMPTY_VALUE : formatPercent(coldStarts / invocations),
+				invocations === 0 ? EMPTY_VALUE : formatPercent(Num.divideUnsafe(coldStarts, invocations)),
 				`${formatNumber(coldStarts)} cold starts`,
 			),
 		},

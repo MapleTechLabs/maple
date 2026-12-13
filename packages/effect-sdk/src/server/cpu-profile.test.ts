@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { describe, expect, it } from "vitest"
 import type { SpanEvents } from "../shared/span-timeline.js"
 import { type CpuProfile, encodeCpuProfile } from "./cpu-profile.js"
 
@@ -168,6 +168,23 @@ describe("encodeCpuProfile", () => {
 		const slice = Option.getOrUndefined(Arr.findFirst(samples, (sample) => sample.span === SPAN_B))
 		expect(slice?.at).toBe("1763200000004000000")
 		expect([only.durationNano, only.period]).toEqual(["5000000", "1000000"])
+	})
+
+	it("preserves microsecond offsets and rounds fractional window durations to nanoseconds", () => {
+		const body = Schema.decodeUnknownSync(Export)(
+			encodeCpuProfile(
+				{ ...profile, samples: [4, 5], timeDeltas: [1, 125] },
+				{ ...options, startedAtEpochMs: 1_800_000_000_001, durationMs: 1.2345678 },
+			),
+		)
+		const only = body.resourceProfiles[0].scopeProfiles[0].profiles[0]
+		expect(only.timeUnixNano).toBe("1800000000001000000")
+		expect(only.durationNano).toBe("1234568")
+		expect(Arr.map(only.samples, (sample) => sample.timestampsUnixNano[0])).toEqual([
+			"1800000000001001000",
+			"1800000000001126000",
+		])
+		expect(only.samples[0]?.values).toEqual(["125000"])
 	})
 
 	it("stops linking where the span log overflowed instead of guessing", () => {

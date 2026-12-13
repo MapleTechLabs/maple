@@ -1,7 +1,7 @@
 import type { ErrorIssueEventDocument } from "@maple/domain/http"
 import { countLabel, formatRatePerHour } from "@maple/ui/lib/format"
 import { AGENT_ACCENT, TONE_FILL } from "@maple/ui/lib/tone"
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr } from "effect"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
 const encodeJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
@@ -102,11 +102,11 @@ export const payloadString = (value: unknown): string | null => {
 
 /** "6 hours", "3 days": a duration a person would say out loud. */
 export const formatSpokenDuration = (ms: number): string => {
-	const minutes = Math.round(ms / 60_000)
+	const minutes = Num.round(Num.divideUnsafe(ms, 60_000), 0)
 	if (minutes < 60) return countLabel(minutes, "minute")
-	const hours = Math.round(minutes / 60)
+	const hours = Num.round(Num.divideUnsafe(minutes, 60), 0)
 	if (hours < 48) return countLabel(hours, "hour")
-	return countLabel(Math.round(hours / 24), "day")
+	return countLabel(Num.round(Num.divideUnsafe(hours, 24), 0), "day")
 }
 
 type Payload = Readonly<Record<string, unknown>>
@@ -191,7 +191,9 @@ export const renderPayload = (event: ErrorIssueEventDocument): string | null => 
 		}
 		case "claim": {
 			const expires = payloadString(p.leaseExpiresAt)
-			return expires ? `lease expires at ${new Date(Number(expires)).toISOString()}` : null
+			return expires
+				? `lease expires at ${DateTime.formatIso(DateTime.makeUnsafe(Number(expires)))}`
+				: null
 		}
 		case "state_change":
 			return payloadString(p.note)
@@ -227,7 +229,7 @@ export const renderPayload = (event: ErrorIssueEventDocument): string | null => 
 }
 
 /** Two messages from one author within five minutes read as one turn. */
-const CONTINUATION_WINDOW_MS = 5 * 60 * 1000
+const CONTINUATION_WINDOW_MS = Num.multiply(Num.multiply(5, 60), 1000)
 
 export const isContinuation = (
 	previous: ErrorIssueEventDocument | null,
@@ -236,5 +238,5 @@ export const isContinuation = (
 	if (previous === null || !MESSAGE_TYPES.has(previous.type) || previous.type !== event.type) return false
 	const previousActor = previous.actor?.id ?? null
 	if (previousActor === null || previousActor !== (event.actor?.id ?? null)) return false
-	return toEpochMs(event.createdAt) - toEpochMs(previous.createdAt) < CONTINUATION_WINDOW_MS
+	return Num.subtract(toEpochMs(event.createdAt), toEpochMs(previous.createdAt)) < CONTINUATION_WINDOW_MS
 }

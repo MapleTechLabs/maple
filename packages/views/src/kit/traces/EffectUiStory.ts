@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	commandEnding,
 	type EffectUiSpan,
@@ -187,7 +187,12 @@ export const StorySection = <M>(h: Html.H<M>, steps: ReadonlyArray<StoryStep>, o
 			h.span.attrs({ "aria-hidden": "true", class: "absolute inset-y-3 left-4.5 w-px bg-border" }),
 			h.ol.children(
 				Arr.map(steps, (step, index) =>
-					StoryRow(h, step, index === steps.length - 1 && step.message === result, options),
+					StoryRow(
+						h,
+						step,
+						index === Num.decrement(steps.length) && step.message === result,
+						options,
+					),
 				),
 			),
 		),

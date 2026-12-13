@@ -1,5 +1,5 @@
 import type { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
 import type { MetricRow } from "../pages/metrics/shared"
 
 // `/lab/metric-exemplars`: one hour of `http.server.request.duration` from `checkout-api`, written
@@ -8,11 +8,11 @@ import type { MetricRow } from "../pages/metrics/shared"
 
 export const EXEMPLARS_METRIC = "http.server.request.duration"
 export const EXEMPLARS_NOW = Date.UTC(2026, 10, 22, 15, 0)
-const START = EXEMPLARS_NOW - 60 * 60_000
+const START = Num.subtract(EXEMPLARS_NOW, Num.multiply(60, 60_000))
 const MINUTES = 60
 
-const iso = (ms: number) => new Date(ms).toISOString()
-const minuteAt = (index: number) => START + index * 60_000
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
+const minuteAt = (index: number) => Num.sum(START, Num.multiply(index, 60_000))
 
 /** Minutes 38 to 43 carry the slow dependency. */
 /** How far the slow dependency has taken hold: it builds from 0:36, holds 0:38 to 0:43, then drains. */
@@ -23,7 +23,8 @@ const SEVERITY = new Map([
 	[45, 0.1],
 ])
 const severity = (index: number) => (index >= 38 && index <= 43 ? 1 : (SEVERITY.get(index) ?? 0))
-const blend = (index: number, calm: number, slow: number) => calm + (slow - calm) * severity(index)
+const blend = (index: number, calm: number, slow: number) =>
+	Num.sum(calm, Num.multiply(Num.subtract(slow, calm), severity(index)))
 
 export const EXEMPLARS_CATALOG: ReadonlyArray<MetricRow> = [
 	{
@@ -41,14 +42,23 @@ export const EXEMPLARS_CATALOG: ReadonlyArray<MetricRow> = [
 
 /** A small deterministic wobble, so the line is not a ruler. */
 const wobble = (index: number, salt: number) =>
-	((Math.sin(index * 12.9898 + salt * 78.233) + 1) / 2) * 0.3 + 0.85
+	Num.sum(
+		Num.multiply(
+			Num.divideUnsafe(
+				Num.increment(Math.sin(Num.sum(Num.multiply(index, 12.9898), Num.multiply(salt, 78.233)))),
+				2,
+			),
+			0.3,
+		),
+		0.85,
+	)
 
 /** The p95 line the chart reads for the default `p95` aggregation. */
 export const EXEMPLARS_TIMESERIES: ReadonlyArray<Readonly<Record<string, string | number>>> = Arr.makeBy(
 	MINUTES,
 	(index) => ({
 		bucket: iso(minuteAt(index)),
-		A: blend(index, 0.118 * wobble(index, 2), 1.42 * wobble(index, 1)),
+		A: blend(index, Num.multiply(0.118, wobble(index, 2)), Num.multiply(1.42, wobble(index, 1))),
 	}),
 )
 
@@ -59,8 +69,11 @@ const hex = (seed: number, length: number) =>
 		length,
 	)(
 		Arr.join(
-			Arr.makeBy(Math.ceil(length / 8), (i) =>
-				Str.padStart(8, "0")(((seed * 2654435761 + i * 40503) >>> 0).toString(16)),
+			Arr.makeBy(Math.ceil(Num.divideUnsafe(length, 8)), (i) =>
+				Str.padStart(
+					8,
+					"0",
+				)((Num.sum(Num.multiply(seed, 2654435761), Num.multiply(i, 40503)) >>> 0).toString(16)),
 			),
 			"",
 		),
@@ -78,18 +91,20 @@ export const EXEMPLARS_ROWS: ReadonlyArray<MetricExemplarRow> = Arr.sort(
 		Arr.makeBy(MINUTES, (index) => index),
 		(index) =>
 			Arr.makeBy(3, (rank): MetricExemplarRow => {
-				const seed = index * 3 + rank + 1
+				const seed = Num.increment(Num.sum(Num.multiply(index, 3), rank))
 				const value = blend(
 					index,
-					(FAST_TOP[rank] ?? 0) * wobble(index, rank + 3),
-					(SLOW_TOP[rank] ?? 0) * wobble(index, rank),
+					Num.multiply(FAST_TOP[rank] ?? 0, wobble(index, Num.sum(rank, 3))),
+					Num.multiply(SLOW_TOP[rank] ?? 0, wobble(index, rank)),
 				)
 				return {
 					bucket: iso(minuteAt(index)),
-					timestamp: iso(minuteAt(index) + (7 + rank * 17) * 1000),
+					timestamp: iso(
+						Num.sum(minuteAt(index), Num.multiply(Num.sum(7, Num.multiply(rank, 17)), 1000)),
+					),
 					value,
 					traceId: hex(seed, 32),
-					spanId: hex(seed + 7919, 16),
+					spanId: hex(Num.sum(seed, 7919), 16),
 					serviceName: SERVICES[rank] ?? "checkout-api",
 				}
 			}),
@@ -103,17 +118,23 @@ const BOUNDS = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5
 /** Requests per bucket per minute: a hump around 50 ms, and in the slow minutes a second one past a second. */
 const countAt = (index: number, bucket: number): number => {
 	const fast = [4, 22, 160, 410, 290, 120, 38, 6, 1, 0, 0, 0, 0][bucket] ?? 0
-	const slow = severity(index) * ([0, 0, 0, 0, 0, 0, 2, 9, 31, 58, 44, 4, 0][bucket] ?? 0)
-	return Math.round(fast * wobble(index, bucket + 11) + slow * wobble(index, bucket + 23))
+	const slow = Num.multiply(severity(index), [0, 0, 0, 0, 0, 0, 2, 9, 31, 58, 44, 4, 0][bucket] ?? 0)
+	return Num.round(
+		Num.sum(
+			Num.multiply(fast, wobble(index, Num.sum(bucket, 11))),
+			Num.multiply(slow, wobble(index, Num.sum(bucket, 23))),
+		),
+		0,
+	)
 }
 
 export const EXEMPLARS_DISTRIBUTION: ReadonlyArray<MetricDistributionRow> = Arr.flatMap(
 	Arr.makeBy(MINUTES, (index) => index),
 	(index) =>
 		Arr.filter(
-			Arr.makeBy(BOUNDS.length + 1, (bucket) => ({
+			Arr.makeBy(Num.increment(BOUNDS.length), (bucket) => ({
 				bucket: iso(minuteAt(index)),
-				lowerBound: bucket === 0 ? null : (BOUNDS[bucket - 1] ?? null),
+				lowerBound: bucket === 0 ? null : (BOUNDS[Num.decrement(bucket)] ?? null),
 				upperBound: BOUNDS[bucket] ?? null,
 				count: countAt(index, bucket),
 			})),

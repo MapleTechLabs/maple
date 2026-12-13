@@ -4,6 +4,7 @@
  * shape; listings filter, sort and page the way the services do for the inputs the poller sends.
  */
 import {
+	Number as Num,
 	Array as Arr,
 	DateTime,
 	Effect,
@@ -122,7 +123,7 @@ const msOfIso = (value: string) =>
 /** A page of `items` from the offset `token` names. */
 const pageOf = <A>(items: ReadonlyArray<A>, token: unknown, size: number) => {
 	const start = Number(asString(token) ?? "0")
-	const end = start + size
+	const end = Num.sum(start, size)
 	return { items: items.slice(start, end), next: end < items.length ? String(end) : undefined }
 }
 
@@ -220,7 +221,7 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 						(finding) => ({
 							accountId: finding.accountId ?? OWN_ACCOUNT,
 							arn: `arn:aws:guardduty:${region}:111111111111:detector/det/finding/${finding.id}`,
-							createdAt: iso(finding.updatedAtMs - 1000),
+							createdAt: iso(Num.subtract(finding.updatedAtMs, 1000)),
 							id: finding.id,
 							region,
 							schemaVersion: "2.0",
@@ -238,7 +239,7 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 							service: {
 								archived: finding.archived === true,
 								count: finding.count ?? 1,
-								eventFirstSeen: iso(finding.updatedAtMs - 1000),
+								eventFirstSeen: iso(Num.subtract(finding.updatedAtMs, 1000)),
 								eventLastSeen: iso(finding.updatedAtMs),
 								serviceName: "guardduty",
 							},
@@ -288,7 +289,7 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 						GeneratorId: finding.generatorId,
 						AwsAccountId: finding.accountId ?? OWN_ACCOUNT,
 						Region: finding.region ?? region,
-						CreatedAt: iso(finding.updatedAtMs - 1000),
+						CreatedAt: iso(Num.subtract(finding.updatedAtMs, 1000)),
 						UpdatedAt: iso(finding.updatedAtMs),
 						Title: finding.title,
 						Description: `${finding.title}.`,
@@ -332,8 +333,8 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 				const matching = Arr.filter(
 					fake.inspector ?? [],
 					(finding) =>
-						(since === undefined || finding.updatedAtMs / 1000 >= since) &&
-						(until === undefined || finding.updatedAtMs / 1000 <= until) &&
+						(since === undefined || Num.divideUnsafe(finding.updatedAtMs, 1000) >= since) &&
+						(until === undefined || Num.divideUnsafe(finding.updatedAtMs, 1000) <= until) &&
 						(account === undefined || account === (finding.accountId ?? OWN_ACCOUNT)) &&
 						(arns.length === 0 || arns.includes(finding.arn)),
 				)
@@ -347,9 +348,9 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 						title: finding.title,
 						remediation: {},
 						severity: finding.severity,
-						firstObservedAt: (finding.updatedAtMs - 1000) / 1000,
-						lastObservedAt: finding.updatedAtMs / 1000,
-						updatedAt: finding.updatedAtMs / 1000,
+						firstObservedAt: Num.divideUnsafe(Num.subtract(finding.updatedAtMs, 1000), 1000),
+						lastObservedAt: Num.divideUnsafe(finding.updatedAtMs, 1000),
+						updatedAt: Num.divideUnsafe(finding.updatedAtMs, 1000),
 						status: finding.status,
 						resources: [{ type: "AWS_EC2_INSTANCE", id: finding.resourceId ?? "i-0inspected" }],
 						packageVulnerabilityDetails:
@@ -394,7 +395,7 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 						resource: finding.resource,
 						resourceType: "AWS::S3::Bucket",
 						resourceOwnerAccount: "111111111111",
-						createdAt: iso(finding.updatedAtMs - 1000),
+						createdAt: iso(Num.subtract(finding.updatedAtMs, 1000)),
 						analyzedAt: iso(finding.updatedAtMs),
 						updatedAt: iso(finding.updatedAtMs),
 					})),
@@ -409,8 +410,11 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 						asRecord(attribute)?.["AttributeKey"] === "ReadOnly" &&
 						asRecord(attribute)?.["AttributeValue"] === "false",
 				)
-				const start = (asNumber(body["StartTime"]) ?? 0) * 1000
-				const end = (asNumber(body["EndTime"]) ?? Number.MAX_SAFE_INTEGER / 1000) * 1000
+				const start = Num.multiply(asNumber(body["StartTime"]) ?? 0, 1000)
+				const end = Num.multiply(
+					asNumber(body["EndTime"]) ?? Num.divideUnsafe(Number.MAX_SAFE_INTEGER, 1000),
+					1000,
+				)
 				const matching = Arr.reverse(
 					Arr.sort(
 						Arr.filter(
@@ -427,7 +431,7 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 				return json(200, {
 					Events: Arr.map(page.items, (event) => ({
 						EventId: event.eventId,
-						EventTime: event.eventTimeMs / 1000,
+						EventTime: Num.divideUnsafe(event.eventTimeMs, 1000),
 						ReadOnly: event.readOnly === true ? "true" : "false",
 						CloudTrailEvent: encodeJson(event.record),
 					})),

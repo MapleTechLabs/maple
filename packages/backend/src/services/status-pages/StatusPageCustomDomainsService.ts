@@ -20,7 +20,7 @@ import {
 	type StatusPageCustomDomainDnsRecord,
 } from "@maple/domain/status-page"
 import type { OrgId, StatusPageCustomDomainStatus, StatusPageId } from "@maple/primitives"
-import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { DnsTxtResolver } from "@maple/backend/platform/DnsTxtResolver"
@@ -45,14 +45,14 @@ import { bumpPage, queueCustomDomainRemoval } from "./outbox"
 /** Domains one poll checks at most; the rest wait for the next minute. */
 export const CUSTOM_DOMAIN_POLL_BATCH = 20
 /** A new domain is checked every minute for its first hour, when the customer is setting DNS up. */
-const FRESH_FOR_MS = 60 * 60_000
+const FRESH_FOR_MS = Num.multiply(60, 60_000)
 const FRESH_INTERVAL_MS = 60_000
 /** After that, a pending domain is checked every ten minutes. */
-const PENDING_INTERVAL_MS = 10 * 60_000
+const PENDING_INTERVAL_MS = Num.multiply(10, 60_000)
 /** Active and failed domains are re-checked a few times a day, to notice a moved or expired one. */
-const SETTLED_INTERVAL_MS = 6 * 60 * 60_000
+const SETTLED_INTERVAL_MS = Num.multiply(Num.multiply(6, 60), 60_000)
 /** A domain that never went live is dropped after a week, so stale claims do not pile up. */
-const CLAIM_EXPIRES_MS = 7 * 24 * 60 * 60_000
+const CLAIM_EXPIRES_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
 const POLL_CONCURRENCY = 4
 
 /** The custom domain section of a page: whether this deployment offers them, and the page's one. */
@@ -457,10 +457,10 @@ export class StatusPageCustomDomainsService extends Context.Service<
 					state = yield* cloudflare.createHostname(current.hostname).pipe(
 						// The zone has it already: a concurrent check, or an earlier one that never
 						// recorded its id, created it. Ours unless another stage routes it.
-						Effect.catchTag("@maple/backend/status-pages/CustomHostnameConflictError", (conflict) =>
-							cloudflare
-								.findHostname(current.hostname)
-								.pipe(
+						Effect.catchTag(
+							"@maple/backend/status-pages/CustomHostnameConflictError",
+							(conflict) =>
+								cloudflare.findHostname(current.hostname).pipe(
 									Effect.flatMap(
 										Option.match({
 											onNone: () => Effect.fail(conflict),
@@ -579,7 +579,7 @@ export class StatusPageCustomDomainsService extends Context.Service<
 								.select()
 								.where(($) => [
 									$.activatedAt.isNull(),
-									$.createdAt.lte(nowMs - CLAIM_EXPIRES_MS),
+									$.createdAt.lte(Num.subtract(nowMs, CLAIM_EXPIRES_MS)),
 								])
 								.limit(CUSTOM_DOMAIN_POLL_BATCH)
 								.forUpdate(),
@@ -742,14 +742,14 @@ export class StatusPageCustomDomainsService extends Context.Service<
 						.where(($) => [
 							PG.or(
 								$.lastCheckedAt.isNull(),
-								$.lastCheckedAt.lte(nowMs - SETTLED_INTERVAL_MS),
+								$.lastCheckedAt.lte(Num.subtract(nowMs, SETTLED_INTERVAL_MS)),
 								PG.and(
 									$.status.in_("pending_dns", "pending_ssl"),
 									PG.or(
-										$.lastCheckedAt.lte(nowMs - PENDING_INTERVAL_MS),
+										$.lastCheckedAt.lte(Num.subtract(nowMs, PENDING_INTERVAL_MS)),
 										PG.and(
-											$.createdAt.gt(nowMs - FRESH_FOR_MS),
-											$.lastCheckedAt.lte(nowMs - FRESH_INTERVAL_MS),
+											$.createdAt.gt(Num.subtract(nowMs, FRESH_FOR_MS)),
+											$.lastCheckedAt.lte(Num.subtract(nowMs, FRESH_INTERVAL_MS)),
 										),
 									),
 								),

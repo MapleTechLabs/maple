@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 import {
 	BillingBalance,
 	BillingCustomer,
@@ -105,7 +105,10 @@ describe("hasSelectedPlan", () => {
 
 	it("returns true for trialing plans (active status with trialEndsAt set)", () => {
 		const trialingCustomer = buildCustomer([
-			buildSubscription({ status: "active", trialEndsAt: Date.now() + 86400000 }),
+			buildSubscription({
+				status: "active",
+				trialEndsAt: DateTime.nowUnsafe().epochMilliseconds + 86400000,
+			}),
 		])
 		expect(hasSelectedPlan(trialingCustomer)).toBe(true)
 	})

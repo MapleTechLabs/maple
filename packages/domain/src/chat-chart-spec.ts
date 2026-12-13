@@ -1,6 +1,6 @@
 // BOUNDARY: This module reads a model-authored ```chart fence and narrows it
 // before it becomes a plot.
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { ChartUnit } from "@maple/widgets/chart/static-chart"
 
 /**
@@ -128,11 +128,11 @@ export function staticChartUnit(unit: string | undefined): {
 		case "duration_ms":
 			return { unit: "duration_ms", scale: 1 }
 		case "duration_ns":
-			return { unit: "duration_ms", scale: 1 / 1_000_000 }
+			return { unit: "duration_ms", scale: Num.divideUnsafe(1, 1_000_000) }
 		case "duration_s":
 			return { unit: "duration_ms", scale: 1000 }
 		case "duration_us":
-			return { unit: "duration_ms", scale: 1 / 1000 }
+			return { unit: "duration_ms", scale: Num.divideUnsafe(1, 1000) }
 		case "percent_100":
 			return { unit: "percent", scale: 1 }
 		// `normalizeUnit` reserves a bare `percent` for the 0–1 aliases.

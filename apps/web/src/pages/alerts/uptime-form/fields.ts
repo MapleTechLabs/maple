@@ -19,7 +19,7 @@ import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	ASSERTION_OPS,
 	ASSERTION_TYPES,
@@ -204,7 +204,7 @@ export const RequestSection = (h: H, form: Form, isAdvancedOpen: boolean) => [
 
 const AssertionRow = (h: H, row: AssertionDraft, index: number) => {
 	const needsTarget = row.type === "json_path" || row.type === "header"
-	const check = `Check ${index + 1}`
+	const check = `Check ${Num.increment(index)}`
 	return HStack(h, { gap: "2", wrap: true, as: "li" })
 		.key(String(row.id))
 		.children(
@@ -252,7 +252,7 @@ const AssertionRow = (h: H, row: AssertionDraft, index: number) => {
 							),
 					)
 				: h.span.class("flex-1"),
-			IconButton(h, { variant: "ghost-muted", label: `Remove check ${index + 1}` }, [
+			IconButton(h, { variant: "ghost-muted", label: `Remove check ${Num.increment(index)}` }, [
 				Icon(h, "XmarkIcon"),
 			]).on("click", Msg.RemovedAssertion({ id: row.id })),
 		)

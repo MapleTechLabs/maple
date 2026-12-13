@@ -12,7 +12,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import { formatClock } from "../../kit/timezone-zones"
 import type { ToolPercentile } from "../../kit/tools/model"
 import { durationSeries } from "../../kit/tools/plot"
@@ -127,7 +127,7 @@ const RowChevron = <M>(h: Html.H<M>, icon: "ChevronRightIcon" | "ArrowRightIcon"
 	}).children(Icon(h, icon, { size: 14 }))
 
 const ErrorRow = <M>(h: Html.H<M>, group: McpErrorGroup, total: number, options: ToolBodyOptions<M>) => {
-	const share = group.count / Math.max(total, 1)
+	const share = Num.divideUnsafe(group.count, Num.ReducerMax.combine(total, 1))
 	return ToolTableRow(h, { onClick: options.onOpenGroup(group.errorType) }).children(
 		HStack(h, {
 			gap: "2",
@@ -264,7 +264,7 @@ const LIST_NOUN = { slowest: "slowest", failed: "failed", recent: "most recent" 
 
 const Calls = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M>) => {
 	const list = data[options.callList]
-	const max = Math.max(...Arr.map(list, (call) => call.durationNs), 1)
+	const max = Num.ReducerMax.combineAll([...Arr.map(list, (call) => call.durationNs), 1])
 	return h.section
 		.attrs({ "aria-label": "Calls", class: "@container/panel min-w-0 px-6 pt-6 pb-6" })
 		.children(

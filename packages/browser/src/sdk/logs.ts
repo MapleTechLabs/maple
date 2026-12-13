@@ -1,5 +1,6 @@
 // Log records and the provider that batches them, shaped like the OTel JS
 // sdk-logs `ReadableLogRecord` the OTLP encoder reads.
+import { currentConsentGrant } from "@maple/browser-session"
 import {
 	type Attributes,
 	context as contextApi,
@@ -45,6 +46,7 @@ export class BatchLogRecordProcessor implements LogRecordProcessor {
 	}
 
 	onEmit(record: ReadableLogRecord): void {
+		currentConsentGrant()?.add(record)
 		this.queue.add(record)
 	}
 

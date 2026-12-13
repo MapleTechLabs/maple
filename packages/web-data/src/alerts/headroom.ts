@@ -2,7 +2,7 @@ import { UNGROUPED_GROUP_KEY, type AlertIncidentDocument, type AlertRuleDocument
 
 import type { AlertRuleStateRow } from "../collections/alerts"
 import { ruleHeadroom as thresholdHeadroom } from "./overview-derive"
-import { Array as Arr, Order, Struct } from "effect"
+import { Number as Num, Array as Arr, Order, Struct } from "effect"
 
 /** How close one enabled rule's nearest group sits to firing, from its last recorded check. */
 export interface RuleHeadroom {
@@ -28,14 +28,15 @@ export interface RuleHeadroom {
 
 /** Value over threshold for a ceiling, threshold over value for a floor; clamped to [0, 1]. */
 function closenessOf(rule: AlertRuleDocument, value: number): number | null {
-	const clamp = (n: number) => (Number.isFinite(n) ? Math.min(Math.max(n, 0), 1) : 1)
+	const clamp = (n: number) =>
+		Number.isFinite(n) ? Num.ReducerMin.combine(Num.ReducerMax.combine(n, 0), 1) : 1
 	switch (rule.comparator) {
 		case "gt":
 		case "gte":
-			return rule.threshold <= 0 ? null : clamp(value / rule.threshold)
+			return rule.threshold <= 0 ? null : clamp(Num.divideUnsafe(value, rule.threshold))
 		case "lt":
 		case "lte":
-			return value <= 0 ? 1 : clamp(rule.threshold / value)
+			return value <= 0 ? 1 : clamp(Num.divideUnsafe(rule.threshold, value))
 		default:
 			return null
 	}
@@ -109,7 +110,9 @@ export function ruleHeadroom(
  */
 export function quietForMs(incidents: ReadonlyArray<AlertIncidentDocument>, now: number): number | null {
 	const lastResolve = Arr.reduce(incidents, Number.NEGATIVE_INFINITY, (latest, incident) =>
-		incident.resolvedAt === null ? latest : Math.max(latest, Date.parse(incident.resolvedAt)),
+		incident.resolvedAt === null
+			? latest
+			: Num.ReducerMax.combine(latest, Date.parse(incident.resolvedAt)),
 	)
-	return Number.isFinite(lastResolve) ? Math.max(0, now - lastResolve) : null
+	return Number.isFinite(lastResolve) ? Num.ReducerMax.combine(0, Num.subtract(now, lastResolve)) : null
 }

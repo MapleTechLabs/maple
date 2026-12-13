@@ -24,7 +24,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, DateTime, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Record as Rec, Schema, String as Str } from "effect"
 import { auditEntryHref } from "../../../kit/audit-entry-link"
 import { ACTOR_ICONS, OUTCOME_ICONS, SOURCE_ICONS } from "./icons"
 import { auditActorName, type AuditResourceLink } from "./audit-log-resource"
@@ -232,9 +232,14 @@ const countryText = (code: string): string => {
 	const upper = Str.toUpperCase(code)
 	if (!/^[A-Z]{2}$/.test(upper)) return code
 	const flag = String.fromCodePoint(
-		...Arr.map(
-			Str.split("")(upper),
-			(char) => 0x1f1e6 + Option.getOrElse(Str.charCodeAt(0)(char), () => 65) - 65,
+		...Arr.map(Str.split("")(upper), (char) =>
+			Num.subtract(
+				Num.sum(
+					0x1f1e6,
+					Option.getOrElse(Str.charCodeAt(0)(char), () => 65),
+				),
+				65,
+			),
 		),
 	)
 	const name = regionNames.of(upper)

@@ -4,6 +4,7 @@
  * `ThresholdScale` (Effect UI), as `page/kit/threshold-scale`: a good / needs-work / poor track split
  * at two thresholds, with a marker at the reading (a Web Vital's p75 against web.dev's thresholds).
  */
+import * as Num from "effect/Number"
 import type { Html } from "effect/ui/html"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
@@ -23,8 +24,11 @@ export type ThresholdScaleOptions = Readonly<{
 
 /** A good / needs-work / poor track split at two thresholds, with a marker at the reading. */
 export const ThresholdScale = <M>(h: Html.H<M>, options: ThresholdScaleOptions) => {
-	const max = options.poor * OVERSHOOT
-	const at = Math.min(100, Math.max(0, (options.value / max) * 100))
+	const max = Num.multiply(options.poor, OVERSHOOT)
+	const at = Num.ReducerMin.combine(
+		100,
+		Num.ReducerMax.combine(0, Num.multiply(Num.divideUnsafe(options.value, max), 100)),
+	)
 	return h.div
 		.attrs({ class: cn("relative py-0.5", options.className), role: "img", "aria-label": options.label })
 		.children(
@@ -33,8 +37,12 @@ export const ThresholdScale = <M>(h: Html.H<M>, options: ThresholdScaleOptions) 
 				total: max,
 				segments: [
 					{ key: "good", value: options.good, className: TONE_FILL.ok },
-					{ key: "needs", value: options.poor - options.good, className: TONE_FILL.warn },
-					{ key: "poor", value: max - options.poor, className: TONE_FILL.crit },
+					{
+						key: "needs",
+						value: Num.subtract(options.poor, options.good),
+						className: TONE_FILL.warn,
+					},
+					{ key: "poor", value: Num.subtract(max, options.poor), className: TONE_FILL.crit },
 				],
 			}),
 			h.div.attrs({

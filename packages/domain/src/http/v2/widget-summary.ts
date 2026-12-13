@@ -1,6 +1,6 @@
 import { EndpointAccess, requires } from "../endpoint-access"
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { ErrorPersistenceError, IssueSeverity } from "../errors"
 import { OrgId, ServiceName } from "@maple/primitives"
 import { AuthorizationV2 } from "./auth"
@@ -40,9 +40,9 @@ import { ErrorIssuePublicId } from "./resource-ids"
  */
 
 /** Ongoing means the app's "Needs attention" filter over the day Home considers recent. */
-export const WIDGET_SUMMARY_ISSUES_WINDOW_SECONDS = 60 * 60 * 24
+export const WIDGET_SUMMARY_ISSUES_WINDOW_SECONDS = Num.multiply(Num.multiply(60, 60), 24)
 /** Throughput is a "right now" number — Home's rate window, and the Services tab's. */
-export const WIDGET_SUMMARY_THROUGHPUT_WINDOW_SECONDS = 60 * 60
+export const WIDGET_SUMMARY_THROUGHPUT_WINDOW_SECONDS = Num.multiply(60, 60)
 
 /**
  * Enough issues that `open_count` is meaningful and the rows shown are really

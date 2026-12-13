@@ -15,11 +15,14 @@
 // not depend on the integrations package.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Effect, Schema, type Exit, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Effect, Schema, type Exit, Array as Arr, Record as Rec, String as Str } from "effect"
 import { spawn } from "node:child_process"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { join } from "node:path"
+import { DeploymentTrafficRequest, OrgId } from "@maple/domain/http"
+import { baselineWarehouseCapabilities } from "@maple/query-engine"
+import { Queries } from "@maple/query-engine/registry"
 import * as CH from "@maple/query-engine/ch"
 import type { CompiledQueryDecodeError } from "@maple-dev/effect-orm/clickhouse"
 import { caseFromCompiled, RunOutput, Suite } from "@maple/query-engine/benchmark"
@@ -65,6 +68,8 @@ const NULLABLE_NARROWED_ALLOWLIST: ReadonlySet<string> = new Set([
 	"builder:session-replays:sessionReplaysFacetsQuery:tagged:name",
 ])
 
+const dateTime = (ms: number) =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const database = uniqueDatabase("maple_query_benchmark_e2e")
 
 // Analyze every named case, including distinct decoder contracts that happen
@@ -122,6 +127,60 @@ describe.skipIf(!clickhouseE2eEnabled)("Query benchmark catalog analyzer sweep",
 	it("has a catalog to check", () => {
 		assert.isAbove(catalog.length, 50, "the catalog collapsed — fixtures are not compiling")
 	})
+
+	it("counts only the deployed service's regional traffic and matches its own revision", async () => {
+		const start = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 - 60_000
+		const org = OrgId.make("org_rollout")
+		const request = new DeploymentTrafficRequest({
+			startTime: dateTime(start),
+			endTime: dateTime(start + 10_000),
+			environment: "production",
+			region: "eu",
+			targets: [
+				{ service: "api", release: "new" },
+				{ service: "web", release: "old" },
+			],
+		})
+		await clickhouseExec(
+			`INSERT INTO traces
+			(OrgId, Timestamp, TraceId, SpanId, SpanName, SpanKind, ServiceName, Duration, StatusCode, SampleRate, ResourceAttributes, SpanAttributes)
+			SELECT tenant, toDateTime('${request.startTime}') + toIntervalSecond(offset_s),
+				leftPad(hex(offset_s), 32, '0'), leftPad(hex(offset_s), 16, '0'), 'GET /', 'Server',
+				service, 12000000, if(error = '', 'Ok', 'Error'), 1,
+				map('deployment.environment.name', env, 'maple.region', region, 'vcs.ref.head.revision', revision),
+				map('error.type', error)
+			FROM values('offset_s Int32, tenant String, service String, env String, region String, revision String, error String',
+				(0, 'org_rollout', 'api', 'production', 'eu', 'old', ''),
+				(1, 'org_rollout', 'api', 'production', 'eu', 'new', 'Timeout'),
+				(2, 'org_rollout', 'api', 'production', 'eu', 'unknown', ''),
+				(3, 'org_other', 'api', 'production', 'eu', 'new', ''),
+				(4, 'org_rollout', 'api', 'staging', 'eu', 'new', ''),
+				(5, 'org_rollout', 'api', 'production', 'us', 'new', ''),
+				(6, 'org_rollout', 'worker', 'production', 'eu', 'new', ''),
+				(10, 'org_rollout', 'api', 'production', 'eu', 'new', ''))`,
+			database,
+		)
+		const compiled = await Effect.runPromise(
+			Queries.deploymentTraffic.compile(request, org, baselineWarehouseCapabilities()),
+		)
+		const rows = Schema.decodeSync(
+			Schema.fromJsonString(
+				Schema.Struct({ data: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)) }),
+			),
+		)(await clickhouseExec(compiled.sql, database))
+		assert.deepEqual(await Effect.runPromise(compiled.decodeRows(rows.data)), [
+			{
+				service: "api",
+				spans: 3,
+				errors: 1,
+				errorTypes: ["Timeout"],
+				p95Ms: 12,
+				versioned: 2,
+				matched: 1,
+				lastRevision: "new",
+			},
+		])
+	}, 30_000)
 
 	// A `for` loop, not `describe.each`: the latter OOMs tsc in this repo.
 	for (const entry of catalog) {
@@ -260,8 +319,9 @@ describe.skipIf(!clickhouseE2eEnabled)("Query benchmark catalog analyzer sweep",
 
 		// Recent timestamps survive production TTLs. Minute-aligned bounds let
 		// the rollup avoid raw edge reads; separate parity tests cover those seams.
-		const startMs = Math.floor((Date.now() - 2 * 86_400_000) / 86_400_000) * 86_400_000 + 10.5 * 3_600_000
-		const dateTime = (ms: number) => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
+		const startMs =
+			Math.floor((DateTime.nowUnsafe().epochMilliseconds - 2 * 86_400_000) / 86_400_000) * 86_400_000 +
+			10.5 * 3_600_000
 		const inputs = {
 			orgId: "org_benchmark_live",
 			startTime: dateTime(startMs),

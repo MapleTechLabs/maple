@@ -1,4 +1,5 @@
 /** The node detail's fixture summary and states, shared by its baselines, parity, stories and lab. */
+import * as Num from "effect/Number"
 import type { NodeDetailSummaryResponse } from "@maple/domain/http"
 import type { InfraKubernetesNodeSearch } from "../../../route/search"
 import {
@@ -32,7 +33,7 @@ export const SUMMARY: NonNullable<NodeSummary> = {
 	memoryUsage: 4e9,
 	memoryAllocatable: 16e9,
 	memoryUtilization: 0.25,
-	uptime: 86_400 * 11,
+	uptime: Num.multiply(86_400, 11),
 }
 
 export const SERIES: SeriesData = seriesOf(NODE_NAME, "cores")

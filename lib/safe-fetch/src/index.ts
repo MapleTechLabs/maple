@@ -1,4 +1,14 @@
-import { Context, Effect, Option, Result, Schema, Stream, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Context,
+	Effect,
+	Option,
+	Result,
+	Schema,
+	Stream,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { constTrue } from "effect/Function"
 import { FetchHttpClient, HttpBody, HttpClient, HttpClientRequest, Url } from "effect/http"
 import type { HttpClientError, HttpClientResponse } from "effect/http"
@@ -116,7 +126,7 @@ const ipv6Groups = (inner: string): Ipv6Groups | null => {
 	const [first, second] = halves
 	const left = parse(first)
 	const right = second === undefined ? [] : parse(second)
-	const missing = 8 - left.length - right.length
+	const missing = Num.subtract(Num.subtract(8, left.length), right.length)
 	if (halves.length === 2 ? missing < 1 : missing !== 0) return null
 	const groups = [...left, ...Array.from({ length: missing }, () => "0"), ...right]
 	if (!Arr.every(groups, (group) => /^[0-9a-f]{1,4}$/i.test(group))) return null
@@ -172,7 +182,7 @@ const canonicalHostname = (hostname: string): string => {
 	const lower = Str.toLowerCase(hostname)
 	// A scan from the end, not /\.+$/: that regex retries from every internal dot (quadratic).
 	let end = lower.length
-	while (end > 0 && lower[end - 1] === ".") end -= 1
+	while (end > 0 && lower[Num.decrement(end)] === ".") end = Num.decrement(end)
 	return Str.slice(0, end)(lower)
 }
 
@@ -502,7 +512,7 @@ const guardWith = <E, R, E2>(
 				})
 			}
 			const next = HttpClientRequest.setUrl(redirected, target)
-			return yield* hop(next, redirects + 1, validated.origin)
+			return yield* hop(next, Num.increment(redirects), validated.origin)
 		})
 
 	return HttpClient.makeWith<E | E2 | UrlValidationError, R, E | E2 | UrlValidationError, R>(
@@ -599,20 +609,20 @@ export const readTextPrefix = (
 			Stream.mapAccum(
 				() => 0,
 				(seen, chunk: Uint8Array) => {
-					const room = Math.max(0, maxBytes - seen)
+					const room = Num.ReducerMax.combine(0, Num.subtract(maxBytes, seen))
 					const piece: Piece = { bytes: chunk.subarray(0, room), over: chunk.byteLength > room }
-					return [seen + piece.bytes.byteLength, [piece]] as const
+					return [Num.sum(seen, piece.bytes.byteLength), [piece]] as const
 				},
 			),
 			Stream.takeUntil((piece) => piece.over),
 			Stream.runFold(
 				(): TextPrefix => ({ text: "", truncated: false }),
 				(acc, piece): TextPrefix => ({
-					text: acc.text + decoder.decode(piece.bytes, { stream: true }),
+					text: `${acc.text}${decoder.decode(piece.bytes, { stream: true })}`,
 					truncated: piece.over,
 				}),
 			),
-			Effect.map(({ text, truncated }) => ({ text: text + decoder.decode(), truncated })),
+			Effect.map(({ text, truncated }) => ({ text: `${text}${decoder.decode()}`, truncated })),
 		)
 	})
 

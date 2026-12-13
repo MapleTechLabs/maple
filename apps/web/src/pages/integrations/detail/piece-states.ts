@@ -4,7 +4,7 @@
  */
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { RailwayIntegrationStatus } from "@maple/domain/http"
 import type { ProviderId } from "../../../kit/providers"
 import { ABSENT, INTEGRATIONS_NOW, LINEAR_CONNECTED } from "../fixture-data"
@@ -18,8 +18,8 @@ export const RAILWAY_CONNECTED = Schema.decodeSync(RailwayIntegrationStatus)({
 	...Schema.encodeSync(RailwayIntegrationStatus)(ABSENT.railway),
 	connected: true,
 	workspaceNames: "Acme",
-	connectedAt: INTEGRATIONS_NOW - 86_400_000,
-	lastSyncedAt: INTEGRATIONS_NOW - 300_000,
+	connectedAt: Num.subtract(INTEGRATIONS_NOW, 86_400_000),
+	lastSyncedAt: Num.subtract(INTEGRATIONS_NOW, 300_000),
 })
 
 export type HeaderCase = Readonly<{

@@ -1,6 +1,6 @@
 import type { SyntaxNode } from "@lezer/common"
 import { parser } from "@prometheus-io/lezer-promql"
-import { Option, Result } from "effect"
+import { Number as Num, Option, Result } from "effect"
 import {
 	type AggregateOp,
 	type AtModifier,
@@ -252,7 +252,7 @@ class Converter {
 				node,
 				"missing match operator",
 			)
-			const valueNode = yield* required(parts[parts.length - 1], node, "missing label value")
+			const valueNode = yield* required(parts[Num.decrement(parts.length)], node, "missing label value")
 			const op = yield* required(
 				lookup(MATCH_OPS, opNode.name),
 				opNode,
@@ -338,7 +338,7 @@ class Converter {
 					(value.name === "UnaryExpr" && this.text(value).trim().startsWith("-")) !==
 					(signed && text.startsWith("-"))
 				// timestamp.FromFloatSeconds: whole milliseconds, halves away from zero.
-				const timeMs = roundHalfAway((negative ? -seconds : seconds) * 1000)
+				const timeMs = roundHalfAway(Num.multiply(negative ? -seconds : seconds, 1000))
 				// Prometheus refuses seconds outside int64; ms past 2^53 would also stall grid stepping.
 				if (!Number.isSafeInteger(timeMs))
 					return yield* fail(value, `timestamp out of bounds for @ modifier: ${this.text(value)}`)
@@ -474,7 +474,11 @@ class Converter {
 					`wrong number of arguments for aggregate expression provided, expected ${expected}, got ${args.length}`,
 				)
 			}
-			const expr = yield* required(args[args.length - 1], body, "missing aggregation argument")
+			const expr = yield* required(
+				args[Num.decrement(args.length)],
+				body,
+				"missing aggregation argument",
+			)
 			const first = args[0]
 			const aggregate: Expr = {
 				type: "Aggregate",
@@ -566,11 +570,11 @@ class Converter {
 		return Result.gen(this, function* () {
 			const first = tokens[state.next]
 			if (first === undefined) return yield* fail(this.source.length, "unexpected end of input")
-			state.next += 1
+			state.next = Num.increment(state.next)
 			let left = yield* this.prefix(first, tokens, state)
 			for (let token = tokens[state.next]; token !== undefined; token = tokens[state.next]) {
 				if (token.kind === "postfix") {
-					state.next += 1
+					state.next = Num.increment(state.next)
 					left = this.located(yield* this.postfix(left, token.node), left)
 					continue
 				}
@@ -583,8 +587,8 @@ class Converter {
 				const op = yield* required(lookup(BINARY_OPS, opNode.name), opNode, "unknown operator")
 				const own = lookup(PRECEDENCE, op) ?? 0
 				if (own < minPrecedence) break
-				state.next += 1
-				const rhs = yield* this.climb(tokens, state, op === "^" ? own : own + 1)
+				state.next = Num.increment(state.next)
+				const rhs = yield* this.climb(tokens, state, op === "^" ? own : Num.increment(own))
 				left = this.located(yield* this.binary(token.node, op, left, rhs), left)
 			}
 			return left
@@ -738,32 +742,33 @@ const normalizeTrailingDots = (query: string): string => {
 	while (i < query.length) {
 		const ch = query[i] ?? ""
 		if (ch === '"' || ch === "'" || ch === "`") {
-			let end = i + 1
-			while (end < query.length && query[end] !== ch) end += ch !== "`" && query[end] === "\\" ? 2 : 1
-			out += query.slice(i, end + 1)
-			i = end + 1
+			let end = Num.increment(i)
+			while (end < query.length && query[end] !== ch)
+				end = Num.sum(end, ch !== "`" && query[end] === "\\" ? 2 : 1)
+			out = `${out}${query.slice(i, Num.increment(end))}`
+			i = Num.increment(end)
 			continue
 		}
 		if (ch === "#") {
 			const newline = query.indexOf("\n", i)
 			const end = newline === -1 ? query.length : newline
-			out += query.slice(i, end)
+			out = `${out}${query.slice(i, end)}`
 			i = end
 			continue
 		}
 		TRAILING_DOT.lastIndex = i
-		const match = /[\w:.]/.test(query[i - 1] ?? "") ? null : TRAILING_DOT.exec(query)
+		const match = /[\w:.]/.test(query[Num.decrement(i)] ?? "") ? null : TRAILING_DOT.exec(query)
 		if (match !== null) {
 			// With its dot `010.` is a float (10), but `010` alone reads as octal, so leading zeros go. The
 			// padding follows the number, so the token still starts where the user wrote it.
 			const integer = match[1] ?? ""
 			const decimal = integer.replace(/^[0_]+(?=\d)/, "")
-			out += `${decimal}${match[2] ?? ""}${" ".repeat(integer.length - decimal.length)} `
-			i += match[0].length
+			out += `${decimal}${match[2] ?? ""}${" ".repeat(Num.subtract(integer.length, decimal.length))} `
+			i = Num.sum(i, match[0].length)
 			continue
 		}
-		out += ch
-		i += 1
+		out = `${out}${ch}`
+		i = Num.increment(i)
 	}
 	return out
 }
@@ -775,7 +780,9 @@ export const parse = (query: string): R<Expr> => {
 	const tree = parser.parse(source)
 	const error = firstError(tree.topNode)
 	if (error !== null) {
-		const near = query.slice(error.from, Math.max(error.to, error.from + 1)).trim()
+		const near = query
+			.slice(error.from, Num.ReducerMax.combine(error.to, Num.increment(error.from)))
+			.trim()
 		return fail(error.from, near.length > 0 ? `syntax error near "${near}"` : "unexpected end of input")
 	}
 	const converter = new Converter(source)

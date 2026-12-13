@@ -29,60 +29,41 @@
 import { cloudflareDatasetUnavailable } from "@maple/domain/cloudflare-analytics"
 import { randomUUID } from "node:crypto"
 import {
-	CloudflareAnalyticsWorkersStatus,
-	CloudflareAnalyticsZoneStatus,
-	CloudflareConnectedAccountStatus,
-	CloudflareFeatureSwitches,
+	type CloudflareFeatureSwitches,
+	type CloudflareIntegrationStatus,
+	type CloudflareUsageResponse,
+	type IntegrationsValidationError,
 	type CloudflareFeatureSettingsRequest,
-	CloudflareIntegrationStatus,
-	CloudflareServiceUsage,
-	CloudflareUsageBucket,
-	CloudflareUsageResponse,
 	IntegrationsNotConnectedError,
 	IntegrationsPersistenceError,
 	IntegrationsRevokedError,
-	IntegrationsUpstreamError,
-	IntegrationsValidationError,
 	OrgId,
-	UserId as UserIdSchema,
 } from "@maple/domain/http"
-import * as CH from "@maple/query-engine/ch"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { leaseClaimable, leaseStillOurs } from "./lease"
 import {
 	CloudflareAnalyticsState,
-	CloudflareFeatureSettings,
-	CloudflareHyperdriveConfigs,
-	CloudflareZoneSettings,
 	OAuthConnections,
 	type CloudflareAnalyticsStateRow as StoredStateRow,
 	type CloudflareHyperdriveConfigRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
 	Effect,
 	Layer,
-	Match,
-	Metric,
 	Option,
 	Predicate,
 	Ref,
 	Result,
 	Schema,
-	String as Str,
-	Record as Rec,
 } from "effect"
-import * as CloudflareAnalyticsMetrics from "@maple/backend/observability/CloudflareAnalyticsMetrics"
 import {
-	graphqlQuery,
 	listHyperdriveConfigs as listAccountHyperdriveConfigs,
 	listWorkerScripts,
 	listZones,
-	type CloudflareGraphqlError,
-	type CloudflareHyperdriveConfig,
-	type CloudflareZone,
 } from "@maple/backend/services/integrations/CloudflareApi"
 import type { SourceId, UserId } from "@maple/primitives"
 import { pollStatus } from "./integration-inventory"
@@ -94,256 +75,80 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
 import { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
-import { isRefusal, makeIngestSender } from "@maple/backend/services/ingest/ingest-sender"
+import { makeIngestSender } from "@maple/backend/services/ingest/ingest-sender"
 import {
 	isSourcePaused,
 	type PollOutcome as SourcePollOutcome,
 	reportPoll,
 	stampedSourceId,
 } from "@maple/backend/services/integrations/integration-sources"
-import { type CloudflareMetricRows } from "./cloudflare-analytics/mapping"
-import { metricRowsToOtlp } from "./cloudflare-analytics/otlp"
-import {
-	accountAnalyticsDocument,
-	decodeAccountAnalyticsEnvelope,
-	decodeSettingsResponse,
-	decodeZoneAnalyticsEnvelope,
-	decodeZoneTagOption,
-	HTTP_DATASET,
-	MAX_ZONES_PER_QUERY,
-	settingsQuery,
-	toGraphqlTime,
-	WORKERS_DATASET,
-	zoneAnalyticsDocument,
-	type DatasetSettingsContract,
-} from "./cloudflare-analytics/queries"
-import { ALL_CLOUDFLARE_FEATURES, anyFeatureOn, disabledDatasets } from "./cloudflare-analytics/features"
-import * as Integrations from "@maple/query-engine-integrations"
+import { WORKERS_DATASET } from "./cloudflare-analytics/queries"
+import { anyFeatureOn, disabledDatasets } from "./cloudflare-analytics/features"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { pollFleet } from "./poll-fleet"
-import { parseWarehouseDateTime } from "@maple/query-engine"
 import type { MapleDbError } from "@maple/db/client"
-import { systemTenant } from "@maple/backend/services/auth/system-tenant"
-import {
-	type CloudflareAnalyticsStateRow,
-	decodeError,
-	DATASET_BY_ID,
-	ZONE_DATASETS,
-	ACCOUNT_DATASETS,
-} from "./cloudflare-analytics/datasets"
+import { type CloudflareAnalyticsStateRow, ACCOUNT_DATASETS } from "./cloudflare-analytics/datasets"
 import {
 	SAFETY_LAG_MS,
-	BACKFILL_MS,
 	floorToBucket,
-	type WorkPart,
-	type WorkItem,
-	buildWorkItems,
 	planAccountBudgets,
 	grantCapOf,
 	nextGrantCap,
-	type ZoneWatchSettings,
-	WATCH_ALL_ZONES,
-	isZoneWatched,
-	needsSettingsProbe,
 } from "./cloudflare-analytics/poll-plan"
+import {
+	makeAnalyticsState,
+	SYSTEM_USER_ID,
+	hasAnalyticsScopes,
+} from "./cloudflare-analytics/analytics-state"
+import {
+	makeStatusAndSettings,
+	type CloudflareAnalyticsStatus,
+	type ZoneSettingsUpdate,
+} from "./cloudflare-analytics/status-and-settings"
+import { makeDatasetChunk, type DatasetPollFailure } from "./cloudflare-analytics/dataset-chunk"
+import { makeDatasetExecution } from "./cloudflare-analytics/dataset-execution"
+import { makeAccountDiscovery } from "./cloudflare-analytics/account-discovery"
 
-const featureSwitchesOf = (row: PG.SelectRowOf<typeof CloudflareFeatureSettings>) =>
-	new CloudflareFeatureSwitches({
-		httpTrafficEnabled: row.httpTrafficEnabled,
-		firewallEnabled: row.firewallEnabled,
-		dnsEnabled: row.dnsEnabled,
-		workersEnabled: row.workersEnabled,
-		queuesEnabled: row.queuesEnabled,
-		durableObjectsEnabled: row.durableObjectsEnabled,
-	})
+export { hasAnalyticsScopes } from "./cloudflare-analytics/analytics-state"
 
-type StateRowSet = PG.UpdateSetOf<typeof CloudflareAnalyticsState>
+const LEASE_MS = Num.multiply(4, 60_000)
 
-/**
- * OAuth scopes the poller needs (space-delimited ids in `oauth_connections.scope`). Kept next to
- * the service so the HTTP status route and the poll gating share one source of truth.
- *   - account-analytics.read → account-scoped datasets (workersInvocationsAdaptive)
- *   - analytics.read         → zone-scoped datasets (httpRequestsAdaptiveGroups) — WITHOUT this the
- *                              zone GraphQL query is rejected "not authorized" even though zones list
- *   - zone.read              → zone discovery (REST /zones); grants config read, NOT analytics
- * A connection missing any of these is treated as not analytics-capable so the UI prompts a
- * reconnect (existing tokens predating a scope addition won't carry it). Ids verified verbatim
- * against the live registry (GET /client/v4/oauth/scopes).
- */
-const CLOUDFLARE_ANALYTICS_SCOPES = ["account-analytics.read", "analytics.read", "zone.read"] as const
-
-export const hasAnalyticsScopes = (scope: string): boolean => {
-	const granted = new Set(Arr.filter(Str.split(/[\s,]+/)(scope), (s) => s.length > 0))
-	return Arr.every(CLOUDFLARE_ANALYTICS_SCOPES, (required) => granted.has(required))
-}
-
-const LEASE_MS = 4 * 60_000
 /**
  * How long a connection sits out after any rate-limited poll. Held as the tick lease (see
  * `releaseLease`), which stays under the `2 * LEASE_MS` corrupt-lease escape hatch.
  */
-const RATE_LIMIT_BACKOFF_MS = 5 * 60_000
+const RATE_LIMIT_BACKOFF_MS = Num.multiply(5, 60_000)
+
 /**
  * Escalating backoff steps for ingest refusing the org's metrics (402 billing, 401/403 key
  * refused), persisted on the anchor row (`backoffUntil`) so they outlast the lease escape hatch.
  * Clears on the first accepted ingest. Rate limits never escalate: they take the lease hold.
  */
-const INGEST_REFUSED_BACKOFF_STEPS_MS = [7 * 60_000, 15 * 60_000, 30 * 60_000, 60 * 60_000] as const
+const INGEST_REFUSED_BACKOFF_STEPS_MS = [
+	Num.multiply(7, 60_000),
+	Num.multiply(15, 60_000),
+	Num.multiply(30, 60_000),
+	Num.multiply(60, 60_000),
+] as const
+
 /** Zone discovery (REST pagination) runs hourly; poll ticks in between reuse the state rows. */
-const DISCOVERY_TTL_MS = 60 * 60_000
+const DISCOVERY_TTL_MS = Num.multiply(60, 60_000)
 
 const MISSING_SCOPES_ERROR =
 	"Cloudflare connection lacks the analytics scopes — reconnect the integration to update permissions"
 
 /** A dataset with no good poll in this long reads stale, the same window as the inventory. */
-const DATASET_STALE_MS = 30 * 60_000
+const DATASET_STALE_MS = Num.multiply(30, 60_000)
 
 const GRANT_REVOKED_REASON = "The Cloudflare grant was revoked. Reconnect Cloudflare."
 
-const decodeUserIdSync = Schema.decodeUnknownSync(UserIdSchema)
 const decodeOrgId = Schema.decodeUnknownSync(OrgId)
 const encodeJsonSync = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
-
-/** Synthetic actor stamped on rows the poller writes on the org's behalf (ingest keys, state). */
-const SYSTEM_USER_ID = decodeUserIdSync("system-cloudflare-analytics")
 
 const toPersistenceError = makePersistenceErrorMapper(
 	IntegrationsPersistenceError,
 	"Cloudflare analytics database error",
 )
-
-/** Integrations-page usage window: last 24h in hourly buckets. */
-const USAGE_WINDOW_MS = 24 * 60 * 60_000
-const USAGE_BUCKET_SECONDS = 3600
-const WORKER_SERVICE_PREFIX = "cloudflare-worker/"
-const QUEUE_SERVICE_PREFIX = "cloudflare-queue/"
-const ZONE_SERVICE_PREFIX = "cloudflare/"
-
-/** Epoch ms → warehouse DateTime64 literal (`YYYY-MM-DD HH:MM:SS.mmm`, UTC). */
-const toWarehouseDateTime64 = (ms: number) => {
-	const d = new Date(ms)
-	const pad = (n: number, w = 2) => Str.padStart(w, "0")(n.toString())
-	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}.${pad(d.getUTCMilliseconds(), 3)}`
-}
-
-/** Classify GraphQL-level errors (HTTP 200 + errors[]) into the poller's reaction. */
-type GraphqlErrorKind = "authz" | "disabled" | "quantiles-unavailable" | "rate-limited" | "other"
-
-const graphqlErrorCode = (error: CloudflareGraphqlError): string | null => {
-	const extensions = error.extensions
-	if (typeof extensions === "object" && extensions !== null && "code" in extensions) {
-		const code = extensions.code
-		if (typeof code === "string") return code
-	}
-	return null
-}
-
-// Cloudflare gates analytics datasets/fields by plan tier. A query for a dataset (or field) the
-// zone's plan doesn't include comes back as an "access controls" / "does not have access to the
-// path|field" GraphQL error (sometimes also tagged extensions.code:"authz"). These are expected
-// per-plan degradations, not incidents — they must route to the quiet `disabled` /
-// `quantiles-unavailable` paths rather than raising `AnalyticsPollError`.
-const isPlanGatedMessage = (message: string): boolean => {
-	const lower = Str.toLowerCase(message)
-	return (
-		Str.includes("does not have access to the path")(lower) ||
-		Str.includes("does not have access to the field")(lower) ||
-		Str.includes("access controls")(lower)
-	)
-}
-
-/**
- * Cloudflare enforces ~300 GraphQL queries / 5 min per account and reports exhaustion as an
- * HTTP 200 + `errors[]` payload ("Rate limiter budget depleted. Please try again after 5
- * minutes."), so the SDK-level Retry/Retry-After handling never sees it. It is a property of the
- * ACCOUNT and of our own tick pacing — not of a dataset, a zone, or a tenant — so it must never
- * become a per-dataset failure event.
- */
-const isRateLimitedMessage = (message: string): boolean => {
-	const lower = Str.toLowerCase(message)
-	return (
-		Str.includes("rate limiter budget depleted")(lower) ||
-		Str.includes("rate limit")(lower) ||
-		Str.includes("limit exceeded")(lower) ||
-		Str.includes("too many requests")(lower)
-	)
-}
-
-const isRateLimitedCode = (code: string | null): boolean =>
-	code != null && /rate[_-]?limit|too[_-]?many[_-]?requests/i.test(code)
-
-const classifyGraphqlErrors = (
-	errors: ReadonlyArray<CloudflareGraphqlError>,
-	quantileNeedles: ReadonlyArray<string>,
-): GraphqlErrorKind => {
-	// Checked first: a depleted budget voids the whole document, so any other classification of the
-	// same payload would be an artifact of which selection Cloudflare happened to name.
-	if (
-		Arr.some(
-			errors,
-			(error) => isRateLimitedMessage(error.message) || isRateLimitedCode(graphqlErrorCode(error)),
-		)
-	) {
-		return "rate-limited"
-	}
-	const messages = Arr.map(errors, (error) => Str.toLowerCase(error.message))
-	// Plan lacks the dataset's timing-quantile fields → the query referenced an "unknown"/"cannot
-	// query" field, or Cloudflare reports the plan "does not have access to the field". Degrade to
-	// counters-only instead of erroring forever.
-	if (
-		Arr.some(
-			messages,
-			(message) =>
-				(Str.includes("unknown")(message) ||
-					Str.includes("cannot query")(message) ||
-					Str.includes("does not have access to the field")(message)) &&
-				Arr.some(quantileNeedles, (needle) => Str.includes(needle)(message)),
-		)
-	) {
-		return "quantiles-unavailable"
-	}
-	// Plan lacks the whole dataset/path → an "access controls" / "does not have access to the path"
-	// error. Expected per-plan gating: quietly disable the dataset (stops polling until a settings
-	// change / reconnect re-enables it) rather than raising. Checked BEFORE the authz-code branch
-	// because Cloudflare tags some plan-gating errors with extensions.code:"authz".
-	if (Arr.some(messages, isPlanGatedMessage)) {
-		return "disabled"
-	}
-	// extensions.code carries Cloudflare's machine-readable classification ("authz" on permission
-	// failures); the message substrings are only a fallback for errors that omit it.
-	if (Arr.some(errors, (error) => graphqlErrorCode(error) === "authz")) return "authz"
-	if (
-		Arr.some(
-			messages,
-			(message) =>
-				Str.includes("not authorized")(message) ||
-				Str.includes("unauthorized")(message) ||
-				Str.includes("access denied")(message),
-		)
-	) {
-		return "authz"
-	}
-	if (
-		Arr.some(
-			messages,
-			(message) => Str.includes("not enabled")(message) || Str.includes("disabled")(message),
-		)
-	) {
-		return "disabled"
-	}
-	return "other"
-}
-
-const graphqlErrorMessage = (errors: ReadonlyArray<CloudflareGraphqlError>): string =>
-	Str.slice(
-		0,
-		500,
-	)(
-		Arr.join(
-			Arr.map(errors, (e) => e.message),
-			"; ",
-		),
-	)
 
 const decodeLiveScripts = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
 
@@ -356,16 +161,6 @@ const parseLiveScripts = (liveScriptsJson: string | null): ReadonlySet<string> |
 				onSome: (scripts) => new Set(scripts),
 			})
 
-/** `availableFields` naming isn't pinned by docs — match on substring, defaulting to available. */
-const quantilesFromAvailableFields = (
-	settings: DatasetSettingsContract | null | undefined,
-	needle: string,
-): boolean => {
-	const fields = settings?.availableFields
-	if (fields == null) return true
-	return Arr.some(fields, (field) => Str.includes(needle)(Str.toLowerCase(field)))
-}
-
 /** A connection's persisted poll backoff, as stored on its workers anchor row. */
 type ConnectionBackoff = Pick<StoredStateRow, "backoffUntil" | "backoffStreak" | "backoffReason">
 
@@ -377,12 +172,12 @@ const isBackedOff = (backoff: ConnectionBackoff, now: number) =>
 /** The next ingest_refused step: a repeat climbs the ladder (capped at its top), another reason starts over. */
 const escalateIngestRefusedBackoff = (previous: ConnectionBackoff, end: number): ConnectionBackoff => {
 	const steps = INGEST_REFUSED_BACKOFF_STEPS_MS
-	const streak = Math.min(
-		(previous.backoffReason === "ingest_refused" ? previous.backoffStreak : 0) + 1,
+	const streak = Num.min(
+		Num.increment(previous.backoffReason === "ingest_refused" ? previous.backoffStreak : 0),
 		steps.length,
 	)
-	const step = steps[streak - 1] ?? steps[0]
-	return { backoffUntil: end + step, backoffStreak: streak, backoffReason: "ingest_refused" }
+	const step = steps[Num.decrement(streak)] ?? steps[0]
+	return { backoffUntil: Num.sum(end, step), backoffStreak: streak, backoffReason: "ingest_refused" }
 }
 
 /** What one poll did to the connection's backoff. Null leaves the stored state untouched. */
@@ -403,284 +198,6 @@ const backoffAfterPoll = (
 			? poll.rowsIngested > 0
 			: previous.backoffReason === "rate_limited" && poll.answeredCalls > 0
 	return recovered ? CLEARED_BACKOFF : null
-}
-
-/** Take one call from the grant's shared tick budget; false once `callLimit` is spent. */
-const takeCall = (budget: Ref.Ref<number>, callLimit: number) =>
-	Ref.modify(budget, (calls) => (calls >= callLimit ? [false, calls] : [true, calls + 1]))
-
-/**
- * Attribute a GraphQL error to the document part that owns it. Execution errors carry a `path`
- * whose string segments include the failing selection's alias; validation errors (e.g. a plan
- * lacking a quantile field rejects the whole document) carry no path, so fall back to matching
- * the dataset's quantile needles against the message. Null → unattributable, applies to every part.
- */
-const partForError = (error: CloudflareGraphqlError, parts: ReadonlyArray<WorkPart>): WorkPart | null => {
-	if (Arr.isArray(error.path)) {
-		for (const segment of error.path) {
-			if (typeof segment !== "string") continue
-			const part = Arr.findFirst(parts, (candidate) => candidate.dataset.aliases.includes(segment))
-			if (Option.isSome(part)) return part.value
-		}
-	}
-	const message = Str.toLowerCase(error.message)
-	return Option.getOrNull(
-		Arr.findFirst(parts, (candidate) =>
-			Arr.some(candidate.dataset.quantileNeedles, (needle) => Str.includes(needle)(message)),
-		),
-	)
-}
-
-/**
- * A genuine poll failure — as opposed to an expected per-plan degradation. Carries everything the
- * single observation seam needs to (a) record health onto `cloudflare_analytics_state` and (b) emit
- * an observable signal. A failure therefore CANNOT be constructed without the context needed to see
- * it, which is the whole point: the old context-free `{ kind: "failed" }` sentinel let every failure
- * path silently drop its own message into a DB column with zero telemetry.
- */
-interface DatasetPollFailure {
-	readonly scope: "zone" | "account"
-	readonly datasetId: string
-	readonly kind: "authz" | "upstream" | "revoked" | "billing" | "other"
-	readonly message: string
-	/** State rows this failure applies to (used for the health write when not org-wide). */
-	readonly rowIds: ReadonlyArray<string>
-	/** revoked → record on ALL of the org's rows instead of just `rowIds`. */
-	readonly orgWide?: boolean
-	/** Also flip `enabled = false` (revoked / hard-disabled datasets). */
-	readonly disable?: boolean
-}
-
-/**
- * Internal-only tagged error — never returned over HTTP. Failing with it inside the
- * `datasetPollFailed` span records an OTel exception event, so a broken integration surfaces in
- * `find_errors` / the errors page through the SAME pipeline as every other error, instead of being
- * buried in `cloudflare_analytics_state.lastError` where nothing watches it.
- */
-class CloudflareAnalyticsPollError extends Schema.TaggedError<CloudflareAnalyticsPollError>()(
-	"@maple/backend/integrations/CloudflareAnalyticsPollError",
-	{
-		message: Schema.String,
-		orgId: OrgId,
-		dataset: Schema.String,
-		kind: Schema.Literals(["authz", "upstream", "revoked", "billing", "other"]),
-	},
-) {}
-
-type PollOutcome =
-	| { readonly kind: "advanced"; readonly ingested: number }
-	| { readonly kind: "quantiles-downgraded" }
-	| { readonly kind: "disabled" }
-	| { readonly kind: "rate-limited"; readonly message: string }
-	| { readonly kind: "plan-blocked"; readonly message: string }
-	| { readonly kind: "failed"; readonly failure: DatasetPollFailure }
-	/** A sibling's error nulled the document's data; this part did not fail and is re-queried alone. */
-	| { readonly kind: "voided" }
-
-/** Failures the tenant (permissions, plan) or Cloudflare (5xx, timeouts) owns; only `other` may be ours. */
-const isTenantOrVendorFailure = (kind: DatasetPollFailure["kind"]) => kind !== "other"
-
-/** Typed constructor so each failure site returns `PollOutcome` (widens the failure off `as const`). */
-const failedOutcome = (failure: DatasetPollFailure): PollOutcome => ({ kind: "failed", failure })
-
-/** One dataset's outcome from a batched document poll. */
-interface PartResult {
-	readonly part: WorkPart
-	readonly outcome: PollOutcome
-}
-
-/** Every part of a document fails the same way (transport-level errors: revoked/upstream). */
-const allPartsFailed = (
-	item: WorkItem,
-	kind: DatasetPollFailure["kind"],
-	message: string,
-	options?: { readonly orgWide?: boolean; readonly disable?: boolean },
-): Array<PartResult> =>
-	Arr.map(item.parts, (part) => ({
-		part,
-		outcome: failedOutcome({
-			scope: part.dataset.scope,
-			datasetId: part.dataset.id,
-			kind,
-			message,
-			rowIds: Arr.map(part.rows, (row) => row.id),
-			...options,
-		}),
-	}))
-
-/**
- * One quiet outcome for the whole document, rather than one per part. A
- * depleted GraphQL budget voids every selection at once, so fanning it out per dataset × zone-chunk
- * turned one self-inflicted pacing problem into ~1,700 `CloudflareAnalyticsPollError` events a day.
- * It is expected degradation (like `quantiles-unavailable`), not an incident: the caller logs a
- * warning, marks the org's tick, and backs off.
- */
-const documentRateLimited = (item: WorkItem, message: string): Array<PartResult> => {
-	const part = item.parts[0]
-	if (part === undefined) return []
-	return [{ part, outcome: { kind: "rate-limited", message } }]
-}
-
-/** What one chunk polled, so a stalled dataset or zone is one span query away. */
-const chunkSpanAttributes = (item: WorkItem, accountId: string, now: number) => {
-	const rows = Arr.flatMap(item.parts, (part) => part.rows)
-	const zoneNames = Arr.dedupe(
-		Arr.flatMap(rows, (row) => (row.zoneName === null ? [] : [row.zoneName])),
-	).sort()
-	return {
-		"maple.cloudflare.account_id": accountId,
-		"maple.cloudflare.scope": item.scope,
-		"maple.cloudflare.phase": item.phase,
-		"maple.cloudflare.datasets": Arr.join(
-			Arr.map(item.parts, (part) => part.dataset.id),
-			",",
-		),
-		"maple.cloudflare.zone_count":
-			item.scope === "zone" ? Arr.dedupe(Arr.map(rows, (row) => row.zoneId)).length : 0,
-		"maple.cloudflare.zones": Arr.join(zoneNames, ","),
-		"maple.cloudflare.window.start": toGraphqlTime(item.window.start),
-		"maple.cloudflare.window.end": toGraphqlTime(item.window.end),
-		"maple.cloudflare.window.lag_ms": now - item.window.end,
-	}
-}
-
-/** A chunk's result for its span: the distinct outcome kinds and the rows it shipped. */
-const chunkOutcomeAttributes = (results: ReadonlyArray<PartResult>) => ({
-	"maple.cloudflare.outcome": Arr.join(Arr.dedupe(Arr.map(results, ({ outcome }) => outcome.kind)), ","),
-	"maple.cloudflare.rows_ingested": Arr.reduce(results, 0, (sum, { outcome }) =>
-		outcome.kind === "advanced" ? sum + outcome.ingested : sum,
-	),
-})
-
-interface DatasetLag {
-	readonly dataset: string
-	readonly zoneName: string | null
-	readonly lagMs: number
-}
-
-/** Worst watermark lag per dataset across enabled, already-polled rows. */
-const datasetLags = (rows: ReadonlyArray<CloudflareAnalyticsStateRow>, now: number): Array<DatasetLag> => {
-	const worst = new Map<string, DatasetLag>()
-	for (const row of rows) {
-		if (!row.enabled || row.watermarkAt === null || !DATASET_BY_ID.has(row.dataset)) continue
-		const lag = { dataset: row.dataset, zoneName: row.zoneName, lagMs: now - row.watermarkAt }
-		const current = worst.get(row.dataset)
-		if (current === undefined || lag.lagMs > current.lagMs) worst.set(row.dataset, lag)
-	}
-	return [...worst.values()]
-}
-
-type PollStopReason =
-	| "revoked"
-	| "ingest_refused"
-	| "rate_limited"
-	| "caught_up"
-	| "budget_exhausted"
-	| "no_progress"
-
-/**
- * Ingest refusing the org's metrics (402: no plan or limit reached; 401/403: key refused). A
- * state the tenant or Maple fixes, not a poll failure: one quiet outcome, recorded on the connection's
- * health, never an exception event. Each tick used to raise one, which is ~1.5k errors a day.
- */
-const documentPlanBlocked = (item: WorkItem, message: string): Array<PartResult> => {
-	const part = item.parts[0]
-	if (part === undefined) return []
-	return [{ part, outcome: { kind: "plan-blocked", message } }]
-}
-
-/** An ingest refusal (401/402/403): returned, not failed, so the emit span is not an error. */
-interface IngestRefused {
-	readonly refused: string
-}
-
-/**
- * The single seam that turns a poll failure into signal: health is on the rows and the summary;
- * only an `other` failure (possibly ours) adds an OTel exception event + ERROR log, the tenant's or
- * Cloudflare's own failures log a warning on an Ok span. This
- * is the ONLY place that reacts to a `DatasetPollFailure`; every failure path just classifies and
- * returns one, so a new failure path is observable by construction rather than by remembering to
- * instrument it. Expected degradations (`quantiles-downgraded`, `disabled`) never reach here.
- */
-const observeDatasetFailure = (orgId: OrgId, failure: DatasetPollFailure) =>
-	Effect.gen(function* () {
-		const fields = {
-			orgId,
-			dataset: failure.datasetId,
-			scope: failure.scope,
-			kind: failure.kind,
-			affectedRows: failure.rowIds.length,
-			error: failure.message,
-		}
-		// The tenant's grant or Cloudflare's outage, already on the rows and the source's health:
-		// a warning, not an exception event every tick (one org's token raised ~1.2k a day).
-		if (isTenantOrVendorFailure(failure.kind)) {
-			return yield* Effect.logWarning("cloudflare-analytics dataset poll refused", fields)
-		}
-		yield* Effect.logError("cloudflare-analytics dataset poll failed", fields)
-		// Failing inside the span below is what records the exception event that error_events /
-		// find_errors unwrap. Caught immediately after the span boundary so a single bad dataset
-		// never fails the org poll.
-		return yield* new CloudflareAnalyticsPollError({
-			message: failure.message,
-			orgId,
-			dataset: failure.datasetId,
-			kind: failure.kind,
-		})
-	}).pipe(
-		Effect.withSpan("CloudflareAnalyticsService.datasetPollFailed", {
-			attributes: {
-				orgId,
-				"maple.cloudflare.dataset": failure.datasetId,
-				"maple.cloudflare.error.kind": failure.kind,
-				"maple.cloudflare.error": failure.message,
-			},
-		}),
-		// Swallow after the span boundary so one bad dataset never fails the org poll — the span
-		// has already recorded the exception event by the time we get here.
-		Effect.ignore,
-	)
-
-interface ZoneSettingsUpdate {
-	readonly accountId: string
-	readonly watchNewZones: boolean
-	readonly zones: ReadonlyArray<{ readonly zoneId: string; readonly watched: boolean }>
-}
-
-interface CloudflareAnalyticsZoneStatusFields {
-	readonly id: string
-	readonly name: string
-	readonly enabled: boolean
-	readonly watched: boolean
-	readonly lastSyncedAt: number | null
-	readonly lastError: string | null
-	readonly watermarkAt: number | null
-	readonly backfillAt: number | null
-}
-
-interface CloudflareAnalyticsWorkersStatusFields {
-	readonly enabled: boolean
-	readonly lastSyncedAt: number | null
-	readonly lastError: string | null
-	readonly watermarkAt: number | null
-	readonly backfillAt: number | null
-}
-
-/** One connected account's collection state. */
-interface CloudflareAnalyticsAccountStatus {
-	readonly accountId: string
-	readonly zones: ReadonlyArray<CloudflareAnalyticsZoneStatusFields>
-	readonly workers: CloudflareAnalyticsWorkersStatusFields | null
-	readonly watchNewZones: boolean
-}
-
-interface CloudflareAnalyticsStatus {
-	/** Per-account breakdown, ordered by accountId for stability. */
-	readonly accounts: ReadonlyArray<CloudflareAnalyticsAccountStatus>
-	/** All accounts' zones merged — the pre-multi-account org-wide view. */
-	readonly zones: ReadonlyArray<CloudflareAnalyticsZoneStatusFields>
-	/** Merged workers state across accounts (first account's when several exist). */
-	readonly workers: CloudflareAnalyticsWorkersStatusFields | null
 }
 
 interface PollOrgSummary {
@@ -715,10 +232,12 @@ export interface CloudflareAnalyticsServiceApi {
 		orgId: OrgId,
 	) => Effect.Effect<CloudflareIntegrationStatus, IntegrationsPersistenceError>
 	readonly getUsage: (orgId: OrgId) => Effect.Effect<CloudflareUsageResponse, IntegrationsPersistenceError>
+
 	/** Non-deleted Hyperdrive config inventory rows, refreshed by the hourly discovery pass. */
 	readonly listHyperdriveConfigs: (
 		orgId: OrgId,
 	) => Effect.Effect<ReadonlyArray<CloudflareHyperdriveConfigRow>, IntegrationsPersistenceError>
+
 	/**
 	 * Recovery hook for reconnect — see the implementation below for why this exists.
 	 * Scoped to one account when `accountId` is given (the reconnect callback knows it).
@@ -727,12 +246,14 @@ export interface CloudflareAnalyticsServiceApi {
 		orgId: OrgId,
 		accountId?: string,
 	) => Effect.Effect<void, IntegrationsPersistenceError>
+
 	/** Replace one account's zone selection; paused zones stop polling on the next tick. */
 	readonly setZoneSettings: (
 		orgId: OrgId,
 		userId: UserId,
 		update: ZoneSettingsUpdate,
 	) => Effect.Effect<void, IntegrationsValidationError | IntegrationsPersistenceError>
+
 	/** Turn features on or off; a switched-off feature is skipped from the next poll on. */
 	readonly setFeatures: (
 		orgId: OrgId,
@@ -765,150 +286,22 @@ export class CloudflareAnalyticsService extends Context.Service<
 		const orgClickHouse = yield* OrgClickHouseSettingsService
 
 		const apiBaseUrl = env.MAPLE_CLOUDFLARE_API_BASE_URL
+
 		/** The ingest gateway's OTLP metrics endpoint — poller metrics flow through it like all telemetry. */
 		const ingest = yield* makeIngestSender
 
 		const dbExecute = makeDbExecute(database, "CloudflareAnalyticsService", toPersistenceError)
 
-		const loadStateRows = (orgId: OrgId, accountId?: string) =>
-			dbExecute((db): Effect.Effect<ReadonlyArray<CloudflareAnalyticsStateRow>, MapleDbError> =>
-				db.run(
-					PG.from(CloudflareAnalyticsState)
-						.select()
-						.where(($) => [
-							$.orgId.eq(orgId),
-							accountId === undefined ? undefined : $.accountId.eq(accountId),
-						]),
-				),
-			).pipe(Effect.map((rows) => Arr.copy(rows)))
-
-		/** The org's stored zone choices by account; accounts missing from the map watch every zone. */
-		const loadZoneSettings = (orgId: OrgId, accountId?: string) =>
-			dbExecute((db) =>
-				db.run(
-					PG.from(CloudflareZoneSettings)
-						.select("accountId", "watchNewZones", "zoneOverrides")
-						.where(($) => [
-							$.orgId.eq(orgId),
-							accountId === undefined ? undefined : $.accountId.eq(accountId),
-						]),
-				),
-			).pipe(
-				Effect.map(
-					(rows) =>
-						new Map(
-							Arr.map(rows, (row): [string, ZoneWatchSettings] => [
-								row.accountId,
-								{ watchNewZones: row.watchNewZones, zoneOverrides: row.zoneOverrides },
-							]),
-						),
-				),
-			)
-
-		/** The org's feature switches; every feature is on until someone changes one. */
-		const loadFeatures = (orgId: OrgId) =>
-			dbExecute((db) =>
-				db.run(
-					PG.from(CloudflareFeatureSettings)
-						.select()
-						.where(($) => [$.orgId.eq(orgId)])
-						.limit(1),
-				),
-			).pipe(
-				Effect.map((rows) => {
-					const row = rows[0]
-					return row === undefined ? ALL_CLOUDFLARE_FEATURES : featureSwitchesOf(row)
-				}),
-			)
-
-		/** One IN-list UPDATE over the given state rows; no-op on an empty id list. */
-		const updateRows = (rowIds: ReadonlyArray<string>, set: StateRowSet) => {
-			const [first, ...rest] = rowIds
-			return first === undefined
-				? Effect.void
-				: dbExecute((db) =>
-						db.run(
-							PG.update(CloudflareAnalyticsState)
-								.set(set)
-								.where(($) => [$.id.in_(first, ...rest)]),
-						),
-					)
-		}
-
-		const recordError = (
-			rowIds: ReadonlyArray<string>,
-			message: string,
-			now: number,
-			options?: { disable?: boolean },
-		) =>
-			updateRows(rowIds, {
-				lastError: Str.slice(0, 500)(message),
-				lastErrorAt: now,
-				...(options?.disable ? { enabled: false } : undefined),
-				updatedAt: now,
-			})
-
-		/** Stamp an error on every state row of one connection (org × account). */
-		const recordConnectionError = (
-			orgId: OrgId,
-			accountId: string,
-			message: string,
-			now: number,
-			options?: { disable?: boolean },
-		) =>
-			dbExecute((db) =>
-				db.run(
-					PG.update(CloudflareAnalyticsState)
-						.set({
-							lastError: Str.slice(0, 500)(message),
-							lastErrorAt: now,
-							...(options?.disable ? { enabled: false } : undefined),
-							updatedAt: now,
-						})
-						.where(($) => [$.orgId.eq(orgId), $.accountId.eq(accountId)]),
-				),
-			)
-
-		/**
-		 * Advance the HEAD frontier after a live window landed, and seed the backfill frontier on the
-		 * first head poll. The `isNull(backfillAt)` guard means a batched re-seed never rewinds
-		 * in-progress history for rows that are already backfilling.
-		 */
-		const advanceHead = (
-			rowIds: ReadonlyArray<string>,
-			headEndMs: number,
-			headStartMs: number,
-			now: number,
-		) =>
-			updateRows(rowIds, {
-				watermarkAt: headEndMs,
-				lastSuccessAt: now,
-				lastError: null,
-				lastErrorAt: null,
-				updatedAt: now,
-			}).pipe(
-				Effect.andThen(
-					rowIds.length === 0
-						? Effect.void
-						: dbExecute((db) =>
-								db.run(
-									PG.update(CloudflareAnalyticsState)
-										.set({ backfillAt: headStartMs, updatedAt: now })
-										.where(($) => [PG.inList($.id, rowIds), $.backfillAt.isNull()]),
-								),
-							),
-				),
-			)
-
-		/** Advance the BACKFILL frontier down after an older history window landed. */
-		const advanceBackfill = (rowIds: ReadonlyArray<string>, backfillStartMs: number, now: number) =>
-			updateRows(rowIds, {
-				backfillAt: backfillStartMs,
-				lastSuccessAt: now,
-				lastError: null,
-				lastErrorAt: null,
-				updatedAt: now,
-			})
+		const state = makeAnalyticsState(dbExecute)
+		const { loadStateRows, loadZoneSettings, loadFeatures, updateRows, recordConnectionError } = state
+		const statusAndSettings = makeStatusAndSettings(dbExecute, state, oauth, warehouse, orgClickHouse)
+		const pollDatasetChunk = makeDatasetChunk(apiBaseUrl, ingest, state)
+		const executeDatasets = makeDatasetExecution(pollDatasetChunk, state)
+		const { reconcileZones, refreshSettings, reconcileHyperdriveConfigs } = makeAccountDiscovery(
+			dbExecute,
+			state,
+			apiBaseUrl,
+		)
 
 		/**
 		 * Ensure one state row per account-scoped dataset exists (zoneId = ""). The workers row
@@ -953,14 +346,14 @@ export class CloudflareAnalyticsService extends Context.Service<
 			dbExecute((db): Effect.Effect<ReadonlyArray<CloudflareAnalyticsStateRow>, MapleDbError> =>
 				db.run(
 					PG.update(CloudflareAnalyticsState)
-						.set({ leaseUntil: now + LEASE_MS, updatedAt: now })
+						.set({ leaseUntil: Num.sum(now, LEASE_MS), updatedAt: now })
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.accountId.eq(accountId),
 							$.dataset.eq(WORKERS_DATASET),
 							$.zoneId.eq(""),
 							// A live lease never exceeds now + LEASE_MS; one past 2x is corrupt and reclaimed.
-							leaseClaimable($.leaseUntil, now, 2 * LEASE_MS),
+							leaseClaimable($.leaseUntil, now, Num.multiply(2, LEASE_MS)),
 							PG.or($.backoffUntil.isNull(), $.backoffUntil.lte(now)),
 						])
 						.returning(),
@@ -999,296 +392,6 @@ export class CloudflareAnalyticsService extends Context.Service<
 				),
 			)
 
-		/**
-		 * Reconcile discovered zones against http_requests state rows and stamp the discovery time
-		 * on the anchor row. Returns the org's resulting row set so the caller skips a re-SELECT.
-		 */
-		const reconcileZones = Effect.fn("CloudflareAnalyticsService.reconcileZones")(function* (
-			orgId: OrgId,
-			accountId: string,
-			zones: ReadonlyArray<CloudflareZone>,
-			anchorId: string,
-			now: number,
-			zonesTruncated: boolean,
-		) {
-			const rows = yield* loadStateRows(orgId, accountId)
-			const settings = (yield* loadZoneSettings(orgId, accountId)).get(accountId) ?? WATCH_ALL_ZONES
-			yield* Effect.annotateCurrentSpan(
-				"maple.cloudflare.zones_unwatched",
-				Arr.filter(zones, (zone) => !isZoneWatched(settings, zone.id)).length,
-			)
-			// Every zone-scoped dataset gets one state row per discovered zone — reconcile them all.
-			const byDatasetZone = new Map<string, CloudflareAnalyticsStateRow>()
-			for (const row of rows) {
-				if (DATASET_BY_ID.get(row.dataset)?.scope === "zone") {
-					byDatasetZone.set(`${row.dataset}:${row.zoneId}`, row)
-				}
-			}
-
-			const missing = Arr.flatMap(ZONE_DATASETS, (dataset) =>
-				Arr.map(
-					Arr.filter(zones, (zone) => !byDatasetZone.has(`${dataset.id}:${zone.id}`)),
-					(zone) => ({
-						id: randomUUID(),
-						orgId,
-						accountId,
-						dataset: dataset.id,
-						zoneId: zone.id,
-						zoneName: zone.name,
-						enabled: isZoneWatched(settings, zone.id),
-						createdAt: now,
-						updatedAt: now,
-					}),
-				),
-			)
-			const inserted =
-				missing.length === 0
-					? []
-					: yield* dbExecute(
-							(db): Effect.Effect<ReadonlyArray<CloudflareAnalyticsStateRow>, MapleDbError> =>
-								db.run(
-									PG.insertInto(CloudflareAnalyticsState)
-										.values(missing)
-										.onConflictDoNothing()
-										.returning(),
-								),
-						)
-
-			// Pause every unwatched row, listed or not: this repairs a reconnect's blanket re-enable
-			// even when the zone fell past a truncated listing.
-			const paused = Arr.filter(
-				rows,
-				(row) =>
-					DATASET_BY_ID.get(row.dataset)?.scope === "zone" &&
-					row.enabled &&
-					!isZoneWatched(settings, row.zoneId),
-			)
-			yield* updateRows(
-				Arr.map(paused, (row) => row.id),
-				{ enabled: false, updatedAt: now },
-			)
-			for (const row of paused) row.enabled = false
-
-			const drifted = Arr.flatMap(ZONE_DATASETS, (dataset) =>
-				Arr.flatMap(zones, (zone) => {
-					const existing = byDatasetZone.get(`${dataset.id}:${zone.id}`)
-					const watched =
-						isZoneWatched(settings, zone.id) &&
-						!cloudflareDatasetUnavailable(existing?.settingsJson)
-					if (!existing || (existing.zoneName === zone.name && existing.enabled === watched))
-						return []
-					return [{ existing, zone, watched }]
-				}),
-			)
-			yield* Effect.forEach(
-				drifted,
-				({ existing, zone, watched }) =>
-					// Respect cached capability; the daily settings refresh owns recovery.
-					Effect.andThen(
-						updateRows([existing.id], { zoneName: zone.name, enabled: watched, updatedAt: now }),
-						Effect.sync(() => {
-							existing.zoneName = zone.name
-							existing.enabled = watched
-						}),
-					),
-				{ discard: true },
-			)
-
-			// `rows` is already scoped to this connection's account, so a zone that moved to a
-			// sibling account is disabled here and freshly discovered by that account's tick.
-			// Never off a truncated listing: a zone past the discovery cap was unseen, not
-			// removed, and disabling it would silently stop its telemetry.
-			const seen = new Set(Arr.map(zones, (zone) => zone.id))
-			const vanished = zonesTruncated
-				? []
-				: Arr.filter(
-						rows,
-						// Already-vanished rows (off, settings cleared) are written once, not every discovery.
-						(row) =>
-							DATASET_BY_ID.get(row.dataset)?.scope === "zone" &&
-							!seen.has(row.zoneId) &&
-							(row.enabled || row.settingsJson !== null),
-					)
-			yield* updateRows(
-				Arr.map(vanished, (row) => row.id),
-				{
-					enabled: false,
-					settingsJson: null,
-					settingsFetchedAt: null,
-					lastError: "Zone no longer present on the Cloudflare account",
-					lastErrorAt: now,
-					updatedAt: now,
-				},
-			)
-			for (const row of vanished) {
-				row.enabled = false
-				row.settingsJson = null
-				row.settingsFetchedAt = null
-			}
-
-			yield* updateRows([anchorId], { discoveredAt: now, updatedAt: now })
-
-			return [...rows, ...inserted]
-		})
-
-		/**
-		 * Refresh stale per-plan dataset settings. Returns true when anything was written — the
-		 * caller then reloads its row set (and skips the reload otherwise).
-		 */
-		const refreshSettings = Effect.fn("CloudflareAnalyticsService.refreshSettings")(function* (
-			accessToken: string,
-			accountId: string,
-			rows: ReadonlyArray<CloudflareAnalyticsStateRow>,
-			now: number,
-			budget: Ref.Ref<number>,
-			callLimit: number,
-		) {
-			const first = rows[0]
-			if (first === undefined) return false
-			const watch = (yield* loadZoneSettings(first.orgId, accountId)).get(accountId) ?? WATCH_ALL_ZONES
-			const stale = Arr.filter(rows, (row) => needsSettingsProbe(row, watch, now))
-			if (stale.length === 0) return false
-
-			const staleZone = Arr.filter(stale, (row) => DATASET_BY_ID.get(row.dataset)?.scope === "zone")
-			const staleAccount = Arr.filter(
-				stale,
-				(row) => DATASET_BY_ID.get(row.dataset)?.scope === "account",
-			)
-			// Multiple zone datasets share a zone's settings node — chunk by DISTINCT zoneId so a
-			// zone with several stale dataset rows costs one settings slot, not one per dataset.
-			const staleZoneIds = [...new Set(Arr.map(staleZone, (row) => row.zoneId))].sort()
-			const zoneIdChunks = Arr.chunksOf(staleZoneIds, MAX_ZONES_PER_QUERY)
-
-			// The account settings ride along with the first zone chunk; with no zones we still
-			// need one account-only call for the account-scoped rows.
-			const plans: Array<{
-				zones: ReadonlyArray<CloudflareAnalyticsStateRow>
-				zoneIds: ReadonlyArray<string>
-				includeAccount: boolean
-			}> =
-				zoneIdChunks.length > 0
-					? Arr.map(zoneIdChunks, (zoneIds, index) => {
-							const idSet = new Set(zoneIds)
-							return {
-								zones: Arr.filter(staleZone, (row) => idSet.has(row.zoneId)),
-								zoneIds,
-								includeAccount: index === 0 && staleAccount.length > 0,
-							}
-						})
-					: staleAccount.length > 0
-						? [{ zones: [], zoneIds: [], includeAccount: true }]
-						: []
-
-			// `stopped` ends the pass: the call budget ran out or the token was revoked.
-			const outcome = yield* Effect.reduce(
-				plans,
-				() => ({ wrote: false, stopped: false }),
-				(state, plan) =>
-					state.stopped
-						? Effect.succeed(state)
-						: Effect.gen(function* () {
-								if (!(yield* takeCall(budget, callLimit))) return { ...state, stopped: true }
-								const result = yield* graphqlQuery(
-									accessToken,
-									{
-										query: settingsQuery({ withZones: plan.zoneIds.length > 0 }),
-										variables: {
-											accountTag: accountId,
-											...(plan.zoneIds.length > 0
-												? { zoneTags: plan.zoneIds }
-												: undefined),
-										},
-									},
-									apiBaseUrl,
-								).pipe(
-									// Token died mid-refresh: stop burning settings calls — every further one
-									// would 401 too. The poll loop records the revoke on its first chunk.
-									Effect.catchTags({
-										"@maple/http/errors/IntegrationsRevokedError": (error) =>
-											Effect.logWarning("cloudflare-analytics settings query failed", {
-												errorTag: error._tag,
-												error: error.message,
-											}).pipe(Effect.as("revoked" as const)),
-										"@maple/http/errors/IntegrationsUpstreamError": (error) =>
-											Effect.logWarning("cloudflare-analytics settings query failed", {
-												errorTag: error._tag,
-												error: error.message,
-											}).pipe(Effect.as(null)),
-									}),
-								)
-								if (result === "revoked") return { ...state, stopped: true }
-								if (result == null || result.errors.length > 0) return state
-
-								const decoded = yield* decodeSettingsResponse(result.data).pipe(
-									Effect.catch((error) =>
-										Effect.logWarning(
-											"cloudflare-analytics settings response decode failed",
-											{
-												error: String(error),
-											},
-										).pipe(Effect.as(null)),
-									),
-								)
-								if (decoded == null) return state
-
-								// Group rows by their resulting update payload — zones on the same Cloudflare
-								// plan (the common case) collapse into one UPDATE.
-								const updates = new Map<string, { ids: string[]; set: StateRowSet }>()
-								for (const row of [
-									...plan.zones,
-									...(plan.includeAccount ? staleAccount : []),
-								]) {
-									const dataset = DATASET_BY_ID.get(row.dataset)
-									if (!dataset) continue
-									const settings = dataset.settingsNode(decoded, row)
-									if (settings === undefined) continue
-									// A denied row stays denied until Cloudflare answers definitively: a missing node or an
-									// `enabled: null` answer keeps the cached denial, but the probe is still stamped so the row
-									// waits a full TTL instead of spending a settings call every tick.
-									const answered = settings == null ? null : encodeJsonSync(settings)
-									const keepsDenial =
-										cloudflareDatasetUnavailable(row.settingsJson) &&
-										settings?.enabled !== true &&
-										!cloudflareDatasetUnavailable(answered)
-									const settingsJson = keepsDenial ? row.settingsJson : answered
-									const quantilesAvailable = quantilesFromAvailableFields(
-										settings,
-										dataset.availableFieldsNeedle,
-									)
-									const disabled = cloudflareDatasetUnavailable(settingsJson)
-									const recovered =
-										!disabled &&
-										settings?.enabled === true &&
-										cloudflareDatasetUnavailable(row.settingsJson)
-									const set: StateRowSet = {
-										settingsJson,
-										settingsFetchedAt: now,
-										quantilesAvailable,
-										...(disabled
-											? { enabled: false, lastError: null, lastErrorAt: null }
-											: recovered
-												? { enabled: true }
-												: undefined),
-										updatedAt: now,
-									}
-									const key = `${settingsJson}|${quantilesAvailable}|${disabled ? "false" : recovered ? "true" : ""}`
-									const group = updates.get(key)
-									if (group) group.ids.push(row.id)
-									else updates.set(key, { ids: [row.id], set })
-								}
-								yield* Effect.forEach(
-									updates.values(),
-									(group) => updateRows(group.ids, group.set),
-									{
-										discard: true,
-									},
-								)
-								return { ...state, wrote: state.wrote || updates.size > 0 }
-							}),
-			)
-			return outcome.wrote
-		})
-
 		// Ingest — via the gateway, so per-org routing (managed Tinybird vs BYO
 		// ClickHouse), schema-version gating, WAL durability, and Autumn metering
 		// all apply exactly as they do for the org's own telemetry.
@@ -1300,382 +403,6 @@ export class CloudflareAnalyticsService extends Context.Service<
 		const getOrgIngestKey = (orgId: OrgId) =>
 			ingestKeys.getOrCreate(orgId, SYSTEM_USER_ID).pipe(Effect.map((keys) => keys.publicKey))
 
-		/**
-		 * Ship a chunk's metric rows to the ingest gateway as one OTLP/JSON request. Non-2xx and
-		 * transport failures surface as {@link IntegrationsUpstreamError} so the poll loop records
-		 * them and retries next tick (the watermark only advances on success). Returns the row count,
-		 * or {@link IngestRefused} when the gateway refuses the org (billing or a refused key).
-		 */
-		const emitMetrics = Effect.fnUntraced(function* (
-			ingestKey: string,
-			rows: CloudflareMetricRows,
-			sourceId: string | undefined,
-		) {
-			const total = rows.sumRows.length + rows.gaugeRows.length
-			if (total === 0) return 0
-			const payload = metricRowsToOtlp(rows.sumRows, rows.gaugeRows, { sourceId })
-			return yield* ingest
-				.send({ signal: "metrics", ingestKey, payload, label: "Cloudflare metrics" })
-				.pipe(
-					Effect.as(total),
-					Effect.catchTag("@maple/backend/ingest/IngestSendError", (error) =>
-						// 402 is billing; 401/403 is the org's key refused (an edge block on a revoked key).
-						isRefusal(error)
-							? Effect.annotateCurrentSpan("maple.cloudflare.ingest_refused", true).pipe(
-									Effect.as({ refused: error.message } satisfies IngestRefused),
-								)
-							: Effect.fail(
-									new IntegrationsUpstreamError({ message: error.message, cause: error }),
-								),
-					),
-				)
-		})
-
-		/**
-		 * One poll step: query a batched document's window, attribute GraphQL-level errors to their
-		 * owning selections (quantile downgrade / dataset disabled / failure per part), decode and
-		 * map the clean parts, ingest them as one gateway batch, advance each clean part's frontier.
-		 * With a single part this is exactly the old single-dataset behavior.
-		 */
-		const runDatasetChunk = Effect.fnUntraced(function* (
-			item: WorkItem,
-			context: {
-				readonly orgId: OrgId
-				readonly accountId: string
-				readonly accessToken: string
-				readonly ingestKey: string
-				readonly sourceId: string | undefined
-				readonly liveScripts: ReadonlySet<string> | null
-			},
-			now: number,
-		) {
-			const selections = Arr.map(item.parts, (part) =>
-				part.dataset.selection({ withQuantiles: item.withQuantiles }),
-			)
-			const zoneTags =
-				item.scope === "zone"
-					? [
-							...new Set(
-								Arr.flatMap(item.parts, (part) => Arr.map(part.rows, (row) => row.zoneId)),
-							),
-						].sort()
-					: null
-			const result = yield* graphqlQuery(
-				context.accessToken,
-				{
-					query:
-						item.scope === "zone"
-							? zoneAnalyticsDocument(selections)
-							: accountAnalyticsDocument(selections),
-					variables: {
-						...(zoneTags == null ? { accountTag: context.accountId } : { zoneTags }),
-						start: toGraphqlTime(item.window.start),
-						end: toGraphqlTime(item.window.end),
-					},
-				},
-				apiBaseUrl,
-			)
-
-			// Rate limiting is decided over the WHOLE error set before attribution: the budget belongs
-			// to the Cloudflare account, so per-part attribution would multiply one cause into one
-			// failure per dataset × zone-chunk. Collapse to a single quiet outcome instead.
-			if (result.errors.length > 0 && classifyGraphqlErrors(result.errors, []) === "rate-limited") {
-				return documentRateLimited(item, graphqlErrorMessage(result.errors))
-			}
-
-			const errorsByPart = new Map<WorkPart, CloudflareGraphqlError[]>()
-			const unattributed: CloudflareGraphqlError[] = []
-			for (const error of result.errors) {
-				const part = partForError(error, item.parts)
-				if (part == null) {
-					unattributed.push(error)
-					continue
-				}
-				const list = errorsByPart.get(part)
-				if (list) list.push(error)
-				else errorsByPart.set(part, [error])
-			}
-
-			// Unattributable errors apply to EVERY part; each part classifies its error set with its
-			// own quantile needles, so a per-plan degradation only downgrades/disables the dataset
-			// that owns the failing selection. `rateLimited` stops the pass at that part.
-			const classified = yield* Effect.reduce(
-				item.parts,
-				(): {
-					readonly results: ReadonlyArray<PartResult>
-					readonly failedParts: ReadonlySet<WorkPart>
-					readonly rateLimited: string | null
-				} => ({ results: [], failedParts: new Set(), rateLimited: null }),
-				(state, part) =>
-					Effect.gen(function* () {
-						if (state.rateLimited !== null) return state
-						const attributed = errorsByPart.get(part) ?? []
-						const partErrors = [...attributed, ...unattributed]
-						if (partErrors.length === 0) return state
-						const failed = { ...state, failedParts: new Set([...state.failedParts, part]) }
-						const rowIds = Arr.map(part.rows, (row) => row.id)
-						const partKind = classifyGraphqlErrors(partErrors, part.dataset.quantileNeedles)
-						// Disabling is destructive (the dataset stops polling until settings/reconnect
-						// re-enable it), so a "disabled"-shaped error that ISN'T attributable to this part's
-						// own selection must not cascade across a batched document — one ambiguous error would
-						// silently kill every healthy sibling dataset. With a single part the attribution is
-						// unambiguous (exactly the old single-dataset behavior); otherwise:
-						//   • expected plan-gating ("does not have access to the path/field" / "access
-						//     controls") → skip this part silently and retry next round (no disable, no
-						//     telemetry). Cloudflare voids the whole batched document when any one selection is
-						//     gated, so an unattributed gating error tells us nothing about THIS part — treating
-						//     it as a failure is exactly what floods the error pipeline with expected noise.
-						//   • anything else → degrade to a retryable failure and let a properly-attributed
-						//     error (or the settings probe) do the disabling.
-						const ambiguousDisable =
-							partKind === "disabled" && attributed.length === 0 && item.parts.length > 1
-						if (
-							ambiguousDisable &&
-							Arr.some(partErrors, (error) => isPlanGatedMessage(error.message))
-						) {
-							return failed
-						}
-						const kind = ambiguousDisable ? "other" : partKind
-						const withResult = (outcome: PollOutcome) => ({
-							...failed,
-							results: [...failed.results, { part, outcome }],
-						})
-						if (kind === "quantiles-unavailable") {
-							yield* updateRows(rowIds, { quantilesAvailable: false, updatedAt: now })
-							// The next round rebuilds the document without the quantile fields — retry.
-							return withResult({ kind: "quantiles-downgraded" })
-						}
-						if (kind === "disabled") {
-							// `disabled` is an expected per-plan degradation (the dataset isn't available on
-							// this tenant's plan), not an incident — record health quietly and stop polling it.
-							yield* recordError(rowIds, graphqlErrorMessage(partErrors), now, {
-								disable: true,
-							})
-							return withResult({ kind: "disabled" })
-						}
-						if (kind === "rate-limited") {
-							// Unreachable in practice — each part's error set is a subset of `result.errors`,
-							// which the document-level check above already collapsed. Kept so the branch stays
-							// total: a rate limit is never a per-dataset failure.
-							return { ...failed, rateLimited: graphqlErrorMessage(partErrors) }
-						}
-						// authz / other → a genuine failure. Hand it to the org-loop seam, which records
-						// health AND emits telemetry.
-						return withResult(
-							failedOutcome({
-								scope: part.dataset.scope,
-								datasetId: part.dataset.id,
-								kind,
-								message: graphqlErrorMessage(partErrors),
-								rowIds,
-							}),
-						)
-					}),
-			)
-			if (classified.rateLimited !== null) return documentRateLimited(item, classified.rateLimited)
-			const results = [...classified.results]
-
-			const cleanParts = Arr.filter(item.parts, (part) => !classified.failedParts.has(part))
-			if (cleanParts.length === 0) return results
-			if (result.data == null) {
-				// A null data with NO errors is an upstream contract break.
-				if (result.errors.length === 0) {
-					return yield* decodeError("batched")
-				}
-				// Every error is attributed to a failed part (an unattributed one fails every part), so
-				// Cloudflare voided the clean siblings' data on another part's account. The caller
-				// re-queries them without it; failing them here starved them for as long as it failed.
-				const voided = Arr.map(cleanParts, (part): PartResult => ({
-					part,
-					outcome: { kind: "voided" },
-				}))
-				return [...results, ...voided]
-			}
-
-			const mapContext = (row: CloudflareAnalyticsStateRow) => ({
-				orgId: context.orgId,
-				accountId: context.accountId,
-				row,
-				liveScripts: context.liveScripts,
-			})
-			const mappedAccount = Effect.gen(function* () {
-				const envelope = yield* decodeAccountAnalyticsEnvelope(result.data).pipe(
-					Effect.mapError(() => decodeError("account")),
-				)
-				const node = envelope.viewer.accounts?.[0]
-				const targets = Arr.flatMap(cleanParts, (part) => {
-					const row = part.rows[0]
-					return node === undefined || row === undefined ? [] : [{ part, row, node }]
-				})
-				return yield* Effect.forEach(targets, ({ part, row, node }) =>
-					part.dataset.mapNode(node, mapContext(row)).pipe(Effect.map((rows) => ({ part, rows }))),
-				)
-			})
-			const mappedZone = Effect.gen(function* () {
-				const envelope = yield* decodeZoneAnalyticsEnvelope(result.data).pipe(
-					Effect.mapError(() => decodeError("zone")),
-				)
-				const nodeByTag = new Map<string, unknown>()
-				for (const node of envelope.viewer.zones ?? []) {
-					const tag = decodeZoneTagOption(node)
-					if (Option.isSome(tag)) nodeByTag.set(tag.value.zoneTag, node)
-				}
-				const targets = Arr.flatMap(cleanParts, (part) =>
-					Arr.flatMap(part.rows, (row) => {
-						const node = nodeByTag.get(row.zoneId)
-						return node === undefined ? [] : [{ part, row, node }]
-					}),
-				)
-				return yield* Effect.forEach(targets, ({ part, row, node }) =>
-					part.dataset.mapNode(node, mapContext(row)).pipe(Effect.map((rows) => ({ part, rows }))),
-				)
-			})
-			const mapped = item.scope === "zone" ? yield* mappedZone : yield* mappedAccount
-			const combined: CloudflareMetricRows = {
-				sumRows: Arr.flatMap(mapped, ({ rows }) => rows.sumRows),
-				gaugeRows: Arr.flatMap(mapped, ({ rows }) => rows.gaugeRows),
-			}
-			const ingestedFor = (part: WorkPart) =>
-				Arr.reduce(
-					Arr.filter(mapped, (entry) => entry.part === part),
-					0,
-					(sum, { rows }) => sum + rows.sumRows.length + rows.gaugeRows.length,
-				)
-
-			const emitted = yield* emitMetrics(context.ingestKey, combined, context.sourceId)
-			if (typeof emitted !== "number") return documentPlanBlocked(item, emitted.refused)
-			// Frontiers only advance after the gateway accepted the batch above.
-			const advanced = yield* Effect.forEach(cleanParts, (part) => {
-				const rowIds = Arr.map(part.rows, (row) => row.id)
-				return (
-					item.phase === "head"
-						? advanceHead(rowIds, item.window.end, item.window.start, now)
-						: advanceBackfill(rowIds, item.window.start, now)
-				).pipe(
-					Effect.as<PartResult>({
-						part,
-						outcome: { kind: "advanced", ingested: ingestedFor(part) },
-					}),
-				)
-			})
-			return [...results, ...advanced]
-		})
-
-		/** The traced chunk poll: names what it polls up front and what came of it at the end. */
-		const pollDatasetChunk = Effect.fn("CloudflareAnalyticsService.pollDatasetChunk")(function* (
-			item: WorkItem,
-			context: Parameters<typeof runDatasetChunk>[1],
-			now: number,
-		) {
-			yield* Effect.annotateCurrentSpan(chunkSpanAttributes(item, context.accountId, now))
-			const results = yield* runDatasetChunk(item, context, now)
-			yield* Effect.annotateCurrentSpan(chunkOutcomeAttributes(results))
-			return results
-		})
-
-		/**
-		 * Upsert the org's Hyperdrive configs by `(orgId, configId)` and soft-delete rows whose
-		 * config disappeared upstream — mirrors the PlanetScale inventory reconcile so identity
-		 * is kept if a config re-appears.
-		 */
-		const reconcileHyperdriveConfigs = Effect.fn("CloudflareAnalyticsService.reconcileHyperdriveConfigs")(
-			function* (
-				orgId: OrgId,
-				accountId: string,
-				configs: ReadonlyArray<CloudflareHyperdriveConfig>,
-				now: number,
-				configsTruncated: boolean,
-			) {
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"maple.cloudflare.account_id": accountId,
-					"maple.cloudflare.hyperdrive_config_count": configs.length,
-				})
-				const dedupedConfigs = Array.from(
-					new Map(Arr.map(configs, (config) => [config.id, config])).values(),
-				)
-				const upstreamIds = Arr.map(dedupedConfigs, (config) => config.id)
-
-				yield* dbExecute((db) =>
-					db.transaction(
-						Effect.gen(function* () {
-							yield* Effect.forEach(
-								Arr.chunksOf(dedupedConfigs, 250),
-								(chunk) =>
-									db.run(
-										PG.insertInto(CloudflareHyperdriveConfigs)
-											.values(
-												Arr.map(chunk, (config) => ({
-													id: randomUUID(),
-													orgId,
-													accountId,
-													configId: config.id,
-													name: config.name,
-													originHost: config.origin.host,
-													originPort: config.origin.port,
-													originScheme: config.origin.scheme,
-													originDatabase: config.origin.database,
-													originUser: config.origin.user,
-													deletedAt: null,
-													createdAt: now,
-													updatedAt: now,
-												})),
-											)
-											.onConflictDoUpdate({
-												target: ["orgId", "configId"],
-												set: (_, excluded) => ({
-													accountId: excluded.accountId,
-													name: excluded.name,
-													originHost: excluded.originHost,
-													originPort: excluded.originPort,
-													originScheme: excluded.originScheme,
-													originDatabase: excluded.originDatabase,
-													originUser: excluded.originUser,
-													deletedAt: null,
-													updatedAt: excluded.updatedAt,
-												}),
-											}),
-									),
-								{ discard: true },
-							)
-
-							// Soft-delete only THIS account's vanished configs — a sibling account's inventory
-							// is invisible to this listing and must not be reaped by it. Pre-multi-account rows
-							// (null accountId) are adopted by whichever account's reconcile still sees them.
-							// Never off a truncated listing: a config past the cap was unseen, not removed.
-							if (!configsTruncated) {
-								yield* db.run(
-									PG.update(CloudflareHyperdriveConfigs)
-										.set({ deletedAt: now, updatedAt: now })
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.deletedAt.isNull(),
-											PG.or($.accountId.isNull(), $.accountId.eq(accountId)),
-											upstreamIds.length > 0
-												? PG.notInList($.configId, upstreamIds)
-												: undefined,
-										]),
-								)
-							}
-						}),
-					),
-				)
-			},
-		)
-
-		const listHyperdriveConfigsForOrg = Effect.fn("CloudflareAnalyticsService.listHyperdriveConfigs")(
-			function* (orgId: OrgId) {
-				yield* Effect.annotateCurrentSpan("orgId", orgId)
-				return yield* dbExecute((db) =>
-					db.run(
-						PG.from(CloudflareHyperdriveConfigs)
-							.select()
-							.where(($) => [$.orgId.eq(orgId), $.deletedAt.isNull()]),
-					),
-				)
-			},
-		)
-
 		/** One connection's (org × account) poll summary — merged into the org summary. */
 		interface PollConnectionSummary {
 			readonly accountId: string
@@ -1683,8 +410,10 @@ export class CloudflareAnalyticsService extends Context.Service<
 			readonly callsMade: number
 			readonly rowsIngested: number
 			readonly failures: ReadonlyArray<DatasetPollFailure>
+
 			/** Cloudflare's rate limiter refused this account this tick; the org's cap halves. */
 			readonly rateLimited: boolean
+
 			/** Why the account could not be read at all; `revoked` means the grant is gone. */
 			readonly issue: { readonly message: string; readonly revoked: boolean } | null
 		}
@@ -1818,7 +547,10 @@ export class CloudflareAnalyticsService extends Context.Service<
 				// between reuse the reconciled state rows.
 				let rows: CloudflareAnalyticsStateRow[]
 				let liveScripts = parseLiveScripts(anchor.liveScriptsJson)
-				if (anchor.discoveredAt == null || now - anchor.discoveredAt > DISCOVERY_TTL_MS) {
+				if (
+					anchor.discoveredAt == null ||
+					Num.subtract(now, anchor.discoveredAt) > DISCOVERY_TTL_MS
+				) {
 					const zonesResult = yield* Effect.result(listZones(accessToken, accountId, apiBaseUrl))
 					if (Result.isFailure(zonesResult)) {
 						const error = zonesResult.failure
@@ -1948,331 +680,18 @@ export class CloudflareAnalyticsService extends Context.Service<
 				}
 				const ingestKey = keyResult.success
 
-				// Set when Cloudflare rejects the token mid-loop — every further call would 401 too.
-				const revokedRef = yield* Ref.make(false)
-				// Genuine dataset failures this tick (authz/upstream/revoked/billing/other) — the seam pushes
-				// here so the org summary carries a failure count and the tick can escalate.
-				const datasetFailuresRef = yield* Ref.make<ReadonlyArray<DatasetPollFailure>>([])
-				// Rows that failed sit out the rest of the tick: re-asking a failing dataset every round
-				// while its siblings backfill costs a call and an exception event each time.
-				const failedRowIdsRef = yield* Ref.make<ReadonlySet<CloudflareAnalyticsStateRow["id"]>>(
-					new Set(),
-				)
-
-				// Round-based catch-up: every round advances each behind zone/dataset by one window;
-				// loop until caught up or the call budget is spent (backfill resumes next tick).
-				const stopped = Effect.all([
-					Ref.get(revokedRef),
-					Ref.get(deliveryBlockedRef),
-					Ref.get(rateLimitedRef),
-					Ref.get(budget),
-				]).pipe(
-					Effect.map(
-						([revoked, deliveryBlocked, rateLimited, calls]) =>
-							revoked || deliveryBlocked || rateLimited || calls >= callLimit,
-					),
-				)
-				// One budgeted call; an exhausted budget answers with no results, like a skipped item.
-				const pollItem = (item: WorkItem) =>
-					Effect.gen(function* () {
-						if (!(yield* takeCall(budget, callLimit))) return []
-						return yield* pollDatasetChunk(
-							item,
-							{ orgId, accountId, accessToken, ingestKey, sourceId, liveScripts },
-							now,
-						).pipe(
-							Effect.tap((results) =>
-								Arr.some(results, ({ outcome }) => outcome.kind === "rate-limited")
-									? Effect.void
-									: Ref.update(answeredCallsRef, (count) => count + 1),
-							),
-							Effect.catchTags({
-								"@maple/http/errors/IntegrationsRevokedError": (error) =>
-									// Stop this connection's loop; the seam disables + records health
-									// connection-wide. The grant is NOT stamped revoked: a mid-poll
-									// 401/403 is account-scoped (access to this account was removed),
-									// and stamping would stop the grant's other accounts too. Disabling
-									// this account's rows is what keeps it from being re-polled.
-									Ref.set(revokedRef, true).pipe(
-										Effect.as(
-											allPartsFailed(item, "revoked", error.message, {
-												orgWide: true,
-												disable: true,
-											}),
-										),
-									),
-								"@maple/http/errors/IntegrationsUpstreamError": (error) =>
-									Effect.succeed(allPartsFailed(item, "upstream", error.message)),
-							}),
-						)
-					})
-
-				// Re-query the parts a failing sibling voided for as long as each pass drops a failed
-				// part, so it ends within one pass per part; voided parts left over wait for the next round.
-				const pollWithRequery = (item: WorkItem): ReturnType<typeof pollItem> =>
-					pollItem(item).pipe(
-						Effect.flatMap((results) => {
-							const voided = Arr.flatMap(results, ({ part, outcome }) =>
-								outcome.kind === "voided" ? [part] : [],
-							)
-							return stopped.pipe(
-								Effect.flatMap((stop) =>
-									stop || voided.length === 0 || voided.length === item.parts.length
-										? Effect.succeed(results)
-										: pollWithRequery({ ...item, parts: voided }).pipe(
-												Effect.map((more) => [...results, ...more]),
-											),
-								),
-							)
-						}),
-					)
-
-				// One round; succeeds with whether another round should run.
-				const round = Effect.gen(function* () {
-					if (yield* stopped) return false
-					const failedRowIds = yield* Ref.get(failedRowIdsRef)
-					const work = buildWorkItems(
-						Arr.filter(collected(rows), (row) => !failedRowIds.has(row.id)),
-						now,
-					)
-					if (work.length === 0) return false
-					const progressedRef = yield* Ref.make(false)
-
-					// The stop conditions only ever turn on, so skipping each remaining item is a break.
-					yield* Effect.forEach(
-						work,
-						(item) =>
-							Effect.gen(function* () {
-								if (yield* stopped) return
-								// The round was planned up front: a row that failed earlier in it (its
-								// head window, say) must not be asked again for its backfill window.
-								const failedRowIds = yield* Ref.get(failedRowIdsRef)
-								const parts = Arr.flatMap(item.parts, (part) => {
-									const live = Arr.filter(part.rows, (row) => !failedRowIds.has(row.id))
-									return live.length === 0 ? [] : [{ ...part, rows: live }]
-								})
-								if (parts.length === 0) return
-								const partResults = yield* pollWithRequery({ ...item, parts })
-
-								// Mirror the DB writes onto the in-memory rows so the next round re-plans
-								// without a per-round SELECT.
-								yield* Effect.forEach(
-									partResults,
-									({ part, outcome }) =>
-										Match.value(outcome).pipe(
-											Match.discriminatorsExhaustive("kind")({
-												advanced: ({ ingested }) =>
-													Ref.update(
-														rowsIngestedRef,
-														(count) => count + ingested,
-													).pipe(
-														Effect.andThen(Ref.set(progressedRef, true)),
-														Effect.map(() => {
-															if (item.phase === "head") {
-																const watermark = item.window.end
-																const seed = item.window.start
-																for (const row of part.rows) {
-																	row.watermarkAt = watermark
-																	// Seed the backfill frontier once (mirrors advanceHead's
-																	// isNull guard) so this tick's later rounds plan history.
-																	if (row.backfillAt == null)
-																		row.backfillAt = seed
-																}
-															} else {
-																const frontier = item.window.start
-																for (const row of part.rows)
-																	row.backfillAt = frontier
-															}
-														}),
-													),
-												"quantiles-downgraded": () =>
-													Ref.set(progressedRef, true).pipe(
-														Effect.andThen(
-															Effect.sync(() => {
-																for (const row of part.rows)
-																	row.quantilesAvailable = false
-															}),
-														),
-													),
-												disabled: () =>
-													Effect.sync(() => {
-														for (const row of part.rows) row.enabled = false
-													}),
-												// Expected degradation, handled like `quantiles-downgraded`: a warning and a
-												// span attribute, NOT an exception event. Nothing is written to the state
-												// rows — the windows simply didn't advance and are retried after the
-												// backoff, and stamping `lastError` would surface our own pacing as a
-												// tenant-facing integration error.
-												"rate-limited": ({ message }) =>
-													Ref.get(answeredCallsRef).pipe(
-														Effect.flatMap((answeredCalls) =>
-															Effect.logWarning(
-																"cloudflare-analytics rate limited by Cloudflare",
-																{
-																	orgId,
-																	dataset: part.dataset.id,
-																	answeredCalls,
-																	error: message,
-																},
-															),
-														),
-														Effect.andThen(
-															Effect.annotateCurrentSpan({
-																"maple.cloudflare.poll_outcome":
-																	"rate_limited",
-																"maple.cloudflare.rate_limited": true,
-															}),
-														),
-														// Ends the org's tick: every further document would deplete the same
-														// account budget, and the frontier only advances on success.
-														Effect.andThen(Ref.set(rateLimitedRef, true)),
-													),
-												// Billing or a refused key, not a failure: the tenant sees it on the connection's health, and
-												// the org sits out the backoff instead of re-fetching windows that have
-												// nowhere to land (the frontier only advances on acceptance).
-												"plan-blocked": ({ message }) =>
-													recordConnectionError(
-														orgId,
-														accountId,
-														message,
-														now,
-													).pipe(
-														Effect.andThen(
-															Effect.logWarning(
-																"cloudflare-analytics ingest refused the org",
-																{
-																	orgId,
-																	accountId,
-																	error: message,
-																},
-															),
-														),
-														Effect.andThen(
-															Effect.annotateCurrentSpan(
-																"maple.cloudflare.poll_outcome",
-																"plan_blocked",
-															),
-														),
-														Effect.andThen(Ref.set(deliveryBlockedRef, true)),
-														Effect.andThen(Ref.set(orgRefusal, message)),
-													),
-												// Not advanced and not failed: re-queried above or next round.
-												voided: () => Effect.void,
-												// The one seam: record health to Postgres AND emit an observable signal.
-												failed: ({ failure }) =>
-													Effect.gen(function* () {
-														if (failure.orgWide) {
-															yield* recordConnectionError(
-																orgId,
-																accountId,
-																failure.message,
-																now,
-																{
-																	disable: failure.disable === true,
-																},
-															)
-															for (const row of rows)
-																if (failure.disable) row.enabled = false
-														} else {
-															yield* recordError(
-																failure.rowIds,
-																failure.message,
-																now,
-																{
-																	disable: failure.disable === true,
-																},
-															)
-														}
-														yield* observeDatasetFailure(orgId, failure)
-														yield* Ref.update(datasetFailuresRef, (failures) => [
-															...failures,
-															failure,
-														])
-														yield* Ref.update(
-															failedRowIdsRef,
-															(ids) => new Set([...ids, ...failure.rowIds]),
-														)
-													}),
-											}),
-										),
-									{ discard: true },
-								)
-							}),
-						{ discard: true },
-					)
-
-					return yield* Ref.get(progressedRef)
+				const summary = yield* executeDatasets({
+					context: { orgId, accountId, accessToken, ingestKey, sourceId, liveScripts },
+					rows,
+					collected,
+					now,
+					budget,
+					callLimit,
+					callsAtStart,
+					orgRefusal,
+					progress: { rateLimitedRef, deliveryBlockedRef, answeredCallsRef, rowsIngestedRef },
 				})
-				yield* Effect.repeat(round, { while: (again) => again })
-
-				// Why the loop ended and what it left behind: an account that ends with pending work
-				// on "budget_exhausted" spent its share (see `call_limit` and `budget_used_before`).
-				const [revoked, deliveryBlocked, rateLimited] = yield* Effect.all([
-					Ref.get(revokedRef),
-					Ref.get(deliveryBlockedRef),
-					Ref.get(rateLimitedRef),
-				])
-				const pendingItems = buildWorkItems(collected(rows), now).length
-				const stopReason: PollStopReason = revoked
-					? "revoked"
-					: deliveryBlocked
-						? "ingest_refused"
-						: rateLimited
-							? "rate_limited"
-							: pendingItems === 0
-								? "caught_up"
-								: (yield* Ref.get(budget)) >= callLimit
-									? "budget_exhausted"
-									: "no_progress"
-				const lags = datasetLags(rows, now)
-				const slowest = Arr.reduce<DatasetLag, DatasetLag | null>(lags, null, (worst, lag) =>
-					worst === null || lag.lagMs > worst.lagMs ? lag : worst,
-				)
-				yield* Effect.annotateCurrentSpan({
-					"maple.cloudflare.stop_reason": stopReason,
-					"maple.cloudflare.pending_items": pendingItems,
-					"maple.cloudflare.budget_used_before": callsAtStart,
-				})
-				if (slowest !== null) {
-					yield* Effect.annotateCurrentSpan({
-						"maple.cloudflare.max_lag_ms": slowest.lagMs,
-						"maple.cloudflare.max_lag_dataset": slowest.dataset,
-						"maple.cloudflare.max_lag_zone": slowest.zoneName ?? "",
-					})
-				}
-				yield* Effect.forEach(
-					lags,
-					(lag) =>
-						Metric.update(
-							Metric.withAttributes(CloudflareAnalyticsMetrics.datasetLagSeconds, {
-								org_id: orgId,
-								account_id: accountId,
-								dataset: lag.dataset,
-							}),
-							Math.round(lag.lagMs / 1000),
-						),
-					{ discard: true },
-				)
-
-				const rowsIngested = yield* Ref.get(rowsIngestedRef)
-				const callsMade = (yield* Ref.get(budget)) - callsAtStart
-				const datasetFailures = yield* Ref.get(datasetFailuresRef)
-				// Metrics ship through the ingest gateway (see emitMetrics), so Autumn metering
-				// happens there — no self-report here.
-				yield* Effect.annotateCurrentSpan({
-					"maple.cloudflare.calls": callsMade,
-					"maple.cloudflare.rows_ingested": rowsIngested,
-					"maple.cloudflare.dataset_failures": datasetFailures.length,
-				})
-				return {
-					accountId,
-					skipped: null,
-					callsMade,
-					rowsIngested,
-					failures: datasetFailures,
-					rateLimited,
-					issue: null,
-				} satisfies PollConnectionSummary
+				return { accountId, skipped: null, ...summary, issue: null } satisfies PollConnectionSummary
 			}).pipe(
 				Effect.ensuring(
 					Effect.gen(function* () {
@@ -2302,7 +721,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 							accountId,
 							end,
 							anchor.leaseUntil,
-							rateLimitHold ? end + RATE_LIMIT_BACKOFF_MS : undefined,
+							rateLimitHold ? Num.sum(end, RATE_LIMIT_BACKOFF_MS) : undefined,
 							backoff ?? undefined,
 						)
 					}).pipe(
@@ -2335,7 +754,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 				"maple.cloudflare.poll_outcome": "backoff",
 				"maple.cloudflare.backoff_reason": backoff.backoffReason ?? "",
 				"maple.cloudflare.backoff_streak": backoff.backoffStreak,
-				"maple.cloudflare.backoff_remaining_ms": (backoff.backoffUntil ?? now) - now,
+				"maple.cloudflare.backoff_remaining_ms": Num.subtract(backoff.backoffUntil ?? now, now),
 				"maple.cloudflare.calls": 0,
 				"maple.cloudflare.rows_ingested": 0,
 			})
@@ -2363,7 +782,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 
 		// A paused source reads nothing; its head windows follow the clock so a resume starts at now.
 		const skipPausedWindows = (orgId: OrgId, now: number) => {
-			const horizon = floorToBucket(now - SAFETY_LAG_MS)
+			const horizon = floorToBucket(Num.subtract(now, SAFETY_LAG_MS))
 			return dbExecute((db) =>
 				db.run(
 					PG.update(CloudflareAnalyticsState)
@@ -2576,8 +995,8 @@ export class CloudflareAnalyticsService extends Context.Service<
 							"; ",
 						)
 					: null,
-				callsMade: Arr.reduce(summaries, 0, (sum, summary) => sum + summary.callsMade),
-				rowsIngested: Arr.reduce(summaries, 0, (sum, summary) => sum + summary.rowsIngested),
+				callsMade: Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.callsMade)),
+				rowsIngested: Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.rowsIngested)),
 				failures: Arr.flatMap(summaries, (summary) => summary.failures),
 			} satisfies PollOrgSummary
 		})
@@ -2618,8 +1037,10 @@ export class CloudflareAnalyticsService extends Context.Service<
 					failures: [],
 				}),
 			})
-			const rowsIngested = Arr.reduce(summaries, 0, (sum, summary) => sum + summary.rowsIngested)
-			const failures = Arr.reduce(summaries, 0, (sum, summary) => sum + summary.failures.length)
+			const rowsIngested = Arr.reduce(summaries, 0, (sum, summary) =>
+				Num.sum(sum, summary.rowsIngested),
+			)
+			const failures = Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.failures.length))
 			const skipped = Arr.filter(summaries, (summary) => summary.skipped != null).length
 			const perOrg = Arr.map(summaries, (summary) => ({
 				orgId: summary.orgId,
@@ -2660,286 +1081,6 @@ export class CloudflareAnalyticsService extends Context.Service<
 				perOrg,
 			} satisfies PollAllOrgsSummary
 		}).pipe(Effect.withSpan("CloudflareAnalyticsService.pollAllOrgs"))
-
-		const getStatus = Effect.fn("CloudflareAnalyticsService.getStatus")(function* (orgId: OrgId) {
-			const rows = yield* loadStateRows(orgId)
-			const zoneSettings = yield* loadZoneSettings(orgId)
-			const features = yield* loadFeatures(orgId)
-			const disabled = disabledDatasets(features)
-			const settingsOf = (accountId: string) => zoneSettings.get(accountId) ?? WATCH_ALL_ZONES
-			// A switched-off feature reads as not collecting, so its rows never look stalled.
-			const toZone = (row: CloudflareAnalyticsStateRow): CloudflareAnalyticsZoneStatusFields => ({
-				id: row.zoneId,
-				name: row.zoneName ?? row.zoneId,
-				enabled: row.enabled && !disabled.has(row.dataset),
-				watched: isZoneWatched(settingsOf(row.accountId), row.zoneId),
-				lastSyncedAt: row.lastSuccessAt,
-				lastError: row.lastError,
-				watermarkAt: row.watermarkAt,
-				backfillAt: row.backfillAt,
-			})
-			const toWorkers = (row: CloudflareAnalyticsStateRow): CloudflareAnalyticsWorkersStatusFields => ({
-				enabled: row.enabled && !disabled.has(row.dataset),
-				lastSyncedAt: row.lastSuccessAt,
-				lastError: row.lastError,
-				watermarkAt: row.watermarkAt,
-				backfillAt: row.backfillAt,
-			})
-			const accountIds = [...new Set(Arr.map(rows, (row) => row.accountId))].sort()
-			const accounts = Arr.map(accountIds, (accountId): CloudflareAnalyticsAccountStatus => {
-				const accountRows = Arr.filter(rows, (row) => row.accountId === accountId)
-				const workersRow = Option.getOrUndefined(
-					Arr.findFirst(accountRows, (row) => row.dataset === WORKERS_DATASET),
-				)
-				return {
-					accountId,
-					zones: Arr.map(
-						Arr.filter(accountRows, (row) => row.dataset === HTTP_DATASET),
-						toZone,
-					).sort((a, b) => Str.localeCompare(b.name)(a.name)),
-					workers: workersRow ? toWorkers(workersRow) : null,
-					watchNewZones: settingsOf(accountId).watchNewZones,
-				}
-			})
-			// Merged legacy view: all accounts' zones (zone ids are globally unique), and the
-			// first workers row — matching the single-account shape existing consumers render.
-			const workersRow = Option.getOrUndefined(
-				Arr.findFirst(rows, (row) => row.dataset === WORKERS_DATASET),
-			)
-			return {
-				accounts,
-				zones: Arr.map(
-					Arr.filter(rows, (row) => row.dataset === HTTP_DATASET),
-					toZone,
-				).sort((a, b) => Str.localeCompare(b.name)(a.name)),
-				workers: workersRow ? toWorkers(workersRow) : null,
-			} satisfies CloudflareAnalyticsStatus
-		})
-
-		/**
-		 * Warehouse-derived ingest usage for the integrations page: hourly request volume,
-		 * datapoint counts, and the most recent metric timestamp per zone/Worker service.
-		 * Proves end-to-end delivery (data is queryable) rather than poller bookkeeping.
-		 */
-		const getUsage = Effect.fn("CloudflareAnalyticsService.getUsage")(function* (orgId: OrgId) {
-			const now = yield* Clock.currentTimeMillis
-			const windowStart = now - USAGE_WINDOW_MS
-
-			const connection = yield* oauth.getStatus(orgId)
-			if (!connection.connected) {
-				return new CloudflareUsageResponse({
-					windowStart,
-					windowEnd: now,
-					bucketSeconds: USAGE_BUCKET_SECONDS,
-					totalRequests: 0,
-					previousTotalRequests: 0,
-					firewallBlockedEvents: 0,
-					services: [],
-				})
-			}
-
-			const compiled = CH.compile(Integrations.cloudflareUsageQuery(), {
-				orgId,
-				bucketSeconds: USAGE_BUCKET_SECONDS,
-				startTime: toWarehouseDateTime64(windowStart),
-				endTime: toWarehouseDateTime64(now),
-			})
-			// Metrics flow through the ingest gateway, which routes each org to the SAME
-			// warehouse the gateway wrote to: a BYO-CH org's own ClickHouse when it is
-			// write-ready, otherwise managed Tinybird (the gateway's fallback). Mirror
-			// that decision here — pin to the ingest (Tinybird) config exactly when the
-			// org is NOT write-ready. Reading the org's CH unconditionally would return
-			// empty for drifted/not-ready BYO-CH orgs whose metrics landed in Tinybird.
-			const clickHouseReady = yield* orgClickHouse.isWarehouseWriteReady(orgId).pipe(
-				Effect.mapError(
-					(error) =>
-						new IntegrationsPersistenceError({
-							message: `Failed to resolve warehouse readiness: ${error.message}`,
-						}),
-				),
-			)
-			// Companion scalar stats (previous-24h total + firewall blocked count) share the
-			// readiness decision and run concurrently with the bucketed usage query.
-			const compiledStats = CH.compile(Integrations.cloudflareUsageStatsQuery(), {
-				orgId,
-				prevStartTime: toWarehouseDateTime64(windowStart - USAGE_WINDOW_MS),
-				currentStartTime: toWarehouseDateTime64(windowStart),
-				endTime: toWarehouseDateTime64(now),
-			})
-			const routeOptions = clickHouseReady ? {} : { route: "ingest" as const }
-			const [rows, statsRows] = yield* Effect.all(
-				[
-					warehouse.compiledQuery(systemTenant(orgId, SYSTEM_USER_ID), compiled, {
-						profile: "aggregation",
-						context: "cloudflareUsage",
-						...routeOptions,
-					}),
-					warehouse.compiledQuery(systemTenant(orgId, SYSTEM_USER_ID), compiledStats, {
-						profile: "aggregation",
-						context: "cloudflareUsageStats",
-						...routeOptions,
-					}),
-				],
-				{ concurrency: 2 },
-			).pipe(
-				Effect.mapError(
-					(error) =>
-						new IntegrationsPersistenceError({
-							message: `Failed to load Cloudflare usage: ${error.message}`,
-						}),
-				),
-			)
-			// Single-row aggregate; absent when the org has no matching rows at all.
-			const stats = statsRows[0]
-			const previousTotalRequests = Math.round(stats?.previousRequests ?? 0)
-			const firewallBlockedEvents = Math.round(stats?.firewallBlockedEvents ?? 0)
-
-			interface ServiceAgg {
-				buckets: Array<CloudflareUsageBucket>
-				totalRequests: number
-				totalDatapoints: number
-				lastDataAt: number | null
-			}
-			const byService = new Map<string, ServiceAgg>()
-			for (const row of rows) {
-				const agg = byService.get(row.serviceName) ?? {
-					buckets: [],
-					totalRequests: 0,
-					totalDatapoints: 0,
-					lastDataAt: null,
-				}
-				// `requests`/`datapoints` are already decoded to numbers by the query's
-				// derived row schema (`CHNumber` coerces ClickHouse's string-quoted 64-bit
-				// ints). Round requests since counts are integers.
-				const requests = Math.round(row.requests)
-				const datapoints = row.datapoints
-				agg.buckets.push(
-					new CloudflareUsageBucket({
-						bucketStart: parseWarehouseDateTime(row.bucket),
-						requests,
-						datapoints,
-					}),
-				)
-				agg.totalRequests += requests
-				agg.totalDatapoints += datapoints
-				const lastMs = parseWarehouseDateTime(row.lastTimeUnix)
-				if (Number.isFinite(lastMs)) {
-					agg.lastDataAt = agg.lastDataAt == null ? lastMs : Math.max(agg.lastDataAt, lastMs)
-				}
-				byService.set(row.serviceName, agg)
-			}
-
-			const SERVICE_KINDS: ReadonlyArray<readonly ["worker" | "queue" | "zone", string]> = [
-				["worker", WORKER_SERVICE_PREFIX],
-				["queue", QUEUE_SERVICE_PREFIX],
-				["zone", ZONE_SERVICE_PREFIX],
-			]
-			const KIND_ORDER: Record<"zone" | "worker" | "queue", number> = {
-				zone: 0,
-				worker: 1,
-				queue: 2,
-			} satisfies Record<"zone" | "worker" | "queue", number>
-			const services = Arr.map([...byService.entries()], ([serviceName, agg]) => {
-				const match = Option.getOrUndefined(
-					Arr.findFirst(SERVICE_KINDS, ([, prefix]) => Str.startsWith(prefix)(serviceName)),
-				)
-				return new CloudflareServiceUsage({
-					serviceName,
-					kind: match?.[0] ?? ("zone" as const),
-					displayName: match ? Str.slice(match[1].length)(serviceName) : serviceName,
-					totalRequests: agg.totalRequests,
-					totalDatapoints: agg.totalDatapoints,
-					lastDataAt: agg.lastDataAt,
-					buckets: agg.buckets,
-				})
-			}).sort((a, b) =>
-				a.kind === b.kind
-					? Str.localeCompare(b.displayName)(a.displayName)
-					: KIND_ORDER[a.kind] - KIND_ORDER[b.kind],
-			)
-
-			return new CloudflareUsageResponse({
-				windowStart,
-				windowEnd: now,
-				bucketSeconds: USAGE_BUCKET_SECONDS,
-				totalRequests: Arr.reduce(services, 0, (sum, s) => sum + s.totalRequests),
-				previousTotalRequests,
-				firewallBlockedEvents,
-				services,
-			})
-		})
-
-		/** The full HTTP-facing integration status (connections + analytics collection state). */
-		const getIntegrationStatus = Effect.fn("CloudflareAnalyticsService.getIntegrationStatus")(function* (
-			orgId: OrgId,
-		) {
-			const connection = yield* oauth.getStatus(orgId)
-			if (!connection.connected) {
-				return new CloudflareIntegrationStatus({
-					connected: false,
-					accountId: null,
-					accountName: null,
-					connectedByUserId: null,
-					scope: null,
-					analyticsCapable: false,
-					connectedAt: null,
-					accounts: [],
-					zones: [],
-					workers: null,
-					features: ALL_CLOUDFLARE_FEATURES,
-				})
-			}
-			const analytics = yield* getStatus(orgId)
-			const features = yield* loadFeatures(orgId)
-			const analyticsByAccount = new Map(
-				Arr.map(analytics.accounts, (account) => [account.accountId, account]),
-			)
-			const accounts = Arr.map(connection.accounts, (account) => {
-				const accountAnalytics = analyticsByAccount.get(account.accountId)
-				return new CloudflareConnectedAccountStatus({
-					accountId: account.accountId,
-					accountName: account.accountName,
-					connectedByUserId: decodeUserIdSync(account.connectedByUserId),
-					scope: account.scope,
-					analyticsCapable: hasAnalyticsScopes(account.scope),
-					revoked: account.revoked,
-					zones: Arr.map(
-						accountAnalytics?.zones ?? [],
-						(zone) => new CloudflareAnalyticsZoneStatus(zone),
-					),
-					workers: accountAnalytics?.workers
-						? new CloudflareAnalyticsWorkersStatus(accountAnalytics.workers)
-						: null,
-					watchNewZones: accountAnalytics?.watchNewZones ?? WATCH_ALL_ZONES.watchNewZones,
-				})
-			})
-			// Legacy top-level view: first (oldest) connection's identity + every CONNECTED
-			// account's zones. State rows of since-disconnected accounts stay in Postgres
-			// (they resume the watermark on reconnect) but must not render as live zones.
-			const primary = Arr.headNonEmpty(connection.accounts)
-			const mergedZones = Arr.flatMap(accounts, (account) => account.zones).sort((a, b) =>
-				Str.localeCompare(b.name)(a.name),
-			)
-			const mergedWorkers =
-				Option.getOrUndefined(Arr.findFirst(accounts, (account) => account.workers != null))
-					?.workers ?? null
-			return new CloudflareIntegrationStatus({
-				connected: true,
-				accountId: primary.accountId,
-				accountName: primary.accountName,
-				connectedByUserId: decodeUserIdSync(primary.connectedByUserId),
-				scope: primary.scope,
-				analyticsCapable: Arr.some(
-					accounts,
-					(account) => account.analyticsCapable && !account.revoked,
-				),
-				connectedAt: connection.connectedAt,
-				accounts,
-				zones: mergedZones,
-				workers: mergedWorkers,
-				features,
-			})
-		})
 
 		/**
 		 * Recovery hook for reconnect: clears the disabled/error state a revoked-token error left
@@ -2992,223 +1133,11 @@ export class CloudflareAnalyticsService extends Context.Service<
 			)
 		})
 
-		/**
-		 * Store one account's zone choice and pause or resume the zones whose choice changed. Drift
-		 * from a failed write or a racing tick is repaired by the next discovery pass.
-		 */
-		const setZoneSettings = Effect.fn("CloudflareAnalyticsService.setZoneSettings")(function* (
-			orgId: OrgId,
-			userId: UserId,
-			update: ZoneSettingsUpdate,
-		) {
-			yield* Effect.annotateCurrentSpan({ orgId, "maple.cloudflare.account_id": update.accountId })
-			const accountRows = yield* loadStateRows(orgId, update.accountId)
-			if (accountRows.length === 0) {
-				return yield* new IntegrationsValidationError({
-					message: `Cloudflare account ${update.accountId} is not connected`,
-				})
-			}
-			const zoneRows = Arr.filter(
-				accountRows,
-				(row) => DATASET_BY_ID.get(row.dataset)?.scope === "zone",
-			)
-			const known = new Set(Arr.map(zoneRows, (row) => row.zoneId))
-			const unknown = Option.getOrUndefined(
-				Arr.findFirst(update.zones, (zone) => !known.has(zone.zoneId)),
-			)
-			if (unknown !== undefined) {
-				return yield* new IntegrationsValidationError({
-					message: `Zone ${unknown.zoneId} is not on Cloudflare account ${update.accountId}`,
-				})
-			}
-			const previous =
-				(yield* loadZoneSettings(orgId, update.accountId)).get(update.accountId) ?? WATCH_ALL_ZONES
-			const next: ZoneWatchSettings = {
-				watchNewZones: update.watchNewZones,
-				zoneOverrides: Rec.fromEntries(Arr.map(update.zones, (zone) => [zone.zoneId, zone.watched])),
-			}
-			const now = yield* Clock.currentTimeMillis
-			yield* dbExecute((db) =>
-				db.run(
-					PG.insertInto(CloudflareZoneSettings)
-						.values({
-							orgId,
-							accountId: update.accountId,
-							watchNewZones: next.watchNewZones,
-							zoneOverrides: next.zoneOverrides,
-							createdAt: now,
-							updatedAt: now,
-							updatedBy: userId,
-						})
-						.onConflictDoUpdate({
-							target: ["orgId", "accountId"],
-							set: () => ({
-								watchNewZones: next.watchNewZones,
-								zoneOverrides: next.zoneOverrides,
-								updatedAt: now,
-								updatedBy: userId,
-							}),
-						}),
-				),
-			)
-			const changed = Arr.filter(
-				zoneRows,
-				(row) => isZoneWatched(previous, row.zoneId) !== isZoneWatched(next, row.zoneId),
-			)
-			const paused = Arr.filter(changed, (row) => !isZoneWatched(next, row.zoneId))
-			const resumed = Arr.filter(changed, (row) => isZoneWatched(next, row.zoneId))
-			yield* updateRows(
-				Arr.map(paused, (row) => row.id),
-				{ enabled: false, updatedAt: now },
-			)
-			yield* updateRows(
-				Arr.map(
-					Arr.filter(resumed, (row) => !cloudflareDatasetUnavailable(row.settingsJson)),
-					(row) => row.id,
-				),
-				{ enabled: true, updatedAt: now },
-			)
-			// A resumed zone may have left Cloudflare while paused; rediscover before polling it.
-			if (resumed.length > 0) {
-				yield* updateRows(
-					Arr.map(
-						Arr.filter(
-							accountRows,
-							(row) => row.dataset === WORKERS_DATASET && row.zoneId === "",
-						),
-						(row) => row.id,
-					),
-					{ discoveredAt: null, updatedAt: now },
-				)
-			}
-			yield* Effect.annotateCurrentSpan({
-				"maple.cloudflare.rows_paused": paused.length,
-				"maple.cloudflare.rows_resumed": resumed.length,
-			})
-		})
-
-		const setFeatures = Effect.fn("CloudflareAnalyticsService.setFeatures")(function* (
-			orgId: OrgId,
-			userId: UserId,
-			update: CloudflareFeatureSettingsRequest,
-		) {
-			yield* Effect.annotateCurrentSpan({ orgId })
-			if (!(yield* oauth.getStatus(orgId)).connected) {
-				return yield* new IntegrationsNotConnectedError({ message: "Cloudflare is not connected" })
-			}
-			// Only the switches sent: a concurrent save of another one keeps its value.
-			const set = {
-				...(update.httpTrafficEnabled !== undefined && {
-					httpTrafficEnabled: update.httpTrafficEnabled,
-				}),
-				...(update.firewallEnabled !== undefined && { firewallEnabled: update.firewallEnabled }),
-				...(update.dnsEnabled !== undefined && { dnsEnabled: update.dnsEnabled }),
-				...(update.workersEnabled !== undefined && { workersEnabled: update.workersEnabled }),
-				...(update.queuesEnabled !== undefined && { queuesEnabled: update.queuesEnabled }),
-				...(update.durableObjectsEnabled !== undefined && {
-					durableObjectsEnabled: update.durableObjectsEnabled,
-				}),
-			}
-			const current = yield* loadFeatures(orgId)
-			if (Rec.isEmptyRecord<string, unknown>(set)) return current
-			const now = yield* Clock.currentTimeMillis
-			// A feature turned back on starts from now: neither its head nor its backfill reads the off window.
-			const horizon = floorToBucket(now - SAFETY_LAG_MS)
-			const backfillDone = floorToBucket(now - SAFETY_LAG_MS - BACKFILL_MS)
-			const { next, resumed } = yield* dbExecute((db) =>
-				db.transaction(
-					Effect.gen(function* () {
-						const rows = yield* db.run(
-							PG.insertInto(CloudflareFeatureSettings)
-								.values({
-									orgId,
-									...ALL_CLOUDFLARE_FEATURES,
-									...set,
-									createdAt: now,
-									updatedAt: now,
-									updatedBy: userId,
-								})
-								.onConflictDoUpdate({
-									target: ["orgId"],
-									set: () => ({ ...set, updatedAt: now, updatedBy: userId }),
-								})
-								.returning(),
-						)
-						const stored = rows[0]
-						const next =
-							stored === undefined
-								? new CloudflareFeatureSwitches({ ...current, ...set })
-								: featureSwitchesOf(stored)
-						const stillOff = disabledDatasets(next)
-						const resumed = Arr.filter(
-							[...disabledDatasets(current)],
-							(dataset) => !stillOff.has(dataset),
-						)
-						const [firstResumed, ...restResumed] = resumed
-						if (firstResumed === undefined) return { next, resumed }
-						yield* db.run(
-							PG.update(CloudflareAnalyticsState)
-								.set({ watermarkAt: horizon, updatedAt: now })
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.dataset.in_(firstResumed, ...restResumed),
-									PG.or($.watermarkAt.isNull(), $.watermarkAt.lt(horizon)),
-								]),
-						)
-						yield* db.run(
-							PG.update(CloudflareAnalyticsState)
-								.set({ backfillAt: backfillDone, updatedAt: now })
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.dataset.in_(firstResumed, ...restResumed),
-									$.backfillAt.isNull(),
-								]),
-						)
-						return { next, resumed }
-					}),
-				),
-			)
-			yield* Effect.annotateCurrentSpan("maple.cloudflare.resumed_datasets", resumed.length)
-			return next
-		})
-
-		const findHttpZone = Effect.fn("CloudflareAnalyticsService.findHttpZone")(function* (
-			orgId: OrgId,
-			zoneName: string,
-		) {
-			yield* Effect.annotateCurrentSpan("orgId", orgId)
-			const rows = yield* dbExecute((db) =>
-				db.run(
-					PG.from(CloudflareAnalyticsState)
-						.select("zoneId", "accountId")
-						.where(($) => [
-							$.orgId.eq(orgId),
-							$.dataset.eq(HTTP_DATASET),
-							$.zoneName.eq(zoneName),
-							// A zone that moved between accounts (or belongs to one the grant no
-							// longer covers) leaves a disabled row behind; it names the wrong account.
-							$.enabled.eq(true),
-							// "" is a pre-multi-account orphan and names no account.
-							$.accountId.neq(""),
-						])
-						.orderBy(($) => [[$.updatedAt, "desc"]])
-						.limit(1),
-				),
-			)
-			return rows[0] ?? null
-		})
-
 		return {
 			pollAllOrgs,
 			pollOrg,
-			getStatus,
-			getIntegrationStatus,
-			getUsage,
-			listHyperdriveConfigs: listHyperdriveConfigsForOrg,
+			...statusAndSettings,
 			resetOrgState,
-			setZoneSettings,
-			setFeatures,
-			findHttpZone,
 		} satisfies CloudflareAnalyticsServiceApi
 	}),
 }) {

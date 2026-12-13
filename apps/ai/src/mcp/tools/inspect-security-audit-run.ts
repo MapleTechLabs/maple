@@ -1,4 +1,13 @@
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { InspectSecurityAuditRunOutput } from "@maple/domain/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
@@ -18,7 +27,7 @@ const EVENT_CHARS = 300
 
 type Output = typeof InspectSecurityAuditRunOutput.Type
 
-const isoOf = (ms: number) => new Date(ms).toISOString()
+const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 /** Units the run did not settle first: they are what "what did it skip" asks about. */
 const UNIT_ORDER = [
@@ -95,7 +104,7 @@ export function registerInspectSecurityAuditRunTool(server: McpToolRegistrar) {
 					{ concurrency: 4 },
 				).pipe(Effect.mapError(storeError))
 				return Option.fromUndefinedOr(
-					Arr.flatten(pages).toSorted((a, b) => b.startedAt - a.startedAt)[0],
+					Arr.flatten(pages).toSorted((a, b) => Num.subtract(b.startedAt, a.startedAt))[0],
 				)
 			})
 			const found =
@@ -122,12 +131,12 @@ export function registerInspectSecurityAuditRunTool(server: McpToolRegistrar) {
 			).pipe(Effect.mapError(storeError))
 
 			const byStatus = Arr.reduce(units, Rec.empty<string, number>(), (acc, unit) =>
-				Rec.set(acc, unit.status, (acc[unit.status] ?? 0) + 1),
+				Rec.set(acc, unit.status, Num.increment(acc[unit.status] ?? 0)),
 			)
 			const ranked = units.toSorted((a, b) =>
 				unitRank(a.status) !== unitRank(b.status)
-					? unitRank(a.status) - unitRank(b.status)
-					: a.wave - b.wave,
+					? Num.subtract(unitRank(a.status), unitRank(b.status))
+					: Num.subtract(a.wave, b.wave),
 			)
 			const unsettled = Arr.filter(units, (u) => unitRank(u.status) < unitRank("candidate")).length
 			const notes = [
@@ -169,8 +178,8 @@ export function registerInspectSecurityAuditRunTool(server: McpToolRegistrar) {
 					})),
 				},
 				findings: Arr.map(
-					findings.toSorted(
-						(a, b) => SEVERITY_RANK[codeSeverityOf(a)] - SEVERITY_RANK[codeSeverityOf(b)],
+					findings.toSorted((a, b) =>
+						Num.subtract(SEVERITY_RANK[codeSeverityOf(a)], SEVERITY_RANK[codeSeverityOf(b)]),
 					),
 					(f) => ({
 						fingerprint: f.fingerprint,
@@ -204,7 +213,10 @@ export function registerInspectSecurityAuditRunTool(server: McpToolRegistrar) {
 					costUsd:
 						e.detail === null || e.detail.costUsd === null
 							? null
-							: Math.round(aiCreditsUsd(e.detail.costUsd) * 100) / 100,
+							: Num.divideUnsafe(
+									Num.round(Num.multiply(aiCreditsUsd(e.detail.costUsd), 100), 0),
+									100,
+								),
 				})),
 				eventsShown: events.length,
 				notes,
@@ -256,8 +268,8 @@ export function registerInspectSecurityAuditRunTool(server: McpToolRegistrar) {
 					doc.text(
 						Arr.join(
 							Arr.map(
-								Rec.toEntries(output.coverage.byStatus).toSorted(
-									([a], [b]) => unitRank(a) - unitRank(b),
+								Rec.toEntries(output.coverage.byStatus).toSorted(([a], [b]) =>
+									Num.subtract(unitRank(a), unitRank(b)),
 								),
 								([status, n]) => `${status} ${n}`,
 							),

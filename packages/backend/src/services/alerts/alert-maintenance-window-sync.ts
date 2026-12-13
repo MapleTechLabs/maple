@@ -11,7 +11,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertMaintenanceWindows, AlertSilences } from "@maple/db/tables"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import type { DecodedMaintenanceWindow } from "./alert-maintenance-window-store"
 
 const decodeSilenceIdSync = Schema.decodeUnknownSync(AlertSilenceIdSchema)
@@ -119,7 +119,7 @@ export const syncWindow = (
 		const occurrences = maintenanceOccurrences(
 			window.schedule,
 			nowMs,
-			nowMs + MAINTENANCE_MATERIALIZE_HORIZON_MS,
+			Num.sum(nowMs, MAINTENANCE_MATERIALIZE_HORIZON_MS),
 		)
 		const startedStarts = Arr.map(
 			Arr.filter(occurrences, (occurrence) => occurrence.startsAtMs <= nowMs),
@@ -174,5 +174,8 @@ export const syncWindow = (
 				? Effect.succeed(0)
 				: setRow(row.id, { endsAt: occurrence.endsAtMs })
 		})
-		return ended.length + stale.length + Arr.reduce(writes, 0, (sum, count) => sum + count)
+		return Num.sum(
+			Num.sum(ended.length, stale.length),
+			Arr.reduce(writes, 0, (sum, count) => Num.sum(sum, count)),
+		)
 	})

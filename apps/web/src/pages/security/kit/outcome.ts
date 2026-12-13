@@ -5,7 +5,7 @@ import {
 	ORG_SPEND_LIMIT_REACHED,
 } from "@maple/domain/security-audit"
 import { incompleteReasonLabel } from "./format"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 // What a run found and why it stopped, in the words a person reads: stop reasons, leads, unit
 // names and event sentences.
@@ -177,7 +177,10 @@ const reasonOf = (code: string): StopReason => {
 	const split = Str.indexOf(":")(code)
 	const key = Option.match(split, { onNone: () => code, onSome: (index) => Str.slice(0, index)(code) })
 	const copy = REASON_COPY.get(key)?.(
-		Option.match(split, { onNone: () => "", onSome: (index) => Str.trim(Str.slice(index + 1)(code)) }),
+		Option.match(split, {
+			onNone: () => "",
+			onSome: (index) => Str.trim(Str.slice(Num.increment(index))(code)),
+		}),
 	)
 	if (copy !== undefined) return copy
 	const label = incompleteReasonLabel(code)
@@ -256,7 +259,7 @@ export const stopNoteOf = (incompleteReason: string | null, gaps: number): StopN
 export const stopSummaryOf = (incompleteReason: string | null): string => {
 	const reasons = stopReasonsOf(incompleteReason)
 	const first = reasons[0]?.short ?? "stopped early"
-	return reasons.length > 1 ? `${first} · +${reasons.length - 1} more` : first
+	return reasons.length > 1 ? `${first} · +${Num.decrement(reasons.length)} more` : first
 }
 
 /** `2 confirmed · 6 to validate`, `6 to validate`, or `none open`. */

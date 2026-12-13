@@ -9,7 +9,19 @@ import {
 	type AnomalySignalType,
 } from "@maple/domain/http"
 import { AlertRuleId, AnomalyIncidentId, type ErrorIssueId, type OrgId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Effect, HashMap, HashSet, Layer, Option, Result, Schema } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	HashMap,
+	HashSet,
+	Layer,
+	Option,
+	Result,
+	Schema,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { lockOrgAlertRules, makePersistenceError } from "../alert-persistence"
@@ -103,7 +115,7 @@ const detectionEnabled = (rows: ReadonlyArray<{ readonly enabled: boolean }>): b
 const DEFAULT_RULE_NAMES = [
 	DEFAULT_ANOMALY_RULE_NAME,
 	DEFAULT_ANOMALY_RULE_FALLBACK_NAME,
-	...Arr.makeBy(8, (index) => `${DEFAULT_ANOMALY_RULE_NAME} (default ${index + 2})`),
+	...Arr.makeBy(8, (index) => `${DEFAULT_ANOMALY_RULE_NAME} (default ${Num.sum(index, 2)})`),
 ]
 
 /**
@@ -275,7 +287,7 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 					}
 				})
 				yield* Effect.annotateCurrentSpan({
-					"maple.alert.observation_count": firing.length + ended.length,
+					"maple.alert.observation_count": Num.sum(firing.length, ended.length),
 					"maple.anomaly.ended_count": ended.length,
 				})
 				return [...firing, ...ended]

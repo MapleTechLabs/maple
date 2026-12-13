@@ -11,7 +11,7 @@ import { Button } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { listKeyAction, listKeys } from "../../../kit/list-keys"
 import { AppRoute, hrefOf } from "../../../route"
@@ -134,7 +134,7 @@ const firstStateOf = (pages: PagesRead): FirstState => {
 
 /** The last page's cursor while it says there is more, and whether a later page is still loading. */
 const pagingOf = (pages: PagesRead): Readonly<{ cursor: string | null; isLoadingMore: boolean }> => {
-	const last = pages[pages.length - 1]
+	const last = pages[Num.decrement(pages.length)]
 	if (last === undefined) return { cursor: null, isLoadingMore: false }
 	if (pages.length > 1 && !AsyncResult.isSuccess(last.result) && !AsyncResult.isFailure(last.result))
 		return { cursor: null, isLoadingMore: true }
@@ -214,7 +214,7 @@ export const listPageImpl: ListImpl = {
 				ShowToast.make({ type: "error", title: failure.title, description: failure.message }),
 			),
 		ChangedSearchDraft: ($, { value }) => {
-			const searchGeneration = $.model.searchGeneration + 1
+			const searchGeneration = Num.increment($.model.searchGeneration)
 			return $.evolve({ searchDraft: value, searchGeneration }).run(
 				DebounceInvestigationsSearch.make({ generation: searchGeneration }),
 			)

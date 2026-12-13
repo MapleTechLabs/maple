@@ -1,5 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str } from "effect"
 import { AiAgentSpanSchema, AiGenAiValuesSchema } from "../gen-ai"
 import { BucketSeconds, TinybirdDateTime } from "../query-engine"
 import { SessionAuthorization } from "./current-tenant"
@@ -205,7 +205,7 @@ export const AI_SESSION_DETAILS_MAX_SESSIONS = 100
 /** The widest extent one details read accepts — the list's whole retention,
  *  which a page ranked by cost over a sparse month can span. Past it the read
  *  is a scan of partitions no page can have come from. */
-export const AI_SESSION_DETAILS_MAX_EXTENT_MS = 31 * 24 * 60 * 60_000
+export const AI_SESSION_DETAILS_MAX_EXTENT_MS = Num.multiply(Num.multiply(Num.multiply(31, 24), 60), 60_000)
 
 /** `TinybirdDateTime` is UTC without a zone marker. */
 const tinybirdDateTimeMs = (value: string): number => Date.parse(`${Str.replace(" ", "T")(value)}Z`)
@@ -235,7 +235,10 @@ export class ListAiSessionDetailsRequest extends Schema.Class<ListAiSessionDetai
 		// inverted or retention-wide one is refused here rather than run.
 		Schema.makeFilter(
 			(request: { readonly startTime: string; readonly endTime: string }) => {
-				const extentMs = tinybirdDateTimeMs(request.endTime) - tinybirdDateTimeMs(request.startTime)
+				const extentMs = Num.subtract(
+					tinybirdDateTimeMs(request.endTime),
+					tinybirdDateTimeMs(request.startTime),
+				)
 				// The pattern admits `2026-13-45 99:99:99`, which parses to NaN and
 				// would slip past both comparisons below.
 				if (Number.isNaN(extentMs)) return "startTime and endTime must be valid datetimes"

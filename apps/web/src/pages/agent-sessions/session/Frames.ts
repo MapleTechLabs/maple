@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The session page's quiet states: loading, failed, not found, and a large session's load indicator. */
+import * as Num from "effect/Number"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -87,7 +88,10 @@ export const LoadIndicator = <M>(h: Html.H<M>, options: LoadIndicatorOptions<M>)
 	const isAgent = progress.phase === "agent"
 	const loaded = isAgent ? progress.loadedAgentSpans : progress.loadedSpans
 	const total = totals === undefined ? undefined : isAgent ? totals.aiSpanCount : totals.spanCount
-	const fraction = total === undefined || total <= 0 ? undefined : Math.min(1, loaded / total)
+	const fraction =
+		total === undefined || total <= 0
+			? undefined
+			: Num.ReducerMin.combine(1, Num.divideUnsafe(loaded, total))
 	return h.div
 		.attrs({
 			"data-testid": "session-load-indicator",
@@ -104,7 +108,7 @@ export const LoadIndicator = <M>(h: Html.H<M>, options: LoadIndicatorOptions<M>)
 				),
 			),
 			Meter(h, {
-				value: fraction ?? 1 / 3,
+				value: fraction ?? Num.divideUnsafe(1, 3),
 				fillClassName: "bg-primary/70",
 				track: "muted",
 				className: "h-0.5 w-40",

@@ -27,7 +27,7 @@ import {
 	PlanetscaleEvents,
 	type ErrorIssueRow,
 } from "@maple/db/tables"
-import { Clock, Effect, Option, Result, Schema, String as Str } from "effect"
+import { DateTime, Number as Num, Clock, Effect, Option, Result, Schema, String as Str } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { secretsEqual } from "@maple/backend/services/auth/secret-equal"
@@ -89,20 +89,26 @@ const EpochMillisSchema = Schema.Int.check(
 	Schema.isGreaterThanOrEqualTo(0),
 	Schema.isLessThanOrEqualTo(8_640_000_000_000_000),
 )
-const validDate = (epochMs: number): Date => new Date(Schema.decodeSync(EpochMillisSchema)(epochMs))
+const validDate = (epochMs: number): Date =>
+	DateTime.toDateUtc(DateTime.makeUnsafe(Schema.decodeSync(EpochMillisSchema)(epochMs)))
 
 export const planetScaleWebhookTimestampMillis = (payload: PlanetScaleWebhookPayload): number | null => {
 	if (payload.timestamp == null || !Number.isFinite(payload.timestamp) || payload.timestamp <= 0)
 		return null
-	const epochMs = Math.trunc(payload.timestamp * 1_000)
+	const epochMs = Math.trunc(Num.multiply(payload.timestamp, 1_000))
 	return Number.isSafeInteger(epochMs) ? epochMs : null
 }
 
 // Accepted age of the signed `timestamp`, +/-7 days: wide enough for PlanetScale retries
 // after an outage, well inside the 90-day receipt dedupe window that absorbs replays.
-export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 7 * 24 * 60 * 60
-export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS =
-	PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS * 1_000
+export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = Num.multiply(
+	Num.multiply(Num.multiply(7, 24), 60),
+	60,
+)
+export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS = Num.multiply(
+	PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS,
+	1_000,
+)
 
 export type PlanetScaleTimestampCheck =
 	| { readonly _tag: "ok"; readonly timestampMs: number }
@@ -116,7 +122,7 @@ export const checkPlanetScaleWebhookTimestamp = (
 ): PlanetScaleTimestampCheck => {
 	const timestampMs = planetScaleWebhookTimestampMillis(payload)
 	if (timestampMs === null) return { _tag: "missing" }
-	const driftMs = Math.abs(nowMs - timestampMs)
+	const driftMs = Math.abs(Num.subtract(nowMs, timestampMs))
 	return driftMs > toleranceMs ? { _tag: "stale", timestampMs, driftMs } : { _tag: "ok", timestampMs }
 }
 
@@ -280,7 +286,7 @@ export const projectPlanetScaleWebhookEvent = (
 		const decoded = yield* Schema.decodeResult(ProjectionInputSchema)(input).pipe(
 			Result.mapError(invalid),
 		)
-		const observedAt = new Date(decoded.receivedAt).toISOString()
+		const observedAt = DateTime.formatIso(DateTime.makeUnsafe(decoded.receivedAt))
 		const signals = yield* Result.try({
 			try: () =>
 				PLANETSCALE_WEBHOOK_ADAPTER.normalize(
@@ -328,7 +334,7 @@ export const planetScaleWebhookPayloadFromEvent = (
 		}),
 	)(event).pipe(
 		Result.map(({ time, data }): PlanetScaleWebhookPayload => ({
-			timestamp: timestampMs(time) / 1000,
+			timestamp: Num.divideUnsafe(timestampMs(time), 1000),
 			event: data.event,
 			organization: data.organization,
 			database: data.database,
@@ -390,7 +396,9 @@ export const deployRequestNumber = (payload: PlanetScaleWebhookPayload): string 
 
 /** The lifecycle state a `deploy_request.*` / `branch.*` event represents. */
 const stateFromEvent = (event: string): string | null => {
-	return Option.getOrNull(Option.map(Str.indexOf(".")(event), (dot) => Str.slice(dot + 1)(event)))
+	return Option.getOrNull(
+		Option.map(Str.indexOf(".")(event), (dot) => Str.slice(Num.increment(dot))(event)),
+	)
 }
 
 /** The events Maple subscribes its registered webhooks to: every one the map below acts on. */
@@ -538,7 +546,8 @@ const BRANCH_STATE_VERB: Record<string, string> = {
  * backfill carries milliseconds. Both are truncated to the second so the same
  * transition from either source lands on one row under the dedupe index.
  */
-export const truncateToSecond = (epochMs: number): number => Math.floor(epochMs / 1000) * 1000
+export const truncateToSecond = (epochMs: number): number =>
+	Num.multiply(Math.floor(Num.divideUnsafe(epochMs, 1000)), 1000)
 
 export interface InsertPlanetScaleEventInput {
 	readonly orgId: OrgId

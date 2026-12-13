@@ -18,7 +18,7 @@ import {
 	type ChatSessionStub,
 	chatSessionClientFromStub,
 } from "@maple/domain/chat-session-stub"
-import { Effect, Fiber, Stream, Array as Arr } from "effect"
+import { Number as Num, Effect, Fiber, Stream, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { chatTurnEvents, ChatSessionUnreachable } from "./events.ts"
 
@@ -64,7 +64,8 @@ const promiseStub = (connections: ReadonlyArray<ReadonlyArray<ChatEvent>>): Chat
 		erase: () => Promise.resolve(false),
 		beginTurn: () => Promise.resolve(undefined),
 		settleProposal: () => Promise.resolve("unknown"),
-		subscribe: () => Promise.resolve(sse(connections[Math.min(opened++, connections.length - 1)] ?? [])),
+		subscribe: () =>
+			Promise.resolve(sse(connections[Num.ReducerMin.combine(opened++, connections.length - 1)] ?? [])),
 	}
 }
 

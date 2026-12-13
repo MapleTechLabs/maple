@@ -5,7 +5,7 @@
  * execute one `QuerySpec`.
  */
 
-import { Effect, Array as Arr, Option, Predicate } from "effect"
+import { Number as Num, Effect, Array as Arr, Option, Predicate } from "effect"
 import type { QueryComparisonMode, QuerySet } from "@maple/query-model"
 import { parseWarehouseDateTime, formatWarehouseDateTime } from "../datetime"
 import type { FormulaDraft, QueryRunResult } from "../formula-results"
@@ -182,7 +182,7 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 
 	const startMs = parseWarehouseDateTime(input.startTime)
 	const endMs = parseWarehouseDateTime(input.endTime)
-	const shiftMs = Number.isFinite(startMs) && Number.isFinite(endMs) ? endMs - startMs : 0
+	const shiftMs = Number.isFinite(startMs) && Number.isFinite(endMs) ? Num.subtract(endMs, startMs) : 0
 	let previousStartTime: string | null = null
 	let previousEndTime: string | null = null
 	let mergedPrevious: ReturnType<typeof mergeQueryRunResults> | null = null
@@ -190,8 +190,8 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 	let previousError: string | null = null
 
 	if (comparison.mode === "previous_period" && shiftMs > 0) {
-		previousStartTime = formatWarehouseDateTime(startMs - shiftMs)
-		previousEndTime = formatWarehouseDateTime(endMs - shiftMs)
+		previousStartTime = formatWarehouseDateTime(Num.subtract(startMs, shiftMs))
+		previousEndTime = formatWarehouseDateTime(Num.subtract(endMs, shiftMs))
 		// `allowFallback: false`: widening the comparison window would compare the
 		// requested period against a differently-sized one.
 		const previousWindow = yield* runQuerySetWindow(executor, {

@@ -2,11 +2,11 @@ import { createChartScene, type SceneNode } from "@tanstack/charts"
 import { describe, expect, test } from "vitest"
 import { infraMetricSpec } from "../infra-metric-chart"
 import { buildInfraMetric } from "./infra-metric"
-import { Array as Arr, Order } from "effect"
+import { DateTime, Array as Arr, Order } from "effect"
 
 const START = Date.UTC(2026, 11, 1, 12)
 const MINUTE = 60_000
-const bucket = (index: number) => new Date(START + index * MINUTE).toISOString()
+const bucket = (index: number) => DateTime.formatIso(DateTime.makeUnsafe(START + index * MINUTE))
 
 // 1-minute buckets; the workload reported in every bucket but the third.
 const rows = Arr.map([0, 1, 3, 4], (index) => ({

@@ -77,7 +77,7 @@ export const executeTracesTimeseries = Effect.fnUntraced(function* <T extends Qu
 			result: {
 				kind: "timeseries",
 				source: "traces",
-				data: groupAllMetricsTimeSeriesRows(rows, fillOptions),
+				data: groupAllMetricsTimeSeriesRows(rows, fillOptions, query.groupBy),
 			},
 		})
 	}

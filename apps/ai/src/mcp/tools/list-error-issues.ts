@@ -1,6 +1,6 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { formatNumber, truncate } from "../lib/format"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { ListErrorIssuesOutput } from "@maple/domain/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
@@ -103,7 +103,7 @@ const issueTable = (output: Output) => {
 
 const decodeCursor = Schema.decodeUnknownEffect(IssueListCursor)
 
-const LABEL_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000
+const LABEL_LOOKBACK_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60), 1000)
 
 /**
  * Span-derived labels ("GET 404 /api/org") for error issues stored as "Unknown Error".
@@ -124,8 +124,11 @@ const spanLabelsFor = (
 		(ms) => !Number.isNaN(ms),
 	)
 	if (seen.length === 0) return Effect.succeed(new Map<string, string>())
-	const endMs = Math.max(...seen) + 60_000
-	const startMs = Math.max(Math.min(...seen) - 60 * 60_000, endMs - LABEL_LOOKBACK_MS)
+	const endMs = Num.sum(Num.ReducerMax.combineAll(seen), 60_000)
+	const startMs = Num.ReducerMax.combine(
+		Num.subtract(Num.ReducerMin.combineAll(seen), Num.multiply(60, 60_000)),
+		Num.subtract(endMs, LABEL_LOOKBACK_MS),
+	)
 	return labelExceptionlessFingerprints({
 		fingerprintHashes: Arr.map(unlabelled, (i) => i.fingerprintHash),
 		timeRange: { startTime: formatWarehouseDateTime(startMs), endTime: formatWarehouseDateTime(endMs) },
@@ -311,7 +314,7 @@ export function registerListErrorIssuesTool(server: McpToolRegistrar) {
 			}
 
 			// Issues have no window; check the service name against the last 7 days of telemetry.
-			const lastWeek = resolveTimeRange(undefined, undefined, 24 * 7)
+			const lastWeek = resolveTimeRange(undefined, undefined, Num.multiply(24, 7))
 			const emptyHints =
 				issues.length === 0 && params.service !== undefined
 					? yield* emptyResultHints(

@@ -7,7 +7,7 @@ import type {
 } from "@maple/domain/http/v2"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { v2DeliveryToDocument } from "@maple/web-data/alerts/form-utils"
-import { Effect, Array as Arr, Ref } from "effect"
+import { Number as Num, Effect, Array as Arr, Ref } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 
@@ -39,8 +39,12 @@ export const listDeliveriesRaw = (incidentId?: AlertIncidentId) =>
 				},
 			})
 			const next = response.has_more ? response.next_cursor : null
-			yield* Ref.set(progress, { rows: [...rows, ...response.data], cursor: next, pages: pages + 1 })
-			return next !== null && pages + 1 < maxPages
+			yield* Ref.set(progress, {
+				rows: [...rows, ...response.data],
+				cursor: next,
+				pages: Num.increment(pages),
+			})
+			return next !== null && Num.increment(pages) < maxPages
 		})
 		yield* readPage.pipe(Effect.repeat({ while: (hasMore) => hasMore }))
 		// The list moves while it is read: a delivery added between two pages comes back twice.
@@ -151,7 +155,7 @@ export const withAcknowledgement = <R extends AlertIncidentRow>(
 export const listChatConnectors = Effect.gen(function* () {
 	const client = yield* MapleApiV2Client
 	const response = yield* client.chatIntegration.connectors()
-	return [...response.data].sort((a, b) => Number(b.id === "slack") - Number(a.id === "slack"))
+	return [...response.data].sort((a, b) => Num.subtract(Number(b.id === "slack"), Number(a.id === "slack")))
 }).pipe(Effect.orElseSucceed((): ReadonlyArray<V2ChatConnector> => []))
 
 /** The synced row as a request just resolved it, so the page shows it before the sync catches up. */

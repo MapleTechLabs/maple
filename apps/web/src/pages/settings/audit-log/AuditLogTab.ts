@@ -120,7 +120,8 @@ const filtersOf = ($: Step) => parseAuditLogSearch($.props.search)
 
 const isoToWarehouse = (iso: string | undefined): string | null =>
 	iso === undefined ? null : formatWarehouseDateTime(DateTime.toEpochMillis(DateTime.makeUnsafe(iso)))
-const warehouseToIso = (value: string): string => new Date(parseWarehouseDateTime(value)).toISOString()
+const warehouseToIso = (value: string): string =>
+	DateTime.formatIso(DateTime.makeUnsafe(parseWarehouseDateTime(value)))
 
 const toggled = (values: ReadonlyArray<string>, value: string) =>
 	values.includes(value) ? Arr.filter(values, (entry) => entry !== value) : [...values, value]

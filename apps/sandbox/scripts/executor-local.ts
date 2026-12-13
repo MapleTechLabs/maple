@@ -25,7 +25,7 @@ import {
 	ExecutorRunRequest,
 	ExecutorRunResponse,
 } from "@maple/domain/executor"
-import { Clock, Deferred, Duration, Effect, Schema, Semaphore, String as Str } from "effect"
+import { Number as Num, Clock, Deferred, Duration, Effect, Schema, Semaphore, String as Str } from "effect"
 import { GATEWAY_HOST } from "../src/executor-probe.ts"
 import {
 	type ExecResult,
@@ -39,7 +39,7 @@ import {
 const args = process.argv.slice(2)
 const repoDir = args.find((arg) => !Str.startsWith("--")(arg))
 const portAt = args.indexOf("--port")
-const port = portAt === -1 ? 8790 : Number(args[portAt + 1])
+const port = portAt === -1 ? 8790 : Number(args[Num.increment(portAt)])
 if (repoDir === undefined) {
 	console.error("usage: bun run executor:local <repo-dir> [--port 8790]")
 	process.exit(1)
@@ -83,8 +83,8 @@ const dockerExec = (container: string, script: string, timeoutMs: number, detach
 		])
 		let stdout = ""
 		let stderr = ""
-		child.stdout.on("data", (chunk) => (stdout += chunk))
-		child.stderr.on("data", (chunk) => (stderr += chunk))
+		child.stdout.on("data", (chunk) => (stdout = `${stdout}${chunk}`))
+		child.stderr.on("data", (chunk) => (stderr = `${stderr}${chunk}`))
 		child.on("error", (error) => Deferred.doneUnsafe(exited, Effect.fail(error.message)))
 		child.on("close", (code) => Deferred.doneUnsafe(exited, Effect.succeed(code)))
 		// Past its budget the command is killed; its close still reports what it printed.
@@ -96,7 +96,12 @@ const dockerExec = (container: string, script: string, timeoutMs: number, detach
 			}),
 		)
 		const finished = yield* Clock.currentTimeMillis
-		return { exitCode: code ?? -1, stdout, stderr, durationMs: finished - started } satisfies ExecResult
+		return {
+			exitCode: code ?? -1,
+			stdout,
+			stderr,
+			durationMs: Num.subtract(finished, started),
+		} satisfies ExecResult
 	})
 
 const host = (key: string): ExecutorHost => {

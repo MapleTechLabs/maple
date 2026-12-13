@@ -1,4 +1,15 @@
-import { Clock, Effect, Queue, Random, Stream, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Context,
+	Clock,
+	Effect,
+	Queue,
+	Random,
+	Stream,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import {
 	FAILURE_SENTENCE,
 	failureMessage,
@@ -14,6 +25,8 @@ import {
 	resume,
 	type RetryBudget,
 } from "./auto-retry-budget"
+
+const liveRandom = Context.get(Context.empty(), Random.Random)
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -75,7 +88,7 @@ export const networkAutoRetryProbes = <A>(retryKey: string, probe: () => A): Str
 				Effect.sync(() => {
 					const key = `${location.pathname} ${retryKey}`
 					budgets.forEach((budget, other) => {
-						if (now - budget.touchedAt >= RESUME_WINDOW_MS) budgets.delete(other)
+						if (Num.subtract(now, budget.touchedAt) >= RESUME_WINDOW_MS) budgets.delete(other)
 					})
 					budgets.set(key, resume(budgets.get(key), now, jitter))
 					const state = { timeout: 0 }
@@ -86,22 +99,25 @@ export const networkAutoRetryProbes = <A>(retryKey: string, probe: () => A): Str
 						state.timeout = window.setTimeout(
 							() => {
 								const due = budgets.get(key)
-								const at = Date.now()
+								const at = DateTime.nowUnsafe().epochMilliseconds
 								if (due !== undefined && at >= due.nextAt) {
 									const isUp = !document.hidden && navigator.onLine !== false
 									budgets.set(
 										key,
 										isUp
 											? // @effect-diagnostics-next-line globalRandom:off -- retry jitter in a DOM timer loop
-												probed(due, at, Math.random())
+												probed(due, at, liveRandom.nextDoubleUnsafe())
 											: // @effect-diagnostics-next-line globalRandom:off -- retry jitter in a DOM timer loop
-												postponed(due, at, Math.random()),
+												postponed(due, at, liveRandom.nextDoubleUnsafe()),
 									)
 									if (isUp) offer()
 								}
 								schedule()
 							},
-							Math.max(0, budget.nextAt - Date.now()),
+							Num.ReducerMax.combine(
+								0,
+								Num.subtract(budget.nextAt, DateTime.nowUnsafe().epochMilliseconds),
+							),
 						)
 					}
 					const onVisibilityChange = () => {

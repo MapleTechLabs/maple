@@ -11,7 +11,7 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { SsoMemberOption } from "../../../queries/settings-sso"
 
@@ -346,7 +346,7 @@ export const moveRow = (
 		{
 			onNone: () => rows,
 			onSome: (index) => {
-				const target = index + by
+				const target = Num.sum(index, by)
 				const row = rows[index]
 				const other = rows[target]
 				if (row === undefined || other === undefined) return rows

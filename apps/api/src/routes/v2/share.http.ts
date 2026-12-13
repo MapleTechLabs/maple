@@ -50,7 +50,7 @@ import {
 } from "@maple/backend/platform/signed-ids"
 import { ChatSessions } from "@maple/backend/platform/bindings"
 import { DashboardDocument, redactForShare, variablesForWidget } from "@maple/widgets/dashboard"
-import { Effect, Option, Redacted, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Redacted, Schema, Array as Arr, String as Str } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { ApiV2RateLimiter, shareOgRateLimitKey } from "@maple/backend/services/auth/ApiV2RateLimiter"
@@ -158,7 +158,7 @@ export const HttpV2SharePublicLive = HttpApiBuilder.group(MapleApiV2, "sharePubl
 		) {
 			const signature = Option.match(Str.indexOf(".")(chartId), {
 				onNone: () => chartId,
-				onSome: (dot) => Str.slice(dot + 1)(chartId),
+				onSome: (dot) => Str.slice(Num.increment(dot))(chartId),
 			})
 			const outcome = yield* rateLimiter.check(shareOgRateLimitKey(Str.slice(0, 24)(signature)))
 			if (outcome === "limited") {
