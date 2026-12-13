@@ -45,6 +45,7 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	"DashboardVersions",
 	"Dashboards",
 	"AlertDeliveryEvents",
+	"AlertDeliverySends",
 	// Before its incident: an event row references it.
 	"AlertIncidentEvents",
 	"AlertEscalationRuns",
