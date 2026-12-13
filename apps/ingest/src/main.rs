@@ -8324,7 +8324,7 @@ mod tests {
         schema_revision_is_compatible, AttributeMappingRow, AwsConnectionRow, ClickHouseTargetRow,
         ConnectorRow, GcpConnectorRow, KeyRow, OrgKeyRow, OrgRouting, PostgresKeyStore,
         PostgresTarget, PullSourceRow, SamplingPolicyRow, SourceRow, StaticKeyStore,
-        GCP_CONNECTORS_TABLE, POSTGRES_STATEMENT_TIMEOUT_OPTION,
+        GCP_CONNECTORS_TABLE,
     };
     use crate::resolvers::{
         cap_attribute_mappings, gcp_audience_matches, infer_ingest_key_type,
@@ -19884,7 +19884,7 @@ mod tests {
         }
 
         #[test]
-        fn postgres_config_enforces_tls_and_sets_statement_timeout() {
+        fn postgres_config_enforces_tls_and_sends_no_startup_options() {
             // Default sslmode=prefer and explicit sslmode=disable rejected when require_tls=true.
             assert!(parse_postgres_config("postgres://u:p@db.example.com:5432/maple", true).is_err());
             assert!(parse_postgres_config(
@@ -19898,30 +19898,13 @@ mod tests {
             )
             .is_err());
 
-            // sslmode=require accepted and gets statement_timeout=5000.
+            // The pooled endpoint rejects an `options` startup parameter, so none is added.
             let cfg = parse_postgres_config(
                 "postgres://u:p@db.example.com:5432/maple?sslmode=require",
                 true,
             )
             .expect("sslmode=require must pass require_tls=true");
-            assert_eq!(cfg.get_options(), Some(POSTGRES_STATEMENT_TIMEOUT_OPTION));
-
-            // Existing options are preserved; custom statement_timeout is not overridden.
-            let with_other = parse_postgres_config(
-                "postgres://u:p@db.example.com:5432/maple?options=-c%20search_path%3Dpublic",
-                false,
-            )
-            .unwrap();
-            assert_eq!(
-                with_other.get_options(),
-                Some("-c search_path=public -c statement_timeout=5000")
-            );
-            let with_timeout = parse_postgres_config(
-                "postgres://u:p@db.example.com:5432/maple?options=-c%20statement_timeout%3D2000",
-                false,
-            )
-            .unwrap();
-            assert_eq!(with_timeout.get_options(), Some("-c statement_timeout=2000"));
+            assert_eq!(cfg.get_options(), None);
         }
 
         #[tokio::test]
