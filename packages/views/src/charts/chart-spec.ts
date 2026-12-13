@@ -156,6 +156,8 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		/** `showPoints`: every point, none, or (absent) only isolated ones unless they fit. */
 		showPoints: Schema.optionalKey(Schema.Boolean),
 		axis: Schema.optionalKey(TimeseriesAxisSpec),
+		/** Room above the plot, for the marker layer's labels (deploys) that sit in a gutter. */
+		marginTop: Schema.optionalKey(Schema.Number),
 		/** `per_second`: rate values are already per second (PromQL); absent divides by the bucket. */
 		rateBasis: Schema.optionalKey(Schema.Literals(["per_bucket", "per_second"])),
 	},
@@ -188,6 +190,8 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		stacked: Schema.Boolean,
 		showTooltip: Schema.Boolean,
 		axis: Schema.optionalKey(TimeseriesAxisSpec),
+		/** Room above the plot, for the marker layer's labels (deploys) that sit in a gutter. */
+		marginTop: Schema.optionalKey(Schema.Number),
 		/** Series keys the legend has hidden; they are left out of the plot. */
 		hidden: Schema.optionalKey(Schema.Array(Schema.String)),
 		/** `per_second`: rate values are already per second (PromQL); absent divides by the bucket. */

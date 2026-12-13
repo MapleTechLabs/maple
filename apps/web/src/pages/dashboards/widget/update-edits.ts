@@ -282,6 +282,8 @@ export const editUpdate = {
 				? { ...state, seriesStatsEnabled: true, legendPosition: "bottom" }
 				: { ...state, seriesStatsEnabled: !state.seriesStatsEnabled },
 		),
+	ToggledExemplars: ($: $) =>
+		editState($, (state) => ({ ...state, exemplarsEnabled: !state.exemplarsEnabled })),
 	ClickedAddThreshold: ($: $) =>
 		editState($, (state) => ({
 			...state,

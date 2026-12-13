@@ -1,5 +1,11 @@
 import { DashboardDocument } from "@maple/domain/http"
-import { dataSourceQuerySet, dataSourceTransform, makeRouteDataSource } from "@maple/widgets/dashboard"
+import {
+	dataSourceQuerySet,
+	dataSourceTransform,
+	makeQueryDataSource,
+	makeRouteDataSource,
+} from "@maple/widgets/dashboard"
+import { createQueryDraft, resetQueryForDataSource } from "@maple/query-client/query-builder"
 import { Schema, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { setPanelType } from "./edits"
@@ -8,6 +14,8 @@ import {
 	buildDisplay,
 	buildSqlDisplay,
 	builderDataSourceOf,
+	hasLogAxis,
+	offersExemplars,
 	queryCapabilitiesOf,
 	statValueFieldOf,
 	toInitialState,
@@ -18,7 +26,7 @@ import {
 import { withRootOnly } from "../../../kit/query-builder/change"
 import { EDITOR_BOARD } from "../widget-states"
 import { rawSqlDataSourceOf } from "./raw-sql"
-import { storedOf } from "./widget.testing"
+import { boardWith, storedOf } from "./widget.testing"
 
 const widgetOf = (visualization: string, display: Readonly<Record<string, unknown>>): Widget => {
 	const document = Schema.decodeUnknownSync(DashboardDocument)({
@@ -237,5 +245,72 @@ describe("widget lowering of a stored chart", () => {
 		expect(withRootOnly('service.name = "api"', true)).toBe('service.name = "api" AND root_only = true')
 		expect(withRootOnly('service.name = "api" AND root_only = true', false)).toBe('service.name = "api"')
 		expect(withRootOnly("", true)).toBe("root_only = true")
+	})
+})
+
+describe("exemplars on a chart", () => {
+	const metricsQuery = (aggregation: string) => {
+		const draft = resetQueryForDataSource(createQueryDraft(0), "metrics")
+		return draft.dataSource === "metrics"
+			? {
+					...draft,
+					metricName: "http.server.request.duration",
+					metricType: "histogram" as const,
+					aggregation,
+				}
+			: draft
+	}
+	const chart = (aggregation: string, display: Readonly<Record<string, unknown>>) =>
+		storedOf(
+			boardWith(
+				"chart",
+				makeQueryDataSource({ resultShape: "timeseries", queries: [metricsQuery(aggregation)] }),
+				{ chartId: "query-builder-line", ...display },
+			),
+			"w",
+		)
+
+	test("the rail offers them on one metric line that reads as an observation does", () => {
+		expect(offersExemplars(toInitialState(chart("p95", {})), false)).toBe(true)
+		expect(offersExemplars(toInitialState(chart("count", {})), false)).toBe(false)
+		expect(offersExemplars(toInitialState(chart("p95", { chartId: "query-builder-bar" })), false)).toBe(
+			false,
+		)
+		// A line never stacks; an area does, and its bands are not the observations.
+		expect(offersExemplars({ ...toInitialState(chart("p95", {})), stacked: true }, false)).toBe(true)
+		const area = toInitialState(chart("p95", { chartId: "query-builder-area" }))
+		expect(offersExemplars({ ...area, stacked: false }, false)).toBe(true)
+		expect(offersExemplars({ ...area, stacked: true }, false)).toBe(false)
+	})
+
+	test("a widget kept on a log axis is offered none, and Apply drops a stored flag", () => {
+		const widget = chart("p95", { chartPresentation: { exemplars: true }, yAxis: { logScale: true } })
+		const state = toInitialState(widget)
+		expect(hasLogAxis(widget)).toBe(true)
+		expect(offersExemplars(state, hasLogAxis(widget))).toBe(false)
+		const display = buildDisplay(widget, state)
+		expect(display.yAxis?.logScale).toBe(true)
+		expect("exemplars" in (display.chartPresentation ?? {})).toBe(false)
+	})
+
+	test("the setting is written when on, and never written for a chart that cannot carry them", () => {
+		const widget = chart("p95", { chartPresentation: { exemplars: true, legend: "hidden" } })
+		const state = toInitialState(widget)
+		expect(state.exemplarsEnabled).toBe(true)
+		expect(buildDisplay(widget, state).chartPresentation?.exemplars).toBe(true)
+		expect(
+			"exemplars" in
+				(buildDisplay(widget, { ...state, exemplarsEnabled: false }).chartPresentation ?? {}),
+		).toBe(false)
+		// The stored flag does not survive a query it no longer fits.
+		const counted = { ...state, queries: [metricsQuery("count")] }
+		expect("exemplars" in (buildDisplay(widget, counted).chartPresentation ?? {})).toBe(false)
+	})
+
+	test("a Raw SQL or PromQL source writes none, though the draft keeps the builder's fitting query", () => {
+		const widget = chart("p95", { chartPresentation: { exemplars: true } })
+		const state = toInitialState(widget)
+		expect(offersExemplars(state, false)).toBe(true)
+		expect("exemplars" in (buildSqlDisplay(widget, state).chartPresentation ?? {})).toBe(false)
 	})
 })
