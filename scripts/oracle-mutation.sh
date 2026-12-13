@@ -5,7 +5,7 @@
 #   scripts/oracle-mutation.sh <package dir> <law test file> <owned file> [report dir]
 #
 # The test and owned paths are relative to the package. STRYKER_HOME holds the scratch install
-# (default /tmp/stryker; created when missing). STRYKER_INCREMENTAL names an incremental file to read
+# (default ~/.cache/maple-stryker, private to the user; created when missing). STRYKER_INCREMENTAL names an incremental file to read
 # and update, so a rerun only tests mutants whose code or tests changed. Reports land in the report
 # dir (default .stryker-reports/<owned file name>): mutation.html, mutation.json, work.tsv.
 set -euo pipefail
@@ -23,7 +23,7 @@ name=$(basename "$mutate" .ts)
 out=${4:-$root/.stryker-reports/$name}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-home=${STRYKER_HOME:-/tmp/stryker}
+home=${STRYKER_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/maple-stryker}
 incremental=${STRYKER_INCREMENTAL:-$out/incremental.json}
 
 # Stryker needs TypeScript 5's JS API and this repo is on TypeScript 7, so it lives outside the repo.
@@ -65,6 +65,16 @@ cat >"$config" <<EOF
 	"tempDirName": ".stryker-tmp"
 }
 EOF
+
+# Stryker's incremental mode tracks the mutated file and the test file, not what the test imports
+# (the law's model, lib/oracle). Drop the saved verdicts whenever anything else the suite reads changed.
+deps=$(cd "$root" && { git ls-files -s -- "$pkg" lib/oracle; git diff HEAD -- "$pkg" lib/oracle; } \
+	| grep -vF "$mutate" | git hash-object --stdin)
+if [[ "$(cat "$incremental.deps" 2>/dev/null || true)" != "$deps" ]]; then
+	rm -f "$incremental"
+	mkdir -p "$(dirname "$incremental")"
+	echo "$deps" >"$incremental.deps"
+fi
 
 # A fresh work file: the dry run records each judged test's work, mutant runs judge against it.
 rm -f "$out/work.tsv"
