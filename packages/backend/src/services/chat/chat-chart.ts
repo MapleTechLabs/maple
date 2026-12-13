@@ -26,7 +26,7 @@ import type { OrgId, ShareChartResponse } from "@maple/domain/http"
 import { ChartRanked, ChartTimeseries } from "@maple/domain/http"
 import { downsample, type ChartPoint } from "@maple/widgets/chart/static-chart"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec } from "effect"
 
 /**
  * Points kept per series. The alert card draws 60 across the same 720px and a
@@ -59,7 +59,7 @@ const MAX_SERIES = 12
  * a NaN coordinate in the plot, so the point is dropped instead of drawn.
  */
 const scaled = (value: number, scale: number): number | null => {
-	const result = value * scale
+	const result = Num.multiply(value, scale)
 	return Number.isFinite(result) ? result : null
 }
 
@@ -134,7 +134,7 @@ export const chatChartFrom = (
 
 /** How big a series draws, which is how it earns one of the {@link MAX_SERIES} slots. */
 const peak = (points: ReadonlyArray<ChartPoint>): number =>
-	Arr.reduce(points, 0, (max, [, value]) => Math.max(max, Math.abs(value)))
+	Arr.reduce(points, 0, (max, [, value]) => Num.ReducerMax.combine(max, Math.abs(value)))
 
 /**
  * `{ bucket, series: { … } }` rows turned inside out: one entry per series name.
@@ -161,11 +161,11 @@ const seriesOf = (spec: TimeseriesSpec, scale: number): ReadonlyArray<ChartTimes
 		// The renderer sorts, but downsampling picks extremes per stride and
 		// needs the strides to be time-ordered to mean anything.
 		points: downsample(
-			[...points].sort((a, b) => a[0] - b[0]),
+			[...points].sort((a, b) => Num.subtract(a[0], b[0])),
 			MAX_POINTS_PER_SERIES,
 		),
 	}))
-		.sort((a, b) => peak(b.points) - peak(a.points))
+		.sort((a, b) => Num.subtract(peak(b.points), peak(a.points)))
 		.slice(0, MAX_SERIES)
 }
 

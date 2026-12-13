@@ -11,7 +11,7 @@ import { ALERT_TEMPLATES } from "../model/shared/templates"
 import { suggestCriticalThreshold } from "./derive"
 import { asFormState, fromFormState, type RuleForm } from "./form"
 import type { SignalKind, TextField, Tier } from "./form"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 export const setText = (form: RuleForm, field: TextField, value: string): RuleForm => ({
 	...form,
@@ -35,7 +35,7 @@ export const setBreachMode = (form: RuleForm, mode: string): RuleForm => {
 	const required = Number(Str.trim(form.consecutiveBreachesRequired))
 	return {
 		...form,
-		breachesOutOf: Number.isInteger(required) && required > 0 ? String(required + 2) : "5",
+		breachesOutOf: Number.isInteger(required) && required > 0 ? String(Num.sum(required, 2)) : "5",
 	}
 }
 

@@ -97,10 +97,10 @@ const scanConnections = <C, S>(
 		fetchPage(offset).pipe(
 			Effect.flatMap((result) => {
 				const next = fold(state, result.data)
-				const read = offset + result.data.length
+				const read = Num.sum(offset, result.data.length)
 				if (read >= result.totalCount) return Effect.succeed(next)
 				// An empty page short of the total, or the page budget spent: the scan is incomplete.
-				if (result.data.length === 0 || page + 1 >= maxPages) {
+				if (result.data.length === 0 || Num.increment(page) >= maxPages) {
 					return Effect.fail(
 						new ClerkRequestError({
 							message: `Could not read all ${result.totalCount} enterprise connections`,
@@ -109,7 +109,7 @@ const scanConnections = <C, S>(
 						}),
 					)
 				}
-				return step(page + 1, read, next)
+				return step(Num.increment(page), read, next)
 			}),
 		)
 	return step(0, 0, initial)
@@ -397,7 +397,7 @@ export const makeClerkSsoGateway = (api: ClerkApi | undefined): ClerkSsoGatewayA
 			).pipe(
 				Effect.flatMap((result) => {
 					const all = Arr.appendAll(acc, result.data)
-					const next = offset + DOMAIN_PAGE_SIZE
+					const next = Num.sum(offset, DOMAIN_PAGE_SIZE)
 					return result.data.length < DOMAIN_PAGE_SIZE || next >= MAX_ORG_DOMAINS
 						? Effect.succeed(all)
 						: page(next, all)

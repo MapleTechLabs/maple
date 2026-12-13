@@ -36,7 +36,17 @@ import {
 	type ChartPoint,
 	type ChartUnit,
 } from "@maple/widgets/chart/static-chart"
-import { Array as Arr, DateTime, Duration, Effect, Order, Result, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	DateTime,
+	Duration,
+	Effect,
+	Order,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { describeCause } from "@maple/backend/platform/describe-cause"
 
@@ -82,10 +92,10 @@ export const chartWindow = (options: {
 	readonly nowMs: number
 	readonly windowMinutes: number
 }): { readonly fromMs: number; readonly toMs: number } => {
-	const windowMs = Math.max(1, options.windowMinutes) * 60_000
-	const lead = options.incidentStartedAtMs - windowMs * LEAD_WINDOWS
-	const floor = options.nowMs - windowMs * MIN_WINDOWS
-	return { fromMs: Math.min(lead, floor), toMs: options.nowMs }
+	const windowMs = Num.multiply(Num.ReducerMax.combine(1, options.windowMinutes), 60_000)
+	const lead = Num.subtract(options.incidentStartedAtMs, Num.multiply(windowMs, LEAD_WINDOWS))
+	const floor = Num.subtract(options.nowMs, Num.multiply(windowMs, MIN_WINDOWS))
+	return { fromMs: Num.ReducerMin.combine(lead, floor), toMs: options.nowMs }
 }
 
 /**

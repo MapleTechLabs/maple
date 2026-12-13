@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { Result, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Result, Schema, Array as Arr, Record as Rec } from "effect"
 import {
 	MapleCloudEventSchema,
 	type JsonValue,
@@ -9,7 +9,7 @@ import {
 } from "./model"
 import { timestampToEpochNanos } from "./predicate"
 
-export const MAX_CLOUD_EVENT_BYTES = 256 * 1024
+export const MAX_CLOUD_EVENT_BYTES = Num.multiply(256, 1024)
 
 export interface EventIdentityInput {
 	readonly tenantId: string

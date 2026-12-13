@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import {
 	type AwsAccountId,
 	type AwsConnectionId,
@@ -172,7 +172,7 @@ export const AWS_OIDC_AUDIENCE = "sts.amazonaws.com"
 export const awsOidcIssuer = (apiBaseUrl: string) => {
 	// A scan, not a `/\/+$/` regex: that one backtracks on a long run of slashes.
 	let end = apiBaseUrl.length
-	while (end > 0 && apiBaseUrl[end - 1] === "/") end--
+	while (end > 0 && apiBaseUrl[Num.decrement(end)] === "/") end = Num.decrement(end)
 	return `${Str.slice(0, end)(apiBaseUrl)}/oidc/aws`
 }
 
@@ -313,9 +313,9 @@ export const awsSetupPlan = (input: AwsSetupPlanInput): AwsSetupPlan => {
 }
 
 /** A stream delivers about every minute: this long without one, it has stopped. */
-export const AWS_STREAM_STALE_MS = 30 * 60_000
+export const AWS_STREAM_STALE_MS = Num.multiply(30, 60_000)
 /** A stream's first delivery comes minutes after its stack; past this after the role, it is not deployed. */
-export const AWS_FIRST_DELIVERY_MS = 30 * 60_000
+export const AWS_FIRST_DELIVERY_MS = Num.multiply(30, 60_000)
 
 /**
  * Where a connection's metric stream stands. `off`: none asked for. `waiting`: no delivery yet,
@@ -346,10 +346,12 @@ export const awsStreamState = (facts: AwsStreamFacts, now: number): AwsStreamSta
 	if (receivedAt === null) {
 		// Due once both the role and the stream asked for are past the window.
 		if (facts.verifiedAt === null) return { _tag: "waiting" }
-		const since = Math.max(facts.verifiedAt, facts.metricStreamChangedAt ?? 0)
-		return now - since > AWS_FIRST_DELIVERY_MS ? { _tag: "undelivered", since } : { _tag: "waiting" }
+		const since = Num.ReducerMax.combine(facts.verifiedAt, facts.metricStreamChangedAt ?? 0)
+		return Num.subtract(now, since) > AWS_FIRST_DELIVERY_MS
+			? { _tag: "undelivered", since }
+			: { _tag: "waiting" }
 	}
-	return now - receivedAt > AWS_STREAM_STALE_MS
+	return Num.subtract(now, receivedAt) > AWS_STREAM_STALE_MS
 		? { _tag: "silent", receivedAt }
 		: { _tag: "delivering", receivedAt }
 }

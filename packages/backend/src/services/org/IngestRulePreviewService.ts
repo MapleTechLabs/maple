@@ -1,16 +1,16 @@
 import { IngestRuleValidationError, type TenantContext, type WarehouseQueryError } from "@maple/domain/http"
 import { ingestRuleProblems, type IngestRuleSpec } from "@maple/domain/ingest-rules"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Context, Effect, Layer, Array as Arr, Option, Order } from "effect"
+import { Number as Num, Context, Effect, Layer, Array as Arr, Option, Order } from "effect"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 
 // The settings dry run: what a draft rule's conditions match in recently stored logs and spans,
 // and what dropping it would have kept off the bill.
 
-const MINUTE_MS = 60 * 1000
-const HOUR_MS = 60 * MINUTE_MS
-export const PREVIEW_WINDOW_MS = 24 * HOUR_MS
-const DAY_MINUTES = 24 * 60
+const MINUTE_MS = Num.multiply(60, 1000)
+const HOUR_MS = Num.multiply(60, MINUTE_MS)
+export const PREVIEW_WINDOW_MS = Num.multiply(24, HOUR_MS)
+const DAY_MINUTES = Num.multiply(24, 60)
 const TOP_SERVICES = 10
 /**
  * The most stored records one preview scans per signal. A busier day scans only the latest
@@ -26,15 +26,18 @@ export const PREVIEW_MAX_SCAN_ROWS = 50_000_000
  */
 export const scanMinutes = (newestFirst: ReadonlyArray<number>): number => {
 	const within = (hours: number) =>
-		Arr.reduce(Arr.take(newestFirst, hours + 1), 0, (total, count) => total + count) <=
+		Arr.reduce(Arr.take(newestFirst, Num.increment(hours)), 0, (total, count) => Num.sum(total, count)) <=
 		PREVIEW_MAX_SCAN_ROWS
 	const hours = Arr.findFirst(
-		Arr.makeBy(24, (index) => 24 - index),
+		Arr.makeBy(24, (index) => Num.subtract(24, index)),
 		within,
 	)
-	if (hours._tag === "Some") return hours.value * 60
-	const busiest = Math.max(1, ...Arr.take(newestFirst, 2))
-	return Math.max(1, Math.floor((60 * PREVIEW_MAX_SCAN_ROWS) / busiest))
+	if (hours._tag === "Some") return Num.multiply(hours.value, 60)
+	const busiest = Num.ReducerMax.combineAll([1, ...Arr.take(newestFirst, 2)])
+	return Num.ReducerMax.combine(
+		1,
+		Math.floor(Num.divideUnsafe(Num.multiply(60, PREVIEW_MAX_SCAN_ROWS), busiest)),
+	)
 }
 
 export type PreviewSignal = "logs" | "traces"
@@ -64,7 +67,7 @@ export interface IngestRulePreviewResult {
 
 /** The share of matches a rule drops: `keepPercent` keeps the rest; redaction drops nothing. */
 const dropShare = (spec: IngestRuleSpec): number =>
-	spec.action._tag === "drop" ? (100 - spec.action.keepPercent) / 100 : 0
+	spec.action._tag === "drop" ? Num.divideUnsafe(Num.subtract(100, spec.action.keepPercent), 100) : 0
 
 /** Bytes per stored record of one signal, per service, from the hourly usage rollup. */
 type RecordSizes = ReadonlyMap<string, number>
@@ -74,7 +77,7 @@ const sizesFrom = (usage: ReadonlyArray<CH.ServiceUsageOutput>, signal: PreviewS
 		Arr.map(usage, (row) => {
 			const count = Number(signal === "logs" ? row.totalLogCount : row.totalTraceCount)
 			const bytes = Number(signal === "logs" ? row.totalLogSizeBytes : row.totalTraceSizeBytes)
-			return [row.serviceName, count > 0 ? bytes / count : 0] as const
+			return [row.serviceName, count > 0 ? Num.divideUnsafe(bytes, count) : 0] as const
 		}),
 	)
 
@@ -97,19 +100,34 @@ export const summarize = (
 		const matched = Number(row.matched)
 		if (scannedMinutes >= DAY_MINUTES || total === 0)
 			return { serviceName: row.serviceName, stored: total, matched }
-		const stored = dayCounts.get(row.serviceName) ?? Math.round((total * DAY_MINUTES) / scannedMinutes)
-		return { serviceName: row.serviceName, stored, matched: Math.round((matched / total) * stored) }
+		const stored =
+			dayCounts.get(row.serviceName) ??
+			Num.round(Num.divideUnsafe(Num.multiply(total, DAY_MINUTES), scannedMinutes), 0)
+		return {
+			serviceName: row.serviceName,
+			stored,
+			matched: Num.round(Num.multiply(Num.divideUnsafe(matched, total), stored), 0),
+		}
 	})
 	const sum = (pick: (service: ServiceMatches) => number) =>
-		Arr.reduce(services, 0, (total, service) => total + pick(service))
+		Arr.reduce(services, 0, (total, service) => Num.sum(total, pick(service)))
 	return {
 		signal,
 		scannedMinutes,
 		stored: sum((service) => service.stored),
 		matched: sum((service) => service.matched),
-		estimatedDropped: Math.round(sum((service) => service.matched) * share),
-		estimatedDroppedBytes: Math.round(
-			sum((service) => service.matched * share * (sizes.get(service.serviceName) ?? 0)),
+		estimatedDropped: Num.round(
+			Num.multiply(
+				sum((service) => service.matched),
+				share,
+			),
+			0,
+		),
+		estimatedDroppedBytes: Num.round(
+			sum((service) =>
+				Num.multiply(Num.multiply(service.matched, share), sizes.get(service.serviceName) ?? 0),
+			),
+			0,
 		),
 		services: Arr.take(
 			Arr.sort(
@@ -187,11 +205,15 @@ export const suggestRules = (
 ): ReadonlyArray<RuleSuggestion> => {
 	const { logBytes, spanBytes } = totals
 	const spanRows = Arr.map(spans, (row) => {
-		const records = Math.round(Number(row.records) * (spanStoredRatio.get(row.serviceName) ?? 1))
-		return { ...row, records, bytes: records * (spanSizes.get(row.serviceName) ?? 0) }
+		const records = Num.round(
+			Num.multiply(Number(row.records), spanStoredRatio.get(row.serviceName) ?? 1),
+			0,
+		)
+		return { ...row, records, bytes: Num.multiply(records, spanSizes.get(row.serviceName) ?? 0) }
 	})
-	const allBytes = logBytes + spanBytes
-	const sampled = (bytes: number) => bytes * (1 - SAMPLE_KEEP_PERCENT / 100)
+	const allBytes = Num.sum(logBytes, spanBytes)
+	const sampled = (bytes: number) =>
+		Num.multiply(bytes, Num.subtract(1, Num.divideUnsafe(SAMPLE_KEEP_PERCENT, 100)))
 	// The info suggestion samples every level below warn, so its impact includes the debug logs.
 	const debugOf = (serviceName: string) =>
 		Option.getOrElse(
@@ -200,7 +222,7 @@ export const suggestRules = (
 		)
 	const fromLogs = Arr.flatMap(logs, (row): ReadonlyArray<RuleSuggestion> => {
 		const bytes = Number(row.bytes)
-		const share = logBytes > 0 ? bytes / logBytes : 0
+		const share = logBytes > 0 ? Num.divideUnsafe(bytes, logBytes) : 0
 		const base = {
 			signal: "logs" as const,
 			spanName: null,
@@ -213,13 +235,13 @@ export const suggestRules = (
 			return [{ ...base, level: "debug", reason: "debug_logs", keepPercent: 0, savedBytes: bytes }]
 		if (row.level === "info" && share >= DOMINANT_SHARE) {
 			const debug = debugOf(row.serviceName)
-			const belowWarn = bytes + Number(debug.bytes)
+			const belowWarn = Num.sum(bytes, Number(debug.bytes))
 			return [
 				{
 					...base,
-					records: base.records + Number(debug.records),
+					records: Num.sum(base.records, Number(debug.records)),
 					bytes: belowWarn,
-					share: belowWarn / logBytes,
+					share: Num.divideUnsafe(belowWarn, logBytes),
 					level: "info",
 					reason: "info_logs",
 					keepPercent: SAMPLE_KEEP_PERCENT,
@@ -230,7 +252,7 @@ export const suggestRules = (
 		return []
 	})
 	const fromSpans = Arr.flatMap(spanRows, (row): ReadonlyArray<RuleSuggestion> => {
-		const share = spanBytes > 0 ? row.bytes / spanBytes : 0
+		const share = spanBytes > 0 ? Num.divideUnsafe(row.bytes, spanBytes) : 0
 		const base = {
 			signal: "traces" as const,
 			level: null,
@@ -251,7 +273,7 @@ export const suggestRules = (
 				(suggestion) =>
 					suggestion.records >= MIN_RECORDS &&
 					allBytes > 0 &&
-					suggestion.savedBytes / allBytes >= MIN_SAVED_SHARE,
+					Num.divideUnsafe(suggestion.savedBytes, allBytes) >= MIN_SAVED_SHARE,
 			),
 			Order.mapInput(Order.flip(Order.Number), (suggestion: RuleSuggestion) => suggestion.savedBytes),
 		),
@@ -274,7 +296,7 @@ const make = Effect.gen(function* () {
 				problems: [...problems],
 			})
 		}
-		const startMs = endMs - PREVIEW_WINDOW_MS
+		const startMs = Num.subtract(endMs, PREVIEW_WINDOW_MS)
 		const windowFrom = (fromMs: number) => ({
 			orgId: tenant.orgId,
 			startTime: formatWarehouseDateTime(fromMs),
@@ -314,8 +336,8 @@ const make = Effect.gen(function* () {
 				]),
 			)
 		const scan = (signal: PreviewSignal) => {
-			const minutes = Math.min(DAY_MINUTES, scanMinutes(newestFirst(signal)))
-			const params = windowFrom(endMs - minutes * MINUTE_MS)
+			const minutes = Num.ReducerMin.combine(DAY_MINUTES, scanMinutes(newestFirst(signal)))
+			const params = windowFrom(Num.subtract(endMs, Num.multiply(minutes, MINUTE_MS)))
 			const rows =
 				signal === "logs"
 					? warehouse.compiledQuery(
@@ -372,7 +394,7 @@ const make = Effect.gen(function* () {
 		/** The telemetry the caller may read; suggestions about the rest are not looked up. */
 		readable: { readonly logs: boolean; readonly traces: boolean },
 	) {
-		const startMs = endMs - PREVIEW_WINDOW_MS
+		const startMs = Num.subtract(endMs, PREVIEW_WINDOW_MS)
 		const params = {
 			orgId: tenant.orgId,
 			startTime: formatWarehouseDateTime(startMs),
@@ -411,13 +433,18 @@ const make = Effect.gen(function* () {
 				const weighted = Number(row.weighted)
 				const stored = storedSpans.get(row.serviceName)
 				return weighted > 0 && stored !== undefined
-					? [[row.serviceName, Math.min(1, stored / weighted)] as const]
+					? [
+							[
+								row.serviceName,
+								Num.ReducerMin.combine(1, Num.divideUnsafe(stored, weighted)),
+							] as const,
+						]
 					: []
 			}),
 		)
 		const suggested = suggestRules(logs, spans, sizesFrom(usage, "traces"), spanStoredRatio, {
-			logBytes: Arr.reduce(usage, 0, (total, row) => total + Number(row.totalLogSizeBytes)),
-			spanBytes: Arr.reduce(usage, 0, (total, row) => total + Number(row.totalTraceSizeBytes)),
+			logBytes: Arr.reduce(usage, 0, (total, row) => Num.sum(total, Number(row.totalLogSizeBytes))),
+			spanBytes: Arr.reduce(usage, 0, (total, row) => Num.sum(total, Number(row.totalTraceSizeBytes))),
 		})
 		yield* Effect.annotateCurrentSpan({ "maple.ingest_rule.suggestions": suggested.length })
 		return { startMs, endMs, suggestions: suggested } satisfies IngestRuleSuggestionsResult

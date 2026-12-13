@@ -24,7 +24,7 @@ export function compareTopology(
 	}
 	const mapped = new Set<string>()
 	const declared = new Map<string, Call>()
-	const key = (from: string, to: string) => from + "\0" + to
+	const key = (from: string, to: string) => `${from}\0${to}`
 	for (const d of deployments) {
 		if (!d.snapshot) continue
 		const resources = new Map(Arr.map(d.snapshot.resources, (r) => [r.fqn, r] as const))

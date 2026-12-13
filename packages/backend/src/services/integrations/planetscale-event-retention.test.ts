@@ -15,7 +15,7 @@ afterEach(() => cleanupTestDbs(trackedDbs))
 
 // `it.live` rather than `it.effect`: the latter installs a TestClock frozen at
 // epoch 0, so a 90-day cutoff lands in 1969 and retention deletes nothing.
-const NOW = Date.now()
+const NOW = DateTime.nowUnsafe().epochMilliseconds
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const insertEvent = (testDb: TestDb, id: string, orgId: string, occurredAtMs: number) =>

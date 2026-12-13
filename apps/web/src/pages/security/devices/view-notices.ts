@@ -15,7 +15,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import type { IconName } from "@maple/views/kit/icon.helpers"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import type { IntegrationBrand } from "../../../kit/integration-empty"
 import {
 	IntegrationEmpty,
@@ -218,7 +218,7 @@ export const Summary = <M>(h: H<M>, devices: Devices) => {
 	const scored = hasScores(devices.vulnerabilities)
 	const critical = criticalCount(devices.policies)
 	const exploited = knownExploitedCount(devices.sources)
-	const cves = devices.vulnerabilities.length + devices.moreVulnerabilities
+	const cves = Num.sum(devices.vulnerabilities.length, devices.moreVulnerabilities)
 	return StatRail(h, { columns: scored ? 5 : 4, className: "grid-cols-2" }).children(
 		StatRailItem(h, {
 			eyebrow: "Enrolled devices",

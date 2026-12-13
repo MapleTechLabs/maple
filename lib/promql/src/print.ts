@@ -1,3 +1,5 @@
+import * as Big from "effect/BigInt"
+import * as Num from "effect/Number"
 import type { AtModifier, BinaryOp, Expr, LabelMatcher, VectorSelector } from "./ast"
 import { functionSignature } from "./functions"
 import { formatDuration, roundHalfAway } from "./literals"
@@ -58,16 +60,16 @@ const number = (value: number): string => {
 /** The float `ulps` steps from `x` in its bit pattern: toward zero for a negative count. */
 const neighbour = (x: number, ulps: bigint): number => {
 	const bits = new BigInt64Array(new Float64Array([x]).buffer)
-	bits[0] = (bits[0] ?? 0n) + ulps
+	bits[0] = Big.sum(bits[0] ?? 0n, ulps)
 	return new Float64Array(bits.buffer)[0] ?? x
 }
 
 /** Seconds that `parse` rounds back to `timeMs`: past 2^51 ms the float nearest `timeMs / 1000` may not. */
 const atSeconds = (timeMs: number): string => {
-	const seconds = timeMs / 1000
+	const seconds = Num.divideUnsafe(timeMs, 1000)
 	// The nearest float only ever overshoots away from zero, so the one below it in size is the fix.
 	const exact = [seconds, neighbour(seconds, -1n)].find(
-		(s) => roundHalfAway(Number(number(s)) * 1000) === timeMs,
+		(s) => roundHalfAway(Num.multiply(Number(number(s)), 1000)) === timeMs,
 	)
 	return number(exact ?? seconds)
 }
@@ -75,8 +77,7 @@ const atSeconds = (timeMs: number): string => {
 const modifiers = (offsetMs: number, at: AtModifier | undefined): string => {
 	let out = ""
 	if (at !== undefined) {
-		out +=
-			at.kind === "start" ? " @ start()" : at.kind === "end" ? " @ end()" : ` @ ${atSeconds(at.timeMs)}`
+		out = `${out}${at.kind === "start" ? " @ start()" : at.kind === "end" ? " @ end()" : ` @ ${atSeconds(at.timeMs)}`}`
 	}
 	if (offsetMs !== 0) out += ` offset ${formatDuration(offsetMs)}`
 	return out

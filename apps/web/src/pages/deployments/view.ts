@@ -17,7 +17,7 @@ import { Panel, PanelBody, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { runtimeEdges, WIRING_KIND_LABEL, wiringLabel } from "../../kit/deployment-wiring"
 import { denialReason } from "../../kit/session-grants"
 import { AppRoute, hrefOf } from "../../route"
@@ -130,8 +130,10 @@ export const DeploymentHeader = (
 						Typography(h, { size: "xs", tone: "muted" }).children(
 							"Took " +
 								formatLatency(
-									parseWarehouseDateTime(d.finished_at) -
+									Num.subtract(
+										parseWarehouseDateTime(d.finished_at),
 										parseWarehouseDateTime(d.started_at),
+									),
 								),
 						),
 					]),
@@ -340,7 +342,7 @@ export const ServicesPanel = (h: H, d: V2DeploymentDetail) => {
 								),
 							...Arr.map(unbound, (r) =>
 								Typography(h, { as: "div", mono: true, className: "break-words" }).children(
-									r.fqn + " · " + resourceKind(r.type).label,
+									`${r.fqn} · ${resourceKind(r.type).label}`,
 								),
 							),
 						)

@@ -3,7 +3,7 @@
  * parent and the only writer: state lives in a `Ref`, every change goes through `mutate` under a
  * single permit, and the store sees each new snapshot before the next decision.
  */
-import { Effect, Ref, type Schema, Semaphore, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Ref, type Schema, Semaphore, Array as Arr, String as Str } from "effect"
 import type { ExecutionProfile } from "../ecosystems"
 import type { AgentContext, ExecutionPolicy } from "../prompts"
 import type { Candidate, UncoveredSurface } from "../results"
@@ -122,7 +122,7 @@ export const withEstimate = (
 export const discardSummary = (paths: ReadonlyArray<string>): string =>
 	paths.length === 0
 		? "result is not exactly one JSON object for its contract"
-		: `result broke its contract at: ${Arr.join(paths.slice(0, 8), ", ")}${paths.length > 8 ? ` (+${paths.length - 8} more)` : ""}`
+		: `result broke its contract at: ${Arr.join(paths.slice(0, 8), ", ")}${paths.length > 8 ? ` (+${Num.subtract(paths.length, 8)} more)` : ""}`
 
 type Attempt<A> =
 	| { readonly _tag: "Decoded"; readonly value: A }
@@ -198,7 +198,11 @@ export const makeEngine = (input: AuditRunInput) =>
 		)
 
 		const remaining = Effect.map(Ref.get(state), (s) =>
-			s.halted !== null ? 0 : input.budget === null ? Number.POSITIVE_INFINITY : input.budget - s.spent,
+			s.halted !== null
+				? 0
+				: input.budget === null
+					? Number.POSITIVE_INFINITY
+					: Num.subtract(input.budget, s.spent),
 		)
 
 		const context = (agentId: string): AgentContext => ({
@@ -219,7 +223,14 @@ export const makeEngine = (input: AuditRunInput) =>
 						? ["halted", s]
 						: input.budget !== null && s.spent >= input.budget
 							? ["budget", s]
-							: ["ok", { ...s, spent: s.spent + 1, usedIds: new Set(s.usedIds).add(agentId) }],
+							: [
+									"ok",
+									{
+										...s,
+										spent: Num.increment(s.spent),
+										usedIds: new Set(s.usedIds).add(agentId),
+									},
+								],
 			)
 
 		const fail = (reason: string) =>
@@ -236,7 +247,11 @@ export const makeEngine = (input: AuditRunInput) =>
 		 */
 		const halt = (reason: string) =>
 			Effect.andThen(
-				Ref.update(state, (s) => ({ ...s, spent: s.spent - 1, halted: s.halted ?? reason })),
+				Ref.update(state, (s) => ({
+					...s,
+					spent: Num.decrement(s.spent),
+					halted: s.halted ?? reason,
+				})),
 				fail(reason),
 			)
 
@@ -290,9 +305,9 @@ export const makeEngine = (input: AuditRunInput) =>
 					yield* Ref.update(state, (s) => ({
 						...s,
 						usage: {
-							inputTokens: s.usage.inputTokens + usage.inputTokens,
-							outputTokens: s.usage.outputTokens + usage.outputTokens,
-							costUsd: s.usage.costUsd + (usage.costUsd ?? 0),
+							inputTokens: Num.sum(s.usage.inputTokens, usage.inputTokens),
+							outputTokens: Num.sum(s.usage.outputTokens, usage.outputTokens),
+							costUsd: Num.sum(s.usage.costUsd, usage.costUsd ?? 0),
 						},
 					}))
 				}

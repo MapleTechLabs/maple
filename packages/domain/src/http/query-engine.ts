@@ -1,6 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { ServiceIdentity } from "../service-identity"
-import { Effect, Schema, String as Str } from "effect"
+import { DateTime as DT, Effect, Option, Schema, String as Str } from "effect"
 import { AWS_INFRA_KIND_IDS } from "../aws-infra"
 import { CostCurrency, CostDimension, CostFilters, CostMetric, CostProvider } from "../cost"
 import { GCP_INFRA_SERVICE_IDS, GCP_INFRA_SOURCE_IDS } from "../gcp-infra"
@@ -3177,8 +3177,8 @@ export class WebAnalyticsAiCrawlersResponse extends Schema.Class<WebAnalyticsAiC
 
 /** A real calendar day: `2026-02-31` round-trips through UTC to another date, so it is rejected. */
 const isCalendarDay = (value: string): boolean => {
-	const date = new Date(`${value}T00:00:00Z`)
-	return Number.isFinite(date.getTime()) && Str.startsWith(`${value}T`)(date.toISOString())
+	const date = DT.make(`${value}T00:00:00Z`)
+	return Option.isSome(date) && DT.formatIsoDateUtc(date.value) === value
 }
 
 /** A Google (Pacific) day, `YYYY-MM-DD`. */
@@ -3360,9 +3360,9 @@ const COST_WINDOW_MAX_YEAR = 2100
 const CostWindowDateTime = TinybirdDateTime.check(
 	Schema.makeFilter((value: string) => {
 		const instant = `${Str.slice(0, 10)(value)}T${Str.slice(11, 19)(value)}`
-		const date = new Date(`${instant}Z`)
+		const date = DT.make(`${instant}Z`)
 		return (
-			(Number.isFinite(date.getTime()) && Str.startsWith(instant)(date.toISOString())) ||
+			(Option.isSome(date) && Str.startsWith(instant)(DT.formatIso(date.value))) ||
 			"Expected a real calendar date and time"
 		)
 	}),

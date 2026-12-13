@@ -4,7 +4,7 @@ import { UiSchema } from "effect/ui"
 import { StatusPageComponentStatus, UptimeMonitorId } from "@maple/domain"
 import type { StatusPageDraftComponent, V2UptimeMonitor } from "@maple/domain/http/v2"
 import { STATUS_PAGE_MAX_URL_LENGTH } from "@maple/domain/status-page"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 
 import { bareUrl, stepsLine } from "../../../kit/uptime/derive"
 import { formIssues, nameFromUrl, wirePayload } from "../../../kit/uptime/form-derive"
@@ -122,7 +122,7 @@ export const moveRow = (picker: Picker, key: string, offset: number): Picker => 
 	const from = found.value
 	const checked = Arr.flatMap(picker.rows, (row, index) => (row.isChecked ? [index] : []))
 	const at = checked.indexOf(from)
-	const to = checked[at + (offset < 0 ? -1 : 1)]
+	const to = checked[Num.sum(at, offset < 0 ? -1 : 1)]
 	const row = picker.rows[from]
 	const other = to === undefined ? undefined : picker.rows[to]
 	if (at < 0 || to === undefined || row === undefined || other === undefined) return picker
@@ -175,7 +175,7 @@ export const updatePicker = (picker: Picker, message: PickerMessage): PickerStep
 		PressedKeyOnAdd: ({ key }) =>
 			picker.autofocusKey === null || key.length !== 1
 				? step(picker)
-				: step(mapRow(picker, picker.autofocusKey, (row) => ({ ...row, name: row.name + key }))),
+				: step(mapRow(picker, picker.autofocusKey, (row) => ({ ...row, name: `${row.name}${key}` }))),
 		ChangedRowGroup: ({ key, value }) => step(mapRow(picker, key, (row) => ({ ...row, group: value }))),
 		PickedRowStatus: ({ key, value }) =>
 			Option.match(decodeStatus(value), {
@@ -201,7 +201,7 @@ export const updatePicker = (picker: Picker, message: PickerMessage): PickerStep
 			return step({
 				...picker,
 				rows: [...picker.rows, row],
-				nextKey: picker.nextKey + 1,
+				nextKey: Num.increment(picker.nextKey),
 				autofocusKey: key,
 				urlIssue: null,
 			})

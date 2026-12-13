@@ -95,6 +95,15 @@ const DESTINATION_DISABLE_AFTER_FAILURES = 3
 const DISABLED_REASON_MAX_LENGTH = 500
 
 const DELIVERY_LEASE_TTL_MS = 30_000
+/** How far back the late-page repair looks, and how many it repairs per tick. */
+const LATE_PAGE_REPAIR_WINDOW_MS = Duration.toMillis(Duration.days(1))
+const LATE_PAGE_REPAIR_LIMIT = 50
+
+/** What a late all-clear or pager ack needs from the page it answers. */
+type LatePage = Pick<
+	AlertDeliveryEventRow,
+	"orgId" | "incidentId" | "destinationId" | "eventType" | "payloadJson"
+>
 /** How long before its claim ends a worker stops sending: clock skew between workers, and the abort. */
 const DELIVERY_LEASE_STOP_MARGIN_MS = 5_000
 
@@ -182,7 +191,7 @@ export const makeAlertDeliveryWorker = (options: {
 					.set({
 						status: "processing",
 						claimedAt: currentTime,
-						claimExpiresAt: currentTime + DELIVERY_LEASE_TTL_MS,
+						claimExpiresAt: Num.sum(currentTime, DELIVERY_LEASE_TTL_MS),
 						claimedBy: workerId,
 						updatedAt: currentTime,
 					})
@@ -226,12 +235,13 @@ export const makeAlertDeliveryWorker = (options: {
 
 	// The send has landed, so a failed write must never become a failed attempt: its retry
 	// would send it again. A blip is retried; past that the row is left to its lease.
+	// `updatedAt` keeps when it landed, which the late all-clear repair reads.
 	const recordLandedDelivery = (
 		row: AlertDeliveryEventRow,
-		claimTime: number,
+		landedAt: number,
 		fields: Omit<Partial<AlertDeliveryEventRow>, "status">,
 	) =>
-		finalizeClaimedDelivery(row.id, claimTime, { ...fields, status: "success" }).pipe(
+		finalizeClaimedDelivery(row.id, landedAt, { ...fields, status: "success" }).pipe(
 			Effect.retry({ times: 2 }),
 			Effect.catch((error) =>
 				Effect.logError("A delivered notification could not be recorded as sent").pipe(
@@ -252,7 +262,7 @@ export const makeAlertDeliveryWorker = (options: {
 			const rows = yield* dbExecute((db) =>
 				db.run(
 					PG.update(AlertDeliveryEvents)
-						.set({ claimExpiresAt: renewedAt + DELIVERY_LEASE_TTL_MS })
+						.set({ claimExpiresAt: Num.sum(renewedAt, DELIVERY_LEASE_TTL_MS) })
 						.where(($) => [
 							$.id.in_(...deliveryEventIds),
 							$.status.eq("processing"),
@@ -261,13 +271,13 @@ export const makeAlertDeliveryWorker = (options: {
 						.returning("id"),
 				),
 			)
-			if (rows.length > 0) yield* Ref.set(leaseUntil, renewedAt + DELIVERY_LEASE_TTL_MS)
+			if (rows.length > 0) yield* Ref.set(leaseUntil, Num.sum(renewedAt, DELIVERY_LEASE_TTL_MS))
 			return rows.length > 0
 		}).pipe(
 			// A failed renewal is tried again; only a lost or finished claim ends the loop.
 			// It does not extend `leaseUntil`, so `withinDeliveryLease` stops the send in time.
 			Effect.orElseSucceed(() => true),
-			Effect.delay(Duration.millis(DELIVERY_LEASE_TTL_MS / 3)),
+			Effect.delay(Duration.millis(Num.divideUnsafe(DELIVERY_LEASE_TTL_MS, 3))),
 			Effect.repeat({ while: (held) => held }),
 		)
 
@@ -277,9 +287,8 @@ export const makeAlertDeliveryWorker = (options: {
 	const withinDeliveryLease =
 		(leaseUntil: Ref.Ref<number>): WithinLease =>
 		(effect) => {
-			const remaining = Effect.map(
-				Effect.all([Ref.get(leaseUntil), now]),
-				([until, time]) => until - DELIVERY_LEASE_STOP_MARGIN_MS - time,
+			const remaining = Effect.map(Effect.all([Ref.get(leaseUntil), now]), ([until, time]) =>
+				Num.subtract(Num.subtract(until, DELIVERY_LEASE_STOP_MARGIN_MS), time),
 			)
 			const leaseLost = new AlertDeliveryError({
 				message: "Stopped before the send: this worker could not renew its delivery claim",
@@ -301,11 +310,11 @@ export const makeAlertDeliveryWorker = (options: {
 	 * failed). An acknowledge sent before it landed did not cover it, so one is queued now.
 	 */
 	const acknowledgeLatePage = Effect.fn("AlertsService.acknowledgeLatePage")(function* (
-		row: AlertDeliveryEventRow,
+		row: LatePage,
 		nowMs: number,
 	) {
 		const incidentId = row.incidentId
-		if (incidentId === null) return
+		if (incidentId === null) return false
 		const queued = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
@@ -339,6 +348,7 @@ export const makeAlertDeliveryWorker = (options: {
 			),
 		)
 		yield* Effect.annotateCurrentSpan("maple.alert.pagerduty_late_ack_queued", queued)
+		return queued
 	})
 
 	/**
@@ -421,24 +431,26 @@ export const makeAlertDeliveryWorker = (options: {
 	 * unless a resolve sent or claimed after the page landed, or still waiting, already will.
 	 */
 	const resolveLatePage = Effect.fn("AlertsService.resolveLatePage")(function* (
-		row: AlertDeliveryEventRow,
+		row: LatePage,
 		landedAt: number,
 	) {
 		const incidentId = row.incidentId
-		if (incidentId === null || (row.eventType !== "trigger" && row.eventType !== "renotify")) return
+		if (incidentId === null || (row.eventType !== "trigger" && row.eventType !== "renotify")) return false
 		const page = yield* parseDeliveryPayload(row.payloadJson)
 		const queued = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
-					// Locked so two workers landing pages on one incident queue one all-clear.
-					const resolved = yield* db.run(
+					// Locked so two workers landing pages on one incident queue one all-clear. Selected by
+					// id alone, then checked: a status filter would skip a row a resolve has locked but
+					// not committed, where the lock waits for the commit and then reads it resolved.
+					const locked = yield* db.run(
 						PG.from(AlertIncidents)
 							.select()
-							.where(($) => [$.orgId.eq(row.orgId), $.id.eq(incidentId), $.status.neq("open")])
+							.where(($) => [$.orgId.eq(row.orgId), $.id.eq(incidentId)])
 							.forUpdate(),
 					)
-					const incident = Arr.head(resolved)
-					if (Option.isNone(incident)) return false
+					const incident = Arr.head(locked)
+					if (Option.isNone(incident) || incident.value.status === "open") return false
 					const covering = yield* db.run(
 						PG.from(AlertDeliveryEvents)
 							.select("id")
@@ -476,6 +488,122 @@ export const makeAlertDeliveryWorker = (options: {
 			),
 		)
 		yield* Effect.annotateCurrentSpan("maple.alert.late_page_resolve_queued", queued)
+		return queued
+	})
+
+	/**
+	 * Pages that landed after their incident resolved, or after it was acknowledged at a pager,
+	 * with no all-clear or ack after them: the worker's own write for it failed. One read across
+	 * orgs, bounded to a day; a page landed under a lease ago may still be getting its answer.
+	 */
+	const selectUnansweredLatePages = (currentTime: number) => {
+		const windowStart = Num.subtract(currentTime, LATE_PAGE_REPAIR_WINDOW_MS)
+		const settledBefore = Num.subtract(currentTime, DELIVERY_LEASE_TTL_MS)
+		return dbExecute((db) =>
+			db.run(
+				PG.from(AlertDeliveryEvents, "p")
+					.innerJoin(AlertIncidents, "i", (p, i) => p.incidentId.eq(i.id).and(p.orgId.eq(i.orgId)))
+					.innerJoin(AlertDestinations, "d", (p, d) =>
+						p.destinationId.eq(d.id).and(p.orgId.eq(d.orgId)),
+					)
+					.select(($) => ({
+						orgId: $.orgId,
+						incidentId: $.incidentId,
+						destinationId: $.destinationId,
+						eventType: $.eventType,
+						payloadJson: $.payloadJson,
+						deliveryKey: $.deliveryKey,
+						landedAt: $.updatedAt,
+						incidentStatus: $.i.status,
+					}))
+					.where(($) => {
+						// Anything queued, created, claimed or tried after the page landed answers it.
+						const answered = (eventType: "resolve" | "acknowledge") =>
+							PG.exists(
+								PG.from(AlertDeliveryEvents, "c")
+									.select(() => ({ one: PG.lit(1) }))
+									.where((c) => [
+										c.orgId.eq($.orgId),
+										c.incidentId.eq($.incidentId),
+										c.destinationId.eq($.destinationId),
+										c.eventType.eq(eventType),
+										PG.or(
+											c.status.eq("queued"),
+											c.createdAt.gte($.updatedAt),
+											c.claimedAt.gte($.updatedAt),
+											c.attemptedAt.gte($.updatedAt),
+										),
+									]),
+							)
+						return [
+							$.status.eq("success"),
+							$.eventType.in_("trigger", "renotify"),
+							$.scheduledAt.gte(windowStart),
+							$.updatedAt.gte(windowStart),
+							$.updatedAt.lte(settledBefore),
+							PG.or(
+								// `resolvedAt` is the evaluation's start, so it can precede a claim that saw the
+								// incident open. A page landed before it is the resolve's own to answer, which
+								// queues its all-clear only after committing the incident.
+								PG.and(
+									$.i.status.neq("open"),
+									$.i.resolvedAt.lte($.updatedAt),
+									// A ticket filed after the resolve was filed resolved and needs no all-clear.
+									PG.or($.d.type.neq("linear"), $.i.resolvedAt.gte($.attemptedAt)),
+									PG.not(answered("resolve")),
+								),
+								// An ack commits with its own pager acks, so any time works: one after the
+								// landing that saw the page sent answered it above.
+								PG.and(
+									$.d.type.eq("pagerduty"),
+									$.i.status.eq("open"),
+									$.i.acknowledgedAt.isNotNull(),
+									PG.not(answered("acknowledge")),
+								),
+							),
+						]
+					})
+					.orderBy(["landedAt", "asc"])
+					.limit(LATE_PAGE_REPAIR_LIMIT),
+			),
+		)
+	}
+
+	/** Queues the all-clear or pager ack a late page never got, so the pager does not stay open. */
+	const repairLatePages = Effect.fn("AlertsService.repairLatePages")(function* () {
+		const currentTime = yield* now
+		const pages = yield* selectUnansweredLatePages(currentTime)
+		const outcomes = yield* Ref.make({ queued: 0, failed: 0 })
+		yield* Effect.forEach(
+			pages,
+			(page) =>
+				(page.incidentStatus === "open"
+					? Effect.flatMap(now, (nowMs) => acknowledgeLatePage(page, nowMs))
+					: resolveLatePage(page, page.landedAt)
+				).pipe(
+					Effect.retry({ times: 2 }),
+					Effect.tap((queued) =>
+						queued
+							? Ref.update(outcomes, (o) => ({ ...o, queued: Num.increment(o.queued) }))
+							: Effect.void,
+					),
+					Effect.tapCause(() =>
+						Ref.update(outcomes, (o) => ({ ...o, failed: Num.increment(o.failed) })),
+					),
+					isolate("A late page's all-clear or ack could not be repaired", {
+						deliveryKey: page.deliveryKey,
+					}),
+				),
+			{ discard: true },
+		)
+		const { queued, failed } = yield* Ref.get(outcomes)
+		yield* Metric.update(AlertingMetrics.latePagesRepairedTotal, queued)
+		yield* Metric.update(AlertingMetrics.latePageRepairsFailedTotal, failed)
+		yield* Effect.annotateCurrentSpan({
+			"maple.alert.late_pages_found": pages.length,
+			"maple.alert.late_page_repairs": queued,
+			"maple.alert.late_page_repairs_failed": failed,
+		})
 	})
 
 	/**
@@ -771,10 +899,10 @@ export const makeAlertDeliveryWorker = (options: {
 			const claimTime = yield* now
 			const claimed = yield* claimDeliveryEvent(row.id, claimTime)
 			if (claimed.length === 0) return
-			const leaseUntil = yield* Ref.make(claimTime + DELIVERY_LEASE_TTL_MS)
+			const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
 			yield* Effect.forkScoped(keepDeliveryLease([row.id], leaseUntil))
 
-			yield* Ref.update(processedCount, (count) => count + 1)
+			yield* Ref.update(processedCount, (count) => Num.increment(count))
 			yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, 1)
 
 			const destinationRow = destinationFor(row)
@@ -785,7 +913,7 @@ export const makeAlertDeliveryWorker = (options: {
 				...(destinationRow ? { "maple.delivery.destination_type": destinationRow.type } : undefined),
 			})
 			if (!destinationRow) {
-				yield* Ref.update(failureCount, (count) => count + 1)
+				yield* Ref.update(failureCount, (count) => Num.increment(count))
 				yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
 				yield* recordDeliveryFailure(row, claimTime, {
 					message: "Destination not found",
@@ -796,7 +924,7 @@ export const makeAlertDeliveryWorker = (options: {
 			}
 
 			if (!destinationRow.enabled) {
-				yield* Ref.update(failureCount, (count) => count + 1)
+				yield* Ref.update(failureCount, (count) => Num.increment(count))
 				yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
 				yield* recordDeliveryFailure(row, claimTime, {
 					message: "Destination disabled",
@@ -955,7 +1083,10 @@ export const makeAlertDeliveryWorker = (options: {
 				withinDeliveryLease(leaseUntil),
 			)
 			const deliveryEnd = yield* now
-			yield* Metric.update(AlertingMetrics.deliveryAttemptDurationMs, deliveryEnd - deliveryStart)
+			yield* Metric.update(
+				AlertingMetrics.deliveryAttemptDurationMs,
+				Num.subtract(deliveryEnd, deliveryStart),
+			)
 			yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, 1)
 
 			// The page landed whatever happens to its claim or its own row, so this runs first. A
@@ -968,7 +1099,7 @@ export const makeAlertDeliveryWorker = (options: {
 					}),
 				)
 			}
-			const held = yield* recordLandedDelivery(row, claimTime, {
+			const held = yield* recordLandedDelivery(row, deliveryEnd, {
 				attemptedAt: claimTime,
 				providerMessage: result.providerMessage,
 				providerReference: result.providerReference,
@@ -1095,12 +1226,13 @@ export const makeAlertDeliveryWorker = (options: {
 							),
 						).pipe(Effect.orElseSucceed(() => null))
 			const outlivedRule = ruleStillThere !== null && ruleStillThere.length === 0
+			const retryDelayMs = yield* computeRetryDelayMs(row.attemptNumber)
 			return {
 				eventType: decodeAlertEventTypeSync(row.eventType),
 				payload: outlivedRule
 					? Option.getOrElse(relinkedToAlertsList(retryPayload), () => retryPayload)
 					: retryPayload,
-				scheduledAt: failedAt + (yield* computeRetryDelayMs(row.attemptNumber)),
+				scheduledAt: Num.sum(failedAt, retryDelayMs),
 			}
 		})
 
@@ -1113,7 +1245,7 @@ export const makeAlertDeliveryWorker = (options: {
 			// retry scheduling from the batch timestamp would date the backoff
 			// from before this attempt even started.
 			const failedAt = yield* now
-			yield* Ref.update(failureCount, (count) => count + 1)
+			yield* Ref.update(failureCount, (count) => Num.increment(count))
 			yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
 			const willRetry = canRetryAlertDelivery(row.attemptNumber, failure.retryable)
 			// Prepared before the write, so the failed mark and its retry commit together: a blip
@@ -1152,7 +1284,7 @@ export const makeAlertDeliveryWorker = (options: {
 								retry.value.payload,
 								retry.value.scheduledAt,
 								row.deliveryKey,
-								row.attemptNumber + 1,
+								Num.increment(row.attemptNumber),
 							)
 						}
 						return true
@@ -1270,7 +1402,7 @@ export const makeAlertDeliveryWorker = (options: {
 				claimed,
 				(row) =>
 					Effect.gen(function* () {
-						const held = yield* recordLandedDelivery(row, claimTime, {
+						const held = yield* recordLandedDelivery(row, landedAt, {
 							attemptedAt: claimTime,
 							providerMessage: result.providerMessage,
 							providerReference: result.providerReference,
@@ -1382,7 +1514,7 @@ export const makeAlertDeliveryWorker = (options: {
 			)
 			const sendable = Arr.filter(claimed, (row) => !staleSteps.has(row.id))
 			if (!Arr.isReadonlyArrayNonEmpty(sendable)) return
-			yield* Ref.update(processedCount, (count) => count + sendable.length)
+			yield* Ref.update(processedCount, (count) => Num.sum(count, sendable.length))
 			yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, sendable.length)
 			yield* Effect.annotateCurrentSpan({
 				"maple.delivery.destination_id": destinationRow.id,
@@ -1555,13 +1687,16 @@ export const makeAlertDeliveryWorker = (options: {
 	// Batches until the queue is drained or the budget is spent, so a burst
 	// larger than one batch does not build a backlog across ticks.
 	const processQueuedDeliveries = Effect.fn("AlertsService.processQueuedDeliveries")(function* () {
-		const deadline = (yield* now) + DELIVERY_DRAIN_BUDGET_MS
+		const currentTimeMs = yield* now
+		const deadline = Num.sum(currentTimeMs, DELIVERY_DRAIN_BUDGET_MS)
+		// Before the drain, so a repaired all-clear goes out this tick.
+		yield* repairLatePages().pipe(isolate("Late page repair failed", {}))
 		const totals = yield* Ref.make({ processedCount: 0, failureCount: 0 })
 		yield* processDeliveryBatch(deadline).pipe(
 			Effect.tap((batch) =>
 				Ref.update(totals, (sum) => ({
-					processedCount: sum.processedCount + batch.processedCount,
-					failureCount: sum.failureCount + batch.failureCount,
+					processedCount: Num.sum(sum.processedCount, batch.processedCount),
+					failureCount: Num.sum(sum.failureCount, batch.failureCount),
 				})),
 			),
 			Effect.zipWith(

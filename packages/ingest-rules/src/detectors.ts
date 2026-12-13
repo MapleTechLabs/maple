@@ -1,5 +1,5 @@
 import type { IngestRuleDetector } from "@maple/domain/ingest-rules"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { codeUnitAt } from "@maple/strings"
 
 // Detector regexes and post-checks, character for character the table in docs/ingest-rules.md.
@@ -13,30 +13,32 @@ interface Detector {
 const isAsciiAlnum = (char: string | undefined) => char !== undefined && /^[A-Za-z0-9]$/.test(char)
 const isDigit = (char: string | undefined) => char !== undefined && char >= "0" && char <= "9"
 const bounded = (text: string, start: number, end: number) =>
-	!isAsciiAlnum(text[start - 1]) && !isAsciiAlnum(text[end])
+	!isAsciiAlnum(text[Num.decrement(start)]) && !isAsciiAlnum(text[end])
 const digitsOf = (match: string) => Str.replace(/[^0-9]/g, "")(match)
 
 const luhn = (digits: string): boolean => {
 	const sum = Arr.reduce(Array.from(digits).reverse(), 0, (total, char, index) => {
-		const doubled = index % 2 === 1 ? Number(char) * 2 : Number(char)
-		return total + (doubled > 9 ? doubled - 9 : doubled)
+		const doubled = Num.remainder(index, 2) === 1 ? Num.multiply(Number(char), 2) : Number(char)
+		return Num.sum(total, doubled > 9 ? Num.subtract(doubled, 9) : doubled)
 	})
-	return sum % 10 === 0
+	return Num.remainder(sum, 10) === 0
 }
 
 const ibanValid = (raw: string): boolean => {
 	const compact = Str.replace(/ /g, "")(raw)
-	const rotated = Str.slice(4)(compact) + Str.slice(0, 4)(compact)
+	const rotated = `${Str.slice(4)(compact)}${Str.slice(0, 4)(compact)}`
 	const remainder = Arr.reduce(Array.from(rotated), 0, (acc, char) => {
-		const code = isDigit(char) ? char : String(codeUnitAt(char, 0) - 55)
-		return Arr.reduce(Array.from(code), acc, (inner, digit) => (inner * 10 + Number(digit)) % 97)
+		const code = isDigit(char) ? char : String(Num.subtract(codeUnitAt(char, 0), 55))
+		return Arr.reduce(Array.from(code), acc, (inner, digit) =>
+			Num.remainder(Num.sum(Num.multiply(inner, 10), Number(digit)), 97),
+		)
 	})
 	return remainder === 1
 }
 
 const isIpv6Address = (match: string): boolean => {
-	const colons = Str.split(":")(match).length - 1
-	const doubles = Str.split("::")(match).length - 1
+	const colons = Num.decrement(Str.split(":")(match).length)
+	const doubles = Num.decrement(Str.split("::")(match).length)
 	const hasHex = /[0-9A-Fa-f]/.test(match)
 	if (!hasHex) return false
 	if (doubles === 1) return colons <= 7
@@ -69,14 +71,14 @@ export const DETECTORS = {
 		regex: new RegExp(`(?:${OCTET}\\.){3}${OCTET}`, "gu"),
 		accept: (text, start, end) =>
 			bounded(text, start, end) &&
-			text[start - 1] !== "." &&
-			!(text[end] === "." && isDigit(text[end + 1])),
+			text[Num.decrement(start)] !== "." &&
+			!(text[end] === "." && isDigit(text[Num.increment(end)])),
 	},
 	ipv6: {
 		regex: /[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}/gu,
 		accept: (text, start, end) =>
 			bounded(text, start, end) &&
-			text[start - 1] !== ":" &&
+			text[Num.decrement(start)] !== ":" &&
 			text[end] !== ":" &&
 			isIpv6Address(Str.slice(start, end)(text)),
 	},
@@ -105,14 +107,14 @@ export const findAll = (regex: RegExp, text: string, accept: Detector["accept"])
 	let match = regex.exec(text)
 	while (match !== null) {
 		const start = match.index
-		const end = start + match[0].length
+		const end = Num.sum(start, match[0].length)
 		if (end === start) {
-			regex.lastIndex = start + 1
+			regex.lastIndex = Num.increment(start)
 		} else if (accept(text, start, end)) {
 			spans.push({ start, end })
 			regex.lastIndex = end
 		} else {
-			regex.lastIndex = start + 1
+			regex.lastIndex = Num.increment(start)
 		}
 		match = regex.exec(text)
 	}

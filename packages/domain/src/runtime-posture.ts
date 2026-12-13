@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 // Runtime posture for the Security Center's Runtimes tab: which language runtime a service reports
 // (`process.runtime.*`, `telemetry.sdk.language`) and how its version stands against the release
 // cycles endoflife.date publishes. Pure, so the web bundle and the API share it.
@@ -89,10 +89,10 @@ export function compareVersions(a: string, b: string): number {
 	const left = parts(a)
 	const right = parts(b)
 	const differences = Array.from(
-		{ length: Math.max(left.length, right.length) },
-		(_, index) => (left[index] ?? 0) - (right[index] ?? 0),
+		{ length: Num.ReducerMax.combine(left.length, right.length) },
+		(_, index) => Num.subtract(left[index] ?? 0, right[index] ?? 0),
 	)
-	return Math.sign(
+	return Num.sign(
 		Option.getOrElse(
 			Arr.findFirst(differences, (difference) => difference !== 0),
 			() => 0,

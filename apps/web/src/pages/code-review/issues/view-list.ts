@@ -10,7 +10,7 @@ import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Panel } from "@maple/views/kit/Panel"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	CATEGORY_LABELS,
 	FINDING_STATUS_LABELS,
@@ -22,9 +22,12 @@ import { type H, IssuesMessage as Msg } from "./def"
 
 /** Last path segment: kept visible when a long path middle-truncates. */
 const basename = (path: string) =>
-	Str.slice(Option.match(Str.lastIndexOf("/")(path), { onNone: () => 0, onSome: (slash) => slash + 1 }))(
-		path,
-	)
+	Str.slice(
+		Option.match(Str.lastIndexOf("/")(path), {
+			onNone: () => 0,
+			onSome: (slash) => Num.increment(slash),
+		}),
+	)(path)
 
 type RowContext = Readonly<{ selected: string | undefined; nowMs: number; timeZone: string }>
 
@@ -40,7 +43,10 @@ const FindingRow = (h: H, finding: CodeReviewFinding, context: RowContext) =>
 			meta: HStack(h, { gap: "1.5", shrink: true, as: "span" }).children(
 				MiddleTruncate(h, {
 					text: `${finding.path}:${finding.line}`,
-					tail: Math.min(40, Array.from(`${basename(finding.path)}:${finding.line}`).length),
+					tail: Num.ReducerMin.combine(
+						40,
+						Array.from(`${basename(finding.path)}:${finding.line}`).length,
+					),
 					mono: true,
 				}),
 				h.span

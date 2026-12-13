@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { parseWarehouseDateTime } from "../datetime"
 
 const DEFAULT_CACHE_SECONDS = 15
@@ -23,16 +24,16 @@ export function makeDirectRouteCachePolicy(
 	const requestedTtl = options.ttlSeconds
 	const ttlSeconds =
 		requestedTtl !== undefined && Number.isFinite(requestedTtl)
-			? Math.max(1, Math.floor(requestedTtl))
+			? Num.ReducerMax.combine(1, Math.floor(requestedTtl))
 			: DEFAULT_CACHE_SECONDS
 	const requestedSnap = options.snapWindowSeconds ?? ttlSeconds
 	const snapWindowSeconds = Number.isFinite(requestedSnap)
-		? Math.min(3600, Math.max(0, Math.floor(requestedSnap)))
+		? Num.ReducerMin.combine(3600, Num.ReducerMax.combine(0, Math.floor(requestedSnap)))
 		: DEFAULT_CACHE_SECONDS
 	const requestedVersion = options.version
 	const version =
 		requestedVersion !== undefined && Number.isFinite(requestedVersion)
-			? Math.max(1, Math.floor(requestedVersion))
+			? Num.ReducerMax.combine(1, Math.floor(requestedVersion))
 			: 1
 	return { version, ttlSeconds, snapWindowSeconds }
 }
@@ -79,7 +80,8 @@ const parseWarehouseTime = (value: unknown): number | undefined => {
 	return Number.isNaN(ms) ? undefined : ms
 }
 
-const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
+const clamp = (value: number, min: number, max: number): number =>
+	Num.ReducerMin.combine(max, Num.ReducerMax.combine(min, value))
 
 export interface TimeRangeCachePayload {
 	readonly startTime?: unknown
@@ -112,15 +114,17 @@ export function makeTimeRangeCachePolicy(options: { readonly version?: number | 
 			return makeDirectRouteCachePolicy({ version: options.version })
 		}
 
-		const spanSeconds = (endMs - startMs) / 1000
+		const spanSeconds = Num.divideUnsafe(Num.subtract(endMs, startMs), 1000)
 		const snapWindowSeconds = clamp(
-			Math.round(spanSeconds / SNAP_WINDOW_DIVISOR),
+			Num.round(Num.divideUnsafe(spanSeconds, SNAP_WINDOW_DIVISOR), 0),
 			MIN_SNAP_WINDOW_SECONDS,
 			MAX_SNAP_WINDOW_SECONDS,
 		)
-		const settled = nowMs - endMs >= SETTLED_END_AGE_SECONDS * 1000
+		const settled = Num.subtract(nowMs, endMs) >= Num.multiply(SETTLED_END_AGE_SECONDS, 1000)
 		return makeDirectRouteCachePolicy({
-			ttlSeconds: settled ? Math.max(snapWindowSeconds, SETTLED_TTL_SECONDS) : snapWindowSeconds,
+			ttlSeconds: settled
+				? Num.ReducerMax.combine(snapWindowSeconds, SETTLED_TTL_SECONDS)
+				: snapWindowSeconds,
 			snapWindowSeconds: settled || spanSeconds <= snapWindowSeconds ? 0 : snapWindowSeconds,
 			version: options.version,
 		})

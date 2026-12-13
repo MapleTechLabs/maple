@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
-import { Context, Effect, Layer, Schema, Array as Arr } from "effect"
+import { DateTime, Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import {
 	AlertIncidentsListResponse,
 	AlertSilenceCreateRequest,
@@ -196,7 +196,7 @@ describe("alert silence tools", () => {
 		)
 		expect(seen.created?.matchers).toEqual({ ruleIds: [RULE_ID], services: ["checkout"] })
 		expect(seen.created?.startsAt).toBeUndefined()
-		const endsInMs = Date.parse(seen.created?.endsAt ?? "") - Date.now()
+		const endsInMs = Date.parse(seen.created?.endsAt ?? "") - DateTime.nowUnsafe().epochMilliseconds
 		expect(endsInMs).toBeGreaterThan(89 * 60_000)
 		expect(endsInMs).toBeLessThanOrEqual(90 * 60_000)
 		expect(text(result)).toContain("Reason: Checkout deploy")

@@ -1,5 +1,5 @@
 import type { IntegrationsSearch } from "../../../route/search"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 // The chat connector's OAuth return (`?chat=` / `?chat_identity=`): one toast, then the params go.
 
@@ -28,7 +28,7 @@ const CHAT_ERROR_COPY = {
 const MAX_UNTRUSTED_LABEL = 64
 
 const clampLabel = (value: string): string =>
-	value.length > MAX_UNTRUSTED_LABEL ? `${Str.slice(0, MAX_UNTRUSTED_LABEL - 1)(value)}…` : value
+	value.length > MAX_UNTRUSTED_LABEL ? `${Str.slice(0, Num.decrement(MAX_UNTRUSTED_LABEL))(value)}…` : value
 
 export interface ChatCallback {
 	readonly title: string

@@ -1,6 +1,6 @@
 // A pointer drag that starts on a list column row's grip lifts the row and follows the pointer; each
 // sibling centre it crosses is a move, sent live.
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export const ROW_ATTRIBUTE = "list-column-row"
 export const GRIP_ATTRIBUTE = "list-column-grip"
@@ -17,7 +17,7 @@ const rowsOf = (container: Element): ReadonlyArray<HTMLElement> =>
 
 const centreOf = (row: HTMLElement): number => {
 	const bounds = row.getBoundingClientRect()
-	return bounds.top + bounds.height / 2
+	return Num.sum(bounds.top, Num.divideUnsafe(bounds.height, 2))
 }
 
 /** The slot a row dragged from `from` lands in: one past every other row whose centre it passed. */
@@ -42,15 +42,15 @@ export const startListColumnDrag = (
 	Object.assign(row.style, LIFTED, { position: "relative" })
 	// Every slot crossed is its own move; the lifted look follows the column.
 	const onMove = (move: PointerEvent) => {
-		const centre = (centres[from] ?? 0) + move.clientY - startY
+		const centre = Num.subtract(Num.sum(centres[from] ?? 0, move.clientY), startY)
 		const target = targetIndex(centres, from, centre)
-		if (target !== drag.at) emit(drag.at, target - drag.at)
+		if (target !== drag.at) emit(drag.at, Num.subtract(target, drag.at))
 		drag.at = target
 		Arr.forEach(rowsOf(container), (other, index) =>
 			index === target
 				? Object.assign(other.style, LIFTED, {
 						position: "relative",
-						transform: `translateY(${centre - (centres[target] ?? 0)}px) scale(1.02)`,
+						transform: `translateY(${Num.subtract(centre, centres[target] ?? 0)}px) scale(1.02)`,
 					})
 				: Object.assign(other.style, RESTING),
 		)

@@ -7,7 +7,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { type FleetConnectionRow, FleetConnections } from "@maple/db/tables"
 import type { DeviceRef } from "@maple/domain/device-security"
 import { IntegrationsPersistenceError, type OrgId } from "@maple/domain/http"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Redacted } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option, Redacted } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
@@ -30,10 +30,10 @@ import {
 	vulnerabilitiesBySoftware,
 } from "./fleet/findings"
 
-const SYNC_EVERY_MS = 60 * 60_000
+const SYNC_EVERY_MS = Num.multiply(60, 60_000)
 /** A failed sync (the server down, an error, a refused read) waits this long, not the next tick. */
-const FAILED_SYNC_HOLD_MS = 15 * 60_000
-const LEASE_MS = 4 * 60_000
+const FAILED_SYNC_HOLD_MS = Num.multiply(15, 60_000)
+const LEASE_MS = Num.multiply(4, 60_000)
 /** After this long in a lane, no new server starts: the lane ends at 270 seconds. */
 const START_BY_MS = 150_000
 /** Failing devices kept per policy, and policies sampled per sync. */
@@ -164,8 +164,8 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 						const all = Arr.appendAll(acc, answer.software ?? [])
 						// Only an explicit last page is complete: a page without `meta` may have more after it.
 						const hasNext = answer.meta?.has_next_results
-						return hasNext === true && page + 1 < MAX_SOFTWARE_PAGES
-							? readSoftware(fleet, page + 1, all)
+						return hasNext === true && Num.increment(page) < MAX_SOFTWARE_PAGES
+							? readSoftware(fleet, Num.increment(page), all)
 							: Effect.succeed({ software: all, complete: hasNext === false })
 					}),
 				)
@@ -187,9 +187,9 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 						const seen = new Set(Arr.map(acc, (row) => row.id))
 						const added = Arr.filter(rows, (row) => !seen.has(row.id))
 						const all = Arr.appendAll(acc, added)
-						return added.length < pageSize || page + 1 >= maxPages
+						return added.length < pageSize || Num.increment(page) >= maxPages
 							? Effect.succeed(all)
-							: readAll(readPage, pageSize, maxPages, page + 1, all)
+							: readAll(readPage, pageSize, maxPages, Num.increment(page), all)
 					}),
 				)
 
@@ -202,7 +202,7 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 					(page) => FleetApi.listFleets(fleet, dialect, page, FLEET_PAGE_SIZE),
 					FLEET_PAGE_SIZE,
 					// One page past the cap, to tell a server at the cap from one over it.
-					MAX_FLEETS / FLEET_PAGE_SIZE + 1,
+					Num.increment(Num.divideUnsafe(MAX_FLEETS, FLEET_PAGE_SIZE)),
 				).pipe(
 					// Reading only some fleets would show the rest as passing: the sync fails instead.
 					Effect.filterOrFail(
@@ -210,7 +210,7 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 						(found) =>
 							new FleetApi.FleetApiError({
 								// A read that filled every page it may ask for counted only up to there.
-								message: `This Fleet server has ${found.length >= MAX_FLEETS + FLEET_PAGE_SIZE ? "at least " : ""}${found.length} fleets. Maple reads the policies of at most ${MAX_FLEETS}.`,
+								message: `This Fleet server has ${found.length >= Num.sum(MAX_FLEETS, FLEET_PAGE_SIZE) ? "at least " : ""}${found.length} fleets. Maple reads the policies of at most ${MAX_FLEETS}.`,
 								kind: "upstream",
 							}),
 					),
@@ -317,8 +317,8 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 					Effect.flatMap((answer) => {
 						const all = Arr.appendAll(acc, answer.vulnerabilities ?? [])
 						const hasNext = answer.meta?.has_next_results
-						return hasNext === true && page + 1 < MAX_CVE_PAGES
-							? readCves(fleet, page + 1, all)
+						return hasNext === true && Num.increment(page) < MAX_CVE_PAGES
+							? readCves(fleet, Num.increment(page), all)
 							: Effect.succeedSome({
 									cves: all,
 									complete: hasNext === false,
@@ -463,11 +463,11 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 							yield* lease.holdFor({
 								_tag: "RateLimited",
 								message: failure.message,
-								retryAfterMs: (failure.retryAfterSeconds ?? 0) * 1000,
+								retryAfterMs: Num.multiply(failure.retryAfterSeconds ?? 0, 1000),
 							})
 							return yield* fail(failure.message)
 						default:
-							yield* lease.hold(now + FAILED_SYNC_HOLD_MS)
+							yield* lease.hold(Num.sum(now, FAILED_SYNC_HOLD_MS))
 							return yield* fail(failure.message)
 					}
 				}
@@ -478,7 +478,7 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 				if (stored._tag === "Failure") {
 					yield* Effect.annotateCurrentSpan("maple.fleet.error_kind", "store")
 					// The read is redone from scratch, so a write that keeps failing waits like any failure.
-					yield* lease.hold(now + FAILED_SYNC_HOLD_MS)
+					yield* lease.hold(Num.sum(now, FAILED_SYNC_HOLD_MS))
 					yield* Effect.logWarning("Fleet findings could not be stored").pipe(
 						Effect.annotateLogs({
 							connectionId: claimed.id,
@@ -512,7 +512,7 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 								$.authFailedAt.isNull(),
 								PG.or(
 									$.findingsSyncedAt.isNull(),
-									$.findingsSyncedAt.lte(startedAt - SYNC_EVERY_MS),
+									$.findingsSyncedAt.lte(Num.subtract(startedAt, SYNC_EVERY_MS)),
 								),
 							]),
 					),
@@ -523,7 +523,8 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 						Effect.gen(function* () {
 							const now = yield* Clock.currentTimeMillis
 							// Late in the lane, a new server waits for the next tick rather than be cut short.
-							if (now - startedAt > START_BY_MS) return Option.none<ServerOutcome>()
+							if (Num.subtract(now, startedAt) > START_BY_MS)
+								return Option.none<ServerOutcome>()
 							return yield* withLease(findingsLease(candidate.id), now, syncClaimed)
 						}).pipe(
 							// One server's broken row never stops the others.
@@ -540,8 +541,10 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 				return {
 					connections: synced.length,
 					failedConnections: Arr.filter(synced, (outcome) => outcome.failed).length,
-					policies: Arr.reduce(synced, 0, (sum, outcome) => sum + outcome.policies),
-					vulnerabilities: Arr.reduce(synced, 0, (sum, outcome) => sum + outcome.vulnerabilities),
+					policies: Arr.reduce(synced, 0, (sum, outcome) => Num.sum(sum, outcome.policies)),
+					vulnerabilities: Arr.reduce(synced, 0, (sum, outcome) =>
+						Num.sum(sum, outcome.vulnerabilities),
+					),
 				} satisfies FleetFindingsSyncResult
 			}).pipe(Effect.withSpan("FleetFindingsService.syncDue"))
 

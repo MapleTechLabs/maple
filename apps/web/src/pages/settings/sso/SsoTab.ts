@@ -4,7 +4,7 @@
 import { Html } from "effect/ui/html"
 import { SsoMappedRole, SsoProvider } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { RefreshCustomer, toast } from "../../../app-requests"
 import { ListSsoMembers, ReadEnterpriseSso } from "../../../queries/settings-sso"
@@ -319,7 +319,7 @@ const update: Update = {
 		)
 		return $.evolve({
 			mappings: [...rows, { key: `new-${$.model.nextMappingKey}`, groupId, role: "org:member" }],
-			nextMappingKey: $.model.nextMappingKey + 1,
+			nextMappingKey: Num.increment($.model.nextMappingKey),
 		})
 	},
 	PickedMappingGroup: ($, { key, value }) =>

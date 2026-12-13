@@ -4,7 +4,7 @@ import { Command, Mount, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Duration, Effect, Option, Queue, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Option, Queue, Schema, Stream } from "effect"
 import { ROW_LINE_CHARS, ROW_WRAPPED_CHARS, textWindow } from "../../lib/display-text"
 import { FindableMatch, Found, foundAfterWindow, foundOf } from "../../lib/findable.helpers"
 import { CopyState } from "../attributes/attributes-panel.helpers"
@@ -428,9 +428,9 @@ export const LogsStream = LogsStreamDef.make({
 				? []
 				: Arr.map(props.rows, (_, index) => ({
 						index,
-						start: index * (props.initialRowHeight ?? 0),
+						start: Num.multiply(index, props.initialRowHeight ?? 0),
 					})),
-		totalSize: props.rows.length * (props.initialRowHeight ?? 0),
+		totalSize: Num.multiply(props.rows.length, props.initialRowHeight ?? 0),
 		focusedIndex: Option.none(),
 		found: Option.none(),
 		expandedRows: [],
@@ -505,9 +505,15 @@ export const LogsStream = LogsStreamDef.make({
 				)
 			switch (key) {
 				case "Next":
-					return count === 0 ? $.model : moveTo(focused < 0 ? 0 : Math.min(focused + 1, count - 1))
+					return count === 0
+						? $.model
+						: moveTo(
+								focused < 0
+									? 0
+									: Num.ReducerMin.combine(Num.increment(focused), Num.decrement(count)),
+							)
 				case "Previous":
-					return count === 0 ? $.model : moveTo(focused <= 0 ? 0 : focused - 1)
+					return count === 0 ? $.model : moveTo(focused <= 0 ? 0 : Num.decrement(focused))
 				case "Open":
 					if (focused < 0) return $.model
 					return $.props.isOpenExpanding === true
@@ -529,7 +535,7 @@ export const LogsStream = LogsStreamDef.make({
 			}
 		},
 		EnteredChip: ($, chip) => {
-			const generation = $.model.chipGeneration + 1
+			const generation = Num.increment($.model.chipGeneration)
 			return $.evolve({
 				chipGeneration: generation,
 				pendingOpen: Option.some({ chip, generation }),
@@ -537,7 +543,7 @@ export const LogsStream = LogsStreamDef.make({
 			}).run(WaitChipDelay.make({ generation, millis: Duration.toMillis(CHIP_OPEN_DELAY) }))
 		},
 		FocusedChip: ($, chip) => {
-			const generation = $.model.chipGeneration + 1
+			const generation = Num.increment($.model.chipGeneration)
 			return $.evolve({
 				chipGeneration: generation,
 				pendingOpen: Option.some({ chip, generation }),
@@ -549,7 +555,7 @@ export const LogsStream = LogsStreamDef.make({
 				? Option.none()
 				: $.model.pendingOpen
 			if (!isChip($.model.visibleChip, chip)) return $.evolve({ pendingOpen })
-			const generation = $.model.chipGeneration + 1
+			const generation = Num.increment($.model.chipGeneration)
 			return $.evolve({
 				pendingOpen,
 				chipGeneration: generation,
@@ -566,7 +572,7 @@ export const LogsStream = LogsStreamDef.make({
 		EnteredChipCard: ($) => $.evolve({ pendingClose: Option.none() }),
 		LeftChipCard: ($) => {
 			if (Option.isNone($.model.visibleChip)) return $.model
-			const generation = $.model.chipGeneration + 1
+			const generation = Num.increment($.model.chipGeneration)
 			return $.evolve({ chipGeneration: generation, pendingClose: Option.some(generation) }).run(
 				WaitChipDelay.make({ generation, millis: Duration.toMillis(CHIP_CLOSE_DELAY) }),
 			)
@@ -608,7 +614,7 @@ export const LogsStream = LogsStreamDef.make({
 			Option.match(Arr.get($.props.rows, index), {
 				onNone: () => $.model,
 				onSome: (row) => {
-					const generation = $.model.jsonCopy.generation + 1
+					const generation = Num.increment($.model.jsonCopy.generation)
 					return $.evolve({ jsonCopy: { id: String(index), status: "idle", generation } }).run(
 						WriteLogJson.make({ text: buildLogJsonPayload(row.log), generation }),
 					)
@@ -643,8 +649,12 @@ export const LogsStream = LogsStreamDef.make({
 						visibleChip: Option.none(),
 						pendingOpen: Option.none(),
 						pendingClose: Option.none(),
-						chipGeneration: $.model.chipGeneration + 1,
-						jsonCopy: { id: "", status: "idle", generation: $.model.jsonCopy.generation + 1 },
+						chipGeneration: Num.increment($.model.chipGeneration),
+						jsonCopy: {
+							id: "",
+							status: "idle",
+							generation: Num.increment($.model.jsonCopy.generation),
+						},
 					}),
 		RequestedLatest: ($, { latestKey }) =>
 			latestKey === $.model.latestKey

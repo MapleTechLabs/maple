@@ -1,3 +1,5 @@
+import * as DateTime from "effect/DateTime"
+import * as Num from "effect/Number"
 import * as Gen from "@maple/oracle/gen"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseJsonObject } from "../platform/json"
@@ -42,7 +44,7 @@ let storage: FakeStorage
 
 beforeEach(() => {
 	vi.useFakeTimers()
-	vi.setSystemTime(new Date("2026-05-22T12:00:00Z"))
+	vi.setSystemTime(DateTime.toDateUtc(DateTime.makeUnsafe("2026-05-22T12:00:00Z")))
 	resetVisitorCacheForTests()
 	resetSessionStorageStateForTests()
 	resetTabLeaseForTests()
@@ -102,7 +104,10 @@ describe("session counters", () => {
 							const id =
 								current.past === undefined
 									? getSession().id
-									: Arr.getUnsafe(seen, Math.max(0, seen.length - 1 - current.past))
+									: Arr.getUnsafe(
+											seen,
+											Num.ReducerMax.combine(0, seen.length - 1 - current.past),
+										)
 							take(id, current.kind)
 							break
 						}

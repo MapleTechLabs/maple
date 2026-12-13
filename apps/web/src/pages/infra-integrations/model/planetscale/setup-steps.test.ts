@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { Option, Schema, Array as Arr } from "effect"
+import { DateTime, Option, Schema, Array as Arr } from "effect"
 import { ScrapeTargetId } from "@maple/domain/http"
 import type { V2PlanetScaleIntegration, V2PlanetScaleScrapeTarget } from "@maple/domain/http/v2"
 import {
@@ -13,7 +13,7 @@ import {
 const NOW = Date.parse("2026-08-04T12:00:00Z")
 
 /** The v2 wire format is ISO-8601, so fixtures build timestamps the same way. */
-const iso = (epochMs: number) => new Date(epochMs).toISOString()
+const iso = (epochMs: number) => DateTime.formatIso(DateTime.makeUnsafe(epochMs))
 
 const target = (over: Partial<V2PlanetScaleScrapeTarget> = {}): V2PlanetScaleScrapeTarget => ({
 	id: Schema.decodeSync(ScrapeTargetId)("11111111-1111-4111-8111-111111111111"),

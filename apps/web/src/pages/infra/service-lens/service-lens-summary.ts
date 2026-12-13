@@ -10,7 +10,7 @@
 // Framework-free.
 import type { ListPodsResponse } from "@maple/domain/http"
 import { formatWholePercent } from "../kit/format"
-import { Array as Arr, Order } from "effect"
+import { DateTime, Option, Number as Num, Array as Arr, Order } from "effect"
 
 type PodRow = ListPodsResponse["data"][number]
 
@@ -91,7 +91,7 @@ export interface LensInput {
 function firstCrossingMs(points: ReadonlyArray<BucketPoint>, threshold: number): number | null {
 	for (const point of points) {
 		if (!Number.isFinite(point.value) || point.value < threshold) continue
-		const ms = new Date(point.bucket).getTime()
+		const ms = Option.getOrUndefined(DateTime.make(point.bucket))?.epochMilliseconds ?? Number.NaN
 		return Number.isFinite(ms) ? ms : null
 	}
 	return null
@@ -114,11 +114,13 @@ function median(values: ReadonlyArray<number>): number {
 		Arr.filter(values, (v) => Number.isFinite(v)),
 		Order.Number,
 	)
-	const mid = Math.floor(sorted.length / 2)
+	const mid = Math.floor(Num.divideUnsafe(sorted.length, 2))
 	const upper = sorted[mid]
 	if (upper === undefined) return 0
-	const lower = sorted[mid - 1]
-	return sorted.length % 2 === 0 && lower !== undefined ? (lower + upper) / 2 : upper
+	const lower = sorted[Num.decrement(mid)]
+	return Num.remainder(sorted.length, 2) === 0 && lower !== undefined
+		? Num.divideUnsafe(Num.sum(lower, upper), 2)
+		: upper
 }
 
 export function deriveLensVerdict({
@@ -136,10 +138,10 @@ export function deriveLensVerdict({
 	// from a page — but NOT "how many are unbounded": unbounded pods have
 	// saturation 0 and sort last, so they are exactly what a page truncates.
 	const sampled = pods.length < totalPods
-	const podCount = Math.max(totalPods, pods.length)
+	const podCount = Num.ReducerMax.combine(totalPods, pods.length)
 	if (podCount === 0) return { kind: "no-pods" }
 	const saturatedPods = Arr.filter(pods, (p) => p.saturation >= SATURATED)
-	const worst = Arr.reduce(pods, 0, (max, p) => Math.max(max, p.saturation))
+	const worst = Arr.reduce(pods, 0, (max, p) => Num.ReducerMax.combine(max, p.saturation))
 	// Same definition as the pod list's "unbounded" scope: reporting usage, with
 	// neither limit set.
 	const unbounded = Arr.filter(
@@ -152,7 +154,7 @@ export function deriveLensVerdict({
 	// then measures as "no spike at all".
 	const served = Arr.filter(latency, (point) => point.hasTraffic)
 	const baseline = median(Arr.map(served, (point) => point.value))
-	const spikeMs = baseline > 0 ? firstCrossingMs(served, baseline * SPIKE_RATIO) : null
+	const spikeMs = baseline > 0 ? firstCrossingMs(served, Num.multiply(baseline, SPIKE_RATIO)) : null
 	const saturationMs = firstCrossingMs(cpuOfLimit, SATURATED)
 
 	if (saturatedPods.length === 0) {
@@ -164,9 +166,9 @@ export function deriveLensVerdict({
 			: { kind: "healthy", podCount, unbounded, sampled }
 	}
 
-	const requiredLeadMs = LEAD_BUCKETS * bucketSeconds * 1000
+	const requiredLeadMs = Num.multiply(Num.multiply(LEAD_BUCKETS, bucketSeconds), 1000)
 	const infraLedTheSpike =
-		spikeMs !== null && saturationMs !== null && saturationMs + requiredLeadMs <= spikeMs
+		spikeMs !== null && saturationMs !== null && Num.sum(saturationMs, requiredLeadMs) <= spikeMs
 
 	if (infraLedTheSpike) {
 		return { kind: "throttled-and-slow", saturated: saturatedPods.length, podCount, worst }

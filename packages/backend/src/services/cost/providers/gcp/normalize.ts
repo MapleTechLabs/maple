@@ -1,7 +1,7 @@
 // Cloud Billing export lines as `cost_daily` rows. Each line becomes its charge, and its credits
 // (negative) a `credit` row of their own, so the net of a day is the sum of its rows.
 import type { CostChargeCategory } from "@maple/domain/cost"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { CostPullRow } from "../../CostProvider"
 import type { GcpCostLine } from "./bigquery"
 
@@ -48,7 +48,7 @@ export const serviceCategoryOf = (service: string): string => {
 export const resourceTypeOf = (resource: string): string => {
 	if (resource === "") return ""
 	const segments = Str.split("/")(resource)
-	return segments.length >= 2 ? (segments[segments.length - 2] ?? "") : ""
+	return segments.length >= 2 ? (segments[Num.subtract(segments.length, 2)] ?? "") : ""
 }
 
 const toNumber = (value: string): number => (value === "" ? 0 : Number(value))
@@ -72,10 +72,10 @@ const keyOf = (row: CostPullRow): string =>
 
 const sum = (a: CostPullRow, b: CostPullRow): CostPullRow => ({
 	...a,
-	billedCost: a.billedCost + b.billedCost,
-	effectiveCost: a.effectiveCost + b.effectiveCost,
-	listCost: a.listCost + b.listCost,
-	consumedQuantity: a.consumedQuantity + b.consumedQuantity,
+	billedCost: Num.sum(a.billedCost, b.billedCost),
+	effectiveCost: Num.sum(a.effectiveCost, b.effectiveCost),
+	listCost: Num.sum(a.listCost, b.listCost),
+	consumedQuantity: Num.sum(a.consumedQuantity, b.consumedQuantity),
 })
 
 /**

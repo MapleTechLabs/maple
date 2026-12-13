@@ -1,7 +1,7 @@
 // A fake OpenAI for tests: the organization costs endpoint answered from a mutable world, with every
 // call recorded. Like the real API it answers a bucket for every day of the range, empty or not,
 // sums costs by the `group_by` fields, and pages buckets with an opaque cursor.
-import { DateTime, Layer, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Layer, Array as Arr, Record as Rec, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import type { TestDb } from "@maple/backend/testing/test-pglite"
@@ -54,7 +54,7 @@ export const makeFakeOpenAi = (overrides: Partial<FakeOpenAi> = {}): FakeOpenAi 
 })
 
 const DAY_SECONDS = 86_400
-const dayOf = (seconds: number) => DateTime.formatIsoDateUtc(DateTime.makeUnsafe(seconds * 1000))
+const dayOf = (seconds: number) => DateTime.formatIsoDateUtc(DateTime.makeUnsafe(Num.multiply(seconds, 1000)))
 
 const keyOf = (cost: FakeCost, world: FakeOpenAi, groupBy: ReadonlyArray<string>) =>
 	Arr.join(
@@ -74,7 +74,10 @@ const resultsOf = (world: FakeOpenAi, costs: ReadonlyArray<FakeCost>, groupBy: R
 			Arr.contains(groupBy, field) ? (value ?? null) : null
 		return {
 			object: "organization.costs.result",
-			amount: { value: Arr.reduce(group, 0, (total, cost) => total + cost.value), currency: "usd" },
+			amount: {
+				value: Arr.reduce(group, 0, (total, cost) => Num.sum(total, cost.value)),
+				currency: "usd",
+			},
 			line_item: grouped("line_item", first.lineItem),
 			project_id: grouped("project_id", first.projectId),
 			organization_id: first.organizationId ?? world.organizationId,
@@ -85,18 +88,18 @@ const resultsOf = (world: FakeOpenAi, costs: ReadonlyArray<FakeCost>, groupBy: R
 
 const costsAnswer = (world: FakeOpenAi, costs: ReadonlyArray<FakeCost>, params: URLSearchParams) => {
 	const start = Number(params.get("start_time") ?? "0")
-	const end = Number(params.get("end_time") ?? `${start + DAY_SECONDS}`)
+	const end = Number(params.get("end_time") ?? `${Num.sum(start, DAY_SECONDS)}`)
 	// Only the bracketed name groups, so a request that sends another gets ungrouped results.
 	const groupBy = params.getAll("group_by[]")
-	const size = Math.min(world.pageSize, Number(params.get("limit") ?? "7"))
+	const size = Num.ReducerMin.combine(world.pageSize, Number(params.get("limit") ?? "7"))
 	const offset = Number(Str.replace("page_", "")(params.get("page") ?? "page_0"))
-	const days = Math.max(0, Math.ceil((end - start) / DAY_SECONDS))
-	const buckets = Arr.map(Arr.take(Arr.drop(Arr.range(0, days - 1), offset), size), (index) => {
-		const startTime = start + index * DAY_SECONDS
+	const days = Num.ReducerMax.combine(0, Math.ceil(Num.divideUnsafe(Num.subtract(end, start), DAY_SECONDS)))
+	const buckets = Arr.map(Arr.take(Arr.drop(Arr.range(0, Num.decrement(days)), offset), size), (index) => {
+		const startTime = Num.sum(start, Num.multiply(index, DAY_SECONDS))
 		return {
 			object: "bucket",
 			start_time: startTime,
-			end_time: startTime + DAY_SECONDS,
+			end_time: Num.sum(startTime, DAY_SECONDS),
 			results: resultsOf(
 				world,
 				Arr.filter(costs, (cost) => cost.day === dayOf(startTime)),
@@ -104,7 +107,7 @@ const costsAnswer = (world: FakeOpenAi, costs: ReadonlyArray<FakeCost>, params: 
 			),
 		}
 	})
-	const next = offset + size
+	const next = Num.sum(offset, size)
 	const hasMore = days > 0 && next < days
 	return Response.json({
 		object: "page",

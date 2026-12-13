@@ -5,7 +5,7 @@ import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Effect, Option, Record as Rec, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Option, Record as Rec, Array as Arr, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { LOCAL_ORG_ID } from "../src/core/executor"
@@ -39,7 +39,7 @@ const PYTHON = { "telemetry.sdk.name": "opentelemetry", "telemetry.sdk.language"
 describeWithChdb("service identity", () => {
 	let root = ""
 	let db: Chdb
-	const nowMs = Date.now()
+	const nowMs = DateTime.nowUnsafe().epochMilliseconds
 	const atMs = nowMs - 20 * 60_000
 
 	const seeds: ReadonlyArray<SpanSeed> = [

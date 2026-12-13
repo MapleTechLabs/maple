@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { SEMCONV_RENAME_ROWS } from "@maple/domain/semconv"
 // Detects "messed up" span attribute keys in an org's telemetry and turns them into
 // recommended ingest attribute mappings. Pure and dependency-free so it runs identically in the
@@ -149,14 +149,16 @@ export function detectAttributeRecommendations(
 		})
 	}
 	namingCandidates.sort((a, b) =>
-		b.usageCount !== a.usageCount ? b.usageCount - a.usageCount : Str.localeCompare(b.key)(a.key),
+		b.usageCount !== a.usageCount
+			? Num.subtract(b.usageCount, a.usageCount)
+			: Str.localeCompare(b.key)(a.key),
 	)
 	out.push(...namingCandidates.slice(0, NAMING_ADVISORY_LIMIT))
 
 	out.sort((a, b) => {
-		const byKind = KIND_RANK[a.kind] - KIND_RANK[b.kind]
+		const byKind = Num.subtract(KIND_RANK[a.kind], KIND_RANK[b.kind])
 		if (byKind !== 0) return byKind
-		if (b.usageCount !== a.usageCount) return b.usageCount - a.usageCount
+		if (b.usageCount !== a.usageCount) return Num.subtract(b.usageCount, a.usageCount)
 		return Str.localeCompare(b.key)(a.key)
 	})
 
@@ -213,7 +215,9 @@ export function planReconcileIssues(
 	const existingByKey = new Map(Arr.map(existing, (row) => [row.recommendationKey, row] as const))
 	const mappingSet = new Set(mappingSourceKeys)
 
-	let nextNumber = Arr.reduce(existing, 0, (max, row) => Math.max(max, row.number)) + 1
+	let nextNumber = Num.increment(
+		Arr.reduce(existing, 0, (max, row) => Num.ReducerMax.combine(max, row.number)),
+	)
 
 	const inserts: PlannedIssueInsert[] = []
 	const updates: PlannedIssueUpdate[] = []
@@ -221,8 +225,10 @@ export function planReconcileIssues(
 	for (const rec of detected) {
 		const row = existingByKey.get(rec.id)
 		if (!row) {
+			const number = nextNumber
+			nextNumber = Num.increment(nextNumber)
 			inserts.push({
-				number: nextNumber++,
+				number,
 				recommendationKey: rec.id,
 				kind: rec.kind,
 				sourceKey: rec.key,

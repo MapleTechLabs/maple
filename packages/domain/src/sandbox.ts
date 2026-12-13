@@ -10,7 +10,7 @@
  * `SandboxExited` and friends, and both sets meet in `CloudflareRepoSandbox`. Distinct
  * names keep a `switch` on one from silently reading like the other.
  */
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 /** Where checkouts live inside the container; one directory per commit. */
 export const SANDBOX_WORKSPACE_ROOT = "/workspace/maple"
@@ -87,7 +87,7 @@ export const SANDBOX_MAX_CHECKOUTS = 3
 export const SANDBOX_CHECKOUT_GRACE_MINUTES = 15
 
 /** Bounded so a container's diagnostic can never overflow the agent contract's own limits. */
-const BoundedMessage = Schema.String.check(Schema.isMaxLength(4 * 1024))
+const BoundedMessage = Schema.String.check(Schema.isMaxLength(Num.multiply(4, 1024)))
 
 /** A commit, as the only thing the sandbox will check out. */
 export const SandboxCommitSha = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u))
@@ -227,4 +227,6 @@ export const redactSecret = (text: string, secret: string): string =>
 
 /** Bound a diagnostic to what the wire schema accepts. */
 export const boundMessage = (text: string): string =>
-	text.length <= 4 * 1024 ? text : `${Str.slice(0, 4 * 1024 - 1)(text)}…`
+	text.length <= Num.multiply(4, 1024)
+		? text
+		: `${Str.slice(0, Num.decrement(Num.multiply(4, 1024)))(text)}…`

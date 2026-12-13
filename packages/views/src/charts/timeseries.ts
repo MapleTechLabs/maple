@@ -26,7 +26,7 @@ import {
 } from "./timeseries-rows"
 import { rowsCache } from "./chart-spec"
 import { resolveColor, type ThemeColors } from "./theme-colors"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, DateTime, Array as Arr, Record as Rec } from "effect"
 
 // Timeseries rows: row normalisation, series keys and colour tokens, and the shared x and y axes.
 
@@ -50,7 +50,7 @@ export const seriesDefinitionsOf = rowsCache((data: ReadonlyArray<Readonly<Recor
 	return {
 		definitions: Arr.map(rawKeys.slice(0, HARD_SERIES_LIMIT), (rawKey, index): SeriesDefinition => ({
 			rawKey,
-			chartKey: `s${index + 1}`,
+			chartKey: `s${Num.increment(index)}`,
 		})),
 		totalSeriesCount: rawKeys.length,
 	}
@@ -65,7 +65,7 @@ export const normaliseRows = (
 		const bucket = typeof row.bucket === "string" ? row.bucket : ""
 		const epochMs = parseBucketMs(bucket)
 		if (epochMs == null) return []
-		const next: TimeseriesRow = { bucket, date: new Date(epochMs) }
+		const next: TimeseriesRow = { bucket, date: DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)) }
 		if (row.partial === true) next.partial = true
 		Arr.forEach(definitions, (definition) => {
 			next[definition.chartKey] = asFiniteNumber(row[definition.rawKey])
@@ -98,7 +98,7 @@ export const scaleRates = (
 		const next: TimeseriesRow = { bucket: row.bucket, date: row.date }
 		if (row.partial) next.partial = true
 		Arr.forEach(keys, (key) => {
-			next[key] = asFiniteNumber(row[key]) / bucketSeconds
+			next[key] = Num.divideUnsafe(asFiniteNumber(row[key]), bucketSeconds)
 		})
 		return next
 	})
@@ -174,8 +174,12 @@ const zeroTick =
 /** A capped axis's ticks: the usual steps under the ceiling, minus any crowding it, then the ceiling. */
 const cappedTickValues = (domain: readonly [number, number]): Array<number> => {
 	const ticks = axisTickValues(domain, NICE_TICK_COUNT)
-	const step = ticks.length > 1 ? (ticks[1] ?? 0) - (ticks[0] ?? 0) : domain[1] - domain[0]
-	return [...Arr.filter(ticks, (tick) => domain[1] - tick >= step / 2), domain[1]]
+	const step =
+		ticks.length > 1 ? Num.subtract(ticks[1] ?? 0, ticks[0] ?? 0) : Num.subtract(domain[1], domain[0])
+	return [
+		...Arr.filter(ticks, (tick) => Num.subtract(domain[1], tick) >= Num.divideUnsafe(step, 2)),
+		domain[1],
+	]
 }
 
 /** `timeseriesYAxis`: the shared y axis, domain included (log axes pin their own floor at 1). */
@@ -192,7 +196,8 @@ export const timeseriesYAxis = (options: YAxisOptions) => {
 	})
 	const max = logScale ? undefined : options.max
 	const niced: [number, number] = logScale ? logYDomain(dataDomain[1]) : niceLinearDomain(dataDomain)
-	const domain: [number, number] = max === undefined ? niced : [Math.min(niced[0], max - 1), max]
+	const domain: [number, number] =
+		max === undefined ? niced : [Num.ReducerMin.combine(niced[0], Num.decrement(max)), max]
 	const integerOnly =
 		hasOnlyIntegerValues(options.rows, options.visibleKeys) &&
 		options.unit == null &&

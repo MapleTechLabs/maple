@@ -15,7 +15,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { FLOW_NOT_FOUND_CODE, flowsHref } from "../../model/flows/data"
 import {
@@ -117,7 +117,7 @@ const saveLabel = (v: EditorView): string =>
 	v.state.editingId === null
 		? "Create flow"
 		: v.model.saved !== null && isGraphChanged(v.model)
-			? `Save v${v.model.saved.version + 1}`
+			? `Save v${Num.increment(v.model.saved.version)}`
 			: "Save"
 
 const HeaderActions = (h: H, v: EditorView) => {
@@ -193,7 +193,7 @@ const OverlayNote = (h: H, v: EditorView) => {
 
 const Toolbar = (h: H, v: EditorView) => {
 	const errors = Arr.filter(v.problems, (problem) => problem.severity === "error").length
-	const warnings = v.problems.length - errors
+	const warnings = Num.subtract(v.problems.length, errors)
 	return VStack(h, { gap: "2", className: "border-b border-border-subtle px-4 py-2.5" }).children(
 		HStack(h, { gap: "3", justify: "between", wrap: true }).children(
 			HStack(h, { gap: "2", wrap: true }).children(

@@ -4,7 +4,7 @@ import { UpdateError } from "../../../../data/electric"
 import { DashboardConcurrencyError, DashboardId, publicHttpErrorBody } from "@maple/domain/http"
 import { publicError } from "@maple/domain/http/v2"
 import type { DashboardRow } from "@maple/web-data/collections/dashboards"
-import { Effect, Fiber, Schema } from "effect"
+import { Number as Num, Effect, Fiber, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { DashboardConflictError, DashboardWriteError, mutateDocumentIn, settled } from "./store"
 
@@ -202,7 +202,7 @@ describe("mutateDocumentIn when someone else saved first", () => {
 						// The server's echo of the previous save: its new version syncing in.
 						if (modified.version !== original.version) return
 						inFlight += 1
-						maxInFlight = Math.max(maxInFlight, inFlight)
+						maxInFlight = Num.ReducerMax.combine(maxInFlight, inFlight)
 						seen.push(original.version)
 						await new Promise((resolve) => setTimeout(resolve, 5))
 						inFlight -= 1

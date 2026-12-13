@@ -1,5 +1,16 @@
 // BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
-import { Clock, Config, Context, Effect, Fiber, Layer, Option, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Config,
+	Context,
+	Effect,
+	Fiber,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { CacheBackend, type EdgeCacheBackend, type EdgeCacheBackendError } from "./cache-backend"
 import { isolateOutboundSlots, trackOutboundSlot, type OutboundSlotsCell } from "./outbound-slots"
 
@@ -151,7 +162,7 @@ const sha256Hex = async (input: string): Promise<string> => {
 	const view = new Uint8Array(digest)
 	let out = ""
 	for (const byte of view) {
-		out += Str.padStart(2, "0")(byte.toString(16))
+		out = `${out}${Str.padStart(2, "0")(byte.toString(16))}`
 	}
 	return out
 }
@@ -231,7 +242,7 @@ export const DEFAULT_EDGE_CACHE_READ_TIMEOUT_MS = 40
  */
 const READ_BREAKER_WINDOW_MS = 2_000
 /** Weight of the newest outcome in the EWMA. 1/3 → ~2 successes to recover. */
-const READ_BREAKER_DECAY = 1 / 3
+const READ_BREAKER_DECAY = Num.divideUnsafe(1, 3)
 /** Ratio at or above which the bucket stops being read. */
 const READ_BREAKER_OPEN_RATIO = 0.5
 /**
@@ -276,7 +287,7 @@ export const makeEdgeCacheService = (
 	slots: OutboundSlotsCell = isolateOutboundSlots,
 ): EdgeCacheServiceApi => {
 	const boundedReadTimeoutMs = Number.isFinite(readTimeoutMs)
-		? Math.max(1, Math.floor(readTimeoutMs))
+		? Num.ReducerMax.combine(1, Math.floor(readTimeoutMs))
 		: DEFAULT_EDGE_CACHE_READ_TIMEOUT_MS
 	// Per-bucket timeout-rate state for the read breaker. Isolate-scoped and
 	// intentionally plain data: never an in-flight Promise or I/O handle, which
@@ -292,12 +303,12 @@ export const makeEdgeCacheService = (
 		const state = readBreaker.get(bucket) ?? CLOSED_BREAKER
 		if (state._tag === "Closed") return state.epoch
 		if (nowMs < (state._tag === "Open" ? state.until : state.probeUntil)) return undefined
-		const epoch = state.epoch + 1
+		const epoch = Num.increment(state.epoch)
 		readBreaker.set(bucket, {
 			_tag: "HalfOpen",
 			epoch,
 			ratio: state.ratio,
-			probeUntil: nowMs + timeoutMs + READ_BREAKER_WINDOW_MS,
+			probeUntil: Num.sum(Num.sum(nowMs, timeoutMs), READ_BREAKER_WINDOW_MS),
 		})
 		return epoch
 	}
@@ -306,18 +317,31 @@ export const makeEdgeCacheService = (
 	const recordReadOutcome = (bucket: string, epoch: number, timedOut: boolean, nowMs: number): void => {
 		const state = readBreaker.get(bucket) ?? CLOSED_BREAKER
 		if (state.epoch !== epoch || state._tag === "Open") return
-		const ratio = state.ratio + READ_BREAKER_DECAY * ((timedOut ? 1 : 0) - state.ratio)
+		const ratio = Num.sum(
+			state.ratio,
+			Num.multiply(READ_BREAKER_DECAY, Num.subtract(timedOut ? 1 : 0, state.ratio)),
+		)
 		// A "have we seen enough yet" gate, not a running total, so it is capped.
 		const samples =
 			state._tag === "Closed"
-				? Math.min(state.samples + 1, READ_BREAKER_MIN_SAMPLES)
+				? Num.ReducerMin.combine(Num.increment(state.samples), READ_BREAKER_MIN_SAMPLES)
 				: READ_BREAKER_MIN_SAMPLES
 		const open = samples >= READ_BREAKER_MIN_SAMPLES && ratio >= READ_BREAKER_OPEN_RATIO
 		readBreaker.set(
 			bucket,
 			open
-				? { _tag: "Open", epoch: epoch + 1, ratio, until: nowMs + READ_BREAKER_WINDOW_MS }
-				: { _tag: "Closed", epoch: state._tag === "Closed" ? epoch : epoch + 1, ratio, samples },
+				? {
+						_tag: "Open",
+						epoch: Num.increment(epoch),
+						ratio,
+						until: Num.sum(nowMs, READ_BREAKER_WINDOW_MS),
+					}
+				: {
+						_tag: "Closed",
+						epoch: state._tag === "Closed" ? epoch : Num.increment(epoch),
+						ratio,
+						samples,
+					},
 		)
 	}
 
@@ -364,7 +388,7 @@ export const makeEdgeCacheService = (
 
 	const resolveReadTimeoutMs = (override: number | undefined): number =>
 		override !== undefined && Number.isFinite(override)
-			? Math.max(1, Math.floor(override))
+			? Num.ReducerMax.combine(1, Math.floor(override))
 			: boundedReadTimeoutMs
 	const getOrCompute = Effect.fn("EdgeCacheService.getOrCompute")(function* <A, E, R, I = unknown>(
 		options: EdgeCacheGetOrComputeOptions<A, I>,
@@ -453,7 +477,7 @@ export const makeEdgeCacheService = (
 						Effect.orElseSucceed(() => ({ value: undefined, timedOut: false as const })),
 					)
 			const readEndedAt = yield* Clock.currentTimeMillis
-			const readMs = readEndedAt - readStartedAt
+			const readMs = Num.subtract(readEndedAt, readStartedAt)
 			if (epoch !== undefined) recordReadOutcome(options.bucket, epoch, read.timedOut, readEndedAt)
 			yield* Effect.annotateCurrentSpan({
 				"cache.read_ms": readMs,
@@ -559,7 +583,8 @@ export const makeEdgeCacheService = (
 				: Option.isSome(value)
 					? "hit"
 					: "miss"
-		const readMs = (yield* Clock.currentTimeMillis) - readStartedAt
+		const currentTimeMs = yield* Clock.currentTimeMillis
+		const readMs = Num.subtract(currentTimeMs, readStartedAt)
 		yield* Effect.annotateCurrentSpan({
 			"cache.hit": Option.isSome(value),
 			"cache.read_ms": readMs,

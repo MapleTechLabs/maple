@@ -4,6 +4,7 @@
 import * as Supabase from "@distilled.cloud/supabase"
 import { SupabaseProjectRef } from "@maple/primitives"
 import {
+	Number as Num,
 	Duration,
 	Effect,
 	Layer,
@@ -191,7 +192,7 @@ export const listOrganizations = Effect.fn("SupabaseApi.listOrganizations")(func
 	// A dropped org would make a partial listing look complete, so any undecodable item fails.
 	if (organizations.length !== items.length) {
 		return yield* new SupabaseApiError({
-			message: `Supabase returned ${items.length - organizations.length} organization(s) Maple could not read while listing organizations`,
+			message: `Supabase returned ${Num.subtract(items.length, organizations.length)} organization(s) Maple could not read while listing organizations`,
 			kind: "upstream",
 		})
 	}
@@ -215,9 +216,9 @@ export const listProjects = Effect.fn("SupabaseApi.listProjects")(function* (
 	const projects = Arr.flatMap(items, (item) => Option.toArray(decodeProject(item)))
 	yield* Effect.annotateCurrentSpan({
 		"maple.supabase.projects_listed": items.length,
-		"maple.supabase.projects_skipped": items.length - projects.length,
+		"maple.supabase.projects_skipped": Num.subtract(items.length, projects.length),
 	})
-	return { projects, skipped: items.length - projects.length }
+	return { projects, skipped: Num.subtract(items.length, projects.length) }
 })
 
 /** `POST /v1/oauth/revoke`: revokes the app's authorization and every token it issued. */
@@ -392,7 +393,7 @@ export const listLogDrains = Effect.fnUntraced(function* (
 	const drains = Arr.flatMap(list.data, (item) => Option.toArray(decodeDrain(item)))
 	yield* Effect.annotateCurrentSpan({
 		"maple.supabase.log_drains_listed": list.data.length,
-		"maple.supabase.log_drains_skipped": list.data.length - drains.length,
+		"maple.supabase.log_drains_skipped": Num.subtract(list.data.length, drains.length),
 	})
 	return Option.some<ReadonlyArray<SupabaseLogDrain>>(drains)
 }, supabaseCallSpan("SupabaseApi.listLogDrains"))

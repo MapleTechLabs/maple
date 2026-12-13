@@ -12,7 +12,7 @@ import {
 	ORDINARY_BLOCK_REFS,
 	type SkillBlockRef,
 } from "../skill"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 type PriorStatus = CoverageUnit["prior_status"]
 
@@ -93,7 +93,7 @@ export const present = <A>(value: A | undefined): ReadonlyArray<A> => (value ===
 
 /** Up to five items and a count of the rest, so one unit's note stays readable. */
 const listSome = (items: ReadonlyArray<string>): string =>
-	`${Arr.join(items.slice(0, 5), ", ")}${items.length > 5 ? ` (+${items.length - 5} more)` : ""}`
+	`${Arr.join(items.slice(0, 5), ", ")}${items.length > 5 ? ` (+${Num.subtract(items.length, 5)} more)` : ""}`
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
@@ -264,7 +264,7 @@ export const assign = (ledger: Ledger, ids: ReadonlySet<string>, agentId: string
 /** A failed or unusable result leaves its units `planned` for reassignment; repeat failures defer. */
 export const revert = (ledger: Ledger, ids: ReadonlySet<string>, maxFailures: number) =>
 	update(ledger, ids, (unit) => {
-		const failed = (unit.failed_attempts ?? 0) + 1
+		const failed = Num.increment(unit.failed_attempts ?? 0)
 		return failed >= maxFailures
 			? {
 					...unit,
@@ -313,7 +313,7 @@ export const reopen = (ledger: Ledger, ids: ReadonlySet<string>, reason: string)
 			...unit,
 			...emptyLive,
 			attempts: [...unit.attempts, attempt],
-			wave: unit.wave + 1,
+			wave: Num.increment(unit.wave),
 			status: "planned",
 		}
 	})
@@ -321,7 +321,8 @@ export const reopen = (ledger: Ledger, ids: ReadonlySet<string>, reason: string)
 /** Units hunters may take this wave, in the skill's priority order. */
 export const huntable = (ledger: Ledger): ReadonlyArray<LedgerUnit> =>
 	Arr.filter(ledger, (unit) => unit.status === "planned" && unit.carried_fingerprint === undefined).sort(
-		(a, b) => (rank(a) !== rank(b) ? rank(a) - rank(b) : a.coverage_id < b.coverage_id ? -1 : 1),
+		(a, b) =>
+			rank(a) !== rank(b) ? Num.subtract(rank(a), rank(b)) : a.coverage_id < b.coverage_id ? -1 : 1,
 	)
 
 const PRIOR_GAP: ReadonlySet<PriorStatus> = new Set([
@@ -336,5 +337,7 @@ const PRIOR_GAP: ReadonlySet<PriorStatus> = new Set([
 
 /** Lower is sooner: reconnaissance priority first, then prior gaps before same-source re-passes. */
 const rank = (unit: LedgerUnit): number =>
-	(unit.priority ?? 1_000) * 4 +
-	(PRIOR_GAP.has(unit.prior_status) ? 0 : unit.prior_status === "prior_covered_same_source" ? 2 : 1)
+	Num.sum(
+		Num.multiply(unit.priority ?? 1_000, 4),
+		PRIOR_GAP.has(unit.prior_status) ? 0 : unit.prior_status === "prior_covered_same_source" ? 2 : 1,
+	)

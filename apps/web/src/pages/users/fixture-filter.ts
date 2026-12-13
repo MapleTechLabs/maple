@@ -1,5 +1,5 @@
 import type { FilterOption } from "@maple/views/kit/filters/filter-section.helpers"
-import { Array as Arr, Option, Order, Record, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record, String as Str } from "effect"
 import type { UserDetail, UserRow } from "./data"
 import type { UsersFacets, UsersFilters, UsersSummary } from "./ListView"
 
@@ -59,10 +59,15 @@ export const usersSummary = (
 	const rows = Arr.filter(all, (row) => row.namespaces.includes(pinned))
 	return {
 		identified: rows.length,
-		activeToday: Arr.filter(rows, (row) => row.lastSeenMs >= nowMs - DAY_MS).length,
+		activeToday: Arr.filter(rows, (row) => row.lastSeenMs >= Num.subtract(nowMs, DAY_MS)).length,
 		withErrors: Arr.filter(rows, (row) => row.errors > 0).length,
 		anonymousVisitors:
-			all.length === 0 ? 0 : Math.round((orgWide.anonymousVisitors * rows.length) / all.length),
+			all.length === 0
+				? 0
+				: Num.round(
+						Num.divideUnsafe(Num.multiply(orgWide.anonymousVisitors, rows.length), all.length),
+						0,
+					),
 	}
 }
 
@@ -110,26 +115,29 @@ export const scopeDetail = (detail: UserDetail, namespace: string | null): UserD
 		(session) => namespaceOf[session.service] === namespace,
 	)
 	const signals = Arr.reduce(detail.profile.services, { all: 0, kept: 0 }, (sum, service) => ({
-		all: sum.all + service.signals,
-		kept: sum.kept + (service.namespace === namespace ? service.signals : 0),
+		all: Num.sum(sum.all, service.signals),
+		kept: Num.sum(sum.kept, service.namespace === namespace ? service.signals : 0),
 	}))
 	// The fixture has no per-namespace request counts; the namespace's share of signals stands in.
-	const share = signals.all === 0 ? 0 : signals.kept / signals.all
+	const share = signals.all === 0 ? 0 : Num.divideUnsafe(signals.kept, signals.all)
 	return {
 		...detail,
 		profile: {
 			...detail.profile,
 			sessions: sessions.length,
 			recordedMs: sessions.length === 0 ? 0 : detail.profile.recordedMs,
-			requests: detail.profile.requests === null ? null : Math.round(detail.profile.requests * share),
-			activity: Arr.map(detail.profile.activity, (value) => Math.round(value * share)),
-			issueHits: Arr.reduce(issues, 0, (sum, issue) => sum + issue.hits),
+			requests:
+				detail.profile.requests === null
+					? null
+					: Num.round(Num.multiply(detail.profile.requests, share), 0),
+			activity: Arr.map(detail.profile.activity, (value) => Num.round(Num.multiply(value, share), 0)),
+			issueHits: Arr.reduce(issues, 0, (sum, issue) => Num.sum(sum, issue.hits)),
 			issues: issues.length,
 			traces: traces.length,
 			logs: logs.length,
 			events: events.length,
 			distinctEvents: new Set(Arr.map(events, (event) => event.name)).size,
-			mcpCalls: Arr.reduce(mcpSessions, 0, (sum, session) => sum + session.calls),
+			mcpCalls: Arr.reduce(mcpSessions, 0, (sum, session) => Num.sum(sum, session.calls)),
 		},
 		activity: keep(detail.activity),
 		sessions,

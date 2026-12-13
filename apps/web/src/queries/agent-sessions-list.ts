@@ -13,7 +13,7 @@ import {
 	getAiSessionsDistributions,
 	listAiSessions,
 } from "@maple/web-data/warehouse/ai-sessions"
-import { Array as Arr, Clock, Effect, Option, Order, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Option, Order, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { DetectedModel } from "../pages/agent-sessions/model/kit/detected-models"
 import {
@@ -78,7 +78,7 @@ export const nextSessionsOffset = (
 	allPages: ReadonlyArray<SessionsPage>,
 ): Option.Option<number> =>
 	lastPage.ranked === PAGE_SIZE
-		? Option.some(Arr.reduce(allPages, 0, (sum, page) => sum + page.ranked))
+		? Option.some(Arr.reduce(allPages, 0, (sum, page) => Num.sum(sum, page.ranked)))
 		: Option.none()
 
 /** The window's sessions, `PAGE_SIZE` at a time on the server's ranked offset. */

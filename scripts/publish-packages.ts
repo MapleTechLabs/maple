@@ -13,7 +13,7 @@ import { appendFileSync, mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { Glob } from "bun"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 // Private apps carry no `version`; only publishable manifests must.
 const WorkspaceManifest = Schema.Struct({
@@ -134,7 +134,7 @@ const internalDeps = ({ manifest }: Candidate) =>
 	Arr.filter(Rec.keys({ ...manifest.dependencies, ...manifest.peerDependencies }), (dep) =>
 		pendingNames.has(dep),
 	).length
-const ordered = pending.toSorted((a, b) => internalDeps(a) - internalDeps(b))
+const ordered = pending.toSorted((a, b) => Num.subtract(internalDeps(a), internalDeps(b)))
 
 console.log(
 	`Publishing: ${Arr.join(

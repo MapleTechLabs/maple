@@ -4,6 +4,7 @@ import { pipeline, Readable, type Transform } from "node:stream"
 import * as tls from "node:tls"
 import * as zlib from "node:zlib"
 import {
+	Number as Num,
 	DateTime,
 	Effect,
 	type Layer,
@@ -136,10 +137,10 @@ const exchange = (
 			const connectAt = marks.get("connect")
 			const tlsAt = marks.get("tls")
 			return {
-				...(connectAt === undefined ? undefined : { connectMs: connectAt - startedAt }),
+				...(connectAt === undefined ? undefined : { connectMs: Num.subtract(connectAt, startedAt) }),
 				...(connectAt === undefined || tlsAt === undefined
 					? undefined
-					: { tlsMs: tlsAt - connectAt }),
+					: { tlsMs: Num.subtract(tlsAt, connectAt) }),
 			}
 		}
 		// A handshake that completed is a certificate read, whatever the request does next.
@@ -162,7 +163,7 @@ const exchange = (
 			resume(
 				Effect.succeed({
 					response,
-					phases: { ...connected(), ttfbMs: performance.now() - ready },
+					phases: { ...connected(), ttfbMs: Num.subtract(performance.now(), ready) },
 					certificate,
 				}),
 			)

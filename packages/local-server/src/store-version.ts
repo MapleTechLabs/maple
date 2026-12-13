@@ -9,7 +9,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { existsSync, readFileSync, unlinkSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
-import { Effect, Schema, SchemaGetter, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Schema, SchemaGetter, Array as Arr, String as Str } from "effect"
 import { CHDB_VERSION } from "./version"
 import { Digest64, Fingerprint16, IsoOrUnknown } from "./identity-schema"
 import {
@@ -377,7 +377,7 @@ export const ensureStoreMarkerDurable = (
 	dataDir: string,
 	identity: { readonly version: number; readonly digest: string; readonly fingerprint: string },
 	maple: string,
-	now = new Date().toISOString(),
+	now = DateTime.formatIso(DateTime.nowUnsafe()),
 	options: Pick<StoreMarkerWriteOptions, "activation" | "lastMigration" | "storeId"> = {},
 ): Effect.Effect<StoreMarkerV2, StoreMarkerError | DurableFileError> =>
 	Effect.gen(function* () {

@@ -1,6 +1,6 @@
 import { SpanId, TraceId } from "@maple/primitives"
 import type { SpanNode } from "@maple/ui/lib/types"
-import { Schema } from "effect"
+import { DateTime, Option, Number as Num, Schema } from "effect"
 
 /** The fixture trace the trace explorer artifact draws: POST /checkout over four services. */
 
@@ -11,7 +11,15 @@ export const SERVICES = ["api-gateway", "auth-service", "order-service", "paymen
 
 export const CHECKOUT_TRACE_ID = Schema.decodeSync(TraceId)(TRACE_ID)
 const toSpanId = Schema.decodeSync(SpanId)
-const at = (offsetMs: number): string => new Date(new Date(BASE_TIME).getTime() + offsetMs).toISOString()
+const at = (offsetMs: number): string =>
+	DateTime.formatIso(
+		DateTime.makeUnsafe(
+			Num.sum(
+				Option.getOrUndefined(DateTime.make(BASE_TIME))?.epochMilliseconds ?? Number.NaN,
+				offsetMs,
+			),
+		),
+	)
 
 type SpanFields = Pick<
 	SpanNode,

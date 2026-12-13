@@ -2,14 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect } from "effect"
 import { defineNativePage } from "../../island"
 import { investigationsListPageSpec } from "../../pages/investigations/list"
-import {
-	LIST_ROWS,
-	listInvestigation,
-	PAUSED_BUDGET,
-} from "../../pages/investigations/list/fixture-wire"
+import { LIST_ROWS, listInvestigation, PAUSED_BUDGET } from "../../pages/investigations/list/fixture-wire"
 import {
 	firstPageOnly,
 	type ListAnswers,
@@ -52,7 +48,9 @@ const rowsOf = (data: LabData) =>
 			}))
 		: LIST_ROWS
 
-const MANY = Arr.map(Arr.range(1, 9), (n) => listInvestigation(n, n * 9, { status: "diagnosed" }))
+const MANY = Arr.map(Arr.range(1, 9), (n) =>
+	listInvestigation(n, Num.multiply(n, 9), { status: "diagnosed" }),
+)
 
 type LabState = Readonly<{
 	answers: ListAnswers

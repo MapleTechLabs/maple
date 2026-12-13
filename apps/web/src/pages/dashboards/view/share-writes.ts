@@ -5,7 +5,7 @@ import { DashboardId, DashboardVersionId } from "@maple/domain/http"
 import { errorMessageOf } from "../model/kit/store"
 import { Command } from "effect/ui"
 import { displayError } from "@maple/web-data/lib/error-messages"
-import { Clock, DateTime, Effect, Schema } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema } from "effect"
 import { ShareWrite } from "./lib/share"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { ViewMessage } from "./messages"
@@ -21,7 +21,7 @@ export class ReadShareOrigin extends Command.Service<ReadShareOrigin>()("dashboa
 	)
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** One share write; the page reads the list again after each. */
 export class WriteBoardShare extends Command.Service<WriteBoardShare>()("dashboard-view/WriteShare", {
@@ -56,7 +56,9 @@ export class WriteBoardShare extends Command.Service<WriteBoardShare>()("dashboa
 											write.days === null
 												? null
 												: DateTime.formatIso(
-														DateTime.makeUnsafe(now + write.days * DAY_MS),
+														DateTime.makeUnsafe(
+															Num.sum(now, Num.multiply(write.days, DAY_MS)),
+														),
 													),
 									},
 								})

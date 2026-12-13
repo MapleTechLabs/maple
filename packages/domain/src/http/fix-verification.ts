@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { IssueSeverity } from "./errors"
 
 export {
@@ -37,8 +38,8 @@ export {
 export const VERIFICATION_TARGET_OCCURRENCES = 20
 
 const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
+const HOUR = Num.multiply(60, MINUTE)
+const DAY = Num.multiply(24, HOUR)
 
 interface VerificationBand {
 	readonly minMs: number
@@ -59,10 +60,10 @@ interface VerificationBand {
  * is not one to close quickly.
  */
 const BANDS = {
-	critical: { minMs: 30 * MINUTE, maxMs: 1 * DAY },
-	high: { minMs: 1 * HOUR, maxMs: 3 * DAY },
-	medium: { minMs: 4 * HOUR, maxMs: 7 * DAY },
-	low: { minMs: 12 * HOUR, maxMs: 14 * DAY },
+	critical: { minMs: Num.multiply(30, MINUTE), maxMs: Num.multiply(1, DAY) },
+	high: { minMs: Num.multiply(1, HOUR), maxMs: Num.multiply(3, DAY) },
+	medium: { minMs: Num.multiply(4, HOUR), maxMs: Num.multiply(7, DAY) },
+	low: { minMs: Num.multiply(12, HOUR), maxMs: Num.multiply(14, DAY) },
 } satisfies Record<IssueSeverity, VerificationBand>
 
 export const verificationBandFor = (severity: IssueSeverity | null): VerificationBand =>
@@ -91,8 +92,8 @@ export const verificationWindowMs = (input: VerificationWindowInput): number => 
 	// produces upstream, which would otherwise sail through every comparison
 	// below and return NaN as a timestamp offset.
 	if (!Number.isFinite(input.ratePerHour) || input.ratePerHour <= 0) return band.maxMs
-	const derivedMs = (VERIFICATION_TARGET_OCCURRENCES / input.ratePerHour) * HOUR
-	return Math.min(band.maxMs, Math.max(band.minMs, Math.round(derivedMs)))
+	const derivedMs = Num.multiply(Num.divideUnsafe(VERIFICATION_TARGET_OCCURRENCES, input.ratePerHour), HOUR)
+	return Num.ReducerMin.combine(band.maxMs, Num.ReducerMax.combine(band.minMs, Num.round(derivedMs, 0)))
 }
 
 /**

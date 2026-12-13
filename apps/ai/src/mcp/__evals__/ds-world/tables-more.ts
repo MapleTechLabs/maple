@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { col, grid, type WorldTable } from "./tables"
 
 const table = (
@@ -113,7 +113,7 @@ export const legacyTables: ReadonlyArray<WorldTable> = [
 	...Arr.makeBy(398, (i) =>
 		table(
 			"legacy",
-			`${LEGACY_PREFIXES[i % LEGACY_PREFIXES.length]}_${Str.padStart(3, "0")(String(i))}`,
+			`${LEGACY_PREFIXES[Num.remainder(i, LEGACY_PREFIXES.length)]}_${Str.padStart(3, "0")(String(i))}`,
 			0,
 			["id"],
 			[col("id", "UInt64"), col("payload", "String"), col("loaded_at", "DateTime")],

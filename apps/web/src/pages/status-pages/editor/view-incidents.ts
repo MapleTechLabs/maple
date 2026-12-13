@@ -40,7 +40,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { clickableRowClass } from "@maple/views/kit/table.helpers"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { docsUrl } from "../../../kit/docs"
 import { IMPACT_LABEL, IMPACT_TONE, isOpenIncident } from "../model/shared/derive"
 import { GatedControl } from "../../../kit/GatedControl"
@@ -62,10 +62,10 @@ type Column = Readonly<{
 
 /** "2h 40m", "24m", "<1m". */
 const durationLabel = (ms: number): string => {
-	const minutes = Math.round(ms / 60_000)
+	const minutes = Num.round(Num.divideUnsafe(ms, 60_000), 0)
 	if (minutes < 1) return "<1m"
-	const hours = Math.floor(minutes / 60)
-	const rest = minutes % 60
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
+	const rest = Num.remainder(minutes, 60)
 	return hours === 0 ? `${rest}m` : rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
 }
 
@@ -77,12 +77,13 @@ export const maintenanceDurationMs = (incident: V2StatusPageIncident): number | 
 	const started = Arr.reduce(incident.updates, null as number | null, (earliest, update) =>
 		update.status !== "in_progress"
 			? earliest
-			: Math.min(earliest ?? Infinity, toEpochMs(update.created_at)),
+			: Num.ReducerMin.combine(earliest ?? Infinity, toEpochMs(update.created_at)),
 	)
-	if (started !== null && incident.resolved_at !== null) return toEpochMs(incident.resolved_at) - started
+	if (started !== null && incident.resolved_at !== null)
+		return Num.subtract(toEpochMs(incident.resolved_at), started)
 	return incident.scheduled_start === null || incident.scheduled_end === null
 		? null
-		: toEpochMs(incident.scheduled_end) - toEpochMs(incident.scheduled_start)
+		: Num.subtract(toEpochMs(incident.scheduled_end), toEpochMs(incident.scheduled_start))
 }
 
 const componentNames = (c: Ctx, incident: V2StatusPageIncident): string => {
@@ -268,7 +269,7 @@ const EndsBadge = (h: H, incident: V2StatusPageIncident) =>
  */
 const endsCell = (h: H, c: Ctx, incident: V2StatusPageIncident, time: TimeInputs): Cell => {
 	if (incident.scheduled_end === null) return ["–"]
-	const overMs = time.nowMs - toEpochMs(incident.scheduled_end)
+	const overMs = Num.subtract(time.nowMs, toEpochMs(incident.scheduled_end))
 	if (overMs < 0)
 		return [
 			RelativeTime(h, { value: incident.scheduled_end, nowMs: time.nowMs, timeZone: time.timeZone }),

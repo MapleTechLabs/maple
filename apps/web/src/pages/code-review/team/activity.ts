@@ -1,5 +1,5 @@
 import type { CodeReviewTeamActivity } from "@maple/domain/http"
-import { Array as Arr, String as Str, Order } from "effect"
+import { Number as Num, DateTime, Array as Arr, String as Str, Order } from "effect"
 
 // The activity calendar's days: every day of the window in the viewer's zone, and per day the
 // people and repositories behind it.
@@ -16,7 +16,7 @@ export type ActivityDay = Readonly<{
 }>
 
 export const totalOf = (count: { readonly opened: number; readonly merged: number }) =>
-	count.opened + count.merged
+	Num.sum(count.opened, count.merged)
 
 /** `YYYY-MM-DD` of an epoch ms in a zone, as the server buckets it. */
 export const dayIn = (timeZone: string) => {
@@ -31,7 +31,7 @@ export const dayIn = (timeZone: string) => {
 
 const utcOf = (day: string) => {
 	const [year, month = 1, date = 1] = Arr.map(Str.split("-")(day), Number)
-	return Date.UTC(year, month - 1, date)
+	return Date.UTC(year, Num.decrement(month), date)
 }
 
 /** Every calendar day the window touches, first to last. */
@@ -39,9 +39,14 @@ export const daysOf = (startTime: number, endTime: number, timeZone: string): Re
 	if (endTime <= startTime) return []
 	const dayOf = dayIn(timeZone)
 	const first = utcOf(dayOf(startTime))
-	const count = Math.round((utcOf(dayOf(endTime - 1)) - first) / 86_400_000) + 1
+	const count = Num.increment(
+		Num.round(Num.divideUnsafe(Num.subtract(utcOf(dayOf(Num.decrement(endTime))), first), 86_400_000), 0),
+	)
 	return Array.from({ length: count }, (_, index) =>
-		Str.slice(0, 10)(new Date(first + index * 86_400_000).toISOString()),
+		Str.slice(
+			0,
+			10,
+		)(DateTime.formatIso(DateTime.makeUnsafe(Num.sum(first, Num.multiply(index, 86_400_000))))),
 	)
 }
 
@@ -51,7 +56,7 @@ const tally = (
 	row: CodeReviewTeamActivity,
 ) => {
 	const found = counts.get(key) ?? { opened: 0, merged: 0 }
-	counts.set(key, { opened: found.opened + row.opened, merged: found.merged + row.merged })
+	counts.set(key, { opened: Num.sum(found.opened, row.opened), merged: Num.sum(found.merged, row.merged) })
 }
 
 const busiestFirst = (
@@ -83,8 +88,8 @@ export const activityByDay = (
 				day,
 				{
 					day,
-					opened: Arr.reduce(rows, 0, (sum, row) => sum + row.opened),
-					merged: Arr.reduce(rows, 0, (sum, row) => sum + row.merged),
+					opened: Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.opened)),
+					merged: Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.merged)),
 					people: busiestFirst(people),
 					repositories: busiestFirst(repositories),
 				},

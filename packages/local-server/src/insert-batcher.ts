@@ -9,7 +9,7 @@
 // the next tick and go into one insert. So a lone export waits for nothing,
 // and the busier the server, the larger each insert.
 
-import { Effect, Option, Result, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Result, Schema, Array as Arr } from "effect"
 import type { Chdb } from "./chdb"
 import {
 	buildBatchedInsertStatements,
@@ -113,7 +113,8 @@ export class InsertBatcher {
 			failure: undefined,
 		})
 		// Escaping only grows the payload, so this undercounts by the escaped `\` and `'`.
-		for (const batch of batches) this.#queuedBytes += Buffer.byteLength(batch.ndjson, "utf8")
+		for (const batch of batches)
+			this.#queuedBytes = Num.sum(this.#queuedBytes, Buffer.byteLength(batch.ndjson, "utf8"))
 		if (this.#queuedBytes >= MAX_ESCAPED_PAYLOAD_BYTES) this.flush()
 		// @effect-diagnostics-next-line globalTimers:off -- Promise-based batcher behind Bun's server
 		else this.#timer ??= setTimeout(() => this.flush(), 0)
@@ -171,7 +172,8 @@ export class InsertBatcher {
 			if (Arr.some(statement.parts, ({ owner }) => owner.queued.failure !== undefined)) continue
 			const inserted = Result.try(() => this.#db.exec(statement.sql))
 			if (Result.isSuccess(inserted))
-				for (const { owner, rowCount } of statement.parts) owner.queued.accepted += rowCount
+				for (const { owner, rowCount } of statement.parts)
+					owner.queued.accepted = Num.sum(owner.queued.accepted, rowCount)
 			else if (statement.parts.length === 1 && statement.parts[0] !== undefined)
 				statement.parts[0].owner.queued.failure = { datasource, cause: inserted.failure }
 			else
@@ -192,7 +194,7 @@ export class InsertBatcher {
 		let failedInARow = 0
 		for (const part of parts) {
 			if (failedInARow >= 2) part.queued.failure = { datasource, cause }
-			else failedInARow = this.#insertAlone(datasource, part) ? 0 : failedInARow + 1
+			else failedInARow = this.#insertAlone(datasource, part) ? 0 : Num.increment(failedInARow)
 		}
 	}
 
@@ -203,7 +205,7 @@ export class InsertBatcher {
 				part.queued.failure = { datasource, cause: inserted.failure }
 				return false
 			}
-			part.queued.accepted += statement.rowCount
+			part.queued.accepted = Num.sum(part.queued.accepted, statement.rowCount)
 		}
 		return true
 	}

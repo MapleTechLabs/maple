@@ -65,7 +65,7 @@ const measureOf = (query: ValidatedQuery, rows: ReadonlyArray<ResourceRow>): num
 		case "sum":
 			return Num.sumAll(numbers)
 		case "avg":
-			return Num.sumAll(numbers) / numbers.length
+			return Num.divideUnsafe(Num.sumAll(numbers), numbers.length)
 		case "min":
 			return Arr.min(numbers, Num.Order)
 		default:

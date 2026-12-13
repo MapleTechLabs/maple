@@ -21,7 +21,7 @@ import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { SpanId, TraceId } from "@maple/domain"
-import { Schema, type DateTime, type Option, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Schema, type DateTime, type Option, Array as Arr, Record as Rec } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
 	asDateTime64,
@@ -764,7 +764,7 @@ export function canUseTraceFacetsRollup(
  * The first hour `trace_facets_hourly` answers: the window's first whole hour, or the oldest
  * day the rollup's TTL surely still holds, whichever is later. Epoch arithmetic keeps it in UTC.
  */
-const TRACE_FACETS_ROLLUP_START = `greatest(${hourGrain.firstFullBucket}, toDateTime(intDiv(toUnixTimestamp(now()), 86400) * 86400 - ${(Datasources.TRACE_FACETS_HOURLY_RETENTION_DAYS - 1) * 86400}))`
+const TRACE_FACETS_ROLLUP_START = `greatest(${hourGrain.firstFullBucket}, toDateTime(intDiv(toUnixTimestamp(now()), 86400) * 86400 - ${Num.multiply(Num.decrement(Datasources.TRACE_FACETS_HOURLY_RETENTION_DAYS), 86400)}))`
 
 /** `trace_list_mv` rows the rollup does not answer: its expired hours and the partial end hours. */
 const traceFacetsRawEdgeCondition = (): CH.Condition =>
@@ -780,8 +780,8 @@ function traceListWindowConditions(
 		$.Timestamp.gte(utcSecondsParam("startTime")),
 		$.Timestamp.lte(utcSecondsParam("endTime")),
 		...traceFacetDimensionConditions($, opts),
-		CH.when(opts.minDurationMs, (v: number) => $.Duration.gte(v * 1000000)),
-		CH.when(opts.maxDurationMs, (v: number) => $.Duration.lte(v * 1000000)),
+		CH.when(opts.minDurationMs, (v: number) => $.Duration.gte(Num.multiply(v, 1000000))),
+		CH.when(opts.maxDurationMs, (v: number) => $.Duration.lte(Num.multiply(v, 1000000))),
 		CH.whenTrue(canUseTraceFacetsRollup(opts), traceFacetsRawEdgeCondition),
 	]
 }
@@ -1850,7 +1850,7 @@ export function errorOccurrenceSpansQuery(opts: { traceIds: readonly string[]; s
 			$.Timestamp.gte(param.dateTime("startTime")),
 			$.Timestamp.lte(param.dateTime("endTime")),
 		])
-		.limit(Math.max(opts.spanIds.length, 1))
+		.limit(Num.ReducerMax.combine(opts.spanIds.length, 1))
 		.format("JSON")
 }
 

@@ -14,7 +14,7 @@ import {
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { getServiceUsage } from "@maple/web-data/warehouse/service-usage"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../platform/api-clients"
 import { warehouseRead } from "./warehouse"
 
@@ -128,10 +128,10 @@ export class ReadWarehouseTotals extends Query.Service<ReadWarehouseTotals>()("m
 		warehouseRead(
 			Effect.map(getServiceUsage({ data: ALL_TIME }), (response) =>
 				Arr.reduce(response.data, NO_TOTALS, (acc, service) => ({
-					logs: acc.logs + service.totalLogs,
-					traces: acc.traces + service.totalTraces,
-					metrics: acc.metrics + service.totalMetrics,
-					dataSize: acc.dataSize + service.dataSizeBytes,
+					logs: Num.sum(acc.logs, service.totalLogs),
+					traces: Num.sum(acc.traces, service.totalTraces),
+					metrics: Num.sum(acc.metrics, service.totalMetrics),
+					dataSize: Num.sum(acc.dataSize, service.dataSizeBytes),
 				})),
 			),
 		),

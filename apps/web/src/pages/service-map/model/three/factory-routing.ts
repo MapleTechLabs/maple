@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { Order, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Order, Schema, Array as Arr, String as Str } from "effect"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
 import type { Edge3D, Topology3D } from "./types"
 import type { SpatialLayout } from "./spatial-layout"
@@ -54,11 +54,19 @@ export function roundedRoute(points: THREE.Vector3[], radius = 0.65) {
 	if (first === undefined || !last) return path
 	let previous = first
 	for (const [i, corner] of points.entries()) {
-		const next = points[i + 1]
+		const next = points[Num.increment(i)]
 		if (i === 0 || next === undefined) continue
-		const cut = Math.min(radius, corner.distanceTo(previous) * 0.45, corner.distanceTo(next) * 0.45)
-		const enter = corner.clone().lerp(previous, cut / Math.max(corner.distanceTo(previous), 0.001))
-		const leave = corner.clone().lerp(next, cut / Math.max(corner.distanceTo(next), 0.001))
+		const cut = Num.ReducerMin.combineAll([
+			radius,
+			Num.multiply(corner.distanceTo(previous), 0.45),
+			Num.multiply(corner.distanceTo(next), 0.45),
+		])
+		const enter = corner
+			.clone()
+			.lerp(previous, Num.divideUnsafe(cut, Num.ReducerMax.combine(corner.distanceTo(previous), 0.001)))
+		const leave = corner
+			.clone()
+			.lerp(next, Num.divideUnsafe(cut, Num.ReducerMax.combine(corner.distanceTo(next), 0.001)))
 		if (previous.distanceTo(enter) > 0.001) path.add(new THREE.LineCurve3(previous, enter))
 		path.add(new THREE.QuadraticBezierCurve3(enter, corner, leave))
 		previous = leave
@@ -87,8 +95,8 @@ function waypoints(path: Stop[]) {
 	const switches = new Set<THREE.Vector3>()
 	const crossings = new Set<THREE.Vector3>()
 	for (const [i, s] of path.entries()) {
-		const prev = path[i - 1],
-			next = path[i + 1]
+		const prev = path[Num.decrement(i)],
+			next = path[Num.increment(i)]
 		const p = point(s)
 		if (junction(s)) switches.add(p)
 		else if (prev && next) {
@@ -106,13 +114,19 @@ function waypoints(path: Stop[]) {
 	const start = b.clone().sub(a).setY(0),
 		end = c.clone().sub(d).setY(0)
 	const factor = points.length === 2 ? 0.35 : 0.68
-	a.addScaledVector(start.clone().normalize(), Math.min(1.23, start.length() * factor))
-	d.addScaledVector(end.clone().normalize(), Math.min(1.23, end.length() * factor))
+	a.addScaledVector(
+		start.clone().normalize(),
+		Num.ReducerMin.combine(1.23, Num.multiply(start.length(), factor)),
+	)
+	d.addScaledVector(
+		end.clone().normalize(),
+		Num.ReducerMin.combine(1.23, Num.multiply(end.length(), factor)),
+	)
 	// Adjacent crossings share a level viaduct. Build the approaches from
 	// the space actually available between the turn, switch or pad and span.
 	const result: THREE.Vector3[] = [a]
-	for (let i = 1; i < points.length; i++) {
-		const left = points[i - 1],
+	for (let i = 1; i < points.length; i = Num.increment(i)) {
+		const left = points[Num.decrement(i)],
 			right = points[i]
 		if (!left || !right) continue
 		const highA = raised.has(left),
@@ -121,9 +135,9 @@ function waypoints(path: Stop[]) {
 		if (highA !== highB && length > 1.3) {
 			const low = highA ? right : left,
 				high = highA ? left : right
-			const shoulder = high.clone().lerp(low, 0.42 / length)
-			shoulder.y += 0.68
-			const toe = high.clone().lerp(low, Math.min(0.9, 1.94 / length))
+			const shoulder = high.clone().lerp(low, Num.divideUnsafe(0.42, length))
+			shoulder.y = Num.sum(shoulder.y, 0.68)
+			const toe = high.clone().lerp(low, Num.ReducerMin.combine(0.9, Num.divideUnsafe(1.94, length)))
 			result.push(...(highA ? [shoulder, toe] : [toe, shoulder]))
 		}
 		const p = highB ? right.clone().add(new THREE.Vector3(0, 0.68, 0)) : right
@@ -159,11 +173,11 @@ export function factoryRoutes(topology: RoutingTopology, layout: SpatialLayout):
 		if (points.length < 2) return []
 		const spans: BeltSpan[] = []
 		let from = 0
-		for (let i = 1; i < points.length; i++) {
+		for (let i = 1; i < points.length; i = Num.increment(i)) {
 			const p = points[i]
-			const outlet = i === points.length - 1
+			const outlet = i === Num.decrement(points.length)
 			if (!p || (!outlet && !switches.has(p))) continue
-			const run = points.slice(from, i + 1)
+			const run = points.slice(from, Num.increment(i))
 			const key = encodePoints(Arr.map(run, (q) => q.toArray()))
 			let span = cache.get(key)
 			if (!span) {
@@ -200,7 +214,7 @@ export function factoryRoutes(topology: RoutingTopology, layout: SpatialLayout):
 /** Metrics update independently of route geometry and its GPU resources. */
 export function decorateRoutes(routes: FactoryRoute[], edges: ReadonlyArray<Edge3D>): FactoryLink[] {
 	const byId = new Map(Arr.map(edges, (edge) => [encodePair([edge.source, edge.target]), edge]))
-	const peak = Math.max(1, ...Arr.map(edges, (edge) => edge.callsPerSecond))
+	const peak = Num.ReducerMax.combineAll([1, ...Arr.map(edges, (edge) => edge.callsPerSecond)])
 	return Arr.flatMap(routes, (route) => {
 		const edge = byId.get(encodePair([route.source, route.target]))
 		if (!edge) return []
@@ -208,11 +222,14 @@ export function decorateRoutes(routes: FactoryRoute[], edges: ReadonlyArray<Edge
 			{
 				...route,
 				edge,
-				radius: 0.105 + Math.sqrt(edge.callsPerSecond / peak) * 0.085,
+				radius: Num.sum(
+					0.105,
+					Num.multiply(Math.sqrt(Num.divideUnsafe(edge.callsPerSecond, peak)), 0.085),
+				),
 				prominent:
 					!edge.relation &&
 					(route.kind === "conveyor" ||
-						edge.callsPerSecond >= peak * 0.15 ||
+						edge.callsPerSecond >= Num.multiply(peak, 0.15) ||
 						errorRateLevel(edge.errorRate) !== "neutral"),
 			},
 		]
@@ -228,9 +245,9 @@ export function beltGeometry(curve: THREE.Curve<THREE.Vector3>, width: number, s
 		uvs: number[] = [],
 		bands: number[] = []
 	const length = curve.getLength()
-	const samples = Math.max(8, Math.ceil(length / 0.105))
-	const half = width / 2
-	const tread = half - 0.06
+	const samples = Num.ReducerMax.combine(8, Math.ceil(Num.divideUnsafe(length, 0.105)))
+	const half = Num.divideUnsafe(width, 2)
+	const tread = Num.subtract(half, 0.06)
 	const profile = [
 		[-half, -0.112, 0],
 		[-half, 0.055, 0],
@@ -247,26 +264,26 @@ export function beltGeometry(curve: THREE.Curve<THREE.Vector3>, width: number, s
 		[half, 0.055, 0],
 		[half, -0.112, 0],
 	] as const
-	for (let i = 0; i <= samples; i++) {
-		const t = i / samples,
-			d = t * length
+	for (let i = 0; i <= samples; i = Num.increment(i)) {
+		const t = Num.divideUnsafe(i, samples),
+			d = Num.multiply(t, length)
 		const point = curve.getPointAt(t),
 			tangent = curve.getTangentAt(t)
 		const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize()
-		const near = Math.min(
+		const near = Num.ReducerMin.combine(
 			span?.inlet === false ? d : Infinity,
-			span?.outlet === false ? length - d : Infinity,
+			span?.outlet === false ? Num.subtract(length, d) : Infinity,
 		)
-		const sink = 0.16 * (1 - THREE.MathUtils.smoothstep(near, 0.29, 0.45))
+		const sink = Num.multiply(0.16, Num.subtract(1, THREE.MathUtils.smoothstep(near, 0.29, 0.45)))
 		for (const [k, [offset, h, band]] of profile.entries()) {
 			const v = point.clone().addScaledVector(side, offset)
-			vertices.push(v.x, v.y + h - sink, v.z)
+			vertices.push(v.x, Num.subtract(Num.sum(v.y, h), sink), v.z)
 			uvs.push(offset, d)
 			bands.push(band, h)
-			if (i < samples && k % 2 === 0) {
-				const a = i * profile.length + k,
-					b = a + profile.length
-				indices.push(a, b, a + 1, a + 1, b, b + 1)
+			if (i < samples && Num.remainder(k, 2) === 0) {
+				const a = Num.sum(Num.multiply(i, profile.length), k),
+					b = Num.sum(a, profile.length)
+				indices.push(a, b, Num.increment(a), Num.increment(a), b, Num.increment(b))
 			}
 		}
 	}

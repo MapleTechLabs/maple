@@ -1,5 +1,5 @@
 import type { DeploymentEdge } from "@maple/domain/deployments"
-import { Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { DeploymentsDisabledError, type TenantContext } from "@maple/domain/http"
 import { scopeAllows, DeploymentPublicId } from "@maple/domain/http/v2"
@@ -17,12 +17,12 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
 const TOOL = "service_deployments"
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: MCP_DISCOVERY_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: MCP_DISCOVERY_MAX_HOURS })
 
 /** Windows up to this long read minutely buckets throughout, so `lastSeen` is minute-exact. */
-const MINUTE_PRECISION_MAX_MS = 7 * 24 * 3_600_000
+const MINUTE_PRECISION_MAX_MS = Num.multiply(Num.multiply(7, 24), 3_600_000)
 /** The minutely tier keeps 90 days; a window starting earlier needs the hourly tier. */
-const MINUTELY_RETENTION_MS = 89 * 24 * 3_600_000
+const MINUTELY_RETENTION_MS = Num.multiply(Num.multiply(89, 24), 3_600_000)
 
 type Version = (typeof ServiceDeploymentsOutput.Type)["versions"][number]
 
@@ -54,7 +54,7 @@ export const mayReadDeployments = (tenant: TenantContext) =>
 	(tenant.turnOrigin?.kind !== "autonomous" || tenant.turnOrigin.startedBy?.kind === "producer")
 
 const bindingDescription = (e: DeploymentEdge) =>
-	e.from + " → " + e.to + " (" + e.kind + (e.via ? " · " + e.via : "") + ")"
+	`${e.from} → ${e.to} (${e.kind}${e.via ? " · " + e.via : ""})`
 
 const RECORDED_LIMIT = 5
 const recordedRuns = Effect.fn("McpTool.recordedRuns")(
@@ -72,7 +72,7 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 		const deployments = yield* DeploymentsService
 		const list = yield* deployments.list(tenant.orgId, {
 			offset: 0,
-			limit: RECORDED_LIMIT + 1,
+			limit: Num.increment(RECORDED_LIMIT),
 			service,
 			finishedFrom: from,
 			finishedTo: to,
@@ -101,7 +101,7 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 									...Arr.map(diff.removed, (r) => "removed " + r.fqn),
 									...Arr.map(
 										diff.changed,
-										(r) => r.fqn + " changed " + Arr.join(r.keys, ", "),
+										(r) => `${r.fqn} changed ${Arr.join(r.keys, ", ")}`,
 									),
 								]
 					return {
@@ -118,7 +118,7 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 						overrides: Arr.take(
 							Arr.flatMap(row.snapshot?.resources ?? [], (r) =>
 								r.service && r.release && (!service || service === r.service)
-									? [r.service + " " + r.release]
+									? [`${r.service} ${r.release}`]
 									: [],
 							),
 							20,
@@ -131,7 +131,7 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 						finishedAt: DateTime.formatIso(DateTime.makeUnsafe(d.finishedAt)),
 						unsettled: Arr.map(
 							Arr.take(diff?.unsettled ?? [], 10),
-							(r) => r.fqn + " " + r.status,
+							(r) => `${r.fqn} ${r.status}`,
 						),
 						changes: Arr.take(changes, 8),
 					}
@@ -196,8 +196,8 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 			const startMs = parseWarehouseDateTime(st)
 			const nowMs = yield* Clock.currentTimeMillis
 			const minutePrecision =
-				parseWarehouseDateTime(et) - startMs <= MINUTE_PRECISION_MAX_MS &&
-				startMs >= nowMs - MINUTELY_RETENTION_MS
+				Num.subtract(parseWarehouseDateTime(et), startMs) <= MINUTE_PRECISION_MAX_MS &&
+				startMs >= Num.subtract(nowMs, MINUTELY_RETENTION_MS)
 			const lastSeenPrecision: "minute" | "hour" = minutePrecision ? "minute" : "hour"
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
@@ -239,7 +239,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 			const newest = new Map<string, number>()
 			for (const row of rows) {
 				const key = groupKey({ service: row.serviceName, environment: row.environment })
-				perGroup.set(key, (perGroup.get(key) ?? 0) + 1)
+				perGroup.set(key, Num.increment(perGroup.get(key) ?? 0))
 				const seen = newest.get(key)
 				const lastSeenMs = DateTime.toEpochMillis(row.lastSeen)
 				if (seen === undefined || lastSeenMs > seen) newest.set(key, lastSeenMs)
@@ -252,7 +252,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 				lastSeen: DateTime.formatIso(row.lastSeen),
 				spanCount: row.spanCount,
 				errorCount: row.errorCount,
-				errorRate: row.spanCount > 0 ? row.errorCount / row.spanCount : 0,
+				errorRate: row.spanCount > 0 ? Num.divideUnsafe(row.errorCount, row.spanCount) : 0,
 				p50Ms: row.p50LatencyMs,
 				p95Ms: row.p95LatencyMs,
 				live:
@@ -305,7 +305,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 									"Changes",
 								],
 								Arr.map(recorded, (d) => [
-									d.stack + "/" + d.stage,
+									`${d.stack}/${d.stage}`,
 									d.environment ?? "—",
 									d.region ?? "—",
 									d.finishedAt,
@@ -320,7 +320,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 						]
 					: []
 			if (recordedReadFailures > 0) {
-				const checked = recorded.length + recordedReadFailures
+				const checked = Num.sum(recorded.length, recordedReadFailures)
 				const message =
 					checked === 1
 						? "Could not load details for the recorded deployment."

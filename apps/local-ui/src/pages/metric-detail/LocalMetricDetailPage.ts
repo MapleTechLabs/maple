@@ -12,7 +12,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { ScrollRegion } from "@maple/views/kit/ScrollRegion"
 import { Spinner } from "@maple/views/kit/Spinner"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { hasNewDataSince, type NativePageProps, rangeOf } from "../../context"
@@ -109,7 +109,7 @@ export const LocalMetricDetailPageNoDeps = LocalMetricDetailDef.make({
 		ClickedBack: ($) => $.run(GoBack.make({ fallbackHash: backFallbackHash($.props) })),
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshMetricDetail.make({}))
 				.run(RefetchedInPlace.make({}))

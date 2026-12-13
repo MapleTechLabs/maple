@@ -6,7 +6,7 @@ import {
 	ErrorIssueSimilarResponse,
 	IsoDateTimeString,
 } from "@maple/domain/http"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 
 // The error issue lab's Grouping tab: one issue's fingerprints under every rule and source, a
 // pinned one, a long frame list, and the open issues that look like it.
@@ -102,7 +102,7 @@ export const longGrouping = new ErrorIssueGroupingResponse({
 			frames: Array.from(
 				{ length: 14 },
 				(_, i) =>
-					`    at step${i + 1}WithAVeryDescriptiveFunctionName (subscriptions-api/src/pipeline/stages/stage-${i + 1}-handlers.ts:${40 + i * 7}:${12 + i})`,
+					`    at step${Num.increment(i)}WithAVeryDescriptiveFunctionName (subscriptions-api/src/pipeline/stages/stage-${Num.increment(i)}-handlers.ts:${Num.sum(40, Num.multiply(i, 7))}:${Num.sum(12, i)})`,
 			),
 			skippedFrames: [
 				...LIBRARY_FRAMES,

@@ -1,4 +1,4 @@
-import { Clock, Effect, Layer, Option, Redacted, Result, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Layer, Option, Redacted, Result, String as Str } from "effect"
 import { Base64 } from "effect/encoding"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { DEFAULT_MAPLE_REGION } from "@maple/domain/organization-regions"
@@ -29,7 +29,7 @@ export const isValidBasicAuth = (header: string | undefined, password: string): 
 	const separator = Str.indexOf(":")(decoded.success)
 	if (Option.isNone(separator)) return false
 	const userOk = secretsEqual(Str.slice(0, separator.value)(decoded.success), GOOGLE_ADS_USERNAME)
-	const passwordOk = secretsEqual(Str.slice(separator.value + 1)(decoded.success), password)
+	const passwordOk = secretsEqual(Str.slice(Num.increment(separator.value))(decoded.success), password)
 	return userOk && passwordOk
 }
 

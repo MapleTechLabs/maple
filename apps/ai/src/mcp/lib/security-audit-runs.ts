@@ -1,5 +1,5 @@
 /** The code audit run tools' reads: org-scoped queries and a run's summary. */
-import { Effect } from "effect"
+import { DateTime, Number as Num, Effect } from "effect"
 import type { SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
 import type { TenantContext } from "@maple/domain/http"
 import type { SecurityAuditRunSummary } from "@maple/domain/mcp-outputs"
@@ -12,7 +12,7 @@ import {
 import type { SecurityAuditRunFindingCounts } from "@maple/backend/services/security-audit/SecurityAuditStore"
 import type { AreaGate } from "@maple/backend/services/security/findings/rows"
 
-const isoOf = (ms: number): string => new Date(ms).toISOString()
+const isoOf = (ms: number): string => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 /** Run queries once the org's audit is enabled. Its tools ask for `security:manage`. */
 export type AuditAccess =
@@ -48,12 +48,20 @@ export const runSummaryOf = (
 	sourceRef: run.sourceRef,
 	startedAt: isoOf(run.startedAt),
 	finishedAt: run.finishedAt === null ? null : isoOf(run.finishedAt),
-	durationMinutes: run.finishedAt === null ? null : Math.round((run.finishedAt - run.startedAt) / 60_000),
+	durationMinutes:
+		run.finishedAt === null
+			? null
+			: Num.round(Num.divideUnsafe(Num.subtract(run.finishedAt, run.startedAt), 60_000), 0),
 	stopReason: run.incompleteReason ?? run.error,
 	agentInvocations: run.invocationsSpent,
 	budget: run.budget,
 	costUsd:
-		run.costUsd === null ? null : Math.round((aiCreditsUsd(run.costUsd) + run.sandboxUsd) * 100) / 100,
+		run.costUsd === null
+			? null
+			: Num.divideUnsafe(
+					Num.round(Num.multiply(Num.sum(aiCreditsUsd(run.costUsd), run.sandboxUsd), 100), 0),
+					100,
+				),
 	findings:
 		counts === undefined
 			? null
@@ -63,7 +71,7 @@ export const runSummaryOf = (
 					medium: counts.medium,
 					low: counts.low,
 					informational: counts.informational,
-					leads: counts.unverified + counts.needsValidation,
+					leads: Num.sum(counts.unverified, counts.needsValidation),
 					rejected: counts.rejected,
 				},
 })

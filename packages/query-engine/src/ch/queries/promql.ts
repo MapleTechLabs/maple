@@ -5,7 +5,7 @@
 // accumulated into counters for rate functions only); previous sample and next stale marker per
 // series; per (series, bucket) statistics; one row per series with them as parallel arrays.
 
-import { Array as Arr, Schema, SchemaGetter } from "effect"
+import { Number as Num, Array as Arr, Schema, SchemaGetter } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, fromQuery, param, sql, table } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
@@ -642,7 +642,9 @@ const windowSteps = (opts: PromqlPushdownOpts, k: CH.Expr<number>) => {
 	const m = opts.rangeBuckets
 	return {
 		first: sql(T.int64)`toInt64(greatest(0, ceil(${k} / ${s})))`,
-		last: sql(T.int64)`toInt64(least(${opts.steps - 1}, floor((${k} + ${m - 1}) / ${s})))`,
+		last: sql(
+			T.int64,
+		)`toInt64(least(${Num.decrement(opts.steps)}, floor((${k} + ${Num.decrement(m)}) / ${s})))`,
 	}
 }
 
@@ -821,7 +823,9 @@ type WindowRow = {
 /** Prometheus' extrapolatedRate (rate, increase, delta) over the window ending at step j. */
 const extrapolated = (opts: PromqlPushdownOpts, $: WindowRow) => {
 	const isCounter = opts.func !== "delta"
-	const stepEnd = sql(T.float64)`(${param.int("originMs")} + ${$.j} * ${opts.stepBuckets * opts.widthMs})`
+	const stepEnd = sql(
+		T.float64,
+	)`(${param.int("originMs")} + ${$.j} * ${Num.multiply(opts.stepBuckets, opts.widthMs)})`
 	const difference = sql(T.float64)`(${$.lastV} - ${$.firstV})`
 	const result = isCounter ? sql(T.float64)`(${difference} + ${$.resetSum})` : difference
 	const sampled = sql(T.float64)`((${$.lastT} - ${$.firstT}) / 1000)`
@@ -839,7 +843,7 @@ const extrapolated = (opts: PromqlPushdownOpts, $: WindowRow) => {
 	const factor = sql(T.float64)`((${sampled} + ${toStart} + ${toEnd}) / ${sampled})`
 	const value =
 		opts.func === "rate"
-			? sql(T.float64)`${result} * ${factor} / ${opts.rangeMs / 1000}`
+			? sql(T.float64)`${result} * ${factor} / ${Num.divideUnsafe(opts.rangeMs, 1000)}`
 			: sql(T.float64)`${result} * ${factor}`
 	return { value, valid: sql(T.uint8)`${$.n} >= 2 AND ${$.lastT} > ${$.firstT}` }
 }
@@ -889,7 +893,7 @@ const windowValue = (opts: PromqlPushdownOpts, $: WindowRow) => {
 			// A stale marker after the last sample, inside the lookback, ends the series.
 			const stepEnd = sql(
 				T.float64,
-			)`(${param.int("originMs")} + ${$.j} * ${opts.stepBuckets * opts.widthMs})`
+			)`(${param.int("originMs")} + ${$.j} * ${Num.multiply(opts.stepBuckets, opts.widthMs)})`
 			return {
 				value: $.lastV,
 				valid: sql(T.uint8)`${any} AND NOT (${$.lastStaleT} > 0 AND ${$.lastStaleT} <= ${stepEnd})`,

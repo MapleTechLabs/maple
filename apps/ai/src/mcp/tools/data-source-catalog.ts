@@ -1,5 +1,5 @@
 import { McpInvalidInputError } from "./types"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, String as Str } from "effect"
 import type { CatalogEntryView, ExternalDataSourceDocument } from "@maple/domain/data-sources"
 import type { OrgId } from "@maple/domain/http"
 import type { DataSourceCatalog } from "@maple/domain/mcp-outputs"
@@ -77,7 +77,7 @@ export const describeDataSource = Effect.fn("McpTool.describeDataSource")(functi
 	const asked = Arr.dedupe(Arr.filter(Arr.map(entries ?? [], Str.trim), (name) => name !== ""))
 	if (asked.length === 0 && offset > 0 && offset >= catalog.entries.length) {
 		return yield* new McpInvalidInputError({
-			message: `offset ${offset} is past the last entry: this data source has ${catalog.entries.length}. Use an offset below ${Math.max(1, catalog.entries.length)}.`,
+			message: `offset ${offset} is past the last entry: this data source has ${catalog.entries.length}. Use an offset below ${Num.ReducerMax.combine(1, catalog.entries.length)}.`,
 			parameter: "offset",
 		})
 	}
@@ -88,14 +88,17 @@ export const describeDataSource = Effect.fn("McpTool.describeDataSource")(functi
 	if (asked.length === 0) {
 		return {
 			source: summary,
-			entries: Arr.map(catalog.entries.slice(offset, offset + MAX_OVERVIEW_ENTRIES), (entry) => ({
-				name: entry.name,
-				kind: entry.kind,
-				...(entry.rowEstimate === undefined ? undefined : { rowEstimate: entry.rowEstimate }),
-				...(entry.timeField === undefined ? undefined : { timeField: entry.timeField }),
-				...(entry.note === undefined ? undefined : { note: entry.note }),
-				fieldCount: entry.fields.length,
-			})),
+			entries: Arr.map(
+				catalog.entries.slice(offset, Num.sum(offset, MAX_OVERVIEW_ENTRIES)),
+				(entry) => ({
+					name: entry.name,
+					kind: entry.kind,
+					...(entry.rowEstimate === undefined ? undefined : { rowEstimate: entry.rowEstimate }),
+					...(entry.timeField === undefined ? undefined : { timeField: entry.timeField }),
+					...(entry.note === undefined ? undefined : { note: entry.note }),
+					fieldCount: entry.fields.length,
+				}),
+			),
 			totalEntries: catalog.entries.length,
 			offset,
 			examples,
@@ -205,7 +208,7 @@ export const renderDataSourceCatalog = (output: typeof DataSourceCatalog.Type): 
 		}
 	}
 	const entries = output.entries ?? []
-	const shownEnd = output.offset + entries.length
+	const shownEnd = Num.sum(output.offset, entries.length)
 	const first = entries[0]
 	return {
 		title: `${s.name} (${output.totalEntries} ${s.queryLanguage === "resource" ? "resources" : "tables"})`,

@@ -14,7 +14,7 @@ import {
 	type IncidentTriagePriorDiagnosis,
 	type IssueSeverity,
 } from "@maple/domain/http"
-import { Effect, Option, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, Record as Rec } from "effect"
 import { Decision, DecisionModel } from "effect/ai"
 
 /** The severity scale, ordered as `Decision.rate` needs it: least to most urgent. */
@@ -55,7 +55,7 @@ export const IncidentTriage = Decision.make({
 })
 
 const NO_PRIOR = "none"
-const priorLabel = (index: number): string => `prior_${index + 1}`
+const priorLabel = (index: number): string => `prior_${Num.increment(index)}`
 
 /**
  * "Is this one of these, firing again?" Built per call because the options are

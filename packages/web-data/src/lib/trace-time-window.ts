@@ -1,5 +1,5 @@
 import { formatWarehouseDateTime } from "@maple/query-client"
-import { String as Str } from "effect"
+import { DateTime, Option, Number as Num, String as Str } from "effect"
 /**
  * Derive a warehouse query window around a single trace timestamp.
  *
@@ -22,11 +22,11 @@ export function computeTraceTimeWindow(
 ): { startTime: string; endTime: string } | undefined {
 	if (!timestamp) return undefined
 	// Accept both ISO (`...T...Z`) and ClickHouse DateTime64 (`YYYY-MM-DD HH:MM:SS[.fff]`).
-	const t = new Date(Str.includes("T")(timestamp) ? timestamp : `${Str.replace(" ", "T")(timestamp)}Z`)
-	if (Number.isNaN(t.getTime())) return undefined
-	const halfWidthMs = halfWidthHours * 60 * 60 * 1000
+	const t = DateTime.make(Str.includes("T")(timestamp) ? timestamp : `${Str.replace(" ", "T")(timestamp)}Z`)
+	if (Option.isNone(t)) return undefined
+	const halfWidthMs = Num.multiply(Num.multiply(Num.multiply(halfWidthHours, 60), 60), 1000)
 	return {
-		startTime: formatWarehouseDateTime(t.getTime() - halfWidthMs),
-		endTime: formatWarehouseDateTime(t.getTime() + halfWidthMs),
+		startTime: formatWarehouseDateTime(Num.subtract(t.value.epochMilliseconds, halfWidthMs)),
+		endTime: formatWarehouseDateTime(Num.sum(t.value.epochMilliseconds, halfWidthMs)),
 	}
 }

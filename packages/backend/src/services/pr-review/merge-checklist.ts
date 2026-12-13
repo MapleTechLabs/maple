@@ -15,7 +15,7 @@ import {
 	type PrReviewMergeStepStatus,
 	type PullRequestFile,
 } from "@maple/domain/http"
-import { Array as Arr, HashSet, Option, Order, Result, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, HashSet, Option, Order, Result, Schema, String as Str } from "effect"
 
 /** A name the diff starts reading, before the service checks the base does not already. */
 export interface MergeStepName {
@@ -149,10 +149,10 @@ export const patchLines = (patch: string): ReadonlyArray<PatchLine> =>
 			const hunk = HUNK_HEADER.exec(raw)
 			if (hunk !== null) return [Number(hunk[1]), Option.none()]
 			if (Str.startsWith("+")(raw))
-				return [line + 1, Option.some({ kind: "added", text: Str.slice(1)(raw), line })]
+				return [Num.increment(line), Option.some({ kind: "added", text: Str.slice(1)(raw), line })]
 			if (Str.startsWith("-")(raw))
 				return [line, Option.some({ kind: "removed", text: Str.slice(1)(raw), line })]
-			return [Str.startsWith("\\")(raw) ? line : line + 1, Option.none()]
+			return [Str.startsWith("\\")(raw) ? line : Num.increment(line), Option.none()]
 		})[1],
 	)
 
@@ -256,15 +256,15 @@ export const detectMergeSteps = (files: ReadonlyArray<PullRequestFile>): Detecte
 			}
 			// A formatter wraps a long first argument onto the next line; read the call as one,
 			// and report the name on the line it is written on.
-			const next = added[index + 1]
-			const wrapped = next !== undefined && next.line === line + 1 && /\(\s*$/.test(text)
+			const next = added[Num.increment(index)]
+			const wrapped = next !== undefined && next.line === Num.increment(line) && /\(\s*$/.test(text)
 			for (const { name, secret } of namesRead(wrapped ? `${text}${Str.trim(next.text)}` : text)) {
 				remember({
 					name,
 					kind: secret || looksSecret(name) ? "secret" : "env",
 					ci: false,
 					path,
-					line: Str.includes(name)(text) ? line : line + 1,
+					line: Str.includes(name)(text) ? line : Num.increment(line),
 				})
 			}
 		}
@@ -391,7 +391,7 @@ export const buildChecklist = (input: {
 			onSome: (other) => new PrReviewMergeStep({ ...other, title: step.title, source: "reviewer" }),
 		})
 	})
-	const all = [...kept, ...reviewer].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind])
+	const all = [...kept, ...reviewer].sort((a, b) => Num.subtract(KIND_ORDER[a.kind], KIND_ORDER[b.kind]))
 	const subjects = (steps: ReadonlyArray<PrReviewMergeStep>) =>
 		Arr.map(steps, (step) => step.subject ?? step.title)
 	return {
@@ -402,7 +402,7 @@ export const buildChecklist = (input: {
 			reviewerSteps: input.reviewer.length,
 			replaced: subjects(replaced),
 			ignored: subjects(ignored),
-			cut: Math.max(0, all.length - MAX_STEPS),
+			cut: Num.ReducerMax.combine(0, Num.subtract(all.length, MAX_STEPS)),
 		},
 	}
 }
@@ -482,8 +482,8 @@ const words = (text: string): ReadonlyArray<string> =>
 const similarity = (a: string, b: string): number => {
 	const left = words(a)
 	const right = words(b)
-	const smaller = Math.min(left.length, right.length)
-	return smaller === 0 ? 0 : Arr.intersection(left, right).length / smaller
+	const smaller = Num.ReducerMin.combine(left.length, right.length)
+	return smaller === 0 ? 0 : Num.divideUnsafe(Arr.intersection(left, right).length, smaller)
 }
 
 const MIN_SIMILARITY = 0.6

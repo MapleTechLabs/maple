@@ -1,5 +1,5 @@
 import * as XYSystem from "@xyflow/system"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { HandleBounds, MeasuredNode, Viewport, XY } from "./geometry"
 
 // Connecting edges: the pure half of a handle drag (`XYHandle`), what the Mount hands
@@ -58,8 +58,8 @@ export const nodeLookupOf = (nodes: ReadonlyArray<LookupNode>): Map<string, XYSy
 
 /** A pane-relative screen point in flow space. */
 export const toFlowPoint = (point: XY, viewport: Viewport): XY => ({
-	x: (point.x - viewport.x) / viewport.zoom,
-	y: (point.y - viewport.y) / viewport.zoom,
+	x: Num.divideUnsafe(Num.subtract(point.x, viewport.x), viewport.zoom),
+	y: Num.divideUnsafe(Num.subtract(point.y, viewport.y), viewport.zoom),
 })
 
 export interface DroppedConnection {

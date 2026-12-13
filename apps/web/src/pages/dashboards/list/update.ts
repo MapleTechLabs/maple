@@ -3,7 +3,7 @@
 /** The dashboards list's update: the URL owns search, tags, scope and sort; writes go through Commands. */
 import { HtmlCommand } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { behindToastContent, type WriteSync } from "../model/kit/store"
 import { isDashboardSortOption } from "../kit/summary"
 import { focusedIndexOf, listKeyAction } from "../../../kit/list-keys"
@@ -66,7 +66,7 @@ const behindToast = () => ShowToast.make(behindToastContent)
 const warningsToast = (warnings: ReadonlyArray<string>) => ({
 	type: "warning" as const,
 	title: `Imported with ${countLabel(warnings.length, "warning")}`,
-	description: `${Arr.join(warnings.slice(0, 3), "\n")}${warnings.length > 3 ? `\n+${warnings.length - 3} more` : ""}`,
+	description: `${Arr.join(warnings.slice(0, 3), "\n")}${warnings.length > 3 ? `\n+${Num.subtract(warnings.length, 3)} more` : ""}`,
 })
 
 const IMPORT_SOURCE_LABEL = { perses: "Perses", grafana: "Grafana" } as const
@@ -133,7 +133,7 @@ const rowAction = ($: $, rowId: string, value: string) =>
 					return $.evolve({
 						pendingTags: dashboard,
 						isTagEditorOpen: true,
-						tagEditorOpening: $.model.tagEditorOpening + 1,
+						tagEditorOpening: Num.increment($.model.tagEditorOpening),
 					})
 				case "delete":
 					return $.evolve({ pendingDelete: dashboard, isDeleteOpen: true })
@@ -195,14 +195,14 @@ export const update: Update = {
 			? $.evolve({
 					persistenceError: null,
 					isSnapshotRequested: false,
-					syncAttempt: $.model.syncAttempt + 1,
+					syncAttempt: Num.increment($.model.syncAttempt),
 				}).run(reconnect)
 			: $.evolve({ persistenceError: null }).run(reconnect)
 	},
 	PressedListKey: ($, { key }) => pressedListKey($, key),
 	CompletedScrollFocusedRow: ($) => $.model,
 	ChangedSearchDraft: ($, { value }) => {
-		const searchGeneration = $.model.searchGeneration + 1
+		const searchGeneration = Num.increment($.model.searchGeneration)
 		return $.evolve({ searchDraft: value, searchGeneration }).run(
 			DebounceDashboardsSearch.make({ generation: searchGeneration }),
 		)

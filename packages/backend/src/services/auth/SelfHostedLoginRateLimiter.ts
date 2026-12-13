@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Option } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option } from "effect"
 import { SelfHostedLoginRateLimitError } from "@maple/domain/http"
 import { SelfHostedLoginRateLimit } from "@maple/backend/platform/bindings"
 import { Env } from "@maple/backend/platform/Env"
@@ -57,13 +57,13 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 	make: Effect.gen(function* () {
 		const env = yield* Env
 		const binding = yield* Effect.serviceOption(SelfHostedLoginRateLimit)
-		const periodMs = SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS * 1000
+		const periodMs = Num.multiply(SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS, 1000)
 		const windows = new Map<string, { readonly startedAt: number; attempts: number }>()
 		const globalWindows = new Map<string, { readonly startedAt: number; attempts: number }>()
 
 		const prune = (now: number) =>
 			windows.forEach((window, key) => {
-				if (now - window.startedAt >= periodMs) windows.delete(key)
+				if (Num.subtract(now, window.startedAt) >= periodMs) windows.delete(key)
 			})
 
 		const assertGlobalNotExhaustedInProcess = Effect.fn(
@@ -71,9 +71,16 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 		)(function* (bucket: string) {
 			const now = yield* Clock.currentTimeMillis
 			const current = globalWindows.get(bucket)
-			if (current === undefined || now - current.startedAt >= periodMs) return
+			if (current === undefined || Num.subtract(now, current.startedAt) >= periodMs) return
 			if (current.attempts >= SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS) {
-				return yield* limited(Math.max(1, Math.ceil((current.startedAt + periodMs - now) / 1000)))
+				return yield* limited(
+					Num.ReducerMax.combine(
+						1,
+						Math.ceil(
+							Num.divideUnsafe(Num.subtract(Num.sum(current.startedAt, periodMs), now), 1000),
+						),
+					),
+				)
 			}
 		})
 
@@ -82,14 +89,21 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 		) {
 			const now = yield* Clock.currentTimeMillis
 			const current = globalWindows.get(bucket)
-			if (current === undefined || now - current.startedAt >= periodMs) {
+			if (current === undefined || Num.subtract(now, current.startedAt) >= periodMs) {
 				globalWindows.set(bucket, { startedAt: now, attempts: 1 })
 				return
 			}
 			if (current.attempts >= SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS) {
-				return yield* limited(Math.max(1, Math.ceil((current.startedAt + periodMs - now) / 1000)))
+				return yield* limited(
+					Num.ReducerMax.combine(
+						1,
+						Math.ceil(
+							Num.divideUnsafe(Num.subtract(Num.sum(current.startedAt, periodMs), now), 1000),
+						),
+					),
+				)
 			}
-			current.attempts += 1
+			current.attempts = Num.increment(current.attempts)
 		})
 
 		const checkInProcess = Effect.fn("SelfHostedLoginRateLimiter.checkInProcess")(function* (
@@ -104,14 +118,21 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 					? namespacedKey
 					: `${bucket}:${OVERFLOW_KEY}`
 			const current = windows.get(key)
-			if (current === undefined || now - current.startedAt >= periodMs) {
+			if (current === undefined || Num.subtract(now, current.startedAt) >= periodMs) {
 				windows.set(key, { startedAt: now, attempts: 1 })
 				return
 			}
 			if (current.attempts >= SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS) {
-				return yield* limited(Math.max(1, Math.ceil((current.startedAt + periodMs - now) / 1000)))
+				return yield* limited(
+					Num.ReducerMax.combine(
+						1,
+						Math.ceil(
+							Num.divideUnsafe(Num.subtract(Num.sum(current.startedAt, periodMs), now), 1000),
+						),
+					),
+				)
 			}
-			current.attempts += 1
+			current.attempts = Num.increment(current.attempts)
 		})
 
 		const check = Effect.fn("SelfHostedLoginRateLimiter.check")(function* (

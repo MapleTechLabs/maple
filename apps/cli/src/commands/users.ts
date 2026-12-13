@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Array as Arr } from "effect"
+import { DateTime, Effect, Array as Arr } from "effect"
 import * as f from "../lib/flags"
 import { formatCount, formatTimestamp, printResult, renderFields, renderTable } from "../lib/output"
 import { describeWindow, resolveRangeChecked } from "../core/time"
@@ -10,7 +10,7 @@ import * as Ops from "../core/operations"
 // End users and product events of the org's own apps. Both read a workspace's users directory
 // through its MCP tools, so they run in remote mode only.
 
-const isoOf = (ms: number): string => formatTimestamp(new Date(ms).toISOString())
+const isoOf = (ms: number): string => formatTimestamp(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 export const users = Command.make("users", {
 	since: Flag.String("since").pipe(

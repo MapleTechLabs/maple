@@ -19,7 +19,7 @@ import {
 	sizeAt,
 } from "@maple/grid-engine"
 import { groupWidgetsByContainer } from "@maple/widgets/dashboard"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { withLayouts } from "../model/kit/layout"
 import { type CanvasGrid, canvasGridFor } from "./grid"
 import type { GridGesture, KeyboardMove, LayoutChange, LayoutWrite } from "./layout"
@@ -97,7 +97,7 @@ const send = (
 	return {
 		state: {
 			...state,
-			nextLayoutGeneration: generation + 1,
+			nextLayoutGeneration: Num.increment(generation),
 			layoutWrite: { _tag: "Saving", generation, key, layout, changes },
 		},
 		write: { generation, changes },
@@ -125,7 +125,7 @@ const commitLayout = (
 	const generation = state.nextLayoutGeneration
 	return stay({
 		...state,
-		nextLayoutGeneration: generation + 1,
+		nextLayoutGeneration: Num.increment(generation),
 		layoutWrite: { _tag: "Saved", generation, key: grid.key, layout: final, changes },
 	})
 }
@@ -137,7 +137,7 @@ export const settleLayoutWrite = (
 	isSaved: boolean,
 	document: DashboardDocument | null,
 ): GridState | null => {
-	if (generation !== state.nextLayoutGeneration - 1) return null
+	if (generation !== Num.decrement(state.nextLayoutGeneration)) return null
 	const write = state.layoutWrite
 	if (write === null || write._tag !== "Saving" || write.generation !== generation) return state
 	if (!isSaved) return { ...state, layoutWrite: { ...write, _tag: "Failed" } }
@@ -208,9 +208,18 @@ export const move = (state: GridState, frame: GridFrame, pointer: PointerFrame):
 	const grid = gridOfWidget(frame, gesture.widgetId)
 	if (!isGestureGrid(grid, gesture)) return { ...state, gesture: null }
 	const gridOrigin = gesture.gridOrigin ?? { left: pointer.gridLeft, top: pointer.gridTop }
-	const dx = pointer.clientX - gesture.startX + (gridOrigin.left - pointer.gridLeft)
-	const dy = pointer.clientY - gesture.startY + (gridOrigin.top - pointer.gridTop)
-	const travelled = Math.hypot(pointer.clientX - gesture.startX, pointer.clientY - gesture.startY)
+	const dx = Num.sum(
+		Num.subtract(pointer.clientX, gesture.startX),
+		Num.subtract(gridOrigin.left, pointer.gridLeft),
+	)
+	const dy = Num.sum(
+		Num.subtract(pointer.clientY, gesture.startY),
+		Num.subtract(gridOrigin.top, pointer.gridTop),
+	)
+	const travelled = Math.hypot(
+		Num.subtract(pointer.clientX, gesture.startX),
+		Num.subtract(pointer.clientY, gesture.startY),
+	)
 	const isStarted = gesture.isStarted || travelled >= DRAG_THRESHOLD_PX
 	if (!isStarted) return { ...state, gesture: { ...gesture, gridOrigin } }
 	const found = Arr.findFirst(gesture.preview, (candidate) => candidate.i === gesture.widgetId)
@@ -219,7 +228,12 @@ export const move = (state: GridState, frame: GridFrame, pointer: PointerFrame):
 	const next =
 		gesture.kind === "drag"
 			? (() => {
-					const cell = cellAt(grid.geometry, item, gesture.rect.left + dx, gesture.rect.top + dy)
+					const cell = cellAt(
+						grid.geometry,
+						item,
+						Num.sum(gesture.rect.left, dx),
+						Num.sum(gesture.rect.top, dy),
+					)
 					return cell.x !== item.x || cell.y !== item.y
 						? moveItem(gesture.preview, gesture.widgetId, cell.x, cell.y)
 						: gesture.preview
@@ -228,8 +242,8 @@ export const move = (state: GridState, frame: GridFrame, pointer: PointerFrame):
 					const size = sizeAt(
 						grid.geometry,
 						item,
-						Math.max(0, gesture.rect.width + dx),
-						Math.max(0, gesture.rect.height + dy),
+						Num.ReducerMax.combine(0, Num.sum(gesture.rect.width, dx)),
+						Num.ReducerMax.combine(0, Num.sum(gesture.rect.height, dy)),
 					)
 					return size.w !== item.w || size.h !== item.h
 						? resizeItem(gesture.preview, gesture.widgetId, size.w, size.h)
@@ -250,7 +264,7 @@ export const release = (state: GridState, frame: GridFrame, isCommit: boolean): 
 }
 
 const describePosition = (item: GridItem): string =>
-	`column ${item.x + 1}, row ${item.y + 1}, ${item.w} wide by ${item.h} tall`
+	`column ${Num.increment(item.x)}, row ${Num.increment(item.y)}, ${item.w} wide by ${item.h} tall`
 
 const ARROWS = new Map<string, readonly [-1 | 0 | 1, -1 | 0 | 1]>([
 	["ArrowLeft", [-1, 0]],
@@ -266,7 +280,7 @@ const growItem = (layout: Layout, id: string, [dw, dh]: readonly [number, number
 		{
 			onNone: () => layout,
 			onSome: (item) => {
-				const size = clampSize(item, item.w + dw, item.h + dh, cols)
+				const size = clampSize(item, Num.sum(item.w, dw), Num.sum(item.h, dh), cols)
 				return resizeItem(layout, id, size.w, size.h)
 			},
 		},

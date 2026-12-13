@@ -9,7 +9,7 @@
 // of a historically continuous traffic stream is service-health evidence.
 
 import type { AnomalyIncidentSeverity, AnomalySensitivity, AnomalySignalType } from "@maple/domain/http"
-import { Array as Arr, DateTime, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, String as Str } from "effect"
 
 export interface AnomalyEvaluation {
 	readonly detectorKey: string
@@ -51,20 +51,22 @@ const MIN_BASELINE_SAMPLES = 6
 
 const MAD_TO_SIGMA = 1.4826
 
-const HOUR_MS = 60 * 60 * 1000
+const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 export function median(values: readonly number[]): number {
-	const sorted = [...values].sort((a, b) => a - b)
-	const mid = Math.floor(sorted.length / 2)
+	const sorted = [...values].sort((a, b) => Num.subtract(a, b))
+	const mid = Math.floor(Num.divideUnsafe(sorted.length, 2))
 	const upper = sorted[mid]
 	if (upper === undefined) return 0
-	const lower = sorted[mid - 1]
-	return sorted.length % 2 === 0 && lower !== undefined ? (lower + upper) / 2 : upper
+	const lower = sorted[Num.decrement(mid)]
+	return Num.remainder(sorted.length, 2) === 0 && lower !== undefined
+		? Num.divideUnsafe(Num.sum(lower, upper), 2)
+		: upper
 }
 
 export function mad(values: readonly number[], m: number): number {
 	if (values.length === 0) return 0
-	return median(Arr.map(values, (v) => Math.abs(v - m)))
+	return median(Arr.map(values, (v) => Math.abs(Num.subtract(v, m))))
 }
 
 /**
@@ -77,7 +79,11 @@ export function robustSigma(
 	epsilonAbs: number,
 	epsilonRel: number,
 ): number {
-	return Math.max(MAD_TO_SIGMA * mad(values, m), epsilonAbs, epsilonRel * m)
+	return Num.ReducerMax.combineAll([
+		Num.multiply(MAD_TO_SIGMA, mad(values, m)),
+		epsilonAbs,
+		Num.multiply(epsilonRel, m),
+	])
 }
 
 /** One maintenance window's hold on baselines, as plain data so this module stays I/O-free. */
@@ -104,7 +110,7 @@ export const isBaselineHourExcluded = (
 			exclusion.covers(row.serviceName, row.deploymentEnv) &&
 			Arr.some(
 				exclusion.ranges,
-				(range) => row.hourMs < range.endsAtMs && range.startsAtMs < row.hourMs + HOUR_MS,
+				(range) => row.hourMs < range.endsAtMs && range.startsAtMs < Num.sum(row.hourMs, HOUR_MS),
 			),
 	)
 
@@ -150,7 +156,7 @@ export function isNonProductionEnvironment(deploymentEnv: string): boolean {
 		(token, i) =>
 			NON_PRODUCTION_TOKENS.has(token) ||
 			/^pr\d+$/.test(token) ||
-			(token === "pr" && /^\d+$/.test(tokens[i + 1] ?? "")),
+			(token === "pr" && /^\d+$/.test(tokens[Num.increment(i)] ?? "")),
 	)
 }
 
@@ -162,7 +168,12 @@ export const isWatchedEnvironment = (deploymentEnv: string, included: ReadonlyAr
 /** Hour-of-day values the blended baseline reads for the window ending at `nowMs`. */
 export function baselineHoursOfDay(nowMs: number): readonly number[] {
 	const h = DateTime.getPartUtc(DateTime.makeUnsafe(nowMs), "hour")
-	return [(h + 22) % 24, (h + 23) % 24, h, (h + 1) % 24]
+	return [
+		Num.remainder(Num.sum(h, 22), 24),
+		Num.remainder(Num.sum(h, 23), 24),
+		h,
+		Num.remainder(Num.increment(h), 24),
+	]
 }
 
 export interface BaselineWindows<S> {
@@ -181,14 +192,17 @@ export function windowBaseline<T, S>(
 	nowMs: number,
 	blend: (earlier: T, later: T, f: number) => S,
 ): BaselineWindows<S> {
-	const hourStart = Math.floor(nowMs / HOUR_MS) * HOUR_MS
-	const f = (nowMs - hourStart) / HOUR_MS
+	const hourStart = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+	const f = Num.divideUnsafe(Num.subtract(nowMs, hourStart), HOUR_MS)
 	const all: S[] = []
 	const sameTime: S[] = []
-	for (let day = 1; day <= 7; day++) {
+	for (let day = 1; day <= 7; day = Num.increment(day)) {
 		for (const shift of [-1, 0, 1]) {
-			const later = hourStart + (shift - day * 24) * HOUR_MS
-			const a = hours.get(later - HOUR_MS)
+			const later = Num.sum(
+				hourStart,
+				Num.multiply(Num.subtract(shift, Num.multiply(day, 24)), HOUR_MS),
+			)
+			const a = hours.get(Num.subtract(later, HOUR_MS))
 			const b = hours.get(later)
 			if (a === undefined || b === undefined) continue
 			const sample = blend(a, b, f)
@@ -205,8 +219,10 @@ export const maintenanceWindowsDropped = <T>(
 	keptHours: ReadonlyMap<number, T>,
 	nowMs: number,
 ): number =>
-	windowBaseline(allHours, nowMs, (a) => a).all.length -
-	windowBaseline(keptHours, nowMs, (a) => a).all.length
+	Num.subtract(
+		windowBaseline(allHours, nowMs, (a) => a).all.length,
+		windowBaseline(keptHours, nowMs, (a) => a).all.length,
+	)
 
 export interface GoldenHour {
 	readonly requestCount: number
@@ -214,16 +230,20 @@ export interface GoldenHour {
 	readonly p95Ms: number
 }
 
-const lerp = (a: number, b: number, f: number) => a + (b - a) * f
+const lerp = (a: number, b: number, f: number) => Num.sum(a, Num.multiply(Num.subtract(b, a), f))
 
 /** Share of the previous hour that the 60-minute window ending at `nowMs` still covers. */
-const previousHourShare = (nowMs: number) => 1 - (nowMs % HOUR_MS) / HOUR_MS
+const previousHourShare = (nowMs: number) =>
+	Num.subtract(1, Num.divideUnsafe(Num.remainder(nowMs, HOUR_MS), HOUR_MS))
 
 /** Counts blend by the window's share of each hour; a p95 cannot be averaged, so it is the hour with most of the window's requests. */
 export const blendGoldenHours = (a: GoldenHour, b: GoldenHour, f: number): GoldenHour => ({
 	requestCount: lerp(a.requestCount, b.requestCount, f),
 	errorCount: lerp(a.errorCount, b.errorCount, f),
-	p95Ms: a.requestCount * (1 - f) > b.requestCount * f ? a.p95Ms : b.p95Ms,
+	p95Ms:
+		Num.multiply(a.requestCount, Num.subtract(1, f)) > Num.multiply(b.requestCount, f)
+			? a.p95Ms
+			: b.p95Ms,
 })
 
 /** The last 60 minutes from hourly rows: the in-progress hour plus the covered share of the previous one. */
@@ -234,12 +254,16 @@ export const goldenWindowFromHours = (
 ): GoldenHour => {
 	const share = previousHourShare(nowMs)
 	return {
-		requestCount: (previous?.requestCount ?? 0) * share + (inProgress?.requestCount ?? 0),
-		errorCount: (previous?.errorCount ?? 0) * share + (inProgress?.errorCount ?? 0),
+		requestCount: Num.sum(
+			Num.multiply(previous?.requestCount ?? 0, share),
+			inProgress?.requestCount ?? 0,
+		),
+		errorCount: Num.sum(Num.multiply(previous?.errorCount ?? 0, share), inProgress?.errorCount ?? 0),
 		// The hour holding most of the window's requests; percentiles do not average.
 		p95Ms:
 			previous === undefined ||
-			(inProgress !== undefined && inProgress.requestCount >= previous.requestCount * share)
+			(inProgress !== undefined &&
+				inProgress.requestCount >= Num.multiply(previous.requestCount, share))
 				? (inProgress?.p95Ms ?? 0)
 				: previous.p95Ms,
 	}
@@ -250,8 +274,10 @@ export const logWindowFromHours = (
 	inProgress: { readonly errorLogCount: number } | undefined,
 	nowMs: number,
 ): { readonly errorLogCount: number } => ({
-	errorLogCount:
-		(previous?.errorLogCount ?? 0) * previousHourShare(nowMs) + (inProgress?.errorLogCount ?? 0),
+	errorLogCount: Num.sum(
+		Num.multiply(previous?.errorLogCount ?? 0, previousHourShare(nowMs)),
+		inProgress?.errorLogCount ?? 0,
+	),
 })
 
 export const blendLogHours = (
@@ -296,10 +322,11 @@ export const capBusiestLogSeries = (
 	max: number,
 ): ReadonlyArray<LogVolumeSeries> =>
 	[...series]
-		.sort(
-			(a, b) =>
-				Math.max(b.current.errorLogCount, b.baseline.length) -
-				Math.max(a.current.errorLogCount, a.baseline.length),
+		.sort((a, b) =>
+			Num.subtract(
+				Num.ReducerMax.combine(b.current.errorLogCount, b.baseline.length),
+				Num.ReducerMax.combine(a.current.errorLogCount, a.baseline.length),
+			),
 		)
 		.slice(0, max)
 
@@ -353,14 +380,14 @@ export const rekeyedErrorSpikeBaselines = (
 				return row === undefined ? [] : [row]
 			})
 			if (history.length === 0) return []
-			const totalCount = Arr.reduce(history, 0, (sum, row) => sum + row.totalCount)
+			const totalCount = Arr.reduce(history, 0, (sum, row) => Num.sum(sum, row.totalCount))
 			// The earliest predecessor's start; a row without one (an old cache blob) reads as the week.
 			const starts = Arr.flatMap(history, (row) =>
 				row.firstHourMs === undefined ? [] : [row.firstHourMs],
 			)
 			const baseline: ErrorSpikeBaseline =
 				starts.length === history.length
-					? { totalCount, firstHourMs: Math.min(...starts) }
+					? { totalCount, firstHourMs: Num.ReducerMin.combineAll(starts) }
 					: { totalCount }
 			return [[errorSpikeBaselineKey(fingerprintHash, deploymentEnv), baseline] as const]
 		}),
@@ -395,7 +422,7 @@ const skipped = (
 	baselineMedian: 0,
 	baselineSigma: 0,
 	threshold: 0,
-	sampleCount: Math.round(sampleCount),
+	sampleCount: Num.round(sampleCount, 0),
 	severity: "warning",
 })
 
@@ -447,14 +474,14 @@ const seasonalBand = (all: number[], sameTime: number[], spec: BandSpec): Band =
 	const band = bandOf(all, spec)
 	return sameTime.length < SAME_TIME_MIN_SAMPLES
 		? band
-		: { ...band, threshold: Math.max(band.threshold, bandOf(sameTime, spec).threshold) }
+		: { ...band, threshold: Num.ReducerMax.combine(band.threshold, bandOf(sameTime, spec).threshold) }
 }
 
 type GoldenRows = GoldenSignalSeries["baseline"]
 const errorRates = (rows: GoldenRows): number[] =>
 	Arr.map(
 		Arr.filter(rows, (b) => b.requestCount > 0),
-		(b) => b.errorCount / b.requestCount,
+		(b) => Num.divideUnsafe(b.errorCount, b.requestCount),
 	)
 const latencies = (rows: GoldenRows): number[] =>
 	Arr.map(
@@ -490,7 +517,7 @@ export function evaluateGoldenSignals(
 		baselineMedian: m,
 		baselineSigma: sigma,
 		threshold,
-		sampleCount: Math.round(sampleCount),
+		sampleCount: Num.round(sampleCount, 0),
 		severity,
 	})
 
@@ -505,7 +532,7 @@ export function evaluateGoldenSignals(
 					signal,
 					serviceName,
 					deploymentEnv,
-					currentCount > 0 ? current.errorCount / currentCount : 0,
+					currentCount > 0 ? Num.divideUnsafe(current.errorCount, currentCount) : 0,
 					currentCount,
 				),
 			)
@@ -514,7 +541,7 @@ export function evaluateGoldenSignals(
 			if (rates.length < MIN_BASELINE_SAMPLES) {
 				evaluations.push(skipped(signal, serviceName, deploymentEnv, 0, currentCount))
 			} else {
-				const value = current.errorCount / currentCount
+				const value = Num.divideUnsafe(current.errorCount, currentCount)
 				const {
 					median: m,
 					sigma,
@@ -522,11 +549,19 @@ export function evaluateGoldenSignals(
 				} = seasonalBand(rates, errorRates(sameTime), {
 					sigmaFloorAbs: 0.005,
 					sigmaFloorRel: 0.25,
-					thresholdOf: (mx, sx) => Math.max(mx + k * sx, mx * ratio, mx + 0.02, 0.01),
+					thresholdOf: (mx, sx) =>
+						Num.ReducerMax.combineAll([
+							Num.sum(mx, Num.multiply(k, sx)),
+							Num.multiply(mx, ratio),
+							Num.sum(mx, 0.02),
+							0.01,
+						]),
 				})
 				const breached = value > threshold && current.errorCount >= ERROR_RATE_MIN_ERRORS
 				const severity: AnomalyIncidentSeverity =
-					value >= Math.max(3 * m, m + 0.1) ? "critical" : "warning"
+					value >= Num.ReducerMax.combine(Num.multiply(3, m), Num.sum(m, 0.1))
+						? "critical"
+						: "warning"
 				evaluations.push(
 					makeEval(signal, value, m, sigma, threshold, breached, severity, currentCount),
 				)
@@ -552,16 +587,18 @@ export function evaluateGoldenSignals(
 					sigmaFloorAbs: 5,
 					sigmaFloorRel: 0.1,
 					thresholdOf: (mx, sx) =>
-						Math.max(
-							mx + k * sx,
-							mx * ratio,
-							mx + LATENCY_MIN_RISE_MS,
-							LATENCY_WEEK_MAX_FACTOR * Math.max(...p95s),
-						),
+						Num.ReducerMax.combineAll([
+							Num.sum(mx, Num.multiply(k, sx)),
+							Num.multiply(mx, ratio),
+							Num.sum(mx, LATENCY_MIN_RISE_MS),
+							Num.multiply(LATENCY_WEEK_MAX_FACTOR, Num.ReducerMax.combineAll(p95s)),
+						]),
 				})
 				const breached = value > threshold
 				const severity: AnomalyIncidentSeverity =
-					m > 0 && value >= 4 * m && value - m >= LATENCY_CRITICAL_RISE_MS ? "critical" : "warning"
+					m > 0 && value >= Num.multiply(4, m) && Num.subtract(value, m) >= LATENCY_CRITICAL_RISE_MS
+						? "critical"
+						: "warning"
 				evaluations.push(
 					makeEval(signal, value, m, sigma, threshold, breached, severity, currentCount),
 				)
@@ -571,16 +608,16 @@ export function evaluateGoldenSignals(
 
 	{
 		const signal: AnomalySignalType = "throughput"
-		const ratePerMin = currentCount / CURRENT_WINDOW_MINUTES
-		const rates = Arr.map(baseline, (b) => b.requestCount / 60)
+		const ratePerMin = Num.divideUnsafe(currentCount, CURRENT_WINDOW_MINUTES)
+		const rates = Arr.map(baseline, (b) => Num.divideUnsafe(b.requestCount, 60))
 		const m = median(rates)
 		const sigma = robustSigma(rates, m, 0.5, 0.1)
-		const threshold = Math.min(
-			m * THROUGHPUT_OUTAGE_FRACTION,
-			THROUGHPUT_WEEK_MIN_FACTOR * Math.min(...rates),
+		const threshold = Num.ReducerMin.combine(
+			Num.multiply(m, THROUGHPUT_OUTAGE_FRACTION),
+			Num.multiply(THROUGHPUT_WEEK_MIN_FACTOR, Num.ReducerMin.combineAll(rates)),
 		)
 		const hasContinuousBaseline =
-			baseline.length + (series.maintenanceWindows ?? 0) >= THROUGHPUT_MIN_BASELINE_SAMPLES
+			Num.sum(baseline.length, series.maintenanceWindows ?? 0) >= THROUGHPUT_MIN_BASELINE_SAMPLES
 		const hasEnoughExpectedTraffic = m >= THROUGHPUT_MIN_BASELINE_RPM
 		const breached = hasContinuousBaseline && hasEnoughExpectedTraffic && ratePerMin < threshold
 
@@ -601,13 +638,14 @@ export function evaluateLogVolume(series: LogVolumeSeries, config: DetectionConf
 	const { serviceName, deploymentEnv, current, baseline, sameTime } = series
 	const { k, ratio } = config.sensitivity
 
-	const ratePerMin = current.errorLogCount / CURRENT_WINDOW_MINUTES
+	const ratePerMin = Num.divideUnsafe(current.errorLogCount, CURRENT_WINDOW_MINUTES)
 
 	if (baseline.length < MIN_BASELINE_SAMPLES || current.errorLogCount < LOG_MIN_VOLUME) {
 		return skipped(signal, serviceName, deploymentEnv, ratePerMin, current.errorLogCount)
 	}
 
-	const perMinute = (rows: LogVolumeSeries["baseline"]) => Arr.map(rows, (b) => b.errorLogCount / 60)
+	const perMinute = (rows: LogVolumeSeries["baseline"]) =>
+		Arr.map(rows, (b) => Num.divideUnsafe(b.errorLogCount, 60))
 	const {
 		median: m,
 		sigma,
@@ -615,7 +653,12 @@ export function evaluateLogVolume(series: LogVolumeSeries, config: DetectionConf
 	} = seasonalBand(perMinute(baseline), perMinute(sameTime), {
 		sigmaFloorAbs: 0.5,
 		sigmaFloorRel: 0.25,
-		thresholdOf: (mx, sx) => Math.max(mx + k * sx, mx * ratio, mx + LOG_MIN_VOLUME / 60),
+		thresholdOf: (mx, sx) =>
+			Num.ReducerMax.combineAll([
+				Num.sum(mx, Num.multiply(k, sx)),
+				Num.multiply(mx, ratio),
+				Num.sum(mx, Num.divideUnsafe(LOG_MIN_VOLUME, 60)),
+			]),
 	})
 	const breached = ratePerMin > threshold
 
@@ -630,7 +673,7 @@ export function evaluateLogVolume(series: LogVolumeSeries, config: DetectionConf
 		baselineMedian: m,
 		baselineSigma: sigma,
 		threshold,
-		sampleCount: Math.round(current.errorLogCount),
+		sampleCount: Num.round(current.errorLogCount, 0),
 		severity: "warning",
 	}
 }
@@ -641,8 +684,8 @@ export function evaluateLogVolume(series: LogVolumeSeries, config: DetectionConf
 const HALF_HOURS_PER_WEEK = 336
 export const ERROR_SPIKE_MIN_COUNT = 20
 /** Fingerprints younger than this stay with ErrorsService first_seen handling. */
-const SPIKE_MIN_ISSUE_AGE_MS = 24 * 60 * 60 * 1000
-const HALF_HOUR_MS = 30 * 60 * 1000
+const SPIKE_MIN_ISSUE_AGE_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
+const HALF_HOUR_MS = Num.multiply(Num.multiply(30, 60), 1000)
 
 /**
  * Half hours `totalCount` actually spans, from its own earliest hour. A 2-day-old error spread over
@@ -650,9 +693,12 @@ const HALF_HOUR_MS = 30 * 60 * 1000
  */
 const observedHalfHours = (firstHourMs: number | undefined, nowMs: number): number => {
 	if (firstHourMs === undefined) return HALF_HOURS_PER_WEEK
-	const baselineEndMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
-	const observed = Math.floor((baselineEndMs - firstHourMs) / HALF_HOUR_MS)
-	return Math.min(HALF_HOURS_PER_WEEK, Math.max(SPIKE_MIN_ISSUE_AGE_MS / HALF_HOUR_MS, observed))
+	const baselineEndMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+	const observed = Math.floor(Num.divideUnsafe(Num.subtract(baselineEndMs, firstHourMs), HALF_HOUR_MS))
+	return Num.ReducerMin.combine(
+		HALF_HOURS_PER_WEEK,
+		Num.ReducerMax.combine(Num.divideUnsafe(SPIKE_MIN_ISSUE_AGE_MS, HALF_HOUR_MS), observed),
+	)
 }
 
 export interface ErrorSpikeConfig {
@@ -671,19 +717,23 @@ export function evaluateErrorSpike(
 	const { fingerprintHash, serviceName, deploymentEnv, count } = observation
 
 	const firstSeenAt = config.issueFirstSeenAt.get(fingerprintHash)
-	const tooYoung = firstSeenAt !== undefined && config.nowMs - firstSeenAt < SPIKE_MIN_ISSUE_AGE_MS
+	const tooYoung =
+		firstSeenAt !== undefined && Num.subtract(config.nowMs, firstSeenAt) < SPIKE_MIN_ISSUE_AGE_MS
 	if (baseline === undefined || tooYoung || count < ERROR_SPIKE_MIN_COUNT) {
 		return skipped(signal, serviceName, deploymentEnv, count, count, fingerprintHash)
 	}
 
 	// Spike ratio guard scales with sensitivity: 4× at normal (ratio 2.0).
-	const ratioGuard = config.sensitivity.ratio * 2
-	const lambda = baseline.totalCount / observedHalfHours(baseline.firstHourMs, config.nowMs)
-	const threshold = Math.max(
-		lambda + Math.max(3 * Math.sqrt(lambda), ERROR_SPIKE_MIN_COUNT),
-		lambda * ratioGuard,
-		ERROR_SPIKE_MIN_COUNT,
+	const ratioGuard = Num.multiply(config.sensitivity.ratio, 2)
+	const lambda = Num.divideUnsafe(
+		baseline.totalCount,
+		observedHalfHours(baseline.firstHourMs, config.nowMs),
 	)
+	const threshold = Num.ReducerMax.combineAll([
+		Num.sum(lambda, Num.ReducerMax.combine(Num.multiply(3, Math.sqrt(lambda)), ERROR_SPIKE_MIN_COUNT)),
+		Num.multiply(lambda, ratioGuard),
+		ERROR_SPIKE_MIN_COUNT,
+	])
 	const breached = count > threshold
 
 	return {
@@ -695,10 +745,10 @@ export function evaluateErrorSpike(
 		status: breached ? "breached" : "healthy",
 		value: count,
 		baselineMedian: lambda,
-		baselineSigma: Math.sqrt(Math.max(lambda, 1)),
+		baselineSigma: Math.sqrt(Num.ReducerMax.combine(lambda, 1)),
 		threshold,
-		sampleCount: Math.round(count),
-		severity: count >= threshold * 3 ? "critical" : "warning",
+		sampleCount: Num.round(count, 0),
+		severity: count >= Num.multiply(threshold, 3) ? "critical" : "warning",
 	}
 }
 
@@ -715,12 +765,15 @@ export function healthyErrorSpikeRecovery(
 	baselineMedian: number,
 	config: Pick<ErrorSpikeConfig, "sensitivity">,
 ): AnomalyEvaluation {
-	const ratioGuard = config.sensitivity.ratio * 2
-	const threshold = Math.max(
-		baselineMedian + Math.max(3 * Math.sqrt(baselineMedian), ERROR_SPIKE_MIN_COUNT),
-		baselineMedian * ratioGuard,
+	const ratioGuard = Num.multiply(config.sensitivity.ratio, 2)
+	const threshold = Num.ReducerMax.combineAll([
+		Num.sum(
+			baselineMedian,
+			Num.ReducerMax.combine(Num.multiply(3, Math.sqrt(baselineMedian)), ERROR_SPIKE_MIN_COUNT),
+		),
+		Num.multiply(baselineMedian, ratioGuard),
 		ERROR_SPIKE_MIN_COUNT,
-	)
+	])
 
 	return {
 		detectorKey: detectorKeyFor("error_spike", observation.deploymentEnv, observation.fingerprintHash),
@@ -731,9 +784,9 @@ export function healthyErrorSpikeRecovery(
 		status: "healthy",
 		value: observation.count,
 		baselineMedian,
-		baselineSigma: Math.sqrt(Math.max(baselineMedian, 1)),
+		baselineSigma: Math.sqrt(Num.ReducerMax.combine(baselineMedian, 1)),
 		threshold,
-		sampleCount: Math.round(observation.count),
+		sampleCount: Num.round(observation.count, 0),
 		severity: "warning",
 	}
 }

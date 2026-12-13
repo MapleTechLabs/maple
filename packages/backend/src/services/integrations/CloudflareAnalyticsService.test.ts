@@ -21,6 +21,7 @@ import {
 	OrgClickHouseSettings,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	Array as Arr,
 	ConfigProvider,
 	Effect,
@@ -440,7 +441,10 @@ const mockCloudflareFetch = (options: FetchOptions = {}): typeof globalThis.fetc
 			if (options.zonesTotal != null) {
 				const perPage = 50
 				const start = (page - 1) * perPage
-				const count = Math.min(perPage, Math.max(0, options.zonesTotal - start))
+				const count = Num.ReducerMin.combine(
+					perPage,
+					Num.ReducerMax.combine(0, options.zonesTotal - start),
+				)
 				const synthetic = Array.from({ length: count }, (_, index) => ({
 					...zoneFixture,
 					id: `zone-${start + index}`,
@@ -2357,7 +2361,7 @@ describe("CloudflareAnalyticsService", () => {
 		// a successor claims the anchor lease — as happens when a tick outlives
 		// LEASE_MS. The finishing tick's release must be a compare-and-set on the
 		// lease value it wrote, so the successor's live lease survives.
-		const SUCCESSOR_LEASE = new Date(T0 + 3 * MIN)
+		const SUCCESSOR_LEASE = DateTime.toDateUtc(DateTime.makeUnsafe(T0 + 3 * MIN))
 		let injected = false
 		const onGraphql = async () => {
 			if (injected) return

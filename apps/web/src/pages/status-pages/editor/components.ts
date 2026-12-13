@@ -9,13 +9,8 @@ import type { StatusPageComponentId } from "@maple/domain"
 import type { V2StatusPageComponent, V2UptimeMonitor } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { encodeJson } from "@maple/views/data/request-key"
-import { Array as Arr, Option, String as Str } from "effect"
-import {
-	groupIndexOf,
-	groupOrder,
-	moved,
-	movedGroup,
-} from "../model/shared/component-order"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
+import { groupIndexOf, groupOrder, moved, movedGroup } from "../model/shared/component-order"
 import {
 	type ComponentForm,
 	componentFormOf,
@@ -245,7 +240,7 @@ export const moveComponent = (c: Ctx, componentId: StatusPageComponentId, index:
 /** An arrow key on the grip: one slot up (-1) or down (1), focus kept on the moved row's grip. */
 export const nudgeComponent = (c: Ctx, componentId: StatusPageComponentId, offset: number): Out => {
 	const from = groupIndexOf(listedComponentsOf(c), componentId)
-	const next = from === null ? null : reorder(c, componentId, from + offset)
+	const next = from === null ? null : reorder(c, componentId, Num.sum(from, offset))
 	return next === null
 		? out(c.model)
 		: out(next, FocusEditorElement.make({ id: componentGripId(componentId) }))
@@ -265,7 +260,7 @@ export const moveGroup = (c: Ctx, group: string | null, index: number): Out =>
 /** An arrow key on a group's grip: one place up or down, focus kept on its grip. */
 export const nudgeGroup = (c: Ctx, group: string | null, offset: number): Out => {
 	const from = groupOrder(listedComponentsOf(c)).indexOf(group)
-	const next = from === -1 ? null : reorderGroup(c, group, from + offset)
+	const next = from === -1 ? null : reorderGroup(c, group, Num.sum(from, offset))
 	return next === null ? out(c.model) : out(next, FocusEditorElement.make({ id: groupGripId(group) }))
 }
 
@@ -344,7 +339,7 @@ export const openAdd = (c: Ctx): Out => {
 			component.monitor_id === null ? [] : [component.monitor_id],
 		),
 	)
-	const session = c.model.addSession + 1
+	const session = Num.increment(c.model.addSession)
 	return out({
 		...c.model,
 		panel: { _tag: "Add", session },

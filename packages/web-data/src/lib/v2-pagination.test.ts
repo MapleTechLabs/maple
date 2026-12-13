@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { collectV2Pages } from "./v2-pagination"
 
 describe("collectV2Pages", () => {
@@ -11,7 +11,7 @@ describe("collectV2Pages", () => {
 			const result = yield* collectV2Pages((cursor) => {
 				const offset = cursor === undefined ? 0 : Number(cursor)
 				const data = Array.from(
-					{ length: Math.min(pageSize, itemCount - offset) },
+					{ length: Num.ReducerMin.combine(pageSize, itemCount - offset) },
 					(_, index) => offset + index,
 				)
 				const nextOffset = offset + data.length

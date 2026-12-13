@@ -12,7 +12,16 @@
 // The server's transport is stateless: one POST carries one `tools/call`, no
 // `initialize` or session id needed.
 
-import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { McpToolOutputs, type McpToolName } from "@maple/domain/mcp-outputs"
 import { WarehouseQueryError } from "@maple/domain/http/warehouse-errors"
@@ -122,7 +131,7 @@ export const makeMcpClient = (apiUrl: string, token: string) =>
 				// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 				const argsJson = yield* encodeJsonEffect(definedArgs(args)).pipe(Effect.orDie)
 				debugLog(
-					`remote tool ${tool} · ${response.status} · ${finishedAtMs - startedAtMs}ms`,
+					`remote tool ${tool} · ${response.status} · ${Num.subtract(finishedAtMs, startedAtMs)}ms`,
 					argsJson,
 				)
 				if (response.status === 401 || response.status === 403) {

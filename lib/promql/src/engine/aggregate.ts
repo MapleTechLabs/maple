@@ -1,4 +1,4 @@
-import { Result } from "effect"
+import { Number as Num, Result } from "effect"
 import type { AggregateOp } from "../ast"
 import {
 	type EvalError,
@@ -21,10 +21,10 @@ export interface AggregateOptions {
 
 /** Kahan-Neumaier step, a port of Prometheus' kahansum.Inc. */
 export const kahanInc = (inc: number, sum: number, c: number): readonly [number, number] => {
-	const t = sum + inc
+	const t = Num.sum(sum, inc)
 	if (t === Infinity || t === -Infinity) return [t, 0]
-	if (Math.abs(sum) >= Math.abs(inc)) return [t, c + (sum - t + inc)]
-	return [t, c + (inc - t + sum)]
+	if (Math.abs(sum) >= Math.abs(inc)) return [t, Num.sum(c, Num.sum(Num.subtract(sum, t), inc))]
+	return [t, Num.sum(c, Num.sum(Num.subtract(inc, t), sum))]
 }
 
 /** Prometheus' generateGroupingLabels. */
@@ -65,7 +65,7 @@ const sum = (values: ReadonlyArray<number>): number => {
 	let total = values[0] ?? Number.NaN
 	let c = 0
 	for (const v of values.slice(1)) [total, c] = kahanInc(v, total, c)
-	return total + c
+	return Num.sum(total, c)
 }
 
 /** Prometheus' avg: a Kahan sum that switches to an incremental mean once the sum overflows. */
@@ -76,7 +76,7 @@ const avg = (values: ReadonlyArray<number>): number => {
 	let count = 1
 	let incremental = false
 	for (const f of values.slice(1)) {
-		count++
+		count = Num.increment(count)
 		if (!incremental) {
 			const [newV, newC] = kahanInc(f, value, c)
 			if (newV !== Infinity && newV !== -Infinity) {
@@ -85,13 +85,15 @@ const avg = (values: ReadonlyArray<number>): number => {
 				continue
 			}
 			incremental = true
-			mean = value / (count - 1)
-			c /= count - 1
+			mean = Num.divideUnsafe(value, Num.decrement(count))
+			c = Num.divideUnsafe(c, Num.decrement(count))
 		}
-		const q = (count - 1) / count
-		;[mean, c] = kahanInc(f / count, q * mean, q * c)
+		const q = Num.divideUnsafe(Num.decrement(count), count)
+		;[mean, c] = kahanInc(Num.divideUnsafe(f, count), Num.multiply(q, mean), Num.multiply(q, c))
 	}
-	return incremental ? mean + c : value / count + c / count
+	return incremental
+		? Num.sum(mean, c)
+		: Num.sum(Num.divideUnsafe(value, count), Num.divideUnsafe(c, count))
 }
 
 /** Welford's population variance, NaN once any value is NaN or infinite. */
@@ -101,12 +103,12 @@ const stdvar = (values: ReadonlyArray<number>): number => {
 	let mean = first
 	let count = 1
 	for (const f of values.slice(1)) {
-		count++
-		const delta = f - mean
-		mean += delta / count
-		value += delta * (f - mean)
+		count = Num.increment(count)
+		const delta = Num.subtract(f, mean)
+		mean = Num.sum(mean, Num.divideUnsafe(delta, count))
+		value = Num.sum(value, Num.multiply(delta, Num.subtract(f, mean)))
 	}
-	return value / count
+	return Num.divideUnsafe(value, count)
 }
 
 const extreme = (
@@ -129,15 +131,15 @@ export const quantile = (q: number, input: ReadonlyArray<number>): number => {
 		Number.isNaN(a) ? (Number.isNaN(b) ? 0 : -1) : Number.isNaN(b) ? 1 : a < b ? -1 : a > b ? 1 : 0,
 	)
 	const n = values.length
-	const rank = q * (n - 1)
-	const lowerIndex = Math.max(0, Math.floor(rank))
-	const upperIndex = Math.min(n - 1, lowerIndex + 1)
-	const weight = rank - Math.floor(rank)
+	const rank = Num.multiply(q, Num.decrement(n))
+	const lowerIndex = Num.ReducerMax.combine(0, Math.floor(rank))
+	const upperIndex = Num.ReducerMin.combine(Num.decrement(n), Num.increment(lowerIndex))
+	const weight = Num.subtract(rank, Math.floor(rank))
 	const lower = values[lowerIndex] ?? Number.NaN
 	if (weight === 0) return lower
 	const upper = values[upperIndex] ?? Number.NaN
 	if (Object.is(lower, upper)) return lower
-	return lower * (1 - weight) + upper * weight
+	return Num.sum(Num.multiply(lower, Num.subtract(1, weight)), Num.multiply(upper, weight))
 }
 
 /** Go's strconv.FormatFloat(v, 'f', -1, 64): shortest round-trip digits, never an exponent. */
@@ -149,10 +151,10 @@ export const formatFloat = (v: number): string => {
 	const match = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(text)
 	if (match === null) return Object.is(v, -0) ? "-0" : text
 	const [, sign = "", lead = "", frac = "", expText = "0"] = match
-	const digits = lead + frac
-	const point = 1 + Number(expText)
+	const digits = `${lead}${frac}`
+	const point = Num.sum(1, Number(expText))
 	if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`
-	if (point >= digits.length) return `${sign}${digits}${"0".repeat(point - digits.length)}`
+	if (point >= digits.length) return `${sign}${digits}${"0".repeat(Num.subtract(point, digits.length))}`
 	return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`
 }
 
@@ -180,7 +182,7 @@ const topBottomK = (
 	if (Number.isNaN(param)) return Result.fail(evalError("Parameter value is NaN"))
 	if (param >= MAX_INT64)
 		return Result.fail(evalError(`Scalar value ${formatFloat(param)} overflows int64`))
-	const k = Math.min(Math.trunc(param), input.length)
+	const k = Num.ReducerMin.combine(Math.trunc(param), input.length)
 	const out: Sample[] = []
 	for (const group of groupBy(input, opts.grouping, opts.without)) {
 		const ranked = heapSelect(group.samples, k, op === "topk").sort(rankOrder(op === "topk"))
@@ -213,7 +215,7 @@ const heapSelect = (samples: ReadonlyArray<Sample>, k: number, top: boolean): Sa
 	const up = (start: number): void => {
 		let j = start
 		while (j > 0) {
-			const i = Math.floor((j - 1) / 2)
+			const i = Math.floor(Num.divideUnsafe(Num.decrement(j), 2))
 			if (!less(j, i)) break
 			swap(i, j)
 			j = i
@@ -222,9 +224,9 @@ const heapSelect = (samples: ReadonlyArray<Sample>, k: number, top: boolean): Sa
 	const down = (start: number): boolean => {
 		let i = start
 		for (;;) {
-			const j1 = 2 * i + 1
+			const j1 = Num.increment(Num.multiply(2, i))
 			if (j1 >= heap.length) break
-			const j2 = j1 + 1
+			const j2 = Num.increment(j1)
 			const j = j2 < heap.length && less(j2, j1) ? j2 : j1
 			if (!less(j, i)) break
 			swap(i, j)
@@ -236,7 +238,7 @@ const heapSelect = (samples: ReadonlyArray<Sample>, k: number, top: boolean): Sa
 		const root = heap[0]
 		if (heap.length < k) {
 			heap.push(sample)
-			up(heap.length - 1)
+			up(Num.decrement(heap.length))
 		} else if (
 			root !== undefined &&
 			((top ? root.value < sample.value : root.value > sample.value) ||
@@ -277,10 +279,10 @@ const limitRatio = (
 	if (typeof param !== "number")
 		return Result.fail(evalError("expected a number parameter for limit_ratio"))
 	if (Number.isNaN(param)) return Result.fail(evalError("Ratio value is NaN"))
-	const r = Math.max(-1, Math.min(1, param))
+	const r = Num.ReducerMax.combine(-1, Num.ReducerMin.combine(1, param))
 	const kept = (labels: Labels): boolean => {
-		const offset = Number(labelsHash(labels)) / 2 ** 64
-		return r >= 0 ? offset < r : offset >= 1 + r
+		const offset = Num.divideUnsafe(Number(labelsHash(labels)), 2 ** 64)
+		return r >= 0 ? offset < r : offset >= Num.sum(1, r)
 	}
 	return Result.succeed(
 		groupBy(input, opts.grouping, opts.without).flatMap((group) =>

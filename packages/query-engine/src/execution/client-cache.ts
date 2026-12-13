@@ -1,5 +1,5 @@
 import { canonicalJSON } from "@maple/query-client"
-import { Clock, Effect, HashMap, Option, Ref, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, HashMap, Option, Ref, Array as Arr } from "effect"
 import type {
 	ResolvedWarehouseConfig,
 	WarehouseExecutorDeps,
@@ -39,10 +39,10 @@ const putBoundedCache = <V extends { readonly expiresAt: number }>(
 	next = HashMap.filter(next, (entry, entryKey) => entryKey === key || entry.expiresAt > nowMs)
 	if (HashMap.size(next) <= MAX_ENTRIES) return next
 	const evictable = Arr.filter(Array.from(HashMap.entries(next)), ([entryKey]) => entryKey !== key).sort(
-		([, a], [, b]) => a.expiresAt - b.expiresAt,
+		([, a], [, b]) => Num.subtract(a.expiresAt, b.expiresAt),
 	)
-	const excess = HashMap.size(next) - MAX_ENTRIES
-	for (let i = 0; i < excess && i < evictable.length; i++) {
+	const excess = Num.subtract(HashMap.size(next), MAX_ENTRIES)
+	for (let i = 0; i < excess && i < evictable.length; i = Num.increment(i)) {
 		const victim = evictable[i]
 		if (victim !== undefined) next = HashMap.remove(next, victim[0])
 	}
@@ -68,7 +68,7 @@ export const makeRouteCache = <A>(ttlMs: number) => {
 					putBoundedCache(
 						current,
 						clientCacheKey,
-						{ value, configKey, expiresAt: now + ttlMs },
+						{ value, configKey, expiresAt: Num.sum(now, ttlMs) },
 						now,
 					),
 				),

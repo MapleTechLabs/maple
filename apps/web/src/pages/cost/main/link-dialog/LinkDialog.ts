@@ -18,7 +18,7 @@ import { Field, FieldDescription, FieldError, type FieldIds, FieldLabel } from "
 import { FormDialog } from "@maple/views/kit/FormDialog"
 import { inputId } from "@maple/views/kit/combobox.helpers"
 import type { FieldState } from "@maple/views/kit/field.helpers"
-import { Effect, Result, Schema, String as Str } from "effect"
+import { Number as Num, Effect, Result, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { ReadTopology } from "../../../../queries/deployments"
@@ -190,7 +190,7 @@ const ServiceField = (
 	const items = AsyncResult.isSuccess(services) ? services.value : []
 	const problem = draftProblemOf(model) ?? model.error
 	return Combobox(h, {
-		key: SERVICE_ID + (model.pickCount ?? ""),
+		key: `${SERVICE_ID}${model.pickCount ?? ""}`,
 		props: {
 			id: SERVICE_ID,
 			mode: "autocomplete",
@@ -230,7 +230,7 @@ export const linkDialogImpl: Parameters<typeof LinkDialogDef.make>[0] = {
 	init: ($) => $.set({ draft: $.props.target?.link?.serviceName ?? "", write: "Idle", error: null }),
 	update: {
 		PickedOwner: ($, { value }) =>
-			$.evolve({ draft: value, picked: value, pickCount: ($.model.pickCount ?? 0) + 1 }),
+			$.evolve({ draft: value, picked: value, pickCount: Num.increment($.model.pickCount ?? 0) }),
 		ChangedService: ($, { value }) => $.evolve({ draft: value }),
 		// A write in flight keeps the dialog: its answer decides whether it closes.
 		RequestedClose: ($) =>

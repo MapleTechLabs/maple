@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { makeTimeRangeCachePolicy, timeRangeCache } from "./cache-policy"
 import { buildDirectRouteCacheKey } from "./cache-keys"
-import { String as Str } from "effect"
+import { DateTime, String as Str } from "effect"
 
 /**
  * `timeRangeCache` replaced a flat 15s TTL whose snap window was also 15s, so a
@@ -19,7 +19,7 @@ import { String as Str } from "effect"
 
 /** `YYYY-MM-DD HH:MM:SS`, the warehouse datetime format `snapToWindow` expects. */
 const at = (epochMs: number): string => {
-	const iso = new Date(epochMs).toISOString()
+	const iso = DateTime.formatIso(DateTime.makeUnsafe(epochMs))
 	return `${Str.slice(0, 10)(iso)} ${Str.slice(11, 19)(iso)}`
 }
 

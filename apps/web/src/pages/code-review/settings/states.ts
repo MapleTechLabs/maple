@@ -6,7 +6,7 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { failure } from "../analytics/states"
 import { GITHUB_ACTIVE, GITHUB_NOT_CONNECTED, githubStatusOf } from "../fixture-data"
 
@@ -77,7 +77,7 @@ export const MANY = githubStatusOf(
 		["api", "billing", "checkout", "docs", "infra", "ingest", "mobile", "payments", "web"],
 		(name, index) => ({
 			name,
-			reviewed: index % 3 === 0,
+			reviewed: Num.remainder(index, 3) === 0,
 		}),
 	),
 )

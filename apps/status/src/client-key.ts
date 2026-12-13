@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 // Rate limit keys per client: an IPv4 address is one client, but one IPv6 customer holds a whole
 // /64, so every address in it shares a key.
@@ -25,8 +25,11 @@ const parseGroups = (text: string, endsAddress: boolean): Option.Option<Readonly
 	return Option.all(
 		Arr.map(parts, (part, index): Option.Option<ReadonlyArray<number>> => {
 			if (HEX_GROUP.test(part)) return Option.some([Number.parseInt(part, 16)])
-			if (!endsAddress || index !== parts.length - 1) return Option.none()
-			return Option.map(ipv4Bytes(part), ([a = 0, b = 0, c = 0, d = 0]) => [a * 256 + b, c * 256 + d])
+			if (!endsAddress || index !== Num.decrement(parts.length)) return Option.none()
+			return Option.map(ipv4Bytes(part), ([a = 0, b = 0, c = 0, d = 0]) => [
+				Num.sum(Num.multiply(a, 256), b),
+				Num.sum(Num.multiply(c, 256), d),
+			])
 		}),
 	).pipe(Option.map(Arr.flatten))
 }
@@ -40,7 +43,7 @@ const ipv6Groups = (address: string): Option.Option<ReadonlyArray<number>> => {
 	return Option.flatMap(
 		Option.all([parseGroups(head, false), parseGroups(tail, true)]),
 		([left, right]) => {
-			const missing = 8 - left.length - right.length
+			const missing = Num.subtract(Num.subtract(8, left.length), right.length)
 			return missing < 1
 				? Option.none()
 				: Option.some([...left, ...Arr.makeBy(missing, () => 0), ...right])

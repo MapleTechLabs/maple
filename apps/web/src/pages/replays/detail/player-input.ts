@@ -1,6 +1,6 @@
 import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboard"
 import { formatClock } from "@maple/ui/lib/replay-format"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 import { ReplayDetailMessage as Msg } from "./messages"
 
 /** ToggleFullscreen fullscreens the figure, not the studio element the watcher mounts on. */
@@ -27,7 +27,9 @@ export const replayShortcut = (key: string, shift: boolean, slider: boolean): Ms
 		case "f":
 			return Msg.ClickedFullscreen()
 		default:
-			return /^[0-9]$/.test(key) ? Msg.RequestedSeekRatio({ ratio: Number(key) / 10 }) : undefined
+			return /^[0-9]$/.test(key)
+				? Msg.RequestedSeekRatio({ ratio: Num.divideUnsafe(Number(key), 10) })
+				: undefined
 	}
 }
 
@@ -36,7 +38,12 @@ const sliderOf = (target: EventTarget | null) =>
 
 const ratioAt = (slider: HTMLElement, clientX: number) => {
 	const { left, width } = slider.getBoundingClientRect()
-	return width > 0 ? Math.max(0, Math.min(1, (clientX - left) / width)) : 0
+	return width > 0
+		? Num.ReducerMax.combine(
+				0,
+				Num.ReducerMin.combine(1, Num.divideUnsafe(Num.subtract(clientX, left), width)),
+			)
+		: 0
 }
 
 /** One pointer owns both sliders. The mount owns capture and hover, the page owns playback. */
@@ -57,8 +64,10 @@ export const watchPlayerInput = (studio: HTMLElement, send: (msg: Msg) => void) 
 	const preview = (slider: HTMLElement, ratio: number) => {
 		bubble = slider.querySelector("[data-replay-preview]")
 		if (bubble === null) return
-		bubble.textContent = formatClock(Math.round(ratio * Number(slider.getAttribute("aria-valuemax"))))
-		bubble.style.left = `clamp(2rem, ${ratio * 100}%, 100% - 2rem)`
+		bubble.textContent = formatClock(
+			Num.round(Num.multiply(ratio, Number(slider.getAttribute("aria-valuemax"))), 0),
+		)
+		bubble.style.left = `clamp(2rem, ${Num.multiply(ratio, 100)}%, 100% - 2rem)`
 		bubble.hidden = false
 	}
 	const finish = (ratio?: number) => {
@@ -84,9 +93,11 @@ export const watchPlayerInput = (studio: HTMLElement, send: (msg: Msg) => void) 
 			event.target instanceof Element
 				? event.target.closest("[data-replay-handle]")?.getBoundingClientRect()
 				: undefined
-		const offset = thumb ? event.clientX - (thumb.left + thumb.width / 2) : 0
+		const offset = thumb
+			? Num.subtract(event.clientX, Num.sum(thumb.left, Num.divideUnsafe(thumb.width, 2)))
+			: 0
 		drag = { slider, id: event.pointerId, offset }
-		const ratio = ratioAt(slider, event.clientX - offset)
+		const ratio = ratioAt(slider, Num.subtract(event.clientX, offset))
 		preview(slider, ratio)
 		send(Msg.StartedScrub({ ratio }))
 	}
@@ -97,13 +108,14 @@ export const watchPlayerInput = (studio: HTMLElement, send: (msg: Msg) => void) 
 		if (frame !== undefined) cancelAnimationFrame(frame)
 		frame = requestAnimationFrame(() => {
 			frame = undefined
-			const ratio = ratioAt(slider, event.clientX - (drag?.offset ?? 0))
+			const ratio = ratioAt(slider, Num.subtract(event.clientX, drag?.offset ?? 0))
 			preview(slider, ratio)
 			if (drag) send(Msg.MovedScrub({ ratio }))
 		})
 	}
 	const up = (event: PointerEvent) => {
-		if (drag?.id === event.pointerId) finish(ratioAt(drag.slider, event.clientX - drag.offset))
+		if (drag?.id === event.pointerId)
+			finish(ratioAt(drag.slider, Num.subtract(event.clientX, drag.offset)))
 	}
 	const abort = (event: PointerEvent) => {
 		if (drag?.id === event.pointerId) cancel()

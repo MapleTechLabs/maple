@@ -16,7 +16,7 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Array as Arr, Option, String as Str } from "effect"
 import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_trace_facets_e2e")
@@ -24,10 +24,10 @@ const ORG_ID = OrgId.make("org_trace_facets_e2e")
 
 // Anchored to now: `traces` carries a 30-day TTL enforced at insert.
 const HOUR_MS = 3_600_000
-const BASE_MS = Math.floor((Date.now() - 4 * HOUR_MS) / HOUR_MS) * HOUR_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 4 * HOUR_MS) / HOUR_MS) * HOUR_MS
 
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 interface SeedSpan {
 	readonly traceId: string

@@ -12,7 +12,7 @@ import { clickableRowClass } from "@maple/views/kit/table.helpers"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { docsUrl } from "../../kit/docs"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../kit/RelativeTime"
@@ -225,7 +225,11 @@ const occurrenceRow = <M>(
 			TableCell(
 				h,
 				typographyClass({ numeric: true, className: "text-right whitespace-nowrap" }),
-			).children(Option.isSome(span) ? formatDuration(trace.durationMicros / 1000) : emptyMark(h)),
+			).children(
+				Option.isSome(span)
+					? formatDuration(Num.divideUnsafe(trace.durationMicros, 1000))
+					: emptyMark(h),
+			),
 			TableCell(h, "text-right").children(
 				Option.match(span, {
 					onNone: (): View.Content<M> => emptyMark(h),

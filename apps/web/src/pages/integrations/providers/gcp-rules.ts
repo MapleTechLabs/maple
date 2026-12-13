@@ -7,7 +7,7 @@
  */
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import type { GcpLogRuntime } from "@maple/primitives"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import {
 	gcpCollectLock,
 	gcpConnectionState,
@@ -40,7 +40,7 @@ export const openedConfigure = (
 	stage: "choose" | "apply",
 	nowMs: number,
 ): GcpConfigure => {
-	const configure = initGcpConfigure(connector, model.configureOpens + 1, model.isWriting)
+	const configure = initGcpConfigure(connector, Num.increment(model.configureOpens), model.isWriting)
 	return stage === "choose"
 		? configure
 		: {

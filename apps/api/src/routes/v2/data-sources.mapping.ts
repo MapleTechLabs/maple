@@ -26,7 +26,7 @@ import {
 	type V2DataSourceUpdateParams,
 } from "@maple/domain/http/v2"
 import type { ExternalDataSourceServiceError } from "@maple/backend/services/data-sources/ExternalDataSourceService"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, String as Str } from "effect"
 
 // Service documents ⇄ the `/v2/data_sources` wire, and service errors → HTTP errors.
 
@@ -201,7 +201,12 @@ export const mapServiceErrors = <A, R>(effect: Effect.Effect<A, ExternalDataSour
 						...(error.retryAfterSeconds === undefined
 							? undefined
 							: // A source may say `Retry-After: 0` or a fraction; the body promises whole seconds, at least 1.
-								{ retryAfterSeconds: Math.max(1, Math.ceil(error.retryAfterSeconds)) }),
+								{
+									retryAfterSeconds: Num.ReducerMax.combine(
+										1,
+										Math.ceil(error.retryAfterSeconds),
+									),
+								}),
 					}),
 				),
 		}),

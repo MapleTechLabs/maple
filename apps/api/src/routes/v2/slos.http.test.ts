@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import {
+	DateTime,
+	Number as Num,
 	ConfigProvider,
 	Context,
 	Effect,
@@ -234,7 +236,7 @@ describe("v2 slos", () => {
 					executeSql(
 						testDb,
 						"insert into alert_rule_claims (rule_id, org_id, last_scheduled_at) values ($1,$2,$3)",
-						[before.ruleId, ORG, new Date(claimedAt).toISOString()],
+						[before.ruleId, ORG, DateTime.formatIso(DateTime.makeUnsafe(claimedAt))],
 					)
 				const { writeUnderClaim } = makeAlertRuleClaims({
 					database: await runtime.runPromise(Effect.service(Database)),
@@ -391,7 +393,7 @@ describe("v2 slos", () => {
 		}))
 
 	it("reports the SLI, budget left and burn windows from the warehouse", () => {
-		const nowMinute = Math.floor(Date.now() / 60_000) * 60_000
+		const nowMinute = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000
 		// 2% of every minute is bad: 20x the 0.1% budget in every window.
 		const minutes = Arr.makeBy(400, (index) => ({
 			bucket: formatWarehouseDateTime(nowMinute - (index - 1) * 60_000),
@@ -414,7 +416,10 @@ describe("v2 slos", () => {
 			expect(read.sli).toBeCloseTo(0.9995)
 			expect(read.budget_remaining).toBeCloseTo(0.5)
 			expect(
-				Arr.map(read.burn_windows, (window) => [window.window_minutes, Math.round(window.burn_rate)]),
+				Arr.map(read.burn_windows, (window) => [
+					window.window_minutes,
+					Num.round(window.burn_rate, 0),
+				]),
 			).toEqual([
 				[5, 20],
 				[30, 20],

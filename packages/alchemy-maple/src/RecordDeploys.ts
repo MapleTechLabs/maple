@@ -28,6 +28,7 @@ import {
 import { AlchemyContext } from "alchemy"
 import * as State from "alchemy/State"
 import {
+	DateTime,
 	Array as Arr,
 	Clock,
 	Config,
@@ -106,7 +107,7 @@ interface RunTimes {
 	readonly finishedMs: number
 }
 
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 const recordSession = (
 	api: MapleApiContract,

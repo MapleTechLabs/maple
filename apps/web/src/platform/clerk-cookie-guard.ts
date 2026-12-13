@@ -25,7 +25,7 @@
  */
 
 import { computeClerkCookieSuffix } from "@maple/domain/clerk-js-url"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 const CLIENT_UAT_PREFIX = "__client_uat"
 
@@ -38,7 +38,7 @@ export function foreignClientUatCookieNames(cookieNames: readonly string[], ownS
 	return Arr.filter(cookieNames, (name) => {
 		if (name === CLIENT_UAT_PREFIX) return true
 		if (!Str.startsWith(`${CLIENT_UAT_PREFIX}_`)(name)) return false
-		return Str.slice(CLIENT_UAT_PREFIX.length + 1)(name) !== ownSuffix
+		return Str.slice(Num.increment(CLIENT_UAT_PREFIX.length))(name) !== ownSuffix
 	})
 }
 
@@ -52,7 +52,7 @@ export function foreignClientUatCookieNames(cookieNames: readonly string[], ownS
 export function cookieDomainCandidates(hostname: string): string[] {
 	const labels = Str.split(".")(hostname)
 	const candidates: string[] = []
-	for (let i = 0; i < labels.length - 1; i++) {
+	for (let i = 0; i < Num.decrement(labels.length); i = Num.increment(i)) {
 		candidates.push(Arr.join(labels.slice(i), "."))
 	}
 	return candidates.length > 0 ? candidates : [hostname]

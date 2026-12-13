@@ -18,7 +18,7 @@ import {
 } from "@maple/views/kit/filters/FilterSections"
 import { encodeJson } from "@maple/views/data/request-key"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
-import { Array as Arr, Option, Record as Rec, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { agentPromptFromIssue } from "../../kit/agent-debug-prompt"
@@ -354,7 +354,7 @@ const listStatusOf = (search: Search, queries: Pick<Queries, "ranking" | "pages"
 /** Where the list stands relative to the pages it has not shown yet. */
 const pagingOf = (queries: Pick<Queries, "pages">): PagingState => {
 	const entries = queries.pages
-	const last = entries[entries.length - 1]
+	const last = entries[Num.decrement(entries.length)]
 	if (last === undefined) return { _tag: "End" }
 	const isLater = entries.length > 1
 	if (isLater && AsyncResult.isFailure(last.result)) return { _tag: "Failed" }
@@ -425,7 +425,10 @@ const toggledSelection = ($: Modelled, id: string, isShift: boolean): Partial<Hu
 		])
 		if (Option.isSome(ends)) {
 			const [from, to] = ends.value
-			const range = Arr.take(Arr.drop(ids, Math.min(from, to)), Math.abs(to - from) + 1)
+			const range = Arr.take(
+				Arr.drop(ids, Num.ReducerMin.combine(from, to)),
+				Num.increment(Math.abs(Num.subtract(to, from))),
+			)
 			return { selectedIds: Arr.dedupe([...model.selectedIds, ...range]) }
 		}
 	}
@@ -458,7 +461,7 @@ const shownStates = ($: Modelled, ids: ReadonlyArray<string>): Readonly<Record<s
 const settledWriting = (writing: ReadonlyArray<string>, ids: ReadonlyArray<string>) =>
 	Arr.reduce(ids, writing, (left, id) => {
 		const at = left.indexOf(id)
-		return at === -1 ? left : [...left.slice(0, at), ...left.slice(at + 1)]
+		return at === -1 ? left : [...left.slice(0, at), ...left.slice(Num.increment(at))]
 	})
 
 const asIssueIds = (
@@ -544,7 +547,7 @@ export const hubPageImpl: HubImpl = {
 		MountedFilterRail: ($) =>
 			$.model.isFilterRailMounted ? $.model : $.evolve({ isFilterRailMounted: true }),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true }).run(
 				CompleteErrorsReloadSpin.make({ version: refreshVersion }),
 			)
@@ -569,7 +572,7 @@ export const hubPageImpl: HubImpl = {
 		ClickedLoadMore: ($, { cursor }) =>
 			$.model.cursors.includes(cursor) ? $.model : $.evolve({ cursors: [...$.model.cursors, cursor] }),
 		ClickedRetryPage: ($) => {
-			const last = $.queries.pages[$.queries.pages.length - 1]
+			const last = $.queries.pages[Num.decrement($.queries.pages.length)]
 			return last === undefined ? $.model : $.run(RetryErrorsPage.make(last.args))
 		},
 		ToggledFilterOption: ($, { param, name }) => {
@@ -587,7 +590,7 @@ export const hubPageImpl: HubImpl = {
 		ClickedClearFilters: ($) => $.run(navigate($.props.search, CLEARED_ERROR_FILTERS)),
 		RemovedFilterChip: ($, { param }) => $.run(navigate($.props.search, { [param]: undefined })),
 		ChangedSearchDraft: ($, { value }) => {
-			const searchGeneration = $.model.searchGeneration + 1
+			const searchGeneration = Num.increment($.model.searchGeneration)
 			return $.evolve({ searchDraft: value, searchGeneration }).run(
 				DebounceErrorsSearch.make({ generation: searchGeneration }),
 			)
@@ -672,7 +675,7 @@ export const hubPageImpl: HubImpl = {
 			if (event._tag === "SelectedSubItem") {
 				if (!canTriage) return $.model
 				// The first row is the current state, disabled; moves follow it.
-				const toState = rowTargetsOf(issue)[event.index - 1]
+				const toState = rowTargetsOf(issue)[Num.decrement(event.index)]
 				return toState === undefined
 					? $.model
 					: apply($, startWrite($, $.model, [issue.id], { _tag: "Transition", toState }, false))

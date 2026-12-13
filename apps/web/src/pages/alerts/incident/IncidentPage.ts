@@ -6,7 +6,7 @@ import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import * as Chart from "@maple/views/charts/chart"
-import { Clock, Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { AppRoute, hrefOf } from "../../../route"
@@ -266,9 +266,9 @@ export const incidentPageImpl: Parameters<typeof IncidentDef.make>[0] = {
 				toEpochMs(run.next_step_at) <= nowMs
 			return $.evolve({
 				clockMs: nowMs,
-				escalationRefresh: (n) => (isDue ? n + 1 : n),
+				escalationRefresh: (n) => (isDue ? Num.increment(n) : n),
 				// The activity while a page is still on its way.
-				activityRefresh: (n) => (isPageInFlight($.queries.activity) ? n + 1 : n),
+				activityRefresh: (n) => (isPageInFlight($.queries.activity) ? Num.increment(n) : n),
 			})
 		},
 		ChangedIncidentRows: ($) => {
@@ -284,7 +284,7 @@ export const incidentPageImpl: Parameters<typeof IncidentDef.make>[0] = {
 				: null
 			const before = $.model.stepsSent
 			const isNewStep = before !== null && stepsSent !== null && stepsSent !== before
-			return $.evolve({ stepsSent, activityRefresh: (n) => (isNewStep ? n + 1 : n) })
+			return $.evolve({ stepsSent, activityRefresh: (n) => (isNewStep ? Num.increment(n) : n) })
 		},
 		ClickedAcknowledge: ($, { acknowledged }) =>
 			$.model.isUpdatingAcknowledgement
@@ -378,7 +378,7 @@ export const incidentPageImpl: Parameters<typeof IncidentDef.make>[0] = {
 						onSome: (view) =>
 							$.evolve({
 								silenceOpen: true,
-								silenceOpening: (n) => n + 1,
+								silenceOpening: (n) => Num.increment(n),
 								silenceScope: silenceScopeOf(view),
 							}),
 					}),

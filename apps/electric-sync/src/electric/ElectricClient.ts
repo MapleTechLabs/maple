@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Context,
 	Duration,
 	Effect,
@@ -121,7 +122,7 @@ export const buildUpstreamSyncUrl = (args: {
 		{ column: "org_id", value: args.orgId },
 		...(args.request.scope === null ? [] : [args.request.scope]),
 	]
-	const positional = (index: number) => index + 1
+	const positional = (index: number) => Num.increment(index)
 
 	// The complete upstream query, pinned server-side. Building it as one value
 	// makes the pinned surface readable in a glance — anything not named here is

@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 // Formatters whose output is baked into derived data — finding labels, turn
 // subtitles, cost text — so the page and the MCP print the same strings. They
 // live here, below both `@maple/ui` and `@maple/agent-sessions`, because the
@@ -18,19 +18,32 @@ const clockParts = (big: number, bigUnit: string, small: number, smallUnit: stri
  */
 export function formatDuration(ms: number): string {
 	if (!Number.isFinite(ms) || ms < 0) return "—"
-	if (ms > 0 && ms < 0.0005) return `${Math.max(1, Math.round(ms * 1_000_000))}ns`
-	if (Math.round(ms * 1000) < 1000) return `${(ms * 1000).toFixed(0)}μs`
+	if (ms > 0 && ms < 0.0005)
+		return `${Num.ReducerMax.combine(1, Num.round(Num.multiply(ms, 1_000_000), 0))}ns`
+	if (Num.round(Num.multiply(ms, 1000), 0) < 1000) return `${Num.multiply(ms, 1000).toFixed(0)}μs`
 	if (Number(ms.toFixed(1)) < 100) return `${ms.toFixed(1)}ms`
 	if (Number(ms.toFixed(0)) < 1000) return `${ms.toFixed(0)}ms`
-	const s = ms / 1000
+	const s = Num.divideUnsafe(ms, 1000)
 	if (Number(s.toFixed(2)) < 10) return `${s.toFixed(2)}s`
 	if (Number(s.toFixed(1)) < 60) return `${s.toFixed(1)}s`
-	const totalSeconds = Math.round(s)
-	if (totalSeconds < 3600) return clockParts(Math.floor(totalSeconds / 60), "m", totalSeconds % 60, "s")
-	const totalMinutes = Math.round(ms / 60_000)
-	if (totalMinutes < 1440) return clockParts(Math.floor(totalMinutes / 60), "h", totalMinutes % 60, "m")
-	const totalHours = Math.round(ms / 3_600_000)
-	return clockParts(Math.floor(totalHours / 24), "d", totalHours % 24, "h")
+	const totalSeconds = Num.round(s, 0)
+	if (totalSeconds < 3600)
+		return clockParts(
+			Math.floor(Num.divideUnsafe(totalSeconds, 60)),
+			"m",
+			Num.remainder(totalSeconds, 60),
+			"s",
+		)
+	const totalMinutes = Num.round(Num.divideUnsafe(ms, 60_000), 0)
+	if (totalMinutes < 1440)
+		return clockParts(
+			Math.floor(Num.divideUnsafe(totalMinutes, 60)),
+			"h",
+			Num.remainder(totalMinutes, 60),
+			"m",
+		)
+	const totalHours = Num.round(Num.divideUnsafe(ms, 3_600_000), 0)
+	return clockParts(Math.floor(Num.divideUnsafe(totalHours, 24)), "d", Num.remainder(totalHours, 24), "h")
 }
 
 /** One decimal, without a trailing ".0": 12.2 reads "12.2", 193.0 reads "193". */
@@ -64,10 +77,11 @@ export function formatNumber(num: number): string {
 		COMPACT_TIERS,
 		([size], i) =>
 			// A tier above K also takes what the tier below would round to "1000.0".
-			abs >= (i === 0 ? size : size * 0.99995) &&
-			(i === COMPACT_TIERS.length - 1 || Number((abs / size).toFixed(1)) < 1000),
+			abs >= (i === 0 ? size : Num.multiply(size, 0.99995)) &&
+			(i === Num.decrement(COMPACT_TIERS.length) ||
+				Number(Num.divideUnsafe(abs, size).toFixed(1)) < 1000),
 	)
-	if (Option.isSome(tier)) return `${compactDigits(num / tier.value[0])}${tier.value[1]}`
+	if (Option.isSome(tier)) return `${compactDigits(Num.divideUnsafe(num, tier.value[0]))}${tier.value[1]}`
 	if (abs > 0 && abs < 1) {
 		return num.toLocaleString(undefined, { maximumSignificantDigits: 3 })
 	}
@@ -87,10 +101,11 @@ export function formatNumber(num: number): string {
  */
 export function formatSessionDuration(ms: number | null): string {
 	if (ms == null || ms <= 0) return "—"
-	const totalSeconds = Math.round(ms / 1000)
-	const minutes = Math.floor(totalSeconds / 60)
-	if (minutes >= 60) return clockParts(Math.floor(minutes / 60), "h", minutes % 60, "m")
-	const seconds = totalSeconds % 60
+	const totalSeconds = Num.round(Num.divideUnsafe(ms, 1000), 0)
+	const minutes = Math.floor(Num.divideUnsafe(totalSeconds, 60))
+	if (minutes >= 60)
+		return clockParts(Math.floor(Num.divideUnsafe(minutes, 60)), "h", Num.remainder(minutes, 60), "m")
+	const seconds = Num.remainder(totalSeconds, 60)
 	return minutes > 0 ? clockParts(minutes, "m", seconds, "s") : `${seconds}s`
 }
 

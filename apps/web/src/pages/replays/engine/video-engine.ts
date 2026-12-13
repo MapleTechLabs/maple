@@ -1,5 +1,5 @@
 import type { ReplayEngine, ReplayEngineCreateInput, ReplayEngineFactory } from "./replay-engine"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { codeUnitAt } from "@maple/strings"
 
 // The video engine, for mobile recordings.
@@ -84,20 +84,21 @@ export function extractVideoSegments(events: ReadonlyArray<unknown>, startTime: 
 		if (!Number.isFinite(timestamp)) continue
 		segments.push({
 			segmentId: segmentIdOf(payload.segmentId, timestamp),
-			startMs: Math.max(0, timestamp - startTime),
-			durationMs: Math.max(0, numberOr(payload.duration, 0)),
+			startMs: Num.ReducerMax.combine(0, Num.subtract(timestamp, startTime)),
+			durationMs: Num.ReducerMax.combine(0, numberOr(payload.duration, 0)),
 			base64,
 			width: numberOr(payload.width, 0),
 			height: numberOr(payload.height, 0),
 		})
 	}
-	segments.sort((a, b) => a.startMs - b.startMs)
+	segments.sort((a, b) => Num.subtract(a.startMs, b.startMs))
 	return segments
 }
 
 export function segmentsTotalMs(segments: ReadonlyArray<VideoSegment>): number {
 	let end = 0
-	for (const segment of segments) end = Math.max(end, segment.startMs + segment.durationMs)
+	for (const segment of segments)
+		end = Num.ReducerMax.combine(end, Num.sum(segment.startMs, segment.durationMs))
 	return end
 }
 
@@ -116,15 +117,15 @@ export function resolveSegment(
 	if (segments.length === 0) return undefined
 	for (const [index, segment] of segments.entries()) {
 		if (offsetMs < segment.startMs) return { index, offsetSec: 0 }
-		if (offsetMs < segment.startMs + segment.durationMs) {
-			return { index, offsetSec: (offsetMs - segment.startMs) / 1000 }
+		if (offsetMs < Num.sum(segment.startMs, segment.durationMs)) {
+			return { index, offsetSec: Num.divideUnsafe(Num.subtract(offsetMs, segment.startMs), 1000) }
 		}
 	}
 	// Past the end of the recording, hold at the tail of the last segment so the
 	// engine reports "finished" rather than silently restarting.
-	const index = segments.length - 1
+	const index = Num.decrement(segments.length)
 	const last = segments[index]
-	return last === undefined ? undefined : { index, offsetSec: last.durationMs / 1000 }
+	return last === undefined ? undefined : { index, offsetSec: Num.divideUnsafe(last.durationMs, 1000) }
 }
 
 function toObjectUrl(base64: string): string {
@@ -189,7 +190,7 @@ class VideoEngine implements ReplayEngine {
 
 	private handleEnded = (): void => {
 		if (!this.playing) return
-		const next = this.index + 1
+		const next = Num.increment(this.index)
 		if (next >= this.segments.length) {
 			this.playing = false
 			this.onFinish()
@@ -236,9 +237,9 @@ class VideoEngine implements ReplayEngine {
 	 */
 	private retainAround(index: number): void {
 		// Warm the next segment so the boundary swap doesn't stall on a decode.
-		if (index + 1 < this.segments.length) this.urlFor(index + 1)
+		if (Num.increment(index) < this.segments.length) this.urlFor(Num.increment(index))
 		for (const [held, url] of this.urls) {
-			if (held === index || held === index + 1) continue
+			if (held === index || held === Num.increment(index)) continue
 			URL.revokeObjectURL(url)
 			this.urls.delete(held)
 		}
@@ -251,7 +252,7 @@ class VideoEngine implements ReplayEngine {
 	getCurrentTimeMs(): number {
 		const segment = this.segments[this.index]
 		if (segment === undefined) return 0
-		const ms = segment.startMs + this.video.currentTime * 1000
+		const ms = Num.sum(segment.startMs, Num.multiply(this.video.currentTime, 1000))
 		return Number.isFinite(ms) && ms > 0 ? ms : 0
 	}
 
@@ -290,7 +291,7 @@ class VideoEngine implements ReplayEngine {
 			if (Arr.some(this.segments, (existing) => existing.segmentId === segment.segmentId)) continue
 			this.segments.push(segment)
 		}
-		this.segments.sort((a, b) => a.startMs - b.startMs)
+		this.segments.sort((a, b) => Num.subtract(a.startMs, b.startMs))
 	}
 
 	fit(): void {

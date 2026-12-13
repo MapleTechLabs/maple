@@ -48,7 +48,7 @@ export function latestSnapshots(
 			(environments !== undefined && (d.environment === null || !environments.includes(d.environment)))
 		)
 			continue
-		const key = d.stack + "\0" + d.stage
+		const key = `${d.stack}\0${d.stage}`
 		const previous = latest.get(key)
 		if (!previous || parseWarehouseDateTime(d.finished_at) > parseWarehouseDateTime(previous.finished_at))
 			latest.set(key, d)
@@ -59,8 +59,7 @@ export function latestSnapshots(
 	)
 }
 
-export const serviceKey = (service: string, environment: string | null) =>
-	(environment ?? "") + "\0" + service
+export const serviceKey = (service: string, environment: string | null) => `${environment ?? ""}\0${service}`
 export function serviceKinds(deployments: readonly V2DeploymentDetail[]) {
 	const index = new Map<string, ResourceKind[]>()
 	for (const d of deployments) {

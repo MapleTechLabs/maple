@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import {
 	coerceServiceOverviewRows,
 	formatWarehouseDateTime,
@@ -144,7 +144,7 @@ const getServiceHealthSnapshotEffect = Effect.fn("QueryEngine.getServiceHealthSn
 	const startTime = input.startTime ?? fallback.startTime
 	const endTime = input.endTime ?? fallback.endTime
 	// The snapshot reads whole hours, so its rates are per the hours it actually covered.
-	const durationSeconds = Math.max(serviceHealthSnapshotHours(startTime, endTime).seconds, 1)
+	const durationSeconds = Num.ReducerMax.combine(serviceHealthSnapshotHours(startTime, endTime).seconds, 1)
 
 	const scope = yield* scopeServicesToNamespaces({
 		namespaces: input.namespaces,
@@ -178,9 +178,9 @@ const getServiceHealthSnapshotEffect = Effect.fn("QueryEngine.getServiceHealthSn
 				environment: row.environment || "unknown",
 				requestCount: row.requestCount,
 				errorCount: row.errorCount,
-				errorRate: row.requestCount > 0 ? row.errorCount / row.requestCount : 0,
+				errorRate: row.requestCount > 0 ? Num.divideUnsafe(row.errorCount, row.requestCount) : 0,
 				p95LatencyMs: row.p95LatencyMs,
-				throughput: row.requestCount / durationSeconds,
+				throughput: Num.divideUnsafe(row.requestCount, durationSeconds),
 			}),
 		),
 	}
@@ -209,7 +209,7 @@ const GetServiceHealthBaselineInput = Schema.Struct({
 
 export type GetServiceHealthBaselineInput = (typeof GetServiceHealthBaselineInput)["Encoded"]
 
-const BASELINE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const BASELINE_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 
 // Snap a "YYYY-MM-DD HH:mm:ss" datetime down to the hour so the request
 // payload — and therefore the API-side cache key and the web atom key — stays
@@ -232,7 +232,9 @@ const getServiceHealthBaselineEffect = Effect.fn("QueryEngine.getServiceHealthBa
 	const nowDateTime = formatWarehouseDateTime(now)
 
 	const endTime = floorToHour(input.rangeStartTime ?? nowDateTime)
-	const startTime = formatWarehouseDateTime(warehouseDateTimeToMs(endTime) - BASELINE_WINDOW_MS)
+	const startTime = formatWarehouseDateTime(
+		Num.subtract(warehouseDateTimeToMs(endTime), BASELINE_WINDOW_MS),
+	)
 
 	const response = yield* runWarehouseQuery("serviceHealthBaseline", () =>
 		Effect.gen(function* () {

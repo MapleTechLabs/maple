@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import {
 	DeploymentEnvironment,
 	ServiceCloudflareStatsRequest,
@@ -134,14 +134,14 @@ function transformEdge(row: Record<string, unknown>, durationSeconds: number): S
 	const errorCount = Number(row.errorCount ?? 0)
 	const estimatedSpanCount = Number(row.estimatedSpanCount ?? 0)
 	const sampling = summarizeSampling(estimatedSpanCount, callCount, durationSeconds)
-	const estimatedCallCount = sampling.hasSampling ? Math.round(estimatedSpanCount) : callCount
+	const estimatedCallCount = sampling.hasSampling ? Num.round(estimatedSpanCount, 0) : callCount
 	return {
 		sourceService: wireString(row.sourceService),
 		targetService: wireString(row.targetService),
 		callCount,
 		estimatedCallCount,
 		errorCount,
-		errorRate: callCount > 0 ? errorCount / callCount : 0,
+		errorRate: callCount > 0 ? Num.divideUnsafe(errorCount, callCount) : 0,
 		avgDurationMs: Number(row.avgDurationMs ?? 0),
 		maxDurationMs: Number(row.maxDurationMs ?? 0),
 		hasSampling: sampling.hasSampling,
@@ -180,7 +180,10 @@ export const getServiceDependenciesBundle = Effect.fn("QueryEngine.getServiceDep
 
 	const startMs = parseWarehouseDateTime(startTime)
 	const endMs = parseWarehouseDateTime(endTime)
-	const durationSeconds = startMs > 0 && endMs > 0 ? Math.max((endMs - startMs) / 1000, 1) : 3600
+	const durationSeconds =
+		startMs > 0 && endMs > 0
+			? Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
+			: 3600
 
 	return {
 		serviceEdges: Arr.map(result.dependencies, (row) => transformEdge(row, durationSeconds)),
@@ -194,7 +197,7 @@ function transformDbEdge(row: Record<string, unknown>, durationSeconds: number):
 	const errorCount = Number(row.errorCount ?? 0)
 	const estimatedSpanCount = Number(row.estimatedSpanCount ?? 0)
 	const sampling = summarizeSampling(estimatedSpanCount, callCount, durationSeconds)
-	const estimatedCallCount = sampling.hasSampling ? Math.round(estimatedSpanCount) : callCount
+	const estimatedCallCount = sampling.hasSampling ? Num.round(estimatedSpanCount, 0) : callCount
 	return {
 		sourceService: wireString(row.sourceService),
 		dbSystem: wireString(row.dbSystem),
@@ -202,7 +205,7 @@ function transformDbEdge(row: Record<string, unknown>, durationSeconds: number):
 		callCount,
 		estimatedCallCount,
 		errorCount,
-		errorRate: callCount > 0 ? errorCount / callCount : 0,
+		errorRate: callCount > 0 ? Num.divideUnsafe(errorCount, callCount) : 0,
 		avgDurationMs: Number(row.avgDurationMs ?? 0),
 		maxDurationMs: Number(row.maxDurationMs ?? 0),
 		p95DurationMs: Number(row.p95DurationMs ?? 0),
@@ -241,14 +244,14 @@ function transformCloudflareService(
 		: serviceName
 	const requests = Number(row.requests ?? 0)
 	const errorCount = Number(row.errorCount ?? 0)
-	const safeDuration = Math.max(durationSeconds, 1)
+	const safeDuration = Num.ReducerMax.combine(durationSeconds, 1)
 	return {
 		serviceName,
 		kind: "worker",
 		displayName,
 		requests,
-		throughput: requests / safeDuration,
-		errorRate: requests > 0 ? errorCount / requests : 0,
+		throughput: Num.divideUnsafe(requests, safeDuration),
+		errorRate: requests > 0 ? Num.divideUnsafe(errorCount, requests) : 0,
 		latencyP99Ms: Number(row.latencyP99Ms ?? 0),
 		cpuP99Ms: Number(row.cpuP99Ms ?? 0),
 	}
@@ -277,7 +280,10 @@ export const getServiceMapCloudflare = Effect.fn("QueryEngine.getServiceMapCloud
 
 	const startMs = input.startTime ? parseWarehouseDateTime(input.startTime) : 0
 	const endMs = input.endTime ? parseWarehouseDateTime(input.endTime) : 0
-	const durationSeconds = startMs > 0 && endMs > 0 ? Math.max((endMs - startMs) / 1000, 1) : 3600
+	const durationSeconds =
+		startMs > 0 && endMs > 0
+			? Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
+			: 3600
 
 	return {
 		services: Arr.map(result.data, (row) => transformCloudflareService(row, durationSeconds)),
@@ -448,7 +454,10 @@ export const getServiceMapBundle = Effect.fn("QueryEngine.getServiceMapBundle")(
 
 	const startMs = parseWarehouseDateTime(startTime)
 	const endMs = parseWarehouseDateTime(endTime)
-	const durationSeconds = startMs > 0 && endMs > 0 ? Math.max((endMs - startMs) / 1000, 1) : 3600
+	const durationSeconds =
+		startMs > 0 && endMs > 0
+			? Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
+			: 3600
 
 	return {
 		edges: Arr.map(result.dependencies, (row) => transformEdge(row, durationSeconds)),

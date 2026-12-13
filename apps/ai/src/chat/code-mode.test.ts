@@ -6,7 +6,7 @@ import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recordin
 import * as Policy from "@maple/domain/policy"
 import { OrgId, UserId } from "@maple/domain"
 import { inProcessCodeExecutorLayer } from "@yielded/agent-testing/code-executor-substitute"
-import { Effect, Exit, Layer, Option, Schema, Stream, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Exit, Layer, Option, Schema, Stream, Array as Arr, String as Str } from "effect"
 import { LanguageModel } from "effect/ai"
 import type { Prompt, Response } from "effect/ai"
 import * as AiModel from "effect/ai/Model"
@@ -585,9 +585,9 @@ describe("asProgram", () => {
 	})
 
 	it("reads a long run of comment markers in linear time", () => {
-		const started = Date.now()
+		const started = DateTime.nowUnsafe().epochMilliseconds
 		asProgram(`/*${Str.repeat(20_000)("*//*")}`)
-		assert.isBelow(Date.now() - started, 1_000)
+		assert.isBelow(DateTime.nowUnsafe().epochMilliseconds - started, 1_000)
 	})
 
 	it("strips a code fence", () => {

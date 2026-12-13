@@ -13,7 +13,7 @@ import { Card } from "@maple/views/kit/Card"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import { everyMinutes } from "../../../kit/alert-time"
 
 const BAR_CAP = 60
@@ -34,7 +34,9 @@ export const checkTimesOf = (checks: ReadonlyArray<AlertCheckDocument>): Readonl
 			Arr.filter(
 				Arr.map(Rec.values(Arr.groupBy(checks, (check) => check.timestamp)), (group) => ({
 					timestamp: group[0].timestamp,
-					durationMs: Math.max(...Arr.map(group, (check) => check.evaluationDurationMs)),
+					durationMs: Num.ReducerMax.combineAll(
+						Arr.map(group, (check) => check.evaluationDurationMs),
+					),
 					isFailure: Arr.some(group, (check) => check.status === "error"),
 				})),
 				(time) => time.durationMs > 0,
@@ -53,17 +55,20 @@ export const QueryTimeCard = <M>(
 	const times = checkTimesOf(Arr.filter(checks, (check) => check.signalType === "raw_query"))
 	if (rule.signalType !== "raw_query" || times.length === 0) return null
 	const interval = alertRuleIntervalMinutes(rule)
-	const limitMs = alertQueryLimits(interval).timeSeconds * 1000
+	const limitMs = Num.multiply(alertQueryLimits(interval).timeSeconds, 1000)
 	// The limit before a slowdown, which the failures that caused it ran under.
 	const unslowedLimitMs =
 		rule.slowedIntervalMinutes === null
 			? null
-			: alertQueryLimits(intervalBeforeSlowdown(rule)).timeSeconds * 1000
+			: Num.multiply(alertQueryLimits(intervalBeforeSlowdown(rule)).timeSeconds, 1000)
 	const earlierLimitMs = unslowedLimitMs !== null && unslowedLimitMs < limitMs ? unslowedLimitMs : null
-	const scaleMs = Math.max(limitMs * 1.25, ...Arr.map(times, (time) => time.durationMs))
-	const slowest = Math.max(...Arr.map(times, (time) => time.durationMs))
+	const scaleMs = Num.ReducerMax.combineAll([
+		Num.multiply(limitMs, 1.25),
+		...Arr.map(times, (time) => time.durationMs),
+	])
+	const slowest = Num.ReducerMax.combineAll(Arr.map(times, (time) => time.durationMs))
 	const toneOf = (time: CheckTime): Tone =>
-		time.isFailure ? "crit" : time.durationMs > limitMs * 0.8 ? "warn" : "neutral"
+		time.isFailure ? "crit" : time.durationMs > Num.multiply(limitMs, 0.8) ? "warn" : "neutral"
 	return Card(h, "gap-3 p-4").children(
 		HStack(h, { gap: "2", align: "baseline", justify: "between", wrap: true }).children(
 			Eyebrow(h, { as: "h2", className: "mb-0" }, ["Query time per check"]),
@@ -77,18 +82,18 @@ export const QueryTimeCard = <M>(
 				...Arr.map(times, (time) =>
 					h.div.attrs({
 						class: cn("min-w-[3px] flex-1 rounded-t-sm", TONE_FILL[toneOf(time)]),
-						style: `height: ${Math.max((time.durationMs / scaleMs) * 100, 2)}%`,
+						style: `height: ${Num.ReducerMax.combine(Num.multiply(Num.divideUnsafe(time.durationMs, scaleMs), 100), 2)}%`,
 						title: `${seconds(time.durationMs)}${time.isFailure ? ", failed" : ""}`,
 					}),
 				),
 				h.div.attrs({
 					class: "pointer-events-none absolute inset-x-0 border-t border-dashed border-severity-error/60",
-					style: `bottom: ${(limitMs / scaleMs) * 100}%`,
+					style: `bottom: ${Num.multiply(Num.divideUnsafe(limitMs, scaleMs), 100)}%`,
 				}),
 				earlierLimitMs !== null &&
 					h.div.attrs({
 						class: "pointer-events-none absolute inset-x-0 border-t border-dotted border-foreground-subtle",
-						style: `bottom: ${(earlierLimitMs / scaleMs) * 100}%`,
+						style: `bottom: ${Num.multiply(Num.divideUnsafe(earlierLimitMs, scaleMs), 100)}%`,
 					}),
 			),
 		// The bars are hover-only, so screen readers get each check as text.

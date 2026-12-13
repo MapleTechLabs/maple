@@ -1,7 +1,7 @@
 import { SpanId, TraceId } from "@maple/primitives"
 import type { TraceData } from "@maple/views/traces/trace-data"
 import type { SpanNode } from "@maple/ui/lib/types"
-import { Array as Arr, Schema } from "effect"
+import { DateTime, Option, Number as Num, Array as Arr, Schema } from "effect"
 
 /**
  * Example traces for the /integrations/<runtime> heroes: the span names each runtime's
@@ -136,16 +136,24 @@ export type DemoTraceId = keyof typeof DEMO_TRACES
 
 export const isDemoTraceId = (id: string): id is DemoTraceId => id in DEMO_TRACES
 
-const at = (offsetMs: number): string => new Date(new Date(BASE_TIME).getTime() + offsetMs).toISOString()
+const at = (offsetMs: number): string =>
+	DateTime.formatIso(
+		DateTime.makeUnsafe(
+			Num.sum(
+				Option.getOrUndefined(DateTime.make(BASE_TIME))?.epochMilliseconds ?? Number.NaN,
+				offsetMs,
+			),
+		),
+	)
 const hex = (n: number, width: number) => n.toString(16).padStart(width, "0")
 
 /** The waterfall data for one example trace, with the frame's head line. */
 export const demoTrace = (id: DemoTraceId): { trace: TraceData; head: string; spans: number; ms: number } => {
 	const root = DEMO_TRACES[id]
-	const traceId = toTraceId(hex(Object.keys(DEMO_TRACES).indexOf(id) + 1, 16))
+	const traceId = toTraceId(hex(Num.increment(Object.keys(DEMO_TRACES).indexOf(id)), 16))
 	let counter = 0
 	const build = (spec: DemoSpan, parentSpanId: string, depth: number): SpanNode => {
-		counter += 1
+		counter = Num.increment(counter)
 		const spanId = toSpanId(hex(counter, 16))
 		return {
 			traceId,
@@ -161,7 +169,7 @@ export const demoTrace = (id: DemoTraceId): { trace: TraceData; head: string; sp
 			spanAttributes: spec.attrs ?? {},
 			resourceAttributes: {},
 			depth,
-			children: Arr.map(spec.children ?? [], (child) => build(child, spanId, depth + 1)),
+			children: Arr.map(spec.children ?? [], (child) => build(child, spanId, Num.increment(depth))),
 		}
 	}
 	const rootSpan = build(root, "", 0)

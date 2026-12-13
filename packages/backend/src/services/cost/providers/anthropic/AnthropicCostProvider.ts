@@ -2,7 +2,7 @@
  * Anthropic as a cost provider: an organization's daily API spend by model or tool, cost line and
  * workspace, read from the cost report with the Admin API key the org saved.
  */
-import { Clock, Context, Effect, Layer, Option, Redacted, Result } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Redacted, Result } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import {
 	type CostProviderAdapter,
@@ -79,7 +79,10 @@ export class AnthropicCostProvider extends Context.Service<AnthropicCostProvider
 					const body = yield* AnthropicCost.getCostReport(httpClient, key, window, page).pipe(
 						Effect.mapError(toCostProviderError),
 					)
-					const next = { buckets: [...read.buckets, ...body.data], pages: read.pages + 1 }
+					const next = {
+						buckets: [...read.buckets, ...body.data],
+						pages: Num.increment(read.pages),
+					}
 					if (!body.has_more) return next
 					const cursor = body.next_page ?? null
 					// More pages and no way to ask for them, or the same page again: reading on would only

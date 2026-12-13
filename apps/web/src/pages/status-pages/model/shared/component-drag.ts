@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Queue, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Queue, Stream } from "effect"
 
 // A pointer drag on a component's grip lifts its row and follows the pointer within its group; the
 // group's other rows slide aside to open the slot it would land in, which a dashed outline marks.
@@ -51,7 +51,9 @@ export const landingOffset = (spans: ReadonlyArray<Span>, from: number, to: numb
 	const origin = spans[from]
 	const target = spans[to]
 	if (origin === undefined || target === undefined) return 0
-	return to > from ? target.top + target.height - (origin.top + origin.height) : target.top - origin.top
+	return to > from
+		? Num.subtract(Num.sum(target.top, target.height), Num.sum(origin.top, origin.height))
+		: Num.subtract(target.top, origin.top)
 }
 
 /**
@@ -60,8 +62,8 @@ export const landingOffset = (spans: ReadonlyArray<Span>, from: number, to: numb
  */
 export const dropIndex = (spans: ReadonlyArray<Span>, from: number, offset: number): number =>
 	Arr.reduce(spans, from, (best, _, index) =>
-		Math.abs(offset - landingOffset(spans, from, index)) <
-		Math.abs(offset - landingOffset(spans, from, best))
+		Math.abs(Num.subtract(offset, landingOffset(spans, from, index))) <
+		Math.abs(Num.subtract(offset, landingOffset(spans, from, best)))
 			? index
 			: best,
 	)
@@ -125,7 +127,7 @@ const startDrag = (
 	})
 	const origin = spans[from]
 	const first = spans[0]
-	const last = spans[spans.length - 1]
+	const last = spans[Num.decrement(spans.length)]
 	if (key === null || origin === undefined || first === undefined || last === undefined) return
 	event.preventDefault()
 	busy.isDragging = true
@@ -133,13 +135,13 @@ const startDrag = (
 	const ease = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "" : MOVE
 	const listTop = list.getBoundingClientRect().top
 	// Held inside its group: no higher than its first row, no lower than its last.
-	const minOffset = first.top - origin.top
-	const maxOffset = last.top + last.height - (origin.top + origin.height)
+	const minOffset = Num.subtract(first.top, origin.top)
+	const maxOffset = Num.subtract(Num.sum(last.top, last.height), Num.sum(origin.top, origin.height))
 	const startY = event.clientY
 	const drag = { to: from }
 
 	const placeSlot = (to: number) => {
-		slot.style.transform = `translateY(${origin.top + landingOffset(spans, from, to) - listTop}px)`
+		slot.style.transform = `translateY(${Num.subtract(Num.sum(origin.top, landingOffset(spans, from, to)), listTop)}px)`
 	}
 	slot.style.height = `${origin.height}px`
 	placeSlot(from)
@@ -154,7 +156,10 @@ const startDrag = (
 	slot.style.transition = ease
 
 	const onMove = (move: PointerEvent) => {
-		const offset = Math.min(Math.max(move.clientY - startY, minOffset), maxOffset)
+		const offset = Num.ReducerMin.combine(
+			Num.ReducerMax.combine(Num.subtract(move.clientY, startY), minOffset),
+			maxOffset,
+		)
 		row.style.transform = `translateY(${offset}px) ${LIFT}`
 		const to = dropIndex(spans, from, offset)
 		if (to === drag.to) return

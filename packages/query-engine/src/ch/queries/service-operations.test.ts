@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Schema, String as Str } from "effect"
+import { DateTime, Schema, String as Str } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { NORMALIZED_SPAN_NAME_SQL } from "@maple/domain/tinybird/span-display-name"
 import {
@@ -174,8 +174,8 @@ describe("hybrid minute coverage", () => {
 	it("assigns every requested timestamp to exactly one branch", () => {
 		const start = Date.parse("2024-01-01T00:00:30Z")
 		const end = Date.parse("2024-01-01T00:03:15Z")
-		const firstFullMinute = minute(new Date(start).toISOString()) + 60_000
-		const endMinute = minute(new Date(end).toISOString())
+		const firstFullMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(start))) + 60_000
+		const endMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(end)))
 		const timestamps = [
 			start,
 			Date.parse("2024-01-01T00:00:59Z"),
@@ -188,8 +188,8 @@ describe("hybrid minute coverage", () => {
 		for (const timestamp of timestamps) {
 			const rawEdge = timestamp < firstFullMinute || timestamp >= endMinute
 			const rollupInterior =
-				minute(new Date(timestamp).toISOString()) >= firstFullMinute &&
-				minute(new Date(timestamp).toISOString()) < endMinute
+				minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) >= firstFullMinute &&
+				minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) < endMinute
 			expect(Number(rawEdge) + Number(rollupInterior)).toBe(1)
 		}
 	})
@@ -197,13 +197,13 @@ describe("hybrid minute coverage", () => {
 	it("keeps every timestamp raw for a sub-minute window", () => {
 		const start = Date.parse("2024-01-01T00:00:10Z")
 		const end = Date.parse("2024-01-01T00:00:40Z")
-		const firstFullMinute = minute(new Date(start).toISOString()) + 60_000
-		const endMinute = minute(new Date(end).toISOString())
+		const firstFullMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(start))) + 60_000
+		const endMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(end)))
 		for (const timestamp of [start, Date.parse("2024-01-01T00:00:25Z"), end]) {
 			expect(timestamp < firstFullMinute || timestamp >= endMinute).toBe(true)
 			expect(
-				minute(new Date(timestamp).toISOString()) >= firstFullMinute &&
-					minute(new Date(timestamp).toISOString()) < endMinute,
+				minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) >= firstFullMinute &&
+					minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) < endMinute,
 			).toBe(false)
 		}
 	})

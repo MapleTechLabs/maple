@@ -14,7 +14,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { HStack } from "@maple/views/kit/Stack"
 import { METRIC_TYPE_COLORS } from "@maple/views/kit/metric-type.helpers"
-import { Array as Arr, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { browseViewsExplorer } from "./saved-views"
@@ -195,7 +195,7 @@ const MetricsBrowseDef = Html.component({
 							props.context.orgId,
 							props.search,
 							window,
-							Math.min(model.tableLimit + 1, TABLE_MAX_LIMIT),
+							Num.ReducerMin.combine(Num.increment(model.tableLimit), TABLE_MAX_LIMIT),
 						)
 			},
 		},
@@ -486,7 +486,7 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 			}
 			return q === $.model.lastSentQuery
 				? $.evolve(reset)
-				: $.evolve({ ...reset, lastSentQuery: q, searchReset: $.model.searchReset + 1 })
+				: $.evolve({ ...reset, lastSentQuery: q, searchReset: Num.increment($.model.searchReset) })
 		},
 		PickedType: ($, { value }) =>
 			$.run(navigateTo({ ...$.props.search, type: toQueryBuilderMetricType(value) ?? undefined })),
@@ -494,8 +494,8 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 			viewOf($.props.search) === view
 				? $.model
 				: $.run(navigateTo({ ...$.props.search, view: view === "grid" ? undefined : view })),
-		ClickedLoadMorePages: ($) => $.evolve({ visiblePages: $.model.visiblePages + 1 }),
-		ClickedLoadMoreTable: ($) => $.evolve({ tableLimit: $.model.tableLimit + TABLE_PAGE_SIZE }),
+		ClickedLoadMorePages: ($) => $.evolve({ visiblePages: Num.increment($.model.visiblePages) }),
+		ClickedLoadMoreTable: ($) => $.evolve({ tableLimit: Num.sum($.model.tableLimit, TABLE_PAGE_SIZE) }),
 		ClickedMetricCard: ($, { metricName, metricType }) =>
 			$.run(
 				Navigate.make({ url: metricHref($.props.search, metricName, metricType), isReplace: false }),
@@ -529,7 +529,7 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 		ClickedClearFilters: ($) => $.run(navigateTo({ ...$.props.search, q: undefined, type: undefined })),
 		// The window re-reads up to now; a window that cannot move (a custom range) refetches its reads.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshMetrics.make({}))
 				.run(CompleteMetricsReloadSpin.make({ version: refreshVersion }))
@@ -551,7 +551,7 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 		// A picked view replaces the search box's draft, and a debounce still pending from the old
 		// draft must not put it back over the view's query.
 		OpenedSavedView: ($, { url, q }) =>
-			$.evolve({ lastSentQuery: q, searchReset: $.model.searchReset + 1 }).run(
+			$.evolve({ lastSentQuery: q, searchReset: Num.increment($.model.searchReset) }).run(
 				Navigate.make({ url, isReplace: false }),
 			),
 		RequestedToast: ($, { type, title, description }) =>

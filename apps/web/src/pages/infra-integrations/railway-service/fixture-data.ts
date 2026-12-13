@@ -1,11 +1,8 @@
 /** The Railway service page's fixture rows and states, shared by its baselines, parity, story tests and lab. */
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { TracedService } from "../model/kit/traced"
-import type {
-	RailwayServiceRow,
-	RailwayServiceTimeseriesRow,
-} from "../model/railway/model"
+import type { RailwayServiceRow, RailwayServiceTimeseriesRow } from "../model/railway/model"
 import type { InfraRailwayServiceSearch } from "../../../route/search"
 
 export type ServiceSearch = typeof InfraRailwayServiceSearch.Type
@@ -60,16 +57,16 @@ const BUCKETS = [
 
 export const SERIES: ReadonlyArray<RailwayServiceTimeseriesRow> = Arr.makeBy(12, (index) => ({
 	bucket: BUCKETS[index] ?? "",
-	cpuAvg: 1 + (index % 4) * 0.25,
-	cpuMax: 2 + (index % 3) * 0.5,
+	cpuAvg: Num.sum(1, Num.multiply(Num.remainder(index, 4), 0.25)),
+	cpuMax: Num.sum(2, Num.multiply(Num.remainder(index, 3), 0.5)),
 	cpuLimit: 8,
-	memoryAvg: 9e8 + index * 1e7,
-	memoryMax: 1.6e9 + index * 2e7,
+	memoryAvg: Num.sum(9e8, Num.multiply(index, 1e7)),
+	memoryMax: Num.sum(1.6e9, Num.multiply(index, 2e7)),
 	memoryLimit: 16e9,
-	networkRx: 2e6 + index * 1e5,
-	networkTx: 1e6 + index * 5e4,
+	networkRx: Num.sum(2e6, Num.multiply(index, 1e5)),
+	networkTx: Num.sum(1e6, Num.multiply(index, 5e4)),
 	diskVolume: 4e9,
-	diskEphemeral: 2e8 + index * 1e6,
+	diskEphemeral: Num.sum(2e8, Num.multiply(index, 1e6)),
 	replicas: 2,
 }))
 

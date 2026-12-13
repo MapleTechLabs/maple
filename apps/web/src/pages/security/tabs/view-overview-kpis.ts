@@ -14,7 +14,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { bucketOf, countByBucket, isUnverified } from "../kit/findings"
 import {
 	formatElapsed,
@@ -80,7 +80,7 @@ const MonthDay = (h: H, epochMs: number) =>
 	Timestamp(h, {
 		value: epochMs,
 		timeZone: "UTC",
-		label: new Date(epochMs).toLocaleDateString("en-US", {
+		label: DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)).toLocaleDateString("en-US", {
 			month: "short",
 			day: "numeric",
 			timeZone: "UTC",
@@ -124,7 +124,7 @@ const SpendTile = (h: H, view: TabsView) => {
 		}),
 		subline: VStack(h, { gap: "1.5", as: "span" }).children(
 			Meter(h, {
-				value: Math.min(settings.spentUsd, limit),
+				value: Num.ReducerMin.combine(settings.spentUsd, limit),
 				max: limit,
 				tone: isReached ? "warn" : undefined,
 				label: `${formatUsd(settings.spentUsd)} of ${formatUsd(limit)} spent this month`,
@@ -132,7 +132,7 @@ const SpendTile = (h: H, view: TabsView) => {
 			h.span.children(
 				isReached
 					? "Limit reached · runs resume "
-					: `${formatUsd(limit - settings.spentUsd)} left · resets `,
+					: `${formatUsd(Num.subtract(limit, settings.spentUsd))} left · resets `,
 				MonthDay(h, settings.resetsAt),
 			),
 		),
@@ -185,7 +185,7 @@ export const Kpis = (h: H, view: TabsView) => {
 	return StatRail(h, { columns: 4, className: NARROW_TWO_COLUMNS }).children(
 		StatRailItem(h, {
 			eyebrow: "Open leads",
-			value: unknown ?? String(confirmed + toValidate),
+			value: unknown ?? String(Num.sum(confirmed, toValidate)),
 			compact: true,
 			subline: unknown === null ? leadsLine(confirmed, toValidate) : undefined,
 		}),
@@ -295,12 +295,12 @@ export const SeverityLegend = (h: H) =>
 const LastRunCell = (h: H, view: TabsView, run: SecurityAuditRun | undefined) => {
 	if (run === undefined) return Typography(h, { size: "xs", tone: "muted" }).children("No run yet")
 	const detail = isLive(run)
-		? `running for ${formatElapsed(view.model.nowMs - run.startedAt)}`
+		? `running for ${formatElapsed(Num.subtract(view.model.nowMs, run.startedAt))}`
 		: run.status === "failed"
 			? (run.error ?? "the audit could not start")
 			: run.status === "incomplete"
 				? stopSummaryOf(run.incompleteReason)
-				: `${formatElapsed((run.finishedAt ?? run.startedAt) - run.startedAt)} · ${refLabel(run.sourceRef)}`
+				: `${formatElapsed(Num.subtract(run.finishedAt ?? run.startedAt, run.startedAt))} · ${refLabel(run.sourceRef)}`
 	return VStack(h, { gap: "1", align: "start", shrink: true }).children(
 		RunStatusBadge(h, run),
 		h.span
@@ -344,7 +344,12 @@ const MetaLine = (h: H, parts: ReadonlyArray<string>, title: string) =>
 			...Arr.map(parts, (part, index) =>
 				h.span
 					.key(String(index))
-					.class(cn("whitespace-pre", index === parts.length - 1 ? "min-w-0 truncate" : "shrink-0"))
+					.class(
+						cn(
+							"whitespace-pre",
+							index === Num.decrement(parts.length) ? "min-w-0 truncate" : "shrink-0",
+						),
+					)
 					.children(index === 0 ? part : ` · ${part}`),
 			),
 		)

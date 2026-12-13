@@ -14,7 +14,7 @@ import {
 	windowCount,
 } from "./history"
 import { DAY_STATE_LETTER, PAGE_SCRIPT_LOGIC } from "./script"
-import { Array as Arr, Record as Rec } from "effect"
+import { DateTime, Array as Arr, Record as Rec } from "effect"
 
 interface ScriptLogic {
 	readonly shift: (day: string, offset: number) => string
@@ -145,7 +145,7 @@ describe("page script logic", () => {
 
 describe("local times", () => {
 	it("writes a time as the server does, in the zone it is given", () => {
-		const at = new Date(Date.UTC(2025, 2, 9, 7, 5))
+		const at = DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(2025, 2, 9, 7, 5)))
 		expect(
 			logic.stamp(
 				at.getUTCFullYear(),

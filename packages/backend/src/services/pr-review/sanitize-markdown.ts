@@ -10,7 +10,7 @@
  * ```` ```suggestion ````) and links to the same repository or Maple's own domains. Inline code spans
  * are sanitized like prose, since GitHub does not always parse them as code.
  */
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { decodeHTMLAttribute } from "entities"
 import { decodeString } from "micromark-util-decode-string"
 
@@ -148,7 +148,7 @@ const splitFences = (
 		if (marker !== undefined && (!isBacktick || !Str.includes("`")(info))) {
 			const fenceChar = isBacktick ? "`" : "~"
 			let closeIdx = -1
-			for (let j = i + 1; j < lines.length; j++) {
+			for (let j = Num.increment(i); j < lines.length; j = Num.increment(j)) {
 				const close = CLOSE_FENCE.exec(lines[j] ?? "")
 				const closeMarker = close?.[1]
 				if (
@@ -162,14 +162,17 @@ const splitFences = (
 			}
 			if (closeIdx !== -1 && (htmlUntilBlank || htmlForever || !/^[`~]/.test(line))) {
 				// GitHub may read these lines as HTML or list item content, so they are sanitized instead.
-				textBuf.push(...lines.slice(i, closeIdx + 1))
-				i = closeIdx + 1
+				textBuf.push(...lines.slice(i, Num.increment(closeIdx)))
+				i = Num.increment(closeIdx)
 				continue
 			}
 			if (closeIdx !== -1) {
 				flushText()
-				segments.push({ kind: "fence", text: Arr.join(lines.slice(i, closeIdx + 1), "\n") })
-				i = closeIdx + 1
+				segments.push({
+					kind: "fence",
+					text: Arr.join(lines.slice(i, Num.increment(closeIdx)), "\n"),
+				})
+				i = Num.increment(closeIdx)
 				continue
 			}
 			// Unclosed fence: flush preceding paragraph lines first so inline code spans cannot
@@ -183,7 +186,7 @@ const splitFences = (
 		else if (HTML_RAW_BLOCK_START.test(line)) htmlForever = true
 		else if (HTML_BLOCK_START.test(line)) htmlUntilBlank = true
 		textBuf.push(line)
-		i += 1
+		i = Num.increment(i)
 	}
 	flushText()
 	return { segments, unclosedFence }
@@ -207,10 +210,10 @@ const scanLabelLine = (line: string): number | "more" | "bad" => {
 	let pos = 0
 	while (pos < line.length) {
 		const ch = line[pos]
-		if (ch === "\\") pos += 2
+		if (ch === "\\") pos = Num.sum(pos, 2)
 		else if (ch === "[") return "bad"
-		else if (ch === "]") return line[pos + 1] === ":" ? pos : "bad"
-		else pos += 1
+		else if (ch === "]") return line[Num.increment(pos)] === ":" ? pos : "bad"
+		else pos = Num.increment(pos)
 	}
 	return "more"
 }
@@ -227,7 +230,7 @@ const findRefDefinition = (
 	if (open === null) return undefined
 	const parts = [open[1] ?? ""]
 	let length = parts[0]?.length ?? 0
-	let j = start + 1
+	let j = Num.increment(start)
 	while (j < lines.length && length <= MAX_REF_LABEL_LENGTH) {
 		const stripped = Str.trim(Str.replace(/^(?:[ \t]*>)*/, "")(lines[j] ?? ""))
 		if (stripped === "") return undefined
@@ -237,13 +240,13 @@ const findRefDefinition = (
 			parts.push(Str.slice(0, close)(stripped))
 			return {
 				label: Arr.join(parts, "\n"),
-				rest: Str.trimStart(Str.slice(close + 2)(stripped)),
+				rest: Str.trimStart(Str.slice(Num.sum(close, 2))(stripped)),
 				end: j,
 			}
 		}
 		parts.push(stripped)
-		length += stripped.length + 1
-		j += 1
+		length = Num.sum(length, Num.increment(stripped.length))
+		j = Num.increment(j)
 	}
 	return undefined
 }
@@ -264,10 +267,10 @@ const angleDestEnd = (text: string): number => {
 	let pos = 1
 	while (pos < text.length) {
 		const ch = text[pos]
-		if (ch === "\\") pos += 2
-		else if (ch === ">") return pos + 1
+		if (ch === "\\") pos = Num.sum(pos, 2)
+		else if (ch === ">") return Num.increment(pos)
 		else if (ch === "<" || ch === "\n") return -1
-		else pos += 1
+		else pos = Num.increment(pos)
 	}
 	return -1
 }
@@ -298,8 +301,8 @@ const filterRefDefinitions = (text: string, allowlist: Allowlist, definedLabels:
 				const sameLineDest = extractRefDestination(rest)
 				// Prose after the destination makes it a paragraph on GitHub, sanitized like other text.
 				if (sameLineDest !== undefined && !continuesRefDefinition(rest)) {
-					kept.push(...lines.slice(i, end + 1))
-					i = end + 1
+					kept.push(...lines.slice(i, Num.increment(end)))
+					i = Num.increment(end)
 					continue
 				}
 				if (sameLineDest !== undefined) {
@@ -309,11 +312,11 @@ const filterRefDefinitions = (text: string, allowlist: Allowlist, definedLabels:
 						// Emit clean `[label]: url` without unvalidated titles or entities.
 						kept.push(`[${label}]: ${serializeDest(allowed)}`)
 					}
-					i = end + 1
+					i = Num.increment(end)
 					continue
 				}
 				// Destination may sit on the following line in CommonMark §4.7.
-				const nextLine = lines[end + 1]
+				const nextLine = lines[Num.increment(end)]
 				if (nextLine !== undefined) {
 					const strippedNext = Str.replace(/^(?:[ \t]*>[ \t]?)*/, "")(nextLine)
 					const nextDest = extractRefDestination(strippedNext)
@@ -323,17 +326,17 @@ const filterRefDefinitions = (text: string, allowlist: Allowlist, definedLabels:
 							definedLabels.add(normalizeLabel(label))
 							kept.push(`[${label}]: ${serializeDest(allowed)}`)
 						}
-						i = end + 2
+						i = Num.sum(end, 2)
 						continue
 					}
 				}
 				// Bare `[label]:` with no valid destination: drop to avoid broken reference tricks.
-				i = end + 1
+				i = Num.increment(end)
 				continue
 			}
 		}
 		kept.push(line)
-		i += 1
+		i = Num.increment(i)
 	}
 	return Arr.join(kept, "\n")
 }
@@ -346,29 +349,31 @@ const findInlineCodeClose = (text: string, start: number, ticks: number): number
 	while (pos < text.length) {
 		const ch = text[pos]
 		if (ch === "\n") {
-			let next = pos + 1
-			while (next < text.length && (text[next] === " " || text[next] === "\t")) next += 1
+			let next = Num.increment(pos)
+			while (next < text.length && (text[next] === " " || text[next] === "\t"))
+				next = Num.increment(next)
 			if (text[next] === "\n") return -1
-			if (LINE_FENCE_PREFIX.test(Str.slice(pos + 1)(text))) return -1
-			pos += 1
+			if (LINE_FENCE_PREFIX.test(Str.slice(Num.increment(pos))(text))) return -1
+			pos = Num.increment(pos)
 			continue
 		}
 		if (ch === "`") {
 			let run = 0
-			while (pos + run < text.length && text[pos + run] === "`") run += 1
+			while (Num.sum(pos, run) < text.length && text[Num.sum(pos, run)] === "`")
+				run = Num.increment(run)
 			if (run === ticks) return pos
-			pos += run
+			pos = Num.sum(pos, run)
 			continue
 		}
-		pos += 1
+		pos = Num.increment(pos)
 	}
 	return -1
 }
 
 const isBlankLineAt = (text: string, pos: number): boolean => {
 	if (text[pos] !== "\n") return false
-	let next = pos + 1
-	while (next < text.length && (text[next] === " " || text[next] === "\t")) next += 1
+	let next = Num.increment(pos)
+	while (next < text.length && (text[next] === " " || text[next] === "\t")) next = Num.increment(next)
 	return text[next] === "\n"
 }
 
@@ -385,43 +390,44 @@ const parseBracketed = (
 	if (cached !== undefined) {
 		return cached === -1
 			? undefined
-			: { content: Str.slice(openIndex + 1, cached)(text), closeIndex: cached }
+			: { content: Str.slice(Num.increment(openIndex), cached)(text), closeIndex: cached }
 	}
 	const open: Array<number> = [openIndex]
 	const fail = () => {
 		Arr.forEach(open, (index) => memo.set(index, -1))
 		return undefined
 	}
-	let pos = openIndex + 1
+	let pos = Num.increment(openIndex)
 	while (pos < text.length) {
 		const ch = text[pos]
 		if (isBlankLineAt(text, pos)) return fail()
-		if (ch === "\\" && pos + 1 < text.length) {
-			pos += 2
+		if (ch === "\\" && Num.increment(pos) < text.length) {
+			pos = Num.sum(pos, 2)
 			continue
 		}
 		if (ch === "`") {
 			let ticks = 0
-			while (pos + ticks < text.length && text[pos + ticks] === "`") ticks += 1
-			const close = findInlineCodeClose(text, pos + ticks, ticks)
-			pos = close === -1 ? pos + ticks : close + ticks
+			while (Num.sum(pos, ticks) < text.length && text[Num.sum(pos, ticks)] === "`")
+				ticks = Num.increment(ticks)
+			const close = findInlineCodeClose(text, Num.sum(pos, ticks), ticks)
+			pos = close === -1 ? Num.sum(pos, ticks) : Num.sum(close, ticks)
 			continue
 		}
 		if (ch === "[") {
 			open.push(pos)
-			pos += 1
+			pos = Num.increment(pos)
 			continue
 		}
 		if (ch === "]") {
 			const opener = open.pop()
 			if (opener !== undefined) memo.set(opener, pos)
 			if (open.length === 0) {
-				return { content: Str.slice(openIndex + 1, pos)(text), closeIndex: pos }
+				return { content: Str.slice(Num.increment(openIndex), pos)(text), closeIndex: pos }
 			}
-			pos += 1
+			pos = Num.increment(pos)
 			continue
 		}
-		pos += 1
+		pos = Num.increment(pos)
 	}
 	return fail()
 }
@@ -432,13 +438,13 @@ const skipInlineWs = (text: string, start: number): number | undefined => {
 	while (pos < text.length) {
 		const ch = text[pos]
 		if (ch === " " || ch === "\t") {
-			pos += 1
+			pos = Num.increment(pos)
 			continue
 		}
 		if (ch === "\n") {
 			if (sawNewline) return undefined
 			sawNewline = true
-			pos += 1
+			pos = Num.increment(pos)
 			continue
 		}
 		break
@@ -454,30 +460,30 @@ const parseLinkDestination = (
 	text: string,
 	openParen: number,
 ): { readonly rawDest: string; readonly closeIndex: number } | undefined => {
-	const afterOpen = skipInlineWs(text, openParen + 1)
+	const afterOpen = skipInlineWs(text, Num.increment(openParen))
 	if (afterOpen === undefined) return undefined
 	let pos = afterOpen
 	if (text[pos] === ")") return { rawDest: "", closeIndex: pos }
 
 	let rawDest = ""
 	if (text[pos] === "<") {
-		pos += 1
+		pos = Num.increment(pos)
 		const destStart = pos
 		let closed = false
 		while (pos < text.length) {
 			const ch = text[pos]
 			if (ch === "\n" || ch === "\r" || ch === "<") return undefined
-			if (ch === "\\" && pos + 1 < text.length && text[pos + 1] !== "\n") {
-				pos += 2
+			if (ch === "\\" && Num.increment(pos) < text.length && text[Num.increment(pos)] !== "\n") {
+				pos = Num.sum(pos, 2)
 				continue
 			}
 			if (ch === ">") {
 				rawDest = encodeAngleSpaces(Str.slice(destStart, pos)(text))
-				pos += 1
+				pos = Num.increment(pos)
 				closed = true
 				break
 			}
-			pos += 1
+			pos = Num.increment(pos)
 		}
 		if (!closed) return undefined
 	} else {
@@ -486,25 +492,25 @@ const parseLinkDestination = (
 		while (pos < text.length) {
 			const ch = text[pos]
 			if (ch === undefined) break
-			if (ch === "\\" && pos + 1 < text.length && text[pos + 1] !== "\n") {
-				pos += 2
+			if (ch === "\\" && Num.increment(pos) < text.length && text[Num.increment(pos)] !== "\n") {
+				pos = Num.sum(pos, 2)
 				continue
 			}
 			const code = Option.getOrElse(Str.charCodeAt(0)(ch), () => 0)
 			if (code <= 0x20 || code === 0x7f) break
 			if (ch === "(") {
-				parenDepth += 1
+				parenDepth = Num.increment(parenDepth)
 				if (parenDepth > MAX_DEST_PAREN_DEPTH) return undefined
-				pos += 1
+				pos = Num.increment(pos)
 				continue
 			}
 			if (ch === ")") {
 				if (parenDepth === 0) break
-				parenDepth -= 1
-				pos += 1
+				parenDepth = Num.decrement(parenDepth)
+				pos = Num.increment(pos)
 				continue
 			}
-			pos += 1
+			pos = Num.increment(pos)
 		}
 		rawDest = Str.slice(destStart, pos)(text)
 	}
@@ -518,22 +524,22 @@ const parseLinkDestination = (
 	const quote = text[afterDest]
 	if (quote !== '"' && quote !== "'" && quote !== "(") return undefined
 	const closeQuote = quote === "(" ? ")" : quote
-	pos = afterDest + 1
+	pos = Num.increment(afterDest)
 	let titleClosed = false
 	while (pos < text.length) {
 		const ch = text[pos]
 		if (isBlankLineAt(text, pos)) return undefined
-		if (ch === "\\" && pos + 1 < text.length) {
-			pos += 2
+		if (ch === "\\" && Num.increment(pos) < text.length) {
+			pos = Num.sum(pos, 2)
 			continue
 		}
 		if (quote === "(" && ch === "(") return undefined
 		if (ch === closeQuote) {
-			pos += 1
+			pos = Num.increment(pos)
 			titleClosed = true
 			break
 		}
-		pos += 1
+		pos = Num.increment(pos)
 	}
 	if (!titleClosed) return undefined
 	const afterTitle = skipInlineWs(text, pos)
@@ -632,21 +638,21 @@ const scanHtmlTagEnd = (
 			else if (isBlankLineAt(text, pos)) {
 				return { contentEnd: pos, tagEnd: pos, closed: false }
 			}
-			pos += 1
+			pos = Num.increment(pos)
 			continue
 		}
 		if (ch === '"' || ch === "'") {
 			quote = ch
-			pos += 1
+			pos = Num.increment(pos)
 			continue
 		}
 		if (ch === ">") {
-			return { contentEnd: pos, tagEnd: pos + 1, closed: true }
+			return { contentEnd: pos, tagEnd: Num.increment(pos), closed: true }
 		}
 		if (ch === "<" || isBlankLineAt(text, pos)) {
 			return { contentEnd: pos, tagEnd: pos, closed: false }
 		}
-		pos += 1
+		pos = Num.increment(pos)
 	}
 	return { contentEnd: pos, tagEnd: pos, closed: false }
 }
@@ -654,21 +660,21 @@ const scanHtmlTagEnd = (
 /** Trims trailing GFM punctuation and unbalanced closing parens/brackets from a bare URL match. */
 const trimBareUrl = (raw: string): string => {
 	// Delimiter balances are counted once and updated as the suffix shrinks, keeping this linear.
-	const count = (c: string) => Str.split(c)(raw).length - 1
-	let parens = count(")") - count("(")
-	let brackets = count("]") - count("[")
+	const count = (c: string) => Num.decrement(Str.split(c)(raw).length)
+	let parens = Num.subtract(count(")"), count("("))
+	let brackets = Num.subtract(count("]"), count("["))
 	let end = raw.length
 	while (end > 0) {
-		const ch = raw[end - 1]
+		const ch = raw[Num.decrement(end)]
 		if (ch === undefined) break
 		if (/[.,;:!?*"'~]/.test(ch)) {
-			end -= 1
+			end = Num.decrement(end)
 			continue
 		}
 		if ((ch === ")" && parens > 0) || (ch === "]" && brackets > 0)) {
-			if (ch === ")") parens -= 1
-			else brackets -= 1
-			end -= 1
+			if (ch === ")") parens = Num.decrement(parens)
+			else brackets = Num.decrement(brackets)
+			end = Num.decrement(end)
 			continue
 		}
 		break
@@ -695,44 +701,45 @@ const sanitizeInlinePass = (
 		// block start, HTML tag or comment can end a span GitHub never treats as code.
 		if (ch === "`") {
 			let ticks = 0
-			while (i + ticks < text.length && text[i + ticks] === "`") ticks += 1
-			const close = findInlineCodeClose(text, i + ticks, ticks)
+			while (Num.sum(i, ticks) < text.length && text[Num.sum(i, ticks)] === "`")
+				ticks = Num.increment(ticks)
+			const close = findInlineCodeClose(text, Num.sum(i, ticks), ticks)
 			if (close !== -1) {
-				const fence = Str.slice(i, i + ticks)(text)
-				const content = Str.slice(i + ticks, close)(text)
-				const clean = sanitizeInlinePass(content, allowlist, definedLabels, depth + 1)
+				const fence = Str.slice(i, Num.sum(i, ticks))(text)
+				const content = Str.slice(Num.sum(i, ticks), close)(text)
+				const clean = sanitizeInlinePass(content, allowlist, definedLabels, Num.increment(depth))
 				// An emptied span is dropped: a bare run of backticks at a line start would open a fence.
 				if (clean !== "" || content === "") out += `${fence}${clean}${fence}`
-				i = close + ticks
+				i = Num.sum(close, ticks)
 				continue
 			}
-			out += Str.slice(i, i + ticks)(text)
-			i += ticks
+			out = `${out}${Str.slice(i, Num.sum(i, ticks))(text)}`
+			i = Num.sum(i, ticks)
 			continue
 		}
 
 		// 2. Backslash escapes: preserve escaped character so `\![a](url)` is handled as `[a](url)`.
-		if (ch === "\\" && i + 1 < text.length) {
-			out += Str.slice(i, i + 2)(text)
-			i += 2
+		if (ch === "\\" && Num.increment(i) < text.length) {
+			out = `${out}${Str.slice(i, Num.sum(i, 2))(text)}`
+			i = Num.sum(i, 2)
 			continue
 		}
 
 		// 3. Markdown images: inline `![alt](dest)`, reference `![alt][ref]` / `![alt][]`, shortcut `![alt]`.
-		if (ch === "!" && text[i + 1] === "[") {
-			const label = parseBracketed(text, i + 1, brackets)
+		if (ch === "!" && text[Num.increment(i)] === "[") {
+			const label = parseBracketed(text, Num.increment(i), brackets)
 			if (label !== undefined) {
-				const afterLabel = label.closeIndex + 1
+				const afterLabel = Num.increment(label.closeIndex)
 				if (text[afterLabel] === "(") {
 					const dest = parseLinkDestination(text, afterLabel)
 					if (dest !== undefined) {
-						i = dest.closeIndex + 1
+						i = Num.increment(dest.closeIndex)
 						continue
 					}
 				} else if (text[afterLabel] === "[") {
 					const ref = parseBracketed(text, afterLabel, brackets)
 					if (ref !== undefined) {
-						i = ref.closeIndex + 1
+						i = Num.increment(ref.closeIndex)
 						continue
 					}
 				} else if (definedLabels.size > 0) {
@@ -742,22 +749,27 @@ const sanitizeInlinePass = (
 				}
 			}
 			out += "!"
-			i += 1
+			i = Num.increment(i)
 			continue
 		}
 
 		// 4. Markdown links: `[label](dest)`.
 		if (ch === "[") {
 			const label = parseBracketed(text, i, brackets)
-			if (label !== undefined && text[label.closeIndex + 1] === "(") {
-				const dest = parseLinkDestination(text, label.closeIndex + 1)
+			if (label !== undefined && text[Num.increment(label.closeIndex)] === "(") {
+				const dest = parseLinkDestination(text, Num.increment(label.closeIndex))
 				if (dest !== undefined) {
 					if (depth >= MAX_LABEL_DEPTH) {
-						out += LINK_REMOVED
-						i = dest.closeIndex + 1
+						out = `${out}${LINK_REMOVED}`
+						i = Num.increment(dest.closeIndex)
 						continue
 					}
-					const cleanLabel = sanitizeInlinePass(label.content, allowlist, definedLabels, depth + 1)
+					const cleanLabel = sanitizeInlinePass(
+						label.content,
+						allowlist,
+						definedLabels,
+						Num.increment(depth),
+					)
 					const allowed = resolveAllowedUrl(dest.rawDest, allowlist)
 					if (allowed !== undefined) {
 						// Drop links whose sole visible content was a stripped image (`[![img](evil)](safe)`).
@@ -765,14 +777,14 @@ const sanitizeInlinePass = (
 							out += `[${cleanLabel}](${serializeDest(allowed)})`
 						}
 					} else {
-						out += cleanLabel
+						out = `${out}${cleanLabel}`
 					}
-					i = dest.closeIndex + 1
+					i = Num.increment(dest.closeIndex)
 					continue
 				}
 			}
 			out += "["
-			i += 1
+			i = Num.increment(i)
 			continue
 		}
 
@@ -786,8 +798,8 @@ const sanitizeInlinePass = (
 				if (AUTOLINK_SCHEMES.has(scheme) || Str.startsWith("//")(rest)) {
 					const inner = `${autolink[1] ?? ""}:${rest}`
 					const allowed = resolveAllowedUrl(inner, allowlist)
-					out += allowed !== undefined ? `<${allowed}>` : LINK_REMOVED
-					i += autolink[0].length
+					out = `${out}${allowed !== undefined ? `<${allowed}>` : LINK_REMOVED}`
+					i = Num.sum(i, autolink[0].length)
 					continue
 				}
 			}
@@ -795,7 +807,7 @@ const sanitizeInlinePass = (
 			// Comments, CDATA, declarations and processing instructions can hide or swallow later output.
 			if (/^<[!?]/.test(tail)) {
 				out += "&lt;"
-				i += 1
+				i = Num.increment(i)
 				continue
 			}
 
@@ -803,11 +815,14 @@ const sanitizeInlinePass = (
 			if (htmlStart !== null) {
 				const isClosing = htmlStart[1] === "/"
 				const tagName = Str.toLowerCase(htmlStart[2] ?? "")
-				const afterName = i + 1 + (isClosing ? 1 : 0) + (htmlStart[2]?.length ?? 0)
+				const afterName = Num.sum(
+					Num.sum(Num.increment(i), isClosing ? 1 : 0),
+					htmlStart[2]?.length ?? 0,
+				)
 				const scanned = scanHtmlTagEnd(text, afterName)
 				const attrRegion = Str.slice(afterName, scanned.contentEnd)(text)
 				const hasAttrs = /[^\s/]/.test(attrRegion)
-				const precededByIdent = i > 0 && /[A-Za-z0-9_$]/.test(text[i - 1] ?? "")
+				const precededByIdent = i > 0 && /[A-Za-z0-9_$]/.test(text[Num.decrement(i)] ?? "")
 
 				let shouldStrip = false
 				if (DANGEROUS_HTML_TAGS.has(tagName)) {
@@ -835,12 +850,12 @@ const sanitizeInlinePass = (
 			}
 
 			out += "<"
-			i += 1
+			i = Num.increment(i)
 			continue
 		}
 
 		// 6. GFM bare URL autolinks (`https://...`, `http://...`, `www....`).
-		const prev = i > 0 ? text[i - 1] : undefined
+		const prev = i > 0 ? text[Num.decrement(i)] : undefined
 		const isW = ch === "w" || ch === "W"
 		const isH = ch === "h" || ch === "H"
 		const atUrlBoundary =
@@ -855,15 +870,15 @@ const sanitizeInlinePass = (
 						: matched
 					const allowed = resolveAllowedUrl(candidate, allowlist)
 					// GitHub links a bare `www.` as http, so emit the https URL that passed the check.
-					out += allowed !== undefined ? candidate : LINK_REMOVED
-					i += matched.length
+					out = `${out}${allowed !== undefined ? candidate : LINK_REMOVED}`
+					i = Num.sum(i, matched.length)
 					continue
 				}
 			}
 		}
 
-		out += ch ?? ""
-		i += 1
+		out = `${out}${ch ?? ""}`
+		i = Num.increment(i)
 	}
 	return out
 }
@@ -891,7 +906,7 @@ export const sanitizePrMarkdown = (markdown: string, options: SanitizePrMarkdown
 	const sanitized = Arr.map(afterRefFilter, (segment) => {
 		if (segment.kind === "fence") return segment.text
 		let current = segment.text
-		for (let pass = 0; pass < MAX_PASSES; pass++) {
+		for (let pass = 0; pass < MAX_PASSES; pass = Num.increment(pass)) {
 			const next = sanitizeInlinePass(current, allowlist, definedLabels)
 			if (next === current) return current
 			current = next

@@ -16,7 +16,7 @@ import {
 } from "@maple/domain/http/warehouse-errors"
 import type { WarehouseDriverError, WarehouseDriverFailureReason } from "./driver-error"
 import { detectQuotaSetting } from "../profiles"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { isDatasourceDefinition } from "@maple-dev/effect-orm/tinybird"
 import * as Datasources from "@maple/domain/tinybird"
 import { indexOfFrom } from "@maple/strings"
@@ -58,20 +58,21 @@ const redactInvalidTokens = (message: string): string => {
 	for (;;) {
 		const at = indexOfFrom(lower, INVALID_TOKEN_MARKER, cursor)
 		if (at === -1) break
-		let i = at + INVALID_TOKEN_MARKER.length
-		while (i < message.length && Option.exists(Str.charAt(message, i), (ch) => /\s/.test(ch))) i++
-		if (message[i] === "b") i++
+		let i = Num.sum(at, INVALID_TOKEN_MARKER.length)
+		while (i < message.length && Option.exists(Str.charAt(message, i), (ch) => /\s/.test(ch)))
+			i = Num.increment(i)
+		if (message[i] === "b") i = Num.increment(i)
 		const quote = message[i]
-		const close = quote === "'" || quote === '"' ? indexOfFrom(message, quote, i + 1) : -1
+		const close = quote === "'" || quote === '"' ? indexOfFrom(message, quote, Num.increment(i)) : -1
 		if (close === -1) {
-			out += Str.slice(cursor, i)(message)
+			out = `${out}${Str.slice(cursor, i)(message)}`
 			cursor = i
 			continue
 		}
-		out += `${Str.slice(cursor, i + 1)(message)}[redacted]${quote}`
-		cursor = close + 1
+		out += `${Str.slice(cursor, Num.increment(i))(message)}[redacted]${quote}`
+		cursor = Num.increment(close)
 	}
-	return out + Str.slice(cursor)(message)
+	return `${out}${Str.slice(cursor)(message)}`
 }
 
 const redactWarehouseCredentials = (message: string): string =>

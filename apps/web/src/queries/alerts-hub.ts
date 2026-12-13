@@ -17,7 +17,7 @@ import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Cause, Clock, Effect, Schema } from "effect"
+import { Number as Num, Cause, Clock, Effect, Schema } from "effect"
 import { listDeliveries, listDeliveriesRaw } from "../pages/alerts/model/shared/commands"
 import { listEscalationChains } from "../pages/alerts/model/shared/escalation-chains"
 import { listOnCallSchedules } from "../pages/alerts/model/shared/oncall-schedules"
@@ -152,7 +152,9 @@ export class ListServiceNamespaces extends Query.Service<ListServiceNamespaces>(
 		Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
 			const range = snapRangeForCache({
-				startTime: formatWarehouseDateTime(now - 24 * 60 * 60 * 1000),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(now, Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+				),
 				endTime: formatWarehouseDateTime(now),
 			})
 			const response = yield* getServiceOverview({ data: range })

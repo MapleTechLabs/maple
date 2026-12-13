@@ -22,7 +22,7 @@ import {
 } from "@maple/primitives"
 import * as Orm from "@maple-dev/effect-orm/database"
 import { msToSqlTimestamp } from "@maple/backend/platform/time"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { bumpPage } from "./outbox"
 
 // Status page incidents opened and resolved by an uptime monitor's alert incident, on every
@@ -329,7 +329,7 @@ const MissingAutoIncidentRow = Schema.Struct({
 })
 
 /** How long after an alert opens the repair still opens its missing page incidents. */
-export const AUTO_INCIDENT_OPEN_RETRY_MS = 15 * 60_000
+export const AUTO_INCIDENT_OPEN_RETRY_MS = Num.multiply(15, 60_000)
 
 /**
  * Opens page incidents the open hook missed (it runs after the alert commit, bounded, and may
@@ -355,7 +355,7 @@ export const repairMissingAutoIncidents = (db: MapleDb, at: number) =>
 				WHERE a.status <> 'resolved'
 					AND a.flow_id IS NULL
 					AND a.severity = 'critical'
-					AND a.first_triggered_at >= ${msToSqlTimestamp(at - AUTO_INCIDENT_OPEN_RETRY_MS)}::timestamptz
+					AND a.first_triggered_at >= ${msToSqlTimestamp(Num.subtract(at, AUTO_INCIDENT_OPEN_RETRY_MS))}::timestamptz
 					AND i.id IS NULL
 				ORDER BY first_triggered_ms
 				LIMIT ${AUTO_INCIDENT_REPAIR_BATCH}`,
@@ -371,7 +371,7 @@ export const repairMissingAutoIncidents = (db: MapleDb, at: number) =>
 				}),
 			),
 		)
-		return Arr.reduce(counts, 0, (sum, n) => sum + n)
+		return Arr.reduce(counts, 0, (sum, n) => Num.sum(sum, n))
 	})
 
 /** Auto incidents one repair pass resolves at most. */
@@ -414,5 +414,5 @@ export const repairOrphanedAutoIncidents = (db: MapleDb, at: number) =>
 				}),
 			),
 		)
-		return Arr.reduce(counts, 0, (sum, n) => sum + n)
+		return Arr.reduce(counts, 0, (sum, n) => Num.sum(sum, n))
 	})

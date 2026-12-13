@@ -1,7 +1,7 @@
 import type { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import { canonicalJSON, normalizeCacheSetArrays } from "@maple/query-client"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import { parseWarehouseDateTime } from "../datetime"
 import type { BucketCacheSegmentData, StoredBucket } from "./types"
 
@@ -15,7 +15,7 @@ const sha256Hex = async (input: string): Promise<string> => {
 	const view = new Uint8Array(digest)
 	let out = ""
 	for (const byte of view) {
-		out += Str.padStart(2, "0")(byte.toString(16))
+		out = `${out}${Str.padStart(2, "0")(byte.toString(16))}`
 	}
 	return out
 }
@@ -67,8 +67,8 @@ export const isBucketCacheSegmentData = (
 			Number.isFinite(cachedBucket.endMs) &&
 			cachedBucket.startMs >= expected.segmentStartMs &&
 			cachedBucket.endMs <= expected.segmentEndMs &&
-			cachedBucket.endMs - cachedBucket.startMs === expected.bucketMs &&
-			cachedBucket.startMs % expected.bucketMs === 0 &&
+			Num.subtract(cachedBucket.endMs, cachedBucket.startMs) === expected.bucketMs &&
+			Num.remainder(cachedBucket.startMs, expected.bucketMs) === 0 &&
 			Arr.isArray(cachedBucket.points) &&
 			Arr.every(cachedBucket.points, (point: unknown) => {
 				if (point === null || typeof point !== "object") return false

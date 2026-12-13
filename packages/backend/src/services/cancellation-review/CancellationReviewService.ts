@@ -17,7 +17,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { CancellationReviews } from "@maple/db/tables"
 import { isActivePlanSubscription, isPlanSubscription } from "@maple/domain/billing"
 import { OrgId } from "@maple/domain/http"
-import { Cause, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Cause, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { FetchHttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -56,7 +56,7 @@ export interface CancellationToReview extends Omit<PlanCancellation, "orgId"> {
  * longest a review can run (evidence, then the model), so a second delivery
  * waits rather than posting beside it.
  */
-const CLAIM_LEASE_MS = 5 * 60 * 1000
+const CLAIM_LEASE_MS = Num.multiply(Num.multiply(5, 60), 1000)
 
 /** One destination's post, after which the report is out there. */
 const POST_TIMEOUT = "30 seconds"
@@ -169,7 +169,10 @@ export class CancellationReviewService extends Context.Service<
 							return { id: existing.id, state: "posted" as const }
 						}
 						// Unposted and recently touched: another delivery is on it.
-						if (existing.postedAt === null && nowMs - existing.updatedAt < CLAIM_LEASE_MS) {
+						if (
+							existing.postedAt === null &&
+							Num.subtract(nowMs, existing.updatedAt) < CLAIM_LEASE_MS
+						) {
 							return { id: existing.id, state: "busy" as const }
 						}
 						// Take it over, unless another delivery took it between the read and here.

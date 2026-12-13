@@ -5,7 +5,7 @@
  */
 import { normalizeRepoFullName } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, type V2Investigation } from "@maple/domain/http/v2"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 
 export const AGENT_TARGETS = ["claude-code", "cursor", "vscode"] as const
 export type AgentTarget = (typeof AGENT_TARGETS)[number]
@@ -54,7 +54,7 @@ const clip = (text: string, max: number): string => {
 	const chars = Array.from(Str.trim(text))
 	return chars.length <= max
 		? Arr.join(chars, "")
-		: `${Str.trimEnd(Arr.join(chars.slice(0, max - 1), ""))}…`
+		: `${Str.trimEnd(Arr.join(chars.slice(0, Num.decrement(max)), ""))}…`
 }
 
 /** One line: telemetry and model text cannot open a new markdown block inside the prompt. */
@@ -235,7 +235,7 @@ const sections = (input: HandoffInput, detail: Detail): ReadonlyArray<Section> =
 			: []),
 		{
 			dropOrder: 0,
-			lines: ["", "Please:", ...Arr.map(steps, (step, index) => `${index + 1}. ${step}`)],
+			lines: ["", "Please:", ...Arr.map(steps, (step, index) => `${Num.increment(index)}. ${step}`)],
 		},
 	]
 }

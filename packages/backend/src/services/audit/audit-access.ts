@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Array as Arr,
 	Context,
 	Effect,
@@ -75,9 +76,11 @@ const recordableParams = (value: unknown, depth: number): Schema.Json => {
 	if (depth > MAX_PARAMS_DEPTH) return TOO_DEEP
 	if (typeof value === "string") return redactWholeUrlSecrets(value)
 	if (typeof value === "number" || typeof value === "boolean" || value === null) return value
-	if (Arr.isArray(value)) return Arr.map(value, (item) => recordableParams(item, depth + 1))
+	if (Arr.isArray(value)) return Arr.map(value, (item) => recordableParams(item, Num.increment(depth)))
 	if (!Predicate.isObject(value)) return null
-	return Rec.map(Rec.filter(value, Predicate.isNotUndefined), (item) => recordableParams(item, depth + 1))
+	return Rec.map(Rec.filter(value, Predicate.isNotUndefined), (item) =>
+		recordableParams(item, Num.increment(depth)),
+	)
 }
 
 /** Pathname only — strips any query string or fragment so query tokens never enter audit metadata. */

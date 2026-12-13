@@ -7,7 +7,7 @@ import {
 	tierForWidth,
 	type PlacedWidget,
 } from "./grid-breakpoints"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 // No cast: placement reads `id` and `layout`, and nothing else. That is the
 // whole reason a redacted share widget can go through the same projection as a
@@ -125,8 +125,8 @@ describe("projectLayout", () => {
 				for (const [index, top] of rowTops.entries()) {
 					const next = rowTops[index + 1]
 					if (next === undefined) continue
-					const tallest = Math.max(
-						...Arr.map(
+					const tallest = Num.ReducerMax.combineAll(
+						Arr.map(
 							Arr.filter(projected, (l) => l.y === top),
 							(l) => l.h,
 						),

@@ -1,6 +1,6 @@
 import type { TimeseriesPoint, TracesTimeseriesQuery } from "@maple/domain/query-engine"
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
-import { Array as Arr, DateTime, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Record as Rec, String as Str } from "effect"
 import { floorToBucketMs } from "../datetime"
 
 export interface BucketFillOptions {
@@ -12,13 +12,17 @@ export interface BucketFillOptions {
 const TINYBIRD_DATETIME_RE = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(\.\d+)?$/
 
 const buildBucketTimeline = (startMs: number, endMs: number, bucketSeconds: number): string[] => {
-	const bucketMs = bucketSeconds * 1000
+	const bucketMs = Num.multiply(bucketSeconds, 1000)
 	const firstBucketMs = floorToBucketMs(startMs, bucketSeconds)
 	const lastBucketMs = floorToBucketMs(endMs, bucketSeconds)
 	const timeline: string[] = []
 
-	for (let bucketMsCursor = firstBucketMs; bucketMsCursor <= lastBucketMs; bucketMsCursor += bucketMs) {
-		timeline.push(new Date(bucketMsCursor).toISOString())
+	for (
+		let bucketMsCursor = firstBucketMs;
+		bucketMsCursor <= lastBucketMs;
+		bucketMsCursor = Num.sum(bucketMsCursor, bucketMs)
+	) {
+		timeline.push(DateTime.formatIso(DateTime.makeUnsafe(bucketMsCursor)))
 	}
 
 	return timeline
@@ -40,15 +44,15 @@ export const normalizeBucket = (bucket: string | Date | DateTime.Utc): string =>
 	const tinybirdDateTimeMatch = Str.match(TINYBIRD_DATETIME_RE)(raw)
 	if (Option.isSome(tinybirdDateTimeMatch)) {
 		const [, datePart, timePart, fractional = ""] = tinybirdDateTimeMatch.value
-		const normalized = new Date(`${datePart}T${timePart}${fractional}Z`)
-		if (!Number.isNaN(normalized.getTime())) {
-			return normalized.toISOString()
+		const normalized = DateTime.make(`${datePart}T${timePart}${fractional}Z`)
+		if (Option.isSome(normalized)) {
+			return DateTime.formatIso(normalized.value)
 		}
 	}
 
-	const parsed = new Date(raw)
-	if (!Number.isNaN(parsed.getTime())) {
-		return parsed.toISOString()
+	const parsed = DateTime.make(raw)
+	if (Option.isSome(parsed)) {
+		return DateTime.formatIso(parsed.value)
 	}
 
 	return raw

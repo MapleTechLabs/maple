@@ -7,7 +7,7 @@
  * missed two waits, further sandbox calls for that repository are refused at once.
  */
 import type { SandboxError } from "@maple/backend/services/sandbox/contract"
-import { Array as Arr, Effect, Ref, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Ref, String as Str } from "effect"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { fromSandboxError } from "../mcp/lib/source-errors"
 import type { McpToolResult } from "../mcp/tools/types"
@@ -64,8 +64,11 @@ const next = (state: RepositoryState, ref: string, result: McpToolResult): Repos
 	}
 	if (result.failureCategory === "unavailable") return { ...state, down: true }
 	if (result.failureCategory === "not_ready") {
-		const missedWaits = new Map(state.missedWaits).set(ref, (state.missedWaits.get(ref) ?? 0) + 1)
-		const missed = Arr.reduce(Arr.fromIterable(missedWaits.values()), 0, (sum, n) => sum + n)
+		const missedWaits = new Map(state.missedWaits).set(
+			ref,
+			Num.increment(state.missedWaits.get(ref) ?? 0),
+		)
+		const missed = Arr.reduce(Arr.fromIterable(missedWaits.values()), 0, (sum, n) => Num.sum(sum, n))
 		return { missedWaits, down: missed >= MAX_CHECKOUT_WAITS }
 	}
 	return state

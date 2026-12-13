@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
-import { Clock, DateTime, Effect, Schema } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema } from "effect"
 import { AlertMaintenanceWindowCreateRequest, MAINTENANCE_WEEKDAYS } from "@maple/domain/http"
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
 import { parseWarehouseDateTime } from "@maple/query-engine"
@@ -15,7 +15,7 @@ import { doc } from "../lib/tool-doc"
 const decodeCreateRequest = Schema.decodeUnknownEffect(AlertMaintenanceWindowCreateRequest)
 const isoAt = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 /** Checked before any date maths, so an absurd duration cannot overflow the end time. */
-const MAX_ONCE_DURATION_MINUTES = 30 * 24 * 60
+const MAX_ONCE_DURATION_MINUTES = Num.multiply(Num.multiply(30, 24), 60)
 
 /** Only the matcher lists that hold a value, so an empty list never reaches the service. */
 const nonEmpty = <K extends string>(key: K, values: ReadonlyArray<string> | undefined) =>
@@ -70,7 +70,7 @@ const scheduleFrom = Effect.fnUntraced(function* (params: ScheduleParams) {
 	const startsAtMs = params.starts_at === undefined ? nowMs : parseWarehouseDateTime(params.starts_at)
 	const endsAtMs =
 		params.ends_at === undefined
-			? startsAtMs + (params.duration_minutes ?? 0) * 60_000
+			? Num.sum(startsAtMs, Num.multiply(params.duration_minutes ?? 0, 60_000))
 			: parseWarehouseDateTime(params.ends_at)
 	return { _tag: "once", startsAt: isoAt(startsAtMs), endsAt: isoAt(endsAtMs) }
 })

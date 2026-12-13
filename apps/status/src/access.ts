@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/status-page-access"
 import type { StatusPageSnapshot } from "@maple/domain/status-page"
 import { ACCESS_FIELD, renderAccessPage } from "@maple/status-page"
-import { Effect, Result, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Result, Array as Arr, String as Str } from "effect"
 import { readFormData } from "./break-glass"
 import { clientRateLimitKey } from "./client-key"
 import type { StatusEnv, StatusStorageError } from "./ports"
@@ -115,7 +115,7 @@ export const postAccess = (
 		const cookie = yield* signStatusPageAccess(
 			hash,
 			snapshot.pageId,
-			env.nowMs + STATUS_PAGE_ACCESS_MAX_AGE_SECONDS * 1000,
+			Num.sum(env.nowMs, Num.multiply(STATUS_PAGE_ACCESS_MAX_AGE_SECONDS, 1000)),
 		)
 		// Host-only and scoped to the page's path, so another page on Maple's shared host never gets it.
 		return redirect(`${basePath}/`, {

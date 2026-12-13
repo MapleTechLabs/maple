@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Mount } from "effect/ui"
-import { Effect, Schema, Stream, Array as Arr, Option } from "effect"
+import { Number as Num, Effect, Schema, Stream, Array as Arr, Option } from "effect"
 
 // The message scroller's scrolling half: open at the end and follow it; a new user turn is anchored
 // near the top (a spacer below the thread makes room) with 64 px of the previous turn peeking above,
@@ -51,14 +51,20 @@ export const attachScroller = (root: Element, focusMessageId: string | null): ((
 	const contentBottom = (): number => {
 		const top = viewport.getBoundingClientRect().top
 		const pad = paddings()
-		return Arr.reduce(items(), pad.start + pad.end, (bottom, item) =>
-			Math.max(bottom, item.getBoundingClientRect().bottom - top + viewport.scrollTop + pad.end),
+		return Arr.reduce(items(), Num.sum(pad.start, pad.end), (bottom, item) =>
+			Num.ReducerMax.combine(
+				bottom,
+				Num.sum(
+					Num.sum(Num.subtract(item.getBoundingClientRect().bottom, top), viewport.scrollTop),
+					pad.end,
+				),
+			),
 		)
 	}
 	const setSpacer = (height: number) => {
 		const spacer = spacerOf()
 		if (spacer === null) return
-		const value = Math.max(0, Math.ceil(height))
+		const value = Num.ReducerMax.combine(0, Math.ceil(height))
 		const gap = px(getComputedStyle(content).rowGap)
 		spacer.hidden = value === 0
 		spacer.style.height = `${value}px`
@@ -67,15 +73,16 @@ export const attachScroller = (root: Element, focusMessageId: string | null): ((
 	const syncButton = () => {
 		const isEnd =
 			mode !== "following-bottom" &&
-			contentBottom() - viewport.scrollTop - viewport.clientHeight > EDGE_THRESHOLD
+			Num.subtract(Num.subtract(contentBottom(), viewport.scrollTop), viewport.clientHeight) >
+				EDGE_THRESHOLD
 		if (!(button instanceof HTMLElement)) return
 		button.dataset.active = String(isEnd)
 		button.toggleAttribute("inert", !isEnd)
 		button.tabIndex = isEnd ? 0 : -1
 	}
 	const scrollTo = (top: number, behavior: ScrollBehavior) => {
-		const target = Math.max(0, top)
-		if (Math.abs(viewport.scrollTop - target) <= HALF_PIXEL) viewport.scrollTop = target
+		const target = Num.ReducerMax.combine(0, top)
+		if (Math.abs(Num.subtract(viewport.scrollTop, target)) <= HALF_PIXEL) viewport.scrollTop = target
 		else viewport.scrollTo({ top: target, behavior })
 		syncButton()
 	}
@@ -83,23 +90,27 @@ export const attachScroller = (root: Element, focusMessageId: string | null): ((
 		setSpacer(0)
 		anchored = null
 		mode = "following-bottom"
-		scrollTo(viewport.scrollHeight - viewport.clientHeight, behavior)
+		scrollTo(Num.subtract(viewport.scrollHeight, viewport.clientHeight), behavior)
 	}
 	const anchorTo = (element: HTMLElement) => {
-		const offset =
-			element.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop
-		const target = offset - paddings().start - PREVIOUS_PEEK
-		setSpacer(target + viewport.clientHeight - contentBottom())
+		const offset = Num.sum(
+			Num.subtract(element.getBoundingClientRect().top, viewport.getBoundingClientRect().top),
+			viewport.scrollTop,
+		)
+		const target = Num.subtract(Num.subtract(offset, paddings().start), PREVIOUS_PEEK)
+		setSpacer(Num.subtract(Num.sum(target, viewport.clientHeight), contentBottom()))
 		anchored = element
 		mode = "anchored-to-message"
 		scrollTo(target, "auto")
 	}
 	/** A permalink's message at the top, left where it lands. */
 	const jumpTo = (element: HTMLElement, behavior: ScrollBehavior = "auto") => {
-		const offset =
-			element.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop
-		const target = offset - paddings().start
-		setSpacer(target + viewport.clientHeight - contentBottom())
+		const offset = Num.sum(
+			Num.subtract(element.getBoundingClientRect().top, viewport.getBoundingClientRect().top),
+			viewport.scrollTop,
+		)
+		const target = Num.subtract(offset, paddings().start)
+		setSpacer(Num.subtract(Num.sum(target, viewport.clientHeight), contentBottom()))
 		anchored = null
 		mode = "settling-jump"
 		scrollTo(target, behavior)

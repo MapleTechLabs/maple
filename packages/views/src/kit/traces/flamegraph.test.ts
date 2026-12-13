@@ -1,10 +1,17 @@
 // @effect-diagnostics experimentalApiUsage:off
+import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
 import { describe, expect, test } from "vitest"
 import { FIXTURE_START, spanIdOf, spanNode, traceOf } from "../../fixtures/trace-fixture"
 import { flamegraphInputOf, FlamegraphMessage, type FlamegraphModel, flamegraphStep } from "./Flamegraph"
 
 // root 0-100; two overlapping children (a 0-40, b 30-70) and a grandchild c 10-30 under a.
-const at = (offsetMs: number) => new Date(new Date(FIXTURE_START).getTime() + offsetMs).toISOString()
+const at = (offsetMs: number) =>
+	DateTime.formatIso(
+		DateTime.makeUnsafe(
+			(Option.getOrUndefined(DateTime.make(FIXTURE_START))?.epochMilliseconds ?? Number.NaN) + offsetMs,
+		),
+	)
 const node = (id: string, depth: number, startMs: number, durationMs: number, children = [] as const) =>
 	spanNode(id, depth, children, { startTime: at(startMs), durationMs })
 const trace = traceOf(

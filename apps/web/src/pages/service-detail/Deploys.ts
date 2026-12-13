@@ -7,7 +7,7 @@ import { shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
 import { IssueSeverity } from "@maple/domain/http"
 import * as AsyncData from "@maple/views/data/async-data"
-import { Schema, Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str, Option } from "effect"
 import { docsUrl } from "../../kit/docs"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import {
@@ -293,7 +293,7 @@ const deploysReady = (h: H, model: Detail, clock: Clock) => {
 	const rowLabel = showEnvironment ? "check" : "version"
 	const isExpanded = model.isDeploysExpanded
 	const visible = deploys.slice(0, isExpanded ? DEPLOYS_EXPANDED : DEPLOYS_RAIL)
-	const hiddenCount = deploys.length - visible.length
+	const hiddenCount = Num.subtract(deploys.length, visible.length)
 	return deploysFrame(
 		h,
 		deploys.length === 0

@@ -20,7 +20,7 @@ import {
 import { HEADROOM_FILL, HEADROOM_TEXT } from "../model/shared/headroom-tone"
 import { ruleHref } from "../../../kit/alert-links"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
 import { EmptyMessage } from "@maple/views/kit/Empty"
@@ -33,7 +33,7 @@ import { RowLink } from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 
-const HOUR_MS = 60 * 60 * 1000
+const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 const MAX_LANES = 8
 const MAX_HEADROOM_ROWS = 8
 // Below `sm` the bar has no room: the row keeps the name, the value and when it was checked.
@@ -55,18 +55,23 @@ export const fireStrip = <M>(
 		resolved.length === 0
 			? "n/a"
 			: formatResolutionDuration(
-					Arr.reduce(
-						resolved,
-						0,
-						(sum, i) =>
-							sum +
-							(toEpochMs(i.resolvedAt ?? i.firstTriggeredAt) - toEpochMs(i.firstTriggeredAt)),
-					) / resolved.length,
+					Num.divideUnsafe(
+						Arr.reduce(resolved, 0, (sum, i) =>
+							Num.sum(
+								sum,
+								Num.subtract(
+									toEpochMs(i.resolvedAt ?? i.firstTriggeredAt),
+									toEpochMs(i.firstTriggeredAt),
+								),
+							),
+						),
+						resolved.length,
+					),
 				)
 	const shown = lanes.slice(0, MAX_LANES)
 	const fired = new Set(Arr.map(lanes, (lane) => lane.ruleId))
 	const quiet = Arr.filter(enabledRuleIds, (id) => !fired.has(id)).length
-	const hiddenFired = lanes.length - shown.length
+	const hiddenFired = Num.subtract(lanes.length, shown.length)
 	const footer = Arr.join(
 		Arr.filter(
 			[
@@ -77,7 +82,7 @@ export const fireStrip = <M>(
 		),
 		" · ",
 	)
-	const span = range.max - range.min
+	const span = Num.subtract(range.max, range.min)
 
 	return h.section
 		.class("space-y-3")
@@ -100,8 +105,11 @@ export const fireStrip = <M>(
 				.children(
 					h.span(footer),
 					HStack(h, { align: "stretch", justify: "between" }).children(
-						h.span(String(Math.round(span / HOUR_MS)), "h ago"),
-						h.span(String(Math.round(span / HOUR_MS / 2)), "h ago"),
+						h.span(String(Num.round(Num.divideUnsafe(span, HOUR_MS), 0)), "h ago"),
+						h.span(
+							String(Num.round(Num.divideUnsafe(Num.divideUnsafe(span, HOUR_MS), 2), 0)),
+							"h ago",
+						),
 						h.span("Now"),
 					),
 				),
@@ -139,8 +147,8 @@ export const fireLaneRow = <M>(h: Html.H<M>, lane: FireLane) =>
 						.attr(
 							"style",
 							styleText({
-								left: `${bar.start * 100}%`,
-								width: `${(bar.end - bar.start) * 100}%`,
+								left: `${Num.multiply(bar.start, 100)}%`,
+								width: `${Num.multiply(Num.subtract(bar.end, bar.start), 100)}%`,
 							}),
 						),
 				),
@@ -228,7 +236,7 @@ export const ruleValue = (rule: AlertRuleDocument, value: number): string => {
 
 export const headroomList = <M>(h: Html.H<M>, rows: ReadonlyArray<RuleHeadroom>, now: number) => {
 	const shown = rows.slice(0, MAX_HEADROOM_ROWS)
-	const hidden = rows.length - shown.length
+	const hidden = Num.subtract(rows.length, shown.length)
 	return h.section
 		.class("space-y-3")
 		.children(
@@ -287,12 +295,12 @@ export const headroomRow = <M>(h: Html.H<M>, row: RuleHeadroom, now: number) => 
 				.children(
 					closeness !== null
 						? [
-								h.span
-									.class(barFillClass(HEADROOM_FILL[tone]))
-									.attr(
-										"style",
-										styleText({ width: `${Math.max(closeness * 100, 1.5)}%` }),
-									),
+								h.span.class(barFillClass(HEADROOM_FILL[tone])).attr(
+									"style",
+									styleText({
+										width: `${Num.ReducerMax.combine(Num.multiply(closeness, 100), 1.5)}%`,
+									}),
+								),
 							]
 						: [],
 					h.span

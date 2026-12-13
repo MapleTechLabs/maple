@@ -27,3 +27,19 @@ const check = <S extends Schema.Json>(name: string, cases: Record<string, Scenar
 check("AlertAllClear", allClearCases)
 check("AlertDeliveryLease", leaseCases)
 check("AlertFlowRun", flowCases)
+
+// `terminal` keeps a lost transition visible: without Tick, a run stops before its clock bound.
+const withoutTick = <S extends Schema.Json>(model: Oracle.Model<S>): Oracle.Model<S> => ({
+	...model,
+	next: (s) => Arr.filter(Arr.fromIterable(model.next(s)), ([action]) => action !== "Tick"),
+})
+describe("dropped transitions", () => {
+	it("AlertDeliveryLease deadlocks without Tick", () => {
+		const { model, invariants } = leaseCases.Shipped
+		expect(Oracle.explore(withoutTick(model), invariants)).toMatchObject({ _tag: "Deadlock" })
+	})
+	it("AlertFlowRun deadlocks without Tick", () => {
+		const { model, invariants } = flowCases.Shipped
+		expect(Oracle.explore(withoutTick(model), invariants)).toMatchObject({ _tag: "Deadlock" })
+	})
+})

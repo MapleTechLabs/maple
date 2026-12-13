@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 // The traces list's filters from the hash query.
 
 export interface TraceFilters {
@@ -33,7 +33,7 @@ export const durationBoundsOf = (filters: TraceFilters) => ({
 export const parseNonNegativeInt = (raw: string | null): number | undefined => {
 	if (!raw) return undefined
 	const parsed = Number(raw)
-	return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : undefined
+	return Number.isFinite(parsed) && parsed >= 0 ? Num.round(parsed, 0) : undefined
 }
 
 export const FILTER_KEYS = [

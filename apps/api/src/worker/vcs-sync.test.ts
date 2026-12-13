@@ -5,7 +5,7 @@ import {
 	VcsSyncService,
 	type VcsSyncServiceApi,
 } from "@maple/backend/services/integrations/vcs/VcsSyncService"
-import { Effect, Layer, Schema, String as Str } from "effect"
+import { DateTime, Effect, Layer, Schema, String as Str } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { processBatch, processPlacedBatch, recordExhaustedBatch } from "../vcs-sync-runtime"
 import { handOffVcsSyncBatch, serveVcsSyncBatch } from "./vcs-sync"
@@ -55,7 +55,7 @@ const syncService = (exhausted: Array<unknown>) =>
 /** A delivered message that records what the consumer decided for it. */
 const message = (id: string, kind: string, settled: Array<string>, attempts = 1): Message => ({
 	id,
-	timestamp: new Date(0),
+	timestamp: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
 	body: job(kind),
 	attempts,
 	ack: () => settled.push(`${id}:ack`),

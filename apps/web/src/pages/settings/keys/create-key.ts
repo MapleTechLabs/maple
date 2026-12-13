@@ -7,7 +7,7 @@ import * as Policy from "@maple/domain/policy"
 import { Command, UiSchema } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { type ApiKeyCreateOptions, buildApiKeyCreatePayload } from "./api-key-create-payload"
 import { MapleApiV2Client } from "../../../platform/api-clients"
@@ -184,7 +184,9 @@ export const createRequest = (model: CreateKeyModel, props: CreateKeyProps) => {
 	if (!canCreate(model, props)) return Option.none()
 	const scopes = restrictedScopes(model, props)
 	const expiry: ApiKeyCreateOptions =
-		model.expiration === "never" ? {} : { expiresInSeconds: Number(model.expiration) * 86_400 }
+		model.expiration === "never"
+			? {}
+			: { expiresInSeconds: Num.multiply(Number(model.expiration), 86_400) }
 	const options: ApiKeyCreateOptions = scopes === undefined ? expiry : { ...expiry, scopes }
 	return Option.some({
 		kind: props.kind,

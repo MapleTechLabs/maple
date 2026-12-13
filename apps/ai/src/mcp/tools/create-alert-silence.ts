@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
-import { Clock, DateTime, Effect, Schema } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema } from "effect"
 import { AlertSilenceCreateRequest } from "@maple/domain/http"
 import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
 import { parseWarehouseDateTime } from "@maple/query-engine"
@@ -9,7 +9,7 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
 const decodeCreateRequest = Schema.decodeUnknownEffect(AlertSilenceCreateRequest)
-const MAX_DURATION_MINUTES = 30 * 24 * 60
+const MAX_DURATION_MINUTES = Num.multiply(Num.multiply(30, 24), 60)
 const isoAt = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 /** Only the matcher lists that hold a value, so an empty list never reaches the service. */
@@ -87,7 +87,7 @@ export const createAlertSilenceAction = (family: McpToolFamilyBuilder<"manage_al
 				params.starts_at === undefined ? nowMs : parseWarehouseDateTime(params.starts_at)
 			const endsAtMs =
 				params.ends_at === undefined
-					? startsAtMs + (params.duration_minutes ?? 0) * 60_000
+					? Num.sum(startsAtMs, Num.multiply(params.duration_minutes ?? 0, 60_000))
 					: parseWarehouseDateTime(params.ends_at)
 			const request = yield* decodeCreateRequest({
 				reason: params.reason,

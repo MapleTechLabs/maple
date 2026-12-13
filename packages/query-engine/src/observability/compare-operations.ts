@@ -1,4 +1,4 @@
-import { Effect, Array as Arr, Order, Result } from "effect"
+import { Number as Num, Effect, Array as Arr, Order, Result } from "effect"
 import * as CH from "../ch"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import { zScore, MIN_COUNT, MIN_RATIO, MIN_Z } from "./significance"
@@ -37,8 +37,10 @@ const FLAG_RANK = {
 } as const satisfies Record<OperationFlag, number>
 
 const byRank = Order.combine(
-	Order.mapInput(Order.Number, (c: OperationChange) => Math.min(...Arr.map(c.flags, (f) => FLAG_RANK[f]))),
-	Order.mapInput(Order.Number, (c: OperationChange) => -(c.after.spans + c.before.spans)),
+	Order.mapInput(Order.Number, (c: OperationChange) =>
+		Num.ReducerMin.combineAll(Arr.map(c.flags, (f) => FLAG_RANK[f])),
+	),
+	Order.mapInput(Order.Number, (c: OperationChange) => -Num.sum(c.after.spans, c.before.spans)),
 )
 
 // Significance is tested on the span rows actually stored; ratios use sampling-weighted counts,
@@ -52,16 +54,26 @@ const volumeFlag = (
 ): OperationFlag | undefined => {
 	const a = after?.spanCount ?? 0
 	const b = before?.spanCount ?? 0
-	if (Math.max(a, b) < MIN_COUNT || Math.abs(zScore(a, nA.spans, b, nB.spans)) < MIN_Z) return undefined
+	if (Num.ReducerMax.combine(a, b) < MIN_COUNT || Math.abs(zScore(a, nA.spans, b, nB.spans)) < MIN_Z)
+		return undefined
 	// An operation missing from a window cut at the cap may just have ranked below the cut.
 	if (before === undefined) return absent.before ? undefined : "new"
 	if (after === undefined) return absent.after ? undefined : "gone"
-	const ratio = after.estimatedSpanCount / nA.estimated / (before.estimatedSpanCount / nB.estimated)
-	return ratio >= MIN_RATIO ? "volume_up" : ratio <= 1 / MIN_RATIO ? "volume_down" : undefined
+	const ratio = Num.divideUnsafe(
+		Num.divideUnsafe(after.estimatedSpanCount, nA.estimated),
+		Num.divideUnsafe(before.estimatedSpanCount, nB.estimated),
+	)
+	return ratio >= MIN_RATIO
+		? "volume_up"
+		: ratio <= Num.divideUnsafe(1, MIN_RATIO)
+			? "volume_down"
+			: undefined
 }
 
 const weightedErrorRate = (row: OperationWindowRow | undefined) =>
-	row !== undefined && row.estimatedSpanCount > 0 ? row.estimatedErrorCount / row.estimatedSpanCount : 0
+	row !== undefined && row.estimatedSpanCount > 0
+		? Num.divideUnsafe(row.estimatedErrorCount, row.estimatedSpanCount)
+		: 0
 
 const errorFlag = (
 	before: OperationWindowRow | undefined,
@@ -72,27 +84,35 @@ const errorFlag = (
 	const ea = after?.errorCount ?? 0
 	const b = before?.spanCount ?? 0
 	const a = after?.spanCount ?? 0
-	if (a === 0 || Math.max(ea, eb) < MIN_COUNT) return undefined
+	if (a === 0 || Num.ReducerMax.combine(ea, eb) < MIN_COUNT) return undefined
 	// A new operation that fails is an emerging error even without a baseline, unless the
 	// baseline was cut at the cap and may simply not list it.
 	if (b === 0) return ea >= MIN_COUNT && !absent.before ? "errors_up" : undefined
 	if (Math.abs(zScore(ea, a, eb, b)) < MIN_Z) return undefined
 	const rateB = weightedErrorRate(before)
-	const ratio = rateB === 0 ? Infinity : weightedErrorRate(after) / rateB
-	return ratio >= MIN_RATIO ? "errors_up" : ratio <= 1 / MIN_RATIO ? "errors_down" : undefined
+	const ratio = rateB === 0 ? Infinity : Num.divideUnsafe(weightedErrorRate(after), rateB)
+	return ratio >= MIN_RATIO
+		? "errors_up"
+		: ratio <= Num.divideUnsafe(1, MIN_RATIO)
+			? "errors_down"
+			: undefined
 }
 
 const latencyFlag = (before: OperationWindowRow | undefined, after: OperationWindowRow | undefined) => {
 	if (before === undefined || after === undefined) return undefined
 	if (before.spanCount < LATENCY_MIN_SPANS || after.spanCount < LATENCY_MIN_SPANS) return undefined
-	const delta = after.p95DurationMs - before.p95DurationMs
+	const delta = Num.subtract(after.p95DurationMs, before.p95DurationMs)
 	if (Math.abs(delta) < LATENCY_MIN_DELTA_MS || before.p95DurationMs <= 0) return undefined
-	const ratio = after.p95DurationMs / before.p95DurationMs
-	return ratio >= LATENCY_RATIO ? "slower" : ratio <= 1 / LATENCY_RATIO ? "faster" : undefined
+	const ratio = Num.divideUnsafe(after.p95DurationMs, before.p95DurationMs)
+	return ratio >= LATENCY_RATIO
+		? "slower"
+		: ratio <= Num.divideUnsafe(1, LATENCY_RATIO)
+			? "faster"
+			: undefined
 }
 
 const side = (row: OperationWindowRow | undefined) => ({
-	spans: Math.round(row?.estimatedSpanCount ?? 0),
+	spans: Num.round(row?.estimatedSpanCount ?? 0, 0),
 	errorRate: weightedErrorRate(row),
 	p95Ms: row?.p95DurationMs ?? 0,
 })
@@ -110,8 +130,8 @@ export const diffOperations = (
 	const cap = opts.perWindowCap ?? OPERATIONS_PER_WINDOW
 	const absentUnknown = { before: before.length >= cap, after: after.length >= cap }
 	const totals = (rows: ReadonlyArray<OperationWindowRow>): Totals => ({
-		spans: Arr.reduce(rows, 0, (n, r) => n + r.spanCount),
-		estimated: Arr.reduce(rows, 0, (n, r) => n + r.estimatedSpanCount),
+		spans: Arr.reduce(rows, 0, (n, r) => Num.sum(n, r.spanCount)),
+		estimated: Arr.reduce(rows, 0, (n, r) => Num.sum(n, r.estimatedSpanCount)),
 	})
 	const nB = totals(before)
 	const nA = totals(after)
@@ -137,7 +157,7 @@ export const diffOperations = (
 	return {
 		operations: Arr.take(Arr.sort(changed, byRank), opts.limit ?? DEFAULT_LIMIT),
 		changed: changed.length,
-		unchanged: names.length - changed.length,
+		unchanged: Num.subtract(names.length, changed.length),
 	}
 }
 
@@ -171,7 +191,10 @@ export const compareOperations = Effect.fn("Observability.compareOperations")(fu
 	})
 
 	const total = (rows: ReadonlyArray<OperationWindowRow>) =>
-		Math.round(Arr.reduce(rows, 0, (n, r) => n + r.estimatedSpanCount))
+		Num.round(
+			Arr.reduce(rows, 0, (n, r) => Num.sum(n, r.estimatedSpanCount)),
+			0,
+		)
 	return {
 		before: { timeRange: input.before, spans: total(before), operations: before.length },
 		after: { timeRange: input.after, spans: total(after), operations: after.length },

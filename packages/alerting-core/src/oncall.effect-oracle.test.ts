@@ -503,7 +503,7 @@ const rangeDays = (plan: Plan): ReadonlyArray<number> => {
 	const first = localDay(plan.schedule.timeZone, plan.fromMs)
 	const last = localDay(
 		plan.schedule.timeZone,
-		Math.max(plan.fromMs, Math.min(plan.toMs, plan.fromMs + 40 * DAY_MS)),
+		Num.ReducerMax.combine(plan.fromMs, Num.ReducerMin.combine(plan.toMs, plan.fromMs + 40 * DAY_MS)),
 	)
 	return Arr.range(first, last)
 }
@@ -516,7 +516,7 @@ const reached = (plan: Plan, _observed: Observed, expected: Expected): ReadonlyA
 		l.rotation.kind === "custom" ? [] : [l.rotation.handoffTime],
 	)
 	const days = handoffs.length === 0 ? [] : rangeDays(plan)
-	const hi = Math.min(plan.toMs, plan.fromMs + (plan.rangeLimitMs ?? 90 * DAY_MS))
+	const hi = Num.ReducerMin.combine(plan.toMs, plan.fromMs + (plan.rangeLimitMs ?? 90 * DAY_MS))
 	const cutPastLookaround = Arr.some(expected.onCallAt, ({ atMs, shift }) => {
 		const source = shift?.source
 		if (shift === null || source?.kind !== "override") return false
@@ -570,7 +570,9 @@ const reached = (plan: Plan, _observed: Observed, expected: Expected): ReadonlyA
 				layers,
 				(l) =>
 					l.rotation.kind === "custom" &&
-					(hi - Math.max(plan.fromMs, l.startsAt)) / (l.rotation.lengthHours * HOUR_MS) > 5_000,
+					(hi - Num.ReducerMax.combine(plan.fromMs, l.startsAt)) /
+						(l.rotation.lengthHours * HOUR_MS) >
+						5_000,
 			),
 		],
 		["empty range", hi <= plan.fromMs],

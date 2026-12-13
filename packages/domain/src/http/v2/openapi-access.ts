@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import { type Permission, permissions } from "../../policy"
 import type { EndpointAccessEntry } from "../access-catalog"
 
@@ -25,7 +25,7 @@ const named = (permission: Permission): string => `${permissions[permission].lab
 const listed = (names: ReadonlyArray<string>): string =>
 	names.length <= 1
 		? Arr.join(names, "")
-		: `${Arr.join(names.slice(0, -1), ", ")} and ${names[names.length - 1]}`
+		: `${Arr.join(names.slice(0, -1), ", ")} and ${names[Num.decrement(names.length)]}`
 
 /**
  * The sentences an operation's description gains, or none for an endpoint that asks nothing. What

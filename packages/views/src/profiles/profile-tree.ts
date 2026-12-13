@@ -1,5 +1,5 @@
 import { codeUnitAt } from "@maple/strings"
-import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import { frameKey, type ProfileInput, type ProfileStack } from "@maple/domain/profiles"
 
 // A profile as a tree: the stacks a window holds, folded frame by frame from the root, plus the
@@ -50,7 +50,7 @@ const lastSix = Str.slice(-6)
 const pathId = (parentId: string, key: string): string => {
 	let hash = 0x811c9dc5
 	const text = `${parentId}\u0000${key}`
-	for (let index = 0; index < text.length; index++) {
+	for (let index = 0; index < text.length; index = Num.increment(index)) {
 		hash ^= codeUnitAt(text, index)
 		hash = Math.imul(hash, 0x01000193)
 	}
@@ -95,7 +95,7 @@ export const profileTree = (input: ProfileInput): ProfileNode => {
 	}
 	Arr.forEach(input.stacks, (stack) => {
 		if (stack.value <= 0) return
-		root.total += stack.value
+		root.total = Num.sum(root.total, stack.value)
 		let node = root
 		Arr.forEach(stack.frames, (name, index) => {
 			const file = stack.files[index] ?? ""
@@ -108,19 +108,19 @@ export const profileTree = (input: ProfileInput): ProfileNode => {
 					name,
 					file,
 					line,
-					depth: node.depth + 1,
+					depth: Num.increment(node.depth),
 					total: 0,
 					self: 0,
 					children: new Map(),
 				}
 				node.children.set(key, child)
 			}
-			child.total += stack.value
+			child.total = Num.sum(child.total, stack.value)
 			node = child
 		})
-		node.self += stack.value
+		node.self = Num.sum(node.self, stack.value)
 	})
-	const other = input.totalValue - root.total
+	const other = Num.subtract(input.totalValue, root.total)
 	if (other > 0) {
 		root.children.set(OTHER_NAME, {
 			id: pathId(ROOT_ID, frameKey(OTHER_NAME, "", 0)),
@@ -132,7 +132,7 @@ export const profileTree = (input: ProfileInput): ProfileNode => {
 			self: other,
 			children: new Map(),
 		})
-		root.total += other
+		root.total = Num.sum(root.total, other)
 	}
 	const tree = freeze(root)
 	trees.set(input.stacks, { totalValue: input.totalValue, tree })
@@ -159,7 +159,7 @@ export const matchedValue = (root: ProfileNode, query: string): number => {
 	const walk = (node: ProfileNode): number =>
 		matchesSearch(node, needle)
 			? node.total
-			: Arr.reduce(node.children, 0, (sum, child) => sum + walk(child))
+			: Arr.reduce(node.children, 0, (sum, child) => Num.sum(sum, walk(child)))
 	const value = walk(root)
 	matched.set(root, { needle, value })
 	return value
@@ -182,7 +182,7 @@ export const frameModule = (file: string): string => {
 	if (file === "") return "(native)"
 	const at = Option.getOrElse(lastModulesMarker(file), notFound)
 	if (at !== -1) {
-		const parts = Str.split(Str.slice(at + MODULES_MARKER.length)(file), "/")
+		const parts = Str.split(Str.slice(Num.sum(at, MODULES_MARKER.length))(file), "/")
 		const first = parts[0]
 		return isScopedPackage(first) ? `${first}/${parts[1] ?? ""}` : first
 	}
@@ -227,7 +227,7 @@ export const scopedStacks = (input: ProfileInput, scope: FrameScope): ProfileInp
 				lines: Arr.map(frames, (frame) => frame.line),
 				value: stack.value,
 			})
-		else row.value += stack.value
+		else row.value = Num.sum(row.value, stack.value)
 	})
 	const result: ProfileInput = { stacks: [...merged.values()], totalValue: input.totalValue }
 	scoped.set(input.stacks, result)

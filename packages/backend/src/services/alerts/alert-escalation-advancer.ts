@@ -1,7 +1,7 @@
 import type { AlertDestinationId, OrgId, UserId } from "@maple/domain/http"
 import type { ChatConnectorId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Cache, Cause, Effect, Option } from "effect"
+import { Number as Num, Array as Arr, Cache, Cause, Effect, Option } from "effect"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -236,9 +236,9 @@ export const makeAlertEscalationAdvancer = (options: {
 		yield* Effect.annotateCurrentSpan({
 			"maple.escalation.plan": plan.kind,
 			"maple.escalation.outcome": outcome,
-			"maple.escalation.step": plan.stepIndex + 1,
-			"maple.escalation.pass": plan.passIndex + 1,
-			"maple.escalation.lateness_ms": nowMs - row.nextStepAt,
+			"maple.escalation.step": Num.increment(plan.stepIndex),
+			"maple.escalation.pass": Num.increment(plan.passIndex),
+			"maple.escalation.lateness_ms": Num.subtract(nowMs, row.nextStepAt),
 			"maple.escalation.targets": enabled.size,
 			"maple.escalation.users_paged": admins.length > 0 ? admins.length : paged.userIds.length,
 		})

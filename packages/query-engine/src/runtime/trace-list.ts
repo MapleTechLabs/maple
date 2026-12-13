@@ -1,7 +1,7 @@
 import { QueryEngineExecuteResponse, type TracesListQuery } from "@maple/domain/query-engine"
 import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import { parseProjectedAttributes } from "@maple/query-client"
-import { Array as Arr, DateTime, Effect, Option } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option } from "effect"
 import { attributeIndexMode } from "../capabilities"
 import * as CH from "../ch"
 import { formatWarehouseDateTime, parseUtc } from "../datetime"
@@ -22,8 +22,8 @@ function pageTimeWindow(
 	if (pageTimes.length === 0) return fallback
 
 	return {
-		startTime: formatWarehouseDateTime(Math.min(...pageTimes)),
-		endTime: formatWarehouseDateTime(Math.max(...pageTimes)),
+		startTime: formatWarehouseDateTime(Num.ReducerMin.combineAll(pageTimes)),
+		endTime: formatWarehouseDateTime(Num.ReducerMax.combineAll(pageTimes)),
 	}
 }
 
@@ -57,7 +57,7 @@ export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTena
 					attributeIndexMode: attributeIndexMode(capabilities, "traces"),
 					// The root-only predicate is as selective as the clamp's
 					// "indexed filter" tier, so grouped pages keep the 200 cap.
-					limit: Math.min(query.limit ?? 25, 200),
+					limit: Num.ReducerMin.combine(query.limit ?? 25, 200),
 					offset: query.offset,
 					sortBy: query.sortBy,
 					sortDir: query.sortDir,
@@ -75,7 +75,7 @@ export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTena
 					traceId: row.traceId,
 					startTime: DateTime.formatIso(row.startTime),
 					endTime: DateTime.formatIso(row.endTime),
-					durationMs: row.durationMicros / 1000,
+					durationMs: Num.divideUnsafe(row.durationMicros, 1000),
 					spanCount: row.spanCount,
 					services: Arr.map(row.services, String),
 					rootSpanName: row.rootSpanName,
@@ -98,7 +98,7 @@ export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTena
 		opts.rootOnly
 	)
 	const maxLimit = hasIndexedFilter ? 200 : 50
-	const clampedLimit = Math.min(query.limit ?? 25, maxLimit)
+	const clampedLimit = Num.ReducerMin.combine(query.limit ?? 25, maxLimit)
 	const cursor = query.cursor === undefined ? Option.none() : Option.some(parseUtc(query.cursor))
 	if (Option.isSome(cursor) && Option.isNone(cursor.value)) {
 		return yield* new QueryEngineValidationError({

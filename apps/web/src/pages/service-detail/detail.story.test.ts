@@ -7,7 +7,16 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Scene, Story } from "effect/ui/testing"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Array as Arr,
+	Effect,
+	Option,
+	Schema,
+	type Scope,
+	String as Str,
+} from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { DeploymentId } from "@maple/primitives"
 import { V2SourceMap } from "@maple/domain/http/v2"
@@ -142,9 +151,9 @@ const deploy = (commitSha: string, minutesAgo: number, afterRate = 0.01) => ({
 	serviceName: "payment-svc",
 	environment: "production",
 	commitSha,
-	firstSeen: new Date(NOW - minutesAgo * 60_000).toISOString(),
+	firstSeen: DateTime.formatIso(DateTime.makeUnsafe(NOW - minutesAgo * 60_000)),
 	afterSpans: 1000,
-	afterErrors: Math.round(1000 * afterRate),
+	afterErrors: Num.round(1000 * afterRate, 0),
 	afterP95Ms: 80,
 	beforeSpans: 1000,
 	beforeErrors: 10,
@@ -427,8 +436,8 @@ describe("service detail Overview", () => {
 		title: "deadlock detected",
 		severity: "high",
 		occurrenceCount: 12,
-		firstSeenAt: new Date(NOW - 50 * 60_000).toISOString(),
-		lastSeenAt: new Date(NOW - 60_000).toISOString(),
+		firstSeenAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 50 * 60_000)),
+		lastSeenAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 	}
 
 	it("a deploy whose errors went up leads the page and tags the issue that arrived with it", () =>
@@ -456,7 +465,7 @@ describe("service detail Overview", () => {
 					...ISSUE_NEW,
 					id: "iss_old",
 					title: "an old timeout",
-					firstSeenAt: new Date(NOW - 3 * 86_400_000).toISOString(),
+					firstSeenAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 3 * 86_400_000)),
 				}
 				const s = yield* drawn(
 					{},

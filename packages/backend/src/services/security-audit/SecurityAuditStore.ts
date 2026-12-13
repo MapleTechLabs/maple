@@ -60,6 +60,7 @@ import {
 import { ExecutionProfile } from "@maple/security-audit/ecosystems"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -483,7 +484,7 @@ export interface SecurityAuditStoreApi {
 const DEFAULT_RUN_LIST_LIMIT = 50
 
 /** Longer than any agent lasts; an unfinished run with no event this recent was abandoned. */
-const STALE_RUN_MS = 48 * 60 * 60 * 1000
+const STALE_RUN_MS = Num.multiply(Num.multiply(Num.multiply(48, 60), 60), 1000)
 
 /** Ledger units per insert: 7 binds each keeps one statement far under Postgres's 65,535. */
 const LEDGER_INSERT_CHUNK = 500
@@ -565,7 +566,7 @@ const keepDecodable = <Raw, A>(
 ) =>
 	Effect.gen(function* () {
 		const decoded = Arr.getSomes(Arr.map(rows, decode))
-		const skipped = rows.length - decoded.length
+		const skipped = Num.subtract(rows.length, decoded.length)
 		if (skipped > 0) {
 			yield* Effect.logWarning(`Skipped stored ${what} that no longer decode`).pipe(
 				Effect.annotateLogs({ skipped, total: rows.length }),
@@ -643,8 +644,8 @@ const findingRank = (
 		: verdict === "needs_validation"
 			? estimated === null
 				? 10
-				: SEVERITY_RANK[estimated] * 2 + 1
-			: SEVERITY_RANK[overall ?? "informational"] * 2
+				: Num.increment(Num.multiply(SEVERITY_RANK[estimated], 2))
+			: Num.multiply(SEVERITY_RANK[overall ?? "informational"], 2)
 
 const NO_RUN_FINDINGS: SecurityAuditRunFindingCounts = {
 	critical: 0,
@@ -789,7 +790,7 @@ const sumSpend = (db: MapleDb, orgId: OrgId, since: number) =>
 				.select(($) => ({ model: PG.sum($.costUsd), sandbox: PG.sum($.sandboxFeeUsd) }))
 				.where(($) => [$.orgId.eq(orgId), $.createdAt.gte(since)]),
 		)
-		.pipe(Effect.map((rows) => aiCreditsUsd(rows[0]?.model ?? 0) + (rows[0]?.sandbox ?? 0)))
+		.pipe(Effect.map((rows) => Num.sum(aiCreditsUsd(rows[0]?.model ?? 0), rows[0]?.sandbox ?? 0)))
 
 const makeAuditHistory = (orgId: OrgId, dbExecute: ReturnType<typeof makeDbExecute<AuditStoreError>>) => {
 	/** The target's lifecycle rows, tolerant of records stored under an older schema. */
@@ -1075,7 +1076,7 @@ const makeAuditHistory = (orgId: OrgId, dbExecute: ReturnType<typeof makeDbExecu
 				const current = counts[row.runId] ?? NO_RUN_FINDINGS
 				const next = Arr.reduce(keys, current, (acc, key) => ({
 					...acc,
-					[key]: acc[key] + row.count,
+					[key]: Num.sum(acc[key], row.count),
 				}))
 				return { ...counts, [row.runId]: next }
 			},
@@ -1273,7 +1274,7 @@ const makeAuditSpend = (orgId: OrgId, dbExecute: ReturnType<typeof makeDbExecute
 					if (inserted.length > 0 && run.finishedAt !== null) {
 						yield* db.run(
 							PG.update(SecurityAuditRuns)
-								.set({ costUsd: (run.costUsd ?? 0) + costUsd })
+								.set({ costUsd: Num.sum(run.costUsd ?? 0, costUsd) })
 								.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
 						)
 					}
@@ -1294,7 +1295,9 @@ const makeAuditSpend = (orgId: OrgId, dbExecute: ReturnType<typeof makeDbExecute
 			),
 		)
 		return Arr.reduce(rows, 0, (total, row) =>
-			isFailedAttemptReservation(row.agentId) && row.costUsd !== null ? total + row.costUsd : total,
+			isFailedAttemptReservation(row.agentId) && row.costUsd !== null
+				? Num.sum(total, row.costUsd)
+				: total,
 		)
 	})
 
@@ -1675,7 +1678,7 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 												$.orgId.eq(orgId),
 												$.targetId.eq(input.targetId),
 												$.finishedAt.isNull(),
-												$.startedAt.lt(now - STALE_RUN_MS),
+												$.startedAt.lt(Num.subtract(now, STALE_RUN_MS)),
 											]),
 									)
 									const abandoned = yield* Effect.filter(old, (run) =>
@@ -1686,7 +1689,7 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 													.where(($) => [
 														$.orgId.eq(orgId),
 														$.runId.eq(run.id),
-														$.at.gte(now - STALE_RUN_MS),
+														$.at.gte(Num.subtract(now, STALE_RUN_MS)),
 													])
 													.limit(1),
 											)
@@ -1815,11 +1818,11 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 						for (const row of reserved) {
 							if (isFailedAttemptReservation(row.agentId)) {
 								if (row.costUsd !== null) {
-									failedAttemptCostUsd += row.costUsd
+									failedAttemptCostUsd = Num.sum(failedAttemptCostUsd, row.costUsd)
 									hasFailedAttemptCost = true
 								}
 							} else {
-								invocationsSpent += 1
+								invocationsSpent = Num.increment(invocationsSpent)
 								if (row.costUsd !== null) {
 									pricedReservations.set(row.agentId, row.costUsd)
 								}
@@ -1838,8 +1841,8 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 						let agentCostUsd = 0
 						let pricedAgentCount = 0
 						for (const cost of pricedReservations.values()) {
-							agentCostUsd += cost
-							pricedAgentCount += 1
+							agentCostUsd = Num.sum(agentCostUsd, cost)
+							pricedAgentCount = Num.increment(pricedAgentCount)
 						}
 						const fallbackCountedAgents = new Set<string>()
 						for (const agent of agents) {
@@ -1850,17 +1853,17 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 								(d) => d.costUsd,
 							)
 							if (Option.isSome(cost)) {
-								agentCostUsd += cost.value
-								pricedAgentCount += 1
+								agentCostUsd = Num.sum(agentCostUsd, cost.value)
+								pricedAgentCount = Num.increment(pricedAgentCount)
 								if (agent.agentId !== null) fallbackCountedAgents.add(agent.agentId)
 							}
 						}
-						const totalCostUsd = agentCostUsd + failedAttemptCostUsd
+						const totalCostUsd = Num.sum(agentCostUsd, failedAttemptCostUsd)
 						return {
 							hasRecords: reserved.length > 0 || agents.length > 0,
 							invocationsSpent,
-							inputTokens: Arr.reduce(agents, 0, (n, a) => n + (a.inputTokens ?? 0)),
-							outputTokens: Arr.reduce(agents, 0, (n, a) => n + (a.outputTokens ?? 0)),
+							inputTokens: Arr.reduce(agents, 0, (n, a) => Num.sum(n, a.inputTokens ?? 0)),
+							outputTokens: Arr.reduce(agents, 0, (n, a) => Num.sum(n, a.outputTokens ?? 0)),
 							failedAttemptCostUsd,
 							costUsd:
 								pricedAgentCount === 0 && !hasFailedAttemptCost ? undefined : totalCostUsd,

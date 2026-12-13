@@ -11,7 +11,8 @@
 		"./flows": "./src/flows.ts",
 		"./flow-backtest": "./src/flow-backtest.ts",
 		"./oncall-ics": "./src/oncall-ics.ts",
-		"./oncall-oracle-model": "./src/oncall.oracle-model.ts"
+		"./oncall-oracle-model": "./src/oncall.oracle-model.ts",
+		"./delivery-lease-oracle-model": "./src/protocols/delivery-lease.oracle-model.ts"
 	},
 	"scripts": {
 		"test": "vitest run",

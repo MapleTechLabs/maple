@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { Typography } from "@maple/views/kit/Typography"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { ResourceKind } from "./deployment-resources"
 
 /** Show a service's provider icon, runtime name and any additional resource types. */
@@ -24,7 +24,7 @@ export const ResourceKindLabel = <M>(
 			Icon(h, first.icon, { size: size === "xs" ? 14 : 12, className: "shrink-0" }),
 			Typography(h, { size, tone: "muted", truncate: true }).children(first.label),
 			kinds.length > 1
-				? Typography(h, { size, tone: "muted" }).children("+" + (kinds.length - 1))
+				? Typography(h, { size, tone: "muted" }).children("+" + Num.decrement(kinds.length))
 				: null,
 		)
 }
