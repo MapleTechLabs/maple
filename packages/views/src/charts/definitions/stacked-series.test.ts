@@ -1,12 +1,12 @@
 import { createChartScene, type SceneNode } from "@tanstack/charts"
-import { Array as Arr, Option } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
 import { buildQueryBuilderArea } from "./area"
 import { buildQueryBuilderBar } from "./bar"
 import { linearYDomain } from "../plot/plot-scales"
 
 const bucket = "2026-10-01T00:00:00Z"
-const date = new Date(bucket)
+const date = DateTime.toDateUtc(DateTime.makeUnsafe(bucket))
 const shared = {
 	data: [
 		{ bucket, api: 60, web: 40, credit: -20 },
@@ -48,7 +48,7 @@ describe("stacked series", () => {
 			)
 			if (band.kind !== "area") throw new Error("Expected an area")
 			const ys = Arr.map(band.points, ([, y]) => y)
-			return { top: Math.min(...ys), bottom: Math.max(...ys) }
+			return { top: Num.ReducerMin.combineAll(ys), bottom: Num.ReducerMax.combineAll(ys) }
 		}
 		const charges = bounds("red")
 		const credits = bounds("blue")

@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Config, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Config, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { normalizeSqlForClickHouseClient, WarehouseDriverError } from "@maple/query-engine/execution"
 import { installWarehouseClient } from "../../mcp/__evals__/fake-warehouse"
@@ -75,14 +75,14 @@ const start = Effect.acquireRelease(
 		let out = ""
 		let err = ""
 		child.stdout.on("data", (chunk: Buffer) => {
-			out += chunk.toString("utf8")
+			out = `${out}${chunk.toString("utf8")}`
 			const line = /^CHDB (.+)$/m.exec(out)?.[1]
 			if (line === undefined) return
 			const ready = decodeReady(line)
 			if (ready._tag === "Some") resume(Effect.succeed({ port: ready.value.port, stop }))
 		})
 		child.stderr.on("data", (chunk: Buffer) => {
-			err += chunk.toString("utf8")
+			err = `${err}${chunk.toString("utf8")}`
 		})
 		child.once("error", (cause) =>
 			resume(Effect.fail(new ChdbWarehouseError({ message: `could not start bun: ${String(cause)}` }))),
@@ -129,7 +129,7 @@ export const startChdbWarehouse = Effect.gen(function* () {
 	let reads = 0
 	const query = (sql: string) =>
 		Effect.gen(function* () {
-			reads++
+			reads = Num.increment(reads)
 			const { status, body } = yield* send("query", normalizeSqlForClickHouseClient(sql))
 			if (status >= 400) {
 				const type = errorTypeOf(body)

@@ -18,7 +18,7 @@ import {
 	quoteWhereValue,
 	splitCsv,
 } from "@maple/domain/where-clause"
-import { Match, Array as Arr, Record as Rec, String as Str, Option, Result } from "effect"
+import { Number as Num, Match, Array as Arr, Record as Rec, String as Str, Option, Result } from "effect"
 
 export * from "./where-key-rules"
 
@@ -270,7 +270,7 @@ export const GROUP_BY_OPTIONS: Record<QueryBuilderDataSource, Array<{ label: str
 const QUERY_BADGE_COLORS = ["bg-chart-1", "bg-chart-2", "bg-chart-4", "bg-chart-5", "bg-chart-3"] as const
 
 export function queryBadgeColor(index: number): string {
-	return QUERY_BADGE_COLORS[index % QUERY_BADGE_COLORS.length] ?? QUERY_BADGE_COLORS[0]
+	return QUERY_BADGE_COLORS[Num.remainder(index, QUERY_BADGE_COLORS.length)] ?? QUERY_BADGE_COLORS[0]
 }
 
 function defaultWhereClause(): string {
@@ -278,11 +278,11 @@ function defaultWhereClause(): string {
 }
 
 export function queryLabel(index: number): string {
-	return String.fromCharCode(65 + index)
+	return String.fromCharCode(Num.sum(65, index))
 }
 
 export function formulaLabel(index: number): string {
-	return `F${index + 1}`
+	return `F${Num.increment(index)}`
 }
 
 export function createQueryDraft(index: number): TracesQueryDraft {
@@ -395,15 +395,15 @@ function parseBucketSeconds(raw: string): number | undefined {
 	}
 
 	if (Str.startsWith("m")(unit) || Str.startsWith("min")(unit)) {
-		return amount * 60
+		return Num.multiply(amount, 60)
 	}
 
 	if (Str.startsWith("h")(unit) || Str.startsWith("hr")(unit) || Str.startsWith("hour")(unit)) {
-		return amount * 60 * 60
+		return Num.multiply(Num.multiply(amount, 60), 60)
 	}
 
 	if (Str.startsWith("d")(unit) || Str.startsWith("day")(unit)) {
-		return amount * 60 * 60 * 24
+		return Num.multiply(Num.multiply(Num.multiply(amount, 60), 60), 24)
 	}
 
 	return undefined
@@ -775,7 +775,7 @@ function applyLogsClause(
 	if (Str.startsWith("attr.")(key) || Str.startsWith("resource.")(key)) {
 		const isResource = Str.startsWith("resource.")(key)
 		const prefix = isResource ? "resource" : "attr"
-		const attributeKey = typedKey(clause, prefix.length + 1)
+		const attributeKey = typedKey(clause, Num.increment(prefix.length))
 		const target = isResource ? filters.resourceAttributeFilters : filters.attributeFilters
 		if (target.length >= 5) {
 			warnings.push(`Maximum of 5 ${prefix}.* filters supported; ignoring ${prefix}.${attributeKey}`)

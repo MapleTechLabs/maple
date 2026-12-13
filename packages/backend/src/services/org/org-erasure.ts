@@ -7,7 +7,7 @@ import type { OrgErasureKind } from "@maple/domain/org-erasure"
 import { WAREHOUSE_ERASURE_TARGETS, warehouseErasureRank } from "@maple/domain/tinybird/org-erasure-plan"
 import { RETENTION_PERIODS } from "@maple/domain/retention"
 import type { OrgId } from "@maple/primitives"
-import { Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
 import {
 	ChatSessions,
 	type ObjectPrefixEraser,
@@ -157,8 +157,8 @@ const MAX_BACKOFF = Duration.hours(24)
 
 /** 5 minutes after the first failure, doubling to a day. */
 export const erasureBackoffMs = (attempts: number): number =>
-	Math.min(
-		Duration.toMillis(Duration.minutes(5)) * 2 ** Math.min(attempts, 20),
+	Num.ReducerMin.combine(
+		Num.multiply(Duration.toMillis(Duration.minutes(5)), 2 ** Num.ReducerMin.combine(attempts, 20)),
 		Duration.toMillis(MAX_BACKOFF),
 	)
 
@@ -200,7 +200,7 @@ const erasePrefix = (
 			Effect.mapError((error) => new OrgErasureError({ message: error.message, cause: error.cause })),
 			Effect.flatMap((deleted) => {
 				if (deleted === 0) return Effect.succeed<Outcome>("done")
-				return pagesLeft <= 1 ? Effect.succeed<Outcome>("more") : loop(pagesLeft - 1)
+				return pagesLeft <= 1 ? Effect.succeed<Outcome>("more") : loop(Num.decrement(pagesLeft))
 			}),
 		)
 	return loop(REPLAY_PAGES_PER_TICK)
@@ -230,7 +230,7 @@ const claimRow = (database: DatabaseApi, row: OrgErasureRow, now: number) =>
 		.execute((db) =>
 			db.run(
 				PG.update(OrgErasures)
-					.set({ claimedUntil: now + ERASURE_LEASE_MS })
+					.set({ claimedUntil: Num.sum(now, ERASURE_LEASE_MS) })
 					.where(($) => [
 						$.id.eq(row.id),
 						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
@@ -244,7 +244,7 @@ const claimRow = (database: DatabaseApi, row: OrgErasureRow, now: number) =>
 		.pipe(
 			Effect.map((rows) =>
 				rows.length > 0
-					? Option.some<Claim>({ row, lease: now + ERASURE_LEASE_MS })
+					? Option.some<Claim>({ row, lease: Num.sum(now, ERASURE_LEASE_MS) })
 					: Option.none<Claim>(),
 			),
 		)
@@ -382,7 +382,7 @@ const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 					]),
 			),
 		)
-		const slots = Math.max(0, MAX_WAREHOUSE_JOBS - inFlightCount)
+		const slots = Num.ReducerMax.combine(0, Num.subtract(MAX_WAREHOUSE_JOBS, inFlightCount))
 		if (slots === 0) return dueInFlight
 		const orgRows = yield* database.execute((db) =>
 			db.run(
@@ -415,7 +415,7 @@ const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 			Arr.reduce(
 				Arr.filter(pending, (row) => row.orgId === orgId),
 				0,
-				(top, row) => Math.max(top, warehouseErasureRank(row.target)),
+				(top, row) => Num.ReducerMax.combine(top, warehouseErasureRank(row.target)),
 			)
 		// In the window's order, so the oldest-due org starts first.
 		const fresh = Arr.flatMap(orgs, (orgId) =>
@@ -452,7 +452,7 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 			Effect.logWarning("[org-erasure] Erase failed; retrying later").pipe(
 				Effect.annotateLogs({
 					"maple.org_erasure.kind": row.kind,
-					"maple.org_erasure.attempts": row.attempts + 1,
+					"maple.org_erasure.attempts": Num.increment(row.attempts),
 					orgId: row.orgId,
 					cause: describeCause(error.cause) ?? "",
 				}),
@@ -464,17 +464,18 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 							// job cannot hold a global warehouse slot indefinitely.
 							const isWarehousePoll =
 								row.kind === "warehouse" && row.jobId !== null && error.pollFailure === true
-							const nextPollFailures = isWarehousePoll ? row.pollFailures + 1 : 0
+							const nextPollFailures = isWarehousePoll ? Num.increment(row.pollFailures) : 0
 							const dropStuckJob =
 								isWarehousePoll && nextPollFailures >= MAX_WAREHOUSE_STATUS_ATTEMPTS
 							// Poll failures back off on consecutive `pollFailures` rather than cumulative
 							// `row.attempts` so a row with prior history still polls promptly and hits the
 							// drop threshold instead of pinning a warehouse slot for a full day on the first blip.
-							const retryAt =
-								now +
+							const retryAt = Num.sum(
+								now,
 								erasureBackoffMs(
 									isWarehousePoll && !dropStuckJob ? row.pollFailures : row.attempts,
-								)
+								),
+							)
 							// The lease is the guard here: a failed job already cleared its own jobId.
 							const recorded = yield* db.run(
 								PG.update(OrgErasures)
@@ -486,7 +487,7 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 												: row.kind === "warehouse" && row.pollFailures > 0
 													? { pollFailures: 0 }
 													: undefined),
-										attempts: row.attempts + 1,
+										attempts: Num.increment(row.attempts),
 										lastError: error.message,
 										nextAttemptAt: retryAt,
 										claimedUntil: null,
@@ -557,7 +558,7 @@ export const runOrgErasures = Effect.gen(function* () {
 	const failed = Arr.filter(ran, (ok) => !ok).length
 	yield* Effect.annotateCurrentSpan({
 		"maple.org_erasure.due": due.length,
-		"maple.org_erasure.skipped": due.length - ran.length,
+		"maple.org_erasure.skipped": Num.subtract(due.length, ran.length),
 		"maple.org_erasure.failed": failed,
 	})
 }).pipe(

@@ -2,7 +2,16 @@
 // The one executor behind every row of `steps.ts`: clone the stopped store, alter
 // the clone, bootstrap the target snapshot over it, verify, and never touch the source.
 import { resolve } from "node:path"
-import { DateTime, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import {
 	finishZeroKeyRepairSql,
 	keyColumnProbeSql,
@@ -279,8 +288,8 @@ const padVersion = Str.padStart(4, "0")
 /** Row `i` migrates v(i+1) to v(i+2); v0 -> v1 is the hand-written legacy module. */
 export const stepSpecs = (rows: ReadonlyArray<StepRow>): ReadonlyArray<StepSpec> =>
 	Arr.map(rows, ({ slug, verifies, ...row }, index) => {
-		const from = index + 1
-		const to = from + 1
+		const from = Num.increment(index)
+		const to = Num.increment(from)
 		return {
 			...row,
 			id: `local-${padVersion(String(from))}-to-${padVersion(String(to))}-${slug}`,

@@ -5,7 +5,7 @@ import { Component, Subscription, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
-import { Option, Record, Schema, Stream } from "effect"
+import { Number as Num, Option, Record, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { McpServersSearch } from "../../route/search"
 import { appRequestsLayer, Navigate } from "../../app-requests"
@@ -147,7 +147,7 @@ export const McpSessionsPageNoDeps = McpSessionsDef.make({
 		}),
 	update: {
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshMcp.make({}))
 				.run(CompleteMcpSessionsReloadSpin.make({ version: refreshVersion }))
@@ -173,7 +173,7 @@ export const McpSessionsPageNoDeps = McpSessionsDef.make({
 		},
 		ClickedInstrument: ($) => $.run(OpenMcpConventions.make({})),
 		ChangedSearchInput: ($, { value }) => {
-			const searchVersion = $.model.searchVersion + 1
+			const searchVersion = Num.increment($.model.searchVersion)
 			return $.evolve({ searchInput: value, searchVersion }).run(
 				DebounceMcpSessionsSearch.make({ version: searchVersion }),
 			)
@@ -214,7 +214,11 @@ export const McpSessionsPageNoDeps = McpSessionsDef.make({
 		ReadRoute: ($, { key, q }) =>
 			key === $.model.routeKey
 				? $.model
-				: $.evolve({ routeKey: key, searchInput: q, searchVersion: $.model.searchVersion + 1 }),
+				: $.evolve({
+						routeKey: key,
+						searchInput: q,
+						searchVersion: Num.increment($.model.searchVersion),
+					}),
 		Ignored: ($) => $.model,
 	},
 	subscriptions: ($) => [

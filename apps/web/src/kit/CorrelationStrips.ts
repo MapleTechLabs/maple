@@ -28,7 +28,7 @@ import { Panel } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { CommitMarker } from "./service-metrics/marker-layout"
 import { markerLayout } from "./service-metrics/markers"
 import { SeriesLegend } from "./SeriesLegend"
@@ -83,7 +83,7 @@ const EMPTY_CHART = Chart.init()
 /** `LastValue`: the latest bucket's value per series, keyed only when there are several. */
 const LastValue = <M>(h: Html.H<M>, strip: StripSeries<M>, spec: InfraMetricSpec) => {
 	const { data, series } = transformRows(strip.rows)
-	const latest = data[data.length - 1]
+	const latest = data[Num.decrement(data.length)]
 	if (latest === undefined) return undefined
 	const summary = Arr.flatMap(series, (name) => {
 		const value = latest[name]

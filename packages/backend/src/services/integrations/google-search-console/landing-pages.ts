@@ -2,7 +2,7 @@
 // entering on the same page. The two halves can live on different warehouses (Search Console is
 // pinned to the managed route, web analytics follows the org's), so they are merged here.
 import type { SearchConsoleLandingPage, SearchConsoleSortKey } from "@maple/domain/http"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 
 /** One page-grain row as the landing pages query returns it. */
 export interface SearchPageRow {
@@ -75,9 +75,9 @@ const entryTotals = (rows: ReadonlyArray<EntryPageRow>): ReadonlyMap<string, Ent
 		const key = keyString({ host: normalizeHost(row.host), path: normalizePath(row.entryPath) })
 		const current = totals.get(key) ?? { sessions: 0, bouncedSessions: 0, identifiedSessions: 0 }
 		return totals.set(key, {
-			sessions: current.sessions + row.sessions,
-			bouncedSessions: current.bouncedSessions + row.bouncedSessions,
-			identifiedSessions: current.identifiedSessions + row.identifiedSessions,
+			sessions: Num.sum(current.sessions, row.sessions),
+			bouncedSessions: Num.sum(current.bouncedSessions, row.bouncedSessions),
+			identifiedSessions: Num.sum(current.identifiedSessions, row.identifiedSessions),
 		})
 	})
 
@@ -116,9 +116,9 @@ export const mergeSearchPages = (pages: ReadonlyArray<SearchPageRow>): ReadonlyA
 					...key,
 					page: isTop || current === undefined ? row.page : current.page,
 					topClicks: isTop || current === undefined ? row.clicks : current.topClicks,
-					clicks: (current?.clicks ?? 0) + row.clicks,
-					impressions: (current?.impressions ?? 0) + row.impressions,
-					positionSum: (current?.positionSum ?? 0) + row.positionSum,
+					clicks: Num.sum(current?.clicks ?? 0, row.clicks),
+					impressions: Num.sum(current?.impressions ?? 0, row.impressions),
+					positionSum: Num.sum(current?.positionSum ?? 0, row.positionSum),
 				})
 			},
 		}),
@@ -129,8 +129,8 @@ export const mergeSearchPages = (pages: ReadonlyArray<SearchPageRow>): ReadonlyA
 		path: row.path,
 		clicks: row.clicks,
 		impressions: row.impressions,
-		ctr: row.impressions > 0 ? row.clicks / row.impressions : 0,
-		position: row.impressions > 0 ? row.positionSum / row.impressions : 0,
+		ctr: row.impressions > 0 ? Num.divideUnsafe(row.clicks, row.impressions) : 0,
+		position: row.impressions > 0 ? Num.divideUnsafe(row.positionSum, row.impressions) : 0,
 	}))
 	return Arr.sort(rows, byClicks)
 }
@@ -189,7 +189,7 @@ export const mergeLandingPages = (input: {
 			sessions: entry?.sessions ?? 0,
 			bounceRate:
 				entry !== undefined && entry.identifiedSessions > 0
-					? entry.bouncedSessions / entry.identifiedSessions
+					? Num.divideUnsafe(entry.bouncedSessions, entry.identifiedSessions)
 					: null,
 			conversions: conversions === null ? null : (conversions.get(key)?.sessions ?? 0),
 		}

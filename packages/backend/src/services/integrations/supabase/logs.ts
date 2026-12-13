@@ -10,7 +10,16 @@ import {
 	SUPABASE_LOG_SOURCE_ATTRIBUTE,
 	SUPABASE_SERVICE_NAME,
 } from "@maple/query-engine-integrations"
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import * as Supabase from "@distilled.cloud/supabase"
 import type { HttpClient } from "effect/http"
 import type { SupabaseProjectRef } from "@maple/primitives"
@@ -22,9 +31,9 @@ export const LOGS_PAGE_SIZE = 1000
 /** Logs land late; stay this far behind now. */
 const LOGS_LAG_MS = 60_000
 /** History read when a project's logs are turned on. */
-export const LOGS_INITIAL_LOOKBACK_MS = 5 * 60_000
+export const LOGS_INITIAL_LOOKBACK_MS = Num.multiply(5, 60_000)
 /** One query covers at most this much; the endpoint allows 24h. */
-const LOGS_MAX_WINDOW_MS = 60 * 60_000
+const LOGS_MAX_WINDOW_MS = Num.multiply(60, 60_000)
 const SCOPE_NAME = "@maple/supabase-logs"
 
 /** The endpoint answered 200 with `{ "error": ... }`: the SQL was refused (e.g. unknown field). */
@@ -35,15 +44,15 @@ export class SupabaseLogsQueryError extends Schema.TaggedError<SupabaseLogsQuery
 
 /** Next window for a project, or null when it is caught up. `startMs` is inclusive, `endMs` exclusive. */
 export const nextLogsWindow = (watermarkAt: number | null, now: number) => {
-	const horizonMs = Math.floor((now - LOGS_LAG_MS) / 1000) * 1000
-	const startMs = watermarkAt ?? horizonMs - LOGS_INITIAL_LOOKBACK_MS
-	const endMs = Math.min(horizonMs, startMs + LOGS_MAX_WINDOW_MS)
+	const horizonMs = Num.multiply(Math.floor(Num.divideUnsafe(Num.subtract(now, LOGS_LAG_MS), 1000)), 1000)
+	const startMs = watermarkAt ?? Num.subtract(horizonMs, LOGS_INITIAL_LOOKBACK_MS)
+	const endMs = Num.ReducerMin.combine(horizonMs, Num.sum(startMs, LOGS_MAX_WINDOW_MS))
 	return startMs < endMs ? { startMs, endMs } : null
 }
 
 /** `2026-10-21 17:48:12.059000`, the `timestamp` column's own UTC format. Built from a Date only. */
 const sqlTimestamp = (ms: number) => {
-	const iso = new Date(ms).toISOString()
+	const iso = DateTime.formatIso(DateTime.makeUnsafe(ms))
 	return `${Str.slice(0, 10)(iso)} ${Str.slice(11, 23)(iso)}000`
 }
 
@@ -59,8 +68,12 @@ export const logsQueryRequest = (
 ) => ({
 	ref: projectRef,
 	sql: logsQuerySql(window),
-	iso_timestamp_start: new Date(Math.floor(window.startMs / MINUTE_MS) * MINUTE_MS).toISOString(),
-	iso_timestamp_end: new Date(Math.ceil(window.endMs / MINUTE_MS) * MINUTE_MS).toISOString(),
+	iso_timestamp_start: DateTime.formatIso(
+		DateTime.makeUnsafe(Num.multiply(Math.floor(Num.divideUnsafe(window.startMs, MINUTE_MS)), MINUTE_MS)),
+	),
+	iso_timestamp_end: DateTime.formatIso(
+		DateTime.makeUnsafe(Num.multiply(Math.ceil(Num.divideUnsafe(window.endMs, MINUTE_MS)), MINUTE_MS)),
+	),
 })
 
 const LogsResponse = Schema.Union([
@@ -123,8 +136,8 @@ export const parseRowTimestamp = (value: string) => {
 	if (!Number.isFinite(secondsMs) || secondsMs <= 0) return undefined
 	const fraction = Str.padEnd(9, "0")(match[3] ?? "")
 	return {
-		ms: secondsMs + Number(Str.slice(0, 3)(fraction)),
-		unixNano: `${secondsMs / 1000}${fraction}`,
+		ms: Num.sum(secondsMs, Number(Str.slice(0, 3)(fraction))),
+		unixNano: `${Num.divideUnsafe(secondsMs, 1000)}${fraction}`,
 	}
 }
 
@@ -243,7 +256,7 @@ export const advanceWatermark = (
 	const last = rows.at(-1)
 	if (rawCount < LOGS_PAGE_SIZE) return { watermarkAt: window.endMs, boundaryIds: [] }
 	if (last === undefined || (last.ms <= window.startMs && freshCount === 0)) {
-		return { watermarkAt: window.startMs + 1, boundaryIds: [] }
+		return { watermarkAt: Num.increment(window.startMs), boundaryIds: [] }
 	}
 	return {
 		watermarkAt: last.ms,
@@ -264,7 +277,7 @@ export const acceptedWatermark = (
 ): { readonly watermarkAt: number; readonly boundaryIds: ReadonlyArray<string> } => ({
 	watermarkAt: lastSent.ms,
 	boundaryIds: Arr.map(
-		Arr.filter(rows.slice(0, rows.indexOf(lastSent) + 1), (row) => row.ms === lastSent.ms),
+		Arr.filter(rows.slice(0, Num.increment(rows.indexOf(lastSent))), (row) => row.ms === lastSent.ms),
 		(row) => row.id,
 	),
 })

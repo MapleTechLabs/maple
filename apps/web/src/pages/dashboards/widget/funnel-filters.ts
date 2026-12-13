@@ -5,7 +5,7 @@ import {
 	type FunnelStep,
 } from "@maple/query-model"
 import { quoteWhereValue, splitWhereClause } from "@maple/domain/where-clause"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 
 // The funnel panel's where-clause strings and what they compile to.
 //
@@ -145,7 +145,7 @@ export function compileFunnelSteps(
 	const steps: FunnelStep[] = []
 	for (const [index, draft] of drafts.entries()) {
 		const compiled = compileFunnelStep(draft)
-		if (!compiled.ok) return { ok: false, error: `Step ${index + 1}: ${compiled.error}` }
+		if (!compiled.ok) return { ok: false, error: `Step ${Num.increment(index)}: ${compiled.error}` }
 		steps.push(compiled.value)
 	}
 	return { ok: true, value: steps }

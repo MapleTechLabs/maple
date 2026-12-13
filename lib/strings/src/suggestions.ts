@@ -1,15 +1,19 @@
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 
 /** Levenshtein distance with a single working row. */
 export const editDistance = (a: string, b: string): number => {
-	const previous = Arr.makeBy(b.length + 1, (index) => index)
-	for (let i = 1; i <= a.length; i++) {
+	const previous = Arr.makeBy(Num.increment(b.length), (index) => index)
+	for (let i = 1; i <= a.length; i = Num.increment(i)) {
 		let diagonal = previous[0] ?? 0
 		previous[0] = i
-		for (let j = 1; j <= b.length; j++) {
+		for (let j = 1; j <= b.length; j = Num.increment(j)) {
 			const above = previous[j] ?? 0
-			const left = previous[j - 1] ?? 0
-			previous[j] = Math.min(above + 1, left + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1))
+			const left = previous[Num.decrement(j)] ?? 0
+			previous[j] = Num.ReducerMin.combineAll([
+				Num.increment(above),
+				Num.increment(left),
+				Num.sum(diagonal, a[Num.decrement(i)] === b[Num.decrement(j)] ? 0 : 1),
+			])
 			diagonal = above
 		}
 	}
@@ -42,7 +46,7 @@ export const rankNameSuggestions = (
 		const parts = describe(candidate)
 		const shared = Arr.filter(asked.words, (word) => parts.words.includes(word)).length
 		const distance = editDistance(asked.text, parts.text)
-		const close = distance <= Math.max(2, Math.floor(candidate.length / 4))
+		const close = distance <= Num.ReducerMax.combine(2, Math.floor(Num.divideUnsafe(candidate.length, 4)))
 		return shared > 0 || close ? [{ name: candidate, shared, distance }] : []
 	})
 	return Arr.map(Arr.take(Arr.sort(scored, byRelevance), 3), (item) => item.name)

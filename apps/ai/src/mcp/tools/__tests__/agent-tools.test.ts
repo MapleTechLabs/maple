@@ -8,7 +8,7 @@ import {
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 import { mapleToolCatalog, toInputSchema } from "../registry"
 import type { McpToolResult } from "../types"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, String as Str } from "effect"
 import { GetAgentToolErrorOutput, GetAgentToolsOverviewOutput } from "@maple/domain/mcp-outputs"
 import { TREND_BUCKETS } from "../../lib/agent-tool-analytics"
 import { AI_TOOL_ERROR_PAYLOAD_MAX } from "@maple/query-engine-integrations/ai"
@@ -394,7 +394,7 @@ describe("get_agent_tools_overview failure groups", () => {
 	it("keeps the first bucket of a window that does not start on a boundary", async () => {
 		const width = Math.ceil((24 * 60 * 60) / (TREND_BUCKETS - 1)) * 1000
 		const startMs = Date.parse(`${Str.replace(" ", "T")(UNALIGNED_WINDOW.start_time)}Z`)
-		const firstBucket = new Date(Math.floor(startMs / width) * width).toISOString()
+		const firstBucket = DateTime.formatIso(DateTime.makeUnsafe(Math.floor(startMs / width) * width))
 		const rendered = await renderWith(
 			[
 				{

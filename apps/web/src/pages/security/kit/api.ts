@@ -9,7 +9,7 @@ import {
 	type SecurityAuditUpdateSettingsRequest,
 } from "@maple/domain/http"
 import type { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { type LoadFailure, toLoadFailure, settled } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient, MapleSecurityAuditClient } from "../../../platform/api-clients"
 
@@ -90,7 +90,7 @@ export const toCreateFailure = (error: unknown): LoadFailure => {
 		const param = error.param
 		const message =
 			param !== undefined && Str.startsWith(`${param}: `)(line)
-				? Str.slice(param.length + 2)(line)
+				? Str.slice(Num.sum(param.length, 2))(line)
 				: line
 		return refused(message, param)
 	}
@@ -119,7 +119,7 @@ const isNotInPlan = Schema.is(SecurityAuditNotInPlanError)
 const isCreditsUsedUp = Schema.is(SecurityAuditCreditsUsedUpError)
 
 const resetDay = (resetsAt: string) =>
-	new Date(resetsAt).toLocaleDateString("en-US", {
+	DateTime.toDateUtc(DateTime.makeUnsafe(resetsAt)).toLocaleDateString("en-US", {
 		month: "long",
 		day: "numeric",
 		year: "numeric",

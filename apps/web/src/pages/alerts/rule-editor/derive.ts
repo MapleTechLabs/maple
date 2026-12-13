@@ -1,6 +1,6 @@
 import { encodeJson } from "@maple/views/data/request-key"
 import { breachSideFor } from "@maple/alerting-core/tiers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { AlertComparator, AlertDestinationDocument, AlertQueryTiming } from "@maple/domain/http"
 import {
 	buildRuleCreateParamsV2,
@@ -96,7 +96,8 @@ export const suggestCriticalThreshold = (form: RuleForm): string => {
 	const warning = Number(form.threshold)
 	if (Str.trim(form.threshold).length === 0 || !Number.isFinite(warning)) return ""
 	const step = nonZeroOr(Math.abs(warning), 1)
-	const worse = breachSideFor(form.comparator) === "above" ? warning + step : warning - step
+	const worse =
+		breachSideFor(form.comparator) === "above" ? Num.sum(warning, step) : Num.subtract(warning, step)
 	return String(Number(worse.toPrecision(12)))
 }
 
@@ -185,7 +186,7 @@ export const suggestedName = (form: RuleForm): string | null => {
 	if (Str.trim(form.name).length > 0) return null
 	if (form.signalType === "anomaly") return `Anomalies · ${anomalyScopeSummary(form)}`
 	const subject = conditionSubject(form)
-	const base = Str.toUpperCase(Str.slice(0, 1)(subject)) + Str.slice(1)(subject)
+	const base = `${Str.toUpperCase(Str.slice(0, 1)(subject))}${Str.slice(1)(subject)}`
 	const queryGroupBy =
 		form.signalType === "builder_query" && form.queryBuilderDraft.addOns.groupBy
 			? form.queryBuilderDraft.groupBy

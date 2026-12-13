@@ -8,7 +8,7 @@ import { NARROW_RANGE_LABEL } from "../model/kit/widget-data"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import * as Chart from "@maple/views/charts/chart"
 import { currentLegendFocus } from "@maple/views/charts/timeseries-legend"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
@@ -82,7 +82,7 @@ export const headerLegendState = (items: ReadonlyArray<LegendItem>, model: Chart
 	)
 	const visible = Option.match(overflowItem, {
 		onNone: () => items.slice(0, MAX_HEADER_ITEMS),
-		onSome: (item) => [...items.slice(0, MAX_HEADER_ITEMS - 1), item],
+		onSome: (item) => [...items.slice(0, Num.decrement(MAX_HEADER_ITEMS)), item],
 	})
 	const hasChip = (label: string) =>
 		visible.length >= 2 && Arr.some(visible, (item) => item.label === label)
@@ -102,7 +102,7 @@ const headerLegend = <M>(
 ) => {
 	const visible = interactive?.visible ?? items.slice(0, MAX_HEADER_ITEMS)
 	const focusedKey = interactive?.focusedKey ?? Option.none()
-	const overflow = items.length - visible.length
+	const overflow = Num.subtract(items.length, visible.length)
 	return h.div
 		.class(
 			"ml-auto hidden min-w-0 flex-1 items-center justify-end gap-x-2.5 overflow-hidden @min-[380px]/widget:flex",

@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 // Client side of every docs tab group: `<LanguageTabs>` and the package-manager
 // switchers `remark-install-tabs.mjs` renders. A group's `data-lang-tabs` value
 // is the storage key its pick is remembered under; picking a tab switches every
@@ -54,8 +54,16 @@ const revealInRail = (tab: HTMLElement) => {
 	const tabBox = tab.getBoundingClientRect()
 	const railBox = rail.getBoundingClientRect()
 	const fade = 40
-	if (tabBox.left < railBox.left + fade) rail.scrollLeft -= railBox.left + fade - tabBox.left
-	else if (tabBox.right > railBox.right - fade) rail.scrollLeft += tabBox.right - (railBox.right - fade)
+	if (tabBox.left < Num.sum(railBox.left, fade))
+		rail.scrollLeft = Num.subtract(
+			rail.scrollLeft,
+			Num.subtract(Num.sum(railBox.left, fade), tabBox.left),
+		)
+	else if (tabBox.right > Num.subtract(railBox.right, fade))
+		rail.scrollLeft = Num.sum(
+			rail.scrollLeft,
+			Num.subtract(tabBox.right, Num.subtract(railBox.right, fade)),
+		)
 }
 
 const select = (key: string, id: string) => {
@@ -98,7 +106,7 @@ document.addEventListener("click", (event) => {
 	// Keep the clicked tab under the pointer when other groups above it change height.
 	const top = trigger.getBoundingClientRect().top
 	select(key, trigger.dataset.langTrigger)
-	window.scrollBy(0, trigger.getBoundingClientRect().top - top)
+	window.scrollBy(0, Num.subtract(trigger.getBoundingClientRect().top, top))
 })
 
 document.addEventListener("keydown", (event) => {
@@ -110,7 +118,10 @@ document.addEventListener("keydown", (event) => {
 	if (step === 0) return
 	event.preventDefault()
 	const triggers = triggersOf(root)
-	const next = triggers[(triggers.indexOf(current) + step + triggers.length) % triggers.length]
+	const next =
+		triggers[
+			Num.remainder(Num.sum(Num.sum(triggers.indexOf(current), step), triggers.length), triggers.length)
+		]
 	if (next?.dataset.langTrigger) {
 		select(key, next.dataset.langTrigger)
 		next.focus()

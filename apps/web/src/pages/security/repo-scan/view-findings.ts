@@ -29,7 +29,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import { clickableRowClass } from "@maple/views/kit/table.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { ListToolbar } from "../../../kit/ListToolbar"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { RepositoryName } from "../kit/CodeParts"
@@ -139,7 +139,7 @@ const LocationCell = (h: H, finding: RepoScanFindingView, showRepository: boolea
 			: null,
 		MiddleTruncate(h, {
 			text: locationOf(finding),
-			tail: Math.min(28, locationOf(finding).length),
+			tail: Num.ReducerMin.combine(28, locationOf(finding).length),
 			mono: true,
 			className: typographyClass({ size: "xs", tone: "muted" }),
 		}),
@@ -264,7 +264,7 @@ export const FindingsSection = (
 	const rows = filteredFindings(findings, status, repositoryId)
 	const noun = KIND_NOUN[kind]
 	const footer = ListFooter(h, {
-		shown: Math.min(rows.length, view.model.shownRows),
+		shown: Num.ReducerMin.combine(rows.length, view.model.shownRows),
 		total: rows.length,
 		noun: noun.many,
 		singular: noun.one,

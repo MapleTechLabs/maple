@@ -1,5 +1,5 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
-import { DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
@@ -172,7 +172,7 @@ const listMatching = Effect.fn("McpTool.getIncidentTimeline.listMatching")(funct
 		.listIncidents(orgId, {
 			...(ruleId === undefined ? undefined : { ruleId }),
 			...(params.status === undefined ? undefined : { status: params.status }),
-			limit: inMemoryFilter ? FILTERED_SCAN : params.limit + 1,
+			limit: inMemoryFilter ? FILTERED_SCAN : Num.increment(params.limit),
 		})
 		.pipe(Effect.mapError(toQueryError))
 	return Arr.filter(

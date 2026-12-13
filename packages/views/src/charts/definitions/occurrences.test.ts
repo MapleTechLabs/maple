@@ -1,4 +1,4 @@
-import { Option } from "effect"
+import { DateTime, Option } from "effect"
 import { describe, expect, test } from "vitest"
 import { buildOccurrences } from "./occurrences"
 
@@ -22,7 +22,7 @@ const hover = (point: (typeof points)[number] | undefined) =>
 							groupLabel: "",
 							datum: point,
 							datumIndex: 0,
-							xValue: new Date(0),
+							xValue: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
 							yValue: point.count,
 							x: 0,
 							y: 0,

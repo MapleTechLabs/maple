@@ -1,5 +1,5 @@
 import type { toLogRowView } from "@maple/views/kit/logs/log-row-view"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 
 /** The warehouse row the stream renders (`LogRow` from the query engine). */
 type LogRow = Parameters<typeof toLogRowView>[0]
@@ -124,7 +124,7 @@ const ENTRIES: ReadonlyArray<Entry> = [
 const exactOf = (iso: string): string => `${Str.replace("Z", "")(Str.replace("T", " ")(iso))}000000`
 
 export const LOGS_STREAM_ROWS: ReadonlyArray<LogRow> = Arr.map(ENTRIES, (entry) => {
-	const iso = new Date(NEWEST_MS - entry.agoMs).toISOString()
+	const iso = DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NEWEST_MS, entry.agoMs)))
 	return {
 		timestamp: iso,
 		exactTimestamp: exactOf(iso),

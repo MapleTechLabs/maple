@@ -19,6 +19,7 @@ import {
 import type { SecuritySeverity } from "@maple/domain/mcp-outputs"
 import type { OrgId } from "@maple/primitives"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -360,7 +361,8 @@ export class SecurityFindingTicketService extends Context.Service<
 					const checkedAt = found?.ticketStateCheckedAt ?? null
 					return found === undefined ||
 						externalId === null ||
-						(checkedAt !== null && now - checkedAt < Duration.toMillis(TICKET_STATE_TTL))
+						(checkedAt !== null &&
+							Num.subtract(now, checkedAt) < Duration.toMillis(TICKET_STATE_TTL))
 						? []
 						: [{ ref, externalId, lastState: found.ticketState }]
 				}),

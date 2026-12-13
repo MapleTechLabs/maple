@@ -22,7 +22,7 @@ import {
 import { Icon } from "@maple/views/kit/Icon"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { hasNewDataSince, type NativePageProps, presenceOf, rangeOf } from "../../context"
@@ -151,7 +151,7 @@ const Content = (
 					row,
 					search: props.context.location.search,
 					args,
-					nowMs: Math.max(windowNowMs, props.context.clockMs),
+					nowMs: Num.ReducerMax.combine(windowNowMs, props.context.clockMs),
 					timeZone: props.context.timeFormat.timeZone,
 				},
 			}),
@@ -177,12 +177,12 @@ export const LocalErrorsView = (
 			toolbar: Toolbar(h).children(
 				ToolbarStats(h, "flex-wrap").children(
 					ToolbarStat(h, {
-						value: Math.round(stats?.totalErrors ?? 0),
+						value: Num.round(stats?.totalErrors ?? 0, 0),
 						label: "errors",
 						isDanger: true,
 					}),
 					ToolbarStat(h, {
-						value: Math.round(stats?.affectedTracesCount ?? 0),
+						value: Num.round(stats?.affectedTracesCount ?? 0, 0),
 						label: "affected traces",
 					}),
 					Typography(h, { size: "sm", tone: "muted", className: "whitespace-nowrap" }).children(
@@ -228,7 +228,7 @@ export const initialLocalErrorsModel: LocalErrorsModel = {
 const update: Parameters<typeof LocalErrorsDef.make>[0]["update"] = {
 	ClickedRefresh: ($) => {
 		if ($.model.isReloading) return $.model
-		const refreshVersion = $.model.refreshVersion + 1
+		const refreshVersion = Num.increment($.model.refreshVersion)
 		return $.evolve({ refreshVersion, isReloading: true })
 			.run(RefreshErrors.make({}))
 			.run(RefetchedInPlace.make({}))

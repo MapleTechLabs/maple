@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { WarehouseQuotaExceededError } from "@maple/domain/http"
-import { Schema } from "effect"
+import { DateTime, Schema } from "effect"
 import { HttpClientError, HttpClientRequest } from "effect/http"
 import {
 	isBlipping,
@@ -71,14 +71,14 @@ const transportFailure = () =>
 describe("transport failures during a connectivity blip", () => {
 	const origin = originOf(apiBaseUrl)
 	// What `ApiReachability` answers in apps/web for its API origin.
-	const blipping = () => isBlipping(origin, Date.now())
+	const blipping = () => isBlipping(origin, DateTime.nowUnsafe().epochMilliseconds)
 
 	beforeEach(() => {
 		noteReachable(origin)
 	})
 
 	it("classifies a transport failure as unreachable while the origin is blipping", () => {
-		noteUnreachable(origin, Date.now())
+		noteUnreachable(origin, DateTime.nowUnsafe().epochMilliseconds)
 
 		const normalized = normalizeWarehouseError("query", transportFailure(), blipping())
 
@@ -91,7 +91,7 @@ describe("transport failures during a connectivity blip", () => {
 	})
 
 	it("unwraps a transport failure nested behind another error", () => {
-		noteUnreachable(origin, Date.now())
+		noteUnreachable(origin, DateTime.nowUnsafe().epochMilliseconds)
 		const wrapped = new Error("Warehouse batch request failed", { cause: transportFailure() })
 
 		expect(normalizeWarehouseError("query", wrapped, blipping())).toBeInstanceOf(
@@ -100,7 +100,7 @@ describe("transport failures during a connectivity blip", () => {
 	})
 
 	it("reports a transport failure once the outage outlasts the grace window", () => {
-		noteUnreachable(origin, Date.now() - PEER_OUTAGE_GRACE_MS - 1)
+		noteUnreachable(origin, DateTime.nowUnsafe().epochMilliseconds - PEER_OUTAGE_GRACE_MS - 1)
 
 		expect(normalizeWarehouseError("query", transportFailure(), blipping())).toBeInstanceOf(
 			WarehouseQueryError,
@@ -108,7 +108,7 @@ describe("transport failures during a connectivity blip", () => {
 	})
 
 	it("leaves a failure the API actually answered alone, blip or not", () => {
-		noteUnreachable(origin, Date.now())
+		noteUnreachable(origin, DateTime.nowUnsafe().epochMilliseconds)
 
 		expect(normalizeWarehouseError("query", new Error("decode failed"), blipping())).toBeInstanceOf(
 			WarehouseQueryError,

@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { seeded } from "./solid"
 
 // The map's small noises, synthesized: no audio files. Every sound answers a click, so the
@@ -49,16 +49,16 @@ const tone = (
 	const source = audio.createOscillator()
 	source.type = wave
 	Arr.forEach(pitch, ([at, hertz], index) => {
-		if (index === 0) source.frequency.setValueAtTime(hertz, start + at)
-		else source.frequency.exponentialRampToValueAtTime(hertz, start + at)
+		if (index === 0) source.frequency.setValueAtTime(hertz, Num.sum(start, at))
+		else source.frequency.exponentialRampToValueAtTime(hertz, Num.sum(start, at))
 	})
 	const envelope = audio.createGain()
 	envelope.gain.setValueAtTime(0.0001, start)
-	envelope.gain.exponentialRampToValueAtTime(level, start + attack)
+	envelope.gain.exponentialRampToValueAtTime(level, Num.sum(start, attack))
 	envelope.gain.exponentialRampToValueAtTime(0.0001, end)
 	source.connect(envelope).connect(out)
 	source.start(start)
-	source.stop(end + 0.02)
+	source.stop(Num.sum(end, 0.02))
 }
 
 /** A burst of hiss through a band that slides from `from` to `to` hertz. */
@@ -70,20 +70,21 @@ const hiss = (
 	to: number,
 	level: number,
 ) => {
-	const frames = Math.ceil(audio.sampleRate * length)
+	const frames = Math.ceil(Num.multiply(audio.sampleRate, length))
 	const buffer = audio.createBuffer(1, frames, audio.sampleRate)
 	const samples = buffer.getChannelData(0)
-	for (let index = 0; index < frames; index++) samples[index] = jitter() * 2 - 1
+	for (let index = 0; index < frames; index = Num.increment(index))
+		samples[index] = Num.decrement(Num.multiply(jitter(), 2))
 	const source = audio.createBufferSource()
 	source.buffer = buffer
 	const band = audio.createBiquadFilter()
 	band.type = "bandpass"
 	band.Q.value = 1.2
 	band.frequency.setValueAtTime(from, start)
-	band.frequency.exponentialRampToValueAtTime(to, start + length)
+	band.frequency.exponentialRampToValueAtTime(to, Num.sum(start, length))
 	const envelope = audio.createGain()
 	envelope.gain.setValueAtTime(level, start)
-	envelope.gain.exponentialRampToValueAtTime(0.0001, start + length)
+	envelope.gain.exponentialRampToValueAtTime(0.0001, Num.sum(start, length))
 	source.connect(band).connect(envelope).connect(out)
 	source.start(start)
 }
@@ -107,19 +108,19 @@ export const makeSounds = (muted: () => boolean): Sounds => {
 	}
 	const chirps = (times: number) =>
 		sound((voice, now) =>
-			Arr.forEach(Arr.range(0, Math.max(0, times - 1)), (index) => {
-				const at = now + index * 0.11 + jitter() * 0.03
-				const pitch = 2600 + jitter() * 900
+			Arr.forEach(Arr.range(0, Num.ReducerMax.combine(0, Num.decrement(times))), (index) => {
+				const at = Num.sum(Num.sum(now, Num.multiply(index, 0.11)), Num.multiply(jitter(), 0.03))
+				const pitch = Num.sum(2600, Num.multiply(jitter(), 900))
 				tone(
 					voice,
 					"sine",
 					[
 						[0, pitch],
-						[0.04, pitch * 1.5],
-						[0.09, pitch * 1.1],
+						[0.04, Num.multiply(pitch, 1.5)],
+						[0.09, Num.multiply(pitch, 1.1)],
 					],
 					at,
-					at + 0.1,
+					Num.sum(at, 0.1),
 					0.5,
 					0.008,
 				)
@@ -139,16 +140,16 @@ export const makeSounds = (muted: () => boolean): Sounds => {
 							voice,
 							"triangle",
 							[
-								[0, hertz * 0.97],
+								[0, Num.multiply(hertz, 0.97)],
 								[0.05, hertz],
 							],
-							now + at,
-							now + at + length,
+							Num.sum(now, at),
+							Num.sum(Num.sum(now, at), length),
 							0.35,
 							0.03,
 						),
 					)
-					hiss(voice, now + at, length, 3000, 2200, 0.12)
+					hiss(voice, Num.sum(now, at), length, 3000, 2200, 0.12)
 				},
 			),
 		),
@@ -163,7 +164,15 @@ export const makeSounds = (muted: () => boolean): Sounds => {
 					[5.4, 0.14, 0.6],
 				] as const,
 				([ratio, level, length]) =>
-					tone(voice, "sine", [[0, 523 * ratio]], now, now + length, level, 0.004),
+					tone(
+						voice,
+						"sine",
+						[[0, Num.multiply(523, ratio)]],
+						now,
+						Num.sum(now, length),
+						level,
+						0.004,
+					),
 			),
 		),
 		splash: sound((voice, now) => {
@@ -176,14 +185,14 @@ export const makeSounds = (muted: () => boolean): Sounds => {
 					[0.12, 140],
 				],
 				now,
-				now + 0.16,
+				Num.sum(now, 0.16),
 				0.5,
 				0.005,
 			)
 		}),
 		horn: sound((voice, now) =>
 			Arr.forEach([147, 220], (hertz) =>
-				tone(voice, "sawtooth", [[0, hertz]], now, now + 1.1, 0.22, 0.12),
+				tone(voice, "sawtooth", [[0, hertz]], now, Num.sum(now, 1.1), 0.22, 0.12),
 			),
 		),
 		ding: sound((voice, now) =>
@@ -192,7 +201,7 @@ export const makeSounds = (muted: () => boolean): Sounds => {
 					[1568, 0.5],
 					[3136, 0.2],
 				] as const,
-				([hertz, level]) => tone(voice, "sine", [[0, hertz]], now, now + 0.45, level, 0.003),
+				([hertz, level]) => tone(voice, "sine", [[0, hertz]], now, Num.sum(now, 0.45), level, 0.003),
 			),
 		),
 		close: () => {

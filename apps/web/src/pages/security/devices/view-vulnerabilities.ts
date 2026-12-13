@@ -10,7 +10,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { WIDE_COLUMN } from "../sources"
 import {
@@ -69,7 +69,7 @@ const ScoreCell = (h: H, vulnerability: DeviceVulnerabilityFinding) =>
 							? []
 							: [
 									Typography(h, { size: "2xs", tone: "muted", numeric: true }).children(
-										`EPSS ${(vulnerability.epssProbability * 100).toFixed(1)}%`,
+										`EPSS ${Num.multiply(vulnerability.epssProbability, 100).toFixed(1)}%`,
 									),
 								]),
 					),
@@ -144,7 +144,7 @@ export const VulnerabilitiesSection = (h: H, devices: Devices) => {
 	return VStack(h, { gap: "3" }).children(
 		SectionHeading(h, {
 			title: "Vulnerable software",
-			count: formatNumber(vulnerabilities.length + moreVulnerabilities),
+			count: formatNumber(Num.sum(vulnerabilities.length, moreVulnerabilities)),
 		}),
 		Panel(h, { className: "overflow-hidden" }).children(
 			vulnerabilities.length === 0

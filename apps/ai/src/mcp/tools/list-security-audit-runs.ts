@@ -1,4 +1,4 @@
-import { Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { ListSecurityAuditRunsOutput } from "@maple/domain/mcp-outputs"
 import { securityAuditSpendWindow } from "@maple/domain/security-audit"
 import { securityAuditLimits } from "@maple/backend/services/security-audit/limits"
@@ -15,7 +15,7 @@ const RUN_COUNT_CAP = 100
 
 type Output = typeof ListSecurityAuditRunsOutput.Type
 
-const isoOf = (ms: number) => new Date(ms).toISOString()
+const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const usd = (n: number) => `$${n.toFixed(2)}`
 
 export function registerListSecurityAuditRunsTool(server: McpToolRegistrar) {
@@ -63,7 +63,7 @@ export function registerListSecurityAuditRunsTool(server: McpToolRegistrar) {
 								{ concurrency: 4 },
 							)
 				const kept = Arr.take(
-					Arr.flatten(pages).toSorted((a, b) => b.startedAt - a.startedAt),
+					Arr.flatten(pages).toSorted((a, b) => Num.subtract(b.startedAt, a.startedAt)),
 					params.limit,
 				)
 				const counts = yield* store.countRunFindings(Arr.map(kept, (run) => run.id))
@@ -133,7 +133,7 @@ export function registerListSecurityAuditRunsTool(server: McpToolRegistrar) {
 					...(params.status === undefined ? undefined : { status: params.status }),
 				},
 				spend: {
-					spentUsd: Math.round(spentUsd * 100) / 100,
+					spentUsd: Num.divideUnsafe(Num.round(Num.multiply(spentUsd, 100), 0), 100),
 					monthlyLimitUsd: limitUsd,
 					since: isoOf(window.since),
 					resetsAt: isoOf(window.resetsAt),

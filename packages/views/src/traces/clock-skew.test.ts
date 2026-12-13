@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime"
 import { describe, expect, it } from "vitest"
 import { adjustClockSkew, spanStartMs, summarizeClockSkew } from "@maple/ui/lib/span-tree"
 import type { SpanNode } from "@maple/ui/lib/types"
@@ -18,7 +19,7 @@ function node(partial: {
 		serviceName: partial.serviceName,
 		spanKind: "SPAN_KIND_INTERNAL",
 		durationMs: partial.durationMs,
-		startTime: new Date(partial.startMs).toISOString(),
+		startTime: DateTime.formatIso(DateTime.makeUnsafe(partial.startMs)),
 		statusCode: "Ok",
 		statusMessage: "",
 		spanAttributes: {},

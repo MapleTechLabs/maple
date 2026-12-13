@@ -11,7 +11,7 @@ import { Panel } from "@maple/views/kit/Panel"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { cannotRespondSentence, unableToRespond } from "../model/shared/escalation-chains"
 import { denialReason } from "../../../kit/session-grants"
 import { ChainConnector, RowWarning } from "../../../kit/ChainConnector"
@@ -50,7 +50,7 @@ const stepActions = (v: ChainView, index: number): ReadonlyArray<MenuEntry<Msg>>
 			value: "down",
 			label: "Move down",
 			icon: "ArrowDownIcon",
-			isDisabled: index === count - 1,
+			isDisabled: index === Num.decrement(count),
 		},
 		{
 			_tag: "Item",
@@ -78,7 +78,7 @@ const stepActions = (v: ChainView, index: number): ReadonlyArray<MenuEntry<Msg>>
 
 /** What follows a step's wait: the next step, another pass, or nothing once the chain stops. */
 const waitTail = (v: ChainView, index: number): string => {
-	if (index < v.form.steps.length - 1) return "minutes for an acknowledgement"
+	if (index < Num.decrement(v.form.steps.length)) return "minutes for an acknowledgement"
 	return (numberOf(v.form.repeatCount) ?? 0) > 0
 		? "minutes for an acknowledgement, then repeat"
 		: "minutes, then stop"
@@ -110,7 +110,7 @@ const StepCard = (h: H, v: ChainView, step: StepDraft, index: number) => {
 						addEntries: addEntries(h, v, step),
 						onPick: (value) => Msg.PickedStepTarget({ key, value }),
 						addLabel: "Add destination, person or schedule",
-						addAriaLabel: `Add destination, person or schedule to step ${index + 1}`,
+						addAriaLabel: `Add destination, person or schedule to step ${Num.increment(index)}`,
 						isDisabled: v.model.isSaving,
 						isReadOnly: !v.mayManage,
 						emptyText: "nobody",
@@ -120,7 +120,7 @@ const StepCard = (h: H, v: ChainView, step: StepDraft, index: number) => {
 					key: menuIdOf("actions", key),
 					id: menuIdOf("actions", key),
 					entries: stepActions(v, index),
-					label: `Actions for step ${index + 1}`,
+					label: `Actions for step ${Num.increment(index)}`,
 					onEmit: (event) =>
 						event._tag === "SelectedItem"
 							? Msg.PickedStepAction({ key, value: event.value })
@@ -147,7 +147,7 @@ const StepCard = (h: H, v: ChainView, step: StepDraft, index: number) => {
 						min: "1",
 						max: String(MAX_ESCALATION_WAIT_MINUTES),
 						step: "1",
-						"aria-label": `Step ${index + 1} wait, in minutes`,
+						"aria-label": `Step ${Num.increment(index)} wait, in minutes`,
 					})
 					.value(step.waitMinutes)
 					.on("input", ({ value }) => Msg.ChangedWait({ key, value })),

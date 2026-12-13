@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -11,9 +11,9 @@ export type ScrollAreaOverflowY = Readonly<{ endPx: number; thumbHeightPx: numbe
  */
 export const applyScrollOverflow = (viewport: HTMLElement): void => {
 	const root = viewport.parentElement
-	const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight)
-	const start = Math.min(Math.max(viewport.scrollTop, 0), max)
-	const end = max - start
+	const max = Num.ReducerMax.combine(0, Num.subtract(viewport.scrollHeight, viewport.clientHeight))
+	const start = Num.ReducerMin.combine(Num.ReducerMax.combine(viewport.scrollTop, 0), max)
+	const end = Num.subtract(max, start)
 	viewport.style.setProperty("--scroll-area-overflow-y-start", `${start}px`)
 	viewport.style.setProperty("--scroll-area-overflow-y-end", `${end}px`)
 	for (const element of [viewport, root]) {
@@ -35,13 +35,16 @@ export const trackScrollbar = (viewport: HTMLElement): (() => void) => {
 	const scrollbar = root?.querySelector<HTMLElement>(':scope > [data-slot="scroll-area-scrollbar"]') ?? null
 	const measure = () => {
 		if (scrollbar === null || viewport.scrollHeight === 0) return
-		const track = Math.min(scrollbar.offsetHeight, viewport.clientHeight)
-		const thumb = Math.max(MIN_THUMB_SIZE, (track * viewport.clientHeight) / viewport.scrollHeight)
+		const track = Num.ReducerMin.combine(scrollbar.offsetHeight, viewport.clientHeight)
+		const thumb = Num.ReducerMax.combine(
+			MIN_THUMB_SIZE,
+			Num.divideUnsafe(Num.multiply(track, viewport.clientHeight), viewport.scrollHeight),
+		)
 		scrollbar.style.setProperty("--scroll-area-thumb-height", `${thumb}px`)
-		const max = viewport.scrollHeight - viewport.clientHeight
+		const max = Num.subtract(viewport.scrollHeight, viewport.clientHeight)
 		scrollbar.toggleAttribute("data-has-overflow-y", max > 0)
 		scrollbar.toggleAttribute("data-overflow-y-start", viewport.scrollTop > 0)
-		scrollbar.toggleAttribute("data-overflow-y-end", max - viewport.scrollTop > 0)
+		scrollbar.toggleAttribute("data-overflow-y-end", Num.subtract(max, viewport.scrollTop) > 0)
 	}
 	const hover = (event: PointerEvent) => {
 		const isOver = event.target instanceof Node && root?.contains(event.target) === true

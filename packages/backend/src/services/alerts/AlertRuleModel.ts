@@ -166,7 +166,7 @@ export const normalizedRuleToDocument = (
 		readonly txid?: AlertRuleDocument["txid"]
 	},
 ): AlertRuleDocument => {
-	const timestamp = decodeIsoDateTimeStringSync(new Date(options.timestamp).toISOString())
+	const timestamp = decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(options.timestamp)))
 	return new AlertRuleDocument({
 		id: rule.id,
 		name: rule.name,
@@ -672,7 +672,7 @@ const parseCompiledPlan = (
 type IsoDateTimeValue = typeof AlertDestinationDocument.fields.createdAt.Type
 
 const toIso = (value: number | null | undefined): IsoDateTimeValue | null =>
-	value == null ? null : decodeIsoDateTimeStringSync(new Date(value).toISOString())
+	value == null ? null : decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(value)))
 
 type StoredRuleComponent = AlertRuleStoredConfigInvalidError["component"]
 

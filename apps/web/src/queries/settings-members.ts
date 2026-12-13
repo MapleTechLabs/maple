@@ -4,7 +4,7 @@
 import * as Policy from "@maple/domain/policy"
 import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 import {
 	type ClerkInvitationResource,
 	type ClerkMembershipResource,
@@ -92,7 +92,9 @@ export const invitationsPage = (organization: ClerkOrganizationResource, page: n
 
 /** The page after `last`, while the pages read so far hold fewer rows than the list's total. */
 const nextPage = (last: { readonly page: number; readonly total: number }) =>
-	last.page * CLERK_PAGE_SIZE < last.total ? Option.some(last.page + 1) : Option.none()
+	Num.multiply(last.page, CLERK_PAGE_SIZE) < last.total
+		? Option.some(Num.increment(last.page))
+		: Option.none()
 
 /** The active organization's memberships, a page at a time (Load more). */
 export class ListMembers extends Query.InfiniteService<ListMembers>()("maple/ListMembers", {

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	getPlatformColor,
 	getServiceMapNodeColor,
@@ -76,7 +76,7 @@ const morePopover = <M>(
 					popover.trigger(
 						Pressable(h, {
 							className: "font-medium hover:text-foreground active:text-foreground",
-						}).children("+", String(services.length - 3), " more"),
+						}).children("+", String(Num.subtract(services.length, 3)), " more"),
 					),
 					PopoverPortal(h, popover, { className: "w-64 p-3" }).children(allServices(h, services)),
 				),

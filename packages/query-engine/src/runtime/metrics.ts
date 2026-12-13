@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/query-engine"
 import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
-import { Array as Arr, DateTime, Effect } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect } from "effect"
 import * as CH from "../ch"
 import { computeBucketSeconds, parseWarehouseDateTime } from "../datetime"
 import type { QueryContext, QueryEngineWarehouse, QueryTenant } from "./ports"
@@ -21,10 +21,20 @@ const wholeRangeCounterLookbackSeconds = (range: {
 	readonly endTime: string
 	readonly bucketSeconds: number
 }): number =>
-	2 *
-	Math.max(
-		range.bucketSeconds,
-		Math.ceil((parseWarehouseDateTime(range.endTime) - parseWarehouseDateTime(range.startTime)) / 1000),
+	Num.multiply(
+		2,
+		Num.ReducerMax.combine(
+			range.bucketSeconds,
+			Math.ceil(
+				Num.divideUnsafe(
+					Num.subtract(
+						parseWarehouseDateTime(range.endTime),
+						parseWarehouseDateTime(range.startTime),
+					),
+					1000,
+				),
+			),
+		),
 	)
 
 export const executeMetricsTimeseriesRows = Effect.fnUntraced(function* <T extends QueryTenant>(
@@ -163,7 +173,7 @@ export const executeMetricsBreakdown = Effect.fnUntraced(function* <T extends Qu
 	{ warehouse, tenant, request, range }: QueryContext<T>,
 	query: MetricsBreakdownQuery,
 ) {
-	const windowSeconds = Math.max(1, Math.ceil(range.rangeSeconds))
+	const windowSeconds = Num.ReducerMax.combine(1, Math.ceil(range.rangeSeconds))
 	const rows = yield* executeMetricsTimeseriesRows(
 		warehouse,
 		tenant,
@@ -173,7 +183,7 @@ export const executeMetricsBreakdown = Effect.fnUntraced(function* <T extends Qu
 			// so a high-cardinality label never ships every group to the worker. One
 			// spare row covers an empty group the ranking drops below.
 			groupBy: [query.groupBy],
-			seriesLimit: (query.limit ?? 10) + 1,
+			seriesLimit: Num.increment(query.limit ?? 10),
 		},
 		{
 			startTime: request.startTime,
@@ -188,7 +198,7 @@ export const executeMetricsBreakdown = Effect.fnUntraced(function* <T extends Qu
 		Arr.filter(rows, (row) => row.groupName !== ""),
 		(row) => ({ name: row.groupName, value: Number(row.value) }),
 	)
-		.sort((a, b) => b.value - a.value)
+		.sort((a, b) => Num.subtract(b.value, a.value))
 		.slice(0, query.limit ?? 10)
 
 	return new QueryEngineExecuteResponse({

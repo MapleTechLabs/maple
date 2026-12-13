@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -85,9 +86,15 @@ export class UptimeScheduler extends Context.Service<UptimeScheduler, UptimeSche
 						semaphore.withPermits(1)(prober.check(target, loopStart)),
 					)
 					yield* reporter.record(report)
-					const elapsedMs = (yield* Clock.currentTimeMillis) - loopStart
+					const currentTimeMs = yield* Clock.currentTimeMillis
+					const elapsedMs = Num.subtract(currentTimeMs, loopStart)
 					yield* Effect.sleep(
-						Duration.millis(Math.max(0, target.intervalSeconds * 1000 - elapsedMs)),
+						Duration.millis(
+							Num.ReducerMax.combine(
+								0,
+								Num.subtract(Num.multiply(target.intervalSeconds, 1000), elapsedMs),
+							),
+						),
 					)
 					return true
 				})
@@ -99,7 +106,9 @@ export class UptimeScheduler extends Context.Service<UptimeScheduler, UptimeSche
 
 			const monitorLoop = (target: UptimeProbeTarget) =>
 				Effect.sleep(
-					Duration.millis(startJitter(`uptime:${target.id}`, target.intervalSeconds * 1000)),
+					Duration.millis(
+						startJitter(`uptime:${target.id}`, Num.multiply(target.intervalSeconds, 1000)),
+					),
 				).pipe(Effect.andThen(checkLoop(target.id)))
 
 			const reconcile = (loops: FiberMap.FiberMap<string>) =>
@@ -155,9 +164,13 @@ export class UptimeScheduler extends Context.Service<UptimeScheduler, UptimeSche
 			const stats = Effect.gen(function* () {
 				const lastReconcileAt = yield* registry.lastRefreshAt
 				const now = yield* Clock.currentTimeMillis
-				const staleAfterMs = STALE_RECONCILES * env.SCRAPER_RECONCILE_INTERVAL_SECONDS * 1000
+				const staleAfterMs = Num.multiply(
+					Num.multiply(STALE_RECONCILES, env.SCRAPER_RECONCILE_INTERVAL_SECONDS),
+					1000,
+				)
 				return {
-					status: now - (lastReconcileAt ?? startedAt) > staleAfterMs ? "degraded" : "ok",
+					status:
+						Num.subtract(now, lastReconcileAt ?? startedAt) > staleAfterMs ? "degraded" : "ok",
 					activeMonitors: yield* Ref.get(activeLoops),
 					lastReconcileAt,
 					pendingResults: yield* reporter.pending,

@@ -13,7 +13,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { formatAlertTime } from "@maple/web-data/alerts/form-utils"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { incidentHref } from "../../../kit/alert-links"
 import { formatSpan } from "../../../kit/alert-time"
 import { editMonitorHref, traceHref } from "../../../kit/uptime/commands"
@@ -170,7 +170,7 @@ export const KpiRail = (h: H, v: UptimeView) => {
 		subline:
 			changed === null || status === "paused" || status === "pending"
 				? `Every ${formatEvery(monitor.interval_seconds)}`
-				: `for ${formatSpan(nowMs - toEpochMs(changed))}`,
+				: `for ${formatSpan(Num.subtract(nowMs, toEpochMs(changed)))}`,
 	})
 	const pingAt = monitor.state.last_ping_at
 	const lastItem = isHeartbeat
@@ -216,7 +216,10 @@ export const KpiRail = (h: H, v: UptimeView) => {
 					subline: `last ${countLabel(recentCount, "check")}`,
 				}
 			: {
-					share: stats.checks === 0 ? null : (stats.checks - stats.failures) / stats.checks,
+					share:
+						stats.checks === 0
+							? null
+							: Num.divideUnsafe(Num.subtract(stats.checks, stats.failures), stats.checks),
 					p50: stats.p50Ms,
 					p95: stats.p95Ms,
 					p99: stats.p99Ms,

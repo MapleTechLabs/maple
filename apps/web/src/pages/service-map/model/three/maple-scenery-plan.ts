@@ -19,7 +19,7 @@ import {
 } from "./maple-scenery-field"
 import { hash } from "./maple-scenery-sketch"
 import type { District } from "./spatial-layout"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 /** Everything the planting avoids or follows: zones, belts, the meadow edge and the creek. */
@@ -50,13 +50,18 @@ export const onLand = (world: World, x: number, z: number, margin: number) =>
 
 /** Distance from the creek's nearer bank; negative in the water. */
 export const creekGap = (creek: Creek, x: number, z: number) =>
-	Arr.reduce(creek.samples, Infinity, (gap, p) => Math.min(gap, Math.hypot(x - p.x, z - p.z) - p.w))
+	Arr.reduce(creek.samples, Infinity, (gap, p) =>
+		Num.ReducerMin.combine(
+			gap,
+			Num.subtract(Math.hypot(Num.subtract(x, p.x), Num.subtract(z, p.z)), p.w),
+		),
+	)
 
 /** Room for a landmark: clear of zones by `gap`, of belts by 0.75 plus a little, and of the creek. */
 function roomy(world: World, x: number, z: number, gap: number) {
 	return (
 		zoneGap(world.zones, x, z) >= gap &&
-		beltGap(world.belts, x, z) >= Math.max(0.75, gap - 0.4) &&
+		beltGap(world.belts, x, z) >= Num.ReducerMax.combine(0.75, Num.subtract(gap, 0.4)) &&
 		creekGap(world.creek, x, z) >= 0.6 &&
 		!onLand(world, x, z, 0.5)
 	)
@@ -65,8 +70,14 @@ function roomy(world: World, x: number, z: number, gap: number) {
 /** The first point along a ray, past the outermost zone, with room for a landmark. */
 function along(world: World, theta: number, gap: number) {
 	const { meadow } = world
-	const at = (r: number) => [meadow.cx + Math.cos(theta) * r, meadow.cz + Math.sin(theta) * r] as const
-	const radii = Array.from({ length: Math.ceil(meadow.reach / 0.2) }, (_, i) => i * 0.2)
+	const at = (r: number) =>
+		[
+			Num.sum(meadow.cx, Num.multiply(Math.cos(theta), r)),
+			Num.sum(meadow.cz, Num.multiply(Math.sin(theta), r)),
+		] as const
+	const radii = Array.from({ length: Math.ceil(Num.divideUnsafe(meadow.reach, 0.2)) }, (_, i) =>
+		Num.multiply(i, 0.2),
+	)
 	// Skip the gaps between zones: only look beyond the last point still near one.
 	const past = Arr.reduce(radii, 0, (last, r) => (zoneGap(world.zones, ...at(r)) < gap ? r : last))
 	const radius = Arr.findFirst(radii, (r) => r > past && roomy(world, ...at(r), gap))
@@ -78,26 +89,28 @@ function along(world: World, theta: number, gap: number) {
 export function landmarks(world: World) {
 	const { creek, lake, meadow } = world
 	const ford = creek.at(creek.bridge),
-		snag = creek.at(creek.length * 0.55)
-	const bearing = Math.atan2(lake.cz - meadow.cz, lake.cx - meadow.cx)
+		snag = creek.at(Num.multiply(creek.length, 0.55))
+	const bearing = Math.atan2(Num.subtract(lake.cz, meadow.cz), Num.subtract(lake.cx, meadow.cx))
 	// The dock faces the clearing, turned away from where the creek leaves the lake.
-	const dockAngle = bearing + Math.PI + 0.7
+	const dockAngle = Num.sum(Num.sum(bearing, Math.PI), 0.7)
 	const shore = (angle: number, out: number) =>
 		[
-			lake.cx + Math.cos(angle) * (lake.radiusAt(angle) + out),
+			Num.sum(lake.cx, Num.multiply(Math.cos(angle), Num.sum(lake.radiusAt(angle), out))),
 			-0.14,
-			lake.cz + Math.sin(angle) * (lake.radiusAt(angle) + out),
+			Num.sum(lake.cz, Num.multiply(Math.sin(angle), Num.sum(lake.radiusAt(angle), out))),
 		] as const
-	const [fx, fz] = along(world, 0.8 * Math.PI, 2.2)
-	const fenceTheta = 0.97 * Math.PI
+	const [fx, fz] = along(world, Num.multiply(0.8, Math.PI), 2.2)
+	const fenceTheta = Num.multiply(0.97, Math.PI)
 	const [mx, mz] = along(world, fenceTheta, 1.8)
 	const [tx, tz] = [-Math.sin(fenceTheta), Math.cos(fenceTheta)]
 	// The longest fence, up to 3.4 units, whose every post keeps clear.
 	const half = Option.getOrElse(
 		Arr.findFirst([1.7, 1.2, 0.8, 0.4], (h) =>
 			Arr.every(
-				Array.from({ length: 7 }, (_, i) => -h + (2 * h * i) / 6),
-				(d) => roomy(world, mx + tx * d, mz + tz * d, 0.9),
+				Array.from({ length: 7 }, (_, i) =>
+					Num.sum(-h, Num.divideUnsafe(Num.multiply(Num.multiply(2, h), i), 6)),
+				),
+				(d) => roomy(world, Num.sum(mx, Num.multiply(tx, d)), Num.sum(mz, Num.multiply(tz, d)), 0.9),
 			),
 		),
 		() => 0.3,
@@ -107,27 +120,53 @@ export function landmarks(world: World) {
 		bridge: { at: [ford.x, floor, ford.z] as const, yaw: Math.atan2(ford.nx, ford.nz) },
 		campfire: [fx, floor, fz] as const,
 		fence: {
-			from: [mx - tx * half, mz - tz * half] as const,
-			to: [mx + tx * half, mz + tz * half] as const,
+			from: [
+				Num.subtract(mx, Num.multiply(tx, half)),
+				Num.subtract(mz, Num.multiply(tz, half)),
+			] as const,
+			to: [Num.sum(mx, Num.multiply(tx, half)), Num.sum(mz, Num.multiply(tz, half))] as const,
 		},
-		fox: [mx + tx * (half + 0.7), floor, mz + tz * (half + 0.7)] as const,
+		fox: [
+			Num.sum(mx, Num.multiply(tx, Num.sum(half, 0.7))),
+			floor,
+			Num.sum(mz, Num.multiply(tz, Num.sum(half, 0.7))),
+		] as const,
 		dock: { at: shore(dockAngle, 0.15), yaw: Math.atan2(-Math.cos(dockAngle), -Math.sin(dockAngle)) },
-		deer: shore(bearing - 0.6, 0.6),
-		perch: [snag.x + snag.nx * (snag.w + 0.75), floor, snag.z + snag.nz * (snag.w + 0.75)] as const,
+		deer: shore(Num.subtract(bearing, 0.6), 0.6),
+		perch: [
+			Num.sum(snag.x, Num.multiply(snag.nx, Num.sum(snag.w, 0.75))),
+			floor,
+			Num.sum(snag.z, Num.multiply(snag.nz, Num.sum(snag.w, 0.75))),
+		] as const,
 	}
 }
 
 export type Landmarks = ReturnType<typeof landmarks>
 
 function blocked(marks: Landmarks, x: number, z: number) {
-	const near = ([sx, , sz]: readonly [number, number, number], r: number) => Math.hypot(x - sx, z - sz) < r
+	const near = ([sx, , sz]: readonly [number, number, number], r: number) =>
+		Math.hypot(Num.subtract(x, sx), Num.subtract(z, sz)) < r
 	if (near(marks.campfire, 1.25) || near(marks.bridge.at, 0.95) || near(marks.dock.at, 0.8)) return true
 	if (Arr.some([marks.deer, marks.fox, marks.perch], (mark) => near(mark, 0.85))) return true
 	const [ax, az] = marks.fence.from,
 		[bx, bz] = marks.fence.to
-	const [dx, dz] = [bx - ax, bz - az]
-	const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / nonZeroOr(dx * dx + dz * dz, 1)))
-	return Math.hypot(x - (ax + dx * t), z - (az + dz * t)) < 0.6
+	const [dx, dz] = [Num.subtract(bx, ax), Num.subtract(bz, az)]
+	const t = Num.ReducerMin.combine(
+		1,
+		Num.ReducerMax.combine(
+			0,
+			Num.divideUnsafe(
+				Num.sum(Num.multiply(Num.subtract(x, ax), dx), Num.multiply(Num.subtract(z, az), dz)),
+				nonZeroOr(Num.sum(Num.multiply(dx, dx), Num.multiply(dz, dz)), 1),
+			),
+		),
+	)
+	return (
+		Math.hypot(
+			Num.subtract(x, Num.sum(ax, Num.multiply(dx, t))),
+			Num.subtract(z, Num.sum(az, Num.multiply(dz, t))),
+		) < 0.6
+	)
 }
 
 export type Growth =
@@ -159,15 +198,18 @@ export interface Plant {
  * The gaps between zones get small planting wherever no belt runs. */
 export function forestPlan(world: World, marks: Landmarks, ground: Ground) {
 	const { meadow } = world
-	const extent = Math.max(...meadow.radii)
+	const extent = Num.ReducerMax.combineAll(meadow.radii)
 	const step = 1.15
-	const cells = Math.ceil((extent * 2) / step)
+	const cells = Math.ceil(Num.divideUnsafe(Num.multiply(extent, 2), step))
 	return Arr.filter(
-		Array.from({ length: cells * cells }, (_, n): Plant | null => {
-			const gx = meadow.cx - extent + (n % cells) * step,
-				gz = meadow.cz - extent + Math.floor(n / cells) * step
-			const x = gx + (hash(gx, gz) - 0.5) * 0.8,
-				z = gz + (hash(gz, gx) - 0.5) * 0.8
+		Array.from({ length: Num.multiply(cells, cells) }, (_, n): Plant | null => {
+			const gx = Num.sum(Num.subtract(meadow.cx, extent), Num.multiply(Num.remainder(n, cells), step)),
+				gz = Num.sum(
+					Num.subtract(meadow.cz, extent),
+					Num.multiply(Math.floor(Num.divideUnsafe(n, cells)), step),
+				)
+			const x = Num.sum(gx, Num.multiply(Num.subtract(hash(gx, gz), 0.5), 0.8)),
+				z = Num.sum(gz, Num.multiply(Num.subtract(hash(gz, gx), 0.5), 0.8))
 			const out = -meadow.rim(x, z)
 			if (out > -0.3) return null
 			const gap = zoneGap(world.zones, x, z)
@@ -175,15 +217,15 @@ export function forestPlan(world: World, marks: Landmarks, ground: Ground) {
 			const belt = beltGap(world.belts, x, z)
 			if (belt < 0.75 || creekGap(world.creek, x, z) < 0.45 || blocked(marks, x, z)) return null
 			if (onLand(world, x, z, 0.4) || underfoot(ground, x, z, 0.3)) return null
-			const grove = fbm(x * 0.2 + 11, z * 0.2 - 4)
-			const chance = smoothstep(0.28, 0.65, grove) * 0.92 + (gap < 0.9 ? 0.15 : 0)
-			if (hash(x * 3.1, z * 0.7) > chance) return null
-			const seed = hash(x * 1.7, z),
-				roll = hash(z, x * 2.3)
+			const grove = fbm(Num.sum(Num.multiply(x, 0.2), 11), Num.subtract(Num.multiply(z, 0.2), 4))
+			const chance = Num.sum(Num.multiply(smoothstep(0.28, 0.65, grove), 0.92), gap < 0.9 ? 0.15 : 0)
+			if (hash(Num.multiply(x, 3.1), Num.multiply(z, 0.7)) > chance) return null
+			const seed = hash(Num.multiply(x, 1.7), z),
+				roll = hash(z, Num.multiply(x, 2.3))
 			// Trees need room for their crowns; tight spots by zones and belts get low growth only.
 			const tight = gap < 0.9 || belt < 1.1
 			const kind = tight ? low(roll) : seed < 0.3 ? undergrowth(roll) : canopy(roll)
-			const size = tight ? 0.85 : 1 + 0.52 * smoothstep(1, 3.5, gap)
+			const size = tight ? 0.85 : Num.sum(1, Num.multiply(0.52, smoothstep(1, 3.5, gap)))
 			return { kind, x, z, seed, size, gap }
 		}),
 		(plant): plant is Plant => plant !== null,
@@ -220,7 +262,7 @@ export const openGround = (world: World, marks: Landmarks, ground: Ground, x: nu
 
 /** On a mound or a footpath, give or take `margin`. */
 const underfoot = (ground: Ground, x: number, z: number, margin: number) =>
-	ground.pathGap(x, z) < 0.25 + margin ||
+	ground.pathGap(x, z) < Num.sum(0.25, margin) ||
 	Arr.some(ground.mounds, (layers) => (layers[0]?.rim(x, z) ?? -1) > -margin)
 
 type Point = readonly [number, number]
@@ -233,11 +275,15 @@ export function groundOf(world: World, marks: Landmarks) {
 		([x, , z]) => [x, z] as const,
 	)
 	const footpath = (end: Point) => {
-		const bearing = Math.atan2(end[1] - meadow.cz, end[0] - meadow.cx)
+		const bearing = Math.atan2(Num.subtract(end[1], meadow.cz), Num.subtract(end[0], meadow.cx))
 		return Option.getOrNull(
 			Arr.findFirst(
-				Arr.map([-0.4, 0.4], (turn) => trail(along(world, bearing + turn, 1.1), end)),
-				(points) => Arr.every(points, ([x, z], i) => i > points.length - 4 || walkable(world, x, z)),
+				Arr.map([-0.4, 0.4], (turn) => trail(along(world, Num.sum(bearing, turn), 1.1), end)),
+				(points) =>
+					Arr.every(
+						points,
+						([x, z], i) => i > Num.subtract(points.length, 4) || walkable(world, x, z),
+					),
 			),
 		)
 	}
@@ -246,20 +292,28 @@ export function groundOf(world: World, marks: Landmarks) {
 		(path): path is Point[] => path !== null,
 	)
 	const pathGap = (x: number, z: number) =>
-		Arr.reduce(paths.flat(), Infinity, (gap, [px, pz]) => Math.min(gap, Math.hypot(x - px, z - pz)))
+		Arr.reduce(paths.flat(), Infinity, (gap, [px, pz]) =>
+			Num.ReducerMin.combine(gap, Math.hypot(Num.subtract(x, px), Num.subtract(z, pz))),
+		)
 	const clearMounds = Arr.filter(
 		Array.from({ length: 24 }, (_, i) => {
-			const radius = 0.9 + hash(i, 3.3) * 0.5
-			const [x, z] = meadow.point(hash(i, 9.9) * Math.PI * 2, 0.8 + hash(5.5, i) * 1.8 + radius)
-			const room = radius * 1.3
+			const radius = Num.sum(0.9, Num.multiply(hash(i, 3.3), 0.5))
+			const [x, z] = meadow.point(
+				Num.multiply(Num.multiply(hash(i, 9.9), Math.PI), 2),
+				Num.sum(Num.sum(0.8, Num.multiply(hash(5.5, i), 1.8)), radius),
+			)
+			const room = Num.multiply(radius, 1.3)
 			const clear =
-				zoneGap(world.zones, x, z) >= room + 0.9 &&
-				beltGap(world.belts, x, z) >= room + 0.75 &&
-				creekGap(world.creek, x, z) >= room + 0.3 &&
-				!onLand(world, x, z, room + 0.3) &&
-				pathGap(x, z) >= room + 0.3 &&
-				Arr.every(landmarks, ([lx, lz]) => Math.hypot(x - lx, z - lz) >= room + 0.8)
-			return clear ? { x, z, radius, steps: 1 + Math.floor(hash(z, x) * 2) } : null
+				zoneGap(world.zones, x, z) >= Num.sum(room, 0.9) &&
+				beltGap(world.belts, x, z) >= Num.sum(room, 0.75) &&
+				creekGap(world.creek, x, z) >= Num.sum(room, 0.3) &&
+				!onLand(world, x, z, Num.sum(room, 0.3)) &&
+				pathGap(x, z) >= Num.sum(room, 0.3) &&
+				Arr.every(
+					landmarks,
+					([lx, lz]) => Math.hypot(Num.subtract(x, lx), Num.subtract(z, lz)) >= Num.sum(room, 0.8),
+				)
+			return clear ? { x, z, radius, steps: Num.sum(1, Math.floor(Num.multiply(hash(z, x), 2))) } : null
 		}),
 		(mound): mound is { x: number; z: number; radius: number; steps: number } => mound !== null,
 	)
@@ -267,12 +321,19 @@ export function groundOf(world: World, marks: Landmarks) {
 		Arr.filter(clearMounds, (mound, i) =>
 			Arr.every(
 				clearMounds.slice(0, i),
-				(other) => Math.hypot(mound.x - other.x, mound.z - other.z) > 3.5,
+				(other) => Math.hypot(Num.subtract(mound.x, other.x), Num.subtract(mound.z, other.z)) > 3.5,
 			),
 		).slice(0, 3),
 		(mound, i) =>
 			Array.from({ length: mound.steps }, (_, step) =>
-				blob(mound.x, mound.z, mound.radius * (1 - step * 0.45), 0.25, 8.3 + i * 1.7, 24),
+				blob(
+					mound.x,
+					mound.z,
+					Num.multiply(mound.radius, Num.subtract(1, Num.multiply(step, 0.45))),
+					0.25,
+					Num.sum(8.3, Num.multiply(i, 1.7)),
+					24,
+				),
 			),
 	)
 	return { paths, mounds, pathGap }
@@ -293,14 +354,34 @@ function walkable(world: World, x: number, z: number) {
 
 /** A winding trail: a bowed curve between two points with a little noise along it. */
 function trail([ax, az]: Point, [bx, bz]: Point): Point[] {
-	const length = nonZeroOr(Math.hypot(bx - ax, bz - az), 1)
-	const [px, pz] = [-(bz - az) / length, (bx - ax) / length]
-	const bow = (hash(ax, bz) - 0.5) * 2 * Math.min(1.2, length * 0.3)
-	const count = Math.max(6, Math.ceil(length / 0.3))
-	return Array.from({ length: count + 1 }, (_, i) => {
-		const t = i / count
-		const sway =
-			bow * 4 * t * (1 - t) + (fbm(ax + t * 3, az - t * 3) - 0.5) * 0.35 * Math.sin(Math.PI * t)
-		return [ax + (bx - ax) * t + px * sway, az + (bz - az) * t + pz * sway] as const
+	const length = nonZeroOr(Math.hypot(Num.subtract(bx, ax), Num.subtract(bz, az)), 1)
+	const [px, pz] = [
+		Num.divideUnsafe(-Num.subtract(bz, az), length),
+		Num.divideUnsafe(Num.subtract(bx, ax), length),
+	]
+	const bow = Num.multiply(
+		Num.multiply(Num.subtract(hash(ax, bz), 0.5), 2),
+		Num.ReducerMin.combine(1.2, Num.multiply(length, 0.3)),
+	)
+	const count = Num.ReducerMax.combine(6, Math.ceil(Num.divideUnsafe(length, 0.3)))
+	return Array.from({ length: Num.increment(count) }, (_, i) => {
+		const t = Num.divideUnsafe(i, count)
+		const sway = Num.sum(
+			Num.multiply(Num.multiply(Num.multiply(bow, 4), t), Num.subtract(1, t)),
+			Num.multiply(
+				Num.multiply(
+					Num.subtract(
+						fbm(Num.sum(ax, Num.multiply(t, 3)), Num.subtract(az, Num.multiply(t, 3))),
+						0.5,
+					),
+					0.35,
+				),
+				Math.sin(Num.multiply(Math.PI, t)),
+			),
+		)
+		return [
+			Num.sum(Num.sum(ax, Num.multiply(Num.subtract(bx, ax), t)), Num.multiply(px, sway)),
+			Num.sum(Num.sum(az, Num.multiply(Num.subtract(bz, az), t)), Num.multiply(pz, sway)),
+		] as const
 	})
 }

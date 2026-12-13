@@ -23,7 +23,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { auditEntryHref } from "../../../kit/audit-entry-link"
 import { dayKey } from "../../../kit/day-label"
 import { categoryLabel, outcomeLabel, providerLabel } from "../kit/audit-labels"
@@ -205,7 +205,7 @@ const rowsByDay = (
 	const days = Arr.map(events, (event) => dayKey(event.occurredAt, clock.timeZone))
 	return Arr.flatMap(events, (event, index) => {
 		const day = days[index] ?? ""
-		const isNewDay = index === 0 || days[index - 1] !== day
+		const isNewDay = index === 0 || days[Num.decrement(index)] !== day
 		return [
 			...(isNewDay
 				? [

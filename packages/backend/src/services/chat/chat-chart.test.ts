@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Result, Schema, Array as Arr, Record as Rec } from "effect"
+import { DateTime, Result, Schema, Array as Arr, Record as Rec } from "effect"
 import { ShareChartResponse } from "@maple/domain/http"
 import { OrgId } from "@maple/primitives"
 import { ChatMessage } from "@maple/domain/chat-session"
@@ -197,7 +197,7 @@ describe("chatChartResponse", () => {
 				JSON.stringify({
 					type: "line",
 					data: Array.from({ length: 400 }, (_, i) => ({
-						bucket: new Date(Date.UTC(2026, 8, 11, 0, i)).toISOString(),
+						bucket: DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 8, 11, 0, i))),
 						series: { api: i },
 					})),
 				}),

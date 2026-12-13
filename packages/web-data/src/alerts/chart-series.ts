@@ -4,7 +4,7 @@ import type {
 	AlertRulePreviewResponse,
 	AlertRulePreviewPoint,
 } from "@maple/domain/http"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option } from "effect"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 
 /**
@@ -75,20 +75,22 @@ export function downsample(rows: ReadonlyArray<ChartPoint>): ChartPoint[] {
 	// The guard proves non-emptiness once, so head/last below are total.
 	if (!Arr.isReadonlyArrayNonEmpty(rows) || rows.length <= MAX_PLOTTED_POINTS) return [...rows]
 	// Two survivors per bucket keeps the output within the point budget.
-	const bucketCount = Math.floor(MAX_PLOTTED_POINTS / 2)
+	const bucketCount = Math.floor(Num.divideUnsafe(MAX_PLOTTED_POINTS, 2))
 	const out: ChartPoint[] = []
 	const push = (row: ChartPoint) => {
-		if (out[out.length - 1] !== row) out.push(row)
+		if (out[Num.decrement(out.length)] !== row) out.push(row)
 	}
 	push(Arr.headNonEmpty(rows))
-	for (let bucket = 0; bucket < bucketCount; bucket += 1) {
-		const start = Math.floor((bucket * rows.length) / bucketCount)
-		const end = Math.floor(((bucket + 1) * rows.length) / bucketCount)
+	for (let bucket = 0; bucket < bucketCount; bucket = Num.increment(bucket)) {
+		const start = Math.floor(Num.divideUnsafe(Num.multiply(bucket, rows.length), bucketCount))
+		const end = Math.floor(
+			Num.divideUnsafe(Num.multiply(Num.increment(bucket), rows.length), bucketCount),
+		)
 		let minRow: Option.Option<ChartPoint> = Option.none()
 		let maxRow: Option.Option<ChartPoint> = Option.none()
 		let min = Number.POSITIVE_INFINITY
 		let max = Number.NEGATIVE_INFINITY
-		for (let i = start; i < end; i += 1) {
+		for (let i = start; i < end; i = Num.increment(i)) {
 			const row = rows[i]
 			for (const key in row) {
 				if (key === "t") continue
@@ -135,8 +137,8 @@ export const clipToDomain = <T extends Band>(bands: ReadonlyArray<T>, domain: Ch
 		),
 		(band) => ({
 			...band,
-			x1: Math.max(band.x1, domain.min),
-			x2: Math.min(band.x2, domain.max),
+			x1: Num.ReducerMax.combine(band.x1, domain.min),
+			x2: Num.ReducerMin.combine(band.x2, domain.max),
 		}),
 	)
 
@@ -163,7 +165,7 @@ export const resolveChartDomain = (
 	}
 	const truncatedStart = Date.parse(truncatedToStart)
 	if (!Number.isFinite(truncatedStart)) return { domain: requested, clampedToPreview: false }
-	const min = Math.max(requested.min, truncatedStart)
+	const min = Num.ReducerMax.combine(requested.min, truncatedStart)
 	return min < requested.max
 		? { domain: { min, max: requested.max }, clampedToPreview: true }
 		: { domain: requested, clampedToPreview: false }
@@ -211,14 +213,14 @@ export const projectPreview = (
 
 	const keys = Arr.map(previewSeries, (s) => s.groupKey)
 	const single = keys.length === 1
-	const stepMs = (preview?.bucketSeconds ?? 60) * 1000
+	const stepMs = Num.multiply(preview?.bucketSeconds ?? 60, 1000)
 	const byT = new Map<number, ChartPoint>()
 	const meta = new Map<number, BucketMeta>()
 	/** t → how many of the bucket's points across groups carried data. */
 	const coverage = new Map<number, { x1: number; x2: number; points: number; withData: number }>()
 
 	const closeOf = (point: AlertRulePreviewPoint, open: number) =>
-		point.provisional ? Math.min(open + stepMs, domainMax) : open + stepMs
+		point.provisional ? Num.ReducerMin.combine(Num.sum(open, stepMs), domainMax) : Num.sum(open, stepMs)
 
 	for (const series of previewSeries) {
 		const key = single ? SINGLE_KEY : series.groupKey
@@ -236,7 +238,7 @@ export const projectPreview = (
 
 			const previous = meta.get(t)
 			meta.set(t, {
-				sampleCount: (previous?.sampleCount ?? 0) + point.sampleCount,
+				sampleCount: Num.sum(previous?.sampleCount ?? 0, point.sampleCount),
 				status:
 					previous != null && STATUS_RANK[previous.status] >= STATUS_RANK[point.status]
 						? previous.status
@@ -249,25 +251,25 @@ export const projectPreview = (
 				bucket = { x1: open, x2: t, points: 0, withData: 0 }
 				coverage.set(t, bucket)
 			}
-			bucket.points += 1
-			if (point.value != null) bucket.withData += 1
+			bucket.points = Num.increment(bucket.points)
+			if (point.value != null) bucket.withData = Num.increment(bucket.withData)
 		}
 	}
 
 	// Runs of windows where every group came back empty → merged hatched bands.
 	const noDataBands: Band[] = []
 	const empty = Arr.filter(Array.from(coverage.values()), (b) => b.points > 0 && b.withData === 0).sort(
-		(a, b) => a.x1 - b.x1,
+		(a, b) => Num.subtract(a.x1, b.x1),
 	)
 	for (const bucket of empty) {
-		const last = noDataBands[noDataBands.length - 1]
-		if (last != null && bucket.x1 <= last.x2 + 1)
-			noDataBands[noDataBands.length - 1] = { ...last, x2: bucket.x2 }
+		const last = noDataBands[Num.decrement(noDataBands.length)]
+		if (last != null && bucket.x1 <= Num.increment(last.x2))
+			noDataBands[Num.decrement(noDataBands.length)] = { ...last, x2: bucket.x2 }
 		else noDataBands.push({ x1: bucket.x1, x2: bucket.x2 })
 	}
 
 	return {
-		rows: downsample(Array.from(byT.values()).sort((a, b) => a.t - b.t)),
+		rows: downsample(Array.from(byT.values()).sort((a, b) => Num.subtract(a.t, b.t))),
 		seriesKeys: single ? [SINGLE_KEY] : keys,
 		isMultiSeries: !single,
 		hasPoints: true,
@@ -282,11 +284,13 @@ export const projectChecks = (
 ): { readonly rows: ChartPoint[]; readonly hasPoints: boolean } => {
 	const rows: ChartPoint[] = Arr.filter(
 		Arr.map(checks, (check) => ({
-			t: new Date(normalizeTimestampInput(check.timestamp)).getTime(),
+			t:
+				Option.getOrUndefined(DateTime.make(normalizeTimestampInput(check.timestamp)))
+					?.epochMilliseconds ?? Number.NaN,
 			[SINGLE_KEY]: check.observedValue,
 		})),
 		(row) => Number.isFinite(row.t),
-	).sort((a, b) => a.t - b.t)
+	).sort((a, b) => Num.subtract(a.t, b.t))
 	return { rows: downsample(rows), hasPoints: Arr.some(rows, (r) => r[SINGLE_KEY] != null) }
 }
 
@@ -341,26 +345,27 @@ export const mergeGhost = (
 	const [firstRow, secondRow] = primary
 	const spacing =
 		firstRow !== undefined && secondRow !== undefined
-			? Math.abs(secondRow.t - firstRow.t)
+			? Math.abs(Num.subtract(secondRow.t, firstRow.t))
 			: fallbackSpacing
-	const tolerance = Math.max(spacing, 1)
+	const tolerance = Num.ReducerMax.combine(spacing, 1)
 	let cursor = 0
 	let maxGap: number | null = null
 
 	const rows = Arr.map(primary, (row) => {
 		let candidate = ghostPoints[cursor] ?? Arr.headNonEmpty(ghostPoints)
 		for (
-			let next = ghostPoints[cursor + 1];
-			next !== undefined && Math.abs(next.t - row.t) <= Math.abs(candidate.t - row.t);
-			next = ghostPoints[cursor + 1]
+			let next = ghostPoints[Num.increment(cursor)];
+			next !== undefined &&
+			Math.abs(Num.subtract(next.t, row.t)) <= Math.abs(Num.subtract(candidate.t, row.t));
+			next = ghostPoints[Num.increment(cursor)]
 		) {
-			cursor += 1
+			cursor = Num.increment(cursor)
 			candidate = next
 		}
-		if (Math.abs(candidate.t - row.t) > tolerance) return row
+		if (Math.abs(Num.subtract(candidate.t, row.t)) > tolerance) return row
 		const own = row[SINGLE_KEY]
 		if (typeof own === "number") {
-			const gap = Math.abs(own - candidate.v)
+			const gap = Math.abs(Num.subtract(own, candidate.v))
 			if (maxGap == null || gap > maxGap) maxGap = gap
 		}
 		return { ...row, [GHOST_KEY]: candidate.v }

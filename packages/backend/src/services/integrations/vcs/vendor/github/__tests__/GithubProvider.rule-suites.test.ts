@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Exit, Option, Order, Result, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Exit, Option, Order, Result, Schema, String as Str } from "effect"
 import { VcsInstallation } from "@maple/domain/http"
 import { fakeGithubHttp, registryOverHttp } from "@maple/backend/services/integrations/vcs/__tests__/harness"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
@@ -191,7 +191,10 @@ describe("GithubProvider refused pushes", () => {
 		const requests: Array<string> = []
 		// 25 refusals after the cursor, newest first, one second apart.
 		const suites = Arr.makeBy(25, (i) =>
-			suite(100 - i, new Date(Date.parse("2026-11-24T11:59:00Z") - i * 1000).toISOString()),
+			suite(
+				100 - i,
+				DateTime.formatIso(DateTime.makeUnsafe(Date.parse("2026-11-24T11:59:00Z") - i * 1000)),
+			),
 		)
 		return Effect.gen(function* () {
 			const { events } = yield* refused()

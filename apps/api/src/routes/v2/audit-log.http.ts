@@ -14,7 +14,7 @@ import {
 } from "@maple/domain/http/v2"
 import type { V2AuditLogEntry } from "@maple/domain/http/v2"
 import type { AuditLogEntry } from "@maple/backend/services/audit/audit-event"
-import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { Base64Url } from "effect/encoding"
 import { orgMemberDirectory } from "@/routes/org-member-directory"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -274,7 +274,7 @@ export const HttpV2AuditLogLive = HttpApiBuilder.group(MapleApiV2, "auditLog", (
 					...(query.since !== undefined ? { sinceMs: timestampMs(query.since) } : undefined),
 					...(query.until !== undefined ? { untilMs: timestampMs(query.until) } : undefined),
 					...(cursor.before !== undefined ? { before: cursor.before } : undefined),
-					limit: limit + 1,
+					limit: Num.increment(limit),
 					offset: cursor.offset,
 				})
 				const hasMore = rows.length > limit

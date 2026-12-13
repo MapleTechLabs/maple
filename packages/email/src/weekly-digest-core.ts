@@ -1,5 +1,5 @@
 import type { EmailBrand } from "./brand"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 /**
  * Markup-free core of the weekly digest: prop types, formatters, and the
  * status/subject derivation. Split out of `weekly-digest.ts` so callers that
@@ -49,7 +49,10 @@ export function computeDelta(current: number, previous: number, unit: DeltaUnit 
 	if (previous <= 0) return current > 0 ? { kind: "new" } : { kind: "none" }
 	if (current <= 0) return { kind: "gone" }
 	if (previous < DELTA_MIN_BASE[unit]) return { kind: "none" }
-	return { kind: "pct", value: ((current - previous) / previous) * 100 }
+	return {
+		kind: "pct",
+		value: Num.multiply(Num.divideUnsafe(Num.subtract(current, previous), previous), 100),
+	}
 }
 
 export interface DigestService {
@@ -147,22 +150,22 @@ export interface WeeklyDigestProps {
 }
 
 export function fmtNum(num: number): string {
-	if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`
-	if (num >= 1_000) return `${(num / 1_000).toFixed(1)}K`
+	if (num >= 1_000_000) return `${Num.divideUnsafe(num, 1_000_000).toFixed(1)}M`
+	if (num >= 1_000) return `${Num.divideUnsafe(num, 1_000).toFixed(1)}K`
 	return num.toLocaleString("en-US")
 }
 
 export function fmtBytes(bytes: number): string {
-	if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`
-	if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`
-	if (bytes >= 1_000) return `${(bytes / 1_000).toFixed(1)} KB`
+	if (bytes >= 1_000_000_000) return `${Num.divideUnsafe(bytes, 1_000_000_000).toFixed(1)} GB`
+	if (bytes >= 1_000_000) return `${Num.divideUnsafe(bytes, 1_000_000).toFixed(1)} MB`
+	if (bytes >= 1_000) return `${Num.divideUnsafe(bytes, 1_000).toFixed(1)} KB`
 	return `${bytes} B`
 }
 
 export function fmtLatency(ms: number): string {
-	if (ms < 1) return `${(ms * 1000).toFixed(0)}us`
+	if (ms < 1) return `${Num.multiply(ms, 1000).toFixed(0)}us`
 	if (ms < 1000) return `${ms.toFixed(1)}ms`
-	return `${(ms / 1000).toFixed(2)}s`
+	return `${Num.divideUnsafe(ms, 1000).toFixed(2)}s`
 }
 
 export function fmtErrRate(rate: number): string {
@@ -240,7 +243,7 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 	const { summary, services } = props
 	const reqs = summary.requests.value
 	const errs = summary.errors.value
-	const overallErrRate = reqs > 0 ? (errs / reqs) * 100 : 0
+	const overallErrRate = reqs > 0 ? Num.multiply(Num.divideUnsafe(errs, reqs), 100) : 0
 	const errorsDelta = summary.errors.delta
 	const p95Delta = summary.p95Latency.delta
 	const multiEnv = new Set(Arr.map(services, (s) => s.environment)).size > 1

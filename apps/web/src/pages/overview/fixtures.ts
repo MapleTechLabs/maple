@@ -6,7 +6,7 @@ import { Component } from "effect/ui"
 import type { FixedMetricRow } from "@maple/views/charts/chart-spec"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { Array as Arr, Effect, Layer, Result, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, Result, Stream, String as Str } from "effect"
 import { incidentRow, ruleRow } from "../../kit/alert-test-rows"
 import { TEST_TRACE_SERVICE } from "../../kit/own-services"
 import type { HealthIncident } from "../../kit/service-health"
@@ -225,7 +225,9 @@ const fixtureData = (answers: OverviewAnswers) => {
 			live(
 				answers.rules === "failed" || answers.rules == null
 					? answers.rules
-					: Arr.map(answers.rules, (id, index) => ruleRow(index + 1, { id, enabled: true })),
+					: Arr.map(answers.rules, (id, index) =>
+							ruleRow(Num.increment(index), { id, enabled: true }),
+						),
 			),
 		),
 		AlertRuleStateRows.toLayer(() => Stream.never),

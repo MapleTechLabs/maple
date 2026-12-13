@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { CompareOperationsOutput } from "@maple/domain/mcp-outputs"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
@@ -7,7 +7,7 @@ import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../.
 import type { McpToolResult } from "../types"
 
 const AROUND = "2026-09-24 06:00:00"
-const DEPLOY_MS = Math.floor((Date.now() - 20 * 60_000) / 1000) * 1000
+const DEPLOY_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 20 * 60_000) / 1000) * 1000
 const DEPLOYED_AT = formatWarehouseDateTime(DEPLOY_MS)
 
 const op = (spanName: string, spanCount: number, errorCount = 0, p95DurationMs = 40) => ({
@@ -57,7 +57,10 @@ beforeAll(() => {
 			match: (sql) => Str.includes("AS commitSha")(sql),
 			rows: [
 				version("b".repeat(40), DEPLOYED_AT),
-				version("a".repeat(40), formatWarehouseDateTime(Date.now() - 3 * 86_400_000)),
+				version(
+					"a".repeat(40),
+					formatWarehouseDateTime(DateTime.nowUnsafe().epochMilliseconds - 3 * 86_400_000),
+				),
 			],
 		},
 		{

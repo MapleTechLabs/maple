@@ -6,7 +6,7 @@ import { Y_GRID } from "../plot/plot-grid"
 import { linearYDomain, niceLinearDomain } from "../plot/plot-scales"
 import { formatValueByUnit } from "@maple/ui/lib/format"
 import { curveMonotoneX } from "d3-shape"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import { type InfraPoint, transformRows } from "../infra-metric-series"
 import type { BuiltChart } from "./built-chart"
@@ -47,7 +47,7 @@ export const buildStackedBreakdown = (
 		Arr.reduce(series, [], (stacked: ReadonlyArray<BreakdownCell>, name) => {
 			const bottom = stacked.at(-1)?.top ?? 0
 			const value = cellValue(row[name])
-			return [...stacked, { row, name, value, bottom, top: bottom + value }]
+			return [...stacked, { row, name, value, bottom, top: Num.sum(bottom, value) }]
 		}),
 	)
 	// A break is a null cell per series, in time order with the rest, so the area and line leave a gap.
@@ -136,7 +136,7 @@ export const buildStackedBreakdown = (
 						: []
 				}),
 			}
-			const total = Arr.reduce(series, 0, (sum, name) => sum + cellValue(datum.row[name]))
+			const total = Arr.reduce(series, 0, (sum, name) => Num.sum(sum, cellValue(datum.row[name])))
 			const withTotal = spec.showTotal === true ? { ...base, total: format(total) } : base
 			return highlighted === undefined
 				? ChartTooltip.Bucket(withTotal)

@@ -32,6 +32,7 @@ import {
 	type ScrapeTargetRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	Clock,
 	Context,
 	Duration,
@@ -377,7 +378,7 @@ export class PlanetScaleConnectionService extends Context.Service<
 				(latest, row) =>
 					row.databaseId === "" || row.lastSuccessAt === null
 						? latest
-						: Math.max(latest ?? 0, row.lastSuccessAt),
+						: Num.ReducerMax.combine(latest ?? 0, row.lastSuccessAt),
 			)
 			return new PlanetScaleIntegrationStatus({
 				connected: true,

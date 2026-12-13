@@ -28,6 +28,7 @@ import {
 	runAudit,
 } from "@maple/security-audit"
 import {
+	Number as Num,
 	Clock,
 	ConfigProvider,
 	Console,
@@ -70,7 +71,7 @@ import {
 import { AUDIT_TOOL_GUIDANCE, SourceReadError, type SourceReaderApi } from "../src/security-audit/source"
 import { layerLlm, loadLlmSettings, resolveSecurityAuditModel } from "@maple/ai-platform/llm"
 
-const MAX_OUTPUT_BYTES = 48 * 1024
+const MAX_OUTPUT_BYTES = Num.multiply(48, 1024)
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
@@ -94,10 +95,10 @@ interface Args {
 const parseArgs = (argv: ReadonlyArray<string>): Args => {
 	const flags = new Map<string, Array<string>>()
 	const positional: Array<string> = []
-	for (let i = 0; i < argv.length; i++) {
+	for (let i = 0; i < argv.length; i = Num.increment(i)) {
 		const arg = argv[i] ?? ""
 		if (Str.startsWith("--")(arg)) {
-			const value = argv[i + 1]
+			const value = argv[Num.increment(i)]
 			// Every option takes a value; a missing one, or another option in its place, is a usage error.
 			if (value === undefined || Str.startsWith("--")(value)) {
 				console.error(
@@ -106,7 +107,7 @@ const parseArgs = (argv: ReadonlyArray<string>): Args => {
 				process.exit(2)
 			}
 			flags.set(Str.slice(2)(arg), [...(flags.get(Str.slice(2)(arg)) ?? []), value])
-			i++
+			i = Num.increment(i)
 		} else positional.push(arg)
 	}
 	const positiveInt = (name: string, raw: string | undefined): number | undefined => {
@@ -143,7 +144,10 @@ const parseArgs = (argv: ReadonlyArray<string>): Args => {
 }
 
 const git = (dir: string, args: ReadonlyArray<string>) => {
-	const result = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+	const result = spawnSync("git", ["-C", dir, ...args], {
+		encoding: "utf8",
+		maxBuffer: Num.multiply(Num.multiply(64, 1024), 1024),
+	})
 	return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
 }
 
@@ -174,7 +178,7 @@ const localSource = (dir: string, sha: string): SourceReaderApi => ({
 				)
 			const lines = Str.split("\n")(result.stdout)
 			const body = Arr.join(
-				Arr.map(lines.slice(start - 1, end), (line, i) => `${start + i}\t${line}`),
+				Arr.map(lines.slice(Num.decrement(start), end), (line, i) => `${Num.sum(start, i)}\t${line}`),
 				"\n",
 			)
 			return Effect.succeed(bounded(`${path} (${lines.length} lines)\n${body}`))
@@ -245,7 +249,7 @@ const nextRunDir = (repo: string) => {
 	const taken = existsSync(root)
 		? Arr.map(readdirSync(root), (name) => Number(/^run-(\d+)$/.exec(name)?.[1] ?? 0))
 		: []
-	return join(root, `run-${Math.max(0, ...taken) + 1}`)
+	return join(root, `run-${Num.increment(Num.ReducerMax.combineAll([0, ...taken]))}`)
 }
 
 const PriorMetadata = Schema.Struct({ run_id: Schema.String, source_ref: Schema.String })

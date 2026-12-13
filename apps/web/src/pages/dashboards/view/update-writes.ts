@@ -3,7 +3,7 @@
 /** The view's toolbar, title, widget-menu and write-result steps. */
 import { DashboardRefreshIntervalSeconds, type DashboardDocument, type TimeRange } from "@maple/domain/http"
 import { IsoDateTimeString } from "@maple/domain"
-import { Array as Arr, Option, Result, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, Result, Schema, String as Str } from "effect"
 import { behindToastContent } from "../model/kit/store"
 import { moveTargetOf } from "./lib/move-target"
 import { createAlertSearch } from "./lib/widget-actions"
@@ -114,7 +114,7 @@ const pickRefresh = ($: $, refreshIntervalSeconds: DashboardRefreshIntervalSecon
 export const openVariables = ($: $) =>
 	documentOf($.model, $.queries) === null
 		? $.model
-		: $.evolve({ isVariablesOpen: true, variablesOpening: $.model.variablesOpening + 1 })
+		: $.evolve({ isVariablesOpen: true, variablesOpening: Num.increment($.model.variablesOpening) })
 
 /** "More dashboard actions": layout and groups here; dialogs and history open in their own steps. */
 const moreAction = ($: $, value: string) => {
@@ -128,7 +128,10 @@ const moreAction = ($: $, value: string) => {
 			return isEditing ? $.run(AutoLayoutBoard.make(targetOf($))) : $.model
 		case "tags":
 			return isEditing && documentOf($.model, $.queries) !== null
-				? $.evolve({ isTagEditorOpen: true, tagEditorOpening: $.model.tagEditorOpening + 1 })
+				? $.evolve({
+						isTagEditorOpen: true,
+						tagEditorOpening: Num.increment($.model.tagEditorOpening),
+					})
 				: $.model
 		case "variables":
 			return isEditing ? openVariables($) : $.model
@@ -245,8 +248,8 @@ export const writeUpdate = {
 				if (gateOf($).isEditing || endMs <= startMs) return $.model
 				return Option.match(
 					Option.all({
-						startTime: decodeIso(new Date(startMs).toISOString()),
-						endTime: decodeIso(new Date(endMs).toISOString()),
+						startTime: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(startMs))),
+						endTime: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(endMs))),
 					}),
 					{
 						onNone: () => $.model,

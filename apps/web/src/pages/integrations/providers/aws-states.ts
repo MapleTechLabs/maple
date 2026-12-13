@@ -2,7 +2,7 @@
 import type * as Policy from "@maple/domain/policy"
 import { V2AwsConnection, V2AwsIngest, V2AwsIntegration, V2AwsSetup } from "@maple/domain/http/v2"
 import { AWS_METRIC_NAMESPACES, AwsConnectionId, type AwsMetricNamespace } from "@maple/primitives"
-import { Array as Arr, Record as Rec, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Record as Rec, Schema } from "effect"
 import type {
 	AwsMetricsEdit,
 	AwsModuleSave,
@@ -14,10 +14,10 @@ import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 
 type ConnectionEncoded = typeof V2AwsConnection.Encoded
 
-const iso = (msAgo: number) => new Date(INTEGRATIONS_NOW - msAgo).toISOString()
+const iso = (msAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(INTEGRATIONS_NOW, msAgo)))
 const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
+const HOUR = Num.multiply(60, MINUTE)
+const DAY = Num.multiply(24, HOUR)
 
 const idOf = (n: number) => Schema.decodeSync(AwsConnectionId)(`018f2b3c-4d5e-4f70-8192-a3b4c5d6e7f${n}`)
 
@@ -35,13 +35,13 @@ const connection = (n: number, account: string, fields: Partial<ConnectionEncode
 		template_version: 2,
 		setup_outdated: false,
 		verified_at: iso(DAY),
-		last_checked_at: iso(10 * MINUTE),
+		last_checked_at: iso(Num.multiply(10, MINUTE)),
 		last_check_error: null,
 		metric_stream: null,
 		metric_stream_changed_at: null,
 		metrics_last_received_at: null,
 		metrics_last_error: null,
-		created_at: iso(2 * DAY),
+		created_at: iso(Num.multiply(2, DAY)),
 		...fields,
 	})
 
@@ -67,7 +67,7 @@ export const PENDING_REFUSED = connection(1, "123456789012", {
 	verified_at: null,
 	granted_modules: null,
 	template_version: null,
-	last_checked_at: iso(2 * MINUTE),
+	last_checked_at: iso(Num.multiply(2, MINUTE)),
 	last_check_error: "Maple could not assume the role: AccessDenied",
 	metric_stream: STREAM,
 	metric_stream_changed_at: iso(HOUR),
@@ -77,25 +77,25 @@ export const PENDING_REFUSED = connection(1, "123456789012", {
 export const RECEIVING = connection(2, "210987654321", {
 	metric_stream: STREAM,
 	metric_stream_changed_at: iso(DAY),
-	metrics_last_received_at: iso(2 * MINUTE),
+	metrics_last_received_at: iso(Num.multiply(2, MINUTE)),
 })
 
 export const METRICS_OFF = connection(3, "333344445555", {})
 
 export const WAITING = connection(4, "444455556666", {
-	verified_at: iso(5 * MINUTE),
+	verified_at: iso(Num.multiply(5, MINUTE)),
 	metric_stream: stream(["us-east-1"], AWS_METRIC_NAMESPACES),
-	metric_stream_changed_at: iso(5 * MINUTE),
+	metric_stream_changed_at: iso(Num.multiply(5, MINUTE)),
 })
 
 export const UNDELIVERED = connection(5, "555566667777", {
 	metric_stream: stream(["us-east-1"], ["AWS/EC2"]),
-	metric_stream_changed_at: iso(2 * HOUR),
+	metric_stream_changed_at: iso(Num.multiply(2, HOUR)),
 })
 
 export const REFUSED = connection(6, "666677778888", {
 	metric_stream: STREAM,
-	metrics_last_received_at: iso(3 * HOUR),
+	metrics_last_received_at: iso(Num.multiply(3, HOUR)),
 	metrics_last_error: "The stream's access key was rejected",
 })
 
@@ -106,7 +106,7 @@ export const REFUSED_FIRST = connection(6, "666677778888", {
 
 export const SILENT = connection(7, "777788889999", {
 	metric_stream: STREAM,
-	metrics_last_received_at: iso(2 * HOUR),
+	metrics_last_received_at: iso(Num.multiply(2, HOUR)),
 })
 
 export const FAILING = connection(8, "888899990000", {
@@ -126,7 +126,7 @@ export const MODULES = connection(2, "210987654321", {
 	modules: ["cost", "audit"],
 	granted_modules: ["cost"],
 	metric_stream: STREAM,
-	metrics_last_received_at: iso(2 * MINUTE),
+	metrics_last_received_at: iso(Num.multiply(2, MINUTE)),
 })
 
 /** Not deployed yet, with cost asked for: waiting for the stack. */
@@ -176,7 +176,7 @@ export const INGEST: V2AwsIngest = Schema.decodeSync(V2AwsIngest)({
 	window_start: iso(HOUR),
 	window_end: iso(0),
 	data_points: 18_420,
-	last_point_at: iso(2 * MINUTE),
+	last_point_at: iso(Num.multiply(2, MINUTE)),
 	groups: [
 		{
 			namespace: "AWS/ECS",
@@ -185,7 +185,7 @@ export const INGEST: V2AwsIngest = Schema.decodeSync(V2AwsIngest)({
 			data_points: 14_400,
 			resources: 10,
 			sample_resources: ["api", "web", "worker"],
-			last_point_at: iso(2 * MINUTE),
+			last_point_at: iso(Num.multiply(2, MINUTE)),
 		},
 		{
 			namespace: "AWS/RDS",
@@ -194,7 +194,7 @@ export const INGEST: V2AwsIngest = Schema.decodeSync(V2AwsIngest)({
 			data_points: 4020,
 			resources: 1,
 			sample_resources: ["main-db"],
-			last_point_at: iso(4 * MINUTE),
+			last_point_at: iso(Num.multiply(4, MINUTE)),
 		},
 	],
 })

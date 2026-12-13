@@ -14,7 +14,7 @@ import type { V2AlertIncidentEvent, V2Investigation } from "@maple/domain/http/v
 import type { Tone } from "@maple/ui/lib/tone"
 import { UNGROUPED_GROUP_KEY } from "@maple/domain/http"
 import { formatAlertDuration, formatSignalValue, signalLabels } from "./form-utils"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 export interface IncidentTimelineEntry {
 	readonly key: string
@@ -64,7 +64,10 @@ export function timeToAcknowledge(
 	incident: Pick<AlertIncidentDocument, "firstTriggeredAt" | "firstAcknowledgedAt">,
 ): string | null {
 	if (incident.firstAcknowledgedAt == null) return null
-	const waitedMs = Date.parse(incident.firstAcknowledgedAt) - Date.parse(incident.firstTriggeredAt)
+	const waitedMs = Num.subtract(
+		Date.parse(incident.firstAcknowledgedAt),
+		Date.parse(incident.firstTriggeredAt),
+	)
 	if (!(waitedMs >= 0)) return null
 	return waitedMs < 60_000
 		? "under 1m"
@@ -214,7 +217,9 @@ export function incidentGroup(
 
 /** "135% of the error budget used": what an SLO's budget incident observes, a share of the budget. */
 export function budgetUsedLabel(used: number | null): string {
-	return used === null ? "Error budget spent" : `${Math.round(used * 100)}% of the error budget used`
+	return used === null
+		? "Error budget spent"
+		: `${Num.round(Num.multiply(used, 100), 0)}% of the error budget used`
 }
 
 export function signalTitle(signalType: AlertSignalType): string {

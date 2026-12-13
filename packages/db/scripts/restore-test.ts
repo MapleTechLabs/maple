@@ -51,13 +51,23 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import * as Predicate from "effect/Predicate"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { Effect, ManagedRuntime, Option, Redacted, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Effect,
+	ManagedRuntime,
+	Option,
+	Redacted,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import type * as Statement from "effect/sql/Statement"
 import { fail, resolveDatabase, runPscale, withBranchConnection } from "./planetscale-connection"
 
-const READY_TIMEOUT_MS = 25 * 60 * 1000
-const DELETE_TIMEOUT_MS = 5 * 60 * 1000
+const READY_TIMEOUT_MS = Num.multiply(Num.multiply(25, 60), 1000)
+const DELETE_TIMEOUT_MS = Num.multiply(Num.multiply(5, 60), 1000)
 const POLL_MS = 15_000
 const BRANCH_PREFIX = "restore-test-"
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -121,7 +131,8 @@ const str = (o: JsonObject, key: string): string | null => {
 }
 
 const ms = (iso: string | null): number => (iso ? Date.parse(iso) : Number.NaN)
-const hours = (a: number, b: number): number => Math.round(((a - b) / 3_600_000) * 10) / 10
+const hours = (a: number, b: number): number =>
+	Num.divideUnsafe(Num.round(Num.multiply(Num.divideUnsafe(Num.subtract(a, b), 3_600_000), 10), 0), 10)
 const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 /** Order of magnitude, not the number: the report is public. */
@@ -178,7 +189,7 @@ const listBackups = (database: string, branch: string): ReadonlyArray<Backup> =>
 		started_at: str(b, "started_at"),
 		completed_at: str(b, "completed_at"),
 		expires_at: str(b, "expires_at"),
-	})).sort((a, b) => ms(b.created_at) - ms(a.created_at))
+	})).sort((a, b) => Num.subtract(ms(b.created_at), ms(a.created_at)))
 }
 
 /**
@@ -189,11 +200,11 @@ const listBackups = (database: string, branch: string): ReadonlyArray<Backup> =>
  */
 const summarizeSchedule = (backups: ReadonlyArray<Backup>) => {
 	const median = (xs: number[]): number | null => {
-		const s = Arr.filter(xs, Number.isFinite).sort((a, b) => a - b)
-		return s.length === 0 ? null : (s[Math.floor(s.length / 2)] ?? null)
+		const s = Arr.filter(xs, Number.isFinite).sort((a, b) => Num.subtract(a, b))
+		return s.length === 0 ? null : (s[Math.floor(Num.divideUnsafe(s.length, 2))] ?? null)
 	}
 	const gaps = Arr.map(backups.slice(0, -1), (b, i) =>
-		hours(ms(b.created_at), ms(backups[i + 1]?.created_at ?? null)),
+		hours(ms(b.created_at), ms(backups[Num.increment(i)]?.created_at ?? null)),
 	)
 	const retention = Arr.map(backups, (b) => hours(ms(b.expires_at), ms(b.created_at)))
 	return {
@@ -209,8 +220,8 @@ const isGone = (r: { stdout: string; stderr: string }): boolean =>
 
 /** Resolves false on timeout rather than exiting: the caller still has a branch to delete. */
 const waitUntilReady = async (database: string, branch: string): Promise<boolean> => {
-	const deadline = Date.now() + READY_TIMEOUT_MS
-	while (Date.now() < deadline) {
+	const deadline = Num.sum(DateTime.nowUnsafe().epochMilliseconds, READY_TIMEOUT_MS)
+	while (DateTime.nowUnsafe().epochMilliseconds < deadline) {
 		const show = runPscale(["branch", "show", database, branch, "--format", "json"], { secret: true })
 		if (show.exitCode === 0) {
 			const parsed = parseObject(show.stdout, "branch show")
@@ -222,7 +233,7 @@ const waitUntilReady = async (database: string, branch: string): Promise<boolean
 		}
 		await sleep(POLL_MS)
 	}
-	console.error(`⚠ Branch ${branch} not ready after ${READY_TIMEOUT_MS / 60_000} min`)
+	console.error(`⚠ Branch ${branch} not ready after ${Num.divideUnsafe(READY_TIMEOUT_MS, 60_000)} min`)
 	return false
 }
 
@@ -240,8 +251,8 @@ const requestDelete = (database: string, branch: string, source: string): boolea
 }
 
 const waitUntilGone = async (database: string, branch: string): Promise<boolean> => {
-	const deadline = Date.now() + DELETE_TIMEOUT_MS
-	while (Date.now() < deadline) {
+	const deadline = Num.sum(DateTime.nowUnsafe().epochMilliseconds, DELETE_TIMEOUT_MS)
+	while (DateTime.nowUnsafe().epochMilliseconds < deadline) {
 		const show = runPscale(["branch", "show", database, branch, "--format", "json"], { secret: true })
 		if (show.exitCode !== 0 && isGone(show)) {
 			console.log(`✓ Branch ${branch} deleted`)
@@ -250,7 +261,7 @@ const waitUntilGone = async (database: string, branch: string): Promise<boolean>
 		await sleep(POLL_MS)
 	}
 	console.error(
-		`⚠ Branch ${branch} still deleting after ${DELETE_TIMEOUT_MS / 60_000} min; PlanetScale finishes it server-side`,
+		`⚠ Branch ${branch} still deleting after ${Num.divideUnsafe(DELETE_TIMEOUT_MS, 60_000)} min; PlanetScale finishes it server-side`,
 	)
 	return false
 }
@@ -290,7 +301,7 @@ const verify = async (connectionUrl: string, backup: Backup): Promise<Verificati
 		})
 		const migrations = {
 			applied: mig?.applied ?? 0,
-			latest_at: mig?.latest_at ? new Date(Number(mig.latest_at)).toISOString() : null,
+			latest_at: mig?.latest_at ? DateTime.formatIso(DateTime.makeUnsafe(Number(mig.latest_at))) : null,
 		}
 		if (mig !== undefined) {
 			checks.push({
@@ -348,14 +359,16 @@ const verify = async (connectionUrl: string, backup: Backup): Promise<Verificati
 					(SELECT max(updated_at) FROM dashboards)
 				)::text AS newest`,
 			)
-			return row?.newest ? new Date(row.newest).toISOString() : null
+			return row?.newest ? DateTime.formatIso(DateTime.makeUnsafe(row.newest)) : null
 		})
 		if (newestAt !== undefined) {
 			const completed = ms(backup.completed_at)
 			const started = ms(backup.started_at ?? backup.created_at)
 			const newest = ms(newestAt)
 			const inWindow =
-				Number.isFinite(newest) && newest <= completed + 60_000 && newest >= started - 24 * 3_600_000
+				Number.isFinite(newest) &&
+				newest <= Num.sum(completed, 60_000) &&
+				newest >= Num.subtract(started, Num.multiply(24, 3_600_000))
 			checks.push({
 				name: "newest record inside the backup window",
 				pass: inWindow,
@@ -452,7 +465,7 @@ const renderMarkdown = (r: Report): string => {
 		...Arr.map(
 			r.backup_configuration.backups,
 			(b) =>
-				`| ${b.id} | ${b.state} | ${(b.size / 1_000_000).toFixed(1)} | ${b.completed_at ?? "—"} | ${b.expires_at ?? "—"} |`,
+				`| ${b.id} | ${b.state} | ${Num.divideUnsafe(b.size, 1_000_000).toFixed(1)} | ${b.completed_at ?? "—"} | ${b.expires_at ?? "—"} |`,
 		),
 		"",
 		"## Restore",
@@ -489,7 +502,7 @@ const main = async (): Promise<void> => {
 		process.env.RESTORE_TEST_REPORT_DIR?.trim() || resolve(import.meta.dir, "..", ".restore-test"),
 	)
 	const keepBranch = process.env.RESTORE_TEST_KEEP_BRANCH === "1"
-	const startedAt = new Date()
+	const startedAt = DateTime.toDateUtc(DateTime.nowUnsafe())
 
 	console.log(`→ Backup restore drill for ${database}/${sourceBranch}\n`)
 
@@ -540,7 +553,13 @@ const main = async (): Promise<void> => {
 	let readyAfterSeconds = 0
 	try {
 		if (await waitUntilReady(database, branch)) {
-			readyAfterSeconds = Math.round((Date.now() - startedAt.getTime()) / 1000)
+			readyAfterSeconds = Num.round(
+				Num.divideUnsafe(
+					Num.subtract(DateTime.nowUnsafe().epochMilliseconds, startedAt.getTime()),
+					1000,
+				),
+				0,
+			)
 			await withBranchConnection(branch, "read", async (url) => {
 				verification = await verify(url, latest)
 			})
@@ -568,7 +587,7 @@ const main = async (): Promise<void> => {
 	const report: Report = {
 		version: 1,
 		status,
-		generated_at: new Date().toISOString(),
+		generated_at: DateTime.formatIso(DateTime.nowUnsafe()),
 		database,
 		source_branch: source,
 		backup_configuration: { schedule: summarizeSchedule(backups), backups },

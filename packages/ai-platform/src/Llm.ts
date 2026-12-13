@@ -18,6 +18,7 @@ import { EU_DEFAULT_OPENROUTER_MODEL } from "@maple/domain/organization-regions"
 import { DEFAULT_AUDIT_MODELS, securityAuditModelOption } from "@maple/domain/security-audit"
 import { FindingEmbedder, PrReviewEmbeddingError } from "@maple/backend/services/pr-review/FindingEmbedder"
 import {
+	Number as Num,
 	Config,
 	Duration,
 	Effect,
@@ -550,10 +551,10 @@ const openRouterModel = (
 		fallback === undefined
 			? limitsFor(name)
 			: {
-					context: Math.min(limitsFor(name).context, limitsFor(fallback).context),
-					output: Math.min(limitsFor(name).output, limitsFor(fallback).output),
+					context: Num.ReducerMin.combine(limitsFor(name).context, limitsFor(fallback).context),
+					output: Num.ReducerMin.combine(limitsFor(name).output, limitsFor(fallback).output),
 				}
-	const maxTokens = Math.min(limits.output, MODEL_CALL_OUTPUT_TOKENS)
+	const maxTokens = Num.ReducerMin.combine(limits.output, MODEL_CALL_OUTPUT_TOKENS)
 	return {
 		provider: "openrouter",
 		name,
@@ -907,8 +908,8 @@ const withInstructionsBreakpoint = (
 	).pipe(Option.getOrElse(() => messages.length))
 	// A system-only request has no conversation after its instructions to separate them from.
 	if (leading === 0 || leading === messages.length) return messages
-	return markCacheBreakpoint(messages[leading - 1], cacheControl, ["system"]).pipe(
-		Option.flatMap((marked) => Arr.replace(messages, leading - 1, marked)),
+	return markCacheBreakpoint(messages[Num.decrement(leading)], cacheControl, ["system"]).pipe(
+		Option.flatMap((marked) => Arr.replace(messages, Num.decrement(leading), marked)),
 		Option.getOrElse(() => messages),
 	)
 }
@@ -924,7 +925,7 @@ const withStableCacheBreakpoint = (body: Record<PropertyKey, unknown>): Record<P
 	if (cacheControl === undefined || !Arr.isArray(messages) || typeof model !== "string") return body
 	if (!CACHES_AT_BREAKPOINTS.test(model)) return body
 	const withInstructions = withInstructionsBreakpoint(messages, cacheControl)
-	const index = messages.length - 2
+	const index = Num.subtract(messages.length, 2)
 	const moved = isRunStatus(messages.at(-1))
 		? markCacheBreakpoint(messages[index], cacheControl).pipe(
 				Option.flatMap((marked) => Arr.replace(withInstructions, index, marked)),

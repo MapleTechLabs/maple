@@ -1,7 +1,7 @@
 // The slice of Cloudflare's REST API the cost source uses: the accounts a token reads, an account's
 // daily billable usage and its subscriptions. Each call reads the status off a plain request, and
 // every failure is one `CloudflareBillingError` whose `kind` says what the caller does next.
-import { Duration, Effect, Redacted, Schema, Array as Arr } from "effect"
+import { Number as Num, Duration, Effect, Redacted, Schema, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import type { CostPullWindow } from "../../CostProvider"
 import { addDays } from "../../sync-plan"
@@ -138,7 +138,7 @@ export const listAccounts = (httpClient: HttpClient.HttpClient, token: Redacted.
 	).pipe(
 		Effect.map((body) => ({
 			accounts: body.result,
-			total: Math.max(body.result.length, body.result_info?.total_count ?? 0),
+			total: Num.ReducerMax.combine(body.result.length, body.result_info?.total_count ?? 0),
 		})),
 	)
 
@@ -263,7 +263,9 @@ export const listSubscriptions = (
 		const info = first.result_info
 		const total = info?.total_count ?? null
 		const perPage = info?.per_page ?? PAGE_SIZE
-		const stated = info?.total_pages ?? (total === null ? null : Math.ceil(total / Math.max(1, perPage)))
+		const stated =
+			info?.total_pages ??
+			(total === null ? null : Math.ceil(Num.divideUnsafe(total, Num.ReducerMax.combine(1, perPage))))
 		// With neither figure, a page that is not full is the whole list. A full one may be part of it.
 		const pages = stated ?? (first.result.length < perPage ? 1 : null)
 		if (pages === null || pages > MAX_SUBSCRIPTION_PAGES) {

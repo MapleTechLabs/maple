@@ -1,6 +1,6 @@
 import type { V2AlertFlow, V2AlertFlowRun } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { FLOW_NOT_FOUND_CODE } from "./data"
 import { isoMs, portLabel } from "./kinds"
 
@@ -60,11 +60,14 @@ export const OUTCOME_TONE = {
 /** `3m 2s`, `21s`, `<1s` between two ISO times; running steps read "running". */
 export const stepDuration = (startedAt: string, endedAt: string | null): string => {
 	if (endedAt === null) return "running"
-	const seconds = Math.max(0, Math.round((isoMs(endedAt) - isoMs(startedAt)) / 1000))
+	const seconds = Num.ReducerMax.combine(
+		0,
+		Num.round(Num.divideUnsafe(Num.subtract(isoMs(endedAt), isoMs(startedAt)), 1000), 0),
+	)
 	if (seconds < 1) return "<1s"
 	if (seconds < 60) return `${seconds}s`
-	const minutes = Math.floor(seconds / 60)
-	const rest = seconds % 60
+	const minutes = Math.floor(Num.divideUnsafe(seconds, 60))
+	const rest = Num.remainder(seconds, 60)
 	return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`
 }
 
@@ -75,12 +78,28 @@ export const stepBar = (
 ): { readonly left: number; readonly width: number } => {
 	const start = isoMs(run.started_at)
 	const ends = Arr.map(run.steps, (s) => isoMs(s.ended_at ?? s.started_at))
-	const end = Math.max(isoMs(run.ended_at ?? run.started_at), ...ends, start + 1)
-	const total = end - start
-	const from = isoMs(step.started_at) - start
-	const to = isoMs(step.ended_at ?? run.ended_at ?? step.started_at) - start
-	const left = Math.min(99, Math.max(0, (from / total) * 100))
-	return { left, width: Math.max(1, Math.min(100 - left, ((to - from) / total) * 100)) }
+	const end = Num.ReducerMax.combineAll([
+		isoMs(run.ended_at ?? run.started_at),
+		...ends,
+		Num.increment(start),
+	])
+	const total = Num.subtract(end, start)
+	const from = Num.subtract(isoMs(step.started_at), start)
+	const to = Num.subtract(isoMs(step.ended_at ?? run.ended_at ?? step.started_at), start)
+	const left = Num.ReducerMin.combine(
+		99,
+		Num.ReducerMax.combine(0, Num.multiply(Num.divideUnsafe(from, total), 100)),
+	)
+	return {
+		left,
+		width: Num.ReducerMax.combine(
+			1,
+			Num.ReducerMin.combine(
+				Num.subtract(100, left),
+				Num.multiply(Num.divideUnsafe(Num.subtract(to, from), total), 100),
+			),
+		),
+	}
 }
 
 /** What a step's Took column says: still waiting, no output taken, or the output it left by. */

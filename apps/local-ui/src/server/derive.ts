@@ -1,4 +1,4 @@
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import {
 	MISSES_BEFORE_DOWN,
 	POLL_MS,
@@ -51,7 +51,7 @@ export const nextServerState = (
 		Refused: (): ServerState => ({
 			...base,
 			reachability: "refused",
-			misses: (previous?.misses ?? 0) + 1,
+			misses: Num.increment(previous?.misses ?? 0),
 		}),
 		Rejected: ({ status, detail }): ServerState => ({
 			...base,

@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { StackFrame, StackFrameContext } from "@maple/domain/errors/js-stack"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { highlightRuns } from "../lib/highlight"
 import {
 	framePosition,
@@ -98,8 +98,8 @@ const CodeLine = <M>(
 
 /** The frame's source around the error line, numbered, the error line marked. */
 const CodeContext = <M>(h: Html.H<M>, frame: StackFrame, context: StackFrameContext, id: string) => {
-	const first = frame.line === null ? null : frame.line - context.pre.length
-	const numberAt = (offset: number) => (first === null ? null : first + offset)
+	const first = frame.line === null ? null : Num.subtract(frame.line, context.pre.length)
+	const numberAt = (offset: number) => (first === null ? null : Num.sum(first, offset))
 	const lang = frame.file ?? ""
 	return h.div
 		.attrs({
@@ -111,7 +111,14 @@ const CodeContext = <M>(h: Html.H<M>, frame: StackFrame, context: StackFrameCont
 				Arr.map(context.pre, (text, i) => CodeLine(h, numberAt(i), text, false, `pre-${i}`, lang)),
 				CodeLine(h, numberAt(context.pre.length), context.line, true, "line", lang),
 				Arr.map(context.post, (text, i) =>
-					CodeLine(h, numberAt(context.pre.length + 1 + i), text, false, `post-${i}`, lang),
+					CodeLine(
+						h,
+						numberAt(Num.sum(Num.increment(context.pre.length), i)),
+						text,
+						false,
+						`post-${i}`,
+						lang,
+					),
 				),
 			),
 		)

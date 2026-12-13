@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Array as Arr, String as Str } from "effect"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer as createHttpServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -67,9 +67,9 @@ const starts = () => Arr.filter(recorded(), (row) => row.args !== undefined)
 const stops = () => Arr.filter(recorded(), (row) => row.stopped === true)
 
 const waitFor = async (check: () => boolean, ms = 8_000) => {
-	const deadline = Date.now() + ms
+	const deadline = DateTime.nowUnsafe().epochMilliseconds + ms
 	while (!check()) {
-		if (Date.now() > deadline) throw new Error("timed out waiting")
+		if (DateTime.nowUnsafe().epochMilliseconds > deadline) throw new Error("timed out waiting")
 		await new Promise((r) => setTimeout(r, 50))
 	}
 }

@@ -2,6 +2,11 @@ import { describe, expect, it } from "@effect/vitest"
 import { Option } from "effect"
 import { firstDifference, near, show } from "./Diff"
 
+interface Loop {
+	readonly name: string
+	self?: Loop
+}
+
 describe("firstDifference", () => {
 	it("finds the first differing member, depth first, with its path", () => {
 		const actual = {
@@ -45,6 +50,21 @@ describe("firstDifference", () => {
 describe("show", () => {
 	it("keeps -0 and the non-finite numbers", () => {
 		expect(show({ a: -0, b: [Number.NaN, Infinity] })).toBe("{ a: -0, b: [NaN, Infinity] }")
+	})
+
+	it("never throws: cycles print as [Circular], a throwing getter as <unprintable>", () => {
+		const loop: Loop = { name: "loop" }
+		loop.self = loop
+		expect(show(loop)).toBe(`{ name: "loop", self: [Circular] }`)
+		const shared = [1]
+		expect(show({ a: shared, b: shared })).toBe("{ a: [1], b: [1] }")
+		const hostile = Object.defineProperty({}, "x", {
+			enumerable: true,
+			get: () => {
+				throw new Error("no")
+			},
+		})
+		expect(show(hostile)).toBe("<unprintable>")
 	})
 })
 

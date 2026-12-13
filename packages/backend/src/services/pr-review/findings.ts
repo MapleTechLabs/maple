@@ -12,7 +12,7 @@ import {
 	type PullRequestReviewThread,
 } from "@maple/domain/http"
 import { isPrReviewDefectHistory } from "@maple/domain/http"
-import { Array as Arr, Option, Order, pipe, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, pipe, String as Str } from "effect"
 import type { PullRequestDelta } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { isPrivacyScanFinding } from "./telemetry/privacy"
 
@@ -120,7 +120,7 @@ const affirmsDismissal = (clause: string): boolean => {
 	return (
 		match !== null &&
 		!CONDITIONAL.test(Str.slice(0, match.index)(clause)) &&
-		!CONDITION_AFTER.test(Str.slice(match.index + match[0].length)(clause))
+		!CONDITION_AFTER.test(Str.slice(Num.sum(match.index, match[0].length))(clause))
 	)
 }
 
@@ -310,7 +310,9 @@ const similarTitles = (a: string, b: string) => {
 	if (left.size === 0 || right.size === 0)
 		return Str.toLowerCase(Str.trim(a)) === Str.toLowerCase(Str.trim(b))
 	const shared = Arr.filter([...left], (word) => right.has(word)).length
-	return shared / (left.size + right.size - shared) >= SAME_TITLE_OVERLAP
+	return (
+		Num.divideUnsafe(shared, Num.subtract(Num.sum(left.size, right.size), shared)) >= SAME_TITLE_OVERLAP
+	)
 }
 
 /**
@@ -376,7 +378,7 @@ const restates = (
 	finding.path === tracked.path &&
 	finding.category === tracked.category &&
 	((isScanFinding(finding) && finding.title === tracked.title) ||
-		(Math.abs(finding.line - tracked.line) <= SAME_ISSUE_LINES &&
+		(Math.abs(Num.subtract(finding.line, tracked.line)) <= SAME_ISSUE_LINES &&
 			similarTitles(finding.title, tracked.title)))
 
 /**
@@ -418,7 +420,7 @@ export const withoutRepeats = (
 	)
 	return {
 		fresh,
-		repeated: findings.length - fresh.length,
+		repeated: Num.subtract(findings.length, fresh.length),
 		reraisedDismissed: Arr.filter(findings, reraised).length,
 		restatedResolved: Arr.filter(
 			findings,
@@ -477,7 +479,7 @@ export const nextHandles = (used: ReadonlyArray<string>, count: number): Readonl
 		const n = Number(/^F(\d+)$/.exec(handle)?.[1] ?? 0)
 		return n > max ? n : max
 	})
-	return Array.from({ length: count }, (_, i) => `F${highest + i + 1}`)
+	return Array.from({ length: count }, (_, i) => `F${Num.increment(Num.sum(highest, i))}`)
 }
 
 /** The handles a submission marked fixed, limited to findings that are actually open. */
@@ -544,7 +546,7 @@ const renderRecheck = (
 		? [RECHECK[reason]]
 		: [
 				RECHECK[reason],
-				`Start with what changed since then: ${Arr.join(paths.slice(0, MAX_LISTED_CHANGES), ", ")}${paths.length > MAX_LISTED_CHANGES ? `, and ${paths.length - MAX_LISTED_CHANGES} more` : ""}.`,
+				`Start with what changed since then: ${Arr.join(paths.slice(0, MAX_LISTED_CHANGES), ", ")}${paths.length > MAX_LISTED_CHANGES ? `, and ${Num.subtract(paths.length, MAX_LISTED_CHANGES)} more` : ""}.`,
 			]
 }
 

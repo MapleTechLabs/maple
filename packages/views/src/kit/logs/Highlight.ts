@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { indexOfFrom } from "@maple/strings"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // The active search marked in a log's text (Effect UI), as `../../ui/logs/highlight`.
 
@@ -25,10 +25,10 @@ const splitOnMatches = (text: string, query: string): ReadonlyArray<Segment> => 
 		if (at === -1) return [cursor, segments]
 		const before: ReadonlyArray<Segment> =
 			at > cursor ? [{ text: Str.slice(cursor, at)(text), match: false }] : []
-		return step(at + needle.length, found + 1, [
+		return step(Num.sum(at, needle.length), Num.increment(found), [
 			...segments,
 			...before,
-			{ text: Str.slice(at, at + needle.length)(text), match: true },
+			{ text: Str.slice(at, Num.sum(at, needle.length))(text), match: true },
 		])
 	}
 	const [cursor, segments] = step(0, 0, [])

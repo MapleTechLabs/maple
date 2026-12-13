@@ -47,7 +47,19 @@ import {
 	type CloudflareAnalyticsStateRow as StoredStateRow,
 	type CloudflareHyperdriveConfigRow,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Predicate, Ref, Result, Schema } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Predicate,
+	Ref,
+	Result,
+	Schema,
+} from "effect"
 import {
 	listHyperdriveConfigs as listAccountHyperdriveConfigs,
 	listWorkerScripts,
@@ -99,29 +111,34 @@ import { makeAccountDiscovery } from "./cloudflare-analytics/account-discovery"
 
 export { hasAnalyticsScopes } from "./cloudflare-analytics/analytics-state"
 
-const LEASE_MS = 4 * 60_000
+const LEASE_MS = Num.multiply(4, 60_000)
 
 /**
  * How long a connection sits out after any rate-limited poll. Held as the tick lease (see
  * `releaseLease`), which stays under the `2 * LEASE_MS` corrupt-lease escape hatch.
  */
-const RATE_LIMIT_BACKOFF_MS = 5 * 60_000
+const RATE_LIMIT_BACKOFF_MS = Num.multiply(5, 60_000)
 
 /**
  * Escalating backoff steps for ingest refusing the org's metrics (402 billing, 401/403 key
  * refused), persisted on the anchor row (`backoffUntil`) so they outlast the lease escape hatch.
  * Clears on the first accepted ingest. Rate limits never escalate: they take the lease hold.
  */
-const INGEST_REFUSED_BACKOFF_STEPS_MS = [7 * 60_000, 15 * 60_000, 30 * 60_000, 60 * 60_000] as const
+const INGEST_REFUSED_BACKOFF_STEPS_MS = [
+	Num.multiply(7, 60_000),
+	Num.multiply(15, 60_000),
+	Num.multiply(30, 60_000),
+	Num.multiply(60, 60_000),
+] as const
 
 /** Zone discovery (REST pagination) runs hourly; poll ticks in between reuse the state rows. */
-const DISCOVERY_TTL_MS = 60 * 60_000
+const DISCOVERY_TTL_MS = Num.multiply(60, 60_000)
 
 const MISSING_SCOPES_ERROR =
 	"Cloudflare connection lacks the analytics scopes — reconnect the integration to update permissions"
 
 /** A dataset with no good poll in this long reads stale, the same window as the inventory. */
-const DATASET_STALE_MS = 30 * 60_000
+const DATASET_STALE_MS = Num.multiply(30, 60_000)
 
 const GRANT_REVOKED_REASON = "The Cloudflare grant was revoked. Reconnect Cloudflare."
 
@@ -155,12 +172,12 @@ const isBackedOff = (backoff: ConnectionBackoff, now: number) =>
 /** The next ingest_refused step: a repeat climbs the ladder (capped at its top), another reason starts over. */
 const escalateIngestRefusedBackoff = (previous: ConnectionBackoff, end: number): ConnectionBackoff => {
 	const steps = INGEST_REFUSED_BACKOFF_STEPS_MS
-	const streak = Math.min(
-		(previous.backoffReason === "ingest_refused" ? previous.backoffStreak : 0) + 1,
+	const streak = Num.min(
+		Num.increment(previous.backoffReason === "ingest_refused" ? previous.backoffStreak : 0),
 		steps.length,
 	)
-	const step = steps[streak - 1] ?? steps[0]
-	return { backoffUntil: end + step, backoffStreak: streak, backoffReason: "ingest_refused" }
+	const step = steps[Num.decrement(streak)] ?? steps[0]
+	return { backoffUntil: Num.sum(end, step), backoffStreak: streak, backoffReason: "ingest_refused" }
 }
 
 /** What one poll did to the connection's backoff. Null leaves the stored state untouched. */
@@ -329,14 +346,14 @@ export class CloudflareAnalyticsService extends Context.Service<
 			dbExecute((db): Effect.Effect<ReadonlyArray<CloudflareAnalyticsStateRow>, MapleDbError> =>
 				db.run(
 					PG.update(CloudflareAnalyticsState)
-						.set({ leaseUntil: now + LEASE_MS, updatedAt: now })
+						.set({ leaseUntil: Num.sum(now, LEASE_MS), updatedAt: now })
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.accountId.eq(accountId),
 							$.dataset.eq(WORKERS_DATASET),
 							$.zoneId.eq(""),
 							// A live lease never exceeds now + LEASE_MS; one past 2x is corrupt and reclaimed.
-							leaseClaimable($.leaseUntil, now, 2 * LEASE_MS),
+							leaseClaimable($.leaseUntil, now, Num.multiply(2, LEASE_MS)),
 							PG.or($.backoffUntil.isNull(), $.backoffUntil.lte(now)),
 						])
 						.returning(),
@@ -530,7 +547,10 @@ export class CloudflareAnalyticsService extends Context.Service<
 				// between reuse the reconciled state rows.
 				let rows: CloudflareAnalyticsStateRow[]
 				let liveScripts = parseLiveScripts(anchor.liveScriptsJson)
-				if (anchor.discoveredAt == null || now - anchor.discoveredAt > DISCOVERY_TTL_MS) {
+				if (
+					anchor.discoveredAt == null ||
+					Num.subtract(now, anchor.discoveredAt) > DISCOVERY_TTL_MS
+				) {
 					const zonesResult = yield* Effect.result(listZones(accessToken, accountId, apiBaseUrl))
 					if (Result.isFailure(zonesResult)) {
 						const error = zonesResult.failure
@@ -701,7 +721,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 							accountId,
 							end,
 							anchor.leaseUntil,
-							rateLimitHold ? end + RATE_LIMIT_BACKOFF_MS : undefined,
+							rateLimitHold ? Num.sum(end, RATE_LIMIT_BACKOFF_MS) : undefined,
 							backoff ?? undefined,
 						)
 					}).pipe(
@@ -734,7 +754,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 				"maple.cloudflare.poll_outcome": "backoff",
 				"maple.cloudflare.backoff_reason": backoff.backoffReason ?? "",
 				"maple.cloudflare.backoff_streak": backoff.backoffStreak,
-				"maple.cloudflare.backoff_remaining_ms": (backoff.backoffUntil ?? now) - now,
+				"maple.cloudflare.backoff_remaining_ms": Num.subtract(backoff.backoffUntil ?? now, now),
 				"maple.cloudflare.calls": 0,
 				"maple.cloudflare.rows_ingested": 0,
 			})
@@ -762,7 +782,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 
 		// A paused source reads nothing; its head windows follow the clock so a resume starts at now.
 		const skipPausedWindows = (orgId: OrgId, now: number) => {
-			const horizon = floorToBucket(now - SAFETY_LAG_MS)
+			const horizon = floorToBucket(Num.subtract(now, SAFETY_LAG_MS))
 			return dbExecute((db) =>
 				db.run(
 					PG.update(CloudflareAnalyticsState)
@@ -975,8 +995,8 @@ export class CloudflareAnalyticsService extends Context.Service<
 							"; ",
 						)
 					: null,
-				callsMade: Arr.reduce(summaries, 0, (sum, summary) => sum + summary.callsMade),
-				rowsIngested: Arr.reduce(summaries, 0, (sum, summary) => sum + summary.rowsIngested),
+				callsMade: Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.callsMade)),
+				rowsIngested: Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.rowsIngested)),
 				failures: Arr.flatMap(summaries, (summary) => summary.failures),
 			} satisfies PollOrgSummary
 		})
@@ -1017,8 +1037,10 @@ export class CloudflareAnalyticsService extends Context.Service<
 					failures: [],
 				}),
 			})
-			const rowsIngested = Arr.reduce(summaries, 0, (sum, summary) => sum + summary.rowsIngested)
-			const failures = Arr.reduce(summaries, 0, (sum, summary) => sum + summary.failures.length)
+			const rowsIngested = Arr.reduce(summaries, 0, (sum, summary) =>
+				Num.sum(sum, summary.rowsIngested),
+			)
+			const failures = Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.failures.length))
 			const skipped = Arr.filter(summaries, (summary) => summary.skipped != null).length
 			const perOrg = Arr.map(summaries, (summary) => ({
 				orgId: summary.orgId,

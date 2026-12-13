@@ -3,7 +3,7 @@
 import type { Html } from "effect/ui/html"
 import { getSeverityColor } from "@maple/ui/lib/severity"
 import { stripAnsi } from "@maple/ui/lib/strip-ansi"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { capForDisplay, prettyJson } from "../../lib/display-text"
 import type { CopyStatus } from "../copy-button.helpers"
 import type { LogRecord } from "./log-row-view"
@@ -81,7 +81,7 @@ export const LogRowExpanded = <M>(
 									.attr("class", FRAME.test(line) ? "text-muted-foreground" : undefined)
 									.children(
 										...HighlightedText(h, line, options.highlight),
-										index < lines.length - 1 ? "\n" : false,
+										index < Num.decrement(lines.length) ? "\n" : false,
 									),
 							),
 						),

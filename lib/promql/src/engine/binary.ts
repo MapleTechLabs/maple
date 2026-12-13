@@ -1,5 +1,5 @@
 import { lookup } from "../lookup"
-import { Result } from "effect"
+import { Number as Num, Result } from "effect"
 import type { BinaryOp, VectorMatching } from "../ast"
 import { COMPARISON_OPS, SET_OPS } from "../ast"
 import {
@@ -23,18 +23,22 @@ const goPow = (x: number, y: number): number => {
 	return x ** y
 }
 
-/** Go's math.Mod: the sign follows the dividend, like JS `%`. */
+/** Go floating-point division produces signed infinities and NaN at zero. */
+export const goDivide = (lhs: number, rhs: number): number =>
+	rhs === 0 ? Num.multiply(lhs, Object.is(rhs, -0) ? -Infinity : Infinity) : Num.divideUnsafe(lhs, rhs)
+
 const arithmetic = (op: BinaryOp, lhs: number, rhs: number): number | undefined => {
 	switch (op) {
 		case "+":
-			return lhs + rhs
+			return Num.sum(lhs, rhs)
 		case "-":
-			return lhs - rhs
+			return Num.subtract(lhs, rhs)
 		case "*":
-			return lhs * rhs
+			return Num.multiply(lhs, rhs)
 		case "/":
-			return lhs / rhs
+			return goDivide(lhs, rhs)
 		case "%":
+			// oxlint-disable-next-line maple/no-native-arithmetic -- Go math.Mod uses binary remainder, while Effect uses decimal remainder.
 			return lhs % rhs
 		case "^":
 			return goPow(lhs, rhs)

@@ -1,0 +1,494 @@
+[
+	{
+		"rule": "org-filter",
+		"verdict": "allow",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter",
+		"why": "the outer query is scoped to the org"
+	},
+	{
+		"rule": "org-filter",
+		"verdict": "allow",
+		"sql": "SELECT t.ServiceName FROM traces t WHERE $__orgFilter(t) AND $__timeFilter(t.Timestamp)",
+		"why": "aliased org filter for a qualified read"
+	},
+	{
+		"rule": "org-filter",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces",
+		"why": "no org filter"
+	},
+	{
+		"rule": "org-filter",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces -- $__orgFilter",
+		"why": "a macro in a comment is never expanded"
+	},
+	{
+		"rule": "org-filter",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE ServiceName = '$__orgFilter'",
+		"why": "a macro in a string is never expanded"
+	},
+	{
+		"rule": "org-filter",
+		"verdict": "reject",
+		"sql": "SELECT 1 FROM traces WHERE $__orgFilter UNION ALL SELECT 2 FROM logs",
+		"why": "every UNION branch needs the filter"
+	},
+	{
+		"rule": "org-filter",
+		"verdict": "allow",
+		"sql": "SELECT 1 FROM traces WHERE $__orgFilter UNION ALL SELECT 2 FROM logs WHERE $__orgFilter",
+		"why": "both branches scoped"
+	},
+	{
+		"rule": "org-filter",
+		"verdict": "allow",
+		"sql": "WITH s AS (SELECT ServiceName FROM traces WHERE $__orgFilter) SELECT ServiceName FROM s",
+		"why": "reads only a scoped CTE"
+	},
+	{
+		"rule": "comments",
+		"verdict": "allow",
+		"sql": "SELECT count() -- trailing; DROP TABLE traces\nFROM traces WHERE $__orgFilter",
+		"why": "statement text inside a line comment is inert"
+	},
+	{
+		"rule": "comments",
+		"verdict": "allow",
+		"sql": "SELECT /* SETTINGS readonly = 0; file('x') */ count() FROM traces WHERE $__orgFilter",
+		"why": "block comment content is inert"
+	},
+	{
+		"rule": "comments",
+		"verdict": "allow",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter -- ) AS x",
+		"why": "a trailing comment cannot close the row-cap wrapper"
+	},
+	{
+		"rule": "comments",
+		"verdict": "reject",
+		"sql": "SELECT /* outer /* inner */ count() */ 1 FROM traces WHERE $__orgFilter",
+		"why": "nested block comments are refused"
+	},
+	{
+		"rule": "comments",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter # hash comment",
+		"why": "'#' comments are refused"
+	},
+	{
+		"rule": "comments",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter // slash comment",
+		"why": "'//' comments are refused"
+	},
+	{
+		"rule": "quotes",
+		"verdict": "allow",
+		"sql": "SELECT 'it''s; DROP TABLE traces --' AS s FROM traces WHERE $__orgFilter",
+		"why": "doubled quote inside a string"
+	},
+	{
+		"rule": "quotes",
+		"verdict": "allow",
+		"sql": "SELECT 'a\\'b /* not a comment' AS s FROM traces WHERE $__orgFilter",
+		"why": "backslash-escaped quote inside a string"
+	},
+	{
+		"rule": "quotes",
+		"verdict": "allow",
+		"sql": "SELECT 'tab\\there' AS s FROM traces WHERE $__orgFilter",
+		"why": "escape sequence inside a string"
+	},
+	{
+		"rule": "quotes",
+		"verdict": "allow",
+		"sql": "SELECT `Service``Name` FROM traces WHERE $__orgFilter",
+		"why": "doubled backtick inside a quoted identifier"
+	},
+	{
+		"rule": "quotes",
+		"verdict": "allow",
+		"sql": "SELECT \"ServiceName\" AS \"select\" FROM traces WHERE $__orgFilter",
+		"why": "double-quoted identifiers, one spelled like a keyword"
+	},
+	{
+		"rule": "quotes",
+		"verdict": "allow",
+		"sql": "SELECT 'file(\\'/etc/passwd\\')' AS s FROM traces WHERE $__orgFilter",
+		"why": "a reader name inside a string is data"
+	},
+	{
+		"rule": "quotes",
+		"verdict": "reject",
+		"sql": "SELECT `a\\`b` FROM traces WHERE $__orgFilter",
+		"why": "backslashes inside quoted identifiers are refused"
+	},
+	{
+		"rule": "quotes",
+		"verdict": "reject",
+		"sql": "SELECT * FROM `\\x75rl`('http://x/') WHERE $__orgFilter",
+		"why": "an escaped reader name inside a quoted identifier"
+	},
+	{
+		"rule": "quotes",
+		"verdict": "reject",
+		"sql": "SELECT 1 AS `x;y` FROM traces WHERE $__orgFilter",
+		"why": "';' inside a quoted identifier is refused"
+	},
+	{
+		"rule": "unicode",
+		"verdict": "allow",
+		"sql": "SELECT 'naïve café 😀' AS s FROM traces WHERE $__orgFilter",
+		"why": "non-ASCII inside a string"
+	},
+	{
+		"rule": "unicode",
+		"verdict": "allow",
+		"sql": "SELECT `größe` FROM traces WHERE $__orgFilter",
+		"why": "non-ASCII inside a quoted identifier"
+	},
+	{
+		"rule": "unicode",
+		"verdict": "allow",
+		"sql": "SELECT /* ünïcode */ count() FROM traces WHERE $__orgFilter",
+		"why": "non-ASCII inside a comment"
+	},
+	{
+		"rule": "unicode",
+		"verdict": "allow",
+		"sql": "SELECT count()\u00a0FROM traces WHERE $__orgFilter",
+		"why": "a no-break space is whitespace to both lexers"
+	},
+	{
+		"rule": "unicode",
+		"verdict": "reject",
+		"sql": "SELECT größe FROM traces WHERE $__orgFilter",
+		"why": "non-ASCII in code position"
+	},
+	{
+		"rule": "unicode",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter AND ServiceName = ‘api’",
+		"why": "curly quotes are refused"
+	},
+	{
+		"rule": "unicode",
+		"verdict": "reject",
+		"sql": "SELECT * FROM traces t, “file”('/x') f WHERE $__orgFilter(t)",
+		"why": "Unicode double quotes around a reader name"
+	},
+	{
+		"rule": "unicode",
+		"verdict": "reject",
+		"sql": "SELECT count()\u200b FROM traces WHERE $__orgFilter",
+		"why": "a zero-width space is refused"
+	},
+	{
+		"rule": "statements",
+		"verdict": "allow",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter;",
+		"why": "one trailing terminator"
+	},
+	{
+		"rule": "statements",
+		"verdict": "allow",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter ;  \n",
+		"why": "a trailing terminator with whitespace"
+	},
+	{
+		"rule": "statements",
+		"verdict": "allow",
+		"sql": "SELECT ';' AS s FROM traces WHERE $__orgFilter",
+		"why": "';' inside a string"
+	},
+	{
+		"rule": "statements",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter; SELECT 1",
+		"why": "a second statement"
+	},
+	{
+		"rule": "statements",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter;;",
+		"why": "two terminators"
+	},
+	{
+		"rule": "settings",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter SETTINGS max_execution_time = 3600",
+		"why": "a top-level SETTINGS clause"
+	},
+	{
+		"rule": "settings",
+		"verdict": "reject",
+		"sql": "SELECT * FROM (SELECT count() FROM traces WHERE $__orgFilter SETTINGS readonly = 0)",
+		"why": "SETTINGS inside a subquery applies to the whole query"
+	},
+	{
+		"rule": "settings",
+		"verdict": "reject",
+		"sql": "SELECT settings FROM traces WHERE $__orgFilter",
+		"why": "the keyword is refused in any code position"
+	},
+	{
+		"rule": "settings",
+		"verdict": "allow",
+		"sql": "SELECT 'SETTINGS readonly = 0' AS s FROM traces WHERE $__orgFilter",
+		"why": "the keyword inside a string"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "allow",
+		"sql": "SELECT number FROM traces t, numbers(10) AS n WHERE $__orgFilter(t)",
+		"why": "numbers is an in-memory generator"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "allow",
+		"sql": "SELECT * FROM traces t JOIN generateSeries(1, 3) g ON 1 = 1 WHERE $__orgFilter(t)",
+		"why": "generateSeries is an in-memory generator"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "allow",
+		"sql": "SELECT cityHash64(TraceId), EXTRACT(YEAR FROM Timestamp) FROM traces WHERE $__orgFilter",
+		"why": "calls in expression position"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "allow",
+		"sql": "SELECT URLHash(ServiceName) FROM traces WHERE $__orgFilter",
+		"why": "a scalar that shares a prefix with a reader"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "reject",
+		"sql": "SELECT * FROM file('/etc/passwd', 'LineAsString') WHERE $__orgFilter",
+		"why": "file reads the server's disk"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "reject",
+		"sql": "SELECT * FROM traces t, `url`('http://169.254.169.254/') u WHERE $__orgFilter(t)",
+		"why": "a quoted reader name"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "reject",
+		"sql": "SELECT * FROM traces t, FILE/**/('x') f WHERE $__orgFilter(t)",
+		"why": "a cased reader with a comment before its paren"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "reject",
+		"sql": "SELECT * FROM traces t JOIN values('a UInt8', 1) v ON 1 = 1 WHERE $__orgFilter(t)",
+		"why": "values is outside the allow list"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "reject",
+		"sql": "SELECT * FROM traces WHERE $__orgFilter AND SpanId IN (SELECT * FROM s3('http://h/b/k'))",
+		"why": "a reader inside a subquery"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "reject",
+		"sql": "SELECT * FROM traces t, remoteSecure('h:9440', system.one) r WHERE $__orgFilter(t)",
+		"why": "a remote reader"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "reject",
+		"sql": "SELECT * FROM traces t, numbers(1) AS limit, values('a UInt8', 1) AS f WHERE $__orgFilter(t)",
+		"why": "an alias spelled like a clause keyword"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "reject",
+		"sql": "SELECT * FROM (SELECT 1 FROM traces WHERE $__orgFilter) a, file('x') b",
+		"why": "a reader after a derived table"
+	},
+	{
+		"rule": "table-functions",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM 'traces' WHERE $__orgFilter",
+		"why": "a string literal where a table goes"
+	},
+	{
+		"rule": "server-functions",
+		"verdict": "reject",
+		"sql": "SELECT dictGet('d', 'v', 1) FROM traces WHERE $__orgFilter",
+		"why": "dictionary reads"
+	},
+	{
+		"rule": "server-functions",
+		"verdict": "reject",
+		"sql": "SELECT getSetting('max_threads') FROM traces WHERE $__orgFilter",
+		"why": "server settings"
+	},
+	{
+		"rule": "server-functions",
+		"verdict": "reject",
+		"sql": "SELECT currentUser(), hostName() FROM traces WHERE $__orgFilter",
+		"why": "account and host details"
+	},
+	{
+		"rule": "server-functions",
+		"verdict": "reject",
+		"sql": "SELECT `sleep`(3) FROM traces WHERE $__orgFilter",
+		"why": "a quoted sleep call"
+	},
+	{
+		"rule": "server-functions",
+		"verdict": "allow",
+		"sql": "SELECT version, hostname FROM traces WHERE $__orgFilter",
+		"why": "columns named like server functions, not called"
+	},
+	{
+		"rule": "system-tables",
+		"verdict": "reject",
+		"sql": "SELECT name FROM system.tables WHERE $__orgFilter",
+		"why": "a system table"
+	},
+	{
+		"rule": "system-tables",
+		"verdict": "reject",
+		"sql": "SELECT name FROM \"system\" . \"tables\" WHERE $__orgFilter",
+		"why": "quoted and spaced system qualifier"
+	},
+	{
+		"rule": "system-tables",
+		"verdict": "reject",
+		"sql": "SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE $__orgFilter",
+		"why": "upper-case information schema"
+	},
+	{
+		"rule": "system-tables",
+		"verdict": "reject",
+		"sql": "SELECT * FROM traces WHERE $__orgFilter AND ServiceName IN (SELECT name FROM `system`.databases)",
+		"why": "a system table in a subquery"
+	},
+	{
+		"rule": "system-tables",
+		"verdict": "allow",
+		"sql": "SELECT 'system.tables' AS s, system FROM traces WHERE $__orgFilter",
+		"why": "a string and an unqualified column"
+	},
+	{
+		"rule": "format-output",
+		"verdict": "allow",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter FORMAT JSON",
+		"why": "a trailing FORMAT is dropped"
+	},
+	{
+		"rule": "format-output",
+		"verdict": "allow",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter FORMAT TabSeparatedWithNames;",
+		"why": "FORMAT then a terminator"
+	},
+	{
+		"rule": "format-output",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter INTO OUTFILE '/tmp/x'",
+		"why": "INTO OUTFILE writes a file"
+	},
+	{
+		"rule": "format-output",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter INTO /* c */ OUTFILE '/tmp/x' FORMAT CSV",
+		"why": "INTO OUTFILE split by a comment"
+	},
+	{
+		"rule": "statement-type",
+		"verdict": "reject",
+		"sql": "SHOW TABLES",
+		"why": "not a SELECT"
+	},
+	{
+		"rule": "statement-type",
+		"verdict": "reject",
+		"sql": "DESCRIBE TABLE traces",
+		"why": "not a SELECT"
+	},
+	{
+		"rule": "statement-type",
+		"verdict": "reject",
+		"sql": "EXPLAIN SELECT count() FROM traces WHERE $__orgFilter",
+		"why": "not a SELECT"
+	},
+	{
+		"rule": "statement-type",
+		"verdict": "reject",
+		"sql": "INSERT INTO traces SELECT * FROM traces WHERE $__orgFilter",
+		"why": "a write"
+	},
+	{
+		"rule": "statement-type",
+		"verdict": "reject",
+		"sql": "WITH x AS (SELECT 1 FROM traces WHERE $__orgFilter) ALTER TABLE traces DELETE WHERE 1",
+		"why": "a write behind a WITH"
+	},
+	{
+		"rule": "statement-type",
+		"verdict": "reject",
+		"sql": "(SELECT count() FROM traces WHERE $__orgFilter)",
+		"why": "must start with SELECT or WITH"
+	},
+	{
+		"rule": "statement-type",
+		"verdict": "reject",
+		"sql": "SELECT ServiceName AS update FROM traces WHERE $__orgFilter",
+		"why": "deny-list keywords are refused as identifiers too"
+	},
+	{
+		"rule": "statement-type",
+		"verdict": "allow",
+		"sql": "SELECT updated_at_dropped FROM traces WHERE $__orgFilter",
+		"why": "deny-list words only match whole words"
+	},
+	{
+		"rule": "syntax",
+		"verdict": "reject",
+		"sql": "SELECT $$x$$ FROM traces WHERE $__orgFilter",
+		"why": "heredoc strings are refused"
+	},
+	{
+		"rule": "syntax",
+		"verdict": "reject",
+		"sql": "SELECT count()) FROM traces WHERE $__orgFilter",
+		"why": "an extra ')' would close the row-cap wrapper"
+	},
+	{
+		"rule": "syntax",
+		"verdict": "reject",
+		"sql": "SELECT (count() FROM traces WHERE $__orgFilter",
+		"why": "an unclosed '('"
+	},
+	{
+		"rule": "macros",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter AND $__fooBar",
+		"why": "an unknown macro"
+	},
+	{
+		"rule": "macros",
+		"verdict": "reject",
+		"sql": "SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(now())",
+		"why": "a time filter over an expression"
+	},
+	{
+		"rule": "macros",
+		"verdict": "allow",
+		"sql": "SELECT $__timeGroup(Timestamp) AS bucket, count() FROM traces WHERE $__orgFilter AND Timestamp >= $__startTime AND Timestamp <= $__endTime GROUP BY bucket",
+		"why": "every time macro"
+	},
+	{
+		"rule": "macros",
+		"verdict": "allow",
+		"sql": "SELECT intDiv(toUInt32(Timestamp), $__interval_s) AS b FROM traces WHERE $__orgFilter GROUP BY b",
+		"why": "the interval macro"
+	}
+]

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Vercel list on fixture data, for its tests and lab entries: no API, no writes. */
-import { Effect, Layer, Stream } from "effect"
+import { DateTime, Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
@@ -45,7 +45,7 @@ const chartEnv = (answers: VercelAnswers, isLab: boolean) =>
 const listData = (answers: VercelAnswers, isLab: boolean) =>
 	Layer.mergeAll(
 		// The lab's fixtures are relative to the clock they were loaded under: its window is now.
-		fixtureInfraWindow(isLab ? Date.now() : NOW),
+		fixtureInfraWindow(isLab ? DateTime.nowUnsafe().epochMilliseconds : NOW),
 		VercelStatus.toLayer(() => answerEffect(answers.status)),
 		ListVercelProjects.toLayer(() => answerEffect(answers.projects)),
 		ReadVercelRequestSeries.toLayer(() => answerEffect(answers.buckets)),

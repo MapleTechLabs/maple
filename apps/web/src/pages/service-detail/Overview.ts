@@ -10,7 +10,7 @@ import { AppRoute, hrefOf } from "../../route"
 import { serviceRecords, recordedMarkers } from "./recorded-deploys"
 import { RelativeTime } from "../../kit/RelativeTime"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { commitMarkers } from "../../kit/service-metrics/markers"
 import { CHART_TOKENS, ServiceMetricsGrid, type GridState } from "../../kit/ServiceMetricsGrid"
@@ -105,7 +105,7 @@ export const overviewTab = (h: H, model: Detail) => {
 	const window = model.window
 	const isLimited =
 		window !== null &&
-		parseWarehouseDateTime(window.endTime) - parseWarehouseDateTime(window.startTime) >
+		Num.subtract(parseWarehouseDateTime(window.endTime), parseWarehouseDateTime(window.startTime)) >
 			ISSUES_DETAIL_LIMIT_MS
 	const clock = { nowMs, timeZone }
 	const recorded = recordsOf(model)
@@ -115,7 +115,7 @@ export const overviewTab = (h: H, model: Detail) => {
 			variant: d.outcome === "failed" ? "crit" : "outline",
 			href: hrefOf(AppRoute.Deployments({ search: { id: d.id } })),
 		}).children(
-			d.stack + "/" + d.stage,
+			`${d.stack}/${d.stage}`,
 			" · ",
 			d.outcome,
 			" · ",

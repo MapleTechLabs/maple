@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime"
 import { assert, describe, it } from "@effect/vitest"
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
 import { groupAllMetricsTimeSeriesRows, groupTimeSeriesRows, normalizeBucket } from "./timeseries"
@@ -9,7 +10,7 @@ const fill = { startMs: start + 30_000, endMs: start + 120_000, bucketSeconds: 6
 describe("chart buckets", () => {
 	it("aligns a partial first bucket, fills gaps and includes the end boundary", () => {
 		const rows = [
-			{ bucket: new Date(fill.endMs), groupName: "web", count: 7 },
+			{ bucket: DateTime.toDateUtc(DateTime.makeUnsafe(fill.endMs)), groupName: "web", count: 7 },
 			{ bucket: "2026-01-01 00:00:00", groupName: "api", count: 2 },
 			{ bucket: "2026-01-01T01:00:00+01:00", groupName: "web", count: 3 },
 			{ bucket: "2026-01-01 00:03:00", groupName: "api", count: 99 },

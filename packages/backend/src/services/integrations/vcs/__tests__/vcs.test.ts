@@ -21,6 +21,7 @@ import {
 	type WorkflowJobJob,
 } from "@maple/domain/http"
 import {
+	DateTime,
 	Array as Arr,
 	Clock,
 	Deferred,
@@ -5735,7 +5736,9 @@ describe("GithubProvider rate-limit handling", () => {
 					() =>
 						new Response("rate limited", {
 							status: 429,
-							headers: { "retry-after": new Date(600_000).toUTCString() },
+							headers: {
+								"retry-after": DateTime.toDateUtc(DateTime.makeUnsafe(600_000)).toUTCString(),
+							},
 						}),
 				]),
 			),

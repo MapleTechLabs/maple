@@ -14,7 +14,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import type { EditorState } from "./editor-state"
 import { parseFunnelStepFilter } from "./funnel-filters"
 import { validationErrorOf } from "./lowering"
@@ -153,8 +153,8 @@ const PATHS_ADD_ONS = [
 ] as const
 
 const DEPTH_OPTIONS = Array.from({ length: PATHS_MAX_DEPTH }, (_, index) => ({
-	value: String(index + 1),
-	label: String(index + 1),
+	value: String(Num.increment(index)),
+	label: String(Num.increment(index)),
 }))
 const BRANCH_OPTIONS = Arr.map([3, 4, 6, PATHS_MAX_BRANCHES], (value) => ({
 	value: String(value),

@@ -19,7 +19,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { firstLine, isResolvableSha } from "../../kit/commit-card"
 import { AppRoute, hrefOf } from "../../route"
@@ -108,9 +108,9 @@ const comparison = (h: H, check: DeployCheck, dataEndMs: number) => {
 		StatRail(h, { columns: 3, className: "w-full overflow-hidden" }).children(
 			StatRailItem(h, {
 				eyebrow: "Requests",
-				value: formatRate(check.after.spans / afterSeconds(check, dataEndMs)),
+				value: formatRate(Num.divideUnsafe(check.after.spans, afterSeconds(check, dataEndMs))),
 				hint: "/s",
-				subline: `before ${formatRate(check.before.spans / (check.windowMinutes * 60))}/s`,
+				subline: `before ${formatRate(Num.divideUnsafe(check.before.spans, Num.multiply(check.windowMinutes, 60)))}/s`,
 				compact: true,
 			}),
 			StatRailItem(h, {
@@ -229,7 +229,10 @@ const shippedSection = (h: H, model: Detail, check: DeployCheck, dataEndMs: numb
 	const others = AsyncData.getOrElse(
 		AsyncData.map(model.shipped, (shipped) =>
 			Arr.filter(
-				deployChecks(shipped, Math.min(dataEndMs, parseWarehouseDateTime(shipped.readUntil))),
+				deployChecks(
+					shipped,
+					Num.ReducerMin.combine(dataEndMs, parseWarehouseDateTime(shipped.readUntil)),
+				),
 				(other) =>
 					!(other.serviceName === model.serviceName && other.environment === check.environment),
 			),

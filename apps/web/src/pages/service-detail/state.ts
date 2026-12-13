@@ -12,7 +12,16 @@ import * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { FrameScope } from "@maple/views/kit/profiles/ProfileFlamegraph"
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Array as Arr,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { buildServiceOpenIssuesQuery } from "../../data/error-issues"
@@ -174,10 +183,12 @@ export const issuesQuery = (serviceName: string, search: Search, window: TimeWin
 	const environments = environmentsOf(search)
 	const environment = environments?.length === 1 ? environments[0] : undefined
 	const endMs = parseWarehouseDateTime(window.endTime)
-	const isLimited = endMs - parseWarehouseDateTime(window.startTime) > ISSUES_DETAIL_LIMIT_MS
+	const isLimited = Num.subtract(endMs, parseWarehouseDateTime(window.startTime)) > ISSUES_DETAIL_LIMIT_MS
 	return buildServiceOpenIssuesQuery(serviceName, {
 		...(environment !== undefined && { environment }),
-		startTime: isLimited ? new Date(endMs - ISSUES_DETAIL_LIMIT_MS).toISOString() : window.startTime,
+		startTime: isLimited
+			? DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(endMs, ISSUES_DETAIL_LIMIT_MS)))
+			: window.startTime,
 		endTime: window.endTime,
 	})
 }
@@ -370,7 +381,13 @@ export const detailOf = (
 	const records = AsyncData.getOrElse(recorded, () => [])
 	const moreSnapshots =
 		resolved && records.length > model.snapshotLimit
-			? Math.max(0, serviceSnapshots(props, records, resolved.window).length - model.snapshotLimit)
+			? Num.ReducerMax.combine(
+					0,
+					Num.subtract(
+						serviceSnapshots(props, records, resolved.window).length,
+						model.snapshotLimit,
+					),
+				)
 			: 0
 	return {
 		serviceName: props.serviceName,
@@ -493,7 +510,10 @@ export const resolvePeek = (rows: ReadonlyArray<Endpoint>, spanName: string | un
 					endpoint,
 					index,
 					count: rows.length,
-					neighbors: Arr.filter([rows[index - 1], rows[index + 1]], (row) => row !== undefined),
+					neighbors: Arr.filter(
+						[rows[Num.decrement(index)], rows[Num.increment(index)]],
+						(row) => row !== undefined,
+					),
 				})),
 		),
 	)
@@ -565,9 +585,14 @@ export const tabSearch = (search: Search, tab: ServiceTab): Search => ({
 const traceWindow = (search: Search, window: TimeWindow | null) =>
 	window !== null && windowSeconds(window) > TRACE_DETAIL_LIMIT_SECONDS
 		? {
-				startTime: new Date(
-					parseWarehouseDateTime(window.endTime) - TRACE_DETAIL_LIMIT_SECONDS * 1000,
-				).toISOString(),
+				startTime: DateTime.formatIso(
+					DateTime.makeUnsafe(
+						Num.subtract(
+							parseWarehouseDateTime(window.endTime),
+							Num.multiply(TRACE_DETAIL_LIMIT_SECONDS, 1000),
+						),
+					),
+				),
 				endTime: window.endTime,
 				timePreset: undefined,
 			}

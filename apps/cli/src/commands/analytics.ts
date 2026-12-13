@@ -1,6 +1,6 @@
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option } from "effect"
+import { Number as Num, DateTime, Effect, Option } from "effect"
 import * as f from "../lib/flags"
 import { CliUsageError } from "../lib/errors"
 import { printResult } from "../lib/output"
@@ -111,7 +111,7 @@ export const breakdown = Command.make("breakdown", {
 	),
 )
 
-const WINDOW_MS = 30 * 60 * 1000
+const WINDOW_MS = Num.multiply(Num.multiply(30, 60), 1000)
 
 const COMPARE_USAGE =
 	"pass --around <time>, or all four of --current-start --current-end --previous-start --previous-end"
@@ -176,10 +176,10 @@ const resolveCompareWindows = Effect.fnUntraced(function* (
 				hint: "for example --around 2026-09-25T22:00:00Z",
 			})
 		}
-		const at = (ms: number) => formatDateTimeUTC(new Date(ms))
+		const at = (ms: number) => formatDateTimeUTC(DateTime.toDateUtc(DateTime.makeUnsafe(ms)))
 		return {
-			current: { startTime: at(t), endTime: at(t + WINDOW_MS) } satisfies Range,
-			previous: { startTime: at(t - WINDOW_MS), endTime: at(t) } satisfies Range,
+			current: { startTime: at(t), endTime: at(Num.sum(t, WINDOW_MS)) } satisfies Range,
+			previous: { startTime: at(Num.subtract(t, WINDOW_MS)), endTime: at(t) } satisfies Range,
 		}
 	}
 	if (cs === undefined || ce === undefined || ps === undefined || pe === undefined) {

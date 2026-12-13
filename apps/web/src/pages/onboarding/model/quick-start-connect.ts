@@ -1,4 +1,14 @@
-import { Clock, Effect, Option, Schema, Stream, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Effect,
+	Option,
+	Schema,
+	Stream,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { ingestUrl } from "../../../platform/ingest-url"
@@ -117,7 +127,7 @@ export const sendTestTrace = (apiKey: string) =>
 												spanId,
 												name: "GET /test",
 												kind: 2,
-												startTimeUnixNano: `${nowMs - 120}000000`,
+												startTimeUnixNano: `${Num.subtract(nowMs, 120)}000000`,
 												endTimeUnixNano: `${nowMs}000000`,
 												attributes: [
 													{
@@ -142,8 +152,8 @@ export const sendTestTrace = (apiKey: string) =>
 												parentSpanId: spanId,
 												name: "SELECT orders",
 												kind: 3,
-												startTimeUnixNano: `${nowMs - 100}000000`,
-												endTimeUnixNano: `${nowMs - 40}000000`,
+												startTimeUnixNano: `${Num.subtract(nowMs, 100)}000000`,
+												endTimeUnixNano: `${Num.subtract(nowMs, 40)}000000`,
 												attributes: [
 													{
 														key: "db.system.name",
@@ -255,7 +265,10 @@ export const loadConnected = (orgId: string, platforms: ReadonlyArray<StackPlatf
  * return; the step reopening (connect to live) keeps this one poll rather than starting another.
  */
 export const connectPollTicks = (presence?: Presence): Stream.Stream<void> =>
-	Stream.take(backoffPollTicks("5 seconds", FAST_POLLS, "30 seconds", presence), FAST_POLLS + SLOW_POLLS)
+	Stream.take(
+		backoffPollTicks("5 seconds", FAST_POLLS, "30 seconds", presence),
+		Num.sum(FAST_POLLS, SLOW_POLLS),
+	)
 
 /**
  * An open run's reads, from the copy that started it: 5 s for ten minutes, then 30 s until the run

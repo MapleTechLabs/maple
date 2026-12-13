@@ -3,7 +3,7 @@
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
 import { ChevronDownIcon } from "./control-icons"
 import {
 	focusGuards,
@@ -130,11 +130,11 @@ const withTransition = (before: NavigationMenuModel, next: Step): Step =>
 
 const bumped = (model: NavigationMenuModel): NavigationMenuModel => ({
 	...model,
-	hoverGeneration: model.hoverGeneration + 1,
+	hoverGeneration: Num.increment(model.hoverGeneration),
 })
 
 const schedule = (model: NavigationMenuModel, value: string | null): Step => {
-	const generation = model.hoverGeneration + 1
+	const generation = Num.increment(model.hoverGeneration)
 	return step({ ...model, hoverGeneration: generation }, [WaitHoverDelay.make({ generation, value })])
 }
 

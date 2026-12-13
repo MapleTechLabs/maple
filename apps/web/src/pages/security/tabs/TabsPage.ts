@@ -8,7 +8,7 @@ import * as Policy from "@maple/domain/policy"
 import type { SecurityAuditRunId } from "@maple/domain/security-audit"
 import { Command, Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Array as Arr, Clock, Duration, Effect, Option, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import type { SeverityBucket } from "../kit/findings"
@@ -252,7 +252,10 @@ export const makeTabsPage = (
 				rejected ? $.evolve({ collapsed: without($.model.collapsed, "rejected") }) : $.model,
 			ClickedRetry: ($) => $.run(RetryTabs.make({})),
 			ClickedAddTarget: ($) =>
-				$.evolve({ isAddTargetOpen: true, dialogGeneration: $.model.dialogGeneration + 1 }),
+				$.evolve({
+					isAddTargetOpen: true,
+					dialogGeneration: Num.increment($.model.dialogGeneration),
+				}),
 			ClosedAddTarget: ($) => $.evolve({ isAddTargetOpen: false }),
 			AddedTarget: ($, { target, run }) =>
 				$.evolve({ isAddTargetOpen: false }).run(
@@ -278,7 +281,10 @@ export const makeTabsPage = (
 				),
 			ClickedSpendAndModels: ($) =>
 				AsyncResult.isSuccess($.queries.settings)
-					? $.evolve({ isSpendOpen: true, dialogGeneration: $.model.dialogGeneration + 1 })
+					? $.evolve({
+							isSpendOpen: true,
+							dialogGeneration: Num.increment($.model.dialogGeneration),
+						})
 					: $.model,
 			ClosedSpend: ($) => $.evolve({ isSpendOpen: false }),
 			SavedSpend: ($) =>
@@ -304,7 +310,7 @@ export const makeTabsPage = (
 			FailedStartRun: ($, { failure }) =>
 				$.evolve({ startingTargetId: null }).run(toast("error", failure.title, failure.message)),
 			ChangedSearchDraft: ($, { value }) => {
-				const searchGeneration = $.model.searchGeneration + 1
+				const searchGeneration = Num.increment($.model.searchGeneration)
 				return $.evolve({ searchDraft: value, searchGeneration }).run(
 					WaitSecuritySearchDebounce.make({ generation: searchGeneration }),
 				)

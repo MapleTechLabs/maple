@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { defineNativePage } from "../../island"
@@ -50,7 +50,7 @@ const RANGE_ROWS = [
 				timestamp: startMs,
 				data: { width: 1280, height: 720, href: "https://shop.acme.test/" },
 			},
-			{ type: 2, timestamp: startMs + 1, data: SNAPSHOT },
+			{ type: 2, timestamp: Num.increment(startMs), data: SNAPSHOT },
 		],
 	},
 	{
@@ -58,13 +58,13 @@ const RANGE_ROWS = [
 		// A visible clock makes seeking and resuming verifiable in the studio.
 		events: Arr.makeBy(30, (i) => ({
 			type: 3,
-			timestamp: startMs + (i + 1) * 1000,
+			timestamp: Num.sum(startMs, Num.multiply(Num.increment(i), 1000)),
 			data: {
 				source: 0,
 				adds: [],
 				removes: [],
 				attributes: [],
-				texts: [{ id: 6, value: `Checkout · ${i + 1}s` }],
+				texts: [{ id: 6, value: `Checkout · ${Num.increment(i)}s` }],
 			},
 		})),
 	},

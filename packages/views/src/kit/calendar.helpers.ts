@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import * as Calendar from "@maple/views/data/calendar-date"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
@@ -64,9 +64,9 @@ export const gridWeeks = (model: Model): ReadonlyArray<ReadonlyArray<CalendarDat
 	const first = firstOfView(model)
 	const start = Calendar.startOfWeek(first, "Sunday")
 	const end = Calendar.endOfWeek(Calendar.lastOfMonth(first), "Sunday")
-	const weekCount = (Calendar.daysUntil(start, end) + 1) / 7
+	const weekCount = Num.divideUnsafe(Num.increment(Calendar.daysUntil(start, end)), 7)
 	return Array.from({ length: weekCount }, (_, week) =>
-		Array.from({ length: 7 }, (_, day) => Calendar.addDays(start, week * 7 + day)),
+		Array.from({ length: 7 }, (_, day) => Calendar.addDays(start, Num.sum(Num.multiply(week, 7), day))),
 	)
 }
 

@@ -1,6 +1,6 @@
 import { mapPalette } from "./appearance"
 import * as THREE from "three"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { type Child, disposeTree, group, makeScope, type Scope, type Vec3 } from "./kit"
 import { butterflies, fallingLeaves } from "./life"
@@ -18,7 +18,7 @@ const staged = (build: (scope: Scope) => Child) => {
 	const meshes = Arr.filter([build(scope)].flat(), (child) => child instanceof THREE.InstancedMesh)
 	const step = (seconds: number) =>
 		Arr.forEach(
-			Arr.makeBy(Math.round(seconds / 0.05), () => 0.05),
+			Arr.makeBy(Num.round(seconds / 0.05, 0), () => 0.05),
 			(delta) => Arr.forEach(scope.frames, (frame) => frame(delta)),
 		)
 	const matrices = () => Arr.flatMap(meshes, (mesh) => Array.from(mesh.instanceMatrix.array))
@@ -73,13 +73,13 @@ describe("butterflies in the scene", () => {
 		// Sampled every second for a minute; each instance matrix carries its position in 12 to 14.
 		const farthest = Arr.map(Arr.range(1, 60), () => {
 			scene.step(1)
-			return Math.max(
-				...Arr.zipWith(Arr.chunksOf(scene.matrices(), 16), homes, (m, [x, , z]) =>
+			return Num.ReducerMax.combineAll(
+				Arr.zipWith(Arr.chunksOf(scene.matrices(), 16), homes, (m, [x, , z]) =>
 					Math.hypot((m[12] ?? 0) - x, (m[14] ?? 0) - z),
 				),
 			)
 		})
-		expect(Math.max(...farthest)).toBeLessThan(1.4)
+		expect(Num.ReducerMax.combineAll(farthest)).toBeLessThan(1.4)
 	})
 })
 

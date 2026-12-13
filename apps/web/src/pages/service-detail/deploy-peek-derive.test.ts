@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { Operation } from "./data"
 import { operationChanges } from "./deploy-peek-derive"
 import { afterSeconds, sidesOf } from "./deploy-peek-derive"
@@ -8,8 +8,8 @@ const op = (spanName: string, spanCount: number, errorRate: number, p95DurationM
 	spanName,
 	spanCount,
 	estimatedSpanCount: spanCount,
-	errorCount: Math.round(spanCount * errorRate),
-	estimatedErrorCount: Math.round(spanCount * errorRate),
+	errorCount: Num.round(spanCount * errorRate, 0),
+	estimatedErrorCount: Num.round(spanCount * errorRate, 0),
 	errorRate,
 	avgDurationMs: p95DurationMs / 2,
 	p50DurationMs: p95DurationMs / 3,

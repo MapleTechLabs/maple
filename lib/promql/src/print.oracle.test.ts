@@ -56,7 +56,7 @@
  * on integers, three-digit fractions below 2^20 seconds, hex, octal and exponents, where the exact
  * decimal and Go's float reading agree.
  */
-import { Result } from "effect"
+import { Number as Num, Result } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
 import type {
 	AggregateOp,
@@ -335,7 +335,7 @@ const branches = (depth: number): Branches => {
 			const { min, max } = arity(s)
 			const types = Array.from(
 				{ length: max },
-				(_, i) => s.args[Math.min(i, s.args.length - 1)] ?? "vector",
+				(_, i) => s.args[Num.ReducerMin.combine(i, s.args.length - 1)] ?? "vector",
 			)
 			return Gen.all({
 				k: Gen.Constant<"call">("call"),
@@ -1180,7 +1180,7 @@ const unitsInOrder = (h: DurationHistory) =>
 Oracle.test({
 	id: "duration-spelling",
 	statement:
-		'For every duration of -MAX..MAX ms (Go\'s int64 nanoseconds), formatDuration spells it as Prometheus does (each unit from y down to ms that it holds, largest first, "0s" for zero, a leading "-" when negative), and parseDurationMs reads every non-negative spelling back to its milliseconds.',
+		'For every duration of -MAX..MAX ms (Go\'s int64 nanoseconds), formatDuration spells it as Prometheus does (a whole number of years as y, else a whole number of weeks as w, else each unit from d down to ms that it holds, largest first, "0s" for zero, a leading "-" when negative), and parseDurationMs reads every non-negative spelling back to its milliseconds.',
 	authority:
 		'literals.ts formatDuration JSDoc: "Prometheus\' canonical spelling of a duration, the inverse of `parseDurationMs`"; parser.test.ts "formats negative durations so they parse back"; Prometheus model.Duration.String.',
 	limits: "None within the int64 range.",
@@ -1189,8 +1189,23 @@ Oracle.test({
 		arbitrary: durationHistory,
 		runs: 200,
 		seed: 1,
-		states: ["zero", "negative", "longest"],
+		states: ["zero", "negative", "longest", "whole years", "whole weeks", "days past weeks"],
 		constructed: [
+			{
+				name: "a whole number of years",
+				enters: ["whole years"],
+				build: (h: DurationHistory): DurationHistory => ({ ...h, ms: 2 * 31_536_000_000 }),
+			},
+			{
+				name: "a whole number of weeks",
+				enters: ["whole weeks"],
+				build: (h: DurationHistory): DurationHistory => ({ ...h, ms: 2 * 604_800_000 }),
+			},
+			{
+				name: "90 days",
+				enters: ["days past weeks"],
+				build: (h: DurationHistory): DurationHistory => ({ ...h, ms: 90 * 86_400_000 }),
+			},
 			{
 				name: "zero",
 				enters: ["zero"],
@@ -1214,6 +1229,9 @@ Oracle.test({
 		...(h.ms === 0 ? ["zero"] : []),
 		...(h.ms < 0 ? ["negative"] : []),
 		...(h.ms === MAX_DURATION_MS ? ["longest"] : []),
+		...(h.ms > 0 && h.ms % 31_536_000_000 === 0 ? ["whole years"] : []),
+		...(h.ms > 0 && h.ms % 31_536_000_000 !== 0 && h.ms % 604_800_000 === 0 ? ["whole weeks"] : []),
+		...(h.ms > 604_800_000 && h.ms % 604_800_000 !== 0 ? ["days past weeks"] : []),
 	],
 	run: Oracle.trace((h: DurationHistory, observe) => {
 		const text = formatDuration(h.ms)
@@ -1231,6 +1249,18 @@ Oracle.test({
 			label: "format / spelling",
 			history: "negative",
 			corrupt: (trace) => replace(trace, "format", "-30s1m"),
+		},
+		{
+			name: "weeks when they do not divide the duration",
+			label: "format / spelling",
+			history: "90 days",
+			corrupt: (trace) => replace(trace, "format", "12w6d"),
+		},
+		{
+			name: "days when weeks divide the duration",
+			label: "format / spelling",
+			history: "a whole number of weeks",
+			corrupt: (trace) => replace(trace, "format", "14d"),
 		},
 	],
 })

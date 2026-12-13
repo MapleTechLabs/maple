@@ -24,7 +24,7 @@ import type { DependencyBundle } from "./data"
 import { barCell, headLabel, rangeNote, sortColumnHead, tableSkeletonHead, tableTitle } from "./TableCells"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
@@ -128,8 +128,8 @@ const dependencyRow = (h: H, row: DependencyRow, maxima: Readonly<{ calls: numbe
 const dependencyTable = (h: H, model: Detail, rows: ReadonlyArray<DependencyRow>) => {
 	const sort = model.sorts.dependencies
 	const maxima = Arr.reduce(rows, { calls: 0, p95: 0 }, (acc, row) => ({
-		calls: Math.max(acc.calls, row.callsPerSec),
-		p95: Math.max(acc.p95, row.p95DurationMs),
+		calls: Num.ReducerMax.combine(acc.calls, row.callsPerSec),
+		p95: Num.ReducerMax.combine(acc.p95, row.p95DurationMs),
 	}))
 	const sorted = sortRows(rows, sort, (row, key) =>
 		key === "errorRate" ? row.errorRate : key === "p95DurationMs" ? row.p95DurationMs : row.callsPerSec,
@@ -266,7 +266,10 @@ const dependenciesBody = (h: H, model: Detail, bundle: DependencyBundle, isWaiti
 	const window = model.window
 	const startMs = window === null ? 0 : parseWarehouseDateTime(window.startTime)
 	const endMs = window === null ? 0 : parseWarehouseDateTime(window.endTime)
-	const seconds = startMs > 0 && endMs > 0 ? Math.max((endMs - startMs) / 1000, 1) : 3600
+	const seconds =
+		startMs > 0 && endMs > 0
+			? Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
+			: 3600
 	const rows = foldHostRows(dependencyRows(bundle, seconds))
 	const summary = dependencySummary(rows)
 	return h.div

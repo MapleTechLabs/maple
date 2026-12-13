@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { ProfileNode } from "./profile-tree"
 
 // The flame chart's geometry: where each frame sits on a 0..1 axis (its share of the profile), the
@@ -32,12 +33,12 @@ export const layoutFlame = (root: ProfileNode): FlameLayout => {
 		const placed: FlameNode = {
 			node,
 			x0,
-			x1: x0 + (root.total === 0 ? 0 : node.total / root.total),
+			x1: Num.sum(x0, root.total === 0 ? 0 : Num.divideUnsafe(node.total, root.total)),
 			parent,
 			children,
 		}
 		byId.set(node.id, placed)
-		rows = Math.max(rows, node.depth + 1)
+		rows = Num.ReducerMax.combine(rows, Num.increment(node.depth))
 		let offset = x0
 		for (const child of node.children) {
 			const next = place(child, offset, placed)
@@ -82,40 +83,61 @@ export const MIN_VIEWPORT_SPAN = 1e-6
 
 /** Keeps a window inside the axis and no narrower than the floor, preserving its width where it can. */
 export const clampViewport = (viewport: FlameViewport): FlameViewport => {
-	const span = Math.min(1, Math.max(MIN_VIEWPORT_SPAN, viewport.end - viewport.start))
-	const start = Math.min(1 - span, Math.max(0, viewport.start))
-	return { start, end: start + span }
+	const span = Num.ReducerMin.combine(
+		1,
+		Num.ReducerMax.combine(MIN_VIEWPORT_SPAN, Num.subtract(viewport.end, viewport.start)),
+	)
+	const start = Num.ReducerMin.combine(Num.subtract(1, span), Num.ReducerMax.combine(0, viewport.start))
+	return { start, end: Num.sum(start, span) }
 }
 
 /** Scales the window by `factor` (under 1 zooms in) keeping axis position `anchor` where it is on screen. */
 export const zoomViewport = (viewport: FlameViewport, anchor: number, factor: number): FlameViewport => {
-	const span = viewport.end - viewport.start
-	const nextSpan = Math.min(1, Math.max(MIN_VIEWPORT_SPAN, span * factor))
-	const start = anchor - (anchor - viewport.start) * (nextSpan / span)
-	return clampViewport({ start, end: start + nextSpan })
+	const span = Num.subtract(viewport.end, viewport.start)
+	const nextSpan = Num.ReducerMin.combine(
+		1,
+		Num.ReducerMax.combine(MIN_VIEWPORT_SPAN, Num.multiply(span, factor)),
+	)
+	const start = Num.subtract(
+		anchor,
+		Num.multiply(Num.subtract(anchor, viewport.start), Num.divideUnsafe(nextSpan, span)),
+	)
+	return clampViewport({ start, end: Num.sum(start, nextSpan) })
 }
 
 /** Slides the window by `delta` of the axis. */
 export const panViewport = (viewport: FlameViewport, delta: number): FlameViewport =>
-	clampViewport({ start: viewport.start + delta, end: viewport.end + delta })
+	clampViewport({ start: Num.sum(viewport.start, delta), end: Num.sum(viewport.end, delta) })
 
 /** The window that fits one frame edge to edge. */
 export const viewportOf = (frame: Pick<FlameNode, "x0" | "x1">): FlameViewport =>
 	clampViewport({ start: frame.x0, end: frame.x1 })
 
-export const isZoomed = (viewport: FlameViewport): boolean => viewport.end - viewport.start < 1 - 1e-9
+export const isZoomed = (viewport: FlameViewport): boolean =>
+	Num.subtract(viewport.end, viewport.start) < Num.subtract(1, 1e-9)
 
 /** Axis position to a pixel offset in a chart `width` wide. */
 export const toPixel = (viewport: FlameViewport, x: number, width: number): number =>
-	((x - viewport.start) / (viewport.end - viewport.start)) * width
+	Num.multiply(
+		Num.divideUnsafe(Num.subtract(x, viewport.start), Num.subtract(viewport.end, viewport.start)),
+		width,
+	)
 
 /** A pixel offset back to its axis position. */
 export const toAxis = (viewport: FlameViewport, pixel: number, width: number): number =>
-	viewport.start + (width === 0 ? 0 : pixel / width) * (viewport.end - viewport.start)
+	Num.sum(
+		viewport.start,
+		Num.multiply(
+			width === 0 ? 0 : Num.divideUnsafe(pixel, width),
+			Num.subtract(viewport.end, viewport.start),
+		),
+	)
 
 /** Where a keyboard zoom holds still: under the pointer while it is over the chart, else mid-window. */
 export const zoomAnchor = (viewport: FlameViewport, pointerX: number | undefined, width: number): number =>
-	pointerX === undefined ? (viewport.start + viewport.end) / 2 : toAxis(viewport, pointerX, width)
+	pointerX === undefined
+		? Num.divideUnsafe(Num.sum(viewport.start, viewport.end), 2)
+		: toAxis(viewport, pointerX, width)
 
 /** What a reader has of a chart: the window onto the axis and how far down the rows are scrolled. */
 export interface FlameView {
@@ -131,7 +153,10 @@ export const viewForNewRoot = (current: FlameView, isSameView: boolean, maxScrol
 	isSameView
 		? {
 				viewport: clampViewport(current.viewport),
-				scrollY: Math.min(Math.max(0, maxScroll), Math.max(0, current.scrollY)),
+				scrollY: Num.ReducerMin.combine(
+					Num.ReducerMax.combine(0, maxScroll),
+					Num.ReducerMax.combine(0, current.scrollY),
+				),
 			}
 		: { viewport: FULL_VIEWPORT, scrollY: 0 }
 
@@ -141,11 +166,11 @@ export const viewForNewRoot = (current: FlameView, isSameView: boolean, maxScrol
  */
 export const rulerStep = (span: number, target: number): number => {
 	if (!(span > 0) || target <= 0) return 0
-	const rough = span / target
+	const rough = Num.divideUnsafe(span, target)
 	const magnitude = 10 ** Math.floor(Math.log10(rough))
 	// The smallest round step that is not finer than asked; the epsilon absorbs float noise.
-	const scaled = rough / magnitude - 1e-9
-	return (scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 5 ? 5 : 10) * magnitude
+	const scaled = Num.subtract(Num.divideUnsafe(rough, magnitude), 1e-9)
+	return Num.multiply(scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 5 ? 5 : 10, magnitude)
 }
 
 /** Where arrow keys move a selection: to the caller, the heaviest callee, or a sibling. */
@@ -157,7 +182,7 @@ export const neighbour = (
 	if (direction === "down") return frame.children[0]
 	const siblings = frame.parent?.children ?? []
 	const index = siblings.indexOf(frame)
-	return siblings[direction === "left" ? index - 1 : index + 1]
+	return siblings[direction === "left" ? Num.decrement(index) : Num.increment(index)]
 }
 
 /** Where the keyboard starts with nothing selected: the heaviest frame under the root, else the root. */

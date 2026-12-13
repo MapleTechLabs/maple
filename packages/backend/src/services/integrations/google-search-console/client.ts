@@ -3,7 +3,17 @@
 // `SearchConsoleTokenRejectedError`, which the Google OAuth service's refresh-and-retry keys on.
 import * as Gcp from "@distilled.cloud/gcp"
 import * as SearchConsole from "@distilled.cloud/gcp/searchconsole_v1"
-import { Effect, Layer, Option, Redacted, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Effect,
+	Layer,
+	Option,
+	Redacted,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import type { HttpClient } from "effect/http"
 import type * as VendorHttp from "../vendor-http"
 import { VendorFailureKind } from "../vendor-http"
@@ -216,6 +226,6 @@ export const querySearchAnalytics = Effect.fn("SearchConsole.querySearchAnalytic
 	return {
 		rows,
 		// A short page is the last one; a full page may have more behind it.
-		nextStartRow: rows.length < body.rowLimit ? null : body.startRow + rows.length,
+		nextStartRow: rows.length < body.rowLimit ? null : Num.sum(body.startRow, rows.length),
 	} satisfies SearchAnalyticsPage
 })

@@ -4,9 +4,12 @@
 import { diffSnapshots, type DeploymentSnapshot, snapshotFromAlchemyState } from "@maple/domain/deployments"
 import type { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import { DeploymentId } from "@maple/primitives"
-import { Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr } from "effect"
 
-export const DEPLOYMENTS_NOW_MS = Math.floor(Date.now() / 60_000) * 60_000
+export const DEPLOYMENTS_NOW_MS = Num.multiply(
+	Math.floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, 60_000)),
+	60_000,
+)
 
 const worker = (
 	fqn: string,
@@ -119,7 +122,8 @@ const row = (
 	snapshot: DeploymentSnapshot | null,
 	nowMs = DEPLOYMENTS_NOW_MS,
 ): Row => {
-	const at = (minutesAgo: number) => new Date(nowMs - minutesAgo * 60_000).toISOString()
+	const at = (minutesAgo: number) =>
+		DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(minutesAgo, 60_000))))
 	return {
 		snapshot,
 		deployment: {
@@ -138,7 +142,7 @@ const row = (
 			has_snapshot: snapshot !== null,
 			resource_count: snapshot?.resources.length ?? 0,
 			edge_count: snapshot?.edges.length ?? 0,
-			started_at: at(fields.minutesAgo + 4),
+			started_at: at(Num.sum(fields.minutesAgo, 4)),
 			finished_at: at(fields.minutesAgo),
 			created_at: at(fields.minutesAgo),
 		},
@@ -203,7 +207,7 @@ export const deploymentDetail = (deploymentId: string): V2DeploymentDetail | und
 	const self = ROWS[index.value]
 	if (self === undefined) return undefined
 	const previous = Arr.findFirst(
-		Arr.drop(ROWS, index.value + 1),
+		Arr.drop(ROWS, Num.increment(index.value)),
 		(r) =>
 			r.deployment.stack === self.deployment.stack &&
 			r.deployment.stage === self.deployment.stage &&

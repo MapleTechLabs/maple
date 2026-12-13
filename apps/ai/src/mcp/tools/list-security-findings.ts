@@ -1,4 +1,4 @@
-import { Clock, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { ListSecurityFindingsOutput, SECURITY_AREAS, type SecurityArea } from "@maple/domain/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
@@ -33,7 +33,7 @@ import { attackChainReasons } from "@maple/domain/security-telemetry"
 import type { McpToolRegistrar } from "./types"
 
 const TOOL = "list_security_findings"
-const WINDOW = P.timeWindow({ defaultHours: 24 * 7, maxHours: 24 * 30 })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(24, 7), maxHours: Num.multiply(24, 30) })
 
 type Output = typeof ListSecurityFindingsOutput.Type
 
@@ -71,7 +71,10 @@ const filterNotes = (results: ReadonlyArray<AreaResult>, filters: FindingFilters
 			: [
 					`${unmapped} code audit finding${unmapped === 1 ? " is" : "s are"} in a repository no production service is known to run (no service reports a commit of it), so the service filter leaves ${unmapped === 1 ? "it" : "them"} out.`,
 				]
-	const perService = count("exposure") + count("runtimes") + count("cloud") + count("devices")
+	const perService = Num.sum(
+		Num.sum(Num.sum(count("exposure"), count("runtimes")), count("cloud")),
+		count("devices"),
+	)
 	const repository =
 		filters.repository === undefined || perService === 0
 			? []
@@ -214,7 +217,7 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 					matched: matched[i]?.length ?? 0,
 				})),
 				findings: Arr.map(
-					rankFindings(matched.flat()).slice(params.offset, params.offset + params.limit),
+					rankFindings(matched.flat()).slice(params.offset, Num.sum(params.offset, params.limit)),
 					mcpRowOf,
 				),
 				offset: params.offset,
@@ -274,7 +277,7 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 			} satisfies Output
 		}),
 		render: (output) => {
-			const matched = Arr.reduce(output.areas, 0, (n, area) => n + area.matched)
+			const matched = Arr.reduce(output.areas, 0, (n, area) => Num.sum(n, area.matched))
 			const nextCalls: Array<NextCall> = []
 			const codeState = output.areas.find((area) => area.area === "code")?.state
 			const auditUnknown = codeState === "not_enabled" ? "not enabled" : "unknown"
@@ -516,12 +519,12 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 							]),
 					...(output.notes.length === 0 ? [] : [doc.heading("Notes"), doc.list(output.notes)]),
 				],
-				...(output.offset + output.findings.length < matched
+				...(Num.sum(output.offset, output.findings.length) < matched
 					? {
 							truncation: {
 								shown: output.findings.length,
 								total: matched,
-								noun: `findings from #${output.offset + 1}`,
+								noun: `findings from #${Num.increment(output.offset)}`,
 								next: doc.next(
 									TOOL,
 									{
@@ -530,7 +533,7 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 										// The same window, so the next page ranks the same findings.
 										start_time: output.window.startTime,
 										end_time: output.window.endTime,
-										offset: output.offset + output.findings.length,
+										offset: Num.sum(output.offset, output.findings.length),
 										limit: output.findings.length,
 									},
 									"the next findings",

@@ -7,7 +7,7 @@
  * Pure, so the rules are tested without a model or a database; `PrReviewService` does the I/O.
  */
 import type { PrReviewFinding, PrReviewFindingStatus } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * Cosine similarity at which two findings count as the same kind of comment. Measured on
@@ -60,14 +60,14 @@ export const cosineSimilarity = (a: ReadonlyArray<number>, b: ReadonlyArray<numb
 	let dot = 0
 	let normA = 0
 	let normB = 0
-	for (let i = 0; i < a.length; i++) {
+	for (let i = 0; i < a.length; i = Num.increment(i)) {
 		const x = a[i] ?? 0
 		const y = b[i] ?? 0
-		dot += x * y
-		normA += x * x
-		normB += y * y
+		dot = Num.sum(dot, Num.multiply(x, y))
+		normA = Num.sum(normA, Num.multiply(x, x))
+		normB = Num.sum(normB, Num.multiply(y, y))
 	}
-	return normA === 0 || normB === 0 ? 0 : dot / Math.sqrt(normA * normB)
+	return normA === 0 || normB === 0 ? 0 : Num.divideUnsafe(dot, Math.sqrt(Num.multiply(normA, normB)))
 }
 
 /** How many labelled examples on each side read like one finding. */
@@ -88,8 +88,8 @@ export const tallyFeedback = (
 		cosineSimilarity(embedding, example.embedding) < FEEDBACK_SIMILARITY
 			? tally
 			: example.label === "negative"
-				? { ...tally, similarNegative: tally.similarNegative + 1 }
-				: { ...tally, similarPositive: tally.similarPositive + 1 },
+				? { ...tally, similarNegative: Num.increment(tally.similarNegative) }
+				: { ...tally, similarPositive: Num.increment(tally.similarPositive) },
 	)
 
 /** Block on enough similar negatives, unless as many similar positives say otherwise. */

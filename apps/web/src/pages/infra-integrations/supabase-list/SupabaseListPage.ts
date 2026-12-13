@@ -13,16 +13,13 @@ import { Grid } from "@maple/views/kit/Grid"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Duration, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { FLEET_INSIGHTS_LIMIT } from "../model/supabase/data"
 import { ERROR_RATE_LIMIT } from "../model/supabase/health"
 import { fleetSummary, type ProjectView, projectViews } from "./derive"
-import type {
-	SupabaseFleetInsights,
-	SupabaseProjectRow,
-} from "../model/supabase/model"
+import type { SupabaseFleetInsights, SupabaseProjectRow } from "../model/supabase/model"
 import { MANAGE_HREF } from "../model/supabase/panel"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraSupabaseSearch } from "../../../route/search"
@@ -154,7 +151,7 @@ const LOGS_OFF = "Turn on logs for a project to count it"
 /** The fleet's figures as toolbar readouts, the first unhealthy reason beside the health count. */
 const SummaryToolbar = (h: H, views: ReadonlyArray<ProjectView>) => {
 	const summary = fleetSummary(views)
-	const more = summary.unhealthyCount > 1 ? ` and ${summary.unhealthyCount - 1} more` : ""
+	const more = summary.unhealthyCount > 1 ? ` and ${Num.decrement(summary.unhealthyCount)} more` : ""
 	return ListToolbar(h, {
 		trailing: [
 			ToolbarStat(h, {
@@ -331,7 +328,7 @@ export const SupabaseListPageNoDeps = SupabaseListDef.make({
 		ClickedRetryInsights: ($) => $.run(RetrySupabaseInsights.make({})),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshSupabase.make({}))
 				.run(CompleteSupabaseReloadSpin.make({ version: refreshVersion }))

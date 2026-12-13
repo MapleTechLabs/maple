@@ -1,4 +1,6 @@
 import {
+	Number as Num,
+	BigInt as Big,
 	Effect,
 	Option,
 	Schema,
@@ -87,26 +89,26 @@ const ALPHABET_MAP = new Map(Arr.map(Array.from(ALPHABET), (char, index) => [cha
 
 const base58Encode = (bytes: Uint8Array): string => {
 	let zeros = 0
-	while (zeros < bytes.length && bytes[zeros] === 0) zeros++
+	while (zeros < bytes.length && bytes[zeros] === 0) zeros = Num.increment(zeros)
 
 	const digits: number[] = []
-	for (let i = zeros; i < bytes.length; i++) {
+	for (let i = zeros; i < bytes.length; i = Num.increment(i)) {
 		let carry = bytes[i] ?? 0
-		for (let j = 0; j < digits.length; j++) {
-			carry += (digits[j] ?? 0) << 8
-			digits[j] = carry % 58
-			carry = (carry / 58) | 0
+		for (let j = 0; j < digits.length; j = Num.increment(j)) {
+			carry = Num.sum(carry, (digits[j] ?? 0) << 8)
+			digits[j] = Num.remainder(carry, 58)
+			carry = Num.divideUnsafe(carry, 58) | 0
 		}
 		while (carry > 0) {
-			digits.push(carry % 58)
-			carry = (carry / 58) | 0
+			digits.push(Num.remainder(carry, 58))
+			carry = Num.divideUnsafe(carry, 58) | 0
 		}
 	}
 
 	let out = Str.repeat(zeros)("1")
 	// Every digit is already `% 58`, so the `""` fallback never applies.
-	for (let i = digits.length - 1; i >= 0; i--)
-		out += Option.getOrElse(Str.charAt(ALPHABET, digits[i] ?? 0), () => "")
+	for (let i = Num.decrement(digits.length); i >= 0; i = Num.decrement(i))
+		out = `${out}${Option.getOrElse(Str.charAt(ALPHABET, digits[i] ?? 0), () => "")}`
 	return out
 }
 
@@ -117,30 +119,33 @@ const base58Decode = (input: string): Uint8Array | null => {
 	if (input.length === 0) return new Uint8Array(0)
 
 	let zeros = 0
-	while (zeros < input.length && input[zeros] === "1") zeros++
+	while (zeros < input.length && input[zeros] === "1") zeros = Num.increment(zeros)
 
 	let acc = 0n
-	for (let i = zeros; i < input.length; i += BASE58_CHUNK_SIZE) {
-		const end = Math.min(i + BASE58_CHUNK_SIZE, input.length)
+	for (let i = zeros; i < input.length; i = Num.sum(i, BASE58_CHUNK_SIZE)) {
+		const end = Num.ReducerMin.combine(Num.sum(i, BASE58_CHUNK_SIZE), input.length)
 		let chunk = 0
-		for (let k = i; k < end; k++) {
+		for (let k = i; k < end; k = Num.increment(k)) {
 			const value = ALPHABET_MAP.get(Option.getOrElse(Str.charAt(input, k), () => ""))
 			if (value === undefined) return null
-			chunk = chunk * 58 + value
+			chunk = Num.sum(Num.multiply(chunk, 58), value)
 		}
-		const len = end - i
+		const len = Num.subtract(end, i)
 		const radix = len === BASE58_CHUNK_SIZE ? BASE58_CHUNK_RADIX : 58n ** BigInt(len)
-		acc = acc * radix + BigInt(chunk)
+		acc = Big.sum(Big.multiply(acc, radix), BigInt(chunk))
 	}
 
 	if (acc === 0n) return new Uint8Array(zeros)
 
 	const hex = acc.toString(16)
-	const padded = hex.length % 2 === 1 ? `0${hex}` : hex
-	const byteLen = padded.length / 2
-	const out = new Uint8Array(zeros + byteLen)
-	for (let i = 0; i < byteLen; i++) {
-		out[zeros + i] = Number.parseInt(Str.slice(i * 2, i * 2 + 2)(padded), 16)
+	const padded = Num.remainder(hex.length, 2) === 1 ? `0${hex}` : hex
+	const byteLen = Num.divideUnsafe(padded.length, 2)
+	const out = new Uint8Array(Num.sum(zeros, byteLen))
+	for (let i = 0; i < byteLen; i = Num.increment(i)) {
+		out[Num.sum(zeros, i)] = Number.parseInt(
+			Str.slice(Num.multiply(i, 2), Num.sum(Num.multiply(i, 2), 2))(padded),
+			16,
+		)
 	}
 	return out
 }
@@ -153,13 +158,14 @@ const MODE_UTF8 = 0x02
 const uuidToBytes = (uuid: string): Uint8Array => {
 	const hex = Str.replaceAll("-", "")(uuid)
 	const bytes = new Uint8Array(16)
-	for (let i = 0; i < 16; i++) bytes[i] = Number.parseInt(Str.slice(i * 2, i * 2 + 2)(hex), 16)
+	for (let i = 0; i < 16; i = Num.increment(i))
+		bytes[i] = Number.parseInt(Str.slice(Num.multiply(i, 2), Num.sum(Num.multiply(i, 2), 2))(hex), 16)
 	return bytes
 }
 
 const bytesToUuid = (bytes: Uint8Array): string => {
 	let hex = ""
-	for (const byte of bytes) hex += Str.padStart(2, "0")(byte.toString(16))
+	for (const byte of bytes) hex = `${hex}${Str.padStart(2, "0")(byte.toString(16))}`
 	return `${Str.slice(0, 8)(hex)}-${Str.slice(8, 12)(hex)}-${Str.slice(12, 16)(hex)}-${Str.slice(16, 20)(hex)}-${Str.slice(20)(hex)}`
 }
 
@@ -167,7 +173,7 @@ const bytesToUuid = (bytes: Uint8Array): string => {
 export const encodePublicId = (prefix: PublicIdPrefix, internalId: string): string => {
 	const isUuid = UUID_RE.test(internalId)
 	const idBytes = isUuid ? uuidToBytes(Str.toLowerCase(internalId)) : new TextEncoder().encode(internalId)
-	const bytes = new Uint8Array(1 + idBytes.length)
+	const bytes = new Uint8Array(Num.sum(1, idBytes.length))
 	bytes[0] = isUuid ? MODE_UUID : MODE_UTF8
 	bytes.set(idBytes, 1)
 	return `${prefix}_${base58Encode(bytes)}`
@@ -184,7 +190,7 @@ export const MAX_PUBLIC_ID_BODY_LENGTH = 2048
 /** Decode a `<prefix>_…` public ID back to its internal ID. Returns null on any mismatch. */
 export const decodePublicId = (prefix: PublicIdPrefix, publicId: string): string | null => {
 	if (!Str.startsWith(`${prefix}_`)(publicId)) return null
-	const body = Str.slice(prefix.length + 1)(publicId)
+	const body = Str.slice(Num.increment(prefix.length))(publicId)
 	if (body.length === 0 || body.length > MAX_PUBLIC_ID_BODY_LENGTH) return null
 
 	const bytes = base58Decode(body)

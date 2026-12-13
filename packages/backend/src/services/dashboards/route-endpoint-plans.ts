@@ -54,7 +54,7 @@ import {
 } from "@maple/query-model"
 import { PRODUCT_EVENTS_FUNNEL_ENDPOINT, PRODUCT_EVENTS_PATHS_ENDPOINT } from "@maple/widgets/dashboard"
 import { TELEMETRY_READ_FAMILIES } from "@maple/domain/http/v2"
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	coerceErrorsByTypeRows,
 	coerceErrorsSummary,
@@ -228,7 +228,7 @@ export const ROUTE_ENDPOINT_PLANS: RouteEndpointPlanRegistry = {
 				const { breakdownBy, breakdownLimit, details, ...rest } = widgetParams
 				const request = {
 					keyBy: "person",
-					windowSeconds: 24 * 3600,
+					windowSeconds: Num.multiply(24, 3600),
 					...rest,
 					startTime: context.window.startTime,
 					endTime: context.window.endTime,
@@ -325,7 +325,7 @@ export const ROUTE_ENDPOINT_PLANS: RouteEndpointPlanRegistry = {
 					depth: DEFAULT_PATHS_DEPTH,
 					branches: DEFAULT_PATHS_BRANCHES,
 					keyBy: "person",
-					windowSeconds: 24 * 3600,
+					windowSeconds: Num.multiply(24, 3600),
 					...widgetParams,
 					startTime: context.window.startTime,
 					endTime: context.window.endTime,

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { GcpConnectorId, GcpLogRuntime, GcpProjectId, GcpResourceNumber } from "@maple/primitives"
 import {
 	gcpLogFilter,
@@ -861,7 +861,9 @@ Done. Everything is in place.
 				Option.getOrThrow(Str.indexOf("# ---- Which logs")(script)),
 				Option.getOrThrow(Str.indexOf("LOG_FILTER_MODE=")(script)),
 			)(script)
-			expect(Math.max(...Arr.map(Str.split("\n")(comment), (line) => line.length))).toBeLessThan(100)
+			expect(
+				Num.ReducerMax.combineAll(Arr.map(Str.split("\n")(comment), (line) => line.length)),
+			).toBeLessThan(100)
 		}
 
 		const { stdout, commands } = run(filtered(all), { describe: "found" })

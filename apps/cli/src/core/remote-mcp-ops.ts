@@ -4,7 +4,7 @@
 // which backend answered. Where the tool reports less than local mode, the
 // missing field is left empty rather than invented.
 
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TraceId } from "@maple/domain"
 import type { TracesMetric } from "@maple/domain/query-engine"
 import type {
@@ -94,7 +94,7 @@ export const errorDetail = (
 			service: Option.getOrUndefined(p.service),
 			include_timeseries: true,
 			// The tool caps sample traces at 20.
-			limit: Math.min(p.limit, 20),
+			limit: Num.ReducerMin.combine(p.limit, 20),
 		}),
 		(out): ErrorDetailOutput => ({
 			fingerprintHash: out.fingerprintHash,
@@ -435,7 +435,7 @@ export const compareServiceOverview = (
 								onSome: (environment) => ({ environment }),
 							}),
 							throughput: stats.throughput,
-							errorCount: Math.round(stats.errorRate * stats.throughput),
+							errorCount: Num.round(Num.multiply(stats.errorRate, stats.throughput), 0),
 							p95LatencyMs: stats.p95Ms,
 						},
 					]
@@ -501,7 +501,7 @@ export const metricExemplars = (
 const propertyFilter = (raw: string) =>
 	Option.match(Str.indexOf("=")(raw), {
 		onNone: () => ({ key: raw, mode: "exists" }),
-		onSome: (at) => ({ key: Str.slice(0, at)(raw), value: Str.slice(at + 1)(raw) }),
+		onSome: (at) => ({ key: Str.slice(0, at)(raw), value: Str.slice(Num.increment(at))(raw) }),
 	})
 
 export const listUsers = (

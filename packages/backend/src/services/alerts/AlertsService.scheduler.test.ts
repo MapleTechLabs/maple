@@ -8,6 +8,7 @@ import {
 import type { WarehouseQuerySettings } from "@maple/query-engine/profiles"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import {
+	Number as Num,
 	Fiber,
 	Array as Arr,
 	Cause,
@@ -700,7 +701,10 @@ describe("AlertsService scheduler pool", () => {
 
 			assert.strictEqual(tick.evaluatedCount, RULE_COUNT)
 			assert.strictEqual(tick.deferredCount, 0)
-			assert.isBelow(Math.max(...offsets) - Math.min(...offsets), roomMs + 500)
+			assert.isBelow(
+				Num.ReducerMax.combineAll(offsets) - Num.ReducerMin.combineAll(offsets),
+				roomMs + 500,
+			)
 			// The tick span reports the spread it actually used, not the configured 60 s.
 			const [reported] = Arr.map(spansNamed(spans, "AlertsService.evaluateScheduledRules"), (span) =>
 				span.attributes.get("maple.alerting.spread_ms"),
@@ -808,7 +812,7 @@ describe("AlertsService scheduler pool", () => {
 		const tracked = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 			Effect.acquireUseRelease(
 				Ref.updateAndGet(inFlight, (n) => n + 1).pipe(
-					Effect.tap((n) => Ref.update(peak, (max) => Math.max(max, n))),
+					Effect.tap((n) => Ref.update(peak, (max) => Num.ReducerMax.combine(max, n))),
 				),
 				() => effect,
 				() => Ref.update(inFlight, (n) => n - 1),
@@ -1286,7 +1290,7 @@ describe("AlertsService post-evaluation writes", () => {
 									span?.name === "AlertsService.flushRuleStates" &&
 									(yield* Ref.modify(flushFailures, (left) => [
 										left > 0,
-										Math.max(0, left - 1),
+										Num.ReducerMax.combine(0, left - 1),
 									]))
 								if (fail) {
 									return yield* new DatabaseError({
@@ -1516,7 +1520,7 @@ describe("AlertsService investigation starts", () => {
 						const states = yield* committedStates(rule.id)
 						yield* Ref.update(statesAtFirstCall, (seen) => seen ?? states)
 						const current = yield* Ref.updateAndGet(inFlight, (n) => n + 1)
-						yield* Ref.update(peakInFlight, (peak) => Math.max(peak, current))
+						yield* Ref.update(peakInFlight, (peak) => Num.ReducerMax.combine(peak, current))
 						yield* Effect.yieldNow.pipe(Effect.repeat({ times: 5 }))
 						yield* Ref.update(inFlight, (n) => n - 1)
 						return null

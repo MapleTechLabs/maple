@@ -9,7 +9,7 @@
  */
 import { spawn } from "node:child_process"
 import { buffer } from "node:stream/consumers"
-import { Effect, String as Str } from "effect"
+import { Number as Num, Effect, String as Str } from "effect"
 import { gatewayFetch } from "../src/executor-gateway.ts"
 
 const projectRoot = process.argv[2] ?? "/fixture"
@@ -43,11 +43,11 @@ const gitBackend = async (request: Request): Promise<Response> => {
 	for (const line of Str.split("\r\n")(output.subarray(0, split).toString())) {
 		const at = line.indexOf(":")
 		const name = Str.trim(Str.slice(0, at)(line))
-		const value = Str.trim(Str.slice(at + 1)(line))
+		const value = Str.trim(Str.slice(Num.increment(at))(line))
 		if (Str.toLowerCase(name) === "status") status = Number.parseInt(value, 10)
 		else headers.set(name, value)
 	}
-	return new Response(output.subarray(split + 4), { status, headers })
+	return new Response(output.subarray(Num.sum(split, 4)), { status, headers })
 }
 
 Bun.serve({ port: 8081, fetch: gitBackend })

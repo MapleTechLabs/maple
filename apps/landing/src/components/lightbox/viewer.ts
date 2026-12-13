@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import * as M from "./math"
 import { PART } from "./parts"
 
@@ -61,9 +62,9 @@ type WheelGesture = { axis: "x" | "y"; y: number; events: number; isSpent: boole
 
 const elastic = (value: number, min: number, max: number): number =>
 	value < min
-		? min - (min - value) * PINCH_ELASTICITY
+		? Num.subtract(min, Num.multiply(Num.subtract(min, value), PINCH_ELASTICITY))
 		: value > max
-			? max + (value - max) * PINCH_ELASTICITY
+			? Num.sum(max, Num.multiply(Num.subtract(value, max), PINCH_ELASTICITY))
 			: value
 
 const isReducedMotion = (): boolean =>
@@ -95,7 +96,7 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		return zoom === null || media === null ? null : { slide, zoom, media }
 	}
 
-	let active = Math.max(
+	let active = Num.ReducerMax.combine(
 		0,
 		Array.from(track.children).findIndex((slide) => slide.hasAttribute("data-active")),
 	)
@@ -116,13 +117,16 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 	const offsets = (): ReadonlyArray<number> =>
 		Array.from(track.children, (slide) =>
 			slide instanceof HTMLElement
-				? slide.offsetLeft + slide.offsetWidth / 2 - track.clientWidth / 2
+				? Num.subtract(
+						Num.sum(slide.offsetLeft, Num.divideUnsafe(slide.offsetWidth, 2)),
+						Num.divideUnsafe(track.clientWidth, 2),
+					)
 				: 0,
 		)
 
 	const announce = () => {
 		const isZoomed = pose.scale > M.ZOOMED_ABOVE
-		const canZoomIn = frame === null || pose.scale < frame.maxScale - 0.001
+		const canZoomIn = frame === null || pose.scale < Num.subtract(frame.maxScale, 0.001)
 		const key = `${isZoomed}:${canZoomIn}`
 		if (key === announced) return
 		announced = key
@@ -171,7 +175,7 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		track.scrollLeft = target
 		requestAnimationFrame(() => {
 			track.style.scrollSnapType = ""
-			if (Math.abs(track.scrollLeft - target) >= 1) track.scrollLeft = target
+			if (Math.abs(Num.subtract(track.scrollLeft, target)) >= 1) track.scrollLeft = target
 			requestAnimationFrame(() => {
 				isJumping = false
 			})
@@ -214,8 +218,14 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		frame = {
 			media: shown,
 			center: {
-				x: box.left - view.left + zoom.offsetLeft + zoom.offsetWidth / 2,
-				y: box.top - view.top + zoom.offsetTop + zoom.offsetHeight / 2,
+				x: Num.sum(
+					Num.sum(Num.subtract(box.left, view.left), zoom.offsetLeft),
+					Num.divideUnsafe(zoom.offsetWidth, 2),
+				),
+				y: Num.sum(
+					Num.sum(Num.subtract(box.top, view.top), zoom.offsetTop),
+					Num.divideUnsafe(zoom.offsetHeight, 2),
+				),
 			},
 			viewport: { width: view.width, height: view.height },
 			maxScale: M.maxScaleOf(
@@ -357,24 +367,30 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 	let lastTap: M.Sample | null = null
 
 	const local = (event: MouseEvent): M.Point => ({
-		x: event.clientX - origin.x,
-		y: event.clientY - origin.y,
+		x: Num.subtract(event.clientX, origin.x),
+		y: Num.subtract(event.clientY, origin.y),
 	})
 
 	const centroid = (): M.Point => {
 		const points = [...pointers.values()]
-		const sum = points.reduce((total, point) => ({ x: total.x + point.x, y: total.y + point.y }), {
-			x: 0,
-			y: 0,
-		})
-		return { x: sum.x / points.length, y: sum.y / points.length }
+		const sum = points.reduce(
+			(total, point) => ({ x: Num.sum(total.x, point.x), y: Num.sum(total.y, point.y) }),
+			{
+				x: 0,
+				y: 0,
+			},
+		)
+		return { x: Num.divideUnsafe(sum.x, points.length), y: Num.divideUnsafe(sum.y, points.length) }
 	}
 
 	const span = (): number => {
 		const [first, second] = [...pointers.values()]
 		return first === undefined || second === undefined
 			? 1
-			: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y))
+			: Num.ReducerMax.combine(
+					1,
+					Math.hypot(Num.subtract(first.x, second.x), Num.subtract(first.y, second.y)),
+				)
 	}
 
 	const toggleAt = (at: M.Point) => {
@@ -404,8 +420,8 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		lastTap = { ...at, at: event.timeStamp }
 		const isDoubleTap =
 			prior !== null &&
-			event.timeStamp - prior.at <= DOUBLE_TAP_MS &&
-			Math.hypot(at.x - prior.x, at.y - prior.y) <= DOUBLE_TAP_PX
+			Num.subtract(event.timeStamp, prior.at) <= DOUBLE_TAP_MS &&
+			Math.hypot(Num.subtract(at.x, prior.x), Num.subtract(at.y, prior.y)) <= DOUBLE_TAP_PX
 		if (!isDoubleTap) return
 		lastTap = null
 		toggleAt(at)
@@ -469,29 +485,45 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		const at = local(event)
 		pointers.set(event.pointerId, at)
 		samples = [...samples, { ...at, at: event.timeStamp }]
-			.filter((sample) => event.timeStamp - sample.at <= VELOCITY_WINDOW_MS)
+			.filter((sample) => Num.subtract(event.timeStamp, sample.at) <= VELOCITY_WINDOW_MS)
 			.slice(-VELOCITY_SAMPLES)
 		const measured = frame
 		if (mode === "pinch" && measured !== null && pointers.size >= 2) {
 			const middle = centroid()
-			const scale = elastic(startPose.scale * (span() / startSpan), 1, measured.maxScale)
-			const ratio = scale / startPose.scale
+			const scale = elastic(
+				Num.multiply(startPose.scale, Num.divideUnsafe(span(), startSpan)),
+				1,
+				measured.maxScale,
+			)
+			const ratio = Num.divideUnsafe(scale, startPose.scale)
 			// The point of the shot that sat between the fingers stays between them.
 			write(
 				M.bandPose(
 					measured,
 					{
 						scale,
-						x: middle.x - measured.center.x - ratio * (start.x - measured.center.x - startPose.x),
-						y: middle.y - measured.center.y - ratio * (start.y - measured.center.y - startPose.y),
+						x: Num.subtract(
+							Num.subtract(middle.x, measured.center.x),
+							Num.multiply(
+								ratio,
+								Num.subtract(Num.subtract(start.x, measured.center.x), startPose.x),
+							),
+						),
+						y: Num.subtract(
+							Num.subtract(middle.y, measured.center.y),
+							Num.multiply(
+								ratio,
+								Num.subtract(Num.subtract(start.y, measured.center.y), startPose.y),
+							),
+						),
 					},
 					M.RUBBER_BAND_REACH.touch,
 				),
 			)
 			return
 		}
-		const dx = at.x - start.x
-		const dy = at.y - start.y
+		const dx = Num.subtract(at.x, start.x)
+		const dy = Num.subtract(at.y, start.y)
 		const slop = mode === "await-axis" ? M.PULL_LOCK_PX : TAP_SLOP_PX
 		if (!hasMoved && Math.hypot(dx, dy) < slop) return
 		hasMoved = true
@@ -514,7 +546,7 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 			write(
 				M.bandPose(
 					measured,
-					{ scale: startPose.scale, x: startPose.x + dx, y: startPose.y + dy },
+					{ scale: startPose.scale, x: Num.sum(startPose.x, dx), y: Num.sum(startPose.y, dy) },
 					reach,
 				),
 			)
@@ -540,7 +572,7 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		mode = "idle"
 		if (ended === "pull") {
 			const velocity = M.velocityOf(samples).y
-			if (!isCancelled && M.isDismissal(at.y - start.y, velocity)) dismissPull()
+			if (!isCancelled && M.isDismissal(Num.subtract(at.y, start.y), velocity)) dismissPull()
 			else snapBack(isCancelled ? 0 : velocity)
 			return
 		}
@@ -559,10 +591,10 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		}
 		if (ended !== "pan") return
 		const velocity = M.velocityOf(samples)
-		const last = samples[samples.length - 1]
+		const last = samples[Num.decrement(samples.length)]
 		const isCoasting =
 			last !== undefined &&
-			event.timeStamp - last.at <= VELOCITY_WINDOW_MS &&
+			Num.subtract(event.timeStamp, last.at) <= VELOCITY_WINDOW_MS &&
 			Math.hypot(velocity.x, velocity.y) > M.MOMENTUM_THRESHOLD
 		if (isCoasting) glide(M.coastTarget(measured, pose, velocity), COAST_MS, SETTLE)
 		else glide(M.clampPose(measured, pose), SETTLE_MS, SETTLE)
@@ -579,7 +611,7 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 	/** A trackpad or wheel pushing the shot away: it follows, and closes once pushed far enough. */
 	const wheelPull = (event: WheelEvent) => {
 		if (event.deltaMode !== 0 || isScrolling) return
-		const isNewGesture = event.timeStamp - wheel.at > WHEEL_GAP_MS
+		const isNewGesture = Num.subtract(event.timeStamp, wheel.at) > WHEEL_GAP_MS
 		if (isNewGesture) {
 			wheel = {
 				axis: Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? "y" : "x",
@@ -591,10 +623,11 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 		}
 		wheel.at = event.timeStamp
 		if (wheel.axis === "x" || wheel.isSpent) return
-		if (Math.abs(event.deltaX) > 2 * Math.abs(event.deltaY) && Math.abs(event.deltaX) >= 4) return
+		if (Math.abs(event.deltaX) > Num.multiply(2, Math.abs(event.deltaY)) && Math.abs(event.deltaX) >= 4)
+			return
 		endSnap()
-		wheel.y -= event.deltaY
-		wheel.events += 1
+		wheel.y = Num.subtract(wheel.y, event.deltaY)
+		wheel.events = Num.increment(wheel.events)
 		window.clearTimeout(wheelIdle)
 		if (Math.abs(wheel.y) >= M.PULL_DISMISS_DISTANCE && wheel.events >= WHEEL_PULL_EVENTS) {
 			wheel.isSpent = true
@@ -631,8 +664,8 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 			write(
 				M.clampPose(measured, {
 					scale: pose.scale,
-					x: pose.x - event.deltaX,
-					y: pose.y - event.deltaY,
+					x: Num.subtract(pose.x, event.deltaX),
+					y: Num.subtract(pose.y, event.deltaY),
 				}),
 			)
 		},
@@ -678,7 +711,10 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 			const measured = measure()
 			if (measured === null || isScrolling) return
 			halt()
-			const middle = { x: measured.viewport.width / 2, y: measured.viewport.height / 2 }
+			const middle = {
+				x: Num.divideUnsafe(measured.viewport.width, 2),
+				y: Num.divideUnsafe(measured.viewport.height, 2),
+			}
 			const scale = step === "reset" ? 1 : M.stepScale(measured, pose.scale, step)
 			glide(M.clampPose(measured, M.zoomAbout(measured, pose, scale, middle)), STEP_MS, "ease-in-out")
 		},
@@ -687,7 +723,11 @@ export const attachViewer = (content: HTMLElement, emit: (event: ViewerEvent) =>
 			if (measured === null || pose.scale <= M.ZOOMED_ABOVE) return
 			halt()
 			glide(
-				M.clampPose(measured, { scale: pose.scale, x: pose.x - dx, y: pose.y - dy }),
+				M.clampPose(measured, {
+					scale: pose.scale,
+					x: Num.subtract(pose.x, dx),
+					y: Num.subtract(pose.y, dy),
+				}),
 				KEY_PAN_MS,
 				SETTLE,
 			)

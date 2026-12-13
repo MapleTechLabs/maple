@@ -24,7 +24,7 @@ import {
 	type RepoScanFindingStatus,
 } from "@maple/domain/repo-scan"
 import type { OrgId, UserId } from "@maple/primitives"
-import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { SandboxFetcher } from "@maple/backend/platform/bindings"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
@@ -331,7 +331,7 @@ export class RepoScanService extends Context.Service<RepoScanService, RepoScanSe
 							latest,
 							(row) =>
 								row.status === "running" &&
-								now - row.startedAt < REPO_SCAN_ABANDONED_AFTER_MS,
+								Num.subtract(now, row.startedAt) < REPO_SCAN_ABANDONED_AFTER_MS,
 						)
 					)
 						return yield* new RepoScanConflictError({
@@ -343,7 +343,7 @@ export class RepoScanService extends Context.Service<RepoScanService, RepoScanSe
 							latest,
 							(row) =>
 								row.status !== "running" &&
-								now - row.startedAt < REPO_SCAN_MANUAL_COOLDOWN_MS,
+								Num.subtract(now, row.startedAt) < REPO_SCAN_MANUAL_COOLDOWN_MS,
 						)
 					)
 						return yield* new RepoScanConflictError({

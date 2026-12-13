@@ -9,7 +9,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { styleText } from "@maple/views/kit/style-text"
-import { Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { makeIsland } from "../../effect-island/island"
 import { LinePreview, PlotLayer, RunClock, SCRIPT_MS } from "./live-script"
 
@@ -39,22 +39,47 @@ const TOKENS = ["--border", "--background", "var(--chart-p50)", "var(--chart-p95
  * Smooth in `at`, so sampling it a little later moves the line without changing its shape.
  */
 const valuesAt = (at: number): Readonly<Record<Percentile, number>> => {
-	const slow = Math.exp(-(((at % 64) - 40) ** 2) / 30)
-	const p50 = 24 + 3 * Math.sin(at / 5) + 1.5 * Math.sin(at / 2.1 + 1) + slow * 9
-	const p95 = 132 + 14 * Math.sin(at / 7 + 1) + 8 * Math.sin(at / 2.6) + slow * 150
-	const p99 = p95 * 1.7 + 12 * Math.sin(at / 3.3 + 2) + slow * 110
-	return { p50: Math.round(p50 * 10) / 10, p95: Math.round(p95 * 10) / 10, p99: Math.round(p99 * 10) / 10 }
+	const slow = Math.exp(Num.divideUnsafe(-(Num.subtract(Num.remainder(at, 64), 40) ** 2), 30))
+	const p50 = Num.sum(
+		Num.sum(
+			Num.sum(24, Num.multiply(3, Math.sin(Num.divideUnsafe(at, 5)))),
+			Num.multiply(1.5, Math.sin(Num.increment(Num.divideUnsafe(at, 2.1)))),
+		),
+		Num.multiply(slow, 9),
+	)
+	const p95 = Num.sum(
+		Num.sum(
+			Num.sum(132, Num.multiply(14, Math.sin(Num.increment(Num.divideUnsafe(at, 7))))),
+			Num.multiply(8, Math.sin(Num.divideUnsafe(at, 2.6))),
+		),
+		Num.multiply(slow, 150),
+	)
+	const p99 = Num.sum(
+		Num.sum(Num.multiply(p95, 1.7), Num.multiply(12, Math.sin(Num.sum(Num.divideUnsafe(at, 3.3), 2)))),
+		Num.multiply(slow, 110),
+	)
+	return {
+		p50: Num.divideUnsafe(Num.round(Num.multiply(p50, 10), 0), 10),
+		p95: Num.divideUnsafe(Num.round(Num.multiply(p95, 10), 0), 10),
+		p99: Num.divideUnsafe(Num.round(Num.multiply(p99, 10), 0), 10),
+	}
 }
 
 /** The window once `minutes` of example time have passed. */
 const rowsAt = (minutes: number) =>
 	Arr.makeBy(WINDOW, (offset) => ({
-		bucket: new Date(START_MS + (minutes + offset) * BUCKET_MS).toISOString(),
-		...valuesAt(minutes + offset),
+		bucket: DateTime.formatIso(
+			DateTime.makeUnsafe(Num.sum(START_MS, Num.multiply(Num.sum(minutes, offset), BUCKET_MS))),
+		),
+		...valuesAt(Num.sum(minutes, offset)),
 	}))
 
 /** Half a minute into the newest bucket: it is still filling. */
-const nowAt = (minutes: number) => START_MS + (minutes + WINDOW - 1) * BUCKET_MS + BUCKET_MS / 2
+const nowAt = (minutes: number) =>
+	Num.sum(
+		Num.sum(START_MS, Num.multiply(Num.decrement(Num.sum(minutes, WINDOW)), BUCKET_MS)),
+		Num.divideUnsafe(BUCKET_MS, 2),
+	)
 
 const LiveMetricsProps = Schema.Struct({})
 
@@ -134,7 +159,7 @@ const ChartPlot = (h: H, model: LiveMetricsModel) =>
 
 /** The newest complete minute, one figure per percentile: they change when a minute closes, not every frame. */
 const Figures = (h: H, minutes: number) => {
-	const latest = valuesAt(Math.floor(minutes) + WINDOW - 2)
+	const latest = valuesAt(Num.subtract(Num.sum(Math.floor(minutes), WINDOW), 2))
 	return h.div.class("mb-3 flex gap-x-5 whitespace-nowrap").children(
 		Arr.map(PERCENTILES, (key) =>
 			h.div
@@ -147,7 +172,7 @@ const Figures = (h: H, minutes: number) => {
 					h.span.class("text-fg-muted text-xs").children(key),
 					h.span
 						.class("text-fg text-sm font-medium tabular-nums")
-						.children(`${Math.round(latest[key])} ms`),
+						.children(`${Num.round(latest[key], 0)} ms`),
 				),
 		),
 	)
@@ -161,7 +186,8 @@ const LiveMetricsRoot = Html.component({
 }).make({
 	init: () => ({ minutes: 0, chart: Chart.init(), themeColors: Option.none(), isChartDrawn: false }),
 	update: {
-		Ticked: ($, { byMs }) => $.evolve({ minutes: (minutes) => minutes + byMs / MS_PER_BUCKET }),
+		Ticked: ($, { byMs }) =>
+			$.evolve({ minutes: (minutes) => Num.sum(minutes, Num.divideUnsafe(byMs, MS_PER_BUCKET)) }),
 		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: Option.some(colors) }),
 		GotChartMessage: ($, { message }) =>
 			$.evolve({

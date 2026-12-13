@@ -6,7 +6,7 @@
 import { AlertPersistenceError } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, type AlertFlowRunRow } from "@maple/db/tables"
-import { Array as Arr, Cause, Context, Effect, Layer, Option } from "effect"
+import { Number as Num, Array as Arr, Cause, Context, Effect, Layer, Option } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -67,8 +67,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							.select("id", "attempt", "nextWakeAt")
 							.where(($) => [
 								$.status.in_("running", "incident_open"),
-								$.nextWakeAt.lte(nowMs + FLOW_WAKE_SLACK_MS),
-								$.claimedAt.isNull().or($.claimedAt.lt(nowMs - FLOW_RUN_LEASE_MS)),
+								$.nextWakeAt.lte(Num.sum(nowMs, FLOW_WAKE_SLACK_MS)),
+								$.claimedAt
+									.isNull()
+									.or($.claimedAt.lt(Num.subtract(nowMs, FLOW_RUN_LEASE_MS))),
 							])
 							.orderBy(["nextWakeAt", "asc"], ["id", "asc"])
 							.limit(FLOW_RUNS_PER_TICK),
@@ -82,12 +84,14 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					const rows = yield* dbExecute((db) =>
 						db.run(
 							PG.update(AlertFlowRuns)
-								.set({ claimedAt: nowMs, attempt: due.attempt + 1 })
+								.set({ claimedAt: nowMs, attempt: Num.increment(due.attempt) })
 								.where(($) => [
 									$.id.eq(due.id),
 									$.attempt.eq(due.attempt),
 									$.status.in_("running", "incident_open"),
-									$.claimedAt.isNull().or($.claimedAt.lt(nowMs - FLOW_RUN_LEASE_MS)),
+									$.claimedAt
+										.isNull()
+										.or($.claimedAt.lt(Num.subtract(nowMs, FLOW_RUN_LEASE_MS))),
 								])
 								.returning(),
 						),
@@ -101,7 +105,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					const decideAt =
 						wakeAt === null
 							? nowMs
-							: Math.max(nowMs, Math.min(wakeAt, nowMs + FLOW_WAKE_SLACK_MS))
+							: Num.ReducerMax.combine(
+									nowMs,
+									Num.ReducerMin.combine(wakeAt, Num.sum(nowMs, FLOW_WAKE_SLACK_MS)),
+								)
 					return { run, nowMs: decideAt }
 				})
 
@@ -146,7 +153,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 											yield* dbExecute((db) =>
 												db.run(
 													PG.update(AlertFlowRuns)
-														.set({ failures: run.failures + 1, claimedAt: null })
+														.set({
+															failures: Num.increment(run.failures),
+															claimedAt: null,
+														})
 														.where(($) => [
 															$.id.eq(run.id),
 															$.attempt.eq(run.attempt),

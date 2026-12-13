@@ -191,7 +191,7 @@ export const makeAlertDeliveryWorker = (options: {
 					.set({
 						status: "processing",
 						claimedAt: currentTime,
-						claimExpiresAt: currentTime + DELIVERY_LEASE_TTL_MS,
+						claimExpiresAt: Num.sum(currentTime, DELIVERY_LEASE_TTL_MS),
 						claimedBy: workerId,
 						updatedAt: currentTime,
 					})
@@ -262,7 +262,7 @@ export const makeAlertDeliveryWorker = (options: {
 			const rows = yield* dbExecute((db) =>
 				db.run(
 					PG.update(AlertDeliveryEvents)
-						.set({ claimExpiresAt: renewedAt + DELIVERY_LEASE_TTL_MS })
+						.set({ claimExpiresAt: Num.sum(renewedAt, DELIVERY_LEASE_TTL_MS) })
 						.where(($) => [
 							$.id.in_(...deliveryEventIds),
 							$.status.eq("processing"),
@@ -271,13 +271,13 @@ export const makeAlertDeliveryWorker = (options: {
 						.returning("id"),
 				),
 			)
-			if (rows.length > 0) yield* Ref.set(leaseUntil, renewedAt + DELIVERY_LEASE_TTL_MS)
+			if (rows.length > 0) yield* Ref.set(leaseUntil, Num.sum(renewedAt, DELIVERY_LEASE_TTL_MS))
 			return rows.length > 0
 		}).pipe(
 			// A failed renewal is tried again; only a lost or finished claim ends the loop.
 			// It does not extend `leaseUntil`, so `withinDeliveryLease` stops the send in time.
 			Effect.orElseSucceed(() => true),
-			Effect.delay(Duration.millis(DELIVERY_LEASE_TTL_MS / 3)),
+			Effect.delay(Duration.millis(Num.divideUnsafe(DELIVERY_LEASE_TTL_MS, 3))),
 			Effect.repeat({ while: (held) => held }),
 		)
 
@@ -287,9 +287,8 @@ export const makeAlertDeliveryWorker = (options: {
 	const withinDeliveryLease =
 		(leaseUntil: Ref.Ref<number>): WithinLease =>
 		(effect) => {
-			const remaining = Effect.map(
-				Effect.all([Ref.get(leaseUntil), now]),
-				([until, time]) => until - DELIVERY_LEASE_STOP_MARGIN_MS - time,
+			const remaining = Effect.map(Effect.all([Ref.get(leaseUntil), now]), ([until, time]) =>
+				Num.subtract(Num.subtract(until, DELIVERY_LEASE_STOP_MARGIN_MS), time),
 			)
 			const leaseLost = new AlertDeliveryError({
 				message: "Stopped before the send: this worker could not renew its delivery claim",
@@ -900,10 +899,10 @@ export const makeAlertDeliveryWorker = (options: {
 			const claimTime = yield* now
 			const claimed = yield* claimDeliveryEvent(row.id, claimTime)
 			if (claimed.length === 0) return
-			const leaseUntil = yield* Ref.make(claimTime + DELIVERY_LEASE_TTL_MS)
+			const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
 			yield* Effect.forkScoped(keepDeliveryLease([row.id], leaseUntil))
 
-			yield* Ref.update(processedCount, (count) => count + 1)
+			yield* Ref.update(processedCount, (count) => Num.increment(count))
 			yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, 1)
 
 			const destinationRow = destinationFor(row)
@@ -914,7 +913,7 @@ export const makeAlertDeliveryWorker = (options: {
 				...(destinationRow ? { "maple.delivery.destination_type": destinationRow.type } : undefined),
 			})
 			if (!destinationRow) {
-				yield* Ref.update(failureCount, (count) => count + 1)
+				yield* Ref.update(failureCount, (count) => Num.increment(count))
 				yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
 				yield* recordDeliveryFailure(row, claimTime, {
 					message: "Destination not found",
@@ -925,7 +924,7 @@ export const makeAlertDeliveryWorker = (options: {
 			}
 
 			if (!destinationRow.enabled) {
-				yield* Ref.update(failureCount, (count) => count + 1)
+				yield* Ref.update(failureCount, (count) => Num.increment(count))
 				yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
 				yield* recordDeliveryFailure(row, claimTime, {
 					message: "Destination disabled",
@@ -1084,7 +1083,10 @@ export const makeAlertDeliveryWorker = (options: {
 				withinDeliveryLease(leaseUntil),
 			)
 			const deliveryEnd = yield* now
-			yield* Metric.update(AlertingMetrics.deliveryAttemptDurationMs, deliveryEnd - deliveryStart)
+			yield* Metric.update(
+				AlertingMetrics.deliveryAttemptDurationMs,
+				Num.subtract(deliveryEnd, deliveryStart),
+			)
 			yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, 1)
 
 			// The page landed whatever happens to its claim or its own row, so this runs first. A
@@ -1224,12 +1226,13 @@ export const makeAlertDeliveryWorker = (options: {
 							),
 						).pipe(Effect.orElseSucceed(() => null))
 			const outlivedRule = ruleStillThere !== null && ruleStillThere.length === 0
+			const retryDelayMs = yield* computeRetryDelayMs(row.attemptNumber)
 			return {
 				eventType: decodeAlertEventTypeSync(row.eventType),
 				payload: outlivedRule
 					? Option.getOrElse(relinkedToAlertsList(retryPayload), () => retryPayload)
 					: retryPayload,
-				scheduledAt: failedAt + (yield* computeRetryDelayMs(row.attemptNumber)),
+				scheduledAt: Num.sum(failedAt, retryDelayMs),
 			}
 		})
 
@@ -1242,7 +1245,7 @@ export const makeAlertDeliveryWorker = (options: {
 			// retry scheduling from the batch timestamp would date the backoff
 			// from before this attempt even started.
 			const failedAt = yield* now
-			yield* Ref.update(failureCount, (count) => count + 1)
+			yield* Ref.update(failureCount, (count) => Num.increment(count))
 			yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
 			const willRetry = canRetryAlertDelivery(row.attemptNumber, failure.retryable)
 			// Prepared before the write, so the failed mark and its retry commit together: a blip
@@ -1281,7 +1284,7 @@ export const makeAlertDeliveryWorker = (options: {
 								retry.value.payload,
 								retry.value.scheduledAt,
 								row.deliveryKey,
-								row.attemptNumber + 1,
+								Num.increment(row.attemptNumber),
 							)
 						}
 						return true
@@ -1511,7 +1514,7 @@ export const makeAlertDeliveryWorker = (options: {
 			)
 			const sendable = Arr.filter(claimed, (row) => !staleSteps.has(row.id))
 			if (!Arr.isReadonlyArrayNonEmpty(sendable)) return
-			yield* Ref.update(processedCount, (count) => count + sendable.length)
+			yield* Ref.update(processedCount, (count) => Num.sum(count, sendable.length))
 			yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, sendable.length)
 			yield* Effect.annotateCurrentSpan({
 				"maple.delivery.destination_id": destinationRow.id,
@@ -1684,15 +1687,16 @@ export const makeAlertDeliveryWorker = (options: {
 	// Batches until the queue is drained or the budget is spent, so a burst
 	// larger than one batch does not build a backlog across ticks.
 	const processQueuedDeliveries = Effect.fn("AlertsService.processQueuedDeliveries")(function* () {
-		const deadline = (yield* now) + DELIVERY_DRAIN_BUDGET_MS
+		const currentTimeMs = yield* now
+		const deadline = Num.sum(currentTimeMs, DELIVERY_DRAIN_BUDGET_MS)
 		// Before the drain, so a repaired all-clear goes out this tick.
 		yield* repairLatePages().pipe(isolate("Late page repair failed", {}))
 		const totals = yield* Ref.make({ processedCount: 0, failureCount: 0 })
 		yield* processDeliveryBatch(deadline).pipe(
 			Effect.tap((batch) =>
 				Ref.update(totals, (sum) => ({
-					processedCount: sum.processedCount + batch.processedCount,
-					failureCount: sum.failureCount + batch.failureCount,
+					processedCount: Num.sum(sum.processedCount, batch.processedCount),
+					failureCount: Num.sum(sum.failureCount, batch.failureCount),
 				})),
 			),
 			Effect.zipWith(

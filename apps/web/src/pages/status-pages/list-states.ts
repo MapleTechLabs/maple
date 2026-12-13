@@ -3,7 +3,7 @@ import * as Policy from "@maple/domain/policy"
 import type { V2StatusPage, V2StatusPageIncident } from "@maple/domain/http/v2"
 import { makeComponent, makeSnapshot } from "@maple/status-page/fixtures"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr } from "effect"
 import { NOW } from "../../kit/alert-test-rows"
 import { monitorId } from "../../kit/uptime/test-monitors"
 import { type StatusPageSummary, summarizePage } from "./model/shared/derive"
@@ -22,7 +22,8 @@ const summaryOf = (
 	incidents: ReadonlyArray<V2StatusPageIncident> = [],
 ): StatusPageSummary => summarizePage({ page, snapshot: makeSnapshot(snapshot), incidents })
 
-const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString()
+const at = (hours: number) =>
+	DateTime.formatIso(DateTime.makeUnsafe(Num.sum(NOW, Num.multiply(hours, 3_600_000))))
 
 /** A live page: grouped components, one monitored and one set by hand, two open incidents and a maintenance. */
 const LIVE: StatusPageSummary = (() => {

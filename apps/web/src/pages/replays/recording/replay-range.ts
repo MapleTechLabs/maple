@@ -1,4 +1,4 @@
-import { Option, Array as Arr } from "effect"
+import { Number as Num, Option, Array as Arr } from "effect"
 import type { ReplayPartitionWindow } from "./replay-window"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
@@ -90,7 +90,7 @@ export const planRanges = (
 	let bytes = 0
 	let count = 0
 	for (const chunk of chunks) {
-		if (start !== undefined && (bytes + chunk.byte_size > maxBytes || count >= maxChunks)) {
+		if (start !== undefined && (Num.sum(bytes, chunk.byte_size) > maxBytes || count >= maxChunks)) {
 			ranges.push({ fromChunkSeq: start, toChunkSeq: end })
 			start = undefined
 			bytes = 0
@@ -98,8 +98,8 @@ export const planRanges = (
 		}
 		if (start === undefined) start = chunk.chunk_seq
 		end = chunk.chunk_seq
-		bytes += chunk.byte_size
-		count++
+		bytes = Num.sum(bytes, chunk.byte_size)
+		count = Num.increment(count)
 	}
 	if (start !== undefined) ranges.push({ fromChunkSeq: start, toChunkSeq: end })
 	return ranges
@@ -153,9 +153,12 @@ export const manifestStartMs = (chunks: ReadonlyArray<ReplayChunkMeta>): number 
  * scrubber would stretch while you watched.
  */
 export const manifestDurationMs = (chunks: ReadonlyArray<ReplayChunkMeta>): number => {
-	const last = chunks[chunks.length - 1]
+	const last = chunks[Num.decrement(chunks.length)]
 	if (last === undefined) return 0
-	return Math.max(0, chunkStartMs(last) + last.duration_ms - manifestStartMs(chunks))
+	return Num.ReducerMax.combine(
+		0,
+		Num.subtract(Num.sum(chunkStartMs(last), last.duration_ms), manifestStartMs(chunks)),
+	)
 }
 
 /**
@@ -172,7 +175,7 @@ export const chunkAtOffset = (
 	offsetMs: number,
 ): ReplayChunkMeta | undefined => {
 	if (chunks.length === 0) return undefined
-	const targetMs = manifestStartMs(chunks) + offsetMs
+	const targetMs = Num.sum(manifestStartMs(chunks), offsetMs)
 	let match = chunks[0]
 	for (const chunk of chunks) {
 		if (chunkStartMs(chunk) > targetMs) break
@@ -246,14 +249,14 @@ export const rangesCovering = (
 	const bytesIn = (range: ReplayRange) =>
 		Arr.reduce(chunks, 0, (sum, chunk) =>
 			chunk.chunk_seq >= range.fromChunkSeq && chunk.chunk_seq <= range.toChunkSeq
-				? sum + chunk.byte_size
+				? Num.sum(sum, chunk.byte_size)
 				: sum,
 		)
 	const ranges: Array<ReplayRange> = []
 	let bytes = 0
 	for (const range of plan.slice(startIndex)) {
 		ranges.push(range)
-		bytes += bytesIn(range)
+		bytes = Num.sum(bytes, bytesIn(range))
 		if (bytes >= byteBudget) break
 	}
 	return ranges

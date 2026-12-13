@@ -41,7 +41,7 @@ import {
 	type PlotLabel,
 	type TimeLabel,
 } from "@maple/widgets/chart/static-chart"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** Registered by `render.ts`; the chart cards are monospace throughout. */
 const MONO_FONT = "Geist Mono"
@@ -58,8 +58,11 @@ const CARD_PADDING = 16
  */
 export const AXIS_WIDTH = 66
 const AXIS_GAP = 8
-export const CHART_CARD_WIDTH = AXIS_WIDTH + AXIS_GAP + PLOT_WIDTH + CARD_PADDING * 2
-const ROW_WIDTH = CHART_CARD_WIDTH - CARD_PADDING * 2
+export const CHART_CARD_WIDTH = Num.sum(
+	Num.sum(Num.sum(AXIS_WIDTH, AXIS_GAP), PLOT_WIDTH),
+	Num.multiply(CARD_PADDING, 2),
+)
+const ROW_WIDTH = Num.subtract(CHART_CARD_WIDTH, Num.multiply(CARD_PADDING, 2))
 
 const GAP = 10
 /** Type rows, at takumi's ~1.25 line height. */
@@ -93,8 +96,8 @@ export interface ChartCard {
 const toBase64 = (bytes: Uint8Array): string => {
 	const CHUNK = 0x8000
 	let binary = ""
-	for (let i = 0; i < bytes.length; i += CHUNK) {
-		binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
+	for (let i = 0; i < bytes.length; i = Num.sum(i, CHUNK)) {
+		binary = `${binary}${String.fromCharCode(...bytes.subarray(i, Num.sum(i, CHUNK)))}`
 	}
 	return btoa(binary)
 }
@@ -171,7 +174,10 @@ const legendChip = (entry: LegendEntry): LegendChip => {
 	const full = `${entry.name} ${entry.latest}`
 	return {
 		color: entry.color,
-		text: full.length <= LEGEND_MAX_CHARS ? full : `${Str.slice(0, LEGEND_MAX_CHARS - 1)(full)}…`,
+		text:
+			full.length <= LEGEND_MAX_CHARS
+				? full
+				: `${Str.slice(0, Num.decrement(LEGEND_MAX_CHARS))(full)}…`,
 	}
 }
 
@@ -180,10 +186,10 @@ export const legendRows = (entries: ReadonlyArray<LegendChip>): number => {
 	let rows = 1
 	let used = 0
 	for (const entry of entries) {
-		const width = LEGEND_CHIP + entry.text.length * MONO_CHAR
-		const extended = used === 0 ? width : used + LEGEND_COLUMN_GAP + width
+		const width = Num.sum(LEGEND_CHIP, Num.multiply(entry.text.length, MONO_CHAR))
+		const extended = used === 0 ? width : Num.sum(Num.sum(used, LEGEND_COLUMN_GAP), width)
 		if (extended > ROW_WIDTH) {
-			rows += 1
+			rows = Num.increment(rows)
 			used = width
 		} else {
 			used = extended
@@ -210,8 +216,10 @@ const legendEntry = (entry: LegendChip): Node =>
 // ── axes ────────────────────────────────────────────────────────────────────
 
 /** Where a plot fraction lands inside the rasterised image, in card pixels. */
-const plotY = (fraction: number): number => PLOT_PAD + fraction * (PLOT_HEIGHT - PLOT_PAD * 2)
-const plotX = (fraction: number): number => PLOT_PAD + fraction * (PLOT_WIDTH - PLOT_PAD * 2)
+const plotY = (fraction: number): number =>
+	Num.sum(PLOT_PAD, Num.multiply(fraction, Num.subtract(PLOT_HEIGHT, Num.multiply(PLOT_PAD, 2))))
+const plotX = (fraction: number): number =>
+	Num.sum(PLOT_PAD, Num.multiply(fraction, Num.subtract(PLOT_WIDTH, Num.multiply(PLOT_PAD, 2))))
 
 /**
  * Far enough apart to be two labels rather than one smudge — a type row, so a
@@ -234,7 +242,8 @@ const AXIS_MIN_SEPARATION = SMALL_ROW
  */
 export const yAxisGutter = (labels: ReadonlyArray<PlotLabel>, limit: PlotLabel | null): Node => {
 	const clear = (tick: PlotLabel): boolean =>
-		limit === null || Math.abs(plotY(tick.yFraction) - plotY(limit.yFraction)) >= AXIS_MIN_SEPARATION
+		limit === null ||
+		Math.abs(Num.subtract(plotY(tick.yFraction), plotY(limit.yFraction))) >= AXIS_MIN_SEPARATION
 	const drawn = [
 		...Arr.map(Arr.filter(labels, clear), (tick) => ({ tick, color: COLOR.muted })),
 		// The limit is a value on this scale, so it belongs on the scale, at the
@@ -250,7 +259,7 @@ export const yAxisGutter = (labels: ReadonlyArray<PlotLabel>, limit: PlotLabel |
 					display: "flex",
 					position: "absolute",
 					right: 0,
-					top: plotY(tick.yFraction) - SMALL_ROW / 2,
+					top: Num.subtract(plotY(tick.yFraction), Num.divideUnsafe(SMALL_ROW, 2)),
 				},
 				children: [label(tick.text, 12, color)],
 			}),
@@ -272,14 +281,17 @@ export const xAxisRow = (labels: ReadonlyArray<TimeLabel>): Node =>
 	container({
 		style: { display: "flex", position: "relative", width: PLOT_WIDTH, height: SMALL_ROW },
 		children: Arr.map(labels, (tick) => {
-			const width = tick.text.length * MONO_CHAR
-			const centred = plotX(tick.xFraction) - width / 2
+			const width = Num.multiply(tick.text.length, MONO_CHAR)
+			const centred = Num.subtract(plotX(tick.xFraction), Num.divideUnsafe(width, 2))
 			return container({
 				style: {
 					display: "flex",
 					position: "absolute",
 					top: 0,
-					left: Math.max(0, Math.min(PLOT_WIDTH - width, centred)),
+					left: Num.ReducerMax.combine(
+						0,
+						Num.ReducerMin.combine(Num.subtract(PLOT_WIDTH, width), centred),
+					),
 				},
 				children: [label(tick.text, 12, COLOR.muted)],
 			})
@@ -321,14 +333,21 @@ export const chartCard = (title: string, spec: ChartSpec): ChartCard => {
 
 	// Padding, the title, the plot, the time axis, and a legend when there is
 	// one. A threshold costs no row: it is drawn on the value scale.
-	const height =
-		CARD_PADDING * 2 +
-		TITLE_ROW +
-		GAP +
-		PLOT_HEIGHT +
-		GAP +
-		SMALL_ROW +
-		(solo === undefined ? GAP + SMALL_ROW * rows + LEGEND_ROW_GAP * (rows - 1) : 0)
+	const height = Num.sum(
+		Num.sum(
+			Num.sum(
+				Num.sum(Num.sum(Num.sum(Num.multiply(CARD_PADDING, 2), TITLE_ROW), GAP), PLOT_HEIGHT),
+				GAP,
+			),
+			SMALL_ROW,
+		),
+		solo === undefined
+			? Num.sum(
+					Num.sum(GAP, Num.multiply(SMALL_ROW, rows)),
+					Num.multiply(LEGEND_ROW_GAP, Num.decrement(rows)),
+				)
+			: 0,
+	)
 
 	const node = container({
 		style: {
@@ -396,9 +415,9 @@ const RANKED_BAR_ROW = 18
 const RANKED_ROW_GAP = 8
 /** A category name's column, leaving the rest of the row to the bar and its value. */
 const NAME_WIDTH = 220
-const BAR_TRACK = ROW_WIDTH - NAME_WIDTH - GAP
+const BAR_TRACK = Num.subtract(Num.subtract(ROW_WIDTH, NAME_WIDTH), GAP)
 /** The longest a bar may draw, so the value beside it always has room. */
-const BAR_MAX = BAR_TRACK - 110
+const BAR_MAX = Num.subtract(BAR_TRACK, 110)
 
 export interface RankedCard {
 	readonly title: string
@@ -420,16 +439,22 @@ export interface RankedCard {
 export const rankedCard = (card: RankedCard): ChartCard => {
 	const color = unitColor(card.unit)
 	// A ranking of zeroes still draws its labels; the bars are simply hairlines.
-	const largest = Math.max(...Arr.map(card.points, (point) => Math.abs(point.value)), 0)
+	const largest = Num.ReducerMax.combineAll([...Arr.map(card.points, (point) => Math.abs(point.value)), 0])
 	const barWidth = (value: number): number =>
-		largest === 0 ? 2 : Math.max(2, Math.round((Math.abs(value) / largest) * BAR_MAX))
+		largest === 0
+			? 2
+			: Num.ReducerMax.combine(
+					2,
+					Num.round(Num.multiply(Num.divideUnsafe(Math.abs(value), largest), BAR_MAX), 0),
+				)
 
-	const height =
-		CARD_PADDING * 2 +
-		TITLE_ROW +
-		GAP +
-		card.points.length * RANKED_BAR_ROW +
-		Math.max(0, card.points.length - 1) * RANKED_ROW_GAP
+	const height = Num.sum(
+		Num.sum(
+			Num.sum(Num.sum(Num.multiply(CARD_PADDING, 2), TITLE_ROW), GAP),
+			Num.multiply(card.points.length, RANKED_BAR_ROW),
+		),
+		Num.multiply(Num.ReducerMax.combine(0, Num.decrement(card.points.length)), RANKED_ROW_GAP),
+	)
 
 	const node = container({
 		style: {

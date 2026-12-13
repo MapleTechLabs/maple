@@ -1,26 +1,32 @@
 import { parseWarehouseDateTime } from "@maple/query-client"
 import type { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import type { DeploymentTrafficRow } from "@maple/domain/http"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import type { Traffic } from "../../queries/deployments"
 import { isComparable, isErrorRateUp, isP95Up } from "../service-detail/derive-deploys"
 
-const WINDOW = 15 * 60_000
-const second = (ms: number) => Math.floor(ms / 1000) * 1000
+const WINDOW = Num.multiply(15, 60_000)
+const second = (ms: number) => Num.multiply(Math.floor(Num.divideUnsafe(ms, 1000)), 1000)
 
 /** Only compare the portion already elapsed. Stop at an adjacent attempt of this stack,
  * including retries of the same commit, rather than judging its traffic as this release's. */
 export function rolloutWindow(d: V2Deployment, list: readonly V2Deployment[], now: number) {
 	const start = second(parseWarehouseDateTime(d.started_at ?? d.finished_at))
-	const finish = Math.ceil(parseWarehouseDateTime(d.finished_at) / 1000) * 1000
-	let width = Math.min(WINDOW, second(now) - finish)
+	const finish = Num.multiply(
+		Math.ceil(Num.divideUnsafe(parseWarehouseDateTime(d.finished_at), 1000)),
+		1000,
+	)
+	let width = Num.ReducerMin.combine(WINDOW, Num.subtract(second(now), finish))
 	for (const other of list) {
 		if (other.stack !== d.stack || other.stage !== d.stage || other.id === d.id) continue
 		const from = parseWarehouseDateTime(other.started_at ?? other.finished_at)
 		const until = parseWarehouseDateTime(other.finished_at)
-		width = Math.min(width, second(from >= start ? from - finish : start - until))
+		width = Num.ReducerMin.combine(
+			width,
+			second(from >= start ? Num.subtract(from, finish) : Num.subtract(start, until)),
+		)
 	}
-	return { start, finish, end: finish + Math.max(0, width) }
+	return { start, finish, end: Num.sum(finish, Num.ReducerMax.combine(0, width)) }
 }
 
 export function rolloutTargets(d: V2DeploymentDetail) {
@@ -38,7 +44,7 @@ export function rolloutTargets(d: V2DeploymentDetail) {
 const side = (row: DeploymentTrafficRow | undefined) => ({
 	spans: row?.spans ?? 0,
 	p95Ms: row?.p95Ms ?? 0,
-	errorRate: row && row.spans > 0 ? row.errors / row.spans : 0,
+	errorRate: row && row.spans > 0 ? Num.divideUnsafe(row.errors, row.spans) : 0,
 })
 
 export function rolloutRows(d: V2DeploymentDetail, traffic: Traffic) {
@@ -52,7 +58,8 @@ export function rolloutRows(d: V2DeploymentDetail, traffic: Traffic) {
 		const comparable = isComparable({ before, after })
 		const errorsUp = comparable && isErrorRateUp(before.errorRate, after.errorRate)
 		const slower = comparable && isP95Up(before.p95Ms, after.p95Ms)
-		const share = row && release && row.versioned > 0 ? row.matched / row.versioned : null
+		const share =
+			row && release && row.versioned > 0 ? Num.divideUnsafe(row.matched, row.versioned) : null
 		const status =
 			after.spans === 0
 				? "No spans"

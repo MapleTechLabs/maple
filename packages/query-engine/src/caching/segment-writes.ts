@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import { parseWarehouseDateTime } from "../datetime"
 import { alignDown } from "./ranges"
@@ -29,12 +30,12 @@ export const pointsToBuckets = (
 	const byBucket = groupPoints(points, bucketMs)
 	const buckets: CachedBucket[] = []
 	for (const [startMs, bucketPoints] of byBucket) {
-		const endMs = startMs + bucketMs
+		const endMs = Num.sum(startMs, bucketMs)
 		if (endMs > fluxBoundaryMs) continue
 		buckets.push({ startMs, endMs, points: bucketPoints })
 	}
 
-	return buckets.sort((a, b) => a.startMs - b.startMs)
+	return buckets.sort((a, b) => Num.subtract(a.startMs, b.startMs))
 }
 
 /**
@@ -52,7 +53,7 @@ export const mergeAndDeduplicateBuckets = <B extends CachedBucket>(
 	for (const bucket of fresh) {
 		byStart.set(bucket.startMs, bucket)
 	}
-	return [...byStart.values()].sort((a, b) => a.startMs - b.startMs)
+	return [...byStart.values()].sort((a, b) => Num.subtract(a.startMs, b.startMs))
 }
 
 const pointsToCoveredBuckets = (
@@ -62,10 +63,14 @@ const pointsToCoveredBuckets = (
 	fluxBoundaryMs: number,
 ): ReadonlyArray<CachedBucket> => {
 	const pointsByStart = groupPoints(points, bucketMs)
-	const firstFullBucket = Math.ceil(range.startMs / bucketMs) * bucketMs
+	const firstFullBucket = Num.multiply(Math.ceil(Num.divideUnsafe(range.startMs, bucketMs)), bucketMs)
 	const buckets: CachedBucket[] = []
-	for (let startMs = firstFullBucket; startMs + bucketMs <= range.endMs; startMs += bucketMs) {
-		const endMs = startMs + bucketMs
+	for (
+		let startMs = firstFullBucket;
+		Num.sum(startMs, bucketMs) <= range.endMs;
+		startMs = Num.sum(startMs, bucketMs)
+	) {
+		const endMs = Num.sum(startMs, bucketMs)
 		if (endMs > fluxBoundaryMs) break
 		buckets.push({ startMs, endMs, points: pointsByStart.get(startMs) ?? [] })
 	}
@@ -80,7 +85,7 @@ export const groupSettledBuckets = (
 	fetchedAtMs: number,
 	ttlSeconds: number,
 ) => {
-	const expiresAtMs = fetchedAtMs + ttlSeconds * 1000
+	const expiresAtMs = Num.sum(fetchedAtMs, Num.multiply(ttlSeconds, 1000))
 	const bySegment = new Map<number, StoredBucket[]>()
 	for (const { range, points } of fills) {
 		for (const bucket of pointsToCoveredBuckets(points, range, bucketMs, fluxBoundaryMs)) {
@@ -99,7 +104,7 @@ export const bucketsToWrite = (read: SegmentRead | undefined, fresh: ReadonlyArr
 	// with fresh settled buckets alone so repeated timeouts cannot keep a hot
 	// segment cold. The next request can refill any unseen buckets.
 	if (read?.status === "timeout" || read?.status === "skipped" || read?.status === "error") {
-		return [...fresh].sort((a, b) => a.startMs - b.startMs)
+		return [...fresh].sort((a, b) => Num.subtract(a.startMs, b.startMs))
 	}
 	return mergeAndDeduplicateBuckets(read?.buckets ?? [], fresh)
 }

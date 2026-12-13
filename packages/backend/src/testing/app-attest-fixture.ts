@@ -4,7 +4,7 @@
  * cannot be re-signed; `services/auth/device/fixtures/app-attest.json` covers Apple's own chain.
  */
 import { createHash } from "node:crypto"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
 
 const sha256 = (...parts: ReadonlyArray<Uint8Array | string>) => {
 	const hash = createHash("sha256")
@@ -44,10 +44,10 @@ const oid = (dotted: string) => {
 		higher(value >> 7)
 		return groups
 	}
-	return tlv(0x06, new Uint8Array([a * 40 + b, ...Arr.flatMap(rest, arc)]))
+	return tlv(0x06, new Uint8Array([Num.sum(Num.multiply(a, 40), b), ...Arr.flatMap(rest, arc)]))
 }
 const utcTime = (ms: number) => {
-	const iso = new Date(ms).toISOString()
+	const iso = DateTime.formatIso(DateTime.makeUnsafe(ms))
 	return tlv(
 		0x17,
 		new TextEncoder().encode(
@@ -64,7 +64,7 @@ const ECDSA_SHA256 = { name: "ECDSA", hash: "SHA-256" } as const
 const rawToDer = (raw: Uint8Array) => {
 	const trim = (bytes: Uint8Array) =>
 		bytes.subarray(
-			Math.max(
+			Num.ReducerMax.combine(
 				0,
 				bytes.findIndex((byte) => byte !== 0),
 			),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import type { Schema } from "effect"
+import { Array as Arr, Order, type Schema } from "effect"
 import { Oracle } from "./index"
 
 describe("Oracle.explore", () => {
@@ -176,5 +176,285 @@ describe("Oracle.explore", () => {
 			},
 		}
 		expect(() => Oracle.explore(model, check)).toThrow(TypeError)
+	})
+
+	describe("terminal", () => {
+		const counter = (drop: boolean): Oracle.Model<number> => ({
+			initial: 0,
+			terminal: (n) => n === 3,
+			*next(n) {
+				if (n < 3 && !(drop && n === 1)) yield ["step", n + 1]
+			},
+		})
+
+		it("passes when only declared terminal states are dead ends", () => {
+			expect(Oracle.explore(counter(false), { Safe: () => true })).toEqual({
+				_tag: "Passed",
+				states: 4,
+				transitions: 3,
+			})
+		})
+
+		it("reports a dropped transition that allowDeadlock would hide", () => {
+			expect(Oracle.explore(counter(true), { Safe: () => true })).toEqual({
+				_tag: "Deadlock",
+				trace: [
+					{ action: "Init", state: 0 },
+					{ action: "step", state: 1 },
+				],
+			})
+			expect(
+				Oracle.explore({ ...counter(true), allowDeadlock: true }, { Safe: () => true }),
+			).toMatchObject({
+				_tag: "Passed",
+			})
+		})
+	})
+
+	describe("symmetry", () => {
+		// Two interchangeable workers, each idle (0) or done (1).
+		const workers: Oracle.Model<readonly number[]> = {
+			initial: [0, 0],
+			terminal: (s) => s[0] === 1 && s[1] === 1,
+			*next(s) {
+				for (const [i, w] of s.entries()) {
+					if (w === 0) yield [`Finish(w${i + 1})`, Arr.map(s, (x, j) => (j === i ? 1 : x))]
+				}
+			},
+		}
+		const sorted = (s: readonly number[]) => Arr.sort(s, Order.Number)
+
+		it("explores one representative per orbit", () => {
+			expect(Oracle.explore(workers, { Safe: () => true })).toMatchObject({ _tag: "Passed", states: 4 })
+			expect(Oracle.explore({ ...workers, symmetry: sorted }, { Safe: () => true })).toMatchObject({
+				_tag: "Passed",
+				states: 3,
+			})
+		})
+
+		it("still finds a violation, with a trace of real transitions", () => {
+			const result = Oracle.explore(
+				{ ...workers, symmetry: sorted },
+				{ NotBothDone: (s) => !(s[0] === 1 && s[1] === 1) },
+			)
+			expect(result).toEqual({
+				_tag: "Violated",
+				invariant: "NotBothDone",
+				trace: [
+					{ action: "Init", state: [0, 0] },
+					{ action: "Finish(w1)", state: [1, 0] },
+					{ action: "Finish(w2)", state: [1, 1] },
+				],
+			})
+		})
+	})
+
+	describe("symmetry with eventually", () => {
+		// 0 and 1 share a representative, so a reduced lasso would print the swap as a self-loop.
+		const swap: Oracle.Model<number> = {
+			initial: 0,
+			*next(n) {
+				yield ["swap", 1 - n]
+			},
+		}
+
+		it("is rejected, since a reduced cycle may not close on a concrete state", () => {
+			expect(() =>
+				Oracle.explore({ ...swap, symmetry: () => 0 }, {}, { eventually: { Two: (n) => n === 2 } }),
+			).toThrow(/cannot be combined with `symmetry`/)
+			expect(Oracle.explore(swap, {}, { eventually: { Two: (n) => n === 2 } })).toMatchObject({
+				_tag: "Liveness",
+				cycle: [
+					{ action: "swap", state: 1 },
+					{ action: "swap", state: 0 },
+				],
+			})
+		})
+	})
+
+	describe("action invariants", () => {
+		const model = (jump: boolean): Oracle.Model<number> => ({
+			initial: 0,
+			terminal: (n) => n >= 3,
+			*next(n) {
+				if (n < 3) yield ["step", n + 1]
+				if (jump && n === 1) yield ["jump", 3]
+			},
+		})
+		const checks = {
+			actionInvariants: { ByOne: (from: number, _a: string, to: number) => to === from + 1 },
+		}
+
+		it("passes when every transition keeps the relation", () => {
+			expect(Oracle.explore(model(false), {}, checks)).toEqual({
+				_tag: "Passed",
+				states: 4,
+				transitions: 3,
+			})
+		})
+
+		it("returns the shortest trace ending in the offending transition", () => {
+			expect(Oracle.explore(model(true), {}, checks)).toEqual({
+				_tag: "ActionViolated",
+				invariant: "ByOne",
+				trace: [
+					{ action: "Init", state: 0 },
+					{ action: "step", state: 1 },
+					{ action: "jump", state: 3 },
+				],
+			})
+		})
+
+		it("checks a transition back to a visited state", () => {
+			const ring: Oracle.Model<number> = {
+				initial: 0,
+				next: (n) => [n < 2 ? ["step", n + 1] : ["reset", 0]],
+			}
+			expect(Oracle.explore(ring, {}, checks)).toEqual({
+				_tag: "ActionViolated",
+				invariant: "ByOne",
+				trace: [
+					{ action: "Init", state: 0 },
+					{ action: "step", state: 1 },
+					{ action: "step", state: 2 },
+					{ action: "reset", state: 0 },
+				],
+			})
+		})
+	})
+
+	it("counts every self-loop of a safety-only search within a one-state limit", () => {
+		const model: Oracle.Model<number> = {
+			initial: 0,
+			maxStates: 1,
+			next: () => Arr.makeBy(10_000, (i): readonly [string, number] => [`stay${i}`, 0]),
+		}
+		expect(Oracle.explore(model, { Zero: (n) => n === 0 })).toEqual({
+			_tag: "Passed",
+			states: 1,
+			transitions: 10_000,
+		})
+	})
+
+	describe("eventually", () => {
+		type Phase = "wait" | "ready" | "done"
+		// "wait" spins on itself and may go to "done"; with `toggle`, "go" is enabled only in "ready".
+		const loop = (toggle: boolean): Oracle.Model<Phase> => ({
+			initial: "wait",
+			terminal: (s) => s === "done",
+			*next(s) {
+				if (s === "done") return
+				if (toggle) {
+					yield ["flip", s === "wait" ? "ready" : "wait"]
+					if (s === "ready") yield ["go", "done"]
+					return
+				}
+				yield ["spin", "wait"]
+				yield ["go", "done"]
+			},
+		})
+		const done = { eventually: { Done: (s: Phase) => s === "done" } }
+
+		it("passes when weak fairness forces a continuously enabled action", () => {
+			expect(Oracle.explore(loop(false), {}, done)).toEqual({
+				_tag: "Passed",
+				states: 2,
+				transitions: 2,
+			})
+		})
+
+		it("returns a lasso when the action that makes progress is not fair", () => {
+			expect(Oracle.explore(loop(false), {}, { ...done, fair: (a) => a !== "go" })).toEqual({
+				_tag: "Liveness",
+				goal: "Done",
+				trace: [{ action: "Init", state: "wait" }],
+				cycle: [{ action: "spin", state: "wait" }],
+			})
+		})
+
+		it("is weak fairness: an action enabled only now and then may be ignored forever", () => {
+			expect(Oracle.explore(loop(true), {}, done)).toEqual({
+				_tag: "Liveness",
+				goal: "Done",
+				trace: [{ action: "Init", state: "wait" }],
+				cycle: [
+					{ action: "flip", state: "ready" },
+					{ action: "flip", state: "wait" },
+				],
+			})
+		})
+
+		it("fails at a terminal state that misses the goal, with the shortest trace", () => {
+			const model: Oracle.Model<number> = {
+				initial: 0,
+				terminal: (n) => n >= 2,
+				*next(n) {
+					if (n === 0) yield ["slow", 1]
+					if (n === 0) yield ["stop", 9]
+					if (n === 1) yield ["finish", 2]
+				},
+			}
+			expect(Oracle.explore(model, {}, { eventually: { Two: (n) => n === 2 } })).toEqual({
+				_tag: "Liveness",
+				goal: "Two",
+				trace: [
+					{ action: "Init", state: 0 },
+					{ action: "stop", state: 9 },
+				],
+				cycle: [],
+			})
+		})
+
+		it("takes the shortest route into a fair cycle and meets every obligation in it", () => {
+			// "b" is enabled in 2 and 3, so the cycle takes it; "a" is not, so the cycle visits 3.
+			const model: Oracle.Model<number> = {
+				initial: 0,
+				*next(n) {
+					if (n < 2) yield ["walk", n + 1]
+					if (n === 0) yield ["skip", 2]
+					if (n === 2) yield ["a", 3]
+					if (n >= 2) yield ["b", 2]
+				},
+			}
+			const result = Oracle.explore(model, {}, { eventually: { Never: () => false } })
+			expect(result).toEqual({
+				_tag: "Liveness",
+				goal: "Never",
+				trace: [
+					{ action: "Init", state: 0 },
+					{ action: "skip", state: 2 },
+				],
+				cycle: [
+					{ action: "a", state: 3 },
+					{ action: "b", state: 2 },
+				],
+			})
+		})
+
+		it("closes a fair cycle around a large sparse ring with one local action per state", () => {
+			// "exit" is enabled everywhere but stays inside only from the last state, so the cycle
+			// walks the whole ring; each "local<i>" is enabled in one state and needs no visit.
+			const size = 2000
+			const model: Oracle.Model<number | "done"> = {
+				initial: 0,
+				terminal: (s) => s === "done",
+				*next(s) {
+					if (s === "done") return
+					yield ["step", (s + 1) % size]
+					yield ["exit", s === size - 1 ? 0 : "done"]
+					yield [`local${s}`, s]
+				},
+			}
+			const result = Oracle.explore(model, {}, { eventually: { Done: (s) => s === "done" } })
+			expect(result).toMatchObject({
+				_tag: "Liveness",
+				goal: "Done",
+				trace: [{ action: "Init", state: 0 }],
+			})
+			if (result._tag !== "Liveness") return
+			expect(result.cycle).toHaveLength(size)
+			expect(result.cycle.at(-1)).toEqual({ action: "exit", state: 0 })
+			expect(Arr.every(result.cycle.slice(0, -1), (step) => step.action === "step")).toBe(true)
+		})
 	})
 })

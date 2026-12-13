@@ -18,7 +18,7 @@
 // components cannot be windowed and a thousand-block session has to stay
 // scrollable.
 
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
@@ -303,7 +303,8 @@ export function prepareTranscript(input: PrepareInput): PreparedTranscript {
 	// turn before the first row is emitted.
 	const llmSpans = Arr.flatMap(turnRows, (entry) => entry.llmSpans)
 	const capturedCalls = Arr.filter(llmSpans, hasCapturedContent).length
-	const bannerUp = llmSpans.length > 0 && capturedCalls / llmSpans.length < CAPTURE_BANNER_THRESHOLD
+	const bannerUp =
+		llmSpans.length > 0 && Num.divideUnsafe(capturedCalls, llmSpans.length) < CAPTURE_BANNER_THRESHOLD
 	// A session of pure HTTP/DB work has no transcript at all; only one that DOES
 	// have agent work keeps placeholders for the turns without it.
 	const anyAiActivity = Arr.some(turnRows, (entry) => entry.aiSpanCount > 0)
@@ -339,7 +340,9 @@ export function assembleTranscript(
 		// lane makes inside a turn: the indentation is what says "these chapters
 		// hang off the fork above" without the reader having to parse the marker.
 		const indent = concurrent.has(entry.turn.id) ? 1 : 0
-		body.push(indent === 0 ? entry.header : { ...entry.header, depth: entry.header.depth + indent })
+		body.push(
+			indent === 0 ? entry.header : { ...entry.header, depth: Num.sum(entry.header.depth, indent) },
+		)
 		// Per-turn only where the session-level banner is not already up.
 		if (
 			!bannerUp &&
@@ -359,7 +362,7 @@ export function assembleTranscript(
 			body.push(
 				...(indent === 0
 					? entry.rows
-					: Arr.map(entry.rows, (row) => ({ ...row, depth: row.depth + indent }))),
+					: Arr.map(entry.rows, (row) => ({ ...row, depth: Num.sum(row.depth, indent) }))),
 			)
 		}
 	}
@@ -526,7 +529,7 @@ function countIdlessToolSpans(toolSpans: readonly AiSessionSpan[]): Map<string, 
 		if (span.genAi.toolCallId !== undefined) continue
 		const name = span.genAi.toolName
 		if (name === undefined) continue
-		counts.set(name, (counts.get(name) ?? 0) + 1)
+		counts.set(name, Num.increment(counts.get(name) ?? 0))
 	}
 	return counts
 }
@@ -612,7 +615,7 @@ function buildForest(spans: readonly AiSessionSpan[], all: readonly AiSessionSpa
 			roots.push(span)
 		}
 	}
-	const byStart = (a: AiSessionSpan, b: AiSessionSpan) => spanStartMs(a) - spanStartMs(b)
+	const byStart = (a: AiSessionSpan, b: AiSessionSpan) => Num.subtract(spanStartMs(a), spanStartMs(b))
 	roots.sort(byStart)
 	for (const siblings of children.values()) siblings.sort(byStart)
 	return { roots, children }
@@ -657,15 +660,15 @@ function noWork(): WorkCounts {
 }
 
 function addWork(into: WorkCounts, from: WorkCounts): void {
-	into.spans += from.spans
-	into.llmCalls += from.llmCalls
-	into.toolCalls += from.toolCalls
+	into.spans = Num.sum(into.spans, from.spans)
+	into.llmCalls = Num.sum(into.llmCalls, from.llmCalls)
+	into.toolCalls = Num.sum(into.toolCalls, from.toolCalls)
 }
 
 function countSpan(into: WorkCounts, span: AiSessionSpan, scope: LaneScope): void {
-	into.spans++
-	if (isLlmCall(span)) into.llmCalls++
-	else if (scope.context.categoryOf(span) === "tool") into.toolCalls++
+	into.spans = Num.increment(into.spans)
+	if (isLlmCall(span)) into.llmCalls = Num.increment(into.llmCalls)
+	else if (scope.context.categoryOf(span) === "tool") into.toolCalls = Num.increment(into.toolCalls)
 }
 
 function walkLane(
@@ -746,7 +749,7 @@ function openedLane(
 	const inner = children.get(agentSpan.spanId) ?? []
 	const walk = walkLane(inner, children, {
 		context: scope.context,
-		depth: scope.depth + 1,
+		depth: Num.increment(scope.depth),
 		agentName,
 		keyPrefix: key,
 	})
@@ -765,13 +768,13 @@ function openedLane(
 	return {
 		ref: { key, agentName },
 		startMs: spanStartMs(span),
-		endMs: Math.max(spanEndMs(span), spanEndMs(agentSpan)),
+		endMs: Num.ReducerMax.combine(spanEndMs(span), spanEndMs(agentSpan)),
 		counts,
 		rows: [
 			{
 				kind: "lane-open",
 				key,
-				depth: scope.depth + 1,
+				depth: Num.increment(scope.depth),
 				span: agentSpan,
 				startMs: spanStartMs(agentSpan),
 				laneKind,
@@ -784,7 +787,7 @@ function openedLane(
 			{
 				kind: "lane-close",
 				key: `${key}:close`,
-				depth: scope.depth + 1,
+				depth: Num.increment(scope.depth),
 				laneKind,
 				agentName,
 				parentAgentName: scope.agentName,
@@ -899,11 +902,11 @@ function clusterByOverlap<T extends Interval>(items: readonly T[]): readonly Ove
 
 	const groups: T[][] = []
 	let clusterEnd = Number.NEGATIVE_INFINITY
-	for (const item of [...items].sort((a, b) => a.startMs - b.startMs)) {
+	for (const item of [...items].sort((a, b) => Num.subtract(a.startMs, b.startMs))) {
 		const group = groups.at(-1)
 		if (group !== undefined && item.startMs < clusterEnd) {
 			group.push(item)
-			clusterEnd = Math.max(clusterEnd, item.endMs)
+			clusterEnd = Num.ReducerMax.combine(clusterEnd, item.endMs)
 		} else {
 			groups.push([item])
 			clusterEnd = item.endMs
@@ -913,13 +916,13 @@ function clusterByOverlap<T extends Interval>(items: readonly T[]): readonly Ove
 	return Arr.map(
 		Arr.filter(groups, (group): group is Arr.NonEmptyArray<T> => group.length > 1),
 		(members) => {
-			const sharedStart = Math.max(...Arr.map(members, (item) => item.startMs))
-			const sharedEnd = Math.min(...Arr.map(members, (item) => item.endMs))
+			const sharedStart = Num.ReducerMax.combineAll(Arr.map(members, (item) => item.startMs))
+			const sharedEnd = Num.ReducerMin.combineAll(Arr.map(members, (item) => item.endMs))
 			const shared = sharedStart < sharedEnd
 			return {
 				members,
 				startMs: Arr.headNonEmpty(members).startMs,
-				endMs: Math.max(...Arr.map(members, (item) => item.endMs)),
+				endMs: Num.ReducerMax.combineAll(Arr.map(members, (item) => item.endMs)),
 				overlapStartMs: shared ? sharedStart : undefined,
 				overlapEndMs: shared ? sharedEnd : undefined,
 			}
@@ -1069,7 +1072,7 @@ function countSystemInstructions(
 			if (Str.toLowerCase(message.role) !== "system") continue
 			const text = textOf(message.parts)
 			if (text === "") continue
-			counts.set(text, (counts.get(text) ?? 0) + 1)
+			counts.set(text, Num.increment(counts.get(text) ?? 0))
 		}
 	}
 	return counts
@@ -1106,7 +1109,7 @@ function userRows(
 	// appended as a user message (`<run-status>`) is not what the user asked.
 	let index = -1
 	let text = ""
-	for (let i = history.length - 1; i >= 0; i--) {
+	for (let i = Num.decrement(history.length); i >= 0; i = Num.decrement(i)) {
 		const message = history[i]
 		if (message === undefined || Str.toLowerCase(message.role) !== "user") continue
 		text = Str.trim(withoutInjectedBlocks(textOf(message.parts)))
@@ -1153,7 +1156,8 @@ function outputRows(
 
 	for (const message of output) {
 		for (const part of message.parts) {
-			const key = rowKey(scope, span, `out-${partIndex++}`)
+			const key = rowKey(scope, span, `out-${partIndex}`)
+			partIndex = Num.increment(partIndex)
 			if (part.kind === "reasoning") {
 				// The Thinking chip decides whether the row is drawn. It never decides
 				// what the call is held to have captured — see the silences below.
@@ -1270,7 +1274,7 @@ function coveredBySpan(part: Extract<SpanMessagePart, { kind: "tool_call" }>, co
 	if (part.name === undefined) return false
 	const unclaimed = context.unclaimedToolNames.get(part.name)
 	if (unclaimed === undefined || unclaimed === 0) return false
-	context.unclaimedToolNames.set(part.name, unclaimed - 1)
+	context.unclaimedToolNames.set(part.name, Num.decrement(unclaimed))
 	return true
 }
 
@@ -1279,7 +1283,7 @@ function coveredBySpan(part: Extract<SpanMessagePart, { kind: "tool_call" }>, co
  *  of a later, differently-captured call. */
 function capturedPromptText(messages: readonly SpanMessage[]): string | undefined {
 	const input = Arr.filter(messages, (message) => message.origin === "input")
-	for (let i = input.length - 1; i >= 0; i--) {
+	for (let i = Num.decrement(input.length); i >= 0; i = Num.decrement(i)) {
 		const message = input[i]
 		if (message === undefined || Str.toLowerCase(message.role) !== "user") continue
 		const text = Str.trim(withoutInjectedBlocks(textOf(message.parts)))
@@ -1412,17 +1416,17 @@ function truncationEnvelope(text: string): string | undefined {
 function measure(text: string): { byteLength: number; lineCount: number } {
 	let bytes = 0
 	let lines = text === "" ? 0 : 1
-	for (let i = 0; i < text.length; i++) {
+	for (let i = 0; i < text.length; i = Num.increment(i)) {
 		const code = codeUnitAt(text, i)
-		if (code === 10) lines++
-		if (code < 0x80) bytes += 1
-		else if (code < 0x800) bytes += 2
+		if (code === 10) lines = Num.increment(lines)
+		if (code < 0x80) bytes = Num.increment(bytes)
+		else if (code < 0x800) bytes = Num.sum(bytes, 2)
 		else if (code >= 0xd800 && code < 0xdc00) {
-			bytes += 4
+			bytes = Num.sum(bytes, 4)
 			// The trailing surrogate is part of the same code point, and is never a
 			// newline, so skipping it costs nothing.
-			i++
-		} else bytes += 3
+			i = Num.increment(i)
+		} else bytes = Num.sum(bytes, 3)
 	}
 	return { byteLength: bytes, lineCount: lines }
 }

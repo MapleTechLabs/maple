@@ -45,7 +45,7 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import { dayKey, dayLabel } from "../../kit/day-label"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
 import { browserIconFor, osIconFor } from "../../kit/SessionMarks"
@@ -311,7 +311,9 @@ export type UserGroupStats<M = never> =
 	| null
 
 const shareOf = (count: number, of: number): string | undefined =>
-	count === 0 ? undefined : `${formatPercent(count / Math.max(1, of))} of group`
+	count === 0
+		? undefined
+		: `${formatPercent(Num.divideUnsafe(count, Num.ReducerMax.combine(1, of)))} of group`
 
 /** The group's name, a link to its users, over its id when the name stands in for it. */
 const groupHeading = <M>(
@@ -383,7 +385,7 @@ const groupFigures = <M>(
 				...(errorShare !== undefined && { detail: errorShare }),
 				...(stats.withErrors > 0 && { tone: "error" as const }),
 			},
-			{ label: "Sessions per user", value: perUserText(stats.sessions / stats.users) },
+			{ label: "Sessions per user", value: perUserText(Num.divideUnsafe(stats.sessions, stats.users)) },
 		]),
 		...(groupHref === null
 			? []
@@ -612,7 +614,7 @@ const namespacesGroup = <M>(
 	namespaces: ReadonlyArray<Readonly<{ name: string; signals: number }>>,
 	scope: UserNamespaceScope<M>,
 ) => {
-	const total = Arr.reduce(namespaces, 0, (sum, namespace) => sum + namespace.signals)
+	const total = Arr.reduce(namespaces, 0, (sum, namespace) => Num.sum(sum, namespace.signals))
 	if (namespaces.length === 0)
 		return DetailRailGroup(h, "Namespaces").children(
 			Typography(h, { size: "xs", tone: "subtle" }).children("No namespace recorded in this window"),
@@ -620,7 +622,7 @@ const namespacesGroup = <M>(
 	return DetailRailGroup(h, "Namespaces").children(
 		Arr.map(namespaces, (namespace) => {
 			const isActive = namespace.name === scope.active
-			const share = total === 0 ? 0 : namespace.signals / total
+			const share = total === 0 ? 0 : Num.divideUnsafe(namespace.signals, total)
 			const row = (className?: string) =>
 				VStack(h, { gap: "1", as: "span", className: cn("px-1.5 py-1.5", className) }).children(
 					HStack(h, { gap: "2", as: "span" }).children(
@@ -1077,7 +1079,9 @@ const operationsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
 						h,
 						operation.errors === 0
 							? EMPTY_VALUE
-							: formatPercent(operation.errors / operation.requests, { floor: 0.001 }),
+							: formatPercent(Num.divideUnsafe(operation.errors, operation.requests), {
+									floor: 0.001,
+								}),
 						"w-20 shrink-0",
 						{ right: true, mono: false, tone: operation.errors === 0 ? "muted" : "error" },
 					),
@@ -1271,7 +1275,7 @@ const mcpBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
 								}),
 								cellText(
 									h,
-									formatLatency(session.lastSeenMs - session.firstSeenMs),
+									formatLatency(Num.subtract(session.lastSeenMs, session.firstSeenMs)),
 									"w-16 shrink-0",
 									{
 										right: true,

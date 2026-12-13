@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto"
 import { existsSync, statfsSync, type Stats } from "node:fs"
 import { lstat, readdir, stat } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
-import { Cause, DateTime, Effect, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Cause, DateTime, Effect, Option, Schema, Array as Arr } from "effect"
 import { Chdb } from "./chdb"
 import { decodeJsonEachRow } from "./chdb-rows"
 import {
@@ -445,7 +445,7 @@ const DiskUsageRow = Schema.Struct({ bytes: Schema.Union([Schema.String, Schema.
 
 const decodeDiskUsageRows = decodeJsonEachRow(DiskUsageRow)
 
-const MIN_MIGRATION_FREE_BYTES = 128 * 1024 * 1024
+const MIN_MIGRATION_FREE_BYTES = Num.multiply(Num.multiply(128, 1024), 1024)
 
 type MigrationStoreRole = "source" | "target"
 
@@ -552,7 +552,7 @@ const treeBytes = (path: string): Effect.Effect<number, MigrationError> =>
 		return yield* Effect.reduce(
 			entries,
 			() => 0,
-			(total, entry) => Effect.map(treeBytes(join(path, entry)), (bytes) => total + bytes),
+			(total, entry) => Effect.map(treeBytes(join(path, entry)), (bytes) => Num.sum(total, bytes)),
 		)
 	})
 
@@ -573,12 +573,15 @@ const ensureMigrationCapacity = Effect.fnUntraced(function* (dataDir: string, se
 	if (!Number.isFinite(sourceBytes) || sourceBytes < 0)
 		return yield* migrationFailed("could not estimate source store size")
 	const filesystem = yield* syncCall(() => statfsSync(dirname(resolve(dataDir))))
-	const freeBytes = filesystem.bavail * filesystem.bsize
+	const freeBytes = Num.multiply(filesystem.bavail, filesystem.bsize)
 	const checkpointBytes = yield* treeBytes(join(resolve(dataDir), "backups"))
-	const requiredBytes = Math.max(MIN_MIGRATION_FREE_BYTES, sourceBytes * 2 + checkpointBytes)
+	const requiredBytes = Num.ReducerMax.combine(
+		MIN_MIGRATION_FREE_BYTES,
+		Num.sum(Num.multiply(sourceBytes, 2), checkpointBytes),
+	)
 	if (!Number.isFinite(freeBytes) || freeBytes < requiredBytes)
 		return yield* migrationFailed(
-			`insufficient free space for a side-by-side migration (estimated source: ${Math.round(sourceBytes)} bytes; checkpoints: ${Math.round(checkpointBytes)} bytes; free: ${Math.round(freeBytes)} bytes; required: ${Math.round(requiredBytes)} bytes)`,
+			`insufficient free space for a side-by-side migration (estimated source: ${Num.round(sourceBytes, 0)} bytes; checkpoints: ${Num.round(checkpointBytes, 0)} bytes; free: ${Num.round(freeBytes, 0)} bytes; required: ${Num.round(requiredBytes, 0)} bytes)`,
 		)
 })
 
@@ -806,7 +809,7 @@ export const promoteLocalStoreMigration = (
 					activation: "active",
 					lastMigration: {
 						id: journal.migrationId,
-						completedAt: new Date().toISOString(),
+						completedAt: DateTime.formatIso(DateTime.nowUnsafe()),
 						fromVersion: journal.sourceVersion,
 						toVersion: journal.targetVersion,
 					},
@@ -1207,7 +1210,7 @@ const executeChainStep = Effect.fnUntraced(function* (
 	const nextChain = Arr.map(current().chain, (candidate, index) =>
 		index === stepIndex
 			? completedStep
-			: index === stepIndex + 1
+			: index === Num.increment(stepIndex)
 				? { ...candidate, status: "running" as const }
 				: candidate,
 	)
@@ -1215,12 +1218,12 @@ const executeChainStep = Effect.fnUntraced(function* (
 		dataDir,
 		{ ...current(), chain: nextChain },
 		{
-			currentStepIndex: stepIndex + 1,
-			phase: stepIndex + 1 < current().chain.length ? "target-created" : "copy-verified",
+			currentStepIndex: Num.increment(stepIndex),
+			phase: Num.increment(stepIndex) < current().chain.length ? "target-created" : "copy-verified",
 		},
 	)
 	yield* Effect.sync(() =>
-		onProgress?.(`${migration.id}: step ${stepIndex + 1}/${journal.chain.length} verified`),
+		onProgress?.(`${migration.id}: step ${Num.increment(stepIndex)}/${journal.chain.length} verified`),
 	)
 	return journal
 })

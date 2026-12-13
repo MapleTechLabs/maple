@@ -219,7 +219,7 @@ export const makeCostReads = (deps: CostReadsDeps) => {
 						...(byService ? { serviceLinks } : undefined),
 						// A sync stamps its source at every step it writes.
 						written: Arr.reduce(sources, 0, (latest, source) =>
-							Math.max(latest, source.updatedAt),
+							Num.ReducerMax.combine(latest, source.updatedAt),
 						),
 					}
 		})

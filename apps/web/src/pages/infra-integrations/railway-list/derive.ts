@@ -8,7 +8,7 @@ import {
 import type { RailwayEnvironmentStatus } from "@maple/domain/http"
 import { sortRowsByField, type Sort } from "../../../kit/table-sort"
 import type { RailwayServiceRow } from "../model/railway/model"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 
 export const SortKey = Schema.Literals([
 	"displayName",
@@ -23,7 +23,7 @@ export type SortKey = typeof SortKey.Type
 export { hasConfiguredLimits, type RailwayServiceGroup, type RailwaySync }
 
 /** Peak use against the service's own limit, 0..1, or NaN when Railway reported no limit. */
-const ofLimit = (peak: number, limit: number) => (limit > 0 ? peak / limit : Number.NaN)
+const ofLimit = (peak: number, limit: number) => (limit > 0 ? Num.divideUnsafe(peak, limit) : Number.NaN)
 
 export interface RailwayRowView extends RailwayServiceRow {
 	readonly cpuOfLimit: number
@@ -40,7 +40,7 @@ export const toView = (row: RailwayServiceRow): RailwayRowView => {
 		...row,
 		cpuOfLimit,
 		memoryOfLimit,
-		peakOfLimit: finite.length > 0 ? Math.max(...finite) : 0,
+		peakOfLimit: finite.length > 0 ? Num.ReducerMax.combineAll(finite) : 0,
 		displayName: row.serviceName || row.serviceId,
 	}
 }

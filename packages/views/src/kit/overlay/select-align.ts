@@ -4,11 +4,14 @@
  * false where Base UI falls back to anchoring below the trigger (too close to an edge, too short).
  */
 
+import * as Num from "effect/Number"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 const SCROLL_EDGE_TOLERANCE_PX = 1
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
-const maxScrollTop = (element: HTMLElement) => Math.max(0, element.scrollHeight - element.clientHeight)
+const clamp = (value: number, min: number, max: number) =>
+	Num.ReducerMin.combine(Num.ReducerMax.combine(value, min), max)
+const maxScrollTop = (element: HTMLElement) =>
+	Num.ReducerMax.combine(0, Num.subtract(element.scrollHeight, element.clientHeight))
 
 export type AlignElements = Readonly<{
 	trigger: HTMLElement
@@ -30,40 +33,52 @@ export const alignItemWithTrigger = (elements: AlignElements): boolean => {
 	const marginTop = nonZeroOr(parseFloat(positionerStyles.marginTop), 10)
 	const marginBottom = nonZeroOr(parseFloat(positionerStyles.marginBottom), 10)
 	const minHeight = nonZeroOr(parseFloat(positionerStyles.minHeight), 100)
-	const viewportHeight = document.documentElement.clientHeight - marginTop - marginBottom
+	const viewportHeight = Num.subtract(
+		Num.subtract(document.documentElement.clientHeight, marginTop),
+		marginBottom,
+	)
 	const viewportWidth = document.documentElement.clientWidth
-	const availableSpaceBeneathTrigger = viewportHeight - triggerRect.bottom + triggerRect.height
+	const availableSpaceBeneathTrigger = Num.sum(
+		Num.subtract(viewportHeight, triggerRect.bottom),
+		triggerRect.height,
+	)
 	const textRect = elements.text?.getBoundingClientRect()
 	const valueRect = elements.value?.getBoundingClientRect()
 	const isTextAligned = textRect !== undefined && valueRect !== undefined
 	const alignedLeft = isTextAligned
-		? positionerRect.left + (valueRect.left - textRect.left)
+		? Num.sum(positionerRect.left, Num.subtract(valueRect.left, textRect.left))
 		: triggerRect.left
 	const offsetY = isTextAligned
-		? textRect.top -
-			positionerRect.top +
-			textRect.height / 2 -
-			(valueRect.top - triggerRect.top + valueRect.height / 2)
+		? Num.subtract(
+				Num.sum(Num.subtract(textRect.top, positionerRect.top), Num.divideUnsafe(textRect.height, 2)),
+				Num.sum(Num.subtract(valueRect.top, triggerRect.top), Num.divideUnsafe(valueRect.height, 2)),
+			)
 		: 0
-	const idealHeight = availableSpaceBeneathTrigger + offsetY + marginBottom + borderBottom
-	const firstHeight = Math.min(viewportHeight, idealHeight)
-	const maxHeight = viewportHeight - marginTop - marginBottom
-	const scrollTop = idealHeight - firstHeight
-	positioner.style.left = `${clamp(alignedLeft, 5, viewportWidth - 5 - positionerRect.width)}px`
+	const idealHeight = Num.sum(
+		Num.sum(Num.sum(availableSpaceBeneathTrigger, offsetY), marginBottom),
+		borderBottom,
+	)
+	const firstHeight = Num.ReducerMin.combine(viewportHeight, idealHeight)
+	const maxHeight = Num.subtract(Num.subtract(viewportHeight, marginTop), marginBottom)
+	const scrollTop = Num.subtract(idealHeight, firstHeight)
+	positioner.style.left = `${clamp(alignedLeft, 5, Num.subtract(Num.subtract(viewportWidth, 5), positionerRect.width))}px`
 	positioner.style.height = `${firstHeight}px`
 	positioner.style.maxHeight = "none"
 	positioner.style.marginTop = `${marginTop}px`
 	positioner.style.marginBottom = `${marginBottom}px`
 	popup.style.height = "100%"
 	const maxScroll = maxScrollTop(scroller)
-	const isTopPositioned = scrollTop >= maxScroll - SCROLL_EDGE_TOLERANCE_PX
+	const isTopPositioned = scrollTop >= Num.subtract(maxScroll, SCROLL_EDGE_TOLERANCE_PX)
 	const height = isTopPositioned
-		? Math.min(viewportHeight, positionerRect.height) - (scrollTop - maxScroll)
+		? Num.subtract(
+				Num.ReducerMin.combine(viewportHeight, positionerRect.height),
+				Num.subtract(scrollTop, maxScroll),
+			)
 		: firstHeight
 	const isFallback =
 		triggerRect.top < 20 ||
-		triggerRect.bottom > viewportHeight - 20 ||
-		Math.ceil(height) + SCROLL_EDGE_TOLERANCE_PX < Math.min(scrollHeight, minHeight)
+		triggerRect.bottom > Num.subtract(viewportHeight, 20) ||
+		Num.sum(Math.ceil(height), SCROLL_EDGE_TOLERANCE_PX) < Num.ReducerMin.combine(scrollHeight, minHeight)
 	if (isFallback) {
 		positioner.style.removeProperty("left")
 		positioner.style.removeProperty("height")
@@ -74,7 +89,7 @@ export const alignItemWithTrigger = (elements: AlignElements): boolean => {
 		return false
 	}
 	if (isTopPositioned) {
-		const topOffset = Math.max(0, viewportHeight - idealHeight)
+		const topOffset = Num.ReducerMax.combine(0, Num.subtract(viewportHeight, idealHeight))
 		positioner.style.top = positionerRect.height >= maxHeight ? "0" : `${topOffset}px`
 		positioner.style.height = `${height}px`
 		scroller.scrollTop = maxScrollTop(scroller)
@@ -84,10 +99,16 @@ export const alignItemWithTrigger = (elements: AlignElements): boolean => {
 		scroller.scrollTop = scrollTop
 	}
 	if (textRect !== undefined) {
-		const textCenterY = textRect.top + textRect.height / 2
+		const textCenterY = Num.sum(textRect.top, Num.divideUnsafe(textRect.height, 2))
 		const ratio =
 			positionerRect.height > 0
-				? ((textCenterY - positionerRect.top) / positionerRect.height) * 100
+				? Num.multiply(
+						Num.divideUnsafe(
+							Num.subtract(textCenterY, positionerRect.top),
+							positionerRect.height,
+						),
+						100,
+					)
 				: 50
 		popup.style.setProperty("--transform-origin", `50% ${clamp(ratio, 0, 100)}%`)
 	}

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Renderer } from "effect/ui"
 import { type Html, HtmlCommand } from "effect/ui/html"
-import { Array as Arr, Effect, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, Stream } from "effect"
 import type { AnchoredEvent } from "./overlay/anchored"
 import type { Align, Side } from "./overlay/position"
 import { SR_ONLY_STYLE } from "./overlay/transition.helpers"
@@ -45,11 +45,15 @@ export const stateAttributes = (phase: PopupPhase): Readonly<Record<string, stri
 
 /** The open fields: the enter transition starts on the next generation. Undefined when already open. */
 export const opening = (model: PopupPresence) =>
-	isPopupOpen(model.phase) ? undefined : { phase: "starting" as const, generation: model.generation + 1 }
+	isPopupOpen(model.phase)
+		? undefined
+		: { phase: "starting" as const, generation: Num.increment(model.generation) }
 
 /** The close fields: the exit transition starts on the next generation. Undefined when not open. */
 export const closing = (model: PopupPresence) =>
-	isPopupOpen(model.phase) ? { phase: "ending" as const, generation: model.generation + 1 } : undefined
+	isPopupOpen(model.phase)
+		? { phase: "ending" as const, generation: Num.increment(model.generation) }
+		: undefined
 
 /** After the entry frame painted: open, unless a newer transition overtook it. */
 export const painted = <A extends PopupPresence>(model: A, generation: number): A =>

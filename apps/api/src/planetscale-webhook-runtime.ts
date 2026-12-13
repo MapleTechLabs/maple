@@ -1,5 +1,5 @@
 import { eventTelemetry } from "@maple/infra/worker-telemetry"
-import { Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema } from "effect"
 import type { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import type { QueueBatch } from "@maple/backend/platform/queue-batch"
 import {
@@ -72,7 +72,7 @@ export const processPlanetScaleWebhookBatch = (batch: QueueBatch) =>
 
 							const timestamp =
 								payload.timestamp != null && payload.timestamp > 0
-									? payload.timestamp * 1000
+									? Num.multiply(payload.timestamp, 1000)
 									: job.receivedAt
 
 							const spec = classified.timeline

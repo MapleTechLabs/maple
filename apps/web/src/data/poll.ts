@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, Option, Stream } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Stream } from "effect"
 import { eventsFilterMap } from "@maple/views/lib/dom-events"
 
 /** Whether a poll may fetch now, and the moments that may change it (the tab shown, back online). */
@@ -73,7 +73,9 @@ export const pollTicks = (
 		if (!presence.isPresent()) return [{ ...state, isMissed: state.isMissed || signal === "Tick" }, []]
 		if (signal === "Change")
 			return state.isMissed ? [{ isMissed: false, caughtUpAtMs: nowMs }, [undefined]] : [state, []]
-		const isJustCaughtUp = state.caughtUpAtMs !== null && nowMs - state.caughtUpAtMs < everyMs / 2
+		const isJustCaughtUp =
+			state.caughtUpAtMs !== null &&
+			Num.subtract(nowMs, state.caughtUpAtMs) < Num.divideUnsafe(everyMs, 2)
 		return [{ isMissed: false, caughtUpAtMs: null }, isJustCaughtUp ? [] : [undefined]]
 	}
 	return Stream.merge(

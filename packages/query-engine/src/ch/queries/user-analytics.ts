@@ -23,7 +23,7 @@
 import * as CH from "@maple-dev/effect-orm/expr"
 import { type ColumnAccessor, from, fromQuery, unionAll } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { formatWarehouseDateTime } from "../../datetime"
 import { CHNumber } from "../schema"
@@ -61,7 +61,7 @@ const bucketsRead = (buckets: number | undefined): number =>
 
 /** What a count read from `buckets` buckets is multiplied by to estimate the whole. */
 export const userAnalyticsScale = (buckets: number | undefined): number =>
-	USER_ANALYTICS_BUCKETS / bucketsRead(buckets)
+	Num.divideUnsafe(USER_ANALYTICS_BUCKETS, bucketsRead(buckets))
 
 /** The stored rows a read may fold before it reads a share of the users instead. */
 export const USER_ANALYTICS_MAX_ROWS = 2_000_000
@@ -72,10 +72,10 @@ export const USER_ANALYTICS_MAX_ROWS = 2_000_000
  * that does. A power of two, so an org growing a little keeps its share from one read to the next.
  */
 export const userAnalyticsBuckets = (sampleRows: number): number => {
-	const rows = Math.max(0, sampleRows) * USER_ANALYTICS_BUCKETS
+	const rows = Num.multiply(Num.ReducerMax.combine(0, sampleRows), USER_ANALYTICS_BUCKETS)
 	if (rows <= USER_ANALYTICS_MAX_ROWS) return USER_ANALYTICS_BUCKETS
-	const share = (USER_ANALYTICS_BUCKETS * USER_ANALYTICS_MAX_ROWS) / rows
-	return Math.max(1, 2 ** Math.floor(Math.log2(share)))
+	const share = Num.divideUnsafe(Num.multiply(USER_ANALYTICS_BUCKETS, USER_ANALYTICS_MAX_ROWS), rows)
+	return Num.ReducerMax.combine(1, 2 ** Math.floor(Math.log2(share)))
 }
 
 export type UserAnalyticsInterval = "day" | "week" | "month"
@@ -114,7 +114,7 @@ const bucketShift = (interval: UserAnalyticsInterval, bucket: string, steps: num
 		case "day":
 			return `(${bucket} + ${steps})`
 		case "week":
-			return `(${bucket} + ${steps * 7})`
+			return `(${bucket} + ${Num.multiply(steps, 7)})`
 		case "month":
 			return `addMonths(${bucket}, ${steps})`
 	}
@@ -261,7 +261,11 @@ const trailingEdges = (span: number, start: string, slot: 3 | 4): ReadonlyArray<
  */
 export function usersActiveSeriesQuery(scope: UserAnalyticsScope, opts: UsersActiveSeriesOpts) {
 	const start = dateLiteral(opts.startDay)
-	const perUser = activeRows(scope, opts.startDay - USER_ACTIVE_TRAILING_DAYS + 1, opts.endDay)
+	const perUser = activeRows(
+		scope,
+		Num.increment(Num.subtract(opts.startDay, USER_ACTIVE_TRAILING_DAYS)),
+		opts.endDay,
+	)
 		.select(($) => ({
 			userKey: $.userKey,
 			ds: CH.untypedExpr("arraySort(groupUniqArrayArray(activeDays))"),
@@ -312,14 +316,16 @@ export const usersActiveSeries = (
 	readonly monthly: number
 }> => {
 	const byDay = new Map(Arr.map(rows, (row) => [row.day, row] as const))
-	const days = Arr.makeBy(Math.max(0, opts.endDay - opts.startDay + 1), (index) =>
-		Str.slice(0, 10)(formatWarehouseDateTime((opts.startDay + index) * DAY_MS)),
+	const days = Arr.makeBy(
+		Num.ReducerMax.combine(0, Num.increment(Num.subtract(opts.endDay, opts.startDay))),
+		(index) =>
+			Str.slice(0, 10)(formatWarehouseDateTime(Num.multiply(Num.sum(opts.startDay, index), DAY_MS))),
 	)
 	return Arr.mapAccum(days, { weekly: 0, monthly: 0 }, (running, day) => {
 		const row = byDay.get(day)
 		const next = {
-			weekly: running.weekly + (row?.weeklyChange ?? 0),
-			monthly: running.monthly + (row?.monthlyChange ?? 0),
+			weekly: Num.sum(running.weekly, row?.weeklyChange ?? 0),
+			monthly: Num.sum(running.monthly, row?.monthlyChange ?? 0),
 		}
 		return [next, { day, daily: row?.daily ?? 0, ...next }] as const
 	})[1]
@@ -345,7 +351,11 @@ export interface UsersEngagementOpts {
  * `endDay`. A day count nobody has is not a row.
  */
 export function usersEngagementQuery(scope: UserAnalyticsScope, opts: UsersEngagementOpts) {
-	const perUser = activeRows(scope, opts.endDay - USER_ACTIVE_TRAILING_DAYS + 1, opts.endDay)
+	const perUser = activeRows(
+		scope,
+		Num.increment(Num.subtract(opts.endDay, USER_ACTIVE_TRAILING_DAYS)),
+		opts.endDay,
+	)
 		.select(($) => ({
 			userKey: $.userKey,
 			days: CH.rawExpr<number>("length(groupUniqArrayArray(activeDays))", T.uint64),
@@ -468,7 +478,7 @@ export type UsersRetentionOutput = typeof usersRetentionRowSchema.Type
  */
 export function usersRetentionQuery(scope: UserAnalyticsScope, opts: UsersRetentionOpts) {
 	const periods = Number.isInteger(opts.periods)
-		? Math.min(USER_RETENTION_MAX_PERIODS, Math.max(1, opts.periods))
+		? Num.ReducerMin.combine(USER_RETENTION_MAX_PERIODS, Num.ReducerMax.combine(1, opts.periods))
 		: 1
 	const { interval } = opts
 	const firstCohort = bucketOf(interval, dateLiteral(opts.startDay))

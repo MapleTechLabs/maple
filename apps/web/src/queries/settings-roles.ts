@@ -6,7 +6,7 @@ import * as Policy from "@maple/domain/policy"
 import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
-import { Array as Arr, Clock, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../platform/api-clients"
 import { listRoleMembers, listRoles } from "../pages/settings/roles/roles"
 import { readQuery } from "./define"
@@ -77,7 +77,7 @@ export class ListRoleMembers extends Query.Service<ListRoleMembers>()("maple/Lis
 	)
 }
 
-const NAMESPACE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const NAMESPACE_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 
 /** The namespaces the organization reported under in the last week, for a role's namespace limit. */
 export class ListRecentNamespaces extends Query.Service<ListRecentNamespaces>()(
@@ -92,7 +92,7 @@ export class ListRecentNamespaces extends Query.Service<ListRecentNamespaces>()(
 	static readonly layer = this.toLayer(({ orgId }: { readonly orgId: string }) =>
 		Effect.flatMap(Clock.currentTimeMillis, (now) => {
 			const window = snapRangeForCache({
-				startTime: formatWarehouseDateTime(now - NAMESPACE_WINDOW_MS),
+				startTime: formatWarehouseDateTime(Num.subtract(now, NAMESPACE_WINDOW_MS)),
 				endTime: formatWarehouseDateTime(now),
 			})
 			return readQuery(GetOverviewFacets, {

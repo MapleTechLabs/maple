@@ -30,7 +30,7 @@ import {
 	type UsersListRequest,
 	type TenantContext,
 } from "@maple/domain/http"
-import { Array as Arr, Clock, DateTime, Effect, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, DateTime, Effect, Option, Order, String as Str } from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
@@ -50,8 +50,8 @@ import { readUserIssueItems, readUserIssueTotalsRow, userIssueTotals } from "./u
 
 const USERS_READ_CONCURRENCY = 4
 const DEFAULT_LIMIT = 200
-const DAY_MS = 24 * 60 * 60 * 1000
-const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
+const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 /** Slices of the window the directory's activity bars and the profile's spark draw. */
 export const ACTIVITY_BUCKETS = 7
 
@@ -61,7 +61,7 @@ type ServiceNamespaceRow = Readonly<{ service: string; namespace: string }>
 const nullIfEmpty = (value: string): string | null => (value === "" ? null : value)
 
 /** Epoch ms of a warehouse DateTime, `0` for the empty aggregate over no rows. */
-const toMs = (value: DateTime.Utc): number => Math.max(0, DateTime.toEpochMillis(value))
+const toMs = (value: DateTime.Utc): number => Num.ReducerMax.combine(0, DateTime.toEpochMillis(value))
 
 /**
  * The scope the users queries read: each service labelled with its busiest namespace (rows arrive
@@ -105,12 +105,15 @@ export const channelsOf = (
 		mobileRequests: number
 	}>,
 ): ReadonlyArray<UserChannel> => {
-	const api = row.classifiedRequests - row.mcpRequests - row.webRequests - row.mobileRequests
+	const api = Num.subtract(
+		Num.subtract(Num.subtract(row.classifiedRequests, row.mcpRequests), row.webRequests),
+		row.mobileRequests,
+	)
 	const counted: ReadonlyArray<UserChannel> = [
 		{ channel: "mcp", requests: row.mcpRequests },
 		{ channel: "web", requests: row.webRequests },
 		{ channel: "mobile", requests: row.mobileRequests },
-		{ channel: "api", requests: Math.max(0, api) },
+		{ channel: "api", requests: Num.ReducerMax.combine(0, api) },
 	]
 	return Arr.sort(
 		Arr.filter(counted, (entry) => entry.requests > 0),
@@ -128,12 +131,17 @@ export const bucketActivity = (
 	window: Readonly<{ startMs: number; endMs: number }>,
 	buckets: number = ACTIVITY_BUCKETS,
 ): ReadonlyArray<number> => {
-	const span = Math.max(1, window.endMs - window.startMs)
+	const span = Num.ReducerMax.combine(1, Num.subtract(window.endMs, window.startMs))
 	const empty: ReadonlyArray<number> = Arr.makeBy(buckets, () => 0)
 	return Arr.reduce(Arr.zip(hours, counts), empty, (sums, [hour, count]) => {
-		const offset = Math.floor(((hour * 1000 - window.startMs) * buckets) / span)
-		const index = Math.min(buckets - 1, Math.max(0, offset))
-		return Arr.map(sums, (sum, i) => (i === index ? sum + count : sum))
+		const offset = Math.floor(
+			Num.divideUnsafe(
+				Num.multiply(Num.subtract(Num.multiply(hour, 1000), window.startMs), buckets),
+				span,
+			),
+		)
+		const index = Num.ReducerMin.combine(Num.decrement(buckets), Num.ReducerMax.combine(0, offset))
+		return Arr.map(sums, (sum, i) => (i === index ? Num.sum(sum, count) : sum))
 	})
 }
 
@@ -412,7 +420,7 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 	) =>
 		warehouse.compiledQuery(
 			tenant,
-			CH.compile(CH.usersListQuery(scope, filter, limit + 1, bound), params),
+			CH.compile(CH.usersListQuery(scope, filter, Num.increment(limit), bound), params),
 			{
 				profile: "list",
 				context: "usersList",
@@ -548,14 +556,14 @@ export const readUsersGroups = Effect.fn("UsersReads.groups")(function* (
 		orgId: tenant.orgId,
 		startTime: payload.startTime,
 		endTime: payload.endTime,
-		activeSince: formatWarehouseDateTime(nowMs - DAY_MS),
+		activeSince: formatWarehouseDateTime(Num.subtract(nowMs, DAY_MS)),
 	}
 	// One row of lookahead says whether more groups exist. A search does not reach MCP span names
 	// here, unlike the list: the group view counts users, it does not find one.
 	const fetched = yield* withRollupFallback(scope, [], (scope) =>
 		warehouse.compiledQuery(
 			tenant,
-			CH.compile(CH.usersGroupsQuery(scope, filter, GROUPS_LIMIT + 1), params),
+			CH.compile(CH.usersGroupsQuery(scope, filter, Num.increment(GROUPS_LIMIT)), params),
 			{ profile: "aggregation", context: "usersGroups" },
 		),
 	)
@@ -604,7 +612,7 @@ export const readUsersFacets = Effect.fn("UsersReads.facets")(function* (
 		orgId: tenant.orgId,
 		startTime: payload.startTime,
 		endTime: payload.endTime,
-		activeSince: formatWarehouseDateTime(nowMs - DAY_MS),
+		activeSince: formatWarehouseDateTime(Num.subtract(nowMs, DAY_MS)),
 	}
 	// Under a pin the namespace facet would only repeat it, so it is skipped.
 	const read = (scope: CH.UsersScope) =>
@@ -720,7 +728,7 @@ const requestItem = (trace: UserTraceItem): UserActivityItem => {
 		service: trace.service,
 		title: trace.spanName,
 		detail: Arr.join(
-			[failed ? "Failed" : "Slow", `${Math.round(trace.durationMs)} ms`, trace.service],
+			[failed ? "Failed" : "Slow", `${Num.round(trace.durationMs, 0)} ms`, trace.service],
 			" · ",
 		),
 		tone: failed ? "crit" : "warn",
@@ -925,12 +933,14 @@ export const mergeServices = (
 		new Map(Arr.map(signals, (row) => [keyOf(row.service, row.namespace), row] as const)),
 		(byKey, row) => {
 			const key = keyOf(row.serviceName, row.serviceNamespace)
-			const count = row.requestCount + row.logCount
+			const count = Num.sum(row.requestCount, row.logCount)
 			const known = byKey.get(key)?.signals ?? 0
 			return byKey.set(key, {
 				service: row.serviceName,
 				namespace: row.serviceNamespace,
-				signals: mcpServices.includes(row.serviceName) ? Math.max(known, count) : known + count,
+				signals: mcpServices.includes(row.serviceName)
+					? Num.ReducerMax.combine(known, count)
+					: Num.sum(known, count),
 			})
 		},
 	)
@@ -1066,7 +1076,7 @@ const profileIn = Effect.fn("UsersReads.profile")(function* (
 		...(sessions > 0 && replay[0] !== undefined ? [replay[0]] : []),
 		...(eventCount > 0 && events[0] !== undefined ? [events[0]] : []),
 		...(mcpRequests > 0 && mcp[0] !== undefined ? [mcp[0]] : []),
-		...Option.toArray(Option.filter(activity, (row) => row.spanCount + row.logCount > 0)),
+		...Option.toArray(Option.filter(activity, (row) => Num.sum(row.spanCount, row.logCount) > 0)),
 	]
 	const issueItems = Option.getOrElse(issues, () => [])
 	const firstSeens = [
@@ -1112,8 +1122,8 @@ const profileIn = Effect.fn("UsersReads.profile")(function* (
 			})),
 		),
 		visitorIds: Arr.map(visitors, (row) => row.visitorId),
-		firstSeenMs: Math.min(...firstSeens),
-		lastSeenMs: Math.max(...lastSeens),
+		firstSeenMs: Num.ReducerMin.combineAll(firstSeens),
+		lastSeenMs: Num.ReducerMax.combineAll(lastSeens),
 		sessions,
 		recordedMs: replay[0]?.recordedMs ?? 0,
 		replayErrors: replay[0]?.errors ?? 0,
@@ -1140,7 +1150,7 @@ const profileIn = Effect.fn("UsersReads.profile")(function* (
 			logLines: logCount,
 		}),
 		requests: countFigure((row) => row.requestCount),
-		failedRate: requestFigure((row) => row.failedRequestCount / row.requestCount),
+		failedRate: requestFigure((row) => Num.divideUnsafe(row.failedRequestCount, row.requestCount)),
 		p95Ms: requestFigure((row) => row.p95DurationMs),
 		traces: countFigure((row) => row.traceCount),
 		logs: countFigure((row) => row.logCount),
@@ -1150,7 +1160,7 @@ const profileIn = Effect.fn("UsersReads.profile")(function* (
 		activity: Option.match(activity, {
 			onNone: () => [],
 			onSome: (row) =>
-				row.spanCount + row.logCount === 0
+				Num.sum(row.spanCount, row.logCount) === 0
 					? []
 					: bucketActivity(row.requestHours, row.requestHourCounts, windowMs(payload)),
 		}),
@@ -1188,9 +1198,13 @@ export const sliceWindow = (
 	const { startMs, endMs } = windowMs(window)
 	return {
 		serviceNames: Arr.dedupe(Arr.map(services, (service) => service.serviceName)),
-		startTime: formatWarehouseDateTime(Math.max(startMs, Math.min(...firsts))),
+		startTime: formatWarehouseDateTime(
+			Num.ReducerMax.combine(startMs, Num.ReducerMin.combineAll(firsts)),
+		),
 		// The read is inclusive, so the next hour's start keeps a span in the last hour's final second.
-		endTime: formatWarehouseDateTime(Math.min(endMs, Math.max(...lasts) + HOUR_MS)),
+		endTime: formatWarehouseDateTime(
+			Num.ReducerMin.combine(endMs, Num.sum(Num.ReducerMax.combineAll(lasts), HOUR_MS)),
+		),
 	}
 }
 
@@ -1247,7 +1261,9 @@ export const severityOf = (text: string, number: number): string =>
 		? text
 		: number < 1
 			? "UNSPECIFIED"
-			: (SEVERITY_LEVELS[Math.min(5, Math.floor((number - 1) / 4))] ?? "FATAL")
+			: (SEVERITY_LEVELS[
+					Num.ReducerMin.combine(5, Math.floor(Num.divideUnsafe(Num.decrement(number), 4)))
+				] ?? "FATAL")
 
 const isErrorSeverity = (severity: string): boolean =>
 	Arr.contains(["ERROR", "FATAL", "CRITICAL", "EMERGENCY", "ALERT"], Str.toUpperCase(severity))
@@ -1401,7 +1417,7 @@ const dailyRollupRead = <A, E, R>(read: Effect.Effect<A, E, R>): Effect.Effect<O
 	)
 
 /** Replays (which scope events to a namespace) are kept 30 days, so a namespaced calendar resolves its services over those. */
-const CALENDAR_SCOPE_MS = 30 * DAY_MS
+const CALENDAR_SCOPE_MS = Num.multiply(30, DAY_MS)
 
 /**
  * The activity calendar: the user's active days over the request's window (a year), requests and
@@ -1419,7 +1435,7 @@ export const readUserCalendar = Effect.fn("UsersReads.calendar")(function* (
 			? { namespaces, services: [], serviceNamespaces: [], mcpServices: [] }
 			: yield* loadScope(tenant, {
 					startTime: formatWarehouseDateTime(
-						parseWarehouseDateTime(payload.endTime) - CALENDAR_SCOPE_MS,
+						Num.subtract(parseWarehouseDateTime(payload.endTime), CALENDAR_SCOPE_MS),
 					),
 					endTime: payload.endTime,
 					namespaces,
@@ -1562,7 +1578,7 @@ const activityIn = Effect.fn("UsersReads.activity")(function* (
 			sessionId: row.sessionId,
 			service: row.serviceName,
 			startedMs,
-			durationMs: row.durationMs ?? Math.max(0, lastMs - startedMs),
+			durationMs: row.durationMs ?? Num.ReducerMax.combine(0, Num.subtract(lastMs, startedMs)),
 			pages: row.pageViews,
 			errors: row.errorCount,
 			entryPath: row.entryPath,

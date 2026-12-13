@@ -4,7 +4,7 @@
  * The native root's `update` (pure): the Foldkit root's `update.ts` for the session, the route, the
  * shell and toasts, with native pages' reports in place of `PageOutMessage`s.
  */
-import { Clock, Duration, Effect, Option, Schema } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Schema } from "effect"
 import { fromString as urlFromString } from "@/route/url"
 import { getActivePlan } from "../kit/billing/plan-gating"
 import { accessOf, customerOf, CustomerData, type CustomerSlot } from "../pages/onboarding/model/plan-gate"
@@ -58,7 +58,7 @@ const changedUrl = (model: RootModel, href: string, entries: ReadonlyArray<Nativ
 			const routed: RootModel = {
 				...model,
 				route,
-				signInVisit: isEnteringSignIn ? model.signInVisit + 1 : model.signInVisit,
+				signInVisit: isEnteringSignIn ? Num.increment(model.signInVisit) : model.signInVisit,
 				isConnectOpen: false,
 			}
 			const shell = routeChanged(model.route._tag === route._tag)(model.shell)

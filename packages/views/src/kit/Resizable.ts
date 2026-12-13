@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	HANDLE_KEYS,
 	handleId,
@@ -95,7 +95,7 @@ export const Resizable = <M, R = never>(
 				"aria-orientation": isHorizontal ? "vertical" : "horizontal",
 				"aria-valuemax": "100",
 				"aria-valuemin": "0",
-				"aria-valuenow": String(Math.round(model.layout[index] ?? 0)),
+				"aria-valuenow": String(Num.round(model.layout[index] ?? 0, 0)),
 				class: cn(resizableHandleStyles),
 				"data-separator":
 					model.drag?.handleIndex === index
@@ -140,7 +140,7 @@ export const Resizable = <M, R = never>(
 		.onMount(TrackResizeDrag({ orientation: model.orientation }).pipe(Mount.map(config.onMessage)))
 		.children(
 			Arr.flatMap(panels, (content, index) =>
-				index === panels.length - 1
+				index === Num.decrement(panels.length)
 					? [panel(content, index)]
 					: [panel(content, index), handle(index)],
 			),

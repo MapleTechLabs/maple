@@ -11,12 +11,12 @@ import {
 	DailySpendResponse,
 } from "@maple/domain/http"
 import { OrgId } from "@maple/domain"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Schema, String as Str } from "effect"
 
 const DAY = 86_400_000
 /** The cycle around the settings fixtures' clock (2026-11-20 12:00 UTC). */
 export const BILLING_CYCLE_START = Date.UTC(2026, 10, 1)
-export const BILLING_CYCLE_END = BILLING_CYCLE_START + 30 * DAY
+export const BILLING_CYCLE_END = Num.sum(BILLING_CYCLE_START, Num.multiply(30, DAY))
 
 export const billingPlans = () =>
 	Schema.decodeSync(Schema.Array(CatalogPlan))([
@@ -79,9 +79,9 @@ export const trialCustomer = (nowMs: number) =>
 				},
 				status: "active",
 				addOn: false,
-				trialEndsAt: nowMs + 9 * DAY,
-				currentPeriodStart: nowMs - 5 * DAY,
-				currentPeriodEnd: nowMs + 9 * DAY,
+				trialEndsAt: Num.sum(nowMs, Num.multiply(9, DAY)),
+				currentPeriodStart: Num.subtract(nowMs, Num.multiply(5, DAY)),
+				currentPeriodEnd: Num.sum(nowMs, Num.multiply(9, DAY)),
 			},
 		],
 		balances: {
@@ -106,7 +106,14 @@ export const billingUsage = () =>
 export const billingDaily = (days = 19) =>
 	Schema.decodeSync(DailySpendResponse)({
 		days: Arr.makeBy(days, (index) => ({
-			date: Str.slice(0, 10)(new Date(BILLING_CYCLE_START + index * DAY).toISOString()),
+			date: Str.slice(
+				0,
+				10,
+			)(
+				DateTime.formatIso(
+					DateTime.makeUnsafe(Num.sum(BILLING_CYCLE_START, Num.multiply(index, DAY))),
+				),
+			),
 			logsGB: 7.5,
 			tracesGB: 3.2,
 			metricsGB: 1,

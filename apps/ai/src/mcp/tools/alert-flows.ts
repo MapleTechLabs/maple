@@ -9,7 +9,7 @@ import {
 	type AlertRuleDocument,
 } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2AlertFlowGraph } from "@maple/domain/http/v2"
-import { Array as Arr, Effect, Option, Result, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Result, Schema } from "effect"
 import {
 	ALERT_FLOW_EXAMPLE,
 	ALERT_FLOW_GRAPH_DSL,
@@ -154,11 +154,11 @@ export function registerValidateAlertFlowTool(server: McpToolRegistrar) {
 	server.define({
 		name: "validate_alert_flow",
 		title: "Validate Alert Flow",
-		description:
+		description: `${
 			"Check an alert flow graph without saving it: structure (unknown nodes or ports, loops, unreachable nodes) and that every rule, destination, chain and status page exists. " +
 			"Lists every issue with its node so all can be fixed in one pass, plus the graph as sentences. " +
-			"Build a flow in this order: list_alert_rules, list_alert_destinations and list_escalation_chains for ids; validate_alert_flow; backtest_alert_flow; upsert_alert_flow. " +
-			ALERT_FLOW_EXAMPLE,
+			"Build a flow in this order: list_alert_rules, list_alert_destinations and list_escalation_chains for ids; validate_alert_flow; backtest_alert_flow; upsert_alert_flow. "
+		}${ALERT_FLOW_EXAMPLE}`,
 		parameters: Schema.Struct({ graph: graphParam("The graph to check") }),
 		hints: { readOnly: true },
 		permission: "telemetry:read",
@@ -286,12 +286,12 @@ export function registerUpsertAlertFlowTool(server: McpToolRegistrar) {
 	server.define({
 		name: "upsert_alert_flow",
 		title: "Upsert Alert Flow",
-		description:
+		description: `${
 			"Create an alert flow, or update one when flow_id is given (omitted fields stay). While a flow is enabled and live its signal rules still evaluate but open no incidents of their own: the flow decides. A shadow flow leaves them alerting. " +
 			"from_rule_id upgrades an existing rule into a flow (its signal wired to its destinations and chain) to extend afterwards. " +
 			`Validate and backtest first (validate_alert_flow, backtest_alert_flow). ${shadowNote} ` +
-			"A graph with problems is refused with every issue listed. " +
-			ALERT_FLOW_EXAMPLE,
+			"A graph with problems is refused with every issue listed. "
+		}${ALERT_FLOW_EXAMPLE}`,
 		parameters: Schema.Struct({
 			flow_id: P.optionalResourceId("alertFlow", "The flow to update; omit to create one"),
 			name: P.optionalText(
@@ -508,7 +508,7 @@ export function registerListAlertFlowRunsTool(server: McpToolRegistrar) {
 			const flowId = yield* P.decodeResourceId("alertFlow", "flow_id")(params.flow_id)
 			// One run past the page says whether an older page exists.
 			const read = yield* flows
-				.listRuns(tenant.orgId, flowId, { limit: params.limit + 1, offset: params.offset })
+				.listRuns(tenant.orgId, flowId, { limit: Num.increment(params.limit), offset: params.offset })
 				.pipe(Effect.mapError(toFlowMcpError("list_alert_flow_runs")))
 			const runs = Arr.take(read, params.limit)
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "result.rowCount": runs.length })
@@ -517,7 +517,7 @@ export function registerListAlertFlowRunsTool(server: McpToolRegistrar) {
 				runs: Arr.map(runs, toAlertFlowRunRow),
 				total: runs.length,
 				offset: params.offset,
-				nextOffset: read.length > params.limit ? params.offset + params.limit : null,
+				nextOffset: read.length > params.limit ? Num.sum(params.offset, params.limit) : null,
 			}
 		}),
 		render: (output) => ({

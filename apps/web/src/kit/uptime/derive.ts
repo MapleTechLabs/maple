@@ -1,7 +1,7 @@
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import type { Tone } from "@maple/ui/lib/tone"
 import { formatSpan } from "../alert-time"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { UPTIME_CERTIFICATE_WARNING_DAYS } from "@maple/domain/uptime"
 import { type StatusPageDayBar, uptimePercent } from "@maple/domain/status-page"
@@ -32,11 +32,11 @@ export const STATUS_TONE = {
 } as const satisfies Record<DisplayStatus, Tone>
 
 /** A cadence in seconds as `30s`, `5m`, `24h`. */
-export const formatEvery = (seconds: number): string => formatSpan(seconds * 1000)
+export const formatEvery = (seconds: number): string => formatSpan(Num.multiply(seconds, 1000))
 
 const sinceChange = (monitor: UptimeMonitor, nowMs: number): string | null => {
 	const changed = monitor.state.status_changed_at
-	return changed === null ? null : formatSpan(nowMs - toEpochMs(changed))
+	return changed === null ? null : formatSpan(Num.subtract(nowMs, toEpochMs(changed)))
 }
 
 /** The chip text, sentence case: "Down 6m", "Degraded", "Paused". */
@@ -96,7 +96,9 @@ export const targetLine = (monitor: UptimeMonitor, nowMs: number): string => {
 		case "heartbeat": {
 			const ping = monitor.state.last_ping_at
 			const pinged =
-				ping === null ? "no ping yet" : `last ping ${formatSpan(nowMs - toEpochMs(ping))} ago`
+				ping === null
+					? "no ping yet"
+					: `last ping ${formatSpan(Num.subtract(nowMs, toEpochMs(ping)))} ago`
 			return `${heartbeatScheduleLabel(config)}, ${formatEvery(config.grace_seconds)} grace · ${pinged}`
 		}
 	}
@@ -121,19 +123,23 @@ export const requestLine = (monitor: UptimeMonitor): string => {
 
 /** Share of passing checks, or `null` with none. */
 export const uptimeShare = (recent: ReadonlyArray<RecentCheck>): number | null =>
-	recent.length === 0 ? null : Arr.filter(recent, (check) => check.ok).length / recent.length
+	recent.length === 0
+		? null
+		: Num.divideUnsafe(Arr.filter(recent, (check) => check.ok).length, recent.length)
 
 /** `99.98%` over daily bars, floored like the public page so downtime never reads 100; null without checks. */
 export const formatDaysUptime = (days: ReadonlyArray<StatusPageDayBar>): string | null => {
 	const percent = uptimePercent(days)
-	return percent === null ? null : `${(Math.floor(Number((percent * 100).toFixed(6))) / 100).toFixed(2)}%`
+	return percent === null
+		? null
+		: `${Num.divideUnsafe(Math.floor(Number(Num.multiply(percent, 100).toFixed(6))), 100).toFixed(2)}%`
 }
 
 /** `99.58%`; whole shares drop the decimals. */
 export const formatShare = (share: number | null): string => {
 	if (share === null) return "–"
 	// Rounded first: 11/20 * 100 is 55.00000000000001, which must still read "55%".
-	const percent = Math.round(share * 10_000) / 100
+	const percent = Num.divideUnsafe(Num.round(Num.multiply(share, 10_000), 0), 100)
 	return Number.isInteger(percent) ? `${percent}%` : `${percent.toFixed(2)}%`
 }
 
@@ -143,11 +149,16 @@ export type LatencyPercentiles = Readonly<{ p50: number | null; p95: number | nu
 export const latencyPercentiles = (recent: ReadonlyArray<RecentCheck>): LatencyPercentiles => {
 	const sorted = Arr.flatMap(recent, (check) =>
 		check.duration_ms === null ? [] : [check.duration_ms],
-	).sort((a, b) => a - b)
+	).sort((a, b) => Num.subtract(a, b))
 	const at = (q: number) =>
 		sorted.length === 0
 			? null
-			: (sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * q) - 1)] ?? null)
+			: (sorted[
+					Num.ReducerMin.combine(
+						Num.decrement(sorted.length),
+						Num.decrement(Math.ceil(Num.multiply(sorted.length, q))),
+					)
+				] ?? null)
 	return { p50: at(0.5), p95: at(0.95), p99: at(0.99) }
 }
 
@@ -165,14 +176,19 @@ export const checkHealth = (
 	medianMs: number | null,
 ): CheckHealth => {
 	if (checks.total === 0) return "none"
-	if (checks.failed > 0) return checks.failed * 2 >= checks.total ? "mostlyFailed" : "someFailed"
+	if (checks.failed > 0)
+		return Num.multiply(checks.failed, 2) >= checks.total ? "mostlyFailed" : "someFailed"
 	if (checks.latencyMs === null || medianMs === null || medianMs <= 0) return "fast"
-	if (checks.latencyMs > medianMs * SLOW_FACTOR) return "slow"
-	return checks.latencyMs > medianMs * SLOWER_FACTOR ? "slower" : "fast"
+	if (checks.latencyMs > Num.multiply(medianMs, SLOW_FACTOR)) return "slow"
+	return checks.latencyMs > Num.multiply(medianMs, SLOWER_FACTOR) ? "slower" : "fast"
 }
 
 export const formatMs = (ms: number | null): string =>
-	ms === null ? "–" : Math.round(ms) >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`
+	ms === null
+		? "–"
+		: Num.round(ms, 0) >= 1000
+			? `${Num.divideUnsafe(ms, 1000).toFixed(2)} s`
+			: `${Num.round(ms, 0)} ms`
 
 /** The status segments of the Uptime tab. */
 export type StatusFilter = "all" | "down" | "degraded" | "paused"
@@ -227,11 +243,14 @@ export const certificateSummary = (
 	if (certificate === undefined) return null
 	const expiresAt = toEpochMs(certificate.expires_at)
 	const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(expiresAt)
-	const days = Math.floor((expiresAt - nowMs) / DAY_MS)
+	const days = Math.floor(Num.divideUnsafe(Num.subtract(expiresAt, nowMs), DAY_MS))
 	if (expiresAt <= nowMs) return { text: `Expired ${date}`, tone: "crit" }
 	const left = days === 0 ? "expires today" : days === 1 ? "1 day left" : `${days} days left`
 	return {
 		text: `${date} (${left})`,
-		tone: expiresAt - nowMs < UPTIME_CERTIFICATE_WARNING_DAYS * DAY_MS ? "warn" : null,
+		tone:
+			Num.subtract(expiresAt, nowMs) < Num.multiply(UPTIME_CERTIFICATE_WARNING_DAYS, DAY_MS)
+				? "warn"
+				: null,
 	}
 }

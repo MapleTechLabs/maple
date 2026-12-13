@@ -2,7 +2,7 @@
 import { UiSchema } from "effect/ui"
 import { formatRate } from "@maple/ui/lib/format"
 import { BrowserHost, Html } from "effect/ui/html"
-import { Array as Arr, Effect, Fiber, Layer, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Fiber, Layer, Option, Record as Rec, Schema } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import {
 	DEFAULT_BENCH_PARAMS,
@@ -228,7 +228,7 @@ describe("service map in the browser", () => {
 		start()
 		await vi.waitFor(() => expect(document.querySelector(".react-flow__edge-path")).not.toBeNull())
 		const { nodes } = laidOut().graph
-		const peak = Arr.reduce(nodes, 0, (max, node) => Math.max(max, node.data.throughput))
+		const peak = Arr.reduce(nodes, 0, (max, node) => Num.ReducerMax.combine(max, node.data.throughput))
 		expect(peak).toBeGreaterThan(0)
 		for (const { id, data } of nodes) {
 			const meter = document.querySelector(`[data-testid="rf__node-${id}"] [role="meter"]`)

@@ -11,12 +11,12 @@ import { Label } from "@maple/views/kit/Label"
 import { Spaced } from "@maple/views/kit/Spaced"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Effect, Option, String as Str } from "effect"
+import { Number as Num, Effect, Option, String as Str } from "effect"
 
 // `ImageDropzone` (Effect UI), as `page/kit/image-dropzone`: an image picker with a drop target and
 // a preview. The parent owns `isDragging` and checks the picked file (`checkImageFile`).
 
-const MAX_BYTES = 10 * 1024 * 1024
+const MAX_BYTES = Num.multiply(Num.multiply(10, 1024), 1024)
 const ACCEPT = "image/png,image/jpeg,image/webp,image/gif"
 const DEFAULT_HINT = "Drop an image or click to upload. PNG, JPG, WEBP or GIF, up to 10 MB."
 
@@ -25,7 +25,9 @@ export const checkImageFile = (file: File): Option.Option<string> =>
 	!Str.startsWith("image/")(file.type)
 		? Option.some("Please choose an image file")
 		: file.size > MAX_BYTES
-			? Option.some(`Image must be ${Math.round(MAX_BYTES / (1024 * 1024))} MB or smaller`)
+			? Option.some(
+					`Image must be ${Num.round(Num.divideUnsafe(MAX_BYTES, Num.multiply(1024, 1024)), 0)} MB or smaller`,
+				)
 			: Option.none()
 
 /** Opens the hidden input's picker (the browser allows it during the click that asked). */

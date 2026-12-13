@@ -8,6 +8,7 @@
 import { createHash, timingSafeEqual } from "node:crypto"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
+	Number as Num,
 	Array as Arr,
 	Config,
 	Effect,
@@ -45,7 +46,7 @@ export const isValidHopBearer = (
 	if (Option.isNone(space)) return false
 	const scheme = Str.slice(0, space.value)(authorizationHeader)
 	if (Str.toLowerCase(scheme) !== "bearer") return false
-	const token = Str.trim(Str.slice(space.value + 1)(authorizationHeader))
+	const token = Str.trim(Str.slice(Num.increment(space.value))(authorizationHeader))
 	return token.length > 0 && secretsEqual(token, expectedSecret)
 }
 
@@ -81,7 +82,7 @@ export const workerSecretFor = (env: Record<string, unknown>, name: string) =>
 export const thrownMessage = (error: HttpClientError.HttpClientError): string => {
 	const messageOf = (value: unknown, depth: number): string | undefined =>
 		depth < 8 && Predicate.hasProperty(value, "cause") && value.cause !== undefined
-			? messageOf(value.cause, depth + 1)
+			? messageOf(value.cause, Num.increment(depth))
 			: value instanceof Error
 				? value.message
 				: typeof value === "string"
@@ -99,7 +100,7 @@ export const readBoundedFailureBody = (
 		Stream.decodeText(),
 		Stream.scan(
 			() => "",
-			(head: string, text: string) => head + text,
+			(head: string, text: string) => `${head}${text}`,
 		),
 		Stream.takeUntil((head) => head.length >= maxChars),
 		Stream.runLast,

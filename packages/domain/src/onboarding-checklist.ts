@@ -6,11 +6,14 @@
 // Steps are verified from what the org actually did (telemetry arrived, an installation is
 // active, a rule exists), never from a self-reported flag: the reward has a price.
 
-import { Schema, Array as Arr } from "effect"
+import { Number as Num, Schema, Array as Arr } from "effect"
 import { HttpTaggedError } from "./http/error-policy"
 
 /** How long after org creation the reward stays claimable (14 days, aligned with the free trial). */
-export const ONBOARDING_REWARD_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
+export const ONBOARDING_REWARD_WINDOW_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(14, 24), 60), 60),
+	1000,
+)
 export const ONBOARDING_REWARD_AMOUNT_USD = 30
 /** Id of the Autumn reward the API applies to the org's subscription; defined in `apps/api/autumn.config.ts`. */
 export const ONBOARDING_REWARD_ID = "onboarding_checklist"
@@ -116,7 +119,7 @@ const stepCompleted = (id: OnboardingChecklistStepId, inputs: OnboardingChecklis
 
 /** Whether the reward window is still open at `nowMs`. The deadline itself is inside. */
 export const onboardingRewardWindowOpen = (orgCreatedAtMs: number | null, nowMs: number): boolean =>
-	orgCreatedAtMs !== null && nowMs <= orgCreatedAtMs + ONBOARDING_REWARD_WINDOW_MS
+	orgCreatedAtMs !== null && nowMs <= Num.sum(orgCreatedAtMs, ONBOARDING_REWARD_WINDOW_MS)
 
 export const evaluateOnboardingChecklist = (
 	inputs: OnboardingChecklistInputs,
@@ -138,7 +141,7 @@ export const evaluateOnboardingChecklist = (
 	const completedCount = Arr.filter(required, (step) => step.completed).length
 	const totalCount = required.length
 	const deadlineAtMs =
-		inputs.orgCreatedAtMs === null ? null : inputs.orgCreatedAtMs + ONBOARDING_REWARD_WINDOW_MS
+		inputs.orgCreatedAtMs === null ? null : Num.sum(inputs.orgCreatedAtMs, ONBOARDING_REWARD_WINDOW_MS)
 
 	// Precedence: a claim is final whatever the clock says; an org past its window (or of unknown
 	// age) is out whatever it did; only then does completeness matter.

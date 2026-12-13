@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { ControlKey } from "./frameworks"
 import type { ComplianceCoverageKey, ComplianceSignalSource } from "./signals"
 
@@ -386,7 +386,7 @@ export const securityHubControlMatches = (controls: ReadonlyArray<string>, contr
 const categoryOf = (type: string): string =>
 	Option.match(Str.lastIndexOf("/")(type), {
 		onNone: () => type,
-		onSome: (index) => Str.slice(index + 1)(type),
+		onSome: (index) => Str.slice(Num.increment(index))(type),
 	})
 
 /** Whether a finding's source and type fit a `finding` match. */

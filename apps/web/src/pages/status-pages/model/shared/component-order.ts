@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 // Where a component sits: groups listed where their first member is, members in page order, and
 // a move only ever within the row's group. The builder and Settings > Monitors share it.
@@ -40,13 +40,15 @@ export const moved = <A extends Groupable>(
 	const item = Arr.findFirst(components, (component) => component.id === componentId)
 	if (Option.isNone(item)) return null
 	const group = Arr.filter(components, (component) => component.group === item.value.group)
-	const to = Math.min(Math.max(index, 0), group.length - 1)
+	const to = Num.ReducerMin.combine(Num.ReducerMax.combine(index, 0), Num.decrement(group.length))
 	if (to === group.indexOf(item.value)) return null
 	const rest = Arr.filter(group, (component) => component.id !== componentId)
 	const order = [...Arr.take(rest, to), item.value, ...Arr.drop(rest, to)]
 	// The group's slots in page order, filled with its new order.
 	return Arr.mapAccum(components, 0, (rank, component): [number, A] =>
-		component.group === item.value.group ? [rank + 1, order[rank] ?? component] : [rank, component],
+		component.group === item.value.group
+			? [Num.increment(rank), order[rank] ?? component]
+			: [rank, component],
 	)[1]
 }
 
@@ -65,7 +67,7 @@ export const movedGroup = <A extends Groupable>(
 ): ReadonlyArray<A> | null => {
 	const groups = groupOrder(components)
 	const from = groups.indexOf(group)
-	const to = Math.min(Math.max(index, 0), groups.length - 1)
+	const to = Num.ReducerMin.combine(Num.ReducerMax.combine(index, 0), Num.decrement(groups.length))
 	if (from === -1 || from === to) return null
 	const rest = Arr.filter(groups, (entry) => entry !== group)
 	const order = [...Arr.take(rest, to), group, ...Arr.drop(rest, to)]

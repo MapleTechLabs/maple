@@ -17,7 +17,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { HStack } from "@maple/views/kit/Stack"
 import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Number as Num, Option, Record as Rec, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { resolveWindow, type TimeWindow } from "../../data/time-range"
@@ -779,7 +779,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		},
 		CompletedSaveFacetsHint: ($) => $.model,
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({
 				refreshVersion,
 				isReloading: true,
@@ -825,7 +825,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		Revived: ($) => {
 			const isRuntimeFailed = $.model.chartRuntime._tag === "Failed"
 			const revived = $.evolve({
-				visit: $.model.visit + 1,
+				visit: Num.increment($.model.visit),
 				home: initHome,
 				refreshVersion: 0,
 				isReloading: false,
