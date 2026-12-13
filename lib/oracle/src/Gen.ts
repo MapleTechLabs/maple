@@ -39,9 +39,9 @@ export const oneOf = <G extends Arr.NonEmptyReadonlyArray<Arb<unknown>>>(
 
 type Weighted = { readonly arbitrary: Arb<unknown>; readonly weight: number }
 const weightSlots = 1_000_000
-/** Pick a branch with probability proportional to its weight (to one in a million: a positive weight
- * below that still gets one slot), shrinking toward the first positive branch. Weights are finite
- * and non-negative, a zero weight is never picked. */
+/** Pick a branch with probability proportional to its weight, rounded to millionths, shrinking
+ * toward the first positive branch. Every positive weight gets at least one millionth, so tiny
+ * weights beside a huge one are over-weighted up to that floor. A zero weight is never picked. */
 export const weighted = <G extends Arr.NonEmptyReadonlyArray<Weighted>>(
 	...items: G
 ): Arb<Value<G[number]["arbitrary"]>> => {
