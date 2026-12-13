@@ -136,6 +136,18 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 			)
 			if (make) implement(service, ts.isPropertyAssignment(make) ? make.initializer : make)
 		}
+		// Layer.effect(this, this.make) reuses the factory declared on the service.
+		if (ts.isClassDeclaration(node)) {
+			for (const member of node.members) {
+				if (
+					ts.isPropertyDeclaration(member) &&
+					member.name.getText() === "make" &&
+					member.modifiers?.some(ts.isStaticKeyword) &&
+					member.initializer
+				)
+					implement(service, member.initializer)
+			}
+		}
 	}
 
 	function read(node: ts.Node, ref: ts.Expression | undefined, via: string) {
@@ -186,7 +198,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 				case "use":
 				case "useSync":
 				case "pipe":
-					if (name.text !== "pipe" || ts.isIdentifier(receiver)) read(node, receiver, name.text)
+					read(node, receiver, name.text)
 					break
 				case "service":
 				case "serviceOption":

@@ -89,6 +89,22 @@ test("audit the implementation graph, with separate identities for aliases and s
 			"apps/api/src/routes/orders.test.ts",
 			'import { Orders } from "../../../../packages/core/src"; Orders.useSync(x => x)',
 		)
+		write(
+			"packages/core/src/static.ts",
+			`
+			import { Context, Effect, Layer } from "effect"
+			import * as Billing from "./billing"
+			export class LocalControl extends Context.Service<LocalControl, {}>()("control") {
+				static readonly make = Effect.gen(function* () {
+					yield* Billing.Unrelated
+					return {}
+				})
+				static readonly layer = Layer.effect(this, this.make)
+			}
+			export const open = LocalControl.make.pipe(Effect.scoped)
+			export const read = Billing.Unrelated.pipe(Effect.asVoid)
+			`,
+		)
 		const run = (...args: string[]) =>
 			execFileSync(
 				"node",
@@ -100,9 +116,9 @@ test("audit the implementation graph, with separate identities for aliases and s
 				{ cwd, encoding: "utf8", stdio: "pipe" },
 			)
 		const result: ReturnType<typeof jsonReport> = JSON.parse(run("--json"))
-		expect(result.files).toBe(6)
-		expect(result.services).toHaveLength(6)
-		expect(result.consumers.map((a) => a.via)).toEqual(["yield*", "use", "serviceOption"])
+		expect(result.files).toBe(7)
+		expect(result.services).toHaveLength(7)
+		expect(result.consumers.map((a) => a.via)).toEqual(["yield*", "use", "serviceOption", "make", "pipe"])
 		expect(result.findings.map((f) => f.rule)).toEqual([
 			"direct-storage",
 			"direct-storage",
@@ -126,12 +142,21 @@ test("audit the implementation graph, with separate identities for aliases and s
 			"yield*",
 			"serviceOption",
 		])
-		expect(run()).toContain("6 Effect keys, 4 service dependencies")
+		expect(run()).toContain("7 Effect keys, 5 service dependencies")
 		expect(() => run("--tree", "Reader", "--json")).toThrow("Choose either")
+		const control = result.services.find((s) => s.name === "LocalControl")
+		expect(control?.implementations).toMatchObject([{ file: "packages/core/src/static.ts", lines: 4 }])
+		expect(control?.accesses).toMatchObject([
+			{ target: "packages/core/src/billing.ts#Unrelated", via: "yield*" },
+		])
+		expect(result.consumers.filter((access) => access.file.endsWith("/static.ts"))).toMatchObject([
+			{ target: "packages/core/src/static.ts#LocalControl", via: "make" },
+			{ target: "packages/core/src/billing.ts#Unrelated", via: "pipe" },
+		])
 	} finally {
 		rmSync(cwd, { recursive: true, force: true })
 	}
-})
+}, 30_000)
 
 function service(name: string): Service {
 	return { file: "app.ts", line: 1, id: name, name, key: name, implementations: [] }
