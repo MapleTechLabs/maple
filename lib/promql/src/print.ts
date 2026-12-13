@@ -123,6 +123,14 @@ const PRECEDENCE = {
 	"^": 6,
 } satisfies Record<BinaryOp, number>
 
+/** The number a chain of signs over a number literal reads as, if `expr` is one. */
+const foldedLiteral = (expr: Expr): number | undefined => {
+	if (expr.type === "NumberLiteral") return expr.value
+	if (expr.type !== "Unary") return undefined
+	const inner = foldedLiteral(expr.expr)
+	return inner === undefined ? undefined : expr.op === "-" ? -inner : inner
+}
+
 /** A binary operand, parenthesized only where precedence or associativity would regroup it. */
 const operand = (child: Expr, parentOp: BinaryOp, side: "lhs" | "rhs"): string => {
 	const parent = PRECEDENCE[parentOp]
@@ -132,6 +140,10 @@ const operand = (child: Expr, parentOp: BinaryOp, side: "lhs" | "rhs"): string =
 		const regroups = own < parent || (own === parent && (rightAssoc ? side === "lhs" : side === "rhs"))
 		return regroups ? `(${print(child)})` : print(child)
 	}
+	// Signs on a number fold into it, so `--1 ^ b` and `+2 ^ b` have the bases 1 and 2.
+	const literal = foldedLiteral(child)
+	if (literal !== undefined && child.type === "Unary" && parentOp === "^" && side === "lhs")
+		return operand({ type: "NumberLiteral", value: literal }, parentOp, side)
 	// `-a ^ b` and `-2 ^ b` are `-(a ^ b)`, so a negated base needs its parentheses.
 	const negated =
 		child.type === "Unary" ||
