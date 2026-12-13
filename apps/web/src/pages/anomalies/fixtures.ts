@@ -6,9 +6,8 @@ import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import {
 	GetAnomalyIncident,
 	GetAnomalyTimeseries,
@@ -46,15 +45,6 @@ const fixtureData = (answers: AnomalyAnswers) =>
 		CreateInvestigation.toLayer(() => Effect.never),
 		ResolveIncident.toLayer(() => Effect.never),
 		SetIncidentIssue.toLayer(() => Effect.never),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const anomalyFixtureLayer = (answers: AnomalyAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The fixture anomaly's page props at UTC on a desktop viewport; `grants` makes the page read the session. */

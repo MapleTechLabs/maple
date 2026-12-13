@@ -28,11 +28,6 @@ export interface TopOperationsOpts {
 	readonly environment?: string | undefined
 }
 
-export interface TopOperationsOutput {
-	readonly name: string
-	readonly value: number
-}
-
 const durationMs = <N extends number | null>(col: CH.Expr<N>) => col.div(1000000)
 
 const metricExpr = (

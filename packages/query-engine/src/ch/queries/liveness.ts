@@ -25,24 +25,13 @@
 // row schemas are built from `CHNumber` — compile with them or BYO-CH orgs get
 // arithmetic over strings.
 
-import { type DateTime, Schema } from "effect"
+import { Schema } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, param, unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import { CHNumber } from "../schema"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { utcHourFloor } from "./query-helpers"
-
-export interface ServiceLivenessOutput {
-	/** Distinct minutes in the window that carried at least one span. */
-	readonly minutesWithData: number
-	readonly spanCount: number
-	readonly estimatedSpanCount: number
-	readonly errorCount: number
-	readonly estimatedErrorCount: number
-	/** The newest minute with spans; the Unix epoch when the window is empty. */
-	readonly lastSeen: DateTime.Utc
-}
 
 export interface ServiceLivenessOpts {
 	/** Narrow to one deployment environment. Omit to span all of them. */

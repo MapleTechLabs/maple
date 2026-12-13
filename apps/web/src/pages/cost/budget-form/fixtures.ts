@@ -5,9 +5,8 @@ import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Stream } from "effect"
 import { formFromBudget, formFromSearch } from "./derive"
 import type { Form } from "./form"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { AlertDestinationRows } from "../../../queries/alerts"
 import {
 	GetCostBudget,
@@ -41,14 +40,6 @@ const fixtureData = (answers: BudgetFormAnswers) =>
 		RefreshCostBudget.toLayer(() => Effect.void),
 		RefreshBudgetFormOptions.toLayer(() => Effect.void),
 		SaveCostBudget.toLayer(() => Effect.never),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const budgetFormFixtureLayer = (answers: BudgetFormAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The page's props in `orgId` at UTC on a desktop viewport; on a session unless self-hosted. */

@@ -1,5 +1,5 @@
 /**
- * The fixture week (`fixture-week.ts`) as the users API answers it, so tests, parity renders and the
+ * The fixture week (`fixture-week.ts`) as the users API answers it, so tests and the
  * lab feed the pages the same rows the warehouse would: filtered by the request's inputs.
  */
 import {
@@ -18,7 +18,7 @@ import {
 import { Number as Num, Array as Arr, Option, Order, Record, Schema, String as Str } from "effect"
 import type { UserDetail, UserProfile, UserRow } from "./data"
 import { filterUsers, scopeDetail, usersFacets, usersSummary } from "./fixture-filter"
-import { USER_CALENDAR, USER_DETAIL, USER_ROWS, USERS_NOW, USERS_SUMMARY } from "./fixture-week"
+import { USER_CALENDAR, USER_ROWS, USERS_NOW, USERS_SUMMARY } from "./fixture-week"
 
 const DAY_MS = 86_400_000
 
@@ -257,9 +257,6 @@ export const fixtureUser = (detail: UserDetail, namespace: string | null = null)
 		},
 	}
 }
-
-/** Maya's answers, the lab's main user. */
-export const MAYA_ANSWERS = fixtureUser(USER_DETAIL)
 
 /** Maya's last year, as the calendar read answers. */
 export const MAYA_CALENDAR = { days: USER_CALENDAR, indexed: true }

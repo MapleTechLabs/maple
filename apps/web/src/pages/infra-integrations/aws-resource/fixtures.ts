@@ -11,7 +11,7 @@ import {
 	RetryAwsSeries,
 } from "../../../queries/aws-infra"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
 import { type AwsResourceAnswers, NOW } from "./fixture-data"
 
@@ -25,10 +25,6 @@ const resourceData = (answers: AwsResourceAnswers) =>
 		RefreshAwsInfra.toLayer(() => Effect.void),
 		RetryAwsSeries.toLayer(() => Effect.void),
 	)
-
-/** Every service the resource page needs, app requests dropped. */
-export const awsResourceFixtureLayer = (answers: AwsResourceAnswers) =>
-	Layer.mergeAll(resourceData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const awsResourceIslandLayers = (answers: AwsResourceAnswers) =>

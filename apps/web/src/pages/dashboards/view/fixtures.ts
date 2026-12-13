@@ -6,15 +6,8 @@ import type * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Record as Rec, Stream } from "effect"
-import {
-	appRequestsLayer,
-	CloseRailSheet,
-	Navigate,
-	ReconnectOrgCollections,
-	ShowToast,
-} from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	DashboardBoardSnapshot,
@@ -71,7 +64,7 @@ const endpointOf = (widget: DashboardDocument["widgets"][number]): string | null
 		: null
 }
 
-/** Each endpoint's answer, as the baselines answered it: tiles sharing a request take the last one. */
+/** Tiles sharing a request take the last answer for that endpoint. */
 const answersOf = (c: ViewCase): Readonly<Record<string, Readonly<{ widgetId: string }>>> =>
 	Rec.fromEntries(
 		Arr.flatMap(c.document?.widgets ?? [], (widget) => {
@@ -96,7 +89,7 @@ const tileLayer = (c: ViewCase) => {
 	})
 }
 
-/** A lab's own answers in place of the baselines' (the Google Cloud board's series and options). */
+/** The lab can supply its own series and options for the Google Cloud board. */
 export type FixtureReads = Readonly<{
 	tiles?: Layer.Layer<ReadTemplateTile>
 	/** What the tiles draw over their plots; no deploys, no exemplars and unanswered commits by default. */
@@ -108,7 +101,7 @@ export type FixtureReads = Readonly<{
 	live?: Layer.Layer<LiveDashboardBoard>
 	/** Where a drop's layout write lands; nowhere by default. */
 	layoutWrites?: Layer.Layer<UpdateBoardLayouts>
-	/** The real chart runtime and theme colours, so a lab's charts draw (the baselines keep them loading). */
+	/** The real chart runtime and theme colours, so a lab's charts draw. */
 	isChartReady?: boolean
 }>
 
@@ -152,17 +145,6 @@ const fixtureData = (c: ViewCase, reads: FixtureReads = {}) =>
 		RestoreBoardVersion.toLayer(() => Effect.never),
 		ReadDashboardVersions.toLayer(() => Effect.never),
 		ReadDashboardVersionSnapshot.toLayer(() => Effect.never),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const viewFixtureLayer = (c: ViewCase) =>
-	Layer.mergeAll(
-		fixtureData(c),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		ReconnectOrgCollections.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The view's props in `orgId` at UTC on a desktop viewport, with a session: controls follow the grants. */

@@ -36,7 +36,6 @@ import {
 	ListServiceUptimeMonitors,
 	ResolveServiceDetailWindow,
 } from "../../queries/service-detail"
-import { silentRequests } from "../metrics/fixtures"
 import type { Answer, DetailAnswers, DetailState } from "./detail-fixture-states"
 import { RefreshServiceDetail, RetryServiceDetail } from "./messages"
 
@@ -113,10 +112,6 @@ const detailData = (answers: DetailAnswers, nowMs: number) =>
 		RefreshServiceDetail.toLayer(() => Effect.void),
 		RetryServiceDetail.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const serviceDetailFixtureLayer = (answers: DetailAnswers, nowMs: number) =>
-	Layer.mergeAll(detailData(answers, nowMs), silentRequests)
 
 /** The page's reads with the real app requests, for the shell lab's island. */
 export const serviceDetailIslandLayers = (answers: DetailAnswers, nowMs: number) =>

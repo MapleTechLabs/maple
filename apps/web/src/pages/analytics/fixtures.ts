@@ -4,9 +4,8 @@
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Effect, Layer, Schema, Stream } from "effect"
-import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext, type MediaFlags } from "../../context"
-import { Outbox } from "../../outbox"
 import {
 	type AnalyticsSlot,
 	type AnalyticsWindow,
@@ -115,18 +114,6 @@ const data = ({ answer, presence, window }: Answers) =>
 		RefreshAnalytics.toLayer(() => Effect.void),
 		RefetchAnalytics.toLayer(() => Effect.void),
 	)
-
-/** Every app request dropped: no root to answer them. */
-const silent = Layer.mergeAll(
-	ShowToast.toLayer(() => Effect.void),
-	Navigate.toLayer(() => Effect.void),
-	PinNamespace.toLayer(() => Effect.void),
-	CloseRailSheet.toLayer(() => Effect.void),
-	Outbox.silent,
-)
-
-/** Every service the page needs, app requests dropped. */
-export const analyticsFixtureLayer = (answers: Answers) => Layer.mergeAll(data(answers), silent)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const analyticsIslandLayers = (answers: Answers) => [data(answers), ...appRequestsLayer] as const

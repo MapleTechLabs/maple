@@ -11,7 +11,7 @@ import {
 	ReadRailwaySeries,
 	RefreshRailway,
 } from "../../../queries/railway"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
 import { NOW, SERVICE_ID, type ServiceAnswers, type ServiceSearch } from "./fixture-data"
 
@@ -35,10 +35,6 @@ const serviceData = (answers: ServiceAnswers) =>
 		RefreshRailway.toLayer(() => Effect.void),
 		chartEnv(answers),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const serviceFixtureLayer = (answers: ServiceAnswers) =>
-	Layer.mergeAll(serviceData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const serviceIslandLayers = (answers: ServiceAnswers) =>

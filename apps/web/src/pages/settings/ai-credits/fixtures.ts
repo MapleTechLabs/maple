@@ -5,12 +5,10 @@ import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Schema } from "effect"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { ReadAiCreditUsage } from "../../../queries/ai-credits"
 import { AiCreditsPageNoDeps, RetryAiCreditUsage } from "./AiCreditsPage"
 
 const REPO = "00000000-0000-4000-8000-000000000001"
-const OTHER_REPO = "00000000-0000-4000-8000-000000000002"
 
 /** This cycle's AI credit usage with code review spend; `overrides` replace top-level fields. */
 export const aiCreditUsageFixture = (overrides: Readonly<Record<string, unknown>> = {}) =>
@@ -57,37 +55,6 @@ export const aiCreditUsageFixture = (overrides: Readonly<Record<string, unknown>
 		...overrides,
 	})
 
-/** Two repositories, every review priced: the repository line shows under each pull request. */
-export const twoRepositoriesFixture = () =>
-	aiCreditUsageFixture({
-		codeReview: {
-			reviews: 3,
-			pullRequests: 2,
-			credits: 1,
-			unpricedReviews: 0,
-			reReviews: 1,
-			reReviewCredits: 0.2,
-			repositories: [
-				{ repositoryId: REPO, fullName: "acme/web", pullRequests: 1, reviews: 2, credits: 0.6 },
-				{ repositoryId: OTHER_REPO, fullName: "acme/api", pullRequests: 1, reviews: 1, credits: 0.4 },
-			],
-			topPullRequests: [
-				{
-					repositoryId: OTHER_REPO,
-					fullName: "acme/api",
-					number: 7,
-					title: "Fix auth",
-					url: "https://github.com/acme/api/pull/7",
-					reviews: 1,
-					credits: 0.4,
-				},
-			],
-		},
-	})
-
-/** Chat only, no code review. */
-export const noReviewFixture = () => aiCreditUsageFixture({ codeReview: null })
-
 /** Nothing spent and no reviews. */
 export const emptyFixture = () => aiCreditUsageFixture({ bySource: [], byModel: [], codeReview: null })
 
@@ -105,10 +72,6 @@ export const aiCreditsFixtureProps = (orgId: string) => ({
 	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
 	media: DESKTOP_MEDIA,
 })
-
-/** Every service the page needs. */
-export const aiCreditsFixtureLayer = (usage: FixtureUsage) =>
-	Layer.mergeAll(fixtureData(usage), Outbox.silent)
 
 /** The page on fixture data, for the shell lab. */
 export const aiCreditsFixturePage = (usage: FixtureUsage) =>

@@ -291,21 +291,6 @@ function containerScopeCondition(
 	}
 }
 
-// Container count + fleet-shape counts — the denominator behind "Top 50 of N"
-// and the browse summary band. Runs over the same WHERE as the list so the
-// band and the table agree; aggregates per container first so the counts are
-// exact rather than HLL estimates (see listPodsSummaryQuery).
-
-export interface ListContainersSummaryOutput {
-	readonly totalContainers: number
-	/** Peak of either percent ≥ 0.9 — matches severityLevel("crit") in the web app. */
-	readonly saturatedContainers: number
-	/** Peak of either percent in [0.6, 0.9). */
-	readonly elevatedContainers: number
-	/** Last scrape older than ten collection intervals (5 min at the 30s default). */
-	readonly staleContainers: number
-}
-
 export function listContainersSummaryQuery(opts: ListContainersOpts = {}) {
 	const perContainer = from(Datasources.metricsGauge)
 		.select(($) => ({
@@ -339,23 +324,6 @@ export interface ContainerDetailSummaryOpts {
 	containerName: string
 	/** Optional narrowing — container names collide across hosts. */
 	hostName?: string | undefined
-}
-
-export interface ContainerDetailSummaryOutput {
-	readonly containerName: string
-	readonly hostName: string
-	readonly containerId: string
-	readonly imageName: string
-	readonly composeProject: string
-	readonly composeService: string
-	readonly runtime: string
-	readonly sourceId: string
-	readonly firstSeen: DateTime.Utc
-	readonly lastSeen: DateTime.Utc
-	readonly cpuPct: number
-	readonly memoryPct: number
-	readonly cpuLimitCores: number
-	readonly uptimeSeconds: number
 }
 
 export function containerDetailSummaryQuery(opts: ContainerDetailSummaryOpts) {
@@ -395,14 +363,6 @@ export function containerDetailSummaryQuery(opts: ContainerDetailSummaryOpts) {
 export interface ContainerCountersSummaryOpts {
 	containerName: string
 	hostName?: string | undefined
-}
-
-export interface ContainerCountersSummaryOutput {
-	readonly memoryBytesAvg: number
-	readonly memoryLimitBytes: number
-	/** container.restarts is a cumulative counter — the window delta is max-min. */
-	readonly restartsDelta: number
-	readonly pidsAvg: number
 }
 
 export function containerCountersSummaryQuery(opts: ContainerCountersSummaryOpts) {
@@ -466,12 +426,6 @@ export interface ContainerGaugeTimeseriesOpts {
 	metricName: string
 	/** Divide the averaged value — 100 for docker percent gauges. */
 	divideBy?: number
-}
-
-export interface ContainerTimeseriesOutput {
-	readonly bucket: DateTime.Utc
-	readonly attributeValue: string
-	readonly avgValue: number
 }
 
 export function containerGaugeTimeseriesQuery(opts: ContainerGaugeTimeseriesOpts) {

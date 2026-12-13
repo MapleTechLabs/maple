@@ -18,7 +18,7 @@ import {
 } from "../../../lab/security-devices-fixture"
 import { appRequestsLayer } from "../../../app-requests"
 import { ListDevices, ReadDevicesClock } from "../../../queries/security-devices"
-import { SECURITY_NOW_MS, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS } from "../fixtures"
 import { DevicesPageNoDeps } from "./DevicesPage"
 import { RetryDevices } from "./messages"
 
@@ -32,10 +32,6 @@ const fixtureData = (devices: DevicesFixture) =>
 		RetryDevices.toLayer(() => Effect.void),
 	)
 
-/** Every service the page needs, app requests dropped. */
-export const devicesFixtureLayer = (devices: DevicesFixture) =>
-	Layer.mergeAll(fixtureData(devices), silentAppRequests)
-
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const devicesIslandFixturePage = (devices: DevicesFixture) =>
 	DevicesPageNoDeps.pipe(Component.provide([fixtureData(devices), ...appRequestsLayer]))
@@ -43,7 +39,6 @@ export const devicesIslandFixturePage = (devices: DevicesFixture) =>
 const ok = (devices: DevicesResponse): DevicesFixture => Effect.succeed(devices)
 const now = SECURITY_NOW_MS
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const DEVICES_STATES: ReadonlyArray<readonly [string, DevicesFixture]> = [
 	["premium", ok(premiumDevices(now))],
 	["free", ok(freeDevices(now))],

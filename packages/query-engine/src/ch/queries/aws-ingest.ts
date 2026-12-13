@@ -34,8 +34,6 @@ export const awsIngestRowSchema = Schema.Struct({
 	lastPointAt: Schema.String,
 })
 
-export type AwsIngestOutput = typeof awsIngestRowSchema.Type
-
 /** One connection's stored points per namespace and region. Params: orgId, connectionId, startTime, endTime. */
 export function awsIngestQuery() {
 	return from(Datasources.metricsSum)

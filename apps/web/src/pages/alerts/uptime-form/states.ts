@@ -1,11 +1,8 @@
 /** Data the uptime form's tests and lab draw: test runs, monitors to edit, the org's balance. */
 import type { V2UptimeMonitorTestResult } from "@maple/domain/http/v2"
-import type { MonitorAllowance } from "../../../kit/billing/uptime-allowance"
 import { httpMonitor, monitorId } from "../../../kit/uptime/test-monitors"
 
 export const ZONES: ReadonlyArray<string> = ["UTC", "Europe/Paris", "America/New_York"]
-
-export const ALLOWANCE: MonitorAllowance = { included: 10, used: 3, isBilledPastIncluded: true }
 
 export const PASSED_TEST: V2UptimeMonitorTestResult = {
 	object: "uptime_monitor.test_result",
@@ -41,24 +38,5 @@ export const POST_MONITOR = httpMonitor({
 		body: '{"ping":true}',
 		assertions: [],
 		timeout_ms: 10000,
-	},
-})
-
-export const MULTISTEP_MONITOR = httpMonitor({
-	id: monitorId(6),
-	name: "checkout-flow",
-	kind: "multistep",
-	config: {
-		type: "multistep",
-		steps: [
-			{
-				name: "Log in",
-				method: "POST",
-				url: "https://api.acme.dev/login",
-				headers: {},
-				assertions: [],
-			},
-			{ name: "Read cart", url: "https://api.acme.dev/cart", headers: {}, assertions: [] },
-		],
 	},
 })

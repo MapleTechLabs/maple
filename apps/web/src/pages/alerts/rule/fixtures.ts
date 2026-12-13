@@ -7,9 +7,8 @@ import { formatWarehouseDateTime } from "@maple/query-client"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Number as Num, Effect, Layer, Schema, Stream } from "effect"
 import { NOW, ruleId } from "../../../kit/alert-test-rows"
-import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { ListRecentDeliveries, ListRuleChecks, ResolveRuleWindow } from "../../../queries/alert-rule"
 import { ListActiveSilences, RulePreview } from "../../../queries/alerts-core"
 import { AlertDestinationRows } from "../../../queries/alerts"
@@ -90,16 +89,6 @@ export const ruleFixtureData = (answers: RuleAnswers) =>
 		SaveSilence.toLayer(() => Effect.never),
 		ListAlertFlows.toLayer(() => read(answers.flows)),
 		RefreshAlertFlows.toLayer(() => Effect.void),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const ruleFixtureLayer = (answers: RuleAnswers) =>
-	Layer.mergeAll(
-		ruleFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		ReconnectOrgCollections.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The page's props at UTC on a desktop viewport; the session is read when `answers` holds grants. */

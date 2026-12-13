@@ -1,4 +1,3 @@
-/** The Tools tab's states, as answers both page versions are drawn from (the lab's synthetic week). */
 import * as Num from "effect/Number"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import {
@@ -63,26 +62,3 @@ export type ToolsAnswers = Readonly<{
 }>
 
 export { failure }
-
-const loaded = { reads: "fixture", isChartReady: true } as const
-
-export const TOOLS_STATES: ReadonlyArray<readonly [string, ToolsAnswers]> = [
-	["loading", {}],
-	["failed", { reads: "failed", isChartReady: true }],
-	["charts-loading", { reads: "fixture" }],
-	["loaded", loaded],
-	["no-tools", { reads: "no-tools", isChartReady: true, presence: NO_TRACES }],
-	["breakdowns-failed", { reads: "breakdowns-failed", isChartReady: true }],
-	["series-failed", { reads: "series-failed", isChartReady: true }],
-	["failing", { ...loaded, search: { failing: true } }],
-	["scoped", { ...loaded, search: { tool: "read_file", model: "claude-sonnet-5" } }],
-	["searched", { ...loaded, search: { q: "file", service: "maple-slack-agent", env: "production" } }],
-	["latency-p95", { ...loaded, search: { metric: "duration", percentile: "p95" } }],
-	["errors-metric", { ...loaded, search: { metric: "error_rate" } }],
-	["sorted", { ...loaded, sorts: ["errors"] }],
-	["sorted-twice", { ...loaded, sorts: ["key", "key"] }],
-	[
-		"custom-range",
-		{ ...loaded, search: { startTime: TOOLS_WINDOW.startTime, endTime: TOOLS_WINDOW.endTime } },
-	],
-]
