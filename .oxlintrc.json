@@ -592,6 +592,12 @@
 								"group": ["./**", "../**", "!**/*.oracle-model"],
 								"allowTypeImports": true,
 								"message": "An oracle model never imports the code under test. Import types only, or another *.oracle-model file."
+							},
+							// The code under test is reachable by its package path too (`@maple/alerting-core/oncall`).
+							{
+								"group": ["@maple/**", "@maple-dev/**", "!@maple/oracle"],
+								"allowTypeImports": true,
+								"message": "An oracle model never imports Maple code, which may be the code under test. Import types only."
 							}
 						]
 					}

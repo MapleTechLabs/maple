@@ -102,12 +102,10 @@ export const parseBaselines = (
 			([line, n]) => {
 				const fields = Str.split(line, "\t")
 				const [key, count] = fields
-				return fields.length === 2 &&
-					key !== undefined &&
-					key !== "" &&
-					count !== undefined &&
-					COUNT.test(count)
-					? Effect.succeed([key, Number(count)] as const)
+				// 400 nines match COUNT but parse to Infinity, which no work could exceed.
+				const work = count !== undefined && COUNT.test(count) ? Number(count) : Number.NaN
+				return fields.length === 2 && key !== undefined && key !== "" && Number.isFinite(work)
+					? Effect.succeed([key, work] as const)
 					: Effect.fail(
 							new WorkBaselineError({
 								message: `line ${n} of the work file is not "key<TAB>count"`,

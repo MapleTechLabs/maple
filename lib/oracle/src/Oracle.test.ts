@@ -214,7 +214,13 @@ describe("Oracle runner", () => {
 		assert.deepStrictEqual(copy, { rows: [{ n: 1 }], f: identity })
 		const cyclic: Record<string, unknown> = {}
 		cyclic["self"] = cyclic
-		Arr.forEach([cyclic, new Map(), [new Set([1])]], (v, i) =>
+		const unloaded = {
+			value: 0,
+			get unused(): number {
+				throw new Error("not loaded")
+			},
+		}
+		Arr.forEach([cyclic, new Map(), [new Set([1])], unloaded], (v, i) =>
 			assert.isTrue(Option.isNone(Oracle.snapshot(v)), `refused[${i}]`),
 		)
 	})
@@ -488,6 +494,7 @@ describe("Oracle regression corpus", () => {
 			sparse,
 			extra,
 			cyclic,
+			Object.defineProperty({}, "n", { value: 11 }),
 		]
 		Arr.forEach(lossy, (v, i) => assert.isFalse(Oracle.survivesJson(v), `lossy[${i}]`))
 	})
@@ -693,6 +700,9 @@ describe("Oracle work bound", () => {
 				writeFileSync(file, "meta-work > constructed: zero\tfive\n")
 				const malformed = yield* underMutant(failing(all, "constructed: zero", values))
 				assert.include(malformed, "line 1 of the work file")
+				writeFileSync(file, `meta-work > constructed: zero\t${Str.repeat("9", 400)}\n`)
+				const infinite = yield* underMutant(failing(all, "constructed: zero", values))
+				assert.include(infinite, "line 1 of the work file")
 				const missing = yield* underMutant(
 					failing(all, "constructed: zero", {
 						MAPLE_ORACLE_WORK_FILE: join(scratch, "absent.tsv"),

@@ -485,7 +485,10 @@ export type Wiring<H, P, X, O, E, R, F, S> = (
  * compares by reference, so no copy could show its change. @internal
  */
 // BOUNDARY: snapshots any observed value; `Diff` compares it as unknown.
-export const snapshot = (value: unknown): Option.Option<unknown> => copyOf(value, new Set())
+export const snapshot = (value: unknown): Option.Option<unknown> => Option.flatten(copying(value))
+
+// A getter that throws during the copy leaves no faithful copy, the same as an uncopyable value.
+const copying = Option.liftThrowable((value: unknown) => copyOf(value, new Set()))
 
 const copyOf = (value: unknown, ancestors: ReadonlySet<object>): Option.Option<unknown> => {
 	if (!Predicate.isObjectOrArray(value)) return Option.some(value)
@@ -497,9 +500,10 @@ const copyOf = (value: unknown, ancestors: ReadonlySet<object>): Option.Option<u
 		: Option.none()
 }
 
-/** An object literal: no class prototype and no symbol keys, which JSON would drop. */
+/** An object literal: no class prototype, symbol keys or non-enumerable fields, which JSON would drop. */
 const isPlainRecord = (value: unknown): value is Readonly<Record<string, unknown>> => {
 	if (!Predicate.isObject(value) || Object.getOwnPropertySymbols(value).length > 0) return false
+	if (Object.getOwnPropertyNames(value).length !== Rec.keys(value).length) return false
 	const proto: unknown = Object.getPrototypeOf(value)
 	return proto === Object.prototype || proto === null
 }
