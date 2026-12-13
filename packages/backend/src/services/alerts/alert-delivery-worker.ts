@@ -973,11 +973,12 @@ export const makeAlertDeliveryWorker = (options: {
 			const recorded = (yield* sendLedger.sentFor(ledgerTarget)).get(row.deliveryKey)
 			if (recorded !== undefined) {
 				yield* Effect.annotateCurrentSpan("maple.delivery.ledger_hit", true)
-				// The first worker queued any all-clear before its stalled write; this one queues none twice.
+				// The first worker queued any all-clear before its stalled write; this one queues none
+				// twice. A late ticket it filed as resolved still needs none.
 				yield* finishLanded(row, destinationFor(row)?.type, ledgerResult(recorded), {
 					attemptedAt: recorded.attemptedAt,
 					landedAt: recorded.sentAt,
-					resolveIfLate: true,
+					resolveIfLate: recorded.resolveIfLate,
 				})
 				return
 			}
@@ -1161,9 +1162,11 @@ export const makeAlertDeliveryWorker = (options: {
 			)
 			const deliveryEnd = yield* now
 			// First, in its own write: the success write below can stall past the lease.
+			// A late ticket was already filed as resolved; any other page needs its all-clear.
+			const resolveIfLate = staleReason === undefined
 			yield* sendLedger.recordSent(
 				ledgerTarget,
-				{ attemptedAt: claimTime, sentAt: deliveryEnd },
+				{ attemptedAt: claimTime, sentAt: deliveryEnd, resolveIfLate },
 				result,
 			)
 			yield* Metric.update(
@@ -1172,11 +1175,10 @@ export const makeAlertDeliveryWorker = (options: {
 			)
 			yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, 1)
 
-			// A late ticket was already filed as resolved; any other page needs its all-clear.
 			const held = yield* finishLanded(row, destinationRow.type, result, {
 				attemptedAt: claimTime,
 				landedAt: deliveryEnd,
-				resolveIfLate: staleReason === undefined,
+				resolveIfLate,
 			})
 			if (!held) return
 
@@ -1425,7 +1427,8 @@ export const makeAlertDeliveryWorker = (options: {
 						destinationId: destinationRow.id,
 						deliveryKeys: Arr.map(claimed, (row) => row.deliveryKey),
 					},
-					{ attemptedAt: claimTime, sentAt: landedAt },
+					// A digest's stale pages are failed, not sent: every sent row needs its all-clear.
+					{ attemptedAt: claimTime, sentAt: landedAt, resolveIfLate: true },
 					{
 						providerMessage: result.providerMessage,
 						providerReference: result.providerReference,
@@ -1549,6 +1552,17 @@ export const makeAlertDeliveryWorker = (options: {
 				),
 			)).flat()
 			if (!Arr.isReadonlyArrayNonEmpty(claimed)) return
+			// An email digest's claims are renewed together until every row has its outcome, so no
+			// other worker can reclaim a row between the send and its finalize. Started before the
+			// recovery below, which can be slow, so it cannot run the unsent rows' lease out.
+			const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
+			if (destinationRow.type === "email")
+				yield* Effect.forkScoped(
+					keepDeliveryLease(
+						Arr.map(claimed, (row) => row.id),
+						leaseUntil,
+					),
+				)
 			// Rows a stalled earlier digest already sent are recorded from the ledger, not sent again.
 			const recorded = yield* sendLedger.sentFor({
 				orgId: destinationRow.orgId,
@@ -1564,7 +1578,7 @@ export const makeAlertDeliveryWorker = (options: {
 						: finishLanded(row, destinationRow.type, ledgerResult(sent), {
 								attemptedAt: sent.attemptedAt,
 								landedAt: sent.sentAt,
-								resolveIfLate: true,
+								resolveIfLate: sent.resolveIfLate,
 							}).pipe(
 								isolate("A recorded send could not be finalized", {
 									deliveryKey: row.deliveryKey,
@@ -1596,16 +1610,6 @@ export const makeAlertDeliveryWorker = (options: {
 				"maple.delivery.destination_type": destinationRow.type,
 				"maple.delivery.digest_size": sendable.length,
 			})
-			// An email digest's claims are renewed together until every row has its outcome, so
-			// no other worker can reclaim a row between the send and its finalize.
-			const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
-			if (destinationRow.type === "email")
-				yield* Effect.forkScoped(
-					keepDeliveryLease(
-						Arr.map(sendable, (row) => row.id),
-						leaseUntil,
-					),
-				)
 			const send =
 				destinationRow.type === "email"
 					? sendEmailDigest(destinationRow, sendable, leaseUntil)

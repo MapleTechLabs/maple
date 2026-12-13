@@ -9,14 +9,17 @@
  * lease or never runs (the worker dies first) is sent again. That is deliberate: a duplicate
  * alert is better than a lost one, so nothing is written before the send.
  */
-import { AlertDeliverySends, type AlertDeliverySendRow } from "@maple/db/tables"
+import { AlertDeliveryEvents, AlertDeliverySends, type AlertDeliverySendRow } from "@maple/db/tables"
 import type { AlertDestinationId, AlertPersistenceError, OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Array as Arr, Duration, Effect, Number as Num } from "effect"
 import type { makeDbExecute } from "@maple/backend/platform/db-execute"
 import type { DispatchResult } from "./context"
 
-/** Far longer than any delivery's retries (minutes) or the late page repair (a day). */
+/**
+ * Far longer than any delivery's retries (minutes) or the late page repair (a day). A row whose
+ * delivery is still queued or processing is kept past it, so a reclaim can always find it.
+ */
 export const SEND_LEDGER_RETENTION_MS = Duration.toMillis(Duration.days(7))
 const PRUNE_BATCH_LIMIT = 500
 
@@ -29,10 +32,14 @@ export interface LedgerTarget {
 	readonly deliveryKeys: Arr.NonEmptyReadonlyArray<string>
 }
 
-/** The sending claim's time, recorded as the delivery's `attemptedAt`, and when the send returned. */
-export interface SendTimes {
+/**
+ * The sending claim's time, recorded as the delivery's `attemptedAt`, when the send returned, and
+ * whether a page that landed after its incident resolved still needs an all-clear.
+ */
+export interface SendRecord {
 	readonly attemptedAt: number
 	readonly sentAt: number
+	readonly resolveIfLate: boolean
 }
 
 export const makeDeliverySendLedger = (dbExecute: DbExecute) => {
@@ -59,7 +66,7 @@ export const makeDeliverySendLedger = (dbExecute: DbExecute) => {
 	 * Records that the provider accepted these deliveries. Never fails: the send has landed, and a
 	 * missing row only means a reclaim sends it again. A deleted destination refuses the row.
 	 */
-	const recordSent = (target: LedgerTarget, at: SendTimes, result: DispatchResult) =>
+	const recordSent = (target: LedgerTarget, at: SendRecord, result: DispatchResult) =>
 		dbExecute((db) =>
 			db.run(
 				PG.insertInto(AlertDeliverySends)
@@ -73,12 +80,14 @@ export const makeDeliverySendLedger = (dbExecute: DbExecute) => {
 							providerMessage: result.providerMessage,
 							providerReference: result.providerReference,
 							responseCode: result.responseCode,
+							resolveIfLate: at.resolveIfLate,
 						})),
 					)
 					.onConflictDoNothing(),
 			),
 		).pipe(
 			Effect.asVoid,
+			Effect.tapError(() => Effect.annotateCurrentSpan("maple.delivery.ledger_written", false)),
 			Effect.withSpan("AlertsService.recordSent", {
 				attributes: { "maple.delivery.ledger_rows": target.deliveryKeys.length },
 			}),
@@ -94,13 +103,29 @@ export const makeDeliverySendLedger = (dbExecute: DbExecute) => {
 			),
 		)
 
-	/** Deletes one batch of rows older than the retention; returns how many went. */
+	/** Deletes one batch of settled rows older than the retention; returns how many went. */
 	const prune = (nowMs: number) =>
 		dbExecute((db) => {
 			const cutoff = Num.subtract(nowMs, SEND_LEDGER_RETENTION_MS)
-			const expired = PG.from(AlertDeliverySends)
+			// Aliased so the correlated check below cannot read its own columns as the ledger's.
+			const expired = PG.from(AlertDeliverySends, "s")
 				.select("orgId", "destinationId", "deliveryKey")
-				.where(($) => [$.sentAt.lt(cutoff)])
+				.where(($) => [
+					$.sentAt.lt(cutoff),
+					// A delivery still to be worked can be reclaimed: its row is what stops the resend.
+					PG.not(
+						PG.exists(
+							PG.from(AlertDeliveryEvents, "e")
+								.select(() => ({ one: PG.lit(1) }))
+								.where((e) => [
+									e.deliveryKey.eq($.deliveryKey),
+									e.orgId.eq($.orgId),
+									e.destinationId.eq($.destinationId),
+									e.status.in_("queued", "processing"),
+								]),
+						),
+					),
+				])
 				.orderBy(($) => [[$.sentAt, "asc"]])
 				.limit(PRUNE_BATCH_LIMIT)
 			return db.run(

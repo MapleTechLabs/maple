@@ -401,12 +401,18 @@ export const AlertDeliverySends = PG.table("alert_delivery_sends", {
 		providerMessage: PG.column(PG.text, { name: "provider_message" }),
 		providerReference: PG.column(PG.nullable(PG.text), { name: "provider_reference" }),
 		responseCode: PG.column(PG.nullable(PG.int4), { name: "response_code" }),
+		/** False for a ticket filed after its incident resolved: it was filed resolved, so no all-clear. */
+		resolveIfLate: PG.column(PG.bool, { name: "resolve_if_late" }),
 	},
 	primaryKey: {
 		columns: ["orgId", "destinationId", "deliveryKey"],
 		name: "alert_delivery_sends_pk",
 	},
-	indexes: [PG.index("alert_delivery_sends_sent_idx", ["sentAt"])],
+	indexes: [
+		PG.index("alert_delivery_sends_sent_idx", ["sentAt"]),
+		// The destination cascade matches on this column alone.
+		PG.index("alert_delivery_sends_destination_idx", ["destinationId"]),
+	],
 	// A send that returns after its destination (or org) was deleted writes nothing.
 	foreignKeys: [
 		PG.foreignKey({

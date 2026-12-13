@@ -2,8 +2,11 @@
 // The send ledger in the delivery worker: written after a send, read by a reclaim before sending.
 import { EmailAlertDestinationConfig } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Order } from "effect"
+import type { QueryOptions, Results } from "@electric-sql/pglite"
+import { Array as Arr, Effect, Fiber, Layer, Order, String as Str } from "effect"
 import { TestClock } from "effect/testing"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { makeDatabaseFromInstance } from "@maple/backend/testing/DatabasePgliteLive"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	adminGrants,
@@ -103,15 +106,103 @@ const leaveClaimExpired = (testDb: TestDb, ids: ReadonlyArray<string>) =>
 	)
 
 /** Sent under the stalled claim of `leaveClaimExpired`, which landed 15s later. */
-const recordInLedger = (testDb: TestDb, orgId: string, destinationId: string, deliveryKey: string) =>
+const recordInLedger = (
+	testDb: TestDb,
+	orgId: string,
+	destinationId: string,
+	deliveryKey: string,
+	resolveIfLate = true,
+) =>
 	Effect.promise(() =>
 		executeSql(
 			testDb,
-			`insert into alert_delivery_sends (org_id, destination_id, delivery_key, attempted_at, sent_at, provider_message)
-			 values ($1, $2, $3, to_timestamp($4::float8 / 1000), to_timestamp($5::float8 / 1000), 'Emailed 3 members')`,
-			[orgId, destinationId, deliveryKey, NOW - 60_000, NOW - 45_000],
+			`insert into alert_delivery_sends (org_id, destination_id, delivery_key, attempted_at, sent_at, provider_message, resolve_if_late)
+			 values ($1, $2, $3, to_timestamp($4::float8 / 1000), to_timestamp($5::float8 / 1000), 'Emailed 3 members', $6)`,
+			[orgId, destinationId, deliveryKey, NOW - 60_000, NOW - 45_000, resolveIfLate],
 		),
 	)
+
+/** Six more open incidents of the seeded page's rule, each with a queued page: a digest of seven. */
+const seedDigestPages = (testDb: TestDb) =>
+	Effect.forEach(
+		Arr.range(1, 6),
+		(index) =>
+			Effect.promise(() =>
+				executeSql(
+					testDb,
+					`with page as (select * from alert_delivery_events where id = $1)
+					 , incident as (
+					   insert into alert_incidents (
+					     id, org_id, rule_id, incident_key, rule_name, group_key, signal_type,
+					     severity, status, comparator, threshold, first_triggered_at,
+					     last_triggered_at, dedupe_key, created_at, updated_at
+					   ) select $2, org_id, rule_id, $2, 'Rule', $3, 'error_rate', 'critical', 'open',
+					     'gt', 5, now(), now(), $2, now(), now() from page
+					   returning id
+					 )
+					 insert into alert_delivery_events (
+					   id, org_id, incident_id, rule_id, destination_id, delivery_key, event_type,
+					   attempt_number, status, scheduled_at, payload_json, created_at, updated_at
+					 ) select $4, org_id, $2, rule_id, destination_id, $3, 'trigger', 1, 'queued',
+					   scheduled_at, payload_json, created_at, updated_at from page`,
+					[
+						DELIVERY_ID,
+						`00000000-0000-4000-8000-000000000b0${index}`,
+						`digest-${index}`,
+						`00000000-0000-4000-8000-000000000c0${index}`,
+					],
+				),
+			),
+		{ discard: true },
+	)
+
+/**
+ * PGlite where the first statement `holds` matches waits until `release`. Each `execute` gets its
+ * own client, as a pool would, so the held statement blocks only itself.
+ */
+const holdingDatabase = (testDb: TestDb, holds: (sql: string, params: ReadonlyArray<unknown>) => boolean) => {
+	const gate = { armed: true, held: false, release: () => {} }
+	const query = <T>(
+		sql: string,
+		params: Array<unknown> = [],
+		options?: QueryOptions,
+	): Promise<Results<T>> => {
+		const run = () => testDb.pglite.query<T>(sql, params, options)
+		if (!gate.armed || !holds(sql, params)) return run()
+		gate.armed = false
+		return new Promise<Results<T>>((resolve) => {
+			gate.release = () => resolve(run())
+			gate.held = true
+		})
+	}
+	// Only `query` is exposed: @effect/sql-pglite's connection calls nothing else.
+	const proxy = new Proxy(testDb.pglite, {
+		get: (_, property) => (property === "query" ? query : undefined),
+	})
+	const layer = Layer.effect(
+		Database,
+		Effect.gen(function* () {
+			yield* Effect.promise(() => testDb.pglite.waitReady)
+			return Database.of({
+				execute: (fn) =>
+					Effect.scoped(
+						Effect.flatMap(Effect.orDie(makeDatabaseFromInstance(proxy)), (live) =>
+							live.execute(fn),
+						),
+					),
+			})
+		}),
+	)
+	return { gate, testDb: { ...testDb, layer } }
+}
+
+/** Waits, on the real event loop, until `ready` holds. */
+const until = (ready: () => boolean) =>
+	Effect.suspend(() =>
+		ready() ? Effect.succeed(true) : Effect.as(TestClock.withLive(Effect.sleep("2 millis")), false),
+	).pipe(Effect.repeat({ until: (ok) => ok, times: 2_500 }))
+
+const settle = TestClock.withLive(Effect.sleep("10 millis"))
 
 const deliveryRows = (testDb: TestDb) =>
 	Effect.promise(() =>
@@ -202,38 +293,7 @@ describe("AlertsService send ledger", () => {
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
 			const { alerts, orgId, destinationId } = yield* seedPage(testDb)
-			// Six more open incidents of the rule, each with a queued page: one digest of seven.
-			yield* Effect.forEach(
-				Arr.range(1, 6),
-				(index) =>
-					Effect.promise(() =>
-						executeSql(
-							testDb,
-							`with page as (select * from alert_delivery_events where id = $1)
-							 , incident as (
-							   insert into alert_incidents (
-							     id, org_id, rule_id, incident_key, rule_name, group_key, signal_type,
-							     severity, status, comparator, threshold, first_triggered_at,
-							     last_triggered_at, dedupe_key, created_at, updated_at
-							   ) select $2, org_id, rule_id, $2, 'Rule', $3, 'error_rate', 'critical', 'open',
-							     'gt', 5, now(), now(), $2, now(), now() from page
-							   returning id
-							 )
-							 insert into alert_delivery_events (
-							   id, org_id, incident_id, rule_id, destination_id, delivery_key, event_type,
-							   attempt_number, status, scheduled_at, payload_json, created_at, updated_at
-							 ) select $4, org_id, $2, rule_id, destination_id, $3, 'trigger', 1, 'queued',
-							   scheduled_at, payload_json, created_at, updated_at from page`,
-							[
-								DELIVERY_ID,
-								`00000000-0000-4000-8000-000000000b0${index}`,
-								`digest-${index}`,
-								`00000000-0000-4000-8000-000000000c0${index}`,
-							],
-						),
-					),
-				{ discard: true },
-			)
+			yield* seedDigestPages(testDb)
 			// The seeded page went out earlier and its success write stalled; the six never did.
 			yield* leaveClaimExpired(testDb, [DELIVERY_ID])
 			yield* recordInLedger(testDb, orgId, destinationId, DELIVERY_KEY)
@@ -317,6 +377,84 @@ describe("AlertsService send ledger", () => {
 				),
 			)
 			assert.deepStrictEqual(resolves.rows, [{ n: 2 }])
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, stubEmailService(sent))))
+	})
+
+	it.effect("a slow recovery in a reclaimed digest does not run out the unsent rows' lease", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<{ to: string; subject: string; html: string }> = []
+		// The recovered row's success write stalls past the 30s lease.
+		const held = holdingDatabase(
+			testDb,
+			(sql, params) =>
+				Str.startsWith('UPDATE "alert_delivery_events" SET "attempted_at"')(sql) &&
+				Arr.contains(params, DELIVERY_ID) &&
+				Arr.contains(params, "success"),
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			const { alerts, orgId, destinationId } = yield* seedPage(testDb)
+			yield* seedDigestPages(testDb)
+			yield* leaveClaimExpired(testDb, [DELIVERY_ID])
+			yield* recordInLedger(testDb, orgId, destinationId, DELIVERY_KEY)
+			const tick = yield* Effect.forkChild(alerts.runSchedulerTick())
+			yield* until(() => held.gate.held)
+			yield* Effect.forEach(
+				Arr.range(1, 4),
+				() => Effect.andThen(TestClock.adjust("10 seconds"), settle),
+				{ discard: true },
+			)
+			held.gate.release()
+			yield* Fiber.join(tick)
+			assert.deepStrictEqual(sentTo(sent), MEMBERS)
+			const rows = yield* deliveryRows(testDb)
+			assert.deepStrictEqual(
+				Arr.map(rows, (row) => row.status),
+				Arr.replicate("success", 7),
+			)
+		}).pipe(Effect.provide(makeLayer(held.testDb, warehouse(), {}, stubEmailService(sent))))
+	})
+
+	it.effect("a recovered late ticket, filed resolved, queues no all-clear", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<{ to: string; subject: string; html: string }> = []
+		const LINEAR_ID = "00000000-0000-4000-8000-000000000a04"
+		const TICKET_ID = "00000000-0000-4000-8000-000000000a05"
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			const { alerts, orgId } = yield* seedPage(testDb)
+			// The incident resolved before the ticket's claim; the ticket was filed already resolved.
+			yield* Effect.promise(async () => {
+				await executeSql(
+					testDb,
+					`update alert_incidents set status = 'resolved', resolved_at = to_timestamp($2::float8 / 1000)
+					 where id = $1`,
+					[INCIDENT_ID, NOW - 90_000],
+				)
+				await executeSql(
+					testDb,
+					`insert into alert_destinations (id, org_id, name, type, config_json, secret_ciphertext, secret_iv, secret_tag, created_at, updated_at, created_by, updated_by)
+					 values ($1, $2, 'Tickets', 'linear', '{}'::jsonb, '', '', '', now(), now(), 'u', 'u')`,
+					[LINEAR_ID, orgId],
+				)
+				await executeSql(
+					testDb,
+					`update alert_delivery_events set id = $2, destination_id = $3, delivery_key = 'ledger-ticket'
+					 where id = $1`,
+					[DELIVERY_ID, TICKET_ID, LINEAR_ID],
+				)
+			})
+			yield* leaveClaimExpired(testDb, [TICKET_ID])
+			yield* recordInLedger(testDb, orgId, LINEAR_ID, "ledger-ticket", false)
+			yield* alerts.runSchedulerTick()
+			assert.deepStrictEqual(sent, [])
+			const rows = yield* Effect.promise(() =>
+				testDb.pglite.query<{ event_type: string; status: string }>(
+					"select event_type, status from alert_delivery_events where incident_id = $1 order by event_type",
+					[INCIDENT_ID],
+				),
+			)
+			assert.deepStrictEqual(rows.rows, [{ event_type: "trigger", status: "success" }])
 		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, stubEmailService(sent))))
 	})
 })

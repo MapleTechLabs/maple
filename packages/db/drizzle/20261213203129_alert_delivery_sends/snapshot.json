@@ -1,7 +1,7 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "711c57df9afe7678a436a57cc0593f2873f9a7a503ac1e7e397545580e3677a6",
+	"id": "add55289368d4005b36773f390be5288e02cfb6978c924a8257a81cefe089127",
 	"prevIds": [
 		"1123a8a0469b0667c30e4f2b919a8249ff13e775984db348d7fcbe10ebcd6488"
 	],
@@ -2525,6 +2525,16 @@
 			"position": 7,
 			"type": "integer",
 			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "resolve_if_late",
+			"position": 8,
+			"type": "boolean",
+			"notNull": true,
 			"default": null,
 			"identity": null
 		},
@@ -24716,6 +24726,17 @@
 			"columns": [
 				"\"org_id\"",
 				"\"incident_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_delivery_sends",
+			"name": "alert_delivery_sends_destination_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"destination_id\""
 			],
 			"where": null
 		},
