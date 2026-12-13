@@ -47,7 +47,7 @@ const dieOnPortFailure = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effec
 	Effect.orDie(effect)
 
 /** The durable engine journals individual activities and resumes the run from its immutable trigger. */
-export const makeFlowAdvanceV2 = (
+export const makeFlowAdvance = (
 	{ dbExecute, runtime, alerts, starter, inputs }: FlowAdvanceOptions,
 	database: DatabaseApi,
 	handoffSuccessorEpisode: FlowCompletion["handoffSuccessorEpisode"],
@@ -95,21 +95,7 @@ export const makeFlowAdvanceV2 = (
 		}
 
 		const ports: AlertFlowPortsApi = {
-			loadFlowFacts: () =>
-				dieOnPortFailure(
-					loadFacts(run).pipe(
-						Effect.map((loaded) =>
-							loaded === null
-								? null
-								: {
-										graph: loaded.graph,
-										flowName: loaded.flowName,
-										ruleNames: loaded.ruleNames,
-										stopReason: loaded.stopReason,
-									},
-						),
-					),
-				),
+			loadFlowFacts: () => dieOnPortFailure(loadFacts(run)),
 			readSignals: (_p, ruleIds) =>
 				dieOnPortFailure(
 					(Arr.isReadonlyArrayNonEmpty(ruleIds)

@@ -1,11 +1,10 @@
 import { type FlowRunContext } from "@maple/alerting-core/flows"
-import type { AlertFlowGatherItem, AlertFlowGraph, AlertFlowNodeOf } from "@maple/domain/alert-flows"
+import type { AlertFlowGatherItem, AlertFlowNodeOf } from "@maple/domain/alert-flows"
 import {
 	AlertPersistenceError,
 	InvestigationFreeformSubject,
 	InvestigationSubjectSnapshot,
 	IsoDateTimeString,
-	type AlertIncidentId,
 	type AlertRuleId,
 	type OrgId,
 } from "@maple/domain/http"
@@ -17,8 +16,6 @@ import {
 	AlertFlowDeferreds,
 	AlertFlows,
 	AlertFlowVersions,
-	AlertIncidents,
-	AlertRuleStates,
 	Investigations,
 	AlertRules,
 	type AlertFlowRunRow,
@@ -37,7 +34,11 @@ import {
 } from "effect"
 import type { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
-import { type AlertFlowWorkflowPayload, type DiagnosisReadResult } from "./alert-flow-workflow"
+import {
+	type AlertFlowWorkflowPayload,
+	type DiagnosisReadResult,
+	type LoadedFlowFacts,
+} from "./alert-flow-workflow"
 import { decodeInterruptSignalReason, INTERRUPT_SIGNAL_NAME } from "./pg-workflow-engine"
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import type { AlertsServiceApi } from "./AlertsService"
@@ -77,23 +78,6 @@ const FlowRunContextSchema = Schema.Struct({
 	),
 })
 export const decodeContext = Schema.decodeUnknownOption(FlowRunContextSchema)
-
-export interface RunFacts {
-	readonly graph: AlertFlowGraph
-	readonly flowName: string
-	/** signal_since by `${ruleId}\u0000${groupKey}`. */
-	readonly signals: ReadonlyMap<string, number | null>
-	/** Each group's last value and episode severity, for correlated inputs and a new episode's run. */
-	readonly values: ReadonlyMap<string, { readonly value: number | null; readonly severity: string | null }>
-	readonly ruleNames: ReadonlyMap<string, string>
-	readonly incident: {
-		readonly id: AlertIncidentId
-		readonly status: string
-		readonly acknowledgedAt: number | null
-		readonly firstTriggeredAt: number
-	} | null
-	readonly stopReason: string | null
-}
 
 /**
  * The label a diagnosis chose: the longest choice its headline starts with (as the prompt asks, so
@@ -215,20 +199,7 @@ export const makeFlowRunInputs = (dbExecute: FlowDbExecute, warehouse: Warehouse
 						node.kind === "signal" ? [node.rule_id] : [],
 					),
 				)
-				const [states, rules, incidents, interrupts] = yield* Effect.all([
-					Arr.isReadonlyArrayNonEmpty(ruleIds)
-						? db.run(
-								PG.from(AlertRuleStates)
-									.select(
-										"ruleId",
-										"groupKey",
-										"signalSince",
-										"signalSeverity",
-										"lastValue",
-									)
-									.where(($) => [$.orgId.eq(run.orgId), $.ruleId.in_(...ruleIds)]),
-							)
-						: Effect.succeed([]),
+				const [rules, interrupts] = yield* Effect.all([
 					Arr.isReadonlyArrayNonEmpty(ruleIds)
 						? db.run(
 								PG.from(AlertRules)
@@ -237,14 +208,8 @@ export const makeFlowRunInputs = (dbExecute: FlowDbExecute, warehouse: Warehouse
 							)
 						: Effect.succeed([]),
 					db.run(
-						PG.from(AlertIncidents)
-							.select("id", "status", "acknowledgedAt", "firstTriggeredAt")
-							.where(($) => [$.orgId.eq(run.orgId), $.flowRunId.eq(run.id)])
-							.limit(1),
-					),
-					db.run(
 						PG.from(AlertFlowDeferreds)
-							.select("name", "exitJson")
+							.select("exitJson")
 							.where(($) => [
 								$.orgId.eq(run.orgId),
 								$.runId.eq(run.id),
@@ -257,21 +222,7 @@ export const makeFlowRunInputs = (dbExecute: FlowDbExecute, warehouse: Warehouse
 				return {
 					graph,
 					flowName,
-					values: new Map(
-						Arr.map(
-							states,
-							(s) =>
-								[
-									signalKey(s.ruleId, s.groupKey),
-									{ value: s.lastValue, severity: s.signalSeverity },
-								] as const,
-						),
-					),
-					signals: new Map(
-						Arr.map(states, (s) => [signalKey(s.ruleId, s.groupKey), s.signalSince] as const),
-					),
 					ruleNames: new Map(Arr.map(rules, (r) => [r.id, r.name] as const)),
-					incident: incidents[0] ?? null,
 					// A pending durable cancellation, a flow turned off, or a trigger rule deleted or disabled, stops the run.
 					stopReason:
 						interrupts.length > 0
@@ -284,7 +235,7 @@ export const makeFlowRunInputs = (dbExecute: FlowDbExecute, warehouse: Warehouse
 								: !Arr.some(rules, (r) => r.id === run.triggerRuleId && r.enabled)
 									? "its rule was disabled or deleted"
 									: null,
-				} satisfies RunFacts
+				} satisfies LoadedFlowFacts
 			}),
 		)
 
@@ -417,7 +368,7 @@ export const makeFlowRunInputs = (dbExecute: FlowDbExecute, warehouse: Warehouse
 export interface FlowAdvanceOptions {
 	readonly dbExecute: FlowDbExecute
 	readonly runtime: AlertRuntimeApi
-	readonly alerts: Pick<AlertsServiceApi, "flowAct" | "flowResolve" | "flowResolveRun" | "flowSilenced">
+	readonly alerts: Pick<AlertsServiceApi, "flowAct" | "flowResolveRun" | "flowSilenced">
 	readonly starter: InvestigationStarterApi
 	readonly inputs: ReturnType<typeof makeFlowRunInputs>
 }

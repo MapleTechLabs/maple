@@ -1,15 +1,8 @@
-import type { AlertFlowStepOutcome } from "@maple/domain/alert-flows"
 import { type AlertSeverity } from "@maple/domain/http"
 import { AlertFlowRunId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
-import {
-	AlertFlowRuns,
-	AlertFlowRunSteps,
-	AlertFlows,
-	AlertRuleStates,
-	type AlertFlowRunRow,
-} from "@maple/db/tables"
+import { AlertFlowRuns, AlertFlows, AlertRuleStates, type AlertFlowRunRow } from "@maple/db/tables"
 import { Effect, Schema } from "effect"
 import { startFlowRun } from "./alert-flow-routing"
 import { lockFlowGroupSlot } from "./pg-workflow-engine"
@@ -18,16 +11,6 @@ import { type FlowDbExecute } from "./alert-flow-run-inputs"
 
 const decodeRunIdSync = Schema.decodeUnknownSync(AlertFlowRunId)
 const decodeSeverity = (raw: string | null): AlertSeverity => (raw === "warning" ? "warning" : "critical")
-
-export interface StepWrite {
-	readonly nodeId: string
-	readonly port: string | null
-	readonly outcome: AlertFlowStepOutcome
-	readonly detail: string | null
-	readonly output: Record<string, unknown> | null
-	readonly startedAt: number
-	readonly endedAt: number | null
-}
 
 export const makeFlowCompletion = (dbExecute: FlowDbExecute, runtime: AlertRuntimeApi) => {
 	/**
@@ -82,41 +65,24 @@ export const makeFlowCompletion = (dbExecute: FlowDbExecute, runtime: AlertRunti
 			)
 		})
 
-	/** Writes the run back if this tick still holds its claim; the steps go with it. */
-	const finish = (
-		run: AlertFlowRunRow,
-		update: Partial<
-			Pick<
-				AlertFlowRunRow,
-				| "status"
-				| "nextWakeAt"
-				| "endedAt"
-				| "tokensJson"
-				| "contextJson"
-				| "incidentId"
-				| "investigationId"
-				| "acted"
-			>
-		>,
-		steps: ReadonlyArray<StepWrite>,
-		handoffLabels?: Readonly<Record<string, string>>,
-	) =>
+	/** A cancelled run or a newer lease always wins over a tick giving up after repeated failures. */
+	const failRun = (run: AlertFlowRunRow, endedAt: number) =>
 		Effect.gen(function* () {
 			const nowMs = yield* runtime.now
-			const isTerminal =
-				update.status === "completed" ||
-				update.status === "suppressed" ||
-				update.status === "cancelled" ||
-				update.status === "failed"
 			const written = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
-						if (isTerminal) {
-							yield* lockFlowGroupSlot(db, run.flowId, run.groupKey)
-						}
+						yield* lockFlowGroupSlot(db, run.flowId, run.groupKey)
 						const rows = yield* db.run(
 							PG.update(AlertFlowRuns)
-								.set({ ...update, claimedAt: null, failures: 0, updatedAt: nowMs })
+								.set({
+									status: "failed",
+									nextWakeAt: null,
+									endedAt,
+									claimedAt: null,
+									failures: 0,
+									updatedAt: nowMs,
+								})
 								.where(($) => [
 									$.id.eq(run.id),
 									$.attempt.eq(run.attempt),
@@ -125,40 +91,7 @@ export const makeFlowCompletion = (dbExecute: FlowDbExecute, runtime: AlertRunti
 								])
 								.returning("id"),
 						)
-						if (rows.length === 0) return false
-						yield* Effect.forEach(
-							steps,
-							(step) =>
-								db.run(
-									PG.insertInto(AlertFlowRunSteps)
-										.values({
-											orgId: run.orgId,
-											runId: run.id,
-											nodeId: step.nodeId,
-											port: step.port,
-											outcome: step.outcome,
-											detail: step.detail,
-											outputJson: step.output,
-											startedAt: step.startedAt,
-											endedAt: step.endedAt,
-										})
-										.onConflictDoUpdate({
-											target: ["runId", "nodeId"],
-											set: {
-												port: step.port,
-												outcome: step.outcome,
-												detail: step.detail,
-												outputJson: step.output,
-												endedAt: step.endedAt,
-											},
-										}),
-								),
-							{ discard: true },
-						)
-						if (handoffLabels !== undefined) {
-							yield* handoffSuccessorEpisode(db, run, handoffLabels)
-						}
-						return true
+						return rows.length > 0
 					}),
 				),
 			)
@@ -166,9 +99,8 @@ export const makeFlowCompletion = (dbExecute: FlowDbExecute, runtime: AlertRunti
 				yield* Effect.logWarning("Alert flow run claim lost before its write").pipe(
 					Effect.annotateLogs({ runId: run.id, attempt: run.attempt }),
 				)
-			return written
 		})
 
-	return { handoffSuccessorEpisode, finish }
+	return { handoffSuccessorEpisode, failRun }
 }
 export type FlowCompletion = ReturnType<typeof makeFlowCompletion>

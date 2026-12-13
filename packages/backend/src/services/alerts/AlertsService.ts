@@ -143,12 +143,6 @@ export interface AlertsServiceApi {
 		},
 		AlertPersistenceError
 	>
-	/** Resolves a flow's incident and its status page incidents; already resolved is fine. */
-	readonly flowResolve: (
-		orgId: OrgId,
-		incidentId: AlertIncidentId,
-		note: string,
-	) => Effect.Effect<void, AlertPersistenceError>
 	/** Resolves any incident belonging to `runId` (looked up by `flowRunId`, including status pages on retry). */
 	readonly flowResolveRun: (
 		orgId: OrgId,
@@ -284,7 +278,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				previewRule: ruleOperations.previewRule,
 				resolveIncident: incidentResolution.resolveIncident,
 				flowAct: flowActions.flowAct,
-				flowResolve: flowActions.flowResolve,
 				flowResolveRun: flowActions.flowResolveRun,
 				flowSilenced: flowActions.flowSilenced,
 				runSchedulerTick,

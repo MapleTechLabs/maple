@@ -70,6 +70,29 @@ describe("migrations", () => {
 			)
 		).rows[0]?.count
 
+	it("requires token runs to finish before defaulting new alert flows to the workflow engine", async () => {
+		const pg = new PGlite()
+		try {
+			const sql = readMigrationSql("alert_flow_workflow_default")
+			await pg.exec(`
+				CREATE TABLE alert_flow_runs (status text NOT NULL, engine_version int NOT NULL DEFAULT 1);
+				INSERT INTO alert_flow_runs (status) VALUES ('running'), ('incident_open');
+			`)
+			await expect(pg.exec(sql)).rejects.toThrow("Finish active token-based alert flows")
+			await pg.exec("UPDATE alert_flow_runs SET status = 'completed' WHERE status = 'running'")
+			await expect(pg.exec(sql)).rejects.toThrow("Finish active token-based alert flows")
+			await pg.exec("UPDATE alert_flow_runs SET status = 'completed'")
+			await pg.exec(sql)
+			await pg.exec("INSERT INTO alert_flow_runs (status) VALUES ('running')")
+			const result = await pg.query(
+				"SELECT engine_version FROM alert_flow_runs ORDER BY engine_version",
+			)
+			expect(result.rows).toEqual([{ engine_version: 1 }, { engine_version: 1 }, { engine_version: 2 }])
+		} finally {
+			await pg.close()
+		}
+	})
+
 	it("upgrades a database at the incident-hold head to receipts and safely re-runs", async () => {
 		// A database migrated up to `alert_incident_hold`, then with the full folder: the
 		// receipts table and its predecessors land, a row written between the two runs

@@ -609,14 +609,6 @@ export const takePort = (
 	return { tokens: Arr.appendAll(remaining, next), visited }
 }
 
-/** The node is waiting: keep its token, sleeping until `untilMs`. */
-export const sleepToken = (state: FlowTokenState, nodeId: string, untilMs: number): FlowTokenState => ({
-	...state,
-	tokens: Arr.map(state.tokens, (token) =>
-		token.nodeId === nodeId ? { ...token, wakeAtMs: untilMs } : token,
-	),
-})
-
 /** A run's first state: a token on the signal node that fired. */
 export const startTokens = (signalNodeId: AlertFlowNodeId, nowMs: number): FlowTokenState => ({
 	tokens: [{ nodeId: signalNodeId, enteredAtMs: nowMs, wakeAtMs: nowMs }],
@@ -628,14 +620,6 @@ export const startLifecycleToken = (state: FlowTokenState, nodeId: string, nowMs
 	Arr.contains(state.visited, nodeId) || Arr.some(state.tokens, (token) => token.nodeId === nodeId)
 		? state
 		: { ...state, tokens: Arr.append(state.tokens, { nodeId, enteredAtMs: nowMs, wakeAtMs: nowMs }) }
-
-export const dueTokens = (state: FlowTokenState, nowMs: number): ReadonlyArray<FlowToken> =>
-	Arr.filter(state.tokens, (token) => token.wakeAtMs <= nowMs)
-
-export const nextWakeAt = (state: FlowTokenState): number | null =>
-	Arr.isReadonlyArrayNonEmpty(state.tokens)
-		? Math.min(...Arr.map(state.tokens, (token) => token.wakeAtMs))
-		: null
 
 /** Signal nodes in the flow for a rule. */
 export const signalNodesForRule = (

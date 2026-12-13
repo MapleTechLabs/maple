@@ -1,8 +1,7 @@
 /**
  * Advances alert flow runs (docs/multi-step-alerts-plan.md). Each tick claims due runs under a
- * lease, walks their tokens through the graph with the pure decisions in
- * `@maple/alerting-core/flows`, and writes the run back fenced by its claim's `attempt`. Actions go
- * through `AlertsService.flowAct`, which is idempotent per run, so a lost lease never pages twice.
+ * lease and replays their journaled workflow. Each activity commits its effects under the
+ * claim's attempt so losing a lease cannot page twice.
  */
 import { AlertPersistenceError } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -19,13 +18,12 @@ import { AlertsService } from "./AlertsService"
 import { PG_WORKFLOW_LEASE_MS } from "./pg-workflow-engine"
 import { makeFlowCompletion } from "./alert-flow-completion"
 import { makeFlowRunInputs } from "./alert-flow-run-inputs"
-import { makeFlowAdvanceV1 } from "./alert-flow-advance-v1"
-import { makeFlowAdvanceV2 } from "./alert-flow-advance-v2"
+import { makeFlowAdvance } from "./alert-flow-advance"
 
 export { classifyDiagnosis } from "./alert-flow-run-inputs"
 
 export const FLOW_RUNS_PER_TICK = 100
-/** A claim older than this is abandoned and another tick may take the run (renewed every 20s on v2). */
+/** A claim older than this is abandoned and another tick may take the run (renewed every 20s). */
 export const FLOW_RUN_LEASE_MS = PG_WORKFLOW_LEASE_MS
 /**
  * A wake due this close after the tick is decided now, at its wake time: ticks are a minute apart,
@@ -57,11 +55,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 			const warehouse = yield* WarehouseQueryService
 			const dbExecute = makeDbExecute(database, "AlertFlowRunner", makePersistenceError)
 
-			const { finish, handoffSuccessorEpisode } = makeFlowCompletion(dbExecute, runtime)
+			const { failRun, handoffSuccessorEpisode } = makeFlowCompletion(dbExecute, runtime)
 			const inputs = makeFlowRunInputs(dbExecute, warehouse)
 			const options = { dbExecute, runtime, alerts, starter, inputs }
-			const advance = makeFlowAdvanceV1(options, finish)
-			const advanceV2 = makeFlowAdvanceV2(options, database, handoffSuccessorEpisode)
+			const advance = makeFlowAdvance(options, database, handoffSuccessorEpisode)
 
 			const selectDue = (nowMs: number) =>
 				dbExecute((db) =>
@@ -128,17 +125,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 										run.id,
 										"Resolved: the alert flow run failed to advance and was stopped",
 									)
-									yield* finish(
-										run,
-										{ status: "failed", nextWakeAt: null, endedAt: nowMs },
-										[],
-									)
+									yield* failRun(run, nowMs)
 									return { claimed: true, acted: false, ended: true, failed: true }
 								}
-								const result =
-									run.engineVersion >= 2
-										? yield* advanceV2(run, nowMs)
-										: yield* advance(run, nowMs)
+								const result = yield* advance(run, nowMs)
 								return { ...result, claimed: true, failed: false }
 							})
 							return yield* step.pipe(
