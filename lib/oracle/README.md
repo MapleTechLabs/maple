@@ -115,7 +115,37 @@ bunx --no-install tear test "$file" --plant-bug --replay "$token" --twice
 bunx --no-install tear test "$file" --replay "$token" --twice
 ```
 
-Keep protocol invariants in the TLA+ specs. Run them with `bun run tla:check`.
+## Exhaustive protocol checks
+
+Use `Oracle.explore` for a finite model with safety invariants. Each successor represents
+one atomic action. Include every piece of information that can affect a later action in the
+state. Use plain JSON records, dense arrays and finite numbers. The explorer freezes states
+as it discovers them, so yield a new value for each change.
+
+```ts
+const model: Oracle.Model<number> = {
+	initial: 0,
+	*next(n) {
+		if (n < 2) yield ["take", n + 1]
+		if (n > 0) yield ["release", n - 1]
+	},
+}
+expect(Oracle.explore(model, { WithinCapacity: (n) => n >= 0 && n <= 2 })).toEqual({
+	_tag: "Passed",
+	states: 3,
+	transitions: 4,
+})
+```
+
+Breadth-first search checks each reachable state once. A violation returns the invariant
+name and a shortest trace of actions and states. A state without successors returns
+`Deadlock` unless `allowDeadlock` is set. Exceeding `maxStates` (default 100,000) aborts
+the check. A pass covers the supplied bounds and safety predicates. It makes no claim about
+eventual progress or the implementation matching the model.
+
+The [alert protocols](../../packages/alerting-core/src/protocols/README.md) include expected
+counterexamples and reachability witnesses. Run all 19 with
+`bun run --cwd packages/alerting-core test src/protocols`.
 
 ## Rules of thumb
 
