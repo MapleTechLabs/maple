@@ -686,12 +686,18 @@ describe("a grouped rule that alerts on no data", () => {
 			yield* hourlyTicks(alerts, 23)
 			assert.deepStrictEqual(yield* episodes, ["payments"])
 
-			// The episode ends on the rule's own memory, and the next check forgets the group.
+			// The episode ends on the rule's own memory, and the group is forgotten with it.
 			yield* hourlyTicks(alerts, 1)
 			assert.deepStrictEqual(yield* episodes, [])
-			yield* tick(alerts)
 			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout"])
 			assert.deepStrictEqual(yield* telemetryChecks(testDb), { held: 0, probed: 0 })
+
+			// Back on the very next check with one breach: a new group, which needs two.
+			state.tracesAggregateRows = [healthy("checkout"), failing("payments")]
+			yield* tick(alerts)
+			assert.deepStrictEqual(yield* episodes, [])
+			yield* tick(alerts)
+			assert.deepStrictEqual(yield* episodes, ["payments"])
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 })

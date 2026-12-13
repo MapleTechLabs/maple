@@ -16,6 +16,7 @@ import {
 import type { AlertChecksRow } from "@maple/domain/tinybird"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidents, AlertRuleClaims, AlertRules, AlertRuleStates } from "@maple/db/tables"
+import type { MapleDb } from "@maple/db/client"
 import {
 	Number as Num,
 	Array as Arr,
@@ -885,40 +886,54 @@ export const makeAlertScheduler = (options: {
 					: []
 				yield* Effect.forEach(
 					routedQuiet,
-					(quiet) =>
-						(HashSet.has(expiredGroups, quiet.groupKey)
-							? Effect.succeed(true)
-							: signalEpisodeQuietEnded(
-									row.orgId,
-									normalized,
-									quiet.groupKey,
-									quiet.signalSince,
-									timestamp,
-								)
-						).pipe(
-							Effect.flatMap((ended) =>
-								ended
-									? // Fenced to the episode the probe read: a newer one for the group stays.
-										dbExecute((db) =>
-											db.transaction(
-												closeSignalEpisode(
-													db,
-													{
-														orgId: row.orgId,
-														ruleId: row.id,
-														groupKey: quiet.groupKey,
-														severity: normalized.severity,
-														value: null,
-														labels: {},
-														nowMs: timestamp,
-													},
-													quiet.signalSince,
-												),
-											),
-										)
-									: Effect.void,
-							),
-						),
+					(quiet) => {
+						const expired = HashSet.has(expiredGroups, quiet.groupKey)
+						// Fenced to the episode the probe read: a newer one for the group stays.
+						const close = (db: MapleDb) =>
+							closeSignalEpisode(
+								db,
+								{
+									orgId: row.orgId,
+									ruleId: row.id,
+									groupKey: quiet.groupKey,
+									severity: normalized.severity,
+									value: null,
+									labels: {},
+									nowMs: timestamp,
+								},
+								quiet.signalSince,
+							)
+						if (!expired) {
+							return signalEpisodeQuietEnded(
+								row.orgId,
+								normalized,
+								quiet.groupKey,
+								quiet.signalSince,
+								timestamp,
+							).pipe(
+								Effect.flatMap((ended) =>
+									ended ? dbExecute((db) => db.transaction(close(db))) : Effect.void,
+								),
+							)
+						}
+						// Forgotten with its episode, or a group that comes back on the next check
+						// would count the breaches of its silence toward a new one.
+						return writeUnderClaim(
+							{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
+							(db) =>
+								Effect.andThen(
+									close(db),
+									db.run(
+										PG.deleteFrom(AlertRuleStates).where(($) => [
+											$.orgId.eq(row.orgId),
+											$.ruleId.eq(row.id),
+											$.groupKey.eq(quiet.groupKey),
+											$.signalSince.isNull(),
+										]),
+									),
+								),
+						)
+					},
 					{ discard: true },
 				)
 				if (normalized.signalType !== "anomaly") {
