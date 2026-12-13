@@ -125,6 +125,27 @@ describe("flush delivery", () => {
 		}),
 	)
 
+	it.live("does not announce a recovery on a flush that only dropped rejected items", () =>
+		Effect.gen(function* () {
+			vi.spyOn(console, "error").mockImplementation(() => {})
+			const info = vi.spyOn(console, "info").mockImplementation(() => {})
+			let status: number | undefined = 401
+			const { spans, tracesState, flush } = setup(() =>
+				status === undefined ? undefined : rejected(status),
+			)
+			tracesState.failures = 2
+			yield* recordSpans(spans, ["a"])
+			yield* Effect.promise(flush)
+			expect(info).not.toHaveBeenCalled()
+			expect(tracesState.failures).toBe(2)
+
+			status = undefined
+			yield* recordSpans(spans, ["b"])
+			yield* Effect.promise(flush)
+			expect(info).toHaveBeenCalledWith("[test] traces flush recovered after 2 failed attempts")
+		}),
+	)
+
 	it.live("drops a batch refused for good, logs the status once, and keeps sending", () =>
 		Effect.gen(function* () {
 			const error = vi.spyOn(console, "error").mockImplementation(() => {})
