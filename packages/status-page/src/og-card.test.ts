@@ -72,6 +72,9 @@ describe("the status card", () => {
 		const card = statusOgCard(snapshot, live, null)
 		expect(card.days.at(-1)).toBe("down")
 		expect(card.days.at(0)).toBe("ok")
+		// The strip sizes the worst day as the page does: 30 of 1440 checks down; ok days draw none.
+		expect(card.fills.at(-1)).toBe(2.1)
+		expect(card.fills.at(0)).toBe(0)
 		// 458 bad checks of 259200: 178 ok days at 2, 72 degraded, 30 down.
 		expect(card.uptime).toBe("99.82%")
 	})

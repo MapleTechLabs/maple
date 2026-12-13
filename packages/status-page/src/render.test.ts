@@ -90,7 +90,7 @@ const barsOf = (html: string, componentId: string) => {
 	return Arr.map(
 		allMatches(
 			block,
-			/<li class="d-(\w+)"(?: style="[^"]*")? data-day="([^"]+)" data-state="\w+" title="([^"]*)">/gu,
+			/<li class="d-(\w+)(?: f[\d_]+)?" data-day="([^"]+)" data-state="\w+" title="([^"]*)">/gu,
 		),
 		(match) => ({ state: match[1], day: match[2], title: match[3] }),
 	)

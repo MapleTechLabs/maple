@@ -621,7 +621,8 @@ const hexChannels = (hex: string): readonly [number, number, number] => [
 ]
 
 /** `weight` of `a` mixed into `b`, as `#rrggbb`. */
-const mixHex = (a: string, b: string, weight: number): string => {
+/** `a` mixed into `b` at `weight` (0 to 1), both `#rrggbb`. */
+export const mixHex = (a: string, b: string, weight: number): string => {
 	const [ar, ag, ab] = hexChannels(a)
 	const [br, bg, bb] = hexChannels(b)
 	const channel = (x: number, y: number) =>

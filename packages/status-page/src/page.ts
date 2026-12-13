@@ -138,13 +138,29 @@ const statusName = (name: string, status: StatusPageComponentStatus): string =>
 /** Days that draw a strip: how much of the day went wrong sets its height. */
 const stripped = (state: string): boolean => state === "degraded" || state === "down"
 
-/** A degraded or outage day carries how much of it went wrong as `--f`, the height of its strip. */
-const troubleStyle = (
+/**
+ * The class carrying a strip's height. The page's CSP allows no style attributes, so each height
+ * is a rule in the page's stylesheet (`fillStyles`); the script builds the same name.
+ */
+const fillClass = (percent: number): string => `f${Str.replace(".", "_")(String(percent))}`
+
+/** A degraded or outage day's fill class, how much of it went wrong; nothing for other days. */
+const troubleClass = (
 	state: string,
 	bar: StatusPageDayBar,
 	mark: BarMark | undefined,
 	nowMs: number,
-): string => (stripped(state) ? ` style="--f:${troublePercent(dayTroubleShare(bar, mark, nowMs))}%"` : "")
+): string => (stripped(state) ? ` ${fillClass(troublePercent(dayTroubleShare(bar, mark, nowMs)))}` : "")
+
+/** One `--f` rule per distinct strip height the page or its paging can draw. */
+const fillStyles = (fills: Readonly<Record<string, Readonly<Record<string, number>>>>): string =>
+	Arr.join(
+		Arr.map(
+			Arr.dedupe(Arr.flatMap(Rec.values(fills), (byDay) => Rec.values(byDay))),
+			(percent) => `.${fillClass(percent)}{--f:${percent}%}`,
+		),
+		"",
+	)
 
 const renderBars = (
 	days: ReadonlyArray<StatusPageDayBar>,
@@ -161,7 +177,7 @@ const renderBars = (
 		Arr.map(days, (bar) => {
 			const mark = marks.get(bar.day)
 			const state = barState(bar, mark)
-			return `<li class="d-${state}"${troubleStyle(state, bar, mark, nowMs)} data-day="${escapeHtml(bar.day)}" data-state="${state}" title="${escapeHtml(dayTitle(bar, mark?.entry))}"></li>`
+			return `<li class="d-${state}${troubleClass(state, bar, mark, nowMs)}" data-day="${escapeHtml(bar.day)}" data-state="${state}" title="${escapeHtml(dayTitle(bar, mark?.entry))}"></li>`
 		}),
 		"",
 	)
@@ -511,6 +527,7 @@ export const renderPage = (
 	const days = calendarDays(entries, nowMs)
 	// A page behind a password or sign-in has no feeds to subscribe to and stays out of search.
 	const isPublic = snapshot.page.visibility === "public"
+	const data = pageData(snapshot, today, entries, days)
 
 	const body = Arr.join(
 		[
@@ -553,7 +570,7 @@ export const renderPage = (
 						),
 			),
 			renderFooter(snapshot, freshness, nowMs, options),
-			`<script type="application/json" id="sp-data">${scriptJson(pageData(snapshot, today, entries, days))}</script>`,
+			`<script type="application/json" id="sp-data">${scriptJson(data)}</script>`,
 		],
 		"",
 	)
@@ -565,7 +582,7 @@ export const renderPage = (
 		options,
 		title,
 		description: snapshot.page.description ?? summary,
-		styles: pageStyles,
+		styles: pageStyles + fillStyles(data.fills),
 		body,
 		bodyAttrs: ` data-generated-at="${snapshot.generatedAt}" data-updated-at="${freshness.updatedAt}" data-stale-after="${STATUS_PAGE_STALE_AFTER_MS}" data-freshness="${freshness._tag}"`,
 		// Share tags would show a non-public page's status in link previews.

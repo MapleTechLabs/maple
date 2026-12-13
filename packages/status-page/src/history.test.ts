@@ -66,10 +66,12 @@ describe("degraded and outage bars", () => {
 			{ _tag: "live", updatedAt: FIXTURE_NOW },
 			FIXTURE_NOW,
 		)
-		expect(html).toContain('<li class="d-degraded" style="--f:5%"')
+		expect(html).toContain('<li class="d-degraded f5"')
 		// 30 of 1440 checks down; the stylesheet keeps an outage at least a third of the bar.
-		expect(html).toContain('<li class="d-down" style="--f:2.1%"')
+		expect(html).toContain('<li class="d-down f2_1"')
 		expect(html).toContain('"fills":{"1c4c9b8e-6f2a-4d1e-9a5b-2f6c8d7e1a01":{"88":5,"89":2.1}}')
-		expect(html).not.toContain('class="d-ok" style=')
+		// A rule in the nonce'd stylesheet, since the page's CSP blocks style attributes.
+		expect(html).toContain(".f5{--f:5%}.f2_1{--f:2.1%}")
+		expect(html).not.toContain(' style="')
 	})
 })
