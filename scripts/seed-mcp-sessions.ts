@@ -13,7 +13,7 @@
  * with TINYBIRD_TOKEN (`.env.local`).
  */
 import { parseArgs } from "node:util"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const encodeJsonPretty = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
@@ -33,15 +33,16 @@ const org = values.org
 
 let seed = 7
 const random = () => {
-	seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31
-	return seed / 2 ** 31
+	seed = Num.remainder(Num.sum(Num.multiply(seed, 1_103_515_245), 12_345), 2 ** 31)
+	return Num.divideUnsafe(seed, 2 ** 31)
 }
 const hex = (length: number) =>
 	Arr.join(
-		Array.from({ length }, () => Math.floor(random() * 16).toString(16)),
+		Array.from({ length }, () => Math.floor(Num.multiply(random(), 16)).toString(16)),
 		"",
 	)
-const timeOf = (ms: number) => `${Str.replace("T", " ")(Str.slice(0, 23)(new Date(ms).toISOString()))}000000`
+const timeOf = (ms: number) =>
+	`${Str.replace("T", " ")(Str.slice(0, 23)(DateTime.formatIso(DateTime.makeUnsafe(ms))))}000000`
 
 type Row = Record<string, unknown>
 const rows: Row[] = []
@@ -80,7 +81,7 @@ const span = (options: {
 		scope_name: "seed-mcp-sessions",
 		scope_version: "",
 		scope_attributes: {},
-		duration: Math.round(options.durationMs * 1_000_000),
+		duration: Num.round(Num.multiply(options.durationMs, 1_000_000), 0),
 		status_code: options.status ?? "Unset",
 		status_message: options.message ?? "",
 		span_attributes: options.attributes,
@@ -126,7 +127,7 @@ const request = (
 		name: "POST /mcp",
 		kind: "Server",
 		startMs: options.startMs,
-		durationMs: req.durationMs + 2,
+		durationMs: Num.sum(req.durationMs, 2),
 		traceId: httpTrace,
 		attributes: { "http.request.method": "POST", "user_agent.original": options.userAgent },
 	})
@@ -161,7 +162,7 @@ const request = (
 		service: server,
 		name: req.tool === undefined ? req.method : `${req.method} ${req.tool}`,
 		kind: "Server",
-		startMs: options.startMs + 1,
+		startMs: Num.increment(options.startMs),
 		durationMs: req.durationMs,
 		traceId: req.caller?.traceId ?? httpTrace,
 		parentSpanId: req.caller?.spanId ?? httpSpan,
@@ -187,10 +188,18 @@ const session = (
 	requests: ReadonlyArray<Request>,
 ) =>
 	Arr.forEach(requests, (req, index) =>
-		request(server, { ...options, startMs: options.startMs + index * options.gapMs, id: index + 1 }, req),
+		request(
+			server,
+			{
+				...options,
+				startMs: Num.sum(options.startMs, Num.multiply(index, options.gapMs)),
+				id: Num.increment(index),
+			},
+			req,
+		),
 	)
 
-const now = Date.now()
+const now = DateTime.nowUnsafe().epochMilliseconds
 const MIN = 60_000
 
 // Claude Code, propagating its trace: one agent turn per tool call, stamped as the gateway stamps them.
@@ -211,17 +220,17 @@ const agentCalls: ReadonlyArray<Request> = [
 	{ method: "tools/call", tool: "get_page", durationMs: 87 },
 	{ method: "tools/call", tool: "list_sections", durationMs: 54 },
 ]
-const claudeStart = now - 95 * MIN
+const claudeStart = Num.subtract(now, Num.multiply(95, MIN))
 const claudeRequests = Arr.map(agentCalls, (req, index) => {
 	if (req.method !== "tools/call") return req
 	const traceId = hex(32)
-	const startMs = claudeStart + index * 40_000 - 1_500
+	const startMs = Num.subtract(Num.sum(claudeStart, Num.multiply(index, 40_000)), 1_500)
 	const turn = span({
 		service: "claude-code",
 		name: "claude_code.interaction",
 		kind: "Internal",
 		startMs,
-		durationMs: req.durationMs + 1_400,
+		durationMs: Num.sum(req.durationMs, 1_400),
 		traceId,
 		attributes: {
 			"maple_ai.vendor.id": "claude_code",
@@ -234,8 +243,8 @@ const claudeRequests = Arr.map(agentCalls, (req, index) => {
 		service: "claude-code",
 		name: `claude_code.tool ${req.tool ?? ""}`,
 		kind: "Client",
-		startMs: startMs + 1_000,
-		durationMs: req.durationMs + 20,
+		startMs: Num.sum(startMs, 1_000),
+		durationMs: Num.sum(req.durationMs, 20),
 		traceId,
 		parentSpanId: turn,
 		status: req.errorType === undefined ? "Unset" : "Error",
@@ -268,7 +277,7 @@ session(
 		sessionId: "b81e2c90-1f3d-4a6b-8e57-2c4d9f0a7e33",
 		clientInfo: "cursor",
 		userAgent: "cursor/1.7.2",
-		startMs: now - 50 * MIN,
+		startMs: Num.subtract(now, Num.multiply(50, MIN)),
 		gapMs: 25_000,
 	},
 	[
@@ -291,7 +300,7 @@ session(
 	{
 		sessionId: "e09a7b45-6c2f-4d18-a3b9-7f1e5c8d2a60",
 		userAgent: "openai-mcp/1.0.0",
-		startMs: now - 20 * MIN,
+		startMs: Num.subtract(now, Num.multiply(20, MIN)),
 		gapMs: 12_000,
 	},
 	[
@@ -316,10 +325,14 @@ session(
 )
 
 // curl, stateless: no session id, so these calls belong to no session.
-session("docs-mcp", { userAgent: "curl/8.7.1", startMs: now - 10 * MIN, gapMs: 5_000 }, [
-	{ method: "tools/call", tool: "search_docs", durationMs: 140 },
-	{ method: "tools/call", tool: "list_sections", durationMs: 44 },
-])
+session(
+	"docs-mcp",
+	{ userAgent: "curl/8.7.1", startMs: Num.subtract(now, Num.multiply(10, MIN)), gapMs: 5_000 },
+	[
+		{ method: "tools/call", tool: "search_docs", durationMs: 140 },
+		{ method: "tools/call", tool: "list_sections", durationMs: 44 },
+	],
+)
 
 // A stateless server on MCP 2026-07-28 (no initialize, clientInfo on every request) naming its users: Ada's calls split into two sessions by an hour's quiet,
 // Grace's one session fails a call, and an anonymous script belongs to no session.
@@ -329,15 +342,33 @@ const STATELESS_CLAUDE = {
 	clientInfo: "claude-code",
 	isStateless: true,
 } as const
-session("billing-mcp", { ...STATELESS_CLAUDE, user: ada, startMs: now - 150 * MIN, gapMs: 3 * MIN }, [
-	{ method: "tools/call", tool: "list_invoices", durationMs: 120 },
-	{ method: "tools/call", tool: "get_invoice", durationMs: 64 },
-	{ method: "tools/call", tool: "get_invoice", durationMs: 71 },
-])
-session("billing-mcp", { ...STATELESS_CLAUDE, user: ada, startMs: now - 80 * MIN, gapMs: 2 * MIN }, [
-	{ method: "tools/call", tool: "refund_invoice", durationMs: 410 },
-	{ method: "tools/call", tool: "get_invoice", durationMs: 58 },
-])
+session(
+	"billing-mcp",
+	{
+		...STATELESS_CLAUDE,
+		user: ada,
+		startMs: Num.subtract(now, Num.multiply(150, MIN)),
+		gapMs: Num.multiply(3, MIN),
+	},
+	[
+		{ method: "tools/call", tool: "list_invoices", durationMs: 120 },
+		{ method: "tools/call", tool: "get_invoice", durationMs: 64 },
+		{ method: "tools/call", tool: "get_invoice", durationMs: 71 },
+	],
+)
+session(
+	"billing-mcp",
+	{
+		...STATELESS_CLAUDE,
+		user: ada,
+		startMs: Num.subtract(now, Num.multiply(80, MIN)),
+		gapMs: Num.multiply(2, MIN),
+	},
+	[
+		{ method: "tools/call", tool: "refund_invoice", durationMs: 410 },
+		{ method: "tools/call", tool: "get_invoice", durationMs: 58 },
+	],
+)
 session(
 	"billing-mcp",
 	{
@@ -345,7 +376,7 @@ session(
 		userAgent: "cursor/1.7.2",
 		clientInfo: "cursor",
 		isStateless: true,
-		startMs: now - 35 * MIN,
+		startMs: Num.subtract(now, Num.multiply(35, MIN)),
 		gapMs: 90_000,
 	},
 	[
@@ -361,15 +392,28 @@ session(
 )
 session(
 	"billing-mcp",
-	{ userAgent: "curl/8.7.1", isStateless: true, startMs: now - 12 * MIN, gapMs: 4_000 },
+	{
+		userAgent: "curl/8.7.1",
+		isStateless: true,
+		startMs: Num.subtract(now, Num.multiply(12, MIN)),
+		gapMs: 4_000,
+	},
 	[{ method: "tools/call", tool: "list_invoices", durationMs: 88 }],
 )
 
 // A server that issues no sessions at all.
-session("notes-mcp", { userAgent: "claude-code/2.1.314 (cli)", startMs: now - 30 * MIN, gapMs: 20_000 }, [
-	{ method: "tools/call", tool: "create_note", durationMs: 66 },
-	{ method: "tools/call", tool: "list_notes", durationMs: 23 },
-])
+session(
+	"notes-mcp",
+	{
+		userAgent: "claude-code/2.1.314 (cli)",
+		startMs: Num.subtract(now, Num.multiply(30, MIN)),
+		gapMs: 20_000,
+	},
+	[
+		{ method: "tools/call", tool: "create_note", durationMs: 66 },
+		{ method: "tools/call", tool: "list_notes", durationMs: 23 },
+	],
+)
 
 // `--service` seeds only those servers (and the agents calling them), e.g. after adding one.
 const only = values.service === undefined ? undefined : new Set(values.service)

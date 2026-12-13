@@ -16,7 +16,7 @@ import {
 	summarizeRailway,
 	summarizeVercel,
 } from "./summaries"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 type HostRow = ListHostsResponse["data"][number]
 
@@ -43,7 +43,7 @@ const zone = (zoneName: string, requests: number, errorRate: number): Cloudflare
 	requests2xx: requests,
 	requests3xx: 0,
 	cacheableRequests: requests,
-	errors5xx: Math.round(requests * errorRate),
+	errors5xx: Num.round(requests * errorRate, 0),
 	errorRate,
 	cacheHits: requests / 2,
 	cacheHitRate: 0.5,

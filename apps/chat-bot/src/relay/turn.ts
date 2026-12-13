@@ -39,7 +39,17 @@ import {
 } from "@maple/domain/chat-session"
 import type { ChatSessionClient } from "@maple/domain/chat-session-stub"
 import { ChatConnectorId, ExternalUserId, type OrgId, type UserId } from "@maple/primitives"
-import { Clock, Duration, Effect, Exit, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Duration,
+	Effect,
+	Exit,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { settledMessageBlocks } from "./approval.ts"
@@ -196,7 +206,7 @@ const PROPOSAL_GONE_NOTICE = "That change isn't waiting for a decision any more.
  * which is where a session is.
  */
 const linkNotice = (connector: ChatConnectorId, appBaseUrl: string, refused: "ask" | "approve") => {
-	const platform = Str.toUpperCase(Str.slice(0, 1)(connector)) + Str.slice(1)(connector)
+	const platform = `${Str.toUpperCase(Str.slice(0, 1)(connector))}${Str.slice(1)(connector)}`
 	const link = `[Link your account](${appBaseUrl}/integrations)`
 	return [
 		{
@@ -396,7 +406,7 @@ const relayMessage = Effect.fn("ChatBotRelay.relayTurn")(function* <R>(
 		),
 		Effect.orElseSucceed(() => []),
 	)
-	const seenUpTo = transcript[transcript.length - 1]?.createdAt ?? 0
+	const seenUpTo = transcript[Num.decrement(transcript.length)]?.createdAt ?? 0
 	// The follow-up window is measured from the last thing the BOT said, which is not always the
 	// last thing in the transcript: a turn evicted after its question was recorded leaves the
 	// conversation with an unanswered message in it rather than a recent answer.

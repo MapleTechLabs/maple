@@ -4,7 +4,7 @@
 import type { CodeReviewTeamMember, CodeReviewTeamTotals } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { formatSpan } from "../model/kit/code-review-format"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { AuthorLabel, AuthorLink, type LinkScope } from "../kit/links"
@@ -13,7 +13,9 @@ import { highlightsOf } from "./derive"
 
 export const HeadlineStrip = <M>(h: Html.H<M>, totals: CodeReviewTeamTotals) => {
 	const failRate =
-		totals.defaultBranchRuns === 0 ? null : totals.defaultBranchFailed / totals.defaultBranchRuns
+		totals.defaultBranchRuns === 0
+			? null
+			: Num.divideUnsafe(totals.defaultBranchFailed, totals.defaultBranchRuns)
 	const stats: ReadonlyArray<{ label: string; value: string; subline?: string; hint: string }> = [
 		{
 			label: HEADLINE_LABELS.merged,
@@ -44,13 +46,21 @@ export const HeadlineStrip = <M>(h: Html.H<M>, totals: CodeReviewTeamTotals) => 
 			value:
 				totals.mergedPullRequests === 0
 					? EMPTY_VALUE
-					: formatSpan(totals.runnerMs / 1000 / totals.mergedPullRequests),
+					: formatSpan(
+							Num.divideUnsafe(
+								Num.divideUnsafe(totals.runnerMs, 1000),
+								totals.mergedPullRequests,
+							),
+						),
 			subline: `${runnerTimeOf(totals.runnerMs)} in total`,
 			hint: "Runner time of every CI run, bots included, per merged pull request",
 		},
 		{
 			label: HEADLINE_LABELS.runnerWait,
-			value: totals.p95QueueMs === null ? EMPTY_VALUE : formatSpan(totals.p95QueueMs / 1000),
+			value:
+				totals.p95QueueMs === null
+					? EMPTY_VALUE
+					: formatSpan(Num.divideUnsafe(totals.p95QueueMs, 1000)),
 			subline: "p95",
 			hint: "How long the slowest 5% of jobs waited for a runner",
 		},

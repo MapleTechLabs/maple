@@ -18,13 +18,13 @@ import {
 	type SloCounts,
 	type SloSeverity,
 } from "@maple/domain/slo"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { MANAGED_RULE_PLAN } from "@maple/backend/services/alerts/AlertRuleModel"
 
 /** The burn a severity fires at for this target: its most sensitive tier's. */
 const severityFactor = (severity: SloSeverity, targetPercent: number): number =>
-	Math.min(
-		...Arr.map(
+	Num.ReducerMin.combineAll(
+		Arr.map(
 			Arr.filter(SLO_BURN_TIERS, (tier) => tier.severity === severity),
 			(tier) => tierFactor(tier, targetPercent),
 		),
@@ -108,7 +108,8 @@ export const sloRuleFields = (slo: SloRuleInput) => {
 	} as const
 }
 
-const formatRate = (rate: number) => `${rate >= 100 ? Math.round(rate) : Math.round(rate * 10) / 10}x`
+const formatRate = (rate: number) =>
+	`${rate >= 100 ? Num.round(rate, 0) : Num.divideUnsafe(Num.round(Num.multiply(rate, 10), 0), 10)}x`
 
 const describeTier = (tier: SloBurnTier, windows: ReadonlyArray<SloBurnWindow>, targetPercent: number) => {
 	const rate = (minutes: number) =>
@@ -137,7 +138,7 @@ export const evaluateSloBurn = (input: SloBurnInput): AlertEvaluation => {
 	const { windows, targetPercent } = input
 	const hour = Option.getOrUndefined(burnWindowOf(windows, 60))
 	const base = {
-		sampleCount: Math.round(hour?.total ?? 0),
+		sampleCount: Num.round(hour?.total ?? 0, 0),
 		threshold: warningFactor(targetPercent),
 		thresholdUpper: null,
 		comparator: "gte" as const,
@@ -230,11 +231,11 @@ export const evaluateSloBudget = (input: {
 		}
 	}
 	const state = budgetState(budget.totals, targetPercent)
-	const used = 1 - budgetRemaining(budget.totals, targetPercent)
-	const share = `${Math.round(used * 100)}% of the ${input.windowDays}-day budget used`
+	const used = Num.subtract(1, budgetRemaining(budget.totals, targetPercent))
+	const share = `${Num.round(Num.multiply(used, 100), 0)}% of the ${input.windowDays}-day budget used`
 	return {
 		...base,
-		sampleCount: Math.round(budget.totals.total),
+		sampleCount: Num.round(budget.totals.total, 0),
 		status: state === "breach" ? "breached" : "healthy",
 		levels: [
 			{ severity: "warning", status: state },

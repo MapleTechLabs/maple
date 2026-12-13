@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { group, mesh, place, sketchDrawing, type Vec3 } from "./kit"
 import { prototypes } from "./maple-scenery-sketch"
 import type { Flight, Point } from "./flight"
@@ -21,11 +21,11 @@ export function mailPlane() {
 		const box = (position: Vec3, scale: Vec3, color: string) =>
 			s.solid(kit.box, { position, scale, color })
 		const barrel = (position: Vec3, scale: Vec3, color: string) =>
-			s.solid(kit.log, { position, scale, color, rotation: [0, 0, -Math.PI / 2] })
+			s.solid(kit.log, { position, scale, color, rotation: [0, 0, Num.divideUnsafe(-Math.PI, 2)] })
 		s.solid(kit.cap, {
 			position: [-4, 0, 0],
 			scale: [6, 31, 6],
-			rotation: [0, 0, Math.PI / 2],
+			rotation: [0, 0, Num.divideUnsafe(Math.PI, 2)],
 			color: crimson,
 		})
 		barrel([10, 0, 0], [6.3, 6, 6.3], crimson)
@@ -37,11 +37,11 @@ export function mailPlane() {
 		box([-16, 0, 3], [6, 1.5, 6], crimson)
 		box([-16, 0, 5], [6.1, 1.6, 1.6], cream)
 		for (const side of [-1, 1]) {
-			box([3, side * 17, -1], [9.2, 3, 3], cream)
-			box([3, side * 21, -1], [9.2, 2, 3], gold)
-			box([-15, side * 8, 0], [5.1, 2, 1.8], crimson)
-			box([4, side * 5, -5], [2, 1, 6], navy)
-			box([4, side * 5, -8], [4, 2, 3], navy)
+			box([3, Num.multiply(side, 17), -1], [9.2, 3, 3], cream)
+			box([3, Num.multiply(side, 21), -1], [9.2, 2, 3], gold)
+			box([-15, Num.multiply(side, 8), 0], [5.1, 2, 1.8], crimson)
+			box([4, Num.multiply(side, 5), -5], [2, 1, 6], navy)
+			box([4, Num.multiply(side, 5), -8], [4, 2, 3], navy)
 		}
 		s.solid(kit.crown, { position: [1, 0, 5], scale: [17, 12, 12], color: glass })
 		box([2, 0, 8.5], [3, 2, 1], cream)
@@ -114,41 +114,58 @@ export function aircraft() {
 		camera.top = height
 		camera.updateProjectionMatrix()
 		shade.scale.set(width, height, 1)
-		shade.position.set(width / 2, height / 2, -80)
+		shade.position.set(Num.divideUnsafe(width, 2), Num.divideUnsafe(height, 2), -80)
 		shade.material.opacity = cover ? 0.57 : 0.32
-		if (motion) clock += dt
+		if (motion) clock = Num.sum(clock, dt)
 		const p = f.plane
-		const scale = THREE.MathUtils.clamp(Math.min(width, height) / 545, 0.8, 1.25)
-		const bank = motion ? Math.sin(clock * 3) * 0.1 : 0
+		const scale = THREE.MathUtils.clamp(
+			Num.divideUnsafe(Num.ReducerMin.combine(width, height), 545),
+			0.8,
+			1.25,
+		)
+		const bank = motion ? Num.multiply(Math.sin(Num.multiply(clock, 3)), 0.1) : 0
 		plane.root.position.set(
-			cover ? width / 2 : p.x,
-			cover ? height / 2 + Math.min(168, height * 0.3) : height - p.y,
+			cover ? Num.divideUnsafe(width, 2) : p.x,
+			cover
+				? Num.sum(Num.divideUnsafe(height, 2), Num.ReducerMin.combine(168, Num.multiply(height, 0.3)))
+				: Num.subtract(height, p.y),
 			90,
 		)
 		plane.root.rotation.z = cover ? 0.25 : -f.heading
-		plane.body.rotation.x = cover ? -0.58 + bank : -0.34 + (motion ? f.bank : 0)
-		plane.propeller.rotation.x = clock * 29
-		plane.root.scale.setScalar(cover ? Math.min(3.4, height / 194) : scale)
+		plane.body.rotation.x = cover ? Num.sum(-0.58, bank) : Num.sum(-0.34, motion ? f.bank : 0)
+		plane.propeller.rotation.x = Num.multiply(clock, 29)
+		plane.root.scale.setScalar(cover ? Num.ReducerMin.combine(3.4, Num.divideUnsafe(height, 194)) : scale)
 		if (!cover && motion && Math.hypot(f.velocity.x, f.velocity.y) > 5) trail.unshift({ ...p })
 		else if (cover) trail.length = 0
 		else trail.pop()
-		trail.length = Math.min(15, trail.length)
-		Arr.forEach(trail, (pt, i) => dot(exhaust, i, pt.x, height - pt.y, 56, 1 - i / 15))
+		trail.length = Num.ReducerMin.combine(15, trail.length)
+		Arr.forEach(trail, (pt, i) =>
+			dot(exhaust, i, pt.x, Num.subtract(height, pt.y), 56, Num.subtract(1, Num.divideUnsafe(i, 15))),
+		)
 		exhaust.count = cover ? 0 : trail.length
 		exhaust.instanceMatrix.needsUpdate = true
-		flash.age += dt
+		flash.age = Num.sum(flash.age, dt)
 		spark.visible = !cover && motion && flash.age < 0.44
 		if (spark.visible) {
-			const u = flash.age / 0.44
-			for (let i = 0; i < spark.count; i++) {
-				const r = (1 - (1 - u) ** 3) * (28 + (i % 5) * 8)
+			const u = Num.divideUnsafe(flash.age, 0.44)
+			for (let i = 0; i < spark.count; i = Num.increment(i)) {
+				const r = Num.multiply(
+					Num.subtract(1, Num.subtract(1, u) ** 3),
+					Num.sum(28, Num.multiply(Num.remainder(i, 5), 8)),
+				)
 				dot(
 					spark,
 					i,
-					flash.x + r * Math.cos(i * 2.4),
-					height - flash.y + r * Math.sin(i * 2.4) - u * u * 13,
+					Num.sum(flash.x, Num.multiply(r, Math.cos(Num.multiply(i, 2.4)))),
+					Num.subtract(
+						Num.sum(
+							Num.subtract(height, flash.y),
+							Num.multiply(r, Math.sin(Num.multiply(i, 2.4))),
+						),
+						Num.multiply(Num.multiply(u, u), 13),
+					),
 					130,
-					1 - u,
+					Num.subtract(1, u),
 				)
 			}
 			spark.instanceMatrix.needsUpdate = true
@@ -161,24 +178,35 @@ export function aircraft() {
 			if (!ring.visible || !to) return
 			const active = i === f.gate
 			place(ring, {
-				position: [to.x, height - to.y, 12],
-				scale: active ? scale * (1 + 0.07 * Math.sin(clock * 6)) : 0.61 * scale,
+				position: [to.x, Num.subtract(height, to.y), 12],
+				scale: active
+					? Num.multiply(scale, Num.sum(1, Num.multiply(0.07, Math.sin(Num.multiply(clock, 6)))))
+					: Num.multiply(0.61, scale),
 			})
-			if (i === f.route.length - 1) {
+			if (i === Num.decrement(f.route.length)) {
 				gift.visible = true
-				gift.position.set(to.x, height - to.y, 28)
-				gift.rotation.set(-0.45, 0.55 + bank, 0.2)
-				gift.scale.setScalar(active ? scale : scale * 0.72)
+				gift.position.set(to.x, Num.subtract(height, to.y), 28)
+				gift.rotation.set(-0.45, Num.sum(0.55, bank), 0.2)
+				gift.scale.setScalar(active ? scale : Num.multiply(scale, 0.72))
 			}
-			const from = active ? p : f.route[i - 1]
+			const from = active ? p : f.route[Num.decrement(i)]
 			if (!from) return
-			const span = Math.hypot(to.x - from.x, to.y - from.y)
-			for (let d = 15 + ((clock * 24) % 14); d < span - 15 && count < 160; d += 14) {
+			const span = Math.hypot(Num.subtract(to.x, from.x), Num.subtract(to.y, from.y))
+			for (
+				let d = Num.sum(15, Num.remainder(Num.multiply(clock, 24), 14));
+				d < Num.subtract(span, 15) && count < 160;
+				d = Num.sum(d, 14)
+			) {
+				const slot = count
+				count = Num.increment(count)
 				dot(
 					route,
-					count++,
-					from.x + ((to.x - from.x) * d) / span,
-					height - from.y - ((to.y - from.y) * d) / span,
+					slot,
+					Num.sum(from.x, Num.divideUnsafe(Num.multiply(Num.subtract(to.x, from.x), d), span)),
+					Num.subtract(
+						Num.subtract(height, from.y),
+						Num.divideUnsafe(Num.multiply(Num.subtract(to.y, from.y), d), span),
+					),
 					0,
 					active ? 1.25 : 0.68,
 				)

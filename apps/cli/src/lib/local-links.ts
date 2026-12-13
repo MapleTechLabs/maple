@@ -3,15 +3,15 @@
 // `severity` and `q` from the hash query.
 
 import { timestampMs } from "./output"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, String as Str } from "effect"
 
 /** The logs page's range picks, narrowest first (apps/local-ui/src/lib/time.ts). */
 const UI_RANGES: ReadonlyArray<readonly [key: string, ms: number]> = [
 	["1h", 3_600_000],
-	["6h", 6 * 3_600_000],
-	["24h", 24 * 3_600_000],
-	["7d", 7 * 24 * 3_600_000],
-	["30d", 30 * 24 * 3_600_000],
+	["6h", Num.multiply(6, 3_600_000)],
+	["24h", Num.multiply(24, 3_600_000)],
+	["7d", Num.multiply(Num.multiply(7, 24), 3_600_000)],
+	["30d", Num.multiply(Num.multiply(30, 24), 3_600_000)],
 ]
 
 const uiBase = (baseUrl: string): string => `${Str.replace(/\/+$/, "")(baseUrl)}/#`
@@ -23,10 +23,13 @@ export const traceLink = (baseUrl: string, traceId: string): string =>
  * The narrowest UI range that still reaches back to `startTime`. The UI's
  * windows end now, so an older `--start` widens it rather than missing rows.
  */
-export const uiRangeFor = (startTime: string, nowMs: number = Date.now()): string => {
-	const back = nowMs - timestampMs(startTime)
+export const uiRangeFor = (
+	startTime: string,
+	nowMs: number = DateTime.nowUnsafe().epochMilliseconds,
+): string => {
+	const back = Num.subtract(nowMs, timestampMs(startTime))
 	// `startTime` is whole seconds, so `--since 1h` reaches back up to 1h + 999ms.
-	const fit = Arr.findFirst(UI_RANGES, ([, ms]) => ms + 1_000 >= back)
+	const fit = Arr.findFirst(UI_RANGES, ([, ms]) => Num.sum(ms, 1_000) >= back)
 	return Number.isFinite(back) && Option.isSome(fit) ? fit.value[0] : "30d"
 }
 

@@ -17,7 +17,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { GRID_ROW_HEIGHT, projectLayout, tierForWidth } from "../dashboards/kit/grid-breakpoints"
 import { resolveSectionView } from "../dashboards/kit/section-view-state"
 import { RefreshControls } from "../../kit/RefreshControls"
@@ -183,8 +183,8 @@ const GridOf = (h: H, inputs: BoardInputs, widgets: ReadonlyArray<ShareWidget>) 
 									style: styleText({
 										position: "relative",
 										"min-width": "0px",
-										"grid-column": `${item.x + 1} / span ${item.w}`,
-										"grid-row": `${item.y + 1} / span ${item.h}`,
+										"grid-column": `${Num.increment(item.x)} / span ${item.w}`,
+										"grid-row": `${Num.increment(item.y)} / span ${item.h}`,
 									}),
 								})
 								.children(

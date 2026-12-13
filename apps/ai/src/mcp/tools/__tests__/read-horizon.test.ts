@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 import type { RetentionOverrides } from "@maple/domain/retention"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
@@ -44,7 +44,7 @@ const oldestProbeDays = (): number => {
 		const start = Str.includes("FROM trace_index")(sql) ? PROBE_START.exec(sql)?.[1] : undefined
 		return start === undefined ? [] : [Date.parse(`${Str.replace(" ", "T")(start)}Z`)]
 	})
-	return Math.round((Date.now() - Math.min(...starts)) / DAY_MS)
+	return Num.round((DateTime.nowUnsafe().epochMilliseconds - Num.ReducerMin.combineAll(starts)) / DAY_MS, 0)
 }
 
 beforeAll(() => {
@@ -88,7 +88,19 @@ describe("the session retention note", () => {
 		{ kind: "event", eventName: "signup_done" },
 	])
 	const daysAgo = (days: number) =>
-		Str.replace("T", " ")(Str.slice(0, 19)(new Date(Date.now() - days * DAY_MS).toISOString()))
+		Str.replace(
+			"T",
+			" ",
+		)(
+			Str.slice(
+				0,
+				19,
+			)(
+				DateTime.formatIso(
+					DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - days * DAY_MS),
+				),
+			),
+		)
 	const funnelFrom = async (days: number) =>
 		markdown(await call("query_funnel", { steps_json: steps, start_time: daysAgo(days), country: "DE" }))
 

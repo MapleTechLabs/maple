@@ -17,7 +17,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import type { FilterOption } from "@maple/views/kit/filters/filter-section.helpers"
-import { Array as Arr, Option, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { hasNewDataSince, type NativePageProps, presenceOf, rangeOf } from "../../context"
@@ -130,7 +130,7 @@ export const LocalServicesView = (
 ) => {
 	const filters = filtersOf(props)
 	const entries = visibleEntries(queries.catalog, filters)
-	const totalErrorCount = Arr.reduce(entries, 0, (sum, entry) => sum + entry.errorCount)
+	const totalErrorCount = Arr.reduce(entries, 0, (sum, entry) => Num.sum(sum, entry.errorCount))
 	const windowNowMs = AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
 	return PageShell(
 		h,
@@ -147,7 +147,7 @@ export const LocalServicesView = (
 				}),
 				ToolbarStats(h, "shrink-0").children(
 					ToolbarStat(h, { value: entries.length, label: "services" }),
-					ToolbarStat(h, { value: Math.round(totalErrorCount), label: "errors", isDanger: true }),
+					ToolbarStat(h, { value: Num.round(totalErrorCount, 0), label: "errors", isDanger: true }),
 					RefreshButton(h, {
 						isSpinning: model.isReloading,
 						hasNewData: hasNewDataSince(props.context, windowNowMs),
@@ -168,7 +168,7 @@ export const LocalServicesView = (
 }
 
 const typed = (model: LocalServicesModel, text: string) => {
-	const searchVersion = model.searchVersion + 1
+	const searchVersion = Num.increment(model.searchVersion)
 	return {
 		next: { searchText: text, searchVersion },
 		wait: WaitServicesSearch.make({ version: searchVersion }),
@@ -211,7 +211,7 @@ export const LocalServicesPageNoDeps = LocalServicesDef.make({
 	update: {
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshServices.make({}))
 				.run(RefetchedInPlace.make({}))

@@ -16,7 +16,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { LinkButton } from "@maple/views/kit/Button"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Schema, Stream, Struct } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, Stream, Struct } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { toggleFilterValue } from "../analytics/model/filters"
@@ -261,10 +261,10 @@ const navigate = (
 	const keepsDrafts = !isNewDefinition && committed === committedOf(withDrafts(current, model))
 	const drafts = keepsDrafts
 		? { committed }
-		: { ...draftsOf(search), draftsVersion: model.draftsVersion + 1 }
+		: { ...draftsOf(search), draftsVersion: Num.increment(model.draftsVersion) }
 	const url = searchHref(search)
 	return {
-		fields: { ...model, ...drafts, typingVersion: model.typingVersion + 1, navigatedTo: url },
+		fields: { ...model, ...drafts, typingVersion: Num.increment(model.typingVersion), navigatedTo: url },
 		commands: [navigateCommand(url, isReplace)],
 	}
 }
@@ -282,7 +282,7 @@ const applyEdit = (model: Model, scope: StepScope, edit: StepEdit): Model =>
 const edited = (current: Search, model: Model, scope: StepScope, edit: StepEdit, isTyping: boolean): Next => {
 	const next = applyEdit(model, scope, edit)
 	if (!isTyping) return commit(current, next)
-	const typingVersion = next.typingVersion + 1
+	const typingVersion = Num.increment(next.typingVersion)
 	return { fields: { ...next, typingVersion }, commands: [pauseCommand(typingVersion)] }
 }
 
@@ -295,9 +295,9 @@ const routeChanged = (model: Model, search: Search): Next => {
 	// pause, so a half-typed step lands in the entry now showing, once typing stops.
 	const isOwn = href === model.navigatedTo
 	const isNewDefinition = committedOf(search) !== model.committed
-	const typingVersion = model.typingVersion + 1
+	const typingVersion = Num.increment(model.typingVersion)
 	const drafts: Partial<Model> = isNewDefinition
-		? { ...draftsOf(search), typingVersion, draftsVersion: model.draftsVersion + 1 }
+		? { ...draftsOf(search), typingVersion, draftsVersion: Num.increment(model.draftsVersion) }
 		: isOwn
 			? {}
 			: { typingVersion }
@@ -482,7 +482,7 @@ export const ProductAnalyticsPageNoDeps = ProductAnalyticsDef.make({
 			return $.evolve(next.fields).run(...next.commands)
 		},
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshProductAnalytics.make({}))
 				.run(CompleteReloadSpin.make({ version: refreshVersion }))

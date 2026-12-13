@@ -5,7 +5,7 @@ import { DigestSubscriptionResponse, UpsertDigestSubscriptionRequest } from "@ma
 import { Command, Query } from "effect/ui"
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { failureMessage, LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Clock, Effect, Predicate, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Predicate, Schema, String as Str } from "effect"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import * as Draft from "../shared/draft"
 import { readQuery } from "../../../queries/define"
@@ -146,7 +146,9 @@ export class ReadDigestFacets extends Query.Service<ReadDigestFacets>()("maple/R
 	static readonly layer = this.toLayer(({ orgId }: { readonly orgId: string }) =>
 		Effect.flatMap(Clock.currentTimeMillis, (now) => {
 			const range = snapRangeForCache({
-				startTime: formatWarehouseDateTime(now - 24 * 60 * 60 * 1000),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(now, Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+				),
 				endTime: formatWarehouseDateTime(now),
 			})
 			return readQuery(GetOverviewFacets, { orgId, startTime: range.startTime, endTime: range.endTime })

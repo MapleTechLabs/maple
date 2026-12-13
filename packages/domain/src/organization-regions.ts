@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 
 /**
  * The geographic instance an organization's data lives on. Each region is a full,
@@ -61,7 +61,10 @@ export function organizationRegionChosen(metadata: unknown): boolean {
 }
 
 /** How long after creation an organization without a region may still choose one. */
-export const REGION_CHOICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+export const REGION_CHOICE_WINDOW_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60),
+	1000,
+)
 
 /**
  * Whether the organization may still choose its region: none chosen yet, and new enough that it
@@ -73,7 +76,7 @@ export function organizationRegionOpen(
 	nowMs: number,
 ): boolean {
 	if (organizationRegionChosen(metadata) || createdAtMs === undefined) return false
-	return nowMs - createdAtMs < REGION_CHOICE_WINDOW_MS
+	return Num.subtract(nowMs, createdAtMs) < REGION_CHOICE_WINDOW_MS
 }
 
 /** The region an organization lives in: the first of its regions. */

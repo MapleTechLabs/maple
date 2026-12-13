@@ -4,7 +4,7 @@
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { migrations } from "@maple/domain/clickhouse"
-import { Option, Predicate, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Option, Predicate, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { msToDate } from "../../platform/time"
 import {
 	applyRealMigrations,
@@ -23,7 +23,7 @@ const SERVICE = "cf-worker"
  * at insert time, and a hardcoded timestamp silently drops every seed once it
  * ages past the horizon, leaving the suite comparing nothing to nothing.
  */
-const SEED_MS = Date.now() - 60 * 60 * 1000
+const SEED_MS = DateTime.nowUnsafe().epochMilliseconds - 60 * 60 * 1000
 const chDateTime = (epochMs: number): string =>
 	Str.slice(0, 19)(Str.replace("T", " ")(msToDate(epochMs).toISOString()))
 const SEED_TS = chDateTime(SEED_MS)

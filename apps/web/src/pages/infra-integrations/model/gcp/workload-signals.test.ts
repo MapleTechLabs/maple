@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest"
 
 import type { GcpBucketPoint } from "./charts"
 import { gcpRailFacts, gcpTraceGap, gcpTracedErrors, gcpWorkloadStrips } from "./workload-signals"
-import { Array as Arr, Option } from "effect"
+import { DateTime, Array as Arr, Option } from "effect"
 
 const BUCKET_SECONDS = 300
 const START_MS = Date.parse("2026-10-14T12:00:00.000Z")
-const at = (index: number) => new Date(START_MS + index * BUCKET_SECONDS * 1000).toISOString()
+const at = (index: number) =>
+	DateTime.formatIso(DateTime.makeUnsafe(START_MS + index * BUCKET_SECONDS * 1000))
 /** Six whole buckets. */
 const WINDOW = {
 	startTime: "2026-10-14 12:00:00",

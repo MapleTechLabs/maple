@@ -9,7 +9,7 @@ import type {
 	CancellationSessionDigest,
 	CancellationStripeFeedback,
 } from "@maple/domain/http"
-import { DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { reviewedSubscriptionOf } from "./evidence-billing"
 import { holdsName, memberNameWords } from "./evidence-company"
 import { OTHER_ORGS_SHOWN } from "./report"
@@ -104,7 +104,7 @@ const pagesOf = (events: ReadonlyArray<TranscriptEvent>): ReadonlyArray<string> 
 		Arr.filter(events, (event) => event.type === "navigation" && event.url !== ""),
 		(event) => pathOf(event.url),
 	)
-	return Arr.filter(paths, (path, index) => index === 0 || paths[index - 1] !== path)
+	return Arr.filter(paths, (path, index) => index === 0 || paths[Num.decrement(index)] !== path)
 }
 
 /** An error event, a console error or a failed request, in a line. */

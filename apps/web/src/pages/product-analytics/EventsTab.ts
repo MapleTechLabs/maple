@@ -24,7 +24,7 @@ import {
 } from "@maple/views/kit/Table"
 import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { docsUrl } from "../../kit/docs"
 import { StatRail, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
@@ -47,21 +47,22 @@ const KIND_FILTERS: ReadonlyArray<{ value: EventKindFilter; label: string }> = [
 	{ value: "screen", label: "Screens" },
 ]
 
-const sum = (rows: ReadonlyArray<EventRow>): number => Arr.reduce(rows, 0, (total, row) => total + row.count)
+const sum = (rows: ReadonlyArray<EventRow>): number =>
+	Arr.reduce(rows, 0, (total, row) => Num.sum(total, row.count))
 
 /** `+12% vs previous period`, or nothing when the previous window is empty or still loading. */
 const deltaOf = (state: ViewState, current: number): string | undefined => {
 	const previous = Option.getOrUndefined(AsyncData.getData(state.data.previousEvents))
 	const before = previous === undefined ? 0 : sum(previous)
 	if (before === 0) return undefined
-	const change = Math.round(((current - before) / before) * 100)
+	const change = Num.round(Num.multiply(Num.divideUnsafe(Num.subtract(current, before), before), 100), 0)
 	return `${change >= 0 ? "+" : ""}${change}% vs previous period`
 }
 
 const kindSummary = (rows: ReadonlyArray<EventRow>): string => {
 	const pages = Arr.filter(rows, (row) => row.kind === "navigation").length
 	const screens = Arr.filter(rows, (row) => row.kind === "screen").length
-	const custom = rows.length - pages - screens
+	const custom = Num.subtract(Num.subtract(rows.length, pages), screens)
 	return Arr.join(
 		[
 			`${custom} custom`,
@@ -153,7 +154,7 @@ const RowActions = (h: H, row: EventRow) =>
 
 const EventsTable = (h: H, state: ViewState, rows: ReadonlyArray<EventRow>) => {
 	const shown = visibleRows(state, rows)
-	const maxPersons = Math.max(1, ...Arr.map(rows, (row) => row.persons))
+	const maxPersons = Num.ReducerMax.combineAll([1, ...Arr.map(rows, (row) => row.persons)])
 	if (shown.length === 0)
 		return FilteredEmpty(h, {
 			noun: "events",

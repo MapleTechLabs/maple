@@ -59,7 +59,10 @@ const renderPatch = (lines: ReadonlyArray<PatchLine>): string =>
 			Arr.mapAccum(lines, -1, (next, { kind, text, line }): readonly [number, ReadonlyArray<string>] =>
 				kind === "removed"
 					? [next, [`-${text}`]]
-					: [line + 1, line === next ? [`+${text}`] : [`@@ -0,0 +${line} @@`, `+${text}`]],
+					: [
+							Num.increment(line),
+							line === next ? [`+${text}`] : [`@@ -0,0 +${line} @@`, `+${text}`],
+						],
 			)[1],
 		),
 		"\n",
@@ -124,7 +127,7 @@ const fraction = (part: number, whole: number): Fraction => ({ part, whole })
 
 /** The share as a number; `undefined` when there is nothing to divide. */
 export const fractionValue = ({ part, whole }: Fraction): number | undefined =>
-	whole === 0 ? undefined : part / whole
+	whole === 0 ? undefined : Num.divideUnsafe(part, whole)
 
 export interface CaseScore {
 	readonly id: string
@@ -180,7 +183,13 @@ export const scoreCorpus = (scores: ReadonlyArray<CaseScore>): CorpusScore => {
 			Arr.groupBy(expected, ({ key }) => kindOf(key)),
 			(group) => fraction(Arr.filter(group, ({ found }) => found).length, group.length),
 		),
-		precision: fraction(listed - total(scores, (score) => score.falsePositives.length), listed),
+		precision: fraction(
+			Num.subtract(
+				listed,
+				total(scores, (score) => score.falsePositives.length),
+			),
+			listed,
+		),
 		noise: fraction(
 			total(negatives, (score) => score.produced.length),
 			negatives.length,
@@ -191,7 +200,9 @@ export const scoreCorpus = (scores: ReadonlyArray<CaseScore>): CorpusScore => {
 
 const ratio = (share: Fraction) => {
 	const value = fractionValue(share)
-	return value === undefined ? "n/a" : `${Math.round(value * 100)}% (${share.part}/${share.whole})`
+	return value === undefined
+		? "n/a"
+		: `${Num.round(Num.multiply(value, 100), 0)}% (${share.part}/${share.whole})`
 }
 
 /** The score as a short report: the totals, then each case that missed or over-listed. */

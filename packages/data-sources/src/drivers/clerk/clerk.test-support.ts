@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Redacted, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Redacted, Schema } from "effect"
 import {
 	DataSourceRateLimitedError,
 	ExternalDataSourceId,
@@ -14,7 +14,7 @@ import { type FakeClerk, fakeClerkHttpClient } from "./testing"
 export const SECRET = "sk_test_FakeSecretKey0123456789"
 export const DAY_MS = 86_400_000
 export const END_MS = Date.UTC(2026, 10, 8)
-export const START_MS = END_MS - 30 * DAY_MS
+export const START_MS = Num.subtract(END_MS, Num.multiply(30, DAY_MS))
 
 export const connectionFor = (instance: "production" | "development"): DriverConnection => ({
 	sourceId: Schema.decodeSync(ExternalDataSourceId)("00000000-0000-4000-8000-000000000001"),
@@ -54,8 +54,8 @@ export const budget = (units: number) => {
 						}),
 					)
 				: Effect.sync(() => {
-						state.left -= calls
-						state.spent += calls
+						state.left = Num.subtract(state.left, calls)
+						state.spent = Num.sum(state.spent, calls)
 					}),
 	}
 	return { state, context }

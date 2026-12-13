@@ -8,7 +8,7 @@ import type { Html } from "effect/ui/html"
 import type { RailwayIntegrationStatus } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec } from "effect"
 import { catalogEntry } from "../model/catalog"
 import { unsyncedEnvironments } from "../../infra-integrations/model/railway/integration/railway"
 import {
@@ -126,7 +126,7 @@ const ProjectChips = (h: H, status: RailwayIntegrationStatus) => {
 		{},
 		(acc, environment) => ({
 			...acc,
-			[environment.projectName]: (acc[environment.projectName] ?? 0) + environment.serviceCount,
+			[environment.projectName]: Num.sum(acc[environment.projectName] ?? 0, environment.serviceCount),
 		}),
 	)
 	return FoundChips(
@@ -189,8 +189,10 @@ const liveRows = (
 	const total = status.environments.length
 	const failing = failingOf(status)
 	const queued = unsyncedEnvironments(status)
-	const synced = total - queued - failing
-	const services = Arr.reduce(status.environments, 0, (sum, environment) => sum + environment.serviceCount)
+	const synced = Num.subtract(Num.subtract(total, queued), failing)
+	const services = Arr.reduce(status.environments, 0, (sum, environment) =>
+		Num.sum(sum, environment.serviceCount),
+	)
 	const firstError = Arr.findFirst(
 		status.environments,
 		(environment) => environment.lastError !== null,

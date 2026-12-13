@@ -14,7 +14,7 @@
  */
 import { QUERY_ENGINE_BATCH_MAX, QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import type { QuerySetExecutor } from "@maple/query-engine/query-set"
-import { Effect, Semaphore } from "effect"
+import { Number as Num, Effect, Semaphore } from "effect"
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
 import type { TenantContext } from "@maple/domain/http"
 
@@ -30,7 +30,7 @@ export const makeServerQuerySetExecutor = (
 	queryEngine: QueryEngineServiceApi,
 	concurrency: number = QE_BATCH_CONCURRENCY,
 ): QuerySetExecutor<unknown> => {
-	const semaphore = Semaphore.makeUnsafe(Math.max(1, Math.floor(concurrency)))
+	const semaphore = Semaphore.makeUnsafe(Num.ReducerMax.combine(1, Math.floor(concurrency)))
 	return {
 		execute: (request) =>
 			semaphore.withPermits(1)(

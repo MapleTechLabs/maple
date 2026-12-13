@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Layer, Order, Schema } from "effect"
+import { DateTime, Array as Arr, Effect, Layer, Order, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain/http"
 import {
@@ -108,8 +108,8 @@ const seed = (testDb: TestDb, orgId: OrgId, createdAt: number, firstDataAt: numb
 			[
 				orgId,
 				`user_of_${orgId}`,
-				firstDataAt === null ? null : new Date(firstDataAt),
-				new Date(createdAt),
+				firstDataAt === null ? null : DateTime.toDateUtc(DateTime.makeUnsafe(firstDataAt)),
+				DateTime.toDateUtc(DateTime.makeUnsafe(createdAt)),
 			],
 		),
 	)
@@ -122,7 +122,7 @@ const seedIngestKey = (testDb: TestDb, orgId: OrgId, createdAt: number) =>
 			   private_key_tag, private_key_hash, public_rotated_at, private_rotated_at, created_at, updated_at,
 			   created_by, updated_by)
 			 VALUES ($1, $1 || '_pub', $1 || '_pubh', 'c', 'iv', 'tag', $1 || '_privh', $2, $2, $2, $2, 'user_key_maker', 'user_key_maker')`,
-			[orgId, new Date(createdAt)],
+			[orgId, DateTime.toDateUtc(DateTime.makeUnsafe(createdAt))],
 		),
 	)
 

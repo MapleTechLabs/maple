@@ -1,5 +1,5 @@
 import type { BuildingType, ServiceBuilding, WorldCell, WorldEntity, WorldRotation } from "@maple/domain/http"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import type { District, SpatialLayout } from "../three/spatial-layout"
 import type { Node3D, Vec3 } from "../three/types"
 import { BUILDINGS, type BuildingNode, defaultBuilding } from "./catalog"
@@ -31,7 +31,10 @@ export interface ResolvedWorld extends SpatialLayout, OccupancyWorld {
 }
 
 /** The auto layout's district padding around its outermost members (`spatialLayout`, atlas). */
-export const DISTRICT_PADDING = { x: (4.2 + 0.7) / 2, z: (4.2 + 1.1) / 2 } as const
+export const DISTRICT_PADDING = {
+	x: Num.divideUnsafe(Num.sum(4.2, 0.7), 2),
+	z: Num.divideUnsafe(Num.sum(4.2, 1.1), 2),
+} as const
 
 /** Code-unit order, never the locale's: every teammate must nudge the same way. */
 const byId = Order.String
@@ -136,11 +139,20 @@ const refitDistrict = (
 	if (!Arr.isArrayNonEmpty(points)) return district
 	const xs = Arr.map(points, (point) => point[0])
 	const zs = Arr.map(points, (point) => point[2])
-	const [minX, maxX, minZ, maxZ] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]
+	const [minX, maxX, minZ, maxZ] = [
+		Num.ReducerMin.combineAll(xs),
+		Num.ReducerMax.combineAll(xs),
+		Num.ReducerMin.combineAll(zs),
+		Num.ReducerMax.combineAll(zs),
+	]
 	return {
 		...district,
-		position: [(minX + maxX) / 2, district.position[1], (minZ + maxZ) / 2],
-		width: maxX - minX + DISTRICT_PADDING.x * 2,
-		depth: maxZ - minZ + DISTRICT_PADDING.z * 2,
+		position: [
+			Num.divideUnsafe(Num.sum(minX, maxX), 2),
+			district.position[1],
+			Num.divideUnsafe(Num.sum(minZ, maxZ), 2),
+		],
+		width: Num.sum(Num.subtract(maxX, minX), Num.multiply(DISTRICT_PADDING.x, 2)),
+		depth: Num.sum(Num.subtract(maxZ, minZ), Num.multiply(DISTRICT_PADDING.z, 2)),
 	}
 }

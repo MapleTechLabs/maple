@@ -16,7 +16,7 @@ import {
 	RAILWAY_MEMORY_USAGE,
 	RAILWAY_NETWORK_IO,
 } from "@maple/query-engine-integrations"
-import { Record as Rec } from "effect"
+import { Number as Num, Record as Rec } from "effect"
 
 export const RAILWAY_SCOPE_NAME = "maple.railway"
 
@@ -148,7 +148,7 @@ export const mapRailwayMetrics = (
 			result.tags.region ?? null,
 		)
 		for (const point of result.values) {
-			const tsMs = point.ts * 1000
+			const tsMs = Num.multiply(point.ts, 1000)
 			if (tsMs < window.startMs || tsMs >= window.endMs || !Number.isFinite(point.value)) continue
 			const ts = fmtMetricTs(tsMs)
 			rows.push({
@@ -165,7 +165,7 @@ export const mapRailwayMetrics = (
 				scope_name: RAILWAY_SCOPE_NAME,
 				scope_version: "",
 				scope_attributes: {},
-				value: point.value * def.scale,
+				value: Num.multiply(point.value, def.scale),
 				flags: 0,
 				exemplars_trace_id: [],
 				exemplars_span_id: [],

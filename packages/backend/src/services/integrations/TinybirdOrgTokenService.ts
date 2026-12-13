@@ -1,6 +1,16 @@
 import { createHash } from "node:crypto"
 import { TinybirdOrgTokenConfigError, TinybirdOrgTokenMintError, type OrgId } from "@maple/domain"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Redacted, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Redacted,
+	String as Str,
+} from "effect"
 import {
 	datasourcesMentionedIn,
 	listOrgScopedDatasourceNames,
@@ -179,7 +189,7 @@ export class TinybirdOrgTokenService extends Context.Service<
 						datasourceNames,
 						readBounds: readBounds.value,
 						rowFilters,
-						nowSeconds: Math.floor(nowMs / 1000),
+						nowSeconds: Math.floor(Num.divideUnsafe(nowMs, 1000)),
 						ttlSeconds: JWT_TTL_SECONDS,
 						use,
 						...(rpsLimit === undefined ? undefined : { rpsLimit }),
@@ -192,7 +202,10 @@ export class TinybirdOrgTokenService extends Context.Service<
 			})
 			cache.set(cacheKey, {
 				token,
-				expiresAt: nowMs + (JWT_TTL_SECONDS - JWT_REFRESH_SKEW_SECONDS) * 1000,
+				expiresAt: Num.sum(
+					nowMs,
+					Num.multiply(Num.subtract(JWT_TTL_SECONDS, JWT_REFRESH_SKEW_SECONDS), 1000),
+				),
 			})
 			return token
 		})

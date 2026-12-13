@@ -4,7 +4,7 @@
  * table's schema, then one aggregating query whose result pages are read in turn. The query runs
  * in the connector's host project, which BigQuery bills for the bytes it scans.
  */
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import type { HttpClient } from "effect/http"
 import type { CostPullWindow } from "../../CostProvider"
 import { asReader, type GcpReader, google } from "../../../integrations/gcp/api"
@@ -28,7 +28,7 @@ const CORRECTION_DAYS = 45
  * The most one query may scan, billed to the customer's host project: past it BigQuery refuses the
  * job instead of running it. 100 GB is about $0.60 at on-demand prices.
  */
-export const MAX_BYTES_BILLED = 100 * 1024 ** 3
+export const MAX_BYTES_BILLED = Num.multiply(100, 1024 ** 3)
 /** Resources kept by name per window; the rest of the spend stays, under no resource. */
 export const TOP_RESOURCES = 500
 

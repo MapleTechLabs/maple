@@ -13,7 +13,7 @@ import type { OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviews, VcsRepositories } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Context, Effect, Layer, Order, Array as Arr, String as Str } from "effect"
+import { Number as Num, Context, Effect, Layer, Order, Array as Arr, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -31,9 +31,9 @@ export interface CodeReviewTeamServiceApi {
 /** Pull requests read per window: past this the oldest are left out, which a span annotation shows. */
 const MAX_PULL_REQUESTS = 20_000
 /** The activity calendar's reach, whatever the window: a year, as GitHub draws it. */
-export const ACTIVITY_SPAN_MS = 365 * 86_400_000
+export const ACTIVITY_SPAN_MS = Num.multiply(365, 86_400_000)
 /** How far back a pull request's earlier reviews are looked for, to tell a first review from a re-review. */
-const FIRST_REVIEW_LOOKBACK_MS = 180 * 86_400_000
+const FIRST_REVIEW_LOOKBACK_MS = Num.multiply(180, 86_400_000)
 
 /** GitHub Apps act as `<name>[bot]`; a team page is about people. */
 export const isBotLogin = (login: string) => Str.endsWith("[bot]")(login)
@@ -41,8 +41,10 @@ export const isBotLogin = (login: string) => Str.endsWith("[bot]")(login)
 export const median = (values: ReadonlyArray<number>): number | null => {
 	if (values.length === 0) return null
 	const sorted = Arr.sort(values, Order.Number)
-	const mid = Math.floor(sorted.length / 2)
-	return sorted.length % 2 === 1 ? (sorted[mid] ?? null) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2
+	const mid = Math.floor(Num.divideUnsafe(sorted.length, 2))
+	return Num.remainder(sorted.length, 2) === 1
+		? (sorted[mid] ?? null)
+		: Num.divideUnsafe(Num.sum(sorted[Num.decrement(mid)] ?? 0, sorted[mid] ?? 0), 2)
 }
 
 /** One pull request's reviews, folded. */
@@ -148,10 +150,14 @@ export const buildActivity = (input: {
 	for (const pr of input.pullRequests) {
 		if (pr.author === null || isBotLogin(pr.author)) continue
 		const repository = input.repositories.get(pr.repositoryId) ?? pr.repositoryId
-		if (pr.firstCreatedAt !== null && inWindow(pr.firstCreatedAt))
-			cellOf(pr.firstCreatedAt, pr.author, repository).opened += 1
-		if (pr.mergedAt !== null && inWindow(pr.mergedAt))
-			cellOf(pr.mergedAt, pr.author, repository).merged += 1
+		if (pr.firstCreatedAt !== null && inWindow(pr.firstCreatedAt)) {
+			const cell = cellOf(pr.firstCreatedAt, pr.author, repository)
+			cell.opened = Num.increment(cell.opened)
+		}
+		if (pr.mergedAt !== null && inWindow(pr.mergedAt)) {
+			const cell = cellOf(pr.mergedAt, pr.author, repository)
+			cell.merged = Num.increment(cell.merged)
+		}
 	}
 	return Arr.map(
 		Arr.sort(
@@ -199,31 +205,31 @@ export const buildTeam = (input: {
 		if (pr.author === null) continue
 		const member = memberOf(pr.author)
 		const merged = pr.mergeSeconds !== null
-		member.pullRequests += 1
+		member.pullRequests = Num.increment(member.pullRequests)
 		if (merged) {
-			member.mergedPullRequests += 1
+			member.mergedPullRequests = Num.increment(member.mergedPullRequests)
 			mergeSeconds.set(pr.author, [...(mergeSeconds.get(pr.author) ?? []), pr.mergeSeconds])
 		}
-		if (pr.shippedRegressed) member.shippedRegressed += 1
-		else if (pr.shippedClean) member.shippedClean += 1
+		if (pr.shippedRegressed) member.shippedRegressed = Num.increment(member.shippedRegressed)
+		else if (pr.shippedClean) member.shippedClean = Num.increment(member.shippedClean)
 		const found = findingsOf.get(`${pr.repositoryId}:${pr.number}`)
 		if (found === undefined) continue
-		member.findings += found.findings
-		member.criticalFindings += found.critical
+		member.findings = Num.sum(member.findings, found.findings)
+		member.criticalFindings = Num.sum(member.criticalFindings, found.critical)
 		// Fix rate is judged at the merge: an open pull request has not shipped its findings yet.
 		if (!merged) continue
-		member.resolvedFindings += found.resolved
-		member.openAtMergeFindings += found.open
+		member.resolvedFindings = Num.sum(member.resolvedFindings, found.resolved)
+		member.openAtMergeFindings = Num.sum(member.openAtMergeFindings, found.open)
 	}
 	for (const row of input.ci) {
 		if (row.actor === "" || isBotLogin(row.actor)) continue
 		const member = memberOf(row.actor)
-		member.ciRuns += row.runs
-		member.firstTryRuns += row.firstTryRuns
-		member.firstTryGreen += row.firstTryGreen
-		member.reruns += row.reruns
-		member.cancelledRuns += row.cancelledRuns
-		member.runnerMs += row.runnerMs
+		member.ciRuns = Num.sum(member.ciRuns, row.runs)
+		member.firstTryRuns = Num.sum(member.firstTryRuns, row.firstTryRuns)
+		member.firstTryGreen = Num.sum(member.firstTryGreen, row.firstTryGreen)
+		member.reruns = Num.sum(member.reruns, row.reruns)
+		member.cancelledRuns = Num.sum(member.cancelledRuns, row.cancelledRuns)
+		member.runnerMs = Num.sum(member.runnerMs, row.runnerMs)
 	}
 
 	const merged = Arr.flatMap(people, (pr) => (pr.mergeSeconds === null ? [] : [pr.mergeSeconds]))
@@ -237,9 +243,9 @@ export const buildTeam = (input: {
 			medianFirstReviewSeconds: median(
 				Arr.flatMap(people, (pr) => (pr.firstReviewSeconds === null ? [] : [pr.firstReviewSeconds])),
 			),
-			defaultBranchRuns: Arr.reduce(input.ci, 0, (sum, row) => sum + row.defaultBranchRuns),
-			defaultBranchFailed: Arr.reduce(input.ci, 0, (sum, row) => sum + row.defaultBranchFailed),
-			runnerMs: Arr.reduce(input.ci, 0, (sum, row) => sum + row.runnerMs),
+			defaultBranchRuns: Arr.reduce(input.ci, 0, (sum, row) => Num.sum(sum, row.defaultBranchRuns)),
+			defaultBranchFailed: Arr.reduce(input.ci, 0, (sum, row) => Num.sum(sum, row.defaultBranchFailed)),
+			runnerMs: Arr.reduce(input.ci, 0, (sum, row) => Num.sum(sum, row.runnerMs)),
 			p95QueueMs: input.p95QueueMs,
 		}),
 		members: Arr.sort(
@@ -311,7 +317,7 @@ export class CodeReviewTeamService extends Context.Service<CodeReviewTeamService
 							})
 							.where(($) => [
 								$.orgId.eq(orgId),
-								$.createdAt.gte(window.start - FIRST_REVIEW_LOOKBACK_MS),
+								$.createdAt.gte(Num.subtract(window.start, FIRST_REVIEW_LOOKBACK_MS)),
 								$.createdAt.lt(window.end),
 								repositoryId === undefined ? undefined : $.repositoryId.eq(repositoryId),
 							])
@@ -348,7 +354,7 @@ export class CodeReviewTeamService extends Context.Service<CodeReviewTeamService
 							.where(($) => [
 								$.orgId.eq(orgId),
 								// Earlier reviews too, so a re-review is not read as the pull request opening.
-								$.createdAt.gte(window.start - FIRST_REVIEW_LOOKBACK_MS),
+								$.createdAt.gte(Num.subtract(window.start, FIRST_REVIEW_LOOKBACK_MS)),
 								$.createdAt.lt(window.end),
 								repositoryId === undefined ? undefined : $.repositoryId.eq(repositoryId),
 							])
@@ -377,7 +383,7 @@ export class CodeReviewTeamService extends Context.Service<CodeReviewTeamService
 							.where(($) => [
 								$.orgId.eq(orgId),
 								// The same reach as the pull requests; findings of ones not read are dropped.
-								$.createdAt.gte(window.start - FIRST_REVIEW_LOOKBACK_MS),
+								$.createdAt.gte(Num.subtract(window.start, FIRST_REVIEW_LOOKBACK_MS)),
 								$.createdAt.lt(window.end),
 								repositoryId === undefined ? undefined : $.repositoryId.eq(repositoryId),
 							])
@@ -393,7 +399,7 @@ export class CodeReviewTeamService extends Context.Service<CodeReviewTeamService
 				const { startTime, endTime } = ciWindow(query)
 				yield* Effect.annotateCurrentSpan({
 					orgId,
-					"maple.code_review.span_ms": endTime - startTime,
+					"maple.code_review.span_ms": Num.subtract(endTime, startTime),
 					"maple.code_review.filtered": query.repositoryId !== undefined,
 				})
 				const repositories = yield* dbExecute((db) =>
@@ -417,7 +423,7 @@ export class CodeReviewTeamService extends Context.Service<CodeReviewTeamService
 				const repositoryNames = new Map(
 					Arr.map(scoped, (repo) => [repo.id, `${repo.owner}/${repo.name}`]),
 				)
-				const activityStartTime = endTime - ACTIVITY_SPAN_MS
+				const activityStartTime = Num.subtract(endTime, ACTIVITY_SPAN_MS)
 				// An id that is not the org's reads as an empty team, never another org's runs.
 				if (query.repositoryId !== undefined && repository === undefined)
 					return buildTeam({

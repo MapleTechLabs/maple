@@ -24,7 +24,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Effect, Queue, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Queue, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { podAbsolute, podShareFigures, severityLevel } from "../kit/format"
 import { peekStepFor } from "../../../kit/peek-keys"
@@ -188,9 +188,15 @@ const Footer = <M>(h: Html.H<M>, peek: Peek, inputs: PeekInputs<M>) =>
 	DialogFooter(h, "sheet", "flex-row items-center justify-between gap-3 border-t").children(
 		HStack(h, { gap: "1.5" }).children(
 			StepButton(h, "Previous pod", "ArrowUpIcon", peek.index > 0, inputs.onStep(-1)),
-			StepButton(h, "Next pod", "ArrowDownIcon", peek.index < peek.count - 1, inputs.onStep(1)),
+			StepButton(
+				h,
+				"Next pod",
+				"ArrowDownIcon",
+				peek.index < Num.decrement(peek.count),
+				inputs.onStep(1),
+			),
 			Typography(h, { size: "2xs", tone: "muted", numeric: true, className: "ml-1" }).children(
-				(peek.index + 1).toLocaleString(inputs.locale),
+				Num.increment(peek.index).toLocaleString(inputs.locale),
 				" of",
 				" ",
 				peek.count.toLocaleString(inputs.locale),

@@ -30,6 +30,7 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import { compilePeriodCompare } from "./period-compare"
 import {
+	Number as Num,
 	Array as A,
 	Clock,
 	type DateTime,
@@ -145,12 +146,15 @@ type PipeCompiled = Effect.Effect<PipeCompiledQuery, QueryBuilderError>
 
 const METRIC_TYPES: ReadonlySet<string> = new Set(["sum", "gauge", "histogram", "exponential_histogram"])
 
-const DEFAULT_PIPE_WINDOW_MS = 24 * 60 * 60 * 1000
-const MAX_START_ONLY_PIPE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000
-const START_ONLY_CLOCK_SKEW_MS = 60 * 1000
+const DEFAULT_PIPE_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
+const MAX_START_ONLY_PIPE_WINDOW_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60),
+	1000,
+)
+const START_ONLY_CLOCK_SKEW_MS = Num.multiply(60, 1000)
 const MAX_PIPE_LIMIT = 10_000
 const MAX_PIPE_OFFSET = 100_000
-const MAX_PIPE_BUCKET_SECONDS = 86_400 * 30
+const MAX_PIPE_BUCKET_SECONDS = Num.multiply(86_400, 30)
 const MAX_PIPE_APDEX_MS = 3_600_000
 
 const decodeAttributeFilters = Schema.decodeUnknownOption(Schema.Array(AttributeFilter))
@@ -196,7 +200,7 @@ const resolvePipeTimeWindow = (
 			return invalidPipeTimestamp(pipe, "end_time", rawEndTime)
 		}
 		return Effect.succeed({
-			startTime: formatWarehouseDateTime(parsedEnd - DEFAULT_PIPE_WINDOW_MS),
+			startTime: formatWarehouseDateTime(Num.subtract(parsedEnd, DEFAULT_PIPE_WINDOW_MS)),
 			endTime: formatWarehouseDateTime(parsedEnd),
 		})
 	}
@@ -207,13 +211,13 @@ const resolvePipeTimeWindow = (
 			if (Number.isNaN(parsedStart)) {
 				return yield* invalidPipeTimestamp(pipe, "start_time", rawStartTime)
 			}
-			if (parsedStart > nowMs + START_ONLY_CLOCK_SKEW_MS) {
+			if (parsedStart > Num.sum(nowMs, START_ONLY_CLOCK_SKEW_MS)) {
 				return yield* new QueryBuilderError({
 					code: "InvalidLiteral",
 					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` cannot be in the future; pass an explicit \`end_time\``,
 				})
 			}
-			if (nowMs - parsedStart > MAX_START_ONLY_PIPE_WINDOW_MS) {
+			if (Num.subtract(nowMs, parsedStart) > MAX_START_ONLY_PIPE_WINDOW_MS) {
 				return yield* new QueryBuilderError({
 					code: "InvalidLiteral",
 					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` exceeds the maximum 90-day window; pass an explicit \`end_time\``,
@@ -221,11 +225,11 @@ const resolvePipeTimeWindow = (
 			}
 			return {
 				startTime: rawStartTime,
-				endTime: formatWarehouseDateTime(Math.max(nowMs, parsedStart)),
+				endTime: formatWarehouseDateTime(Num.ReducerMax.combine(nowMs, parsedStart)),
 			}
 		}
 		return {
-			startTime: formatWarehouseDateTime(nowMs - DEFAULT_PIPE_WINDOW_MS),
+			startTime: formatWarehouseDateTime(Num.subtract(nowMs, DEFAULT_PIPE_WINDOW_MS)),
 			endTime: formatWarehouseDateTime(nowMs),
 		}
 	})

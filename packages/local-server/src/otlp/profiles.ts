@@ -3,7 +3,16 @@
 // per stack, span link and attribute set per profile, the producer's samples of it summed. The
 // dictionary is resolved here and never stored.
 import { randomBytes } from "node:crypto"
-import { Array as Arr, Option, Result, Schema, String as Str, Record as Rec } from "effect"
+import {
+	Number as Num,
+	BigInt as Big,
+	Array as Arr,
+	Option,
+	Result,
+	Schema,
+	String as Str,
+	Record as Rec,
+} from "effect"
 import { encodeJson } from "../json"
 import {
 	type AnyValue,
@@ -166,7 +175,7 @@ export const MAX_FRAME_TEXT = 1024
  * The most bytes of rows one request may flatten into. A shared dictionary makes stacks cheap
  * on the wire, so the depth and text caps bound one row and this bounds the batch.
  */
-export const MAX_PROFILE_ROWS_BYTES = 64 * 1024 * 1024
+export const MAX_PROFILE_ROWS_BYTES = Num.multiply(Num.multiply(64, 1024), 1024)
 
 /** The request's rows passed the ceiling: nothing of it is stored. The handler answers 413. */
 export class ProfilesTooLarge extends Schema.TaggedError<ProfilesTooLarge>()("@maple/cli/ProfilesTooLarge", {
@@ -182,7 +191,10 @@ export const randomProfileId = (): string => randomBytes(16).toString("hex")
 const clipText = (text: string): string =>
 	text.length <= MAX_FRAME_TEXT
 		? text
-		: Arr.join(Arr.take(Array.from(Str.slice(0, 2 * MAX_FRAME_TEXT)(text)), MAX_FRAME_TEXT), "")
+		: Arr.join(
+				Arr.take(Array.from(Str.slice(0, Num.multiply(2, MAX_FRAME_TEXT))(text)), MAX_FRAME_TEXT),
+				"",
+			)
 
 const INT32_MAX = 2_147_483_647n
 const INT64_MAX = 9_223_372_036_854_775_807n
@@ -206,7 +218,7 @@ interface ResolvedStack {
 }
 
 const textBytesOf = (texts: readonly string[]): number =>
-	Arr.reduce(texts, 0, (sum, text) => sum + Buffer.byteLength(text))
+	Arr.reduce(texts, 0, (sum, text) => Num.sum(sum, Buffer.byteLength(text)))
 
 const toBigInt = (value: Int64 | null | undefined): bigint => {
 	if (value === undefined || value === null || value === "") return 0n
@@ -220,7 +232,7 @@ const int64Cell = (value: bigint): number | string =>
 const baseName = (path: string): string =>
 	Option.match(Str.lastIndexOf("/")(path), {
 		onNone: () => path,
-		onSome: (at) => Str.slice(at + 1)(path),
+		onSome: (at) => Str.slice(Num.increment(at))(path),
 	})
 
 class DictionaryReader {
@@ -237,7 +249,7 @@ class DictionaryReader {
 	constructor(dictionary: Dictionary | null | undefined, maximumBytes: number) {
 		this.#dictionary = dictionary ?? {}
 		this.#maximumBytes = maximumBytes
-		this.#textLeft = 2 * maximumBytes
+		this.#textLeft = Num.multiply(2, maximumBytes)
 	}
 
 	string(index: Index | undefined): string {
@@ -270,10 +282,13 @@ class DictionaryReader {
 	 * bytes. A field that should be a string but is not counts as its string form, never as nothing.
 	 */
 	#spend<T>(text: T): T {
-		this.#textLeft -= typeof text === "string" ? text.length : String(text ?? "").length
+		this.#textLeft = Num.subtract(
+			this.#textLeft,
+			typeof text === "string" ? text.length : String(text ?? "").length,
+		)
 		if (!(this.#textLeft >= 0))
 			throw new ProfilesTooLarge({
-				message: `the profiles' attributes resolve to more than ${2 * this.#maximumBytes} bytes of text`,
+				message: `the profiles' attributes resolve to more than ${Num.multiply(2, this.#maximumBytes)} bytes of text`,
 				maximumBytes: this.#maximumBytes,
 			})
 		return text
@@ -376,14 +391,14 @@ class DictionaryReader {
 		}
 		const isCut = frames.length > MAX_STACK_DEPTH
 		if (isCut) {
-			frames.length = MAX_STACK_DEPTH - 1
-			files.length = MAX_STACK_DEPTH - 1
-			lines.length = MAX_STACK_DEPTH - 1
+			frames.length = Num.decrement(MAX_STACK_DEPTH)
+			files.length = Num.decrement(MAX_STACK_DEPTH)
+			lines.length = Num.decrement(MAX_STACK_DEPTH)
 		}
 		frames.reverse()
 		files.reverse()
 		lines.reverse()
-		const textBytes = textBytesOf(frames) + textBytesOf(files)
+		const textBytes = Num.sum(textBytesOf(frames), textBytesOf(files))
 		const resolved = isCut
 			? { frames: ["(truncated)", ...frames], files: ["", ...files], lines: [0, ...lines], textBytes }
 			: { frames, files, lines, textBytes }
@@ -405,13 +420,18 @@ interface Group {
 
 /** What an attribute map takes in a row at least: its keys and values, before quoting. */
 const attributesWeight = (attributes: Record<string, string>): number =>
-	Arr.reduce(Rec.toEntries(attributes), 0, (sum, [key, value]) => sum + key.length + value.length)
+	Arr.reduce(Rec.toEntries(attributes), 0, (sum, [key, value]) =>
+		Num.sum(Num.sum(sum, key.length), value.length),
+	)
 
 /** What a sample's own attributes add to a row: a key it shares with the profile replaces that entry. */
 const ownAttributesWeight = (own: Record<string, string>, profile: Record<string, string>): number =>
 	Arr.reduce(Rec.toEntries(own), 0, (sum, [key, value]) => {
 		const replaced = profile[key]
-		return sum + key.length + value.length - (replaced === undefined ? 0 : key.length + replaced.length)
+		return Num.subtract(
+			Num.sum(Num.sum(sum, key.length), value.length),
+			replaced === undefined ? 0 : Num.sum(key.length, replaced.length),
+		)
 	})
 
 const environmentOf = (attributes: Record<string, string>): string =>
@@ -473,13 +493,13 @@ export function encodeProfiles(
 		const resourceWeight = attributesWeight(resourceAttributes)
 		for (const scopeProfiles of resourceProfiles.scopeProfiles ?? []) {
 			for (const profile of scopeProfiles.profiles ?? []) {
-				profileCount++
+				profileCount = Num.increment(profileCount)
 				const terms = valueTerms(reader, profile)
 				const ownNano = toBigInt(profile.timeUnixNano)
 				const profileNano = ownNano === 0n ? nowNano : ownNano
 				const profileAttributes = reader.indexedAttributes(profile.attributeIndices ?? [])
 				// Every row repeats the resource's and the profile's attributes.
-				const sharedWeight = resourceWeight + attributesWeight(profileAttributes)
+				const sharedWeight = Num.sum(resourceWeight, attributesWeight(profileAttributes))
 				const groups = new Map<string, Group>()
 				// What this profile's rows weigh at least, so a profile that cannot fit stops
 				// before its stacks are all resolved and held.
@@ -492,7 +512,7 @@ export function encodeProfiles(
 					// Timestamps without values are one observation each.
 					const value =
 						values.length > 0
-							? Arr.reduce(values, 0n, (sum, each) => sum + toBigInt(each))
+							? Arr.reduce(values, 0n, (sum, each) => Big.sum(sum, toBigInt(each)))
 							: BigInt(timestamps.length)
 					const firstNano = Arr.reduce(timestamps, 0n, (first, each) => {
 						const nano = toBigInt(each)
@@ -504,23 +524,29 @@ export function encodeProfiles(
 					if (group === undefined) {
 						const link = reader.link(sample.linkIndex)
 						const attributes = reader.indexedAttributes(attributeIndices)
-						heldBytes +=
-							stack.textBytes +
-							sharedWeight +
-							ownAttributesWeight(attributes, profileAttributes)
-						checkCeiling(rowBytes + heldBytes)
+						heldBytes = Num.sum(
+							heldBytes,
+							Num.sum(
+								Num.sum(stack.textBytes, sharedWeight),
+								ownAttributesWeight(attributes, profileAttributes),
+							),
+						)
+						checkCeiling(Num.sum(rowBytes, heldBytes))
 						groups.set(key, {
 							stack,
 							...link,
 							attributes,
 							value,
-							samples: Math.max(values.length, timestamps.length, 1),
+							samples: Num.ReducerMax.combineAll([values.length, timestamps.length, 1]),
 							firstNano,
 						})
 						continue
 					}
-					group.value += value
-					group.samples += Math.max(values.length, timestamps.length, 1)
+					group.value = Big.sum(group.value, value)
+					group.samples = Num.sum(
+						group.samples,
+						Num.ReducerMax.combineAll([values.length, timestamps.length, 1]),
+					)
 					if (firstNano > 0n && (group.firstNano === 0n || firstNano < group.firstNano))
 						group.firstNano = firstNano
 				}
@@ -541,7 +567,7 @@ export function encodeProfiles(
 						profile_id: profileId,
 						sample_type: terms.type,
 						sample_unit: terms.unit,
-						value: int64Cell(clampInt64(group.value * terms.scale)),
+						value: int64Cell(clampInt64(Big.multiply(group.value, terms.scale))),
 						samples: group.samples,
 						duration_nano: int64Cell(durationCell(toBigInt(profile.durationNano))),
 						frames: group.stack.frames,
@@ -551,7 +577,7 @@ export function encodeProfiles(
 						span_id: group.spanId,
 						sample_attributes: { ...profileAttributes, ...group.attributes },
 					})
-					rowBytes += Buffer.byteLength(line) + (lines.length === 0 ? 0 : 1)
+					rowBytes = Num.sum(rowBytes, Num.sum(Buffer.byteLength(line), lines.length === 0 ? 0 : 1))
 					checkCeiling(rowBytes)
 					lines.push(line)
 				}

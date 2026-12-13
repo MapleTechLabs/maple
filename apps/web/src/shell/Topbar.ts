@@ -17,7 +17,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { SidebarTrigger } from "@maple/views/kit/Sidebar"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { NoCardTrial } from "../kit/billing/plan-gating"
 import { platformMeta } from "../pages/sources/model/kit/platforms"
 import { AppRoute, hrefOf } from "../route"
@@ -102,7 +102,11 @@ export const Topbar = <M, R = never>(h: Html.H<M>, inputs: TopbarInputs<M, R>) =
 					// Phones keep only the page's own crumb; its heading below names the rest.
 					Arr.flatMap(breadcrumbs, (entry, index) => [
 						...(index > 0 ? [BreadcrumbSeparator(h, "shrink-0 max-sm:hidden")] : []),
-						Crumb(h, entry, index < breadcrumbs.length - 1 ? "max-sm:hidden" : undefined),
+						Crumb(
+							h,
+							entry,
+							index < Num.decrement(breadcrumbs.length) ? "max-sm:hidden" : undefined,
+						),
 					]),
 				),
 			),

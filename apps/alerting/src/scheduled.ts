@@ -49,7 +49,7 @@ import {
 } from "@maple/backend/services/sourcemaps/StackSymbolicator"
 import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend/platform/chat-sessions"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Clock, Effect, Layer, Option, Record as Rec } from "effect"
+import { Number as Num, Clock, Effect, Layer, Option, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { isLaneOf, scheduleFor, type TickLane } from "./schedule.ts"
 import type { AlertingWorkerEnv } from "./worker.ts"
@@ -344,7 +344,7 @@ const statusPagesTick = Effect.gen(function* () {
 		return yield* Effect.logInfo("Status page storage is not bound; skipping status page publishing")
 	}
 	yield* makeTick(reconciler.value.reconcileAll, "status_page_reconcile", (result) =>
-		result.imported + result.cleared + result.failed > 0
+		Num.sum(Num.sum(result.imported, result.cleared), result.failed) > 0
 			? {
 					statusPageImported: result.imported,
 					statusPageCleared: result.cleared,
@@ -362,7 +362,7 @@ const statusPagesTick = Effect.gen(function* () {
 	const nowMs = yield* Clock.currentTimeMillis
 	// Before the sweep, so a domain that just went live is routed in this same minute.
 	yield* makeTick(domains.value.poll(nowMs), "status_page_custom_domains", (result) =>
-		result.checked + result.errored + result.expired > 0
+		Num.sum(Num.sum(result.checked, result.errored), result.expired) > 0
 			? {
 					statusPageCustomDomainsChecked: result.checked,
 					statusPageCustomDomainsActivated: result.activated,
@@ -373,7 +373,7 @@ const statusPagesTick = Effect.gen(function* () {
 			: undefined,
 	)
 	yield* makeTick(publisher.value.sweep(nowMs), "status_page_publish", (result) =>
-		result.due + result.cleaned + result.cleanupsFailed > 0
+		Num.sum(Num.sum(result.due, result.cleaned), result.cleanupsFailed) > 0
 			? {
 					statusPagesDue: result.due,
 					statusPagesWritten: result.written,

@@ -7,7 +7,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { badgeVariants } from "@maple/views/kit/badge.styles"
 import { copyableBadgeStyles } from "@maple/views/kit/copyable-badge.styles"
-import { Option, Schema, String as Str } from "effect"
+import { Number as Num, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { CommitDetail, CommitFailure, loadCommitDetail } from "./commit-card"
 import { RelativeTime } from "./RelativeTime"
@@ -107,7 +107,7 @@ const Commit = <M>(h: Html.H<M>, commit: CommitDetail, clock: CommitClock, onCop
 	})
 	const body = Option.match(newline, {
 		onNone: () => "",
-		onSome: (index) => Str.trim(Str.slice(index + 1)(commit.message)),
+		onSome: (index) => Str.trim(Str.slice(Num.increment(index))(commit.message)),
 	})
 	const providerLabel = commit.provider === "github" ? "GitHub" : commit.provider
 	const author = commit.authorLogin ?? commit.authorName ?? "Unknown author"

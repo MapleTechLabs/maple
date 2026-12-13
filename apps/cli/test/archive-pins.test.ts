@@ -1,4 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
+import * as DateTime from "effect/DateTime"
 import { describe, it } from "@effect/vitest"
 import { ok, rejects, strictEqual } from "node:assert"
 import {
@@ -51,12 +52,12 @@ const manifest = (checkpointId: string, sourceDataDir: string) => ({
 	mapleVersion: MAPLE_VERSION,
 	chdbVersion: CHDB_VERSION,
 	schemaFingerprint: SCHEMA_FINGERPRINT,
-	createdAt: new Date().toISOString(),
+	createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
 	sourceDataDir,
 	backupRelativePath: `snapshots/${checkpointId}/backup`,
 	backupBytes: 6,
 	validation: {
-		validatedAt: new Date().toISOString(),
+		validatedAt: DateTime.formatIso(DateTime.nowUnsafe()),
 		traces: 0,
 		logs: 0,
 		metricsSum: 0,
@@ -169,7 +170,7 @@ describe("checkpoint pin API", () => {
 					pinId: newCheckpointId(),
 					checkpointId: other,
 					purpose: "archive",
-					createdAt: new Date().toISOString(),
+					createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
 				})}\n`,
 			)
 			await rejects(releaseCheckpointPin(dataDir, checkpointId, bogusPinPath), /identity mismatch/)

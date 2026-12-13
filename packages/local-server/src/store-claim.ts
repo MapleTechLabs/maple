@@ -1,6 +1,6 @@
 // Ownership of a local store: the PID file that serializes every process
 // opening it, with stale-claim takeover and legacy-sidecar adoption.
-import { Array as Arr, Clock, Effect, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Option, String as Str } from "effect"
 import { randomUUID } from "node:crypto"
 import { linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
@@ -19,7 +19,13 @@ export const parseElapsedSeconds = (raw: string): number | undefined => {
 	const found = Str.match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/)(Str.trim(raw))
 	if (Option.isNone(found)) return undefined
 	const [, days, hours, minutes, seconds] = found.value
-	return Number(days ?? 0) * 86_400 + Number(hours ?? 0) * 3_600 + Number(minutes) * 60 + Number(seconds)
+	return Num.sum(
+		Num.sum(
+			Num.sum(Num.multiply(Number(days ?? 0), 86_400), Num.multiply(Number(hours ?? 0), 3_600)),
+			Num.multiply(Number(minutes), 60),
+		),
+		Number(seconds),
+	)
 }
 
 /**
@@ -31,11 +37,11 @@ export const parseProcStartedAtMs = (pidStat: string, systemStat: string): numbe
 	const commEnd = Str.lastIndexOf(")")(pidStat)
 	if (Option.isNone(commEnd)) return undefined
 	// `state` is field 3, so `starttime` (field 22) is index 19 after the comm.
-	const ticks = Str.split(" ")(Str.slice(commEnd.value + 2)(pidStat))[19] ?? ""
+	const ticks = Str.split(" ")(Str.slice(Num.sum(commEnd.value, 2))(pidStat))[19] ?? ""
 	const boot = Str.match(/^btime (\d+)$/m)(systemStat)
 	if (Option.isNone(boot) || !/^\d+$/.test(ticks)) return undefined
 	// /proc reports times in USER_HZ, which the kernel ABI fixes at 100 per second.
-	return Number(boot.value[1]) * 1000 + Number(ticks) * 10
+	return Num.sum(Num.multiply(Number(boot.value[1]), 1000), Num.multiply(Number(ticks), 10))
 }
 
 /**
@@ -45,7 +51,7 @@ export const parseProcStartedAtMs = (pidStat: string, systemStat: string): numbe
  * whole-second resolution.
  */
 export const startedBeforeWrite = (startedAtMs: number, writtenAtMs: number): boolean =>
-	startedAtMs <= writtenAtMs + 2_000
+	startedAtMs <= Num.sum(writtenAtMs, 2_000)
 
 export interface PidFileSnapshot {
 	readonly raw: string
@@ -97,7 +103,9 @@ const psStartedAtMs = (pid: number): Effect.Effect<Option.Option<number>> =>
 			const seconds = result.success ? parseElapsedSeconds(result.stdout.toString()) : undefined
 			return seconds === undefined
 				? Effect.succeed(Option.none<number>())
-				: Effect.map(Clock.currentTimeMillis, (nowMs) => Option.some(nowMs - seconds * 1000))
+				: Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						Option.some(Num.subtract(nowMs, Num.multiply(seconds, 1000))),
+					)
 		}),
 		Effect.orElseSucceed(() => Option.none<number>()),
 	)
@@ -222,7 +230,7 @@ export const claimPidFileExclusive = <E>(
 				: Effect.gen(function* () {
 						if (yield* createExclusive(pidPath, content)) return
 						const observed = yield* readPidSnapshot(pidPath)
-						if (Option.isNone(observed)) return yield* attempt(remaining - 1)
+						if (Option.isNone(observed)) return yield* attempt(Num.decrement(remaining))
 						const owner = yield* pidOwner(observed.value)
 						if (owner.kind === "live") {
 							if (owner.pid === options.handoverFrom)
@@ -230,7 +238,7 @@ export const claimPidFileExclusive = <E>(
 							return yield* Effect.fail(busy(owner.pid))
 						}
 						yield* takeOverStalePidFile(pidPath, observed.value, busy)
-						return yield* attempt(remaining - 1)
+						return yield* attempt(Num.decrement(remaining))
 					})
 		return yield* attempt(4)
 	})

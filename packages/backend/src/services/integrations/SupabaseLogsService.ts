@@ -32,7 +32,17 @@ import {
 	type SupabaseConnectionRow,
 	type SupabaseProjectRow,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
@@ -60,7 +70,7 @@ import { UNHEALTHY_STATUSES } from "./SupabaseConnectionService"
 /** Catch-up queries per project per tick; with the per-minute cron this stays well under 10/min. */
 const MAX_QUERIES_PER_PROJECT = 3
 /** Outlives the lane's 110s deadline, so an interrupted tick frees its projects on its own. */
-const LEASE_MS = 3 * 60_000
+const LEASE_MS = Num.multiply(3, 60_000)
 /** No query starts after this, so a tick finishes inside its minute. */
 const TICK_BUDGET_MS = 40_000
 /** Supabase allows 10 logs queries a minute: a 429 waits one tick, not the shared table's 15 minutes. */
@@ -210,7 +220,7 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 								enabled
 									? {
 											logsEnabled: true,
-											logsWatermarkAt: now - LOGS_INITIAL_LOOKBACK_MS,
+											logsWatermarkAt: Num.subtract(now, LOGS_INITIAL_LOOKBACK_MS),
 											logsBoundaryIds: [],
 											logsError: null,
 											// Drops a refusal hold, and the lease of any tick still in flight so its
@@ -323,7 +333,8 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 				): Effect.Effect<ProjectPollResult, IntegrationsPersistenceError> =>
 					Effect.gen(function* () {
 						const window = nextLogsWindow(watermarkAt, now)
-						const elapsed = (yield* Clock.currentTimeMillis) - tickStartedAt
+						const currentTimeMs = yield* Clock.currentTimeMillis
+						const elapsed = Num.subtract(currentTimeMs, tickStartedAt)
 						if (
 							window === null ||
 							tally.calls >= MAX_QUERIES_PER_PROJECT ||
@@ -331,7 +342,7 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 						) {
 							return tally
 						}
-						const called = { ...tally, calls: tally.calls + 1 }
+						const called = { ...tally, calls: Num.increment(tally.calls) }
 						const page = yield* Effect.result(
 							oauth.withAccessToken(orgId, (accessToken) =>
 								queryLogs(
@@ -389,7 +400,7 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 								)
 								if (accepted._tag === "Failure")
 									return { delivered, failure: accepted.failure }
-								if (index < chunks.length - 1) {
+								if (index < Num.decrement(chunks.length)) {
 									const mark = acceptedWatermark(rows, Arr.lastNonEmpty(chunk))
 									yield* lease.write({
 										logsWatermarkAt: mark.watermarkAt,
@@ -397,7 +408,7 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 										logsLastPolledAt: now,
 									})
 								}
-								return yield* sendFrom(index + 1, delivered + chunk.length)
+								return yield* sendFrom(Num.increment(index), Num.sum(delivered, chunk.length))
 							})
 						const delivery = yield* sendFrom(0, 0)
 						if (delivery.failure !== null) {
@@ -408,7 +419,7 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 							})
 							return {
 								...called,
-								rows: called.rows + delivery.delivered,
+								rows: Num.sum(called.rows, delivery.delivered),
 								refused: isRefusal(delivery.failure),
 								error: yield* recordError(delivery.failure.message),
 							}
@@ -422,7 +433,7 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 						})
 						return yield* step(next.watermarkAt, next.boundaryIds, {
 							...called,
-							rows: called.rows + fresh.length,
+							rows: Num.sum(called.rows, fresh.length),
 						})
 					})
 
@@ -441,7 +452,7 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 						result.refused
 							? lease.holdFor({ _tag: "IngestRefused", message: result.error ?? "" })
 							: result.rateLimited
-								? lease.hold(now + RATE_LIMIT_HOLD_MS)
+								? lease.hold(Num.sum(now, RATE_LIMIT_HOLD_MS))
 								: Effect.void,
 					),
 				)
@@ -526,8 +537,8 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 						orgId,
 						skipped: null,
 						projects: due.length,
-						calls: Arr.reduce(results, 0, (sum, result) => sum + result.calls),
-						rows: Arr.reduce(results, 0, (sum, result) => sum + result.rows),
+						calls: Arr.reduce(results, 0, (sum, result) => Num.sum(sum, result.calls)),
+						rows: Arr.reduce(results, 0, (sum, result) => Num.sum(sum, result.rows)),
 						failures: errors.length,
 					} satisfies SupabaseLogsPollOrgSummary
 					yield* Effect.annotateCurrentSpan({
@@ -571,8 +582,8 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 				)
 				const summary = {
 					orgs: orgs.length,
-					rows: Arr.reduce(summaries, 0, (sum, item) => sum + item.rows),
-					failures: Arr.reduce(summaries, 0, (sum, item) => sum + item.failures),
+					rows: Arr.reduce(summaries, 0, (sum, item) => Num.sum(sum, item.rows)),
+					failures: Arr.reduce(summaries, 0, (sum, item) => Num.sum(sum, item.failures)),
 					skipped: Arr.filter(summaries, (item) => item.skipped !== null).length,
 				} satisfies SupabaseLogsPollAllSummary
 				yield* Effect.annotateCurrentSpan({

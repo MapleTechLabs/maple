@@ -4,7 +4,7 @@ import { Mount, UiSchema } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Queue, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Queue, Schema, Stream } from "effect"
 import { formatValue, type RangeUnit } from "./range-format"
 import type { RangeBucket } from "./range-distribution"
 import { styleText } from "../style-text"
@@ -31,7 +31,7 @@ const Bound = Schema.Struct({ from: Schema.Number, to: Schema.Number, unbounded:
 
 /** A count bucket's last member is `to - 1`: the bound a selection writes. */
 const lastOfBound = (bound: typeof Bound.Type, isCount: boolean): number =>
-	isCount ? bound.to - 1 : bound.to
+	isCount ? Num.decrement(bound.to) : bound.to
 
 /** Pointer capture on the bars: one event per press, move, release and leave. */
 export const TrackRangeHistogram = Mount.makeStream(
@@ -45,8 +45,11 @@ export const TrackRangeHistogram = Mount.makeStream(
 					const indexAt = (clientX: number): number => {
 						const rect = element.getBoundingClientRect()
 						if (rect.width === 0) return 0
-						const ratio = (clientX - rect.left) / rect.width
-						return Math.min(bounds.length - 1, Math.max(0, Math.floor(ratio * bounds.length)))
+						const ratio = Num.divideUnsafe(Num.subtract(clientX, rect.left), rect.width)
+						return Num.ReducerMin.combine(
+							Num.decrement(bounds.length),
+							Num.ReducerMax.combine(0, Math.floor(Num.multiply(ratio, bounds.length))),
+						)
 					}
 					const onDown = (event: PointerEvent) => {
 						state.dragStart = indexAt(event.clientX)
@@ -70,8 +73,8 @@ export const TrackRangeHistogram = Mount.makeStream(
 					const onUp = (event: PointerEvent) => {
 						if (state.dragStart === -1) return
 						const end = indexAt(event.clientX)
-						const lo = Math.min(state.dragStart, end)
-						const hi = Math.max(state.dragStart, end)
+						const lo = Num.ReducerMin.combine(state.dragStart, end)
+						const hi = Num.ReducerMax.combine(state.dragStart, end)
 						state.dragStart = -1
 						const bottom = bounds[lo]
 						const top = bounds[hi]
@@ -128,9 +131,9 @@ export const RangeHistogram = <M>(h: Html.H<M>, options: RangeHistogramOptions<M
 	const first = buckets[0]
 	const last = buckets.at(-1)
 	if (first === undefined || last === undefined) return null
-	const peak = Math.max(...Arr.map(buckets, (bucket) => bucket.count), 1)
-	const total = Arr.reduce(buckets, 0, (sum, bucket) => sum + bucket.count)
-	const lastOf = (bucket: RangeBucket): number => (unit === "count" ? bucket.to - 1 : bucket.to)
+	const peak = Num.ReducerMax.combineAll([...Arr.map(buckets, (bucket) => bucket.count), 1])
+	const total = Arr.reduce(buckets, 0, (sum, bucket) => Num.sum(sum, bucket.count))
+	const lastOf = (bucket: RangeBucket): number => (unit === "count" ? Num.decrement(bucket.to) : bucket.to)
 	const describe = (bucket: RangeBucket): string => {
 		if (bucket.unbounded === true) return `≥ ${formatValue(bucket.from, unit)}`
 		if (lastOf(bucket) === bucket.from) return formatValue(bucket.from, unit)
@@ -140,8 +143,8 @@ export const RangeHistogram = <M>(h: Html.H<M>, options: RangeHistogramOptions<M
 	const preview =
 		options.dragStart !== undefined && options.hoveredIndex !== undefined
 			? {
-					lo: Math.min(options.dragStart, options.hoveredIndex),
-					hi: Math.max(options.dragStart, options.hoveredIndex),
+					lo: Num.ReducerMin.combine(options.dragStart, options.hoveredIndex),
+					hi: Num.ReducerMax.combine(options.dragStart, options.hoveredIndex),
 				}
 			: undefined
 	const hasSelection =
@@ -151,12 +154,12 @@ export const RangeHistogram = <M>(h: Html.H<M>, options: RangeHistogramOptions<M
 		if (options.minValue === undefined && options.maxValue === undefined) return false
 		return (
 			(options.maxValue === undefined ||
-				bucket.from < (unit === "count" ? options.maxValue + 1 : options.maxValue)) &&
+				bucket.from < (unit === "count" ? Num.increment(options.maxValue) : options.maxValue)) &&
 			(options.minValue === undefined || bucket.to > options.minValue)
 		)
 	}
 	const hovered = options.hoveredIndex === undefined ? undefined : buckets[options.hoveredIndex]
-	const middle = buckets[Math.floor(buckets.length / 2)] ?? first
+	const middle = buckets[Math.floor(Num.divideUnsafe(buckets.length, 2))] ?? first
 	const bounds = Arr.map(buckets, (bucket) => ({
 		from: bucket.from,
 		to: bucket.to,
@@ -203,7 +206,7 @@ export const RangeHistogram = <M>(h: Html.H<M>, options: RangeHistogramOptions<M
 										: "bg-muted-foreground/30",
 						),
 						style: styleText({
-							height: `${bucket.count === 0 ? 2 : Math.max(8, Math.sqrt(bucket.count / peak) * 100)}%`,
+							height: `${bucket.count === 0 ? 2 : Num.ReducerMax.combine(8, Num.multiply(Math.sqrt(Num.divideUnsafe(bucket.count, peak)), 100))}%`,
 						}),
 					}),
 				),

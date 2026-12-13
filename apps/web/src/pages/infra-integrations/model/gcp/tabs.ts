@@ -13,7 +13,7 @@ import {
 	formatPercent,
 } from "@maple/ui/lib/format"
 import { gcpMetricsState } from "./connector-state"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 
 /** One metric and label value of one workload: `total` over `samples` points. */
@@ -57,15 +57,15 @@ export function formatGcpValue(format: GcpColumnFormat, value: number | undefine
 			return value.toLocaleString(undefined, { maximumFractionDigits: 2 })
 		case "cores":
 			// Most containers use a fraction of a core: millicores, as Kubernetes writes them.
-			if (Math.round(value * 1000) >= 1000)
+			if (Num.round(Num.multiply(value, 1000), 0) >= 1000)
 				return value.toLocaleString(undefined, { maximumFractionDigits: 2 })
-			return value > 0 && value < 0.001 ? "<1m" : `${Math.round(value * 1000)}m`
+			return value > 0 && value < 0.001 ? "<1m" : `${Num.round(Num.multiply(value, 1000), 0)}m`
 		case "percent":
 			return formatPercent(value)
 		case "errorRate":
 			return formatErrorRate(value)
 		case "seconds":
-			return formatLatency(value * 1000)
+			return formatLatency(Num.multiply(value, 1000))
 		case "bytes":
 			return formatBytes(value)
 	}
@@ -96,20 +96,20 @@ export const failedShare =
 	(metric: string, failed: Read) =>
 	(read: GcpMetricReader): number | undefined => {
 		const whole = read.total(metric)
-		return whole > 0 ? failed(read) / whole : undefined
+		return whole > 0 ? Num.divideUnsafe(failed(read), whole) : undefined
 	}
 
 // Cloud Run labels a response class "5xx", the load balancer "500".
 export const serverErrors =
 	(metric: string): Read =>
 	(read) =>
-		read.total(metric, "5xx") + read.total(metric, "500")
+		Num.sum(read.total(metric, "5xx"), read.total(metric, "500"))
 
 /** Everything a counter counted outside its one healthy label value. */
 export const unhealthy =
 	(metric: string, healthy: string): Read =>
 	(read) =>
-		read.total(metric) - read.total(metric, healthy)
+		Num.subtract(read.total(metric), read.total(metric, healthy))
 
 const errorRate = (label: string, metric: string, failed: Read): GcpColumn => ({
 	label,
@@ -154,7 +154,7 @@ export const GCP_INFRA_COLUMNS: Record<GcpInfraServiceId, ReadonlyArray<GcpColum
 		// A point is the CPU seconds used in one minute: the mean covers the minutes it ran.
 		column("CPU cores", "cores", (m) => {
 			const seconds = m.mean(`${CONTAINER}.cpu.time`)
-			return seconds === undefined ? undefined : seconds / 60
+			return seconds === undefined ? undefined : Num.divideUnsafe(seconds, 60)
 		}),
 		column("CPU of limit", "percent", (m) => m.mean(`${CONTAINER}.cpu.limit.utilization`)),
 		// Non-evictable memory is what counts against the limit.
@@ -211,12 +211,15 @@ export const gcpMetricReader = (points: ReadonlyArray<GcpMetricValue>): GcpMetri
 			(point) => point.metric === metric && (label === undefined || point.label === label),
 		)
 	return {
-		total: (metric, label) => Arr.reduce(matching(metric, label), 0, (sum, point) => sum + point.total),
+		total: (metric, label) =>
+			Arr.reduce(matching(metric, label), 0, (sum, point) => Num.sum(sum, point.total)),
 		mean: (metric, label) => {
 			const matched = matching(metric, label)
 			return matched.length === 0
 				? undefined
-				: Arr.reduce(matched, 0, (sum, point) => sum + point.total / point.samples)
+				: Arr.reduce(matched, 0, (sum, point) =>
+						Num.sum(sum, Num.divideUnsafe(point.total, point.samples)),
+					)
 		},
 	}
 }
@@ -245,7 +248,10 @@ export function gcpWorkload(
 	const columns = GCP_INFRA_COLUMNS[service]
 	const values = Arr.map(columns, (spec) => spec.value(read))
 	const worst = (counts: (spec: GcpColumn) => boolean) =>
-		Math.max(0, ...Arr.flatMap(columns, (spec, index) => (counts(spec) ? [values[index] ?? 0] : [])))
+		Num.ReducerMax.combineAll([
+			0,
+			...Arr.flatMap(columns, (spec, index) => (counts(spec) ? [values[index] ?? 0] : [])),
+		])
 	return {
 		keys,
 		values,
@@ -362,7 +368,7 @@ export function gcpWorkloadSearch(
 	keys: ReadonlyArray<string>,
 ): GcpWorkloadSearch {
 	const search: GcpWorkloadSearch = {}
-	for (const [index, name] of workloadParams(service).entries()) search[name] = keys[index + 1]
+	for (const [index, name] of workloadParams(service).entries()) search[name] = keys[Num.increment(index)]
 	return search
 }
 
@@ -379,7 +385,7 @@ export const gcpWorkloadName = (service: GcpInfraServiceId, keys: ReadonlyArray<
 		? Str.slice(
 				Option.match(Str.indexOf(":")(keys[0] ?? ""), {
 					onNone: () => 0,
-					onSome: (colon) => colon + 1,
+					onSome: (colon) => Num.increment(colon),
 				}),
 			)(keys[0] ?? "")
 		: (keys[0] ?? "")
@@ -490,7 +496,7 @@ export const gcpAssetTypeLabel = (assetType: string): string => ASSET_TYPE_LABEL
 
 /** "RUNNING" and "PENDING_CREATE" as Google reports them, in sentence case. */
 export const gcpStateLabel = (state: string) =>
-	Str.replaceAll("_", " ")(Str.slice(0, 1)(state) + Str.toLowerCase(Str.slice(1)(state)))
+	Str.replaceAll("_", " ")(`${Str.slice(0, 1)(state)}${Str.toLowerCase(Str.slice(1)(state))}`)
 
 /** What to call a resource: its display name, else the last segment of its full name. */
 export const gcpResourceName = (resource: {

@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // `SeriesLegend` (Effect UI), as `page/kit/series-legend`: a swatch, a muted label and its value.
 
@@ -67,7 +67,7 @@ export const SeriesLegend = <M>(
 	}>,
 ) => {
 	const shown = options.maxItems === undefined ? options.items : Arr.take(options.items, options.maxItems)
-	const overflow = options.items.length - shown.length
+	const overflow = Num.subtract(options.items.length, shown.length)
 	return h.div.class(cn(STYLES.root, options.className)).children(
 		Arr.map(shown, (item) =>
 			h.span

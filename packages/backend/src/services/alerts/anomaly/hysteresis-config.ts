@@ -4,6 +4,7 @@
 // opted into needs a re-open cooldown that user rules, whose thresholds a human
 // chose, do not.
 
+import * as Num from "effect/Number"
 import type { AnomalySignalType } from "@maple/domain/http"
 
 import type { HysteresisConfig } from "@maple/alerting-core/hysteresis"
@@ -12,7 +13,7 @@ const DEFAULT_HYSTERESIS_CONFIG: HysteresisConfig = {
 	breachesToOpen: 2,
 	healthyToResolve: 3,
 	// One blip stays in the 60-minute window for an hour; a shorter cooldown reopened a third of incidents.
-	cooldownMs: 3 * 60 * 60 * 1000,
+	cooldownMs: Num.multiply(Num.multiply(Num.multiply(3, 60), 60), 1000),
 }
 
 /**
@@ -33,6 +34,9 @@ export const hysteresisConfigFor = (signalType: AnomalySignalType, reopenCount: 
 	if (signalType === "throughput") return config
 	return {
 		...config,
-		healthyToResolve: config.healthyToResolve * Math.min(1 + reopenCount, MAX_RESOLVE_MULTIPLIER),
+		healthyToResolve: Num.multiply(
+			config.healthyToResolve,
+			Num.ReducerMin.combine(Num.sum(1, reopenCount), MAX_RESOLVE_MULTIPLIER),
+		),
 	}
 }

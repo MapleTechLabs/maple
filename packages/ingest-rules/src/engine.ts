@@ -12,12 +12,24 @@ import {
 	type IngestRuleSignal,
 	type IngestRuleSpec,
 } from "@maple/domain/ingest-rules"
-import { Option, Order, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	BigInt as Big,
+	Context,
+	Random,
+	Option,
+	Order,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { DETECTORS, findAll, type Span } from "./detectors"
 import { hmacSha256, sha256, toHex, utf8 } from "./sha256"
 import { codeUnitAt } from "@maple/strings"
 import { comparable, printableUtf8 } from "./values"
 import { compileParseSteps, runParse, type CompiledParseStep } from "./parse"
+
+const liveRandom = Context.get(Context.empty(), Random.Random)
 
 // The TS twin of `apps/ingest/src/ingest_rules.rs`; semantics in docs/ingest-rules.md.
 
@@ -238,7 +250,7 @@ const ruleMatches = (rule: CompiledRule, record: RuleRecord): boolean =>
  */
 export const scanCut = (text: string): number => {
 	const cap = INGEST_RULE_LIMITS.scanBytes
-	if (text.length * 3 <= cap) return text.length
+	if (Num.multiply(text.length, 3) <= cap) return text.length
 	let bytes = 0
 	let index = 0
 	while (index < text.length) {
@@ -246,12 +258,12 @@ export const scanCut = (text: string): number => {
 		const pair =
 			unit >= 0xd800 &&
 			unit <= 0xdbff &&
-			index + 1 < text.length &&
-			(codeUnitAt(text, index + 1) & 0xfc00) === 0xdc00
+			Num.increment(index) < text.length &&
+			(codeUnitAt(text, Num.increment(index)) & 0xfc00) === 0xdc00
 		const size = pair ? 4 : unit < 0x80 ? 1 : unit < 0x800 ? 2 : 3
-		if (bytes + size > cap) return index
-		bytes += size
-		index += pair ? 2 : 1
+		if (Num.sum(bytes, size) > cap) return index
+		bytes = Num.sum(bytes, size)
+		index = Num.sum(index, pair ? 2 : 1)
 	}
 	return index
 }
@@ -264,10 +276,10 @@ export const keepBySample = (
 ): boolean => {
 	if (keepPercent >= 100) return true
 	if (keepPercent <= 0) return false
-	if (traceId === undefined || traceId.length === 0) return random() * 100 < keepPercent
+	if (traceId === undefined || traceId.length === 0) return Num.multiply(random(), 100) < keepPercent
 	const digest = sha256(utf8(Str.toLowerCase(traceId)))
 	const head = new DataView(digest.buffer).getBigUint64(0)
-	return head % 100n < BigInt(keepPercent)
+	return Big.remainder(head, 100n) < BigInt(keepPercent)
 }
 
 /** Case-insensitive glob where `*` matches any run of characters; `pattern` is lower-cased. */
@@ -279,19 +291,21 @@ export const globMatches = (pattern: string, key: string): boolean => {
 	let resume = 0
 	while (t < text.length) {
 		if (p < pattern.length && pattern[p] !== "*" && pattern[p] === text[t]) {
-			p++
-			t++
+			p = Num.increment(p)
+			t = Num.increment(t)
 		} else if (p < pattern.length && pattern[p] === "*") {
-			star = p++
+			star = p
+			p = Num.increment(p)
 			resume = t
 		} else if (star !== -1) {
-			p = star + 1
-			t = ++resume
+			p = Num.increment(star)
+			resume = Num.increment(resume)
+			t = resume
 		} else {
 			return false
 		}
 	}
-	while (pattern[p] === "*") p++
+	while (pattern[p] === "*") p = Num.increment(p)
 	return p === pattern.length
 }
 
@@ -336,7 +350,7 @@ const codePointOrder: Order.Order<string> = (left, right) => {
 	const a = Arr.fromIterable(left)
 	const b = Arr.fromIterable(right)
 	const at = Arr.findFirstIndex(a, (char, index) => char !== b[index])
-	const index = Option.getOrElse(at, () => Math.min(a.length, b.length))
+	const index = Option.getOrElse(at, () => Num.ReducerMin.combine(a.length, b.length))
 	const pointAt = (chars: ReadonlyArray<string>) =>
 		Option.flatMap(Arr.get(chars, index), (char) => Str.codePointAt(0)(char))
 	return Option.match(pointAt(a), {
@@ -382,9 +396,7 @@ const replaceSpans = (
 		spans,
 		text,
 		(acc, span) =>
-			Str.slice(0, span.start)(acc) +
-			replace(Str.slice(span.start, span.end)(acc)) +
-			Str.slice(span.end)(acc),
+			`${Str.slice(0, span.start)(acc)}${replace(Str.slice(span.start, span.end)(acc))}${Str.slice(span.end)(acc)}`,
 	)
 
 const scanString = (text: string, ctx: RedactContext): string => {
@@ -398,30 +410,30 @@ const scanString = (text: string, ctx: RedactContext): string => {
 			const spans = findAll(regex, acc.head, accept)
 			return {
 				head: replaceSpans(acc.head, spans, replacement(detector)),
-				found: acc.found + spans.length,
+				found: Num.sum(acc.found, spans.length),
 			}
 		})
 	// A mask is a fresh boundary, so it can complete a match an earlier pass rejected: masking repeats
 	// until a pass finds nothing. Masks never match a detector; a hash can, so hashing runs once.
 	const detectorsToFixpoint = (head: string): string => {
 		const pass = detectorPass(head)
-		ctx.count += pass.found
+		ctx.count = Num.sum(ctx.count, pass.found)
 		return pass.found > 0 && ctx.method !== "hash" ? detectorsToFixpoint(pass.head) : pass.head
 	}
 	const afterDetectors = detectorsToFixpoint(Str.slice(0, cut)(text))
 	const afterPatterns = Arr.reduce(ctx.rule.patterns, afterDetectors, (head, regex) => {
 		const spans = findAll(regex, head, () => true)
-		ctx.count += spans.length
+		ctx.count = Num.sum(ctx.count, spans.length)
 		return replaceSpans(head, spans, replacement(null))
 	})
-	return afterPatterns + tail
+	return `${afterPatterns}${tail}`
 }
 
 const scanValue = (value: AttrValue, ctx: RedactContext): AttrValue => {
 	if (typeof value === "string")
-		return ctx.detectors.length + ctx.rule.patterns.length === 0 ? value : scanString(value, ctx)
+		return Num.sum(ctx.detectors.length, ctx.rule.patterns.length) === 0 ? value : scanString(value, ctx)
 	if (value instanceof Uint8Array) {
-		if (ctx.detectors.length + ctx.rule.patterns.length === 0) return value
+		if (Num.sum(ctx.detectors.length, ctx.rule.patterns.length) === 0) return value
 		const text = printableUtf8(value)
 		if (text === null) return value
 		const next = scanString(text, ctx)
@@ -433,7 +445,7 @@ const scanValue = (value: AttrValue, ctx: RedactContext): AttrValue => {
 }
 
 const keyReplacement = (value: AttrValue, ctx: RedactContext): AttrValue | typeof REMOVED => {
-	ctx.count += 1
+	ctx.count = Num.increment(ctx.count)
 	if (ctx.method === "remove") return REMOVED
 	if (ctx.method === "hash" && typeof value === "string") return hashText(ctx.salt, value)
 	return MASK
@@ -509,7 +521,10 @@ const thresholdWeight = (traceState: string): number | null => {
 	const digits = THRESHOLD.exec(traceState)?.[1]
 	if (digits === undefined) return null
 	const threshold = BigInt(`0x${Str.padEnd(16, "0")(Str.slice(0, 16)(digits))}`)
-	return 1 / Math.max(1 - Number(threshold) / 2 ** 64, 0.0001)
+	return Num.divideUnsafe(
+		1,
+		Num.ReducerMax.combine(Num.subtract(1, Num.divideUnsafe(Number(threshold), 2 ** 64)), 0.0001),
+	)
 }
 
 /** The weight a span already carries: its `SampleRate` of 1 or more, else its threshold, else 1. */
@@ -528,9 +543,9 @@ const carriedWeight = (value: AttrValue | undefined, traceState: string): number
 /** A weight as the gateway writes it: whole numbers plain, the rest in millionths, trimmed. */
 const formatWeight = (weight: number): string => {
 	if (Number.isInteger(weight)) return String(BigInt(weight))
-	const millionths = BigInt(Math.round(weight * 1e6))
-	const fraction = Str.padStart(6, "0")(String(millionths % 1_000_000n))
-	return Str.replace(/\.?0+$/, "")(`${millionths / 1_000_000n}.${fraction}`)
+	const millionths = BigInt(Num.round(Num.multiply(weight, 1e6), 0))
+	const fraction = Str.padStart(6, "0")(String(Big.remainder(millionths, 1_000_000n)))
+	return Str.replace(/\.?0+$/, "")(`${Big.divideUnsafe(millionths, 1_000_000n)}.${fraction}`)
 }
 
 /**
@@ -549,9 +564,11 @@ const weighSampledSpan = (
 				attributes: {
 					...record.attributes,
 					[SAMPLE_RATE]: formatWeight(
-						Math.min(
-							carriedWeight(carried, record.traceState ?? "") *
-								(100 / Math.max(keptPercent, 1)),
+						Num.ReducerMin.combine(
+							Num.multiply(
+								carriedWeight(carried, record.traceState ?? ""),
+								Num.divideUnsafe(100, Num.ReducerMax.combine(keptPercent, 1)),
+							),
 							WEIGHT_CAP,
 						),
 					),
@@ -566,7 +583,7 @@ interface RecordDraw {
 export const applyRules = (
 	compiled: CompiledRules,
 	record: RuleRecord,
-	random: () => number = Math.random,
+	random: () => number = () => liveRandom.nextDoubleUnsafe(),
 ): RuleOutcome => {
 	const matching = Arr.filter(
 		compiled.rules,
@@ -585,7 +602,7 @@ export const applyRules = (
 	if (Option.isSome(dropper)) return { _tag: "dropped", ruleIndex: dropper.value.index, matched }
 	const redactions = new Map<number, number>()
 	const count = (index: number, found: number) => {
-		if (found > 0) redactions.set(index, (redactions.get(index) ?? 0) + found)
+		if (found > 0) redactions.set(index, Num.sum(redactions.get(index) ?? 0, found))
 	}
 	const redactRules = Arr.filter(matching, (rule) => rule.spec.action._tag === "redact")
 	// Redaction runs first, so a parse step only ever reads redacted text.
@@ -640,7 +657,9 @@ export const applyRules = (
 				)
 	// Every sampling rule that matched kept the record from one draw, so the strictest decided.
 	const keptPercent = Arr.reduce(matching, 100, (lowest, rule) =>
-		rule.spec.action._tag === "drop" ? Math.min(lowest, rule.spec.action.keepPercent) : lowest,
+		rule.spec.action._tag === "drop"
+			? Num.ReducerMin.combine(lowest, rule.spec.action.keepPercent)
+			: lowest,
 	)
 	return {
 		_tag: "kept",

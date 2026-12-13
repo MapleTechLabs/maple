@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as Num from "effect/Number"
 import type { ActorDocument } from "@maple/domain/http"
 import { formatCountdown, toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
@@ -16,8 +17,8 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 const DANGER_MS = 60_000
 const RING_SIZE = 36
 const RING_RADIUS = 14
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
-const CENTER = String(RING_SIZE / 2)
+const RING_CIRCUMFERENCE = Num.multiply(Num.multiply(2, Math.PI), RING_RADIUS)
+const CENTER = String(Num.divideUnsafe(RING_SIZE, 2))
 
 const isoMs = (iso: string): number | null => {
 	const ms = toEpochMs(iso)
@@ -35,12 +36,12 @@ export const LeaseHud = <M>(
 	const expiresMs = isoMs(lease.leaseExpiresAt)
 	if (expiresMs === null) return null
 	const claimedMs = lease.claimedAt === null ? null : isoMs(lease.claimedAt)
-	const remainingMs = Math.max(0, expiresMs - nowMs)
+	const remainingMs = Num.ReducerMax.combine(0, Num.subtract(expiresMs, nowMs))
 	const durationMs =
 		claimedMs !== null && expiresMs > claimedMs
-			? expiresMs - claimedMs
-			: Math.max(remainingMs, 15 * 60_000)
-	const progress = durationMs > 0 ? Math.min(1, remainingMs / durationMs) : 0
+			? Num.subtract(expiresMs, claimedMs)
+			: Num.ReducerMax.combine(remainingMs, Num.multiply(15, 60_000))
+	const progress = durationMs > 0 ? Num.ReducerMin.combine(1, Num.divideUnsafe(remainingMs, durationMs)) : 0
 	const isDanger = remainingMs > 0 && remainingMs < DANGER_MS
 	const isExpired = remainingMs === 0
 	const ringColor = isExpired
@@ -73,7 +74,9 @@ export const LeaseHud = <M>(
 							fill: "none",
 							"stroke-linecap": "round",
 							"stroke-dasharray": String(RING_CIRCUMFERENCE),
-							"stroke-dashoffset": String(RING_CIRCUMFERENCE * (1 - progress)),
+							"stroke-dashoffset": String(
+								Num.multiply(RING_CIRCUMFERENCE, Num.subtract(1, progress)),
+							),
 							transform: `rotate(-90 ${CENTER} ${CENTER})`,
 							style: "transition: stroke-dashoffset 0.5s linear, stroke 0.3s;",
 						}),

@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { ArchiveError, refuse } from "./errors"
 
 // Archive export tuning.
@@ -37,9 +37,9 @@ export const DEFAULT_ARCHIVE_TUNING = {
 	writerThreads: 1,
 	rowGroupRows: 10_000,
 	maxShardRows: 500_000,
-	maxShardBytes: 256 * 1024 * 1024,
-	targetChunkBytes: 1024 * 1024 * 1024,
-	minFreeSpaceReserve: 512 * 1024 * 1024,
+	maxShardBytes: Num.multiply(Num.multiply(256, 1024), 1024),
+	targetChunkBytes: Num.multiply(Num.multiply(1024, 1024), 1024),
+	minFreeSpaceReserve: Num.multiply(Num.multiply(512, 1024), 1024),
 } as const
 
 /**
@@ -114,7 +114,7 @@ export const resolveArchiveTuning = (
 		}
 		// A single row group at the broadest type should fit within a shard's byte
 		// budget; otherwise a shard of one row group could already exceed it.
-		const minShardBytesForRowGroup = rowGroupRows * 1024
+		const minShardBytesForRowGroup = Num.multiply(rowGroupRows, 1024)
 		if (maxShardBytes < minShardBytesForRowGroup) {
 			return yield* refuse(
 				`archive tuning maxShardBytes (${maxShardBytes}) is too small for rowGroupRows ` +

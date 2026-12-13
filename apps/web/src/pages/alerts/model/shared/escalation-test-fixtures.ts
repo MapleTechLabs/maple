@@ -1,15 +1,15 @@
 import { encodePublicId, V2AlertIncidentEscalation, V2EscalationChain } from "@maple/domain/http/v2"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Schema, Array as Arr, String as Str } from "effect"
 import { destinationRow, NOW } from "../../../../kit/alert-test-rows"
 
 const pad = (n: number) => Str.padStart(12, "0")(String(n))
 
 export const chainUuid = (n: number) => `0199a00e-0000-7000-8000-${pad(n)}`
 
-export const chainDestinationUuid = (n: number) => `0199a001-0000-7000-8000-${pad(100 + n)}`
+export const chainDestinationUuid = (n: number) => `0199a001-0000-7000-8000-${pad(Num.sum(100, n))}`
 
-export const chainScheduleUuid = (n: number) => `0199a00f-0000-7000-8000-${pad(200 + n)}`
+export const chainScheduleUuid = (n: number) => `0199a00f-0000-7000-8000-${pad(Num.sum(200, n))}`
 
 const NAMES = [
 	"Slack #alerts-api",
@@ -26,7 +26,7 @@ const NAMES = [
 
 /** Ten destinations, named after where they page. */
 export const chainDestinations: ReadonlyArray<AlertDestinationRow> = Arr.map(NAMES, (name, index) =>
-	destinationRow({ id: chainDestinationUuid(index + 1), name }),
+	destinationRow({ id: chainDestinationUuid(Num.increment(index)), name }),
 )
 
 export type ChainSpec = Readonly<{
@@ -49,7 +49,7 @@ export type ChainSpec = Readonly<{
 
 const decodeChain = Schema.decodeUnknownSync(V2EscalationChain)
 
-const iso = new Date(NOW).toISOString()
+const iso = DateTime.formatIso(DateTime.makeUnsafe(NOW))
 
 export const chainOf = (spec: ChainSpec): V2EscalationChain =>
 	decodeChain({
@@ -102,7 +102,7 @@ export const populatedChains = (ruleIds: ReadonlyArray<string>): ReadonlyArray<V
 	chainOf({
 		n: 3,
 		name: "Everyone, eventually",
-		steps: Arr.map(Arr.range(1, 10), (d) => ({ destinations: [d], wait: d * 5 })),
+		steps: Arr.map(Arr.range(1, 10), (d) => ({ destinations: [d], wait: Num.multiply(d, 5) })),
 		repeat: 5,
 	}),
 ]
@@ -125,7 +125,7 @@ export const runOf = (
 		next_step_at:
 			fields.nextStepAt === undefined
 				? status === "active"
-					? new Date(NOW + 10 * 60_000).toISOString()
+					? DateTime.formatIso(DateTime.makeUnsafe(Num.sum(NOW, Num.multiply(10, 60_000))))
 					: null
 				: fields.nextStepAt,
 		next_step_people: [],

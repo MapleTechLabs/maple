@@ -17,7 +17,7 @@ import { RefreshLogs } from "@maple/views/logs/queries"
 import { LogSheet, LogSheetEvents } from "@maple/views/logs/sheet/LogSheet"
 import { VStack } from "@maple/views/kit/Stack"
 import type { LogRowLinks } from "@maple/views/kit/logs/log-row-view"
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { traceHash } from "../../lib/log-sheet"
@@ -185,7 +185,7 @@ export const LocalLogsPageNoDeps = LocalLogsDef.make({
 	update: {
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshLogs.make({}))
 				.run(RefetchedInPlace.make({}))
@@ -203,7 +203,7 @@ export const LocalLogsPageNoDeps = LocalLogsDef.make({
 				sheetLog: log,
 				sheetIndex: index,
 				isSheetOpen: true,
-				sheetSession: $.model.sheetSession + 1,
+				sheetSession: Num.increment($.model.sheetSession),
 			}),
 		RequestedCloseSheet: ($) => $.evolve({ isSheetOpen: false }),
 		SelectedSheetLog: ($, { log }) => $.evolve({ sheetLog: log, sheetIndex: null }),

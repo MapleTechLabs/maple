@@ -1,5 +1,14 @@
 // query_promql's model-facing text: per series its labels, summary stats and a few points.
-import { Array as Arr, Option, Order, pipe, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Array as Arr,
+	Option,
+	Order,
+	pipe,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import type { PromqlSampleValue, PromqlSeries, QueryPromqlOutput } from "@maple/domain/mcp-outputs"
 import { formatNumber, tableCell, truncate } from "./format"
 import { doc, type DocBlock, type NextCall, type ToolDoc } from "./tool-doc"
@@ -16,12 +25,17 @@ export const formatSample = (value: typeof PromqlSampleValue.Type): string => {
 	if (typeof value === "string") return value
 	if (Number.isInteger(value)) return formatNumber(value)
 	const abs = Math.abs(value)
-	return abs >= 1000 ? formatNumber(Math.round(value * 100) / 100) : String(Number(value.toPrecision(4)))
+	return abs >= 1000
+		? formatNumber(Num.divideUnsafe(Num.round(Num.multiply(value, 100), 0), 100))
+		: String(Number(value.toPrecision(4)))
 }
 
 /** `MM-DD HH:MM:SS`, UTC, with milliseconds when a step is finer than a second. */
 const formatTime = (ms: number): string =>
-	Str.replace("T", " ")(Str.slice(5, ms % 1000 === 0 ? 19 : 23)(new Date(ms).toISOString()))
+	Str.replace(
+		"T",
+		" ",
+	)(Str.slice(5, Num.remainder(ms, 1000) === 0 ? 19 : 23)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 /** A label value as Prometheus quotes it: backslash, double quote and newline escaped. */
 const escapeLabelValue = (value: string): string =>
@@ -56,8 +70,11 @@ const lastValue = (series: Series): string =>
 /** Evenly spaced points across the series, its last point included. */
 const sampled = (series: Series): string => {
 	const n = series.points.length
-	const stride = Math.max(1, Math.ceil(n / SAMPLED_POINTS))
-	const picked = Arr.filter(series.points, (_, i) => (n - 1 - i) % stride === 0)
+	const stride = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(n, SAMPLED_POINTS)))
+	const picked = Arr.filter(
+		series.points,
+		(_, i) => Num.remainder(Num.subtract(Num.decrement(n), i), stride) === 0,
+	)
 	return Arr.join(
 		Arr.map(Arr.takeRight(picked, SAMPLED_POINTS), (p) => `${formatTime(p.t)} ${formatSample(p.v)}`),
 		", ",
@@ -135,7 +152,7 @@ const aggregateNext = (output: Output): NextCall | undefined =>
 
 /** A step the tool's own `step` parameter accepts: whole seconds, or ms below a second. */
 const stepText = (seconds: number): string =>
-	Number.isInteger(seconds) ? `${seconds}s` : `${Math.round(seconds * 1000)}ms`
+	Number.isInteger(seconds) ? `${seconds}s` : `${Num.round(Num.multiply(seconds, 1000), 0)}ms`
 
 export const renderPromqlOutput = (output: Output): ToolDoc => {
 	const empty = output.resultType !== "string" && output.series.length === 0

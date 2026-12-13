@@ -18,22 +18,12 @@ import {
 	type SupabaseProjectUpdateRequest,
 	type UserId,
 } from "@maple/domain/http"
-import {
-	type SourceId,
-	SupabaseConnectionId,
-	SupabaseProjectId,
-	type SupabaseProjectRef,
-} from "@maple/primitives"
+import { SupabaseConnectionId, SupabaseProjectId, type SupabaseProjectRef } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { leaseClaimable, leaseStillOurs } from "./lease"
+import { Sources, SupabaseConnections, SupabaseProjects, type SupabaseConnectionRow } from "@maple/db/tables"
 import {
-	Sources,
-	SupabaseConnections,
-	SupabaseProjects,
-	type SupabaseConnectionRow,
-	type SupabaseProjectRow,
-} from "@maple/db/tables"
-import {
+	Number as Num,
 	Cause,
 	Clock,
 	Context,
@@ -41,7 +31,6 @@ import {
 	Effect,
 	Layer,
 	Option,
-	Redacted,
 	Ref,
 	Schema,
 	String as Str,
@@ -58,7 +47,6 @@ import {
 	type SupabaseAccessTokenError,
 	SupabaseOAuthService,
 } from "@maple/backend/services/auth/SupabaseOAuthService"
-import { toUpstreamError } from "@maple/backend/services/auth/oauth/connection-helpers"
 import { SourcesService } from "@maple/backend/services/org/SourcesService"
 import {
 	deleteSourcesOf,
@@ -67,32 +55,22 @@ import {
 	reportPoll,
 	upsertWithSource,
 } from "@maple/backend/services/integrations/integration-sources"
-import {
-	createLogDrain,
-	DRAINS_PLAN_MESSAGE,
-	deleteLogDrain,
-	listLogDrains,
-	listProjects,
-	logDrainDestination,
-	type SupabaseApiError,
-	type SupabaseLogDrain,
-	type SupabaseOrganization,
-	type SupabaseProject,
-} from "./supabase/api"
+import { listProjects, type SupabaseOrganization, type SupabaseProject } from "./supabase/api"
 import { deleteSupabaseScrapeTargets, reconcileSupabaseScrapeTargets } from "./supabase/scrape-targets"
-import { SUPABASE_LOG_PROJECT_REF_ATTRIBUTE, SUPABASE_SERVICE_NAME } from "@maple/query-engine-integrations"
+import { makeSupabaseDrains } from "./supabase/log-drains"
+export { mapleDrainDescription } from "./supabase/log-drains"
 
 /** A discovery holds its lease this long; a crashed run frees the org after it. */
-const LEASE_MS = 5 * 60_000
+const LEASE_MS = Num.multiply(5, 60_000)
 /** The cron skips connections discovered more recently than this (it fires hourly). */
-const DISCOVERY_INTERVAL_MS = 50 * 60_000
+const DISCOVERY_INTERVAL_MS = Num.multiply(50, 60_000)
 const DISCOVERY_TIMEOUT = Duration.seconds(60)
 /** Sync runs discovery inline; what does not finish is left to the cron. */
 const DISCOVER_NOW_TIMEOUT = Duration.seconds(20)
 /** Floor for a 429 hold, so a missing reset header still backs off. */
 const RATE_LIMIT_HOLD_MS = 60_000
 /** Bounds the hourly lane: no org starts after this. */
-const TICK_BUDGET_MS = 10 * 60_000
+const TICK_BUDGET_MS = Num.multiply(10, 60_000)
 
 /** Statuses Supabase reports for a project that needs attention. */
 export const UNHEALTHY_STATUSES: ReadonlySet<string> = new Set([
@@ -103,17 +81,6 @@ export const UNHEALTHY_STATUSES: ReadonlySet<string> = new Set([
 ])
 
 const REVOKED_REASON = "Supabase no longer accepts this authorization. Reconnect Supabase."
-
-const DRAIN_MISSING = "The log drain was removed in Supabase. Turn it off and on again to recreate it."
-const DRAIN_SOURCE_DELETED =
-	"The Maple source this log drain sends as was deleted. Turn it off and on again to recreate it."
-const DRAIN_CONCURRENCY = 3
-/**
- * Marks the drains one Maple org on one deployment creates, so a drain it lost track of is never
- * taken for a hand-made one, and another org's or deployment's drain is never taken for its own.
- */
-export const mapleDrainDescription = (orgId: string, ingestHost: string | null) =>
-	`OpenTelemetry logs to Maple, managed by the Maple Supabase integration (${orgId} via ${ingestHost ?? "unknown"}).`
 
 const decodeConnectionId = Schema.decodeUnknownSync(SupabaseConnectionId)
 const decodeProjectId = Schema.decodeUnknownSync(SupabaseProjectId)
@@ -210,8 +177,6 @@ export class SupabaseConnectionService extends Context.Service<
 		const sources = yield* SourcesService
 		const env = yield* Env
 		const ingestBase = ingestBaseUrl(env)
-		const ingestLogsUrl = `${ingestBase}/v1/logs`
-		const ingestHost = URL.canParse(ingestBase) ? new URL(ingestBase).host : null
 		const dbExecute = makeDbExecute(database, "SupabaseConnectionService", toPersistenceError)
 
 		const loadConnection = (orgId: OrgId) =>
@@ -271,21 +236,6 @@ export class SupabaseConnectionService extends Context.Service<
 			return summary
 		})
 
-		const toUpstream = (error: SupabaseApiError) => toUpstreamError(error.message, error.status)
-
-		/** Run one Management API call with the org's token; Supabase failures become domain errors. */
-		const withSupabase = <A>(
-			orgId: OrgId,
-			use: (accessToken: string) => Effect.Effect<A, SupabaseApiError>,
-		) =>
-			oauth
-				.withAccessToken(orgId, use)
-				.pipe(
-					Effect.catchTag("@maple/supabase/SupabaseApiError", (error) =>
-						Effect.fail(toUpstream(error)),
-					),
-				)
-
 		const updateProjectRow = (
 			projectId: SupabaseProjectId,
 			set: PG.UpdateSetOf<typeof SupabaseProjects>,
@@ -298,401 +248,8 @@ export class SupabaseConnectionService extends Context.Service<
 				),
 			)
 
-		/** Drain token sources are `token` kind, so the integration source sweep never reaches them. */
-		const deleteDrainSource = (orgId: OrgId, sourceId: SourceId) =>
-			dbExecute((db) =>
-				db.run(
-					PG.deleteFrom(Sources).where(($) => [
-						$.orgId.eq(orgId),
-						$.id.eq(sourceId),
-						$.kind.eq("token"),
-					]),
-				),
-			).pipe(Effect.asVoid)
-
-		/** Cleanup on a path that already failed or is best effort: log, never fail. */
-		const bestEffort = (what: string, orgId: OrgId, ref: string) =>
-			Effect.catchCause((cause: Cause.Cause<unknown>) =>
-				Cause.hasInterruptsOnly(cause)
-					? Effect.interrupt
-					: Effect.logWarning(`supabase ${what} failed`, {
-							orgId,
-							ref,
-							error: summarizeCause(cause),
-						}),
-			)
-
-		const deleteUpstreamDrain = (orgId: OrgId, ref: SupabaseProjectRef, drainId: string) =>
-			withSupabase(orgId, (accessToken) =>
-				deleteLogDrain(httpClient, oauth.apiBaseUrl, accessToken, ref, drainId),
-			)
-
-		const listDrains = (orgId: OrgId, ref: SupabaseProjectRef) =>
-			withSupabase(orgId, (accessToken) =>
-				listLogDrains(httpClient, oauth.apiBaseUrl, accessToken, ref),
-			)
-
-		/** A listed drain without its secrets; `toMaple` compares the destination host with our ingest. */
-		const isOurs = (orgId: OrgId, drain: SupabaseLogDrain) =>
-			drain.attributes.description === mapleDrainDescription(orgId, ingestHost)
-
-		const summarizeDrain = (
-			orgId: OrgId,
-			drain: SupabaseLogDrain,
-			managedDrainId: string | null,
-		): SupabaseLogDrainSummary => {
-			const destination = logDrainDestination(drain)
-			const backendType = drain.attributes.backend_type
-			const managedByMaple = drain.id === managedDrainId || isOurs(orgId, drain)
-			return {
-				id: drain.id,
-				name: drain.attributes.name,
-				backendType,
-				destination,
-				toMaple:
-					managedByMaple ||
-					((backendType === "otlp" || backendType === "webhook") &&
-						ingestHost !== null &&
-						destination === ingestHost),
-				managedByMaple,
-			}
-		}
-
-		/** Delete the drain at Supabase (a 404 is fine), then its source, then clear the row. */
-		const teardownDrain = Effect.fn("SupabaseConnectionService.teardownDrain")(function* (
-			orgId: OrgId,
-			project: SupabaseProjectRow,
-			now: number,
-			options: { readonly deleteUpstream: boolean } = { deleteUpstream: true },
-		) {
-			yield* Effect.annotateCurrentSpan({ orgId, "maple.supabase.project_ref": project.projectRef })
-			const drainId = project.logDrainId
-			if (drainId !== null && options.deleteUpstream) {
-				yield* deleteUpstreamDrain(orgId, project.projectRef, drainId)
-			}
-			if (project.logDrainSourceId !== null) yield* deleteDrainSource(orgId, project.logDrainSourceId)
-			// Only clears the drain it tore down: a concurrent enable's new drain stays recorded.
-			yield* dbExecute((db) =>
-				db.run(
-					PG.update(SupabaseProjects)
-						.set({
-							logDrainEnabled: false,
-							logDrainId: null,
-							logDrainSourceId: null,
-							logDrainError: null,
-							logDrainsJson: Arr.filter(project.logDrainsJson, (drain) => drain.id !== drainId),
-							updatedAt: now,
-						})
-						.where(($) => [
-							$.id.eq(project.id),
-							drainId === null ? $.logDrainId.isNull() : $.logDrainId.eq(drainId),
-						]),
-				),
-			)
-		})
-
-		/**
-		 * Delete this org's marked drains that no row records (a timed-out create, a failed retire).
-		 * The recorded id is re-read first, so a concurrent enable's drain is never deleted. Best effort.
-		 */
-		const deleteOrphanDrains = (project: SupabaseProjectRow, candidates: ReadonlyArray<string>) =>
-			Effect.gen(function* () {
-				if (candidates.length === 0) return
-				const [current] = yield* dbExecute((db) =>
-					db.run(
-						PG.from(SupabaseProjects)
-							.select("logDrainId")
-							.where(($) => [$.id.eq(project.id)])
-							.limit(1),
-					),
-				)
-				const recorded = current?.logDrainId ?? null
-				yield* Effect.forEach(
-					Arr.filter(candidates, (drainId) => drainId !== recorded),
-					(drainId) => deleteUpstreamDrain(project.orgId, project.projectRef, drainId),
-					{ discard: true },
-				)
-			}).pipe(bestEffort("orphan drain delete", project.orgId, project.projectRef))
-
-		/**
-		 * Mint the project's token source, then create the drain at Supabase. A failed drain deletes
-		 * the source again; the row records both only once the drain exists. A drain to Maple set up
-		 * by hand blocks this: two drains would store every log twice.
-		 */
-		const enableDrain = Effect.fn("SupabaseConnectionService.enableDrain")(function* (
-			orgId: OrgId,
-			userId: UserId,
-			project: SupabaseProjectRow,
-			now: number,
-		) {
-			const ref = project.projectRef
-			yield* Effect.annotateCurrentSpan({ orgId, "maple.supabase.project_ref": ref })
-			const healthy =
-				project.logDrainEnabled &&
-				project.logDrainError === null &&
-				project.logDrainId !== null &&
-				project.logDrainSourceId !== null
-			if (healthy) return
-			const listed = yield* listDrains(orgId, ref)
-			// Free refuses the listing before a create could answer 402, so the plan gate shows here.
-			if (Option.isNone(listed)) {
-				return yield* new IntegrationsPlanRequiredError({ message: DRAINS_PLAN_MESSAGE })
-			}
-			const existing = Arr.map(listed.value, (drain) =>
-				summarizeDrain(orgId, drain, project.logDrainId),
-			)
-			const manual = Option.getOrUndefined(
-				Arr.findFirst(existing, (drain) => drain.toMaple && !drain.managedByMaple),
-			)
-			if (manual !== undefined) {
-				return yield* new IntegrationsValidationError({
-					message: `This project already sends logs to Maple through the drain "${manual.name}" set up in Supabase. Keep using it, or delete it in Supabase before letting Maple manage one.`,
-				})
-			}
-			// What is left of a drain flagged broken goes first, so a re-enable never leaves two.
-			yield* teardownDrain(orgId, project, now)
-			yield* deleteOrphanDrains(
-				project,
-				Arr.map(
-					Arr.filter(existing, (drain) => drain.managedByMaple),
-					(drain) => drain.id,
-				),
-			)
-			// Mark the drain pending: a disable that lands before the final write clears the mark,
-			// and the final write then fails its condition and undoes the drain.
-			const claimed = yield* dbExecute((db) =>
-				db.run(
-					PG.update(SupabaseProjects)
-						.set({ logDrainEnabled: true, logDrainError: null, updatedAt: now })
-						.where(($) => [$.id.eq(project.id), $.logDrainId.isNull()])
-						.returning("id"),
-				),
-			)
-			// Another enable stored its drain first.
-			if (claimed.length === 0) return
-			const releasePending = dbExecute((db) =>
-				db.run(
-					PG.update(SupabaseProjects)
-						.set({ logDrainEnabled: false, updatedAt: now })
-						.where(($) => [$.id.eq(project.id), $.logDrainId.isNull()]),
-				),
-			).pipe(bestEffort("pending drain release", orgId, ref))
-			const minted = yield* sources
-				.create(orgId, userId, {
-					name: Str.slice(0, 100)(`Supabase logs: ${project.name}`),
-					platform: "supabase",
-					description: `Log drain of Supabase project ${ref}, created by the Supabase integration.`,
-					allowedSignals: ["logs"],
-					resourceAttributes: [
-						{ key: SUPABASE_LOG_PROJECT_REF_ATTRIBUTE, value: ref, mode: "set" },
-						{ key: "supabase.project.name", value: project.name, mode: "set" },
-						{ key: "service.name", value: SUPABASE_SERVICE_NAME, mode: "default" },
-					],
-				})
-				.pipe(
-					Effect.catchTags({
-						"@maple/http/errors/SourceValidationError": (error) =>
-							Effect.fail(new IntegrationsValidationError({ message: error.message })),
-						"@maple/http/errors/SourcePersistenceError": (error) =>
-							Effect.fail(new IntegrationsPersistenceError({ message: error.message })),
-					}),
-					Effect.onError(() => releasePending),
-				)
-			const sourceId = minted.source.id
-			const token = Redacted.make(minted.secret)
-			yield* Effect.annotateCurrentSpan({ "maple.source.id": sourceId })
-			const removeSource = deleteDrainSource(orgId, sourceId).pipe(
-				bestEffort("drain source rollback", orgId, ref),
-			)
-			const drain = yield* oauth
-				.withAccessToken(orgId, (accessToken) =>
-					createLogDrain(httpClient, oauth.apiBaseUrl, accessToken, ref, {
-						name: "Maple",
-						description: mapleDrainDescription(orgId, ingestHost),
-						endpoint: ingestLogsUrl,
-						token,
-					}),
-				)
-				.pipe(
-					Effect.catchTags({
-						"@maple/supabase/SupabasePlanRequiredError": (error) =>
-							Effect.fail(new IntegrationsPlanRequiredError({ message: error.message })),
-						"@maple/supabase/SupabaseApiError": (error) => Effect.fail(toUpstream(error)),
-					}),
-					// A timeout or 5xx may still have stored the drain; sweep it so it is not billed unrecorded.
-					Effect.onError(() =>
-						Effect.andThen(releasePending, removeSource).pipe(
-							Effect.andThen(
-								listDrains(orgId, ref).pipe(
-									Effect.flatMap((listed) =>
-										deleteOrphanDrains(
-											project,
-											Arr.map(
-												Arr.filter(
-													Option.getOrElse(listed, () => []),
-													(drain) => isOurs(orgId, drain),
-												),
-												(drain) => drain.id,
-											),
-										),
-									),
-									bestEffort("orphan drain sweep", orgId, ref),
-								),
-							),
-						),
-					),
-				)
-			yield* Effect.annotateCurrentSpan({ "maple.supabase.log_drain_id": drain.id })
-			// Each half runs on its own: a failed upstream delete must not leave the token live.
-			const undo = Effect.andThen(
-				deleteUpstreamDrain(orgId, ref, drain.id).pipe(bestEffort("drain rollback", orgId, ref)),
-				deleteDrainSource(orgId, sourceId).pipe(bestEffort("drain source rollback", orgId, ref)),
-			)
-			// Conditional on no drain recorded, so a concurrent enable cannot leave a second one behind.
-			// Polling stops in the same write: the drain now delivers this project's logs.
-			const stored = yield* dbExecute((db) =>
-				db.run(
-					PG.update(SupabaseProjects)
-						.set({
-							logDrainEnabled: true,
-							logDrainId: drain.id,
-							logDrainSourceId: sourceId,
-							logDrainError: null,
-							logDrainsJson: [
-								// The teardown above deleted any earlier managed drain.
-								...Arr.filter(
-									existing,
-									(item) => !item.managedByMaple && item.id !== drain.id,
-								),
-								summarizeDrain(orgId, drain, drain.id),
-							],
-							logDrainsCheckedAt: now,
-							logsEnabled: false,
-							logsError: null,
-							updatedAt: now,
-						})
-						.where(($) => [
-							$.id.eq(project.id),
-							$.logDrainId.isNull(),
-							$.logDrainEnabled.eq(true),
-						])
-						.returning("id"),
-				),
-			).pipe(Effect.onError(() => Effect.andThen(undo, releasePending)))
-			if (stored.length === 0) yield* undo
-		})
-
-		/**
-		 * List every live project's drains and store their summaries, and flag an enabled managed
-		 * drain that stopped delivering (gone upstream, or its source deleted). Never recreates; that
-		 * waits for the user. A failed listing keeps the previous snapshot.
-		 */
-		const inspectDrains = Effect.fn("SupabaseConnectionService.inspectDrains")(function* (
-			connection: SupabaseConnectionRow,
-			now: number,
-		) {
-			const orgId = connection.orgId
-			const projects = yield* loadProjects(connection.id)
-			const live = Arr.filter(projects, (row) => row.removedAt === null)
-			const failures = yield* Ref.make(0)
-			yield* Effect.forEach(
-				live,
-				(row) =>
-					Effect.gen(function* () {
-						const listed = yield* listDrains(orgId, row.projectRef)
-						// A plan without drains keeps the (empty) snapshot; nothing to record.
-						if (Option.isNone(listed)) return
-						const drains = Arr.map(listed.value, (drain) =>
-							summarizeDrain(orgId, drain, row.logDrainId),
-						)
-						const drainError = !row.logDrainEnabled
-							? null
-							: row.logDrainSourceId === null
-								? DRAIN_SOURCE_DELETED
-								: Arr.some(drains, (drain) => drain.id === row.logDrainId)
-									? null
-									: DRAIN_MISSING
-						// Skipped if an enable or disable landed since the read: its write is newer.
-						yield* dbExecute((db) =>
-							db.run(
-								PG.update(SupabaseProjects)
-									.set({
-										logDrainsJson: drains,
-										logDrainsCheckedAt: now,
-										logDrainError: drainError,
-										updatedAt: now,
-									})
-									.where(($) => [
-										$.id.eq(row.id),
-										$.logDrainEnabled.eq(row.logDrainEnabled),
-										row.logDrainId === null
-											? $.logDrainId.isNull()
-											: $.logDrainId.eq(row.logDrainId),
-									]),
-							),
-						)
-					}).pipe(
-						// Free-plan or paused projects may refuse the listing; that is not a discovery failure.
-						Effect.catchCause((cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.interrupt
-								: Ref.update(failures, (n) => n + 1).pipe(
-										Effect.andThen(
-											Effect.logDebug("supabase log drain listing failed", {
-												orgId,
-												ref: row.projectRef,
-												error: summarizeCause(cause),
-											}),
-										),
-									),
-						),
-					),
-				{ concurrency: DRAIN_CONCURRENCY, discard: true },
-			)
-			yield* Effect.annotateCurrentSpan({
-				"maple.supabase.log_drain_projects": live.length,
-				"maple.supabase.log_drain_failures": yield* Ref.get(failures),
-			})
-		})
-
-		/**
-		 * Best effort: delete these projects' managed drains upstream and their sources, and clear the
-		 * rows. Answers whether every upstream delete went through.
-		 */
-		const retireDrains = Effect.fn("SupabaseConnectionService.retireDrains")(function* (
-			orgId: OrgId,
-			projects: ReadonlyArray<SupabaseProjectRow>,
-			now: number,
-		) {
-			const drained = Arr.filter(
-				projects,
-				(row) => row.logDrainId !== null || row.logDrainSourceId !== null,
-			)
-			yield* Effect.annotateCurrentSpan({ orgId, "maple.supabase.log_drains": drained.length })
-			const removed = yield* Effect.forEach(
-				drained,
-				(row) =>
-					Effect.gen(function* () {
-						const drainId = row.logDrainId
-						// A failed delete leaves a marked drain the next enable sweeps up.
-						const deleted =
-							drainId === null
-								? true
-								: yield* deleteUpstreamDrain(orgId, row.projectRef, drainId).pipe(
-										Effect.as(true),
-										bestEffort("log drain delete", orgId, row.projectRef),
-										Effect.map((done) => done === true),
-									)
-						yield* teardownDrain(orgId, row, now, { deleteUpstream: false })
-						return deleted
-					}).pipe(
-						bestEffort("log drain retire", orgId, row.projectRef),
-						Effect.map((done) => done === true),
-					),
-				{ concurrency: DRAIN_CONCURRENCY },
-			)
-			return Arr.every(removed, (done) => done)
-		})
+		const { listDrains, summarizeDrain, enableDrain, teardownDrain, inspectDrains, retireDrains } =
+			makeSupabaseDrains({ dbExecute, oauth, httpClient, sources, ingestBase, loadProjects })
 
 		const getStatus = Effect.fn("SupabaseConnectionService.getStatus")(function* (orgId: OrgId) {
 			yield* Effect.annotateCurrentSpan({ orgId })
@@ -826,7 +383,7 @@ export class SupabaseConnectionService extends Context.Service<
 			yield* Effect.annotateCurrentSpan({
 				"maple.supabase.projects": projects.length,
 				"maple.supabase.projects_removed": gone.length,
-				"maple.supabase.projects_other_org": listed.length - projects.length,
+				"maple.supabase.projects_other_org": Num.subtract(listed.length, projects.length),
 				"maple.supabase.projects_undecodable": skipped,
 				"maple.supabase.removal_skipped": !complete,
 			})
@@ -837,11 +394,15 @@ export class SupabaseConnectionService extends Context.Service<
 			dbExecute((db) =>
 				db.run(
 					PG.update(SupabaseConnections)
-						.set({ discoveryLeaseUntil: now + LEASE_MS, updatedAt: now })
+						.set({ discoveryLeaseUntil: Num.sum(now, LEASE_MS), updatedAt: now })
 						.where(($) => [
 							$.id.eq(connectionId),
 							// A bogus far-future lease (clock jump, crashed writer) must not wedge the org.
-							leaseClaimable($.discoveryLeaseUntil, now, 2 * 60 * 60_000),
+							leaseClaimable(
+								$.discoveryLeaseUntil,
+								now,
+								Num.multiply(Num.multiply(2, 60), 60_000),
+							),
 						])
 						.returning(),
 				),
@@ -928,8 +489,11 @@ export class SupabaseConnectionService extends Context.Service<
 				const failure = listed.failure
 				const revoked = failure._tag === "@maple/http/errors/IntegrationsRevokedError"
 				if (failure._tag === "@maple/supabase/SupabaseApiError" && failure.kind === "rate_limited") {
-					const retryMs = (failure.retryAfterSeconds ?? 0) * 1000
-					yield* Ref.set(holdUntilRef, now + Math.max(retryMs, RATE_LIMIT_HOLD_MS))
+					const retryMs = Num.multiply(failure.retryAfterSeconds ?? 0, 1000)
+					yield* Ref.set(
+						holdUntilRef,
+						Num.sum(now, Num.ReducerMax.combine(retryMs, RATE_LIMIT_HOLD_MS)),
+					)
 				}
 				const error = Str.slice(0, 500)(revoked ? REVOKED_REASON : failure.message)
 				yield* Effect.logWarning("supabase discovery failed", { orgId, tag: failure._tag, error })
@@ -1248,7 +812,7 @@ export class SupabaseConnectionService extends Context.Service<
 						.where(($) => [
 							PG.or(
 								$.lastDiscoveryAt.isNull(),
-								$.lastDiscoveryAt.lt(started - DISCOVERY_INTERVAL_MS),
+								$.lastDiscoveryAt.lt(Num.subtract(started, DISCOVERY_INTERVAL_MS)),
 							),
 						]),
 				),
@@ -1258,7 +822,8 @@ export class SupabaseConnectionService extends Context.Service<
 				(row) =>
 					Effect.gen(function* () {
 						const orgId = row.orgId
-						if ((yield* Clock.currentTimeMillis) - started >= TICK_BUDGET_MS) {
+						const currentTimeMs = yield* Clock.currentTimeMillis
+						if (Num.subtract(currentTimeMs, started) >= TICK_BUDGET_MS) {
 							return { orgId, skipped: "tick budget", projects: 0, removed: 0, error: null }
 						}
 						return yield* discoverOrg(orgId)

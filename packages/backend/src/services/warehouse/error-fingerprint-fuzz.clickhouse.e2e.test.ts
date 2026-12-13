@@ -13,8 +13,8 @@ import {
 	resolveCustomFingerprint,
 } from "@maple/domain/tinybird/fingerprint"
 import { migrations } from "@maple/domain/clickhouse"
-import { Schema, Array as Arr, Option, Predicate, String as Str } from "effect"
-import fc from "fast-check"
+import { DateTime, Schema, Array as Arr, Option, Predicate, String as Str } from "effect"
+import * as Gen from "@maple/oracle/gen"
 import { msToDate } from "../../platform/time"
 import {
 	applyRealMigrations,
@@ -28,75 +28,83 @@ const database = uniqueDatabase("maple_error_fingerprint_fuzz_e2e")
 const ORG_ID = OrgId.make("org_error_fingerprint_fuzz")
 const SERVICE = "api"
 const RUNS = 2000
-const SEED = Number(process.env.FINGERPRINT_FUZZ_SEED || Date.now() % 2 ** 31)
+const SEED = Number(process.env.FINGERPRINT_FUZZ_SEED || DateTime.nowUnsafe().epochMilliseconds % 2 ** 31)
 
 /** Now-relative: the tables enforce a TTL at insert time. */
-const SEED_TS = Str.slice(0, 19)(Str.replace("T", " ")(msToDate(Date.now() - 60 * 60 * 1000).toISOString()))
+const SEED_TS = Str.slice(
+	0,
+	19,
+)(Str.replace("T", " ")(msToDate(DateTime.nowUnsafe().epochMilliseconds - 60 * 60 * 1000).toISOString()))
 
 const chars = (alphabet: string, minLength: number, maxLength: number) =>
-	fc.string({ unit: fc.constantFrom(...Array.from(alphabet)), minLength, maxLength })
+	Gen.text({ unit: Gen.pick(Array.from(alphabet)), minLength, maxLength })
 const word = chars("abcdefghijklmnopqrstuvwxyz_", 1, 12)
-const hostile = fc.oneof(
-	fc.string({ unit: "grapheme", maxLength: 30 }),
-	fc.string({ unit: "binary", maxLength: 20 }),
-	fc.string({ maxLength: 30 }),
-)
+const hostile = Gen.oneOf(Gen.unicodeText(30), Gen.binaryText(20), Gen.text({ maxLength: 30 }))
 
-const frameLine = fc.oneof(
-	fc
-		.tuple(word, word, fc.nat(9999), fc.nat(999))
-		.map(([fn, file, line, col]) => `    at ${fn} (/app/src/${file}.ts:${line}:${col})`),
-	fc
-		.tuple(word, chars("abcdefghij0123456789-", 1, 12), chars("AbCd1234_-", 8, 8), fc.nat(99))
-		.map(
-			([fn, host, hash, line]) =>
-				`    at ${fn} (https://${host}.dev/assets/index-${hash}.js:${line}:${line})`,
-		),
-	fc
-		.tuple(word, word, fc.nat(999))
-		.map(([fn, file, line]) => `  File "/app/${file}.py", line ${line}, in ${fn}`),
-	fc.tuple(word, word, fc.nat(999)).map(([fn, file, line]) => `${fn}@https://x.dev/${file}.js:${line}:1`),
-	fc
-		.tuple(word, fc.nat(999), chars("0123456789abcdef", 1, 6))
-		.map(([file, line, pc]) => `\t/app/${file}.go:${line} +0x${pc}`),
+const frameLine = Gen.oneOf(
+	Gen.map(
+		Gen.all([word, word, Gen.int(0, 9999), Gen.int(0, 999)]),
+		([fn, file, line, col]) => `    at ${fn} (/app/src/${file}.ts:${line}:${col})`,
+	),
+	Gen.map(
+		Gen.all([word, chars("abcdefghij0123456789-", 1, 12), chars("AbCd1234_-", 8, 8), Gen.int(0, 99)]),
+		([fn, host, hash, line]) =>
+			`    at ${fn} (https://${host}.dev/assets/index-${hash}.js:${line}:${line})`,
+	),
+	Gen.map(
+		Gen.all([word, word, Gen.int(0, 999)]),
+		([fn, file, line]) => `  File "/app/${file}.py", line ${line}, in ${fn}`,
+	),
+	Gen.map(
+		Gen.all([word, word, Gen.int(0, 999)]),
+		([fn, file, line]) => `${fn}@https://x.dev/${file}.js:${line}:1`,
+	),
+	Gen.map(
+		Gen.all([word, Gen.int(0, 999), chars("0123456789abcdef", 1, 6)]),
+		([file, line, pc]) => `\t/app/${file}.go:${line} +0x${pc}`,
+	),
 	// Minified names, alone, chained and behind `async`/`new`, and their near misses.
-	fc
-		.tuple(fc.constantFrom("", "async ", "new "), chars("abXY3$_.", 1, 5), word, fc.nat(999))
-		.map(([prefix, fn, file, line]) => `    at ${prefix}${fn} (/app/dist/${file}.js:${line}:1)`),
-	fc
-		.tuple(chars("abXY3$</.", 1, 6), word, fc.nat(999))
-		.map(([fn, file, line]) => `${fn}@https://x.dev/${file}.js:${line}:1`),
+	Gen.map(
+		Gen.all([Gen.pick(["", "async ", "new "]), chars("abXY3$_.", 1, 5), word, Gen.int(0, 999)]),
+		([prefix, fn, file, line]) => `    at ${prefix}${fn} (/app/dist/${file}.js:${line}:1)`,
+	),
+	Gen.map(
+		Gen.all([chars("abXY3$</.", 1, 6), word, Gen.int(0, 999)]),
+		([fn, file, line]) => `${fn}@https://x.dev/${file}.js:${line}:1`,
+	),
 	// A minified receiver before a real method, as V8 and as Firefox print it.
-	fc
-		.tuple(chars("abXY3$", 1, 3), word, word, fc.nat(999))
-		.map(([receiver, fn, file, line]) => `    at ${receiver}.${fn} (/app/dist/${file}.js:${line}:1)`),
-	fc
-		.tuple(chars("abXY3$</.", 1, 4), word, word, fc.nat(999))
-		.map(([receiver, fn, file, line]) => `${receiver}.${fn}@https://x.dev/${file}.js:${line}:1`),
+	Gen.map(
+		Gen.all([chars("abXY3$", 1, 3), word, word, Gen.int(0, 999)]),
+		([receiver, fn, file, line]) => `    at ${receiver}.${fn} (/app/dist/${file}.js:${line}:1)`,
+	),
+	Gen.map(
+		Gen.all([chars("abXY3$</.", 1, 4), word, word, Gen.int(0, 999)]),
+		([receiver, fn, file, line]) => `${receiver}.${fn}@https://x.dev/${file}.js:${line}:1`,
+	),
 	// A Go error library's own stack: `pkg.Func (file.go:N)`, flush left, CRLF or not.
-	fc
-		.tuple(word, word, word, fc.nat(999), fc.constantFrom("", "\r"))
-		.map(
-			([pkg, fn, file, line, end]) =>
-				`github.com/acme/${pkg}.(*Store).${fn} (${file}.go:${line})${end}`,
-		),
+	Gen.map(
+		Gen.all([word, word, word, Gen.int(0, 999), Gen.pick(["", "\r"])]),
+		([pkg, fn, file, line, end]) => `github.com/acme/${pkg}.(*Store).${fn} (${file}.go:${line})${end}`,
+	),
 	// Dependency and stdlib frames, which the hash skips when the stack has its own.
-	fc
-		.tuple(word, word, fc.nat(999))
-		.map(([fn, file, line]) => `    at ${fn} (/app/node_modules/${file}/index.js:${line}:1)`),
-	fc
-		.tuple(word, word, fc.nat(999))
-		.map(
-			([fn, file, line]) =>
-				`  File "/usr/local/lib/python3.11/site-packages/${file}/core.py", line ${line}, in ${fn}`,
-		),
-	fc
-		.tuple(word, word, fc.nat(999))
-		.map(([fn, file, line]) => `\tat java.util.${file}.${fn}(${file}.java:${line})`),
-	fc
-		.tuple(fc.nat(30), word, chars("0123456789abcdef", 9, 12))
-		.map(([i, binary, address]) => `${i}   ${binary}   0x${address}   +0x1d0`),
-	fc.constantFrom(
+	Gen.map(
+		Gen.all([word, word, Gen.int(0, 999)]),
+		([fn, file, line]) => `    at ${fn} (/app/node_modules/${file}/index.js:${line}:1)`,
+	),
+	Gen.map(
+		Gen.all([word, word, Gen.int(0, 999)]),
+		([fn, file, line]) =>
+			`  File "/usr/local/lib/python3.11/site-packages/${file}/core.py", line ${line}, in ${fn}`,
+	),
+	Gen.map(
+		Gen.all([word, word, Gen.int(0, 999)]),
+		([fn, file, line]) => `\tat java.util.${file}.${fn}(${file}.java:${line})`,
+	),
+	Gen.map(
+		Gen.all([Gen.int(0, 30), word, chars("0123456789abcdef", 9, 12)]),
+		([i, binary, address]) => `${i}   ${binary}   0x${address}   +0x1d0`,
+	),
+	Gen.pick([
 		"    at http.client POST",
 		"    at foo (/app/a.ts:1:2) (definition)",
 		'    at [2]["params"]',
@@ -117,24 +125,25 @@ const frameLine = fc.oneof(
 		// These two normalize alike, so drawing both side by side exercises the collapse.
 		"    at /app/index.js:1:4410",
 		"    at /app/index.js:1:9921",
-	),
+	]),
 	hostile,
 )
 
-const messagePart = fc.oneof(
+const messagePart = Gen.oneOf(
 	word,
 	hostile,
-	fc.uuid(),
+	Gen.uuid,
 	chars("0123456789abcdefABCDEF", 6, 40),
 	// Single-case values that interleave letters and digits, and their near-miss names.
 	chars("0123456789abcdefghijklmnopqrstuvwxyz", 8, 30),
 	chars("0123456789ABCDEFGHJKMNPQRSTVWXYZ", 8, 14),
-	fc.integer().map(String),
+	Gen.map(Gen.integer, String),
 	// Path segments around every edge of the value rules: digit runs, dots, capitals.
-	fc
-		.array(chars("ab19.-_ZV~%", 1, 9), { minLength: 1, maxLength: 5 })
-		.map((segments) => `/${Arr.join(segments, "/")}`),
-	fc.constantFrom(
+	Gen.map(
+		Gen.array(chars("ab19.-_ZV~%", 1, 9), { minLength: 1, maxLength: 5 }),
+		(segments) => `/${Arr.join(segments, "/")}`,
+	),
+	Gen.pick([
 		"/acme.orders.v1.OrderService/Create",
 		"/assets/app.min.js",
 		"/assets/jquery-3.7.1.min.js",
@@ -185,48 +194,44 @@ const messagePart = fc.oneof(
 		"§404",
 		"\u2028",
 		"😀",
-	),
+	]),
 )
 
 /** JSON values that stress the raw re-serialization: escapes, big and exotic numbers, nesting. */
-const jsonValue = fc.letrec<{ value: unknown }>((tie) => ({
-	value: fc.oneof(
-		{ depthSize: "small" },
+const jsonValue = Gen.recursive<unknown>(hostile, 4, (child) =>
+	Gen.oneOf(
 		hostile,
-		fc.constantFrom("\u2028\u2029", "\u000f\\u000f\\\u001f", "\u0001\t/", "é😀", 'a\\b"c'),
-		fc.constantFrom("https://x.dev/.git/config", "/a/b c", "a/b", "/Users/bob/x?q=1"),
-		fc.integer(),
-		fc.double({ noNaN: true, noDefaultInfinity: true }),
-		fc.boolean(),
-		fc.constant(null),
-		fc.array(tie("value"), { maxLength: 3 }),
+		Gen.pick(["\u2028\u2029", "\u000f\\u000f\\\u001f", "\u0001\t/", "é😀", 'a\\b"c']),
+		Gen.pick(["https://x.dev/.git/config", "/a/b c", "a/b", "/Users/bob/x?q=1"]),
+		Gen.integer,
+		Gen.finite,
+		Gen.boolean,
+		Gen.Constant(null),
+		Gen.array(child, { maxLength: 3 }),
 		// Nested keys are re-escaped too: control characters and line separators included.
-		fc.dictionary(fc.oneof(word, hostile, fc.constantFrom("k\u2028", "\u000f", "a\\b")), tie("value"), {
+		Gen.dictionary(Gen.oneOf(word, hostile, Gen.pick(["k\u2028", "\u000f", "a\\b"])), child, {
 			maxKeys: 3,
 		}),
 	),
-}))
-const jsonMessage = fc.oneof(
-	fc
-		.dictionary(
-			fc.oneof(
-				word,
-				hostile,
-				fc.constantFrom("title", "message", "error", "_tag", "name", "type", "1"),
-			),
-			jsonValue.value,
+)
+const jsonMessage = Gen.oneOf(
+	Gen.map(
+		Gen.dictionary(
+			Gen.oneOf(word, hostile, Gen.pick(["title", "message", "error", "_tag", "name", "type", "1"])),
+			jsonValue,
 			{
 				minKeys: 1,
 				maxKeys: 6,
 			},
-		)
-		.map((object) => JSON.stringify(object, null, 0)),
+		),
+		(object) => JSON.stringify(object, null, 0),
+	),
 	// Shapes JSON.stringify never emits: duplicate keys, raw big integers, exponent floats, spacing.
-	fc
-		.array(
-			fc.tuple(
-				fc.constantFrom('"title"', '"a"', '"1"', '"b"'),
-				fc.constantFrom(
+	Gen.map(
+		Gen.array(
+			Gen.all([
+				Gen.pick(['"title"', '"a"', '"1"', '"b"']),
+				Gen.pick([
 					'"x"',
 					"1e21",
 					"1.5E+300",
@@ -238,86 +243,82 @@ const jsonMessage = fc.oneof(
 					'"\\u00e9\\/"',
 					'"\\ud800"',
 					"1e400",
-				),
-			),
+				]),
+			]),
 			{ minLength: 1, maxLength: 4 },
-		)
-		.map(
-			(entries) =>
-				`{ ${Arr.join(
-					Arr.map(entries, ([k, v]) => `${k} : ${v}`),
-					" , ",
-				)} }`,
 		),
+		(entries) =>
+			`{ ${Arr.join(
+				Arr.map(entries, ([k, v]) => `${k} : ${v}`),
+				" , ",
+			)} }`,
+	),
 )
 
 /** A `maple.fingerprint` value: absent mostly, else padded, blank, or past the cap. */
-const customKey = fc.oneof(
-	{ arbitrary: fc.constant(undefined), weight: 6 },
-	{ arbitrary: fc.oneof(word, hostile), weight: 2 },
+const customKey = Gen.weighted(
+	{ arbitrary: Gen.Constant(undefined), weight: 6 },
+	{ arbitrary: Gen.oneOf(word, hostile), weight: 2 },
 	{
-		arbitrary: fc.oneof(
-			word.map((w) => ` \t${w}\n `),
-			fc.constantFrom(
+		arbitrary: Gen.oneOf(
+			Gen.map(word, (w) => ` \t${w}\n `),
+			Gen.pick([
 				"",
 				" ",
 				"\t\n\r",
 				Str.repeat(250)("x"),
 				Str.repeat(201)("😀"),
 				`${Str.repeat(199)("é")}  z`,
-			),
+			]),
 		),
 		weight: 1,
 	},
 )
 
-const Case = fc
-	.record({
-		type: fc.oneof(
-			fc.constantFrom("", "Error", "HttpServerError", "@acme/http/errors/Upstream", "500"),
+const Case = Gen.map(
+	Gen.all({
+		type: Gen.oneOf(
+			Gen.pick(["", "Error", "HttpServerError", "@acme/http/errors/Upstream", "500"]),
 			hostile,
 		),
-		stack: fc.array(frameLine, { maxLength: 14 }).map((lines) => Arr.join(lines, "\n")),
-		message: fc.oneof(
+		stack: Gen.map(Gen.array(frameLine, { maxLength: 14 }), (lines) => Arr.join(lines, "\n")),
+		message: Gen.weighted(
 			{
-				arbitrary: fc.array(messagePart, { maxLength: 40 }).map((parts) => Arr.join(parts, " ")),
+				arbitrary: Gen.map(Gen.array(messagePart, { maxLength: 40 }), (parts) =>
+					Arr.join(parts, " "),
+				),
 				weight: 3,
 			},
 			{
-				arbitrary: fc
-					.array(messagePart, { minLength: 30, maxLength: 120 })
-					.map((parts) => Arr.join(parts, "")),
+				arbitrary: Gen.map(Gen.array(messagePart, { minLength: 30, maxLength: 120 }), (parts) =>
+					Arr.join(parts, ""),
+				),
 				weight: 1,
 			},
 			{ arbitrary: jsonMessage, weight: 2 },
 		),
-		viaAttributes: fc.boolean(),
+		viaAttributes: Gen.boolean,
 		// With an event, whether the span also carries the message as its status.
-		statusFromEvent: fc.boolean(),
+		statusFromEvent: Gen.boolean,
 		eventKey: customKey,
 		spanKey: customKey,
-		span: fc.record({
-			kind: fc.constantFrom("Server", "Client", "Internal", ""),
-			name: fc.oneof(
-				fc.constantFrom(
-					"",
-					"GET /",
-					"POST /queue/run",
-					"GET /users/18082/profile",
-					"ssh.tunnel.open",
-				),
+		span: Gen.all({
+			kind: Gen.pick(["Server", "Client", "Internal", ""]),
+			name: Gen.oneOf(
+				Gen.pick(["", "GET /", "POST /queue/run", "GET /users/18082/profile", "ssh.tunnel.open"]),
 				hostile,
 			),
 		}),
 		// An error that names nothing: no message or stack, and no type beyond a status
 		// code, so only its span is left. `Error` and `5000x` are the near misses.
-		bare: fc.oneof(
-			{ arbitrary: fc.constant(undefined), weight: 5 },
-			{ arbitrary: fc.constantFrom("", "", "500", "_OTHER", "0", "Error", "5000x"), weight: 1 },
+		bare: Gen.weighted(
+			{ arbitrary: Gen.Constant(undefined), weight: 5 },
+			{ arbitrary: Gen.pick(["", "", "500", "_OTHER", "0", "Error", "5000x"]), weight: 1 },
 		),
-	})
-	.map((c) => (c.bare === undefined ? c : { ...c, type: c.bare, stack: "", message: "" }))
-type Case = typeof Case extends fc.Arbitrary<infer A> ? A : never
+	}),
+	(c) => (c.bare === undefined ? c : { ...c, type: c.bare, stack: "", message: "" }),
+)
+type Case = typeof Case extends Gen.Arbitrary<infer A> ? A : never
 
 /** ClickHouse treats every input as UTF-8 bytes; a lone surrogate has no such encoding. */
 const LONE_SURROGATE = /\p{Surrogate}/u
@@ -326,7 +327,7 @@ const wellFormed = (c: Case) =>
 		[c.type, c.stack, c.message, c.eventKey ?? "", c.spanKey ?? "", c.span.name],
 		(s) => !LONE_SURROGATE.test(s),
 	)
-const CASES = Arr.filter(fc.sample(Case, { numRuns: RUNS, seed: SEED }), wellFormed)
+const CASES = Gen.sample(Gen.filter(Case, wellFormed), { count: RUNS, seed: SEED })
 
 /**
  * With an exception event the MV reads type and stack from it and the message from

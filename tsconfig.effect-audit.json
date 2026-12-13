@@ -1,0 +1,26 @@
+{
+	"compilerOptions": {
+		"module": "preserve",
+		"moduleResolution": "bundler",
+		"customConditions": ["bun"],
+		"types": [],
+		"noEmit": true
+	},
+	"include": ["apps/*/src", "packages/*/src", "lib/*/src"],
+	"exclude": [
+		"**/node_modules/**",
+		"**/*.test.*",
+		"**/*.spec.*",
+		"**/*.oracle.*",
+		"**/__tests__/**",
+		"**/__evals__/**",
+		"**/testing/**",
+		"**/testing.ts",
+		"**/test-support.ts",
+		"**/evals/**",
+		"**/fixtures/**",
+		"**/generated/**",
+		"**/*.generated.*",
+		"**/*-test-support.*"
+	]
+}

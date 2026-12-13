@@ -23,7 +23,7 @@ import {
 	type GcpView,
 	type GcpWorkload,
 } from "./tabs"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 
 /** One service of the fleet read: see `getGcpInfraFleet`. */
 export interface GcpFleetRead {
@@ -53,11 +53,17 @@ export const GCP_SPARKLINE_BUCKETS = 24
 const utcMs = (time: string) => Date.parse(Str.includes("T")(time) ? time : `${Str.replace(" ", "T")(time)}Z`)
 
 export const gcpWindowSeconds = (startTime: string, endTime: string): number =>
-	(utcMs(endTime) - utcMs(startTime)) / 1000
+	Num.divideUnsafe(Num.subtract(utcMs(endTime), utcMs(startTime)), 1000)
 
 export function gcpSparklineBucketSeconds(startTime: string, endTime: string): number {
 	const windowSeconds = gcpWindowSeconds(startTime, endTime)
-	return Math.max(60, Math.ceil(windowSeconds / GCP_SPARKLINE_BUCKETS / 60) * 60)
+	return Num.ReducerMax.combine(
+		60,
+		Num.multiply(
+			Math.ceil(Num.divideUnsafe(Num.divideUnsafe(windowSeconds, GCP_SPARKLINE_BUCKETS), 60)),
+			60,
+		),
+	)
 }
 
 /**
@@ -71,9 +77,12 @@ export function gcpSparks(
 	}>,
 	window: { readonly startTime: string; readonly endTime: string; readonly bucketSeconds: number },
 ): GcpSparks {
-	const step = window.bucketSeconds * 1000
-	const first = Math.floor(utcMs(window.startTime) / step) * step
-	const buckets = Math.max(1, Math.floor((utcMs(window.endTime) - first) / step) + 1)
+	const step = Num.multiply(window.bucketSeconds, 1000)
+	const first = Num.multiply(Math.floor(Num.divideUnsafe(utcMs(window.startTime), step)), step)
+	const buckets = Num.ReducerMax.combine(
+		1,
+		Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(utcMs(window.endTime), first), step))),
+	)
 	const sparks = new Map<string, Map<string, Array<number>>>()
 	for (const { service, points } of reads) {
 		const counters = new Set(
@@ -96,14 +105,18 @@ export function gcpSparks(
 				if (counters.has(metric)) {
 					const values = Array.from({ length: buckets }, () => 0)
 					for (const point of ofMetric) {
-						const index = Math.round((utcMs(point.bucket) - first) / step)
-						if (index >= 0 && index < buckets) values[index] = (values[index] ?? 0) + point.total
+						const index = Num.round(
+							Num.divideUnsafe(Num.subtract(utcMs(point.bucket), first), step),
+							0,
+						)
+						if (index >= 0 && index < buckets)
+							values[index] = Num.sum(values[index] ?? 0, point.total)
 					}
 					series.set(metric, values)
 				} else {
 					series.set(
 						metric,
-						Arr.map(ofMetric, (point) => point.total / point.samples),
+						Arr.map(ofMetric, (point) => Num.divideUnsafe(point.total, point.samples)),
 					)
 				}
 			}
@@ -252,7 +265,9 @@ export function gcpServiceRows(
 			instances: read.mean(`${RUN}.container.instance.count`, "active"),
 			cpuP95: read.mean(`${RUN}.container.cpu.utilization`, "0.95"),
 			billedInstances:
-				windowSeconds > 0 ? read.total(`${RUN}.container.billable_time`) / windowSeconds : 0,
+				windowSeconds > 0
+					? Num.divideUnsafe(read.total(`${RUN}.container.billable_time`), windowSeconds)
+					: 0,
 			volume: spark(sparks, keys, `${RUN}.requests`),
 		}
 	})
@@ -276,7 +291,7 @@ export function gcpServiceRows(
 
 /** The failed share, or undefined under `GCP_MIN_EVENTS`: too few to rate. */
 export const gcpRatedShare = (part: number, whole: number): number | undefined =>
-	whole >= GCP_MIN_EVENTS ? part / whole : undefined
+	whole >= GCP_MIN_EVENTS ? Num.divideUnsafe(part, whole) : undefined
 
 export const GCP_SERVICE_SCOPES = ["serving5xx", "slow", "idle"] as const
 
@@ -343,14 +358,14 @@ export const gcpBacklogGrowth = (row: GcpSubscriptionRow): number | undefined =>
 	const last = series?.at(-1)
 	if (series === undefined || series.length < 2 || first === undefined || last === undefined)
 		return undefined
-	return last - first
+	return Num.subtract(last, first)
 }
 
 /** Rising by at least 100 messages and half of where it started: a batch consumer's steady backlog is not. */
 const backlogGrowing = (row: GcpSubscriptionRow): boolean => {
 	const growth = gcpBacklogGrowth(row)
 	const start = row.backlogSpark?.[0] ?? 0
-	return growth !== undefined && growth >= Math.max(100, start * 0.5)
+	return growth !== undefined && growth >= Num.ReducerMax.combine(100, Num.multiply(start, 0.5))
 }
 
 export const GCP_SUBSCRIPTION_SCOPES = ["backlogGrowing", "stale", "deadLettering"] as const
@@ -482,16 +497,21 @@ export function gcpDatabaseRows(
 /** Open connections as a share of `max_connections`; undefined while either is unknown. */
 export const gcpConnectionShare = (row: GcpDatabaseRow): number | undefined => {
 	const max = row.instance?.maxConnections ?? null
-	return row.connections === undefined || max === null || max === 0 ? undefined : row.connections / max
+	return row.connections === undefined || max === null || max === 0
+		? undefined
+		: Num.divideUnsafe(row.connections, max)
 }
 
 /** The resource closest to its limit: connections run out first. */
 export const gcpDatabasePeak = (row: GcpDatabaseRow): number =>
-	Math.max(0, row.cpu ?? 0, row.memory ?? 0, row.disk ?? 0, gcpConnectionShare(row) ?? 0)
+	Num.ReducerMax.combineAll([0, row.cpu ?? 0, row.memory ?? 0, row.disk ?? 0, gcpConnectionShare(row) ?? 0])
 
 /** The most a row's replica, or the row itself when it is an unfolded replica, lags. */
 const worstLag = (row: GcpDatabaseRow): number =>
-	Math.max(row.replicaLagSeconds ?? 0, ...Arr.map(row.replicas, (replica) => replica.lagSeconds ?? 0))
+	Num.ReducerMax.combineAll([
+		row.replicaLagSeconds ?? 0,
+		...Arr.map(row.replicas, (replica) => replica.lagSeconds ?? 0),
+	])
 
 /** Query Insights is off on a PostgreSQL instance: its query columns are dashes. */
 export const gcpQueryInsightsOff = (row: GcpDatabaseRow): boolean =>
@@ -670,7 +690,8 @@ export function gcpProjects(rows: GcpListRows): ReadonlyArray<string> {
 	const counts = new Map<string, number>()
 	for (const key of VIEW_ROW_KEYS) {
 		for (const row of listed(rows, key)) {
-			if (row.project !== undefined) counts.set(row.project, (counts.get(row.project) ?? 0) + 1)
+			if (row.project !== undefined)
+				counts.set(row.project, Num.increment(counts.get(row.project) ?? 0))
 		}
 	}
 	return Arr.map(
@@ -698,10 +719,11 @@ export function gcpProjectShares(rows: GcpListRows, view: GcpServiceView): Reado
 				: Arr.map(listed(rows, view), (row) => ({ project: row.project, volume: 1 }))
 	const totals = new Map<string, number>()
 	for (const row of volume) {
-		if (row.project !== undefined) totals.set(row.project, (totals.get(row.project) ?? 0) + row.volume)
+		if (row.project !== undefined)
+			totals.set(row.project, Num.sum(totals.get(row.project) ?? 0, row.volume))
 	}
-	const sum = Arr.reduce([...totals.values()], 0, (a, b) => a + b)
-	return new Map(Arr.map([...totals], ([project, n]) => [project, sum > 0 ? n / sum : 0]))
+	const sum = Arr.reduce([...totals.values()], 0, (a, b) => Num.sum(a, b))
+	return new Map(Arr.map([...totals], ([project, n]) => [project, sum > 0 ? Num.divideUnsafe(n, sum) : 0]))
 }
 
 /** What one row of a view is, singular and plural. */

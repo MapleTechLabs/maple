@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
-import { MetricName, ServiceName } from "@maple/domain"
+import { WarehouseConfigError } from "@maple/domain/http/warehouse-errors"
+import { Effect, String as Str } from "effect"
+import { DeploymentEnvironment, MetricName, ServiceName } from "@maple/domain"
 import { makeQueryEngineEvaluate, type AlertEvaluateRequest } from "./query-engine"
 import { tenant, makeWarehouseStub } from "./runtime-test-support"
 
@@ -187,6 +188,76 @@ describe("Alert evaluation from a query spec", () => {
 			assert.strictEqual(response[0]?.sampleCount, 0)
 			assert.strictEqual(response[0]?.hasData, false)
 		}),
+	)
+
+	it.effect(
+		"uses hourly log counts only for compatible whole hours and retries a missing rollup on raw logs",
+		() =>
+			Effect.gen(function* () {
+				const plans: boolean[] = []
+				const evaluate = makeQueryEngineEvaluate(
+					makeWarehouseStub({
+						sqlQuery: (_, sql) => {
+							const rolled = Str.includes(sql, "FROM logs_aggregates_hourly")
+							plans.push(rolled)
+							return rolled
+								? Effect.fail(
+										new WarehouseConfigError({
+											message:
+												"Unknown table expression identifier 'logs_aggregates_hourly'",
+											pipeName: "logsTimeseries",
+											clickhouseType: "UNKNOWN_TABLE",
+										}),
+									)
+								: Effect.succeed([
+										{ bucket: "2026-01-01 00:00:00", groupName: "all", count: 7 },
+									])
+						},
+					}),
+				)
+				const query = {
+					kind: "timeseries",
+					source: "logs",
+					metric: "count",
+					bucketSeconds: 7200,
+				} as const
+				const request = {
+					startTime: "2026-01-01 00:10:00",
+					endTime: "2026-01-01 02:10:00",
+					source: { kind: "spec", query },
+					reducer: "identity",
+					sampleCountStrategy: "log_count",
+				} as const
+				assert.deepStrictEqual(yield* evaluate(tenant, request), [
+					{ groupKey: "all", value: 7, sampleCount: 7, hasData: true },
+				])
+				assert.deepStrictEqual(plans, [true, false])
+				yield* evaluate(tenant, { ...request, endTime: "2026-01-01 01:10:00" })
+				yield* evaluate(tenant, { ...request, startTime: "2026-01-01 00:00:00.001" })
+				yield* evaluate(tenant, {
+					...request,
+					source: { kind: "spec", query: { ...query, filters: { search: "panic" } } },
+				})
+				yield* evaluate(tenant, {
+					...request,
+					source: {
+						kind: "spec",
+						query: {
+							...query,
+							groupBy: ["attribute"],
+							filters: { groupByAttributeKey: "route" },
+						},
+					},
+				})
+				const environments = [DeploymentEnvironment.make("production")]
+				for (const filters of [{ environments }, { excludedEnvironments: environments }]) {
+					yield* evaluate(tenant, {
+						...request,
+						source: { kind: "spec", query: { ...query, filters } },
+					})
+				}
+				assert.deepStrictEqual(plans, [true, false, false, false, false, false, false, false])
+			}),
 	)
 
 	it.effect("evaluates logs alerts with log-count sample counts", () =>

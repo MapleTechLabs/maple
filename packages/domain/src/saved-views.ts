@@ -1,6 +1,6 @@
 // Stored shapes shared by the HTTP contract (`./http/saved-views.ts`) and the Postgres table.
 
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 
 /** The explorer a view belongs to. */
 export const SavedViewSurface = Schema.Literals(["logs", "traces", "metrics"])
@@ -19,7 +19,7 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 const isShallow = (value: unknown, depth: number): boolean => {
 	const children = Arr.isArray(value) ? value : isRecord(value) ? Rec.values(value) : null
 	if (children === null) return true
-	return depth > 0 && Arr.every(children, (child) => isShallow(child, depth - 1))
+	return depth > 0 && Arr.every(children, (child) => isShallow(child, Num.decrement(depth)))
 }
 
 // A surrogate matched on its own under the `u` flag is one with no partner.
@@ -42,7 +42,10 @@ const hasStorableText = (value: unknown, depth: number): boolean => {
 	if (entries === null) return true
 	return (
 		depth > 0 &&
-		Arr.every(entries, ([key, child]) => isStorableText(key) && hasStorableText(child, depth - 1))
+		Arr.every(
+			entries,
+			([key, child]) => isStorableText(key) && hasStorableText(child, Num.decrement(depth)),
+		)
 	)
 }
 
@@ -99,7 +102,7 @@ export const SavedViewState = Schema.Struct({
 	),
 	Schema.makeFilter(
 		(state: unknown) =>
-			hasStorableText(state, STATE_MAX_DEPTH + 2) ||
+			hasStorableText(state, Num.sum(STATE_MAX_DEPTH, 2)) ||
 			"saved view state holds text that cannot be stored",
 		{
 			identifier: "SavedViewStateText",

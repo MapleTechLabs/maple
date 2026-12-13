@@ -1,7 +1,7 @@
 import { V2Slo, V2SloHistory, V2SloStatus } from "@maple/domain/http/v2"
 import { SLO_BUDGET_GROUP_KEY, sloRuleName } from "@maple/domain/slo"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, DateTime, Array as Arr, Schema } from "effect"
 import { DESTINATION_ID, incidentRow, NOW, ruleId } from "../../../../kit/alert-test-rows"
 
 export const sloUuid = (n: number) => `0199a00a-0000-7000-8000-00000000000${n}`
@@ -20,9 +20,9 @@ const decodeHistory = Schema.decodeUnknownSync(V2SloHistory)
 
 const HOUR = 3_600_000
 
-const DAY = 24 * HOUR
+const DAY = Num.multiply(24, HOUR)
 
-const iso = (msBefore: number) => new Date(NOW - msBefore).toISOString()
+const iso = (msBefore: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, msBefore)))
 
 /** `checkout` availability at 99.9% over 30 days, paging the on-call webhook. */
 export const checkoutSlo = (fields: Record<string, unknown> = {}): V2Slo =>
@@ -42,8 +42,8 @@ export const checkoutSlo = (fields: Record<string, unknown> = {}): V2Slo =>
 			critical_destination_ids: [DESTINATION_ID],
 			warning_destination_ids: [],
 		},
-		created_at: iso(40 * DAY),
-		updated_at: iso(2 * DAY),
+		created_at: iso(Num.multiply(40, DAY)),
+		updated_at: iso(Num.multiply(2, DAY)),
 		...fields,
 	})
 
@@ -61,8 +61,8 @@ export const searchSlo = (fields: Record<string, unknown> = {}): V2Slo =>
 		window_days: 28,
 		alert_rule_id: ruleId(9),
 		alerting: { enabled: false, critical_destination_ids: [], warning_destination_ids: [] },
-		created_at: iso(20 * DAY),
-		updated_at: iso(20 * DAY),
+		created_at: iso(Num.multiply(20, DAY)),
+		updated_at: iso(Num.multiply(20, DAY)),
 		...fields,
 	})
 
@@ -146,7 +146,7 @@ export const sloStatus = (
 	scenario: SloScenario,
 	options: Readonly<{ sloId?: string; targetPercent?: number }> = {},
 ): V2SloStatus => {
-	const budgetRatio = 1 - (options.targetPercent ?? 99.9) / 100
+	const budgetRatio = Num.subtract(1, Num.divideUnsafe(options.targetPercent ?? 99.9, 100))
 	const head = { object: "slo.status", slo_id: options.sloId ?? sloUuid(1), as_of: iso(0) }
 	// No events at all: no SLI, an untouched budget, every window empty.
 	if (scenario === "no-data")
@@ -166,44 +166,47 @@ export const sloStatus = (
 			})),
 		})
 	if (scenario === "sparse") {
-		const badShare = SPARSE.bad / SPARSE.total
+		const badShare = Num.divideUnsafe(SPARSE.bad, SPARSE.total)
 		return decodeStatus({
 			...head,
 			total_events: SPARSE.total,
-			good_events: SPARSE.total - SPARSE.bad,
+			good_events: Num.subtract(SPARSE.total, SPARSE.bad),
 			sample_count: SPARSE.total,
-			sli: 1 - badShare,
-			budget_remaining: 1 - badShare / budgetRatio,
+			sli: Num.subtract(1, badShare),
+			budget_remaining: Num.subtract(1, Num.divideUnsafe(badShare, budgetRatio)),
 			burn_windows: Arr.map(WINDOWS, (minutes, index) => {
 				const total = SPARSE.windows[index] ?? 0
 				return {
 					window_minutes: minutes,
-					burn_rate: SPARSE.bad / total / budgetRatio,
+					burn_rate: Num.divideUnsafe(Num.divideUnsafe(SPARSE.bad, total), budgetRatio),
 					total_events: total,
-					good_events: total - SPARSE.bad,
+					good_events: Num.subtract(total, SPARSE.bad),
 					sample_count: total,
 				}
 			}),
 		})
 	}
 	const { budget, burns } = SCENARIOS[scenario]
-	const badShare = (1 - budget) * budgetRatio
+	const badShare = Num.multiply(Num.subtract(1, budget), budgetRatio)
 	return decodeStatus({
 		...head,
 		total_events: TOTAL,
-		good_events: TOTAL * (1 - badShare),
+		good_events: Num.multiply(TOTAL, Num.subtract(1, badShare)),
 		sample_count: TOTAL,
-		sli: 1 - badShare,
+		sli: Num.subtract(1, badShare),
 		budget_remaining: budget,
 		burn_windows: Arr.map(WINDOWS, (minutes, index) => {
 			const burn = burns[index] ?? null
 			const rate = burn ?? 0
-			const total = burn === null ? 0 : (TOTAL / (30 * 24 * 60)) * minutes
+			const total =
+				burn === null
+					? 0
+					: Num.multiply(Num.divideUnsafe(TOTAL, Num.multiply(Num.multiply(30, 24), 60)), minutes)
 			return {
 				window_minutes: minutes,
 				burn_rate: rate,
 				total_events: total,
-				good_events: total * (1 - rate * budgetRatio),
+				good_events: Num.multiply(total, Num.subtract(1, Num.multiply(rate, budgetRatio))),
 				sample_count: total,
 			}
 		}),
@@ -215,8 +218,8 @@ export const sloHistory = (
 	scenario: SloScenario,
 	options: Readonly<{ sloId?: string; days?: number; targetPercent?: number }> = {},
 ): V2SloHistory => {
-	const hours = (options.days ?? 30) * 24
-	const budgetRatio = 1 - (options.targetPercent ?? 99.9) / 100
+	const hours = Num.multiply(options.days ?? 30, 24)
+	const budgetRatio = Num.subtract(1, Num.divideUnsafe(options.targetPercent ?? 99.9, 100))
 	// No events: every hour has no SLI and the budget never moves.
 	if (scenario === "no-data")
 		return decodeHistory({
@@ -225,24 +228,32 @@ export const sloHistory = (
 			as_of: iso(0),
 			bucket_seconds: 3600,
 			points: Arr.makeBy(hours, (index) => ({
-				at: iso((hours - 1 - index) * HOUR),
+				at: iso(Num.multiply(Num.subtract(Num.decrement(hours), index), HOUR)),
 				sli: null,
 				budget_remaining: 1,
 				burn_rate: 0,
 			})),
 		})
 	const end =
-		scenario === "sparse" ? 1 - SPARSE.bad / SPARSE.total / budgetRatio : SCENARIOS[scenario].budget
+		scenario === "sparse"
+			? Num.subtract(1, Num.divideUnsafe(Num.divideUnsafe(SPARSE.bad, SPARSE.total), budgetRatio))
+			: SCENARIOS[scenario].budget
 	// A steady spend, then the last day burning hard when the scenario is burning or holding.
 	const budgetAt = (index: number): number => {
-		const share = index / (hours - 1)
+		const share = Num.divideUnsafe(index, Num.decrement(hours))
 		if (scenario !== "burning" && scenario !== "holding" && scenario !== "spent-burning")
-			return 1 - (1 - end) * share
+			return Num.subtract(1, Num.multiply(Num.subtract(1, end), share))
 		const steady = 0.7
-		const cutoff = (hours - 24) / (hours - 1)
+		const cutoff = Num.divideUnsafe(Num.subtract(hours, 24), Num.decrement(hours))
 		return share <= cutoff
-			? 1 - (1 - steady) * (share / cutoff)
-			: steady - (steady - end) * ((share - cutoff) / (1 - cutoff))
+			? Num.subtract(1, Num.multiply(Num.subtract(1, steady), Num.divideUnsafe(share, cutoff)))
+			: Num.subtract(
+					steady,
+					Num.multiply(
+						Num.subtract(steady, end),
+						Num.divideUnsafe(Num.subtract(share, cutoff), Num.subtract(1, cutoff)),
+					),
+				)
 	}
 	return decodeHistory({
 		object: "slo.history",
@@ -251,11 +262,11 @@ export const sloHistory = (
 		bucket_seconds: 3600,
 		points: Arr.makeBy(hours, (index) => {
 			const budget = budgetAt(index)
-			const previous = index === 0 ? 1 : budgetAt(index - 1)
-			const burn = Math.max(0, (previous - budget) * hours)
+			const previous = index === 0 ? 1 : budgetAt(Num.decrement(index))
+			const burn = Num.ReducerMax.combine(0, Num.multiply(Num.subtract(previous, budget), hours))
 			return {
-				at: iso((hours - 1 - index) * HOUR),
-				sli: 1 - burn * budgetRatio,
+				at: iso(Num.multiply(Num.subtract(Num.decrement(hours), index), HOUR)),
+				sli: Num.subtract(1, Num.multiply(burn, budgetRatio)),
 				budget_remaining: budget,
 				burn_rate: burn,
 			}

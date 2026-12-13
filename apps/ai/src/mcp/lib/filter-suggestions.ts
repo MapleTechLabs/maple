@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 /**
  * "Did you mean" hints for an empty result. A filter value that matches nothing
  * (a service spelled `maple-alerting` instead of `alerting`, environment `stg`, a
@@ -6,14 +6,18 @@ import { Array as Arr, String as Str } from "effect"
  */
 
 const editDistance = (a: string, b: string): number => {
-	const previous = Array.from({ length: b.length + 1 }, (_, j) => j)
-	for (let i = 1; i <= a.length; i++) {
+	const previous = Array.from({ length: Num.increment(b.length) }, (_, j) => j)
+	for (let i = 1; i <= a.length; i = Num.increment(i)) {
 		let diagonal = previous[0] ?? 0
 		previous[0] = i
-		for (let j = 1; j <= b.length; j++) {
+		for (let j = 1; j <= b.length; j = Num.increment(j)) {
 			const above = previous[j] ?? 0
-			const left = previous[j - 1] ?? 0
-			previous[j] = Math.min(above + 1, left + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1))
+			const left = previous[Num.decrement(j)] ?? 0
+			previous[j] = Num.ReducerMin.combineAll([
+				Num.increment(above),
+				Num.increment(left),
+				Num.sum(diagonal, a[Num.decrement(i)] === b[Num.decrement(j)] ? 0 : 1),
+			])
 			diagonal = above
 		}
 	}
@@ -24,7 +28,7 @@ const editDistance = (a: string, b: string): number => {
 const abbreviates = (short: string, long: string): boolean => {
 	if (short.length < 2 || short[0] !== long[0]) return false
 	let at = 0
-	for (const letter of long) if (letter === short[at]) at++
+	for (const letter of long) if (letter === short[at]) at = Num.increment(at)
 	return at === short.length
 }
 
@@ -48,16 +52,22 @@ export const closestMatches = (
 			continue
 		}
 		if (hay.length > 0 && (Str.includes(needle)(hay) || Str.includes(hay)(needle))) {
-			scored.push({ name, score: Math.abs(hay.length - needle.length) / 1000 })
+			scored.push({
+				name,
+				score: Num.divideUnsafe(Math.abs(Num.subtract(hay.length, needle.length)), 1000),
+			})
 			continue
 		}
 		const distance = editDistance(needle, hay)
-		if (distance <= Math.max(2, Math.floor(needle.length / 3))) scored.push({ name, score: distance })
+		if (distance <= Num.ReducerMax.combine(2, Math.floor(Num.divideUnsafe(needle.length, 3))))
+			scored.push({ name, score: distance })
 		else if (abbreviates(needle, hay)) scored.push({ name, score: 2.5 })
 	}
 	return Arr.map(
 		scored
-			.sort((a, b) => (a.score !== b.score ? a.score - b.score : Str.localeCompare(b.name)(a.name)))
+			.sort((a, b) =>
+				a.score !== b.score ? Num.subtract(a.score, b.score) : Str.localeCompare(b.name)(a.name),
+			)
 			.slice(0, max),
 		(s) => s.name,
 	)

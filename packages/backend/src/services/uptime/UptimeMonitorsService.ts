@@ -51,6 +51,7 @@ import {
 } from "@maple/domain/uptime"
 import { urlHoldsRedaction } from "@maple/domain/url-redaction"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -77,15 +78,10 @@ import { msToSqlTimestamp } from "@maple/backend/platform/time"
 import { Env } from "@maple/backend/platform/Env"
 import { secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { ensureWithinLimit, UptimeMonitorAllowance } from "./UptimeMonitorAllowance"
-import {
-	hasUnsealedBody,
-	openConfigSecrets,
-	sealConfigSecrets,
-	type StoredUptimeHeaders,
-} from "./uptime-headers"
+import { openConfigSecrets, sealConfigSecrets, type StoredUptimeHeaders } from "./uptime-headers"
 import { countCheck, upsertDailyCounts, type UptimeDailyCount } from "./uptime-daily"
 import { heartbeatCheckState, recordHeartbeatCheck, toUptimePersistenceError } from "./uptime-state"
-import { writeUptimeRule } from "./uptime-rule"
+import { makeManagedRuleWriter } from "../alerts/managed-rule-write"
 import { lockOrgAlertRules } from "@maple/backend/services/alerts/alert-persistence"
 import { bumpPagesForMonitors } from "@maple/backend/services/status-pages/outbox"
 import { uptimeRuleFields } from "@maple/backend/services/alerts/AlertRuleModel"
@@ -105,6 +101,11 @@ export class UptimeHeartbeatNotFound extends Schema.TaggedError<UptimeHeartbeatN
 	"@maple/backend/uptime/HeartbeatNotFound",
 	{ message: Schema.String },
 ) {}
+
+const writeUptimeRule = makeManagedRuleWriter(
+	(message) => new UptimeMonitorValidationError({ message }),
+	(name) => `An alert rule or monitor named '${name}' already exists; pick another name`,
+)
 
 export interface UptimeMonitorStateView {
 	readonly status: UptimeMonitorStatus
@@ -235,7 +236,7 @@ const DEFAULT_INTERVAL_SECONDS = UptimeIntervalSeconds.make(60)
 const DEFAULT_FAILURES_TO_DOWN = 2
 const MAX_FAILURES_TO_DOWN = 10
 /** Body read to evaluate a test's assertions; only `TEST_BODY_PREFIX_CHARS` of it is returned. */
-const TEST_BODY_READ_BYTES = 64 * 1024
+const TEST_BODY_READ_BYTES = Num.multiply(64, 1024)
 const TEST_BODY_PREFIX_CHARS = 2048
 const HOST_PATTERN = /^[A-Za-z0-9.:-]+$/u
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/u
@@ -315,7 +316,9 @@ const validateConfig = Effect.fnUntraced(function* (kind: UptimeMonitorKind, raw
 								Str.replace(/\{\{[^}]*\}\}/gu, "")(value),
 							)
 							const issue = headersProblem(literal)
-							return issue === null ? null : `Step ${index + 1} (${step.name}): ${issue}`
+							return issue === null
+								? null
+								: `Step ${Num.increment(index)} (${step.name}): ${issue}`
 						}),
 						(issue): issue is string => issue !== null,
 					),
@@ -418,7 +421,11 @@ const keepRedacted = (current: UptimeMonitorConfig, next: UptimeMonitorConfig) =
 						).pipe(Option.getOrUndefined)
 				return Effect.all({
 					headers: keepRedactedIn(stored?.headers ?? {}, step.headers),
-					body: keepRedactedBody(stored?.body, step.body, `Step ${index + 1} (${step.name})`),
+					body: keepRedactedBody(
+						stored?.body,
+						step.body,
+						`Step ${Num.increment(index)} (${step.name})`,
+					),
 				}).pipe(
 					Effect.map(({ headers, body }) => ({
 						...step,
@@ -1016,12 +1023,6 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 									(id, index) => id !== locked.destinationIds[index],
 								)
 							const ruleId = locked.alertRuleId ?? AlertRuleId.make(randomUUID())
-							// A body saved before bodies were sealed leaves `config_json` on any write to its row.
-							const sealed =
-								stored ??
-								(hasUnsealedBody(lockedRow.configJson)
-									? yield* sealHeaders(orgId, monitorId, locked.config)
-									: undefined)
 							const enabledChange =
 								input.enabled !== undefined && input.enabled !== locked.enabled
 									? Option.some(input.enabled)
@@ -1043,7 +1044,7 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 											? { alertRuleId: ruleId }
 											: undefined),
 										...(name === undefined ? undefined : { name }),
-										...sealed,
+										...stored,
 										...(input.intervalSeconds === undefined
 											? undefined
 											: { intervalSeconds: input.intervalSeconds }),
@@ -1444,7 +1445,8 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 					.pipe(
 						Effect.flatMap((response) =>
 							Effect.gen(function* () {
-								const durationMs = (yield* Clock.currentTimeMillis) - started
+								const currentTimeMs = yield* Clock.currentTimeMillis
+								const durationMs = Num.subtract(currentTimeMs, started)
 								const body =
 									config.method === "HEAD"
 										? Option.none<{
@@ -1496,10 +1498,11 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 					outcome.body !== null &&
 					Str.trim(outcome.body) === "error code: 1016"
 				if (outcome._tag === "failed" || unreachable) {
+					const currentTimeMs = yield* Clock.currentTimeMillis
 					return {
 						ok: false,
 						statusCode: null,
-						durationMs: (yield* Clock.currentTimeMillis) - started,
+						durationMs: Num.subtract(currentTimeMs, started),
 						failedAssertion: null,
 						error:
 							outcome._tag === "failed"

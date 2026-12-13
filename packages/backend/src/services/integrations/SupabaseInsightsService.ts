@@ -26,7 +26,18 @@ import {
 	type SupabaseProjectInsightsRow,
 	type SupabaseProjectRow,
 } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
@@ -37,15 +48,15 @@ import type { SupabaseApiError } from "./supabase/api"
 import { getAdvisors, getTopQueries } from "./supabase/insights"
 import { shouldScrape } from "./supabase/scrape-targets"
 
-export const ADVISORS_INTERVAL_MS = 60 * 60_000
-export const QUERIES_INTERVAL_MS = 15 * 60_000
+export const ADVISORS_INTERVAL_MS = Num.multiply(60, 60_000)
+export const QUERIES_INTERVAL_MS = Num.multiply(15, 60_000)
 /** Cron fires drift by seconds; a check this close to its interval is due. */
 const DUE_SLACK_MS = 60_000
 /** Outlives the lane's 10-minute deadline, so an interrupted tick frees its projects on its own. */
-const LEASE_MS = 12 * 60_000
+const LEASE_MS = Num.multiply(12, 60_000)
 /** No project starts after this. */
-const TICK_BUDGET_MS = 5 * 60_000
-const RATE_LIMIT_HOLD_MS = 5 * 60_000
+const TICK_BUDGET_MS = Num.multiply(5, 60_000)
+const RATE_LIMIT_HOLD_MS = Num.multiply(5, 60_000)
 const PROJECT_CONCURRENCY = 4
 const ERROR_CHARS = 500
 
@@ -56,7 +67,7 @@ const isRunning = (project: SupabaseProjectRow) =>
 	shouldScrape({ metricsEnabled: true, status: project.status, removedAt: project.removedAt })
 
 const isDue = (checkedAt: number | null, intervalMs: number, now: number) =>
-	checkedAt === null || now - checkedAt >= intervalMs - DUE_SLACK_MS
+	checkedAt === null || Num.subtract(now, checkedAt) >= Num.subtract(intervalMs, DUE_SLACK_MS)
 
 const LEVEL_ORDER = { ERROR: 0, WARN: 1, INFO: 2 } as const
 
@@ -281,7 +292,7 @@ export class SupabaseInsightsService extends Context.Service<
 			const orgId = project.orgId
 			yield* Effect.annotateCurrentSpan({ orgId, "maple.supabase.project_ref": project.projectRef })
 			const now = yield* Clock.currentTimeMillis
-			if (now - tickStartedAt >= TICK_BUDGET_MS) return SKIPPED
+			if (Num.subtract(now, tickStartedAt) >= TICK_BUDGET_MS) return SKIPPED
 			const polled = yield* withLease(insightsLease(project), now, (lease) =>
 				readProject(project, lease),
 			)
@@ -362,7 +373,7 @@ export class SupabaseInsightsService extends Context.Service<
 				),
 				Effect.tap((result) =>
 					result.advisors === "rate_limited" || result.queries === "rate_limited"
-						? lease.hold(now + RATE_LIMIT_HOLD_MS)
+						? lease.hold(Num.sum(now, RATE_LIMIT_HOLD_MS))
 						: Effect.void,
 				),
 			)
@@ -441,9 +452,9 @@ export class SupabaseInsightsService extends Context.Service<
 			})
 			const summary = {
 				orgs: orgs.length,
-				advisorsRead: Arr.reduce(summaries, 0, (sum, item) => sum + item.advisorsRead),
-				queriesRead: Arr.reduce(summaries, 0, (sum, item) => sum + item.queriesRead),
-				failures: Arr.reduce(summaries, 0, (sum, item) => sum + item.failures),
+				advisorsRead: Arr.reduce(summaries, 0, (sum, item) => Num.sum(sum, item.advisorsRead)),
+				queriesRead: Arr.reduce(summaries, 0, (sum, item) => Num.sum(sum, item.queriesRead)),
+				failures: Arr.reduce(summaries, 0, (sum, item) => Num.sum(sum, item.failures)),
 				skipped: Arr.filter(summaries, (item) => item.skipped !== null).length,
 			} satisfies SupabaseInsightsPollAllSummary
 			yield* Effect.annotateCurrentSpan({

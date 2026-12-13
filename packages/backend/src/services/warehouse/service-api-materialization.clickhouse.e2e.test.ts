@@ -6,7 +6,7 @@
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { isBackfill, migrations, renderStatementFull } from "@maple/domain/clickhouse"
 import * as CH from "@maple/query-engine/ch"
-import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import {
 	applyRealMigrations,
 	clickhouseE2eEnabled,
@@ -21,14 +21,14 @@ const ORG_ID = OrgId.make("org_service_api_e2e")
 const MINUTE = 60_000
 const HOUR = 3_600_000
 // Anchored to now: `traces` carries a 30-day TTL enforced at insert.
-const T0 = Math.floor((Date.now() - 3 * HOUR) / MINUTE) * MINUTE
+const T0 = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * HOUR) / MINUTE) * MINUTE
 const WINDOW_START = T0 + 30_000
 // Two whole hours after the window's first hour: read from the hourly tier.
 const INTERIOR = Math.floor(T0 / HOUR) * HOUR + 2 * HOUR + 10 * MINUTE
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 const chDateTime64 = (epochMs: number): string =>
-	Str.slice(0, 23)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 23)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 interface SeedSpan {
 	readonly traceId: string
@@ -145,7 +145,7 @@ const runJson = async (sql: string): Promise<ReadonlyArray<Record<string, unknow
 const window = {
 	orgId: ORG_ID,
 	startTime: chDateTime(WINDOW_START),
-	endTime: chDateTime(Date.now()),
+	endTime: chDateTime(DateTime.nowUnsafe().epochMilliseconds),
 }
 const read = (compiled: { readonly sql: string }) =>
 	runJson(Str.replace(/\s*FORMAT JSON\s*$/, "")(compiled.sql))
@@ -190,7 +190,7 @@ describe.skipIf(!clickhouseE2eEnabled)("service API tab: migration 0048 rollups 
 			Arr.sort(
 				Arr.map(
 					rows,
-					(row) => [String(row.name), Math.round(Number(row.value) * 1e6) / 1e6] as const,
+					(row) => [String(row.name), Num.round(Number(row.value) * 1e6, 0) / 1e6] as const,
 				),
 				Order.mapInput(Order.String, ([name]: readonly [string, number]) => name),
 			)

@@ -15,7 +15,7 @@ import {
 } from "../deployments"
 import { EndpointAccess, requires } from "../endpoint-access"
 import { AuthorizationV2 } from "./auth"
-import { ListOf, ListQuery, Timestamp } from "./envelopes"
+import { LIST_LIMIT_MAX, ListOf, ListQuery, Timestamp } from "./envelopes"
 import { V2InsufficientPermissions, V2ParameterInvalid } from "./errors"
 import { publicErrors } from "./public-error"
 import { PublicId, PublicIdPrefixes } from "./public-id"
@@ -86,6 +86,10 @@ const deploymentFields = {
 	outcome: DeploymentOutcome,
 	ci_url: Schema.NullOr(Schema.String),
 	actor: Schema.NullOr(Schema.String),
+	has_snapshot: Schema.optionalKey(Schema.Boolean).annotate({
+		description:
+			"True for a recorded resource graph, including an empty one. False for a release-only record.",
+	}),
 	resource_count: Schema.Number,
 	edge_count: Schema.Number,
 	started_at: Schema.NullOr(Timestamp).annotate({
@@ -125,6 +129,24 @@ export const V2DeploymentListQuery = Schema.Struct({
 	...ListQuery.fields,
 	stack: Schema.optional(Label),
 	stage: Schema.optional(Label),
+	environment: Schema.optional(
+		Schema.Array(Label)
+			.check(Schema.isMaxLength(LIST_LIMIT_MAX))
+			.annotate({
+				description: `Filter by deployment environment. Repeat to include up to ${LIST_LIMIT_MAX} environments.`,
+			}),
+	),
+	finished_to: Schema.optional(
+		Timestamp.annotate({
+			description: "Include deployments that finished at or before this UTC timestamp.",
+		}),
+	),
+	latest_snapshots: Schema.optional(
+		Schema.Literals(["true", "false"]).annotate({
+			description:
+				"Return only the latest matching snapshot per stack and stage, ordered by finish time.",
+		}),
+	),
 }).annotate({ identifier: "DeploymentListQuery", title: "Deployment list query" })
 export type V2DeploymentListQuery = typeof V2DeploymentListQuery.Type
 
@@ -184,7 +206,7 @@ export class V2DeploymentsApiGroup extends HttpApiGroup.make("deployments")
 					identifier: "listDeployments",
 					summary: "List deployments",
 					description:
-						"Your organization's deployments, newest first, optionally for one stack and stage. Requires the `deployments:read` permission and the `deployments:read` scope.",
+						"Your organization's deployments, newest first, optionally filtered by stack, stage, environment and finish time. Requires the `deployments:read` permission and the `deployments:read` scope.",
 				}),
 			),
 	)

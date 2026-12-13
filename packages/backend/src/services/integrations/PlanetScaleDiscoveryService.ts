@@ -11,6 +11,7 @@ import type { ScrapeTargetRow as StoredScrapeTargetRow } from "@maple/db/tables"
 /** Discovery reads a target's connection, never its labels. */
 type ScrapeTargetRow = Omit<StoredScrapeTargetRow, "labelsJson">
 import {
+	Number as Num,
 	Clock,
 	Context,
 	Deferred,
@@ -355,7 +356,7 @@ export class PlanetScaleDiscoveryService extends Context.Service<
 				yield* Effect.logWarning("Collapsed duplicate PlanetScale sub-targets sharing a key").pipe(
 					Effect.annotateLogs({
 						scrapeTargetId: row.id,
-						collapsed: collected.length - entries.length,
+						collapsed: Num.subtract(collected.length, entries.length),
 						distinct: entries.length,
 					}),
 				)
@@ -376,7 +377,7 @@ export class PlanetScaleDiscoveryService extends Context.Service<
 					Effect.annotateLogs({
 						scrapeTargetId: row.id,
 						kept: kept.length,
-						filtered: entries.length - kept.length,
+						filtered: Num.subtract(entries.length, kept.length),
 					}),
 				)
 			}
@@ -401,7 +402,7 @@ export class PlanetScaleDiscoveryService extends Context.Service<
 			const now = yield* Clock.currentTimeMillis
 			const cacheMap = yield* Ref.get(cache)
 			const cached = Option.getOrUndefined(HashMap.get(cacheMap, row.id))
-			if (cached && now - cached.fetchedAt < DISCOVERY_TTL_MS) {
+			if (cached && Num.subtract(now, cached.fetchedAt) < DISCOVERY_TTL_MS) {
 				return cached.entries
 			}
 

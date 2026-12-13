@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { encodeJson } from "@maple/views/data/request-key"
-import { Clock, Effect, Option, Stream, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Clock, Effect, Option, Stream, Array as Arr, Record as Rec } from "effect"
 import { Mount } from "effect/ui"
 import { DotLoader } from "./view-dot-loader"
 import { toolActivity, toolIcon, toolLabel } from "./tool-metadata"
@@ -41,7 +41,11 @@ export type PanelHost<M> = Readonly<{
 
 /** `4s`, `1m 12s`; nothing under two seconds. */
 export const formatElapsed = (seconds: number): string =>
-	seconds < 2 ? "" : seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+	seconds < 2
+		? ""
+		: seconds < 60
+			? `${seconds}s`
+			: `${Math.floor(Num.divideUnsafe(seconds, 60))}m ${Num.remainder(seconds, 60)}s`
 
 /** Its own one-second timer from when it appeared; hidden while it has nothing to say. */
 export const MountRunningClock = Mount.makeStream("MountChatRunningClock", {}, (element: Element) =>
@@ -51,7 +55,9 @@ export const MountRunningClock = Mount.makeStream("MountChatRunningClock", {}, (
 				Stream.mapEffect(Stream.drop(Stream.tick("1 second"), 1), () =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.sync(() => {
-							const text = formatElapsed(Math.floor((nowMs - startedAt) / 1000))
+							const text = formatElapsed(
+								Math.floor(Num.divideUnsafe(Num.subtract(nowMs, startedAt), 1000)),
+							)
 							element.textContent = text
 							element.toggleAttribute("hidden", text === "")
 						}),
@@ -202,7 +208,9 @@ const tally = (names: ReadonlyArray<string>): ReadonlyArray<Tally> =>
 	Arr.reduce<(typeof names)[number], ReadonlyArray<Tally>>(names, [], (acc, name) => {
 		const label = toolLabel(name)
 		return Arr.some(acc, (entry) => entry.label === label)
-			? Arr.map(acc, (entry) => (entry.label === label ? { ...entry, count: entry.count + 1 } : entry))
+			? Arr.map(acc, (entry) =>
+					entry.label === label ? { ...entry, count: Num.increment(entry.count) } : entry,
+				)
 			: [...acc, { label, icon: toolIcon(name), count: 1 }]
 	})
 
@@ -217,16 +225,20 @@ export const ToolGroup = <M>(
 ) => {
 	const running = Arr.filter(parts, (part) => deriveToolStatus(part.state) === "running")
 	const errorCount = Arr.filter(parts, (part) => deriveToolStatus(part.state) === "error").length
-	const current = running[running.length - 1]
+	const current = running[Num.decrement(running.length)]
 	const tools = tally(Arr.map(parts, (part) => part.toolName))
 	const named = tools.slice(0, NAMED_TOOLS)
-	const hidden = tools.length - named.length
+	const hidden = Num.subtract(tools.length, named.length)
 	const line =
 		running.length > 0
 			? TraceLine(h, { status: "running" }).children(
 					TraceIcon(h, "size-5").children(DotLoader(h)),
 					TraceTitle(h, "font-medium").children(toolActivity(current?.toolName ?? "")),
-					TraceDescription(h).children(`${parts.length - running.length}`, "/", `${parts.length}`),
+					TraceDescription(h).children(
+						`${Num.subtract(parts.length, running.length)}`,
+						"/",
+						`${parts.length}`,
+					),
 					RunningClock(h, host.hasClock),
 				)
 			: TraceLine(h).children(

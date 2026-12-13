@@ -18,7 +18,7 @@ import {
 	type OrgId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Layer, Option, Ref, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Duration, Effect, Layer, Option, Ref, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -36,7 +36,8 @@ import { ChatAlertPoster } from "./ChatAlertPoster"
 import { EscalationChainsService } from "./EscalationChainsService"
 import { OnCallSchedulesService } from "./OnCallSchedulesService"
 import { memberNotificationDedupeKey } from "./alert-escalation-runs"
-import { type AlertServices,
+import {
+	type AlertServices,
 	adminGrants,
 	asOrgId,
 	asUserId,
@@ -772,7 +773,7 @@ describe("escalation pages the on-call", () => {
 				    disabled_at, last_seen_at, created_at, updated_at)
 				 values (gen_random_uuid()::text, $1, $2, 'ios', md5(random()::text), 'production',
 				         'dev.maple.app', '{}'::jsonb, $3, now(), now(), now())`,
-				[orgId, userId, disabled ? new Date(NOW).toISOString() : null],
+				[orgId, userId, disabled ? DateTime.formatIso(DateTime.makeUnsafe(NOW)) : null],
 			),
 		)
 

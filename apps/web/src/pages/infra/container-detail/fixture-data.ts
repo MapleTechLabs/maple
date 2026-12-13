@@ -1,7 +1,7 @@
 /** The container detail's fixture summary, series and states, shared by baselines, parity, stories and lab. */
 import type { ContainerDetailSummaryResponse } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { InfraContainerSearch } from "../../../route/search"
 
 export { NOW, WINDOW } from "../hosts-list/fixture-data"
@@ -31,8 +31,8 @@ export const SUMMARY: NonNullable<ContainerSummary> = {
 	cpuLimitCores: 2,
 	uptimeSeconds: 86_400,
 	// The average bytes are the average share of the limit, as live data pairs them.
-	memoryBytesAvg: 0.64 * 1024 * 1024 * 1024,
-	memoryLimitBytes: 1024 * 1024 * 1024,
+	memoryBytesAvg: Num.multiply(Num.multiply(Num.multiply(0.64, 1024), 1024), 1024),
+	memoryLimitBytes: Num.multiply(Num.multiply(1024, 1024), 1024),
 	restartsDelta: 2,
 	pidsAvg: 14,
 }
@@ -40,9 +40,9 @@ export const SUMMARY: NonNullable<ContainerSummary> = {
 export const SERIES: SeriesData = {
 	unit: "percent",
 	rows: Arr.makeBy(6, (index) => ({
-		bucket: `2026-10-01 11:${Str.padStart(2, "0")(String(index * 10))}:00`,
+		bucket: `2026-10-01 11:${Str.padStart(2, "0")(String(Num.multiply(index, 10)))}:00`,
 		attributeValue: CONTAINER_NAME,
-		value: 0.4 + index / 20,
+		value: Num.sum(0.4, Num.divideUnsafe(index, 20)),
 	})),
 }
 

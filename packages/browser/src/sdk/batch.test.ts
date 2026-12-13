@@ -30,6 +30,29 @@ describe("BatchQueue.forceFlush", () => {
 	})
 })
 
+describe("BatchQueue.shutdown", () => {
+	it("closes its exporter once and releases the timeout even when final serialization throws", async () => {
+		vi.useFakeTimers()
+		const shutdown = vi.fn(async () => {})
+		const queue = new BatchQueue<string>(
+			{
+				export() {
+					throw new RangeError("serialization failed")
+				},
+				shutdown,
+			},
+			1_000,
+			true,
+		)
+		queue.add("last")
+		const closing = queue.shutdown()
+		expect(queue.shutdown()).toBe(closing)
+		await expect(closing).rejects.toThrow("serialization failed")
+		expect(shutdown).toHaveBeenCalledTimes(1)
+		expect(vi.getTimerCount()).toBe(0)
+	})
+})
+
 describe("BatchQueue for log records", () => {
 	it("fails an export that throws synchronously at once, and keeps exporting later batches", async () => {
 		const exported: string[][] = []

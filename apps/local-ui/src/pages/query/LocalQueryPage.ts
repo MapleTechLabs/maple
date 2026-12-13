@@ -15,7 +15,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { formatElapsed } from "../../lib/query-console"
 import { PageShell } from "../../kit/PageShell"
@@ -167,7 +167,7 @@ export const LocalQueryPageNoDeps = LocalQueryDef.make({
 			const sql = Str.trim(sqlOf($.props))
 			if (sql === "") return $.model
 			const id = $.model.nextRunId
-			return $.evolve({ run: { id, sql }, nextRunId: id + 1 })
+			return $.evolve({ run: { id, sql }, nextRunId: Num.increment(id) })
 		},
 		// The console goes idle; dropping the run's args stops its request.
 		ClickedCancel: ($) =>

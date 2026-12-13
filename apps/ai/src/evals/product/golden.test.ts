@@ -10,7 +10,7 @@
  * `PRODUCT_SCENARIOS_SHOW=<scenario id>` prints the pages a scenario's calls rendered.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Option, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Option, Array as Arr, String as Str } from "effect"
 import { markdown, runToolDirect } from "../../mcp/__evals__/eval-runtime"
 import { grade } from "../targets"
 import { chdbAvailable, chdbRequired } from "./chdb-warehouse"
@@ -23,7 +23,10 @@ const SCENARIO_BUDGET_MS = 5_000
 
 // The ids are fixed by the scenario list, so the cases are known before the engine is up.
 const IDS = Arr.map(
-	Arr.filter(productScenarios(makeWorld(Date.now())), (scenario) => scenario.golden !== undefined),
+	Arr.filter(
+		productScenarios(makeWorld(DateTime.nowUnsafe().epochMilliseconds)),
+		(scenario) => scenario.golden !== undefined,
+	),
 	(scenario) => scenario.id,
 )
 
@@ -43,7 +46,7 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("product scenarios: golden 
 	}, 120_000)
 
 	afterAll(async () => {
-		const width = Math.max(...Arr.map(rows, (row) => row.id.length), 8)
+		const width = Num.ReducerMax.combineAll([...Arr.map(rows, (row) => row.id.length), 8])
 		console.info(
 			`\n${Arr.join(
 				[
@@ -69,14 +72,14 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("product scenarios: golden 
 		const golden = scenario?.golden
 		if (scenario === undefined || golden === undefined) throw new Error(`no golden path for ${id}`)
 
-		const started = Date.now()
+		const started = DateTime.nowUnsafe().epochMilliseconds
 		const shown: Array<string> = []
 		for (const call of golden) {
 			const result = await runToolDirect(world.rt, call.tool, call.args, "chat")
 			expect(result.isError, `${call.tool} failed: ${markdown(result)}`).not.toBe(true)
 			shown.push(markdown(result))
 		}
-		const ms = Date.now() - started
+		const ms = DateTime.nowUnsafe().epochMilliseconds - started
 		const page = Arr.join(shown, "\n\n")
 		const result = grade(scenario.facts, [], page)
 		rows.push({ id, calls: golden.length, ms, pass: result.pass })

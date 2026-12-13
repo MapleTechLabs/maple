@@ -47,6 +47,9 @@ pub fn build_resource(cfg: ResourceConfig) -> Resource {
     if let Some(revision) = detect_head_revision() {
         attrs.push(KeyValue::new("vcs.ref.head.revision", revision));
     }
+    if let Ok(region) = env::var("MAPLE_REGION") {
+        attrs.push(KeyValue::new("maple.region", region));
+    }
     attrs.extend(detect_platform());
     // Last, so ECS task metadata overrides the env-derived platform keys.
     attrs.extend(cfg.host_attributes);

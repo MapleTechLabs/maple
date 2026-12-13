@@ -26,7 +26,17 @@ import { advisoryKey, advisoryTargetOf } from "@maple/domain/runtime-advisories"
 import { runtimePosture, type RuntimeProduct, runtimeProductOf } from "@maple/domain/runtime-posture"
 import { attackStagesOf } from "@maple/domain/security-telemetry"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	String as Str,
+} from "effect"
 import type { CloudFindingStatus } from "@maple/domain/cloud-security"
 import { UserId } from "@maple/primitives"
 import {
@@ -88,7 +98,7 @@ import {
 
 const DEFAULT_PAGE_LIMIT = 50
 /** The window All findings reads exposure and runtimes over, as the MCP tool does by default. */
-const TELEMETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const TELEMETRY_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 
 /** The cloud statuses a triage filter reads. */
 export const cloudStatusesOf = (status: StatusFilter): ReadonlyArray<CloudFindingStatus> => {
@@ -276,20 +286,254 @@ const entryOf = (row: SourcedFindingRow, triage: Triage): SecurityFindingEntry =
 	ticket: triage.ticket,
 })
 
+class SecurityFindingSources extends Context.Service<SecurityFindingSources>()(
+	"@maple/backend/services/SecurityFindingSources",
+	{
+		make: Effect.gen(function* () {
+			const featureFlags = yield* OrganizationFeatureFlagsService
+			const auditStore = yield* SecurityAuditStore
+			const dependencyReader = yield* DependencyScanReader
+			const warehouse = yield* WarehouseQueryService
+			const releases = yield* RuntimeReleaseCatalog
+			const advisoryCatalog = yield* RuntimeAdvisoryCatalog
+			const cloudStore = yield* CloudSecurityStore
+			const deviceSecurity = yield* DeviceSecurityService
+
+			/** Every target with its findings and latest run. */
+			const readCode = Effect.fn("SecurityFindingsService.readCode")(
+				function* (tenant: TenantContext) {
+					const flags = yield* featureFlags.flags(tenant.orgId)
+					if (!flags.securityAudit) {
+						return {
+							_tag: "not_enabled",
+							message: "The code security audit is not enabled for this organization.",
+						} satisfies CodeRead
+					}
+					const store = auditStore.forOrg(tenant.orgId)
+					const targets = yield* store.listTargets
+					if (targets.length === 0) {
+						return {
+							_tag: "not_connected",
+							message: "No repository is set up for the code audit (Security → Add target).",
+						} satisfies CodeRead
+					}
+					const read = yield* Effect.forEach(
+						targets,
+						(target) =>
+							Effect.all({
+								findings: store.listFindings(target.id),
+								runs: store.listRuns({ targetId: target.id, limit: 1 }),
+							}).pipe(
+								Effect.map(({ findings, runs }): CodeTarget => ({
+									target,
+									latestRun: runs[0],
+									findings,
+								})),
+							),
+						{ concurrency: 4 },
+					)
+					return { _tag: "read", targets: read } satisfies CodeRead
+				},
+				Effect.catch(unavailable("the code audit")),
+			)
+
+			const readDependencies = Effect.fn("SecurityFindingsService.readDependencies")(
+				function* (tenant: TenantContext, options: DependencyReadOptions = {}) {
+					const { repositories } = yield* dependencyReader.listRepositories(tenant)
+					if (repositories.repositories.length === 0) {
+						return {
+							_tag: "not_connected",
+							message:
+								"No GitHub repository is connected, so no lockfile has been scanned (connect GitHub in Sources).",
+						} satisfies DependencyRead
+					}
+					const findingId = options.findingId
+					if (findingId !== undefined) {
+						const found = yield* dependencyReader.getFinding(tenant, findingId)
+						return {
+							_tag: "read",
+							repositories: repositories.repositories,
+							findings: Option.toArray(Option.map(found, (hit) => hit.finding)),
+							productionKnown: Option.match(found, {
+								onNone: () => true,
+								onSome: (hit) => hit.productionKnown,
+							}),
+							capped: false,
+						} satisfies DependencyRead
+					}
+					const wanted =
+						options.repository === undefined ? undefined : Str.toLowerCase(options.repository)
+					const repository = Option.getOrUndefined(
+						Arr.findFirst(
+							repositories.repositories,
+							(repo) => Str.toLowerCase(repo.fullName) === wanted,
+						),
+					)
+					// An unknown repository has no findings; reading the org's would spend the cap on others.
+					const findings =
+						wanted !== undefined && repository === undefined
+							? { findings: [], production: { available: true } }
+							: yield* dependencyReader.listFindings(tenant, { repositoryId: repository?.id })
+					return {
+						_tag: "read",
+						repositories: repositories.repositories,
+						findings: findings.findings,
+						productionKnown: findings.production.available,
+						capped: findings.findings.length >= FINDINGS_LIMIT,
+					} satisfies DependencyRead
+				},
+				Effect.catch(unavailable("dependency findings")),
+			)
+
+			const readExposure = Effect.fn("SecurityFindingsService.readExposure")(
+				function* (tenant: TenantContext, window: SecurityWindow) {
+					const params = {
+						orgId: tenant.orgId,
+						startTime: window.startTime,
+						endTime: window.endTime,
+					}
+					const [signatures, exposed, sources] = yield* Effect.all(
+						[
+							warehouse.compiledQuery(tenant, CH.compile(CH.scannerSignaturesQuery(), params), {
+								profile: "aggregation",
+								context: "mcpScannerSignatures",
+							}),
+							warehouse.compiledQuery(
+								tenant,
+								CH.compile(CH.scannerExposedQuery({ limit: EXPOSED_LIMIT }), params),
+								{ profile: "aggregation", context: "mcpScannerExposed" },
+							),
+							warehouse.compiledQuery(
+								tenant,
+								CH.compile(CH.scannerSourcesQuery({ limit: SOURCES_LIMIT }), params),
+								{ profile: "aggregation", context: "mcpScannerSources" },
+							),
+						],
+						{ concurrency: 3 },
+					)
+					return {
+						_tag: "read",
+						signatures,
+						exposed,
+						sources: Arr.map(sources, (row) => ({ ...row, stages: attackStagesOf(row) })),
+					} satisfies ExposureRead
+				},
+				Effect.catch(unavailable("scanner traffic")),
+			)
+
+			const readRuntimes = Effect.fn("SecurityFindingsService.readRuntimes")(
+				function* (tenant: TenantContext, window: SecurityWindow) {
+					const rows = yield* warehouse.compiledQuery(
+						tenant,
+						CH.compile(CH.runtimeVersionsQuery(), {
+							orgId: tenant.orgId,
+							startTime: window.startTime,
+							endTime: window.endTime,
+						}),
+						{ profile: "aggregation", context: "mcpRuntimeVersions" },
+					)
+					const products = Arr.flatMap(rows, (row): ReadonlyArray<RuntimeProduct> => {
+						const product = runtimeProductOf(row.runtimeName, row.sdkLanguage)
+						return product === undefined || row.runtimeVersion === "" ? [] : [product]
+					})
+					// Busiest services first, so the read cap drops the quietest versions.
+					const busiestFirst = Arr.sort(
+						rows,
+						Order.flip(Order.mapInput(Order.Number, (row: (typeof rows)[number]) => row.spans)),
+					)
+					const targets = Arr.flatMap(busiestFirst, (row) => {
+						const target = advisoryTargetOf(row)
+						return target === undefined ? [] : [target]
+					})
+					const [released, advisories] = yield* Effect.all(
+						[releases.releases(products), advisoryCatalog.advisories(targets)],
+						{ concurrency: 2 },
+					)
+					const entries = Arr.map(rows, (row): RuntimeEntry => {
+						const target = advisoryTargetOf(row)
+						const key = target === undefined ? undefined : advisoryKey(target)
+						return {
+							row,
+							posture: runtimePosture(row, (product) => released[product]),
+							advisories: key === undefined ? undefined : advisories.advisories[key],
+							advisoryKey: key,
+						}
+					})
+					return { _tag: "read", entries, skipped: advisories.skipped } satisfies RuntimesRead
+				},
+				Effect.catch(unavailable("runtimes")),
+			)
+
+			/** The worst findings of each status asked for, matched to the services whose telemetry carried them. */
+			const readCloud = Effect.fn("SecurityFindingsService.readCloud")(
+				function* (tenant: TenantContext, statuses: ReadonlyArray<CloudFindingStatus>) {
+					const [states, pages] = yield* Effect.all(
+						[
+							cloudStore.orgServiceStates(tenant.orgId),
+							Effect.forEach(
+								statuses,
+								(status) =>
+									cloudStore.listFindings(
+										tenant.orgId,
+										{ status },
+										{ limit: CLOUD_READ_LIMIT, offset: 0 },
+									),
+								{ concurrency: 3 },
+							),
+						],
+						{ concurrency: 2 },
+					)
+					const rows = Arr.flatMap(pages, (page) => page.rows)
+					if (states.length === 0 && rows.length === 0) {
+						return {
+							_tag: "not_connected",
+							message:
+								"No cloud account collects security findings (connect AWS or GCP with the security module in Integrations).",
+						} satisfies CloudRead
+					}
+					const telemetry = yield* matchCloudTelemetry(warehouse, tenant, rows)
+					yield* Effect.annotateCurrentSpan("maple.security.cloud_findings", rows.length)
+					return {
+						_tag: "read",
+						findings: Arr.map(rows, (row) => ({
+							row,
+							services: affectedServicesOf(row, telemetry.matches),
+						})),
+						capped: Arr.some(pages, (page) => page.hasMore),
+						telemetryMatched: telemetry.matched,
+					} satisfies CloudRead
+				},
+				Effect.catch(unavailable("cloud findings")),
+			)
+
+			const readDevices = Effect.fn("SecurityFindingsService.readDevices")(
+				function* (tenant: TenantContext) {
+					const devices = yield* deviceSecurity.devices(tenant.orgId)
+					if (devices.sources.length === 0) {
+						return {
+							_tag: "not_connected",
+							message:
+								"No device management tool is connected (connect Fleet in Integrations).",
+						} satisfies DevicesRead
+					}
+					return { _tag: "read", devices } satisfies DevicesRead
+				},
+				Effect.catch(unavailable("device findings")),
+			)
+
+			return { readCode, readDependencies, readExposure, readRuntimes, readCloud, readDevices }
+		}),
+	},
+) {}
+
 export class SecurityFindingsService extends Context.Service<
 	SecurityFindingsService,
 	SecurityFindingsServiceApi
 >()("@maple/backend/services/security/SecurityFindingsService", {
 	make: Effect.gen(function* () {
-		const featureFlags = yield* OrganizationFeatureFlagsService
+		const { readCode, readDependencies, readExposure, readRuntimes, readCloud, readDevices } =
+			yield* SecurityFindingSources.make
 		const securityProduct = yield* SecurityProductAccess
-		const auditStore = yield* SecurityAuditStore
-		const dependencyReader = yield* DependencyScanReader
-		const warehouse = yield* WarehouseQueryService
-		const releases = yield* RuntimeReleaseCatalog
-		const advisoryCatalog = yield* RuntimeAdvisoryCatalog
-		const cloudStore = yield* CloudSecurityStore
-		const deviceSecurity = yield* DeviceSecurityService
 		const tracking = yield* SecurityFindingTrackingStore
 		const actors = yield* ErrorActorsService
 		const orgMembers = yield* OrgMembersService
@@ -304,223 +548,6 @@ export class SecurityFindingsService extends Context.Service<
 			}
 		})
 
-		/** Every target with its findings and latest run. */
-		const readCode = Effect.fn("SecurityFindingsService.readCode")(
-			function* (tenant: TenantContext) {
-				const flags = yield* featureFlags.flags(tenant.orgId)
-				if (!flags.securityAudit) {
-					return {
-						_tag: "not_enabled",
-						message: "The code security audit is not enabled for this organization.",
-					} satisfies CodeRead
-				}
-				const store = auditStore.forOrg(tenant.orgId)
-				const targets = yield* store.listTargets
-				if (targets.length === 0) {
-					return {
-						_tag: "not_connected",
-						message: "No repository is set up for the code audit (Security → Add target).",
-					} satisfies CodeRead
-				}
-				const read = yield* Effect.forEach(
-					targets,
-					(target) =>
-						Effect.all({
-							findings: store.listFindings(target.id),
-							runs: store.listRuns({ targetId: target.id, limit: 1 }),
-						}).pipe(
-							Effect.map(({ findings, runs }): CodeTarget => ({
-								target,
-								latestRun: runs[0],
-								findings,
-							})),
-						),
-					{ concurrency: 4 },
-				)
-				return { _tag: "read", targets: read } satisfies CodeRead
-			},
-			Effect.catch(unavailable("the code audit")),
-		)
-
-		const readDependencies = Effect.fn("SecurityFindingsService.readDependencies")(
-			function* (tenant: TenantContext, options: DependencyReadOptions = {}) {
-				const { repositories } = yield* dependencyReader.listRepositories(tenant)
-				if (repositories.repositories.length === 0) {
-					return {
-						_tag: "not_connected",
-						message:
-							"No GitHub repository is connected, so no lockfile has been scanned (connect GitHub in Sources).",
-					} satisfies DependencyRead
-				}
-				const findingId = options.findingId
-				if (findingId !== undefined) {
-					const found = yield* dependencyReader.getFinding(tenant, findingId)
-					return {
-						_tag: "read",
-						repositories: repositories.repositories,
-						findings: Option.toArray(Option.map(found, (hit) => hit.finding)),
-						productionKnown: Option.match(found, {
-							onNone: () => true,
-							onSome: (hit) => hit.productionKnown,
-						}),
-						capped: false,
-					} satisfies DependencyRead
-				}
-				const wanted =
-					options.repository === undefined ? undefined : Str.toLowerCase(options.repository)
-				const repository = Option.getOrUndefined(
-					Arr.findFirst(
-						repositories.repositories,
-						(repo) => Str.toLowerCase(repo.fullName) === wanted,
-					),
-				)
-				// An unknown repository has no findings; reading the org's would spend the cap on others.
-				const findings =
-					wanted !== undefined && repository === undefined
-						? { findings: [], production: { available: true } }
-						: yield* dependencyReader.listFindings(tenant, { repositoryId: repository?.id })
-				return {
-					_tag: "read",
-					repositories: repositories.repositories,
-					findings: findings.findings,
-					productionKnown: findings.production.available,
-					capped: findings.findings.length >= FINDINGS_LIMIT,
-				} satisfies DependencyRead
-			},
-			Effect.catch(unavailable("dependency findings")),
-		)
-
-		const readExposure = Effect.fn("SecurityFindingsService.readExposure")(
-			function* (tenant: TenantContext, window: SecurityWindow) {
-				const params = { orgId: tenant.orgId, startTime: window.startTime, endTime: window.endTime }
-				const [signatures, exposed, sources] = yield* Effect.all(
-					[
-						warehouse.compiledQuery(tenant, CH.compile(CH.scannerSignaturesQuery(), params), {
-							profile: "aggregation",
-							context: "mcpScannerSignatures",
-						}),
-						warehouse.compiledQuery(
-							tenant,
-							CH.compile(CH.scannerExposedQuery({ limit: EXPOSED_LIMIT }), params),
-							{ profile: "aggregation", context: "mcpScannerExposed" },
-						),
-						warehouse.compiledQuery(
-							tenant,
-							CH.compile(CH.scannerSourcesQuery({ limit: SOURCES_LIMIT }), params),
-							{ profile: "aggregation", context: "mcpScannerSources" },
-						),
-					],
-					{ concurrency: 3 },
-				)
-				return {
-					_tag: "read",
-					signatures,
-					exposed,
-					sources: Arr.map(sources, (row) => ({ ...row, stages: attackStagesOf(row) })),
-				} satisfies ExposureRead
-			},
-			Effect.catch(unavailable("scanner traffic")),
-		)
-
-		const readRuntimes = Effect.fn("SecurityFindingsService.readRuntimes")(
-			function* (tenant: TenantContext, window: SecurityWindow) {
-				const rows = yield* warehouse.compiledQuery(
-					tenant,
-					CH.compile(CH.runtimeVersionsQuery(), {
-						orgId: tenant.orgId,
-						startTime: window.startTime,
-						endTime: window.endTime,
-					}),
-					{ profile: "aggregation", context: "mcpRuntimeVersions" },
-				)
-				const products = Arr.flatMap(rows, (row): ReadonlyArray<RuntimeProduct> => {
-					const product = runtimeProductOf(row.runtimeName, row.sdkLanguage)
-					return product === undefined || row.runtimeVersion === "" ? [] : [product]
-				})
-				// Busiest services first, so the read cap drops the quietest versions.
-				const busiestFirst = Arr.sort(
-					rows,
-					Order.flip(Order.mapInput(Order.Number, (row: (typeof rows)[number]) => row.spans)),
-				)
-				const targets = Arr.flatMap(busiestFirst, (row) => {
-					const target = advisoryTargetOf(row)
-					return target === undefined ? [] : [target]
-				})
-				const [released, advisories] = yield* Effect.all(
-					[releases.releases(products), advisoryCatalog.advisories(targets)],
-					{ concurrency: 2 },
-				)
-				const entries = Arr.map(rows, (row): RuntimeEntry => {
-					const target = advisoryTargetOf(row)
-					const key = target === undefined ? undefined : advisoryKey(target)
-					return {
-						row,
-						posture: runtimePosture(row, (product) => released[product]),
-						advisories: key === undefined ? undefined : advisories.advisories[key],
-						advisoryKey: key,
-					}
-				})
-				return { _tag: "read", entries, skipped: advisories.skipped } satisfies RuntimesRead
-			},
-			Effect.catch(unavailable("runtimes")),
-		)
-
-		/** The worst findings of each status asked for, matched to the services whose telemetry carried them. */
-		const readCloud = Effect.fn("SecurityFindingsService.readCloud")(
-			function* (tenant: TenantContext, statuses: ReadonlyArray<CloudFindingStatus>) {
-				const [states, pages] = yield* Effect.all(
-					[
-						cloudStore.orgServiceStates(tenant.orgId),
-						Effect.forEach(
-							statuses,
-							(status) =>
-								cloudStore.listFindings(
-									tenant.orgId,
-									{ status },
-									{ limit: CLOUD_READ_LIMIT, offset: 0 },
-								),
-							{ concurrency: 3 },
-						),
-					],
-					{ concurrency: 2 },
-				)
-				const rows = Arr.flatMap(pages, (page) => page.rows)
-				if (states.length === 0 && rows.length === 0) {
-					return {
-						_tag: "not_connected",
-						message:
-							"No cloud account collects security findings (connect AWS or GCP with the security module in Integrations).",
-					} satisfies CloudRead
-				}
-				const telemetry = yield* matchCloudTelemetry(warehouse, tenant, rows)
-				yield* Effect.annotateCurrentSpan("maple.security.cloud_findings", rows.length)
-				return {
-					_tag: "read",
-					findings: Arr.map(rows, (row) => ({
-						row,
-						services: affectedServicesOf(row, telemetry.matches),
-					})),
-					capped: Arr.some(pages, (page) => page.hasMore),
-					telemetryMatched: telemetry.matched,
-				} satisfies CloudRead
-			},
-			Effect.catch(unavailable("cloud findings")),
-		)
-
-		const readDevices = Effect.fn("SecurityFindingsService.readDevices")(
-			function* (tenant: TenantContext) {
-				const devices = yield* deviceSecurity.devices(tenant.orgId)
-				if (devices.sources.length === 0) {
-					return {
-						_tag: "not_connected",
-						message: "No device management tool is connected (connect Fleet in Integrations).",
-					} satisfies DevicesRead
-				}
-				return { _tag: "read", devices } satisfies DevicesRead
-			},
-			Effect.catch(unavailable("device findings")),
-		)
-
 		/** Every matching row ranked, with its triage; `list` pages it. */
 		const rank = Effect.fn("SecurityFindingsService.rank")(function* (
 			tenant: TenantContext,
@@ -530,7 +557,7 @@ export class SecurityFindingsService extends Context.Service<
 			const status = request.status ?? "open"
 			const wanted = new Set<SecurityArea>(request.sources ?? SECURITY_AREAS)
 			const now = yield* Clock.currentTimeMillis
-			const startMs = now - TELEMETRY_WINDOW_MS
+			const startMs = Num.subtract(now, TELEMETRY_WINDOW_MS)
 			const window = {
 				startTime: formatWarehouseDateTime(startMs),
 				endTime: formatWarehouseDateTime(now),
@@ -636,11 +663,12 @@ export class SecurityFindingsService extends Context.Service<
 			const { ranked, triageOf, results, matched, startMs, now, tracked } = yield* rank(tenant, request)
 			const limit = request.limit ?? DEFAULT_PAGE_LIMIT
 			const offset = request.offset ?? 0
-			const page = ranked.slice(offset, offset + limit)
+			const page = ranked.slice(offset, Num.sum(offset, limit))
 			const read = {
 				findings: Arr.map(page, (row) => entryOf(row, triageOf(row))),
 				total: ranked.length,
-				nextOffset: offset + page.length < ranked.length ? offset + page.length : null,
+				nextOffset:
+					Num.sum(offset, page.length) < ranked.length ? Num.sum(offset, page.length) : null,
 				sources: Arr.map(results, (result, i): SecurityFindingSourceSummary => ({
 					source: result.area,
 					state:

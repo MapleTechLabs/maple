@@ -29,7 +29,7 @@ import {
 import type { PlanetScaleNodeMetrics } from "@maple/views/service-map/graph/service-map-utils"
 import { DB_ICON } from "@maple/views/service-map/map/node-card"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { BranchStats, DbSummary } from "./data"
 import type { DbChartsInputs } from "./DbCharts"
@@ -75,14 +75,19 @@ const panelMetrics = (
 		inputs.rows.dbEdges,
 		(edge) => edge.dbSystem === inputs.dbSystem && edge.dbNamespace === inputs.dbNamespace,
 	)
-	const totalCalls = Arr.reduce(callers, 0, (sum, edge) => sum + edge.callCount)
-	const totalErrors = Arr.reduce(callers, 0, (sum, edge) => sum + edge.errorCount)
-	const errorRate = totalCalls > 0 ? totalErrors / totalCalls : 0
+	const totalCalls = Arr.reduce(callers, 0, (sum, edge) => Num.sum(sum, edge.callCount))
+	const totalErrors = Arr.reduce(callers, 0, (sum, edge) => Num.sum(sum, edge.errorCount))
+	const errorRate = totalCalls > 0 ? Num.divideUnsafe(totalErrors, totalCalls) : 0
 	const avgLatencyMs =
 		totalCalls > 0
-			? Arr.reduce(callers, 0, (sum, edge) => sum + edge.avgDurationMs * edge.callCount) / totalCalls
+			? Num.divideUnsafe(
+					Arr.reduce(callers, 0, (sum, edge) =>
+						Num.sum(sum, Num.multiply(edge.avgDurationMs, edge.callCount)),
+					),
+					totalCalls,
+				)
 			: 0
-	const estimatedCalls = Arr.reduce(callers, 0, (sum, edge) => sum + edge.estimatedCallCount)
+	const estimatedCalls = Arr.reduce(callers, 0, (sum, edge) => Num.sum(sum, edge.estimatedCallCount))
 	const response = Option.getOrNull(AsyncData.getData(dbSummary))
 	const summary = response?.summary ?? null
 	const queryCount = summary?.estimatedQueryCount ?? estimatedCalls
@@ -90,13 +95,13 @@ const panelMetrics = (
 		callers,
 		response,
 		queryCount,
-		callsPerSecond: queryCount / Math.max(inputs.durationSeconds, 1),
+		callsPerSecond: Num.divideUnsafe(queryCount, Num.ReducerMax.combine(inputs.durationSeconds, 1)),
 		errorRate: summary?.errorRate ?? errorRate,
 		avgLatencyMs: summary?.avgDurationMs ?? avgLatencyMs,
 		p50: summary?.p50DurationMs ?? null,
 		p95: summary?.p95DurationMs ?? null,
 		hasSampling: summary
-			? summary.estimatedQueryCount > summary.queryCount + 1
+			? summary.estimatedQueryCount > Num.increment(summary.queryCount)
 			: Arr.some(callers, (caller) => caller.hasSampling),
 	}
 }
@@ -147,7 +152,7 @@ const metricsGrid = <M>(h: Html.H<M>, metrics: PanelMetrics) => {
 						cn(
 							p95 === null
 								? "text-muted-foreground"
-								: p50 !== null && p95 > p50 * 3
+								: p50 !== null && p95 > Num.multiply(p50, 3)
 									? "text-severity-warn"
 									: latencyToneClass(p95, "p95"),
 						),

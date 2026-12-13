@@ -13,7 +13,7 @@ import {
 	type LatencyScale,
 } from "@maple/ui/lib/latency-tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { RollingNumber } from "./RollingNumber"
 import {
 	LATENCY_UNIT,
@@ -45,7 +45,9 @@ export const Measure = <M>(
 				Str.split(UNIT_AFTER_DIGIT)(text),
 				(part, index): ReadonlyArray<View.Content<M> | string> => {
 					if (part === "") return []
-					return index % 2 === 1 ? [h.span.class(unitClassName).children(part)] : [part]
+					return Num.remainder(index, 2) === 1
+						? [h.span.class(unitClassName).children(part)]
+						: [part]
 				},
 			)
 

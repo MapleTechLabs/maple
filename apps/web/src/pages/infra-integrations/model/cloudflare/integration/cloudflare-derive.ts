@@ -5,7 +5,7 @@ import type {
 } from "@maple/domain/http"
 import type { ZoneChoice } from "./cloudflare"
 import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 const HOUR_MS = 3_600_000
 
@@ -17,9 +17,15 @@ export interface RowUsage {
 
 /** Zero-fill the sparse hourly buckets across the whole window so gaps read as gaps. */
 const fillHourlyPoints = (usage: CloudflareUsageResponse, byStart: ReadonlyMap<number, number>) => {
-	const first = Math.floor(usage.windowStart / HOUR_MS) * HOUR_MS
-	const count = Math.max(0, Math.floor((usage.windowEnd - first) / HOUR_MS) + 1)
-	return Array.from({ length: count }, (_, index) => byStart.get(first + index * HOUR_MS) ?? 0)
+	const first = Num.multiply(Math.floor(Num.divideUnsafe(usage.windowStart, HOUR_MS)), HOUR_MS)
+	const count = Num.ReducerMax.combine(
+		0,
+		Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(usage.windowEnd, first), HOUR_MS))),
+	)
+	return Array.from(
+		{ length: count },
+		(_, index) => byStart.get(Num.sum(first, Num.multiply(index, HOUR_MS))) ?? 0,
+	)
 }
 
 /** One or more services merged into a single readout. */
@@ -30,7 +36,7 @@ export const toRowUsage = (
 	const summed = new Map<number, number>()
 	Arr.forEach(services, (service) =>
 		Arr.forEach(service.buckets, (bucket) =>
-			summed.set(bucket.bucketStart, (summed.get(bucket.bucketStart) ?? 0) + bucket.requests),
+			summed.set(bucket.bucketStart, Num.sum(summed.get(bucket.bucketStart) ?? 0, bucket.requests)),
 		),
 	)
 	const lastDataAt = Arr.reduce<(typeof services)[number], number | null>(services, null, (acc, service) =>
@@ -38,10 +44,10 @@ export const toRowUsage = (
 			? acc
 			: acc === null
 				? service.lastDataAt
-				: Math.max(acc, service.lastDataAt),
+				: Num.ReducerMax.combine(acc, service.lastDataAt),
 	)
 	return {
-		totalRequests: Arr.reduce(services, 0, (sum, service) => sum + service.totalRequests),
+		totalRequests: Arr.reduce(services, 0, (sum, service) => Num.sum(sum, service.totalRequests)),
 		lastDataAt,
 		points: fillHourlyPoints(usage, summed),
 	}

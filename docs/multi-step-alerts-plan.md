@@ -102,7 +102,7 @@ with compare-and-set on its position so each step is sent at most once
 - **Backtest**: replay the trigger and correlate steps over the last 7 days of `alert_checks`
   (no side effects, investigate/enrich skipped) and report how many incidents it would have
   opened versus the current rule.
-- **Formal model**: extend `specs/tla/alerts/` with a run spec (at-most-once acts under lease
+- **Formal model**: extend `packages/alerting-core/src/protocols/` with a run model (at-most-once acts under lease
   loss, waits and resolve racing) before the engine ships, as done for delivery leases.
 
 ## Data and API
@@ -136,7 +136,7 @@ with compare-and-set on its position so each step is sent at most once
 
 | Phase                           | Ships                                                                                             | Exit check                                                    |
 | ------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 0 Spec                          | Domain schema, pure interpreter + tests, TLA+ run spec                                            | Interpreter tests cover every step kind; TLC clean            |
+| 0 Spec                          | Domain schema, pure interpreter + tests, Oracle run model                                         | Interpreter covers every step kind and all scenarios pass     |
 | 1 Runs behind rules             | Tables, migration, tick runs, existing rules run as 1-step flows in shadow alongside the old path | Shadow runs match real incidents 1:1 for a week in prd        |
 | 2 Correlate + gate + wait       | Multi-trigger, `and/then/unless/only if`, wait-recheck, backtest API                              | Backtest on our own org shows fewer opens with no missed page |
 | 3 Editor                        | Add-step editor, inspector, branches, run detail waterfall, shadow switch                         | Scene tests per step kind, screenshots on preview             |
@@ -214,9 +214,9 @@ Behind a `alertFlows` rollout flag until phase 3 ships.
 
 | Branch                    | Ships                                                                                                                                 | Depends on                                   |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `alert-flows/domain`      | Graph schema, validation, sentence summary, pure run interpreter, TLA+ run spec                                                       | main                                         |
+| `alert-flows/domain`      | Graph schema, validation, sentence summary, pure run interpreter, Oracle run model                                                    | main                                         |
 | `alert-flows/storage-api` | Tables + migration, `AlertFlowsService` (versions), HTTP API, `alertFlows` rollout flag                                               | domain                                       |
-| `alert-flows/engine`      | Run starter hooked into rule transitions, tick advancing runs, v1 node executors, shadow mode, spans                                  | storage-api                                  |
+| `alert-flows/engine`      | Run starter hooked into rule transitions, tick advancing runs, workflow activities, shadow mode, spans                                | storage-api                                  |
 | `alert-flows/canvas`      | `/alerts/flows` list, canvas editor on the service map's xyflow canvas (+ handle connect), inspector, run detail, Add steps, lab page | domain (fixtures), storage-api for live data |
 | `alert-flows/backtest`    | Replay over `alert_checks`, edge counts overlay                                                                                       | engine, canvas                               |
 | `alert-flows/agents`      | MCP tools above, outputs in `mcp-outputs`, v2 resource                                                                                | storage-api, backtest                        |
@@ -241,7 +241,7 @@ one incident. Ack, resolve and escalation work on it as on any incident.
 ### Verification
 
 - Domain/engine: vitest on the interpreter for every node kind and every race (ack vs wait,
-  resolve vs investigate, lease loss mid-act); TLC on the run spec; PGlite service tests;
+  resolve vs investigate, lease loss mid-act); exhaustive exploration of the run model; PGlite service tests;
   `AlertsService` tests proving a routed rule opens no incident of its own.
 - Canvas: scene tests per node kind and inspector; screenshots of empty, populated, selected,
   run overlay, backtest overlay, validation errors, mobile and light mode, from a lab page and
@@ -273,14 +273,13 @@ one incident. Ack, resolve and escalation work on it as on any incident.
   `PgWorkflowEngine`. Every node's decision and side effect is memoized in `alert_flow_activities`,
   durable timers and external signals (`TriggerEnded`, `IncidentAcknowledged`, `IncidentResolved`,
   `Workflow/InterruptSignal`, per-node investigation completions) live in `alert_flow_deferreds`,
-  and multi-input non-correlate nodes use AND-join semantics across upstream branches. Legacy
-  `engine_version = 1` rows drain on the previous token walker until finished.
+  and multi-input non-correlate nodes use AND-join semantics across upstream branches.
 - **Acts.** `AlertsService.flowAct` opens one incident per run (`flow_id`, `flow_run_id`, named
   after the flow), queues deliveries, starts the chain or opens a status page incident on the
   named component. It locks the run row on the claim's attempt and commits `alert_flow_runs`
   (`incident_id`, `acted`), `alert_flow_run_steps`, and `alert_flow_activities` in the same
   transaction, so a tick whose lease lapsed mid-act cannot page twice and a retry cannot diverge
-  across gates (`specs/tla/alerts/AlertFlowRun.tla`, fenced, unfenced, and unjournaled configs).
+  across gates (`packages/alerting-core/src/protocols/flow-run.oracle-model.ts`, fenced, unfenced, and unjournaled configs).
   Shadow mode records `would_send` and acts on nothing.
 - **Resolve & cleanup.** The run's incident resolves when the triggering signal's episode ends,
   or via `Workflow.addFinalizer` / `flowResolveRun` whenever a run is cancelled, disabled, deleted,

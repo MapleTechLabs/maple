@@ -24,7 +24,7 @@ import type {
 } from "@maple/domain/http/v2"
 import { formatWarehouseDateTimeMs, parseUtc } from "@maple/query-engine"
 import { sessionTagsOf } from "@maple/domain/query-engine"
-import { DateTime, Effect, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr } from "effect"
 import { decodeKeysetCursor, encodeKeysetCursor } from "@/routes/v2/keyset-cursor"
 import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
 import { decodeTraceId } from "../warehouse-ids"
@@ -48,7 +48,7 @@ const decodeSessionId = Schema.decodeSync(SessionId)
  * a backstop for the pre-cutover inline rows, not the effective limit.
  */
 const assertRangeFitsBudget = (rows: ReadonlyArray<{ readonly byteSize: number }>) => {
-	const total = Arr.reduce(rows, 0, (sum, row) => sum + row.byteSize)
+	const total = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.byteSize))
 	return total <= MAX_REPLAY_RANGE_PAYLOAD_BYTES
 		? Effect.void
 		: Effect.fail(V2SessionReplayRangeTooLarge.make(undefined, { param: "to_chunk_seq" }))
@@ -154,7 +154,7 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 							),
 							// One row of lookahead decides `has_more` without a
 							// second count query.
-							limit: limit + 1,
+							limit: Num.increment(limit),
 						},
 						{ startTime, endTime },
 					)
@@ -296,7 +296,7 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 						session_id: params.id,
 						chunks,
 						chunk_count: chunks.length,
-						total_byte_size: Arr.reduce(chunks, 0, (sum, chunk) => sum + chunk.byte_size),
+						total_byte_size: Arr.reduce(chunks, 0, (sum, chunk) => Num.sum(sum, chunk.byte_size)),
 						max_chunks_per_request: MAX_REPLAY_CHUNKS_PER_REQUEST,
 						max_bytes_per_request: MAX_REPLAY_RANGE_PAYLOAD_BYTES,
 						truncated,
@@ -315,9 +315,9 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 					const toChunkSeq =
 						fromChunkSeq === undefined
 							? query.to_chunk_seq
-							: Math.min(
+							: Num.ReducerMin.combine(
 									query.to_chunk_seq ?? Number.POSITIVE_INFINITY,
-									fromChunkSeq + MAX_REPLAY_CHUNKS_PER_REQUEST - 1,
+									Num.decrement(Num.sum(fromChunkSeq, MAX_REPLAY_CHUNKS_PER_REQUEST)),
 								)
 					yield* Effect.annotateCurrentSpan({
 						"maple.session.id": params.id,
@@ -335,7 +335,10 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 					// dropping the rest of the recording.
 					const pageQuery = {
 						...query,
-						limit: Math.min(query.limit ?? LIST_LIMIT_DEFAULT, MAX_REPLAY_CHUNKS_PER_REQUEST),
+						limit: Num.ReducerMin.combine(
+							query.limit ?? LIST_LIMIT_DEFAULT,
+							MAX_REPLAY_CHUNKS_PER_REQUEST,
+						),
 					}
 					const window = {
 						...(windowStart === undefined ? undefined : { startTime: windowStart }),
@@ -346,7 +349,10 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 							.eventChunks(tenant, params.id, window, {
 								...(fromChunkSeq === undefined ? undefined : { fromChunkSeq }),
 								...(toChunkSeq === Number.POSITIVE_INFINITY ? undefined : { toChunkSeq }),
-								limit: Math.min(limit, MAX_REPLAY_CHUNKS_PER_REQUEST + 1),
+								limit: Num.ReducerMin.combine(
+									limit,
+									Num.increment(MAX_REPLAY_CHUNKS_PER_REQUEST),
+								),
 								offset,
 							})
 							.pipe(

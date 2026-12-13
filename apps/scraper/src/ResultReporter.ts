@@ -1,4 +1,15 @@
-import { Array as Arr, Context, Duration, Effect, Layer, Metric, Queue, Ref, Schedule } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Metric,
+	Queue,
+	Ref,
+	Schedule,
+} from "effect"
 import type { ScrapeResultReport } from "@maple/domain/http/scraper-internal"
 import { type UptimeCheckReport, UPTIME_CHECK_REPORT_BATCH_MAX } from "@maple/domain/uptime"
 import { ApiClient, type ApiRequestError } from "./ApiClient"
@@ -47,7 +58,7 @@ export const makeBatchReporter = <A>(options: {
 
 		// The batch under delivery has left the queue but is still undelivered.
 		const inFlight = yield* Ref.make(0)
-		const pending = Effect.map(Ref.get(inFlight), (held) => held + Queue.sizeUnsafe(queue))
+		const pending = Effect.map(Ref.get(inFlight), (held) => Num.sum(held, Queue.sizeUnsafe(queue)))
 		const publishGauge = Effect.flatMap(pending, (count) => Metric.update(gauge, count))
 
 		const record = (report: A) => Queue.offer(queue, report).pipe(Effect.andThen(publishGauge))

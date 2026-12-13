@@ -47,7 +47,7 @@ import {
 	utcHourFloor,
 	wholeRangeEnd,
 } from "./query-helpers"
-import { Array as Arr, Option, String as Str, Record as Rec, Struct } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str, Record as Rec, Struct } from "effect"
 
 /**
  * The two t-digest state types the timeseries branches must agree on.
@@ -529,7 +529,9 @@ const OVERVIEW_ROLLUP_GROUP_KEYS: ReadonlySet<string> = new Set(["service", "non
 export function canUseAnnualServiceOverview(opts: TracesTimeseriesOpts): boolean {
 	const bucketSeconds = opts.bucketSeconds ?? 0
 	const tierIsAvailable =
-		opts.overviewTiers === "hour" ? bucketSeconds % 3600 === 0 : bucketSeconds % 60 === 0
+		opts.overviewTiers === "hour"
+			? Num.remainder(bucketSeconds, 3600) === 0
+			: Num.remainder(bucketSeconds, 60) === 0
 
 	// A single-metric caller on an hour-multiple bucket is better served by
 	// `traces_aggregates_hourly` (the next branch): it stores sample-WEIGHTED
@@ -537,7 +539,7 @@ export function canUseAnnualServiceOverview(opts: TracesTimeseriesOpts): boolean
 	// and claim only the sub-hour case, where the alternative is a per-span scan
 	// of `service_overview_spans`. `allMetrics` callers stay here at every bucket
 	// because that route cannot serve them at all.
-	const prefersAggregatesHourly = opts.allMetrics !== true && bucketSeconds % 3600 === 0
+	const prefersAggregatesHourly = opts.allMetrics !== true && Num.remainder(bucketSeconds, 3600) === 0
 
 	return (
 		opts.numericAggregation === undefined &&
@@ -591,7 +593,7 @@ export function tracesTimeseriesQuery(
 			CH.rawExpr(wantsQuantiles ? sql : "''", wantsQuantiles ? DURATION_STATE : T.string)
 		// An hour-multiple bucket can be placed inside the hourly tier; anything
 		// finer must stop at the minute tier (and is bounded by its 90d retention).
-		const includeHourly = (opts.bucketSeconds ?? 0) % 3600 === 0
+		const includeHourly = Num.remainder(opts.bucketSeconds ?? 0, 3600) === 0
 		// `"hour"` is the degraded retry for a cluster without migration 0015.
 		const includeMinutely = opts.overviewTiers !== "hour"
 
@@ -1148,7 +1150,7 @@ export function tracesListQuery(opts: TracesListOpts) {
 				.select((c) => ({ d: c.Duration, ts: c.Timestamp }))
 				.where(baseWhere)
 				.orderBy(["d", sortDir], ["ts", sortDir])
-				.limit(limit + offset)
+				.limit(Num.sum(limit, offset))
 			// Descending reads from the largest tuple down, so the cutoff is the
 			// smallest tuple in the slice — and vice versa. ClickHouse 24.8 lacks
 			// Nullable(Tuple), so guard empty stage 1 with an unreachable sentinel
@@ -1170,7 +1172,7 @@ export function tracesListQuery(opts: TracesListOpts) {
 			.select((c) => ({ ts: c.Timestamp }))
 			.where(baseWhere)
 			.orderBy(["ts", sortDir])
-			.limit(limit + offset)
+			.limit(Num.sum(limit, offset))
 		const agg = sortDir === "desc" ? "minOrNull" : "maxOrNull"
 		const cutoff = subqueryExpr(
 			cutoffInner,
@@ -1402,7 +1404,7 @@ export function spanSearchQuery(opts: SpanSearchOpts) {
 			services === undefined ? undefined : inSubquery($.ServiceName, services),
 		])
 		.orderBy(["ts", "desc"])
-		.limit(limit + offset)
+		.limit(Num.sum(limit, offset))
 	const cutoff = subqueryExpr(
 		cutoffInner,
 		T.nullable(T.dateTime64),
@@ -1573,7 +1575,7 @@ export function traceSummariesQuery(opts: TraceSummariesOpts) {
 							afterCursor($.Timestamp, $.TraceId),
 						])
 						.orderBy(["ts", "desc"], ["traceId", "desc"])
-						.limit(limit + offset)
+						.limit(Num.sum(limit, offset))
 				: from(Datasources.traces)
 						.select(($) => ({ ts: CH.toDateTime($.Timestamp), traceId: $.TraceId }))
 						.where(($) => [
@@ -1582,7 +1584,7 @@ export function traceSummariesQuery(opts: TraceSummariesOpts) {
 							afterCursor(CH.toDateTime($.Timestamp), $.TraceId),
 						])
 						.orderBy(["ts", "desc"], ["traceId", "desc"])
-						.limit(limit + offset)
+						.limit(Num.sum(limit, offset))
 			: undefined
 	const matchingTraceIds =
 		page === undefined
@@ -1675,7 +1677,7 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 		.select(($) => ({ ts: $.Timestamp }))
 		.where(baseWhere)
 		.orderBy(["ts", "desc"])
-		.limit(limit + offset)
+		.limit(Num.sum(limit, offset))
 	const cutoff = subqueryExpr(
 		cutoffInner,
 		T.nullable(T.dateTime64),
@@ -1937,10 +1939,10 @@ function traceListMvWhereConditions(
 	]
 
 	if (opts.minDurationMs != null) {
-		conditions.push($.Duration.gte(opts.minDurationMs * 1000000))
+		conditions.push($.Duration.gte(Num.multiply(opts.minDurationMs, 1000000)))
 	}
 	if (opts.maxDurationMs != null) {
-		conditions.push($.Duration.lte(opts.maxDurationMs * 1000000))
+		conditions.push($.Duration.lte(Num.multiply(opts.maxDurationMs, 1000000)))
 	}
 	if (opts.environments !== undefined && opts.environments.length > 0) {
 		conditions.push(

@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { DescribeWarehouseTablesOutput } from "@maple/domain/mcp-outputs"
 import {
 	describeWarehouseTable,
@@ -127,7 +127,7 @@ export function registerDescribeWarehouseTablesTool(server: McpToolRegistrar) {
 			if (only !== undefined && more.length === 0) return renderTable(only)
 			if (only !== undefined) {
 				return {
-					title: `${more.length + 1} warehouse tables`,
+					title: `${Num.increment(more.length)} warehouse tables`,
 					blocks: Arr.flatMap([only, ...more], (info) => {
 						const one = renderTable(info)
 						return [doc.heading(one.title), ...(one.blocks ?? [])]

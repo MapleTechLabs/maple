@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import {
 	ALERT_REDUCERS,
 	QUERY_BUILDER_DATA_SOURCES,
@@ -1025,7 +1025,7 @@ export const SESSION_LIVE_WINDOW_SECONDS = 300
  * The browser SDK's hard cap on one session's lifetime (`@maple/browser-session`'s session record,
  * which keeps its own copy): a replay window never needs to reach further than this past its start.
  */
-export const MAX_SESSION_MS = 24 * 60 * 60 * 1000
+export const MAX_SESSION_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 export {
 	SESSION_QUALITY_TAGS,

@@ -34,7 +34,18 @@ import {
 } from "./setup-audit"
 import { SetupAuditUnavailableError, type SetupAuditReport } from "@maple/domain/setup-audit"
 import { alertRuleIntervalMinutes, CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Cause, Clock, Context, Effect, Layer, Option, Result, Schema, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Result,
+	Schema,
+	Array as Arr,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -75,7 +86,9 @@ const samplingOverrides = (
 		: {
 				keepErrorSpans: policy.alwaysKeepErrorSpans,
 				slowSpanNs:
-					policy.alwaysKeepSlowSpansMs === null ? null : policy.alwaysKeepSlowSpansMs * 1_000_000,
+					policy.alwaysKeepSlowSpansMs === null
+						? null
+						: Num.multiply(policy.alwaysKeepSlowSpansMs, 1_000_000),
 			}
 
 /**
@@ -101,7 +114,7 @@ const decodeTierChainIds = Schema.decodeUnknownOption(
 	Schema.Array(Schema.Struct({ escalationChainId: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
 )
 
-/** Escalation chains a rule's tiers start; null `thresholds_json` (pre-tier rules) has none. */
+/** Escalation chains a rule's tiers start. */
 const tierEscalationChainIds = (thresholdsJson: unknown): ReadonlyArray<string> =>
 	Option.match(decodeTierChainIds(thresholdsJson), {
 		onNone: () => [],
@@ -444,13 +457,15 @@ const make: Effect.Effect<SetupAuditServiceApi, never, SetupAuditServiceRequirem
 			spanCountOverLookback: number,
 			samplingOverrides: Integrations.AuditSamplingOverrides | null,
 		) {
-			const childEnd = now - TRACE_WINDOW_LAG_MINUTES * 60_000
-			const childStart = childEnd - TRACE_WINDOW_MINUTES * 60_000
+			const childEnd = Num.subtract(now, Num.multiply(TRACE_WINDOW_LAG_MINUTES, 60_000))
+			const childStart = Num.subtract(childEnd, Num.multiply(TRACE_WINDOW_MINUTES, 60_000))
 			const window = {
 				orgId: tenant.orgId,
 				childStart: formatWarehouseDateTime(childStart),
 				childEnd: formatWarehouseDateTime(childEnd),
-				parentStart: formatWarehouseDateTime(childStart - TRACE_PARENT_LOOKBACK_MINUTES * 60_000),
+				parentStart: formatWarehouseDateTime(
+					Num.subtract(childStart, Num.multiply(TRACE_PARENT_LOOKBACK_MINUTES, 60_000)),
+				),
 				traceSampleModulus: Integrations.auditTraceSampleModulus(spanCountOverLookback),
 			}
 
@@ -539,7 +554,9 @@ const make: Effect.Effect<SetupAuditServiceApi, never, SetupAuditServiceRequirem
 					.pipe(degradeTo("Setup audit key attribution skipped", context, []))
 			const window = (hours: number) => ({
 				orgId: tenant.orgId,
-				startTime: formatWarehouseDateTime(now - hours * 60 * 60 * 1000),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(now, Num.multiply(Num.multiply(Num.multiply(hours, 60), 60), 1000)),
+				),
 				endTime: formatWarehouseDateTime(now),
 			})
 			const resourceKeyList = Arr.take(resourceKeys, ATTRIBUTION_MAX_KEYS)
@@ -683,13 +700,21 @@ const make: Effect.Effect<SetupAuditServiceApi, never, SetupAuditServiceRequirem
 			const now = yield* Clock.currentTimeMillis
 			const window = {
 				orgId: tenant.orgId,
-				startTime: formatWarehouseDateTime(now - LOOKBACK_HOURS * 60 * 60 * 1000),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(now, Num.multiply(Num.multiply(Num.multiply(LOOKBACK_HOURS, 60), 60), 1000)),
+				),
 				endTime: formatWarehouseDateTime(now),
 			}
 			const logWindow = {
 				orgId: tenant.orgId,
 				startTime: formatWarehouseDateTime(
-					now - Integrations.AUDIT_LOG_CORRELATION_MAX_HOURS * 60 * 60 * 1000,
+					Num.subtract(
+						now,
+						Num.multiply(
+							Num.multiply(Num.multiply(Integrations.AUDIT_LOG_CORRELATION_MAX_HOURS, 60), 60),
+							1000,
+						),
+					),
 				),
 				endTime: formatWarehouseDateTime(now),
 			}
@@ -754,7 +779,9 @@ const make: Effect.Effect<SetupAuditServiceApi, never, SetupAuditServiceRequirem
 			// Trace completeness is the audit's only cross-span join, so it runs after the cheap reads
 			// and sizes its trace sampling from the volume they just reported. It degrades on its own:
 			// a join that times out costs the three TRC checks, not the whole telemetry half.
-			const totalSpans = Arr.reduce(results.spanShape, 0, (sum, row) => sum + row.weightedSpanCount)
+			const totalSpans = Arr.reduce(results.spanShape, 0, (sum, row) =>
+				Num.sum(sum, row.weightedSpanCount),
+			)
 			const attributeKeys = Arr.map(results.attributeKeys, (row) => ({
 				scope: row.scope,
 				key: row.attributeKey,
@@ -814,8 +841,19 @@ const make: Effect.Effect<SetupAuditServiceApi, never, SetupAuditServiceRequirem
 										{
 											orgId: tenant.orgId,
 											startTime: formatWarehouseDateTime(
-												now -
-													Integrations.AUDIT_LOG_MESSAGE_MAX_HOURS * 60 * 60 * 1000,
+												Num.subtract(
+													now,
+													Num.multiply(
+														Num.multiply(
+															Num.multiply(
+																Integrations.AUDIT_LOG_MESSAGE_MAX_HOURS,
+																60,
+															),
+															60,
+														),
+														1000,
+													),
+												),
 											),
 											endTime: formatWarehouseDateTime(now),
 										},
@@ -843,7 +881,19 @@ const make: Effect.Effect<SetupAuditServiceApi, never, SetupAuditServiceRequirem
 								{
 									orgId: tenant.orgId,
 									startTime: formatWarehouseDateTime(
-										now - Integrations.AUDIT_SERVICE_RESOURCE_MAX_HOURS * 60 * 60 * 1000,
+										Num.subtract(
+											now,
+											Num.multiply(
+												Num.multiply(
+													Num.multiply(
+														Integrations.AUDIT_SERVICE_RESOURCE_MAX_HOURS,
+														60,
+													),
+													60,
+												),
+												1000,
+											),
+										),
 									),
 									endTime: formatWarehouseDateTime(now),
 								},
@@ -873,11 +923,13 @@ const make: Effect.Effect<SetupAuditServiceApi, never, SetupAuditServiceRequirem
 					serviceName: row.serviceName,
 					logCount: row.totalLogCount,
 					traceCount: row.totalTraceCount,
-					metricCount:
-						row.totalSumMetricCount +
-						row.totalGaugeMetricCount +
-						row.totalHistogramMetricCount +
+					metricCount: Num.sum(
+						Num.sum(
+							Num.sum(row.totalSumMetricCount, row.totalGaugeMetricCount),
+							row.totalHistogramMetricCount,
+						),
 						row.totalExpHistogramMetricCount,
+					),
 				})),
 				spanShape: Arr.map(results.spanShape, (row) => ({
 					serviceName: row.serviceName,

@@ -1,6 +1,6 @@
 // One XMLHttpRequest reused for many requests, in every order the spec allows the
 // app to reopen it: each request that went out is spanned once, with its own outcome.
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { InMemorySpanExporter, SimpleSpanProcessor } from "./testing"
 import { TracerProvider } from "./tracer"
@@ -77,12 +77,12 @@ const expected = (outcome: Outcome): { event: string; status: unknown } => {
 	return { event: outcome.respond < 299 ? "loaded" : "error", status: outcome.respond }
 }
 
-const outcome: fc.Arbitrary<Outcome> = fc.oneof(
-	fc.constantFrom(200, 204, 404, 503).map((respond) => ({ respond })),
-	fc.constantFrom<Failure>("error", "timeout", "abort").map((fail) => ({ fail })),
-	fc.constant<Outcome>("reopenedMidFlight"),
+const outcome: Gen.Arbitrary<Outcome> = Gen.oneOf(
+	Gen.map(Gen.pick([200, 204, 404, 503]), (respond) => ({ respond })),
+	Gen.map(Gen.pick(["error", "timeout", "abort"]), (fail) => ({ fail })),
+	Gen.Constant<Outcome>("reopenedMidFlight"),
 )
-const reuse = fc.constantFrom<Reuse>("afterLoadend", "fromReadyStateChange")
+const reuse = Gen.pick(["afterLoadend", "fromReadyStateChange"])
 
 /** Run each request on one xhr; the next one opens where `reuse` says. */
 function run(requests: ReadonlyArray<{ readonly outcome: Outcome; readonly reuse: Reuse }>): void {
@@ -113,11 +113,15 @@ function run(requests: ReadonlyArray<{ readonly outcome: Outcome; readonly reuse
 
 describe("instrumentXhr on one reused XMLHttpRequest", () => {
 	it("spans every request once, with its own outcome, whatever the reuse order", () => {
-		const request = fc.record({ outcome, reuse })
+		const request = Gen.all({ outcome, reuse })
 		// The last request settles on its own: one reopened mid-flight needs a next `open()` to end.
-		const last = fc.record({ outcome: outcome.filter((value) => value !== "reopenedMidFlight"), reuse })
-		fc.assert(
-			fc.property(fc.array(request, { maxLength: 6 }), last, (head, tail) => {
+		const last = Gen.all({
+			outcome: Gen.filter(outcome, (value) => value !== "reopenedMidFlight"),
+			reuse,
+		})
+		Gen.assert(
+			Gen.all([Gen.array(request, { maxLength: 6 }), last]),
+			([head, tail]) => {
 				exporter.reset()
 				const requests = [...head, tail]
 				run(requests)
@@ -133,8 +137,8 @@ describe("instrumentXhr on one reused XMLHttpRequest", () => {
 						status: span?.attributes["http.response.status_code"],
 					}).toEqual(expected(entry.outcome))
 				})
-			}),
-			{ numRuns: 200 },
+			},
+			{ runs: 200 },
 		)
 	})
 })

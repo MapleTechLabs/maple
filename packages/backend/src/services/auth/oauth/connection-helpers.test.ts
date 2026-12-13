@@ -1,5 +1,15 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Fiber, Layer, Redacted, Schema, String as Str, Clock } from "effect"
+import {
+	DateTime,
+	ConfigProvider,
+	Effect,
+	Fiber,
+	Layer,
+	Redacted,
+	Schema,
+	String as Str,
+	Clock,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -373,7 +383,7 @@ describe("refresh timeout", () => {
 		})
 		return Effect.gen(function* () {
 			// Row timestamps are wall-clock, so align the test clock with them.
-			yield* TestClock.setTime(Date.now())
+			yield* TestClock.setTime(DateTime.nowUnsafe().epochMilliseconds)
 			const helpers = yield* makeHelpers()
 			yield* seedExpiredConnection(helpers)
 			const fiber = yield* helpers.getValidConnectionToken(tokenConfig, ORG).pipe(Effect.forkChild)
@@ -406,8 +416,8 @@ const seedState = (
 				redirectUri: "https://api.example.com/callback",
 				returnTo: null,
 				codeVerifier: null,
-				createdAt: Date.now(),
-				expiresAt: Date.now() + 60_000,
+				createdAt: DateTime.nowUnsafe().epochMilliseconds,
+				expiresAt: DateTime.nowUnsafe().epochMilliseconds + 60_000,
 			}),
 		),
 	)

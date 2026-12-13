@@ -4,11 +4,14 @@
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Typography } from "@maple/views/kit/Typography"
-import { Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 
 /** `owner/name` with the owner muted, truncated, the full name on hover. */
 export const RepositoryName = <M>(h: Html.H<M>, fullName: string, className?: string) => {
-	const name = Option.match(Str.indexOf("/")(fullName), { onNone: () => 0, onSome: (slash) => slash + 1 })
+	const name = Option.match(Str.indexOf("/")(fullName), {
+		onNone: () => 0,
+		onSome: (slash) => Num.increment(slash),
+	})
 	return h.span
 		.class(cn("truncate", className))
 		.attr("title", fullName)

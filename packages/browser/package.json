@@ -41,7 +41,7 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"typecheck": "tsrs --noEmit && tsrs --noEmit -p e2e/tsconfig.json && tsrs --noEmit -p scripts/tsconfig.json",
+		"typecheck": "tsrs --noEmit && tsrs --noEmit -p tsconfig.oracle.json && tsrs --noEmit -p e2e/tsconfig.json && tsrs --noEmit -p scripts/tsconfig.json",
 		"test": "vitest run",
 		"test:e2e": "tsdown && vitest run -c vitest.e2e.config.ts",
 		"size": "bun scripts/size.ts"
@@ -53,11 +53,12 @@
 	},
 	"devDependencies": {
 		"@maple/browser-session": "workspace:*",
+		"@maple/oracle": "workspace:*",
 		"@maple/sdk-core": "workspace:*",
 		"@types/react": "catalog:react",
 		"@types/react-dom": "catalog:react",
 		"@vitest/browser-playwright": "catalog:",
-		"fast-check": "^4.11.0",
+		"effect": "catalog:effect",
 		"playwright": "catalog:",
 		"react": "catalog:react",
 		"react-dom": "catalog:react",

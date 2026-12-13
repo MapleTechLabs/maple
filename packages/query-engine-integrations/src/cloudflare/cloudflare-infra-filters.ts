@@ -144,26 +144,6 @@ export type CloudflareMetricsAccessor =
 	| ColumnAccessor<typeof Datasources.metricsGauge.columns>
 
 /**
- * Transitional host accessor: the poller emitted `http.host` before 2026-07-24 (commit 46ee9b129)
- * and `server.address` after. Pre-rename rows age out with the 90d metrics TTL — DELETE THIS
- * COALESCE AFTER 2026-10-24 and read `server.address` directly, here and in every caller. Same
- * precedence the trace MVs use (`packages/domain/src/tinybird/materializations.ts`).
- *
- * Grouping and filtering must go through the *same* expression, or a host picked off a chart built
- * on legacy rows would filter to nothing.
- */
-export const cloudflareHostAttr = ($: CloudflareMetricsAccessor): CH.Expr<string> =>
-	CH.if_(
-		$.Attributes.get(CF_ATTR.host).neq(""),
-		$.Attributes.get(CF_ATTR.host),
-		$.Attributes.get("http.host"),
-	)
-
-/** The expression a filter key matches against — `host` is transitional, everything else is direct. */
-const attrExpr = ($: CloudflareMetricsAccessor, key: CfFilterKey): CH.Expr<string> =>
-	key === "host" ? cloudflareHostAttr($) : $.Attributes.get(CF_ATTR[key])
-
-/**
  * Attribute predicates for one metric family.
  *
  * @param applicable that family's row from {@link CF_FILTERABLE} — keys outside it are dropped, so
@@ -181,13 +161,17 @@ export const cloudflareFilterConditions = (
 	const active = (key: CfFilterKey) => applicable.includes(key) && key !== exclude
 	const conditions: Array<CH.Condition | undefined> = Arr.map(FILTER_KEYS, (key) => {
 		const values = valuesFor(opts, key)
-		return active(key) && values.length > 0 ? CH.inList(attrExpr($, key), values) : undefined
+		return active(key) && values.length > 0
+			? CH.inList($.Attributes.get(CF_ATTR[key]), values)
+			: undefined
 	})
 	// `CH.when` only skips null/undefined, so an empty needle would compile to a match-everything
 	// predicate — noise in the SQL and a needless change to the query fingerprint.
 	const pathContains = opts.pathContains ?? ""
 	if (active("path") && pathContains !== "") {
-		conditions.push(CH.positionCaseInsensitive(attrExpr($, "path"), CH.lit(pathContains)).gt(0))
+		conditions.push(
+			CH.positionCaseInsensitive($.Attributes.get(CF_ATTR.path), CH.lit(pathContains)).gt(0),
+		)
 	}
 	return conditions
 }

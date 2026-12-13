@@ -32,7 +32,16 @@ import {
 	overlongFinding,
 	prReviewConfidenceTone,
 } from "@maple/domain/http"
-import { Array as Arr, Option, pipe, Predicate, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Option,
+	pipe,
+	Predicate,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import type { TrackedFinding } from "./findings"
 import { buildPublication } from "./PrReviewService"
 
@@ -142,14 +151,14 @@ const parseCount = (text: string): number => {
 	if (match === null) return 0
 	const unit = match[2] === undefined ? undefined : Str.toLowerCase(match[2])
 	const scale = unit === "k" ? 1_000 : unit === "m" ? 1_000_000 : 1
-	return Math.round(Number(match[1]) * scale)
+	return Num.round(Num.multiply(Number(match[1]), scale), 0)
 }
 
 /** The text under a `### heading`, up to the next one or the footer. */
 const section = (body: string, heading: string): string | undefined => {
 	const start = Str.indexOf(`\n### ${heading}\n`)(body)
 	if (Option.isNone(start)) return undefined
-	const rest = Str.slice(start.value + heading.length + 6)(body)
+	const rest = Str.slice(Num.sum(Num.sum(start.value, heading.length), 6))(body)
 	return Option.match(Str.search(/\n### |\n<sub>`[0-9a-f]{7}`/)(rest), {
 		onNone: () => rest,
 		onSome: (end) => Str.slice(0, end)(rest),
@@ -348,7 +357,12 @@ export const parseSummary = (body: string): ParsedReview | undefined => {
 	// The summary and key changes sit between the factors line (or a notice) and the first section.
 	const lead = pipe(
 		body,
-		Str.slice(Option.getOrElse(Str.indexOf("</sub>\n")(body), () => -1) + "</sub>\n".length),
+		Str.slice(
+			Num.sum(
+				Option.getOrElse(Str.indexOf("</sub>\n")(body), () => -1),
+				"</sub>\n".length,
+			),
+		),
 		Str.split(/\n### |\n<details>|\n<sub>`/),
 		Arr.headNonEmpty,
 		Str.replace(/^> \[!WARNING\]\n> .*\n/m, ""),
@@ -525,7 +539,7 @@ export const scoreCase = (
 			isPrivate: true,
 			carried: { open, resolved, uncheckedFixes },
 		})
-		const next = parsed[index + 1]
+		const next = parsed[Num.increment(index)]
 		return {
 			head: review.head,
 			published,
@@ -553,24 +567,31 @@ export const scoreCase = (
 		id: item.id,
 		reviews,
 		before: {
-			visible: Arr.reduce(
-				[...item.summaries, ...item.inline],
-				0,
-				(sum, comment) => sum + comment.visibleChars,
+			visible: Arr.reduce([...item.summaries, ...item.inline], 0, (sum, comment) =>
+				Num.sum(sum, comment.visibleChars),
 			),
-			total: Arr.reduce([...item.summaries, ...item.inline], 0, (sum, comment) => sum + comment.chars),
-			comments: item.summaries.length + item.inline.length,
+			total: Arr.reduce([...item.summaries, ...item.inline], 0, (sum, comment) =>
+				Num.sum(sum, comment.chars),
+			),
+			comments: Num.sum(item.summaries.length, item.inline.length),
 		},
 		after: {
 			// Earlier summaries are folded as outdated: a reader sees GitHub's one-line stub for each.
-			visible:
-				(item.summaries.length - (latest === undefined ? 0 : 1)) * OUTDATED_STUB.length +
-				(latest === undefined ? 0 : visible(latest.comment)) +
-				Arr.reduce(afterInline, 0, (sum, body) => sum + visible(body)),
-			total:
-				Arr.reduce(reviews, 0, (sum, review) => sum + review.comment.length) +
-				Arr.reduce(afterInline, 0, (sum, body) => sum + body.length),
-			comments: item.summaries.length + afterInline.length,
+			visible: Num.sum(
+				Num.sum(
+					Num.multiply(
+						Num.subtract(item.summaries.length, latest === undefined ? 0 : 1),
+						OUTDATED_STUB.length,
+					),
+					latest === undefined ? 0 : visible(latest.comment),
+				),
+				Arr.reduce(afterInline, 0, (sum, body) => Num.sum(sum, visible(body))),
+			),
+			total: Num.sum(
+				Arr.reduce(reviews, 0, (sum, review) => Num.sum(sum, review.comment.length)),
+				Arr.reduce(afterInline, 0, (sum, body) => Num.sum(sum, body.length)),
+			),
+			comments: Num.sum(item.summaries.length, afterInline.length),
 		},
 		missed: Arr.map(labels?.missed ?? [], ({ head }) => {
 			const review = Option.getOrUndefined(Arr.findFirst(reviews, (item) => item.head === head))
@@ -636,11 +657,11 @@ export const scoreCorpus = (scored: ReadonlyArray<ScoredCase>): CorpusScore => {
 	const histogram = (pick: (review: ScoredReview) => number | undefined) =>
 		Arr.reduce<ScoredReview, Record<number, number>>(reviews, {}, (counts, review) => {
 			const value = pick(review)
-			if (value !== undefined) counts[value] = (counts[value] ?? 0) + 1
+			if (value !== undefined) counts[value] = Num.increment(counts[value] ?? 0)
 			return counts
 		})
 	const sum = (pick: (item: ScoredCase) => number) =>
-		Arr.reduce(scored, 0, (total, item) => total + pick(item))
+		Arr.reduce(scored, 0, (total, item) => Num.sum(total, pick(item)))
 	return {
 		cases: scored.length,
 		reviews: reviews.length,
@@ -660,12 +681,15 @@ export const scoreCorpus = (scored: ReadonlyArray<ScoredCase>): CorpusScore => {
 			after: histogram((review) => review.confidence),
 		},
 		missed: Arr.flatMap(scored, (item) => Arr.map(item.missed, (miss) => ({ id: item.id, ...miss }))),
-		findings: Arr.reduce(reviews, 0, (total, review) => total + review.parsed.report.findings.length),
-		overlong: Arr.reduce(reviews, 0, (total, review) => total + review.overlong),
+		findings: Arr.reduce(reviews, 0, (total, review) =>
+			Num.sum(total, review.parsed.report.findings.length),
+		),
+		overlong: Arr.reduce(reviews, 0, (total, review) => Num.sum(total, review.overlong)),
 	}
 }
 
-const percent = (part: number, whole: number) => (whole === 0 ? "–" : `${Math.round((part / whole) * 100)}%`)
+const percent = (part: number, whole: number) =>
+	whole === 0 ? "–" : `${Num.round(Num.multiply(Num.divideUnsafe(part, whole), 100), 0)}%`
 
 /** The score as a report a person reads: what changed for the reader, and for the number. */
 export const renderCorpusScore = (score: CorpusScore): string => {

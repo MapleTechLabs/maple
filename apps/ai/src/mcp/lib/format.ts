@@ -1,26 +1,26 @@
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { stringifyJson } from "./json"
 export function formatDurationFromMs(ms: number): string {
-	if (ms < 1) return `${(ms * 1000).toFixed(0)}us`
+	if (ms < 1) return `${Num.multiply(ms, 1000).toFixed(0)}us`
 	if (ms < 1000) return `${ms.toFixed(1)}ms`
-	return `${(ms / 1000).toFixed(2)}s`
+	return `${Num.divideUnsafe(ms, 1000).toFixed(2)}s`
 }
 
 export function formatPercent(value: number): string {
-	return `${(value * 100).toFixed(2)}%`
+	return `${Num.multiply(value, 100).toFixed(2)}%`
 }
 
 /** A share of a count, or `—` where nothing was counted: a rate over no calls
  *  is not 0%, and `0/0` renders as `NaN%`. */
 export function percentOf(part: number, whole: number): string {
-	return whole === 0 ? "—" : formatPercent(part / whole)
+	return whole === 0 ? "—" : formatPercent(Num.divideUnsafe(part, whole))
 }
 
 /** Percent change against a comparison window, or `—` where neither window
  *  measured anything: a delta against zero is not a percentage. */
 export function formatDelta(current: number, previous: number): string {
 	if (previous === 0) return current > 0 ? "+inf" : "—"
-	const change = ((current - previous) / previous) * 100
+	const change = Num.multiply(Num.divideUnsafe(Num.subtract(current, previous), previous), 100)
 	return `${change >= 0 ? "+" : ""}${change.toFixed(1)}%`
 }
 
@@ -28,7 +28,7 @@ export function formatDelta(current: number, previous: number): string {
  *  two percents is a rate of rates, which beside them reads as a third percent
  *  of the same kind (`2% → 5%` is `+3.00 pp`, not `+150.0%`). */
 export function formatPointsDelta(current: number, previous: number): string {
-	const change = (current - previous) * 100
+	const change = Num.multiply(Num.subtract(current, previous), 100)
 	return `${change >= 0 ? "+" : ""}${change.toFixed(2)} pp`
 }
 
@@ -49,7 +49,7 @@ export function formatTable(headers: string[], rows: string[][]): string {
 
 export function truncate(str: string, maxLen = 80): string {
 	if (str.length <= maxLen) return str
-	return Str.slice(0, maxLen - 3)(str) + "..."
+	return Str.slice(0, Num.subtract(maxLen, 3))(str) + "..."
 }
 
 /**
@@ -90,7 +90,7 @@ export function untrustedName(text: string, max = 200): string {
 	return Arr.join(
 		Arr.map(Str.split("")(quoted), (char, i) =>
 			char === " "
-				? quoted[i - 1] === " "
+				? quoted[Num.decrement(i)] === " "
 					? "\\u0020"
 					: char
 				: /\s/.test(char)
@@ -124,14 +124,14 @@ export function tableCell(text: string, max?: number): string {
  * the tool rendered after it reads as prose.
  */
 export function fencedBlock(text: string): string {
-	const fence = Str.repeat(Math.max(3, longestBacktickRun(text) + 1))("`")
+	const fence = Str.repeat(Num.ReducerMax.combine(3, Num.increment(longestBacktickRun(text))))("`")
 	return `${fence}\n${text}\n${fence}`
 }
 
 const longestBacktickRun = (text: string): number =>
 	Option.match(Str.match(/`+/g)(text), {
 		onNone: () => 0,
-		onSome: (matched) => Math.max(0, ...Arr.map(matched, (run) => run.length)),
+		onSome: (matched) => Num.ReducerMax.combineAll([0, ...Arr.map(matched, (run) => run.length)]),
 	})
 
 /**
@@ -140,7 +140,7 @@ const longestBacktickRun = (text: string): number =>
  */
 export function codeSpan(text: string): string {
 	const run = longestBacktickRun(text)
-	const fence = Str.repeat(run + 1)("`")
+	const fence = Str.repeat(Num.increment(run))("`")
 	return run === 0 ? `${fence}${text}${fence}` : `${fence} ${text} ${fence}`
 }
 

@@ -1,4 +1,4 @@
-import { Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { isRecord, isRegistryVersion, pkg, splitNameAt } from "../internal/collect.ts"
 import { parseYamlText } from "../internal/decode.ts"
 import { readPackageJsons, type ManifestDeps } from "../internal/manifests.ts"
@@ -40,7 +40,7 @@ const parseV1Blocks = (content: string): ReadonlyArray<Block> =>
 			blocks.push({
 				specifiers: parseSpecifiers(line),
 				version: undefined,
-				line: index + 1,
+				line: Num.increment(index),
 				header: line,
 			})
 			return blocks
@@ -48,7 +48,7 @@ const parseV1Blocks = (content: string): ReadonlyArray<Block> =>
 		const version = VERSION_LINE.exec(line)?.[1]
 		const last = blocks.at(-1)
 		if (version !== undefined && last !== undefined && last.version === undefined) {
-			blocks[blocks.length - 1] = { ...last, version }
+			blocks[Num.decrement(blocks.length)] = { ...last, version }
 		}
 		return blocks
 	})
@@ -87,7 +87,7 @@ const parseYarnV1 = (blocks: ReadonlyArray<Block>, manifest: ManifestDeps) => {
 		if (name === undefined || block.version === undefined || !isRegistryVersion(block.version)) return []
 		return [pkg("npm", name, block.version, relationOf(manifest, block.specifiers))]
 	})
-	return { packages, skipped: blocks.length - packages.length }
+	return { packages, skipped: Num.subtract(blocks.length, packages.length) }
 }
 
 /** decodeURIComponent throws on stray `%`; this cannot. */
@@ -116,7 +116,7 @@ const parseYarnBerry = (doc: Record<string, unknown>, manifest: ManifestDeps) =>
 		return [pkg("npm", name, version, relationOf(manifest, parseSpecifiers(key)))]
 	})
 	const workspaces = Arr.filter(entries, ([key]) => Str.includes("@workspace:")(key)).length
-	return { packages, skipped: entries.length - packages.length - workspaces }
+	return { packages, skipped: Num.subtract(Num.subtract(entries.length, packages.length), workspaces) }
 }
 
 const berryResult = Effect.fn(function* (input: LockfileInput, manifest: ManifestDeps) {

@@ -7,7 +7,7 @@
  * positional argument, never inside the script.
  */
 import type { RepoScanSecretMode, RepoScanSeverity } from "./repo-scan"
-import { Array as Arr, DateTime, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option, Schema, String as Str } from "effect"
 
 export class RepoScanReportError extends Schema.TaggedError<RepoScanReportError>()(
 	"@maple/repo-scan/RepoScanReportError",
@@ -243,7 +243,7 @@ export const parseSecretReport = Effect.fn("RepoScan.parseSecretReport")(functio
 	if ((mode !== "full" && mode !== "incremental") || (status !== "complete" && status !== "timed_out"))
 		return yield* new RepoScanReportError({ message: "The secret scan printed no mode line" })
 	const report = yield* Schema.decodeEffect(GitleaksReport)(
-		Str.trim(newline < 0 ? "" : Str.slice(newline + 1)(stdout)),
+		Str.trim(newline < 0 ? "" : Str.slice(Num.increment(newline))(stdout)),
 	).pipe(Effect.mapError(reportError("The secret scan report could not be read")))
 	const findings = Arr.map(report.findings, (row): SecretResult => ({
 		ruleId: row.RuleID,
@@ -263,7 +263,7 @@ export const parseSecretReport = Effect.fn("RepoScan.parseSecretReport")(functio
 		mode,
 		finished: status === "complete",
 		findings: findings.slice(0, MAX_FINDINGS_PER_KIND),
-		total: Math.max(report.total, findings.length),
+		total: Num.ReducerMax.combine(report.total, findings.length),
 	} satisfies SecretReport
 })
 
@@ -295,7 +295,7 @@ export const parseMisconfigurationReport = Effect.fn("RepoScan.parseMisconfigura
 	})
 	return {
 		findings: findings.slice(0, MAX_FINDINGS_PER_KIND),
-		total: Math.max(report.total, findings.length),
+		total: Num.ReducerMax.combine(report.total, findings.length),
 		unparsedFiles: report.unparsed ?? [],
 	} satisfies MisconfigurationReport
 })

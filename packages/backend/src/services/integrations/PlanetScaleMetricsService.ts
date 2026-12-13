@@ -22,6 +22,7 @@ import {
 } from "@maple/db/tables"
 import * as PlanetScale from "@distilled.cloud/planetscale"
 import {
+	Number as Num,
 	DateTime,
 	Cause,
 	Clock,
@@ -62,12 +63,12 @@ const ORG_LEASE_TTL_MS = Duration.toMillis(Duration.minutes(1))
 /** Branches not started within this budget wait for the next tick (the lane allows 270s in all). */
 const POLL_BUDGET_MS = Duration.toMillis(Duration.seconds(150))
 /** PlanetScale's last minute is still filling. */
-const LAG_MS = 2 * MINUTE_MS
+const LAG_MS = Num.multiply(2, MINUTE_MS)
 /** How far back a first poll, or one after an outage, reaches. */
-const MAX_BACKFILL_MS = 30 * MINUTE_MS
-const FIRST_WINDOW_MS = 10 * MINUTE_MS
+const MAX_BACKFILL_MS = Num.multiply(30, MINUTE_MS)
+const FIRST_WINDOW_MS = Num.multiply(10, MINUTE_MS)
 /** A refused org waits this long, well inside the backfill, so the window it kept is still read. */
-const INGEST_REFUSED_HOLD_MS = 20 * MINUTE_MS
+const INGEST_REFUSED_HOLD_MS = Num.multiply(20, MINUTE_MS)
 /** One request per branch per tick; a runaway org cannot spend the whole API allowance. */
 const MAX_BRANCHES_PER_ORG = 150
 const BRANCH_CONCURRENCY = 4
@@ -96,7 +97,8 @@ const toPersistenceError = makePersistenceErrorMapper(
 )
 
 /** The start of the last minute PlanetScale has finished filling. */
-const lastCompleteMinute = (now: number) => now - LAG_MS - ((now - LAG_MS) % MINUTE_MS)
+const lastCompleteMinute = (now: number) =>
+	Num.subtract(Num.subtract(now, LAG_MS), Num.remainder(Num.subtract(now, LAG_MS), MINUTE_MS))
 
 /** A managed target scraping with a stored service token: Prometheus already has the branch. */
 export const scrapesWithToken = (target: ScrapeTargetRow | null) =>
@@ -250,8 +252,14 @@ export class PlanetScaleMetricsService extends Context.Service<
 			// The last complete minute; `to` covers the whole of it.
 			const endMs = lastCompleteMinute(now)
 			// A branch with no watermark starts no earlier than where a pause left the org.
-			const firstStartMs = Math.max(endMs - FIRST_WINDOW_MS, pausedUntil ?? 0)
-			const startMs = Math.max(watermarkAt ?? firstStartMs, endMs - MAX_BACKFILL_MS)
+			const firstStartMs = Num.ReducerMax.combine(
+				Num.subtract(endMs, FIRST_WINDOW_MS),
+				pausedUntil ?? 0,
+			)
+			const startMs = Num.ReducerMax.combine(
+				watermarkAt ?? firstStartMs,
+				Num.subtract(endMs, MAX_BACKFILL_MS),
+			)
 			if (startMs > endMs) return 0
 			const response = yield* callApi(
 				connection,
@@ -270,10 +278,10 @@ export class PlanetScaleMetricsService extends Context.Service<
 				ApiMetricSeries,
 				`metrics of ${branch.database}/${branch.branch}`,
 			)(response)
-			const nextStartMs = endMs + MINUTE_MS
+			const nextStartMs = Num.sum(endMs, MINUTE_MS)
 			const rows = apiMetricRows(branch, series, {
-				fromSeconds: startMs / 1000,
-				untilSeconds: nextStartMs / 1000,
+				fromSeconds: Num.divideUnsafe(startMs, 1000),
+				untilSeconds: Num.divideUnsafe(nextStartMs, 1000),
 			})
 			if (rows.length > 0) {
 				yield* ingest.send({
@@ -320,7 +328,7 @@ export class PlanetScaleMetricsService extends Context.Service<
 			// A paused source reads nothing; its branches' watermarks follow the clock so a resume starts at now.
 			// The org row ("") carries the same frontier for branches that have never been polled.
 			const followClock = Effect.gen(function* () {
-				const nextStartMs = lastCompleteMinute(now) + MINUTE_MS
+				const nextStartMs = Num.sum(lastCompleteMinute(now), MINUTE_MS)
 				yield* dbExecute((db) =>
 					Effect.gen(function* () {
 						yield* db.run(
@@ -416,7 +424,7 @@ export class PlanetScaleMetricsService extends Context.Service<
 						// Billing or a refused key: the org's state, recorded on the branch but not a fault.
 						if (rows instanceof IngestRefused) {
 							const error = rows.error.message
-							yield* lease.hold(lease.now + INGEST_REFUSED_HOLD_MS)
+							yield* lease.hold(Num.sum(lease.now, INGEST_REFUSED_HOLD_MS))
 							yield* recordBranch(connection, branch, { error }).pipe(
 								Effect.ignore({ log: "Warn" }),
 							)
@@ -459,10 +467,8 @@ export class PlanetScaleMetricsService extends Context.Service<
 				result._tag === "Failed" ? [result.error] : [],
 			)
 			const deferred = Arr.filter(results, (result) => result._tag === "Deferred").length
-			const rows = Arr.reduce(
-				results,
-				0,
-				(sum, result) => sum + (result._tag === "Ingested" ? result.rows : 0),
+			const rows = Arr.reduce(results, 0, (sum, result) =>
+				Num.sum(sum, result._tag === "Ingested" ? result.rows : 0),
 			)
 			const finishedAt = yield* Clock.currentTimeMillis
 			yield* lease.write(
@@ -493,7 +499,8 @@ export class PlanetScaleMetricsService extends Context.Service<
 
 		const pollAll = Effect.gen(function* () {
 			// The lane's inventory and webhook sync already ran; leave room before its deadline.
-			const deadlineMs = (yield* Clock.currentTimeMillis) + POLL_BUDGET_MS
+			const currentTimeMs = yield* Clock.currentTimeMillis
+			const deadlineMs = Num.sum(currentTimeMs, POLL_BUDGET_MS)
 			const connections = yield* dbExecute((db) => db.run(PG.from(PlanetscaleConnections).select()))
 			// A broken org must not stop the fleet.
 			const outcomes = yield* pollFleet(connections, (connection) => pollOrg(connection, deadlineMs), {
@@ -505,8 +512,8 @@ export class PlanetScaleMetricsService extends Context.Service<
 			return {
 				orgs: connections.length,
 				polled: polled.length,
-				branches: Arr.reduce(polled, 0, (sum, outcome) => sum + outcome.branches),
-				rowsIngested: Arr.reduce(polled, 0, (sum, outcome) => sum + outcome.rows),
+				branches: Arr.reduce(polled, 0, (sum, outcome) => Num.sum(sum, outcome.branches)),
+				rowsIngested: Arr.reduce(polled, 0, (sum, outcome) => Num.sum(sum, outcome.rows)),
 				failures: Arr.filter(polled, (outcome) => outcome.failed).length,
 			}
 		}).pipe(Effect.withSpan("PlanetScaleMetricsService.pollAll"))

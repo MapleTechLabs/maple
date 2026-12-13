@@ -6,7 +6,7 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatDurationFromMs, toSecondTimestamp, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import {
 	MAX_ANY_SPAN_FILTERS,
 	MAX_ANY_SPAN_WINDOW_HOURS,
@@ -300,7 +300,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					limit: params.limit,
 					hasMore,
 					...(hasMore
-						? { nextOffset: result.pagination.nextOffset ?? params.offset + spans.length }
+						? { nextOffset: result.pagination.nextOffset ?? Num.sum(params.offset, spans.length) }
 						: undefined),
 				},
 				// No spanCount: these rows read one span per trace and cannot count the rest.

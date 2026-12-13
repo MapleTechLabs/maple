@@ -4,7 +4,7 @@ import {
 	type WhereClauseAutocompleteResult,
 } from "./query-builder/where-clause-autocomplete"
 import type { QueryBuilderDataSource } from "@maple/query-model"
-import { Effect, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { eventsFilterMap } from "@maple/views/lib/dom-events"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
@@ -228,16 +228,16 @@ const LISTBOX_MIN_SPACE_BELOW = 160
 
 /** Below the textarea, or above when there is more room there. */
 export const listboxStyle = (anchor: AnchorRect): Readonly<Record<string, string>> => {
-	const spaceBelow = anchor.viewportHeight - anchor.bottom - LISTBOX_GAP
-	const spaceAbove = anchor.top - LISTBOX_GAP
+	const spaceBelow = Num.subtract(Num.subtract(anchor.viewportHeight, anchor.bottom), LISTBOX_GAP)
+	const spaceAbove = Num.subtract(anchor.top, LISTBOX_GAP)
 	const flipUp = spaceBelow < LISTBOX_MIN_SPACE_BELOW && spaceAbove > spaceBelow
 	const available = flipUp ? spaceAbove : spaceBelow
 	return {
 		left: `${anchor.left}px`,
 		width: `${anchor.width}px`,
-		"max-height": `${Math.max(0, Math.min(LISTBOX_MAX_HEIGHT, available - LISTBOX_GAP))}px`,
+		"max-height": `${Num.ReducerMax.combine(0, Num.ReducerMin.combine(LISTBOX_MAX_HEIGHT, Num.subtract(available, LISTBOX_GAP)))}px`,
 		...(flipUp
-			? { bottom: `${anchor.viewportHeight - anchor.top + LISTBOX_GAP}px` }
-			: { top: `${anchor.bottom + LISTBOX_GAP}px` }),
+			? { bottom: `${Num.sum(Num.subtract(anchor.viewportHeight, anchor.top), LISTBOX_GAP)}px` }
+			: { top: `${Num.sum(anchor.bottom, LISTBOX_GAP)}px` }),
 	}
 }

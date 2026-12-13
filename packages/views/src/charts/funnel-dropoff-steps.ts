@@ -1,7 +1,7 @@
 import { asFiniteNumber, cellText, toBreakdownRows } from "./series/breakdown-rows"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // The step derivation of `FunnelDropoffChart`: one column per step, with timing and leavers when the
 // route sends them.
@@ -32,16 +32,19 @@ type Row = Readonly<Record<string, unknown>>
 /** Coarse, human durations. */
 export const fmtSpan = (ms: number): string => {
 	if (!Number.isFinite(ms) || ms <= 0) return EMPTY_VALUE
-	const s = Math.round(ms / 1000)
+	const s = Num.round(Num.divideUnsafe(ms, 1000), 0)
 	if (s < 60) return `${s}s`
 	// Under ten minutes the seconds are the difference between a p50 and a p90.
-	if (s < 600) return s % 60 === 0 ? `${s / 60}m` : `${Math.floor(s / 60)}m ${s % 60}s`
-	const m = Math.round(s / 60)
+	if (s < 600)
+		return Num.remainder(s, 60) === 0
+			? `${Num.divideUnsafe(s, 60)}m`
+			: `${Math.floor(Num.divideUnsafe(s, 60))}m ${Num.remainder(s, 60)}s`
+	const m = Num.round(Num.divideUnsafe(s, 60), 0)
 	if (m < 60) return `${m}m`
-	const h = Math.floor(m / 60)
-	if (h < 24) return m % 60 === 0 ? `${h}h` : `${h}h ${m % 60}m`
-	const d = Math.floor(h / 24)
-	return h % 24 === 0 ? `${d}d` : `${d}d ${h % 24}h`
+	const h = Math.floor(Num.divideUnsafe(m, 60))
+	if (h < 24) return Num.remainder(m, 60) === 0 ? `${h}h` : `${h}h ${Num.remainder(m, 60)}m`
+	const d = Math.floor(Num.divideUnsafe(h, 24))
+	return Num.remainder(h, 24) === 0 ? `${d}d` : `${d}d ${Num.remainder(h, 24)}h`
 }
 
 const isRecord = (entry: unknown): entry is Row => typeof entry === "object" && entry !== null
@@ -75,21 +78,21 @@ const groupedSteps = (rows: ReadonlyArray<Row>, valueField: string) => {
 		}
 		const value = asFiniteNumber(row[valueField])
 		const group = String(row.group)
-		step.byGroup.set(group, (step.byGroup.get(group) ?? 0) + value)
-		step.value += value
+		step.byGroup.set(group, Num.sum(step.byGroup.get(group) ?? 0, value))
+		step.value = Num.sum(step.value, value)
 	})
 	const colors = resolveSeriesColors(groups)
 	const first = byName.get(order[0] ?? "")?.value ?? 0
 	const steps = Arr.map(order, (name, index): Step => {
 		const step = byName.get(name) ?? { value: 0, byGroup: new Map<string, number>() }
-		const prev = index > 0 ? byName.get(order[index - 1] ?? "") : undefined
+		const prev = index > 0 ? byName.get(order[Num.decrement(index)] ?? "") : undefined
 		return {
 			name,
 			unnamed: name === "(no value)",
 			value: step.value,
-			ofFirst: first > 0 ? step.value / first : 0,
-			ofPrev: prev !== undefined && prev.value > 0 ? step.value / prev.value : null,
-			dropped: prev !== undefined ? Math.max(0, prev.value - step.value) : 0,
+			ofFirst: first > 0 ? Num.divideUnsafe(step.value, first) : 0,
+			ofPrev: prev !== undefined && prev.value > 0 ? Num.divideUnsafe(step.value, prev.value) : null,
+			dropped: prev !== undefined ? Num.ReducerMax.combine(0, Num.subtract(prev.value, step.value)) : 0,
 			leavers: [],
 			groups: Arr.map(groups, (group) => ({
 				name: group,
@@ -117,12 +120,13 @@ export const toSteps = (source: ReadonlyArray<Row>, valueField: string): Dropoff
 		legend: [],
 		steps: Arr.map(rows, (row, index): Step => {
 			const raw = source[index] ?? {}
-			const prev = rows[index - 1]
+			const prev = rows[Num.decrement(index)]
 			return {
 				...row,
-				ofFirst: first > 0 ? row.value / first : 0,
-				ofPrev: prev !== undefined && prev.value > 0 ? row.value / prev.value : null,
-				dropped: prev !== undefined ? Math.max(0, prev.value - row.value) : 0,
+				ofFirst: first > 0 ? Num.divideUnsafe(row.value, first) : 0,
+				ofPrev: prev !== undefined && prev.value > 0 ? Num.divideUnsafe(row.value, prev.value) : null,
+				dropped:
+					prev !== undefined ? Num.ReducerMax.combine(0, Num.subtract(prev.value, row.value)) : 0,
 				p50Ms: optionalNumber(raw.p50Ms),
 				p90Ms: optionalNumber(raw.p90Ms),
 				leavers: toLeavers(raw.leavers),
@@ -135,14 +139,14 @@ export const toSteps = (source: ReadonlyArray<Row>, valueField: string): Dropoff
 /** `leaverRows`: the top leavers as shares of everyone who dropped, the remainder as "Other". */
 export const leaverRows = (leavers: ReadonlyArray<Leaver>, dropped: number) => {
 	const shown = leavers.slice(0, LEAVERS_SHOWN)
-	const named = Arr.reduce(shown, 0, (acc, entry) => acc + entry.count)
+	const named = Arr.reduce(shown, 0, (acc, entry) => Num.sum(acc, entry.count))
 	const rows = Arr.map(shown, (entry) => ({
 		name: entry.name === "" ? ENDED_LABEL : entry.name,
 		ended: entry.name === "",
-		share: Math.min(1, entry.count / dropped),
+		share: Num.ReducerMin.combine(1, Num.divideUnsafe(entry.count, dropped)),
 	}))
-	const rest = dropped - named
+	const rest = Num.subtract(dropped, named)
 	return rest > 0 && leavers.length > LEAVERS_SHOWN
-		? [...rows, { name: "Other", ended: true, share: rest / dropped }]
+		? [...rows, { name: "Other", ended: true, share: Num.divideUnsafe(rest, dropped) }]
 		: rows
 }

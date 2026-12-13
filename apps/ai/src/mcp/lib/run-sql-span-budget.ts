@@ -1,4 +1,4 @@
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { rawBreakdownSpanVerdict } from "@maple/query-engine/runtime"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -19,7 +19,7 @@ export const ATTRIBUTE_SCAN_SPAN_BUDGET = 30_000_000
 export const VALUE_SEARCH_COST = 1.5
 
 /** At or under an hour the estimate costs more than the scans it would stop. */
-const MIN_ESTIMATED_RANGE_MS = 60 * 60 * 1000
+const MIN_ESTIMATED_RANGE_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 export interface AttributeScan {
 	readonly startTime: string
@@ -88,7 +88,7 @@ const serviceFilter = (sql: string): Option.Option<ReadonlyArray<string> | undef
 	const [only, ...others] = filters
 	if (only === undefined || others.length > 0) return Option.none()
 	const op = Str.toUpperCase(only[1] ?? "")
-	const rest = Str.slice((only.index ?? 0) + only[0].length)(sql)
+	const rest = Str.slice(Num.sum(only.index ?? 0, only[0].length))(sql)
 	if (op === "=") {
 		const value = Str.match(/^\s*'((?:[^'\\]|\\.)*)'/)(rest)
 		return Option.map(value, (m) => [m[1] ?? ""])
@@ -122,7 +122,7 @@ export const attributeScanOf = (
 	const own = window.applied ? undefined : literalWindow(sql)
 	const range = window.applied ? window : own
 	if (range === undefined) return undefined
-	if (toMs(range.endTime) - toMs(range.startTime) <= MIN_ESTIMATED_RANGE_MS) return undefined
+	if (Num.subtract(toMs(range.endTime), toMs(range.startTime)) <= MIN_ESTIMATED_RANGE_MS) return undefined
 	const services = serviceFilter(sql)
 	if (Option.isNone(services)) return undefined
 	return {
@@ -136,7 +136,9 @@ export const attributeScanOf = (
 
 /** The spans a scan of this shape gets through before the time limit. */
 export const budgetFor = (scan: AttributeScan): number =>
-	scan.valueSearch ? Math.round(ATTRIBUTE_SCAN_SPAN_BUDGET / VALUE_SEARCH_COST) : ATTRIBUTE_SCAN_SPAN_BUDGET
+	scan.valueSearch
+		? Num.round(Num.divideUnsafe(ATTRIBUTE_SCAN_SPAN_BUDGET, VALUE_SEARCH_COST), 0)
+		: ATTRIBUTE_SCAN_SPAN_BUDGET
 
 /** Shortest window offered, so a refusal never suggests a few seconds. */
 const MIN_SUGGESTED_MINUTES = 5
@@ -151,12 +153,17 @@ export const fittingWindow = (
 	budget = budgetFor(scan),
 ): { readonly startTime: string; readonly endTime: string } | undefined => {
 	const endMs = toMs(scan.endTime)
-	const rangeMinutes = (endMs - toMs(scan.startTime)) / 60_000
+	const rangeMinutes = Num.divideUnsafe(Num.subtract(endMs, toMs(scan.startTime)), 60_000)
 	// Multiply first, as rawBreakdownSpanVerdict does, so an exact fit does not land just under.
-	const minutes = Math.floor((budget * rangeMinutes) / Math.max(1, estimatedSpans))
-	const fitted = minutes >= 60 ? Math.floor(minutes / 60) * 60 : minutes
+	const minutes = Math.floor(
+		Num.divideUnsafe(Num.multiply(budget, rangeMinutes), Num.ReducerMax.combine(1, estimatedSpans)),
+	)
+	const fitted = minutes >= 60 ? Num.multiply(Math.floor(Num.divideUnsafe(minutes, 60)), 60) : minutes
 	if (fitted < MIN_SUGGESTED_MINUTES) return undefined
-	return { startTime: formatWarehouseDateTime(endMs - fitted * 60_000), endTime: scan.endTime }
+	return {
+		startTime: formatWarehouseDateTime(Num.subtract(endMs, Num.multiply(fitted, 60_000))),
+		endTime: scan.endTime,
+	}
 }
 
 /** The SQL with its own lower Timestamp bound moved to `startTime`; undefined when it has no single one. */
@@ -164,21 +171,28 @@ export const withLowerBound = (sql: string, startTime: string): string | undefin
 	const [bound, ...others] = Arr.fromIterable(Str.matchAll(LOWER_BOUND)(sql))
 	if (bound === undefined || others.length > 0) return undefined
 	// LOWER_BOUND always holds a quoted literal.
-	const at = (bound.index ?? 0) + Option.getOrElse(Str.indexOf("'")(bound[0]), () => 0)
-	return `${Str.slice(0, at)(sql)}'${startTime}'${Str.slice((bound.index ?? 0) + bound[0].length)(sql)}`
+	const at = Num.sum(
+		bound.index ?? 0,
+		Option.getOrElse(Str.indexOf("'")(bound[0]), () => 0),
+	)
+	return `${Str.slice(0, at)(sql)}'${startTime}'${Str.slice(Num.sum(bound.index ?? 0, bound[0].length))(sql)}`
 }
 
 const compact = (n: number): string =>
-	n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${Math.round(n / 1e6)}M` : String(Math.round(n))
+	n >= 1e9
+		? `${Num.divideUnsafe(n, 1e9).toFixed(1)}B`
+		: n >= 1e6
+			? `${Num.round(Num.divideUnsafe(n, 1e6), 0)}M`
+			: String(Num.round(n, 0))
 
 const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`
 
 const describeMinutes = (minutes: number) =>
 	minutes < 60
 		? plural(minutes, "minute")
-		: minutes >= 48 * 60 && minutes % (24 * 60) === 0
-			? plural(minutes / (24 * 60), "day")
-			: plural(Math.floor(minutes / 60), "hour")
+		: minutes >= Num.multiply(48, 60) && Num.remainder(minutes, Num.multiply(24, 60)) === 0
+			? plural(Num.divideUnsafe(minutes, Num.multiply(24, 60)), "day")
+			: plural(Math.floor(Num.divideUnsafe(minutes, 60)), "hour")
 
 type Window = { readonly startTime: string; readonly endTime: string }
 
@@ -199,7 +213,10 @@ export const spanBudgetMessage = (
 	const minutes =
 		window === undefined
 			? undefined
-			: Math.round((toMs(window.endTime) - toMs(window.startTime)) / 60_000)
+			: Num.round(
+					Num.divideUnsafe(Num.subtract(toMs(window.endTime), toMs(window.startTime)), 60_000),
+					0,
+				)
 	const narrower =
 		window === undefined || minutes === undefined
 			? "Narrow the window to a few minutes"
@@ -207,10 +224,11 @@ export const spanBudgetMessage = (
 				? `Narrow the query's Timestamp bounds to ${describeMinutes(minutes)} or less (from '${window.startTime}')`
 				: `Narrow the window to ${describeMinutes(minutes)} or less (start_time='${window.startTime}', end_time='${window.endTime}')`
 	return (
-		`Not run: ${scan.startTime} to ${scan.endTime} holds about ${compact(estimatedSpans)} spans ${who}, and ` +
-		(scan.valueSearch ? "searching inside attribute values " : "reading span attributes ") +
-		`gets through about ${compact(budget)} before run_sql's 10-second limit. ${narrower}` +
-		(scan.services === undefined ? ", or filter on `ServiceName = '...'`" : "") +
+		`${
+			`Not run: ${scan.startTime} to ${scan.endTime} holds about ${compact(estimatedSpans)} spans ${who}, and ` +
+			(scan.valueSearch ? "searching inside attribute values " : "reading span attributes ") +
+			`gets through about ${compact(budget)} before run_sql's 10-second limit. ${narrower}`
+		}${scan.services === undefined ? ", or filter on `ServiceName = '...'`" : ""}` +
 		". Rollups answer most counts without reading attributes: service_endpoint_details_hourly (per HTTP route and status), " +
 		"service_operations_hourly (per span name), trace_list_mv (one root span per trace, with HttpRoute/HttpMethod/HttpStatusCode but no SpanAttributes, ResourceAttributes or ParentSpanId), " +
 		"ai_trace_index (agent spans), attribute_values_hourly (which values a key takes)."

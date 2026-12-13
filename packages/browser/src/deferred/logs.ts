@@ -1,67 +1,13 @@
-import { consentAllowedSince, hasConsent, ingestHeaders, sdkHint } from "@maple/browser-session"
+import { ingestHeaders, sdkHint } from "@maple/browser-session"
 import { ROOT_CONTEXT, trace } from "@opentelemetry/api"
 import type { ResolvedConfig } from "../config"
+import { ConsentExporter } from "../consent"
 import { attachLogSink, detachLogSink } from "../logs"
 import { newestFirstOnExit, OtlpExporter } from "../otlp"
-import {
-	BatchLogRecordProcessor,
-	LoggerProvider,
-	type LogRecordExporter,
-	type ReadableLogRecord,
-} from "../sdk/logs"
+import { BatchLogRecordProcessor, LoggerProvider, type ReadableLogRecord } from "../sdk/logs"
 import { JsonLogsSerializer } from "../sdk/otlp-json"
-import { ExportResultCode } from "../sdk/span"
 import { resourceAttributes } from "../tracing"
 import { SDK_NAME, SDK_VERSION } from "../version"
-
-/** Same rule as spans: drop records made while consent was absent, even if it is granted by flush time. */
-class ConsentLogExporter implements LogRecordExporter {
-	constructor(private readonly inner: LogRecordExporter) {}
-
-	export(logs: ReadableLogRecord[], callback: (result: { code: number; error?: Error }) => void): void {
-		const since = consentAllowedSince()
-		const eligible =
-			hasConsent() && Number.isFinite(since)
-				? logs.filter((log) => log.hrTime[0] * 1_000 + log.hrTime[1] / 1_000_000 >= since)
-				: []
-		if (eligible.length === 0) {
-			callback({ code: 0 })
-			return
-		}
-		this.inner.export(eligible, callback)
-	}
-
-	forceFlush(): Promise<void> {
-		return this.inner.forceFlush?.() ?? Promise.resolve()
-	}
-
-	shutdown(): Promise<void> {
-		return this.inner.shutdown()
-	}
-}
-
-/** Hands batches the exporter gave up on to the offline queue. */
-class OfflineLogExporter implements LogRecordExporter {
-	constructor(
-		private readonly inner: LogRecordExporter,
-		private readonly stash: (logs: ReadableLogRecord[]) => void,
-	) {}
-
-	export(logs: ReadableLogRecord[], callback: (result: { code: number; error?: Error }) => void): void {
-		this.inner.export(logs, (result) => {
-			if (result.code !== ExportResultCode.SUCCESS) this.stash(logs)
-			callback(result)
-		})
-	}
-
-	forceFlush(): Promise<void> {
-		return this.inner.forceFlush?.() ?? Promise.resolve()
-	}
-
-	shutdown(): Promise<void> {
-		return this.inner.shutdown()
-	}
-}
 
 /** Start the logs pipeline and drain the eager queue into it. Returns a shutdown. */
 export function startLogs(
@@ -72,17 +18,14 @@ export function startLogs(
 		`${config.endpoint}/v1/logs`,
 		ingestHeaders({ ingestKey: config.ingestKey, sdk: sdkHint(SDK_NAME, SDK_VERSION) }),
 		JsonLogsSerializer,
+		stashOffline,
 	)
 	// Set from `pagehide` until that flush settles: the processor exports a few
 	// microtasks after the event, so the unload has to be remembered for it.
 	let leaving = false
-	const exporter = new ConsentLogExporter(
-		newestFirstOnExit(
-			stashOffline ? new OfflineLogExporter(otlp, stashOffline) : otlp,
-			JsonLogsSerializer,
-			0,
-			() => leaving,
-		),
+	const exporter = new ConsentExporter(
+		newestFirstOnExit(otlp, JsonLogsSerializer, 0, () => leaving),
+		(log) => log.hrTime,
 	)
 	// The browser processor flushes on `visibilitychange → hidden` itself, but listens
 	// for `pagehide` on the document, where it never fires. Registered after the

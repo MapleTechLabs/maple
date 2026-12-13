@@ -1,5 +1,5 @@
 import { cloudflareDatasetUnavailable } from "@maple/domain/cloudflare-analytics"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { DatasetSettings, WORKERS_DATASET, zoneChunkSizeFor } from "./queries"
 import {
 	type CloudflareAnalyticsStateRow,
@@ -9,24 +9,24 @@ import {
 	ACCOUNT_DATASETS,
 } from "./datasets"
 
-const BUCKET_MS = 5 * 60_000
+const BUCKET_MS = Num.multiply(5, 60_000)
 /** Never query buckets younger than this — ABR data needs a few minutes to become complete. */
-export const SAFETY_LAG_MS = 10 * 60_000
+export const SAFETY_LAG_MS = Num.multiply(10, 60_000)
 /**
  * A caught-up row waits until this much is pending before its next head poll. Cloudflare's
  * limiter charges per zone x dataset, not per time span, so a 15-min window costs the same as a
  * 5-min one: polling every third tick cuts steady-state spend 3x.
  */
-const MIN_HEAD_WINDOW_MS = 15 * 60_000
+const MIN_HEAD_WINDOW_MS = Num.multiply(15, 60_000)
 /** How far back the first poll reaches (further bounded by the plan's `notOlderThan`). */
-export const BACKFILL_MS = 24 * 60 * 60_000
+export const BACKFILL_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 /** How far a backlogged head may lag before its oldest buckets are skipped (see `headFloor`). */
-const HEAD_MAX_LAG_MS = 3 * 24 * 60 * 60_000
+const HEAD_MAX_LAG_MS = Num.multiply(Num.multiply(Num.multiply(3, 24), 60), 60_000)
 /**
  * Max window per GraphQL call. 12 buckets × worst-case ~200 (cacheStatus × status) groups stays
  * comfortably under Cloudflare's 5000-rows-per-selection cap.
  */
-const MAX_WINDOW_MS = 60 * 60_000
+const MAX_WINDOW_MS = Num.multiply(60, 60_000)
 /**
  * Adaptive per-GRANT call cap per tick (additive increase, multiplicative decrease). Cloudflare
  * meters GraphQL per holder (300 queries per 5 min by default) and returns no remaining-budget
@@ -40,8 +40,8 @@ const GRANT_CAP_FLOOR = 5
 /** Half the default 300/5min holder limit, so our own polling never takes all of it. */
 const GRANT_CAP_CEILING = 150
 const GRANT_CAP_STEP = 5
-const SETTINGS_TTL_MS = 24 * 60 * 60_000
-export const floorToBucket = (ms: number) => ms - (ms % BUCKET_MS)
+const SETTINGS_TTL_MS = Num.multiply(Num.multiply(24, 60), 60_000)
+export const floorToBucket = (ms: number) => Num.subtract(ms, Num.remainder(ms, BUCKET_MS))
 
 interface PollWindow {
 	readonly start: number
@@ -60,8 +60,10 @@ const parseStoredSettings = (settingsJson: string | null): ParsedSettings => {
 	return Option.match(decodeStoredSettings(settingsJson), {
 		onNone: () => ({ notOlderThanMs: null, maxDurationMs: null }),
 		onSome: (parsed) => ({
-			notOlderThanMs: typeof parsed.notOlderThan === "number" ? parsed.notOlderThan * 1000 : null,
-			maxDurationMs: typeof parsed.maxDuration === "number" ? parsed.maxDuration * 1000 : null,
+			notOlderThanMs:
+				typeof parsed.notOlderThan === "number" ? Num.multiply(parsed.notOlderThan, 1000) : null,
+			maxDurationMs:
+				typeof parsed.maxDuration === "number" ? Num.multiply(parsed.maxDuration, 1000) : null,
 		}),
 	})
 }
@@ -69,16 +71,18 @@ const parseStoredSettings = (settingsJson: string | null): ParsedSettings => {
 /** Per-query window cap: never exceed {@link MAX_WINDOW_MS}, and honor the plan's `maxDuration`. */
 const maxWindowMs = (row: CloudflareAnalyticsStateRow): number => {
 	const settings = parseStoredSettings(row.settingsJson)
-	return Math.min(MAX_WINDOW_MS, settings.maxDurationMs ?? MAX_WINDOW_MS)
+	return Num.ReducerMin.combine(MAX_WINDOW_MS, settings.maxDurationMs ?? MAX_WINDOW_MS)
 }
 
 /** Oldest bucket the backfill may reach: the 24h floor, further bounded by the plan's `notOlderThan`. */
 const backfillFloor = (row: CloudflareAnalyticsStateRow, now: number): number => {
 	const settings = parseStoredSettings(row.settingsJson)
 	const retentionFloor =
-		settings.notOlderThanMs != null ? floorToBucket(now - settings.notOlderThanMs) + BUCKET_MS : null
-	const start = floorToBucket(now - SAFETY_LAG_MS - BACKFILL_MS)
-	return retentionFloor != null ? Math.max(start, retentionFloor) : start
+		settings.notOlderThanMs != null
+			? Num.sum(floorToBucket(Num.subtract(now, settings.notOlderThanMs)), BUCKET_MS)
+			: null
+	const start = floorToBucket(Num.subtract(Num.subtract(now, SAFETY_LAG_MS), BACKFILL_MS))
+	return retentionFloor != null ? Num.ReducerMax.combine(start, retentionFloor) : start
 }
 
 /**
@@ -89,9 +93,9 @@ const backfillFloor = (row: CloudflareAnalyticsStateRow, now: number): number =>
 const headFloor = (row: CloudflareAnalyticsStateRow, now: number): number => {
 	const { notOlderThanMs } = parseStoredSettings(row.settingsJson)
 	if (notOlderThanMs == null) return backfillFloor(row, now)
-	return Math.max(
-		floorToBucket(now - SAFETY_LAG_MS - HEAD_MAX_LAG_MS),
-		floorToBucket(now - notOlderThanMs) + BUCKET_MS,
+	return Num.ReducerMax.combine(
+		floorToBucket(Num.subtract(Num.subtract(now, SAFETY_LAG_MS), HEAD_MAX_LAG_MS)),
+		Num.sum(floorToBucket(Num.subtract(now, notOlderThanMs)), BUCKET_MS),
 	)
 }
 
@@ -105,17 +109,19 @@ const headFloor = (row: CloudflareAnalyticsStateRow, now: number): number => {
  * apart (one chunk rate-limited, its siblings not) share windows again and batch into full documents.
  */
 const headWindow = (row: CloudflareAnalyticsStateRow, now: number): PollWindow | null => {
-	const effectiveEnd = floorToBucket(now - SAFETY_LAG_MS)
+	const effectiveEnd = floorToBucket(Num.subtract(now, SAFETY_LAG_MS))
 	const window = maxWindowMs(row)
-	const start = floorToBucket(Math.max(row.watermarkAt ?? effectiveEnd - window, headFloor(row, now)))
-	const fullEnd = start + window
+	const start = floorToBucket(
+		Num.ReducerMax.combine(row.watermarkAt ?? Num.subtract(effectiveEnd, window), headFloor(row, now)),
+	)
+	const fullEnd = Num.sum(start, window)
 	if (fullEnd >= effectiveEnd) {
-		return effectiveEnd - start < Math.min(MIN_HEAD_WINDOW_MS, window)
+		return Num.subtract(effectiveEnd, start) < Num.ReducerMin.combine(MIN_HEAD_WINDOW_MS, window)
 			? null
 			: { start, end: effectiveEnd }
 	}
 	const grid = floorToBucket(window)
-	return { start, end: grid < BUCKET_MS ? fullEnd : fullEnd - (fullEnd % grid) }
+	return { start, end: grid < BUCKET_MS ? fullEnd : Num.subtract(fullEnd, Num.remainder(fullEnd, grid)) }
 }
 
 /**
@@ -128,7 +134,7 @@ const backfillWindow = (row: CloudflareAnalyticsStateRow, now: number): PollWind
 	const floor = backfillFloor(row, now)
 	const end = floorToBucket(row.backfillAt)
 	if (end <= floor) return null
-	const start = Math.max(floorToBucket(end - maxWindowMs(row)), floor)
+	const start = Num.ReducerMax.combine(floorToBucket(Num.subtract(end, maxWindowMs(row))), floor)
 	if (end <= start) return null
 	return { start, end }
 }
@@ -241,7 +247,9 @@ export const buildWorkItems = (rows: ReadonlyArray<CloudflareAnalyticsStateRow>,
 		return items
 	}
 	// Stable sort: equal windows keep the zone-then-account registry order.
-	const head = [...planPass("head", headWindow)].sort((a, b) => a.window.start - b.window.start)
+	const head = [...planPass("head", headWindow)].sort((a, b) =>
+		Num.subtract(a.window.start, b.window.start),
+	)
 	return [...head, ...planPass("backfill", backfillWindow)]
 }
 
@@ -266,7 +274,7 @@ export const planAccountBudgets = (
 	zoneSettings: ReadonlyMap<string, ZoneWatchSettings>,
 ): Array<AccountBudget> => {
 	// Zero once accounts outnumber the budget: then the oldest-first order alone rotates them.
-	const fairShare = Math.floor(grantCap / Math.max(1, accountIds.length))
+	const fairShare = Math.floor(Num.divideUnsafe(grantCap, Num.ReducerMax.combine(1, accountIds.length)))
 	const planned = Arr.map(accountIds, (accountId) => {
 		const accountRows = Arr.filter(rows, (row) => row.accountId === accountId)
 		const head = Arr.filter(buildWorkItems(accountRows, now), (item) => item.phase === "head")
@@ -280,18 +288,25 @@ export const planAccountBudgets = (
 			)
 		return {
 			accountId,
-			oldest: Arr.reduce(head, Infinity, (min, item) => Math.min(min, item.window.start)),
-			reserve: needsCall ? Math.min(fairShare, Math.max(1, head.length)) : 0,
+			oldest: Arr.reduce(head, Infinity, (min, item) => Num.ReducerMin.combine(min, item.window.start)),
+			reserve: needsCall
+				? Num.ReducerMin.combine(fairShare, Num.ReducerMax.combine(1, head.length))
+				: 0,
 		}
 	}).sort((a, b) => (a.oldest === b.oldest ? 0 : a.oldest < b.oldest ? -1 : 1))
 	return Arr.map(planned, ({ accountId }, index) => ({
 		accountId,
-		callLimit:
-			grantCap - Arr.reduce(planned.slice(index + 1), 0, (sum, account) => sum + account.reserve),
+		callLimit: Num.subtract(
+			grantCap,
+			Arr.reduce(planned.slice(Num.increment(index)), 0, (sum, account) =>
+				Num.sum(sum, account.reserve),
+			),
+		),
 	}))
 }
 
-const clampGrantCap = (cap: number) => Math.min(GRANT_CAP_CEILING, Math.max(GRANT_CAP_FLOOR, cap))
+const clampGrantCap = (cap: number) =>
+	Num.ReducerMin.combine(GRANT_CAP_CEILING, Num.ReducerMax.combine(GRANT_CAP_FLOOR, cap))
 
 /** The org's current cap: the lowest one stored on its workers anchor rows, else the start value. */
 export const grantCapOf = (rows: ReadonlyArray<CloudflareAnalyticsStateRow>): number => {
@@ -300,7 +315,7 @@ export const grantCapOf = (rows: ReadonlyArray<CloudflareAnalyticsStateRow>): nu
 			? [row.grantCallCap]
 			: [],
 	)
-	return clampGrantCap(stored.length === 0 ? GRANT_CAP_INITIAL : Math.min(...stored))
+	return clampGrantCap(stored.length === 0 ? GRANT_CAP_INITIAL : Num.ReducerMin.combineAll(stored))
 }
 
 /**
@@ -312,7 +327,13 @@ export const nextGrantCap = (
 	cap: number,
 	tick: { readonly rateLimited: boolean; readonly callsMade: number },
 ) =>
-	clampGrantCap(tick.rateLimited ? Math.floor(cap / 2) : tick.callsMade >= cap ? cap + GRANT_CAP_STEP : cap)
+	clampGrantCap(
+		tick.rateLimited
+			? Math.floor(Num.divideUnsafe(cap, 2))
+			: tick.callsMade >= cap
+				? Num.sum(cap, GRANT_CAP_STEP)
+				: cap,
+	)
 
 /** The customer's zone choice for one account. An account without a stored row watches everything. */
 export interface ZoneWatchSettings {
@@ -337,4 +358,4 @@ export const needsSettingsProbe = (
 ): boolean =>
 	(row.enabled || cloudflareDatasetUnavailable(row.settingsJson)) &&
 	(DATASET_BY_ID.get(row.dataset)?.scope !== "zone" || isZoneWatched(watch, row.zoneId)) &&
-	(row.settingsFetchedAt == null || now - row.settingsFetchedAt > SETTINGS_TTL_MS)
+	(row.settingsFetchedAt == null || Num.subtract(now, row.settingsFetchedAt) > SETTINGS_TTL_MS)

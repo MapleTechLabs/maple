@@ -19,7 +19,7 @@ import { SegmentedBar } from "@maple/views/kit/Meter"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { AxisTick, SessionAxis } from "../model/kit/session-axis"
 import { TOKEN_BUCKETS } from "../model/kit/token-buckets"
 import { FailedBadge } from "./Kit"
@@ -40,7 +40,7 @@ export const COL_DUR = "w-[60px] shrink-0 pl-2 text-right tabular-nums"
 
 export const tickAnchor = (index: number, ticks: ReadonlyArray<AxisTick>): string => {
 	if (index === 0) return ""
-	const atEnd = index === ticks.length - 1 && (ticks[index]?.fraction ?? 0) > AXIS_EDGE_FRACTION
+	const atEnd = index === Num.decrement(ticks.length) && (ticks[index]?.fraction ?? 0) > AXIS_EDGE_FRACTION
 	return atEnd ? "-translate-x-full" : "-translate-x-1/2"
 }
 
@@ -51,7 +51,7 @@ export const AxisGrid = <M>(h: Html.H<M>, ticks: ReadonlyArray<AxisTick>) =>
 			.attrs({
 				"aria-hidden": "true",
 				class: "absolute inset-y-0",
-				style: styleText({ left: `${tick.fraction * 100}%` }),
+				style: styleText({ left: `${Num.multiply(tick.fraction, 100)}%` }),
 			})
 			.children(SubtleSeparator(h, "vertical", "h-full")),
 	)
@@ -101,10 +101,13 @@ export const SpanBar = <M>(
 	isErrored: boolean,
 ) => {
 	const startMs = spanStartMs(span)
-	const left = axis.fraction(startMs) * 100
-	const width = Math.max(0.35, (axis.fraction(spanEndMs(span)) - axis.fraction(startMs)) * 100)
+	const left = Num.multiply(axis.fraction(startMs), 100)
+	const width = Num.ReducerMax.combine(
+		0.35,
+		Num.multiply(Num.subtract(axis.fraction(spanEndMs(span)), axis.fraction(startMs)), 100),
+	)
 	const ttftMs = spanTtftMs(span)
-	const ttftShare = ttftMs === undefined ? 0 : (ttftMs / span.durationMs) * 100
+	const ttftShare = ttftMs === undefined ? 0 : Num.multiply(Num.divideUnsafe(ttftMs, span.durationMs), 100)
 	const isContainer = category === "agent" && !isErrored
 	return h.span
 		.attrs({
@@ -120,7 +123,7 @@ export const SpanBar = <M>(
 						}),
 						h.span.attrs({
 							class: "absolute inset-y-0 right-0 bg-chart-2",
-							style: styleText({ width: `${100 - ttftShare}%` }),
+							style: styleText({ width: `${Num.subtract(100, ttftShare)}%` }),
 						}),
 					]
 				: [
@@ -147,7 +150,9 @@ export const SpanCell = <M>(
 	return h.span
 		.attrs({
 			class: COL_SPAN,
-			style: styleText({ paddingLeft: `${Math.min(depth, MAX_INDENT_DEPTH) * INDENT_PX}px` }),
+			style: styleText({
+				paddingLeft: `${Num.multiply(Num.ReducerMin.combine(depth, MAX_INDENT_DEPTH), INDENT_PX)}px`,
+			}),
 		})
 		.children(
 			Icon(h, isErrored ? "CircleXmarkIcon" : CATEGORY_ICON[category], {

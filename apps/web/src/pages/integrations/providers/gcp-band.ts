@@ -11,7 +11,7 @@ import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { FleetRead } from "../../infra-integrations/model/gcp/data"
 import type { LogVolume } from "../../infra-integrations/model/gcp/integration/gcp-schema"
@@ -53,7 +53,7 @@ export const fleetOf = (reads: BandReads): Loaded<ReadonlyArray<GcpFleetService>
 
 export const inventoryOf = (reads: BandReads): Loaded<Inventory> =>
 	loaded(reads.inventory, (response) => ({
-		total: Arr.reduce(response.types, 0, (sum, { count }) => sum + count),
+		total: Arr.reduce(response.types, 0, (sum, { count }) => Num.sum(sum, count)),
 		types: response.types,
 		projects: response.projects.length,
 	}))
@@ -101,7 +101,7 @@ const logTiles = (h: H, reads: BandReads, alone: boolean) => {
 			value: ({ total }) => total,
 			spark: ({ hourly }) => hourly,
 			caption: ({ total, hourly }) =>
-				`About ${formatNumber(Math.round(total / hourly.length))} an hour`,
+				`About ${formatNumber(Num.round(Num.divideUnsafe(total, hourly.length), 0))} an hour`,
 		}),
 		Tile(h, {
 			eyebrow: "Errors · 24h",
@@ -131,7 +131,7 @@ const metricsTiles = (h: H, reads: BandReads, alone: boolean) => {
 			value: (services) =>
 				services.length > 0 && Arr.every(services, ({ failed }) => failed)
 					? null
-					: Arr.reduce(services, 0, (sum, { workloads }) => sum + workloads.length),
+					: Arr.reduce(services, 0, (sum, { workloads }) => Num.sum(sum, workloads.length)),
 			caption: (services) => {
 				const unread = Arr.filter(services, ({ failed }) => failed)
 				if (unread.length > 0) return `${gcpTitles(unread)} could not be read`

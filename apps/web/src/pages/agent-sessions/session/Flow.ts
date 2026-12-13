@@ -22,7 +22,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Message as CanvasMessage } from "@maple/views/service-map/xyflow/canvas"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { getSmoothStepPath, Position } from "@xyflow/system"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { shortTarget } from "../model/kit/span-filters"
 import type { SessionData } from "./data"
 import {
@@ -113,7 +113,7 @@ const LaneLabel = (h: H, lane: FlowLane) => {
 	return FlowNode(h, {
 		id: `lane:${lane.turn.id}`,
 		type: "laneLabel",
-		position: { x: CANVAS_PADDING, y: top + 4 },
+		position: { x: CANVAS_PADDING, y: Num.sum(top, 4) },
 		measured: true,
 		focusable: false,
 		style: { "pointer-events": "none" },
@@ -157,11 +157,11 @@ const Edges = (h: H, lanes: ReadonlyArray<FlowLane>, isRelaid: boolean) =>
 		Arr.flatMap(lanes, (lane) =>
 			Arr.map(lane.edges, ([from, to]) => {
 				const [path] = getSmoothStepPath({
-					sourceX: from.x + NODE_WIDTH + (isRelaid ? 1 : 0),
-					sourceY: from.y + NODE_HEIGHT / 2 + (isRelaid ? 0.5 : 0),
+					sourceX: Num.sum(Num.sum(from.x, NODE_WIDTH), isRelaid ? 1 : 0),
+					sourceY: Num.sum(Num.sum(from.y, Num.divideUnsafe(NODE_HEIGHT, 2)), isRelaid ? 0.5 : 0),
 					sourcePosition: Position.Right,
 					targetX: to.x,
-					targetY: to.y + NODE_HEIGHT / 2 + (isRelaid ? 0.5 : 0),
+					targetY: Num.sum(Num.sum(to.y, Num.divideUnsafe(NODE_HEIGHT, 2)), isRelaid ? 0.5 : 0),
 					targetPosition: Position.Left,
 					borderRadius: 0,
 				})

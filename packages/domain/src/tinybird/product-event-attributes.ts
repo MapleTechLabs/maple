@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 
 /**
  * The span-attribute contract that turns an instrumented span into a product
@@ -185,7 +185,7 @@ export const PRODUCT_EVENTS_TRACE_PROJECTION_SQL = `OrgId,
       'Map(String, String)'
     ),
     mapApply(
-      (k, v) -> (substring(k, ${PRODUCT_EVENT_PROP_PREFIX.length + 1}), v),
+      (k, v) -> (substring(k, ${Num.increment(PRODUCT_EVENT_PROP_PREFIX.length)}), v),
       mapFilter((k, v) -> startsWith(k, '${PRODUCT_EVENT_PROP_PREFIX}'), SpanAttributes)
     )
   ) AS Attributes,

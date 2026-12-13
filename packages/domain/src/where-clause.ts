@@ -1,4 +1,4 @@
-import { Match, Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Match, Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
 
 export const Operator = Schema.Literals([
 	"=",
@@ -145,7 +145,7 @@ function splitOnKeyword(expression: string, keyword: "AND" | "OR"): string[] {
 	let start = 0
 	let depth = 0
 	let quote: '"' | "'" | null = null
-	for (let i = 0; i < expression.length; i++) {
+	for (let i = 0; i < expression.length; i = Num.increment(i)) {
 		const char = expression[i]
 		if (quote !== null) {
 			if (char === quote) quote = null
@@ -155,14 +155,14 @@ function splitOnKeyword(expression: string, keyword: "AND" | "OR"): string[] {
 			quote = char
 			continue
 		}
-		if (char === "(") depth++
-		else if (char === ")") depth = Math.max(0, depth - 1)
+		if (char === "(") depth = Num.increment(depth)
+		else if (char === ")") depth = Num.ReducerMax.combine(0, Num.decrement(depth))
 		else if (depth === 0 && (char === " " || char === "\t" || char === "\n" || char === "\r")) {
 			const separator = separatorPattern.exec(Str.slice(i)(expression))
 			if (separator) {
 				parts.push(Str.slice(start, i)(expression))
-				i += separator[0].length - 1
-				start = i + 1
+				i = Num.sum(i, Num.decrement(separator[0].length))
+				start = Num.increment(i)
 			}
 		}
 	}
@@ -332,18 +332,18 @@ function unwrapParentheses(part: string): string | undefined {
 	if (!Str.startsWith("(")(part) || !Str.endsWith(")")(part)) return undefined
 	let depth = 0
 	let quote: '"' | "'" | null = null
-	for (let i = 0; i < part.length; i++) {
+	for (let i = 0; i < part.length; i = Num.increment(i)) {
 		const char = part[i]
 		if (quote !== null) {
 			if (char === quote) quote = null
 			continue
 		}
 		if (char === '"' || char === "'") quote = char
-		else if (char === "(") depth++
+		else if (char === "(") depth = Num.increment(depth)
 		else if (char === ")") {
-			depth--
+			depth = Num.decrement(depth)
 			// Closed before the end: `(a) AND (b)`-shaped, not one wrapped group.
-			if (depth === 0 && i !== part.length - 1) return undefined
+			if (depth === 0 && i !== Num.decrement(part.length)) return undefined
 		}
 	}
 	return depth === 0 ? Str.trim(Str.slice(1, -1)(part)) : undefined

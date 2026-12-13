@@ -586,7 +586,7 @@ describe("AlertsService chat digests", () => {
 							executeSql(
 								testDb,
 								"update alert_incidents set status = 'resolved', resolved_at = $2 where id = $1",
-								[digestIncidentId, new Date(fixedTime)],
+								[digestIncidentId, DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime))],
 							),
 						)
 					if (outcome === "posted" || outcome === "skipped")
@@ -644,7 +644,12 @@ describe("AlertsService chat digests", () => {
 					    created_at, updated_at)
 					 VALUES ($1, $2, $3, 'k', 'Checkout error rate', '__total__', 'error_rate', 'warning', 'open',
 					    'gt', 5, $4, $4, 'dedupe-digest', $4, $4)`,
-						[digestIncidentId, orgId, rule.id, new Date(fixedTime - 120_000)],
+						[
+							digestIncidentId,
+							orgId,
+							rule.id,
+							DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 120_000)),
+						],
 					),
 				)
 			}
@@ -1458,7 +1463,12 @@ describe("AlertsService PagerDuty acknowledgements", () => {
 					    created_at, updated_at)
 					 VALUES ($1, $2, $3, 'k', 'Checkout error rate', '__total__', 'error_rate', 'warning', 'open',
 					    'gt', 5, now(), now(), 'dedupe-ack', to_timestamp(1000), $4, 'sam', 'slack', now(), now())`,
-					[incidentId, orgId, rule.id, acknowledged ? new Date(fixedTime - 1000) : null],
+					[
+						incidentId,
+						orgId,
+						rule.id,
+						acknowledged ? DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 1000)) : null,
+					],
 				),
 			)
 			bodies.length = 0

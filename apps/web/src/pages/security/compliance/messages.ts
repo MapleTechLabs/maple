@@ -3,7 +3,7 @@
 /** The Compliance page's messages, its export and its Try again. */
 import { ComplianceFrameworkId } from "@maple/domain/compliance"
 import { Command, UiSchema } from "effect/ui"
-import { Clock, Effect, Schema, String as Str } from "effect"
+import { DateTime, Clock, Effect, Schema, String as Str } from "effect"
 import { saveFile } from "../../../kit/save-file"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { ComplianceTag } from "../../../queries/security-compliance"
@@ -19,7 +19,7 @@ export type ComplianceMessage = typeof ComplianceMessage.Type
 
 /** `maple-soc2-readiness-2026-12-01.csv`: the framework and the day, so exports sort by date. */
 export const exportFileName = (framework: ComplianceFrameworkId, nowMs: number): string =>
-	`maple-${framework}-readiness-${Str.slice(0, 10)(new Date(nowMs).toISOString())}.csv`
+	`maple-${framework}-readiness-${Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(nowMs)))}.csv`
 
 /** Try again: both reads go again. */
 export class RetryCompliance extends Command.Service<RetryCompliance>()("securityCompliance/Retry", {

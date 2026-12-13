@@ -1,6 +1,6 @@
 /** Review sheet fixtures: one review with every section, and its pull request's CI runs. */
 import { CodeReviewCiRunsResponse, CodeReviewDetail, PrReviewId } from "@maple/domain/http"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import { NOW, PAYMENTS } from "../fixture-data"
 
 export const REVIEW = Schema.decodeSync(PrReviewId)("00000c02-0000-4000-8000-000000000001")
@@ -28,8 +28,8 @@ export const reviewItem = {
 	publishError: null,
 	error: null,
 	model: null,
-	createdAt: NOW - 2 * HOUR,
-	finishedAt: NOW - 2 * HOUR + 94_000,
+	createdAt: Num.subtract(NOW, Num.multiply(2, HOUR)),
+	finishedAt: Num.sum(Num.subtract(NOW, Num.multiply(2, HOUR)), 94_000),
 	mergedAt: null,
 } as const
 
@@ -40,8 +40,8 @@ const earlierItem = {
 	verdict: "clean",
 	findings: 0,
 	criticalFindings: 0,
-	createdAt: NOW - 30 * HOUR,
-	finishedAt: NOW - 30 * HOUR + 60_000,
+	createdAt: Num.subtract(NOW, Num.multiply(30, HOUR)),
+	finishedAt: Num.sum(Num.subtract(NOW, Num.multiply(30, HOUR)), 60_000),
 } as const
 
 const report = {
@@ -121,7 +121,7 @@ export const DETAIL = decodeDetail({
 	reviewUrl: "https://github.com/acme-shop/payments/pull/7#pullrequestreview-1",
 	inputTokens: 52_000,
 	outputTokens: 4_100,
-	startedAt: NOW - 2 * HOUR,
+	startedAt: Num.subtract(NOW, Num.multiply(2, HOUR)),
 	history: [reviewItem, earlierItem],
 	findings: [
 		{
@@ -141,7 +141,7 @@ export const DETAIL = decodeDetail({
 			status: "open",
 			reactionsUp: 1,
 			reactionsDown: 0,
-			createdAt: NOW - 2 * HOUR,
+			createdAt: Num.subtract(NOW, Num.multiply(2, HOUR)),
 		},
 	],
 	postMerge: {
@@ -149,7 +149,7 @@ export const DETAIL = decodeDetail({
 			service: "payments",
 			environment: "production",
 			commitSha: Str.repeat(40)("c"),
-			firstSeen: NOW - HOUR,
+			firstSeen: Num.subtract(NOW, HOUR),
 			exact: true,
 		},
 		windowMinutes: 60,
@@ -221,15 +221,15 @@ const run = (index: number, result: string) => ({
 	repository: "acme-shop/payments",
 	branch: "retry-captures",
 	revision: Str.repeat(40)("a"),
-	runId: String(1000 + index),
+	runId: String(Num.sum(1000, index)),
 	attempt: index === 2 ? 2 : 1,
 	trigger: "pull_request",
 	actor: "octocat",
 	pullRequest: 7,
 	result,
-	durationMs: 61_000 * index,
-	startedAt: NOW - index * HOUR,
-	url: `https://github.com/acme-shop/payments/actions/runs/${1000 + index}`,
+	durationMs: Num.multiply(61_000, index),
+	startedAt: Num.subtract(NOW, Num.multiply(index, HOUR)),
+	url: `https://github.com/acme-shop/payments/actions/runs/${Num.sum(1000, index)}`,
 	failedJobs: [],
 })
 

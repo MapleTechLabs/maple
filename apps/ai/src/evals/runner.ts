@@ -15,7 +15,17 @@ import { spawnSync } from "node:child_process"
 import { mkdirSync, writeFileSync, appendFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Config, DateTime, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Config,
+	DateTime,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import type { Transcript } from "./chat-turn"
 import { passAt1, passAtK, passHatK, type Estimate, type TaskTally } from "./stats"
 import type { Grade } from "./targets"
@@ -94,8 +104,8 @@ const tallyOf = (records: ReadonlyArray<TrialRecord>): ReadonlyArray<TaskTally> 
 	const byTask = new Map<string, { trials: number; passes: number }>()
 	Arr.forEach(records, (record) => {
 		const tally = byTask.get(record.task) ?? { trials: 0, passes: 0 }
-		tally.trials += 1
-		tally.passes += record.grade.pass ? 1 : 0
+		tally.trials = Num.increment(tally.trials)
+		tally.passes = Num.sum(tally.passes, record.grade.pass ? 1 : 0)
 		byTask.set(record.task, tally)
 	})
 	return Arr.map([...byTask], ([task, tally]) => ({ task, ...tally }))
@@ -129,10 +139,11 @@ const summarize = <T extends EvalTask>(
 ): RunSummary => {
 	const tallies = tallyOf(records)
 	const calls = Arr.flatMap(records, (record) => record.transcript.calls)
-	const sum = (values: ReadonlyArray<number>) => Arr.reduce(values, 0, (total, value) => total + value)
+	const sum = (values: ReadonlyArray<number>) =>
+		Arr.reduce(values, 0, (total, value) => Num.sum(total, value))
 	const failing = Arr.map(
-		Arr.filter(tallies, (tally) => tally.passes < tally.trials).sort(
-			(a, b) => a.passes / a.trials - b.passes / b.trials,
+		Arr.filter(tallies, (tally) => tally.passes < tally.trials).sort((a, b) =>
+			Num.subtract(Num.divideUnsafe(a.passes, a.trials), Num.divideUnsafe(b.passes, b.trials)),
 		),
 		(tally) => ({
 			...tally,
@@ -156,21 +167,29 @@ const summarize = <T extends EvalTask>(
 		cost: {
 			trials: records.length,
 			errored: Arr.filter(records, (record) => record.transcript.errored).length,
-			meanToolCalls: calls.length / Math.max(1, records.length),
-			invalidCallRate: Arr.filter(calls, (made) => made.invalid).length / Math.max(1, calls.length),
-			toolErrorRate: Arr.filter(calls, (made) => made.isError).length / Math.max(1, calls.length),
+			meanToolCalls: Num.divideUnsafe(calls.length, Num.ReducerMax.combine(1, records.length)),
+			invalidCallRate: Num.divideUnsafe(
+				Arr.filter(calls, (made) => made.invalid).length,
+				Num.ReducerMax.combine(1, calls.length),
+			),
+			toolErrorRate: Num.divideUnsafe(
+				Arr.filter(calls, (made) => made.isError).length,
+				Num.ReducerMax.combine(1, calls.length),
+			),
 			inputTokens: sum(Arr.map(records, (record) => record.transcript.usage.input)),
 			outputTokens: sum(Arr.map(records, (record) => record.transcript.usage.output)),
-			meanDurationMs:
-				sum(Arr.map(records, (record) => record.transcript.durationMs)) / Math.max(1, records.length),
+			meanDurationMs: Num.divideUnsafe(
+				sum(Arr.map(records, (record) => record.transcript.durationMs)),
+				Num.ReducerMax.combine(1, records.length),
+			),
 		},
 		failing,
 	}
 }
 
-const pct = (value: number) => (Number.isNaN(value) ? "n/a" : `${(value * 100).toFixed(1)}%`)
+const pct = (value: number) => (Number.isNaN(value) ? "n/a" : `${Num.multiply(value, 100).toFixed(1)}%`)
 const est = (estimate: Estimate) =>
-	`${pct(estimate.mean)} ± ${pct(1.96 * estimate.se)} (95% CI ${pct(estimate.low)} to ${pct(estimate.high)})`
+	`${pct(estimate.mean)} ± ${pct(Num.multiply(1.96, estimate.se))} (95% CI ${pct(estimate.low)} to ${pct(estimate.high)})`
 
 export const renderSummary = (summary: RunSummary): string => {
 	const lines = [
@@ -198,9 +217,9 @@ export const renderSummary = (summary: RunSummary): string => {
 		),
 		"",
 		`Cost per trial: ${summary.cost.meanToolCalls.toFixed(1)} tool calls, ` +
-			`${Math.round(summary.cost.inputTokens / Math.max(1, summary.cost.trials))} input / ` +
-			`${Math.round(summary.cost.outputTokens / Math.max(1, summary.cost.trials))} output tokens, ` +
-			`${(summary.cost.meanDurationMs / 1000).toFixed(1)} s. ` +
+			`${Num.round(Num.divideUnsafe(summary.cost.inputTokens, Num.ReducerMax.combine(1, summary.cost.trials)), 0)} input / ` +
+			`${Num.round(Num.divideUnsafe(summary.cost.outputTokens, Num.ReducerMax.combine(1, summary.cost.trials)), 0)} output tokens, ` +
+			`${Num.divideUnsafe(summary.cost.meanDurationMs, 1000).toFixed(1)} s. ` +
 			`Invalid calls ${pct(summary.cost.invalidCallRate)}, tool errors ${pct(summary.cost.toolErrorRate)}.`,
 		"",
 		...(summary.failing.length === 0

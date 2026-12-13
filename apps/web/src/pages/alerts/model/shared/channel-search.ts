@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { indexOfFrom } from "@maple/strings"
 
 /**
@@ -46,10 +46,10 @@ const subsequencePenalty = (name: string, query: string): number | null => {
 		const found = indexOfFrom(name, char, nameIndex)
 		if (found === -1) return null
 		if (firstIndex === -1) firstIndex = found
-		else gaps += found - nameIndex
-		nameIndex = found + 1
+		else gaps = Num.sum(gaps, Num.subtract(found, nameIndex))
+		nameIndex = Num.increment(found)
 	}
-	return firstIndex + gaps
+	return Num.sum(firstIndex, gaps)
 }
 
 /**
@@ -64,20 +64,27 @@ export const scoreChannelName = (name: string, query: string): number | null => 
 	const needle = normalize(query)
 	if (needle.length === 0) return 0
 	if (haystack === needle) return 10_000
-	if (Str.startsWith(needle)(haystack)) return 9_000 - Math.min(haystack.length, 500)
+	if (Str.startsWith(needle)(haystack))
+		return Num.subtract(9_000, Num.ReducerMin.combine(haystack.length, 500))
 
 	return Option.match(Str.indexOf(needle)(haystack), {
 		onSome: (index) => {
 			// `deploy-alerts` should surface for `alerts` ahead of `stale-alerting`:
 			// a match that starts a word beats one that lands mid-word.
-			const atWordStart = isBoundary(haystack[index - 1] ?? "")
+			const atWordStart = isBoundary(haystack[Num.decrement(index)] ?? "")
 			const base = atWordStart ? 8_000 : 7_000
-			return base - Math.min(index, 400) - Math.min(haystack.length, 500) / 100
+			return Num.subtract(
+				Num.subtract(base, Num.ReducerMin.combine(index, 400)),
+				Num.divideUnsafe(Num.ReducerMin.combine(haystack.length, 500), 100),
+			)
 		},
 		onNone: () => {
 			const penalty = subsequencePenalty(haystack, needle)
 			if (penalty === null) return null
-			return 6_000 - Math.min(penalty, 500) - Math.min(haystack.length, 500) / 100
+			return Num.subtract(
+				Num.subtract(6_000, Num.ReducerMin.combine(penalty, 500)),
+				Num.divideUnsafe(Num.ReducerMin.combine(haystack.length, 500), 100),
+			)
 		},
 	})
 }
@@ -101,11 +108,11 @@ export const rankChannels = <T extends RankableChannel>(
 		if (score !== null) scored.push({ channel, score })
 	}
 	scored.sort((a, b) => {
-		if (b.score !== a.score) return b.score - a.score
+		if (b.score !== a.score) return Num.subtract(b.score, a.score)
 		if (a.channel.is_member !== b.channel.is_member) return a.channel.is_member ? -1 : 1
 		return Str.localeCompare(b.channel.name)(a.channel.name)
 	})
-	return Arr.map(scored.slice(0, Math.max(limit, 0)), (entry) => entry.channel)
+	return Arr.map(scored.slice(0, Num.ReducerMax.combine(limit, 0)), (entry) => entry.channel)
 }
 
 /**
@@ -170,7 +177,7 @@ export const channelPickerView = <T extends PickableChannel>(
 	selectedId: string | null,
 	limit: number = CHANNEL_RESULT_LIMIT,
 ): ChannelPickerView<T> => {
-	const ranked = rankChannels(channels, searchQuery, limit + 1)
+	const ranked = rankChannels(channels, searchQuery, Num.increment(limit))
 	const truncated = ranked.length > limit
 	const visible = truncated ? ranked.slice(0, limit) : ranked
 	if (Str.trim(searchQuery).length > 0 || selectedId === null || limit < 1) return { visible, truncated }
@@ -179,7 +186,10 @@ export const channelPickerView = <T extends PickableChannel>(
 		Arr.findFirst(channels, (channel) => channel.id === selectedId),
 		{
 			onNone: () => ({ visible, truncated }),
-			onSome: (selected) => ({ visible: [selected, ...visible.slice(0, limit - 1)], truncated }),
+			onSome: (selected) => ({
+				visible: [selected, ...visible.slice(0, Num.decrement(limit))],
+				truncated,
+			}),
 		},
 	)
 }

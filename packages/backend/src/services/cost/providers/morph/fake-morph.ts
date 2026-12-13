@@ -1,5 +1,5 @@
 // A fake Morph for tests: the usage endpoint answered from a mutable world, every call recorded.
-import { Array as Arr, Layer, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Layer, Option, Record as Rec, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import type { TestDb } from "@maple/backend/testing/test-pglite"
@@ -74,7 +74,7 @@ const fetchStub =
 				const models = Option.getOrElse(Rec.get(days, date), () => [])
 				return {
 					date,
-					spend: Arr.reduce(models, 0, (sum, model) => sum + model.spend),
+					spend: Arr.reduce(models, 0, (sum, model) => Num.sum(sum, model.spend)),
 					...zeros,
 					models: Arr.map(models, (model) => ({
 						model: model.model,

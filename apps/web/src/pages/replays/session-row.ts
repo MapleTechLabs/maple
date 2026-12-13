@@ -2,7 +2,7 @@ import { countLabel } from "@maple/ui/lib/format"
 import { SessionTag } from "@maple/domain/query-engine"
 import { isSessionLive } from "@maple/ui/lib/replay-format"
 import { noiseTierOf, SESSION_TAG_LABELS } from "./session-tags"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 export const SessionRow = Schema.Struct({
 	sessionId: Schema.String,
@@ -49,10 +49,10 @@ const tiersOf = (sessions: ReadonlyArray<SessionRow>) => {
 	const counts = new Map<SessionTag, number>()
 	Arr.forEach(sessions, (session) => {
 		const tier = noiseTierOf(session.tags)
-		if (tier !== undefined) counts.set(tier, (counts.get(tier) ?? 0) + 1)
+		if (tier !== undefined) counts.set(tier, Num.increment(counts.get(tier) ?? 0))
 	})
 	return Arr.map(
-		[...counts].sort((a, b) => b[1] - a[1]),
+		[...counts].sort((a, b) => Num.subtract(b[1], a[1])),
 		([tag, count]) => ({ tag, count }),
 	)
 }

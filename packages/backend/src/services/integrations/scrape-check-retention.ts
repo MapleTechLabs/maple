@@ -1,7 +1,7 @@
 import type { ScrapeTargetId } from "@maple/domain"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ScrapeTargetChecks, ScrapeTargets } from "@maple/db/tables"
-import { Clock, Effect, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 
 /**
@@ -18,7 +18,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
  */
 
 /** Retention: 24h sliding window… */
-const CHECK_RETENTION_MS = 24 * 60 * 60 * 1000
+const CHECK_RETENTION_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 /** …with a per-target row cap as backstop against very short intervals. */
 const CHECK_MAX_ROWS_PER_TARGET = 10_000
 
@@ -46,7 +46,10 @@ export interface RetentionTarget {
 export const canExceedRowCap = (target: RetentionTarget): boolean => {
 	if (target.targetType === "planetscale") return true
 	if (target.scrapeIntervalSeconds <= 0) return true
-	return CHECK_RETENTION_MS / 1000 / target.scrapeIntervalSeconds >= CHECK_MAX_ROWS_PER_TARGET
+	return (
+		Num.divideUnsafe(Num.divideUnsafe(CHECK_RETENTION_MS, 1000), target.scrapeIntervalSeconds) >=
+		CHECK_MAX_ROWS_PER_TARGET
+	)
 }
 
 /**
@@ -62,7 +65,7 @@ export const pruneChecksForTargets = Effect.fn("ScrapeCheckRetention.pruneForTar
 	const [firstId, ...restIds] = Arr.map(targets, (target) => target.id)
 	if (firstId === undefined) return
 	const now = yield* Clock.currentTimeMillis
-	const cutoff = now - CHECK_RETENTION_MS
+	const cutoff = Num.subtract(now, CHECK_RETENTION_MS)
 	const capCandidates = Arr.filter(targets, canExceedRowCap)
 	const database = yield* Database
 
@@ -89,7 +92,7 @@ export const pruneChecksForTargets = Effect.fn("ScrapeCheckRetention.pruneForTar
 								.where(($) => [$.targetId.eq(target.id)])
 								.orderBy(["checkedAt", "desc"])
 								.limit(1)
-								.offset(CHECK_MAX_ROWS_PER_TARGET - 1),
+								.offset(Num.decrement(CHECK_MAX_ROWS_PER_TARGET)),
 						)
 						if (boundary === undefined) return
 						yield* db.run(

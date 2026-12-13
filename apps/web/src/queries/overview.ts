@@ -28,7 +28,7 @@ import {
 	getServicesFacets,
 } from "@maple/web-data/warehouse/services"
 import { outsideSharedBatch } from "@maple/web-data/warehouse/warehouse-services"
-import { Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effect"
 import type { TimeWindow } from "../data/time-range"
 import { retrieveSetupKeys } from "../data/ingest-keys"
 import { QuickStartState, readQuickStartState } from "../pages/onboarding/model/quick-start-state"
@@ -219,9 +219,9 @@ export class GetOverviewUsage extends Query.Service<GetOverviewUsage>()("maple/G
 		warehouseRead(
 			Effect.map(getServiceUsage({ data }), (response) => ({
 				totals: Arr.reduce(response.data, { logs: 0, traces: 0, metrics: 0 }, (acc, service) => ({
-					logs: acc.logs + service.totalLogs,
-					traces: acc.traces + service.totalTraces,
-					metrics: acc.metrics + service.totalMetrics,
+					logs: Num.sum(acc.logs, service.totalLogs),
+					traces: Num.sum(acc.traces, service.totalTraces),
+					metrics: Num.sum(acc.metrics, service.totalMetrics),
 				})),
 				previous: response.previousTotals ?? null,
 			})),
@@ -273,7 +273,7 @@ export const loadLogVolume = ({ startTime, endTime, environments, namespaces }: 
 				Arr.map(response.data, (point) => ({
 					bucket: point.bucket,
 					throughput: Arr.reduce(Rec.values(point.series), 0, (sum, value) =>
-						typeof value === "number" ? sum + value : sum,
+						typeof value === "number" ? Num.sum(sum, value) : sum,
 					),
 				})),
 			),
@@ -290,6 +290,17 @@ export class GetLogVolume extends Query.Service<GetLogVolume>()("maple/GetOvervi
 	static readonly layer = this.toLayer(loadLogVolume)
 }
 
+/** A sampling hint can start this raw counter scan alongside the main chart. Keep their requests independent. */
+export const loadThroughputRefinement = ({ startTime, endTime, environments }: ScopedArgs) =>
+	warehouseRead(
+		getOverviewThroughputRefinement({
+			data: { startTime, endTime, environments, samplingActive: true },
+		}).pipe(
+			outsideSharedBatch,
+			Effect.map((response) => response.data),
+		),
+	)
+
 /** Exact pre-sampling volume, only while sampling is on over every environment. */
 export class GetThroughputRefinement extends Query.Service<GetThroughputRefinement>()(
 	"maple/GetOverviewThroughputRefinement",
@@ -301,16 +312,7 @@ export class GetThroughputRefinement extends Query.Service<GetThroughputRefineme
 		tags: [OverviewTag, OverviewReadTags.Refinement],
 	},
 ) {
-	static readonly layer = this.toLayer(({ startTime, endTime, environments }) =>
-		warehouseRead(
-			Effect.map(
-				getOverviewThroughputRefinement({
-					data: { startTime, endTime, environments, samplingActive: true },
-				}),
-				(response) => response.data,
-			),
-		),
-	)
+	static readonly layer = this.toLayer(loadThroughputRefinement)
 }
 
 /** Whether the org ever sent each signal: the empty states' copy and the setup card's first trace. */

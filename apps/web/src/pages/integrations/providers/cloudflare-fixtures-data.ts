@@ -4,7 +4,7 @@ import {
 	CloudflareUsageResponse,
 	type CloudflareServiceUsage,
 } from "@maple/domain/http"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 
 const NOW = INTEGRATIONS_NOW
@@ -16,9 +16,9 @@ const zone = (id: string, name: string, fields: Partial<ZoneEncoded> = {}): Zone
 	id,
 	name,
 	enabled: true,
-	lastSyncedAt: NOW - 120_000,
+	lastSyncedAt: Num.subtract(NOW, 120_000),
 	lastError: null,
-	watermarkAt: NOW - 600_000,
+	watermarkAt: Num.subtract(NOW, 600_000),
 	backfillAt: null,
 	watched: true,
 	...fields,
@@ -32,9 +32,9 @@ const LIVE_ZONES: ReadonlyArray<ZoneEncoded> = [
 
 const WORKERS = {
 	enabled: true,
-	lastSyncedAt: NOW - 120_000,
+	lastSyncedAt: Num.subtract(NOW, 120_000),
 	lastError: null,
-	watermarkAt: NOW - 600_000,
+	watermarkAt: Num.subtract(NOW, 600_000),
 	backfillAt: null,
 }
 
@@ -65,7 +65,7 @@ const status = (fields: Partial<StatusEncoded>): CloudflareIntegrationStatus => 
 		connectedByUserId: null,
 		scope: "analytics:read zone:read",
 		analyticsCapable: true,
-		connectedAt: NOW - 2 * 86_400_000,
+		connectedAt: Num.subtract(NOW, Num.multiply(2, 86_400_000)),
 		accounts: [account("acc_acme", "Acme", zones)],
 		zones,
 		workers: WORKERS,
@@ -86,7 +86,10 @@ const MIXED_ZONES = [
 /** Every row state: live, paused, issue, no data, disabled. */
 export const CF_MIXED = status({ zones: MIXED_ZONES, accounts: [account("acc_acme", "Acme", MIXED_ZONES)] })
 
-const BACKFILL_ZONES = [zone("z1", "acme.com", { backfillAt: NOW - 12 * HOUR }), zone("z2", "api.acme.com")]
+const BACKFILL_ZONES = [
+	zone("z1", "acme.com", { backfillAt: Num.subtract(NOW, Num.multiply(12, HOUR)) }),
+	zone("z2", "api.acme.com"),
+]
 /** Live, the last day still filling in behind. */
 export const CF_BACKFILLING = status({
 	zones: BACKFILL_ZONES,
@@ -96,7 +99,7 @@ export const CF_BACKFILLING = status({
 const FRESH_ZONES = [zone("z1", "acme.com", { lastSyncedAt: null, watermarkAt: null })]
 /** Connected five minutes ago: zones known, nothing ingested yet. */
 export const CF_COLLECTING = status({
-	connectedAt: NOW - 300_000,
+	connectedAt: Num.subtract(NOW, 300_000),
 	zones: FRESH_ZONES,
 	workers: null,
 	accounts: [account("acc_acme", "Acme", FRESH_ZONES, { workers: null })],
@@ -104,7 +107,7 @@ export const CF_COLLECTING = status({
 
 /** Connected a minute ago: nothing listed yet. */
 export const CF_DISCOVERING = status({
-	connectedAt: NOW - 60_000,
+	connectedAt: Num.subtract(NOW, 60_000),
 	zones: [],
 	workers: null,
 	accounts: [account("acc_acme", "Acme", [], { workers: null })],
@@ -148,7 +151,10 @@ export const CF_ABSENT = ABSENT.cloudflare
 
 const buckets = (perHour: ReadonlyArray<number>) =>
 	Arr.map(perHour, (requests, index) => ({
-		bucketStart: Math.floor((NOW - 23 * HOUR) / HOUR) * HOUR + index * HOUR,
+		bucketStart: Num.sum(
+			Num.multiply(Math.floor(Num.divideUnsafe(Num.subtract(NOW, Num.multiply(23, HOUR)), HOUR)), HOUR),
+			Num.multiply(index, HOUR),
+		),
 		requests,
 		datapoints: requests,
 	}))
@@ -161,9 +167,9 @@ const service = (
 	serviceName: `${kind === "zone" ? "cloudflare" : `cloudflare-${kind}`}/${displayName}`,
 	kind,
 	displayName,
-	totalRequests: Arr.reduce(perHour, 0, (sum, n) => sum + n),
+	totalRequests: Arr.reduce(perHour, 0, (sum, n) => Num.sum(sum, n)),
 	totalDatapoints: perHour.length,
-	lastDataAt: perHour.length === 0 ? null : NOW - 900_000,
+	lastDataAt: perHour.length === 0 ? null : Num.subtract(NOW, 900_000),
 	buckets: buckets(perHour),
 })
 
@@ -171,10 +177,10 @@ const WORKER_NAMES = ["api-router", "auth", "images", "cron-sync", "webhooks", "
 
 const usage = (services: ReadonlyArray<typeof CloudflareServiceUsage.Encoded>, previous: number) =>
 	Schema.decodeSync(CloudflareUsageResponse)({
-		windowStart: NOW - 24 * HOUR,
+		windowStart: Num.subtract(NOW, Num.multiply(24, HOUR)),
 		windowEnd: NOW,
 		bucketSeconds: 3600,
-		totalRequests: Arr.reduce(services, 0, (sum, s) => sum + s.totalRequests),
+		totalRequests: Arr.reduce(services, 0, (sum, s) => Num.sum(sum, s.totalRequests)),
 		previousTotalRequests: previous,
 		firewallBlockedEvents: 42,
 		services,
@@ -187,7 +193,13 @@ export const CF_USAGE = usage(
 		service("zone", "api.acme.com", [300, 450, 500, 420]),
 		service("zone", "legacy.acme.com", [12, 0, 8, 4]),
 		...Arr.map(WORKER_NAMES, (name, index) =>
-			service("worker", name, name === "idle" ? [] : [100 * (8 - index), 80, 60 * (index + 1)]),
+			service(
+				"worker",
+				name,
+				name === "idle"
+					? []
+					: [Num.multiply(100, Num.subtract(8, index)), 80, Num.multiply(60, Num.increment(index))],
+			),
 		),
 	],
 	9000,

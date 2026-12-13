@@ -1,7 +1,7 @@
 import type { FactoryLink, BeltSpan } from "./factory-routing"
 import * as THREE from "three"
 import type { Scope } from "./kit"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 const SAMPLES = 512
 
@@ -10,13 +10,13 @@ const programKey = () => "factory-flow-v2"
 /** Bake routes once. The GPU moves each instance; a frame only advances one
  * uniform, with no per-crate matrix uploads or curve sampling on the CPU. */
 function routeTexture(curve: THREE.Curve<THREE.Vector3>) {
-	const data = new Float32Array(SAMPLES * 8)
-	for (let i = 0; i < SAMPLES; i++) {
-		const progress = i / (SAMPLES - 1)
+	const data = new Float32Array(Num.multiply(SAMPLES, 8))
+	for (let i = 0; i < SAMPLES; i = Num.increment(i)) {
+		const progress = Num.divideUnsafe(i, Num.decrement(SAMPLES))
 		const position = curve.getPointAt(progress)
 		const tangent = curve.getTangentAt(progress)
-		data.set([position.x, position.y, position.z, 1], i * 4)
-		data.set([tangent.x, tangent.y, tangent.z, 1], (SAMPLES + i) * 4)
+		data.set([position.x, position.y, position.z, 1], Num.multiply(i, 4))
+		data.set([tangent.x, tangent.y, tangent.z, 1], Num.multiply(Num.sum(SAMPLES, i), 4))
 	}
 	const texture = new THREE.DataTexture(data, SAMPLES, 2, THREE.RGBAFormat, THREE.FloatType)
 	texture.needsUpdate = true
@@ -32,10 +32,10 @@ uniform vec2 factoryLimits;
 uniform float factoryLength;
 
 vec3 factorySample(float progress, float row) {
-	float index = clamp(progress, 0.0, 1.0) * ${SAMPLES - 1}.0;
+	float index = clamp(progress, 0.0, 1.0) * ${Num.decrement(SAMPLES)}.0;
 	float left = floor(index);
 	vec3 a = texture2D(factoryRoute, vec2((left + 0.5) / ${SAMPLES}.0, row)).xyz;
-	vec3 b = texture2D(factoryRoute, vec2((min(left + 1.0, ${SAMPLES - 1}.0) + 0.5) / ${SAMPLES}.0, row)).xyz;
+	vec3 b = texture2D(factoryRoute, vec2((min(left + 1.0, ${Num.decrement(SAMPLES)}.0) + 0.5) / ${SAMPLES}.0, row)).xyz;
 	return mix(a, b, fract(index));
 }
 `
@@ -79,12 +79,17 @@ export function factoryMotion(
 	// Kept in the scope only so the build that made it can dispose it.
 	scope.textures.set(`route:${scope.textures.size}:${link.id}`, texture)
 	// Vary spacing a little within each slot without letting neighbours collide.
-	const phases = Float32Array.from(
-		{ length: count },
-		(_, i) => (i + (seed % 97) / 97 + 0.135 * Math.sin(i * 3.79 + seed)) / count,
+	const phases = Float32Array.from({ length: count }, (_, i) =>
+		Num.divideUnsafe(
+			Num.sum(
+				Num.sum(i, Num.divideUnsafe(Num.remainder(seed, 97), 97)),
+				Num.multiply(0.135, Math.sin(Num.sum(Num.multiply(i, 3.79), seed))),
+			),
+			count,
+		),
 	)
 	const length = link.curve.getLength()
-	const margin = Math.min(0.23, length * 0.24)
+	const margin = Num.ReducerMin.combine(0.23, Num.multiply(length, 0.24))
 	const uniforms = {
 		factoryRoute: { value: texture },
 		factoryDistance: distance,

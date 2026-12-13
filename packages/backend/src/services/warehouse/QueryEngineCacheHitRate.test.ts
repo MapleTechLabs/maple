@@ -1,9 +1,11 @@
 import * as Policy from "@maple/domain/policy"
 import { describe, it } from "@effect/vitest"
+import { TestClock } from "effect/testing"
 import { Array as Arr, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { strict as assert } from "node:assert"
 import { OrgId, UserId } from "@maple/domain"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
+import { makeRecordingTracer, spansNamed } from "../../testing/recording-tracer"
 import { QueryEngineService } from "./QueryEngineService"
 import { WarehouseQueryService, type WarehouseQueryServiceApi } from "./WarehouseQueryService"
 import { CurrentDataScope } from "./data-scope"
@@ -257,7 +259,7 @@ describe("QueryEngineService.execute — cache path selection", () => {
 		}).pipe(Effect.provide(makeLayer(counter, edge)))
 	})
 
-	it.live("rejects an inverted range even when its snapped key is already cached", () => {
+	it.live("rejects an inverted range before any cache lookup", () => {
 		const counter = { n: 0 }
 		const edge = makeObservedEdgeCache()
 		const startTime = "2026-01-01 00:00:01"
@@ -372,6 +374,76 @@ describe("QueryEngineService.execute — cache path selection", () => {
 })
 
 describe("QueryEngineService.execute — repeated dashboard load", () => {
+	it.effect("keeps disjoint short log counts and direct reads apart while sharing exact repeats", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		const first = { startTime: "2026-01-01 00:00:00", endTime: "2026-01-01 00:00:04" }
+		const second = { startTime: "2026-01-01 00:00:06", endTime: "2026-01-01 00:00:10" }
+		const rows: RowsForQuery = (sql) => [
+			traceRow(first.startTime, Str.includes(sql, second.startTime) ? 0 : 1),
+		]
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(Date.UTC(2026, 0, 1, 0, 0, 10))
+			const qe = yield* QueryEngineService
+			const count = (range: typeof first) =>
+				qe.execute(
+					tenant,
+					new QueryEngineExecuteRequest({
+						...range,
+						query: { kind: "count", source: "logs" },
+					}),
+				)
+			assert.deepEqual((yield* count(first)).result.data, { total: 1 })
+			assert.deepEqual((yield* count(second)).result.data, { total: 0 })
+			assert.deepEqual((yield* count(first)).result.data, { total: 1 })
+			assert.equal(counter.n, 2)
+
+			const read = Effect.sync(() => ++counter.n)
+			const direct = (range: typeof first) => qe.cachedDirect(tenant, "route", range, read, 30)
+			assert.equal(yield* direct(first), 3)
+			assert.equal(yield* direct(second), 4)
+			assert.equal(yield* direct(first), 3)
+			assert.equal(counter.n, 4)
+		}).pipe(Effect.provide(makeLayer(counter, edge, makeConfig(), rows)))
+	})
+
+	it.live("merges a cached empty tail into the same grouped all-metrics chart as a cold read", () => {
+		const counter = { n: 0 }
+		const start = "2026-01-01 00:00:00"
+		const rows: RowsForQuery = (sql) =>
+			Str.includes(sql, start) ? [{ ...traceRow(start, 5), groupName: "checkout" }] : []
+		const request = (startTime: string) =>
+			new QueryEngineExecuteRequest({
+				startTime,
+				endTime: "2026-01-01 00:10:00",
+				query: {
+					kind: "timeseries",
+					source: "traces",
+					metric: "count",
+					allMetrics: true,
+					groupBy: ["service"],
+					bucketSeconds: 60,
+				},
+			})
+		const read = (warm: boolean) =>
+			Effect.gen(function* () {
+				const qe = yield* QueryEngineService
+				if (warm) yield* qe.execute(tenant, request("2026-01-01 00:05:00"))
+				return yield* qe.execute(tenant, request(start))
+			}).pipe(Effect.provide(makeLayer(counter, makeObservedEdgeCache(), makeConfig(), rows)))
+		return Effect.gen(function* () {
+			const cold = yield* read(false)
+			assert.equal(cold.result.kind, "timeseries")
+			assert.equal(cold.result.data[0]?.series["count::checkout"], 5)
+			assert.deepEqual(cold.result.data[5]?.series, {})
+			const { tracer, spans } = makeRecordingTracer()
+			assert.deepEqual(yield* read(true).pipe(Effect.withTracer(tracer)), cold)
+			const fills = spansNamed(spans, "BucketCacheService.readOrCompute")
+			assert.equal(fills.at(-1)?.attributes.get("cache.bucketsReused"), 5)
+			assert.equal(counter.n, 3)
+		})
+	})
+
 	it.live("caches log count by canonical definition identity", () => {
 		const counter = { n: 0 }
 		const edge = makeObservedEdgeCache()

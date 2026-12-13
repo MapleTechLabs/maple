@@ -6,7 +6,7 @@ import type { AlertDestinationRow, AlertIncidentRow } from "@maple/web-data/coll
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Effect, String as Str } from "effect"
 import { NOW, ORG } from "../../../kit/alert-test-rows"
 import type { UptimeMonitor } from "../../../kit/uptime/derive"
 import { httpMonitor } from "../../../kit/uptime/test-monitors"
@@ -32,7 +32,7 @@ export const checkStats = (fields: Partial<CheckStats> = {}): CheckStats => ({
 	samplesFailed: false,
 	failedSamples: [],
 	failedSamplesFailed: false,
-	windowStartMs: NOW - 86_400_000,
+	windowStartMs: Num.subtract(NOW, 86_400_000),
 	windowEndMs: NOW,
 	checks: 0,
 	failures: 0,
@@ -46,7 +46,7 @@ export const checkStats = (fields: Partial<CheckStats> = {}): CheckStats => ({
 
 /** One check `minutesAgo` before the clock. */
 export const sample = (minutesAgo: number, fields: Partial<CheckSample> = {}): CheckSample => ({
-	at: new Date(NOW - minutesAgo * 60_000).toISOString(),
+	at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(minutesAgo, 60_000)))),
 	durationMs: 120,
 	ok: true,
 	statusCode: 200,

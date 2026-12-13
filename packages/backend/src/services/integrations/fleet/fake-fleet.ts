@@ -1,7 +1,7 @@
 // A fake Fleet server for tests, answering the `/api/v1/fleet/*` reads Maple makes from a mutable
 // world, with every request recorded. Its policy and fleet paths follow `version`, as real servers
 // do: `/teams` before 4.82 (no fleet 0 before 4.57), `/fleets` from it, only `/policies` from Fleet 5.
-import { Array as Arr, Layer, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Layer, Order, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import type { TestDb } from "@maple/backend/testing/test-pglite"
@@ -120,7 +120,7 @@ const needsPremium = () =>
 const paged = <A>(rows: ReadonlyArray<A>, search: URLSearchParams, defaultPerPage: number) => {
 	const perPage = Number(search.get("per_page") ?? String(defaultPerPage))
 	const page = Number(search.get("page") ?? "0")
-	return rows.slice(page * perPage, (page + 1) * perPage)
+	return rows.slice(Num.multiply(page, perPage), Num.multiply(Num.increment(page), perPage))
 }
 
 const policiesPage = (world: FakeFleet, policies: ReadonlyArray<FakeFleetPolicy>, search: URLSearchParams) =>
@@ -158,13 +158,13 @@ const activitiesPage = (world: FakeFleet, search: URLSearchParams) => {
 			? Order.mapInput(Order.flip(Order.Number), (activity: FakeFleetActivity) => activity.id)
 			: Order.mapInput(Order.Number, (activity: FakeFleetActivity) => activity.id),
 	)
-	const offset = Number(search.get("page") ?? "0") * perPage
-	const page = matching.slice(offset, offset + perPage)
+	const offset = Num.multiply(Number(search.get("page") ?? "0"), perPage)
+	const page = matching.slice(offset, Num.sum(offset, perPage))
 	return {
 		// Fleet leaves an empty list out, as Go's omitempty does.
 		...(page.length === 0 ? undefined : { activities: page }),
 		meta: {
-			has_next_results: matching.length > offset + perPage,
+			has_next_results: matching.length > Num.sum(offset, perPage),
 			has_previous_results: after !== null || offset > 0,
 		},
 	}
@@ -303,10 +303,16 @@ export const makeFakeFleet = (overrides: Partial<Omit<FakeFleet, "fake">> = {}):
 					respond: (request) => {
 						const page = Number(request.search.get("page") ?? "0")
 						const perPage = Number(request.search.get("per_page") ?? "100")
-						const software = world.software.slice(page * perPage, (page + 1) * perPage)
+						const software = world.software.slice(
+							Num.multiply(page, perPage),
+							Num.multiply(Num.increment(page), perPage),
+						)
 						return VendorFake.json({
 							...(software.length === 0 ? undefined : { software }),
-							meta: { has_next_results: (page + 1) * perPage < world.software.length },
+							meta: {
+								has_next_results:
+									Num.multiply(Num.increment(page), perPage) < world.software.length,
+							},
 						})
 					},
 				},
@@ -323,11 +329,17 @@ export const makeFakeFleet = (overrides: Partial<Omit<FakeFleet, "fake">> = {}):
 								(row: { readonly hosts_count: number }) => row.hosts_count,
 							),
 						)
-						const rows = sorted.slice(page * perPage, (page + 1) * perPage)
+						const rows = sorted.slice(
+							Num.multiply(page, perPage),
+							Num.multiply(Num.increment(page), perPage),
+						)
 						return VendorFake.json({
 							...(rows.length === 0 ? undefined : { vulnerabilities: rows }),
 							count: world.cves.length,
-							meta: { has_next_results: (page + 1) * perPage < world.cves.length },
+							meta: {
+								has_next_results:
+									Num.multiply(Num.increment(page), perPage) < world.cves.length,
+							},
 						})
 					},
 				},
