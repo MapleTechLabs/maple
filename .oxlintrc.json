@@ -563,11 +563,38 @@
 			"files": ["**/*.scene.test.ts"],
 			"rules": { "maple/no-scene-cast": "error" }
 		},
-		// Oracles are never skipped, quarantined or focused. An e2e oracle may gate on its warehouse being up.
+		// Oracles, properties, fuzzers, simulations and models are never skipped, quarantined or focused.
+		// An e2e oracle may gate on its warehouse being up.
 		{
-			"files": ["**/*.oracle.test.ts", "**/*.effect-oracle.test.ts", "**/*.effect-oracle.*.test.ts"],
+			"files": [
+				"**/*.oracle.test.ts",
+				"**/*.effect-oracle.test.ts",
+				"**/*.effect-oracle.*.test.ts",
+				"**/*.property.test.ts",
+				"**/*.fuzz.test.ts",
+				"**/*.tear.ts",
+				"**/*.oracle-model.ts"
+			],
 			"excludeFiles": ["**/*.e2e.test.ts"],
 			"rules": { "maple/no-weakened-oracle": "error" }
+		},
+		// A model says what the law owes on its own: it may borrow types, never the code under test.
+		{
+			"files": ["**/*.oracle-model.ts"],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"patterns": [
+							{
+								"group": ["./**", "../**", "!**/*.oracle-model"],
+								"allowTypeImports": true,
+								"message": "An oracle model never imports the code under test. Import types only, or another *.oracle-model file."
+							}
+						]
+					}
+				]
+			}
 		},
 		// Replaces a source-grepping test: MCP-capable tracers must list the anticipated MCP errors.
 		{
