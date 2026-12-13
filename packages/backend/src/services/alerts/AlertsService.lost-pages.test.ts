@@ -696,6 +696,8 @@ describe("AlertsService pages that outlive their incident", () => {
 		readonly acknowledgeAlreadySent?: boolean
 		/** Queuing the late ack fails on every retry of the tick that sends the page. */
 		readonly failLateAckOnce?: boolean
+		/** Someone acknowledges after the pager accepted the page, before its success is written. */
+		readonly acknowledgeWhileSending?: boolean
 	}) => {
 		const testDb = createTestDb(trackedDbs)
 		const actions: Array<string> = []
@@ -707,6 +709,13 @@ describe("AlertsService pages that outlive their incident", () => {
 			)
 			actions.push(body.event_action ?? "unknown")
 			dedupKeys.push(body.dedup_key ?? "")
+			if (incident.acknowledgeWhileSending === true && body.event_action === "trigger") {
+				await executeSql(
+					testDb,
+					"update alert_incidents set acknowledged_at = to_timestamp($2 / 1000.0), acknowledged_by_name = 'sam' where id = $1",
+					[incidentId, fixedTime + 1_000],
+				)
+			}
 			return new Response("{}", { status: 202 })
 		}) as typeof fetch
 		return Effect.gen(function* () {
@@ -878,6 +887,19 @@ describe("AlertsService pages that outlive their incident", () => {
 			assert.strictEqual(acknowledgements, 1)
 		}),
 	)
+
+	it.effect("acknowledges a page acked between the pager accepting it and its success write", () =>
+		Effect.gen(function* () {
+			const { actions, acknowledgements } = yield* run({
+				status: "open",
+				acknowledged: false,
+				acknowledgeWhileSending: true,
+				failLateAckOnce: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "acknowledge"])
+			assert.strictEqual(acknowledgements, 1)
+		}),
+	)
 })
 
 describe("AlertsService pages that land after their incident changed", () => {
@@ -909,6 +931,8 @@ describe("AlertsService pages that land after their incident changed", () => {
 		readonly failIncidentBookkeeping?: boolean
 		/** Queuing the late all-clear fails on every retry of the tick that sends the page. */
 		readonly failLateResolveOnce?: boolean
+		/** The resolve stores its evaluation's start, this long before the page's claim. */
+		readonly resolvedBeforeClaimMs?: number
 	}) => {
 		const testDb = createTestDb(trackedDbs)
 		const actions: Array<string> = []
@@ -931,7 +955,7 @@ describe("AlertsService pages that land after their incident changed", () => {
 				await executeSql(
 					testDb,
 					"update alert_incidents set status = 'resolved', resolved_at = $2 where id = $1",
-					[incidentId, new Date(fixedTime)],
+					[incidentId, new Date(fixedTime - (setup.resolvedBeforeClaimMs ?? 0))],
 				)
 			}
 			// Only one incident per group can be open: the newer one opens once this one resolved.
@@ -1287,6 +1311,21 @@ describe("AlertsService pages that land after their incident changed", () => {
 			assert.deepStrictEqual(actions, ["trigger", "resolve"])
 			assert.strictEqual(dedupKeys[1], dedupKeys[0])
 			// The tick after the repair finds the all-clear sent and queues no second one.
+			assert.strictEqual(allClears, 1)
+		}),
+	)
+
+	it.effect("resolves a late page whose resolve is stamped before the page's claim", () =>
+		Effect.gen(function* () {
+			const { actions, allClears } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				resolvedBeforeClaimMs: 5_000,
+				failLateResolveOnce: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "resolve"])
 			assert.strictEqual(allClears, 1)
 		}),
 	)
