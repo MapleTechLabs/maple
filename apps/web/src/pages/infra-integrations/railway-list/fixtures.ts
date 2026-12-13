@@ -7,7 +7,7 @@ import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { RailwayStatus } from "../../../queries/integrations"
 import { ListRailwayServices, RefreshRailway, RefreshRailwayStatus } from "../../../queries/railway"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { NOW, type RailwayAnswers, type RailwaySearch } from "./fixture-data"
 
 type Answer<A> = { readonly ok: A } | { readonly failed: LoadFailure } | undefined
@@ -27,10 +27,6 @@ const railwayData = (answers: RailwayAnswers) =>
 		RefreshRailway.toLayer(() => Effect.void),
 		RefreshRailwayStatus.toLayer(() => Effect.void),
 	)
-
-/** Every service the Railway list needs, app requests dropped. */
-export const railwayFixtureLayer = (answers: RailwayAnswers) =>
-	Layer.mergeAll(railwayData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const railwayIslandLayers = (answers: RailwayAnswers) =>

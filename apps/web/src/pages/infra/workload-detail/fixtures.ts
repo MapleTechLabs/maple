@@ -14,7 +14,7 @@ import {
 } from "../../../queries/kubernetes"
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
-import { fixtureInfraWindow, silentRequests } from "../hosts-list/fixtures"
+import { fixtureInfraWindow } from "../hosts-list/fixtures"
 import { WORKLOAD_NAME, type WorkloadDetailAnswers } from "./fixture-data"
 
 const detailData = (answers: WorkloadDetailAnswers) =>
@@ -28,10 +28,6 @@ const detailData = (answers: WorkloadDetailAnswers) =>
 		RetryWorkloadSummary.toLayer(() => Effect.void),
 		RetryInfraPods.toLayer(() => Effect.void),
 	)
-
-/** Every service the workload detail needs, app requests dropped. */
-export const workloadDetailFixtureLayer = (answers: WorkloadDetailAnswers) =>
-	Layer.mergeAll(detailData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const workloadDetailIslandLayers = (answers: WorkloadDetailAnswers) =>

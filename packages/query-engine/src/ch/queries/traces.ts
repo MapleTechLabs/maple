@@ -1073,22 +1073,6 @@ export interface TracesListOpts extends TracesQueryOpts {
 export type TracesListSortKey = "timestamp" | "durationMs"
 export type TracesListSortDir = "asc" | "desc"
 
-export interface TracesListOutput {
-	readonly traceId: string
-	readonly timestamp: DateTime.Utc
-	readonly spanId: string
-	/** Empty string for a root span. */
-	readonly parentSpanId: string
-	readonly serviceName: string
-	readonly spanName: string
-	readonly durationMs: number
-	readonly statusCode: string
-	readonly spanKind: string
-	readonly hasError: number
-	readonly spanAttributes: Record<string, string>
-	readonly resourceAttributes: Record<string, string>
-}
-
 /**
  * Two-stage list query. The `traces` sort key is
  * `(OrgId, ServiceName, SpanName, toDateTime(Timestamp))` — `ServiceName` and
@@ -1237,15 +1221,6 @@ export interface SlowTracesOpts {
 	limit?: number
 }
 
-export interface SlowTracesOutput {
-	readonly traceId: string
-	readonly spanName: string
-	readonly serviceName: string
-	readonly durationMs: number
-	readonly statusCode: string
-	readonly timestamp: DateTime.Utc
-}
-
 export function slowTracesQuery(opts: SlowTracesOpts) {
 	return from(Datasources.traceListMv)
 		.select(($) => ({
@@ -1282,19 +1257,6 @@ export interface SpanSearchOpts extends TracesQueryOpts {
 	traceId?: string | undefined
 	limit?: number
 	offset?: number
-}
-
-export interface SpanSearchOutput {
-	readonly traceId: string
-	readonly spanId: string
-	readonly spanName: string
-	readonly serviceName: string
-	readonly durationMs: number
-	readonly statusCode: string
-	readonly statusMessage: string
-	readonly spanAttributes: Record<string, string>
-	readonly resourceAttributes: Record<string, string>
-	readonly timestamp: DateTime.Utc
 }
 
 type SpanSearchColumns = Pick<
@@ -1442,33 +1404,6 @@ export interface TracesRootListOpts extends TracesQueryOpts {
 export interface AnySpanFilter {
 	readonly scope: "span" | "resource"
 	readonly filter: AttributeFilter
-}
-
-export interface TracesRootListOutput {
-	readonly traceId: string
-	readonly startTime: DateTime.Utc
-	readonly endTime: DateTime.Utc
-	readonly durationMicros: number
-	readonly spanCount: number
-	readonly services: readonly string[]
-	readonly rootSpanId: string
-	readonly rootSpanName: string
-	readonly rootSpanKind: string
-	readonly rootSpanStatusCode: string
-	readonly rootSpanStatusMessage: string
-	readonly rootHttpMethod: string
-	readonly rootHttpRoute: string
-	readonly rootHttpStatusCode: string
-	/**
-	 * Projected HTTP attribute map (JSON string) for the root span. Carries the
-	 * URL/host keys `rootHttp*` omits so `getHttpInfo` can render a client
-	 * destination (`host/path`) instead of falling back to `http.client GET`.
-	 */
-	readonly rootSpanAttributes: string
-	/** Root span's deployment environment and service.version ('' when unset). */
-	readonly rootDeploymentEnv?: string
-	readonly rootServiceVersion?: string
-	readonly hasError: number
 }
 
 export interface TraceSummariesOpts extends TracesBaseWhereOpts {
@@ -1892,38 +1827,6 @@ export function traceListRootOnlyFilters(opts: TraceListOpts): ReadonlyArray<str
 	)
 }
 
-export interface TraceListOutput {
-	readonly traceId: string
-	/**
-	 * Root span timestamp, the keyset cursor field paired with `traceId`. On the index-paged
-	 * list it is the first stored span's start, which is what that page orders by.
-	 */
-	readonly startTime: DateTime.Utc
-	/** `startTime` truncated to the second: the page order on the `trace_list_mv` path. */
-	readonly startSecond: DateTime.Utc
-	/** When the last span finished, so `endTime - startTime` is the duration below. */
-	readonly endTime: DateTime.Utc
-	/** Wall-clock extent of the whole trace, not the root span's own duration. */
-	readonly durationMicros: number
-	/** The root span's own duration — the `durationMs` sort key (see `TraceListOpts.sortBy`). */
-	readonly rootDurationMicros: number
-	/** Every span in the trace, not just the ones matching the filters. */
-	readonly spanCount: number
-	/** Root service first, remaining participants sorted. */
-	readonly services: readonly string[]
-	readonly rootSpanName: string
-	readonly rootSpanKind: string
-	readonly rootSpanStatusCode: string
-	readonly rootHttpMethod: string
-	readonly rootHttpRoute: string
-	readonly rootHttpStatusCode: string
-	/** Projected HTTP attribute map (JSON string) for the root span — see `ROOT_SPAN_ATTR_KEYS`. */
-	readonly rootSpanAttributes: string
-	readonly hasError: number
-	/** 1 when no root span is stored: the `root*` fields then describe the earliest span. */
-	readonly rootless: number
-}
-
 // `arraySort` / `arrayPushFront` / `arrayDistinct` come from the builder now:
 // they preserve their argument's element type, and the local copies here (plain
 // `compileFnCall`) did not, which cost every query selecting one its row schema.
@@ -2200,6 +2103,7 @@ export function traceListQuery(opts: TraceListOpts) {
 				// Root-scoped, matching the `errorsOnly` filter stage 1 applies and
 				// the sidebar's trace_list_mv error count — not "any span errored".
 				hasError: CH.if_(argMin($.StatusCode, rootOrder).eq("Error"), CH.lit(1), CH.lit(0)),
+				// 1 when no root span is stored: the `root*` fields then describe the earliest span.
 				// Counted from the spans read here, so it also holds for rows the index cannot mark.
 				rootless: CH.if_(CH.countIf($.ParentSpanId.eq("")).eq(0), CH.lit(1), CH.lit(0)),
 			}
@@ -2370,14 +2274,6 @@ export interface TraceSpanStatsByTraceIdsOpts {
 	readonly traceIds: readonly string[]
 }
 
-export interface TraceSpanStatsByTraceIdsOutput {
-	readonly traceId: string
-	/** Every span in the trace, as `traceListQuery` counts them. */
-	readonly spanCount: number
-	/** True root first when present, then the remaining services sorted. */
-	readonly services: readonly string[]
-}
-
 /**
  * Span count and services for one already-paged set of traces, for lists whose
  * page query reads the roots-only `trace_list_mv` and so cannot count spans.
@@ -2408,23 +2304,17 @@ export function traceSpanStatsByTraceIdsQuery(opts: TraceSpanStatsByTraceIdsOpts
 		.format("JSON")
 }
 
-export type TraceRootState = "stored" | "missing" | "unknown"
-
 export interface TraceRootFacetOpts extends Pick<
 	TracesBaseWhereOpts,
 	"serviceName" | "serviceNames" | "excludedServiceNames" | "matchModes"
 > {}
-
-export interface TraceRootFacetOutput {
-	readonly name: TraceRootState
-	readonly count: number
-}
 
 /**
  * How many traces of the window have a stored root span, how many have none, and how many
  * cannot be told: `unknown` counts traces holding an index row written before `SpanCount` and
  * `HasRoot` existed. A trace is counted once, in the window its first stored span starts in,
  * so `stored` and `missing` never overlap. Groups `trace_index` like the index-paged list.
+ * Rows are `{ name: "stored" | "missing" | "unknown", count }`.
  */
 export function traceRootFacetQuery(opts: TraceRootFacetOpts) {
 	const perTrace = from(Datasources.traceIndex)
@@ -2460,23 +2350,11 @@ export interface SpanLinkedFromOpts {
 	readonly limit?: number | undefined
 }
 
-/** A span that carries a link to the asked trace: the reverse of a span's own `links`. */
-export interface SpanLinkedFromOutput {
-	readonly traceId: string
-	readonly spanId: string
-	readonly serviceName: string
-	readonly spanName: string
-	readonly spanKind: string
-	readonly timestamp: DateTime.Utc
-	/** The span of the asked trace the link points at; empty when the link names none. */
-	readonly linkedSpanId: string
-}
-
 /**
  * The spans whose links point at a trace (optionally one span of it), newest first. Reads
  * `span_links`, sorted `(OrgId, LinkedTraceId, LinkedSpanId, Timestamp)`, so it seeks instead
  * of scanning link arrays. `startTime`/`endTime` bound the linking span's start, not the
- * linked trace's.
+ * linked trace's. `linkedSpanId` is empty when the link names the trace and no span of it.
  */
 export function spanLinkedFromQuery(opts: SpanLinkedFromOpts) {
 	return from(Datasources.spanLinks)

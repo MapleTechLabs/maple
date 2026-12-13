@@ -20,7 +20,6 @@ import {
 import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
-import type { SpanId, TraceId } from "@maple/domain"
 import { Number as Num, Option, Schema, type DateTime, Array as Arr, Record as Rec } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
@@ -190,18 +189,6 @@ export interface ErrorsByTypeOpts extends ErrorsSharedFilters {
 	limit?: number | undefined
 }
 
-export interface ErrorsByTypeOutput {
-	readonly fingerprintHash: string
-	readonly errorLabel: string
-	readonly sampleMessage: string
-	readonly count: number
-	readonly affectedServicesCount: number
-	/** Up to three of the services that raised it, sorted; `affectedServicesCount` has the total. */
-	readonly serviceNames: readonly string[]
-	readonly firstSeen: DateTime.Utc
-	readonly lastSeen: DateTime.Utc
-}
-
 /** How many service names a by-type row carries; enough to name a small blast radius. */
 const ERRORS_BY_TYPE_SERVICE_NAMES = 3
 
@@ -245,11 +232,6 @@ export interface ErrorsTimeseriesOpts {
 	services?: readonly string[] | undefined
 }
 
-export interface ErrorsTimeseriesOutput {
-	readonly bucket: DateTime.Utc
-	readonly count: number
-}
-
 export function errorsTimeseriesQuery(opts: ErrorsTimeseriesOpts) {
 	return from(Datasources.errorEvents)
 		.select(($) => ({
@@ -289,7 +271,6 @@ export const ErrorsSparkOutputSchema = Schema.Struct({
 	bucket: DateTimeUtcFromWarehouse,
 	count: CHNumber,
 })
-export type ErrorsSparkOutput = typeof ErrorsSparkOutputSchema.Type
 
 export function errorsSparkQuery(opts: ErrorsSparkOpts) {
 	return from(Datasources.errorEvents)
@@ -467,10 +448,6 @@ export function spanHierarchyQuery(opts: SpanHierarchyOpts) {
 	)
 }
 
-export interface TraceSpanCountOutput {
-	readonly spanCount: number
-}
-
 /**
  * How many spans a trace stores, for a hierarchy read that hit `SPAN_HIERARCHY_MAX_SPANS`.
  * Seeked like `spanHierarchyQuery` and reads only key columns, so it stays cheap on a
@@ -498,43 +475,6 @@ export interface SpanDetailOpts {
 	 * `endTime` to `compile()`.
 	 */
 	narrowByTime?: boolean
-}
-
-export interface SpanDetailOutput {
-	readonly traceId: string
-	readonly spanId: string
-	readonly parentSpanId: string
-	readonly spanName: string
-	/** The stored `SpanName`, before the HTTP display rewrite. */
-	readonly rawSpanName: string
-	readonly serviceName: string
-	readonly spanKind: string
-	readonly durationMs: number
-	readonly startTime: DateTime.Utc
-	readonly statusCode: string
-	readonly statusMessage: string
-	readonly spanAttributes: string
-	readonly resourceAttributes: string
-	/** W3C `tracestate` of the span's own context. */
-	readonly traceState: string
-	/** How many population spans this stored row stands for (1 when unsampled). */
-	readonly sampleRate: number
-	readonly resourceSchemaUrl: string
-	readonly scopeSchemaUrl: string
-	readonly scopeName: string
-	readonly scopeVersion: string
-	readonly scopeAttributes: string
-	/** The span's own start, rendered like the event timestamps so offsets keep ns precision. */
-	readonly spanStart: string
-	/** Parallel JSON arrays, one entry per event: zip with `parseSpanEvents`. */
-	readonly eventsTimestamp: string
-	readonly eventsName: string
-	readonly eventsAttributes: string
-	/** Parallel JSON arrays, one entry per link: zip with `parseSpanLinks`. */
-	readonly linksTraceId: string
-	readonly linksSpanId: string
-	readonly linksTraceState: string
-	readonly linksAttributes: string
 }
 
 /**
@@ -588,14 +528,6 @@ export function spanDetailQuery(opts: SpanDetailOpts) {
 		])
 		.limit(1)
 		.format("JSON")
-}
-
-export interface SpanEventsByTraceOutput {
-	readonly spanId: string
-	/** The span's own start, rendered like the event timestamps so offsets keep ns precision. */
-	readonly spanStart: string
-	readonly eventsTimestamp: string
-	readonly eventsName: string
 }
 
 const notEmpty = defineCondFn<[CH.Expr<ReadonlyArray<string>>]>("notEmpty")
@@ -690,14 +622,6 @@ export function traceSpanSignalsQuery(opts: Pick<SpanHierarchyOpts, "traceId" | 
 		.orderBy(["spanStart", "asc"])
 		.limit(Num.increment(SPAN_HIERARCHY_MAX_SPANS))
 		.format("JSON")
-}
-
-export interface TraceTimeProbeOutput {
-	readonly traceId: string
-	/** The trace's first span start. */
-	readonly timestamp: DateTime.Utc
-	/** The trace's last span start, so a window can cover a trace longer than its padding. */
-	readonly endTimestamp: DateTime.Utc
 }
 
 /**
@@ -1203,14 +1127,6 @@ export interface ErrorsSummaryOpts extends ErrorsSharedFilters {
 	fingerprintHashes?: readonly string[] | undefined
 }
 
-export interface ErrorsSummaryOutput {
-	readonly totalErrors: number
-	readonly totalSpans: number
-	readonly errorRate: number
-	readonly affectedServicesCount: number
-	readonly affectedTracesCount: number
-}
-
 export function errorsSummaryQuery(opts: ErrorsSummaryOpts) {
 	const errorSub = from(errorEventsTableForRecentScan(opts))
 		.select(($) => ({
@@ -1524,11 +1440,6 @@ export interface IssueFingerprintsOpts {
 	readonly fingerprintHashes: readonly string[]
 }
 
-export interface ErrorIssueTimeseriesOutput {
-	readonly bucket: DateTime.Utc
-	readonly count: number
-}
-
 export function errorIssueTimeseriesQuery(opts: IssueFingerprintsOpts) {
 	return from(Datasources.errorEvents)
 		.select(($) => ({
@@ -1544,16 +1455,6 @@ export function errorIssueTimeseriesQuery(opts: IssueFingerprintsOpts) {
 		.groupBy("bucket")
 		.orderBy(["bucket", "asc"])
 		.format("JSON")
-}
-
-/** The ids decode through `optional-id`: `None` for an occurrence with no trace or no span. */
-export interface ErrorIssueSampleTracesOutput {
-	readonly traceId: Option.Option<TraceId>
-	readonly spanId: Option.Option<SpanId>
-	readonly serviceName: string
-	readonly timestamp: DateTime.Utc
-	readonly exceptionMessage: string
-	readonly durationMicros: number
 }
 
 /** `withUserId: false` projects an empty user for a cluster without migration 0057's `UserId`. */
@@ -1626,7 +1527,6 @@ export const ErrorIssueVersionsSinceOutputSchema = Schema.Struct({
 	serviceVersion: Schema.String,
 	count: CHNumber,
 })
-export type ErrorIssueVersionsSinceOutput = typeof ErrorIssueVersionsSinceOutputSchema.Type
 
 export function errorIssueVersionsSinceQuery(opts: IssueFingerprintsOpts & { limit?: number }) {
 	return (
@@ -1680,30 +1580,6 @@ export interface ErrorDetailTracesOpts {
 	services?: readonly string[] | undefined
 	deploymentEnvs?: readonly string[]
 	limit?: number | undefined
-}
-
-export interface ErrorDetailTracesOutput {
-	readonly traceId: string
-	readonly startTime: DateTime.Utc
-	readonly durationMicros: number
-	readonly spanCount: number
-	readonly services: readonly string[]
-	readonly rootSpanName: string
-	readonly errorMessage: string
-	readonly errorSpanId: string
-	readonly errorSpanName: string
-	readonly errorServiceName: string
-	readonly errorModel: string
-	readonly errorToolName: string
-	readonly errorHttpMethod: string
-	readonly errorHttpRoute: string
-	readonly errorHttpStatus: string
-	readonly errorQueryContext: string
-	readonly errorType: string
-	/** The fingerprint's own occurrence in this trace, as `error_events` recorded it. */
-	readonly errorLabel: string
-	readonly exceptionType: string
-	readonly exceptionMessage: string
 }
 
 export function errorDetailTracesQuery(opts: ErrorDetailTracesOpts) {

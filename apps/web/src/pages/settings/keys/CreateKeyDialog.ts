@@ -14,7 +14,6 @@ import {
 	CreateApiKey,
 	CreateKeyEvents,
 	CreateKeyMessage,
-	type CreateKeyModel,
 	CreateKeyModel as CreateKeyModelSchema,
 	CreateKeyProps,
 	createRequest,
@@ -98,7 +97,3 @@ const update: Impl["update"] = {
 const view: Impl["view"] = (h, model) => createKeyView(h, model, h.props)
 
 export const CreateKeyDialog = CreateKeyDialogDef.make({ init: () => emptyForm(false), update, view })
-
-/** The dialog entered with `seed` over an empty form, as if those messages had already arrived. */
-export const seededCreateKeyDialog = (seed: Partial<CreateKeyModel>) =>
-	CreateKeyDialogDef.make({ init: () => ({ ...emptyForm(false), ...seed }), update, view })

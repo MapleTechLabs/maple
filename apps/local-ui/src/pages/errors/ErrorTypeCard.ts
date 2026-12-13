@@ -231,10 +231,3 @@ export const ErrorTypeCard = ErrorTypeCardDef.make({
 	},
 	view: (h, model) => CardView(h, model.isExpanded, h.props, h.queries.traces),
 })
-
-/** The card drawn open, for parity. */
-export const OpenErrorTypeCard = ErrorTypeCardDef.make({
-	init: () => ({ isExpanded: true }),
-	update: ($) => $.model,
-	view: (h, model) => CardView(h, model.isExpanded, h.props, h.queries.traces),
-})

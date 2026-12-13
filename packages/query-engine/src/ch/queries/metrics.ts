@@ -1813,11 +1813,6 @@ export interface MetricDeclaredUnitsOpts {
 	serviceName?: string | undefined
 }
 
-export interface MetricDeclaredUnitsOutput {
-	readonly metricUnit: string
-	readonly lastSeen: DateTime.Utc
-}
-
 /**
  * Every unit a metric declared in range, newest first: one row per unit, so a service that
  * changed its unit between two hours keeps both, and hours with no unit are left out.
@@ -1841,12 +1836,6 @@ export function metricDeclaredUnitsQuery(opts: MetricDeclaredUnitsOpts) {
 		.orderBy(["lastSeen", "desc"], ["metricUnit", "asc"])
 		.limit(50)
 		.format("JSON")
-}
-
-export interface MetricsSummaryOutput {
-	readonly metricType: string
-	readonly metricCount: number
-	readonly dataPointCount: number
 }
 
 export interface MetricsSummaryOpts {

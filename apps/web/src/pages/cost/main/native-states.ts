@@ -1,11 +1,10 @@
 /**
- * Each baseline state as the native page draws it: the fixture's answers, the page's Model, and the
- * Model of the dialog step that holds what was typed or refused.
+ * Each fixture contains the query responses, the page model, and the
+ * model of the dialog step that holds what was typed or refused.
  */
 import { PlanetScaleCostStatus, VercelCostStatus } from "@maple/domain/http"
 import type { VcsInstallationId } from "@maple/domain/vcs"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Option } from "effect"
 import {
 	LAB_PLANETSCALE_ORGANIZATION,
@@ -343,12 +342,9 @@ const withEdit = (state: NativeState, edit: CostEdit): NativeState => {
 	}
 }
 
-/** A baseline state as the native page draws it. */
+/** A fixture for the cost page. */
 export const nativeStateOf = (state: CostState): NativeState => {
 	const withEdits = Arr.reduce(state.edits ?? [], startOf(state.start), withEdit)
 	// The step-read edits pend their read; an answer after them is the read's.
 	return Arr.reduce(state.answers ?? [], withEdits, withAnswer)
 }
-
-/** The draft field a seeded step holds, as typed. */
-export const typed = (value: string): Field.Model => Field.changedValue(Field.init(), value)

@@ -8,9 +8,8 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Effect, Layer } from "effect"
 import type { InvestigationsSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import {
 	type InvestigationPage,
 	ListInvestigationsPage,
@@ -54,15 +53,6 @@ const fixtureData = (answers: ListAnswers) =>
 		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? Policy.allPermissions)),
 		RetryInvestigationsPage.toLayer(() => Effect.void),
 		CreateQuestion.toLayer(() => Effect.never),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const listFixtureLayer = (answers: ListAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The list's props at UTC on a desktop viewport; `requiresSession` makes the page read the grants. */

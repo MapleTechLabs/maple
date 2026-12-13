@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-// The query panel's behaviour, as the Foldkit panel and condition builder tests held it: every
-// builder edit is the where-clause text the host applies.
+// Every builder edit produces the where-clause text the host applies.
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { createQueryDraft, resetQueryForDataSource } from "@maple/query-client/query-builder"
@@ -12,8 +11,12 @@ import { describe, expect, it } from "vitest"
 import { QueryChange } from "../query-builder/change"
 import type { QueryDraft } from "../query-builder/draft"
 import { conditionPickerId, operatorSelectId } from "./conditions"
-import { panelFixtureProps } from "./fixtures"
-import { ENTRY_MODEL, QueryPanelEvents as Events, type QueryPanelModel } from "./messages"
+import {
+	ENTRY_MODEL,
+	QueryPanelEvents as Events,
+	type QueryPanelModel,
+	type QueryPanelProps,
+} from "./messages"
 import { QueryPanelNoDeps } from "./QueryPanel"
 import {
 	addedCondition,
@@ -29,8 +32,19 @@ const draftOf = (dataSource: QueryDraft["dataSource"], whereClause: string): Que
 	whereClause,
 })
 const traces = (whereClause: string) => draftOf("traces", whereClause)
-const VALUES = { services: ["checkout", "api"], resourceAttributeKeys: ["host.name"] }
-const propsOf = (query: QueryDraft) => ({ ...panelFixtureProps({ query }), values: VALUES })
+const propsOf = (query: QueryDraft): QueryPanelProps => ({
+	query,
+	index: 0,
+	canRemove: true,
+	intervalPlaceholder: "Auto",
+	hasHeaderActions: false,
+	hasVisibilityToggle: false,
+	metricOptions: [],
+	metricSearch: "",
+	breakdownKeys: { attributes: [], resources: [] },
+	values: { services: ["checkout", "api"], resourceAttributeKeys: ["host.name"] },
+	window: null,
+})
 
 /** The where clause a step leaves as, or null when it leaves none. */
 const clauseOf = (step: RowsStep): string | null =>

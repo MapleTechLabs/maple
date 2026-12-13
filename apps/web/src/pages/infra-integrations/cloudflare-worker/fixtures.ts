@@ -13,7 +13,7 @@ import {
 	ReadCloudflareWorkers,
 } from "../../../queries/cloudflare-infra"
 import { CloudflareStatus } from "../../../queries/integrations"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
 import { cloudflareRefreshes } from "../cloudflare-list/fixtures"
 import { NOW, SCRIPT, type WorkerAnswers } from "./fixture-data"
@@ -40,10 +40,6 @@ const workerData = (answers: WorkerAnswers, isLab: boolean) =>
 					),
 		cloudflareRefreshes,
 	)
-
-/** Every service the Worker page needs, app requests dropped. */
-export const workerFixtureLayer = (answers: WorkerAnswers) =>
-	Layer.mergeAll(workerData(answers, false), silentRequests)
 
 /** The reads with the real chart env and app requests, for the shell lab's island. */
 export const workerIslandLayers = (answers: WorkerAnswers) =>

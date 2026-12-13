@@ -4,9 +4,8 @@
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import {
 	IntegrationsCustomer,
 	ReadDataSourcesFlag,
@@ -89,16 +88,6 @@ export const hubFixtureData = (answers: HubAnswers) =>
 		SaveCloudflareZones.toLayer(() => Effect.void),
 		SaveCloudflareFeatures.toLayer(() => Effect.void),
 		LoadChartRuntime.toLayer(() => Effect.succeed({})),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const hubFixtureLayer = (answers: HubAnswers) =>
-	Layer.mergeAll(
-		hubFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The hub's props in `orgId` at UTC on a desktop viewport; on a session when `answers` names grants or the flag. */

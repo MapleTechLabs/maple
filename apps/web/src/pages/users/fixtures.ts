@@ -4,9 +4,8 @@
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Effect, Layer, Stream } from "effect"
-import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import {
 	GetUsersActivity,
@@ -101,19 +100,6 @@ const listData = (answers: UsersListAnswers, charts: "fixture" | "real" = "fixtu
 		RefreshUsers.toLayer(() => Effect.void),
 	)
 
-/** Every app request dropped: no root to answer them. */
-const silentRequests = Layer.mergeAll(
-	ShowToast.toLayer(() => Effect.void),
-	Navigate.toLayer(() => Effect.void),
-	CloseRailSheet.toLayer(() => Effect.void),
-	PinNamespace.toLayer(() => Effect.void),
-	Outbox.silent,
-)
-
-/** Every service the list page needs, app requests dropped. */
-export const usersListFixtureLayer = (answers: UsersListAnswers) =>
-	Layer.mergeAll(listData(answers), silentRequests)
-
 /** The directory's reads with the real app requests, for the shell lab's island. */
 export const usersListIslandLayers = (answers: UsersListAnswers) =>
 	[listData(answers, "real"), ...appRequestsLayer] as const
@@ -156,10 +142,6 @@ const detailData = (answers: UserDetailAnswers) =>
 		GetUserGroupStats.toLayer(answers.groupStats),
 		RefreshUsers.toLayer(() => Effect.void),
 	)
-
-/** Every service the detail page needs, app requests dropped. */
-export const userDetailFixtureLayer = (answers: UserDetailAnswers) =>
-	Layer.mergeAll(detailData(answers), silentRequests)
 
 /** The detail reads with the real app requests, for the shell lab's island. */
 export const userDetailIslandLayers = (answers: UserDetailAnswers) =>

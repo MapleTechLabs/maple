@@ -5,9 +5,8 @@ import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Stream } from "effect"
 import { NOW } from "../../../kit/alert-test-rows"
-import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { AlertDestinationRows, RetrieveSlo } from "../../../queries/alerts"
 import {
 	AlertDestinationsSnapshot,
@@ -74,16 +73,6 @@ const fixtureData = (answers: SloAnswers) =>
 		RefreshAlertsSnapshots.toLayer(() => Effect.void),
 		ToggleSloAlerting.toLayer(() => Effect.never),
 		DeleteSlo.toLayer(() => Effect.never),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const sloFixtureLayer = (answers: SloAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		ReconnectOrgCollections.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The URL's id: the answers' raw one, the answered SLO's, or the checkout SLO's. */

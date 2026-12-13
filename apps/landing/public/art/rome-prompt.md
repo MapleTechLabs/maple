@@ -1,6 +1,6 @@
 # Roman hero
 
-Current asset: `maple-rome-balanced.webp`. Generated with built-in GPT Image Gen. The original finer version remains at `maple-rome.webp`; the rejected coarse variant remains at `maple-rome-dither.webp`.
+Current asset: `maple-rome-balanced.webp`. Generated with built-in GPT Image Gen.
 
 Reference: https://x.com/i/status/2097207950389764518
 

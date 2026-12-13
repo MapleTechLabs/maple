@@ -1,6 +1,6 @@
 /** Review sheet fixtures: one review with every section, and its pull request's CI runs. */
 import { CodeReviewCiRunsResponse, CodeReviewDetail, PrReviewId } from "@maple/domain/http"
-import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str } from "effect"
 import { NOW, PAYMENTS } from "../fixture-data"
 
 export const REVIEW = Schema.decodeSync(PrReviewId)("00000c02-0000-4000-8000-000000000001")
@@ -169,50 +169,6 @@ export const DETAIL = decodeDetail({
 	},
 })
 
-/** A skipped review: no report, one review of the pull request. */
-export const SKIPPED = decodeDetail({
-	review: {
-		...reviewItem,
-		status: "skipped",
-		skipReason: "draft",
-		verdict: null,
-		score: null,
-		confidence: null,
-		findings: 0,
-		criticalFindings: 0,
-		commentUrl: null,
-		finishedAt: null,
-		authorLogin: null,
-	},
-	report: null,
-	checkRunUrl: null,
-	reviewUrl: null,
-	inputTokens: null,
-	outputTokens: null,
-	startedAt: null,
-	history: [],
-	findings: [],
-})
-
-/** A failed review whose comment never posted. */
-export const FAILED = decodeDetail({
-	review: {
-		...reviewItem,
-		status: "failed",
-		verdict: null,
-		error: null,
-		publishError: "Resource not accessible by integration",
-	},
-	report: null,
-	checkRunUrl: null,
-	reviewUrl: null,
-	inputTokens: 52_000,
-	outputTokens: null,
-	startedAt: null,
-	history: [],
-	findings: [],
-})
-
 const decodeRuns = Schema.decodeUnknownSync(CodeReviewCiRunsResponse)
 
 const run = (index: number, result: string) => ({
@@ -234,8 +190,3 @@ const run = (index: number, result: string) => ({
 })
 
 export const RUNS = decodeRuns({ runs: [run(1, "success"), run(2, "failure")], nextCursor: null })
-export const MORE_RUNS = decodeRuns({
-	runs: Arr.map(Arr.range(1, 3), (index) => run(index, "success")),
-	nextCursor: `${NOW}_${Str.repeat(32)("f")}`,
-})
-export const NO_RUNS = decodeRuns({ runs: [], nextCursor: null })
