@@ -1,7 +1,7 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Duration, Effect, Layer, Option, Ref, String as Str, Tracer } from "effect"
 import { TestClock } from "effect/testing"
-import { AlertRuleUpsertRequest } from "@maple/domain/http"
+import { AlertRuleUpsertRequest, WebhookAlertDestinationConfig } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -47,20 +47,40 @@ const insideSpan = (span: Tracer.AnySpan | undefined, name: string): boolean =>
 /**
  * A grouped error-rate rule over GROUPS services: the first tick opens one incident per service,
  * the second sees only svc-00, so the other GROUPS - 1 groups are orphans. `onProbe` runs on
- * every liveness probe, which orphan resolution makes before it writes.
+ * every liveness probe, which orphan resolution makes before it writes. `onChart` runs on the
+ * first warehouse read after a probe: an all-clear's chart, built before the resolve writes.
  */
-const runOrphanTicks = (onProbe: (testDb: TestDb) => Effect.Effect<void>) => {
+const runOrphanTicks = (
+	onProbe: (testDb: TestDb) => Effect.Effect<void>,
+	onChart: (testDb: TestDb) => Effect.Effect<void> = () => Effect.void,
+) => {
 	const testDb = createTestDb(trackedDbs)
 	const state = { tracesAggregateRows: Arr.map(services, breaching) }
 	const base = makeWarehouseStub(state)
+	// 0: no probe yet, 1: probed, 2: `onChart` ran.
+	const chartHook = Ref.makeUnsafe(0)
 	const stub: WarehouseQueryServiceApi = {
 		...base,
 		compiledQueryFirst: (tenant, compiled, options) => {
 			const query = resolveStubCompiled(compiled)
 			return Str.includes("service_operations_minutely")(query.sql)
-				? Effect.andThen(onProbe(testDb), query.decodeFirstRow([steadyLiveness]).pipe(Effect.orDie))
+				? Effect.andThen(
+						Effect.andThen(
+							onProbe(testDb),
+							Ref.update(chartHook, (n) => (n === 0 ? 1 : n)),
+						),
+						query.decodeFirstRow([steadyLiveness]).pipe(Effect.orDie),
+					)
 				: base.compiledQueryFirst(tenant, compiled, options)
 		},
+		compiledQuery: (tenant, compiled, options) =>
+			Effect.andThen(
+				Effect.flatMap(
+					Ref.modify(chartHook, (n) => [n === 1, n === 1 ? 2 : n]),
+					(fire) => (fire ? onChart(testDb) : Effect.void),
+				),
+				base.compiledQuery(tenant, compiled, options),
+			),
 	}
 	// Counts the database round trips orphan resolution makes, each a Hyperdrive call in production.
 	const orphanRoundTrips = Ref.makeUnsafe(0)
@@ -89,6 +109,19 @@ const runOrphanTicks = (onProbe: (testDb: TestDb) => Effect.Effect<void>) => {
 		const orgId = asOrgId("org_orphan_batch")
 		const userId = asUserId("user_orphan_batch")
 		const destination = yield* createWebhookDestination(alerts, orgId, userId)
+		// Not on the rule: only an escalation step or an earlier rule version pages it.
+		const other = yield* alerts.createDestination(
+			orgId,
+			userId,
+			adminGrants,
+			new WebhookAlertDestinationConfig({
+				type: "webhook",
+				name: "Escalation webhook",
+				enabled: true,
+				url: "https://example.com/maple-escalation",
+				signingSecret: "webhook-secret",
+			}),
+		)
 		const rule = yield* alerts.createRule(
 			orgId,
 			userId,
@@ -129,6 +162,7 @@ const runOrphanTicks = (onProbe: (testDb: TestDb) => Effect.Effect<void>) => {
 			incidents,
 			events,
 			destinationId: destination.id,
+			otherDestinationId: other.id,
 			stateRows: stateRows?.n ?? 0,
 			roundTrips: yield* Ref.get(orphanRoundTrips),
 		}
@@ -172,6 +206,42 @@ describe("AlertsService orphaned group resolution", () => {
 				assert.isTrue(Arr.every(resolves, (e) => e.destinationId === result.destinationId))
 				assert.strictEqual(Arr.filter(result.events, (e) => e.eventType === "trigger").length, GROUPS)
 			}),
+	)
+
+	it.effect("sends an all-clear to a destination paged while the all-clears were being built", () =>
+		Effect.gen(function* () {
+			// svc-01 is paged at the escalation webhook after the probes, before the resolve commits.
+			const result = yield* runOrphanTicks(
+				() => Effect.void,
+				(testDb) =>
+					Effect.promise(() =>
+						testDb.pglite.exec(
+							`insert into alert_delivery_events (
+							   id, org_id, incident_id, rule_id, destination_id, delivery_key, event_type,
+							   attempt_number, status, scheduled_at, payload_json, created_at, updated_at
+							 ) select gen_random_uuid()::text, e.org_id, e.incident_id, e.rule_id, d.id,
+							   e.delivery_key || ':escalation', 'trigger', 1, 'success', e.scheduled_at,
+							   e.payload_json, e.created_at, e.updated_at
+							 from alert_delivery_events e
+							 join alert_incidents i on i.id = e.incident_id and i.group_key = 'svc-01'
+							 join alert_destinations d on d.name = 'Escalation webhook'
+							 where e.event_type = 'trigger'
+							 limit 1`,
+						),
+					),
+			)
+			const svc01 = Arr.findFirst(result.incidents, (i) => i.groupKey === "svc-01")
+			assert.isTrue(svc01._tag === "Some" && svc01.value.status === "resolved")
+			const toOther = Arr.filter(
+				result.events,
+				(e) =>
+					e.eventType === "resolve" &&
+					e.destinationId === result.otherDestinationId &&
+					svc01._tag === "Some" &&
+					e.incidentId === svc01.value.id,
+			)
+			assert.lengthOf(toOther, 1)
+		}),
 	)
 
 	it.effect("writes nothing when a later tick re-claimed the rule while it probed", () =>

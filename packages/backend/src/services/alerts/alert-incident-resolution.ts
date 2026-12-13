@@ -26,7 +26,7 @@ import type { makeAlertRulePersistence } from "./AlertRulesService"
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import { manualResolveNote } from "./delivery/resolution-notes"
 import type { LivenessVerdict } from "./telemetry-liveness"
-import type { AlertIncidentNotifications } from "./alert-incident-notifications"
+import type { AlertIncidentNotifications, NotificationPreread } from "./alert-incident-notifications"
 import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import {
 	afterHold,
@@ -84,7 +84,9 @@ export const makeAlertIncidentResolution = (options: {
 		toDestinationSet,
 		incidentPagedDestinations,
 		prepareIncidentDeliveries,
-		loadResolvePreread,
+		prepareIncidentNotification,
+		readResolvePreread,
+		buildIncidentDeliveries,
 		activeSilences,
 		matchSilence,
 		findActiveSilence,
@@ -510,14 +512,10 @@ export const makeAlertIncidentResolution = (options: {
 		const candidates = Arr.getSuccesses(decisions)
 		if (!Arr.isReadonlyArrayNonEmpty(candidates)) return
 
-		// Everything a resolve reads is read once for the rule, then each all-clear is built
-		// (its chart is a warehouse read per group) before any write, as `closeIncident` does.
+		// Silences are read once for the rule, then each all-clear's payload is built (its chart
+		// is a warehouse read per group) before any write. Where it goes is decided in the resolve.
 		const silences = yield* activeSilences(orgId, timestamp)
-		const preread = yield* loadResolvePreread(
-			orgId,
-			Arr.map(candidates, (c) => c.incident.id),
-			Arr.flatMap(candidates, (c) => ruleForResolve(normalized, c.incident).destinationIds),
-		)
+		const noPreread: NotificationPreread = { priorDeliveries: {}, destinations: new Map() }
 		const prepared = yield* Effect.forEach(
 			candidates,
 			({ incident, gate }) =>
@@ -545,7 +543,7 @@ export const makeAlertIncidentResolution = (options: {
 						...clearedAcknowledgement,
 						updatedAt: timestamp,
 					}
-					const deliveries = yield* prepareIncidentDeliveries(
+					const { payload } = yield* prepareIncidentNotification(
 						orgId,
 						resolveRule,
 						resolvedIncident,
@@ -553,7 +551,8 @@ export const makeAlertIncidentResolution = (options: {
 						"resolve",
 						timestamp,
 						silenceId,
-						preread,
+						true,
+						noPreread,
 					)
 					return {
 						incident,
@@ -562,7 +561,7 @@ export const makeAlertIncidentResolution = (options: {
 						evaluation,
 						silenceId,
 						resolvedIncident,
-						deliveries,
+						payload,
 					}
 				}),
 			{ concurrency: ORPHAN_PREPARE_CONCURRENCY },
@@ -570,8 +569,8 @@ export const makeAlertIncidentResolution = (options: {
 
 		// One fenced transaction resolves the batch, queues its all-clears and drops its state
 		// rows, so a lost claim writes none of it. RETURNING skips an incident resolved since the
-		// snapshot. A flap-suppressed incident owes its all-clear only where a page reached,
-		// read under the resolve's lock as `closeIncident` does.
+		// snapshot. Earlier deliveries are read after the resolve, so a page committed before it
+		// gets its all-clear; a flap-suppressed incident owes one only where a page reached.
 		const written = yield* writeUnderClaim(claim, (db) =>
 			Effect.gen(function* () {
 				const resolvedRows = yield* db.run(
@@ -593,7 +592,33 @@ export const makeAlertIncidentResolution = (options: {
 						.returning("id"),
 				)
 				const resolvedIds = new Set(Arr.map(resolvedRows, (row) => row.id))
-				const resolved = Arr.filter(prepared, (p) => resolvedIds.has(p.incident.id))
+				const resolvedPrepared = Arr.filter(prepared, (p) => resolvedIds.has(p.incident.id))
+				const preread = Arr.isReadonlyArrayNonEmpty(resolvedPrepared)
+					? yield* readResolvePreread(
+							db,
+							orgId,
+							Arr.map(resolvedPrepared, (p) => p.incident.id),
+							Arr.flatMap(resolvedPrepared, (p) => p.resolveRule.destinationIds),
+						)
+					: noPreread
+				const resolved = Arr.map(resolvedPrepared, (p) => ({
+					...p,
+					// Built with its payload above (`withPayload`), so never null here.
+					deliveries:
+						p.payload === null
+							? []
+							: buildIncidentDeliveries(
+									orgId,
+									p.resolveRule,
+									p.incident.id,
+									"resolve",
+									timestamp,
+									p.silenceId,
+									p.payload,
+									preread.priorDeliveries[p.incident.id] ?? [],
+									preread.destinations,
+								),
+				}))
 				const flapIds = Arr.map(
 					Arr.filter(resolved, (p) => toldNobody(p.incident)),
 					(p) => p.incident.id,
