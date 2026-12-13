@@ -149,6 +149,7 @@
 			"@effect/ai-openai-compat": "4.2.1",
 			"@effect/ai-openrouter": "4.2.1",
 			"@effect/platform-bun": "4.2.1",
+			"@effect/platform-cloudflare": "4.2.1",
 			"@effect/platform-node": "4.2.1",
 			"@effect/vitest": "4.2.1",
 			"effect": "4.2.1"

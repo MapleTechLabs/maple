@@ -10,8 +10,19 @@ import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type:
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import * as CH from "@maple/query-engine/ch"
-import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Array as Arr, Order, Schema, String as Str } from "effect"
+import {
+	makeWarehouseExecutor,
+	normalizeSqlForClickHouseClient,
+	WarehouseDriverError,
+	type WarehouseSqlClient,
+} from "@maple/query-engine/execution"
+import {
+	metricDistribution,
+	WarehouseExecutor,
+	type MetricDistributionInput,
+} from "@maple/query-engine/observability"
+import { OrgId, UserId } from "@maple/primitives"
+import { Array as Arr, Effect, Order, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 import {
 	BASE_MS,
@@ -314,6 +325,7 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		insertRecordedRows(db)
 		insertSignedExemplar(db)
 		insertBucketless(db)
+		insertReadWorld()
 	})
 
 	afterAll(() => {
@@ -528,5 +540,190 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		expect(
 			decodeDistribution(db.query(normalizeSqlForClickHouseClient(compiled.sql))).length,
 		).toBeGreaterThan(0)
+	})
+
+	// The agent read (get_metric_distribution): the catalog names the type and unit, the
+	// distribution builder answers, and the cells are summed per range over the window.
+	const READ_ORG = "org_distribution_read"
+	const decodeAnyRows = decodeJsonEachRow(Schema.Record(Schema.String, Schema.Unknown))
+
+	/** Delta points in seconds under bounds [0.1, 0.5, 1]: [offset, service, bucket counts]. */
+	const READ_POINTS: ReadonlyArray<readonly [number, string, ReadonlyArray<number>]> = [
+		[10 * SECOND_MS, "api", [2, 1, 0, 1]],
+		[70 * SECOND_MS, "api", [0, 3, 1, 0]],
+		[75 * SECOND_MS, "worker", [1, 0, 0, 2]],
+	]
+
+	const UNITS_ORG = "org_distribution_units"
+	const SLOW_EXPORT_ORG = "org_distribution_slow_export"
+	/** [environment, unit, the one explicit bound in that unit]. */
+	const UNIT_POINTS: ReadonlyArray<readonly [string, string, number]> = [
+		["production", "s", 0.5],
+		["staging", "ms", 500],
+		["dev", "", 0.5],
+	]
+
+	const insertReadWorld = () => {
+		const rows = Arr.map(READ_POINTS, ([offset, service, counts]) => {
+			const ts = quote(chTimestamp(offset))
+			const count = Arr.reduce(counts, 0, (a, b) => a + b)
+			return `(${quote(READ_ORG)}, ${quote(service)}, ${quote(METRIC)}, 's', ${ts}, ${ts}, ${count}, ${count}, [${Arr.join(Arr.map(counts, String), ", ")}], [0.1, 0.5, 1], 1)`
+		})
+		db.exec(
+			`INSERT INTO metrics_histogram (OrgId, ServiceName, MetricName, MetricUnit, StartTimeUnix, TimeUnix, Count, Sum, BucketCounts, ExplicitBounds, AggregationTemporality) VALUES ${Arr.join(rows, ", ")}`,
+		)
+		const ts = quote(chTimestamp(10 * SECOND_MS))
+		db.exec(
+			`INSERT INTO metrics_gauge (OrgId, ServiceName, MetricName, TimeUnix, Value) VALUES (${quote(READ_ORG)}, 'api', 'system.cpu.utilization', ${ts}, 0.4)`,
+		)
+		// One service, two environments, two units: the catalog keeps a single unit for the pair.
+		const unitRows = Arr.map(UNIT_POINTS, ([environment, unit, bounds]) => {
+			const at = quote(chTimestamp(20 * SECOND_MS))
+			return `(${quote(UNITS_ORG)}, 'api', ${quote(METRIC)}, ${quote(unit)}, ${at}, ${at}, 2, 2, [1, 1], [${bounds}], 1, map('deployment.environment', ${quote(environment)}))`
+		})
+		db.exec(
+			`INSERT INTO metrics_histogram (OrgId, ServiceName, MetricName, MetricUnit, StartTimeUnix, TimeUnix, Count, Sum, BucketCounts, ExplicitBounds, AggregationTemporality, ResourceAttributes) VALUES ${Arr.join(unitRows, ", ")}`,
+		)
+		// A failed scrape in production under another unit: it has no recorded value, so it counts nowhere.
+		const failedAt = quote(chTimestamp(30 * SECOND_MS))
+		db.exec(
+			`INSERT INTO metrics_histogram (OrgId, ServiceName, MetricName, MetricUnit, StartTimeUnix, TimeUnix, Count, Sum, BucketCounts, ExplicitBounds, AggregationTemporality, Flags, ResourceAttributes) VALUES (${quote(UNITS_ORG)}, 'api', ${quote(METRIC)}, 'us', ${failedAt}, ${failedAt}, 0, 0, [0, 0], [500000], 1, 1, map('deployment.environment', 'production'))`,
+		)
+		// Cumulative, exported every minute at -10s, 50s, 110s...: the gap is wider than a 6s time bucket.
+		insertHistograms(db, [
+			explicit(SLOW_EXPORT_ORG, {
+				observations: SPREAD,
+				temporality: "cumulative",
+				intervalMs: MINUTE_MS,
+			}),
+		])
+	}
+
+	const read = (org: string, input: Partial<MetricDistributionInput> = {}) => {
+		const client: WarehouseSqlClient = {
+			sql: (statement) =>
+				Effect.sync(() => ({
+					data: decodeAnyRows(db.query(normalizeSqlForClickHouseClient(statement.text))),
+				})),
+			insert: () =>
+				Effect.fail(new WarehouseDriverError({ reason: "config", message: "read-only test" })),
+		}
+		const executor = makeWarehouseExecutor({
+			createClient: () => Effect.succeed(client),
+			resolveRoute: () =>
+				Effect.succeed({
+					source: "managed" as const,
+					config: {
+						kind: "chdb" as const,
+						url: "",
+						username: "",
+						password: "",
+						database: "default",
+					},
+					clientCacheKey: "test",
+				}),
+		}).asExecutor({
+			orgId: Schema.decodeSync(OrgId)(org),
+			userId: Schema.decodeSync(UserId)("test"),
+			authMode: "local" as const,
+		})
+		return Effect.runPromise(
+			metricDistribution({
+				metricName: METRIC,
+				timeRange: window(0, 5 * MINUTE_MS),
+				bucketSeconds: 60,
+				...input,
+			}).pipe(Effect.provideService(WarehouseExecutor, executor)),
+		)
+	}
+
+	test("the agent read sums each range over the window and names the declared unit", async () => {
+		const result = await read(READ_ORG)
+		expect(result._tag).toBe("found")
+		if (result._tag !== "found") return
+		expect(result.metricType).toBe("histogram")
+		expect(result.unit).toBe("s")
+		expect(Arr.map(result.buckets, (b) => [b.lowerBound, b.upperBound, b.count])).toEqual([
+			[null, 0.1, 3],
+			[0.1, 0.5, 4],
+			[0.5, 1, 1],
+			[1, null, 3],
+		])
+		// Per minute, aligned with the ranges above: the heatmap's columns.
+		expect(Arr.map(result.slices, (s) => [offsetOf(s.bucket), s.counts])).toEqual([
+			[0, [2, 1, 0, 1]],
+			[MINUTE_MS, [1, 3, 1, 2]],
+		])
+	})
+
+	test("the agent read takes the unit from the datapoints it read, not from the service's catalog row", async () => {
+		const found = async (input: Partial<MetricDistributionInput>) => {
+			const result = await read(UNITS_ORG, input)
+			if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+			return result
+		}
+		const production = await found({ environment: "production" })
+		expect(production.unit).toBe("s")
+		// The failed scrape's unit is not one of the datapoints counted.
+		expect(production.declaredUnits).toEqual(["s"])
+		expect((await found({ environment: "staging" })).unit).toBe("ms")
+		expect((await found({ environment: "dev" })).declaredUnits).toEqual([""])
+		// Every environment merged: two units and one series with none, so no single label.
+		const merged = await found({})
+		expect(merged.unit).toBe("")
+		expect(Arr.sort(merged.declaredUnits, Order.String)).toEqual(["", "ms", "s"])
+	})
+
+	test("the agent read counts the same observations at a time bucket narrower than the export gap", async () => {
+		const total = async (bucketSeconds: number) => {
+			const result = await read(SLOW_EXPORT_ORG, { bucketSeconds })
+			if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+			return Arr.reduce(result.buckets, 0, (sum, bucket) => sum + bucket.count)
+		}
+		// Every SPREAD observation is exported by the 170s sample; none precede the -10s one.
+		expect(await total(60)).toBe(SPREAD.length)
+		expect(await total(6)).toBe(SPREAD.length)
+	})
+
+	test("the agent read keeps to one service when asked", async () => {
+		const result = await read(READ_ORG, { service: "api" })
+		if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+		expect(Arr.map(result.buckets, (b) => [b.upperBound, b.count])).toEqual([
+			[0.1, 2],
+			[0.5, 4],
+			[1, 1],
+			[null, 1],
+		])
+	})
+
+	test("the agent read answers an exponential histogram in power-of-two ranges, with no unit", async () => {
+		const result = await read("org_exp_delta")
+		if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+		expect(result.metricType).toBe("exponential_histogram")
+		expect(result.unit).toBe("")
+		// SPREAD: 5, 5, 5 | 15, 15, 12 | 30 | 60 | 100.
+		expect(Arr.map(result.buckets, (b) => [b.lowerBound, b.upperBound, b.count])).toEqual([
+			[4, 8, 3],
+			[8, 16, 3],
+			[16, 32, 1],
+			[32, 64, 1],
+			[64, 128, 1],
+		])
+	})
+
+	test("the agent read says a gauge has no buckets, and a wrong name what is close", async () => {
+		expect(await read(READ_ORG, { metricName: "system.cpu.utilization" })).toEqual({
+			_tag: "noBuckets",
+			recordedAs: ["gauge"],
+		})
+		// Recorded as an explicit histogram only: asking for the other type finds no buckets either.
+		expect(await read(READ_ORG, { metricType: "exponential_histogram" })).toEqual({
+			_tag: "noBuckets",
+			recordedAs: ["histogram"],
+		})
+		expect(await read(READ_ORG, { metricName: "request.duration" })).toEqual({
+			_tag: "missing",
+			similar: [METRIC],
+		})
 	})
 })
