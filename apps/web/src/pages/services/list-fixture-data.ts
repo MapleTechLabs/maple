@@ -48,12 +48,6 @@ const commit = (
 	firstSeen,
 })
 
-/** Two environments, no namespaces. */
-export const PLAIN_ROWS: ReadonlyArray<ServiceRow> = [
-	serviceRow("checkout"),
-	serviceRow("cart", "staging", "", { errorRate: 0.02, p95LatencyMs: 240 }),
-]
-
 /** Namespaced rows with every cell variant: deploys, a rollout, errors since, sampling, an unnamed service. */
 export const RICH_ROWS: ReadonlyArray<ServiceRow> = [
 	serviceRow("checkout-api", "production", "shop", {
@@ -106,15 +100,6 @@ export const sparklinesFor = (rows: ReadonlyArray<ServiceRow>): Sparklines =>
 			},
 		]),
 	)
-
-export const PLAIN_FACETS: ServicesFacets = {
-	environments: [
-		{ name: "production", count: 10 },
-		{ name: "staging", count: 4 },
-	],
-	namespaces: [],
-	commitShas: [],
-}
 
 export const RICH_FACETS: ServicesFacets = {
 	environments: [

@@ -19,15 +19,8 @@
 
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from } from "@maple-dev/effect-orm/clickhouse"
-import type { OrgId } from "@maple/domain"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { utcSecondsParam } from "../tables"
-
-/** The `OrgId` brand comes off the tables' branded `OrgId` column — the
- *  derived row schema carries it, so no declared schema is needed. */
-export interface ActiveOrgsOutput {
-	readonly orgId: OrgId
-}
 
 /**
  * Orgs with any error events since `startTime` (gates the error-issue detector).

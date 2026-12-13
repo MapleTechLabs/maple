@@ -6,7 +6,7 @@ import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { PlanetscaleDatabases, PlanetscaleStatus } from "../../../queries/integrations"
 import { ListPlanetscaleStats, RefreshPlanetscaleStats } from "../../../queries/planetscale"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
 import { NOW, type PlanetscaleAnswers, type PlanetscaleSearch } from "./fixture-data"
 
@@ -18,10 +18,6 @@ const planetscaleData = (answers: PlanetscaleAnswers) =>
 		ListPlanetscaleStats.toLayer(() => answerEffect(answers.stats)),
 		RefreshPlanetscaleStats.toLayer(() => Effect.void),
 	)
-
-/** Every service the PlanetScale list needs, app requests dropped. */
-export const planetscaleFixtureLayer = (answers: PlanetscaleAnswers) =>
-	Layer.mergeAll(planetscaleData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const planetscaleIslandLayers = (answers: PlanetscaleAnswers) =>

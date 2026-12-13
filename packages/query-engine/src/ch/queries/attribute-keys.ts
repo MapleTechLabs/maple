@@ -19,11 +19,6 @@ export interface AttributeKeysQueryOpts {
 	keys?: readonly string[]
 }
 
-export interface AttributeKeysOutput {
-	readonly attributeKey: string
-	readonly usageCount: number
-}
-
 const keysQuery = (scope: string | CH.Expr<string>, opts: Omit<AttributeKeysQueryOpts, "scope">) =>
 	from(Datasources.attributeKeysHourly)
 		.select(($) => ({
@@ -83,11 +78,6 @@ export function resourceAttributeKeysQuery(opts: ResourceAttributeKeysOpts) {
 export interface AttributeValuesOpts {
 	attributeKey: string
 	limit?: number | undefined
-}
-
-export interface AttributeValuesOutput {
-	readonly attributeValue: string
-	readonly usageCount: number
 }
 
 const valuesQuery = (scope: string | CH.Expr<string>, opts: AttributeValuesOpts) =>

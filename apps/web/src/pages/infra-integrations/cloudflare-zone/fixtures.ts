@@ -18,7 +18,7 @@ import {
 	RetryCloudflareTopTraffic,
 } from "../../../queries/cloudflare-zone"
 import { CloudflareStatus } from "../../../queries/integrations"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
 import { cloudflareRefreshes } from "../cloudflare-list/fixtures"
 import { NOW, ZONE, type ZoneAnswers } from "./fixture-data"
@@ -50,10 +50,6 @@ const zoneData = (answers: ZoneAnswers, isLab: boolean) =>
 		RetryCloudflareBreakdown.toLayer(() => Effect.void),
 		RetryCloudflareTopTraffic.toLayer(() => Effect.void),
 	)
-
-/** Every service the zone page needs, app requests dropped. */
-export const zoneFixtureLayer = (answers: ZoneAnswers) =>
-	Layer.mergeAll(zoneData(answers, false), silentRequests)
 
 /** The reads with the real chart env and app requests, for the shell lab's island. */
 export const zoneIslandLayers = (answers: ZoneAnswers) =>

@@ -5,9 +5,8 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, type Result } from "effect"
 import type { ReplaysFacets, ReplaysPage } from "../../queries/replays-list"
 import type { ReplaySearch, ReplaysSearch } from "../../route/search"
-import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext, type MediaFlags } from "../../context"
-import { Outbox } from "../../outbox"
 import { GetReplaysFacets, ListReplays, ResolveReplaysWindow } from "../../queries/replays-list"
 import { ReadSignalPresence } from "../../queries/users"
 import { FACETS, LIST_NOW, LIST_WINDOW } from "./fixture-data"
@@ -60,18 +59,6 @@ const replaysListData = (fixture: ReplaysListFixture) =>
 		ReadSignalPresence.toLayer(() => presenceOf(fixture.presence ?? "present")),
 		RefreshReplays.toLayer(() => Effect.void),
 	)
-
-const silentAppRequests = Layer.mergeAll(
-	ShowToast.toLayer(() => Effect.void),
-	Navigate.toLayer(() => Effect.void),
-	PinNamespace.toLayer(() => Effect.void),
-	CloseRailSheet.toLayer(() => Effect.void),
-	Outbox.silent,
-)
-
-/** Every service the list page needs, app requests dropped. */
-export const replaysListFixtureLayer = (fixture: ReplaysListFixture = {}) =>
-	Layer.mergeAll(replaysListData(fixture), silentAppRequests)
 
 /** The data with the real app requests, for the shell lab's island. */
 export const replaysListIslandLayers = (fixture: ReplaysListFixture = {}) =>

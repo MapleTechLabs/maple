@@ -417,20 +417,6 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 	view: (h, model) => ReplaysListView(h, model, h.props, h.queries),
 })
 
-/** The page's view on a fixed Model, for the parity baselines; `queries` replaces reads a server render cannot reach. */
-export const replaysListProbe = (model: ReplaysListModel, queries: Partial<ReplaysListQueries> = {}) =>
-	ReplaysListDef.make({
-		init: () => model,
-		update: ($) => $.model,
-		view: (h, current) =>
-			ReplaysListView(h, current, h.props, {
-				window: queries.window ?? h.queries.window,
-				list: queries.list ?? h.queries.list,
-				facets: queries.facets ?? h.queries.facets,
-				presence: queries.presence ?? h.queries.presence,
-			}),
-	})
-
 export const replaysListDataLayers = [
 	ResolveReplaysWindow.layer,
 	ListReplays.layer,

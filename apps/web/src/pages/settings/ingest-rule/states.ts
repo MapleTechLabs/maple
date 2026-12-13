@@ -1,4 +1,3 @@
-/** The ingest rule editor's states, as the answers and edits both page versions were drawn from. */
 import type { V2IngestRule } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
@@ -20,8 +19,6 @@ import type { Draft } from "./form"
 import type { IngestRuleModel } from "./model"
 import { previewSignalFor } from "./model"
 import type { LogSample } from "./preview"
-
-export const ORG = "org_lab"
 export const ADMIN = Policy.grantsOf(["org:admin"])
 export const MEMBER = Policy.grantsOf(["org:member"])
 export const ANALYST = Policy.grantsOf(["org:analyst"])

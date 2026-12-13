@@ -1,4 +1,3 @@
-/** The sessions list's states, as answers both page versions are drawn from (the lab's rows). */
 import type { AiEvaluatorSummary, AiSessionDetailsItem } from "@maple/domain/http"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Number as Num, Array as Arr } from "effect"
@@ -115,37 +114,3 @@ export type ListAnswers = Readonly<{
 	/** The list end came into view: the next page is out. */
 	isLoadingMore?: boolean | undefined
 }>
-
-const loaded = { reads: "fixture", presence: NO_TRACES } as const
-
-export const LIST_STATES: ReadonlyArray<readonly [string, ListAnswers]> = [
-	["loading", {}],
-	["failed", { reads: "failed", presence: NO_TRACES }],
-	["facets-failed", { reads: "facets-failed", presence: NO_TRACES }],
-	["empty-presence-loading", { reads: "empty" }],
-	["empty", { reads: "empty", presence: NO_TRACES }],
-	["empty-absent", { reads: "empty", presence: TRACES_ABSENT }],
-	["empty-filtered", { reads: "empty", presence: NO_TRACES, search: { hasErrors: true } }],
-	["loaded", loaded],
-	["detailed", { ...loaded, isPainted: true }],
-	["outside-evals", { ...loaded, isOutsideEvals: true }],
-	[
-		"filtered",
-		{
-			...loaded,
-			search: {
-				q: "wrun",
-				services: ["maple-slack-agent"],
-				models: ["claude-sonnet-5"],
-				grouped: true,
-				durationMin: 10,
-				costMax: 5,
-				evaluator: EVALUATORS[0]?.name,
-				evaluatorVerdict: "fail",
-			},
-		},
-	],
-	["sorted", { ...loaded, search: { sortBy: "cost", sortDir: "asc" } }],
-	["has-more", { reads: "full", presence: NO_TRACES }],
-	["loading-more", { reads: "full", presence: NO_TRACES, isLoadingMore: true }],
-]

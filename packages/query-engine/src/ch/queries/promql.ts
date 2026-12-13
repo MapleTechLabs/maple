@@ -80,15 +80,6 @@ export interface PromqlSelectorOpts {
 	readonly targetInfoRollup?: boolean | undefined
 }
 
-/** Params: `orgId`, plus epoch ms `startMs`, `endMs`, `originMs` (bucket grid), `timeOriginMs` (regression). */
-export interface PromqlSelectorParams {
-	readonly orgId: string
-	readonly startMs: number
-	readonly endMs: number
-	readonly originMs: number
-	readonly timeOriginMs: number
-}
-
 const stringMap = T.map(T.string, T.string)
 
 const parseFloatText = (text: string): number => {

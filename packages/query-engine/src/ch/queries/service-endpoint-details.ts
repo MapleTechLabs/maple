@@ -7,7 +7,7 @@
 // hours count whole. No raw edge, so nothing here splices and the boundary gate
 // never applies. The rollup holds Server spans with a response status only.
 
-import { Schema, type DateTime, Array as Arr } from "effect"
+import { Schema, Array as Arr } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
@@ -39,14 +39,6 @@ export interface ServiceEndpointStatusBreakdownOpts extends ServiceEndpointDetai
 	/** One endpoint; omitted means every HTTP endpoint of the service. */
 	readonly spanName?: string | undefined
 	readonly limit?: number
-}
-
-export interface ServiceEndpointStatusBreakdownOutput {
-	readonly spanName: string
-	readonly httpStatusCode: string
-	readonly errorType: string
-	readonly spanCount: number
-	readonly estimatedSpanCount: number
 }
 
 export const serviceEndpointStatusBreakdownRowSchema = Schema.Struct({
@@ -85,17 +77,6 @@ export const ENDPOINT_LATENCY_QUANTILE_LEVELS = [
 
 export interface ServiceEndpointDetailOpts extends ServiceEndpointDetailsScopeOpts {
 	readonly spanName: string
-}
-
-export interface ServiceEndpointDistributionOutput {
-	readonly spanCount: number
-	readonly latencyQuantilesMs: ReadonlyArray<number>
-	readonly bodyCount: number
-	readonly bodyP50Bytes: number
-	readonly bodyP95Bytes: number
-	readonly bodyMaxBytes: number
-	readonly userAgents: ReadonlyArray<string>
-	readonly userAgentCounts: ReadonlyArray<number>
 }
 
 export const serviceEndpointDistributionRowSchema = Schema.Struct({
@@ -150,16 +131,6 @@ export function serviceEndpointDistributionQuery(opts: ServiceEndpointDetailOpts
 
 export interface ServiceEndpointSlowestOpts extends ServiceEndpointDetailOpts {
 	readonly limit?: number
-}
-
-export interface ServiceEndpointSlowestOutput {
-	readonly hour: DateTime.Utc
-	readonly traceId: string
-	readonly timestamp: DateTime.Utc
-	readonly durationMs: number
-	readonly httpStatusCode: string
-	/** -1 when the request carried no body size. */
-	readonly bodyBytes: number
 }
 
 export const serviceEndpointSlowestRowSchema = Schema.Struct({

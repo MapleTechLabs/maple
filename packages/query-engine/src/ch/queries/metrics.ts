@@ -1811,21 +1811,12 @@ export function listMetricsQuery(opts: ListMetricsOpts) {
 		.format("JSON")
 }
 
-export interface ListMetricsWithTemporalityOutput extends ListMetricsOutput {
-	/** `METRIC_TEMPORALITY_BITS` of every temporality reported in range; decode with `metricTemporalities`. */
-	readonly temporalities: number
-	/**
-	 * 1 when a catalog row in range names no temporality, so the mask may miss one: always for a
-	 * gauge, else hours written before migration 0080 (or points that declared none).
-	 */
-	readonly temporalityUnknown: number
-}
-
 /**
- * `listMetricsQuery` plus each metric's temporalities over the window: delta, cumulative, both, or
- * none (a gauge, or only hours written before migration 0080; `metricTemporalityRawQuery` then
- * answers for one metric). A catalog without the column fails with schema drift naming
- * `Temporalities` (`isMissingWarehouseColumn`): read `listMetricsQuery` then.
+ * `listMetricsQuery` plus `temporalities`, the `METRIC_TEMPORALITY_BITS` mask of the window (decode
+ * with `metricTemporalities`), and `temporalityUnknown`: 1 when a row in range names none (always
+ * for a gauge, else hours written before migration 0080), so the mask may miss one and
+ * `metricTemporalityRawQuery` answers for one metric. A catalog without the column fails with
+ * schema drift naming `Temporalities` (`isMissingWarehouseColumn`): read `listMetricsQuery` then.
  */
 export function listMetricsWithTemporalityQuery(opts: ListMetricsOpts) {
 	return from(Datasources.metricCatalog)
@@ -1846,10 +1837,6 @@ export interface MetricTemporalityRawOpts {
 	/** A gauge has no temporality, so no raw read. */
 	metricType: Exclude<MetricType, "gauge">
 	serviceName?: string | undefined
-}
-
-export interface MetricTemporalityRawOutput {
-	readonly temporalities: number
 }
 
 /**
@@ -1878,11 +1865,6 @@ export interface MetricDeclaredUnitsOpts {
 	serviceName?: string | undefined
 }
 
-export interface MetricDeclaredUnitsOutput {
-	readonly metricUnit: string
-	readonly lastSeen: DateTime.Utc
-}
-
 /**
  * Every unit a metric declared in range, newest first: one row per unit, so a service that
  * changed its unit between two hours keeps both, and hours with no unit are left out.
@@ -1906,12 +1888,6 @@ export function metricDeclaredUnitsQuery(opts: MetricDeclaredUnitsOpts) {
 		.orderBy(["lastSeen", "desc"], ["metricUnit", "asc"])
 		.limit(50)
 		.format("JSON")
-}
-
-export interface MetricsSummaryOutput {
-	readonly metricType: string
-	readonly metricCount: number
-	readonly dataPointCount: number
 }
 
 export interface MetricsSummaryOpts {

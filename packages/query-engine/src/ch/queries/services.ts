@@ -243,20 +243,6 @@ export interface ServiceOverviewOpts {
 	limit?: number
 }
 
-/**
- * One commit's slice of a (service, environment) row: `[sha, spanCount,
- * errorCount, firstSeen]`.
- *
- * A positional tuple because that is how ClickHouse serializes `tuple(...)` in
- * `FORMAT JSON` — a nested array, not an object.
- */
-export type ServiceCommitTuple = readonly [
-	commitSha: string,
-	spanCount: number,
-	errorCount: number,
-	firstSeen: DateTime.Utc,
-]
-
 export const serviceOverviewRowSchema = Schema.Struct({
 	serviceName: Schema.String,
 	serviceNamespace: Schema.String,
@@ -276,8 +262,6 @@ export const serviceOverviewRowSchema = Schema.Struct({
 	/** Sorted by span count descending, capped at {@link SERVICE_OVERVIEW_COMMIT_CAP}. */
 	commits: Schema.Array(Schema.Tuple([Schema.String, CHNumber, CHNumber, DateTimeUtcFromWarehouse])),
 })
-
-export type ServiceOverviewOutput = typeof serviceOverviewRowSchema.Type
 
 export interface ServiceCatalogOpts {
 	serviceName?: string | undefined
@@ -456,8 +440,6 @@ export function servicePresenceQuery(opts: { serviceName: string }) {
 export const servicePresenceRowSchema = Schema.Struct({
 	spanCount: CHNumber,
 })
-
-export type ServicePresenceOutput = typeof servicePresenceRowSchema.Type
 
 export interface ServiceHealthSnapshotOpts {
 	environments?: readonly string[] | undefined
@@ -641,10 +623,6 @@ export interface ServiceEnvironmentsOpts {
 	serviceName?: string | undefined
 }
 
-export interface ServiceEnvironmentsOutput {
-	readonly environment: string
-}
-
 export function serviceEnvironmentsQuery(opts: ServiceEnvironmentsOpts = {}) {
 	return serviceOverviewWindows({ serviceName: opts.serviceName })
 		.select(($) => ({
@@ -821,8 +799,6 @@ export const traceSpanVolumeRowSchema = Schema.Struct({
 	lastHourSpanCount: CHNumber,
 })
 
-export type TraceSpanVolumeOutput = typeof traceSpanVolumeRowSchema.Type
-
 /** Stored spans per service over every hour overlapping the window: sizes a raw `traces` scan before it runs. */
 export function traceSpanVolumeByServiceQuery() {
 	return from(Datasources.serviceUsage)
@@ -839,16 +815,6 @@ export function traceSpanVolumeByServiceQuery() {
 		])
 		.groupBy("serviceName")
 		.format("JSON")
-}
-
-export interface ServiceUsageWithPreviousOutput extends ServiceUsageOutput {
-	readonly previousLogCount: number
-	readonly previousTraceCount: number
-	readonly previousSumMetricCount: number
-	readonly previousGaugeMetricCount: number
-	readonly previousHistogramMetricCount: number
-	readonly previousExpHistogramMetricCount: number
-	readonly previousSizeBytes: number
 }
 
 /**

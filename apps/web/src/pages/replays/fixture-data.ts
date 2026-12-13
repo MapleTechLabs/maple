@@ -5,7 +5,6 @@ import type { ReplaysFacets } from "../../queries/replays-list"
 
 export const LIST_WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-01 12:00:00" }
 export const LIST_NOW = Date.UTC(2026, 9, 1, 12)
-export const DETAIL_NOW = Date.UTC(2026, 9, 1, 11, 30)
 
 export const sessionRow = (sessionId: string, userName = ""): SessionRow => ({
 	sessionId,
@@ -122,14 +121,4 @@ export const TRANSCRIPT: ReadonlyArray<EventRow> = [
 	// Mobile SDKs send no URL on a screen view, only the screen name.
 	event("navigation", "Saved Chats"),
 	event("error", "PaymentError: declined"),
-]
-
-export const SEED_ROWS = [
-	{
-		chunk_seq: 0,
-		events: [
-			{ type: 4, timestamp: 1, data: { width: 1280, height: 720, href: "https://shop.acme.test/" } },
-		],
-	},
-	{ chunk_seq: 1, events: [{ type: 2, timestamp: 2, data: {} }] },
 ]

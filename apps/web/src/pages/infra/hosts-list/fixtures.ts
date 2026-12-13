@@ -53,9 +53,6 @@ const hostsData = (answers: HostsAnswers) =>
 		RefreshInfra.toLayer(() => Effect.void),
 	)
 
-/** Every service the hosts list needs, app requests dropped. */
-export const hostsFixtureLayer = (answers: HostsAnswers) => Layer.mergeAll(hostsData(answers), silentRequests)
-
 /** The reads with the real app requests, for the shell lab's island. */
 export const hostsIslandLayers = (answers: HostsAnswers) => [hostsData(answers), ...appRequestsLayer] as const
 

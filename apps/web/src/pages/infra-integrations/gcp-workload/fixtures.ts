@@ -3,7 +3,6 @@
 /** The Google Cloud workload page on fixture data, for its tests and lab entries: no API, no writes. */
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadGcpFleet, ReadGcpResources } from "../../../queries/gcp-infra"
 import {
@@ -14,10 +13,10 @@ import {
 	ReadGcpTraceSide,
 	RetryGcpStatementSpans,
 } from "../../../queries/gcp-workload"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
 import { gcpRefreshes } from "../gcp-list/fixtures"
-import { nameOf, NOW, searchOf, type WorkloadAnswers, workloadOf } from "./fixture-data"
+import { NOW, type WorkloadAnswers } from "./fixture-data"
 
 const SQL_INSTANCE = "sqladmin.googleapis.com/Instance"
 
@@ -53,19 +52,6 @@ const workloadData = (answers: WorkloadAnswers, isLab: boolean) =>
 		RetryGcpStatementSpans.toLayer(() => Effect.void),
 	)
 
-/** Every service the workload page needs, app requests dropped. */
-export const workloadFixtureLayer = (answers: WorkloadAnswers) =>
-	Layer.mergeAll(workloadData(answers, false), silentRequests)
-
 /** The reads with the real chart env and app requests, for the shell lab's island. */
 export const workloadIslandLayers = (answers: WorkloadAnswers) =>
 	[workloadData(answers, true), ...appRequestsLayer] as const
-
-/** The page's props for the answers' workload, in UTC, on a desktop viewport. */
-export const workloadFixtureProps = (orgId: string, answers: WorkloadAnswers) => ({
-	service: workloadOf(answers).service,
-	name: nameOf(answers),
-	search: searchOf(answers),
-	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
-	media: DESKTOP_MEDIA,
-})

@@ -4,7 +4,7 @@
 // after all of an import's rows, since a re-fetched day can lose keys an older import still holds
 // and an import can fail part-way. Pinned to the managed route: written through `ingest` only.
 
-import { String as Str, type DateTime } from "effect"
+import { String as Str } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, fromQuery, param } from "@maple-dev/effect-orm/clickhouse"
 import type { ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
@@ -135,18 +135,6 @@ const metrics = (sums: Sums) => ({
 	position: ratio(sums.positionSum, sums.impressions),
 })
 
-export interface SearchConsoleOverviewOutput {
-	readonly clicks: number
-	readonly impressions: number
-	readonly ctr: number
-	/** Average position, 0 when there were no impressions. Lower is better. */
-	readonly position: number
-	readonly previousClicks: number
-	readonly previousImpressions: number
-	readonly previousCtr: number
-	readonly previousPosition: number
-}
-
 /**
  * Totals for the window and the equal-length period before it, from the site grain, in one
  * scan. Params: orgId, siteUrl, previousStartDate, startDate, endDate.
@@ -179,15 +167,6 @@ export function searchConsoleOverviewQuery() {
 		})
 		.format("JSON")
 		.route("ingest")
-}
-
-export interface SearchConsoleTimeseriesOutput {
-	/** Midnight UTC of Google's (Pacific) day. */
-	readonly date: DateTime.Utc
-	readonly clicks: number
-	readonly impressions: number
-	readonly ctr: number
-	readonly position: number
 }
 
 /**
@@ -243,14 +222,6 @@ const sortDirOf = (opts: SearchConsoleSortOpts): "asc" | "desc" =>
 const tieBreakOf = (sortBy: SearchConsoleSortKey): "clicks" | "impressions" =>
 	sortBy === "impressions" ? "clicks" : "impressions"
 
-export interface SearchConsoleTopQueriesOutput {
-	readonly query: string
-	readonly clicks: number
-	readonly impressions: number
-	readonly ctr: number
-	readonly position: number
-}
-
 /** Queries from the query grain (Google drops anonymized ones). Params: orgId, siteUrl, startDate, endDate. */
 export function searchConsoleTopQueriesQuery(opts: SearchConsoleListOpts = {}) {
 	const sortBy = opts.sortBy ?? "clicks"
@@ -268,17 +239,6 @@ export function searchConsoleTopQueriesQuery(opts: SearchConsoleListOpts = {}) {
 		.limit(opts.limit ?? 50)
 		.format("JSON")
 		.route("ingest")
-}
-
-export interface SearchConsoleTopPagesOutput {
-	/** The full URL Google reports. */
-	readonly page: string
-	readonly clicks: number
-	readonly impressions: number
-	/** Kept so a caller can re-aggregate pages that normalise to one path. */
-	readonly positionSum: number
-	readonly ctr: number
-	readonly position: number
 }
 
 /** Pages from the page grain. Params: orgId, siteUrl, startDate, endDate. */

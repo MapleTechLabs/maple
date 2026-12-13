@@ -36,7 +36,6 @@ export const personPropertyStateRowSchema = Schema.Struct({
 	/** Epoch ms of the key's latest write (`set`, `unset` or first `set_once`). */
 	writtenAtMs: CHNumber,
 })
-export type PersonPropertyStateRow = typeof personPropertyStateRowSchema.Type
 
 /**
  * Every key these users or groups ever wrote, cleared ones included, with when it was last written:
@@ -162,11 +161,6 @@ export interface PersonPropertyKeysOpts {
 	readonly limit?: number | undefined
 }
 
-export const personPropertyKeyRowSchema = Schema.Struct({
-	key: Schema.String,
-	ids: CHNumber,
-})
-
 /** The property keys one kind carries, by how many users or groups hold them. */
 export function personPropertyKeysQuery(opts: PersonPropertyKeysOpts) {
 	return from(Datasources.personProperties)
@@ -183,11 +177,6 @@ export interface PersonPropertyValuesOpts {
 	readonly key: string
 	readonly limit?: number | undefined
 }
-
-export const personPropertyValueRowSchema = Schema.Struct({
-	value: Schema.String,
-	ids: CHNumber,
-})
 
 /** One property's current values, by how many users or groups hold each. */
 export function personPropertyValuesQuery(opts: PersonPropertyValuesOpts) {

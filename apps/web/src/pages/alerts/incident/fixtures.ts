@@ -5,9 +5,8 @@ import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option, Stream } from "effect"
 import { INCIDENT_ID, NOW } from "../../../kit/alert-test-rows"
-import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import {
 	AlertAnomaly,
 	AlertAnomalyTimeseries,
@@ -76,16 +75,6 @@ const fixtureData = (answers: IncidentAnswers) =>
 		TrackAcknowledged.toLayer(() => Effect.void),
 		CreateInvestigation.toLayer(() => Effect.never),
 		SaveSilence.toLayer(() => Effect.never),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const incidentFixtureLayer = (answers: IncidentAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		ReconnectOrgCollections.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The page's props at UTC on a desktop viewport; the session is read when `answers` holds grants. */

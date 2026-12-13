@@ -4,9 +4,8 @@
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { GetPrReviewConfig, GetPrReviewSettings } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -52,15 +51,6 @@ export const settingsFixtureWrites = Layer.mergeAll(
 	RefreshGithubStatus.toLayer(() => Effect.void),
 	RefreshPrReviewConfig.toLayer(() => Effect.void),
 )
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const settingsFixtureLayer = (answers: SettingsAnswers) =>
-	Layer.mergeAll(
-		settingsFixtureReads(answers),
-		settingsFixtureWrites,
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
 
 /** The page's props in `orgId` at UTC on a desktop viewport, with the org's AI card gate. */
 export const settingsFixtureProps = (orgId: string, aiCardGate: "trial" | "no_plan" | null = null) => ({
