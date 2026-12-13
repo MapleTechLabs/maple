@@ -351,8 +351,24 @@ Maple or connecting to a database.
 bun run audit:effect
 bun run audit:effect --tree ErrorsService
 bun run audit:effect --json > /tmp/maple-effect.json
+bun run audit:effect --html > /tmp/maple-effect.html
 bun test scripts/effect-audit.test.ts
 ```
+
+Open the HTML file in a browser to explore the codebase offline. The map includes paths from
+`git ls-files` plus local files in the TypeScript audit. Without a Git inventory it shows only
+scanned files. Size tiles by file count, Effect keys, service reads or findings. Select a folder
+to drill down. Counts use the declaration, read or finding location. A dash means that the
+audit scanned no files under that path.
+
+Select a key, read or finding to open the service graph. Follow callers and dependencies, or
+search by name or `file#name`. Reads and Writes show source locations for the selected key.
+The graph's Findings tab covers the whole workspace. Use `--html --tree ErrorsService` to open
+the report directly on a particular service. The report includes repository paths, service keys
+and audit metadata, so keep it private if those are sensitive.
+
+To test the generated report offline, install Chromium once with `bun run playwright install chromium`
+and run `bun test scripts/effect-audit.browser.test.ts`.
 
 The report points to route, handler and MCP code that accesses storage directly, repositories
 that depend on services, overlapping writes to Maple tables, and dependency cycles. It recognizes

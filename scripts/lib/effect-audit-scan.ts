@@ -1,4 +1,4 @@
-import { relative } from "node:path"
+import { relative, sep } from "node:path"
 import { Effect, Graph, Number as Num, Option, Schema } from "effect"
 import * as ts from "tsrs/ast"
 import { API, SymbolFlags, type Project } from "tsrs/sync"
@@ -26,10 +26,17 @@ export interface Service extends Site {
 	implementations: (Site & { lines: number })[]
 }
 
+// Git and the audit rules use forward slashes. On POSIX a backslash can be part of a filename.
+export function auditPath(file: string, separator = sep) {
+	return separator === "/" ? file : file.replaceAll(separator, "/")
+}
+
+const workspacePath = (file: string) => auditPath(relative(process.cwd(), file))
+
 function site(node: ts.Node): Site {
 	const source = node.getSourceFile()
 	return {
-		file: relative(process.cwd(), source.fileName),
+		file: workspacePath(source.fileName),
 		line: Num.increment(source.getLineAndCharacterOfPosition(node.getStart()).line),
 	}
 }
@@ -117,7 +124,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 			!def ||
 			!ts.isVariableDeclaration(def) ||
 			!["Service", "Reference"].includes(def.name.getText()) ||
-			!/\/effect\/dist\/Context\.d\.ts$/i.test(def.getSourceFile().fileName)
+			!/\/effect\/dist\/Context\.d\.ts$/i.test(auditPath(def.getSourceFile().fileName))
 		)
 			return
 		const start = site(node)
@@ -239,7 +246,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		if (
 			!def ||
 			!ts.isVariableDeclaration(def) ||
-			!def.getSourceFile().fileName.includes("/packages/db/src/tables/")
+			!auditPath(def.getSourceFile().fileName).includes("/packages/db/src/tables/")
 		)
 			continue
 		const write = { ...site(call), table: def.name.getText(), operation: call.expression.name.text }
@@ -285,7 +292,10 @@ export const audit = (config: string) =>
 			compilerCall("scan " + config, () => {
 				const project = api.createSnapshot({ openProjects: [config] }).getConfiguredProject(config)
 				if (!project) throw new Error("Could not load " + config)
-				return scan(project)
+				return {
+					...scan(project),
+					sourceFiles: project.parsedCommandLine.fileNames.map(workspacePath),
+				}
 			}),
 		(api) => compilerCall("close", () => api.close()),
 	)

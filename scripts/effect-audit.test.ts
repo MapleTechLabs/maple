@@ -1,10 +1,18 @@
 import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join, posix, resolve, win32 } from "node:path"
 import { Effect, Graph } from "effect"
 import { type jsonReport, review, tree } from "./effect-audit"
-import type { Access, Service } from "./lib/effect-audit-scan"
+import { type Access, auditPath, type Service } from "./lib/effect-audit-scan"
+
+test("Windows source paths match Git without changing literal POSIX backslashes", () => {
+	const git = "apps/api/src/routes/orders.ts"
+	const native = win32.relative("D:/maple", "D:/maple/" + git)
+	expect(auditPath(native, win32.sep)).toBe(git)
+	expect(auditPath(git, win32.sep)).toBe(git)
+	expect(auditPath("src/a\\b.ts", posix.sep)).toBe("src/a\\b.ts")
+})
 
 test("audit the implementation graph, with separate identities for aliases and same-named services", () => {
 	const root = resolve(import.meta.dir, "..")
@@ -82,7 +90,7 @@ test("audit the implementation graph, with separate identities for aliases and s
 			"apps/api/src/other.ts",
 			`
 			import { Context } from "effect"
-			export class Reader extends Context.Service<Reader, {}>()("other-reader") {}
+			export class Reader extends Context.Service<Reader, {}>()("</script><script>$&</script>") {}
 		`,
 		)
 		write(
@@ -144,6 +152,34 @@ test("audit the implementation graph, with separate identities for aliases and s
 		])
 		expect(run()).toContain("7 Effect keys, 5 service dependencies")
 		expect(() => run("--tree", "Reader", "--json")).toThrow("Choose either")
+		expect(() => run("--html", "--json")).toThrow("Choose either")
+		expect(() => run("--html", "--tree", "Reader")).toThrow("qualified")
+		const rootId = "packages/core/src/billing.ts#Reader"
+		// Track both scanned and out-of-scope files. Leave static.ts untracked but visible to tsrs.
+		write("docs/setup & usage.md", "Never embed this file content")
+		execFileSync("git", ["init", "--quiet"], { cwd })
+		execFileSync("git", ["add", "apps", "docs", "packages/core/src/billing.ts"], { cwd })
+		const html = run("--html", "--tree", rootId)
+		expect(html).toStartWith("<!doctype html>")
+		expect(html).not.toContain("</script><script>$&")
+		const embedded = html.split('id="report">')[1]?.split("</script>")[0]
+		expect(html).not.toContain("Never embed this file content")
+		const data: typeof result & { root: string; scanned: string[]; otherFiles: string[] } = JSON.parse(
+			embedded ?? "",
+		)
+		expect(data.scanned).toHaveLength(result.files)
+		expect(data.scanned).toContain("packages/core/src/static.ts")
+		expect(data.otherFiles).toEqual(["apps/api/src/routes/orders.test.ts", "docs/setup & usage.md"])
+		expect(data.root).toBe(rootId)
+		expect(data.services).toEqual(result.services)
+		expect(data.findings).toMatchObject([
+			{ serviceId: "packages/core/src/storage.ts#Database" },
+			{ serviceId: "packages/core/src/storage.ts#OrderRepository" },
+			{ serviceId: "packages/core/src/storage.ts#OrderRepository" },
+			{ serviceId: "packages/core/src/storage.ts#OrderRepository" },
+			{ serviceId: "packages/core/src/billing.ts#BillingService" },
+			{ serviceId: "packages/core/src/storage.ts#OrderRepository" },
+		])
 		const control = result.services.find((s) => s.name === "LocalControl")
 		expect(control?.implementations).toMatchObject([{ file: "packages/core/src/static.ts", lines: 4 }])
 		expect(control?.accesses).toMatchObject([
