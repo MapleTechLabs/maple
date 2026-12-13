@@ -753,6 +753,8 @@ jobs:
                     trace-span-signals cookieless-visits
                     metric-catalog-unit
                     errors-spanless-readers
+                    dependency-edges
+                    local-store-dependency-edges
                   )
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"
