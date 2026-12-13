@@ -79,6 +79,7 @@ import {
 	decodeAlertIncidentIdSync,
 	decodeAlertSeveritySync,
 	endsQuiet,
+	readsData,
 	flapWindowMinutesFor,
 	incidentLabels,
 	isStandingWarning,
@@ -204,6 +205,9 @@ export const makeAlertEvaluationProcessor = (options: {
 			// transition remains "none" unless a branch below overrides it.
 			const carriedIncidentId = openIncident?.id ?? null
 
+			// Written with the state row, so it can trail the group's last data by one heartbeat.
+			const reportedAt = readsData(evaluation) ? timestamp : null
+
 			// `alert_rule_states` is Electric-synced: every write advances the shape
 			// log and wakes every connected client's live long-poll. Unchanged-state
 			// ticks therefore skip the upsert entirely, refreshing lastEvaluatedAt at
@@ -240,6 +244,8 @@ export const makeAlertEvaluationProcessor = (options: {
 					groupKey,
 					...fields,
 					lastEvaluatedAt: timestamp,
+					// An empty window leaves it where it was: it dates the group's silence.
+					lastReportedAt: reportedAt ?? state?.lastReportedAt ?? null,
 					lastError: null,
 					lastErrorKind: null,
 					// Kept by the upserts below, which never set them; flow routing writes them.
@@ -261,6 +267,7 @@ export const makeAlertEvaluationProcessor = (options: {
 								set: {
 									...fields,
 									lastEvaluatedAt: timestamp,
+									...(reportedAt === null ? undefined : { lastReportedAt: reportedAt }),
 									lastError: null,
 									lastErrorKind: null,
 									updatedAt: timestamp,

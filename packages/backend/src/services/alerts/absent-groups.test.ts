@@ -12,6 +12,7 @@ const NOW_MS = Date.UTC(2026, 0, 2, 12)
 
 const group = (groupKey: string, fields: Partial<RememberedGroup> = {}): RememberedGroup => ({
 	groupKey,
+	lastReportedAt: NOW_MS - 60_000,
 	lastEvaluatedAt: NOW_MS - 60_000,
 	firing: false,
 	retired: false,
@@ -36,6 +37,7 @@ describe("planAbsentGroups", () => {
 			check: ["payments"],
 			forget: [],
 			deferred: [],
+			expired: [],
 		})
 	})
 
@@ -44,6 +46,7 @@ describe("planAbsentGroups", () => {
 			check: [],
 			forget: [],
 			deferred: [],
+			expired: [],
 		})
 	})
 
@@ -52,6 +55,7 @@ describe("planAbsentGroups", () => {
 			check: [],
 			forget: ["payments"],
 			deferred: [],
+			expired: [],
 		})
 	})
 
@@ -60,26 +64,49 @@ describe("planAbsentGroups", () => {
 			check: [],
 			forget: [],
 			deferred: [],
+			expired: [],
 		})
 	})
 
-	it("remembers a group for a day after its last check, then forgets it", () => {
-		const atTheEdge = group("edge", { lastEvaluatedAt: NOW_MS - ABSENT_GROUP_MEMORY_MS })
-		const pastIt = group("gone", { lastEvaluatedAt: NOW_MS - ABSENT_GROUP_MEMORY_MS - 1 })
-		const neverChecked = group("errored", { lastEvaluatedAt: null })
-		assert.deepStrictEqual(plan([atTheEdge, pastIt, neverChecked]), {
+	it("remembers a group for a day after its last data, then forgets it", () => {
+		// Each was checked a minute ago: an empty-window check does not keep a group remembered.
+		const atTheEdge = group("edge", { lastReportedAt: NOW_MS - ABSENT_GROUP_MEMORY_MS })
+		const pastIt = group("gone", { lastReportedAt: NOW_MS - ABSENT_GROUP_MEMORY_MS - 1 })
+		assert.deepStrictEqual(plan([atTheEdge, pastIt]), {
 			check: ["edge"],
-			forget: ["gone", "errored"],
+			forget: ["gone"],
 			deferred: [],
+			expired: [],
 		})
 	})
 
-	it("leaves a stale group with an open incident to the orphaned-incident pass", () => {
-		const stale = group("payments", {
-			lastEvaluatedAt: NOW_MS - ABSENT_GROUP_MEMORY_MS - 1,
+	it("closes the incident of a group silent for a day, and keeps its row for that close", () => {
+		const silent = group("payments", {
+			lastReportedAt: NOW_MS - ABSENT_GROUP_MEMORY_MS - 1,
 			firing: true,
 		})
-		assert.deepStrictEqual(plan([stale]), { check: [], forget: [], deferred: [] })
+		const stillInMemory = group("queue", { lastReportedAt: NOW_MS - 60_000, firing: true })
+		assert.deepStrictEqual(plan([silent, stillInMemory]), {
+			check: ["queue"],
+			forget: [],
+			deferred: [],
+			expired: ["payments"],
+		})
+	})
+
+	it("judges a row from before last data was recorded by its last check", () => {
+		const legacy = (groupKey: string, lastEvaluatedAt: number | null, firing = false) =>
+			group(groupKey, { lastReportedAt: null, lastEvaluatedAt, firing })
+		assert.deepStrictEqual(
+			plan([
+				legacy("checked", NOW_MS - 60_000),
+				legacy("unchecked", NOW_MS - ABSENT_GROUP_MEMORY_MS - 1),
+				legacy("errored", null),
+				// Its last check says nothing about its data: the orphaned-incident pass decides.
+				legacy("unchecked-firing", NOW_MS - ABSENT_GROUP_MEMORY_MS - 1, true),
+			]),
+			{ check: ["checked"], forget: ["unchecked", "errored"], deferred: [], expired: [] },
+		)
 	})
 
 	it("checks the same groups under the cap on every tick and counts the rest", () => {

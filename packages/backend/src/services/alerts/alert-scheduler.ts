@@ -87,7 +87,7 @@ import {
 	type RuleStateWrites,
 } from "./alert-service-shared"
 
-const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], deferred: [] }
+const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], deferred: [], expired: [] }
 
 // Storm fuse: cap issue-hub upserts per scheduler tick so a pathological
 // group-by rule opening hundreds of incidents can't stall the per-minute tick.
@@ -758,6 +758,7 @@ export const makeAlertScheduler = (options: {
 								const open = prefetch.openIncidentFor(row.orgId, row.id, groupKey) !== null
 								return {
 									groupKey,
+									lastReportedAt: known === null ? null : known.lastReportedAt,
 									lastEvaluatedAt: known === null ? null : known.lastEvaluatedAt,
 									firing: open || (known !== null && known.signalSince !== null),
 									retired: !open && HashSet.has(retiredGroups, groupKey),
@@ -844,6 +845,9 @@ export const makeAlertScheduler = (options: {
 				// A retired group still remembered (its flow episode runs) keeps its quiet, or
 				// the next tick would expect it again.
 				const forgotten = HashSet.fromIterable(absent.forget)
+				// A group silent past the rule's memory: its episode or incident ends on that alone,
+				// with no telemetry check. The silence is what it fired for.
+				const expiredGroups = HashSet.fromIterable(absent.expired)
 				const staysRetired = (groupKey: string) =>
 					tracked &&
 					HashSet.has(retiredGroups, groupKey) &&
@@ -882,12 +886,15 @@ export const makeAlertScheduler = (options: {
 				yield* Effect.forEach(
 					routedQuiet,
 					(quiet) =>
-						signalEpisodeQuietEnded(
-							row.orgId,
-							normalized,
-							quiet.groupKey,
-							quiet.signalSince,
-							timestamp,
+						(HashSet.has(expiredGroups, quiet.groupKey)
+							? Effect.succeed(true)
+							: signalEpisodeQuietEnded(
+									row.orgId,
+									normalized,
+									quiet.groupKey,
+									quiet.signalSince,
+									timestamp,
+								)
 						).pipe(
 							Effect.flatMap((ended) =>
 								ended
@@ -924,6 +931,7 @@ export const makeAlertScheduler = (options: {
 						prefetch.openIncidentsForRule(row.orgId, row.id),
 						pushBudget,
 						{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
+						expiredGroups,
 					)
 				}
 
