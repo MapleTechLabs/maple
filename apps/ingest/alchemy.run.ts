@@ -1,12 +1,13 @@
-import * as Num from "effect/Number"
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import * as AWS from "@alchemy.run/aws"
 import * as Output from "alchemy/Output"
 import * as RemovalPolicy from "alchemy/RemovalPolicy"
+import * as ByteSize from "effect/ByteSize"
 import * as Config from "effect/Config"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
+import * as Num from "effect/Number"
 import * as Option from "effect/Option"
 import { FetchHttpClient } from "effect/http"
 import { ecsSecrets, pgUrlRequireSsl, resolveAwsRegion } from "@maple/infra/aws"
@@ -50,20 +51,18 @@ const INGEST_GRPC_PORT = 4317
 /** OTLP/gRPC export paths: `/opentelemetry.proto.collector.<signal>.v1.<Signal>Service/Export`. */
 const OTLP_GRPC_PATH = "/opentelemetry.proto.collector.*"
 
-const GIB = Num.multiply(Num.multiply(1024, 1024), 1024)
-
 /**
  * Where each host type keeps the WAL, and its cap. c7gd hosts mount their NVMe instance
  * store (59 GB on a medium); a t4g has none, so the WAL shares the 30 GB root volume.
  * The per-lane budget is `INGEST_QUEUE_MAX_BYTES / (WAL_SHARDS * lanes)`.
  */
 const WAL_STORAGE = {
-	"c7gd.large": { disk: "instance-store", maxBytes: Num.multiply(48, GIB) },
-	"c7gd.medium": { disk: "instance-store", maxBytes: Num.multiply(48, GIB) },
-	"t4g.small": { disk: "root-volume", maxBytes: Num.multiply(4, GIB) },
+	"c7gd.large": { disk: "instance-store", maxBytes: ByteSize.gibibytes(48) },
+	"c7gd.medium": { disk: "instance-store", maxBytes: ByteSize.gibibytes(48) },
+	"t4g.small": { disk: "root-volume", maxBytes: ByteSize.gibibytes(4) },
 } as const satisfies Record<
 	MapleStackContext["profile"]["ingest"]["instanceType"],
-	{ disk: "instance-store" | "root-volume"; maxBytes: number }
+	{ disk: "instance-store" | "root-volume"; maxBytes: ByteSize.ByteSize }
 >
 
 /**
