@@ -30,6 +30,7 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import { compilePeriodCompare } from "./period-compare"
 import {
+	Number as Num,
 	Array as A,
 	Clock,
 	type DateTime,
@@ -98,6 +99,7 @@ import {
 	topOperationsRollupQuery,
 } from "./queries/top-operations"
 import {
+	MAX_ANY_SPAN_FILTERS,
 	slowTracesQuery,
 	spanSearchQuery,
 	tracesBreakdownQuery,
@@ -144,12 +146,15 @@ type PipeCompiled = Effect.Effect<PipeCompiledQuery, QueryBuilderError>
 
 const METRIC_TYPES: ReadonlySet<string> = new Set(["sum", "gauge", "histogram", "exponential_histogram"])
 
-const DEFAULT_PIPE_WINDOW_MS = 24 * 60 * 60 * 1000
-const MAX_START_ONLY_PIPE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000
-const START_ONLY_CLOCK_SKEW_MS = 60 * 1000
+const DEFAULT_PIPE_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
+const MAX_START_ONLY_PIPE_WINDOW_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60),
+	1000,
+)
+const START_ONLY_CLOCK_SKEW_MS = Num.multiply(60, 1000)
 const MAX_PIPE_LIMIT = 10_000
 const MAX_PIPE_OFFSET = 100_000
-const MAX_PIPE_BUCKET_SECONDS = 86_400 * 30
+const MAX_PIPE_BUCKET_SECONDS = Num.multiply(86_400, 30)
 const MAX_PIPE_APDEX_MS = 3_600_000
 
 const decodeAttributeFilters = Schema.decodeUnknownOption(Schema.Array(AttributeFilter))
@@ -195,7 +200,7 @@ const resolvePipeTimeWindow = (
 			return invalidPipeTimestamp(pipe, "end_time", rawEndTime)
 		}
 		return Effect.succeed({
-			startTime: formatWarehouseDateTime(parsedEnd - DEFAULT_PIPE_WINDOW_MS),
+			startTime: formatWarehouseDateTime(Num.subtract(parsedEnd, DEFAULT_PIPE_WINDOW_MS)),
 			endTime: formatWarehouseDateTime(parsedEnd),
 		})
 	}
@@ -206,13 +211,13 @@ const resolvePipeTimeWindow = (
 			if (Number.isNaN(parsedStart)) {
 				return yield* invalidPipeTimestamp(pipe, "start_time", rawStartTime)
 			}
-			if (parsedStart > nowMs + START_ONLY_CLOCK_SKEW_MS) {
+			if (parsedStart > Num.sum(nowMs, START_ONLY_CLOCK_SKEW_MS)) {
 				return yield* new QueryBuilderError({
 					code: "InvalidLiteral",
 					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` cannot be in the future; pass an explicit \`end_time\``,
 				})
 			}
-			if (nowMs - parsedStart > MAX_START_ONLY_PIPE_WINDOW_MS) {
+			if (Num.subtract(nowMs, parsedStart) > MAX_START_ONLY_PIPE_WINDOW_MS) {
 				return yield* new QueryBuilderError({
 					code: "InvalidLiteral",
 					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` exceeds the maximum 90-day window; pass an explicit \`end_time\``,
@@ -220,11 +225,11 @@ const resolvePipeTimeWindow = (
 			}
 			return {
 				startTime: rawStartTime,
-				endTime: formatWarehouseDateTime(Math.max(nowMs, parsedStart)),
+				endTime: formatWarehouseDateTime(Num.ReducerMax.combine(nowMs, parsedStart)),
 			}
 		}
 		return {
-			startTime: formatWarehouseDateTime(nowMs - DEFAULT_PIPE_WINDOW_MS),
+			startTime: formatWarehouseDateTime(Num.subtract(nowMs, DEFAULT_PIPE_WINDOW_MS)),
 			endTime: formatWarehouseDateTime(nowMs),
 		}
 	})
@@ -246,6 +251,11 @@ export function compilePipeQuery(
 ): PipeCompiled | undefined {
 	const orgId = params.org_id
 	const str = (key: string) => paramText(params[key])
+	// One namespace as written (a comma in it is not a separator), else the `namespaces` list.
+	const namespacesParam = (): Array<string> | undefined => {
+		const exact = str("service_namespace")
+		return exact === undefined ? splitCsv(str("namespaces")) : [exact]
+	}
 	const rawStartTime = str("start_time")
 	const rawEndTime = str("end_time")
 
@@ -329,7 +339,11 @@ export function compilePipeQuery(
 		validatedInt("apdex_threshold_ms", { min: 1, max: MAX_PIPE_APDEX_MS, allowFloat: true }, def)
 
 	const attributeFilterArrayParam = (
-		key: "attribute_filters" | "resource_attribute_filters",
+		key:
+			| "attribute_filters"
+			| "resource_attribute_filters"
+			| "any_span_attribute_filters"
+			| "any_span_resource_filters",
 	): Effect.Effect<ReadonlyArray<AttributeFilter> | undefined, QueryBuilderError> => {
 		const raw = params[key]
 		if (raw == null) return Effect.undefined
@@ -412,6 +426,13 @@ export function compilePipeQuery(
 		return [{ key, value: str(valueParam), mode: "equals" as const }]
 	}
 
+	/** The single-filter params and the array param of one map, as one list. */
+	const both = (
+		single: ReadonlyArray<AttributeFilter> | undefined,
+		passed: ReadonlyArray<AttributeFilter> | undefined,
+	): ReadonlyArray<AttributeFilter> | undefined =>
+		single === undefined && passed === undefined ? undefined : [...(single ?? []), ...(passed ?? [])]
+
 	// `http_method` is an equality filter on the `http.method` span attribute.
 	const withHttpMethod = (filters: ReadonlyArray<AttributeFilter> | undefined) => {
 		const httpMethod = str("http_method")
@@ -432,6 +453,26 @@ export function compilePipeQuery(
 						const minDurationMs = yield* minDurationParam()
 						const maxDurationMs = yield* maxDurationParam()
 						const cursor = yield* pipeCursor(str("cursor"))
+						const passedFilters = yield* attributeFilterArrayParam("attribute_filters")
+						const passedResourceFilters = yield* attributeFilterArrayParam(
+							"resource_attribute_filters",
+						)
+						const anySpan = yield* attributeFilterArrayParam("any_span_attribute_filters")
+						const anyResource = yield* attributeFilterArrayParam("any_span_resource_filters")
+						const anySpanFilters = [
+							...A.map(anySpan ?? [], (filter) => ({ scope: "span" as const, filter })),
+							...A.map(anyResource ?? [], (filter) => ({ scope: "resource" as const, filter })),
+						]
+						// Each one is a pass over the window's spans, and an OR group has no single trace set.
+						if (
+							anySpanFilters.length > MAX_ANY_SPAN_FILTERS ||
+							A.some(anySpanFilters, (entry) => entry.filter.or !== undefined)
+						) {
+							return yield* new QueryBuilderError({
+								code: "InvalidLiteral",
+								message: `pipe \`${pipe}\` takes at most ${MAX_ANY_SPAN_FILTERS} any-span filters, without OR groups`,
+							})
+						}
 						return yield* compile(
 							tracesRootListQuery({
 								attributeIndexMode: attributeIndexMode(capabilities, "traces"),
@@ -456,16 +497,20 @@ export function compilePipeQuery(
 											: undefined,
 								},
 								attributeFilters: withHttpMethod(
-									singleAttributeFilter(
-										"attribute_filter_key",
-										"attribute_filter_value",
-										"attribute_filter_exists",
+									both(
+										singleAttributeFilter(
+											"attribute_filter_key",
+											"attribute_filter_value",
+											"attribute_filter_exists",
+										),
+										passedFilters,
 									),
 								),
-								resourceAttributeFilters: equalsFilter(
-									"resource_filter_key",
-									"resource_filter_value",
+								resourceAttributeFilters: both(
+									equalsFilter("resource_filter_key", "resource_filter_value"),
+									passedResourceFilters,
 								),
+								anySpanFilters,
 							}),
 							{ orgId, startTime, endTime },
 						)
@@ -512,6 +557,8 @@ export function compilePipeQuery(
 								httpMethod: str("http_method"),
 								httpStatusCode: str("http_status_code"),
 								deploymentEnv: str("deployment_env"),
+								rootSpanKind: str("span_kind"),
+								rootStatusCode: str("status_code"),
 								matchModes: {
 									serviceName:
 										str("service_match_mode") === "contains" ? "contains" : undefined,
@@ -660,7 +707,7 @@ export function compilePipeQuery(
 							serviceOverviewQuery({
 								serviceName: str("service_name"),
 								environments: splitCsv(str("environments")),
-								namespaces: splitCsv(str("namespaces")),
+								namespaces: namespacesParam(),
 								commitShas: splitCsv(str("commit_shas")),
 							}),
 							{ orgId, startTime, endTime },
@@ -676,7 +723,7 @@ export function compilePipeQuery(
 							serviceOverviewQuery({
 								serviceName: str("service_name"),
 								environments: splitCsv(str("environments")),
-								namespaces: splitCsv(str("namespaces")),
+								namespaces: namespacesParam(),
 								commitShas: splitCsv(str("commit_shas")),
 							}),
 							{
@@ -1230,6 +1277,8 @@ export function compilePipeQuery(
 							slowTracesQuery({
 								service: str("service"),
 								environment: str("deployment_env") ?? str("environment"),
+								spanKind: str("span_kind"),
+								statusCode: str("status_code"),
 								limit,
 							}),
 							{ orgId, startTime, endTime },

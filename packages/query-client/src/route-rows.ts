@@ -14,9 +14,9 @@
  * driver — the one input a shaper needs beyond its rows is the window's
  * duration, and the caller hands that in.
  */
-import { DateTime, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr } from "effect"
 import { SpanId, TraceId } from "@maple/primitives"
-import { parseWarehouseDateTime, warehouseDateTimeToIso } from "./datetime"
+import { parseWarehouseDateTime, warehouseDateTimeToDate } from "./datetime"
 import { rowText } from "./row-text"
 
 // Sampling helpers, shared with the browser's service pages and custom charts.
@@ -44,11 +44,11 @@ export function summarizeSampling(
 	durationSeconds: number,
 ): { traced: number; estimated: number; hasSampling: boolean; weight: number } {
 	const effectiveEstimated = estimatedSpanCount > 0 ? estimatedSpanCount : tracedSpanCount
-	const weight = tracedSpanCount > 0 ? effectiveEstimated / tracedSpanCount : 1
+	const weight = tracedSpanCount > 0 ? Num.divideUnsafe(effectiveEstimated, tracedSpanCount) : 1
 	const hasSampling = weight > 1.01
 	return {
-		traced: durationSeconds > 0 ? tracedSpanCount / durationSeconds : 0,
-		estimated: durationSeconds > 0 ? effectiveEstimated / durationSeconds : 0,
+		traced: durationSeconds > 0 ? Num.divideUnsafe(tracedSpanCount, durationSeconds) : 0,
+		estimated: durationSeconds > 0 ? Num.divideUnsafe(effectiveEstimated, durationSeconds) : 0,
 		hasSampling,
 		weight,
 	}
@@ -82,7 +82,9 @@ export function windowDurationSeconds(
 ): number {
 	const startMs = startTime ? parseWarehouseDateTime(startTime) : 0
 	const endMs = endTime ? parseWarehouseDateTime(endTime) : 0
-	return startMs > 0 && endMs > 0 ? Math.max((endMs - startMs) / 1000, 1) : fallbackSeconds
+	return startMs > 0 && endMs > 0
+		? Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
+		: fallbackSeconds
 }
 
 export interface CommitBreakdown {
@@ -155,7 +157,10 @@ export function coerceServiceOverviewRow(
 		return {
 			commitSha: rowText(tuple[0], "N/A"),
 			spanCount: commitSpanCount,
-			percentage: spanCount > 0 ? Math.round((commitSpanCount / spanCount) * 100) : 0,
+			percentage:
+				spanCount > 0
+					? Num.round(Num.multiply(Num.divideUnsafe(commitSpanCount, spanCount), 100), 0)
+					: 0,
 			errorCount: Number(tuple[2] ?? 0),
 			firstSeen: timeString(tuple[3]),
 		}
@@ -174,9 +179,9 @@ export function coerceServiceOverviewRow(
 		// weighted error count is absent.
 		errorRate:
 			estimatedErrorCount != null && Number.isFinite(estimatedErrorCount) && estimatedSpanCount > 0
-				? estimatedErrorCount / estimatedSpanCount
+				? Num.divideUnsafe(estimatedErrorCount, estimatedSpanCount)
 				: spanCount > 0
-					? errorCount / spanCount
+					? Num.divideUnsafe(errorCount, spanCount)
 					: 0,
 		throughput: sampling.hasSampling ? sampling.estimated : sampling.traced,
 		tracedThroughput: sampling.traced,
@@ -217,19 +222,23 @@ export function coerceServiceUsageRows(rows: ReadonlyArray<Record<string, unknow
 		serviceName: rowText(row.serviceName),
 		totalLogs: Number(row.totalLogCount ?? 0),
 		totalTraces: Number(row.totalTraceCount ?? 0),
-		totalMetrics:
-			Number(row.totalSumMetricCount ?? 0) +
-			Number(row.totalGaugeMetricCount ?? 0) +
-			Number(row.totalHistogramMetricCount ?? 0) +
+		totalMetrics: Num.sum(
+			Num.sum(
+				Num.sum(Number(row.totalSumMetricCount ?? 0), Number(row.totalGaugeMetricCount ?? 0)),
+				Number(row.totalHistogramMetricCount ?? 0),
+			),
 			Number(row.totalExpHistogramMetricCount ?? 0),
+		),
 		dataSizeBytes: Number(row.totalSizeBytes ?? 0),
 		logSizeBytes: Number(row.totalLogSizeBytes ?? 0),
 		traceSizeBytes: Number(row.totalTraceSizeBytes ?? 0),
-		metricSizeBytes:
-			Number(row.totalSumMetricSizeBytes ?? 0) +
-			Number(row.totalGaugeMetricSizeBytes ?? 0) +
-			Number(row.totalHistogramMetricSizeBytes ?? 0) +
+		metricSizeBytes: Num.sum(
+			Num.sum(
+				Num.sum(Number(row.totalSumMetricSizeBytes ?? 0), Number(row.totalGaugeMetricSizeBytes ?? 0)),
+				Number(row.totalHistogramMetricSizeBytes ?? 0),
+			),
 			Number(row.totalExpHistogramMetricSizeBytes ?? 0),
+		),
 	}))
 }
 
@@ -243,15 +252,19 @@ export function serviceUsagePreviousTotals(rows: ReadonlyArray<Record<string, un
 		rows,
 		{ logs: 0, traces: 0, metrics: 0, dataSize: 0 },
 		(acc, row) => ({
-			logs: acc.logs + Number(row.previousLogCount ?? 0),
-			traces: acc.traces + Number(row.previousTraceCount ?? 0),
-			metrics:
-				acc.metrics +
-				Number(row.previousSumMetricCount ?? 0) +
-				Number(row.previousGaugeMetricCount ?? 0) +
-				Number(row.previousHistogramMetricCount ?? 0) +
+			logs: Num.sum(acc.logs, Number(row.previousLogCount ?? 0)),
+			traces: Num.sum(acc.traces, Number(row.previousTraceCount ?? 0)),
+			metrics: Num.sum(
+				Num.sum(
+					Num.sum(
+						Num.sum(acc.metrics, Number(row.previousSumMetricCount ?? 0)),
+						Number(row.previousGaugeMetricCount ?? 0),
+					),
+					Number(row.previousHistogramMetricCount ?? 0),
+				),
 				Number(row.previousExpHistogramMetricCount ?? 0),
-			dataSize: acc.dataSize + Number(row.previousSizeBytes ?? 0),
+			),
+			dataSize: Num.sum(acc.dataSize, Number(row.previousSizeBytes ?? 0)),
 		}),
 	)
 }
@@ -268,7 +281,7 @@ export interface ErrorByType {
 
 /** A decoded `DateTime.Utc` in process, or its string form once it has crossed JSON. */
 const toDate = (value: unknown): Date =>
-	DateTime.isDateTime(value) ? DateTime.toDateUtc(value) : new Date(warehouseDateTimeToIso(rowText(value)))
+	DateTime.isDateTime(value) ? DateTime.toDateUtc(value) : warehouseDateTimeToDate(rowText(value))
 
 export function coerceErrorsByTypeRows(rows: ReadonlyArray<Record<string, unknown>>): ErrorByType[] {
 	return Arr.map(rows, (raw) => ({
@@ -315,6 +328,9 @@ export interface LogRow {
 	body: string
 	traceId: TraceId | undefined
 	spanId: SpanId | undefined
+	/** The instrumentation scope that emitted the record; absent on rows built outside the list query. */
+	scopeName?: string | undefined
+	scopeVersion?: string | undefined
 	logAttributes: Record<string, string>
 	resourceAttributes: Record<string, string>
 }
@@ -352,6 +368,8 @@ export function coerceLogRow(raw: Record<string, unknown>): LogRow {
 		body: rowText(raw.body),
 		traceId: raw.traceId ? Option.getOrUndefined(decodeTraceId(rowText(raw.traceId))) : undefined,
 		spanId: raw.spanId ? Option.getOrUndefined(decodeSpanId(rowText(raw.spanId))) : undefined,
+		scopeName: typeof raw.scopeName === "string" ? raw.scopeName : undefined,
+		scopeVersion: typeof raw.scopeVersion === "string" ? raw.scopeVersion : undefined,
 		logAttributes: parseAttributes(raw.logAttributes),
 		resourceAttributes: parseAttributes(raw.resourceAttributes),
 	}

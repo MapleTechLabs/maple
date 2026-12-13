@@ -1,0 +1,51 @@
+name: Concurrency simulations
+
+on:
+    pull_request:
+        paths:
+            - "**/*.tear.ts"
+            - "**/*.tear.tsx"
+            - "lib/cache/**"
+            - "lib/oracle/**"
+            - "packages/effect-sdk/**"
+            - "package.json"
+            - "scripts/test-tear.ts"
+            - "bun.lock"
+            - ".github/workflows/simulations.yml"
+    schedule:
+        - cron: "23 2 * * *"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    simulate:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - uses: ./.github/actions/setup
+              with:
+                  # test:tear finds every *.tear.ts in the repo, so any workspace may host one.
+                  turbo-cache: "false"
+            # Gating everywhere: a model that no longer catches its planted fault proves nothing.
+            - name: Verify that each model catches its planted fault
+              run: |
+                  report="$RUNNER_TEMP/tear-calibration.json"
+                  bun run test:tear --schedule random --seed 42 --runs 100 --plant-bug --json > "$report" || test "$?" -eq 1
+                  jq -e '.tests | length > 0 and all(.[];
+                    .test as $id | .status == "fail" and
+                    (.report.failure.kind | .kind == "assert" and (.phase == "check" or .phase == "reply") and (.name | startswith($id)))
+                  )' "$report" || { cat "$report"; exit 1; }
+            # Advisory on PRs while the pilot runs. Scheduled failures still fail the job.
+            - name: Run the fixed seed
+              continue-on-error: ${{ github.event_name == 'pull_request' }}
+              run: bun run test:tear --schedule random --seed 42 --runs 100
+            - name: Explore fresh schedules
+              if: github.event_name != 'pull_request'
+              run: |
+                  first=$((GITHUB_RUN_NUMBER * 10))
+                  for schedule in random pct:3; do
+                    bun run test:tear --schedule "$schedule" --seeds "$first..$((first + 9))" --runs 200
+                  done

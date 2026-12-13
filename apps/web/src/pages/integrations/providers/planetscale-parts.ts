@@ -8,7 +8,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Strip } from "@maple/views/kit/Rule"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { WATCH_LIMIT_MS } from "../../infra-integrations/model/planetscale/integration/planetscale"
 import {
 	type InventoryCounts,
@@ -27,7 +27,7 @@ export const inventoryCountsOf = (inventory: V2PlanetScaleDatabaseList | null): 
 		? null
 		: {
 				databases: inventory.databases.length,
-				branches: Arr.reduce(inventory.databases, 0, (sum, db) => sum + db.branches.length),
+				branches: Arr.reduce(inventory.databases, 0, (sum, db) => Num.sum(sum, db.branches.length)),
 			}
 
 /** The inventory's distinct branch names. */
@@ -38,7 +38,7 @@ export const branchNamesOf = (inventory: V2PlanetScaleDatabaseList | null): Read
 
 /** The first-metrics watch ran its 30 minutes. */
 export const isWatchExpired = (model: PlanetscaleCardModel, nowMs: number): boolean =>
-	model.watchStartedAt !== null && nowMs - model.watchStartedAt >= WATCH_LIMIT_MS
+	model.watchStartedAt !== null && Num.subtract(nowMs, model.watchStartedAt) >= WATCH_LIMIT_MS
 
 const HEADLINE = {
 	degraded: "Metrics collection degraded",

@@ -12,7 +12,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { errorRate, formatDurationNs } from "@maple/web-data/lib/tool-analytics"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { errorTone } from "../../kit/tools/error-tone"
 import {
 	ShareCell,
@@ -66,7 +66,9 @@ const ServerRow = <M>(h: Html.H<M>, row: McpServerItem, maxRate: number, options
 			.children(
 				ClientIcon(h, row.topClient, 12),
 				row.topClient,
-				Typography(h, { tone: "subtle" }).children(`${Math.round(row.topClientShare * 100)}%`),
+				Typography(h, { tone: "subtle" }).children(
+					`${Num.round(Num.multiply(row.topClientShare, 100), 0)}%`,
+				),
 			),
 		LastSeenCell(h, row.lastCallMs, options.nowMs, options.timeZone),
 		HStack(h, {
@@ -115,9 +117,9 @@ export const ListBody = <M>(
 	rows: ReadonlyArray<McpServerItem>,
 	options: ListBodyOptions<M>,
 ) => {
-	const maxRate = Math.max(...Arr.map(rows, errorRate), 0.0001)
-	const calls = Arr.reduce(rows, 0, (sum, row) => sum + row.calls)
-	const errors = Arr.reduce(rows, 0, (sum, row) => sum + row.errors)
+	const maxRate = Num.ReducerMax.combineAll([...Arr.map(rows, errorRate), 0.0001])
+	const calls = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.calls))
+	const errors = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.errors))
 	return h.section
 		.attrs({
 			"aria-label": "Servers",

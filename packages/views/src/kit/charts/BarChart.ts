@@ -28,9 +28,11 @@ export const BarChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & BarChar
 				ariaLabel: "Time series",
 				host: options.host,
 				spec: parts.spec,
+				reportPlot: options.reportPlot,
 				onMessage,
 				legend: TimeseriesLegend(h, model, parts.legend, onMessage),
-				legendPlacement: options.legend === "right" ? "right" : "bottom",
+				legendPlacement:
+					options.legend === "right" ? "right" : options.legend === "top" ? "top" : "bottom",
 				tooltipBody: BucketTooltipOf(h, model.tooltip),
 			}),
 		)

@@ -6,6 +6,9 @@ current.
 
 ## Architecture and reference
 
+Start with the [backend domain map](backend-domain-map.md) to trace a capability to its services,
+HTTP contracts and Postgres schemas, or find overlapping business rules and cleanup candidates.
+
 | Area                   | Doc                                                                                                                                                                                                                                                                      |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Infrastructure, deploy | [infra.md](infra.md), [backup-and-recovery.md](backup-and-recovery.md), [pr-previews.md](pr-previews.md), [tinybird-pr-branches.md](tinybird-pr-branches.md)                                                                                                             |
@@ -39,6 +42,7 @@ current.
 ## Dated snapshots and history
 
 Not maintained; file paths in them may have moved.
+[Effect Cluster on Cloudflare](research/effect-cluster-cloudflare/README.md),
 [infra-history.md](infra-history.md), [query-optimization-review-2026-09-05.md](query-optimization-review-2026-09-05.md),
 [query-optimization-second-scan-2026-09-05.md](query-optimization-second-scan-2026-09-05.md),
 [pr-review-model-comparison-2026-09-25.md](pr-review-model-comparison-2026-09-25.md),

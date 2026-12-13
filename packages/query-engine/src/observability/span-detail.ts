@@ -1,10 +1,10 @@
-import { Clock, DateTime, Effect, Option } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Option } from "effect"
 import * as CH from "../ch"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import { TRACE_LOOKUP_MAX_HOURS, locateTrace } from "./locate-trace"
 
 import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "../datetime"
-import { parseProjectedAttributes } from "@maple/query-client"
+import { parseProjectedAttributes, parseSpanDetailFields, type SpanDetailFields } from "@maple/query-client"
 
 const DEFAULT_RANGE_HOURS = 1
 
@@ -26,7 +26,11 @@ export interface SpanDetailInput {
 	readonly lookbackHours?: number
 }
 
-export interface SpanDetailResult {
+/**
+ * One span's stored detail. The `SpanDetailFields` (events, links, scope, trace state,
+ * sample rate, resource schema URL) are present when `found`.
+ */
+export interface SpanDetailResult extends Partial<SpanDetailFields> {
 	readonly found: boolean
 	readonly traceId: string
 	readonly spanId: string
@@ -58,7 +62,10 @@ const PROBE_PAD_MS = 1_000
 
 const probedTraceRange = Effect.fnUntraced(function* (traceId: string, lookbackHours: number) {
 	const nowMs = yield* Clock.currentTimeMillis
-	const oldestMs = nowMs - lookbackHours * 60 * 60 * 1000
+	const oldestMs = Num.subtract(
+		nowMs,
+		Num.multiply(Num.multiply(Num.multiply(lookbackHours, 60), 60), 1000),
+	)
 	const found = yield* locateTrace(traceId, { nowMs, oldestMs })
 	switch (found._tag) {
 		case "Missing":
@@ -68,19 +75,20 @@ const probedTraceRange = Effect.fnUntraced(function* (traceId: string, lookbackH
 		case "Incomplete":
 			return {
 				startTime: formatWarehouseDateTime(oldestMs),
-				endTime: formatWarehouseDateTime(nowMs + PROBE_PAD_MS),
+				endTime: formatWarehouseDateTime(Num.sum(nowMs, PROBE_PAD_MS)),
 			}
 		case "Found":
 			return {
-				startTime: formatWarehouseDateTime(found.bounds.startMs - PROBE_PAD_MS),
-				endTime: formatWarehouseDateTime(found.bounds.endMs + PROBE_PAD_MS),
+				startTime: formatWarehouseDateTime(Num.subtract(found.bounds.startMs, PROBE_PAD_MS)),
+				endTime: formatWarehouseDateTime(Num.sum(found.bounds.endMs, PROBE_PAD_MS)),
 			}
 	}
 })
 
 /**
- * Fetch the full attribute set for one span. Complements `inspectTrace`, whose
- * tree view intentionally projects only a trimmed set of attributes per span.
+ * Fetch everything one span stores: the full attribute maps, its events and links, scope
+ * and sampling. Complements `inspectTrace`, whose tree view intentionally projects only a
+ * trimmed set of attributes per span.
  */
 export const spanDetail = Effect.fn("Observability.spanDetail")(function* (input: SpanDetailInput) {
 	const executor = yield* WarehouseExecutor
@@ -92,10 +100,15 @@ export const spanDetail = Effect.fn("Observability.spanDetail")(function* (input
 
 	const hintedRange = input.timestampHint
 		? (() => {
-				const halfWidthMs = (input.rangeHours ?? DEFAULT_RANGE_HOURS) * 60 * 60 * 1000
+				const halfWidthMs = Num.multiply(
+					Num.multiply(Num.multiply(input.rangeHours ?? DEFAULT_RANGE_HOURS, 60), 60),
+					1000,
+				)
 				return {
-					startTime: formatWarehouseDateTime(input.timestampHint.getTime() - halfWidthMs),
-					endTime: formatWarehouseDateTime(input.timestampHint.getTime() + halfWidthMs),
+					startTime: formatWarehouseDateTime(
+						Num.subtract(input.timestampHint.getTime(), halfWidthMs),
+					),
+					endTime: formatWarehouseDateTime(Num.sum(input.timestampHint.getTime(), halfWidthMs)),
 				}
 			})()
 		: undefined
@@ -145,6 +158,7 @@ export const spanDetail = Effect.fn("Observability.spanDetail")(function* (input
 	const row = maybeRow.value
 	const spanAttributes = parseProjectedAttributes(row.spanAttributes)
 	const resourceAttributes = parseProjectedAttributes(row.resourceAttributes)
+	const detail = parseSpanDetailFields(row)
 	return {
 		found: true,
 		traceId: row.traceId,
@@ -161,6 +175,13 @@ export const spanDetail = Effect.fn("Observability.spanDetail")(function* (input
 			statusCode: row.statusCode,
 			statusMessage: row.statusMessage,
 		},
+		// The same row carries them, so the read stays one point lookup.
+		events: detail.events,
+		links: detail.links,
+		scope: detail.scope,
+		traceState: detail.traceState,
+		sampleRate: detail.sampleRate,
+		resourceSchemaUrl: detail.resourceSchemaUrl,
 		widened,
 	} satisfies SpanDetailResult
 })

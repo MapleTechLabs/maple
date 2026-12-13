@@ -2,7 +2,7 @@
  * The Acme world, live: the engine started and seeded, and the app's MCP services pointed at it.
  * Shared by the golden test and the model eval, so both read the same rows through the same tools.
  */
-import { Effect, Exit, Scope } from "effect"
+import { DateTime, Effect, Exit, Scope } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { makeEvalRuntime, type EvalRuntime } from "../../mcp/__evals__/eval-runtime"
 import { restoreWarehouse } from "../../mcp/__evals__/fake-warehouse"
@@ -18,30 +18,32 @@ export interface ProductWorld {
 	readonly dispose: () => Promise<void>
 }
 
-export const startProductWorld = async (): Promise<ProductWorld> => {
+export const startSeededRuntime = async (inserts: ReadonlyArray<string>) => {
 	const scope = Scope.makeUnsafe()
-	const world = makeWorld(Date.now())
-	await Effect.runPromise(
+	const close = Effect.sync(restoreWarehouse).pipe(Effect.andThen(Scope.close(scope, Exit.void)))
+	const { rt, readCount } = await Effect.runPromise(
 		Effect.gen(function* () {
 			const warehouse = yield* startChdbWarehouse
-			yield* Effect.forEach(worldInserts(world, FIXTURES.orgId), (insert) => warehouse.exec(insert), {
-				discard: true,
-			})
+			yield* Effect.forEach(inserts, (insert) => warehouse.exec(insert), { discard: true })
+			return { rt: makeEvalRuntime(), readCount: warehouse.readCount }
 		}).pipe(
 			Scope.provide(scope),
-			// Starting the suite's world is an entry point: the client is built for it.
+			Effect.onError(() => close),
 			Effect.provide(FetchHttpClient.layer),
 		),
 	)
-	const rt = makeEvalRuntime()
 	return {
 		rt,
+		readCount,
+		dispose: () => Effect.runPromise(Effect.promise(() => rt.dispose()).pipe(Effect.ensuring(close))),
+	}
+}
+
+export const startProductWorld = async (): Promise<ProductWorld> => {
+	const world = makeWorld(DateTime.nowUnsafe().epochMilliseconds)
+	return {
+		...(await startSeededRuntime(worldInserts(world, FIXTURES.orgId))),
 		world,
 		scenarios: productScenarios(world),
-		dispose: async () => {
-			restoreWarehouse()
-			await rt.dispose()
-			await Effect.runPromise(Scope.close(scope, Exit.void))
-		},
 	}
 }

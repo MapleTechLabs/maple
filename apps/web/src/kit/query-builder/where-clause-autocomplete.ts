@@ -3,13 +3,18 @@ import {
 	type QueryBuilderDataSource,
 	type QueryBuilderMetricType,
 } from "@maple/query-client/query-builder"
-import { type Operator, normalizeKey as sharedNormalizeKey } from "@maple/domain/where-clause"
+import {
+	type Operator,
+	SPAN_FIELD_FILTERS,
+	normalizeKey as sharedNormalizeKey,
+	spanFieldOf,
+} from "@maple/domain/where-clause"
 import { FUNNEL_POPULATION_FILTER_FIELDS, type FunnelPopulationFilterField } from "@maple/query-model"
 import {
 	productEventsFilterField,
 	productEventsFilterKey,
 } from "../../pages/dashboards/widget/funnel-filters"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 type WhereClauseAutocompleteContext = "key" | "operator" | "value" | "conjunction"
 
@@ -107,6 +112,24 @@ interface KeyDefinition {
 	description?: string
 }
 
+const SPAN_KIND_KEY: KeyDefinition = {
+	label: "span.kind",
+	insertText: "span.kind",
+	description: Arr.join(SPAN_FIELD_FILTERS["span.kind"].values, " | "),
+}
+
+const STATUS_CODE_KEY: KeyDefinition = {
+	label: "status.code",
+	insertText: "status.code",
+	description: Arr.join(SPAN_FIELD_FILTERS["status.code"].values, " | "),
+}
+
+const STATUS_MESSAGE_KEY: KeyDefinition = {
+	label: "status.message",
+	insertText: "status.message",
+	description: "Filter by the span's status message",
+}
+
 const KEY_DEFINITIONS: Record<QueryBuilderDataSource, KeyDefinition[]> = {
 	traces: [
 		{
@@ -119,6 +142,8 @@ const KEY_DEFINITIONS: Record<QueryBuilderDataSource, KeyDefinition[]> = {
 			insertText: "span.name",
 			description: "Filter by span name",
 		},
+		SPAN_KIND_KEY,
+		STATUS_CODE_KEY,
 		{
 			label: "deployment.environment",
 			insertText: "deployment.environment",
@@ -139,6 +164,7 @@ const KEY_DEFINITIONS: Record<QueryBuilderDataSource, KeyDefinition[]> = {
 			insertText: "has_error",
 			description: "Filter to error spans only (true or false)",
 		},
+		STATUS_MESSAGE_KEY,
 		{
 			label: "attr.<key>",
 			insertText: "attr.",
@@ -276,6 +302,8 @@ const TRACE_SEARCH_KEY_DEFINITIONS: KeyDefinition[] = [
 		insertText: "span.name",
 		description: "Filter by root span name",
 	},
+	SPAN_KIND_KEY,
+	STATUS_CODE_KEY,
 	{
 		label: "deployment.environment",
 		insertText: "deployment.environment",
@@ -316,6 +344,7 @@ const TRACE_SEARCH_KEY_DEFINITIONS: KeyDefinition[] = [
 		insertText: "max_duration_ms",
 		description: "Maximum duration in milliseconds",
 	},
+	STATUS_MESSAGE_KEY,
 	{
 		label: "attr.<key>",
 		insertText: "attr.",
@@ -337,18 +366,18 @@ function clampCursor(expression: string, cursor: number): number {
 		return expression.length
 	}
 
-	return Math.min(Math.max(Math.trunc(cursor), 0), expression.length)
+	return Num.ReducerMin.combine(Num.ReducerMax.combine(Math.trunc(cursor), 0), expression.length)
 }
 
 function findLastConjunctionBoundary(expression: string, cursor: number): number {
 	let quote: '"' | "'" | null = null
 	let boundary = 0
 
-	for (let index = 0; index < cursor; index += 1) {
+	for (let index = 0; index < cursor; index = Num.increment(index)) {
 		const char = expression[index]
 
 		if (quote) {
-			if (char === quote && expression[index - 1] !== "\\") {
+			if (char === quote && expression[Num.decrement(index)] !== "\\") {
 				quote = null
 			}
 			continue
@@ -359,19 +388,19 @@ function findLastConjunctionBoundary(expression: string, cursor: number): number
 			continue
 		}
 
-		if (Str.toLowerCase(Str.slice(index, index + 3)(expression)) !== "and") {
+		if (Str.toLowerCase(Str.slice(index, Num.sum(index, 3))(expression)) !== "and") {
 			continue
 		}
 
-		const before = index === 0 ? undefined : expression[index - 1]
-		const after = expression[index + 3]
+		const before = index === 0 ? undefined : expression[Num.decrement(index)]
+		const after = expression[Num.sum(index, 3)]
 		if (!isSpace(before) || !isSpace(after)) {
 			continue
 		}
 
-		if (index + 3 <= cursor) {
-			boundary = index + 3
-			index += 2
+		if (Num.sum(index, 3) <= cursor) {
+			boundary = Num.sum(index, 3)
+			index = Num.sum(index, 2)
 		}
 	}
 
@@ -387,11 +416,11 @@ interface OperatorMatch {
 function findFirstOperator(segment: string): OperatorMatch | null {
 	let quote: '"' | "'" | null = null
 
-	for (let index = 0; index < segment.length; index += 1) {
+	for (let index = 0; index < segment.length; index = Num.increment(index)) {
 		const char = segment[index]
 
 		if (quote) {
-			if (char === quote && segment[index - 1] !== "\\") {
+			if (char === quote && segment[Num.decrement(index)] !== "\\") {
 				quote = null
 			}
 			continue
@@ -403,36 +432,58 @@ function findFirstOperator(segment: string): OperatorMatch | null {
 		}
 
 		if (char === "!") {
-			if (segment[index + 1] === "=") {
+			if (segment[Num.increment(index)] === "=") {
 				return { position: index, length: 2, operator: "!=" }
 			}
 			// Allow "!contains" / "! contains" — find the keyword skipping optional whitespace
-			let lookahead = index + 1
-			while (lookahead < segment.length && isSpace(segment[lookahead])) lookahead += 1
-			if (Str.toLowerCase(Str.slice(lookahead, lookahead + 8)(segment)) === "contains") {
-				const after = segment[lookahead + 8]
+			let lookahead = Num.increment(index)
+			while (lookahead < segment.length && isSpace(segment[lookahead]))
+				lookahead = Num.increment(lookahead)
+			if (Str.toLowerCase(Str.slice(lookahead, Num.sum(lookahead, 8))(segment)) === "contains") {
+				const after = segment[Num.sum(lookahead, 8)]
 				if (isSpace(after) || after === undefined) {
-					return { position: index, length: lookahead + 8 - index, operator: "!contains" }
+					return {
+						position: index,
+						length: Num.subtract(Num.sum(lookahead, 8), index),
+						operator: "!contains",
+					}
 				}
 			}
-			if (Str.toLowerCase(Str.slice(lookahead, lookahead + 6)(segment)) === "exists") {
-				const after = segment[lookahead + 6]
+			if (Str.toLowerCase(Str.slice(lookahead, Num.sum(lookahead, 6))(segment)) === "exists") {
+				const after = segment[Num.sum(lookahead, 6)]
 				if (isSpace(after) || after === undefined) {
-					return { position: index, length: lookahead + 6 - index, operator: "!exists" }
+					return {
+						position: index,
+						length: Num.subtract(Num.sum(lookahead, 6), index),
+						operator: "!exists",
+					}
+				}
+			}
+			if (
+				index > 0 &&
+				Str.toLowerCase(Str.slice(lookahead, Num.sum(lookahead, 3))(segment)) === "has"
+			) {
+				const after = segment[Num.sum(lookahead, 3)]
+				if (isSpace(after) || after === undefined) {
+					return {
+						position: index,
+						length: Num.subtract(Num.sum(lookahead, 3), index),
+						operator: "!has",
+					}
 				}
 			}
 			// Lone "!" with no recognized follower — skip and continue scanning
 		}
 
 		if (char === "<") {
-			if (segment[index + 1] === "=") {
+			if (segment[Num.increment(index)] === "=") {
 				return { position: index, length: 2, operator: "<=" }
 			}
 			return { position: index, length: 1, operator: "<" }
 		}
 
 		if (char === ">") {
-			if (segment[index + 1] === "=") {
+			if (segment[Num.increment(index)] === "=") {
 				return { position: index, length: 2, operator: ">=" }
 			}
 			return { position: index, length: 1, operator: ">" }
@@ -442,19 +493,27 @@ function findFirstOperator(segment: string): OperatorMatch | null {
 			return { position: index, length: 1, operator: "=" }
 		}
 
-		if (Str.toLowerCase(Str.slice(index, index + 8)(segment)) === "contains") {
-			const before = index === 0 ? undefined : segment[index - 1]
-			const after = segment[index + 8]
+		if (Str.toLowerCase(Str.slice(index, Num.sum(index, 8))(segment)) === "contains") {
+			const before = index === 0 ? undefined : segment[Num.decrement(index)]
+			const after = segment[Num.sum(index, 8)]
 			if (isSpace(before) && (isSpace(after) || after === undefined)) {
 				return { position: index, length: 8, operator: "contains" }
 			}
 		}
 
-		if (Str.toLowerCase(Str.slice(index, index + 6)(segment)) === "exists") {
-			const before = index === 0 ? undefined : segment[index - 1]
-			const after = segment[index + 6]
+		if (Str.toLowerCase(Str.slice(index, Num.sum(index, 6))(segment)) === "exists") {
+			const before = index === 0 ? undefined : segment[Num.decrement(index)]
+			const after = segment[Num.sum(index, 6)]
 			if (isSpace(before) && (isSpace(after) || after === undefined)) {
 				return { position: index, length: 6, operator: "exists" }
+			}
+		}
+
+		// Never at the start of a clause: there `has` is the first letters of the `has_error` key.
+		if (index > 0 && Str.toLowerCase(Str.slice(index, Num.sum(index, 3))(segment)) === "has") {
+			const after = segment[Num.sum(index, 3)]
+			if (isSpace(segment[Num.decrement(index)]) && (isSpace(after) || after === undefined)) {
+				return { position: index, length: 3, operator: "has" }
 			}
 		}
 	}
@@ -463,8 +522,8 @@ function findFirstOperator(segment: string): OperatorMatch | null {
 }
 
 function findClosingQuote(input: string, quote: '"' | "'"): number {
-	for (let index = 1; index < input.length; index += 1) {
-		if (input[index] === quote && input[index - 1] !== "\\") {
+	for (let index = 1; index < input.length; index = Num.increment(index)) {
+		if (input[index] === quote && input[Num.decrement(index)] !== "\\") {
 			return index
 		}
 	}
@@ -476,7 +535,7 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 	const cursorPosition = clampCursor(expression, cursor)
 	const segmentStart = findLastConjunctionBoundary(expression, cursorPosition)
 	const segment = Str.slice(segmentStart, cursorPosition)(expression)
-	const leadingWhitespace = segment.length - Str.trimStart(segment).length
+	const leadingWhitespace = Num.subtract(segment.length, Str.trimStart(segment).length)
 	const trimmedSegment = Str.slice(leadingWhitespace)(segment)
 
 	if (!trimmedSegment) {
@@ -499,14 +558,14 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 				context: "key",
 				query,
 				key: null,
-				replaceStart: cursorPosition - query.length,
+				replaceStart: Num.subtract(cursorPosition, query.length),
 				replaceEnd: cursorPosition,
 			}
 		}
 
 		const keyPattern = keyMatch.value
 		const [, keyToken = "", keyGap = "", operatorTail = ""] = keyPattern
-		const keyStart = segmentStart + leadingWhitespace
+		const keyStart = Num.sum(segmentStart, leadingWhitespace)
 
 		if (!keyGap && operatorTail.length === 0) {
 			return {
@@ -519,13 +578,16 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 		}
 
 		const operatorQuery = Str.trimStart(operatorTail)
-		const operatorLeadingWhitespace = operatorTail.length - operatorQuery.length
+		const operatorLeadingWhitespace = Num.subtract(operatorTail.length, operatorQuery.length)
 
 		return {
 			context: "operator",
 			query: operatorQuery,
 			key: keyToken,
-			replaceStart: keyStart + keyToken.length + keyGap.length + operatorLeadingWhitespace,
+			replaceStart: Num.sum(
+				Num.sum(Num.sum(keyStart, keyToken.length), keyGap.length),
+				operatorLeadingWhitespace,
+			),
 			replaceEnd: cursorPosition,
 		}
 	}
@@ -543,26 +605,27 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 
 	// EXISTS / !EXISTS takes no value — go straight to conjunction context
 	if (operatorMatch.operator === "exists" || operatorMatch.operator === "!exists") {
-		const tail = Str.slice(operatorMatch.position + operatorMatch.length)(trimmedSegment)
+		const tail = Str.slice(Num.sum(operatorMatch.position, operatorMatch.length))(trimmedSegment)
 		const tailTrimmed = Str.trimStart(tail)
 		return {
 			context: "conjunction",
 			query: tailTrimmed,
 			key: keyToken,
-			replaceStart: cursorPosition - tailTrimmed.length,
+			replaceStart: Num.subtract(cursorPosition, tailTrimmed.length),
 			replaceEnd: cursorPosition,
 		}
 	}
 
-	const valueTail = Str.slice(operatorMatch.position + operatorMatch.length)(trimmedSegment)
-	const valueTailLeadingWhitespace = valueTail.length - Str.trimStart(valueTail).length
+	const valueTail = Str.slice(Num.sum(operatorMatch.position, operatorMatch.length))(trimmedSegment)
+	const valueTailLeadingWhitespace = Num.subtract(valueTail.length, Str.trimStart(valueTail).length)
 	const trimmedValueTail = Str.slice(valueTailLeadingWhitespace)(valueTail)
-	const valueStart =
-		segmentStart +
-		leadingWhitespace +
-		operatorMatch.position +
-		operatorMatch.length +
-		valueTailLeadingWhitespace
+	const valueStart = Num.sum(
+		Num.sum(
+			Num.sum(Num.sum(segmentStart, leadingWhitespace), operatorMatch.position),
+			operatorMatch.length,
+		),
+		valueTailLeadingWhitespace,
+	)
 
 	if (!trimmedValueTail) {
 		return {
@@ -583,12 +646,12 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 				context: "value",
 				query: Str.slice(1)(trimmedValueTail),
 				key: keyToken,
-				replaceStart: valueStart + 1,
+				replaceStart: Num.increment(valueStart),
 				replaceEnd: cursorPosition,
 			}
 		}
 
-		const trailing = Str.slice(closingQuote + 1)(trimmedValueTail)
+		const trailing = Str.slice(Num.increment(closingQuote))(trimmedValueTail)
 		if (!Str.trim(trailing)) {
 			return {
 				context: "conjunction",
@@ -599,13 +662,16 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 			}
 		}
 
-		const trailingLeadingWhitespace = trailing.length - Str.trimStart(trailing).length
+		const trailingLeadingWhitespace = Num.subtract(trailing.length, Str.trimStart(trailing).length)
 
 		return {
 			context: "conjunction",
 			query: Str.slice(trailingLeadingWhitespace)(trailing),
 			key: keyToken,
-			replaceStart: valueStart + closingQuote + 1 + trailingLeadingWhitespace,
+			replaceStart: Num.sum(
+				Num.increment(Num.sum(valueStart, closingQuote)),
+				trailingLeadingWhitespace,
+			),
 			replaceEnd: cursorPosition,
 		}
 	}
@@ -644,13 +710,13 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 		}
 	}
 
-	const trailingLeadingWhitespace = trailing.length - Str.trimStart(trailing).length
+	const trailingLeadingWhitespace = Num.subtract(trailing.length, Str.trimStart(trailing).length)
 
 	return {
 		context: "conjunction",
 		query: Str.slice(trailingLeadingWhitespace)(trailing),
 		key: keyToken,
-		replaceStart: valueStart + valueToken.length + trailingLeadingWhitespace,
+		replaceStart: Num.sum(Num.sum(valueStart, valueToken.length), trailingLeadingWhitespace),
 		replaceEnd: cursorPosition,
 	}
 }
@@ -736,10 +802,10 @@ function filterAndRankSuggestions(
 		(entry) => entry.score < 99,
 	).sort((left, right) => {
 		if (left.score !== right.score) {
-			return left.score - right.score
+			return Num.subtract(left.score, right.score)
 		}
 
-		return left.index - right.index
+		return Num.subtract(left.index, right.index)
 	})
 
 	return Arr.map(ranked.slice(0, maxSuggestions), (entry) => entry.suggestion)
@@ -878,6 +944,12 @@ function buildValueSuggestions(
 				insertText: "false",
 			},
 		]
+	}
+
+	// A span's kind and status code, in the spelling they are stored under.
+	const spanFieldValues = dataSource === "traces" ? spanFieldOf(normalizedKey) : Option.none()
+	if (Option.isSome(spanFieldValues) && spanFieldValues.value.values.length > 0) {
+		return Arr.map(spanFieldValues.value.values, (value) => toStringValueSuggestion(value, normalizedKey))
 	}
 
 	if (normalizedKey === "metric.type") {
@@ -1112,6 +1184,20 @@ function buildSuggestions(
 						description: "Substring does not match",
 					},
 					{
+						id: "operator:has",
+						kind: "operator",
+						label: "has",
+						insertText: "has",
+						description: "Array attribute has this element",
+					},
+					{
+						id: "operator:not-has",
+						kind: "operator",
+						label: "!has",
+						insertText: "!has",
+						description: "Array attribute lacks this element",
+					},
+					{
 						id: "operator:exists",
 						kind: "operator",
 						label: "exists",
@@ -1173,7 +1259,7 @@ export function getWhereClauseAutocomplete({
 }
 
 function clampRange(value: number, min: number, max: number): number {
-	return Math.max(min, Math.min(value, max))
+	return Num.ReducerMax.combine(min, Num.ReducerMin.combine(value, max))
 }
 
 export function applyWhereClauseSuggestion({
@@ -1199,7 +1285,7 @@ export function applyWhereClauseSuggestion({
 
 		return {
 			expression: nextExpression,
-			cursor: left.length + insertion.length,
+			cursor: Num.sum(left.length, insertion.length),
 		}
 	}
 
@@ -1211,7 +1297,7 @@ export function applyWhereClauseSuggestion({
 
 		return {
 			expression: nextExpression,
-			cursor: left.length + insertion.length,
+			cursor: Num.sum(left.length, insertion.length),
 		}
 	}
 
@@ -1226,6 +1312,6 @@ export function applyWhereClauseSuggestion({
 
 	return {
 		expression: nextExpression,
-		cursor: before.length + insertion.length,
+		cursor: Num.sum(before.length, insertion.length),
 	}
 }

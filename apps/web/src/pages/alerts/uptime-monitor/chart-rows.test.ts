@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest"
 import type { CheckPoint, CheckStats, PhasePoint } from "./stats"
 import { chartRows, phaseSeries } from "./view-response"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 
 const MINUTE = 60_000
 const START = Date.UTC(2026, 9, 27, 12, 0)
@@ -10,7 +10,7 @@ const START = Date.UTC(2026, 9, 27, 12, 0)
 const stats = (counts: ReadonlyArray<number>): CheckStats => ({
 	window: "1h",
 	points: Arr.map(counts, (totalCount, index): CheckPoint => ({
-		bucket: new Date(START + index * MINUTE).toISOString(),
+		bucket: DateTime.formatIso(DateTime.makeUnsafe(START + index * MINUTE)),
 		errorRate: 0,
 		p50LatencyMs: 100,
 		p95LatencyMs: 100,
@@ -60,7 +60,7 @@ describe("response time rows", () => {
 })
 
 const phase = (minute: number, timedChecks: number): PhasePoint => ({
-	bucket: new Date(START + minute * MINUTE).toISOString(),
+	bucket: DateTime.formatIso(DateTime.makeUnsafe(START + minute * MINUTE)),
 	timedChecks,
 	dnsMs: timedChecks === 0 ? 0 : 5,
 	connectMs: timedChecks === 0 ? 0 : 5,

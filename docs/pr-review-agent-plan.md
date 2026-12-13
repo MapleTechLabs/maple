@@ -254,8 +254,8 @@ Two layers, both filed as `security` findings with check id `PII-01`:
 
 A `closed` event with `merged` stamps the merged pull request's last completed review that has
 telemetry facts: `merge_commit_sha`, `post_merge_status = 'waiting'`, `post_merge_after = merge +
-15 min` (unless `postMergeCheck` is off). `PrReviewPostMergeService.runTick` runs on the alerting
-worker's 5-minute cron, at most 10 rows a tick:
+15 min` (unless `postMergeCheck` is off). `PrReviewPostMergeService.runTick` runs every five minutes on the pollers
+Worker. It processes up to ten due rows per tick.
 
 1. Claim the row for 10 minutes, so overlapping ticks post once.
 2. Find the deploy: the version (`vcs.ref.head.revision`) of a touched service equal to the merge
@@ -263,7 +263,7 @@ worker's 5-minute cron, at most 10 rows a tick:
    (`exact: false`), skipping versions whose commit is known to predate the merge. A review that
    only found removed names reads every service and waits for the merge commit itself. No deploy
    after 48 h settles `no_deploy`; otherwise it looks again in 30 minutes.
-3. Wait until an hour of traffic after the deploy has landed.
+3. Wait for an hour of traffic after the deploy and five more minutes for rollups to land.
 4. Compare the hour before and after (`operationTrafficMinutelyQuery`) for the busiest operations
    the review saw. A regression is at least 20 calls after and an error rate up 2 points and
    doubled, or p95 up 1.5× and 100 ms. Also: issues first seen after the deploy in those services,
@@ -276,6 +276,38 @@ A failed read is a typed failure, never an empty answer: the row is looked at ag
 minutes, and settles `failed` once the 48 h window passes. A review that finishes after its pull
 request merged schedules its own look, and a reviewed head that is reviewed again clears the old
 one.
+
+#### Effect Cluster rollout
+
+Production pollers run Effect Cluster in `active` mode by default for all organizations with
+eligible post-merge reviews. Repository settings still determine which reviews enter the waiting
+state. Cron continues to process due rows every five minutes. It shares the Postgres lease and
+conditional report write with workflow wakes. Only the winner posts.
+
+After the normal tick, pollers reads up to ten waiting rows due in the next five minutes across
+organizations. Each row supplies its own organization ID. A transient wake failure schedules one
+durable retry after a minute. If that also fails, pollers logs the handoff to cron. Cron covers
+overflow, failed workflow starts and missed alarms using the stored deadline or lease expiry.
+This also covers reviews completed after merge without another write by either producer.
+
+The pollers Worker hosts four SQLite-backed Durable Object classes from
+`@effect/platform-cloudflare`. Alchemy registers them in every stage. EU deployments select the EU
+jurisdiction. Each workflow is keyed by organization, review, comment attempt and mode. Repeated
+starts for the same key reuse the execution. A fresh activity reads Postgres at each deadline,
+then releases its connection before sleeping again. Workflow storage holds identifiers, mode and
+deadlines. The report and telemetry remain in Postgres.
+
+Pollers checks the deployment settings at workflow start and on every wake.
+
+- For cron alone, set `MAPLE_POST_MERGE_CLUSTER_MODE=off` and redeploy. Pending alarms stop at
+  their next gate check. Leave the classes bound. In-flight work may still finish.
+- To limit workflows to one organization, set `MAPLE_POST_MERGE_CLUSTER_ORG` to its ID. Removing
+  this setting restores coverage for all eligible organizations in production.
+- In `shadow` mode, workflows read deployment metadata and log predicted readiness. Cron alone can
+  update the review and post. Compare `[PrReviewPostMerge] scheduling decision` logs for drivers
+  `cron` and `shadow` by review ID, attempt and due time. A deploy may appear between observations.
+- Outside production, the existing non-production cron gate must be enabled and both an organization
+  ID and an explicit mode (`active` or `shadow`) are required.
 
 ## Availability
 

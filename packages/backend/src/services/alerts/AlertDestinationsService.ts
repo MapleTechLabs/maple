@@ -37,7 +37,18 @@ import {
 	EscalationChains,
 	type AlertDestinationRow,
 } from "@maple/db/tables"
-import { Context, Effect, Layer, Match, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Context,
+	Effect,
+	Layer,
+	Match,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { HttpClient } from "effect/http"
 import type { EncryptedValue } from "@maple/backend/platform/Crypto"
 import { sealSecret, type SecretKeyring } from "@maple/backend/platform/SecretBox"
@@ -82,7 +93,7 @@ const decodeAlertDestinationIdSync = Schema.decodeUnknownSync(AlertDestinationDo
 const decodeAlertDestinationTypeSync = Schema.decodeUnknownSync(AlertDestinationTypeSchema)
 const decodeAlertRuleIdSync = Schema.decodeUnknownSync(AlertRuleDocument.fields.id)
 const decodeIsoDateTimeStringSync = Schema.decodeUnknownSync(AlertDestinationDocument.fields.createdAt)
-const isoFromMs = (ms: number) => decodeIsoDateTimeStringSync(new Date(ms).toISOString())
+const isoFromMs = (ms: number) => decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 const makeValidationError = (message: string, details: ReadonlyArray<string> = [], cause?: unknown) =>
 	new AlertValidationError({ message, details, ...(!(cause === undefined) ? { cause } : undefined) })
@@ -102,7 +113,7 @@ const summarizeMembers = (members: ReadonlyArray<OrgMember>): string => {
 	const first = members[0]
 	if (first === undefined) return "Email"
 	const label = first.name ?? first.email
-	return members.length === 1 ? label : `${label} +${members.length - 1} more`
+	return members.length === 1 ? label : `${label} +${Num.decrement(members.length)} more`
 }
 
 const emailPublicConfig = (members: ReadonlyArray<OrgMember>): DestinationPublicConfig => ({
@@ -1134,7 +1145,8 @@ export class AlertDestinationsService extends Context.Service<
 			const row = yield* requireDestinationRow(orgId, destinationId)
 			const sent = yield* delivery
 				.sendImmediateNotification(row, {
-					deliveryKey: `${orgId}:${destinationId}:test`,
+					// One key per press: a provider deduping on it would swallow a repeated test.
+					deliveryKey: `${orgId}:${destinationId}:test:${runtime.makeUuid()}`,
 					ruleId: decodeAlertRuleIdSync(runtime.makeUuid()),
 					ruleName: "Test alert",
 					groupKey: null,

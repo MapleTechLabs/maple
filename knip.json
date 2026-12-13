@@ -8,10 +8,15 @@
 	"workspaces": {
 		".": {
 			"entry": ["alchemy.run.ts", "scripts/**/*.ts", "scripts/oxlint-plugins/*.mjs"],
+			// These two fixtures run in a temporary project with its own dependencies (see the adjacent README).
+			"ignore": [
+				"docs/research/effect-cluster-cloudflare/smoke.mjs",
+				"docs/research/effect-cluster-cloudflare/worker.ts"
+			],
 			"ignoreBinaries": ["tb", "pscale", "infisical"],
 			// pg: alchemy's optional peer, dynamic-imported when the deploy applies migrations.
-			// everystate: scripts/tla-check.ts runs its bin by path.
-			"ignoreDependencies": ["pg", "everystate"]
+			// @anomaly/tear: its `tear` binary is spawned by scripts/test-tear.ts.
+			"ignoreDependencies": ["pg", "@anomaly/tear"]
 		},
 		"apps/landing": {
 			// scripts/figures/*.mjs generate blog figures and covers, run by hand with node.
@@ -135,6 +140,12 @@
 		"packages/email": {
 			"entry": ["scripts/**/*.ts"],
 			"ignore": ["src/generated/**"]
+		},
+		"lib/cache": {
+			"entry": ["src/**/*.tear.ts"]
+		},
+		"packages/effect-sdk": {
+			"entry": ["src/**/*.tear.ts"]
 		},
 		"lib/promql": {
 			"entry": ["scripts/compliance/run.ts"]

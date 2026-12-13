@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as CH from "@maple/query-engine/ch"
 import * as Integrations from "@maple/query-engine-integrations"
 import { defineQuery, windowParams } from "@maple/query-engine/registry"
@@ -233,7 +233,7 @@ const planetscaleInfraTimeseries = defineQuery({
 	compile: (payload: PlanetScaleInfraTimeseriesRequest, orgId: OrgId) => {
 		const base = {
 			...windowParams(payload, orgId),
-			bucketSeconds: Math.max(60, Math.floor(payload.bucketSeconds)),
+			bucketSeconds: Num.ReducerMax.combine(60, Math.floor(payload.bucketSeconds)),
 			database: payload.database,
 		}
 		return payload.branch === undefined
@@ -260,7 +260,7 @@ const railwayInfraServiceTimeseries = defineQuery({
 	compile: (payload: RailwayInfraServiceTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.railwayServiceTimeseriesSQL(), {
 			...windowParams(payload, orgId),
-			bucketSeconds: Math.max(60, Math.floor(payload.bucketSeconds)),
+			bucketSeconds: Num.ReducerMax.combine(60, Math.floor(payload.bucketSeconds)),
 			environmentId: payload.environmentId,
 			serviceId: payload.serviceId,
 		}),
@@ -298,7 +298,7 @@ const webAnalyticsFilter = (
 
 const vercelBucketed = (payload: VercelInfraTimeseriesRequest, orgId: OrgId) => ({
 	...vercelWindow(payload, orgId),
-	bucketSeconds: Math.max(60, Math.floor(payload.bucketSeconds)),
+	bucketSeconds: Num.ReducerMax.combine(60, Math.floor(payload.bucketSeconds)),
 })
 
 const vercelInfraProjectRequests = defineQuery({
@@ -578,7 +578,7 @@ const supabaseInfraProjectCpu = defineQuery({
 
 const supabaseProjectSeriesParams = (payload: SupabaseInfraProjectTimeseriesRequest, orgId: OrgId) => ({
 	...windowParams(payload, orgId),
-	bucketSeconds: Math.max(60, Math.floor(payload.bucketSeconds)),
+	bucketSeconds: Num.ReducerMax.combine(60, Math.floor(payload.bucketSeconds)),
 	projectRef: payload.projectRef,
 })
 
@@ -704,7 +704,7 @@ const awsInfraSparklines = defineQuery({
 	cache: 15,
 	compile: (payload: AwsInfraSparklinesRequest, orgId: OrgId) => {
 		// The stream sends one point per minute.
-		const bucketSeconds = Math.max(60, payload.bucketSeconds)
+		const bucketSeconds = Num.ReducerMax.combine(60, payload.bucketSeconds)
 		const buckets = Integrations.awsInfraBucketCount(payload.startTime, payload.endTime, bucketSeconds)
 		return CH.compile(Integrations.awsInfraSparklinesSQL(payload.kind, buckets), {
 			...windowParams(payload, orgId),
@@ -720,7 +720,7 @@ const awsInfraTimeseries = defineQuery({
 	compile: (payload: AwsInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.awsInfraTimeseriesSQL(payload.kind, payload.keys), {
 			...windowParams(payload, orgId),
-			bucketSeconds: Math.max(60, payload.bucketSeconds),
+			bucketSeconds: Num.ReducerMax.combine(60, payload.bucketSeconds),
 		}),
 })
 
@@ -751,7 +751,7 @@ const gcpInfraTimeseries = defineQuery({
 			startTime: payload.startTime,
 			endTime: payload.endTime,
 			// The poller stores one point per minute.
-			bucketSeconds: Math.max(60, payload.bucketSeconds),
+			bucketSeconds: Num.ReducerMax.combine(60, payload.bucketSeconds),
 		}),
 })
 
@@ -765,7 +765,7 @@ const gcpInfraSparklines = defineQuery({
 			startTime: payload.startTime,
 			endTime: payload.endTime,
 			// The poller stores one point per minute.
-			bucketSeconds: Math.max(60, payload.bucketSeconds),
+			bucketSeconds: Num.ReducerMax.combine(60, payload.bucketSeconds),
 		}),
 })
 
@@ -1149,6 +1149,8 @@ export const Queries = {
 	 */
 	getLog: defineQuery({
 		id: "getLog",
+		// 2: the row carries the scope name and version, as `listLogs` rows do.
+		revision: 2,
 		profile: "list",
 		cache: 15,
 		compile: (payload: GetLogRequest, orgId: OrgId) => {
@@ -1174,6 +1176,8 @@ export const Queries = {
 	 */
 	spanDetail: defineQuery({
 		id: "spanDetail",
+		// 2: the row gained the span's events, links, scope and sampling columns.
+		revision: 2,
 		profile: "discovery",
 		cache: (payload: SpanDetailRequest, nowMs: number) => traceCacheTtlSeconds(payload.endTime, nowMs),
 		compile: (payload: SpanDetailRequest, orgId: OrgId) => {
@@ -1189,36 +1193,6 @@ export const Queries = {
 				narrowByTime ? { orgId, startTime: payload.startTime, endTime: payload.endTime } : { orgId },
 			)
 		},
-	}),
-
-	/**
-	 * Events of a span `spanDetail` already resolved. Keyed by the span's exact
-	 * start second, so the row it reads is written and immutable.
-	 */
-	spanEvents: defineQuery({
-		id: "spanEvents",
-		profile: "discovery",
-		cache: 600,
-		compile: (
-			payload: {
-				readonly traceId: string
-				readonly spanId: string
-				readonly serviceName: string
-				readonly spanName: string
-				readonly startTime: string
-				readonly endTime: string
-			},
-			orgId: OrgId,
-		) =>
-			CH.compile(
-				CH.spanEventsQuery({
-					traceId: payload.traceId,
-					spanId: payload.spanId,
-					serviceName: payload.serviceName,
-					spanName: payload.spanName,
-				}),
-				windowParams(payload, orgId),
-			),
 	}),
 
 	/** Event times and names for every span of a trace, for the timeline markers. */

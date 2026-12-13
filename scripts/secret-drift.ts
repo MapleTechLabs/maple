@@ -11,7 +11,7 @@ import { createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import { readdirSync } from "node:fs"
 import { join } from "node:path"
-import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import type { SecretEnvironment } from "../packages/infra/src/secret.ts"
 import {
 	type EnvironmentSnapshot,
@@ -51,7 +51,7 @@ const snapshotOf = (environment: SecretEnvironment): EnvironmentSnapshot => {
 		{
 			cwd: REPO_ROOT,
 			encoding: "utf8",
-			maxBuffer: 16 * 1024 * 1024,
+			maxBuffer: Num.multiply(Num.multiply(16, 1024), 1024),
 		},
 	)
 	if (result.status !== 0) fail(`infisical export --env ${environment} failed; run \`infisical login\`.`)

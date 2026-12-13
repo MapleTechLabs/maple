@@ -9,7 +9,7 @@ import { displayError } from "@maple/web-data/lib/error-messages"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Popover, PopoverPortal, PopoverWithTrigger } from "@maple/views/kit/Popover"
-import { Clock, Duration, Effect, Option, Schedule, Schema, Stream } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Schedule, Schema, Stream } from "effect"
 import { trackProduct } from "../data/analytics"
 import { SessionTenant } from "../data/session-tenant"
 import { MapleApiV2Client } from "../platform/api-clients"
@@ -228,7 +228,8 @@ export const OnboardingChecklistNoDeps = ChecklistDef.make({
 		TickedClock: ($, { nowMs }) => $.evolve({ nowMs }),
 		// An in-progress checklist's steps are finished on other pages: a stale answer is read again.
 		Navigated: ($) =>
-			isCounting($.model) && $.model.nowMs - $.model.readAtMs >= Duration.toMillis(STALE_AFTER)
+			isCounting($.model) &&
+			Num.subtract($.model.nowMs, $.model.readAtMs) >= Duration.toMillis(STALE_AFTER)
 				? read($, {})
 				: $.model,
 		CompletedSaveSeen: ($) => $.model,

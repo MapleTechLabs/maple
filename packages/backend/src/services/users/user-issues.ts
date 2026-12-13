@@ -8,7 +8,7 @@ import type {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues } from "@maple/db/tables"
-import { Array as Arr, DateTime, Effect, Option, Order, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option, Order, Record as Rec } from "effect"
 import { CH } from "@maple/query-engine"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeErrorDatabaseExecute } from "@maple/backend/services/errors/error-persistence"
@@ -31,7 +31,7 @@ export type OwningIssue = Readonly<{
 	workflowState: WorkflowState
 }>
 
-const toMs = (value: DateTime.Utc): number => Math.max(0, DateTime.toEpochMillis(value))
+const toMs = (value: DateTime.Utc): number => Num.ReducerMax.combine(0, DateTime.toEpochMillis(value))
 
 /**
  * Folds the per-fingerprint rows onto the issue each hash lands on: a merged issue's hashes sum
@@ -57,9 +57,9 @@ export const foldUserIssues = (
 				type: owner?.exceptionType ?? lead.exceptionType,
 				message: owner?.exceptionMessage ?? lead.exceptionMessage,
 				service: owner?.serviceName ?? lead.serviceName,
-				hits: Arr.reduce(members, 0, (sum, row) => sum + row.hits),
-				firstSeenMs: Math.min(...Arr.map(members, (row) => toMs(row.firstSeen))),
-				lastSeenMs: Math.max(...Arr.map(members, (row) => toMs(row.lastSeen))),
+				hits: Arr.reduce(members, 0, (sum, row) => Num.sum(sum, row.hits)),
+				firstSeenMs: Num.ReducerMin.combineAll(Arr.map(members, (row) => toMs(row.firstSeen))),
+				lastSeenMs: Num.ReducerMax.combineAll(Arr.map(members, (row) => toMs(row.lastSeen))),
 				status: owner?.workflowState ?? null,
 			},
 		]

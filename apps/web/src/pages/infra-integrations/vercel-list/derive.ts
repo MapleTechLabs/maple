@@ -11,7 +11,7 @@ import type {
 } from "@maple/domain/http"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { ChartEventMarker } from "@maple/views/charts/event-marker-spec"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { TimeWindow } from "../../../data/time-range"
 import { seriesInput } from "../model/vercel/data"
 import type { DeployRegression } from "../model/vercel/deploy-signals"
@@ -76,7 +76,7 @@ export const overviewOf = (inputs: OverviewInputs): Overview => {
 		deployments: inputs.deployments ?? [],
 		buckets,
 		window,
-		bucketMs: (series?.bucketSeconds ?? 0) * 1000,
+		bucketMs: Num.multiply(series?.bucketSeconds ?? 0, 1000),
 		projectName,
 	})
 	return {

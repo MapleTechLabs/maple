@@ -11,7 +11,7 @@ import type {
 } from "@maple/domain/http"
 import { quoteWhereValue } from "@maple/domain/where-clause"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, Order, String as Str } from "effect"
 import { percentOf } from "./integration/vercel-model"
 import { encodeLogAttributeFilter } from "@maple/views/lib/log-attribute-filters"
 
@@ -111,18 +111,22 @@ export function fillBuckets<T extends { readonly bucket: string }>(
 	zero: (bucket: string) => T,
 ): ReadonlyArray<T> {
 	if (rows.length === 0) return rows
-	const stepMs = window.bucketSeconds * 1000
+	const stepMs = Num.multiply(window.bucketSeconds, 1000)
 	const byMs = new Map(Arr.map(rows, (row) => [toEpochMs(row.bucket), row] as const))
 	const endMs = toEpochMs(window.endTime)
 	const filled: T[] = []
-	for (let ms = Math.floor(toEpochMs(window.startTime) / stepMs) * stepMs; ms < endMs; ms += stepMs) {
-		const bucket = new Date(ms).toISOString()
+	for (
+		let ms = Num.multiply(Math.floor(Num.divideUnsafe(toEpochMs(window.startTime), stepMs)), stepMs);
+		ms < endMs;
+		ms = Num.sum(ms, stepMs)
+	) {
+		const bucket = DateTime.formatIso(DateTime.makeUnsafe(ms))
 		const row = byMs.get(ms)
 		filled.push(row === undefined ? zero(bucket) : { ...row, bucket })
 		byMs.delete(ms)
 	}
 	// A reading off the grid is still a reading.
-	for (const [ms, row] of byMs) filled.push({ ...row, bucket: new Date(ms).toISOString() })
+	for (const [ms, row] of byMs) filled.push({ ...row, bucket: DateTime.formatIso(DateTime.makeUnsafe(ms)) })
 	return Arr.sort(
 		filled,
 		Order.mapInput(Order.String, (row: T) => row.bucket),
@@ -164,8 +168,8 @@ export function requestClassRows(
 			["4xx", row.requests4xx],
 			["5xx", row.requests5xx],
 		] as const
-		const classified = Arr.reduce(classes, 0, (sum, [, value]) => sum + value)
-		const unknown = row.requests - classified
+		const classified = Arr.reduce(classes, 0, (sum, [, value]) => Num.sum(sum, value))
+		const unknown = Num.subtract(row.requests, classified)
 		return Arr.map(
 			[...classes, ...(unknown > 0 ? ([["unknown", unknown]] as const) : [])],
 			([attributeValue, value]) => ({ bucket: row.bucket, attributeValue, value }),
@@ -197,7 +201,7 @@ export const vercelProjectTracesWhere = (projectId: string): string =>
 export const buildDurationMs = (deployment: VercelDeploymentSummary): number | null =>
 	deployment.buildingAt === null || deployment.readyAt === null
 		? null
-		: Math.max(0, deployment.readyAt - deployment.buildingAt)
+		: Num.ReducerMax.combine(0, Num.subtract(deployment.readyAt, deployment.buildingAt))
 
 /** A build that did not reach ready: Vercel's `ERROR`, or `CANCELED`. */
 export const isFailedBuild = (deployment: VercelDeploymentSummary): boolean => {
@@ -250,7 +254,7 @@ export function vitalsByKey(readings: ReadonlyArray<VercelSpeedInsightsReading>)
 		if (!isWebVital(reading.metric)) continue
 		const row = rows.get(reading.key) ?? { samples: 0, p75: {} }
 		row.p75[reading.metric] = reading.p75
-		row.samples = Math.max(row.samples, reading.samples)
+		row.samples = Num.ReducerMax.combine(row.samples, reading.samples)
 		rows.set(reading.key, row)
 	}
 	return Arr.sort(

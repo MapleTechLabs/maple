@@ -1,4 +1,6 @@
 /** The rule page's states, as the answers its reads give; the parity test draws each one. */
+import * as Num from "effect/Number"
+import * as DateTime from "effect/DateTime"
 import type {
 	AlertCheckDocument,
 	AlertDeliveryEventDocument,
@@ -74,8 +76,8 @@ export const ANALYST = Policy.grantsOf(["org:analyst"])
 const ok = <A>(value: A) => ({ ok: value })
 const failed = { failed: "The API is down" }
 const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const iso = (msBefore: number) => new Date(NOW - msBefore).toISOString()
+const HOUR = Num.multiply(60, MINUTE)
+const iso = (msBefore: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, msBefore)))
 
 const RULE = ruleRow(2, { name: "Payment p95 latency" })
 
@@ -109,27 +111,29 @@ const FIRING: RuleAnswers = {
 export const HISTORY: ReadonlyArray<AlertIncidentRow> = [
 	incidentRow({
 		rule_name: RULE.name,
-		acknowledged_at: iso(106 * MINUTE),
+		acknowledged_at: iso(Num.multiply(106, MINUTE)),
 		acknowledged_by_name: "Dana Kim",
 		acknowledged_via: "web",
-		first_acknowledged_at: iso(106 * MINUTE),
+		first_acknowledged_at: iso(Num.multiply(106, MINUTE)),
 	}),
 	incidentRow({
 		id: "0199a003-0000-7000-8000-000000000002",
 		rule_name: RULE.name,
 		status: "resolved",
-		first_triggered_at: iso(26 * HOUR),
-		resolved_at: iso(25 * HOUR),
-		first_acknowledged_at: iso(26 * HOUR - 40 * 1000),
+		first_triggered_at: iso(Num.multiply(26, HOUR)),
+		resolved_at: iso(Num.multiply(25, HOUR)),
+		first_acknowledged_at: iso(Num.subtract(Num.multiply(26, HOUR), Num.multiply(40, 1000))),
 		last_observed_value: 1210,
 	}),
 	incidentRow({
 		id: "0199a003-0000-7000-8000-000000000003",
 		rule_name: RULE.name,
 		status: "resolved",
-		first_triggered_at: iso(3 * 24 * HOUR),
-		resolved_at: iso(3 * 24 * HOUR - 2 * HOUR),
-		first_acknowledged_at: iso(3 * 24 * HOUR - 65 * MINUTE),
+		first_triggered_at: iso(Num.multiply(Num.multiply(3, 24), HOUR)),
+		resolved_at: iso(Num.subtract(Num.multiply(Num.multiply(3, 24), HOUR), Num.multiply(2, HOUR))),
+		first_acknowledged_at: iso(
+			Num.subtract(Num.multiply(Num.multiply(3, 24), HOUR), Num.multiply(65, MINUTE)),
+		),
 		last_observed_value: 2390,
 		error_issue_id: "0199a00e-0000-7000-8000-000000000001",
 	}),
@@ -137,8 +141,8 @@ export const HISTORY: ReadonlyArray<AlertIncidentRow> = [
 		id: "0199a003-0000-7000-8000-000000000004",
 		rule_name: RULE.name,
 		status: "resolved",
-		first_triggered_at: iso(5 * 24 * HOUR),
-		resolved_at: iso(5 * 24 * HOUR - 12 * MINUTE),
+		first_triggered_at: iso(Num.multiply(Num.multiply(5, 24), HOUR)),
+		resolved_at: iso(Num.subtract(Num.multiply(Num.multiply(5, 24), HOUR), Num.multiply(12, MINUTE))),
 		last_observed_value: 905,
 	}),
 ]
@@ -208,7 +212,11 @@ export const RULE_STATES: ReadonlyArray<readonly [string, RuleAnswers]> = [
 		{
 			...FIRING,
 			incidents: [
-				incidentRow({ rule_name: RULE.name, hold_reason: "no_data", held_since: iso(20 * MINUTE) }),
+				incidentRow({
+					rule_name: RULE.name,
+					hold_reason: "no_data",
+					held_since: iso(Num.multiply(20, MINUTE)),
+				}),
 			],
 		},
 	],

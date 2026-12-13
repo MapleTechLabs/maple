@@ -19,7 +19,7 @@
  */
 
 import { clickHouseOnlyColumns } from "./clickhouse-only-columns"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 export type EngineFlavor = "MergeTree" | "ReplicatedMergeTree" | "SharedMergeTree"
 
@@ -126,7 +126,7 @@ const parseDatasource = (content: string): ParsedDatasourceSchema => {
 		currentBlock = null
 	}
 
-	for (let i = 0; i < lines.length; i++) {
+	for (let i = 0; i < lines.length; i = Num.increment(i)) {
 		const line = lines[i] ?? ""
 		const trimmed = Str.trim(line)
 		if (trimmed.length === 0) {
@@ -244,7 +244,7 @@ const parsePipe = (content: string): ParsedPipe => {
 		currentBlock = null
 	}
 
-	for (let i = 0; i < lines.length; i++) {
+	for (let i = 0; i < lines.length; i = Num.increment(i)) {
 		const line = lines[i] ?? ""
 		const trimmed = Str.trim(line)
 		if (trimmed.length === 0) {
@@ -361,11 +361,11 @@ export const emitCreateTable = (datasource: ResourceContent, options?: EmitterOp
 	const innerLines = [
 		...Arr.map(
 			columns,
-			(col, i) => `${col}${i < columns.length - 1 || parsed.indexes.length > 0 ? "," : ""}`,
+			(col, i) => `${col}${i < Num.decrement(columns.length) || parsed.indexes.length > 0 ? "," : ""}`,
 		),
 		...Arr.map(
 			parsed.indexes,
-			(idx, i) => `${buildIndexClause(idx)}${i < parsed.indexes.length - 1 ? "," : ""}`,
+			(idx, i) => `${buildIndexClause(idx)}${i < Num.decrement(parsed.indexes.length) ? "," : ""}`,
 		),
 	]
 
@@ -498,12 +498,12 @@ const parseColumnDefinitionLine = (line: string): EmittedTableColumn | null => {
 
 	let depth = 0
 	let typeEnd = rest.length
-	for (let i = 0; i < rest.length; i++) {
+	for (let i = 0; i < rest.length; i = Num.increment(i)) {
 		const ch = rest[i]
-		if (ch === "(") depth++
-		else if (ch === ")") depth--
+		if (ch === "(") depth = Num.increment(depth)
+		else if (ch === ")") depth = Num.decrement(depth)
 		else if (ch === " " && depth === 0) {
-			const remainder = Str.slice(i + 1)(rest)
+			const remainder = Str.slice(Num.increment(i))(rest)
 			if (COLUMN_CLAUSE_KEYWORDS.test(remainder)) {
 				typeEnd = i
 				break
@@ -536,11 +536,11 @@ export const parseEmittedStatement = (sql: string): EmittedStatement | null => {
 		const openIndex = Option.getOrElse(Str.indexOf("(")(sql), () => -1)
 		let depth = 0
 		let closeIndex = -1
-		for (let i = openIndex; i < sql.length; i++) {
+		for (let i = openIndex; i < sql.length; i = Num.increment(i)) {
 			const ch = sql[i]
-			if (ch === "(") depth++
+			if (ch === "(") depth = Num.increment(depth)
 			else if (ch === ")") {
-				depth--
+				depth = Num.decrement(depth)
 				if (depth === 0) {
 					closeIndex = i
 					break
@@ -548,18 +548,18 @@ export const parseEmittedStatement = (sql: string): EmittedStatement | null => {
 			}
 		}
 		if (closeIndex < 0) return null
-		const body = Str.slice(openIndex + 1, closeIndex)(sql)
+		const body = Str.slice(Num.increment(openIndex), closeIndex)(sql)
 		const columns: EmittedTableColumn[] = []
 		let lineDepth = 0
 		let lineStart = 0
 		const segments: string[] = []
-		for (let i = 0; i < body.length; i++) {
+		for (let i = 0; i < body.length; i = Num.increment(i)) {
 			const ch = body[i]
-			if (ch === "(") lineDepth++
-			else if (ch === ")") lineDepth--
+			if (ch === "(") lineDepth = Num.increment(lineDepth)
+			else if (ch === ")") lineDepth = Num.decrement(lineDepth)
 			else if (ch === "," && lineDepth === 0) {
 				segments.push(Str.slice(lineStart, i)(body))
-				lineStart = i + 1
+				lineStart = Num.increment(i)
 			}
 		}
 		segments.push(Str.slice(lineStart)(body))
@@ -594,11 +594,11 @@ export const extractColumnDefinition = (sql: string, columnName: string): string
 	const openIndex = Option.getOrElse(Str.indexOf("(")(sql), () => -1)
 	let depth = 0
 	let closeIndex = -1
-	for (let i = openIndex; i < sql.length; i++) {
+	for (let i = openIndex; i < sql.length; i = Num.increment(i)) {
 		const ch = sql[i]
-		if (ch === "(") depth++
+		if (ch === "(") depth = Num.increment(depth)
 		else if (ch === ")") {
-			depth--
+			depth = Num.decrement(depth)
 			if (depth === 0) {
 				closeIndex = i
 				break
@@ -607,17 +607,17 @@ export const extractColumnDefinition = (sql: string, columnName: string): string
 	}
 	if (closeIndex < 0) return null
 
-	const body = Str.slice(openIndex + 1, closeIndex)(sql)
+	const body = Str.slice(Num.increment(openIndex), closeIndex)(sql)
 	let lineDepth = 0
 	let lineStart = 0
 	const segments: string[] = []
-	for (let i = 0; i < body.length; i++) {
+	for (let i = 0; i < body.length; i = Num.increment(i)) {
 		const ch = body[i]
-		if (ch === "(") lineDepth++
-		else if (ch === ")") lineDepth--
+		if (ch === "(") lineDepth = Num.increment(lineDepth)
+		else if (ch === ")") lineDepth = Num.decrement(lineDepth)
 		else if (ch === "," && lineDepth === 0) {
 			segments.push(Str.slice(lineStart, i)(body))
-			lineStart = i + 1
+			lineStart = Num.increment(i)
 		}
 	}
 	segments.push(Str.slice(lineStart)(body))

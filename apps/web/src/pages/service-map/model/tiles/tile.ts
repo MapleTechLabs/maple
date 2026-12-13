@@ -1,4 +1,4 @@
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import * as THREE from "three"
 import type { Node3DKind } from "../three/types"
 import type { Biome, TreeKind } from "./biome"
@@ -32,16 +32,19 @@ export const TILE_DEPTH = 1.05
 
 const OUTLINE = corners(ORIGIN)
 
-const INRADIUS = HEX_SIZE * Math.cos(Math.PI / 6)
+const INRADIUS = Num.multiply(HEX_SIZE, Math.cos(Num.divideUnsafe(Math.PI, 6)))
 
-const SIXTH = Math.PI / 3
+const SIXTH = Num.divideUnsafe(Math.PI, 3)
 
 /** A tile's own outline around its middle, for rings and plates laid on it. */
 export const tileOutline: ReadonlyArray<Point> = OUTLINE
 
 /** Distance from a tile's centre to its border in the direction `angle`. */
 export const borderReach = (angle: number): number =>
-	INRADIUS / Math.cos(angle - Math.round(angle / SIXTH) * SIXTH)
+	Num.divideUnsafe(
+		INRADIUS,
+		Math.cos(Num.subtract(angle, Num.multiply(Num.round(Num.divideUnsafe(angle, SIXTH), 0), SIXTH))),
+	)
 
 export interface TileSpec {
 	readonly id: string
@@ -95,7 +98,9 @@ export interface Landmark {
 export const landmarkAt = (tile: Pick<Tile, "landmark">, [x, y, z]: Vec3): Landmark | null => {
 	const { landmark } = tile
 	if (landmark === null || y < 0.12) return null
-	return Math.hypot(x - landmark.at[0], z - landmark.at[1]) <= landmark.radius ? landmark : null
+	return Math.hypot(Num.subtract(x, landmark.at[0]), Num.subtract(z, landmark.at[1])) <= landmark.radius
+		? landmark
+		: null
 }
 
 type Parts = ReadonlyArray<THREE.BufferGeometry>
@@ -108,7 +113,7 @@ export const earthBlock = (palette: TilePalette, lip: string, top: string): THRE
 		OUTLINE,
 		[
 			{ y: -TILE_DEPTH, scale: 0.97, color: palette.soilShade },
-			{ y: -TILE_DEPTH * 0.5, scale: 1, color: palette.soilShade },
+			{ y: Num.multiply(-TILE_DEPTH, 0.5), scale: 1, color: palette.soilShade },
 			{ y: -0.12, scale: 1, color: palette.soil },
 			{ y: 0, scale: 1, color: lip },
 		],
@@ -116,39 +121,52 @@ export const earthBlock = (palette: TilePalette, lip: string, top: string): THRE
 	)
 
 const trunk = (palette: TilePalette, height: number, radius: number): THREE.BufferGeometry =>
-	part(new THREE.CylinderGeometry(radius * 0.7, radius, height, 5), palette.timber, {
-		position: [0, height / 2, 0],
+	part(new THREE.CylinderGeometry(Num.multiply(radius, 0.7), radius, height, 5), palette.timber, {
+		position: [0, Num.divideUnsafe(height, 2), 0],
 	})
 
 /** A tree of the biome's kind standing on y = 0: a leafy crown, tiers of pine, a maple on a tall
  * trunk, or a pine under snow. */
 export const tree = (palette: TilePalette, biome: Biome, random: () => number): Parts => {
-	const size = 0.2 + random() * 0.13
+	const size = Num.sum(0.2, Num.multiply(random(), 0.13))
 	const leaf = () => vary(pickFrom(biome.foliage, random, biome.turf), random, 0.04)
 	const crown = (radius: number, x: number, y: number, z: number) =>
 		part(new THREE.IcosahedronGeometry(radius, 0), leaf(), {
 			position: [x, y, z],
-			turn: random() * Math.PI,
+			turn: Num.multiply(random(), Math.PI),
 			scale: [1, 1.15, 1],
 		})
 	const tier = (radius: number, height: number, y: number, color: string | THREE.Color) =>
-		part(new THREE.ConeGeometry(radius, height, 6), color, { position: [0, y + height / 2, 0] })
+		part(new THREE.ConeGeometry(radius, height, 6), color, {
+			position: [0, Num.sum(y, Num.divideUnsafe(height, 2)), 0],
+		})
 	const pine = (cap: string | THREE.Color): Parts => [
-		trunk(palette, size * 0.5, size * 0.14),
-		tier(size * 0.95, size * 1.3, size * 0.4, leaf()),
-		tier(size * 0.72, size * 1.1, size * 1.15, leaf()),
-		tier(size * 0.5, size * 0.9, size * 1.85, cap),
+		trunk(palette, Num.multiply(size, 0.5), Num.multiply(size, 0.14)),
+		tier(Num.multiply(size, 0.95), Num.multiply(size, 1.3), Num.multiply(size, 0.4), leaf()),
+		tier(Num.multiply(size, 0.72), Num.multiply(size, 1.1), Num.multiply(size, 1.15), leaf()),
+		tier(Num.multiply(size, 0.5), Num.multiply(size, 0.9), Num.multiply(size, 1.85), cap),
 	]
 	const grown = {
 		broadleaf: () =>
 			random() < 0.4
 				? [
-						trunk(palette, size * 0.6, size * 0.16),
-						crown(size, 0, size * 1.25, 0),
-						crown(size * 0.75, size * 0.8, size * 1.05, size * 0.3),
+						trunk(palette, Num.multiply(size, 0.6), Num.multiply(size, 0.16)),
+						crown(size, 0, Num.multiply(size, 1.25), 0),
+						crown(
+							Num.multiply(size, 0.75),
+							Num.multiply(size, 0.8),
+							Num.multiply(size, 1.05),
+							Num.multiply(size, 0.3),
+						),
 					]
-				: [trunk(palette, size * 0.6, size * 0.16), crown(size, 0, size * 1.25, 0)],
-		maple: () => [trunk(palette, size * 1.2, size * 0.17), crown(size * 1.15, 0, size * 1.95, 0)],
+				: [
+						trunk(palette, Num.multiply(size, 0.6), Num.multiply(size, 0.16)),
+						crown(size, 0, Num.multiply(size, 1.25), 0),
+					],
+		maple: () => [
+			trunk(palette, Num.multiply(size, 1.2), Num.multiply(size, 0.17)),
+			crown(Num.multiply(size, 1.15), 0, Num.multiply(size, 1.95), 0),
+		],
 		pine: () => pine(leaf()),
 		snowpine: () => pine(palette.snow),
 	} satisfies Record<TreeKind, () => Parts>
@@ -156,11 +174,11 @@ export const tree = (palette: TilePalette, biome: Biome, random: () => number): 
 }
 
 export const boulder = (palette: TilePalette, random: () => number): Parts => {
-	const size = 0.14 + random() * 0.16
+	const size = Num.sum(0.14, Num.multiply(random(), 0.16))
 	return [
 		part(new THREE.IcosahedronGeometry(size, 0), vary(palette.rock, random, 0.05), {
-			position: [0, size * 0.45, 0],
-			turn: random() * Math.PI,
+			position: [0, Num.multiply(size, 0.45), 0],
+			turn: Num.multiply(random(), Math.PI),
 			scale: [1, 0.7, 1.2],
 		}),
 	]
@@ -168,7 +186,9 @@ export const boulder = (palette: TilePalette, random: () => number): Parts => {
 
 const lighthouse = (palette: TilePalette): Parts => [
 	part(new THREE.CylinderGeometry(0.34, 0.4, 0.14, 10), palette.stone, { position: [0, 0.07, 0] }),
-	part(new THREE.CylinderGeometry(0.15, 0.24, 1.05, 12), palette.dome, { position: [0, 0.14 + 0.525, 0] }),
+	part(new THREE.CylinderGeometry(0.15, 0.24, 1.05, 12), palette.dome, {
+		position: [0, Num.sum(0.14, 0.525), 0],
+	}),
 	part(new THREE.CylinderGeometry(0.185, 0.205, 0.2, 12), palette.banner, { position: [0, 0.62, 0] }),
 	part(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 12), palette.stone, { position: [0, 1.215, 0] }),
 	part(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 8), palette.lamp, { position: [0, 1.33, 0] }),
@@ -179,16 +199,31 @@ const observatory = (palette: TilePalette, random: () => number): Parts => {
 	const slate = vary(pickFrom(palette.slates, random, palette.stone), random, 0.03)
 	const wing = (x: number) => [
 		part(new THREE.BoxGeometry(0.42, 0.32, 0.46), wall(palette, 1), { position: [x, 0.16, 0.06] }),
-		part(new THREE.ConeGeometry(0.36, 0.22, 4), slate, { position: [x, 0.43, 0.06], turn: Math.PI / 4 }),
+		part(new THREE.ConeGeometry(0.36, 0.22, 4), slate, {
+			position: [x, 0.43, 0.06],
+			turn: Num.divideUnsafe(Math.PI, 4),
+		}),
 	]
 	return [
 		part(new THREE.BoxGeometry(0.78, 0.46, 0.64), wall(palette, 0), { position: [0, 0.23, 0] }),
 		part(new THREE.CylinderGeometry(0.33, 0.35, 0.14, 14), palette.stoneLight, {
 			position: [0, 0.53, 0],
 		}),
-		part(new THREE.SphereGeometry(0.32, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), palette.dome, {
-			position: [0, 0.6, 0],
-		}),
+		part(
+			new THREE.SphereGeometry(
+				0.32,
+				14,
+				6,
+				0,
+				Num.multiply(Math.PI, 2),
+				0,
+				Num.divideUnsafe(Math.PI, 2),
+			),
+			palette.dome,
+			{
+				position: [0, 0.6, 0],
+			},
+		),
 		part(new THREE.BoxGeometry(0.07, 0.32, 0.2), slate, { position: [0, 0.75, 0.17] }),
 		...wing(-0.6),
 		...wing(0.6),
@@ -211,7 +246,7 @@ const sailsOf = (palette: TilePalette): THREE.BufferGeometry =>
 		Arr.flatMap(Arr.range(0, 3), (index) => {
 			const arm = new THREE.BoxGeometry(0.04, 0.58, 0.02).translate(0, 0.29, 0)
 			const cloth = new THREE.BoxGeometry(0.14, 0.4, 0.012).translate(0.09, 0.33, 0)
-			const turn = new THREE.Matrix4().makeRotationZ((index * Math.PI) / 2)
+			const turn = new THREE.Matrix4().makeRotationZ(Num.divideUnsafe(Num.multiply(index, Math.PI), 2))
 			return [
 				part(arm, palette.timber).applyMatrix4(turn),
 				part(cloth, palette.sail).applyMatrix4(turn),
@@ -222,10 +257,10 @@ const sailsOf = (palette: TilePalette): THREE.BufferGeometry =>
 const keep = (palette: TilePalette): Parts => [
 	part(new THREE.CylinderGeometry(0.35, 0.4, 0.74, 10), palette.stone, { position: [0, 0.37, 0] }),
 	...Arr.map(Arr.range(0, 5), (index) => {
-		const angle = (index / 6) * Math.PI * 2
+		const angle = Num.multiply(Num.multiply(Num.divideUnsafe(index, 6), Math.PI), 2)
 		return part(new THREE.BoxGeometry(0.15, 0.12, 0.1), palette.stoneLight, {
-			position: [Math.cos(angle) * 0.32, 0.8, Math.sin(angle) * 0.32],
-			turn: -angle + Math.PI / 2,
+			position: [Num.multiply(Math.cos(angle), 0.32), 0.8, Num.multiply(Math.sin(angle), 0.32)],
+			turn: Num.sum(-angle, Num.divideUnsafe(Math.PI, 2)),
 		})
 	}),
 	part(new THREE.CylinderGeometry(0.014, 0.014, 0.56, 5), palette.timber, { position: [0, 1.02, 0] }),
@@ -266,19 +301,22 @@ const NOTHING: Building = { solid: [], trim: [] }
 /** A service's settlement, by where its throughput sits among the map's (`size`, 0 to 1): a
  * hamlet at the bottom, a walled city at the top, and everything between growing smoothly. */
 export const settlementOf = (size: number) => {
-	const yard = 0.85 + size * 1.85
+	const yard = Num.sum(0.85, Num.multiply(size, 1.85))
 	return {
 		yard,
-		houses: Math.round(4 + Math.pow(size, 1.2) * 38),
-		townShare: Math.max(0, Math.min(0.85, (size - 0.35) * 1.5)),
+		houses: Num.round(Num.sum(4, Num.multiply(Math.pow(size, 1.2), 38)), 0),
+		townShare: Num.ReducerMax.combine(
+			0,
+			Num.ReducerMin.combine(0.85, Num.multiply(Num.subtract(size, 0.35), 1.5)),
+		),
 		barnShare: size < 0.3 ? 0.35 : 0,
-		spread: Math.min(0.8, (yard - 0.1) / INRADIUS),
-		scale: 0.92 + size * 0.2,
+		spread: Num.ReducerMin.combine(0.8, Num.divideUnsafe(Num.subtract(yard, 0.1), INRADIUS)),
+		scale: Num.sum(0.92, Num.multiply(size, 0.2)),
 		hasWell: size >= 0.22,
-		stalls: size >= 0.5 ? 2 + Math.round(size * 2) : 0,
+		stalls: size >= 0.5 ? Num.sum(2, Num.round(Num.multiply(size, 2), 0)) : 0,
 		hasChurch: size > 0.5,
 		hasHall: size >= 0.8,
-		wall: size >= 0.85 ? yard + 0.25 : 0,
+		wall: size >= 0.85 ? Num.sum(yard, 0.25) : 0,
 		fields: size < 0.35 ? 3 : 0,
 	}
 }
@@ -301,7 +339,7 @@ const standingOn = ({ kind, size, biome, palette }: TileSpec, random: () => numb
 		pond: 0,
 	}
 	// A landmark's own handful of houses grows a little with its traffic too.
-	const few = (count: number) => Math.round(count * (0.6 + size * 0.9))
+	const few = (count: number) => Num.round(Num.multiply(count, Num.sum(0.6, Num.multiply(size, 0.9))), 0)
 	if (kind === "edge")
 		return {
 			...none,
@@ -349,15 +387,15 @@ const standingOn = ({ kind, size, biome, palette }: TileSpec, random: () => numb
 			height: 1.35,
 		}
 	const town = settlementOf(size)
-	const grand = 1 + Math.max(0, size - 0.5) * 0.5
+	const grand = Num.sum(1, Num.multiply(Num.ReducerMax.combine(0, Num.subtract(size, 0.5)), 0.5))
 	return {
 		...none,
 		...town,
 		landmark: town.hasChurch ? church(palette, biome, random, grand) : NOTHING,
 		offset: 1.2,
-		clearing: town.hasChurch ? 0.72 * grand : 0,
-		trees: Math.round(12 - size * 6 + random() * 3),
-		height: town.hasChurch ? CHURCH_HEIGHT * grand : 0.7,
+		clearing: town.hasChurch ? Num.multiply(0.72, grand) : 0,
+		trees: Num.round(Num.sum(Num.subtract(12, Num.multiply(size, 6)), Num.multiply(random(), 3)), 0),
+		height: town.hasChurch ? Num.multiply(CHURCH_HEIGHT, grand) : 0.7,
 	}
 }
 
@@ -367,9 +405,9 @@ const planOf = (spec: TileSpec, random: () => number): Plan => {
 	const { biome } = spec
 	return {
 		...plan,
-		trees: Math.round(plan.trees * biome.woodland),
-		fields: plan.fields + biome.fieldCount,
-		boulders: plan.boulders + biome.boulders,
+		trees: Num.round(Num.multiply(plan.trees, biome.woodland), 0),
+		fields: Num.sum(plan.fields, biome.fieldCount),
+		boulders: Num.sum(plan.boulders, biome.boulders),
 		pond: plan.pond > 0 ? plan.pond : biome.hasPond ? 0.95 : 0,
 	}
 }
@@ -388,10 +426,16 @@ export const pondFor = (
 	offset: number,
 	wanted: number,
 ): { readonly radius: number; readonly distance: number } => {
-	const slope = Math.cos(Math.PI / 6)
-	const widest = (INRADIUS - slope * (offset + POND_GAP) - POND_SAND * POND_BEND) / (POND_BEND + slope)
-	const radius = Math.max(0, Math.min(wanted, widest))
-	return { radius, distance: offset + radius + POND_GAP }
+	const slope = Math.cos(Num.divideUnsafe(Math.PI, 6))
+	const widest = Num.divideUnsafe(
+		Num.subtract(
+			Num.subtract(INRADIUS, Num.multiply(slope, Num.sum(offset, POND_GAP))),
+			Num.multiply(POND_SAND, POND_BEND),
+		),
+		Num.sum(POND_BEND, slope),
+	)
+	const radius = Num.ReducerMax.combine(0, Num.ReducerMin.combine(wanted, widest))
+	return { radius, distance: Num.sum(Num.sum(offset, radius), POND_GAP) }
 }
 
 interface Spot {
@@ -399,7 +443,7 @@ interface Spot {
 	readonly angle: number
 }
 
-const span = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1])
+const span = (a: Point, b: Point): number => Math.hypot(Num.subtract(a[0], b[0]), Num.subtract(a[1], b[1]))
 
 /** Up to `count` spots on the tile at least `spacing` apart, between `near` units from the middle
  * and `far` of the way to the border. The corridors play no part here, so a new road removes the
@@ -413,10 +457,17 @@ export const scatter = (
 	taken: Array<Point>,
 ): ReadonlyArray<Spot> => {
 	const spots: Array<Spot> = []
-	for (let attempt = 0; attempt < count * 30 && spots.length < count; attempt++) {
-		const angle = random() * Math.PI * 2
-		const distance = near + (borderReach(angle) * far - near) * Math.sqrt(random())
-		const at: Point = [Math.cos(angle) * distance, Math.sin(angle) * distance]
+	for (
+		let attempt = 0;
+		attempt < Num.multiply(count, 30) && spots.length < count;
+		attempt = Num.increment(attempt)
+	) {
+		const angle = Num.multiply(Num.multiply(random(), Math.PI), 2)
+		const distance = Num.sum(
+			near,
+			Num.multiply(Num.subtract(Num.multiply(borderReach(angle), far), near), Math.sqrt(random())),
+		)
+		const at: Point = [Num.multiply(Math.cos(angle), distance), Num.multiply(Math.sin(angle), distance)]
 		if (Arr.some(taken, (other) => span(other, at) < spacing)) continue
 		taken.push(at)
 		spots.push({ at, angle })
@@ -431,37 +482,52 @@ export const patch = (
 	y: number,
 	color: string,
 ): THREE.BufferGeometry => {
-	const phase = random() * Math.PI * 2
+	const phase = Num.multiply(Num.multiply(random(), Math.PI), 2)
 	const outline = Arr.makeBy(18, (index): Point => {
-		const angle = (index / 18) * Math.PI * 2
-		const bend = 1 + 0.1 * Math.sin(2 * angle + phase) + 0.06 * Math.sin(3 * angle + phase * 2)
-		return [radius * bend * Math.cos(angle), radius * bend * Math.sin(angle)]
+		const angle = Num.multiply(Num.multiply(Num.divideUnsafe(index, 18), Math.PI), 2)
+		const bend = Num.sum(
+			Num.sum(1, Num.multiply(0.1, Math.sin(Num.sum(Num.multiply(2, angle), phase)))),
+			Num.multiply(0.06, Math.sin(Num.sum(Num.multiply(3, angle), Num.multiply(phase, 2)))),
+		)
+		return [
+			Num.multiply(Num.multiply(radius, bend), Math.cos(angle)),
+			Num.multiply(Num.multiply(radius, bend), Math.sin(angle)),
+		]
 	})
 	return band(outline, y, 0, 1, color)
 }
 
 /** A ploughed strip: a slightly crooked rectangle, flat on the ground. */
 export const field = (biome: Biome, random: () => number): THREE.BufferGeometry => {
-	const [w, d] = [0.5 + random() * 0.3, 0.36 + random() * 0.22]
-	const skew = () => 0.88 + random() * 0.24
+	const [w, d] = [Num.sum(0.5, Num.multiply(random(), 0.3)), Num.sum(0.36, Num.multiply(random(), 0.22))]
+	const skew = () => Num.sum(0.88, Num.multiply(random(), 0.24))
 	const outline: ReadonlyArray<Point> = [
-		[w * skew(), d * skew()],
-		[-w * skew(), d * skew()],
-		[-w * skew(), -d * skew()],
-		[w * skew(), -d * skew()],
+		[Num.multiply(w, skew()), Num.multiply(d, skew())],
+		[Num.multiply(-w, skew()), Num.multiply(d, skew())],
+		[Num.multiply(-w, skew()), Num.multiply(-d, skew())],
+		[Num.multiply(w, skew()), Num.multiply(-d, skew())],
 	]
 	return band(outline, 0.012, 0, 1, pickFrom(biome.fields, random, biome.yard))
 }
 
-const angleBetween = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+const angleBetween = (a: number, b: number): number =>
+	Math.abs(Math.atan2(Math.sin(Num.subtract(a, b)), Math.cos(Num.subtract(a, b))))
 
 /** The tile's six corners, the one furthest from every road and railway first: the landmark
  * stands towards the first, a town hall towards the second. */
 const landmarkAngles = (corridors: ReadonlyArray<number>, random: () => number): ReadonlyArray<number> => {
-	const first = Math.floor(random() * 6)
-	const angles = Arr.makeBy(6, (index) => (Math.PI / 180) * (60 * ((index + first) % 6) - 30))
+	const first = Math.floor(Num.multiply(random(), 6))
+	const angles = Arr.makeBy(6, (index) =>
+		Num.multiply(
+			Num.divideUnsafe(Math.PI, 180),
+			Num.subtract(Num.multiply(60, Num.remainder(Num.sum(index, first), 6)), 30),
+		),
+	)
 	const clearance = (angle: number) =>
-		Math.min(Math.PI, ...Arr.map(corridors, (corridor) => angleBetween(angle, corridor)))
+		Num.ReducerMin.combineAll([
+			Math.PI,
+			...Arr.map(corridors, (corridor) => angleBetween(angle, corridor)),
+		])
 	return Arr.sort(angles, Order.flip(Order.mapInput(Order.Number, clearance)))
 }
 
@@ -469,10 +535,13 @@ export const buildTile = (spec: TileSpec): Tile => {
 	const { palette, biome, corridors } = spec
 	const random = seeded(`tile:${spec.id}`)
 	const plan = planOf(spec, random)
-	const [facing = -Math.PI / 6, second = Math.PI / 6] = landmarkAngles(corridors, random)
+	const [facing = Num.divideUnsafe(-Math.PI, 6), second = Num.divideUnsafe(Math.PI, 6)] = landmarkAngles(
+		corridors,
+		random,
+	)
 	const towards = (angle: number, distance: number): Point => [
-		Math.cos(angle) * distance,
-		Math.sin(angle) * distance,
+		Num.multiply(Math.cos(angle), distance),
+		Num.multiply(Math.sin(angle), distance),
 	]
 	/** The turn that makes a building standing out at `angle` look back at the square. */
 	const facingSquare = (angle: number): number => Math.atan2(-Math.cos(angle), -Math.sin(angle))
@@ -484,22 +553,30 @@ export const buildTile = (spec: TileSpec): Tile => {
 	const pond = towards(facing, basin.distance)
 	const onWay = (spot: Point, room: number): boolean =>
 		Arr.some(corridors, (corridor) => {
-			const along = spot[0] * Math.cos(corridor) + spot[1] * Math.sin(corridor)
-			const across = Math.abs(spot[1] * Math.cos(corridor) - spot[0] * Math.sin(corridor))
-			return along > 0 && across < 0.3 + room
+			const along = Num.sum(
+				Num.multiply(spot[0], Math.cos(corridor)),
+				Num.multiply(spot[1], Math.sin(corridor)),
+			)
+			const across = Math.abs(
+				Num.subtract(
+					Num.multiply(spot[1], Math.cos(corridor)),
+					Num.multiply(spot[0], Math.sin(corridor)),
+				),
+			)
+			return along > 0 && across < Num.sum(0.3, room)
 		})
 	/** A spot is free when no road or railway runs over it and it is off the square, the
 	 * landmark, the town hall, the pond and the line of the town wall. */
 	const free = (spot: Point, room: number): boolean =>
-		span(spot, [0, 0]) > 0.6 + room &&
-		(!hasLandmark || span(spot, landmark) > plan.clearing + room) &&
-		(!plan.hasHall || span(spot, hall) > 0.55 + room) &&
-		(basin.radius === 0 || span(spot, pond) > basin.radius + 0.15 + room) &&
-		(plan.wall === 0 || Math.abs(span(spot, [0, 0]) - plan.wall) > 0.2 + room) &&
+		span(spot, [0, 0]) > Num.sum(0.6, room) &&
+		(!hasLandmark || span(spot, landmark) > Num.sum(plan.clearing, room)) &&
+		(!plan.hasHall || span(spot, hall) > Num.sum(0.55, room)) &&
+		(basin.radius === 0 || span(spot, pond) > Num.sum(Num.sum(basin.radius, 0.15), room)) &&
+		(plan.wall === 0 || Math.abs(Num.subtract(span(spot, [0, 0]), plan.wall)) > Num.sum(0.2, room)) &&
 		!onWay(spot, room)
 	const taken: Array<Point> = []
 	const fields = Arr.flatMap(scatter(random, plan.fields, 1.45, 1.5, 0.7, taken), (spot) => {
-		const strip = field(biome, random).rotateY(random() * Math.PI)
+		const strip = field(biome, random).rotateY(Num.multiply(random(), Math.PI))
 		return free(spot.at, 0.5) ? [strip.translate(spot.at[0], 0, spot.at[1])] : []
 	})
 	// The market is laid out before the houses, so no house is built over a stall.
@@ -508,7 +585,10 @@ export const buildTile = (spec: TileSpec): Tile => {
 		plan.stalls < 1
 			? []
 			: Arr.makeBy(plan.stalls, (index) => {
-					const angle = facing + Math.PI / 5 + (index / plan.stalls) * Math.PI * 2
+					const angle = Num.sum(
+						Num.sum(facing, Num.divideUnsafe(Math.PI, 5)),
+						Num.multiply(Num.multiply(Num.divideUnsafe(index, plan.stalls), Math.PI), 2),
+					)
 					return { angle, at: towards(angle, 0.86) }
 				}),
 		({ at }) =>
@@ -518,18 +598,18 @@ export const buildTile = (spec: TileSpec): Tile => {
 	)
 	Arr.forEach(stallSpots, ({ at }) => taken.push(at))
 	const homes = Arr.flatMap(
-		scatter(random, plan.houses, 0.5 * plan.scale, 0.8, plan.spread, taken),
+		scatter(random, plan.houses, Num.multiply(0.5, plan.scale), 0.8, plan.spread, taken),
 		(spot) => {
 			// Townhouses crowd the square; cottages and barns stand further out.
-			const central = span(spot.at, [0, 0]) < plan.yard * 0.62
+			const central = span(spot.at, [0, 0]) < Num.multiply(plan.yard, 0.62)
 			const roll = random()
 			const built =
 				central && roll < plan.townShare
 					? townhouse(palette, biome, random)
-					: roll > 1 - plan.barnShare
+					: roll > Num.subtract(1, plan.barnShare)
 						? barn(palette, biome, random)
 						: cottage(palette, biome, random)
-			const turn = facingSquare(spot.angle) + (random() - 0.5) * 0.5
+			const turn = Num.sum(facingSquare(spot.angle), Num.multiply(Num.subtract(random(), 0.5), 0.5))
 			return free(spot.at, 0.1)
 				? [placed(built, { position: [spot.at[0], 0, spot.at[1]], turn, scale: sized })]
 				: []
@@ -572,7 +652,9 @@ export const buildTile = (spec: TileSpec): Tile => {
 						random,
 						plan.wall,
 						corridors,
-						(spot) => basin.radius > 0 && span(spot, pond) < basin.radius + POND_SAND + 0.2,
+						(spot) =>
+							basin.radius > 0 &&
+							span(spot, pond) < Num.sum(Num.sum(basin.radius, POND_SAND), 0.2),
 					),
 				]),
 	]
@@ -580,7 +662,7 @@ export const buildTile = (spec: TileSpec): Tile => {
 		basin.radius === 0
 			? []
 			: [
-					patch(random, basin.radius + POND_SAND, 0.008, palette.sand).translate(
+					patch(random, Num.sum(basin.radius, POND_SAND), 0.008, palette.sand).translate(
 						pond[0],
 						0,
 						pond[1],
@@ -616,7 +698,11 @@ export const buildTile = (spec: TileSpec): Tile => {
 		// no village round it has a small lamp of its own.
 		lamp:
 			homes.length > 0
-				? { at: [0, 1, 0], reach: plan.yard * 1.5 + 2.6, power: 5 + spec.size * 7 }
+				? {
+						at: [0, 1, 0],
+						reach: Num.sum(Num.multiply(plan.yard, 1.5), 2.6),
+						power: Num.sum(5, Num.multiply(spec.size, 7)),
+					}
 				: hasLandmark
 					? { at: [landmark[0], 0.9, landmark[1]], reach: 3.2, power: 3.5 }
 					: null,
@@ -627,12 +713,16 @@ export const buildTile = (spec: TileSpec): Tile => {
 					kind: spec.kind,
 					at: landmark,
 					radius: plan.clearing,
-					top: [landmark[0], plan.height - 0.2, landmark[1]],
+					top: [landmark[0], Num.subtract(plan.height, 0.2), landmark[1]],
 				}
 			: null,
 		sails:
 			spec.kind === "queue"
-				? { geometry: sailsOf(palette), hub: [landmark[0] + hub.x, hub.y, landmark[1] + hub.z], turn }
+				? {
+						geometry: sailsOf(palette),
+						hub: [Num.sum(landmark[0], hub.x), hub.y, Num.sum(landmark[1], hub.z)],
+						turn,
+					}
 				: null,
 	}
 }

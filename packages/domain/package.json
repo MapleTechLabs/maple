@@ -85,7 +85,6 @@
 		"./http/source-maps": "./src/http/source-maps.ts",
 		"./http/sources": "./src/http/sources.ts",
 		"./http/tenant": "./src/http/current-tenant.ts",
-		"./http/warehouse": "./src/http/warehouse.ts",
 		"./http/widget-types": "./src/http/widget-types.ts",
 		"./http/v2": "./src/http/v2/index.ts",
 		"./http/access-catalog": "./src/http/access-catalog.ts",
@@ -142,6 +141,7 @@
 		"./tinybird/gen-ai-columns": "./src/tinybird/gen-ai-columns.ts",
 		"./tinybird/semconv-renames": "./src/tinybird/semconv-renames.ts",
 		"./tinybird/span-display-name": "./src/tinybird/span-display-name.ts",
+		"./tinybird/warehouse-catalog": "./src/tinybird/warehouse-catalog.ts",
 		"./clickhouse": "./src/clickhouse/index.ts",
 		"./generated/clickhouse-schema": "./src/generated/clickhouse-schema.ts",
 		"./generated/tinybird-project-manifest": "./src/generated/tinybird-project-manifest.ts",
@@ -176,8 +176,8 @@
 		"re2js": "2.10.0"
 	},
 	"devDependencies": {
+		"@maple/oracle": "workspace:*",
 		"@types/node": "catalog:tooling",
-		"fast-check": "^4.11.0",
 		"typescript": "catalog:tooling",
 		"vitest": "catalog:"
 	}

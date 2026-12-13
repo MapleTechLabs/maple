@@ -16,12 +16,8 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
-import type {
-	BreakdownDimension,
-	TopTraffic,
-	ZoneBreakdown,
-} from "../model/cloudflare/data"
+import { DateTime, Option, Number as Num, Array as Arr, String as Str } from "effect"
+import type { BreakdownDimension, TopTraffic, ZoneBreakdown } from "../model/cloudflare/data"
 import type { CloudflareFilters } from "../model/cloudflare/filters"
 import type { Sort } from "../../../kit/table-sort"
 import { BreakdownTable, Toolbar } from "./BreakdownTable"
@@ -66,9 +62,13 @@ export type BreakdownInputs<M> = Readonly<{
 
 /** ISO-8601 UTC to "Jul 28" (`formatDateInTimezone` without the year). */
 const formatCollectedFrom = (iso: string, timeZone: string): string | null =>
-	Number.isNaN(new Date(iso).getTime())
-		? null
-		: new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(new Date(iso))
+	Option.match(DateTime.make(iso), {
+		onNone: () => null,
+		onSome: (date) =>
+			new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(
+				date.epochMilliseconds,
+			),
+	})
 
 /** The page filter a row click toggles, as the selected values. */
 const selectedOf = (filters: CloudflareFilters, dimension: DimensionDef): ReadonlyArray<string> => {
@@ -99,7 +99,11 @@ const StoredBody = <M>(h: Html.H<M>, inputs: BreakdownInputs<M>, data: ZoneBreak
 	const query = Str.toLowerCase(trimmed)
 	const collectedFrom =
 		data.coverageStart !== null &&
-		warehouseTimeToMs(inputs.startTime) < new Date(data.coverageStart).getTime() - 60_000
+		warehouseTimeToMs(inputs.startTime) <
+			Num.subtract(
+				Option.getOrUndefined(DateTime.make(data.coverageStart))?.epochMilliseconds ?? Number.NaN,
+				60_000,
+			)
 			? formatCollectedFrom(data.coverageStart, inputs.timeZone)
 			: null
 	const notCollected = data.coverageStart === null && data.totals.length === 0
@@ -218,14 +222,14 @@ const Live = <M>(h: Html.H<M>, inputs: BreakdownInputs<M>) => {
 				.class("px-3 pb-3 font-mono text-2xs text-muted-foreground")
 				.children("Cloudflare can't serve this breakdown: ", data.unavailableReason),
 		)
-	const attributed = Arr.reduce(data.rows, 0, (sum, row) => sum + row.requests)
+	const attributed = Arr.reduce(data.rows, 0, (sum, row) => Num.sum(sum, row.requests))
 	const rows = Arr.map(data.rows, (row) => ({
 		key: row.key,
 		requests: row.requests,
 		errors5xx: 0,
 		bytes: row.bytes,
 		errorRate: row.errorRate,
-		share: attributed > 0 ? row.requests / attributed : 0,
+		share: attributed > 0 ? Num.divideUnsafe(row.requests, attributed) : 0,
 	}))
 	return Busy(h, read.isWaiting).children(
 		toolbarOf(h, inputs, rows.length, meta),

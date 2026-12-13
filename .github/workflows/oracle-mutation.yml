@@ -1,0 +1,70 @@
+name: Oracle mutation
+
+# StrykerJS over the code each oracle law owns, with only that law's test file as the suite and its
+# work bound judging (lib/oracle/README.md, "Mutation runs"). Incremental: a run reuses the previous
+# results for mutants whose code and tests did not change. Reports are kept as artifacts.
+# To cover another law, add its package, law test file and owned file to the matrix below.
+on:
+    schedule:
+        - cron: "17 4 * * 1"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    mutate:
+        name: mutate ${{ matrix.mutate }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - package: packages/alerting-core
+                      test: src/oncall.effect-oracle.test.ts
+                      mutate: src/oncall.ts
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - uses: ./.github/actions/setup
+              with:
+                  turbo-cache: "false"
+            - name: Name this target
+              id: target
+              env:
+                  PACKAGE: ${{ matrix.package }}
+                  MUTATE: ${{ matrix.mutate }}
+              run: echo "key=$(printf '%s/%s' "$PACKAGE" "$MUTATE" | tr '/.' '--')" >> "$GITHUB_OUTPUT"
+            # The incremental file from the last run; each run saves a new one under its run id.
+            - name: Restore the incremental file
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ${{ runner.temp }}/stryker-incremental
+                  key: oracle-mutation-${{ steps.target.outputs.key }}-${{ github.run_id }}
+                  restore-keys: oracle-mutation-${{ steps.target.outputs.key }}-
+            - name: Run Stryker
+              env:
+                  PACKAGE: ${{ matrix.package }}
+                  TEST: ${{ matrix.test }}
+                  MUTATE: ${{ matrix.mutate }}
+                  STRYKER_HOME: ${{ runner.temp }}/stryker
+                  STRYKER_INCREMENTAL: ${{ runner.temp }}/stryker-incremental/incremental.json
+                  REPORT: ${{ runner.temp }}/stryker-report
+                  # Same zone as the CI test lanes.
+                  TZ: Asia/Kathmandu
+              run: |
+                  mkdir -p "$(dirname "$STRYKER_INCREMENTAL")"
+                  scripts/oracle-mutation.sh "$PACKAGE" "$TEST" "$MUTATE" "$REPORT"
+            - name: Save the incremental file
+              if: always()
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ${{ runner.temp }}/stryker-incremental
+                  key: oracle-mutation-${{ steps.target.outputs.key }}-${{ github.run_id }}
+            - name: Keep the report
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: oracle-mutation-${{ steps.target.outputs.key }}-${{ github.run_id }}
+                  path: ${{ runner.temp }}/stryker-report
+                  retention-days: 30

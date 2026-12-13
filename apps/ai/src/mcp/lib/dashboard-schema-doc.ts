@@ -12,7 +12,7 @@ import { QUERY_BUILDER_METRIC_TYPES, QUERY_BUILDER_SIGNAL_SOURCES } from "@maple
 import { TRACES_NUMERIC_AGGREGATIONS } from "@maple/query-engine/query-builder"
 import { makeQueryDraft } from "@maple/backend/dashboard-templates/helpers"
 import { stringifyJsonPretty } from "./json"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * The agent-facing description of what a dashboard widget can be.
@@ -146,7 +146,7 @@ const exampleFunnelDefinition = () => ({
 		{ kind: "event" as const, eventName: "plan_started", attributeEquals: { plan: "pro" } },
 	],
 	keyBy: "person" as const,
-	windowSeconds: 7 * 24 * 3600,
+	windowSeconds: Num.multiply(Num.multiply(7, 24), 3600),
 })
 
 /**
@@ -518,6 +518,7 @@ const displaySection = (): string =>
 			"| `chartPresentation.seriesStats` | charts | Min/Max/Mean/Last table; costs up to 45% of tile height. |",
 			"| `chartPresentation.tooltip` | charts | `visible` \\| `hidden`. |",
 			"| `chartPresentation.showPoints` | charts | Omit for auto, `true` always, `false` never. |",
+			"| `chartPresentation.exemplars` | line, area | Dots for the sampled traces behind the line, each opening its trace. Drawn only for one unstacked metric query on a gauge or histogram with `avg`, `min`, `max`, `latest` or a percentile. |",
 			"| `stacked` | area, bar | Meaningless on `line`. |",
 			"| `curveType` | line, area | `linear` \\| `monotone`. |",
 			"| `yAxis.logScale`, `softMin`, `softMax`, `fitYAxisToData` | charts | |",

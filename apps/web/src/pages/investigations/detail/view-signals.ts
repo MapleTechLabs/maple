@@ -18,7 +18,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { busiestRowOf, type OverviewRow, servicesTouched, signalServiceOf, signalWindowOf } from "./derive"
 import type { LogBucket } from "./queries"
@@ -74,7 +74,7 @@ const incidentWindow = <M>(
 	if (!endedAt) return [at(startMs), " → ongoing"]
 	const endMs = toEpochMs(endedAt)
 	if (!Number.isFinite(endMs) || endMs < startMs) return [at(startMs), " → ongoing"]
-	return [at(startMs), " → ", at(endMs), ` · ${formatDuration(endMs - startMs)}`]
+	return [at(startMs), " → ", at(endMs), ` · ${formatDuration(Num.subtract(endMs, startMs))}`]
 }
 
 /** Scope, services, window and blast radius in ruled lanes. */
@@ -153,19 +153,20 @@ const RowNote = <M>(h: Html.H<M>, label: string, note: string) =>
 
 const Segment = <M>(h: Html.H<M>, share: number, color: string) =>
 	Number.isFinite(share) && share >= 0.005
-		? h.span
-				.class("w-full shrink-0")
-				.attr(
-					"style",
-					styleText({ height: `${Math.min(100, share * 100)}%`, "background-color": color }),
-				)
+		? h.span.class("w-full shrink-0").attr(
+				"style",
+				styleText({
+					height: `${Num.ReducerMin.combine(100, Num.multiply(share, 100))}%`,
+					"background-color": color,
+				}),
+			)
 		: null
 
 const countOf = (entries: ReadonlyArray<readonly [string, number]>, severities: ReadonlyArray<string>) =>
 	Arr.reduce(
 		Arr.filter(entries, ([severity]) => severities.includes(Str.toUpperCase(severity))),
 		0,
-		(sum, [, count]) => sum + count,
+		(sum, [, count]) => Num.sum(sum, count),
 	)
 
 const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>) => {
@@ -174,17 +175,17 @@ const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>) => {
 		const entries = Rec.toEntries(point.series)
 		return {
 			bucket: point.bucket,
-			total: Arr.reduce(entries, 0, (sum, [, count]) => sum + count),
+			total: Arr.reduce(entries, 0, (sum, [, count]) => Num.sum(sum, count)),
 			errors: countOf(entries, ["ERROR", "FATAL"]),
 			warnings: countOf(entries, ["WARN", "WARNING"]),
 		}
 	})
 	const totals = Arr.reduce(bars, { lines: 0, errors: 0, warnings: 0 }, (sum, bar) => ({
-		lines: sum.lines + bar.total,
-		errors: sum.errors + bar.errors,
-		warnings: sum.warnings + bar.warnings,
+		lines: Num.sum(sum.lines, bar.total),
+		errors: Num.sum(sum.errors, bar.errors),
+		warnings: Num.sum(sum.warnings, bar.warnings),
 	}))
-	const peak = Math.max(...Arr.map(bars, (bar) => bar.total), 1)
+	const peak = Num.ReducerMax.combineAll([...Arr.map(bars, (bar) => bar.total), 1])
 	return VStack(h, { gap: "2.5" }).children(
 		HStack(h, { align: "baseline", wrap: true, className: "gap-x-4 gap-y-1" }).children(
 			RowLabel(h, "Logs"),
@@ -217,12 +218,12 @@ const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>) => {
 						.attrs({
 							title: `${formatNumber(bar.total)} lines${bar.errors > 0 ? ` · ${formatNumber(bar.errors)} errors` : ""}`,
 							style: styleText({
-								height: `${bar.total === 0 ? 0 : Math.max(6, (bar.total / peak) * 100)}%`,
+								height: `${bar.total === 0 ? 0 : Num.ReducerMax.combine(6, Num.multiply(Num.divideUnsafe(bar.total, peak), 100))}%`,
 							}),
 						})
 						.children(
-							Segment(h, bar.errors / bar.total, SEVERITY_COLORS.ERROR ?? ""),
-							Segment(h, bar.warnings / bar.total, SEVERITY_COLORS.WARN ?? ""),
+							Segment(h, Num.divideUnsafe(bar.errors, bar.total), SEVERITY_COLORS.ERROR ?? ""),
+							Segment(h, Num.divideUnsafe(bar.warnings, bar.total), SEVERITY_COLORS.WARN ?? ""),
 							h.span
 								.class("flex-1")
 								.attr("style", styleText({ "background-color": SEVERITY_COLORS.INFO ?? "" })),

@@ -1,4 +1,4 @@
-import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 
 import { toEpochMs } from "./time-format"
 
@@ -29,18 +29,19 @@ export function formatDurationAtStep(ms: number, stepMs: number): string {
 	const step = Number.isFinite(stepMs) && stepMs > 0 ? stepMs : 1
 	// Decimals needed to separate two ticks one step apart. The epsilon absorbs the float noise
 	// in log10(0.001) = -3.0000000000000004, which would otherwise ask for one extra digit.
-	const decimalsFor = (unitStep: number) => Math.max(0, -Math.floor(Math.log10(unitStep) + 1e-9))
+	const decimalsFor = (unitStep: number) =>
+		Num.ReducerMax.combine(0, -Math.floor(Num.sum(Math.log10(unitStep), 1e-9)))
 
 	if (Math.abs(ms) < 1 && step < 1) {
-		return `${(ms * 1000).toFixed(decimalsFor(step * 1000))}μs`
+		return `${Num.multiply(ms, 1000).toFixed(decimalsFor(Num.multiply(step, 1000)))}μs`
 	}
 	if (Math.abs(ms) < 1000) {
-		return `${ms.toFixed(Math.min(3, decimalsFor(step)))}ms`
+		return `${ms.toFixed(Num.ReducerMin.combine(3, decimalsFor(step)))}ms`
 	}
 	if (Math.abs(ms) < 60_000) {
-		return `${(ms / 1000).toFixed(Math.min(3, decimalsFor(step / 1000)))}s`
+		return `${Num.divideUnsafe(ms, 1000).toFixed(Num.ReducerMin.combine(3, decimalsFor(Num.divideUnsafe(step, 1000))))}s`
 	}
-	return `${(ms / 60_000).toFixed(Math.min(2, decimalsFor(step / 60_000)))}m`
+	return `${Num.divideUnsafe(ms, 60_000).toFixed(Num.ReducerMin.combine(2, decimalsFor(Num.divideUnsafe(step, 60_000))))}m`
 }
 
 // Two byte formatters, not one with a `base` option: the choice between them is
@@ -60,9 +61,9 @@ export function formatBytes(bytes: number): string {
 	if (bytes === 0) return "0 B"
 	let value = bytes
 	let unit = 0
-	while (value >= 1024 && unit < BINARY_UNITS.length - 1) {
-		value /= 1024
-		unit += 1
+	while (value >= 1024 && unit < Num.decrement(BINARY_UNITS.length)) {
+		value = Num.divideUnsafe(value, 1024)
+		unit = Num.increment(unit)
 	}
 	return `${byteDigits(value)} ${BINARY_UNITS[unit]}`
 }
@@ -72,9 +73,9 @@ export function formatStorageBytes(bytes: number): string {
 	if (!Number.isFinite(bytes) || bytes <= 0) return "0 B"
 	let value = bytes
 	let unit = 0
-	while (value >= 1000 && unit < DECIMAL_UNITS.length - 1) {
-		value /= 1000
-		unit += 1
+	while (value >= 1000 && unit < Num.decrement(DECIMAL_UNITS.length)) {
+		value = Num.divideUnsafe(value, 1000)
+		unit = Num.increment(unit)
 	}
 	return `${byteDigits(value)} ${DECIMAL_UNITS[unit]}`
 }
@@ -85,9 +86,9 @@ export function formatBytesPerSecond(bytes: number): string {
 	const units = ["B/s", "KB/s", "MB/s", "GB/s"]
 	let value = bytes
 	let unit = 0
-	while (value >= 1024 && unit < units.length - 1) {
-		value /= 1024
-		unit++
+	while (value >= 1024 && unit < Num.decrement(units.length)) {
+		value = Num.divideUnsafe(value, 1024)
+		unit = Num.increment(unit)
 	}
 	return `${byteDigits(value)} ${units[unit]}`
 }
@@ -113,9 +114,10 @@ export function formatPercent(fraction: number, options?: { readonly floor?: num
 	if (!Number.isFinite(fraction)) return EMPTY_VALUE
 	// `floor` (a fraction) renders a non-zero value under it as "<0.1%" instead of "0%".
 	const floor = options?.floor
-	if (floor !== undefined && fraction > 0 && fraction < floor) return `<${+(floor * 100).toFixed(4)}%`
+	if (floor !== undefined && fraction > 0 && fraction < floor)
+		return `<${+Num.multiply(floor, 100).toFixed(4)}%`
 	if (fraction < 0) return `-${formatPercent(-fraction, options)}`
-	const pct = fraction * 100
+	const pct = Num.multiply(fraction, 100)
 	if (pct >= 0.01 && Number(pct.toFixed(1)) >= 10) return `${pct.toFixed(0)}%`
 	return tablePercentText(pct)
 }
@@ -127,7 +129,7 @@ export function formatPercent(fraction: number, options?: { readonly floor?: num
 export function formatPercentColumn(fraction: number): string {
 	if (!Number.isFinite(fraction)) return EMPTY_VALUE
 	if (fraction < 0) return `-${formatPercentColumn(-fraction)}`
-	return tablePercentText(fraction * 100)
+	return tablePercentText(Num.multiply(fraction, 100))
 }
 
 /** Two-decimal load average. */
@@ -139,15 +141,15 @@ export function formatLoad(load: number): string {
 /** Coarse uptime: `"<1m"`, minutes, hours, `"3d 4h"`, then `"2y 14d"`; a zero trailing part is dropped (`"3y"`). */
 export function formatUptime(seconds: number): string {
 	if (!Number.isFinite(seconds) || seconds <= 0) return EMPTY_VALUE
-	const m = Math.floor(seconds / 60)
+	const m = Math.floor(Num.divideUnsafe(seconds, 60))
 	if (m < 1) return "<1m"
 	if (m < 60) return `${m}m`
-	const h = Math.floor(m / 60)
+	const h = Math.floor(Num.divideUnsafe(m, 60))
 	if (h < 24) return `${h}h`
-	const d = Math.floor(h / 24)
+	const d = Math.floor(Num.divideUnsafe(h, 24))
 	const pair = (big: string, small: number, unit: string) => (small === 0 ? big : `${big} ${small}${unit}`)
-	if (d < 365) return pair(`${d}d`, h % 24, "h")
-	return pair(`${Math.floor(d / 365)}y`, d % 365, "d")
+	if (d < 365) return pair(`${d}d`, Num.remainder(h, 24), "h")
+	return pair(`${Math.floor(Num.divideUnsafe(d, 365))}y`, Num.remainder(d, 365), "d")
 }
 
 /** A latency in milliseconds; the duration ladder with a placeholder for missing values. */
@@ -163,7 +165,7 @@ export function formatLatency(ms: number): string {
 export function formatErrorRate(rate: number): string {
 	if (!Number.isFinite(rate)) return EMPTY_VALUE
 	if (rate < 0) return `-${formatErrorRate(-rate)}`
-	return tablePercentText(rate * 100)
+	return tablePercentText(Num.multiply(rate, 100))
 }
 
 /**
@@ -175,9 +177,9 @@ export function inferBucketSeconds(data: ReadonlyArray<{ bucket: string }>): num
 	if (first === undefined || second === undefined) return undefined
 	const t0 = toEpochMs(first.bucket)
 	const t1 = toEpochMs(second.bucket)
-	const diffMs = t1 - t0
+	const diffMs = Num.subtract(t1, t0)
 	if (diffMs <= 0 || Number.isNaN(diffMs)) return undefined
-	return diffMs / 1000
+	return Num.divideUnsafe(diffMs, 1000)
 }
 
 /**
@@ -203,7 +205,7 @@ export function inferRangeMs(data: ReadonlyArray<Record<string, unknown>>): numb
 	)
 
 	if (bucketTimes.length < 2) return 0
-	return Math.max(...bucketTimes) - Math.min(...bucketTimes)
+	return Num.subtract(Num.ReducerMax.combineAll(bucketTimes), Num.ReducerMin.combineAll(bucketTimes))
 }
 
 /** Whether `date` reads 00:00 on the clock of `timeZone` (the browser's when undefined). */
@@ -279,11 +281,14 @@ export function formatBucketLabel(
 
 	// Normalize first: warehouse buckets carry no timezone marker, so parsing them
 	// raw shifted every chart's axis labels by the browser's UTC offset.
-	const date = new Date(toEpochMs(value))
-	if (Number.isNaN(date.getTime())) return value
+	const timestamp = DateTime.make(toEpochMs(value))
+	if (Option.isNone(timestamp)) return value
+	const date = DateTime.toDateUtc(timestamp.value)
 
-	const includeDate = context.rangeMs >= 24 * 60 * 60 * 1000 || (context.bucketSeconds ?? 0) >= 24 * 60 * 60
-	const includeSeconds = context.rangeMs <= 30 * 60 * 1000 && !includeDate
+	const includeDate =
+		context.rangeMs >= Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000) ||
+		(context.bucketSeconds ?? 0) >= Num.multiply(Num.multiply(24, 60), 60)
+	const includeSeconds = context.rangeMs <= Num.multiply(Num.multiply(30, 60), 1000) && !includeDate
 	// The viewer's selected zone when the caller passes one; the browser's otherwise.
 	const timeZone = context.timeZone
 	// The browser's locale unless the caller read one (Foldkit views stay pure).
@@ -305,7 +310,10 @@ export function formatBucketLabel(
 
 	if (includeDate) {
 		// A tick on midnight names the day alone, so a week axis reads "Oct 20", not "Oct 20, 12:00 AM".
-		if ((context.bucketSeconds ?? 0) >= 24 * 60 * 60 || isZonedMidnight(date, timeZone)) {
+		if (
+			(context.bucketSeconds ?? 0) >= Num.multiply(Num.multiply(24, 60), 60) ||
+			isZonedMidnight(date, timeZone)
+		) {
 			return date.toLocaleDateString(locale, { timeZone, month: "short", day: "numeric" })
 		}
 		return formatTickClock(date, { locale, timeZone, withDate: true, withSeconds: false })
@@ -354,7 +362,7 @@ export function formatRate(value: number): string {
 	if (!Number.isFinite(value)) return EMPTY_VALUE
 	const abs = Math.abs(value)
 	if (abs >= 1_000) return formatNumber(value)
-	if (abs >= 100) return rateFormats.whole.format(Math.round(value))
+	if (abs >= 100) return rateFormats.whole.format(Num.round(value, 0))
 	if (abs >= 1) return rateFormats.oneDecimal.format(value)
 	return rateFormats.twoSignificant.format(value)
 }
@@ -384,7 +392,9 @@ const PERCENT_SMALLEST = 10 ** -PERCENT_MAX_DIGITS
 const percentText = (pct: number): string => {
 	const abs = Math.abs(pct)
 	if (abs === 0 || abs >= 0.05) return `${pct.toFixed(1)}%`
-	const rounded = Number(pct.toFixed(Math.min(PERCENT_MAX_DIGITS, Math.ceil(-Math.log10(abs)) + 1)))
+	const rounded = Number(
+		pct.toFixed(Num.ReducerMin.combine(PERCENT_MAX_DIGITS, Num.increment(Math.ceil(-Math.log10(abs))))),
+	)
 	if (rounded !== 0) return `${rounded}%`
 	return pct < 0 ? `>-${PERCENT_SMALLEST}%` : `<${PERCENT_SMALLEST}%`
 }
@@ -394,20 +404,22 @@ const UNIT_FORMATS = {
 	none: formatNumber,
 	number: formatNumber,
 	short: formatNumber,
-	percent: (num: number) => percentText(num * 100),
+	percent: (num: number) => percentText(Num.multiply(num, 100)),
 	// For sources that already report 0–100 (PlanetScale's `*_util_percentages`, NATS varz
 	// `cpu`, most Prometheus exporters). Without this they had to borrow `percent` and render
 	// 100× high, or drop the `%` entirely by falling back to `number`.
 	percent_100: (num: number) => percentText(num),
 	duration_ms: (num: number) => formatDuration(num),
-	duration_us: (num: number) => formatDuration(num / 1000),
-	duration_s: (num: number) => formatDuration(num * 1000),
-	duration_ns: (num: number) => formatDuration(num / 1_000_000),
+	duration_us: (num: number) => formatDuration(Num.divideUnsafe(num, 1000)),
+	duration_s: (num: number) => formatDuration(Num.multiply(num, 1000)),
+	duration_ns: (num: number) => formatDuration(Num.divideUnsafe(num, 1_000_000)),
 	requests_per_sec: (num: number) => `${formatNumber(num)}/s`,
 	// Decimal, deliberately: widgets with a `bytes` unit live in saved user
 	// dashboards, and switching them to a 1024 base would silently rewrite
 	// every one of those readouts (1_000_000 → "976.6 KB" instead of "1.0 MB").
-	bytes: (num: number) => formatStorageBytes(num),
+	// Signed: a gauge can read below zero (a delta, a free-space change), and `formatStorageBytes`
+	// alone prints every negative size as "0 B".
+	bytes: (num: number) => (num < 0 ? `-${formatStorageBytes(-num)}` : formatStorageBytes(num)),
 } satisfies Record<(typeof WIDGET_UNITS)[number]["token"], (num: number) => string>
 
 // Spend per bucket is often a fraction of a cent, which two decimals print as "$0.00".
@@ -427,6 +439,28 @@ const currencyOfUnit = (unit: string | undefined): string | undefined => {
 export const currencyUnit = (currency: string): string | undefined =>
 	/^[A-Za-z]{3}$/u.test(currency) ? `currency:${Str.toUpperCase(currency)}` : undefined
 
+/**
+ * A unit read as another one: the value times `scale` is in `base`, and `suffix` follows it.
+ * `scaledUnit("bytes", 1024, "/s")` is `"scaled:bytes:1024:/s"`, so 2 reads "2.0 KB/s"; a base
+ * of `number` is a plain number. An OTel `MiBy`, `By/s` or `Cel` has no catalogued unit of its own.
+ */
+export const scaledUnit = (base: string, scale = 1, suffix = ""): string =>
+	`scaled:${base}:${scale}:${suffix}`
+
+interface ScaledUnit {
+	readonly base: string
+	readonly scale: number
+	readonly suffix: string
+}
+
+const scaledOfUnit = (unit: string | undefined): ScaledUnit | undefined => {
+	const match = unit === undefined ? null : /^scaled:([a-z_0-9]+):([^:]+):(.*)$/su.exec(unit)
+	const scale = Number(match?.[2])
+	return match === null || !Number.isFinite(scale) || scale <= 0
+		? undefined
+		: { base: match[1] ?? "number", scale, suffix: match[3] ?? "" }
+}
+
 const isUnitToken = (unit: string): unit is keyof typeof UNIT_FORMATS =>
 	Rec.has<string, (num: number) => string>(UNIT_FORMATS, unit)
 
@@ -435,6 +469,12 @@ const isUnitToken = (unit: string): unit is keyof typeof UNIT_FORMATS =>
  * and stat widgets; an uncatalogued unit (a stored `"GB"`) renders as a plain number.
  */
 export const formatValueByUnit = (num: number, unit?: string): string => {
+	const scaled = scaledOfUnit(unit)
+	// No suffix after the placeholder: a missing value reads as missing, not as "°C".
+	if (scaled !== undefined)
+		return Number.isFinite(num)
+			? `${formatValueByUnit(Num.multiply(num, scaled.scale), scaled.base)}${scaled.suffix}`
+			: EMPTY_VALUE
 	const currency = currencyOfUnit(unit)
 	return currency !== undefined
 		? formatCurrencyAmount(num, currency)
@@ -452,15 +492,15 @@ const DURATION_TO_MS = new Map([
 
 /** d3's tick step for about `count` ticks across `span`: 1, 2 or 5 times a power of ten. */
 const tickStep = (span: number, count: number): number => {
-	const raw = span / Math.max(1, count)
+	const raw = Num.divideUnsafe(span, Num.ReducerMax.combine(1, count))
 	const power = 10 ** Math.floor(Math.log10(raw))
-	const error = raw / power
-	return (error >= 7.07 ? 10 : error >= 3.16 ? 5 : error >= 1.41 ? 2 : 1) * power
+	const error = Num.divideUnsafe(raw, power)
+	return Num.multiply(error >= 7.07 ? 10 : error >= 3.16 ? 5 : error >= 1.41 ? 2 : 1, power)
 }
 
 /** Decimals that keep two ticks one `step` apart distinct; the epsilon absorbs log10 float noise. */
 const stepDecimals = (step: number, cap: number): number =>
-	Math.min(cap, Math.max(0, -Math.floor(Math.log10(step) + 1e-9)))
+	Num.ReducerMin.combine(cap, Num.ReducerMax.combine(0, -Math.floor(Num.sum(Math.log10(step), 1e-9))))
 
 const DURATION_AXIS_UNITS = [
 	{ suffix: "μs", ms: 0.001, below: 1 },
@@ -472,22 +512,27 @@ const DURATION_AXIS_UNITS = [
 
 /** The next nice step up: 1 to 2, 2 to 5, 5 to 10, at any power of ten. */
 const nextNiceStep = (step: number): number => {
-	const power = 10 ** Math.floor(Math.log10(step) + 1e-9)
-	const multiple = step / power
-	return (multiple < 1.5 ? 2 : multiple < 3.5 ? 5 : 10) * power
+	const power = 10 ** Math.floor(Num.sum(Math.log10(step), 1e-9))
+	const multiple = Num.divideUnsafe(step, power)
+	return Num.multiply(multiple < 1.5 ? 2 : multiple < 3.5 ? 5 : 10, power)
 }
 
 const ticksBetween = (lo: number, hi: number, step: number): number =>
-	Math.floor(hi / step + 1e-9) - Math.ceil(lo / step - 1e-9) + 1
+	Num.increment(
+		Num.subtract(
+			Math.floor(Num.sum(Num.divideUnsafe(hi, step), 1e-9)),
+			Math.ceil(Num.subtract(Num.divideUnsafe(lo, step), 1e-9)),
+		),
+	)
 
 /**
  * The tick step for `domain`. With `max`, the step grows to the next nice one until at most
  * `max` ticks fit, so a short chart reads "0, 1s, 2s" instead of five crammed labels.
  */
 const axisStep = (domain: readonly [number, number], count: number, max: number | undefined): number => {
-	const lo = Math.min(domain[0], domain[1])
-	const hi = Math.max(domain[0], domain[1])
-	const base = tickStep(hi - lo, count)
+	const lo = Num.ReducerMin.combine(domain[0], domain[1])
+	const hi = Num.ReducerMax.combine(domain[0], domain[1])
+	const base = tickStep(Num.subtract(hi, lo), count)
 	if (max === undefined) return base
 	const widest = nextNiceStep(nextNiceStep(base))
 	const steps = [base, nextNiceStep(base), widest]
@@ -508,14 +553,16 @@ export function axisTickValues(
 	count = 5,
 	options?: AxisTickOptions,
 ): ReadonlyArray<number> {
-	const lo = Math.min(domain[0], domain[1])
-	const hi = Math.max(domain[0], domain[1])
+	const lo = Num.ReducerMin.combine(domain[0], domain[1])
+	const hi = Num.ReducerMax.combine(domain[0], domain[1])
 	if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi === lo) return [lo]
 	const step = axisStep(domain, count, options?.max)
-	const first = Math.ceil(lo / step - 1e-9)
-	const last = Math.floor(hi / step + 1e-9)
+	const first = Math.ceil(Num.subtract(Num.divideUnsafe(lo, step), 1e-9))
+	const last = Math.floor(Num.sum(Num.divideUnsafe(hi, step), 1e-9))
 	// Multiply rather than accumulate, so 0.1 steps never drift to 0.30000000000000004.
-	return Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)))
+	return Array.from({ length: Num.increment(Num.subtract(last, first)) }, (_, i) =>
+		Number(Num.multiply(Num.sum(first, i), step).toPrecision(12)),
+	)
 }
 
 /**
@@ -529,9 +576,25 @@ export function axisTickFormatter(
 	count = 5,
 	options?: AxisTickOptions,
 ): (value: number) => string {
+	const scaled = scaledOfUnit(unit)
+	if (scaled !== undefined) {
+		// The base unit picks its ticks' precision from the domain in its own scale.
+		const inBase = axisTickFormatter(
+			scaled.base,
+			[Num.multiply(domain[0], scaled.scale), Num.multiply(domain[1], scaled.scale)],
+			count,
+			options,
+		)
+		return (value) =>
+			!Number.isFinite(value)
+				? EMPTY_VALUE
+				: value === 0
+					? "0"
+					: `${inBase(Num.multiply(value, scaled.scale))}${scaled.suffix}`
+	}
 	// The zero tick reads "0" on every axis, never "0/s", "0.00" or "0μs".
 	const byUnit = (value: number) => (value === 0 ? "0" : formatValueByUnit(value, unit))
-	const span = Math.abs(domain[1] - domain[0])
+	const span = Math.abs(Num.subtract(domain[1], domain[0]))
 	if (!Number.isFinite(span) || span === 0) return byUnit
 	const step = axisStep(domain, count, options?.max)
 	const toMs = unit === undefined ? undefined : DURATION_TO_MS.get(unit)
@@ -539,18 +602,18 @@ export function axisTickFormatter(
 		// The unit follows the largest tick drawn, not the domain top, so an axis that stops
 		// under 1s reads in ms ("0, 250ms, 500ms").
 		const ticks = axisTickValues(domain, count, options)
-		const largest = Math.max(...Arr.map(ticks, (t) => Math.abs(t))) * toMs
+		const largest = Num.multiply(Num.ReducerMax.combineAll(Arr.map(ticks, (t) => Math.abs(t))), toMs)
 		const axisUnit = Option.getOrElse(
 			Arr.findFirst(DURATION_AXIS_UNITS, (u) => largest < u.below),
 			() => DURATION_AXIS_UNITS[4],
 		)
-		const decimals = stepDecimals((step * toMs) / axisUnit.ms, 3)
+		const decimals = stepDecimals(Num.divideUnsafe(Num.multiply(step, toMs), axisUnit.ms), 3)
 		return (value) =>
 			!Number.isFinite(value)
 				? EMPTY_VALUE
 				: value === 0
 					? "0"
-					: `${((value * toMs) / axisUnit.ms).toFixed(decimals)}${axisUnit.suffix}`
+					: `${Num.divideUnsafe(Num.multiply(value, toMs), axisUnit.ms).toFixed(decimals)}${axisUnit.suffix}`
 	}
 	const currency = currencyOfUnit(unit)
 	if (currency !== undefined) {
@@ -566,13 +629,13 @@ export function axisTickFormatter(
 	}
 	if (unit === "percent" || unit === "percent_100") {
 		const scale = unit === "percent" ? 100 : 1
-		const decimals = stepDecimals(step * scale, PERCENT_MAX_DIGITS)
+		const decimals = stepDecimals(Num.multiply(step, scale), PERCENT_MAX_DIGITS)
 		return (value) =>
 			!Number.isFinite(value)
 				? EMPTY_VALUE
 				: value === 0
 					? "0"
-					: `${(value * scale).toFixed(decimals)}%`
+					: `${Num.multiply(value, scale).toFixed(decimals)}%`
 	}
 	return byUnit
 }
@@ -596,9 +659,10 @@ export function countLabel(count: number, singular: string, plural?: string, loc
  * way a reader can picture.
  */
 export function formatRatePerHour(perHour: number): string {
-	const round = (n: number) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10)
+	const round = (n: number) =>
+		n >= 10 ? Num.round(n, 0) : Num.divideUnsafe(Num.round(Num.multiply(n, 10), 0), 10)
 	if (perHour >= 1) return `${round(perHour)}× an hour`
-	const perDay = perHour * 24
+	const perDay = Num.multiply(perHour, 24)
 	if (perDay >= 1) return `${round(perDay)}× a day`
-	return `${round(perDay * 7)}× a week`
+	return `${round(Num.multiply(perDay, 7))}× a week`
 }

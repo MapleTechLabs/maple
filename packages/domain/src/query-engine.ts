@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import {
 	ALERT_REDUCERS,
 	QUERY_BUILDER_DATA_SOURCES,
@@ -109,7 +109,8 @@ const attributeFilterFields = {
 	value: Schema.optional(Schema.String),
 	/** Candidate set for `mode: "in"`. Ignored by every other mode, which read `value`. */
 	values: Schema.optional(Schema.Array(Schema.String)),
-	mode: Schema.Literals(["equals", "exists", "gt", "gte", "lt", "lte", "contains", "in"]),
+	/** `has` matches when the JSON array stored in the attribute contains `value`. */
+	mode: Schema.Literals(["equals", "exists", "gt", "gte", "lt", "lte", "contains", "in", "has"]),
 	negated: Schema.optional(Schema.Boolean),
 }
 
@@ -166,6 +167,10 @@ export const TracesFilters = Schema.Struct({
 	serviceNames: Schema.optional(Schema.Array(ServiceName)),
 	spanNames: Schema.optional(Schema.Array(SpanName)),
 	statusCode: Schema.optional(Schema.Literals(StatusCode.literals)),
+	/**
+	 * Entry spans only: `SpanKind IN ('Server', 'Consumer') OR ParentSpanId = ''`, the
+	 * `IsEntryPoint` set the rollups store. Not trace roots only; the name is historical.
+	 */
 	rootSpansOnly: Schema.optional(Schema.Boolean),
 	environments: Schema.optional(Schema.Array(DeploymentEnvironment)),
 	namespaces: Schema.optional(Schema.Array(ServiceNamespace)),
@@ -648,6 +653,18 @@ export const PromqlLabelValuesQuery = Schema.Struct({
 })
 export type PromqlLabelValuesQuery = typeof PromqlLabelValuesQuery.Type
 
+/** The instrumentation scopes (library name and version) that emitted one metric over the window. */
+export const MetricScopesQuery = Schema.Struct({
+	kind: Schema.Literal("metricScopes"),
+	source: Schema.Literal("metrics"),
+	metricName: Schema.String,
+	metricType: MetricType,
+	limit: Schema.optional(
+		Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100)),
+	),
+})
+export type MetricScopesQuery = typeof MetricScopesQuery.Type
+
 export const LogsCountQuery = Schema.Struct({
 	kind: Schema.Literal("count"),
 	source: Schema.Literal("logs"),
@@ -676,6 +693,7 @@ export const QuerySpec = Schema.Union([
 	TracesStatsQuery,
 	AttributeValuesQuery,
 	PromqlLabelValuesQuery,
+	MetricScopesQuery,
 	LogsCountQuery,
 ])
 export type QuerySpec = typeof QuerySpec.Type
@@ -767,6 +785,14 @@ export const AttributeValueItem = Schema.Struct({
 })
 export type AttributeValueItem = typeof AttributeValueItem.Type
 
+/** One instrumentation scope; a datapoint sent without one has an empty name and version. */
+export const MetricScopeItem = Schema.Struct({
+	name: Schema.String,
+	version: Schema.String,
+	count: Schema.Number,
+})
+export type MetricScopeItem = typeof MetricScopeItem.Type
+
 export const SparklinePoint = Schema.Struct({
 	bucket: Schema.String,
 	avgValue: Schema.Number,
@@ -816,6 +842,11 @@ export const QueryEngineResult = Schema.Union([
 		kind: Schema.Literal("attributeValues"),
 		source: Schema.Literals(QUERY_BUILDER_DATA_SOURCES),
 		data: Schema.Array(AttributeValueItem),
+	}),
+	Schema.Struct({
+		kind: Schema.Literal("metricScopes"),
+		source: Schema.Literal("metrics"),
+		data: Schema.Array(MetricScopeItem),
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("count"),
@@ -998,7 +1029,7 @@ export const SESSION_LIVE_WINDOW_SECONDS = 300
  * The browser SDK's hard cap on one session's lifetime (`@maple/browser-session`'s session record,
  * which keeps its own copy): a replay window never needs to reach further than this past its start.
  */
-export const MAX_SESSION_MS = 24 * 60 * 60 * 1000
+export const MAX_SESSION_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 export {
 	SESSION_QUALITY_TAGS,

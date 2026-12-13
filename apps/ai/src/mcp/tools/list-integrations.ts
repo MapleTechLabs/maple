@@ -1,6 +1,6 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { truncate } from "../lib/format"
-import { Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { ListIntegrationsOutput } from "@maple/domain/mcp-outputs"
 import { INTEGRATION_PROVIDERS, type IntegrationInventory } from "@maple/domain/integration-inventory"
 import { CurrentMcpTenant } from "../tenant"
@@ -15,7 +15,7 @@ const OVERVIEW_RESOURCES = 5
 /** Resources kept for one provider: a large Cloudflare account has hundreds of zones. */
 const PROVIDER_RESOURCES = 200
 
-const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
+const iso = (ms: number | null) => (ms === null ? null : DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 type Output = typeof ListIntegrationsOutput.Type
 
@@ -81,11 +81,32 @@ const nextFor = (integration: Output["integrations"][number]): ReadonlyArray<Nex
 				),
 			]
 		case "gcp":
-			return [doc.next("list_metrics", {}, "the Cloud Monitoring metrics the connector delivers")]
+			return [
+				doc.next(
+					"list_infra",
+					{ kind: "gcp_workloads" },
+					"Cloud Run, Cloud Functions, GKE, Compute Engine, Cloud SQL, Pub/Sub and load balancer workloads with their metrics",
+				),
+				doc.next("list_metrics", {}, "the Cloud Monitoring metrics the connector delivers"),
+			]
 		case "aws":
-			return [doc.next("list_metrics", {}, "the CloudWatch metrics the metric stream delivers")]
+			return [
+				doc.next(
+					"list_infra",
+					{ kind: "aws_resources" },
+					"ECS, EC2, load balancer, RDS, Lambda and SQS resources, what needs a look first",
+				),
+				doc.next("list_metrics", {}, "the CloudWatch metrics the metric stream delivers"),
+			]
 		case "supabase":
-			return [doc.next("list_metrics", {}, "the project metrics the managed scrape delivers")]
+			return [
+				doc.next(
+					"list_infra",
+					{ kind: "supabase_projects" },
+					"Supabase projects' CPU, memory, data volume, connections and API errors",
+				),
+				doc.next("list_metrics", {}, "the project metrics the managed scrape delivers"),
+			]
 		// Fleet feeds the audit log and Security Center, which are admin pages with no tool.
 		case "fleet":
 		case "chat":
@@ -215,8 +236,8 @@ export function registerListIntegrationsTool(server: McpToolRegistrar) {
 							]),
 							...(i.resources.length === 0 ? [] : [resourceTable(i)]),
 						])
-			const shown = Arr.reduce(output.integrations, 0, (n, i) => n + i.resources.length)
-			const total = Arr.reduce(output.integrations, 0, (n, i) => n + i.resourceCount)
+			const shown = Arr.reduce(output.integrations, 0, (n, i) => Num.sum(n, i.resources.length))
+			const total = Arr.reduce(output.integrations, 0, (n, i) => Num.sum(n, i.resourceCount))
 			return {
 				title: filter === undefined ? "Integrations" : `Integration: ${filter}`,
 				blocks,
@@ -269,7 +290,7 @@ const toStructured = (
 ): Output => {
 	const cap = provider === undefined ? OVERVIEW_RESOURCES : PROVIDER_RESOURCES
 	return {
-		generatedAt: new Date(now).toISOString(),
+		generatedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
 		integrations: Arr.map(
 			Arr.filter(inventory.integrations, (i) => provider === undefined || i.provider === provider),
 			(i) => ({

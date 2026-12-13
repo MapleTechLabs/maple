@@ -5,7 +5,7 @@ import { DashboardVariableSchema } from "@maple/domain/http"
 import { Command, Mount, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
-import { Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
 import { WriteSync } from "../model/kit/store"
 import { WidgetFailure } from "../model/kit/widget-data"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
@@ -27,6 +27,8 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	TickedAutoRefresh: {},
 	CompletedReloadSpin: { version: Schema.Number },
 	ClickedReloadPage: {},
+	/** An exemplar dot on a metric tile: its trace opens. */
+	ClickedExemplar: { traceId: Schema.String, spanId: Schema.String },
 	/** The persistence banner's Try again: editing comes back, the next write tells whether it holds. */
 	ClickedRetryPersistence: {},
 	CameBackOnline: {},
@@ -153,10 +155,10 @@ export const MeasureViewGrid = Mount.makeStream("MeasureDashboardViewGrid", {}, 
 	Stream.callback<number>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
-				Queue.offerUnsafe(queue, Math.round(element.getBoundingClientRect().width))
+				Queue.offerUnsafe(queue, Num.round(element.getBoundingClientRect().width, 0))
 				const observer = new ResizeObserver((entries) => {
 					const entry = entries.at(-1)
-					if (entry !== undefined) Queue.offerUnsafe(queue, Math.round(entry.contentRect.width))
+					if (entry !== undefined) Queue.offerUnsafe(queue, Num.round(entry.contentRect.width, 0))
 				})
 				observer.observe(element)
 				return observer
@@ -172,7 +174,10 @@ const WIDTH_STEP_PX = 100
 const quantizeWidthPx = (widthPx: number): number | undefined =>
 	!Number.isFinite(widthPx) || widthPx <= 0
 		? undefined
-		: Math.max(WIDTH_STEP_PX, Math.floor(widthPx / WIDTH_STEP_PX) * WIDTH_STEP_PX)
+		: Num.ReducerMax.combine(
+				WIDTH_STEP_PX,
+				Num.multiply(Math.floor(Num.divideUnsafe(widthPx, WIDTH_STEP_PX)), WIDTH_STEP_PX),
+			)
 
 /** What a tile's watcher saw: its quantized width, that it came into view, or that it left. */
 export type TileSight =

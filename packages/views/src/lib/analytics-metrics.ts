@@ -14,7 +14,7 @@ import type {
 	WebAnalyticsSummary,
 	WebAnalyticsTimeseriesPoint,
 } from "@maple/web-data/warehouse/web-analytics"
-import { Array as EArr, Option, String as Str } from "effect"
+import { Number as Num, Array as EArr, Option, String as Str } from "effect"
 
 export type AnalyticsMetricKey =
 	| "visitors"
@@ -110,23 +110,29 @@ export interface AnalyticsMetricDescriptor {
  */
 export function formatSessionDuration(ms: number): string {
 	if (ms <= 0) return EMPTY_VALUE
-	const seconds = Math.round(ms / 1000)
+	const seconds = Num.round(Num.divideUnsafe(ms, 1000), 0)
 	if (seconds < 60) return `${seconds}s`
-	const minutes = Math.floor(seconds / 60)
-	return `${minutes}m ${Str.padStart(2, "0")(String(seconds % 60))}s`
+	const minutes = Math.floor(Num.divideUnsafe(seconds, 60))
+	return `${minutes}m ${Str.padStart(2, "0")(String(Num.remainder(seconds, 60)))}s`
 }
 
 const formatRatio = (value: number): string => (value > 0 ? value.toFixed(1) : EMPTY_VALUE)
 
 const sum = <T>(rows: ReadonlyArray<T>, pick: (row: T) => number): number =>
-	EArr.reduce(rows, 0, (total, row) => total + pick(row))
+	EArr.reduce(rows, 0, (total, row) => Num.sum(total, pick(row)))
 
 const ratio = (numerator: number, denominator: number): number =>
-	denominator > 0 ? numerator / denominator : 0
+	denominator > 0 ? Num.divideUnsafe(numerator, denominator) : 0
 
 /** Sessions known not to be first-ever for their visitor; cookieless ones are unknown. */
 const returningSessions = (summary: WebAnalyticsSummary): number =>
-	Math.max(summary.identifiedSessions - summary.newSessions - summary.unknownHistorySessions, 0)
+	Num.ReducerMax.combine(
+		Num.subtract(
+			Num.subtract(summary.identifiedSessions, summary.newSessions),
+			summary.unknownHistorySessions,
+		),
+		0,
+	)
 
 const fromTimeseries = (
 	source: AnalyticsMetricSource,
@@ -250,7 +256,13 @@ export const ANALYTICS_METRICS: Arr.NonEmptyReadonlyArray<AnalyticsMetricDescrip
 		value: (source) => returningSessions(source.summary),
 		series: (source) =>
 			fromTimeseries(source, (point) =>
-				Math.max(point.identifiedSessions - point.newSessions - point.unknownHistorySessions, 0),
+				Num.ReducerMax.combine(
+					Num.subtract(
+						Num.subtract(point.identifiedSessions, point.newSessions),
+						point.unknownHistorySessions,
+					),
+					0,
+				),
 			),
 		subline: () => "Seen before this window",
 	},
@@ -294,5 +306,5 @@ export const metricDelta = (
 	const now = metric.value(current)
 	const before = metric.value(previous)
 	if (now === null || before === null || before === 0) return null
-	return (now - before) / before
+	return Num.divideUnsafe(Num.subtract(now, before), before)
 }

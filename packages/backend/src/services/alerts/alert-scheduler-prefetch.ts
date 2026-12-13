@@ -14,6 +14,7 @@ import {
 	AlertRuleStates,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	Array as Arr,
 	Cause,
 	Duration,
@@ -128,7 +129,7 @@ export const makeAlertSchedulerPrefetch = (options: {
 						.onConflictDoUpdate({
 							target: ["ruleId"],
 							set: { lastScheduledAt: timestamp },
-							where: ($) => $.lastScheduledAt.lt(timestamp - lockTtlMs),
+							where: ($) => $.lastScheduledAt.lt(Num.subtract(timestamp, lockTtlMs)),
 						})
 						.returning(($) => ({ id: $.ruleId })),
 				)
@@ -144,7 +145,7 @@ export const makeAlertSchedulerPrefetch = (options: {
 								$.id.in_(first.id, ...Arr.map(rest, (row) => row.id)),
 								PG.or(
 									$.lastScheduledAt.isNull(),
-									$.lastScheduledAt.lt(timestamp - SCHEDULER_HEARTBEAT_MS),
+									$.lastScheduledAt.lt(Num.subtract(timestamp, SCHEDULER_HEARTBEAT_MS)),
 								),
 							]),
 					)
@@ -253,7 +254,7 @@ export const makeAlertSchedulerPrefetch = (options: {
 					// Almost always empty, and read off its own partial index.
 					quietRows: db.run(
 						PG.from(AlertIncidents)
-							.select("id", "orgId", "ruleId", "groupKey", "quietSince")
+							.select("id", "orgId", "ruleId", "groupKey", "quietSince", "lastObservedValue")
 							.where(($) => [
 								$.orgId.in_(...orgIds),
 								$.ruleId.in_(...ruleIds),
@@ -292,7 +293,7 @@ export const makeAlertSchedulerPrefetch = (options: {
 		// A quiet past its ceiling is over, whatever the group has read since.
 		const nowMs = yield* now
 		const isLapsed = (row: (typeof quietRows)[number]) =>
-			row.quietSince !== null && nowMs - row.quietSince >= QUIET_AFTER_RESOLVE_CEILING_MS
+			row.quietSince !== null && Num.subtract(nowMs, row.quietSince) >= QUIET_AFTER_RESOLVE_CEILING_MS
 		const lapsed = Arr.filter(quietRows, isLapsed)
 		const quiet = Arr.filter(quietRows, (row) => !isLapsed(row))
 		if (Arr.isReadonlyArrayNonEmpty(lapsed)) {
@@ -346,7 +347,11 @@ export const makeAlertSchedulerPrefetch = (options: {
 					Record.get(quietByRule, ruleCacheKey(orgId, ruleId)).pipe(
 						Option.getOrElse((): typeof quiet => []),
 					),
-					(row) => ({ id: row.id, groupKey: row.groupKey ?? UNGROUPED_GROUP_KEY }),
+					(row) => ({
+						id: row.id,
+						groupKey: row.groupKey ?? UNGROUPED_GROUP_KEY,
+						readNoData: row.lastObservedValue === null,
+					}),
 				),
 		} satisfies TickPrefetch
 	})
@@ -495,7 +500,7 @@ export const makeAlertSchedulerPrefetch = (options: {
 					)
 					.pipe(
 						Effect.timeout(ALERT_CHECK_INGEST_TIMEOUT),
-						Effect.andThen(Ref.update(written, (n) => n + rows.length)),
+						Effect.andThen(Ref.update(written, (n) => Num.sum(n, rows.length))),
 						Effect.catchCause((cause) =>
 							Cause.hasInterruptsOnly(cause)
 								? Effect.interrupt
@@ -517,7 +522,8 @@ export const makeAlertSchedulerPrefetch = (options: {
 					: Effect.logWarning("alert_checks ingest hit its budget"),
 			),
 		)
-		const droppedCount = checks.length - (yield* Ref.get(written))
+		const writtenCount = yield* Ref.get(written)
+		const droppedCount = Num.subtract(checks.length, writtenCount)
 		if (droppedCount > 0) {
 			yield* Metric.update(AlertingMetrics.alertChecksDroppedTotal, droppedCount)
 		}

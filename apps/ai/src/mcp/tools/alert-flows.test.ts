@@ -4,7 +4,7 @@
  * go live, and list runs. Real services on PGlite; the warehouse answers by query context.
  */
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { AlertRuleUpsertRequest } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2AlertFlowGraph } from "@maple/domain/http/v2"
@@ -99,7 +99,8 @@ const call = (name: string, params: Readonly<Record<string, unknown>>) =>
 		return tool === undefined ? Effect.die(`no tool ${name}`) : tool(params)
 	})
 
-const warehouseTime = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+const warehouseTime = (ms: number) =>
+	Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const checks = (ruleId: string, startMin: number, statuses: string) =>
 	Arr.map(Array.from(statuses), (code, index) => ({

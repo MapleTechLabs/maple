@@ -16,7 +16,7 @@ import { sampleBody } from "./ErrorModalPayload"
 import { sessionLink } from "./ErrorModalRail"
 import type { ModalInputs } from "./ErrorModalView"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
@@ -53,7 +53,12 @@ const footer = (h: H, model: Model, shown: number, total: number) => {
 						.on("click", Message.ClickedLoadMore())
 						.children(
 							"Load ",
-							String(Math.min(SAMPLES_PAGE, Math.max(total - shown, 1))),
+							String(
+								Num.ReducerMin.combine(
+									SAMPLES_PAGE,
+									Num.ReducerMax.combine(Num.subtract(total, shown), 1),
+								),
+							),
 							" more",
 						),
 				]
@@ -142,7 +147,7 @@ export const samplesPane = (
 				h.span
 					.class("w-20 text-center text-xs tabular-nums text-foreground")
 					.children(
-						rows.length === 0 ? "0" : String(current + 1),
+						rows.length === 0 ? "0" : String(Num.increment(current)),
 						" of ",
 						formatNumber(options.total),
 					),
@@ -152,7 +157,7 @@ export const samplesPane = (
 						label: "Older sample",
 						variant: "outline",
 						size: "icon-xs",
-						isDisabled: current >= rows.length - 1 && pagingOf(model) !== "more",
+						isDisabled: current >= Num.decrement(rows.length) && pagingOf(model) !== "more",
 						className: typographyClass({ tone: "muted", hoverTone: "foreground" }),
 					},
 					[Icon(h, "ChevronRightIcon", {}).attr("aria-hidden", "true")],

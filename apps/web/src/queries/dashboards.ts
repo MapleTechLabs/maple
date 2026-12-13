@@ -4,7 +4,7 @@
 import type { V2Dashboard } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Query } from "effect/ui"
-import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
 import { liveQueryStream } from "../data/live-query"
 import { COLLECTION_LOAD_TIMEOUT_MS } from "../pages/dashboards/model/kit/live-sync"
 import { documentOf } from "../pages/dashboards/view/lib/command-history"
@@ -80,9 +80,11 @@ const listPages = (
 		}),
 		(response) => {
 			const all = [...read, ...response.data]
-			return !response.has_more || response.next_cursor === null || page + 1 >= FALLBACK_MAX_PAGES
+			return !response.has_more ||
+				response.next_cursor === null ||
+				Num.increment(page) >= FALLBACK_MAX_PAGES
 				? Effect.succeed(all)
-				: listPages(client, response.next_cursor, page + 1, all)
+				: listPages(client, response.next_cursor, Num.increment(page), all)
 		},
 	)
 

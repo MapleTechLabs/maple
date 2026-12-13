@@ -6,7 +6,7 @@
  * reasoning: a 126-call review died on the event ceiling (2026-09-25). Joined deltas keep the text
  * and cost nothing but live streaming, so only unattended runs use this.
  */
-import { Stream } from "effect"
+import { Number as Num, Stream } from "effect"
 import type { Response } from "effect/ai"
 
 /** The most a joined delta holds, so one never grows past a response's byte bound in one piece. */
@@ -30,9 +30,9 @@ export const coalesceDeltas = <A extends { readonly type: string }, E, R>(
 					pending !== undefined &&
 					pending.type === part.type &&
 					pending.id === part.id &&
-					pending.delta.length + part.delta.length <= COALESCED_DELTA_CHARS
+					Num.sum(pending.delta.length, part.delta.length) <= COALESCED_DELTA_CHARS
 				) {
-					return [{ ...pending, delta: pending.delta + part.delta }, []]
+					return [{ ...pending, delta: `${pending.delta}${part.delta}` }, []]
 				}
 				return [part, pending === undefined ? [] : [pending]]
 			},

@@ -56,9 +56,8 @@
  * on integers, three-digit fractions below 2^20 seconds, hex, octal and exponents, where the exact
  * decimal and Go's float reading agree.
  */
-import fc from "fast-check"
-import { Result } from "effect"
-import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles"
+import { Array as Arr, Number as Num, Order, Result } from "effect"
+import { Gen, Oracle } from "@maple/oracle"
 import type {
 	AggregateOp,
 	AtModifier,
@@ -208,58 +207,59 @@ const LABEL_NAMES = [
 ] as const
 const REGEXES = [".*", ".+", "a|b", "(?i)get", "[[:alpha:]]+", "", "x", "\\d+", "é.*", "a\\.b", 'q"'] as const
 
-const stringValue = fc.oneof(fc.constantFrom(...ODD_STRINGS), fc.string({ unit: "binary", maxLength: 6 }))
-const labelName = fc.constantFrom(...LABEL_NAMES)
-const metricName = fc.constantFrom(...METRIC_NAMES)
-const matcher: fc.Arbitrary<LabelMatcher> = fc.oneof(
-	fc.record({
+const stringValue = Gen.oneOf(Gen.pick(ODD_STRINGS), Gen.unicodeText(6))
+const labelName = Gen.pick(LABEL_NAMES)
+const metricName = Gen.pick(METRIC_NAMES)
+const matcher: Gen.Arbitrary<LabelMatcher> = Gen.oneOf(
+	Gen.all({
 		name: labelName,
-		op: fc.constantFrom<MatchOp>("=", "!="),
-		value: fc.oneof(stringValue, metricName),
+		op: Gen.pick(["=", "!="]),
+		value: Gen.oneOf(stringValue, metricName),
 	}),
-	fc.record({
+	Gen.all({
 		name: labelName,
-		op: fc.constantFrom<MatchOp>("=~", "!~"),
-		value: fc.constantFrom(...REGEXES),
+		op: Gen.pick(["=~", "!~"]),
+		value: Gen.pick(REGEXES),
 	}),
 )
 // A selector needs one matcher that does not match the empty string.
-const anchor: fc.Arbitrary<LabelMatcher> = fc.oneof(
-	fc.record({
+const anchor: Gen.Arbitrary<LabelMatcher> = Gen.oneOf(
+	Gen.all({
 		name: labelName,
-		op: fc.constant<MatchOp>("="),
-		value: fc.constantFrom("x", "up", "a.b", 'q"', "é"),
+		op: Gen.Constant<MatchOp>("="),
+		value: Gen.pick(["x", "up", "a.b", 'q"', "é"]),
 	}),
-	fc.record({ name: labelName, op: fc.constant<MatchOp>("!="), value: fc.constant("") }),
-	fc.record({ name: labelName, op: fc.constant<MatchOp>("=~"), value: fc.constantFrom(".+", "a|b") }),
+	Gen.all({ name: labelName, op: Gen.Constant<MatchOp>("!="), value: Gen.Constant("") }),
+	Gen.all({ name: labelName, op: Gen.Constant<MatchOp>("=~"), value: Gen.pick([".+", "a|b"]) }),
 )
-const durationMs = fc.oneof(
-	fc.constantFrom(1, 1000, 60_000, 90_000, 300_000, 3_600_000, 86_400_000, 604_800_000, 31_536_000_000),
-	fc.integer({ min: 1, max: MAX_DURATION_MS }),
+const durationMs = Gen.oneOf(
+	Gen.pick([1, 1000, 60_000, 90_000, 300_000, 3_600_000, 86_400_000, 604_800_000, 31_536_000_000]),
+	Gen.int(1, MAX_DURATION_MS),
 )
-const offsetMs = fc.oneof(fc.constant(0), fc.integer({ min: -MAX_DURATION_MS, max: MAX_DURATION_MS }))
-const at: fc.Arbitrary<RawAt> = fc.oneof(
-	fc.record({ kind: fc.constant<"none">("none") }),
-	fc.record({ kind: fc.constant<"start">("start") }),
-	fc.record({ kind: fc.constant<"end">("end") }),
-	fc.record({
-		kind: fc.constant<"time">("time"),
-		seconds: fc.oneof(
-			fc.integer({ min: -2_000_000_000, max: 2_000_000_000 }),
-			fc.double({ min: -MAX_SAFE_SECONDS, max: MAX_SAFE_SECONDS, noNaN: true }),
+const offsetMs = Gen.oneOf(Gen.Constant(0), Gen.int(-MAX_DURATION_MS, MAX_DURATION_MS))
+const at: Gen.Arbitrary<RawAt> = Gen.oneOf(
+	Gen.all({ kind: Gen.Constant<"none">("none") }),
+	Gen.all({ kind: Gen.Constant<"start">("start") }),
+	Gen.all({ kind: Gen.Constant<"end">("end") }),
+	Gen.all({
+		kind: Gen.Constant<"time">("time"),
+		seconds: Gen.oneOf(
+			Gen.int(-2_000_000_000, 2_000_000_000),
+			Gen.between(-MAX_SAFE_SECONDS, MAX_SAFE_SECONDS),
 		),
 	}),
 )
-const selector: fc.Arbitrary<RawSelector> = fc.record({
-	k: fc.constant<"sel">("sel"),
-	metric: fc.option(metricName, { nil: null }),
-	before: fc.array(matcher, { maxLength: 2 }),
+const selector: Gen.Arbitrary<RawSelector> = Gen.all({
+	k: Gen.Constant<"sel">("sel"),
+	metric: Gen.option(metricName),
+	before: Gen.array(matcher, { maxLength: 2 }),
 	anchor,
-	after: fc.array(matcher, { maxLength: 2 }),
+	after: Gen.array(matcher, { maxLength: 2 }),
 	offsetMs,
 	at,
 })
-const number = fc.oneof(fc.integer({ min: -1000, max: 1000 }), fc.double())
+// NaN, the infinities and both zeros get their own branch: Gen.number rarely makes them.
+const number = Gen.oneOf(Gen.int(-1000, 1000), Gen.number, Gen.pick([Number.NaN, Infinity, -Infinity, 0, -0]))
 
 const ARITHMETIC: ReadonlyArray<BinaryOp> = ["+", "-", "*", "/", "%", "^", "atan2"]
 const COMPARISON: ReadonlyArray<BinaryOp> = ["==", "!=", ">", "<", ">=", "<="]
@@ -293,113 +293,112 @@ const arity = (s: FunctionSignature) => ({
 	max: s.optional === -1 ? s.args.length + 1 : s.args.length,
 })
 
-interface Tie {
-	readonly scalar: Raw
-	readonly vector: Raw
-	readonly matrix: Raw
-	readonly string: Raw
-	readonly label: Raw
-	readonly any: Raw
-}
-const DEPTH = { maxDepth: 3, depthIdentifier: "promql" }
-
-const raw = fc.letrec<Tie>((tie: fc.LetrecTypedTie<Tie>) => {
-	const of = (type: ValueType | "label"): fc.Arbitrary<Raw> => tie(type)
+type Branches = Record<ValueType | "label", Gen.Arbitrary<Raw>>
+const branches = (depth: number): Branches => {
+	const leaves = {
+		scalar: Gen.all({ k: Gen.Constant("num"), value: number }),
+		vector: selector,
+		matrix: Gen.all({ k: Gen.Constant("matrix"), sel: selector, rangeMs: durationMs }),
+		string: Gen.all({ k: Gen.Constant("str"), value: stringValue }),
+		label: Gen.all({ k: Gen.Constant("str"), value: labelName }),
+	}
+	if (depth === 0) return leaves
+	const child = branches(depth - 1)
+	const of = (type: keyof Branches) => child[type]
 	const unary = (type: ValueType) =>
-		fc.record({
-			k: fc.constant<"unary">("unary"),
-			op: fc.constantFrom<"-" | "+">("-", "+"),
+		Gen.all({
+			k: Gen.Constant<"unary">("unary"),
+			op: Gen.pick(["-", "+"]),
 			expr: of(type),
 		})
-	const parenOf = (arb: fc.Arbitrary<Raw>) => fc.record({ k: fc.constant<"paren">("paren"), expr: arb })
-	const matching = fc.option(
-		fc.record({
-			on: fc.boolean(),
-			card: fc.constantFrom<RawMatching["card"]>("one-to-one", "many-to-one", "one-to-many"),
-			labels: fc.array(labelName, { maxLength: 2 }),
-			include: fc.array(labelName, { maxLength: 2 }),
+	const parenOf = (arb: Gen.Arbitrary<Raw>) => Gen.all({ k: Gen.Constant<"paren">("paren"), expr: arb })
+	const matching = Gen.option(
+		Gen.all({
+			on: Gen.boolean,
+			card: Gen.pick(["one-to-one", "many-to-one", "one-to-many"]),
+			labels: Gen.array(labelName, { maxLength: 2 }),
+			include: Gen.array(labelName, { maxLength: 2 }),
 		}),
-		{ nil: null },
 	)
 	const binary = (ops: ReadonlyArray<BinaryOp>, lhs: ValueType, rhs: ValueType) =>
-		fc.record({
-			k: fc.constant<"bin">("bin"),
-			op: fc.constantFrom(...ops),
+		Gen.all({
+			k: Gen.Constant<"bin">("bin"),
+			op: Gen.pick(ops),
 			lhs: of(lhs),
 			rhs: of(rhs),
-			bool: fc.boolean(),
+			bool: Gen.boolean,
 			matching,
 		})
-	const argOf = (func: string, index: number, type: ValueType): fc.Arbitrary<Raw> =>
+	const argOf = (func: string, index: number, type: ValueType): Gen.Arbitrary<Raw> =>
 		type === "string" && (LABEL_ARGS.get(func)?.(index) ?? false) ? of("label") : of(type)
 	const calls = (returns: ValueType) =>
 		CALLS.filter(([, s]) => s.returns === returns).map(([func, s]) => {
 			const { min, max } = arity(s)
 			const types = Array.from(
 				{ length: max },
-				(_, i) => s.args[Math.min(i, s.args.length - 1)] ?? "vector",
+				(_, i) => s.args[Num.ReducerMin.combine(i, s.args.length - 1)] ?? "vector",
 			)
-			return fc.record({
-				k: fc.constant<"call">("call"),
-				func: fc.constant(func),
-				args: fc.tuple<Array<Raw>>(...types.map((type, i) => argOf(func, i, type))),
-				count: fc.integer({ min, max }),
+			return Gen.all({
+				k: Gen.Constant<"call">("call"),
+				func: Gen.Constant(func),
+				args: Gen.all(types.map((type, i) => argOf(func, i, type))),
+				count: Gen.int(min, max),
 			})
 		})
+	// All functions share one branch, so operators, signs and aggregations are not drowned out by them.
+	const anyCall = (returns: ValueType) => {
+		const all: ReadonlyArray<Gen.Arbitrary<Raw>> = calls(returns)
+		return Arr.isReadonlyArrayNonEmpty(all) ? [Gen.oneOf(...all)] : []
+	}
 	return {
-		scalar: fc.oneof(
-			DEPTH,
-			fc.record({ k: fc.constant<"num">("num"), value: number }),
+		scalar: Gen.oneOf(
+			leaves.scalar,
 			binary([...ARITHMETIC, ...COMPARISON], "scalar", "scalar"),
 			unary("scalar"),
+			// `-(1)`: the parentheses keep the sign out of the literal, so the bare tree carries a sign on a number.
+			Gen.all({
+				k: Gen.Constant<"unary">("unary"),
+				op: Gen.pick(["-", "+"]),
+				expr: parenOf(leaves.scalar),
+			}),
 			parenOf(of("scalar")),
-			...calls("scalar"),
+			...anyCall("scalar"),
 		),
-		vector: fc.oneof(
-			DEPTH,
+		vector: Gen.oneOf(
 			selector,
 			binary([...ARITHMETIC, ...COMPARISON, ...SET], "vector", "vector"),
 			binary([...ARITHMETIC, ...COMPARISON], "vector", "scalar"),
 			binary([...ARITHMETIC, ...COMPARISON], "scalar", "vector"),
 			unary("vector"),
 			parenOf(of("vector")),
-			fc.record({
-				k: fc.constant<"agg">("agg"),
-				op: fc.constantFrom(...AGGREGATES),
+			Gen.all({
+				k: Gen.Constant<"agg">("agg"),
+				op: Gen.pick(AGGREGATES),
 				scalar: of("scalar"),
 				label: of("label"),
 				expr: of("vector"),
-				grouping: fc.array(labelName, { maxLength: 3 }),
-				without: fc.boolean(),
+				grouping: Gen.array(labelName, { maxLength: 3 }),
+				without: Gen.boolean,
 			}),
-			...calls("vector"),
+			...anyCall("vector"),
 		),
-		matrix: fc.oneof(
-			DEPTH,
-			fc.record({ k: fc.constant<"matrix">("matrix"), sel: selector, rangeMs: durationMs }),
-			fc.record({
-				k: fc.constant<"sub">("sub"),
+		matrix: Gen.oneOf(
+			leaves.matrix,
+			Gen.all({
+				k: Gen.Constant<"sub">("sub"),
 				expr: of("vector"),
 				rangeMs: durationMs,
-				stepMs: fc.option(durationMs, { nil: null }),
+				stepMs: Gen.option(durationMs),
 				offsetMs,
 				at,
 			}),
 			parenOf(of("matrix")),
 		),
-		string: fc.oneof(
-			DEPTH,
-			fc.record({ k: fc.constant<"str">("str"), value: stringValue }),
-			parenOf(of("string")),
-		),
-		label: fc.oneof(
-			DEPTH,
-			fc.record({ k: fc.constant<"str">("str"), value: labelName }),
-			parenOf(of("label")),
-		),
-		any: fc.oneof(of("vector"), of("scalar"), of("matrix"), of("string")),
+		string: Gen.oneOf(leaves.string, parenOf(of("string"))),
+		label: Gen.oneOf(leaves.label, parenOf(of("label"))),
 	}
-})
+}
+const raw = branches(3)
 
 // ---- plan ----
 
@@ -417,9 +416,7 @@ const toAt = (a: RawAt): AtModifier | undefined =>
 const toSelector = (s: RawSelector): VectorSelector => {
 	const matchers: ReadonlyArray<LabelMatcher> = [
 		...(s.metric === null ? [] : [{ name: "__name__", op: "=" as const, value: s.metric }]),
-		...s.before,
-		s.anchor,
-		...s.after,
+		...[...s.before, s.anchor, ...s.after].map((matcher) => ({ ...matcher })),
 	]
 	// The first `__name__` matcher names the metric when it is an equality.
 	const first = matchers.find((m) => m.name === "__name__")
@@ -548,22 +545,79 @@ type Observe = (
 	value: string | null | ReturnType<typeof parsed> | { readonly error: string },
 ) => void
 
-const roundTrip = (expr: Expr, observe: Observe, prefix: string) => {
+const roundTrip = (printer: typeof print, expr: Expr, observe: Observe, prefix: string) => {
 	try {
-		const text = print(expr)
+		const text = printer(expr)
 		observe(`${prefix}print`, text)
 		const back = parsed(text)
 		observe(`${prefix}reparse`, back)
-		observe(`${prefix}reprint`, "expr" in back ? print(back.expr) : null)
+		observe(`${prefix}reprint`, "expr" in back ? printer(back.expr) : null)
 	} catch (error) {
 		observe(`${prefix}print`, errorData(error))
 	}
 }
 
-const driver = (plan: Plan, observe: Observe) => {
-	roundTrip(plan.expr, observe, "")
-	roundTrip(plan.bare, observe, "bare ")
+const driverWith = (printer: typeof print) => (plan: Plan, observe: Observe) => {
+	roundTrip(printer, plan.expr, observe, "")
+	roundTrip(printer, plan.bare, observe, "bare ")
 }
+const driver = driverWith(print)
+
+// ---- planted mutants: print fed a tree changed by one natural slip ----
+
+/** The tree with `f` applied to every node, children first. */
+const mapTree = (e: Expr, f: (e: Expr) => Expr): Expr => {
+	const go = (x: Expr) => mapTree(x, f)
+	switch (e.type) {
+		case "NumberLiteral":
+		case "StringLiteral":
+		case "VectorSelector":
+		case "MatrixSelector":
+			return f(e)
+		case "Paren":
+		case "Unary":
+		case "Subquery":
+			return f({ ...e, expr: go(e.expr) })
+		case "Binary":
+			return f({ ...e, lhs: go(e.lhs), rhs: go(e.rhs) })
+		case "Call":
+			return f({ ...e, args: e.args.map(go) })
+		case "Aggregate":
+			return f({ ...e, expr: go(e.expr), param: e.param === undefined ? undefined : go(e.param) })
+	}
+}
+const sortedMatchers = (s: VectorSelector): VectorSelector => ({
+	...s,
+	matchers: Arr.sort(
+		s.matchers,
+		Order.mapInput(Order.String, (m: LabelMatcher) => m.name),
+	),
+})
+const printMutant = (name: string, change: (e: Expr) => Expr) => ({
+	name,
+	run: Oracle.trace(driverWith((e) => print(mapTree(e, change)))),
+})
+const roundTripMutants = [
+	printMutant("matchers sorted for stable output", (e) =>
+		e.type === "VectorSelector"
+			? sortedMatchers(e)
+			: e.type === "MatrixSelector"
+				? { ...e, vector: sortedMatchers(e.vector) }
+				: e,
+	),
+	printMutant("the tree's own parentheses dropped", (e) => (e.type === "Paren" ? e.expr : e)),
+]
+const groupingMutants = [
+	printMutant("every operator operand parenthesized", (e) =>
+		e.type === "Binary"
+			? {
+					...e,
+					lhs: e.lhs.type === "Binary" ? { type: "Paren", expr: e.lhs } : e.lhs,
+					rhs: e.rhs.type === "Binary" ? { type: "Paren", expr: e.rhs } : e.rhs,
+				}
+			: e,
+	),
+]
 
 // ---- reach ----
 
@@ -841,45 +895,55 @@ const constructed = [
 const STATES = constructed.flatMap((c) => c.enters).filter((s, i, all) => all.indexOf(s) === i)
 
 const histories = {
-	arbitrary: raw.any,
-	runs: 150,
-	fixedSeeds: [1],
+	arbitrary: Gen.oneOf(raw.vector, raw.scalar, raw.matrix, raw.string),
+	runs: 300,
+	seed: 1,
 	bases: 2,
 	states: STATES,
+	// Generated trees still reach these only now and then; their constructed edges reach them.
+	constructedOnly: [
+		"@ time past 2^51 ms",
+		"parenthesized base of ^",
+		"same operator on the right",
+		"same level on the left",
+		"bare name alone",
+		"zero base of ^",
+		"name matcher after another matcher",
+	],
 	constructed,
 }
 
-const valueAt = (trace: ReadonlyArray<Observation>, checkpoint: string) =>
+const valueAt = (trace: ReadonlyArray<Oracle.Observation>, checkpoint: string) =>
 	trace.find((o) => o.checkpoint === checkpoint)?.value
 
 /** The trace with every observation at one checkpoint replaced by `value`. */
-const replace = <T>(trace: ReadonlyArray<Observation>, checkpoint: string, value: T) =>
+const replace = <T>(trace: ReadonlyArray<Oracle.Observation>, checkpoint: string, value: T) =>
 	trace.map((o) => (o.checkpoint === checkpoint ? { ...o, value } : o))
 
-oracleProperty({
+Oracle.test({
 	id: "print-round-trip",
-	law: {
-		statement:
-			"For every expression tree parse can produce, parse(print(e)) succeeds with e exactly (matcher order, -0, NaN and every parenthesis included), and printing that reparse gives print(e) again.",
-		authority:
-			'print.ts print JSDoc: "Print an expression as PromQL. Parsing the output yields the same AST."; parser.test.ts "round-trips through print"; parser.ts at(): "timestamp.FromFloatSeconds: whole milliseconds, halves away from zero".',
-		limits: "Trees of depth three; strings without lone surrogates; @ times are those some float of seconds rounds to.",
-	},
+	statement:
+		"For every expression tree parse can produce, parse(print(e)) succeeds with e exactly (matcher order, -0, NaN and every parenthesis included), and printing that reparse gives print(e) again.",
+	authority:
+		'print.ts print JSDoc: "Print an expression as PromQL. Parsing the output yields the same AST."; parser.test.ts "round-trips through print"; parser.ts at(): "timestamp.FromFloatSeconds: whole milliseconds, halves away from zero".',
+	limits: "Trees of depth three; strings without lone surrogates; @ times are those some float of seconds rounds to.",
 	owns: ["src/print.ts"],
 	histories,
 	resolve,
 	model: (plan) => ({ expr: plan.expr }),
 	reached: (plan) => reached(plan),
-	driver,
-	check: (_plan, trace, expected) =>
-		differs("reparse", "round trip", valueAt(trace, "reparse"), { expr: expected.expr }) ??
-		differs("reprint", "fixed point", valueAt(trace, "reprint"), valueAt(trace, "print")) ??
-		pass,
+	run: Oracle.trace(driver),
+	check: (_plan, trace: ReadonlyArray<Oracle.Observation>, expected) =>
+		Oracle.first(
+			Oracle.differs("reparse / round trip", valueAt(trace, "reparse"), { expr: expected.expr }),
+			Oracle.differs("reprint / fixed point", valueAt(trace, "reprint"), valueAt(trace, "print")),
+		),
+	mutants: roundTripMutants,
 	calibrations: [
 		{
 			name: "a matcher dropped on the way back",
-			law: "round trip",
-			history: { constructed: "two name matchers" },
+			label: "reparse / round trip",
+			history: "two name matchers",
 			corrupt: (trace, plan) =>
 				replace(trace, "reparse", {
 					expr:
@@ -891,28 +955,26 @@ oracleProperty({
 	],
 })
 
-oracleProperty({
+Oracle.test({
 	id: "print-grouping",
-	law: {
-		statement:
-			"For every tree parse can produce, with all its parentheses removed, parse(print(bare)) is the tree with parentheses exactly where Prometheus' grouping needs them (an operand its parent's precedence or associativity would regroup, the base of ^ when it carries a sign, the body of a subquery that is an operator) and each sign on a number folded into the literal.",
-		authority:
-			'print.ts operand JSDoc: "A binary operand, parenthesized only where precedence or associativity would regroup it"; print.ts wrapped JSDoc; parser.test.ts "print keeps meaning"; Prometheus docs, Operators: binary operator precedence, "^" right-associative; parser.ts: "`-1` is a literal".',
-		limits: "As print-round-trip.",
-	},
+	statement:
+		"For every tree parse can produce, with all its parentheses removed, parse(print(bare)) is the tree with parentheses exactly where Prometheus' grouping needs them (an operand its parent's precedence or associativity would regroup, the base of ^ when it carries a sign, the body of a subquery that is an operator) and each sign on a number folded into the literal.",
+	authority:
+		'print.ts operand JSDoc: "A binary operand, parenthesized only where precedence or associativity would regroup it"; print.ts wrapped JSDoc; parser.test.ts "print keeps meaning"; Prometheus docs, Operators: binary operator precedence, "^" right-associative; parser.ts: "`-1` is a literal".',
+	limits: "As print-round-trip.",
 	owns: ["src/print.ts"],
 	histories,
 	resolve,
 	model: (plan) => ({ expr: canonical(plan.bare) }),
 	reached: (plan) => reached(plan),
-	driver,
-	check: (_plan, trace, expected) =>
-		differs("bare reparse", "grouping", valueAt(trace, "bare reparse"), { expr: expected.expr }) ?? pass,
+	run: Oracle.trace(driver),
+	check: (_plan, trace: ReadonlyArray<Oracle.Observation>, expected) =>
+		Oracle.differs("bare reparse / grouping", valueAt(trace, "bare reparse"), { expr: expected.expr }),
+	mutants: groupingMutants,
 	calibrations: [
 		{
 			name: "an extra pair of parentheses",
-			law: "grouping",
-			history: { constructed: "same operator on the right" },
+			history: "same operator on the right",
 			corrupt: (trace, plan) =>
 				replace(trace, "bare reparse", { expr: { type: "Paren", expr: canonical(plan.bare) } }),
 		},
@@ -925,15 +987,13 @@ const spelledBare = (s: VectorSelector, name: string) => {
 	return name !== "" && text.startsWith(name) && /^(\{|$)/.test(text.slice(name.length))
 }
 
-oracleProperty({
+Oracle.test({
 	id: "print-metric-name",
-	law: {
-		statement:
-			"For every selector parse can produce whose only __name__ matcher is its first, print writes the metric name bare, ahead of any braces, exactly when it is a legacy metric identifier that is no PromQL keyword, aggregation or number word in any case and no function name; otherwise it writes the name quoted inside the braces.",
-		authority:
-			'print.ts reserved JSDoc: "Names that would read as a keyword, number or function if printed bare: keep them quoted"; Prometheus docs, Data model: metric names match [a-zA-Z_:][a-zA-Z0-9_:]*.',
-		limits: "Function names are generated in lower case only.",
-	},
+	statement:
+		"For every selector parse can produce whose only __name__ matcher is its first, print writes the metric name bare, ahead of any braces, exactly when it is a legacy metric identifier that is no PromQL keyword, aggregation or number word in any case and no function name; otherwise it writes the name quoted inside the braces.",
+	authority:
+		'print.ts reserved JSDoc: "Names that would read as a keyword, number or function if printed bare: keep them quoted"; Prometheus docs, Data model: metric names match [a-zA-Z_:][a-zA-Z0-9_:]*.',
+	limits: "Function names are generated in lower case only.",
 	owns: ["src/print.ts"],
 	histories,
 	resolve,
@@ -942,24 +1002,22 @@ oracleProperty({
 			.filter(nameFirst)
 			.map((s) => ({ name: s.name ?? "", bare: bareMetricName(s.name ?? "", FUNCTION_NAMES) })),
 	reached: (plan) => reached(plan),
-	driver: (plan, observe) => {
+	run: Oracle.trace((plan: Plan, observe) => {
 		for (const s of selectorsOf(plan.expr).filter(nameFirst)) {
 			const name = s.name ?? ""
 			observe("name", { name, bare: spelledBare(s, name) })
 		}
-	},
-	check: (_plan, trace, expected) =>
-		differs(
-			"name",
-			"name spelling",
+	}),
+	check: (_plan, trace: ReadonlyArray<Oracle.Observation>, expected) =>
+		Oracle.differs(
+			"name / name spelling",
 			trace.filter((o) => o.checkpoint === "name").map((o) => o.value),
 			expected,
-		) ?? pass,
+		),
 	calibrations: [
 		{
 			name: "a keyword printed bare",
-			law: "name spelling",
-			history: { constructed: "quoted metric name" },
+			history: "quoted metric name",
 			// Every name in this history needs quotes; the wrong answer writes the first one bare.
 			corrupt: (trace, plan) => {
 				const name = selectorsOf(plan.expr).find(nameFirst)?.name ?? ""
@@ -993,21 +1051,19 @@ const labelNamesOf = (e: Expr): ReadonlyArray<string> =>
 		}
 	})
 
-oracleProperty({
+Oracle.test({
 	id: "print-label-name",
-	law: {
-		statement:
-			"For every label name parse can produce, print writes it bare exactly when it is a legacy label name ([a-zA-Z_][a-zA-Z0-9_]*, keywords included), and quoted otherwise.",
-		authority:
-			"Prometheus docs, Data model: label names match [a-zA-Z_][a-zA-Z0-9_]*, and a name outside that set is written quoted (UTF-8 names); parser.test.ts reads keywords as label names bare (`sum by (by, on, ...)`).",
-		limits: "Label names are those parse leaves: the legacy form or empty.",
-	},
+	statement:
+		"For every label name parse can produce, print writes it bare exactly when it is a legacy label name ([a-zA-Z_][a-zA-Z0-9_]*, keywords included), and quoted otherwise.",
+	authority:
+		"Prometheus docs, Data model: label names match [a-zA-Z_][a-zA-Z0-9_]*, and a name outside that set is written quoted (UTF-8 names); parser.test.ts reads keywords as label names bare (`sum by (by, on, ...)`).",
+	limits: "Label names are those parse leaves: the legacy form or empty.",
 	owns: ["src/print.ts"],
 	histories,
 	resolve,
 	model: (plan) => labelNamesOf(plan.expr).map((name) => ({ name, bare: LEGACY_LABEL.test(name) })),
 	reached: (plan) => reached(plan),
-	driver: (plan, observe) => {
+	run: Oracle.trace((plan: Plan, observe) => {
 		for (const name of labelNamesOf(plan.expr)) {
 			const text = print({
 				type: "Aggregate",
@@ -1019,19 +1075,17 @@ oracleProperty({
 			})
 			observe("label", { name, bare: text.startsWith(`sum by (${name})`) })
 		}
-	},
-	check: (_plan, trace, expected) =>
-		differs(
-			"label",
-			"label spelling",
+	}),
+	check: (_plan, trace: ReadonlyArray<Oracle.Observation>, expected) =>
+		Oracle.differs(
+			"label / label spelling",
 			trace.filter((o) => o.checkpoint === "label").map((o) => o.value),
 			expected,
-		) ?? pass,
+		),
 	calibrations: [
 		{
 			name: "a legacy label name quoted",
-			law: "label spelling",
-			history: { constructed: "group modifier" },
+			history: "group modifier",
 			corrupt: (trace, plan) =>
 				replace(trace, "label", { name: labelNamesOf(plan.expr)[0] ?? "", bare: false }),
 		},
@@ -1058,21 +1112,19 @@ const clauses = (e: Expr) => {
 	}
 }
 
-oracleProperty({
+Oracle.test({
 	id: "print-clauses",
-	law: {
-		statement:
-			"For every tree parse can produce, print writes each clause the tree sets once and no clause it leaves unset: an offset only when it is not zero, @ only when set, by/without only for a non-empty grouping or without, on/ignoring only for a matching clause, group_left/group_right only for that cardinality, bool only when set, and no empty braces after a bare metric name.",
-		authority:
-			'parser.test.ts pins print\'s text: "a + b * c ^ d ^ e > bool 1 or f", "(a + b) * c", "x * -1", "-2 ^ 2", "(-2) ^ 2", none carrying an unset clause; print.ts: "An explicit empty ignoring() is part of the AST; keep it".',
-		limits: "Counts clauses; whitespace between tokens is not judged.",
-	},
+	statement:
+		"For every tree parse can produce, print writes each clause the tree sets once and no clause it leaves unset: an offset only when it is not zero, @ only when set, by/without only for a non-empty grouping or without, on/ignoring only for a matching clause, group_left/group_right only for that cardinality, bool only when set, and no empty braces after a bare metric name.",
+	authority:
+		'parser.test.ts pins print\'s text: "a + b * c ^ d ^ e > bool 1 or f", "(a + b) * c", "x * -1", "-2 ^ 2", "(-2) ^ 2", none carrying an unset clause; print.ts: "An explicit empty ignoring() is part of the AST; keep it".',
+	limits: "Counts clauses; whitespace between tokens is not judged.",
 	owns: ["src/print.ts"],
 	histories,
 	resolve,
 	model: (plan) => clauses(plan.expr),
 	reached: (plan) => reached(plan),
-	driver: (plan, observe) => {
+	run: Oracle.trace((plan: Plan, observe) => {
 		const text = print(plan.expr)
 		observe("clauses", {
 			offset: count(text, / offset -?\d/g),
@@ -1083,14 +1135,13 @@ oracleProperty({
 			bool: count(text, / bool /g),
 			emptyBraces: count(text, /\{\}/g),
 		})
-	},
-	check: (_plan, trace, expected) =>
-		differs("clauses", "clauses", valueAt(trace, "clauses"), expected) ?? pass,
+	}),
+	check: (_plan, trace: ReadonlyArray<Oracle.Observation>, expected) =>
+		Oracle.differs("clauses / clauses", valueAt(trace, "clauses"), expected),
 	calibrations: [
 		{
 			name: "a zero offset written out",
-			law: "clauses",
-			history: { constructed: "group modifier" },
+			history: "group modifier",
 			corrupt: (trace, plan) =>
 				replace(trace, "clauses", { ...clauses(plan.expr), offset: clauses(plan.expr).offset + 1 }),
 		},
@@ -1099,24 +1150,22 @@ oracleProperty({
 
 // ---- @ seconds ----
 
-oracleProperty({
+Oracle.test({
 	id: "at-seconds",
-	law: {
-		statement:
-			"For every finite number of seconds s whose milliseconds are a safe integer, parse(`up @ s`) sets the @ time to s * 1000 rounded to a whole millisecond, halves away from zero, and never -0.",
-		authority:
-			'parser.ts at(): "timestamp.FromFloatSeconds: whole milliseconds, halves away from zero"; literals.ts roundHalfAway JSDoc ("Go\'s math.Round"); parser.test.ts "converts numeric durations and @ times the way Prometheus does".',
-		limits: "Seconds written as JavaScript prints them.",
-	},
+	statement:
+		"For every finite number of seconds s whose milliseconds are a safe integer, parse(`up @ s`) sets the @ time to s * 1000 rounded to a whole millisecond, halves away from zero, and never -0.",
+	authority:
+		'parser.ts at(): "timestamp.FromFloatSeconds: whole milliseconds, halves away from zero"; literals.ts roundHalfAway JSDoc ("Go\'s math.Round"); parser.test.ts "converts numeric durations and @ times the way Prometheus does".',
+	limits: "Seconds written as JavaScript prints them.",
 	owns: ["src/literals.ts#roundHalfAway"],
 	histories: {
-		arbitrary: fc.oneof(
-			fc.constantFrom(-0.0004, -0.0005, 0.0005, 0.0004, 1.0005, -2.5e-3),
-			fc.integer({ min: -2_000_000_000, max: 2_000_000_000 }),
-			fc.double({ min: -MAX_SAFE_SECONDS, max: MAX_SAFE_SECONDS, noNaN: true }),
+		arbitrary: Gen.oneOf(
+			Gen.pick([-0.0004, -0.0005, 0.0005, 0.0004, 1.0005, -2.5e-3]),
+			Gen.int(-2_000_000_000, 2_000_000_000),
+			Gen.between(-MAX_SAFE_SECONDS, MAX_SAFE_SECONDS),
 		),
 		runs: 200,
-		fixedSeeds: [1],
+		seed: 1,
 		states: ["rounds to zero from below", "a half"],
 		constructed: [
 			{
@@ -1127,21 +1176,22 @@ oracleProperty({
 			{ name: "a half", enters: ["a half"], build: (): number => -0.0005 },
 		],
 	},
+	resolve: (seconds: number) => seconds,
 	model: (seconds) => ({ kind: "time", timeMs: atMs(seconds) }),
 	reached: (seconds) => [
 		...(seconds < 0 && atMs(seconds) === 0 ? ["rounds to zero from below"] : []),
 		...(Math.abs(seconds * 1000 - Math.trunc(seconds * 1000)) === 0.5 ? ["a half"] : []),
 	],
-	driver: (seconds, observe) => {
+	run: Oracle.trace((seconds: number, observe) => {
 		const result = parsed(`up @ ${String(seconds)}`)
 		observe("at", "expr" in result && result.expr.type === "VectorSelector" ? result.expr.at : result)
-	},
-	check: (_s, trace, expected) => differs("at", "rounding", valueAt(trace, "at"), expected) ?? pass,
+	}),
+	check: (_s, trace: ReadonlyArray<Oracle.Observation>, expected) =>
+		Oracle.differs("at / rounding", valueAt(trace, "at"), expected),
 	calibrations: [
 		{
 			name: "negative zero",
-			law: "rounding",
-			history: { constructed: "rounds to zero from below" },
+			history: "rounds to zero from below",
 			corrupt: (trace) => replace(trace, "at", { kind: "time", timeMs: -0 }),
 		},
 	],
@@ -1157,32 +1207,26 @@ interface DurationHistory {
 	readonly plain: { readonly int: number; readonly frac: string; readonly form: PlainForm }
 	readonly junk: string
 }
-const durationHistory: fc.Arbitrary<DurationHistory> = fc.record({
-	ms: fc.oneof(
-		fc.constantFrom(0, 1, 1000, 60_000, MAX_DURATION_MS),
-		fc.integer({ min: -MAX_DURATION_MS, max: MAX_DURATION_MS }),
-	),
-	parts: fc.array(
-		fc.tuple(
-			fc.oneof(fc.integer({ min: 0, max: 1000 }), fc.integer({ min: 0, max: 400_000_000 })),
-			fc.integer({ min: 0, max: 6 }),
+const durationHistory: Gen.Arbitrary<DurationHistory> = Gen.all({
+	ms: Gen.oneOf(
+		Gen.pick([0, 1, 1000, 60_000, MAX_DURATION_MS]),
+		Gen.int(-MAX_DURATION_MS, MAX_DURATION_MS),
+		// Whole years, weeks and days, which a uniform draw over the int64 range almost never hits.
+		Gen.map(
+			Gen.all([Gen.int(-200, 200), Gen.pick([31_536_000_000, 604_800_000, 86_400_000])]),
+			([n, unit]) => Num.multiply(n, unit),
 		),
-		{ minLength: 1, maxLength: 4 },
 	),
+	parts: Gen.array(Gen.all([Gen.oneOf(Gen.int(0, 1000), Gen.int(0, 400_000_000)), Gen.int(0, 6)]), {
+		minLength: 1,
+		maxLength: 4,
+	}),
 	// Neither a unit duration nor a number: no duration at all.
-	junk: fc.constantFrom("", "1.5m", "-1m", "1m ", "m", "1mm", "1M", "1h-1m", "0x1m"),
-	plain: fc.record({
-		int: fc.integer({ min: 0, max: 2 ** 20 }),
-		frac: fc.constantFrom("", "0", "5", "25", "125", "001", "999"),
-		form: fc.constantFrom<PlainForm>(
-			"decimal",
-			"hex",
-			"octal",
-			"exponent",
-			"separated",
-			"int64 edge",
-			"overflow",
-		),
+	junk: Gen.pick(["", "1.5m", "-1m", "1m ", "m", "1mm", "1M", "1h-1m", "0x1m"]),
+	plain: Gen.all({
+		int: Gen.int(0, 2 ** 20),
+		frac: Gen.pick(["", "0", "5", "25", "125", "001", "999"]),
+		form: Gen.pick(["decimal", "hex", "octal", "exponent", "separated", "int64 edge", "overflow"]),
 	}),
 })
 
@@ -1219,22 +1263,35 @@ const unitParts = (h: DurationHistory) => h.parts.map(([count, u]) => [count, UN
 const unitsInOrder = (h: DurationHistory) =>
 	h.parts.every(([, u], i) => i === 0 || u > (h.parts[i - 1]?.[1] ?? UNIT_NAMES.length))
 
-oracleProperty({
+Oracle.test({
 	id: "duration-spelling",
-	law: {
-		statement:
-			'For every duration of -MAX..MAX ms (Go\'s int64 nanoseconds), formatDuration spells it as Prometheus does (each unit from y down to ms that it holds, largest first, "0s" for zero, a leading "-" when negative), and parseDurationMs reads every non-negative spelling back to its milliseconds.',
-		authority:
-			'literals.ts formatDuration JSDoc: "Prometheus\' canonical spelling of a duration, the inverse of `parseDurationMs`"; parser.test.ts "formats negative durations so they parse back"; Prometheus model.Duration.String.',
-		limits: "None within the int64 range.",
-	},
+	statement:
+		'For every duration of -MAX..MAX ms (Go\'s int64 nanoseconds), formatDuration spells it as Prometheus does (a whole number of years as y, else a whole number of weeks as w, else each unit from d down to ms that it holds, largest first, "0s" for zero, a leading "-" when negative), and parseDurationMs reads every non-negative spelling back to its milliseconds.',
+	authority:
+		'literals.ts formatDuration JSDoc: "Prometheus\' canonical spelling of a duration, the inverse of `parseDurationMs`"; parser.test.ts "formats negative durations so they parse back"; Prometheus model.Duration.String.',
+	limits: "None within the int64 range.",
 	owns: ["src/literals.ts#formatDuration"],
 	histories: {
 		arbitrary: durationHistory,
 		runs: 200,
-		fixedSeeds: [1],
-		states: ["zero", "negative", "longest"],
+		seed: 1,
+		states: ["zero", "negative", "longest", "whole years", "whole weeks", "days past weeks"],
 		constructed: [
+			{
+				name: "a whole number of years",
+				enters: ["whole years"],
+				build: (h: DurationHistory): DurationHistory => ({ ...h, ms: 2 * 31_536_000_000 }),
+			},
+			{
+				name: "a whole number of weeks",
+				enters: ["whole weeks"],
+				build: (h: DurationHistory): DurationHistory => ({ ...h, ms: 2 * 604_800_000 }),
+			},
+			{
+				name: "90 days",
+				enters: ["days past weeks"],
+				build: (h: DurationHistory): DurationHistory => ({ ...h, ms: 90 * 86_400_000 }),
+			},
 			{
 				name: "zero",
 				enters: ["zero"],
@@ -1252,45 +1309,60 @@ oracleProperty({
 			},
 		],
 	},
+	resolve: (h: DurationHistory) => h,
 	model: (h) => ({ text: durationSpelling(h.ms), back: h.ms < 0 ? null : h.ms }),
 	reached: (h) => [
 		...(h.ms === 0 ? ["zero"] : []),
 		...(h.ms < 0 ? ["negative"] : []),
 		...(h.ms === MAX_DURATION_MS ? ["longest"] : []),
+		...(h.ms > 0 && h.ms % 31_536_000_000 === 0 ? ["whole years"] : []),
+		...(h.ms > 0 && h.ms % 31_536_000_000 !== 0 && h.ms % 604_800_000 === 0 ? ["whole weeks"] : []),
+		...(h.ms > 604_800_000 && h.ms % 604_800_000 !== 0 ? ["days past weeks"] : []),
 	],
-	driver: (h, observe) => {
+	run: Oracle.trace((h: DurationHistory, observe) => {
 		const text = formatDuration(h.ms)
 		observe("format", text)
 		observe("back", h.ms < 0 ? null : (parseDurationMs(text) ?? "undefined"))
-	},
-	check: (_h, trace, expected) =>
-		differs("format", "spelling", valueAt(trace, "format"), expected.text) ??
-		differs("back", "inverse", valueAt(trace, "back"), expected.back) ??
-		pass,
+	}),
+	check: (_h, trace: ReadonlyArray<Oracle.Observation>, expected) =>
+		Oracle.first(
+			Oracle.differs("format / spelling", valueAt(trace, "format"), expected.text),
+			Oracle.differs("back / inverse", valueAt(trace, "back"), expected.back),
+		),
 	calibrations: [
 		{
 			name: "units in the wrong order",
-			law: "spelling",
-			history: { constructed: "negative" },
+			label: "format / spelling",
+			history: "negative",
 			corrupt: (trace) => replace(trace, "format", "-30s1m"),
+		},
+		{
+			name: "weeks when they do not divide the duration",
+			label: "format / spelling",
+			history: "90 days",
+			corrupt: (trace) => replace(trace, "format", "12w6d"),
+		},
+		{
+			name: "days when weeks divide the duration",
+			label: "format / spelling",
+			history: "a whole number of weeks",
+			corrupt: (trace) => replace(trace, "format", "14d"),
 		},
 	],
 })
 
-oracleProperty({
+Oracle.test({
 	id: "duration-parse",
-	law: {
-		statement:
-			"For every unit duration text (counts with units y, w, d, h, m, s, ms), parseDurationMs returns the sum of its parts when the units come largest first, each once, and the sum fits Go's int64 nanoseconds, and undefined otherwise; for every plain number of seconds (decimal, hex, leading-zero octal, exponent, _ between digits), it returns the seconds in whole milliseconds.",
-		authority:
-			'Prometheus docs, Time durations: "Units must be ordered from the longest to the shortest. A given unit must only appear once"; literals.ts parseDurationMs and parsePlainNumber JSDoc ("as Go reads it: exponents, and `_` only between digits") and the octal comment; parser.test.ts "refuses durations past Go\'s int64 nanoseconds".',
-		limits: "Plain numbers are integers below 2^20 seconds, fractions of at most three digits, and exponent e3.",
-	},
+	statement:
+		"For every unit duration text (counts with units y, w, d, h, m, s, ms), parseDurationMs returns the sum of its parts when the units come largest first, each once, and the sum fits Go's int64 nanoseconds, and undefined otherwise; for every plain number of seconds (decimal, hex, leading-zero octal, exponent, _ between digits), it returns the seconds in whole milliseconds.",
+	authority:
+		'Prometheus docs, Time durations: "Units must be ordered from the longest to the shortest. A given unit must only appear once"; literals.ts parseDurationMs and parsePlainNumber JSDoc ("as Go reads it: exponents, and `_` only between digits") and the octal comment; parser.test.ts "refuses durations past Go\'s int64 nanoseconds".',
+	limits: "Plain numbers are integers below 2^20 seconds, fractions of at most three digits, and exponent e3.",
 	owns: ["src/literals.ts#parseDurationMs"],
 	histories: {
 		arbitrary: durationHistory,
 		runs: 200,
-		fixedSeeds: [1],
+		seed: 1,
 		states: ["out of order", "too long", "in order", "seconds out of range", "not a duration"],
 		constructed: [
 			{
@@ -1342,6 +1414,7 @@ oracleProperty({
 			},
 		],
 	},
+	resolve: (h: DurationHistory) => h,
 	model: (h) => {
 		const total = durationValue(unitParts(h))
 		return {
@@ -1356,24 +1429,25 @@ oracleProperty({
 		...(unitsInOrder(h) ? ["in order"] : ["out of order"]),
 		...(unitsInOrder(h) && durationValue(unitParts(h)) > MAX_DURATION_MS ? ["too long"] : []),
 	],
-	driver: (h, observe) => {
+	run: Oracle.trace((h: DurationHistory, observe) => {
 		const text = unitParts(h)
 			.map(([count, unit]) => `${count}${unit}`)
 			.join("")
 		observe("units", parseDurationMs(text) ?? "undefined")
 		observe("plain", parseDurationMs(plainDuration(h.plain).text) ?? "undefined")
 		observe("junk", parseDurationMs(h.junk) ?? "undefined")
-	},
-	check: (_h, trace, expected) =>
-		differs("units", "unit durations", valueAt(trace, "units"), expected.units) ??
-		differs("plain", "seconds", valueAt(trace, "plain"), expected.plain) ??
-		differs("junk", "unit durations", valueAt(trace, "junk"), expected.junk) ??
-		pass,
+	}),
+	check: (_h, trace: ReadonlyArray<Oracle.Observation>, expected) =>
+		Oracle.first(
+			Oracle.differs("units / unit durations", valueAt(trace, "units"), expected.units),
+			Oracle.differs("plain / seconds", valueAt(trace, "plain"), expected.plain),
+			Oracle.differs("junk / unit durations", valueAt(trace, "junk"), expected.junk),
+		),
 	calibrations: [
 		{
 			name: "out-of-order units accepted",
-			law: "unit durations",
-			history: { constructed: "out of order" },
+			label: "units / unit durations",
+			history: "out of order",
 			corrupt: (trace) => replace(trace, "units", 3_660_000),
 		},
 	],

@@ -11,12 +11,14 @@ import type {
 	SelectorRequest,
 	SeriesData,
 } from "@maple/promql"
-import { Array as Arr, Order, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Order, Record as Rec } from "effect"
 import { compile } from "@maple-dev/effect-orm/clickhouse"
 import type { OrgId } from "@maple/primitives"
 import {
 	METRIC_UNIT_SEPARATOR,
 	type PromqlCatalogRow,
+	type PromqlExemplarsRow,
+	promqlExemplarsQuery,
 	type PromqlSelectorRow,
 	type PromqlSeriesLabelsRow,
 	type PromqlStoredMetric,
@@ -24,22 +26,27 @@ import {
 	type PromqlPushdownRow,
 	promqlCatalogQuery,
 	type PromqlPushdownOpts,
+	type PromqlSelectorSource,
 	promqlPushdownGroupQuery,
 	promqlPushdownSeriesQuery,
 	promqlSelectorQuery,
 	promqlSeriesLabelsQuery,
+	TARGET_INFO_METRIC,
 } from "../ch/queries/promql"
 import {
 	attributeLeCondition,
 	formatLe,
+	type LabelColumns,
 	labelValueExpr,
 	leCondition,
 	matcherCondition,
 	seriesLabels,
 	seriesMatchesAll,
+	TARGET_INFO_NAME,
 } from "./labels"
 import {
 	type CatalogMetric,
+	matchesValue,
 	type MetricComponent,
 	type MetricTable,
 	type OtelMetricType,
@@ -54,17 +61,21 @@ export interface SelectorPlanOptions {
 }
 
 export interface SelectorPlan {
-	readonly table: MetricTable
+	readonly table: PromqlSelectorSource
 	readonly component: MetricComponent
 	/** Stored name to the Prometheus name its series carry. */
 	readonly promNames: ReadonlyMap<string, string>
 	readonly compiled: ReturnType<typeof compileSelector>
 }
 
+/** A matcher on a series without a bucket bound, whose `le` is an attribute: every one runs in SQL. */
+const unboundedCondition = ($: LabelColumns, matcher: LabelMatcher) =>
+	matcher.name === "le" ? attributeLeCondition($, matcher) : matcherCondition($, matcher)
+
 const compileSelector = (
 	request: SelectorRequest,
 	group: {
-		readonly table: MetricTable
+		readonly table: PromqlSelectorSource
 		readonly component: MetricComponent
 		readonly targets: ReadonlyArray<PromNameTarget>
 	},
@@ -79,8 +90,12 @@ const compileSelector = (
 			widthMs: request.widthMs,
 			needsValues: request.needsValues,
 			accumulateDeltas: request.accumulateDeltas === true,
-			limit: options.maxSeries + 1,
-			conditions: ($) => Arr.map(labelMatchers, (m) => matcherCondition($, m)),
+			limit: Num.increment(options.maxSeries),
+			// A bucket's `le` is its bound (`boundConditions`); elsewhere it filters here, before the limit.
+			conditions: ($) =>
+				Arr.map(labelMatchers, (m) =>
+					group.component === "bucket" ? matcherCondition($, m) : unboundedCondition($, m),
+				),
 			boundConditions: (le) =>
 				Arr.map(
 					Arr.filter(labelMatchers, (m) => m.name === "le"),
@@ -126,21 +141,46 @@ export const groupTargets = (
 	return [...groups.values()]
 }
 
-/** One compiled query per (table, component) the selector's name resolves to; none when nothing matches. */
+/**
+ * Whether a selector names `target_info` exactly. A regex or a missing name does not read it: those
+ * select stored metrics today, and the synthesized series must not change what they return.
+ */
+export const selectsTargetInfo = (matchers: ReadonlyArray<LabelMatcher>): boolean => {
+	const names = Arr.filter(matchers, (m) => m.name === "__name__")
+	return (
+		Arr.some(names, (m) => m.op === "=" && m.value === TARGET_INFO_NAME) &&
+		Arr.every(names, (m) => matchesValue(m, TARGET_INFO_NAME))
+	)
+}
+
+/** The synthesized `target_info`: one query over every metric table, read like a gauge. */
+const targetInfoPlan = (request: SelectorRequest, options: SelectorPlanOptions): SelectorPlan => ({
+	table: TARGET_INFO_NAME,
+	component: "value",
+	promNames: new Map([[TARGET_INFO_METRIC, TARGET_INFO_NAME]]),
+	compiled: compileSelector(request, { table: TARGET_INFO_NAME, component: "value", targets: [] }, options),
+})
+
+/**
+ * One compiled query per (table, component) the selector's name resolves to, and one more for
+ * `target_info`, beside a stored metric of that name; none when nothing matches.
+ */
 export const buildSelectorQueries = (
 	request: SelectorRequest,
 	catalog: ReadonlyArray<CatalogMetric>,
 	options: SelectorPlanOptions,
-): ReadonlyArray<SelectorPlan> =>
-	Arr.map(groupTargets(resolveSelectorName(nameMatchersOf(request), catalog)), (group) => {
-		const promNames = new Map(Arr.map(group.targets, (t) => [targetKey(t), t.promName] as const))
-		return {
+): ReadonlyArray<SelectorPlan> => {
+	const stored = Arr.map(
+		groupTargets(resolveSelectorName(nameMatchersOf(request), catalog)),
+		(group): SelectorPlan => ({
 			table: group.table,
 			component: group.component,
-			promNames,
+			promNames: new Map(Arr.map(group.targets, (t) => [targetKey(t), t.promName] as const)),
 			compiled: compileSelector(request, group, options),
-		}
-	})
+		}),
+	)
+	return selectsTargetInfo(request.matchers) ? [...stored, targetInfoPlan(request, options)] : stored
+}
 
 /** ClickHouse prints the bucket bound with `toString`: `inf` for +Inf. */
 export const parseLe = (text: string): number => {
@@ -247,11 +287,11 @@ const compilePushdown = (
 	byLabels: ReadonlyArray<string>,
 	options: SelectorPlanOptions,
 ) => {
-	const originMs = request.startMs - request.offsetMs
-	const lastEnd = originMs + (request.steps - 1) * request.stepMs
+	const originMs = Num.subtract(request.startMs, request.offsetMs)
+	const lastEnd = Num.sum(originMs, Num.multiply(Num.decrement(request.steps), request.stepMs))
 	const params = {
 		orgId: options.orgId,
-		startMs: originMs - request.rangeMs,
+		startMs: Num.subtract(originMs, request.rangeMs),
 		endMs: lastEnd,
 		originMs,
 		timeOriginMs: originMs,
@@ -264,9 +304,9 @@ const compilePushdown = (
 		func: request.func,
 		rangeMs: request.rangeMs,
 		steps: request.steps,
-		stepBuckets: request.steps === 1 ? 1 : request.stepMs / request.widthMs,
-		rangeBuckets: request.rangeMs / request.widthMs,
-		limit: options.maxSeries + 1,
+		stepBuckets: request.steps === 1 ? 1 : Num.divideUnsafe(request.stepMs, request.widthMs),
+		rangeBuckets: Num.divideUnsafe(request.rangeMs, request.widthMs),
+		limit: Num.increment(options.maxSeries),
 		conditions: ($) => Arr.map(labelMatchers, (m) => matcherCondition($, m)),
 		boundConditions: (le) =>
 			Arr.map(
@@ -306,12 +346,14 @@ export const buildPushdownQuery = (
 	)
 	const target = targets[0]
 	if (targets.length !== 1 || target === undefined) return undefined
+	// A stored `target_info` is read beside the synthesized one, which only the selector read builds.
+	if (selectsTargetInfo(request.matchers)) return undefined
 	const labelMatchers = Arr.filter(request.matchers, (m) => m.name !== "__name__")
 	if (Arr.some(labelMatchers, (m) => m.name === "le")) return undefined
 	// Grouping reads `le` from the bucket bound; an `le` attribute on other data is not supported.
 	if (request.aggregation?.by.includes("le") === true && target.component !== "bucket") return undefined
-	if (request.widthMs <= 0 || request.rangeMs % request.widthMs !== 0) return undefined
-	if (request.steps > 1 && request.stepMs % request.widthMs !== 0) return undefined
+	if (request.widthMs <= 0 || Num.remainder(request.rangeMs, request.widthMs) !== 0) return undefined
+	if (request.steps > 1 && Num.remainder(request.stepMs, request.widthMs) !== 0) return undefined
 	const byLabels = Arr.filter(request.aggregation?.by ?? [], (name) => name !== "le" && name !== "__name__")
 	return {
 		promName: target.promName,
@@ -460,7 +502,10 @@ export const buildSeriesLabelsQueries = (
 			]
 		}
 		const keys = Arr.sort(Arr.dedupe(Arr.map(targets, targetKey)), Order.String)
-		const batches = Arr.take(Arr.chunksOf(keys, Math.max(1, options.maxNameFilter)), options.maxNameReads)
+		const batches = Arr.take(
+			Arr.chunksOf(keys, Num.ReducerMax.combine(1, options.maxNameFilter)),
+			options.maxNameReads,
+		)
 		return Arr.map(batches, (batch) => {
 			const inBatch = new Set(batch)
 			const batchTargets = Arr.filter(targets, (t) => inBatch.has(targetKey(t)))
@@ -501,3 +546,188 @@ export const toSeriesLabels = (
 			}),
 		),
 	)
+
+export interface ExemplarsPlan {
+	readonly table: MetricTable
+	/** Stored identity (name and unit) to the Prometheus name its exemplars are reported under. */
+	readonly promNames: ReadonlyMap<string, string>
+	readonly compiled: ReturnType<typeof compileExemplars>
+}
+
+export interface ExemplarsOptions {
+	readonly orgId: OrgId
+	/** Exemplars one series returns at most, spread over the range. */
+	readonly perSeries: number
+	/** Series one table read returns at most. */
+	readonly limit: number
+}
+
+/** The slot width that leaves a series at most `perSeries` exemplars over the window. */
+const exemplarSlotMs = (window: { readonly startMs: number; readonly endMs: number }, perSeries: number) =>
+	Math.ceil(
+		Num.divideUnsafe(
+			Num.increment(Num.subtract(window.endMs, window.startMs)),
+			Num.ReducerMax.combine(1, perSeries),
+		),
+	)
+
+/** Tables whose bucket bound is a column: `le` is not a label of their exemplar series. */
+const hasBucketBounds = (table: MetricTable) =>
+	table === "metrics_histogram" || table === "metrics_exponential_histogram"
+
+const compileExemplars = (
+	table: MetricTable,
+	targets: ReadonlyArray<PromNameTarget>,
+	matchers: ReadonlyArray<LabelMatcher>,
+	window: { readonly startMs: number; readonly endMs: number },
+	options: ExemplarsOptions,
+) =>
+	compile(
+		promqlExemplarsQuery({
+			table,
+			metrics: storedMetrics(targets),
+			// A histogram's exemplars are its datapoint's, so `le` narrows none; elsewhere it is a label.
+			conditions: ($) =>
+				Arr.map(
+					Arr.filter(matchers, (m) => m.name !== "__name__"),
+					(m) => (hasBucketBounds(table) ? matcherCondition($, m) : unboundedCondition($, m)),
+				),
+			slotMs: exemplarSlotMs(window, options.perSeries),
+			limit: options.limit,
+		}),
+		{ orgId: options.orgId, startMs: window.startMs, endMs: window.endMs },
+	)
+
+/**
+ * The exemplar reads of one selector: one per table, over the stored metrics its name resolves to.
+ * An exemplar belongs to a datapoint, so a histogram selected under several of its names (`_bucket`,
+ * `_count`, `_sum`) reports its exemplars once, under the first, and a `_bucket` series has no `le`.
+ */
+export const buildExemplarQueries = (
+	matchers: ReadonlyArray<LabelMatcher>,
+	window: { readonly startMs: number; readonly endMs: number },
+	catalog: ReadonlyArray<CatalogMetric>,
+	options: ExemplarsOptions,
+): ReadonlyArray<ExemplarsPlan> => {
+	const resolved = resolveSelectorName(
+		Arr.filter(matchers, (m) => m.name === "__name__"),
+		catalog,
+	)
+	const targets = Arr.dedupeWith(resolved, (a, b) => a.table === b.table && targetKey(a) === targetKey(b))
+	return Arr.map(Arr.dedupe(Arr.map(targets, (t) => t.table)), (table) => {
+		const inTable = Arr.filter(targets, (t) => t.table === table)
+		return {
+			table,
+			promNames: new Map(Arr.map(inTable, (t) => [targetKey(t), t.promName] as const)),
+			compiled: compileExemplars(table, inTable, matchers, window, options),
+		}
+	})
+}
+
+/** One observation an SDK sampled, with the trace it was recorded in. */
+export interface PromqlExemplar {
+	readonly timestampMs: number
+	readonly value: number
+	readonly traceId: string
+	readonly spanId: string
+}
+
+export interface PromqlExemplarSeries {
+	/** The stored series the exemplars were recorded for; a histogram's names share one. */
+	readonly source: string
+	readonly labels: Readonly<Record<string, string>>
+	/** In time order. */
+	readonly exemplars: ReadonlyArray<PromqlExemplar>
+}
+
+/** The exemplar rows of a selector as series; every matcher is checked again on the labels. */
+export const toExemplarSeries = (
+	matchers: ReadonlyArray<LabelMatcher>,
+	results: ReadonlyArray<{
+		readonly plan: ExemplarsPlan
+		readonly rows: ReadonlyArray<PromqlExemplarsRow>
+	}>,
+): ReadonlyArray<PromqlExemplarSeries> =>
+	Arr.flatMap(results, ({ plan, rows }) => {
+		// An exemplar belongs to the whole datapoint, so a bucket bound selects none away.
+		const checked = hasBucketBounds(plan.table) ? Arr.filter(matchers, (m) => m.name !== "le") : matchers
+		return Arr.flatMap(rows, (row): ReadonlyArray<PromqlExemplarSeries> => {
+			const promName = plan.promNames.get(row.metricName)
+			if (promName === undefined) return []
+			const labels = seriesLabels({
+				promName,
+				serviceName: row.serviceName,
+				attributes: row.attributes,
+				resourceAttributes: row.resourceAttributes,
+				le: undefined,
+			})
+			if (!seriesMatchesAll(row, labels, checked)) return []
+			const exemplars = Arr.map(row.timestamps, (timestampMs, i): PromqlExemplar => ({
+				timestampMs,
+				value: row.values[i] ?? 0,
+				traceId: row.traceIds[i] ?? "",
+				spanId: row.spanIds[i] ?? "",
+			}))
+			return [
+				{
+					source: Arr.join([plan.table, row.metricName, row.labelKey], "\u0000"),
+					labels,
+					exemplars: Arr.sort(
+						exemplars,
+						Order.mapInput(Order.Number, (e: PromqlExemplar) => e.timestampMs),
+					),
+				},
+			]
+		})
+	})
+
+/** The read's pick within a slot: the highest value, then the latest, then by its ids. */
+const byPick = Order.combine(
+	Order.combine(
+		Order.mapInput(Order.Number, (e: PromqlExemplar) => e.value),
+		Order.mapInput(Order.Number, (e: PromqlExemplar) => e.timestampMs),
+	),
+	Order.combine(
+		Order.mapInput(Order.String, (e: PromqlExemplar) => e.traceId),
+		Order.mapInput(Order.String, (e: PromqlExemplar) => e.spanId),
+	),
+)
+
+/**
+ * Series that report one label set (two stored metrics behind one Prometheus name) as one series,
+ * each slot keeping its highest value as one stored series' read does. The first one's place stands.
+ */
+export const mergeExemplarSeries = (
+	series: ReadonlyArray<PromqlExemplarSeries>,
+	window: { readonly startMs: number; readonly endMs: number },
+	perSeries: number,
+): ReadonlyArray<PromqlExemplarSeries> => {
+	const slotMs = exemplarSlotMs(window, perSeries)
+	const slotOf = (e: PromqlExemplar) =>
+		String(Math.floor(Num.divideUnsafe(Num.subtract(e.timestampMs, window.startMs), slotMs)))
+	// seriesLabels sorts its names. Each part carries its length, so no value can pass for a label.
+	const groups = Arr.groupBy(series, (s) =>
+		Arr.join(
+			Arr.map(
+				Rec.toEntries(s.labels),
+				([name, value]) => `${name.length}:${name}${value.length}:${value}`,
+			),
+			"",
+		),
+	)
+	return Arr.map(Rec.values(groups), (same) => {
+		const [first, ...rest] = same
+		if (rest.length === 0) return first
+		const slots = Arr.groupBy(
+			Arr.flatMap(same, (s) => s.exemplars),
+			slotOf,
+		)
+		return {
+			...first,
+			exemplars: Arr.sort(
+				Arr.map(Rec.values(slots), (slot) => Arr.max(slot, byPick)),
+				Order.mapInput(Order.Number, (e: PromqlExemplar) => e.timestampMs),
+			),
+		}
+	})
+}

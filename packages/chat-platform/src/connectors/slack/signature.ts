@@ -9,6 +9,7 @@
  * string is `v0:{X-Slack-Request-Timestamp}:{raw body}`, the digest is HMAC-SHA256 keyed with the
  * app's Signing Secret, and `X-Slack-Signature` carries it as `v0=` plus lowercase hex.
  */
+import * as Num from "effect/Number"
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { MAX_TIMESTAMP_SKEW_SECONDS, SIGNATURE_VERSION } from "./api"
 
@@ -46,7 +47,7 @@ export const verifySlackSignature = (input: SignatureInput): SignatureVerdict =>
 	// Digits only: `Number` would accept `1e9`, ` 12`, `0x…` and `Infinity`, and a timestamp that
 	// parses to something Slack would never send is a request to refuse, not one to interpret.
 	if (!/^\d+$/.test(input.timestamp)) return rejected("malformed timestamp")
-	const skew = Math.abs(input.now / 1000 - Number(input.timestamp))
+	const skew = Math.abs(Num.subtract(Num.divideUnsafe(input.now, 1000), Number(input.timestamp)))
 	if (skew > MAX_TIMESTAMP_SKEW_SECONDS) return rejected("stale timestamp")
 	// Checked before the compare so the constant-time compare gets two buffers of equal length; an
 	// unequal-length `timingSafeEqual` throws, and catching that would leak the length through the

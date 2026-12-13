@@ -23,10 +23,8 @@ import {
 	VercelTeam,
 	type VercelConnectRequest,
 	type VercelDrainState,
-	type VercelProjectScope,
 	type VercelSettingsRequest,
 } from "@maple/domain/http"
-import { hashIngestKey } from "@maple/backend/platform/credential-tokens"
 import { ingestKeyLookupHmacKey } from "@maple/backend/platform/Crypto"
 import type { MapleDb } from "@maple/db/client"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -38,6 +36,7 @@ import {
 	type VercelDeploymentRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	Context,
@@ -49,7 +48,6 @@ import {
 	Result,
 	Schema,
 	Array as Arr,
-	Record as Rec,
 	String as Str,
 } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
@@ -63,7 +61,6 @@ import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysS
 import {
 	deleteSourcesOf,
 	integrationSourceName,
-	publicSourceId,
 	upsertWithSource,
 } from "@maple/backend/services/integrations/integration-sources"
 import { leaseStillOurs } from "./lease"
@@ -78,22 +75,25 @@ import {
 } from "./poller"
 import { releaseVercelCostSources, removeVercelCostSources } from "../cost/vercel-cost-sources"
 import {
-	createDrain,
-	deleteDrain,
 	listDeployments,
-	listDrains,
 	listProjects,
 	listTeams,
-	updateDrain,
 	VercelApiError,
 	type VercelDeploymentInfo,
-	type VercelDrainBody,
-	type VercelDrainInfo,
-	type VercelListedDrain,
 	type VercelProjectListing,
 	type VercelTeamInfo,
 } from "./vercel/api"
 import { openVercelToken } from "./vercel/token"
+import {
+	makeVercelDrains,
+	DRAIN_KINDS,
+	firstError,
+	isFatal,
+	type DrainOwner,
+	type DrainOutcomes,
+	type VercelForwarding,
+} from "./vercel/drains"
+export type { VercelForwarding } from "./vercel/drains"
 
 /** What a connection forgets when it moves to another team: that team's drains and deployments. */
 const NEW_TEAM_RESET = {
@@ -113,14 +113,14 @@ const NEW_TEAM_RESET = {
 	deploymentsWatermarkAt: null,
 } as const
 
-const DISCOVERY_TTL_MS = 60 * 60_000
-const LEASE_MS = 4 * 60_000
+const DISCOVERY_TTL_MS = Num.multiply(60, 60_000)
+const LEASE_MS = Num.multiply(4, 60_000)
 /** One org's pass must end inside its lease; what is left resumes next tick. */
 const POLL_BUDGET = Duration.seconds(150)
 
 /** Deployment state changes after creation, so each read re-covers the last hour. */
-const DEPLOYMENT_LOOKBACK_MS = 60 * 60_000
-const INITIAL_DEPLOYMENTS_MS = 7 * 24 * 60 * 60_000
+const DEPLOYMENT_LOOKBACK_MS = Num.multiply(60, 60_000)
+const INITIAL_DEPLOYMENTS_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
 const DEPLOYMENT_PAGES_PER_TICK = 5
 const DEPLOYMENTS_KEPT_PER_PROJECT = 50
 const ORG_CONCURRENCY = 3
@@ -132,161 +132,6 @@ const SYSTEM_USER_ID = decodeUserId("system-vercel-integration")
 
 const toPersistenceError = makePersistenceErrorMapper(IntegrationsPersistenceError, "Vercel database error")
 
-type DrainKind = "logs" | "traces" | "aiGateway" | "speedInsights" | "webAnalytics" | "auditLog"
-const DRAIN_KINDS: ReadonlyArray<DrainKind> = [
-	"logs",
-	"traces",
-	"aiGateway",
-	"speedInsights",
-	"webAnalytics",
-	"auditLog",
-]
-
-interface DrainSpec {
-	/** Vercel's schema key and version. */
-	readonly schema: string
-	readonly version: string
-	readonly name: string
-	readonly path: string
-	/** The connection's switch and the column with the drain's id. */
-	readonly enabled: keyof VercelForwarding
-	readonly storedId: keyof VercelConnectionRow
-	/** Only logs and traces take the sampling rate: cost, Web Vitals and visitor counts stay exact. */
-	readonly sampled: boolean
-	/** Forwards the whole team whatever the project scope (the audit log has no projects). */
-	readonly teamWide: boolean
-	/** Opt-in, and may need a plan the team lacks: Vercel refusing it marks only this drain. */
-	readonly optIn: boolean
-}
-
-const DRAINS = {
-	logs: {
-		schema: "log",
-		version: "v1",
-		name: "Maple logs",
-		path: "/v1/logpush/vercel",
-		enabled: "logsEnabled",
-		storedId: "logDrainId",
-		sampled: true,
-		teamWide: false,
-		optIn: false,
-	},
-	traces: {
-		schema: "trace",
-		version: "v1",
-		name: "Maple traces",
-		path: "/v1/traces",
-		enabled: "tracesEnabled",
-		storedId: "traceDrainId",
-		sampled: true,
-		teamWide: false,
-		optIn: false,
-	},
-	aiGateway: {
-		schema: "ai_gateway",
-		version: "v1",
-		name: "Maple AI Gateway",
-		path: "/v1/vercel/ai-gateway",
-		enabled: "aiGatewayEnabled",
-		storedId: "aiGatewayDrainId",
-		sampled: false,
-		teamWide: false,
-		optIn: false,
-	},
-	speedInsights: {
-		schema: "speed_insights",
-		version: "v1",
-		name: "Maple Speed Insights",
-		path: "/v1/vercel/speed-insights",
-		enabled: "speedInsightsEnabled",
-		storedId: "speedInsightsDrainId",
-		sampled: false,
-		teamWide: false,
-		optIn: true,
-	},
-	webAnalytics: {
-		schema: "analytics",
-		version: "v2",
-		name: "Maple Web Analytics",
-		path: "/v1/vercel/web-analytics",
-		enabled: "webAnalyticsEnabled",
-		storedId: "webAnalyticsDrainId",
-		sampled: false,
-		teamWide: false,
-		optIn: true,
-	},
-	auditLog: {
-		schema: "audit_log",
-		version: "v1",
-		name: "Maple audit log",
-		path: "/v1/vercel/audit-log",
-		enabled: "auditLogEnabled",
-		storedId: "auditLogDrainId",
-		sampled: false,
-		teamWide: true,
-		optIn: true,
-	},
-} as const satisfies Record<DrainKind, DrainSpec>
-
-const sampled = (kind: DrainKind, forwarding: VercelForwarding) =>
-	DRAINS[kind].sampled && forwarding.samplingRate < 1
-
-const drainScope = (kind: DrainKind, forwarding: VercelForwarding): VercelProjectScope =>
-	DRAINS[kind].teamWide ? "all" : forwarding.projectScope
-
-/** What the drains forward: the part of the connection a drain body is built from. */
-export interface VercelForwarding {
-	readonly projectScope: VercelProjectScope
-	readonly projectIds: ReadonlyArray<string>
-	readonly samplingRate: number
-	readonly logsEnabled: boolean
-	readonly tracesEnabled: boolean
-	readonly aiGatewayEnabled: boolean
-	readonly speedInsightsEnabled: boolean
-	readonly webAnalyticsEnabled: boolean
-	readonly auditLogEnabled: boolean
-}
-
-/** The connection fields a reconcile reads. */
-type DrainOwner = Pick<VercelConnectionRow, "orgId" | "teamId" | (typeof DRAINS)[DrainKind]["storedId"]>
-
-/** The drains' header values, and the hash stored once every drain carries them. */
-interface DrainKey {
-	readonly key: string
-	readonly sourceId: string
-	readonly hash: string
-}
-
-interface DrainOutcome {
-	readonly id: string | null
-	readonly state: VercelDrainState | null
-	/** Created, patched or deleted something on this run. */
-	readonly changed: boolean
-	readonly error: VercelApiError | null
-}
-
-type DrainOutcomes = Readonly<Record<DrainKind, DrainOutcome>>
-
-const firstError = (outcomes: DrainOutcomes) =>
-	Arr.reduce<DrainKind, VercelApiError | null>(
-		DRAIN_KINDS,
-		null,
-		(found, kind) => found ?? outcomes[kind].error,
-	)
-
-const drainState = (drain: VercelDrainInfo): VercelDrainState => {
-	const status =
-		drain.status === "enabled" || drain.status === "disabled" || drain.status === "errored"
-			? drain.status
-			: "unknown"
-	return { status, lastError: status === "enabled" ? null : drain.disabledReason }
-}
-
-/** Failures that end the pass instead of being recorded on one drain. */
-const isFatal = (error: VercelApiError) => error.kind === "unauthorized" || error.kind === "rate_limited"
-/** Vercel declining a request it understood, e.g. a product or plan the team lacks. */
-const isRefusal = (error: VercelApiError) =>
-	error.status !== undefined && error.status >= 400 && error.status < 500 && !isFatal(error)
 /** A token that cannot list its own team's projects or deployments has lost access. */
 const isTokenRejection = (error: VercelApiError) =>
 	error.kind === "unauthorized" || error.kind === "forbidden"
@@ -300,7 +145,9 @@ const vercelPollFailure = (error: VercelApiError): PollFailure =>
 					_tag: "RateLimited",
 					message: error.message,
 					retryAfterMs:
-						error.retryAfterSeconds === undefined ? undefined : error.retryAfterSeconds * 1000,
+						error.retryAfterSeconds === undefined
+							? undefined
+							: Num.multiply(error.retryAfterSeconds, 1000),
 				}
 			: { _tag: "Upstream", message: error.message }
 
@@ -352,9 +199,6 @@ const validateForwarding = (forwarding: VercelForwarding) =>
 				new IntegrationsValidationError({ message: "Pick at least one Vercel project to forward." }),
 			)
 		: Effect.void
-
-const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
-	a.length === b.length && Arr.join([...a].sort(), "\n") === Arr.join([...b].sort(), "\n")
 
 /** One entry per id; listings that page by time can repeat an item at a page edge. */
 const uniqueById = <A extends { readonly id: string }>(items: ReadonlyArray<A>) => [
@@ -532,286 +376,12 @@ export class VercelIntegrationService extends Context.Service<
 				() => new IntegrationsPersistenceError({ message: "Failed to decrypt the Vercel token" }),
 			)
 
-		/**
-		 * What the drains send as headers: the org's private ingest key and the connection's source
-		 * (`x-maple-source-id`). `hash` covers both, since Vercel's listing does not show the headers
-		 * a drain has.
-		 */
-		const drainKey = Effect.fnUntraced(function* (
-			connection: Pick<VercelConnectionRow, "orgId" | "sourceId">,
-			userId: UserId,
-		) {
-			const { orgId } = connection
-			const keys = yield* ingestKeys.getOrCreate(orgId, userId).pipe(
-				Effect.mapError(
-					(error) =>
-						new IntegrationsPersistenceError({
-							message: `Ingest key unavailable: ${error.message}`,
-						}),
-				),
-			)
-			const sourceId = publicSourceId(connection.sourceId)
-			const key = keys.privateKey
-			return {
-				key,
-				sourceId,
-				hash: hashIngestKey(`${key}:${sourceId}`, lookupHmacKey),
-			} satisfies DrainKey
-		})
-
-		/** The delivery URL of the org's drain; the `maple_org` marker is how Maple finds it again. */
-		const drainEndpoint = (kind: DrainKind, orgId: OrgId) =>
-			`${ingestUrl}${DRAINS[kind].path}?maple_org=${encodeURIComponent(orgId)}`
-
-		const drainBody = (
-			kind: DrainKind,
-			orgId: OrgId,
-			forwarding: VercelForwarding,
-			ingestKey: DrainKey,
-			update: boolean,
-			reenable: boolean,
-		): VercelDrainBody => {
-			const headers = {
-				authorization: `Bearer ${ingestKey.key}`,
-				"x-maple-source-id": ingestKey.sourceId,
-			}
-			const endpoint = drainEndpoint(kind, orgId)
-			const scope = drainScope(kind, forwarding)
-			const sampling = sampled(kind, forwarding)
-				? [{ type: "head_sampling" as const, rate: forwarding.samplingRate }]
-				: // An update must clear a rate set earlier; a create leaves it out.
-					update
-					? []
-					: undefined
-			return {
-				name: DRAINS[kind].name,
-				projects: scope,
-				...(scope === "some"
-					? { projectIds: forwarding.projectIds }
-					: update
-						? { projectIds: null }
-						: undefined),
-				schemas: { [DRAINS[kind].schema]: { version: DRAINS[kind].version } },
-				delivery:
-					kind === "traces"
-						? { type: "otlphttp", endpoint: { traces: endpoint }, encoding: "proto", headers }
-						: {
-								type: "http",
-								endpoint,
-								// Logs arrive as NDJSON, the event drains as plain JSON.
-								encoding: kind === "logs" ? "ndjson" : "json",
-								compression: "none",
-								headers,
-							},
-				...(sampling === undefined ? undefined : { sampling }),
-				// Saving the settings turns a disabled drain back on; the poll leaves the owner's choice alone.
-				...(update && reenable ? { status: "enabled" as const } : undefined),
-			}
-		}
-
-		/** The listed drain differs from the settings in something a PATCH sets. */
-		const drifted = (
-			kind: DrainKind,
-			orgId: OrgId,
-			drain: VercelListedDrain,
-			forwarding: VercelForwarding,
-			reenable: boolean,
-		) => {
-			const [rule, ...more] = drain.sampling
-			const samplingMatches = sampled(kind, forwarding)
-				? rule !== undefined &&
-					more.length === 0 &&
-					rule.type === "head_sampling" &&
-					Math.abs(rule.rate - forwarding.samplingRate) < 1e-6 &&
-					rule.env === undefined &&
-					rule.requestPath === undefined
-				: rule === undefined
-			return (
-				drain.endpoint !== drainEndpoint(kind, orgId) ||
-				(reenable && drain.status === "disabled") ||
-				!samplingMatches ||
-				!sameIds(
-					drain.projectIds,
-					drainScope(kind, forwarding) === "some" ? forwarding.projectIds : [],
-				)
-			)
-		}
-
-		/** Maple's drains of one kind for this org: by endpoint marker, plus the id on record. */
-		const ownDrains = (drains: ReadonlyArray<VercelListedDrain>, kind: DrainKind, owner: DrainOwner) => {
-			const storedId = owner[DRAINS[kind].storedId]
-			return Arr.filter(
-				drains,
-				(drain) =>
-					drain.schemas.includes(DRAINS[kind].schema) &&
-					(drain.endpoint === drainEndpoint(kind, owner.orgId) || drain.id === storedId),
-			)
-		}
-
-		/** Deletes each drain on its own so one failure does not skip the rest; the first failure. */
-		const deleteEach = (token: string, teamId: string, drainIds: ReadonlyArray<string>) =>
-			Effect.forEach(drainIds, (drainId) =>
-				deleteDrain(httpClient, token, teamId, drainId).pipe(
-					Effect.as(null),
-					Effect.catch((error) => Effect.succeed(error)),
-				),
-			).pipe(Effect.map((errors) => Option.getOrNull(Arr.findFirst(errors, (error) => error !== null))))
-
-		const reconcileDrain = Effect.fn("VercelIntegrationService.reconcileDrain")(function* (
-			kind: DrainKind,
-			drains: ReadonlyArray<VercelListedDrain>,
-			owner: DrainOwner & Pick<VercelConnectionRow, "drainKeyHash">,
-			token: string,
-			forwarding: VercelForwarding,
-			ingestKey: DrainKey,
-			reenable: boolean,
-		) {
-			const own = ownDrains(drains, kind, owner)
-			const enabled = forwarding[DRAINS[kind].enabled]
-			yield* Effect.annotateCurrentSpan({
-				"maple.vercel.drain_kind": kind,
-				"maple.vercel.drains_found": own.length,
-			})
-			if (!enabled) {
-				const error = yield* deleteEach(
-					token,
-					owner.teamId,
-					Arr.map(own, (drain) => drain.id),
-				)
-				return { id: null, state: null, changed: own.length > 0, error } satisfies DrainOutcome
-			}
-			const storedId = owner[DRAINS[kind].storedId]
-			const kept =
-				Option.getOrUndefined(Arr.findFirst(own, (drain) => drain.id === storedId)) ??
-				Arr.reduce<VercelListedDrain, VercelListedDrain | undefined>(
-					own,
-					undefined,
-					(newest, drain) =>
-						newest === undefined || drain.createdAt > newest.createdAt ? drain : newest,
-				)
-			const extras = Arr.map(
-				Arr.filter(own, (drain) => drain !== kept),
-				(drain) => drain.id,
-			)
-			const extraError = yield* deleteEach(token, owner.teamId, extras)
-			// Vercel may redact headers in the listing, so the stored hash says whether they are current.
-			const rekey = owner.drainKeyHash !== ingestKey.hash
-			// Every picked project was deleted on Vercel: there is nothing to forward, and no valid body.
-			const nothingPicked =
-				drainScope(kind, forwarding) === "some" && forwarding.projectIds.length === 0
-			const write = nothingPicked
-				? undefined
-				: kept === undefined
-					? createDrain(
-							httpClient,
-							token,
-							owner.teamId,
-							drainBody(kind, owner.orgId, forwarding, ingestKey, false, reenable),
-						)
-					: rekey || drifted(kind, owner.orgId, kept, forwarding, reenable)
-						? updateDrain(
-								httpClient,
-								token,
-								owner.teamId,
-								kept.id,
-								drainBody(kind, owner.orgId, forwarding, ingestKey, true, reenable),
-							).pipe(Effect.map((drain) => ({ ...drain, id: kept.id })))
-						: undefined
-			if (write === undefined) {
-				return {
-					id: kept?.id ?? null,
-					state: kept === undefined ? null : drainState(kept),
-					changed: extras.length > 0,
-					error: extraError,
-				} satisfies DrainOutcome
-			}
-			const written = yield* Effect.result(write)
-			if (
-				Result.isFailure(written) &&
-				kept === undefined &&
-				DRAINS[kind].optIn &&
-				isRefusal(written.failure)
-			) {
-				// Recorded on this drain only: the others converge, and the next run tries again.
-				yield* Effect.annotateCurrentSpan("maple.vercel.drain_refused", written.failure.message)
-				return {
-					id: null,
-					state: {
-						status: "errored",
-						lastError: written.failure.detail ?? written.failure.message,
-					},
-					changed: extras.length > 0,
-					error: extraError,
-				} satisfies DrainOutcome
-			}
-			if (Result.isFailure(written)) {
-				return {
-					id: kept?.id ?? null,
-					state: {
-						status: kept === undefined ? "missing" : drainState(kept).status,
-						lastError: written.failure.message,
-					},
-					changed: extras.length > 0,
-					error: written.failure,
-				} satisfies DrainOutcome
-			}
-			return {
-				id: written.success.id,
-				state: drainState(written.success),
-				changed: true,
-				error: extraError,
-			} satisfies DrainOutcome
-		})
-
-		/**
-		 * Brings Maple's drains for the org on the team in line with `forwarding`: keeps one per
-		 * enabled kind (the one on record, else the newest), deletes the rest, patches drift or a
-		 * rotated key, creates what is missing. Two runs racing leave duplicates the next run deletes.
-		 */
-		const reconcileDrains = Effect.fn("VercelIntegrationService.reconcileDrains")(function* (
-			owner: DrainOwner & Pick<VercelConnectionRow, "drainKeyHash">,
-			token: string,
-			forwarding: VercelForwarding,
-			ingestKey: DrainKey,
-			/** Settings saves turn disabled drains back on; the poll does not. */
-			reenable: boolean,
-		) {
-			const drains = yield* listDrains(httpClient, token, owner.teamId)
-			// One at a time, in `DRAINS` order.
-			return yield* Effect.all(
-				Rec.map(DRAINS, (_, kind) =>
-					reconcileDrain(kind, drains, owner, token, forwarding, ingestKey, reenable),
-				),
-			)
-		})
-
-		/** Deletes every drain Maple made for the org on the team; true when none is left. */
-		const removeDrains = Effect.fn("VercelIntegrationService.removeDrains")(function* (
-			owner: DrainOwner,
-			token: string,
-		) {
-			const removed = yield* listDrains(httpClient, token, owner.teamId).pipe(
-				Effect.flatMap((drains) =>
-					deleteEach(
-						token,
-						owner.teamId,
-						Arr.flatMap(DRAIN_KINDS, (kind) =>
-							Arr.map(ownDrains(drains, kind, owner), (drain) => drain.id),
-						),
-					),
-				),
-				Effect.flatMap((error) => (error === null ? Effect.succeed(true) : Effect.fail(error))),
-				Effect.catch((error) =>
-					Effect.logWarning("vercel drain removal failed", {
-						orgId: owner.orgId,
-						teamId: owner.teamId,
-						error: error.message,
-					}).pipe(Effect.as(false)),
-				),
-			)
-			yield* Effect.annotateCurrentSpan("maple.vercel.drains_removed", removed)
-			return removed
-		})
+		const { drainKey, reconcileDrains, removeDrains } = makeVercelDrains(
+			httpClient,
+			ingestKeys,
+			lookupHmacKey,
+			ingestUrl,
+		)
 
 		/** Records what a reconcile found; the key hash only once every drain carries the key. */
 		const saveOutcomes = (owner: DrainOwner, outcomes: DrainOutcomes, keyHash: string, now: number) =>
@@ -955,7 +525,7 @@ export class VercelIntegrationService extends Context.Service<
 					const kept = new Map<string, number>()
 					const stale = Arr.map(
 						Arr.filter(rows, (row) => {
-							const count = (kept.get(row.projectId) ?? 0) + 1
+							const count = Num.increment(kept.get(row.projectId) ?? 0)
 							kept.set(row.projectId, count)
 							return count > DEPLOYMENTS_KEPT_PER_PROJECT
 						}),
@@ -1487,7 +1057,10 @@ export class VercelIntegrationService extends Context.Service<
 				const token = yield* decryptToken(claimed)
 				let forwarding: VercelForwarding = claimed
 
-				if (claimed.discoveredAt === null || now - claimed.discoveredAt >= DISCOVERY_TTL_MS) {
+				if (
+					claimed.discoveredAt === null ||
+					Num.subtract(now, claimed.discoveredAt) >= DISCOVERY_TTL_MS
+				) {
 					const projects = yield* Effect.result(listProjects(httpClient, token, claimed.teamId))
 					if (Result.isSuccess(projects)) {
 						yield* storeProjects(orgId, claimed.teamId, projects.success, now)
@@ -1506,8 +1079,8 @@ export class VercelIntegrationService extends Context.Service<
 
 				const since =
 					claimed.deploymentsWatermarkAt === null
-						? now - INITIAL_DEPLOYMENTS_MS
-						: claimed.deploymentsWatermarkAt - DEPLOYMENT_LOOKBACK_MS
+						? Num.subtract(now, INITIAL_DEPLOYMENTS_MS)
+						: Num.subtract(claimed.deploymentsWatermarkAt, DEPLOYMENT_LOOKBACK_MS)
 				let deploymentsUpserted = 0
 				const listed = yield* Effect.result(
 					listDeployments(httpClient, token, claimed.teamId, since, DEPLOYMENT_PAGES_PER_TICK),
@@ -1515,10 +1088,10 @@ export class VercelIntegrationService extends Context.Service<
 				if (Result.isSuccess(listed)) {
 					yield* storeDeployments(orgId, claimed.teamId, listed.success, now)
 					deploymentsUpserted = listed.success.length
-					const newest = Math.max(
+					const newest = Num.ReducerMax.combineAll([
 						claimed.deploymentsWatermarkAt ?? 0,
 						...Arr.map(listed.success, (d) => d.createdAt),
-					)
+					])
 					if (newest > 0) yield* write({ deploymentsWatermarkAt: newest })
 				} else if (yield* stopFor(listed.failure)) {
 					return { ...skip(listed.failure.kind), failures: 1 }
@@ -1636,9 +1209,11 @@ export class VercelIntegrationService extends Context.Service<
 			)
 			return {
 				orgs: connections.length,
-				deploymentsUpserted: Arr.reduce(summaries, 0, (sum, s) => sum + s.deploymentsUpserted),
-				drainsRepaired: Arr.reduce(summaries, 0, (sum, s) => sum + s.drainsRepaired),
-				failures: Arr.reduce(summaries, 0, (sum, s) => sum + s.failures),
+				deploymentsUpserted: Arr.reduce(summaries, 0, (sum, s) =>
+					Num.sum(sum, s.deploymentsUpserted),
+				),
+				drainsRepaired: Arr.reduce(summaries, 0, (sum, s) => Num.sum(sum, s.drainsRepaired)),
+				failures: Arr.reduce(summaries, 0, (sum, s) => Num.sum(sum, s.failures)),
 				skipped: Arr.filter(summaries, (s) => s.skipped !== null).length,
 			} satisfies VercelPollAllOrgsSummary
 		}).pipe(Effect.withSpan("VercelIntegrationService.pollAllOrgs"))

@@ -449,7 +449,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/code-review-analytics",
 		title: "Code Review analytics",
 		description:
-			"The Review & CI Analytics tab (Effect UI) inside the real shell over fixture reviews: loaded, filtered by repository and author, a custom range, empty, filtered empty, loading, failing, and the GitHub status failing (`?item=`).",
+			"The Review & CI Analytics tab (Effect UI) inside the real shell over fixture reviews: loaded, filtered by repository and author, a custom range, empty, filtered empty, loading, failing, the GitHub status failing, and the empty and opportunity states (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -490,6 +490,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Cloud cost budget form",
 		description:
 			"The budget editor (Effect UI) inside the real shell over fixture budgets: new, prefilled from a slice of spend, editing, invalid, one currency, waiting for and failing to read the options, saving, a refused save, a member without the right, and the edit's loading, failed and missing reads (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/dashboard-overlays",
+		title: "Dashboard overlays",
+		description:
+			"What a board's timeseries tiles draw over their plots, over fixture series: deploy markers on tiles scoped to one service (none on a tile across services), and exemplar dots on a metric tile that asked for them (`?item=`). A dot's trace link goes nowhere.",
 		kind: "lab",
 		session: "none",
 	},
@@ -877,6 +885,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/code-review-opportunity",
+		title: "Code review opportunity",
+		description:
+			"The Review & CI Settings tab (Effect UI) inside the real shell with repositories that open pull requests unreviewed: the card, with no card on file, saving, failed, as a member, and without one (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/code-review-rules",
 		title: "Code review rules",
 		description:
@@ -937,6 +953,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Metric exemplars",
 		description:
 			"The metric page (Effect UI) for a latency histogram over one hour with a slow dependency at 0:38, with its PromQL names and example query: exemplar dots on the p95 line and the Exemplars table (`?item=line`), the bucket heatmap whose cells narrow the table (`?item=distribution`), no exemplars (`?item=empty`), both reads failing (`?item=failed`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/metric-units",
+		title: "Metric units",
+		description:
+			"The metric page (Effect UI) for units beyond seconds and bytes, each with its instrumentation scopes and resource keys: a `{message}` counter whose top values rank by rate (`?item=counter`), a `MiBy` gauge grouped by a resource attribute (`?item=memory`), a `By/s` gauge beside its previous period (`?item=compare`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -1321,6 +1345,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Shell states",
 		description:
 			"The real native shell (fold the sidebar groups, open the side panel) around the on-call pill in each state, open and on the collapsed rail.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/dashboard-widget-units",
+		title: "Dashboard widget units",
+		description:
+			"The widget editor on a chart saved with no unit, over the OTel HTTP duration histogram (seconds): `?item=declared` reads the unit the metric reports, `?item=undeclared` falls back to the name.",
 		kind: "lab",
 		session: "none",
 	},

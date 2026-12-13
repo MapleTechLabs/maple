@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { OnCallOverride, OnCallScheduleConfig } from "@maple/domain/http/oncall-schedules"
 import {
@@ -39,7 +39,10 @@ const sourceKey = (shift: OnCallShift) =>
 const span = (shift: OnCallShift | null) =>
 	shift === null
 		? null
-		: { start: new Date(shift.startMs).toISOString(), end: new Date(shift.endMs).toISOString() }
+		: {
+				start: DateTime.formatIso(DateTime.makeUnsafe(shift.startMs)),
+				end: DateTime.formatIso(DateTime.makeUnsafe(shift.endMs)),
+			}
 
 describe("weekly rotation", () => {
 	it("hands off every Monday at 09:00 local in rotation order", () => {
@@ -206,6 +209,31 @@ describe("daily and custom rotations", () => {
 		})
 	})
 
+	it("keeps the first shift when a layer starts after a skipped civil day and before handoff", () => {
+		// Apia moved from December 29 to December 31 at this instant. Both the
+		// skipped day's 08:15 and the next 08:15 still lie ahead of the layer.
+		const startsAt = at("2011-12-30T10:00:00Z")
+		const config = decodeConfig({
+			timeZone: "Pacific/Apia",
+			layers: [
+				{
+					...weeklyLayer,
+					participants: ["cara", "ben"],
+					startsAt,
+					rotation: { kind: "daily", handoffTime: "08:15" },
+				},
+			],
+		})
+		expect(renderOnCall(config, [], startsAt, startsAt + HOUR).layers[0]).toEqual([
+			{
+				userId: "cara",
+				startMs: startsAt,
+				endMs: startsAt + HOUR,
+				source: { kind: "layer", layerIndex: 0 },
+			},
+		])
+	})
+
 	it("runs custom rotations in elapsed hours from the anchor, ignoring DST", () => {
 		const custom = decodeConfig({
 			timeZone: "Europe/Berlin",
@@ -284,6 +312,30 @@ describe("layers and restrictions", () => {
 				],
 			},
 		],
+	})
+
+	it("keeps an overnight restriction that ends on a skipped civil date", () => {
+		// Apia skipped Friday, so Thursday's window ends at 01:15 on Saturday.
+		const config = decodeConfig({
+			timeZone: "Pacific/Apia",
+			layers: [
+				{
+					...weeklyLayer,
+					participants: ["ana"],
+					startsAt: at("2011-12-26T00:00:00Z"),
+					rotation: { kind: "daily", handoffTime: "00:00" },
+					restrictions: [{ weekdays: ["thu"], startTime: "10:30", endTime: "01:15" }],
+				},
+			],
+		})
+		const from = at("2011-12-30T10:00:00Z")
+		const end = at("2011-12-30T11:15:00Z")
+		const rendered = renderOnCall(config, [], from, from + 2 * HOUR)
+		expect(rendered.layers[0]).toEqual([
+			{ userId: "ana", startMs: from, endMs: end, source: { kind: "layer", layerIndex: 0 } },
+		])
+		expect(who(onCallAt(config, [], from))).toBe("ana")
+		expect(onCallAt(config, [], end)).toBeNull()
 	})
 
 	it("covers a restriction window that crosses midnight", () => {
@@ -429,8 +481,8 @@ describe("render and onCallAt agree", () => {
 			const sameOwner = expected.userId === actual.userId && sourceKey(expected) === sourceKey(actual)
 			// Bounds agree whenever neither window clips the shift.
 			const unclipped =
-				expected.startMs > Math.max(fromMs, t - ONCALL_LOOKAROUND_MS) &&
-				expected.endMs < Math.min(toMs, t + ONCALL_LOOKAROUND_MS)
+				expected.startMs > Num.ReducerMax.combine(fromMs, t - ONCALL_LOOKAROUND_MS) &&
+				expected.endMs < Num.ReducerMin.combine(toMs, t + ONCALL_LOOKAROUND_MS)
 			const sameBounds =
 				!unclipped || (expected.startMs === actual.startMs && expected.endMs === actual.endMs)
 			return !(sameOwner && sameBounds && actual.startMs <= t && t < actual.endMs)

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { FIXTURE_FAILURE } from "@maple/views/logs/fixture-layers"
 import { FIXTURE_ERROR_LOG, fixtureLogs } from "@maple/views/logs/fixtures"
 import { defineNativePage } from "../../island"
@@ -27,6 +27,7 @@ const ITEMS = [
 	"never-received",
 	"failed",
 	"filtered",
+	"severity-floor",
 	"sheet",
 	"sheet-trace",
 	"advanced",
@@ -36,7 +37,7 @@ type Item = (typeof ITEMS)[number]
 
 /** A body as long as a stack trace, unbroken, for the worst case. */
 const WORST_LOGS = Arr.map(fixtureLogs(40), (log, index) =>
-	index % 3 === 0 ? { ...log, body: `${log.body} ${Str.repeat(400)("x")}` } : log,
+	Num.remainder(index, 3) === 0 ? { ...log, body: `${log.body} ${Str.repeat(400)("x")}` } : log,
 )
 
 const SHEET_LIST: LogsListFixture = {
@@ -92,6 +93,8 @@ const stateOf = (item: Item, data: LabData): State => {
 				},
 				fixture: loaded,
 			}
+		case "severity-floor":
+			return { search: { minSeverity: 13, services: ["checkout"] }, fixture: loaded }
 		case "sheet":
 			return { search: {}, fixture: SHEET_LIST, model: sheetOpen }
 		case "sheet-trace":

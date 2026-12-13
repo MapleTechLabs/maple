@@ -1,5 +1,5 @@
 import { HttpRouter, type HttpServerRequest } from "effect/http"
-import { Array as Arr, Effect, Result, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Result, Schema } from "effect"
 import type { DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import type { VcsProviderClient } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
@@ -30,7 +30,7 @@ class DedupeUnavailable extends Schema.TaggedError<DedupeUnavailable>()(
 // signature check.
 
 /** GitHub does not deliver payloads over 25 MB, so a larger body is never a real delivery. */
-export const VCS_WEBHOOK_MAX_BYTES = 25 * 1024 * 1024
+export const VCS_WEBHOOK_MAX_BYTES = Num.multiply(Num.multiply(25, 1024), 1024)
 
 export const VcsWebhookRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {

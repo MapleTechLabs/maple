@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 // Calendar days in a time zone, for lists grouped by day ("Today", "Yesterday", "Mon 2 Nov").
 
@@ -41,7 +41,7 @@ const dayNumber = (atMs: number, timeZone: string): number => {
 				() => "0",
 			),
 		)
-	return Date.UTC(part("year"), part("month") - 1, part("day")) / 86_400_000
+	return Num.divideUnsafe(Date.UTC(part("year"), Num.decrement(part("month")), part("day")), 86_400_000)
 }
 
 /** "Today", "Yesterday", else "Mon 2 Nov". */
@@ -49,6 +49,6 @@ export const dayLabel = (atMs: number, clock: DayClock): string => {
 	const day = dayNumber(atMs, clock.timeZone)
 	const today = dayNumber(clock.nowMs, clock.timeZone)
 	if (day === today) return "Today"
-	if (day === today - 1) return "Yesterday"
+	if (day === Num.decrement(today)) return "Yesterday"
 	return timeFormat(clock.timeZone, "label").format(atMs)
 }

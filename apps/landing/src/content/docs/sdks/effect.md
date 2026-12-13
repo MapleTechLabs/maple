@@ -34,6 +34,8 @@ The SDK ships five entry points, each with its own page:
 - [**Effect UI**](/docs/sdks/effect-ui): Effect UI (`effect/ui`) apps. Navigation traces, Command and query interaction stories, scrubbed args, failure reports and slow-phase spans.
 - [**Foldkit**](/docs/sdks/effect-foldkit): Foldkit apps. Wraps the browser entry point and groups Command spans under page loads and navigations, with crash reports and slow-phase spans.
 
+Already have an OpenTelemetry provider on Node.js or Bun? [Add CPU profiling to your existing Effect tracer](/docs/sdks/effect-server#profile-with-a-custom-tracer) with `Maple.profilingLayer()`. Your provider keeps its global configuration, sampler and exporters.
+
 ## Custom spans
 
 Use `Effect.withSpan` to trace operations. Add attributes with `Effect.annotateCurrentSpan`:
@@ -98,6 +100,8 @@ Options for `Maple.layer()` on the server and browser entry points, and for `mak
 | `dropSpan`                    | `(span: FinishedSpan) => boolean` | all                | Called with each finished span (`name`, `kind`, `attributes`, `exit`). Return `true` to drop it                                                                                                                   |
 | `anticipatedErrorIdentifiers` | `ReadonlyArray<string>`           | all                | `_tag` / `Error.name` values of expected failures. Spans failing only with these export as `Ok`, with no `exception` event                                                                                        |
 | `isAnticipatedError`          | `(error: unknown) => boolean`     | all                | Predicate form of `anticipatedErrorIdentifiers`, for failures a tag can't single out                                                                                                                              |
+| `traceSampleRate`             | `number`                          | server, Cloudflare | Share of new traces to export, `0` to `1`. Default: every trace. See [Sampling](/docs/sdks/effect-server#sampling)                                                                                                |
+| `baggageAttributes`           | `ReadonlyArray<string>`           | all                | W3C Baggage keys to copy onto every span as attributes. Off by default. See [Baggage](#baggage)                                                                                                                   |
 
 ### Dropping spans
 
@@ -120,6 +124,21 @@ Effect's span levels give the same result without a Maple option: `Effect.withSp
 ### Expected failures
 
 `anticipatedErrorIdentifiers` and `isAnticipatedError` keep expected outcomes (a duplicate, a not-found, a rejected login) visible as traces without counting them as errors. A span still exports as `Error` if its cause contains a defect, or if it is a server span that answered with a 5xx. Spans whose failure carries Effect's `ErrorReporter.ignore` flag, such as unmatched-route 404s, are dropped.
+
+### Baggage
+
+W3C Baggage travels with a request, but nothing stores it by default. `baggageAttributes` copies the keys you name onto every span, as attributes of the same name:
+
+```typescript
+const TracerLive = Maple.layer({
+	serviceName: "api",
+	baggageAttributes: ["tenant.id", "plan"],
+})
+```
+
+It is opt-in and an allowlist because baggage can carry user data: a key you did not name is never stored. An attribute a span sets itself wins over the copy.
+
+On a server the SDK reads the `baggage` header of the request being served, so the HTTP server span and every span under it carry the keys, with no middleware to add. Baggage you put in scope yourself through Effect's `HttpTraceContext.CurrentBaggage` (effect 4.1.8 or later) wins over the header, and is the only source outside a request, for example in the browser.
 
 > In Effect 3, duration fields use the `Duration.DurationInput` type instead of `Duration.Input`.
 

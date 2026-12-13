@@ -13,11 +13,12 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { LOG_LIMIT } from "@maple/views/kit/traces/SpanQueries"
+import { hasLoadedSpan } from "@maple/views/traces/trace-coverage"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { queryOf } from "../../route"
+import { hrefFor, queryOf } from "../../route"
 import { hasNewDataSince, type NativePageProps } from "../../context"
 import { RefreshButton } from "../../kit/Toolbar"
 import { GoBack, localRequestsLayer, Navigate, onRefreshRequested, RefetchedInPlace } from "../../requests"
@@ -63,6 +64,7 @@ const Body = (h: H, model: LocalTraceDetailModel, props: NativePageProps, querie
 					trace,
 					view: viewOf(props),
 					selected: selectedSpanOf(props, trace),
+					spanId: queryOf(props.context.location).get("spanId") || undefined,
 					timeFormat: props.context.timeFormat,
 				},
 				String(model.refreshVersion),
@@ -122,6 +124,15 @@ const backFallbackHash = (props: NativePageProps): string => {
 	return `#/traces${search ? `?${search}` : ""}`
 }
 
+/** Another trace's page at one span, in the view this page is on. */
+const linkedSpanHash = (props: NativePageProps, traceId: string, spanId: string): string => {
+	const view = viewOf(props)
+	return hrefFor(
+		`/traces/${encodeURIComponent(traceId)}`,
+		new URLSearchParams(view === "timeline" ? { spanId } : { spanId, view }),
+	)
+}
+
 export const initialLocalTraceDetailModel: LocalTraceDetailModel = {
 	refreshVersion: 0,
 	isReloading: false,
@@ -142,7 +153,7 @@ export const LocalTraceDetailPageNoDeps = LocalTraceDetailDef.make({
 		ClickedBack: ($) => $.run(GoBack.make({ fallbackHash: backFallbackHash($.props) })),
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshTraceDetail.make({}))
 				.run(RefetchedInPlace.make({}))
@@ -163,6 +174,18 @@ export const LocalTraceDetailPageNoDeps = LocalTraceDetailDef.make({
 				? $.model
 				: $.run(replace($.props, { spanId })),
 		ChangedColorBy: ($, { colorBy }) => $.evolve({ colorBy }),
+		// A link inside this trace selects its span; any other opens that trace at the span.
+		RequestedLinkedSpan: ($, { traceId, spanId }) => {
+			if (traceId !== traceIdOf($.props))
+				return $.run(
+					Navigate.make({ hash: linkedSpanHash($.props, traceId, spanId), isReplace: false }),
+				)
+			// A span past the cap, or never stored, is not in the tree: selecting it would close the panel.
+			const isLoaded = Option.exists(loadedTrace($.queries.trace), (trace) =>
+				hasLoadedSpan(trace.rootSpans, spanId),
+			)
+			return isLoaded ? $.run(replace($.props, { spanId })) : $.model
+		},
 		RequestedLog: ($, { key }) => {
 			const trace = Option.getOrUndefined(loadedTrace($.queries.trace))
 			const span = trace === undefined ? undefined : selectedSpanOf($.props, trace)
@@ -184,11 +207,13 @@ export const LocalTraceDetailPageNoDeps = LocalTraceDetailDef.make({
 		// A log the source no longer has: the panel reads again (its `refreshKey`).
 		ReadSpanLog: ($, { log }) =>
 			log === null
-				? $.evolve({ refreshVersion: $.model.refreshVersion + 1 })
+				? $.evolve({ refreshVersion: Num.increment($.model.refreshVersion) })
 				: $.evolve({
 						sheetLog: log,
 						isSheetOpen: true,
-						sheetSession: $.model.isSheetOpen ? $.model.sheetSession : $.model.sheetSession + 1,
+						sheetSession: $.model.isSheetOpen
+							? $.model.sheetSession
+							: Num.increment($.model.sheetSession),
 						sheetHash: hashOf($.props),
 					}),
 		RequestedCloseSheet: ($) => $.evolve({ isSheetOpen: false }),

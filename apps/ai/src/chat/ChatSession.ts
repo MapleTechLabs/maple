@@ -35,6 +35,8 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import {
+	Number as Num,
+	DateTime,
 	Cause,
 	Effect,
 	FileSystem,
@@ -187,7 +189,7 @@ const RETRY_HINT = "retry: 1000\n\n"
  * longest legitimate turn — an autonomous pass plus its close-out, each up to its budget's
  * `maxDuration` — or it abandons a turn that is still running (`budgets.test.ts` checks this).
  */
-export const TURN_STALE_MS = 25 * 60 * 1000
+export const TURN_STALE_MS = Num.multiply(Num.multiply(25, 60), 1000)
 const CHAT_TURN_FAILED = "Maple couldn't complete this response."
 
 /**
@@ -197,7 +199,7 @@ const CHAT_TURN_FAILED = "Maple couldn't complete this response."
  * 2026-09-15). Since compat date 2026-10-01 the turn's `waitUntil` keeps the object alive, but only
  * for 15 minutes per operation, shorter than {@link TURN_STALE_MS}; the alarm covers the rest.
  */
-const TURN_HEARTBEAT_MS = 30 * 1000
+const TURN_HEARTBEAT_MS = Num.multiply(30, 1000)
 /** Retries of a failed `setAlarm` before the heartbeat is logged as unarmed. */
 const HEARTBEAT_ARM_RETRIES = 3
 
@@ -440,7 +442,7 @@ export class ChatSession {
 		if (
 			row.running_since === null ||
 			row.running_message_id === null ||
-			Date.now() - row.running_since > TURN_STALE_MS
+			Num.subtract(DateTime.nowUnsafe().epochMilliseconds, row.running_since) > TURN_STALE_MS
 		) {
 			return { _tag: "Stale", messageId: row.running_message_id ?? undefined }
 		}
@@ -459,7 +461,7 @@ export class ChatSession {
 				if (slot._tag !== "Idle") return false
 				this.sql.exec(
 					"UPDATE session SET running = 1, running_since = ?, running_message_id = ?, running_input = ?, running_resumes = 0 WHERE id = 1",
-					Date.now(),
+					DateTime.nowUnsafe().epochMilliseconds,
 					change.messageId,
 					encodeTurnInput(change.input),
 				)
@@ -483,7 +485,10 @@ export class ChatSession {
 			case "Refresh": {
 				// The heartbeat of a turn this activation still runs: it is alive, however long it takes.
 				if (slot._tag === "Idle" || slot.messageId !== change.messageId) return false
-				this.sql.exec("UPDATE session SET running_since = ? WHERE id = 1", Date.now())
+				this.sql.exec(
+					"UPDATE session SET running_since = ? WHERE id = 1",
+					DateTime.nowUnsafe().epochMilliseconds,
+				)
 				return true
 			}
 			case "Resume": {
@@ -496,7 +501,7 @@ export class ChatSession {
 				})
 				this.sql.exec(
 					"UPDATE session SET running_since = ?, running_message_id = ?, running_resumes = ? WHERE id = 1",
-					Date.now(),
+					DateTime.nowUnsafe().epochMilliseconds,
 					change.to,
 					change.resumes,
 				)
@@ -526,7 +531,7 @@ export class ChatSession {
 	 */
 	append(event: ChatEventInput): number {
 		if (this.erased) return 0
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		const encoded = encodeChatEventPayload(event)
 		const row = this.sql
 			.exec<CursorRow>(
@@ -537,7 +542,7 @@ export class ChatSession {
 			.one()
 		const seq = row.seq ?? 0
 		if (this.transcript !== undefined && seq > 0) {
-			if (this.transcript.seq === seq - 1) {
+			if (this.transcript.seq === Num.decrement(seq)) {
 				this.transcript.add(decodeChatEventPayload(encoded, seq), now)
 			} else {
 				this.foldPendingInto(this.transcript)
@@ -552,7 +557,7 @@ export class ChatSession {
 
 	/** Wake every parked subscriber. Cheap and unconditional — the list is empty when nobody reads. */
 	private notify(): void {
-		this.appends++
+		this.appends = Num.increment(this.appends)
 		if (this.waiters.size === 0) return
 		const parked = this.waiters
 		this.waiters = new Set()
@@ -709,7 +714,7 @@ export class ChatSession {
 			text: input.text,
 			tenant: input.tenant,
 			origin: origin.value,
-			startedAt: Date.now(),
+			startedAt: DateTime.nowUnsafe().epochMilliseconds,
 		}
 		if (!this.transition({ _tag: "Begin", messageId: turnId, input: turn })) return undefined
 		this.append({ type: "user-message", id: input.messageId, text: input.text })
@@ -737,7 +742,7 @@ export class ChatSession {
 		)
 		if (Option.isNone(histIndex)) return undefined
 		const userMsg = history[histIndex.value]
-		const nextMsg = history[histIndex.value + 1]
+		const nextMsg = history[Num.increment(histIndex.value)]
 		if (nextMsg !== undefined && nextMsg.role === "assistant" && nextMsg.id !== userMessageId) {
 			return nextMsg.id
 		}
@@ -968,7 +973,7 @@ export class ChatSession {
 				_tag: "Resume",
 				from: messageId,
 				to: turnId,
-				resumes: resumes + 1,
+				resumes: Num.increment(resumes),
 				notice: settling ? TURN_SETTLING : TURN_RESTARTED,
 			})
 			if (!resumed) return
@@ -976,12 +981,12 @@ export class ChatSession {
 				turnId,
 				turn.value,
 				settling
-					? { abandoned: { attempts: resumes + 1, fileFindings: true } }
+					? { abandoned: { attempts: Num.increment(resumes), fileFindings: true } }
 					: {
 							resume: {
 								userMessageId: turn.value.userMessageId,
 								text: turn.value.text,
-								attempt: resumes + 1,
+								attempt: Num.increment(resumes),
 							},
 						},
 			)
@@ -1013,7 +1018,10 @@ export class ChatSession {
 		if (!settlesWhenAbandoned(turn)) return
 		const input = {
 			...this.turnRunInput(messageId, turn),
-			abandoned: { attempts: Math.min(resumes, MAX_TURN_RESUMES) + 1, fileFindings: false },
+			abandoned: {
+				attempts: Num.increment(Num.ReducerMin.combine(resumes, MAX_TURN_RESUMES)),
+				fileFindings: false,
+			},
 		}
 		this.ctx.waitUntil(
 			Effect.runPromise(
@@ -1060,7 +1068,7 @@ export class ChatSession {
 	}
 
 	private armHeartbeat(): void {
-		const scheduledTime = Date.now() + TURN_HEARTBEAT_MS
+		const scheduledTime = Num.sum(DateTime.nowUnsafe().epochMilliseconds, TURN_HEARTBEAT_MS)
 		// Without the alarm an evicted turn is only found once its claim goes stale, so retry and log.
 		this.ctx.waitUntil(
 			Effect.runPromise(
@@ -1114,7 +1122,7 @@ export class ChatSession {
 			"INSERT INTO review_checkpoints (kickoff_id, payload, updated_at) VALUES (?, ?, ?) ON CONFLICT (kickoff_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at",
 			kickoffId,
 			payload,
-			Date.now(),
+			DateTime.nowUnsafe().epochMilliseconds,
 		)
 	}
 

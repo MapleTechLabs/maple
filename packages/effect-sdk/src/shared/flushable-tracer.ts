@@ -4,12 +4,27 @@
 // resource, and headers are NOT baked in here — the caller (the Cloudflare,
 // server, or client flushable preset) resolves them and POSTs the drained
 // buffer on `flush`, so the layer itself can be constructed without I/O.
-import { Cause, Context, Exit, Layer, Option, Predicate, Tracer, Array as Arr, Record as Rec } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Context,
+	Exit,
+	Layer,
+	Number as Num,
+	Option,
+	Predicate,
+	Record as Rec,
+	Tracer,
+} from "effect"
 import * as ErrorReporter from "effect/ErrorReporter"
-import * as OtlpResource from "effect/observability/OtlpResource"
 import type { ExtractTag } from "effect/Types"
+import * as OtlpResource from "effect/observability/OtlpResource"
+import { copyBaggageAttributes } from "./baggage-attributes.js"
 import { type CaptureEvent, type CaptureState, holdsItems, nextCapture } from "./capture-state.js"
+import type { HeadSampler } from "./head-sampler.js"
+import { generateId } from "./random.js"
 import { resolveSpanFilter, type SpanFilter, type SpanFilterInput } from "./span-options.js"
+import { millisToNanos, nowMillis } from "./time.js"
 
 export interface CaptureExceptionOptions {
 	/** Span name. Default `"exception"`. */
@@ -70,6 +85,8 @@ export interface SpanBufferOptions extends SpanFilterInput {
 	 * a hidden, unloading or offline page cancelled the request, so nothing in the app failed.
 	 */
 	readonly watchConnection?: (() => () => string | undefined) | undefined
+	/** Called with the number of spans dropped because the buffer was full. */
+	readonly onFull?: ((count: number) => void) | undefined
 }
 
 // Errors carrying Effect's `[ErrorReporter.ignore]` flag are benign by design —
@@ -113,6 +130,30 @@ export const makeSpanEncoder = (filter: SpanFilter) => {
 	}
 }
 
+interface TraceHead {
+	readonly traceId: string
+	readonly sampled: boolean
+	readonly traceState: string | undefined
+}
+
+// A local parent hands its `tracestate` down. A remote parent's never arrives: Effect
+// propagates `traceparent` only, so a joined trace keeps its decision but claims no weight.
+const inheritedTraceState = (parent: Tracer.AnySpan): string | undefined =>
+	Predicate.hasProperty(parent, "traceState") && typeof parent.traceState === "string"
+		? parent.traceState
+		: undefined
+
+/** The head sampler decides for a new trace only; a child follows its parent. */
+const traceHead = (sampler: HeadSampler | undefined, parent: Option.Option<Tracer.AnySpan>): TraceHead => {
+	if (Option.isSome(parent)) {
+		const span = parent.value
+		return { traceId: span.traceId, sampled: true, traceState: inheritedTraceState(span) }
+	}
+	const traceId = generateId(32)
+	if (sampler === undefined) return { traceId, sampled: true, traceState: undefined }
+	return { traceId, ...sampler.decide(traceId) }
+}
+
 /**
  * A Tracer whose finished spans go to `exportFn`. A span matching
  * `dropSpanSubtrees` starts unsampled, which its descendants inherit (Effect
@@ -123,18 +164,34 @@ export const makeMapleTracer = (
 	filter: SpanFilter,
 	exportFn: (span: SpanImpl, connectionLost?: () => string | undefined) => void,
 	watchConnection?: SpanBufferOptions["watchConnection"],
+	captureEpoch?: () => number | undefined,
 ): Tracer.Tracer => {
 	const dropSubtree = filter.dropSubtree
+	const sampler = filter.sampler
+	const baggageKeys = filter.baggageKeys
 	return Tracer.make({
 		span(spanOptions) {
+			// A span open across a purge must not arrive in the next grant's buffer.
+			const startedAt = captureEpoch?.()
 			const connectionLost = watchConnection?.()
-			return makeSpan({
+			const head = traceHead(sampler, spanOptions.parent)
+			const span = makeSpan({
 				...spanOptions,
-				sampled: spanOptions.sampled && (dropSubtree === undefined || !dropSubtree(spanOptions.name)),
+				traceId: head.traceId,
+				traceState: head.traceState,
+				sampled:
+					spanOptions.sampled &&
+					head.sampled &&
+					(dropSubtree === undefined || !dropSubtree(spanOptions.name)),
 				status: { _tag: "Started", startTime: spanOptions.startTime },
 				attributes: new Map(),
-				export: (span) => exportFn(span, connectionLost),
+				export: (span) => {
+					if (captureEpoch && (startedAt === undefined || startedAt !== captureEpoch())) return
+					exportFn(span, connectionLost)
+				},
 			})
+			if (baggageKeys !== undefined && span.sampled) copyBaggageAttributes(span.attributes, baggageKeys)
+			return span
 		},
 	})
 }
@@ -149,7 +206,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 	const push = (span: SpanImpl, connectionLost?: () => string | undefined) => {
 		// Holding, not open: a span that ended before the seal may still be settling.
 		if (!holdsItems(capture)) return
-		if (buffer.length >= MAX_BUFFER) return
+		if (buffer.length >= MAX_BUFFER) return options.onFull?.(1)
 		const otlp = encode(span, connectionLost)
 		if (otlp !== undefined) buffer.push(otlp)
 	}
@@ -166,7 +223,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 	const exportFn = (span: SpanImpl, connectionLost?: () => string | undefined) => {
 		if (capture !== "Open") return
 		if (connectionLost !== undefined && connectionLost() === undefined && isTransportFailure(span)) {
-			if (buffer.length + unsettled.length >= MAX_BUFFER) return
+			if (Num.sum(buffer.length, unsettled.length) >= MAX_BUFFER) return options.onFull?.(1)
 			unsettled.push([span, connectionLost])
 			if (unsettled.length === 1) setTimeout(settle, 0)
 			return
@@ -179,17 +236,19 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		if (holdsItems(capture)) return
 		buffer = []
 		unsettled = []
-		epoch += 1
+		epoch = Num.increment(epoch)
 	}
 
-	const tracer = makeMapleTracer(filter, exportFn, options.watchConnection)
+	const tracer = makeMapleTracer(filter, exportFn, options.watchConnection, () =>
+		capture === "Open" ? epoch : undefined,
+	)
 
 	const captureException = (
 		error: unknown,
 		captureOptions: CaptureExceptionOptions = {},
 	): CapturedExceptionSpan | undefined => {
 		if (capture !== "Open") return undefined
-		const now = BigInt(Date.now()) * 1_000_000n
+		const now = millisToNanos(nowMillis())
 		const span = makeSpan({
 			name: captureOptions.name ?? "exception",
 			parent: Option.none(),
@@ -217,11 +276,13 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		epoch: () => epoch,
 		restore: (items, drainedAt) => {
 			if (!holdsItems(capture) || drainedAt !== epoch || items.length === 0) return
-			buffer = [...items, ...buffer].slice(0, MAX_BUFFER)
+			const merged = [...items, ...buffer]
+			buffer = merged.slice(0, MAX_BUFFER)
+			options.onFull?.(Num.subtract(merged.length, buffer.length))
 		},
 		setDisabled: (value) => transition(value ? "disable" : "enable"),
 		seal: () => transition("seal"),
-		size: () => buffer.length + unsettled.length,
+		size: () => Num.sum(buffer.length, unsettled.length),
 	}
 }
 
@@ -236,6 +297,8 @@ export interface SpanImpl extends Tracer.Span {
 	readonly attributes: Map<string, unknown>
 	readonly links: Array<Tracer.SpanLink>
 	readonly events: Array<[name: string, startTime: bigint, attributes: Record<string, unknown> | undefined]>
+	/** W3C `tracestate` of the trace: the head sampler's threshold, handed down to children. */
+	readonly traceState?: string | undefined
 	status: Tracer.SpanStatus
 }
 
@@ -266,20 +329,16 @@ const makeSpan = (options: {
 	readonly sampled: boolean
 	readonly kind: Tracer.SpanKind
 	readonly export: (span: SpanImpl) => void
+	/** Set when the tracer already drew the id to sample on; else the parent's, or a new one. */
+	readonly traceId?: string | undefined
+	readonly traceState?: string | undefined
 }): SpanImpl => {
 	const self = Object.assign(Object.create(SpanProto), options) as SpanImpl
 	;(self as { traceId: string }).traceId =
-		self.parent._tag === "Some" ? self.parent.value.traceId : generateId(32)
+		options.traceId ?? (self.parent._tag === "Some" ? self.parent.value.traceId : generateId(32))
 	;(self as { spanId: string }).spanId = generateId(16)
 	;(self as { events: unknown[] }).events = []
 	return self
-}
-
-const generateId = (len: number): string => {
-	const chars = "0123456789abcdef"
-	let result = ""
-	for (let i = 0; i < len; i++) result += chars[Math.floor(Math.random() * chars.length)]
-	return result
 }
 
 // A span whose failure is caused *entirely* by anticipated errors (no
@@ -473,6 +532,7 @@ const makeOtlpSpan = (
 		traceId: self.traceId,
 		spanId: self.spanId,
 		parentSpanId: self.parent._tag === "Some" ? self.parent.value.spanId : undefined,
+		traceState: self.traceState,
 		name: self.name,
 		kind: SpanKind[self.kind],
 		startTimeUnixNano: String(status.startTime),
@@ -498,6 +558,8 @@ export interface OtlpSpan {
 	readonly traceId: string
 	readonly spanId: string
 	readonly parentSpanId: string | undefined
+	/** Omitted from the JSON body when unset. */
+	readonly traceState: string | undefined
 	readonly name: string
 	readonly kind: number
 	readonly startTimeUnixNano: string

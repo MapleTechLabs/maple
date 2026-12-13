@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 /**
  * Drives the `maple start` reveal:
  *   - hide every line,
@@ -52,7 +52,7 @@ export function playLocalTerminal(root: HTMLElement) {
 				],
 				", ",
 			)
-			el.style.transitionDelay = `${i * LINE_STAGGER_MS}ms`
+			el.style.transitionDelay = `${Num.multiply(i, LINE_STAGGER_MS)}ms`
 			el.style.opacity = "1"
 			el.style.transform = "translateY(0)"
 			// Dropped back to `none` on transitionend so a settled banner isn't
@@ -73,10 +73,13 @@ export function playLocalTerminal(root: HTMLElement) {
 	// clamped-but-alive, so the banner always arrives.
 	const typeText = (el: HTMLElement, text: string) =>
 		new Promise<void>((resolve) => {
-			const stepMs = 1000 / TYPE_CPS
+			const stepMs = Num.divideUnsafe(1000, TYPE_CPS)
 			const started = performance.now()
 			const tick = () => {
-				const i = Math.min(text.length, Math.round((performance.now() - started) / stepMs))
+				const i = Num.ReducerMin.combine(
+					text.length,
+					Num.round(Num.divideUnsafe(Num.subtract(performance.now(), started), stepMs), 0),
+				)
 				el.textContent = Str.slice(0, i)(text)
 				if (i < text.length) setTimeout(tick, stepMs)
 				else resolve()
@@ -94,9 +97,9 @@ export function playLocalTerminal(root: HTMLElement) {
 		}
 		await sleep(BOOT_MS)
 
-		for (let i = 1; i < segments.length; i++) {
+		for (let i = 1; i < segments.length; i = Num.increment(i)) {
 			revealSegment(i)
-			await sleep(SEG_INTERVAL_MS + (segments[i]?.length ?? 1) * LINE_STAGGER_MS)
+			await sleep(Num.sum(SEG_INTERVAL_MS, Num.multiply(segments[i]?.length ?? 1, LINE_STAGGER_MS)))
 		}
 	}
 

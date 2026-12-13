@@ -1,4 +1,4 @@
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { buildSummaryLine } from "../../AlertDeliveryDispatch"
 import {
 	displayGroup,
@@ -48,7 +48,7 @@ const buildTeamsAdaptiveCard = (input: RenderInput<Config>) => {
 		[
 			...(context.sparkline ? [context.sparkline] : []),
 			...(context.incidentId ? [`Incident ${escapeMarkdown(context.incidentId)}`] : []),
-			...(context.sentAtMs != null ? [new Date(context.sentAtMs).toISOString()] : []),
+			...(context.sentAtMs != null ? [DateTime.formatIso(DateTime.makeUnsafe(context.sentAtMs))] : []),
 		],
 		"  ·  ",
 	)
@@ -113,6 +113,8 @@ const buildTeamsMessage = (input: RenderInput<Config>) => ({
 	],
 })
 
+// No idempotency: Teams workflow webhooks take no dedup key. In the alert delivery worker the send
+// ledger stops a resend after a stalled success write, unless the ledger write was lost.
 export const microsoftTeamsTransport: HttpTransport<Config> = {
 	kind: "http",
 	type: "microsoft-teams",

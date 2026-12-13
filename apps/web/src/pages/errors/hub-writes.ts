@@ -11,7 +11,7 @@ import {
 	WorkflowState,
 } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
-import { Effect, Exit, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Exit, Schema, Array as Arr } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
@@ -97,7 +97,7 @@ export const runHubWrite = <M>(
 			const failures = Arr.filter(exits, Exit.isFailure)
 			const first = failures[0]
 			return toMessage({
-				succeeded: ids.length - failures.length,
+				succeeded: Num.subtract(ids.length, failures.length),
 				failed: failures.length,
 				firstFailure: first === undefined ? null : toLoadFailure(first),
 			})
@@ -184,7 +184,7 @@ const BULK_FAILED = {
 /** A bulk write's toast: all, some (a warning), or none. */
 export const outcomeToast = (write: HubWrite, outcome: WriteOutcome, isBulk: boolean): HubToast => {
 	if (!isBulk) return singleToast(write, outcome)
-	const total = outcome.succeeded + outcome.failed
+	const total = Num.sum(outcome.succeeded, outcome.failed)
 	const message = outcome.firstFailure?.message ?? ""
 	if (outcome.failed === 0) return toast("success", bulkDone(write, total))
 	if (outcome.succeeded > 0) return toast("warning", bulkPartial(write, outcome, total), message)

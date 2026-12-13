@@ -1,7 +1,7 @@
 import type { V2IngestRuleSuggestion } from "@maple/domain/http/v2"
 import { AppRoute, hrefOf } from "../../../route"
 import { INGEST_RULE_LIMITS } from "@maple/domain/ingest-rules"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 import { type ConditionDraft, type Draft, emptyDraft } from "./form"
 
 // A suggested rule (`GET /v2/ingest_rules/suggestions`) as a link to the editor, and the draft
@@ -43,7 +43,7 @@ export const SEVERITY_BELOW = { debug: "info", info: "warn" } as const
 const nameOf = (text: string): string =>
 	text.length <= INGEST_RULE_LIMITS.nameLength
 		? text
-		: `${Str.trimEnd(Str.slice(0, INGEST_RULE_LIMITS.nameLength - 3)(text))}...`
+		: `${Str.trimEnd(Str.slice(0, Num.subtract(INGEST_RULE_LIMITS.nameLength, 3))(text))}...`
 
 /** The draft a suggestion link opens; `undefined` when the search carries no suggestion. */
 export const draftFromSuggestion = (search: SuggestionSearch): Draft | undefined => {

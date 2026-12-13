@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { ChatMessage } from "@maple/domain/chat-session"
 
 /** How much of one tool's output the close-out turn is shown. */
@@ -26,7 +26,7 @@ export const withToolTranscript = (history: ReadonlyArray<ChatMessage>): Readonl
 	let budget = CLOSE_OUT_EVIDENCE_CHARS
 	let full = false
 	const rendered = new Map<number, { readonly calls: ReadonlyArray<string>; readonly omitted: number }>()
-	for (let index = history.length - 1; index >= 0; index--) {
+	for (let index = Num.decrement(history.length); index >= 0; index = Num.decrement(index)) {
 		const message = history[index]
 		if (message === undefined || message.role !== "assistant" || message.toolCalls.length === 0) continue
 		const kept: Array<string> = []
@@ -36,10 +36,10 @@ export const withToolTranscript = (history: ReadonlyArray<ChatMessage>): Readonl
 				full = true
 				break
 			}
-			budget -= text.length
+			budget = Num.subtract(budget, text.length)
 			kept.unshift(text)
 		}
-		rendered.set(index, { calls: kept, omitted: message.toolCalls.length - kept.length })
+		rendered.set(index, { calls: kept, omitted: Num.subtract(message.toolCalls.length, kept.length) })
 	}
 	return Arr.map(history, (message, index) => {
 		const evidence = rendered.get(index)

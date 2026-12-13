@@ -9,7 +9,7 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Clock, Duration, Effect, Option, String as Str } from "effect"
+import { DateTime, Array as Arr, Clock, Duration, Effect, Option, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	cleanupTestDbs,
@@ -20,7 +20,8 @@ import {
 } from "@maple/backend/testing/test-pglite"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { DELETED_RULE_IN_FLIGHT_DELAY_MS } from "./delivery/deleted-rule-resolve"
-import { type AlertServices,
+import {
+	type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	alertServices,
@@ -72,6 +73,44 @@ const tick = (alerts: AlertServices, minutes = 1) =>
 
 const ticks = (alerts: AlertServices, minutes: number) =>
 	Effect.forEach(Arr.range(1, minutes), () => tick(alerts), { discard: true })
+
+/** Every insert of an `eventType` delivery row fails, as a database blip would, until the drop runs. */
+const refuseDeliveryInserts = (testDb: TestDb, eventType: "resolve" | "acknowledge") =>
+	Effect.gen(function* () {
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`CREATE FUNCTION refuse_delivery_insert() RETURNS trigger AS $$
+				 BEGIN
+				   IF NEW.event_type = TG_ARGV[0] THEN RAISE EXCEPTION 'delivery insert refused'; END IF;
+				   RETURN NEW;
+				 END $$ LANGUAGE plpgsql`,
+				[],
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`CREATE TRIGGER refuse_delivery_insert BEFORE INSERT ON alert_delivery_events
+				 FOR EACH ROW EXECUTE FUNCTION refuse_delivery_insert('${eventType}')`,
+				[],
+			),
+		)
+	})
+
+const restoreDeliveryInserts = (testDb: TestDb) =>
+	Effect.promise(() =>
+		executeSql(testDb, "DROP TRIGGER IF EXISTS refuse_delivery_insert ON alert_delivery_events", []),
+	)
+
+const countDeliveries = (testDb: TestDb, eventType: string) =>
+	Effect.promise(() =>
+		queryFirstRow<{ count: number }>(
+			testDb,
+			"select count(*)::int as count from alert_delivery_events where event_type = $1",
+			[eventType],
+		),
+	).pipe(Effect.map((row) => row?.count ?? 0))
 
 const webhook = (alerts: AlertServices, orgId: OrgId, userId: UserId, name: string) =>
 	alerts.createDestination(
@@ -296,9 +335,27 @@ describe("AlertsService rule deletion with pages in other states", () => {
 		readonly body: string
 	}
 
-	const capturingFetch = (sent: Array<Sent>, failing: { resolves: boolean }) =>
+	/** Binds each idempotency key to its first body, as an IETF Idempotency-Key receiver does. */
+	interface KeyedReceiver {
+		readonly bodies: Map<string, string>
+		readonly conflicts: Array<string>
+	}
+	const keyedReceiver = (): KeyedReceiver => ({ bodies: new Map(), conflicts: [] })
+
+	const capturingFetch = (sent: Array<Sent>, failing: { resolves: boolean }, receiver?: KeyedReceiver) =>
 		(async (input: RequestInfo | URL, init?: RequestInit) => {
-			const event = new Headers(init?.headers).get("x-maple-event-type")
+			const headers = new Headers(init?.headers)
+			const event = headers.get("x-maple-event-type")
+			const key = headers.get("idempotency-key")
+			if (receiver !== undefined && key !== null) {
+				const first = receiver.bodies.get(key)
+				if (first !== undefined && first !== requestBodyText(init?.body)) {
+					receiver.conflicts.push(key)
+					return new Response("key reused with another body", { status: 422 })
+				}
+				receiver.bodies.set(key, requestBodyText(init?.body))
+			}
+			// A failed all-clear may still have landed: only its answer is lost.
 			if (event === "resolve" && failing.resolves) return new Response("down", { status: 503 })
 			const url = String(input instanceof Request ? input.url : input)
 			sent.push({
@@ -510,11 +567,17 @@ describe("AlertsService rule deletion with pages in other states", () => {
 		)
 	})
 
+	const linksOf = (body: string | undefined) => {
+		const links: { readonly linkUrl?: string; readonly chatUrl?: string } = JSON.parse(body ?? "{}")
+		return links
+	}
+
 	it.effect("still sends an all-clear that was waiting for a retry when its rule went", () => {
 		const testDb = createTestDb(trackedDbs)
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const sent: Array<Sent> = []
 		const failing = { resolves: true }
+		const receiver = keyedReceiver()
 		return Effect.gen(function* () {
 			const { alerts, orgId, rule } = yield* openIncidentWith(testDb, ["team"])
 			// The incident resolves, but its all-clear does not get through.
@@ -533,31 +596,27 @@ describe("AlertsService rule deletion with pages in other states", () => {
 				Arr.map(sent, (request) => request.event),
 				["trigger", "resolve"],
 			)
-			// Its incident and rule are gone by now: it links to the alerts list, like a rebuilt one.
-			const links: { readonly linkUrl?: string; readonly chatUrl?: string } = JSON.parse(
-				sent[1]?.body ?? "{}",
-			)
-			assert.match(links.linkUrl ?? "", /\/alerts$/)
-			assert.strictEqual(links.chatUrl, links.linkUrl)
+			// A retry reuses the idempotency key, so it keeps the body the failed attempt sent, links
+			// and all, though its incident and rule are gone by now.
+			assert.deepStrictEqual(receiver.conflicts, [])
+			assert.notMatch(linksOf(sent[1]?.body).linkUrl ?? "", /\/alerts$/)
 		}).pipe(
 			Effect.provide(
-				makeLayer(testDb, makeWarehouseStub(state), { fetch: capturingFetch(sent, failing) }),
+				makeLayer(testDb, makeWarehouseStub(state), {
+					fetch: capturingFetch(sent, failing, receiver),
+				}),
 			),
 		)
 	})
 
-	const linksOf = (body: string | undefined) => {
-		const links: { readonly linkUrl?: string; readonly chatUrl?: string } = JSON.parse(body ?? "{}")
-		return links
-	}
-
 	it.effect(
-		"relinks an all-clear that was on its way out when its rule went, for whoever takes it over",
+		"keeps the body of an all-clear that was on its way out when its rule went, for whoever takes it over",
 		() => {
 			const testDb = createTestDb(trackedDbs)
 			const state = { tracesAggregateRows: errorRateRows(10) }
 			const sent: Array<Sent> = []
 			const failing = { resolves: true }
+			const receiver = keyedReceiver()
 			return Effect.gen(function* () {
 				const { alerts, orgId, rule } = yield* openIncidentWith(testDb, ["team"])
 				state.tracesAggregateRows = errorRateRows(0.5)
@@ -577,36 +636,42 @@ describe("AlertsService rule deletion with pages in other states", () => {
 				failing.resolves = false
 				yield* ticks(alerts, 30)
 
+				// The worker that takes it over resends what may already have landed, under its key.
 				const resolve = Arr.findFirst(sent, (request) => request.event === "resolve")
-				const links = linksOf(Option.getOrUndefined(resolve)?.body)
-				assert.match(links.linkUrl ?? "", /\/alerts$/)
-				assert.strictEqual(links.chatUrl, links.linkUrl)
+				assert.isTrue(Option.isSome(resolve))
+				assert.deepStrictEqual(receiver.conflicts, [])
+				assert.notMatch(linksOf(Option.getOrUndefined(resolve)?.body).linkUrl ?? "", /\/alerts$/)
 			}).pipe(
 				Effect.provide(
-					makeLayer(testDb, makeWarehouseStub(state), { fetch: capturingFetch(sent, failing) }),
+					makeLayer(testDb, makeWarehouseStub(state), {
+						fetch: capturingFetch(sent, failing, receiver),
+					}),
 				),
 			)
 		},
 	)
 
-	it.effect("relinks the retry of an all-clear whose rule was deleted while it was being sent", () => {
+	it.effect("resends the first body in the retry of an all-clear whose rule went while it was sent", () => {
 		const testDb = createTestDb(trackedDbs)
 		const state = { tracesAggregateRows: errorRateRows(10) }
-		const resolves: Array<string> = []
+		const attempts: Array<{ readonly key: string; readonly body: string; readonly landed: boolean }> = []
 		/** Run once each, while an all-clear is on the wire; that all-clear then fails. */
 		const duringResolve: Array<() => Promise<void>> = []
-		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-			if (new Headers(init?.headers).get("x-maple-event-type") !== "resolve") {
+		const fetchImpl: typeof fetch = async (_input, init) => {
+			const headers = new Headers(init?.headers)
+			if (headers.get("x-maple-event-type") !== "resolve") {
 				return new Response("ok", { status: 200 })
 			}
+			const attempt = { key: headers.get("idempotency-key") ?? "", body: requestBodyText(init?.body) }
 			const run = duringResolve.shift()
 			if (run !== undefined) {
 				await run()
+				attempts.push({ ...attempt, landed: false })
 				return new Response("down", { status: 503 })
 			}
-			resolves.push(requestBodyText(init?.body))
+			attempts.push({ ...attempt, landed: true })
 			return new Response("ok", { status: 200 })
-		}) as typeof fetch
+		}
 		return Effect.gen(function* () {
 			const { alerts, orgId, rule } = yield* openIncidentWith(testDb, ["team"])
 			const run = Effect.runPromiseWith(yield* Effect.context())
@@ -614,10 +679,13 @@ describe("AlertsService rule deletion with pages in other states", () => {
 			state.tracesAggregateRows = errorRateRows(0.5)
 			yield* ticks(alerts, 40)
 
-			assert.isAbove(resolves.length, 0)
-			const links = linksOf(resolves[0])
-			assert.match(links.linkUrl ?? "", /\/alerts$/)
-			assert.strictEqual(links.chatUrl, links.linkUrl)
+			// The retry reuses the key, so it carries the bytes of the attempt that may have landed.
+			const [first, retry] = attempts
+			assert.isDefined(first)
+			assert.isDefined(retry)
+			assert.isTrue(retry.landed)
+			assert.strictEqual(retry.key, first.key)
+			assert.strictEqual(retry.body, first.body)
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: fetchImpl })))
 	})
 
@@ -655,6 +723,10 @@ describe("AlertsService pages that outlive their incident", () => {
 		readonly acknowledged: boolean
 		/** The pager was already told of the ack, for an earlier page. */
 		readonly acknowledgeAlreadySent?: boolean
+		/** Queuing the late ack fails on every retry of the tick that sends the page. */
+		readonly failLateAckOnce?: boolean
+		/** Someone acknowledges after the pager accepted the page, before its success is written. */
+		readonly acknowledgeWhileSending?: boolean
 	}) => {
 		const testDb = createTestDb(trackedDbs)
 		const actions: Array<string> = []
@@ -666,6 +738,13 @@ describe("AlertsService pages that outlive their incident", () => {
 			)
 			actions.push(body.event_action ?? "unknown")
 			dedupKeys.push(body.dedup_key ?? "")
+			if (incident.acknowledgeWhileSending === true && body.event_action === "trigger") {
+				await executeSql(
+					testDb,
+					"update alert_incidents set acknowledged_at = to_timestamp($2 / 1000.0), acknowledged_by_name = 'sam' where id = $1",
+					[incidentId, fixedTime + 1_000],
+				)
+			}
 			return new Response("{}", { status: 202 })
 		}) as typeof fetch
 		return Effect.gen(function* () {
@@ -708,9 +787,13 @@ describe("AlertsService pages that outlive their incident", () => {
 								orgId,
 								rule.id,
 								incident.status,
-								new Date(fixedTime - 120_000),
-								incident.status === "resolved" ? new Date(fixedTime - 30_000) : null,
-								incident.acknowledged ? new Date(fixedTime - 20_000) : null,
+								DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 120_000)),
+								incident.status === "resolved"
+									? DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 30_000))
+									: null,
+								incident.acknowledged
+									? DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 20_000))
+									: null,
 								incident.acknowledged ? "sam" : null,
 								incident.acknowledged ? "web" : null,
 							],
@@ -756,8 +839,11 @@ describe("AlertsService pages that outlive their incident", () => {
 			// Creating the destination pinged the pager; only what follows is under test.
 			actions.length = 0
 			dedupKeys.length = 0
+			if (incident.failLateAckOnce === true) yield* refuseDeliveryInserts(testDb, "acknowledge")
 			yield* alerts.runSchedulerTick()
-			yield* tick(alerts)
+			yield* restoreDeliveryInserts(testDb)
+			yield* ticks(alerts, 2)
+			const acknowledgements = yield* countDeliveries(testDb, "acknowledge")
 			const page = yield* Effect.promise(() =>
 				queryFirstRow<{ status: string; error: string | null }>(
 					testDb,
@@ -765,7 +851,7 @@ describe("AlertsService pages that outlive their incident", () => {
 					[],
 				),
 			)
-			return { actions, dedupKeys, page }
+			return { actions, dedupKeys, page, acknowledgements }
 		}).pipe(
 			Effect.provide(
 				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
@@ -821,6 +907,32 @@ describe("AlertsService pages that outlive their incident", () => {
 			assert.strictEqual(dedupKeys[1], dedupKeys[0])
 		}),
 	)
+
+	it.effect("acknowledges a late page on a later tick when queuing its ack failed", () =>
+		Effect.gen(function* () {
+			const { actions, dedupKeys, acknowledgements } = yield* run({
+				status: "open",
+				acknowledged: true,
+				failLateAckOnce: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "acknowledge"])
+			assert.strictEqual(dedupKeys[1], dedupKeys[0])
+			assert.strictEqual(acknowledgements, 1)
+		}),
+	)
+
+	it.effect("acknowledges a page acked between the pager accepting it and its success write", () =>
+		Effect.gen(function* () {
+			const { actions, acknowledgements } = yield* run({
+				status: "open",
+				acknowledged: false,
+				acknowledgeWhileSending: true,
+				failLateAckOnce: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "acknowledge"])
+			assert.strictEqual(acknowledgements, 1)
+		}),
+	)
 })
 
 describe("AlertsService pages that land after their incident changed", () => {
@@ -850,6 +962,12 @@ describe("AlertsService pages that land after their incident changed", () => {
 		readonly failPageFinalize?: boolean
 		/** Recording the delivery on the resolved incident fails. */
 		readonly failIncidentBookkeeping?: boolean
+		/** Queuing the late all-clear fails on every retry of the tick that sends the page. */
+		readonly failLateResolveOnce?: boolean
+		/** An all-clear made after the page landed has already failed for good. */
+		readonly resolveFailedAfterLanding?: boolean
+		/** The resolve stores its evaluation's start, this long before the page's claim. */
+		readonly resolvedBeforeClaimMs?: number
 	}) => {
 		const testDb = createTestDb(trackedDbs)
 		const actions: Array<string> = []
@@ -872,7 +990,12 @@ describe("AlertsService pages that land after their incident changed", () => {
 				await executeSql(
 					testDb,
 					"update alert_incidents set status = 'resolved', resolved_at = $2 where id = $1",
-					[incidentId, new Date(fixedTime)],
+					[
+						incidentId,
+						DateTime.toDateUtc(
+							DateTime.makeUnsafe(fixedTime - (setup.resolvedBeforeClaimMs ?? 0)),
+						),
+					],
 				)
 			}
 			// Only one incident per group can be open: the newer one opens once this one resolved.
@@ -929,9 +1052,11 @@ describe("AlertsService pages that land after their incident changed", () => {
 						incidentId,
 						orgId,
 						rule.id,
-						new Date(fixedTime - 120_000),
+						DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 120_000)),
 						setup.lastDeliveredEventType,
-						setup.lastNotifiedAt === null ? null : new Date(setup.lastNotifiedAt),
+						setup.lastNotifiedAt === null
+							? null
+							: DateTime.toDateUtc(DateTime.makeUnsafe(setup.lastNotifiedAt)),
 					],
 				),
 			)
@@ -965,7 +1090,12 @@ describe("AlertsService pages that land after their incident changed", () => {
 					    last_delivered_event_type, last_notified_at, created_at, updated_at)
 					 VALUES ($1, $2, $3, 'k2', 'Checkout error rate', '__total__', 'error_rate', 'critical', 'resolved',
 					    'gt', 5, $4, $4, 'dedupe-late', 'trigger', $4, $4, $4)`,
-						[newerIncidentId, orgId, rule.id, new Date(fixedTime - 1_000)],
+						[
+							newerIncidentId,
+							orgId,
+							rule.id,
+							DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 1_000)),
+						],
 					),
 				)
 				yield* Effect.promise(() =>
@@ -990,7 +1120,10 @@ describe("AlertsService pages that land after their incident changed", () => {
 							`update alert_delivery_events
 							 set status = 'processing', claimed_by = 'another-worker', claimed_at = $1, claim_expires_at = $2
 							 where delivery_key = 'newer-page'`,
-							[new Date(fixedTime - 1_000), new Date(fixedTime + 3_600_000)],
+							[
+								DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 1_000)),
+								DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime + 3_600_000)),
+							],
 						),
 					)
 				}
@@ -1041,6 +1174,24 @@ describe("AlertsService pages that land after their incident changed", () => {
 					),
 				)
 			}
+			if (setup.resolveFailedAfterLanding === true) {
+				yield* Effect.promise(() =>
+					insertDeliveryEventRow(testDb, {
+						id: "00000000-0000-4000-8000-000000000604",
+						orgId,
+						incidentId,
+						ruleId: rule.id,
+						destinationId: destination.id,
+						deliveryKey: "resolve-failed",
+						eventType: "resolve",
+						attemptNumber: 1,
+						status: "failed",
+						scheduledAt: fixedTime + 1_000,
+						createdAt: fixedTime + 1_000,
+						payloadJson: JSON.stringify({ eventType: "resolve", incidentId }),
+					}),
+				)
+			}
 			if (setup.resolveQueued === true) {
 				yield* Effect.promise(() =>
 					insertDeliveryEventRow(testDb, {
@@ -1062,8 +1213,11 @@ describe("AlertsService pages that land after their incident changed", () => {
 			// Creating the destination pinged the pager; only what follows is under test.
 			actions.length = 0
 			dedupKeys.length = 0
+			if (setup.failLateResolveOnce === true) yield* refuseDeliveryInserts(testDb, "resolve")
 			yield* alerts.runSchedulerTick()
+			yield* restoreDeliveryInserts(testDb)
 			yield* ticks(alerts, 2)
+			const allClears = yield* countDeliveries(testDb, "resolve")
 			const incident = yield* Effect.promise(() =>
 				queryFirstRow<{ lastDelivered: string | null; lastNotifiedAt: Date | null }>(
 					testDb,
@@ -1084,6 +1238,7 @@ describe("AlertsService pages that land after their incident changed", () => {
 				actions,
 				dedupKeys,
 				bodies,
+				allClears,
 				lateResolve,
 				lastDelivered: incident?.lastDelivered ?? null,
 				lastNotifiedAt: incident?.lastNotifiedAt?.getTime() ?? null,
@@ -1209,6 +1364,53 @@ describe("AlertsService pages that land after their incident changed", () => {
 			// The retry finds the incident resolved and does not page again.
 			assert.deepStrictEqual(actions, ["trigger", "resolve"])
 			assert.strictEqual(dedupKeys[1], dedupKeys[0])
+		}),
+	)
+
+	it.effect("resolves a late page on a later tick when queuing its all-clear failed", () =>
+		Effect.gen(function* () {
+			const { actions, dedupKeys, allClears } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				failLateResolveOnce: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "resolve"])
+			assert.strictEqual(dedupKeys[1], dedupKeys[0])
+			// The tick after the repair finds the all-clear sent and queues no second one.
+			assert.strictEqual(allClears, 1)
+		}),
+	)
+
+	it.effect("resolves a late page whose resolve is stamped before the page's claim", () =>
+		Effect.gen(function* () {
+			const { actions, allClears } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				resolvedBeforeClaimMs: 5_000,
+				failLateResolveOnce: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "resolve"])
+			assert.strictEqual(allClears, 1)
+		}),
+	)
+
+	it.effect("repairs nothing for a late page answered by an all-clear made after it landed", () =>
+		Effect.gen(function* () {
+			// The all-clear failed for good, so only the repair's own check keeps a second one out.
+			const { actions, allClears } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				resolveFailedAfterLanding: true,
+				failLateResolveOnce: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger"])
+			assert.strictEqual(allClears, 1)
 		}),
 	)
 

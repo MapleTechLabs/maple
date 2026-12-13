@@ -1,5 +1,5 @@
 import type { SpanNode } from "@maple/ui/lib/types"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // Traces below this many total spans expand fully (unchanged behaviour).
 export const LONG_TRACE_THRESHOLD = 25
@@ -10,7 +10,7 @@ export const MIN_COLLAPSE_DEPTH = 3
 export function countDescendants(node: SpanNode): number {
 	let count = 0
 	for (const child of node.children) {
-		count += 1 + countDescendants(child)
+		count = Num.sum(count, Num.sum(1, countDescendants(child)))
 	}
 	return count
 }
@@ -18,7 +18,7 @@ export function countDescendants(node: SpanNode): number {
 function countSpans(nodes: SpanNode[]): number {
 	let count = nodes.length
 	for (const node of nodes) {
-		count += countSpans(node.children)
+		count = Num.sum(count, countSpans(node.children))
 	}
 	return count
 }
@@ -56,7 +56,8 @@ function collectAncestorIdsFromIndex(nodeById: Map<string, SpanNode>, spanId: st
 	let current = nodeById.get(spanId)
 	while (current?.parentSpanId) {
 		const parent = nodeById.get(current.parentSpanId)
-		if (!parent) break
+		// A span that is its own parent, or a parent cycle, would never end the walk.
+		if (!parent || parent.spanId === spanId || ancestors.has(parent.spanId)) break
 		ancestors.add(parent.spanId)
 		current = parent
 	}
@@ -87,7 +88,7 @@ export function computeExpandOneLevel(
 	expanded: Set<string>,
 	parentIdsByLevel: Map<number, Set<string>>,
 ): Set<string> {
-	const levels = [...parentIdsByLevel.keys()].sort((a, b) => a - b)
+	const levels = [...parentIdsByLevel.keys()].sort((a, b) => Num.subtract(a, b))
 	for (const level of levels) {
 		const ids = parentIdsByLevel.get(level)
 		if (!ids) continue
@@ -111,7 +112,7 @@ export function computeCollapseOneLevel(
 	expanded: Set<string>,
 	parentIdsByLevel: Map<number, Set<string>>,
 ): Set<string> {
-	const levels = [...parentIdsByLevel.keys()].sort((a, b) => b - a)
+	const levels = [...parentIdsByLevel.keys()].sort((a, b) => Num.subtract(b, a))
 	for (const level of levels) {
 		const ids = parentIdsByLevel.get(level)
 		if (!ids) continue

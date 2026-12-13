@@ -1,5 +1,5 @@
 import { Clock, Effect, Schema, Array as Arr } from "effect"
-import { coerceErrorsByTypeRows, coerceErrorsSummary, warehouseDateTimeToIso } from "@maple/query-client"
+import { coerceErrorsByTypeRows, coerceErrorsSummary, warehouseDateTimeToDate } from "@maple/query-client"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import {
 	DeploymentEnvironment,
@@ -335,7 +335,7 @@ const getErrorDetailTracesEffect = Effect.fn("QueryEngine.getErrorDetailTraces")
 	return {
 		data: Arr.map(result.data, (raw) => ({
 			traceId: raw.traceId,
-			startTime: new Date(warehouseDateTimeToIso(raw.startTime)),
+			startTime: warehouseDateTimeToDate(raw.startTime),
 			durationMicros: raw.durationMicros,
 			spanCount: raw.spanCount,
 			services: [...raw.services],

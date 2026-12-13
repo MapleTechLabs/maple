@@ -1,12 +1,13 @@
 import type { DeploymentEdge, DeploymentEdgeKind, DeploymentResource } from "@maple/domain/deployments"
-import { Array as Arr, Order, String as Str } from "effect"
+import { resourceKind } from "./deployment-resources"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 
 // The runtime wiring a deploy declared, laid out as two columns: what binds on the left (Workers,
 // and queues that feed a consumer), what is bound on the right. An edge between two left-hand
 // nodes (a service binding, a queue to its consumer) is drawn as an arc on the left.
 
 export const WIRING_WIDTH = 450
-const ROW = 22
+const ROW = 36
 const PAD = 8
 const LEFT_X = 128
 const RIGHT_X = 286
@@ -49,6 +50,7 @@ export type WiringNode = Readonly<{
 	y: number
 	external: boolean
 	service: string | null
+	kind: string | null
 }>
 export type WiringPath = Readonly<{ d: string; tone: WiringTone; title: string }>
 export type WiringLayout = Readonly<{
@@ -79,11 +81,16 @@ const LABEL_CHAR_PX = 6.5
 
 /** How many characters fit beside a column: left labels end at the dot, right ones start there. */
 export const labelChars = (x: number, anchor: "start" | "end", width: number = WIRING_WIDTH): number =>
-	Math.floor((anchor === "end" ? x - LABEL_GAP : width - x - LABEL_GAP) / LABEL_CHAR_PX)
+	Math.floor(
+		Num.divideUnsafe(
+			anchor === "end" ? Num.subtract(x, LABEL_GAP) : Num.subtract(Num.subtract(width, x), LABEL_GAP),
+			LABEL_CHAR_PX,
+		),
+	)
 
 /** The label cut to `chars`, ending in an ellipsis when cut; the full name is in the list below. */
 export const fitLabel = (text: string, chars: number): string =>
-	text.length <= chars ? text : `${Str.slice(0, chars - 1)(text)}…`
+	text.length <= chars ? text : `${Str.slice(0, Num.decrement(chars))(text)}…`
 
 /** Runtime edges only: deploy-time `depends_on` ordering is not wiring. */
 export const runtimeEdges = (edges: ReadonlyArray<DeploymentEdge>): ReadonlyArray<DeploymentEdge> =>
@@ -99,9 +106,11 @@ export const wiringLayout = (
 	edges: ReadonlyArray<DeploymentEdge>,
 ): WiringLayout => {
 	const runtime = runtimeEdges(edges)
-	const serviceOf = new Map(
-		Arr.flatMap(resources, (r) => (r.service === undefined ? [] : [[r.fqn, r.service] as const])),
-	)
+	const byId = new Map(Arr.map(resources, (r) => [r.fqn, r] as const))
+	const kindOf = (id: string) => {
+		const r = byId.get(id)
+		return r ? resourceKind(r.type).label : null
+	}
 	const sourceIds = Arr.sort(Arr.dedupe(Arr.map(runtime, (e) => e.from)), Order.String)
 	const sourceSet = new Set(sourceIds)
 	const targetIds = Arr.sort(
@@ -113,19 +122,20 @@ export const wiringLayout = (
 		),
 		byExternalThenName,
 	)
-	const yOf = (index: number) => PAD + index * ROW + ROW / 2
+	const yOf = (index: number) => Num.sum(Num.sum(PAD, Num.multiply(index, ROW)), Num.divideUnsafe(ROW, 2))
 	const node = (id: string, index: number): WiringNode => ({
 		id,
 		label: wiringLabel(id),
 		y: yOf(index),
 		external: Str.startsWith(EXTERNAL)(id),
-		service: serviceOf.get(id) ?? null,
+		service: byId.get(id)?.service ?? null,
+		kind: kindOf(id),
 	})
 	const sources = Arr.map(sourceIds, node)
 	const targets = Arr.map(targetIds, node)
 	const ySource = new Map(Arr.map(sources, (n) => [n.id, n.y] as const))
 	const yTarget = new Map(Arr.map(targets, (n) => [n.id, n.y] as const))
-	const mid = (LEFT_X + RIGHT_X) / 2
+	const mid = Num.divideUnsafe(Num.sum(LEFT_X, RIGHT_X), 2)
 	const paths = Arr.map(runtime, (e): WiringPath => {
 		const y1 = ySource.get(e.from) ?? 0
 		const title = `${wiringLabel(e.from)} → ${wiringLabel(e.to)} (${e.via ?? WIRING_KIND_LABEL[e.kind]})`
@@ -133,19 +143,29 @@ export const wiringLayout = (
 		const arcTo = ySource.get(e.to)
 		if (arcTo !== undefined) {
 			// Bulges with the distance, but never past the middle, so a long arc stays in the view.
-			const bend = Math.min(LEFT_X + 40 + Math.abs(arcTo - y1) * 0.25, mid)
+			const bend = Num.ReducerMin.combine(
+				Num.sum(Num.sum(LEFT_X, 40), Num.multiply(Math.abs(Num.subtract(arcTo, y1)), 0.25)),
+				mid,
+			)
 			return {
-				d: `M${LEFT_X + 4} ${y1} C${bend} ${y1} ${bend} ${arcTo} ${LEFT_X + 4} ${arcTo}`,
+				d: `M${Num.sum(LEFT_X, 4)} ${y1} C${bend} ${y1} ${bend} ${arcTo} ${Num.sum(LEFT_X, 4)} ${arcTo}`,
 				tone,
 				title,
 			}
 		}
 		const y2 = yTarget.get(e.to) ?? 0
-		return { d: `M${LEFT_X + 4} ${y1} C${mid} ${y1} ${mid} ${y2} ${RIGHT_X - 4} ${y2}`, tone, title }
+		return {
+			d: `M${Num.sum(LEFT_X, 4)} ${y1} C${mid} ${y1} ${mid} ${y2} ${Num.subtract(RIGHT_X, 4)} ${y2}`,
+			tone,
+			title,
+		}
 	})
 	return {
 		width: WIRING_WIDTH,
-		height: PAD * 2 + Math.max(sources.length, targets.length, 1) * ROW,
+		height: Num.sum(
+			Num.multiply(PAD, 2),
+			Num.multiply(Num.ReducerMax.combineAll([sources.length, targets.length, 1]), ROW),
+		),
 		leftX: LEFT_X,
 		rightX: RIGHT_X,
 		sources,

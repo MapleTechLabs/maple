@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 /**
  * The repository's shape for hunters and critics: its directories to depth 3, so an agent lists a
  * real directory instead of guessing `packages/api/...` from naming conventions.
@@ -20,7 +20,7 @@ export const REPO_TREE_COMMAND = {
 } as const
 
 /** The prompt section's budget: a few KB, whatever the repository's size. */
-export const MAX_REPO_TREE_BYTES = 4 * 1024
+export const MAX_REPO_TREE_BYTES = Num.multiply(4, 1024)
 
 const OMITTED = "(deeper or further directories omitted: use list_files)"
 
@@ -28,10 +28,10 @@ const bySegments = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): number 
 	Option.match(
 		Arr.findFirstIndex(a, (segment, n) => segment !== b[n]),
 		{
-			onNone: () => a.length - b.length,
+			onNone: () => Num.subtract(a.length, b.length),
 			onSome: (i) => {
 				const [mine, other] = [a[i], b[i]]
-				if (mine === undefined) return a.length - b.length
+				if (mine === undefined) return Num.subtract(a.length, b.length)
 				return other === undefined ? 1 : mine < other ? -1 : 1
 			},
 		},
@@ -41,7 +41,7 @@ const render = (dirs: ReadonlyArray<ReadonlyArray<string>>): string =>
 	Arr.join(
 		Arr.map(
 			[...dirs].sort(bySegments),
-			(segments) => `${Str.repeat(segments.length - 1)("  ")}${segments.at(-1)}/`,
+			(segments) => `${Str.repeat(Num.decrement(segments.length))("  ")}${segments.at(-1)}/`,
 		),
 		"\n",
 	)

@@ -1,6 +1,15 @@
-import { Effect, Schema, Array as Arr, Record as Rec } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { type InfraSeriesStats } from "@maple/domain/mcp-outputs"
-import type { McpToolRegistrar } from "./types"
+import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
@@ -8,7 +17,9 @@ import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
 import * as P from "../lib/params"
 import { doc, type DocBlock, type NextCall } from "../lib/tool-doc"
 import { WORKLOAD_KINDS, bucketSecondsFor } from "../lib/infra"
-import { ENTITY_KINDS, entityKind } from "../lib/infra-params"
+import { entityKind } from "../lib/infra-params"
+import { RESOURCE_TYPES, cloudOfMisplacedTab, isCloudEntityKind } from "../lib/infra-cloud"
+import { logVolumeCall, logsCall, resourceFilterOf, servicesCall, tracesCall } from "../lib/infra-pivots"
 import { inspectInfra } from "../lib/infra-inspect"
 import { ZONE_DIMENSIONS, ZONE_SECTIONS, inspectProvider, isProviderEntityKind } from "../lib/infra-providers"
 import { formatDurationFromMs, formatNumber, formatPercent } from "../lib/format"
@@ -18,7 +29,9 @@ import { VercelIntegrationService } from "@maple/backend/services/integrations/V
 import {
 	ENTITY_KIND,
 	KIND_METRICS,
+	cloudScopeArgs,
 	formatBytes,
+	readingText,
 	formatUptime,
 	kindTable,
 	summaryLine,
@@ -39,6 +52,9 @@ const LIST_KIND = {
 	railway_service: "railway_services",
 	planetscale_database: "planetscale_databases",
 	vercel_project: "vercel_projects",
+	aws_resource: "aws_resources",
+	gcp_workload: "gcp_workloads",
+	supabase_project: "supabase_projects",
 } as const
 
 /** The metrics behind each non-default Cloudflare zone section. */
@@ -55,7 +71,7 @@ const deploymentText = (deployment: VercelDeploymentSummary | null) =>
 		? undefined
 		: [
 				`${deployment.state} https://${deployment.url}`,
-				new Date(deployment.createdAt).toISOString(),
+				DateTime.formatIso(DateTime.makeUnsafe(deployment.createdAt)),
 				deployment.branch,
 				deployment.commitSha?.slice(0, 7),
 			]
@@ -86,45 +102,21 @@ const vercelInventoryDetails = (orgId: OrgId, projectId: string | undefined) =>
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`
 
-/** The resource attribute that names the entity on its logs and spans. */
-const resourceKeyFor = (kind: (typeof ENTITY_KINDS)[number], workloadKind: string | undefined) => {
-	switch (kind) {
-		case "pod":
-			return "k8s.pod.name"
-		case "node":
-			return "k8s.node.name"
-		case "container":
-			return "container.name"
-		case "host":
-			return "host.name"
-		case "workload":
-			return workloadKind === undefined ? undefined : `k8s.${workloadKind}.name`
-		case "vercel_project":
-			// The name can be a fallback (service name or id); the id is on every drain log.
-			return "vercel.project.id"
-		case "cloudflare_zone":
-		case "cloudflare_worker":
-		case "railway_service":
-		case "planetscale_database":
-			return undefined
-	}
-}
-
 /** Last third against first third: "rising +12.4 pts", "flat". A drop after a peak reads as falling. */
 const trend = (stat: InfraSeriesStats): string => {
 	const scale = stat.unit === "fraction" ? 100 : 1
-	const delta = stat.change * scale
-	const relative = stat.avg === 0 ? 0 : Math.abs(stat.change) / Math.abs(stat.avg)
+	const delta = Num.multiply(stat.change, scale)
+	const relative = stat.avg === 0 ? 0 : Num.divideUnsafe(Math.abs(stat.change), Math.abs(stat.avg))
 	if (relative < 0.05) return "flat"
 	const amount =
 		stat.unit === "fraction"
 			? `${Math.abs(delta).toFixed(1)} pts`
 			: stat.unit === "bytes"
-				? `${(Math.abs(stat.change) / 1024 / 1024).toFixed(0)} MiB`
+				? `${Num.divideUnsafe(Num.divideUnsafe(Math.abs(stat.change), 1024), 1024).toFixed(0)} MiB`
 				: stat.unit === "ms"
 					? formatDurationFromMs(Math.abs(stat.change))
 					: stat.unit === "count"
-						? formatNumber(Math.round(Math.abs(stat.change)))
+						? formatNumber(Num.round(Math.abs(stat.change), 0))
 						: Math.abs(delta).toFixed(2)
 	return `${stat.change > 0 ? "rising +" : "falling -"}${amount}`
 }
@@ -139,12 +131,12 @@ const value = (stat: InfraSeriesStats, v: number): string => {
 			return v.toFixed(2)
 		case "bytes":
 			return v >= 1024 ** 3
-				? `${(v / 1024 ** 3).toFixed(2)} GiB`
-				: `${(v / 1024 / 1024).toFixed(0)} MiB`
+				? `${Num.divideUnsafe(v, 1024 ** 3).toFixed(2)} GiB`
+				: `${Num.divideUnsafe(Num.divideUnsafe(v, 1024), 1024).toFixed(0)} MiB`
 		case "seconds":
 			return v < 60 ? `${v.toFixed(1)}s` : formatUptime(v)
 		case "count":
-			return formatNumber(Math.round(v))
+			return formatNumber(Num.round(v, 0))
 		case "ms":
 			return formatDurationFromMs(v)
 	}
@@ -155,17 +147,17 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 		name: TOOL,
 		title: "Inspect Infrastructure",
 		description:
-			"One infrastructure entity in depth (host, Kubernetes pod/node/workload, container, Cloudflare zone or Worker, Railway service, PlanetScale database, Vercel project): " +
-			"identity, then CPU and memory (or the provider's traffic and resources) as min/avg/max/last with the peak time, and its busiest children. " +
+			"One infrastructure entity in depth (host, Kubernetes pod/node/workload, container, Cloudflare zone or Worker, Railway service, PlanetScale database, Vercel project, AWS resource, Google Cloud workload, Supabase project): " +
+			"identity, then CPU and memory (or the provider's traffic and resources) as min/avg/max/last with the peak time, and its busiest children. A host, pod, node, container or workload ends with the search_traces, search_logs and query_data calls that read its traces, logs and services, resource filter filled in. " +
 			"Use after list_infra, or to check whether a slow service was starved: compare the peak time with the incident. " +
 			"Same default window as list_infra (1 hour); pass start_time to look further back.",
 		parameters: Schema.Struct({
 			kind: entityKind("What `name` refers to"),
 			name: P.text(
-				"Exact name: host.name, k8s.pod.name, k8s.node.name, workload name, or container.name",
+				"Exact name: host.name, k8s.pod.name, k8s.node.name, workload name, or container.name; for an AWS resource or Google Cloud workload the name list_infra shows (ECS service, instance id, function, queue, Cloud Run service, ...); for a Supabase project its project ref",
 			),
 			namespace: P.optionalText(
-				"Kubernetes namespace, when the same pod or workload name exists in several",
+				"Kubernetes namespace, when the same pod, workload or GKE container name exists in several",
 			),
 			host: P.optionalText("Host of a container, when the same container name runs on several hosts"),
 			workload_kind: P.optionalOneOf(
@@ -175,6 +167,18 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			environment: P.optionalText(
 				"Railway environment name, when the same service runs in several environments",
 			),
+			resource_type: P.optionalOneOf(
+				RESOURCE_TYPES,
+				"AWS resources and Google Cloud workloads: the page tab the name is under, as list_infra's Type column shows it. Omit to look the name up under every tab",
+			),
+			region: P.optionalText(
+				"AWS region, or Google Cloud region, zone or location, when the same name exists in several",
+			),
+			project: P.optionalText(
+				"AWS account id or Google Cloud project, when the same name exists in several",
+			),
+			cluster: P.optionalText("ECS or GKE cluster, when the same name exists in several"),
+			backend: P.optionalText("Google Cloud load balancing: the backend behind the URL map"),
 			section: P.optionalOneOf(
 				ZONE_SECTIONS,
 				"Cloudflare zones only (default traffic): traffic is requests, 5xx, latency, status and cache mix; breakdown ranks by `dimension`; security is firewall events and top rules; dns is queries and top names",
@@ -185,10 +189,19 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			),
 			...WINDOW.fields,
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Inspecting infrastructure", "Checking resource usage"],
 		handler: Effect.fn("McpTool.inspectInfra")(function* (params) {
+			// A tab of the other cloud finds nothing, which would read as "never seen": say which kind has it.
+			const misplaced = cloudOfMisplacedTab(params.kind, params.resource_type)
+			if (Option.isSome(misplaced)) {
+				return yield* new McpInvalidInputError({
+					message: `resource_type="${params.resource_type}" is a tab of kind="${misplaced.value.entity}", not of kind="${params.kind}".`,
+					parameter: "resource_type",
+				})
+			}
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
 			const tenant = yield* CurrentMcpTenant
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, kind: params.kind })
@@ -203,6 +216,12 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 								environment: params.environment,
 								section: params.section,
 								dimension: params.dimension,
+								resourceType: params.resource_type,
+								region: params.region,
+								project: params.project,
+								cluster: params.cluster,
+								namespace: params.namespace,
+								backend: params.backend,
 							},
 							window,
 						)
@@ -243,8 +262,14 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					title: `${output.kind}: ${output.name}`,
 					scope,
 					empty: {
-						message: `No ${output.kind} named "${output.name}" reported metrics in this window.`,
+						message:
+							output.fleetCapped === true
+								? `No ${output.kind} named "${output.name}" is in the part of the fleet that was read: the read stopped at its row limit, so it may still exist.`
+								: `No ${output.kind} named "${output.name}" reported metrics in this window.`,
 						hints: [
+							...(output.fleetCapped === true
+								? ["A shorter start_time/end_time window reads fewer resources."]
+								: []),
 							`Names are exact; list_infra kind="${LIST_KIND[output.kind]}" search="${output.name}" finds near matches.`,
 							"Widen start_time/end_time if it stopped reporting earlier.",
 						],
@@ -259,8 +284,14 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					],
 				}
 			}
+			const cloud = isCloudEntityKind(output.kind)
 			const identity: Array<readonly [string, string | undefined]> = [
+				["Type", entity.resourceType],
+				["Status", entity.attention],
+				["Cluster", cloud ? entity.cluster : undefined],
 				["Namespace", entity.namespace],
+				["Backend", entity.backend],
+				["Region", entity.region],
 				[
 					"Owner",
 					entity.workload === undefined
@@ -280,14 +311,20 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					"First seen",
 					output.firstSeen === undefined
 						? undefined
-						: parseWarehouseDateTime(output.firstSeen) -
-									parseWarehouseDateTime(output.timeRange.start) <
-							  output.bucketSeconds * 1000
+						: Num.subtract(
+									parseWarehouseDateTime(output.firstSeen),
+									parseWarehouseDateTime(output.timeRange.start),
+							  ) < Num.multiply(output.bucketSeconds, 1000)
 							? `${output.firstSeen} (the window start: it was already running)`
 							: output.firstSeen,
 				],
 				["Restarts in window", entity.restarts === undefined ? undefined : String(entity.restarts)],
-				[output.kind === "cloudflare_worker" ? "Account" : "Project", entity.project],
+				[
+					output.kind === "cloudflare_worker" || output.kind === "aws_resource"
+						? "Account"
+						: "Project",
+					entity.project,
+				],
 				["Environment", entity.environment],
 				["Replicas", entity.replicas === undefined ? undefined : String(entity.replicas)],
 				["Last seen", entity.lastSeen],
@@ -297,7 +334,8 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 				a === undefined ? undefined : b === undefined ? f(a) : `${f(a)} → ${f(b)}`
 			const isZone = output.kind === "cloudflare_zone"
 			// Zones and Vercel projects count requests and their 5xx; Workers count invocations.
-			const isRequests = isZone || output.kind === "vercel_project"
+			const isRequests =
+				isZone || output.kind === "vercel_project" || output.kind === "supabase_project"
 			// Window totals for provider kinds: what list_infra showed, before the series below.
 			const totals: Array<readonly [string, string | undefined]> = [
 				[
@@ -316,7 +354,10 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					entity.cacheHitRate === undefined ? undefined : formatPercent(entity.cacheHitRate),
 				],
 				["Bandwidth", entity.bytes === undefined ? undefined : formatBytes(entity.bytes)],
-				["Error logs", entity.errorLogs === undefined ? undefined : formatNumber(entity.errorLogs)],
+				[
+					output.kind === "supabase_project" ? "WARN+ logs" : "Error logs",
+					entity.errorLogs === undefined ? undefined : formatNumber(entity.errorLogs),
+				],
 				["Visits", entity.visits === undefined ? undefined : formatNumber(entity.visits)],
 				[
 					"Subrequests",
@@ -394,14 +435,22 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					),
 				),
 			]
+			const readings = entity.readings ?? []
+			if (readings.length > 0) {
+				blocks.push(
+					doc.heading("Over the window (a counter's total, a gauge's or percentile's mean)"),
+					doc.list(Arr.map(readings, readingText)),
+				)
+			}
 			// A per-pod series names its pod; the entity's own series is the entity.
 			const restartsOf = (pod: string | undefined) =>
 				pod === undefined
 					? entity.restarts
 					: output.children?.rows.find((row) => row.name === pod)?.restarts
+			// A cloud resource's fraction can be a ratio where high is good, and none reports restarts.
 			const drops = Arr.filter(
-				output.series,
-				(s) => s.unit === "fraction" && s.max >= 0.9 && s.last <= s.max * 0.6,
+				cloud ? [] : output.series,
+				(s) => s.unit === "fraction" && s.max >= 0.9 && s.last <= Num.multiply(s.max, 0.6),
 			)
 			// The workload average mirrors its hottest pod's drop; say it once, about the pod.
 			const notices = Arr.map(
@@ -441,6 +490,13 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 						]),
 					),
 				)
+				if ((output.seriesOmitted ?? 0) > 0) {
+					blocks.push(
+						doc.text(
+							`${output.seriesOmitted} more label value${output.seriesOmitted === 1 ? " is" : "s are"} not shown: each metric keeps its busiest ones.`,
+						),
+					)
+				}
 			} else if ((output.breakdowns ?? []).length === 0) {
 				blocks.push(doc.text("No time series in this window."))
 			}
@@ -458,7 +514,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 											? formatPercent(v)
 											: breakdown.valueLabels[i] === "Bytes"
 												? formatBytes(v)
-												: formatNumber(Math.round(v)),
+												: formatNumber(Num.round(v, 0)),
 									),
 								]),
 							),
@@ -483,11 +539,23 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					kindTable(children),
 				)
 			}
-			const resourceKey = resourceKeyFor(output.kind, entity.workloadKind)
-			const peak = output.series.reduce<InfraSeriesStats | undefined>(
+			const resource = resourceFilterOf({
+				kind: output.kind,
+				name: output.name,
+				workloadKind: entity.workloadKind,
+				namespace: entity.namespace,
+				cluster: entity.cluster,
+				host: entity.host,
+				details: output.details,
+			})
+			const peak = (cloud ? [] : output.series).reduce<InfraSeriesStats | undefined>(
 				(best, s) => (s.unit === "fraction" && (best === undefined || s.max > best.max) ? s : best),
 				undefined,
 			)
+			const atPeak =
+				peak !== undefined && peak.max >= 0.9
+					? ` around the ${peak.label} peak at ${peak.maxAt}`
+					: undefined
 			const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
 			const otherSections: Array<NextCall> =
 				output.kind === "cloudflare_zone"
@@ -519,40 +587,39 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 									name: children.rows[0].name,
 									namespace: children.rows[0].namespace,
 									host: children.kind === "containers" ? children.rows[0].host : undefined,
+									...cloudScopeArgs(children.kind, children.rows[0]),
 									start_time: output.timeRange.start,
 									end_time: output.timeRange.end,
 								},
 								`drill into ${children.rows[0].name}`,
 							),
 						]),
-				...(resourceKey === undefined
-					? []
-					: [
-							doc.next(
-								"query_data",
-								{
-									source: "logs",
-									kind: "timeseries",
-									group_by: "severity",
-									attribute_key:
-										output.kind === "container" && output.details?.["container id"]
-											? "container.id"
-											: resourceKey,
-									attribute_value:
-										output.kind === "vercel_project"
-											? (output.details?.["Project id"] ?? output.name)
-											: output.kind === "container" && output.details?.["container id"]
-												? output.details["container id"]
-												: output.name,
-									attribute_scope: "resource",
-									start_time: output.timeRange.start,
-									end_time: output.timeRange.end,
-								},
-								peak !== undefined && peak.max >= 0.9
-									? `log volume by severity around the ${peak.label} peak at ${peak.maxAt}`
-									: `log volume by severity from this ${output.kind}`,
-							),
-						]),
+				...Option.match(resource, {
+					onNone: () => [],
+					onSome: (filter) => [
+						...(filter.traced
+							? [
+									tracesCall(
+										filter,
+										window,
+										`traces of spans that ran on this ${output.kind}${atPeak ?? ""}`,
+										true,
+									),
+									servicesCall(
+										filter,
+										window,
+										`services running on this ${output.kind}, by span count`,
+									),
+								]
+							: []),
+						logsCall(filter, window, `log entries from this ${output.kind}, newest first`),
+						logVolumeCall(
+							filter,
+							window,
+							`log volume by severity ${atPeak === undefined ? `from this ${output.kind}` : Str.trim(atPeak)}`,
+						),
+					],
+				}),
 			]
 			return {
 				title: `${output.kind}: ${entity.name}`,

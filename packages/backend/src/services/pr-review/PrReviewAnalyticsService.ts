@@ -27,7 +27,17 @@ import type { OrgId } from "@maple/primitives"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviews, VcsRepositories } from "@maple/db/tables"
-import { Context, Effect, Layer, Option, Order, Schema, String as Str, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Schema,
+	String as Str,
+	Array as Arr,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 
@@ -71,11 +81,15 @@ const authorRank = Order.combineAll<CodeReviewAuthorCount>([
 	Order.make((a, b) => Str.localeCompare(b.author)(a.author)),
 ])
 /** The longest window analytics reads; an older start is moved up, which caps the bucket series. */
-const MAX_SPAN_MS = 366 * DAY * 1000
+const MAX_SPAN_MS = Num.multiply(Num.multiply(366, DAY), 1000)
 
 /** Hourly up to two days, daily up to four months, weekly beyond. */
 export const codeReviewBucketSeconds = (spanMs: number) =>
-	spanMs <= 2 * DAY * 1000 ? HOUR : spanMs <= 120 * DAY * 1000 ? DAY : 7 * DAY
+	spanMs <= Num.multiply(Num.multiply(2, DAY), 1000)
+		? HOUR
+		: spanMs <= Num.multiply(Num.multiply(120, DAY), 1000)
+			? DAY
+			: Num.multiply(7, DAY)
 
 const toPersistence = (error: { readonly message: string }) =>
 	new PrReviewPersistenceError({ message: error.message })
@@ -88,7 +102,7 @@ const decodeTotals = Schema.decodeUnknownEffect(CodeReviewTotals)
 const decodeSpend = Schema.decodeUnknownEffect(CodeReviewSpend)
 
 /** A provider cost in microdollars as the AI credits the org pays for it. */
-const creditsOf = (costMicrousd: number) => aiCreditsUsd(costMicrousd / 1_000_000)
+const creditsOf = (costMicrousd: number) => aiCreditsUsd(Num.divideUnsafe(costMicrousd, 1_000_000))
 
 const decodeRows = <I, A>(rows: ReadonlyArray<I>, decode: (row: I) => Effect.Effect<A, Schema.SchemaError>) =>
 	Effect.forEach(rows, decode).pipe(
@@ -98,7 +112,7 @@ const decodeRows = <I, A>(rows: ReadonlyArray<I>, decode: (row: I) => Effect.Eff
 const encodeCursor = (createdAtMs: number, id: string) => `${createdAtMs}_${id}`
 const decodeCursor = (cursor: string) => {
 	const at = Option.getOrElse(Str.indexOf("_")(cursor), () => -1)
-	return { createdAt: Number(Str.slice(0, at)(cursor)), id: Str.slice(at + 1)(cursor) }
+	return { createdAt: Number(Str.slice(0, at)(cursor)), id: Str.slice(Num.increment(at))(cursor) }
 }
 /** A sorted list's cursor: `<value>:` (`n` for none) ahead of the row's `encodeCursor`. */
 const encodeSortedCursor = (value: number | null, createdAtMs: number, id: string) =>
@@ -108,7 +122,7 @@ const decodeSortedCursor = (cursor: string) => {
 	const head = colon === -1 ? undefined : Str.slice(0, colon)(cursor)
 	return {
 		value: head === undefined || head === "n" ? null : Number(head),
-		...decodeCursor(Str.slice(colon + 1)(cursor)),
+		...decodeCursor(Str.slice(Num.increment(colon))(cursor)),
 	}
 }
 
@@ -377,11 +391,14 @@ export class PrReviewAnalyticsService extends Context.Service<
 			orgId: OrgId,
 			query: CodeReviewAnalyticsQuery,
 		) {
-			const startTime = Math.max(query.startTime, query.endTime - MAX_SPAN_MS)
-			const spanMs = Math.max(query.endTime - startTime, 60_000)
+			const startTime = Num.ReducerMax.combine(
+				query.startTime,
+				Num.subtract(query.endTime, MAX_SPAN_MS),
+			)
+			const spanMs = Num.ReducerMax.combine(Num.subtract(query.endTime, startTime), 60_000)
 			const bucketSeconds = codeReviewBucketSeconds(spanMs)
 			const window: Window = { start: startTime, end: query.endTime }
-			const previous: Window = { start: startTime - spanMs, end: window.start }
+			const previous: Window = { start: Num.subtract(startTime, spanMs), end: window.start }
 			yield* Effect.annotateCurrentSpan({
 				orgId,
 				"maple.code_review.span_ms": spanMs,
@@ -522,13 +539,13 @@ export class PrReviewAnalyticsService extends Context.Service<
 			)
 
 			// Every bucket of the window, so the chart's x axis is the window and not the data.
-			const bucketMs = bucketSeconds * 1000
-			const first = Math.floor(startTime / bucketMs) * bucketMs
+			const bucketMs = Num.multiply(bucketSeconds, 1000)
+			const first = Num.multiply(Math.floor(Num.divideUnsafe(startTime, bucketMs)), bucketMs)
 			const series = new Map<
 				number,
 				{ reviews: number; pullRequests: number; critical: number; warn: number; info: number }
 			>()
-			for (let at = first; at < query.endTime; at += bucketMs)
+			for (let at = first; at < query.endTime; at = Num.sum(at, bucketMs))
 				series.set(at, { reviews: 0, pullRequests: 0, critical: 0, warn: 0, info: 0 })
 			for (const row of reviewSeries) {
 				const slot = series.get(row.bucket)
@@ -539,7 +556,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 			for (const row of findingSeries) {
 				const slot = series.get(row.bucket)
 				if (slot === undefined) continue
-				slot[row.severity] += row.findings
+				slot[row.severity] = Num.sum(slot[row.severity], row.findings)
 			}
 
 			const verdictCount = (verdict: string) =>
@@ -662,7 +679,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 								[$.id, "desc"],
 							]
 						})
-						.limit(limit + 1),
+						.limit(Num.increment(limit)),
 				),
 			)
 			const page = rows.slice(0, limit)
@@ -811,7 +828,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 									),
 						])
 						.orderBy(["createdAt", "desc"], ["id", "desc"])
-						.limit(limit + 1),
+						.limit(Num.increment(limit)),
 				),
 			)
 			const page = rows.slice(0, limit)
@@ -830,7 +847,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 		) {
 			yield* Effect.annotateCurrentSpan({
 				"maple.code_review.orgs": orgIds.length,
-				"maple.code_review.span_ms": window.end - window.start,
+				"maple.code_review.span_ms": Num.subtract(window.end, window.start),
 			})
 			// Every review that ran a model: a superseded one started and was billed; a queued one, or
 			// one skipped or failed before it began, was not.

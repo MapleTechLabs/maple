@@ -1,7 +1,7 @@
 import * as CH from "@maple/query-engine/ch"
 import type { TimeBounds } from "../../lib/time"
 import type { DateTime } from "effect"
-import { Effect, Option, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Array as Arr } from "effect"
 import { localParams, queryRows } from "../../data/local-query"
 import type { SessionFacets, SessionRow } from "./model"
 
@@ -81,7 +81,7 @@ export const fetchSessionPage = (
 	)
 
 export const nextCursor = (page: ReadonlyArray<SessionRow>): SessionCursor | undefined => {
-	const last = page.length === PAGE_SIZE ? page[page.length - 1] : undefined
+	const last = page.length === PAGE_SIZE ? page[Num.decrement(page.length)] : undefined
 	return last ? { startTime: last.startTime, sessionId: last.sessionId } : undefined
 }
 

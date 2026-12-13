@@ -31,13 +31,27 @@ pub(crate) struct ReplayBlobStoreConfig {
 /// Where sealed WAL segments are shipped so a task that dies without draining
 /// does not take its backlog with it. Unset means the WAL is local-only, which
 /// is what self-hosted and local runs use.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct WalStoreSettings {
     pub(crate) store: maple_ingest::wal_store::WalStoreConfig,
     /// Static credentials, when the deployment supplies them instead of relying
     /// on the task role.
     pub(crate) access_key_id: Option<String>,
     pub(crate) secret_access_key: Option<String>,
+}
+
+/// Hand-written so `secret_access_key` is not one `{:?}` away from a log line.
+impl std::fmt::Debug for WalStoreSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WalStoreSettings")
+            .field("store", &self.store)
+            .field("access_key_id", &self.access_key_id)
+            .field(
+                "secret_access_key",
+                &self.secret_access_key.as_ref().map(|_| "[REDACTED]"),
+            )
+            .finish()
+    }
 }
 
 #[derive(Clone)]

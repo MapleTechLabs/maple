@@ -8,7 +8,7 @@
  * no `.astro` imports, since the registry that reads `SectionId` ships to the nav island.
  */
 import * as m from "../paraglide/messages.js"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { COST_SOURCES, PLANNED_COST_SOURCES } from "./cost-sources"
 import { absolute, blocks } from "./page-markdown"
 import type { SectionId } from "./page-registry"
@@ -179,7 +179,7 @@ export const sectionMarkdown = (id: SectionId, site: URL | undefined): string =>
 				m.page_k8s_install_lede(),
 				...Arr.map(
 					K8S_INSTALL_STEPS,
-					(step, i) => `${i + 1}. ${step.caption()}\n\n${fence("bash", step.code)}`,
+					(step, i) => `${Num.increment(i)}. ${step.caption()}\n\n${fence("bash", step.code)}`,
 				),
 			)
 		case "product-events-paths":

@@ -1,7 +1,7 @@
 import type { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
 import { formatValueByUnit } from "@maple/ui/lib/format"
 import type { ExemplarDot } from "@maple/views/charts/exemplar-overlay"
-import { Array as Arr, DateTime, Option, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Order, Record as Rec, String as Str } from "effect"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { keepsMetricUnit } from "./detail-derive"
 
@@ -63,12 +63,19 @@ export const timeGrid = (
 	window: { readonly startTime: string; readonly endTime: string },
 	bucketSeconds: number,
 ): ReadonlyArray<string> | undefined => {
-	const width = bucketSeconds * 1000
-	const first = Math.floor(parseWarehouseDateTime(window.startTime) / width) * width
-	const count = Math.floor((parseWarehouseDateTime(window.endTime) - first) / width) + 1
+	const width = Num.multiply(bucketSeconds, 1000)
+	const first = Num.multiply(
+		Math.floor(Num.divideUnsafe(parseWarehouseDateTime(window.startTime), width)),
+		width,
+	)
+	const count = Num.increment(
+		Math.floor(Num.divideUnsafe(Num.subtract(parseWarehouseDateTime(window.endTime), first), width)),
+	)
 	return width <= 0 || !Number.isFinite(count) || count <= 0 || count > MAX_COLUMNS
 		? undefined
-		: Arr.makeBy(count, (i) => DateTime.formatIso(DateTime.makeUnsafe(first + i * width)))
+		: Arr.makeBy(count, (i) =>
+				DateTime.formatIso(DateTime.makeUnsafe(Num.sum(first, Num.multiply(i, width)))),
+			)
 }
 
 /**
@@ -151,6 +158,18 @@ export const chartExemplars = (
 	exemplars: ReadonlyArray<MetricExemplarRow>,
 ): ReadonlyArray<MetricExemplarRow> => Arr.dedupeWith(exemplars, (a, b) => a.bucket === b.bucket)
 
+/** How far above the line the axis stretches for exemplars; higher ones pin to the top edge. */
+const STRETCH_OVER_LINE = 4
+
+/**
+ * The y axis's soft top when dots show: the highest exemplar, so it stays on the plot, but at most
+ * a few times the line's own top, so one outlier cannot flatten the line.
+ */
+export const exemplarSoftMax = (exemplars: ReadonlyArray<MetricExemplarRow>, lineTop: number): number => {
+	const highest = Num.ReducerMax.combineAll(Arr.map(exemplars, (row) => row.value))
+	return lineTop > 0 ? Num.ReducerMin.combine(highest, Num.multiply(lineTop, STRETCH_OVER_LINE)) : highest
+}
+
 /** A chart bucket's time in epoch ms, from the API's ISO or the warehouse's `YYYY-MM-DD HH:MM:SS`. */
 export const bucketMs = (bucket: string): number => parseWarehouseDateTime(bucket)
 
@@ -162,7 +181,7 @@ export const lineValuesByMs = (
 		Arr.flatMap(rows, (row) => {
 			const values = Arr.filter(Rec.values(row), (value): value is number => typeof value === "number")
 			return typeof row["bucket"] === "string" && values.length > 0
-				? [[bucketMs(row["bucket"]), Math.max(...values)] as const]
+				? [[bucketMs(row["bucket"]), Num.ReducerMax.combineAll(values)] as const]
 				: []
 		}),
 	)

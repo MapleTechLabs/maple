@@ -16,6 +16,8 @@ export const WHERE_OPERATORS: ReadonlyArray<Operator> = [
 	"<=",
 	"contains",
 	"!contains",
+	"has",
+	"!has",
 	"exists",
 	"!exists",
 ]

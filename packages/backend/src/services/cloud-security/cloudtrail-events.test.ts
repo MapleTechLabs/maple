@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { Option, Schema, String as Str } from "effect"
+import { DateTime, Option, Schema, String as Str } from "effect"
 import { cloudTrailAuditEvent } from "./cloudtrail-events"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
-const at = new Date("2026-11-10T00:00:00Z")
+const at = DateTime.toDateUtc(DateTime.makeUnsafe("2026-11-10T00:00:00Z"))
 
 const mapped = (record: Record<string, unknown>) =>
 	Option.getOrUndefined(

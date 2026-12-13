@@ -3,7 +3,7 @@
 
 import { HttpApiBuilder } from "effect/http-api"
 import { HttpServerResponse } from "effect/http"
-import { Clock, Effect, Record as Rec, Result, Schema } from "effect"
+import { Number as Num, Clock, Effect, Record as Rec, Result, Schema } from "effect"
 import { parse, print, type QueryResult } from "@maple/promql"
 import { CurrentTenant, WarehouseQuotaExceededError } from "@maple/domain/http"
 import { MAX_PROMQL_QUERY_LENGTH } from "@maple/primitives"
@@ -12,6 +12,7 @@ import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
 import { PromqlBadQueryError, PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import {
 	checkResultSize,
+	encodeExemplars,
 	encodeQueryResult,
 	limitQueryResult,
 	errorBody,
@@ -197,7 +198,9 @@ const discoveryWindow = (params: Params, defaultMs: number) =>
 		const start = present(params.start)
 		const endMs = end === undefined ? now : yield* parseTime("end", end)
 		const startMs =
-			start === undefined ? Math.max(endMs - defaultMs, -MAX_DATE_MS) : yield* parseTime("start", start)
+			start === undefined
+				? Num.ReducerMax.combine(Num.subtract(endMs, defaultMs), -MAX_DATE_MS)
+				: yield* parseTime("start", start)
 		return { startMs, endMs }
 	})
 
@@ -277,7 +280,7 @@ export const HttpV2PrometheusLive = HttpApiBuilder.group(MapleApiV2, "prometheus
 
 		const metadata = Effect.fn("PrometheusApi.metadata")(function* (params: Params) {
 			const tenant = yield* CurrentTenant.Context
-			const window = yield* discoveryWindow(params, 24 * HOUR_MS)
+			const window = yield* discoveryWindow(params, Num.multiply(24, HOUR_MS))
 			const limit = yield* parseLimit(params.limit)
 			const found = yield* promql.metadata(tenant, {
 				...window,
@@ -285,6 +288,14 @@ export const HttpV2PrometheusLive = HttpApiBuilder.group(MapleApiV2, "prometheus
 				...(limit === undefined ? undefined : { limit }),
 			})
 			return Rec.fromEntries([...found])
+		})
+
+		const exemplars = Effect.fn("PrometheusApi.exemplars")(function* (params: Params) {
+			const tenant = yield* CurrentTenant.Context
+			const query = yield* parseQuery(params.query)
+			const window = yield* discoveryWindow(params, HOUR_MS)
+			const found = yield* promql.exemplars(tenant, { query, ...window })
+			return { data: encodeExemplars(found.data), warnings: found.warnings }
 		})
 
 		const formatQuery = Effect.fn("PrometheusApi.formatQuery")(function* (params: Params) {
@@ -316,8 +327,10 @@ export const HttpV2PrometheusLive = HttpApiBuilder.group(MapleApiV2, "prometheus
 			)
 			.handle("metadata", ({ query }) => respond(metadata(query)))
 			.handle("buildInfo", () => respond(Effect.succeed(BUILD_INFO)))
-			.handle("exemplars", () => respond(Effect.succeed([])))
-			.handle("exemplarsPost", () => respond(Effect.succeed([])))
+			.handle("exemplars", ({ query }) => respondWithWarnings(exemplars(query)))
+			.handle("exemplarsPost", ({ query, payload }) =>
+				respondWithWarnings(exemplars(merged(query, payload))),
+			)
 			.handle("formatQuery", ({ query }) => respond(formatQuery(query)))
 			.handle("formatQueryPost", ({ query, payload }) => respond(formatQuery(merged(query, payload))))
 			.handle("rules", () => respond(Effect.succeed({ groups: [] })))

@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 /**
  * Tokenizer for where-clause syntax highlighting. Mirrors the grammar in
@@ -43,15 +43,15 @@ export function tokenizeWhereClause(expression: string): WhereClauseToken[] {
 	// operator highlight as values rather than keys.
 	let lastSignificant: WhereClauseTokenType | null = null
 
-	const push = (text: string, type: WhereClauseTokenType) => {
-		const last = tokens[tokens.length - 1]
+	const push = (text: string, type: WhereClauseTokenType, readAs: WhereClauseTokenType = type) => {
+		const last = tokens[Num.decrement(tokens.length)]
 		if (last !== undefined && last.type === type) {
-			last.text += text
+			last.text = `${last.text}${text}`
 		} else {
 			tokens.push({ text, type })
 		}
 		if (type !== "plain" || Str.trim(text).length > 0) {
-			lastSignificant = type
+			lastSignificant = readAs
 		}
 	}
 
@@ -68,6 +68,9 @@ export function tokenizeWhereClause(expression: string): WhereClauseToken[] {
 				push(text, "keyword")
 			} else if (/^!?(contains|exists)$/i.test(word)) {
 				push(text, "operator")
+			} else if (/^!?has$/i.test(word) && lastSignificant === "key") {
+				// Only after a key: `has` is also an ordinary word a bare value can be.
+				push(text, "operator")
 			} else if (/^(true|false)$/i.test(word)) {
 				push(text, "boolean")
 			} else if (lastSignificant === "operator") {
@@ -78,12 +81,15 @@ export function tokenizeWhereClause(expression: string): WhereClauseToken[] {
 		} else if (number !== undefined) {
 			push(text, "number")
 		} else if (whitespace !== undefined) {
-			const last = tokens[tokens.length - 1]
+			const last = tokens[Num.decrement(tokens.length)]
 			if (last !== undefined && last.type === "plain") {
-				last.text += text
+				last.text = `${last.text}${text}`
 			} else {
 				tokens.push({ text, type: "plain" })
 			}
+		} else if (text === "!" && lastSignificant === "key") {
+			// A detached `!` (`key ! has x`) negates the operator after it; the key stays the last word.
+			push(text, "operator", "key")
 		} else {
 			push(text, "plain")
 		}

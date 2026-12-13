@@ -17,6 +17,8 @@ const logRow = {
 	traceId: "",
 	spanId: "",
 	recordIdentity: "0123456789ABCDEF0123456789ABCDEF",
+	scopeName: "",
+	scopeVersion: "",
 	logAttributes: JSON.stringify({ "event.name": "payment.failed", "order.id": "7" }),
 	resourceAttributes: JSON.stringify({ "k8s.pod.name": "checkout-7d9" }),
 }
@@ -25,6 +27,7 @@ const logRow = {
 let recordKeys: ReadonlyArray<string> = ["event.name", "order.id"]
 /** What the log page read returns; emptied to exercise the empty result. */
 let logRows: ReadonlyArray<unknown> = [logRow]
+let logTotal = 1
 const logSql: string[] = []
 const rollupSql: string[] = []
 
@@ -43,7 +46,7 @@ beforeAll(() => {
 		{
 			match: (sql) =>
 				/\bfrom\s+logs/i.test(sql) && Str.includes(" AS total")(sql) && (logSql.push(sql), true),
-			rows: () => [{ total: 1 }],
+			rows: () => [{ total: logTotal }],
 		},
 		{ match: (sql) => /\bfrom\s+logs\b/i.test(sql) && (logSql.push(sql), true), rows: () => logRows },
 	])
@@ -53,6 +56,7 @@ beforeAll(() => {
 beforeEach(() => {
 	recordKeys = ["event.name", "order.id"]
 	logRows = [logRow]
+	logTotal = 1
 	logSql.length = 0
 	rollupSql.length = 0
 })
@@ -156,6 +160,7 @@ describe("search_logs filters", () => {
 
 	// A full list of filters plus event_name must page: the name goes back as itself, not as a ninth filter.
 	it("suggests a next page that keeps every filter it ran under", async () => {
+		logTotal = 2
 		const keys = ["a", "b", "c", "d", "e", "f", "g"]
 		const result = await call("search_logs", {
 			attribute_filters: [
@@ -181,6 +186,7 @@ describe("search_logs filters", () => {
 
 	it("hints at the resource scope when a key picked on the log record matches nothing", async () => {
 		logRows = []
+		logTotal = 0
 		const text = markdown(
 			await call("search_logs", { attribute_filters: [{ key: "order.id", value: "9" }] }),
 		)

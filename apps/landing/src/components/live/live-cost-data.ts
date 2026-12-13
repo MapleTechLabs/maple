@@ -1,6 +1,6 @@
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
-import { Array as Arr, Number as Num, Option, Order, Record as Rec } from "effect"
+import { DateTime, Array as Arr, Number as Num, Option, Order, Record as Rec } from "effect"
 
 // Invented spend for the cost islands: one made-up org, 30 UTC days ending on a fixed date, read
 // the way the Cost page reads its API. Nothing here is a customer's bill.
@@ -90,7 +90,7 @@ export const ESTIMATED_DAYS = 2
 export const CURRENCY = "USD"
 const LAST_DAY_MS = Date.UTC(2026, 10, 16)
 /** The clock the chart's in-flight tail is judged against. */
-export const NOW_MS = LAST_DAY_MS + 14.5 * 3_600_000
+export const NOW_MS = Num.sum(LAST_DAY_MS, Num.multiply(14.5, 3_600_000))
 const DAY_MS = 86_400_000
 /** The series the chart draws on their own; the rest fold into "Other", as the API folds them. */
 const MAX_SERIES = 7
@@ -100,18 +100,31 @@ const MUTED = "var(--muted-foreground)"
 const DAY_TEXT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
 
 /** The window as a statement heads it: "Oct 18 to Nov 16". */
-export const WINDOW_TEXT = `${DAY_TEXT.format(LAST_DAY_MS - (DAYS - 1) * DAY_MS)} to ${DAY_TEXT.format(LAST_DAY_MS)}`
+export const WINDOW_TEXT = `${DAY_TEXT.format(Num.subtract(LAST_DAY_MS, Num.multiply(Num.decrement(DAYS), DAY_MS)))} to ${DAY_TEXT.format(LAST_DAY_MS)}`
 
-const dayAt = (offset: number): string => new Date(LAST_DAY_MS - offset * DAY_MS).toISOString().slice(0, 10)
+const dayAt = (offset: number): string =>
+	DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(LAST_DAY_MS, Num.multiply(offset, DAY_MS)))).slice(
+		0,
+		10,
+	)
 
 /** A line's charge `offset` days ago: its level then, with a weekly ripple so the bars are not flat. */
 const chargeAt = (entry: Line, index: number, offset: number): number => {
-	const level = entry.daily * (1 - (entry.drift * offset) / 30)
-	const ripple = 1 + 0.09 * Math.sin(offset * 0.9 + index * 1.7)
-	return Math.max(0, Math.round(level * ripple * 100) / 100)
+	const level = Num.multiply(
+		entry.daily,
+		Num.subtract(1, Num.divideUnsafe(Num.multiply(entry.drift, offset), 30)),
+	)
+	const ripple = Num.sum(
+		1,
+		Num.multiply(0.09, Math.sin(Num.sum(Num.multiply(offset, 0.9), Num.multiply(index, 1.7)))),
+	)
+	return Num.ReducerMax.combine(
+		0,
+		Num.divideUnsafe(Num.round(Num.multiply(Num.multiply(level, ripple), 100), 0), 100),
+	)
 }
 
-const round = (value: number): number => Math.round(value * 100) / 100
+const round = (value: number): number => Num.divideUnsafe(Num.round(Num.multiply(value, 100), 0), 100)
 
 const matches = (entry: Line, filters: ReadonlyArray<Filter>): boolean =>
 	Arr.every(DIMENSIONS, (dimension) => {
@@ -182,9 +195,8 @@ export type CostView = Readonly<{
 }>
 
 const byCost = Order.mapInput(Order.flip(Num.Order), (row: { cost: number }) => row.cost)
-const byChange = Order.mapInput(
-	Order.flip(Num.Order),
-	(row: { cost: number; previousCost: number }) => row.cost - row.previousCost,
+const byChange = Order.mapInput(Order.flip(Num.Order), (row: { cost: number; previousCost: number }) =>
+	Num.subtract(row.cost, row.previousCost),
 )
 
 const compute = (groupBy: Dimension, filters: ReadonlyArray<Filter>, sort: SortBy): CostView => {
@@ -193,9 +205,17 @@ const compute = (groupBy: Dimension, filters: ReadonlyArray<Filter>, sort: SortB
 			? [
 					{
 						key: entry[groupBy],
-						current: Arr.makeBy(DAYS, (day) => chargeAt(entry, index, DAYS - 1 - day)),
+						current: Arr.makeBy(DAYS, (day) =>
+							chargeAt(entry, index, Num.subtract(Num.decrement(DAYS), day)),
+						),
 						previous: Num.sumAll(
-							Arr.makeBy(DAYS, (day) => chargeAt(entry, index, 2 * DAYS - 1 - day)),
+							Arr.makeBy(DAYS, (day) =>
+								chargeAt(
+									entry,
+									index,
+									Num.subtract(Num.decrement(Num.multiply(2, DAYS)), day),
+								),
+							),
 						),
 					},
 				]
@@ -209,7 +229,7 @@ const compute = (groupBy: Dimension, filters: ReadonlyArray<Filter>, sort: SortB
 	}))
 	const largestFirst = Arr.sort(groups, byCost)
 	// A tail of one key is drawn as itself: an "Other" that holds one thing says less than its name.
-	const shown = largestFirst.length === MAX_SERIES + 1 ? MAX_SERIES + 1 : MAX_SERIES
+	const shown = largestFirst.length === Num.increment(MAX_SERIES) ? Num.increment(MAX_SERIES) : MAX_SERIES
 	const head = Arr.take(largestFirst, shown)
 	const tail = Arr.drop(largestFirst, shown)
 	const series = [
@@ -241,9 +261,9 @@ const compute = (groupBy: Dimension, filters: ReadonlyArray<Filter>, sort: SortB
 			mark: keyMark(groupBy, group.key),
 		})),
 		chartRows: Arr.makeBy(DAYS, (day) => ({
-			bucket: `${dayAt(DAYS - 1 - day)}T00:00:00Z`,
+			bucket: `${dayAt(Num.subtract(Num.decrement(DAYS), day))}T00:00:00Z`,
 			...Rec.fromEntries(Arr.map(series, (entry) => [entry.name, entry.points[day] ?? 0] as const)),
-			...(day >= DAYS - ESTIMATED_DAYS ? { partial: true } : undefined),
+			...(day >= Num.subtract(DAYS, ESTIMATED_DAYS) ? { partial: true } : undefined),
 		})),
 		seriesMarks: Rec.fromEntries(
 			Arr.map(head, (group) => [keyLabel(groupBy, group.key), keyMark(groupBy, group.key)] as const),

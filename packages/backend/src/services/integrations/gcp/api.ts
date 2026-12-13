@@ -22,6 +22,8 @@ import {
 } from "@maple/domain/gcp-metrics"
 import type { GcpConnectorId, GcpProjectId } from "@maple/primitives"
 import {
+	Number as Num,
+	DateTime,
 	Duration,
 	Effect,
 	Layer,
@@ -335,7 +337,7 @@ export const fetchMapleAccessToken = Effect.fnUntraced(function* (
 	signer: Effect.Success<ReturnType<typeof importServiceAccountKey>>,
 	nowMs: number,
 ) {
-	const issuedAt = Math.floor(nowMs / 1000)
+	const issuedAt = Math.floor(Num.divideUnsafe(nowMs, 1000))
 	const assertion = yield* signJwt(
 		signer.key,
 		RS256,
@@ -345,7 +347,7 @@ export const fetchMapleAccessToken = Effect.fnUntraced(function* (
 			scope: IAM_SCOPE,
 			aud: TOKEN_URL,
 			iat: issuedAt,
-			exp: issuedAt + TOKEN_LIFETIME_SECONDS,
+			exp: Num.sum(issuedAt, TOKEN_LIFETIME_SECONDS),
 		},
 	).pipe(
 		Effect.mapError(
@@ -477,7 +479,7 @@ export interface GcpTimeSeriesQuery {
 
 /** A point per minute; a top group's one point covers the whole window. */
 export const gcpAlignmentMs = (query: Pick<GcpTimeSeriesQuery, "group" | "startMs" | "endMs">) =>
-	query.group.top === undefined ? 60_000 : query.endMs - query.startMs
+	query.group.top === undefined ? 60_000 : Num.subtract(query.endMs, query.startMs)
 
 /**
  * One page of one metric type over `[startMs, endMs]` for everything in the scope, aligned per
@@ -502,9 +504,9 @@ export const listTimeSeriesPage = (
 		listTimeSeriesOf(query.scope)({
 			name: query.scope,
 			filter: `metric.type = "${query.metric.type}" AND resource.type = "${query.group.resourceType}"`,
-			"interval.startTime": new Date(query.startMs).toISOString(),
-			"interval.endTime": new Date(query.endMs).toISOString(),
-			"aggregation.alignmentPeriod": `${gcpAlignmentMs(query) / 1000}s`,
+			"interval.startTime": DateTime.formatIso(DateTime.makeUnsafe(query.startMs)),
+			"interval.endTime": DateTime.formatIso(DateTime.makeUnsafe(query.endMs)),
+			"aggregation.alignmentPeriod": `${Num.divideUnsafe(gcpAlignmentMs(query), 1000)}s`,
 			"aggregation.perSeriesAligner": gcpMetricAligner(query.metric),
 			"aggregation.crossSeriesReducer": query.metric.reducer,
 			"aggregation.groupByFields": [

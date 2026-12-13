@@ -4,7 +4,7 @@
  * (Vercel: the logs its drain delivers). Same queries as the web app's /infra/* pages, flattened
  * onto the shared infra row.
  */
-import { DateTime, Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Option, Array as Arr, String as Str } from "effect"
 import { CH } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -15,6 +15,14 @@ import type {
 	InfraSeriesStats,
 } from "@maple/domain/mcp-outputs"
 import type { ProviderKind } from "./infra-params"
+import {
+	inspectCloud,
+	isCloudEntityKind,
+	isCloudKind,
+	listCloudKind,
+	type CloudKind,
+	type CloudScope,
+} from "./infra-cloud"
 import {
 	bucketSecondsFor,
 	iso,
@@ -38,7 +46,8 @@ const BREAKDOWN_ROWS = 25
 
 const strip = (prefix: string, serviceName: string) =>
 	Str.startsWith(prefix)(serviceName) ? Str.slice(prefix.length)(serviceName) : serviceName
-const ratio = (part: number, whole: number): number | undefined => (whole > 0 ? part / whole : undefined)
+const ratio = (part: number, whole: number): number | undefined =>
+	whole > 0 ? Num.divideUnsafe(part, whole) : undefined
 
 const matchesSearch = (search: string | undefined) => (row: InfraEntityRow) =>
 	search === undefined || Str.includes(Str.toLowerCase(search))(Str.toLowerCase(row.name))
@@ -48,8 +57,8 @@ const byTrouble = (rows: ReadonlyArray<InfraEntityRow>, sort: InfraSort): Array<
 	sort === "name" || sort === "last_seen"
 		? sortRows(rows, sort)
 		: [...rows].sort((a, b) => {
-				const byErrors = (b.errors ?? 0) - (a.errors ?? 0)
-				return byErrors !== 0 ? byErrors : (b.requests ?? 0) - (a.requests ?? 0)
+				const byErrors = Num.subtract(b.errors ?? 0, a.errors ?? 0)
+				return byErrors !== 0 ? byErrors : Num.subtract(b.requests ?? 0, a.requests ?? 0)
 			})
 
 const zoneRow = (
@@ -117,7 +126,7 @@ const railwayRow = (row: Integrations.RailwayServicesOutput): InfraEntityRow => 
 		...(memory === undefined || memoryPeak === undefined ? undefined : { memory, memoryPeak }),
 		memoryBytes: row.memoryAvg,
 		replicas: row.replicas,
-		saturation: Math.max(cpuPeak ?? 0, memoryPeak ?? 0),
+		saturation: Num.ReducerMax.combine(cpuPeak ?? 0, memoryPeak ?? 0),
 		...(limited ? undefined : { unbounded: true }),
 	}
 }
@@ -162,9 +171,11 @@ const planetscaleRow = (database: string, parts: PlanetScaleParts): InfraEntityR
 	const { gauges, connections, storage } = parts
 	// No free-space sample means unknown, never a full disk.
 	const disk =
-		storage === undefined || storage.storageSamples === 0 ? undefined : storage.storageUsedPercent / 100
-	const cpuPeak = gauges === undefined ? 0 : gauges.cpuMaxPercent / 100
-	const memoryPeak = gauges === undefined ? 0 : gauges.memMaxPercent / 100
+		storage === undefined || storage.storageSamples === 0
+			? undefined
+			: Num.divideUnsafe(storage.storageUsedPercent, 100)
+	const cpuPeak = gauges === undefined ? 0 : Num.divideUnsafe(gauges.cpuMaxPercent, 100)
+	const memoryPeak = gauges === undefined ? 0 : Num.divideUnsafe(gauges.memMaxPercent, 100)
 	return {
 		name: database,
 		...(gauges === undefined
@@ -174,11 +185,11 @@ const planetscaleRow = (database: string, parts: PlanetScaleParts): InfraEntityR
 		...(connections === undefined
 			? undefined
 			: { connections: connections.connectionsAvg, connectionsPeak: connections.connectionsMax }),
-		saturation: Math.max(cpuPeak, memoryPeak, disk ?? 0),
+		saturation: Num.ReducerMax.combineAll([cpuPeak, memoryPeak, disk ?? 0]),
 	}
 }
 
-const fetchProviderRows = (kind: ProviderKind, window: InfraWindow) =>
+const fetchProviderRows = (kind: Exclude<ProviderKind, CloudKind>, window: InfraWindow) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const params = { orgId: executor.orgId, startTime: window.startTime, endTime: window.endTime }
@@ -280,6 +291,9 @@ export const PROVIDER_ENTITY_KINDS = [
 	"railway_service",
 	"planetscale_database",
 	"vercel_project",
+	"aws_resource",
+	"gcp_workload",
+	"supabase_project",
 ] as const
 export type ProviderEntityKind = (typeof PROVIDER_ENTITY_KINDS)[number]
 export const isProviderEntityKind = (kind: string): kind is ProviderEntityKind =>
@@ -292,6 +306,9 @@ export const PROVIDER_OF = {
 	railway_services: "railway",
 	planetscale_databases: "planetscale",
 	vercel_projects: "vercel",
+	aws_resources: "aws",
+	gcp_workloads: "gcp",
+	supabase_projects: "supabase",
 } as const satisfies Record<ProviderKind, string>
 
 /** Traffic kinds have no limits: hot and at_limit read as the error-rate thresholds statusOf flags. */
@@ -321,6 +338,7 @@ export interface ListProviderOptions {
  */
 export const listProviderKind = (kind: ProviderKind, options: ListProviderOptions) =>
 	Effect.gen(function* () {
+		if (isCloudKind(kind)) return yield* listCloudKind(kind, options)
 		const rows = yield* fetchProviderRows(kind, options.window)
 		const { filters } = options
 		const traffic =
@@ -344,7 +362,7 @@ export const listProviderKind = (kind: ProviderKind, options: ListProviderOption
 		return { section, reported: rows.length > 0 }
 	})
 
-export interface ProviderInspectTarget {
+export interface ProviderInspectTarget extends CloudScope {
 	readonly kind: ProviderEntityKind
 	readonly name: string
 	readonly environment?: string | undefined
@@ -354,9 +372,11 @@ export interface ProviderInspectTarget {
 
 export interface ProviderInspectResult {
 	readonly found: boolean
+	readonly fleetCapped?: true
 	readonly entity?: InfraEntityRow
 	readonly details?: Record<string, string>
 	readonly series: ReadonlyArray<InfraSeriesStats>
+	readonly seriesOmitted?: number
 	readonly breakdowns?: ReadonlyArray<InfraBreakdown>
 	readonly section?: ZoneSection
 }
@@ -375,7 +395,7 @@ const perBucket = <Row extends { readonly bucket: string }>(
 ) => {
 	const totals = new Map<string, number>()
 	for (const row of rows) {
-		if (include(row)) totals.set(row.bucket, (totals.get(row.bucket) ?? 0) + value(row))
+		if (include(row)) totals.set(row.bucket, Num.sum(totals.get(row.bucket) ?? 0, value(row)))
 		else if (!totals.has(row.bucket)) totals.set(row.bucket, 0)
 	}
 	return Arr.flatMap(
@@ -393,15 +413,18 @@ const keyTotals = <Row>(
 	value: (row: Row) => number,
 ): InfraBreakdown => {
 	const totals = new Map<string, number>()
-	for (const row of rows) totals.set(key(row), (totals.get(key(row)) ?? 0) + value(row))
-	const total = Arr.reduce([...totals.values()], 0, (sum, v) => sum + v)
+	for (const row of rows) totals.set(key(row), Num.sum(totals.get(key(row)) ?? 0, value(row)))
+	const total = Arr.reduce([...totals.values()], 0, (sum, v) => Num.sum(sum, v))
 	return {
 		title,
 		keyLabel,
 		valueLabels: ["Count", "Share"],
 		rows: Arr.map(
-			[...totals.entries()].sort(([, a], [, b]) => b - a).slice(0, BREAKDOWN_ROWS),
-			([k, v]) => ({ key: k === "" ? "(none)" : k, values: [v, total > 0 ? v / total : 0] }),
+			[...totals.entries()].sort(([, a], [, b]) => Num.subtract(b, a)).slice(0, BREAKDOWN_ROWS),
+			([k, v]) => ({
+				key: k === "" ? "(none)" : k,
+				values: [v, total > 0 ? Num.divideUnsafe(v, total) : 0],
+			}),
 		),
 	}
 }
@@ -419,17 +442,19 @@ const utcPoints = <Row extends { readonly bucket: DateTime.Utc }>(
 
 export const inspectProvider = (target: ProviderInspectTarget, window: InfraWindow) =>
 	Effect.gen(function* () {
+		const targetKind = target.kind
+		if (isCloudEntityKind(targetKind)) return yield* inspectCloud({ ...target, kind: targetKind }, window)
 		const executor = yield* WarehouseExecutor
 		const bucketSeconds = bucketSecondsFor(window)
 		const params = { orgId: executor.orgId, startTime: window.startTime, endTime: window.endTime }
 		const run = <Row>(query: CH.CompiledQueryInput<Row>, context: string) =>
 			executor.compiledQuery(query, { profile: "aggregation", context })
-		const find = (kind: ProviderKind) =>
+		const find = (kind: Exclude<ProviderKind, CloudKind>) =>
 			listProviderKind(kind, { window, filters: {}, sort: "name", limit: 1000 }).pipe(
 				Effect.map(({ section }) => Arr.filter(section.rows, (row) => row.name === target.name)),
 			)
 
-		switch (target.kind) {
+		switch (targetKind) {
 			case "cloudflare_zone": {
 				const entity = (yield* find("cloudflare_zones"))[0]
 				if (entity === undefined) return NOT_FOUND
@@ -634,7 +659,7 @@ export const inspectProvider = (target: ProviderInspectTarget, window: InfraWind
 			case "cloudflare_worker": {
 				const matches = yield* find("cloudflare_workers")
 				// Same script name in two accounts: show the busiest, say so.
-				const entity = [...matches].sort((a, b) => (b.requests ?? 0) - (a.requests ?? 0))[0]
+				const entity = [...matches].sort((a, b) => Num.subtract(b.requests ?? 0, a.requests ?? 0))[0]
 				if (entity === undefined) return NOT_FOUND
 				const worker = {
 					...params,
@@ -664,7 +689,7 @@ export const inspectProvider = (target: ProviderInspectTarget, window: InfraWind
 				const latencyPoints = (
 					pick: (row: Integrations.CloudflareWorkerLatencyTimeseriesOutput) => number,
 				) => Arr.flatMap(latency, (row) => isoPoint(row.bucket, pick(row)))
-				const doRequests = Arr.reduce(durableObjects, 0, (sum, row) => sum + row.requests)
+				const doRequests = Arr.reduce(durableObjects, 0, (sum, row) => Num.sum(sum, row.requests))
 				return {
 					found: true,
 					entity,
@@ -725,12 +750,12 @@ export const inspectProvider = (target: ProviderInspectTarget, window: InfraWind
 						row.serviceName === target.name &&
 						(target.environment === undefined || row.environmentName === target.environment),
 				)
-				const match = [...matches].sort((a, b) => b.cpuAvg - a.cpuAvg)[0]
+				const match = [...matches].sort((a, b) => Num.subtract(b.cpuAvg, a.cpuAvg))[0]
 				if (match === undefined) return NOT_FOUND
 				const rows = yield* run(
 					CH.compile(Integrations.railwayServiceTimeseriesSQL(), {
 						...params,
-						bucketSeconds: Math.max(60, bucketSeconds),
+						bucketSeconds: Num.ReducerMax.combine(60, bucketSeconds),
 						environmentId: match.environmentId,
 						serviceId: match.serviceId,
 					}),
@@ -742,7 +767,7 @@ export const inspectProvider = (target: ProviderInspectTarget, window: InfraWind
 					entity: railwayRow(match),
 					details: {
 						"CPU limit": `${match.cpuLimit} vCPU`,
-						"Memory limit": `${(match.memoryLimit / 1024 ** 3).toFixed(1)} GiB`,
+						"Memory limit": `${Num.divideUnsafe(match.memoryLimit, 1024 ** 3).toFixed(1)} GiB`,
 						...(matches.length > 1
 							? {
 									Environments: `${matches.length} environments run this service (${Arr.join(
@@ -877,7 +902,7 @@ export const inspectProvider = (target: ProviderInspectTarget, window: InfraWind
 				const rows = yield* run(
 					CH.compile(Integrations.planetscaleInfraTimeseriesSQL(), {
 						...params,
-						bucketSeconds: Math.max(60, bucketSeconds),
+						bucketSeconds: Num.ReducerMax.combine(60, bucketSeconds),
 						database: target.name,
 					}),
 					"mcpPlanetScaleTimeseries",
@@ -888,11 +913,11 @@ export const inspectProvider = (target: ProviderInspectTarget, window: InfraWind
 					series: [
 						...seriesStats(
 							spec("CPU (busiest pod)", "fraction"),
-							utcPoints(rows, (r) => r.cpuMaxPercent / 100),
+							utcPoints(rows, (r) => Num.divideUnsafe(r.cpuMaxPercent, 100)),
 						),
 						...seriesStats(
 							spec("memory (busiest pod)", "fraction"),
-							utcPoints(rows, (r) => r.memMaxPercent / 100),
+							utcPoints(rows, (r) => Num.divideUnsafe(r.memMaxPercent, 100)),
 						),
 						...seriesStats(
 							spec("connections", "count"),
@@ -906,7 +931,7 @@ export const inspectProvider = (target: ProviderInspectTarget, window: InfraWind
 							spec("storage used (fullest branch)", "fraction"),
 							utcPoints(rows, (r) =>
 								r.storageSamples > 0 && r.storageUsedPercent !== null
-									? r.storageUsedPercent / 100
+									? Num.divideUnsafe(r.storageUsedPercent, 100)
 									: undefined,
 							),
 						),

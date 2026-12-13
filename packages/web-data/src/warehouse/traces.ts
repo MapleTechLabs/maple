@@ -1,5 +1,11 @@
-import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
-import { CHNumber, formatWarehouseDateTime, type SpanEvent } from "@maple/query-client"
+import { Number as Num, DateTime, Clock, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
+import {
+	CHNumber,
+	formatWarehouseDateTime,
+	type SpanEvent,
+	type SpanLink,
+	type SpanScope,
+} from "@maple/query-client"
 import {
 	MAX_TRACES_LIST_OFFSET,
 	QueryEngineExecuteRequest,
@@ -49,7 +55,7 @@ const ContainsMatchMode = Schema.optional(Schema.Literals(["contains"]))
 const attributeFilterInputFields = {
 	key: Schema.String,
 	value: Schema.String,
-	matchMode: Schema.optional(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
+	matchMode: Schema.optional(Schema.Literals(["contains", "has", "exists", "gt", "gte", "lt", "lte"])),
 	negated: Schema.optional(Schema.Boolean),
 }
 const AttributeFilterLeafInput = Schema.Struct(attributeFilterInputFields)
@@ -492,7 +498,7 @@ const listTracesEffect = Effect.fn("QueryEngine.listTraces")(function* ({ data }
 			limit,
 			offset,
 			scannedCount: scanned.length,
-			hiddenCount: scanned.length - traces.length,
+			hiddenCount: Num.subtract(scanned.length, traces.length),
 		},
 	}
 })
@@ -510,6 +516,11 @@ export interface SpanHierarchyResponse {
 	/** Earliest span start — anchors every position-in-trace bar. Absent when the
 	 *  trace returned no spans. */
 	traceStartTime: string | undefined
+	/** True when the trace stores more spans than `spans` holds (the 5,000 span cap). */
+	truncated: boolean
+	/** Span rows stored in the window read. Absent when a truncated trace could not be counted. */
+	// Also absent from an API that predates `truncated`, which cuts at the cap silently.
+	totalSpanCount: number | undefined
 }
 
 const GetSpanHierarchyInputSchema = Schema.Struct({
@@ -535,7 +546,8 @@ export const earliestStartTime = (spans: ReadonlyArray<Pick<Span, "startTime">>)
 		spans,
 		{ startTime: undefined, epochMs: Number.POSITIVE_INFINITY },
 		(earliest: { startTime: string | undefined; epochMs: number }, span) => {
-			const epochMs = new Date(span.startTime).getTime()
+			const epochMs =
+				Option.getOrUndefined(DateTime.make(span.startTime))?.epochMilliseconds ?? Number.NaN
 			return earliest.startTime === undefined || epochMs < earliest.epochMs
 				? { startTime: span.startTime, epochMs }
 				: earliest
@@ -576,13 +588,17 @@ const getSpanHierarchyEffect = Effect.fn("QueryEngine.getSpanHierarchy")(functio
 	const totalDurationMs = traceWallClockMs(spans)
 	const traceStartTime = earliestStartTime(spans)
 
+	const truncated = result.truncated ?? false
 	return {
 		traceId: input.traceId,
 		spans,
 		rootSpans,
 		totalDurationMs,
 		traceStartTime,
-	}
+		truncated,
+		// The API's stored-row count on both sides of the cap; an older API sends neither field.
+		totalSpanCount: result.truncated === undefined ? undefined : result.totalSpanCount,
+	} satisfies SpanHierarchyResponse
 })
 
 // Span detail — full attribute maps for a single span, loaded on demand.
@@ -603,6 +619,14 @@ export interface SpanDetailResult {
 	spanAttributes: Record<string, string>
 	resourceAttributes: Record<string, string>
 	events: ReadonlyArray<SpanEvent>
+	links: ReadonlyArray<SpanLink>
+	/** The instrumentation scope; absent when the span was not found. */
+	scope: SpanScope | undefined
+	/** W3C `tracestate` of the span's own context. */
+	traceState: string | undefined
+	/** How many population spans the stored row stands for; 1 when unsampled. */
+	sampleRate: number | undefined
+	resourceSchemaUrl: string | undefined
 }
 
 export function getSpanDetail({ data }: { data: GetSpanDetailInput }) {
@@ -638,6 +662,11 @@ const getSpanDetailEffect = Effect.fn("QueryEngine.getSpanDetail")(function* ({
 		spanAttributes: parseAttributes(result.data?.spanAttributes),
 		resourceAttributes: parseAttributes(result.data?.resourceAttributes),
 		events: result.data?.events ?? [],
+		links: result.data?.links ?? [],
+		scope: result.data?.scope,
+		traceState: result.data?.traceState,
+		sampleRate: result.data?.sampleRate,
+		resourceSchemaUrl: result.data?.resourceSchemaUrl,
 	} satisfies SpanDetailResult
 })
 
@@ -824,8 +853,10 @@ const getTraceSpanEventsEffect = Effect.fn("QueryEngine.getTraceSpanEvents")(fun
 			return yield* client.queryEngine.traceSpanEvents({
 				payload: new TraceSpanEventsRequest({
 					traceId: input.traceId,
-					startTime: formatWarehouseDateTime(startMs - TRACE_EVENTS_SLACK_MS),
-					endTime: formatWarehouseDateTime(startMs + input.totalDurationMs + TRACE_EVENTS_SLACK_MS),
+					startTime: formatWarehouseDateTime(Num.subtract(startMs, TRACE_EVENTS_SLACK_MS)),
+					endTime: formatWarehouseDateTime(
+						Num.sum(Num.sum(startMs, input.totalDurationMs), TRACE_EVENTS_SLACK_MS),
+					),
 				}),
 			})
 		}),

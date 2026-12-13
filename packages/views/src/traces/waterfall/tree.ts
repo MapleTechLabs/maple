@@ -1,5 +1,5 @@
 import type { SpanNodeData } from "@maple/views/traces/trace-data"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // Pure tree walks over the Model's span tree for the waterfall.
 
@@ -24,7 +24,7 @@ const flattenTree = (
 		parent: SpanNodeData | null,
 	): void =>
 		Arr.forEach(siblings, (node, index) => {
-			const isLast = index === siblings.length - 1
+			const isLast = index === Num.decrement(siblings.length)
 			rows.push({ node, rails, isLast, parent })
 			if (expanded.has(node.spanId) && node.children.length > 0)
 				visit(node.children, parent === null ? [] : [...rails, !isLast], node)
@@ -63,11 +63,11 @@ export const flatTreeOf = (
 }
 
 /** A row's column in the tree: 0 for roots. */
-export const treeLevel = (row: TreeRow): number => (row.parent === null ? 0 : row.rails.length + 1)
+export const treeLevel = (row: TreeRow): number => (row.parent === null ? 0 : Num.increment(row.rails.length))
 
 /** Every span in the tree, the header's "N of total". */
 export const countSpans = (nodes: ReadonlyArray<SpanNodeData>): number =>
-	Arr.reduce(nodes, 0, (sum, node) => sum + 1 + countSpans(node.children))
+	Arr.reduce(nodes, 0, (sum, node) => Num.sum(Num.increment(sum), countSpans(node.children)))
 
 /** Descendants, for the collapsed `+N` badge. */
 export const countDescendants = (node: SpanNodeData): number => countSpans(node.children)

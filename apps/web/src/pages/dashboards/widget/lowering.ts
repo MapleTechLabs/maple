@@ -17,7 +17,8 @@ import {
 	makeQueryDataSource,
 	makeStaticDataSource,
 } from "@maple/widgets/dashboard"
-import { fromPanelType, toPanelType } from "../model/kit/chart-registry"
+import { chartCategoryOf, fromPanelType, toPanelType } from "../model/kit/chart-registry"
+import { exemplarQueryOf } from "../kit/tile-overlays"
 import {
 	deriveDefaultWidgetTitle,
 	hasActiveGroupBy,
@@ -27,6 +28,7 @@ import {
 	isVisibleQuery,
 	legacyQueryDraft,
 	loadQueryDrafts,
+	type MetricUnits,
 	toSeriesFieldOptions,
 } from "./drafts"
 import {
@@ -47,7 +49,7 @@ import {
 	pathsInitialState,
 	pathsValidationError,
 } from "./lowering-product"
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 
 export type Widget = DashboardDocument["widgets"][number]
 type Display = Widget["display"]
@@ -77,7 +79,7 @@ export const ROW_LIMIT_MAX = 1000
 
 export const parseRowLimit = (raw: string): number | undefined => {
 	const parsed = parsePositiveNumber(raw)
-	return parsed === undefined ? undefined : Math.min(parsed, ROW_LIMIT_MAX)
+	return parsed === undefined ? undefined : Num.ReducerMin.combine(parsed, ROW_LIMIT_MAX)
 }
 
 const parseFiniteNumber = (raw: string): number | undefined => {
@@ -162,6 +164,7 @@ export const toInitialState = (widget: Widget): EditorState => {
 		legendPosition:
 			presentation?.legend === undefined && panel === "pie" ? "right" : legendOf(presentation?.legend),
 		seriesStatsEnabled: presentation?.seriesStats ?? false,
+		exemplarsEnabled: presentation?.exemplars ?? false,
 		pointsMode: pointsModeFromShowPoints(presentation?.showPoints),
 		thresholds: Arr.map(widget.display.thresholds ?? [], ({ value, color }) => ({ value, color })),
 		statAggregate: isScalar
@@ -184,6 +187,29 @@ export const toInitialState = (widget: Widget): EditorState => {
 type QueryCapabilities = Readonly<{ comparison: boolean; formulas: boolean }>
 
 const NO_QUERY_CAPABILITIES: QueryCapabilities = { comparison: false, formulas: false }
+
+/**
+ * Whether the builder's chart can carry exemplar dots: the rail offers them, and Apply keeps them,
+ * only then, and only on the query builder (a Raw SQL or PromQL source reads none).
+ * `logScale` is the stored widget's y axis, which the editor keeps and the dots cannot sit on.
+ */
+export const offersExemplars = (
+	state: Pick<EditorState, "visualization" | "chartId" | "stacked" | "queries" | "formulas" | "queryFixed">,
+	logScale: boolean,
+): boolean =>
+	state.visualization === "chart" &&
+	!state.queryFixed &&
+	Option.isSome(
+		exemplarQueryOf(state.queries, {
+			category: chartCategoryOf(state.chartId),
+			stacked: state.stacked,
+			logScale,
+			formulaCount: state.formulas.length,
+		}),
+	)
+
+/** The stored widget draws its y axis on a log scale. */
+export const hasLogAxis = (widget: Widget): boolean => widget.display.yAxis?.logScale === true
 
 /** What a panel's query set keeps when lowered: the rail offers comparison and formulas only here. */
 export const queryCapabilitiesOf = (
@@ -424,7 +450,7 @@ const thresholdsOf = (state: EditorState) =>
 	state.thresholds.length > 0 ? Arr.map(state.thresholds, (threshold) => ({ ...threshold })) : undefined
 
 /** A grouped table's columns come from its group-by; an ungrouped one infers them. */
-const tableColumnsOf = (state: EditorState): Display["columns"] => {
+const tableColumnsOf = (state: EditorState, units: MetricUnits): Display["columns"] => {
 	const found = Arr.findFirst(state.queries, (query) => isVisibleQuery(query) && hasActiveGroupBy(query))
 	if (Option.isNone(found)) return undefined
 	const grouped = found.value
@@ -437,7 +463,7 @@ const tableColumnsOf = (state: EditorState): Display["columns"] => {
 		{
 			field: "value",
 			header: grouped.aggregation,
-			unit: inferDisplayUnitForQuery(grouped) ?? "number",
+			unit: inferDisplayUnitForQuery(grouped, units) ?? "number",
 			align: "right",
 		},
 	]
@@ -465,7 +491,12 @@ const sparklineOf = (widget: Widget, state: EditorState, isSql: boolean): Displa
 }
 
 /** Each type's `buildDisplay` additions; the sparkline re-runs builder queries, so SQL has none. */
-const ownDisplayOf = (widget: Widget, state: EditorState, isSql: boolean): Partial<Display> => {
+const ownDisplayOf = (
+	widget: Widget,
+	state: EditorState,
+	isSql: boolean,
+	units: MetricUnits,
+): Partial<Display> => {
 	switch (panelOf(state)) {
 		case "markdown":
 			return { markdown: { content: state.markdownContent } }
@@ -485,7 +516,7 @@ const ownDisplayOf = (widget: Widget, state: EditorState, isSql: boolean): Parti
 				thresholds: thresholdsOf(state),
 			}
 		case "table":
-			return { columns: tableColumnsOf(state) }
+			return { columns: tableColumnsOf(state, units) }
 		case "heatmap":
 			return {
 				heatmap: {
@@ -518,7 +549,7 @@ const ownDisplayOf = (widget: Widget, state: EditorState, isSql: boolean): Parti
 }
 
 /** The shared base, then the panel type's own keys. */
-const displayOf = (widget: Widget, state: EditorState, isSql: boolean): Display => {
+const displayOf = (widget: Widget, state: EditorState, isSql: boolean, units: MetricUnits): Display => {
 	// A list owns its whole display: nothing of the previous type survives.
 	if (panelOf(state) === "list") return listDisplayOf(state)
 	const showPoints = showPointsFromPointsMode(state.pointsMode)
@@ -528,6 +559,7 @@ const displayOf = (widget: Widget, state: EditorState, isSql: boolean): Display 
 	)
 	const { chartId } = fromPanelType(panelOf(state), state.chartId)
 	const title = Str.trim(state.title)
+	const { exemplars: _exemplars, ...storedPresentation } = widget.display.chartPresentation ?? {}
 	const description = Str.trim(state.description)
 	// An absent preference is an `undefined` key here; the write's JSON round trip drops it.
 	return {
@@ -541,20 +573,26 @@ const displayOf = (widget: Widget, state: EditorState, isSql: boolean): Display 
 					: deriveDefaultWidgetTitle(state.queries),
 		description: description === "" ? undefined : description,
 		chartPresentation: {
-			...widget.display.chartPresentation,
+			...storedPresentation,
 			legend,
 			seriesStats: state.seriesStatsEnabled,
 			showPoints,
+			// Raw SQL and PromQL keep the builder's queries in the draft, and their request has no exemplars.
+			...(!isSql && state.exemplarsEnabled && offersExemplars(state, hasLogAxis(widget))
+				? { exemplars: true }
+				: undefined),
 		},
 		...(chartId === undefined ? undefined : { chartId }),
-		...ownDisplayOf(widget, state, isSql),
+		...ownDisplayOf(widget, state, isSql, units),
 	}
 }
 
-export const buildDisplay = (widget: Widget, state: EditorState): Display => displayOf(widget, state, false)
+export const buildDisplay = (widget: Widget, state: EditorState, units: MetricUnits = {}): Display =>
+	displayOf(widget, state, false, units)
 
 /** The display a Raw SQL source writes: no builder sparkline, no title derived from builder queries. */
-export const buildSqlDisplay = (widget: Widget, state: EditorState): Display => displayOf(widget, state, true)
+export const buildSqlDisplay = (widget: Widget, state: EditorState): Display =>
+	displayOf(widget, state, true, {})
 
 /** The message that blocks Apply for a query-builder panel, or `null`. */
 export const validationErrorOf = (state: EditorState): string | null => {

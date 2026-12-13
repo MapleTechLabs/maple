@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { PlotGeometry } from "./chart"
 import { cn } from "@maple/ui/lib/utils"
 
@@ -29,7 +29,7 @@ export const standsOut = (plot: PlotGeometry, dot: ExemplarDot, top: number): bo
 	dot.baseline === undefined ||
 	Option.match(dotPosition(plot, dot.atMs, dot.baseline), {
 		onNone: () => true,
-		onSome: (line) => line.top - top >= STANDOUT_PX,
+		onSome: (line) => Num.subtract(line.top, top) >= STANDOUT_PX,
 	})
 
 /**
@@ -41,7 +41,7 @@ export const dotPosition = (
 	atMs: number,
 	value: number,
 ): Option.Option<{ readonly left: number; readonly top: number }> => {
-	const span = plot.domainEndMs - plot.domainStartMs
+	const span = Num.subtract(plot.domainEndMs, plot.domainStartMs)
 	const { valueStart, valueEnd, valueRangeStart, valueRangeEnd } = plot
 	if (
 		span <= 0 ||
@@ -52,11 +52,22 @@ export const dotPosition = (
 		valueEnd === valueStart
 	)
 		return Option.none()
-	const left = plot.rangeStart + ((atMs - plot.domainStartMs) / span) * (plot.rangeEnd - plot.rangeStart)
-	const raw =
-		valueRangeStart + ((value - valueStart) / (valueEnd - valueStart)) * (valueRangeEnd - valueRangeStart)
-	const top = Math.min(Math.max(raw, plot.y), plot.y + plot.height)
-	const inside = left >= plot.x - 0.5 && left <= plot.x + plot.width + 0.5
+	const left = Num.sum(
+		plot.rangeStart,
+		Num.multiply(
+			Num.divideUnsafe(Num.subtract(atMs, plot.domainStartMs), span),
+			Num.subtract(plot.rangeEnd, plot.rangeStart),
+		),
+	)
+	const raw = Num.sum(
+		valueRangeStart,
+		Num.multiply(
+			Num.divideUnsafe(Num.subtract(value, valueStart), Num.subtract(valueEnd, valueStart)),
+			Num.subtract(valueRangeEnd, valueRangeStart),
+		),
+	)
+	const top = Num.ReducerMin.combine(Num.ReducerMax.combine(raw, plot.y), Num.sum(plot.y, plot.height))
+	const inside = left >= Num.subtract(plot.x, 0.5) && left <= Num.sum(Num.sum(plot.x, plot.width), 0.5)
 	return inside ? Option.some({ left, top }) : Option.none()
 }
 

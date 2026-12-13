@@ -20,18 +20,18 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEvents,
-	AlertDestinations,
 	AlertIncidents,
 	AlertRuleClaims,
 	AlertRules,
 	AlertRuleStates,
 	EscalationChains,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, HashSet, Layer, Option, Result, Schema } from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, Option, Result, Schema } from "effect"
 import type { MapleDb } from "@maple/db/client"
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { currentTxid, readTxid } from "@maple/backend/platform/electric-txid"
+import { missingDestination } from "./managed-rule-write"
 import {
 	makeAlertRuleNormalizer,
 	makeAlertValidationError,
@@ -45,6 +45,7 @@ import {
 } from "./AlertRuleModel"
 import { tierConditionChanged } from "./alert-thresholds"
 import { lockOrgAlertRules, makePersistenceError } from "./alert-persistence"
+import { ruleStartsFresh } from "./alert-service-shared"
 import {
 	DELETED_RULE_RESOLVE_INSERT_CHUNK,
 	deletedRuleResolveRows,
@@ -168,9 +169,9 @@ export const deleteRuleRows = (db: MapleDb, orgId: OrgId, ruleId: AlertRuleId) =
 				PG.or($.eventType.neq("resolve"), $.status.in_("success", "failed", "silenced")),
 			]),
 		)
-		// A kept all-clear was written for an incident and a rule that now go: its links move to
-		// the alerts list, as the rebuilt ones' do. One on its way out is rewritten too, for the
-		// worker that takes it over if its claim runs out.
+		// A kept all-clear that never left has its links moved to the alerts list, as the rebuilt
+		// ones' do. One on its way out, or a retry, keeps its body: a resend under the same
+		// idempotency key must carry the bytes the receiver may already hold.
 		const kept = yield* db.run(
 			PG.from(AlertDeliveryEvents)
 				.select("id", "payloadJson")
@@ -178,7 +179,8 @@ export const deleteRuleRows = (db: MapleDb, orgId: OrgId, ruleId: AlertRuleId) =
 					$.orgId.eq(orgId),
 					$.ruleId.eq(ruleId),
 					$.eventType.eq("resolve"),
-					$.status.in_("queued", "processing"),
+					$.status.eq("queued"),
+					$.attemptNumber.eq(1),
 				]),
 		)
 		yield* Effect.forEach(
@@ -191,7 +193,11 @@ export const deleteRuleRows = (db: MapleDb, orgId: OrgId, ruleId: AlertRuleId) =
 							.run(
 								PG.update(AlertDeliveryEvents)
 									.set({ payloadJson })
-									.where(($) => [$.orgId.eq(orgId), $.id.eq(row.id)]),
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.eq(row.id),
+										$.status.eq("queued"),
+									]),
 							)
 							.pipe(Effect.asVoid),
 				}),
@@ -274,27 +280,18 @@ export const makeAlertRulePersistence = (options: {
 		})
 	})
 
+	const unknownDestination = (destinationId: AlertDestinationId) =>
+		new AlertRuleDestinationNotFoundError({
+			message: "Alert rule references an unknown destination",
+			destinationId,
+		})
+
 	const requireDestinationIds = Effect.fn("AlertRulesService.requireDestinationIds")(function* (
 		orgId: OrgId,
 		destinationIds: ReadonlyArray<AlertDestinationId>,
 	) {
-		if (destinationIds.length === 0) return
-		const rows = yield* dbExecute((db) =>
-			db.run(
-				PG.from(AlertDestinations)
-					.select("id")
-					.where(($) => [$.orgId.eq(orgId), $.id.in_(...destinationIds)]),
-			),
-		)
-		const existingIds = HashSet.fromIterable(Arr.map(rows, (row) => row.id))
-		const missing = Arr.filter(destinationIds, (id) => !HashSet.has(existingIds, id))
-		const missingDestinationId = missing[0]
-		if (missingDestinationId !== undefined) {
-			return yield* new AlertRuleDestinationNotFoundError({
-				message: "Alert rule references an unknown destination",
-				destinationId: missingDestinationId,
-			})
-		}
+		const missing = yield* dbExecute((db) => missingDestination(db, orgId, destinationIds))
+		if (Option.isSome(missing)) return yield* unknownDestination(missing.value)
 	})
 
 	const writeRuleRow = Effect.fn("AlertRulesService.writeRuleRow")(function* (
@@ -356,7 +353,7 @@ export const makeAlertRulePersistence = (options: {
 			updatedBy: userId,
 		} as const
 
-		const writeRows = yield* dbExecute((db) =>
+		const written = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
 					yield* lockOrgAlertRules(db, orgId)
@@ -364,24 +361,8 @@ export const makeAlertRulePersistence = (options: {
 					// deletion takes the same per-org advisory lock around its reference
 					// scan, so a rule can no longer commit a reference to a destination
 					// whose deletion validated "unreferenced" concurrently.
-					if (normalized.destinationIds.length > 0) {
-						const destinationRows = yield* db.run(
-							PG.from(AlertDestinations)
-								.select("id")
-								.where(($) => [$.orgId.eq(orgId), $.id.in_(...normalized.destinationIds)]),
-						)
-						const existingIds = new Set(Arr.map(destinationRows, (destination) => destination.id))
-						const missingDestinationId = Arr.findFirst(
-							normalized.destinationIds,
-							(id) => !existingIds.has(id),
-						)
-						if (Option.isSome(missingDestinationId)) {
-							return yield* new AlertRuleDestinationNotFoundError({
-								message: "Alert rule references an unknown destination",
-								destinationId: missingDestinationId.value,
-							})
-						}
-					}
+					const missing = yield* missingDestination(db, orgId, normalized.destinationIds)
+					if (Option.isSome(missing)) return yield* unknownDestination(missing.value)
 					// Chains likewise: their deletion scans rules for references under this lock.
 					const chainIds = Arr.dedupe(
 						Arr.filterMap(normalized.thresholds, (tier) =>
@@ -467,9 +448,22 @@ export const makeAlertRulePersistence = (options: {
 						onNone: () => true,
 						onSome: (condition) => tierConditionChanged(condition, normalized),
 					})
+					// Judged against the row read under the lock, so the retry of an edit that
+					// failed here judges it again instead of finding nothing changed.
+					const startsFresh =
+						previousRow === undefined
+							? false
+							: yield* normalizeRuleRow(previousRow).pipe(
+									Effect.map((stored) => ruleStartsFresh(stored, normalized)),
+									// A stored rule that no longer decodes was judged some other way.
+									Effect.catchTag(
+										"@maple/http/errors/AlertRuleStoredConfigInvalidError",
+										() => Effect.succeed(true),
+									),
+								)
 
-					return existingId == null
-						? yield* db.run(
+					const rows = yield* existingId == null
+						? db.run(
 								PG.insertInto(AlertRules)
 									.values({
 										id: ruleId,
@@ -480,7 +474,7 @@ export const makeAlertRulePersistence = (options: {
 									})
 									.returning(() => ({ txid: currentTxid })),
 							)
-						: yield* Effect.andThen(
+						: Effect.andThen(
 								// Ends any tick's claim on the old config: its next fenced write
 								// fails with AlertRuleClaimLostError instead of paging on it.
 								db.run(
@@ -513,8 +507,21 @@ export const makeAlertRulePersistence = (options: {
 													)
 												: Effect.void,
 										),
+										// A fresh start forgets the rule's groups in the write that causes it:
+										// after the commit, a failed delete would leave them for good.
+										Effect.tap(() =>
+											startsFresh
+												? db.run(
+														PG.deleteFrom(AlertRuleStates).where(($) => [
+															$.orgId.eq(orgId),
+															$.ruleId.eq(existingId),
+														]),
+													)
+												: Effect.void,
+										),
 									),
 							)
+					return { rows, startsFresh }
 				}),
 			),
 		)
@@ -522,7 +529,8 @@ export const makeAlertRulePersistence = (options: {
 			normalized,
 			ruleId,
 			timestamp,
-			txid: readTxid(writeRows),
+			startsFresh: written.startsFresh,
+			txid: readTxid(written.rows),
 		}
 	})
 
@@ -548,7 +556,7 @@ export const makeAlertRulePersistence = (options: {
 		existingId: AlertRuleId,
 		request: AlertRuleUpsertRequest,
 	) {
-		const { ruleId, txid } = yield* writeRuleRow(orgId, userId, existingId, request)
+		const { ruleId, txid, startsFresh } = yield* writeRuleRow(orgId, userId, existingId, request)
 		const row = yield* findRuleRow(orgId, ruleId)
 		if (row === undefined) {
 			return yield* new AlertPersistenceError({
@@ -557,7 +565,10 @@ export const makeAlertRulePersistence = (options: {
 		}
 		const stateByRule = yield* loadEvaluationStates(orgId, ruleId)
 		const document = yield* rowToRuleDocument(row, stateByRule.get(ruleId))
-		return txid === undefined ? document : new AlertRuleDocument({ ...document, txid })
+		return {
+			document: txid === undefined ? document : new AlertRuleDocument({ ...document, txid }),
+			startsFresh,
+		}
 	})
 
 	const listRules = Effect.fn("AlertRulesService.listRules")(function* (orgId: OrgId) {

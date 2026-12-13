@@ -7,7 +7,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { hstackClass } from "../../kit/stack.helpers"
 import { typographyClass } from "../../kit/typography.helpers"
 import type { LogPattern } from "../log-source"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { Html } from "effect/ui/html"
 import { Pressable } from "../../kit/Pressable"
 import { HStack, VStack } from "../../kit/Stack"
@@ -27,7 +27,7 @@ const PatternRow = <M>(
 ) => {
 	const services = rankCounts(pattern.serviceCounts)
 	const dominant = rankCounts(pattern.severityCounts)[0]?.name ?? "UNKNOWN"
-	const percent = share * 100
+	const percent = Num.multiply(share, 100)
 	return h.li.class("border-b").children(
 		Pressable(h, {
 			label: `${pattern.count} logs: ${Str.slice(0, 120)(pattern.template)}`,
@@ -77,7 +77,7 @@ const PatternRow = <M>(
 									", ",
 								),
 								services.length > VISIBLE_SERVICES
-									? ` +${services.length - VISIBLE_SERVICES}`
+									? ` +${Num.subtract(services.length, VISIBLE_SERVICES)}`
 									: "",
 							),
 						Typography(h, { tone: "subtle", mono: true, truncate: true, className: "min-w-0" })
@@ -106,7 +106,7 @@ const ShareColumn = <M>(h: Html.H<M>, count: number, percent: number) =>
 				tone: "muted",
 				numeric: true,
 				className: "w-9 text-right",
-			}).children(percent < 1 ? "<1%" : `${Math.round(percent)}%`),
+			}).children(percent < 1 ? "<1%" : `${Num.round(percent, 0)}%`),
 		),
 	)
 
@@ -127,7 +127,7 @@ export const PatternsList = <M>(
 				PatternRow(
 					h,
 					pattern,
-					options.totalSampled > 0 ? pattern.count / options.totalSampled : 0,
+					options.totalSampled > 0 ? Num.divideUnsafe(pattern.count, options.totalSampled) : 0,
 					options.onClick,
 				),
 			),

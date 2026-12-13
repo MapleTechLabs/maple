@@ -3,7 +3,7 @@
  * facets, volume, the Columns picker's keys, patterns and a trace's spans, all inside `WINDOW`.
  */
 import { SpanId, TraceId } from "@maple/domain"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import type { LogRecord } from "../kit/logs/log-row-view"
 import type { LogAttributeKey, LogFacets, LogPatterns, LogVolumeBucket, TraceSpans } from "./log-source"
 
@@ -25,15 +25,15 @@ const SEVERITIES = [
 
 /** A plain request log at `index` seconds before 11:59:59, by severity in a fixed rotation. */
 export const fixtureLog = (index: number): LogRecord => {
-	const second = Str.padStart(2, "0")(String(59 - (index % 60)))
-	const minute = Str.padStart(2, "0")(String(59 - Math.floor(index / 60)))
-	const severity = Arr.getUnsafe(SEVERITIES, index % SEVERITIES.length)
+	const second = Str.padStart(2, "0")(String(Num.subtract(59, Num.remainder(index, 60))))
+	const minute = Str.padStart(2, "0")(String(Num.subtract(59, Math.floor(Num.divideUnsafe(index, 60)))))
+	const severity = Arr.getUnsafe(SEVERITIES, Num.remainder(index, SEVERITIES.length))
 	return {
 		timestamp: `2026-10-01T11:${minute}:${second}.000Z`,
 		exactTimestamp: `2026-10-01 11:${minute}:${second}.000000000`,
 		severityText: severity.text,
 		severityNumber: severity.number,
-		serviceName: index % 3 === 0 ? "checkout" : "storefront",
+		serviceName: Num.remainder(index, 3) === 0 ? "checkout" : "storefront",
 		body: `GET /cart/${index} 200`,
 		traceId: undefined,
 		spanId: undefined,
@@ -52,6 +52,8 @@ export const FIXTURE_ERROR_LOG: LogRecord = {
 	body: "PaymentError: card declined\n    at charge (payments.ts:42)\n    at checkout (cart.ts:118)",
 	traceId: FIXTURE_TRACE_ID,
 	spanId: FIXTURE_SPAN_ID,
+	scopeName: "checkout.payments",
+	scopeVersion: "2.3.1",
 	logAttributes: {
 		"exception.type": "PaymentError",
 		"exception.message": "card declined",
@@ -68,7 +70,7 @@ export const FIXTURE_ERROR_LOG: LogRecord = {
 
 /** `count` rows newest first, the error log third when `withError`. */
 export const fixtureLogs = (count: number, withError = true): ReadonlyArray<LogRecord> => {
-	const rows = Arr.map(Arr.range(0, count - 1), fixtureLog)
+	const rows = Arr.map(Arr.range(0, Num.decrement(count)), fixtureLog)
 	return withError && count > 3 ? [...Arr.take(rows, 2), FIXTURE_ERROR_LOG, ...Arr.drop(rows, 2)] : rows
 }
 

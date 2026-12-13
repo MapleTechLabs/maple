@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import { LogCluster } from "./log-cluster"
 import { LruCache } from "./lru-cache"
 import { Node } from "./node"
@@ -60,7 +60,7 @@ export class Drain {
 		}
 
 		this.logClusterDepth = depth
-		this.maxNodeDepth = depth - 2
+		this.maxNodeDepth = Num.subtract(depth, 2)
 		this.simTh = simTh
 		this.maxChildren = maxChildren
 		this.rootNode = new Node()
@@ -85,7 +85,7 @@ export class Drain {
 
 	getTotalClusterSize(): number {
 		let total = 0
-		for (const cluster of this.clusters()) total += cluster.size
+		for (const cluster of this.clusters()) total = Num.sum(total, cluster.size)
 		return total
 	}
 
@@ -136,21 +136,21 @@ export class Drain {
 		let simTokens = 0
 		let paramCount = 0
 
-		for (let i = 0; i < seq1.length; i++) {
+		for (let i = 0; i < seq1.length; i = Num.increment(i)) {
 			if (seq1[i] === this.paramStr) {
-				paramCount++
+				paramCount = Num.increment(paramCount)
 				continue
 			}
 			if (seq1[i] === seq2[i]) {
-				simTokens++
+				simTokens = Num.increment(simTokens)
 			}
 		}
 
 		if (includeParams) {
-			simTokens += paramCount
+			simTokens = Num.sum(simTokens, paramCount)
 		}
 
-		return [simTokens / seq1.length, paramCount]
+		return [Num.divideUnsafe(simTokens, seq1.length), paramCount]
 	}
 
 	createTemplate(seq1: ReadonlyArray<string>, seq2: ReadonlyArray<string>): string[] {
@@ -216,7 +216,7 @@ export class Drain {
 					return null
 				}
 			}
-			curNodeDepth++
+			curNodeDepth = Num.increment(curNodeDepth)
 		}
 
 		return this.fastMatch(curNode.clusterIds, tokens, simTh, includeParams)
@@ -255,14 +255,14 @@ export class Drain {
 					curNode.keyToChildNode.size < this.maxChildren
 						? childAt(curNode, token)
 						: childAt(curNode, this.paramStr)
-			} else if (curNode.keyToChildNode.size + 1 < this.maxChildren) {
+			} else if (Num.increment(curNode.keyToChildNode.size) < this.maxChildren) {
 				curNode = childAt(curNode, token)
 			} else {
 				// At the cap: the wildcard child is created here and absorbs every
 				// token that would have pushed the fan-out past `maxChildren`.
 				curNode = childAt(curNode, this.paramStr)
 			}
-			currentDepth++
+			currentDepth = Num.increment(currentDepth)
 		}
 	}
 
@@ -275,7 +275,7 @@ export class Drain {
 		const existingCluster = matchClusterId === null ? undefined : this.clusterPeek(matchClusterId)
 
 		if (existingCluster === undefined) {
-			this.clustersCounter++
+			this.clustersCounter = Num.increment(this.clustersCounter)
 			const clusterId = this.clustersCounter
 			const cluster = new LogCluster(contentTokens, clusterId)
 			this.clusterInsert(clusterId, cluster)
@@ -294,7 +294,7 @@ export class Drain {
 		if (updateType === "cluster_template_changed") {
 			existingCluster.setTemplateTokens(newTemplateTokens)
 		}
-		existingCluster.size += 1
+		existingCluster.size = Num.increment(existingCluster.size)
 
 		// Touch to update LRU ordering
 		this.clusterGet(existingCluster.clusterId)

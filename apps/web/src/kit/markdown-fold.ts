@@ -8,7 +8,7 @@ import type * as Markdown from "@/kit/markdown-document"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 /** A child of a rendered node: an element, a run of text, or nothing (an island). */
 export type MdChild<M> = View.Content<M> | string | null
@@ -137,7 +137,7 @@ const blockView = <M>(views: MdViews<M>, state: FoldState, block: Markdown.Block
 			return views.Paragraph(block, inlineContent(views, block.content))
 		case "CodeBlock": {
 			const index = state.codeBlocks
-			state.codeBlocks = index + 1
+			state.codeBlocks = Num.increment(index)
 			return views.CodeBlock(block, index)
 		}
 		case "List":

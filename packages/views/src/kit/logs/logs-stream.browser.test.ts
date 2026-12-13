@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
-import { Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { FIXTURE_LOG_LINKS, LOGS_TABLE_BENCH_ROWS } from "../../fixtures/logs-table-bench-fixture"
 import { logTimeFormat, toLogRowView } from "./log-row-view"
@@ -95,9 +95,9 @@ describe("logs stream in the browser", () => {
 		if (element === null) throw new Error("no scroller")
 		element.scrollTop = element.scrollHeight / 2
 		element.dispatchEvent(new Event("scroll"))
-		await vi.waitFor(() => expect(Math.min(...renderedIndices())).toBeGreaterThan(500))
+		await vi.waitFor(() => expect(Num.ReducerMin.combineAll(renderedIndices())).toBeGreaterThan(500))
 		expect(renderedIndices()).not.toContain(0)
-		const middle = Math.min(...renderedIndices())
+		const middle = Num.ReducerMin.combineAll(renderedIndices())
 		const row = document.querySelector<HTMLElement>(`[role='log'] > [data-index="${middle}"]`)
 		expect(row?.style.transform).toMatch(/^translateY\(\d+(\.\d+)?px\)$/)
 	})
@@ -167,7 +167,7 @@ describe("logs stream in the browser", () => {
 				positioner instanceof HTMLElement ? positioner.style.transform : "",
 			)?.[1],
 		)
-		expect(y).toBe(Math.round(target.getBoundingClientRect().bottom + 4))
+		expect(y).toBe(Num.round(target.getBoundingClientRect().bottom + 4, 0))
 		target.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }))
 		target.dispatchEvent(new PointerEvent("pointerleave"))
 		await vi.waitFor(() => expect(portal()).toBeNull(), { timeout: 2000 })

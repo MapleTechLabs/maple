@@ -14,7 +14,8 @@ import {
 } from "@maple/domain/http"
 import { formatCount, formatGb } from "./analyze"
 import { lineEmitsAt } from "./diff"
-import { Array as Arr, Option, String as Str } from "effect"
+import { sanitizePrInline } from "../sanitize-markdown"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /** Calls a day past which a file's gaps are worth a warning rather than a note. */
 export const HOT_PER_DAY = 10_000
@@ -81,7 +82,7 @@ export const renderTelemetryKickoff = (
 							Arr.map(
 								file.operations.slice(0, 3),
 								(operation) =>
-									`${operation.service} \`${operation.spanName}\` ${formatCount(operation.perDay)}/day, ${(operation.errorRate * 100).toFixed(1)}% errors, p95 ${operation.p95Ms} ms`,
+									`${operation.service} \`${operation.spanName}\` ${formatCount(operation.perDay)}/day, ${Num.multiply(operation.errorRate, 100).toFixed(1)}% errors, p95 ${operation.p95Ms} ms`,
 							),
 							"; ",
 						)})`
@@ -229,7 +230,12 @@ export const lineStillEmits = (
 ): boolean => lineEmitsAt(content, line, name, kind)
 
 /** Text for a markdown table cell: backslashes escaped with the pipes, so an escaped pipe cannot be unescaped. */
-export const escapeCell = (value: string) => Str.replace(/\n/g, " ")(Str.replace(/[\\|]/g, "\\$&")(value))
+/**
+ * Makes every pipe escaped (an odd backslash run before it) and leaves other backslashes alone:
+ * doubling them all would turn a kept `\\![x](y)` back into a live image.
+ */
+export const escapeCell = (value: string) =>
+	Str.replace(/\n/g, " ")(Str.replace(/(?<!\\)((?:\\\\)*)\|/g, "$1\\|")(value))
 
 /**
  * Open issues as one row per title, service and file: separate fingerprints of the same error read
@@ -254,8 +260,8 @@ const groupIssues = (issues: PrReviewTelemetry["linkedIssues"]) =>
 					count: 1,
 				})
 			} else {
-				found.value.occurrences += issue.occurrences
-				found.value.count += 1
+				found.value.occurrences = Num.sum(found.value.occurrences, issue.occurrences)
+				found.value.count = Num.increment(found.value.count)
 			}
 			return rows
 		},
@@ -268,10 +274,19 @@ const groupIssues = (issues: PrReviewTelemetry["linkedIssues"]) =>
  */
 export const renderTelemetryMarkdown = (
 	telemetry: PrReviewTelemetry | undefined,
-	options: { readonly blocking: boolean; readonly brief?: boolean; readonly isPrivate: boolean },
+	options: {
+		readonly blocking: boolean
+		readonly brief?: boolean
+		readonly isPrivate: boolean
+		readonly repositoryUrl?: string | undefined
+	},
 ): ReadonlyArray<string> => {
 	if (telemetry === undefined) return []
 	const withText = options.isPrivate
+	// Paths and names come from the pull request itself, so they are sanitized like any other text.
+	const clean = (value: string) => sanitizePrInline(value, { repositoryUrl: options.repositoryUrl })
+	// Names render literally in one code span: nothing inside it is markup, so `www.config.ts` stays a name.
+	const code = (value: string) => `\`${Str.replace(/\r\n?|\n/g, " ")(Str.replace(/`/g, "'")(value))}\``
 	const open = openContractBreaks(telemetry)
 	const dismissed = Arr.filter(telemetry.contractBreaks, (item) => item.dismissed !== undefined)
 	const sections: Array<string> = []
@@ -282,14 +297,14 @@ export const renderTelemetryMarkdown = (
 			...Arr.map(
 				open,
 				(item) =>
-					`> - \`${item.name}\` (${KIND_LABEL[item.kind]}, ~${formatCount(item.perDay ?? 0)}/day): ${withText ? referenceList(item) : readerCount(item)}`,
+					`> - ${code(item.name)} (${KIND_LABEL[item.kind]}, ~${formatCount(item.perDay ?? 0)}/day): ${withText ? referenceList(item) : readerCount(item)}`,
 			),
 			"",
 		)
 	}
 	const issues = groupIssues(telemetry.linkedIssues)
 	if (issues.length > 0 && !withText) {
-		const occurrences = Arr.reduce(issues, 0, (sum, issue) => sum + issue.occurrences)
+		const occurrences = Arr.reduce(issues, 0, (sum, issue) => Num.sum(sum, issue.occurrences))
 		sections.push(
 			`${issues.length} open error ${issues.length === 1 ? "group" : "groups"} in the changed files, ${formatCount(occurrences)} occurrences. Details are in Maple.`,
 			"",
@@ -304,7 +319,7 @@ export const renderTelemetryMarkdown = (
 			...Arr.map(
 				issues,
 				(issue) =>
-					`| ${escapeCell(issue.title)}${issue.count > 1 ? ` (${issue.count} issues)` : ""} | ${escapeCell(issue.service)} | ${formatCount(issue.occurrences)} | \`${escapeCell(issue.path)}\` |`,
+					`| ${escapeCell(clean(issue.title))}${issue.count > 1 ? ` (${issue.count} issues)` : ""} | ${escapeCell(clean(issue.service))} | ${formatCount(issue.occurrences)} | ${escapeCell(code(issue.path))} |`,
 			),
 			"",
 			"After this merges, Maple checks whether they stop.",
@@ -323,12 +338,12 @@ export const renderTelemetryMarkdown = (
 				: ["| File | Calls/day |", "| --- | ---: |"]),
 			...Arr.map(telemetry.hotFiles, (file) =>
 				!withText
-					? `| \`${escapeCell(file.path)}\` | ${formatCount(file.perDay)} |`
-					: `| \`${escapeCell(file.path)}\` | ${formatCount(file.perDay)} | ${Arr.join(
+					? `| ${escapeCell(code(file.path))} | ${formatCount(file.perDay)} |`
+					: `| ${escapeCell(code(file.path))} | ${formatCount(file.perDay)} | ${Arr.join(
 							Arr.map(
 								file.operations.slice(0, 3),
 								(operation) =>
-									`\`${escapeCell(operation.spanName)}\` ${formatCount(operation.perDay)}/day, ${(operation.errorRate * 100).toFixed(1)}% err`,
+									`${escapeCell(code(operation.spanName))} ${formatCount(operation.perDay)}/day, ${Num.multiply(operation.errorRate, 100).toFixed(1)}% err`,
 							),
 							"<br>",
 						)} |`,
@@ -342,11 +357,12 @@ export const renderTelemetryMarkdown = (
 		...Arr.map(
 			telemetry.removed,
 			(item) =>
-				`- ➖ ${KIND_LABEL[item.kind]} \`${item.name}\`${item.perDay === undefined ? "" : ` (~${formatCount(item.perDay)}/day today)`} · \`${item.path}:${item.line}\``,
+				`- ➖ ${KIND_LABEL[item.kind]} ${code(item.name)}${item.perDay === undefined ? "" : ` (~${formatCount(item.perDay)}/day today)`} · ${code(`${item.path}:${item.line}`)}`,
 		),
 		...Arr.map(
 			telemetry.added,
-			(item) => `- ➕ ${KIND_LABEL[item.kind]} \`${item.name}\` · \`${item.path}:${item.line}\``,
+			(item) =>
+				`- ➕ ${KIND_LABEL[item.kind]} ${code(item.name)} · ${code(`${item.path}:${item.line}`)}`,
 		),
 	]
 	if (changes.length > 0) {
@@ -361,7 +377,7 @@ export const renderTelemetryMarkdown = (
 						...Arr.map(
 							dismissed,
 							(item) =>
-								`- \`${item.name}\` · \`${item.dismissed?.path}:${item.dismissed?.line}\``,
+								`- ${code(item.name)} · ${code(`${item.dismissed?.path ?? ""}:${item.dismissed?.line}`)}`,
 						),
 					]
 				: []),
@@ -375,7 +391,7 @@ export const renderTelemetryMarkdown = (
 		sections.push(
 			"<details><summary>Ingest cost of new log lines</summary>",
 			"",
-			...Arr.map(costs, (note) => `- \`${note.path}:${note.line}\`: ${note.note}`),
+			...Arr.map(costs, (note) => `- ${code(`${note.path}:${note.line}`)}: ${clean(note.note)}`),
 			"",
 			"</details>",
 			"",

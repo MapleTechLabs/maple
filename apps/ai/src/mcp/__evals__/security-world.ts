@@ -17,10 +17,11 @@
  *   (a critical CVE, behind 22.12.0), legacy-admin on Python 3.8.18 (end of life), billing on
  *   Python 3.12.7 (fine), cart on Bun posing as Node.js, edge-worker on Workers (untracked).
  */
-import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import { executeSql } from "@maple/backend/testing/test-pglite"
 import type { EvalRuntime } from "./eval-runtime"
-import { type FixtureRule, readsTraceSpans } from "./fake-warehouse"
+import { type FixtureRule, readsSpanDetail, readsTraceSpans } from "./fake-warehouse"
+import { BARE_SPAN_DETAIL } from "./fixtures"
 import { CI_WORLD } from "./integration-world"
 import { FIXTURES } from "./utils"
 
@@ -38,11 +39,12 @@ export const SECURITY_WORLD = {
 
 const SHOP_REPO = "7a1e0c3b-2f4d-4c8e-9b61-5d2a7e4f1c11"
 const HOUR = 3_600_000
-const wire = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+const wire = (ms: number) =>
+	Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const trace = (file: string, line: number, sink: string) => [
 	{ kind: "entrypoint", file, line, scope: "handler", description: "Request enters the route handler." },
-	{ kind: "sink", file, line: line + 6, scope: "handler", description: sink },
+	{ kind: "sink", file, line: Num.sum(line, 6), scope: "handler", description: sink },
 ]
 
 const confirmed = (
@@ -58,7 +60,7 @@ const confirmed = (
 	title,
 	description: extra.description,
 	trace: trace(file, line, extra.rootCause),
-	evidence: [{ file, line: line + 6, description: extra.rootCause }],
+	evidence: [{ file, line: Num.sum(line, 6), description: extra.rootCause }],
 	root_cause: extra.rootCause,
 	intended_behavior: "Only the caller's own organization's data is reachable.",
 	conditions: [{ kind: "authentication_level", description: "Any signed-in user of any organization." }],
@@ -230,8 +232,9 @@ interface UnitFields {
 }
 
 export const seedSecurityWorld = async (rt: EvalRuntime) => {
-	const now = Date.now()
-	const at = (hoursAgo: number) => new Date(now - hoursAgo * HOUR).toISOString()
+	const now = DateTime.nowUnsafe().epochMilliseconds
+	const at = (hoursAgo: number) =>
+		DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(now, Num.multiply(hoursAgo, HOUR))))
 	const org = FIXTURES.orgId
 	const sql = (text: string, params: unknown[]) => executeSql(rt.testDb, text, params)
 
@@ -240,7 +243,7 @@ export const seedSecurityWorld = async (rt: EvalRuntime) => {
 			`INSERT INTO security_audit_targets (id, org_id, repository, vcs_repository_id, branch, enabled, profile,
 				scope_paths, created_by, created_at, updated_at)
 			 VALUES ($1, $2, $3, $4, 'main', true, 'deep', '[]', 'user_eval', $5, $5)`,
-			[id, org, repository, vcsId, at(24 * 20)],
+			[id, org, repository, vcsId, at(Num.multiply(24, 20))],
 		)
 	await target(SECURITY_WORLD.shopTarget, "acme/shop", SHOP_REPO)
 	await target(SECURITY_WORLD.apiTarget, "acme/api", "7a1e0c3b-2f4d-4c8e-9b61-5d2a7e4f1c12")
@@ -264,19 +267,19 @@ export const seedSecurityWorld = async (rt: EvalRuntime) => {
 				status,
 				incompleteReason,
 				at(startedHoursAgo),
-				at(startedHoursAgo - 2),
+				at(Num.subtract(startedHoursAgo, 2)),
 			],
 		)
 	await run("run-shop-1", SECURITY_WORLD.shopTarget, "complete", 26, null)
 	await run("run-api-1", SECURITY_WORLD.apiTarget, "incomplete", 50, "org_spend_limit_reached")
 	// The shop's first audit, ten days back, so the history has more than one run.
-	await run("run-shop-0", SECURITY_WORLD.shopTarget, "complete", 24 * 10, null)
+	await run("run-shop-0", SECURITY_WORLD.shopTarget, "complete", Num.multiply(24, 10), null)
 
 	// A $25 monthly limit the two runs' agents used up (reserved within the month): why run-api-1 stopped.
 	await sql(
 		`INSERT INTO security_audit_org_settings (org_id, monthly_spend_limit_usd, discovery_model, validation_model, updated_by, updated_at)
 		 VALUES ($1, 25, 'anthropic/claude-sonnet-4.5', 'openai/gpt-5', 'user_eval', $2)`,
-		[org, at(24 * 20)],
+		[org, at(Num.multiply(24, 20))],
 	)
 	for (const [runId, agentId] of [
 		["run-shop-1", "hunter-1"],
@@ -462,7 +465,7 @@ export const seedSecurityWorld = async (rt: EvalRuntime) => {
 				f.reason,
 				f.reason === null ? null : "user_eval",
 				f.reason === null ? null : at(5),
-				at(24 * 10),
+				at(Num.multiply(24, 10)),
 				at(25),
 			],
 		)
@@ -575,7 +578,7 @@ export const seedSecurityWorld = async (rt: EvalRuntime) => {
 				p.relation,
 				scanId,
 				CI_WORLD.head,
-				at(24 * 12),
+				at(Num.multiply(24, 12)),
 				at(9),
 			],
 		)
@@ -595,8 +598,8 @@ export const seedSecurityWorld = async (rt: EvalRuntime) => {
 			JSON.stringify(["4.17.15"]),
 			scanId,
 			CI_WORLD.head,
-			at(24 * 30),
-			at(24 * 3),
+			at(Num.multiply(24, 30)),
+			at(Num.multiply(24, 3)),
 		],
 	)
 }
@@ -604,7 +607,8 @@ export const seedSecurityWorld = async (rt: EvalRuntime) => {
 // ---------------------------------------------------------------------------------------------
 // Warehouse
 
-const lastSeen = (hoursAgo: number) => wire(Date.now() - hoursAgo * HOUR)
+const lastSeen = (hoursAgo: number) =>
+	wire(Num.subtract(DateTime.nowUnsafe().epochMilliseconds, Num.multiply(hoursAgo, HOUR)))
 
 const SIGNATURES = [
 	{ signature: "/.env", service: "api-gateway", requests: 340, inPath: 340, answered: 0, sources: 14 },
@@ -808,11 +812,13 @@ const probeSpan = (row: (typeof EXPOSED)[number]) => ({
 
 export const securityFixtureRules = (): FixtureRule[] => [
 	...Arr.flatMap(EXPOSED, (row): FixtureRule[] => {
-		const { relationship: _, ...span } = probeSpan(row)
+		const { relationship: _, ...hierarchySpan } = probeSpan(row)
+		const span = { ...hierarchySpan, ...BARE_SPAN_DETAIL, spanStart: hierarchySpan.startTime }
 		return [
+			// inspect_span's point lookup reads the same span, with the detail columns. First,
+			// because it seeks `trace_index` like the trace read below.
+			{ match: (sql) => readsSpanDetail(sql) && Str.includes(row.trace)(sql), rows: [span] },
 			{ match: (sql) => readsTraceSpans(sql) && Str.includes(row.trace)(sql), rows: [probeSpan(row)] },
-			// inspect_span's point lookup reads the same span without the trace-index seek.
-			{ match: (sql) => /\bFROM traces\b/.test(sql) && Str.includes(row.trace)(sql), rows: [span] },
 		]
 	}),
 	{

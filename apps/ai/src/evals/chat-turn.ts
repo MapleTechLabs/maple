@@ -7,7 +7,7 @@
  * and what it was shown back, so a grade can always be checked against the trial.
  */
 import { randomUUID } from "node:crypto"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { ChatTurnOrigin } from "@maple/domain/chat-session"
 import type { ChatTurnEvent } from "../chat/events"
 import { runChatTurn } from "../chat/run"
@@ -67,17 +67,20 @@ export const solveChatTurn = (input: ChatTurnInput): Effect.Effect<Transcript> =
 	let endReason = "unknown"
 	let errored = false
 	const usage = makeRunUsage()
-	const started = Date.now()
+	const started = DateTime.nowUnsafe().epochMilliseconds
 
 	const append = (event: ChatTurnEvent) => {
 		// A sub-agent's events belong to its task card, not to this turn's answer.
 		if (event.task !== undefined) return
 		switch (event.type) {
 			case "text-delta":
-				answer += event.text
+				answer = `${answer}${event.text}`
 				return
 			case "turn-retry":
-				answer = Str.slice(0, Math.max(0, answer.length - event.retractChars))(answer)
+				answer = Str.slice(
+					0,
+					Num.ReducerMax.combine(0, Num.subtract(answer.length, event.retractChars)),
+				)(answer)
 				return
 			case "tool-call":
 				pending.set(event.callId, {
@@ -143,7 +146,7 @@ export const solveChatTurn = (input: ChatTurnInput): Effect.Effect<Transcript> =
 				calls: [...done, ...unanswered],
 				answer,
 				usage,
-				durationMs: Date.now() - started,
+				durationMs: Num.subtract(DateTime.nowUnsafe().epochMilliseconds, started),
 				endReason:
 					endReason === "unknown" && done.length >= input.maxToolCalls ? "call-cap" : endReason,
 				errored,

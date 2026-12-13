@@ -1,9 +1,10 @@
-import { Match, Array as Arr, String as Str } from "effect"
+import { Number as Num, Match, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import {
 	type AttributeFilterEntry,
 	type AttributeMaps,
 	parseFilterClauses,
 } from "@maple/views/lib/where-clause-filters"
+import { severityFloorOf } from "./severity-floor"
 
 // The `/logs` advanced filter: a where clause mapped onto the logs URL params (the traces
 // counterpart is page/traces/advanced-filter-sync.ts).
@@ -20,6 +21,7 @@ export interface LogsClauseFields {
 	excludedSeverities?: ReadonlyArray<string> | undefined
 	excludedDeploymentEnvs?: ReadonlyArray<string> | undefined
 	excludedNamespaces?: ReadonlyArray<string> | undefined
+	minSeverity?: number | undefined
 	search?: string | undefined
 	attributeFilters?: ReadonlyArray<AttributeFilterEntry> | undefined
 	resourceAttributeFilters?: ReadonlyArray<AttributeFilterEntry> | undefined
@@ -32,6 +34,8 @@ interface ParsedLogsClause extends AttributeMaps {
 	severity?: string | undefined
 	deploymentEnv?: string | undefined
 	namespace?: string | undefined
+	/** `severity >= "WARN"`: the severity number the clause floors at. */
+	minSeverity?: number | undefined
 	body?: string | undefined
 	deploymentEnvMatchMode?: "contains" | undefined
 	namespaceMatchMode?: "contains" | undefined
@@ -53,6 +57,13 @@ const emptyClause = (): ParsedLogsClause => ({
 // `ListLogsRequest` has a substring mode for these two only.
 const CONTAINS_FIELD_KEYS = new Set(["deployment.environment", "service.namespace"])
 const EQUALITY_FIELD_KEYS = new Set(["service.name", "severity"])
+const ORDERED_OPERATORS: ReadonlySet<string> = new Set([">", ">=", "<", "<="])
+/** The instrumentation scope, filtered under the attribute keys OpenTelemetry gives it. */
+const SCOPE_ATTRIBUTE_KEYS = {
+	"scope.name": "otel.scope.name",
+	"scope.version": "otel.scope.version",
+} satisfies Record<string, string>
+const SEVERITY_LEVELS = "TRACE, DEBUG, INFO, WARN, ERROR, FATAL"
 
 export function parseLogsWhereClause(whereClause: string | undefined): {
 	filters: ParsedLogsClause
@@ -62,9 +73,35 @@ export function parseLogsWhereClause(whereClause: string | undefined): {
 	const { filters, warnings } = parseFilterClauses(
 		whereClause,
 		emptyClause,
-		(parsed, { clause, key, pushAttribute, unsupported }) => {
+		(parsed, { clause, key, warnings, pushAttribute, unsupported }) => {
 			const isNegated = clause.operator === "!="
 			const isEquality = clause.operator === "=" || isNegated
+			const scopeKey = Rec.get<string, string>(SCOPE_ATTRIBUTE_KEYS, key)
+			if (Option.isSome(scopeKey)) {
+				// A scope name or version is text: an ordered comparison would read it as a number.
+				if (ORDERED_OPERATORS.has(clause.operator)) unsupported("=, !=, contains and exists")
+				else pushAttribute(scopeKey.value)
+				return parsed
+			}
+			// `severity >= "WARN"` (or `>`) is a floor on the severity number, not a text match.
+			if (key === "severity" && (clause.operator === ">=" || clause.operator === ">"))
+				return Option.match(severityFloorOf(clause.value, clause.operator === ">"), {
+					onNone: () => {
+						warnings.push(
+							`severity ${clause.operator} takes a level (${SEVERITY_LEVELS}) or a severity number; ignoring ${clause.value}`,
+						)
+						return parsed
+					},
+					// Clauses are ANDed, so of two floors the higher one holds.
+					onSome: (floor) => ({
+						...parsed,
+						minSeverity: Num.ReducerMax.combine(floor, parsed.minSeverity ?? 0),
+					}),
+				})
+			if (key === "severity" && !isEquality) {
+				unsupported("=, !=, >= and >")
+				return parsed
+			}
 			if (EQUALITY_FIELD_KEYS.has(key) && !isEquality) {
 				unsupported("= and !=")
 				return parsed
@@ -133,6 +170,7 @@ function clauseFields(filters: ParsedLogsClause): LogsClauseFields {
 		fields.namespaces = [filters.namespace]
 		fields.namespaceMatchMode = filters.namespaceMatchMode
 	}
+	if (filters.minSeverity !== undefined) fields.minSeverity = filters.minSeverity
 	if (filters.body !== undefined) fields.search = filters.body
 	const lists = {
 		excludedServices: nonEmpty(filters.excludedServices),
@@ -173,6 +211,7 @@ export const CLEARED_CLAUSE_FIELDS = {
 	excludedSeverities: undefined,
 	excludedDeploymentEnvs: undefined,
 	excludedNamespaces: undefined,
+	minSeverity: undefined,
 	search: undefined,
 	attributeFilters: undefined,
 	resourceAttributeFilters: undefined,

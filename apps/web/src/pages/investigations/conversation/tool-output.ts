@@ -1,5 +1,5 @@
 import { TOOL_UI_MARKER as STRUCTURED_MARKER } from "@maple/domain/mcp-outputs"
-import { Option, Predicate, Schema, Record as Rec, String as Str, Array as Arr } from "effect"
+import { Number as Num, Option, Predicate, Schema, Record as Rec, String as Str, Array as Arr } from "effect"
 
 const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
 
@@ -34,7 +34,7 @@ const SUMMARY_EXCLUDE = new Set([
 
 const truncate = (value: string, max = 40): string => {
 	const trimmed = Str.trim(value)
-	return trimmed.length > max ? `${Str.slice(0, max - 1)(trimmed)}…` : trimmed
+	return trimmed.length > max ? `${Str.slice(0, Num.decrement(max))(trimmed)}…` : trimmed
 }
 
 const UnknownRecord = Schema.Record(Schema.String, Schema.Unknown)
@@ -70,7 +70,7 @@ const MARKER_PREFIX = `{"${STRUCTURED_MARKER}":true`
 const markerStart = (text: string): number => {
 	return Option.match(Str.lastIndexOf(MARKER_PREFIX)(text), {
 		onNone: () => -1,
-		onSome: (index) => (index > 0 && text[index - 1] !== "\n" ? -1 : index),
+		onSome: (index) => (index > 0 && text[Num.decrement(index)] !== "\n" ? -1 : index),
 	})
 }
 

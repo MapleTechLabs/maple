@@ -69,6 +69,7 @@ Tools that take an alert rule, alert destination, dashboard or error issue ID ac
 | `explore_attributes`         | read   | Attribute keys and their values for filtering; `source=services` lists environments and commit SHAs   |
 | `list_metrics`               | read   | Custom metrics with type, unit, monotonicity and data volume                                          |
 | `get_metric_exemplars`       | read   | The traces behind a metric's highest values (exemplars), to jump from a spike to `inspect_trace`      |
+| `get_metric_distribution`    | read   | A histogram metric's bucket ranges with counts and shares, in its unit, over the window or over time  |
 | `describe_warehouse_tables`  | read   | Tables and columns available to raw SQL, with sorting keys and notes on units and casing              |
 | `service_deployments`        | read   | Versions (commit SHAs) each service ran, with traffic, error rate and P95 per version                 |
 | `route_usage`                | read   | HTTP endpoints per service with request count, error rate, P95 and first and last seen, up to 90 days |
@@ -78,7 +79,7 @@ Tools that take an alert rule, alert destination, dashboard or error issue ID ac
 
 | Tool                   | Access | What it does                                                                                                                                         |
 | ---------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search_traces`        | read   | Find traces by service, duration, error status, HTTP method, span name or one span attribute                                                         |
+| `search_traces`        | read   | Find traces by service, duration, status, span kind, span name, or attributes on any span                                                            |
 | `find_slow_traces`     | read   | The slowest traces with p50, p95, min and max for context                                                                                            |
 | `inspect_trace`        | read   | Span tree and logs for one trace                                                                                                                     |
 | `inspect_span`         | read   | Full attribute set for one span; decodes messages and tool calls on AI agent spans                                                                   |

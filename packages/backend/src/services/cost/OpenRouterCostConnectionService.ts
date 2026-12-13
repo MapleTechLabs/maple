@@ -10,7 +10,7 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { CostSources, OpenRouterCostConnections } from "@maple/db/tables"
+import { OpenRouterCostConnections } from "@maple/db/tables"
 import { Clock, Context, Duration, Effect, Layer, Redacted, String as Str } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { randomUUID } from "node:crypto"
@@ -20,6 +20,7 @@ import { Env } from "@maple/backend/platform/Env"
 import { sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { openRouterCostKeySlot } from "@maple/backend/platform/secret-slots"
 import * as OpenRouterApi from "@maple/backend/services/org/openrouter-api"
+import { resetCostSourceForCredential } from "./cost-connection-sources"
 import { reconcileOpenRouterCostSources } from "./openrouter-cost-sources"
 
 const VALIDATE_TIMEOUT = Duration.seconds(15)
@@ -180,24 +181,7 @@ export class OpenRouterCostConnectionService extends Context.Service<
 						if (row === undefined) return false
 						// The source shows on the Cost page at once, not at the next sync tick.
 						yield* reconcileOpenRouterCostSources(db, now, orgId)
-						// A source held for its old key's failure is due again with the new one. A pull
-						// still in flight on the old key loses its claim, so its failure writes no hold.
-						yield* db.run(
-							PG.update(CostSources)
-								.set({
-									leaseUntil: null,
-									lastError: null,
-									lastErrorReason: null,
-									nextAttemptAt: null,
-									consecutiveFailures: 0,
-									updatedAt: now,
-								})
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.provider.eq("openrouter"),
-									$.connectionRef.eq(row.id),
-								]),
-						)
+						yield* resetCostSourceForCredential(db, now, "openrouter", orgId, row.id)
 						return true
 					}),
 				),

@@ -1,4 +1,4 @@
-import { Option, pipe, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Option, pipe, Schema, Array as Arr, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 import { alertsSignatureOf, buildSummaryLine } from "../../AlertDeliveryDispatch"
 import {
@@ -10,6 +10,7 @@ import {
 	severityEmoji,
 	truncate,
 } from "../../alert-formatting"
+import { deliveryIdempotencyKey } from "../idempotency"
 import type { HttpTransport, RenderInput, SecretConfigOf } from "../Transport"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
@@ -48,13 +49,15 @@ const paragraph = (html: string) => ({ textParagraph: { text: html } })
 /**
  * Replies land in the alert's own thread: `dedupeKey` is one per rule and group, so a resolve or
  * renotify sits under the trigger it answers. A space without threads posts it top-level.
+ * `requestId` is messages.create's idempotency: a repeated id returns the message it already made.
  */
-const threadedUrl = (webhookUrl: string): string =>
+const deliveryUrl = (webhookUrl: string, requestId: string): string =>
 	Option.liftThrowable(() => new URL(webhookUrl))().pipe(
 		Option.match({
 			onNone: () => webhookUrl,
 			onSome: (url) => {
 				url.searchParams.set("messageReplyOption", "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD")
+				url.searchParams.set("requestId", requestId)
 				return url.toString()
 			},
 		}),
@@ -72,7 +75,7 @@ const buildGoogleChatMessage = (input: RenderInput<Config>) => {
 		[
 			...(context.sparkline ? [escapeHtml(context.sparkline)] : []),
 			...(context.incidentId ? [`Incident ${escapeHtml(context.incidentId)}`] : []),
-			...(context.sentAtMs != null ? [new Date(context.sentAtMs).toISOString()] : []),
+			...(context.sentAtMs != null ? [DateTime.formatIso(DateTime.makeUnsafe(context.sentAtMs))] : []),
 		],
 		"  \u{00B7}  ",
 	)
@@ -144,7 +147,7 @@ export const googleChatTransport: HttpTransport<Config> = {
 	peerService: "google-chat",
 	providerLabel: "Google Chat",
 	render: (input: RenderInput<Config>) => ({
-		url: threadedUrl(input.config.webhookUrl),
+		url: deliveryUrl(input.config.webhookUrl, deliveryIdempotencyKey(input.context)),
 		headers: { "content-type": "application/json; charset=UTF-8" },
 		// User-configured URL, checked at save time; the credential is in the query string, which
 		// the span never records, so the path (a space id) is safe to annotate.

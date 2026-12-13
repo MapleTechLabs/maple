@@ -30,7 +30,11 @@ import { GcpMetricsService } from "@maple/backend/services/integrations/GcpMetri
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { PlanetScaleMetricsService } from "@maple/backend/services/integrations/PlanetScaleMetricsService"
 import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetScaleService"
-import { PrReviewPostMergeService } from "@maple/backend/services/pr-review/PrReviewPostMergeService"
+import type { PostMergeWake } from "@maple/backend/services/pr-review/post-merge-workflow"
+import {
+	PrReviewPostMergeService,
+	type PrReviewPostMergeServiceApi,
+} from "@maple/backend/services/pr-review/PrReviewPostMergeService"
 import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
 import { SearchConsoleImportService } from "@maple/backend/services/integrations/SearchConsoleImportService"
 import { AwsConnectionService } from "@maple/backend/services/integrations/AwsConnectionService"
@@ -45,11 +49,11 @@ import { SupabaseInsightsService } from "@maple/backend/services/integrations/Su
 import { SupabaseLogsService } from "@maple/backend/services/integrations/SupabaseLogsService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { makeScheduledTicks } from "@maple/backend/platform/scheduled-tick"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend/platform/bindings"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Cause, Duration, Effect, Layer, Option, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Duration, Effect, Layer, Option, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { clampDeadlineMs, isLaneOf, scheduleFor, type PollerTickLane } from "./schedule.ts"
 import type { PollersWorkerEnv } from "./worker.ts"
@@ -185,53 +189,12 @@ export const layerPollerTick = <L extends PollerTickLane>(
 ): ReturnType<LaneLayerFactories[L]> =>
 	laneLayerFactories(env, email)[lane]() as ReturnType<LaneLayerFactories[L]>
 
-/**
- * Standard tick failure isolation. Genuine failures are logged and swallowed, while
- * interrupt-only causes (isolate teardown) propagate untouched for graceful teardown.
- */
-export const catchPollerTickFailure = (label: string) =>
-	Effect.catchCause((cause: Cause.Cause<unknown>) =>
-		Cause.hasInterruptsOnly(cause)
-			? Effect.interrupt
-			: Effect.logError("Poller tick failed").pipe(
-					Effect.annotateLogs({
-						"error.message": summarizeCause(cause),
-						"maple.pollers.tick": label,
-					}),
-				),
-	)
-
-interface TickAnnotations {
-	readonly [key: string]: unknown
-}
-
-const makeTick = <A, E, R>(
-	run: Effect.Effect<A, E, R>,
-	spanKey: string,
-	annotationsFor: (result: A) => TickAnnotations | undefined,
-): Effect.Effect<void, never, R> =>
-	run.pipe(
-		Effect.tap((result) => {
-			const annotations = annotationsFor(result)
-			const namespacedAnnotations =
-				annotations === undefined
-					? undefined
-					: Rec.fromEntries(
-							Arr.map(Rec.toEntries(annotations), ([key, value]) => [
-								`maple.pollers.${key}`,
-								value,
-							]),
-						)
-			return namespacedAnnotations === undefined
-				? Effect.void
-				: Effect.logInfo("Poller tick completed").pipe(
-						Effect.annotateLogs({ ...namespacedAnnotations, "maple.pollers.tick": spanKey }),
-					)
-		}),
-		Effect.asVoid,
-		Effect.withSpan("pollers.tick", { attributes: { "maple.pollers.tick": spanKey } }),
-		catchPollerTickFailure(spanKey),
-	)
+const { makeTick, catchFailure: catchPollerTickFailure } = makeScheduledTicks({
+	label: "Poller",
+	namespace: "maple.pollers",
+	span: (key) => ({ name: "pollers.tick", attributes: { "maple.pollers.tick": key } }),
+})
+export { catchPollerTickFailure }
 
 const opsDigestTick = makeTick(
 	DigestService.use((digest) => digest.runDigestTick()),
@@ -273,7 +236,7 @@ const gcpMetricsTick = makeTick(
 	GcpMetricsService.use((gcp) => gcp.pollAll),
 	"gcp_metrics",
 	(result) =>
-		result.polled + result.deferred > 0
+		Num.sum(result.polled, result.deferred) > 0
 			? {
 					polled: result.polled,
 					deferred: result.deferred,
@@ -676,6 +639,15 @@ export const selectLaneProgram = <R>(
 	return withLaneDeadline(cron, lane, clampDeadlineMs(cron, timeoutMs), laneProgram(lane)(ticks))
 }
 
+/** Each alarm gets its own database pool and releases it before the workflow sleeps. */
+export const runPostMergeWake = (env: PollersWorkerEnv, wake: PostMergeWake) =>
+	withPgConnectionScope(PrReviewPostMergeService.use((service) => service.wake(wake))).pipe(
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- alarm invocation boundary
+		Effect.provide(layerPollerTick("pr_review_post_merge", env)),
+	)
+
+type SeedPostMerge = (service: PrReviewPostMergeServiceApi) => Effect.Effect<void>
+
 /** Run the exact ticks for `lane` with ONLY `lane`'s services and secret layers. */
 const runLane = (
 	cron: string,
@@ -683,6 +655,7 @@ const runLane = (
 	deadlineMs: number,
 	env: PollersWorkerEnv,
 	email: Option.Option<EmailSenderClient>,
+	seed?: SeedPostMerge,
 ) => {
 	const runWith = <L extends PollerTickLane, R, E>(
 		l: L,
@@ -704,7 +677,12 @@ const runLane = (
 		case "railway_metrics":
 			return runWith(lane, layers.railway_metrics(), scheduledTicks)
 		case "pr_review_post_merge":
-			return runWith(lane, layers.pr_review_post_merge(), scheduledTicks)
+			return runWith(lane, layers.pr_review_post_merge(), {
+				prReviewPostMerge:
+					seed === undefined
+						? prReviewPostMergeTick
+						: Effect.andThen(prReviewPostMergeTick, PrReviewPostMergeService.use(seed)),
+			})
 		case "digest":
 			return runWith(lane, layers.digest(), scheduledTicks)
 		case "aws_connections":
@@ -749,6 +727,7 @@ export const runScheduled = (
 	env: PollersWorkerEnv,
 	email: Option.Option<EmailSenderClient>,
 	timeoutMs?: number,
+	seed?: SeedPostMerge,
 ) => {
 	const schedule = scheduleFor(cron)
 	if (schedule === undefined || !isLaneOf(cron, lane)) {
@@ -756,5 +735,5 @@ export const runScheduled = (
 			Effect.annotateLogs({ cron, lane }),
 		)
 	}
-	return runLane(cron, lane, clampDeadlineMs(cron, timeoutMs), env, email)
+	return runLane(cron, lane, clampDeadlineMs(cron, timeoutMs), env, email, seed)
 }

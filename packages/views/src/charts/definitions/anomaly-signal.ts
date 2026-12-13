@@ -7,7 +7,7 @@ import { areaY, type ChartValue, d3Curve, defineChart, lineY, rect } from "@tans
 import { decorative } from "@tanstack/charts/mark/decorative"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
 import { curveMonotoneX } from "d3-shape"
-import { Option, Order, Array as Arr } from "effect"
+import { Number as Num, DateTime, Option, Order, Array as Arr } from "effect"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
 import { SERIES_STROKE_WIDTH, verticalGradient } from "./fixed-metric-axes"
@@ -60,10 +60,12 @@ export const buildAnomalySignal = (spec: AnomalySignalSpec): BuiltChart<SignalPo
 	)
 	const window = x1 === undefined || x2 === undefined ? null : { x1: bucketDate(x1), x2: bucketDate(x2) }
 
-	const maxVal = Arr.reduce(data, Math.max(spec.thresholdValue, spec.baselineMedian), (max, point) =>
-		Math.max(max, point.value),
+	const maxVal = Arr.reduce(
+		data,
+		Num.ReducerMax.combine(spec.thresholdValue, spec.baselineMedian),
+		(max, point) => Num.ReducerMax.combine(max, point.value),
 	)
-	const yDomain: [number, number] = [0, maxVal * 1.15]
+	const yDomain: [number, number] = [0, Num.multiply(maxVal, 1.15)]
 	const at = (point: SignalPoint) => bucketDate(point.bucket)
 	const value = (point: SignalPoint) => point.value
 	const focus = tooltipFocusCapture()
@@ -92,7 +94,7 @@ export const buildAnomalySignal = (spec: AnomalySignalSpec): BuiltChart<SignalPo
 						{ value: spec.baselineMedian, color: color("muted"), label: "Baseline" },
 						{ value: spec.thresholdValue, color: color("threshold"), label: "Threshold" },
 					],
-					axis.domainMs ? new Date(axis.domainMs[1]) : undefined,
+					axis.domainMs ? DateTime.toDateUtc(DateTime.makeUnsafe(axis.domainMs[1])) : undefined,
 				),
 				areaY(data, {
 					x: at,

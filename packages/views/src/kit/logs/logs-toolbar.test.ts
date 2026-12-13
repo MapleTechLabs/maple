@@ -11,6 +11,7 @@ import {
 	initFilterSections,
 	updateFilterSections,
 } from "../filters/FilterSections"
+import { Menu, MenuEvents } from "../Menu"
 import { Popover, PopoverEvents } from "../Popover"
 import { LogsStreamToolbar } from "./LogsStreamToolbar"
 
@@ -26,12 +27,14 @@ const HostMessage = UiSchema.TaggedEnum({
 	GotSections: { message: FilterSectionsMessage },
 	ToggledWrap: {},
 	ToggledDensity: {},
+	ChoseExport: { format: Schema.String },
 })
 
 const Host = Html.component({
 	name: "LogsToolbarHost",
 	props: Schema.Struct({
 		offered: Schema.Array(Schema.Struct({ name: Schema.String, count: Schema.Number })),
+		exportCount: Schema.optional(Schema.Number),
 	}),
 	model: Schema.Struct({
 		open: Schema.Boolean,
@@ -39,6 +42,7 @@ const Host = Html.component({
 		sections: FilterSectionsModel,
 		wrap: Schema.Boolean,
 		comfortable: Schema.Boolean,
+		exported: Schema.String,
 	}),
 	message: HostMessage,
 }).make({
@@ -48,6 +52,7 @@ const Host = Html.component({
 		sections: initFilterSections(),
 		wrap: false,
 		comfortable: false,
+		exported: "none",
 	}),
 	update: {
 		RequestedOpenColumns: ($) => $.evolve({ open: true }),
@@ -64,9 +69,11 @@ const Host = Html.component({
 		},
 		ToggledWrap: ($) => $.evolve({ wrap: !$.model.wrap }),
 		ToggledDensity: ($) => $.evolve({ comfortable: !$.model.comfortable }),
+		ChoseExport: ($, { format }) => $.evolve({ exported: format }),
 	},
 	view: (h, model) =>
 		h.main.children(
+			h.output.children(`exported: ${model.exported}`),
 			LogsStreamToolbar(h, {
 				isColumnsOpen: model.open,
 				onRequestOpenColumns: HostMessage.RequestedOpenColumns(),
@@ -80,6 +87,8 @@ const Host = Html.component({
 				onToggleWrap: HostMessage.ToggledWrap(),
 				density: model.comfortable ? "comfortable" : "compact",
 				onToggleDensity: HostMessage.ToggledDensity(),
+				exportCount: h.props.exportCount ?? 0,
+				onExport: (format) => HostMessage.ChoseExport({ format }),
 			}),
 		),
 })
@@ -119,6 +128,21 @@ describe("logs toolbar scene", () => {
 					.click(role("button", { name: "Toggle comfortable row density" }))
 					.expect(role("button", { name: "Toggle comfortable row density" }))
 					.toHaveAttribute("aria-pressed", "true")
+			}),
+		))
+
+	it("Export is off with no rows loaded; a pick in its menu names the format", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const exportButton = role("button", { name: "Export the loaded rows" })
+				const empty = yield* HtmlScene.make(Host, { offered: [] })
+				empty.expect(exportButton).toBeDisabled()
+				const s = yield* HtmlScene.make(Host, { offered: [], exportCount: 2 })
+				s.expect(exportButton)
+					.toExist()
+					.childEmit(Menu, "logs-export-menu", MenuEvents.SelectedItem({ value: "csv" }))
+					.expect(Locator.text("exported: csv"))
+					.toExist()
 			}),
 		))
 })

@@ -10,6 +10,7 @@ import { TARGETS } from "../integrations/providers/prometheus-states"
 import {
 	AWS,
 	CLOUDFLARE,
+	COLLECTOR,
 	DEFAULT_SOURCE,
 	DETAIL_SOURCES,
 	EMPTY_USAGE,
@@ -75,6 +76,7 @@ export const DETAIL_STATES: ReadonlyArray<readonly [string, DetailAnswers]> = [
 	["overview-github-paused", { source: GITHUB, usage }],
 	["setup", { source: RULED, tab: "setup" }],
 	["setup-kubernetes", { source: KUBERNETES, tab: "setup" }],
+	["setup-collector", { source: COLLECTOR, tab: "setup" }],
 	["setup-default", { source: DEFAULT_SOURCE, tab: "setup" }],
 	["setup-rolled", { source: RULED, tab: "setup", rolled: "maple_src_Q7xZa_new0secret0token" }],
 	["roll-open", { source: RULED, tab: "setup", dialog: "roll" }],

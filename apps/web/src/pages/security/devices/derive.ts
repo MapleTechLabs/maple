@@ -2,7 +2,7 @@ import type { DeviceSourceKind, VulnerableSoftware } from "@maple/domain/device-
 import type { DevicePolicyFinding, DeviceSource, DeviceVulnerabilityFinding } from "@maple/domain/http"
 import { formatNumber } from "@maple/ui/lib/format"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option, Result, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Result, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { osName } from "../../../kit/platform-label"
 import type { ProviderId } from "../../../kit/providers"
@@ -92,7 +92,7 @@ export const sourceTagOf = (
 /** Enrolled devices summed across sources; null when no source has counted yet. */
 export const deviceTotal = (sources: ReadonlyArray<DeviceSource>): number | null => {
 	const counts = Arr.getSomes(Arr.map(sources, (source) => Option.fromNullishOr(source.deviceCount)))
-	return counts.length === 0 ? null : Arr.reduce(counts, 0, (total, count) => total + count)
+	return counts.length === 0 ? null : Arr.reduce(counts, 0, (total, count) => Num.sum(total, count))
 }
 
 /** Some sources (Fleet Free) report no CVSS, EPSS or known-exploited flag: their columns are left out. */
@@ -130,7 +130,7 @@ export const moreVulnerabilitiesBySource = (
 
 /** Known exploited CVEs across every source, counted by the API over all of them, not the listed. */
 export const knownExploitedCount = (sources: ReadonlyArray<DeviceSource>): number =>
-	Arr.reduce(sources, 0, (sum, source) => sum + source.knownExploitedVulnerabilities)
+	Arr.reduce(sources, 0, (sum, source) => Num.sum(sum, source.knownExploitedVulnerabilities))
 
 /** The device group a policy is set for, or the source's word for none: it may still pick platforms. */
 export const appliesToLabel = (policy: DevicePolicyFinding): string =>
@@ -166,7 +166,7 @@ export const devicesLabel = (count: number): string => plural(count, "device", "
 export const failingLabel = (policy: DevicePolicyFinding): string =>
 	policy.passingDeviceCount === null
 		? `${devicesLabel(policy.failingDeviceCount)} failing`
-		: `${formatNumber(policy.failingDeviceCount)} of ${devicesLabel(policy.failingDeviceCount + policy.passingDeviceCount)} failing`
+		: `${formatNumber(policy.failingDeviceCount)} of ${devicesLabel(Num.sum(policy.failingDeviceCount, policy.passingDeviceCount))} failing`
 
 /** "openssl 3.0.2". */
 export const softwareLabel = (software: VulnerableSoftware): string => `${software.name} ${software.version}`

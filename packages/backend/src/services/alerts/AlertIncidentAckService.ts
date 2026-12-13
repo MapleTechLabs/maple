@@ -25,7 +25,7 @@ import {
 	type AlertIncidentRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Context, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
+import { DateTime, Context, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { makePersistenceError } from "./alert-persistence"
@@ -244,7 +244,11 @@ export class AlertIncidentAckService extends Context.Service<
 									}),
 								)
 							}
-							if (acknowledged && Option.isSome(changedRow) && changedRow.value.flowRunId !== null) {
+							if (
+								acknowledged &&
+								Option.isSome(changedRow) &&
+								changedRow.value.flowRunId !== null
+							) {
 								yield* completeFlowDeferred(db, {
 									orgId,
 									runId: changedRow.value.flowRunId,
@@ -304,7 +308,7 @@ export class AlertIncidentAckService extends Context.Service<
 								source:
 									row.source === null ? null : Option.getOrNull(decodeSource(row.source)),
 								...(row.detail === null ? undefined : { detail: row.detail }),
-								createdAt: decodeIso(new Date(row.createdAt).toISOString()),
+								createdAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(row.createdAt))),
 							}),
 					),
 				),

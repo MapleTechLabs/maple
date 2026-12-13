@@ -3,32 +3,26 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatDurationAtStep } from "@maple/ui/lib/format"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { viewportBounds } from "../../traces/clamp-viewport"
 import { colorByOf, tickLeft } from "../../traces/timeline/derive"
 import { collectMinimapSpans } from "../../traces/timeline/layout"
 import type { SpanNodeData } from "../../traces/trace-data"
 import { MINIMAP_HEIGHT, TIME_AXIS_HEIGHT, type ViewportState } from "../../traces/trace-timeline-types"
-import { typographyClass } from "../typography.helpers"
-import { BareInput } from "../BareInput"
 import { Button } from "../Button"
 import { Icon } from "../Icon"
-import { IconButton } from "../IconButton"
 import { Layer } from "../Layer"
 import { HStack } from "../Stack"
 import { styleText } from "../style-text"
 import { Typography } from "../Typography"
 import { DepthControls } from "./DepthControls"
 
-// The Timeline's chrome (Effect UI), as `../../traces/timeline/view-chrome`: the search, the
+// The Timeline's chrome (Effect UI), as `../../traces/timeline/view-chrome`: the
 // toolbar with the depth controls, the fit button and the color-by picker, the minimap and the
 // time axis.
 
-/** What the chrome reads: the search, the trace's bounds and the viewport on them. */
+/** What the chrome reads: the trace's bounds and the viewport on them. */
 export type TimelineChromeState = Readonly<{
-	searchQuery: string
-	/** 1-based current search match; 0 = none active. */
-	matchCursor: number
 	rootSpans: ReadonlyArray<SpanNodeData>
 	traceStartMs: number
 	traceEndMs: number
@@ -37,63 +31,6 @@ export type TimelineChromeState = Readonly<{
 	totalSpanCount: number
 	hasSkew: boolean
 }>
-
-export type SearchBarEvents<M> = Readonly<{
-	changedSearch: (query: string) => M
-	pressedSearchKey: (key: string, isShift: boolean) => M
-	clickedClearSearch: M
-}>
-
-export const TimelineSearchBar = <M>(
-	h: Html.H<M>,
-	state: TimelineChromeState,
-	matchCount: number,
-	totalCount: number,
-	events: SearchBarEvents<M>,
-) =>
-	HStack(h, {
-		gap: "2",
-		align: "center",
-		className: "border-b border-border bg-surface-faint px-3 py-1.5",
-	}).children(
-		Icon(h, "MagnifierIcon", { size: 14, className: "text-muted-foreground shrink-0" }),
-		BareInput(h, {
-			className:
-				"flex-1 font-mono text-xs text-foreground placeholder:text-foreground-subtle pointer-coarse:text-base",
-		})
-			.attrs({ placeholder: "Search spans…", type: "text" })
-			.value(state.searchQuery)
-			.on("input", ({ value }) => events.changedSearch(value))
-			.on(
-				"keydown",
-				({ key, shift }) =>
-					(key === "Enter" && matchCount > 0) || key === "Escape"
-						? events.pressedSearchKey(key, shift)
-						: undefined,
-				{ preventDefault: true },
-			),
-		state.searchQuery !== "" &&
-			Typography(h, { size: "3xs", tone: "muted", numeric: true, className: "shrink-0" }).children(
-				state.matchCursor > 0
-					? `${state.matchCursor}/${matchCount}`
-					: `${matchCount} of ${totalCount}`,
-			),
-		state.searchQuery !== "" &&
-			IconButton(
-				h,
-				{
-					label: "Clear search",
-					size: "icon-2xs",
-					hasTooltip: false,
-					className: typographyClass({
-						tone: "muted",
-						hoverTone: "foreground",
-						className: "shrink-0",
-					}),
-				},
-				[Icon(h, "XmarkIcon", { size: 12 })],
-			).on("click", events.clickedClearSearch),
-	)
 
 export type ToolbarIds = Readonly<{
 	depth: readonly [string, string, string, string]
@@ -192,8 +129,14 @@ const Silhouette = <M>(
 		domainDuration,
 		colorByOf(colorBy),
 	)
-	const pitch = Math.max(1, Math.min(4, Math.floor((MINIMAP_HEIGHT - 4) / (maxDepth + 1))))
-	const rowH = Math.max(1, pitch - 1)
+	const pitch = Num.ReducerMax.combine(
+		1,
+		Num.ReducerMin.combine(
+			4,
+			Math.floor(Num.divideUnsafe(Num.subtract(MINIMAP_HEIGHT, 4), Num.increment(maxDepth))),
+		),
+	)
+	const rowH = Num.ReducerMax.combine(1, Num.decrement(pitch))
 	return Layer(h)
 		.attr("style", styleText({ "padding-top": "2px", "padding-bottom": "2px" }))
 		.children(
@@ -201,9 +144,9 @@ const Silhouette = <M>(
 				h.div.attrs({
 					class: "absolute",
 					style: styleText({
-						top: `${Math.min(2 + span.depth * pitch, MINIMAP_HEIGHT - rowH - 2)}px`,
+						top: `${Num.ReducerMin.combine(Num.sum(2, Num.multiply(span.depth, pitch)), Num.subtract(Num.subtract(MINIMAP_HEIGHT, rowH), 2))}px`,
 						left: `${span.leftPercent}%`,
-						width: `${Math.max(span.widthPercent, 0.2)}%`,
+						width: `${Num.ReducerMax.combine(span.widthPercent, 0.2)}%`,
 						height: `${rowH}px`,
 						"background-color": span.bgColor,
 					}),
@@ -218,11 +161,16 @@ export const TimelineMinimap = <M>(h: Html.H<M>, state: TimelineChromeState, onD
 		state.traceStartMs,
 		state.traceEndMs,
 	)
-	const clampFrac = (value: number) => Math.max(0, Math.min(1, value))
-	const start = clampFrac((state.viewport.startMs - domainStartMs) / domainDuration)
-	const end = clampFrac((state.viewport.endMs - domainStartMs) / domainDuration)
-	const leftPct = start * 100
-	const widthPct = Math.min(Math.max((end - start) * 100, 0.5), 100 - leftPct)
+	const clampFrac = (value: number) => Num.ReducerMax.combine(0, Num.ReducerMin.combine(1, value))
+	const start = clampFrac(
+		Num.divideUnsafe(Num.subtract(state.viewport.startMs, domainStartMs), domainDuration),
+	)
+	const end = clampFrac(Num.divideUnsafe(Num.subtract(state.viewport.endMs, domainStartMs), domainDuration))
+	const leftPct = Num.multiply(start, 100)
+	const widthPct = Num.ReducerMin.combine(
+		Num.ReducerMax.combine(Num.multiply(Num.subtract(end, start), 100), 0.5),
+		Num.subtract(100, leftPct),
+	)
 	return h.div
 		.attrs({
 			class: "relative overflow-hidden border-b border-border bg-surface-faint cursor-crosshair select-none touch-none",
@@ -238,7 +186,7 @@ export const TimelineMinimap = <M>(h: Html.H<M>, state: TimelineChromeState, onD
 			}),
 			h.div.attrs({
 				class: "pointer-events-none absolute inset-y-0 right-0 bg-surface-well",
-				style: styleText({ left: `${leftPct + widthPct}%` }),
+				style: styleText({ left: `${Num.sum(leftPct, widthPct)}%` }),
 			}),
 			h.div.attrs({
 				class: "pointer-events-none absolute inset-y-0 border-x border-primary/70 bg-primary-a2",

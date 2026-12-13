@@ -2,7 +2,7 @@
  * Infrastructure reads for the MCP tools: the queries behind the web app's Infrastructure pages,
  * flattened onto one row shape so an agent reads hosts, pods and containers the same way.
  */
-import { Array as Arr, DateTime, Effect, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { OrgId } from "@maple/domain"
 import { isMissingInfraMetricsHourly } from "@maple/backend/services/warehouse/missing-table"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
@@ -28,6 +28,10 @@ export interface InfraFilters {
 	readonly workloadKind?: WorkloadKind | undefined
 	readonly workload?: string | undefined
 	readonly status?: InfraStatusFilter | undefined
+	/** AWS and Google Cloud: the page's tab id, its region (or zone) and its account (or project). */
+	readonly resourceType?: string | undefined
+	readonly region?: string | undefined
+	readonly project?: string | undefined
 	/** Pods that stopped reporting during the window too (rollouts, OOM kills, scale-in). */
 	readonly includeEnded?: boolean | undefined
 }
@@ -90,7 +94,7 @@ export const infraPresence = (window: InfraWindow) =>
 const byNumberDesc =
 	<A>(f: (a: A) => number | undefined) =>
 	(a: A, b: A): number =>
-		(f(b) ?? 0) - (f(a) ?? 0)
+		Num.subtract(f(b) ?? 0, f(a) ?? 0)
 
 /** Sorts rows the warehouse could not sort for us (hosts, nodes, merged workload kinds). */
 export const sortRows = (rows: ReadonlyArray<InfraEntityRow>, sort: InfraSort): Array<InfraEntityRow> => {
@@ -109,7 +113,11 @@ export const sortRows = (rows: ReadonlyArray<InfraEntityRow>, sort: InfraSort): 
 				byNumberDesc(
 					(r) =>
 						r.saturation ??
-						Math.max(r.cpuPeak ?? r.cpu ?? 0, r.memoryPeak ?? r.memory ?? 0, r.disk ?? 0),
+						Num.ReducerMax.combineAll([
+							r.cpuPeak ?? r.cpu ?? 0,
+							r.memoryPeak ?? r.memory ?? 0,
+							r.disk ?? 0,
+						]),
 				),
 			)
 	}
@@ -276,13 +284,16 @@ const podRestarts = (podNames: ReadonlyArray<string>, params: ReturnType<typeof 
 		if (podNames.length === 0) return new Map<string, number>()
 		const executor = yield* WarehouseExecutor
 		const rows = yield* executor.compiledQuery(
-			CH.compile(CH.podRestartsQuery({ podNames, limit: podNames.length * 4 }), params),
+			CH.compile(CH.podRestartsQuery({ podNames, limit: Num.multiply(podNames.length, 4) }), params),
 			{ profile: "aggregation", context: "podRestarts" },
 		)
 		return new Map(
 			Arr.map(
 				Rec.toEntries(Arr.groupBy(rows, (row) => podKey(row.namespace, row.podName))),
-				([pod, containers]) => [pod, Arr.reduce(containers, 0, (sum, row) => sum + row.restarts)],
+				([pod, containers]) => [
+					pod,
+					Arr.reduce(containers, 0, (sum, row) => Num.sum(sum, row.restarts)),
+				],
 			),
 		)
 	})
@@ -302,7 +313,7 @@ export const listInfraKind = (kind: CollectorKind, options: ListKindOptions) =>
 	Effect.gen(function* () {
 		const { filters, limit } = options
 		const filtering = filters.status !== undefined
-		const fetchLimit = filtering ? 500 : limit + 1
+		const fetchLimit = filtering ? 500 : Num.increment(limit)
 		const { rows, summary } = yield* fetchKind(kind, { ...options, limit: fetchLimit })
 		const filtered = Arr.filter(rows, matchesStatus(filters.status))
 		const sorted = kind === "pods" || kind === "containers" ? filtered : sortRows(filtered, options.sort)
@@ -520,21 +531,27 @@ export const seriesStats = (
 	if (last === undefined) return []
 	const peak = Arr.reduce(points, last, (best, point) => (point.value > best.value ? point : best))
 	const values = Arr.map(points, (point) => point.value)
-	const third = Math.max(1, Math.floor(values.length / 3))
+	const third = Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(values.length, 3)))
 	const mean = (slice: ReadonlyArray<number>) =>
-		Arr.reduce(slice, 0, (sum, value) => sum + value) / slice.length
+		Num.divideUnsafe(
+			Arr.reduce(slice, 0, (sum, value) => Num.sum(sum, value)),
+			slice.length,
+		)
 	return [
 		{
 			label: spec.label,
 			unit: spec.unit,
 			...(group === undefined ? undefined : { group }),
-			min: Math.min(...values),
-			avg: Arr.reduce(values, 0, (sum, value) => sum + value) / values.length,
+			min: Num.ReducerMin.combineAll(values),
+			avg: Num.divideUnsafe(
+				Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value)),
+				values.length,
+			),
 			max: peak.value,
 			last: last.value,
 			maxAt: iso(peak.bucket),
 			points: points.length,
-			change: mean(values.slice(-third)) - mean(values.slice(0, third)),
+			change: Num.subtract(mean(values.slice(-third)), mean(values.slice(0, third))),
 		},
 	]
 }
@@ -552,10 +569,15 @@ export const busyFraction = (rows: ReadonlyArray<SeriesRow>) => {
 	return Arr.map(Rec.values(byBucket), (states) => {
 		const first = states[0]
 		const idle = Arr.findFirst(states, (state) => state.state === "idle")
-		const busy = Arr.reduce(states, 0, (sum, state) => (state.state === "idle" ? sum : sum + state.value))
+		const busy = Arr.reduce(states, 0, (sum, state) =>
+			state.state === "idle" ? sum : Num.sum(sum, state.value),
+		)
 		return {
 			bucket: first.bucket,
-			value: Option.match(idle, { onNone: () => busy, onSome: (row) => Math.max(0, 1 - row.value) }),
+			value: Option.match(idle, {
+				onNone: () => busy,
+				onSome: (row) => Num.ReducerMax.combine(0, Num.subtract(1, row.value)),
+			}),
 		}
 	})
 }
@@ -570,8 +592,14 @@ export const onlyGroup = (rows: ReadonlyArray<SeriesRow>, value: string) =>
 
 /** About 60 points across the window, on whole minutes. */
 export const bucketSecondsFor = (window: InfraWindow): number => {
-	const seconds = (parseWarehouseDateTime(window.endTime) - parseWarehouseDateTime(window.startTime)) / 1000
-	return Math.max(60, Math.ceil(seconds / 60 / 60) * 60)
+	const seconds = Num.divideUnsafe(
+		Num.subtract(parseWarehouseDateTime(window.endTime), parseWarehouseDateTime(window.startTime)),
+		1000,
+	)
+	return Num.ReducerMax.combine(
+		60,
+		Num.multiply(Math.ceil(Num.divideUnsafe(Num.divideUnsafe(seconds, 60), 60)), 60),
+	)
 }
 
 const SERVICE_POD_LIMIT = 5

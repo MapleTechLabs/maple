@@ -10,7 +10,7 @@ import type {
 import { CurrentTenant, isAlertNotificationEventType } from "@maple/domain/http"
 import type { V2AlertIncident, V2AlertIncidentEscalation, V2AlertIncidentEvent } from "@maple/domain/http/v2"
 import { MapleApiV2, paginateOffsetQuery, timestampOrNull } from "@maple/domain/http/v2"
-import { Duration, Effect, Option, Array as Arr } from "effect"
+import { Number as Num, Duration, Effect, Option, Array as Arr } from "effect"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
 import {
@@ -43,10 +43,10 @@ const toV2Escalation = (
 		chain_name: doc.chainName,
 		status: isPausing ? "acknowledged" : doc.status,
 		// The scheduler leaves an exhausted run past its last step; the wire never reads past the end.
-		step: Math.min(doc.stepIndex + 1, doc.stepCount),
+		step: Num.ReducerMin.combine(Num.increment(doc.stepIndex), doc.stepCount),
 		step_count: doc.stepCount,
-		pass: Math.min(doc.passIndex + 1, doc.repeatCount + 1),
-		pass_count: doc.repeatCount + 1,
+		pass: Num.ReducerMin.combine(Num.increment(doc.passIndex), Num.increment(doc.repeatCount)),
+		pass_count: Num.increment(doc.repeatCount),
 		steps_sent: doc.stepsSent,
 		next_step_at: isPausing ? null : doc.nextStepAt,
 		...(client.isOlderIosBuild

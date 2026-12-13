@@ -3,7 +3,7 @@
  * approval decision: the kind of each file, how much of a patch `pr_file_diff` shows, and the paths
  * and sizes an approval never covers without a person.
  */
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { PullRequestFile } from "./vcs"
 
 export type PrChangedFileKind =
@@ -116,17 +116,17 @@ export const annotatePatch = (
 			rendered = `      ${raw}`
 		} else if (Str.startsWith("+")(raw)) {
 			rendered = `${Str.padStart(5)(String(newLine))} + ${Str.slice(1)(raw)}`
-			newLine += 1
+			newLine = Num.increment(newLine)
 		} else if (Str.startsWith("-")(raw)) {
 			rendered = `      - ${Str.slice(1)(raw)}`
 		} else if (Str.startsWith("\\")(raw)) {
 			rendered = `      ${raw}`
 		} else {
 			rendered = `${Str.padStart(5)(String(newLine))}   ${Str.startsWith(" ")(raw) ? Str.slice(1)(raw) : raw}`
-			newLine += 1
+			newLine = Num.increment(newLine)
 		}
 		out.push(rendered)
-		chars += rendered.length + 1
+		chars = Num.sum(chars, Num.increment(rendered.length))
 	}
 	return { lines: out, truncated }
 }
@@ -269,6 +269,8 @@ export const prReviewDiffSignals = (input: {
 			),
 		),
 		changedFiles: input.files.length,
-		changedLines: Arr.reduce(reviewed, 0, (sum, file) => sum + file.additions + file.deletions),
+		changedLines: Arr.reduce(reviewed, 0, (sum, file) =>
+			Num.sum(Num.sum(sum, file.additions), file.deletions),
+		),
 	}
 }

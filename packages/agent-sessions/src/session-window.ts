@@ -1,6 +1,6 @@
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine/datetime"
 import { MAPLE_AI_TRACE_SESSION_PREFIX, traceSessionTraceId } from "@maple/domain/gen-ai"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 // The bounds a link carries are the session's own — see `sessionLinkWindow` —
 // so the pad covers only what a whole-second warehouse window rounds off and
@@ -14,14 +14,14 @@ const WINDOW_PADDING_MS = 60_000
 // span by at most ten minutes. An hour contains both with room to spare — the
 // same pad the details fan-out reads with — and only the rows whose details
 // have not landed pay it.
-const UNDETAILED_PADDING_MS = 60 * 60_000
+const UNDETAILED_PADDING_MS = Num.multiply(60, 60_000)
 
 /** What a list row's bounds are widened by before they bound a read: the hour
  *  that covers the row's agent-only extent plus the minute every link pads. The
  *  page pays it in two steps (`sessionLinkWindow` then `resolveWindow`); a
  *  caller holding a row outright pays it in one, through
  *  {@link padSessionWindow}. */
-const SESSION_ROW_PADDING_MS = UNDETAILED_PADDING_MS + WINDOW_PADDING_MS
+const SESSION_ROW_PADDING_MS = Num.sum(UNDETAILED_PADDING_MS, WINDOW_PADDING_MS)
 
 export interface SessionWindow {
 	readonly startTime: string
@@ -51,8 +51,8 @@ export function resolveWindow(t: string | undefined, end: string | undefined): S
 	const endMs = Number.isNaN(endHint) ? startHint : endHint
 
 	return {
-		startTime: formatWarehouseDateTime(startHint - WINDOW_PADDING_MS),
-		endTime: formatWarehouseDateTime(endMs + WINDOW_PADDING_MS),
+		startTime: formatWarehouseDateTime(Num.subtract(startHint, WINDOW_PADDING_MS)),
+		endTime: formatWarehouseDateTime(Num.sum(endMs, WINDOW_PADDING_MS)),
 	}
 }
 
@@ -67,8 +67,10 @@ export function sessionLinkWindow(row: {
 }): { t: string; end: string } {
 	if (row.hasDetails === true) return { t: row.startTime, end: row.endTime }
 	return {
-		t: formatWarehouseDateTime(parseWarehouseDateTime(row.startTime) - UNDETAILED_PADDING_MS),
-		end: formatWarehouseDateTime(parseWarehouseDateTime(row.endTime) + UNDETAILED_PADDING_MS),
+		t: formatWarehouseDateTime(
+			Num.subtract(parseWarehouseDateTime(row.startTime), UNDETAILED_PADDING_MS),
+		),
+		end: formatWarehouseDateTime(Num.sum(parseWarehouseDateTime(row.endTime), UNDETAILED_PADDING_MS)),
 	}
 }
 
@@ -84,8 +86,8 @@ export function sessionLinkWindow(row: {
  */
 export function padSessionWindow(startMs: number, endMs: number): SessionWindow {
 	return {
-		startTime: formatWarehouseDateTime(startMs - SESSION_ROW_PADDING_MS),
-		endTime: formatWarehouseDateTime(endMs + SESSION_ROW_PADDING_MS),
+		startTime: formatWarehouseDateTime(Num.subtract(startMs, SESSION_ROW_PADDING_MS)),
+		endTime: formatWarehouseDateTime(Num.sum(endMs, SESSION_ROW_PADDING_MS)),
 	}
 }
 

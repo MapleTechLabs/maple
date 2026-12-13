@@ -43,7 +43,7 @@ import {
 	parseSecretReport,
 	TRIVY_SCRIPT,
 } from "@maple/domain/repo-scan-reports"
-import { Array as Arr, Effect, Result, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Result, String as Str } from "effect"
 
 const IMAGE = "maple-sandbox:verify"
 const TOKEN = "ghs_a_secret_that_must_never_land_on_disk"
@@ -105,7 +105,7 @@ let failures = 0
 const check = (name: string, ok: boolean, detail = "") => {
 	if (ok) console.log(`  ok    ${name}`)
 	else {
-		failures += 1
+		failures = Num.increment(failures)
 		console.log(
 			`  FAIL  ${name}${detail ? `\n        ${Str.replaceAll("\n", "\n        ")(detail)}` : ""}`,
 		)
@@ -127,7 +127,7 @@ const inImage = (program: string, dockerArgs: ReadonlyArray<string> = []) => {
 			"-c",
 			program,
 		],
-		{ encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+		{ encoding: "utf8", maxBuffer: Num.multiply(Num.multiply(32, 1024), 1024) },
 	)
 	return { stdout: result.stdout ?? "", stderr: result.stderr ?? "", status: result.status ?? -1 }
 }
@@ -346,8 +346,11 @@ console.log("\na restored backup")
 
 console.log("\nthe command wrapper")
 {
-	const wrapped = (command: string, args: ReadonlyArray<string>, maxOutputBytes = 48 * 1024): string =>
-		wrapCommand({ command, args, maxOutputBytes })
+	const wrapped = (
+		command: string,
+		args: ReadonlyArray<string>,
+		maxOutputBytes = Num.multiply(48, 1024),
+	): string => wrapCommand({ command, args, maxOutputBytes })
 
 	const one = (label: string, program: string) => {
 		const run = withCheckout([`echo "===${label}==="`, program, `echo "===${label}-END==="`])
@@ -404,6 +407,65 @@ console.log("\nthe command wrapper")
 		"there is no egress inside the namespace",
 		ISOLATION_EXPECTED === "unavailable" || !Str.includes("status=0")(egress),
 		egress,
+	)
+
+	const procs = one("PROCS", wrapped("sh", ["-c", "ls /proc | grep -cE '^[0-9]+$'"]))
+	const procsTrailer = parseTrailer(procs)
+	check(
+		"the command sees only its own processes in /proc",
+		ISOLATION_EXPECTED === "unavailable" ||
+			(procsTrailer._tag === "Some" &&
+				procsTrailer.value.trailer.exitCode === 0 &&
+				procsTrailer.value.trailer.isolation === "isolated" &&
+				Str.isNonEmpty(Str.trim(procsTrailer.value.body)) &&
+				Number(Str.trim(procsTrailer.value.body)) <= 5),
+		procs,
+	)
+
+	const detached = withCheckout([
+		"echo ===DETACHED===",
+		wrapped("node", [
+			"-e",
+			'require("node:child_process").spawn("sleep", ["300"], { detached: true, stdio: "ignore" }).unref(); console.log("spawned")',
+		]),
+		"echo ===DETACHED-END===",
+		// The image has no procps, so count from /proc; ROOTS > 0 proves the scan itself worked.
+		`owners() { for p in /proc/[0-9]*; do stat -c %U "$p" 2>/dev/null; done; }`,
+		`echo "SURVIVORS=$(owners | grep -cx ${SANDBOX_RUN_AS_USER}) ROOTS=$(owners | grep -cx root)"`,
+	])
+	const detachedBody = /===DETACHED===\n([\s\S]*?)\n===DETACHED-END===/.exec(detached.stdout)?.[1] ?? ""
+	const detachedTrailer = parseTrailer(detachedBody)
+	const survivors = /^SURVIVORS=(\S*)/m.exec(detached.stdout)?.[1] ?? "<missing>"
+	const roots = Number(/ROOTS=(\d+)/.exec(detached.stdout)?.[1] ?? "0")
+	check(
+		"a detached child process cannot outlive the command",
+		ISOLATION_EXPECTED === "unavailable" ||
+			(detachedTrailer._tag === "Some" &&
+				detachedTrailer.value.trailer.exitCode === 0 &&
+				detachedTrailer.value.trailer.isolation === "isolated" &&
+				Str.includes("spawned")(detachedTrailer.value.body) &&
+				survivors === "0" &&
+				roots > 0),
+		`${survivors}\n${detached.stdout}\n${detached.stderr}`,
+	)
+
+	const tmpLeak = withCheckout([
+		"echo ===TMP===",
+		wrapped("sh", ["-c", "touch /tmp/maple-sandbox-tmp-leak && test -f /tmp/maple-sandbox-tmp-leak"]),
+		"echo ===TMP-END===",
+		`echo "TMP_LEAK=$(test -e /tmp/maple-sandbox-tmp-leak && echo yes || echo no)"`,
+	])
+	const tmpBody = /===TMP===\n([\s\S]*?)\n===TMP-END===/.exec(tmpLeak.stdout)?.[1] ?? ""
+	const tmpTrailer = parseTrailer(tmpBody)
+	const leaked = /^TMP_LEAK=(.*)$/m.exec(tmpLeak.stdout)?.[1]?.trim() ?? "<missing>"
+	check(
+		"writes to /tmp stay inside the command's private tmpfs and vanish afterwards",
+		ISOLATION_EXPECTED === "unavailable" ||
+			(tmpTrailer._tag === "Some" &&
+				tmpTrailer.value.trailer.exitCode === 0 &&
+				tmpTrailer.value.trailer.isolation === "isolated" &&
+				leaked === "no"),
+		`${leaked}\n${tmpLeak.stdout}\n${tmpLeak.stderr}`,
 	)
 
 	// 4 KiB of output against a 512-byte bound: the trailer must still carry the
@@ -642,7 +704,7 @@ console.log("\nthe repository scanners")
 		token: TOKEN,
 	})
 	const wrapped = (args: ReadonlyArray<string>) =>
-		wrapCommand({ command: "sh", args, maxOutputBytes: 8 * 1024 * 1024 })
+		wrapCommand({ command: "sh", args, maxOutputBytes: Num.multiply(Num.multiply(8, 1024), 1024) })
 	// The real clone, then each scanner exactly as the api runs it: unprivileged, in its own
 	// network namespace, and in a container with no network at all.
 	const run = inImage(

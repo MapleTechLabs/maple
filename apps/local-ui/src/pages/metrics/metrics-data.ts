@@ -1,5 +1,5 @@
 /** Metric catalog, type summary and sparklines for the Local metrics pages' tests and baselines. */
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { MetricsListData } from "./catalog"
 import type { MetricSparkline, SummaryRow } from "./fetch"
 
@@ -43,7 +43,7 @@ export const FIXTURE_METRICS_SUMMARY: ReadonlyArray<SummaryRow> = [
 
 const points = (values: ReadonlyArray<number>) =>
 	Arr.map(values, (avgValue, index) => ({
-		bucket: `2026-10-01T11:${20 + index * 10}:00.000Z`,
+		bucket: `2026-10-01T11:${Num.sum(20, Num.multiply(index, 10))}:00.000Z`,
 		avgValue,
 		sumValue: avgValue,
 		dataPointCount: 10,

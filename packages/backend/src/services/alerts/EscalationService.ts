@@ -26,7 +26,7 @@ import {
 	type IssueEscalationPolicyRow,
 	type IssueEscalationRow,
 } from "@maple/db/tables"
-import { Cause, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Cause, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
@@ -39,7 +39,7 @@ import { transitionRow } from "@maple/backend/platform/transition-row"
 const ESCALATIONS_PER_TICK = 50
 const MAX_ATTEMPTS = 3
 // A claim that never reaches its pre-dispatch "sent" flip (a defect) frees the row after this.
-const CLAIM_LEASE_MS = 5 * 60 * 1000
+const CLAIM_LEASE_MS = Num.multiply(Num.multiply(5, 60), 1000)
 
 type EscalationStatus = IssueEscalationRow["status"]
 
@@ -161,14 +161,17 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 										error: "max_attempts_exceeded",
 										processedAt: timestamp,
 									}
-								: { attempts: row.attempts + 1, claimedAt: timestamp },
+								: { attempts: Num.increment(row.attempts), claimedAt: timestamp },
 						)
 						.where(($) => [
 							$.orgId.eq(row.orgId),
 							$.id.eq(row.id),
 							$.status.eq("queued"),
 							$.attempts.eq(row.attempts),
-							PG.or($.claimedAt.isNull(), $.claimedAt.lt(timestamp - CLAIM_LEASE_MS)),
+							PG.or(
+								$.claimedAt.isNull(),
+								$.claimedAt.lt(Num.subtract(timestamp, CLAIM_LEASE_MS)),
+							),
 						])
 						// The returned row is the claim: empty means the CAS lost.
 						.returning("id"),
@@ -180,7 +183,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 			if (exhausted) {
 				return "failed" as const
 			}
-			const claim: EscalationClaim = { row, attempt: row.attempts + 1 }
+			const claim: EscalationClaim = { row, attempt: Num.increment(row.attempts) }
 
 			let policy = policyCache.get(row.orgId)
 			if (policy === undefined) {
@@ -274,6 +277,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				value: null,
 				sampleCount: null,
 				linkUrl,
+				occurredAtMs: row.createdAt,
 				escalation: {
 					issue: {
 						id: issue.id,
@@ -341,7 +345,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 						.select()
 						.where(($) => [
 							$.status.eq("queued"),
-							PG.or($.claimedAt.isNull(), $.claimedAt.lt(now - CLAIM_LEASE_MS)),
+							PG.or($.claimedAt.isNull(), $.claimedAt.lt(Num.subtract(now, CLAIM_LEASE_MS))),
 						])
 						.orderBy(["createdAt", "asc"])
 						.limit(ESCALATIONS_PER_TICK),
@@ -373,7 +377,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 			const count = (outcome: (typeof outcomes)[number]) =>
 				Arr.filter(outcomes, (o) => o === outcome).length
 			return {
-				processed: outcomes.length - count("contended"),
+				processed: Num.subtract(outcomes.length, count("contended")),
 				sent: count("sent"),
 				skipped: count("skipped"),
 				failed: count("failed"),

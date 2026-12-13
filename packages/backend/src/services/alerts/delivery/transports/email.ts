@@ -1,4 +1,4 @@
-import { Effect, Array as Arr } from "effect"
+import { Number as Num, Effect, Array as Arr } from "effect"
 import { buildAlertEmailContent } from "../../alert-email"
 import { makeDeliveryError } from "../runTransport"
 import type { EffectTransport, EffectTransportDeps, RenderInput, SecretConfigOf } from "../Transport"
@@ -12,6 +12,9 @@ type Config = SecretConfigOf<"email">
  * Custom notification templates are deliberately not consulted — HTML email
  * cannot safely render arbitrary user Markdown — so email always uses the
  * built-in format.
+ *
+ * No idempotency: the Cloudflare email binding takes no dedup key. In the alert delivery worker the
+ * send ledger stops a resend after a stalled success write, unless the ledger write was lost.
  */
 export const emailTransport: EffectTransport<Config> = {
 	kind: "effect",
@@ -19,57 +22,70 @@ export const emailTransport: EffectTransport<Config> = {
 	peerService: "email",
 	providerLabel: "Email",
 	send: (input: RenderInput<Config>, deps: EffectTransportDeps) =>
-		Effect.gen(function* () {
-			const { subject, html } = yield* buildAlertEmailContent(input.context, input.linkUrl, deps.brand)
-			const members = input.config.members
-			const outcomes = yield* Effect.forEach(members, (member) =>
-				deps.sendEmail(member.email, subject, html).pipe(
-					Effect.match({
-						onSuccess: () => ({ member, error: null as string | null }),
-						onFailure: (error) => ({ member, error: error.message }),
-					}),
-				),
+		Effect.flatMap(
+			buildAlertEmailContent(input.context, input.linkUrl, deps.brand),
+			({ subject, html }) => emailMembers(input.config.members, subject, html, deps.sendEmail),
+		),
+}
+
+/**
+ * One email to each of the destination's members. Nobody reached fails retryable; some reached is
+ * terminal success, since there is no per-member attempt state and a retry would re-email them.
+ */
+export const emailMembers = (
+	members: ReadonlyArray<{ readonly email: string }>,
+	subject: string,
+	html: string,
+	sendEmail: EffectTransportDeps["sendEmail"],
+) =>
+	Effect.gen(function* () {
+		const outcomes = yield* Effect.forEach(members, (member) =>
+			sendEmail(member.email, subject, html).pipe(
+				Effect.match({
+					onSuccess: () => ({ member, error: null as string | null }),
+					onFailure: (error) => ({ member, error: error.message }),
+				}),
+			),
+		)
+		const failures = Arr.filter(outcomes, (outcome) => outcome.error != null)
+		const count = members.length
+
+		const [firstFailure] = failures
+		if (firstFailure !== undefined && failures.length === count) {
+			// Nobody received it, so it is safe to fail retryable; the retry re-sends to
+			// members who all got nothing. Keep the first failure message
+			// verbatim so timeout classification survives the aggregation.
+			return yield* makeDeliveryError(
+				`Email delivery failed for all ${count} member${count === 1 ? "" : "s"}: ${firstFailure.error}`,
+				"email",
 			)
-			const failures = Arr.filter(outcomes, (outcome) => outcome.error != null)
-			const count = members.length
+		}
 
-			const [firstFailure] = failures
-			if (firstFailure !== undefined && failures.length === count) {
-				// Nobody received it — safe to fail retryable; the retry re-sends to
-				// members who all got nothing. Keep the first failure message
-				// verbatim so timeout classification survives the aggregation.
-				return yield* makeDeliveryError(
-					`Email delivery failed for all ${count} member${count === 1 ? "" : "s"}: ${firstFailure.error}`,
-					"email",
-				)
-			}
-
-			if (firstFailure !== undefined) {
-				// Partial success is TERMINAL: there is no per-member attempt state,
-				// so retrying would re-email the members who already received it.
-				// Report success and surface the failures.
-				yield* Effect.annotateCurrentSpan({ "maple.delivery.degraded": true })
-				yield* Effect.logWarning("Alert email delivered to a subset of members").pipe(
-					Effect.annotateLogs({
-						failedCount: failures.length,
-						memberCount: count,
-						firstError: firstFailure.error,
-					}),
-				)
-				return {
-					providerMessage: `Emailed ${count - failures.length} of ${count} members; failed: ${Arr.join(
-						Arr.map(failures, (failure) => `${failure.member.email} (${failure.error})`),
-						", ",
-					)}`,
-					providerReference: null,
-					responseCode: null,
-				}
-			}
-
+		if (firstFailure !== undefined) {
+			// Partial success is TERMINAL: there is no per-member attempt state,
+			// so retrying would re-email the members who already received it.
+			// Report success and surface the failures.
+			yield* Effect.annotateCurrentSpan({ "maple.delivery.degraded": true })
+			yield* Effect.logWarning("Alert email delivered to a subset of members").pipe(
+				Effect.annotateLogs({
+					failedCount: failures.length,
+					memberCount: count,
+					firstError: firstFailure.error,
+				}),
+			)
 			return {
-				providerMessage: `Emailed ${count} member${count === 1 ? "" : "s"}`,
+				providerMessage: `Emailed ${Num.subtract(count, failures.length)} of ${count} members; failed: ${Arr.join(
+					Arr.map(failures, (failure) => `${failure.member.email} (${failure.error})`),
+					", ",
+				)}`,
 				providerReference: null,
 				responseCode: null,
 			}
-		}),
-}
+		}
+
+		return {
+			providerMessage: `Emailed ${count} member${count === 1 ? "" : "s"}`,
+			providerReference: null,
+			responseCode: null,
+		}
+	})

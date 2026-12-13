@@ -15,7 +15,18 @@ import {
 	type OnboardingAgentStage,
 } from "@maple/domain/onboarding-agent-run"
 import type { ApiKeyId, OrgId, UserId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schedule, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schedule,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 
@@ -64,7 +75,7 @@ export const effectiveRunStatus = (row: OnboardingAgentRunRow, now: number): Onb
 	const unclaimed =
 		row.status === "waiting_for_agent" &&
 		row.apiKeyId === null &&
-		row.createdAt + ONBOARDING_HANDOFF_TTL_MS + HANDOFF_CLAIM_GRACE_MS <= now
+		Num.sum(Num.sum(row.createdAt, ONBOARDING_HANDOFF_TTL_MS), HANDOFF_CLAIM_GRACE_MS) <= now
 	return unclaimed || row.expiresAt <= now ? "expired" : row.status
 }
 
@@ -142,7 +153,7 @@ export class OnboardingAgentRunService extends Context.Service<
 								.limit(1),
 						)
 						// Strictly after the newest run, so "the newest run" is never a tie.
-						const now = Math.max(clock, (newest[0]?.createdAt ?? 0) + 1)
+						const now = Num.ReducerMax.combine(clock, Num.increment(newest[0]?.createdAt ?? 0))
 						yield* db.run(
 							PG.deleteFrom(OnboardingAgentRuns).where(($) => [
 								$.orgId.eq(owner.orgId),
@@ -175,7 +186,7 @@ export class OnboardingAgentRunService extends Context.Service<
 									apiKeyId: null,
 									lastReportedAt: null,
 									createdAt: now,
-									expiresAt: now + ONBOARDING_AGENT_RUN_TTL_MS,
+									expiresAt: Num.sum(now, ONBOARDING_AGENT_RUN_TTL_MS),
 									updatedAt: now,
 								})
 								.returning(),
@@ -283,7 +294,7 @@ export class OnboardingAgentRunService extends Context.Service<
 							serviceNames,
 							traceId: input.traceId ?? row.traceId,
 							lastReportedAt: now,
-							updatedAt: Math.max(now, row.updatedAt + 1),
+							updatedAt: Num.ReducerMax.combine(now, Num.increment(row.updatedAt)),
 						})
 						.where(($) => [
 							$.orgId.eq(caller.orgId),

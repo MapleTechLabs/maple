@@ -1,4 +1,4 @@
-import { Option, Array as Arr } from "effect"
+import { DateTime, Option, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { barRoomPct, placeBar, timelineDays, zonedDayStart } from "./shift-timeline.helpers"
 
@@ -48,12 +48,12 @@ describe("shift timeline layout", () => {
 
 	test("a day starts at the zone's midnight, not UTC's", () => {
 		const noonInNewYork = Date.parse("2026-11-10T17:00:00.000Z")
-		expect(new Date(zonedDayStart(noonInNewYork, "America/New_York")).toISOString()).toBe(
-			"2026-11-10T05:00:00.000Z",
-		)
-		expect(new Date(zonedDayStart(noonInNewYork, "America/New_York", 1)).toISOString()).toBe(
-			"2026-11-11T05:00:00.000Z",
-		)
+		expect(
+			DateTime.formatIso(DateTime.makeUnsafe(zonedDayStart(noonInNewYork, "America/New_York"))),
+		).toBe("2026-11-10T05:00:00.000Z")
+		expect(
+			DateTime.formatIso(DateTime.makeUnsafe(zonedDayStart(noonInNewYork, "America/New_York", 1))),
+		).toBe("2026-11-11T05:00:00.000Z")
 	})
 
 	test("each day carries its full name, month included, across a month's end", () => {

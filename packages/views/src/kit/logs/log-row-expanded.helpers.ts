@@ -18,6 +18,8 @@ export const buildLogJsonPayload = (log: LogRecord): string =>
 		body: log.body,
 		traceId: log.traceId || undefined,
 		spanId: log.spanId || undefined,
+		scopeName: log.scopeName || undefined,
+		scopeVersion: log.scopeVersion || undefined,
 		logAttributes: log.logAttributes,
 		resourceAttributes: log.resourceAttributes,
 	})

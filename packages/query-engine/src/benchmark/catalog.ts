@@ -24,7 +24,7 @@
 // wearing one name, and only the shape the fixture happens to select is ever
 // executed. `routeCoverage` below reports a route that is never exercised.
 
-import { Effect, Array as Arr, String as Str, Option, Schema } from "effect"
+import { Number as Num, Effect, Array as Arr, String as Str, Option, Schema } from "effect"
 import { TracesMetric } from "@maple/domain/query-engine"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import {
@@ -131,6 +131,22 @@ export const pipeFixtures: ReadonlyArray<PipeFixture> = [
 		params: { service: "ap", service_match_mode: "contains", span_name_match_mode: "contains" },
 		allCapabilities: true,
 	},
+	{
+		pipe: "list_traces",
+		label: "any-span",
+		params: {
+			service: "api",
+			attribute_filters: [{ key: "span.kind", value: "Server", mode: "equals" }],
+			any_span_attribute_filters: [
+				{ key: "db.system", value: "postgresql", mode: "equals" },
+				{ key: "cache.hit", mode: "exists", negated: true },
+			],
+			any_span_resource_filters: [{ key: "k8s.pod.name", value: "pay-1", mode: "equals" }],
+			limit: 20,
+			offset: 20,
+		},
+		allCapabilities: true,
+	},
 	{ pipe: "list_traces", label: "trace-id", params: { trace_id: TRACE_ID } },
 	{ pipe: "list_traces", label: "ok-only", params: { has_error: false } },
 	{ pipe: "span_search", label: "ok-only", params: { span_name: "GET /v1/x", has_error: false } },
@@ -160,6 +176,16 @@ export const pipeFixtures: ReadonlyArray<PipeFixture> = [
 		allCapabilities: true,
 	},
 	{ pipe: "slow_traces", label: "default", params: { service: "api", deployment_env: "production" } },
+	{
+		pipe: "slow_traces",
+		label: "kind-status",
+		params: { service: "api", span_kind: "Server", status_code: "Error" },
+	},
+	{
+		pipe: "traces_duration_stats",
+		label: "kind-status",
+		params: { service: "api", span_kind: "Server", status_code: "Error" },
+	},
 	{ pipe: "span_search", label: "default", params: { search: "timeout" }, allCapabilities: true },
 	{
 		pipe: "top_operations",
@@ -1114,6 +1140,15 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 		query: { kind: "attributeValues", source: "metrics", scope: "metric", attributeKey: "http.route" },
 	},
 	{
+		label: "metric-scopes",
+		query: {
+			kind: "metricScopes",
+			source: "metrics",
+			metricName: metric("http.server.requests"),
+			metricType: "sum",
+		},
+	},
+	{
 		label: "attribute-values-metrics-scoped",
 		route: "attribute_values:metric-scoped",
 		query: {
@@ -1194,7 +1229,7 @@ export function collectQuerySpecCatalog(): ReadonlyArray<CatalogEntry> {
 			}
 
 			Arr.forEach(captured, (capture, index) => {
-				const suffix = captured.length > 1 ? `#${index + 1}` : ""
+				const suffix = captured.length > 1 ? `#${Num.increment(index)}` : ""
 				entries.push({
 					id: `spec:${fixture.label}${suffix}:${variant.label}`,
 					source: "query-spec",
@@ -1345,7 +1380,7 @@ const SPLICE_CLOSE_RE = /\+ INTERVAL 1 (?:HOUR|MINUTE)\)/
 /** A `rollup-splice` boundary: the floored start, closed by its `+ INTERVAL 1` tail. */
 const hasSpliceBoundary = (sql: string): boolean => {
 	const open = SPLICE_OPEN_RE.exec(sql)
-	return open !== null && SPLICE_CLOSE_RE.test(Str.slice(open.index + open[0].length)(sql))
+	return open !== null && SPLICE_CLOSE_RE.test(Str.slice(Num.sum(open.index, open[0].length))(sql))
 }
 
 /**
@@ -1395,8 +1430,8 @@ export function routeCoverage(): ReadonlyMap<string, { true: number; false: numb
 	const coverage = new Map<string, { true: number; false: number }>()
 	const record = (name: string, value: boolean) => {
 		const current = coverage.get(name) ?? { true: 0, false: 0 }
-		if (value) current.true += 1
-		else current.false += 1
+		if (value) current.true = Num.increment(current.true)
+		else current.false = Num.increment(current.false)
 		coverage.set(name, current)
 	}
 

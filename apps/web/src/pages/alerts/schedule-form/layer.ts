@@ -14,7 +14,7 @@ import { MultiSegmentedSelect, SegmentedSelect } from "@maple/views/kit/Segmente
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { memberName, memberOf, type OrgMember } from "../model/shared/org-members"
 import {
 	type LayerDraft,
@@ -84,10 +84,10 @@ const ParticipantsField = (h: H, ctx: LayerContext, layer: LayerDraft, index: nu
 					removeLabel: `Remove ${name}`,
 					onRemove: Msg.ClickedRemoveParticipant({ key, userId }),
 					move: {
-						context: `layer ${index + 1}`,
+						context: `layer ${Num.increment(index)}`,
 						up: at === 0 ? null : Msg.ClickedMoveParticipant({ key, userId, direction: "up" }),
 						down:
-							at === count - 1
+							at === Num.decrement(count)
 								? null
 								: Msg.ClickedMoveParticipant({ key, userId, direction: "down" }),
 					},
@@ -101,7 +101,7 @@ const ParticipantsField = (h: H, ctx: LayerContext, layer: LayerDraft, index: nu
 			addLabel: "Add person",
 			onPick: (value) => Msg.PickedParticipant({ key, value }),
 			// Names the layer in its buttons: "Remove Ben in layer 2", "Add person to layer 2".
-			context: `layer ${index + 1}`,
+			context: `layer ${Num.increment(index)}`,
 		}),
 	)
 }
@@ -121,7 +121,7 @@ const RotationField = (h: H, layer: LayerDraft, index: number) => {
 	return VStack(h, { gap: "2" }).children(
 		Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Hand off"),
 		SegmentedSelect(h, {
-			ariaLabel: `Rotation in layer ${index + 1}`,
+			ariaLabel: `Rotation in layer ${Num.increment(index)}`,
 			size: "sm",
 			className: "w-fit",
 			value: layer.rotation,
@@ -194,7 +194,7 @@ const RestrictionRow = (
 		.children(
 			HStack(h, { gap: "2", justify: "between", wrap: true }).children(
 				MultiSegmentedSelect(h, {
-					ariaLabel: `Days of window ${windowIndex + 1} in layer ${layerIndex + 1}`,
+					ariaLabel: `Days of window ${Num.increment(windowIndex)} in layer ${Num.increment(layerIndex)}`,
 					size: "sm",
 					className: "flex-wrap",
 					value: restriction.weekdays,
@@ -207,7 +207,10 @@ const RestrictionRow = (
 				}),
 				IconButton(
 					h,
-					{ variant: "ghost-muted", label: `Remove this window from layer ${layerIndex + 1}` },
+					{
+						variant: "ghost-muted",
+						label: `Remove this window from layer ${Num.increment(layerIndex)}`,
+					},
 					[Icon(h, "TrashIcon")],
 				).on("click", Msg.ClickedRemoveRestriction({ key, restrictionKey })),
 			),
@@ -266,11 +269,11 @@ const RestrictionsField = (h: H, ctx: LayerContext, layer: LayerDraft, layerInde
 export const layerLabel = (index: number, count: number): string =>
 	count === 1
 		? "Layer 1"
-		: index === count - 1
-			? `Layer ${index + 1}, on top`
+		: index === Num.decrement(count)
+			? `Layer ${Num.increment(index)}, on top`
 			: index === 0
 				? "Layer 1, at the bottom"
-				: `Layer ${index + 1}`
+				: `Layer ${Num.increment(index)}`
 
 export const LayerBlock = (h: H, ctx: LayerContext, layer: LayerDraft, index: number) => {
 	const key = layer.key
@@ -289,15 +292,24 @@ export const LayerBlock = (h: H, ctx: LayerContext, layer: LayerDraft, index: nu
 					onInput: layerText(key, "name"),
 				}),
 				HStack(h, { gap: "0.5" }).children(
-					IconButton(h, { label: `Move layer ${index + 1} up`, isDisabled: index === count - 1 }, [
-						Icon(h, "ArrowUpIcon"),
-					]).on("click", Msg.ClickedMoveLayer({ key, direction: "up" })),
-					IconButton(h, { label: `Move layer ${index + 1} down`, isDisabled: index === 0 }, [
-						Icon(h, "ArrowDownIcon"),
-					]).on("click", Msg.ClickedMoveLayer({ key, direction: "down" })),
-					IconButton(h, { label: `Remove layer ${index + 1}`, isDisabled: count === 1 }, [
-						Icon(h, "TrashIcon"),
-					]).on("click", Msg.ClickedRemoveLayer({ key })),
+					IconButton(
+						h,
+						{
+							label: `Move layer ${Num.increment(index)} up`,
+							isDisabled: index === Num.decrement(count),
+						},
+						[Icon(h, "ArrowUpIcon")],
+					).on("click", Msg.ClickedMoveLayer({ key, direction: "up" })),
+					IconButton(
+						h,
+						{ label: `Move layer ${Num.increment(index)} down`, isDisabled: index === 0 },
+						[Icon(h, "ArrowDownIcon")],
+					).on("click", Msg.ClickedMoveLayer({ key, direction: "down" })),
+					IconButton(
+						h,
+						{ label: `Remove layer ${Num.increment(index)}`, isDisabled: count === 1 },
+						[Icon(h, "TrashIcon")],
+					).on("click", Msg.ClickedRemoveLayer({ key })),
 				),
 			),
 			shown(errors.name),

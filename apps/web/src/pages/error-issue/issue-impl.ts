@@ -6,7 +6,7 @@ import { type Component, Subscription } from "effect/ui"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import * as Chart from "@maple/views/charts/chart"
 import { formatWarehouseDateTime } from "@maple/query-client"
-import { Array as Arr, Clock, Duration, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { agentPromptFromIssue } from "../../kit/agent-debug-prompt"
 import { copiedTitle, copyFailedTitle } from "../../kit/clipboard"
@@ -59,7 +59,7 @@ import {
 } from "./issue-writes"
 import { IssueMessage, type IssueModel, type IssueWrite } from "./messages"
 import { IssueLoaded } from "./view"
-import { ruleIdOf } from "./view-header"
+import { issueLogsHref, ruleIdOf } from "./view-header"
 import { stackIdentityOf } from "./view-overview"
 import { IssueNotFound, IssueSkeleton } from "./view-skeleton"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -96,7 +96,7 @@ const openedAttach = (model: IssueModel): IssueModel => ({
 	...model,
 	...ATTACH_CLEARED,
 	isAttachOpen: true,
-	attachOpening: model.attachOpening + 1,
+	attachOpening: Num.increment(model.attachOpening),
 })
 
 const attach = <R, L>($: Step<R, L> & Ctx, url: string | null) =>
@@ -169,7 +169,7 @@ export const issuePageImpl: Impl = {
 	init: ($) => $.set(ENTRY_MODEL),
 	update: {
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true }).run(
 				CompleteIssueReloadSpin.make({ version: refreshVersion }),
 				RefreshIssueGrouping.make({}),
@@ -228,7 +228,7 @@ export const issuePageImpl: Impl = {
 			}),
 		// Clearing writes at once; a level asks the escalation policy first.
 		PickedSeverity: ($, { value }) => {
-			const picked = { ...$.model, severityPick: $.model.severityPick + 1 }
+			const picked = { ...$.model, severityPick: Num.increment($.model.severityPick) }
 			return isIssueSeverity(value)
 				? $.set(picked).run(EvaluateEscalation.make({ severity: value, pick: picked.severityPick }))
 				: startWrite($, picked, { _tag: "SetSeverity", severity: null })
@@ -306,7 +306,11 @@ export const issuePageImpl: Impl = {
 			attach($, typedPullRequestUrl($.model.attachDraft, githubOfStep($).repository)),
 		// The picked repository's pull requests, with the search cleared.
 		PickedRepository: ($, { value }) =>
-			$.evolve({ attachDraft: "", attachRepository: value, attachOpening: $.model.attachOpening + 1 }),
+			$.evolve({
+				attachDraft: "",
+				attachRepository: value,
+				attachOpening: Num.increment($.model.attachOpening),
+			}),
 		SucceededLinkPullRequest: ($) =>
 			$.evolve({ ...ATTACH_CLEARED, isAttaching: false, isAttachOpen: false }).run(
 				toast("success", "Pull request attached"),
@@ -424,6 +428,8 @@ export const issuePageImpl: Impl = {
 									isPath: true,
 								}),
 							)
+						case "logs":
+							return $.run(navigateTo(issueLogsHref(issue.serviceName, $.props.search)))
 						case "rule": {
 							const ruleId = ruleIdOf(issue)
 							return ruleId === null
@@ -441,7 +447,7 @@ export const issuePageImpl: Impl = {
 			Option.match(detailOf($.queries), {
 				onNone: () => $.model,
 				onSome: ({ issue }) => {
-					const generation = $.model.issueIdCopyGeneration + 1
+					const generation = Num.increment($.model.issueIdCopyGeneration)
 					return $.evolve({ issueIdCopyGeneration: generation }).run(
 						CopyIssueId.make({ text: issue.id, generation }),
 					)

@@ -3,6 +3,7 @@ import { assert } from "@effect/vitest"
 import { createHmac, generateKeyPairSync } from "node:crypto"
 import { OrgId, UserId, type VcsSyncJob } from "@maple/domain/http"
 import {
+	Number as Num,
 	Array as Arr,
 	Cause,
 	ConfigProvider,
@@ -135,7 +136,7 @@ export const registryOverHttp = (http: Layer.Layer<HttpClient.HttpClient>) => {
 export const scriptedHttp = (responders: ReadonlyArray<() => Response>) => {
 	let i = 0
 	return fakeGithubHttp(() => {
-		const make = Arr.getUnsafe(responders, Math.min(i, responders.length - 1))
+		const make = Arr.getUnsafe(responders, Num.ReducerMin.combine(i, responders.length - 1))
 		i += 1
 		return make()
 	})

@@ -101,11 +101,8 @@ export const AlertRules = PG.table("alert_rules", {
 		comparator: PG.text,
 		threshold: PG.float8,
 		thresholdUpper: PG.column(PG.nullable(PG.float8), { name: "threshold_upper" }),
-		/**
-		 * `AlertThresholds`. Null on pre-tier rows, which read as one tier from the
-		 * legacy columns; writes keep those columns in step until they are dropped.
-		 */
-		thresholdsJson: PG.column(PG.nullable(PG.jsonb()), { name: "thresholds_json" }),
+		/** Canonical tiers. The scalar fields project them for single-threshold API clients. */
+		thresholdsJson: PG.column(PG.jsonb(), { name: "thresholds_json" }),
 		windowMinutes: PG.column(PG.int4, { name: "window_minutes" }),
 		/** Minutes between checks, as picked by the author. Null derives it from the window. */
 		evaluationIntervalMinutes: PG.column(PG.nullable(PG.int4), { name: "evaluation_interval_minutes" }),
@@ -186,9 +183,9 @@ export const AlertRuleStates = PG.table("alert_rule_states", {
 		consecutiveHealthy: PG.column(PG.int4, { name: "consecutive_healthy", default: 0 }),
 		/**
 		 * Recent non-skipped ticks, oldest first, one tier-status code each
-		 * (`encodeTick`). Null on rows written before it; seeded from the counters.
+		 * (`encodeTick`). A new group has no checks yet.
 		 */
-		historyJson: PG.column(PG.nullable(PG.jsonb(TickHistory)), { name: "history_json" }),
+		historyJson: PG.column(PG.jsonb(TickHistory), { name: "history_json", default: [] }),
 		lastStatus: PG.column(PG.nullable(PG.text), { name: "last_status" }),
 		lastValue: PG.column(PG.nullable(PG.float8), { name: "last_value" }),
 		lastSampleCount: PG.column(PG.nullable(PG.int4), { name: "last_sample_count" }),
@@ -388,6 +385,46 @@ export const AlertDeliveryEvents = PG.table("alert_delivery_events", {
 	tenantColumn: "orgId",
 })
 
+/**
+ * Notifications a provider accepted, written right after the send and apart from the delivery's
+ * own success write, so a worker that reclaims a stalled delivery does not send it again. Keyed
+ * like the delivery's idempotency key; rows are pruned after a week.
+ */
+export const AlertDeliverySends = PG.table("alert_delivery_sends", {
+	columns: {
+		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+		destinationId: PG.column(PG.brand(PG.text, AlertDestinationId), { name: "destination_id" }),
+		deliveryKey: PG.column(PG.text, { name: "delivery_key" }),
+		/** The sending claim's time, which the delivery records as `attemptedAt` when reclaimed. */
+		attemptedAt: PG.column(PG.timestamptzMillis, { name: "attempted_at" }),
+		sentAt: PG.column(PG.timestamptzMillis, { name: "sent_at" }),
+		providerMessage: PG.column(PG.text, { name: "provider_message" }),
+		providerReference: PG.column(PG.nullable(PG.text), { name: "provider_reference" }),
+		responseCode: PG.column(PG.nullable(PG.int4), { name: "response_code" }),
+		/** False for a ticket filed after its incident resolved: it was filed resolved, so no all-clear. */
+		resolveIfLate: PG.column(PG.bool, { name: "resolve_if_late" }),
+	},
+	primaryKey: {
+		columns: ["orgId", "destinationId", "deliveryKey"],
+		name: "alert_delivery_sends_pk",
+	},
+	indexes: [
+		PG.index("alert_delivery_sends_sent_idx", ["sentAt"]),
+		// The destination cascade matches on this column alone.
+		PG.index("alert_delivery_sends_destination_idx", ["destinationId"]),
+	],
+	// A send that returns after its destination (or org) was deleted writes nothing.
+	foreignKeys: [
+		PG.foreignKey({
+			columns: ["destinationId"],
+			references: AlertDestinations,
+			foreignColumns: ["id"],
+			onDelete: "cascade",
+		}),
+	],
+	tenantColumn: "orgId",
+})
+
 const StoredSilenceMatchers = Schema.Struct({
 	ruleIds: Schema.optionalKey(Schema.Array(Schema.String)),
 	tags: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -511,5 +548,6 @@ export type AlertRuleRow = PG.SelectRowOf<typeof AlertRules>
 export type AlertRuleStateRow = PG.SelectRowOf<typeof AlertRuleStates>
 export type AlertIncidentRow = PG.SelectRowOf<typeof AlertIncidents>
 export type AlertDeliveryEventRow = PG.SelectRowOf<typeof AlertDeliveryEvents>
+export type AlertDeliverySendRow = PG.SelectRowOf<typeof AlertDeliverySends>
 export type AlertSilenceRow = PG.SelectRowOf<typeof AlertSilences>
 export type AlertMaintenanceWindowRow = PG.SelectRowOf<typeof AlertMaintenanceWindows>

@@ -65,6 +65,7 @@ const defaultDescription = (
  * it and a `resolved` event with the same key closes it, so keys follow PagerDuty's: one per rule
  * and group, plus a separate critical key for a rule with two tiers (`paging-dedup`).
  * `metadata` carries raw fields so alert routes and attributes can match on them.
+ * A resent event with the same key updates that alert rather than opening another.
  */
 export const incidentIoTransport: HttpTransport<Config> = {
 	kind: "http",

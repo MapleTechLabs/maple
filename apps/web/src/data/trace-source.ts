@@ -15,7 +15,7 @@ import {
 	MapleInternalHttp,
 	WarehouseExecutor,
 } from "@maple/web-data/warehouse/warehouse-services"
-import { Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Context, Effect, Layer, Option, Array as Arr } from "effect"
 
 // The trace views' reads over the API: `getSpanDetail`, `listLogs` and the span's profile, on the
 // warehouse services.
@@ -35,8 +35,10 @@ export const fetchSpanProfile = (request: SpanProfileRequest) =>
 			data: {
 				traceId: request.traceId,
 				spanIds: request.spanIds,
-				startTime: formatWarehouseDateTime(startMs - PROFILE_PAD_MS),
-				endTime: formatWarehouseDateTime(startMs + Math.max(0, request.durationMs) + PROFILE_PAD_MS),
+				startTime: formatWarehouseDateTime(Num.subtract(startMs, PROFILE_PAD_MS)),
+				endTime: formatWarehouseDateTime(
+					Num.sum(Num.sum(startMs, Num.ReducerMax.combine(0, request.durationMs)), PROFILE_PAD_MS),
+				),
 			},
 		})
 		return Option.map(profile, ({ sampleType, sampleUnit, totalValue, stacks }): SpanProfile => ({
@@ -93,6 +95,11 @@ export const TraceSourceLive = Layer.effect(
 								spanAttributes: detail.spanAttributes,
 								resourceAttributes: detail.resourceAttributes,
 								events: detail.events,
+								links: detail.links,
+								scope: detail.scope,
+								traceState: detail.traceState,
+								sampleRate: detail.sampleRate,
+								resourceSchemaUrl: detail.resourceSchemaUrl,
 							}),
 						onFailure: toLoadFailure,
 					}),

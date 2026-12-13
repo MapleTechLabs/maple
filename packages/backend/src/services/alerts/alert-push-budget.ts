@@ -1,5 +1,5 @@
 import type { AlertSeverity, OrgId } from "@maple/domain/http"
-import { Effect, Ref, Array as Arr } from "effect"
+import { Number as Num, Effect, Ref, Array as Arr } from "effect"
 
 /**
  * How many phone notifications one tick of the scheduler may send, and how
@@ -83,11 +83,14 @@ export const makeIncidentPushBudget: Effect.Effect<IncidentPushBudget> = Effect.
 				const allowed = current.remaining > 0 && (!firing || claimed < PUSHES_PER_RULE_PER_TICK)
 				const rules = new Map(current.rules)
 				rules.set(incident.ruleId, {
-					claimed: allowed && firing ? claimed + 1 : claimed,
-					suppressed: (tally?.suppressed ?? 0) + (allowed || !firing ? 0 : 1),
+					claimed: allowed && firing ? Num.increment(claimed) : claimed,
+					suppressed: Num.sum(tally?.suppressed ?? 0, allowed || !firing ? 0 : 1),
 					incident,
 				})
-				return [allowed, { remaining: allowed ? current.remaining - 1 : current.remaining, rules }]
+				return [
+					allowed,
+					{ remaining: allowed ? Num.decrement(current.remaining) : current.remaining, rules },
+				]
 			}),
 		suppressed: Effect.map(Ref.get(state), (current) =>
 			Arr.flatMap([...current.rules.values()], (tally) =>

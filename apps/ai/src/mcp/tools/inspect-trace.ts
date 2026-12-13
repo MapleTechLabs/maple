@@ -4,7 +4,7 @@ import { withTenantExecutor } from "../lib/query-warehouse"
 import * as P from "../lib/params"
 import { readHorizonDays } from "../lib/read-horizon"
 import { buildTraceOverview, renderTraceOverview } from "../lib/render-trace"
-import { DateTime, Effect, Option, Schema } from "effect"
+import { Number as Num, DateTime, Effect, Option, Schema } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { inspectTrace } from "@maple/query-engine/observability"
 
@@ -23,7 +23,7 @@ export function registerInspectTraceTool(server: McpToolRegistrar) {
 		name: "inspect_trace",
 		title: "Inspect Trace",
 		description:
-			"Span tree and logs for one trace: request flow, bottlenecks, error context. Logs show their cause attributes (log.error, error.*, exception.*). Large traces are bounded to an overview (errors and longest spans first) plus a per span name rollup (count, total/max duration, errors) of every span; raise `max_spans` for more detail. `inspect_span` gives one span's full attributes. With `timestamp` the read covers ±1h around it; without one (or when it misses) the trace is located in the trace index first, as far back as the organization keeps traces, which costs an extra lookup.",
+			"Span tree and logs for one trace: request flow, bottlenecks, error context. Each span that recorded span events shows how many, their names and its first exception; a span whose parent is not stored is marked `orphan`, and a trace with no stored root says so. The result states when the trace was sampled (1 in N) and when it stores more spans than one read carries (spans read and spans stored). Logs show their cause attributes (log.error, error.*, exception.*). Large traces are bounded to an overview (errors and longest spans first) plus a per span name rollup (count, total/max duration, errors) of every span; raise `max_spans` for more detail. `inspect_span` gives one span's full attributes. With `timestamp` the read covers ±1h around it; without one (or when it misses) the trace is located in the trace index first, as far back as the organization keeps traces, which costs an extra lookup.",
 		parameters: Schema.Struct({
 			trace_id: P.traceId("The trace ID to inspect"),
 			timestamp: P.optionalTimestamp(
@@ -58,7 +58,8 @@ export function registerInspectTraceTool(server: McpToolRegistrar) {
 						)
 
 			// The trace index is searched as far back as the org keeps traces, not a fixed 30 days.
-			const widenedLookbackHours = (yield* readHorizonDays("traces")) * 24
+			const horizonDays = yield* readHorizonDays("traces")
+			const widenedLookbackHours = Num.multiply(horizonDays, 24)
 			// Every projected attribute stays in the structured output; the rendered tree trims the
 			// HTTP keys the span name already shows.
 			const result = yield* withTenantExecutor(
@@ -92,6 +93,13 @@ export function registerInspectTraceTool(server: McpToolRegistrar) {
 				options,
 				...(timestamp === undefined ? undefined : { timestamp }),
 				...(result.scanned === undefined ? undefined : { scanned: result.scanned }),
+				capped: result.truncated,
+				...(result.totalSpanCount === undefined || !result.truncated
+					? undefined
+					: { storedSpanCount: result.totalSpanCount }),
+				...(result.signalsRead === undefined ? undefined : { signalsRead: result.signalsRead }),
+				...(result.keptHintWindow === true ? { keptHintWindow: true } : undefined),
+				...(result.boundsUnchecked === true ? { boundsUnchecked: true } : undefined),
 			})
 
 			yield* Effect.annotateCurrentSpan({

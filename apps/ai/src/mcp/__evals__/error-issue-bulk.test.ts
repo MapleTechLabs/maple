@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Array as Arr, Option, Schema } from "effect"
+import { DateTime, Array as Arr, Option, Schema } from "effect"
 import {
 	ProposeFixOutput,
 	TransitionErrorIssueOutput,
@@ -36,7 +36,7 @@ const call = (name: string, params: unknown): Promise<McpToolResult> => runToolD
 const seedIssue = async (): Promise<string> => {
 	const id = randomUUID()
 	seq += 1
-	const now = new Date().toISOString()
+	const now = DateTime.formatIso(DateTime.nowUnsafe())
 	await executeSql(
 		rt.testDb,
 		`insert into error_issues (id, org_id, fingerprint_hash, service_name, exception_type,

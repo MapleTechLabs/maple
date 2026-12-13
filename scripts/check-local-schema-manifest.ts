@@ -1,4 +1,4 @@
-import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Result, Schema, Array as Arr, String as Str } from "effect"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import {
@@ -39,7 +39,7 @@ if (
 	)
 	if (CURRENT_LOCAL_SCHEMA.version === tip.version)
 		console.error(
-			`\nThe schema changed without a version bump. Run \`bun run local-schema:bump <slug>\` to snapshot v${tip.version + 1} and scaffold its migration edge.`,
+			`\nThe schema changed without a version bump. Run \`bun run local-schema:bump <slug>\` to snapshot v${Num.increment(tip.version)} and scaffold its migration edge.`,
 		)
 	fail("snapshot a new versioned schema and register its migration edge before changing the schema")
 }
@@ -113,7 +113,7 @@ if (baseRefExists) {
 		/\/local-schema-v\d+\.sql$/.test(path),
 	)
 	for (const path of shipped) {
-		const current = `${SNAPSHOT_DIR}/${path.slice(path.lastIndexOf("/") + 1)}`
+		const current = `${SNAPSHOT_DIR}/${path.slice(Num.increment(path.lastIndexOf("/")))}`
 		if (!existsSync(current) || readFileSync(current, "utf8") !== gitShow(path))
 			fail(
 				`the shipped local schema snapshot ${path} changed or disappeared; snapshots are append-only`,
@@ -155,7 +155,8 @@ if (controlTip?.version !== LOCAL_CONTROL_SCHEMA_VERSION || controlTip.digest !=
 if (!Str.includes(`PRAGMA user_version = ${LOCAL_CONTROL_SCHEMA_VERSION};`)(controlSql))
 	fail("control DDL pragma does not match its version identity")
 for (const [index, entry] of LOCAL_CONTROL_SCHEMA_HISTORY.entries()) {
-	if (entry.version !== index + 1) fail("control schema history versions must be sequential from 1")
+	if (entry.version !== Num.increment(index))
+		fail("control schema history versions must be sequential from 1")
 	const snapshot = readFileSync(
 		`packages/local-server/src/schema/control-schema-v${entry.version}.sql`,
 		"utf8",
@@ -164,5 +165,5 @@ for (const [index, entry] of LOCAL_CONTROL_SCHEMA_HISTORY.entries()) {
 }
 
 console.log(
-	`local structural schema manifest is up to date (schema v${LOCAL_SCHEMA_VERSION}, ${LOCAL_SCHEMA_MANIFEST.objects.length} objects, ${LOCAL_SCHEMA_MANIFEST_DIGEST}; ${LOCAL_SCHEMA_HISTORY_TIP + 1} historical identities)`,
+	`local structural schema manifest is up to date (schema v${LOCAL_SCHEMA_VERSION}, ${LOCAL_SCHEMA_MANIFEST.objects.length} objects, ${LOCAL_SCHEMA_MANIFEST_DIGEST}; ${Num.increment(LOCAL_SCHEMA_HISTORY_TIP)} historical identities)`,
 )

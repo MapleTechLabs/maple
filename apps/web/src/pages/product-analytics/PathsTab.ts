@@ -28,7 +28,7 @@ import {
 } from "@maple/views/kit/Table"
 import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, HashSet, Option, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, HashSet, Option, Order, Record as Rec, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { StepBuilder } from "../../kit/FunnelSteps"
 import { anchorNameOf, pathsOf, pathsParamsOf } from "./definition"
@@ -50,8 +50,8 @@ const DIRECTIONS: ReadonlyArray<{ value: PathsDirection; label: string }> = [
 	{ value: "before", label: "Before" },
 ]
 const DEPTHS = Arr.makeBy(PATHS_MAX_DEPTH, (index) => ({
-	value: String(index + 1),
-	label: String(index + 1),
+	value: String(Num.increment(index)),
+	label: String(Num.increment(index)),
 }))
 const BRANCHES = Arr.map([3, 4, 6, PATHS_MAX_BRANCHES], (value) => ({
 	value: String(value),
@@ -127,7 +127,7 @@ type Tally = Readonly<{ name: string; count: number }>
 
 const tally = (rows: ReadonlyArray<PathsRow>, pick: (row: PathsRow) => string): ReadonlyArray<Tally> => {
 	const counts = Arr.reduce(rows, Rec.empty<string, number>(), (totals, row) =>
-		Rec.set(totals, pick(row), (totals[pick(row)] ?? 0) + row.count),
+		Rec.set(totals, pick(row), Num.sum(totals[pick(row)] ?? 0, row.count)),
 	)
 	// The first time a name was seen orders ties, as the Foldkit page's Map did.
 	const names = Arr.dedupe(Arr.map(rows, pick))
@@ -156,7 +156,7 @@ const anchorTotal = (rows: ReadonlyArray<PathsRow>): number =>
 	Arr.reduce(
 		Arr.filter(rows, (row) => row.hop === 1),
 		0,
-		(total, row) => total + row.count,
+		(total, row) => Num.sum(total, row.count),
 	)
 
 const TallyTable = (
@@ -192,7 +192,9 @@ const TallyTable = (
 						),
 						NumericTableCell(h).children(formatNumber(row.count)),
 						NumericTableCell(h).children(
-							options.total === 0 ? "–" : formatPercent(row.count / options.total),
+							options.total === 0
+								? "–"
+								: formatPercent(Num.divideUnsafe(row.count, options.total)),
 						),
 						TableCell(h, "w-px").children(
 							row.name !== PATHS_OTHER &&

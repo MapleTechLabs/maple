@@ -1,5 +1,5 @@
 /** The hosts list's scopes, facets, sort keys and filter: pure, shared by the page, its band and its tests. */
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import { deriveHostStatus, severityLevel } from "../kit/format"
 import type { HostRow } from "../../../queries/infra"
 
@@ -37,7 +37,7 @@ const countFacet = (
 		if (raw === undefined) continue
 		const value = Str.trim(raw)
 		if (value === "") continue
-		counts.set(value, (counts.get(value) ?? 0) + 1)
+		counts.set(value, Num.increment(counts.get(value) ?? 0))
 	}
 	return Arr.sort(
 		Arr.map([...counts.entries()], ([name, count]): HostFacetOption => ({ name, count })),
@@ -55,7 +55,8 @@ export const deriveHostFacets = (hosts: ReadonlyArray<HostRow>): HostFacets => (
 	clouds: countFacet(hosts, (host) => host.cloudProvider),
 })
 
-export const hostPeak = (host: HostRow): number => Math.max(host.cpuPct, host.memoryPct, host.diskPct)
+export const hostPeak = (host: HostRow): number =>
+	Num.ReducerMax.combineAll([host.cpuPct, host.memoryPct, host.diskPct])
 
 export const hostInScope = (host: HostRow, scope: HostScope, reference: string): boolean => {
 	if (scope === "stale") return deriveHostStatus(host.lastSeen, reference) === "ended"

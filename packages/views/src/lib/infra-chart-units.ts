@@ -15,7 +15,7 @@ import {
 	formatRate,
 	formatThroughput,
 } from "@maple/ui/lib/format"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Option, Number as Num, Array as Arr, String as Str } from "effect"
 
 /**
  * Bucket width for the timeseries charts: aim for ~100 points, floored at the
@@ -23,15 +23,20 @@ import { Array as Arr, String as Str } from "effect"
  */
 export function chartBucketSeconds(startTime: string, endTime: string): number {
 	return chartBucketSecondsBetween(
-		new Date(Str.replace(" ", "T")(startTime) + "Z").getTime(),
-		new Date(Str.replace(" ", "T")(endTime) + "Z").getTime(),
+		Option.getOrUndefined(DateTime.make(Str.replace(" ", "T")(startTime) + "Z"))?.epochMilliseconds ??
+			Number.NaN,
+		Option.getOrUndefined(DateTime.make(Str.replace(" ", "T")(endTime) + "Z"))?.epochMilliseconds ??
+			Number.NaN,
 	)
 }
 
 /** {@link chartBucketSeconds} over epoch ms bounds. */
 export const chartBucketSecondsBetween = (startMs: number, endMs: number): number => {
-	const windowSeconds = Math.max((endMs - startMs) / 1000, 300)
-	return Math.max(300, Math.ceil(windowSeconds / 100 / 300) * 300)
+	const windowSeconds = Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 300)
+	return Num.ReducerMax.combine(
+		300,
+		Num.multiply(Math.ceil(Num.divideUnsafe(Num.divideUnsafe(windowSeconds, 100), 300)), 300),
+	)
 }
 
 /** Every value unit an infra chart can carry. Drives unit-aware formatting. */
@@ -54,13 +59,13 @@ export type ChartUnit =
 /** Compact, human duration ("45s", "12m", "3h 20m", "2d 4h"). */
 export function formatSeconds(seconds: number): string {
 	if (!Number.isFinite(seconds) || seconds <= 0) return EMPTY_VALUE
-	if (seconds < 60) return `${Math.round(seconds)}s`
-	const m = Math.floor(seconds / 60)
+	if (seconds < 60) return `${Num.round(seconds, 0)}s`
+	const m = Math.floor(Num.divideUnsafe(seconds, 60))
 	if (m < 60) return `${m}m`
-	const h = Math.floor(m / 60)
-	if (h < 24) return `${h}h ${m % 60}m`
-	const d = Math.floor(h / 24)
-	return `${d}d ${h % 24}h`
+	const h = Math.floor(Num.divideUnsafe(m, 60))
+	if (h < 24) return `${h}h ${Num.remainder(m, 60)}m`
+	const d = Math.floor(Num.divideUnsafe(h, 24))
+	return `${d}d ${Num.remainder(h, 24)}h`
 }
 
 /**
@@ -114,7 +119,7 @@ export function formatSeriesValue(
 	const text = formatValueWithUnit(value, unit)
 	const total = absolute?.totals[series] ?? absolute?.totals[ANY_SERIES] ?? 0
 	return unit === "percent" && absolute != null && total > 0 && Number.isFinite(value)
-		? `${text} · ${formatValueWithUnit(value * total, absolute.unit)}`
+		? `${text} · ${formatValueWithUnit(Num.multiply(value, total), absolute.unit)}`
 		: text
 }
 

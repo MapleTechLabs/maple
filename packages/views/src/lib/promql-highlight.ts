@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { typographyClass } from "../kit/typography.helpers"
 import type { CodeToken } from "../kit/code-editor.helpers"
 
@@ -40,7 +40,7 @@ export const lexPromql = (query: string): ReadonlyArray<PromqlToken> =>
 	Arr.map(Arr.fromIterable(Str.matchAll(LEX)(query)), (match) => {
 		const group = Arr.findFirstIndex(match.slice(1), (text) => text !== undefined)
 		return {
-			kind: KINDS[Option.getOrElse(group, () => KINDS.length - 1)] ?? "other",
+			kind: KINDS[Option.getOrElse(group, () => Num.decrement(KINDS.length))] ?? "other",
 			text: match[0],
 			start: match.index ?? 0,
 		}
@@ -83,7 +83,9 @@ export const PROMQL_AGGREGATIONS: ReadonlySet<string> = new Set([
 const MATCH_OPS = new Set(["=", "!=", "=~", "!~"])
 
 const nextSignificant = (tokens: ReadonlyArray<PromqlToken>, index: number): PromqlToken | undefined =>
-	Arr.findFirst(tokens.slice(index + 1), (token) => token.kind !== "space").pipe(Option.getOrUndefined)
+	Arr.findFirst(tokens.slice(Num.increment(index)), (token) => token.kind !== "space").pipe(
+		Option.getOrUndefined,
+	)
 
 const identClass = (tokens: ReadonlyArray<PromqlToken>, index: number, text: string): string | undefined => {
 	const next = nextSignificant(tokens, index)

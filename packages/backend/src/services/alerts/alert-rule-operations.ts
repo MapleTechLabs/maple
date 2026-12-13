@@ -32,7 +32,19 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations, type AlertDestinationRow, AlertIncidents } from "@maple/db/tables"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Cause, DateTime, Effect, Exit, Fiber, HashSet, Option, Order, Struct } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Cause,
+	DateTime,
+	Effect,
+	Exit,
+	Fiber,
+	HashSet,
+	Option,
+	Order,
+	Struct,
+} from "effect"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
@@ -44,6 +56,7 @@ import { makePersistenceError } from "./alert-persistence"
 import { resolveSignalDisplay } from "./alert-signal-display"
 import {
 	isGroupedPlan,
+	tracksAbsentGroups,
 	makeAlertValidationError as makeValidationError,
 	managedRuleMessage,
 	perServiceRules,
@@ -62,7 +75,6 @@ import {
 	decodeAlertRuleIdSync,
 	decodeIsoDateTimeStringSync,
 	EMPTY_OBSERVATION,
-	ruleStructureChanged,
 	type EvaluatedRule,
 } from "./alert-service-shared"
 
@@ -85,6 +97,12 @@ const MAX_PREVIEW_BUCKETS = 1500
 // Previews of raw SQL run under the longest interval's limit: they read many windows at
 // once, and say whether one check fits the rule's own limit through `queryTiming`.
 const PREVIEW_RAW_INTERVAL_MINUTES = 60
+
+/** The rule as it would judge an empty window with alert-on-no-data off: a skipped check. */
+const skippingNoData = (rule: NormalizedRule): NormalizedRule => ({
+	...rule,
+	compiledPlan: new CompiledAlertQueryPlan({ ...rule.compiledPlan, noDataBehavior: "skip" }),
+})
 
 /**
  * Rule operations that cross persistence, evaluation, and notification dispatch: `updateRule`,
@@ -149,11 +167,9 @@ export const makeAlertRuleOperations = (options: {
 		}
 		const oldNormalized = yield* normalizeRuleRow(oldRow)
 		const newNormalized = yield* normalizeRule(orgId, request)
-		const result = yield* upsertRuleRow(orgId, userId, ruleId, request)
+		// The write decides a fresh start under the rule lock and forgets the rule's groups with it.
+		const { document: result, startsFresh } = yield* upsertRuleRow(orgId, userId, ruleId, request)
 
-		const startsFresh =
-			(oldNormalized.enabled && !newNormalized.enabled) ||
-			ruleStructureChanged(oldNormalized, newNormalized)
 		if (startsFresh) {
 			// Switched off, or the evaluation mode changed: resolve all and let the scheduler
 			// re-evaluate fresh, which also ends a quiet a resolve by hand left behind.
@@ -237,16 +253,22 @@ export const makeAlertRuleOperations = (options: {
 			// wins so the test reflects what the scheduler would fire on.
 			const allResults = yield* evaluateRule(orgId, normalized)
 			const excludeSet = HashSet.fromIterable(normalized.excludeServiceNames)
-			const results = isGroupedPlan(normalized.compiledPlan)
-				? Arr.filter(allResults, (r) => !HashSet.has(excludeSet, r.groupKey))
-				: allResults
+			// A rule that watches its groups fires for one it has seen. A test has seen none,
+			// so an empty result reads as no data, not as a breach under no group.
+			const tracked = tracksAbsentGroups(normalized.compiledPlan)
+			const results = Arr.filter(
+				allResults,
+				(r) =>
+					!(isGroupedPlan(normalized.compiledPlan) && HashSet.has(excludeSet, r.groupKey)) &&
+					!(tracked && r.evaluation.derivedFromNoData),
+			)
 			const breached = Option.getOrUndefined(
 				Arr.findFirst(results, (r) => r.evaluation.status === "breached"),
 			)
 			evaluation =
 				breached?.evaluation ??
 				results[0]?.evaluation ??
-				applyEvaluationLogic(normalized, EMPTY_OBSERVATION)
+				applyEvaluationLogic(tracked ? skippingNoData(normalized) : normalized, EMPTY_OBSERVATION)
 		}
 
 		if (sendNotification) {
@@ -269,7 +291,8 @@ export const makeAlertRuleOperations = (options: {
 				enabledDestinations,
 				({ id: destinationId, row: destination }) =>
 					sendImmediateNotification(destination, {
-						deliveryKey: `${orgId}:${destinationId}:rule-test`,
+						// One key per press: a provider deduping on it would swallow a repeated test.
+						deliveryKey: `${orgId}:${destinationId}:rule-test:${makeUuid()}`,
 						ruleId: decodeAlertRuleIdSync(makeUuid()),
 						ruleName: normalized.name,
 						groupKey: null,
@@ -307,7 +330,7 @@ export const makeAlertRuleOperations = (options: {
 		orgId: OrgId,
 		rule: NormalizedRule,
 	) {
-		const probeLimitMs = alertQueryLimits(PREVIEW_RAW_INTERVAL_MINUTES).timeSeconds * 1000
+		const probeLimitMs = Num.multiply(alertQueryLimits(PREVIEW_RAW_INTERVAL_MINUTES).timeSeconds, 1000)
 		const probeNow = yield* now
 		const endMs = snapAlertWindowEndMs(probeNow)
 		const source = yield* planEvaluateSource(rule.compiledPlan, {
@@ -317,14 +340,17 @@ export const makeAlertRuleOperations = (options: {
 		const startedAt = yield* now
 		const exit = yield* Effect.exit(
 			queryEngine.evaluate(systemTenant(orgId, ALERTING_SYSTEM_USER_ID), {
-				startTime: formatWarehouseDateTime(endMs - rule.windowMinutes * 60_000),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(endMs, Num.multiply(rule.windowMinutes, 60_000)),
+				),
 				endTime: formatWarehouseDateTime(endMs),
 				source,
 				reducer: rule.compiledPlan.reducer,
 				sampleCountStrategy: rule.compiledPlan.sampleCountStrategy,
 			}),
 		)
-		const elapsedMs = (yield* now) - startedAt
+		const currentTimeMs = yield* now
+		const elapsedMs = Num.subtract(currentTimeMs, startedAt)
 		const failure = Exit.isFailure(exit)
 			? Option.match(Cause.findErrorOption(exit.cause), {
 					onNone: () => "other" as const,
@@ -351,7 +377,7 @@ export const makeAlertRuleOperations = (options: {
 			failure,
 			probeLimitMs,
 			intervalMinutes,
-			limitMs: alertQueryLimits(intervalMinutes).timeSeconds * 1000,
+			limitMs: Num.multiply(alertQueryLimits(intervalMinutes).timeSeconds, 1000),
 			// Within the window, since validation refuses a longer interval.
 			fitsIntervalMinutes:
 				failure === null
@@ -413,7 +439,7 @@ export const makeAlertRuleOperations = (options: {
 			plan.kind === "raw_sql" ? probeQueryTiming(orgId, normalized) : Effect.undefined,
 		)
 
-		const windowMs = normalized.windowMinutes * 60_000
+		const windowMs = Num.multiply(normalized.windowMinutes, 60_000)
 		const requestedStartMs = parseWarehouseDateTime(request.startTime)
 		const requestedEndMs = parseWarehouseDateTime(request.endTime)
 		if (
@@ -427,12 +453,15 @@ export const makeAlertRuleOperations = (options: {
 		// Tumbling windows aligned to the epoch — the same alignment the CH
 		// timeseries bucketing (toStartOfInterval) uses, so the preview grid
 		// lines up with the rows evaluateSeries returns.
-		const endMs = Math.floor(requestedEndMs / windowMs) * windowMs
-		const alignedStartMs = Math.floor(requestedStartMs / windowMs) * windowMs
+		const endMs = Num.multiply(Math.floor(Num.divideUnsafe(requestedEndMs, windowMs)), windowMs)
+		const alignedStartMs = Num.multiply(
+			Math.floor(Num.divideUnsafe(requestedStartMs, windowMs)),
+			windowMs,
+		)
 		const maxBuckets = MAX_PREVIEW_BUCKETS
-		const minStartMs = endMs - maxBuckets * windowMs
-		const startMs = Math.max(alignedStartMs, minStartMs)
-		if (endMs - startMs < windowMs) {
+		const minStartMs = Num.subtract(endMs, Num.multiply(maxBuckets, windowMs))
+		const startMs = Num.ReducerMax.combine(alignedStartMs, minStartMs)
+		if (Num.subtract(endMs, startMs) < windowMs) {
 			return yield* makeValidationError("Preview range must span at least one evaluation window")
 		}
 		const truncatedToStart =
@@ -441,7 +470,7 @@ export const makeAlertRuleOperations = (options: {
 				: null
 
 		const bucketStarts: number[] = []
-		for (let t = startMs; t + windowMs <= endMs; t += windowMs) {
+		for (let t = startMs; Num.sum(t, windowMs) <= endMs; t = Num.sum(t, windowMs)) {
 			bucketStarts.push(t)
 		}
 
@@ -449,7 +478,7 @@ export const makeAlertRuleOperations = (options: {
 		// provisional bucket keyed at endMs so the chart reaches "now" instead of
 		// dropping up to a full window of the freshest data. Its rows land in the
 		// epoch-aligned bucket starting at endMs, so the series query just extends.
-		const hasPartialBucket = requestedEndMs - endMs >= 60_000
+		const hasPartialBucket = Num.subtract(requestedEndMs, endMs) >= 60_000
 		const queryEndMs = hasPartialBucket ? requestedEndMs : endMs
 		const pointBuckets = hasPartialBucket ? Arr.append(bucketStarts, endMs) : bucketStarts
 
@@ -547,7 +576,7 @@ export const makeAlertRuleOperations = (options: {
 			if (charted.failure !== null) {
 				const timing = yield* Fiber.join(queryTiming)
 				return new AlertRulePreviewResponse({
-					bucketSeconds: windowMs / 1000,
+					bucketSeconds: Num.divideUnsafe(windowMs, 1000),
 					windowMinutes: normalized.windowMinutes,
 					threshold: normalized.threshold,
 					thresholdUpper: normalized.thresholdUpper,
@@ -591,16 +620,16 @@ export const makeAlertRuleOperations = (options: {
 			sampleCount: 0,
 			hasData: false,
 		}
-		const iso = (ms: number) => decodeIsoDateTimeStringSync(new Date(ms).toISOString())
+		const iso = (ms: number) => decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
-		// The scheduler never evaluates a group that is missing from a tick; with
+		// A rule with a group-by that alerts on no data checks a group it has seen as an
+		// empty window once it goes missing; before its first data it is not a group yet.
+		const tracked = tracksAbsentGroups(plan)
+		// Any other grouped rule never evaluates a group that is missing from a tick; with
 		// alert-on-no-data it breaches only when the whole result is empty, under the
 		// engine's ungrouped key. Model both so per-group gaps do not read as breaches.
-		const groupedAlert = isGroupedPlan(plan) && plan.noDataBehavior === "alert"
-		const skipGapsRule: NormalizedRule = {
-			...normalized,
-			compiledPlan: new CompiledAlertQueryPlan({ ...plan, noDataBehavior: "skip" }),
-		}
+		const groupedAlert = isGroupedPlan(plan) && plan.noDataBehavior === "alert" && !tracked
+		const skipGapsRule = skippingNoData(normalized)
 		const emptyKey = toStorageGroupKey(plan, ENGINE_UNGROUPED_GROUP_KEY)
 		if (groupedAlert && !obsByGroup.has(emptyKey)) {
 			const emptyTicks = Arr.filter(
@@ -616,6 +645,16 @@ export const makeAlertRuleOperations = (options: {
 				const isEmptyResultSeries = groupedAlert && groupKey === emptyKey && buckets.size === 0
 				const tickHasData = (bucketMs: number) =>
 					Arr.some([...obsByGroup.values()], (other) => other.get(bucketMs)?.hasData === true)
+				const firstReported = Arr.findFirst(
+					pointBuckets,
+					(bucketMs) => buckets.get(bucketMs)?.hasData === true,
+				)
+				const notYetSeen = (bucketMs: number) =>
+					tracked &&
+					Option.match(firstReported, {
+						onNone: () => true,
+						onSome: (first) => bucketMs < first,
+					})
 				// Every window in the grid, judged by the same `applyEvaluationLogic`
 				// the scheduler runs per tick — no-data windows included, filled from
 				// `NO_DATA` so a gap is an evaluated skip rather than a missing point.
@@ -631,7 +670,7 @@ export const makeAlertRuleOperations = (options: {
 									status: "healthy",
 								}
 							: applyEvaluationLogic(normalized, NO_DATA)
-						: groupedAlert && !buckets.has(bucketMs)
+						: (groupedAlert && !buckets.has(bucketMs)) || notYetSeen(bucketMs)
 							? applyEvaluationLogic(skipGapsRule, NO_DATA)
 							: applyEvaluationLogic(normalized, obs)
 					return {
@@ -688,7 +727,7 @@ export const makeAlertRuleOperations = (options: {
 
 		const timing = yield* Fiber.join(queryTiming)
 		return new AlertRulePreviewResponse({
-			bucketSeconds: windowMs / 1000,
+			bucketSeconds: Num.divideUnsafe(windowMs, 1000),
 			windowMinutes: normalized.windowMinutes,
 			threshold: normalized.threshold,
 			thresholdUpper: normalized.thresholdUpper,

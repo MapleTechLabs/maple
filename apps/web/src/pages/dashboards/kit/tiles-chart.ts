@@ -3,6 +3,7 @@
 // BOUNDARY: chart tiles render whatever their endpoint answered; rows are untyped query results.
 import { AreaChart } from "@maple/views/kit/charts/AreaChart"
 import { BarChart } from "@maple/views/kit/charts/BarChart"
+import { hiddenChartKeys } from "@maple/views/charts/timeseries-legend"
 import { bucketBarSeries } from "@maple/views/charts/bar-chart"
 import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
 import * as Chart from "@maple/views/charts/chart"
@@ -14,17 +15,29 @@ import { HeatmapChart } from "@maple/views/kit/charts/HeatmapChart"
 import { HistogramChart } from "@maple/views/kit/charts/HistogramChart"
 import { PathsChart } from "@maple/views/kit/charts/PathsChart"
 import { PieChart } from "@maple/views/kit/charts/PieChart"
-import { hoistedSeries, type RateBasis } from "@maple/views/charts/timeseries"
+import {
+	bucketSecondsOf,
+	hoistedSeries,
+	normaliseRows,
+	type RateBasis,
+	scaleRates,
+	seriesDefinitionsOf,
+} from "@maple/views/charts/timeseries"
+import { asFiniteNumber } from "@maple/views/charts/timeseries-rows"
+import { findFirstPartialIndex } from "@maple/views/charts/plot/partial-buckets"
+import { formatValueByUnit } from "@maple/ui/lib/format"
 import type { TimeseriesAxisSpec } from "@maple/views/charts/chart-spec"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { validateCssColor } from "@maple/ui/lib/sanitizers"
 import { type ChartSkeletonVariant } from "@maple/views/kit/chart-skeleton.helpers"
 import { type ChartCategory, chartCategoryOf } from "../model/kit/chart-registry"
-import { chartRuntimeFailedState, widgetEmptyState, widgetFrame } from "./tile-shell"
+import { chartRuntimeFailedState, headerLegendState, widgetEmptyState, widgetFrame } from "./tile-shell"
 import type { TileContext, TileWidget } from "./tiles"
+import { PlotLayers } from "../../../kit/ServiceMetricsGrid"
+import { type PlottedOverlays, plottedOverlays } from "./tile-overlay-view"
 import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
-import { Array as Arr, Predicate, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Predicate, Record as Rec } from "effect"
 import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -145,6 +158,52 @@ const axisSpecOf = (widget: Widget, theme: ThemeColors): TimeseriesAxisSpec => (
 	fitYAxisToData: widget.display.yAxis?.fitYAxisToData === true,
 })
 
+/** What the surface's overlays reserve and draw on this tile's plot; none on a tile that carries none. */
+const plottedOf = <M>(
+	h: Html.H<M>,
+	ctx: TileContext<M>,
+	widget: Widget,
+	data: Rows,
+	nowMs: number,
+): Option.Option<PlottedOverlays<M>> =>
+	Option.map(Option.fromUndefinedOr(ctx.overlays), (overlays) =>
+		plottedOverlays(h, {
+			overlays,
+			rows: primitiveRows(data),
+			scope: widget.id,
+			unit: widget.display.unit,
+			timeZone: ctx.timeZone,
+			nowMs,
+		}),
+	)
+
+/** Exemplars stretch the y axis's soft top; a soft top the widget set itself is never lowered. */
+export const stretchedAxis = (axis: TimeseriesAxisSpec, softMax: number | undefined): TimeseriesAxisSpec =>
+	softMax === undefined
+		? axis
+		: { ...axis, softMax: Num.ReducerMax.combine(softMax, axis.softMax ?? softMax) }
+
+const softMaxOf = <M>(plotted: Option.Option<PlottedOverlays<M>>): number | undefined =>
+	Option.getOrUndefined(Option.flatMapNullishOr(plotted, (drawn) => drawn.softMax))
+
+const marginTopOf = <M>(plotted: Option.Option<PlottedOverlays<M>>): number | undefined =>
+	Option.getOrUndefined(Option.flatMapNullishOr(plotted, (drawn) => drawn.marginTop))
+
+/**
+ * The layers sit beside the chart, in a box the chart fills, so the plot geometry lines up as is.
+ * A tile that reads overlays has the box from its first render: a late answer never remounts the chart.
+ */
+const withOverlays = <M>(
+	h: Html.H<M>,
+	ctx: TileContext<M>,
+	plotted: Option.Option<PlottedOverlays<M>>,
+	chart: View.Content<M>,
+): View.Content<M> =>
+	Option.match(plotted, {
+		onNone: () => chart,
+		onSome: (drawn) => PlotLayers(h, chart, drawn.layers(ctx.chart)),
+	})
+
 const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render: Render) => {
 	const display = widget.display
 	const presentation = display.chartPresentation
@@ -160,46 +219,62 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 		case "line":
 		case "area": {
 			if (theme === null || ctx.nowMs === null) return ChartSkeleton(h, render.category)
-			return AreaChart(h, {
-				...common,
-				chartId: widget.id,
-				data: primitiveRows(data),
-				theme,
-				unit: display.unit,
-				rateBasis: rateBasisOf(widget.dataSource),
-				timeZone: ctx.timeZone,
-				nowMs: ctx.nowMs,
-				className,
-				showTooltip: tooltip !== "hidden",
-				legend: render.legend ?? "hidden",
-				mark: render.category,
-				...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
-				curveType: display.curveType === "monotone" ? "monotone" : "linear",
-				...(presentation?.showPoints === undefined
-					? undefined
-					: { showPoints: presentation.showPoints }),
-				seriesStats: presentation?.seriesStats === true,
-				axis: axisSpecOf(widget, theme),
-			})
+			const plotted = plottedOf(h, ctx, widget, data, ctx.nowMs)
+			return withOverlays(
+				h,
+				ctx,
+				plotted,
+				AreaChart(h, {
+					...common,
+					chartId: widget.id,
+					data: primitiveRows(data),
+					theme,
+					unit: display.unit,
+					rateBasis: rateBasisOf(widget.dataSource),
+					timeZone: ctx.timeZone,
+					nowMs: ctx.nowMs,
+					className,
+					showTooltip: tooltip !== "hidden",
+					legend: render.legend ?? "hidden",
+					mark: render.category,
+					...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
+					curveType: display.curveType === "monotone" ? "monotone" : "linear",
+					...(presentation?.showPoints === undefined
+						? undefined
+						: { showPoints: presentation.showPoints }),
+					seriesStats: presentation?.seriesStats === true,
+					axis: stretchedAxis(axisSpecOf(widget, theme), softMaxOf(plotted)),
+					reportPlot: ctx.overlays !== undefined,
+					marginTop: marginTopOf(plotted),
+				}),
+			)
 		}
 		case "bar": {
 			if (theme === null || ctx.nowMs === null) return ChartSkeleton(h, "bar")
-			return BarChart(h, {
-				...common,
-				chartId: widget.id,
-				data: primitiveRows(data),
-				theme,
-				unit: display.unit,
-				rateBasis: rateBasisOf(widget.dataSource),
-				timeZone: ctx.timeZone,
-				nowMs: ctx.nowMs,
-				stacked: display.stacked === true,
-				className,
-				showTooltip: tooltip !== "hidden",
-				legend: render.legend ?? "hidden",
-				seriesStats: presentation?.seriesStats === true,
-				axis: axisSpecOf(widget, theme),
-			})
+			const plotted = plottedOf(h, ctx, widget, data, ctx.nowMs)
+			return withOverlays(
+				h,
+				ctx,
+				plotted,
+				BarChart(h, {
+					...common,
+					chartId: widget.id,
+					data: primitiveRows(data),
+					theme,
+					unit: display.unit,
+					rateBasis: rateBasisOf(widget.dataSource),
+					timeZone: ctx.timeZone,
+					nowMs: ctx.nowMs,
+					stacked: display.stacked === true,
+					className,
+					showTooltip: tooltip !== "hidden",
+					legend: render.legend ?? "hidden",
+					seriesStats: presentation?.seriesStats === true,
+					axis: stretchedAxis(axisSpecOf(widget, theme), softMaxOf(plotted)),
+					reportPlot: ctx.overlays !== undefined,
+					marginTop: marginTopOf(plotted),
+				}),
+			)
 		}
 		case "pie":
 			return theme === null
@@ -335,6 +410,35 @@ export const registryChartView = <M>(h: Html.H<M>, inputs: RegistryChartInputs<M
 	})
 }
 
+/** Latest closed-bucket figure for single-series or stacked chart tiles (never sums unstacked lines). */
+const headerReadoutOf = (
+	data: Rows | undefined,
+	category: ChartCategory | undefined,
+	widget: Widget,
+	nowMs: number | null,
+	hiddenKeys: ReadonlyArray<string>,
+): string | undefined => {
+	if (data === undefined || data.length === 0 || nowMs === null) return undefined
+	if (category !== "line" && category !== "area" && category !== "bar") return undefined
+	const prim = category === "bar" ? bucketBarSeries(primitiveRows(data)) : primitiveRows(data)
+	const { definitions } = seriesDefinitionsOf(prim)
+	if (definitions.length === 0) return undefined
+	const isStacked = category !== "line" && widget.display.stacked === true
+	if (definitions.length > 1 && !isStacked) return undefined
+	const hidden = hiddenChartKeys(hiddenKeys, definitions)
+	const keys = Arr.flatMap(definitions, ({ chartKey }) => (hidden.includes(chartKey) ? [] : [chartKey]))
+	const normalised = normaliseRows(prim, definitions)
+	const interval = bucketSecondsOf(normalised)
+	if (interval === undefined) return undefined
+	const scaled = scaleRates(normalised, keys, widget.display.unit, interval, rateBasisOf(widget.dataSource))
+	const firstPartial = findFirstPartialIndex(scaled, { now: nowMs })
+	const closedCount = firstPartial === -1 ? scaled.length : firstPartial
+	const row = scaled[Num.decrement(closedCount)]
+	if (row === undefined) return undefined
+	const total = Arr.reduce(keys, 0, (sum, key) => Num.sum(sum, asFiniteNumber(row[key])))
+	return formatValueByUnit(total, widget.display.unit)
+}
+
 /** One chart widget: the frame, the empty state when nothing is chartable, else the chart. */
 export const chartWidgetTile = <M>(
 	h: Html.H<M>,
@@ -354,7 +458,7 @@ export const chartWidgetTile = <M>(
 	const isTimeseries = category === "line" || category === "area" || category === "bar"
 	const hoists = isTimeseries && legend !== "visible" && legend !== "right"
 	const theme = ctx.themeColors
-	const legendItems =
+	const rawLegendItems =
 		!hoists || data === undefined || data.length === 0 || theme === null
 			? undefined
 			: isServiceChart(chartId)
@@ -368,6 +472,27 @@ export const chartWidgetTile = <M>(
 								: item,
 						)
 					: hoistedSeries(data, theme)
+	const legendItems =
+		rawLegendItems !== undefined && category !== "line" && widget.display.stacked === true
+			? Arr.reverse(rawLegendItems)
+			: rawLegendItems
+	const header =
+		legendItems !== undefined && !isServiceChart(chartId)
+			? headerLegendState(legendItems, ctx.chart)
+			: null
+	const legendInteractive =
+		header === null
+			? undefined
+			: {
+					visible: header.visible,
+					focusedKey: header.focusedKey,
+					pinnedKey: ctx.chart.highlightedKey,
+					onMessage: ctx.onChart,
+				}
+	const headerReadout =
+		category !== undefined && !isServiceChart(chartId)
+			? headerReadoutOf(data, category, widget, ctx.nowMs, ctx.chart.hiddenKeys)
+			: undefined
 	// A tile that needs the chart runtime says it failed even while its data is still loading.
 	const runtimeFailed =
 		category !== undefined &&
@@ -376,6 +501,8 @@ export const chartWidgetTile = <M>(
 	const options_ = frame(ctx, widget, {
 		loadingSkeleton: runtimeFailed ? chartRuntimeFailedState(h, ctx.reloadPage ?? null) : skeleton,
 		legendItems,
+		legendInteractive,
+		headerReadout,
 	})
 	const linkable =
 		ctx.isLinkedCursor === true &&
@@ -406,7 +533,7 @@ export const chartWidgetTile = <M>(
 					]
 		return [
 			wrapLinked(
-				chartView(h, ctx, widget, {
+				chartView(h, header === null ? ctx : { ...ctx, chart: header.chart }, widget, {
 					category,
 					data,
 					className: options.className ?? chartFrameClass("fill"),

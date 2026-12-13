@@ -15,8 +15,10 @@
 //
 // Traces, logs, and Effect metric snapshots are flushed together.
 
-import { Cause, Duration, Effect, Layer, Option, Scope, Tracer } from "effect"
+import type { MapleRegion } from "@maple/browser-session/region"
+import { Cause, Duration, Effect, Layer, Number as Num, Option, Scope, Tracer } from "effect"
 import { FetchHttpClient } from "effect/http"
+import { closeWithin } from "../shared/close-within.js"
 import {
 	buildResolved,
 	fetchTransport,
@@ -29,22 +31,24 @@ import {
 	runFlush,
 	makeSignalState,
 } from "../shared/flush-core.js"
+import { type DropOptions, makeDropReporter } from "../shared/export-drop.js"
 import { type LogBuffer, makeLogBuffer } from "../shared/flushable-logger.js"
 import { makeMetricBuffer } from "../shared/flushable-metrics.js"
 import { makeSpanBuffer, type SpanBuffer } from "../shared/flushable-tracer.js"
-import type { MapleSpanOptions } from "../shared/span-options.js"
-import { closeWithin } from "../shared/close-within.js"
+import { makeHeadSampler, type MapleSamplingOptions } from "../shared/head-sampler.js"
 import { makeNoOpNotice } from "../shared/no-op-notice.js"
+import type { MapleSpanOptions } from "../shared/span-options.js"
 import { makeSpanTimeline, type SpanTimeline } from "../shared/span-timeline.js"
 import { SDK_VERSION } from "../version.js"
+import { resolveTraceSampleRate } from "./config.js"
 import { profilerLayer, type ProfilingOptions } from "./profiling.js"
 import { resolveResource } from "./resource.js"
-import type { MapleRegion } from "@maple/browser-session/region"
+import { readProcessEnv } from "./runtime-detect.js"
 
 /** Default auto-flush cadence (ms), matching `Otlp.layerJson`'s 5s export interval. */
 const DEFAULT_AUTO_FLUSH_MS = 5_000
 
-export interface MapleFlushableConfig extends MapleSpanOptions {
+export interface MapleFlushableConfig extends MapleSpanOptions, MapleSamplingOptions, DropOptions {
 	/**
 	 * Service name reported in traces, logs, and metrics. Falls back to `OTEL_SERVICE_NAME`,
 	 * then `"unknown"`.
@@ -162,7 +166,7 @@ const makeProfiler = (
 		return scope === undefined ? Effect.void : closeWithin(scope, PROFILER_SHUTDOWN_TIMEOUT)
 	})
 	const release = Effect.suspend(() => {
-		holders -= 1
+		holders = Num.decrement(holders)
 		return holders === 0 ? stopActive : Effect.void
 	})
 	const layer = Layer.effectDiscard(
@@ -173,7 +177,7 @@ const makeProfiler = (
 			// builds at once start exactly one profiler.
 			const first = yield* Effect.acquireRelease(
 				Effect.sync(() => {
-					holders += 1
+					holders = Num.increment(holders)
 					return holders === 1
 				}),
 				() => release,
@@ -225,8 +229,20 @@ const makeProfiler = (
 }
 
 export const make = (config: MapleFlushableConfig = {}): FlushableTelemetry => {
-	const spans: SpanBuffer = makeSpanBuffer(config)
-	const logs: LogBuffer = makeLogBuffer({ excludeLogSpans: config.excludeLogSpans })
+	// `make` may run at module scope, so the environment is read at the first root span.
+	const sampler = makeHeadSampler(
+		() => config.traceSampleRate ?? resolveTraceSampleRate(readProcessEnv(globalThis)),
+	)
+	const reportDrop = makeDropReporter({ onDrop: config.onDrop, logPrefix: "[MapleServerSDK]" })
+	const spans: SpanBuffer = makeSpanBuffer({
+		...config,
+		onFull: reportDrop("traces", "queue_full"),
+		sampler,
+	})
+	const logs: LogBuffer = makeLogBuffer({
+		excludeLogSpans: config.excludeLogSpans,
+		onFull: reportDrop("logs", "queue_full"),
+	})
 	const metrics = makeMetricBuffer()
 	const profiling =
 		config.profiling === true ? {} : config.profiling === false ? undefined : config.profiling
@@ -295,6 +311,7 @@ export const make = (config: MapleFlushableConfig = {}): FlushableTelemetry => {
 				metricsState,
 				transport: fetchTransport,
 				logPrefix: "[MapleServerSDK]",
+				reportDrop,
 				onNoOp: noOpNotice,
 				mode,
 			})

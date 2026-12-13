@@ -12,14 +12,24 @@
  * an active mutant short-circuits the checks of the mutants after it at its site.)
  *
  * Under the dry run (no active mutant) each judged test records its work to `MAPLE_ORACLE_WORK_FILE`;
- * under a mutant run it reads the record back and fails past the bound. Without that variable, or
- * outside Stryker, nothing is counted or judged.
+ * under a mutant run it reads the record back and fails past the bound, or fails when the record is
+ * missing or malformed. Without that variable, or outside Stryker, nothing is counted or judged.
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs"
-import { Array as Arr, Config, Effect, Option, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	Config,
+	Effect,
+	Number as Num,
+	Option,
+	pipe,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 
 /** What StrykerJS keeps on `globalThis.__stryker__` (its default `globalNamespace`). */
-interface StrykerNamespace {
+export interface StrykerNamespace {
 	activeMutant?: string | undefined
 	currentTestId?: string | undefined
 	hitCount?: number | undefined
@@ -33,19 +43,20 @@ declare global {
 const READS_WITH_TEST_ID = 3
 const READS_WITHOUT_TEST_ID = 1
 
+// The count is module-global: judged tests must run one at a time, never concurrent evaluations.
 let reads = 0
-let counting = false
+const counted = new WeakSet<StrykerNamespace>()
 
 /** Count reads of `currentTestId` from now on, keeping whatever value Stryker sets. */
 const install = (ns: StrykerNamespace): void => {
-	if (counting) return
-	counting = true
+	if (counted.has(ns)) return
+	counted.add(ns)
 	let current = ns.currentTestId
 	Object.defineProperty(ns, "currentTestId", {
 		configurable: true,
 		enumerable: true,
 		get: () => {
-			reads += 1
+			reads = Num.increment(reads)
 			return current
 		},
 		set: (value: string | undefined) => {
@@ -56,19 +67,65 @@ const install = (ns: StrykerNamespace): void => {
 
 /** The site evaluations so far: `stryCov` calls (from the reads) plus the active mutant's hits. */
 const evaluations = (ns: StrykerNamespace, dry: boolean): number =>
-	reads / (dry ? READS_WITH_TEST_ID : READS_WITHOUT_TEST_ID) + (ns.hitCount ?? 0)
+	Num.sum(Num.divideUnsafe(reads, dry ? READS_WITH_TEST_ID : READS_WITHOUT_TEST_ID), ns.hitCount ?? 0)
 
 const workFile = Config.option(Config.NonEmptyString("MAPLE_ORACLE_WORK_FILE"))
 
-const baselines = (path: string): Readonly<Record<string, number>> =>
+/** A mutant run cannot judge a test: the dry run's record is missing or malformed. */
+export class WorkBaselineError extends Schema.TaggedError<WorkBaselineError>()(
+	"@maple/oracle/WorkBaselineError",
+	{ message: Schema.String },
+) {}
+
+const COUNT = /^\d+(\.\d+)?$/
+
+/** A key as the work file writes it: `%`, tab, CR and newline percent-encoded, so a line stays two fields. */
+export const encodeKey = (key: string): string =>
+	pipe(
+		key,
+		Str.replaceAll("%", "%25"),
+		Str.replaceAll("\t", "%09"),
+		Str.replaceAll("\n", "%0A"),
+		Str.replaceAll("\r", "%0D"),
+	)
+
+/** The dry run's record: one `key<TAB>work` line per judged test (keys as `encodeKey` writes them), the last line per key winning. */
+export const parseBaselines = (
+	text: string,
+): Effect.Effect<Readonly<Record<string, number>>, WorkBaselineError> =>
+	Effect.map(
+		Effect.forEach(
+			Arr.filter(
+				Arr.map(Str.split(text, "\n"), (line, i) => [line, Num.increment(i)] as const),
+				([line]) => line !== "",
+			),
+			([line, n]) => {
+				const fields = Str.split(line, "\t")
+				const [key, count] = fields
+				// 400 nines match COUNT but parse to Infinity, which no work could exceed.
+				const work = count !== undefined && COUNT.test(count) ? Number(count) : Number.NaN
+				return fields.length === 2 && key !== undefined && key !== "" && Number.isFinite(work)
+					? Effect.succeed([key, work] as const)
+					: Effect.fail(
+							new WorkBaselineError({
+								message: `line ${n} of the work file is not "key<TAB>count"`,
+							}),
+						)
+			},
+		),
+		Rec.fromEntries,
+	)
+
+const baselineOf = (path: string, key: string): Effect.Effect<number, WorkBaselineError> =>
 	existsSync(path)
-		? Rec.fromEntries(
-				Arr.flatMap(Str.split(readFileSync(path, "utf8"), "\n"), (line) => {
-					const [key, count] = Str.split(line, "\t")
-					return key === undefined || count === undefined ? [] : [[key, Number(count)] as const]
-				}),
+		? Effect.flatMap(parseBaselines(readFileSync(path, "utf8")), (all) =>
+				Effect.fromOption(Rec.get(all, encodeKey(key))).pipe(
+					Effect.mapError(
+						() => new WorkBaselineError({ message: `the dry run recorded no work for "${key}"` }),
+					),
+				),
 			)
-		: {}
+		: Effect.fail(new WorkBaselineError({ message: "the work file is missing: run the dry run first" }))
 
 /** How a judged test's work compares with the unmodified code's. */
 export type Judgement =
@@ -79,37 +136,35 @@ export type Judgement =
 
 /**
  * Run `effect`, counting its site evaluations, and record or judge them under `key`: recorded under
- * the dry run, judged against the recording under a mutant run, off otherwise.
+ * the dry run, judged against the recording under a mutant run (failing closed when the recording is
+ * missing or malformed), off otherwise.
  */
 export const bounded = <A, E, R>(
 	key: string,
 	ratio: number,
 	effect: Effect.Effect<A, E, R>,
-): Effect.Effect<readonly [A, Judgement], E, R> =>
+): Effect.Effect<readonly [A, Judgement], E | WorkBaselineError, R> =>
 	Effect.flatMap(
 		Effect.orElseSucceed(workFile, () => Option.none<string>()),
-		(path) => {
+		(path): Effect.Effect<readonly [A, Judgement], E | WorkBaselineError, R> => {
 			const ns = globalThis.__stryker__
 			if (Option.isNone(path) || ns === undefined)
 				return Effect.map(effect, (a) => [a, { _tag: "Off" }] as const)
 			install(ns)
 			const dry = ns.activeMutant === undefined
 			const start = evaluations(ns, dry)
-			return Effect.map(effect, (a): readonly [A, Judgement] => {
-				const work = evaluations(ns, dry) - start
+			return Effect.flatMap(effect, (a) => {
+				const work = Num.subtract(evaluations(ns, dry), start)
 				if (dry) {
-					appendFileSync(path.value, `${key}\t${work}\n`)
-					return [a, { _tag: "Recorded", work }]
+					appendFileSync(path.value, `${encodeKey(key)}\t${work}\n`)
+					return Effect.succeed([a, { _tag: "Recorded", work }] as const)
 				}
-				return Option.match(Rec.get(baselines(path.value), key), {
-					onNone: () => [a, { _tag: "Off" }],
-					onSome: (baseline) => [
-						a,
-						work > ratio * baseline
-							? { _tag: "Exceeded", work, baseline }
-							: { _tag: "Within", work, baseline },
-					],
-				})
+				return Effect.map(baselineOf(path.value, key), (baseline): readonly [A, Judgement] => [
+					a,
+					work > Num.multiply(ratio, baseline)
+						? { _tag: "Exceeded", work, baseline }
+						: { _tag: "Within", work, baseline },
+				])
 			})
 		},
 	)

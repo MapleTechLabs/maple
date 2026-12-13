@@ -54,6 +54,10 @@
 		"maple/no-try-catch": "error",
 		"maple/no-yield-in-loop": "error",
 		"maple/no-date-parse": "error",
+		// In Effect workspace sources and modules importing Effect, including synchronous callbacks.
+		"maple/no-native-date": "error",
+		"maple/no-native-math": "error",
+		"maple/no-native-arithmetic": "error",
 		// Event cancels in a Stream stage run after the dispatch (scripts/oxlint-plugins/event-rules.mjs).
 		"maple/no-late-event-cancel": "error",
 		"typescript/no-explicit-any": "error",
@@ -80,6 +84,19 @@
 		"require-yield": "off"
 	},
 	"overrides": [
+		// Benchmarks deliberately measure host operations. Tests can calculate expected values independently.
+		{
+			"files": ["**/bench/**", "**/bench-harness.ts"],
+			"rules": {
+				"maple/no-native-date": "off",
+				"maple/no-native-math": "off",
+				"maple/no-native-arithmetic": "off"
+			}
+		},
+		{
+			"files": ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"],
+			"rules": { "maple/no-native-arithmetic": "off" }
+		},
 		// Effect AI toolkits live in apps/ai, apps/security-audit, and packages/ai-platform; elsewhere `toLayer` is Effect UI's Query and Command services.
 		{
 			"files": ["apps/ai/**", "apps/security-audit/**", "packages/ai-platform/**"],
@@ -546,11 +563,46 @@
 			"files": ["**/*.scene.test.ts"],
 			"rules": { "maple/no-scene-cast": "error" }
 		},
-		// Oracles are never skipped, quarantined or focused. An e2e oracle may gate on its warehouse being up.
+		// Oracles, properties, fuzzers, simulations and models are never skipped, quarantined or focused.
+		// An e2e oracle may gate on its warehouse being up.
 		{
-			"files": ["**/*.oracle.test.ts", "**/*.effect-oracle.test.ts", "**/*.effect-oracle.*.test.ts"],
+			"files": [
+				"**/*.oracle.test.ts",
+				"**/*.effect-oracle.test.ts",
+				"**/*.effect-oracle.*.test.ts",
+				"**/*.property.test.ts",
+				"**/*.fuzz.test.ts",
+				"**/*.tear.ts",
+				"**/*.oracle-model.ts"
+			],
 			"excludeFiles": ["**/*.e2e.test.ts"],
 			"rules": { "maple/no-weakened-oracle": "error" }
+		},
+		// A model says what the law owes on its own: it may borrow types, never the code under test.
+		// This replaces the root rule's options, so the root `paths` are repeated here.
+		{
+			"files": ["**/*.oracle-model.ts"],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"paths": [{ "name": "zod", "message": "Use Effect Schema." }],
+						"patterns": [
+							{
+								"group": ["./**", "../**", "!**/*.oracle-model"],
+								"allowTypeImports": true,
+								"message": "An oracle model never imports the code under test. Import types only, or another *.oracle-model file."
+							},
+							// The code under test is reachable by its package path too (`@maple/alerting-core/oncall`).
+							{
+								"group": ["@maple/**", "@maple-dev/**", "!@maple/oracle"],
+								"allowTypeImports": true,
+								"message": "An oracle model never imports Maple code, which may be the code under test. Import types only."
+							}
+						]
+					}
+				]
+			}
 		},
 		// Replaces a source-grepping test: MCP-capable tracers must list the anticipated MCP errors.
 		{

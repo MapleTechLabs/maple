@@ -9,7 +9,7 @@ import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Kbd } from "@maple/views/kit/Display"
 import { SearchInput } from "@maple/views/kit/SearchInput"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { TracesSearch } from "../../route/search"
 import type { Search } from "./list-derive"
 import { spanSearchTextOf, withSpanSearch } from "./list-edits"
@@ -69,7 +69,7 @@ export const SpanSearchBox = SpanSearchBoxDef.make({
 	}),
 	update: {
 		ChangedText: ($, { text }) => {
-			const version = $.model.version + 1
+			const version = Num.increment($.model.version)
 			return $.evolve({ draft: text, draftFor: spanFilterKey($.props.search), version }).run(
 				WaitSpanSearchDebounce.make({ version }),
 			)

@@ -14,7 +14,18 @@
  * made to 60 days after; generated overrides start up to 15 days before it and end after it (the
  * service refuses one that has already ended).
  */
-import { Arbitrary, Array as Arr, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Arbitrary,
+	Array as Arr,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { Gen, Oracle } from "@maple/oracle"
 import {
@@ -63,7 +74,7 @@ interface History {
 	readonly atHours: ReadonlyArray<number>
 }
 
-const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.all({
+const anyHistory: Arbitrary.Arbitrary<History> = Arbitrary.all({
 	kind: Gen.pick(["daily", "weekly"]),
 	handoffHour: Gen.int(0, 23),
 	startHours: Gen.int(-336, 0),
@@ -78,6 +89,49 @@ const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.all({
 	filler: Gen.pick([false, true]),
 	atHours: Arbitrary.array(Gen.int(0, 1440), { minLength: 1, maxLength: 3 }),
 })
+
+/** A plan for one targeted zone: offsets in hours from the first instant. */
+interface Zone {
+	readonly kind: "cut" | "bound" | "none"
+	readonly before: number
+	readonly length: number
+	readonly after: number
+	readonly lead: number
+}
+
+// Two of five histories plant an edge the runs (12, each on a fresh database) would rarely hit:
+// a long override cut more than 15 days past the instant, or one starting just after it.
+const zoneArbitrary: Arbitrary.Arbitrary<Zone> = Arbitrary.all({
+	kind: Gen.pick(["cut", "cut", "bound", "bound", "none"] as const),
+	before: Gen.int(0, 300),
+	length: Gen.int(1000, 1400),
+	after: Gen.int(370, 560),
+	lead: Gen.int(1, 3),
+})
+
+const planted = (h: History, zone: Zone): History => {
+	const at = h.atHours[0] ?? 0
+	if (zone.kind === "cut")
+		return {
+			...h,
+			overrides: [
+				...Arr.take(h.overrides, 2),
+				{ user: "user_ben", startHalfHours: 2 * (at - zone.before), lengthHours: zone.length },
+				{ user: "user_chen", startHalfHours: 2 * (at + zone.after), lengthHours: 48 },
+			],
+		}
+	if (zone.kind === "bound")
+		return {
+			...h,
+			overrides: [{ user: "user_ana", startHalfHours: 2 * (at + zone.lead), lengthHours: 6 }],
+		}
+	return h
+}
+
+const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.map(
+	Arbitrary.all({ history: anyHistory, zone: zoneArbitrary }),
+	({ history, zone }) => planted(history, zone),
+)
 
 // ---- plan ----
 
@@ -99,7 +153,7 @@ const resolve = (h: History): Plan => {
 	// The service refuses an override that has already ended: start it late enough to end after T0.
 	const overrides = Arr.map(h.overrides, (o) => {
 		const length = o.lengthHours * HOUR_MS
-		const start = Math.max(T0 + o.startHalfHours * (HOUR_MS / 2), T0 + HOUR_MS - length)
+		const start = Num.ReducerMax.combine(T0 + o.startHalfHours * (HOUR_MS / 2), T0 + HOUR_MS - length)
 		return { userId: o.user, startsAt: start, endsAt: start + length }
 	})
 	const filler = h.filler
@@ -146,7 +200,7 @@ const resolve = (h: History): Plan => {
 /** The evaluation's own database, for the raw filler insert. */
 class OracleDb extends Context.Service<OracleDb, TestDb>()("OnCallOracleDb") {}
 
-/** A fresh database, service and clock per evaluation. */
+/** A fresh database and service per evaluation (`Oracle.testLayer` gives each its own `TestClock`). */
 const evaluationLayer = Layer.unwrap(
 	Effect.map(
 		Effect.acquireRelease(
@@ -174,7 +228,6 @@ const evaluationLayer = Layer.unwrap(
 					),
 				),
 				Layer.succeed(OracleDb, db),
-				TestClock.layer(),
 			),
 	),
 )
@@ -218,8 +271,8 @@ const run = (plan: Plan) =>
 					[
 						ORG,
 						schedule.id,
-						new Date(FILLER_FROM).toISOString(),
-						new Date(FILLER_CREATED).toISOString(),
+						DateTime.formatIso(DateTime.makeUnsafe(FILLER_FROM)),
+						DateTime.formatIso(DateTime.makeUnsafe(FILLER_CREATED)),
 					],
 				),
 			)
@@ -294,6 +347,11 @@ Oracle.testLayer(
 				"long override cut weeks past the instant",
 				"layer shift bounded by an override",
 				"gap-free",
+			],
+			// Twelve generated histories miss these on most random seeds; the constructed edges reach them.
+			constructedOnly: [
+				"long override cut weeks past the instant",
+				"layer shift bounded by an override",
 			],
 			constructed: [
 				{

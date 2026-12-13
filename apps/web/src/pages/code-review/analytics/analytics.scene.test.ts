@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Analytics tab's scene and update tests, on the native page.
-import type { CodeReviewAnalytics } from "@maple/domain/http"
+import type { CodeReviewAnalytics, GithubIntegrationStatus } from "@maple/domain/http"
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
@@ -10,7 +10,20 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../../app-requests"
-import { ANALYTICS, GITHUB, NO_ANALYTICS, NOW, ORG, PAYMENTS, WINDOW } from "../fixture-data"
+import {
+	ANALYTICS,
+	GITHUB,
+	GITHUB_ACTIVE,
+	GITHUB_NOT_CONNECTED,
+	GITHUB_QUIET,
+	NO_ANALYTICS,
+	NOW,
+	ORG,
+	PAYMENTS,
+	WINDOW,
+} from "../fixture-data"
+import { TrackCodeReview } from "../kit/Opportunity"
+import { argsOf, settleTracks } from "../settings/scene"
 import { AnalyticsPageNoDeps } from "./AnalyticsPage"
 import {
 	AnalyticsMessage as Msg,
@@ -18,6 +31,8 @@ import {
 	CompleteAnalyticsReloadSpin,
 	ENTRY_MODEL,
 	RefreshCodeReview,
+	RefreshLandingGithub,
+	ReviewLandingOpportunity,
 	type Search,
 } from "./def"
 import { analyticsFixtureProps } from "./fixtures"
@@ -32,6 +47,10 @@ type Given = Readonly<{
 	/** `null` keeps the read pending. */
 	analytics?: CodeReviewAnalytics | LoadFailure | null
 	model?: Partial<AnalyticsModel>
+	github?: GithubIntegrationStatus
+	aiCardGate?: "trial" | "no_plan"
+	/** Leaves the product events the status read asked for pending, to check them. */
+	keepTracks?: boolean
 }>
 
 const isFailure = (value: CodeReviewAnalytics | LoadFailure): value is LoadFailure => "recovery" in value
@@ -40,11 +59,13 @@ const given = (options: Given = {}) =>
 	Effect.gen(function* () {
 		const s = yield* HtmlScene.make(
 			AnalyticsPageNoDeps,
-			analyticsFixtureProps(ORG, { search: options.search }),
+			analyticsFixtureProps(ORG, { search: options.search, aiCardGate: options.aiCardGate }),
 		)
 		s.given({ ...ENTRY_MODEL, ...options.model }, {})
 		s.loaded("window", { window: WINDOW, nowMs: NOW })
-		s.loaded("github", GITHUB)
+		s.loaded("github", options.github ?? GITHUB)
+		s.loaded("grants", null)
+		if (options.keepTracks !== true) settleTracks(s)
 		const analytics = options.analytics === undefined ? ANALYTICS : options.analytics
 		if (analytics === null) {
 			s.keepPending("analytics")
@@ -71,7 +92,9 @@ const story = (options: Given = {}) =>
 		)
 		s.given({ ...ENTRY_MODEL, ...options.model }, {})
 		s.loaded("window", { window: WINDOW, nowMs: NOW })
-		s.loaded("github", GITHUB)
+		s.loaded("github", options.github ?? GITHUB)
+		s.loaded("grants", null)
+		if (options.keepTracks !== true) settleTracks(s)
 		s.loaded("analytics", ANALYTICS)
 		s.loaded("authors", ANALYTICS)
 		s.loaded("chartRuntime", {})
@@ -168,6 +191,131 @@ describe("code review analytics", () => {
 						ShowToast,
 					)
 					s.resolve(ShowToast, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+describe("code review analytics, the review opportunity", () => {
+	const TITLE = "2 repositories opened 40 pull requests this week without a review"
+	const [, PAYMENTS_REPO, DOCS_REPO] = GITHUB_ACTIVE.repositories
+
+	it("with GitHub not connected, an empty window offers to connect it", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({ analytics: NO_ANALYTICS, github: GITHUB_NOT_CONNECTED })
+					s.expect(text("Connect GitHub to review pull requests")).toExist()
+					s.expect(HtmlLocator.role("link", { name: "Connect GitHub" })).toHaveAttribute(
+						"href",
+						"/sources/new?integration=github",
+					)
+					s.expect(text(TITLE)).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("connected with no pull requests this week, an empty window links to the repository choice", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({ analytics: NO_ANALYTICS, github: GITHUB_QUIET })
+					s.expect(text("No reviews in this window")).toExist()
+					s.expect(HtmlLocator.role("link", { name: "Choose repositories" })).toHaveAttribute(
+						"href",
+						"/code-review/settings",
+					)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("the card takes the empty window's place and is reported shown once", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({
+						analytics: NO_ANALYTICS,
+						github: GITHUB_ACTIVE,
+						keepTracks: true,
+					})
+					expect(argsOf(s, "codeReview/Track")).toEqual([
+						{
+							event: "code_review_opportunity_shown",
+							props: { surface: "landing", repos: 2, pull_requests: 40 },
+						},
+					])
+					s.resolve(TrackCodeReview, Component.noop)
+					s.expect(text(TITLE)).toExist()
+					s.expect(text("No reviews in this window")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a later status read reports nothing more", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ github: GITHUB_ACTIVE })
+					assert.isTrue(s.model.opportunity.isShown)
+					s.send(Msg.ArrivedGithub({ status: GITHUB_ACTIVE }))
+					expect(argsOf(s, "codeReview/Track")).toEqual([])
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("the card sits over the loaded analytics too", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({ github: GITHUB_ACTIVE })
+					s.expect(text(TITLE)).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("Review them switches review on for exactly those repositories, then reads the status again", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ github: GITHUB_ACTIVE })
+					s.send(Msg.ClickedReviewOpportunity()).expectExact(ReviewLandingOpportunity)
+					expect(argsOf(s, "codeReview/ReviewLandingOpportunity")).toEqual([
+						{ repositoryIds: [PAYMENTS_REPO!.id, DOCS_REPO!.id] },
+					])
+					assert.strictEqual(s.model.opportunity.phase, "saving")
+					s.resolve(ReviewLandingOpportunity, Msg.SettledReviewOpportunity({ failure: null }))
+					assert.strictEqual(s.model.opportunity.phase, "saved")
+					s.resolve(RefreshLandingGithub, Component.noop)
+					s.send(Msg.ArrivedGithub({ status: GITHUB }))
+					assert.strictEqual(s.model.opportunity.phase, "idle")
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a failed save says so on the card and lets the button try again", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({ analytics: NO_ANALYTICS, github: GITHUB_ACTIVE })
+					s.click(button("Review 2 repositories")).expectExact(ReviewLandingOpportunity)
+					s.resolve(ReviewLandingOpportunity, Msg.SettledReviewOpportunity({ failure }))
+					s.expect(text(failure.message)).toExist()
+					s.expect(button("Review 2 repositories")).toBeDisabled(false)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("without a card on file the card says reviews start once one is added", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({
+						analytics: NO_ANALYTICS,
+						github: GITHUB_ACTIVE,
+						aiCardGate: "trial",
+					})
+					s.expect(text("Reviews start once a card is on file.")).toExist()
+					s.expect(button("Review 2 repositories")).toBeDisabled(false)
 				}),
 			),
 		).resolves.toBeUndefined())

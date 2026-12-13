@@ -5,7 +5,7 @@ import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { renderProfileHotspots } from "../lib/profile-render"
 import { untrustedText } from "../lib/format"
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import {
 	callersOf,
 	diffFunctions,
@@ -167,18 +167,19 @@ const baselineWindowOf = (
 	params: ModeParams,
 	current: Period,
 ): Effect.Effect<Period, McpInvalidInputError> => {
-	const length = parseWarehouseDateTime(current.et) - parseWarehouseDateTime(current.st)
+	const length = Num.subtract(parseWarehouseDateTime(current.et), parseWarehouseDateTime(current.st))
 	const hasBounds = params.compare_start_time !== undefined || params.compare_end_time !== undefined
 	if (!hasBounds && params.compare_version !== undefined) return Effect.succeed(current)
 	const et =
 		params.compare_end_time ??
 		Option.fromUndefinedOr(params.compare_start_time).pipe(
-			Option.map((start) => warehouseDateTime(parseWarehouseDateTime(start) + length)),
+			Option.map((start) => warehouseDateTime(Num.sum(parseWarehouseDateTime(start), length))),
 			Option.getOrElse(() => current.st),
 		)
-	const st = params.compare_start_time ?? warehouseDateTime(parseWarehouseDateTime(et) - length)
-	const ms = parseWarehouseDateTime(et) - parseWarehouseDateTime(st)
-	return ms > 0 && ms <= MCP_SEARCH_MAX_HOURS * HOUR_MS
+	const st =
+		params.compare_start_time ?? warehouseDateTime(Num.subtract(parseWarehouseDateTime(et), length))
+	const ms = Num.subtract(parseWarehouseDateTime(et), parseWarehouseDateTime(st))
+	return ms > 0 && ms <= Num.multiply(MCP_SEARCH_MAX_HOURS, HOUR_MS)
 		? Effect.succeed({ st, et })
 		: Effect.fail(
 				new McpInvalidInputError({
@@ -260,12 +261,12 @@ const NO_STACKS = { stacks: [], totalValue: 0, totalStacks: 0, truncated: false 
 
 /** A stack as the answer carries it: frames with their files and lines, the innermost kept. */
 const clipped = (stack: ProfileStack) => {
-	const omittedFrames = Math.max(0, stack.frames.length - STACK_FRAMES)
+	const omittedFrames = Num.ReducerMax.combine(0, Num.subtract(stack.frames.length, STACK_FRAMES))
 	return {
 		frames: Arr.map(Arr.drop(stack.frames, omittedFrames), (name, index) => ({
 			name,
-			file: stack.files[omittedFrames + index] ?? "",
-			line: stack.lines[omittedFrames + index] ?? 0,
+			file: stack.files[Num.sum(omittedFrames, index)] ?? "",
+			line: stack.lines[Num.sum(omittedFrames, index)] ?? 0,
 		})),
 		omittedFrames,
 		value: stack.value,
@@ -442,7 +443,7 @@ export function registerProfileHotspotsTool(server: McpToolRegistrar) {
 			}
 			if (mode === "stacks") {
 				const stacks = Arr.map(
-					heaviestStacks(read, functionName, Math.min(params.limit, STACKS_MAX)),
+					heaviestStacks(read, functionName, Num.ReducerMin.combine(params.limit, STACKS_MAX)),
 					clipped,
 				)
 				return { ...answer, functions: [], stacks }

@@ -13,7 +13,7 @@ import { VStack } from "@maple/views/kit/Stack"
 import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, Stream } from "effect"
 import { AgentSurface, handoffPrompt, SETUP_PROMPT_HINT } from "../../../kit/agent-handoff"
 import { agentSetupPrompt, HANDOFF_LINE_LABEL, MASKED_HANDOFF_CODE } from "../../../kit/onboard-skill"
 import { REPLAY_BLOCK_CLASS } from "../../../kit/replay-privacy"
@@ -236,7 +236,7 @@ const copied = (
 	hasHandoffCode: boolean,
 	clipboard: string,
 ) => {
-	const generation = $.model.generation + 1
+	const generation = Num.increment($.model.generation)
 	const tracked = TrackAgentEvent.make({
 		event: "onboarding_agent_prompt_copied",
 		surface: $.props.surface,

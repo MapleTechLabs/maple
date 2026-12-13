@@ -1,4 +1,14 @@
-import { type Array as Arr, Clock, Context, Effect, Layer, Option, Ref, Array as EArr } from "effect"
+import {
+	Number as Num,
+	type Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Ref,
+	Array as EArr,
+} from "effect"
 import type { InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
 import { ApiClient, type ApiRequestError } from "./ApiClient"
 
@@ -45,12 +55,10 @@ export class TargetRegistry extends Context.Service<TargetRegistry, TargetRegist
 				const list = yield* api.listTargets
 				// Last row wins per sub-target: duplicate rows must never scrape twice.
 				const groups = groupTargets(list)
-				const distinct = EArr.reduce(
-					Array.from(groups.values()),
-					0,
-					(total, group) => total + group.length,
+				const distinct = EArr.reduce(Array.from(groups.values()), 0, (total, group) =>
+					Num.sum(total, group.length),
 				)
-				const duplicates = list.length - distinct
+				const duplicates = Num.subtract(list.length, distinct)
 				yield* Ref.set(targets, groups)
 				const refreshedAt = yield* Clock.currentTimeMillis
 				yield* Ref.set(lastRefreshAt, refreshedAt)

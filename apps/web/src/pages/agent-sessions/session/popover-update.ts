@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The session page's steps for captured bodies and the span popover: copies, disclosures, clamps, the panel. */
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import { disclosed } from "./Bodies"
 import {
 	CopyPanelValue,
@@ -48,7 +48,7 @@ export const bodyUpdate = {
 			? $.model
 			: $.evolve({ openRows: toggledIn($.model.openRows, key) }),
 	ClickedPayloadCopy: ($: Current, { key, text }: { key: string; text: string }) => {
-		const generation = $.model.payloadCopy.generation + 1
+		const generation = Num.increment($.model.payloadCopy.generation)
 		const status = $.model.payloadCopy.key === key ? $.model.payloadCopy.status : "idle"
 		return $.evolve({ payloadCopy: { key, status, generation } }).run(
 			CopySessionPayload.make({ key, text, generation }),
@@ -77,7 +77,7 @@ export const bodyUpdate = {
 			: $.run(RunSessionCodeAction.make({ action, code, language })),
 	CompletedCodeAction: ($: Current, { code, isCopied }: { code: string; isCopied: boolean }) => {
 		if (!isCopied) return $.model
-		const generation = $.model.codeCopy.generation + 1
+		const generation = Num.increment($.model.codeCopy.generation)
 		return $.evolve({ codeCopy: { code, generation } }).run(WaitCodeCopied.make({ generation }))
 	},
 	ElapsedCodeCopied: ($: Current, { generation }: { generation: number }) =>
@@ -86,11 +86,14 @@ export const bodyUpdate = {
 			: $.model,
 	ClickedRetrySpanDetail: ($: Current) =>
 		$.evolve({
-			spanPanel: evolvePanel($, (panel) => ({ ...panel, detailAttempt: panel.detailAttempt + 1 })),
+			spanPanel: evolvePanel($, (panel) => ({
+				...panel,
+				detailAttempt: Num.increment(panel.detailAttempt),
+			})),
 		}),
 	ClickedPanelCopy: ($: Current, { id, text }: { id: string; text: string }) => {
 		const panel = panelOf($.model, $.props.search.span)
-		const generation = (panel.copies[id]?.generation ?? 0) + 1
+		const generation = Num.increment(panel.copies[id]?.generation ?? 0)
 		const status = panel.copies[id]?.status ?? "idle"
 		if (text === "")
 			return $.evolve({

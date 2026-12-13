@@ -34,7 +34,18 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import type { AlertIncidentRow, AlertRuleStateRow } from "@maple/db/tables"
-import { Array as Arr, Cause, Chunk, Effect, HashMap, HashSet, Option, type Ref, Schema } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Cause,
+	Chunk,
+	Effect,
+	HashMap,
+	HashSet,
+	Option,
+	type Ref,
+	Schema,
+} from "effect"
 import type { AlertChecksRow } from "@maple/domain/tinybird"
 import type { GroupedAlertObservation } from "@maple/query-engine/runtime"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -46,6 +57,7 @@ import type { RoutingFlow } from "./alert-flow-routing"
 import { formatComparator } from "./alert-formatting"
 import {
 	isGroupedPlan,
+	tracksAbsentGroups,
 	makeAlertValidationError as makeValidationError,
 	type NormalizedRule,
 } from "./AlertRuleModel"
@@ -92,7 +104,7 @@ export const endsQuiet = (evaluation: EvaluatedRule): boolean =>
  * The longest a resolve by hand keeps its group quiet. A group that never reads well again (it
  * left the rule's results, its check keeps failing) would otherwise be muted for good.
  */
-export const QUIET_AFTER_RESOLVE_CEILING_MS = 24 * 60 * 60_000
+export const QUIET_AFTER_RESOLVE_CEILING_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 
 /** The service and environment an anomaly is about; null when it names neither. */
 export const anomalyIncidentLabels = (anomaly: AnomalyAlertObservation): AlertIncidentLabels | null => {
@@ -326,7 +338,7 @@ export const parseDeliveryPayload = (
 	)
 
 /** How often an open certificate warning re-notifies: once a day. */
-const STANDING_WARNING_RENOTIFY_MINUTES = 24 * 60
+const STANDING_WARNING_RENOTIFY_MINUTES = Num.multiply(24, 60)
 
 /** A certificate to renew or a spent error budget stays open for days: one reminder a day. */
 export const isStandingWarning = (rule: Pick<NormalizedRule, "signalType">, groupKey: string): boolean =>
@@ -341,7 +353,10 @@ export const sloRuleIsStale = (
 	const expected = sloRuleThresholds(targetPercent)
 	return (
 		rule.windowMinutes !== expected.windowMinutes ||
-		Arr.some(rule.thresholds, (tier) => Math.abs(tier.value - expected.valueOf(tier.severity)) > 1e-9)
+		Arr.some(
+			rule.thresholds,
+			(tier) => Math.abs(Num.subtract(tier.value, expected.valueOf(tier.severity))) > 1e-9,
+		)
 	)
 }
 
@@ -441,7 +456,7 @@ export const computeStaleGroupKeys = (
 const groupByEqual = (a: ReadonlyArray<string> | null, b: ReadonlyArray<string> | null): boolean => {
 	if (a == null || b == null) return a == null && b == null
 	if (a.length !== b.length) return false
-	for (let i = 0; i < a.length; i++) {
+	for (let i = 0; i < a.length; i = Num.increment(i)) {
 		if (a[i] !== b[i]) return false
 	}
 	return true
@@ -468,11 +483,25 @@ const effectiveGroupByKeys = (rule: NormalizedRule): ReadonlyArray<string> | nul
 	return null
 }
 
+const encodePlanQuery = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
+/** A plan's query as its groups see it: the bucket width follows the window and moves no group. */
+const groupingQueryKey = (query: NormalizedRule["compiledPlan"]["query"]): string =>
+	encodePlanQuery({ ...query, bucketSeconds: 0 })
+
 export const ruleStructureChanged = (oldRule: NormalizedRule, newRule: NormalizedRule): boolean => {
 	if (!groupByEqual(effectiveGroupByKeys(oldRule), effectiveGroupByKeys(newRule))) return true
 	if (oldRule.signalType !== newRule.signalType) return true
 	// An incident opened on an empty window cannot resolve once empty windows are skipped again.
 	if (oldRule.compiledPlan.noDataBehavior !== newRule.compiledPlan.noDataBehavior) return true
+	// A rule that expects its groups to keep reporting remembers them by key, and another
+	// query (a filter, an environment, a metric) answers with other groups.
+	if (
+		tracksAbsentGroups(newRule.compiledPlan) &&
+		groupingQueryKey(oldRule.compiledPlan.query) !== groupingQueryKey(newRule.compiledPlan.query)
+	) {
+		return true
+	}
 	// An anomaly rule keys its groups by anomaly whatever its service scope.
 	const mode = (r: NormalizedRule) =>
 		r.signalType === "anomaly"
@@ -485,10 +514,14 @@ export const ruleStructureChanged = (oldRule: NormalizedRule, newRule: Normalize
 	return mode(oldRule) !== mode(newRule)
 }
 
+/** An edit after which the rule forgets its groups and incidents: switched off, or judged another way. */
+export const ruleStartsFresh = (oldRule: NormalizedRule, newRule: NormalizedRule): boolean =>
+	(oldRule.enabled && !newRule.enabled) || ruleStructureChanged(oldRule, newRule)
+
 // Unchanged-state ticks skip the alert_rule_states upsert so the Electric
 // shape stays quiet; lastEvaluatedAt is refreshed at most this often. Under
 // 5 minutes, so claim jitter cannot skip a refresh on a 5-minute rule.
-export const STATE_HEARTBEAT_MS = 4.5 * 60_000
+export const STATE_HEARTBEAT_MS = Num.multiply(4.5, 60_000)
 
 /**
  * The two per-rule reads the scheduler used to issue inside its loop,
@@ -522,9 +555,16 @@ export interface TickPrefetch {
 	) => ReadonlyArray<AlertIncidentRow["id"]>
 	/** Enabled alert flows that read the rule: its breaches start their runs instead of incidents. */
 	readonly flowsFor: (orgId: OrgId, ruleId: AlertRuleId) => ReadonlyArray<RoutingFlow>
-	/** Every group of the rule that is quiet after a resolve by hand, with those incidents. */
+	/**
+	 * Every group of the rule that is quiet after a resolve by hand, with those incidents.
+	 * `readNoData` is set when the incident's last check was an empty window.
+	 */
 	readonly quietGroupsForRule: (
 		orgId: OrgId,
 		ruleId: AlertRuleId,
-	) => ReadonlyArray<{ readonly id: AlertIncidentRow["id"]; readonly groupKey: string }>
+	) => ReadonlyArray<{
+		readonly id: AlertIncidentRow["id"]
+		readonly groupKey: string
+		readonly readNoData: boolean
+	}>
 }

@@ -1,7 +1,7 @@
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import { parseAttributes } from "@maple/ui/lib/span-tree"
 import * as CH from "@maple/query-engine/ch"
-import { formatWarehouseDateTime, parseSpanEvents } from "@maple/query-client"
+import { parseSpanDetailFields } from "@maple/query-client"
 import {
 	SpanDetail,
 	type SpanDetailRequest,
@@ -11,7 +11,7 @@ import {
 	spanLogsWindowMs,
 	TraceSource,
 } from "@maple/views/traces/trace-source"
-import { Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Effect, Layer, Option, Array as Arr } from "effect"
 import { HttpClient } from "effect/http"
 import { readLocalEnv } from "../env"
 import { LocalLog, logKey, normalizeLog } from "../lib/log-shape"
@@ -22,45 +22,21 @@ import { localParams, queryFirstRow, queryRows, queryRowsIfTableExists } from ".
 
 type LogsRequest = Pick<SpanLogsRequest, "traceId" | "spanId" | "startTime" | "durationMs" | "limit">
 
-/** One span's full attribute maps, then its events (the detail row names the granules to seek). */
+/** One span's full attribute maps with its events, links, scope and sampling: one row, one read. */
 const fetchSpanDetail = (request: SpanDetailRequest, apiBase: string) =>
-	Effect.gen(function* () {
-		const maybeRow = yield* queryFirstRow(
+	Effect.map(
+		queryFirstRow(
 			CH.compile(CH.spanDetailQuery({ traceId: request.traceId, spanId: request.spanId }), {
 				orgId: LOCAL_ORG_ID,
 			}),
 			apiBase,
-		)
-		if (Option.isNone(maybeRow)) return Option.none()
-		const row = maybeRow.value
-		const startMs = parseClickHouseDateTime(row.startTime) ?? 0
-		const events = yield* queryFirstRow(
-			CH.compile(
-				CH.spanEventsQuery({
-					traceId: row.traceId,
-					spanId: row.spanId,
-					serviceName: row.serviceName,
-					spanName: row.rawSpanName,
-				}),
-				{
-					orgId: LOCAL_ORG_ID,
-					startTime: formatWarehouseDateTime(startMs),
-					endTime: formatWarehouseDateTime(startMs + 1000),
-				},
-			),
-			apiBase,
-		).pipe(
-			Effect.map(Option.match({ onNone: () => [], onSome: parseSpanEvents })),
-			// Events are supplementary; a failed lookup must not hide the attributes.
-			Effect.orElseSucceed(() => []),
-		)
-		const detail: SpanDetail = {
+		),
+		Option.map((row): SpanDetail => ({
 			spanAttributes: parseAttributes(row.spanAttributes),
 			resourceAttributes: parseAttributes(row.resourceAttributes),
-			events,
-		}
-		return Option.some(detail)
-	})
+			...parseSpanDetailFields(row),
+		})),
+	)
 
 /** Logs emitted within one span, newest first, bounded to the span's own window ±1h; recorded whole. */
 export const fetchSpanLogRecords = (request: LogsRequest, apiBase: string) => {
@@ -92,8 +68,10 @@ const fetchSpanProfile = (request: SpanProfileRequest, apiBase: string) =>
 		const params = {
 			orgId: LOCAL_ORG_ID,
 			traceId: request.traceId,
-			startTime: toClickHouseDateTime(startMs - PROFILE_PAD_MS),
-			endTime: toClickHouseDateTime(startMs + Math.max(0, request.durationMs) + PROFILE_PAD_MS),
+			startTime: toClickHouseDateTime(Num.subtract(startMs, PROFILE_PAD_MS)),
+			endTime: toClickHouseDateTime(
+				Num.sum(Num.sum(startMs, Num.ReducerMax.combine(0, request.durationMs)), PROFILE_PAD_MS),
+			),
 		}
 		const scope = { trace: true, spanIds: request.spanIds }
 		const types = yield* queryRowsIfTableExists(

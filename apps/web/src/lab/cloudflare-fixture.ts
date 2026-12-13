@@ -13,7 +13,7 @@ import type {
 	CloudflareZoneRow,
 	CloudflareZoneStatusBucket,
 } from "@maple/web-data/warehouse/cloudflare-infra"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 // maple.dev, 2026-10-14 00:00-10:00 UTC, 30-minute buckets, copied from production.
 // [time, 2xx, 3xx, 4xx, 5xx]
@@ -144,7 +144,7 @@ const ZONES: ReadonlyArray<
 	["oakroot.dev", 15, 0, 13, 1, 1, 0, 0, 9220, 0],
 ]
 
-const ratio = (a: number, b: number) => (b > 0 ? a / b : 0)
+const ratio = (a: number, b: number) => (b > 0 ? Num.divideUnsafe(a, b) : 0)
 
 export const MAKI_ZONES: ReadonlyArray<CloudflareZoneRow> = Arr.map(
 	ZONES,
@@ -160,7 +160,7 @@ export const MAKI_ZONES: ReadonlyArray<CloudflareZoneRow> = Arr.map(
 		requests3xx: redirect,
 		cacheHits: hits,
 		cacheableRequests: cacheable,
-		cacheHitRate: cacheable > 0 ? hits / cacheable : null,
+		cacheHitRate: cacheable > 0 ? Num.divideUnsafe(hits, cacheable) : null,
 		bytes,
 		visits,
 		ttfbP50Ms: 0,
@@ -309,15 +309,15 @@ export const MAPLE_DEV_PATHS: CloudflareZoneBreakdown = (() => {
 		["/", 3_300, 0.0027, 24.9e6],
 		["/api/integrations/github/webhook", 2_700, 0, 840e3],
 	]
-	const total = Arr.reduce(rows, 0, (acc, [, requests]) => acc + requests)
+	const total = Arr.reduce(rows, 0, (acc, [, requests]) => Num.sum(acc, requests))
 	return {
 		totals: Arr.map(rows, ([key, requests, errorRate, bytes]) => ({
 			key,
 			requests,
-			errors5xx: Math.round(requests * errorRate),
+			errors5xx: Num.round(Num.multiply(requests, errorRate), 0),
 			errorRate,
 			bytes,
-			share: requests / total,
+			share: Num.divideUnsafe(requests, total),
 		})),
 		buckets: [],
 		unattributed: 0,
@@ -482,7 +482,7 @@ export const DEMO_WORKERS: ReadonlyArray<CloudflareWorkerRow> = [
 		accountId: "acct-hazel",
 		requests: 96,
 		errors: 4,
-		errorRate: 4 / 96,
+		errorRate: Num.divideUnsafe(4, 96),
 	},
 ]
 export const DEMO_DURABLE_OBJECTS: ReadonlyArray<CloudflareDurableObjectRow> = Arr.map(
@@ -529,7 +529,9 @@ const accountStatus = (
 	})
 
 export const DEMO_ACCOUNT_STATUSES: ReadonlyArray<CloudflareConnectedAccountStatus> = [
-	accountStatus("acct-maple", "Maple Production", DEMO_NOW - 2 * MIN),
-	accountStatus("acct-hazel", "Hazel", DEMO_NOW - 3 * MIN, { "hazelapp.dev": "GraphQL rate limited" }),
-	accountStatus("acct-side", "Side projects", DEMO_NOW - 47 * MIN),
+	accountStatus("acct-maple", "Maple Production", Num.subtract(DEMO_NOW, Num.multiply(2, MIN))),
+	accountStatus("acct-hazel", "Hazel", Num.subtract(DEMO_NOW, Num.multiply(3, MIN)), {
+		"hazelapp.dev": "GraphQL rate limited",
+	}),
+	accountStatus("acct-side", "Side projects", Num.subtract(DEMO_NOW, Num.multiply(47, MIN))),
 ]

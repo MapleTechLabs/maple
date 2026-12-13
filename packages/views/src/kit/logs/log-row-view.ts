@@ -8,7 +8,7 @@ import { stripAnsi } from "@maple/ui/lib/strip-ansi"
 import { encodeLogKey } from "../../lib/log-key"
 import { tryParseJson } from "../../lib/display-text"
 import { SpanId, TraceId } from "@maple/domain"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr, String as Str } from "effect"
 
 /** `LogRow` (`@maple/query-engine` route-rows): one log as the list renders it. */
 export const LogRecord = Schema.Struct({
@@ -21,6 +21,8 @@ export const LogRecord = Schema.Struct({
 	body: Schema.String,
 	traceId: Schema.UndefinedOr(TraceId),
 	spanId: Schema.UndefinedOr(SpanId),
+	scopeName: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+	scopeVersion: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	logAttributes: Schema.Record(Schema.String, Schema.String),
 	resourceAttributes: Schema.Record(Schema.String, Schema.String),
 })
@@ -84,7 +86,9 @@ const SEVERITY_NUMBER_LABELS = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATA
 export const severityLabel = (severityText: string, severityNumber?: number): string => {
 	if (Str.trim(severityText) !== "") return severityText
 	if (severityNumber !== undefined && severityNumber >= 1 && severityNumber <= 24)
-		return SEVERITY_NUMBER_LABELS[Math.floor((severityNumber - 1) / 4)] ?? "UNSET"
+		return (
+			SEVERITY_NUMBER_LABELS[Math.floor(Num.divideUnsafe(Num.decrement(severityNumber), 4))] ?? "UNSET"
+		)
 	return "UNSET"
 }
 
@@ -99,7 +103,7 @@ const shortKey = (key: string): string => {
 	return key
 }
 const truncateValue = (value: string): string =>
-	value.length <= MAX_VALUE_CHARS ? value : Str.slice(0, MAX_VALUE_CHARS - 1)(value) + "…"
+	value.length <= MAX_VALUE_CHARS ? value : Str.slice(0, Num.decrement(MAX_VALUE_CHARS))(value) + "…"
 
 /** The compact timestamp formatter for the viewer's time zone, and that zone. */
 export interface LogTimeFormat {
@@ -122,9 +126,9 @@ export const logTimeFormat = (timeZone: string): LogTimeFormat => ({
 const formatWith = (formatter: Intl.DateTimeFormat, epochMs: number): string =>
 	Number.isNaN(epochMs) ? EMPTY_VALUE : formatter.format(epochMs)
 
-/** Where a row links: the app's trace page, and its standalone log page if it has one. */
+/** Where a row links: the app's trace page (at the log's span), and its standalone log page if it has one. */
 export interface LogRowLinks {
-	readonly trace: (traceId: string) => string
+	readonly trace: (traceId: string, spanId: string | undefined) => string
 	readonly log: Option.Option<(logKey: string) => string>
 }
 
@@ -139,7 +143,9 @@ export const toLogRowView = (
 	const body = stripAnsi(log.body)
 	const lines = Str.split("\n")(body)
 	const severity = Str.toUpperCase(severityLabel(log.severityText, log.severityNumber))
-	const timeMs = new Date(warehouseDateTimeToIso(log.timestamp)).getTime()
+	const timeMs =
+		Option.getOrUndefined(DateTime.make(warehouseDateTimeToIso(log.timestamp)))?.epochMilliseconds ??
+		Number.NaN
 	const compact = formatWith(time.compact, timeMs)
 	const clock = Option.match(Str.lastIndexOf(".")(compact), {
 		onNone: () => ({ main: compact, fraction: "" }),
@@ -174,9 +180,10 @@ export const toLogRowView = (
 		serviceColor: getServiceColor(log.serviceName),
 		body,
 		firstLine: lines[0] ?? "",
-		hiddenLinesLabel: lines.length > 1 ? countLabel(lines.length - 1, "line") : "",
+		hiddenLinesLabel: lines.length > 1 ? countLabel(Num.decrement(lines.length), "line") : "",
 		rawBody: log.body,
-		traceHref: log.traceId === undefined || log.traceId === "" ? "" : links.trace(log.traceId),
+		traceHref:
+			log.traceId === undefined || log.traceId === "" ? "" : links.trace(log.traceId, log.spanId),
 		logHref: Option.match(links.log, { onNone: () => "", onSome: (href) => href(encodeLogKey(log)) }),
 		pinned: Arr.map(pinnedColumns, (key) => {
 			const value = log.logAttributes[key] ?? log.resourceAttributes[key] ?? EMPTY_VALUE

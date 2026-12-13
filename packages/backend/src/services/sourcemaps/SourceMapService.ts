@@ -8,7 +8,18 @@ import {
 	SourceMapTooLargeError,
 } from "@maple/domain/http"
 import { type OrgId, SourceMapFileId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Duration, Effect, Layer, Option, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { SourceMapBucket, type WritableObjectStore } from "@maple/backend/platform/bindings"
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -90,7 +101,9 @@ export const claimExpired = (
 						.where(($) => [
 							PG.inList($.id, ids),
 							PG.or(
-								$.lastUsedAt.lt(cutoff - Duration.toMillis(SOURCE_MAP_TOUCH_INTERVAL)),
+								$.lastUsedAt.lt(
+									Num.subtract(cutoff, Duration.toMillis(SOURCE_MAP_TOUCH_INTERVAL)),
+								),
 								PG.and($.lastUsedAt.isNull(), $.createdAt.lt(cutoff)),
 							),
 						])
@@ -105,7 +118,7 @@ export const claimExpired = (
  */
 const sweep = (database: DatabaseApi, bucket: WritableObjectStore, now: number) => {
 	const dbExecute = makeDbExecute(database, "SourceMapService", toStorageError)
-	const cutoff = now - Duration.toMillis(SOURCE_MAP_RETENTION)
+	const cutoff = Num.subtract(now, Duration.toMillis(SOURCE_MAP_RETENTION))
 	const batch = (left: number, deleted: number): Effect.Effect<number, SourceMapStorageError> =>
 		Effect.gen(function* () {
 			const candidates = yield* dbExecute((db) =>
@@ -114,7 +127,9 @@ const sweep = (database: DatabaseApi, bucket: WritableObjectStore, now: number) 
 						.select("id")
 						.where(($) => [
 							PG.or(
-								$.lastUsedAt.lt(cutoff - Duration.toMillis(SOURCE_MAP_TOUCH_INTERVAL)),
+								$.lastUsedAt.lt(
+									Num.subtract(cutoff, Duration.toMillis(SOURCE_MAP_TOUCH_INTERVAL)),
+								),
 								PG.and($.lastUsedAt.isNull(), $.createdAt.lt(cutoff)),
 							),
 						])
@@ -139,8 +154,10 @@ const sweep = (database: DatabaseApi, bucket: WritableObjectStore, now: number) 
 					Effect.ignore,
 				)
 			}
-			const total = deleted + claimed.length
-			return candidates.length < SWEEP_BATCH || left <= 1 ? total : yield* batch(left - 1, total)
+			const total = Num.sum(deleted, claimed.length)
+			return candidates.length < SWEEP_BATCH || left <= 1
+				? total
+				: yield* batch(Num.decrement(left), total)
 		})
 	return batch(SWEEP_BATCHES_PER_TICK, 0)
 }
@@ -164,7 +181,7 @@ const sweepOrphanObjects = (database: DatabaseApi, bucket: WritableObjectStore, 
 		const page = yield* bucket
 			.list({ prefix: OBJECT_PREFIX, startAfter: Option.getOrUndefined(cursor), limit: ORPHAN_PAGE })
 			.pipe(storeError)
-		const cutoff = now - Duration.toMillis(ORPHAN_MIN_AGE)
+		const cutoff = Num.subtract(now, Duration.toMillis(ORPHAN_MIN_AGE))
 		// Keys this service did not write (no file id) are left alone.
 		const candidates = Arr.getSomes(
 			Arr.map(

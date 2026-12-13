@@ -8,6 +8,7 @@ import { dispatchDelivery as dispatchDeliveryRaw } from "./delivery/dispatch"
 import { FetchHttpClient } from "effect/http"
 import type { EffectTransportDeps } from "./delivery/Transport"
 import { unusedLinear } from "./delivery/delivery-test-support"
+import { deliveryIdempotencyKey } from "./delivery/idempotency"
 
 /** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
 const requestBodyText = (body: RequestInit["body"]): string =>
@@ -535,5 +536,75 @@ describe("dispatchDelivery: telegram", () => {
 
 			assert.notInclude(Option.getOrThrow(Arr.head(calls)).body, "totally")
 		}),
+	)
+})
+
+/**
+ * A second worker resends a delivery whose success write stalled past its lease. Each provider
+ * that dedupes must get the same key both times; distinct deliveries must get distinct ones.
+ */
+describe("dispatchDelivery: idempotency across a resend", () => {
+	const keyed: ReadonlyArray<{
+		readonly name: string
+		readonly config: DispatchContext["secretConfig"]
+		readonly keyOf: (call: RecordedCall) => string | null
+	}> = [
+		{
+			name: "webhook idempotency-key header",
+			config: { type: "webhook", url: "https://hooks.example.test/maple", signingSecret: null },
+			keyOf: (call) => call.headers.get("idempotency-key"),
+		},
+		{
+			name: "google-chat requestId",
+			config: {
+				type: "google-chat",
+				webhookUrl: "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t",
+			},
+			keyOf: (call) => new URL(call.url).searchParams.get("requestId"),
+		},
+		{
+			name: "pagerduty dedup_key",
+			config: { type: "pagerduty", integrationKey: "R0UT1NGK3Y" },
+			keyOf: (call) => JSON.parse(call.body).dedup_key,
+		},
+		{
+			name: "incident-io deduplication_key",
+			config: { type: "incident-io", alertSourceConfigId: "01ABC", token: "tok" },
+			keyOf: (call) => JSON.parse(call.body).deduplication_key,
+		},
+	]
+
+	const keyFor = (context: DispatchContext, keyOf: (call: RecordedCall) => string | null) =>
+		Effect.gen(function* () {
+			const { calls, fetchFn } = recorder(ok)
+			yield* dispatch(context, fetchFn)
+			return keyOf(Option.getOrThrow(Arr.head(calls)))
+		})
+
+	for (const { name, config, keyOf } of keyed) {
+		it.effect(`${name}: the same on a resend of one delivery`, () =>
+			Effect.gen(function* () {
+				const context = contextFor(config)
+				const first = yield* keyFor(context, keyOf)
+				// The resend renders later, from the same row.
+				const resent = yield* keyFor({ ...context, sentAtMs: SENT_AT_MS + 45_000 }, keyOf)
+				assert.isNotNull(first)
+				assert.strictEqual(resent, first)
+			}),
+		)
+	}
+
+	it.effect("webhook and google-chat keys are the delivery's idempotency key", () =>
+		Effect.forEach(
+			Arr.take(keyed, 2),
+			({ config, keyOf }) =>
+				Effect.gen(function* () {
+					const context = contextFor(config)
+					assert.strictEqual(yield* keyFor(context, keyOf), deliveryIdempotencyKey(context))
+					const other = { ...context, deliveryKey: "org_1:dest_1:other-delivery" }
+					assert.notStrictEqual(yield* keyFor(other, keyOf), deliveryIdempotencyKey(context))
+				}),
+			{ discard: true },
+		),
 	)
 })

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Layer, Option, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Exit, Layer, Option, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { spanDetail } from "./span-detail"
 import { WarehouseExecutor, type WarehouseExecutorApi } from "./WarehouseExecutor"
@@ -24,6 +24,21 @@ const detailRow = {
 	statusMessage: "",
 	spanAttributes: JSON.stringify({ "http.route": "/orders" }),
 	resourceAttributes: "{}",
+	traceState: "vendor=1",
+	sampleRate: 4,
+	resourceSchemaUrl: "https://opentelemetry.io/schemas/1.27.0",
+	scopeSchemaUrl: "",
+	scopeName: "@maple/http",
+	scopeVersion: "1.2.0",
+	scopeAttributes: "{}",
+	spanStart: "2026-03-20 08:00:00.123456789",
+	eventsTimestamp: JSON.stringify(["2026-03-20 08:00:00.133456789"]),
+	eventsName: JSON.stringify(["exception"]),
+	eventsAttributes: JSON.stringify([{ "exception.type": "TypeError" }]),
+	linksTraceId: JSON.stringify(["ffffffffffffffffffffffffffffffff"]),
+	linksSpanId: JSON.stringify(["aaaaaaaaaaaaaaaa"]),
+	linksTraceState: JSON.stringify([""]),
+	linksAttributes: JSON.stringify([{ "messaging.batch": "7" }]),
 }
 
 const probeRow = {
@@ -118,7 +133,7 @@ const run = (
 	})
 
 /** A timestamp hint far from where the fixture trace actually is. */
-const STALE_HINT = new Date("2026-04-05T12:00:00Z")
+const STALE_HINT = DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-05T12:00:00Z"))
 
 describe("spanDetail", () => {
 	it.effect("retries unbounded once when the hinted window misses", () =>
@@ -280,6 +295,53 @@ describe("spanDetail", () => {
 				statusCode: "Unset",
 				statusMessage: "",
 			})
+		}),
+	)
+
+	it.effect("returns the span's events, links, scope and sampling from the same lookup", () =>
+		Effect.gen(function* () {
+			const sqls: string[] = []
+			const result = yield* run(sqls, undefined, { boundedHit: true })
+			// The locate probes, then one read of `traces`: no second query for the events.
+			assert.lengthOf(
+				Arr.filter(sqls, (sql) => !isProbe(sql)),
+				1,
+			)
+			assert.deepStrictEqual(result.events, [
+				{
+					name: "exception",
+					timestamp: "2026-03-20T08:00:00.133Z",
+					offsetMs: 10,
+					attributes: { "exception.type": "TypeError" },
+				},
+			])
+			assert.deepStrictEqual(result.links, [
+				{
+					traceId: "ffffffffffffffffffffffffffffffff",
+					spanId: "aaaaaaaaaaaaaaaa",
+					traceState: "",
+					attributes: { "messaging.batch": "7" },
+				},
+			])
+			assert.deepStrictEqual(result.scope, {
+				name: "@maple/http",
+				version: "1.2.0",
+				schemaUrl: "",
+				attributes: {},
+			})
+			assert.strictEqual(result.traceState, "vendor=1")
+			assert.strictEqual(result.sampleRate, 4)
+			assert.strictEqual(result.resourceSchemaUrl, "https://opentelemetry.io/schemas/1.27.0")
+		}),
+	)
+
+	it.effect("leaves the detail fields off a span it did not find", () =>
+		Effect.gen(function* () {
+			const result = yield* run([], undefined, { indexed: false })
+			assert.isFalse(result.found)
+			assert.isUndefined(result.events)
+			assert.isUndefined(result.links)
+			assert.isUndefined(result.scope)
 		}),
 	)
 })

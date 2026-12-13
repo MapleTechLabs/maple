@@ -1,4 +1,13 @@
-import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import {
 	FUNNEL_MAX_EXCLUSIONS,
 	FUNNEL_MAX_STEPS,
@@ -33,11 +42,11 @@ import { identityNoteFor, isBlankStep, sessionRetentionNote } from "../lib/produ
 import { readHorizonDays } from "../lib/read-horizon"
 
 const TOOL = "query_funnel"
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: MCP_PRODUCT_EVENTS_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: MCP_PRODUCT_EVENTS_MAX_HOURS })
 
 const decodeBreakdownBy = Schema.decodeUnknownOption(FunnelBreakdownBy)
 
-const DEFAULT_WINDOW_SECONDS = 24 * 3600
+const DEFAULT_WINDOW_SECONDS = Num.multiply(24, 3600)
 const BREAKDOWN_MAX_GROUPS = 20
 
 const STEPS_EXAMPLE =
@@ -59,7 +68,7 @@ const KEY_BY_NOUN = {
 
 /** Share of `denominator`, or null when there is nothing to divide by. */
 const ratio = (numerator: number, denominator: number): number | null =>
-	denominator > 0 ? numerator / denominator : null
+	denominator > 0 ? Num.divideUnsafe(numerator, denominator) : null
 
 const fmtPct = (fraction: number | null): string => (fraction === null ? "—" : formatPercent(fraction))
 
@@ -130,7 +139,7 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 			const lateSession = steps.findIndex((step, index) => index > 0 && step.kind === "session")
 			if (lateSession !== -1) {
 				return yield* new McpInvalidInputError({
-					message: `A session step is only valid as step 1, found one at step ${lateSession + 1}.`,
+					message: `A session step is only valid as step 1, found one at step ${Num.increment(lateSession)}.`,
 					parameter: "steps_json",
 					example:
 						'[{"kind":"session","dimension":"utmSource","value":"twitter"},{"kind":"event","eventName":"signup_completed"}]',
@@ -244,18 +253,18 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 
 			const first = counts.get(1) ?? 0
 			const stepData = Arr.map(steps, (step, index) => {
-				const count = counts.get(index + 1) ?? 0
+				const count = counts.get(Num.increment(index)) ?? 0
 				const previous = index === 0 ? null : (counts.get(index) ?? 0)
 				return {
-					step: index + 1,
+					step: Num.increment(index),
 					label: funnelStepLabel(step),
 					count,
 					ofFirst: index === 0 ? (first > 0 ? 1 : 0) : (ratio(count, first) ?? 0),
 					ofPrevious: previous === null ? null : ratio(count, previous),
-					dropOff: previous === null ? 0 : Math.max(0, previous - count),
+					dropOff: previous === null ? 0 : Num.ReducerMax.combine(0, Num.subtract(previous, count)),
 				}
 			})
-			const last = stepData[stepData.length - 1]
+			const last = stepData[Num.decrement(stepData.length)]
 			const conversion = steps.length < 2 || last === undefined ? null : ratio(last.count, first)
 
 			// A step can be empty because its events lack the identity counted by, which reads exactly
@@ -366,7 +375,7 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 										byGroup.get(group) ??
 										Array.from<number>({ length: steps.length }).fill(0)
 									byGroup.set(group, arr)
-									const index = row.step - 1
+									const index = Num.decrement(row.step)
 									if (index >= 0 && index < steps.length) arr[index] = row.count
 								}
 								const groups = Arr.map([...byGroup.entries()], ([group, groupCounts]) => ({
@@ -376,7 +385,7 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 										steps.length < 2
 											? null
 											: ratio(
-													groupCounts[groupCounts.length - 1] ?? 0,
+													groupCounts[Num.decrement(groupCounts.length)] ?? 0,
 													groupCounts[0] ?? 0,
 												),
 								}))
@@ -404,7 +413,7 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 			const { steps, breakdown } = output
 			const noun = KEY_BY_NOUN[output.keyBy]
 			const first = steps[0]
-			const last = steps[steps.length - 1]
+			const last = steps[Num.decrement(steps.length)]
 			const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
 			// The funnel as asked, so a follow-up changes one thing and not the population.
 			const sameFunnel = {
@@ -467,7 +476,7 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 									[
 										"#",
 										"Step",
-										Str.toUpperCase(noun.charAt(0)) + Str.slice(1)(noun),
+										`${Str.toUpperCase(noun.charAt(0))}${Str.slice(1)(noun)}`,
 										"Of first",
 										"Of previous",
 										"Drop-off",

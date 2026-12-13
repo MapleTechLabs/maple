@@ -1,0 +1,13 @@
+[
+	{
+		"name": "a doubly negated literal as the base of ^ (soak, seed 1 at 10x)",
+		"history": {
+			"k": "bin",
+			"op": "^",
+			"lhs": { "k": "unary", "op": "-", "expr": { "k": "paren", "expr": { "k": "num", "value": -1 } } },
+			"rhs": { "k": "num", "value": 0 },
+			"bool": false,
+			"matching": null
+		}
+	}
+]

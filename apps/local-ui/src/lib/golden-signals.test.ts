@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { fillGoldenSignals, type GoldenSignalRow } from "./golden-signals"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 
 const MINUTE = 60_000
 const start = Date.parse("2026-10-13T12:00:00Z")
@@ -21,7 +21,7 @@ describe("fillGoldenSignals", () => {
 		const points = fillGoldenSignals([row(start, 3), row(start + 2 * MINUTE, 7)], window)
 
 		expect(Arr.map(points, (p) => p.bucket)).toEqual(
-			Arr.map([0, 1, 2, 3, 4], (i) => new Date(start + i * MINUTE).toISOString()),
+			Arr.map([0, 1, 2, 3, 4], (i) => DateTime.formatIso(DateTime.makeUnsafe(start + i * MINUTE))),
 		)
 		expect(Arr.map(points, (p) => p.throughput)).toEqual([3, 0, 7, 0, 0])
 		expect(points[1]).toMatchObject({ errorRate: 0, p95LatencyMs: 0, apdexScore: 0 })

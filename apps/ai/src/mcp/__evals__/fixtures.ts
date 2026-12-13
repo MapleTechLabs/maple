@@ -3,7 +3,7 @@ import type {
 	ListLogsRow as ListLogsOutput,
 } from "@maple/query-engine/ch"
 import { FIXTURES } from "./utils"
-import { String as Str } from "effect"
+import { Array as Arr, Number as Num, String as Str } from "effect"
 
 const hex = (n: number): string => Str.padStart(16, "0")(n.toString(16))
 
@@ -36,17 +36,17 @@ export const makeLargeTraceSpans = (count = LARGE_TRACE_SPAN_COUNT): SpanHierarc
 			relationship: "related",
 		},
 	]
-	for (let i = 0; i < count - 1; i++) {
+	for (let i = 0; i < Num.decrement(count); i = Num.increment(i)) {
 		const isError = i === 7
 		rows.push({
 			traceId,
-			spanId: hex(0x1000 + i),
+			spanId: hex(Num.sum(0x1000, i)),
 			parentSpanId: rootId,
 			spanName: isError ? "db.query users" : `op-${i}`,
 			rawSpanName: isError ? "db.query users" : `op-${i}`,
-			serviceName: i % 3 === 0 ? "db" : FIXTURES.service,
+			serviceName: Num.remainder(i, 3) === 0 ? "db" : FIXTURES.service,
 			spanKind: "Internal",
-			durationMs: isError ? 120 : (i % 10) + 1,
+			durationMs: isError ? 120 : Num.increment(Num.remainder(i, 10)),
 			startTime: "2026-06-02 10:00:00",
 			statusCode: isError ? "Error" : "Ok",
 			statusMessage: isError ? "connection reset by peer" : "",
@@ -91,7 +91,7 @@ export const makeSmallTraceSpans = (): SpanHierarchyOutput[] => {
 		rawSpanName: `step-${i}`,
 		serviceName: FIXTURES.service,
 		spanKind: "Internal",
-		durationMs: i + 1,
+		durationMs: Num.increment(i),
 		startTime: "2026-06-02 10:00:00",
 		statusCode: "Ok",
 		statusMessage: "",
@@ -109,15 +109,15 @@ export const DEEP_TRACE_DEPTH = 60
 export const makeDeepTraceSpans = (): SpanHierarchyOutput[] =>
 	Array.from({ length: DEEP_TRACE_DEPTH }, (_, i): SpanHierarchyOutput => ({
 		traceId: DEEP_TRACE_ID,
-		spanId: hex(0xd000 + i),
-		parentSpanId: i === 0 ? "" : hex(0xd000 + i - 1),
+		spanId: hex(Num.sum(0xd000, i)),
+		parentSpanId: i === 0 ? "" : hex(Num.decrement(Num.sum(0xd000, i))),
 		spanName: `level-${i}`,
 		rawSpanName: `level-${i}`,
 		serviceName: FIXTURES.service,
 		spanKind: i === 0 ? "Server" : "Internal",
-		durationMs: DEEP_TRACE_DEPTH - i,
+		durationMs: Num.subtract(DEEP_TRACE_DEPTH, i),
 		startTime: "2026-06-02 10:00:00",
-		statusCode: i === DEEP_TRACE_DEPTH - 1 ? "Error" : "Ok",
+		statusCode: i === Num.decrement(DEEP_TRACE_DEPTH) ? "Error" : "Ok",
 		statusMessage: "",
 		spanAttributes: JSON.stringify({ "app.level": String(i) }),
 		resourceAttributes: "{}",
@@ -128,6 +128,25 @@ export const makeDeepTraceSpans = (): SpanHierarchyOutput[] =>
 export const SPAN_DETAIL_TRACE_ID = "9c2f1e7a4b6d83f05e1a2c3d4e5f6071"
 export const SPAN_DETAIL_SPAN_ID = "c1c1c1c1c1c1c1c1"
 export const MISSING_SPAN_ID = "deadbeefdeadbeef"
+
+/** The rest of `spanDetailQuery`'s columns, for a span with no events, links or scope. */
+export const BARE_SPAN_DETAIL = {
+	traceState: "",
+	sampleRate: 1,
+	resourceSchemaUrl: "",
+	scopeSchemaUrl: "",
+	scopeName: "",
+	scopeVersion: "",
+	scopeAttributes: "{}",
+	spanStart: "2026-06-02 10:00:00.000000000",
+	eventsTimestamp: "[]",
+	eventsName: "[]",
+	eventsAttributes: "[]",
+	linksTraceId: "[]",
+	linksSpanId: "[]",
+	linksTraceState: "[]",
+	linksAttributes: "[]",
+}
 
 /** One full-attribute row for `inspect_span` (shape: spanDetailQuery output). */
 export const makeSpanDetailRows = (): ReadonlyArray<Record<string, unknown>> => [
@@ -147,6 +166,89 @@ export const makeSpanDetailRows = (): ReadonlyArray<Record<string, unknown>> => 
 		statusMessage: "",
 		spanAttributes: JSON.stringify({ "http.method": "POST", "http.route": "/api/checkout" }),
 		resourceAttributes: JSON.stringify({ "service.name": FIXTURES.service }),
+		...BARE_SPAN_DETAIL,
+	},
+]
+
+/** A trace with no stored root: two orphan subtrees, one span with events, all sampled 1 in 4. */
+export const SIGNAL_TRACE_ID = "51a9a1000000000000000000000000aa"
+export const SIGNAL_SPAN_ID = "51a9a10000000002"
+export const SIGNAL_MISSING_ROOT_ID = "51a9a100000000ff"
+const SIGNAL_SPAN_IDS = ["51a9a10000000001", SIGNAL_SPAN_ID, "51a9a10000000003"]
+
+/** `spanHierarchyQuery` rows: two children of a root that was never stored, and a grandchild. */
+export const makeSignalTraceSpans = (): SpanHierarchyOutput[] =>
+	Arr.map(SIGNAL_SPAN_IDS, (spanId, index): SpanHierarchyOutput => ({
+		traceId: SIGNAL_TRACE_ID,
+		spanId,
+		parentSpanId: index === 2 ? SIGNAL_SPAN_ID : SIGNAL_MISSING_ROOT_ID,
+		spanName: ["charge card", "process batch", "store receipt"][index] ?? "span",
+		rawSpanName: ["charge card", "process batch", "store receipt"][index] ?? "span",
+		serviceName: index === 0 ? "billing" : "worker",
+		spanKind: index === 1 ? "Consumer" : "Internal",
+		durationMs: Num.multiply(20, Num.increment(index)),
+		startTime: "2026-06-02 10:00:00",
+		statusCode: "Ok",
+		statusMessage: "",
+		spanAttributes: "{}",
+		resourceAttributes: "{}",
+		relationship: "related",
+	}))
+
+/** `traceSpanSignalsQuery` rows for that trace: every span sampled, one with three events. */
+export const makeSignalRows = (): ReadonlyArray<Record<string, unknown>> =>
+	Arr.map(SIGNAL_SPAN_IDS, (spanId) => ({
+		spanId,
+		spanStart: "2026-06-02 10:00:00.000000000",
+		sampleRate: 4,
+		eventCount: spanId === SIGNAL_SPAN_ID ? 3 : 0,
+		eventNames: spanId === SIGNAL_SPAN_ID ? '["batch.received","retry","exception"]' : "[]",
+		exceptionCount: spanId === SIGNAL_SPAN_ID ? 1 : 0,
+		exceptionType: spanId === SIGNAL_SPAN_ID ? "TimeoutError" : "",
+		exceptionMessage: spanId === SIGNAL_SPAN_ID ? "queue visibility timeout" : "",
+	}))
+
+/** `spanDetailQuery` row for the span with events: links, a scope, a weight and a pod resource. */
+export const makeSignalSpanDetailRows = (): ReadonlyArray<Record<string, unknown>> => [
+	{
+		traceId: SIGNAL_TRACE_ID,
+		spanId: SIGNAL_SPAN_ID,
+		parentSpanId: SIGNAL_MISSING_ROOT_ID,
+		spanName: "process batch",
+		rawSpanName: "process batch",
+		serviceName: "worker",
+		spanKind: "Consumer",
+		durationMs: 40,
+		startTime: "2026-06-02 10:00:00",
+		statusCode: "Ok",
+		statusMessage: "",
+		spanAttributes: JSON.stringify({ "messaging.system": "sqs" }),
+		resourceAttributes: JSON.stringify({
+			"service.name": "worker",
+			"k8s.pod.name": "worker-7c9f-x2x",
+			"k8s.namespace.name": "jobs",
+			"k8s.node.name": "node-a",
+			"host.name": "worker-7c9f-x2x",
+		}),
+		...BARE_SPAN_DETAIL,
+		sampleRate: 4,
+		scopeName: "@acme/queue",
+		scopeVersion: "1.2.0",
+		eventsTimestamp: JSON.stringify([
+			"2026-06-02 10:00:00.005000000",
+			"2026-06-02 10:00:00.012000000",
+			"2026-06-02 10:00:00.030000000",
+		]),
+		eventsName: JSON.stringify(["batch.received", "retry", "exception"]),
+		eventsAttributes: JSON.stringify([
+			{ "batch.size": "2" },
+			{ attempt: "1" },
+			{ "exception.type": "TimeoutError", "exception.message": "queue visibility timeout" },
+		]),
+		linksTraceId: JSON.stringify([SPAN_DETAIL_TRACE_ID]),
+		linksSpanId: JSON.stringify([SPAN_DETAIL_SPAN_ID]),
+		linksTraceState: JSON.stringify([""]),
+		linksAttributes: JSON.stringify([{ "messaging.message.id": "m-1" }]),
 	},
 ]
 
@@ -206,6 +308,7 @@ export const makeAiSpanDetailRows = (
 		statusMessage: "",
 		spanAttributes: JSON.stringify(AI_SPAN_ATTRIBUTES),
 		resourceAttributes: JSON.stringify({ "service.name": FIXTURES.service }),
+		...BARE_SPAN_DETAIL,
 	},
 ]
 
@@ -297,6 +400,8 @@ export const makeTraceLogs = (): ListLogsOutput[] => [
 		spanId: FIXTURES.spanId,
 		// The list-logs cursor identity — a real selected column, so a row without
 		// it no longer decodes.
+		scopeName: "",
+		scopeVersion: "",
 		recordIdentity: "0123456789ABCDEF0123456789ABCDEF",
 		logAttributes: JSON.stringify({ "log.error": "ECONNRESET at pool.acquire", "http.method": "POST" }),
 		resourceAttributes: "{}",

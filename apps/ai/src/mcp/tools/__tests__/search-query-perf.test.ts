@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "@effect/vitest"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import {
 	DiagnoseServiceOutput,
@@ -8,7 +8,12 @@ import {
 	SearchTracesOutput,
 } from "@maple/domain/mcp-outputs"
 import type { McpToolResult } from "../types"
-import { installFakeWarehouse, readsTraceSpans, restoreWarehouse } from "../../__evals__/fake-warehouse"
+import {
+	installFakeWarehouse,
+	readsTraceSignals,
+	readsTraceSpans,
+	restoreWarehouse,
+} from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 
 // The tools run through the registry against a fake warehouse that records every statement,
@@ -17,7 +22,7 @@ import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../.
 const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 const SPAN_ID = "00f067aa0ba902b7"
 const chTime = formatWarehouseDateTime
-const TRACE_MS = Date.now() - 2 * 3_600_000
+const TRACE_MS = DateTime.nowUnsafe().epochMilliseconds - 2 * 3_600_000
 
 let seen: Array<string> = []
 /** span_search rows per call: exact predicates get `exactRows`, substring ones `containsRows`. */
@@ -92,6 +97,8 @@ beforeAll(() => {
 					},
 				],
 			},
+			// The trace's span has no events and was not sampled.
+			{ match: readsTraceSignals, rows: [] },
 			{
 				match: (sql) => readsTraceSpans(sql) && Str.includes(TRACE_ID)(sql),
 				rows: [
@@ -253,6 +260,11 @@ describe("inspect_trace without a timestamp", () => {
 		expect(seen[0] !== undefined && isProbe(seen[0])).toBe(true)
 		expect(seen[0]).toContain("trace_index.Bucket >= toStartOfFiveMinutes(")
 		expect(output.scanned?.widened).toBe(false)
+		// The events and sampling read is seeked and windowed like the tree it sits beside.
+		const signals = seen.find(readsTraceSignals)
+		expect(signals).toContain("FROM trace_index")
+		expect(signals).toContain("traces.Timestamp >= ")
+		expect(output.signalsRead).toBe(true)
 	})
 
 	it("keeps the root span's HTTP attributes in the output and trims them only in the text", async () => {

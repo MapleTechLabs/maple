@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { afterAll, beforeAll, afterEach, describe, expect, it } from "@effect/vitest"
 import { OrgId, UserId, WarehouseQueryError } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import { QueryEngineExecuteResponse, type QueryEngineExecuteRequest } from "@maple/domain/query-engine"
@@ -38,10 +38,11 @@ import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-te
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { EdgeCacheService } from "@maple/cache"
 import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
-import type {
-	CompiledQueryFirstStub,
-	CompiledQueryStub,
-	WarehouseServiceStubOverrides,
+import {
+	fakeCompiledQuery,
+	type CompiledQueryFirstStub,
+	type CompiledQueryStub,
+	type WarehouseServiceStubOverrides,
 } from "@maple/backend/testing/warehouse-test-support"
 import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
 import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
@@ -55,8 +56,19 @@ import {
 	HttpV2TracesLive,
 } from "./telemetry.http"
 import { HttpV2SessionReplaysLive } from "./session-replays.http"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import { HttpV2DashboardsLive } from "./dashboards.http"
+import { DashboardWidgetDataService } from "@maple/backend/services/dashboards/DashboardWidgetDataService"
+import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
+import { telemetryWorkload, timeTelemetryRead } from "@maple/backend/testing/telemetry-workload"
+import {
+	clickhouseE2eEnabled,
+	uniqueDatabase,
+	clickhouseExec,
+	applyRealMigrations,
+} from "@maple/backend/testing/clickhouse-e2e-support"
+import { compiledQueryOf, normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 
+const ORG = "org_telemetry_e2e"
 const TRACE_ID = "7f3a4b5c6d7e8f901234567890abcdef"
 const SPAN_ID = "0123456789abcdef"
 const START = "2026-07-15T12:00:00.000Z"
@@ -92,6 +104,8 @@ const logRow = {
 	body: "checkout failed",
 	traceId: TRACE_ID,
 	spanId: SPAN_ID,
+	scopeName: "",
+	scopeVersion: "",
 	recordIdentity: "00112233445566778899AABBCCDDEEFF",
 	logAttributes: JSON.stringify({ "error.type": "Timeout" }),
 	resourceAttributes: JSON.stringify({ "service.namespace": "checkout" }),
@@ -160,6 +174,22 @@ const rowsForSql = (sql: string): ReadonlyArray<Record<string, unknown>> => {
 				...hierarchyRow,
 				spanAttributes: JSON.stringify({ "http.route": "/checkout", "error.type": "Timeout" }),
 				resourceAttributes: JSON.stringify({ "service.name": "api" }),
+				// The rest of `spanDetailQuery`'s columns: no events, links or scope.
+				traceState: "",
+				sampleRate: 1,
+				resourceSchemaUrl: "",
+				scopeSchemaUrl: "",
+				scopeName: "",
+				scopeVersion: "",
+				scopeAttributes: "{}",
+				spanStart: "2026-07-15 12:00:00.000000000",
+				eventsTimestamp: "[]",
+				eventsName: "[]",
+				eventsAttributes: "[]",
+				linksTraceId: "[]",
+				linksSpanId: "[]",
+				linksTraceState: "[]",
+				linksAttributes: "[]",
 			},
 		]
 	}
@@ -373,6 +403,7 @@ const makeHarness = (
 	const telemetryLive = Layer.mergeAll(warehouseLive, queryEngineLive)
 	const routes = HttpApiBuilder.layer(
 		HttpApi.make("MapleApiV2").add(
+			MapleApiV2.groups.dashboards,
 			MapleApiV2.groups.traces,
 			MapleApiV2.groups.logs,
 			MapleApiV2.groups.metrics,
@@ -392,6 +423,13 @@ const makeHarness = (
 					HttpV2ServiceMapLive,
 					HttpV2EnvironmentsLive,
 				).pipe(Layer.provide(Layer.effect(TelemetryReadService, TelemetryReadService.make))),
+				HttpV2DashboardsLive.pipe(
+					Layer.provide(
+						Layer.effect(DashboardWidgetDataService, DashboardWidgetDataService.make).pipe(
+							Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
+						),
+					),
+				),
 				HttpV2SessionReplaysLive.pipe(
 					Layer.provide(
 						Layer.effect(SessionReplayReadService, SessionReplayReadService.make).pipe(
@@ -413,7 +451,7 @@ const makeHarness = (
 		{ disableLogger: true },
 	)
 	const runtime = ManagedRuntime.make(servicesLive)
-	const org = Schema.decodeSync(OrgId)("org_telemetry_e2e")
+	const org = Schema.decodeSync(OrgId)(ORG)
 	const user = Schema.decodeSync(UserId)("user_telemetry_e2e")
 	const bootstrapKey = (scopes?: ReadonlyArray<string>, roles?: ReadonlyArray<string>) =>
 		runtime.runPromise(
@@ -1665,4 +1703,197 @@ describe("v2 replay migration parity", () => {
 			await harness.dispose()
 		}
 	})
+})
+
+describe.skipIf(!clickhouseE2eEnabled)("v2 telemetry on ClickHouse", () => {
+	const database = uniqueDatabase("telemetry_http")
+	const fixture = telemetryWorkload(ORG)
+	const bounds = { start_time: fixture.iso(0), end_time: fixture.iso(5) }
+	beforeAll(async () => {
+		await clickhouseExec(`CREATE DATABASE ${database}`)
+		await applyRealMigrations(database)
+		for (const sql of fixture.inserts) await clickhouseExec(sql, database)
+	}, 180_000)
+	afterAll(async () => {
+		await clickhouseExec(`DROP DATABASE IF EXISTS ${database} SYNC`)
+	}, 30_000)
+
+	const testRead = (
+		name: string,
+		test: (harness: ReturnType<typeof makeHarness>, reads: () => number) => Promise<void>,
+	) =>
+		it(name, async () => {
+			expect.hasAssertions()
+			let reads = 0
+			const compiledQuery = fakeCompiledQuery((_tenant, query) =>
+				Effect.gen(function* () {
+					reads++
+					const sql = normalizeSqlForClickHouseClient(query.sql)
+					const body = yield* Effect.promise(() => clickhouseExec(`${sql} FORMAT JSON`, database))
+					return yield* query.decodeRows(JSON.parse(body).data)
+				}).pipe(Effect.orDie),
+			)
+			const harness = makeHarness(
+				makeWarehouseServiceStub({ compiledQuery, compiledQueryWithCapabilities: compiledQuery }),
+				"engine",
+			)
+			try {
+				await test(
+					{
+						...harness,
+						request: (method, path, token, body) => {
+							const request = () => harness.request(method, path, token, body)
+							return path === "/v2/dashboards" ? request() : timeTelemetryRead(path, request)
+						},
+					},
+					() => reads,
+				)
+			} finally {
+				await harness.dispose()
+			}
+		})
+
+	testRead(
+		"groups logs, changes filters and serves a repeat without another read",
+		async (harness, reads) => {
+			const key = await harness.bootstrapKey(["logs:read"])
+			const logs = (filters = {}) =>
+				harness.request("POST", "/v2/logs/breakdown", key.secret, {
+					...bounds,
+					aggregation: "count",
+					group_by: "service",
+					filters,
+				})
+			const all = await logs()
+			expect(all.status).toBe(200)
+			expect(all.body.data).toEqual([
+				{ name: "api", value: 2 },
+				{ name: "worker", value: 1 },
+			])
+			expect(reads()).toBe(1)
+			expect((await logs()).body.data).toEqual(all.body.data)
+			expect(reads()).toBe(1)
+			expect((await logs({ service_name: "api", minimum_severity: 17 })).body.data).toEqual([
+				{ name: "api", value: 1 },
+			])
+			expect(reads()).toBe(2)
+		},
+	)
+
+	testRead("paginates log body matches without a second count query", async (harness, reads) => {
+		const key = await harness.bootstrapKey(["logs:read"])
+		const page = (cursor?: string) =>
+			harness.request("POST", "/v2/logs/search", key.secret, {
+				...bounds,
+				filters: { service_name: "api", body_search: "checkout" },
+				limit: 1,
+				cursor,
+			})
+		const first = await page()
+		expect(first.body.data).toMatchObject([{ body: "checkout retry" }])
+		expect(first.body.next_cursor).toBeTruthy()
+		const second = await page(first.body.next_cursor)
+		expect(second.body.data).toMatchObject([{ body: "checkout timeout" }])
+		expect(second.body.next_cursor).toBeNull()
+		expect(reads()).toBe(2)
+	})
+
+	testRead("filters error spans and groups by a span attribute", async (harness, reads) => {
+		const key = await harness.bootstrapKey(["traces:read"])
+		const traces = await harness.request("POST", "/v2/traces/breakdown", key.secret, {
+			...bounds,
+			aggregation: "count",
+			group_by: "attribute",
+			group_by_attribute_key: "http.route",
+			filters: { has_error: true },
+		})
+		expect(traces.body.data).toEqual([{ name: "/orders", value: 1 }])
+		expect(reads()).toBe(1)
+	})
+
+	testRead("returns sparse per-service exponential histogram percentiles", async (harness, reads) => {
+		const key = await harness.bootstrapKey(["metrics:read"])
+		const metrics = await harness.request("POST", "/v2/metrics/timeseries", key.secret, {
+			...bounds,
+			aggregation: "p95",
+			group_by: "service",
+			bucket_seconds: 60,
+			filters: { metric_name: fixture.metric, metric_type: "exponential_histogram" },
+		})
+		expect(metrics.body.series).toEqual([
+			{
+				group: "api",
+				points: [
+					{ timestamp: fixture.iso(0), value: 16 },
+					{ timestamp: fixture.iso(1), value: 64 },
+				],
+			},
+		])
+		expect(reads()).toBe(1)
+	})
+
+	testRead(
+		"renders a mixed dashboard batch without querying denied or missing tiles",
+		async (harness, reads) => {
+			const writer = await harness.bootstrapKey(["dashboards:write"])
+			const reader = await harness.bootstrapKey(["dashboards:read", "logs:read"])
+			const created = await harness.request("POST", "/v2/dashboards", writer.secret, {
+				name: "Checkout",
+				variables: [
+					{
+						name: "service",
+						type: "custom",
+						options: [{ value: "api" }, { value: "worker" }],
+						default_value: "api",
+					},
+				],
+				widgets: Arr.map(["logs", "traces"], (source, i) => ({
+					id: source,
+					visualization: "chart",
+					display: {},
+					layout: { x: i * 6, y: 0, w: 6, h: 4 },
+					data_source: {
+						kind: "query",
+						result_shape: "timeseries",
+						queries: [
+							{
+								id: "a",
+								name: "A",
+								aggregation: "count",
+								data_source: source,
+								where_clause: "service.name = '$service'",
+							},
+						],
+					},
+				})),
+			})
+			expect(created.status).toBe(200)
+			const render = (service: string) =>
+				harness.request("POST", `/v2/dashboards/${created.body.id}/widget_data`, reader.secret, {
+					time_range: { type: "absolute", ...bounds },
+					variable_values: { service },
+					requests: [
+						{ widget_id: "traces" },
+						{ widget_id: "logs", max_data_points: 5 },
+						{ widget_id: "missing" },
+					],
+				})
+			const batch = await render("api")
+			expect(batch.body.results).toMatchObject([
+				{ widget_id: "traces", ok: false, reason: "unsupported" },
+				{
+					widget_id: "logs",
+					ok: true,
+					data: { data: Arr.map([2, 0, 0, 0, 0], (A, i) => ({ bucket: fixture.iso(i), A })) },
+				},
+				{ widget_id: "missing", ok: false, reason: "not_found" },
+			])
+			expect(reads()).toBe(1)
+			const switched = await render("worker")
+			expect(switched.body.results[1].data.data).toEqual(
+				Arr.map([0, 1, 0, 0, 0], (A, i) => ({ bucket: fixture.iso(i), A })),
+			)
+			expect(reads()).toBe(2)
+		},
+	)
 })

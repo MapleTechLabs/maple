@@ -2,7 +2,7 @@
  * Every operating limit of the security audit, in one place. Each reads its env variable and falls
  * back to the default here; a blank, negative or malformed value reads as unset.
  */
-import { Config, Effect, Option } from "effect"
+import { Number as Num, Config, Effect, Option } from "effect"
 
 export interface SecurityAuditLimits {
 	/** Bytes GitHub reports for the repository (its packed history), checked before any clone. */
@@ -29,8 +29,8 @@ export interface SecurityAuditLimits {
 }
 
 export const SECURITY_AUDIT_LIMIT_DEFAULTS: SecurityAuditLimits = {
-	maxRepositoryBytes: 2 * 1024 * 1024 * 1024,
-	maxCheckoutBytes: 1024 * 1024 * 1024,
+	maxRepositoryBytes: Num.multiply(Num.multiply(Num.multiply(2, 1024), 1024), 1024),
+	maxCheckoutBytes: Num.multiply(Num.multiply(1024, 1024), 1024),
 	maxFiles: 100_000,
 	maxHistoryCommits: 1_000_000,
 	maxLfsSourceFiles: 0,
@@ -48,7 +48,7 @@ const limit = (name: string, fallback: number, max = Number.MAX_SAFE_INTEGER) =>
 	Config.option(Config.Int(name)).pipe(
 		Config.orElse(() => Config.succeed(Option.none<number>())),
 		Config.map((value) =>
-			Math.min(
+			Num.ReducerMin.combine(
 				max,
 				Option.getOrElse(
 					Option.filter(value, (n) => n >= 0),

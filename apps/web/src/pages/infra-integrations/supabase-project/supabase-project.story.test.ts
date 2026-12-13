@@ -8,7 +8,7 @@ import { SupabaseLogIssuesResponse, SupabaseProjectCallersResponse } from "@mapl
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { decodeLogAttributeFilters } from "@maple/views/lib/log-attribute-filters"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { RefreshSupabaseProject, RetrySupabaseProjectSection } from "../../../queries/supabase-project"
 import { project, row, status } from "../supabase-list/fixture-data"
@@ -87,7 +87,10 @@ describe("supabase project", () => {
 					assert.isUndefined(argsOf(s, "timeseries"))
 					s.loaded("window", windowed)
 					const ranged = { orgId: "org_acme", ...WINDOW, projectRef: REF }
-					const bucketSeconds = Math.max(60, chartBucketSeconds(WINDOW.startTime, WINDOW.endTime))
+					const bucketSeconds = Num.ReducerMax.combine(
+						60,
+						chartBucketSeconds(WINDOW.startTime, WINDOW.endTime),
+					)
 					const bucketed = { ...ranged, bucketSeconds }
 					assert.deepStrictEqual(argsOf(s, "projects"), { orgId: "org_acme", ...WINDOW })
 					assert.deepStrictEqual(argsOf(s, "timeseries"), bucketed)

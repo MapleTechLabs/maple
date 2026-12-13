@@ -1,5 +1,5 @@
 import type { ServiceOverview } from "@maple/query-client"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /**
  * Deterministic synthetic topology for the service-map bench. Framework-free.
@@ -97,16 +97,16 @@ function makeRng(seed: number): () => number {
 	let a = seed >>> 0
 	return () => {
 		a |= 0
-		a = (a + 0x6d2b79f5) | 0
+		a = Num.sum(a, 0x6d2b79f5) | 0
 		let t = Math.imul(a ^ (a >>> 15), 1 | a)
-		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+		t = Num.sum(t, Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+		return Num.divideUnsafe((t ^ (t >>> 14)) >>> 0, 4294967296)
 	}
 }
 
 /** A uniformly random element of a non-empty list. */
 const pickFrom = <A>(rng: () => number, items: Arr.NonEmptyReadonlyArray<A>): A =>
-	items[Math.floor(rng() * items.length)] ?? Arr.headNonEmpty(items)
+	items[Math.floor(Num.multiply(rng(), items.length))] ?? Arr.headNonEmpty(items)
 
 const PLATFORMS: Arr.NonEmptyReadonlyArray<ServicePlatform> = [
 	"kubernetes",
@@ -138,39 +138,45 @@ export interface BenchGraph {
 }
 
 export function refreshBenchMetrics(graph: BenchGraph, revision: number): BenchGraph {
-	const callScale = 1 + ((revision % 7) - 3) * 0.01
-	const latencyScale = 1 + ((revision % 5) - 2) * 0.015
+	const callScale = Num.sum(1, Num.multiply(Num.subtract(Num.remainder(revision, 7), 3), 0.01))
+	const latencyScale = Num.sum(1, Num.multiply(Num.subtract(Num.remainder(revision, 5), 2), 0.015))
 
 	return {
 		...graph,
 		edges: Arr.map(graph.edges, (edge) => ({
 			...edge,
-			callCount: Math.max(1, Math.round(edge.callCount * callScale)),
-			estimatedCallCount: Math.max(1, Math.round(edge.estimatedCallCount * callScale)),
-			avgDurationMs: edge.avgDurationMs * latencyScale,
-			maxDurationMs: edge.maxDurationMs * latencyScale,
+			callCount: Num.ReducerMax.combine(1, Num.round(Num.multiply(edge.callCount, callScale), 0)),
+			estimatedCallCount: Num.ReducerMax.combine(
+				1,
+				Num.round(Num.multiply(edge.estimatedCallCount, callScale), 0),
+			),
+			avgDurationMs: Num.multiply(edge.avgDurationMs, latencyScale),
+			maxDurationMs: Num.multiply(edge.maxDurationMs, latencyScale),
 		})),
 		dbEdges: Arr.map(graph.dbEdges, (edge) => ({
 			...edge,
-			callCount: Math.max(1, Math.round(edge.callCount * callScale)),
-			estimatedCallCount: Math.max(1, Math.round(edge.estimatedCallCount * callScale)),
-			avgDurationMs: edge.avgDurationMs * latencyScale,
-			maxDurationMs: edge.maxDurationMs * latencyScale,
+			callCount: Num.ReducerMax.combine(1, Num.round(Num.multiply(edge.callCount, callScale), 0)),
+			estimatedCallCount: Num.ReducerMax.combine(
+				1,
+				Num.round(Num.multiply(edge.estimatedCallCount, callScale), 0),
+			),
+			avgDurationMs: Num.multiply(edge.avgDurationMs, latencyScale),
+			maxDurationMs: Num.multiply(edge.maxDurationMs, latencyScale),
 		})),
 		overviews: Arr.map(graph.overviews, (overview) => ({
 			...overview,
-			throughput: overview.throughput * callScale,
-			tracedThroughput: overview.tracedThroughput * callScale,
-			p50LatencyMs: overview.p50LatencyMs * latencyScale,
-			p95LatencyMs: overview.p95LatencyMs * latencyScale,
-			p99LatencyMs: overview.p99LatencyMs * latencyScale,
+			throughput: Num.multiply(overview.throughput, callScale),
+			tracedThroughput: Num.multiply(overview.tracedThroughput, callScale),
+			p50LatencyMs: Num.multiply(overview.p50LatencyMs, latencyScale),
+			p95LatencyMs: Num.multiply(overview.p95LatencyMs, latencyScale),
+			p99LatencyMs: Num.multiply(overview.p99LatencyMs, latencyScale),
 		})),
 	}
 }
 
 export function generateBenchGraph(params: BenchParams): BenchGraph {
 	const rng = makeRng(params.seed)
-	const serviceCount = Math.max(2, params.services)
+	const serviceCount = Num.ReducerMax.combine(2, params.services)
 	const names = Array.from({ length: serviceCount }, (_, i) => `svc-${Str.padStart(3, "0")(String(i))}`)
 
 	const platforms = new Map<string, ServicePlatform>()
@@ -182,7 +188,11 @@ export function generateBenchGraph(params: BenchParams): BenchGraph {
 	}
 
 	const [rpsLo, rpsHi] = rpsRange(params.rps)
-	const callsFor = () => Math.round((rpsLo + rng() * (rpsHi - rpsLo)) * DURATION_SECONDS)
+	const callsFor = () =>
+		Num.round(
+			Num.multiply(Num.sum(rpsLo, Num.multiply(rng(), Num.subtract(rpsHi, rpsLo))), DURATION_SECONDS),
+			0,
+		)
 
 	// Edge set: a spanning backbone (every node reachable) plus extra random
 	// forward edges up to the requested count. Source index < target index keeps
@@ -197,26 +207,27 @@ export function generateBenchGraph(params: BenchParams): BenchGraph {
 		if (seen.has(key)) return
 		seen.add(key)
 		const callCount = callsFor()
-		const errorRate = rng() < 0.15 ? rng() * 0.12 : rng() * 0.005
+		const errorRate = rng() < 0.15 ? Num.multiply(rng(), 0.12) : Num.multiply(rng(), 0.005)
 		edges.push({
 			sourceService: source,
 			targetService: target,
 			callCount,
-			estimatedCallCount: Math.round(callCount * (rng() < 0.3 ? 1.5 + rng() : 1)),
-			errorCount: Math.round(callCount * errorRate),
+			estimatedCallCount: Num.round(Num.multiply(callCount, rng() < 0.3 ? Num.sum(1.5, rng()) : 1), 0),
+			errorCount: Num.round(Num.multiply(callCount, errorRate), 0),
 			errorRate,
-			avgDurationMs: 2 + rng() * 80,
-			maxDurationMs: 20 + rng() * 400,
+			avgDurationMs: Num.sum(2, Num.multiply(rng(), 80)),
+			maxDurationMs: Num.sum(20, Num.multiply(rng(), 400)),
 			hasSampling: rng() < 0.3,
-			samplingWeight: 1 + Math.floor(rng() * 9),
+			samplingWeight: Num.sum(1, Math.floor(Num.multiply(rng(), 9))),
 		})
 	}
-	for (let i = 1; i < serviceCount; i++) addEdge(Math.floor(rng() * i), i)
+	for (let i = 1; i < serviceCount; i = Num.increment(i)) addEdge(Math.floor(Num.multiply(rng(), i)), i)
 	let guard = 0
-	while (edges.length < params.edges && guard++ < params.edges * 20) {
-		const s = Math.floor(rng() * serviceCount)
-		const t = Math.floor(rng() * serviceCount)
-		addEdge(Math.min(s, t), Math.max(s, t))
+	while (edges.length < params.edges && guard < Num.multiply(params.edges, 20)) {
+		guard = Num.increment(guard)
+		const s = Math.floor(Num.multiply(rng(), serviceCount))
+		const t = Math.floor(Num.multiply(rng(), serviceCount))
+		addEdge(Num.ReducerMin.combine(s, t), Num.ReducerMax.combine(s, t))
 	}
 
 	// DB edges: connect ~15% of services to a random database system.
@@ -224,18 +235,18 @@ export function generateBenchGraph(params: BenchParams): BenchGraph {
 	for (const name of names) {
 		if (rng() > 0.15) continue
 		const callCount = callsFor()
-		const errorRate = rng() * 0.02
+		const errorRate = Num.multiply(rng(), 0.02)
 		dbEdges.push({
 			sourceService: name,
 			dbSystem: pickFrom(rng, DB_SYSTEMS),
-			dbNamespace: `bench_db_${Math.floor(rng() * 3)}`,
+			dbNamespace: `bench_db_${Math.floor(Num.multiply(rng(), 3))}`,
 			callCount,
 			estimatedCallCount: callCount,
-			errorCount: Math.round(callCount * errorRate),
+			errorCount: Num.round(Num.multiply(callCount, errorRate), 0),
 			errorRate,
-			avgDurationMs: 1 + rng() * 40,
-			maxDurationMs: 10 + rng() * 200,
-			p95DurationMs: 8 + rng() * 120,
+			avgDurationMs: Num.sum(1, Num.multiply(rng(), 40)),
+			maxDurationMs: Num.sum(10, Num.multiply(rng(), 200)),
+			p95DurationMs: Num.sum(8, Num.multiply(rng(), 120)),
 			hasSampling: false,
 			samplingWeight: 1,
 		})
@@ -245,44 +256,44 @@ export function generateBenchGraph(params: BenchParams): BenchGraph {
 	// generated topology is identical regardless of `groups` (only namespaces
 	// change) — and `groups=0` reproduces the original namespace-less graph exactly.
 	// ~1 in 7 services is left ungrouped to exercise the unboxed region.
-	const groupCount = Math.max(0, Math.floor(params.groups))
+	const groupCount = Num.ReducerMax.combine(0, Math.floor(params.groups))
 	const namespaceFor = (i: number): string =>
-		groupCount <= 0 || i % 7 === 6 ? "" : namespaceName(i % groupCount)
+		groupCount <= 0 || Num.remainder(i, 7) === 6 ? "" : namespaceName(Num.remainder(i, groupCount))
 
 	const overviews: ServiceOverview[] = Arr.map(names, (name, i) => {
-		const errorRate = rng() < 0.15 ? rng() * 0.1 : rng() * 0.004
-		const throughput = rpsLo + rng() * (rpsHi - rpsLo)
+		const errorRate = rng() < 0.15 ? Num.multiply(rng(), 0.1) : Num.multiply(rng(), 0.004)
+		const throughput = Num.sum(rpsLo, Num.multiply(rng(), Num.subtract(rpsHi, rpsLo)))
 		const hasSampling = rng() < 0.3
-		const samplingWeight = hasSampling ? 1 + Math.floor(rng() * 9) : 1
+		const samplingWeight = hasSampling ? Num.sum(1, Math.floor(Num.multiply(rng(), 9))) : 1
 		return {
 			serviceName: name,
 			serviceNamespace: namespaceFor(i),
 			environment: "prod",
 			commits: [],
-			p50LatencyMs: 2 + rng() * 50,
-			p95LatencyMs: 20 + rng() * 300,
-			p99LatencyMs: 40 + rng() * 600,
+			p50LatencyMs: Num.sum(2, Num.multiply(rng(), 50)),
+			p95LatencyMs: Num.sum(20, Num.multiply(rng(), 300)),
+			p99LatencyMs: Num.sum(40, Num.multiply(rng(), 600)),
 			errorRate,
-			throughput: throughput * samplingWeight,
+			throughput: Num.multiply(throughput, samplingWeight),
 			tracedThroughput: throughput,
 			hasSampling,
 			samplingWeight,
-			spanCount: Math.round(throughput * 3600),
+			spanCount: Num.round(Num.multiply(throughput, 3600), 0),
 		}
 	})
 
 	const workloads: ServiceWorkload[] = []
 	for (const name of names) {
 		if (platforms.get(name) !== "kubernetes") continue
-		const count = 1 + Math.floor(rng() * 3)
-		for (let w = 0; w < count; w++) {
+		const count = Num.sum(1, Math.floor(Num.multiply(rng(), 3)))
+		for (let w = 0; w < count; w = Num.increment(w)) {
 			workloads.push({
 				serviceName: name,
 				workloadKind: "deployment",
 				workloadName: `${name}-${w}`,
 				namespace: "default",
 				clusterName: "bench",
-				podCount: 1 + Math.floor(rng() * 12),
+				podCount: Num.sum(1, Math.floor(Num.multiply(rng(), 12))),
 				avgCpuLimitUtilization: rng(),
 				avgMemoryLimitUtilization: rng(),
 			})
@@ -300,7 +311,7 @@ export const BENCH_CLOUDFLARE_SERVICES: CloudflareService[] = [
 		kind: "worker",
 		displayName: "svc-000",
 		requests: 120_000,
-		throughput: 120_000 / DURATION_SECONDS,
+		throughput: Num.divideUnsafe(120_000, DURATION_SECONDS),
 		errorRate: 0.004,
 		latencyP99Ms: 38,
 		cpuP99Ms: 9,
@@ -310,7 +321,7 @@ export const BENCH_CLOUDFLARE_SERVICES: CloudflareService[] = [
 		kind: "worker",
 		displayName: "unmatched-script",
 		requests: 5_000,
-		throughput: 5_000 / DURATION_SECONDS,
+		throughput: Num.divideUnsafe(5_000, DURATION_SECONDS),
 		errorRate: 0.2,
 		latencyP99Ms: 55,
 		cpuP99Ms: 12,

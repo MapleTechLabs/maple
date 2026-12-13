@@ -6,7 +6,7 @@ import { countLabel, formatDuration } from "@maple/ui/lib/format"
 import { spanEventMarkers, type TimelineSpanEvent } from "@maple/ui/lib/span-event-markers"
 import { TONE_FILL, TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { describeSpan } from "../../service-map/trace-flow/span-category"
 import type { Bar } from "../../traces/timeline/layout"
 import { DEPTH_INDENT, ROW_HEIGHT } from "../../traces/trace-timeline-types"
@@ -84,7 +84,7 @@ const LABEL_FIT: Arr.NonEmptyReadonlyArray<{
 ] as const
 
 const labelFit = (name: string) => {
-	const needed = name.length * 6.6 + 16
+	const needed = Num.sum(Num.multiply(name.length, 6.6), 16)
 	return Option.getOrElse(
 		Arr.findFirst(LABEL_FIT, (step) => needed <= step.upTo),
 		() => Arr.lastNonEmpty(LABEL_FIT),
@@ -98,7 +98,7 @@ const LabelCell = <M>(
 	durationLabel: string,
 	events: TimelineRowEvents<M>,
 ) => {
-	const indentDepth = Math.min(bar.depth, MAX_INDENT_DEPTH)
+	const indentDepth = Num.ReducerMin.combine(bar.depth, MAX_INDENT_DEPTH)
 	const { category, cacheInfo } = describeSpan(bar.span)
 	const spanId = bar.span.spanId
 	const verb = bar.isCollapsed ? "Expand" : "Collapse"
@@ -107,7 +107,7 @@ const LabelCell = <M>(
 			class: "@container/label sticky left-0 z-10 relative flex items-center gap-1 shrink-0 border-r border-border bg-inherit pr-2 text-2xs",
 			style: styleText({
 				width: "var(--sidebar-w)",
-				"padding-left": `${indentDepth * DEPTH_INDENT + 4}px`,
+				"padding-left": `${Num.sum(Num.multiply(indentDepth, DEPTH_INDENT), 4)}px`,
 			}),
 		})
 		.children(
@@ -117,14 +117,14 @@ const LabelCell = <M>(
 						h.span.attrs({
 							"aria-hidden": "true",
 							class: "absolute top-0 bottom-0 border-l border-foreground/[0.06]",
-							style: styleText({ left: `${level * DEPTH_INDENT + 8}px` }),
+							style: styleText({ left: `${Num.sum(Num.multiply(level, DEPTH_INDENT), 8)}px` }),
 						}),
 					)),
 			h.span.attrs({
 				class: "shrink-0",
 				style: styleText({
 					width: "3px",
-					height: `${ROW_HEIGHT - 8}px`,
+					height: `${Num.subtract(ROW_HEIGHT, 8)}px`,
 					"background-color": bar.borderColor,
 				}),
 			}),
@@ -220,7 +220,7 @@ const EventMarkers = <M>(
 	h.div
 		.attrs({
 			class: "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2",
-			style: styleText({ height: `${ROW_HEIGHT - 8}px` }),
+			style: styleText({ height: `${Num.subtract(ROW_HEIGHT, 8)}px` }),
 		})
 		.children(
 			Arr.map(spanEventMarkers(events, bar.offsetStartMs, bar.span.durationMs), (marker, index) =>
@@ -267,7 +267,7 @@ const ClipChevron = <M>(h: Html.H<M>, bar: Bar, side: "left" | "right", isShown:
 const TimelineCell = <M>(h: Html.H<M>, bar: Bar, state: TimelineRowState, durationLabel: string) => {
 	const isOffscreen = state.leftPct > 100 || state.rightPct < 0
 	// An outside label takes whichever side of the bar has more of the lane left.
-	const isLabelLeft = state.leftPct > 100 - state.rightPct
+	const isLabelLeft = state.leftPct > Num.subtract(100, state.rightPct)
 	const fit = labelFit(bar.span.spanName)
 	return h.div.class("group/cell relative flex-1 min-w-0 overflow-hidden").children(
 		h.div
@@ -278,7 +278,7 @@ const TimelineCell = <M>(h: Html.H<M>, bar: Bar, state: TimelineRowState, durati
 					left: BAR_LEFT,
 					right: BAR_RIGHT,
 					"min-width": "2px",
-					height: `${ROW_HEIGHT - 8}px`,
+					height: `${Num.subtract(ROW_HEIGHT, 8)}px`,
 					"background-color": bar.fill,
 					"border-left": `3px solid ${bar.borderColor}`,
 					"--b0": String(bar.offsetStartMs),
@@ -337,8 +337,9 @@ export const TimelineRow = <M>(
 				"hover:bg-surface-sunken active:bg-surface-sunken",
 				state.isHovered && "bg-surface-sunken",
 				state.isSelected && "bg-primary-a2",
-				state.isFocused && "ring-1 ring-inset ring-primary/60",
 				state.isMatched && "ring-1 ring-inset ring-primary-a4",
+				// After the match ring, so the match stepped to (the focused row) reads stronger.
+				state.isFocused && "ring-1 ring-inset ring-primary/60",
 				state.isDimmed && "opacity-40",
 			),
 			"data-row-id": spanId,

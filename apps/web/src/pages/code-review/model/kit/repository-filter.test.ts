@@ -61,4 +61,20 @@ describe("visibleRepositories", () => {
 		const rows = visibleRepositories(few, { search: "proxy", filter: "reviewed", pinned: NONE })
 		expect(rows).toHaveLength(8)
 	})
+
+	it("ranks the busiest repositories after the pinned ones, then by name", () => {
+		const busy = [
+			{ ...repo("acme/quiet"), pullRequestsOpened7d: 0 },
+			{ ...repo("acme/busy"), pullRequestsOpened7d: 12 },
+			{ ...repo("acme/alpha"), pullRequestsOpened7d: 3 },
+			{ ...repo("acme/beta"), pullRequestsOpened7d: 3 },
+			{ ...repo("acme/pinned", true), pullRequestsOpened7d: 1 },
+		]
+		const rows = visibleRepositories(busy, {
+			search: "",
+			filter: "all",
+			pinned: new Set(["acme/pinned"]),
+		})
+		expect(names(rows)).toEqual(["acme/pinned", "acme/busy", "acme/alpha", "acme/beta", "acme/quiet"])
+	})
 })

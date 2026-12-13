@@ -33,7 +33,6 @@ import type {
 import {
 	DEFAULT_STATUS_PAGE_THEME,
 	isActiveIncident,
-	statusPageAddress,
 	toPublicStatusPageSnapshot,
 } from "@maple/domain/status-page"
 import { Clock, Effect, Option, Array as Arr, String as Str } from "effect"
@@ -51,7 +50,7 @@ import {
 	StatusPageCustomDomainsService,
 	type StatusPageCustomDomainView,
 } from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
-import { StatusPageStore } from "@maple/backend/services/status-pages/StatusPageStore"
+import { cleanDeletedPageEdge } from "@maple/backend/services/status-pages/edge-cleanup"
 
 // Page settings and components need `status_pages:edit`: they change what the public sees about
 // the whole org. The page password and visibility decide who can read the page, so they need
@@ -430,49 +429,12 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 					const current = yield* service.get(tenant.orgId, params.id)
 					const domain = yield* customDomains.get(tenant.orgId, params.id)
 					const deleted = yield* service.remove(tenant.orgId, params.id)
-					// Best effort: the row is gone, so the page must not stay up; a failure is logged.
-					// Cloudflare's side of a custom domain goes with the cleanup queue's next drain.
-					const store = yield* Effect.serviceOption(StatusPageStore)
-					if (Option.isSome(store)) {
-						// Routes only while they still name this page: slugs and hostnames free up at once.
-						const hostname = domain.domain?.hostname ?? null
-						// The page's address, and the bare-slug key a page published before slugs were per org kept.
-						const dropRoute = (address: string) =>
-							store.value
-								.readSlugRoute(address)
-								.pipe(
-									Effect.flatMap((owner) =>
-										owner === deleted
-											? store.value.deleteRoutes({ address, hostnames: [] })
-											: Effect.void,
-									),
-								)
-						yield* store.value.deletePage(deleted).pipe(
-							Effect.andThen(
-								Effect.flatMap(statusPageAddress(tenant.orgId, current.slug), dropRoute),
-							),
-							Effect.andThen(dropRoute(current.slug)),
-							Effect.andThen(
-								hostname === null
-									? Effect.succeed(null)
-									: store.value.readHostRoute(hostname),
-							),
-							Effect.flatMap((owner) =>
-								hostname !== null && owner === deleted
-									? store.value.deleteHostRoute(hostname)
-									: Effect.void,
-							),
-							Effect.catch((error) =>
-								Effect.logWarning("Status page edge data not deleted").pipe(
-									Effect.annotateLogs({
-										"maple.status_page.id": deleted,
-										"error.type": error._tag,
-										"error.message": error.message,
-									}),
-								),
-							),
-						)
-					}
+					yield* cleanDeletedPageEdge({
+						orgId: tenant.orgId,
+						pageId: deleted,
+						slug: current.slug,
+						hostname: domain.domain?.hostname ?? null,
+					})
 					yield* recordHttpAudit("status_page.deleted", {
 						resourceId: deleted,
 						metadata: { name: current.name, slug: current.slug },

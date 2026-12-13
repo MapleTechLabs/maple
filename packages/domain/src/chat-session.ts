@@ -14,7 +14,7 @@
  * stream, while this is a *session* stream that also carries user turns, approval gates and turn
  * lifecycle. `apps/ai/src/chat/events.ts` is the only place the two are mapped.
  */
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import {
 	ActorId,
 	AuthMode,
@@ -55,7 +55,7 @@ export const orgIdFromChatSessionId = (sessionId: string): string | undefined =>
 export const tabIdFromChatSessionId = (sessionId: string): string => {
 	return Option.match(Str.indexOf(":")(sessionId), {
 		onNone: () => "",
-		onSome: (index) => Str.slice(index + 1)(sessionId),
+		onSome: (index) => Str.slice(Num.increment(index))(sessionId),
 	})
 }
 

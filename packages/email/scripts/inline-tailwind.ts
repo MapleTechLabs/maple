@@ -16,7 +16,7 @@
  */
 import { compile } from "tailwindcss"
 import { dirname, join } from "node:path"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 const TAILWIND_ROOT = dirname(Bun.resolveSync("tailwindcss/package.json", import.meta.dir))
 
@@ -84,9 +84,10 @@ const LEGACY = new Map([
 /** Returns the body of the block opened at `open` (the index of its `{`). */
 function blockBody(css: string, open: number): { body: string } {
 	let depth = 0
-	for (let index = open; index < css.length; index++) {
-		if (css[index] === "{") depth++
-		else if (css[index] === "}" && --depth === 0) return { body: Str.slice(open + 1, index)(css) }
+	for (let index = open; index < css.length; index = Num.increment(index)) {
+		if (css[index] === "{") depth = Num.increment(depth)
+		else if (css[index] === "}" && (depth = Num.decrement(depth)) === 0)
+			return { body: Str.slice(Num.increment(open), index)(css) }
 	}
 	throw new Error("Unbalanced braces in compiled Tailwind CSS")
 }
@@ -101,7 +102,7 @@ function parseDeclarations(body: string): Declarations {
 			const colon = declaration.indexOf(":")
 			return [
 				Str.trim(Str.slice(0, colon)(declaration)),
-				Str.trim(Str.slice(colon + 1)(declaration)),
+				Str.trim(Str.slice(Num.increment(colon))(declaration)),
 			] as const
 		},
 	)
@@ -119,7 +120,7 @@ function parseStylesheet(css: string): Stylesheet {
 	// A unit with no classes compiles to a bare `@layer utilities;` statement.
 	const layer = /@layer utilities\s*\{/.exec(css)
 	if (layer !== null) {
-		const { body } = blockBody(css, layer.index + layer[0].length - 1)
+		const { body } = blockBody(css, Num.decrement(Num.sum(layer.index, layer[0].length)))
 		for (const match of body.matchAll(/(\.[^{\s]+)\s*\{([^{}]*)\}/g)) {
 			rules.set(unescapeSelector(match[1] ?? ""), {
 				order: rules.size,
@@ -140,7 +141,7 @@ function foldCalc(value: string): string {
 		const terms = Str.split(/\s*([*/])\s*/)(Str.trim(inner))
 		let unit = ""
 		let result = Number.NaN
-		for (let index = 0; index < terms.length; index += 2) {
+		for (let index = 0; index < terms.length; index = Num.sum(index, 2)) {
 			const match = /^(-?[\d.]+)([a-z%]*)$/.exec(terms[index] ?? "")
 			if (match === null) throw new Error(`Cannot fold ${expression}`)
 			if (match[2] !== "") {
@@ -148,7 +149,12 @@ function foldCalc(value: string): string {
 				unit = match[2] ?? ""
 			}
 			const operand = Number(match[1])
-			result = index === 0 ? operand : terms[index - 1] === "*" ? result * operand : result / operand
+			result =
+				index === 0
+					? operand
+					: terms[Num.decrement(index)] === "*"
+						? Num.multiply(result, operand)
+						: Num.divideUnsafe(result, operand)
 		}
 		const folded = Number(result.toFixed(6))
 		return folded === 0 ? "0" : `${folded}${unit}`
@@ -184,7 +190,7 @@ function styleFor(classes: ReadonlyArray<string>, sheet: Stylesheet): string {
 			const rule = sheet.rules.get(name)
 			if (rule === undefined) throw new Error(`Unknown Tailwind class "${name}"`)
 			return rule
-		}).sort((left, right) => left.order - right.order),
+		}).sort((left, right) => Num.subtract(left.order, right.order)),
 		(rule) => rule.declarations,
 	)
 	const scope = new Map(Arr.filter(matched.flat(), ([property]) => Str.startsWith("--")(property)))

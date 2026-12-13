@@ -7,7 +7,7 @@ import {
 	splitWhereClause,
 } from "@maple/domain/where-clause"
 import { type QueryBuilderDataSource, whereKeyMatchesAnyOf } from "@maple/query-client/query-builder"
-import { Array as Arr, Option, Result, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Result, Schema, String as Str } from "effect"
 
 // The condition builder's rows and their two-way mapping to the where-clause string
 // (`@maple/domain/where-clause`): rows are AND-ed; a row's values are OR-ed for `=`/`contains`
@@ -24,10 +24,12 @@ export const ConditionRow = Schema.Struct({
 export type ConditionRow = typeof ConditionRow.Type
 
 /** Several values mean "any of them": printed as one `(k = a OR k = b)` group. */
-export const isAnyOf = (operator: Operator): boolean => operator === "=" || operator === "contains"
+export const isAnyOf = (operator: Operator): boolean =>
+	operator === "=" || operator === "contains" || operator === "has"
 
 /** Several values mean "none of them": printed as AND-ed clauses. */
-export const isNoneOf = (operator: Operator): boolean => operator === "!=" || operator === "!contains"
+export const isNoneOf = (operator: Operator): boolean =>
+	operator === "!=" || operator === "!contains" || operator === "!has"
 
 export const isValueless = (operator: Operator): boolean => operator === "exists" || operator === "!exists"
 
@@ -59,13 +61,13 @@ type Part = Result.Result<Draft, UnshowableReason>
  */
 const looksLikeOperator = (value: string): boolean => /^=|^[=!<>]+$/.test(value)
 
-const timesIn = (text: string, needle: string): number => Str.split(needle)(text).length - 1
+const timesIn = (text: string, needle: string): number => Num.decrement(Str.split(needle)(text).length)
 
 /** Each clause with such a value needs its own quoted spelling in `part`: a sibling's does not vouch for it. */
 const hasStrayOperator = (clauses: ReadonlyArray<ParsedClause>, part: string): boolean =>
 	Arr.some(Arr.dedupe(Arr.map(clauses, (clause) => clause.value)), (value) => {
 		if (!looksLikeOperator(value)) return false
-		const quoted = timesIn(part, `"${value}"`) + timesIn(part, `'${value}'`)
+		const quoted = Num.sum(timesIn(part, `"${value}"`), timesIn(part, `'${value}'`))
 		return Arr.filter(clauses, (clause) => clause.value === value).length > quoted
 	})
 
@@ -229,5 +231,5 @@ export const printConditionRowsOver = (
 /** A new row's id, past every id the rows use. */
 export const nextRowId = (rows: ReadonlyArray<ConditionRow>): string => {
 	const used = Arr.map(rows, (row) => Number(Str.slice(1)(row.id)))
-	return `c${Arr.reduce(used, -1, (max, id) => (Number.isFinite(id) && id > max ? id : max)) + 1}`
+	return `c${Num.increment(Arr.reduce(used, -1, (max, id) => (Number.isFinite(id) && id > max ? id : max)))}`
 }

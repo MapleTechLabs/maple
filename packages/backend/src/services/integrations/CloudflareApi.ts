@@ -7,7 +7,16 @@
  * connection resolve a fresh token through `CloudflareOAuthService.getValidAccessToken`.
  */
 import { IntegrationsRevokedError, IntegrationsUpstreamError } from "@maple/domain/http"
-import { Array as Arr, Duration, Effect, Option, Schedule, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Duration,
+	Effect,
+	Option,
+	Schedule,
+	Schema,
+	String as Str,
+} from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import * as VendorHttp from "./vendor-http"
 
@@ -248,7 +257,9 @@ const listPages = <S extends Schema.Top>(
 					// ignores `page` answers short and would otherwise be re-read to the cap).
 					(items.length < perPage &&
 						(typeof info?.total_count !== "number" || all.length >= info.total_count))
-				return lastPage || all.length > max ? Effect.succeed(bounded(all)) : page(number + 1, all)
+				return lastPage || all.length > max
+					? Effect.succeed(bounded(all))
+					: page(Num.increment(number), all)
 			}),
 		)
 	return page(1, [])

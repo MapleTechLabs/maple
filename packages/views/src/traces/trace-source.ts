@@ -1,5 +1,5 @@
 import { SpanId, TraceId } from "@maple/domain"
-import { Context, type Effect, type Option, Schema } from "effect"
+import { Number as Num, Context, type Effect, type Option, Schema } from "effect"
 import type { LoadFailure } from "../data/load-failure"
 
 // Where a trace view's reads come from: the dashboard answers them from the API, Maple Local
@@ -16,11 +16,39 @@ export const SpanEventData = Schema.Struct({
 })
 export type SpanEventData = typeof SpanEventData.Type
 
-/** The full attribute maps and events of one span (the trace tree carries trimmed maps). */
+/** `SpanLink` (`@maple/query-engine`): the span context a link points at, and its attributes. */
+export const SpanLinkData = Schema.Struct({
+	traceId: Schema.String,
+	spanId: Schema.String,
+	traceState: Schema.String,
+	attributes: Attributes,
+})
+export type SpanLinkData = typeof SpanLinkData.Type
+
+/** `SpanScope` (`@maple/query-engine`): the instrumentation library; fields are empty when unset. */
+export const SpanScopeData = Schema.Struct({
+	name: Schema.String,
+	version: Schema.String,
+	schemaUrl: Schema.String,
+	attributes: Attributes,
+})
+export type SpanScopeData = typeof SpanScopeData.Type
+
+/**
+ * The full attribute maps and events of one span (the trace tree carries trimmed maps), with
+ * its links, scope and sampling where the source reads them.
+ */
 export const SpanDetail = Schema.Struct({
 	spanAttributes: Attributes,
 	resourceAttributes: Attributes,
 	events: Schema.Array(SpanEventData),
+	links: Schema.optional(Schema.Array(SpanLinkData)),
+	scope: Schema.optional(SpanScopeData),
+	/** W3C `tracestate` of the span's own context. */
+	traceState: Schema.optional(Schema.String),
+	/** How many population spans the stored row stands for; 1 when unsampled. */
+	sampleRate: Schema.optional(Schema.Number),
+	resourceSchemaUrl: Schema.optional(Schema.String),
 })
 export type SpanDetail = typeof SpanDetail.Type
 
@@ -50,12 +78,12 @@ export const SpanLogsRequest = Schema.Struct({
 })
 export type SpanLogsRequest = typeof SpanLogsRequest.Type
 
-const SPAN_LOGS_PAD_MS = 60 * 60 * 1000
+const SPAN_LOGS_PAD_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /** The window a span's logs are read in: its own run, padded an hour each side (epoch ms). */
 export const spanLogsWindowMs = (startMs: number, durationMs: number) => ({
-	startMs: startMs - SPAN_LOGS_PAD_MS,
-	endMs: startMs + Math.max(0, durationMs) + SPAN_LOGS_PAD_MS,
+	startMs: Num.subtract(startMs, SPAN_LOGS_PAD_MS),
+	endMs: Num.sum(Num.sum(startMs, Num.ReducerMax.combine(0, durationMs)), SPAN_LOGS_PAD_MS),
 })
 
 /** The CPU a span and its descendants used, as the stacks sampled while they ran. */

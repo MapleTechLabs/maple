@@ -1,4 +1,4 @@
-import { startOfDayInTimeZone } from "@maple/query-client/datetime"
+import { localCalendarDate, startOfDayInTimeZone } from "@maple/query-client/datetime"
 import { isValidRawSql } from "@maple/domain/raw-sql"
 import {
 	AlertCheckDocument,
@@ -39,7 +39,7 @@ import type {
 } from "@maple/domain/http/v2"
 import { fromV2Threshold } from "@maple/domain/http/v2"
 import type { QueryEngineAlertReducer } from "@maple/domain/query-engine"
-import { Array as Arr, Option, Schema, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, Schema, Record as Rec, String as Str } from "effect"
 import {
 	buildTimeseriesQuerySpec,
 	createQueryDraft,
@@ -185,7 +185,7 @@ export function formatSignalValue(signalType: AlertSignalType, value: number | n
 	switch (signalType) {
 		case "error_rate": {
 			// formatErrorRate floors to "<0.01%", which makes a tiny value and its tiny threshold read the same.
-			const pct = value * 100
+			const pct = Num.multiply(value, 100)
 			return pct > 0 && pct < 0.01 ? `${pct.toPrecision(2)}%` : formatErrorRate(value)
 		}
 		case "p95_latency":
@@ -211,7 +211,7 @@ export function formatSignalValue(signalType: AlertSignalType, value: number | n
 			return formatNumber(value)
 		// A cost budget observes the percent of its amount that is spent or forecast.
 		case "cost_budget":
-			return `${Math.round(value)}%`
+			return `${Num.round(value, 0)}%`
 	}
 }
 
@@ -260,12 +260,12 @@ export function formThresholdToDomain(subject: ThresholdSubject, value: string):
 	const n = Number(value)
 	// Same rounding as `domainThresholdToForm`: 0.7 / 100 is 0.006999999999999999, which
 	// the API reads as an edit of the stored 0.007 and rejects on a tiered rule.
-	return isPercentSignal(subject) ? Number((n / 100).toPrecision(12)) : n
+	return isPercentSignal(subject) ? Number(Num.divideUnsafe(n, 100).toPrecision(12)) : n
 }
 
 export function domainThresholdToForm(subject: ThresholdSubject, value: number): string {
 	// toPrecision(12) drops float noise: 0.07 * 100 is 7.000000000000001.
-	return isPercentSignal(subject) ? String(Number((value * 100).toPrecision(12))) : String(value)
+	return isPercentSignal(subject) ? String(Number(Num.multiply(value, 100).toPrecision(12))) : String(value)
 }
 
 const decodeEvaluationInterval = Schema.decodeUnknownOption(AlertEvaluationIntervalMinutes)
@@ -393,7 +393,7 @@ export function anomalyRuleForm(form: RuleFormState): RuleFormState {
 	}
 }
 
-/** Grouped rules cannot alert on no data: a group that stops reporting is held by its incident. */
+/** A grouped rule that alerts on no data fires for a group it has seen that stops reporting. */
 export function ruleFormIsGrouped(form: RuleFormState): boolean {
 	if (form.signalType === "raw_query") return false
 	if (form.signalType === "builder_query") {
@@ -635,7 +635,7 @@ export function buildRuleCreateParamsV2(form: RuleFormState): V2AlertRuleCreateP
 		window_minutes: parsePositiveNumber(form.windowMinutes, 5),
 		evaluation_interval_minutes: formEvaluationInterval(form),
 		minimum_sample_count: parseNonNegativeNumber(form.minimumSampleCount, 0),
-		alert_on_no_data: form.alertOnNoData && !ruleFormIsGrouped(form),
+		alert_on_no_data: form.alertOnNoData,
 		consecutive_breaches_required: parsePositiveNumber(form.consecutiveBreachesRequired, 2),
 		breaches_out_of: Str.trim(form.breachesOutOf).length === 0 ? null : Number(form.breachesOutOf),
 		consecutive_healthy_required: parsePositiveNumber(form.consecutiveHealthyRequired, 2),
@@ -742,9 +742,10 @@ export function pickDefaultDestination(
 	const [onlyUsable, ...otherUsable] = usable
 	if (onlyUsable !== undefined && otherUsable.length === 0) return onlyUsable.id
 	const uses = new Map<string, number>()
-	for (const id of Arr.flatMap(rules, (rule) => rule.destinationIds)) uses.set(id, (uses.get(id) ?? 0) + 1)
-	const ranked = Arr.filter(usable, (d) => (uses.get(d.id) ?? 0) > 0).sort(
-		(a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0),
+	for (const id of Arr.flatMap(rules, (rule) => rule.destinationIds))
+		uses.set(id, Num.increment(uses.get(id) ?? 0))
+	const ranked = Arr.filter(usable, (d) => (uses.get(d.id) ?? 0) > 0).sort((a, b) =>
+		Num.subtract(uses.get(b.id) ?? 0, uses.get(a.id) ?? 0),
 	)
 	return ranked[0]?.id ?? null
 }
@@ -1132,11 +1133,18 @@ export function computeIncidentStats(incidents: AlertIncidentDocument[]) {
 	const resolvedIncidents = Arr.filter(incidents, (i) => Boolean(i.resolvedAt && i.firstTriggeredAt))
 	const avgResolutionMs =
 		resolvedIncidents.length > 0
-			? Arr.reduce(resolvedIncidents, 0, (sum, i) => {
-					const start = new Date(i.firstTriggeredAt).getTime()
-					const end = new Date(i.resolvedAt!).getTime()
-					return sum + (end - start)
-				}) / resolvedIncidents.length
+			? Num.divideUnsafe(
+					Arr.reduce(resolvedIncidents, 0, (sum, i) => {
+						const start =
+							Option.getOrUndefined(DateTime.make(i.firstTriggeredAt))?.epochMilliseconds ??
+							Number.NaN
+						const end =
+							Option.getOrUndefined(DateTime.make(i.resolvedAt!))?.epochMilliseconds ??
+							Number.NaN
+						return Num.sum(sum, Num.subtract(end, start))
+					}),
+					resolvedIncidents.length,
+				)
 			: 0
 
 	const avgResolution = avgResolutionMs > 0 ? formatResolutionDuration(avgResolutionMs) : EMPTY_VALUE
@@ -1144,10 +1152,10 @@ export function computeIncidentStats(incidents: AlertIncidentDocument[]) {
 	const groupCounts: Record<string, number> = {}
 	for (const i of incidents) {
 		const groupKey = i.groupKey ?? "all"
-		groupCounts[groupKey] = (groupCounts[groupKey] ?? 0) + 1
+		groupCounts[groupKey] = Num.increment(groupCounts[groupKey] ?? 0)
 	}
 	const topContributors = Rec.toEntries(groupCounts)
-		.sort(([, a], [, b]) => b - a)
+		.sort(([, a], [, b]) => Num.subtract(b, a))
 		.slice(0, 5)
 
 	return { totalTriggered, avgResolution, topContributors }
@@ -1172,25 +1180,28 @@ export function formatAlertTime(value: string | null, timeZone: string): string 
 /** Midnight of the day holding `ms`, in `timeZone` or the browser's zone. */
 const startOfDay = (ms: number, timeZone: string | undefined): number => {
 	if (timeZone !== undefined) return startOfDayInTimeZone(ms, timeZone)
-	const d = new Date(ms)
-	return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+	const d = DateTime.toDateUtc(DateTime.makeUnsafe(ms))
+	return localCalendarDate(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 }
 
 /** Time of day when `value` falls on the same local day as `nowMs`, else date and time. */
 export function formatAlertTimeNear(value: string, timeZone: string, nowMs: number): string {
-	return startOfDay(new Date(value).getTime(), timeZone) === startOfDay(nowMs, timeZone)
+	return startOfDay(
+		Option.getOrUndefined(DateTime.make(value))?.epochMilliseconds ?? Number.NaN,
+		timeZone,
+	) === startOfDay(nowMs, timeZone)
 		? formatAlertTime(value, timeZone)
 		: formatAlertDateTime(value, timeZone)
 }
 
 /** Day-bucket heading: `Today` / `Yesterday` / `Jun 4, 2026`. */
 function formatAlertDayHeading(value: string, timeZone: string | undefined, nowMs: number): string {
-	const date = new Date(value)
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(value))
 	const today = startOfDay(nowMs, timeZone)
 	const target = startOfDay(date.getTime(), timeZone)
 	if (target === today) return "Today"
 	// Any instant inside the previous day, so a 23- or 25-hour day still counts.
-	if (target === startOfDay(today - 1, timeZone)) return "Yesterday"
+	if (target === startOfDay(Num.decrement(today), timeZone)) return "Yesterday"
 	return formatDateInTimezone(date, { timeZone: timeZone ?? getBrowserTimeZone() })
 }
 
@@ -1235,12 +1246,12 @@ export function groupDeliveryEventsByDay(
 	events: ReadonlyArray<AlertDeliveryEventDocument>,
 	timeZone?: string,
 	/** "Today" is relative to this; callers with a pure view pass their clock. */
-	nowMs: number = Date.now(),
+	nowMs: number = DateTime.nowUnsafe().epochMilliseconds,
 ): DeliveryEventDayGroup[] {
 	const groups: DeliveryEventDayGroup[] = []
 	for (const event of events) {
 		const key = String(startOfDay(Date.parse(event.scheduledAt), timeZone))
-		const last = groups[groups.length - 1]
+		const last = groups[Num.decrement(groups.length)]
 		if (last !== undefined && last.key === key) {
 			last.events.push(event)
 		} else {
@@ -1256,22 +1267,24 @@ export function groupDeliveryEventsByDay(
 
 export function formatAlertDuration(startStr: string | null, endStr: string | null): string {
 	if (!startStr) return EMPTY_VALUE
-	const start = new Date(startStr).getTime()
-	const end = endStr ? new Date(endStr).getTime() : Date.now()
-	const diffMs = end - start
+	const start = Option.getOrUndefined(DateTime.make(startStr))?.epochMilliseconds ?? Number.NaN
+	const end = endStr
+		? (Option.getOrUndefined(DateTime.make(endStr))?.epochMilliseconds ?? Number.NaN)
+		: DateTime.nowUnsafe().epochMilliseconds
+	const diffMs = Num.subtract(end, start)
 	if (diffMs < 0) return EMPTY_VALUE
-	const mins = Math.floor(diffMs / 60_000)
+	const mins = Math.floor(Num.divideUnsafe(diffMs, 60_000))
 	if (mins < 60) return `${mins}m`
-	const hours = Math.floor(mins / 60)
-	const remainMins = mins % 60
+	const hours = Math.floor(Num.divideUnsafe(mins, 60))
+	const remainMins = Num.remainder(mins, 60)
 	if (hours < 24) return remainMins > 0 ? `${hours}h ${remainMins}m` : `${hours}h`
-	const days = Math.floor(hours / 24)
-	return `${days}d ${hours % 24}h`
+	const days = Math.floor(Num.divideUnsafe(hours, 24))
+	return `${days}d ${Num.remainder(hours, 24)}h`
 }
 
 /** Mean time to resolve: whole seconds under a minute, one decimal of minutes or hours above. */
 export function formatResolutionDuration(ms: number): string {
-	if (ms < 60_000) return `${Math.round(ms / 1000)}s`
-	if (ms < 3_600_000) return `${(ms / 60_000).toFixed(1)}m`
-	return `${(ms / 3_600_000).toFixed(1)}h`
+	if (ms < 60_000) return `${Num.round(Num.divideUnsafe(ms, 1000), 0)}s`
+	if (ms < 3_600_000) return `${Num.divideUnsafe(ms, 60_000).toFixed(1)}m`
+	return `${Num.divideUnsafe(ms, 3_600_000).toFixed(1)}h`
 }

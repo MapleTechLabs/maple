@@ -7,7 +7,17 @@ import {
 	type QuerySpec,
 	type TracesMetric,
 } from "@maple/domain/query-engine"
-import { Clock, Effect, Option, Order, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Effect,
+	Option,
+	Order,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 
 import {
 	buildBucketTimeline,
@@ -143,11 +153,11 @@ export function fillServiceDetailPoints(
 	bucketSeconds: number,
 	nowMs: number,
 ): ServiceDetailTimeSeriesPoint[] {
-	const bucketMs = bucketSeconds * 1000
-	const partialFromMs = nowMs - INGESTION_LAG_MS
+	const bucketMs = Num.multiply(bucketSeconds, 1000)
+	const partialFromMs = Num.subtract(nowMs, INGESTION_LAG_MS)
 	const isPartial = (bucketIso: string): boolean => {
 		const bucketStartMs = Date.parse(bucketIso)
-		return Number.isNaN(bucketStartMs) ? false : bucketStartMs + bucketMs > partialFromMs
+		return Number.isNaN(bucketStartMs) ? false : Num.sum(bucketStartMs, bucketMs) > partialFromMs
 	}
 
 	const timeline = buildBucketTimeline(startTime, endTime, bucketSeconds)
@@ -233,6 +243,11 @@ const SharedFiltersSchema = Schema.Struct({
 	excludedNamespaces: Schema.optional(Schema.Array(ServiceNamespace)),
 	// Logs-source only: the /logs volume chart scoped to one trace, and its substring env/namespace.
 	traceId: Schema.optional(TraceId),
+	// Logs-source only: the /logs volume chart counts the stream's own search and severity floor.
+	search: Schema.optional(Schema.String),
+	minSeverity: Schema.optional(
+		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(255)),
+	),
 	deploymentEnvMatchMode: Schema.optional(Schema.Literal("contains")),
 	namespaceMatchMode: Schema.optional(Schema.Literal("contains")),
 	metricName: Schema.optional(MetricName),
@@ -368,6 +383,8 @@ function buildTimeseriesQuerySpec(data: CustomChartTimeSeriesDecoded): QuerySpec
 				namespaces: data.filters?.namespaces,
 				namespaceMatchMode: data.filters?.namespaceMatchMode,
 				traceId: data.filters?.traceId,
+				search: data.filters?.search,
+				minSeverity: data.filters?.minSeverity,
 				attributeFilters: data.filters?.attributeFilters,
 				resourceAttributeFilters: data.filters?.resourceAttributeFilters,
 			},
@@ -468,7 +485,7 @@ const getCustomChartTimeSeriesEffect = Effect.fn("QueryEngine.getCustomChartTime
 	// Covers the case where the first full bucket of the window happens to fall in
 	// an ingestion ramp-up — the row exists but contains only a few stray events.
 	const sumSeries = (p: { series: Record<string, number> }) =>
-		Arr.reduce(Rec.values(p.series), 0, (s, v) => s + (typeof v === "number" ? v : 0))
+		Arr.reduce(Rec.values(p.series), 0, (s, v) => Num.sum(s, typeof v === "number" ? v : 0))
 	return { data: trimSparseLeadingBuckets(filtered, sumSeries) }
 })
 
@@ -744,7 +761,7 @@ function extractGroupedAllMetricsSeries(
 			if (Option.isNone(found)) continue
 			const metric = found.value
 
-			const service = Str.slice(metric.length + 2)(seriesKey)
+			const service = Str.slice(Num.sum(metric.length, 2))(seriesKey)
 			let buckets = services.get(service)
 			if (!buckets) {
 				buckets = new Map()
@@ -782,7 +799,7 @@ export function buildServiceDetailPoints(
 			const m = allMetrics.get(bucket)
 			const rawCount = m?.count ?? 0
 			const throughput = resolveThroughput(rawCount, m?.estimatedSpanCount ?? 0, undefined)
-			const samplingWeight = rawCount > 0 ? throughput / rawCount : 1
+			const samplingWeight = rawCount > 0 ? Num.divideUnsafe(throughput, rawCount) : 1
 			const hasSampling = samplingWeight > 1.01
 
 			return {
@@ -831,7 +848,11 @@ const getServiceDetailOverviewEffect = Effect.fn("QueryEngine.getServiceDetailOv
 	const input = yield* decodeInput(GetCustomChartServiceDetailInputSchema, data, "getServiceDetailOverview")
 
 	const nowMs = yield* Clock.currentTimeMillis
-	const startTime = input.startTime ?? formatWarehouseDateTime(nowMs - 24 * 60 * 60 * 1000)
+	const startTime =
+		input.startTime ??
+		formatWarehouseDateTime(
+			Num.subtract(nowMs, Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+		)
 	const endTime = input.endTime ?? formatWarehouseDateTime(nowMs)
 	const bucketSeconds = computeBucketSeconds(startTime, endTime)
 
@@ -918,7 +939,7 @@ const getOverviewTimeSeriesEffect = Effect.fn("QueryEngine.getOverviewTimeSeries
 			const m = allMetrics.get(bucket)
 			const rawCount = m?.count ?? 0
 			const throughput = resolveThroughput(rawCount, m?.estimatedSpanCount ?? 0, undefined)
-			const samplingWeight = rawCount > 0 ? throughput / rawCount : 1
+			const samplingWeight = rawCount > 0 ? Num.divideUnsafe(throughput, rawCount) : 1
 			const hasSampling = samplingWeight > 1.01
 
 			return {
@@ -1025,7 +1046,7 @@ const getCustomChartServiceSparklinesEffect = Effect.fn("QueryEngine.getCustomCh
 					bucket,
 					throughput,
 					tracedThroughput: rawCount,
-					hasSampling: throughput > rawCount * 1.01,
+					hasSampling: throughput > Num.multiply(rawCount, 1.01),
 					errorRate: metrics.errorRate,
 				})
 			}
@@ -1074,7 +1095,8 @@ export function mergeExactThroughput(
 	return Arr.map(points, (point) => {
 		const exact = exactByBucket.get(point.bucket)
 		if (exact == null || exact <= 0) return point
-		const samplingWeight = point.tracedThroughput > 0 ? exact / point.tracedThroughput : 1
+		const samplingWeight =
+			point.tracedThroughput > 0 ? Num.divideUnsafe(exact, point.tracedThroughput) : 1
 		return { ...point, throughput: exact, samplingWeight, hasSampling: samplingWeight > 1.01 }
 	})
 }
@@ -1085,7 +1107,7 @@ function aggregateSpanMetricsByBucket(
 	const byBucket = new Map<string, number>()
 	for (const row of rows) {
 		const key = toIsoBucket(String(row.bucket))
-		byBucket.set(key, (byBucket.get(key) ?? 0) + Number(row.sumValue))
+		byBucket.set(key, Num.sum(byBucket.get(key) ?? 0, Number(row.sumValue)))
 	}
 	return Array.from(byBucket, ([bucket, throughput]) => ({ bucket, throughput }))
 }

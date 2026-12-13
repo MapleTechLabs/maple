@@ -17,11 +17,10 @@ import { RefreshLogs } from "@maple/views/logs/queries"
 import { LogSheet, LogSheetEvents } from "@maple/views/logs/sheet/LogSheet"
 import { VStack } from "@maple/views/kit/Stack"
 import type { LogRowLinks } from "@maple/views/kit/logs/log-row-view"
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { traceHash } from "../../lib/log-sheet"
-import { hrefFor } from "../../route"
 import { hasNewDataSince, type NativePageProps, presenceOf, rangeOf } from "../../context"
 import { PageShell } from "../../kit/PageShell"
 import { LocalSignalEmptyState } from "../../kit/SignalEmptyState"
@@ -51,9 +50,9 @@ import {
 type Queries = Parameters<Parameters<typeof LocalLogsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalLogsMessage>
 
-/** A trace opens in Local's trace page; Local has no page for a single log, so no permalink. */
+/** A trace opens in Local's trace page at the log's span; Local has no page for a single log, so no permalink. */
 const LOCAL_LOG_LINKS: LogRowLinks = {
-	trace: (traceId) => hrefFor(`/traces/${encodeURIComponent(traceId)}`),
+	trace: traceHash,
 	log: Option.none(),
 }
 
@@ -185,7 +184,7 @@ export const LocalLogsPageNoDeps = LocalLogsDef.make({
 	update: {
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshLogs.make({}))
 				.run(RefetchedInPlace.make({}))
@@ -203,7 +202,7 @@ export const LocalLogsPageNoDeps = LocalLogsDef.make({
 				sheetLog: log,
 				sheetIndex: index,
 				isSheetOpen: true,
-				sheetSession: $.model.sheetSession + 1,
+				sheetSession: Num.increment($.model.sheetSession),
 			}),
 		RequestedCloseSheet: ($) => $.evolve({ isSheetOpen: false }),
 		SelectedSheetLog: ($, { log }) => $.evolve({ sheetLog: log, sheetIndex: null }),

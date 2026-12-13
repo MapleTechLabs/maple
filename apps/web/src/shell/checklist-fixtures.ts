@@ -1,6 +1,6 @@
 import type * as Policy from "@maple/domain/policy"
 import type { V2OnboardingChecklist, V2OnboardingChecklistStep } from "@maple/domain/http/v2"
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr } from "effect"
 
 // The reward pill's fixtures: one checklist per status, read at `NOW_MS`.
 
@@ -25,12 +25,13 @@ const step = (
 export const checklistOf = (
 	status: V2OnboardingChecklist["status"],
 	done: ReadonlyArray<boolean>,
-	deadlineInMs = 17 * HOUR + 42 * 60_000,
+	deadlineInMs = Num.sum(Num.multiply(17, HOUR), Num.multiply(42, 60_000)),
 ): V2OnboardingChecklist => {
 	const steps = [
 		step("add_card", "Add a card", done[0] ?? false),
 		step("send_telemetry", "Send your first telemetry", done[1] ?? false),
 		step("connect_github", "Connect GitHub", done[2] ?? false),
+		step("review_pull_requests", "Review pull requests", done[5] ?? false, true),
 		step("create_alert_rule", "Create an alert with a destination", done[3] ?? false),
 		step("invite_teammate", "Invite a teammate", done[4] ?? false, true),
 	]
@@ -39,8 +40,8 @@ export const checklistOf = (
 		object: "onboarding_checklist",
 		status,
 		reward_amount_usd: 30,
-		deadline_at: new Date(NOW_MS + deadlineInMs).toISOString(),
-		claimed_at: status === "claimed" ? new Date(NOW_MS).toISOString() : null,
+		deadline_at: DateTime.formatIso(DateTime.makeUnsafe(Num.sum(NOW_MS, deadlineInMs))),
+		claimed_at: status === "claimed" ? DateTime.formatIso(DateTime.makeUnsafe(NOW_MS)) : null,
 		completed_count: Arr.filter(required, (entry) => entry.completed).length,
 		total_count: required.length,
 		steps,

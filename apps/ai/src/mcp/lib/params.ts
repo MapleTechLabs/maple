@@ -7,6 +7,7 @@
  * default the decoder does not apply.
  */
 import {
+	Number as Num,
 	Clock,
 	Effect,
 	Option,
@@ -176,6 +177,20 @@ export const optionalNullableNumberOneOf = <const L extends ReadonlyArray<number
 	).annotate({ description })
 }
 
+/** `"none"`, a value a schema-validating client can send where the published schema cannot say null. */
+const NoneAsNull = Schema.Literal("none").pipe(
+	Schema.decodeTo(
+		Schema.Null,
+		SchemaTransformation.transform({ decode: () => null, encode: () => "none" as const }),
+	),
+)
+
+/** A number (a numeric string decodes too), or `"none"` to clear a stored value. `null` clears it too. */
+export const optionalNullableNumber = (description: string) =>
+	Schema.optional(Schema.NullOr(Schema.Union([Schema.Finite, NoneAsNull, NumericString]))).annotate({
+		description,
+	})
+
 /** Several values from a closed set, each listed in the item schema's `enum`. */
 export const optionalOneOfList = <const L extends ReadonlyArray<string>>(values: L, description: string) =>
 	Schema.optional(Schema.Array(Schema.Literals(values))).annotate({ description })
@@ -341,7 +356,8 @@ export const optionalJson = <S extends Schema.Codec<unknown, unknown>>(schema: S
 
 const clampTo = (spec: { readonly min: number; readonly max: number }) =>
 	SchemaTransformation.transform<number, number>({
-		decode: (value) => Math.min(Math.max(spec.min, Math.floor(value)), spec.max),
+		decode: (value) =>
+			Num.ReducerMin.combine(Num.ReducerMax.combine(spec.min, Math.floor(value)), spec.max),
 		encode: (value) => value,
 	})
 
@@ -380,6 +396,27 @@ const TIMESTAMP_FORMAT = "UTC (YYYY-MM-DD HH:mm:ss or ISO 8601)"
 export const optionalTimestamp = (meaning: string) =>
 	Schema.optional(WarehouseTimeInput).annotate({ description: `${meaning}, ${TIMESTAMP_FORMAT}` })
 
+/** How a window bound is written, for a tool that words its own `start_time` or `end_time`. */
+export const WINDOW_BOUND_FORMAT = `${TIMESTAMP_FORMAT} or relative to now (\`-15m\`, \`-6h\`, \`-7d\`)`
+
+/**
+ * A `start_time` or `end_time`. The registry resolves `now` and offsets such as `-15m` against
+ * the server clock before decoding, so anything here that is not date-shaped it could not read.
+ */
+const WindowBound = Schema.String.check(
+	Schema.makeFilter(
+		(value: string) =>
+			/^\s*\d{4}-/.test(value)
+				? undefined
+				: `\`${value}\` is not a time: send UTC \`YYYY-MM-DD HH:mm:ss\`, ISO 8601, \`now\`, or an offset back from now as a minus sign, a whole number and m, h, d or w (\`-15m\`, \`-6h\`, \`-7d\`), at most 400 days back`,
+		{ title: "windowBound" },
+	),
+).pipe(Schema.decodeTo(WarehouseTimeInput))
+
+/** A lone `start_time` or `end_time` outside {@link timeWindow}; relative values resolve the same way. */
+export const optionalWindowBound = (meaning: string) =>
+	Schema.optional(WindowBound).annotate({ description: `${meaning}, ${WINDOW_BOUND_FORMAT}` })
+
 /** The one spelling of a service filter. `service_name` is accepted as an alias by the registry. */
 export const service = (description = "Only this service (exact `service.name`)") => optionalText(description)
 
@@ -390,8 +427,8 @@ export const environment = (description = "Only this deployment environment (e.g
 export const SERVICE_ALIASES = { service_name: "service" } as const
 
 const formatHours = (hours: number): string =>
-	hours % 24 === 0
-		? `${hours / 24} day${hours === 24 ? "" : "s"}`
+	Num.remainder(hours, 24) === 0
+		? `${Num.divideUnsafe(hours, 24)} day${hours === 24 ? "" : "s"}`
 		: `${hours} hour${hours === 1 ? "" : "s"}`
 
 export interface TimeWindowSpec {
@@ -404,6 +441,7 @@ export interface TimeWindowSpec {
 /**
  * `start_time`/`end_time`, with the default and the cap stated in the published description
  * and enforced by the same object. `resolve` is the only way a tool turns them into bounds.
+ * Relative bounds arrive here already absolute, so the range a tool reports is always absolute.
  */
 export const timeWindow = (spec: TimeWindowSpec) => {
 	const cap =
@@ -413,11 +451,11 @@ export const timeWindow = (spec: TimeWindowSpec) => {
 	return {
 		spec,
 		fields: {
-			start_time: Schema.optional(WarehouseTimeInput).annotate({
-				description: `Window start, ${TIMESTAMP_FORMAT}. Default: ${formatHours(spec.defaultHours)} before end_time.${cap}`,
+			start_time: Schema.optional(WindowBound).annotate({
+				description: `Window start, ${WINDOW_BOUND_FORMAT}. Default: ${formatHours(spec.defaultHours)} before end_time.${cap}`,
 			}),
-			end_time: Schema.optional(WarehouseTimeInput).annotate({
-				description: "Window end, UTC, same format. Default: now.",
+			end_time: Schema.optional(WindowBound).annotate({
+				description: "Window end, UTC, same formats (`-1h`, `now`). Default: now.",
 			}),
 		},
 		resolve: (

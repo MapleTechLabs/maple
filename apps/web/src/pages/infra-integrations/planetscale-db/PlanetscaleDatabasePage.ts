@@ -31,7 +31,7 @@ import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { HStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { absenceReason } from "../model/planetscale/branch-selection"
 import type {
@@ -42,15 +42,8 @@ import type {
 	QueryInsights,
 	TimeseriesRow,
 } from "../model/planetscale/data"
-import {
-	activeFilterChips,
-	applyBranchFilters,
-	toggleFilterValue,
-} from "../model/planetscale/filters"
-import {
-	derivePlanetScaleSetup,
-	metricsCollectionFailing,
-} from "../model/planetscale/setup-steps"
+import { activeFilterChips, applyBranchFilters, toggleFilterValue } from "../model/planetscale/filters"
+import { derivePlanetScaleSetup, metricsCollectionFailing } from "../model/planetscale/setup-steps"
 import { PROVIDERS } from "../../../kit/providers"
 import { nextSort, type Sort, sortStateOf } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
@@ -468,7 +461,7 @@ export const PlanetscaleDatabasePageNoDeps = PlanetscaleDatabaseDef.make({
 			),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshPlanetscaleDatabase.make({}))
 				.run(CompletePlanetscaleDatabaseReloadSpin.make({ version: refreshVersion }))

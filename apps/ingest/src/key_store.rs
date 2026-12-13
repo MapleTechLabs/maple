@@ -745,7 +745,6 @@ pub(crate) fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
     parts.join(": ")
 }
 
-pub(crate) const POSTGRES_STATEMENT_TIMEOUT_OPTION: &str = "-c statement_timeout=5000";
 pub(crate) const POSTGRES_READ_POOL_MAX_SIZE: usize = 8;
 pub(crate) const POSTGRES_WRITE_POOL_MAX_SIZE: usize = 4;
 
@@ -767,16 +766,8 @@ pub(crate) fn parse_postgres_config(
                 .to_owned(),
         );
     }
-    match pg_config.get_options() {
-        None => {
-            pg_config.options(POSTGRES_STATEMENT_TIMEOUT_OPTION);
-        }
-        Some(existing) if !existing.contains("statement_timeout") => {
-            let merged = format!("{existing} {POSTGRES_STATEMENT_TIMEOUT_OPTION}");
-            pg_config.options(merged.as_str());
-        }
-        Some(_) => {}
-    }
+    // No `options` startup parameter: the pooled endpoint rejects it ("unsupported startup
+    // parameter in options"), which left every gateway from #3307 unready on prd.
     Ok(pg_config)
 }
 

@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
@@ -67,7 +67,7 @@ export function registerListErrorIncidentsTool(server: McpToolRegistrar) {
 			const persistence = persistenceFailed(TOOL)
 
 			// One row past the limit says whether more exist.
-			const read = { limit: params.limit + 1 }
+			const read = { limit: Num.increment(params.limit) }
 			const result = Arr.isReadonlyArrayNonEmpty(ids)
 				? single
 					? yield* readModels.listIssueIncidents(tenant.orgId, ids[0], read).pipe(

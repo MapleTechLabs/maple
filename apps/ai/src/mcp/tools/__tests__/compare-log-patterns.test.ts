@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { CompareLogPatternsOutput } from "@maple/domain/mcp-outputs"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
@@ -8,7 +8,7 @@ import type { McpToolResult } from "../types"
 import { templateProbe } from "../compare-log-patterns"
 
 // The deploy is relative to now: `since_deploy` reads its boundary against the server clock.
-const DEPLOY_MS = Math.floor((Date.now() - 20 * 60_000) / 1000) * 1000
+const DEPLOY_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 20 * 60_000) / 1000) * 1000
 const DEPLOYED_AT = formatWarehouseDateTime(DEPLOY_MS)
 const AROUND = "2026-09-24 06:00:00"
 
@@ -21,6 +21,8 @@ const logRow = (body: string, severityText = "INFO") => ({
 	body,
 	traceId: "",
 	spanId: "",
+	scopeName: "",
+	scopeVersion: "",
 	recordIdentity: "0123456789ABCDEF0123456789ABCDEF",
 	logAttributes: "{}",
 	resourceAttributes: "{}",
@@ -58,7 +60,7 @@ const version = (commitSha: string, firstSeen: string, environment = "production
 const NEW_SHA = "b".repeat(40)
 const TWO_VERSIONS = [
 	version(NEW_SHA, DEPLOYED_AT),
-	version("a".repeat(40), formatWarehouseDateTime(Date.now() - 3 * 86_400_000)),
+	version("a".repeat(40), formatWarehouseDateTime(DateTime.nowUnsafe().epochMilliseconds - 3 * 86_400_000)),
 ]
 
 let deployRows: ReadonlyArray<unknown> = TWO_VERSIONS
@@ -170,7 +172,10 @@ describe("compare_log_patterns", () => {
 	})
 
 	it("asks to come back when the deploy is seconds old", async () => {
-		deployRows = [version(NEW_SHA, formatWarehouseDateTime(Date.now() - 10_000)), TWO_VERSIONS[1]]
+		deployRows = [
+			version(NEW_SHA, formatWarehouseDateTime(DateTime.nowUnsafe().epochMilliseconds - 10_000)),
+			TWO_VERSIONS[1],
+		]
 		const result = await call({ since_deploy: true, service: "checkout" })
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("under a minute old")

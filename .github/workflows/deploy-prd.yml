@@ -13,7 +13,14 @@ on:
     workflow_dispatch:
 
 concurrency:
-    group: deploy-prd
+    # A cancelled or failed CI run still triggers this workflow. Its reporting job must
+    # never replace a pending deployment of a commit that passed CI.
+    group: >-
+        ${{ (github.event_name == 'workflow_dispatch' ||
+             (github.event.workflow_run.conclusion == 'success' &&
+              github.event.workflow_run.event == 'push' &&
+              github.event.workflow_run.head_repository.full_name == github.repository))
+            && 'deploy-prd' || 'deploy-prd-report' }}
     cancel-in-progress: false
 
 permissions:

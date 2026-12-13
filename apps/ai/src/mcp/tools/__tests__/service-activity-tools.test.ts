@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { TestClock } from "effect/testing"
+import { vi } from "vitest"
+import { DeploymentNotFoundError, DeploymentStorageError, DeploymentsDisabledError } from "@maple/domain/http"
+import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import {
 	DbQueryVolumeOutput,
 	IngestFreshnessOutput,
@@ -8,8 +13,8 @@ import {
 	RouteUsageOutput,
 	ServiceDeploymentsOutput,
 } from "@maple/domain/mcp-outputs"
+import { freshnessRow } from "@maple/query-engine/observability"
 import type { McpToolResult } from "../types"
-import { freshnessRow } from "../ingest-freshness"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 
@@ -199,7 +204,7 @@ let rt: EvalRuntime
 
 beforeAll(() => {
 	installFakeWarehouse(fixtures)
-	rt = makeEvalRuntime()
+	rt = makeEvalRuntime(OrganizationFeatureFlagsService.allEnabled)
 })
 
 afterAll(async () => {
@@ -211,6 +216,182 @@ const call = (name: string, params: Record<string, unknown>) =>
 	runToolDirect(rt, name, params) as Promise<McpToolResult>
 
 describe("service_deployments", () => {
+	it("keeps versions and reports an unavailable deployment history without leaking storage messages", async () => {
+		const service = await rt.runtime.runPromise(Effect.service(DeploymentsService))
+		const read = vi
+			.spyOn(service, "list")
+			.mockReturnValue(Effect.fail(new DeploymentStorageError({ message: "private database detail" })))
+		try {
+			const result = await call("service_deployments", { service: "api", end_time: END })
+			const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
+			expect(output.recordedUnavailable).toBe(true)
+			expect(output.versions.length).toBeGreaterThan(0)
+			expect(markdown(result)).toContain("Recorded deployments are temporarily unavailable")
+			expect(JSON.stringify(result)).not.toContain("private database detail")
+		} finally {
+			read.mockRestore()
+		}
+	})
+
+	it("keeps the other attempts when a deployment disappears between list and get", async () => {
+		const service = await rt.runtime.runPromise(Effect.service(DeploymentsService))
+		const ids = await rt.runtime.runPromise(
+			Effect.gen(function* () {
+				yield* TestClock.setTime(Date.UTC(2026, 9, 1, 10))
+				return yield* Effect.forEach(["first", "pruned", "last"], (release) =>
+					Effect.gen(function* () {
+						yield* TestClock.adjust("1 second")
+						const { row } = yield* service.record(rt.tenant.orgId, {
+							stack: "retention",
+							stage: "prd",
+							services: ["retention-api"],
+							release,
+						})
+						return row.id
+					}),
+				)
+			}).pipe(Effect.provide(TestClock.layer())),
+		)
+		const params = { service: "retention-api", end_time: END }
+		const get = service.get
+		const read = vi
+			.spyOn(service, "get")
+			.mockImplementation((orgId, id) =>
+				id === ids[1]
+					? Effect.fail(
+							new DeploymentNotFoundError({ deploymentId: id, message: "private detail" }),
+						)
+					: get(orgId, id),
+			)
+		try {
+			const result = await call("service_deployments", params)
+			const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
+			expect(Arr.map(output.recorded ?? [], (r) => r.release)).toEqual(["last", "first"])
+			expect(output.recordedReadFailures).toBe(1)
+			expect(output.recordedUnavailable).toBeUndefined()
+			expect(markdown(result)).toContain("Could not load details for 1 of 3 recorded deployments")
+			expect(markdown(result)).toContain("retention/prd")
+			expect(JSON.stringify(result)).not.toContain("private detail")
+
+			read.mockReturnValue(Effect.fail(new DeploymentStorageError({ message: "private detail" })))
+			const unavailable = await call("service_deployments", params)
+			expect(markdown(unavailable)).toContain("Could not load details for 3 of 3 recorded deployments")
+			expect(JSON.stringify(unavailable)).not.toContain("private detail")
+
+			read.mockImplementation((orgId, id) =>
+				id === ids[1]
+					? Effect.fail(new DeploymentsDisabledError({ message: "disabled" }))
+					: get(orgId, id),
+			)
+			const disabled = await call("service_deployments", params)
+			expect(
+				Schema.decodeUnknownSync(ServiceDeploymentsOutput)(disabled.structuredContent).recorded,
+			).toBeUndefined()
+			expect(markdown(disabled)).not.toContain("retention/prd")
+		} finally {
+			read.mockRestore()
+		}
+	})
+
+	it("filters by service before limiting recorded runs in a busy environment", async () => {
+		await rt.runtime.runPromise(
+			Effect.gen(function* () {
+				const deployments = yield* DeploymentsService
+				yield* TestClock.setTime(Date.UTC(2026, 9, 1, 10))
+				yield* Effect.forEach(
+					Arr.range(1, 106),
+					(i) =>
+						deployments
+							.record(rt.tenant.orgId, {
+								stack: "busy",
+								stage: "prd",
+								environment: "production",
+								services: [i <= 6 ? "checkout" : "checkout-worker"],
+								release: i === 6 ? "release-2026-10-01-green" : "run-" + i,
+							})
+							.pipe(Effect.andThen(TestClock.adjust("1 second"))),
+					{ discard: true },
+				)
+			}).pipe(Effect.provide(TestClock.layer())),
+		)
+		const result = await call("service_deployments", {
+			service: "checkout",
+			environment: "production",
+			end_time: END,
+		})
+		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
+		expect(Arr.map(output.recorded ?? [], (r) => r.release)).toEqual([
+			"release-2026-10-01-green",
+			"run-5",
+			"run-4",
+			"run-3",
+			"run-2",
+		])
+		expect(markdown(result)).toContain("release-2026-10-01-green")
+		expect(output.recordedTruncated).toBe(true)
+		expect(markdown(result)).toContain("showing the latest 5 matches")
+	})
+
+	it("enriches failed attempts only for callers with deployment access", async () => {
+		await rt.runtime.runPromise(
+			TestClock.setTime(Date.UTC(2026, 9, 1, 12)).pipe(
+				Effect.andThen(
+					Effect.flatMap(DeploymentsService, (d) =>
+						d.record(rt.tenant.orgId, {
+							stack: "private-shop",
+							stage: "prd",
+							environment: "production",
+							release: "stack-sha",
+							outcome: "failed",
+							finished_at: "2026-10-01T10:00:00.000Z",
+							snapshot: {
+								v: 1,
+								source: "alchemy",
+								parser: 1,
+								region: "eu",
+								resources: [
+									{
+										fqn: "worker",
+										type: "Cloudflare.Worker",
+										status: "updating",
+										ids: {},
+										service: "api",
+										release: "worker-sha",
+									},
+								],
+								edges: [],
+							},
+						}),
+					),
+				),
+				Effect.provide(TestClock.layer()),
+			),
+		)
+		const params = { service: "api", environment: "production", end_time: END }
+		const result = await call("service_deployments", params)
+		expect(
+			Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent).recorded,
+		).toMatchObject([
+			{
+				stack: "private-shop",
+				outcome: "failed",
+				region: "eu",
+				unsettled: ["worker updating"],
+				overrides: ["api worker-sha"],
+			},
+		])
+		expect(markdown(result)).toContain("Environment")
+		expect(markdown(result)).toContain("eu")
+		for (const tenant of [
+			{ ...rt.tenant, permissions: ["telemetry:read"] as const },
+			{ ...rt.tenant, scopes: ["telemetry:read"] },
+		]) {
+			const limited = await runToolDirect({ ...rt, tenant }, "service_deployments", params)
+			expect(limited.isError).toBeUndefined()
+			expect(JSON.stringify(limited)).not.toContain("private-shop")
+		}
+	})
+
 	it("lists versions newest first, marks the live one and compares it with the previous", async () => {
 		const result = await call("service_deployments", { service: "api", end_time: END })
 		expect(result.isError).toBeUndefined()
@@ -386,8 +567,8 @@ describe("ingest_freshness", () => {
 		const row = freshnessRow(
 			"traces",
 			Date.parse("2026-10-01T12:00:00Z"),
-			{ count: 3, lastSeen: "2026-10-01 11:40:00" },
-			{ count: 3, lastSeen: "2026-10-01 11:00:00" },
+			Option.some({ count: 3, lastSeen: "2026-10-01 11:40:00" }),
+			Option.some({ count: 3, lastSeen: "2026-10-01 11:00:00" }),
 		)
 		expect(row).toMatchObject({ status: "delayed", lagSeconds: 1200 })
 	})

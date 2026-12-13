@@ -1,11 +1,11 @@
 // Span events: zip the warehouse's parallel Events arrays into records.
 //
 // `traces` stores OTel span events as three parallel columns (EventsTimestamp,
-// EventsName, EventsAttributes). `spanEventsQuery` returns each as a JSON array
+// EventsName, EventsAttributes). `spanDetailQuery` returns each as a JSON array
 // string; this turns them into one record per event with its offset from the
 // span start. Driver-free so the API, MCP and web can share it.
 
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { parseWarehouseDateTime, warehouseDateTimeToIso } from "./datetime"
 
 export interface SpanEvent {
@@ -30,6 +30,23 @@ const decodeAttributes = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Array(Schema.Record(Schema.String, Schema.String))),
 )
 
+/** A JSON array column of strings; undecodable input reads as empty. */
+export const parseJsonStrings = (raw: string | undefined): ReadonlyArray<string> =>
+	Option.getOrElse(decodeStrings(raw), () => [])
+
+const decodeAttributeMap = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+)
+
+/** A JSON map column, empty values kept as stored; undecodable input reads as an empty map. */
+export const parseJsonAttributeMap = (raw: string | undefined): Readonly<Record<string, string>> =>
+	Option.getOrElse(decodeAttributeMap(raw), () => ({}))
+
+/** A JSON array column of attribute maps; undecodable input reads as empty. */
+export const parseJsonAttributeMaps = (
+	raw: string | undefined,
+): ReadonlyArray<Readonly<Record<string, string>>> => Option.getOrElse(decodeAttributes(raw), () => [])
+
 const DATETIME64_PATTERN = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?/
 
 /**
@@ -43,7 +60,10 @@ const parseNanos = (value: string): Option.Option<{ readonly ms: number; readonl
 	const seconds = parseWarehouseDateTime(`${date} ${time}`)
 	if (Number.isNaN(seconds)) return Option.none()
 	const nanos = Number(Str.padEnd(9, "0")(fraction))
-	return Option.some({ ms: seconds + Math.floor(nanos / 1e6), subMsNanos: nanos % 1e6 })
+	return Option.some({
+		ms: Num.sum(seconds, Math.floor(Num.divideUnsafe(nanos, 1e6))),
+		subMsNanos: Num.remainder(nanos, 1e6),
+	})
 }
 
 /**
@@ -51,9 +71,9 @@ const parseNanos = (value: string): Option.Option<{ readonly ms: number; readonl
  * no events rather than an error: events are supplementary to the span detail.
  */
 export const parseSpanEvents = (raw: RawSpanEvents): ReadonlyArray<SpanEvent> => {
-	const timestamps = Option.getOrElse(decodeStrings(raw.eventsTimestamp), () => [])
-	const names = Option.getOrElse(decodeStrings(raw.eventsName), () => [])
-	const attributes = Option.getOrElse(decodeAttributes(raw.eventsAttributes), () => [])
+	const timestamps = parseJsonStrings(raw.eventsTimestamp)
+	const names = parseJsonStrings(raw.eventsName)
+	const attributes = parseJsonAttributeMaps(raw.eventsAttributes)
 	const start = parseNanos(raw.spanStart)
 
 	return Arr.flatMap(timestamps, (value, index) =>
@@ -65,11 +85,15 @@ export const parseSpanEvents = (raw: RawSpanEvents): ReadonlyArray<SpanEvent> =>
 					timestamp: warehouseDateTimeToIso(value),
 					offsetMs: Option.match(start, {
 						onNone: () => 0,
-						onSome: (s) => at.ms - s.ms + (at.subMsNanos - s.subMsNanos) / 1e6,
+						onSome: (s) =>
+							Num.sum(
+								Num.subtract(at.ms, s.ms),
+								Num.divideUnsafe(Num.subtract(at.subMsNanos, s.subMsNanos), 1e6),
+							),
 					}),
 					attributes: attributes[index] ?? {},
 				},
 			],
 		}),
-	).sort((a, b) => a.offsetMs - b.offsetMs)
+	).sort((a, b) => Num.subtract(a.offsetMs, b.offsetMs))
 }

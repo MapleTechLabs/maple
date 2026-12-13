@@ -29,7 +29,7 @@ import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { compile } from "@maple-dev/effect-orm/sql"
 import { AI_SESSION_SPANS_MAX_SPANS } from "@maple/domain/http/ai-sessions"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * Reporters collected per trace, and again per session once the traces are
@@ -162,7 +162,7 @@ export function traceUsageColumns($: {
 			)})`,
 		),
 		usageLinks: CH.untypedExpr(
-			`groupArrayArray(${2 * MAX_USAGE_REPORTERS_PER_TRACE})([${link(0, $.Tokens)}, ${link(1, $.Cost)}])`,
+			`groupArrayArray(${Num.multiply(2, MAX_USAGE_REPORTERS_PER_TRACE)})([${link(0, $.Tokens)}, ${link(1, $.Cost)}])`,
 		),
 		// The measure's bit comes off again; a climb that left the index is 0.
 		usageReporters: CH.untypedExpr(
@@ -225,7 +225,7 @@ export function nettedReportersExpr(reporters: string): Expr<unknown> {
 	// Elements 1–8 of a looked-up value: tokens, cost, the five buckets, and
 	// whether the span is a reporter.
 	const claims = `arrayReduce('sumMap', ${entry("r.12, r.13, r.1")}, ${tokens(3)}, ${entry("0., r.4, 0.")}, ${Arr.join(Arr.map([7, 8, 9, 10, 11], tokens), ", ")}, ${entry("0., 0., 1.")})`
-	const values = Array.from({ length: 8 }, (_, index) => `claims.${index + 2}`)
+	const values = Array.from({ length: 8 }, (_, index) => `claims.${Num.sum(index, 2)}`)
 	const table = bind("claims", claims, `arrayZip(claims.1, arrayZip(${Arr.join(values, ", ")}))`)
 	const needles = `arrayConcat(${Arr.join(
 		Arr.map([1, 12, 13, 2], (element) => `tupleElement(${reporters}, ${element})`),

@@ -34,10 +34,11 @@ export const ReplayDetailMessage = UiSchema.TaggedEnum({
 	/** The engine ran out of loaded events mid-recording. */
 	StarvedEngine: { seedVersion: Schema.Number, currentMs: Schema.Number },
 	ClickedPlay: {},
-	/** A press on a scrub surface; a Command measures where along it the pointer landed. */
-	PressedScrubber: { surface: Schema.Literals(["transport", "timeline"]), clientX: Schema.Number },
-	/** The measured press, as a share of the surface's width. */
-	MeasuredScrub: { ratio: Schema.Number },
+	StartedScrub: { ratio: Schema.Number },
+	MovedScrub: { ratio: Schema.Number },
+	CommittedScrub: { ratio: Schema.Number },
+	CancelledScrub: {},
+	RequestedSeekRatio: { ratio: Schema.Number },
 	/** A timeline bar or a rail row asked for a display position. */
 	RequestedSeek: { offsetMs: Schema.Number },
 	/** Arrow keys: relative to the playhead, in display ms. */

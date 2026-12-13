@@ -7,7 +7,7 @@ import { Component, Subscription, type View } from "effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogHeader, DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
-import { Array as Arr, Duration, Option, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { resolveRefreshIntervalSeconds } from "../../../route/dashboard-controls"
@@ -25,6 +25,8 @@ import {
 } from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
+import { ReadTileDeploys, ReadTileExemplars } from "../../../queries/dashboard-overlays"
+import { GetCommitDetail } from "../../../kit/CommitCard"
 import { ReadVariableOptions } from "../../../queries/dashboard-view"
 import {
 	boardOf,
@@ -111,7 +113,7 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument, isExpanded = fa
 		const slot = isExpanded
 			? {
 					isRevealed: true,
-					widthPx: Math.max(baseSlot.widthPx ?? 0, 800),
+					widthPx: Num.ReducerMax.combine(baseSlot.widthPx ?? 0, 800),
 					...(baseSlot.isNarrowed === undefined ? undefined : { isNarrowed: baseSlot.isNarrowed }),
 				}
 			: baseSlot
@@ -119,6 +121,7 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument, isExpanded = fa
 		return ViewTile(h, {
 			key: isExpanded ? `expanded-${widget.id}` : widget.id,
 			props: {
+				orgId: props.context.orgId,
 				widget,
 				gate: plan.gate,
 				sparkGate: plan.sparkGate,
@@ -141,6 +144,7 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument, isExpanded = fa
 						ViewMessage.PickedWidgetAction({ widgetId: widget.id, value }),
 					NarrowedRange: () => ViewMessage.ClickedNarrowRange({ widgetId: widget.id }),
 					RequestedReloadPage: () => ViewMessage.ClickedReloadPage(),
+					OpenedTrace: (exemplar) => ViewMessage.ClickedExemplar(exemplar),
 				}),
 		})
 	}
@@ -236,7 +240,7 @@ const versionsStateOf = (queries: Queries): VersionsState =>
 /** The history list's clock: never before the list was read, as the Foldkit view drew it. */
 const listClockOf = (queries: Queries, clock: Readonly<{ nowMs: number; timeZone: string }>) =>
 	AsyncResult.isSuccess(queries.versions)
-		? { ...clock, nowMs: Math.max(clock.nowMs, queries.versions.value.listedAtMs) }
+		? { ...clock, nowMs: Num.ReducerMax.combine(clock.nowMs, queries.versions.value.listedAtMs) }
 		: clock
 
 /** A previewed version: its banner, then its snapshot through the sectioned canvas, read-only. */
@@ -566,6 +570,9 @@ export const viewPageLayers = [
 	ReadThemeColors.layer,
 	LoadChartRuntime.layer,
 	ReadTemplateTile.layer,
+	ReadTileDeploys.layer,
+	ReadTileExemplars.layer,
+	GetCommitDetail.layer,
 	ReadVariableOptions.layer,
 	SaveBoardTimeRange.layer,
 	SaveBoardRefreshInterval.layer,

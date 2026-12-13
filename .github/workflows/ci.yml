@@ -11,38 +11,65 @@ on:
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-    cancel-in-progress: true
+    # Let the running main build reach the production gate. Only the newest pending push waits.
+    # A new commit on a PR can still cancel that PR's superseded checks.
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
     contents: read
 
 jobs:
-    # paths-filter diffs the PR, or `before..sha` on a push to main, so main gets
-    # the same gating a PR does.
     changes:
         name: Detect changes
+        permissions:
+            contents: read
+            pull-requests: read
+            actions: read
         runs-on: ubuntu-latest
         timeout-minutes: 5
         outputs:
-            ts: ${{ steps.filter.outputs.ts == 'true' }}
+            ts: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.ts == 'true' }}
             tests: ${{ steps.tests.outputs.matrix }}
             has-tests: ${{ steps.tests.outputs.has-tests }}
-            cli: ${{ steps.filter.outputs.cli == 'true' || steps.tests.outputs.cli-affected == 'true' }}
-            promql: ${{ steps.filter.outputs.promql == 'true' }}
-            archive: ${{ steps.filter.outputs.archive == 'true' }}
-            clickhouse: ${{ steps.filter.outputs.clickhouse == 'true' }}
-            product-scenarios: ${{ steps.filter.outputs.product-scenarios == 'true' }}
-            postgres: ${{ steps.filter.outputs.postgres == 'true' }}
-            workers: ${{ steps.filter.outputs.workers == 'true' || steps.tests.outputs.workers-affected == 'true' }}
-            ingest: ${{ steps.filter.outputs.ingest == 'true' }}
-            collector: ${{ steps.filter.outputs.collector == 'true' }}
-            browser-sdk: ${{ steps.filter.outputs.browser-sdk == 'true' }}
+            cli: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.cli == 'true' || steps.tests.outputs.cli-affected == 'true' }}
+            promql: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.promql == 'true' }}
+            archive: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.archive == 'true' }}
+            clickhouse: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.clickhouse == 'true' }}
+            product-scenarios: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.product-scenarios == 'true' }}
+            query-oracle: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.query-oracle == 'true' }}
+            postgres: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.postgres == 'true' }}
+            workers: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.workers == 'true' || steps.tests.outputs.workers-affected == 'true' }}
+            ingest: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.ingest == 'true' }}
+            collector: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.collector == 'true' }}
+            browser-sdk: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.browser-sdk == 'true' }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              with:
+                  fetch-depth: ${{ github.event_name == 'push' && 101 || 1 }}
+
+            # The previous push may have been replaced in the queue, or failed. Check every
+            # change since the last green main push, including changes in those skipped runs.
+            - name: Find the last successful main CI revision
+              id: baseline
+              if: github.event_name == 'push'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  if base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty') &&
+                     [[ "$base" =~ ^[0-9a-f]{40}$ && "$base" != "$GITHUB_SHA" ]] &&
+                     git merge-base --is-ancestor "$base" "$GITHUB_SHA"; then
+                    echo "base=$base" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "::notice::No verified green main ancestor in the checkout. Running all checks."
+                    echo "full=true" >> "$GITHUB_OUTPUT"
+                  fi
 
             - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
               id: filter
+              if: steps.baseline.outputs.full != 'true'
               with:
+                  base: ${{ steps.baseline.outputs.base }}
+                  ref: ${{ github.event_name == 'push' && github.sha || '' }}
                   list-files: json
                   filters: |
                       changed:
@@ -77,8 +104,6 @@ jobs:
                         # scripts/instruction-refs.test.ts checks every script and path it names.
                         - 'CLAUDE.md'
                         - 'skills/**'
-                        # TLA+ models; tla:check runs them in the quality shard.
-                        - 'specs/**'
                         # Read by @maple/domain's tests (turbo.json test inputs).
                         - 'apps/ingest/src/ai_session/**'
                         - 'apps/ios/Packages/MapleAPI/Sources/MapleAPI/openapi.json'
@@ -124,6 +149,12 @@ jobs:
                         - *base
                         - 'lib/effect-clickhouse-http/**'
                         - 'apps/api/scripts/query-bench/**'
+                        - 'apps/api/src/routes/v2/telemetry.http*.ts'
+                        - 'apps/api/src/routes/v2/dashboards.http.ts'
+                        - 'packages/backend/src/testing/telemetry-workload.ts'
+                        - 'packages/backend/src/services/dashboards/**'
+                        - 'packages/domain/src/http/v2/telemetry.ts'
+                        - 'packages/domain/src/http/v2/dashboards.ts'
                         - 'packages/backend/src/services/warehouse/**'
                         - 'packages/backend/src/services/errors/error-tick-*'
                         - 'packages/db/**'
@@ -142,6 +173,7 @@ jobs:
                         - *base
                         - 'apps/ai/src/mcp/**'
                         - 'apps/ai/src/evals/**'
+                        - 'packages/backend/src/testing/telemetry-workload.ts'
                         - 'packages/query-engine/**'
                         - 'packages/query-model/**'
                         - 'packages/backend/src/services/users/**'
@@ -154,6 +186,25 @@ jobs:
                         - 'packages/local-server/test/fixtures/chdb-sql-server.ts'
                         - 'packages/domain/src/mcp-outputs/**'
                         - 'scripts/ci/provision-libchdb.ts'
+                      # The query engine's org isolation and metamorphic laws on chDB: the compiler,
+                      # the spec schemas, the local schema it runs on, the engine's workspace deps and the
+                      # oracle library.
+                      query-oracle:
+                        - *base
+                        - 'packages/query-engine/**'
+                        - 'packages/query-model/**'
+                        - 'packages/query-client/**'
+                        - 'lib/promql/**'
+                        - 'packages/primitives/**'
+                        - 'lib/cache/**'
+                        - 'lib/strings/**'
+                        - 'packages/domain/src/**'
+                        - 'packages/local-server/src/schema/**'
+                        - 'packages/local-server/src/chdb.ts'
+                        - 'packages/local-server/src/libchdb-provision.ts'
+                        - 'packages/local-server/libchdb.json'
+                        - 'packages/local-server/test/fixtures/chdb-sql-server.ts'
+                        - 'lib/oracle/**'
                       # The only place DatabasePgLive meets a real server; keep these broad.
                       postgres:
                         - *base
@@ -212,7 +263,7 @@ jobs:
             - name: Plan test lanes for affected workspaces
               id: tests
               env:
-                  CHANGED_FILES: ${{ steps.filter.outputs.base != 'true' && fromJSON(steps.filter.outputs.changed_count) <= 1000 && steps.filter.outputs.changed_files || '' }}
+                  CHANGED_FILES: ${{ steps.filter.outputs.base == 'false' && fromJSON(steps.filter.outputs.changed_count || '0') <= 1000 && steps.filter.outputs.changed_files || '' }}
               run: |
                   bun test scripts/ci/plan-tests.test.ts scripts/lib/pr-state.test.ts scripts/lib/preview-handoff.test.ts scripts/lib/prd-deploy-guard.test.ts
                   planned="$(bun scripts/ci/plan-tests.ts --with-targets)"
@@ -224,13 +275,13 @@ jobs:
 
             # shellcheck is preinstalled; a runner of its own would be ~90% setup.
             - name: shellcheck
-              if: ${{ steps.filter.outputs.shell == 'true' }}
+              if: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.shell == 'true' }}
               # The same globs as the `shell` filter, so a new script is linted without a list edit.
               run: shellcheck scripts/*.sh apps/cli/test/*.sh apps/cli/docker/*.sh
 
             # The installers claim POSIX /bin/sh; check them against it.
             - name: sh -n
-              if: ${{ steps.filter.outputs.shell == 'true' }}
+              if: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.shell == 'true' }}
               run: |
                   sh -n scripts/install.sh
                   sh -n scripts/uninstall.sh
@@ -306,10 +357,11 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun test scripts/oxlint-plugins/state-copy-rules.test.ts
 
-                  # The maple/* Effect convention rules (orDie, yield in loops, throw in Effect code) on planted files.
+                  # The maple/* Effect convention rules (orDie, yield in loops, throw in Effect code, hand-written
+                  # undefined maps and their autofix) on planted files.
                   - name: Test Effect convention lint rules
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun test scripts/oxlint-plugins/effect-rules.test.ts
+                    run: bun test scripts/oxlint-plugins/effect-rules.test.ts scripts/oxlint-plugins/undefined-map.test.ts
 
                   # Former instruction prose: paired deployment-env reads, Title Case span status, no weakened oracles.
                   - name: Test convention lint rules
@@ -346,10 +398,9 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun knip
 
-                  # Each specs/tla config must give the verdict its `Expect:` line names.
-                  - name: Model-check the TLA+ specs
+                  - name: Explore all bounded alert protocols
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun run tla:check
+                    run: bun run --cwd packages/alerting-core test src/protocols
 
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
@@ -586,10 +637,11 @@ jobs:
 
                   # Every SQL shape the product emits, against the real analyzer: unit tests
                   # only compare SQL text, which is how a NO_COMMON_TYPE reached production.
-                  - name: Analyze the SQL catalog
+                  - name: Analyze the SQL catalog and run dashboard and API reads
                     run: >-
                         bun run --filter=@maple/api test -- --maxWorkers=1
                         scripts/query-bench/catalog.clickhouse.e2e.test.ts
+                        src/routes/v2/telemetry.http.test.ts
 
     # Product questions answered by the MCP tools on a real ClickHouse engine (chDB): the SQL a
     # tool compiles has to show the number the seeded rows give, in the listed number of calls.
@@ -619,7 +671,40 @@ jobs:
               env:
                   MAPLE_REQUIRE_LIBCHDB: "1"
                   MAPLE_TELEMETRY: off
-              run: bunx vitest run src/evals/product/golden.test.ts
+              run: >-
+                  bunx vitest run
+                  src/evals/product/golden.test.ts
+                  src/evals/product/telemetry.test.ts
+                  src/evals/product/trace-inspect.test.ts
+
+    # Org isolation and metamorphic laws for the query engine on a real ClickHouse engine (chDB).
+    query-oracle:
+        name: Query engine laws (chDB)
+        needs: changes
+        if: ${{ needs.changes.outputs.query-oracle == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+            - uses: ./.github/actions/setup
+              with:
+                  turbo-cache: "false"
+
+            - name: Provision libchdb
+              run: bun scripts/ci/provision-libchdb.ts
+
+            # MAPLE_REQUIRE_LIBCHDB turns a missing library into a failure, not a skip.
+            - name: Run the query engine laws
+              timeout-minutes: 6
+              working-directory: packages/query-engine
+              env:
+                  MAPLE_REQUIRE_LIBCHDB: "1"
+                  MAPLE_TELEMETRY: off
+              run: >-
+                  bunx vitest run
+                  src/runtime/org-isolation.effect-oracle.chdb.e2e.test.ts
+                  src/runtime/query-metamorphic.effect-oracle.chdb.e2e.test.ts
 
     local-checkpoint-native:
         name: Local checkpoint native
@@ -655,16 +740,19 @@ jobs:
                   files=(
                     tenant-isolation scoped-delete ai-evaluations local-service-map-rollup
                     checkpoint-merge-freeze local-store-traces-rekey local-query-guard
-                    local-query-guard.fuzz funnel-scenarios retention-scenarios
+                    local-query-guard.fuzz raw-sql-gate-reference funnel-scenarios retention-scenarios list-services-namespace
                     person-properties users-identity user-analytics histogram-metrics
                     exponential-histogram-metrics metric-distribution-exemplars
                     release-verification profile-sample-types audit-trail-action-family
-                    profile-hotspots service-usage-profiles search-traces-filters
+                    profile-hotspots service-usage-profiles search-traces-filters trace-filters search-traces-any-span
                     cloud-resources traces-numeric-aggregation search-console-reads
-                    ingest-rule-preview service-identity cost-service-links
+                    ingest-rule-preview service-identity cost-service-links alert-preset-population
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
                     local-store-trace-index-retention self-managed-retention-sorting-key
-                    infra-metrics-hourly logs-attribute-group-by
+                    infra-metrics-hourly logs-attribute-group-by span-detail-fields
+                    trace-span-signals cookieless-visits
+                    metric-catalog-unit
+                    errors-spanless-readers
                   )
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"
@@ -1004,6 +1092,7 @@ jobs:
             - workers-e2e
             - clickhouse-schema-e2e
             - product-scenarios
+            - query-oracle
             - local-checkpoint-native
             - local-archive-native
             - ingest-rust

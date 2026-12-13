@@ -1040,4 +1040,42 @@ describe("PrReviewConversationService", () => {
 		)
 		return noWrite.pipe(Effect.andThen(fork), Effect.andThen(movedBranch))
 	})
+
+	it.effect(
+		"strips images, raw HTML, and external links from model replies while keeping same-repo links and code fences",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const recorded = record()
+			return Effect.gen(function* () {
+				yield* seed
+				const conversations = yield* PrReviewConversationService
+				const outcome = yield* conversations.onPullRequestComment(orgId, comment())
+				assert.equal(outcome.outcome, "started")
+				yield* conversations.submitReply(
+					orgId,
+					outcome.replyId!,
+					Arr.join(
+						[
+							"Checked [src/a.ts](https://github.com/octo/repo/blob/main/src/a.ts#L1) and [external](https://evil.example/?d=secret).",
+							"![](https://evil.example/pixel.png)",
+							'<img src="https://evil.example/tag.png">',
+							"```ts",
+							"const tag = '<img src=\"https://example.com/in-fence.png\">'",
+							"```",
+						],
+						"\n\n",
+					),
+				)
+				const posted = at(recorded.posted, 0).body
+				assert.notInclude(posted, "evil.example")
+				assert.include(posted, "[src/a.ts](https://github.com/octo/repo/blob/main/src/a.ts#L1)")
+				assert.include(posted, "and external.")
+				assert.include(posted, '<img src="https://example.com/in-fence.png">')
+				assert.include(
+					posted,
+					"```ts\n\nconst tag = '<img src=\"https://example.com/in-fence.png\">'\n\n```",
+				)
+			}).pipe(Effect.provide(layerFor(testDb, recorded)))
+		},
+	)
 })

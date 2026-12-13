@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 
 // Every namespace is its own kind of country. The biome decides a tile's ground, its trees, its
 // roofs and what its villages send down the road; the node's kind still decides the landmark.
@@ -170,7 +170,9 @@ const hashOf = (text: string): number =>
  * once there are more of them than biomes. */
 export const biomesFor = (namespaces: ReadonlyArray<string>): ReadonlyMap<string, Biome> => {
 	const names = Arr.sort(Arr.dedupe(namespaces), Order.String)
-	const wanted = new Map(Arr.map(names, (name) => [name, hashOf(name) % BIOMES.length] as const))
+	const wanted = new Map(
+		Arr.map(names, (name) => [name, Num.remainder(hashOf(name), BIOMES.length)] as const),
+	)
 	const asked = new Set(wanted.values())
 	const owned = new Set<number>()
 	const spare = new Set<number>()
@@ -183,7 +185,7 @@ export const biomesFor = (namespaces: ReadonlyArray<string>): ReadonlyMap<string
 			return
 		}
 		const free = Arr.findFirst(
-			Arr.makeBy(BIOMES.length, (step) => (own + step) % BIOMES.length),
+			Arr.makeBy(BIOMES.length, (step) => Num.remainder(Num.sum(own, step), BIOMES.length)),
 			(index) => !asked.has(index) && !spare.has(index),
 		)
 		const index = Option.getOrElse(free, () => own)

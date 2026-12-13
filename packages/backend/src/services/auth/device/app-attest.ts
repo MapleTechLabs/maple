@@ -4,7 +4,7 @@
  * counter, AAGUID and credential id. WebCrypto for signatures; no network calls.
  */
 import { DeviceAttestationInvalidError } from "@maple/domain/http"
-import { Array as Arr, Context, Effect } from "effect"
+import { Number as Num, Array as Arr, Context, Effect } from "effect"
 import { decodeCbor, isCborBytes, isCborMap } from "./cbor"
 import {
 	bytesEqual,
@@ -154,7 +154,7 @@ export const verifyAppAttestation = Effect.fn("AppAttest.verify")(function* (inp
 		return yield* fail("app_id", "The attestation is for a different app.")
 	}
 	// Step 7: a fresh key has signed nothing yet.
-	const counter = new DataView(authData.buffer, authData.byteOffset + 33, 4).getUint32(0)
+	const counter = new DataView(authData.buffer, Num.sum(authData.byteOffset, 33), 4).getUint32(0)
 	if (counter !== 0) return yield* fail("counter", "The attestation counter must be zero.")
 	// Step 8: production, or development where this deployment allows it.
 	const aaguid = authData.subarray(37, 53)
@@ -166,8 +166,8 @@ export const verifyAppAttestation = Effect.fn("AppAttest.verify")(function* (inp
 	if (environment === undefined)
 		return yield* fail("environment", "The attestation environment is not accepted.")
 	// Step 9: the credential id is the key id.
-	const credentialIdLength = new DataView(authData.buffer, authData.byteOffset + 53, 2).getUint16(0)
-	const credentialId = authData.subarray(55, 55 + credentialIdLength)
+	const credentialIdLength = new DataView(authData.buffer, Num.sum(authData.byteOffset, 53), 2).getUint16(0)
+	const credentialId = authData.subarray(55, Num.sum(55, credentialIdLength))
 	if (credentialId.length !== credentialIdLength || !bytesEqual(credentialId, input.keyId)) {
 		return yield* fail("credential_id", "The credential id does not match the key id.")
 	}

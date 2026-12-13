@@ -4,7 +4,7 @@ import {
 	McpQueryBudgetError,
 	type McpToolRegistrar,
 } from "./types"
-import { Effect, Schema, Struct, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Struct, Array as Arr, String as Str } from "effect"
 import { IsoDateTimeString } from "@maple/domain"
 import { AlertRulePreviewRequest, type AlertRulePreviewResponse } from "@maple/domain/http"
 import { scopeAllows } from "@maple/domain/http/v2"
@@ -15,7 +15,14 @@ import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesServ
 import { toMcpHttpError } from "../lib/map-http-error"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
-import { formatCondition, invalidRuleInput, ruleNotFound } from "../lib/alert-rules"
+import {
+	BREACHES_OUT_OF_DESCRIPTION,
+	clearedRecoveryWarnings,
+	RECOVERY_VALUE_DESCRIPTION,
+	formatCondition,
+	invalidRuleInput,
+	ruleNotFound,
+} from "../lib/alert-rules"
 import { minSampleCountWarning } from "../lib/alert-rule-evaluation"
 import { truncate } from "../lib/format"
 import * as P from "../lib/params"
@@ -23,7 +30,7 @@ import { doc, type DocBlock, type NextCall } from "../lib/tool-doc"
 import { buildAlertRuleRequest, CreateAlertRuleParameters } from "./create-alert-rule"
 import { buildUpdatedRequest } from "./update-alert-rule"
 
-const WINDOW = P.timeWindow({ defaultHours: 24, maxHours: 7 * 24 })
+const WINDOW = P.timeWindow({ defaultHours: 24, maxHours: Num.multiply(7, 24) })
 /** Most recent windows the text shows per group; the rest stay in the structured output. */
 const SHOWN_POINTS = 12
 const SHOWN_GROUPS = 20
@@ -46,6 +53,7 @@ const CREATE_ONLY_PARAMETERS = [
 	"enabled",
 	"notification_title",
 	"notification_body",
+	"tags",
 ] as const
 
 const Parameters = Schema.Struct({
@@ -55,6 +63,14 @@ const Parameters = Schema.Struct({
 	),
 	// The rule definition, exactly as create_alert_rule takes it; naming and delivery do not affect evaluation.
 	...Struct.omit(CreateAlertRuleParameters.fields, CREATE_ONLY_PARAMETERS),
+	// A saved rule keeps its window and recovery value unless told otherwise, so a replay can
+	// clear them as an update can.
+	breaches_out_of: P.optionalNullableNumber(
+		`${BREACHES_OUT_OF_DESCRIPTION} With rule_id, pass "none" to replay breaches in a row.`,
+	),
+	recovery_value: P.optionalNullableNumber(
+		`${RECOVERY_VALUE_DESCRIPTION} With rule_id, pass "none" to replay without it.`,
+	),
 	...WINDOW.fields,
 })
 
@@ -84,9 +100,9 @@ const summarizeGroups = (preview: AlertRulePreviewResponse): Output["groups"] =>
 			noData: count((p) => p.skipReason === "no_data"),
 			belowMinSamples: count((p) => p.skipReason === "below_min_samples"),
 			noValue: count((p) => p.skipReason === "no_value"),
-			minValue: values.length > 0 ? Math.min(...values) : null,
-			maxValue: values.length > 0 ? Math.max(...values) : null,
-			totalSamples: Arr.reduce(series.points, 0, (sum, p) => sum + p.sampleCount),
+			minValue: values.length > 0 ? Num.ReducerMin.combineAll(values) : null,
+			maxValue: values.length > 0 ? Num.ReducerMax.combineAll(values) : null,
+			totalSamples: Arr.reduce(series.points, 0, (sum, p) => Num.sum(sum, p.sampleCount)),
 		}
 	})
 
@@ -101,8 +117,8 @@ const previewWarnings = (
 		readonly minimumSampleCount: number
 	},
 ): ReadonlyArray<string> => {
-	const windows = Arr.reduce(groups, 0, (sum, g) => sum + g.windows)
-	const noData = Arr.reduce(groups, 0, (sum, g) => sum + g.noData)
+	const windows = Arr.reduce(groups, 0, (sum, g) => Num.sum(sum, g.windows))
+	const noData = Arr.reduce(groups, 0, (sum, g) => Num.sum(sum, g.noData))
 	const warnings: Array<string> = []
 	if (windows > 0 && noData === windows) {
 		warnings.push(
@@ -121,7 +137,7 @@ const previewWarnings = (
 
 const formatValue = (value: number | null): string => (value === null ? "-" : String(value))
 
-const seconds = (ms: number): string => `${Number((ms / 1000).toFixed(1))}s`
+const seconds = (ms: number): string => `${Number(Num.divideUnsafe(ms, 1000).toFixed(1))}s`
 
 /** One check's duration against the interval's limit, and the intervals it fits. */
 const timingLine = (timing: NonNullable<Output["queryTiming"]>): string => {
@@ -158,6 +174,7 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 		aliases: { service_names: "services", since: "start_time", until: "end_time" },
 		// Agents pass the create_alert_rule call they are about to make; preview what it evaluates.
 		ignoredParameters: CREATE_ONLY_PARAMETERS,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Previewing an alert rule"],
@@ -166,6 +183,8 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 			const { st, et } = yield* WINDOW.resolve(params, "preview_alert_rule")
 
 			let rule: unknown
+			// A stored recovery value the overrides no longer fit is not replayed; the caller is told.
+			let droppedRecovery: ReadonlyArray<string> = []
 			if (params.rule_id !== undefined) {
 				const rules = yield* AlertRulesService
 				const list = yield* rules
@@ -173,9 +192,25 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 					.pipe(Effect.mapError(toMcpHttpError("preview_alert_rule")))
 				const current = list.rules.find((r) => r.id === params.rule_id)
 				if (!current) return yield* ruleNotFound(params.rule_id)
-				rule = yield* buildUpdatedRequest(current, { ...params, rule_id: current.id })
+				const overlaid = yield* buildUpdatedRequest(current, { ...params, rule_id: current.id })
+				rule = overlaid
+				droppedRecovery =
+					params.recovery_value === undefined
+						? clearedRecoveryWarnings(
+								current.thresholds,
+								overlaid.thresholds,
+								"is left out of this replay",
+								overlaid,
+							)
+						: []
 			} else {
-				rule = yield* buildAlertRuleRequest({ ...params, name: "Preview", destination_ids: [] })
+				rule = yield* buildAlertRuleRequest({
+					...params,
+					breaches_out_of: Option.getOrUndefined(Option.fromNullishOr(params.breaches_out_of)),
+					recovery_value: Option.getOrUndefined(Option.fromNullishOr(params.recovery_value)),
+					name: "Preview",
+					destination_ids: [],
+				})
 			}
 
 			const request = yield* decodePreviewRequest({
@@ -298,6 +333,7 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 									? "The SQL returns no `bucket` column, so it answers once for the whole range and has no per-window series (the scheduler still evaluates it per window). Select `$__timeGroup(<time column>) AS bucket` and group by it to chart it."
 									: `The query ${preview.seriesFailure === "query_too_much_memory" ? "ran out of memory" : "ran past 25 s"} charting this whole range, so no windows were evaluated. Preview a shorter range.`,
 							]),
+					...droppedRecovery,
 					...previewWarnings(
 						groups,
 						Arr.flatMap(preview.series, (series) => series.points),

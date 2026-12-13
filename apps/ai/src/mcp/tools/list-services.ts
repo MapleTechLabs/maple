@@ -4,7 +4,7 @@ import { formatPercent, formatDurationFromMs, formatNumber } from "../lib/format
 import { toMcpQueryError } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { listServices } from "@maple/query-engine/observability"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -16,11 +16,15 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 		name: "list_services",
 		title: "List Services",
 		description:
-			"List all active services, busiest first, with request count and rate, error rate and P95 latency. Use as an entry point to discover services before drilling down with diagnose_service or get_service_top_operations. Services are what your code reports in traces; Cloudflare zones and Workers, Railway services and PlanetScale databases from connected integrations are in list_infra.",
+			"List all active services, busiest first, with their service.namespace, request count and rate, error rate and P95 latency. `namespace` keeps one namespace. Use as an entry point to discover services before drilling down with diagnose_service or get_service_top_operations. Services are what your code reports in traces; Cloudflare zones and Workers, Railway services and PlanetScale databases from connected integrations are in list_infra.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			environment: P.environment(),
+			namespace: P.optionalText(
+				"Only spans whose resource carries this service.namespace (exact). The Namespace column shows the main namespace of each of a service's environments, so a minor one can match here without being listed",
+			),
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Listing services", "Checking which services are reporting"],
@@ -30,11 +34,13 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
 				"maple.ai.environment": params.environment ?? "all",
+				"maple.ai.namespace": params.namespace ?? "all",
 			})
 
 			const services = yield* listServices({
 				timeRange: { startTime: st, endTime: et },
 				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...(params.namespace === undefined ? undefined : { namespace: params.namespace }),
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
 				Effect.mapError(toMcpQueryError("service_overview")),
@@ -47,34 +53,41 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 				total: services.length,
 				// Busiest first, so a truncated table still shows the services that carry the traffic.
 				services: Arr.map(
-					[...services].sort((a, b) => b.throughput - a.throughput),
+					[...services].sort((a, b) => Num.subtract(b.throughput, a.throughput)),
 					(s) => ({
 						name: s.name,
 						throughput: s.throughput,
 						errorRate: s.errorRate,
 						p95Ms: s.p95Ms,
+						...(s.namespaces.length === 0 ? undefined : { namespaces: s.namespaces }),
 					}),
 				),
 				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...(params.namespace === undefined ? undefined : { namespace: params.namespace }),
 			}
 		}),
 		render: (output) => {
 			const minutes = windowMinutes(output.timeRange)
 			const unhealthy = Arr.filter(output.services, (s) => s.errorRate > 0).sort((a, b) =>
-				b.errorRate !== a.errorRate ? b.errorRate - a.errorRate : b.throughput - a.throughput,
+				b.errorRate !== a.errorRate
+					? Num.subtract(b.errorRate, a.errorRate)
+					: Num.subtract(b.throughput, a.throughput),
 			)
 			return {
 				title: "Services",
 				scope: [
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 					["Environment", output.environment],
+					["Namespace", output.namespace],
 				],
 				...(output.services.length === 0
 					? {
 							empty: {
 								message: "No active services found in this time range.",
 								hints: [
-									"Widen start_time/end_time, or drop the environment filter.",
+									output.namespace === undefined
+										? "Widen start_time/end_time, or drop the environment filter."
+										: "Namespaces are exact: call list_services without `namespace` and read the Namespace column.",
 									"Services are what your code reports in traces. Railway services, Cloudflare zones and Workers, and PlanetScale databases from connected integrations are in list_infra.",
 								],
 							},
@@ -86,11 +99,21 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 						: [
 								doc.text(`Total: ${output.total} service${output.total !== 1 ? "s" : ""}`),
 								doc.table(
-									["Service", "Requests", "Req/min", "Error Rate", "P95 Latency"],
+									[
+										"Service",
+										"Namespace",
+										"Requests",
+										"Req/min",
+										"Error Rate",
+										"P95 Latency",
+									],
 									Arr.map(output.services, (s) => [
 										s.name,
+										Arr.join(s.namespaces ?? [], ", "),
 										formatNumber(s.throughput),
-										minutes > 0 ? formatRate(s.throughput / minutes) : "-",
+										minutes > 0
+											? formatRate(Num.divideUnsafe(s.throughput, minutes))
+											: "-",
 										formatPercent(s.errorRate),
 										formatDurationFromMs(s.p95Ms),
 									]),
@@ -120,7 +143,10 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 }
 
 const windowMinutes = (range: { readonly start: string; readonly end: string }): number =>
-	(parseWarehouseDateTime(range.end) - parseWarehouseDateTime(range.start)) / 60_000
+	Num.divideUnsafe(
+		Num.subtract(parseWarehouseDateTime(range.end), parseWarehouseDateTime(range.start)),
+		60_000,
+	)
 
 const formatRate = (perMinute: number): string =>
-	perMinute >= 10 ? formatNumber(Math.round(perMinute)) : perMinute.toFixed(2)
+	perMinute >= 10 ? formatNumber(Num.round(perMinute, 0)) : perMinute.toFixed(2)

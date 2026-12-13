@@ -223,7 +223,7 @@ describe("widget editor metric reads", () => {
 				expect(argsOf("metricKeys")).toMatchObject({
 					metrics: [{ metricName: "process.cpu.utilization" }],
 				})
-				s.keepPending("metricKeys")
+				s.keepPending("metricKeys").keepPending("metricUnits")
 				s.loadFailed("metricOptions", toLoadFailure("down"))
 				s.send(Msg.ChangedMetricSearch({ search: "cpu" }))
 				expect(argsOf("metricOptions")).toMatchObject({ search: "cpu" })

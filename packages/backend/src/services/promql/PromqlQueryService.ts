@@ -8,6 +8,7 @@
 // recombines.
 
 import {
+	Number as Num,
 	Context,
 	Effect,
 	Layer,
@@ -53,17 +54,21 @@ import {
 	type PromqlRow,
 } from "@maple/query-engine"
 import {
+	buildExemplarQueries,
 	buildPushdownQuery,
 	buildSelectorQueries,
 	buildSeriesLabelsQueries,
 	canonicalPromNames,
 	catalogFromRows,
 	catalogQuery,
+	EXEMPLAR_EXPORT_LAG_MS,
 	keysForLabel,
 	labelNamesFrom,
 	matchesValue,
+	mergeExemplarSeries,
 	missingLabelMatchers,
 	resolveSelectorName,
+	selectsTargetInfo,
 	unknownLabelWarning,
 	unknownMetricWarning,
 	prometheusMetadata,
@@ -72,6 +77,7 @@ import {
 	promqlMetadataQuery,
 	promqlIdentityValuesQuery,
 	type PushdownPlan,
+	toExemplarSeries,
 	toPushdownData,
 	toSelectorData,
 	toSeriesLabels,
@@ -105,7 +111,7 @@ const WAREHOUSE_CONCURRENCY = 4
  * a selector the source cannot evaluate whole returns its buckets, and past
  * this the query fails cleanly instead of exhausting memory.
  */
-const MAX_RESPONSE_BYTES = 24 * 1024 * 1024
+const MAX_RESPONSE_BYTES = Num.multiply(Num.multiply(24, 1024), 1024)
 
 /** Stored metrics one selector may read; `{__name__=~".+"}` would otherwise read them all. */
 const MAX_METRICS_PER_SELECTOR = 100
@@ -121,9 +127,11 @@ const CATALOG_LIMIT = 50_000
 const MAX_PUSHDOWN_FANOUT = 4096
 
 const pushdownFanout = (request: PushdownRequest): number =>
-	request.steps <= 1 ? 1 : Math.min(request.steps, Math.ceil(request.rangeMs / request.stepMs))
+	request.steps <= 1
+		? 1
+		: Num.ReducerMin.combine(request.steps, Math.ceil(Num.divideUnsafe(request.rangeMs, request.stepMs)))
 
-const responseLimits = { maxRows: DEFAULT_LIMITS.maxSeries + 1, maxBytes: MAX_RESPONSE_BYTES }
+const responseLimits = { maxRows: Num.increment(DEFAULT_LIMITS.maxSeries), maxBytes: MAX_RESPONSE_BYTES }
 
 const tooLarge = () =>
 	new PromqlExecutionError({
@@ -171,7 +179,7 @@ const MAX_DATE_MS = 8.64e15
 
 const inDateRange = (ms: number): boolean => Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS
 
-const MAX_DISCOVERY_RANGE_MS = MAX_QUERY_RANGE_SECONDS * 1000
+const MAX_DISCOVERY_RANGE_MS = Num.multiply(MAX_QUERY_RANGE_SECONDS, 1000)
 
 const checkQueryLength = (text: string, parameter: "query" | "match[]") =>
 	text.length > MAX_PROMQL_QUERY_LENGTH
@@ -241,7 +249,10 @@ const validateWindow = (window: DiscoveryWindow): Effect.Effect<DiscoveryWindow,
 	!inDateRange(window.startMs) || !inDateRange(window.endMs) || window.endMs < window.startMs
 		? Effect.fail(new PromqlBadQueryError({ message: "end timestamp must not be before start time" }))
 		: Effect.succeed({
-				startMs: Math.max(window.startMs, window.endMs - MAX_DISCOVERY_RANGE_MS),
+				startMs: Num.ReducerMax.combine(
+					window.startMs,
+					Num.subtract(window.endMs, MAX_DISCOVERY_RANGE_MS),
+				),
 				endMs: window.endMs,
 			})
 
@@ -293,7 +304,11 @@ const DISCOVERY_NAME_READS = 4
  * The window `job` and `instance` values are read over. No rollup keeps them, so the read scans
  * raw tables; values only seen before the last day of a longer range are left out.
  */
-const IDENTITY_WINDOW_MS = 24 * 3_600_000
+const IDENTITY_WINDOW_MS = Num.multiply(24, 3_600_000)
+
+/** Exemplars one series returns at most, spread over the range, and series one call returns at most. */
+const EXEMPLARS_PER_SERIES = 100
+const EXEMPLAR_SERIES_LIMIT = 200
 
 /** A label set as one string, NUL-separated: label names never hold NUL, and values practically never do. */
 const seriesKey = (labels: Readonly<Record<string, string>>): string =>
@@ -327,7 +342,7 @@ const namesOmitted = (matchers: ReadonlyArray<LabelMatcher>, catalog: ReadonlyAr
 		const inTable = Arr.filter(kept, (t) => t.table === table)
 		if (inTable.length === Arr.filter(everything, (t) => t.table === table).length) return false
 		const metrics = Arr.dedupe(Arr.map(inTable, (t) => `${t.metricName}\u0000${t.unit}`))
-		return metrics.length > DISCOVERY_NAME_FILTER_LIMIT * DISCOVERY_NAME_READS
+		return metrics.length > Num.multiply(DISCOVERY_NAME_FILTER_LIMIT, DISCOVERY_NAME_READS)
 	})
 }
 
@@ -337,8 +352,8 @@ const discovered = <A>(data: A, truncated: boolean): Discovered<A> => ({
 })
 
 const span = (requests: ReadonlyArray<SelectorRequest>) => ({
-	startMs: Math.min(...Arr.map(requests, (r) => r.startMs)),
-	endMs: Math.max(...Arr.map(requests, (r) => r.endMs)),
+	startMs: Num.ReducerMin.combineAll(Arr.map(requests, (r) => r.startMs)),
+	endMs: Num.ReducerMax.combineAll(Arr.map(requests, (r) => r.endMs)),
 })
 
 const make = Effect.gen(function* () {
@@ -348,7 +363,7 @@ const make = Effect.gen(function* () {
 		tenant: TenantContext,
 		window: { readonly startMs: number; readonly endMs: number },
 	) {
-		const compiled = CH.compile(catalogQuery(CATALOG_LIMIT + 1), {
+		const compiled = CH.compile(catalogQuery(Num.increment(CATALOG_LIMIT)), {
 			orgId: tenant.orgId,
 			startTime: formatWarehouseDateTime(window.startMs),
 			endTime: formatWarehouseDateTime(window.endMs),
@@ -478,7 +493,9 @@ const make = Effect.gen(function* () {
 				},
 			),
 		)
+		// `target_info` is synthesized, so it is known whatever the catalog holds.
 		const resolves = (entry: (typeof exactNames)[number]) =>
+			selectsTargetInfo(entry.selector.matchers) ||
 			resolveSelectorName(entry.nameMatchers, catalog).length > 0
 		const unknown = Arr.filter(exactNames, (entry) => !resolves(entry))
 		const known = Arr.filter(exactNames, resolves)
@@ -515,7 +532,7 @@ const make = Effect.gen(function* () {
 	) {
 		yield* Effect.annotateCurrentSpan({
 			"maple.promql.query_length": input.query.length,
-			"maple.promql.range_ms": input.endMs - input.startMs,
+			"maple.promql.range_ms": Num.subtract(input.endMs, input.startMs),
 			"maple.promql.step_ms": input.stepMs,
 		})
 		const expr = yield* validate(input)
@@ -536,11 +553,14 @@ const make = Effect.gen(function* () {
 			})
 		}
 		// Range selectors, `offset`, `@` and subqueries move and widen reads past [start, end]; bound both.
-		const readFrom = Math.min(window.startMs, input.startMs)
-		const readTo = Math.max(window.endMs, input.endMs)
-		if (entries.length > 0 && readTo - readFrom > MAX_PROMQL_READ_WINDOW_SECONDS * 1000) {
+		const readFrom = Num.ReducerMin.combine(window.startMs, input.startMs)
+		const readTo = Num.ReducerMax.combine(window.endMs, input.endMs)
+		if (
+			entries.length > 0 &&
+			Num.subtract(readTo, readFrom) > Num.multiply(MAX_PROMQL_READ_WINDOW_SECONDS, 1000)
+		) {
 			return yield* new PromqlBadQueryError({
-				message: `query reads samples over more than ${MAX_PROMQL_READ_WINDOW_SECONDS / 86_400} days; shorten its ranges, offsets or @ timestamps`,
+				message: `query reads samples over more than ${Num.divideUnsafe(MAX_PROMQL_READ_WINDOW_SECONDS, 86_400)} days; shorten its ranges, offsets or @ timestamps`,
 			})
 		}
 		const catalog = entries.length === 0 ? [] : yield* readCatalog(tenant, window)
@@ -634,10 +654,10 @@ const make = Effect.gen(function* () {
 				Arr.map(found, (labels) => [seriesKey(labels), labels] as const),
 			),
 		)
-		const limit = Math.min(input.limit ?? DISCOVERY_LIMIT, DISCOVERY_LIMIT)
+		const limit = Num.ReducerMin.combine(input.limit ?? DISCOVERY_LIMIT, DISCOVERY_LIMIT)
 		yield* Effect.annotateCurrentSpan({
 			"maple.promql.matches": input.matches.length,
-			"maple.promql.range_ms": window.endMs - window.startMs,
+			"maple.promql.range_ms": Num.subtract(window.endMs, window.startMs),
 			"maple.promql.series": unique.size,
 		})
 		return discovered(
@@ -645,6 +665,83 @@ const make = Effect.gen(function* () {
 			unique.size > limit ||
 				Arr.some(read, ({ cut }) => cut) ||
 				Arr.some(selectors, (selector) => namesOmitted(selector.matchers, catalog)),
+		)
+	})
+
+	const exemplars = Effect.fn("PromqlQueryService.exemplars")(function* (
+		tenant: TenantContext,
+		input: DiscoveryWindow & { readonly query: string },
+	) {
+		yield* checkQueryLength(input.query, "query")
+		const window = yield* validateWindow(input)
+		const parsed = parse(input.query)
+		if (Result.isFailure(parsed)) {
+			return yield* new PromqlBadQueryError({
+				message: parsed.failure.message,
+				position: parsed.failure.position,
+			})
+		}
+		// Every selector of the expression; as in Prometheus, `offset` and `@` do not move the range.
+		const at = { startMs: window.endMs, endMs: window.endMs, stepMs: 0 }
+		const selectors = [...planRequests(parsed.success, at).keys()]
+		if (selectors.length > MAX_SELECTORS) {
+			return yield* new PromqlBadQueryError({
+				message: `query reads more than ${MAX_SELECTORS} selectors`,
+			})
+		}
+		// The read scans datapoints exported up to the lag after the range; a metric first seen there resolves too.
+		const scanned = { startMs: window.startMs, endMs: Num.sum(window.endMs, EXEMPLAR_EXPORT_LAG_MS) }
+		const catalog = selectors.length === 0 ? [] : yield* readCatalog(tenant, scanned)
+		const planned = Arr.map(selectors, (selector) => {
+			const queries = buildExemplarQueries(selector.matchers, window, catalog, {
+				orgId: tenant.orgId,
+				perSeries: EXEMPLARS_PER_SERIES,
+				limit: Num.increment(EXEMPLAR_SERIES_LIMIT),
+			})
+			// As in `query`: a selector's metrics count once, over every table it reads.
+			const metrics = new Set(Arr.flatMap(queries, (plan) => [...plan.promNames.keys()])).size
+			return { selector, queries, metrics }
+		})
+		const widest = Num.ReducerMax.combineAll(Arr.map(planned, ({ metrics }) => metrics))
+		if (widest > MAX_METRICS_PER_SELECTOR) {
+			return yield* new PromqlExecutionError({
+				message: `a selector matches ${widest} metrics, at most ${MAX_METRICS_PER_SELECTOR}; narrow its __name__ matcher`,
+			})
+		}
+		const plans = Arr.flatMap(planned, ({ selector, queries }) =>
+			Arr.map(queries, (plan) => ({ selector, plan })),
+		)
+		const read = yield* Effect.forEach(
+			plans,
+			({ selector, plan }) =>
+				Effect.map(
+					warehouse.compiledQuery(tenant, plan.compiled, {
+						profile: "discovery",
+						context: "promqlExemplars",
+					}),
+					(rows) => ({
+						found: toExemplarSeries(selector.matchers, [{ plan, rows }]),
+						cut: rows.length > EXEMPLAR_SERIES_LIMIT,
+					}),
+				),
+			{ concurrency: WAREHOUSE_CONCURRENCY },
+		)
+		// Two selectors can read one stored series (`_sum` over `_count`); the first to name it reports it.
+		const found = Arr.flatMap(read, (result) => result.found)
+		// Two stored metrics can share a Prometheus name and labels: one series, as Prometheus would hold it.
+		const unique = mergeExemplarSeries(
+			Arr.dedupeWith(found, (a, b) => a.source === b.source),
+			window,
+			EXEMPLARS_PER_SERIES,
+		)
+		yield* Effect.annotateCurrentSpan({
+			"maple.promql.query_length": input.query.length,
+			"maple.promql.range_ms": Num.subtract(window.endMs, window.startMs),
+			"maple.promql.series": unique.length,
+		})
+		return discovered(
+			Arr.take(unique, EXEMPLAR_SERIES_LIMIT),
+			unique.length > EXEMPLAR_SERIES_LIMIT || Arr.some(read, ({ cut }) => cut),
 		)
 	})
 
@@ -676,7 +773,7 @@ const make = Effect.gen(function* () {
 	 */
 	const limitedUnique = (values: ReadonlyArray<string>, limit: number | undefined, cut: boolean) => {
 		const all = Arr.sort(Arr.dedupe(values), Order.String)
-		const max = Math.min(limit ?? DISCOVERY_LIMIT, DISCOVERY_LIMIT)
+		const max = Num.ReducerMin.combine(limit ?? DISCOVERY_LIMIT, DISCOVERY_LIMIT)
 		return discovered(Arr.take(all, max), cut || all.length > max)
 	}
 
@@ -745,7 +842,7 @@ const make = Effect.gen(function* () {
 		window: DiscoveryWindow,
 		label: "job" | "instance",
 	) {
-		const startMs = Math.max(window.startMs, window.endMs - IDENTITY_WINDOW_MS)
+		const startMs = Num.ReducerMax.combine(window.startMs, Num.subtract(window.endMs, IDENTITY_WINDOW_MS))
 		const perTable = yield* Effect.forEach(
 			PROMQL_METRIC_TABLES,
 			(table) =>
@@ -810,7 +907,7 @@ const make = Effect.gen(function* () {
 			[...prometheusMetadata(rows)],
 			([name]) => input.metric === undefined || input.metric === name,
 		)
-		const limit = Math.min(
+		const limit = Num.ReducerMin.combine(
 			input.limit !== undefined && input.limit > 0 ? input.limit : DISCOVERY_LIMIT,
 			DISCOVERY_LIMIT,
 		)
@@ -842,10 +939,13 @@ const make = Effect.gen(function* () {
 			...(input.maxDataPoints === undefined ? undefined : { maxDataPoints: input.maxDataPoints }),
 			...(input.minStepSeconds === undefined ? undefined : { minStepSeconds: input.minStepSeconds }),
 		})
-		const stepMs = stepSeconds * 1000
+		const stepMs = Num.multiply(stepSeconds, 1000)
 		// Steps land on multiples of the step, so neighbouring refreshes share their points.
-		const alignedStart = Math.floor(startMs / stepMs) * stepMs
-		const alignedEnd = Math.max(alignedStart, Math.floor(endMs / stepMs) * stepMs)
+		const alignedStart = Num.multiply(Math.floor(Num.divideUnsafe(startMs, stepMs)), stepMs)
+		const alignedEnd = Num.ReducerMax.combine(
+			alignedStart,
+			Num.multiply(Math.floor(Num.divideUnsafe(endMs, stepMs)), stepMs),
+		)
 		const query = interpolatePromqlBuiltins(input.query, { startMs, endMs, stepMs })
 		// Range mode even for a one-step window: a chart always wants a matrix.
 		const result = yield* query_(tenant, {
@@ -869,7 +969,7 @@ const make = Effect.gen(function* () {
 		} satisfies PromqlWidgetResult
 	})
 
-	return { query: query_, series, labelNames, labelValues, metadata, widget }
+	return { query: query_, series, exemplars, labelNames, labelValues, metadata, widget }
 })
 
 export class PromqlQueryService extends Context.Service<PromqlQueryService>()(

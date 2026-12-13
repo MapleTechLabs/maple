@@ -3,7 +3,7 @@ import {
 	type CloudFindingSeverity,
 	type CloudFindingStatus,
 } from "@maple/domain/cloud-security"
-import { Array as Arr, DateTime, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Schema, String as Str } from "effect"
 import type { CloudFindingBody } from "./CloudSecurityStore"
 
 // A finding as one of the four services reported it, in the stored shape. Shared by the poller's
@@ -13,7 +13,7 @@ import type { CloudFindingBody } from "./CloudSecurityStore"
 export type FindingRead = CloudFindingBody
 
 /** A finding's service record above this many bytes keeps only its columns. */
-const DETAIL_LIMIT_BYTES = 16 * 1024
+const DETAIL_LIMIT_BYTES = Num.multiply(16, 1024)
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 export const msOf = (value: string | Date | undefined): number | undefined =>
@@ -37,15 +37,15 @@ const OCCURRENCES_MAX = 2_147_483_647
 /** `value` cut to `max` UTF-16 units, never through the middle of a surrogate pair. */
 const truncate = (value: string, max: number): string => {
 	if (value.length <= max) return value
-	const last = Option.getOrElse(Str.charCodeAt(value, max - 1), () => 0)
-	return Str.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max)(value)
+	const last = Option.getOrElse(Str.charCodeAt(value, Num.decrement(max)), () => 0)
+	return Str.slice(0, last >= 0xd800 && last <= 0xdbff ? Num.decrement(max) : max)(value)
 }
 
 /** A count as the int4 column holds it: a whole number from 1 up. */
 const occurrencesOf = (count: number | undefined): number =>
 	count === undefined || !Number.isFinite(count)
 		? 1
-		: Math.min(Math.max(Math.trunc(count), 1), OCCURRENCES_MAX)
+		: Num.ReducerMin.combine(Num.ReducerMax.combine(Math.trunc(count), 1), OCCURRENCES_MAX)
 
 /**
  * A finding in the stored shape, its text cut to the column limits. None when the service gave it
@@ -75,7 +75,7 @@ export const readFinding = (
 ): Option.Option<FindingRead> => {
 	const reported = finding.updatedAt ?? finding.lastSeenAt ?? finding.firstSeenAt
 	if (reported === undefined || finding.findingId.length > FINDING_ID_MAX_CHARS) return Option.none()
-	const updatedAt = Math.min(reported, nowMs)
+	const updatedAt = Num.ReducerMin.combine(reported, nowMs)
 	const type = truncate(finding.type, LABEL_MAX_CHARS)
 	return Option.some({
 		findingId: finding.findingId,
@@ -95,8 +95,8 @@ export const readFinding = (
 		resourceName:
 			finding.resourceName === undefined ? null : truncate(finding.resourceName, LABEL_MAX_CHARS),
 		occurrences: occurrencesOf(finding.occurrences),
-		firstSeenAt: Math.min(finding.firstSeenAt ?? updatedAt, nowMs),
-		lastSeenAt: Math.min(finding.lastSeenAt ?? updatedAt, nowMs),
+		firstSeenAt: Num.ReducerMin.combine(finding.firstSeenAt ?? updatedAt, nowMs),
+		lastSeenAt: Num.ReducerMin.combine(finding.lastSeenAt ?? updatedAt, nowMs),
 		providerUpdatedAt: updatedAt,
 		detail: detailOf(finding.detail),
 		securityControlId: finding.compliance?.securityControlId ?? null,

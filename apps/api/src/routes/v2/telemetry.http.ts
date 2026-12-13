@@ -50,6 +50,7 @@ import {
 } from "@maple/query-engine"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import {
+	Number as Num,
 	Array as Arr,
 	DateTime,
 	Effect,
@@ -80,7 +81,7 @@ const PUBLIC_BREAKDOWN_DEFAULT_LIMIT = 20
 const MAX_SEARCH_RANGE_SECONDS = MAX_LIST_RANGE_SECONDS
 // Summary endpoints read the 365-day hourly rollups rather than raw tables, so
 // they can span far wider than any query-engine kind — no shared equivalent.
-const MAX_SUMMARY_RANGE_SECONDS = 60 * 60 * 24 * 365
+const MAX_SUMMARY_RANGE_SECONDS = Num.multiply(Num.multiply(Num.multiply(60, 60), 24), 365)
 
 /**
  * Window bound precision, which has to match the table being read.
@@ -139,7 +140,7 @@ const parseWindow = (
 				{ param: options.params?.start ?? "start_time" },
 			)
 		}
-		const rangeSeconds = (endMs - startMs) / 1000
+		const rangeSeconds = Num.divideUnsafe(Num.subtract(endMs, startMs), 1000)
 		const format = options.precision === "second" ? formatWarehouseDateTime : formatWarehouseDateTimeMs
 		return {
 			startTime: format(startMs),
@@ -152,7 +153,7 @@ const chToIso = (value: string): Timestamp => {
 	const normalized = Str.includes("T")(value) ? value : Str.replace(" ", "T")(value)
 	const zoned = /[zZ]|[+-]\d\d:?\d\d$/.test(normalized) ? normalized : `${normalized}Z`
 	const ms = parseWarehouseDateTime(zoned)
-	return timestamp(Number.isNaN(ms) ? value : new Date(ms).toISOString())
+	return timestamp(Number.isNaN(ms) ? value : DateTime.formatIso(DateTime.makeUnsafe(ms)))
 }
 
 const decodeJsonUnknown = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
@@ -172,7 +173,7 @@ type LogKey = readonly [timestamp: string, recordIdentity: string]
 const compactTimestamp = (value: string) => {
 	const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?$/.exec(value)
 	if (match === null) return value
-	const epochSeconds = parseWarehouseDateTime(`${match[1]} ${match[2]}`) / 1000
+	const epochSeconds = Num.divideUnsafe(parseWarehouseDateTime(`${match[1]} ${match[2]}`), 1000)
 	return Number.isSafeInteger(epochSeconds) ? `~${epochSeconds.toString(36)}${match[3] ?? ""}` : value
 }
 const expandTimestamp = (value: string) => {
@@ -180,13 +181,13 @@ const expandTimestamp = (value: string) => {
 	if (match === null) return value
 	const epochSeconds = Number.parseInt(match[1] ?? "", 36)
 	if (!Number.isSafeInteger(epochSeconds)) return value
-	const seconds = formatWarehouseDateTime(epochSeconds * 1000)
+	const seconds = formatWarehouseDateTime(Num.multiply(epochSeconds, 1000))
 	return `${seconds}${match[2] ?? ""}`
 }
 const compactHexId = (value: string) => {
 	if (!/^(?:[0-9a-f]{16}|[0-9a-f]{32})$/i.test(value)) return value
-	const bytes = Uint8Array.from({ length: value.length / 2 }, (_, index) =>
-		Number.parseInt(Str.slice(index * 2, index * 2 + 2)(value), 16),
+	const bytes = Uint8Array.from({ length: Num.divideUnsafe(value.length, 2) }, (_, index) =>
+		Number.parseInt(Str.slice(Num.multiply(index, 2), Num.sum(Num.multiply(index, 2), 2))(value), 16),
 	)
 	return `~${Base64Url.encode(bytes)}`
 }
@@ -408,7 +409,7 @@ const validateTimeseriesBucket = (
 	const bucketSeconds =
 		requestedBucketSeconds ??
 		computeBucketSeconds(parseWarehouseDateTime(startTime), parseWarehouseDateTime(endTime))
-	return Math.floor(rangeSeconds / bucketSeconds) + 1 > MAX_TIMESERIES_BUCKETS
+	return Num.increment(Math.floor(Num.divideUnsafe(rangeSeconds, bucketSeconds))) > MAX_TIMESERIES_BUCKETS
 		? Effect.fail(
 				V2TelemetryBucketCountTooLarge.make(
 					`bucket_seconds produces more than ${MAX_TIMESERIES_BUCKETS.toLocaleString("en-US")} buckets.`,
@@ -513,7 +514,7 @@ export const HttpV2TracesLive = HttpApiBuilder.group(MapleApiV2, "traces", (hand
 							...(internalFilters?.resourceAttributeFilters === undefined
 								? undefined
 								: { resourceAttributeFilters: internalFilters?.resourceAttributeFilters }),
-							limit: limit + 1,
+							limit: Num.increment(limit),
 							...(cursorParts
 								? Option.getOrUndefined(
 										Option.map(parseUtc(cursorParts[0]), (at) => ({
@@ -644,13 +645,12 @@ export const HttpV2TracesLive = HttpApiBuilder.group(MapleApiV2, "traces", (hand
 					const { rows, truncated } = yield* telemetry.traceSpans(tenant, params.trace_id)
 					if (rows.length === 0) return yield* V2TraceNotFound.make()
 					const spans = Arr.map(rows, toSpan)
-					const startMs = Math.min(
-						...Arr.map(spans, (span) => parseWarehouseDateTime(span.start_time)),
+					const startMs = Num.ReducerMin.combineAll(
+						Arr.map(spans, (span) => parseWarehouseDateTime(span.start_time)),
 					)
-					const endMs = Math.max(
-						...Arr.map(
-							spans,
-							(span) => parseWarehouseDateTime(span.start_time) + span.duration_ms,
+					const endMs = Num.ReducerMax.combineAll(
+						Arr.map(spans, (span) =>
+							Num.sum(parseWarehouseDateTime(span.start_time), span.duration_ms),
 						),
 					)
 					return {
@@ -658,7 +658,7 @@ export const HttpV2TracesLive = HttpApiBuilder.group(MapleApiV2, "traces", (hand
 						object: "trace" as const,
 						start_time: timestamp(DateTime.formatIso(DateTime.makeUnsafe(startMs))),
 						end_time: timestamp(DateTime.formatIso(DateTime.makeUnsafe(endMs))),
-						duration_ms: endMs - startMs,
+						duration_ms: Num.subtract(endMs, startMs),
 						span_count: spans.length,
 						service_count: new Set(Arr.map(spans, (span) => span.service_name)).size,
 						truncated,
@@ -698,7 +698,7 @@ export const HttpV2LogsLive = HttpApiBuilder.group(MapleApiV2, "logs", (handlers
 						tenant,
 						{
 							...logFilters(payload.filters),
-							limit: limit + 1,
+							limit: Num.increment(limit),
 							...(cursorParts
 								? {
 										cursorIdentity: {
@@ -1010,16 +1010,16 @@ export const toService = (
 		name: decodeServiceName(row.serviceName),
 		service_namespaces: [...row.serviceNamespaces],
 		deployment_environments: [...row.deploymentEnvironments],
-		throughput: estimatedSpanCount / rangeSeconds,
-		traced_throughput: spanCount / rangeSeconds,
+		throughput: Num.divideUnsafe(estimatedSpanCount, rangeSeconds),
+		traced_throughput: Num.divideUnsafe(spanCount, rangeSeconds),
 		span_count: spanCount,
 		error_count: row.errorCount,
-		error_rate: estimatedSpanCount > 0 ? estimatedErrorCount / estimatedSpanCount : 0,
+		error_rate: estimatedSpanCount > 0 ? Num.divideUnsafe(estimatedErrorCount, estimatedSpanCount) : 0,
 		p50_latency_ms: row.p50LatencyMs,
 		p95_latency_ms: row.p95LatencyMs,
 		p99_latency_ms: row.p99LatencyMs,
-		has_sampling: estimatedSpanCount > spanCount + 0.001,
-		sampling_weight: spanCount > 0 ? estimatedSpanCount / spanCount : 1,
+		has_sampling: estimatedSpanCount > Num.sum(spanCount, 0.001),
+		sampling_weight: spanCount > 0 ? Num.divideUnsafe(estimatedSpanCount, spanCount) : 1,
 	}
 	// Omitted rather than zeroed when the service has no history: a zero
 	// baseline would read as "instant, therefore everything is a regression".
@@ -1063,7 +1063,7 @@ const baselineByServiceEnvironment = (rows: ReadonlyArray<CH.ServiceHealthBaseli
 		),
 	)
 
-const isoAt = (epochMs: number): Timestamp => timestamp(new Date(epochMs).toISOString())
+const isoAt = (epochMs: number): Timestamp => timestamp(DateTime.formatIso(DateTime.makeUnsafe(epochMs)))
 
 const toServiceHealthEntry = (
 	row: CH.ServiceHealthSnapshotOutput,
@@ -1074,9 +1074,9 @@ const toServiceHealthEntry = (
 	deployment_environment: row.environment === "" ? null : row.environment,
 	request_count: row.requestCount,
 	error_count: row.errorCount,
-	error_rate: row.requestCount > 0 ? row.errorCount / row.requestCount : 0,
+	error_rate: row.requestCount > 0 ? Num.divideUnsafe(row.errorCount, row.requestCount) : 0,
 	p95_latency_ms: row.p95LatencyMs,
-	throughput: row.requestCount / seconds,
+	throughput: Num.divideUnsafe(row.requestCount, seconds),
 })
 
 const toOperation = (row: OperationRow): V2ServiceOperation => ({
@@ -1210,14 +1210,17 @@ export const HttpV2ServicesLive = HttpApiBuilder.group(MapleApiV2, "services", (
 											previousBounds.startTime,
 											previousBounds.endTime,
 										)
-										const endMs = Math.max(
+										const endMs = Num.ReducerMax.combine(
 											widened.startMs,
-											Math.min(widened.endMs, hours.startMs),
+											Num.ReducerMin.combine(widened.endMs, hours.startMs),
 										)
 										return {
 											startMs: widened.startMs,
 											endMs,
-											seconds: (endMs - widened.startMs) / 1000,
+											seconds: Num.divideUnsafe(
+												Num.subtract(endMs, widened.startMs),
+												1000,
+											),
 										}
 									})()
 
@@ -1463,11 +1466,11 @@ const toMapEdge = (row: {
 		call_count: calls,
 		estimated_call_count: estimated,
 		error_count: errors,
-		error_rate: calls > 0 ? errors / calls : 0,
+		error_rate: calls > 0 ? Num.divideUnsafe(errors, calls) : 0,
 		avg_duration_ms: row.avgDurationMs,
 		max_duration_ms: row.maxDurationMs,
-		has_sampling: estimated > calls + 0.001,
-		sampling_weight: calls > 0 ? estimated / calls : 1,
+		has_sampling: estimated > Num.sum(calls, 0.001),
+		sampling_weight: calls > 0 ? Num.divideUnsafe(estimated, calls) : 1,
 	}
 }
 

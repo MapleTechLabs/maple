@@ -1326,6 +1326,24 @@ describe("UptimeMonitorsService backing alert rule", () => {
 		},
 	)
 
+	it.effect("repairs a missing backing rule even when the monitor name stays the same", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const service = yield* UptimeMonitorsService
+			const created = yield* service.create(ORG, {
+				name: "Health",
+				kind: "http",
+				config: httpConfig(),
+				createdBy: USER,
+			})
+			yield* Effect.promise(() =>
+				executeSql(testDb, "delete from alert_rules where org_id = $1", [ORG]),
+			)
+			const updated = yield* service.update(ORG, created.id, { updatedBy: USER, failuresToDown: 3 })
+			assert.strictEqual((yield* backingRule(testDb, updated.alertRuleId))?.name, "Health")
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("refuses another org's destination and a name another rule already has", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
@@ -1805,7 +1823,7 @@ describe("UptimeMonitorsService backing alert rule", () => {
 			}).pipe(Effect.provide(makeLayer(testDb)))
 		})
 
-		it.effect("opens a row sealed before bodies were, and seals its body on the next write", () => {
+		it.effect("reads older sealed header maps without accepting an inline body", () => {
 			const testDb = createTestDb(trackedDbs)
 			return Effect.gen(function* () {
 				const service = yield* UptimeMonitorsService
@@ -1815,7 +1833,6 @@ describe("UptimeMonitorsService backing alert rule", () => {
 					config: postConfig({ headers: SECRET }),
 					createdBy: USER,
 				})
-				// As written before this change: the header map alone is sealed, the body is in the config.
 				yield* sealAs(testDb, monitor.id, SECRET)
 				yield* Effect.promise(() =>
 					executeSql(
@@ -1829,15 +1846,9 @@ describe("UptimeMonitorsService backing alert rule", () => {
 
 				const read = yield* service.get(ORG, monitor.id)
 				assert.deepStrictEqual(headersOf(read.config), SECRET)
-				assert.strictEqual(bodyOf(read.config), LOGIN_BODY)
+				assert.isUndefined(bodyOf(read.config))
 				const [target] = yield* service.listProbeTargets
-				assert.strictEqual(target === undefined ? null : bodyOf(target.config), LOGIN_BODY)
-
-				// A write that does not touch the config still moves the body into the sealed columns.
-				const renamed = yield* service.update(ORG, monitor.id, { updatedBy: USER, name: "Login" })
-				assert.notInclude(yield* storedConfig(testDb, monitor.id), "hunter2-body")
-				assert.deepStrictEqual(headersOf(renamed.config), SECRET)
-				assert.strictEqual(bodyOf(renamed.config), LOGIN_BODY)
+				assert.isUndefined(target === undefined ? null : bodyOf(target.config))
 			}).pipe(Effect.provide(makeLayer(testDb)))
 		})
 
@@ -1849,7 +1860,6 @@ describe("UptimeMonitorsService backing alert rule", () => {
 					method: "POST" as const,
 					url: "https://status.example.com/login",
 					headers: { "X-Api-Key": "key-123" },
-					body: LOGIN_BODY,
 					assertions: [],
 					extract: [],
 				},

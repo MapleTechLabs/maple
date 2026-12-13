@@ -19,10 +19,12 @@ import type {
 	SpanResult,
 } from "@maple/query-engine/observability"
 import type { CH } from "@maple/query-engine"
+import type { McpToolOutput } from "../core/mcp-client"
 import {
 	type Column,
 	type Section,
 	type View,
+	formatByKey,
 	formatCount,
 	formatDecimal,
 	formatDuration,
@@ -32,7 +34,7 @@ import {
 	renderTable,
 	timestampMs,
 } from "./output"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 const right = "right" as const
 
@@ -85,7 +87,9 @@ export type ErrorRow = ErrorSummary & { readonly serviceName?: string }
 
 const servicesCell = (e: ErrorRow): string => {
 	if (e.serviceName === undefined || e.serviceName === "") return String(e.affectedServicesCount)
-	return e.affectedServicesCount > 1 ? `${e.serviceName} +${e.affectedServicesCount - 1}` : e.serviceName
+	return e.affectedServicesCount > 1
+		? `${e.serviceName} +${Num.decrement(e.affectedServicesCount)}`
+		: e.serviceName
 }
 
 export const errorsView = (empty: string): View<ReadonlyArray<ErrorRow>> => ({
@@ -108,7 +112,7 @@ export const errorsView = (empty: string): View<ReadonlyArray<ErrorRow>> => ({
 })
 
 const moreNote = (p: { readonly offset: number; readonly limit: number; readonly hasMore: boolean }) =>
-	p.hasMore ? [`more results available: rerun with --offset ${p.offset + p.limit}`] : []
+	p.hasMore ? [`more results available: rerun with --offset ${Num.sum(p.offset, p.limit)}`] : []
 
 export const tracesView = (empty: string): View<SearchTracesOutput> => ({
 	empty,
@@ -149,7 +153,7 @@ const flattenTree = (nodes: ReadonlyArray<SpanNode>): ReadonlyArray<TreeRow> => 
 	const rows: Array<TreeRow> = []
 	const walk = (list: ReadonlyArray<SpanNode>, prefix: string, root: boolean) => {
 		Arr.forEach(list, (span, i) => {
-			const last = i === list.length - 1
+			const last = i === Num.decrement(list.length)
 			const branch = root ? "" : last ? "└─ " : "├─ "
 			rows.push({ label: `${prefix}${branch}${span.spanName}`, span })
 			walk(span.children, root ? "" : `${prefix}${last ? "   " : "│  "}`, false)
@@ -167,10 +171,10 @@ export const traceView: View<InspectTraceOutput & { readonly url?: string }> = {
 			Arr.map(rows, (r) => timestampMs(r.span.startTime)),
 			Number.isFinite,
 		)
-		const traceStartMs = starts.length === 0 ? Number.NaN : Math.min(...starts)
+		const traceStartMs = starts.length === 0 ? Number.NaN : Num.ReducerMin.combineAll(starts)
 		// Offset from the earliest span, so gaps and overlaps read straight off the column.
 		const offset = (r: TreeRow): string => {
-			const ms = timestampMs(r.span.startTime) - traceStartMs
+			const ms = Num.subtract(timestampMs(r.span.startTime), traceStartMs)
 			return Number.isFinite(ms) ? `+${formatDuration(ms)}` : ""
 		}
 		const summary: Array<readonly [string, string]> = [
@@ -214,6 +218,151 @@ export const traceView: View<InspectTraceOutput & { readonly url?: string }> = {
 		}
 		return sections
 	},
+}
+
+type SpanInspect = McpToolOutput<"inspect_span">
+
+const attributeSection = (title: string, attrs: Readonly<Record<string, string>>): ReadonlyArray<Section> => {
+	const entries = Rec.toEntries(attrs).sort(([a], [b]) => Str.localeCompare(b)(a))
+	return entries.length === 0
+		? []
+		: [{ title: `${title} (${entries.length})`, body: renderFields(entries) }]
+}
+
+/** One span: its row, the platform it ran on and both attribute maps. */
+export const spanView: View<SpanInspect & { readonly url?: string }> = {
+	isEmpty: (d) => !d.found,
+	table: (d) => {
+		const status =
+			d.statusCode === "Error" && d.statusMessage ? `Error: ${d.statusMessage}` : d.statusCode
+		const fields: ReadonlyArray<readonly [string, string | undefined]> = [
+			["span", d.spanId],
+			["trace", d.traceId],
+			["name", d.spanName],
+			["stored name", d.rawSpanName],
+			["service", d.serviceName],
+			["kind", d.spanKind],
+			[
+				"duration",
+				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(d.durationMs), formatDuration)),
+			],
+			[
+				"started",
+				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(d.startTime), formatTimestamp)),
+			],
+			["status", status],
+			["open", d.url],
+		]
+		const summary = Arr.filter(
+			fields,
+			(field): field is readonly [string, string] => field[1] !== undefined && field[1] !== "",
+		)
+		// The summary is a tagged union with a different field set per platform: read it as a plain record.
+		const platformFields: Readonly<Record<string, unknown>> = d.platform ?? {}
+		const platform = Arr.filter(
+			Arr.map(Rec.toEntries(platformFields), ([key, value]): readonly [string, string] => [
+				key,
+				formatByKey(key, value),
+			]),
+			([key, value]) => key !== "_tag" && value !== "",
+		)
+		return [
+			{ body: renderFields(summary) },
+			...(platform.length === 0 ? [] : [{ title: "PLATFORM", body: renderFields(platform) }]),
+			...attributeSection("SPAN ATTRIBUTES", d.attributes),
+			...attributeSection("RESOURCE ATTRIBUTES", d.resourceAttributes),
+		]
+	},
+	// The decode is captured prompt and tool text, many lines long: left to JSON output.
+	notes: (d) =>
+		d.ai?._tag === "decoded" ? ["AI span: --format json adds its decoded messages and tool calls"] : [],
+}
+
+type WarehouseTables = McpToolOutput<"describe_warehouse_tables">
+
+/** The table list, or one section per described table: columns, sorting key, notes. */
+export const warehouseTablesView: View<WarehouseTables> = {
+	isEmpty: (d) => (d.tables ?? []).length === 0 && (d.described ?? []).length === 0,
+	empty: "No tables in the catalog",
+	table: (d) => [
+		...(d.tables === undefined
+			? []
+			: [
+					{
+						body: renderTable(
+							[
+								{ header: "TABLE", cell: (t) => t.name },
+								{ header: "TIME COLUMN", cell: (t) => t.timeColumn ?? "-" },
+								{ header: "COLUMNS", cell: (t) => formatCount(t.columnCount), align: right },
+								{ header: "DESCRIPTION", cell: (t) => t.description ?? "", maxWidth: 80 },
+							],
+							d.tables,
+						),
+					},
+				]),
+		...Arr.flatMap(d.described ?? [], (t): ReadonlyArray<Section> => [
+			{
+				title: t.name,
+				body: Arr.join(
+					[
+						...(t.description === undefined ? [] : [t.description]),
+						...(t.sortingKey === undefined || t.sortingKey.length === 0
+							? []
+							: [`sorting key: (${Arr.join(t.sortingKey, ", ")})`]),
+						renderTable(
+							[
+								{ header: "COLUMN", cell: (c) => c.name },
+								{ header: "TYPE", cell: (c) => c.type },
+							],
+							t.columns,
+						),
+						...Arr.map(t.notes ?? [], (note) => `- ${note}`),
+					],
+					"\n",
+				),
+			},
+		]),
+	],
+	notes: (d) => (d.tables === undefined ? [] : ["columns and notes for a table: maple tables <name>"]),
+}
+
+type IngestFreshness = McpToolOutput<"ingest_freshness">
+
+const lagText = (seconds: number): string =>
+	seconds < 120
+		? `${seconds}s`
+		: seconds < 7200
+			? `${Num.round(Num.divideUnsafe(seconds, 60), 0)}m`
+			: `${Num.round(Num.divideUnsafe(seconds, 3600), 0)}h`
+
+/** One row per signal. Never empty: a signal with no data is a row that says so. */
+export const freshnessView: View<IngestFreshness> = {
+	isEmpty: () => false,
+	table: (d) => [
+		{
+			body: renderFields([
+				["window", `${formatTimestamp(d.timeRange.start)} to ${formatTimestamp(d.timeRange.end)}`],
+				["exact from", formatTimestamp(d.probeWindow.start)],
+			]),
+		},
+		{
+			body: renderTable(
+				[
+					{ header: "SIGNAL", cell: (s) => s.signal },
+					{ header: "STATUS", cell: (s) => (s.status === "none" ? "none in window" : s.status) },
+					{ header: "LAST RECEIVED", cell: (s) => formatTimestamp(s.lastSeen ?? "") },
+					{
+						header: "LAG",
+						cell: (s) => (s.lagSeconds === undefined ? "" : lagText(s.lagSeconds)),
+						align: right,
+					},
+					{ header: "LAST HOUR WITH DATA", cell: (s) => formatTimestamp(s.lastHourWithData ?? "") },
+					{ header: "EVENTS", cell: (s) => formatCount(s.windowCount), align: right },
+				],
+				d.signals,
+			),
+		},
+	],
 }
 
 export const diagnoseView: View<ServiceHealthOutput> = {
@@ -290,9 +439,11 @@ export const logsView = (empty: string): View<SearchLogsOutput & { readonly url?
 })
 
 const topKeys = (counts: Readonly<Record<string, number>>, max: number): string => {
-	const entries = Rec.toEntries(counts).sort((a, b) => b[1] - a[1])
+	const entries = Rec.toEntries(counts).sort((a, b) => Num.subtract(b[1], a[1]))
 	const shown = Arr.map(entries.slice(0, max), ([k]) => k)
-	return entries.length > max ? `${Arr.join(shown, ", ")} +${entries.length - max}` : Arr.join(shown, ", ")
+	return entries.length > max
+		? `${Arr.join(shown, ", ")} +${Num.subtract(entries.length, max)}`
+		: Arr.join(shown, ", ")
 }
 
 export const logPatternsView = (empty: string): View<MineLogPatternsOutput> => ({
@@ -476,7 +627,7 @@ export const compareView = (empty: string): View<ReadonlyArray<CompareRow>> => (
 		const merged = Array.from(pairs.values())
 		const pick = (p: { previous?: CompareRow; current?: CompareRow }) => p.current ?? p.previous
 		const rate = (r: CompareRow | undefined) =>
-			r === undefined ? undefined : r.throughput > 0 ? r.errorCount / r.throughput : 0
+			r === undefined ? undefined : r.throughput > 0 ? Num.divideUnsafe(r.errorCount, r.throughput) : 0
 		return [
 			{
 				body: renderTable(
@@ -603,7 +754,7 @@ const p95Cell = (r: { readonly p95DurationMs: number }): string =>
 	r.p95DurationMs > 0 ? formatDuration(r.p95DurationMs) : "-"
 
 const errorRate = (r: { readonly callCount: number; readonly errorCount: number }): number =>
-	r.callCount > 0 ? r.errorCount / r.callCount : 0
+	r.callCount > 0 ? Num.divideUnsafe(r.errorCount, r.callCount) : 0
 
 export const serviceMapView = (empty: string): View<ServiceMapResult> => ({
 	empty,

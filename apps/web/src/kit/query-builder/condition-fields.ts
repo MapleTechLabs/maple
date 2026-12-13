@@ -234,7 +234,7 @@ export const fieldPickerItems = (
 const KIND_OPERATORS = {
 	number: ["=", "!=", ">", ">=", "<", "<=", "exists", "!exists"],
 	boolean: ["=", "!=", "exists", "!exists"],
-	string: ["=", "!=", "contains", "!contains", "exists", "!exists"],
+	string: ["=", "!=", "contains", "!contains", "has", "!has", "exists", "!exists"],
 } satisfies Record<FieldKind, ReadonlyArray<Operator>>
 
 /**
@@ -259,6 +259,8 @@ export const OPERATOR_LABEL = {
 	"!=": "is not",
 	contains: "contains",
 	"!contains": "does not contain",
+	has: "has element",
+	"!has": "has no element",
 	">": "greater than",
 	">=": "at least",
 	"<": "less than",
