@@ -24,6 +24,7 @@ import {
 	Effect,
 	Exit,
 	Metric,
+	Number as Num,
 	Option,
 	Predicate,
 	Random,
@@ -109,6 +110,8 @@ const DELIVERY_DESTINATION_CONCURRENCY = 3
 // per-destination limit. Other providers stay one at a time: several document per-channel
 // or per-integration rate limits, and a dead webhook must not hold several timeouts.
 const DELIVERY_ROW_CONCURRENCY = 5
+/** More queued opens and resolves than this, of one rule for one email destination, go out as one email. */
+export const EMAIL_DIGEST_THRESHOLD = 5
 const rowConcurrencyFor = (destination: AlertDestinationRow | undefined) =>
 	destination?.type === "email" ? DELIVERY_ROW_CONCURRENCY : 1
 
@@ -143,7 +146,8 @@ export const makeAlertDeliveryWorker = (options: {
 	readonly notifications: AlertIncidentNotifications
 }) => {
 	const { database, runtime, workerId, destinationDelivery, chatAlertPoster, notifications } = options
-	const { hydrateDestination, composeLinkUrl, dispatchDelivery, buildPayload } = destinationDelivery
+	const { hydrateDestination, composeLinkUrl, dispatchDelivery, dispatchEmailDigest, buildPayload } =
+		destinationDelivery
 	const { insertDeliveryEventRecord, resolveNotificationLinkUrl } = notifications
 	const now = runtime.now
 	const makeUuid = () => runtime.makeUuid()
@@ -239,7 +243,10 @@ export const makeAlertDeliveryWorker = (options: {
 
 	// Held while a claimed delivery is being worked: a slow provider (email goes to each member
 	// in turn) must not outlast the lease and let another worker send it again.
-	const keepDeliveryLease = (deliveryEventId: AlertDeliveryEventRow["id"], leaseUntil: Ref.Ref<number>) =>
+	const keepDeliveryLease = (
+		deliveryEventIds: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow["id"]>,
+		leaseUntil: Ref.Ref<number>,
+	) =>
 		Effect.gen(function* () {
 			const renewedAt = yield* now
 			const rows = yield* dbExecute((db) =>
@@ -247,7 +254,7 @@ export const makeAlertDeliveryWorker = (options: {
 					PG.update(AlertDeliveryEvents)
 						.set({ claimExpiresAt: renewedAt + DELIVERY_LEASE_TTL_MS })
 						.where(($) => [
-							$.id.eq(deliveryEventId),
+							$.id.in_(...deliveryEventIds),
 							$.status.eq("processing"),
 							$.claimedBy.eq(workerId),
 						])
@@ -765,7 +772,7 @@ export const makeAlertDeliveryWorker = (options: {
 			const claimed = yield* claimDeliveryEvent(row.id, claimTime)
 			if (claimed.length === 0) return
 			const leaseUntil = yield* Ref.make(claimTime + DELIVERY_LEASE_TTL_MS)
-			yield* Effect.forkScoped(keepDeliveryLease(row.id, leaseUntil))
+			yield* Effect.forkScoped(keepDeliveryLease([row.id], leaseUntil))
 
 			yield* Ref.update(processedCount, (count) => count + 1)
 			yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, 1)
@@ -1274,8 +1281,80 @@ export const makeAlertDeliveryWorker = (options: {
 			yield* clearDestinationFailureStreak(destinationRow.id, claimTime)
 		})
 
-		// One chat message for a burst to one destination; each row still finalizes on its own.
-		const processChatDigest = Effect.fn("AlertsService.processChatDigest")(function* (
+		/** The chat post of a digest; a skipped workspace is a success that reached nobody. */
+		const sendChatDigest = (
+			destinationRow: AlertDestinationRow,
+			sendable: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow>,
+			claimTime: number,
+		) =>
+			Effect.gen(function* () {
+				const hydrated = yield* hydrateDestination(destinationRow)
+				const config = hydrated.secretConfig
+				if (config.type !== "chat")
+					return yield* new AlertValidationError({
+						message: "Chat destination has a non-chat config",
+						details: [],
+					})
+				const items = yield* Effect.forEach(sendable, digestItem)
+				const posted = yield* chatAlertPoster.post({
+					orgId: destinationRow.orgId,
+					workspaceId: config.workspaceId,
+					channelId: config.channelId,
+					blocks: buildChatDigestBlocks(items, composeLinkUrl(null), claimTime),
+				})
+				return {
+					providerMessage:
+						posted.messageId === null
+							? `${SKIPPED_POST_PREFIX} alert notifications are off for this ${posted.connectorName} workspace`
+							: `Delivered to ${posted.connectorName} #${config.channelName} in a digest of ${sendable.length}`,
+					providerReference: posted.messageId,
+					posted: posted.messageId !== null,
+				}
+			})
+
+		/**
+		 * One email for a burst of one rule's opens and resolves, to each member. The claims are
+		 * renewed together while it goes out, and each member's send stops before they lapse.
+		 */
+		const sendEmailDigest = (
+			destinationRow: AlertDestinationRow,
+			sendable: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow>,
+			claimTime: number,
+		) =>
+			Effect.gen(function* () {
+				const hydrated = yield* hydrateDestination(destinationRow)
+				const config = hydrated.secretConfig
+				if (config.type !== "email")
+					return yield* new AlertValidationError({
+						message: "Email destination has a non-email config",
+						details: [],
+					})
+				const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
+				yield* Effect.forkScoped(
+					keepDeliveryLease(
+						Arr.map(sendable, (row) => row.id),
+						leaseUntil,
+					),
+				)
+				const items = yield* Effect.forEach(sendable, digestItem)
+				const first = sendable[0]
+				const result = yield* dispatchEmailDigest(
+					destinationRow,
+					config.members,
+					decodeAlertRuleIdSync(first.ruleId),
+					ruleFor(first)?.name ?? items[0].ruleName,
+					items,
+					withinDeliveryLease(leaseUntil),
+				)
+				return {
+					providerMessage: `${result.providerMessage} in a digest of ${sendable.length}`,
+					providerReference: null,
+					posted: true,
+				}
+			}).pipe(Effect.scoped)
+
+		// One message for a burst to one destination; each row still finalizes on its own.
+		const processDigest = Effect.fn("AlertsService.processDigest")(function* (
 			destinationRow: AlertDestinationRow,
 			group: ReadonlyArray<AlertDeliveryEventRow>,
 		) {
@@ -1299,32 +1378,21 @@ export const makeAlertDeliveryWorker = (options: {
 				{ discard: true },
 			)
 			const sendable = Arr.filter(claimed, (row) => !staleSteps.has(row.id))
-			if (sendable.length === 0) return
+			if (!Arr.isReadonlyArrayNonEmpty(sendable)) return
 			yield* Ref.update(processedCount, (count) => count + sendable.length)
 			yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, sendable.length)
 			yield* Effect.annotateCurrentSpan({
 				"maple.delivery.destination_id": destinationRow.id,
-				"maple.delivery.destination_type": "chat",
+				"maple.delivery.destination_type": destinationRow.type,
 				"maple.delivery.digest_size": sendable.length,
 			})
-			yield* Effect.gen(function* () {
-				const hydrated = yield* hydrateDestination(destinationRow)
-				const config = hydrated.secretConfig
-				if (config.type !== "chat")
-					return yield* new AlertValidationError({
-						message: "Chat destination has a non-chat config",
-						details: [],
-					})
-				const items = yield* Effect.forEach(sendable, digestItem)
-				const posted = yield* chatAlertPoster.post({
-					orgId: destinationRow.orgId,
-					workspaceId: config.workspaceId,
-					channelId: config.channelId,
-					blocks: buildChatDigestBlocks(items, composeLinkUrl(null), claimTime),
-				})
-				return { posted, channelName: config.channelName }
-			}).pipe(
+			const send =
+				destinationRow.type === "email"
+					? sendEmailDigest(destinationRow, sendable, claimTime)
+					: sendChatDigest(destinationRow, sendable, claimTime)
+			yield* send.pipe(
 				Effect.matchEffect({
+					// Nothing reached anyone: every row takes its own failed attempt and retry.
 					onFailure: (error) =>
 						Effect.forEach(
 							sendable,
@@ -1336,15 +1404,7 @@ export const makeAlertDeliveryWorker = (options: {
 								),
 							{ discard: true },
 						),
-					onSuccess: ({ posted, channelName }) =>
-						finalizeDigest(destinationRow, sendable, claimTime, {
-							providerMessage:
-								posted.messageId === null
-									? `${SKIPPED_POST_PREFIX} alert notifications are off for this ${posted.connectorName} workspace`
-									: `Delivered to ${posted.connectorName} #${channelName} in a digest of ${sendable.length}`,
-							providerReference: posted.messageId,
-							posted: posted.messageId !== null,
-						}),
+					onSuccess: (result) => finalizeDigest(destinationRow, sendable, claimTime, result),
 				}),
 				Effect.catchDefect((defect) =>
 					Effect.forEach(
@@ -1361,26 +1421,57 @@ export const makeAlertDeliveryWorker = (options: {
 			)
 		})
 
+		const isDigestible = (row: AlertDeliveryEventRow) => destinationFor(row)?.enabled === true
 		// Bursts of more than CHAT_DIGEST_THRESHOLD for one enabled chat destination.
-		const digestGroups = Arr.filter(
+		const chatGroups = Arr.filter(
 			Record.values(
 				Arr.groupBy(
 					Arr.filter(
 						rows,
 						(row) =>
 							row.eventType !== "test" &&
-							destinationFor(row)?.type === "chat" &&
-							destinationFor(row)?.enabled === true,
+							isDigestible(row) &&
+							destinationFor(row)?.type === "chat",
 					),
 					(row) => row.destinationId,
 				),
 			),
 			(group) => group.length > CHAT_DIGEST_THRESHOLD,
 		)
+		// Bursts of more than EMAIL_DIGEST_THRESHOLD opens and resolves of one rule for one enabled
+		// email destination. Escalation steps, reminders and acknowledgements stay their own email,
+		// and so does every row of an incident that has one, so its rows keep their queue order.
+		const emailDigestible = (row: AlertDeliveryEventRow) =>
+			(row.eventType === "trigger" || row.eventType === "resolve") &&
+			!Predicate.hasProperty(row.payloadJson, "escalation") &&
+			isDigestible(row) &&
+			destinationFor(row)?.type === "email"
+		const laneKey = (row: AlertDeliveryEventRow) =>
+			`${row.destinationId}\u0000${row.incidentId ?? row.id}`
+		const individualLanes = new Set(
+			Arr.map(
+				Arr.filter(rows, (row) => !emailDigestible(row)),
+				laneKey,
+			),
+		)
+		const emailGroups = Arr.filter(
+			Record.values(
+				Arr.groupBy(
+					Arr.filter(rows, (row) => emailDigestible(row) && !individualLanes.has(laneKey(row))),
+					(row) => `${row.destinationId}\u0000${row.ruleId}`,
+				),
+			),
+			(group): group is Arr.NonEmptyArray<AlertDeliveryEventRow> =>
+				group !== undefined && group.length > EMAIL_DIGEST_THRESHOLD,
+		)
+		const digestGroups = [...chatGroups, ...emailGroups]
 		// Each row maps to its digest; the digest goes out where its first row sits in batch order.
 		const digestOf = new Map(
 			Arr.flatMap(digestGroups, (group) => Arr.map(group, (row) => [row.id, group] as const)),
 		)
+		// A destination with a digest drains in exact queue order: a digest covers several
+		// incidents, so incident lanes could send a later row of one before its digest.
+		const digestDestinations = new Set(Arr.map(digestGroups, (group) => group[0].destinationId))
 
 		const deliverRow = (row: AlertDeliveryEventRow) => {
 			const group = digestOf.get(row.id)
@@ -1388,7 +1479,7 @@ export const makeAlertDeliveryWorker = (options: {
 				const destinationRow = destinationFor(row)
 				return group[0].id !== row.id || destinationRow === undefined
 					? Effect.void
-					: processChatDigest(destinationRow, group).pipe(
+					: processDigest(destinationRow, group).pipe(
 							isolate("Alert digest delivery failed", {
 								destinationId: destinationRow.id,
 							}),
@@ -1416,7 +1507,9 @@ export const makeAlertDeliveryWorker = (options: {
 			Record.values(Arr.groupBy(rows, (row) => row.destinationId)),
 			(destinationRows) => {
 				const destinationRow = destinationFor(destinationRows[0])
-				const concurrency = rowConcurrencyFor(destinationRow)
+				const concurrency = digestDestinations.has(destinationRows[0].destinationId)
+					? 1
+					: rowConcurrencyFor(destinationRow)
 				// One at a time keeps the exact queue order; incident lanes only when rows run in parallel.
 				const delivered =
 					concurrency === 1

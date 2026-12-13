@@ -17,6 +17,7 @@ import {
 	asOrgId,
 	asUserId,
 	createErrorRateRule,
+	createWebhookDestination,
 	emptyWarehouseRows,
 	insertDeliveryEventRow,
 	makeLayer,
@@ -60,28 +61,35 @@ const timedEmail = (
 
 interface QueuedRow {
 	readonly incident: number
-	readonly eventType: "trigger" | "resolve"
+	readonly eventType: "trigger" | "resolve" | "renotify"
 	readonly scheduledAt: number
 }
 
 /** One single-member email destination, open incidents, and their queued rows. */
-const seed = (testDb: TestDb, incidents: number, queued: ReadonlyArray<QueuedRow>) =>
+const seed = (
+	testDb: TestDb,
+	incidents: number,
+	queued: ReadonlyArray<QueuedRow>,
+	destinationKind: "email" | "webhook" = "email",
+) =>
 	Effect.gen(function* () {
 		const alerts = yield* alertServices
 		const orgId = asOrgId("org_delivery_concurrency")
 		const userId = asUserId("user_delivery_concurrency")
 		const destination = yield* Effect.orDie(
-			alerts.createDestination(
-				orgId,
-				userId,
-				adminGrants,
-				new EmailAlertDestinationConfig({
-					type: "email",
-					name: "On-call inbox",
-					enabled: true,
-					memberUserIds: [asUserId("user_ops")],
-				}),
-			),
+			destinationKind === "webhook"
+				? createWebhookDestination(alerts, orgId, userId)
+				: alerts.createDestination(
+						orgId,
+						userId,
+						adminGrants,
+						new EmailAlertDestinationConfig({
+							type: "email",
+							name: "On-call inbox",
+							enabled: true,
+							memberUserIds: [asUserId("user_ops")],
+						}),
+					),
 		)
 		const rule = yield* Effect.orDie(createErrorRateRule(alerts, orgId, userId, destination.id))
 		// The rule itself queues nothing this tick.
@@ -146,6 +154,10 @@ const triggers = (count: number): ReadonlyArray<QueuedRow> =>
 		scheduledAt: fixedTime - 1_000 + incident,
 	}))
 
+/** Reminders never fold into a digest, so a burst of them goes out one email per row. */
+const renotifies = (count: number): ReadonlyArray<QueuedRow> =>
+	Arr.map(triggers(count), (row) => ({ ...row, eventType: "renotify" }))
+
 /** One scheduler tick, the clock stepped 100ms at a time for a minute. */
 const runTick = (alerts: Effect.Success<typeof alertServices>) =>
 	Effect.gen(function* () {
@@ -172,7 +184,7 @@ describe("AlertsService delivery concurrency", () => {
 			const sends = yield* Ref.make<ReadonlyArray<Send>>([])
 			yield* TestClock.setTime(fixedTime)
 			yield* Effect.gen(function* () {
-				const alerts = yield* seed(testDb, 50, triggers(50))
+				const alerts = yield* seed(testDb, 50, renotifies(50))
 				yield* runTick(alerts)
 			}).pipe(
 				Effect.provide(
@@ -199,7 +211,8 @@ describe("AlertsService delivery concurrency", () => {
 		const testDb = createTestDb(trackedDbs)
 		// Incident 1 opens with a slow send and resolves with a fast one; four others are in between.
 		const queued: ReadonlyArray<QueuedRow> = [
-			...triggers(5),
+			...triggers(1),
+			...Arr.drop(renotifies(5), 1),
 			{ incident: 1, eventType: "resolve", scheduledAt: fixedTime - 500 },
 		]
 		const isIncidentOne = Str.includes("group-1")
@@ -239,7 +252,7 @@ describe("AlertsService delivery concurrency", () => {
 			const sends = yield* Ref.make<ReadonlyArray<Send>>([])
 			yield* TestClock.setTime(fixedTime)
 			yield* Effect.gen(function* () {
-				const alerts = yield* seed(testDb, 50, triggers(50))
+				const alerts = yield* seed(testDb, 50, renotifies(50))
 				yield* runTick(alerts)
 			}).pipe(
 				Effect.provide(
@@ -270,7 +283,7 @@ describe("AlertsService delivery concurrency", () => {
 			const sends = yield* Ref.make<ReadonlyArray<Send>>([])
 			yield* TestClock.setTime(fixedTime)
 			yield* Effect.gen(function* () {
-				const alerts = yield* seed(testDb, 9, triggers(9))
+				const alerts = yield* seed(testDb, 9, renotifies(9))
 				yield* runTick(alerts)
 			}).pipe(
 				Effect.provide(
@@ -285,16 +298,149 @@ describe("AlertsService delivery concurrency", () => {
 			assert.strictEqual((yield* Ref.get(sends)).length, 8)
 			assert.strictEqual(yield* countRows(testDb, "status = 'success'"), 8)
 			assert.strictEqual(
-				yield* countRows(testDb, "status = 'failed' and delivery_key = 'trigger-3'"),
+				yield* countRows(testDb, "status = 'failed' and delivery_key = 'renotify-3'"),
 				1,
 			)
 			assert.strictEqual(
 				yield* countRows(
 					testDb,
-					"status = 'queued' and delivery_key = 'trigger-3' and attempt_number = 2",
+					"status = 'queued' and delivery_key = 'renotify-3' and attempt_number = 2",
 				),
 				1,
 			)
+		})
+	})
+})
+
+describe("AlertsService email digests", () => {
+	const resolves = (from: number, count: number): ReadonlyArray<QueuedRow> =>
+		Arr.map(Arr.range(from, from + count - 1), (incident) => ({
+			incident,
+			eventType: "resolve",
+			scheduledAt: fixedTime - 1_000 + incident,
+		}))
+
+	const runWith = (
+		testDb: TestDb,
+		incidents: number,
+		queued: ReadonlyArray<QueuedRow>,
+		email: (typeof EmailService)["Service"],
+		overrides: { readonly fetch?: typeof fetch } = {},
+		destinationKind: "email" | "webhook" = "email",
+	) =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			yield* Effect.gen(function* () {
+				const alerts = yield* seed(testDb, incidents, queued, destinationKind)
+				yield* runTick(alerts)
+			}).pipe(
+				Effect.provide(
+					makeLayer(
+						testDb,
+						makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }),
+						overrides,
+						email,
+					),
+				),
+			)
+		})
+
+	it.effect(
+		"folds a burst of one rule's opens and resolves to one email destination into one email",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				const sends = yield* Ref.make<ReadonlyArray<Send>>([])
+				yield* runWith(testDb, 50, [...triggers(30), ...resolves(31, 20)], timedEmail(sends))
+				const all = yield* Ref.get(sends)
+				assert.lengthOf(all, 1)
+				const [digest] = all
+				assert.include(digest?.subject ?? "", "30 triggered, 20 resolved")
+				// Every incident is listed by its group, with its state.
+				assert.isTrue(
+					Arr.every(Arr.range(1, 50), (index) =>
+						Str.includes(`group-${index}<`)(digest?.html ?? ""),
+					),
+				)
+				assert.include(digest?.html ?? "", "Resolved")
+				// Each row still ends delivered on its own, and says it went in the digest.
+				assert.strictEqual(
+					yield* countRows(
+						testDb,
+						"status = 'success' and provider_message like '%in a digest of 50'",
+					),
+					50,
+				)
+			})
+		},
+	)
+
+	it.effect("sends each row on its own at the threshold and below", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const sends = yield* Ref.make<ReadonlyArray<Send>>([])
+			yield* runWith(testDb, 5, triggers(5), timedEmail(sends))
+			assert.lengthOf(yield* Ref.get(sends), 5)
+			assert.strictEqual(
+				yield* countRows(testDb, "status = 'success' and provider_message not like '%digest%'"),
+				5,
+			)
+		})
+	})
+
+	it.effect("leaves a burst to a webhook one delivery per incident", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const posts: Array<string> = []
+			const countingFetch: typeof fetch = async () => {
+				posts.push("post")
+				return new Response("ok", { status: 200 })
+			}
+			const sends = yield* Ref.make<ReadonlyArray<Send>>([])
+			yield* runWith(testDb, 12, triggers(12), timedEmail(sends), { fetch: countingFetch }, "webhook")
+			assert.lengthOf(posts, 12)
+			assert.strictEqual(yield* countRows(testDb, "status = 'success'"), 12)
+		})
+	})
+
+	it.effect("queues every row of a digest that reached nobody for its own retry", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const sends = yield* Ref.make<ReadonlyArray<Send>>([])
+			yield* runWith(
+				testDb,
+				8,
+				triggers(8),
+				timedEmail(
+					sends,
+					() => SEND_MS,
+					() => true,
+				),
+			)
+			assert.lengthOf(yield* Ref.get(sends), 0)
+			assert.strictEqual(yield* countRows(testDb, "status = 'failed' and attempt_number = 1"), 8)
+			assert.strictEqual(yield* countRows(testDb, "status = 'queued' and attempt_number = 2"), 8)
+		})
+	})
+
+	it.effect("keeps an incident with a reminder in the batch out of the digest, in queue order", () => {
+		const testDb = createTestDb(trackedDbs)
+		// Incident 1 has a reminder queued before its resolve: both go alone, in order.
+		const queued: ReadonlyArray<QueuedRow> = [
+			...triggers(8),
+			{ incident: 1, eventType: "renotify", scheduledAt: fixedTime - 600 },
+			{ incident: 1, eventType: "resolve", scheduledAt: fixedTime - 500 },
+		]
+		return Effect.gen(function* () {
+			const sends = yield* Ref.make<ReadonlyArray<Send>>([])
+			yield* runWith(testDb, 8, queued, timedEmail(sends))
+			const all = yield* Ref.get(sends)
+			// One digest for incidents 2-8, then incident 1's three rows on their own.
+			assert.lengthOf(all, 4)
+			const incidentOne = Arr.filter(all, (send) => Str.includes("group-1<")(send.html))
+			assert.lengthOf(incidentOne, 3)
+			assert.match(incidentOne[2]?.subject ?? "", /resolved/i)
+			assert.strictEqual(yield* countRows(testDb, "status = 'success'"), 10)
 		})
 	})
 })
