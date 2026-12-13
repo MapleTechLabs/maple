@@ -489,7 +489,7 @@ const decodeListResult = Schema.decodeUnknownOption(
 /** The answer with one more row, as if another org's row had leaked into it. */
 const withLeakedRow = (answer: Answer): Answer =>
 	Option.match("result" in answer ? decodeListResult(answer.result) : Option.none(), {
-		onNone: () => ({ error: "leaked" }),
+		onNone: () => ({ result: { leaked: "result" in answer ? answer.result : null } }),
 		onSome: (list) => ({ result: { ...list, data: [...list.data, { name: "leaked", value: 1 }] } }),
 	})
 
@@ -617,8 +617,12 @@ const observe = (plan: Plan, rewrite: Rewrite = (sql) => sql) =>
 		return { tenantOrg, otherOrgs, alone, mixed, statements } satisfies Observed
 	})
 
+// Two failures would compare equal, so a history must answer on both stores to count.
 const check = (_plan: Plan, observed: Observed, _expected: Expected) =>
 	Oracle.first(
+		"error" in observed.alone || "error" in observed.mixed
+			? Oracle.differs("answered", { alone: observed.alone, mixed: observed.mixed }, "two answers")
+			: Oracle.pass,
 		Oracle.differs("noninterference", observed.mixed, observed.alone, Diff.near(1e-9)),
 		unscopedStatement(observed),
 	)

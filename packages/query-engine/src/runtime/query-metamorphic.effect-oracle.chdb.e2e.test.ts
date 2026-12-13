@@ -477,7 +477,9 @@ const noOpFilters = Oracle.law({
 			return { plain, filtered } satisfies NoOpObserved
 		}),
 	check: (_h, observed: NoOpObserved) =>
-		Oracle.differs("no-op filter", observed.filtered, observed.plain, Diff.near(1e-9)),
+		"error" in observed.plain || "error" in observed.filtered
+			? Oracle.differs("answered", observed, "two answers")
+			: Oracle.differs("no-op filter", observed.filtered, observed.plain, Diff.near(1e-9)),
 	calibrations: [
 		{
 			name: "the filter dropped a group",
@@ -634,7 +636,10 @@ const timeShift = Oracle.law({
 						: after,
 			}
 		}),
-	check: (_h, observed) => Oracle.differs("time shift", observed.after, observed.before, Diff.near(1e-9)),
+	check: (_h, observed) =>
+		"error" in observed.before || "error" in observed.after
+			? Oracle.differs("answered", observed, "two answers")
+			: Oracle.differs("time shift", observed.after, observed.before, Diff.near(1e-9)),
 	calibrations: [
 		{
 			name: "every bucket one bucket late",
