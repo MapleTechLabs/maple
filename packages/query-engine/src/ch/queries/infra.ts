@@ -459,27 +459,6 @@ export interface HostDetailSummaryOpts {
 	tier?: InfraTier | undefined
 }
 
-export interface HostDetailSummaryOutput {
-	readonly hostName: string
-	readonly osType: string
-	readonly hostArch: string
-	readonly cloudProvider: string
-	readonly cloudRegion: string
-	/** The `src_` id of the source the host last reported through, `""` before sources stamped it. */
-	readonly sourceId: string
-	readonly firstSeen: DateTime.Utc
-	readonly lastSeen: DateTime.Utc
-	readonly cpuPct: number
-	readonly memoryPct: number
-	readonly diskPct: number
-	readonly load15: number
-	readonly cpuCores: number
-	readonly memoryUsedBytes: number
-	readonly memoryTotalBytes: number
-	readonly diskUsedBytes: number
-	readonly diskTotalBytes: number
-}
-
 export function hostDetailSummaryQuery(opts: HostDetailSummaryOpts) {
 	const tier = opts.tier ?? "hourly"
 	const hostPartials = infraPartials(
@@ -551,12 +530,6 @@ export interface HostGaugeTimeseriesOpts {
 	groupByAttributeKey?: string
 }
 
-export interface HostGaugeTimeseriesOutput {
-	readonly bucket: DateTime.Utc
-	readonly attributeValue: string
-	readonly avgValue: number
-}
-
 export function hostGaugeTimeseriesQuery(opts: HostGaugeTimeseriesOpts) {
 	const q = from(Datasources.metricsGauge)
 		.select(($) => ({
@@ -595,11 +568,6 @@ export function hostFilesystemTimeseriesQuery(opts: HostFilesystemTimeseriesOpts
 		.groupBy("bucket", "attributeValue")
 		.orderBy(["bucket", "asc"])
 		.format("JSON")
-}
-
-export interface HostFilesystemTotalsOutput {
-	readonly mountpoint: string
-	readonly totalBytes: number
 }
 
 /**
@@ -652,12 +620,6 @@ export function hostFilesystemTotalsQuery(opts: HostFilesystemTimeseriesOpts) {
 
 export interface HostNetworkTimeseriesOpts {
 	hostName: string
-}
-
-export interface HostNetworkTimeseriesOutput {
-	readonly bucket: DateTime.Utc
-	readonly attributeValue: string
-	readonly rateValue: number
 }
 
 const LOOPBACK_DEVICES = ["lo", "lo0"] as const
@@ -755,13 +717,6 @@ export function hostNetworkTimeseriesQuery(opts: HostNetworkTimeseriesOpts) {
 export interface HostFilesystemsOpts {
 	hostName: string
 	limit?: number
-}
-
-export interface HostFilesystemsOutput {
-	readonly mountpoint: string
-	readonly device: string
-	readonly usedAvg: number
-	readonly usedMax: number
 }
 
 export function hostFilesystemsQuery(opts: HostFilesystemsOpts) {
@@ -1221,29 +1176,6 @@ function podScopeCondition(
 	}
 }
 
-// Pod count — the denominator behind "Top 50 of 1,284".
-//
-// The list is limited, so `rows.length` only ever tells you how many rows came
-// back, never how many matched. Without this the UI silently claims the fleet is
-// the size of the page.
-
-export interface ListPodsSummaryOutput {
-	/** Still reporting at the window's end — the fleet as it stands. */
-	readonly livePods: number
-	/**
-	 * Reported earlier in the window and stopped. Scale-in, a rollout, a cycled
-	 * Fargate task: expected churn, counted separately so it can be offered as a
-	 * scope instead of inflating the denominator.
-	 */
-	readonly endedPods: number
-	/** Peak of either limit ≥ 0.9 — matches severityLevel("crit") in the web app. */
-	readonly saturatedPods: number
-	/** Peak of either limit in [0.6, 0.9). */
-	readonly elevatedPods: number
-	/** Burning CPU with no limit set at all — invisible to a saturation ranking. */
-	readonly unboundedPods: number
-}
-
 /**
  * One row of fleet-shape counts for the browse summary band.
  *
@@ -1295,34 +1227,6 @@ export interface PodDetailSummaryOpts {
 	namespace?: string | undefined
 	/** `raw` on a cluster without `infra_metrics_hourly` (migration 0078). */
 	tier?: InfraTier | undefined
-}
-
-export interface PodDetailSummaryOutput {
-	readonly podName: string
-	readonly namespace: string
-	readonly nodeName: string
-	readonly deploymentName: string
-	readonly statefulsetName: string
-	readonly daemonsetName: string
-	readonly qosClass: string
-	readonly podUid: string
-	readonly computeType: string
-	readonly podStartTime: string
-	readonly sourceId: string
-	readonly firstSeen: DateTime.Utc
-	readonly lastSeen: DateTime.Utc
-	readonly cpuUsage: number
-	readonly cpuLimitPct: number
-	readonly memoryLimitPct: number
-	readonly cpuRequestPct: number
-	readonly memoryRequestPct: number
-	/** `k8s.pod.memory.usage`, window average; 0 when not sent. */
-	readonly memoryUsage: number
-	/** What each share divides by (`steadyDivisor`); 0 when unset or it changed within the window. */
-	readonly cpuLimitCores: number
-	readonly memoryLimitBytes: number
-	readonly cpuRequestCores: number
-	readonly memoryRequestBytes: number
 }
 
 export function podDetailSummaryQuery(opts: PodDetailSummaryOpts) {
@@ -1387,16 +1291,6 @@ export interface PodRestartsOpts {
 	workloadKind?: WorkloadKind
 	workloadName?: string
 	limit?: number | undefined
-}
-
-export interface PodRestartsOutput {
-	readonly podName: string
-	readonly namespace: string
-	readonly containerName: string
-	readonly restarts: number
-	readonly totalRestarts: number
-	/** `k8s.container.status.last_terminated_reason` (OOMKilled, Error, ...); empty when never terminated. */
-	readonly lastTerminatedReason: string
 }
 
 export function podRestartsQuery(opts: PodRestartsOpts) {
@@ -1605,16 +1499,6 @@ export function listNodesQuery(opts: ListNodesOpts = {}) {
 
 export interface NodeDetailSummaryOpts {
 	nodeName: string
-}
-
-export interface NodeDetailSummaryOutput extends NodeCapacityOutput {
-	readonly nodeName: string
-	readonly nodeUid: string
-	readonly kubeletVersion: string
-	readonly containerRuntime: string
-	readonly sourceId: string
-	readonly firstSeen: DateTime.Utc
-	readonly lastSeen: DateTime.Utc
 }
 
 export function nodeDetailSummaryQuery(opts: NodeDetailSummaryOpts) {
@@ -1952,24 +1836,6 @@ export interface WorkloadDetailSummaryOpts {
 	namespace?: string | undefined
 	/** `raw` on a cluster without `infra_metrics_hourly` (migration 0078). */
 	tier?: InfraTier | undefined
-}
-
-export interface WorkloadDetailSummaryOutput {
-	readonly workloadName: string
-	readonly kind: string
-	readonly namespace: string
-	readonly podCount: number
-	readonly sourceId: string
-	readonly firstSeen: DateTime.Utc
-	readonly lastSeen: DateTime.Utc
-	readonly avgCpuLimitPct: number
-	readonly avgMemoryLimitPct: number
-	readonly avgCpuUsage: number
-	/** `k8s.pod.memory.usage`, per-pod window average; 0 when not sent. */
-	readonly avgMemoryUsage: number
-	/** The one limit every pod ran under (`steadyDivisor`); 0 when unset or the pods disagree. */
-	readonly cpuLimitCores: number
-	readonly memoryLimitBytes: number
 }
 
 export function workloadDetailSummaryQuery(opts: WorkloadDetailSummaryOpts) {

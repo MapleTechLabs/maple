@@ -174,13 +174,6 @@ export function sessionEventMatchQuery(opts: SessionEventMatchOpts) {
 /** Gaps longer than this (ms) between distilled events count as idle, not active. */
 export const IDLE_GAP_THRESHOLD_MS = 15_000
 
-export interface SessionActivityOutput {
-	readonly sessionId: string
-	readonly activeTimeMs: number
-	readonly idleTimeMs: number
-	readonly eventCount: number
-}
-
 export interface SessionActivityOpts {
 	/** Optional session time window — prunes daily partitions. Omit to scan all. */
 	startTime?: DateTime.Utc

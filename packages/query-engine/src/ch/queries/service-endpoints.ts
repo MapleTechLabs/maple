@@ -14,14 +14,10 @@ import {
 	serviceEndpointsWithHttpQuery,
 	serviceEndpointsWithHttpRowSchema,
 	type ServiceEndpointsWithHttpOpts,
-	type ServiceEndpointsWithHttpOutput,
 } from "./service-api"
 import { Number as Num, String as Str, Option } from "effect"
 
 export type ServiceEndpointsSummaryOpts = Omit<ServiceEndpointsWithHttpOpts, "tiers">
-
-/** The operations summary row plus migration 0048's HTTP status and body measures. */
-export type ServiceEndpointsSummaryOutput = ServiceEndpointsWithHttpOutput
 
 export const serviceEndpointsSummaryRowSchema = serviceEndpointsWithHttpRowSchema
 

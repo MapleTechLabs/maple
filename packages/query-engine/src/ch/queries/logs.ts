@@ -933,13 +933,6 @@ export function getLogByKeyQuery(opts: LogByKeyOpts) {
 		.format("JSON")
 }
 
-export interface ErrorRateByServiceOutput {
-	readonly serviceName: string
-	readonly totalLogs: number
-	readonly errorLogs: number
-	readonly errorRate: number
-}
-
 export function errorRateByServiceQuery() {
 	const rawEdges = from(Datasources.logs)
 		.select(($) => ({
