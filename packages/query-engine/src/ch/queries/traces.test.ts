@@ -395,6 +395,20 @@ describe("traceListQuery", () => {
 		expect(sql).toContain("ORDER BY startTime DESC, traceId DESC")
 	})
 
+	it("pages a kind or status code filter over trace_list_mv, and a status message over raw spans", () => {
+		const listSql = (filter: Parameters<typeof traceListQuery>[0]["attributeFilters"]) =>
+			compileUnsafe(traceListQuery({ attributeFilters: filter }), baseParams).sql
+		const kind = listSql([{ key: "span.kind", value: "client", mode: "equals" }])
+		expect(kind).toContain("FROM trace_list_mv")
+		expect(kind).toContain("SpanKind = 'Client'")
+		const status = listSql([{ key: "status.code", values: ["ERROR", "ok"], mode: "in" }])
+		expect(status).toContain("FROM trace_list_mv")
+		expect(status).toContain("StatusCode IN ('Error', 'Ok')")
+		const message = listSql([{ key: "status.message", value: "timeout", mode: "contains" }])
+		expect(message).toContain("positionCaseInsensitive(StatusMessage, 'timeout') > 0")
+		expect(message).not.toContain("FROM trace_list_mv")
+	})
+
 	describe("keyset paging over trace_list_mv", () => {
 		// One second holding five traces whose TraceId order (stage 1's tiebreak
 		// on the second-granular MV) runs opposite to their ns start order.
@@ -468,7 +482,9 @@ describe("traceListQuery", () => {
 		// NOT the entry-point predicate tracesRootListQuery uses — that matches
 		// one span per service and would re-introduce duplicate rows per trace.
 		expect(inner).not.toContain("SpanKind IN ('Server', 'Consumer')")
-		expect(inner).toContain("SpanAttributes['user.id'] = 'u1'")
+		expect(inner).toContain(
+			"if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) = 'u1'",
+		)
 	})
 
 	it("maps HTTP method/status attribute filters onto the MV's pre-extracted columns", () => {

@@ -21,7 +21,7 @@ import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { SpanId, TraceId } from "@maple/domain"
-import { Number as Num, Schema, type DateTime, type Option, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Option, Schema, type DateTime, Array as Arr, Record as Rec } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
 	asDateTime64,
@@ -40,6 +40,7 @@ import {
 } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import type { AttributeFilter } from "@maple/domain/query-engine"
+import { spanFieldOf } from "@maple/domain/where-clause"
 import type { AttributeIndexMode } from "../../capabilities"
 import { buildAttrFilterCondition, httpDisplaySpanName } from "../../traces-shared"
 import { CHNumber } from "../schema"
@@ -922,16 +923,20 @@ export function tracesFacetsQuery(opts: TracesFacetsOpts): CHUnionQuery<TracesFa
 		map: "SpanAttributes" | "ResourceAttributes",
 		filter: AttributeFilter,
 		resourceIds?: CHQuery<ColumnDefs, { traceId: string }>,
-	) =>
-		from(Datasources.traces)
+	) => {
+		// A span field (kind, status) is the root's, as in the trace list the counts sit above.
+		const rootField = map === "SpanAttributes" && Option.isSome(spanFieldOf(filter.key))
+		return from(Datasources.traces)
 			.select((t) => ({ traceId: t.TraceId }))
 			.where((t) => [
 				t.OrgId.eq(orgIdParam),
 				t.Timestamp.gte(param.dateTime("startTime")),
 				t.Timestamp.lte(param.dateTime("endTime")),
 				buildAttrFilterCondition(filter, map, opts.attributeIndexMode),
+				rootField ? t.ParentSpanId.eq("") : undefined,
 				resourceIds && inSubquery(t.TraceId, resourceIds),
 			])
+	}
 
 	const resourceIds = opts.resourceFilterKey
 		? attributeIds("ResourceAttributes", {
