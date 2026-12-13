@@ -27,7 +27,7 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/primitives"
-import { Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
+import { Clock, Context, Effect, Layer, Number as Num, Option, Array as Arr, String as Str } from "effect"
 import { ingestKeyLookupHmacKey } from "@maple/backend/platform/Crypto"
 import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { gcpConnectorSecretSlot } from "@maple/backend/platform/secret-slots"
@@ -500,10 +500,14 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 								metrics: patch.metricsEnabled === true,
 								security: patch.securityEnabled === true,
 							})
+							const disablingSecurity = current.securityEnabled && !flags.securityEnabled
 							// Switched back on, a capability's last data and error no longer describe it. One
 							// reported removed is unknown again, so the first push or metrics read confirms it.
 							const changes = {
 								...flags,
+								...(disablingSecurity
+									? { securityGeneration: Num.increment(current.securityGeneration) }
+									: undefined),
 								...(flags.logsEnabled && !current.logsEnabled
 									? {
 											lastReceivedAt: null,
@@ -535,7 +539,7 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 									yield* reportPoll(db, current.sourceId, { _tag: "Ok" }, updatedAt)
 								}
 								// Security switched off: nothing reads its findings any more, so they would stay open.
-								if (current.securityEnabled && !flags.securityEnabled) {
+								if (disablingSecurity) {
 									yield* db.run(
 										PG.deleteFrom(CloudSecurityFindings).where(($) => [
 											$.orgId.eq(orgId),
