@@ -309,7 +309,7 @@ export const makeAlertDeliveryWorker = (options: {
 		nowMs: number,
 	) {
 		const incidentId = row.incidentId
-		if (incidentId === null) return
+		if (incidentId === null) return false
 		const queued = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
@@ -343,6 +343,7 @@ export const makeAlertDeliveryWorker = (options: {
 			),
 		)
 		yield* Effect.annotateCurrentSpan("maple.alert.pagerduty_late_ack_queued", queued)
+		return queued
 	})
 
 	/**
@@ -429,7 +430,7 @@ export const makeAlertDeliveryWorker = (options: {
 		landedAt: number,
 	) {
 		const incidentId = row.incidentId
-		if (incidentId === null || (row.eventType !== "trigger" && row.eventType !== "renotify")) return
+		if (incidentId === null || (row.eventType !== "trigger" && row.eventType !== "renotify")) return false
 		const page = yield* parseDeliveryPayload(row.payloadJson)
 		const queued = yield* dbExecute((db) =>
 			db.transaction(
@@ -482,6 +483,7 @@ export const makeAlertDeliveryWorker = (options: {
 			),
 		)
 		yield* Effect.annotateCurrentSpan("maple.alert.late_page_resolve_queued", queued)
+		return queued
 	})
 
 	/**
@@ -563,6 +565,7 @@ export const makeAlertDeliveryWorker = (options: {
 	const repairLatePages = Effect.fn("AlertsService.repairLatePages")(function* () {
 		const currentTime = yield* now
 		const pages = yield* selectUnansweredLatePages(currentTime)
+		const outcomes = yield* Ref.make({ queued: 0, failed: 0 })
 		yield* Effect.forEach(
 			pages,
 			(page) =>
@@ -571,13 +574,28 @@ export const makeAlertDeliveryWorker = (options: {
 					: resolveLatePage(page, page.landedAt)
 				).pipe(
 					Effect.retry({ times: 2 }),
+					Effect.tap((queued) =>
+						queued
+							? Ref.update(outcomes, (o) => ({ ...o, queued: Num.increment(o.queued) }))
+							: Effect.void,
+					),
+					Effect.tapCause(() =>
+						Ref.update(outcomes, (o) => ({ ...o, failed: Num.increment(o.failed) })),
+					),
 					isolate("A late page's all-clear or ack could not be repaired", {
 						deliveryKey: page.deliveryKey,
 					}),
 				),
 			{ discard: true },
 		)
-		yield* Effect.annotateCurrentSpan("maple.alert.late_page_repairs", pages.length)
+		const { queued, failed } = yield* Ref.get(outcomes)
+		yield* Metric.update(AlertingMetrics.latePagesRepairedTotal, queued)
+		yield* Metric.update(AlertingMetrics.latePageRepairsFailedTotal, failed)
+		yield* Effect.annotateCurrentSpan({
+			"maple.alert.late_pages_found": pages.length,
+			"maple.alert.late_page_repairs": queued,
+			"maple.alert.late_page_repairs_failed": failed,
+		})
 	})
 
 	/**
