@@ -21,6 +21,7 @@ export const ONBOARDING_CHECKLIST_STEP_IDS = [
 	"add_card",
 	"send_telemetry",
 	"connect_github",
+	"review_pull_requests",
 	"create_alert_rule",
 	"connect_mcp_agent",
 	"invite_teammate",
@@ -30,6 +31,7 @@ export type OnboardingChecklistStepId = (typeof ONBOARDING_CHECKLIST_STEP_IDS)[n
 
 /** Shown and tracked, but never required for the reward; excluded from the counts. */
 export const ONBOARDING_OPTIONAL_STEP_IDS: ReadonlySet<OnboardingChecklistStepId> = new Set([
+	"review_pull_requests",
 	"invite_teammate",
 	"join_slack_channel",
 ])
@@ -45,6 +47,8 @@ export interface OnboardingChecklistInputs {
 	/** Any of traces, logs or metrics is present. */
 	readonly telemetryPresent: boolean
 	readonly githubConnected: boolean
+	/** Code review is on for at least one repository. */
+	readonly prReviewEnabled: boolean
 	readonly alertRuleCount: number
 	readonly alertDestinationCount: number
 	readonly memberCount: number
@@ -80,6 +84,7 @@ export const emptyOnboardingChecklistInputs = (
 	cardAdded: false,
 	telemetryPresent: false,
 	githubConnected: false,
+	prReviewEnabled: false,
 	alertRuleCount: 0,
 	alertDestinationCount: 0,
 	memberCount: 0,
@@ -96,6 +101,8 @@ const stepCompleted = (id: OnboardingChecklistStepId, inputs: OnboardingChecklis
 			return inputs.telemetryPresent
 		case "connect_github":
 			return inputs.githubConnected
+		case "review_pull_requests":
+			return inputs.prReviewEnabled
 		case "create_alert_rule":
 			return inputs.alertRuleCount > 0 && inputs.alertDestinationCount > 0
 		case "invite_teammate":

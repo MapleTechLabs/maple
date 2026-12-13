@@ -223,6 +223,14 @@ const make = Effect.gen(function* () {
 							),
 						),
 				),
+				prReviewEnabled: degrade(
+					orgId,
+					"review_pull_requests",
+					false,
+					vcs
+						.listActiveRepositoriesByOrg(orgId)
+						.pipe(Effect.map((repositories) => Arr.some(repositories, (r) => r.prReviewEnabled))),
+				),
 				alertRuleCount: degrade(
 					orgId,
 					"create_alert_rule",

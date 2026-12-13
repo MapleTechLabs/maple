@@ -35,6 +35,7 @@ import {
 	VcsCommits,
 	VcsInstallations,
 	VcsRepositoryBranches,
+	VcsRepositoryPrActivity,
 	type VcsCommitRow,
 	type VcsInstallationRow,
 	type VcsRepositoryBranchRow,
@@ -42,7 +43,17 @@ import {
 	type VcsRepositoryRow,
 	Sources,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Number as N,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { transitionRow } from "@maple/backend/platform/transition-row"
@@ -63,6 +74,10 @@ import {
 // and bulk inserts so a large installation (every repo/commit at once) stays well
 // under the limit; the row chunk leaves ample headroom for the widest table.
 const INARRAY_CHUNK_SIZE = 1000
+const DAY_MS = 86_400_000
+
+/** The start of the UTC day holding `ms`, for a non-negative epoch time. */
+const startOfUtcDay = (ms: number): number => N.subtract(ms, N.remainder(ms, DAY_MS))
 const INSERT_CHUNK_SIZE = 1000
 
 const decodeInstallation = Schema.decodeUnknownSync(VcsInstallation)
@@ -569,7 +584,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 								installationId,
 								event,
 								eventAt,
-								attemptsLeft - 1,
+								N.decrement(attemptsLeft),
 							)
 						}
 						return yield* new VcsRepoPersistenceError({
@@ -656,7 +671,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 								source !== undefined &&
 								source.lastPollError === null &&
 								source.lastPollAt !== null &&
-								now - source.lastPollAt < 60_000
+								N.subtract(now, source.lastPollAt) < 60_000
 							) {
 								return
 							}
@@ -1113,6 +1128,11 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 							yield* db.run(
 								PG.deleteFrom(VcsCommits).where(($) => [$.repositoryId.eq(repositoryId)]),
 							)
+							yield* db.run(
+								PG.deleteFrom(VcsRepositoryPrActivity).where(($) => [
+									$.repositoryId.eq(repositoryId),
+								]),
+							)
 						}),
 					),
 				)
@@ -1492,6 +1512,56 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				)
 			})
 
+			// The opt-in for several repositories at once; the ids not in the org change nothing.
+			const setPrReviewEnabledMany = Effect.fn("VcsRepository.setPrReviewEnabledMany")(function* (
+				orgId: OrgId,
+				repositoryIds: Arr.NonEmptyReadonlyArray<VcsRepositoryId>,
+				enabled: boolean,
+			) {
+				const now = yield* Clock.currentTimeMillis
+				yield* dbExecute((db) =>
+					db.run(
+						PG.update(VcsRepositories)
+							.set({ prReviewEnabled: enabled, updatedAt: now })
+							.where(($) => [$.orgId.eq(orgId), $.id.in_(...new Set(repositoryIds))]),
+					),
+				)
+			})
+
+			// Counts one pull request opened on the repository, on the UTC day of `atMs`.
+			const recordPullRequestOpened = Effect.fn("VcsRepository.recordPullRequestOpened")(function* (
+				orgId: OrgId,
+				repositoryId: VcsRepositoryId,
+				atMs: number,
+			) {
+				const day = startOfUtcDay(atMs)
+				yield* dbExecute((db) =>
+					db.run(
+						PG.insertInto(VcsRepositoryPrActivity)
+							.values({ orgId, repositoryId, day, opened: 1 })
+							.onConflictDoUpdate({
+								target: ["repositoryId", "day"],
+								set: ($) => ({ opened: $.opened.add(1) }),
+							}),
+					),
+				)
+			})
+
+			// Pull requests opened per repository on the UTC days from `sinceMs`'s day on.
+			const pullRequestsOpenedByRepository = Effect.fn("VcsRepository.pullRequestsOpenedByRepository")(
+				function* (orgId: OrgId, sinceMs: number) {
+					const rows = yield* dbRead("vcs_repository_pr_activity")((db) =>
+						db.run(
+							PG.from(VcsRepositoryPrActivity)
+								.select(($) => ({ repositoryId: $.repositoryId, opened: PG.sum($.opened) }))
+								.where(($) => [$.orgId.eq(orgId), $.day.gte(startOfUtcDay(sinceMs))])
+								.groupBy("repositoryId"),
+						),
+					)
+					return new Map(Arr.map(rows, (row) => [row.repositoryId, row.opened ?? 0] as const))
+				},
+			)
+
 			// A repository's review settings. A stored value that no longer decodes (a field renamed
 			// since) reads as the defaults rather than failing every review of the repository.
 			const getPrReviewConfig = Effect.fn("VcsRepository.getPrReviewConfig")(function* (
@@ -1510,6 +1580,34 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				return Option.getOrElse(
 					decodePrReviewConfig(rows[0]?.config ?? {}),
 					() => new PrReviewRepositoryConfig({}),
+				)
+			})
+
+			// Several repositories' review settings in one read; ids outside the org are absent.
+			const getPrReviewConfigs = Effect.fn("VcsRepository.getPrReviewConfigs")(function* (
+				orgId: OrgId,
+				repositoryIds: ReadonlyArray<VcsRepositoryId>,
+			) {
+				if (repositoryIds.length === 0) return new Map<VcsRepositoryId, PrReviewRepositoryConfig>()
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.from(VcsRepositories)
+							.select(($) => ({ id: $.id, config: PG.undecoded($.prReviewConfig) }))
+							.where(($) => [$.orgId.eq(orgId), $.id.in_(...new Set(repositoryIds))]),
+					),
+				)
+				return new Map(
+					Arr.map(
+						rows,
+						(row) =>
+							[
+								row.id,
+								Option.getOrElse(
+									decodePrReviewConfig(row.config ?? {}),
+									() => new PrReviewRepositoryConfig({}),
+								),
+							] as const,
+					),
 				)
 			})
 
@@ -1717,6 +1815,16 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 									),
 								{ discard: true },
 							)
+							yield* Effect.forEach(
+								chunks,
+								(chunk) =>
+									db.run(
+										PG.deleteFrom(VcsRepositoryPrActivity).where(($) => [
+											$.repositoryId.in_(...chunk),
+										]),
+									),
+								{ discard: true },
+							)
 						}),
 					),
 				)
@@ -1757,7 +1865,11 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				listBranchesByRepository,
 				changeTrackedBranch,
 				setPrReviewEnabled,
+				setPrReviewEnabledMany,
+				recordPullRequestOpened,
+				pullRequestsOpenedByRepository,
 				getPrReviewConfig,
+				getPrReviewConfigs,
 				setPrReviewConfig,
 				getEffectivePrReviewConfig,
 				anyReviewedRepositoryAutoApproves,

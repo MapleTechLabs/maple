@@ -1236,6 +1236,7 @@ export const githubStatusOf = (connected = true) =>
 					trackedBranch: "main",
 					branches: [{ name: "main", isDefault: true }],
 					prReviewEnabled: false,
+					pullRequestsOpened7d: 0,
 				}))
 			: [],
 	})

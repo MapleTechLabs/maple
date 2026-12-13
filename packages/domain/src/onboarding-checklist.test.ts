@@ -17,6 +17,7 @@ const allDone: OnboardingChecklistInputs = {
 	cardAdded: true,
 	telemetryPresent: true,
 	githubConnected: true,
+	prReviewEnabled: true,
 	alertRuleCount: 1,
 	alertDestinationCount: 1,
 	memberCount: 2,
@@ -99,6 +100,16 @@ describe("evaluateOnboardingChecklist", () => {
 			)?.completed
 		expect(step(1)).toBe(false)
 		expect(step(2)).toBe(true)
+	})
+
+	it("offers code review right after GitHub, completed once a repository is reviewed, never required", () => {
+		const ids = Arr.map(evaluateOnboardingChecklist(allDone, NOW).steps, (s) => s.id)
+		expect(ids.indexOf("review_pull_requests")).toBe(ids.indexOf("connect_github") + 1)
+		const off = evaluateOnboardingChecklist({ ...allDone, prReviewEnabled: false }, NOW)
+		expect(Arr.findFirst(off.steps, (s) => s.id === "review_pull_requests")).toEqual(
+			Option.some({ id: "review_pull_requests", completed: false, optional: true }),
+		)
+		expect(off.status).toBe("claimable")
 	})
 
 	it("shows the Slack step only where channels can be created, and never requires it", () => {

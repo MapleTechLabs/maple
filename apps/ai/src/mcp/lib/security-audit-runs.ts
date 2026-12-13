@@ -1,4 +1,4 @@
-/** The code audit run tools' reads: the org's audit store once the audit is enabled, and a run's summary. */
+/** The code audit run tools' reads: org-scoped queries and a run's summary. */
 import { Effect } from "effect"
 import type { SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
 import type { TenantContext } from "@maple/domain/http"
@@ -6,17 +6,17 @@ import type { SecurityAuditRunSummary } from "@maple/domain/mcp-outputs"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import {
-	type SecurityAuditOrgStore,
-	type SecurityAuditRunFindingCounts,
-	SecurityAuditStore,
-} from "@maple/backend/services/security-audit/SecurityAuditStore"
+	type SecurityAuditRunQueries,
+	SecurityAuditRunReader,
+} from "@maple/backend/services/security-audit/SecurityAuditRunReader"
+import type { SecurityAuditRunFindingCounts } from "@maple/backend/services/security-audit/SecurityAuditStore"
 import type { AreaGate } from "@maple/backend/services/security/findings/rows"
 
 const isoOf = (ms: number): string => new Date(ms).toISOString()
 
-/** The org's audit store once the audit is enabled. Its tools ask for `security:manage`. */
+/** Run queries once the org's audit is enabled. Its tools ask for `security:manage`. */
 export type AuditAccess =
-	| { readonly _tag: "read"; readonly store: SecurityAuditOrgStore }
+	| { readonly _tag: "read"; readonly store: SecurityAuditRunQueries }
 	| Extract<AreaGate, { readonly _tag: "not_enabled" }>
 
 export const auditAccess = (tenant: TenantContext) =>
@@ -28,7 +28,10 @@ export const auditAccess = (tenant: TenantContext) =>
 				message: "The code security audit is not enabled for this organization.",
 			} satisfies AuditAccess
 		}
-		return { _tag: "read", store: (yield* SecurityAuditStore).forOrg(tenant.orgId) } satisfies AuditAccess
+		return {
+			_tag: "read",
+			store: (yield* SecurityAuditRunReader).forOrg(tenant.orgId),
+		} satisfies AuditAccess
 	})
 
 /** A run as the tools show it; `counts` is absent for a caller who may not read findings. */

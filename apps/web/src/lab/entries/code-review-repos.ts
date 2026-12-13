@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, Number as Num, Schema, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import { settingsPageSpec } from "../../pages/code-review/settings"
 import { settingsIslandFixturePage } from "../../pages/code-review/settings/fixtures"
@@ -51,6 +51,7 @@ const REPOSITORIES = Arr.makeBy(246, (i) => {
 		trackedBranch: null,
 		branches: [],
 		prReviewEnabled: i === 8 || i === 9,
+		pullRequestsOpened7d: Num.remainder(Num.multiply(i, 7), 23),
 	}
 })
 

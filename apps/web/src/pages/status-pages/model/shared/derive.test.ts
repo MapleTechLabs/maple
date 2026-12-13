@@ -36,7 +36,8 @@ describe("status page summary", () => {
 		expect(days).toHaveLength(90)
 		// Newest last: today's down day is kept, the oldest 275 days are not.
 		expect(days.at(-1)?.downChecks).toBeGreaterThan(0)
-		expect(formatDaysUptime(days)).toBe("99.97%")
+		// 208 bad checks of 129600: 89 ok days at 2 failed, 30 down.
+		expect(formatDaysUptime(days)).toBe("99.83%")
 	})
 
 	test("open incidents include drafts; maintenance and resolved incidents are not among them", () => {
