@@ -1,7 +1,7 @@
 // A real ClickHouse engine (chDB with Maple's local schema) for the query-engine oracle laws.
 // libchdb loads through `bun:ffi`, so it runs as a spawned bun process
 // (`packages/local-server/test/fixtures/chdb-sql-server.ts`) and the laws send it SQL over HTTP.
-import { spawn, spawnSync } from "node:child_process"
+import { type ChildProcess, spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -58,40 +58,59 @@ const decodeRow = Schema.decodeUnknownEffect(
 	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 )
 
-const start = Effect.acquireRelease(
-	Effect.callback<{ readonly port: number; readonly stop: () => void }, ChdbError>((resume) => {
+const exited = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null
+
+/** SIGTERM, then the exit (the fixture closes chDB first); SIGKILL if it takes over five seconds. */
+const stopChild = (child: ChildProcess) =>
+	exited(child)
+		? Effect.void
+		: Effect.callback<void>((resume) => {
+				child.once("exit", () => resume(Effect.void))
+				child.kill("SIGTERM")
+			}).pipe(
+				Effect.timeoutOrElse({
+					duration: "5 seconds",
+					orElse: () => Effect.sync(() => void child.kill("SIGKILL")),
+				}),
+			)
+
+/** The store's directory and its process; release waits for the exit, then removes the directory. */
+const spawnStore = Effect.acquireRelease(
+	Effect.sync(() => {
 		const root = mkdtempSync(join(tmpdir(), "maple-query-oracle-"))
 		const child = spawn("bun", [SERVER, join(root, "data")], { stdio: ["ignore", "pipe", "pipe"] })
-		const stop = () => {
-			child.kill("SIGTERM")
-			rmSync(root, { recursive: true, force: true })
-		}
+		return { root, child }
+	}),
+	({ root, child }) =>
+		stopChild(child).pipe(
+			Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
+		),
+)
+
+/** The port the child prints once its server listens, or why it never did. */
+const readyPort = (child: ChildProcess) =>
+	Effect.callback<number, ChdbError>((resume) => {
 		let out = ""
 		let err = ""
-		child.stdout.on("data", (chunk: Buffer) => {
+		const fail = (message: string) => resume(Effect.fail(new ChdbError({ message })))
+		child.stdout?.on("data", (chunk: Buffer) => {
 			out = `${out}${chunk.toString("utf8")}`
 			const line = /^CHDB (.+)$/m.exec(out)?.[1]
 			const ready = line === undefined ? Option.none() : decodeReady(line)
-			if (Option.isSome(ready)) resume(Effect.succeed({ port: ready.value.port, stop }))
+			if (Option.isSome(ready)) resume(Effect.succeed(ready.value.port))
 		})
-		child.stderr.on("data", (chunk: Buffer) => {
+		child.stderr?.on("data", (chunk: Buffer) => {
 			err = `${err}${chunk.toString("utf8")}`
 		})
-		child.once("error", (cause) =>
-			resume(Effect.fail(new ChdbError({ message: `could not start bun: ${String(cause)}` }))),
-		)
+		child.once("error", (cause) => fail(`could not start bun: ${String(cause)}`))
 		child.once("exit", (code) =>
-			resume(
-				Effect.fail(
-					new ChdbError({
-						message: `the chDB server exited with ${String(code)}: ${Str.slice(0, 2_000)(err)}`,
-					}),
-				),
-			),
+			fail(`the chDB server exited with ${String(code)}: ${Str.slice(0, 2_000)(err)}`),
 		)
-	}),
-	({ stop }) => Effect.sync(stop),
-)
+		if (exited(child)) fail(`the chDB server exited with ${String(child.exitCode)} before it was watched`)
+	})
+
+// Cleanup is registered before the wait, so a child that dies before `CHDB` still loses its store.
+const start = Effect.flatMap(spawnStore, ({ child }) => Effect.map(readyPort(child), (port) => ({ port })))
 
 export interface ChdbEngineApi {
 	/** One statement run for its effect (an INSERT). */

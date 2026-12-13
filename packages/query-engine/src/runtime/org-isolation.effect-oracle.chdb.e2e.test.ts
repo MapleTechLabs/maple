@@ -495,24 +495,93 @@ const withLeakedRow = (answer: Answer): Answer =>
 
 const orgIdsFor = (namespace: number) => (index: number) => `org_iso${namespace}_${index}`
 
-/** The tables a statement reads by name (after FROM or JOIN), less its own CTE names. */
-const tablesRead = (sql: string): ReadonlyArray<string> => {
-	const ctes = new Set(Arr.map(Array.from(Str.matchAll(sql, /\b(\w+)\s+AS\s*\(/gi)), (m) => m[1] ?? ""))
-	const names = Arr.map(
-		Array.from(Str.matchAll(sql, /\b(?:FROM|JOIN)\s+([A-Za-z_]\w*)/gi)),
-		(m) => m[1] ?? "",
+/** The SQL with string literal contents blanked, so keywords and parentheses in values are not read. */
+const maskStrings = (sql: string): string => {
+	let quoted = false
+	let escaped = false
+	return Arr.join(
+		Arr.map(Str.split("")(sql), (c) => {
+			if (!quoted) {
+				quoted = c === "'"
+				return c
+			}
+			if (escaped || c === "\\") {
+				escaped = !escaped
+				return "_"
+			}
+			quoted = c !== "'"
+			return quoted ? "_" : c
+		}),
+		"",
 	)
-	return Arr.dedupe(Arr.filter(names, (name) => !ctes.has(name) && !/^(numbers|system)$/i.test(name)))
 }
 
-/** The first statement that misses the tenant filter on a table it reads, or names another org. */
+/** Each character's parenthesis depth; a parenthesis counts at its outer depth. */
+const depthsOf = (masked: string): ReadonlyArray<number> => {
+	let depth = 0
+	return Arr.map(Str.split("")(masked), (c) => {
+		if (c === "(") depth = depth + 1
+		if (c === ")") depth = depth - 1
+		return c === "(" ? depth - 1 : depth
+	})
+}
+
+const CLAUSE_END = /^(?:GROUP\s+BY|ORDER\s+BY|LIMIT|UNION|HAVING|SETTINGS|FORMAT|WINDOW|QUALIFY)\b/i
+
+/** One table read (after FROM or JOIN) and the rest of its own SELECT, nested parentheses blanked. */
+interface Read {
+	readonly table: string
+	readonly scope: string
+	readonly maskedScope: string
+}
+
+/** Every table read of a statement, each with its own scope; CTE names and table functions are skipped. */
+const readsOf = (sql: string): ReadonlyArray<Read> => {
+	const masked = maskStrings(sql)
+	const depth = depthsOf(masked)
+	const ctes = new Set(Arr.map(Array.from(Str.matchAll(masked, /\b(\w+)\s+AS\s*\(/gi)), (m) => m[1] ?? ""))
+	return Arr.flatMap(
+		Array.from(Str.matchAll(masked, /\b(?:FROM|JOIN)\s+([A-Za-z_]\w*)\b(?!\s*\()/gi)),
+		(m): ReadonlyArray<Read> => {
+			const table = m[1] ?? ""
+			if (ctes.has(table) || /^(numbers|system)$/i.test(table)) return []
+			const at = m.index ?? 0
+			const from = at + m[0].length
+			const level = depth[at] ?? 0
+			const stop = Arr.findFirstIndex(
+				depth,
+				(d, j) =>
+					j >= from &&
+					(d < level ||
+						(d === level &&
+							!/\w/.test(masked[j - 1] ?? "") &&
+							CLAUSE_END.test(Str.slice(j, j + 16)(masked)))),
+			)
+			const end = Option.getOrElse(stop, () => sql.length)
+			const span = end > from ? Arr.range(from, end - 1) : []
+			const own = (text: string) =>
+				Arr.join(
+					Arr.map(span, (j) => (depth[j] === level ? (text[j] ?? "") : " ")),
+					"",
+				)
+			return [{ table, scope: own(sql), maskedScope: own(masked) }]
+		},
+	)
+}
+
+/** Whether a read's own WHERE carries the tenant predicate, with no OR at its level to bypass it. */
+const readScoped = (read: Read, tenantOrg: string) =>
+	/\b(?:PRE)?WHERE\b/i.test(read.maskedScope) &&
+	!/\bOR\b/i.test(read.maskedScope) &&
+	new RegExp(`(?<![\\w.])(?:${read.table}\\.)?OrgId\\s*=\\s*'${tenantOrg}'`).test(read.scope)
+
+/** The first statement with a read that misses the tenant filter in its own scope, or names another org. */
 const unscopedStatement = (observed: Observed): Option.Option<Oracle.Violation> =>
 	Arr.findFirst(observed.statements, (statement) => {
 		const sql = statement.sql
-		const scoped = (table: string) =>
-			Str.includes(`${table}.OrgId = '${observed.tenantOrg}'`)(sql) ||
-			new RegExp(`FROM\\s+${table}\\s+WHERE\\s+OrgId\\s*=\\s*'${observed.tenantOrg}'`).test(sql)
-		const missing = Arr.filter(tablesRead(sql), (table) => !scoped(table))
+		const missing = Arr.flatMap(readsOf(sql), (read, i) =>
+			readScoped(read, observed.tenantOrg) ? [] : [`${read.table} (read ${i + 1})`],
+		)
 		const foreign = Arr.filter(observed.otherOrgs, (org) => Str.includes(`'${org}'`)(sql))
 		return Arr.isReadonlyArrayNonEmpty(missing) ||
 			Arr.isReadonlyArrayNonEmpty(foreign) ||
@@ -522,11 +591,31 @@ const unscopedStatement = (observed: Observed): Option.Option<Oracle.Violation> 
 						label: "tenant filter",
 						path: "",
 						actual: { missing, foreign, sentAs: statement.orgId, sql: Str.slice(0, 1_500)(sql) },
-						expected: `every table filtered on OrgId = '${observed.tenantOrg}', no other org named`,
+						expected: `every read filtered on OrgId = '${observed.tenantOrg}' in its own WHERE, no other org named`,
 					}),
 				)
 			: Option.none()
 	})
+
+/** The statement with the last tenant predicate of its first twice-filtered table loosened. */
+const dropLastRepeatedPredicate = (sql: string, tenantOrg: string): string => {
+	const predicates = Arr.map(Array.from(Str.matchAll(sql, /\b(\w+)\.OrgId = '/g)), (m) => m[1] ?? "")
+	const repeated = Arr.findFirst(
+		predicates,
+		(table) => Arr.filter(predicates, (t) => t === table).length > 1,
+	)
+	return Option.getOrElse(
+		Option.flatMap(repeated, (table) => {
+			const predicate = `${table}.OrgId = '${tenantOrg}'`
+			return Option.map(
+				Str.lastIndexOf(predicate)(sql),
+				(at) =>
+					`${Str.slice(0, at)(sql)}${table}.OrgId != ''${Str.slice(at + predicate.length)(sql)}`,
+			)
+		}),
+		() => sql,
+	)
+}
 
 interface Plan {
 	readonly history: History
@@ -633,7 +722,7 @@ const isolation = Oracle.law({
 		"For every query spec the query engine executes and every tenant, adding other orgs' rows to the warehouse never changes the tenant's answer, and every statement it sends filters each table it reads on the tenant's OrgId and names no other org.",
 	authority:
 		"Org-scoped reads are mandatory (every tenant read is scoped to its org); the query engine's QueryTenant port carries only the org scope (packages/query-engine/src/runtime/ports.ts).",
-	limits: "Three orgs, up to 24 rows per table, one six-hour window yesterday. Specs come from small vocabularies so they select rows; raw SQL (isolated by per-org credentials, not by the compiler), PromQL label values and the session-side product filters are out of scope. Answers compare as multisets (row order among ties is free) with floats within 1e-9. The static check reads table names after FROM/JOIN, so a table read through a function or a table-valued subquery alias is not seen by it; the differential check still covers those.",
+	limits: "Three orgs, up to 24 rows per table, one six-hour window yesterday. Specs come from small vocabularies so they select rows; raw SQL (isolated by per-org credentials, not by the compiler), PromQL label values and the session-side product filters are out of scope. Answers compare as multisets (row order among ties is free) with floats within 1e-9. The static check scans text, not a parsed tree: each table named after FROM/JOIN must carry the tenant predicate at its own parenthesis level up to the end of its SELECT, with no OR at that level. It does not tell the WHERE from an ON or HAVING of the same SELECT, nor a JOIN's table from the FROM table when the predicate is unqualified, and a table read through a function is not seen by it; the differential check still covers those.",
 	owns: ["packages/query-engine/src/runtime/query-engine.ts#makeQueryEngineExecute"],
 	histories: {
 		arbitrary: history,
@@ -693,6 +782,19 @@ const isolation = Oracle.law({
 				statements: Arr.map(observed.statements, (s) => ({
 					...s,
 					sql: Str.replaceAll(`.OrgId = '${observed.tenantOrg}'`, ".OrgId != ''")(s.sql),
+				})),
+			}),
+		},
+		{
+			// The same table read in several branches: one branch losing its filter must still fail.
+			name: "one of two reads of a table without the tenant filter",
+			history: "services:facets over twin rows",
+			label: "tenant filter",
+			corrupt: (observed) => ({
+				...observed,
+				statements: Arr.map(observed.statements, (s) => ({
+					...s,
+					sql: dropLastRepeatedPredicate(s.sql, observed.tenantOrg),
 				})),
 			}),
 		},

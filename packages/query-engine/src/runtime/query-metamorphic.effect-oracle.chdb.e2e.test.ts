@@ -423,6 +423,19 @@ interface NoOpObserved {
 	readonly filtered: Answer
 }
 
+const decodeGrouped = Schema.decodeUnknownOption(
+	Schema.StructWithRest(Schema.Struct({ data: Schema.NonEmptyArray(Schema.Json) }), [
+		Schema.Record(Schema.String, Schema.Json),
+	]),
+)
+
+/** The answer less its first group; an answer with no group to drop is kept, failing the calibration. */
+const withoutFirstGroup = (answer: Answer): Answer =>
+	Option.match("result" in answer ? decodeGrouped(answer.result) : Option.none(), {
+		onNone: () => answer,
+		onSome: (grouped) => ({ result: { ...grouped, data: Arr.drop(grouped.data, 1) } }),
+	})
+
 const noOpFilters = Oracle.law({
 	id: "query-engine no-op filters",
 	statement:
@@ -484,7 +497,11 @@ const noOpFilters = Oracle.law({
 		{
 			name: "the filter dropped a group",
 			history: "traces count by service, every service",
-			corrupt: (observed: NoOpObserved) => ({ ...observed, filtered: { result: { data: [] } } }),
+			// One group gone, every other field kept, so only the lost group can fail it.
+			corrupt: (observed: NoOpObserved) => ({
+				...observed,
+				filtered: withoutFirstGroup(observed.plain),
+			}),
 		},
 	],
 })
@@ -559,7 +576,7 @@ const timeShift = Oracle.law({
 		"For every timeseries over traces, logs, product events or gauges and every shift by whole buckets (up to three hours), moving every row and the window by the shift moves every bucket by the shift and changes no value.",
 	authority:
 		"Buckets are epoch-aligned intervals of bucketSeconds (toStartOfInterval), so a shift by whole buckets maps bucket to bucket; which tier answers must not change a value.",
-	limits: "One org per side, up to 30 rows per table, shifts that keep every row in the past. Floats compare within 1e-9.",
+	limits: "One org per side, up to 30 rows per table, shifts that keep every row in the past. Bucket times compare exactly, values within 1e-9.",
 	owns: ["packages/query-engine/src/runtime/query-engine.ts#makeQueryEngineExecute"],
 	histories: {
 		arbitrary: Gen.flatMap(timeseriesSpec, (q) =>
@@ -639,7 +656,15 @@ const timeShift = Oracle.law({
 	check: (_h, observed) =>
 		"error" in observed.before || "error" in observed.after
 			? Oracle.differs("answered", observed, "two answers")
-			: Oracle.differs("time shift", observed.after, observed.before, Diff.near(1e-9)),
+			: Oracle.first(
+					// Bucket times exactly: a relative tolerance at epoch scale would hide a second's shift.
+					Oracle.differs(
+						"time shift",
+						Arr.map(observed.after.result, (p) => p.bucketMs),
+						Arr.map(observed.before.result, (p) => p.bucketMs),
+					),
+					Oracle.differs("time shift", observed.after, observed.before, Diff.near(1e-9)),
+				),
 	calibrations: [
 		{
 			name: "every bucket one bucket late",
@@ -652,6 +677,22 @@ const timeShift = Oracle.law({
 								result: Arr.map(observed.after.result, (p) => ({
 									...p,
 									bucketMs: p.bucketMs + h.bucketSeconds * 1_000,
+								})),
+							}
+						: observed.after,
+			}),
+		},
+		{
+			name: "every bucket one second late",
+			history: "traces by service, shifted off the hour",
+			corrupt: (observed) => ({
+				...observed,
+				after:
+					"result" in observed.after
+						? {
+								result: Arr.map(observed.after.result, (p) => ({
+									...p,
+									bucketMs: p.bucketMs + 1_000,
 								})),
 							}
 						: observed.after,
