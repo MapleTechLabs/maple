@@ -216,7 +216,7 @@ Behind a `alertFlows` rollout flag until phase 3 ships.
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `alert-flows/domain`      | Graph schema, validation, sentence summary, pure run interpreter, Oracle run model                                                    | main                                         |
 | `alert-flows/storage-api` | Tables + migration, `AlertFlowsService` (versions), HTTP API, `alertFlows` rollout flag                                               | domain                                       |
-| `alert-flows/engine`      | Run starter hooked into rule transitions, tick advancing runs, workflow activities, shadow mode, spans                                  | storage-api                                  |
+| `alert-flows/engine`      | Run starter hooked into rule transitions, tick advancing runs, workflow activities, shadow mode, spans                                | storage-api                                  |
 | `alert-flows/canvas`      | `/alerts/flows` list, canvas editor on the service map's xyflow canvas (+ handle connect), inspector, run detail, Add steps, lab page | domain (fixtures), storage-api for live data |
 | `alert-flows/backtest`    | Replay over `alert_checks`, edge counts overlay                                                                                       | engine, canvas                               |
 | `alert-flows/agents`      | MCP tools above, outputs in `mcp-outputs`, v2 resource                                                                                | storage-api, backtest                        |

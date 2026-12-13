@@ -756,7 +756,7 @@
 	"packages/backend/src/services/status-pages/StatusPageCustomDomainsService.ts": 2,
 	"packages/backend/src/services/status-pages/StatusPageSnapshotBuilder.ts": 1,
 	"packages/backend/src/services/status-pages/StatusPagesService.ts": 27,
-	"packages/backend/src/services/uptime/uptime-headers.ts": 2,
+	"packages/backend/src/services/uptime/uptime-headers.ts": 1,
 	"packages/backend/src/services/uptime/UptimeMonitorsService.test.ts": 3,
 	"packages/backend/src/services/uptime/UptimeMonitorsService.ts": 8,
 	"packages/backend/src/services/users/user-activity.test.ts": 1,
