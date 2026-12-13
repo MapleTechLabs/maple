@@ -1,4 +1,4 @@
-import { gcpTemplate } from "@maple/backend/dashboard-templates/infrastructure/gcp"
+import { gcpTemplate } from "@maple/domain/dashboard-templates/gcp"
 import { DashboardDocument } from "@maple/domain/http"
 import type { VariableValues } from "@maple/query-client"
 import {
