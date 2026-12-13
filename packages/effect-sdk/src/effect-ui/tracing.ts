@@ -6,21 +6,23 @@
 // - replace the runtime's raw attributes (`message`, `path`, `trigger`) with `maple.effect_ui.*` ones,
 // - drop a Command that finished without a child span (focus, scroll, timers),
 // - report failed instances and slow phases.
-import { Query, type MessageLog, type Renderer } from "effect/ui"
 import {
+	Array as Arr,
+	BigInt as Big,
 	Cause,
 	Context,
 	Exit,
+	Number as Num,
 	Option,
 	Predicate,
-	Tracer,
-	Array as Arr,
 	Record as Rec,
 	String as Str,
+	Tracer,
 } from "effect"
-import type { CaptureExceptionOptions } from "../shared/flushable-tracer.js"
+import { Query, type MessageLog, type Renderer } from "effect/ui"
 import { makeRecentMessages, messageTag } from "../foldkit/message.js"
-import { nowNanos } from "../foldkit/tracer.js"
+import type { CaptureExceptionOptions } from "../shared/flushable-tracer.js"
+import { millisToNanos, nowNanos } from "../shared/time.js"
 import { releaseSpan } from "./navigation.js"
 
 /** Command args export as `maple.effect_ui.arg.<key>`. */
@@ -167,7 +169,7 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 			issued.set(issuedKey(session, seq, index), { message, args: commandArgs(command), source })
 		})
 		// A run that never logs its end (a disposed app) must not keep its entry forever.
-		const overflow = issued.size - MAX_ISSUED
+		const overflow = Num.subtract(issued.size, MAX_ISSUED)
 		if (overflow > 0)
 			Arr.forEach(Arr.take(Array.from(issued.keys()), overflow), (key) => issued.delete(key))
 	}
@@ -274,7 +276,7 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 			// The result is the last message even past the event cap.
 			this.result = attributes["maple.effect_ui.message"]
 			if (this.events >= MAX_EVENTS) return
-			this.events += 1
+			this.events = Num.increment(this.events)
 			this.real.event(String(this.result), time, attributes)
 		}
 		private result: unknown = undefined
@@ -426,7 +428,7 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 				if (span !== undefined) {
 					startedSpans.set(issuedKey(entry.session, entry.issued.seq, entry.issued.index), span)
 					// A run whose end is never logged (a disposed app) must not keep its entry forever.
-					const overflow = startedSpans.size - MAX_ISSUED
+					const overflow = Num.subtract(startedSpans.size, MAX_ISSUED)
 					if (overflow > 0)
 						Arr.forEach(Arr.take(Array.from(startedSpans.keys()), overflow), (key) =>
 							startedSpans.delete(key),
@@ -477,7 +479,7 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 		// A hidden tab is throttled or frozen by the browser, so its wall-clock phases measure that, not the app.
 		if (inner === undefined || isTabHidden()) return
 		const endTime = nowNanos()
-		const startTime = endTime - BigInt(Math.round(slow.duration * 1_000_000))
+		const startTime = Big.subtract(endTime, millisToNanos(slow.duration))
 		const span = inner.span({
 			name: `effect_ui.${slow.phase}`,
 			parent: Option.none(),

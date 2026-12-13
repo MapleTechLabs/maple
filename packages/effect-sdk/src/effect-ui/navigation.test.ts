@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest"
-import { Context, Effect, Exit, Option, Array as Arr } from "effect"
-import { nowNanos } from "../foldkit/tracer.js"
+import { Array as Arr, Context, Effect, Exit, Option } from "effect"
 import { makeSpanBuffer } from "../shared/flushable-tracer.js"
+import { nowNanos } from "../shared/time.js"
 import { releaseSpan, makeNavigations } from "./navigation.js"
 
 const setup = () => {

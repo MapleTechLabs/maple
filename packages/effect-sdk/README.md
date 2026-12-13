@@ -336,7 +336,7 @@ yield * Maple.track("checkout_completed", { plan: "pro" })
 
 - **Cross-subdomain visitors.** The persistent visitor id lives in localStorage _and_ a cookie scoped to your registered domain, so a marketing site on `example.com` and the app on `app.example.com` resolve to the same `VisitorId` — that is what links an anonymous pre-signup visit to the account it becomes. Session ids stay per-origin. Scope it with `privacy: { crossSubdomainCookie, cookieDomain }`.
 
-- **Consent.** `privacy: { requireConsent: true }` holds all capture until `setConsent(true)`; Global Privacy Control is honored by default and suppresses the persistent visitor id.
+- **Consent.** `privacy: { requireConsent: true }` holds all capture until `setConsent(true)`. Global Privacy Control is honored by default and suppresses the persistent visitor id. The browser `Maple.layer` exporter filters serialized spans and logs by timestamp. It drops records from the millisecond consent is granted because it cannot tell which side of the grant they came from. Use `MapleFlush.make` to keep records captured immediately after a grant.
 
 If `@maple-dev/browser` is also on the page, it owns the session and this SDK's replay/emission stands down automatically — exactly one recorder runs, and spans link to that session via the shared sink. Use one or the other for replay, not both.
 
