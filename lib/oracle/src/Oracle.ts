@@ -62,6 +62,20 @@ export interface Calibration<P, O> {
 	readonly corrupt: (observed: O, plan: P) => O
 }
 
+/**
+ * A planted wrong implementation: the law, run with `run` in place of the real code, must fail.
+ * It proves the histories reach the bug, which a calibration (a corrupted observation) cannot.
+ */
+export interface Mutant<P, O, E = never, R = never> {
+	readonly name: string
+	readonly run: (plan: P) => Effect.Effect<O, E, R>
+	/**
+	 * What must catch it (default `generated`, the fixed-seed generated run). `constructed` accepts a
+	 * constructed edge instead, for a bug the generator cannot reach; say why next to it.
+	 */
+	readonly caughtBy?: "generated" | "constructed" | "either"
+}
+
 /** Where a law's histories come from. */
 export interface Histories<H> {
 	readonly arbitrary: Arbitrary.Arbitrary<H>
@@ -121,6 +135,8 @@ export interface LawCore<H, P, X, O, E = never, R = never> {
 	/** `none` when the observation keeps the law, else where it breaks. */
 	readonly check: (plan: P, observed: O, expected: X) => Option.Option<Violation>
 	readonly calibrations: Arr.NonEmptyReadonlyArray<Calibration<P, O>>
+	/** Planted wrong implementations the law must catch, each a `mutant: name` test (never work-bound). */
+	readonly mutants?: ReadonlyArray<Mutant<P, O, E, R>>
 	/**
 	 * A work bound, for code with shortcuts that change no answer: under a mutation run (see `Work`),
 	 * a change doing more than `ratio` times the unmodified code's work on a judged test fails it,
@@ -217,7 +233,7 @@ export interface TestOptions {
  * calibration. Every evaluation gets a fresh `TestClock`, so time never carries between histories.
  */
 export const test = <H, P, X, O, E>(definition: Law<H, P, X, O, E>, options: TestOptions = {}) =>
-	register(definition.id, cases(definition, isolated(definition), options), plainSuite, options)
+	register(definition.id, cases(definition, isolated, options), plainSuite, options)
 
 /**
  * `test` for a law whose code needs services. The layer and a `TestClock` are built fresh for every
@@ -227,7 +243,13 @@ export const testLayer = <H, P, X, O, E, R, LE>(
 	definition: Law<H, P, X, O, E, R>,
 	layer: Layer.Layer<R, LE>,
 	options: TestOptions = {},
-) => register(definition.id, cases(definition, layered(definition, layer), options), plainSuite, options)
+) =>
+	register(
+		definition.id,
+		cases(definition, (d) => layered(d, layer), options),
+		plainSuite,
+		options,
+	)
 
 export interface TestInOptions<R> extends TestOptions {
 	/** A digest of the shared services, compared before and after each evaluation: drift fails the history. */
@@ -254,7 +276,7 @@ export const testIn = <H, P, X, O, E, R>(
 ) =>
 	register(
 		definition.id,
-		cases(definition, shared(definition, options.fingerprint), options),
+		cases(definition, (d) => shared(d, options.fingerprint), options),
 		suiteOn(it),
 		options,
 	)
@@ -362,6 +384,7 @@ export const runsWith = (own: number, override: Option.Option<string>): Option.O
 export const problems = <H, P, X, O, E, R>(definition: Law<H, P, X, O, E, R>): ReadonlyArray<string> => {
 	const histories = definition.histories
 	const names = Arr.map(histories.constructed, (c) => c.name)
+	const mutants = Arr.map(definition.mutants ?? [], (m) => m.name)
 	const states = histories.states ?? []
 	const positive = (n: number) => Number.isSafeInteger(n) && n > 0
 	const minimum = histories.minimum
@@ -400,6 +423,10 @@ export const problems = <H, P, X, O, E, R>(definition: Law<H, P, X, O, E, R>): R
 			(n) => `two constructed histories are named "${n}"`,
 		),
 		...Arr.map(
+			Arr.filter(mutants, (n, i) => mutants.indexOf(n) !== i),
+			(n) => `two mutants are named "${n}"`,
+		),
+		...Arr.map(
 			Arr.filter(definition.calibrations, (c) => !Arr.contains(names, c.history)),
 			(c) => `calibration "${c.name}" names no constructed history "${c.history}"`,
 		),
@@ -426,13 +453,18 @@ const corpusPath = (id: string, options: TestOptions): Option.Option<string> =>
 const corpusEntry = (name: string, history: unknown): string =>
 	Formatter.formatJson({ name, history }, { space: 2 })
 
+/** How a law evaluates one history: with its services and a fresh clock (`isolated`, `layered`, `shared`). */
+export type Wiring<H, P, X, O, E, R, F, S> = (
+	definition: LawCore<H, P, X, O, E, R>,
+) => (history: H) => Effect.Effect<Evaluation<P, X, O>, F, S>
+
 /**
  * Every test of a law's suite, as data: `register` hands them to Vitest, meta-tests run them directly.
- * `once` evaluates one history (with the law's services and a fresh clock). @internal
+ * `wire` evaluates one history of the law, or of the law with a mutant's `run`. @internal
  */
 export const cases = <H, P, X, O, E, R, F, S>(
 	definition: Law<H, P, X, O, E, R>,
-	once: (history: H) => Effect.Effect<Evaluation<P, X, O>, F, S>,
+	wire: Wiring<H, P, X, O, E, R, F, S>,
 	options: TestOptions = {},
 ): ReadonlyArray<Case<S>> => {
 	const id = definition.id
@@ -465,20 +497,23 @@ export const cases = <H, P, X, O, E, R, F, S>(
 				)
 
 	/** One history, with a throw or die anywhere in it as a typed `Violation` that shrinks. */
-	const settle = (history: H): Effect.Effect<Evaluation<P, X, O>, F | Violation, S> =>
-		Effect.catchCauseIf(
-			once(history),
-			(cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
-			(cause) =>
-				Effect.fail(
-					new Violation({
-						label: DEFECT,
-						path: "",
-						actual: Cause.pretty(cause),
-						expected: "no defect",
-					}),
-				),
-		)
+	const settleWith =
+		(once: (history: H) => Effect.Effect<Evaluation<P, X, O>, F, S>) =>
+		(history: H): Effect.Effect<Evaluation<P, X, O>, F | Violation, S> =>
+			Effect.catchCauseIf(
+				once(history),
+				(cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
+				(cause) =>
+					Effect.fail(
+						new Violation({
+							label: DEFECT,
+							path: "",
+							actual: Cause.pretty(cause),
+							expected: "no defect",
+						}),
+					),
+			)
+	const settle = settleWith(wire(definition))
 	const explain = (error: F | Violation): string =>
 		Schema.is(Violation)(error) ? error.message : Formatter.format(error, { space: 2 })
 	const reachedBy = (e: Evaluation<P, X, O>): ReadonlyArray<string> =>
@@ -617,6 +652,69 @@ export const cases = <H, P, X, O, E, R, F, S>(
 							),
 						),
 		)
+
+	/** A planted wrong `run`, on the law's own runs and fixed seed (never `ORACLE_*`), so it is a fixed proof. */
+	const mutantCase = (mutant: Mutant<P, O, E, R>): Case<S> => {
+		const once = settleWith(wire({ ...definition, run: mutant.run }))
+		const kept = (history: H) => Effect.map(once(history), (e) => Option.isNone(e.verdict))
+		const caught = (effect: Effect.Effect<boolean, F | Violation, S>) =>
+			Effect.match(effect, { onFailure: () => true, onSuccess: (k) => !k })
+		const runs = histories.runs ?? DEFAULT_RUNS
+		const bases = histories.bases ?? DEFAULT_BASES
+		const byGenerated = Effect.map(
+			Arbitrary.checkEffect(histories.arbitrary, kept, { runs, seed, maxShrinks: 0 }),
+			(result) => result._tag === "Falsified",
+		)
+		/** A built edge on the fixed seed's sampled bases. */
+		const onSampled = (c: Constructed<H>) =>
+			"build" in c && bases > 0
+				? Effect.map(
+						Arbitrary.checkEffect(Arbitrary.map(histories.arbitrary, c.build), kept, {
+							runs: bases,
+							seed,
+							maxShrinks: 0,
+						}),
+						(result) => result._tag === "Falsified",
+					)
+				: Effect.succeed(false)
+		const byConstructed = Effect.map(
+			Effect.forEach(histories.constructed, (c) =>
+				Effect.flatMap(fixed(c), (history) =>
+					Effect.filterOrElse(
+						caught(kept(history)),
+						(onFixed) => onFixed,
+						() => onSampled(c),
+					),
+				),
+			),
+			Arr.some((c) => c),
+		)
+		const generatedMiss = `mutant "${mutant.name}" survived ${runs} generated histories on seed ${seed}`
+		const constructedMiss = `mutant "${mutant.name}" survived ${histories.constructed.length} constructed histories (sampled bases on seed ${seed})`
+		return {
+			name: `mutant: ${mutant.name}`,
+			test: Effect.gen(function* () {
+				// Under a mutation run the planted mutant could only kill a code mutant by accident.
+				if (globalThis.__stryker__ !== undefined) return
+				const by = mutant.caughtBy ?? "generated"
+				if (by === "constructed") {
+					if (!(yield* byConstructed)) return yield* failure(constructedMiss)
+					if (yield* byGenerated)
+						return yield* failure(
+							`mutant "${mutant.name}" is caught by the generated histories on seed ${seed}: drop caughtBy "constructed"`,
+						)
+					return
+				}
+				if (yield* byGenerated) return
+				if (by === "either" && (yield* byConstructed)) return
+				return yield* failure(
+					by === "either"
+						? `${generatedMiss}, and ${constructedMiss}`
+						: `${generatedMiss}. Widen the arbitrary until it reaches the bug, or set caughtBy: "constructed" with the reason.`,
+				)
+			}),
+		}
+	}
 
 	const definitionProblems = problems(definition)
 	const regressions: ReadonlyArray<Case<S>> = Option.match(
@@ -782,6 +880,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 				}
 			}),
 		})),
+		...Arr.map(definition.mutants ?? [], mutantCase),
 	]
 }
 
