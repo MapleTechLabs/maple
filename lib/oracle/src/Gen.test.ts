@@ -79,6 +79,30 @@ describe("generators", () => {
 		expect(rare).toBeLessThan(200)
 	})
 
+	it("keeps the middle of a 1:98:1 split, and tiny equal weights even", () => {
+		const branch = (name: string) => Gen.Constant(name)
+		const count = (picks: ReadonlyArray<string>, name: string) =>
+			Arr.filter(picks, (p) => p === name).length
+		const split = Gen.sample(
+			Gen.weighted(
+				{ weight: 1, arbitrary: branch("low") },
+				{ weight: 98, arbitrary: branch("middle") },
+				{ weight: 1, arbitrary: branch("high") },
+			),
+			{ seed: 42, count: 10_000 },
+		)
+		expect(count(split, "middle")).toBeGreaterThan(9_400)
+		const tiny = Gen.sample(
+			Gen.weighted(
+				{ weight: Number.MIN_VALUE, arbitrary: branch("a") },
+				{ weight: Number.MIN_VALUE, arbitrary: branch("b") },
+			),
+			{ seed: 42, count: 4_000 },
+		)
+		expect(count(tiny, "a")).toBeGreaterThan(1_600)
+		expect(count(tiny, "a")).toBeLessThan(2_400)
+	})
+
 	it("rejects invalid weights before sampling", () => {
 		const one = { weight: 1, arbitrary: Gen.boolean }
 		expect(() => Gen.weighted({ ...one, weight: 0 })).toThrow(RangeError)

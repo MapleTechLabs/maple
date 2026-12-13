@@ -823,9 +823,13 @@ const breakdown = Oracle.law({
 })
 
 describe.skipIf(!clickhouseE2eEnabled)("metrics aggregation oracle", () => {
-	// One seeded warehouse for both laws: the migrations dominate the suite's time.
-	layer(warehouseLayer, { timeout: 240_000 })("on one seeded warehouse", (it) => {
-		Oracle.testIn(it, timeseries, { timeout: 240_000 })
-		Oracle.testIn(it, breakdown, { timeout: 240_000 })
-	})
+	// One seeded warehouse for both laws: the migrations dominate the suite's time. The block
+	// name carries the world seed, so every failure (calibrations too) can be replayed.
+	layer(warehouseLayer, { timeout: 240_000 })(
+		`on a warehouse seeded with METRICS_FUZZ_SEED=${WORLD_SEED}`,
+		(it) => {
+			Oracle.testIn(it, timeseries, { timeout: 240_000 })
+			Oracle.testIn(it, breakdown, { timeout: 240_000 })
+		},
+	)
 })
