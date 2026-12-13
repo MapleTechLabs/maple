@@ -55,7 +55,10 @@ export const searchTraces = Effect.fn("Observability.searchTraces")(function* (i
 	const refused = anySpanRefusal(
 		anySpanFilters,
 		rootMode,
-		parseWarehouseDateTime(input.timeRange.endTime) - parseWarehouseDateTime(input.timeRange.startTime),
+		Num.subtract(
+			parseWarehouseDateTime(input.timeRange.endTime),
+			parseWarehouseDateTime(input.timeRange.startTime),
+		),
 	)
 	if (Option.isSome(refused)) {
 		return yield* new WarehouseValidationError({ pipeName: "search_traces", message: refused.value })
@@ -94,7 +97,7 @@ const anySpanRefusal = (
 	windowMs: number,
 ): Option.Option<string> => {
 	if (filters.length === 0) return Option.none()
-	if (windowMs > MAX_ANY_SPAN_WINDOW_HOURS * 3_600_000) {
+	if (windowMs > Num.multiply(MAX_ANY_SPAN_WINDOW_HOURS, 3_600_000)) {
 		return Option.some(
 			`Any-span filters search at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours at a time. Narrow the time range.`,
 		)

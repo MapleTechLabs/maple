@@ -206,7 +206,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			const spanFilters = [...filtersOn(allRowFilters, "span"), ...spanFieldFilters]
 			const resourceFilters = filtersOn(allRowFilters, "resource")
 			yield* Effect.annotateCurrentSpan({
-				"maple.ai.attribute_filters": allRowFilters.length + spanFieldFilters.length,
+				"maple.ai.attribute_filters": Num.sum(allRowFilters.length, spanFieldFilters.length),
 				"maple.ai.any_span_filters": anySpanFilters.length,
 			})
 			const search = (spanNameMatch: SpanNameMatch | undefined) =>
