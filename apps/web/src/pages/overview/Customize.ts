@@ -244,20 +244,27 @@ export const MoreCards = (h: H, home: Home, removed: SectionId | null) => {
 				h.div.class(tiles).children(
 					Arr.map(addable, (id) => {
 						const [title, icon, description] = sections[id]
-						return CardButton(h, {
-							className: "flex items-center gap-3 border-dashed bg-transparent p-3 text-left",
-						})
-							.key(id)
-							.attr("aria-label", `Add ${title}`)
-							.on("click", Msg.EditedSection({ id, action: "add" }))
-							.children(
-								RowIcon(h, icon),
-								VStack(h, { gap: "0.5", grow: true }).children(
-									Typography(h, { size: "ui", weight: "medium" }).children(title),
-									Typography(h, { size: "xs", tone: "muted" }).children(description),
-								),
-								RowIcon(h, "PlusIcon"),
-							)
+						return (
+							CardButton(h, {
+								className:
+									"flex items-center gap-3 border-dashed bg-transparent p-3 text-left",
+							})
+								.key(id)
+								.attr("aria-label", `Add ${title}`)
+								// The label replaces the tile's text as its name, so the description is tied on.
+								.attr("aria-describedby", `overview-add-${id}-about`)
+								.on("click", Msg.EditedSection({ id, action: "add" }))
+								.children(
+									RowIcon(h, icon),
+									VStack(h, { gap: "0.5", grow: true }).children(
+										Typography(h, { size: "ui", weight: "medium" }).children(title),
+										Typography(h, { size: "xs", tone: "muted" })
+											.attr("id", `overview-add-${id}-about`)
+											.children(description),
+									),
+									RowIcon(h, "PlusIcon"),
+								)
+						)
 					}),
 				),
 			)

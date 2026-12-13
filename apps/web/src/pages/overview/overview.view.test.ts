@@ -165,6 +165,9 @@ describe("personalized overview", () => {
 		const home = { layout: { ...AUTO, order: ["reviews"] }, visits: [] } as const
 		const html = await operator({ ...LOADED, costSources: LAB_SOURCES.pending, home })
 		expect(html).toContain('aria-label="Add Cloud cost"')
+		// The tile's name is its label, so its description is tied on for a screen reader.
+		expect(html).toContain('aria-describedby="overview-add-cost-about"')
+		expect(html).toContain('id="overview-add-cost-about"')
 		expect(textOf(html)).not.toContain("Connect a billing source")
 	})
 
