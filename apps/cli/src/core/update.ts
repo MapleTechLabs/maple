@@ -13,7 +13,17 @@
 // rename swaps the directory entry, so the running process keeps its old inode
 // while new invocations pick up the new binary. Keep the triple/URL logic here
 // in sync with install.sh.
-import { Clock, Duration, Effect, Option, Schema, Stream, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Duration,
+	Effect,
+	Option,
+	Schema,
+	Stream,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { FileSystem } from "effect/FileSystem"
 import { PlatformError } from "effect/PlatformError"
 import { HttpClient, HttpClientRequest } from "effect/http"
@@ -42,7 +52,7 @@ const MAX_RELEASE_PAGES = 5
 const releasesPageUrl = (page: number) =>
 	`https://api.github.com/repos/${REPO}/releases?per_page=${RELEASES_PER_PAGE}&page=${page}`
 const CLI_RELEASE_TAG = /^v\d+\.\d+\.\d+$/
-export const CHECK_TTL_MS = 24 * 60 * 60 * 1000
+export const CHECK_TTL_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 const CHECKSUM_TIMEOUT = Duration.seconds(30)
 const DOWNLOAD_TIMEOUT = Duration.minutes(2)
 
@@ -100,7 +110,7 @@ export const isNewer = (current: string, latest: string): boolean => {
 	const c = parse(current)
 	const l = parse(latest)
 	if (Arr.some(c, Number.isNaN) || Arr.some(l, Number.isNaN)) return false
-	for (let i = 0; i < 3; i++) {
+	for (let i = 0; i < 3; i = Num.increment(i)) {
 		const cv = c[i] ?? 0
 		const lv = l[i] ?? 0
 		if (lv > cv) return true
@@ -119,7 +129,7 @@ export const shouldCheck = (
 	if (!lastCheckIso) return true
 	const last = Date.parse(lastCheckIso)
 	if (Number.isNaN(last)) return true
-	return nowMs - last >= ttlMs
+	return Num.subtract(nowMs, last) >= ttlMs
 }
 
 const resolveTarget: Effect.Effect<string, UpdateError> = Effect.suspend(() => {
@@ -179,7 +189,7 @@ const findCliRelease = (
 				new UpdateError({ message: "could not check for updates: no published release found" }),
 			)
 		}
-		return findCliRelease(page + 1, target)
+		return findCliRelease(Num.increment(page), target)
 	})
 
 /** Fetch the newest CLI release tag from the GitHub API (keeps the leading "v" for URL building). */
@@ -249,7 +259,7 @@ const downloadTo = (
 			Stream.mapAccum(
 				() => 0,
 				(received, chunk: Uint8Array) => {
-					const next = received + chunk.byteLength
+					const next = Num.sum(received, chunk.byteLength)
 					return [next, [[next, chunk] as const]] as const
 				},
 			),
@@ -460,7 +470,8 @@ export const performUpdate = (
 		// in-flight update is never touched.
 		const sweepStaleTmpDirs = Effect.gen(function* () {
 			const entries = yield* fs.readDirectory(installDir)
-			const cutoff = (yield* Clock.currentTimeMillis) - 60 * 60 * 1000
+			const currentTimeMs = yield* Clock.currentTimeMillis
+			const cutoff = Num.subtract(currentTimeMs, Num.multiply(Num.multiply(60, 60), 1000))
 			yield* Effect.forEach(
 				Arr.filter(entries, Str.startsWith(".maple-update-tmp")),
 				(entry) =>

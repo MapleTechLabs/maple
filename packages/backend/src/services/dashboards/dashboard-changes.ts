@@ -1,5 +1,5 @@
 import type { DashboardDocument, DashboardVersionChangeKind } from "@maple/domain/http"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 
 type Widget = DashboardDocument["widgets"][number]
 
@@ -143,7 +143,7 @@ export const summarizeDashboardChange = (
 		if (!prevWidget) continue
 		if (!widgetContentEqual(prevWidget, nextWidget)) {
 			contentChanged = contentChanged ?? nextWidget
-			contentChangedCount += 1
+			contentChangedCount = Num.increment(contentChangedCount)
 		}
 		if (!layoutEqual(prevWidget, nextWidget)) {
 			layoutChanged = true

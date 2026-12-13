@@ -24,7 +24,7 @@
  */
 import * as m from "../paraglide/messages.js"
 import { APP_MAIN, type Feature } from "./page-registry"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export const features: Feature[] = [
 	{
@@ -539,7 +539,7 @@ export const features: Feature[] = [
 				height: 1320,
 				alt: "An error-rate rule's detail page: the evaluator-produced preview chart crossing the 5% threshold, with the rule reported healthy",
 				// A 1280 px capture, so the same 256 px sidebar is a fifth of it.
-				crop: { x: 0.2, y: 0, zoom: 1.25, aspect: 1024 / 660 },
+				crop: { x: 0.2, y: 0, zoom: 1.25, aspect: Num.divideUnsafe(1024, 660) },
 			},
 			facts: [
 				{ key: "signals", value: "error_rate · p95 · p99 · apdex · throughput" },

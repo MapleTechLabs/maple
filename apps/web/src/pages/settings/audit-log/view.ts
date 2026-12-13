@@ -29,7 +29,7 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, DateTime, Option, Predicate, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Predicate, String as Str } from "effect"
 import { dayKey } from "../../../kit/day-label"
 import { ACTOR_ICONS, auditActionIcon, SOURCE_ICONS } from "./icons"
 import { auditLogKindOf, hasAuditLogFilters, parseAuditLogSearch } from "./audit-log-filters"
@@ -77,10 +77,10 @@ const initialsOf = (label: string) => (Str.startsWith("user_")(label) ? "?" : in
 
 const abbreviateId = (id: string): string =>
 	Option.match(
-		Option.filter(Str.indexOf("_")(id), (prefixEnd) => id.length > prefixEnd + 10),
+		Option.filter(Str.indexOf("_")(id), (prefixEnd) => id.length > Num.sum(prefixEnd, 10)),
 		{
 			onNone: () => id,
-			onSome: (prefixEnd) => `${Str.slice(0, prefixEnd + 1)(id)}…${Str.slice(-5)(id)}`,
+			onSome: (prefixEnd) => `${Str.slice(0, Num.increment(prefixEnd))(id)}…${Str.slice(-5)(id)}`,
 		},
 	)
 
@@ -292,7 +292,7 @@ const WithDayHeadings = (
 	const days = Arr.map(entries, (entry) => dayKey(atMs(entry), timeZone))
 	return Arr.flatMap(entries, (entry, index): ReadonlyArray<Content> => {
 		const day = days[index] ?? ""
-		const isNewDay = index === 0 || days[index - 1] !== day
+		const isNewDay = index === 0 || days[Num.decrement(index)] !== day
 		return [
 			...(isNewDay
 				? [

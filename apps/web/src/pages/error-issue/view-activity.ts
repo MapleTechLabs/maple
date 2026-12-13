@@ -8,7 +8,7 @@ import type {
 import { countLabel } from "@maple/ui/lib/format"
 import { AGENT_ACCENT, TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 import { paragraphs, ROOT_CLASS } from "../../kit/message-response-parts"
 import { type ActorIdentity, resolveActorIdentity } from "../../kit/issue-actor"
 import { ComposerPanel } from "../../kit/ComposerPanel"
@@ -272,7 +272,9 @@ export const IssueTimeline = (
 				.children("Comments from your team and notes from agents working this issue land here."),
 		)
 	// A busy thread mounts its recent rows; the earlier ones wait behind one button.
-	const hiddenCount = isShowingEarlier ? 0 : Math.max(0, items.length - RECENT_ITEMS)
+	const hiddenCount = isShowingEarlier
+		? 0
+		: Num.ReducerMax.combine(0, Num.subtract(items.length, RECENT_ITEMS))
 	return h.ol.class("flex flex-col").children(
 		hiddenCount > 0
 			? [
@@ -287,7 +289,7 @@ export const IssueTimeline = (
 		Arr.map(items.slice(hiddenCount), (item, offset) =>
 			item.kind === "escalation"
 				? escalationRow(h, item.escalation, clock)
-				: eventRow(h, item.event, items[hiddenCount + offset - 1], clock),
+				: eventRow(h, item.event, items[Num.decrement(Num.sum(hiddenCount, offset))], clock),
 		),
 	)
 }
@@ -302,7 +304,7 @@ const participantStrip = (
 	)
 	if (identities.length === 0) return []
 	const shown = identities.slice(0, 5)
-	const overflow = identities.length - shown.length
+	const overflow = Num.subtract(identities.length, shown.length)
 	const agentCount = Arr.filter(identities, (identity) => identity.kind === "agent").length
 	return [
 		HStack(h, {

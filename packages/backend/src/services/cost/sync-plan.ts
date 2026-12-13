@@ -2,7 +2,7 @@
 // finished step writes back, and a provider's pull as whole days of `cost_daily` rows.
 import { COST_EMPTY_DAY_CATEGORY, type CostProvider } from "@maple/domain/cost"
 import type { CostDailyRow } from "@maple/domain/tinybird"
-import { DateTime, Option, Order, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Order, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { CostPullRow, CostPullWindow } from "./CostProvider"
 
 export const COST_DATASOURCE = "cost_daily"
@@ -10,9 +10,9 @@ export const COST_DATASOURCE = "cost_daily"
 /** Days a head pull covers, the newest served day included: providers keep revising the last few. */
 export const HEAD_DAYS = 4
 // An hour under a day: a source pulled a few minutes past the hour is due at that hour tomorrow.
-export const HEAD_INTERVAL_MS = 23 * 60 * 60_000
+export const HEAD_INTERVAL_MS = Num.multiply(Num.multiply(23, 60), 60_000)
 // The open months are re-pulled whole about weekly, to pick up what the provider restated.
-export const SETTLE_INTERVAL_MS = (7 * 24 - 1) * 60 * 60_000
+export const SETTLE_INTERVAL_MS = Num.multiply(Num.multiply(Num.decrement(Num.multiply(7, 24)), 60), 60_000)
 /**
  * `lastErrorReason` of a source the sync is holding, though nothing failed: the month's request
  * budget is spent.
@@ -130,9 +130,11 @@ export const daysFrom = (startDay: string, count: number): ReadonlyArray<string>
  * instants: day strings stop sorting by date past the year 9999, so a walk to `endDay` may not end.
  */
 export const daysOfWindow = (window: CostPullWindow): ReadonlyArray<string> => {
-	const elapsedMs =
-		DateTime.toEpochMillis(dayStart(window.endDay)) - DateTime.toEpochMillis(dayStart(window.startDay))
-	return daysFrom(window.startDay, Math.round(elapsedMs / DAY_MS) + 1)
+	const elapsedMs = Num.subtract(
+		DateTime.toEpochMillis(dayStart(window.endDay)),
+		DateTime.toEpochMillis(dayStart(window.startDay)),
+	)
+	return daysFrom(window.startDay, Num.increment(Num.round(Num.divideUnsafe(elapsedMs, DAY_MS), 0)))
 }
 
 /** The columns a finished step moves. */
@@ -198,15 +200,16 @@ export const planCostSync = (state: CostSyncState, now: number): CostSyncPlan =>
 	if (state.watermarkDate === null) {
 		return { mode: "settle", startDay: maxDay(floor, monthStart(today, -1)), endDay: latest }
 	}
-	const headDue = state.lastSyncedAt === null || now - state.lastSyncedAt >= HEAD_INTERVAL_MS
+	const headDue = state.lastSyncedAt === null || Num.subtract(now, state.lastSyncedAt) >= HEAD_INTERVAL_MS
 	if (headDue) {
-		const settleDue = state.lastSettledAt === null || now - state.lastSettledAt >= SETTLE_INTERVAL_MS
+		const settleDue =
+			state.lastSettledAt === null || Num.subtract(now, state.lastSettledAt) >= SETTLE_INTERVAL_MS
 		const usualStart = settleDue
 			? monthStart(today, settlesPreviousMonth(today, state.lastSettledAt) ? -1 : 0)
 			: profile.head === "month"
 				? // A closed month keeps changing for days: a branch deleted on its last day is discounted after.
 					monthStart(latest, previousMonthOpen(today) ? -1 : 0)
-				: addDays(latest, -(HEAD_DAYS - 1))
+				: addDays(latest, -Num.decrement(HEAD_DAYS))
 		// A gap below the usual start: the days up to the watermark were pulled while their month was
 		// open and no later window revisits them. Resume a month before the watermark's, so that month
 		// and the one before it (still open then, perhaps) get their final amounts.
@@ -342,7 +345,7 @@ export const toCostDailyRows = (
 				(day) => markerRow(context, day),
 			),
 		),
-		outsideWindow: pulled.length - inWindow.length,
+		outsideWindow: Num.subtract(pulled.length, inWindow.length),
 	}
 }
 
@@ -388,7 +391,7 @@ export const batchWholeDays = (
 	const close = (state: Batching) =>
 		state.open.length === 0 ? state.batches : [...state.batches, state.open]
 	const packed = Arr.reduce(days, NO_BATCHES, (state, day): Batching =>
-		state.open.length + day.length > maxRows
+		Num.sum(state.open.length, day.length) > maxRows
 			? { batches: close(state), open: day }
 			: { batches: state.batches, open: [...state.open, ...day] },
 	)

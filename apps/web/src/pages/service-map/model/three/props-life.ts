@@ -1,7 +1,7 @@
 import type { MachineKind } from "./palette"
 import { type Child, group, inkLines, type Scope, type Vec3 } from "./kit"
 import { breeze, inkParts, type MapleFinish, type Part, range, variant } from "./props-kit"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /** A little sugar-bush worker in a plaid shirt and toque, holding a wrench or shouldering a log. */
 export function worker(
@@ -9,7 +9,7 @@ export function worker(
 	{ position, holds, finish }: { position: Vec3; holds: "wrench" | "log"; finish: MapleFinish },
 ): Child {
 	const [x, y, z] = position
-	const at = (dx: number, dy: number, dz: number): Vec3 => [x + dx, y + dy, z + dz]
+	const at = (dx: number, dy: number, dz: number): Vec3 => [Num.sum(x, dx), Num.sum(y, dy), Num.sum(z, dz)]
 	const tool: Part[] =
 		holds === "wrench"
 			? [
@@ -41,7 +41,11 @@ export function worker(
 		holds === "log" &&
 			inkParts(scope, {
 				parts: [
-					{ prism: [0.045, 0.045, 0.34, 8], at: at(0.085, 0.34, 0), turn: [Math.PI / 2, 0, 0] },
+					{
+						prism: [0.045, 0.045, 0.34, 8],
+						at: at(0.085, 0.34, 0),
+						turn: [Num.divideUnsafe(Math.PI, 2), 0, 0],
+					},
 				],
 				color: finish.kraft,
 				ink: finish.ink,
@@ -52,7 +56,7 @@ export function worker(
 /** A red warning flag on a pole at the pad corner, flapping: this service is failing. */
 function warningFlag(scope: Scope, { position, finish }: { position: Vec3; finish: MapleFinish }): Child {
 	const [x, y, z] = position
-	const cloth = group({ position: [x, y + 0.8, z] }, [
+	const cloth = group({ position: [x, Num.sum(y, 0.8), z] }, [
 		inkParts(scope, {
 			parts: [{ box: [0.26, 0.16, 0.012], at: [-0.14, 0, 0] }],
 			color: finish.gifts[0] ?? finish.signal,
@@ -60,16 +64,19 @@ function warningFlag(scope: Scope, { position, finish }: { position: Vec3; finis
 		}),
 	])
 	// A phase per machine, so two flags never flap in step.
-	const phase = variant(finish.seed, 15, 628) / 100
+	const phase = Num.divideUnsafe(variant(finish.seed, 15, 628), 100)
 	breeze(scope, finish, (seconds) => {
-		const t = seconds + phase
-		cloth.rotation.y = Math.sin(t * 2.6) * 0.3 + Math.sin(t * 4.3) * 0.08
+		const t = Num.sum(seconds, phase)
+		cloth.rotation.y = Num.sum(
+			Num.multiply(Math.sin(Num.multiply(t, 2.6)), 0.3),
+			Num.multiply(Math.sin(Num.multiply(t, 4.3)), 0.08),
+		)
 	})
 	return [
 		inkParts(scope, {
 			parts: [
-				{ prism: [0.018, 0.018, 0.9, 6], at: [x, y + 0.45, z] },
-				{ box: [0.1, 0.05, 0.1], at: [x, y + 0.025, z] },
+				{ prism: [0.018, 0.018, 0.9, 6], at: [x, Num.sum(y, 0.45), z] },
+				{ box: [0.1, 0.05, 0.1], at: [x, Num.sum(y, 0.025), z] },
 			],
 			color: finish.timber,
 			ink: finish.ink,
@@ -87,7 +94,7 @@ export function boardedWindow(
 	return inkParts(scope, {
 		parts: Arr.map([-0.45, 0.45], (lean, i): Part => ({
 			box: [0.44, 0.06, 0.02],
-			at: [x, y, z + 0.035 + i * 0.02],
+			at: [x, y, Num.sum(Num.sum(z, 0.035), Num.multiply(i, 0.02))],
 			turn: [0, 0, lean],
 		})),
 		color: finish.timber,
@@ -98,20 +105,26 @@ export function boardedWindow(
 /** Rope-and-lantern border round a selected pad, open at the midlines where belts come in. */
 function lanternRing(scope: Scope, { finish }: { finish: MapleFinish }): Child {
 	const [edge, near, rope] = [1.15, 0.7, 0.2]
-	const corners = Arr.flatMap([-1, 1], (sx) => Arr.map([-1, 1], (sz) => [sx * edge, sz * edge] as const))
+	const corners = Arr.flatMap([-1, 1], (sx) =>
+		Arr.map([-1, 1], (sz) => [Num.multiply(sx, edge), Num.multiply(sz, edge)] as const),
+	)
 	const posts = Arr.flatMap(corners, ([cx, cz]) => [
 		[cx, cz] as const,
-		[Math.sign(cx) * near, cz] as const,
-		[cx, Math.sign(cz) * near] as const,
+		[Num.multiply(Num.sign(cx), near), cz] as const,
+		[cx, Num.multiply(Num.sign(cz), near)] as const,
 	])
 	// Each rope sags a little between its corner post and the post nearest the midline.
 	const span = (a: readonly [number, number], b: readonly [number, number]) => {
-		const mid = [(a[0] + b[0]) / 2, rope - 0.06, (a[1] + b[1]) / 2]
+		const mid = [
+			Num.divideUnsafe(Num.sum(a[0], b[0]), 2),
+			Num.subtract(rope, 0.06),
+			Num.divideUnsafe(Num.sum(a[1], b[1]), 2),
+		]
 		return [a[0], rope, a[1], ...mid, ...mid, b[0], rope, b[1]]
 	}
 	const ropes = Arr.flatMap(corners, ([cx, cz]) => [
-		...span([cx, cz], [Math.sign(cx) * near, cz]),
-		...span([cx, cz], [cx, Math.sign(cz) * near]),
+		...span([cx, cz], [Num.multiply(Num.sign(cx), near), cz]),
+		...span([cx, cz], [cx, Num.multiply(Num.sign(cz), near)]),
 	])
 	return [
 		inkParts(scope, {
@@ -291,25 +304,31 @@ const YARD_SPOTS = {
 
 function placeBit(bit: Bit, { x, z, along }: Spot): Part {
 	const [a, y, b] = bit.at
-	const at: Vec3 = along === "x" ? [x + a, y, z + b] : [x + b, y, z + a]
+	const at: Vec3 = along === "x" ? [Num.sum(x, a), y, Num.sum(z, b)] : [Num.sum(x, b), y, Num.sum(z, a)]
 	if ("box" in bit) {
 		const [sa, h, sb] = bit.box
 		return { box: along === "x" ? [sa, h, sb] : [sb, h, sa], at }
 	}
 	// A lying prism turns its axis onto world x or z, depending on how the spot runs.
 	const axis = bit.lie === undefined ? undefined : (bit.lie === "a") === (along === "x") ? "x" : "z"
-	const turn: Vec3 = axis === "x" ? [0, 0, Math.PI / 2] : axis === "z" ? [Math.PI / 2, 0, 0] : [0, 0, 0]
+	const turn: Vec3 =
+		axis === "x"
+			? [0, 0, Num.divideUnsafe(Math.PI, 2)]
+			: axis === "z"
+				? [Num.divideUnsafe(Math.PI, 2), 0, 0]
+				: [0, 0, 0]
 	return { prism: bit.prism, at, turn }
 }
 
 /** One or two seeded homestead props on the pad, one merged batch per colour; washing sways. */
 export function yard(scope: Scope, { kind, finish }: { kind: MachineKind; finish: MapleFinish }): Child {
 	const spots: readonly Spot[] = YARD_SPOTS[kind]
-	const count = Math.min(spots.length, 1 + variant(finish.seed, 20, 2))
+	const count = Num.ReducerMin.combine(spots.length, Num.sum(1, variant(finish.seed, 20, 2)))
 	const first = variant(finish.seed, 21, spots.length)
 	const bits = Arr.flatMap(range(count), (i) => {
-		const spot = spots[(first + i * (spots.length > 2 ? 2 : 1)) % spots.length]
-		const make = YARD_PROPS[variant(finish.seed, 22 + i, YARD_PROPS.length)]
+		const spot =
+			spots[Num.remainder(Num.sum(first, Num.multiply(i, spots.length > 2 ? 2 : 1)), spots.length)]
+		const make = YARD_PROPS[variant(finish.seed, Num.sum(22, i), YARD_PROPS.length)]
 		return spot !== undefined && make !== undefined
 			? Arr.map(make(), (bit) => ({
 					tone: bit.tone,
@@ -331,7 +350,7 @@ export function yard(scope: Scope, { kind, finish }: { kind: MachineKind; finish
 		paint: finish.gifts[0] ?? finish.signal,
 	} satisfies Record<Tone, string>
 	const hung = Arr.flatMap(bits, (bit) => (bit.hang === undefined ? [] : [{ ...bit, hang: bit.hang }]))
-	const phase = variant(finish.seed, 16, 628) / 100
+	const phase = Num.divideUnsafe(variant(finish.seed, 16, 628), 100)
 	return [
 		Arr.map(TONES, (tone) =>
 			inkParts(scope, {
@@ -347,13 +366,19 @@ export function yard(scope: Scope, { kind, finish }: { kind: MachineKind; finish
 			const [x, y, z] = part.at
 			const cloth = group({ position: [x, hang, z] }, [
 				inkParts(scope, {
-					parts: [{ ...part, at: [0, y - hang, 0] }],
+					parts: [{ ...part, at: [0, Num.subtract(y, hang), 0] }],
 					color: tones[tone],
 					ink: finish.ink,
 				}),
 			])
 			breeze(scope, finish, (seconds) => {
-				const lift = 0.08 + Math.sin(seconds * 1.9 + phase + i * 1.3) * 0.2
+				const lift = Num.sum(
+					0.08,
+					Num.multiply(
+						Math.sin(Num.sum(Num.sum(Num.multiply(seconds, 1.9), phase), Num.multiply(i, 1.3))),
+						0.2,
+					),
+				)
 				cloth.rotation.set(along === "x" ? lift : 0, 0, along === "z" ? lift : 0)
 			})
 			return cloth
@@ -364,18 +389,26 @@ export function yard(scope: Scope, { kind, finish }: { kind: MachineKind; finish
 /** The porchless door: stone steps up to the sill and a small shingled hood. */
 export function doorSteps(scope: Scope, { door, finish }: { door: Vec3; finish: MapleFinish }): Child {
 	const [x, y, z] = door
-	const floor = y - 0.18
+	const floor = Num.subtract(y, 0.18)
 	return [
 		inkParts(scope, {
 			parts: [
-				{ box: [0.14, floor - 0.004, 0.46], at: [x + 0.07, (floor - 0.004) / 2, z] },
-				{ box: [0.12, floor / 2, 0.4], at: [x + 0.2, floor / 4, z] },
+				{
+					box: [0.14, Num.subtract(floor, 0.004), 0.46],
+					at: [Num.sum(x, 0.07), Num.divideUnsafe(Num.subtract(floor, 0.004), 2), z],
+				},
+				{
+					box: [0.12, Num.divideUnsafe(floor, 2), 0.4],
+					at: [Num.sum(x, 0.2), Num.divideUnsafe(floor, 4), z],
+				},
 			],
 			color: finish.stone,
 			ink: finish.ink,
 		}),
 		inkParts(scope, {
-			parts: [{ box: [0.16, 0.04, 0.56], at: [x + 0.07, y + 0.22, z], turn: [0, 0, -0.3] }],
+			parts: [
+				{ box: [0.16, 0.04, 0.56], at: [Num.sum(x, 0.07), Num.sum(y, 0.22), z], turn: [0, 0, -0.3] },
+			],
 			color: finish.shingle,
 			ink: finish.ink,
 		}),
@@ -390,14 +423,14 @@ export function flowerBox(
 	const [x, y, z] = position
 	return [
 		inkParts(scope, {
-			parts: [{ box: [0.42, 0.1, 0.12], at: [x, y, z + 0.06] }],
+			parts: [{ box: [0.42, 0.1, 0.12], at: [x, y, Num.sum(z, 0.06)] }],
 			color: finish.timber,
 			ink: finish.ink,
 		}),
 		Arr.map([-0.14, 0, 0.14], (dx, i) =>
 			inkParts(scope, {
-				parts: [{ box: [0.08, 0.08, 0.08], at: [x + dx, y + 0.1, z + 0.06] }],
-				color: finish.gifts[(i + 1) % finish.gifts.length] ?? finish.face,
+				parts: [{ box: [0.08, 0.08, 0.08], at: [Num.sum(x, dx), Num.sum(y, 0.1), Num.sum(z, 0.06)] }],
+				color: finish.gifts[Num.remainder(Num.increment(i), finish.gifts.length)] ?? finish.face,
 				ink: finish.ink,
 			}),
 		),

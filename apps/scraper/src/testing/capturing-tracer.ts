@@ -1,4 +1,4 @@
-import { Layer, Option, type Exit, Tracer, Array as Arr } from "effect"
+import { Number as Num, Layer, Option, type Exit, Tracer, Array as Arr } from "effect"
 
 export interface EndedSpan {
 	readonly name: string
@@ -22,11 +22,13 @@ export const makeCapturingTracer = () => {
 	const tracer = Tracer.make({
 		span(options) {
 			const attributes = new Map<string, unknown>()
+			const id = spanCounter
+			spanCounter = Num.increment(spanCounter)
 			const span: Tracer.Span = {
 				_tag: "Span",
 				name: options.name,
-				traceId: `test-trace-${spanCounter}`,
-				spanId: `test-span-${spanCounter++}`,
+				traceId: `test-trace-${id}`,
+				spanId: `test-span-${id}`,
 				parent: options.parent,
 				annotations: options.annotations,
 				links: options.links,

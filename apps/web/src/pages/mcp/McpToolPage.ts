@@ -7,7 +7,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
-import { Option, Record, Schema } from "effect"
+import { Number as Num, Option, Record, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
 import { McpServersSearch } from "../../route/search"
@@ -145,7 +145,7 @@ export const McpToolPageNoDeps = McpToolDef.make({
 	init: ($) => $.set({ refreshVersion: 0, isReloading: false, charts: {}, callsHighlight: 0 }),
 	update: {
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshMcp.make({}))
 				.run(CompleteMcpToolReloadSpin.make({ version: refreshVersion }))

@@ -1,4 +1,5 @@
 /** The Kubernetes nodes list's fixture rows and states, shared by its baselines, parity, stories and lab. */
+import * as Num from "effect/Number"
 import type { ListNodesResponse, NodeFacetsResponse } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { InfraKubernetesNodesSearch } from "../../../route/search"
@@ -20,7 +21,7 @@ export const node = (
 	environment: "production",
 	kubeletVersion: "v1.31.0",
 	lastSeen: "2026-10-01 12:00:00",
-	cpuUsage: cpuUtilization * 4,
+	cpuUsage: Num.multiply(cpuUtilization, 4),
 	cpuAllocatable: 4,
 	cpuUtilization,
 	memoryUsage: 2e9,

@@ -7,7 +7,17 @@
 // returning a narrower answer; a partially-correct observability answer is
 // worse than a refusal, because nothing about the output says it was partial.
 
-import { Effect, Predicate, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Effect,
+	Option,
+	Predicate,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { MetricName, ServiceName, SpanId, TraceId } from "@maple/domain"
 import { MAX_LIST_RANGE_SECONDS } from "@maple/query-engine"
 import { clusterLogPatterns } from "@maple/query-engine/observability"
@@ -34,19 +44,25 @@ import { type MapleV2Client, toV2Window, unsupportedInRemote } from "./v2-client
  */
 const V2_LIST_MAX = 100
 
-const clampListLimit = (limit: number | undefined): number => Math.min(limit ?? V2_LIST_MAX, V2_LIST_MAX)
+const clampListLimit = (limit: number): number => Num.ReducerMin.combine(limit, V2_LIST_MAX)
 
 /** v2 filters take branded ids; decode rather than cast so a bad value fails here. */
 const serviceName = (value: string) => Schema.decodeSync(ServiceName)(value)
 const traceId = (value: string) => Schema.decodeSync(TraceId)(value)
 
-export const listServices = (client: MapleV2Client, p: { range: Range; environment?: string | undefined }) =>
+export const listServices = (
+	client: MapleV2Client,
+	p: { range: Range; environment: Option.Option<string> },
+) =>
 	Effect.map(
 		client.services.list({
 			query: {
 				...toV2Window(p.range),
 				limit: V2_LIST_MAX,
-				...(p.environment ? { deployment_environment: p.environment } : undefined),
+				...Option.match(p.environment, {
+					onNone: () => undefined,
+					onSome: (deployment_environment) => ({ deployment_environment }),
+				}),
 			},
 		}),
 		(list) =>
@@ -76,14 +92,20 @@ export const serviceHasTelemetry = (client: MapleV2Client, p: { service: string;
 
 export const serviceMap = (
 	client: MapleV2Client,
-	p: { range: Range; service?: string | undefined; environment?: string | undefined },
+	p: { range: Range; service: Option.Option<string>; environment: Option.Option<string> },
 ) =>
 	Effect.map(
 		client.serviceMap.retrieve({
 			query: {
 				...toV2Window(p.range),
-				...(p.service ? { service_name: serviceName(p.service) } : undefined),
-				...(p.environment ? { deployment_environment: p.environment } : undefined),
+				...Option.match(p.service, {
+					onNone: () => undefined,
+					onSome: (service) => ({ service_name: serviceName(service) }),
+				}),
+				...Option.match(p.environment, {
+					onNone: () => undefined,
+					onSome: (deployment_environment) => ({ deployment_environment }),
+				}),
 			},
 		}),
 		(map) =>
@@ -101,30 +123,28 @@ export const searchTraces = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string | undefined
-		spanName?: string | undefined
-		hasError?: boolean | undefined
-		minDurationMs?: number | undefined
-		maxDurationMs?: number | undefined
-		httpMethod?: string | undefined
-		traceId?: string | undefined
-		rootOnly?: boolean | undefined
-		environment?: string | undefined
-		limit?: number | undefined
-		offset?: number | undefined
+		service: Option.Option<string>
+		spanName: Option.Option<string>
+		hasError: boolean
+		minDurationMs: Option.Option<number>
+		maxDurationMs: Option.Option<number>
+		httpMethod: Option.Option<string>
+		environment: Option.Option<string>
+		limit: number
+		offset: number
 	},
 ) => {
 	// Local mode answers a span-name filter with a span-level scan, matching the
 	// name as a substring. /v2/traces/search only ever returns root-based
 	// summaries and matches the name exactly, so neither the rows nor the
 	// matching are what `--span-name` means here.
-	if (p.spanName) {
+	if (Option.isSome(p.spanName)) {
 		return unsupportedInRemote(
 			"span_search",
 			"filtering by span name searches individual spans by substring, and /v2/traces/search returns root spans matched on an exact name.",
 		)
 	}
-	if (p.offset !== undefined && p.offset > 0) {
+	if (p.offset > 0) {
 		return unsupportedInRemote(
 			"list_traces",
 			"/v2/traces/search paginates by opaque cursor, and the search that takes --offset has no environment filter; drop --env to page with --offset.",
@@ -138,12 +158,27 @@ export const searchTraces = (
 				limit,
 				filters: {
 					span_scope: "root",
-					...(p.service ? { service_name: serviceName(p.service) } : undefined),
+					...Option.match(p.service, {
+						onNone: () => undefined,
+						onSome: (service) => ({ service_name: serviceName(service) }),
+					}),
 					...(p.hasError ? { has_error: true } : undefined),
-					...(p.minDurationMs != null ? { min_duration_ms: p.minDurationMs } : undefined),
-					...(p.maxDurationMs != null ? { max_duration_ms: p.maxDurationMs } : undefined),
-					...(p.httpMethod ? { http_method: p.httpMethod } : undefined),
-					...(p.environment ? { deployment_environment: p.environment } : undefined),
+					...Option.match(p.minDurationMs, {
+						onNone: () => undefined,
+						onSome: (min_duration_ms) => ({ min_duration_ms }),
+					}),
+					...Option.match(p.maxDurationMs, {
+						onNone: () => undefined,
+						onSome: (max_duration_ms) => ({ max_duration_ms }),
+					}),
+					...Option.match(p.httpMethod, {
+						onNone: () => undefined,
+						onSome: (http_method) => ({ http_method }),
+					}),
+					...Option.match(p.environment, {
+						onNone: () => undefined,
+						onSome: (deployment_environment) => ({ deployment_environment }),
+					}),
 				},
 			},
 		}),
@@ -217,7 +252,7 @@ const buildSpanTree = (
 
 const TRACE_NOT_FOUND_TAG = "@maple/http/v2/TraceNotFoundError"
 
-const SEARCH_CAP_MS = MAX_LIST_RANGE_SECONDS * 1000
+const SEARCH_CAP_MS = Num.multiply(MAX_LIST_RANGE_SECONDS, 1000)
 
 /**
  * The log search windows covering a trace's own bounds, oldest first. The trace
@@ -231,12 +266,12 @@ export const traceLogWindows = (
 	start: string,
 	end: string,
 ): ReadonlyArray<{ readonly start_time: string; readonly end_time: string }> => {
-	const endMs = Date.parse(end) + 1
+	const endMs = Num.increment(Date.parse(end))
 	const from = (startMs: number): ReadonlyArray<{ start_time: string; end_time: string }> => {
-		const windowEndMs = Math.min(startMs + SEARCH_CAP_MS, endMs)
+		const windowEndMs = Num.ReducerMin.combine(Num.sum(startMs, SEARCH_CAP_MS), endMs)
 		const window = {
-			start_time: new Date(startMs).toISOString(),
-			end_time: new Date(windowEndMs).toISOString(),
+			start_time: DateTime.formatIso(DateTime.makeUnsafe(startMs)),
+			end_time: DateTime.formatIso(DateTime.makeUnsafe(windowEndMs)),
 		}
 		return windowEndMs >= endMs ? [window] : [window, ...from(windowEndMs)]
 	}
@@ -311,37 +346,43 @@ const toLogEntry = (l: {
 })
 
 const logFilters = (p: {
-	service?: string | undefined
-	severity?: string | undefined
-	search?: string | undefined
-	traceId?: string | undefined
-	environment?: string | undefined
+	service: Option.Option<string>
+	severity: Option.Option<string>
+	search: Option.Option<string>
+	traceId: Option.Option<string>
+	environment: Option.Option<string>
 }) => ({
-	...(p.service ? { service_name: serviceName(p.service) } : undefined),
-	...(p.severity ? { severity: p.severity } : undefined),
-	...(p.search ? { body_search: p.search } : undefined),
-	...(p.traceId ? { trace_id: traceId(p.traceId) } : undefined),
-	...(p.environment ? { deployment_environment: p.environment } : undefined),
+	...Option.match(p.service, {
+		onNone: () => undefined,
+		onSome: (service) => ({ service_name: serviceName(service) }),
+	}),
+	...Option.match(p.severity, { onNone: () => undefined, onSome: (severity) => ({ severity }) }),
+	...Option.match(p.search, { onNone: () => undefined, onSome: (body_search) => ({ body_search }) }),
+	...Option.match(p.traceId, { onNone: () => undefined, onSome: (id) => ({ trace_id: traceId(id) }) }),
+	...Option.match(p.environment, {
+		onNone: () => undefined,
+		onSome: (deployment_environment) => ({ deployment_environment }),
+	}),
 })
 
 export const searchLogs = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string | undefined
-		severity?: string | undefined
-		search?: string | undefined
-		traceId?: string | undefined
-		environment?: string | undefined
-		limit?: number | undefined
-		offset?: number | undefined
-		includeAttributes?: boolean | undefined
+		service: Option.Option<string>
+		severity: Option.Option<string>
+		search: Option.Option<string>
+		traceId: Option.Option<string>
+		environment: Option.Option<string>
+		limit: number
+		offset: number
+		includeAttributes: boolean
 	},
 ) => {
-	if (p.offset !== undefined && p.offset > 0) {
+	if (p.offset > 0) {
 		return unsupportedInRemote(
 			"list_logs",
-			p.includeAttributes === true
+			p.includeAttributes
 				? "/v2/logs/search paginates by opaque cursor, and the search that takes --offset returns no attributes; drop --attributes to page with --offset."
 				: "/v2/logs/search paginates by opaque cursor, and the search that takes --offset has no environment filter; drop --env to page with --offset.",
 		)
@@ -361,16 +402,17 @@ export const searchLogs = (
 			],
 			{ concurrency: 2 },
 		)
-		const total = Arr.reduce(
-			series.series,
-			0,
-			(sum, s) => sum + Arr.reduce(s.points, 0, (acc, pt) => acc + pt.value),
+		const total = Arr.reduce(series.series, 0, (sum, s) =>
+			Num.sum(
+				sum,
+				Arr.reduce(s.points, 0, (acc, pt) => Num.sum(acc, pt.value)),
+			),
 		)
 		return {
 			timeRange: p.range,
 			total,
 			logs: Arr.map(page.data, (l) =>
-				p.includeAttributes === true
+				p.includeAttributes
 					? {
 							...toLogEntry(l),
 							attributes: Rec.fromEntries(
@@ -388,16 +430,20 @@ export const mineLogPatterns = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string | undefined
-		severity?: string | undefined
-		search?: string | undefined
-		environment?: string | undefined
-		limit?: number | undefined
+		service: Option.Option<string>
+		severity: Option.Option<string>
+		search: Option.Option<string>
+		environment: Option.Option<string>
+		limit: number
 	},
 ) =>
 	Effect.map(
 		client.logs.search({
-			payload: { ...toV2Window(p.range), limit: V2_LIST_MAX, filters: logFilters(p) },
+			payload: {
+				...toV2Window(p.range),
+				limit: V2_LIST_MAX,
+				filters: logFilters({ ...p, traceId: Option.none() }),
+			},
 		}),
 		(page) => {
 			// Clustering runs over whatever the API returns. v2 caps a page at 100,
@@ -428,9 +474,9 @@ export const listMetrics = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string | undefined
-		search?: string | undefined
-		limit?: number | undefined
+		service: Option.Option<string>
+		search: Option.Option<string>
+		limit: number
 	},
 ) =>
 	Effect.map(
@@ -438,8 +484,11 @@ export const listMetrics = (
 			query: {
 				...toV2Window(p.range),
 				limit: clampListLimit(p.limit),
-				...(p.service ? { service_name: serviceName(p.service) } : undefined),
-				...(p.search ? { search: p.search } : undefined),
+				...Option.match(p.service, {
+					onNone: () => undefined,
+					onSome: (service) => ({ service_name: serviceName(service) }),
+				}),
+				...Option.match(p.search, { onNone: () => undefined, onSome: (search) => ({ search }) }),
 			},
 		}),
 		(list) =>
@@ -482,33 +531,39 @@ const TRACE_AGGREGATIONS = [
 
 type TraceGroupBy = "service" | "span_name" | "status_code" | "http_method"
 
-const traceGroupBy = (groupBy?: string): TraceGroupBy | undefined =>
+const traceGroupBy = (groupBy: string): TraceGroupBy | undefined =>
 	groupBy === "service" || groupBy === "span_name" || groupBy === "status_code" || groupBy === "http_method"
 		? groupBy
 		: undefined
 
 const traceFilters = (p: {
-	service?: string | undefined
-	spanName?: string | undefined
-	errorsOnly?: boolean | undefined
-	environment?: string | undefined
+	service: Option.Option<string>
+	spanName: Option.Option<string>
+	errorsOnly: boolean
+	environment: Option.Option<string>
 }) => ({
-	...(p.service ? { service_name: serviceName(p.service) } : undefined),
-	...(p.spanName ? { span_name: p.spanName } : undefined),
+	...Option.match(p.service, {
+		onNone: () => undefined,
+		onSome: (service) => ({ service_name: serviceName(service) }),
+	}),
+	...Option.match(p.spanName, { onNone: () => undefined, onSome: (span_name) => ({ span_name }) }),
 	...(p.errorsOnly ? { has_error: true } : undefined),
-	...(p.environment ? { deployment_environment: p.environment } : undefined),
+	...Option.match(p.environment, {
+		onNone: () => undefined,
+		onSome: (deployment_environment) => ({ deployment_environment }),
+	}),
 })
 
 export const tracesTimeseries = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string | undefined
-		spanName?: string | undefined
-		groupBy?: string | undefined
-		errorsOnly?: boolean | undefined
-		environment?: string | undefined
-		bucketSeconds?: number | undefined
+		service: Option.Option<string>
+		spanName: Option.Option<string>
+		groupBy: string
+		errorsOnly: boolean
+		environment: Option.Option<string>
+		bucketSeconds: Option.Option<number>
 	},
 ) =>
 	Effect.gen(function* () {
@@ -522,9 +577,13 @@ export const tracesTimeseries = (
 						aggregation,
 						filters,
 						...(group ? { group_by: group } : undefined),
-						...(p.bucketSeconds !== undefined && p.bucketSeconds > 0
-							? { bucket_seconds: p.bucketSeconds }
-							: undefined),
+						...Option.match(
+							Option.filter(p.bucketSeconds, (seconds) => seconds > 0),
+							{
+								onNone: () => undefined,
+								onSome: (bucket_seconds) => ({ bucket_seconds }),
+							},
+						),
 					},
 				}),
 			),
@@ -551,16 +610,16 @@ export const tracesBreakdown = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string | undefined
-		spanName?: string | undefined
-		groupBy?: string | undefined
-		limit?: number | undefined
-		errorsOnly?: boolean | undefined
-		environment?: string | undefined
+		service: Option.Option<string>
+		spanName: Option.Option<string>
+		groupBy: string
+		limit: number
+		errorsOnly: boolean
+		environment: Option.Option<string>
 	},
 ) =>
 	Effect.gen(function* () {
-		const group = traceGroupBy(p.groupBy ?? "service") ?? "service"
+		const group = traceGroupBy(p.groupBy) ?? "service"
 		const filters = traceFilters(p)
 		const results = yield* Effect.all(
 			Arr.map(TRACE_AGGREGATIONS, ([, aggregation]) =>
@@ -570,7 +629,7 @@ export const tracesBreakdown = (
 						aggregation,
 						group_by: group,
 						filters,
-						...(p.limit !== undefined && p.limit > 0 ? { limit: p.limit } : undefined),
+						...(p.limit > 0 ? { limit: p.limit } : undefined),
 					},
 				}),
 			),
@@ -597,7 +656,7 @@ export const metricTimeseries = (
 		metricType: "sum" | "gauge" | "histogram" | "exponential_histogram"
 		aggregation: "rate" | "avg"
 		bucketSeconds: number
-		service?: string | undefined
+		service: Option.Option<string>
 	},
 ) =>
 	Effect.map(
@@ -608,7 +667,10 @@ export const metricTimeseries = (
 				filters: {
 					metric_name: Schema.decodeSync(MetricName)(p.name),
 					metric_type: p.metricType,
-					...(p.service ? { service_name: serviceName(p.service) } : undefined),
+					...Option.match(p.service, {
+						onNone: () => undefined,
+						onSome: (service) => ({ service_name: serviceName(service) }),
+					}),
 				},
 				group_by: "service",
 				bucket_seconds: p.bucketSeconds,

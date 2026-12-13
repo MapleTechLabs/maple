@@ -2,6 +2,7 @@
  * Build-time checks on the emitted HTML: internal links that would redirect, and the head facts
  * the sitemap has to agree with. Pure functions plus the Astro integration that applies them.
  */
+import * as DateTime from "effect/DateTime"
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -75,7 +76,7 @@ export const sitemapEntry = (distDir, site, item) => {
 	return {
 		...item,
 		links: alternates.length > 1 ? alternates : undefined,
-		lastmod: facts?.modified ? new Date(facts.modified).toISOString() : undefined,
+		lastmod: facts?.modified ? DateTime.formatIso(DateTime.makeUnsafe(facts.modified)) : undefined,
 	}
 }
 

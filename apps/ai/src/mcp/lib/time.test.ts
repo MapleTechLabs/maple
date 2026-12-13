@@ -1,5 +1,5 @@
 import { warehouseDateTime, type WarehouseDateTime } from "@maple/query-engine"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Option, Schema, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { toInputSchema } from "../tools/registry"
 import { WarehouseTimeInput } from "@maple/query-engine"
@@ -75,8 +75,12 @@ describe("resolveTimeRange", () => {
 		const { st, et } = resolveTimeRange(undefined, undefined)
 		expect(st).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
 		expect(et).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-		const startMs = new Date(Str.replace(" ", "T")(st) + "Z").getTime()
-		const endMs = new Date(Str.replace(" ", "T")(et) + "Z").getTime()
+		const startMs =
+			Option.getOrUndefined(DateTime.make(Str.replace(" ", "T")(st) + "Z"))?.epochMilliseconds ??
+			Number.NaN
+		const endMs =
+			Option.getOrUndefined(DateTime.make(Str.replace(" ", "T")(et) + "Z"))?.epochMilliseconds ??
+			Number.NaN
 		expect((endMs - startMs) / 3_600_000).toBeCloseTo(6, 0)
 	})
 
@@ -92,8 +96,12 @@ describe("resolveTimeRange", () => {
 
 	it("preserves numeric third-arg as defaultHours (back-compat)", () => {
 		const { st, et } = resolveTimeRange(undefined, undefined, 1)
-		const startMs = new Date(Str.replace(" ", "T")(st) + "Z").getTime()
-		const endMs = new Date(Str.replace(" ", "T")(et) + "Z").getTime()
+		const startMs =
+			Option.getOrUndefined(DateTime.make(Str.replace(" ", "T")(st) + "Z"))?.epochMilliseconds ??
+			Number.NaN
+		const endMs =
+			Option.getOrUndefined(DateTime.make(Str.replace(" ", "T")(et) + "Z"))?.epochMilliseconds ??
+			Number.NaN
 		expect((endMs - startMs) / 3_600_000).toBeCloseTo(1, 0)
 	})
 

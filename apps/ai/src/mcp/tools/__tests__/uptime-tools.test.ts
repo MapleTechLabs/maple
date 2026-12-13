@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
-import { Effect, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Schema, Array as Arr } from "effect"
 import {
 	DeleteUptimeMonitorOutput,
 	ListUptimeMonitorsOutput,
@@ -178,7 +178,7 @@ describe("list_uptime_monitors", () => {
 				port: 5432,
 			}),
 		)
-		const at = Date.now() - 60_000
+		const at = DateTime.nowUnsafe().epochMilliseconds - 60_000
 		await executeSql(
 			member.testDb,
 			`UPDATE uptime_monitor_states SET status = 'down', consecutive_failures = 2,

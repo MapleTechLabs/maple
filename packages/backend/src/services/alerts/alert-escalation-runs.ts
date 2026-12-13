@@ -40,7 +40,7 @@ import {
 	OnCallSchedules,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, DateTime, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option, Schema } from "effect"
 import { queuedDeliveryEventRow } from "./alert-delivery-rows"
 
 const decodeIncidentEventId = Schema.decodeUnknownSync(AlertIncidentEventId)
@@ -219,7 +219,7 @@ export const alignDueEscalationStep = (
 					$.orgId.eq(input.orgId),
 					$.incidentId.eq(input.incidentId),
 					$.status.eq("active"),
-					$.nextStepAt.lte(input.atMs + ESCALATION_SILENCE_RECHECK_MS),
+					$.nextStepAt.lte(Num.sum(input.atMs, ESCALATION_SILENCE_RECHECK_MS)),
 				]),
 		)
 		.pipe(Effect.asVoid)
@@ -369,8 +369,8 @@ export const loadStepPeople = (
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.scheduleId.in_(...scheduleIds),
-									$.endsAt.gt(nowMs - ONCALL_LOOKAROUND_MS),
-									$.startsAt.lt(nowMs + ONCALL_LOOKAROUND_MS),
+									$.endsAt.gt(Num.subtract(nowMs, ONCALL_LOOKAROUND_MS)),
+									$.startsAt.lt(Num.sum(nowMs, ONCALL_LOOKAROUND_MS)),
 								]),
 						),
 			],
@@ -581,7 +581,9 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 				const recipients = input.recipients ?? []
 				// A step that reaches nobody is not counted as sent, and the pass moves straight on.
 				const nobody = enabledIds.length === 0 && recipients.length === 0
-				const sent = nobody ? undefined : { stepsSent: row.stepsSent + 1, lastStepAt: nowMs }
+				const sent = nobody
+					? undefined
+					: { stepsSent: Num.increment(row.stepsSent), lastStepAt: nowMs }
 				const movesOnNow = nobody && continuesPass(plan)
 				const moved = yield* write(
 					plan.next.kind === "exhausted"
@@ -625,7 +627,7 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 						Effect.annotateLogs({
 							runId: row.id,
 							incidentId: row.incidentId,
-							step: plan.stepIndex + 1,
+							step: Num.increment(plan.stepIndex),
 							chainEnded: plan.next.kind === "exhausted",
 						}),
 					)
@@ -639,10 +641,10 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 					escalation: {
 						chainId: row.chainId,
 						chainName: row.chainName,
-						step: plan.stepIndex + 1,
+						step: Num.increment(plan.stepIndex),
 						stepCount: row.stepsJson.length,
-						pass: plan.passIndex + 1,
-						passCount: row.repeatCount + 1,
+						pass: Num.increment(plan.passIndex),
+						passCount: Num.increment(row.repeatCount),
 					},
 				}
 				// A silence's catch-up at this step's due time may have gone out as a renotify, which the
@@ -731,8 +733,8 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 									},
 									dedupeKey: memberNotificationDedupeKey(
 										row.id,
-										plan.passIndex + 1,
-										plan.stepIndex + 1,
+										Num.increment(plan.passIndex),
+										Num.increment(plan.stepIndex),
 										recipient,
 									),
 									errorMessage: null,

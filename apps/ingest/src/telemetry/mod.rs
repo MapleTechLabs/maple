@@ -32,6 +32,8 @@ mod wal;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wal_crash_props;
 
 pub use breaker::{ClickHouseBreakerConfig, ClickHouseTarget, ClickHouseTargetProvider};
 pub use encode::{
@@ -41,8 +43,10 @@ pub use encode::{
 pub use wal::{PlannedFailure, WalLaneBench, WalSync, WAL_SEGMENT_MAX_BYTES};
 
 pub(crate) use encode::{
-    any_value_string, bytes_hex, empty_row_len, format_timestamp_nano, keeps_span,
-    lift_log_event_name, log_routing_key, metric_routing_key, trace_routing_key, RowKind,
+    any_value_string, bytes_hex, empty_row_len, format_timestamp_nano, is_quantile_family, keeps_span,
+    lift_log_event_name, log_routing_key, metric_routing_key, scaled_sample_rate,
+    trace_routing_key, RowKind, EXPORTED_PREFIX, QUANTILE_ATTR, SAMPLE_RATE_ATTR, SUMMARY_COUNT_SUFFIX,
+    UNKNOWN_SERVICE,
 };
 
 use breaker::ClickHouseBreakerRegistry;
@@ -253,7 +257,7 @@ impl DatasourceNames {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct TinybirdConfig {
     pub endpoint: String,
     pub token: String,
@@ -300,6 +304,49 @@ pub struct TinybirdConfig {
     pub datasource_session_events: String,
     pub datasource_product_events: String,
     pub datasource_profiles: String,
+}
+
+/// Hand-written so `token` is not one `{:?}` away from a log line.
+impl std::fmt::Debug for TinybirdConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TinybirdConfig")
+            .field("endpoint", &self.endpoint)
+            .field("token", &"[REDACTED]")
+            .field("queue_dir", &self.queue_dir)
+            .field("queue_max_bytes", &self.queue_max_bytes)
+            .field("org_queue_max_bytes", &self.org_queue_max_bytes)
+            .field("queue_channel_capacity", &self.queue_channel_capacity)
+            .field("wal_shards", &self.wal_shards)
+            .field("wal_segment_max_bytes", &self.wal_segment_max_bytes)
+            .field(
+                "wal_store_heartbeat_interval",
+                &self.wal_store_heartbeat_interval,
+            )
+            .field("queue_max_age", &self.queue_max_age)
+            .field("batch_max_rows", &self.batch_max_rows)
+            .field("batch_max_bytes", &self.batch_max_bytes)
+            .field("batch_max_wait", &self.batch_max_wait)
+            .field("export_max_attempts", &self.export_max_attempts)
+            .field("clickhouse_export_timeout", &self.clickhouse_export_timeout)
+            .field("clickhouse_breaker", &self.clickhouse_breaker)
+            .field(
+                "clickhouse_allow_private_endpoints",
+                &self.clickhouse_allow_private_endpoints,
+            )
+            .field("datasources", &self.datasources)
+            .field(
+                "datasource_session_replays",
+                &self.datasource_session_replays,
+            )
+            .field(
+                "datasource_session_replay_events",
+                &self.datasource_session_replay_events,
+            )
+            .field("datasource_session_events", &self.datasource_session_events)
+            .field("datasource_product_events", &self.datasource_product_events)
+            .field("datasource_profiles", &self.datasource_profiles)
+            .finish()
+    }
 }
 
 impl TinybirdConfig {
@@ -455,9 +502,9 @@ impl PipelineError {
 
     /// Whether this is the gateway's fault rather than the caller's.
     ///
-    /// Must stay in lockstep with `api_error_from_pipeline` in main.rs, which
-    /// maps the same split to 503 vs 429 — the two are asserted to agree in
-    /// `pipeline_error_fault_split_matches_http_status`.
+    /// In lockstep with `api_error_from_pipeline` in main.rs, whose reply gives the server
+    /// span the same status. `TooLarge` is the exception: the caller's, and an error span,
+    /// as its data is lost. Asserted in `pipeline_error_fault_split_matches_the_server_span`.
     pub fn is_server_fault(&self) -> bool {
         match self {
             Self::Backpressure(_) | Self::Throttled(_) | Self::TooLarge(_) => false,
@@ -663,7 +710,7 @@ impl RowSource<'_> {
                 plan,
                 piece,
             ),
-            Self::Logs(request) => encode_logs(datasources, org_id, request, routing_key, piece),
+            Self::Logs(request) => encode_logs(datasources, org_id, request, plan, piece),
             Self::Metrics(request) => {
                 encode_metrics(datasources, org_id, request, routing_key, piece)
             }

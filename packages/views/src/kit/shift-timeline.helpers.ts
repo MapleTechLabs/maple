@@ -1,5 +1,5 @@
 import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-client/datetime"
-import { Array as Arr, Option, Result } from "effect"
+import { Number as Num, Array as Arr, Option, Result } from "effect"
 import { toneBoxClass } from "./tone-box"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
@@ -72,7 +72,7 @@ const WEEKEND = new Set(["Sat", "Sun"])
 export const zonedDayStart = (ms: number, timeZone: string, offsetDays = 0): number => {
 	const parts = zonedDateParts(ms, timeZone)
 	return zonedPartsToEpochMs(
-		{ ...parts, day: parts.day + offsetDays, hour: 0, minute: 0, second: 0 },
+		{ ...parts, day: Num.sum(parts.day, offsetDays), hour: 0, minute: 0, second: 0 },
 		timeZone,
 	)
 }
@@ -84,22 +84,25 @@ export const placeBar = (
 	startMs: number,
 	endMs: number,
 ): Option.Option<Readonly<{ leftPct: number; widthPct: number }>> => {
-	const span = toMs - fromMs
-	const start = Math.max(startMs, fromMs)
-	const end = Math.min(endMs, toMs)
+	const span = Num.subtract(toMs, fromMs)
+	const start = Num.ReducerMax.combine(startMs, fromMs)
+	const end = Num.ReducerMin.combine(endMs, toMs)
 	return span <= 0 || end <= start
 		? Option.none()
-		: Option.some({ leftPct: ((start - fromMs) / span) * 100, widthPct: ((end - start) / span) * 100 })
+		: Option.some({
+				leftPct: Num.multiply(Num.divideUnsafe(Num.subtract(start, fromMs), span), 100),
+				widthPct: Num.multiply(Num.divideUnsafe(Num.subtract(end, start), span), 100),
+			})
 }
 
 /** The wall-clock days the range covers in `timeZone`, each clipped to the range. */
 export const timelineDays = (fromMs: number, toMs: number, timeZone: string): ReadonlyArray<TimelineDay> => {
-	const count = Math.ceil((toMs - fromMs) / 82_800_000) + 1
+	const count = Num.increment(Math.ceil(Num.divideUnsafe(Num.subtract(toMs, fromMs), 82_800_000)))
 	return Arr.flatMap(Arr.range(0, count), (offset): ReadonlyArray<TimelineDay> => {
 		const startMs = zonedDayStart(fromMs, timeZone, offset)
-		const endMs = zonedDayStart(fromMs, timeZone, offset + 1)
+		const endMs = zonedDayStart(fromMs, timeZone, Num.increment(offset))
 		// The day's first instant inside the range names it.
-		const atMs = Math.max(startMs, fromMs)
+		const atMs = Num.ReducerMax.combine(startMs, fromMs)
 		const weekday = weekdayOf(atMs, timeZone)
 		const dayOfMonth = zonedDateParts(atMs, timeZone).day
 		return Option.match(placeBar(fromMs, toMs, startMs, endMs), {
@@ -152,7 +155,7 @@ export const barRoomPct = <M>(
 				})
 			: Result.failVoid,
 	)
-	return Arr.reduce(starts, 100, (room, start) => Math.min(room, start))
+	return Arr.reduce(starts, 100, (room, start) => Num.ReducerMin.combine(room, start))
 }
 
 // Sized by the timeline's own width, so it stays narrow in a side panel on a wide screen.

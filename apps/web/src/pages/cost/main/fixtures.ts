@@ -1,5 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { ReadTopology } from "../../../queries/deployments"
+import { fleetDeployment } from "../../../lab/deployments-fixture"
 /** The Cost page on fixture cost, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
 import {
@@ -318,6 +320,7 @@ export const costFixtureData = (answers: CostAnswers) => {
 		// The chart host never loads in a fixture: the chart draws its loading state, as the baselines do.
 		LoadChartRuntime.toLayer(() => Effect.never),
 		ReadThemeColors.toLayer(() => Stream.never),
+		ReadTopology.toLayer(() => Effect.succeed([fleetDeployment()])),
 		ListRecentServiceNames.toLayer(() => Effect.succeed(LAB_TRACED_SERVICES)),
 		ListGithubCostInstallations.toLayer(() =>
 			answer(
@@ -355,18 +358,19 @@ export const costFixtureLayer = (answers: CostAnswers) =>
 		Outbox.silent,
 	)
 
-/** Whether the answers' viewer reads grants from a session: every fixture but the self-hosted one. */
-export const requiresSessionOf = (answers: CostAnswers): boolean =>
-	(answers.grants ?? grantsOfStart(answers.start)) !== "all"
+/** Dialog edits keep the viewer's access from the state that opened the dialog. */
+export const costFixtureAccess = (answers: CostAnswers) => ({
+	requiresSession: (answers.grants ?? grantsOfStart(answers.start)) !== "all",
+	canReadDeployments: answers.start === "link-service",
+})
 
 /** The page's props in the lab's org at UTC on a desktop viewport; on a session unless self-hosted. */
 export const costFixtureProps = (answers: CostAnswers) => ({
 	search: searchFor(answers.start),
-	context: fixtureNativeContext({
-		orgId: COST_ORG,
-		timeZone: "UTC",
-		requiresSession: requiresSessionOf(answers),
-	}),
+	context: {
+		...fixtureNativeContext({ orgId: COST_ORG, timeZone: "UTC" }),
+		...costFixtureAccess(answers),
+	},
 	media: DESKTOP_MEDIA,
 })
 

@@ -1,7 +1,7 @@
 // A Vercel project's error logs, clustered into message templates. Vercel's lines carry request
 // ids, tool call ids and timings, so grouping by the raw message makes one row per line.
 
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import { makeLogTemplateMiner } from "@maple/query-client/drain"
 
 /** One line from `vercelProjectErrorLogsSQL`, newest first. */
@@ -76,7 +76,7 @@ export const clusterVercelErrorLogs = (
 			clusters.set(mined.clusterId, { first: row, template: mined.templateMined, occurrences: 1 })
 		} else {
 			cluster.template = mined.templateMined
-			cluster.occurrences += 1
+			cluster.occurrences = Num.increment(cluster.occurrences)
 		}
 	}
 	const patterns = Arr.map(Array.from(clusters.values()), (cluster): VercelErrorPattern => ({

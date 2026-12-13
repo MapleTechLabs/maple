@@ -1,5 +1,5 @@
 import type { WorldCell } from "@maple/domain/http"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import * as THREE from "three"
 import { describe, expect, it } from "vitest"
 import { CELL_SIZE } from "../factory/grid"
@@ -24,6 +24,7 @@ const harness = (blocked: (cell: WorldCell) => boolean = () => false) => {
 		camera: new THREE.OrthographicCamera(),
 		size: () => ({ width: 100, height: 100 }),
 		pickMachines: (event) => (event.offsetX < 50 ? ["a"] : []),
+		activateSpot: () => false,
 		pickDuck: () => null,
 		pickGround: (event) => new THREE.Vector3(event.offsetX * CELL_SIZE, 0, 0),
 		selectedId: () => null,
@@ -32,7 +33,7 @@ const harness = (blocked: (cell: WorldCell) => boolean = () => false) => {
 		wake: () => {},
 		invalidate: () => {},
 		previewMachine: (id, position) =>
-			log.push(`preview:${id}:${position === null ? "none" : Math.round(position[0] / CELL_SIZE)}`),
+			log.push(`preview:${id}:${position === null ? "none" : Num.round(position[0] / CELL_SIZE, 0)}`),
 		holdPan: (held) => log.push(`pan:${held ? "held" : "free"}`),
 	}
 	const placement: Placement = {

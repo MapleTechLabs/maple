@@ -42,7 +42,7 @@ const drawn = (model: ServiceMapModel) =>
 		s.given(model)
 		s.loaded("windows", { window: MAP_WINDOW, facetsWindow: MAP_FACETS_WINDOW, nowMs: MAP_NOW })
 			.loaded("facets", ["production"])
-			.loaded("bundle", new MapBundleBox(TWO_SERVICES))
+			.loaded("bundle", new MapBundleBox(TWO_SERVICES, { ...MAP_WINDOW, deploymentEnv: "production" }))
 			.loaded("cloudflare", new CloudflareStatsBox({ services: [] }))
 			.loaded("planetscaleStats", new PlanetScaleStatsBox({ databases: [] }))
 			.loaded("planetscaleInventory", [])
@@ -104,6 +104,31 @@ describe("service map 3D drawn", () => {
 					s.click(sign("checkout"))
 					s.click(HtmlLocator.role("button", { name: /^Inspect connection to payments/ }))
 					s.expect(sign("payments")).toHaveAttribute("aria-pressed", "true")
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("the mail route has its own controls and returns to the selected service on exit", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = sceneUp(yield* drawn(ready()), true)
+					const button = (name: string) => HtmlLocator.role("button", { name })
+					s.click(sign("payments"))
+					s.expect(button("Play Maple Air")).toBeAbsent()
+					s.expect(button("Board the seaplane")).toExist()
+					s.mounted(MountScene3d, Scene3d.Message.ChangedFlight({ phase: "ready" }))
+					s.expect(sign("payments")).toBeAbsent()
+					s.expect(button("Customize")).toBeAbsent()
+					s.click(button("Sound off"))
+					s.expect(button("Sound on")).toExist()
+					s.click(button("Take off"))
+					s.click(button("Pause flight"))
+					s.expect(Locator.text("Flight paused")).toExist()
+					s.click(button("Resume flight"))
+					s.click(button("Exit"))
+					s.expect(sign("payments")).toHaveAttribute("aria-pressed", "true")
+					s.expect(button("Board the seaplane")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())

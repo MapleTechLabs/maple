@@ -1,5 +1,5 @@
 import { AlertRuleDocument } from "@maple/domain/http"
-import { Schema } from "effect"
+import { DateTime, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import type { AlertRuleStateRow } from "../collections/alerts"
 import { deriveRuleStatus, needsAttention, staleThresholdMs, worstState } from "./rule-status"
@@ -7,7 +7,7 @@ import { deriveRuleStatus, needsAttention, staleThresholdMs, worstState } from "
 const decodeRuleDoc = Schema.decodeUnknownSync(AlertRuleDocument)
 
 const NOW = Date.parse("2026-07-06T12:00:00.000Z")
-const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString()
+const iso = (msAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - msAgo))
 
 function makeRule(overrides: Record<string, unknown> = {}): AlertRuleDocument {
 	return decodeRuleDoc({

@@ -31,7 +31,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { OpenApi } from "effect/http-api"
 import { MapleApiV2 } from "../packages/domain/src/http/v2/api"
 
@@ -290,7 +290,7 @@ function collapseNullableUnions(doc: JsonObject): void {
 		let nullable = false
 		let collapsed = false
 
-		for (let pass = 0; pass < 8; pass++) {
+		for (let pass = 0; pass < 8; pass = Num.increment(pass)) {
 			const withoutNull = nullableInnerSchema(current)
 			if (withoutNull !== undefined) {
 				current = withoutNull
@@ -316,7 +316,7 @@ function collapseNullableUnions(doc: JsonObject): void {
 	// whatever they wrap, and every $ref to them is redirected. Iterate to a
 	// fixed point: `Union_12` wraps a number union that references `Union_11`.
 	const aliases = new Map<string, Collapsed>()
-	for (let pass = 0; pass < 8; pass++) {
+	for (let pass = 0; pass < 8; pass = Num.increment(pass)) {
 		let changed = false
 		for (const [name, rawSchema] of Object.entries(schemas)) {
 			if (aliases.has(name)) continue
@@ -345,7 +345,7 @@ function collapseNullableUnions(doc: JsonObject): void {
 		let nullable = false
 		const seen = new Set<string>()
 
-		for (let pass = 0; pass < 16; pass++) {
+		for (let pass = 0; pass < 16; pass = Num.increment(pass)) {
 			const ref = asString(current.$ref)
 			if (ref !== undefined) {
 				const name = componentNameFromRef(ref)
@@ -420,7 +420,7 @@ function nullableInnerSchema(schema: JsonObject): JsonObject | undefined {
 	if (branches === undefined || branches.length < 2) return undefined
 
 	const rest = branches.filter((branch) => branch.type !== "null")
-	if (rest.length !== branches.length - 1) return undefined
+	if (rest.length !== Num.decrement(branches.length)) return undefined
 
 	const [inner] = rest
 	if (rest.length === 1 && inner !== undefined) return mergeAnnotations(schema, inner)
@@ -701,7 +701,9 @@ function mergeDuplicateComponents(doc: JsonObject): void {
 	const renames = new Map<string, string>()
 
 	for (const [base, numbered] of groups) {
-		const members = [...numbered].sort((a, b) => a.index - b.index).map((entry) => entry.name)
+		const members = [...numbered]
+			.sort((a, b) => Num.subtract(a.index, b.index))
+			.map((entry) => entry.name)
 		const baseSchema = asObject(schemas[base])
 		const all = baseSchema === undefined ? members : [base, ...members]
 		const candidates = all.map((name) => asObject(schemas[name]))
@@ -846,5 +848,5 @@ function summarize(doc: JsonObject): { pathCount: number; schemaCount: number } 
 }
 
 function byteSize(text: string): string {
-	return `${Math.round(Buffer.byteLength(text, "utf8") / 1024)} KB`
+	return `${Num.round(Num.divideUnsafe(Buffer.byteLength(text, "utf8"), 1024), 0)} KB`
 }

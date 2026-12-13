@@ -5,9 +5,10 @@
  * to `[0, max]` so a hostile or malformed value can never inject SQL or blow
  * past the cap.
  */
+import * as Num from "effect/Number"
 export function safeUInt(value: number | undefined, fallback: number, max: number): number {
 	if (value == null || !Number.isFinite(value)) return fallback
 	const truncated = Math.trunc(value)
 	if (truncated < 0) return 0
-	return Math.min(truncated, max)
+	return Num.ReducerMin.combine(truncated, max)
 }

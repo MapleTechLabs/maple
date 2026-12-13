@@ -2,5 +2,6 @@
 // cadence does.
 
 /** `formatRefreshInterval`: `0` is off. */
+import * as Num from "effect/Number"
 export const formatRefreshInterval = (seconds: number): string =>
-	seconds === 0 ? "Off" : seconds < 60 ? `${seconds}s` : `${seconds / 60}m`
+	seconds === 0 ? "Off" : seconds < 60 ? `${seconds}s` : `${Num.divideUnsafe(seconds, 60)}m`

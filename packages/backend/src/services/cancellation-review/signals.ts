@@ -7,7 +7,7 @@
  */
 import type { CancellationReason, CancellationSnapshot, CancellationVolume } from "@maple/domain/http"
 import { WINDOW_DAYS } from "./snapshot"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export interface CancellationSignal {
 	/** The part of the snapshot the sentence is about; the report files it under that stat. */
@@ -33,15 +33,15 @@ const BILL_JUMP_RATIO = 1.5
 const BILL_JUMP_MIN_DOLLARS = 20
 
 export const totalGB = (volume: CancellationVolume): number =>
-	volume.logsGB + volume.tracesGB + volume.metricsGB
+	Num.sum(Num.sum(volume.logsGB, volume.tracesGB), volume.metricsGB)
 
 // A first charge after a $0 trial invoice is the plan starting, not the bill jumping.
 const billJumped = (billing: NonNullable<CancellationSnapshot["billing"]>): boolean =>
 	billing.lastInvoiceTotal !== null &&
 	billing.previousInvoiceTotal !== null &&
 	billing.previousInvoiceTotal > 0 &&
-	billing.lastInvoiceTotal >= billing.previousInvoiceTotal * BILL_JUMP_RATIO &&
-	billing.lastInvoiceTotal - billing.previousInvoiceTotal >= BILL_JUMP_MIN_DOLLARS
+	billing.lastInvoiceTotal >= Num.multiply(billing.previousInvoiceTotal, BILL_JUMP_RATIO) &&
+	Num.subtract(billing.lastInvoiceTotal, billing.previousInvoiceTotal) >= BILL_JUMP_MIN_DOLLARS
 
 type Visits = NonNullable<CancellationSnapshot["visits"]>
 
@@ -54,7 +54,7 @@ const unvisited = (visits: Visits): boolean =>
 
 const visitsCollapsed = (visits: Visits): boolean =>
 	visits.prior.activeDays >= VISITS_HABIT_DAYS &&
-	visits.recent.activeDays <= visits.prior.activeDays * VISITS_COLLAPSED_RATIO
+	visits.recent.activeDays <= Num.multiply(visits.prior.activeDays, VISITS_COLLAPSED_RATIO)
 
 /**
  * The reason the metrics alone support, most specific first. `unclear` is what
@@ -69,11 +69,11 @@ export const ruleReason = (snapshot: CancellationSnapshot): CancellationReason =
 	if (cancelledSameDay(snapshot)) return "same_day_cancel"
 
 	if (ingest !== null) {
-		const activeDays = ingest.recent.activeDays + ingest.prior.activeDays
+		const activeDays = Num.sum(ingest.recent.activeDays, ingest.prior.activeDays)
 		if (ingest.daysSinceLastData === null && org?.everReceivedData !== true) return "never_activated"
 		// Only for an org young enough that the two windows are its whole life:
 		// a few active days from an older org are the tail of real use.
-		const young = (plan.tenureDays ?? org?.ageDays ?? 0) <= WINDOW_DAYS * 2
+		const young = (plan.tenureDays ?? org?.ageDays ?? 0) <= Num.multiply(WINDOW_DAYS, 2)
 		if (young && activeDays > 0 && activeDays <= TRIAL_RUN_ACTIVE_DAYS) return "never_activated"
 	}
 
@@ -84,7 +84,8 @@ export const ruleReason = (snapshot: CancellationSnapshot): CancellationReason =
 	if (ingest !== null) {
 		const silent = ingest.daysSinceLastData === null || ingest.daysSinceLastData >= STOPPED_AFTER_DAYS
 		const woundDown =
-			totalGB(ingest.prior) > 0 && totalGB(ingest.recent) < totalGB(ingest.prior) * WOUND_DOWN_RATIO
+			totalGB(ingest.prior) > 0 &&
+			totalGB(ingest.recent) < Num.multiply(totalGB(ingest.prior), WOUND_DOWN_RATIO)
 		if (silent || woundDown) return "stopped_sending"
 
 		if (visits !== null && (unvisited(visits) || visitsCollapsed(visits))) return "not_engaged"
@@ -93,11 +94,11 @@ export const ruleReason = (snapshot: CancellationSnapshot): CancellationReason =
 }
 
 export const formatGB = (value: number): string =>
-	value >= 10 ? `${Math.round(value)} GB` : value >= 0.1 ? `${value.toFixed(1)} GB` : "<0.1 GB"
+	value >= 10 ? `${Num.round(value, 0)} GB` : value >= 0.1 ? `${value.toFixed(1)} GB` : "<0.1 GB"
 
 const days = (count: number): string => (count === 1 ? "1 day" : `${count} days`)
 
-export const dollars = (value: number): string => `$${value.toFixed(value % 1 === 0 ? 0 : 2)}`
+export const dollars = (value: number): string => `$${value.toFixed(Num.remainder(value, 1) === 0 ? 0 : 2)}`
 
 /** The snapshot as the sentences a person would pick out of it. Unreadable sections say nothing. */
 export const deriveSignals = (snapshot: CancellationSnapshot): ReadonlyArray<CancellationSignal> => {
@@ -126,13 +127,13 @@ export const deriveSignals = (snapshot: CancellationSnapshot): ReadonlyArray<Can
 					prior > 0 ? ` (${formatGB(prior)} the month before)` : ""
 				}`,
 			)
-		} else if (prior > 0 && recent < prior * WOUND_DOWN_RATIO) {
+		} else if (prior > 0 && recent < Num.multiply(prior, WOUND_DOWN_RATIO)) {
 			add(
 				"telemetry",
 				"concern",
 				`Telemetry wound down: ${formatGB(recent)} in the last 30 days, ${formatGB(prior)} before`,
 			)
-		} else if (prior > 0 && recent >= prior * 2) {
+		} else if (prior > 0 && recent >= Num.multiply(prior, 2)) {
 			add(
 				"telemetry",
 				"neutral",
@@ -189,7 +190,7 @@ export const deriveSignals = (snapshot: CancellationSnapshot): ReadonlyArray<Can
 	}
 
 	if (adoption !== null) {
-		const configured = adoption.dashboards + adoption.alertRules
+		const configured = Num.sum(adoption.dashboards, adoption.alertRules)
 		if (configured === 0) {
 			add("setup", "concern", "No dashboards or alert rules set up")
 		} else {

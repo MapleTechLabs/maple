@@ -17,7 +17,7 @@ import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { Icon } from "@maple/views/kit/Icon"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { formatElapsed, formatUsd, isLive, runElapsed, runTotalUsd } from "../kit/format"
 import { areasOf, gapCount, isDetailsOpen, phasesOf, verdictsOf } from "./derive"
@@ -64,7 +64,9 @@ export const RunDetails = (
 	const summary = Arr.join(
 		Arr.filter(
 			[
-				run.unitTotal === 0 ? null : `${run.unitTotal - gaps} of ${run.unitTotal} units closed`,
+				run.unitTotal === 0
+					? null
+					: `${Num.subtract(run.unitTotal, gaps)} of ${run.unitTotal} units closed`,
 				gaps === 0 || live ? null : `${gaps} ${gaps === 1 ? "gap" : "gaps"}`,
 				formatUsd(runTotalUsd(run)),
 				formatElapsed(runElapsed(run, model.nowMs)),

@@ -11,7 +11,7 @@ import type { IntegrationsPersistenceError } from "@maple/domain/http"
 import { IntegrationsPersistenceError as PersistenceError } from "@maple/domain/http"
 import { GcpServiceAccountKey } from "@maple/infra/secrets"
 import { GcpLocation } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
@@ -33,7 +33,7 @@ const ACTIVE_FILTER = 'state="ACTIVE"'
 const MAX_PAGES = 20
 const CONNECTOR_CONCURRENCY = 2
 /** A tick stops starting connectors after this long, inside its lane's budget. */
-const TICK_BUDGET_MS = 200 * 1000
+const TICK_BUDGET_MS = Num.multiply(200, 1000)
 const GLOBAL = Schema.decodeSync(GcpLocation)("global")
 const SOURCE = "security_command_center"
 
@@ -69,16 +69,16 @@ interface FeedState {
 /** Whether a connector's feed is due: never read, or older than its state allows. */
 export const sccFeedDue = (state: FeedState | undefined, now: number, pollEveryMs: number): boolean => {
 	if (state === undefined) return true
-	const age = now - state.checkedAt
+	const age = Num.subtract(now, state.checkedAt)
 	if (state.state === "not_enabled" || state.state === "denied") return age >= NOT_ENABLED_RECHECK_MS
 	// Notifications arrive as they happen; the poll is only for what one missed.
-	if (state.pushedAt !== null && now - state.pushedAt < CLOUD_SECURITY_PUSH_ALIVE_MS)
+	if (state.pushedAt !== null && Num.subtract(now, state.pushedAt) < CLOUD_SECURITY_PUSH_ALIVE_MS)
 		return age >= PUSHED_POLL_MS
 	return age >= pollEveryMs
 }
 
 /** A feed without pushes is read on every tick of its lane (every five minutes). */
-const POLL_EVERY_MS = 4 * 60 * 1000
+const POLL_EVERY_MS = Num.multiply(Num.multiply(4, 60), 1000)
 
 export interface GcpSecurityFindingsServiceApi {
 	/** No-op unless `MAPLE_GCP_SERVICE_ACCOUNT_KEY` is set. */
@@ -102,6 +102,11 @@ export class GcpSecurityFindingsService extends Context.Service<
 		const httpClient = yield* HttpClient.HttpClient
 		const serviceAccountKey = yield* GcpServiceAccountKey
 
+		const staleGeneration = Effect.as(
+			Effect.annotateCurrentSpan("maple.cloud_security.stale_generation", true),
+			null,
+		)
+
 		const pollConnector = Effect.fn("GcpSecurityFindingsService.pollConnector")(function* (
 			row: GcpConnectorRow,
 			mapleToken: Effect.Success<ReturnType<typeof fetchMapleAccessToken>>,
@@ -116,6 +121,7 @@ export class GcpSecurityFindingsService extends Context.Service<
 				orgId: row.orgId,
 				provider: "gcp" as const,
 				connectionId: row.id,
+				securityGeneration: row.securityGeneration,
 				region: GLOBAL,
 				source: SOURCE,
 			} as const
@@ -152,7 +158,7 @@ export class GcpSecurityFindingsService extends Context.Service<
 									return Effect.succeed({ results, complete: true })
 								return left <= 1
 									? Effect.succeed({ results, complete: false })
-									: page(body.nextPageToken, left - 1, results)
+									: page(body.nextPageToken, Num.decrement(left), results)
 							}),
 						)
 					return yield* page(undefined, MAX_PAGES, [])
@@ -161,7 +167,7 @@ export class GcpSecurityFindingsService extends Context.Service<
 			if (listing._tag === "Failure") {
 				const state = sccStateOfError(listing.failure)
 				yield* Effect.annotateCurrentSpan({ "maple.cloud_security.state": state })
-				yield* record(state, null, listing.failure.message)
+				if (!(yield* record(state, null, listing.failure.message))) return yield* staleGeneration
 				return { failed: state === "failing", findings: 0, resolved: 0 } satisfies ConnectorPoll
 			}
 			const { results, complete } = listing.success
@@ -169,17 +175,14 @@ export class GcpSecurityFindingsService extends Context.Service<
 				Option.toArray(
 					Option.map(readSccFinding(raw, row.scopeId, now), (read) => ({
 						...read.finding,
-						orgId: row.orgId,
-						provider: "gcp" as const,
-						connectionId: row.id,
+						...feed,
 						accountId: read.accountId,
 						region: read.region,
-						source: SOURCE,
 					})),
 				),
 			)
 			const syncedAt = yield* Clock.currentTimeMillis
-			yield* store.upsertFindings(writes, syncedAt)
+			if (!(yield* store.upsertFindings(writes, syncedAt))) return yield* staleGeneration
 			// Only a whole listing says what closed; a cut one leaves the rest to the next poll.
 			const resolved = complete
 				? yield* store.resolve(
@@ -193,13 +196,17 @@ export class GcpSecurityFindingsService extends Context.Service<
 						readStartedAt,
 					)
 				: 0
-			yield* store.pruneClosed(row.orgId, now - CLOSED_FINDING_RETENTION_MS)
-			const cursorAt = Arr.reduce(writes, 0, (max, write) => Math.max(max, write.providerUpdatedAt))
-			yield* record(
+			// A failed cleanup must leave the poll due, even when push delivery is healthy.
+			yield* store.pruneClosed(feed, Num.subtract(now, CLOSED_FINDING_RETENTION_MS))
+			const cursorAt = Arr.reduce(writes, 0, (max, write) =>
+				Num.ReducerMax.combine(max, write.providerUpdatedAt),
+			)
+			const recorded = yield* record(
 				"enabled",
 				cursorAt === 0 ? null : cursorAt,
 				complete ? null : `Read the first ${MAX_PAGES} pages only.`,
 			)
+			if (!recorded) return yield* staleGeneration
 			yield* Effect.annotateCurrentSpan({
 				"maple.cloud_security.findings": writes.length,
 				"maple.cloud_security.resolved": resolved,
@@ -239,7 +246,8 @@ export class GcpSecurityFindingsService extends Context.Service<
 				due,
 				(row) =>
 					Effect.gen(function* () {
-						if ((yield* Clock.currentTimeMillis) - now >= TICK_BUDGET_MS) return null
+						const currentTimeMs = yield* Clock.currentTimeMillis
+						if (Num.subtract(currentTimeMs, now) >= TICK_BUDGET_MS) return null
 						return yield* pollConnector(row, mapleToken, now)
 					}),
 				{
@@ -253,8 +261,8 @@ export class GcpSecurityFindingsService extends Context.Service<
 			return {
 				connectors: done.length,
 				failedConnectors: Arr.filter(done, (poll) => poll.failed).length,
-				findings: Arr.reduce(done, 0, (sum, poll) => sum + poll.findings),
-				resolved: Arr.reduce(done, 0, (sum, poll) => sum + poll.resolved),
+				findings: Arr.reduce(done, 0, (sum, poll) => Num.sum(sum, poll.findings)),
+				resolved: Arr.reduce(done, 0, (sum, poll) => Num.sum(sum, poll.resolved)),
 			} satisfies GcpSecurityPollSummary
 		}).pipe(
 			// Maple's own sign-in failing is a deployment problem: logged, and the tick reports idle.

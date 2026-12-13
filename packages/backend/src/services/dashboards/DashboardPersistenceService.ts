@@ -22,7 +22,7 @@ import { dataSourceRawSql, parseStoredDashboard, stampCurrentVersion } from "@ma
 import { dashboardTimeBoundIssue } from "@maple/domain/raw-sql"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Dashboards, DashboardVersions, type DashboardVersionRow } from "@maple/db/tables"
-import { DateTime, Clock, Effect, Layer, Option, Schema, Context, Array as Arr } from "effect"
+import { Number as Num, DateTime, Clock, Effect, Layer, Option, Schema, Context, Array as Arr } from "effect"
 import { randomUUID } from "node:crypto"
 import type { MapleDb } from "@maple/db/client"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -202,7 +202,7 @@ const validatePayload = Effect.fnUntraced(function* (
 })
 
 const createDashboardDocument = (portableDashboard: PortableDashboardDocument, nowMillis: number) => {
-	const now = new Date(nowMillis).toISOString()
+	const now = DateTime.formatIso(DateTime.makeUnsafe(nowMillis))
 
 	// A document is a portable document plus identity and timestamps, so spread
 	// the portable one rather than naming its fields: a field added to
@@ -226,7 +226,7 @@ const versionRowToSummary = (row: DashboardVersionRow): DashboardVersionSummary 
 		changeKind: row.changeKind as DashboardVersionSummary["changeKind"],
 		changeSummary: row.changeSummary ?? null,
 		sourceVersionId: row.sourceVersionId ?? null,
-		createdAt: decodeIsoDateTimeStringSync(new Date(row.createdAt).toISOString()),
+		createdAt: decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(row.createdAt))),
 		createdBy: row.createdBy,
 	})
 
@@ -399,7 +399,7 @@ export class DashboardPersistenceService extends Context.Service<
 					latestRow !== undefined &&
 					latestRow.createdBy === userId &&
 					latestRow.changeKind === kind &&
-					now - latestRow.createdAt < COALESCE_WINDOW_MS
+					Num.subtract(now, latestRow.createdAt) < COALESCE_WINDOW_MS
 
 				if (canCoalesce && latestRow !== undefined) {
 					yield* db.run(
@@ -410,7 +410,7 @@ export class DashboardPersistenceService extends Context.Service<
 					return
 				}
 
-				const versionNumber = (latestRow?.versionNumber ?? 0) + 1
+				const versionNumber = Num.increment(latestRow?.versionNumber ?? 0)
 
 				yield* db.run(
 					PG.insertInto(DashboardVersions).values({
@@ -500,12 +500,12 @@ export class DashboardPersistenceService extends Context.Service<
 							[$.updatedAt, "desc"],
 							[$.id, "desc"],
 						])
-						.limit(page.limit + 1),
+						.limit(Num.increment(page.limit)),
 				),
 			)
 
 			const pageRows = rows.slice(0, page.limit)
-			const last = pageRows[pageRows.length - 1]
+			const last = pageRows[Num.decrement(pageRows.length)]
 			// The cursor follows the last row read, decodable or not, so a skipped row never stalls paging.
 			const next =
 				rows.length > page.limit && last !== undefined
@@ -555,7 +555,7 @@ export class DashboardPersistenceService extends Context.Service<
 									payloadJson,
 									updatedAt,
 									updatedBy: userId,
-									version: expectedVersion + 1,
+									version: Num.increment(expectedVersion),
 								})
 								.where(($) => [
 									$.orgId.eq(orgId),
@@ -673,11 +673,14 @@ export class DashboardPersistenceService extends Context.Service<
 
 				const document = txid === undefined ? next : new DashboardDocument({ ...next, txid })
 				// writeVersioned committed `current.version + 1`.
-				return { document, version: current.version + 1 } satisfies StoredDashboard
+				return { document, version: Num.increment(current.version) } satisfies StoredDashboard
 			})
 
 			return yield* attempt.pipe(
-				Effect.retry({ times: MUTATE_MAX_ATTEMPTS - 1, while: (error) => error === conflict }),
+				Effect.retry({
+					times: Num.decrement(MUTATE_MAX_ATTEMPTS),
+					while: (error) => error === conflict,
+				}),
 			)
 		})
 
@@ -740,7 +743,7 @@ export class DashboardPersistenceService extends Context.Service<
 			yield* Effect.annotateCurrentSpan({ orgId, "maple.dashboard.id": dashboardId })
 			yield* ensureDashboardExists(orgId, dashboardId)
 
-			const limit = Math.min(options.limit ?? 50, 200)
+			const limit = Num.ReducerMin.combine(options.limit ?? 50, 200)
 			const before = options.before
 			const rows: ReadonlyArray<DashboardVersionRow> = yield* dbExecute((db) =>
 				db.run(
@@ -752,7 +755,7 @@ export class DashboardPersistenceService extends Context.Service<
 							before !== undefined ? $.versionNumber.lt(before) : undefined,
 						])
 						.orderBy(["versionNumber", "desc"])
-						.limit(limit + 1),
+						.limit(Num.increment(limit)),
 				),
 			)
 

@@ -2,8 +2,9 @@
 //! Data Firehose's HTTP endpoint destination) to an OTLP metrics request Maple
 //! stores.
 //!
-//! CloudWatch sends every metric as a Summary, which the native encoder drops,
-//! so each summary point is expanded into gauges and delta sums.
+//! CloudWatch sends every metric as a Summary of one period's statistics. The
+//! native encoder stores a summary as cumulative totals, which these are not,
+//! so each summary point is expanded here into gauges and delta sums.
 
 use std::collections::HashMap;
 

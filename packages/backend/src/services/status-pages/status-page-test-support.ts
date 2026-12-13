@@ -1,5 +1,5 @@
 // Seeds status pages, monitors and incidents for the status-pages tests.
-import { Effect, Ref, Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Effect, Ref, Schema, Array as Arr } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { OrgId, StatusPageId } from "@maple/primitives"
 import { DnsLookupError, type DnsTxtResolverApi } from "@maple/backend/platform/DnsTxtResolver"
@@ -48,7 +48,7 @@ export const DAY_MS = 86_400_000
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const sql = (testDb: TestDb, text: string, params: unknown[]) =>
 	Effect.promise(() => executeSql(testDb, text, params))
 
@@ -88,7 +88,7 @@ export const seedPage = (
 			input.publishedRevision ?? 0,
 			input.publishedAt === undefined || input.publishedAt === null ? null : iso(input.publishedAt),
 			USER,
-			iso(NOW - DAY_MS),
+			iso(Num.subtract(NOW, DAY_MS)),
 			input.publishAttemptedAt === undefined || input.publishAttemptedAt === null
 				? null
 				: iso(input.publishAttemptedAt),
@@ -126,7 +126,7 @@ export const seedMonitor = (
 			}),
 			input.alertRuleId ?? null,
 			USER,
-			iso(NOW - DAY_MS),
+			iso(Num.subtract(NOW, DAY_MS)),
 			input.kind ?? "http",
 			input.enabled ?? true,
 		],
@@ -194,7 +194,7 @@ export const seedComponent = (
 			input.monitorId ?? null,
 			input.manualStatus ?? null,
 			input.showUptime ?? true,
-			iso(NOW - DAY_MS),
+			iso(Num.subtract(NOW, DAY_MS)),
 		],
 	)
 
@@ -363,7 +363,7 @@ export const seedCustomDomain = (
 			input.lastCheckedAt === undefined || input.lastCheckedAt === null
 				? null
 				: iso(input.lastCheckedAt),
-			iso(input.createdAt ?? NOW - DAY_MS),
+			iso(input.createdAt ?? Num.subtract(NOW, DAY_MS)),
 		],
 	)
 
@@ -394,7 +394,7 @@ export const seedAlertIncident = (
 			ORG,
 			input.ruleId ?? SecureRandom.uuidV4Unsafe(),
 			input.status,
-			iso(input.firstTriggeredAt ?? NOW - DAY_MS),
-			input.status === "resolved" ? iso(NOW - 60_000) : null,
+			iso(input.firstTriggeredAt ?? Num.subtract(NOW, DAY_MS)),
+			input.status === "resolved" ? iso(Num.subtract(NOW, 60_000)) : null,
 		],
 	)

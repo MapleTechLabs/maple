@@ -7,7 +7,7 @@ import type {
 	DataSourceDriverError,
 } from "@maple/domain/data-sources"
 import { DataSourceQueryError } from "@maple/domain/data-sources"
-import { Array as Arr, Effect, Layer, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, String as Str } from "effect"
 import {
 	DataSourceCallBudget,
 	DataSourceDrivers,
@@ -105,7 +105,7 @@ const sqlDriver = (world: DataSourceWorld) =>
 				summary: { _tag: "sql", sql: query._tag === "sql" ? query.sql : "" },
 				run: () =>
 					Effect.suspend(() => {
-						world.runs += 1
+						world.runs = Num.increment(world.runs)
 						return world.failWith === undefined
 							? Effect.succeed({
 									columns: [
@@ -170,7 +170,7 @@ const apiDriver = (world: DataSourceWorld) =>
 				},
 				run: () =>
 					Effect.sync(() => {
-						world.runs += 1
+						world.runs = Num.increment(world.runs)
 						return {
 							columns: [{ name: "count", type: "number" }],
 							rows: [{ count: 17 }],

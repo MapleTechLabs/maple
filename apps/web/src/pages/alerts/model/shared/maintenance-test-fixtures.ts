@@ -1,6 +1,6 @@
 import { AlertMaintenanceWindowId, AlertRuleId, AlertSilenceId } from "@maple/domain/http"
 import type { V2AlertMaintenanceWindow, V2AlertSilence } from "@maple/domain/http/v2"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { msIso } from "../../../../kit/alert-time"
 import { NOW, ruleId } from "../../../../kit/alert-test-rows"
 
@@ -29,8 +29,8 @@ const base = (n: number): V2AlertMaintenanceWindow => ({
 	enabled: true,
 	next_occurrence: null,
 	created_by: "user_1",
-	created_at: msIso(NOW - 7 * 24 * 60 * MIN),
-	updated_at: msIso(NOW - 7 * 24 * 60 * MIN),
+	created_at: msIso(Num.subtract(NOW, Num.multiply(Num.multiply(Num.multiply(7, 24), 60), MIN))),
+	updated_at: msIso(Num.subtract(NOW, Num.multiply(Num.multiply(Num.multiply(7, 24), 60), MIN))),
 })
 
 /** Weekly, Mon and Thu at 02:00 Berlin for 2h; the next one is Monday's. */
@@ -41,8 +41,8 @@ export const weeklyWindow: V2AlertMaintenanceWindow = {
 	matchers: { services: ["checkout", "payments"], environments: ["production"] },
 	next_occurrence: {
 		// Monday 2026-10-05 02:00 in Berlin (CEST) is 00:00 UTC.
-		starts_at: msIso(NOW + 84 * 60 * MIN),
-		ends_at: msIso(NOW + 86 * 60 * MIN),
+		starts_at: msIso(Num.sum(NOW, Num.multiply(Num.multiply(84, 60), MIN))),
+		ends_at: msIso(Num.sum(NOW, Num.multiply(Num.multiply(86, 60), MIN))),
 	},
 }
 
@@ -51,9 +51,16 @@ export const runningWindow: V2AlertMaintenanceWindow = {
 	...base(2),
 	name: "Checkout v3 migration",
 	matchers: { rule_ids: [Schema.decodeSync(AlertRuleId)(ruleId(1))], environments: ["production"] },
-	schedule: { type: "once", starts_at: msIso(NOW - 30 * MIN), ends_at: msIso(NOW + 90 * MIN) },
+	schedule: {
+		type: "once",
+		starts_at: msIso(Num.subtract(NOW, Num.multiply(30, MIN))),
+		ends_at: msIso(Num.sum(NOW, Num.multiply(90, MIN))),
+	},
 	exclude_from_baselines: true,
-	next_occurrence: { starts_at: msIso(NOW - 30 * MIN), ends_at: msIso(NOW + 90 * MIN) },
+	next_occurrence: {
+		starts_at: msIso(Num.subtract(NOW, Num.multiply(30, MIN))),
+		ends_at: msIso(Num.sum(NOW, Num.multiply(90, MIN))),
+	},
 }
 
 /** A one-off window that ran last week. */
@@ -63,8 +70,13 @@ export const endedWindow: V2AlertMaintenanceWindow = {
 	matchers: { tags: ["infra"] },
 	schedule: {
 		type: "once",
-		starts_at: msIso(NOW - 6 * 24 * 60 * MIN),
-		ends_at: msIso(NOW - 6 * 24 * 60 * MIN + 4 * 60 * MIN),
+		starts_at: msIso(Num.subtract(NOW, Num.multiply(Num.multiply(Num.multiply(6, 24), 60), MIN))),
+		ends_at: msIso(
+			Num.sum(
+				Num.subtract(NOW, Num.multiply(Num.multiply(Num.multiply(6, 24), 60), MIN)),
+				Num.multiply(Num.multiply(4, 60), MIN),
+			),
+		),
 	},
 	exclude_from_baselines: false,
 	next_occurrence: null,
@@ -111,8 +123,8 @@ export const silenceOf = (
 	reason: fields.reason,
 	matchers: fields.matchers ?? fields.window?.matchers ?? { services: ["checkout"] },
 	status: fields.endMin <= 0 ? "ended" : fields.startMin > 0 ? "scheduled" : "active",
-	starts_at: msIso(NOW + fields.startMin * MIN),
-	ends_at: msIso(NOW + fields.endMin * MIN),
+	starts_at: msIso(Num.sum(NOW, Num.multiply(fields.startMin, MIN))),
+	ends_at: msIso(Num.sum(NOW, Num.multiply(fields.endMin, MIN))),
 	maintenance_window_id: fields.window?.id ?? null,
 	created_by: "user_1",
 	created_at: msIso(NOW),
@@ -135,8 +147,8 @@ export const silencesWithWindows: ReadonlyArray<V2AlertSilence> = [
 	}),
 	silenceOf(4, {
 		reason: "Maintenance: Nightly database backup (Snapshot and vacuum)",
-		startMin: -(12 * 60),
-		endMin: -(10 * 60),
+		startMin: -Num.multiply(12, 60),
+		endMin: -Num.multiply(10, 60),
 		window: weeklyWindow,
 	}),
 ]

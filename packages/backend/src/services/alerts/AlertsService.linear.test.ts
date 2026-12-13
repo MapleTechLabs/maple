@@ -3,7 +3,13 @@ import { ConfigProvider, Duration, Effect, Layer, Schema, Array as Arr, Option }
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { LinearIssueTracker } from "./LinearIssueTracker"
@@ -14,6 +20,7 @@ import {
 	asOrgId,
 	asUserId,
 	createErrorRateRule,
+	insertDeliveryEventRow,
 	makeLayer,
 	makeWarehouseStub,
 	tracesRow,
@@ -300,6 +307,98 @@ describe("AlertsService with a Linear destination", () => {
 				1,
 			)
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: linear.fetch })))
+	})
+
+	it.effect("files a late ticket resolved and never sends it an all-clear", () => {
+		const testDb = createTestDb(trackedDbs)
+		const linear = linearServer()
+		const orgId = asOrgId("org_linear_late")
+		const userId = asUserId("user_linear")
+		const incidentId = "00000000-0000-4000-8000-000000000901"
+		const fixedTime = DEFAULT_CLOCK_EPOCH_MS
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			yield* connectLinear(testDb, linear.fetch, orgId)
+			const alerts = yield* alertServices
+			const destination = yield* alerts.createDestination(
+				orgId,
+				userId,
+				adminGrants,
+				new LinearAlertDestinationConfig({
+					type: "linear",
+					name: "Engineering triage",
+					teamId: "team_1",
+				}),
+			)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			// Break the rule's stored query so the tick queues nothing of its own.
+			yield* Effect.promise(() =>
+				executeSql(testDb, "update alert_rules set query_spec_json = '{}'::jsonb where id = $1", [
+					rule.id,
+				]),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO alert_incidents
+					   (id, org_id, rule_id, incident_key, rule_name, group_key, signal_type, severity, status,
+					    comparator, threshold, first_triggered_at, last_triggered_at, resolved_at, dedupe_key,
+					    created_at, updated_at)
+					 VALUES ($1, $2, $3, 'k', 'Checkout error rate', '__total__', 'error_rate', 'warning',
+					    'resolved', 'gt', 5, to_timestamp($4 / 1000.0), to_timestamp($4 / 1000.0),
+					    to_timestamp($5 / 1000.0), 'dedupe-late-ticket', to_timestamp($4 / 1000.0),
+					    to_timestamp($4 / 1000.0))`,
+					[incidentId, orgId, rule.id, fixedTime - 120_000, fixedTime - 30_000],
+				),
+			)
+			yield* Effect.promise(() =>
+				insertDeliveryEventRow(testDb, {
+					id: "00000000-0000-4000-8000-000000000902",
+					orgId,
+					incidentId,
+					ruleId: rule.id,
+					destinationId: destination.id,
+					deliveryKey: "late-ticket",
+					eventType: "trigger",
+					attemptNumber: 2,
+					status: "queued",
+					scheduledAt: fixedTime - 500,
+					payloadJson: JSON.stringify({
+						eventType: "trigger",
+						incidentId,
+						dedupeKey: "dedupe-late-ticket",
+						rule: { id: rule.id, name: "Checkout error rate", severity: "warning" },
+					}),
+				}),
+			)
+			yield* Effect.forEach(
+				Arr.range(1, 3),
+				() => alerts.runSchedulerTick().pipe(Effect.andThen(TestClock.adjust(Duration.minutes(1)))),
+				{ discard: true },
+			)
+			const named = (name: string) =>
+				Arr.filter(linear.operations, (operation) => operation.name === name)
+			assert.lengthOf(named("MapleIssueCreate"), 1)
+			// Filing it late posts its own resolved note; nothing after it comments again.
+			const comments = named("MapleComment")
+			assert.lengthOf(comments, 1)
+			assert.include(
+				String(Option.getOrThrow(Arr.head(comments)).variables.input?.body),
+				"resolved before",
+			)
+			const allClears = yield* Effect.promise(() =>
+				queryFirstRow<{ count: number }>(
+					testDb,
+					"SELECT count(*)::int AS count FROM alert_delivery_events WHERE event_type = 'resolve'",
+					[],
+				),
+			)
+			assert.strictEqual(allClears?.count, 0)
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: [] }), { fetch: linear.fetch }),
+			),
+		)
 	})
 
 	it.effect("opens no issue and sends no comment when the org switched both off", () => {

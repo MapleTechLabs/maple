@@ -8,7 +8,7 @@
 import { chatActionControlId, type ChatActionToken } from "../../action-token"
 import type { ChatAlertBlock, ChatBlock, ChatToolActivity } from "../../render/blocks"
 import { truncate as clamp } from "@maple/strings"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, String as Str } from "effect"
 
 /** A button on an embed. Pressing it sends the bot an `interaction.create` carrying `id`. */
 export interface HazelEmbedAction {
@@ -223,7 +223,7 @@ const renderParts = (
 				break
 			case "page": {
 				const page = pages[pageIndex]
-				pageIndex += 1
+				pageIndex = Num.increment(pageIndex)
 				if (page === undefined) lines.push(block.fallback)
 				else embeds.push({ html: page })
 				break
@@ -299,7 +299,9 @@ const alertEmbed = (block: ChatAlertBlock): HazelEmbed => {
 		...(fields.length === 0 ? undefined : { fields }),
 		...(block.imageUrl === null ? undefined : { image: { url: block.imageUrl } }),
 		...(footer === "" ? undefined : { footer: { text: clamp(footer, MAX_FOOTER_CHARS) } }),
-		...(block.sentAtMs === null ? undefined : { timestamp: new Date(block.sentAtMs).toISOString() }),
+		...(block.sentAtMs === null
+			? undefined
+			: { timestamp: DateTime.formatIso(DateTime.makeUnsafe(block.sentAtMs)) }),
 	}
 }
 

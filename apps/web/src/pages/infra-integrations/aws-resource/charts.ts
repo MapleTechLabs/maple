@@ -1,5 +1,5 @@
 import { AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
-import { Array as Arr, Record as Rec, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import type { MetricChart } from "../model/kit/metric-charts"
 import type { BucketPoint } from "../model/aws/data"
 
@@ -20,7 +20,11 @@ export const bucketRows = (
 				const metric = metrics.get(point.metric)
 				if (metric === undefined) return []
 				const value =
-					metric.table === "sum" ? point.total : point.samples > 0 ? point.total / point.samples : 0
+					metric.table === "sum"
+						? point.total
+						: point.samples > 0
+							? Num.divideUnsafe(point.total, point.samples)
+							: 0
 				return [[metric.key, value] as const]
 			}),
 		),
@@ -32,11 +36,11 @@ const pick =
 	(key: string, scale = 1) =>
 	(row: BucketRow): number | null => {
 		const value = row.values[key]
-		return value === undefined ? null : value * scale
+		return value === undefined ? null : Num.multiply(value, scale)
 	}
 
 /** CloudWatch percents as shares of 1, which the percent unit formats. */
-const PERCENT = 1 / 100
+const PERCENT = Num.divideUnsafe(1, 100)
 
 export const CHARTS = {
 	ecs: [
@@ -110,10 +114,10 @@ export const figureOf = (
 		return value === undefined ? [] : [value]
 	})
 	if (Option.isNone(metric) || values.length === 0) return null
-	const total = Arr.reduce(values, 0, (sum, value) => sum + value)
+	const total = Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value))
 	return {
-		value: metric.value.table === "sum" ? total : total / values.length,
-		peak: Math.max(...values),
+		value: metric.value.table === "sum" ? total : Num.divideUnsafe(total, values.length),
+		peak: Num.ReducerMax.combineAll(values),
 		trend: values.slice(-28),
 	}
 }

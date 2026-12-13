@@ -3,7 +3,12 @@ import { type Model } from "./chart"
 import { ChartSpec, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { resolveColor, type ThemeColors } from "./theme-colors"
 import { type RateBasis, SERIES_FALLBACK_COLOR, seriesColorTokens, seriesDefinitionsOf } from "./timeseries"
-import { hiddenChartKeys, type TimeseriesLegendInputs } from "./timeseries-legend"
+import {
+	focusedChartKey,
+	hiddenChartKeys,
+	type SeriesMark,
+	type TimeseriesLegendInputs,
+} from "./timeseries-legend"
 
 // The query-builder area chart with a hidden, bottom or right legend.
 // TODO(legend): the hoisted header legend is not ported.
@@ -12,6 +17,7 @@ import { hiddenChartKeys, type TimeseriesLegendInputs } from "./timeseries-legen
 export const AREA_CHART_TOKENS = [
 	"--border",
 	"--background",
+	"--foreground",
 	"var(--chart-1)",
 	"var(--chart-p50)",
 	"var(--chart-p95)",
@@ -37,8 +43,15 @@ export interface AreaChartInputs {
 	readonly nowMs: number
 	readonly className?: string
 	readonly showTooltip?: boolean
-	/** `visible` under the plot, `right` beside it; otherwise the legend hoists (nothing here). */
-	readonly legend?: "hidden" | "visible" | "right"
+	/** `visible` under the plot, `top` above it, `right` beside it; otherwise the legend hoists (nothing here). */
+	readonly legend?: "hidden" | "visible" | "right" | "top"
+	readonly legendClickAction?: "hide" | "isolate" | undefined
+	/** A mark beside each series' name in the compact legend, by the series' label. */
+	readonly seriesMarks?: Readonly<Record<string, SeriesMark>> | undefined
+	/** Optional compact secondary text beside each series' name (e.g. share "%"). */
+	readonly seriesSecondary?: Readonly<Record<string, string>> | undefined
+	/** Label shown in the tooltip heading for partial/in-flight buckets (defaults to "so far"). */
+	readonly partialBadge?: string | undefined
 	/** Lines instead of bands. */
 	readonly mark?: "area" | "line"
 	readonly stacked?: boolean
@@ -48,7 +61,7 @@ export interface AreaChartInputs {
 	readonly seriesStats?: boolean
 	/** Thresholds, log scale and soft bounds. */
 	readonly axis?: TimeseriesAxisSpec | undefined
-	/** Tooltip names by series key; the colour and legend still follow the key. */
+	/** Tooltip and legend names by series key; the colour and what a series hides by still follow the key. */
 	readonly seriesLabels?: Readonly<Record<string, string>> | undefined
 	/** Report the plot's geometry (`Chart.Model.plot`) for an overlay the page draws beside the chart. */
 	readonly reportPlot?: boolean
@@ -76,7 +89,10 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 	const series = Arr.map(definitions, (definition) => ({
 		key: definition.chartKey,
 		label: definition.rawKey,
+		name: inputs.seriesLabels?.[definition.rawKey],
 		color: colors[definition.chartKey] ?? SERIES_FALLBACK_COLOR,
+		mark: inputs.seriesMarks?.[definition.rawKey],
+		secondary: inputs.seriesSecondary?.[definition.rawKey],
 	}))
 	const legend: TimeseriesLegendInputs = {
 		series,
@@ -87,7 +103,10 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 		nowMs: inputs.nowMs,
 		legend: inputs.legend,
 		seriesStats: inputs.seriesStats === true,
+		clickAction: inputs.legendClickAction,
 	}
+	const focusedKey = focusedChartKey(model, definitions)
+	const foreground = resolveColor(inputs.theme, "--foreground", "")
 	const spec = areaSpec(inputs.data, {
 		colors,
 		hidden: hiddenChartKeys(model.hiddenKeys, definitions),
@@ -95,7 +114,10 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 		chrome: {
 			border: resolveColor(inputs.theme, "--border"),
 			background: resolveColor(inputs.theme, "--background"),
+			...(foreground === "" ? undefined : { foreground }),
 		},
+		...(focusedKey === null ? undefined : { focusedKey }),
+		...(inputs.partialBadge === undefined ? undefined : { partialBadge: inputs.partialBadge }),
 		unit: inputs.unit ?? null,
 		...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
 		timeZone: inputs.timeZone ?? null,

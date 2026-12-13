@@ -1,5 +1,5 @@
 import type { Ecosystem } from "./types.ts"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 
 interface SemVer {
 	readonly major: string
@@ -22,7 +22,7 @@ const isNumeric = (id: string): boolean => /^\d+$/.test(id)
 const compareNumeric = (a: string, b: string): number => {
 	const x = Str.replace(/^0+(?=\d)/, "")(a)
 	const y = Str.replace(/^0+(?=\d)/, "")(b)
-	return x.length !== y.length ? x.length - y.length : x < y ? -1 : x > y ? 1 : 0
+	return x.length !== y.length ? Num.subtract(x.length, y.length) : x < y ? -1 : x > y ? 1 : 0
 }
 
 /** SemVer 2.0 rule 11: numeric < alphanumeric, numbers numerically, text by ASCII, more fields wins. */
@@ -35,11 +35,11 @@ const compareIdentifier = (a: string, b: string): number => {
 }
 
 const comparePrerelease = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): number => {
-	if (a.length === 0 || b.length === 0) return b.length - a.length
+	if (a.length === 0 || b.length === 0) return Num.subtract(b.length, a.length)
 	return Option.match(
 		Arr.findFirstIndex(a, (id, i) => i < b.length && compareIdentifier(id, b[i] ?? "") !== 0),
 		{
-			onNone: () => a.length - b.length,
+			onNone: () => Num.subtract(a.length, b.length),
 			onSome: (differing) => compareIdentifier(a[differing] ?? "", b[differing] ?? ""),
 		},
 	)
@@ -80,7 +80,7 @@ const compareWith =
 		if (x === undefined || y === undefined) {
 			return x === undefined && y === undefined ? ifBothInvalid(a, b) : x === undefined ? -1 : 1
 		}
-		return Math.sign(compareParsed(x, y))
+		return Num.sign(compareParsed(x, y))
 	}
 
 const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)

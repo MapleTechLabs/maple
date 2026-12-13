@@ -9,7 +9,7 @@
 )]
 
 use bytes::Bytes;
-use maple_ingest::telemetry::{encode_frames, DatasourceNames, RowSource, SamplingPolicy};
+use maple_ingest::telemetry::{encode_pieces, DatasourceNames, RowSource, SamplingPolicy};
 use std::collections::BTreeMap;
 
 #[path = "support/random.rs"]
@@ -35,8 +35,14 @@ fn by_datasource(frames: impl IntoIterator<Item = (String, Vec<u8>)>) -> BTreeMa
     rows
 }
 
+/// When every request in these tests was received: a log with no time is stored at it.
+const RECEIVED: u64 = 1_763_200_000_000_000_000;
+
 fn encoded(org_id: &str, source: RowSource<'_>, piece_bytes: u64) -> BTreeMap<String, Vec<u8>> {
-    let frames = encode_frames(org_id, source, piece_bytes).unwrap();
+    let mut plan = source.plan(org_id, piece_bytes);
+    plan.received_unix_nano = RECEIVED;
+    let mut frames = Vec::new();
+    encode_pieces(org_id, source, &plan, |piece| frames.extend(piece)).unwrap();
     by_datasource(
         frames
             .into_iter()
@@ -87,7 +93,7 @@ fn random_requests_are_written_as_the_reference_writes_them() {
         );
 
         let logs = rng.logs();
-        let expected = reference::encode_logs(&datasources, "org", &logs).unwrap();
+        let expected = reference::encode_logs(&datasources, "org", &logs, RECEIVED).unwrap();
         assert_same(
             &format!("logs {case}"),
             &by_datasource(expected),
@@ -115,7 +121,7 @@ fn telemetry_shaped_requests_are_written_as_the_reference_writes_them() {
     assert_same("traces", &by_datasource(expected), source);
 
     let logs = shapes::logs(400);
-    let expected = reference::encode_logs(&datasources, "org", &logs).unwrap();
+    let expected = reference::encode_logs(&datasources, "org", &logs, RECEIVED).unwrap();
     assert_same("logs", &by_datasource(expected), RowSource::Logs(&logs));
 
     for (name, metrics) in [

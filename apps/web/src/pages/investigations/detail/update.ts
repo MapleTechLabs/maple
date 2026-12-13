@@ -9,7 +9,7 @@ import {
 	handoffPrompt,
 	isAgentTarget,
 } from "@maple/web-data/investigations/agent-handoff"
-import { Array as Arr, Clock, Duration, Effect, Option, Stream } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 import { Navigate, toast } from "../../../app-requests"
@@ -99,7 +99,7 @@ export const investigationUpdate: Update = {
 			onSome: (found) => startWrite($, primaryKind(found)),
 		}),
 	PickedAction: ($, { value }) => startWrite($, value === "resolve" ? "resolve" : "restart"),
-	ClickedRetrySync: ($) => $.evolve({ syncAttempt: (n) => n + 1 }),
+	ClickedRetrySync: ($) => $.evolve({ syncAttempt: (n) => Num.increment(n) }),
 	ClickedRetryEscalation: ($) => $.run(RetryEscalation.make({})),
 	SucceededResolve: ($) => $.evolve({ busy: null }).run(toast("success", "Investigation resolved")),
 	FailedResolve: ($, { failure }) =>

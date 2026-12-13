@@ -11,7 +11,7 @@ import {
 	nextSlowerAlertInterval,
 } from "@maple/query-client/datetime"
 import { ALERT_EVALUATION_INTERVALS, AlertEvaluationErrorKind } from "@maple/domain/http"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr, String as Str } from "effect"
 import { formatRelativeFrom } from "@maple/ui/lib/time-format"
 import { countLabel } from "@maple/ui/lib/format"
 import type { AlertRuleStateRow } from "../collections/alerts"
@@ -66,7 +66,9 @@ export const intervalBeforeSlowdown = (
 
 /** What a failing query's kind means for its author, in plain words. */
 const formatMemory = (bytes: number): string =>
-	bytes >= 1_000_000_000 ? `${bytes / 1_000_000_000} GB` : `${bytes / 1_000_000} MB`
+	bytes >= 1_000_000_000
+		? `${Num.divideUnsafe(bytes, 1_000_000_000)} GB`
+		: `${Num.divideUnsafe(bytes, 1_000_000)} MB`
 
 const queryFailureCause = (
 	kind: AlertEvaluationErrorKind | null,
@@ -136,7 +138,7 @@ const relative = (now: number, thenMs: number): string => formatRelativeFrom(the
 
 const parseMs = (value: string | null | undefined): number | null => {
 	if (value == null) return null
-	const ms = new Date(value).getTime()
+	const ms = Option.getOrUndefined(DateTime.make(value))?.epochMilliseconds ?? Number.NaN
 	return Number.isFinite(ms) ? ms : null
 }
 
@@ -214,7 +216,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			],
 		})
 	} else if (evaluatedAt != null) {
-		const stale = now - evaluatedAt > staleThresholdMs(rule)
+		const stale = Num.subtract(now, evaluatedAt) > staleThresholdMs(rule)
 		stages.push({
 			id: "evaluated",
 			label: "Evaluated recently",
@@ -399,7 +401,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			summary:
 				consecutiveBreaches >= needed
 					? `Breaching — ${formatSignalValue(rule.signalType, lastValue)} is ${thresholdText}`
-					: `Breaching — ${Math.min(consecutiveBreaches, needed)} of ${needed} consecutive breaches needed to fire`,
+					: `Breaching — ${Num.ReducerMin.combine(consecutiveBreaches, needed)} of ${needed} consecutive breaches needed to fire`,
 			evidence: [
 				`Last value: ${formatSignalValue(rule.signalType, lastValue)} (fires when ${thresholdText})`,
 				`Consecutive breaches: ${consecutiveBreaches} / ${needed}`,
@@ -429,12 +431,12 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			status: "warn",
 			summary:
 				groupIncidents.length === 1
-					? `1 open incident since ${relative(now, new Date(first.firstTriggeredAt).getTime())}`
+					? `1 open incident since ${relative(now, Option.getOrUndefined(DateTime.make(first.firstTriggeredAt))?.epochMilliseconds ?? Number.NaN)}`
 					: `${groupIncidents.length} open incidents`,
 			evidence: Arr.map(
 				groupIncidents.slice(0, 5),
 				(i) =>
-					`${i.groupLabel ?? i.groupKey ?? "all"}, opened ${relative(now, new Date(i.firstTriggeredAt).getTime())}`,
+					`${i.groupLabel ?? i.groupKey ?? "all"}, opened ${relative(now, Option.getOrUndefined(DateTime.make(i.firstTriggeredAt))?.epochMilliseconds ?? Number.NaN)}`,
 			),
 		})
 	} else {
@@ -501,19 +503,19 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			)
 			if (destination != null && !destination.enabled) {
 				evidence.push(`${name}: destination disabled`)
-				failures += 1
+				failures = Num.increment(failures)
 			} else if (latest == null) {
 				evidence.push(`${name}: no deliveries yet`)
 			} else if (latest.status === "failed") {
-				failures += 1
+				failures = Num.increment(failures)
 				evidence.push(
 					`${name}: last delivery failed${latest.responseCode != null ? ` (HTTP ${latest.responseCode})` : ""}${latest.errorMessage != null ? ` — ${latest.errorMessage}` : ""}`,
 				)
 			} else if (latest.status === "success") {
-				deliveries += 1
+				deliveries = Num.increment(deliveries)
 				evidence.push(
 					Str.trim(
-						`${name}: delivered ${latest.attemptedAt != null ? relative(now, new Date(latest.attemptedAt).getTime()) : ""}`,
+						`${name}: delivered ${latest.attemptedAt != null ? relative(now, Option.getOrUndefined(DateTime.make(latest.attemptedAt))?.epochMilliseconds ?? Number.NaN) : ""}`,
 					),
 				)
 			} else {

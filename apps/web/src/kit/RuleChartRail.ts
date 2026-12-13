@@ -10,7 +10,7 @@ import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option } from "effect"
 import { SeriesLegend } from "./SeriesLegend"
 
 // The rule chart's rail (Effect UI), as `page/alerts/shared/rule-chart`: evaluations as discrete
@@ -69,21 +69,23 @@ const skipDetail = (bucket: RailBucket): string => {
 const withCheck = (bucket: RailBucket, check: AlertCheckDocument): RailBucket => {
 	const counted: RailBucket =
 		check.status === "breached"
-			? { ...bucket, breached: bucket.breached + 1 }
+			? { ...bucket, breached: Num.increment(bucket.breached) }
 			: check.status === "healthy"
-				? { ...bucket, healthy: bucket.healthy + 1 }
+				? { ...bucket, healthy: Num.increment(bucket.healthy) }
 				: check.status === "error"
 					? {
 							...bucket,
-							errored: bucket.errored + 1,
+							errored: Num.increment(bucket.errored),
 							errorMessage: bucket.errorMessage ?? check.errorMessage ?? null,
 						}
 					: {
 							...bucket,
-							skipped: bucket.skipped + 1,
-							noData: bucket.noData + (check.skipReason === "no_data" ? 1 : 0),
-							fewSamples:
-								bucket.fewSamples + (check.skipReason === "below_min_samples" ? 1 : 0),
+							skipped: Num.increment(bucket.skipped),
+							noData: Num.sum(bucket.noData, check.skipReason === "no_data" ? 1 : 0),
+							fewSamples: Num.sum(
+								bucket.fewSamples,
+								check.skipReason === "below_min_samples" ? 1 : 0,
+							),
 						}
 	return check.incidentTransition === "opened" ? { ...counted, opened: true } : counted
 }
@@ -101,11 +103,15 @@ export type RailInputs<M> = Readonly<{
 
 const cellsOf = <M>(inputs: RailInputs<M>) => {
 	const { domain } = inputs
-	const range = Math.max(1, domain.max - domain.min)
+	const range = Num.ReducerMax.combine(1, Num.subtract(domain.max, domain.min))
 	const buckets = Arr.reduce(inputs.checks, Arr.replicate(EMPTY, RAIL_CELLS), (acc, check) => {
-		const t = new Date(normalizeTimestampInput(check.timestamp)).getTime()
+		const t =
+			Option.getOrUndefined(DateTime.make(normalizeTimestampInput(check.timestamp)))
+				?.epochMilliseconds ?? Number.NaN
 		if (!Number.isFinite(t)) return acc
-		const index = Math.floor(((t - domain.min) / range) * RAIL_CELLS)
+		const index = Math.floor(
+			Num.multiply(Num.divideUnsafe(Num.subtract(t, domain.min), range), RAIL_CELLS),
+		)
 		return index < 0 || index >= RAIL_CELLS
 			? acc
 			: Option.getOrElse(
@@ -114,7 +120,10 @@ const cellsOf = <M>(inputs: RailInputs<M>) => {
 				)
 	})
 	return Arr.map(buckets, (bucket, i) => {
-		const total = bucket.breached + bucket.healthy + bucket.skipped + bucket.errored
+		const total = Num.sum(
+			Num.sum(Num.sum(bucket.breached, bucket.healthy), bucket.skipped),
+			bucket.errored,
+		)
 		const status: RailStatus =
 			total === 0
 				? "empty"
@@ -125,8 +134,8 @@ const cellsOf = <M>(inputs: RailInputs<M>) => {
 						: bucket.healthy > 0
 							? "healthy"
 							: "skipped"
-		const start = domain.min + (i / RAIL_CELLS) * range
-		const end = domain.min + ((i + 1) / RAIL_CELLS) * range
+		const start = Num.sum(domain.min, Num.multiply(Num.divideUnsafe(i, RAIL_CELLS), range))
+		const end = Num.sum(domain.min, Num.multiply(Num.divideUnsafe(Num.increment(i), RAIL_CELLS), range))
 		const counts = Arr.join(
 			Arr.filter(
 				[
@@ -151,12 +160,12 @@ const cellsOf = <M>(inputs: RailInputs<M>) => {
 const totalsOf = (checks: ReadonlyArray<AlertCheckDocument>) =>
 	Arr.reduce(checks, { breached: 0, healthy: 0, skipped: 0, errored: 0 }, (acc, check) =>
 		check.status === "breached"
-			? { ...acc, breached: acc.breached + 1 }
+			? { ...acc, breached: Num.increment(acc.breached) }
 			: check.status === "healthy"
-				? { ...acc, healthy: acc.healthy + 1 }
+				? { ...acc, healthy: Num.increment(acc.healthy) }
 				: check.status === "error"
-					? { ...acc, errored: acc.errored + 1 }
-					: { ...acc, skipped: acc.skipped + 1 },
+					? { ...acc, errored: Num.increment(acc.errored) }
+					: { ...acc, skipped: Num.increment(acc.skipped) },
 	)
 
 const gutter = <M>(h: Html.H<M>, label: string) =>
@@ -168,7 +177,7 @@ const gutter = <M>(h: Html.H<M>, label: string) =>
 /** Evaluations as cells over the chart's window, incidents as a bar, and the checks' totals. */
 export const RuleChartRail = <M>(h: Html.H<M>, inputs: RailInputs<M>) => {
 	const { domain } = inputs
-	const range = Math.max(1, domain.max - domain.min)
+	const range = Num.ReducerMax.combine(1, Num.subtract(domain.max, domain.min))
 	const totals = totalsOf(inputs.checks)
 	const selected = inputs.selectedBucket ?? null
 	const onSelect = inputs.onSelectBucket
@@ -192,8 +201,8 @@ export const RuleChartRail = <M>(h: Html.H<M>, inputs: RailInputs<M>) => {
 		h.div.attrs({
 			class: cn("absolute inset-y-0 rounded-2xs bg-severity-error", !band.open && "opacity-60"),
 			style: styleText({
-				left: `${(clamp01((band.x1 - domain.min) / range) * 100).toFixed(4)}%`,
-				width: `${(clamp01((Math.max(band.x2, band.x1) - band.x1) / range) * 100).toFixed(4)}%`,
+				left: `${Num.multiply(clamp01(Num.divideUnsafe(Num.subtract(band.x1, domain.min), range)), 100).toFixed(4)}%`,
+				width: `${Num.multiply(clamp01(Num.divideUnsafe(Num.subtract(Num.ReducerMax.combine(band.x2, band.x1), band.x1), range)), 100).toFixed(4)}%`,
 			}),
 		}),
 	)

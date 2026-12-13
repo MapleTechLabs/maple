@@ -11,7 +11,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { FleetRead, SparkRead } from "../model/aws/data"
 import {
@@ -97,9 +97,12 @@ const tableContext = (reads: BodyReads): TableContext => {
 		window: {
 			startMs,
 			endMs,
-			bucketMs: window === null ? 0 : chartBucketSeconds(window.startTime, window.endTime) * 1000,
+			bucketMs:
+				window === null
+					? 0
+					: Num.multiply(chartBucketSeconds(window.startTime, window.endTime), 1000),
 		},
-		windowMs: endMs - startMs,
+		windowMs: Num.subtract(endMs, startMs),
 	}
 }
 

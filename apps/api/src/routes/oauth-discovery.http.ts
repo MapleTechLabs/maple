@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, String as Str } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { Env } from "@maple/backend/platform/Env"
@@ -53,7 +53,7 @@ const protectedResourceMetadata = (origin: string) => ({
 })
 
 /** A registration or token request is a few hundred bytes, and these routes read it before any credential. */
-const OAUTH_MAX_BODY_BYTES = 64 * 1024
+const OAUTH_MAX_BODY_BYTES = Num.multiply(64, 1024)
 
 const readBody = Effect.fn("McpOAuthRouter.readBody")(function* () {
 	const request = yield* HttpServerRequest.HttpServerRequest

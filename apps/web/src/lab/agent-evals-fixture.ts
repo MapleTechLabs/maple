@@ -5,7 +5,7 @@ import type {
 	AiEvaluatorSummary,
 } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-client"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { EvaluatorDetail } from "../queries/agent-evals"
 
 // The Evals lab's fixture: a week of scores from four evaluators, one of them failing a third of
@@ -13,15 +13,16 @@ import type { EvaluatorDetail } from "../queries/agent-evals"
 
 /** The fixture's clock: Nov 20, 2026, 12:00 UTC. */
 export const EVALS_NOW_MS = Date.UTC(2026, 10, 20, 12)
-const HOUR = 60 * 60 * 1000
-const DAY = 24 * HOUR
+const HOUR = Num.multiply(Num.multiply(60, 60), 1000)
+const DAY = Num.multiply(24, HOUR)
 
 export const EVALS_WINDOW = {
-	startTime: formatWarehouseDateTime(EVALS_NOW_MS - 7 * DAY),
+	startTime: formatWarehouseDateTime(Num.subtract(EVALS_NOW_MS, Num.multiply(7, DAY))),
 	endTime: formatWarehouseDateTime(EVALS_NOW_MS),
 }
 
-const at = (hoursAgo: number) => formatWarehouseDateTime(EVALS_NOW_MS - hoursAgo * HOUR)
+const at = (hoursAgo: number) =>
+	formatWarehouseDateTime(Num.subtract(EVALS_NOW_MS, Num.multiply(hoursAgo, HOUR)))
 
 const measures = (
 	scoreCount: number,
@@ -35,7 +36,7 @@ const measures = (
 	failCount,
 	filterablePassCount: passCount,
 	filterableFailCount: failCount,
-	valueCount: avgValue < 0 ? 0 : scoreCount - errorCount,
+	valueCount: avgValue < 0 ? 0 : Num.subtract(scoreCount, errorCount),
 	avgValue: avgValue < 0 ? 0 : avgValue,
 	errorCount,
 })
@@ -80,8 +81,13 @@ const FAITHFULNESS_SERIES: ReadonlyArray<AiEvaluationBucket> = Arr.map(Arr.range
 	const pass = index < 10 ? 120 : 45
 	const fail = index < 10 ? 40 : 70
 	return {
-		bucket: formatWarehouseDateTime(EVALS_NOW_MS - 7 * DAY + index * 12 * HOUR),
-		...measures(pass + fail, pass, fail, index < 10 ? 0.72 : 0.41),
+		bucket: formatWarehouseDateTime(
+			Num.sum(
+				Num.subtract(EVALS_NOW_MS, Num.multiply(7, DAY)),
+				Num.multiply(Num.multiply(index, 12), HOUR),
+			),
+		),
+		...measures(Num.sum(pass, fail), pass, fail, index < 10 ? 0.72 : 0.41),
 	}
 })
 

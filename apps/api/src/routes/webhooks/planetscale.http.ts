@@ -1,6 +1,6 @@
 import { Headers, HttpRouter, type HttpServerRequest } from "effect/http"
 import { OrgId } from "@maple/domain/http"
-import { Clock, Effect, Option, Result, Schema } from "effect"
+import { Number as Num, Clock, Effect, Option, Result, Schema } from "effect"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
 import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
@@ -30,7 +30,7 @@ import { textResponse } from "./responses"
 const ROUTE = "/api/integrations/planetscale/webhook/:connectionId"
 
 /** A delivery is a few kilobytes; this is read before the signature can be checked. */
-const PLANETSCALE_WEBHOOK_MAX_BYTES = 1024 * 1024
+const PLANETSCALE_WEBHOOK_MAX_BYTES = Num.multiply(1024, 1024)
 
 const decodeOrgIdSync = Schema.decodeUnknownSync(OrgId)
 

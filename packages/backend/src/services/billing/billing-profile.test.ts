@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr } from "effect"
 import { BillingCustomerId } from "@maple/domain/http"
 import { makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import type { AutumnResult } from "@maple/backend/services/billing/autumn-http"
@@ -31,7 +31,7 @@ const autumnStub = (responses: ReadonlyArray<unknown>) => {
 		getOrCreateCustomer: (_orgId: string, options: { readonly createInStripe?: boolean | undefined }) =>
 			Effect.sync(() => {
 				calls.push({ createInStripe: options.createInStripe })
-				const response = responses[Math.min(index, responses.length - 1)]
+				const response = responses[Num.ReducerMin.combine(index, responses.length - 1)]
 				index += 1
 				return ok(response)
 			}),

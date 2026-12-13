@@ -10,7 +10,7 @@
  * The script refuses to run against anything but a development instance
  * (`sk_test_…`), so it cannot mint a session for a real user on a live one.
  */
-import { Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str } from "effect"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
@@ -71,7 +71,9 @@ const targets = process.env.MAPLE_DEV_WEB_URL
 	? [process.env.MAPLE_DEV_WEB_URL]
 	: ["https://web.localhost", "http://localhost:3471"]
 
-console.log(`\nSigned-in link for ${email} (valid ${TICKET_TTL_SECONDS / 60} minutes, single use):\n`)
+console.log(
+	`\nSigned-in link for ${email} (valid ${Num.divideUnsafe(TICKET_TTL_SECONDS, 60)} minutes, single use):\n`,
+)
 for (const base of targets) {
 	console.log(`  ${base}/sign-in?__clerk_ticket=${ticket.token}`)
 }

@@ -20,7 +20,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, type DateTime, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, type DateTime, Option, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { parseClickHouseDateTime } from "../../lib/time"
 import { hrefFor } from "../../route"
@@ -83,7 +83,7 @@ const Services = (h: H, row: ErrorTypeRow) =>
 				row.affectedServicesCount > row.serviceNames.length
 					? Typography(h, { size: "xs", tone: "muted", className: "shrink-0" }).children(
 							"+",
-							String(row.affectedServicesCount - row.serviceNames.length),
+							String(Num.subtract(row.affectedServicesCount, row.serviceNames.length)),
 							" more",
 						)
 					: null,
@@ -178,7 +178,7 @@ const TraceItem = (h: H, trace: ErrorTrace, search: string, clock: Clock) =>
 					" spans",
 				),
 				Typography(h, { numeric: true, className: "shrink-0" }).children(
-					formatDuration(trace.durationMicros / 1000),
+					formatDuration(Num.divideUnsafe(trace.durationMicros, 1000)),
 				),
 				Typography(h, { numeric: true, className: "shrink-0" }).children(
 					RelativeTime(h, trace.startTime, clock),

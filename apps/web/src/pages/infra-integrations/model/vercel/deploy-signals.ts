@@ -2,7 +2,7 @@ import type { VercelDeploymentSummary, VercelInfraRequestBucket } from "@maple/d
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { CommitMarker } from "../../../../kit/service-metrics/marker-layout"
 import type { ChartEventMarker } from "@maple/views/charts/event-marker-spec"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Order, String as Str } from "effect"
 
 // Deploys on the request charts: which production deploys landed in the window, and which of them
 // were followed by a jump in 5xx responses.
@@ -51,7 +51,8 @@ const MIN_BUCKET_REQUESTS = 20
 /** A regression peaks at 1% or more, and at least three times the rate before plus half a point. */
 const MIN_PEAK_RATE = 0.01
 
-const rateOf = (b: VercelInfraRequestBucket) => (b.requests > 0 ? b.requests5xx / b.requests : 0)
+const rateOf = (b: VercelInfraRequestBucket) =>
+	b.requests > 0 ? Num.divideUnsafe(b.requests5xx, b.requests) : 0
 
 /**
  * Each production deploy in `deploys` whose following buckets' 5xx rate jumped well above the
@@ -66,26 +67,35 @@ export function deployRegressions(
 	const sorted = Arr.sort(deploys, Order.mapInput(Order.Number, deployedAt))
 	return Arr.flatMap(sorted, (deployment, index) => {
 		const at = deployedAt(deployment)
-		const next = sorted[index + 1]
+		const next = sorted[Num.increment(index)]
 		const nextAt = next === undefined ? Number.POSITIVE_INFINITY : deployedAt(next)
-		const before = Arr.filter(timed, ({ ms }) => ms + bucketMs <= at).slice(-LOOK_BUCKETS)
-		const beforeRequests = Arr.reduce(before, 0, (n, { b }) => n + b.requests)
+		const before = Arr.filter(timed, ({ ms }) => Num.sum(ms, bucketMs) <= at).slice(-LOOK_BUCKETS)
+		const beforeRequests = Arr.reduce(before, 0, (n, { b }) => Num.sum(n, b.requests))
 		const beforeRate =
-			beforeRequests > 0 ? Arr.reduce(before, 0, (n, { b }) => n + b.requests5xx) / beforeRequests : 0
+			beforeRequests > 0
+				? Num.divideUnsafe(
+						Arr.reduce(before, 0, (n, { b }) => Num.sum(n, b.requests5xx)),
+						beforeRequests,
+					)
+				: 0
 		// The deploy's own bucket counts: a bad deploy fails requests from its first minute.
-		const after = Arr.filter(timed, ({ ms }) => ms + bucketMs > at && ms < nextAt).slice(0, LOOK_BUCKETS)
+		const after = Arr.filter(timed, ({ ms }) => Num.sum(ms, bucketMs) > at && ms < nextAt).slice(
+			0,
+			LOOK_BUCKETS,
+		)
 		const read = Arr.filter(after, ({ b }) => b.requests >= MIN_BUCKET_REQUESTS)
 		const peak = Arr.reduce(read, null as (typeof read)[number] | null, (best, cur) =>
 			best === null || rateOf(cur.b) > rateOf(best.b) ? cur : best,
 		)
 		if (peak === null) return []
 		const peakRate = rateOf(peak.b)
-		if (peakRate < MIN_PEAK_RATE || peakRate < beforeRate * 3 + 0.005) return []
+		if (peakRate < MIN_PEAK_RATE || peakRate < Num.sum(Num.multiply(beforeRate, 3), 0.005)) return []
 		const settled = Arr.findFirst(
 			timed,
-			({ b, ms }) => ms > peak.ms && ms < nextAt && rateOf(b) <= beforeRate * 1.5 + 0.002,
+			({ b, ms }) =>
+				ms > peak.ms && ms < nextAt && rateOf(b) <= Num.sum(Num.multiply(beforeRate, 1.5), 0.002),
 		)
-		const lastBucket = timed[timed.length - 1]
+		const lastBucket = timed[Num.decrement(timed.length)]
 		const endsAtMs =
 			settled._tag === "Some"
 				? settled.value.ms
@@ -93,12 +103,12 @@ export function deployRegressions(
 					? nextAt
 					: lastBucket === undefined
 						? at
-						: lastBucket.ms + bucketMs
-		const resolvedBy = next !== undefined && endsAtMs >= nextAt - bucketMs ? next : null
+						: Num.sum(lastBucket.ms, bucketMs)
+		const resolvedBy = next !== undefined && endsAtMs >= Num.subtract(nextAt, bucketMs) ? next : null
 		const failedRequests = Arr.reduce(
-			Arr.filter(timed, ({ ms }) => ms + bucketMs > at && ms < endsAtMs),
+			Arr.filter(timed, ({ ms }) => Num.sum(ms, bucketMs) > at && ms < endsAtMs),
 			0,
-			(n, { b }) => n + b.requests5xx,
+			(n, { b }) => Num.sum(n, b.requests5xx),
 		)
 		return [
 			{ deployment, beforeRate, peakRate, peakAt: peak.b.bucket, endsAtMs, resolvedBy, failedRequests },
@@ -131,7 +141,7 @@ export const deployCommitMarkers = (
 ): ReadonlyArray<CommitMarker> =>
 	Arr.map(deploys, (deployment) => ({
 		// An exact time, not a bucket: the overlay maps any timestamp onto the plot.
-		bucket: new Date(deployedAt(deployment)).toISOString(),
+		bucket: DateTime.formatIso(DateTime.makeUnsafe(deployedAt(deployment))),
 		label: deployment.state === "ERROR" ? `failed · ${labelOf(deployment)}` : labelOf(deployment),
 		commits: [{ sha: deployment.commitSha ?? deployment.id, count: 1 }],
 	}))
@@ -142,9 +152,9 @@ export const regressionBands = (
 ): ReadonlyArray<ChartEventMarker> =>
 	Arr.map(regressions, (regression) => ({
 		id: regression.deployment.id,
-		at: new Date(deployedAt(regression.deployment)).toISOString(),
+		at: DateTime.formatIso(DateTime.makeUnsafe(deployedAt(regression.deployment))),
 		// The commit marker above names the deploy; the band only shades its window.
 		label: "",
 		tone: "crit" as const,
-		endsAt: new Date(regression.endsAtMs).toISOString(),
+		endsAt: DateTime.formatIso(DateTime.makeUnsafe(regression.endsAtMs)),
 	}))

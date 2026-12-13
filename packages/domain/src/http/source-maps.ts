@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { SourceMapFileId } from "@maple/primitives"
 import { HttpTaggedError } from "./error-policy"
 
@@ -7,7 +7,7 @@ import { HttpTaggedError } from "./error-policy"
  * succeeds can always be used. Kept aligned with `@maple/sourcemaps/limits` without depending on
  * `@maple/sourcemaps` (which pulls `@effect/platform-node`).
  */
-export const SOURCE_MAP_MAX_BYTES = 10 * 1024 * 1024
+export const SOURCE_MAP_MAX_BYTES = Num.multiply(Num.multiply(10, 1024), 1024)
 
 /** The upload is not a usable source map, or its parameters do not identify one. */
 export class SourceMapInvalidError extends HttpTaggedError<SourceMapInvalidError>()(

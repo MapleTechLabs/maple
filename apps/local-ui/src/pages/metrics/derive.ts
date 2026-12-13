@@ -2,7 +2,7 @@ import { type ChartWindow, chartWindow, parseClickHouseDateTime, type TimeBounds
 import { isCounter } from "../../lib/units"
 import type { MetricEntry } from "./catalog"
 import type { SparklineGroup, SparklinePoint } from "./fetch"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 // Pure parts of the Metrics page.
 
@@ -40,7 +40,7 @@ export const previewValues = (
 ): ReadonlyArray<number> => {
 	if (!isCounter(entry)) return Arr.map(points, (point) => point.avgValue)
 	return Arr.map(points.slice(1), (point, index) =>
-		Math.max(0, point.avgValue - (points[index]?.avgValue ?? 0)),
+		Num.ReducerMax.combine(0, Num.subtract(point.avgValue, points[index]?.avgValue ?? 0)),
 	)
 }
 
@@ -56,7 +56,7 @@ export const columnsFor = (width: number): number => {
 }
 
 /** Card height plus the grid gap, the virtualizer's row estimate. */
-export const CARD_ROW_HEIGHT = 124 + 12
+export const CARD_ROW_HEIGHT = Num.sum(124, 12)
 const ROW_OVERSCAN = 4
 
 export const GridViewport = Schema.Struct({
@@ -69,13 +69,21 @@ export type GridViewport = typeof GridViewport.Type
 /** Fixed rows, overscan 4: the row indexes to draw. Unmeasured, the first rows. */
 export const visibleRows = (rowCount: number, viewport: GridViewport): ReadonlyArray<number> => {
 	if (rowCount === 0) return []
-	const lastIndex = rowCount - 1
-	const start = Math.min(lastIndex, Math.floor(viewport.scrollTop / CARD_ROW_HEIGHT))
-	const end = Math.min(
+	const lastIndex = Num.decrement(rowCount)
+	const start = Num.ReducerMin.combine(
 		lastIndex,
-		Math.max(start, Math.ceil((viewport.scrollTop + viewport.height) / CARD_ROW_HEIGHT) - 1),
+		Math.floor(Num.divideUnsafe(viewport.scrollTop, CARD_ROW_HEIGHT)),
 	)
-	const from = Math.max(start - ROW_OVERSCAN, 0)
-	const to = Math.min(end + ROW_OVERSCAN, lastIndex)
-	return Array.from({ length: to - from + 1 }, (_, offset) => from + offset)
+	const end = Num.ReducerMin.combine(
+		lastIndex,
+		Num.ReducerMax.combine(
+			start,
+			Num.decrement(
+				Math.ceil(Num.divideUnsafe(Num.sum(viewport.scrollTop, viewport.height), CARD_ROW_HEIGHT)),
+			),
+		),
+	)
+	const from = Num.ReducerMax.combine(Num.subtract(start, ROW_OVERSCAN), 0)
+	const to = Num.ReducerMin.combine(Num.sum(end, ROW_OVERSCAN), lastIndex)
+	return Array.from({ length: Num.increment(Num.subtract(to, from)) }, (_, offset) => Num.sum(from, offset))
 }

@@ -1,7 +1,7 @@
 // Span event markers on the trace timeline: where along its bar each event sits.
 
 import { formatDuration } from "./format"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /** One OTel span event as the timeline needs it: no attributes. */
 export interface TimelineSpanEvent {
@@ -36,7 +36,13 @@ export function spanEventMarkers(
 	return Arr.map(events, (event) => ({
 		name: event.name,
 		offsetMs: event.offsetMs,
-		atMs: spanStartMs + Math.min(Math.max(durationMs, 0), Math.max(0, event.offsetMs)),
+		atMs: Num.sum(
+			spanStartMs,
+			Num.ReducerMin.combine(
+				Num.ReducerMax.combine(durationMs, 0),
+				Num.ReducerMax.combine(0, event.offsetMs),
+			),
+		),
 		offsetLabel: `${event.offsetMs < 0 ? "-" : "+"}${formatDuration(Math.abs(event.offsetMs))}`,
 		isException: event.name === "exception",
 	}))

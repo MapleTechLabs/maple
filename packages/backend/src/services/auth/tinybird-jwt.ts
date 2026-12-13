@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { signHs256Jwt } from "@maple/backend/platform/jwt"
 
 // Tinybird "Forward" enforces row-level security via self-signed JWTs: a token
@@ -139,7 +139,7 @@ export function mintOrgReadJwt(input: MintOrgReadJwtInput): string {
 		{
 			workspace_id: input.workspaceId,
 			name: `${tokenNameForOrg(input.orgId, input.use ?? "raw-sql")}${limit}`,
-			exp: input.nowSeconds + input.ttlSeconds,
+			exp: Num.sum(input.nowSeconds, input.ttlSeconds),
 			scopes,
 			...(!(input.rpsLimit === undefined) ? { limits: { rps: input.rpsLimit } } : undefined),
 		},

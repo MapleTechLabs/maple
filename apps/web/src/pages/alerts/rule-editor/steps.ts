@@ -18,7 +18,7 @@ import {
 	isRulePreviewReady,
 } from "@maple/web-data/alerts/form-utils"
 import { triggerId } from "@maple/views/kit/overlay/popup-state.helpers"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { isProtectedDefault, previewIdentityKey, saveIssues, suggestedName } from "./derive"
 import type { RuleForm, Tier } from "./form"
 import * as F from "./form-steps"
@@ -187,8 +187,8 @@ export const removeDestination = (model: Model, tier: Tier, id: AlertDestination
 const openDialog = (model: Model, tier: Tier, form: DestinationForm): Model => ({
 	...model,
 	destinationTier: tier,
-	destinationOpenings: model.destinationOpenings + 1,
-	destinationDialog: { form, opening: model.destinationOpenings + 1 },
+	destinationOpenings: Num.increment(model.destinationOpenings),
+	destinationDialog: { form, opening: Num.increment(model.destinationOpenings) },
 })
 
 /** A pick from a tier's Add destination menu: an existing destination, a new one, or a workspace connect. */

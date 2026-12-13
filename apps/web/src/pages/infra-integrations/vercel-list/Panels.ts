@@ -27,7 +27,7 @@ import { Panel, PanelBody, PanelHeader } from "@maple/views/kit/Panel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography, type TypographyTone } from "@maple/views/kit/Typography"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import {
 	VITAL_EXPLAINERS,
 	VITAL_THRESHOLDS,
@@ -98,13 +98,13 @@ const AiGatewayBody = <M>(h: H<M>, data: VercelAiGatewayResponse): ReadonlyArray
 				size: "sm",
 				eyebrow: "Requests",
 				value: formatNumber(summary.requests),
-				subline: `${formatErrorRate(summary.errors / summary.requests)} errors`,
+				subline: `${formatErrorRate(Num.divideUnsafe(summary.errors, summary.requests))} errors`,
 				tone: summary.errors > 0 ? "warn" : undefined,
 			}),
 			StatRailItem(h, {
 				size: "sm",
 				eyebrow: "Tokens",
-				value: formatNumber(summary.inputTokens + summary.outputTokens),
+				value: formatNumber(Num.sum(summary.inputTokens, summary.outputTokens)),
 				subline: `${formatNumber(summary.inputTokens)} in · ${formatNumber(summary.outputTokens)} out`,
 			}),
 			StatRailItem(h, {
@@ -202,7 +202,7 @@ const AnalyticsStats = <M>(h: H<M>, data: VercelWebAnalyticsResponse) => {
 			subline:
 				top === undefined || data.summary.pageViews === 0
 					? undefined
-					: `${formatPercent(top.count / data.summary.pageViews)} of views`,
+					: `${formatPercent(Num.divideUnsafe(top.count, data.summary.pageViews))} of views`,
 		}),
 	)
 }

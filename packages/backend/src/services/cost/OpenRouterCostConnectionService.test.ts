@@ -272,6 +272,28 @@ describe("OpenRouterCostConnectionService", () => {
 		)
 	})
 
+	it.effect("rolls back the replacement key if the source lease cannot be cleared", () => {
+		const testDb = createTestDb(trackedDbs)
+		return run(
+			testDb,
+			makeFakeOpenRouter(),
+			Effect.gen(function* () {
+				yield* set(KEY)
+				const first = yield* storedKey(testDb)
+				// Fail only the reset, after the key upsert has succeeded.
+				yield* Effect.promise(() =>
+					testDb.pglite.exec(`
+						UPDATE cost_sources SET lease_until = now() + interval '20 minutes';
+						ALTER TABLE cost_sources ALTER COLUMN lease_until SET NOT NULL;
+					`),
+				)
+				const error = yield* Effect.flip(set(OTHER_KEY))
+				assert.strictEqual(error._tag, "@maple/http/openrouter-key/OpenRouterKeyPersistenceError")
+				assert.deepStrictEqual(yield* storedKey(testDb), first)
+			}),
+		)
+	})
+
 	it.effect("removes the key and its source together", () => {
 		const testDb = createTestDb(trackedDbs)
 		const world = makeFakeOpenRouter()

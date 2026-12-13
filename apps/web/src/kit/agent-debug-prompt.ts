@@ -1,7 +1,7 @@
 // The prompt an error issue hands a coding agent: the error, its counts and top frame, and the Maple tools to use.
 
 import type { ErrorIssueDocument } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export interface AgentDebugPromptInput {
 	/** Stable error identity: the input to the `error_detail` MCP tool. */
@@ -105,7 +105,7 @@ export function formatAgentDebugPrompt(input: AgentDebugPromptInput): string {
 	lines.push(
 		"",
 		"Please:",
-		...Arr.map(steps, (step, index) => `${index + 1}. ${step}`),
+		...Arr.map(steps, (step, index) => `${Num.increment(index)}. ${step}`),
 		"",
 		issueId ? "Start by claiming the issue." : "Start by calling error_detail.",
 	)

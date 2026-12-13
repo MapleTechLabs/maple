@@ -35,7 +35,7 @@ import {
 	rowToAlertIncidentDocument,
 	rowToAlertRuleDocument,
 } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, Schema } from "effect"
 import { withAcknowledgement, withResolution } from "../model/shared/commands"
 import { previewPayload } from "../model/shared/preview"
 import { matchersForRule } from "../model/shared/silences"
@@ -44,7 +44,8 @@ import type { Scope } from "../silence-dialog/form"
 const MINUTE_MS = 60_000
 
 /** The minute the incident was last seen. */
-export const minuteOf = (nowMs: number): number => Math.floor(nowMs / MINUTE_MS) * MINUTE_MS
+export const minuteOf = (nowMs: number): number =>
+	Num.multiply(Math.floor(Num.divideUnsafe(nowMs, MINUTE_MS)), MINUTE_MS)
 
 /** The alert flow whose run opened the incident, and that run when known. */
 export interface IncidentFlow {
@@ -131,9 +132,15 @@ const incidentView = (
 		},
 	)
 	const start = toEpochMs(incident.firstTriggeredAt)
-	const pad = Math.max(30, (rule?.windowMinutes ?? 5) * 4) * MINUTE_MS
-	const end = incident.resolvedAt != null ? Math.min(toEpochMs(incident.resolvedAt) + pad, now) : now
-	const range = { start: start - pad, end: Math.max(end, start + MINUTE_MS) }
+	const pad = Num.multiply(Num.ReducerMax.combine(30, Num.multiply(rule?.windowMinutes ?? 5, 4)), MINUTE_MS)
+	const end =
+		incident.resolvedAt != null
+			? Num.ReducerMin.combine(Num.sum(toEpochMs(incident.resolvedAt), pad), now)
+			: now
+	const range = {
+		start: Num.subtract(start, pad),
+		end: Num.ReducerMax.combine(end, Num.sum(start, MINUTE_MS)),
+	}
 	// A monitor's or SLO's rule has no query to replay, and an anomaly rule records only severity codes.
 	const replayable =
 		rule === null || isManagedSignalType(incident.signalType) || incident.signalType === "anomaly"
@@ -152,8 +159,8 @@ const incidentView = (
 				? Option.none()
 				: Option.some({
 						ruleId: replayable.id,
-						since: IsoDateTimeString.make(new Date(range.start).toISOString()),
-						until: IsoDateTimeString.make(new Date(range.end).toISOString()),
+						since: IsoDateTimeString.make(DateTime.formatIso(DateTime.makeUnsafe(range.start))),
+						until: IsoDateTimeString.make(DateTime.formatIso(DateTime.makeUnsafe(range.end))),
 					}),
 		payload:
 			replayable === null

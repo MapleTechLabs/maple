@@ -12,7 +12,16 @@
 // The server's transport is stateless: one POST carries one `tools/call`, no
 // `initialize` or session id needed.
 
-import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { McpToolOutputs, type McpToolName } from "@maple/domain/mcp-outputs"
 import { WarehouseQueryError } from "@maple/domain/http/warehouse-errors"
@@ -34,10 +43,20 @@ export class RemoteToolFailure extends Schema.TaggedError<RemoteToolFailure>()(
 
 export type McpToolOutput<K extends McpToolName> = (typeof McpToolOutputs)[K]["Type"]
 
+/** A tool argument as it goes on the wire. An `Option` is not one: unwrap it first. */
+export type McpArg =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| ReadonlyArray<McpArg>
+	| { readonly [key: string]: McpArg }
+
 export interface MapleMcpClient {
 	readonly call: <K extends McpToolName>(
 		tool: K,
-		args: Record<string, unknown>,
+		args: Record<string, McpArg>,
 	) => Effect.Effect<McpToolOutput<K>, CliUsageError | WarehouseQueryError>
 }
 
@@ -76,7 +95,7 @@ const textOf = (result: typeof ToolResult.Type): string =>
 	)
 
 /** Arguments without `undefined` values, so an unset flag sends nothing. */
-const definedArgs = (args: Record<string, unknown>): Record<string, unknown> =>
+const definedArgs = (args: Record<string, McpArg>): Record<string, McpArg> =>
 	Rec.filter(args, (value) => value !== undefined)
 
 const CALL_ID = 1
@@ -84,7 +103,7 @@ const CALL_ID = 1
 export const makeMcpClient = (apiUrl: string, token: string) =>
 	Effect.map(HttpClient.HttpClient, (http): MapleMcpClient => {
 		const endpoint = `${Str.replace(/\/$/, "")(apiUrl)}/mcp`
-		const call = <K extends McpToolName>(tool: K, args: Record<string, unknown>) => {
+		const call = <K extends McpToolName>(tool: K, args: Record<string, McpArg>) => {
 			const queryError = (message: string, cause: unknown) =>
 				new WarehouseQueryError({ message, pipeName: tool, cause })
 			const failure = (message: string) => queryError(message, new RemoteToolFailure({ tool, message }))
@@ -112,7 +131,7 @@ export const makeMcpClient = (apiUrl: string, token: string) =>
 				// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 				const argsJson = yield* encodeJsonEffect(definedArgs(args)).pipe(Effect.orDie)
 				debugLog(
-					`remote tool ${tool} · ${response.status} · ${finishedAtMs - startedAtMs}ms`,
+					`remote tool ${tool} · ${response.status} · ${Num.subtract(finishedAtMs, startedAtMs)}ms`,
 					argsJson,
 				)
 				if (response.status === 401 || response.status === 403) {

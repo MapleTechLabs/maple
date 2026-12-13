@@ -26,7 +26,7 @@ import {
 	V2InsufficientPermissions,
 	V2TimeRangeInvalid,
 } from "@maple/domain/http/v2"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Effect, Option, String as Str } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
 import { Env } from "@maple/backend/platform/Env"
@@ -183,18 +183,21 @@ const tapHttpErrors =
  * speak. Rejects an inverted window before any of that.
  */
 const resolveWindow = (startTime: string, endTime: string) => {
-	const startMs = new Date(startTime).getTime()
-	const endMs = new Date(endTime).getTime()
+	const startMs = Option.getOrUndefined(DateTime.make(startTime))?.epochMilliseconds ?? Number.NaN
+	const endMs = Option.getOrUndefined(DateTime.make(endTime))?.epochMilliseconds ?? Number.NaN
 	if (endMs <= startMs) {
 		return Effect.fail(
 			V2TimeRangeInvalid.make("end_time must be after start_time", { param: "end_time" }),
 		)
 	}
 	const MINUTE = 60_000
-	const alignedStart = Math.floor(startMs / MINUTE) * MINUTE
+	const alignedStart = Num.multiply(Math.floor(Num.divideUnsafe(startMs, MINUTE)), MINUTE)
 	return Effect.succeed({
 		startMs: alignedStart,
-		endMs: Math.max(Math.ceil(endMs / MINUTE) * MINUTE, alignedStart + MINUTE),
+		endMs: Num.ReducerMax.combine(
+			Num.multiply(Math.ceil(Num.divideUnsafe(endMs, MINUTE)), MINUTE),
+			Num.sum(alignedStart, MINUTE),
+		),
 	})
 }
 
@@ -428,7 +431,10 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 								payload.start_time,
 								payload.end_time,
 							)
-							const limit = Math.min(Math.max(Math.floor(payload.limit ?? 10), 1), 25)
+							const limit = Num.ReducerMin.combine(
+								Num.ReducerMax.combine(Math.floor(payload.limit ?? 10), 1),
+								25,
+							)
 							const cached = yield* edgeCache.getOrCompute(
 								{
 									// `-v2` because the cached value is the v2 wire shape now; a
@@ -463,7 +469,10 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 								payload.start_time,
 								payload.end_time,
 							)
-							const limit = Math.min(Math.max(Math.floor(payload.limit ?? 100), 1), 500)
+							const limit = Num.ReducerMin.combine(
+								Num.ReducerMax.combine(Math.floor(payload.limit ?? 100), 1),
+								500,
+							)
 							const categories = payload.categories ?? []
 							const cached = yield* edgeCache.getOrCompute(
 								{

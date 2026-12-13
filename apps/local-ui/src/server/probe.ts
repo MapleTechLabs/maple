@@ -1,7 +1,7 @@
 import * as CH from "@maple/query-engine/ch"
 import { probeLocalStatus } from "../lib/local-status"
 import { parseClickHouseDateTime, toClickHouseDateTime } from "../lib/time"
-import { Clock, Effect, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, Option, Array as Arr } from "effect"
 import type { HttpClient } from "effect/http"
 import { localParams, queryRows } from "../data/local-query"
 import { LEGACY_WINDOW_MS, PROBE_TIMEOUT_MS, ProbeOutcome } from "./state"
@@ -15,8 +15,8 @@ const legacyLastSeen = (apiBase: string) =>
 		const compiled = CH.compileUnion(
 			CH.orgTelemetryPulseQuery(),
 			localParams({
-				startTime: toClickHouseDateTime(now - LEGACY_WINDOW_MS),
-				endTime: toClickHouseDateTime(now + 60 * 1000),
+				startTime: toClickHouseDateTime(Num.subtract(now, LEGACY_WINDOW_MS)),
+				endTime: toClickHouseDateTime(Num.sum(now, Num.multiply(60, 1000))),
 			}),
 		)
 		const rows = yield* queryRows(compiled, apiBase)

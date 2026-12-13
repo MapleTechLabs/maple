@@ -19,7 +19,7 @@ import {
 	spanFailed,
 	spanTtftMs,
 } from "./session-turns"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 const SECOND = 1000
 
@@ -839,7 +839,7 @@ describe("buildSessionTurns — concurrent conversation ids", () => {
 		expect(lanes).toHaveLength(3)
 		for (const lane of lanes) expect(lane.durationMs).toBeGreaterThan(100 * SECOND)
 		// Every lane is still open when the last one starts: concurrent, not serial.
-		const lastStart = Math.max(...Arr.map(lanes, (lane) => lane.startMs))
+		const lastStart = Num.ReducerMax.combineAll(Arr.map(lanes, (lane) => lane.startMs))
 		for (const lane of lanes) expect(lane.endMs).toBeGreaterThan(lastStart)
 	})
 

@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { DateTime, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { bucketLabel, hrefOfView, sessionHref, tabSearch, tracesHref, userHref, widerPreset } from "./shared"
 
@@ -7,7 +7,12 @@ const window = (days: number) => ({
 	endTime: Str.slice(
 		0,
 		19,
-	)(Str.replace("T", " ")(new Date(Date.UTC(2026, 7, 1) + days * 86_400_000).toISOString())),
+	)(
+		Str.replace(
+			"T",
+			" ",
+		)(DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 7, 1) + days * 86_400_000))),
+	),
 })
 
 describe("widerPreset", () => {

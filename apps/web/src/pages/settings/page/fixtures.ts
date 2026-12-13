@@ -5,7 +5,7 @@ import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Layer, Option, Stream } from "effect"
+import { Number as Num, Effect, Layer, Option, Stream } from "effect"
 import type { RoleListResponse } from "@maple/domain/http"
 import type { SettingsSearch } from "../../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
@@ -337,7 +337,10 @@ export type ListAnswer<Row> = Readonly<{ rows: ReadonlyArray<Row>; total?: numbe
 const pageOf = <Row>(list: ListAnswer<Row>, cursor: Option.Option<number>) => {
 	const page = Option.getOrElse(cursor, () => 1)
 	return {
-		rows: list.rows.slice((page - 1) * CLERK_PAGE_SIZE, page * CLERK_PAGE_SIZE),
+		rows: list.rows.slice(
+			Num.multiply(Num.decrement(page), CLERK_PAGE_SIZE),
+			Num.multiply(page, CLERK_PAGE_SIZE),
+		),
 		total: list.total ?? list.rows.length,
 		page,
 	}

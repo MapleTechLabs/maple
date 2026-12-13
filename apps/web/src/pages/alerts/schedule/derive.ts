@@ -2,7 +2,7 @@
 import { MAX_ONCALL_OVERRIDE_MS, UserId } from "@maple/domain/http"
 import type { V2OnCallOverrideCreateParams, V2OnCallSchedule } from "@maple/domain/http/v2"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Option, Schema } from "effect"
+import { Number as Num, Option, Schema } from "effect"
 import { localInputMs } from "../model/shared/schedule-draft"
 import { msIso } from "../../../kit/alert-time"
 import type { LocalCalendarFeed, OverrideDraft } from "./def"
@@ -28,7 +28,8 @@ export const overrideIssue = (
 		return Option.some("Pick when the override starts and ends")
 	if (end.value <= start.value) return Option.some("End the override after it starts")
 	if (end.value <= nowMs) return Option.some("End the override in the future")
-	if (end.value - start.value > MAX_ONCALL_OVERRIDE_MS) return Option.some("Keep an override to 90 days")
+	if (Num.subtract(end.value, start.value) > MAX_ONCALL_OVERRIDE_MS)
+		return Option.some("Keep an override to 90 days")
 	return Option.none()
 }
 
@@ -52,7 +53,7 @@ export const overridePayload = (
 			)
 
 /** With nobody on call there is no handoff to wait for, so the header is read again every 5 minutes. */
-export const SCHEDULE_MAX_AGE_MS = 5 * 60_000
+export const SCHEDULE_MAX_AGE_MS = Num.multiply(5, 60_000)
 
 export type HeaderClock = Readonly<{ scheduleReadAtMs: number | null; scheduleAskedAtMs: number | null }>
 
@@ -60,7 +61,12 @@ export type HeaderClock = Readonly<{ scheduleReadAtMs: number | null; scheduleAs
 const isRetryWaiting = (clock: HeaderClock, nowMs: number): boolean => {
 	const askedAt = clock.scheduleAskedAtMs
 	const readAt = clock.scheduleReadAtMs
-	return askedAt !== null && readAt !== null && askedAt > readAt && nowMs - askedAt < SCHEDULE_MAX_AGE_MS
+	return (
+		askedAt !== null &&
+		readAt !== null &&
+		askedAt > readAt &&
+		Num.subtract(nowMs, askedAt) < SCHEDULE_MAX_AGE_MS
+	)
 }
 
 /** The header's shift has handed off, or a gap has gone unchecked too long. */
@@ -73,7 +79,7 @@ export const isScheduleStale = (
 	!isRetryWaiting(clock, nowMs) &&
 	Option.match(Option.fromNullishOr(schedule.on_call_now), {
 		onSome: (now) => toEpochMs(now.ends_at) <= nowMs,
-		onNone: () => nowMs - (clock.scheduleReadAtMs ?? nowMs) >= SCHEDULE_MAX_AGE_MS,
+		onNone: () => Num.subtract(nowMs, clock.scheduleReadAtMs ?? nowMs) >= SCHEDULE_MAX_AGE_MS,
 	})
 
 /**

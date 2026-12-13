@@ -1,7 +1,7 @@
 /** The PlanetScale database page's derived state: its database, branch candidates and the scoped reads' inputs. */
 import type { ChartEventMarker, EventTone } from "@maple/views/charts/event-marker-spec"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Array as Arr, Option, String as Str } from "effect"
 import type { TimeWindow } from "../../../data/time-range"
 import {
 	type BranchCandidate,
@@ -18,11 +18,7 @@ import type {
 	PlanetscaleStatus,
 	TimeseriesInput,
 } from "../model/planetscale/data"
-import {
-	filtersFromSearch,
-	type PlanetScaleFilters,
-	soleSelectedBranch,
-} from "../model/planetscale/filters"
+import { filtersFromSearch, type PlanetScaleFilters, soleSelectedBranch } from "../model/planetscale/filters"
 import { metricsNeverCollected } from "../model/planetscale/setup-steps"
 import type { InfraPlanetscaleDatabaseSearch } from "../../../route/search"
 
@@ -78,15 +74,17 @@ export const timeseriesInputOf = (state: DatabaseState, window: TimeWindow): Tim
 	)
 
 /** `warehouseTimeToMs`: Query Insights reads it as UTC. */
-const utcMs = (value: string) => new Date(`${Str.replace(" ", "T")(value)}Z`).getTime()
+const utcMs = (value: string) =>
+	Option.getOrUndefined(DateTime.make(`${Str.replace(" ", "T")(value)}Z`))?.epochMilliseconds ?? Number.NaN
 
 /** The events read takes the window's bounds read as browser-local time, as the Foldkit page did. */
 export const eventsInputOf = (state: DatabaseState, window: TimeWindow): EpochWindowInput =>
 	withBranch(
 		{
 			database: state.dbName,
-			startTime: new Date(window.startTime).getTime(),
-			endTime: new Date(window.endTime).getTime(),
+			startTime:
+				Option.getOrUndefined(DateTime.make(window.startTime))?.epochMilliseconds ?? Number.NaN,
+			endTime: Option.getOrUndefined(DateTime.make(window.endTime))?.epochMilliseconds ?? Number.NaN,
 		},
 		selectedBranchOf(state)?.name,
 	)
@@ -133,7 +131,7 @@ export const eventsToChartMarkers = (events: ReadonlyArray<EventEntry>): Readonl
 			? [
 					{
 						id: event.id,
-						at: new Date(event.occurredAt).toISOString(),
+						at: DateTime.formatIso(DateTime.makeUnsafe(event.occurredAt)),
 						label: presentation.short,
 						tone: presentation.tone,
 					},

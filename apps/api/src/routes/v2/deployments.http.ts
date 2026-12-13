@@ -9,13 +9,15 @@ import {
 	type V2DeploymentDetail,
 } from "@maple/domain/http/v2"
 import { Array as Arr, Effect, Option } from "effect"
+import { timestampMs } from "@maple/backend/platform/time"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import {
 	type DeploymentSummary,
+	type RecordedDeployment,
 	DeploymentsService,
 } from "@maple/backend/services/deployments/DeploymentsService"
 
-const toV2Deployment = (row: DeploymentSummary): V2Deployment => ({
+const toV2Deployment = (row: DeploymentSummary | RecordedDeployment["row"]): V2Deployment => ({
 	object: "deployment",
 	id: row.id,
 	stack: row.stack,
@@ -26,6 +28,7 @@ const toV2Deployment = (row: DeploymentSummary): V2Deployment => ({
 	outcome: row.outcome,
 	ci_url: row.ciUrl,
 	actor: row.actor,
+	has_snapshot: "hasSnapshot" in row ? row.hasSnapshot : row.snapshot !== null,
 	resource_count: row.resourceCount,
 	edge_count: row.edgeCount,
 	started_at: isoTimestampOrNull(row.startedAt),
@@ -63,6 +66,12 @@ export const HttpV2DeploymentsLive = HttpApiBuilder.group(MapleApiV2, "deploymen
 						deployments.list(tenant.orgId, {
 							stack: query.stack,
 							stage: query.stage,
+							environment: query.environment,
+							...Option.match(Option.fromUndefinedOr(query.finished_to), {
+								onNone: () => undefined,
+								onSome: (to) => ({ finishedTo: timestampMs(to) }),
+							}),
+							latestSnapshots: query.latest_snapshots === "true",
 							limit,
 							offset,
 						}),

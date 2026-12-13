@@ -11,7 +11,7 @@ import {
 	type VariantDifference,
 } from "../../../kit/tools/tool-error-display"
 import { UNGROUPED_FINGERPRINT } from "@maple/web-data/lib/tool-analytics"
-import { Option, Array as Arr } from "effect"
+import { Number as Num, Option, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogPortal } from "@maple/views/kit/DialogView"
@@ -102,9 +102,12 @@ const headingOf = (h: H, group: Prepared, text: string) => {
 
 const headerFacts = (h: H, inputs: ModalInputs): ReadonlyArray<View.Content<Message>> => {
 	const { group, timeZone } = inputs
-	const share = formatPercent(inputs.toolFailures > 0 ? group.calls / inputs.toolFailures : 0, {
-		floor: 0.01,
-	})
+	const share = formatPercent(
+		inputs.toolFailures > 0 ? Num.divideUnsafe(group.calls, inputs.toolFailures) : 0,
+		{
+			floor: 0.01,
+		},
+	)
 	return facts(h, [
 		Typography(h, { tone: "foreground" }).children(
 			formatNumber(group.calls),
@@ -130,7 +133,7 @@ const headerLead = (h: H, inputs: ModalInputs) => {
 			Typography(h, { tone: "faint" }).children("/"),
 			h.span("errors"),
 			Typography(h, { tone: "faint" }).children("/"),
-			h.span(String(position.index + 1), " of ", String(position.total)),
+			h.span(String(Num.increment(position.index)), " of ", String(position.total)),
 			group.errorType === ""
 				? []
 				: [
@@ -165,7 +168,7 @@ const headerTrend = (h: H, inputs: ModalInputs) => {
 			Eyebrow(h, { variant: "mono", leading: "3.5" }, ["Failed calls / ", bucket.unit]),
 			Typography(h, { size: "2xs", tone: "subtle", numeric: true, className: "leading-3.5" }).children(
 				"max ",
-				formatNumber(Math.max(0, ...group.spark)),
+				formatNumber(Num.ReducerMax.combineAll([0, ...group.spark])),
 			),
 		),
 		MiniBars(h, {
@@ -288,7 +291,7 @@ const headerActions = (h: H, model: Model, inputs: ModalInputs) => {
 				label: "Next error",
 				variant: "outline",
 				className: NAV_BUTTON,
-				isDisabled: position.index >= position.total - 1,
+				isDisabled: position.index >= Num.decrement(position.total),
 			},
 			[Icon(h, "ChevronDownIcon", {}).attr("aria-hidden", "true")],
 		).on("click", Message.ClickedStep({ offset: 1 })),

@@ -3,7 +3,7 @@
 import { Command, type Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Duration, Effect, Option, Schema, Stream } from "effect"
 import { OPEN_DELAY } from "./hover-card.helpers"
 import { hoverCardContentStyles, hoverCardPositionerStyles } from "./hover-card.styles"
 import { anchoredPopup } from "./overlay/anchored"
@@ -147,7 +147,7 @@ const HoverCardDef = Html.component({
 /** Entering cancels a pending close; leaving cancels a pending open. */
 const cancelled = (model: HoverCardModel): HoverCardModel => ({
 	...model,
-	hoverGeneration: model.hoverGeneration + 1,
+	hoverGeneration: Num.increment(model.hoverGeneration),
 })
 
 /**
@@ -167,7 +167,7 @@ export const HoverCard = HoverCardDef.make({
 	},
 	update: ($, message) => {
 		const schedule = (model: HoverCardModel, isOpening: boolean) => {
-			const generation = model.hoverGeneration + 1
+			const generation = Num.increment(model.hoverGeneration)
 			const delay = isOpening
 				? Duration.millis($.props.openDelayMs ?? Duration.toMillis(OPEN_DELAY))
 				: ($.props.interactive ?? true)

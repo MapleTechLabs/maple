@@ -64,10 +64,10 @@ describe("cloudflareZoneBreakdownTotalsSQL", () => {
 		}
 	})
 
-	it("groups hosts through the transitional coalesce", () => {
+	it("groups hosts by server.address", () => {
 		const { sql } = compileUnsafe(cloudflareZoneBreakdownTotalsSQL("host"), zoneParams)
 		expect(sql).toContain("server.address']")
-		expect(sql).toContain("http.host']")
+		expect(sql).not.toContain("http.host']")
 	})
 
 	it("compiles every registered dimension", () => {

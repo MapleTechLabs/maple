@@ -21,7 +21,15 @@ import {
 	workflowJobToOtlp,
 	workflowRunToOtlp,
 } from "../packages/backend/src/services/integrations/ci-traces/otlp"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	BigInt as Big,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const encodeJsonPretty = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
@@ -45,17 +53,17 @@ const repo = values.repo ?? "acme/web"
 const days = Number(values.days)
 
 const MIN = 60_000
-const HOUR = 60 * MIN
-const now = Date.now()
+const HOUR = Num.multiply(60, MIN)
+const now = DateTime.nowUnsafe().epochMilliseconds
 let seed = 42
 const random = () => {
-	seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31
-	return seed / 2 ** 31
+	seed = Num.remainder(Num.sum(Num.multiply(seed, 1_103_515_245), 12_345), 2 ** 31)
+	return Num.divideUnsafe(seed, 2 ** 31)
 }
-const between = (low: number, high: number) => low + random() * (high - low)
+const between = (low: number, high: number) => Num.sum(low, Num.multiply(random(), Num.subtract(high, low)))
 const sha = () =>
 	Arr.join(
-		Array.from({ length: 40 }, () => Math.floor(random() * 16).toString(16)),
+		Array.from({ length: 40 }, () => Math.floor(Num.multiply(random(), 16)).toString(16)),
 		"",
 	)
 
@@ -109,31 +117,45 @@ const WORKFLOWS: ReadonlyArray<{ name: string; path: string; jobs: ReadonlyArray
 	]
 
 const payloads: OtlpTracesPayload[] = []
-const runCount = Math.round((days * 24 * HOUR) / (45 * MIN))
+const runCount = Num.round(
+	Num.divideUnsafe(Num.multiply(Num.multiply(days, 24), HOUR), Num.multiply(45, MIN)),
+	0,
+)
 let runId = 9_000_000_000
-for (let i = 0; i < runCount; i++) {
-	const startedAt = now - days * 24 * HOUR + i * 45 * MIN + between(0, 20 * MIN)
-	const pr = 1400 + Math.floor(i / 4)
-	const branch = i % 5 === 0 ? "main" : `feat/change-${pr}`
+for (let i = 0; i < runCount; i = Num.increment(i)) {
+	const startedAt = Num.sum(
+		Num.sum(
+			Num.subtract(now, Num.multiply(Num.multiply(days, 24), HOUR)),
+			Num.multiply(Num.multiply(i, 45), MIN),
+		),
+		between(0, Num.multiply(20, MIN)),
+	)
+	const pr = Num.sum(1400, Math.floor(Num.divideUnsafe(i, 4)))
+	const branch = Num.remainder(i, 5) === 0 ? "main" : `feat/change-${pr}`
 	const headSha = sha()
 	// The last few CI runs break the same test: the red streak the tab should name.
-	const redTail = i >= runCount - 4
+	const redTail = i >= Num.subtract(runCount, 4)
 	for (const [index, workflow] of WORKFLOWS.entries()) {
-		if (i % workflow.every !== index % workflow.every) continue
+		if (Num.remainder(i, workflow.every) !== Num.remainder(index, workflow.every)) continue
 		if (workflow.name === "Deploy" && branch !== "main") continue
 		const cancelled = random() < 0.03
-		const attempts = workflow.name === "CI" && i % 23 === 7 ? 2 : 1
-		for (let attempt = 1; attempt <= attempts; attempt++) {
-			runId++
-			const runStart = startedAt + (attempt - 1) * 20 * MIN
+		const attempts = workflow.name === "CI" && Num.remainder(i, 23) === 7 ? 2 : 1
+		for (let attempt = 1; attempt <= attempts; attempt = Num.increment(attempt)) {
+			runId = Num.increment(runId)
+			const runStart = Num.sum(startedAt, Num.multiply(Num.multiply(Num.decrement(attempt), 20), MIN))
 			let cursor = runStart
 			let failed = false
 			const jobs = Arr.map(workflow.jobs, (plan, jobIndex) => {
-				const queuedAt = cursor + between(0, 5_000)
+				const queuedAt = Num.sum(cursor, between(0, 5_000))
 				// Runner waits spike in the afternoon (UTC), when everyone pushes.
-				const busy = new Date(queuedAt).getUTCHours() >= 13 && new Date(queuedAt).getUTCHours() <= 17
-				const started = queuedAt + between(5_000, busy ? 150_000 : 40_000)
-				const completed = started + between(plan.minutes[0], plan.minutes[1]) * MIN
+				const busy =
+					DateTime.toDateUtc(DateTime.makeUnsafe(queuedAt)).getUTCHours() >= 13 &&
+					DateTime.toDateUtc(DateTime.makeUnsafe(queuedAt)).getUTCHours() <= 17
+				const started = Num.sum(queuedAt, between(5_000, busy ? 150_000 : 40_000))
+				const completed = Num.sum(
+					started,
+					Num.multiply(between(plan.minutes[0], plan.minutes[1]), MIN),
+				)
 				const breaks =
 					!cancelled &&
 					plan.reason !== undefined &&
@@ -152,18 +174,18 @@ for (let i = 0; i < runCount; i++) {
 						repoFullName: repo,
 						runId: String(runId),
 						runAttempt: attempt,
-						jobId: String(runId * 10 + jobIndex),
+						jobId: String(Num.sum(Num.multiply(runId, 10), jobIndex)),
 						name: plan.name,
 						workflowName: workflow.name,
 						conclusion,
 						headBranch: branch,
 						headSha,
-						runnerName: `GitHub Actions ${jobIndex + 1}`,
+						runnerName: `GitHub Actions ${Num.increment(jobIndex)}`,
 						labels: ["ubuntu-latest"],
-						url: `https://github.com/${repo}/actions/runs/${runId}/job/${runId * 10 + jobIndex}`,
-						queuedAtMs: Math.round(queuedAt),
-						startedAtMs: Math.round(started),
-						completedAtMs: Math.round(completed),
+						url: `https://github.com/${repo}/actions/runs/${runId}/job/${Num.sum(Num.multiply(runId, 10), jobIndex)}`,
+						queuedAtMs: Num.round(queuedAt, 0),
+						startedAtMs: Num.round(started, 0),
+						completedAtMs: Num.round(completed, 0),
 						steps: Arr.map(
 							[
 								{
@@ -171,20 +193,20 @@ for (let i = 0; i < runCount; i++) {
 									name: "Set up job",
 									conclusion: "success",
 									start: started,
-									end: started + 2_000,
+									end: Num.sum(started, 2_000),
 								},
 								{
 									number: 2,
 									name: "Run actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955",
 									conclusion: "success",
-									start: started + 2_000,
-									end: started + 6_000,
+									start: Num.sum(started, 2_000),
+									end: Num.sum(started, 6_000),
 								},
 								{
 									number: 3,
 									name: `Run ${plan.name}`,
 									conclusion,
-									start: started + 6_000,
+									start: Num.sum(started, 6_000),
 									end: completed,
 								},
 							],
@@ -192,14 +214,14 @@ for (let i = 0; i < runCount; i++) {
 								number: step.number,
 								name: step.name,
 								conclusion: step.conclusion,
-								startedAtMs: Math.round(step.start),
-								completedAtMs: Math.round(step.end),
+								startedAtMs: Num.round(step.start, 0),
+								completedAtMs: Num.round(step.end, 0),
 							}),
 						),
 					},
 				}
 			})
-			const completedAt = Math.max(...Arr.map(jobs, (entry) => entry.job.completedAtMs))
+			const completedAt = Num.ReducerMax.combineAll(Arr.map(jobs, (entry) => entry.job.completedAtMs))
 			cursor = completedAt
 			payloads.push(
 				workflowRunToOtlp({
@@ -210,17 +232,17 @@ for (let i = 0; i < runCount; i++) {
 					repoFullName: repo,
 					runId: String(runId),
 					runAttempt: attempt,
-					runNumber: runId - 9_000_000_000,
+					runNumber: Num.subtract(runId, 9_000_000_000),
 					workflowName: workflow.name,
 					workflowPath: workflow.path,
 					triggerEvent: branch === "main" ? "push" : "pull_request",
 					conclusion: cancelled ? "cancelled" : failed ? "failure" : "success",
 					headBranch: branch,
 					headSha,
-					actorLogin: ["ada", "grace", "linus"][i % 3] ?? "ada",
+					actorLogin: ["ada", "grace", "linus"][Num.remainder(i, 3)] ?? "ada",
 					pullRequestNumbers: branch === "main" ? [] : [pr],
 					url: `https://github.com/${repo}/actions/runs/${runId}`,
-					startedAtMs: Math.round(runStart),
+					startedAtMs: Num.round(runStart, 0),
 					completedAtMs: completedAt,
 				}),
 				...Arr.map(jobs, ({ job, conclusion, plan }) =>
@@ -257,7 +279,7 @@ const mapOf = (attributes: ReadonlyArray<OtlpKeyValue>) =>
 	Rec.fromEntries(Arr.map(attributes, (kv) => [kv.key, valueOf(kv)]))
 const timeOf = (nanos: string) => {
 	const ms = Number(Str.slice(0, -6)(nanos))
-	return `${Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))}.${Str.padStart(9, "0")(Str.slice(-9)(nanos))}`
+	return `${Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))}.${Str.padStart(9, "0")(Str.slice(-9)(nanos))}`
 }
 const kindOf = (kind: number) => (kind === 2 ? "Server" : "Internal")
 const statusOf = (code: number) => (code === 2 ? "Error" : code === 1 ? "Ok" : "Unset")
@@ -287,7 +309,7 @@ const rows = Arr.flatMap(payloads, (payload) =>
 				scope_version: "",
 				scope_attributes: {},
 				// A JSON number: a quoted UInt64 lands in quarantine. Nanosecond spans of days stay exact.
-				duration: Number(BigInt(span.endTimeUnixNano) - BigInt(span.startTimeUnixNano)),
+				duration: Number(Big.subtract(BigInt(span.endTimeUnixNano), BigInt(span.startTimeUnixNano))),
 				status_code: statusOf(span.status.code),
 				status_message: span.status.message,
 				span_attributes: mapOf(span.attributes),
@@ -333,9 +355,9 @@ if (!host || !token) {
 	process.exit(2)
 }
 const BATCH = 2_000
-for (let start = 0; start < rows.length; start += BATCH) {
+for (let start = 0; start < rows.length; start = Num.sum(start, BATCH)) {
 	const body = Arr.join(
-		Arr.map(rows.slice(start, start + BATCH), (row) => encodeJson(row)),
+		Arr.map(rows.slice(start, Num.sum(start, BATCH)), (row) => encodeJson(row)),
 		"\n",
 	)
 	const response = await fetch(`${Str.replace(/\/+$/, "")(host)}/v0/events?name=traces&wait=true`, {

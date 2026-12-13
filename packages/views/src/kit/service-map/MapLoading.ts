@@ -1,12 +1,58 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as Num from "effect/Number"
 import "../../service-map/graph/service-map.css"
 import type { Html } from "effect/ui/html"
+import { arrowBase, arrowPath, edgeGeometry, arrowColor, trafficAccent } from "../../service-map/map/edge"
 import { Eyebrow } from "../Eyebrow"
 import { VStack } from "../Stack"
 import { styleText } from "../style-text"
 
-// The service map's loading state: a fixed ghost topology, generated once since it carries no data.
+// Keep the placeholder's five connections consistent with the live routes.
+const loadingLink = <M>(h: Html.H<M>, x: number, y: number, endY: number, delay: number, color: string) => {
+	const end = arrowBase({ x: Num.sum(x, 54), y: endY })
+	const { path } = edgeGeometry({ x, y }, end, [])
+	return h.g
+		.class("sm-load-edge")
+		.attr("style", styleText({ animationDelay: `${delay}s` }))
+		.children(
+			h.path.attrs({
+				d: path,
+				stroke: "var(--muted-foreground)",
+				"stroke-width": "1.25",
+				"stroke-opacity": "0.58",
+			}),
+			h.svg
+				.attrs({
+					x: String(Num.sum(x, 7)),
+					width: "31",
+					height: "280",
+					viewBox: `${Num.sum(x, 7)} 0 31 280`,
+					overflow: "hidden",
+				})
+				.children(
+					h.path
+						.class("sm-load-particle")
+						.attrs({
+							d: path,
+							stroke: trafficAccent(color),
+							"stroke-width": "2.5",
+							"stroke-linecap": "round",
+							"stroke-dasharray": "6.5 28.5",
+						})
+						.attr("style", styleText({ animationDelay: `-${delay}s` })),
+				),
+			h.circle.attrs({
+				cx: String(Num.sum(x, 3)),
+				cy: String(y),
+				r: "3",
+				fill: "var(--card)",
+				stroke: trafficAccent(color),
+				"stroke-width": "1.4",
+			}),
+			h.path.attrs({ d: arrowPath(end), fill: arrowColor }),
+		)
+}
 
 /** The map's loading skeleton (Effect UI), as `service-map/map/loading`. */
 export const ServiceMapLoading = <Message>(h: Html.H<Message>) =>
@@ -37,338 +83,13 @@ export const ServiceMapLoading = <Message>(h: Html.H<Message>) =>
 								r: "1",
 							}),
 						),
-					h.linearGradient
-						.attrs({
-							gradientUnits: "userSpaceOnUse",
-							id: "sm-load-grad-0-1",
-							x1: "144",
-							x2: "198",
-							y1: "140",
-							y2: "62",
-						})
-						.children(
-							h.stop
-								.attr("offset", "0%")
-								.attr("style", styleText({ stopColor: "var(--service-1)" })),
-							h.stop
-								.attr("offset", "100%")
-								.attr("style", styleText({ stopColor: "var(--service-6)" })),
-						),
-					h.linearGradient
-						.attrs({
-							gradientUnits: "userSpaceOnUse",
-							id: "sm-load-grad-0-2",
-							x1: "144",
-							x2: "198",
-							y1: "140",
-							y2: "218",
-						})
-						.children(
-							h.stop
-								.attr("offset", "0%")
-								.attr("style", styleText({ stopColor: "var(--service-1)" })),
-							h.stop
-								.attr("offset", "100%")
-								.attr("style", styleText({ stopColor: "var(--service-3)" })),
-						),
-					h.linearGradient
-						.attrs({
-							gradientUnits: "userSpaceOnUse",
-							id: "sm-load-grad-1-3",
-							x1: "322",
-							x2: "376",
-							y1: "62",
-							y2: "108",
-						})
-						.children(
-							h.stop
-								.attr("offset", "0%")
-								.attr("style", styleText({ stopColor: "var(--service-6)" })),
-							h.stop
-								.attr("offset", "100%")
-								.attr("style", styleText({ stopColor: "var(--service-11)" })),
-						),
-					h.linearGradient
-						.attrs({
-							gradientUnits: "userSpaceOnUse",
-							id: "sm-load-grad-2-3",
-							x1: "322",
-							x2: "376",
-							y1: "218",
-							y2: "108",
-						})
-						.children(
-							h.stop
-								.attr("offset", "0%")
-								.attr("style", styleText({ stopColor: "var(--service-3)" })),
-							h.stop
-								.attr("offset", "100%")
-								.attr("style", styleText({ stopColor: "var(--service-11)" })),
-						),
-					h.linearGradient
-						.attrs({
-							gradientUnits: "userSpaceOnUse",
-							id: "sm-load-grad-2-4",
-							x1: "322",
-							x2: "376",
-							y1: "218",
-							y2: "218",
-						})
-						.children(
-							h.stop
-								.attr("offset", "0%")
-								.attr("style", styleText({ stopColor: "var(--service-3)" })),
-							h.stop
-								.attr("offset", "100%")
-								.attr("style", styleText({ stopColor: "var(--service-13)" })),
-						),
 				),
 				h.rect.attrs({ fill: "url(#sm-load-grid)", height: "280", width: "520", x: "0", y: "0" }),
-				h.g(
-					h.g
-						.class("sm-load-edge")
-						.attr("style", styleText({ animationDelay: "0.15s" }))
-						.children(
-							h.path.attrs({
-								d: "M144,140 C184,140 158,62 198,62",
-								stroke: "url(#sm-load-grad-0-1)",
-								"stroke-linecap": "round",
-								"stroke-opacity": "0.0575",
-								"stroke-width": "21",
-							}),
-							h.path.attrs({
-								d: "M144,140 C184,140 158,62 198,62",
-								stroke: "url(#sm-load-grad-0-1)",
-								"stroke-opacity": "0.2025",
-								"stroke-width": "7",
-							}),
-							h.path
-								.attrs({
-									d: "M144,140 C184,140 158,62 198,62",
-									"stroke-opacity": "0.61",
-									"stroke-width": "3",
-								})
-								.attr(
-									"style",
-									styleText({ stroke: "var(--service-map-edge-core, var(--background))" }),
-								),
-							h.path.attrs({
-								d: "M144,140 C184,140 158,62 198,62",
-								stroke: "url(#sm-load-grad-0-1)",
-								"stroke-opacity": "0.2875",
-								"stroke-width": "1.2000000000000002",
-							}),
-						),
-					h.g
-						.class("sm-load-particle")
-						.attr(
-							"style",
-							styleText({
-								offsetPath: 'path("M 144 140 C 184 140 158 62 198 62")',
-								animationDelay: "0.8s",
-							}),
-						)
-						.children(
-							h.circle.attrs({ fill: "var(--service-1)", opacity: "0.22", r: "5" }),
-							h.circle.attr("fill", "#ffffff").attrs({ opacity: "0.95", r: "1.6" }),
-						),
-				),
-				h.g(
-					h.g
-						.class("sm-load-edge")
-						.attr("style", styleText({ animationDelay: "0.25s" }))
-						.children(
-							h.path.attrs({
-								d: "M144,140 C184,140 158,218 198,218",
-								stroke: "url(#sm-load-grad-0-2)",
-								"stroke-linecap": "round",
-								"stroke-opacity": "0.0575",
-								"stroke-width": "21",
-							}),
-							h.path.attrs({
-								d: "M144,140 C184,140 158,218 198,218",
-								stroke: "url(#sm-load-grad-0-2)",
-								"stroke-opacity": "0.2025",
-								"stroke-width": "7",
-							}),
-							h.path
-								.attrs({
-									d: "M144,140 C184,140 158,218 198,218",
-									"stroke-opacity": "0.61",
-									"stroke-width": "3",
-								})
-								.attr(
-									"style",
-									styleText({ stroke: "var(--service-map-edge-core, var(--background))" }),
-								),
-							h.path.attrs({
-								d: "M144,140 C184,140 158,218 198,218",
-								stroke: "url(#sm-load-grad-0-2)",
-								"stroke-opacity": "0.2875",
-								"stroke-width": "1.2000000000000002",
-							}),
-						),
-					h.g
-						.class("sm-load-particle")
-						.attr(
-							"style",
-							styleText({
-								offsetPath: 'path("M 144 140 C 184 140 158 218 198 218")',
-								animationDelay: "1.02s",
-							}),
-						)
-						.children(
-							h.circle.attrs({ fill: "var(--service-1)", opacity: "0.22", r: "5" }),
-							h.circle.attr("fill", "#ffffff").attrs({ opacity: "0.95", r: "1.6" }),
-						),
-				),
-				h.g(
-					h.g
-						.class("sm-load-edge")
-						.attr("style", styleText({ animationDelay: "0.35s" }))
-						.children(
-							h.path.attrs({
-								d: "M322,62 C362,62 336,108 376,108",
-								stroke: "url(#sm-load-grad-1-3)",
-								"stroke-linecap": "round",
-								"stroke-opacity": "0.0575",
-								"stroke-width": "21",
-							}),
-							h.path.attrs({
-								d: "M322,62 C362,62 336,108 376,108",
-								stroke: "url(#sm-load-grad-1-3)",
-								"stroke-opacity": "0.2025",
-								"stroke-width": "7",
-							}),
-							h.path
-								.attrs({
-									d: "M322,62 C362,62 336,108 376,108",
-									"stroke-opacity": "0.61",
-									"stroke-width": "3",
-								})
-								.attr(
-									"style",
-									styleText({ stroke: "var(--service-map-edge-core, var(--background))" }),
-								),
-							h.path.attrs({
-								d: "M322,62 C362,62 336,108 376,108",
-								stroke: "url(#sm-load-grad-1-3)",
-								"stroke-opacity": "0.2875",
-								"stroke-width": "1.2000000000000002",
-							}),
-						),
-					h.g
-						.class("sm-load-particle")
-						.attr(
-							"style",
-							styleText({
-								offsetPath: 'path("M 322 62 C 362 62 336 108 376 108")',
-								animationDelay: "1.24s",
-							}),
-						)
-						.children(
-							h.circle.attrs({ fill: "var(--service-6)", opacity: "0.22", r: "5" }),
-							h.circle.attr("fill", "#ffffff").attrs({ opacity: "0.95", r: "1.6" }),
-						),
-				),
-				h.g(
-					h.g
-						.class("sm-load-edge")
-						.attr("style", styleText({ animationDelay: "0.45s" }))
-						.children(
-							h.path.attrs({
-								d: "M322,218 C362,218 336,108 376,108",
-								stroke: "url(#sm-load-grad-2-3)",
-								"stroke-linecap": "round",
-								"stroke-opacity": "0.0575",
-								"stroke-width": "21",
-							}),
-							h.path.attrs({
-								d: "M322,218 C362,218 336,108 376,108",
-								stroke: "url(#sm-load-grad-2-3)",
-								"stroke-opacity": "0.2025",
-								"stroke-width": "7",
-							}),
-							h.path
-								.attrs({
-									d: "M322,218 C362,218 336,108 376,108",
-									"stroke-opacity": "0.61",
-									"stroke-width": "3",
-								})
-								.attr(
-									"style",
-									styleText({ stroke: "var(--service-map-edge-core, var(--background))" }),
-								),
-							h.path.attrs({
-								d: "M322,218 C362,218 336,108 376,108",
-								stroke: "url(#sm-load-grad-2-3)",
-								"stroke-opacity": "0.2875",
-								"stroke-width": "1.2000000000000002",
-							}),
-						),
-					h.g
-						.class("sm-load-particle")
-						.attr(
-							"style",
-							styleText({
-								offsetPath: 'path("M 322 218 C 362 218 336 108 376 108")',
-								animationDelay: "1.46s",
-							}),
-						)
-						.children(
-							h.circle.attrs({ fill: "var(--service-3)", opacity: "0.22", r: "5" }),
-							h.circle.attr("fill", "#ffffff").attrs({ opacity: "0.95", r: "1.6" }),
-						),
-				),
-				h.g(
-					h.g
-						.class("sm-load-edge")
-						.attr("style", styleText({ animationDelay: "0.55s" }))
-						.children(
-							h.path.attrs({
-								d: "M322,218 C362,218 336,218 376,218",
-								stroke: "url(#sm-load-grad-2-4)",
-								"stroke-linecap": "round",
-								"stroke-opacity": "0.0575",
-								"stroke-width": "21",
-							}),
-							h.path.attrs({
-								d: "M322,218 C362,218 336,218 376,218",
-								stroke: "url(#sm-load-grad-2-4)",
-								"stroke-opacity": "0.2025",
-								"stroke-width": "7",
-							}),
-							h.path
-								.attrs({
-									d: "M322,218 C362,218 336,218 376,218",
-									"stroke-opacity": "0.61",
-									"stroke-width": "3",
-								})
-								.attr(
-									"style",
-									styleText({ stroke: "var(--service-map-edge-core, var(--background))" }),
-								),
-							h.path.attrs({
-								d: "M322,218 C362,218 336,218 376,218",
-								stroke: "url(#sm-load-grad-2-4)",
-								"stroke-opacity": "0.2875",
-								"stroke-width": "1.2000000000000002",
-							}),
-						),
-					h.g
-						.class("sm-load-particle")
-						.attr(
-							"style",
-							styleText({
-								offsetPath: 'path("M 322 218 C 362 218 336 218 376 218")',
-								animationDelay: "1.68s",
-							}),
-						)
-						.children(
-							h.circle.attrs({ fill: "var(--service-3)", opacity: "0.22", r: "5" }),
-							h.circle.attr("fill", "#ffffff").attrs({ opacity: "0.95", r: "1.6" }),
-						),
-				),
+				loadingLink(h, 144, 132, 62, 0.15, "var(--service-1)"),
+				loadingLink(h, 144, 148, 218, 0.25, "var(--service-1)"),
+				loadingLink(h, 322, 62, 100, 0.35, "var(--service-6)"),
+				loadingLink(h, 322, 210, 116, 0.45, "var(--service-3)"),
+				loadingLink(h, 322, 226, 226, 0.55, "var(--service-3)"),
 				h.g
 					.class("sm-load-node")
 					.attr("style", styleText({ animationDelay: "0s" }))

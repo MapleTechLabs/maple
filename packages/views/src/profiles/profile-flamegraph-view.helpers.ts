@@ -1,5 +1,5 @@
 import { formatBytes, formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { type ProfileNode } from "./profile-tree"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
@@ -26,12 +26,12 @@ export const profileSummary = (profile: ProfileTotals): string => {
 	if (profile.sampleType !== "cpu") return `${value}, ${stacks}`
 	if (profile.sampleUnit !== "nanoseconds" || profile.durationNano === 0)
 		return `${value} on CPU, ${stacks}`
-	const cores = profile.totalValue / profile.durationNano
+	const cores = Num.divideUnsafe(profile.totalValue, profile.durationNano)
 	return `${value} on CPU, ${cores.toFixed(2)} cores on average, ${stacks}`
 }
 
 export const formatProfileValue = (value: number, unit: string): string => {
-	if (unit === "nanoseconds") return formatDuration(value / 1_000_000)
+	if (unit === "nanoseconds") return formatDuration(Num.divideUnsafe(value, 1_000_000))
 	if (unit === "bytes") return formatBytes(value)
 	return formatNumber(value)
 }
@@ -45,9 +45,10 @@ export const shortSource = (frame: Pick<ProfileNode, "file" | "line">): string =
 	const marker = "node_modules/"
 	const path = Option.match(Str.lastIndexOf(marker)(frame.file), {
 		onNone: () => Arr.join(Arr.takeRight(Str.split(frame.file, "/"), 3), "/"),
-		onSome: (at) => Str.slice(at + marker.length)(frame.file),
+		onSome: (at) => Str.slice(Num.sum(at, marker.length))(frame.file),
 	})
 	return frame.line > 0 ? `${path}:${frame.line}` : path
 }
 
-export const share = (part: number, whole: number): string => formatPercent(whole === 0 ? 0 : part / whole)
+export const share = (part: number, whole: number): string =>
+	formatPercent(whole === 0 ? 0 : Num.divideUnsafe(part, whole))

@@ -1,5 +1,5 @@
 import { AdClickId, AdClickType } from "@maple/domain/ad-click"
-import { Duration, Option, Schema } from "effect"
+import { Number as Num, Duration, Option, Schema } from "effect"
 
 /**
  * The ad click a sign-up carried in Clerk's `unsafe_metadata.adClick`, set by the dashboard from
@@ -36,8 +36,8 @@ export const decodeAdClick = (unsafeMetadata: unknown, nowMs: number): AdClickDe
 	const click = Schema.decodeUnknownOption(AdClick)(raw)
 	if (Option.isNone(click)) return { _tag: "Invalid", reason: "invalid_shape" }
 	const { clickTime } = click.value
-	const tooOld = clickTime < nowMs - Duration.toMillis(AD_CLICK_WINDOW)
-	const future = clickTime > nowMs + Duration.toMillis(CLOCK_SKEW)
+	const tooOld = clickTime < Num.subtract(nowMs, Duration.toMillis(AD_CLICK_WINDOW))
+	const future = clickTime > Num.sum(nowMs, Duration.toMillis(CLOCK_SKEW))
 	if (tooOld || future) return { _tag: "Invalid", reason: "outside_window" }
-	return { _tag: "Valid", click: { ...click.value, clickTime: Math.min(clickTime, nowMs) } }
+	return { _tag: "Valid", click: { ...click.value, clickTime: Num.ReducerMin.combine(clickTime, nowMs) } }
 }

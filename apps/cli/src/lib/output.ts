@@ -1,4 +1,15 @@
-import { Config, Effect, Option, Predicate, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Config,
+	Effect,
+	Option,
+	Predicate,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
 import { encodeJson, encodeJsonPrettyEffect } from "@maple/local-server/json"
@@ -36,10 +47,10 @@ const isFormat = (value: string | undefined): value is OutputFormat => value ===
 /** The last `--format` on the command line, in either `--format x` or `--format=x` form. */
 export const argvFormat = (argv: ReadonlyArray<string>): OutputFormat | undefined => {
 	let found: string | undefined
-	for (let i = 0; i < argv.length; i++) {
+	for (let i = 0; i < argv.length; i = Num.increment(i)) {
 		const arg = argv[i]
 		if (arg === "--") break
-		if (arg === "--format") found = argv[i + 1]
+		if (arg === "--format") found = argv[Num.increment(i)]
 		else if (arg !== undefined && Str.startsWith("--format=")(arg))
 			found = Str.slice("--format=".length)(arg)
 	}
@@ -75,7 +86,7 @@ export const formatCount = (n: number): string =>
 /** A 0..1 ratio as a percentage: 0.0077 -> 0.77%, 0.15 -> 15.2%. */
 export const formatPercent = (ratio: number): string => {
 	if (!Number.isFinite(ratio) || ratio === 0) return "0%"
-	const pct = ratio * 100
+	const pct = Num.multiply(ratio, 100)
 	const digits = pct < 0.01 ? 3 : pct < 10 ? 2 : 1
 	return `${Number(pct.toFixed(digits))}%`
 }
@@ -85,12 +96,12 @@ export const formatDuration = (ms: number): string => {
 	if (!Number.isFinite(ms)) return String(ms)
 	const abs = Math.abs(ms)
 	if (abs === 0) return "0ms"
-	if (abs < 1) return `${Number((ms * 1000).toFixed(0))}µs`
+	if (abs < 1) return `${Number(Num.multiply(ms, 1000).toFixed(0))}µs`
 	if (abs < 100) return `${Number(ms.toFixed(2))}ms`
 	if (abs < 1000) return `${Number(ms.toFixed(1))}ms`
-	if (abs < 60_000) return `${Number((ms / 1000).toFixed(2))}s`
-	const minutes = Math.floor(ms / 60_000)
-	return `${minutes}m${Math.round((ms - minutes * 60_000) / 1000)}s`
+	if (abs < 60_000) return `${Number(Num.divideUnsafe(ms, 1000).toFixed(2))}s`
+	const minutes = Math.floor(Num.divideUnsafe(ms, 60_000))
+	return `${minutes}m${Num.round(Num.divideUnsafe(Num.subtract(ms, Num.multiply(minutes, 60_000)), 1000), 0)}s`
 }
 
 export const formatDecimal = (n: number): string => {
@@ -141,7 +152,7 @@ export const formatTimestamp = (value: string): string => {
 	if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(value)) return value
 	const ms = timestampMs(value)
 	return Number.isFinite(ms)
-		? `${Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))}Z`
+		? `${Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))}Z`
 		: Str.replace("T", " ")(Str.slice(0, 19)(value))
 }
 
@@ -191,17 +202,19 @@ const printable = (s: string): string =>
 
 const truncate = (s: string, max: number | undefined): string => {
 	const flat = printable(s)
-	return max !== undefined && flat.length > max ? `${Str.slice(0, Math.max(1, max - 1))(flat)}…` : flat
+	return max !== undefined && flat.length > max
+		? `${Str.slice(0, Num.ReducerMax.combine(1, Num.decrement(max)))(flat)}…`
+		: flat
 }
 
 export const renderTable = <R>(columns: ReadonlyArray<Column<R>>, rows: ReadonlyArray<R>): string => {
 	const cells = Arr.map(rows, (row) => Arr.map(columns, (c) => truncate(c.cell(row), c.maxWidth)))
 	const widths = Arr.map(columns, (c, i) =>
-		Math.max(c.header.length, ...Arr.map(cells, (r) => (r[i] ?? "").length)),
+		Num.ReducerMax.combineAll([c.header.length, ...Arr.map(cells, (r) => (r[i] ?? "").length)]),
 	)
 	const pad = (s: string, i: number): string => {
-		const fill = Str.repeat(Math.max(0, (widths[i] ?? 0) - s.length))(" ")
-		return columns[i]?.align === "right" ? fill + s : s + fill
+		const fill = Str.repeat(Num.ReducerMax.combine(0, Num.subtract(widths[i] ?? 0, s.length)))(" ")
+		return columns[i]?.align === "right" ? `${fill}${s}` : `${s}${fill}`
 	}
 	const line = (values: ReadonlyArray<string>) => Str.trimEnd(Arr.join(Arr.map(values, pad), "  "))
 	const header = bold(line(Arr.map(columns, (c) => c.header)))
@@ -210,7 +223,7 @@ export const renderTable = <R>(columns: ReadonlyArray<Column<R>>, rows: Readonly
 
 /** Aligned `key  value` lines for a record of scalars. */
 export const renderFields = (fields: ReadonlyArray<readonly [string, string]>): string => {
-	const width = Math.max(0, ...Arr.map(fields, ([k]) => k.length))
+	const width = Num.ReducerMax.combineAll([0, ...Arr.map(fields, ([k]) => k.length)])
 	return Arr.join(
 		Arr.map(fields, ([k, v]) => `${dim(Str.padEnd(width)(printable(k)))}  ${printable(v)}`),
 		"\n",

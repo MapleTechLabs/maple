@@ -2,6 +2,9 @@ import { describe, expect, it } from "@effect/vitest"
 import { afterEach } from "vitest"
 import { AnomalyIncidentId, OrgId, WarehouseQueryError } from "@maple/domain/http"
 import {
+	Context,
+	Random,
+	Number as Num,
 	Clock,
 	ConfigProvider,
 	Effect,
@@ -30,10 +33,14 @@ import { compiledQueryOf } from "@maple/query-engine/execution"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { stubCompiledQuery } from "./alerts-warehouse-test-support"
 
+const liveRandom = Context.get(Context.empty(), Random.Random)
+
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asIncidentId = Schema.decodeUnknownSync(AnomalyIncidentId)
 const decodeTimestamp = Schema.decodeUnknownSync(Timestamp)
 
+/** A baseline history older than the 7-day window: the whole week counts. */
+const WEEK_OLD_HISTORY = "2020-01-01 00:00:00"
 const ORG = asOrgId("org_anomaly_counts")
 const OTHER_ORG = asOrgId("org_anomaly_counts_other")
 
@@ -376,7 +383,7 @@ describe("AnomalyDetectionService.runTick baseline cache", () => {
 describe("AnomalyDetectionService.runTick org config priming", () => {
 	it.effect("resolves every processed org's warehouse config in one batched read", () => {
 		const testDb = createTestDb(createdDbs)
-		const runId = Str.slice(2, 10)(Math.random().toString(36))
+		const runId = Str.slice(2, 10)(liveRandom.nextDoubleUnsafe().toString(36))
 		// More orgs than the tick's per-org concurrency (4).
 		const orgs = Array.from({ length: 6 }, (_, i) => asOrgId(`org_anomaly_prime_${runId}_${i}`))
 		return Effect.gen(function* () {
@@ -458,12 +465,12 @@ describe("AnomalyDetectionService.runTick outbound budget", () => {
 		const outbound = <A, E, R>(latencyMs: number, effect: Effect.Effect<A, E, R>) =>
 			Effect.gen(function* () {
 				const count = yield* Ref.updateAndGet(inFlight, (n) => n + 1)
-				yield* Ref.update(peakInFlight, (peak) => Math.max(peak, count))
+				yield* Ref.update(peakInFlight, (peak) => Num.ReducerMax.combine(peak, count))
 				const issuedAt = yield* Clock.currentTimeMillis
 				return yield* connections.withPermit(
 					Effect.gen(function* () {
 						const waitedMs = (yield* Clock.currentTimeMillis) - issuedAt
-						yield* Ref.update(maxSlotWaitMs, (max) => Math.max(max, waitedMs))
+						yield* Ref.update(maxSlotWaitMs, (max) => Num.ReducerMax.combine(max, waitedMs))
 						yield* Effect.sleep(latencyMs)
 						return yield* effect
 					}),
@@ -842,6 +849,7 @@ describe("AnomalyDetectionService.runTick baseline resolve races", () => {
 										totalCount: 336,
 										medianNonzeroHourly: 2,
 										maxHourly: 4,
+										firstHour: WEEK_OLD_HISTORY,
 									},
 								]
 							: []
@@ -984,6 +992,7 @@ describe("AnomalyDetectionService.runTick re-keyed fingerprint baseline", () => 
 			totalCount,
 			medianNonzeroHourly: 200,
 			maxHourly: 200,
+			firstHour: WEEK_OLD_HISTORY,
 		})
 		const warehouse = makeWarehouseServiceStub({
 			crossOrgQuery: (_tenant, compiled) =>

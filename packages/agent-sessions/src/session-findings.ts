@@ -28,7 +28,7 @@ import {
 	spanStartMs,
 	type SessionTurn,
 } from "./session-turns"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /**
  * A hole this long INSIDE a turn is the framework stalled mid-flight. Gaps
@@ -113,7 +113,9 @@ export function buildSessionFindings(
 	turns: readonly SessionTurn[],
 	summary: SessionSummary,
 ): SessionFindingsReport {
-	const spans = Arr.flatMap(turns, (turn) => turn.spans).sort((a, b) => spanStartMs(a) - spanStartMs(b))
+	const spans = Arr.flatMap(turns, (turn) => turn.spans).sort((a, b) =>
+		Num.subtract(spanStartMs(a), spanStartMs(b)),
+	)
 	const turnIndexBySpan = new Map<string, number>()
 	Arr.forEach(turns, (turn, index) => {
 		for (const span of turn.spans) turnIndexBySpan.set(span.spanId, index)
@@ -134,11 +136,11 @@ export function buildSessionFindings(
 		...truncationFindings(spans, turns, turnIndexBySpan),
 		...stallFindings(turns),
 	].sort((a, b) => {
-		const bySeverity = severityRank(a.severity) - severityRank(b.severity)
+		const bySeverity = Num.subtract(severityRank(a.severity), severityRank(b.severity))
 		if (bySeverity !== 0) return bySeverity
 		// The terminal failure leads: it is the verdict's own evidence.
-		if (a.terminal !== b.terminal) return Number(b.terminal) - Number(a.terminal)
-		return a.atMs - b.atMs
+		if (a.terminal !== b.terminal) return Num.subtract(Number(b.terminal), Number(a.terminal))
+		return Num.subtract(a.atMs, b.atMs)
 	})
 
 	const verdict: SessionVerdict = summary.failed
@@ -245,7 +247,7 @@ function retryFindings(
 	for (const attempt of attempts) {
 		const status = attempt.genAi.attemptStatusCode
 		const key = status === undefined ? "error" : String(status)
-		byStatus.set(key, (byStatus.get(key) ?? 0) + 1)
+		byStatus.set(key, Num.increment(byStatus.get(key) ?? 0))
 		if (attempt.genAi.attemptProvider !== undefined) providers.add(attempt.genAi.attemptProvider)
 		const parent = byId.get(attempt.parentSpanId)
 		if (parent === undefined) continue
@@ -255,7 +257,9 @@ function retryFindings(
 
 	const statuses = Arr.join(
 		Arr.map(
-			[...byStatus].sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : Str.localeCompare(b[0])(a[0]))),
+			[...byStatus].sort((a, b) =>
+				b[1] !== a[1] ? Num.subtract(b[1], a[1]) : Str.localeCompare(b[0])(a[0]),
+			),
 			([status, count]) => `${status} ×${count}`,
 		),
 		" · ",
@@ -301,12 +305,12 @@ function promptGrowth(spans: readonly AiSessionSpan[]): string | undefined {
 				Arr.map(Arr.filter(spans, isLlmCall), spanTokenBuckets),
 				(buckets) => buckets !== undefined,
 			),
-			(buckets) => buckets.input + buckets.cacheRead + buckets.cacheWrite,
+			(buckets) => Num.sum(Num.sum(buckets.input, buckets.cacheRead), buckets.cacheWrite),
 		),
 		(size) => size > 0,
 	)
 	const first = promptSizes[0]
-	const last = promptSizes[promptSizes.length - 1]
+	const last = promptSizes[Num.decrement(promptSizes.length)]
 	if (first === undefined || last === undefined || promptSizes.length < 2 || last <= first) {
 		return undefined
 	}
@@ -360,7 +364,7 @@ function stallFindings(turns: readonly SessionTurn[]): SessionFinding[] {
 			// The row links the span the session went quiet after — the closest
 			// thing the capture has to what it was stuck on.
 			const before = Arr.filter([...turn.spans], (span) => spanEndMs(span) <= gap.startMs).sort(
-				(a, b) => spanEndMs(b) - spanEndMs(a),
+				(a, b) => Num.subtract(spanEndMs(b), spanEndMs(a)),
 			)[0]
 			findings.push({
 				id: gap.id,
@@ -386,17 +390,17 @@ function turnListText(indices: readonly number[], turns: readonly SessionTurn[],
 	const word = turns[0]?.anchorKind === "trace" ? "Segment" : "Turn"
 	const [only] = indices
 	if (indices.length === 1 && only !== undefined) {
-		const one = `${word} ${turns[only]?.index ?? only + 1}`
+		const one = `${word} ${turns[only]?.index ?? Num.increment(only)}`
 		return terminal ? `${one} (final)` : one
 	}
 	if (indices.length > 4) return `${indices.length} of ${turns.length} ${Str.toLowerCase(word)}s`
 	const numbers = Arr.join(
-		Arr.map(indices, (index) => `${turns[index]?.index ?? index + 1}`),
+		Arr.map(indices, (index) => `${turns[index]?.index ?? Num.increment(index)}`),
 		", ",
 	)
 	return `${word}s ${numbers}${terminal ? " (final)" : ""}`
 }
 
 function distinctSorted(values: readonly number[]): readonly number[] {
-	return [...new Set(values)].sort((a, b) => a - b)
+	return [...new Set(values)].sort((a, b) => Num.subtract(a, b))
 }

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { lstat, rm, statfs } from "node:fs/promises"
 import { dirname, join, parse, relative, resolve, sep } from "node:path"
-import { Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { Chdb } from "../chdb"
 import { describeError } from "../store-errors"
 import { CHDB_VERSION, MAPLE_VERSION } from "../version"
@@ -192,7 +192,7 @@ export const assertRangeWithinRetention = (
 	asOfMs: number,
 ): Effect.Effect<void, ArchiveCreateRefusedError> => {
 	if (retentionDays === null) return Effect.void
-	const expiresAtMs = Date.parse(`${rangeDate}T00:00:00.000Z`) + retentionDays * DAY_MS
+	const expiresAtMs = Num.sum(Date.parse(`${rangeDate}T00:00:00.000Z`), Num.multiply(retentionDays, DAY_MS))
 	if (expiresAtMs <= asOfMs) {
 		return Effect.fail(
 			new ArchiveCreateRefusedError({
@@ -235,7 +235,7 @@ const maximumRetentionDays = (
 	)?.ttl
 	const days = bundled === undefined ? null : ttlDaysFromDefinition(`TTL ${bundled}`)
 	if (days === null) return Effect.succeed(null)
-	return io(() => Math.max(days, readRawTelemetryRetentionDays(dataDir) ?? 0))
+	return io(() => Num.ReducerMax.combine(days, readRawTelemetryRetentionDays(dataDir) ?? 0))
 }
 
 const ArchivedRowCount = Schema.Struct({ archivedRowCount: NonNegativeSafeInt })
@@ -322,7 +322,7 @@ const addRequiredBytes = (
 	if (Arr.some(parts, (part) => !Number.isSafeInteger(part) || part < 0)) {
 		return refuse(`${label} free-space requirement contains an invalid byte count`)
 	}
-	const total = Arr.reduce(parts, 0, (sum, part) => sum + part)
+	const total = Arr.reduce(parts, 0, (sum, part) => Num.sum(sum, part))
 	if (!Number.isSafeInteger(total))
 		return refuse(`${label} free-space requirement exceeds the safe integer range`)
 	return Effect.succeed(total)
@@ -346,7 +346,7 @@ export const assertArchiveScratchFreeSpace = (
 				estimatedArchiveBytes,
 				checkpointBackupBytes,
 			)
-			const free = Math.min(archive.freeBytes, scratch.freeBytes)
+			const free = Num.ReducerMin.combine(archive.freeBytes, scratch.freeBytes)
 			if (free < combinedRequired) {
 				return yield* refuse(
 					`archive/scratch volume has ${free} bytes free, below the required ${combinedRequired} bytes ` +
@@ -389,7 +389,7 @@ const freeSpaceSnapshot = (path: string, label: string): Effect.Effect<FreeSpace
 		return {
 			identity: `dev:${dev.toString(16)}/type:${info.type}`,
 			path: statPath,
-			freeBytes: info.bavail * info.bsize,
+			freeBytes: Num.multiply(info.bavail, info.bsize),
 		}
 	})
 
@@ -702,7 +702,7 @@ const exportRestored = (
 			signal.name,
 			rangeDate,
 			restoredDays,
-			Math.max(Date.parse(checkpointManifest.createdAt), nowMs),
+			Num.ReducerMax.combine(Date.parse(checkpointManifest.createdAt), nowMs),
 		)
 		const sourceRowCount = yield* countSignalRowsForDay(db, signal, rangeDate)
 		yield* assertNoArchiveShrink(
@@ -737,7 +737,7 @@ const exportRestored = (
 			},
 		})
 		yield* durable(syncTree(shardsDir))
-		const archivedRowCount = Arr.reduce(writtenShards, 0, (sum, s) => sum + s.rowCount)
+		const archivedRowCount = Arr.reduce(writtenShards, 0, (sum, s) => Num.sum(sum, s.rowCount))
 		if (archivedRowCount !== sourceRowCount) {
 			return yield* refuse(
 				`archive row-count mismatch for ${signal.name} ${rangeDate}: source ${sourceRowCount}, ` +
@@ -1078,7 +1078,9 @@ const assertExistingPathComponentsNoSymlinks = (
 		if (current === undefined || !existsSync(current)) return Effect.void
 		return awaitPromise(() => lstat(current)).pipe(
 			Effect.flatMap((info) =>
-				info.isSymbolicLink() ? refuse(`refusing symlink in ${label}: ${current}`) : walk(index + 1),
+				info.isSymbolicLink()
+					? refuse(`refusing symlink in ${label}: ${current}`)
+					: walk(Num.increment(index)),
 			),
 		)
 	}
@@ -1661,7 +1663,7 @@ export const inspectReconciliationState = (
 			manifestAtFinal: false,
 			buildingPresent: false,
 			buildingAndFinalBothPresent: false,
-			remainingTargets: gc.targets.length - gc.completedTargets,
+			remainingTargets: Num.subtract(gc.targets.length, gc.completedTargets),
 			affectedSignals: [...new Set(Arr.map(gc.targets, (t) => t.signal))],
 		}
 		return { kind: "ValidSnapshot", snapshot }

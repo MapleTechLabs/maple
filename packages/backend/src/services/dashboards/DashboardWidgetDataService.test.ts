@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DashboardDocument, IsoDateTimeString, OrgId } from "@maple/domain/http"
 import { MAX_LIST_RANGE_SECONDS } from "@maple/query-engine"
-import { Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
@@ -13,7 +13,7 @@ const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asDashboardDocument = Schema.decodeUnknownSync(DashboardDocument)
 
 const ORG = asOrgId("org_share_widgets")
-const NOW = asIsoDateTimeString(new Date("2026-01-01T00:00:00.000Z").toISOString())
+const NOW = asIsoDateTimeString(DateTime.formatIso(DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")))
 
 const die = () => Effect.die("unexpected call")
 
@@ -511,7 +511,7 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 		const { runtime } = makeHarness(() =>
 			Effect.gen(function* () {
 				inFlight += 1
-				peak = Math.max(peak, inFlight)
+				peak = Num.ReducerMax.combine(peak, inFlight)
 				yield* Effect.sleep("20 millis")
 				inFlight -= 1
 				return { kind: "timeseries", data: [{ bucket: "2026-01-01 00:00:00", series: { A: 1 } }] }

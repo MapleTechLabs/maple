@@ -1,4 +1,6 @@
 /** The status page editor's states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
+import * as DateTime from "effect/DateTime"
+import * as Num from "effect/Number"
 import type {
 	StatusPageComponentId,
 	StatusPageIncidentId,
@@ -24,14 +26,7 @@ import type {
 	SettingsTextField,
 	ThemeColorField,
 } from "./model/shared/form"
-import {
-	component,
-	componentId,
-	incident,
-	incidentId,
-	statusPage,
-	updateId,
-} from "./model/shared/test-pages"
+import { component, componentId, incident, incidentId, statusPage, updateId } from "./model/shared/test-pages"
 import { ENGINEER, LIST_ORG_KEY, MEMBER } from "./list-states"
 
 export const EDITOR_NOW = NOW
@@ -140,7 +135,8 @@ const ACTIVE_DOMAIN = customDomain({
 	created_at: "2026-10-01T11:00:00.000Z",
 })
 
-const iso = (hoursFromNow: number) => new Date(NOW + hoursFromNow * 3_600_000).toISOString()
+const iso = (hoursFromNow: number) =>
+	DateTime.formatIso(DateTime.makeUnsafe(Num.sum(NOW, Num.multiply(hoursFromNow, 3_600_000))))
 
 /** Grouped components: one on a working monitor, one on a down monitor, one set by hand. */
 export const EDITOR_COMPONENTS: ReadonlyArray<V2StatusPageComponent> = [

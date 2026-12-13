@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { HtmlServer } from "effect/ui/html"
-import { Array as Arr, Effect, Option, Predicate, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Predicate, Schema, String as Str } from "effect"
 import { isIsland, STATE_ATTRIBUTE } from "./island"
 
 /**
@@ -15,7 +15,7 @@ const withoutMarkers = (html: string): string => {
 			head,
 			...Arr.map(rest, (part) => {
 				const end = Str.indexOf("-->")(part)
-				return Option.isSome(end) ? Str.slice(end.value + 3)(part) : ""
+				return Option.isSome(end) ? Str.slice(Num.sum(end.value, 3))(part) : ""
 			}),
 		],
 		"",
@@ -42,7 +42,7 @@ const renderToStaticMarkup = (
 ): Promise<{ html: string }> => {
 	if (!isIsland(component)) return Promise.resolve({ html: "" })
 	const live = hydrates(metadata)
-	renders += 1
+	renders = Num.increment(renders)
 	const key = String(renders)
 	return Effect.runPromise(
 		component.use((config) =>

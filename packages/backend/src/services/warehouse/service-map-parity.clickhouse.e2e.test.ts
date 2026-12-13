@@ -29,7 +29,7 @@
 //     carrying only the legacy `db.system` sit in the raw edge and the interior.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import {
@@ -56,10 +56,10 @@ const MINUTE_MS = 60_000
 const SECOND_MS = 1000
 
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 /** Midnight, three days back — comfortably inside the TTL horizon on both ends. */
-const BASE_MS = Math.floor((Date.now() - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 
 // Deliberately unaligned at BOTH ends — :30:30 to :15:30 — so the leading
 // partial hour, the interior and the trailing partial hour all hold real rows.
@@ -500,7 +500,7 @@ describe.skipIf(!clickhouseE2eEnabled)("service map raw-vs-rollup parity", () =>
 			assert.closeTo(
 				num(actual?.p95DurationMs),
 				num(expected.p95DurationMs),
-				Math.max(num(expected.p95DurationMs) * 0.1, 1),
+				Num.ReducerMax.combine(num(expected.p95DurationMs) * 0.1, 1),
 				`p95 ${key(expected)}`,
 			)
 			compared += 1

@@ -7,10 +7,9 @@ import { formatErrorRate, formatLatency } from "@maple/ui/lib/format"
 import { latencyToneClass } from "@maple/ui/lib/latency-tone"
 import { cn } from "@maple/ui/lib/utils"
 import { errorRateClass, FRAMEWORK_ICON } from "../../service-map/map/node-card"
-import { Eyebrow } from "../Eyebrow"
 import { Icon } from "../Icon"
 import { Pressable } from "../Pressable"
-import { VStack } from "../Stack"
+import { HStack } from "../Stack"
 
 // The node cards' shared pieces (Effect UI), as `service-map/map/node-card`; its tables stay there.
 
@@ -31,10 +30,10 @@ export const CardTooltipTrigger = <M>(h: Html.H<M>, children: ReadonlyArray<View
 		.attrs({ "data-base-ui-tooltip-trigger": "", "data-slot": "tooltip-trigger" })
 		.children(children)
 
-/** One labelled figure on a card: a mono eyebrow over the value. */
+/** One labelled figure on a card: a muted label alongside the value. */
 export const MetricCell = <M>(h: Html.H<M>, label: string, value: string, valueClassName?: string) =>
-	VStack(h, { className: "gap-px" }).children(
-		Eyebrow(h, { variant: "mono", className: "text-4xs" }, [label]),
+	HStack(h, { gap: "1", align: "baseline" }).children(
+		h.span.class("text-3xs text-muted-foreground").children(label),
 		h.span
 			.class(cn("text-2xs font-medium tabular-nums text-secondary-foreground", valueClassName))
 			.children(value),
@@ -44,4 +43,4 @@ export const AvgCell = <M>(h: Html.H<M>, avgLatencyMs: number) =>
 	MetricCell(h, "avg", formatLatency(avgLatencyMs), latencyToneClass(avgLatencyMs, "avg"))
 
 export const ErrCell = <M>(h: Html.H<M>, errorRate: number) =>
-	MetricCell(h, "err%", formatErrorRate(errorRate), errorRateClass(errorRate))
+	MetricCell(h, "err", formatErrorRate(errorRate), errorRateClass(errorRate))

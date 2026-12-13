@@ -1,10 +1,11 @@
-import type { StatusPageDayBar } from "@maple/domain/status-page"
+import { badChecks, type StatusPageDayBar } from "@maple/domain/status-page"
 import { describe, expect, it } from "vitest"
 import { FIXTURE_NOW, fixtureComponentId, makeComponent, makeDays, makeSnapshot } from "./fixtures"
 import { dayTitle, formatDateTime, formatDay, formatPercent } from "./format"
 import {
 	calendarEntries,
 	calendarMonthCount,
+	fillClass,
 	monthBefore,
 	monthCells,
 	monthLabel,
@@ -13,7 +14,7 @@ import {
 	windowCount,
 } from "./history"
 import { DAY_STATE_LETTER, PAGE_SCRIPT_LOGIC } from "./script"
-import { Array as Arr, Record as Rec } from "effect"
+import { DateTime, Array as Arr, Record as Rec } from "effect"
 
 interface ScriptLogic {
 	readonly shift: (day: string, offset: number) => string
@@ -27,6 +28,8 @@ interface ScriptLogic {
 		entry: { readonly tone: string; readonly title: string } | null,
 	) => string
 	readonly pct: (percent: number) => string
+	readonly fcls: (percent: number) => string
+	readonly bad: (counts: ReadonlyArray<number>) => number
 	readonly cells: (year: number, month: number) => ReadonlyArray<number>
 	readonly mback: (day: string, back: number) => string
 	readonly stamp: (
@@ -43,8 +46,31 @@ interface ScriptLogic {
 // The shipped script source, evaluated as the browser would, to hold it to the server's answers.
 // oxlint-disable-next-line typescript/no-implied-eval -- evaluates the shipped inline script source on purpose.
 const logic: ScriptLogic = new Function(
-	`${PAGE_SCRIPT_LOGIC}return{shift,mlabel,fday,bounds,state,tip,pct,cells,mback,stamp}`,
+	`${PAGE_SCRIPT_LOGIC}return{shift,mlabel,fday,bounds,state,tip,pct,fcls,bad,cells,mback,stamp}`,
 )()
+
+describe("the script's uptime count", () => {
+	it("counts a day's bad checks as the server's uptime does", () => {
+		const bars = [
+			{ day: "2026-10-28", checks: 1440, failures: 72, downChecks: 0 },
+			{ day: "2026-10-28", checks: 1440, failures: 30, downChecks: 30 },
+			// A passing check taken while the monitor recovers.
+			{ day: "2026-10-28", checks: 100, failures: 1, downChecks: 4 },
+			{ day: "2026-10-28", checks: 1440, failures: 0, downChecks: 0 },
+		]
+		for (const bar of bars) {
+			expect(logic.bad([bar.checks, bar.failures, bar.downChecks])).toBe(badChecks(bar))
+		}
+	})
+})
+
+describe("the script's fill classes", () => {
+	it("name each strip height as the server's stylesheet does", () => {
+		for (const percent of [0, 0.7, 2.1, 5, 33.3, 99.9, 100]) {
+			expect(logic.fcls(percent)).toBe(fillClass(percent))
+		}
+	})
+})
 
 const DAYS = ["2026-10-28", "2026-03-01", "2024-02-29", "2026-01-01", "2025-12-31"]
 const counts = (bar: StatusPageDayBar): ReadonlyArray<number> | 0 =>
@@ -119,7 +145,7 @@ describe("page script logic", () => {
 
 describe("local times", () => {
 	it("writes a time as the server does, in the zone it is given", () => {
-		const at = new Date(Date.UTC(2025, 2, 9, 7, 5))
+		const at = DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(2025, 2, 9, 7, 5)))
 		expect(
 			logic.stamp(
 				at.getUTCFullYear(),

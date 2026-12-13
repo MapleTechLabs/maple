@@ -3,7 +3,7 @@
 // splices. Raw trace and log reads take the services and window its slices name, so the sort-key
 // prefix prunes instead of a full-range attribute bloom scan.
 
-import { Schema, type DateTime, Array as Arr } from "effect"
+import { Number as Num, Schema, type DateTime, Array as Arr } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, param, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
@@ -387,7 +387,10 @@ export function userTracesQuery(opts: UserTracesOpts) {
 			opts.errorsOnly === true ? $.StatusCode.eq("Error") : undefined,
 			opts.notableSlowerThanMs === undefined
 				? undefined
-				: CH.or($.StatusCode.eq("Error"), $.Duration.gte(opts.notableSlowerThanMs * 1_000_000)),
+				: CH.or(
+						$.StatusCode.eq("Error"),
+						$.Duration.gte(Num.multiply(opts.notableSlowerThanMs, 1_000_000)),
+					),
 		])
 		.orderBy(["timestamp", "desc"])
 		.limit(opts.limit ?? 100)

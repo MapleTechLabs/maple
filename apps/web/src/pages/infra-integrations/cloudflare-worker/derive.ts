@@ -4,13 +4,8 @@ import { deployMarkers } from "../model/cloudflare/worker-signals"
 import { toIsoBucket } from "@maple/web-data/warehouse/timeseries-utils"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
 import type { ChartEventMarker } from "@maple/views/charts/event-marker-spec"
-import type {
-	PlatformResources,
-	Release,
-	Status,
-	WorkerRow,
-} from "../model/cloudflare/data"
-import { Array as Arr, String as Str, Option } from "effect"
+import type { PlatformResources, Release, Status, WorkerRow } from "../model/cloudflare/data"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 export type Traced = Readonly<{ service: string; spans: number; errors: number }>
 
@@ -69,8 +64,8 @@ export const pageOf = (model: PageReads): PageData => {
 			? null
 			: {
 					service: model.scriptName,
-					spans: Arr.reduce(releases, 0, (acc, release) => acc + release.spanCount),
-					errors: Arr.reduce(releases, 0, (acc, release) => acc + release.errorCount),
+					spans: Arr.reduce(releases, 0, (acc, release) => Num.sum(acc, release.spanCount)),
+					errors: Arr.reduce(releases, 0, (acc, release) => Num.sum(acc, release.errorCount)),
 				}
 	const window = model.window
 	const markers =

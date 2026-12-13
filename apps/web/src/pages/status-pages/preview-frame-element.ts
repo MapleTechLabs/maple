@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect"
+import { Number as Num, Option, Schema } from "effect"
 
 // `<maple-preview-frame>`: the status page preview, double-buffered. A new `srcdoc` on an iframe
 // reloads it, and for a frame or two the browser can paint it empty (the dashboard's background
@@ -77,7 +77,7 @@ const define = (): void => {
 				if (value !== null) frame.setAttribute(name, value)
 			}
 			// The browsing context takes its `window.name` from this as the frame is inserted.
-			frame.name = `${SCROLL_NAME_PREFIX}${Math.round(this.scrollY)}`
+			frame.name = `${SCROLL_NAME_PREFIX}${Num.round(this.scrollY, 0)}`
 			return frame
 		}
 

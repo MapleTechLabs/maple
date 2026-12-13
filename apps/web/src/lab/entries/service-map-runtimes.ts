@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { deploymentLinks } from "../deployment-links"
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
 import { defineNativePage } from "../../island"
@@ -31,19 +32,29 @@ const answersOf = (item: string): MapAnswers =>
 const isStill = (answers: MapAnswers) =>
 	answers.selected !== undefined || answers.isInfrastructureTab === true
 
-export const lab = nativeShellLab("Service map runtimes", {
-	path: "/lab/service-map-runtimes",
-	items: [FIRST, ...REST],
-	route: AppRoute.ServiceMap({ search: {} }),
-	orgId: ORG,
-	page: (item) => {
-		const answers = answersOf(item)
-		const page = isStill(answers)
-			? serviceMapProbe(serviceMapFixtureModel(answers, ORG))
-			: ServiceMapPageNoDeps
-		return defineNativePage("ServiceMap", page.pipe(Component.provide(serviceMapIslandLayers(answers))), {
-			...serviceMapPageSpec,
-			props: (_route, envelope) => ({ search: answers.search ?? {}, ...envelope }),
-		})
-	},
-})
+export const lab = deploymentLinks(
+	nativeShellLab("Service map runtimes", {
+		path: "/lab/service-map-runtimes",
+		items: [FIRST, ...REST],
+		route: AppRoute.ServiceMap({ search: {} }),
+		orgId: ORG,
+		page: (item) => {
+			const answers = answersOf(item)
+			const page = isStill(answers)
+				? serviceMapProbe(serviceMapFixtureModel(answers, ORG))
+				: ServiceMapPageNoDeps
+			return defineNativePage(
+				"ServiceMap",
+				page.pipe(Component.provide(serviceMapIslandLayers(answers))),
+				{
+					...serviceMapPageSpec,
+					props: (_route, envelope) => ({
+						search: answers.search ?? {},
+						...envelope,
+						context: { ...envelope.context, canReadDeployments: item === "loaded" },
+					}),
+				},
+			)
+		},
+	}),
+)

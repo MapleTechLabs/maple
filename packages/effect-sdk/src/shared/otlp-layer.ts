@@ -12,6 +12,10 @@ import type { OtlpTracer } from "effect/observability"
 import { makeMapleTracer, makeSpanEncoder } from "./flushable-tracer.js"
 import { resolveSpanFilter, type SpanFilterInput } from "./span-options.js"
 import type { SpanTimeline } from "./span-timeline.js"
+import { type ExportDrop, makeDropReporter } from "./export-drop.js"
+
+export type { ExportDrop } from "./export-drop.js"
+export { makeDropReporter } from "./export-drop.js"
 
 export interface OtlpLayerOptions {
 	readonly baseUrl: string
@@ -34,37 +38,6 @@ export interface OtlpLayerOptions {
 	readonly spans: SpanFilterInput
 	/** Set when a profiler links samples to spans: the tracer then records span switches on it. */
 	readonly spanTimeline?: SpanTimeline | undefined
-}
-
-/** Telemetry the exporter dropped because its pending queue was full. */
-export interface ExportDrop {
-	readonly signal: "traces" | "logs"
-	readonly count: number
-	/** Items of this signal dropped since the layer started. */
-	readonly total: number
-}
-
-/** The order of magnitude of a running total, -1 before anything was dropped. */
-const magnitude = (n: number) => (n === 0 ? -1 : Math.floor(Math.log10(n)))
-
-/**
- * The per-signal `onDrop` handed to Effect's exporters. Without a caller hook it warns on
- * `console` (not the Effect logger, whose queue may be the full one) when the running total
- * reaches 1, 10, 100, ... so an outage is reported without a line per dropped batch.
- */
-export const makeDropReporter = (options: Pick<OtlpLayerOptions, "onDrop" | "logPrefix">) => {
-	const totals = { traces: 0, logs: 0 }
-	return (signal: ExportDrop["signal"]) => (count: number) => {
-		const before = totals[signal]
-		const total = before + count
-		totals[signal] = total
-		if (options.onDrop !== undefined) return options.onDrop({ signal, count, total })
-		if (magnitude(total) > magnitude(before)) {
-			console.warn(
-				`${options.logPrefix} export queue full: ${signal === "traces" ? "spans" : "log records"} dropped, ${total} so far. Raise \`maxQueueSize\` or check that the ingest endpoint is reachable.`,
-			)
-		}
-	}
 }
 
 const tracerLayer = (url: string, options: OtlpLayerOptions, onDrop: (count: number) => void) =>
@@ -117,7 +90,7 @@ export const makeOtlpLayer = (
 				exportInterval: options.loggerExportInterval,
 				maxBatchSize: options.maxBatchSize,
 				maxQueueSize: options.maxQueueSize,
-				onDrop: reportDrop("logs"),
+				onDrop: reportDrop("logs", "queue_full"),
 				shutdownTimeout: options.shutdownTimeout,
 				excludeLogSpans: options.loggerExcludeLogSpans,
 			}),
@@ -128,7 +101,7 @@ export const makeOtlpLayer = (
 				exportInterval: options.metricsExportInterval,
 				shutdownTimeout: options.shutdownTimeout,
 			}),
-			tracerLayer(url("/v1/traces"), options, reportDrop("traces")),
+			tracerLayer(url("/v1/traces"), options, reportDrop("traces", "queue_full")),
 		).pipe(Layer.provide(OtlpSerialization.layerJson))
 	})
 }

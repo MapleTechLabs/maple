@@ -146,6 +146,7 @@ export class GithubCostSourceService extends Context.Service<
 							accountLogin: $.accountLogin,
 							accountType: $.accountType,
 							status: $.status,
+							externalAccountId: $.externalAccountId,
 							externalInstallationId: $.externalInstallationId,
 						}))
 						.where(($) => [$.orgId.eq(orgId), $.id.eq(installationId), $.provider.eq("github")])
@@ -193,24 +194,52 @@ export class GithubCostSourceService extends Context.Service<
 						),
 				}),
 			)
-			const inserted = yield* dbExecute((db) =>
-				db.run(
-					PG.insertInto(CostSources)
-						.values({
-							id: CostSourceId.make(randomUUID()),
-							orgId,
-							provider: "github",
-							connectionRef: installation.id,
-							accountId: installation.accountLogin,
-							createdAt: now,
-							updatedAt: now,
-						})
-						// Another add made it first.
-						.onConflictDoNothing()
-						.returning(($) => ({ id: $.id })),
+			const created = yield* dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						// Keep the checked installation eligible and pointing at the same account through the insert.
+						const [current] = yield* db.run(
+							PG.from(VcsInstallations)
+								.select("id")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.id.eq(installation.id),
+									$.provider.eq("github"),
+									$.status.eq("active"),
+									$.accountType.eq("organization"),
+									$.externalInstallationId.eq(installation.externalInstallationId),
+									$.externalAccountId.eq(installation.externalAccountId),
+									$.accountLogin.eq(installation.accountLogin),
+								])
+								.limit(1)
+								.forShare(),
+						)
+						if (current === undefined) return null
+						const inserted = yield* db.run(
+							PG.insertInto(CostSources)
+								.values({
+									id: CostSourceId.make(randomUUID()),
+									orgId,
+									provider: "github",
+									connectionRef: installation.id,
+									accountId: installation.accountLogin,
+									createdAt: now,
+									updatedAt: now,
+								})
+								.onConflictDoNothing()
+								.returning(($) => ({ id: $.id })),
+						)
+						return inserted.length > 0
+					}),
 				),
 			)
-			return { accountLogin: installation.accountLogin, created: inserted.length > 0 }
+			if (created === null) {
+				return yield* new GithubCostNotReadyError({
+					message:
+						"The GitHub installation changed during the billing check. Refresh and try again.",
+				})
+			}
+			return { accountLogin: installation.accountLogin, created }
 		})
 
 		const remove = Effect.fn("GithubCostSourceService.remove")(function* (

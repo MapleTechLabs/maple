@@ -7,7 +7,10 @@ import {
 	ListSecurityAuditRunsOutput,
 	ListSecurityFindingsOutput,
 } from "@maple/domain/mcp-outputs"
-import { RoleName } from "@maple/primitives"
+import { OrgId, RoleName } from "@maple/primitives"
+import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { SecurityAuditRunReader } from "@maple/backend/services/security-audit/SecurityAuditRunReader"
 import type { McpToolResult } from "../types"
 import { type FixtureRule, installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
@@ -387,6 +390,47 @@ describe("inspect_security_finding", () => {
 		const { output, text } = await inspect("CVE-1999-0001")
 		expect(output.matches).toEqual([])
 		expect(text).toContain("No security finding matches")
+	})
+})
+
+describe("security audit run access", () => {
+	it("exposes run queries without the audit store's writes", async () => {
+		const reader = await admin.runtime.runPromise(SecurityAuditRunReader)
+		const queries = reader.forOrg(admin.tenant.orgId)
+		expect(queries).not.toHaveProperty("startRun")
+		expect(queries).not.toHaveProperty("saveSettings")
+		expect(queries).not.toHaveProperty("setFindingStatus")
+	})
+
+	it("keeps both tools scoped to the caller's organization", async () => {
+		const other = {
+			...admin,
+			tenant: { ...admin.tenant, orgId: Schema.decodeSync(OrgId)("org_other") },
+		}
+		const list = await runToolDirect(other, "list_security_audit_runs", {})
+		const output = Schema.decodeUnknownSync(ListSecurityAuditRunsOutput)(list.structuredContent)
+		expect(output.runs).toEqual([])
+		expect(output.targets).toEqual([])
+		expect(output.spend.spentUsd).toBe(0)
+		const inspect = await runToolDirect(other, "inspect_security_audit_run", { run_id: "run-shop-1" })
+		expect(markdown(inspect)).toContain("No audit run run-shop-1 in this organization")
+	})
+
+	it("refuses both tools for an admin outside the audit rollout", async ({ onTestFinished }) => {
+		const runtime = makeEvalRuntime(
+			OrganizationFeatureFlagsService.fixed({
+				...ENABLED_ORGANIZATION_FEATURE_FLAGS,
+				securityAudit: false,
+			}),
+		)
+		onTestFinished(runtime.dispose)
+		const disabled = { ...runtime, tenant: admin.tenant }
+		const list = await runToolDirect(disabled, "list_security_audit_runs", {})
+		const inspect = await runToolDirect(disabled, "inspect_security_audit_run", { run_id: "run-shop-1" })
+		for (const result of [list, inspect]) {
+			expect(result.isError).toBe(true)
+			expect(markdown(result)).toContain("The code security audit is not enabled")
+		}
 	})
 })
 

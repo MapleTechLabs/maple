@@ -7,7 +7,7 @@
  * headline one on the first run.
  */
 import { afterEach, assert, describe, it, vi } from "vitest"
-import { Effect, Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Effect, Array as Arr, Option, String as Str } from "effect"
 import { encodeChatTurnTenant, type ChatTurnOrigin, type ChatTurnTenant } from "@maple/domain/chat-session"
 import {
 	ChatSession,
@@ -49,7 +49,7 @@ const makeSession = () => {
 /** Moves the clock past the staleness ceiling, as a turn that vanished mid-stream leaves its claim. */
 const outliveClaim = () => {
 	vi.useFakeTimers({ toFake: ["Date"] })
-	vi.setSystemTime(Date.now() + TURN_STALE_MS + 60_000)
+	vi.setSystemTime(DateTime.nowUnsafe().epochMilliseconds + TURN_STALE_MS + 60_000)
 }
 
 afterEach(() => {
@@ -940,7 +940,7 @@ describe("ChatSession abort interrupts the running turn", () => {
 		vi.useFakeTimers({ toFake: ["Date"] })
 		const heartbeats = Math.ceil(TURN_STALE_MS / 30_000) + 10
 		Arr.forEach(Arr.range(1, heartbeats), () => {
-			vi.setSystemTime(Date.now() + 30_000)
+			vi.setSystemTime(DateTime.nowUnsafe().epochMilliseconds + 30_000)
 			session.alarm()
 		})
 

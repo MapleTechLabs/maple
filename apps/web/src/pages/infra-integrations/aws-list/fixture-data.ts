@@ -3,7 +3,7 @@ import { AwsMetricStream } from "@maple/domain/aws"
 import { Timestamp, type V2AwsConnection, type V2AwsIntegration } from "@maple/domain/http/v2"
 import { AwsAccountId, AwsConnectionId } from "@maple/primitives"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Schema } from "effect"
 import type { FleetRead, SparkRead } from "../model/aws/data"
 import type { TracedService } from "../model/kit/traced"
 import type { InfraAwsSearch } from "../../../route/search"
@@ -141,9 +141,13 @@ export const SPARKS: ReadonlyArray<SparkRead> = [
 		points: Arr.flatMap(["payments-api", "worker-billing", "cron-reports"], (name) =>
 			Arr.makeBy(12, (index) => ({
 				keys: ecsKeys(name, name === "worker-billing" ? "eu-central-1" : "us-east-1"),
-				bucket: new Date(Date.UTC(2026, 9, 23, 6) + index * 30 * 60_000).toISOString(),
+				bucket: DateTime.formatIso(
+					DateTime.makeUnsafe(
+						Num.sum(Date.UTC(2026, 9, 23, 6), Num.multiply(Num.multiply(index, 30), 60_000)),
+					),
+				),
 				metric: "aws.ecs.cpu_utilization",
-				total: 20 + (index % 4) * 10,
+				total: Num.sum(20, Num.multiply(Num.remainder(index, 4), 10)),
 				samples: 1,
 			})),
 		),

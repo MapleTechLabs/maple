@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect } from "effect"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { graphqlQuery, listHyperdriveConfigs, listWorkerScripts, listZones } from "./CloudflareApi"
 
@@ -30,7 +30,7 @@ describe("Cloudflare API access", () => {
 						respond: (request) => {
 							const page = Number(request.search.get("page"))
 							const start = (page - 1) * 50
-							const count = Math.max(0, Math.min(50, total - start))
+							const count = Num.ReducerMax.combine(0, Num.ReducerMin.combine(50, total - start))
 							return envelope(
 								Array.from({ length: count }, (_, index) => zone(start + index)),
 								{ page, per_page: 50, count, total_count: total },

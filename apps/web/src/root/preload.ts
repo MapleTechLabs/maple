@@ -5,7 +5,7 @@
  * `PRELOAD_DELAY_MS` (touched: at once) runs its route's page preload. The reads land in the app's one
  * query cache, so the page that opens joins or reuses them; an unwatched one goes after its idle TTL.
  */
-import { Option, Result, Schema, Stream, Struct } from "effect"
+import { Number as Num, Option, Result, Schema, Stream, Struct } from "effect"
 import type { Query } from "effect/ui"
 import type { Resources } from "../platform/resources"
 import { type NativePreload, runPreloads as runAll } from "../queries/define"
@@ -27,8 +27,8 @@ export const intended = (model: PreloadState, href: string): Option.Option<Prelo
 	model.intents[href] !== undefined
 		? Option.none()
 		: Option.some({
-				version: model.version + 1,
-				intents: { ...model.intents, [href]: model.version + 1 },
+				version: Num.increment(model.version),
+				intents: { ...model.intents, [href]: Num.increment(model.version) },
 			})
 
 /** Cancels the timer on mouse leave or blur. */

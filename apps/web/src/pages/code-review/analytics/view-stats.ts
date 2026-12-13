@@ -6,7 +6,7 @@ import type { Html } from "effect/ui/html"
 import { countLabel, EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { Delta, relativeChange } from "@maple/views/kit/Delta"
 import { formatExactCount } from "@maple/views/lib/locale"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { formatSpan } from "../model/kit/code-review-format"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 
@@ -86,7 +86,7 @@ export const HeadlineStrip = <M>(
 type Stat = Readonly<{ label: string; value: string; hint?: string }>
 
 const secondaryStatList = (current: CodeReviewTotals): ReadonlyArray<Stat> => {
-	const settled = current.resolvedFindings + current.dismissedFindings
+	const settled = Num.sum(current.resolvedFindings, current.dismissedFindings)
 	return [
 		{
 			label: SECONDARY_LABELS.confidence,
@@ -95,7 +95,7 @@ const secondaryStatList = (current: CodeReviewTotals): ReadonlyArray<Stat> => {
 		},
 		{
 			label: SECONDARY_LABELS.quality,
-			value: current.avgScore === null ? EMPTY_VALUE : `${Math.round(current.avgScore)}/100`,
+			value: current.avgScore === null ? EMPTY_VALUE : `${Num.round(current.avgScore, 0)}/100`,
 			hint: "100 minus a fixed penalty per open finding",
 		},
 		{
@@ -108,7 +108,7 @@ const secondaryStatList = (current: CodeReviewTotals): ReadonlyArray<Stat> => {
 			value:
 				current.findings === 0
 					? EMPTY_VALUE
-					: formatPercent(current.resolvedFindings / current.findings),
+					: formatPercent(Num.divideUnsafe(current.resolvedFindings, current.findings)),
 			hint: "Issues a later push resolved",
 		},
 		{
@@ -119,7 +119,7 @@ const secondaryStatList = (current: CodeReviewTotals): ReadonlyArray<Stat> => {
 		{ label: SECONDARY_LABELS.critical, value: formatNumber(current.criticalFindings) },
 		{
 			label: SECONDARY_LABELS.tokens,
-			value: formatNumber(current.inputTokens + current.outputTokens),
+			value: formatNumber(Num.sum(current.inputTokens, current.outputTokens)),
 			hint: `${formatExactCount(current.inputTokens)} in, ${formatExactCount(current.outputTokens)} out`,
 		},
 	]

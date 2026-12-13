@@ -15,7 +15,9 @@ import { appRequestsLayer, CloseRailSheet } from "../../app-requests"
 import { reportBreadcrumbs } from "../../chrome"
 import { nativePageProps } from "../../context"
 import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
-import { ListDeployments, ReadDeployment } from "../../queries/deployments"
+import { RolloutPanel } from "./RolloutPanel"
+import { rolloutTargets, rolloutWindow } from "./rollout"
+import { ListDeployments, ReadDeployment, ReadRollout } from "../../queries/deployments"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { DeploymentsSearch } from "../../route/search"
 import { DeploymentsMessage as Msg, ReadClock, RetryDeployments } from "./messages"
@@ -35,15 +37,22 @@ type DeploymentsProps = typeof DeploymentsProps.Type
 type Grants = AsyncResult.AsyncResult<ReadonlyArray<Policy.Permission> | null>
 
 /**
- * What the session says: `denied` only when it answered without `deployments:read`. A session that
+ * What the session says: `denied` only when it answered without the requested permission. A session that
  * could not answer leaves the API the last word; self-hosted has one role and reads at once.
  */
-const accessOf = (requiresSession: boolean, grants: Grants): "unknown" | "ask" | "denied" => {
+const accessOf = (
+	requiresSession: boolean,
+	grants: Grants,
+	permission: Policy.Permission = "deployments:read",
+): "unknown" | "ask" | "denied" => {
 	if (!requiresSession) return "ask"
 	if (AsyncResult.isInitial(grants)) return "unknown"
 	if (!AsyncResult.isSuccess(grants) || grants.value === null) return "ask"
-	return grants.value.length === 0 || Policy.can(grants.value, "deployments:read") ? "ask" : "denied"
+	return grants.value.length === 0 || Policy.can(grants.value, permission) ? "ask" : "denied"
 }
+
+const canReadTraffic = (session: boolean, grants: Grants) =>
+	accessOf(session, grants, "telemetry:read") === "ask"
 
 const decodeId = Schema.decodeUnknownOption(DeploymentId)
 
@@ -68,12 +77,44 @@ const DeploymentsDef = Html.component({
 		detail: {
 			query: ReadDeployment,
 			args: ({ props, queries }): { readonly orgId: string; readonly id: DeploymentId } | undefined =>
-				Option.getOrUndefined(
-					Option.map(selectedIdOf(props, queries.list), (id) => ({
-						orgId: props.context.orgId,
-						id,
-					})),
-				),
+				!AsyncResult.isSuccess(queries.list) ||
+				accessOf(props.context.requiresSession, queries.grants) !== "ask"
+					? undefined
+					: Option.getOrUndefined(
+							Option.map(selectedIdOf(props, queries.list), (id) => ({
+								orgId: props.context.orgId,
+								id,
+							})),
+						),
+		},
+		traffic: {
+			query: ReadRollout,
+			args: ({ props, model, queries }) => {
+				if (
+					!AsyncResult.isSuccess(queries.detail) ||
+					!canReadTraffic(props.context.requiresSession, queries.grants) ||
+					model.nowMs === null
+				)
+					return undefined
+				const d = queries.detail.value
+				const targets = rolloutTargets(d)
+				const window = rolloutWindow(d, rowsOf(queries.list), model.nowMs)
+				if (
+					!d.environment ||
+					targets.length === 0 ||
+					targets.length > 200 ||
+					window.end <= window.finish
+				)
+					return undefined
+				return {
+					orgId: props.context.orgId,
+					id: d.id,
+					targets,
+					environment: d.environment,
+					...window,
+					...(d.snapshot?.region ? { region: d.snapshot.region } : undefined),
+				}
+			},
 		},
 	},
 })
@@ -96,7 +137,7 @@ export const DeploymentsPageNoDeps = DeploymentsDef.make({
 	init: ($) => $.set({ nowMs: null }).run(ReadClock.make({})),
 	update: {
 		ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
-		ClickedRetry: ($) => $.run(RetryDeployments.make({})),
+		ClickedRetry: ($) => $.run(ReadClock.make({}), RetryDeployments.make({})),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: () => [reportBreadcrumbs([{ label: "Deployments", isPageHeading: true }])],
@@ -145,6 +186,14 @@ export const DeploymentsPageNoDeps = DeploymentsDef.make({
 					],
 					onSuccess: ({ value: d }) => [
 						DeploymentHeader(h, d, { nowMs, timeZone }),
+						RolloutPanel(
+							h,
+							d,
+							rolloutWindow(d, value, nowMs),
+							h.queries.traffic,
+							canReadTraffic(h.props.context.requiresSession, h.queries.grants),
+							h.props.media.isMobile,
+						),
 						ChangesPanel(h, d),
 						...(d.snapshot === null ? [] : [ServicesPanel(h, d), WiringPanel(h, d)]),
 					],
@@ -175,6 +224,7 @@ export const DeploymentsPage = DeploymentsPageNoDeps.pipe(
 	Component.provide([
 		ListDeployments.layer,
 		ReadDeployment.layer,
+		ReadRollout.layer,
 		ReadSessionGrants.layer,
 		RetryDeployments.layer,
 		...appRequestsLayer,

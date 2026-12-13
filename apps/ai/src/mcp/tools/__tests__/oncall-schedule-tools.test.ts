@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Context, Effect, Layer, Schema } from "effect"
+import { DateTime, Array as Arr, Context, Effect, Layer, Schema } from "effect"
 import {
 	AlertValidationError,
 	OnCallAtResponse,
@@ -165,7 +165,7 @@ const layer = (seen: Seen) =>
 				)
 				return Effect.succeed(
 					Schema.decodeSync(OnCallAtResponse)({
-						at: new Date(atMs).toISOString(),
+						at: DateTime.formatIso(DateTime.makeUnsafe(atMs)),
 						shift: shift ?? null,
 					}),
 				)
@@ -173,8 +173,8 @@ const layer = (seen: Seen) =>
 			shifts: (_org, _id, fromMs, toMs) =>
 				Effect.succeed(
 					Schema.decodeSync(OnCallShiftsResponse)({
-						from: new Date(fromMs).toISOString(),
-						to: new Date(toMs).toISOString(),
+						from: DateTime.formatIso(DateTime.makeUnsafe(fromMs)),
+						to: DateTime.formatIso(DateTime.makeUnsafe(toMs)),
 						layers: [],
 						final: timelineOf(seen).filter(
 							(s) => Date.parse(s.endsAt) > fromMs && Date.parse(s.startsAt) < toMs,
@@ -189,8 +189,8 @@ const layer = (seen: Seen) =>
 						id: OVERRIDE_ID,
 						scheduleId: id,
 						userId: request.userId,
-						startsAt: new Date(request.startsAt).toISOString(),
-						endsAt: new Date(request.endsAt).toISOString(),
+						startsAt: DateTime.formatIso(DateTime.makeUnsafe(request.startsAt)),
+						endsAt: DateTime.formatIso(DateTime.makeUnsafe(request.endsAt)),
 						createdBy: "user_tools",
 						createdAt: NOW,
 					}),

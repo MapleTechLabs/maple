@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, String as Str } from "effect"
 import { clerkDriver } from "./index"
 import { CATALOG, DAY_MS, END_MS, START_MS, SECRET, prepare, request, run } from "./clerk.test-support"
 import { makeFakeClerk, seedClerkOrganizations, seedClerkUsers } from "./testing"
@@ -56,7 +56,7 @@ describe("Clerk scans", () => {
 			expect(table.rows[0]).toEqual({
 				id: expected[0]?.id,
 				email_domain: "acme.dev",
-				created_at: new Date(expected[0]?.createdAt ?? 0).toISOString(),
+				created_at: DateTime.formatIso(DateTime.makeUnsafe(expected[0]?.createdAt ?? 0)),
 			})
 			// One total call, then one page of the 300 users in the window.
 			expect(Arr.map(fake.calls, (c) => c.path)).toEqual(["/users/count", "/users"])

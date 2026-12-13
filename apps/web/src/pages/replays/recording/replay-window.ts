@@ -1,6 +1,6 @@
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { MAX_SESSION_MS } from "@maple/domain/query-engine"
-import { Option, Schema } from "effect"
+import { Number as Num, Option, Schema } from "effect"
 
 // The warehouse-coupled half of the replay format: the partition window and the SDK's markers.
 
@@ -9,7 +9,7 @@ export interface ReplayPartitionWindow {
 	readonly windowEnd: string
 }
 
-const WINDOW_MARGIN_MS = 60 * 60 * 1000
+const WINDOW_MARGIN_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 const epochOf = (warehouseTime: string): Option.Option<number> =>
 	Option.liftPredicate(parseWarehouseDateTime(warehouseTime), Number.isFinite)
@@ -25,11 +25,11 @@ export const replayPartitionWindow = (
 		onSome: (startMs) => {
 			const endMs = endHint === undefined || endHint === "" ? Option.none<number>() : epochOf(endHint)
 			const upperMs = Option.match(endMs, {
-				onNone: () => startMs + MAX_SESSION_MS,
-				onSome: (end) => end + WINDOW_MARGIN_MS,
+				onNone: () => Num.sum(startMs, MAX_SESSION_MS),
+				onSome: (end) => Num.sum(end, WINDOW_MARGIN_MS),
 			})
 			return {
-				windowStart: formatWarehouseDateTime(startMs - WINDOW_MARGIN_MS),
+				windowStart: formatWarehouseDateTime(Num.subtract(startMs, WINDOW_MARGIN_MS)),
 				windowEnd: formatWarehouseDateTime(upperMs),
 			}
 		},

@@ -10,7 +10,7 @@ import {
 	type CloudResourceAttributeKey,
 	type CloudResourceCandidate,
 } from "@maple/domain/cloud-security"
-import { Array as Arr, Record as Rec, Result, Schema } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Result, Schema } from "effect"
 import { CHNumber } from "../schema"
 import { orgIdParam } from "../tables"
 
@@ -119,6 +119,6 @@ export function cloudResourceServicesQuery(opts: CloudResourceServicesOpts) {
 		.groupBy("match", "service")
 		.having(() => [CH.dynamicColumn("match", T.string).neq("")])
 		.orderBy(["requests", "desc"])
-		.limit(CLOUD_RESOURCE_SERVICES_MAX_ROWS + 1)
+		.limit(Num.increment(CLOUD_RESOURCE_SERVICES_MAX_ROWS))
 		.format("JSON")
 }

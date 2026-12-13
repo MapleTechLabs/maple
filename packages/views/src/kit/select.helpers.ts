@@ -1,4 +1,4 @@
-import { Effect, Queue, Schema, Stream } from "effect"
+import { Number as Num, Effect, Queue, Schema, Stream } from "effect"
 import { initPopup, PopupState } from "./overlay/popup-state.helpers"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
@@ -16,9 +16,9 @@ export type ScrollArrows = Readonly<{ up: boolean; down: boolean }>
 
 export const scrollArrowsOf = (scroller: HTMLElement | null): ScrollArrows => {
 	if (scroller === null) return { up: false, down: false }
-	const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-	const top = Math.min(Math.max(scroller.scrollTop, 0), max)
-	return { up: top > SCROLL_EDGE_TOLERANCE_PX, down: max - top > SCROLL_EDGE_TOLERANCE_PX }
+	const max = Num.ReducerMax.combine(0, Num.subtract(scroller.scrollHeight, scroller.clientHeight))
+	const top = Num.ReducerMin.combine(Num.ReducerMax.combine(scroller.scrollTop, 0), max)
+	return { up: top > SCROLL_EDGE_TOLERANCE_PX, down: Num.subtract(max, top) > SCROLL_EDGE_TOLERANCE_PX }
 }
 
 /** The list's scroll events, as arrow visibility; resting on an arrow scrolls an item per 40 ms. */
@@ -41,7 +41,7 @@ export const listScrolls = (root: Element, id: string) =>
 					timer.handle = window.setInterval(() => {
 						const item = scroller.querySelector<HTMLElement>("[role=option]")
 						const before = scroller.scrollTop
-						scroller.scrollTop = before + step * (item?.offsetHeight ?? 32)
+						scroller.scrollTop = Num.sum(before, Num.multiply(step, item?.offsetHeight ?? 32))
 						if (scroller.scrollTop === before) stop()
 					}, 40)
 				}

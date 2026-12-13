@@ -1,6 +1,6 @@
 // The investigation conversation's starter suggestions and the noun for its subject's kind.
 
-import { Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str } from "effect"
 
 const signalLabel = (signalType: string): string => {
 	switch (signalType) {
@@ -67,7 +67,9 @@ export const chipScope = (raw: string): string => {
 	// A clause this long is a sentence, whose subject is its first word: prefer that
 	// whole word over a mid-word ellipsis.
 	const first = Str.split(/\s+/)(text)[0]
-	return first.length > CHIP_SCOPE_MAX ? `${Str.trimEnd(Str.slice(0, CHIP_SCOPE_MAX - 1)(first))}…` : first
+	return first.length > CHIP_SCOPE_MAX
+		? `${Str.trimEnd(Str.slice(0, Num.decrement(CHIP_SCOPE_MAX))(first))}…`
+		: first
 }
 
 const CHIP_PHRASE_MAX = 36
@@ -78,7 +80,9 @@ const CHIP_PHRASE_MAX = 36
  */
 export const chipPhrase = (raw: string): string => {
 	const text = Str.trim(Str.split("\n")(raw)[0])
-	return text.length > CHIP_PHRASE_MAX ? `${Str.trimEnd(Str.slice(0, CHIP_PHRASE_MAX - 1)(text))}…` : text
+	return text.length > CHIP_PHRASE_MAX
+		? `${Str.trimEnd(Str.slice(0, Num.decrement(CHIP_PHRASE_MAX))(text))}…`
+		: text
 }
 
 /** Starter prompts tuned to the kind + signal + scope of the investigation. */
@@ -155,7 +159,7 @@ export const investigationSuggestions = (ctx: InvestigationContext): string[] =>
 	if (sig === "error_rate") {
 		return [
 			`Top exceptions in ${scope} in the last ${windowM}m`,
-			`New error types since ${Math.max(windowM * 12, 60)}m ago`,
+			`New error types since ${Num.ReducerMax.combine(Num.multiply(windowM, 12), 60)}m ago`,
 			`Group errors in ${scope} by endpoint`,
 			`Sample stack traces per error class`,
 		]

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { findFirstPartialIndex, splitAtFirstPartial, trimEmptyTrailingBuckets } from "./partial-buckets"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 
 interface Row {
 	bucket: string
@@ -16,26 +16,26 @@ function row(bucket: string, values: Partial<Row> = {}): Row {
 
 /** An ISO timestamp `hours` before `now`. */
 function hoursAgo(hours: number, now: number): string {
-	return new Date(now - hours * 3600_000).toISOString()
+	return DateTime.formatIso(DateTime.makeUnsafe(now - hours * 3600_000))
 }
 
 describe("findFirstPartialIndex", () => {
 	it("finds nothing when every bucket has closed", () => {
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		// 1h buckets; the last ends 1h ago.
 		const rows = Arr.map([4, 3, 2], (h) => row(hoursAgo(h, now), { throughput: 10 }))
 		expect(findFirstPartialIndex(rows, { now })).toBe(-1)
 	})
 
 	it("flags the in-flight trailing bucket by wall clock", () => {
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		const rows = Arr.map([2, 1, 0], (h) => row(hoursAgo(h, now), { throughput: 10 }))
 		// The bucket starting now ends in the future.
 		expect(findFirstPartialIndex(rows, { now })).toBe(2)
 	})
 
 	it("prefers an explicit `partial` flag over the wall-clock heuristic", () => {
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		// Every bucket closed long ago, so wall clock alone would find nothing —
 		// but the pipeline knows about ingestion lag and says otherwise.
 		const rows = [
@@ -47,7 +47,7 @@ describe("findFirstPartialIndex", () => {
 	})
 
 	it("gives up when the interval cannot be inferred from one point", () => {
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		expect(findFirstPartialIndex([row(hoursAgo(1, now), { throughput: 1 })], { now })).toBe(-1)
 		expect(findFirstPartialIndex([], { now })).toBe(-1)
 	})

@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 import type { StackFrame } from "@maple/domain/errors/js-stack"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -30,7 +30,7 @@ export const stackFrameRows = (frames: ReadonlyArray<StackFrame>): ReadonlyArray
 			? [{ _tag: "Library", key: `lib-${run.start}`, frames: run.frames }]
 			: Arr.map(run.frames, (frame, offset) => ({
 					_tag: "Frame",
-					key: `frame-${run.start + offset}`,
+					key: `frame-${Num.sum(run.start, offset)}`,
 					frame,
 				})),
 	)

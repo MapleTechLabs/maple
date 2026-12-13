@@ -6,7 +6,7 @@ import {
 	WorldEntityRecord,
 	type WorldRotation,
 } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { factoryRoutes } from "../three/factory-routing"
 import { spatialLayout } from "../three/spatial-layout"
@@ -104,8 +104,12 @@ describe("resolveWorld", () => {
 			})
 			const xs = Arr.map(members, (p) => p[0])
 			const zs = Arr.map(members, (p) => p[2])
-			expect(district.width).toBeCloseTo(Math.max(...xs) - Math.min(...xs) + DISTRICT_PADDING.x * 2)
-			expect(district.depth).toBeCloseTo(Math.max(...zs) - Math.min(...zs) + DISTRICT_PADDING.z * 2)
+			expect(district.width).toBeCloseTo(
+				Num.ReducerMax.combineAll(xs) - Num.ReducerMin.combineAll(xs) + DISTRICT_PADDING.x * 2,
+			)
+			expect(district.depth).toBeCloseTo(
+				Num.ReducerMax.combineAll(zs) - Num.ReducerMin.combineAll(zs) + DISTRICT_PADDING.z * 2,
+			)
 		})
 	})
 
@@ -133,7 +137,7 @@ describe("resolveWorld", () => {
 		expect(Arr.some(buildingCells(pg, "tank"), (cell) => webCells.has(cellKey(cell)))).toBe(false)
 		// Clear of the 3x3 gateway, and no further than it has to be.
 		const from = autoCell("pg")
-		expect(Math.max(Math.abs(pg.x - from.x), Math.abs(pg.z - from.z))).toBe(3)
+		expect(Num.ReducerMax.combine(Math.abs(pg.x - from.x), Math.abs(pg.z - from.z))).toBe(3)
 		// The same edits nudge the same way.
 		expect(resolve([record("web", autoCell("pg"))]).positions.get("pg")).toEqual(
 			world.positions.get("pg"),

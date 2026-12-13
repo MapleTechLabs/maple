@@ -31,6 +31,8 @@ export const GcpConnectors = PG.table("gcp_connectors", {
 		metricsEnabled: PG.column(PG.bool, { name: "metrics_enabled", default: false }),
 		// Security Command Center findings, read by the same reader account and pushed to the API.
 		securityEnabled: PG.column(PG.bool, { name: "security_enabled", default: false }),
+		// Incremented when security turns off, invalidating in-flight SCC reads even after re-enabling.
+		securityGeneration: PG.column(PG.int4, { name: "security_generation", default: 0 }),
 		secretCiphertext: PG.column(PG.text, { name: "secret_ciphertext" }),
 		secretIv: PG.column(PG.text, { name: "secret_iv" }),
 		secretTag: PG.column(PG.text, { name: "secret_tag" }),

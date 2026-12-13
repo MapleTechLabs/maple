@@ -3,7 +3,7 @@ import { OrgOnboardingState, type OrgOnboardingStateRow } from "@maple/db/tables
 import { OnboardingPersistenceError, OnboardingStateResponse } from "@maple/domain/http"
 import type { OrgId } from "@maple/domain/http"
 import { UserId } from "@maple/domain/http"
-import { Clock, Context, Effect, Layer, Option, Schema } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
@@ -265,7 +265,10 @@ export class OnboardingService extends Context.Service<OnboardingService>()(
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.rewardClaimedAt.isNull(),
-								PG.or($.rewardReservedAt.isNull(), $.rewardReservedAt.lt(now - leaseMs)),
+								PG.or(
+									$.rewardReservedAt.isNull(),
+									$.rewardReservedAt.lt(Num.subtract(now, leaseMs)),
+								),
 							])
 							.returning(($) => ({ id: $.orgId })),
 					),

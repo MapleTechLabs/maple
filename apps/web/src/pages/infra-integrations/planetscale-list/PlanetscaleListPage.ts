@@ -13,13 +13,9 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type {
-	DatabaseList,
-	DatabaseStat,
-	PlanetscaleStatus as Status,
-} from "../model/planetscale/data"
+import type { DatabaseList, DatabaseStat, PlanetscaleStatus as Status } from "../model/planetscale/data"
 import { SortKey } from "./sort"
 import { lagTone, utilizationTone } from "../model/planetscale/metrics"
 import {
@@ -148,7 +144,7 @@ const NO_TOTALS: Totals = { connections: 0, lagMax: 0, lagOwner: null, storageMa
 
 const totalsOf = (stats: ReadonlyArray<DatabaseStat>): Totals =>
 	Arr.reduce(stats, NO_TOTALS, (acc, row) => ({
-		connections: acc.connections + row.connectionsAvg,
+		connections: Num.sum(acc.connections, row.connectionsAvg),
 		...(row.replicaLagMaxSeconds > acc.lagMax
 			? { lagMax: row.replicaLagMaxSeconds, lagOwner: row.database }
 			: { lagMax: acc.lagMax, lagOwner: acc.lagOwner }),
@@ -263,7 +259,7 @@ const Content = (
 	// A failed read shows no numbers.
 	const stats = AsyncResult.isSuccess(options.stats) ? options.stats.value : NO_STATS
 	const never = neverCollected(status)
-	const branchTotal = Arr.reduce(inventory.databases, 0, (sum, db) => sum + db.branches.length)
+	const branchTotal = Arr.reduce(inventory.databases, 0, (sum, db) => Num.sum(sum, db.branches.length))
 	const showInventoryNotice =
 		status.last_inventory_error !== null || inventoryIsStale(inventory.last_inventory_at, clock.nowMs)
 	const statsFailure = statsFailureOf(options.stats)
@@ -347,7 +343,7 @@ export const PlanetscaleListPageNoDeps = PlanetscaleListDef.make({
 			}),
 		// The window re-reads up to now; a custom range cannot move, so its stats refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshPlanetscaleStats.make({}))
 				.run(CompletePlanetscaleReloadSpin.make({ version: refreshVersion }))

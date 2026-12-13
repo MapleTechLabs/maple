@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { maskLiteralsAndComments } from "@maple-dev/effect-orm/sql"
 
 /** Hard character cap on the rewritten SQL produced by nested CTE inlining. */
@@ -77,10 +77,10 @@ const skipSpace = (masked: string, at: number): number => {
 /** Index of the `)` closing the `(` at `open`, or -1. */
 const closingParen = (masked: string, open: number): number => {
 	let depth = 0
-	for (let i = open; i < masked.length; i++) {
+	for (let i = open; i < masked.length; i = Num.increment(i)) {
 		const c = masked[i]
-		if (c === "(") depth++
-		else if (c === ")" && --depth === 0) return i
+		if (c === "(") depth = Num.increment(depth)
+		else if (c === ")" && (depth = Num.decrement(depth)) === 0) return i
 	}
 	return -1
 }
@@ -88,12 +88,12 @@ const closingParen = (masked: string, open: number): number => {
 /** Skip an expression-alias entry (`expr AS name`) to its top-level `,` or the final SELECT. */
 const skipExpressionEntry = (masked: string, at: number): number => {
 	let depth = 0
-	for (let i = at; i < masked.length; i++) {
+	for (let i = at; i < masked.length; i = Num.increment(i)) {
 		const c = masked[i]
-		if (c === "(") depth++
-		else if (c === ")") depth--
+		if (c === "(") depth = Num.increment(depth)
+		else if (c === ")") depth = Num.decrement(depth)
 		else if (depth === 0 && c === ",") return i
-		else if (depth === 0 && /\s/.test(masked[i - 1] ?? "")) {
+		else if (depth === 0 && /\s/.test(masked[Num.decrement(i)] ?? "")) {
 			SELECT_RE.lastIndex = i
 			if (SELECT_RE.test(masked)) return i
 		}
@@ -110,21 +110,21 @@ const parseWithClause = (masked: string): WithClause | null => {
 		CTE_HEAD_RE.lastIndex = at
 		const cte = CTE_HEAD_RE.exec(masked)
 		if (cte !== null) {
-			const open = CTE_HEAD_RE.lastIndex - 1
+			const open = Num.decrement(CTE_HEAD_RE.lastIndex)
 			const close = closingParen(masked, open)
 			if (close === -1) return null
 			// `WITH x AS (1 + 2)` names a value, not a table.
-			if (QUERY_START_RE.test(Str.slice(open + 1, close)(masked))) {
-				ctes.push({ name: cte[1] ?? "", bodyStart: open + 1, bodyEnd: close })
+			if (QUERY_START_RE.test(Str.slice(Num.increment(open), close)(masked))) {
+				ctes.push({ name: cte[1] ?? "", bodyStart: Num.increment(open), bodyEnd: close })
 			}
-			at = skipSpace(masked, close + 1)
+			at = skipSpace(masked, Num.increment(close))
 		} else {
 			const end = skipExpressionEntry(masked, at)
 			if (end === -1) return null
 			at = end
 		}
 		if (masked[at] === ",") {
-			at = skipSpace(masked, at + 1)
+			at = skipSpace(masked, Num.increment(at))
 			continue
 		}
 		SELECT_RE.lastIndex = at
@@ -137,9 +137,9 @@ const depthsOf = (masked: string): ReadonlyArray<number> => {
 	const depths: Array<number> = []
 	let depth = 0
 	for (const c of masked) {
-		if (c === ")") depth--
+		if (c === ")") depth = Num.decrement(depth)
 		depths.push(depth)
-		if (c === "(") depth++
+		if (c === "(") depth = Num.increment(depth)
 	}
 	return depths
 }
@@ -175,20 +175,22 @@ const inlineReads = (
 	for (let m = read.exec(masked); m !== null; m = read.exec(masked)) {
 		const name = m[3] ?? ""
 		const body = bodies.get(name)
-		const nameStart = m.index + (m[1] ?? "").length + (m[2] ?? "").length
+		const nameStart = Num.sum(Num.sum(m.index, (m[1] ?? "").length), (m[2] ?? "").length)
 		const isIn = Str.toUpperCase(m[1] ?? "") === "IN"
 		if (body === undefined || (keepTopLevel && !isIn && depths[m.index] === 0)) continue
-		const nameEnd = nameStart + name.length
+		const nameEnd = Num.sum(nameStart, name.length)
 		const useAlias = !isIn && !hasAlias(masked, nameEnd)
-		const replacementLength = useAlias ? body.length + 6 + name.length : body.length + 2
-		const nextLength = outLength + (nameStart - last) + replacementLength
+		const replacementLength = useAlias
+			? Num.sum(Num.sum(body.length, 6), name.length)
+			: Num.sum(body.length, 2)
+		const nextLength = Num.sum(Num.sum(outLength, Num.subtract(nameStart, last)), replacementLength)
 		if (nextLength > maxLength) return null
 		parts.push(Str.slice(last, nameStart)(text), useAlias ? `(${body}) AS ${name}` : `(${body})`)
 		outLength = nextLength
 		last = nameEnd
 	}
-	const tailLength = text.length - last
-	if (outLength + tailLength > maxLength) return null
+	const tailLength = Num.subtract(text.length, last)
+	if (Num.sum(outLength, tailLength) > maxLength) return null
 	parts.push(Str.slice(last)(text))
 	return Arr.join(parts, "")
 }
@@ -213,20 +215,20 @@ export const tryInlineNestedCteReads = (
 	let cumulativeLength = 0
 	let lastGapEnd = 0
 	for (const cte of clause.ctes) {
-		const gapLength = cte.bodyStart - lastGapEnd
-		const remaining = maxLength - cumulativeLength - gapLength
+		const gapLength = Num.subtract(cte.bodyStart, lastGapEnd)
+		const remaining = Num.subtract(Num.subtract(maxLength, cumulativeLength), gapLength)
 		if (remaining < 0) return null
 		const body = inlineReads(Str.slice(cte.bodyStart, cte.bodyEnd)(sql), bodies, false, remaining)
 		if (body === null) return null
-		cumulativeLength += gapLength + body.length
+		cumulativeLength = Num.sum(cumulativeLength, Num.sum(gapLength, body.length))
 		if (cumulativeLength > maxLength) return null
 		lastGapEnd = cte.bodyEnd
 		rewritten.push([cte, body])
 		bodies.set(cte.name, body)
 	}
 
-	const selectGapLength = clause.selectStart - lastGapEnd
-	const selectRemaining = maxLength - cumulativeLength - selectGapLength
+	const selectGapLength = Num.subtract(clause.selectStart, lastGapEnd)
+	const selectRemaining = Num.subtract(Num.subtract(maxLength, cumulativeLength), selectGapLength)
 	if (selectRemaining < 0) return null
 	const finalSelect = inlineReads(Str.slice(clause.selectStart)(sql), bodies, true, selectRemaining)
 	if (finalSelect === null) return null

@@ -4,7 +4,7 @@
  * read. A public `tools/call` loads one tool instead (`tool-modules.generated.ts`, `tool-lookup.ts`).
  */
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import { Effect, Result, Schema, Array as Arr } from "effect"
+import { Context, Random, Number as Num, Effect, Result, Schema, Array as Arr } from "effect"
 import { registerAddDashboardWidgetTool } from "./add-dashboard-widget"
 import { registerDescribeWarehouseTablesTool } from "./describe-warehouse-tables"
 import { registerComparePeriodsTool } from "./compare-periods"
@@ -152,6 +152,8 @@ import {
 	normalizeFor,
 	resolveToolCall,
 } from "./registry-core"
+
+const liveRandom = Context.get(Context.empty(), Random.Random)
 
 export { inputSchemaOf, type MapleToolCatalogEntry, toInputSchema, toOutputSchema } from "./registry-core"
 
@@ -319,6 +321,8 @@ const findDefinition = (name: string): MapleToolDefinition | undefined => {
 export const readToolCall = (
 	name: string,
 	input: unknown,
+	/** The clock relative bounds (`-15m`) and lookbacks resolve against; without it they do not decode. */
+	nowMs?: number,
 ):
 	| {
 			readonly args: Readonly<Record<string, unknown>>
@@ -337,7 +341,7 @@ export const readToolCall = (
 		return { args: isArgumentRecord(call.input) ? call.input : {}, unknown: [], decodes: false }
 	}
 	const { target: definition, input: args } = resolved.success
-	const normalized = normalizeFor(definition, args)
+	const normalized = normalizeFor(definition, args, nowMs)
 	return {
 		args: isArgumentRecord(normalized.args) ? normalized.args : {},
 		...("action" in definition ? { action: definition.action } : undefined),
@@ -362,7 +366,7 @@ const phrasesByName = new Map(Arr.map(mapleToolDefinitions, ({ name, phrases }) 
  */
 export const mapleToolPhrase = (name: string): string | undefined => {
 	const phrases = phrasesByName.get(name)
-	return phrases?.[Math.floor(Math.random() * phrases.length)]
+	return phrases?.[Math.floor(Num.multiply(liveRandom.nextDoubleUnsafe(), phrases.length))]
 }
 
 /** The catalog as one surface sees it. What a surface cannot see, it cannot call either. */

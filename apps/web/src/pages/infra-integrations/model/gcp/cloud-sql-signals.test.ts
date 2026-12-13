@@ -17,11 +17,12 @@ import {
 	gcpStatements,
 	type GcpTracedQuery,
 } from "./cloud-sql-signals"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Array as Arr, String as Str } from "effect"
 
 const BUCKET_SECONDS = 300
 const START_MS = Date.parse("2026-10-14T12:00:00.000Z")
-const at = (index: number) => new Date(START_MS + index * BUCKET_SECONDS * 1000).toISOString()
+const at = (index: number) =>
+	DateTime.formatIso(DateTime.makeUnsafe(START_MS + index * BUCKET_SECONDS * 1000))
 const point = (index: number, metric: string, label: string, total: number, samples = 1): GcpBucketPoint => ({
 	bucket: at(index),
 	metric,

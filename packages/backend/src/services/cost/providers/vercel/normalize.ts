@@ -1,6 +1,6 @@
 // Vercel billing charges as `cost_daily` rows: one per day, product, SKU, project, region and kind of charge.
 import { CostChargeCategory } from "@maple/domain/cost"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import type { VercelCharge } from "../../../integrations/vercel/api"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 
@@ -83,10 +83,10 @@ export const addCharge = (
 			? row
 			: {
 					...sum,
-					billedCost: sum.billedCost + row.billedCost,
-					effectiveCost: sum.effectiveCost + row.effectiveCost,
-					listCost: sum.listCost + row.listCost,
-					consumedQuantity: sum.consumedQuantity + row.consumedQuantity,
+					billedCost: Num.sum(sum.billedCost, row.billedCost),
+					effectiveCost: Num.sum(sum.effectiveCost, row.effectiveCost),
+					listCost: Num.sum(sum.listCost, row.listCost),
+					consumedQuantity: Num.sum(sum.consumedQuantity, row.consumedQuantity),
 				},
 	)
 }

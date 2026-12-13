@@ -1,4 +1,4 @@
-import { Effect, Queue, Stream } from "effect"
+import { Number as Num, Effect, Queue, Stream } from "effect"
 import { createFlameChart, type FlameChartProps } from "./flame-chart"
 
 // The canvas flame chart bound to an element, shared by the Foldkit Mount and the Effect UI one:
@@ -32,7 +32,7 @@ export const publishFlameProps = (id: string, props: FlameChartProps): string =>
 		current.props.selectedId === props.selectedId &&
 		current.props.resetToken === props.resetToken
 	if (unchanged) return String(current.revision)
-	lastRevision += 1
+	lastRevision = Num.increment(lastRevision)
 	published.set(id, { props, revision: lastRevision })
 	return String(lastRevision)
 }
@@ -42,12 +42,12 @@ export const publishedFlameProps = (id: string): FlameChartProps | undefined => 
 
 /** A chart mounted under `id`. */
 export const retainFlameProps = (id: string): void => {
-	mounts.set(id, (mounts.get(id) ?? 0) + 1)
+	mounts.set(id, Num.increment(mounts.get(id) ?? 0))
 }
 
 /** A chart under `id` unmounted. Its props stay until `forgetFlameProps`. */
 export const releaseFlameProps = (id: string): void => {
-	const left = (mounts.get(id) ?? 1) - 1
+	const left = Num.decrement(mounts.get(id) ?? 1)
 	if (left > 0) mounts.set(id, left)
 	else mounts.delete(id)
 }

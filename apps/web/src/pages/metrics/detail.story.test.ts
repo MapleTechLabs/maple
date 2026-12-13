@@ -11,7 +11,7 @@ import { assert, describe, expect, it } from "vitest"
 import { behindToastContent } from "../dashboards/model/kit/store"
 import type { MetricSearch } from "../../route/search"
 import { Navigate } from "../../app-requests"
-import { AttributeKeysArgs, DraftArgs, ExemplarArgs } from "../../queries/metric-detail"
+import { AttributeKeysArgs, DraftArgs, ExemplarArgs, TimeseriesArgs } from "../../queries/metric-detail"
 import { ListMetricsArgs } from "../../queries/metrics"
 import { RefreshMetrics } from "./browse-messages"
 import { appendWhereFilter } from "./detail-derive"
@@ -33,8 +33,8 @@ type Steps = Story.Steps<typeof MetricDetailPageNoDeps>
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 /** The content reads a line chart waits on. */
-const LINE = ["attributeKeys", "timeseries", "breakdown", "exemplars"] as const
-type Read = "attributeKeys" | "timeseries" | "breakdown" | "exemplars" | "distribution" | "cellExemplars"
+const LINE = ["attributeKeys", "resourceKeys", "scopes", "timeseries", "breakdown", "exemplars"] as const
+type Read = (typeof LINE)[number] | "distribution" | "cellExemplars"
 
 /** The page on `search`, its window resolved; the catalog answered with `rows` unless `null`. */
 const page = (
@@ -104,6 +104,10 @@ describe("metric page reads", () => {
 						metricName: DETAIL_NAME,
 						metricType: "histogram",
 					})
+					// The resource keys and the scopes are the metric's over the window, like its keys.
+					const keys = argsOf(s, "attributeKeys", AttributeKeysArgs)
+					assert.deepStrictEqual(argsOf(s, "resourceKeys", AttributeKeysArgs), keys)
+					assert.deepStrictEqual(argsOf(s, "scopes", AttributeKeysArgs), keys)
 					assert.isDefined(argsOf(s, "timeseries", DraftArgs))
 					assert.isDefined(argsOf(s, "breakdown", DraftArgs))
 					assert.isDefined(argsOf(s, "exemplars", ExemplarArgs))
@@ -217,6 +221,31 @@ describe("metric page steps", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("picking the previous period puts it in the URL, and the chart alone reads the window before", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					assert.isUndefined(argsOf(s, "timeseries", TimeseriesArgs)?.comparison)
+					s.send(MetricDetailMessage.PickedComparison({ value: "previous_period" }))
+					assert.deepStrictEqual(navigated(s), {
+						url: `/metrics/${DETAIL_NAME}?compare=previous_period`,
+						isReplace: true,
+					})
+					const compared = yield* page({ compare: "previous_period" })
+					assert.deepStrictEqual(argsOf(compared, "timeseries", TimeseriesArgs)?.comparison, {
+						mode: "previous_period",
+						includePercentChange: false,
+					})
+					compared.send(MetricDetailMessage.PickedComparison({ value: "none" }))
+					assert.deepStrictEqual(navigated(compared), {
+						url: `/metrics/${DETAIL_NAME}`,
+						isReplace: true,
+					})
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("picking an aggregation puts it in the URL, percentiles and latest included", () =>
 		expect(
 			story(
@@ -246,6 +275,27 @@ describe("metric page steps", () => {
 					s.send(MetricDetailMessage.SubmittedWhere())
 					assert.deepStrictEqual(navigated(s), {
 						url: `/metrics/${DETAIL_NAME}?where=http.route+%3D+%22%2Fa%22`,
+						isReplace: true,
+					})
+					s.resolve(
+						DebounceMetricWhere,
+						MetricDetailMessage.CompletedWhereDebounce({ generation: 1 }),
+					)
+					assert.lengthOf(s.pending, 0)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a pick inside the where debounce carries the typed clause, and the debounce then does nothing", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					s.send(MetricDetailMessage.RequestedWhere({ expression: 'http.route = "/a"' }))
+					s.keepPending(DebounceMetricWhere)
+					s.send(MetricDetailMessage.PickedComparison({ value: "previous_period" }))
+					assert.deepStrictEqual(navigated(s), {
+						url: `/metrics/${DETAIL_NAME}?where=http.route+%3D+%22%2Fa%22&compare=previous_period`,
 						isReplace: true,
 					})
 					s.resolve(

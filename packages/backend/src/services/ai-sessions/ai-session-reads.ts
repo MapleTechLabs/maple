@@ -36,7 +36,7 @@ import {
 	type TenantContext,
 } from "@maple/domain/http"
 import { traceSessionTraceId } from "@maple/domain/gen-ai"
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -389,7 +389,7 @@ export const readAiSessionDistributions = Effect.fn("AiSessionReads.distribution
 			buckets: Arr.map(Rec.toEntries(row.buckets), ([floor, count]) => ({
 				floor: Number(floor),
 				count,
-			})).sort((a, b) => a.floor - b.floor),
+			})).sort((a, b) => Num.subtract(a.floor, b.floor)),
 			p50: row.p50,
 			p95: row.p95,
 		}
@@ -467,7 +467,7 @@ export const readAiSessionSpans = Effect.fn("AiSessionReads.spans")(function* (
 	}
 	// One row past the page tells a full last page from one with more after it. A one-span page
 	// whose lookahead row alone breaks the byte cap is read again without it, keeping its cursor.
-	const lookahead = yield* readRows(limit + 1).pipe(
+	const lookahead = yield* readRows(Num.increment(limit)).pipe(
 		Effect.map((rows) => ({ rows, assumeMore: false })),
 		Effect.catchTag("@maple/http/ai-sessions/AiSessionTooLargeError", (error) =>
 			limit === 1
@@ -477,7 +477,7 @@ export const readAiSessionSpans = Effect.fn("AiSessionReads.spans")(function* (
 	)
 	const rows = lookahead.rows
 	const page = rows.slice(0, limit)
-	const last = page[page.length - 1]
+	const last = page[Num.decrement(page.length)]
 	const nextCursor =
 		(rows.length > limit || (lookahead.assumeMore && rows.length === limit)) && last !== undefined
 			? { timestamp: last.timestamp, spanId: last.spanId }
@@ -793,7 +793,7 @@ export const readAiToolErrorSamples = Effect.fn("AiSessionReads.toolErrorSamples
 				session: payload.session,
 				variant: payload.variant,
 				before: payload.before,
-				limit: limit + 1,
+				limit: Num.increment(limit),
 			}),
 			{ orgId: tenant.orgId, startTime: payload.startTime, endTime: payload.endTime },
 			{ rowSchema: Integrations.aiToolErrorOccurrencesRowSchema },
@@ -801,7 +801,7 @@ export const readAiToolErrorSamples = Effect.fn("AiSessionReads.toolErrorSamples
 		{ profile: "list", context: "aiToolsErrorOccurrences" },
 	)
 	const occurrences = ranked.slice(0, limit)
-	const last = occurrences[occurrences.length - 1]
+	const last = occurrences[Num.decrement(occurrences.length)]
 	const nextCursor =
 		ranked.length > limit && last !== undefined
 			? { timestamp: last.timestamp, spanId: last.spanId }
@@ -886,9 +886,9 @@ const toolsSelection = (payload: {
  */
 const previousWindow = (startTime: string, endTime: string) => {
 	const start = parseWarehouseDateTime(startTime)
-	const span = parseWarehouseDateTime(endTime) - start
+	const span = Num.subtract(parseWarehouseDateTime(endTime), start)
 	return {
-		prevStartTime: formatWarehouseDateTime(start - span),
+		prevStartTime: formatWarehouseDateTime(Num.subtract(start, span)),
 		prevEndTime: formatWarehouseDateTime(start),
 	}
 }
@@ -964,7 +964,7 @@ const usageOf = (row: Integrations.AiSessionTotalsOutput | Integrations.AiSessio
 		cacheRead: row.cacheReadTokens,
 	}
 	const reporting: AiSessionTokenReporting =
-		tokens.input + tokens.output + tokens.cacheRead > 0 ? "per-call" : "none"
+		Num.sum(Num.sum(tokens.input, tokens.output), tokens.cacheRead) > 0 ? "per-call" : "none"
 	// Nothing reported a cost is "not measured", not "free".
 	const cost = row.costReporters === 0 ? undefined : row.cost
 	return { reporting, tokens, cost }

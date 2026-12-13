@@ -1,7 +1,7 @@
 import type { AuditDetectionFilters } from "@maple/domain/audit-trail"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { countLabel } from "@maple/ui/lib/format"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import type { SecurityDetectionNewSearch } from "../../../route/search"
 import { categoryLabel, outcomeLabel, providerLabel } from "./audit-labels"
@@ -23,7 +23,9 @@ export const matchText = (filters: AuditDetectionFilters): string => Arr.join(ma
 
 /** "10 minutes", or "2 hours" for a window of whole hours. */
 const windowText = (minutes: number): string =>
-	minutes >= 60 && minutes % 60 === 0 ? countLabel(minutes / 60, "hour") : countLabel(minutes, "minute")
+	minutes >= 60 && Num.remainder(minutes, 60) === 0
+		? countLabel(Num.divideUnsafe(minutes, 60), "hour")
+		: countLabel(minutes, "minute")
 
 /** "5 or more in 10 minutes". */
 export const conditionText = (threshold: number, windowMinutes: number): string =>

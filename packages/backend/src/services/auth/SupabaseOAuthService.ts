@@ -8,7 +8,7 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import { Clock, Context, Effect, Layer, Option, Redacted, String as Str } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Redacted, String as Str } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env, type EnvConfig } from "@maple/backend/platform/Env"
@@ -259,7 +259,7 @@ export class SupabaseOAuthService extends Context.Service<SupabaseOAuthService, 
 				const expiresAt =
 					tokenResponse.expires_in === undefined
 						? null
-						: currentTime + tokenResponse.expires_in * 1000
+						: Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
 
 				yield* oauth.upsertConnection(orgId, currentTime, {
 					externalUserId: organization.id,

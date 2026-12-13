@@ -7,11 +7,11 @@ import {
 import type { MeasuredNode } from "../xyflow/geometry"
 import type { EffectiveGraph } from "./graph"
 import type { Positions } from "./service-map"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // The dotted namespace boxes the service map derives from node extents, and their node.
 
-const FALLBACK_NODE_WIDTH = 220
+const FALLBACK_NODE_WIDTH = DEFAULT_LAYOUT_CONFIG.nodeWidth
 const FALLBACK_NODE_HEIGHT = DEFAULT_LAYOUT_CONFIG.nodeHeight
 
 const nsGroupId = (namespace: string) => `nsgroup:${encodeURIComponent(namespace)}`
@@ -39,17 +39,23 @@ export const namespaceBoxRects = (
 		const { x, y } = positions[node.id] ?? node.position
 		const ext = extents.get(ns)
 		if (ext) {
-			ext.minX = Math.min(ext.minX, x)
-			ext.minY = Math.min(ext.minY, y)
-			ext.maxX = Math.max(ext.maxX, x + w)
-			ext.maxY = Math.max(ext.maxY, y + hgt)
-		} else extents.set(ns, { minX: x, minY: y, maxX: x + w, maxY: y + hgt })
+			ext.minX = Num.ReducerMin.combine(ext.minX, x)
+			ext.minY = Num.ReducerMin.combine(ext.minY, y)
+			ext.maxX = Num.ReducerMax.combine(ext.maxX, Num.sum(x, w))
+			ext.maxY = Num.ReducerMax.combine(ext.maxY, Num.sum(y, hgt))
+		} else extents.set(ns, { minX: x, minY: y, maxX: Num.sum(x, w), maxY: Num.sum(y, hgt) })
 	}
 	return Arr.map([...extents], ([ns, ext]) => ({
 		id: nsGroupId(ns),
 		namespace: ns,
-		position: { x: ext.minX - NS_PADDING_X, y: ext.minY - (NS_LABEL_HEIGHT + NS_PADDING_Y) },
-		width: ext.maxX - ext.minX + NS_PADDING_X * 2,
-		height: ext.maxY - ext.minY + NS_LABEL_HEIGHT + NS_PADDING_Y * 2,
+		position: {
+			x: Num.subtract(ext.minX, NS_PADDING_X),
+			y: Num.subtract(ext.minY, Num.sum(NS_LABEL_HEIGHT, NS_PADDING_Y)),
+		},
+		width: Num.sum(Num.subtract(ext.maxX, ext.minX), Num.multiply(NS_PADDING_X, 2)),
+		height: Num.sum(
+			Num.sum(Num.subtract(ext.maxY, ext.minY), NS_LABEL_HEIGHT),
+			Num.multiply(NS_PADDING_Y, 2),
+		),
 	}))
 }

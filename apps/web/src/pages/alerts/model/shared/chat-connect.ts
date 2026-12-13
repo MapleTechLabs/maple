@@ -1,6 +1,6 @@
 import type { V2ChatConnector } from "@maple/domain/http/v2"
 import { ChatConnectorId, type ChatWorkspaceId } from "@maple/primitives"
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Option, Schema, Array as Arr } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // Chat workspace connect: link a chat workspace in a
@@ -50,7 +50,7 @@ const settled = (model: Model, isRefetching = false, toast: Option.Option<Toast>
 
 /** A new attempt, remembering the workspaces already linked. */
 export const start = (model: Model, connector: V2ChatConnector): Model => {
-	const attempt = model.attempts + 1
+	const attempt = Num.increment(model.attempts)
 	return {
 		attempts: attempt,
 		active: {

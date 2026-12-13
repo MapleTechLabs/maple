@@ -7,7 +7,7 @@ import { areaY, d3Curve, defineChart, dot, lineY, ruleX } from "@tanstack/charts
 import { decorative } from "@tanstack/charts/mark/decorative"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
 import { curveMonotoneX } from "d3-shape"
-import { Option, Array as Arr } from "effect"
+import { DateTime, Number as Num, Option, Array as Arr } from "effect"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
 import { cursorTooltip } from "./plot-constants"
@@ -34,11 +34,14 @@ const dayOf = (datum: SpendDatum): Point => ("point" in datum ? datum.point : da
 const SPEND_TIME_ZONE = "UTC"
 
 const dateLabel = (value: string) =>
-	formatDateInTimezone(new Date(`${value}T00:00:00Z`), { timeZone: SPEND_TIME_ZONE, withYear: false })
+	formatDateInTimezone(`${value}T00:00:00Z`, {
+		timeZone: SPEND_TIME_ZONE,
+		withYear: false,
+	})
 
 export const buildSpendCumulative = (spec: SpendSpec): BuiltChart<SpendDatum, Date, number> => {
 	const points = spec.points
-	const at = (point: Point) => new Date(point.dayMs)
+	const at = (point: Point) => DateTime.toDateUtc(DateTime.makeUnsafe(point.dayMs))
 	const keys = Arr.map(spec.bands, (band) => band.key)
 	// Reversed so the first band with a key wins, as a scan would; built once, read per cell.
 	const bandColors = new Map(
@@ -46,7 +49,7 @@ export const buildSpendCumulative = (spec: SpendSpec): BuiltChart<SpendDatum, Da
 	)
 	const colorOf = (key: string) => bandColors.get(key) ?? spec.chrome.border
 	const todayPoint = Option.getOrUndefined(Arr.findLast(points, (point) => !point.future))
-	const lastPoint = points[points.length - 1]
+	const lastPoint = points[Num.decrement(points.length)]
 	const hasFuture = lastPoint !== undefined && lastPoint.future
 	const axis = makeBucketAxis(
 		Arr.map(points, (point) => point.date),
@@ -58,7 +61,7 @@ export const buildSpendCumulative = (spec: SpendSpec): BuiltChart<SpendDatum, Da
 			Arr.mapAccum(keys, 0, (running, band): readonly [number, SpendCell] => {
 				const value = point.bands[band]
 				if (value == null) return [running, { point, band, bottom: null, top: null }]
-				const top = running + value
+				const top = Num.sum(running, value)
 				return [top, { point, band, bottom: running, top }]
 			})[1],
 	)
@@ -73,10 +76,19 @@ export const buildSpendCumulative = (spec: SpendSpec): BuiltChart<SpendDatum, Da
 		)
 			return null
 		const start = todayPoint.projected ?? 0
-		const span = lastPoint.dayMs - todayPoint.dayMs
+		const span = Num.subtract(lastPoint.dayMs, todayPoint.dayMs)
 		return span <= 0
 			? spec.projected
-			: start + ((spec.projected - start) * (point.dayMs - todayPoint.dayMs)) / span
+			: Num.sum(
+					start,
+					Num.divideUnsafe(
+						Num.multiply(
+							Num.subtract(spec.projected, start),
+							Num.subtract(point.dayMs, todayPoint.dayMs),
+						),
+						span,
+					),
+				)
 	}
 	const projectedPoints = Arr.filter(points, (point) => projectionOf(point) !== null)
 
@@ -143,7 +155,7 @@ export const buildSpendCumulative = (spec: SpendSpec): BuiltChart<SpendDatum, Da
 				scale: scaleLinear().domain([0, spec.yMax]),
 				axis: {
 					line: false,
-					ticks: { size: 0, padding: 8, format: (value: number) => `$${Math.round(value)}` },
+					ticks: { size: 0, padding: 8, format: (value: number) => `$${Num.round(value, 0)}` },
 				},
 			},
 		},
@@ -169,7 +181,7 @@ export const buildSpendCumulative = (spec: SpendSpec): BuiltChart<SpendDatum, Da
 				const spent =
 					actual.length === 0
 						? null
-						: Arr.reduce(spec.bands, 0, (sum, band) => sum + (day.bands[band.key] ?? 0))
+						: Arr.reduce(spec.bands, 0, (sum, band) => Num.sum(sum, day.bands[band.key] ?? 0))
 				const projection = day.future ? projectionOf(day) : null
 				return ChartTooltip.Bucket({
 					heading: day.future ? `${dateLabel(day.date)} · projected` : dateLabel(day.date),

@@ -1,5 +1,5 @@
 /** The metrics pages' fixture rows: the catalog, a long catalog, the type counts and sparklines. */
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { MetricRow } from "./shared"
 import type { MetricsSummaryRow, SparklineSeries } from "../../queries/metrics"
 import type { MetricDistribution } from "../../queries/metric-detail"
@@ -37,7 +37,10 @@ export const CATALOG: ReadonlyArray<MetricRow> = [
 
 /** Thirty metrics: more than one grid page. */
 export const MANY: ReadonlyArray<MetricRow> = Arr.map(Arr.range(1, 30), (index) =>
-	metricRow(`app.metric.${Str.padStart(2, "0")(String(index))}`, index % 2 === 0 ? "sum" : "gauge"),
+	metricRow(
+		`app.metric.${Str.padStart(2, "0")(String(index))}`,
+		Num.remainder(index, 2) === 0 ? "sum" : "gauge",
+	),
 )
 
 export const SUMMARY: ReadonlyArray<MetricsSummaryRow> = [
@@ -49,14 +52,14 @@ export const SUMMARY: ReadonlyArray<MetricsSummaryRow> = [
 const sparkPoints = (base: number) =>
 	Arr.map(Arr.range(0, 5), (index) => ({
 		bucket: `2026-10-01 0${index}:00:00`,
-		avgValue: base + index,
-		sumValue: base * index,
-		dataPointCount: 10 + index,
+		avgValue: Num.sum(base, index),
+		sumValue: Num.multiply(base, index),
+		dataPointCount: Num.sum(10, index),
 	}))
 
 /** A sparkline answer for `metricNames`: six rising points each, offset by the name's place. */
 export const fixtureSparklines = (metricNames: ReadonlyArray<string>): SparklineSeries =>
-	Arr.map(metricNames, (metricName, index) => ({ metricName, points: sparkPoints(index + 1) }))
+	Arr.map(metricNames, (metricName, index) => ({ metricName, points: sparkPoints(Num.increment(index)) }))
 
 // A metric's page: `http.server.request.duration` and its reads.
 
@@ -79,6 +82,19 @@ export const HISTOGRAM_ROWS: ReadonlyArray<MetricRow> = [
 export const ATTRIBUTE_KEYS = [
 	{ attributeKey: "http.route", usageCount: 4100 },
 	{ attributeKey: "http.method", usageCount: 3900 },
+]
+
+export const RESOURCE_KEYS = [
+	{ attributeKey: "service.name", usageCount: 4100 },
+	{ attributeKey: "host.name", usageCount: 4100 },
+	{ attributeKey: "k8s.pod.name", usageCount: 2600 },
+]
+
+/** Two libraries record the metric; datapoints sent without a scope come back with an empty name. */
+export const SCOPES = [
+	{ name: "@opentelemetry/instrumentation-http", version: "0.57.1", count: 3600 },
+	{ name: "io.opentelemetry.ktor-3.0", version: "", count: 480 },
+	{ name: "", version: "", count: 20 },
 ]
 
 export const TIMESERIES = [
