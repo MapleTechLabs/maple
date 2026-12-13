@@ -20,7 +20,7 @@ import {
 	DataTable,
 	DataTableEmpty,
 	headSort,
-	ROW_LINK_CLASS,
+	DataTableRowLink,
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { CaptionedMeter, HostStatusBadge, MetaLine } from "../../../kit/InfraRowParts"
@@ -128,18 +128,17 @@ export type WorkloadsTableInputs<M> = Readonly<{
 }>
 
 const WorkloadLink = <M>(h: Html.H<M>, wl: WorkloadRow, inputs: WorkloadsTableInputs<M>) =>
-	h.a
+	DataTableRowLink(
+		h,
+		hrefOf(
+			AppRoute.InfraKubernetesWorkload({
+				kind: inputs.kind,
+				workloadName: wl.workloadName,
+				search: wl.namespace ? { namespace: wl.namespace } : {},
+			}),
+		),
+	)
 		.key(`${wl.clusterName}/${wl.namespace}/${wl.workloadName}`)
-		.attrs({
-			href: hrefOf(
-				AppRoute.InfraKubernetesWorkload({
-					kind: inputs.kind,
-					workloadName: wl.workloadName,
-					search: wl.namespace ? { namespace: wl.namespace } : {},
-				}),
-			),
-			class: ROW_LINK_CLASS,
-		})
 		.children(
 			Column(h, { min: "64" }).children(
 				HStack(h, { gap: "2" }).children(

@@ -106,16 +106,13 @@ const Bars = <M>(h: Html.H<M>, traffic: SupabaseApiTrafficResponse, options: Tra
 				}),
 	)
 
-const PATH_ROW = "flex items-center gap-4 border-t border-border-subtle px-4 py-2 text-xs"
-
 const TopPathsList = <M>(h: Html.H<M>, paths: SupabaseApiTopPathsResponse) =>
 	paths.paths.length === 0
 		? PanelEmpty(h, ["No paths in this window"])
 		: h.div.attr("aria-label", "Top paths").children(
 				...Arr.map(paths.paths, (path) =>
-					h.div
+					HStack(h, { gap: "4", className: "border-t border-border-subtle px-4 py-2 text-xs" })
 						.key(`${path.method} ${path.path}`)
-						.class(PATH_ROW)
 						.children(
 							h.span
 								.class("w-14 shrink-0 font-mono text-2xs text-muted-foreground")

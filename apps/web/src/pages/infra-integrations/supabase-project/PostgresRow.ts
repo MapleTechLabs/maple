@@ -12,7 +12,7 @@ import { InfraMetricChart, infraMetricSpec } from "@maple/views/kit/charts/Infra
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { type MetricChart, metricChartRows } from "../model/kit/metric-charts"
 import type { SupabaseProjectTimeseriesRow } from "../model/supabase/model"
@@ -73,7 +73,12 @@ const MetricCard = <M>(
 	const theme = options.theme
 	return ChartCard(
 		h,
-		{ title: card.title, scope: card.scope === undefined ? undefined : PanelMeta(h, card.scope) },
+		{
+			title: card.title,
+			scope: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(card.scope), (scope) => PanelMeta(h, scope)),
+			),
+		},
 		[
 			h.div.class("px-3 pb-3").children(
 				ResultBody(h, options.timeseries, {

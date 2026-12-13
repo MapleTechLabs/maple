@@ -16,6 +16,7 @@ import { makeClientErrorBody } from "@maple/web-data/lib/error-messages"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { SESSION_TOO_LARGE_TAG, type SessionTotals } from "../../../queries/agent-session"
 import type { LoadProgress } from "./data"
+import { Option } from "effect"
 
 /** A later page of a large session failed; what already loaded stays on screen. */
 export const REST_LOAD_FAILURE = makeClientErrorBody({
@@ -87,7 +88,11 @@ export const LoadIndicator = <M>(h: Html.H<M>, options: LoadIndicatorOptions<M>)
 			)
 	const isAgent = progress.phase === "agent"
 	const loaded = isAgent ? progress.loadedAgentSpans : progress.loadedSpans
-	const total = totals === undefined ? undefined : isAgent ? totals.aiSpanCount : totals.spanCount
+	const total = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(totals), (totals) =>
+			isAgent ? totals.aiSpanCount : totals.spanCount,
+		),
+	)
 	const fraction =
 		total === undefined || total <= 0
 			? undefined

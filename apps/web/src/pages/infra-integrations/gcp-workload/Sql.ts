@@ -43,7 +43,7 @@ const MANY_ROWS = 10_000
 const LOCK_WARN = 0.2
 const LOCK_CRIT = 0.5
 const APP_GAP = 5
-const CHEVRON = "flex w-4 shrink-0 justify-center"
+const CHEVRON = { as: "span", align: "stretch", justify: "center", className: "w-4 shrink-0" } as const
 
 /** The app side's p95, red once it is `APP_GAP` times the database's. */
 export const appP95Tone = (db: number | null, app: number | undefined): string =>
@@ -124,8 +124,8 @@ const statementRow = <M>(
 						formatPercent(row.executionShare),
 					),
 				),
-			h.span
-				.class(cn(CHEVRON, isPeeked ? "text-foreground" : "text-muted-foreground"))
+			HStack(h, CHEVRON)
+				.class(isPeeked ? "text-foreground" : "text-muted-foreground")
 				.attr("aria-hidden", "true")
 				.children(Icon(h, "ChevronRightIcon", { size: 14 })),
 		)
@@ -164,7 +164,7 @@ export const TopQueries = <M>(h: Html.H<M>, inputs: TopQueriesInputs<M>) => {
 				head(h, "Rows", "w-16", "right", "hidden md:flex"),
 				head(h, "Lock", "w-[56px]", "right"),
 				head(h, "Total time", "w-28", undefined, "hidden md:flex"),
-				h.span.class(CHEVRON),
+				HStack(h, CHEVRON),
 			],
 			[
 				...Arr.map(shown, (row) =>

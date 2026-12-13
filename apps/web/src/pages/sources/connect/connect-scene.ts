@@ -5,7 +5,7 @@ import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import type { V2Source } from "@maple/domain/http/v2"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str, Option } from "effect"
 import { connectImpl } from "./ConnectPage"
 import { connectFixtureProps } from "./connect-fixtures"
 import type { ConnectCase } from "./connect-states"
@@ -38,9 +38,18 @@ export type ConnectGiven = Pick<ConnectCase, "platform" | "integration" | "host"
 
 const propsOf = (given: ConnectGiven) =>
 	connectFixtureProps("org_scene", {
-		...(given.platform !== undefined && { platform: given.platform }),
-		...(given.integration !== undefined && { integration: given.integration }),
-		...(given.host !== undefined && { host: given.host }),
+		...Option.match(Option.fromUndefinedOr(given.platform), {
+			onNone: () => undefined,
+			onSome: (platform) => ({ platform }),
+		}),
+		...Option.match(Option.fromUndefinedOr(given.integration), {
+			onNone: () => undefined,
+			onSome: (integration) => ({ integration }),
+		}),
+		...Option.match(Option.fromUndefinedOr(given.host), {
+			onNone: () => undefined,
+			onSome: (host) => ({ host }),
+		}),
 		...(given.grants !== undefined && { grants: "member" }),
 	})
 

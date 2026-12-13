@@ -9,7 +9,7 @@ import {
 	FilterSectionsModel,
 	ReadRememberedFilterSections,
 } from "@maple/views/kit/filters/FilterSections"
-import { Number as Num, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Effect, Schema, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { InfraContainersSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
@@ -133,21 +133,26 @@ export const ContainersListDef = Html.component({
 			query: ReadContainersSummary,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined
-					? undefined
-					: {
-							orgId: props.context.orgId,
-							...window,
-							hostNames: props.search.hostNames,
-							environments: props.search.environments,
-						}
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+						hostNames: props.search.hostNames,
+						environments: props.search.environments,
+					})),
+				)
 			},
 		},
 		facets: {
 			query: ListContainerFacets,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined ? undefined : { orgId: props.context.orgId, ...window }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+					})),
+				)
 			},
 		},
 	},

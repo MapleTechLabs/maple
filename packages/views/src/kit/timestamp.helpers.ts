@@ -110,10 +110,14 @@ export const timestampText = (epochMs: number, options: TimestampBaseOptions): s
 	if (options.format === undefined || options.format === "absolute")
 		return formatTimestampInTimezone(epochMs, {
 			timeZone: options.timeZone,
-			...(options.withYear === undefined ? undefined : { withYear: options.withYear }),
-			...(options.withMilliseconds === undefined
-				? undefined
-				: { withMilliseconds: options.withMilliseconds }),
+			...Option.match(Option.fromUndefinedOr(options.withYear), {
+				onNone: () => undefined,
+				onSome: (withYear) => ({ withYear }),
+			}),
+			...Option.match(Option.fromUndefinedOr(options.withMilliseconds), {
+				onNone: () => undefined,
+				onSome: (withMilliseconds) => ({ withMilliseconds }),
+			}),
 		})
 	switch (options.format) {
 		case "relative":

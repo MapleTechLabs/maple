@@ -7,6 +7,12 @@ The rules the dashboard (`apps/web`), Maple Local (`apps/local-ui`) and their ki
 `consistency-rules.mjs`, registered in `maple.mjs`). A rule you need to break gets a new token, not
 an exception at the call site.
 
+Run `bun run lint:ui` to check all four workspaces. The element rules follow local string constants,
+concatenations and static template interpolation. Links and kit component styles also check known
+classes inside `cn` and conditional expressions. Imported values and computed layouts still need review.
+For stylesheets, `bun run ui:css:check` checks colours, shadows, radii, tracking, weights and explicit
+motion durations. The 300 ms limit applies to UI motion. Delays and looping loaders are separate.
+
 ## Build from the kit
 
 Pages compose the kit (`packages/views/src/kit`, each app's `src/kit`; index in
@@ -107,18 +113,20 @@ things that move: a popup or sheet entering, a chevron turning, a height opening
 Depth comes from surfaces and the hairline. The only shadows are tokens, colour included
 (`maple/no-raw-shadow` bans sizes, arbitrary values and `shadow-black/10`-style colours):
 
-| Utility                                           | Use                                                                   |
-| ------------------------------------------------- | --------------------------------------------------------------------- |
-| `shadow-raised`                                   | A control or card lifted off its surface                              |
-| `shadow-popup`                                    | Menus, popovers, selects, dialogs, sheets, toasts                     |
-| `shadow-float`                                    | A bar floating over its page (the `actionBar` pill), deep in dark     |
-| `shadow-control`                                  | A control's 1px highlight (a shade in light, a line of light in dark) |
-| `shadow-accent-start`                             | The current row's leading accent bar                                  |
-| `shadow-overflow-up`                              | A sticky footer over scrolled content                                 |
-| `shadow-rule-bottom`                              | A sticky table header's bottom rule                                   |
-| `shadow-backdrop-below`                           | The surface continued under a floating action bar                     |
-| `shadow-key`                                      | A keycap (`kbd`): ring, lit top edge, bottom lip, 1px drop            |
-| `inset-shadow-highlight` / `inset-shadow-pressed` | A filled button at rest / pressed                                     |
+| Utility                                                   | Use                                                                   |
+| --------------------------------------------------------- | --------------------------------------------------------------------- |
+| `shadow-raised`                                           | A control or card lifted off its surface                              |
+| `shadow-popup`                                            | Menus, popovers, selects, dialogs, sheets, toasts                     |
+| `shadow-float`                                            | A bar floating over its page (the `actionBar` pill), deep in dark     |
+| `shadow-control`                                          | A control's 1px highlight (a shade in light, a line of light in dark) |
+| `shadow-accent-start`                                     | The current row's leading accent bar                                  |
+| `shadow-overflow-up`                                      | A sticky footer over scrolled content                                 |
+| `shadow-rule-bottom`                                      | A sticky table header's bottom rule                                   |
+| `shadow-backdrop-below`                                   | The surface continued under a floating action bar                     |
+| `shadow-boot-scan`                                        | Glow on the loading indicator                                         |
+| `shadow-air-control`, `shadow-air-hud`, `shadow-air-card` | Maple Air controls, instruments and end card                          |
+| `shadow-key`                                              | A keycap (`kbd`): ring, lit top edge, bottom lip, 1px drop            |
+| `inset-shadow-highlight` / `inset-shadow-pressed`         | A filled button at rest / pressed                                     |
 
 A filled button (`default`, `destructive`) carries `before:bg-sheen`: the `--fill-sheen` gradient,
 a faint light falling from the top edge. It drops when the button is pressed or disabled. Nothing

@@ -380,8 +380,14 @@ export const incidentEditPayload = (
 	return form.kind === "maintenance"
 		? {
 				...base,
-				...(start === undefined ? undefined : { scheduled_start: start }),
-				...(end === undefined ? undefined : { scheduled_end: end }),
+				...Option.match(Option.fromUndefinedOr(start), {
+					onNone: () => undefined,
+					onSome: (start) => ({ scheduled_start: start }),
+				}),
+				...Option.match(Option.fromUndefinedOr(end), {
+					onNone: () => undefined,
+					onSome: (end) => ({ scheduled_end: end }),
+				}),
 				...(form.autoComplete === incident.auto_complete
 					? undefined
 					: { auto_complete: form.autoComplete }),
@@ -389,8 +395,14 @@ export const incidentEditPayload = (
 		: {
 				...base,
 				impact: form.impact,
-				...(start === undefined ? undefined : { started_at: start }),
-				...(end === undefined ? undefined : { resolved_at: end }),
+				...Option.match(Option.fromUndefinedOr(start), {
+					onNone: () => undefined,
+					onSome: (start) => ({ started_at: start }),
+				}),
+				...Option.match(Option.fromUndefinedOr(end), {
+					onNone: () => undefined,
+					onSome: (end) => ({ resolved_at: end }),
+				}),
 			}
 }
 

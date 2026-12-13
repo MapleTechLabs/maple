@@ -35,7 +35,7 @@ import { projectHref, ROW_CLASS } from "../model/vercel/view-parts"
 import { docsUrl } from "../../../kit/docs"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { ChartCard } from "../../../kit/ChartCard"
-import { ColumnHead, DataTable, ROW_LINK_CLASS } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, DataTableRowLink } from "../../../kit/DataTable"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 
@@ -233,9 +233,8 @@ export const AiGatewayProjectsTable = <M>(
 						.key("")
 						.class(ROW_CLASS)
 						.children(name(""), ...UsageCells(h, project))
-				: h.a
+				: DataTableRowLink(h, projectHref(project.projectId, time))
 						.key(project.projectId)
-						.attrs({ class: ROW_LINK_CLASS, href: projectHref(project.projectId, time) })
 						.children(name(project.projectId), ...UsageCells(h, project)),
 		),
 	)

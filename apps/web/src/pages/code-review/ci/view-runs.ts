@@ -76,14 +76,13 @@ const FailedJobs = (h: H, run: CodeReviewCiRun) => {
 				.children(
 					jobUrl === null
 						? h.span.class(cn("shrink-0 font-medium", TONE_TEXT.crit)).children(job.job)
-						: h.a
-								.class(
-									cn(
-										"shrink-0 font-medium hover:underline active:underline",
-										TONE_TEXT.crit,
-									),
-								)
-								.attrs({ href: jobUrl, target: "_blank", rel: "noreferrer" })
+						: TextLink(h, {
+								href: jobUrl,
+								tone: "error",
+								weight: "medium",
+								className: "shrink-0",
+							})
+								.attrs({ target: "_blank", rel: "noreferrer" })
 								.children(job.job),
 					job.reason === ""
 						? null

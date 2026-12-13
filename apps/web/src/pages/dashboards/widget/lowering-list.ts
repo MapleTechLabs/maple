@@ -89,7 +89,10 @@ export const listDataSourceOf = (state: EditorState): DataSource => {
 			{
 				...createQueryDraft(0),
 				// The editor's own draft id, so the preview's request key holds still between edits.
-				...(state.queries[0] === undefined ? undefined : { id: state.queries[0].id }),
+				...Option.match(Option.fromUndefinedOr(state.queries[0]), {
+					onNone: () => undefined,
+					onSome: (value) => ({ id: value.id }),
+				}),
 				dataSource: state.listDataSource,
 				whereClause: effectiveWhereClause,
 				aggregation: "count",

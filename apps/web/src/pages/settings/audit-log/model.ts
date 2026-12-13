@@ -169,17 +169,44 @@ export const requestOf = (filters: AuditLogFilters): AuditRequest => {
 	const presetMs = presetMsOf(range)
 	return {
 		...(kind !== "all" && { kind }),
-		...(filters.resourceType !== undefined && { resourceType: filters.resourceType }),
-		...(filters.action !== undefined && { action: filters.action }),
-		...(filters.resourceId !== undefined && { resourceId: filters.resourceId }),
-		...(filters.affectedUserId !== undefined && { affectedUserId: filters.affectedUserId }),
-		...(filters.requestId !== undefined && { requestId: filters.requestId }),
-		...(filters.actorType !== undefined && { actorType: filters.actorType }),
-		...(filters.actorId !== undefined && { actorId: filters.actorId }),
-		...(filters.outcome !== undefined && { outcome: filters.outcome }),
+		...Option.match(Option.fromUndefinedOr(filters.resourceType), {
+			onNone: () => undefined,
+			onSome: (resourceType) => ({ resourceType }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.action), {
+			onNone: () => undefined,
+			onSome: (action) => ({ action }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.resourceId), {
+			onNone: () => undefined,
+			onSome: (resourceId) => ({ resourceId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.affectedUserId), {
+			onNone: () => undefined,
+			onSome: (affectedUserId) => ({ affectedUserId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.requestId), {
+			onNone: () => undefined,
+			onSome: (requestId) => ({ requestId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.actorType), {
+			onNone: () => undefined,
+			onSome: (actorType) => ({ actorType }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.actorId), {
+			onNone: () => undefined,
+			onSome: (actorId) => ({ actorId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.outcome), {
+			onNone: () => undefined,
+			onSome: (outcome) => ({ outcome }),
+		}),
 		...(range.kind === "custom" && range.since !== undefined && { since: range.since }),
 		...(range.kind === "custom" && range.until !== undefined && { until: range.until }),
-		...(presetMs !== undefined && { presetMs }),
+		...Option.match(Option.fromUndefinedOr(presetMs), {
+			onNone: () => undefined,
+			onSome: (presetMs) => ({ presetMs }),
+		}),
 	}
 }
 

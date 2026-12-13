@@ -14,7 +14,7 @@ import { collectingLabel, SATURATION } from "../model/supabase/health"
 import { formatBytesOfAllocatable } from "../../infra/kit/format"
 import type { ProjectView } from "./derive"
 import { AppRoute, hrefOf } from "../../../route"
-import { ColumnHead, DataTable, NUMERIC_CELL, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, NUMERIC_CELL, DataTableRowLink, SkeletonRows } from "../../../kit/DataTable"
 import { HealthPill } from "../supabase-kit/parts"
 
 const COLUMNS: ReadonlyArray<{ label: string; width: string; align?: "right"; hidden?: string }> = [
@@ -123,12 +123,12 @@ const CollectingCell = <M>(h: Html.H<M>, view: ProjectView) => {
 const Row = <M>(h: Html.H<M>, view: ProjectView) => {
 	const metrics = view.metrics
 	const logs = (value: number) => (metrics === null || !view.logsEnabled ? null : value)
-	return h.a
+	return DataTableRowLink(
+		h,
+		hrefOf(AppRoute.InfraSupabaseProject({ projectRef: view.ref, search: {} })),
+		view.health._tag === "Paused" ? "opacity-60" : undefined,
+	)
 		.key(view.ref)
-		.attrs({
-			class: cn(ROW_LINK_CLASS, view.health._tag === "Paused" && "opacity-60"),
-			href: hrefOf(AppRoute.InfraSupabaseProject({ projectRef: view.ref, search: {} })),
-		})
 		.children(
 			VStack(h, { gap: "0.5", grow: true, className: "w-0 min-w-40" }).children(
 				Typography(h, {

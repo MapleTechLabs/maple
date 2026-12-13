@@ -121,12 +121,12 @@ export const tooltipContent = <M>(state: SheetState<M>, triggerId: string): stri
 /** A faint wash of the severity colour; unknown levels keep the plain border. */
 const heroToneStyle = (severity: string): Readonly<Record<string, string>> | undefined => {
 	const color = SEVERITY_COLORS[Str.toUpperCase(severity)]
-	return color === undefined
-		? undefined
-		: {
-				backgroundColor: `color-mix(in oklch, ${color} 5%, transparent)`,
-				borderColor: `color-mix(in oklch, ${color} 20%, transparent)`,
-			}
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(color), (color) => ({
+			backgroundColor: `color-mix(in oklch, ${color} 5%, transparent)`,
+			borderColor: `color-mix(in oklch, ${color} 20%, transparent)`,
+		})),
+	)
 }
 
 /** `CopyableValue`: inline text that copies itself, tinted by the copy's outcome. */
@@ -269,7 +269,10 @@ export const MetaStrip = <M>(
 						label: formatTimestampInTimezone(log.timestamp, {
 							timeZone,
 							withMilliseconds: true,
-							...(hourCycle === undefined ? undefined : { hourCycle }),
+							...Option.match(Option.fromUndefinedOr(hourCycle), {
+								onNone: () => undefined,
+								onSome: (hourCycle) => ({ hourCycle }),
+							}),
 						}),
 					}),
 				]),

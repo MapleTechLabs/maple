@@ -42,7 +42,7 @@ import type { SparkWindow } from "../model/kit/window-sparkline"
 import type { TracedService } from "../model/kit/traced"
 import { formatUtilizationPercent } from "../../infra/kit/format"
 import { AppRoute, hrefOf } from "../../../route"
-import { ColumnHead, DataTable, NUMERIC_CELL, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, NUMERIC_CELL, DataTableRowLink, SkeletonRows } from "../../../kit/DataTable"
 import { joinDot, WindowSparkline } from "../../../kit/InfraIntegrationParts"
 
 export type TableContext = Readonly<{
@@ -361,14 +361,11 @@ export const AwsTableLoading = <M>(h: Html.H<M>, kind: AwsInfraKindId, nameLabel
 const subline = (view: ResourceView): string => joinDot([view.cluster, view.region])
 
 const row = <M>(h: Html.H<M>, view: ResourceView, context: TableContext, showTraced: boolean) =>
-	h.a
+	DataTableRowLink(
+		h,
+		hrefOf(AppRoute.InfraAwsResource({ kind: view.kind, name: view.name, search: resourceSearch(view) })),
+	)
 		.key(encodeJson(view.keys))
-		.attrs({
-			class: ROW_LINK_CLASS,
-			href: hrefOf(
-				AppRoute.InfraAwsResource({ kind: view.kind, name: view.name, search: resourceSearch(view) }),
-			),
-		})
 		.children(
 			h.div.class(cn("flex items-start gap-2.5", NAME_WIDTH)).children(
 				// Idle is a hollow ring, as on GCP: nothing wrong, nothing running.

@@ -58,9 +58,10 @@ const normalizeLoadedQuery = (raw: QueryBuilderQueryDraftPayload, index: number)
 			metricName: metrics?.metricName ?? "",
 			metricType,
 			isMonotonic: metrics?.isMonotonic ?? metrics?.metricType === "sum",
-			...(metrics?.spaceAggregation === undefined
-				? undefined
-				: { spaceAggregation: metrics.spaceAggregation }),
+			...Option.match(Option.fromUndefinedOr(metrics?.spaceAggregation), {
+				onNone: () => undefined,
+				onSome: (spaceAggregation) => ({ spaceAggregation }),
+			}),
 		}
 	}
 	if (source === "logs") return { ...shared, dataSource: "logs" }

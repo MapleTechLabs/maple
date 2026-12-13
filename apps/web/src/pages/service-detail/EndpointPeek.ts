@@ -645,7 +645,11 @@ const inputsOf = (model: Detail, peek: Peek | null): PeekInputs => {
 				AppRoute.Traces({
 					search: {
 						...trace,
-						httpStatusCodes: filter.statusCode === undefined ? undefined : [filter.statusCode],
+						httpStatusCodes: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(filter.statusCode), (statusCode) => [
+								statusCode,
+							]),
+						),
 						sortBy: filter.slowest === true ? "durationMs" : undefined,
 						sortDir: filter.slowest === true ? "desc" : undefined,
 					},

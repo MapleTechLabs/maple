@@ -108,7 +108,11 @@ const ExpiryRow = (h: H, board: ShareRow, options: ShareDialogOptions) => {
 					style: "range",
 					withYear: true,
 				})
-	const expiresMs = expiresAt === undefined ? undefined : Option.getOrUndefined(DateTime.make(expiresAt))
+	const expiresMs = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(expiresAt), (expiresAt) =>
+			Option.getOrUndefined(DateTime.make(expiresAt)),
+		),
+	)
 	const expired =
 		expiresMs !== undefined &&
 		options.nowMs !== null &&

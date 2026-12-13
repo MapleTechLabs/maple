@@ -177,7 +177,6 @@ const dropdownScrollPadding = {
 	create(context) {
 		const filename = (context.filename ?? context.getFilename()).replaceAll("\\", "/")
 		const isPopupListFile = SCROLL_LIST_FILE.test(filename)
-		const localStrings = new Map()
 		const check = (node, tokens) => {
 			const utilities = tokens.map((token) => splitToken(token).utility.replace(/^!|!$/g, ""))
 			if (!utilities.includes("overflow-y-auto") && !utilities.includes("overflow-auto")) return
@@ -191,22 +190,11 @@ const dropdownScrollPadding = {
 			context.report({ node, messageId: "bad" })
 		}
 		return {
-			VariableDeclarator(node) {
-				if (node.id.type !== "Identifier") return
-				if (node.init?.type === "Literal" && typeof node.init.value === "string") {
-					localStrings.set(node.id.name, node.init.value)
-				}
-			},
 			Literal(node) {
 				if (typeof node.value === "string") check(node, node.value.split(/\s+/).filter(Boolean))
 			},
 			TemplateLiteral(node) {
-				const parts = node.quasis.map((quasi) => quasi.value.raw)
-				for (const expr of node.expressions) {
-					if (expr.type === "Identifier" && localStrings.has(expr.name)) {
-						parts.push(localStrings.get(expr.name))
-					}
-				}
+				const parts = classChunks(context, node)
 				check(node, parts.join(" ").split(/\s+/).filter(Boolean))
 			},
 		}
@@ -337,19 +325,7 @@ const hitSlop = {
 		},
 	},
 	create(context) {
-		const localStrings = new Map()
-		const resolveChunks = (node) => {
-			if (!node) return []
-			if (node.type === "Identifier" && localStrings.has(node.name))
-				return [localStrings.get(node.name)]
-			if (
-				node.type === "CallExpression" &&
-				node.callee.type === "Identifier" &&
-				node.callee.name === "cn"
-			)
-				return node.arguments.flatMap(resolveChunks)
-			return classChunks(node)
-		}
+		const resolveChunks = (node) => classChunks(context, node)
 		const checkTokens = (node, tokens) => {
 			const parsed = tokens.map(splitToken)
 			const size = hasSmallFixedBox(parsed)
@@ -357,12 +333,6 @@ const hitSlop = {
 			context.report({ node, messageId: "bad", data: { size } })
 		}
 		return {
-			VariableDeclarator(node) {
-				if (node.id.type !== "Identifier") return
-				if (node.init?.type === "Literal" && typeof node.init.value === "string") {
-					localStrings.set(node.id.name, node.init.value)
-				}
-			},
 			...classStrings((node, tokens) => {
 				const parsed = tokens.map(splitToken)
 				const isCursorInteractive = parsed.some(
@@ -452,15 +422,7 @@ const inputFontSize = {
 		},
 	},
 	create(context) {
-		const localStrings = new Map()
-		const resolveChunks = (node) => {
-			if (!node) return []
-			if (node.type === "Identifier") {
-				const value = localStrings.get(node.name)
-				return value === undefined ? [] : [value]
-			}
-			return classChunks(node)
-		}
+		const resolveChunks = (node) => classChunks(context, node)
 		return {
 			...elementSites(context, (site) => {
 				if (site.element !== "input" && site.element !== "textarea") return
@@ -508,11 +470,8 @@ const inputFontSize = {
 			},
 			VariableDeclarator(node) {
 				if (node.id.type !== "Identifier") return
-				if (node.init?.type === "Literal" && typeof node.init.value === "string") {
-					localStrings.set(node.id.name, node.init.value)
-				}
 				if (!INPUT_CONST_NAME.test(node.id.name)) return
-				checkInputFontTokens(context, node.init ?? node, toTokens([node.init], classChunks))
+				checkInputFontTokens(context, node.init ?? node, toTokens([node.init], resolveChunks))
 			},
 		}
 	},

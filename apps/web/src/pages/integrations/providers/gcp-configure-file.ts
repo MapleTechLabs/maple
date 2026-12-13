@@ -9,6 +9,7 @@ import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
+import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { CopyButton, CopyButtonView } from "@maple/views/kit/CopyButton"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
@@ -17,7 +18,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { String as Str } from "effect"
 import { REPLAY_BLOCK_CLASS } from "../../../kit/replay-privacy"
-import { LINK_BUTTON_CLASS, LoadFailureRow, type ScriptFailure } from "./gcp-parts"
+import { LoadFailureRow, type ScriptFailure } from "./gcp-parts"
 import { type GcpConfigure, GcpCardMessage as Msg } from "./gcp-model"
 
 type H = Html.H<Msg>
@@ -110,13 +111,12 @@ const Footer = (
 			footerText(configure, options.name, options.secret),
 		),
 		configure.isPromptShown &&
-			Button(h, { variant: "link", size: "xs", className: LINK_BUTTON_CLASS }, [
-				`Back to ${options.name}`,
-			]).on("click", Msg.ClickedPromptBack()),
+			TextLinkButton(h, { tone: "muted", size: "xs" })
+				.children(`Back to ${options.name}`)
+				.on("click", Msg.ClickedPromptBack()),
 		options.canExpand &&
-			Button(h, { variant: "link", size: "xs", className: LINK_BUTTON_CLASS }, [
-				configure.isScriptExpanded ? "Show less" : "Show all",
-			])
+			TextLinkButton(h, { tone: "muted", size: "xs" })
+				.children(configure.isScriptExpanded ? "Show less" : "Show all")
 				.attr("aria-expanded", configure.isScriptExpanded ? "true" : "false")
 				.on("click", Msg.ClickedScriptExpand()),
 	)

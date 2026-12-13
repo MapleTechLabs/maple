@@ -198,7 +198,7 @@ const onCardEvent = (event: ProviderCardEvent): Msg | undefined => {
 		event._tag === "OpenedRemoval"
 	if (handled) return Msg.Card({ event })
 	const message = cardMessage(event)
-	return message === undefined ? undefined : hub(message)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(message), hub))
 }
 
 const Card = (h: Html.H<Msg>, props: SourceConnectionProps, model: Flow.DetailState) => {

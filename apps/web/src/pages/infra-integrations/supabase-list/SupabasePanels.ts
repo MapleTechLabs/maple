@@ -9,8 +9,10 @@ import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { LaneLink } from "@maple/views/kit/LaneLink"
+import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
-import { VStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"
@@ -32,16 +34,15 @@ const ListRow = <M>(
 	href: string | null,
 	children: ReadonlyArray<View.Content<M>>,
 ) => {
-	const className = "flex items-center gap-4 border-t border-border-subtle px-4 py-2.5 first:border-t-0"
+	const row = { gap: "4", className: "border-t border-border-subtle px-4 py-2.5 first:border-t-0" } as const
 	return h.li.key(key).children(
 		href === null
-			? h.div.class(className).children(...children)
-			: h.a
-					.attrs({
-						href,
-						class: cn(className, "hover:bg-surface-sunken active:bg-surface-sunken"),
-					})
-					.children(...children),
+			? HStack(h, row).children(...children)
+			: LaneLink(h, {
+					href,
+					isSelected: false,
+					className: cn(hstackClass(row), "hover:bg-surface-sunken active:bg-surface-sunken"),
+				}).children(...children),
 	)
 }
 

@@ -24,7 +24,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { warmAvatarTone } from "@maple/views/kit/avatar-tone"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { SessionListItem } from "./session-row"
@@ -107,7 +107,7 @@ const TriageChip = (
 			tone: options.tone,
 			hasDot: true,
 			size: "sm",
-			count: options.count === undefined ? undefined : formatNumber(options.count),
+			count: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.count), formatNumber)),
 		},
 		[options.label],
 	).attrs(tooltipTrigger(options.tooltip))

@@ -79,7 +79,9 @@ export const ROW_LIMIT_MAX = 1000
 
 export const parseRowLimit = (raw: string): number | undefined => {
 	const parsed = parsePositiveNumber(raw)
-	return parsed === undefined ? undefined : Num.ReducerMin.combine(parsed, ROW_LIMIT_MAX)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(parsed), (parsed) => Num.ReducerMin.combine(parsed, ROW_LIMIT_MAX)),
+	)
 }
 
 const parseFiniteNumber = (raw: string): number | undefined => {
@@ -242,7 +244,10 @@ const timeseriesOf = (state: EditorState) => {
 		queries: state.queries,
 		formulas: state.formulas,
 		comparison: { mode: state.comparisonMode, includePercentChange: state.includePercentChange },
-		...(sharedTransform === undefined ? undefined : { transform: sharedTransform }),
+		...Option.match(Option.fromUndefinedOr(sharedTransform), {
+			onNone: () => undefined,
+			onSome: (sharedTransform) => ({ transform: sharedTransform }),
+		}),
 	})
 	return { base, sharedTransform }
 }
@@ -253,8 +258,14 @@ const breakdownOf = (state: EditorState, defaultLimit?: number): DataSource => {
 	return makeQueryDataSource({
 		resultShape: "breakdown",
 		queries: Arr.filter(state.queries, isVisibleQuery),
-		...(defaultLimit === undefined ? undefined : { defaultLimit }),
-		...(sharedTransform === undefined ? undefined : { transform: sharedTransform }),
+		...Option.match(Option.fromUndefinedOr(defaultLimit), {
+			onNone: () => undefined,
+			onSome: (defaultLimit) => ({ defaultLimit }),
+		}),
+		...Option.match(Option.fromUndefinedOr(sharedTransform), {
+			onNone: () => undefined,
+			onSome: (sharedTransform) => ({ transform: sharedTransform }),
+		}),
 	})
 }
 
@@ -284,7 +295,10 @@ const tableOf = (state: EditorState): DataSource => {
 		return makeQueryDataSource({
 			resultShape: "breakdown",
 			queries: visible,
-			...(limit === undefined ? undefined : { transform: { limit } }),
+			...Option.match(Option.fromUndefinedOr(limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ transform: { limit } }),
+			}),
 		})
 	return limit === undefined ? base : { ...base, transform: { ...sharedTransform, limit } }
 }
@@ -301,7 +315,10 @@ const histogramOf = (state: EditorState): DataSource => {
 		...(visible[0]?.dataSource === "traces" || visible[0] === undefined
 			? { columns: ["durationMs"] }
 			: undefined),
-		...(sharedTransform === undefined ? undefined : { transform: sharedTransform }),
+		...Option.match(Option.fromUndefinedOr(sharedTransform), {
+			onNone: () => undefined,
+			onSome: (sharedTransform) => ({ transform: sharedTransform }),
+		}),
 	})
 }
 
@@ -531,7 +548,13 @@ const ownDisplayOf = (
 		case "paths": {
 			const { exclude, ...definition } = pathsDefinitionOf(state.paths)
 			return {
-				paths: { ...definition, ...(exclude === undefined ? undefined : { exclude: [...exclude] }) },
+				paths: {
+					...definition,
+					...Option.match(Option.fromUndefinedOr(exclude), {
+						onNone: () => undefined,
+						onSome: (exclude) => ({ exclude: [...exclude] }),
+					}),
+				},
 			}
 		}
 		case "pie":
@@ -582,7 +605,10 @@ const displayOf = (widget: Widget, state: EditorState, isSql: boolean, units: Me
 				? { exemplars: true }
 				: undefined),
 		},
-		...(chartId === undefined ? undefined : { chartId }),
+		...Option.match(Option.fromUndefinedOr(chartId), {
+			onNone: () => undefined,
+			onSome: (chartId) => ({ chartId }),
+		}),
 		...ownDisplayOf(widget, state, isSql, units),
 	}
 }

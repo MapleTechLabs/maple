@@ -18,7 +18,7 @@ import { SegmentedBar } from "@maple/views/kit/Meter"
 import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import type { ZoneRow } from "../model/cloudflare/data"
 import { CLIENT_ERROR_NOTABLE, MIN_RATED_REQUESTS } from "../model/cloudflare/list-model"
 import type { ZoneSortKey } from "./def"
@@ -29,7 +29,7 @@ import {
 	DataTable,
 	DataTableEmpty,
 	NUMERIC_CELL,
-	ROW_LINK_CLASS,
+	DataTableRowLink,
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { MetaLine } from "../../../kit/InfraRowParts"
@@ -55,14 +55,13 @@ const zoneHead = <M>(h: Html.H<M>, label: string, width: string, options: HeadOp
 		width,
 		align: options.align,
 		hidden: options.hidden,
-		sort:
-			key === undefined
-				? undefined
-				: {
-						onSort: options.sort === undefined ? undefined : options.onSort?.(key),
-						isActive: options.sort?.key === key,
-						dir: options.sort?.dir ?? "desc",
-					},
+		sort: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(key), (key) => ({
+				onSort: options.sort === undefined ? undefined : options.onSort?.(key),
+				isActive: options.sort?.key === key,
+				dir: options.sort?.dir ?? "desc",
+			})),
+		),
 	})
 }
 
@@ -207,12 +206,8 @@ const ZoneRowView = <M>(h: Html.H<M>, zone: ZoneRow, options: RowOptions<M>) => 
 		zone.visits > 0 ? `${formatNumber(zone.visits)} visits` : "",
 		rated ? "" : "too few requests to rate",
 	])
-	return h.a
+	return DataTableRowLink(h, hrefOf(AppRoute.InfraCloudflareZone({ zoneName: zone.zoneName, search: {} })))
 		.key(zone.serviceName)
-		.attrs({
-			class: ROW_LINK_CLASS,
-			href: hrefOf(AppRoute.InfraCloudflareZone({ zoneName: zone.zoneName, search: {} })),
-		})
 		.children(
 			h.div.class(cn(NAME, "space-y-0.5")).children(
 				Typography(h, {

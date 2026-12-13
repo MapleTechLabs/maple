@@ -1,5 +1,5 @@
 import { variants } from "@maple/ui/lib/variants"
-import { TONE_SOFT } from "@maple/ui/lib/tone"
+import { TONE_SOFT, TONE_TEXT } from "@maple/ui/lib/tone"
 
 export const badgeVariants = variants(
 	"relative inline-flex max-w-full shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-sm border border-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3 [&_svg]:pointer-events-none [&_svg]:shrink-0 [button&,a&]:cursor-pointer [button&,a&]:pointer-coarse:after:absolute [button&,a&]:pointer-coarse:after:size-full [button&,a&]:pointer-coarse:after:min-h-11 [button&,a&]:pointer-coarse:after:min-w-11",
@@ -53,6 +53,7 @@ export const badgeVariants = variants(
 				crit: TONE_SOFT.crit,
 				info: TONE_SOFT.info,
 				done: TONE_SOFT.done,
+				"chart-p50": "bg-chart-p50/15 text-chart-p50",
 				live: TONE_SOFT.live,
 				// A selected or linked chip in the primary hue: a faint wash on its -a3 edge.
 				"live-outline":
@@ -71,9 +72,11 @@ export const badgeVariants = variants(
 				ok: TONE_SOFT.ok,
 				warn: TONE_SOFT.warn,
 				// Tiny uppercase label chip (System, Current, Pinned). Sizes itself, so it
-				// resets the size variant; recolour with className.
+				// resets the size variant.
 				tag: "h-auto min-w-0 rounded-sm bg-muted px-1 py-px text-3xs text-muted-foreground uppercase tracking-caption sm:h-auto sm:min-w-0 sm:text-3xs [button&,a&]:hover:bg-surface-strong [button&,a&]:active:bg-surface-strong [button&,a&]:hover:text-foreground [button&,a&]:active:text-foreground",
 			},
+			// A status label can keep its outline and change only the ink.
+			textTone: TONE_TEXT,
 		},
 	},
 )

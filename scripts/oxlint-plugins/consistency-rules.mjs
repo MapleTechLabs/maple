@@ -62,7 +62,7 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 	description: "A kit component's className places it; its look comes from its options.",
 	message:
 		"`{{token}}` restyles the kit's `{{component}}` from outside. className is for layout (margin, width, flex, grid, position). Type, colour, radius and shadow come from the component's options: add a variant or option to the kit if it lacks one.",
-	collect: (_context, push) => {
+	collect: (context, push) => {
 		const kitNames = new Set()
 		return {
 			ImportDeclaration(node) {
@@ -84,15 +84,17 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 							property.type === "Property" &&
 							property.key.type === "Identifier" &&
 							property.key.name === "className"
-								? classChunks(property.value)
+								? classChunks(context, property.value)
 								: [],
 						)
 					return argument?.type === "Literal" || argument?.type === "TemplateLiteral"
-						? classChunks(argument)
+						? classChunks(context, argument)
 						: []
 				})
 				// `Badge(h, options).class("…")` restyles the builder the kit returned.
-				chunks.push(...classArguments(chainAfter(node).calls).flatMap(classChunks))
+				chunks.push(
+					...classArguments(chainAfter(node).calls).flatMap((value) => classChunks(context, value)),
+				)
 				for (const chunk of chunks)
 					for (const token of chunk.split(/\s+/).filter(Boolean))
 						if (isVisualIdentity(token)) push(node, { token, component: callee.name })
@@ -109,7 +111,7 @@ const STACKS = new Set(["VStack", "HStack"])
  * `VStack(h, { as, className }).class(…)`: a stack is a raw element with a className, so it counts
  * too.
  */
-const stackElement = (node) => {
+const stackElement = (context, node) => {
 	if (node.callee.type !== "Identifier" || !STACKS.has(node.callee.name)) return
 	const options = node.arguments[1]
 	if (options?.type !== "ObjectExpression") return
@@ -124,7 +126,7 @@ const stackElement = (node) => {
 	return {
 		element: as?.type === "Literal" && typeof as.value === "string" ? as.value : "div",
 		tokens: [value("className"), ...classArguments(chainAfter(node).calls)]
-			.flatMap(classChunks)
+			.flatMap((value) => classChunks(context, value))
 			.flatMap((chunk) => chunk.split(/\s+/))
 			.filter(Boolean)
 			.filter(noVariant),
@@ -186,7 +188,7 @@ const noHandrolledKitLook = ratcheted("no-handrolled-kit-look", {
 				check(site.node, site.element, site.chunkTokens().filter(noVariant)),
 			),
 			CallExpression(node) {
-				const stack = stackElement(node)
+				const stack = stackElement(context, node)
 				if (stack !== undefined) check(node, stack.element, stack.tokens)
 			},
 		}
@@ -262,7 +264,7 @@ const RETRY_LABEL = /\bRetry\b(?!ing)/
 const uiCopy = ratcheted("ui-copy", {
 	description: "UI copy follows docs/design-rules.md.",
 	message: '"{{text}}" breaks a copy rule. Write {{fix}} (docs/design-rules.md, Copy).',
-	collect: (_context, push) => {
+	collect: (context, push) => {
 		const check = (node, text) => {
 			const rule = COPY.find(({ pattern }) => pattern.test(text))
 			if (rule !== undefined) push(node, { text: text.slice(0, 60), fix: rule.fix })
@@ -287,7 +289,7 @@ const uiCopy = ratcheted("ui-copy", {
 			},
 			Property(node) {
 				if (node.key.type !== "Identifier" || node.key.name !== "placeholder") return
-				const chunks = classChunks(node.value)
+				const chunks = classChunks(context, node.value)
 				const last = chunks.at(-1)
 				// Prose ("Search services...") only; a format hint (`sk_live_...`) keeps its dots.
 				if (last !== undefined && last.endsWith("...") && /\s/.test(last))
@@ -444,7 +446,7 @@ const sheetSize = ratcheted("sheet-size", {
 	description: "A side sheet's width is its `size`.",
 	message:
 		"`{{token}}` sizes a side sheet by hand. Pass `size`: `default` (filters or a few fields), `detail` (a peek at one item), `form` (a create or edit form), `wide` (a log, a review, a guide) or `full` (a trace waterfall).",
-	collect: (_context, push) => ({
+	collect: (context, push) => ({
 		ObjectExpression(node) {
 			const property = (key) =>
 				node.properties.find(
@@ -457,7 +459,7 @@ const sheetSize = ratcheted("sheet-size", {
 			if (side?.type !== "Literal" || (side.value !== "left" && side.value !== "right")) return
 			// Only a dialog view's inputs (`toContent`) make a sheet; a menu's or popup's `side` is placement.
 			if (property("toContent") === undefined || property("entries") !== undefined) return
-			for (const chunk of classChunks(property("className")))
+			for (const chunk of classChunks(context, property("className")))
 				for (const token of chunk.split(/\s+/).filter(Boolean))
 					// A variant aimed at a descendant (`[&_[data-slot=…]]:max-w-xl`) sizes that part, not the sheet.
 					if (

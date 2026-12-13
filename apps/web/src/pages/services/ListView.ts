@@ -635,15 +635,15 @@ const HealthDot = (h: H, health: ServiceHealth | undefined) =>
 
 const EnvironmentBadge = (h: H, environment: string) => {
 	const lower = Str.toLowerCase(environment)
-	const tint =
+	const variant =
 		lower === "production"
-			? "bg-severity-warn-a2 text-severity-warn"
+			? "warn"
 			: lower === "staging"
-				? "bg-chart-p50/15 text-chart-p50"
+				? "chart-p50"
 				: lower === "development"
-					? "bg-severity-debug-a2 text-severity-debug"
-					: ""
-	return Badge(h, { variant: "secondary", className: tint }).children(environment)
+					? "done"
+					: "secondary"
+	return Badge(h, { variant }).children(environment)
 }
 
 const NamespaceLabel = (h: H, namespace: string) =>
@@ -974,7 +974,7 @@ const DesktopTable = (
 	mode: "namespace" | "environment",
 	rowView: RowView = ServiceRowView,
 ) => {
-	const baselines = ctx.baselines === undefined ? undefined : baselineMapOf(ctx.baselines)
+	const baselines = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(ctx.baselines), baselineMapOf))
 	const subtitleFor = (service: ServiceRow) => (mode === "namespace" ? "" : service.serviceNamespace)
 	const focused = ctx.focusedIndex === null ? undefined : orderedServices(services, mode)[ctx.focusedIndex]
 	const body =

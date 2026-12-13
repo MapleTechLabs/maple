@@ -28,7 +28,6 @@ type H = Html.H<Msg>
 const IN_CLAMP: ClampLines = 8
 const OUT_CLAMP: ClampLines = 14
 const META = typographyClass({ size: "3xs", tone: "muted", mono: true })
-const GUTTER = "flex w-8 shrink-0 flex-col items-center gap-1.5 pt-2.5"
 
 const sizeLine = (payload: TranscriptPayload): string => {
 	const size = formatBytes(payload.byteLength)
@@ -147,13 +146,11 @@ const IoHalf = (h: H, host: BodyHost, half: Half) =>
 			),
 		)
 		.children(
-			h.div
-				.class(GUTTER)
-				.children(
-					Marker(h, half.direction, half.isFailed),
-					half.direction === "in" &&
-						h.span.attrs({ "aria-hidden": "true", class: "w-px grow bg-input" }),
-				),
+			VStack(h, { align: "center", gap: "1.5", className: "w-8 shrink-0 pt-2.5" }).children(
+				Marker(h, half.direction, half.isFailed),
+				half.direction === "in" &&
+					h.span.attrs({ "aria-hidden": "true", class: "w-px grow bg-input" }),
+			),
 			VStack(h, { gap: "2", shrink: true, className: "grow pt-2.5 pr-3 pb-3" }).children(
 				HStack(h, { gap: "2", wrap: true }).children(
 					Eyebrow(h, { variant: "mono", tone: half.isFailed ? "error" : "foreground" }, [

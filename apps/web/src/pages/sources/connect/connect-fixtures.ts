@@ -102,10 +102,19 @@ export const connectFixtureData = (c: ConnectCase) => {
 /** The page's props at the case's route, in `orgId` at UTC on a desktop viewport. */
 export const connectFixtureProps = (orgId: string, c: ConnectCase): ConnectProps => ({
 	search: {
-		...(c.platform !== undefined && { platform: c.platform }),
-		...(c.integration !== undefined && { integration: c.integration }),
+		...Option.match(Option.fromUndefinedOr(c.platform), {
+			onNone: () => undefined,
+			onSome: (platform) => ({ platform }),
+		}),
+		...Option.match(Option.fromUndefinedOr(c.integration), {
+			onNone: () => undefined,
+			onSome: (integration) => ({ integration }),
+		}),
 	},
-	...(c.host !== undefined && { host: c.host }),
+	...Option.match(Option.fromUndefinedOr(c.host), {
+		onNone: () => undefined,
+		onSome: (host) => ({ host }),
+	}),
 	context: fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession: c.grants !== undefined }),
 	media: DESKTOP_MEDIA,
 })

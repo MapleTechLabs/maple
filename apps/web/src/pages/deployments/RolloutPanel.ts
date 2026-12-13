@@ -3,6 +3,7 @@ import type { V2DeploymentDetail } from "@maple/domain/http/v2"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { formatErrorRate, formatLatency, formatNumber } from "@maple/ui/lib/format"
 import { Table, TableHeader, TableBody, TableHead, TableCell, TableRow } from "@maple/views/kit/Table"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { HStack } from "@maple/views/kit/Stack"
 import { Badge } from "@maple/views/kit/Display"
@@ -24,8 +25,6 @@ import { releaseLabel } from "./view"
 type H = Html.H<Msg>
 type Window = ReturnType<typeof rolloutWindow>
 type Row = ReturnType<typeof rolloutRows>[number]
-const link =
-	"font-medium text-foreground hover:underline active:underline underline-offset-2 focus-visible:underline"
 const bar = (h: H, row: Row) => {
 	const pct = Num.round(Num.multiply(row.share ?? 0, 100), 0)
 	return HStack(h, { gap: "2" })
@@ -95,7 +94,9 @@ function serviceRow(
 	const errors = (s: Row["before"]) => formatErrorRate(s.errorRate)
 	const latency = (s: Row["before"]) => formatLatency(s.p95Ms)
 	const identity = h.div.class("min-w-0").children(
-		h.a.attrs({ href: service, class: link + " block truncate", title: r.service }).children(r.service),
+		TextLink(h, { href: service, tone: "foreground", weight: "medium", className: "block truncate" })
+			.attr("title", r.service)
+			.children(r.service),
 		kinds.length > 0 ? h.div.class("max-w-44").children(ResourceKindLabel(h, kinds)) : null,
 		Typography(h, { as: "div", size: "2xs", tone: "muted", mono: true })
 			.attr("title", r.revision)
@@ -115,24 +116,22 @@ function serviceRow(
 			variant: r.errorsUp ? "crit" : r.slower ? "warn" : r.health === "Stable" ? "ok" : "muted",
 		}).children(r.health),
 		...Arr.map(r.newTypes, (t) =>
-			h.a
-				.attrs({
-					href: traces(t),
-					class: "block max-w-36 truncate text-2xs mt-1 " + link,
-					title: t + " was absent from the baseline",
-				})
+			TextLink(h, {
+				href: traces(t),
+				tone: "foreground",
+				weight: "medium",
+				size: "2xs",
+				className: "mt-1 block max-w-36 truncate",
+			})
+				.attr("title", t + " was absent from the baseline")
 				.children("New · " + t + " ↗"),
 		),
 	)
 	const rate = delta(h, metric(r.before, errors), metric(r.after, errors), r.errorsUp)
 	const p95 = delta(h, metric(r.before, latency), metric(r.after, latency), r.slower)
 	const spanCount = formatNumber(r.after.spans)
-	const spans = h.a
-		.attrs({
-			href: traces(),
-			class: link,
-			"aria-label": `${spanCount} spans · View traces for ${r.service}`,
-		})
+	const spans = TextLink(h, { href: traces(), tone: "foreground", weight: "medium" })
+		.attr("aria-label", `${spanCount} spans · View traces for ${r.service}`)
 		.children(spanCount, compact ? " spans ↗" : " ↗")
 	if (compact)
 		return h.li

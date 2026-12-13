@@ -20,7 +20,7 @@ import { ShareCell, Th, ToolTable, ToolTableBody, ToolTableHead, ToolTableRow } 
 import { ToolMessage as Message } from "./messages"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { type SortState, sortRows } from "../../../kit/table-sort"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -367,7 +367,12 @@ export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
 		Arr.filter(
 			[
 				prepared.prefix === "" ? undefined : `all start “${Str.trim(prepared.prefix)}”`,
-				prepared.errorType === undefined ? undefined : `error.type ${prepared.errorType}`,
+				Option.getOrUndefined(
+					Option.map(
+						Option.fromUndefinedOr(prepared.errorType),
+						(errorType) => `error.type ${errorType}`,
+					),
+				),
 			],
 			(part) => part !== undefined,
 		),

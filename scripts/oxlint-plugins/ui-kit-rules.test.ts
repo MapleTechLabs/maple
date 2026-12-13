@@ -227,3 +227,48 @@ describe("class value rules on Effect UI class strings", () => {
 		])
 	})
 })
+
+describe("class expressions", () => {
+	test("follows local const aliases, concatenation and static template interpolation", () => {
+		const reports = effect(
+			[
+				'const base = "flex" as const',
+				'const row = base + " gap-2"',
+				'const link = "underline"',
+				"h.div.class(row)",
+				"h.a.attrs({ class: `${link} block` })",
+				'h.span.attr("class", label)',
+				'const label = "text-xs"',
+			].join("\n"),
+		)
+		expect(rules(reports).sort()).toEqual(["no-raw-link", "prefer-stack", "prefer-typography"])
+	})
+
+	test("uses the nearest binding and leaves unknown or cyclic layouts alone", () => {
+		expect(
+			effect(
+				[
+					'const row = "flex"',
+					"function render(row) { return h.div.class(row) }",
+					'{ const row = "hidden md:flex"; h.div.class(row) }',
+					'let mutable = "flex"; mutable = layout; h.div.class(mutable)',
+					"const a = b; const b = a; h.div.class(a)",
+					"h.div.class(row + dynamic)",
+				].join("\n"),
+			),
+		).toEqual([])
+	})
+
+	test("checks known styles within conditional kit classes and link classes", () => {
+		const reports = effect(
+			[
+				'import { Button } from "@maple/views/kit/Button"',
+				'const fill = "bg-card"',
+				'const link = "hover:underline active:underline"',
+				'const tint = enabled ? fill : layout; Button(h, { className: cn(tint, layout) }, ["Go"])',
+				"h.a.class(cn(link, layout))",
+			].join("\n"),
+		)
+		expect(rules(reports).sort()).toEqual(["kit-class-layout-only", "no-raw-link"])
+	})
+})

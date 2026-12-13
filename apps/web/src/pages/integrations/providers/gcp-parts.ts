@@ -11,6 +11,7 @@ import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Button, LinkButton } from "@maple/views/kit/Button"
+import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { CopyButton, CopyButtonView } from "@maple/views/kit/CopyButton"
 import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
@@ -18,7 +19,6 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import { cloudShellUrl } from "../../infra-integrations/model/gcp/connector-state"
 import { CodeBlock } from "../../../kit/CodeBlock"
@@ -26,18 +26,9 @@ import { CodeBlock } from "../../../kit/CodeBlock"
 type Children<M> = ReadonlyArray<View.Content<M> | string>
 
 export { SMALL }
+export { ExternalLink } from "@maple/views/kit/TextLink"
 
-export const GCP_LINK = "underline underline-offset-2 hover:no-underline active:no-underline"
 export const GCP_TITLE = "text-base/6 font-medium sm:text-sm/5"
-
-/** A quiet link button in the xs muted type ("Read the script", "Show all"). */
-export const LINK_BUTTON_CLASS = typographyClass({
-	size: "xs",
-	tone: "muted",
-	weight: "normal",
-	hoverTone: "foreground",
-	className: "h-auto p-0",
-})
 
 /** A shell command to copy; too long for its line, it breaks between its words only. */
 export const GcpCommand = <M>(h: Html.H<M>, key: string, command: string) =>
@@ -111,9 +102,8 @@ export const ScriptBlock = <M>(
 		HStack(h, { wrap: true, className: "gap-x-3 gap-y-2" }).children(
 			...leading,
 			CopyScriptButton(h, options.copyKey, options.script, options.label),
-			Button(h, { variant: "link", size: "xs", className: cn(LINK_BUTTON_CLASS, GCP_LINK) }, [
-				options.isShown ? "Hide the script" : "Read the script",
-			])
+			TextLinkButton(h, { tone: "muted", size: "xs", isUnderlined: true })
+				.children(options.isShown ? "Hide the script" : "Read the script")
 				.attr("aria-expanded", options.isShown ? "true" : "false")
 				.on("click", options.onToggle),
 		),
@@ -144,25 +134,6 @@ export const ScriptBlock = <M>(
 					})),
 	)
 }
-
-/** A named link stays on one line; the icon never wraps away from the last word. */
-export const ExternalLink = <M>(h: Html.H<M>, href: string, text: string) =>
-	h.a
-		.attrs({
-			href,
-			target: "_blank",
-			rel: "noreferrer",
-			class: cn(GCP_LINK, text !== href && "whitespace-nowrap"),
-		})
-		.children(
-			text,
-			h.span
-				.class("whitespace-nowrap")
-				.children(
-					"⁠",
-					Icon(h, "ExternalLinkIcon", { size: 12, className: "ml-1 inline align-[-1px]" }),
-				),
-		)
 
 /** An identifier inside a sentence: mono without a chip. */
 export const Mono = <M>(h: Html.H<M>, text: string) =>

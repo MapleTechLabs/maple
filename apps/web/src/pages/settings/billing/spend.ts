@@ -326,8 +326,14 @@ export function buildSpendModel({
 			ratePerUnit: amount == null ? null : Num.divideUnsafe(amount, billingUnits),
 			unlimited: balance?.unlimited === true,
 			// A hard-capped feature bills no overage — see `billsOverage`.
-			...(overageAllowed === undefined ? undefined : { overageAllowed }),
-			...(overageLimit === undefined ? undefined : { overageLimit }),
+			...Option.match(Option.fromUndefinedOr(overageAllowed), {
+				onNone: () => undefined,
+				onSome: (overageAllowed) => ({ overageAllowed }),
+			}),
+			...Option.match(Option.fromUndefinedOr(overageLimit), {
+				onNone: () => undefined,
+				onSome: (overageLimit) => ({ overageLimit }),
+			}),
 		}
 	}
 

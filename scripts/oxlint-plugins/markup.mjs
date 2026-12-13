@@ -2,7 +2,7 @@
  * Raw elements in an Effect UI view: `h.div.class("flex").attrs({ class }).on("click", m).children(...)`,
  * `h.span("text")` or a bare `h.input`.
  *
- * `elementSite(member)` reads one element from its `h.<tag>` member expression, so a chain is seen
+ * `elementSite(context, member)` reads one element from its `h.<tag>` member expression, so a chain is seen
  * once, at its outermost call. Rules report on `site.node`.
  */
 
@@ -29,24 +29,71 @@ export const isEffectUiFile = (context) =>
 			EFFECT_UI_SOURCE.test(statement.source.value),
 	)
 
-/** String chunks of a class expression: literals, template quasis, `cn(...)` / ternary branches. */
-export const classChunks = (node) => {
-	if (node === null || node === undefined) return []
-	if (node.type === "Literal" && typeof node.value === "string") return [node.value]
-	if (node.type === "TemplateLiteral") return node.quasis.map((quasi) => quasi.value.raw)
-	if (node.type === "ConditionalExpression")
-		return [...classChunks(node.consequent), ...classChunks(node.alternate)]
-	if (node.type === "LogicalExpression") return classChunks(node.right)
-	if (node.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === "cn")
-		return node.arguments.flatMap(classChunks)
-	return []
-}
-
 /** The text of a string literal or an expression-free template, else undefined. */
 const literalText = (node) => {
 	if (node?.type === "Literal" && typeof node.value === "string") return node.value
 	if (node?.type === "TemplateLiteral" && node.expressions.length === 0) return node.quasis[0].value.raw
 	return undefined
+}
+
+/** Resolve only the nearest lexical binding. A parameter or a mutable variable shadows an outer const. */
+const constInitializer = (context, node) => {
+	for (let scope = context.sourceCode.getScope(node); scope; scope = scope.upper) {
+		const variable = scope.set.get(node.name)
+		if (!variable) continue
+		const [def] = variable.defs
+		if (
+			variable.defs.length !== 1 ||
+			def.type !== "Variable" ||
+			def.parent.kind !== "const" ||
+			def.node.id.type !== "Identifier"
+		)
+			return
+		return def.node.init
+	}
+}
+
+// Bound recursion through cyclic aliases and concatenations. Only complete strings are safe
+// for rules that need to see the entire class list (e.g. a responsive display can rule out a stack).
+const classText = (context, node, depth = 0) => {
+	if (!node || depth > 12) return
+	const read = (part) => classText(context, part, depth + 1)
+	if (node.type === "Identifier") return read(constInitializer(context, node))
+	if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression") return read(node.expression)
+	if (node.type === "BinaryExpression" && node.operator === "+") {
+		const left = read(node.left)
+		const right = read(node.right)
+		if (left !== undefined && right !== undefined) return left + right
+		return
+	}
+	if (node.type === "TemplateLiteral") {
+		let text = node.quasis[0].value.cooked
+		for (const [index, expression] of node.expressions.entries()) {
+			const part = read(expression)
+			if (part === undefined) return
+			text += part + node.quasis[index + 1].value.cooked
+		}
+		return text
+	}
+	return literalText(node)
+}
+
+/** Individual class chunks are useful even when a branch or interpolation is dynamic. */
+export const classChunks = (context, node, depth = 0) => {
+	if (!node || depth > 12) return []
+	const chunks = (part) => classChunks(context, part, depth + 1)
+	if (node.type === "Identifier") return chunks(constInitializer(context, node))
+	if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression")
+		return chunks(node.expression)
+	const text = classText(context, node)
+	if (text !== undefined) return [text]
+	if (node.type === "TemplateLiteral")
+		return [...node.quasis.map((quasi) => quasi.value.raw), ...node.expressions.flatMap(chunks)]
+	if (node.type === "ConditionalExpression") return [...chunks(node.consequent), ...chunks(node.alternate)]
+	if (node.type === "LogicalExpression") return chunks(node.right)
+	if (node.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === "cn")
+		return node.arguments.flatMap(chunks)
+	return []
 }
 
 const keyName = (key) =>
@@ -98,7 +145,7 @@ export const chainAfter = (start) => {
  * The element rooted at `member` (`h.<tag>`), or undefined when it is not one. A bare `h.input`
  * counts only in a file that imports `effect/ui`, where `h` is surely the view builder.
  */
-export const elementSite = (member, effect) => {
+const elementSite = (context, member, effect) => {
 	const element = elementOf(member)
 	if (element === undefined) return undefined
 	const calls = []
@@ -117,17 +164,17 @@ export const elementSite = (member, effect) => {
 		element,
 		node,
 		effect,
-		/** Tokens when every class value is a plain string, else undefined. */
+		/** Tokens when every class value is statically known, else undefined. */
 		literalTokens: () => {
 			if (classes.length === 0) return undefined
-			const texts = classes.map(literalText)
+			const texts = classes.map((value) => classText(context, value))
 			if (texts.some((text) => text === undefined)) return undefined
 			return texts.join(" ").split(/\s+/).filter(Boolean)
 		},
 		/** Tokens from every string chunk of the class values (`cn` arguments, ternary branches). */
 		chunkTokens: () =>
 			classes
-				.flatMap(classChunks)
+				.flatMap((value) => classChunks(context, value))
 				.flatMap((chunk) => chunk.split(/\s+/))
 				.filter(Boolean),
 		hasClick: () => calls.some(({ method, args }) => method === "on" && literalText(args[0]) === "click"),
@@ -144,7 +191,7 @@ export const elementSites = (context, check) => {
 		MemberExpression(node) {
 			if (elementOf(node) === undefined) return
 			effect ??= isEffectUiFile(context)
-			const site = elementSite(node, effect)
+			const site = elementSite(context, node, effect)
 			if (site !== undefined) check(site)
 		},
 	}

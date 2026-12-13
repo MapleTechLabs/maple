@@ -81,7 +81,10 @@ export const CHAIN_DESTINATIONS: ReadonlyArray<AlertDestinationRow> = Arr.map(ch
 				config_json: {
 					summary: row.name,
 					channelLabel: null,
-					...(chatConnector === undefined ? undefined : { chatConnector }),
+					...Option.match(Option.fromUndefinedOr(chatConnector), {
+						onNone: () => undefined,
+						onSome: (chatConnector) => ({ chatConnector }),
+					}),
 				},
 			}),
 		},

@@ -618,7 +618,7 @@ const caption = <M>(h: H<M>, graph: ProvenanceGraph, nowMs: number) => {
 	)
 }
 
-const PANEL = "shrink-0 gap-3.5 bg-surface-faint px-6 pb-5.5 pt-4.5"
+const PANEL = "shrink-0 gap-3.5 px-6 pb-5.5 pt-4.5"
 
 export type ProvenanceCanvasOptions = Readonly<{
 	investigation: V2Investigation
@@ -636,7 +636,7 @@ export const ProvenanceCanvas = <M>(h: H<M>, options: ProvenanceCanvasOptions) =
 	const anchors: Anchors = new Map(Arr.map(graph.nodes, (node) => [node.id, node]))
 	const clock = { nowMs, timeZone }
 	const scale = fitScale(canvas.pane.width, graph)
-	return Panel(h, { className: PANEL }).children(
+	return Panel(h, { tone: "faint", className: PANEL }).children(
 		caption(h, graph, nowMs),
 		h.div
 			.class("relative w-full")
@@ -786,7 +786,11 @@ const bar = <M>(
 		})
 		.attr(
 			"style",
-			options.delay === undefined ? undefined : styleText({ animationDelay: `${options.delay}s` }),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(options.delay), (delay) =>
+					styleText({ animationDelay: `${delay}s` }),
+				),
+			),
 		)
 }
 
@@ -879,7 +883,7 @@ const actionGhost = <M>(h: H<M>, card: Card, delay: number) =>
 
 /** The chain it is about to be replaced by, drawn as a ghost. */
 export const ProvenanceLoading = <M>(h: H<M>) =>
-	Panel(h, { className: PANEL })
+	Panel(h, { tone: "faint", className: PANEL })
 		.attr("aria-busy", "true")
 		.children(
 			HStack(h, { gap: "2.5" }).children(

@@ -1,7 +1,7 @@
 import { getDbStyle } from "@maple/views/service-map/graph/service-map-db-style"
 import type { Node3D } from "./three/types"
 import { resolveRuntimeGlyph } from "@maple/views/service-map/map/runtime"
-import { String as Str } from "effect"
+import { String as Str, Option } from "effect"
 
 // The machine badge of a service, with the artwork as a key: the labels need only the name, and the mark paths load with the 3D scene chunk.
 
@@ -53,7 +53,9 @@ const RUNTIME_MARKS: ReadonlyMap<string, MarkKey> = new Map<string, MarkKey>([
  * over runtime metadata, which can belong to the client querying it. */
 export function machineBadge(node: Pick<Node3D, "kind" | "system" | "runtime">): BadgeArt | null {
 	if (node.system || node.kind === "database" || node.kind === "queue") {
-		const system = node.system === undefined ? undefined : Str.toLowerCase(Str.trim(node.system))
+		const system = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(node.system), (system) => Str.toLowerCase(Str.trim(system))),
+		)
 		switch (system) {
 			case "kafka":
 				return { label: "Kafka", mark: "kafka" }

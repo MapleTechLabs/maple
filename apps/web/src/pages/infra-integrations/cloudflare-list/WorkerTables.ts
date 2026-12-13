@@ -23,7 +23,7 @@ import {
 import type { QueueSortKey } from "./def"
 import { type Sort, sortRowsByField } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
-import { ColumnHead, DataTable, DataTableEmpty, NUMERIC_CELL, ROW_LINK_CLASS } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, DataTableEmpty, NUMERIC_CELL, DataTableRowLink } from "../../../kit/DataTable"
 import { MetaLine } from "../../../kit/InfraRowParts"
 
 const workerMeta = <M>(h: Html.H<M>, row: WorkerListRow) => [
@@ -49,20 +49,19 @@ const WorkerRowView = <M>(
 ) => {
 	const health = workerHealth(row)
 	const invocationsOnly = row.requests > 0
-	return h.a
+	return DataTableRowLink(
+		h,
+		hrefOf(
+			AppRoute.InfraCloudflareWorker({
+				scriptName: row.scriptName,
+				// A shared name is only one Worker once the account is pinned.
+				search: {
+					account: row.nameInOtherAccounts && row.accountId !== "" ? row.accountId : undefined,
+				},
+			}),
+		),
+	)
 		.key(workerRowKey(row))
-		.attrs({
-			class: ROW_LINK_CLASS,
-			href: hrefOf(
-				AppRoute.InfraCloudflareWorker({
-					scriptName: row.scriptName,
-					// A shared name is only one Worker once the account is pinned.
-					search: {
-						account: row.nameInOtherAccounts && row.accountId !== "" ? row.accountId : undefined,
-					},
-				}),
-			),
-		})
 		.children(
 			StatusDot(h, { tone: WORKER_HEALTH_TONE[health], size: "lg" }),
 			h.div.class("w-0 min-w-56 flex-1 space-y-0.5").children(

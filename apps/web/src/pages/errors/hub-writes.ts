@@ -11,7 +11,7 @@ import {
 	WorkflowState,
 } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
-import { Number as Num, Effect, Exit, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Exit, Schema, Array as Arr, Option } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
@@ -52,7 +52,10 @@ const writeOne = (
 					params,
 					payload: new ErrorIssueTransitionRequest({
 						toState: write.toState,
-						...(expectedState === undefined ? undefined : { expectedState }),
+						...Option.match(Option.fromUndefinedOr(expectedState), {
+							onNone: () => undefined,
+							onSome: (expectedState) => ({ expectedState }),
+						}),
 					}),
 				})
 			case "Claim":

@@ -6,6 +6,7 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { isSameFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { EmptyMessage } from "@maple/views/kit/Empty"
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
@@ -39,7 +40,7 @@ const STALE_DOT = "border-[1.5px] border-muted-foreground bg-transparent"
 export const ROW_CLASS =
 	"group flex items-center gap-4 px-4 py-3 hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none"
 
-export const FINDINGS_LIST_CLASS = "flex flex-col overflow-hidden rounded-md border"
+const FINDINGS_LIST_CLASS = "overflow-hidden rounded-md border"
 const FINDINGS_ROW_CLASS = "-mt-px border-t"
 
 /** Errors sit after warnings: a source we couldn't check outranks one that went quiet. */
@@ -86,19 +87,21 @@ const FindingTitle = <M>(h: Html.H<M>, { subject, title }: Finding) =>
 
 /** One finding: its tone, its source, what is wrong, and the page that shows it. */
 export const FindingRow = <M>(h: Html.H<M>, finding: Finding, time: TimeSearch) =>
-	h.a
-		.attrs({ class: cn(ROW_CLASS, FINDINGS_ROW_CLASS), href: findingHref(finding.target, time) })
-		.children(
-			finding.tone === "stale"
-				? StatusDot(h, { tone: "custom", size: "lg", className: STALE_DOT })
-				: StatusDot(h, { tone: finding.tone, size: "lg" }),
-			SourceLabel(h, finding.source),
-			VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
-				FindingTitle(h, finding),
-				Typography(h, { size: "xs", tone: "muted", truncate: true }).children(finding.detail),
-			),
-			Icon(h, "ChevronRightIcon", { size: 14, className: "shrink-0 text-muted-foreground" }),
-		)
+	LaneLink(h, {
+		isSelected: false,
+		className: cn(ROW_CLASS, FINDINGS_ROW_CLASS),
+		href: findingHref(finding.target, time),
+	}).children(
+		finding.tone === "stale"
+			? StatusDot(h, { tone: "custom", size: "lg", className: STALE_DOT })
+			: StatusDot(h, { tone: finding.tone, size: "lg" }),
+		SourceLabel(h, finding.source),
+		VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
+			FindingTitle(h, finding),
+			Typography(h, { size: "xs", tone: "muted", truncate: true }).children(finding.detail),
+		),
+		Icon(h, "ChevronRightIcon", { size: 14, className: "shrink-0 text-muted-foreground" }),
+	)
 
 const FindingRowLoading = <M>(h: Html.H<M>) =>
 	h.div
@@ -181,9 +184,9 @@ export const NeedsAttention = <M>(
 			badge: SectionCaption(h, "across every source, worst first"),
 		}),
 		settled === null
-			? h.div
-					.class(FINDINGS_LIST_CLASS)
-					.children(...Arr.makeBy(LOADING_ROWS, () => FindingRowLoading(h)))
+			? VStack(h, { className: FINDINGS_LIST_CLASS }).children(
+					...Arr.makeBy(LOADING_ROWS, () => FindingRowLoading(h)),
+				)
 			: shared !== undefined
 				? ErrorState(h, {
 						failure: shared,
@@ -192,7 +195,7 @@ export const NeedsAttention = <M>(
 						onRetry,
 					})
 				: rows.length > 0
-					? h.div.class(FINDINGS_LIST_CLASS).children(...rows)
+					? VStack(h, { className: FINDINGS_LIST_CLASS }).children(...rows)
 					: EmptyMessage(h, { dashed: true }).children(
 							"Nothing is over its thresholds in this window",
 						),

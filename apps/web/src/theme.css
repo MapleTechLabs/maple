@@ -97,11 +97,11 @@
 .provenance-load-node {
 	transform-box: fill-box;
 	transform-origin: center;
-	animation: provenance-load-node 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+	animation: provenance-load-node 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .provenance-load-strand {
-	animation: provenance-load-strand 0.7s ease-out both;
+	animation: provenance-load-strand 300ms ease-out both;
 }
 
 .provenance-load-bar {
@@ -444,7 +444,7 @@
 .boot-span {
 	position: absolute;
 	height: 9px;
-	border-radius: 9999px;
+	border-radius: var(--radius-full);
 }
 
 /* faint empty slot so the un-arrived spans stay visible */
@@ -542,14 +542,14 @@ width = its duration */
 	bottom: -6px;
 	left: 0;
 	width: 2px;
-	border-radius: 2px;
+	border-radius: var(--radius-xs);
 	background: linear-gradient(
 		180deg,
 		transparent,
 		color-mix(in oklab, var(--primary) 85%, transparent),
 		transparent
 	);
-	box-shadow: 0 0 10px 1px color-mix(in oklab, var(--primary) 45%, transparent);
+	box-shadow: var(--shadow-boot-scan);
 	transform: translateX(-2px);
 	opacity: 0;
 	animation: maple-boot-scan 2.4s linear infinite;
@@ -575,7 +575,6 @@ width = its duration */
 .boot-caption {
 	font-family: var(--font-mono);
 	font-size: 12px;
-	letter-spacing: 0.02em;
 	color: var(--muted-foreground);
 }
 
@@ -612,10 +611,10 @@ width = its duration */
 	}
 }
 .onboarding-enter {
-	animation: onboarding-focus-in 360ms cubic-bezier(0.2, 0, 0, 1) backwards;
+	animation: onboarding-focus-in 240ms cubic-bezier(0.2, 0, 0, 1) backwards;
 }
 .onboarding-enter-preview {
-	animation: onboarding-focus-in 520ms cubic-bezier(0.2, 0, 0, 1) 60ms backwards;
+	animation: onboarding-focus-in 300ms cubic-bezier(0.2, 0, 0, 1) 60ms backwards;
 }
 @media (prefers-reduced-motion: reduce) {
 	.onboarding-enter,
@@ -788,7 +787,7 @@ width = its duration */
 	color: var(--muted-foreground);
 }
 .agent-prompt[data-copy-state="copied"] .agent-prompt__mark svg {
-	animation: agent-prompt-hop 360ms cubic-bezier(0.77, 0, 0.175, 1) both;
+	animation: agent-prompt-hop 300ms cubic-bezier(0.77, 0, 0.175, 1) both;
 	animation-delay: calc(var(--n) * 50ms);
 }
 @keyframes agent-prompt-hop {
@@ -823,7 +822,7 @@ width = its duration */
 
 .infra-ref-line line {
 	stroke-dasharray: 4 4;
-	animation: ref-line-draw 1.4s ease-out 0.1s both;
+	animation: ref-line-draw 300ms ease-out 0.1s both;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -26,7 +26,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { conditionSubject, groupBySummary, previewIdentityKey } from "./derive"
 import type { RuleForm } from "./form"
@@ -133,9 +133,11 @@ const Header = (h: H, v: EditorView, form: RuleForm) => {
 					TimeRangePickerEvents.match(event, {
 						// A custom range is not kept: only a preset sets the preview's lookback.
 						PickedRange: ({ patch }) =>
-							patch.timePreset === undefined
-								? undefined
-								: Msg.PickedPreviewPreset({ preset: patch.timePreset }),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(patch.timePreset), (timePreset) =>
+									Msg.PickedPreviewPreset({ preset: timePreset }),
+								),
+							),
 						RejectedRange: () => undefined,
 					}),
 			}),

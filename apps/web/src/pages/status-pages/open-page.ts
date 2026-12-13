@@ -8,6 +8,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import type { MenuItemEntry } from "@maple/views/kit/MenuView"
 import { type PublicPageLink, statusPageViewHref } from "./api"
+import { Option } from "effect"
 
 export const OPEN_PUBLIC_LABEL = "Open public page"
 export const OPEN_PREVIEW_LABEL = "Open dev preview"
@@ -18,7 +19,9 @@ export const OPEN_PREVIEW_VALUE = "open-preview"
 
 /** The accessible name: the visible label, plus the page where several cards share the label. */
 const nameOf = (label: string, pageName: string | undefined) =>
-	pageName === undefined ? undefined : `${label} for ${pageName}`
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(pageName), (pageName) => `${label} for ${pageName}`),
+	)
 
 /** The public page in a new tab; disabled, with the reason as its tooltip, while there is none. */
 export const OpenPublicPageButton = <M>(h: Html.H<M>, link: PublicPageLink, pageName?: string) =>

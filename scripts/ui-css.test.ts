@@ -1,0 +1,60 @@
+import { expect, test } from "bun:test"
+import { checkCss } from "./ui-css"
+
+test("motion limits apply per animation or transition, including fractional seconds", () => {
+	const violations = checkCss(`
+		.step {
+			animation: spin 4s infinite, enter .52s ease-out;
+			transition: opacity 120ms cubic-bezier(0, 0, .2, 1), transform 301ms;
+			animation-duration: 0.4s;
+			transition-duration: 300ms, 350ms;
+		}
+	`)
+	expect(violations.map(({ line }) => line)).toEqual([3, 4, 5, 6])
+})
+
+test("delays and repeating loaders are independent of entrance duration", () => {
+	expect(
+		checkCss(`
+		.step { animation: enter 300ms ease-out 800ms, spin 2s linear infinite; }
+		.card { transition: transform .3s cubic-bezier(0, 0, .2, 1) 1s; }
+	`),
+	).toEqual([])
+})
+
+test("raw shadows, corners, tracking and off-scale weights are rejected", () => {
+	const violations = checkCss(`
+		.card {
+			box-shadow: 0 2px var(--ink), inset 0 1px var(--paper);
+			border-radius: 0 10px;
+			border-top-right-radius: .5rem;
+			letter-spacing: -0.02em;
+			font-weight: 750;
+			font: italic bold 16px/1.2 var(--font-sans);
+		}
+	`)
+	expect(violations.map(({ line }) => line)).toEqual([3, 4, 5, 6, 7, 8])
+	expect(
+		checkCss(`.card {
+		box-shadow: var(--shadow-popup);
+		border-radius: var(--radius-lg);
+		letter-spacing: var(--tracking-caption);
+		font: 600 14px / 1.2 var(--font-sans);
+	}`),
+	).toEqual([])
+})
+
+test("colour checks skip comments, relative colours, fragment references and mask ink", () => {
+	expect(
+		checkCss(`
+		/* red */ #abc {
+			--fade: linear-gradient(black, transparent);
+			mask: var(--fade);
+			filter: url(#abc);
+			color: oklch(from currentColor l c h);
+			background: #fff;
+			border: 1px solid red;
+		}
+	`).map(({ line }) => line),
+	).toEqual([7, 8])
+})

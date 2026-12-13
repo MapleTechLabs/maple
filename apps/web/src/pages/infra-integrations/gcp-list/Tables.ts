@@ -22,7 +22,7 @@ import { columnClass } from "@maple/views/kit/column.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { textLinkClass } from "@maple/views/kit/text-link.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { gcpQueryInsightsConsoleUrl, gcpSqlEngine, gcpSqlSize } from "../model/gcp/cloud-sql-signals"
 import {
 	GCP_DATABASE_RULES,
@@ -53,7 +53,7 @@ import {
 	DataTable,
 	DataTableEmpty,
 	NUMERIC_CELL,
-	ROW_LINK_CLASS,
+	DataTableRowLink,
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { MetaLine } from "../../../kit/InfraRowParts"
@@ -406,7 +406,7 @@ const replicasItem = (h: H, row: GcpDatabaseRow): MetaItem => {
 
 const databaseMeta = (h: H, row: GcpDatabaseRow, showProject: boolean): ReadonlyArray<MetaItem> => [
 	gcpSqlEngine(row.engine ?? null),
-	row.instance === undefined ? undefined : gcpSqlSize(row.instance),
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(row.instance), gcpSqlSize)),
 	replicasItem(h, row),
 	...placeItems(row, showProject),
 ]
@@ -620,42 +620,39 @@ export const serviceTable = (
 					),
 				})
 
-				return h.a
-					.class(ROW_LINK_CLASS)
-					.attr("href", workloadHref(service, row.keys, ctx.timeSearch))
-					.children(
-						healthDot(h, spec, rowHealth(GCP_WORKLOAD_RULES, row)),
-						h.div.class(cn(GENERIC_NAME, hstackClass({ gap: "3" }))).children(
-							GcpServiceIcon(h, { service }),
-							h.div.class("min-w-0 flex-1").children(
-								Typography(h, {
-									size: "xs",
-									tone: "foreground",
-									weight: "medium",
-									mono: true,
-									truncate: true,
-									as: "div",
-									className: "group-hover:text-primary",
-								}).children(row.name),
-								line,
-							),
+				return DataTableRowLink(h, workloadHref(service, row.keys, ctx.timeSearch)).children(
+					healthDot(h, spec, rowHealth(GCP_WORKLOAD_RULES, row)),
+					h.div.class(cn(GENERIC_NAME, hstackClass({ gap: "3" }))).children(
+						GcpServiceIcon(h, { service }),
+						h.div.class("min-w-0 flex-1").children(
+							Typography(h, {
+								size: "xs",
+								tone: "foreground",
+								weight: "medium",
+								mono: true,
+								truncate: true,
+								as: "div",
+								className: "group-hover:text-primary",
+							}).children(row.name),
+							line,
 						),
-						...Arr.map(columns, (column, index) =>
-							h.div
-								.class(
-									cn(
-										typographyClass({
-											size: "xs",
-											numeric: true,
-											className: "text-right",
-										}),
-										VALUE_WIDTH,
-										valueClass(column, row.workload.values[index]),
-									),
-								)
-								.children(formatGcpValue(column.format, row.workload.values[index])),
-						),
-					)
+					),
+					...Arr.map(columns, (column, index) =>
+						h.div
+							.class(
+								cn(
+									typographyClass({
+										size: "xs",
+										numeric: true,
+										className: "text-right",
+									}),
+									VALUE_WIDTH,
+									valueClass(column, row.workload.values[index]),
+								),
+							)
+							.children(formatGcpValue(column.format, row.workload.values[index])),
+					),
+				)
 			}),
 			emptyMessage,
 		),

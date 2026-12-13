@@ -328,9 +328,12 @@ const OverviewDef = Html.component({
 				if (!wants(state, "telemetry")) return undefined
 				const scoped = scopedArgs(state)
 				const pin = state.props.context.pinnedNamespace
-				return scoped === undefined
-					? undefined
-					: { ...scoped, namespaces: pin === null ? undefined : [pin] }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(scoped), (scoped) => ({
+						...scoped,
+						namespaces: pin === null ? undefined : [pin],
+					})),
+				)
 			},
 		},
 		// The exact pre-sampling volume, only while sampling is on over every environment.

@@ -36,6 +36,7 @@
         "oxlint-tsgolint": "7.0.2009",
         "playwright": "catalog:",
         "portless": "^0.19.0",
+        "postcss": "8.5.34",
         "tsrs": "7.1.0-beta.tsrs6",
         "turbo": "^2.11.14",
         "typescript": "catalog:tooling",

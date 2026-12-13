@@ -56,23 +56,31 @@ export const typeItem =
 		const row = Option.flatMap(summary, (all) =>
 			Arr.findFirst(all, (candidate) => candidate.metricType === option.value),
 		)
-		const count =
-			rows === undefined
-				? undefined
-				: option.value === "all"
+		const count = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(rows), (rows) =>
+				option.value === "all"
 					? Arr.reduce(rows, 0, (total, next) => Num.sum(total, next.metricCount))
-					: Option.match(row, { onNone: () => 0, onSome: (found) => found.metricCount })
+					: Option.match(row, { onNone: () => 0, onSome: (found) => found.metricCount }),
+			),
+		)
 		const dataPoints =
 			option.value === "all"
-				? rows === undefined
-					? undefined
-					: Arr.reduce(rows, 0, (total, next) => Num.sum(total, next.dataPointCount))
+				? Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(rows), (rows) =>
+							Arr.reduce(rows, 0, (total, next) => Num.sum(total, next.dataPointCount)),
+						),
+					)
 				: Option.getOrUndefined(Option.map(row, (found) => found.dataPointCount))
 		return [
 			HStack(h, { gap: "6", align: "center", justify: "between", as: "span", className: "w-full" })
 				.attr(
 					"title",
-					dataPoints === undefined ? undefined : `${formatNumber(dataPoints)} data points`,
+					Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(dataPoints),
+							(dataPoints) => `${formatNumber(dataPoints)} data points`,
+						),
+					),
 				)
 				.children(
 					option.label,

@@ -27,7 +27,7 @@ import { ControlledToggleGroup, type ControlledToggleGroupItem } from "@maple/vi
 import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../route"
 import { MARKER_SOFT, MARKER_TEXT } from "../recording/replay-meta"
@@ -448,7 +448,10 @@ const traceListRow = (h: H, model: RailView, summary: TraceSummary) => {
 				HttpSpanLabel(h, {
 					spanName: summary.rootSpanName || "trace",
 					spanAttributes: parseAttributes(summary.rootSpanAttributes),
-					...(summary.rootSpanKind !== undefined && { spanKind: summary.rootSpanKind }),
+					...Option.match(Option.fromUndefinedOr(summary.rootSpanKind), {
+						onNone: () => undefined,
+						onSome: (rootSpanKind) => ({ spanKind: rootSpanKind }),
+					}),
 					className: "min-w-0 flex-1",
 					textClassName: cn(
 						typographyClass({ size: "xs", weight: "medium", truncate: true }),

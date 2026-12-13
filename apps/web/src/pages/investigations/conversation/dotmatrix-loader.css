@@ -19,7 +19,7 @@
 }
 
 .dmx-dot {
-	border-radius: 999px;
+	border-radius: var(--radius-full);
 	clip-path: none;
 	display: block;
 	background: var(--dmx-dot-fill, currentColor);
@@ -32,7 +32,7 @@
 }
 
 .dmx-root.dmx-dot-shape-circle .dmx-dot {
-	border-radius: 999px;
+	border-radius: var(--radius-full);
 	clip-path: none;
 	-webkit-mask: none;
 	mask: none;

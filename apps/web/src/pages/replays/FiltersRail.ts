@@ -134,16 +134,17 @@ const RangeSection = (
 		maxValue: isDuration ? state.search.durationMax : state.search.activeMax,
 		draft: isDuration ? state.durationDraft : state.activeDraft,
 		presets: config.presets,
-		histogram:
-			config.facets === undefined
-				? undefined
-				: toLogBuckets(
-						Arr.map(config.facets.durationBuckets, (item) => ({
-							floor: Num.divideUnsafe(Number(item.name), 1000),
-							count: item.count,
-						})),
-						2,
-					),
+		histogram: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(config.facets), (facets) =>
+				toLogBuckets(
+					Arr.map(facets.durationBuckets, (item) => ({
+						floor: Num.divideUnsafe(Number(item.name), 1000),
+						count: item.count,
+					})),
+					2,
+				),
+			),
+		),
 		histogramHover: state.histogramHover[range],
 		onHistogram: (event) => Msg.GotHistogramEvent({ range, event }),
 		ids: { panel: `${prefix}-panel`, min: `${prefix}-min`, max: `${prefix}-max` },
@@ -212,13 +213,17 @@ const LoadedRail = (h: H, state: RailState, facets: ReplaysFacets, isWaiting: bo
 				getOptionLabel: tagLabel,
 				getOptionDescription: (name) => {
 					const tag = asSessionTag(name)
-					return tag === undefined ? undefined : SESSION_TAG_DESCRIPTIONS[tag]
+					return Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(tag), (tag) => SESSION_TAG_DESCRIPTIONS[tag]),
+					)
 				},
 				renderOptionIcon: (name) => {
 					const tag = asSessionTag(name)
-					return tag === undefined
-						? undefined
-						: StatusDot(h, { tone: "custom", size: "lg", className: SESSION_TAG_DOTS[tag] })
+					return Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(tag), (tag) =>
+							StatusDot(h, { tone: "custom", size: "lg", className: SESSION_TAG_DOTS[tag] }),
+						),
+					)
 				},
 				sections: state.sections,
 				toSectionsMessage: toSections,

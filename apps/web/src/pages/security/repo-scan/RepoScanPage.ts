@@ -87,7 +87,9 @@ const RepoScanDef = Html.component({
 			query: ListRepoScanFindings,
 			args: ({ props }) => {
 				const args = enabledArgs(props)
-				return args === undefined ? undefined : { ...args, kind: props.kind }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(args), (args) => ({ ...args, kind: props.kind })),
+				)
 			},
 		},
 	},

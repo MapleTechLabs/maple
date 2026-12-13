@@ -29,12 +29,22 @@ const decodeTraceId = Schema.decodeUnknownOption(TraceId)
 
 /** A thread's `submit_diagnosis` report in the investigation's shape (trace ids branded, invalid ones dropped). */
 export const reportOfDiagnosis = (report: AiTriageResult): Report => ({
-	...(report.headline === undefined ? undefined : { headline: report.headline }),
-	...(report.severityAssessment === undefined
-		? undefined
-		: { severityAssessment: report.severityAssessment }),
-	...(report.ruledOut === undefined ? undefined : { ruledOut: report.ruledOut }),
-	...(report.unchecked === undefined ? undefined : { unchecked: report.unchecked }),
+	...Option.match(Option.fromUndefinedOr(report.headline), {
+		onNone: () => undefined,
+		onSome: (headline) => ({ headline }),
+	}),
+	...Option.match(Option.fromUndefinedOr(report.severityAssessment), {
+		onNone: () => undefined,
+		onSome: (severityAssessment) => ({ severityAssessment }),
+	}),
+	...Option.match(Option.fromUndefinedOr(report.ruledOut), {
+		onNone: () => undefined,
+		onSome: (ruledOut) => ({ ruledOut }),
+	}),
+	...Option.match(Option.fromUndefinedOr(report.unchecked), {
+		onNone: () => undefined,
+		onSome: (unchecked) => ({ unchecked }),
+	}),
 	summary: report.summary,
 	suspectedCause: report.suspectedCause,
 	affectedScope: report.affectedScope,

@@ -5,7 +5,7 @@ import type {
 	AiEvaluatorSummary,
 } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-client"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { EvaluatorDetail } from "../queries/agent-evals"
 
 // The Evals lab's fixture: a week of scores from four evaluators, one of them failing a third of
@@ -158,7 +158,10 @@ const FAITHFULNESS_SCORES: ReadonlyArray<AiEvaluationScore> = [
 ]
 
 export const FAITHFULNESS_DETAIL: EvaluatorDetail = {
-	...(EVALUATORS[1] !== undefined && { summary: EVALUATORS[1] }),
+	...Option.match(Option.fromUndefinedOr(EVALUATORS[1]), {
+		onNone: () => undefined,
+		onSome: (value) => ({ summary: value }),
+	}),
 	series: FAITHFULNESS_SERIES,
 	breakdown: FAITHFULNESS_BREAKDOWN,
 	scores: FAITHFULNESS_SCORES,

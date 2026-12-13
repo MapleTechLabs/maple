@@ -3,7 +3,7 @@
 /** The Settings tab on fixture data, for its tests and lab entries: no API, no writes. */
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { GetPrReviewConfig, GetPrReviewSettings } from "../../../queries/code-review"
@@ -67,8 +67,12 @@ export const settingsSeed = (answers: SettingsAnswers): SettingsModel => {
 	const config = settings?.defaults ?? EMPTY_CONFIG
 	const edit = answers.defaultsEdit
 	const edited = edit === undefined ? null : { ...stateFromConfig("organization", config), ...edit }
-	const busy = answers.busyRepo === undefined ? undefined : repositories[answers.busyRepo]
-	const configuring = answers.configure === undefined ? undefined : repositories[answers.configure.repo]
+	const busy = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(answers.busyRepo), (busyRepo) => repositories[busyRepo]),
+	)
+	const configuring = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(answers.configure), (configure) => repositories[configure.repo]),
+	)
 	return {
 		...ENTRY_MODEL,
 		isSavingModel: answers.isSavingModel === true,

@@ -1,7 +1,7 @@
 import { spanStartMs } from "@maple/ui/lib/span-tree"
 import type { SpanNode } from "@maple/ui/lib/types"
 import { describeSpan } from "./span-category"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 // The trace flow graph: nodes and edges from a trace's spans, typed locally.
 
@@ -216,7 +216,10 @@ export function transformSpansToFlow(
 									Num.divideUnsafe(aggregatedDuration.total, totalDurationMs),
 								)
 							: 0,
-					...(startOffsetMs === undefined ? undefined : { startOffsetMs }),
+					...Option.match(Option.fromUndefinedOr(startOffsetMs), {
+						onNone: () => undefined,
+						onSome: (startOffsetMs) => ({ startOffsetMs }),
+					}),
 					isError: hasAnyError(spans),
 					isMissing,
 					accentText: primarySpan.isMissing

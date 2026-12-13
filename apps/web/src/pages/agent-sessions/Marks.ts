@@ -11,7 +11,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { TriggerAttributes } from "@maple/views/kit/TooltipTrigger"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { type DetectedModel, modelTitle } from "./model/kit/detected-models"
 
 /** The "+N" after a first name: a chip with a hover state, naming the hidden rest on hover. */
@@ -58,7 +58,9 @@ export const ModelLabel = <M>(
 			Icon(h, modelVendorIcon(options.detected), {
 				size: options.size ?? 13,
 				className: "shrink-0",
-				style: color === undefined ? undefined : { color },
+				style: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(color), (color) => ({ color })),
+				),
 			}).attr("aria-hidden", "true"),
 			Typography(h, { truncate: true, className: "min-w-0" }).children(options.detected.displayName),
 			moreCount > 0 && MoreChip(h, { count: moreCount }),

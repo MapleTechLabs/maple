@@ -12,6 +12,7 @@ import { countLabel } from "@maple/ui/lib/format"
 import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
@@ -20,7 +21,6 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import {
@@ -66,12 +66,6 @@ const IssueNote = (h: H, issue: Issue, hasDot: boolean) =>
 			),
 		)
 
-const SIGNAL_LINK = hstackClass({
-	gap: "1",
-	inline: true,
-	className: typographyClass({ size: "xs", tone: "muted", hoverTone: "foreground" }),
-})
-
 const SignalView = (
 	h: H,
 	name: string,
@@ -85,9 +79,10 @@ const SignalView = (
 			h.div
 				.class("pt-1")
 				.children(
-					h.a
-						.attrs({ href: link.href, class: SIGNAL_LINK })
-						.children(link.label, Icon(h, "ArrowRightIcon", { size: 12 })),
+					TextLink(h, { href: link.href, size: "xs", tone: "muted" }).children(
+						link.label,
+						Icon(h, "ArrowRightIcon", { size: 12 }),
+					),
 				),
 	)
 

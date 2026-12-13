@@ -8,7 +8,7 @@ import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../data/time-range"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
@@ -115,7 +115,7 @@ const pickWindow = (search: TimeSearch | undefined): TimeSearch =>
 		: { startTime: search.startTime, endTime: search.endTime, timePreset: search.timePreset }
 
 const countOf = (count: number | undefined): string | undefined =>
-	count === undefined ? undefined : formatNumber(count)
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(count), formatNumber))
 
 /** Sessions, Tools and (in the `llmEvals` rollout) Evals, as links that carry the window. */
 export const AgentSessionsTabs = <M>(

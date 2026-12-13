@@ -1,6 +1,6 @@
 import { V2Source } from "@maple/domain/http/v2"
 import { collectV2Pages } from "@maple/web-data/lib/v2-pagination"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 
 // The sources list and the detail page's usage and retrieve reads, through the app's query cache.
@@ -14,7 +14,13 @@ export const listSourcePages = Effect.gen(function* () {
 	const client = yield* MapleApiV2Client
 	return yield* collectV2Pages((cursor) =>
 		client.sources.list({
-			query: { limit: PAGE_LIMIT, ...(cursor !== undefined ? { cursor } : undefined) },
+			query: {
+				limit: PAGE_LIMIT,
+				...Option.match(Option.fromUndefinedOr(cursor), {
+					onNone: () => undefined,
+					onSome: (cursor) => ({ cursor }),
+				}),
+			},
 		}),
 	)
 })

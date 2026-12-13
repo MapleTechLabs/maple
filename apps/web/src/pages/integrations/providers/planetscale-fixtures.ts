@@ -3,7 +3,7 @@
 /** PlanetScale's card on fixture data, for its parity and behaviour tests and the lab. */
 import * as Policy from "@maple/domain/policy"
 import * as Field from "@maple/views/kit/Field"
-import { Array as Arr, Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer, Option } from "effect"
 import { initFeatureSwitches, toggledSwitches } from "../model/feature-switches"
 import { savedPlanetscaleFeatures } from "../../infra-integrations/model/planetscale/integration/planetscale"
 import { ShowToast } from "../../../app-requests"
@@ -57,12 +57,15 @@ export const planetscaleModelOf = (c: PlanetscaleCase): PlanetscaleCardModel => 
 	const target = status?.scrape_target ?? null
 	return {
 		...initPlanetscaleCard(),
-		...(c.picker !== undefined && {
-			isPickerOpen: true,
-			selectedOrg: status?.organization ?? null,
-			includeBranches: Field.init(c.picker.include ?? Arr.join(target?.include_branches ?? [], ", ")),
-			excludeBranches: Field.init(c.picker.exclude ?? Arr.join(target?.exclude_branches ?? [], ", ")),
-			isSelecting: c.picker.isSaving === true,
+		...Option.match(Option.fromUndefinedOr(c.picker), {
+			onNone: () => undefined,
+			onSome: (picker) => ({
+				isPickerOpen: true,
+				selectedOrg: status?.organization ?? null,
+				includeBranches: Field.init(picker.include ?? Arr.join(target?.include_branches ?? [], ", ")),
+				excludeBranches: Field.init(picker.exclude ?? Arr.join(target?.exclude_branches ?? [], ", ")),
+				isSelecting: picker.isSaving === true,
+			}),
 		}),
 		watchStartedAt: c.isWatchExpired === true ? EXPIRED_WATCH_START : null,
 		features:

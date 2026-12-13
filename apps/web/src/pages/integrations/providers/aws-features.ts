@@ -228,7 +228,11 @@ export const ActionButton = (
 	)
 		.attr(
 			"aria-expanded",
-			extra.isExpanded === undefined ? undefined : extra.isExpanded ? "true" : "false",
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(extra.isExpanded), (isExpanded) =>
+					isExpanded ? "true" : "false",
+				),
+			),
 		)
 		.on("click", message)
 

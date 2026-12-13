@@ -14,6 +14,7 @@ import {
 	Schema,
 	String as Str,
 	Struct,
+	Option,
 } from "effect"
 import { AwaitTxIdError, InvalidTxIdError, TxIdTimeoutError } from "./errors"
 import { convertDeleteHandler, convertInsertHandler, convertUpdateHandler } from "./handlers"
@@ -416,9 +417,18 @@ export function effectElectricCollectionOptions(config: AnyEffectElectricCollect
 		defaultIndexType: BTreeIndex,
 		...Struct.omit(config, ["schema", "onInsert", "onUpdate", "onDelete"]),
 		shapeOptions: modifiedSyncOptions,
-		...(promiseOnInsert === undefined ? undefined : { onInsert: promiseOnInsert }),
-		...(promiseOnUpdate === undefined ? undefined : { onUpdate: promiseOnUpdate }),
-		...(promiseOnDelete === undefined ? undefined : { onDelete: promiseOnDelete }),
+		...Option.match(Option.fromUndefinedOr(promiseOnInsert), {
+			onNone: () => undefined,
+			onSome: (promiseOnInsert) => ({ onInsert: promiseOnInsert }),
+		}),
+		...Option.match(Option.fromUndefinedOr(promiseOnUpdate), {
+			onNone: () => undefined,
+			onSome: (promiseOnUpdate) => ({ onUpdate: promiseOnUpdate }),
+		}),
+		...Option.match(Option.fromUndefinedOr(promiseOnDelete), {
+			onNone: () => undefined,
+			onSome: (promiseOnDelete) => ({ onDelete: promiseOnDelete }),
+		}),
 	}
 	const standardConfig =
 		config.schema === undefined

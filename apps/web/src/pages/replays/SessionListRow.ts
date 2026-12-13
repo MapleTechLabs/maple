@@ -67,9 +67,10 @@ const identityLabel = (session: SessionRow): string =>
 	session.userName || session.userEmail || session.userId || "Anonymous"
 
 const OrgButton = <M>(h: Html.H<M>, name: string, onFilter: ((group: string) => M) | undefined) => {
-	const className = "min-w-0 truncate text-xs font-medium text-foreground"
-	if (onFilter === undefined) return h.span.class(className).children(name)
-	return TextLinkButton(h, { tone: "muted", className: cn(className, "block rounded-sm text-left") })
+	const look = { size: "xs", weight: "medium", tone: "foreground" } as const
+	if (onFilter === undefined)
+		return Typography(h, { ...look, truncate: true, className: "min-w-0" }).children(name)
+	return TextLinkButton(h, { ...look, className: "block min-w-0 truncate text-left" })
 		.attrs(tooltipTrigger(`Only sessions from ${name}`))
 		.on("click", onFilter(name))
 		.children(name)

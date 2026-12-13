@@ -104,12 +104,10 @@ const CheckRow = (
 				: "pending"
 	const transitionTone =
 		check.incidentTransition === "opened"
-			? "text-severity-error"
+			? "crit"
 			: check.incidentTransition === "resolved"
-				? "text-severity-info"
-				: check.incidentTransition === "continued"
-					? "text-muted-foreground"
-					: ""
+				? "info"
+				: "neutral"
 	return TableRow(
 		h,
 		cn(
@@ -134,7 +132,7 @@ const CheckRow = (
 		TableCell(h).children(
 			check.incidentTransition === "none"
 				? Typography(h, { tone: "muted" }).children(EMPTY_VALUE)
-				: Badge(h, { variant: "outline", className: transitionTone }).children(
+				: Badge(h, { variant: "outline", textTone: transitionTone }).children(
 						Str.capitalize(check.incidentTransition),
 					),
 		),

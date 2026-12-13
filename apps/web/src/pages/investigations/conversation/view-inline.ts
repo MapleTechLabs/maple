@@ -15,6 +15,7 @@ import { getSeverityColor, getSeverityInk } from "@maple/ui/lib/severity"
 import { cn } from "@maple/ui/lib/utils"
 import { formatTimeInTimezone, normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
+import { HStack } from "@maple/views/kit/Stack"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -35,7 +36,7 @@ const SHELL =
 const LINK_SHELL =
 	"hover:border-border-strong active:border-border-strong hover:bg-surface-sunken active:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 const ROW = hstackClass({ gap: "2.5", shrink: true })
-const META = "flex min-w-0 flex-wrap items-center gap-1 ps-6"
+const META = { shrink: true, wrap: true, gap: "1", className: "ps-6" } as const
 
 const cardClass = (interactive: boolean): string => cn(SHELL, interactive && LINK_SHELL)
 
@@ -166,7 +167,7 @@ const inlineError = <M>(h: Html.H<M>, data: InlineErrorData) => {
 								),
 							],
 				),
-			services.length === 0 ? [] : [h.div.class(META).children(serviceChips(h, services))],
+			services.length === 0 ? [] : [HStack(h, META).children(serviceChips(h, services))],
 		)
 }
 
@@ -200,7 +201,7 @@ const inlineTrace = <M>(h: Html.H<M>, data: InlineTraceData) =>
 			metric(h, { width: "min-w-14" }, [LatencyValue(h, { ms: data.durationMs, scale: "p99" })]),
 			chevron(h),
 		),
-		h.div.class(META).children(
+		HStack(h, META).children(
 			TruncatedId(h, {
 				value: data.id,
 				kind: "trace",

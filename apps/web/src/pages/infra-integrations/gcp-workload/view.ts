@@ -15,7 +15,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { GCP_INFRA_CHARTS } from "../model/gcp/charts"
 import { gcpSqlEngine, gcpSqlSize } from "../model/gcp/cloud-sql-signals"
 import { gcpWorkloadName } from "../model/gcp/tabs"
@@ -54,7 +54,7 @@ export const Header = <M>(h: Html.H<M>, service: GcpInfraServiceId, data: PageDa
 	const machine = Arr.filter(
 		[
 			keys[2] || undefined,
-			data.instance === undefined ? undefined : gcpSqlSize(data.instance),
+			Option.getOrUndefined(Option.map(Option.fromUndefinedOr(data.instance), gcpSqlSize)),
 			data.instance?.availabilityType === "REGIONAL" ? "HA" : undefined,
 		],
 		(part): part is string => part !== undefined,

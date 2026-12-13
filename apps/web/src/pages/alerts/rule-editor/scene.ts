@@ -8,7 +8,7 @@ import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { encodeJson } from "@maple/views/data/request-key"
 import { definedFields } from "@maple/views/testing/render"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { expect } from "vitest"
 import { destinationRow, ORG, ruleId, ruleRow } from "../../../kit/alert-test-rows"
 import { fixtureWindow, ruleEditorFixtureProps, ruleEditorSeed } from "./fixtures"
@@ -48,9 +48,12 @@ const queriesOf = (answers: EditorAnswers) => {
 		rules:
 			answers.isRulesLoadFailed === true
 				? { _tag: "Unavailable" as const }
-				: answers.rules === undefined
-					? undefined
-					: { _tag: "Rows" as const, rows: answers.rules },
+				: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(answers.rules), (rules) => ({
+							_tag: "Rows" as const,
+							rows: rules,
+						})),
+					),
 		destinations: answers.destinations,
 		connectors: answers.connectors,
 		chains: answers.chains ?? undefined,

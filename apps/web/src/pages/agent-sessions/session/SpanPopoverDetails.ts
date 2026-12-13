@@ -162,7 +162,10 @@ const IdentityRows = (h: H, { span, state, timeZone }: PanelInputs) => {
 	const rows: ReadonlyArray<readonly [string, string | undefined]> = [
 		["Started", formatTimestampInTimezone(span.timestamp, { timeZone, withMilliseconds: true })],
 		["Duration", formatDuration(span.durationMs)],
-		["Time to first token", ttftMs === undefined ? undefined : formatDuration(ttftMs)],
+		[
+			"Time to first token",
+			Option.getOrUndefined(Option.map(Option.fromUndefinedOr(ttftMs), formatDuration)),
+		],
 		[
 			"Status",
 			span.statusMessage === "" ? span.statusCode : `${span.statusCode} · ${span.statusMessage}`,
@@ -203,15 +206,21 @@ export const MetaStrip = (h: H, { span, state, timeZone, nowMs }: PanelInputs) =
 	const pairs: ReadonlyArray<readonly [string, View.Content<Msg> | string | number | undefined]> = [
 		["provider", span.genAi.providerName],
 		["started", Timestamp(h, { value: span.timestamp, timeZone, nowMs, withMilliseconds: true })],
-		["ttft", ttftMs === undefined ? undefined : formatDuration(ttftMs)],
+		["ttft", Option.getOrUndefined(Option.map(Option.fromUndefinedOr(ttftMs), formatDuration))],
 		[
 			"max_tokens",
-			span.genAi.requestMaxTokens === undefined ? undefined : formatNumber(span.genAi.requestMaxTokens),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(span.genAi.requestMaxTokens), formatNumber),
+			),
 		],
 		["temperature", span.genAi.requestTemperature],
 		[
 			"cost",
-			cost === undefined ? undefined : Typography(h, { tone: "primary" }).children(formatCost(cost)),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(cost), (cost) =>
+					Typography(h, { tone: "primary" }).children(formatCost(cost)),
+				),
+			),
 		],
 	]
 	return HStack(h, { className: "flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5" }).children(

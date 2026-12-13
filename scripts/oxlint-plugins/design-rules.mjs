@@ -59,6 +59,10 @@ const noArbitraryRadius = tokenRule(
 )
 
 const SHADOW_TOKENS = new Set([
+	"air-control",
+	"air-hud",
+	"air-card",
+	"boot-scan",
 	"raised",
 	"popup",
 	"control",

@@ -536,6 +536,7 @@
 	/* Concentric corners: a fill inset 1px inside a bordered box (a `before:` layer) takes its
 	   parent's radius minus that 1px. `rounded-2xs` is for hairline bars and ticks. */
 	--radius-2xs: 1px;
+	--radius-full: 9999px;
 	/* Heatmap and calendar cells (~11px): softened, still read as squares. */
 	--radius-cell: 2.5px;
 	/* Service and severity dots: a rounded square. */
@@ -552,6 +553,15 @@
 	   `float` lifts the save pill over the page, `control` is a control's 1px highlight (swaps
 	   per theme), `accent-start` marks the current row's leading edge. Tailwind's sizes and raw
 	   `shadow-[…]` are lint errors. */
+	--shadow-boot-scan: 0 0 10px 1px color-mix(in oklab, var(--primary) 45%, transparent);
+	--shadow-air-control:
+		0 3px 0 var(--maple-air-ink), inset 0 2px color-mix(in srgb, var(--on-fill) 34%, transparent);
+	--shadow-air-hud:
+		0 3px 0 color-mix(in srgb, var(--maple-air-shade) 52%, transparent),
+		inset 0 1px color-mix(in srgb, var(--on-fill) 19%, transparent);
+	--shadow-air-card:
+		inset 0 0 0 4px color-mix(in srgb, var(--maple-air-paper) 50%, var(--on-fill)),
+		0 6px var(--maple-air-ink), 0 18px 36px color-mix(in srgb, var(--maple-air-shade) 33%, transparent);
 	--shadow-raised: 0 1px 2px 0 var(--raised-shade);
 	--shadow-popup: var(--popup-shade);
 	--shadow-control: var(--control-highlight);

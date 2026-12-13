@@ -100,8 +100,7 @@ const noRawLink = ratcheted("no-raw-link", {
 	collect: (context, push) =>
 		elementSites(context, (site) => {
 			if (site.element !== "a") return
-			const tokens = site.literalTokens()
-			if (tokens === undefined) return
+			const tokens = site.chunkTokens()
 			if (isRowLook(tokens))
 				push(site.node, {
 					look: "a row (hover fill)",

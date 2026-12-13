@@ -19,7 +19,7 @@ import type { SortKey } from "./sort"
 import { abnormalState, lagClass, MISSING, utilizationClass } from "../model/planetscale/metrics"
 import { type Sort, sortRowsByField } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
-import { ColumnHead, DataTable, DataTableEmpty, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, DataTableEmpty, DataTableRowLink, SkeletonRows } from "../../../kit/DataTable"
 
 interface DatabaseRow {
 	readonly id: string
@@ -176,12 +176,8 @@ const MetricCells = <M>(h: Html.H<M>, row: DatabaseRow) => [
 
 const DatabaseRowView = <M>(h: Html.H<M>, row: DatabaseRow, metricsPaused: boolean) => {
 	const state = abnormalState(row.state)
-	return h.a
+	return DataTableRowLink(h, hrefOf(AppRoute.InfraPlanetscaleDatabase({ dbName: row.name, search: {} })))
 		.key(row.id)
-		.attrs({
-			class: ROW_LINK_CLASS,
-			href: hrefOf(AppRoute.InfraPlanetscaleDatabase({ dbName: row.name, search: {} })),
-		})
 		.children(
 			HStack(h, {
 				gap: "2",

@@ -6,6 +6,7 @@ import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html } from "effect/ui/html"
 import { Checkbox } from "@maple/views/kit/Checkbox"
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import { ContextMenu } from "@maple/views/kit/ContextMenu"
 import { type ContextMenuEntry, ContextMenuView } from "@maple/views/kit/ContextMenuView"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
@@ -362,19 +363,21 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 	const swap = GENERIC_TYPES.has(signal.title) && messageLine !== ""
 	const rowTitle = swap ? messageLine : signal.title
 	const rowDetail = swap ? signal.title : signal.detail
-	const link = h.a
+	const link = LaneLink(h, {
+		href,
+		isSelected: state.isSelected,
+		className: cn(
+			ROW_SHELL,
+			"group/row h-14 text-sm",
+			"hover:bg-surface-sunken active:bg-surface-sunken data-focused:bg-surface-sunken",
+			"data-selected:bg-primary-a2 data-selected:hover:bg-primary-a3 data-selected:active:bg-primary-a3",
+			"focus-visible:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+		),
+	})
 		.attrs({
-			class: cn(
-				ROW_SHELL,
-				"group/row h-14 text-sm",
-				"hover:bg-surface-sunken active:bg-surface-sunken data-focused:bg-surface-sunken",
-				"data-selected:bg-primary-a2 data-selected:hover:bg-primary-a3 data-selected:active:bg-primary-a3",
-				"focus-visible:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
-			),
 			"data-focused": state.isFocused ? "true" : undefined,
 			"data-issue-id": signal.id,
 			"data-selected": state.isSelected ? "true" : undefined,
-			href,
 		})
 		.children(
 			h.span

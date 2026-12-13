@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Number as Num, Schema, Array as Arr } from "effect"
+import { Number as Num, Schema, Array as Arr, Option } from "effect"
 import { formatBytes, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import {
@@ -124,7 +124,9 @@ const argumentsBlock = (h: H, model: Model, row: ToolErrorOccurrenceRow, message
 			payloadHead(h, { label: "Arguments", attribute: "gen_ai.tool.call.arguments", bytes: 0 }),
 			notRecorded(h, "arguments"),
 		)
-	const lines = args === undefined ? undefined : payloadLines(args, message)
+	const lines = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(args), (args) => payloadLines(args, message)),
+	)
 	const isFull = model.isFullArguments
 	const isTruncatedByRead = row.argumentsBytes > utf8Length(row.arguments)
 	const copyLabel =

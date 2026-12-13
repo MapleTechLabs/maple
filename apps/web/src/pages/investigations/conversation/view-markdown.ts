@@ -12,6 +12,7 @@ import { Option, Array as Arr } from "effect"
 import * as ChartModel from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { AreaChart } from "@maple/views/kit/charts/AreaChart"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { BarChart } from "@maple/views/kit/charts/BarChart"
 import { HbarChart } from "@maple/views/kit/charts/HbarChart"
 import { type MdViews, viewBlocks } from "../../../kit/markdown-fold"
@@ -58,26 +59,24 @@ const inlineText = (inlines: ReadonlyArray<Markdown.Inline>): Option.Option<stri
 		}),
 	)
 
-const REF_CLASS =
-	"underline decoration-muted-foreground/40 decoration-dotted underline-offset-2 hover:text-primary active:text-primary hover:decoration-primary/50 active:decoration-primary/50"
-
-const entityRef = <M>(h: Html.H<M>, href: string, text: string, className: string) =>
-	h.a
-		.class(cn(className, REF_CLASS))
-		.attrs({ href: href, target: "_blank", rel: "noreferrer" })
+const entityRef = <M>(h: Html.H<M>, href: string, text: string, isMono = false) =>
+	TextLink(h, {
+		href,
+		tone: "foreground",
+		isMono,
+		isUnderlined: true,
+		isPrimaryOnHover: true,
+		className: "decoration-dotted",
+	})
+		.attrs({ target: "_blank", rel: "noreferrer" })
 		.children(text)
 
 const cellValue = <M>(h: Html.H<M>, value: Exclude<CellValue, { kind: "plain" }>) => {
 	switch (value.kind) {
 		case "trace":
-			return entityRef(
-				h,
-				`/traces/${encodeURIComponent(value.traceId)}`,
-				value.traceId,
-				typographyClass({ tone: "foreground", mono: true }),
-			)
+			return entityRef(h, `/traces/${encodeURIComponent(value.traceId)}`, value.traceId, true)
 		case "service":
-			return entityRef(h, `/services/${encodeURIComponent(value.name)}`, value.name, "text-foreground")
+			return entityRef(h, `/services/${encodeURIComponent(value.name)}`, value.name)
 		case "duration":
 			return h.span
 				.class(cn("font-mono", LATENCY_TEXT_TONE[latencyLevel(value.ms, value.scale)]))

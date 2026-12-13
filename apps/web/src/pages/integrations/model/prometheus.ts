@@ -1,6 +1,6 @@
 import { ScrapeTargetId } from "@maple/domain/http"
 import { V2ScrapeTargetCheck } from "@maple/domain/http/v2"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { collectV2Pages } from "@maple/web-data/lib/v2-pagination"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
@@ -18,7 +18,13 @@ export const SCRAPE_TARGETS_STATUS_READ = {
 		Effect.flatMap(MapleApiV2Client, (client) =>
 			collectV2Pages((cursor) =>
 				client.scrapeTargets.list({
-					query: { limit: 100, ...(cursor !== undefined ? { cursor } : undefined) },
+					query: {
+						limit: 100,
+						...Option.match(Option.fromUndefinedOr(cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({ cursor }),
+						}),
+					},
 				}),
 			),
 		),

@@ -633,7 +633,9 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 					$.props,
 					{
 						...$.props.search,
-						environments: environment === undefined ? undefined : [environment],
+						environments: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(environment), (environment) => [environment]),
+						),
 					},
 					false,
 				),

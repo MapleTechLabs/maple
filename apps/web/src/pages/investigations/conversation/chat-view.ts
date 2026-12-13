@@ -15,7 +15,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { AiCardNotice } from "../../../kit/AiCardGate"
 import { ChatMessage, type ChatModel, isLoading } from "./chat-model"
 import { parseDiagnosisMarker } from "./diagnosis-marker"
@@ -191,8 +191,14 @@ const transcriptHostOf = <M>(
 		focusMessageId: options.focusMessageId ?? null,
 		minimap: model.minimap,
 		onMinimap: (event) => options.onChat(ChatMessage.ReportedMinimap({ event })),
-		...(options.fallback !== undefined && { fallback: options.fallback }),
-		...(jumpMessageId !== undefined && { jumpMessageId }),
+		...Option.match(Option.fromUndefinedOr(options.fallback), {
+			onNone: () => undefined,
+			onSome: (fallback) => ({ fallback }),
+		}),
+		...Option.match(Option.fromUndefinedOr(jumpMessageId), {
+			onNone: () => undefined,
+			onSome: (jumpMessageId) => ({ jumpMessageId }),
+		}),
 		...cardsOf(h, model, options),
 	}
 }

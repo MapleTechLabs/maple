@@ -18,7 +18,7 @@ import {
 	DataTable,
 	DataTableEmpty,
 	headSort,
-	ROW_LINK_CLASS,
+	DataTableRowLink,
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
@@ -116,17 +116,16 @@ const HostLink = <M>(
 	endTime: string | undefined,
 	timePreset: string | undefined,
 ) =>
-	h.a
+	DataTableRowLink(
+		h,
+		hrefOf(
+			AppRoute.InfraHost({
+				hostName: host.hostName,
+				search: { startTime, endTime, timePreset },
+			}),
+		),
+	)
 		.key(host.hostName)
-		.attrs({
-			href: hrefOf(
-				AppRoute.InfraHost({
-					hostName: host.hostName,
-					search: { startTime, endTime, timePreset },
-				}),
-			),
-			class: ROW_LINK_CLASS,
-		})
 		.children(
 			Column(h, { min: "64" }).children(
 				HStack(h, { gap: "2" }).children(
