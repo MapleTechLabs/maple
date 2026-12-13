@@ -2,6 +2,7 @@
 import { Effect, Option, Result, Array as Arr, String as Str } from "effect"
 import {
 	SPAN_FIELD_FILTERS,
+	attributeOfFilterKey,
 	spanFieldOf,
 	storedSpanFieldValue,
 	type SpanFieldKey,
@@ -93,10 +94,13 @@ export const scopedTraceFilters = Effect.fn("McpTool.scopedTraceFilters")(functi
 	if (Option.isSome(unknownValue)) return yield* refuse(`${name} ${unknownValue.value}`)
 
 	const keys = Arr.some(named, (entry) => entry.scope === undefined) ? yield* known : undefined
+	// `attr.span.kind` names the span attribute `span.kind`, which is how the span keys list it.
+	const inferred = (key: string): AttributeScope =>
+		keys === undefined || Arr.contains(keys.primary, attributeOfFilterKey(key))
+			? "span"
+			: pickAttributeScope(key, keys.primary, keys.resource)
 	return Arr.map(named, (entry): ScopedTraceFilter => ({
-		scope:
-			entry.scope ??
-			(keys === undefined ? "span" : pickAttributeScope(entry.filter.key, keys.primary, keys.resource)),
+		scope: entry.scope ?? inferred(entry.filter.key),
 		filter: entry.filter,
 	}))
 })

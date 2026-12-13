@@ -1667,7 +1667,8 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 			ts: $.Timestamp,
 		}))
 		.where(($) => [...baseWhere($), ...anySpanConditions(anySpanFilters, opts.attributeIndexMode)])
-		.orderBy(["ts", "desc"], ["traceId", "desc"])
+		// Span id last: two entry spans of one trace can share a timestamp, and a page must not split them at random.
+		.orderBy(["ts", "desc"], ["traceId", "desc"], ["spanId", "desc"])
 		.limit(limit)
 	const page = anySpanFilters.length > 0 ? (offset > 0 ? pageKeys.offset(offset) : pageKeys) : undefined
 
@@ -1864,10 +1865,13 @@ const subtractHours = <Q>(d: CH.Expr<DateTime.Utc, Q>, hours: CH.Expr<number>) =
 const addHours = <Q>(d: CH.Expr<DateTime.Utc, Q>, hours: CH.Expr<number>) =>
 	CH.compileTypedFnCall("addHours", T.dateTime.schema, d, hours)
 
+/** How far outside the list window a trace's other spans are read, each side. */
+export const TRACE_WINDOW_PAD_HOURS = 1
+
 /** The list window padded ±1h: a trace's children can start before or outlive its root. */
 const paddedTraceWindow = {
-	start: subtractHours(CH.toDateTime(utcSecondsParam("startTime")), CH.lit(1)),
-	end: addHours(CH.toDateTime(utcSecondsParam("endTime")), CH.lit(1)),
+	start: subtractHours(CH.toDateTime(utcSecondsParam("startTime")), CH.lit(TRACE_WINDOW_PAD_HOURS)),
+	end: addHours(CH.toDateTime(utcSecondsParam("endTime")), CH.lit(TRACE_WINDOW_PAD_HOURS)),
 }
 
 /**

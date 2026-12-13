@@ -319,7 +319,7 @@ describe("tracesRootListQuery", () => {
 			],
 		})
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toMatch(/ORDER BY ts DESC, traceId DESC\s+LIMIT 50\s+OFFSET 50/)
+		expect(sql).toMatch(/ORDER BY ts DESC, traceId DESC, spanId DESC\s+LIMIT 50\s+OFFSET 50/)
 	})
 
 	it("gates the heavy column scan on a cheap cutoff subquery", () => {

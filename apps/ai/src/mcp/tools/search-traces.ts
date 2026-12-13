@@ -10,8 +10,10 @@ import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } fr
 import {
 	MAX_ANY_SPAN_FILTERS,
 	MAX_ANY_SPAN_WINDOW_HOURS,
+	TRACE_WINDOW_PAD_HOURS,
 	searchTraces,
 } from "@maple/query-engine/observability"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { knownAttributeKeys } from "../lib/attribute-scope"
 import { emptyResultHints } from "../lib/empty-result-hints"
 import {
@@ -47,6 +49,9 @@ const ANY_SPAN_BUDGET_GUIDANCE =
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 // An any-span condition reads every span in the window, so those searches get a shorter one.
 const ANY_SPAN_WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MAX_ANY_SPAN_WINDOW_HOURS })
+const PAD_HOURS = `${TRACE_WINDOW_PAD_HOURS} hour${TRACE_WINDOW_PAD_HOURS === 1 ? "" : "s"}`
+/** The spans an any-span condition can see, as the parameter and each result say it. */
+const ANY_SPAN_REACH = `Only spans that start within ${PAD_HOURS} of the window are read: a span of the trace further out neither matches a condition nor fails a negated one.`
 
 const FILTER_ENTRY =
 	"{key, value}; `mode` is equals (the default), contains, has (the attribute holds a JSON array and `value` is one of its elements), exists (no value), gt, gte, lt, lte (a numeric value), or in (with `values`, an array of strings); `negated: true` inverts it; `scope` is span or resource, resolved from the known keys when omitted"
@@ -101,7 +106,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			),
 			any_span_filters: P.optionalJson(
 				Schema.Array(AttributeFilterParam),
-				`Conditions any span of the trace may satisfy, AND-ed, each on its own span: a JSON array of up to ${MAX_ANY_SPAN_FILTERS} entries shaped like those of attribute_filters. A negated one keeps the traces where no span matches. Keys may also be span.kind, status.code and status.message. Not with \`span_name\` (unless root_only). Kind, status and negated conditions are cheapest next to an exact-value attribute condition, which narrows them. Each condition reads every span in the window, so these searches cover at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours: a wider window is narrowed to the ${MAX_ANY_SPAN_WINDOW_HOURS} hours before end_time. ` +
+				`Conditions any span of the trace may satisfy, AND-ed, each on its own span: a JSON array of up to ${MAX_ANY_SPAN_FILTERS} entries shaped like those of attribute_filters. A negated one keeps the traces where no span matches. Keys may also be span.kind, status.code and status.message. Not with \`span_name\` (unless root_only). Kind, status and negated conditions are cheapest next to an exact-value attribute condition, which narrows them. Each condition reads every span in the window, so these searches cover at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours: a wider window is narrowed to the ${MAX_ANY_SPAN_WINDOW_HOURS} hours before end_time. ${ANY_SPAN_REACH} ` +
 					'Example: [{"key":"db.system","value":"postgresql"},{"key":"status.code","value":"error"}]',
 			),
 			root_only: P.optionalFlag("With `span_name`, still match entry spans only instead of every span"),
@@ -167,10 +172,21 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				known,
 			)
 			const rowFilters = yield* scopedTraceFilters("attribute_filters", params.attribute_filters, known)
+			// Any-span conditions read spans outside the window too, so their keys are looked up as far.
+			const padMs = Num.multiply(TRACE_WINDOW_PAD_HOURS, 3_600_000)
+			const knownAnySpan = yield* Effect.cached(
+				knownAttributeKeys(
+					{ source: "traces" },
+					{
+						startTime: formatWarehouseDateTime(Num.subtract(parseWarehouseDateTime(st), padMs)),
+						endTime: formatWarehouseDateTime(Num.sum(parseWarehouseDateTime(et), padMs)),
+					},
+				),
+			)
 			const anySpanFilters = yield* scopedTraceFilters(
 				"any_span_filters",
 				params.any_span_filters,
-				known,
+				knownAnySpan,
 				MAX_ANY_SPAN_FILTERS,
 			)
 			if (spanLevel && anySpanFilters.length > 0) {
@@ -390,7 +406,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					"On any span",
 					filters.anySpanFilters === undefined
 						? undefined
-						: Arr.join(Arr.map(filters.anySpanFilters, describeFilter), "; "),
+						: `${Arr.join(Arr.map(filters.anySpanFilters, describeFilter), "; ")} (spans starting within ${PAD_HOURS} of the window)`,
 				],
 				[
 					"Offset",

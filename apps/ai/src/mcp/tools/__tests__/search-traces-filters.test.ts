@@ -17,8 +17,12 @@ const TRACE_MS = DateTime.toEpochMillis(DateTime.nowUnsafe()) - 2 * 3_600_000
 const startTime = `${chTime(TRACE_MS)}.000000000`
 
 let seen: Array<string> = []
+/** The keys the fake catalogue lists per map; none unless a case sets them. */
+let spanKeys: ReadonlyArray<string> = []
+let resourceKeys: ReadonlyArray<string> = []
 
 const isRootList = (sql: string) => Str.includes("AS rootSpanId")(sql)
+const isKeyCatalogue = (sql: string) => Str.includes("attribute_keys_hourly")(sql)
 const isSpanSearch = (sql: string) => Str.includes("AS spanAttributes")(sql)
 const isSlowList = (sql: string) =>
 	Str.includes("FROM trace_list_mv")(sql) && Str.includes("ORDER BY durationMs DESC")(sql)
@@ -38,6 +42,14 @@ beforeAll(() => {
 					return false
 				},
 				rows: [],
+			},
+			{
+				match: isKeyCatalogue,
+				rows: (sql) =>
+					Arr.map(
+						Str.includes("AttributeScope = 'resource'")(sql) ? resourceKeys : spanKeys,
+						(attributeKey) => ({ attributeKey, usageCount: 1 }),
+					),
 			},
 			// The warehouse gives up on the searches of these two services.
 			{
@@ -95,6 +107,8 @@ beforeAll(() => {
 
 beforeEach(() => {
 	seen = []
+	spanKeys = []
+	resourceKeys = []
 })
 
 afterAll(async () => {
@@ -257,10 +271,45 @@ describe("search_traces any_span_filters", () => {
 		])
 		const text = markdown(result)
 		expect(text).toContain(
-			"On any span: db.system = postgresql; status.code = error; not cache.hit exists",
+			"On any span: db.system = postgresql; status.code = error; not cache.hit exists (spans starting within 1 hour of the window)",
 		)
 		expect(text).toContain("any_span_filters=")
 		expect(text).toContain("offset=1")
+	})
+
+	it("looks up a key with no scope as far outside the window as the spans it reads", async () => {
+		resourceKeys = ["custom.resource.label"]
+		const result = await search({
+			service: "any-span-padded-keys",
+			any_span_filters: [{ key: "custom.resource.label", value: "v" }],
+		})
+		expect(filtersOf(result).anySpanFilters).toEqual([
+			{ key: "custom.resource.label", mode: "equals", value: "v", scope: "resource" },
+		])
+		// The window is 30 minutes either side of the trace; the spans read reach an hour further.
+		const catalogue = Arr.filter(seen, isKeyCatalogue)
+		expect(catalogue.length).toBeGreaterThan(0)
+		expect(
+			Arr.every(
+				catalogue,
+				(sql) =>
+					Str.includes(`toDateTime('${chTime(TRACE_MS - 5_400_000)}')`)(sql) &&
+					Str.includes(`<= '${chTime(TRACE_MS + 5_400_000)}'`)(sql),
+			),
+		).toBe(true)
+	})
+
+	it("reads attr.span.kind as the span attribute it names, whatever the resource holds", async () => {
+		spanKeys = ["span.kind"]
+		resourceKeys = ["attr.span.kind"]
+		const result = await search({
+			service: "any-span-escaped-key",
+			any_span_filters: [{ key: "attr.span.kind", value: "internal-queue" }],
+		})
+		expect(filtersOf(result).anySpanFilters).toEqual([
+			{ key: "attr.span.kind", mode: "equals", value: "internal-queue", scope: "span" },
+		])
+		expect(rootList()).toContain("SpanAttributes['span.kind'] = 'internal-queue'")
 	})
 
 	it("is refused with span_name, which searches spans and not traces", async () => {

@@ -27166,7 +27166,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- pipe:list_traces:any-span:baseline  [4d1af729]
+-- pipe:list_traces:any-span:baseline  [a6088d31]
 SELECT
           traces.TraceId AS traceId,
           traces.Timestamp AS startTime,
@@ -27231,14 +27231,14 @@ SELECT
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
           AND ResourceAttributes['k8s.pod.name'] = 'pay-1')
-        ORDER BY ts DESC, traceId DESC
+        ORDER BY ts DESC, traceId DESC, spanId DESC
         LIMIT 20
         OFFSET 20))
         ORDER BY startTime DESC
         LIMIT 20
         FORMAT JSON
 
--- pipe:list_traces:any-span:bloom  [12954101]
+-- pipe:list_traces:any-span:bloom  [bc0ffae9]
 SELECT
           traces.TraceId AS traceId,
           traces.Timestamp AS startTime,
@@ -27303,14 +27303,14 @@ SELECT
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
           AND ((has(mapKeys(ResourceAttributes), 'k8s.pod.name') AND has(mapValues(ResourceAttributes), 'pay-1')) AND ResourceAttributes['k8s.pod.name'] = 'pay-1'))
-        ORDER BY ts DESC, traceId DESC
+        ORDER BY ts DESC, traceId DESC, spanId DESC
         LIMIT 20
         OFFSET 20))
         ORDER BY startTime DESC
         LIMIT 20
         FORMAT JSON
 
--- pipe:list_traces:any-span:text  [ef04bf25]
+-- pipe:list_traces:any-span:text  [df364efd]
 SELECT
           traces.TraceId AS traceId,
           traces.Timestamp AS startTime,
@@ -27375,7 +27375,7 @@ SELECT
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
           AND (has(ResourceAttributeItems, concat('k8s.pod.name', char(31), 'pay-1')) AND ResourceAttributes['k8s.pod.name'] = 'pay-1'))
-        ORDER BY ts DESC, traceId DESC
+        ORDER BY ts DESC, traceId DESC, spanId DESC
         LIMIT 20
         OFFSET 20))
         ORDER BY startTime DESC
