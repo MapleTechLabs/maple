@@ -369,7 +369,9 @@ describe("dashboard view tile: plot overlays", () => {
 				s.loaded("data", rows(3))
 				s.mounted(MountChart, rendered)
 				s.expect(label).toBeAbsent()
-				s.keepPending("deploys").keepPending("commits")
+				// Nor are checkout's commits looked up for a chart that will not mark them.
+				assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [])
+				s.keepPending("deploys")
 				running(s)
 			}),
 		))

@@ -186,9 +186,6 @@ const chartRowsOf = (props: ViewTileProps, data: AsyncResult.AsyncResult<unknown
 	return ready._tag === "Rows" ? ready.rows : EMPTY_ROWS
 }
 
-const deploysOf = (deploys: AsyncResult.AsyncResult<ReadonlyArray<TileDeploy>, unknown>) =>
-	AsyncResult.isSuccess(deploys) ? deploys.value : []
-
 /**
  * An overlay read's rows for the request it reads off (`overlayRequestOf`). An answer kept while a
  * read for something else loads (another service, another query) draws nothing; one kept for the
@@ -208,6 +205,13 @@ const overlayRowsOf = <A>(
 		Option.getOrNull(kept) === Option.getOrNull(Option.flatMap(current, identityOf))
 	return isSameRead ? result.value : []
 }
+
+/** The deploys the tile marks: the view and the commit lookups read the same rows. */
+const shownDeploysOf = (
+	args: QueryArgs,
+	deploys: AsyncResult.AsyncResult<ReadonlyArray<TileDeploy>, unknown>,
+): ReadonlyArray<TileDeploy> =>
+	overlayRowsOf(deploys, args.model.answered.deploys, overlayRequestOf(args), deployIdentityOf)
 
 const ViewTileDef = Html.component({
 	name: "DashboardViewTile",
@@ -231,9 +235,15 @@ const ViewTileDef = Html.component({
 		// Every sha a marker's label or its hover card names.
 		commits: {
 			queryMany: GetCommitDetail,
-			args: ({ props, queries }) =>
+			args: ({ props, model, queries }) =>
 				Arr.map(
-					markerShas(tileMarkers(deploysOf(queries.deploys), chartRowsOf(props, queries.data), {})),
+					markerShas(
+						tileMarkers(
+							shownDeploysOf({ props, model }, queries.deploys),
+							chartRowsOf(props, queries.data),
+							{},
+						),
+					),
 					(sha) => ({ orgId: props.orgId, sha }),
 				),
 		},
@@ -494,12 +504,7 @@ export const ViewTile = ViewTileDef.make({
 				overlays: !readsOverlays({ props, model })
 					? undefined
 					: {
-							deploys: overlayRowsOf(
-								h.queries.deploys,
-								model.answered.deploys,
-								overlayRequestOf({ props, model }),
-								deployIdentityOf,
-							),
+							deploys: shownDeploysOf({ props, model }, h.queries.deploys),
 							commits: Rec.fromEntries(
 								Arr.map(h.queries.commits, (entry) => [
 									entry.args.sha,
