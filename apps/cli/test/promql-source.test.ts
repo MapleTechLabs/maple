@@ -582,6 +582,11 @@ describeWithChdb("PromQL selector source", () => {
 		db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
 		for (const series of [counterA, counterB, counterOrgB, deltaSum, gauge]) insertValues(db, series)
 		insertHistogram(db, histogram)
+		// Three tests read the target_info org, so none of them owns its rows.
+		for (const series of [podOneCalls, podOneMemory, scrapedUp, scrapedTargetInfo]) {
+			insertValues(db, series)
+		}
+		insertHistogram(db, podTwoLatency)
 	})
 
 	afterAll(() => {
@@ -1039,10 +1044,6 @@ describeWithChdb("PromQL selector source", () => {
 	})
 
 	test("target_info is synthesized from the resources that report metrics", () => {
-		for (const series of [podOneCalls, podOneMemory, scrapedUp, scrapedTargetInfo]) {
-			insertValues(db, series)
-		}
-		insertHistogram(db, podTwoLatency)
 		const req = request("target_info")
 		expect(selected(db, ORG_T, req)).toEqual(expected(req, targetInfoSeries))
 		// Raw mode: one sample per timestamp the resource reported at, whatever the table.
