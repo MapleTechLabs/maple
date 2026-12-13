@@ -68,11 +68,12 @@ export interface MapleClientConfig extends MapleSpanOptions, DropOptions {
 	readonly loggerExportInterval?: Duration.Input | undefined
 	/** @deprecated Metrics go out with spans and logs, every `tracerExportInterval`. */
 	readonly metricsExportInterval?: Duration.Input | undefined
-	/** Longest the final flush may take when the layer is released. Default: no bound. */
+	/** Longest the final flush may take when the layer is released. Default: 3 seconds. */
 	readonly shutdownTimeout?: Duration.Input | undefined
 }
 
 const DEFAULT_EXPORT_INTERVAL_MS = 5_000
+const DEFAULT_SHUTDOWN_TIMEOUT = Duration.seconds(3)
 
 const exportIntervalMs = (config: MapleClientConfig): number => {
 	const intervals = Arr.flatMap([config.tracerExportInterval, config.loggerExportInterval], (input) =>
@@ -129,9 +130,10 @@ export const layer = (config: MapleClientConfig): Layer.Layer<OtlpExporter.Flush
 			(telemetry) => {
 				// Best-effort: teardown must not crash on a session transport, nor wait on a slow collector.
 				const dispose = Effect.promise(() => telemetry.dispose().catch(() => undefined))
-				return config.shutdownTimeout === undefined
-					? dispose
-					: Effect.asVoid(Effect.timeoutOption(dispose, config.shutdownTimeout))
+				// Effect's exporters capped teardown at 3s; keep that bound unless the caller raises it.
+				return Effect.asVoid(
+					Effect.timeoutOption(dispose, config.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT),
+				)
 			},
 		).pipe(
 			Effect.map((telemetry) =>
