@@ -40,7 +40,7 @@ import { type LogBuffer, makeLogBuffer } from "../shared/flushable-logger.js"
 import { makeMetricBuffer } from "../shared/flushable-metrics.js"
 import { type CaptureExceptionOptions, makeSpanBuffer, type SpanBuffer } from "../shared/flushable-tracer.js"
 import { randomDouble } from "../shared/random.js"
-import type { MapleSpanOptions } from "../shared/span-options.js"
+import type { MapleSpanOptions, SpanFilterInput } from "../shared/span-options.js"
 import { nowMillis } from "../shared/time.js"
 import { SDK_VERSION } from "../version.js"
 import { browserDocument, browserNavigator, browserResourceAttributes } from "./browser-globals.js"
@@ -215,7 +215,16 @@ const buildBrowserAttributes = (config: MapleClientFlushableConfig): Record<stri
 	return attributes
 }
 
-export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => {
+export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => makeWith(config, {})
+
+/**
+ * The browser engine behind both client presets. `spanDefaults` carries what a preset
+ * fixes for its spans and does not expose, such as `Maple.layer`'s stack format.
+ */
+export const makeWith = (
+	config: MapleClientFlushableConfig,
+	spanDefaults: Pick<SpanFilterInput, "includeCauseInStack">,
+): FlushableTelemetry => {
 	const integration = integrationOf(config)
 	const endpoint = resolveIngestEndpoint({ endpoints: [config.endpoint], regions: [config.region] })
 	warnIfKeylessMapleIngest({
@@ -255,6 +264,7 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 	const reportDrop = makeDropReporter({ onDrop: config.onDrop, logPrefix: "[MapleClientSDK]" })
 	const spans: SpanBuffer = makeSpanBuffer({
 		...config,
+		...spanDefaults,
 		onFull: reportDrop("traces", "queue_full"),
 		watchConnection,
 	})
