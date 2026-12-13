@@ -11,7 +11,9 @@ on:
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-    cancel-in-progress: true
+    # Let the running main build reach the production gate. Only the newest pending push waits.
+    # A new commit on a PR can still cancel that PR's superseded checks.
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
     contents: read
