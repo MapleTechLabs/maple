@@ -13,6 +13,7 @@ import { AttachFlowCanvas } from "@maple/views/kit/flow/FlowCanvas"
 import { TrackResizeDrag } from "@maple/views/kit/Resizable"
 import { Array as Arr, Effect, Option, Record as Rec, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
+import { fleetDeployment } from "../../lab/deployments-fixture"
 import { MAP_RUNTIMES_BUNDLE } from "../../lab/service-map-runtimes-fixture"
 import { CloudflareStatsBox, MapBundleBox, PlanetScaleStatsBox } from "./data"
 import { NO_INPUTS, scopedRows, sourceGraphOf } from "./derive"
@@ -94,14 +95,21 @@ describe("service map reload", () => {
 		expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(
-						ServiceMapPageNoDeps,
-						serviceMapFixtureProps("org_acme", {}),
-					)
+					const base = serviceMapFixtureProps("org_acme", {})
+					const s = yield* HtmlScene.make(ServiceMapPageNoDeps, {
+						...base,
+						context: { ...base.context, canReadDeployments: true },
+					})
+					const bundle = new MapBundleBox(MAP_RUNTIMES_BUNDLE, {
+						...MAP_WINDOW,
+						deploymentEnv: "production",
+					})
+					const topology = [fleetDeployment(MAP_NOW)]
 					s.given({ ...init({}), map: Option.some(revealedMap()) })
 					s.loaded("windows", WINDOWS)
 						.loaded("facets", ["production", "staging"])
-						.loaded("bundle", new MapBundleBox(MAP_RUNTIMES_BUNDLE))
+						.loaded("bundle", bundle)
+						.loaded("topology", topology)
 						.loaded("cloudflare", new CloudflareStatsBox({ services: [] }))
 						.loaded("planetscaleStats", new PlanetScaleStatsBox({ databases: [] }))
 						.loaded("planetscaleInventory", [])
@@ -127,14 +135,26 @@ describe("service map reload", () => {
 					const nodes = s.all(Locator.attr("data-nodeid")).length
 					assert.isAbove(nodes, 0)
 
+					const wiring = "Deployment wiring · 1 confirmed · 1 declared only · 2 observed only"
+					s.expect(Locator.text(wiring)).toExist()
 					s.click(HtmlLocator.role("button", { name: "Reload" }))
 					s.expectExact(CompleteServiceMapReloadSpin, RefreshServiceMap)
 					s.resolve(RefreshServiceMap, Component.noop)
 					s.loaded("windows", WINDOWS).keepPending("facets")
+					s.loaded("topology", topology, { waiting: true })
+					s.expect(Locator.text(wiring + " · Refreshing…")).toExist()
+					s.loaded("bundle", bundle, { waiting: true }).loaded("topology", topology)
+					s.expect(Locator.text(wiring + " · Refreshing…")).toExist()
+					s.loaded("bundle", bundle)
+					s.expect(Locator.text(wiring)).toExist()
 					// The map stays drawn, and a repeat render reuses every node and edge.
 					assert.strictEqual(s.all(Locator.attr("data-nodeid")).length, nodes)
 					s.expectLazyReused()
 					s.resolve(CompleteServiceMapReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
+					s.props((props) => ({ ...props, search: { environment: "staging" } }))
+					s.loaded("topology", topology).loaded("bundle", bundle, { waiting: true })
+					s.expect(Locator.text(wiring + " · Refreshing…")).toBeAbsent()
+					s.expect(Locator.text(wiring)).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined())

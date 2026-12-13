@@ -96,6 +96,7 @@ export const ServiceMapDef = Html.component({
 		},
 		topology: {
 			query: ReadTopology,
+			dropPrevious: true,
 			args: ({ props, queries }) => {
 				const windows = windowsOf(queries.windows)
 				const environment = deploymentEnvOf(environmentOf(props, queries.facets))

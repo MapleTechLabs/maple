@@ -9,10 +9,16 @@ import { Badge, BadgeLink } from "@maple/views/kit/Display"
 import { compareTopology } from "../../kit/deployment-topology"
 import { DeploymentWiring } from "../../kit/DeploymentWiring"
 import { AppRoute, hrefOf } from "../../route"
-import type { ServiceMapQueries } from "./ServiceMapPage"
+import { deploymentEnvOf, selectedEnvironment } from "./derive"
+import { heldOf, windowsOf } from "./reads"
+import type { ServiceMapProps, ServiceMapQueries } from "./ServiceMapPage"
 import { ServiceMapMessage } from "./messages"
 
-export function DeclaredBindings(h: Html.H<ServiceMapMessage>, queries: ServiceMapQueries) {
+export function DeclaredBindings(
+	h: Html.H<ServiceMapMessage>,
+	props: ServiceMapProps,
+	queries: ServiceMapQueries,
+) {
 	if (AsyncResult.isFailure(queries.topology) && !queries.topology.waiting)
 		return Alert(h, { variant: "warn", size: "sm", className: "mb-3" }).children(
 			AlertDescription(h).children("Couldn't load deployment wiring."),
@@ -23,16 +29,17 @@ export function DeclaredBindings(h: Html.H<ServiceMapMessage>, queries: ServiceM
 				),
 			),
 		)
+	if (!AsyncResult.isSuccess(queries.topology) || !AsyncResult.isSuccess(queries.bundle)) return null
+	const { input, value: data } = queries.bundle.value
+	const window = windowsOf(queries.windows)?.window
 	if (
-		!AsyncResult.isSuccess(queries.topology) ||
-		!AsyncResult.isSuccess(queries.bundle) ||
-		queries.topology.waiting ||
-		queries.bundle.waiting
+		input.startTime !== window?.startTime ||
+		input.endTime !== window.endTime ||
+		input.deploymentEnv !== deploymentEnvOf(selectedEnvironment(props.search, heldOf(queries.facets)))
 	)
 		return null
 	const deployments = queries.topology.value
 	if (deployments.length === 0) return null
-	const data = queries.bundle.value.value
 	const { both, idle, observedOnly, quiet } = compareTopology(
 		deployments,
 		data.edges,
@@ -64,6 +71,7 @@ export function DeclaredBindings(h: Html.H<ServiceMapMessage>, queries: ServiceM
 					" declared only · " +
 					observedOnly.length +
 					" observed only",
+				queries.topology.waiting || queries.bundle.waiting ? " · Refreshing…" : null,
 			),
 		h.div.class("space-y-3 border-t p-3 max-h-96 overflow-auto").children(
 			Typography(h, { as: "p", tone: "muted" }).children(
@@ -85,26 +93,29 @@ export function DeclaredBindings(h: Html.H<ServiceMapMessage>, queries: ServiceM
 					)
 				: null,
 			...Arr.map(deployments, (d) =>
-				h.details.class("border-t pt-2").children(
-					h.summary
-						.class("cursor-pointer")
-						.children(
-							d.stack +
-								"/" +
-								d.stage +
-								" · " +
-								d.outcome +
-								" · " +
-								d.resource_count +
-								" resources",
-						),
-					BadgeLink(h, {
-						variant: "outline",
-						href: hrefOf(AppRoute.Deployments({ search: { id: d.id } })),
-						className: "my-2",
-					}).children("View deploy ↗"),
-					d.snapshot ? DeploymentWiring(h, d.snapshot) : null,
-				),
+				h.details
+					.key(d.id)
+					.class("border-t pt-2")
+					.children(
+						h.summary
+							.class("cursor-pointer")
+							.children(
+								d.stack +
+									"/" +
+									d.stage +
+									" · " +
+									d.outcome +
+									" · " +
+									d.resource_count +
+									" resources",
+							),
+						BadgeLink(h, {
+							variant: "outline",
+							href: hrefOf(AppRoute.Deployments({ search: { id: d.id } })),
+							className: "my-2",
+						}).children("View deploy ↗"),
+						d.snapshot ? DeploymentWiring(h, d.snapshot) : null,
+					),
 			),
 		),
 	)

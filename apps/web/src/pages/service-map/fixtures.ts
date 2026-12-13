@@ -71,7 +71,9 @@ const mapData = (answers: MapAnswers) =>
 		),
 		GetServiceMapFacets.toLayer(() => answered(answers.facets, (facets) => facets)),
 		ReadTopology.toLayer(() => Effect.succeed([fleetDeployment(MAP_NOW)])),
-		GetServiceMapBundle.toLayer(() => answered(answers.bundle, (bundle) => new MapBundleBox(bundle))),
+		GetServiceMapBundle.toLayer(({ input }) =>
+			answered(answers.bundle, (bundle) => new MapBundleBox(bundle, input)),
+		),
 		GetServiceMapCloudflare.toLayer(() => Effect.succeed(new CloudflareStatsBox({ services: [] }))),
 		GetServiceMapPlanetScale.toLayer(() => Effect.succeed(new PlanetScaleStatsBox({ databases: [] }))),
 		ListPlanetScaleInventory.toLayer(() => Effect.succeed([])),
