@@ -46,6 +46,7 @@ Oracle.test(
 - **calibration: name**: a planted wrong answer that the check must reject. Without one, a check
   too weak to fail would pass unnoticed. A corruption that returns a value equal to the observation
   fails as an ineffective calibration, apart from a check that accepts the wrong answer.
+- **mutant: name**: a planted wrong implementation (see below) that the law must catch.
 - **law definition**: present only when the definition is wrong (`work.ratio` below 1 or not
   finite, `states` without `reached`, a calibration naming no constructed history, and so on).
 
@@ -69,6 +70,38 @@ constructed edge `enters` to require specific states even when that edge runs on
 Set a calibration's `label` to verify which check rejects the planted fault; do so whenever the
 check combines several verdicts with `Oracle.first`, or another check may catch the fault for the
 wrong reason.
+
+### Planted mutants
+
+A calibration corrupts the observation, so it proves only that the check is not constant. It never
+shows that the histories reach a bug. `mutants` does: each entry is a wrong implementation, and its
+**mutant: name** test runs the law with `run` replaced and requires it to fail.
+
+```ts
+mutants: [
+	{ name: "between with an exclusive upper bound", run: (plan) => Effect.sync(() => wrongClassify(plan)) },
+	{ name: "shift cap off by one", run: wrongCap, caughtBy: "constructed" }, // 5,000 shifts: too slow to generate
+],
+```
+
+- By default the fixed-seed generated run must catch it, which proves the generator reaches the bug.
+  `caughtBy: "constructed"` accepts a constructed edge instead (also built edges on the fixed seed's
+  sampled bases); say why next to it. That test fails when the generated run catches the mutant
+  too, so the marker stays honest. `"either"` accepts both.
+- A survivor fails with "mutant X survived N generated histories on seed S": a gap in the generator.
+  Widen the arbitrary (weights, sizes, a targeted zone that plants the edge into random histories)
+  until it is caught. Any failure counts as caught: a violation, a defect or an error from `run`.
+- Mutant tests use the law's own runs and seed (never `ORACLE_*`), so they are a fixed proof; they
+  are never work-bound, and they stand down under a Stryker run, where they could only kill a code
+  mutant by accident. `testLayer` builds the layer fresh for each evaluation, `testIn` uses the shared
+  services and `fingerprint`, as for the law itself.
+- Build a mutant in the test file by wrapping the real code (change its input, its output, or one
+  helper it takes) or by re-implementing a small piece with one slip. Never edit production code.
+
+Effect's checker sizes generated arrays to about 10 elements whatever `maxLength` says. When a law
+needs long histories, give the array a `minLength`. And `Gen.oneOf(...manyBranches)` weighs every
+branch the same: spreading 70 function branches next to five structural ones drowns the structural
+ones; group them in one branch (`promql/src/print.oracle.test.ts`).
 
 ### Reaching states
 
@@ -197,31 +230,38 @@ eventual progress or the implementation matching the model.
 - Every law has at least one calibration.
 - Propose a new law (statement and authority) to the maintainers before building it.
 
-## Mutation runs (optional, local)
+## Mutation runs
 
-Use StrykerJS to find code changes that no law notices. It is not a dependency here. Run it from a
-scratch install, because Stryker needs TypeScript 5's JS API and this repo is on TypeScript 7. Pin
-version 10: `Work` reads Stryker 10's runtime header.
+Use StrykerJS to find code changes that no law notices. `scripts/oracle-mutation.sh` runs it over
+the file one law owns, with only that law's test file as the suite and the work bound judging:
+
+```bash
+scripts/oracle-mutation.sh packages/alerting-core src/oncall.effect-oracle.test.ts src/oncall.ts
+```
+
+The weekly `Oracle mutation` workflow runs the same script for every target in its matrix (package,
+law test file, owned file), keeps the HTML and JSON reports as an artifact, and caches Stryker's
+incremental file between runs, so a run only retests mutants whose code or tests changed. To cover
+another law, add a matrix entry.
+
+Stryker is not a dependency here. The script installs it in a scratch directory (`STRYKER_HOME`,
+default `/tmp/stryker`), because Stryker needs TypeScript 5's JS API and this repo is on TypeScript 7.
+It pins version 10: `Work` reads Stryker 10's runtime header. By hand:
 
 ```bash
 mkdir -p /tmp/stryker && cd /tmp/stryker && npm init -y >/dev/null
 npm i @stryker-mutator/core@10 @stryker-mutator/vitest-runner@10 @stryker-mutator/typescript-checker@10 typescript@5.9
 ```
 
-The config points `plugins` at each plugin's `dist/src/index.js`, and sets `testRunner: "vitest"`,
-`checkers: ["typescript"]`, `coverageAnalysis: "perTest"`, `mutate: ["src/oncall.ts"]` and a
-`vitest.configFile` that includes only the oracle file. Run it from the package directory, with a
-fresh work file:
-
-```bash
-rm -f /tmp/stryker/work.tsv
-MAPLE_ORACLE_WORK_FILE=/tmp/stryker/work.tsv node /tmp/stryker/node_modules/@stryker-mutator/core/bin/stryker.js run <config>
-```
-
+The config the script writes points `plugins` at each plugin's `dist/src/index.js`, and sets
+`testRunner: "vitest"`, `checkers: ["typescript"]`, `coverageAnalysis: "perTest"`, `mutate` and a
+`vitest.configFile` that includes only the law's test file. It runs Stryker from the package
+directory with a fresh work file (`MAPLE_ORACLE_WORK_FILE`).
 The TypeScript checker drops mutants that would not compile. A law with `work: { ratio }` records
 each judged test's work (site evaluations) in Stryker's dry run, then fails a mutant that does more
 than `ratio` times that work. So a dropped shortcut, which changes no answer, is still caught (see
 `Work.ts`). Under a mutant run, a missing work file, a malformed line or a judged test with no record
 fails the test instead of passing it. The count is process-wide, so judged tests run one at a time.
-On `oncall.ts` the work bound turns 27 survivors into 4: 215 killed, 180 not compiling, 6 never
-reached.
+On `oncall.ts` the work bound once turned 27 survivors into 4. A run in December 2026 (414 mutants,
+about a minute on a laptop): 221 killed, 6 survived, 6 never reached, 181 not compiling; score 94.85%
+(97.36% of covered).

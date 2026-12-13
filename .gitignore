@@ -87,3 +87,9 @@ scripts/seed-demo/.last-seed.json
 
 # Output of `bun run --cwd apps/landing screenshots:thread`
 /feature-thread/
+
+# Oracle mutation runs (scripts/oracle-mutation.sh)
+.stryker-reports/
+.stryker-tmp/
+stryker.oracle.config.json
+vitest.oracle-mutation.config.mts
