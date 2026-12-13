@@ -1,5 +1,13 @@
-import { Array as Arr, Config, Effect, Option, Redacted, Record as Rec, String as Str } from "effect"
-
+import {
+	Array as Arr,
+	Config,
+	Effect,
+	Number as Num,
+	Option,
+	Record as Rec,
+	Redacted,
+	String as Str,
+} from "effect"
 import { trySyncOrUndefined } from "../shared/try-sync.js"
 
 /**
@@ -117,7 +125,7 @@ export const parseOtelResourceAttributes = (input: string): Record<string, strin
 		const eq = found.value
 		const key = Str.trim(Str.slice(0, eq)(pair))
 		if (!key) continue
-		const raw = Str.trim(Str.slice(eq + 1)(pair))
+		const raw = Str.trim(Str.slice(Num.increment(eq))(pair))
 		// The spec allows URL-encoded values but doesn't require them, so a literal
 		// `%` in the value is a decode failure and the raw string is the answer.
 		result[key] = trySyncOrUndefined(() => decodeURIComponent(raw)) ?? raw
@@ -219,7 +227,7 @@ export const parseOtlpHeaders = (
 ): Record<string, string> => {
 	const parsed = Rec.mapKeys(parseOtelResourceAttributes(input), (name) => Str.toLowerCase(name))
 	const valid = Rec.filter(parsed, (value, name) => HEADER_NAME.test(name) && HEADER_VALUE.test(value))
-	const skipped = Rec.size(parsed) - Rec.size(valid)
+	const skipped = Num.subtract(Rec.size(parsed), Rec.size(valid))
 	if (skipped > 0) {
 		warn(
 			`[MapleServerSDK] OTEL_EXPORTER_OTLP_HEADERS: skipped ${skipped} header(s) with an invalid name or value.`,

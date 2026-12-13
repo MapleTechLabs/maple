@@ -4,7 +4,6 @@ import {
 	type Attributes,
 	type Context,
 	context as contextApi,
-	diag,
 	INVALID_SPAN_CONTEXT,
 	isSpanContextValid,
 	type Link,
@@ -185,10 +184,36 @@ class MultiSpanProcessor implements SpanProcessor {
 		for (const processor of this.processors) processor.onEnd(span)
 	}
 
+	/** Flush every processor; one that has not finished within 30s fails the flush. */
 	async forceFlush(): Promise<void> {
-		await Promise.all(this.processors.map((processor) => processor.forceFlush())).catch(
-			(error: unknown) => diag.error("MultiSpanProcessor: forceFlush failed", error),
+		const results = await Promise.all(
+			this.processors.map(
+				(processor) =>
+					new Promise<unknown>((resolve) => {
+						const timer = setTimeout(
+							() =>
+								resolve(
+									new Error(
+										`Span processor did not complete within ${FLUSH_TIMEOUT_MS} ms`,
+									),
+								),
+							FLUSH_TIMEOUT_MS,
+						)
+						processor.forceFlush().then(
+							() => {
+								clearTimeout(timer)
+								resolve(undefined)
+							},
+							(error: unknown) => {
+								clearTimeout(timer)
+								resolve(error ?? new Error("forceFlush failed"))
+							},
+						)
+					}),
+			),
 		)
+		const errors = results.filter((result) => result !== undefined)
+		if (errors.length > 0) return Promise.reject(errors)
 	}
 
 	async shutdown(): Promise<void> {
@@ -229,36 +254,8 @@ export class TracerProvider implements ApiTracerProvider {
 		return tracer
 	}
 
-	/** Flush every processor; one that has not finished within 30s fails the flush. */
-	async forceFlush(): Promise<void> {
-		const results = await Promise.all(
-			this.processor.processors.map(
-				(processor) =>
-					new Promise<unknown>((resolve) => {
-						const timer = setTimeout(
-							() =>
-								resolve(
-									new Error(
-										`Span processor did not complete within ${FLUSH_TIMEOUT_MS} ms`,
-									),
-								),
-							FLUSH_TIMEOUT_MS,
-						)
-						processor.forceFlush().then(
-							() => {
-								clearTimeout(timer)
-								resolve(undefined)
-							},
-							(error: unknown) => {
-								clearTimeout(timer)
-								resolve(error ?? new Error("forceFlush failed"))
-							},
-						)
-					}),
-			),
-		)
-		const errors = results.filter((result) => result !== undefined)
-		if (errors.length > 0) return Promise.reject(errors)
+	forceFlush(): Promise<void> {
+		return this.processor.forceFlush()
 	}
 
 	shutdown(): Promise<void> {

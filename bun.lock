@@ -813,6 +813,7 @@
         "@types/react": "catalog:react",
         "@types/react-dom": "catalog:react",
         "@vitest/browser-playwright": "catalog:",
+        "effect": "catalog:effect",
         "playwright": "catalog:",
         "react": "catalog:react",
         "react-dom": "catalog:react",

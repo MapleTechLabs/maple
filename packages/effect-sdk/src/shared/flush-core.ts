@@ -6,11 +6,21 @@
 // resolution (env-lazy on Workers, env-auto-detect on Node, programmatic in the
 // browser) and its transport (plain `fetch` vs `fetch(keepalive)`); everything
 // downstream of a resolved endpoint lives here.
-import { Cause, Effect, Redacted, Result, Array as Arr, Record as Rec, String as Str } from "effect"
 import { isMapleIngestEndpoint } from "@maple/browser-session/region"
+import {
+	Array as Arr,
+	Cause,
+	Effect,
+	Number as Num,
+	Record as Rec,
+	Redacted,
+	Result,
+	String as Str,
+} from "effect"
 import type { LogBuffer, LogRecord } from "./flushable-logger.js"
 import type { MetricBuffer } from "./flushable-metrics.js"
 import type { OtlpSpan, SpanBuffer } from "./flushable-tracer.js"
+import { millisToNanos, nowMillis } from "./time.js"
 
 /** Disable a signal for this long after a failed POST so a broken collector isn't hammered. */
 const COOLDOWN_MS = 60_000
@@ -224,7 +234,7 @@ const flushSignal = async <A>(args: {
 	const { url, headers, buffer, body, state, signal, transport, logPrefix, mode } = args
 	const ignoreCooldown = mode._tag === "Unload" || mode._tag === "Final"
 	// Silent: the failure line already announced the cooldown, and this runs on every flush tick.
-	if (!ignoreCooldown && state.disabledUntil > 0 && Date.now() < state.disabledUntil) return
+	if (!ignoreCooldown && state.disabledUntil > 0 && nowMillis() < state.disabledUntil) return
 	state.disabledUntil = 0
 	// A purge (consent withdrawn) while the POST is out bumps the epoch, so a failed batch stays dropped.
 	const drainedAt = buffer.epoch()
@@ -268,8 +278,8 @@ const flushSignal = async <A>(args: {
 		Arr.flatMap(failed.reverse(), ({ chunk }) => chunk),
 		drainedAt,
 	)
-	state.disabledUntil = Date.now() + COOLDOWN_MS
-	state.failures += 1
+	state.disabledUntil = Num.sum(nowMillis(), COOLDOWN_MS)
+	state.failures = Num.increment(state.failures)
 	// Once per outage: an endpoint a browser blocks fails every cooldown for the whole session.
 	if (state.failures === 1) {
 		console.error(
@@ -297,10 +307,12 @@ const newestFirst = <A>(
 	let bytes = envelope
 	while (start > 0) {
 		// +1 for the comma that joins it to the tail.
-		const next = size(items.slice(start - 1, start)) - envelope + 1
-		if (bytes + next > maxBytes) break
-		bytes += next
-		start -= 1
+		const previous = Num.decrement(start)
+		const itemBytes = Num.subtract(size(items.slice(previous, start)), envelope)
+		const next = Num.sum(bytes, Num.increment(itemBytes))
+		if (next > maxBytes) break
+		bytes = next
+		start = previous
 	}
 	return start > 0 && start < items.length ? [items.slice(start), items.slice(0, start)] : [items]
 }
@@ -512,7 +524,7 @@ const metricAttributes = (
 ]
 
 const makeMetricsBody = (snapshots: ReadonlyArray<MetricSnapshot>, r: Resolved) => {
-	const timestamp = (BigInt(Date.now()) * 1_000_000n).toString()
+	const timestamp = String(millisToNanos(nowMillis()))
 	const metrics: Array<Record<string, unknown>> = []
 
 	for (const snapshot of snapshots) {
@@ -569,11 +581,11 @@ const makeMetricsBody = (snapshots: ReadonlyArray<MetricSnapshot>, r: Resolved) 
 				let previous = 0
 				const finiteBuckets = Arr.filter(snapshot.state.buckets, ([bound]) => Number.isFinite(bound))
 				const bucketCounts = Arr.map(finiteBuckets, ([, cumulative]) => {
-					const count = cumulative - previous
+					const count = Num.subtract(cumulative, previous)
 					previous = cumulative
 					return String(count)
 				})
-				bucketCounts.push(String(snapshot.state.count - previous))
+				bucketCounts.push(String(Num.subtract(snapshot.state.count, previous)))
 				metrics.push({
 					...base,
 					histogram: {

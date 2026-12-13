@@ -1,7 +1,7 @@
 // Copies allowlisted W3C Baggage entries onto a span as attributes (`baggageAttributes`).
 // Opt-in and by allowlist: baggage travels between services and can carry user data, so
 // nothing is stored unless its key was named.
-import { Context, Fiber, Option, Predicate, Array as Arr, String as Str } from "effect"
+import { Array as Arr, Context, Fiber, Number as Num, Option, Predicate, String as Str } from "effect"
 import { trySyncOrUndefined } from "./try-sync.js"
 
 // Effect's `HttpTraceContext.CurrentBaggage` (effect 4.1.8+) and `HttpServerRequest`, addressed
@@ -32,7 +32,7 @@ const headerValues = (header: string): ReadonlyMap<string, string> => {
 		const found = Str.indexOf("=")(pair)
 		if (Option.isNone(found)) return
 		const key = Str.trim(Str.slice(0, found.value)(pair))
-		const raw = Str.trim(Str.slice(found.value + 1)(pair))
+		const raw = Str.trim(Str.slice(Num.increment(found.value))(pair))
 		if (key) values.set(key, trySyncOrUndefined(() => decodeURIComponent(raw)) ?? raw)
 	})
 	return values
