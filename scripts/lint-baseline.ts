@@ -1,24 +1,22 @@
 #!/usr/bin/env bun
 /**
- * Rewrites scripts/oxlint-plugins/ui-kit-baseline.json: the per-file counts the kit-first lint
- * rules (scripts/oxlint-plugins/ui-kit-rules.mjs, consistency-rules.mjs, ratchet.mjs) still
- * tolerate. Run it after fixing violations; lint reports a file whose count dropped until the
- * baseline follows.
- *
- * The baseline only shrinks: an entry that would grow, or a new file, fails unless you pass
- * `--allow-increase` (for a rule landing, never for new code).
+ * Recount per-file violations after a cleanup. Run `bun run lint:ui-baseline` or
+ * `bun run lint:effect-numbers-baseline`. Increases require --allow-increase when
+ * introducing a rule. New files have an allowance of zero.
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Schema, Array as Arr, Number as Num, Record as Rec, String as Str } from "effect"
 
 const encodeJsonTabbed = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: "\t" }))
 
 const root = join(import.meta.dir, "..")
-const baselineFile = join(root, "scripts/oxlint-plugins/ui-kit-baseline.json")
+const group = process.argv[2]
+if (group !== "ui-kit" && group !== "effect-numbers") throw new Error("Expected ui-kit or effect-numbers")
+const baselineFile = join(root, "scripts/oxlint-plugins", `${group}-baseline.json`)
 const allowIncrease = process.argv.includes("--allow-increase")
 
-const RULES = [
+const uiRules = [
 	"empty-copy",
 	"kit-class-layout-only",
 	"no-arbitrary-spacing",
@@ -41,20 +39,27 @@ const RULES = [
 	"ui-copy",
 ]
 
+const RULES = group === "ui-kit" ? uiRules : ["no-native-arithmetic", "no-native-date", "no-native-math"]
+const targets =
+	group === "ui-kit"
+		? ["apps/web/src", "apps/local-ui/src", "packages/views/src", "packages/ui/src"]
+		: ["alchemy.run.ts", "scripts", "test", "apps", "packages", "lib", "examples"]
+const flag = group === "ui-kit" ? "MAPLE_UI_BASELINE" : "MAPLE_EFFECT_NUMBERS_BASELINE"
 const lint = Bun.spawnSync(
+	// This count uses the base config. Directives for type-aware rules are only used by CI's full config.
 	[
 		"./node_modules/.bin/oxlint",
 		"-c",
 		".oxlintrc.json",
+		"--report-unused-disable-directives-severity",
+		"off",
 		"--format",
 		"json",
-		"apps/web/src",
-		"apps/local-ui/src",
-		"packages/views/src",
-		"packages/ui/src",
+		...targets,
 	],
-	{ cwd: root, env: { ...process.env, MAPLE_UI_BASELINE: "off" }, stdout: "pipe", stderr: "inherit" },
+	{ cwd: root, env: { ...process.env, [flag]: "off" }, stdout: "pipe", stderr: "inherit" },
 )
+if (lint.exitCode !== 0 && lint.exitCode !== 1) process.exit(1)
 const Report = Schema.Struct({
 	diagnostics: Schema.Array(
 		Schema.Struct({ code: Schema.optional(Schema.String), filename: Schema.String }),
@@ -65,11 +70,12 @@ const { diagnostics } = Schema.decodeSync(Schema.fromJsonString(Report))(lint.st
 
 const counts: Record<string, Record<string, number>> = Rec.fromEntries(Arr.map(RULES, (rule) => [rule, {}]))
 for (const { code, filename } of diagnostics) {
-	const rule = code?.match(/^maple\((.+)\)$/)?.[1]
+	if (code === undefined) throw new Error(`Cannot count violations in ${filename}`)
+	const rule = code.match(/^maple\((.+)\)$/)?.[1]
 	const ruleCounts = rule === undefined ? undefined : counts[rule]
 	if (rule === undefined || !RULES.includes(rule) || ruleCounts === undefined) continue
 	const normalized = filename.replaceAll("\\", "/")
-	ruleCounts[normalized] = (ruleCounts[normalized] ?? 0) + 1
+	ruleCounts[normalized] = Num.increment(ruleCounts[normalized] ?? 0)
 }
 
 const previous = Schema.decodeSync(Schema.fromJsonString(Baseline))(readFileSync(baselineFile, "utf8"))
@@ -83,11 +89,9 @@ const grew = Arr.flatMap(RULES, (rule) =>
 	),
 )
 if (grew.length > 0 && !allowIncrease) {
-	console.error(
-		"These files gained kit-rule violations. Fix them (use the kit component the lint message names) instead of growing the baseline:\n",
-	)
+	console.error("These files gained violations. Fix them before lowering the baseline.\n")
 	for (const line of grew.slice(0, 40)) console.error(line)
-	if (grew.length > 40) console.error(`  … and ${grew.length - 40} more`)
+	if (grew.length > 40) console.error(`  … and ${Num.subtract(grew.length, 40)} more`)
 	process.exit(1)
 }
 
@@ -100,5 +104,5 @@ const sorted = Rec.fromEntries(
 writeFileSync(baselineFile, `${encodeJsonTabbed(sorted)}\n`)
 
 const total = (record: typeof Baseline.Type) =>
-	Arr.reduce(Rec.values(record), 0, (sum, files) => sum + Arr.reduce(Rec.values(files), 0, (a, b) => a + b))
-console.log(`ui-kit baseline: ${total(previous)} → ${total(sorted)} tolerated violations`)
+	Arr.reduce(Rec.values(record), 0, (sum, files) => Num.sum(sum, Num.sumAll(Rec.values(files))))
+console.log(`${group} baseline: ${total(previous)} → ${total(sorted)} tolerated violations`)

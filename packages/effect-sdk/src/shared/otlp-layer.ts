@@ -4,7 +4,7 @@
 // stock `OtlpTracer` has no hook to drop or reclassify spans, so traces go
 // through the same Maple tracer the flushable presets use, pushed into Effect's
 // own `OtlpExporter` (same batching, interval, retry back-off, shutdown flush).
-import { Duration, Effect, Layer, Tracer } from "effect"
+import { Duration, Effect, Layer, Number as Num, Tracer } from "effect"
 import { type Headers, HttpClientRequest } from "effect/http"
 import type { HttpClient } from "effect/http"
 import { OtlpExporter, OtlpLogger, OtlpMetrics, OtlpResource, OtlpSerialization } from "effect/observability"
@@ -44,9 +44,6 @@ export interface ExportDrop {
 	readonly total: number
 }
 
-/** The order of magnitude of a running total, -1 before anything was dropped. */
-const magnitude = (n: number) => (n === 0 ? -1 : Math.floor(Math.log10(n)))
-
 /**
  * The per-signal `onDrop` handed to Effect's exporters. Without a caller hook it warns on
  * `console` (not the Effect logger, whose queue may be the full one) when the running total
@@ -54,12 +51,16 @@ const magnitude = (n: number) => (n === 0 ? -1 : Math.floor(Math.log10(n)))
  */
 export const makeDropReporter = (options: Pick<OtlpLayerOptions, "onDrop" | "logPrefix">) => {
 	const totals = { traces: 0, logs: 0 }
+	const nextWarning = { traces: 1, logs: 1 }
 	return (signal: ExportDrop["signal"]) => (count: number) => {
-		const before = totals[signal]
-		const total = before + count
+		const total = Num.sum(totals[signal], count)
 		totals[signal] = total
 		if (options.onDrop !== undefined) return options.onDrop({ signal, count, total })
-		if (magnitude(total) > magnitude(before)) {
+		if (total >= nextWarning[signal]) {
+			// One batch can cross several thresholds.
+			while (nextWarning[signal] <= total && Number.isFinite(nextWarning[signal])) {
+				nextWarning[signal] = Num.multiply(nextWarning[signal], 10)
+			}
 			console.warn(
 				`${options.logPrefix} export queue full: ${signal === "traces" ? "spans" : "log records"} dropped, ${total} so far. Raise \`maxQueueSize\` or check that the ingest endpoint is reachable.`,
 			)

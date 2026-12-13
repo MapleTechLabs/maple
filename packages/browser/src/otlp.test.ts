@@ -1,8 +1,14 @@
 // SAFETY-FILE: JSON parsed in this test is the OTLP body the exporter under test serialized.
-import { OTLP_UNLOAD_TAIL_BYTES, postToIngest } from "@maple/browser-session"
+import {
+	configurePrivacy,
+	resetConsentForTests,
+	setConsent,
+	OTLP_UNLOAD_TAIL_BYTES,
+	postToIngest,
+} from "@maple/browser-session"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetKeepaliveBudgetForTests } from "../../browser-session/src/platform/transport"
-import { attachSpanStash, OfflineSpanExporter, resetOfflineForTests } from "./offline"
+import { attachSpanStash, stashSpans, resetOfflineForTests } from "./offline"
 import { flushUnloading, newestFirstOnExit, OtlpExporter } from "./otlp"
 import { JsonTraceSerializer } from "./sdk/otlp-json"
 import type { ReadableSpan } from "./sdk/span"
@@ -77,11 +83,13 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 	resetKeepaliveBudgetForTests()
 	resetOfflineForTests()
+	resetConsentForTests()
 	sent.length = 0
 	answers = [200]
 })
 
-const otlp = () => new OtlpExporter<ReadableSpan>(TRACES, { authorization: "Bearer k" }, JsonTraceSerializer)
+const otlp = (stash?: typeof stashSpans) =>
+	new OtlpExporter<ReadableSpan>(TRACES, { authorization: "Bearer k" }, JsonTraceSerializer, stash)
 
 /** Export one batch, collecting every result the exporter reports for it. */
 const exportBatch = (
@@ -123,6 +131,34 @@ describe("OtlpExporter", () => {
 		// The session's rows still have the rest of the 48 KiB budget.
 		void postToIngest("https://ingest.test/v1/sessionReplays/meta", {}, "x".repeat(16 * KIB), true)
 		expect(sent.at(-1)?.keepalive).toBe(true)
+	})
+
+	it.each([false, true])("discards a retry after withdrawal (re-grant: %s)", async (regrant) => {
+		vi.useFakeTimers()
+		configurePrivacy({ requireConsent: true })
+		setConsent(true)
+		answers = [503, 200]
+		const results = exportBatch(otlp(), spans(1))
+		await vi.advanceTimersByTimeAsync(100)
+		setConsent(false)
+		if (regrant) setConsent(true)
+		await vi.advanceTimersByTimeAsync(2_000)
+		expect(sent).toHaveLength(1)
+		expect(results).toEqual([{ code: 0 }])
+	})
+
+	it("does not stash an in-flight failure under a later grant", async () => {
+		configurePrivacy({ requireConsent: true })
+		setConsent(true)
+		const stash = vi.fn()
+		attachSpanStash(stash)
+		answers = [400]
+		const exporter = otlp(stashSpans)
+		exportBatch(exporter, spans(1))
+		setConsent(false)
+		setConsent(true)
+		await exporter.shutdown()
+		expect(stash).not.toHaveBeenCalled()
 	})
 
 	it("reports a rejected batch once, without retrying it", async () => {
@@ -207,7 +243,7 @@ describe("OtlpExporter", () => {
 		vi.useFakeTimers()
 		const stashed: string[][] = []
 		attachSpanStash((batch) => stashed.push(names(batch)))
-		const exporter = new OfflineSpanExporter(otlp())
+		const exporter = otlp(stashSpans)
 
 		answers = [503, 200]
 		exportBatch(exporter, spans(1))
@@ -351,7 +387,7 @@ describe("newestFirstOnExit", () => {
 		attachSpanStash((part) => stashed.push(names(part)))
 		answers = [200, 400]
 		const batch = spans(60, KIB)
-		const exporter = newestFirstOnExit(new OfflineSpanExporter(otlp()), JsonTraceSerializer)
+		const exporter = newestFirstOnExit(otlp(stashSpans), JsonTraceSerializer)
 		let results: Array<{ code: number; error?: Error }> = []
 		flushUnloading(() => {
 			results = exportBatch(exporter, batch)

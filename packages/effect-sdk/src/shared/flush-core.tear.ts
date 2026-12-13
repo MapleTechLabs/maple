@@ -1,5 +1,5 @@
 import * as Oracle from "@maple/oracle/simulation"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr, Number as Num, Order } from "effect"
 import { makeSerializedFlush } from "./flush-core"
 
 type Action = { Flush: { urgent: boolean; stuck: boolean } } | { Wait: { ms: number } }
@@ -18,7 +18,8 @@ const open = (parallel: boolean) => {
 		started,
 		send(urgent: boolean, stuck: boolean) {
 			const run = parallel ? drain : urgent ? queue.now : queue
-			void run(++issued, stuck)
+			issued = Num.increment(issued)
+			void run(issued, stuck)
 		},
 	}
 }
@@ -57,13 +58,13 @@ export default Oracle.simulate({
 	],
 	step(state, action) {
 		if ("Wait" in action) {
-			state.now += action.Wait.ms
+			state.now = Num.sum(state.now, action.Wait.ms)
 			return
 		}
 		const { urgent, stuck } = action.Flush
-		const start = urgent ? state.now : Math.max(state.now, state.available)
-		state.starts.push({ id: state.starts.length + 1, time: start })
-		state.available = Math.max(state.available, start + (stuck ? 15000 : 0))
+		const start = urgent ? state.now : Num.max(state.now, state.available)
+		state.starts.push({ id: Num.increment(state.starts.length), time: start })
+		state.available = Num.max(state.available, Num.sum(start, stuck ? 15000 : 0))
 	},
 	expected: (state) => {
 		const due = Arr.filter(state.starts, (entry) => entry.time <= state.now)
