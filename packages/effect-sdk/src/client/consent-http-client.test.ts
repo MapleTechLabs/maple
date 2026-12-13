@@ -40,12 +40,11 @@ describe("consent OTLP transport", () => {
 	})
 
 	it("removes spans captured before the current grant", () => {
-		vi.useFakeTimers()
-		vi.setSystemTime(new Date("2026-08-02T12:00:00Z"))
+		vi.useFakeTimers({ now: 1_800_000_000_000 })
 		configurePrivacy({ requireConsent: true })
-		const beforeGrant = BigInt(Date.now() - 1_000) * 1_000_000n
+		const beforeGrant = 1_799_999_999_000_000_000n
 		setConsent(true)
-		const afterGrant = BigInt(Date.now() + 1) * 1_000_000n
+		const afterGrant = 1_800_000_000_001_000_000n
 		const filtered = filterOtlpRequestForConsent(
 			traceRequest([
 				{ name: "before", startTimeUnixNano: beforeGrant.toString() },
@@ -60,16 +59,15 @@ describe("consent OTLP transport", () => {
 	})
 
 	it("removes spans from a previous grant after a revoke/re-grant cycle", () => {
-		vi.useFakeTimers()
-		vi.setSystemTime(new Date("2026-08-02T12:00:00Z"))
+		vi.useFakeTimers({ now: 1_800_000_000_000 })
 		configurePrivacy({ requireConsent: true })
 		setConsent(true)
-		const duringFirstGrant = BigInt(Date.now() + 1) * 1_000_000n
+		const duringFirstGrant = 1_800_000_000_001_000_000n
 
 		setConsent(false)
 		vi.advanceTimersByTime(60_000)
 		setConsent(true)
-		const afterReGrant = BigInt(Date.now() + 1) * 1_000_000n
+		const afterReGrant = 1_800_000_060_001_000_000n
 
 		// A revoke is a request to forget, so the re-grant must not release what
 		// the earlier grant produced — the boundary moves forward, it does not
@@ -91,11 +89,11 @@ describe("consent OTLP transport", () => {
 		vi.useFakeTimers({ now: 1_800_000_000_000 })
 		configurePrivacy({ requireConsent: true })
 		setConsent(true)
-		const sameTick = BigInt(Date.now()) * 1_000_000n
-		const old = traceRequest([{ name: "before", startTimeUnixNano: String(sameTick + 999_999n) }])
+		const sameTick = "1800000000000000000"
+		const old = traceRequest([{ name: "before", startTimeUnixNano: "1800000000000999999" }])
 		const logs = HttpClientRequest.post("https://collector.test/v1/logs").pipe(
 			HttpClientRequest.bodyJsonUnsafe({
-				resourceLogs: [{ scopeLogs: [{ logRecords: [{ timeUnixNano: String(sameTick) }] }] }],
+				resourceLogs: [{ scopeLogs: [{ logRecords: [{ timeUnixNano: sameTick }] }] }],
 			}),
 		)
 		setConsent(false)
@@ -107,7 +105,7 @@ describe("consent OTLP transport", () => {
 				traceRequest([
 					{
 						name: "after",
-						startTimeUnixNano: String(sameTick + 1_000_000n),
+						startTimeUnixNano: "1800000000001000000",
 					},
 				]),
 				true,

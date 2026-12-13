@@ -4,14 +4,27 @@
 // resource, and headers are NOT baked in here — the caller (the Cloudflare,
 // server, or client flushable preset) resolves them and POSTs the drained
 // buffer on `flush`, so the layer itself can be constructed without I/O.
-import { Cause, Context, Exit, Layer, Option, Predicate, Tracer, Array as Arr, Record as Rec } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Context,
+	Exit,
+	Layer,
+	Number as Num,
+	Option,
+	Predicate,
+	Record as Rec,
+	Tracer,
+} from "effect"
 import * as ErrorReporter from "effect/ErrorReporter"
-import * as OtlpResource from "effect/observability/OtlpResource"
 import type { ExtractTag } from "effect/Types"
+import * as OtlpResource from "effect/observability/OtlpResource"
 import { copyBaggageAttributes } from "./baggage-attributes.js"
 import { type CaptureEvent, type CaptureState, holdsItems, nextCapture } from "./capture-state.js"
 import type { HeadSampler } from "./head-sampler.js"
+import { generateId } from "./random.js"
 import { resolveSpanFilter, type SpanFilter, type SpanFilterInput } from "./span-options.js"
+import { millisToNanos, nowMillis } from "./time.js"
 
 export interface CaptureExceptionOptions {
 	/** Span name. Default `"exception"`. */
@@ -208,7 +221,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 	const exportFn = (span: SpanImpl, connectionLost?: () => string | undefined) => {
 		if (capture !== "Open") return
 		if (connectionLost !== undefined && connectionLost() === undefined && isTransportFailure(span)) {
-			if (buffer.length + unsettled.length >= MAX_BUFFER) return
+			if (Num.sum(buffer.length, unsettled.length) >= MAX_BUFFER) return
 			unsettled.push([span, connectionLost])
 			if (unsettled.length === 1) setTimeout(settle, 0)
 			return
@@ -221,7 +234,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		if (holdsItems(capture)) return
 		buffer = []
 		unsettled = []
-		epoch += 1
+		epoch = Num.increment(epoch)
 	}
 
 	const tracer = makeMapleTracer(filter, exportFn, options.watchConnection, () =>
@@ -233,7 +246,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		captureOptions: CaptureExceptionOptions = {},
 	): CapturedExceptionSpan | undefined => {
 		if (capture !== "Open") return undefined
-		const now = BigInt(Date.now()) * 1_000_000n
+		const now = millisToNanos(nowMillis())
 		const span = makeSpan({
 			name: captureOptions.name ?? "exception",
 			parent: Option.none(),
@@ -265,7 +278,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		},
 		setDisabled: (value) => transition(value ? "disable" : "enable"),
 		seal: () => transition("seal"),
-		size: () => buffer.length + unsettled.length,
+		size: () => Num.sum(buffer.length, unsettled.length),
 	}
 }
 
@@ -322,13 +335,6 @@ const makeSpan = (options: {
 	;(self as { spanId: string }).spanId = generateId(16)
 	;(self as { events: unknown[] }).events = []
 	return self
-}
-
-const generateId = (len: number): string => {
-	const chars = "0123456789abcdef"
-	let result = ""
-	for (let i = 0; i < len; i++) result += chars[Math.floor(Math.random() * chars.length)]
-	return result
 }
 
 // A span whose failure is caused *entirely* by anticipated errors (no

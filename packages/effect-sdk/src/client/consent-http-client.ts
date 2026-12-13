@@ -1,8 +1,8 @@
 import { consentAllowedSince, hasConsent, requiresConsent } from "@maple/browser-session"
-import { Effect, Layer, Array as Arr, String as Str } from "effect"
-
-import { trySyncOrUndefined } from "../shared/try-sync.js"
+import { Array as Arr, Effect, Layer, Number as Num, String as Str } from "effect"
 import { FetchHttpClient, HttpBody, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { millisToNanos } from "../shared/time.js"
+import { trySyncOrUndefined } from "../shared/try-sync.js"
 
 /**
  * Only timestamps are modeled; all other OTLP fields pass through via spreads.
@@ -102,7 +102,7 @@ export const filterOtlpRequestForConsent = (
 		// These records are already serialized. A timestamp within the grant's
 		// millisecond could be from either side of the transition. Zero means
 		// capture was allowed from startup and no transition has occurred.
-		const threshold = since === 0 ? 0n : (BigInt(Math.trunc(since)) + 1n) * 1_000_000n
+		const threshold = since === 0 ? 0n : millisToNanos(Num.increment(since))
 		const filtered = Str.endsWith("/v1/traces")(request.url)
 			? pruneTraces(decoded, threshold)
 			: Str.endsWith("/v1/logs")(request.url)
