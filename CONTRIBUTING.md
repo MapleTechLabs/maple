@@ -367,6 +367,9 @@ The graph's Findings tab covers the whole workspace. Use `--html --tree ErrorsSe
 the report directly on a particular service. The report includes repository paths, service keys
 and audit metadata, so keep it private if those are sensitive.
 
+To test the generated report offline, install Chromium once with `bun run playwright install chromium`
+and run `bun test scripts/effect-audit.browser.test.ts`.
+
 The report points to route, handler and MCP code that accesses storage directly, repositories
 that depend on services, overlapping writes to Maple tables, and dependency cycles. It recognizes
 repository names ending in `Repository`, `Repo` or `Store`. The split check flags 10 or more distinct

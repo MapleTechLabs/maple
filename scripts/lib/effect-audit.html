@@ -907,9 +907,7 @@
 				if (!list.length) rows.append(element("p", "No " + tab.toLowerCase() + " found.", "muted"))
 				for (const item of list.slice(page, page + pageSize)) {
 					const s = byId.get(item.serviceId)
-					const row = s
-						? button("", () => visit(s.id, item.rule ? item : undefined), "row")
-						: element("div", "", "row")
+					const row = s ? button("", () => visit(s.id, item), "row") : element("div", "", "row")
 					if (item.rule && (selectedSite?.rule ? selectedSite === item : s === current))
 						row.setAttribute("aria-current", "true")
 					if (item.rule === "split") {
@@ -1059,13 +1057,10 @@
 						: [...n.children]
 				for (const option of $("measure").options) option.disabled = !value(n, option.value)
 				if (!weight(n)) $("measure").value = "files"
-				entries.sort(
-					(a, b) => weight(b) - weight(a) || b.files - a.files || a.path.localeCompare(b.path),
-				)
 				$("measure").disabled = entries.length === 0
 				$("atlas").hidden = $("legend").hidden = entries.length === 0
 				$("coverage").textContent = summary(n)
-				drawMap()
+				sizeMap()
 				showRows(
 					entries.length
 						? "files"
@@ -1078,7 +1073,16 @@
 									: "files",
 				)
 			}
-			$("measure").onchange = () => selectPath(scope)
+			function sizeMap() {
+				entries.sort(
+					(a, b) => weight(b) - weight(a) || b.files - a.files || a.path.localeCompare(b.path),
+				)
+				drawMap()
+			}
+			$("measure").onchange = () => {
+				sizeMap()
+				renderRows()
+			}
 			function drawMap() {
 				const box = $("atlas")
 				if (!box.clientWidth) return
