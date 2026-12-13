@@ -19,3 +19,8 @@ can no longer reach cleanup fails this test.
 The implementation replays live in `packages/backend/src/services/alerts/`. See
 `AlertsService.delivery-races.test.ts` for the long send, failed renewals, failed finalize
 and flap suppression cases, and `AlertsService.flows.test.ts` for act fencing.
+
+`AlertsService.delivery-conform.test.ts` replays delivery lease paths (`Shipped` walks and
+the `StalledFinalize` trace) against two real workers with `Conform.check`. The stalled write
+double-sends there too. A stopped send is retried a minute later, while the model allows a
+reclaim at lease expiry. The all-clear model is not replayed yet.
