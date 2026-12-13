@@ -25,6 +25,10 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 home=${STRYKER_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/maple-stryker}
 incremental=${STRYKER_INCREMENTAL:-$out/incremental.json}
+# Absolute from the caller's directory: later steps run in other directories.
+mkdir -p "$home" "$(dirname "$incremental")"
+home=$(cd "$home" && pwd)
+incremental=$(cd "$(dirname "$incremental")" && pwd)/$(basename "$incremental")
 
 # Stryker needs TypeScript 5's JS API and this repo is on TypeScript 7, so it lives outside the repo.
 # Pinned to 10: Work reads Stryker 10's runtime header.
@@ -67,12 +71,22 @@ cat >"$config" <<EOF
 EOF
 
 # Stryker's incremental mode tracks the mutated file and the test file, not what the test imports
-# (the law's model, lib/oracle). Drop the saved verdicts whenever anything else the suite reads changed.
-deps=$(cd "$root" && { git ls-files -s -- "$pkg" lib/oracle; git diff HEAD -- "$pkg" lib/oracle; } \
+# (the law's model, lib/oracle, the package's workspace deps). Drop saved verdicts when any of it changed.
+dep_dirs=$(cd "$root" && bun -e '
+	const { readdirSync, readFileSync, existsSync } = require("node:fs")
+	const pkg = JSON.parse(readFileSync(process.argv[1] + "/package.json", "utf8"))
+	const wanted = new Set(Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })
+		.filter(([, v]) => String(v).startsWith("workspace:")).map(([k]) => k))
+	const dirs = ["lib", "packages"].flatMap((top) => readdirSync(top).map((d) => top + "/" + d))
+	const hits = dirs.filter((d) => existsSync(d + "/package.json") &&
+		wanted.has(JSON.parse(readFileSync(d + "/package.json", "utf8")).name))
+	console.log(hits.join("\n"))
+' "$pkg")
+# shellcheck disable=SC2086 # one directory per word
+deps=$(cd "$root" && { git ls-files -s -- "$pkg" lib/oracle $dep_dirs; git diff HEAD -- "$pkg" lib/oracle $dep_dirs; } \
 	| grep -vF "$mutate" | git hash-object --stdin)
 if [[ "$(cat "$incremental.deps" 2>/dev/null || true)" != "$deps" ]]; then
 	rm -f "$incremental"
-	mkdir -p "$(dirname "$incremental")"
 	echo "$deps" >"$incremental.deps"
 fi
 
