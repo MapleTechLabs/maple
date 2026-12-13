@@ -879,7 +879,7 @@ export function histogramUnitsQuery(opts: MetricsFilterOpts): CHQuery<ColumnDefs
 	const timeseriesOpts: MetricsTimeseriesOpts = { ...opts }
 	return from(tbl as typeof Datasources.metricsHistogram)
 		.select(($) => ({ unit: $.MetricUnit, lastSeen: CH.max_($.TimeUnix) }))
-		.where(($) => [...metricsWhere($, timeseriesOpts), HAS_RECORDED_VALUE])
+		.where(($) => metricsWhere($, timeseriesOpts))
 		.groupBy("unit")
 		.orderBy(["lastSeen", "desc"])
 		.format("JSON")
