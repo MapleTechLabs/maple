@@ -12,7 +12,7 @@ Continuous profiling samples where your services spend CPU time (or allocate mem
 
 `@maple-dev/effect-sdk/server` includes a built-in continuous CPU profiler with no native addon. It drives the runtime's sampling profiler through `node:inspector` (Node.js 20.16+ and Bun), aggregates stacks per window, links each sample to the active Effect span, and exports OTLP profiles to Maple.
 
-Profiling is off by default. Pass `profiling: true` to `Maple.layer()` to turn it on with the defaults:
+Profiling is off by default. If you [already have an Effect tracer](#use-an-existing-effect-tracer), use `Maple.profilingLayer()`. If Maple handles your traces, pass `profiling: true` to `Maple.layer()` to turn it on with the defaults.
 
 ```typescript
 import { Maple } from "@maple-dev/effect-sdk/server"
@@ -39,13 +39,13 @@ const TelemetryLive = Maple.profilingLayer({ serviceName: "my-service" }).pipe(
 )
 ```
 
-Provide `TelemetryLive` to your app. `Layer.provideMerge` makes your tracer available when the profiler starts and keeps the other services from your layer. A plain `Layer.merge` builds the two layers independently, so the profiler can miss your tracer.
+Provide `TelemetryLive` to your app in place of `MyTracerLive`. Use the same `serviceName` as your tracer. See the [server setup example](/docs/sdks/effect-server#profile-with-a-custom-tracer) for how to compose the layers and send profiles to a separate endpoint.
 
-Use the same `serviceName` as your tracer. Profiles use the [server SDK's endpoint and credentials](/docs/sdks/effect-server). If your collector handles only traces, set `endpoint` on `Maple.profilingLayer` to a destination that accepts profiles. Pass `window`, `samplingIntervalMicros` and `linkSpans` directly to this layer. Set `linkSpans: false` for service-level profiles without wrapping your tracer.
+To verify span linking, run CPU-intensive work inside a sampled `Effect.withSpan`. After one export window, open **Services → your service → Profiles**, then find the span in **Traces** and open its **Profile** tab. Your existing provider must send the trace to the same Maple organization for you to see the span there. If you send traces elsewhere, you can still view the service flame graph and set `linkSpans: false` to skip span tracking.
 
 ### Profiling options
 
-Pass an object instead of `true` to adjust the window, sampling rate or span linking:
+Pass these options directly to `Maple.profilingLayer()`. With `Maple.layer()` or `MapleFlush.make()`, put them inside `profiling`.
 
 ```typescript
 import { Maple } from "@maple-dev/effect-sdk/server"
