@@ -30,7 +30,12 @@ import { signalCarriesDetail } from "./alert-formatting"
 import { makePersistenceError } from "./alert-persistence"
 import type { IncidentPushBudget } from "./alert-push-budget"
 import { mapSignalUnit, resolveSignalDisplay } from "./alert-signal-display"
-import { firstMatchingSilence, selectActiveSilences, type MatchedSilence } from "./alert-silence-store"
+import {
+	firstMatchingSilence,
+	selectActiveSilences,
+	type MatchedSilence,
+	type StoredSilenceRow,
+} from "./alert-silence-store"
 import { ruleAtSeverity, tierRoutedUpTo, type EscalationChainTier } from "./alert-thresholds"
 import type { makeAlertDestinationDelivery } from "./AlertDestinationDelivery"
 import type { AlertReadModelsServiceApi } from "./AlertReadModelsService"
@@ -54,6 +59,23 @@ const LIVE_ACTIVITY_CHECK_HISTORY = 30
 
 /** Longest an uptime incident's status-page write may delay the alert tick. */
 const STATUS_PAGE_SYNC_TIMEOUT = "3 seconds"
+
+interface DestinationState {
+	readonly id: AlertDestinationId
+	readonly enabled: boolean
+}
+
+interface PriorDelivery {
+	readonly destinationId: AlertDestinationId
+	readonly status: string
+	readonly eventType: string
+}
+
+/** Reads a batch of all-clears shares: earlier deliveries by incident, and destination states. */
+export interface NotificationPreread {
+	readonly priorDeliveries: Partial<Readonly<Record<string, ReadonlyArray<PriorDelivery>>>>
+	readonly destinations: ReadonlyMap<AlertDestinationId, DestinationState>
+}
 
 export type AlertDestinationDeliveryApi = ReturnType<typeof makeAlertDestinationDelivery>
 
@@ -164,6 +186,28 @@ export const makeAlertIncidentNotifications = (options: {
 				$.eventType.in_("trigger", "renotify"),
 				$.status.in_("processing", "success"),
 			])
+
+	/** `pagedDestinationsQuery` for several incidents in one read. */
+	const pagedDestinationsByIncidentQuery = (
+		orgId: OrgId,
+		incidentIds: Arr.NonEmptyReadonlyArray<AlertIncidentId>,
+	) =>
+		PG.from(AlertDeliveryEvents)
+			.select("incidentId", "destinationId")
+			.where(($) => [
+				$.orgId.eq(orgId),
+				$.incidentId.in_(...incidentIds),
+				$.eventType.in_("trigger", "renotify"),
+				$.status.in_("processing", "success"),
+			])
+
+	const destinationStatesQuery = (orgId: OrgId, destinationIds: ReadonlyArray<AlertDestinationId>) =>
+		PG.from(AlertDestinations)
+			.select("id", "enabled")
+			.where(($) => [$.orgId.eq(orgId), $.id.in_(...destinationIds)])
+
+	const toDestinationStates = (rows: ReadonlyArray<DestinationState>) =>
+		new Map(Arr.map(rows, (row) => [row.id, row]))
 
 	const toDestinationSet = (rows: ReadonlyArray<{ readonly destinationId: AlertDestinationId }>) =>
 		new Set(Arr.map(rows, (row) => row.destinationId))
@@ -298,19 +342,22 @@ export const makeAlertIncidentNotifications = (options: {
 		scheduledAt: number,
 		silenceId: AlertSilenceId | null,
 		withPayload: boolean,
+		preread?: NotificationPreread,
 	) {
 		// A resolve also reaches every destination this incident already
 		// notified, so a rule edit that drops one cannot orphan its alert.
 		const priorDeliveries =
-			eventType === "resolve"
-				? yield* dbExecute((db) =>
-						db.run(
-							PG.from(AlertDeliveryEvents)
-								.select("destinationId", "status", "eventType")
-								.where(($) => [$.orgId.eq(orgId), $.incidentId.eq(incident.id)]),
-						),
-					)
-				: []
+			eventType !== "resolve"
+				? []
+				: preread !== undefined
+					? (preread.priorDeliveries[incident.id] ?? [])
+					: yield* dbExecute((db) =>
+							db.run(
+								PG.from(AlertDeliveryEvents)
+									.select("destinationId", "status", "eventType")
+									.where(($) => [$.orgId.eq(orgId), $.incidentId.eq(incident.id)]),
+							),
+						)
 		const destinationIds = Arr.dedupe([
 			...rule.destinationIds,
 			...Arr.map(priorDeliveries, (row) => row.destinationId),
@@ -331,18 +378,14 @@ export const makeAlertIncidentNotifications = (options: {
 			silenceId !== null && !pagedDestinationIds.has(destinationId) ? silenceId : null
 		const anySent = Arr.some(destinationIds, (destinationId) => silenceFor(destinationId) === null)
 
-		const rows =
-			destinationIds.length === 0
-				? []
-				: yield* dbExecute((db) =>
-						db.run(
-							PG.from(AlertDestinations)
-								.select("id", "enabled")
-								.where(($) => [$.orgId.eq(orgId), $.id.in_(...destinationIds)]),
-						),
-					)
-
-		const destinations = new Map(Arr.map(rows, (row) => [row.id, row]))
+		const destinations: ReadonlyMap<AlertDestinationId, DestinationState> =
+			preread !== undefined
+				? preread.destinations
+				: destinationIds.length === 0
+					? new Map()
+					: yield* dbExecute((db) => db.run(destinationStatesQuery(orgId, destinationIds))).pipe(
+							Effect.map(toDestinationStates),
+						)
 
 		// Once per notification, not once per destination: N destinations
 		// on one rule must not mean N reads of the same series. Never
@@ -464,6 +507,7 @@ export const makeAlertIncidentNotifications = (options: {
 		eventType: AlertEventTypeValue,
 		scheduledAt: number,
 		silenceId: AlertSilenceId | null,
+		preread?: NotificationPreread,
 	) =>
 		prepareIncidentNotification(
 			orgId,
@@ -474,7 +518,40 @@ export const makeAlertIncidentNotifications = (options: {
 			scheduledAt,
 			silenceId,
 			false,
+			preread,
 		).pipe(Effect.map((notification) => notification.deliveries))
+
+	/**
+	 * What preparing the all-clears of `incidentIds` reads, in two statements instead of two per
+	 * incident: their earlier deliveries, and every destination they or `destinationIds` name.
+	 */
+	const loadResolvePreread = Effect.fn("AlertsService.loadResolvePreread")(function* (
+		orgId: OrgId,
+		incidentIds: Arr.NonEmptyReadonlyArray<AlertIncidentId>,
+		destinationIds: ReadonlyArray<AlertDestinationId>,
+	) {
+		const priors = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AlertDeliveryEvents)
+					.select("incidentId", "destinationId", "status", "eventType")
+					.where(($) => [$.orgId.eq(orgId), $.incidentId.in_(...incidentIds)]),
+			),
+		)
+		const allDestinationIds = Arr.dedupe([
+			...destinationIds,
+			...Arr.map(priors, (row) => row.destinationId),
+		])
+		const destinations = Arr.isReadonlyArrayNonEmpty(allDestinationIds)
+			? yield* dbExecute((db) => db.run(destinationStatesQuery(orgId, allDestinationIds))).pipe(
+					Effect.map(toDestinationStates),
+				)
+			: new Map<AlertDestinationId, DestinationState>()
+		const preread: NotificationPreread = {
+			priorDeliveries: Arr.groupBy(priors, (row) => row.incidentId ?? ""),
+			destinations,
+		}
+		return preread
+	})
 
 	/**
 	 * `tier`'s chain for an incident at `severity`, with the trigger payload its steps resend. The
@@ -514,16 +591,17 @@ export const makeAlertIncidentNotifications = (options: {
 		return { chain, payload, severity: tier.severity }
 	})
 
-	/** The silence in force over this rule's group at `atMs`, if any. */
-	const findActiveSilence = Effect.fn("AlertsService.findActiveSilence")(function* (
-		orgId: OrgId,
+	/** The org's silences in force at `atMs`, read once for a batch that matches each group in memory. */
+	const activeSilences = (orgId: OrgId, atMs: number) =>
+		dbExecute((db) => selectActiveSilences(db, orgId, atMs))
+
+	const matchSilence = (
+		rows: ReadonlyArray<StoredSilenceRow>,
 		rule: NormalizedRule,
 		groupKey: string | null,
 		labels: AlertIncidentLabels | null,
-		atMs: number,
-	) {
-		const rows = yield* dbExecute((db) => selectActiveSilences(db, orgId, atMs))
-		const match = firstMatchingSilence(rows, {
+	) =>
+		firstMatchingSilence(rows, {
 			ruleId: rule.id,
 			tags: rule.tags,
 			serviceNames: rule.serviceNames,
@@ -532,6 +610,17 @@ export const makeAlertIncidentNotifications = (options: {
 			groupKey,
 			labels,
 		})
+
+	/** The silence in force over this rule's group at `atMs`, if any. */
+	const findActiveSilence = Effect.fn("AlertsService.findActiveSilence")(function* (
+		orgId: OrgId,
+		rule: NormalizedRule,
+		groupKey: string | null,
+		labels: AlertIncidentLabels | null,
+		atMs: number,
+	) {
+		const rows = yield* activeSilences(orgId, atMs)
+		const match = matchSilence(rows, rule, groupKey, labels)
 		yield* Effect.annotateCurrentSpan({
 			"maple.alert.rule_id": rule.id,
 			"maple.alert_silence.active_count": rows.length,
@@ -540,37 +629,43 @@ export const makeAlertIncidentNotifications = (options: {
 		return match
 	})
 
+	/** Every row in one statement; a key already queued is skipped, as one row at a time would. */
 	const insertIncidentDeliveries = (db: MapleDb, deliveries: ReadonlyArray<PreparedIncidentDelivery>) =>
-		Effect.forEach(
-			deliveries,
-			(delivery) =>
-				insertDeliveryEventRecord(
-					db,
-					delivery.orgId,
-					delivery.incidentId,
-					delivery.ruleId,
-					delivery.destinationId,
-					delivery.eventType,
-					delivery.payload,
-					delivery.scheduledAt,
-					delivery.keySuffix === undefined
-						? buildDeliveryKey(
-								delivery.incidentId,
-								delivery.destinationId,
-								delivery.eventType,
-								delivery.scheduledAt,
+		deliveries.length === 0
+			? Effect.void
+			: db
+					.run(
+						PG.insertInto(AlertDeliveryEvents)
+							.values(
+								Arr.map(deliveries, (delivery) => {
+									const key = buildDeliveryKey(
+										delivery.incidentId,
+										delivery.destinationId,
+										delivery.eventType,
+										delivery.scheduledAt,
+									)
+									return queuedDeliveryEventRow({
+										id: makeUuid(),
+										orgId: delivery.orgId,
+										incidentId: delivery.incidentId,
+										ruleId: delivery.ruleId,
+										destinationId: delivery.destinationId,
+										eventType: delivery.eventType,
+										payload: delivery.payload,
+										scheduledAt: delivery.scheduledAt,
+										deliveryKey:
+											delivery.keySuffix === undefined
+												? key
+												: `${key}:${delivery.keySuffix}`,
+										attemptNumber: 1,
+										status: delivery.silenceId === null ? "queued" : "silenced",
+										silenceId: delivery.silenceId,
+									})
+								}),
 							)
-						: `${buildDeliveryKey(
-								delivery.incidentId,
-								delivery.destinationId,
-								delivery.eventType,
-								delivery.scheduledAt,
-							)}:${delivery.keySuffix}`,
-					1,
-					delivery.silenceId,
-				),
-			{ discard: true },
-		)
+							.onConflictDoNothing(),
+					)
+					.pipe(Effect.asVoid)
 
 	/** Queue an incident event's deliveries, then push it to phones. */
 	const queueIncidentNotifications = Effect.fn("AlertsService.queueIncidentNotifications")(function* (
@@ -610,6 +705,33 @@ export const makeAlertIncidentNotifications = (options: {
 				? preparedRows
 				: Arr.filter(preparedRows, (delivery) => onlyTo.has(delivery.destinationId))
 		if (deliveries.length > 0) yield* dbExecute((db) => insertIncidentDeliveries(db, deliveries))
+		yield* pushQueuedNotification(
+			orgId,
+			rule,
+			incident,
+			evaluation,
+			eventType,
+			scheduledAt,
+			pushBudget,
+			silenceId,
+			deliveries,
+			resolvedAfterHold,
+		)
+	})
+
+	/** What follows an event's rows once they are written: the silence record, then the phone push. */
+	const pushQueuedNotification = Effect.fnUntraced(function* (
+		orgId: OrgId,
+		rule: NormalizedRule,
+		incident: AlertIncidentRow,
+		evaluation: EvaluatedRule,
+		eventType: AlertEventTypeValue,
+		scheduledAt: number,
+		pushBudget: IncidentPushBudget | null,
+		silenceId: AlertSilenceId | null,
+		deliveries: ReadonlyArray<PreparedIncidentDelivery>,
+		resolvedAfterHold: ResolvedAfterHold | null,
+	) {
 		if (silenceId !== null) {
 			// The phone hears the all-clear of a page it already got. Only an incident that
 			// opened under a silence (its owed mark set when it opened) never pushed one.
@@ -646,15 +768,20 @@ export const makeAlertIncidentNotifications = (options: {
 		insertDeliveryEventRecord,
 		resolveNotificationLinkUrl,
 		pagedDestinationsQuery,
+		pagedDestinationsByIncidentQuery,
 		toDestinationSet,
 		incidentPagedDestinations,
 		pushIncidentNotification,
 		prepareIncidentNotification,
 		prepareIncidentDeliveries,
+		loadResolvePreread,
 		prepareEscalationStart,
+		activeSilences,
+		matchSilence,
 		findActiveSilence,
 		insertIncidentDeliveries,
 		queueIncidentNotifications,
+		pushQueuedNotification,
 	} as const
 }
 

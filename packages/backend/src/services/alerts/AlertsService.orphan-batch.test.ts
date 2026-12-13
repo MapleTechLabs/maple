@@ -1,0 +1,199 @@
+import { afterEach, assert, describe, it } from "@effect/vitest"
+import { Array as Arr, Duration, Effect, Layer, Option, Ref, String as Str, Tracer } from "effect"
+import { TestClock } from "effect/testing"
+import { AlertRuleUpsertRequest } from "@maple/domain/http"
+import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	DEFAULT_CLOCK_EPOCH_MS,
+	adminGrants,
+	alertServices,
+	asOrgId,
+	asUserId,
+	createWebhookDestination,
+	makeLayer,
+	makeWarehouseStub,
+	okFetch,
+	tracesRow,
+} from "./alerts-service-test-support"
+import { resolveStubCompiled } from "./alerts-warehouse-test-support"
+
+const trackedDbs: TestDb[] = []
+
+afterEach(() => cleanupTestDbs(trackedDbs))
+
+const GROUPS = 30
+const ORPHAN_SPAN = "AlertsService.resolveOrphanedGroupIncidents"
+const services = Arr.makeBy(GROUPS, (index) => `svc-${Str.padStart(2, "0")(String(index))}`)
+const breaching = (groupName: string) =>
+	tracesRow({ groupName, count: 500, errorRate: 42, estimatedSpanCount: 500 })
+
+/** A liveness row that reads as steady traffic in every probe window, so absence is believed. */
+const steadyLiveness = {
+	minutesWithData: 5,
+	spanCount: 200,
+	estimatedSpanCount: 200,
+	errorCount: 0,
+	estimatedErrorCount: 0,
+	lastSeen: "2023-11-14 22:13:00",
+}
+
+const insideSpan = (span: Tracer.AnySpan | undefined, name: string): boolean =>
+	span === undefined
+		? false
+		: (span._tag === "Span" && span.name === name) || insideSpan(Option.getOrUndefined(span.parent), name)
+
+/**
+ * A grouped error-rate rule over GROUPS services: the first tick opens one incident per service,
+ * the second sees only svc-00, so the other GROUPS - 1 groups are orphans. `onProbe` runs on
+ * every liveness probe, which orphan resolution makes before it writes.
+ */
+const runOrphanTicks = (onProbe: (testDb: TestDb) => Effect.Effect<void>) => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: Arr.map(services, breaching) }
+	const base = makeWarehouseStub(state)
+	const stub: WarehouseQueryServiceApi = {
+		...base,
+		compiledQueryFirst: (tenant, compiled, options) => {
+			const query = resolveStubCompiled(compiled)
+			return Str.includes("service_operations_minutely")(query.sql)
+				? Effect.andThen(onProbe(testDb), query.decodeFirstRow([steadyLiveness]).pipe(Effect.orDie))
+				: base.compiledQueryFirst(tenant, compiled, options)
+		},
+	}
+	// Counts the database round trips orphan resolution makes, each a Hyperdrive call in production.
+	const orphanRoundTrips = Ref.makeUnsafe(0)
+	const countingDb: TestDb = {
+		...testDb,
+		layer: Layer.effect(
+			Database,
+			Effect.gen(function* () {
+				const inner = yield* Database
+				return Database.of({
+					execute: (fn) =>
+						Effect.gen(function* () {
+							const span = yield* Effect.currentSpan.pipe(Effect.orElseSucceed(() => undefined))
+							if (insideSpan(span, ORPHAN_SPAN))
+								yield* Ref.update(orphanRoundTrips, (n) => n + 1)
+							return yield* inner.execute(fn)
+						}),
+				})
+			}),
+		).pipe(Layer.provide(testDb.layer)),
+	}
+
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_orphan_batch")
+		const userId = asUserId("user_orphan_batch")
+		const destination = yield* createWebhookDestination(alerts, orgId, userId)
+		const rule = yield* alerts.createRule(
+			orgId,
+			userId,
+			adminGrants,
+			new AlertRuleUpsertRequest({
+				name: "Grouped error rate",
+				severity: "critical",
+				enabled: true,
+				groupBy: ["service.name"],
+				signalType: "error_rate",
+				comparator: "gt",
+				threshold: 5,
+				windowMinutes: 5,
+				minimumSampleCount: 10,
+				consecutiveBreachesRequired: 1,
+				consecutiveHealthyRequired: 1,
+				destinationIds: [destination.id],
+			}),
+		)
+		yield* alerts.runSchedulerTick()
+		const opened = (yield* alerts.listIncidents(orgId)).incidents
+		assert.lengthOf(opened, GROUPS)
+
+		state.tracesAggregateRows = [breaching("svc-00")]
+		yield* TestClock.adjust(Duration.minutes(1))
+		yield* alerts.runSchedulerTick()
+
+		const incidents = (yield* alerts.listIncidents(orgId)).incidents
+		const events = (yield* alerts.listDeliveryEvents(orgId)).events
+		const stateRows = yield* Effect.promise(() =>
+			queryFirstRow<{ n: number }>(
+				testDb,
+				"select count(*)::int as n from alert_rule_states where rule_id = $1",
+				[rule.id],
+			),
+		)
+		return {
+			incidents,
+			events,
+			destinationId: destination.id,
+			stateRows: stateRows?.n ?? 0,
+			roundTrips: yield* Ref.get(orphanRoundTrips),
+		}
+	}).pipe(Effect.provide(makeLayer(countingDb, stub, { fetch: okFetch })))
+}
+
+describe("AlertsService orphaned group resolution", () => {
+	it.effect("resolves every orphan of a rule in one fenced write, a constant number of round trips", () =>
+		Effect.gen(function* () {
+			const result = yield* runOrphanTicks(() => Effect.void)
+			const resolved = Arr.filter(result.incidents, (i) => i.status === "resolved")
+			assert.lengthOf(resolved, GROUPS - 1)
+			assert.sameMembers(
+				Arr.map(resolved, (i) => i.groupKey),
+				Arr.filter(services, (s) => s !== "svc-00"),
+			)
+			const kept = Arr.filter(result.incidents, (i) => i.status === "open")
+			assert.deepStrictEqual(
+				Arr.map(kept, (i) => i.groupKey),
+				["svc-00"],
+			)
+			// The silences, the earlier deliveries, the destinations and one fenced transaction:
+			// a count that no longer grows with the number of orphans.
+			assert.isAtMost(result.roundTrips, 4)
+			// Only svc-00's state row is left; the orphans' rows went with their incidents.
+			assert.strictEqual(result.stateRows, 1)
+		}),
+	)
+
+	it.effect(
+		"queues one all-clear per orphan, to the rule's destination, as the per-incident path did",
+		() =>
+			Effect.gen(function* () {
+				const result = yield* runOrphanTicks(() => Effect.void)
+				const resolves = Arr.filter(result.events, (e) => e.eventType === "resolve")
+				const resolved = Arr.filter(result.incidents, (i) => i.status === "resolved")
+				assert.sameMembers(
+					Arr.map(resolves, (e) => e.incidentId),
+					Arr.map(resolved, (i) => i.id),
+				)
+				assert.isTrue(Arr.every(resolves, (e) => e.destinationId === result.destinationId))
+				assert.strictEqual(Arr.filter(result.events, (e) => e.eventType === "trigger").length, GROUPS)
+			}),
+	)
+
+	it.effect("writes nothing when a later tick re-claimed the rule while it probed", () =>
+		Effect.gen(function* () {
+			const armed = Ref.makeUnsafe(true)
+			const result = yield* runOrphanTicks((testDb) =>
+				Effect.flatMap(Ref.getAndSet(armed, false), (fire) =>
+					fire
+						? Effect.promise(() =>
+								testDb.pglite.exec(
+									"update alert_rule_claims set last_scheduled_at = last_scheduled_at + interval '30 seconds'",
+								),
+							)
+						: Effect.void,
+				),
+			)
+			assert.lengthOf(
+				Arr.filter(result.incidents, (i) => i.status === "open"),
+				GROUPS,
+			)
+			assert.isFalse(Arr.some(result.events, (e) => e.eventType === "resolve"))
+			assert.strictEqual(result.stateRows, GROUPS)
+		}),
+	)
+})
