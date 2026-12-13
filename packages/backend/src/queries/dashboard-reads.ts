@@ -150,7 +150,7 @@ const EMPTY_TRACE_TTL_SECONDS = 1
 /** Bumped when the cached span-hierarchy value changed: now capped rows, the flag and the count. */
 const SPAN_HIERARCHY_CACHE_VERSION = 3
 /** How far either side of a caller's window the index is checked for more of the trace. */
-const WINDOW_CHECK_REACH_MS = 24 * HOUR_MS
+const WINDOW_CHECK_REACH_MS = Num.multiply(24, HOUR_MS)
 /** The window check is one pruned index seek; past this it reads as "the trace fits". */
 const WINDOW_CHECK_BUDGET: Duration.Input = "2 seconds"
 // The engine stops a request at 30 s. The optional steps of a trace read end before that, measured
@@ -163,7 +163,7 @@ const WIDE_READ_DEADLINE_MS = 24_000
 const untilDeadline = <A, E, R>(effect: Effect.Effect<A, E, R>, deadlineMs: number, step: string) =>
 	Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 		effect.pipe(
-			Effect.timeoutOption(Math.max(0, deadlineMs - nowMs)),
+			Effect.timeoutOption(Num.ReducerMax.combine(0, Num.subtract(deadlineMs, nowMs))),
 			Effect.tap((answer) =>
 				Option.isNone(answer) ? Effect.logWarning(`${step} hit its deadline`) : Effect.void,
 			),
@@ -429,13 +429,17 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 			firstMs >= startMs && lastMs <= endMs
 				? Option.none()
 				: Option.some({
-						startTime: formatWarehouseDateTime(Math.min(startMs, firstMs - HOUR_MS)),
-						endTime: formatWarehouseDateTime(Math.max(endMs, lastMs + HOUR_MS)),
+						startTime: formatWarehouseDateTime(
+							Num.ReducerMin.combine(startMs, Num.subtract(firstMs, HOUR_MS)),
+						),
+						endTime: formatWarehouseDateTime(
+							Num.ReducerMax.combine(endMs, Num.sum(lastMs, HOUR_MS)),
+						),
 					})
 		return runQueryFirst(Queries.spanHierarchyProbeRecent, tenant, {
 			traceId,
-			startTime: formatWarehouseDateTime(startMs - WINDOW_CHECK_REACH_MS),
-			endTime: formatWarehouseDateTime(endMs + WINDOW_CHECK_REACH_MS),
+			startTime: formatWarehouseDateTime(Num.subtract(startMs, WINDOW_CHECK_REACH_MS)),
+			endTime: formatWarehouseDateTime(Num.sum(endMs, WINDOW_CHECK_REACH_MS)),
 		}).pipe(
 			Effect.timeoutOption(WINDOW_CHECK_BUDGET),
 			Effect.tap((answer) =>
@@ -488,7 +492,7 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 			const read = yield* runQuery(Queries.spanHierarchy, tenant, { ...scoped, spanId: payload.spanId })
 			if (read.length <= CH.SPAN_HIERARCHY_MAX_SPANS)
 				return { rows: read, truncated: false, totalSpanCount: read.length }
-			const counted = yield* countSpans(tenant, scoped, startedMs + SPAN_COUNT_DEADLINE_MS)
+			const counted = yield* countSpans(tenant, scoped, Num.sum(startedMs, SPAN_COUNT_DEADLINE_MS))
 			return {
 				rows: read.slice(0, CH.SPAN_HIERARCHY_MAX_SPANS),
 				truncated: true,
@@ -536,7 +540,7 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 						const counted = yield* countSpans(
 							tenant,
 							{ traceId: payload.traceId, ...wider.value },
-							nowMs + WIDE_READ_DEADLINE_MS,
+							Num.sum(nowMs, WIDE_READ_DEADLINE_MS),
 						)
 						// The hinted count covers part of the trace: without the wider one there is no total.
 						return { ...hinted, totalSpanCount: Option.getOrNull(counted) }
@@ -544,7 +548,7 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 					// The hinted spans are already in hand: a failed or slow wide read must not lose them.
 					const wide = yield* untilDeadline(
 						readSpans(tenant, payload, wider.value, nowMs),
-						nowMs + WIDE_READ_DEADLINE_MS,
+						Num.sum(nowMs, WIDE_READ_DEADLINE_MS),
 						"widened trace read",
 					).pipe(
 						Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),

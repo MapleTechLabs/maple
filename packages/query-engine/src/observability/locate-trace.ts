@@ -149,7 +149,7 @@ const extendForward = (
 	newestMs: number,
 ): Effect.Effect<TraceBounds, WarehouseExecutorError, WarehouseExecutor> => {
 	if (edgeMs >= newestMs) return Effect.succeed(bounds)
-	const above = { startMs: edgeMs, endMs: Math.min(newestMs, edgeMs + DAY_MS) }
+	const above = { startMs: edgeMs, endMs: Num.ReducerMin.combine(newestMs, Num.sum(edgeMs, DAY_MS)) }
 	return probeWithinBudget(traceId, above).pipe(
 		Effect.flatMap((hit) =>
 			hit === OVER_BUDGET

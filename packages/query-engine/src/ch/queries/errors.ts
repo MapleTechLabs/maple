@@ -461,7 +461,7 @@ export function spanHierarchyQuery(opts: SpanHierarchyOpts) {
 			// the root subtree connected. buildSpanTree (web) re-sorts children anyway.
 			.orderBy(["startTime", "asc"])
 			// One sentinel row past the cap: a reader that gets it trims it and knows the trace was cut.
-			.limit(SPAN_HIERARCHY_MAX_SPANS + 1)
+			.limit(Num.increment(SPAN_HIERARCHY_MAX_SPANS))
 			.format("JSON")
 	)
 }

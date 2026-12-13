@@ -184,7 +184,10 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		const startMs = parseWarehouseDateTime(range.start_time)
 		const endMs = parseWarehouseDateTime(range.end_time)
 		const hinted = { startMs, endMs }
-		const checked = { startMs: startMs - HINT_CHECK_REACH_MS, endMs: endMs + HINT_CHECK_REACH_MS }
+		const checked = {
+			startMs: Num.subtract(startMs, HINT_CHECK_REACH_MS),
+			endMs: Num.sum(endMs, HINT_CHECK_REACH_MS),
+		}
 		const fits = (bounds: TraceBounds) => bounds.startMs >= startMs && bounds.endMs <= endMs
 		return traceBoundsWithin(traceId, checked).pipe(
 			Effect.map(Option.filter((bounds) => !fits(bounds))),
@@ -198,9 +201,17 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			Effect.map(
 				Option.map((bounds): QueryRange => ({
 					start_time: formatWarehouseDateTime(
-						Math.min(startMs, bounds.startMs - rangeHours * HOUR_MS),
+						Num.ReducerMin.combine(
+							startMs,
+							Num.subtract(bounds.startMs, Num.multiply(rangeHours, HOUR_MS)),
+						),
 					),
-					end_time: formatWarehouseDateTime(Math.max(endMs, bounds.endMs + rangeHours * HOUR_MS)),
+					end_time: formatWarehouseDateTime(
+						Num.ReducerMax.combine(
+							endMs,
+							Num.sum(bounds.endMs, Num.multiply(rangeHours, HOUR_MS)),
+						),
+					),
 				})),
 			),
 			Effect.tapError((error) => Effect.logWarning("trace window check failed", error)),
@@ -212,7 +223,9 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	const withinBudget = <A, E, R>(extra: Effect.Effect<Option.Option<A>, E, R>, step: string) =>
 		Effect.flatMap(Clock.currentTimeMillis, (currentMs) =>
 			extra.pipe(
-				Effect.timeoutOption(Math.max(0, nowMs + EXTRAS_DEADLINE_MS - currentMs)),
+				Effect.timeoutOption(
+					Num.ReducerMax.combine(0, Num.subtract(Num.sum(nowMs, EXTRAS_DEADLINE_MS), currentMs)),
+				),
 				Effect.tap((answer) =>
 					Option.isNone(answer) ? Effect.logWarning(`${step} ran out of time`) : Effect.void,
 				),
