@@ -15,15 +15,22 @@ import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/worker-build"
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
-import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
+import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
 import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
+import {
+	postMergeWorkflowLayer,
+	type PostMergeWake,
+} from "@maple/backend/services/pr-review/post-merge-workflow"
+import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
+import { matchesRollout, rolloutFor, seedPostMerge } from "./post-merge-cluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Clock, Config, Effect, Option, Ref } from "effect"
+import { Cause, Clock, Config, ConfigProvider, Effect, Option, Ref, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
-import { pollersConfiguredEnv } from "./resources/env.ts"
+import { pollersConfiguredEnv, preserveEmptyRolloutOverrides } from "./resources/env.ts"
 import { MAX_CONCURRENT_HOPS, POLLERS_CRONS, remainingDeadlineMs, scheduleFor } from "./schedule.ts"
 import {
 	authorizePollerTickRequest,
@@ -43,7 +50,9 @@ const props = Effect.gen(function* () {
 	if (globalThis.__ALCHEMY_RUNTIME__) return { main: import.meta.url }
 	const stack = yield* MapleStack
 	const { stage, region, domains, devEnv, db } = stack
-	const env = yield* resolveWorkerEnv("pollers", pollersConfiguredEnv(stage, region, domains))
+	const env = yield* resolveWorkerEnv("pollers", pollersConfiguredEnv(stage, region, domains)).pipe(
+		Effect.updateService(ConfigProvider.ConfigProvider, preserveEmptyRolloutOverrides),
+	)
 	return {
 		main: import.meta.url,
 		...mapleWorkerProps("pollers", stack),
@@ -94,6 +103,21 @@ const cronGateFor = (env: Record<string, unknown>) =>
 		Effect.provide(workerEnvLayer(env)),
 	)
 
+const logWakeFailure = (wake: PostMergeWake, retrying: boolean, cause?: string) =>
+	Effect.logWarning(
+		retrying
+			? "[PrReviewPostMerge] wake retry failed, leaving review to cron"
+			: "[PrReviewPostMerge] wake failed, retrying in one minute",
+	).pipe(Effect.annotateLogs({ reviewId: wake.reviewId, mode: wake.mode, cause }))
+
+const telemetryOptions = {
+	serviceName: "pollers",
+	anticipatedErrorIdentifiers: CHAT_ANTICIPATED_ERROR_IDENTIFIERS,
+	isAnticipatedError: isAnticipatedAlertingFailure,
+}
+// Workflow activities can outlive the Worker event that started them. Flush at activity exit.
+const wakeTelemetry = eventTelemetry(telemetryOptions)
+
 export default class Pollers extends Cloudflare.Worker<Pollers>()(
 	"pollers",
 	props,
@@ -110,9 +134,64 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			lookupColo().pipe(Effect.provideService(HttpClient.HttpClient, http)),
 		)
 
+		// Register all four classes even when scheduling is off. Removing a class on
+		// rollback would destroy its namespace. Never read deployment config at plan time.
+		const environment = yield* Cloudflare.WorkerEnvironment
+		const region = globalThis.__ALCHEMY_RUNTIME__
+			? yield* Config.schema(Schema.Literals(["eu", "us"]), "MAPLE_REGION").pipe(
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Worker config boundary
+					Effect.provide(workerEnvLayer(environment)),
+					// oxlint-disable-next-line maple/no-effect-or-die -- invalid region must never create unrestricted objects
+					Effect.orDie,
+				)
+			: undefined
+		// @effect-diagnostics-next-line experimentalApiUsage:off -- Cloudflare adapter pinned alongside Effect
+		const cluster = yield* AlchemyCloudflareCluster.make({
+			entities: [],
+			jurisdiction: region === "eu" ? "eu" : undefined,
+			layer: postMergeWorkflowLayer((wake, retrying) =>
+				Effect.gen(function* () {
+					if (!(yield* cronGateFor(environment)).enabled) return null
+					const rollout = yield* rolloutFor(environment)
+					if (!matchesRollout(rollout, wake)) return null
+					const { runPostMergeWake } = yield* scheduled
+					return yield* runPostMergeWake(environment, wake)
+				}).pipe(
+					Effect.timeout("2 minutes"),
+					Effect.withSpan("pollers.post_merge_wake", {
+						attributes: {
+							"maple.pr_review.id": wake.reviewId,
+							"maple.pr_review.driver": wake.mode,
+						},
+					}),
+					Effect.tap((result) =>
+						result === "retry" ? logWakeFailure(wake, retrying) : Effect.void,
+					),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: logWakeFailure(wake, retrying, summarizeCause(cause)).pipe(
+									Effect.as("retry" as const),
+								),
+					),
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object activity boundary
+					Effect.provide(wakeTelemetry),
+					Effect.provideService(Cloudflare.WorkerEnvironment, environment),
+				),
+			),
+		})
+
 		const runTick = (cron: string, lane: string, env: Record<string, unknown>, timeoutMs?: number) =>
 			Effect.gen(function* () {
 				const { runScheduled } = yield* scheduled
+				if (lane === "pr_review_post_merge" && (yield* cronGateFor(env)).enabled) {
+					const rollout = yield* rolloutFor(env)
+					if (Option.isSome(rollout)) {
+						return yield* runScheduled(cron, lane, env, email, timeoutMs, (service) =>
+							cluster.provide(seedPostMerge(rollout.value, service)),
+						)
+					}
+				}
 				yield* runScheduled(cron, lane, env, email, timeoutMs)
 			}).pipe(
 				Effect.catchCause((cause) =>
@@ -258,11 +337,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			Cloudflare.Email.SendBinding,
 			Cloudflare.Workers.CronEventSourceLive,
 			FetchHttpClient.layer,
-			WorkerTelemetry({
-				serviceName: "pollers",
-				anticipatedErrorIdentifiers: CHAT_ANTICIPATED_ERROR_IDENTIFIERS,
-				isAnticipatedError: isAnticipatedAlertingFailure,
-			}),
+			WorkerTelemetry(telemetryOptions),
 		]),
 	),
 ) {}

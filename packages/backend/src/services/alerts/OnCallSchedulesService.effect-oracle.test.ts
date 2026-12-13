@@ -157,7 +157,7 @@ const resolve = (h: History): Plan => {
 /** The evaluation's own database, for the raw filler insert. */
 class OracleDb extends Context.Service<OracleDb, TestDb>()("OnCallOracleDb") {}
 
-/** A fresh database, service and clock per evaluation. */
+/** A fresh database and service per evaluation (`Oracle.testLayer` gives each its own `TestClock`). */
 const evaluationLayer = Layer.unwrap(
 	Effect.map(
 		Effect.acquireRelease(
@@ -185,7 +185,6 @@ const evaluationLayer = Layer.unwrap(
 					),
 				),
 				Layer.succeed(OracleDb, db),
-				TestClock.layer(),
 			),
 	),
 )
@@ -305,6 +304,11 @@ Oracle.testLayer(
 				"long override cut weeks past the instant",
 				"layer shift bounded by an override",
 				"gap-free",
+			],
+			// Twelve generated histories miss these on most random seeds; the constructed edges reach them.
+			constructedOnly: [
+				"long override cut weeks past the instant",
+				"layer shift bounded by an override",
 			],
 			constructed: [
 				{

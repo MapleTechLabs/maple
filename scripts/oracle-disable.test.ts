@@ -2,11 +2,23 @@ import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { resolve } from "node:path"
 
-// An oracle and its model are the review for the code they own: a silenced lint there hides a weakened check.
-test("no oracle or oracle model file disables a lint rule", () => {
+// Oracles, models, properties, fuzzers and simulations are the review for the code they own: a
+// silenced lint there hides a weakened check.
+test("no oracle, model, property, fuzz or simulation file disables a lint rule", () => {
 	const grep = spawnSync(
 		"git",
-		["grep", "-nF", "oxlint-disable", "--", "*.oracle*.ts", "*oracle-model*.ts", "*effect-oracle*.ts"],
+		[
+			"grep",
+			"-nF",
+			"oxlint-disable",
+			"--",
+			"*.oracle*.ts",
+			"*oracle-model*.ts",
+			"*effect-oracle*.ts",
+			"*.property.test.ts",
+			"*.fuzz.test.ts",
+			"*.tear.ts",
+		],
 		{
 			cwd: resolve(import.meta.dir, ".."),
 			encoding: "utf8",
