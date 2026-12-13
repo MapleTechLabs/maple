@@ -4,10 +4,11 @@ import {
 	PostMergeWorkflow,
 	postMergeWorkflowLayer,
 } from "@maple/backend/services/pr-review/post-merge-workflow"
-import { Effect, Layer, Option, Schema } from "effect"
+import { ConfigProvider, Effect, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
 import { matchesRollout, rolloutFor, seedPostMerge } from "./post-merge-cluster"
+import { postMergeClusterEnv } from "./resources/env"
 
 const wake = Schema.decodeSync(PostMergeWake)({
 	orgId: "org_rollout",
@@ -18,6 +19,36 @@ const wake = Schema.decodeSync(PostMergeWake)({
 })
 
 describe("post-merge cluster rollout", () => {
+	it.effect("distinguishes missing and blank overrides at deployment", () =>
+		Effect.gen(function* () {
+			const deploy = (env: Record<string, string>) =>
+				postMergeClusterEnv
+					.parse(ConfigProvider.fromUnknown(env, { preserveEmptyStrings: true }))
+					.pipe(
+						Effect.flatMap((bindings) =>
+							rolloutFor({ MAPLE_ENVIRONMENT: "production", ...bindings }),
+						),
+					)
+			assert.isTrue(matchesRollout(yield* deploy({}), { ...wake, mode: "active" }))
+			for (const value of ["", "  "]) {
+				assert.isTrue(Option.isNone(yield* deploy({ MAPLE_POST_MERGE_CLUSTER_MODE: value })))
+				assert.isTrue(
+					Option.isNone(
+						yield* deploy({
+							MAPLE_POST_MERGE_CLUSTER_ORG: value,
+							MAPLE_POST_MERGE_CLUSTER_MODE: "active",
+						}),
+					),
+				)
+			}
+			const scoped = yield* deploy({
+				MAPLE_POST_MERGE_CLUSTER_ORG: " org_rollout ",
+				MAPLE_POST_MERGE_CLUSTER_MODE: " shadow ",
+			})
+			assert.deepStrictEqual(Option.getOrThrow(scoped), { orgId: wake.orgId, mode: "shadow" })
+		}),
+	)
+
 	it.effect("defaults production to active and routes each deadline to its own organization", () => {
 		const calls: Array<PostMergeWake> = []
 		const layer = postMergeWorkflowLayer((input) =>
@@ -81,6 +112,26 @@ describe("post-merge cluster rollout", () => {
 			assert.isTrue(Option.isNone(invalid))
 		}),
 	)
+
+	it.effect("retries a transient failure once per deadline and bounds persistent failures", () => {
+		const calls: Array<number> = []
+		const layer = postMergeWorkflowLayer((input) =>
+			Effect.sync(() => {
+				calls.push(input.dueAt)
+				return calls.length === 2 ? 180_000 : ("retry" as const)
+			}),
+		).pipe(Layer.provideMerge(WorkflowEngine.layerMemory))
+		return Effect.gen(function* () {
+			yield* PostMergeWorkflow.execute(wake, { discard: true })
+			yield* TestClock.adjust("119 seconds")
+			assert.deepStrictEqual(calls, [60_000])
+			yield* TestClock.adjust("1 second")
+			assert.deepStrictEqual(calls, [60_000, 60_000])
+			yield* TestClock.adjust("5 minutes")
+			yield* PostMergeWorkflow.execute(wake)
+			assert.deepStrictEqual(calls, [60_000, 60_000, 180_000, 180_000])
+		}).pipe(Effect.provide(layer))
+	})
 
 	it.effect("deduplicates starts, sleeps until each deadline, and separates re-reviews", () => {
 		const calls: Array<PostMergeWake> = []

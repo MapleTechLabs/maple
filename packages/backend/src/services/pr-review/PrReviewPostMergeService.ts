@@ -23,7 +23,7 @@ import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { transitionRow } from "@maple/backend/platform/transition-row"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
-import type { PostMergeWake } from "./post-merge-workflow"
+import type { PostMergeWake, WakeResult } from "./post-merge-workflow"
 import { PrReviewTelemetryService } from "./telemetry/PrReviewTelemetryService"
 import {
 	compareOperations,
@@ -60,7 +60,7 @@ export interface PrReviewPostMergeServiceApi {
 	readonly upcoming: (
 		orgId?: OrgId,
 	) => Effect.Effect<ReadonlyArray<Omit<PostMergeWake, "mode">>, DatabaseError>
-	readonly wake: (input: PostMergeWake) => Effect.Effect<number | null, DatabaseError>
+	readonly wake: (input: PostMergeWake) => Effect.Effect<WakeResult, DatabaseError>
 }
 
 type Outcome = "reported" | "waiting" | "gave_up" | "skipped"
@@ -443,15 +443,15 @@ export class PrReviewPostMergeService extends Context.Service<
 						),
 					),
 				)
-				return decision?.kind === "waiting" ? toMs(decision.at) : null
+				if (decision === undefined) return "retry" as const
+				return decision.kind === "waiting" ? toMs(decision.at) : null
 			}
 			const outcome = yield* advance(row, now, "active")
 			if (outcome === "reported" || outcome === "gave_up") return null
 			// A competing cron may have moved the deadline. Never spin on a failed claim.
 			const [next] = yield* current
-			return next?.postMergeAfter != null && next.postMergeAfter > toMs(now)
-				? next.postMergeAfter
-				: null
+			if (next?.postMergeAfter == null) return null
+			return next.postMergeAfter > toMs(now) ? next.postMergeAfter : ("retry" as const)
 		})
 
 		const runTick: PrReviewPostMergeServiceApi["runTick"] = Effect.gen(function* () {

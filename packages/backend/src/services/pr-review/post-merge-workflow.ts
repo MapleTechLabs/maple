@@ -21,8 +21,13 @@ export const PostMergeWorkflow = Workflow.make("PrReviewPostMerge", {
 		`${orgId}:${reviewId}:${commentAttempt}:${mode}`,
 })
 
+const WakeResult = Schema.NullOr(Schema.Union([Schema.Int, Schema.Literal("retry")]))
+export type WakeResult = typeof WakeResult.Type
+
 /** Persist deadlines only. Each new observation gets its own activity and a fresh invocation scope. */
-export const postMergeWorkflowLayer = (advance: (wake: PostMergeWake) => Effect.Effect<number | null>) =>
+export const postMergeWorkflowLayer = (
+	advance: (wake: PostMergeWake, retrying: boolean) => Effect.Effect<WakeResult>,
+) =>
 	PostMergeWorkflow.toLayer((input) =>
 		Effect.gen(function* () {
 			let dueAt = input.dueAt
@@ -40,11 +45,24 @@ export const postMergeWorkflowLayer = (advance: (wake: PostMergeWake) => Effect.
 							})
 						}
 						const wake = { ...input, dueAt }
-						return yield* Activity.make({
-							name: `observe-${dueAt}`,
-							success: Schema.NullOr(Schema.Int),
-							execute: advance(wake),
+						const observe = (retrying: boolean) =>
+							Activity.make({
+								name: retrying ? `retry-observe-${dueAt}` : `observe-${dueAt}`,
+								success: WakeResult,
+								execute: advance(wake, retrying),
+							})
+						const result = yield* observe(false)
+						if (result !== "retry") return result
+
+						// A completed execution cannot be restarted by the next scan. Give a transient
+						// failure one fresh invocation, then leave persistent failures to cron.
+						yield* DurableClock.sleep({
+							name: `retry-${dueAt}`,
+							duration: "1 minute",
+							inMemoryThreshold: 0,
 						})
+						const retry = yield* observe(true)
+						return retry === "retry" ? null : retry
 					}),
 				step: (next) => {
 					// Never replay a completed observation in a tight loop.

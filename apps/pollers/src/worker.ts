@@ -15,7 +15,7 @@ import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/worker-build"
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
-import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
+import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
 import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
@@ -97,6 +97,14 @@ const cronGateFor = (env: Record<string, unknown>) =>
 		Effect.provide(workerEnvLayer(env)),
 	)
 
+const telemetryOptions = {
+	serviceName: "pollers",
+	anticipatedErrorIdentifiers: CHAT_ANTICIPATED_ERROR_IDENTIFIERS,
+	isAnticipatedError: isAnticipatedAlertingFailure,
+}
+// Workflow activities can outlive the Worker event that started them. Flush at activity exit.
+const wakeTelemetry = eventTelemetry(telemetryOptions)
+
 export default class Pollers extends Cloudflare.Worker<Pollers>()(
 	"pollers",
 	props,
@@ -128,7 +136,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 		const cluster = yield* AlchemyCloudflareCluster.make({
 			entities: [],
 			jurisdiction: region === "eu" ? "eu" : undefined,
-			layer: postMergeWorkflowLayer((wake) =>
+			layer: postMergeWorkflowLayer((wake, retrying) =>
 				Effect.gen(function* () {
 					if (!(yield* cronGateFor(environment)).enabled) return null
 					const rollout = yield* rolloutFor(environment)
@@ -138,13 +146,20 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 				}).pipe(
 					Effect.timeout("2 minutes"),
 					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logWarning("[PrReviewPostMerge] wake failed, cron will recover").pipe(
-									Effect.annotateLogs({ reviewId: wake.reviewId, mode: wake.mode }),
-									Effect.as(null),
-								),
+						Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed("retry" as const),
 					),
+					Effect.tap((result) =>
+						result === "retry"
+							? Effect.logWarning(
+									retrying
+										? "[PrReviewPostMerge] wake retry failed, leaving review to cron"
+										: "[PrReviewPostMerge] wake failed, retrying in one minute",
+								).pipe(Effect.annotateLogs({ reviewId: wake.reviewId, mode: wake.mode }))
+							: Effect.void,
+					),
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object activity boundary
+					Effect.provide(wakeTelemetry),
+					Effect.provideService(Cloudflare.WorkerEnvironment, environment),
 				),
 			),
 		})
@@ -305,11 +320,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			Cloudflare.Email.SendBinding,
 			Cloudflare.Workers.CronEventSourceLive,
 			FetchHttpClient.layer,
-			WorkerTelemetry({
-				serviceName: "pollers",
-				anticipatedErrorIdentifiers: CHAT_ANTICIPATED_ERROR_IDENTIFIERS,
-				isAnticipatedError: isAnticipatedAlertingFailure,
-			}),
+			WorkerTelemetry(telemetryOptions),
 		]),
 	),
 ) {}

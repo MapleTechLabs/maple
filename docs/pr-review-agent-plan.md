@@ -285,9 +285,10 @@ state. Cron continues to process due rows every five minutes. It shares the Post
 conditional report write with workflow wakes. Only the winner posts.
 
 After the normal tick, pollers reads up to ten waiting rows due in the next five minutes across
-organizations. Each row supplies its own organization ID. Cron covers overflow, failed workflow
-starts and missed alarms using the stored deadline or lease expiry. This also covers reviews
-completed after merge without another write by either producer.
+organizations. Each row supplies its own organization ID. A transient wake failure schedules one
+durable retry after a minute. If that also fails, pollers logs the handoff to cron. Cron covers
+overflow, failed workflow starts and missed alarms using the stored deadline or lease expiry.
+This also covers reviews completed after merge without another write by either producer.
 
 The pollers Worker hosts four SQLite-backed Durable Object classes from
 `@effect/platform-cloudflare`. Alchemy registers them in every stage. EU deployments select the EU
