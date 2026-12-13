@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { Clock, Context, Effect, Layer, Metric } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Metric } from "effect"
 import { UptimeCheckReport, type UptimeProbeTarget } from "@maple/domain/uptime"
 import { uptimeChecksTotal } from "./Metrics"
 import { UptimeDnsProbe } from "./UptimeDnsProbe"
@@ -75,8 +75,10 @@ export class UptimeProber extends Context.Service<UptimeProber, UptimeProberApi>
 				const mayChangeState =
 					kind === "multistep" || (target.config._tag === "http" && target.config.method === "POST")
 				// A retry that could run past the interval is skipped, so a stalled target keeps its cadence.
-				const elapsedMs = (yield* Clock.currentTimeMillis) - (scheduledAtMs ?? startedAtMs)
-				const fitsInterval = elapsedMs + target.config.timeoutMs < target.intervalSeconds * 1000
+				const currentTimeMs = yield* Clock.currentTimeMillis
+				const elapsedMs = Num.subtract(currentTimeMs, scheduledAtMs ?? startedAtMs)
+				const fitsInterval =
+					Num.sum(elapsedMs, target.config.timeoutMs) < Num.multiply(target.intervalSeconds, 1000)
 				const outcome: ProbeOutcome =
 					first.ok || mayChangeState || !fitsInterval
 						? first

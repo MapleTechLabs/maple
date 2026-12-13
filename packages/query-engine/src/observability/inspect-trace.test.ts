@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Array as Arr, String as Str } from "effect"
+import { DateTime, Deferred, Effect, Fiber, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { inspectTrace } from "./inspect-trace"
 import { traceProbeWindows } from "./locate-trace"
@@ -161,7 +161,7 @@ const hierarchyCalls = (captured: Captured) =>
 	Arr.filter(captured.pipeCalls, (c) => c.pipe === "span_hierarchy")
 
 /** A timestamp hint far from where the fixture trace actually is. */
-const STALE_HINT = new Date("2026-04-05T12:00:00Z")
+const STALE_HINT = DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-05T12:00:00Z"))
 
 describe("inspectTrace", () => {
 	it.effect("locates a recent trace in the last day's partitions, then reads only its own hours", () =>

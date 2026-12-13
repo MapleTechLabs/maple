@@ -8,7 +8,9 @@
 // - drop a Command that finished without starting a child span: the UI work
 //   (focus, scroll, hover delays) that would otherwise flood the traces.
 import type { SpanLink } from "@maple/sdk-core"
-import { Clock, Context, Exit, Option, Tracer, Record as Rec } from "effect"
+import { BigInt as Big, Context, Exit, Number as Num, Option, Record as Rec, Tracer } from "effect"
+import { randomDouble } from "../shared/random.js"
+import { millisToNanos, nowNanos } from "../shared/time.js"
 
 /** Internal arg carrying a navigation id from `update` to the tracer. Never exported. */
 export const NAVIGATION_ARG = "maple.foldkit.navigation_id"
@@ -16,19 +18,6 @@ export const NAVIGATION_ARG = "maple.foldkit.navigation_id"
 type SpanOptions = Parameters<Tracer.Tracer["span"]>[0]
 
 const MAX_EARLY_PHASES = 50
-
-const NANOS_PER_MS = 1_000_000n
-
-const liveClock = Context.get(Context.empty(), Clock.Clock)
-
-/**
- * Wall time on Effect's live clock, the one Command spans are stamped with. It re-anchors to
- * `Date.now()` after a sleep, when `performance.now()` has stood still; `timeOrigin + now()` does not.
- */
-export const nowNanos = (): bigint => liveClock.currentTimeNanosUnsafe()
-
-/** When the document's navigation started, on the same clock as `nowNanos`. */
-export const documentStartNanos = (): bigint => nowNanos() - BigInt(Math.round(performance.now() * 1_000_000))
 
 interface Navigation {
 	readonly id: number
@@ -113,11 +102,11 @@ export const makeFoldkitTracing = (options: CommandTracingOptions) => {
 		if (latestNavigation === navigation) latestNavigation = undefined
 		if (navigation.span === undefined) return
 		// A throttled tab fires the cap timer late, and a Command can end long after: neither stretches the span.
-		const cap = navigation.startTime + BigInt(options.navigationMaxMs) * NANOS_PER_MS
+		const cap = Big.sum(navigation.startTime, millisToNanos(options.navigationMaxMs))
 		const capped = endTime > cap
 		if (interrupted || capped) navigation.span.attribute("maple.navigation.interrupted", true)
 		// A wall clock stepped back mid-navigation must not end it before it began.
-		const end = capped ? cap : endTime < navigation.startTime ? navigation.startTime : endTime
+		const end = Big.clamp(endTime, { minimum: navigation.startTime, maximum: cap })
 		navigation.span.end(end, Exit.void)
 	}
 
@@ -136,11 +125,12 @@ export const makeFoldkitTracing = (options: CommandTracingOptions) => {
 		readonly startTime: bigint
 		readonly attributes?: Readonly<Record<string, number>> | undefined
 	}): number => {
-		const id = nextNavigationId++
+		const id = nextNavigationId
+		nextNavigationId = Num.increment(nextNavigationId)
 		const navigation: Navigation = {
 			...input,
 			id,
-			sampled: Math.random() < options.navigationSampleRate,
+			sampled: randomDouble() < options.navigationSampleRate,
 			span: undefined,
 			pending: 0,
 			hasCommand: false,
@@ -160,14 +150,14 @@ export const makeFoldkitTracing = (options: CommandTracingOptions) => {
 	}
 
 	const commandStarted = (navigation: Navigation): void => {
-		navigation.pending += 1
+		navigation.pending = Num.increment(navigation.pending)
 		navigation.hasCommand = true
 		if (navigation.quietTimer !== undefined) clearTimeout(navigation.quietTimer)
 		navigation.quietTimer = undefined
 	}
 
 	const commandEnded = (navigation: Navigation, endTime: bigint): void => {
-		navigation.pending -= 1
+		navigation.pending = Num.decrement(navigation.pending)
 		if (endTime > navigation.lastEnd) navigation.lastEnd = endTime
 		// A navigation the cap already closed must not re-arm a timer that keeps it alive.
 		if (navigation.pending > 0 || !navigations.has(navigation.id)) return
@@ -202,7 +192,7 @@ export const makeFoldkitTracing = (options: CommandTracingOptions) => {
 			const rate = options.sampleRates[this.name]
 			const sampled =
 				navigation === undefined
-					? this.options.sampled && (rate === undefined || Math.random() < rate)
+					? this.options.sampled && (rate === undefined || randomDouble() < rate)
 					: navigation.sampled
 			const real = this.tracer.span({
 				...this.options,

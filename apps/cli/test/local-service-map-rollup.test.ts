@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { LOCAL_ORG_ID } from "../src/core/executor"
@@ -17,7 +17,8 @@ import {
 } from "@maple/local-server/service-map-rollup"
 
 const HOUR_MS = 3_600_000
-const iso = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+const iso = (ms: number) =>
+	Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 /** One `frontend` Client span calling a child `api` Server span at `atMs`. */
 const callRows = (atMs: number, n: number): string => {
@@ -36,7 +37,7 @@ const decodeEdges = decodeJsonEachRow(
 describeWithChdb("local service map rollup", () => {
 	let root = ""
 	let db: Chdb
-	const nowMs = Date.now()
+	const nowMs = DateTime.nowUnsafe().epochMilliseconds
 	const currentHourMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
 	// Ticks run one settle lag later, so they see the same current hour as the seed.
 	const tickAt = nowMs + ROLLUP_SETTLE_MS

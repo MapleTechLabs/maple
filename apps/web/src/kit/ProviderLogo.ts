@@ -7,7 +7,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { ManifestGlyph } from "@maple/views/kit/ManifestGlyph"
 import { HStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 import { brandfetchUrl, destinationProvider } from "../pages/alerts/model/shared/providers"
 
 // `providerLogo` (Effect UI), as `page/alerts/shared/providers`: a destination's brand image, else
@@ -35,7 +35,7 @@ const content = <M>(h: Html.H<M>, options: ProviderLogoOptions<M>, inner: number
 	const provider = destinationProvider(options.type, options.chatConnector)
 	if (provider.brandfetchDomain !== undefined && !options.isLogoBroken) {
 		const image = h.img.attrs({
-			src: brandfetchUrl(provider.brandfetchDomain, Math.max(inner * 2, 64)),
+			src: brandfetchUrl(provider.brandfetchDomain, Num.ReducerMax.combine(Num.multiply(inner, 2), 64)),
 			alt: `${provider.label} logo`,
 			width: String(inner),
 			height: String(inner),
@@ -53,18 +53,18 @@ const content = <M>(h: Html.H<M>, options: ProviderLogoOptions<M>, inner: number
 		}
 		return plate(h, "rounded-md font-semibold", {
 			...box(inner),
-			"font-size": `${Math.round(inner * 0.55)}px`,
+			"font-size": `${Num.round(Num.multiply(inner, 0.55), 0)}px`,
 			background: `linear-gradient(135deg, ${mono.gradient[0]}, ${mono.gradient[1]})`,
 			color: provider.accentOn,
 		}).children(mono.letter)
 	}
 	if (provider.fallbackGlyph !== undefined)
 		return plate(h, "rounded-md", { ...box(inner), color: provider.accent }).children(
-			ManifestGlyph(h, provider.fallbackGlyph, Math.round(inner * 0.65)),
+			ManifestGlyph(h, provider.fallbackGlyph, Num.round(Num.multiply(inner, 0.65), 0)),
 		)
 	if (provider.fallbackIcon !== undefined)
 		return plate(h, "rounded-md", { ...box(inner), color: provider.accent }).children(
-			Icon(h, provider.fallbackIcon, { size: Math.round(inner * 0.65) }),
+			Icon(h, provider.fallbackIcon, { size: Num.round(Num.multiply(inner, 0.65), 0) }),
 		)
 	return null
 }
@@ -72,7 +72,7 @@ const content = <M>(h: Html.H<M>, options: ProviderLogoOptions<M>, inner: number
 /** The brand image, else a monogram plate, else the provider's icon. */
 export const ProviderLogo = <M>(h: Html.H<M>, options: ProviderLogoOptions<M>) => {
 	const size = options.size ?? 40
-	const inner = size - 14
+	const inner = Num.subtract(size, 14)
 	const provider = destinationProvider(options.type, options.chatConnector)
 	if (options.isBare === true)
 		return h.span.attrs({ class: options.className }).children(content(h, options, inner))

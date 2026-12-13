@@ -1,7 +1,7 @@
 import { fromV2IngestRuleAction, type V2IngestRule } from "@maple/domain/http/v2"
 import type { IngestRuleCondition } from "@maple/domain/ingest-rules"
 import { type ConditionDraft, type Draft, defaultStep, emptyDraft, joinList, stepDraftOf } from "./form"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // The empty state's starting points, and the draft an existing rule fills.
 
@@ -91,7 +91,7 @@ export const TEMPLATES = {
 } satisfies Record<TemplateId, { readonly label: string; readonly draft: Draft }>
 
 const conditionDraft = (rule: IngestRuleCondition, index: number): ConditionDraft => ({
-	id: index + 1,
+	id: Num.increment(index),
 	field: rule.field,
 	key: rule.key ?? "",
 	op: rule.op,
@@ -107,14 +107,16 @@ export const draftFromRule = (rule: V2IngestRule): Draft => {
 		enabled: rule.enabled,
 		signals: rule.signals,
 		conditions: Arr.map(rule.conditions, conditionDraft),
-		nextConditionId: rule.conditions.length + 1,
+		nextConditionId: Num.increment(rule.conditions.length),
 		...(action._tag === "drop"
 			? { actionType: "drop", keepPercent: String(action.keepPercent) }
 			: action._tag === "parse"
 				? {
 						actionType: "parse",
-						steps: Arr.map(action.steps, (step, index) => stepDraftOf(step, index + 1)),
-						nextStepId: action.steps.length + 1,
+						steps: Arr.map(action.steps, (step, index) =>
+							stepDraftOf(step, Num.increment(index)),
+						),
+						nextStepId: Num.increment(action.steps.length),
 					}
 				: {
 						actionType: "redact",

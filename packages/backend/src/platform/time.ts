@@ -9,7 +9,7 @@ export function msToDate(ms: number): Date
 export function msToDate(ms: number | null): Date | null
 export function msToDate(ms: number | null | undefined): Date | null
 export function msToDate(ms: number | null | undefined): Date | null {
-	return ms === null || ms === undefined ? null : new Date(ms)
+	return ms === null || ms === undefined ? null : DateTime.toDateUtc(DateTime.makeUnsafe(ms))
 }
 
 /**
@@ -18,7 +18,7 @@ export function msToDate(ms: number | null | undefined): Date | null {
  * Inside a builder query use `PG.typedValue(T.columns.at, ms)` instead.
  */
 export function msToSqlTimestamp(ms: number): string {
-	return new Date(ms).toISOString()
+	return DateTime.formatIso(DateTime.makeUnsafe(ms))
 }
 
 /**

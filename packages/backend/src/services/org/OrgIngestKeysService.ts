@@ -18,7 +18,18 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgIngestKeys, type OrgIngestKeyRow, Sources } from "@maple/db/tables"
 import { defaultSourceRow } from "./source-rows"
-import { DateTime, Array as Arr, Clock, Context, Effect, Layer, Option, Result, Schema } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Result,
+	Schema,
+} from "effect"
 import { ingestKeyLookupHmacKey, type EncryptedValue } from "@maple/backend/platform/Crypto"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -145,7 +156,11 @@ export class OrgIngestKeysService extends Context.Service<OrgIngestKeysService>(
 
 				const existing = yield* selectRow(orgId)
 				if (Option.isSome(existing)) {
-					yield* ingestKeysMemo.set(orgId, existing.value, now + ORG_INGEST_KEYS_MEMO_TTL_MS)
+					yield* ingestKeysMemo.set(
+						orgId,
+						existing.value,
+						Num.sum(now, ORG_INGEST_KEYS_MEMO_TTL_MS),
+					)
 					return existing.value
 				}
 
@@ -194,7 +209,7 @@ export class OrgIngestKeysService extends Context.Service<OrgIngestKeysService>(
 						message: "Failed to create org ingest keys",
 					})
 				}
-				yield* ingestKeysMemo.set(orgId, row.value, now + ORG_INGEST_KEYS_MEMO_TTL_MS)
+				yield* ingestKeysMemo.set(orgId, row.value, Num.sum(now, ORG_INGEST_KEYS_MEMO_TTL_MS))
 
 				return row.value
 			})
@@ -226,7 +241,7 @@ export class OrgIngestKeysService extends Context.Service<OrgIngestKeysService>(
 				)
 				const [memoHits, misses] = Arr.partition(lookups, (lookup) => lookup)
 				yield* Effect.annotateCurrentSpan({
-					"maple.ingest_keys.requested": memoHits.length + misses.length,
+					"maple.ingest_keys.requested": Num.sum(memoHits.length, misses.length),
 					"maple.ingest_keys.memo_misses": misses.length,
 				})
 
@@ -241,7 +256,7 @@ export class OrgIngestKeysService extends Context.Service<OrgIngestKeysService>(
 					: []
 				yield* Effect.forEach(
 					selected,
-					(row) => ingestKeysMemo.set(row.orgId, row, now + ORG_INGEST_KEYS_MEMO_TTL_MS),
+					(row) => ingestKeysMemo.set(row.orgId, row, Num.sum(now, ORG_INGEST_KEYS_MEMO_TTL_MS)),
 					{ discard: true },
 				)
 
@@ -294,7 +309,7 @@ export class OrgIngestKeysService extends Context.Service<OrgIngestKeysService>(
 						message: "Failed to load rerolled public ingest key",
 					})
 				}
-				yield* ingestKeysMemo.set(orgId, row.value, now + ORG_INGEST_KEYS_MEMO_TTL_MS)
+				yield* ingestKeysMemo.set(orgId, row.value, Num.sum(now, ORG_INGEST_KEYS_MEMO_TTL_MS))
 
 				return yield* toResponse(row.value)
 			})
@@ -334,7 +349,7 @@ export class OrgIngestKeysService extends Context.Service<OrgIngestKeysService>(
 						message: "Failed to load rerolled private ingest key",
 					})
 				}
-				yield* ingestKeysMemo.set(orgId, row.value, now + ORG_INGEST_KEYS_MEMO_TTL_MS)
+				yield* ingestKeysMemo.set(orgId, row.value, Num.sum(now, ORG_INGEST_KEYS_MEMO_TTL_MS))
 
 				return yield* toResponse(row.value)
 			})

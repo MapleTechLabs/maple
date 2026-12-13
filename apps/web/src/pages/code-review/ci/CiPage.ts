@@ -13,7 +13,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Array as Arr, Order, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Order, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { CI_RESULT_LABELS } from "../model/kit/ci-format"
 import * as TimeRangePickerModel from "../../../kit/time-range-picker"
@@ -229,7 +229,7 @@ const update: Update = {
 	ClickedResetTimeRange: ($) =>
 		navigate($, { timePreset: DEFAULT_PRESET, startTime: undefined, endTime: undefined }),
 	ClickedReload: ($) => {
-		const refreshVersion = $.model.refreshVersion + 1
+		const refreshVersion = Num.increment($.model.refreshVersion)
 		return $.evolve({ refreshVersion, isReloading: true }).run(
 			CompleteCiReloadSpin.make({ version: refreshVersion }),
 		)

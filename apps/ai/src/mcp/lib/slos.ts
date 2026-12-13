@@ -1,5 +1,5 @@
 /** Pieces the SLO MCP tools share: rows, burn summaries, SLI parsing, lookup and errors. */
-import { Effect, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Effect, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import type { SloConfigRow, SloStatusRow } from "@maple/domain/mcp-outputs"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import {
@@ -28,7 +28,7 @@ export const SLI_KINDS = ["availability", "latency"] as const
 
 const LADDER = Arr.join(Arr.map(SLO_LATENCY_THRESHOLDS_MS, String), ", ")
 
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 export { windowLabel }
 
@@ -108,7 +108,7 @@ export const toSloStatusRow = (status: SloStatus, targetPercent: number): typeof
 })
 
 export const percent = (ratio: number | null, digits = 3): string =>
-	ratio === null ? "-" : `${Number((ratio * 100).toFixed(digits))}%`
+	ratio === null ? "-" : `${Number(Num.multiply(ratio, 100).toFixed(digits))}%`
 
 export const burn = (rate: number | null): string => (rate === null ? "-" : `${rate.toFixed(2)}x`)
 

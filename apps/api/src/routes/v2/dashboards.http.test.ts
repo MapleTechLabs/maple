@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
 import {
+	DateTime,
 	ConfigProvider,
 	Context,
 	Effect,
@@ -1112,7 +1113,9 @@ describe("v2 dashboard shares", () => {
 		const harness = makeHarness()
 		const key = await harness.bootstrapKey(SHARE_SCOPES)
 		const id = await createDashboard(harness, key.secret)
-		const later = new Date(Date.now() + 60 * 60 * 1000).toISOString()
+		const later = DateTime.formatIso(
+			DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds + 60 * 60 * 1000),
+		)
 
 		const shared = await harness.request("PUT", `/v2/dashboards/${id}/share`, key.secret, {
 			mode: "public",
@@ -1122,7 +1125,7 @@ describe("v2 dashboard shares", () => {
 		const token: string = shared.body.token
 		expect(await resolve(harness, token)).not.toBe("__not_found__")
 
-		const past = new Date(Date.now() - 1000).toISOString()
+		const past = DateTime.formatIso(DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - 1000))
 		await harness.request("PUT", `/v2/dashboards/${id}/share`, key.secret, {
 			mode: "public",
 			expires_at: past,
@@ -1360,12 +1363,16 @@ describe("v2 dashboard shares", () => {
 			mode: "public",
 		})
 
-		const at = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+		const at = (ms: number) =>
+			Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 		const variablesFor = async (token: string) => {
 			const response = await harness.request("POST", "/v2/share/widget-data", undefined, {
 				token,
 				requests: [{ widgetId: "w-1" }],
-				timeRange: { startTime: at(Date.now() - 3_600_000), endTime: at(Date.now() - 60_000) },
+				timeRange: {
+					startTime: at(DateTime.nowUnsafe().epochMilliseconds - 3_600_000),
+					endTime: at(DateTime.nowUnsafe().epochMilliseconds - 60_000),
+				},
 			})
 			expect(response.status).toBe(200)
 			return Rec.keys(response.body.variables).sort()

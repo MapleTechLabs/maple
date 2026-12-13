@@ -19,7 +19,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { GatedControl } from "../../../kit/GatedControl"
 import { PageDocsLink } from "../../../kit/SignalEmptyState"
@@ -133,7 +133,7 @@ export const importReportSummary = (report: {
 	readonly converted: number
 }): string => {
 	if (report.panels === 0) return "The dashboard has no panels to convert."
-	const notes = report.panels - report.converted
+	const notes = Num.subtract(report.panels, report.converted)
 	const noteText =
 		notes === 1
 			? " 1 panel Maple cannot run yet became a note that keeps its original queries."

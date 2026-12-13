@@ -11,7 +11,7 @@ import { Panel, PanelChartBody, PanelHeader } from "@maple/views/kit/Panel"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { panelTitleStyles } from "@maple/views/kit/panel.styles"
-import { Option, Schema } from "effect"
+import { Number as Num, Option, Schema } from "effect"
 import { makeIsland } from "../../effect-island/island"
 import { biggestDrop, FUNNEL } from "./live-product-data"
 
@@ -35,7 +35,7 @@ type LiveProductFunnelMessage = typeof LiveProductFunnelMessage.Type
 type H = Html.H<LiveProductFunnelMessage>
 
 const first = FUNNEL[0]
-const last = FUNNEL[FUNNEL.length - 1]
+const last = FUNNEL[Num.decrement(FUNNEL.length)]
 const entered = first?.value ?? 0
 const converted = last?.value ?? 0
 
@@ -44,7 +44,7 @@ const Stats = (h: H) =>
 		StatFigure(h, { label: "Entered", value: formatNumber(entered), caption: "people reached step 1" }),
 		StatFigure(h, {
 			label: "Conversion",
-			value: formatPercent(entered > 0 ? converted / entered : 0),
+			value: formatPercent(entered > 0 ? Num.divideUnsafe(converted, entered) : 0),
 			caption: `${formatNumber(converted)} reached ${last?.name ?? ""}`,
 		}),
 		StatFigure(h, {

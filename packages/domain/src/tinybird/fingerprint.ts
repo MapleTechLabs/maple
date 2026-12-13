@@ -11,7 +11,7 @@
  * grouping quality.
  */
 
-import { Option, pipe, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, BigInt as Big, Option, pipe, Schema, Array as Arr, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 
 export interface FingerprintInputs {
@@ -515,7 +515,7 @@ const leftCodePoints = (value: string, n: number): string => Arr.join(Array.from
 const positionCodePoints = (value: string, needle: string): number => {
 	return Option.match(Str.indexOf(needle)(value), {
 		onNone: () => 0,
-		onSome: (index) => Array.from(Str.slice(0, index)(value)).length + 1,
+		onSome: (index) => Num.increment(Array.from(Str.slice(0, index)(value)).length),
 	})
 }
 
@@ -572,14 +572,14 @@ const matchAt = (pattern: RegExp, s: string, at: number): string | undefined => 
 	sticky.lastIndex = at
 	return sticky.exec(s)?.[0]
 }
-const skipSpace = (s: string, at: number) => at + (matchAt(/[ \t\n\r]*/, s, at)?.length ?? 0)
+const skipSpace = (s: string, at: number) => Num.sum(at, matchAt(/[ \t\n\r]*/, s, at)?.length ?? 0)
 
 const JSON_STRING = /"(?:[^"\\]|\\.)*"/
 const JSON_NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/
 /** In `u` mode a paired surrogate reads as one astral code point, so only a lone one is `Cs`. */
 const LONE_SURROGATE = /\p{Cs}/u
 const INT64_MIN = -(2n ** 63n)
-const UINT64_MAX = 2n ** 64n - 1n
+const UINT64_MAX = Big.decrement(2n ** 64n)
 
 const readString = (s: string, at: number): Read<{ readonly text: string; readonly raw: string }> => {
 	const token = matchAt(JSON_STRING, s, at)
@@ -593,7 +593,7 @@ const readString = (s: string, at: number): Read<{ readonly text: string; readon
 		Str.replace(/\u2029/g, "\\u2029"),
 		replaceWith(/\\\\|\\u[0-9a-f]{4}/g, (escape) => Str.replace("\\U", "\\u")(Str.toUpperCase(escape))),
 	)
-	return { value: { text, raw }, end: at + token.length }
+	return { value: { text, raw }, end: Num.sum(at, token.length) }
 }
 
 const readNumber = (s: string, at: number): Read<string> => {
@@ -603,12 +603,12 @@ const readNumber = (s: string, at: number): Read<string> => {
 		const int = BigInt(token)
 		return int < INT64_MIN || int > UINT64_MAX
 			? undefined
-			: { value: int.toString(), end: at + token.length }
+			: { value: int.toString(), end: Num.sum(at, token.length) }
 	}
 	const n = Number(token)
 	if (!Number.isFinite(n)) return undefined
 	const value = Object.is(n, -0) ? "-0" : Str.replace("e+", "e")(encodeJson(n))
-	return { value, end: at + token.length }
+	return { value, end: Num.sum(at, token.length) }
 }
 
 /** Reads `{...}` or `[...]` at `at`, items separated by commas; `item` reads one. */
@@ -619,16 +619,16 @@ const readSequence = <A>(
 	item: (s: string, at: number) => Read<A>,
 ): Read<ReadonlyArray<A>> => {
 	const items: Array<A> = []
-	let cursor = skipSpace(s, at + 1)
-	if (s[cursor] === close) return { value: items, end: cursor + 1 }
+	let cursor = skipSpace(s, Num.increment(at))
+	if (s[cursor] === close) return { value: items, end: Num.increment(cursor) }
 	while (true) {
 		const read = item(s, cursor)
 		if (read === undefined) return undefined
 		items.push(read.value)
 		cursor = skipSpace(s, read.end)
-		if (s[cursor] === close) return { value: items, end: cursor + 1 }
+		if (s[cursor] === close) return { value: items, end: Num.increment(cursor) }
 		if (s[cursor] !== ",") return undefined
-		cursor = skipSpace(s, cursor + 1)
+		cursor = skipSpace(s, Num.increment(cursor))
 	}
 }
 
@@ -637,7 +637,7 @@ const readEntry = (s: string, at: number): Read<JsonEntry> => {
 	if (key === undefined) return undefined
 	const colon = skipSpace(s, key.end)
 	if (s[colon] !== ":") return undefined
-	const value = readValue(s, skipSpace(s, colon + 1))
+	const value = readValue(s, skipSpace(s, Num.increment(colon)))
 	if (value === undefined) return undefined
 	return { value: { key: key.value.text, keyRaw: key.value.raw, ...value.value }, end: value.end }
 }
@@ -669,7 +669,8 @@ function readValue(s: string, at: number): Read<{ readonly raw: string; readonly
 	}
 	if (head === '"') return readString(s, at)
 	const literal = matchAt(/true|false|null/, s, at)
-	if (literal !== undefined) return { value: { raw: literal, text: undefined }, end: at + literal.length }
+	if (literal !== undefined)
+		return { value: { raw: literal, text: undefined }, end: Num.sum(at, literal.length) }
 	const number = readNumber(s, at)
 	return number === undefined
 		? undefined
@@ -711,8 +712,8 @@ const compareCodePoints = (a: string, b: string): number => {
 	return Option.match(
 		Arr.findFirstIndex(left, (point, i) => point !== right[i]),
 		{
-			onNone: () => left.length - right.length,
-			onSome: (at) => (at >= right.length ? 1 : (left[at] ?? 0) - (right[at] ?? 0)),
+			onNone: () => Num.subtract(left.length, right.length),
+			onSome: (at) => (at >= right.length ? 1 : Num.subtract(left[at] ?? 0, right[at] ?? 0)),
 		},
 	)
 }
@@ -750,7 +751,7 @@ function statusLabel(statusMessage: string): string {
 	// which counts code points so a cut never splits a character.
 	for (const delimiter of [": ", " (", "\n"]) {
 		const position = positionCodePoints(statusMessage, delimiter)
-		if (position > 3) return leftCodePoints(statusMessage, position - 1)
+		if (position > 3) return leftCodePoints(statusMessage, Num.decrement(position))
 	}
 	return leftCodePoints(statusMessage, 150)
 }
@@ -982,4 +983,4 @@ export const FINGERPRINT_VERSION = 5
 export const FINGERPRINT_HASH_SALT = `fp${FINGERPRINT_VERSION}`
 
 /** The salt the previous version hashed with, for `PreviousFingerprintHash`. */
-export const PREVIOUS_FINGERPRINT_HASH_SALT = `fp${FINGERPRINT_VERSION - 1}`
+export const PREVIOUS_FINGERPRINT_HASH_SALT = `fp${Num.decrement(FINGERPRINT_VERSION)}`

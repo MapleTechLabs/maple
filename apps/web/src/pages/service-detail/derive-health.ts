@@ -1,5 +1,5 @@
 import { parseWarehouseDateTime } from "@maple/query-client"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import type { Tone } from "@maple/ui/lib/tone"
 import type { DetailPoint } from "../../kit/service-metrics/points"
 import { isErrorRateUp, isP95Up } from "./derive-deploys"
@@ -28,21 +28,26 @@ const STEADY_SHARE = 0.9
 /** Buckets of history before an empty run can read as an outage. */
 const MIN_STEADY_HISTORY = 5
 
-const sum = (values: ReadonlyArray<number>) => Arr.reduce(values, 0, (acc, value) => acc + value)
+const sum = (values: ReadonlyArray<number>) => Arr.reduce(values, 0, (acc, value) => Num.sum(acc, value))
 
 const median = (values: ReadonlyArray<number>): number | null => {
 	const sorted = Arr.sort(values, Order.Number)
-	const middle = Math.floor(sorted.length / 2)
+	const middle = Math.floor(Num.divideUnsafe(sorted.length, 2))
 	if (sorted.length === 0) return null
-	return sorted.length % 2 === 1
+	return Num.remainder(sorted.length, 2) === 1
 		? (sorted[middle] ?? null)
-		: ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
+		: Num.divideUnsafe(Num.sum(sorted[Num.decrement(middle)] ?? 0, sorted[middle] ?? 0), 2)
 }
 
 /** Count-weighted, so a quiet bucket does not move the window's rate. */
 const weighted = (points: ReadonlyArray<DetailPoint>, pick: (point: DetailPoint) => number) => {
 	const total = sum(Arr.map(points, (point) => point.totalCount))
-	return total === 0 ? null : sum(Arr.map(points, (point) => pick(point) * point.totalCount)) / total
+	return total === 0
+		? null
+		: Num.divideUnsafe(
+				sum(Arr.map(points, (point) => Num.multiply(pick(point), point.totalCount))),
+				total,
+			)
 }
 
 const signal = (
@@ -56,7 +61,10 @@ const signal = (
 const bucketSecondsOf = (points: ReadonlyArray<DetailPoint>): number => {
 	const [first, second] = points
 	if (first === undefined || second === undefined) return 60
-	const seconds = (parseWarehouseDateTime(second.bucket) - parseWarehouseDateTime(first.bucket)) / 1000
+	const seconds = Num.divideUnsafe(
+		Num.subtract(parseWarehouseDateTime(second.bucket), parseWarehouseDateTime(first.bucket)),
+		1000,
+	)
 	return Number.isFinite(seconds) && seconds > 0 ? seconds : 60
 }
 
@@ -78,15 +86,16 @@ export const deriveHealth = (points: ReadonlyArray<DetailPoint>, endMs: number):
 	// run it ends; a sparse one (a few requests a minute) has empty minutes all the time, so it
 	// reads its last busy one. Too short a history proves nothing either way.
 	const history = Arr.filter(complete, (point) => point.bucket <= lastServed.value.bucket)
-	const isSteady = history.length >= MIN_STEADY_HISTORY && served.length >= STEADY_SHARE * history.length
+	const isSteady =
+		history.length >= MIN_STEADY_HISTORY && served.length >= Num.multiply(STEADY_SHARE, history.length)
 	const isSilent = latest.value.totalCount === 0 && isSteady
 	const now = isSilent ? latest.value : lastServed.value
 	const bucketSeconds = bucketSecondsOf(points)
-	const perSecond = (point: DetailPoint) => point.throughput / bucketSeconds
+	const perSecond = (point: DetailPoint) => Num.divideUnsafe(point.throughput, bucketSeconds)
 	const errorWindow = weighted(served, (point) => point.errorRate) ?? 0
 	const p95Window = median(Arr.map(served, (point) => point.p95LatencyMs)) ?? 0
 	const apdexWindow = weighted(served, (point) => point.apdexScore) ?? 0
-	const throughputWindow = sum(Arr.map(complete, perSecond)) / complete.length
+	const throughputWindow = Num.divideUnsafe(sum(Arr.map(complete, perSecond)), complete.length)
 	return {
 		throughput: signal(
 			perSecond(now),
@@ -110,7 +119,7 @@ export const deriveHealth = (points: ReadonlyArray<DetailPoint>, endMs: number):
 			isSilent ? null : now.apdexScore,
 			apdexWindow,
 			Arr.map(points, (point) => point.apdexScore),
-			!isSilent && apdexWindow - now.apdexScore >= APDEX_DROP ? "warn" : "neutral",
+			!isSilent && Num.subtract(apdexWindow, now.apdexScore) >= APDEX_DROP ? "warn" : "neutral",
 		),
 	}
 }

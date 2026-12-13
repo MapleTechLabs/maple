@@ -1,7 +1,8 @@
 // Pure geometry + derivation for the chart's commit deploy markers. Kept free of
 // rendering so it unit-tests cleanly and the overlay component stays thin.
+import type { DeploymentOutcome } from "@maple/domain/deployments"
 import { shortId } from "@maple/ui/lib/ids"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, Order, String as Str } from "effect"
 
 /** A row of the per-bucket release timeline (one per distinct commit per bucket). */
 export interface ReleasePoint {
@@ -20,7 +21,16 @@ export interface MarkerCommit {
 	count: number
 }
 
-/** A deploy marker: a bucket where one or more *new* commits were first seen. */
+export interface MarkerAttempt {
+	id: string
+	stack: string
+	stage: string
+	outcome: DeploymentOutcome
+	release: string | null
+	at: string
+}
+
+/** A recorded run and the revisions first seen in traffic are independent evidence. */
 export interface CommitMarker {
 	/**
 	 * Chart x-category this marker sits on (matches a chart data bucket exactly).
@@ -38,6 +48,7 @@ export interface CommitMarker {
 	label: string
 	/** Commits first seen in this bucket, representative first. */
 	commits: MarkerCommit[]
+	attempts?: MarkerAttempt[]
 }
 
 // Label sizing — estimated (not measured) so layout is deterministic and cheap. A
@@ -61,14 +72,14 @@ export const MAX_LABEL_WIDTH = 160
 export const EDGE_INSET = 6
 
 function clamp(n: number, lo: number, hi: number): number {
-	return Math.min(Math.max(n, lo), hi)
+	return Num.ReducerMin.combine(Num.ReducerMax.combine(n, lo), hi)
 }
 
 /** Estimated rendered width (px) of a label, including the `+N` badge when present. */
 export function estimateLabelWidth(label: string, commitCount: number): number {
-	const text = label.length * CHAR_PX
+	const text = Num.multiply(label.length, CHAR_PX)
 	const badge = commitCount > 1 ? BADGE_PX : 0
-	return clamp(text + badge + PAD_PX, MIN_LABEL_WIDTH, MAX_LABEL_WIDTH)
+	return clamp(Num.sum(Num.sum(text, badge), PAD_PX), MIN_LABEL_WIDTH, MAX_LABEL_WIDTH)
 }
 
 // A 40-hex git sha → its 7-char short form (git's own convention, narrow enough to
@@ -83,14 +94,14 @@ function shortLabel(sha: string): string {
 function bucketMs(bucket: string): number {
 	const s = Str.trim(bucket)
 	const iso = Str.includes("T")(s) ? s : `${Str.replace(" ", "T")(s)}Z`
-	return new Date(iso).getTime()
+	return Option.getOrUndefined(DateTime.make(iso))?.epochMilliseconds ?? Number.NaN
 }
 
 function snapBucket(ms: number, chartMs: ReadonlyArray<{ b: string; ms: number }>): string | null {
 	let best: string | null = null
 	let bestDelta = Number.POSITIVE_INFINITY
 	for (const c of chartMs) {
-		const delta = Math.abs(c.ms - ms)
+		const delta = Math.abs(Num.subtract(c.ms, ms))
 		if (delta < bestDelta) {
 			bestDelta = delta
 			best = c.b
@@ -141,7 +152,7 @@ export function buildCommitMarkers(
 	// Baseline exclusion (see docstring): whatever was already running in the
 	// earliest release bucket predates the window as far as we can tell.
 	let baselineMs = Number.POSITIVE_INFINITY
-	for (const info of firstSeen.values()) baselineMs = Math.min(baselineMs, info.ms)
+	for (const info of firstSeen.values()) baselineMs = Num.ReducerMin.combine(baselineMs, info.ms)
 	for (const [sha, info] of firstSeen) {
 		if (info.ms === baselineMs) firstSeen.delete(sha)
 	}
@@ -150,7 +161,7 @@ export function buildCommitMarkers(
 	const chartMs = Arr.filter(
 		Arr.map(chartBuckets, (b) => ({ b, ms: bucketMs(b) })),
 		(x) => !Number.isNaN(x.ms),
-	).sort((a, b) => a.ms - b.ms)
+	).sort((a, b) => Num.subtract(a.ms, b.ms))
 	if (chartMs.length === 0) return []
 
 	const byBucket = new Map<string, MarkerCommit[]>()
@@ -165,7 +176,7 @@ export function buildCommitMarkers(
 	return Arr.map(Array.from(byBucket.entries()), ([bucket, commits]): CommitMarker => {
 		const ordered = Arr.sort(commits, byRepresentative)
 		return { bucket, label: shortLabel(ordered[0]?.sha ?? ""), commits: ordered }
-	}).sort((a, b) => bucketMs(a.bucket) - bucketMs(b.bucket))
+	}).sort((a, b) => Num.subtract(bucketMs(a.bucket), bucketMs(b.bucket)))
 }
 
 /** A marker resolved to a pixel x (host fills `x` via the chart's x-scale). */
@@ -193,7 +204,10 @@ export function shouldRenderLabels(
 ): boolean {
 	if (positioned.length === 0) return true
 	if (positioned.length > MAX_LABELED_MARKERS) return false
-	return (plotRight - plotLeft) / positioned.length >= MIN_LABEL_WIDTH + gap
+	return (
+		Num.divideUnsafe(Num.subtract(plotRight, plotLeft), positioned.length) >=
+		Num.sum(MIN_LABEL_WIDTH, gap)
+	)
 }
 
 /** A laid-out label: one box that may gather several dashes merged by proximity. */
@@ -204,10 +218,24 @@ export interface LabelGroup {
 	label: string
 	/** All commits across the merged markers (drives the `+N` badge and the card). */
 	commits: MarkerCommit[]
+	attempts: MarkerAttempt[]
 	/** Left edge of the label box (clamped into the plot). */
 	boxLeft: number
 	/** Width of the label box — the label's own (dynamic) width, capped at the max. */
 	boxWidth: number
+}
+
+/** Count each revision once across stages and traffic. Attempts without a revision
+ * cannot be matched to one another, so each gets its own place in the count. */
+export function markerCount(group: LabelGroup) {
+	if (group.attempts.length === 0) return group.commits.length
+	const revisions = new Set(Arr.map(group.commits, (c) => c.sha))
+	let unversioned = 0
+	for (const attempt of group.attempts) {
+		if (attempt.release === null) unversioned = Num.increment(unversioned)
+		else revisions.add(attempt.release)
+	}
+	return Num.sum(revisions.size, unversioned)
 }
 
 /**
@@ -239,23 +267,23 @@ function placeLabel(
 	const minX = dashXs[0] ?? plotLeft
 	const maxX = dashXs.at(-1) ?? minX
 	// HARD bounds — never violated: don't overlap the previous label, don't leave the plot.
-	const hardLo = Math.max(prevRight, plotLeft)
+	const hardLo = Num.ReducerMax.combine(prevRight, plotLeft)
 	// Cap the width to the space left before the plot's right edge so the box can never be
 	// pushed past it. Without this, a wide label near the right edge — clamped right up
 	// against `hardLo` — would overflow and get cut off by the end of the graph. Here it
 	// truncates into the narrower box instead. (Interior labels keep their full width:
 	// `plotRight - hardLo` is large until you near the right edge.)
-	const w = Math.min(width, Math.max(plotRight - hardLo, 0))
-	const hardHi = Math.max(hardLo, plotRight - w) // == plotRight - w; max() guards w === 0
+	const w = Num.ReducerMin.combine(width, Num.ReducerMax.combine(Num.subtract(plotRight, hardLo), 0))
+	const hardHi = Num.ReducerMax.combine(hardLo, Num.subtract(plotRight, w)) // == plotRight - w; max() guards w === 0
 	// Inset the dash-coverage bounds so the outermost dashes sit `EDGE_INSET` inside the
 	// box edges (capped at w/2 so a very narrow label can still place its single dash).
-	const inset = Math.min(EDGE_INSET, w / 2)
+	const inset = Num.ReducerMin.combine(EDGE_INSET, Num.divideUnsafe(w, 2))
 	// SOFT target — centered across the group, nudged so both end dashes stay inset. When
 	// the group is too wide to inset both ends, this window is empty and we just center;
 	// the hard clamp below still guarantees no overlap and no overflow.
-	const coverLo = maxX + inset - w
-	const coverHi = minX - inset
-	const centered = (minX + maxX) / 2 - w / 2
+	const coverLo = Num.subtract(Num.sum(maxX, inset), w)
+	const coverHi = Num.subtract(minX, inset)
+	const centered = Num.subtract(Num.divideUnsafe(Num.sum(minX, maxX), 2), Num.divideUnsafe(w, 2))
 	const target = coverLo <= coverHi ? clamp(centered, coverLo, coverHi) : centered
 	return { boxLeft: clamp(target, hardLo, hardHi), boxWidth: w }
 }
@@ -278,8 +306,8 @@ export function layoutMarkerLabels(
 ): LabelGroup[] {
 	const groups: LabelGroup[] = []
 	for (const p of positioned) {
-		const last = groups[groups.length - 1]
-		const prevRight = last !== undefined ? last.boxLeft + last.boxWidth + gap : plotLeft
+		const last = groups[Num.decrement(groups.length)]
+		const prevRight = last !== undefined ? Num.sum(Num.sum(last.boxLeft, last.boxWidth), gap) : plotLeft
 		// Merge when either:
 		//  - the dash hits the previous label: there's no room to the right of it to seat a
 		//    fresh label that both clears it (by `gap`) AND keeps this dash inset from its
@@ -288,17 +316,23 @@ export function layoutMarkerLabels(
 		//  - there isn't even room for a minimum-width label before the plot's right edge,
 		//    so rather than render a cramped sliver against the edge we fold it into the
 		//    previous label (+N).
-		const hitsPrevious = p.x < prevRight + EDGE_INSET
-		const noRoomBeforeEdge = plotRight - prevRight < MIN_LABEL_WIDTH
+		const hitsPrevious = p.x < Num.sum(prevRight, EDGE_INSET)
+		const noRoomBeforeEdge = Num.subtract(plotRight, prevRight) < MIN_LABEL_WIDTH
 		if (last !== undefined && (hitsPrevious || noRoomBeforeEdge)) {
 			last.dashXs.push(p.x)
 			last.commits.push(...p.marker.commits)
+			if (p.marker.attempts && p.marker.attempts.length > 0) {
+				if (last.attempts.length === 0 || Arr.some(p.marker.attempts, (d) => d.outcome === "failed"))
+					last.label = p.marker.label
+				last.attempts.push(...p.marker.attempts)
+			}
 		} else {
 			groups.push({
 				key: p.marker.bucket,
 				dashXs: [p.x],
 				label: p.marker.label,
 				commits: [...p.marker.commits],
+				attempts: [...(p.marker.attempts ?? [])],
 				boxLeft: 0,
 				boxWidth: 0,
 			})
@@ -310,10 +344,11 @@ export function layoutMarkerLabels(
 		const group = groups.at(-1)
 		if (group === undefined) continue
 		const before = groups.at(-2)
-		const beforeRight = before !== undefined ? before.boxLeft + before.boxWidth + gap : plotLeft
+		const beforeRight =
+			before !== undefined ? Num.sum(Num.sum(before.boxLeft, before.boxWidth), gap) : plotLeft
 		const box = placeLabel(
 			group.dashXs,
-			estimateLabelWidth(group.label, group.commits.length),
+			estimateLabelWidth(group.label, markerCount(group)),
 			beforeRight,
 			plotLeft,
 			plotRight,

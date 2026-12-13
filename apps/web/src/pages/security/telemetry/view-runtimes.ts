@@ -28,7 +28,7 @@ import { TelemetryMessage as Message } from "./messages"
 import type { Clock } from "./view-exposure"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../../kit/RelativeTime"
@@ -183,7 +183,7 @@ const vulnerabilitiesCell = (h: H, entry: RuntimeEntry) => {
 			// History, not a finding: no alarm colour on a version no longer running.
 			if (entry.replaced)
 				return Typography(h, { size: "xs", tone: "muted" }).children(severityCounts(summary.counts))
-			const rest = summary.total - summary.counts[summary.worst]
+			const rest = Num.subtract(summary.total, summary.counts[summary.worst])
 			return VStack(h, { gap: "1", align: "start", shrink: true })
 				.attr("title", severityCounts(summary.counts))
 				.children(
@@ -386,7 +386,10 @@ const upgradeAdvice = (upgrade: CriticalUpgrade): string => {
 
 const upgradeItem = (h: H, upgrade: CriticalUpgrade) => {
 	const urgent = Arr.filter(upgrade.advisories, (advisory) => isUrgentSeverity(advisory.severity))
-	const hidden = upgrade.summary.total - Math.min(urgent.length, ADVISORIES_SHOWN)
+	const hidden = Num.subtract(
+		upgrade.summary.total,
+		Num.ReducerMin.combine(urgent.length, ADVISORIES_SHOWN),
+	)
 	const isEndOfLife = upgrade.entry.posture.status === "end_of_life"
 	return VStack(h, { gap: "2", as: "li", className: "py-3" })
 		.key(upgrade.key)

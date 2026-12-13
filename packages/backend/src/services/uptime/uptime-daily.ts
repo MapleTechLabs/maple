@@ -2,7 +2,7 @@ import * as Orm from "@maple-dev/effect-orm/database"
 import type { MapleDb } from "@maple/db/client"
 import type { OrgId, UptimeMonitorId } from "@maple/primitives"
 import { utcDay } from "@maple/domain/status-page"
-import { Effect, Array as Arr } from "effect"
+import { Number as Num, Effect, Array as Arr } from "effect"
 import { msToSqlTimestamp } from "@maple/backend/platform/time"
 
 /** One monitor's checks on one UTC day, as a batch adds them to `uptime_monitor_daily`. */
@@ -39,10 +39,10 @@ export const countCheck = (
 				count.day === one.day
 					? {
 							day: one.day,
-							checks: count.checks + one.checks,
-							failures: count.failures + one.failures,
-							downChecks: count.downChecks + one.downChecks,
-							lastCheckAt: Math.max(count.lastCheckAt, one.lastCheckAt),
+							checks: Num.sum(count.checks, one.checks),
+							failures: Num.sum(count.failures, one.failures),
+							downChecks: Num.sum(count.downChecks, one.downChecks),
+							lastCheckAt: Num.ReducerMax.combine(count.lastCheckAt, one.lastCheckAt),
 						}
 					: count,
 			)

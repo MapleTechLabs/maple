@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { Button } from "../Button"
 import { Icon } from "../Icon"
 import { IconButton } from "../IconButton"
@@ -29,7 +29,7 @@ const MAX_CHIP_VALUES = 3
 const summarize = <M>(chip: ActiveFilterChip<M>): string => {
 	const labelFor = (value: string) => chip.valueLabel?.(value) ?? value
 	const shown = Arr.join(Arr.map(chip.values.slice(0, MAX_CHIP_VALUES), labelFor), ", ")
-	const rest = chip.values.length - MAX_CHIP_VALUES
+	const rest = Num.subtract(chip.values.length, MAX_CHIP_VALUES)
 	return rest > 0 ? `${shown} +${rest}` : shown
 }
 

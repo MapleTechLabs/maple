@@ -3,7 +3,7 @@ import type { V2DashboardTemplate, V2DashboardTemplatePreview } from "@maple/dom
 import { ALL_VALUE, type ResolvedVariable, type VariableValues } from "@maple/query-client"
 import { countLabel } from "@maple/ui/lib/format"
 import type { IconName } from "@maple/views/kit/icon.helpers"
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 
 export const ReadinessFilter = Schema.Literals(["all", "ready", "needs-setup"])
 export type ReadinessFilter = typeof ReadinessFilter.Type
@@ -29,7 +29,7 @@ export const compositionLabel = (preview: V2DashboardTemplate["preview"]): strin
 	const stats = Arr.filter(preview, (widget) => widget.kind === "stat").length
 	const tables = Arr.filter(preview, (widget) => widget.kind === "table").length
 	const lists = Arr.filter(preview, (widget) => widget.kind === "list").length
-	const charts = preview.length - stats - tables - lists
+	const charts = Num.subtract(Num.subtract(Num.subtract(preview.length, stats), tables), lists)
 	return Arr.join(
 		Arr.filter(
 			[

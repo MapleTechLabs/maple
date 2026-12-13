@@ -1,6 +1,6 @@
 /** Wire fixtures for the investigations list: one row per kind and state, on a fixed clock. */
 import { V2Investigation } from "@maple/domain/http/v2"
-import { Array as Arr, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Schema } from "effect"
 import { VERDICT_LAB_CASES } from "../../../lab/verdict-fixture"
 
 /** 2026-10-01 12:00 UTC: every fixture time is relative to it. */
@@ -8,7 +8,8 @@ export const LIST_NOW = Date.UTC(2026, 9, 1, 12)
 
 const BASE = Arr.getUnsafe(VERDICT_LAB_CASES, 0).investigation
 const decodeId = Schema.decodeSync(V2Investigation.fields.id)
-const minutesAgo = (minutes: number) => new Date(LIST_NOW - minutes * 60_000).toISOString()
+const minutesAgo = (minutes: number) =>
+	DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(LIST_NOW, Num.multiply(minutes, 60_000))))
 
 type Overrides = Partial<V2Investigation> & Readonly<{ title?: string; scope?: string | null }>
 

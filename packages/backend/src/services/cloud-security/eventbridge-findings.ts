@@ -4,7 +4,7 @@ import {
 	cloudFindingSeverityOfScore,
 } from "@maple/domain/cloud-security"
 import { AwsRegion } from "@maple/primitives"
-import { Array as Arr, Option, Predicate, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Predicate, Schema } from "effect"
 import {
 	AGGREGATED_PRODUCTS,
 	accessAnalyzerSeverity,
@@ -55,12 +55,12 @@ const inspectorTime = (value: string | undefined): number | undefined => {
 	const [, month, day, year, hour, minute, second, half] = match
 	const monthIndex = MONTHS.indexOf(month ?? "")
 	if (monthIndex < 0) return undefined
-	const hour12 = Number(hour) % 12
+	const hour12 = Num.remainder(Number(hour), 12)
 	return Date.UTC(
 		Number(year),
 		monthIndex,
 		Number(day),
-		half === "PM" ? hour12 + 12 : hour12,
+		half === "PM" ? Num.sum(hour12, 12) : hour12,
 		Number(minute),
 		Number(second),
 	)
@@ -292,8 +292,8 @@ export const findingEvent = (
 			source: findingSource,
 			region: region.value,
 			findings: kept,
-			skipped: taken.length - kept.length,
-			overCap: candidates.length - taken.length,
+			skipped: Num.subtract(taken.length, kept.length),
+			overCap: Num.subtract(candidates.length, taken.length),
 		})
 	}
 	switch (source) {
@@ -328,8 +328,8 @@ export const findingEvent = (
 				),
 				(read) => ({
 					...read,
-					skipped: read.skipped + (taken.length - findings.length),
-					overCap: all.length - taken.length,
+					skipped: Num.sum(read.skipped, Num.subtract(taken.length, findings.length)),
+					overCap: Num.subtract(all.length, taken.length),
 				}),
 			)
 		}

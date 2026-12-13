@@ -14,7 +14,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	type ConditionField,
 	type FieldPickerItem,
@@ -163,8 +163,8 @@ const FieldPicker = (h: H, { props, model, row, index, rowFields }: RowInputs) =
 					// The label replaces the trigger's text for screen readers, so it carries the pick.
 					ariaLabel:
 						row.key === ""
-							? `Field for condition ${index + 1}`
-							: `Field for condition ${index + 1}: ${row.key}`,
+							? `Field for condition ${Num.increment(index)}`
+							: `Field for condition ${Num.increment(index)}: ${row.key}`,
 					searchPlaceholder: "Search fields…",
 					emptyText: "No fields match",
 					trigger:
@@ -227,7 +227,7 @@ const ValuePicker = (h: H, { props, model, row, index }: RowInputs): View.Childr
 		!Arr.contains(row.values, typed)
 	const items = isUnspellableTyped ? [] : isTypedNew ? [typed, ...suggestions] : suggestions
 	const emptyText = isUnspellableTyped ? UNSPELLABLE_NOTE : VALUE_HINT
-	const ariaLabel = `Value for condition ${index + 1}: ${rowFieldLabel(row, query.dataSource)}`
+	const ariaLabel = `Value for condition ${Num.increment(index)}: ${rowFieldLabel(row, query.dataSource)}`
 	const renderItem = (value: string): View.Children<Msg, never> =>
 		isTypedNew && value === typed ? [`Use "${value}"`] : [value]
 	const picker = Combobox(h, {
@@ -289,7 +289,7 @@ const ConditionRowView = (h: H, inputs: RowInputs) => {
 		h,
 		{
 			size: "icon-xs",
-			label: `Remove condition ${index + 1}: ${rowSummary(row, query.dataSource)}`,
+			label: `Remove condition ${Num.increment(index)}: ${rowSummary(row, query.dataSource)}`,
 			hasTooltip: false,
 			className: cn(REMOVE_CELL, "text-muted-foreground hover:text-foreground active:text-foreground"),
 		},
@@ -319,7 +319,7 @@ const ConditionRowView = (h: H, inputs: RowInputs) => {
 		size: "sm",
 		// As wide as the operator's words, not the select's default 9rem.
 		className: cn(OPERATOR_CELL, "min-w-16"),
-		ariaLabel: `Operator for condition ${index + 1}: ${fieldLabel} ${OPERATOR_LABEL[row.operator]}`,
+		ariaLabel: `Operator for condition ${Num.increment(index)}: ${fieldLabel} ${OPERATOR_LABEL[row.operator]}`,
 		alignItemWithTrigger: false,
 		toView: (parts) =>
 			layout([

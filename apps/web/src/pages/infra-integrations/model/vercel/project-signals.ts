@@ -10,7 +10,7 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { CommitMarker } from "../../../../kit/service-metrics/marker-layout"
 import type { ChartEventMarker } from "@maple/views/charts/event-marker-spec"
 import type { LongRow } from "@maple/views/charts/infra-metric-series"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	type DeployRegression,
 	deployCommitMarkers,
@@ -19,7 +19,8 @@ import {
 	productionDeploysIn,
 } from "./deploy-signals"
 
-const share = (part: number, whole: number): number | null => (whole > 0 ? part / whole : null)
+const share = (part: number, whole: number): number | null =>
+	whole > 0 ? Num.divideUnsafe(part, whole) : null
 
 /** One series per name; a bucket whose value is null (no denominator, no spans) draws nothing. */
 const rowsOf = <B extends { readonly bucket: string }>(
@@ -92,7 +93,7 @@ export type ProjectTotals = Readonly<{
 }>
 
 const sum = <B>(buckets: ReadonlyArray<B>, pick: (bucket: B) => number) =>
-	Arr.reduce(buckets, 0, (total, bucket) => total + pick(bucket))
+	Arr.reduce(buckets, 0, (total, bucket) => Num.sum(total, pick(bucket)))
 
 /** The window's totals behind the strips' summaries. */
 export const projectTotals = (
@@ -153,6 +154,6 @@ export const projectDeploySignals = (
 		startMs: toEpochMs(window.startTime),
 		endMs: toEpochMs(window.endTime),
 	})
-	const regressions = deployRegressions(buckets, deploys, window.bucketSeconds * 1000)
+	const regressions = deployRegressions(buckets, deploys, Num.multiply(window.bucketSeconds, 1000))
 	return { regressions, markers: regressionBands(regressions), commits: deployCommitMarkers(deploys) }
 }

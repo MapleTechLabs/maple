@@ -8,11 +8,8 @@ import {
 	type SupabaseIntegrationStatus,
 } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema, String as Str } from "effect"
-import type {
-	SupabaseProjectRow,
-	SupabaseProjectTimeseriesRow,
-} from "../model/supabase/model"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
+import type { SupabaseProjectRow, SupabaseProjectTimeseriesRow } from "../model/supabase/model"
 import type { InfraSupabaseProjectSearch } from "../../../route/search"
 import { NOW, project, row, status } from "../supabase-list/fixture-data"
 
@@ -40,7 +37,7 @@ export type ProjectAnswers = Readonly<{
 }>
 
 /** Hourly buckets over the default 6h window, ending at `NOW`. */
-const HOURS = Arr.makeBy(6, (index) => `2026-10-01 ${Str.padStart(2, "0")(String(6 + index))}:00:00`)
+const HOURS = Arr.makeBy(6, (index) => `2026-10-01 ${Str.padStart(2, "0")(String(Num.sum(6, index)))}:00:00`)
 
 export const bucket = (
 	at: string,
@@ -48,18 +45,18 @@ export const bucket = (
 	overrides: Partial<SupabaseProjectTimeseriesRow> = {},
 ): SupabaseProjectTimeseriesRow => ({
 	bucket: at,
-	cpu: 0.18 + index * 0.03,
+	cpu: Num.sum(0.18, Num.multiply(index, 0.03)),
 	memoryAvg: 0.5,
 	memoryMax: 0.55,
 	memoryTotal: 1e9,
 	diskUsed: 0.14,
 	diskSize: 8e9,
-	dbSize: 10_000_000 + index * 200_000,
-	connectionsAvg: 5 + index,
-	connectionsMax: 7 + index,
+	dbSize: Num.sum(10_000_000, Num.multiply(index, 200_000)),
+	connectionsAvg: Num.sum(5, index),
+	connectionsMax: Num.sum(7, index),
 	maxConnections: 60,
 	poolerClients: 12,
-	commitsPerSecond: index === 0 ? null : 4.2 + index,
+	commitsPerSecond: index === 0 ? null : Num.sum(4.2, index),
 	rollbacksPerSecond: index === 0 ? null : 0.1,
 	cacheHitRatio: 0.99,
 	authUsers: 120,
@@ -88,14 +85,14 @@ export const traffic = (requests: number) =>
 				? []
 				: Arr.map(HOURS, (at, index) => ({
 						bucket: at,
-						status2xx: 900 + index * 10,
+						status2xx: Num.sum(900, Num.multiply(index, 10)),
 						status3xx: 20,
 						status4xx: 30,
 						status5xx: index === 3 ? 12 : 1,
 					})),
 		requests,
 		errors5xx: requests === 0 ? 0 : 17,
-		errorRate5xx: requests === 0 ? 0 : 17 / requests,
+		errorRate5xx: requests === 0 ? 0 : Num.divideUnsafe(17, requests),
 		p95OriginMs: requests === 0 ? 0 : 142,
 	})
 
@@ -126,7 +123,10 @@ export const CALLERS = Schema.decodeSync(SupabaseProjectCallersResponse)({
 			errorRate: 0.02,
 			p95DurationMs: 96,
 			mix: mix(71, 29),
-			series: Arr.map(HOURS, (at, index) => ({ bucket: at, calls: 600 + index * 40 })),
+			series: Arr.map(HOURS, (at, index) => ({
+				bucket: at,
+				calls: Num.sum(600, Num.multiply(index, 40)),
+			})),
 		},
 		{
 			serviceName: "billing-worker",
@@ -205,7 +205,7 @@ export const insights = (overrides: Readonly<Record<string, unknown>> = {}) =>
 				rows: 2000,
 			},
 		],
-		queriesCheckedAt: NOW - 5 * 60_000,
+		queriesCheckedAt: Num.subtract(NOW, Num.multiply(5, 60_000)),
 		queriesError: null,
 		...overrides,
 	})

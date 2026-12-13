@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr } from "effect"
 import { RouteUsageSort } from "@maple/domain/mcp-outputs"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -12,7 +12,7 @@ import { doc } from "../lib/tool-doc"
 
 const TOOL = "route_usage"
 /** The hourly operations rollup keeps a year; 90 days covers "is this route still used?". */
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: 90 * 24 })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: Num.multiply(90, 24) })
 const MAX_LIMIT = 500
 const MAX_OFFSET = 5000
 
@@ -64,7 +64,7 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 							...(params.search === undefined ? undefined : { search: params.search }),
 							orderBy: ORDER[sort],
 							// One extra row says whether another page exists.
-							limit: params.limit + 1,
+							limit: Num.increment(params.limit),
 							offset: params.offset,
 						}),
 						{ orgId: executor.orgId, startTime: st, endTime: et },
@@ -94,7 +94,7 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 						route,
 						spanCount: row.spanCount,
 						errorCount: row.errorCount,
-						errorRate: row.spanCount > 0 ? row.errorCount / row.spanCount : 0,
+						errorRate: row.spanCount > 0 ? Num.divideUnsafe(row.errorCount, row.spanCount) : 0,
 						p95Ms: row.p95DurationMs,
 						firstSeen: DateTime.formatIso(row.firstSeen),
 						lastSeen: DateTime.formatIso(row.lastSeen),
@@ -156,9 +156,9 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 					? {
 							truncation: {
 								shown: routes.length,
-								noun: `routes from #${(output.offset ?? 0) + 1}`,
+								noun: `routes from #${Num.increment(output.offset ?? 0)}`,
 								// Past the offset cap the call would read this page again; narrow instead.
-								...((output.offset ?? 0) + routes.length > MAX_OFFSET
+								...(Num.sum(output.offset ?? 0, routes.length) > MAX_OFFSET
 									? undefined
 									: {
 											next: doc.next(
@@ -171,7 +171,7 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 													// The same window, so the next page ranks the same routes.
 													start_time: output.timeRange.start,
 													end_time: output.timeRange.end,
-													offset: (output.offset ?? 0) + routes.length,
+													offset: Num.sum(output.offset ?? 0, routes.length),
 													limit: routes.length,
 												},
 												"the next routes",

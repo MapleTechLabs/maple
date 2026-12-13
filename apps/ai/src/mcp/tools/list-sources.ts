@@ -1,6 +1,6 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { truncate } from "../lib/format"
-import { Clock, DateTime, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema, Array as Arr } from "effect"
 import { SourcePlatform } from "@maple/primitives"
 import { SOURCE_HEALTH_STATUSES } from "@maple/domain/source-health"
 import { CurrentMcpTenant } from "../tenant"
@@ -54,7 +54,7 @@ export function registerListSourcesTool(server: McpToolRegistrar) {
 					problem: source.health.problem,
 					allowedSignals: source.allowedSignals,
 				}),
-			).sort((a, b) => (RANK.get(a.status) ?? 0) - (RANK.get(b.status) ?? 0))
+			).sort((a, b) => Num.subtract(RANK.get(a.status) ?? 0, RANK.get(b.status) ?? 0))
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
 				"maple.sources.count": rows.length,

@@ -14,7 +14,7 @@ import {
 	type StatusPagePublisherHeartbeat,
 	type StatusPageSnapshot,
 } from "@maple/domain/status-page"
-import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import type { StatusEnv, StatusStorageError } from "./ports"
 
 /** A cached copy younger than this is served without asking KV. */
@@ -79,7 +79,7 @@ const readThrough = <A>(
 		const { storage } = env
 		const cached = yield* storage.cacheGet(input.cacheKey).pipe(Effect.orElseSucceed(() => null))
 		const fromCache = decodeFound(cached?.value ?? null, input.decode)
-		if (cached !== null && env.nowMs - cached.storedAt < CACHE_FRESH_MS) {
+		if (cached !== null && Num.subtract(env.nowMs, cached.storedAt) < CACHE_FRESH_MS) {
 			if (Option.isSome(fromCache)) return found(fromCache.value.value)
 			if (input.rememberMiss && cached.value === KV_MISS) return MISSING
 		}
@@ -230,7 +230,7 @@ export const rememberOverlay = (
 			const listed = new Set(Arr.map(entries, (entry) => entry.id))
 			const recent = Arr.filter(
 				previous,
-				(entry) => !listed.has(entry.id) && env.nowMs - entry.at < LIST_LAG_MS,
+				(entry) => !listed.has(entry.id) && Num.subtract(env.nowMs, entry.at) < LIST_LAG_MS,
 			)
 			const overlay: StatusPageOverlay = { entries: [...entries, ...recent] }
 			return env.storage
@@ -246,7 +246,10 @@ export const rememberOverlay = (
 export const loadOverlay = (env: StatusEnv, pageId: string): Effect.Effect<StatusPageOverlay> =>
 	Effect.gen(function* () {
 		const cached = yield* readCachedOverlay(env, pageId)
-		if (Option.isSome(cached) && env.nowMs - cached.value.storedAt < OVERLAY_CACHE_FRESH_MS) {
+		if (
+			Option.isSome(cached) &&
+			Num.subtract(env.nowMs, cached.value.storedAt) < OVERLAY_CACHE_FRESH_MS
+		) {
 			return cached.value.overlay
 		}
 		const previous = Option.match(cached, { onNone: () => [], onSome: (hit) => hit.overlay.entries })

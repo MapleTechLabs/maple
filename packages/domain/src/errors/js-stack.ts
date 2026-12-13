@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 
 /** Span event attribute carrying `{ "<frame url>": "<debug id>" }` as a JSON string. */
 export const DEBUG_IDS_ATTRIBUTE = "maple.exception.debug_ids"
@@ -72,7 +72,7 @@ const NOWHERE: Location = { url: null, line: null, column: null }
 const splitAt = (text: string, separator: string, last = false) =>
 	Option.map((last ? Str.lastIndexOf(separator) : Str.indexOf(separator))(text), (index) => ({
 		before: Str.slice(0, index)(text),
-		after: Str.slice(index + separator.length)(text),
+		after: Str.slice(Num.sum(index, separator.length))(text),
 	}))
 
 /** `url:line:column` or `url:line`, split at the last colons; the url must not be empty. */

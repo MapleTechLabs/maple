@@ -28,26 +28,29 @@
 // a broken ingest endpoint drops the batch and warns (rate-limited).
 
 import { coerceTrackProps, MAX_EVENT_NAME_LENGTH, type TrackProps } from "@maple/browser-session/props"
+import type { MapleRegion } from "@maple/browser-session/region"
 import {
+	Array as Arr,
 	Cause,
+	Clock,
 	Context,
+	DateTime,
 	Duration,
 	Effect,
 	Layer,
 	ManagedRuntime,
+	Number as Num,
 	Option,
 	Record as Rec,
 	Redacted,
 	Schedule,
 	Schema,
 	Semaphore,
-	Array as Arr,
 	String as Str,
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { SDK_VERSION } from "../version.js"
 import { resolveResource } from "./resource.js"
-import type { MapleRegion } from "@maple/browser-session/region"
 
 export type { TrackProps }
 
@@ -195,9 +198,6 @@ export class ProductEventsPostError extends Schema.TaggedError<ProductEventsPost
 	},
 ) {}
 
-const toTimestamp = (value: Date | number | undefined): string =>
-	(value instanceof Date ? value : new Date(value ?? Date.now())).toISOString()
-
 /** Coerced property writes, or nothing when there are none, so plain events stay small. */
 const propertyWrites = (props: TrackProps | undefined): Record<string, string> | undefined => {
 	const coerced = coerceTrackProps(props)
@@ -225,7 +225,8 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 	const url = `${Str.replace(/\/$/, "")(resolved.endpoint)}${config.eventsPath ?? "/v1/events"}`
 	const ingestKey = resolved.ingestKey ? Redacted.value(resolved.ingestKey) : undefined
 	const serviceName = resolved.resource.serviceName
-	const maxBatchSize = Math.max(1, config.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE)
+	const clock = yield* Clock.Clock
+	const maxBatchSize = Num.max(1, config.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE)
 	const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk)
 	// One POST in flight at a time, so a size-triggered flush and the interval
 	// never race the same buffer.
@@ -242,11 +243,11 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 	let warnedAboutName = false
 	let warnedAboutClosed = false
 	let warnedAboutKey = false
-	let lastPostWarnAt = 0
+	let lastPostWarnAt: number | undefined
 
 	const warnPost = (error: ProductEventsPostError): void => {
-		const now = Date.now()
-		if (now - lastPostWarnAt < WARN_INTERVAL_MS) return
+		const now = clock.currentTimeMillisUnsafe()
+		if (lastPostWarnAt !== undefined && Num.subtract(now, lastPostWarnAt) < WARN_INTERVAL_MS) return
 		lastPostWarnAt = now
 		console.warn(`[MapleEvents] ${error.message} (dropping batch)`, error.cause ?? "")
 	}
@@ -352,7 +353,9 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 			const groupUnset = propertyNames(options.groupUnset)
 			buffer.push({
 				name: Str.slice(0, MAX_EVENT_NAME_LENGTH)(trimmed),
-				timestamp: toTimestamp(options.timestamp),
+				timestamp: DateTime.formatIso(
+					DateTime.makeUnsafe(options.timestamp ?? clock.currentTimeMillisUnsafe()),
+				),
 				source: "server",
 				service_name: serviceName,
 				visitor_id: options.visitorId ?? "",
@@ -369,7 +372,8 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 				...(groupSetOnce === undefined ? undefined : { group_set_once: groupSetOnce }),
 				...(groupUnset === undefined ? undefined : { group_unset: groupUnset }),
 			})
-			if (buffer.length > MAX_BUFFERED_EVENTS) buffer.splice(0, buffer.length - MAX_BUFFERED_EVENTS)
+			if (buffer.length > MAX_BUFFERED_EVENTS)
+				buffer.splice(0, Num.subtract(buffer.length, MAX_BUFFERED_EVENTS))
 			return buffer.length >= maxBatchSize
 		}).pipe(
 			// Forked into the client's scope so `track` returns at once. Uninterruptible: closing the

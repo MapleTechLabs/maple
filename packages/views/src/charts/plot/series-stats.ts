@@ -4,6 +4,7 @@
  * Note it is computed over ALL series, including hidden ones: a hidden series
  * keeps its legend row and its numbers so it can be brought back.
  */
+import * as Num from "effect/Number"
 export interface SeriesStats {
 	min: number
 	max: number
@@ -40,12 +41,12 @@ export function computeSeriesStats(
 			if (typeof value !== "number" || !Number.isFinite(value)) continue
 			if (value < min) min = value
 			if (value > max) max = value
-			sum += value
-			count += 1
+			sum = Num.sum(sum, value)
+			count = Num.increment(count)
 			last = value
 		}
 
-		result[key] = count === 0 ? null : { min, max, mean: sum / count, last }
+		result[key] = count === 0 ? null : { min, max, mean: Num.divideUnsafe(sum, count), last }
 	}
 
 	return result
@@ -66,7 +67,7 @@ export function sortZeroSeriesLast<T extends StatsSeries>(
 	series: ReadonlyArray<T>,
 	stats: SeriesStatsMap,
 ): T[] {
-	return [...series].sort(
-		(a, b) => Number(isAllZeroStats(stats[a.key])) - Number(isAllZeroStats(stats[b.key])),
+	return [...series].sort((a, b) =>
+		Num.subtract(Number(isAllZeroStats(stats[a.key])), Number(isAllZeroStats(stats[b.key]))),
 	)
 }

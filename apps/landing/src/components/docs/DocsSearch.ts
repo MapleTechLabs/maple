@@ -21,6 +21,7 @@ import { DialogPortal } from "@maple/views/kit/DialogView"
 import { IconTree } from "@maple/views/kit/IconTree"
 import { MagnifierIcon } from "@maple/views/kit/control-icons"
 import {
+	Number as Num,
 	Array as Arr,
 	Effect,
 	Option,
@@ -234,7 +235,7 @@ const loadIfMissing = (model: Model): Step =>
 const open = (model: Model): Step =>
 	model.isOpen
 		? { model }
-		: loadIfMissing({ ...model, isOpen: true, opening: model.opening + 1, query: "" })
+		: loadIfMissing({ ...model, isOpen: true, opening: Num.increment(model.opening), query: "" })
 
 /** A dismissal (not a pick) reports what was searched. */
 const close = (model: Model, isDismissal: boolean): Step => {
@@ -280,7 +281,7 @@ const highlight = (h: H, text: string, terms: ReadonlyArray<string>): ReadonlyAr
 	const best = Arr.reduce(terms, Option.none<Readonly<{ at: number; length: number }>>(), (found, term) => {
 		const match = termPattern(term).exec(text)
 		if (match === null) return found
-		const at = match.index + (match[1] ?? "").length
+		const at = Num.sum(match.index, (match[1] ?? "").length)
 		return Option.isSome(found) && found.value.at <= at ? found : Option.some({ at, length: term.length })
 	})
 	return Option.match(best, {
@@ -289,8 +290,8 @@ const highlight = (h: H, text: string, terms: ReadonlyArray<string>): ReadonlyAr
 			Str.slice(0, at)(text),
 			h.mark
 				.class("bg-transparent font-semibold text-current")
-				.children(Str.slice(at, at + length)(text)),
-			...highlight(h, Str.slice(at + length)(text), terms),
+				.children(Str.slice(at, Num.sum(at, length))(text)),
+			...highlight(h, Str.slice(Num.sum(at, length))(text), terms),
 		],
 	})
 }

@@ -2,12 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The escalation chain editor's update: each message's edit of the form, the save and the delete. */
 import { triggerId } from "@maple/views/kit/overlay/popup-state.helpers"
-import { Array as Arr, Option } from "effect"
-import {
-	CHAIN_IN_USE_CODE,
-	CHAIN_NOT_FOUND_CODE,
-	routingTabHref,
-} from "../model/shared/escalation-chains"
+import { Number as Num, Array as Arr, Option } from "effect"
+import { CHAIN_IN_USE_CODE, CHAIN_NOT_FOUND_CODE, routingTabHref } from "../model/shared/escalation-chains"
 import { LeavePage, Navigate } from "../../../app-requests"
 import { RefreshEscalationChain } from "../../../queries/escalation"
 import {
@@ -76,7 +72,7 @@ const removed = (form: Form, key: string): StepEdit => {
 		Arr.findFirstIndex(form.steps, (step) => step.key === key),
 		() => 0,
 	)
-	const previous = index === 0 ? undefined : form.steps[index - 1]
+	const previous = index === 0 ? undefined : form.steps[Num.decrement(index)]
 	return {
 		form: next,
 		focusId: previous === undefined ? insertButtonId(0) : triggerId(menuIdOf("actions", previous.key)),
@@ -108,7 +104,7 @@ const removedTarget = (form: Form, key: string, target: string): StepEdit => {
 		{
 			onNone: () => null,
 			onSome: (index) => {
-				const next = targets[index + 1]
+				const next = targets[Num.increment(index)]
 				return {
 					form: removeTarget(form, key, target),
 					focusId:

@@ -9,7 +9,7 @@ import type { V2GcpIntegration } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	GCP_CONNECTION_LABEL,
 	gcpConnectionState,
@@ -22,11 +22,8 @@ export const GcpHeaderStatus = <M>(h: Html.H<M>, status: V2GcpIntegration, nowMs
 	const states = Arr.map(connectors, (connector) => gcpConnectionState(connector, nowMs))
 	const worst = gcpWorstState(states)
 	const inWorst = Arr.filter(states, (state) => state === worst).length
-	const projects = Arr.reduce(
-		connectors,
-		0,
-		(sum, connector) =>
-			sum + (connector.scope_type === "project" ? 1 : connector.discovered_project_count),
+	const projects = Arr.reduce(connectors, 0, (sum, connector) =>
+		Num.sum(sum, connector.scope_type === "project" ? 1 : connector.discovered_project_count),
 	)
 	return HStack(h, {
 		gap: "1.5",

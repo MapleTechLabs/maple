@@ -1,5 +1,5 @@
 import type { Lang as Supported, Theme } from "@pierre/highlights"
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import { DISPLAY_MAX_CHARS } from "./display-text"
 
 /** A language name or alias (`json`, `shell`), or a file name whose extension names one. */
@@ -86,7 +86,7 @@ const resolveLang = (module: Highlights, label: Lang): Supported => {
 	if (module.isSupportedLanguage(name)) return name
 	const extension = Option.match(Str.lastIndexOf(".")(name), {
 		onNone: () => name,
-		onSome: (dot) => Str.slice(dot + 1)(name),
+		onSome: (dot) => Str.slice(Num.increment(dot))(name),
 	})
 	return Str.includes(".")(name) && module.isSupportedLanguage(extension) ? extension : "text"
 }
@@ -110,7 +110,7 @@ export const highlightCode = (code: string, lang: Lang): string => {
 	const html = decoder.decode(highlights.codeToHtml(code, { lang: resolveLang(highlights, lang), theme }))
 	const open = Option.getOrElse(Str.indexOf("<code>")(html), () => -1)
 	const close = Option.getOrElse(Str.lastIndexOf("</code>")(html), () => -1)
-	return Str.slice(open + "<code>".length, close)(html)
+	return Str.slice(Num.sum(open, "<code>".length), close)(html)
 }
 
 const SLOT = /^var\(--sh-([\w-]+)\)$/

@@ -17,7 +17,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { GcpManualStep, GcpStepField } from "../../infra-integrations/model/gcp/setup-steps"
 import { ExternalLink, SMALL } from "./gcp-parts"
 import { type GcpConfigure, GcpCardMessage as Msg } from "./gcp-model"
@@ -134,7 +134,7 @@ export const ManualSteps = (
 								"size-5 shrink-0 rounded-full border text-2xs font-medium text-muted-foreground",
 						})
 							.attr("aria-hidden", "true")
-							.children(String(index + 1)),
+							.children(String(Num.increment(index))),
 						Pressable(h, {
 							className:
 								"flex min-w-0 flex-1 items-center gap-3 text-left text-sm font-medium outline-none focus-visible:underline focus-visible:ring-0",

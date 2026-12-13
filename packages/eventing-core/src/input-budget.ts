@@ -5,7 +5,7 @@ import {
 	MAX_DECIMAL_INT64_LENGTH,
 	MAX_STRING_LITERAL_CHARACTERS,
 } from "./limits"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 const record = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Arr.isArray(value)
 const literalIssue = (value: unknown): string | undefined => {
@@ -27,15 +27,16 @@ export const predicateInputBudgetIssue = (candidate: unknown): string | undefine
 		const current = stack.pop()
 		if (current === undefined) break
 		if (current.depth > MAX_PREDICATE_DEPTH) return `predicate depth exceeds ${MAX_PREDICATE_DEPTH}`
-		if (++nodes > MAX_PREDICATE_NODES) return `predicate exceeds ${MAX_PREDICATE_NODES} nodes`
+		if ((nodes = Num.increment(nodes)) > MAX_PREDICATE_NODES)
+			return `predicate exceeds ${MAX_PREDICATE_NODES} nodes`
 		if (!record(current.value)) continue
 		const node = current.value
 		if (node.op === "all" || node.op === "any") {
 			if (!Arr.isArray(node.clauses)) continue
 			if (node.clauses.length > MAX_PREDICATE_NODES)
 				return `predicate clause list exceeds ${MAX_PREDICATE_NODES} entries`
-			for (const value of node.clauses) stack.push({ value, depth: current.depth + 1 })
-		} else if (node.op === "not") stack.push({ value: node.clause, depth: current.depth + 1 })
+			for (const value of node.clauses) stack.push({ value, depth: Num.increment(current.depth) })
+		} else if (node.op === "not") stack.push({ value: node.clause, depth: Num.increment(current.depth) })
 		else if (node.op === "in") {
 			if (!Arr.isArray(node.values)) continue
 			if (node.values.length > MAX_IN_VALUES) return `in exceeds ${MAX_IN_VALUES} values`

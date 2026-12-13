@@ -1,4 +1,5 @@
-import { Array as Arr, Schema, String as Str } from "effect"
+import { localCalendarDate } from "@maple/query-client/datetime"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 
 // The light on the map, from the hour on the viewer's clock: where the sun (or the moon) stands,
 // what colour it is and how strong, the colour of the sky's fill light, and how far the windows
@@ -52,24 +53,40 @@ const NOON = 12.5
 /** Sunrise and sunset as hours on the clock for `day` of the year. */
 export const sunTimes = ({ day, isSouthern }: Pick<Clock, "day" | "isSouthern">) => {
 	// Longest about the 21st of June in the north, and of December in the south.
-	const season = Math.cos((2 * Math.PI * (day - 172)) / 365) * (isSouthern ? -1 : 1)
-	const length = 12 + 3.5 * season
-	return { rise: NOON - length / 2, set: NOON + length / 2, length }
+	const season = Num.multiply(
+		Math.cos(Num.divideUnsafe(Num.multiply(Num.multiply(2, Math.PI), Num.subtract(day, 172)), 365)),
+		isSouthern ? -1 : 1,
+	)
+	const length = Num.sum(12, Num.multiply(3.5, season))
+	return {
+		rise: Num.subtract(NOON, Num.divideUnsafe(length, 2)),
+		set: Num.sum(NOON, Num.divideUnsafe(length, 2)),
+		length,
+	}
 }
 
 /** The hour a held time of day stands for; the clock's own hour for `clock`. */
 export const hourFor = (mode: LightMode, clock: Clock): number => {
 	const { rise, set } = sunTimes(clock)
-	const held = { clock: clock.hour, dawn: rise + 0.3, day: NOON, dusk: set - 0.3, night: 0.5 }
+	const held = {
+		clock: clock.hour,
+		dawn: Num.sum(rise, 0.3),
+		day: NOON,
+		dusk: Num.subtract(set, 0.3),
+		night: 0.5,
+	}
 	return held[mode]
 }
 
 const smooth = (from: number, to: number, value: number): number => {
-	const t = Math.min(1, Math.max(0, (value - from) / (to - from)))
-	return t * t * (3 - 2 * t)
+	const t = Num.ReducerMin.combine(
+		1,
+		Num.ReducerMax.combine(0, Num.divideUnsafe(Num.subtract(value, from), Num.subtract(to, from))),
+	)
+	return Num.multiply(Num.multiply(t, t), Num.subtract(3, Num.multiply(2, t)))
 }
 
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t
+const mix = (a: number, b: number, t: number): number => Num.sum(a, Num.multiply(Num.subtract(b, a), t))
 
 interface Look {
 	readonly sun: Tone
@@ -128,56 +145,78 @@ const DAY: Look = {
  * winter one, and as far below the horizon at midnight. */
 export const elevationAt = (clock: Clock): number => {
 	const { rise, set, length } = sunTimes(clock)
-	const hour = ((clock.hour % 24) + 24) % 24
+	const hour = Num.remainder(Num.sum(Num.remainder(clock.hour, 24), 24), 24)
 	if (hour >= rise && hour <= set) {
-		const highest = 30 + 35 * ((length - 8.5) / 7)
-		return highest * Math.sin((Math.PI * (hour - rise)) / length)
+		const highest = Num.sum(30, Num.multiply(35, Num.divideUnsafe(Num.subtract(length, 8.5), 7)))
+		return Num.multiply(
+			highest,
+			Math.sin(Num.divideUnsafe(Num.multiply(Math.PI, Num.subtract(hour, rise)), length)),
+		)
 	}
-	const since = hour > set ? hour - set : hour + 24 - set
-	return -45 * Math.sin((Math.PI * since) / (24 - length))
+	const since = hour > set ? Num.subtract(hour, set) : Num.subtract(Num.sum(hour, 24), set)
+	return Num.multiply(
+		-45,
+		Math.sin(Num.divideUnsafe(Num.multiply(Math.PI, since), Num.subtract(24, length))),
+	)
 }
 
 /** The light at `clock`. It changes smoothly through the day: the colours of two neighbouring
  * times of day are mixed by how high the sun stands. */
 export const daylightAt = (clock: Clock): Daylight => {
 	const { rise, length } = sunTimes(clock)
-	const hour = ((clock.hour % 24) + 24) % 24
+	const hour = Num.remainder(Num.sum(Num.remainder(clock.hour, 24), 24), 24)
 	const elevation = elevationAt(clock)
 	const isMorning = hour < NOON
 	const up = smooth(-7, 3, elevation)
 	const high = smooth(3, 20, elevation)
 	const look = blend(blend(NIGHT, isMorning ? DAWN : DUSK, up), DAY, high)
 	// The sun crosses from one side of the board to the other; the moon stands still behind it.
-	const across = Math.min(1, Math.max(0, (hour - rise) / length))
+	const across = Num.ReducerMin.combine(
+		1,
+		Num.ReducerMax.combine(0, Num.divideUnsafe(Num.subtract(hour, rise), length)),
+	)
 	// The light is all but out as the sun hands over to the moon, three degrees under the
 	// horizon. It turns from the sun's side to the moon's only then, a little at a time, so no
 	// shadow is seen to swing from one side of a house to the other.
-	const direct = DIP + (1 - DIP) * Math.min(1, Math.abs(elevation + 3) / 9)
-	const moon = 1 - smooth(-4.5, -1.5, elevation)
+	const direct = Num.sum(
+		DIP,
+		Num.multiply(
+			Num.subtract(1, DIP),
+			Num.ReducerMin.combine(1, Num.divideUnsafe(Math.abs(Num.sum(elevation, 3)), 9)),
+		),
+	)
+	const moon = Num.subtract(1, smooth(-4.5, -1.5, elevation))
 	// The sun is kept off the horizon, or the shadows would run off the edge of the board.
-	const height = (mix(Math.max(elevation, 11), 48, moon) * Math.PI) / 180
-	const [x, z] = [mix(-Math.cos(Math.PI * across), 0.55, moon), mix(0.42, -0.6, moon)]
-	const flat = Math.max(1e-6, Math.hypot(x, z))
+	const height = Num.divideUnsafe(
+		Num.multiply(mix(Num.ReducerMax.combine(elevation, 11), 48, moon), Math.PI),
+		180,
+	)
+	const [x, z] = [mix(-Math.cos(Num.multiply(Math.PI, across)), 0.55, moon), mix(0.42, -0.6, moon)]
+	const flat = Num.ReducerMax.combine(1e-6, Math.hypot(x, z))
 	return {
 		timeOfDay: elevation < -3 ? "night" : elevation > 14 ? "day" : isMorning ? "dawn" : "dusk",
 		elevation,
-		direction: [(x / flat) * Math.cos(height), Math.sin(height), (z / flat) * Math.cos(height)],
+		direction: [
+			Num.multiply(Num.divideUnsafe(x, flat), Math.cos(height)),
+			Math.sin(height),
+			Num.multiply(Num.divideUnsafe(z, flat), Math.cos(height)),
+		],
 		sun: look.sun,
-		sunPower: look.sunPower * direct,
+		sunPower: Num.multiply(look.sunPower, direct),
 		sky: look.sky,
 		bounce: look.bounce,
 		skyPower: look.skyPower,
-		lamps: 1 - smooth(-3, 6, elevation),
+		lamps: Num.subtract(1, smooth(-3, 6, elevation)),
 		direct,
 	}
 }
 
 /** The clock for a moment in the viewer's own time zone. */
 export const clockOf = (date: Date, timeZone: string): Clock => {
-	const start = new Date(date.getFullYear(), 0, 0)
+	const start = localCalendarDate(date.getFullYear(), 0, 0)
 	return {
-		hour: date.getHours() + date.getMinutes() / 60,
-		day: Math.floor((date.getTime() - start.getTime()) / 86_400_000),
+		hour: Num.sum(date.getHours(), Num.divideUnsafe(date.getMinutes(), 60)),
+		day: Math.floor(Num.divideUnsafe(Num.subtract(date.getTime(), start.getTime()), 86_400_000)),
 		isSouthern: isSouthernZone(timeZone),
 	}
 }

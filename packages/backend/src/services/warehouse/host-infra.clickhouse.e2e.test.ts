@@ -4,7 +4,7 @@
 // cumulative counter per device and direction.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Array as Arr, pipe, Record as Rec, Schema, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, pipe, Record as Rec, Schema, String as Str } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import { CH } from "@maple/query-engine"
@@ -23,10 +23,10 @@ const ORG = OrgId.make("org_hosts")
 const MINUTE_MS = 60_000
 const BUCKET_MS = 10 * MINUTE_MS
 // Bucket-aligned and anchored to now so the table TTL never drops the seed.
-const START_MS = Math.floor(Date.now() / BUCKET_MS) * BUCKET_MS - 70 * MINUTE_MS
+const START_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / BUCKET_MS) * BUCKET_MS - 70 * MINUTE_MS
 const END_MS = START_MS + 60 * MINUTE_MS
 const chDateTime = (epochMs: number): string =>
-	pipe(new Date(epochMs).toISOString(), Str.replace("T", " "), Str.slice(0, 19))
+	pipe(DateTime.formatIso(DateTime.makeUnsafe(epochMs)), Str.replace("T", " "), Str.slice(0, 19))
 
 const quote = (value: string): string => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
 const mapLiteral = (attrs: Record<string, string>) =>
@@ -374,7 +374,7 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 		const byDirection = (direction: string) =>
 			Arr.map(
 				Arr.filter(rows, (row) => row.attributeValue === direction),
-				(row) => Math.round(row.rateValue),
+				(row) => Num.round(row.rateValue, 0),
 			)
 		assert.deepEqual(byDirection("receive"), [100, 100, 100, 100, 100, 100])
 		assert.deepEqual(byDirection("transmit"), [200, 200, 200, 200, 200, 200])
@@ -388,7 +388,7 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 			}),
 		)
 		assert.deepEqual(
-			Arr.map(rows, (row) => [row.attributeValue, Math.round(row.rateValue)]),
+			Arr.map(rows, (row) => [row.attributeValue, Num.round(row.rateValue, 0)]),
 			Array.from({ length: 6 }, () => ["receive", 50]),
 		)
 	})
@@ -401,7 +401,7 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 			}),
 		)
 		assert.strictEqual(rows.length, 40)
-		assert.deepEqual([...new Set(Arr.map(rows, (row) => Math.round(row.rateValue)))], [100])
+		assert.deepEqual([...new Set(Arr.map(rows, (row) => Num.round(row.rateValue, 0)))], [100])
 	})
 
 	it("keeps one series when a sender reorders its attributes", async () => {
@@ -412,7 +412,7 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 			}),
 		)
 		assert.deepEqual(
-			Arr.map(rows, (row) => Math.round(row.rateValue)),
+			Arr.map(rows, (row) => Num.round(row.rateValue, 0)),
 			[100, 100, 100, 100, 100, 100],
 		)
 	})
@@ -427,6 +427,6 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 		const transmit = Arr.filter(rows, (row) => row.attributeValue === "transmit")
 		// One bucket per minute's scrape, from the first one in the window.
 		assert.strictEqual(transmit.length, 60)
-		assert.deepEqual([...new Set(Arr.map(transmit, (row) => Math.round(row.rateValue)))], [200])
+		assert.deepEqual([...new Set(Arr.map(transmit, (row) => Num.round(row.rateValue, 0)))], [200])
 	})
 })

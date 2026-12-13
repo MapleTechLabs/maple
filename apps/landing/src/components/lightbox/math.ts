@@ -3,6 +3,7 @@
  * `gesture-math.ts` and `pull-math.ts` (MIT, Copyright (c) 2026 Artur Bień): see ./LICENSE-ramka.
  */
 
+import * as Num from "effect/Number"
 export type Point = Readonly<{ x: number; y: number }>
 export type Size = Readonly<{ width: number; height: number }>
 
@@ -20,14 +21,18 @@ export const ZOOMED_ABOVE = 1.01
 const ZOOM_STEP = 2
 const MAX_SCALE_CAP = 6
 
-const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
+const clamp = (value: number, min: number, max: number): number =>
+	Num.ReducerMin.combine(max, Num.ReducerMax.combine(min, value))
 
 /** Zoom ends where the bitmap's own pixels are on screen, and never short of one doubling. */
 export const maxScaleOf = (natural: Size, shown: Size): number =>
 	shown.width <= 0 || shown.height <= 0
 		? ZOOM_STEP
 		: clamp(
-				Math.max(natural.width / shown.width, natural.height / shown.height),
+				Num.ReducerMax.combine(
+					Num.divideUnsafe(natural.width, shown.width),
+					Num.divideUnsafe(natural.height, shown.height),
+				),
 				ZOOM_STEP,
 				MAX_SCALE_CAP,
 			)
@@ -42,15 +47,15 @@ const axisRange = (
 	viewport: number,
 	center: number,
 ): readonly [number, number] => {
-	const toMiddle = viewport / 2 - center
-	const scaled = size * scale
-	if (scaled > viewport + 0.5) {
-		const overhang = (scaled - viewport) / 2
-		return [toMiddle - overhang, toMiddle + overhang]
+	const toMiddle = Num.subtract(Num.divideUnsafe(viewport, 2), center)
+	const scaled = Num.multiply(size, scale)
+	if (scaled > Num.sum(viewport, 0.5)) {
+		const overhang = Num.divideUnsafe(Num.subtract(scaled, viewport), 2)
+		return [Num.subtract(toMiddle, overhang), Num.sum(toMiddle, overhang)]
 	}
-	const fit = size <= 0 ? 1 : viewport / size
-	const travel = fit <= 1 ? 1 : clamp((scale - 1) / (fit - 1), 0, 1)
-	return [toMiddle * travel, toMiddle * travel]
+	const fit = size <= 0 ? 1 : Num.divideUnsafe(viewport, size)
+	const travel = fit <= 1 ? 1 : clamp(Num.divideUnsafe(Num.decrement(scale), Num.decrement(fit)), 0, 1)
+	return [Num.multiply(toMiddle, travel), Num.multiply(toMiddle, travel)]
 }
 
 export const panRange = (frame: Frame, scale: number) => ({
@@ -75,13 +80,16 @@ export const RUBBER_BAND_REACH = { touch: 0.16, mouse: 0.09 } as const
 const rubberBand = (over: number, reach: number): number =>
 	reach <= 0
 		? 0
-		: (Math.sign(over) * (Math.abs(over) * reach * RUBBER_BAND)) / (reach + RUBBER_BAND * Math.abs(over))
+		: Num.divideUnsafe(
+				Num.multiply(Num.sign(over), Num.multiply(Num.multiply(Math.abs(over), reach), RUBBER_BAND)),
+				Num.sum(reach, Num.multiply(RUBBER_BAND, Math.abs(over))),
+			)
 
 const bandAxis = (value: number, [min, max]: readonly [number, number], reach: number): number =>
 	value < min
-		? min + rubberBand(value - min, reach)
+		? Num.sum(min, rubberBand(Num.subtract(value, min), reach))
 		: value > max
-			? max + rubberBand(value - max, reach)
+			? Num.sum(max, rubberBand(Num.subtract(value, max), reach))
 			: value
 
 /** A dragged pose: free inside its range, following the finger less and less beyond it. */
@@ -89,35 +97,48 @@ export const bandPose = (frame: Frame, pose: Pose, reach: number): Pose => {
 	const range = panRange(frame, pose.scale)
 	return {
 		scale: pose.scale,
-		x: bandAxis(pose.x, range.x, frame.viewport.width * reach),
-		y: bandAxis(pose.y, range.y, frame.viewport.height * reach),
+		x: bandAxis(pose.x, range.x, Num.multiply(frame.viewport.width, reach)),
+		y: bandAxis(pose.y, range.y, Num.multiply(frame.viewport.height, reach)),
 	}
 }
 
 /** Zoom to `scale` so the point of the media under `focal` (viewport coordinates) stays there. */
 export const zoomAbout = (frame: Frame, pose: Pose, scale: number, focal: Point): Pose => {
 	const next = clampScale(frame, scale)
-	const ratio = next / pose.scale
+	const ratio = Num.divideUnsafe(next, pose.scale)
 	return {
 		scale: next,
-		x: focal.x - frame.center.x - ratio * (focal.x - frame.center.x - pose.x),
-		y: focal.y - frame.center.y - ratio * (focal.y - frame.center.y - pose.y),
+		x: Num.subtract(
+			Num.subtract(focal.x, frame.center.x),
+			Num.multiply(ratio, Num.subtract(Num.subtract(focal.x, frame.center.x), pose.x)),
+		),
+		y: Num.subtract(
+			Num.subtract(focal.y, frame.center.y),
+			Num.multiply(ratio, Num.subtract(Num.subtract(focal.y, frame.center.y), pose.y)),
+		),
 	}
 }
 
 /** A button or key step: double or halve, landing on exactly 1 on the way out. */
 export const stepScale = (frame: Frame, scale: number, direction: "in" | "out"): number =>
-	clampScale(frame, direction === "in" ? scale * ZOOM_STEP : scale / ZOOM_STEP)
+	clampScale(
+		frame,
+		direction === "in" ? Num.multiply(scale, ZOOM_STEP) : Num.divideUnsafe(scale, ZOOM_STEP),
+	)
 
 /** A double tap toggles between rest and one step in. */
 export const toggledScale = (frame: Frame, scale: number): number =>
-	scale > ZOOMED_ABOVE ? 1 : Math.min(ZOOM_STEP, frame.maxScale)
+	scale > ZOOMED_ABOVE ? 1 : Num.ReducerMin.combine(ZOOM_STEP, frame.maxScale)
 
 const WHEEL_SENSITIVITY = 100
 
 /** A ctrl-wheel or trackpad pinch tick: `WHEEL_SENSITIVITY` of delta is one doubling, at most. */
 export const wheelScale = (scale: number, deltaY: number): number =>
-	scale * Math.min(1 + Math.abs(deltaY / WHEEL_SENSITIVITY), 2) ** Math.sign(-deltaY)
+	Num.multiply(
+		scale,
+		Num.ReducerMin.combine(Num.sum(1, Math.abs(Num.divideUnsafe(deltaY, WHEEL_SENSITIVITY))), 2) **
+			Num.sign(-deltaY),
+	)
 
 const PAN_FRICTION = 3.2
 /** Below this release speed (px/s) a pan just stops. */
@@ -127,8 +148,8 @@ export const MOMENTUM_THRESHOLD = 50
 export const coastTarget = (frame: Frame, pose: Pose, velocity: Point): Pose =>
 	clampPose(frame, {
 		scale: pose.scale,
-		x: pose.x + velocity.x / PAN_FRICTION,
-		y: pose.y + velocity.y / PAN_FRICTION,
+		x: Num.sum(pose.x, Num.divideUnsafe(velocity.x, PAN_FRICTION)),
+		y: Num.sum(pose.y, Num.divideUnsafe(velocity.y, PAN_FRICTION)),
 	})
 
 // Pull to dismiss.
@@ -143,17 +164,20 @@ export const PULL_SNAP_FALLBACK_EASING = "cubic-bezier(0.33, 1, 0.68, 1)"
 export type Pull = Readonly<{ x: number; y: number; scale: number; progress: number }>
 
 const damped = (distance: number, limit: number): number =>
-	Math.sign(distance) * limit * (1 - Math.exp(-Math.abs(distance) / limit))
+	Num.multiply(
+		Num.multiply(Num.sign(distance), limit),
+		Num.subtract(1, Math.exp(Num.divideUnsafe(-Math.abs(distance), limit))),
+	)
 
 /** The media under a vertical drag: it trails the finger, shrinks, and reports how far it is to a dismissal. */
 export const pullOf = (dx: number, dy: number): Pull => {
-	const y = damped(dy, PULL_DISMISS_DISTANCE * 1.2)
-	const follow = dy === 0 ? 1 : Math.abs(y) / Math.abs(dy)
-	const progress = Math.min(Math.abs(dy) / PULL_DISMISS_DISTANCE, 1)
+	const y = damped(dy, Num.multiply(PULL_DISMISS_DISTANCE, 1.2))
+	const follow = dy === 0 ? 1 : Num.divideUnsafe(Math.abs(y), Math.abs(dy))
+	const progress = Num.ReducerMin.combine(Num.divideUnsafe(Math.abs(dy), PULL_DISMISS_DISTANCE), 1)
 	return {
-		x: damped(dx * follow, PULL_DISMISS_DISTANCE * 0.5),
+		x: damped(Num.multiply(dx, follow), Num.multiply(PULL_DISMISS_DISTANCE, 0.5)),
 		y,
-		scale: 1 - progress * (1 - PULL_MIN_SCALE),
+		scale: Num.subtract(1, Num.multiply(progress, Num.subtract(1, PULL_MIN_SCALE))),
 		progress,
 	}
 }
@@ -161,7 +185,7 @@ export const pullOf = (dx: number, dy: number): Pull => {
 /** Far enough, or flicked fast enough the same way it was dragged. */
 export const isDismissal = (dy: number, velocityY: number): boolean =>
 	Math.abs(dy) >= PULL_DISMISS_DISTANCE ||
-	(Math.abs(velocityY) >= PULL_DISMISS_VELOCITY && Math.sign(velocityY) === Math.sign(dy))
+	(Math.abs(velocityY) >= PULL_DISMISS_VELOCITY && Num.sign(velocityY) === Num.sign(dy))
 
 const SNAP_SETTLE = 7.5
 const SNAP_MAX_VELOCITY = 2.5
@@ -172,11 +196,24 @@ export const snapEasing = (velocityY: number, releasedAt: number): string => {
 	const velocity =
 		releasedAt === 0
 			? 0
-			: clamp((velocityY * (PULL_SNAP_MS / 1000)) / releasedAt, -SNAP_MAX_VELOCITY, SNAP_MAX_VELOCITY)
-	const stops = Array.from({ length: SNAP_STOPS + 1 }, (_, index) => {
-		const progress = index / SNAP_STOPS
-		const remaining = Math.exp(-SNAP_SETTLE * progress) * (1 + (velocity + SNAP_SETTLE) * progress)
-		return Math.min(Math.round((1 - remaining) * 10_000) / 10_000, 1)
+			: clamp(
+					Num.divideUnsafe(
+						Num.multiply(velocityY, Num.divideUnsafe(PULL_SNAP_MS, 1000)),
+						releasedAt,
+					),
+					-SNAP_MAX_VELOCITY,
+					SNAP_MAX_VELOCITY,
+				)
+	const stops = Array.from({ length: Num.increment(SNAP_STOPS) }, (_, index) => {
+		const progress = Num.divideUnsafe(index, SNAP_STOPS)
+		const remaining = Num.multiply(
+			Math.exp(Num.multiply(-SNAP_SETTLE, progress)),
+			Num.sum(1, Num.multiply(Num.sum(velocity, SNAP_SETTLE), progress)),
+		)
+		return Num.ReducerMin.combine(
+			Num.divideUnsafe(Num.round(Num.multiply(Num.subtract(1, remaining), 10_000), 0), 10_000),
+			1,
+		)
 	})
 	return `linear(${stops.join(", ")})`
 }
@@ -186,12 +223,15 @@ export type Sample = Readonly<{ x: number; y: number; at: number }>
 /** Speed in px/s across the given pointer samples, first to last. */
 export const velocityOf = (samples: ReadonlyArray<Sample>): Point => {
 	const first = samples[0]
-	const last = samples[samples.length - 1]
+	const last = samples[Num.decrement(samples.length)]
 	if (first === undefined || last === undefined) return { x: 0, y: 0 }
-	const elapsed = last.at - first.at
+	const elapsed = Num.subtract(last.at, first.at)
 	return elapsed <= 0
 		? { x: 0, y: 0 }
-		: { x: ((last.x - first.x) / elapsed) * 1000, y: ((last.y - first.y) / elapsed) * 1000 }
+		: {
+				x: Num.multiply(Num.divideUnsafe(Num.subtract(last.x, first.x), elapsed), 1000),
+				y: Num.multiply(Num.divideUnsafe(Num.subtract(last.y, first.y), elapsed), 1000),
+			}
 }
 
 // Slides.
@@ -200,6 +240,8 @@ export const velocityOf = (samples: ReadonlyArray<Sample>): Point => {
 export const slideAt = (offsets: ReadonlyArray<number>, position: number): number =>
 	offsets.reduce(
 		(nearest, offset, index) =>
-			Math.abs(offset - position) < Math.abs((offsets[nearest] ?? 0) - position) ? index : nearest,
+			Math.abs(Num.subtract(offset, position)) < Math.abs(Num.subtract(offsets[nearest] ?? 0, position))
+				? index
+				: nearest,
 		0,
 	)

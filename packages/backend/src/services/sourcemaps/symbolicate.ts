@@ -7,7 +7,7 @@ import {
 	parseJsStack,
 } from "@maple/domain/errors/js-stack"
 import { type TraceMap, isIgnored, originalPositionFor, sourceContentFor } from "@jridgewell/trace-mapping"
-import { Array as Arr, Predicate, String as Str } from "effect"
+import { Number as Num, Array as Arr, Predicate, String as Str } from "effect"
 import { isLookupUrl } from "./source-map-files"
 
 const CONTEXT_LINES = 5
@@ -21,13 +21,13 @@ const contextFor = (map: TraceMap, source: string, line: number): StackFrameCont
 	const content: unknown = sourceContentFor(map, source)
 	if (!Predicate.isString(content)) return null
 	const lines = Str.split(content, /\r?\n/u)
-	const index = line - 1
+	const index = Num.decrement(line)
 	const current = lines[index]
 	if (current === undefined) return null
 	return {
-		pre: lines.slice(Math.max(0, index - CONTEXT_LINES), index),
+		pre: lines.slice(Num.ReducerMax.combine(0, Num.subtract(index, CONTEXT_LINES)), index),
 		line: current,
-		post: lines.slice(index + 1, index + 1 + CONTEXT_LINES),
+		post: lines.slice(Num.increment(index), Num.sum(Num.increment(index), CONTEXT_LINES)),
 	}
 }
 
@@ -56,7 +56,7 @@ const resolveFrame = (frame: ParsedFrame, map: TraceMap): MappedFrame => {
 	// Stack columns are 1-based, trace-mapping columns 0-based (lines are 1-based in both).
 	const position = originalPositionFor(map, {
 		line: frame.line,
-		column: Math.max(0, (frame.column ?? 1) - 1),
+		column: Num.ReducerMax.combine(0, Num.decrement(frame.column ?? 1)),
 	})
 	if (position.source === null) return { frame: unresolved(frame), callee: null }
 	const file = displaySourcePath(position.source)
@@ -66,7 +66,7 @@ const resolveFrame = (frame: ParsedFrame, map: TraceMap): MappedFrame => {
 			function: frame.function,
 			file,
 			line: position.line,
-			column: position.column + 1,
+			column: Num.increment(position.column),
 			// The map's `ignoreList` marks framework and vendor sources out of app.
 			in_app: isInAppPath(file) && !isIgnored(map, position.source),
 			resolved: true,
@@ -109,7 +109,7 @@ export const symbolicateStack = (
 	// A frame's own position names what it calls, so a resolved frame takes its name from the
 	// caller's call site (the next frame), else keeps the minified name.
 	const frames = Arr.map(results, (result, i) => {
-		const callerName = results[i + 1]?.mapped.callee ?? null
+		const callerName = results[Num.increment(i)]?.mapped.callee ?? null
 		return result.mapped.frame.resolved && callerName !== null
 			? { ...result.mapped.frame, function: callerName, function_from_map: true }
 			: result.mapped.frame

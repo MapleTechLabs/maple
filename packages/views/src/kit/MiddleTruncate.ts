@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { MiddleTruncateOptions } from "./middle-truncate.helpers"
 import {
 	middleTruncateHeadStyles,
@@ -21,7 +21,7 @@ export const MiddleTruncate = <M>(h: Html.H<M>, options: MiddleTruncateOptions) 
 	const chars = Array.from(options.text)
 	const mono = (options.mono ?? false) && middleTruncateMonoStyles
 	// Up to one character past the tail the value stays whole, a plain span, as the original.
-	if (chars.length <= tail + 1)
+	if (chars.length <= Num.increment(tail))
 		return h.span
 			.attrs({ class: cn("whitespace-pre", mono, options.className), title: options.text })
 			.children(options.text)

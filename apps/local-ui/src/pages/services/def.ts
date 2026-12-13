@@ -10,7 +10,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
 import type { FilterOption } from "@maple/views/kit/filters/filter-section.helpers"
-import { Array as Arr, Duration, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Option, Schema, String as Str } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
 import { NativePageProps, rangeOf } from "../../context"
@@ -161,10 +161,10 @@ const countBy = (
 ): ReadonlyArray<FilterOption> => {
 	const counts = new Map<string, number>()
 	Arr.forEach(entries, (entry) =>
-		Arr.forEach(pick(entry), (name) => counts.set(name, (counts.get(name) ?? 0) + 1)),
+		Arr.forEach(pick(entry), (name) => counts.set(name, Num.increment(counts.get(name) ?? 0))),
 	)
 	return Arr.map([...counts.entries()], ([name, count]) => ({ name, count })).sort((a, b) =>
-		b.count !== a.count ? b.count - a.count : Str.localeCompare(b.name)(a.name),
+		b.count !== a.count ? Num.subtract(b.count, a.count) : Str.localeCompare(b.name)(a.name),
 	)
 }
 

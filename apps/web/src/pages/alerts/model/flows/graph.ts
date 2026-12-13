@@ -14,7 +14,7 @@ import {
 	StatusPageId,
 } from "@maple/primitives"
 import { type FlowNames, parseEdge, validateFlowGraph } from "@maple/alerting-core/flows"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 
 // Editing an alert flow graph on the canvas: pure operations over the domain graph. A reference
 // the person has not picked yet (a signal's rule, a notify's destinations) holds the nil UUID.
@@ -77,7 +77,7 @@ export const nextNodeId = (graph: AlertFlowGraph, kind: AlertFlowNodeKind): stri
 	const taken = new Set(Arr.map(graph.nodes, (node) => node.id))
 	const free = (n: number): string => {
 		const id = n === 1 ? kind : `${kind}_${n}`
-		return taken.has(id) ? free(n + 1) : id
+		return taken.has(id) ? free(Num.increment(n)) : id
 	}
 	return free(1)
 }
@@ -172,7 +172,7 @@ export const shiftDownstream = (graph: AlertFlowGraph, fromId: string, dy: numbe
 		...graph,
 		nodes: Arr.map(graph.nodes, (node) =>
 			moved.has(node.id) && node.position !== undefined
-				? { ...node, position: { x: node.position.x, y: node.position.y + dy } }
+				? { ...node, position: { x: node.position.x, y: Num.sum(node.position.y, dy) } }
 				: node,
 		),
 	}

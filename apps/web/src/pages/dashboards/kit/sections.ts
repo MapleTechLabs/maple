@@ -6,7 +6,7 @@ import {
 } from "@maple/domain/http"
 import { sortWidgetsForLayout, widgetsInContainer } from "../model/kit/layout"
 import type { DocumentFields } from "../model/kit/store"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 // An edit that changes nothing hands the document back unchanged.
 
@@ -102,7 +102,9 @@ export const withReorderedSections = (
 
 const rootBottom = (document: DashboardDocument): number => {
 	const root = widgetsInContainer(document, null)
-	return root.length === 0 ? 0 : Math.max(...Arr.map(root, (widget) => widget.layout.y + widget.layout.h))
+	return root.length === 0
+		? 0
+		: Num.ReducerMax.combineAll(Arr.map(root, (widget) => Num.sum(widget.layout.y, widget.layout.h)))
 }
 
 /** The group's tiles land on the root canvas below what is there. */
@@ -111,7 +113,7 @@ const ungroup = (document: DashboardDocument, sectionId: string): ReadonlyArray<
 	return Arr.map(document.widgets, (widget) => {
 		if (widget.sectionId !== sectionId) return widget
 		const moved = withSectionTarget(widget, null)
-		return { ...moved, layout: { ...moved.layout, y: moved.layout.y + offset } }
+		return { ...moved, layout: { ...moved.layout, y: Num.sum(moved.layout.y, offset) } }
 	})
 }
 
@@ -184,7 +186,9 @@ export const withoutTab = (
 	const isDoomed = (widget: Widget) => widget.sectionId === sectionId && widget.tabId === tabId
 	const offsetBase = widgetsInContainer(document, { sectionId, tabId: destination.id })
 	const offset =
-		offsetBase.length === 0 ? 0 : Math.max(...Arr.map(offsetBase, (w) => w.layout.y + w.layout.h))
+		offsetBase.length === 0
+			? 0
+			: Num.ReducerMax.combineAll(Arr.map(offsetBase, (w) => Num.sum(w.layout.y, w.layout.h)))
 	const widgets =
 		action === "delete"
 			? Arr.filter(document.widgets, (widget) => !isDoomed(widget))
@@ -193,7 +197,7 @@ export const withoutTab = (
 						? {
 								...widget,
 								tabId: destination.id,
-								layout: { ...widget.layout, y: widget.layout.y + offset },
+								layout: { ...widget.layout, y: Num.sum(widget.layout.y, offset) },
 							}
 						: widget,
 				)

@@ -1,6 +1,6 @@
 /** The rule page's wire fixtures: what the API answers for one rule, shared by tests and the lab. */
 import { AlertCheckDocument } from "@maple/domain/http"
-import { Array as Arr, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Schema } from "effect"
 import { NOW } from "../../../kit/alert-test-rows"
 import { incidentChecks, incidentPreview, incidentSilence } from "../incident/fixture-wire"
 
@@ -11,7 +11,9 @@ type CheckFields = Partial<typeof AlertCheckDocument.Encoded>
 /** One recorded evaluation of rule 2, `minutesAgo` before `NOW`. */
 export const ruleCheck = (minutesAgo: number, fields: CheckFields = {}): AlertCheckDocument =>
 	Schema.decodeSync(AlertCheckDocument)({
-		timestamp: new Date(NOW - minutesAgo * MINUTE).toISOString(),
+		timestamp: DateTime.formatIso(
+			DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(minutesAgo, MINUTE))),
+		),
 		groupKey: "__total__",
 		status: "healthy",
 		skipReason: null,
@@ -22,8 +24,12 @@ export const ruleCheck = (minutesAgo: number, fields: CheckFields = {}): AlertCh
 		observedValue: 420,
 		sampleCount: 312,
 		windowMinutes: 5,
-		windowStart: new Date(NOW - (minutesAgo + 5) * MINUTE).toISOString(),
-		windowEnd: new Date(NOW - minutesAgo * MINUTE).toISOString(),
+		windowStart: DateTime.formatIso(
+			DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(Num.sum(minutesAgo, 5), MINUTE))),
+		),
+		windowEnd: DateTime.formatIso(
+			DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(minutesAgo, MINUTE))),
+		),
 		consecutiveBreaches: 0,
 		consecutiveHealthy: 1,
 		incidentId: null,
@@ -40,12 +46,12 @@ export const RULE_CHECKS: ReadonlyArray<AlertCheckDocument> = Arr.map(Arr.range(
 	minutesAgo <= 4
 		? ruleCheck(minutesAgo, {
 				status: "breached",
-				observedValue: 1640 + minutesAgo * 20,
-				consecutiveBreaches: 5 - minutesAgo,
+				observedValue: Num.sum(1640, Num.multiply(minutesAgo, 20)),
+				consecutiveBreaches: Num.subtract(5, minutesAgo),
 				consecutiveHealthy: 0,
 				incidentTransition: minutesAgo === 3 ? "opened" : minutesAgo < 3 ? "continued" : "none",
 			})
-		: ruleCheck(minutesAgo, { observedValue: 400 + minutesAgo * 3 }),
+		: ruleCheck(minutesAgo, { observedValue: Num.sum(400, Num.multiply(minutesAgo, 3)) }),
 )
 
 export type ChecksPage = Readonly<{
@@ -93,7 +99,12 @@ export const SQL_CHECKS: ReadonlyArray<AlertCheckDocument> = Arr.map(Arr.range(1
 		observedValue: minutesAgo === 4 ? null : 3,
 		status: minutesAgo === 4 ? "error" : "healthy",
 		errorMessage: minutesAgo === 4 ? "Query exceeded its 30s time limit" : null,
-		evaluationDurationMs: minutesAgo === 4 ? 30_000 : minutesAgo === 7 ? 26_000 : 1_200 + minutesAgo * 90,
+		evaluationDurationMs:
+			minutesAgo === 4
+				? 30_000
+				: minutesAgo === 7
+					? 26_000
+					: Num.sum(1_200, Num.multiply(minutesAgo, 90)),
 	}),
 )
 

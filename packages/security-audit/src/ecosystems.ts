@@ -3,7 +3,7 @@
  * sandbox could not fetch without credentials, and so how the run may execute target code. Pure
  * over a list of tracked paths and the text of a few config files, so it tests on fixture trees.
  */
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 export const Ecosystem = Schema.Literals(["node", "python", "go", "rust", "jvm"])
 export type Ecosystem = typeof Ecosystem.Type
@@ -97,7 +97,9 @@ export const MAX_REGISTRY_CONFIG_READS = 60
 export const MAX_BROAD_CONFIG_READS = 40
 
 const basename = (path: string) =>
-	Str.slice(Option.match(Str.lastIndexOf("/")(path), { onNone: () => 0, onSome: (at) => at + 1 }))(path)
+	Str.slice(
+		Option.match(Str.lastIndexOf("/")(path), { onNone: () => 0, onSome: (at) => Num.increment(at) }),
+	)(path)
 
 const matches = (name: string, pattern: string | RegExp) =>
 	typeof pattern === "string" ? name === pattern : pattern.test(name)
@@ -128,7 +130,7 @@ export const DEPENDENCY_PATHSPECS: ReadonlyArray<string> = [
 ]
 
 const shallowestFirst = (a: string, b: string) => {
-	const byDepth = Str.split("/")(a).length - Str.split("/")(b).length
+	const byDepth = Num.subtract(Str.split("/")(a).length, Str.split("/")(b).length)
 	return byDepth !== 0 ? byDepth : a < b ? -1 : 1
 }
 
@@ -208,7 +210,7 @@ const withoutXmlComments = (xml: string) =>
 			if (index === 0) return part
 			return Option.match(Str.indexOf("-->")(part), {
 				onNone: () => "",
-				onSome: (end) => Str.slice(end + 3)(part),
+				onSome: (end) => Str.slice(Num.sum(end, 3))(part),
 			})
 		}),
 		"",
@@ -369,7 +371,7 @@ const signalsIn = (path: string, text: string): ReadonlyArray<string> => {
 								Str.slice(
 									Option.match(Str.indexOf("=")(line), {
 										onNone: () => 0,
-										onSome: (at) => at + 1,
+										onSome: (at) => Num.increment(at),
 									}),
 								)(line),
 							),
@@ -394,7 +396,7 @@ const signalsIn = (path: string, text: string): ReadonlyArray<string> => {
 								Str.slice(
 									Option.match(Str.indexOf("=>")(line), {
 										onNone: () => 1,
-										onSome: (at) => at + 2,
+										onSome: (at) => Num.sum(at, 2),
 									}),
 								)(line),
 							),
@@ -472,7 +474,7 @@ export const executionProfile = (
 		...(scan.privateDependencies.length === 0
 			? []
 			: [
-					`private dependencies detected, which cannot be installed without credentials (${Arr.join(scan.privateDependencies.slice(0, SIGNALS_IN_REASON), "; ")}${scan.privateDependencies.length > SIGNALS_IN_REASON ? `; ${scan.privateDependencies.length - SIGNALS_IN_REASON} more` : ""})`,
+					`private dependencies detected, which cannot be installed without credentials (${Arr.join(scan.privateDependencies.slice(0, SIGNALS_IN_REASON), "; ")}${scan.privateDependencies.length > SIGNALS_IN_REASON ? `; ${Num.subtract(scan.privateDependencies.length, SIGNALS_IN_REASON)} more` : ""})`,
 				]),
 	]
 	return {

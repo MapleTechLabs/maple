@@ -32,6 +32,7 @@ import {
 } from "@maple/security-audit"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
+	Number as Num,
 	Cause,
 	ConfigProvider,
 	Duration,
@@ -424,7 +425,7 @@ describe("auditWithAgents", () => {
 					status: result.status,
 					charges: charges.length,
 					runSandboxUsd: Option.map(row, (r) => r.sandboxUsd),
-					modelUsd: Math.round((yield* store.orgSpendUsd(0)) * 100) / 100 > 0,
+					modelUsd: Num.round((yield* store.orgSpendUsd(0)) * 100, 0) / 100 > 0,
 				},
 				{ status: "complete", charges: 0, runSandboxUsd: Option.some(0), modelUsd: true },
 			)
@@ -471,7 +472,7 @@ describe("auditWithAgents", () => {
 						// Each agent bills $0.30 of models and $0.02 of sandbox: four reach the $1
 						// limit, and the fifth is refused.
 						agents: calls.length,
-						spent: Math.round((yield* store.orgSpendUsd(0)) * 100) / 100,
+						spent: Num.round((yield* store.orgSpendUsd(0)) * 100, 0) / 100,
 						reason: Option.map(row, (r) =>
 							maybe(r.incompleteReason, (reason) =>
 								Arr.contains(Str.split("; ")(reason), "org_spend_limit_reached"),

@@ -23,7 +23,7 @@ import {
 	type PullRequestApprovalOutcome,
 	type PullRequestReviewPublication,
 } from "@maple/domain/http"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { sanitizePrInline, sanitizePrMarkdown } from "./sanitize-markdown"
 import { renderTelemetryMarkdown, escapeCell } from "./telemetry/render"
 import { SEVERITY_RANK, type TrackedFinding } from "./findings"
@@ -53,9 +53,10 @@ export interface CarriedFindings {
 const NO_CARRIED: CarriedFindings = { open: [], resolved: [] }
 
 const verdictTitle = (report: PrReviewReport, carried: CarriedFindings): string => {
-	const issues =
-		Arr.filter(report.findings, (finding) => finding.severity !== "info").length +
-		Arr.filter(carried.open, (finding) => finding.severity !== "info").length
+	const issues = Num.sum(
+		Arr.filter(report.findings, (finding) => finding.severity !== "info").length,
+		Arr.filter(carried.open, (finding) => finding.severity !== "info").length,
+	)
 	if (issues > 0) return `${issues} ${issues === 1 ? "issue" : "issues"} to address`
 	switch (report.verdict) {
 		case "not_applicable":
@@ -234,7 +235,7 @@ export interface ReviewMarkdownInput {
 }
 
 const bySeverity = <F extends { readonly severity: PrReviewSeverity }>(findings: ReadonlyArray<F>) =>
-	[...findings].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])
+	[...findings].sort((a, b) => Num.subtract(SEVERITY_RANK[b.severity], SEVERITY_RANK[a.severity]))
 
 const escapeHtml = (value: string) =>
 	Str.replace(
@@ -247,14 +248,14 @@ const escapeHtml = (value: string) =>
  * a fence (a markdown file, a template string) cannot close the block early.
  */
 const fenced = (content: string, info = ""): ReadonlyArray<string> => {
-	const longest = Math.max(
+	const longest = Num.ReducerMax.combineAll([
 		0,
 		...Arr.map(
 			Option.getOrElse(Str.match(/`+/g)(content), () => []),
 			(run) => run.length,
 		),
-	)
-	const fence = Str.repeat(Math.max(3, longest + 1))("`")
+	])
+	const fence = Str.repeat(Num.ReducerMax.combine(3, Num.increment(longest)))("`")
 	return [`${fence}${info}`, content, fence]
 }
 
@@ -520,7 +521,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 			"",
 			...Arr.map(unreviewed.slice(0, LISTED_UNREVIEWED), (path) => `- \`${path}\``),
 			...(unreviewed.length > LISTED_UNREVIEWED
-				? [`- and ${unreviewed.length - LISTED_UNREVIEWED} more`]
+				? [`- and ${Num.subtract(unreviewed.length, LISTED_UNREVIEWED)} more`]
 				: []),
 			"",
 			"</details>",
@@ -567,14 +568,14 @@ const SUMMARY_CUT_NOTICE = "\n\n_Summary cut at GitHub's limit; the full review 
 export const clampSummary = (summary: string): string => {
 	const encoder = new TextEncoder()
 	if (encoder.encode(summary).byteLength <= CHECK_SUMMARY_MAX_BYTES) return summary
-	const budget = CHECK_SUMMARY_MAX_BYTES - encoder.encode(SUMMARY_CUT_NOTICE).byteLength
+	const budget = Num.subtract(CHECK_SUMMARY_MAX_BYTES, encoder.encode(SUMMARY_CUT_NOTICE).byteLength)
 	let kept = ""
 	let bytes = 0
 	for (const char of summary) {
 		const size = encoder.encode(char).byteLength
-		if (bytes + size > budget) break
-		kept += char
-		bytes += size
+		if (Num.sum(bytes, size) > budget) break
+		kept = `${kept}${char}`
+		bytes = Num.sum(bytes, size)
 	}
 	return `${kept}${SUMMARY_CUT_NOTICE}`
 }

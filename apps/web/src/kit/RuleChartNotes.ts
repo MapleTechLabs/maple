@@ -14,7 +14,7 @@ import { Badge } from "@maple/views/kit/Display"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 // What the rule chart says under its plot (Effect UI), as `page/alerts/shared/rule-chart`: the
 // threshold caption, which source it shows, and what its shaded bands mean.
@@ -127,7 +127,7 @@ const GhostNote = <M>(h: Html.H<M>, inputs: RuleChartNotesInputs) =>
 			SIGNAL_SOURCE_LABEL[inputs.otherSource],
 		),
 		inputs.divergence != null &&
-			inputs.divergence > Math.abs(inputs.threshold) * 0.05 &&
+			inputs.divergence > Num.multiply(Math.abs(inputs.threshold), 0.05) &&
 			Badge(h, { variant: "warn", size: "xs" }).children(
 				"Sources differ by up to ",
 				formatSignalValue(inputs.signalType, inputs.divergence),

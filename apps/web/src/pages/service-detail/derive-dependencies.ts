@@ -1,7 +1,7 @@
 import { dependencyDrillWhereClause } from "./dependency-drill"
 import type { DependencyKind } from "./derive-panels"
 import type { DependencyBundle } from "./data"
-import { Array as Arr, String as Str, Option, Order } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option, Order } from "effect"
 
 // The rows, host folding and summary of the Dependencies tab.
 
@@ -47,8 +47,8 @@ const rowOf = (
 	kind: fields.kind,
 	name: fields.name,
 	subtitle: fields.subtitle,
-	callsPerSec: edge.estimatedCallCount / seconds,
-	tracedCallsPerSec: edge.callCount / seconds,
+	callsPerSec: Num.divideUnsafe(edge.estimatedCallCount, seconds),
+	tracedCallsPerSec: Num.divideUnsafe(edge.callCount, seconds),
 	totalCalls: edge.callCount,
 	estimatedCalls: edge.estimatedCallCount,
 	errorRate: edge.errorRate,
@@ -110,7 +110,8 @@ export const dependencyRows = (bundle: DependencyBundle, seconds: number): Reado
 /** Traffic sums, error rate and avg weighted, p95 the worst part. */
 const mergeRows = (first: DependencyRow, rest: ReadonlyArray<DependencyRow>): DependencyRow => {
 	const all = [first, ...rest]
-	const sum = (pick: (row: DependencyRow) => number) => Arr.reduce(all, 0, (acc, row) => acc + pick(row))
+	const sum = (pick: (row: DependencyRow) => number) =>
+		Arr.reduce(all, 0, (acc, row) => Num.sum(acc, pick(row)))
 	const estimatedCalls = sum((row) => row.estimatedCalls)
 	const totalCalls = sum((row) => row.totalCalls)
 	return {
@@ -121,15 +122,21 @@ const mergeRows = (first: DependencyRow, rest: ReadonlyArray<DependencyRow>): De
 		estimatedCalls,
 		errorRate:
 			estimatedCalls > 0
-				? sum((row) => row.errorRate * row.estimatedCalls) / estimatedCalls
+				? Num.divideUnsafe(
+						sum((row) => Num.multiply(row.errorRate, row.estimatedCalls)),
+						estimatedCalls,
+					)
 				: first.errorRate,
 		avgDurationMs:
 			totalCalls > 0
-				? sum((row) => row.avgDurationMs * row.totalCalls) / totalCalls
+				? Num.divideUnsafe(
+						sum((row) => Num.multiply(row.avgDurationMs, row.totalCalls)),
+						totalCalls,
+					)
 				: first.avgDurationMs,
-		p95DurationMs: Math.max(...Arr.map(all, (row) => row.p95DurationMs)),
+		p95DurationMs: Num.ReducerMax.combineAll(Arr.map(all, (row) => row.p95DurationMs)),
 		hasSampling: Arr.some(all, (row) => row.hasSampling),
-		samplingWeight: Math.max(...Arr.map(all, (row) => row.samplingWeight)),
+		samplingWeight: Num.ReducerMax.combineAll(Arr.map(all, (row) => row.samplingWeight)),
 	}
 }
 
@@ -156,7 +163,9 @@ export const foldHostRows = (rows: ReadonlyArray<DependencyRow>): ReadonlyArray<
 		const [firstHost] = hosts
 		if (firstHost === undefined) return [row]
 		const subtitle =
-			hosts.length === 1 ? `via ${firstHost.name}` : `via ${firstHost.name} +${hosts.length - 1} more`
+			hosts.length === 1
+				? `via ${firstHost.name}`
+				: `via ${firstHost.name} +${Num.decrement(hosts.length)} more`
 		return [{ ...mergeRows(row, hosts), subtitle }]
 	})
 }

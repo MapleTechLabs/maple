@@ -4,7 +4,7 @@
  * `quick`, a second fresh verifier checks each final confirmed and needs_validation record, and a
  * material replacement only applies after yet another fresh verifier agrees.
  */
-import { Effect, Ref, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Ref, Schema, Array as Arr } from "effect"
 import { candidateVerifierPrompt, companionFileOf, recordVerifierPrompt } from "../prompts"
 import {
 	type Candidate,
@@ -162,7 +162,7 @@ const validateOne = (engine: Engine, item: ValidationItem, index: number) =>
 				if ((yield* engine.remaining) < 1) return { _tag: "budget" } as const
 				const s = yield* Ref.get(engine.state)
 				const linked = linkedUnits(s.ledger, item.fingerprint)
-				const agentId = `verify-${index + 1}${suffix}`
+				const agentId = `verify-${Num.increment(index)}${suffix}`
 				const prompt = candidateVerifierPrompt(
 					{
 						candidate: item.claim,
@@ -326,7 +326,7 @@ const verifyRecord = (engine: Engine, start: Estimated, index: number) =>
 			Effect.gen(function* () {
 				if ((yield* engine.remaining) < 1) return unchecked("unfunded")
 				if (depth > MAX_MATERIAL_CHAIN) return unchecked("unsettled")
-				const agentId = `record-${index + 1}-${depth}${retried ? "-r1" : ""}`
+				const agentId = `record-${Num.increment(index)}-${depth}${retried ? "-r1" : ""}`
 				const verdict = yield* engine.invoke(
 					"record-verifier",
 					agentId,
@@ -350,7 +350,7 @@ const verifyRecord = (engine: Engine, start: Estimated, index: number) =>
 							: null,
 				}
 				return isMaterial(current.record, verdict.record)
-					? yield* step(next, depth + 1, false)
+					? yield* step(next, Num.increment(depth), false)
 					: ({ _tag: "Final", ...next } as const)
 			})
 		return yield* step(start, 0, false)

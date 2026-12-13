@@ -13,7 +13,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
-import { Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { countLabel } from "../model/kit/page-parts"
 import { summarizePodRestarts } from "../model/kubernetes/pod-restarts"
@@ -51,7 +51,10 @@ export const SummaryBand = (
 		segments: [
 			{
 				key: "healthy",
-				count: Math.max(counts.livePods - counts.saturatedPods - counts.elevatedPods, 0),
+				count: Num.ReducerMax.combine(
+					Num.subtract(Num.subtract(counts.livePods, counts.saturatedPods), counts.elevatedPods),
+					0,
+				),
 				className: TONE_FILL.ok,
 			},
 			{ key: "elevated", count: counts.elevatedPods, className: TONE_FILL.warn },
@@ -111,7 +114,7 @@ export type BodyState = Readonly<{
 const ListArea = (h: H, state: BodyState, page: PodsPage, isWaiting: boolean) => {
 	const searchText = state.search.q ?? ""
 	const scope = state.search.scope
-	const offset = state.pageIndex * PAGE_SIZE
+	const offset = Num.multiply(state.pageIndex, PAGE_SIZE)
 	const hasAnyNarrowing =
 		hasFilters(state.search) || Str.trim(searchText) !== "" || scope !== undefined || offset > 0
 	const pods = page.data

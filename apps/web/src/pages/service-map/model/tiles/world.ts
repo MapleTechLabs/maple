@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import { connectedIds } from "../three/spatial-layout"
 import type { Node3D, Topology3D } from "../three/types"
 import { type Biome, biomesFor } from "./biome"
@@ -115,10 +115,10 @@ export const keyedTarget = (derived: Derived, current: Cell | null, direction: P
 	if (from !== undefined) return stepTarget(places, from, direction)
 	const off = (cell: Cell): number => {
 		const [x, z] = cellToPoint(cell)
-		return Math.hypot(x - centre[0], z - centre[1])
+		return Math.hypot(Num.subtract(x, centre[0]), Num.subtract(z, centre[1]))
 	}
 	return Arr.reduce(places, null as Cell | null, (near, cell) =>
-		near === null || off(cell) < off(near) - 1e-9 ? cell : near,
+		near === null || off(cell) < Num.subtract(off(near), 1e-9) ? cell : near,
 	)
 }
 
@@ -130,21 +130,38 @@ const extentOf = (cells: ReadonlyArray<Cell>): { readonly centre: Point; readonl
 	if (first === undefined) return { centre: [0, 0], radius: NEIGHBOUR_DISTANCE }
 	const far = (from: Point) =>
 		Arr.reduce(points, from, (best, point) =>
-			Math.hypot(point[0] - from[0], point[1] - from[1]) >
-			Math.hypot(best[0] - from[0], best[1] - from[1])
+			Math.hypot(Num.subtract(point[0], from[0]), Num.subtract(point[1], from[1])) >
+			Math.hypot(Num.subtract(best[0], from[0]), Num.subtract(best[1], from[1]))
 				? point
 				: best,
 		)
 	// Each step pulls the centre a little less towards the furthest tile; it settles on the middle.
 	const centre = Arr.reduce(Arr.range(1, 60), first, (at: Point, step): Point => {
 		const furthest = far(at)
-		return [at[0] + (furthest[0] - at[0]) / (step + 1), at[1] + (furthest[1] - at[1]) / (step + 1)]
+		return [
+			Num.sum(at[0], Num.divideUnsafe(Num.subtract(furthest[0], at[0]), Num.increment(step))),
+			Num.sum(at[1], Num.divideUnsafe(Num.subtract(furthest[1], at[1]), Num.increment(step))),
+		]
 	})
 	const furthest = far(centre)
-	const reach = Math.hypot(furthest[0] - centre[0], furthest[1] - centre[1])
+	const reach = Math.hypot(Num.subtract(furthest[0], centre[0]), Num.subtract(furthest[1], centre[1]))
 	// Quarter-tile steps, so the camera refits when the board grows, not on every tile.
-	const step = NEIGHBOUR_DISTANCE / 4
-	return { centre, radius: Math.ceil((reach + HEX_SIZE * 1.1 + NEIGHBOUR_DISTANCE * 1.6) / step) * step }
+	const step = Num.divideUnsafe(NEIGHBOUR_DISTANCE, 4)
+	return {
+		centre,
+		radius: Num.multiply(
+			Math.ceil(
+				Num.divideUnsafe(
+					Num.sum(
+						Num.sum(reach, Num.multiply(HEX_SIZE, 1.1)),
+						Num.multiply(NEIGHBOUR_DISTANCE, 1.6),
+					),
+					step,
+				),
+			),
+			step,
+		),
+	}
 }
 
 export const derive = (input: SceneInput, previous: Derived | null): Derived => {
@@ -153,15 +170,17 @@ export const derive = (input: SceneInput, previous: Derived | null): Derived => 
 	const nodes = sameTopology
 		? previous.nodes
 		: new Map(Arr.map(input.topology.nodes, (node) => [node.id, node] as const))
-	const logs = Arr.map(input.topology.nodes, (node) => Math.log10(1 + node.throughput))
-	const low = Math.min(...logs)
-	const high = Math.max(...logs)
+	const logs = Arr.map(input.topology.nodes, (node) => Math.log10(Num.sum(1, node.throughput)))
+	const low = Num.ReducerMin.combineAll(logs)
+	const high = Num.ReducerMax.combineAll(logs)
 	const sizes = sameTopology
 		? previous.sizes
 		: new Map(
 				Arr.map(input.topology.nodes, (node, index) => [
 					node.id,
-					high === low ? 0.5 : ((logs[index] ?? low) - low) / (high - low),
+					high === low
+						? 0.5
+						: Num.divideUnsafe(Num.subtract(logs[index] ?? low, low), Num.subtract(high, low)),
 				]),
 			)
 	const sameCells = previous !== null && previous.input.cells === input.cells

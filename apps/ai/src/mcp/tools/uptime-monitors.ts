@@ -3,7 +3,7 @@
  * heartbeat pings. Anyone may list them; creating, changing and deleting needs an engineer or admin, like
  * the REST routes, since a monitor makes Maple request an operator-chosen host on a schedule.
  */
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { type UptimeMonitorRow } from "@maple/domain/mcp-outputs"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import {
@@ -103,14 +103,14 @@ const resolveMonitor = Effect.fnUntraced(function* (tool: string, orgId: OrgId, 
 	return monitor
 })
 
-const percent = (ratio: number | null) => (ratio === null ? "-" : `${(ratio * 100).toFixed(1)}%`)
+const percent = (ratio: number | null) => (ratio === null ? "-" : `${Num.multiply(ratio, 100).toFixed(1)}%`)
 
 const lastCheckCell = (row: typeof UptimeMonitorRow.Type) => {
 	if (row.kind === "heartbeat") return row.lastPingAt === null ? "no ping yet" : `ping ${row.lastPingAt}`
 	const check = row.lastCheck
 	if (check === null) return "not checked yet"
 	const code = check.statusCode === null ? "" : ` ${check.statusCode}`
-	const took = check.durationMs === null ? "" : ` in ${Math.round(check.durationMs)} ms`
+	const took = check.durationMs === null ? "" : ` in ${Num.round(check.durationMs, 0)} ms`
 	return `${check.ok ? "ok" : "failed"}${code}${took} at ${Str.slice(0, 19)(check.at)}`
 }
 
@@ -260,7 +260,7 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 				(row) =>
 					(params.status === undefined || row.status === params.status) &&
 					(params.service === undefined || row.serviceName === params.service),
-			).toSorted((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status])
+			).toSorted((a, b) => Num.subtract(STATUS_ORDER[a.status], STATUS_ORDER[b.status]))
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "result.rowCount": shown.length })
 			return {
 				monitors: shown,

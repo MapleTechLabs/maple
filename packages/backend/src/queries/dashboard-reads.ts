@@ -17,7 +17,17 @@ import {
 } from "@maple/query-engine"
 import { makeDirectRouteCachePolicy, type QueryEngineDirectError } from "@maple/query-engine/runtime"
 import { Queries, type QueryDefinition } from "@maple/query-engine/registry"
-import { Cause, Clock, DateTime, type Duration, Effect, Option, Schema, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Clock,
+	DateTime,
+	type Duration,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+} from "effect"
 import { partitionWindowAround } from "@maple/backend/queries/query-helpers"
 import { makeQueryRunners, type QueryRunnerDeps } from "@maple/backend/queries/query-runner"
 import {
@@ -133,7 +143,7 @@ const SERVICE_OPERATIONS_CACHE_SECONDS = 30
 const HOUR_MS = 3_600_000
 // Most traces opened without a timestamp are still recent, so the last 48h are probed first
 // (~2 daily partitions); only older traces fall back to the every-partition probe.
-const PROBE_RECENT_WINDOW_MS = 48 * HOUR_MS
+const PROBE_RECENT_WINDOW_MS = Num.multiply(48, HOUR_MS)
 /** A trace not found yet may be ingesting, so its empty answer is barely cached. */
 const EMPTY_TRACE_TTL_SECONDS = 1
 
@@ -193,18 +203,24 @@ export interface SpanHierarchyInput {
 
 /** The minute-grain sparkline bucket the dashboard derives for a window (about 50 buckets). */
 export const operationsSparklineBucketSeconds = (startTime: string, endTime: string): number => {
-	const windowSeconds = Math.max(
+	const windowSeconds = Num.ReducerMax.combine(
 		0,
-		(parseWarehouseDateTime(endTime) - parseWarehouseDateTime(startTime)) / 1000,
+		Num.divideUnsafe(
+			Num.subtract(parseWarehouseDateTime(endTime), parseWarehouseDateTime(startTime)),
+			1000,
+		),
 	)
-	return Math.max(1, Math.round(windowSeconds / 50 / 60)) * 60
+	return Num.multiply(
+		Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(Num.divideUnsafe(windowSeconds, 50), 60), 0)),
+		60,
+	)
 }
 
 const lastSpanEndMs = (
 	rows: ReadonlyArray<{ readonly startTime: DateTime.Utc; readonly durationMs: number }>,
 ): number =>
 	Arr.reduce(rows, 0, (latest, row) =>
-		Math.max(latest, DateTime.toEpochMillis(row.startTime) + row.durationMs),
+		Num.ReducerMax.combine(latest, Num.sum(DateTime.toEpochMillis(row.startTime), row.durationMs)),
 	)
 
 export const makeDashboardReads = (deps: QueryRunnerDeps) => {
@@ -267,7 +283,13 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 			const bucketSeconds =
 				requestedBucketSeconds === undefined
 					? operationsSparklineBucketSeconds(payload.startTime, payload.endTime)
-					: Math.max(1, Math.round(requestedBucketSeconds / 60)) * 60
+					: Num.multiply(
+							Num.ReducerMax.combine(
+								1,
+								Num.round(Num.divideUnsafe(requestedBucketSeconds, 60), 0),
+							),
+							60,
+						)
 			const timeseriesRows = yield* mapExecError(
 				withServiceOperationsFallback(
 					(t, pl) => runQuery(Queries.serviceOperationsTimeseries, t, pl),
@@ -376,14 +398,14 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 	 */
 	const probedWindow = (tenant: TenantContext, traceId: string, nowMs: number) =>
 		Effect.gen(function* () {
-			const cutoffMs = nowMs - PROBE_RECENT_WINDOW_MS
+			const cutoffMs = Num.subtract(nowMs, PROBE_RECENT_WINDOW_MS)
 			const recent = yield* runQueryFirst(Queries.spanHierarchyProbeRecent, tenant, {
 				traceId,
 				startTime: formatWarehouseDateTime(cutoffMs),
 			})
 			// The recent probe cannot see rows before its cutoff, so a start near it may be late.
 			const settledRecent =
-				recent !== null && DateTime.toEpochMillis(recent.timestamp) >= cutoffMs + HOUR_MS
+				recent !== null && DateTime.toEpochMillis(recent.timestamp) >= Num.sum(cutoffMs, HOUR_MS)
 					? recent
 					: null
 			const probe =

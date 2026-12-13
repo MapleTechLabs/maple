@@ -1,4 +1,15 @@
-import { Context, Effect, Layer, Option, Redacted, Ref, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Redacted,
+	Ref,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import { StatusDomainsApiToken } from "@maple/infra/secrets"
@@ -367,7 +378,7 @@ export class CloudflareCustomHostnames extends Context.Service<
 			const failing = yield* Ref.make(false)
 			const counter = yield* Ref.make(0)
 			const nextId = (prefix: string) =>
-				Ref.updateAndGet(counter, (n) => n + 1).pipe(Effect.map((n) => `${prefix}-${n}`))
+				Ref.updateAndGet(counter, (n) => Num.increment(n)).pipe(Effect.map((n) => `${prefix}-${n}`))
 			const target =
 				options.cnameTarget === undefined ? "status-domains.maple.test" : options.cnameTarget
 			const guard = (operation: string) =>

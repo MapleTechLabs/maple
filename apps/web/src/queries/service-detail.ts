@@ -27,7 +27,7 @@ import { getServiceRuntimes, getServiceWorkloads } from "@maple/web-data/warehou
 import { getServiceDependenciesBundle } from "@maple/web-data/warehouse/service-map"
 import { getServiceOperations } from "@maple/web-data/warehouse/service-operations"
 import { getServiceUsage } from "@maple/web-data/warehouse/service-usage"
-import { Array as Arr, Clock, Effect, Option, Schema, Struct } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Option, Schema, Struct } from "effect"
 import { readGrants, SessionTenant } from "../data/session-tenant"
 import { resolveWindow } from "../data/time-range"
 import { ServiceRuntime } from "../kit/service-runtimes"
@@ -270,10 +270,10 @@ export class GetServiceUsage extends Query.Service<GetServiceUsage>()("maple/Get
 					response.data,
 					{ logs: 0, traces: 0, metrics: 0, dataSize: 0 },
 					(acc, row) => ({
-						logs: acc.logs + row.totalLogs,
-						traces: acc.traces + row.totalTraces,
-						metrics: acc.metrics + row.totalMetrics,
-						dataSize: acc.dataSize + row.dataSizeBytes,
+						logs: Num.sum(acc.logs, row.totalLogs),
+						traces: Num.sum(acc.traces, row.totalTraces),
+						metrics: Num.sum(acc.metrics, row.totalMetrics),
+						dataSize: Num.sum(acc.dataSize, row.dataSizeBytes),
 					}),
 				),
 				previous: response.previousTotals ?? null,

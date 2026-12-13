@@ -3,7 +3,7 @@
 // read counts MCP from the MCP servers' names and API as the classified rest.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import { OrgId } from "@maple/domain/http"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
@@ -21,9 +21,9 @@ const ORG_ID = Schema.decodeSync(OrgId)("org_users_channels")
 const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 /** Anchored to now: the tables' TTLs drop rows older than their horizon at insert. */
-const BASE_MS = Math.floor((Date.now() - 2 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 2 * DAY_MS) / DAY_MS) * DAY_MS
 const at = (hours: number): string => chDateTime(BASE_MS + hours * HOUR_MS)
 
 const params = { orgId: ORG_ID, startTime: at(0), endTime: at(24) }

@@ -232,6 +232,23 @@ export const VcsRepositoryBranches = PG.table("vcs_repository_branches", {
 })
 
 /**
+ * Pull requests opened per repository per UTC day, whether or not review is on: what Code review
+ * shows as the reviews a repository could be getting. Children of `vcs_repositories`, purged with it.
+ */
+export const VcsRepositoryPrActivity = PG.table("vcs_repository_pr_activity", {
+	columns: {
+		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+		repositoryId: PG.column(PG.brand(PG.text, VcsRepositoryId), { name: "repository_id" }),
+		/** UTC midnight of the day. */
+		day: PG.timestamptzMillis,
+		opened: PG.column(PG.int4, { default: 0 }),
+	},
+	primaryKey: { columns: ["repositoryId", "day"], name: "vcs_repository_pr_activity_pk" },
+	indexes: [PG.index("vcs_repository_pr_activity_org_day_idx", ["orgId", "day"])],
+	tenantColumn: "orgId",
+})
+
+/**
  * One observability review of one pull request at one head commit. Written by
  * the review trigger on a `pull_request` webhook, updated by the `pr-review`
  * agent's `submit_review` tool, and read by the settings page. A later push is

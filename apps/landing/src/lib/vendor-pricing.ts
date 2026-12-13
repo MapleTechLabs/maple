@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import { DATA_RATES, DAYS_PER_MONTH, INCLUDED_STORAGE_GB_MONTHS } from "@maple/domain/storage-pricing"
 /**
@@ -317,7 +317,7 @@ export const defaultValues = (vendor: Vendor): Record<string, number> => {
 /** "15 hosts", "1.5 TB/mo", the same rendering the slider shows. */
 export const formatSliderValue = (config: SliderConfig, value: number): string =>
 	Str.includes("GB")(config.unit) && value >= 1000
-		? `${(value / 1000).toFixed(value % 1000 === 0 ? 0 : 1)} TB/mo`
+		? `${Num.divideUnsafe(value, 1000).toFixed(Num.remainder(value, 1000) === 0 ? 0 : 1)} TB/mo`
 		: `${value.toLocaleString()} ${config.unit}`
 
 /**
@@ -335,27 +335,27 @@ export const describeWorkload = (vendor: Vendor, values: Record<string, number>)
 
 /** A receipt line: "$49", or "−$49" for a credit. Callers render 0 as "Free". */
 export const formatLineAmount = (amount: number): string =>
-	`${amount < 0 ? "−" : ""}$${Math.round(Math.abs(amount)).toLocaleString()}`
+	`${amount < 0 ? "−" : ""}$${Num.round(Math.abs(amount), 0).toLocaleString()}`
 
 export const formatCurrency = (amount: number): string => {
-	if (amount >= 100000) return `$${(amount / 1000).toFixed(0)}k`
-	if (amount >= 1000) return `$${(amount / 1000).toFixed(1)}k`
-	return `$${Math.round(amount).toLocaleString()}`
+	if (amount >= 100000) return `$${Num.divideUnsafe(amount, 1000).toFixed(0)}k`
+	if (amount >= 1000) return `$${Num.divideUnsafe(amount, 1000).toFixed(1)}k`
+	return `$${Num.round(amount, 0).toLocaleString()}`
 }
 
 const datadog = (values: Record<string, number>): Estimate => {
 	// Published (annual billing): Infrastructure Pro $15/host, APM $31/host,
 	// log ingestion $0.10/GB, log indexing $1.70/M events at 15-day retention.
-	const infraCost = values.hosts * 15
-	const apmCost = values.apmHosts * 31
-	const logIngestion = values.logVolume * 0.1
+	const infraCost = Num.multiply(values.hosts, 15)
+	const apmCost = Num.multiply(values.apmHosts, 31)
+	const logIngestion = Num.multiply(values.logVolume, 0.1)
 	// Indexing assumes ~1 KB/event (≈1M events per GB) with ~15% of events
 	// indexed, deliberately conservative; many Datadog setups index more.
-	const logIndexing = values.logVolume * 0.15 * 1.7
-	const totalLog = logIngestion + logIndexing
+	const logIndexing = Num.multiply(Num.multiply(values.logVolume, 0.15), 1.7)
+	const totalLog = Num.sum(logIngestion, logIndexing)
 
 	return {
-		total: infraCost + apmCost + totalLog,
+		total: Num.sum(Num.sum(infraCost, apmCost), totalLog),
 		breakdown: Arr.filter(
 			[
 				{ label: "Infrastructure", value: infraCost, detail: `${values.hosts} hosts × $15` },
@@ -379,14 +379,18 @@ const grafana = (values: Record<string, number>): Estimate => {
 	// days), $8 per active user beyond 3 free.
 	const platformFee = 19
 	const metricSeriesK = values.metricSeries
-	const metricsOverage = Math.max(0, metricSeriesK - 10) * 6.5
-	const perGb = (gb: number) => gb * 0.05 + Math.max(0, gb - 50) * 0.4
+	const metricsOverage = Num.multiply(Num.ReducerMax.combine(0, Num.subtract(metricSeriesK, 10)), 6.5)
+	const perGb = (gb: number) =>
+		Num.sum(Num.multiply(gb, 0.05), Num.multiply(Num.ReducerMax.combine(0, Num.subtract(gb, 50)), 0.4))
 	const logsOverage = perGb(values.logVolume)
 	const tracesOverage = perGb(values.traceVolume)
-	const userCost = Math.max(0, values.teamSize - 3) * 8
+	const userCost = Num.multiply(Num.ReducerMax.combine(0, Num.subtract(values.teamSize, 3)), 8)
 
 	return {
-		total: platformFee + metricsOverage + logsOverage + tracesOverage + userCost,
+		total: Num.sum(
+			Num.sum(Num.sum(Num.sum(platformFee, metricsOverage), logsOverage), tracesOverage),
+			userCost,
+		),
 		breakdown: [
 			{ label: "Platform fee", value: platformFee, detail: "Base plan" },
 			{ label: "Metrics", value: metricsOverage, detail: `${metricSeriesK}k series (10k free)` },
@@ -408,17 +412,19 @@ const newRelic = (values: Record<string, number>): Estimate => {
 	// beyond the free 100 GB is $0.40/GB on the Original Data option.
 	const users = values.fullUsers
 	const onStandard = users <= 5
-	const userCost = onStandard ? 10 + (users - 1) * 99 : users * 349
-	const dataOverage = Math.max(0, values.dataVolume - 100) * 0.4
+	const userCost = onStandard
+		? Num.sum(10, Num.multiply(Num.decrement(users), 99))
+		: Num.multiply(users, 349)
+	const dataOverage = Num.multiply(Num.ReducerMax.combine(0, Num.subtract(values.dataVolume, 100)), 0.4)
 
 	return {
-		total: userCost + dataOverage,
+		total: Num.sum(userCost, dataOverage),
 		breakdown: [
 			{
 				label: "Full platform users",
 				value: userCost,
 				detail: onStandard
-					? `Standard: $10 first user + ${users - 1} × $99`
+					? `Standard: $10 first user + ${Num.decrement(users)} × $99`
 					: `Pro: ${users} users × $349/mo (annual)`,
 			},
 			{ label: "Data ingestion", value: dataOverage, detail: `${values.dataVolume} GB (100 GB free)` },
@@ -430,12 +436,12 @@ const dash0 = (values: Record<string, number>): Estimate => {
 	// Dash0 published per-data-point pricing, ingestion plus storage at the
 	// default retention: spans & logs $0.06 + $0.54 = $0.60 per million (30
 	// days), metrics $0.02 + $0.18 = $0.20 per million (13 months).
-	const spanCost = values.spans * 0.6
-	const logCost = values.logs * 0.6
-	const metricCost = values.metricPoints * 0.2
+	const spanCost = Num.multiply(values.spans, 0.6)
+	const logCost = Num.multiply(values.logs, 0.6)
+	const metricCost = Num.multiply(values.metricPoints, 0.2)
 
 	return {
-		total: spanCost + logCost + metricCost,
+		total: Num.sum(Num.sum(spanCost, logCost), metricCost),
 		breakdown: Arr.filter(
 			[
 				{ label: "Spans", value: spanCost, detail: `${values.spans}M × $0.60/M` },
@@ -453,12 +459,12 @@ const openObserve = (values: Record<string, number>): Estimate => {
 	// cheapest published rate). Query volume ($0.01/GB scanned) and extended
 	// retention ($0.02/GB per extra 30 days) are not modeled, which biases the
 	// estimate in OpenObserve's favor.
-	const logCost = values.logVolume * 0.5
-	const traceCost = values.traceVolume * 0.5
-	const metricCost = values.metricVolume * 0.5
+	const logCost = Num.multiply(values.logVolume, 0.5)
+	const traceCost = Num.multiply(values.traceVolume, 0.5)
+	const metricCost = Num.multiply(values.metricVolume, 0.5)
 
 	return {
-		total: logCost + traceCost + metricCost,
+		total: Num.sum(Num.sum(logCost, traceCost), metricCost),
 		breakdown: Arr.filter(
 			[
 				{ label: "Logs", value: logCost, detail: `${values.logVolume} GB × $0.50` },
@@ -483,14 +489,14 @@ const signoz = (values: Record<string, number>): Estimate => {
 	// in SigNoz's favor.
 	const BASE_FEE = 49
 	const INCLUDED_USAGE = 49
-	const logCost = values.logVolume * 0.3
-	const traceCost = values.traceVolume * 0.3
-	const metricCost = values.metricSamples * 0.1
-	const usage = logCost + traceCost + metricCost
-	const includedUsage = Math.min(INCLUDED_USAGE, usage)
+	const logCost = Num.multiply(values.logVolume, 0.3)
+	const traceCost = Num.multiply(values.traceVolume, 0.3)
+	const metricCost = Num.multiply(values.metricSamples, 0.1)
+	const usage = Num.sum(Num.sum(logCost, traceCost), metricCost)
+	const includedUsage = Num.ReducerMin.combine(INCLUDED_USAGE, usage)
 
 	return {
-		total: BASE_FEE + usage - includedUsage,
+		total: Num.subtract(Num.sum(BASE_FEE, usage), includedUsage),
 		breakdown: Arr.filter(
 			[
 				{ label: "Base fee", value: BASE_FEE, detail: "$49/mo Teams plan base fee" },
@@ -517,10 +523,10 @@ const tiered = (amount: number, tiers: readonly [number, number][]): number => {
 	let priced = 0
 	let cost = 0
 	for (const [upTo, rate] of tiers) {
-		const inBand = Math.min(amount, upTo) - priced
+		const inBand = Num.subtract(Num.ReducerMin.combine(amount, upTo), priced)
 		if (inBand <= 0) break
-		cost += inBand * rate
-		priced += inBand
+		cost = Num.sum(cost, Num.multiply(inBand, rate))
+		priced = Num.sum(priced, inBand)
 	}
 	return cost
 }
@@ -552,23 +558,23 @@ const axiom = (values: Record<string, number>): Estimate => {
 		[Number.POSITIVE_INFINITY, 0.08],
 	] as const satisfies readonly [number, number][]
 
-	const ingestGB = values.logVolume + values.traceVolume + values.metricVolume
+	const ingestGB = Num.sum(Num.sum(values.logVolume, values.traceVolume), values.metricVolume)
 	const loading = tiered(ingestGB, LOADING_TIERS)
 	const query = tiered(values.queryHours, QUERY_TIERS)
 	// Storage bills compressed bytes at Axiom's documented 95% default ratio,
 	// over a month of ingest held for a month, the shortest retention this
 	// month's data can have, so the cheapest this line gets.
-	const storedGB = ingestGB * 0.05
-	const storage = Math.max(0, storedGB - 100) * 0.03
+	const storedGB = Num.multiply(ingestGB, 0.05)
+	const storage = Num.multiply(Num.ReducerMax.combine(0, Num.subtract(storedGB, 100)), 0.03)
 
 	return {
-		total: PLATFORM_FEE + loading + query + storage,
+		total: Num.sum(Num.sum(Num.sum(PLATFORM_FEE, loading), query), storage),
 		breakdown: [
 			{ label: "Platform fee", value: PLATFORM_FEE, detail: "$25/mo Axiom Cloud" },
 			{
 				label: "Data loading",
 				value: loading,
-				detail: `${Math.round(ingestGB).toLocaleString()} GB (1 TB free)`,
+				detail: `${Num.round(ingestGB, 0).toLocaleString()} GB (1 TB free)`,
 			},
 			{
 				label: "Query compute",
@@ -578,7 +584,7 @@ const axiom = (values: Record<string, number>): Estimate => {
 			{
 				label: "Storage",
 				value: storage,
-				detail: `${Math.round(storedGB).toLocaleString()} GB compressed (100 GB free)`,
+				detail: `${Num.round(storedGB, 0).toLocaleString()} GB compressed (100 GB free)`,
 			},
 		],
 	}
@@ -595,12 +601,21 @@ const betterStack = (values: Record<string, number>): Estimate => {
 	const INGEST = 0.1
 	const RETAIN = 0.05
 	const METRICS_RETAIN = 0.5
-	const logCost = Math.max(0, values.logVolume - 3) * INGEST + values.logVolume * RETAIN
-	const traceCost = Math.max(0, values.traceVolume - 3) * INGEST + values.traceVolume * RETAIN
-	const metricCost = Math.max(0, values.metricVolume - 30) * METRICS_RETAIN
+	const logCost = Num.sum(
+		Num.multiply(Num.ReducerMax.combine(0, Num.subtract(values.logVolume, 3)), INGEST),
+		Num.multiply(values.logVolume, RETAIN),
+	)
+	const traceCost = Num.sum(
+		Num.multiply(Num.ReducerMax.combine(0, Num.subtract(values.traceVolume, 3)), INGEST),
+		Num.multiply(values.traceVolume, RETAIN),
+	)
+	const metricCost = Num.multiply(
+		Num.ReducerMax.combine(0, Num.subtract(values.metricVolume, 30)),
+		METRICS_RETAIN,
+	)
 
 	return {
-		total: logCost + traceCost + metricCost,
+		total: Num.sum(Num.sum(logCost, traceCost), metricCost),
 		breakdown: [
 			{ label: "Logs", value: logCost, detail: `${values.logVolume} GB × ($0.10 + $0.05 retained)` },
 			{
@@ -626,19 +641,22 @@ const honeycomb = (values: Record<string, number>): Estimate => {
 	// prices the exact volume instead of rounding up to the next tier, and past
 	// 750M (Enterprise, unpublished) it keeps the Pro rate. Both favor Honeycomb.
 	const RATE = 3
-	const events = values.spans + values.logs
+	const events = Num.sum(values.spans, values.logs)
 	if (events <= 20 && values.metricPoints <= 100) {
 		return {
 			total: 0,
 			breakdown: [{ label: "Free plan", value: 0, detail: "Up to 20M events and 100M data points" }],
 		}
 	}
-	const eventTier = Math.max(50, events)
-	const eventCost = eventTier * RATE
-	const metricCost = Math.max(0, values.metricPoints / 5 - eventTier) * RATE
+	const eventTier = Num.ReducerMax.combine(50, events)
+	const eventCost = Num.multiply(eventTier, RATE)
+	const metricCost = Num.multiply(
+		Num.ReducerMax.combine(0, Num.subtract(Num.divideUnsafe(values.metricPoints, 5), eventTier)),
+		RATE,
+	)
 
 	return {
-		total: eventCost + metricCost,
+		total: Num.sum(eventCost, metricCost),
 		breakdown: [
 			{
 				label: "Events",
@@ -686,13 +704,13 @@ export const estimateMaple = (vendor: Vendor, values: Record<string, number>): E
 		// host per month (≈10 spans/sec at ~1 KB/span). Real per-host volume
 		// varies widely; Datadog's own included allotment is 150 GB/host.
 		logsGB = values.logVolume
-		tracesGB = values.apmHosts * 25
+		tracesGB = Num.multiply(values.apmHosts, 25)
 	} else if (vendor === "grafana") {
 		// Grafana bills active series, which assumes 1 data point per minute
 		// per series. 1k series × 43,200 min/mo × ~0.1 KB/point ≈ 4.32 GB.
 		logsGB = values.logVolume
 		tracesGB = values.traceVolume
-		metricsGB = values.metricSeries * 4.32
+		metricsGB = Num.multiply(values.metricSeries, 4.32)
 	} else if (vendor === "openobserve" || vendor === "axiom" || vendor === "better-stack") {
 		// All three bill per GB, so volumes map across directly. Axiom's
 		// query-compute meter has no Maple counterpart: queries are included.
@@ -707,36 +725,51 @@ export const estimateMaple = (vendor: Vendor, values: Record<string, number>): E
 		// branches use.
 		logsGB = values.logVolume
 		tracesGB = values.traceVolume
-		metricsGB = values.metricSamples * 0.1
+		metricsGB = Num.multiply(values.metricSamples, 0.1)
 	} else if (vendor === "dash0" || vendor === "honeycomb") {
 		// Both bill per item; convert counts to decoded OTLP volume at
 		// ~1 KB per span and per log record, ~0.1 KB per metric data point.
-		tracesGB = values.spans * 1
-		logsGB = values.logs * 1
-		metricsGB = values.metricPoints * 0.1
+		tracesGB = Num.multiply(values.spans, 1)
+		logsGB = Num.multiply(values.logs, 1)
+		metricsGB = Num.multiply(values.metricPoints, 0.1)
 	} else {
 		// New Relic's slider is one total volume; assume it splits evenly
 		// across the three signals (under an even split the per-signal
 		// overage sum equals max(0, total - 300)).
-		logsGB = values.dataVolume / 3
-		tracesGB = values.dataVolume / 3
-		metricsGB = values.dataVolume / 3
+		logsGB = Num.divideUnsafe(values.dataVolume, 3)
+		tracesGB = Num.divideUnsafe(values.dataVolume, 3)
+		metricsGB = Num.divideUnsafe(values.dataVolume, 3)
 	}
 
-	const overageGB = Math.max(0, logsGB - 100) + Math.max(0, tracesGB - 100) + Math.max(0, metricsGB - 100)
-	const overage = overageGB * DATA_RATES.ingestPerGb
+	const overageGB = Num.sum(
+		Num.sum(
+			Num.ReducerMax.combine(0, Num.subtract(logsGB, 100)),
+			Num.ReducerMax.combine(0, Num.subtract(tracesGB, 100)),
+		),
+		Num.ReducerMax.combine(0, Num.subtract(metricsGB, 100)),
+	)
+	const overage = Num.multiply(overageGB, DATA_RATES.ingestPerGb)
 	// A month's ingest, kept its default period, is that many months of it stored. Each signal
 	// includes its own GB-months; only what is stored past them is billed.
 	const storedPastIncluded = (gb: number, days: number, signal: "logs" | "traces" | "metrics") =>
-		Math.max(0, (gb * days) / DAYS_PER_MONTH - INCLUDED_STORAGE_GB_MONTHS[signal])
-	const storedGB =
-		storedPastIncluded(logsGB, DEFAULT_RETENTION_DAYS.logs, "logs") +
-		storedPastIncluded(tracesGB, DEFAULT_RETENTION_DAYS.traces, "traces") +
-		storedPastIncluded(metricsGB, DEFAULT_RETENTION_DAYS.metrics, "metrics")
-	const storage = storedGB * DATA_RATES.storagePerGbMonth
+		Num.ReducerMax.combine(
+			0,
+			Num.subtract(
+				Num.divideUnsafe(Num.multiply(gb, days), DAYS_PER_MONTH),
+				INCLUDED_STORAGE_GB_MONTHS[signal],
+			),
+		)
+	const storedGB = Num.sum(
+		Num.sum(
+			storedPastIncluded(logsGB, DEFAULT_RETENTION_DAYS.logs, "logs"),
+			storedPastIncluded(tracesGB, DEFAULT_RETENTION_DAYS.traces, "traces"),
+		),
+		storedPastIncluded(metricsGB, DEFAULT_RETENTION_DAYS.metrics, "metrics"),
+	)
+	const storage = Num.multiply(storedGB, DATA_RATES.storagePerGbMonth)
 
 	return {
-		total: baseCost + overage + storage,
+		total: Num.sum(Num.sum(baseCost, overage), storage),
 		breakdown: [
 			{
 				label: "Startup plan",
@@ -744,14 +777,14 @@ export const estimateMaple = (vendor: Vendor, values: Record<string, number>): E
 				detail: "100 GB per signal, kept for its default retention",
 			},
 			...(overage > 0
-				? [{ label: "Overage", value: overage, detail: `${Math.round(overageGB)} GB over × $0.15` }]
+				? [{ label: "Overage", value: overage, detail: `${Num.round(overageGB, 0)} GB over × $0.15` }]
 				: []),
 			...(storage > 0
 				? [
 						{
 							label: "Storage",
 							value: storage,
-							detail: `${Math.round(storedGB)} GB-month past what's included × $0.15`,
+							detail: `${Num.round(storedGB, 0)} GB-month past what's included × $0.15`,
 						},
 					]
 				: []),

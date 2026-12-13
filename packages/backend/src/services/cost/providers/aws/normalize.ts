@@ -3,7 +3,16 @@
  * shapes below are the parts of a `GetCostAndUsage` answer a pull reads; like the SDK's, their
  * optional fields may hold undefined.
  */
-import { Array as Arr, Number as Num, Option, Order, Record as Rec, Result, String as Str } from "effect"
+import {
+	DateTime,
+	Array as Arr,
+	Number as Num,
+	Option,
+	Order,
+	Record as Rec,
+	Result,
+	String as Str,
+} from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 
@@ -46,7 +55,7 @@ export interface CostExplorerPeriod {
 
 const DAY_MS = 86_400_000
 
-const dayOf = (ms: number) => Str.slice(0, 10)(new Date(ms).toISOString())
+const dayOf = (ms: number) => Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 // The round trip refuses a day the calendar lacks, which parsing rolls into the next month.
 const parseDay = (day: string): Option.Option<number> => {
@@ -62,8 +71,8 @@ export const costExplorerPeriod = (window: CostPullWindow): Option.Option<CostEx
 				? Option.none()
 				: Option.some({
 						Start: window.startDay,
-						End: dayOf(end + DAY_MS),
-						days: Math.round((end - start) / DAY_MS) + 1,
+						End: dayOf(Num.sum(end, DAY_MS)),
+						days: Num.increment(Num.round(Num.divideUnsafe(Num.subtract(end, start), DAY_MS), 0)),
 					}),
 		),
 	)
@@ -112,7 +121,8 @@ export const parseGroups = (
 	)
 
 // Amortized cost counts too: a commitment's day can bill nothing and still cost something.
-const magnitude = (group: CostGroup) => Math.max(Math.abs(group.billedCost), Math.abs(group.effectiveCost))
+const magnitude = (group: CostGroup) =>
+	Num.ReducerMax.combine(Math.abs(group.billedCost), Math.abs(group.effectiveCost))
 
 /** A region is worth its own usage-type pull at this share of the window's cost... */
 const DETAIL_MIN_SHARE = 0.001
@@ -141,7 +151,9 @@ export const detailedRegions = (groups: ReadonlyArray<CostGroup>, days: number):
 		sized,
 		// A charge with no region keeps its service-level rows: an empty value is not a filter.
 		({ region, cost }) =>
-			region !== "" && cost >= total * DETAIL_MIN_SHARE && cost >= days * DETAIL_MIN_PER_DAY,
+			region !== "" &&
+			cost >= Num.multiply(total, DETAIL_MIN_SHARE) &&
+			cost >= Num.multiply(days, DETAIL_MIN_PER_DAY),
 	)
 	const largest = Arr.take(
 		Arr.sort(
@@ -160,7 +172,8 @@ export const detailedRegions = (groups: ReadonlyArray<CostGroup>, days: number):
  * A hundredth of a cent, or a millionth of the amount up to one cent: rounding passes, a missing
  * charge does not, however large the cell.
  */
-const reconcileTolerance = (cost: number) => Math.min(0.01, Math.max(0.0001, Math.abs(cost) * 0.000001))
+const reconcileTolerance = (cost: number) =>
+	Num.ReducerMin.combine(0.01, Num.ReducerMax.combine(0.0001, Num.multiply(Math.abs(cost), 0.000001)))
 
 /**
  * Whether a region's pull by usage type holds the same money, for every day and service, as its
@@ -188,7 +201,7 @@ export const usageReconciles = (
 		)
 	const expected = sums(ofRegion)
 	const actual = sums(usage)
-	const close = (a: number, b: number) => Math.abs(a - b) <= reconcileTolerance(b)
+	const close = (a: number, b: number) => Math.abs(Num.subtract(a, b)) <= reconcileTolerance(b)
 	return Arr.every(Arr.dedupe(Arr.appendAll(Rec.keys(expected), Rec.keys(actual))), (key) => {
 		const [billed, effective] = expected[key] ?? [0, 0]
 		const [usageBilled, usageEffective] = actual[key] ?? [0, 0]

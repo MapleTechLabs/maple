@@ -9,13 +9,17 @@ import { Locator } from "effect/ui/testing"
 import { MeasureChartContainer, MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
-import { Array as Arr, Effect, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, Schema, type Scope } from "effect"
 import { describe, it } from "vitest"
 import type { WidgetDataState } from "../model/kit/data-state"
 import { type TileContext, type TileWidget, widgetTile } from "./tiles"
 
 type Fixture = Readonly<{ state: WidgetDataState; widget: TileWidget }>
-const Message = UiSchema.TaggedEnum({ Clicked: { what: Schema.String }, Ignored: {} })
+const Message = UiSchema.TaggedEnum({
+	GotChart: { message: Chart.Message },
+	Clicked: { what: Schema.String },
+	Ignored: {},
+})
 type Msg = typeof Message.Type
 
 /** One tile over `fixture`, counting the narrow and reload clicks it sends. */
@@ -23,11 +27,12 @@ const tileOver = (fixture: Fixture) =>
 	Html.component({
 		name: "TileScene",
 		props: Schema.Struct({ canNarrow: Schema.Boolean, runtime: ChartRuntime }),
-		model: Schema.Struct({ clicks: Schema.Array(Schema.String) }),
+		model: Schema.Struct({ chart: Chart.Model, clicks: Schema.Array(Schema.String) }),
 		message: Message,
 	}).make({
-		init: ($) => $.set({ clicks: [] }),
+		init: ($) => $.set({ chart: Chart.init(), clicks: [] }),
 		update: {
+			GotChart: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 			Clicked: ($, { what }) => $.evolve({ clicks: [...$.model.clicks, what] }),
 			Ignored: ($) => $.model,
 		},
@@ -40,13 +45,13 @@ const tileOver = (fixture: Fixture) =>
 				isMenuOpen: false,
 				hasGrip: false,
 				configure: null,
-				chart: Chart.init(),
+				chart: model.chart,
 				themeColors: {},
 				chartRuntime: h.props.runtime,
 				nowMs: Date.parse("2026-10-01T12:30:00Z"),
 				timeZone: "UTC",
 				tableSort: { key: null, dir: "desc" },
-				onChart: () => Message.Ignored(),
+				onChart: (message) => Message.GotChart({ message }),
 				onSort: () => Message.Ignored(),
 				narrowRange: h.props.canNarrow ? Message.Clicked({ what: "narrow" }) : null,
 				reloadPage: Message.Clicked({ what: "reload" }),
@@ -203,6 +208,172 @@ const expectChartMounts = (s: Scene, chartId: string) =>
 		.expectMount(MeasureChartContainer({}))
 		.expectMount(MountChart({ chartId, ariaLabel: "Time series", renderer: "canvas", reportPlot: false }))
 		.expectMount(MirrorTooltipBody({}))
+
+describe("chart tile header", () => {
+	const header = Locator.attr("data-slot", "card-header")
+	const readout = Locator.inside(header, Locator.attr("data-slot", "badge"))
+	const stack: TileWidget = {
+		...LINE,
+		display: { title: "Throughput", chartId: "query-builder-bar", stacked: true },
+	}
+	const state = rows([
+		{ bucket: "2026-10-01 12:27:00", api: 2, web: 3 },
+		{ bucket: "2026-10-01 12:28:00", api: 10, web: 7 },
+		{ bucket: "2026-10-01 12:29:00", api: 1, web: 2, partial: true },
+	])
+
+	it("keeps the latest closed total while a header chip previews, pins and clears a series", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({ state, widget: stack })
+				const api = Locator.inside(header, HtmlLocator.role("button", { name: "api" }))
+				const web = Locator.inside(header, HtmlLocator.role("button", { name: "web" }))
+				const plot = Locator.attr("data-chart-plot-box")
+				expectChartMounts(s, stack.id)
+					.expect(readout)
+					.toHaveText("17")
+					.fire(web, "pointerenter")
+					.expect(plot)
+					.toHaveAttribute("data-chart-spec", /"focusedKey":"s2"/)
+					.expect(web)
+					.toHaveAttribute("aria-pressed", "false")
+					.click(web)
+					.fire(web, "pointerleave")
+					.expect(web)
+					.toHaveAttribute("aria-pressed", "true")
+					.expect(api)
+					.toHaveAttribute("class", /opacity-40/)
+					.expect(plot)
+					.toHaveAttribute("data-chart-spec", /"focusedKey":"s2"/)
+					.expect(readout)
+					.toHaveText("17")
+					.click(web)
+					.expect(web)
+					.toHaveAttribute("aria-pressed", "false")
+					.expect(plot)
+					.toHaveAttribute("data-chart-spec", /^(?!.*"focusedKey")/)
+			}),
+		))
+
+	it("keeps a pin accessible when refreshed data moves it past the first five chips", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({
+					state: rows([{ bucket: "2026-10-01 12:28:00", a: 1, b: 2, c: 3, d: 4, e: 5, web: 6 }]),
+					widget: LINE,
+				})
+				const chart = Chart.update(Chart.init(), Chart.Message.ClickedLegendItem({ key: "web" }))
+				s.given({ chart, clicks: [] })
+				const web = Locator.inside(header, HtmlLocator.role("button", { name: "web" }))
+				expectChartMounts(s, LINE.id)
+					.expect(web)
+					.toHaveAttribute("aria-pressed", "true")
+					.expect(Locator.inside(header, Locator.text("+1")))
+					.toExist()
+					.fire(web, "pointerenter")
+					.click(web)
+					.expect(web)
+					.toHaveAttribute("aria-pressed", "false")
+					.fire(web, "pointerleave")
+					.expect(web)
+					.toBeAbsent()
+					.expect(Locator.inside(header, HtmlLocator.role("button", { name: "e" })))
+					.toHaveAttribute("class", /^(?!.*opacity-40)/)
+					.expect(Locator.attr("data-chart-plot-box"))
+					.toHaveAttribute("data-chart-spec", /^(?!.*"focusedKey")/)
+			}),
+		))
+
+	it("drops previews of chips displaced by an overflow pin without waiting for blur", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({
+					state: rows([{ bucket: "2026-10-01 12:28:00", a: 1, b: 2, c: 3, d: 4, e: 5, web: 6 }]),
+					widget: LINE,
+				})
+				const chart = {
+					...Chart.init(),
+					highlightedKey: Option.some("web"),
+					focusedLegend: Option.some("e"),
+					activeGroup: Option.some("removed"),
+				}
+				s.given({ chart, clicks: [] })
+				expectChartMounts(s, LINE.id)
+					.expect(HtmlLocator.role("button", { name: "e" }))
+					.toBeAbsent()
+					.expect(HtmlLocator.role("button", { name: "web" }))
+					.toHaveAttribute("aria-pressed", "true")
+					.expect(Locator.attr("data-chart-plot-box"))
+					.toHaveAttribute("data-chart-spec", /"focusedKey":"s6"/)
+			}),
+		))
+
+	it("recomputes the total when the plot legend hides and restores a series", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const widget: TileWidget = {
+					...stack,
+					display: { ...stack.display, chartPresentation: { legend: "right" } },
+				}
+				const s = yield* scene({ state, widget })
+				const web = HtmlLocator.role("button", { name: "web" })
+				expectChartMounts(s, widget.id)
+					.expect(readout)
+					.toHaveText("17")
+					.click(web)
+					.expect(readout)
+					.toHaveText("10")
+					.click(web)
+					.expect(readout)
+					.toHaveText("17")
+			}),
+		))
+
+	it("includes all series grouped under Other in the readout", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const values = Rec.fromEntries(Arr.makeBy(61, (index) => [`service-${index}`, 1] as const))
+				const s = yield* scene({
+					state: rows([
+						{ bucket: "2026-10-01 12:27:00", ...values },
+						{ bucket: "2026-10-01 12:28:00", ...values },
+					]),
+					widget: stack,
+				})
+				expectChartMounts(s, stack.id).expect(readout).toHaveText("61")
+			}),
+		))
+
+	it("omits a lone reading whose bucket duration is unknown", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({
+					state: rows([{ bucket: "2026-10-01 12:30:00", api: 18 }]),
+					widget: LINE,
+				})
+				expectChartMounts(s, LINE.id).expect(readout).toBeAbsent()
+			}),
+		))
+
+	it("does not sum independent lines", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({ state, widget: LINE })
+				expectChartMounts(s, LINE.id).expect(readout).toBeAbsent()
+			}),
+		))
+
+	it("omits the readout until at least one bucket has closed", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({
+					state: rows([{ bucket: "2026-10-01 12:30:00", api: 18, partial: true }]),
+					widget: LINE,
+				})
+				expectChartMounts(s, LINE.id).expect(readout).toBeAbsent()
+			}),
+		))
+})
 
 // One-minute buckets: PromQL answers 1.27/s, the query builder 76.2 requests per bucket (1.27/s).
 const RATE_DISPLAY = {

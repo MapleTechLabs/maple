@@ -7,13 +7,13 @@ import {
 } from "@maple/domain/http"
 import type { AwsConnectionId } from "@maple/primitives"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
-import { Clock, Context, Effect, Layer, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 
 /** A stream delivers about every minute: an hour shows what it sends without a long scan. */
-export const AWS_INGEST_WINDOW_MS = 60 * 60_000
+export const AWS_INGEST_WINDOW_MS = Num.multiply(60, 60_000)
 
 export interface AwsIngestGroup {
 	readonly namespace: string
@@ -68,7 +68,7 @@ export class AwsIngestService extends Context.Service<AwsIngestService>()(
 					return yield* new IntegrationsNotFoundError({ message: "No such AWS connection." })
 				}
 				const windowEnd = yield* Clock.currentTimeMillis
-				const windowStart = windowEnd - AWS_INGEST_WINDOW_MS
+				const windowStart = Num.subtract(windowEnd, AWS_INGEST_WINDOW_MS)
 				const rows = yield* warehouse.compiledQuery(
 					tenant,
 					CH.compile(
@@ -96,11 +96,11 @@ export class AwsIngestService extends Context.Service<AwsIngestService>()(
 				return {
 					windowStart,
 					windowEnd,
-					dataPoints: Arr.reduce(groups, 0, (total, group) => total + group.dataPoints),
+					dataPoints: Arr.reduce(groups, 0, (total, group) => Num.sum(total, group.dataPoints)),
 					lastPointAt:
 						groups.length === 0
 							? null
-							: Math.max(...Arr.map(groups, (group) => group.lastPointAt)),
+							: Num.ReducerMax.combineAll(Arr.map(groups, (group) => group.lastPointAt)),
 					groups,
 				} satisfies AwsIngest
 			})

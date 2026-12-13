@@ -7,7 +7,7 @@ import { discoverPromql } from "@maple/web-data/warehouse/promql-chart"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { DashboardDocument, DashboardWidgetSchema, HEATMAP_SCALE_TYPES } from "@maple/domain/http"
 import { Command, Component, UiSchema } from "effect/ui"
-import { Array as Arr, Clock, Duration, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Schema, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { OrgCollections } from "../../../data/collections/org-collections"
 import { errorMessageOf, mutateDashboard } from "../model/kit/store"
@@ -196,8 +196,8 @@ export const InsertSqlToken = Command.make(
 			const start = textarea?.selectionStart ?? sql.length
 			const end = textarea?.selectionEnd ?? start
 			return Msg.CompletedInsertSqlToken({
-				sql: Str.slice(0, start)(sql) + token + Str.slice(end)(sql),
-				caret: start + token.length,
+				sql: `${Str.slice(0, start)(sql)}${token}${Str.slice(end)(sql)}`,
+				caret: Num.sum(start, token.length),
 			})
 		}),
 )
@@ -239,7 +239,7 @@ export const ReadPromqlCaret = Command.make(
 )
 
 /** The window names and values are discovered over. */
-const DISCOVERY_WINDOW_MS = 24 * 60 * 60 * 1000
+const DISCOVERY_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** Label names or one label's values over the last 24 h, for the autocomplete. */
 export class FetchPromqlDiscovery extends Command.Service<FetchPromqlDiscovery>()(
@@ -262,7 +262,7 @@ export class FetchPromqlDiscovery extends Command.Service<FetchPromqlDiscovery>(
 					Effect.gen(function* () {
 						const now = yield* Clock.currentTimeMillis
 						return yield* discoverPromql({
-							startTime: formatWarehouseDateTime(now - DISCOVERY_WINDOW_MS),
+							startTime: formatWarehouseDateTime(Num.subtract(now, DISCOVERY_WINDOW_MS)),
 							endTime: formatWarehouseDateTime(now),
 							...(label === undefined ? undefined : { label }),
 							...(match === undefined ? undefined : { match }),

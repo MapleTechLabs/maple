@@ -9,7 +9,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { renderUpdateBody } from "@maple/status-page"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 
 /** The public page's update markup: paragraphs, lists, code and links. */
 const UPDATE_BODY_CLASS =
@@ -57,7 +57,7 @@ export const parseUpdateBody = (html: string): ReadonlyArray<Node> => {
 	const root: Frame = { tag: null, attributes: {}, children: [] }
 	const stack: Array<Frame> = [root]
 	Arr.forEach(Arr.fromIterable(Str.matchAll(TOKEN)(html)), (match) => {
-		const top = stack[stack.length - 1] ?? root
+		const top = stack[Num.decrement(stack.length)] ?? root
 		const text = match[4]
 		if (text !== undefined) {
 			top.children.push({ _tag: "Text", text: decode(text) })
@@ -68,7 +68,7 @@ export const parseUpdateBody = (html: string): ReadonlyArray<Node> => {
 		if (match[1] === "/") {
 			if (stack.length > 1 && top.tag === name) {
 				stack.pop()
-				const parent = stack[stack.length - 1] ?? root
+				const parent = stack[Num.decrement(stack.length)] ?? root
 				parent.children.push({
 					_tag: "Element",
 					tag: name,

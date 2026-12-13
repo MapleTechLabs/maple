@@ -11,7 +11,7 @@ import type {
 	SandboxCommandResult,
 } from "@maple/backend/services/sandbox/RepoSandboxService"
 import { EVERYTHING_CHANGED } from "@maple/security-audit"
-import { Effect, Ref, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Ref, Schema, Array as Arr, String as Str } from "effect"
 
 export const MAX_CHANGED_PATHS = 20_000
 /** Sandbox calls one diff may spend splitting itself; past it the change counts as everything. */
@@ -42,7 +42,7 @@ export const changedPaths = (
 
 		const git = (args: ReadonlyArray<string>) =>
 			Effect.gen(function* () {
-				if ((yield* Ref.updateAndGet(calls, (n) => n + 1)) > MAX_DIFF_CALLS)
+				if ((yield* Ref.updateAndGet(calls, (n) => Num.increment(n))) > MAX_DIFF_CALLS)
 					return yield* new DiffUnreadError({ message: "too many directories to split" })
 				const result = yield* sandbox.exec(orgId, target, { command: "git", args: [...GIT, ...args] })
 				// A failed diff (an unreachable prior commit) is evidence of nothing.
@@ -63,7 +63,7 @@ export const changedPaths = (
 				: Effect.succeed(lines(result))
 
 		const counted = (paths: ReadonlyArray<string>) =>
-			Ref.updateAndGet(found, (n) => n + paths.length).pipe(
+			Ref.updateAndGet(found, (n) => Num.sum(n, paths.length)).pipe(
 				Effect.flatMap((n) =>
 					n > MAX_CHANGED_PATHS
 						? Effect.fail(new DiffUnreadError({ message: "more changed paths than the cap" }))

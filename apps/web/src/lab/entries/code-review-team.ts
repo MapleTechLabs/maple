@@ -7,7 +7,7 @@ import {
 	GithubRepoSummary,
 	VcsRepositoryId,
 } from "@maple/domain/http"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import { teamPageSpec } from "../../pages/code-review/team"
 import { teamIslandFixturePage } from "../../pages/code-review/team/fixtures"
@@ -48,7 +48,7 @@ const member = (
 	login,
 	pullRequests: counts.prs,
 	mergedPullRequests: counts.merged,
-	medianMergeSeconds: counts.mergeHours === null ? null : counts.mergeHours * 3_600,
+	medianMergeSeconds: counts.mergeHours === null ? null : Num.multiply(counts.mergeHours, 3_600),
 	findings: counts.findings,
 	criticalFindings: counts.critical,
 	resolvedFindings: counts.resolved,
@@ -60,7 +60,7 @@ const member = (
 	firstTryGreen: counts.green,
 	reruns: counts.reruns,
 	cancelledRuns: counts.cancelled,
-	runnerMs: counts.runnerHours * HOUR_MS,
+	runnerMs: Num.multiply(counts.runnerHours, HOUR_MS),
 })
 
 const REPOSITORIES = ["acme/web", "acme/api", "acme/ingest", "acme/infra"] as const
@@ -78,28 +78,29 @@ const CADENCE = [
 const activityAt = (nowMs: number) => {
 	let seed = 7
 	const next = () => {
-		seed = (seed * 16_807) % 2_147_483_647
-		return seed / 2_147_483_647
+		seed = Num.remainder(Num.multiply(seed, 16_807), 2_147_483_647)
+		return Num.divideUnsafe(seed, 2_147_483_647)
 	}
 	return Arr.flatMap(
 		Array.from({ length: 365 }, (_, index) => index),
 		(index) => {
-			const at = nowMs - (364 - index) * DAY
+			const at = Num.subtract(nowMs, Num.multiply(Num.subtract(364, index), DAY))
 			// Busy and quiet stretches, like a real year: a release push, a summer lull.
-			const season = 0.55 + 0.45 * Math.sin(index / 38)
-			const day = Str.slice(0, 10)(new Date(at).toISOString())
-			const weekday = new Date(at).getUTCDay()
-			const busy = (weekday === 0 || weekday === 6 ? 0.15 : 1) * season
+			const season = Num.sum(0.55, Num.multiply(0.45, Math.sin(Num.divideUnsafe(index, 38))))
+			const day = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(at)))
+			const weekday = DateTime.toDateUtc(DateTime.makeUnsafe(at)).getUTCDay()
+			const busy = Num.multiply(weekday === 0 || weekday === 6 ? 0.15 : 1, season)
 			return Arr.flatMap(CADENCE, ([login, cadence]) =>
-				next() < cadence * busy
+				next() < Num.multiply(cadence, busy)
 					? [
 							{
 								day,
 								login,
 								repository:
-									REPOSITORIES[Math.floor(next() * REPOSITORIES.length)] ?? "acme/web",
-								opened: 1 + Math.floor(next() * 3),
-								merged: Math.floor(next() * 3),
+									REPOSITORIES[Math.floor(Num.multiply(next(), REPOSITORIES.length))] ??
+									"acme/web",
+								opened: Num.sum(1, Math.floor(Num.multiply(next(), 3))),
+								merged: Math.floor(Num.multiply(next(), 3)),
 							},
 						]
 					: [],
@@ -111,17 +112,17 @@ const activityAt = (nowMs: number) => {
 // Logins no GitHub account holds, so the avatars fall back to initials.
 const teamAt = (nowMs: number) =>
 	Schema.decodeSync(CodeReviewTeam)({
-		startTime: nowMs - 30 * DAY,
+		startTime: Num.subtract(nowMs, Num.multiply(30, DAY)),
 		endTime: nowMs,
-		activityStartTime: nowMs - 365 * DAY,
+		activityStartTime: Num.subtract(nowMs, Num.multiply(365, DAY)),
 		totals: {
 			pullRequests: 101,
 			mergedPullRequests: 88,
-			medianMergeSeconds: 4.5 * 3_600,
+			medianMergeSeconds: Num.multiply(4.5, 3_600),
 			medianFirstReviewSeconds: 250,
 			defaultBranchRuns: 640,
 			defaultBranchFailed: 22,
-			runnerMs: 396 * HOUR_MS,
+			runnerMs: Num.multiply(396, HOUR_MS),
 			p95QueueMs: 48_000,
 		},
 		members: [
@@ -274,6 +275,7 @@ const githubStatus = new GithubIntegrationStatus({
 				trackedBranch: null,
 				branches: [],
 				prReviewEnabled: true,
+				pullRequestsOpened7d: 0,
 			}),
 	),
 })

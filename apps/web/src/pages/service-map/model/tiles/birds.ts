@@ -1,4 +1,5 @@
-import { Array as Arr, Option } from "effect"
+import { fractionalPart } from "@maple/ui/lib/number"
+import { Number as Num, Array as Arr, Option } from "effect"
 import * as THREE from "three"
 import type { Point } from "./hex"
 import type { Vec3 } from "./solid"
@@ -37,7 +38,7 @@ const makeBird = (body: THREE.BufferGeometry, wing: THREE.BufferGeometry, materi
 		/** `beat` is -1 to 1: wings fully down to fully up. */
 		flap: (beat: number) =>
 			Arr.forEach(wings, (hinge, index) => {
-				hinge.rotation.x = (index === 0 ? -1 : 1) * beat * 0.7
+				hinge.rotation.x = Num.multiply(Num.multiply(index === 0 ? -1 : 1, beat), 0.7)
 			}),
 	}
 }
@@ -88,7 +89,7 @@ const STATIONS: ReadonlyArray<readonly [number, number]> = [
 
 export const makeSky = (): Sky => {
 	const root = new THREE.Group()
-	const body = new THREE.ConeGeometry(0.045, 0.24, 5).rotateZ(-Math.PI / 2)
+	const body = new THREE.ConeGeometry(0.045, 0.24, 5).rotateZ(Num.divideUnsafe(-Math.PI, 2))
 	const wing = new THREE.BufferGeometry()
 	wing.setAttribute(
 		"position",
@@ -115,9 +116,17 @@ export const makeSky = (): Sky => {
 		const bird = makeBird(body, wing, material)
 		bird.root.visible = false
 		root.add(bird.root)
-		return { bird, heading: (index / FLUSHED) * Math.PI * 2 + index * 0.7, from: [0, 0, 0], leftAt: null }
+		return {
+			bird,
+			heading: Num.sum(
+				Num.multiply(Num.multiply(Num.divideUnsafe(index, FLUSHED), Math.PI), 2),
+				Num.multiply(index, 0.7),
+			),
+			from: [0, 0, 0],
+			leftAt: null,
+		}
 	})
-	const now = () => performance.now() / 1000
+	const now = () => Num.divideUnsafe(performance.now(), 1000)
 	return {
 		root,
 		under: (raycaster) =>
@@ -141,50 +150,80 @@ export const makeSky = (): Sky => {
 		frame: (delta, gliding, centre, radius) => {
 			const t = now()
 			const frights = Arr.map(flights, (flight) => {
-				const startled = t - flight.startledAt < STARTLED
-				const pace = flight.pace * (startled ? 5 : gliding ? 1 : 0)
-				flight.turn += pace * Math.min(delta, 0.05)
+				const startled = Num.subtract(t, flight.startledAt) < STARTLED
+				const pace = Num.multiply(flight.pace, startled ? 5 : gliding ? 1 : 0)
+				flight.turn = Num.sum(flight.turn, Num.multiply(pace, Num.ReducerMin.combine(delta, 0.05)))
 				// The climb eases in and out, so a fright never snaps the flight upward.
-				flight.lift += ((startled ? 2.6 : 0) - flight.lift) * Math.min(1, delta * 2.5)
-				const out = Math.max(4, radius * flight.orbit)
-				const x = centre[0] + Math.cos(flight.turn) * out
-				const z = centre[1] + Math.sin(flight.turn) * out
-				const y = flight.height + flight.lift + Math.sin(flight.turn * 3) * 0.15
+				flight.lift = Num.sum(
+					flight.lift,
+					Num.multiply(
+						Num.subtract(startled ? 2.6 : 0, flight.lift),
+						Num.ReducerMin.combine(1, Num.multiply(delta, 2.5)),
+					),
+				)
+				const out = Num.ReducerMax.combine(4, Num.multiply(radius, flight.orbit))
+				const x = Num.sum(centre[0], Num.multiply(Math.cos(flight.turn), out))
+				const z = Num.sum(centre[1], Num.multiply(Math.sin(flight.turn), out))
+				const y = Num.sum(
+					Num.sum(flight.height, flight.lift),
+					Num.multiply(Math.sin(Num.multiply(flight.turn, 3)), 0.15),
+				)
 				// Local +x follows the circle, forwards for a positive pace and backwards for a negative one.
-				const yaw =
-					Math.atan2(-Math.cos(flight.turn), -Math.sin(flight.turn)) +
-					(flight.pace < 0 ? Math.PI : 0)
+				const yaw = Num.sum(
+					Math.atan2(-Math.cos(flight.turn), -Math.sin(flight.turn)),
+					flight.pace < 0 ? Math.PI : 0,
+				)
 				const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)]
 				flight.target.position.set(x, y, z)
 				Arr.forEach(flight.birds, (bird, index) => {
 					const [back, side] = STATIONS[index] ?? [0, 0]
-					bird.root.position.set(x + back * cos + side * sin, y, z - back * sin + side * cos)
+					bird.root.position.set(
+						Num.sum(Num.sum(x, Num.multiply(back, cos)), Num.multiply(side, sin)),
+						y,
+						Num.sum(Num.subtract(z, Num.multiply(back, sin)), Num.multiply(side, cos)),
+					)
 					bird.root.rotation.y = yaw
 					// A startled flight beats hard; a gliding one flaps a little, each bird out of step.
-					bird.flap(Math.sin(t * (startled ? 22 : 7) + index * 1.7) * (startled ? 1 : 0.55))
+					bird.flap(
+						Num.multiply(
+							Math.sin(Num.sum(Num.multiply(t, startled ? 22 : 7), Num.multiply(index, 1.7))),
+							startled ? 1 : 0.55,
+						),
+					)
 				})
 				return startled || Math.abs(flight.lift) > 0.02
 			})
 			const flushes = Arr.map(pool, (flushed) => {
 				const { bird, leftAt } = flushed
 				if (leftAt === null) return false
-				const u = (t - leftAt) / FLUSH
+				const u = Num.divideUnsafe(Num.subtract(t, leftAt), FLUSH)
 				if (u >= 1) {
 					flushed.leftAt = null
 					bird.root.visible = false
 					return false
 				}
 				const [x, y, z] = flushed.from
-				const far = u * (5 + (flushed.heading % 1) * 2.5)
+				const far = Num.multiply(u, Num.sum(5, Num.multiply(fractionalPart(flushed.heading), 2.5)))
 				bird.root.visible = true
 				bird.root.position.set(
-					x + Math.cos(flushed.heading) * far,
-					y + Math.pow(u, 0.7) * 4.5,
-					z + Math.sin(flushed.heading) * far,
+					Num.sum(x, Num.multiply(Math.cos(flushed.heading), far)),
+					Num.sum(y, Num.multiply(Math.pow(u, 0.7), 4.5)),
+					Num.sum(z, Num.multiply(Math.sin(flushed.heading), far)),
 				)
 				bird.root.rotation.y = -flushed.heading
-				bird.root.scale.setScalar(SIZE * Math.max(0.001, 1 - Math.max(0, (u - 0.75) / 0.25)))
-				bird.flap(Math.sin(t * 24 + flushed.heading))
+				bird.root.scale.setScalar(
+					Num.multiply(
+						SIZE,
+						Num.ReducerMax.combine(
+							0.001,
+							Num.subtract(
+								1,
+								Num.ReducerMax.combine(0, Num.divideUnsafe(Num.subtract(u, 0.75), 0.25)),
+							),
+						),
+					),
+				)
+				bird.flap(Math.sin(Num.sum(Num.multiply(t, 24), flushed.heading)))
 				return true
 			})
 			return Arr.some(frights, Boolean) || Arr.some(flushes, Boolean)

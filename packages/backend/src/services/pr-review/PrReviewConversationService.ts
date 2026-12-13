@@ -37,6 +37,7 @@ import {
 	type PrReviewReplyRow,
 } from "@maple/db/tables"
 import {
+	Number as Num,
 	Clock,
 	Context,
 	Effect,
@@ -204,9 +205,9 @@ export const applyEdits = (
 		const found = Str.indexOf(edit.oldText)(content)
 		if (Option.isNone(found)) return { error: "the text to replace is not in the file at the head" }
 		const first = found.value
-		if (Str.includes(edit.oldText, first + 1)(content))
+		if (Str.includes(edit.oldText, Num.increment(first))(content))
 			return { error: "the text to replace occurs more than once; quote more of it" }
-		content = `${Str.slice(0, first)(content)}${edit.newText}${Str.slice(first + edit.oldText.length)(content)}`
+		content = `${Str.slice(0, first)(content)}${edit.newText}${Str.slice(Num.sum(first, edit.oldText.length))(content)}`
 	}
 	return content === undefined ? { error: "nothing to write" } : { content }
 }
@@ -422,7 +423,10 @@ export class PrReviewConversationService extends Context.Service<
 				db.run(
 					PG.from(PrReviewReplies)
 						.select(() => ({ total: PG.count() }))
-						.where(($) => [$.orgId.eq(orgId), $.createdAt.gte(nowMs - (nowMs % DAY_MS))]),
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.createdAt.gte(Num.subtract(nowMs, Num.remainder(nowMs, DAY_MS))),
+						]),
 				),
 			)
 			if ((today[0]?.total ?? 0) >= PR_REPLY_DAILY_CEILING) {
@@ -742,9 +746,9 @@ export class PrReviewConversationService extends Context.Service<
 			)
 			yield* Effect.annotateCurrentSpan({
 				"maple.pr_reply.id": replyId,
-				"maple.pr_reply.edits": seq + 1,
+				"maple.pr_reply.edits": Num.increment(seq),
 			})
-			return `Staged edit ${seq + 1} to ${edit.path}. It is checked against the file and committed when you submit.`
+			return `Staged edit ${Num.increment(seq)} to ${edit.path}. It is checked against the file and committed when you submit.`
 		})
 
 		/** Commit a fix's staged edits; answers what to tell the person, success or not. */
@@ -876,7 +880,8 @@ export class PrReviewConversationService extends Context.Service<
 			fixFailed: boolean,
 		) {
 			const none = { note: "", dismissed: 0, resolved: 0, apply: Effect.void }
-			if (settle === undefined || settle.dismissed.length + settle.resolved.length === 0) return none
+			if (settle === undefined || Num.sum(settle.dismissed.length, settle.resolved.length) === 0)
+				return none
 			const open = yield* dbExecute((db) =>
 				db.run(
 					PG.from(PrReviewFindings)

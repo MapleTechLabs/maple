@@ -2,7 +2,7 @@
  * Morph as a cost provider: the account's daily spend by model, from Morph's usage API, read with
  * the key the org saved.
  */
-import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import {
 	type CostProviderAdapter,
@@ -42,7 +42,7 @@ export const usageRanges = (
 	end: string,
 ): ReadonlyArray<{ readonly start: string; readonly end: string }> => {
 	if (start > end) return []
-	const last = minDay(end, addDays(start, MorphUsage.MORPH_MAX_RANGE_DAYS - 1))
+	const last = minDay(end, addDays(start, Num.decrement(MorphUsage.MORPH_MAX_RANGE_DAYS)))
 	return [{ start, end: last }, ...usageRanges(addDays(last, 1), end)]
 }
 

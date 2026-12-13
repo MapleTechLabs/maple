@@ -1,6 +1,6 @@
 import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
-import { DateTime, Option, Predicate, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Predicate, Schema, Array as Arr, String as Str } from "effect"
 import type { AppRoute, RouteTag } from "./app-route"
 
 // The session time range middleware: a navigation that names no
@@ -15,9 +15,9 @@ export const SessionTimeRange = Schema.Struct({
 export type SessionTimeRange = typeof SessionTimeRange.Type
 
 /** The long-range tier's ceiling, a year: these routes and every page on the long-range preset rail. */
-export const LONG_RANGE_MAX_SECONDS = 365 * 24 * 60 * 60
+export const LONG_RANGE_MAX_SECONDS = Num.multiply(Num.multiply(Num.multiply(365, 24), 60), 60)
 /** `DEFAULT_MAX_RANGE_SECONDS`: the widest standard preset, a calendar month. */
-const DEFAULT_MAX_RANGE_SECONDS = 32 * 24 * 60 * 60
+const DEFAULT_MAX_RANGE_SECONDS = Num.multiply(Num.multiply(Num.multiply(32, 24), 60), 60)
 
 /** The routes that carry the middleware, with the ceiling they pass it. */
 const CEILINGS: ReadonlyMap<RouteTag, number> = new Map<RouteTag, number>([
@@ -116,7 +116,7 @@ export const isWithin = (
 				: Option.none()
 	return Option.exists(range, ({ startTime, endTime }) =>
 		Option.exists(Option.all([epochOf(startTime), epochOf(endTime)]), ([start, end]) => {
-			const seconds = (end - start) / 1000
+			const seconds = Num.divideUnsafe(Num.subtract(end, start), 1000)
 			return Number.isFinite(seconds) && seconds >= 0 && seconds <= maxSeconds
 		}),
 	)

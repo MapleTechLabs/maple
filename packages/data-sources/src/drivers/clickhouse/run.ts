@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
 import type { Row } from "@maple-dev/effect-clickhouse-http"
 import {
 	type ClickHouseDataSourceConfig,
@@ -128,7 +128,7 @@ export const prepareClickHouse = (
 		if (query._tag !== "sql")
 			return yield* refuse("This source is ClickHouse: send SQL, not a resource query.")
 		const issue = clickHouseSqlIssue(query.sql)
-		if (issue !== null) return yield* refuse(issue + validationHints(query.sql))
+		if (issue !== null) return yield* refuse(`${issue}${validationHints(query.sql)}`)
 		if (
 			request.workload === "alert" &&
 			!Str.includes("$__timeFilter(")(maskLiteralsAndComments(query.sql))
@@ -161,7 +161,11 @@ export const prepareClickHouse = (
 				runtimeHint(query.sql, error.code, error.message, catalog)
 			const [rows, described] = yield* Effect.all(
 				[
-					session.rows(sql, { take: limits.maxRows + 1, maxBytes: limits.maxBytes, settings }),
+					session.rows(sql, {
+						take: Num.increment(limits.maxRows),
+						maxBytes: limits.maxBytes,
+						settings,
+					}),
 					// Only types the columns; a failure keeps the rows, and says so on the span.
 					session
 						.rows(`DESCRIBE TABLE (\n${sql}\n)`, { take: 10_000, maxBytes: 4_000_000, settings })

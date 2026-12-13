@@ -67,8 +67,9 @@ function coerceTraitValue(value: unknown): string | undefined {
 			return capText(value, MAX_TRAIT_VALUE_LENGTH)
 		case "number":
 		case "boolean":
-		case "bigint":
 			return String(value)
+		case "bigint":
+			return capText(String(value), MAX_TRAIT_VALUE_LENGTH)
 		default:
 			// Objects, functions and symbols are outside `TraitValue`; dropping them
 			// beats `String()`, which can throw or yield "[object Object]".

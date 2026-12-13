@@ -1,6 +1,5 @@
 import {
-	consentAllowedSince,
-	hasConsent,
+	currentConsentGrant,
 	ingestHeaders,
 	isCommitSha,
 	readSessionSink,
@@ -12,7 +11,6 @@ import {
 	type Context,
 	context,
 	propagation,
-	ProxyTracerProvider,
 	type Span as ApiSpan,
 	SpanStatusCode,
 	type TextMapSetter,
@@ -21,9 +19,10 @@ import {
 	trace,
 } from "@opentelemetry/api"
 import { escapeRegExp, type ResolvedConfig } from "./config"
+import { ConsentExporter } from "./consent"
 import { responseHeaders, setHeaderAttributes } from "./http-headers"
 import { HttpStatusExporter } from "./http-status"
-import { OfflineSpanExporter } from "./offline"
+import { stashSpans } from "./offline"
 import { flushUnloading, newestFirstOnExit, OtlpExporter } from "./otlp"
 import { SessionSampler } from "./sampling"
 import { BatchSpanProcessor } from "./sdk/batch"
@@ -31,7 +30,7 @@ import { StackContextManager } from "./sdk/context"
 import { type FetchInstrumentation, instrumentFetch } from "./sdk/fetch"
 import { JsonTraceSerializer } from "./sdk/otlp-json"
 import { CompositePropagator, W3CBaggagePropagator, W3CTraceContextPropagator } from "./sdk/propagation"
-import type { ReadableSpan, Span, SpanExporter, SpanProcessor } from "./sdk/span"
+import type { ReadableSpan, Span, SpanProcessor } from "./sdk/span"
 import { TracerProvider as SdkTracerProvider } from "./sdk/tracer"
 import { instrumentXhr } from "./sdk/xhr"
 import { SDK_NAME, SDK_VERSION } from "./version"
@@ -56,6 +55,8 @@ export class TraceIdCollector implements SpanProcessor {
 	constructor(private readonly getUserId: () => string | undefined = () => undefined) {}
 
 	onStart(span: Span): void {
+		const grant = currentConsentGrant()
+		grant?.add(span)
 		const target = span.attributes["url.full"]
 		if (typeof target === "string" && isCrossOrigin(target)) crossOriginRequests.add(span)
 		// The fetch instrumentation sets `url.full` once, at creation, so this is
@@ -67,7 +68,7 @@ export class TraceIdCollector implements SpanProcessor {
 				if (typeof value === "string") span.setAttribute(key, scrubUrl(value))
 			}
 		}
-		if (!hasConsent()) return
+		if (!grant) return
 		recordTraceId(span.spanContext().traceId)
 		const sessionId = readSessionSink()?.sessionId
 		if (sessionId !== undefined) span.setAttribute("session.id", sessionId)
@@ -80,39 +81,6 @@ export class TraceIdCollector implements SpanProcessor {
 	}
 	shutdown(): Promise<void> {
 		return Promise.resolve()
-	}
-}
-
-/**
- * Drops buffered spans captured while consent was absent. Checking start time,
- * rather than only permission at flush time, also prevents a late grant from
- * releasing spans that began before that grant.
- */
-class ConsentSpanExporter implements SpanExporter {
-	constructor(private readonly inner: SpanExporter) {}
-
-	export(spans: ReadableSpan[], callback: (result: { code: number; error?: Error }) => void): void {
-		const since = consentAllowedSince()
-		if (!hasConsent() || !Number.isFinite(since)) {
-			callback({ code: 0 })
-			return
-		}
-		const eligible = spans.filter(
-			(span) => span.startTime[0] * 1_000 + span.startTime[1] / 1_000_000 >= since,
-		)
-		if (eligible.length === 0) {
-			callback({ code: 0 })
-			return
-		}
-		this.inner.export(eligible, callback)
-	}
-
-	forceFlush(): Promise<void> {
-		return this.inner.forceFlush?.() ?? Promise.resolve()
-	}
-
-	shutdown(): Promise<void> {
-		return this.inner.shutdown()
 	}
 }
 
@@ -237,16 +205,14 @@ export function setupTracing(config: ResolvedConfig): () => Promise<void> {
 		// cannot set `user-agent`, so ingest reads the SDK from the latter.
 		ingestHeaders({ ingestKey: config.ingestKey, sdk: sdkHint(SDK_NAME, SDK_VERSION) }),
 		JsonTraceSerializer,
+		config.offlineQueue ? stashSpans : undefined,
 	)
-	const exporter = new ConsentSpanExporter(
+	const exporter = new ConsentExporter(
 		new HttpStatusExporter(
-			newestFirstOnExit(
-				config.offlineQueue ? new OfflineSpanExporter(otlp) : otlp,
-				JsonTraceSerializer,
-				EXIT_LOGS_RESERVE_BYTES,
-			),
+			newestFirstOnExit(otlp, JsonTraceSerializer, EXIT_LOGS_RESERVE_BYTES),
 			config.errorFilters.captureHttpStatus,
 		),
+		(span) => span.startTime,
 	)
 
 	// Each time the page goes away, is hidden or goes offline. A request in flight across
@@ -321,22 +287,12 @@ export function setupTracing(config: ResolvedConfig): () => Promise<void> {
 	})
 	// What the old WebTracerProvider.register() did: the provider, W3C trace
 	// context + baggage propagation, and a stack context manager.
-	trace.setGlobalTracerProvider(provider)
-	propagation.setGlobalPropagator(
+	const ownsTracer = trace.setGlobalTracerProvider(provider)
+	const ownsPropagator = propagation.setGlobalPropagator(
 		new CompositePropagator([new TraceContextPropagator(), new W3CBaggagePropagator()]),
 	)
-	context.setGlobalContextManager(new StackContextManager().enable())
+	const ownsContext = context.setGlobalContextManager(new StackContextManager().enable())
 	mapleProvider = provider
-	// The OTel globals are first-write-wins. If a host app registered its own
-	// provider before us, ours never became the global one: remember whether we
-	// won so shutdown releases only globals this SDK actually owns. Everything
-	// this SDK spans passes `provider` explicitly, so losing the global costs
-	// nothing but ambient context.
-	const globalProvider = trace.getTracerProvider()
-	const ownsGlobals =
-		globalProvider === provider ||
-		// oxlint-disable-next-line typescript/no-deprecated -- the API still installs a ProxyTracerProvider as the global; no replacement exists yet.
-		(globalProvider instanceof ProxyTracerProvider && globalProvider.getDelegate() === provider)
 
 	// Without this the batch processor's queue dies with the tab: its only flush
 	// is `provider.shutdown()`, which a host app that never calls `shutdown()`
@@ -510,11 +466,10 @@ export function setupTracing(config: ResolvedConfig): () => Promise<void> {
 		// The global proxy keeps delegating to this now-shut-down provider
 		// otherwise. Synchronous, before the flush: an init() made while it runs
 		// registers its own provider, which a later disable would take down.
-		if (ownsGlobals) {
-			trace.disable()
-			context.disable()
-			propagation.disable()
-		}
+		// Each first-write-wins registration is independent. A host may own just one.
+		if (ownsTracer) trace.disable()
+		if (ownsContext) context.disable()
+		if (ownsPropagator) propagation.disable()
 		await provider.shutdown()
 	}
 }

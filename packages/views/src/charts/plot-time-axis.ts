@@ -1,4 +1,4 @@
-import { Option, String as Str, Array as Arr } from "effect"
+import { Number as Num, Option, String as Str, Array as Arr } from "effect"
 
 // A time chart's x scale, written on its plot anchor so DOM-side code (the linked zoom) can turn a
 // pixel into a time without a round trip through the Model.
@@ -33,7 +33,13 @@ export const decodePlotTimeAxis = (value: string | null): Option.Option<PlotTime
 
 /** The time under `x` (px from the plot's left edge), held inside the domain. */
 export const timeAtPlotX = (axis: PlotTimeAxis, x: number): number => {
-	const span = axis.domainEndMs - axis.domainStartMs
-	const ms = axis.domainStartMs + ((x - axis.startPx) / (axis.endPx - axis.startPx)) * span
-	return Math.min(axis.domainEndMs, Math.max(axis.domainStartMs, ms))
+	const span = Num.subtract(axis.domainEndMs, axis.domainStartMs)
+	const ms = Num.sum(
+		axis.domainStartMs,
+		Num.multiply(
+			Num.divideUnsafe(Num.subtract(x, axis.startPx), Num.subtract(axis.endPx, axis.startPx)),
+			span,
+		),
+	)
+	return Num.ReducerMin.combine(axis.domainEndMs, Num.ReducerMax.combine(axis.domainStartMs, ms))
 }

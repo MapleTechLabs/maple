@@ -7,7 +7,7 @@ import {
 	V2AnomalyIncidentTimeseries,
 	V2ErrorIssue,
 } from "@maple/domain/http/v2"
-import { Array as Arr, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Schema } from "effect"
 
 export const ANOMALY_UUID = "0199a060-0000-7000-8000-000000000001"
 export const ANOMALY_ID = Schema.decodeSync(AnomalyIncidentId)(ANOMALY_UUID)
@@ -31,8 +31,8 @@ const BASE = {
 	threshold_value: 640,
 	last_observed_value: 1840,
 	last_sample_count: 3100,
-	first_triggered_at: new Date(ANOMALY_NOW - 3_600_000).toISOString(),
-	last_triggered_at: new Date(ANOMALY_NOW - 60_000).toISOString(),
+	first_triggered_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(ANOMALY_NOW, 3_600_000))),
+	last_triggered_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(ANOMALY_NOW, 60_000))),
 	resolved_at: null,
 	resolve_reason: null,
 	triage_status: "completed",
@@ -48,7 +48,7 @@ export const anomalyIncident = (overrides: Readonly<Record<string, unknown>> = {
 /** The incident resolved by the detector an hour after it opened. */
 export const RESOLVED = {
 	status: "resolved",
-	resolved_at: new Date(ANOMALY_NOW - 600_000).toISOString(),
+	resolved_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(ANOMALY_NOW, 600_000))),
 	resolve_reason: "returned_to_baseline",
 	triage_status: "none",
 } as const
@@ -64,7 +64,7 @@ export const ERROR_SPIKE = {
 	threshold_value: 20,
 	last_observed_value: 52,
 	reopen_count: 2,
-	last_reopened_at: new Date(ANOMALY_NOW - 1_200_000).toISOString(),
+	last_reopened_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(ANOMALY_NOW, 1_200_000))),
 	fingerprints: [
 		{
 			fingerprint_hash: "fp_primary",
@@ -72,7 +72,7 @@ export const ERROR_SPIKE = {
 			opened_value: 40,
 			last_value: 52,
 			severity: "critical",
-			attached_at: new Date(ANOMALY_NOW - 3_600_000).toISOString(),
+			attached_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(ANOMALY_NOW, 3_600_000))),
 			resolved_at: null,
 		},
 		{
@@ -81,7 +81,7 @@ export const ERROR_SPIKE = {
 			opened_value: 12,
 			last_value: 19,
 			severity: "warning",
-			attached_at: new Date(ANOMALY_NOW - 1_800_000).toISOString(),
+			attached_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(ANOMALY_NOW, 1_800_000))),
 			resolved_at: null,
 		},
 	],
@@ -97,8 +97,15 @@ export const anomalyTimeseries = (empty = false): V2AnomalyIncidentTimeseries =>
 		buckets: empty
 			? []
 			: Arr.map(Arr.range(0, 11), (index) => ({
-					bucket: new Date(ANOMALY_NOW - (12 - index) * 300_000).toISOString(),
-					value: index < 6 ? 400 + index * 5 : 1500 + index * 30,
+					bucket: DateTime.formatIso(
+						DateTime.makeUnsafe(
+							Num.subtract(ANOMALY_NOW, Num.multiply(Num.subtract(12, index), 300_000)),
+						),
+					),
+					value:
+						index < 6
+							? Num.sum(400, Num.multiply(index, 5))
+							: Num.sum(1500, Num.multiply(index, 30)),
 					sample_count: 250,
 				})),
 		baseline_median: 412,
@@ -142,8 +149,8 @@ export const errorIssue = (
 		lease_expires_at: null,
 		claimed_at: null,
 		notes: null,
-		first_seen_at: new Date(ANOMALY_NOW - 7_200_000).toISOString(),
-		last_seen_at: new Date(ANOMALY_NOW - 60_000).toISOString(),
+		first_seen_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(ANOMALY_NOW, 7_200_000))),
+		last_seen_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(ANOMALY_NOW, 60_000))),
 		occurrence_count: 12,
 		resolved_at: null,
 		last_resolved_at: null,

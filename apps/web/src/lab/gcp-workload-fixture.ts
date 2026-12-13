@@ -1,7 +1,7 @@
 // The Google Cloud workload lab's fixtures, shared with apps/web's `/lab/gcp-workload`.
 // Imports stay relative: the Foldkit typecheck resolves `@/` to its own source.
 
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import { GcpProjectId } from "@maple/primitives"
@@ -25,13 +25,16 @@ export const RANGE = {
 /** A gauge is five one-minute points a bucket. */
 const SAMPLES = 5
 
-const bucketAt = (index: number) => new Date(START_MS + index * BUCKET_SECONDS * 1000).toISOString()
+const bucketAt = (index: number) =>
+	DateTime.formatIso(
+		DateTime.makeUnsafe(Num.sum(START_MS, Num.multiply(Num.multiply(index, BUCKET_SECONDS), 1000))),
+	)
 
 const counter = (index: number, metric: string, label: string, total: number): GcpBucketPoint => ({
 	bucket: bucketAt(index),
 	metric,
 	label,
-	total: Math.round(total),
+	total: Num.round(total, 0),
 	samples: 1,
 })
 
@@ -39,12 +42,12 @@ const gauge = (index: number, metric: string, label: string, value: number): Gcp
 	bucket: bucketAt(index),
 	metric,
 	label,
-	total: value * SAMPLES,
+	total: Num.multiply(value, SAMPLES),
 	samples: SAMPLES,
 })
 
 /** Traffic that climbs through the morning: 0 at the window's start, 1 at its end. */
-const ramp = (index: number) => index / (BUCKETS - 1)
+const ramp = (index: number) => Num.divideUnsafe(index, Num.decrement(BUCKETS))
 /** The 5xx burst: buckets 52-57, 13:20 to 13:50, while every instance is busy. */
 const inBurst = (index: number) => index >= 52 && index <= 57
 
@@ -52,18 +55,20 @@ const RUN = "gcp.cloud_run"
 
 const CHECKOUT_API: ReadonlyArray<GcpBucketPoint> = Array.from({ length: BUCKETS }, (_, index) => {
 	const busy = inBurst(index)
-	const active = busy ? 20 : Math.min(19, 6 + Math.round(12 * ramp(index)))
-	const p95 = busy ? 1.84 : 0.38 + 0.08 * ramp(index)
+	const active = busy
+		? 20
+		: Num.ReducerMin.combine(19, Num.sum(6, Num.round(Num.multiply(12, ramp(index)), 0)))
+	const p95 = busy ? 1.84 : Num.sum(0.38, Num.multiply(0.08, ramp(index)))
 	return [
-		counter(index, `${RUN}.requests`, "2xx", 13_000 + 7_000 * ramp(index)),
-		counter(index, `${RUN}.requests`, "4xx", 360 + 40 * Math.sin(index)),
+		counter(index, `${RUN}.requests`, "2xx", Num.sum(13_000, Num.multiply(7_000, ramp(index)))),
+		counter(index, `${RUN}.requests`, "4xx", Num.sum(360, Num.multiply(40, Math.sin(index)))),
 		// Cloud Run's own 503s while no instance is free; a stray one now and then otherwise.
-		counter(index, `${RUN}.requests`, "5xx", busy ? 6_850 : index % 9 === 0 ? 3 : 0),
+		counter(index, `${RUN}.requests`, "5xx", busy ? 6_850 : Num.remainder(index, 9) === 0 ? 3 : 0),
 		gauge(index, `${RUN}.container.instance.count`, "active", active),
 		gauge(index, `${RUN}.container.instance.count`, "idle", busy ? 0 : 2),
 		gauge(index, `${RUN}.request.duration`, "0.5", 0.21),
 		gauge(index, `${RUN}.request.duration`, "0.95", p95),
-		gauge(index, `${RUN}.request.duration`, "0.99", p95 * 1.4),
+		gauge(index, `${RUN}.request.duration`, "0.99", Num.multiply(p95, 1.4)),
 		gauge(index, `${RUN}.container.cpu.utilization`, "0.5", 0.48),
 		gauge(index, `${RUN}.container.cpu.utilization`, "0.95", busy ? 0.93 : 0.66),
 		gauge(index, `${RUN}.container.cpu.utilization`, "0.99", busy ? 0.97 : 0.74),
@@ -73,7 +78,7 @@ const CHECKOUT_API: ReadonlyArray<GcpBucketPoint> = Array.from({ length: BUCKETS
 		gauge(index, `${RUN}.container.request.max_concurrency`, "0.5", busy ? 80 : 22),
 		gauge(index, `${RUN}.container.request.max_concurrency`, "0.95", busy ? 80 : 41),
 		gauge(index, `${RUN}.container.request.max_concurrency`, "0.99", busy ? 80 : 55),
-		counter(index, `${RUN}.container.billable_time`, "", active * BUCKET_SECONDS),
+		counter(index, `${RUN}.container.billable_time`, "", Num.multiply(active, BUCKET_SECONDS)),
 	]
 }).flat()
 
@@ -84,34 +89,49 @@ const GIB = 1024 ** 3
 /** The pool runs dry in the burst: every connection taken, many of them idle in a transaction. */
 const ORDERS_DB: ReadonlyArray<GcpBucketPoint> = Array.from({ length: BUCKETS }, (_, index) => {
 	const busy = inBurst(index)
-	const open = busy ? 97 : 58 + Math.round(30 * ramp(index))
+	const open = busy ? 97 : Num.sum(58, Num.round(Num.multiply(30, ramp(index)), 0))
 	const idleInTransaction = busy ? 38 : 4
-	const queries = 380_000 + 120_000 * ramp(index)
+	const queries = Num.sum(380_000, Num.multiply(120_000, ramp(index)))
 	// Execution time in seconds: locks take a third of it in the burst.
-	const executed = busy ? 9_000 : 5_200 + 1_400 * ramp(index)
+	const executed = busy ? 9_000 : Num.sum(5_200, Num.multiply(1_400, ramp(index)))
 	return [
-		gauge(index, `${SQL}.cpu.utilization`, "", busy ? 0.71 : 0.42 + 0.2 * ramp(index)),
-		gauge(index, `${SQL}.memory.utilization`, "", 0.76 + 0.02 * ramp(index)),
-		gauge(index, `${SQL}.disk.utilization`, "", 0.709 + 0.002 * ramp(index)),
-		gauge(index, `${SQL}.disk.usage`, "", (354 + ramp(index)) * GIB),
-		gauge(index, `${SQL}.disk.limit`, "", 500 * GIB),
+		gauge(
+			index,
+			`${SQL}.cpu.utilization`,
+			"",
+			busy ? 0.71 : Num.sum(0.42, Num.multiply(0.2, ramp(index))),
+		),
+		gauge(index, `${SQL}.memory.utilization`, "", Num.sum(0.76, Num.multiply(0.02, ramp(index)))),
+		gauge(index, `${SQL}.disk.utilization`, "", Num.sum(0.709, Num.multiply(0.002, ramp(index)))),
+		gauge(index, `${SQL}.disk.usage`, "", Num.multiply(Num.sum(354, ramp(index)), GIB)),
+		gauge(index, `${SQL}.disk.limit`, "", Num.multiply(500, GIB)),
 		gauge(index, `${SQL}.connection.count`, "", open),
-		gauge(index, `${SQL}.postgresql.connection.count`, "active", open - idleInTransaction - 10),
+		gauge(
+			index,
+			`${SQL}.postgresql.connection.count`,
+			"active",
+			Num.subtract(Num.subtract(open, idleInTransaction), 10),
+		),
 		gauge(index, `${SQL}.postgresql.connection.count`, "idle", 10),
 		gauge(index, `${SQL}.postgresql.connection.count`, GCP_IDLE_IN_TRANSACTION, idleInTransaction),
 		gauge(index, `${SQL}.postgresql.transaction_id.utilization`, "", 0.18),
 		counter(index, `${SQL}.postgresql.block_reads`, "buffer_cache", 9_920_000),
 		counter(index, `${SQL}.postgresql.block_reads`, "disk", 80_000),
-		counter(index, `${SQL}.postgresql.temp_file.io`, "write", 0.02 * GIB),
+		counter(index, `${SQL}.postgresql.temp_file.io`, "write", Num.multiply(0.02, GIB)),
 		counter(index, `${SQL}.queries`, "", queries),
 		gauge(index, `${SQL}.query.duration`, "0.5", 0.009),
-		gauge(index, `${SQL}.query.duration`, "0.95", busy ? 0.62 : 0.3 + 0.04 * ramp(index)),
+		gauge(
+			index,
+			`${SQL}.query.duration`,
+			"0.95",
+			busy ? 0.62 : Num.sum(0.3, Num.multiply(0.04, ramp(index))),
+		),
 		gauge(index, `${SQL}.query.duration`, "0.99", busy ? 1.4 : 0.6),
 		counter(index, `${SQL}.query.execution.time`, "", executed),
-		counter(index, `${SQL}.query.lock.time`, "", executed * (busy ? 0.31 : 0.05)),
-		counter(index, `${SQL}.query.io.time`, "", executed * 0.04),
-		counter(index, `${SQL}.disk.operations`, "read", 42_000 + 9_000 * ramp(index)),
-		counter(index, `${SQL}.disk.operations`, "write", 18_000 + 4_000 * ramp(index)),
+		counter(index, `${SQL}.query.lock.time`, "", Num.multiply(executed, busy ? 0.31 : 0.05)),
+		counter(index, `${SQL}.query.io.time`, "", Num.multiply(executed, 0.04)),
+		counter(index, `${SQL}.disk.operations`, "read", Num.sum(42_000, Num.multiply(9_000, ramp(index)))),
+		counter(index, `${SQL}.disk.operations`, "write", Num.sum(18_000, Num.multiply(4_000, ramp(index)))),
 	]
 }).flat()
 
@@ -129,11 +149,11 @@ const statement = (
 	queryHash,
 	querystring,
 	calls: figures.calls,
-	p50LatencyMillis: figures.p95 / 4,
+	p50LatencyMillis: Num.divideUnsafe(figures.p95, 4),
 	p95LatencyMillis: figures.p95,
-	totalExecutionMillis: figures.executionShare * 4_600_000_000,
+	totalExecutionMillis: Num.multiply(figures.executionShare, 4_600_000_000),
 	executionShare: figures.executionShare,
-	rows: figures.calls * figures.rowsPerCall,
+	rows: Num.multiply(figures.calls, figures.rowsPerCall),
 	lockShare: figures.lockShare,
 	ioShare: 0.04,
 })
@@ -250,11 +270,23 @@ export const labStatementSpans = (
 	Arr.map([4.4, 3.1, 2.3, 1.7, 1.4], (factor, index) => ({
 		traceId: `${queryHash}${Str.padStart(30, "0")(String(index))}`,
 		spanId: `${queryHash}${Str.padStart(14, "0")(String(index))}`,
-		serviceName: (services.length === 0 ? SPAN_SERVICES : services)[index % 2] ?? services[0] ?? "",
-		timestamp: new Date(
-			START_MS + (BUCKETS * BUCKET_SECONDS - (index * 37 + 11) * 60) * 1000,
-		).toISOString(),
-		durationMs: Math.round(p95Ms * factor),
+		serviceName:
+			(services.length === 0 ? SPAN_SERVICES : services)[Num.remainder(index, 2)] ?? services[0] ?? "",
+		timestamp: DateTime.formatIso(
+			DateTime.makeUnsafe(
+				Num.sum(
+					START_MS,
+					Num.multiply(
+						Num.subtract(
+							Num.multiply(BUCKETS, BUCKET_SECONDS),
+							Num.multiply(Num.sum(Num.multiply(index, 37), 11), 60),
+						),
+						1000,
+					),
+				),
+			),
+		),
+		durationMs: Num.round(Num.multiply(p95Ms, factor), 0),
 	}))
 
 /** What a Cloud SQL page reads besides its metrics. */

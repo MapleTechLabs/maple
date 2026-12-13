@@ -30,7 +30,7 @@ import { fallbackStrategyFromWire, runQuerySet } from "@maple/query-engine/query
 import { makeExecuteRawSql } from "@maple/query-engine/runtime"
 import { QuerySetSchema } from "@maple/query-model"
 import { dataSourceQuerySet, toWidgetRequest } from "@maple/widgets/dashboard"
-import { Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
@@ -47,7 +47,7 @@ const asIsoDateTimeString = Schema.decodeUnknownSync(IsoDateTimeString)
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 
 const ORG = asOrgId("org_share_parity")
-const NOW = asIsoDateTimeString(new Date("2026-01-01T00:00:00.000Z").toISOString())
+const NOW = asIsoDateTimeString(DateTime.formatIso(DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")))
 const die = () => Effect.die("unexpected call")
 
 /** The batch window the share page sends: the board's "last 12 hours". */

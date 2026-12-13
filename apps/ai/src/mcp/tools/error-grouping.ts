@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { ErrorIssueFingerprintGrouping } from "@maple/domain/http"
 import { ErrorGroupingService } from "@maple/backend/services/errors/ErrorGroupingService"
 import { ErrorIssueMergeService } from "@maple/backend/services/errors/ErrorIssueMergeService"
@@ -158,7 +158,7 @@ export function registerErrorGroupingTools(server: McpToolRegistrar) {
 						["Id", "Similarity", "Service", "Error", "State", "Events", "Last seen"],
 						Arr.map(output.issues, (issue) => [
 							issue.id,
-							`${Math.round(issue.similarity * 100)}%`,
+							`${Num.round(Num.multiply(issue.similarity, 100), 0)}%`,
 							issue.serviceName,
 							issue.errorLabel,
 							issue.workflowState,

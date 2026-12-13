@@ -12,6 +12,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { LinearFeatureSettings } from "@maple/db/tables"
 import {
+	Number as Num,
 	Clock,
 	Context,
 	Effect,
@@ -242,7 +243,10 @@ export class LinearOAuthService extends Context.Service<LinearOAuthService, Line
 					refreshTokenCiphertext: refreshEnc?.ciphertext ?? null,
 					refreshTokenIv: refreshEnc?.iv ?? null,
 					refreshTokenTag: refreshEnc?.tag ?? null,
-					expiresAt: tokens.expires_in != null ? currentTime + tokens.expires_in * 1000 : null,
+					expiresAt:
+						tokens.expires_in != null
+							? Num.sum(currentTime, Num.multiply(tokens.expires_in, 1000))
+							: null,
 				})
 				return { orgId, returnTo: stateRow.returnTo ?? null }
 			})

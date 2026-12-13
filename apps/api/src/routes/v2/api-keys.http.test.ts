@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Option, Schema, Array as Arr } from "effect"
+import {
+	DateTime,
+	ConfigProvider,
+	Context,
+	Effect,
+	Layer,
+	ManagedRuntime,
+	Option,
+	Schema,
+	Array as Arr,
+} from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiKeyResponse, OrgId, RoleName, UserId } from "@maple/domain/http"
@@ -1055,8 +1065,15 @@ describe("v2 api_keys over HTTP", () => {
 					Effect.map(service.get(orgId, keyId), (row) => {
 						if (keyId !== callerId || simulate === "none") return row
 						return simulate === "revoked"
-							? new ApiKeyResponse({ ...row, revoked: true, revokedAt: Date.now() })
-							: new ApiKeyResponse({ ...row, expiresAt: Date.now() - 1000 })
+							? new ApiKeyResponse({
+									...row,
+									revoked: true,
+									revokedAt: DateTime.nowUnsafe().epochMilliseconds,
+								})
+							: new ApiKeyResponse({
+									...row,
+									expiresAt: DateTime.nowUnsafe().epochMilliseconds - 1000,
+								})
 					}),
 			}),
 		})

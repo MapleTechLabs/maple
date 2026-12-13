@@ -58,8 +58,8 @@ const seed = (testDb: TestDb) =>
 			testDb,
 			`INSERT INTO alert_rules
 			   (id, org_id, name, severity, signal_type, comparator, threshold, window_minutes,
-			    destination_ids_json, reducer, no_data_behavior, created_at, updated_at, created_by, updated_by)
-			 VALUES ($1, $2, 'Checkout errors', 'warning', 'error_rate', 'gt', 5, 5, $3::jsonb,
+			    destination_ids_json, thresholds_json, reducer, no_data_behavior, created_at, updated_at, created_by, updated_by)
+			 VALUES ($1, $2, 'Checkout errors', 'warning', 'error_rate', 'gt', 5, 5, $3::jsonb, jsonb_build_array(jsonb_build_object('severity','warning','value',5,'upper',null,'recoveryValue',null,'destinationIds',$3::jsonb)),
 			    'avg', 'skip', now(), now(), 'u', 'u')`,
 			[RULE, ORG, JSON.stringify([PD_RULE, PD_DISABLED, CHAT_DEST])],
 		)

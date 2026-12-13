@@ -1,4 +1,4 @@
-import { Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 /**
  * The pure half of share social previews: which URLs are involved, and what
  * tags a link's metadata turns into.
@@ -45,7 +45,7 @@ export const ogIdFromPath = (pathname: string): string | undefined => {
 	if (!Str.startsWith(OG_IMAGE_PREFIX)(pathname) || !Str.endsWith(OG_IMAGE_SUFFIX)(pathname))
 		return undefined
 	const decoded = decodeSegment(
-		Str.slice(OG_IMAGE_PREFIX.length, pathname.length - OG_IMAGE_SUFFIX.length)(pathname),
+		Str.slice(OG_IMAGE_PREFIX.length, Num.subtract(pathname.length, OG_IMAGE_SUFFIX.length))(pathname),
 	)
 	if (Option.isNone(decoded)) return undefined
 	const ogId = decoded.value

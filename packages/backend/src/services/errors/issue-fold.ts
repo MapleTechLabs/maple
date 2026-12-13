@@ -10,7 +10,7 @@ import {
 } from "@maple/db/tables"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import type { ErrorIssueId, OrgId } from "@maple/domain/http"
-import { Effect, Array as Arr } from "effect"
+import { Number as Num, Effect, Array as Arr } from "effect"
 import { mergeVersions } from "./issue-versions"
 
 /**
@@ -75,14 +75,16 @@ export const foldIssues = (
 				db.run(
 					PG.update(ErrorIssues)
 						.set({
-							occurrenceCount: Math.max(
+							occurrenceCount: Num.ReducerMax.combine(
 								0,
-								row.occurrenceCount -
+								Num.subtract(
+									row.occurrenceCount,
 									Arr.reduce(
 										Arr.filter(children, (child) => child.mergedIntoIssueId === row.id),
 										0,
-										(sum, child) => sum + child.occurrenceCount,
+										(sum, child) => Num.sum(sum, child.occurrenceCount),
 									),
+								),
 							),
 						})
 						.where(($) => [$.orgId.eq(orgId), $.id.eq(row.id)]),
@@ -116,11 +118,18 @@ export const foldIssues = (
 		const [folded] = yield* db.run(
 			PG.update(ErrorIssues)
 				.set({
-					occurrenceCount:
-						target.occurrenceCount +
-						Arr.reduce(merged, 0, (sum, row) => sum + row.occurrenceCount),
-					firstSeenAt: Math.min(target.firstSeenAt, ...Arr.map(merged, (row) => row.firstSeenAt)),
-					lastSeenAt: Math.max(target.lastSeenAt, ...Arr.map(merged, (row) => row.lastSeenAt)),
+					occurrenceCount: Num.sum(
+						target.occurrenceCount,
+						Arr.reduce(merged, 0, (sum, row) => Num.sum(sum, row.occurrenceCount)),
+					),
+					firstSeenAt: Num.ReducerMin.combineAll([
+						target.firstSeenAt,
+						...Arr.map(merged, (row) => row.firstSeenAt),
+					]),
+					lastSeenAt: Num.ReducerMax.combineAll([
+						target.lastSeenAt,
+						...Arr.map(merged, (row) => row.lastSeenAt),
+					]),
 					seenVersionsJson: Arr.reduce(merged, target.seenVersionsJson, (versions, row) =>
 						mergeVersions(versions, row.seenVersionsJson),
 					),

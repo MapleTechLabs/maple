@@ -17,7 +17,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { SEVERITY_FILL } from "../../../kit/issue-severity"
 import {
 	BUCKET_LABEL,
@@ -130,7 +130,7 @@ export type SeverityTabsOptions<M> = Readonly<{
 
 /** One click per severity; a bucket with nothing in it stays out of the way unless it is picked. */
 export const SeverityTabs = <M>(h: Html.H<M>, options: SeverityTabsOptions<M>) => {
-	const total = Arr.reduce(SCORED_BUCKETS, 0, (sum, bucket) => sum + options.counts[bucket])
+	const total = Arr.reduce(SCORED_BUCKETS, 0, (sum, bucket) => Num.sum(sum, options.counts[bucket]))
 	return SegmentedSelect<SeverityBucket | "all", M>(h, {
 		size: "sm",
 		ariaLabel: options.label,
@@ -184,9 +184,12 @@ const FindingRow = <M>(h: Html.H<M>, options: FindingRowOptions<M>) => {
 			: [
 					MiddleTruncate(h, {
 						text: location,
-						tail: Math.min(
+						tail: Num.ReducerMin.combine(
 							28,
-							location.length - Option.getOrElse(Str.lastIndexOf("/")(location), () => -1),
+							Num.subtract(
+								location.length,
+								Option.getOrElse(Str.lastIndexOf("/")(location), () => -1),
+							),
 						),
 						mono: true,
 					}),

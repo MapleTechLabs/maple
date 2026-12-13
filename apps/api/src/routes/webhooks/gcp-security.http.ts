@@ -1,5 +1,5 @@
 import { Headers, HttpRouter, type HttpServerRequest } from "effect/http"
-import { Effect, Option, Result, String as Str } from "effect"
+import { Number as Num, Effect, Option, Result, String as Str } from "effect"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { GcpSecurityEventsService } from "@maple/backend/services/cloud-security/GcpSecurityEventsService"
 import { GCP_SECURITY_PUSH_ROUTE } from "@maple/backend/services/integrations/gcp/security-push"
@@ -11,7 +11,7 @@ import { textResponse } from "./responses"
 // retention (a day), so a refusal that will never pass still ends within a day.
 
 /** A finding with its resource is a few KB; Pub/Sub caps a message at 10 MB. */
-const MAX_BODY_BYTES = 512 * 1024
+const MAX_BODY_BYTES = Num.multiply(512, 1024)
 
 const bearerOf = (request: HttpServerRequest.HttpServerRequest): Option.Option<string> =>
 	Option.flatMap(Headers.get(request.headers, "authorization"), (value) =>

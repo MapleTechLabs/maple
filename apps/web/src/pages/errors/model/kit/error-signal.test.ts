@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 
 import type { WorkflowState } from "@maple/domain/http"
@@ -81,8 +81,8 @@ describe("densifySpark", () => {
 		// the gap would read as steady traffic.
 		const dense = densifySpark(
 			[
-				{ bucket: new Date(0).toISOString(), count: 5 },
-				{ bucket: new Date(3 * HOUR_MS).toISOString(), count: 2 },
+				{ bucket: DateTime.formatIso(DateTime.makeUnsafe(0)), count: 5 },
+				{ bucket: DateTime.formatIso(DateTime.makeUnsafe(3 * HOUR_MS)), count: 2 },
 			],
 			window,
 		)
@@ -92,9 +92,9 @@ describe("densifySpark", () => {
 	it("drops points outside the window rather than folding them into an edge bucket", () => {
 		const dense = densifySpark(
 			[
-				{ bucket: new Date(-HOUR_MS).toISOString(), count: 99 },
-				{ bucket: new Date(HOUR_MS).toISOString(), count: 1 },
-				{ bucket: new Date(9 * HOUR_MS).toISOString(), count: 99 },
+				{ bucket: DateTime.formatIso(DateTime.makeUnsafe(-HOUR_MS)), count: 99 },
+				{ bucket: DateTime.formatIso(DateTime.makeUnsafe(HOUR_MS)), count: 1 },
+				{ bucket: DateTime.formatIso(DateTime.makeUnsafe(9 * HOUR_MS)), count: 99 },
 			],
 			window,
 		)
@@ -153,8 +153,8 @@ describe("buildErrorSignals", () => {
 					...row,
 					errorLabel: "",
 					sampleMessage: "",
-					firstSeen: new Date(0),
-					lastSeen: new Date(0),
+					firstSeen: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
+					lastSeen: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
 				}),
 			),
 			spark: [

@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 /**
  * Eval statistics, after Anthropic's "A statistical approach to model evals" and tau-bench.
  *
@@ -17,19 +17,28 @@ export interface TaskTally {
 const choose = (n: number, k: number): number => {
 	if (k < 0 || k > n) return 0
 	let result = 1
-	for (let i = 1; i <= k; i++) result = (result * (n - k + i)) / i
+	for (let i = 1; i <= k; i = Num.increment(i))
+		result = Num.divideUnsafe(Num.multiply(result, Num.sum(Num.subtract(n, k), i)), i)
 	return result
 }
 
 const mean = (values: ReadonlyArray<number>): number =>
-	values.length === 0 ? Number.NaN : Arr.reduce(values, 0, (sum, value) => sum + value) / values.length
+	values.length === 0
+		? Number.NaN
+		: Num.divideUnsafe(
+				Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value)),
+				values.length,
+			)
 
 /** Standard error of the mean; zero when there is one value, since there is no spread to measure. */
 const standardError = (values: ReadonlyArray<number>): number => {
 	if (values.length < 2) return 0
 	const m = mean(values)
-	const variance = Arr.reduce(values, 0, (sum, value) => sum + (value - m) ** 2) / (values.length - 1)
-	return Math.sqrt(variance / values.length)
+	const variance = Num.divideUnsafe(
+		Arr.reduce(values, 0, (sum, value) => Num.sum(sum, Num.subtract(value, m) ** 2)),
+		Num.decrement(values.length),
+	)
+	return Math.sqrt(Num.divideUnsafe(variance, values.length))
 }
 
 export interface Estimate {
@@ -43,14 +52,19 @@ export interface Estimate {
 const estimate = (values: ReadonlyArray<number>): Estimate => {
 	const m = mean(values)
 	const se = standardError(values)
-	return { mean: m, se, low: Math.max(0, m - 1.96 * se), high: Math.min(1, m + 1.96 * se) }
+	return {
+		mean: m,
+		se,
+		low: Num.ReducerMax.combine(0, Num.subtract(m, Num.multiply(1.96, se))),
+		high: Num.ReducerMin.combine(1, Num.sum(m, Num.multiply(1.96, se))),
+	}
 }
 
 export const passAt1 = (tallies: ReadonlyArray<TaskTally>): Estimate =>
 	estimate(
 		Arr.map(
 			Arr.filter(tallies, (tally) => tally.trials > 0),
-			(tally) => tally.passes / tally.trials,
+			(tally) => Num.divideUnsafe(tally.passes, tally.trials),
 		),
 	)
 
@@ -59,7 +73,14 @@ export const passAtK = (tallies: ReadonlyArray<TaskTally>, k: number): number =>
 	mean(
 		Arr.map(
 			Arr.filter(tallies, (tally) => tally.trials >= k),
-			(tally) => 1 - choose(tally.trials - tally.passes, k) / choose(tally.trials, k),
+			(tally) =>
+				Num.subtract(
+					1,
+					Num.divideUnsafe(
+						choose(Num.subtract(tally.trials, tally.passes), k),
+						choose(tally.trials, k),
+					),
+				),
 		),
 	)
 
@@ -68,7 +89,7 @@ export const passHatK = (tallies: ReadonlyArray<TaskTally>, k: number): number =
 	mean(
 		Arr.map(
 			Arr.filter(tallies, (tally) => tally.trials >= k),
-			(tally) => choose(tally.passes, k) / choose(tally.trials, k),
+			(tally) => Num.divideUnsafe(choose(tally.passes, k), choose(tally.trials, k)),
 		),
 	)
 
@@ -84,7 +105,7 @@ export interface PairedComparison {
 }
 
 export const comparePaired = (a: ReadonlyArray<TaskTally>, b: ReadonlyArray<TaskTally>): PairedComparison => {
-	const rateOf = (tally: TaskTally) => tally.passes / tally.trials
+	const rateOf = (tally: TaskTally) => Num.divideUnsafe(tally.passes, tally.trials)
 	const bByTask = new Map(
 		Arr.map(
 			Arr.filter(b, (tally) => tally.trials > 0),
@@ -94,7 +115,7 @@ export const comparePaired = (a: ReadonlyArray<TaskTally>, b: ReadonlyArray<Task
 	const pairs = Arr.flatMap(a, (tally) => {
 		const other = bByTask.get(tally.task)
 		return tally.trials > 0 && other !== undefined
-			? [{ task: tally.task, diff: rateOf(tally) - other }]
+			? [{ task: tally.task, diff: Num.subtract(rateOf(tally), other) }]
 			: []
 	})
 	const diffs = Arr.map(pairs, (pair) => pair.diff)
@@ -104,8 +125,8 @@ export const comparePaired = (a: ReadonlyArray<TaskTally>, b: ReadonlyArray<Task
 		tasks: pairs.length,
 		delta,
 		se,
-		low: delta - 1.96 * se,
-		high: delta + 1.96 * se,
+		low: Num.subtract(delta, Num.multiply(1.96, se)),
+		high: Num.sum(delta, Num.multiply(1.96, se)),
 		aBetter: Arr.map(
 			Arr.filter(pairs, (pair) => pair.diff > 0),
 			(pair) => pair.task,

@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as DateTime from "effect/DateTime"
 import { AppRoute } from "../../route"
 import { labShellPage } from "../native-lab"
 import { nativeShellLab } from "../native-shell-lab"
@@ -17,7 +18,10 @@ export const lab = nativeShellLab("Provenance nodes", {
 		labShellPage(
 			"LabNodes",
 			NodesLab,
-			{ nowMs: Date.now(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+			{
+				nowMs: DateTime.nowUnsafe().epochMilliseconds,
+				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+			},
 			[{ label: "Node Lab" }],
 		),
 })

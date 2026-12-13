@@ -2,7 +2,7 @@
  * RFC 9449 section 4.3 proof checks, minus replay: that needs storage, so the caller records
  * the returned `jti` (see `DeviceCredentialsService`). Pure apart from WebCrypto.
  */
-import { Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, String as Str } from "effect"
 import { base64url } from "@maple/backend/platform/jwt"
 import {
 	EcPublicJwk,
@@ -113,8 +113,8 @@ export const verifyDpopProof = Effect.fn("DpopProof.verify")(function* (check: D
 	if (Option.isNone(htu) || Option.isNone(expected) || htu.value !== expected.value) {
 		return yield* reject("htu", "The proof htu does not match the request URL.")
 	}
-	const nowSeconds = Math.floor(check.nowMs / 1000)
-	if (Math.abs(nowSeconds - claims.iat) > DPOP_MAX_SKEW_SECONDS) {
+	const nowSeconds = Math.floor(Num.divideUnsafe(check.nowMs, 1000))
+	if (Math.abs(Num.subtract(nowSeconds, claims.iat)) > DPOP_MAX_SKEW_SECONDS) {
 		return yield* reject("iat", "The proof iat is outside the accepted window.")
 	}
 	if (check.accessToken !== undefined && claims.ath !== accessTokenHash(check.accessToken)) {

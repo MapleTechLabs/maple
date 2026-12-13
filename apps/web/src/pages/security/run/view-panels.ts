@@ -22,7 +22,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { AsyncResult as AR } from "effect/reactivity"
 import { formatClock, formatUsd, gateOf, isLive } from "../kit/format"
@@ -213,7 +213,9 @@ export const GapsPanel = (h: H, run: SecurityAuditRunDetail, units: Slot<Securit
 					.children(
 						Typography(h, { size: "lg", numeric: true }).children(
 							String(
-								Arr.reduce(entry.statuses, 0, (sum, status) => sum + countOf(run, status)),
+								Arr.reduce(entry.statuses, 0, (sum, status) =>
+									Num.sum(sum, countOf(run, status)),
+								),
 							),
 						),
 						Typography(h, { size: "xs", tone: "muted" }).children(entry.label),

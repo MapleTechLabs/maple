@@ -1,5 +1,5 @@
 import type { DeviceRef } from "@maple/domain/device-security"
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import {
 	type PolicyFindingInput,
@@ -126,7 +126,8 @@ const findingOf = (
 				).pipe(Option.getOrNull),
 		),
 		deviceCount:
-			counted?.hosts_count ?? Arr.reduce(hits, 0, (sum, hit) => sum + (hit.version.hosts_count ?? 0)),
+			counted?.hosts_count ??
+			Arr.reduce(hits, 0, (sum, hit) => Num.sum(sum, hit.version.hosts_count ?? 0)),
 		software: Arr.map(hits, (hit) => ({
 			name: hit.version.name,
 			version: hit.version.version,

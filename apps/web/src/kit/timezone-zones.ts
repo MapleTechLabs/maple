@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { browserZone, readSupportedTimeZones, SYSTEM_VALUE } from "../platform/time-zone"
 import { EMPTY_VALUE } from "@maple/ui/lib/empty-value"
 
@@ -85,7 +85,7 @@ const offsetMinutes = (offset: string): number => {
 	const match = /^UTC([+-])(\d{1,2})(?::(\d{2}))?$/.exec(offset)
 	if (match === null) return 0
 	const [, sign, hours, minutes] = match
-	return (sign === "-" ? -1 : 1) * (Number(hours) * 60 + Number(minutes ?? 0))
+	return Num.multiply(sign === "-" ? -1 : 1, Num.sum(Num.multiply(Number(hours), 60), Number(minutes ?? 0)))
 }
 
 const clockFormatters = new Map<string, Option.Option<Intl.DateTimeFormat>>()
@@ -103,7 +103,7 @@ const splitZone = (zone: string): { readonly region: string; readonly city: stri
 		onNone: () => ({ region: "Other", city: zone }),
 		onSome: (slash) => ({
 			region: Str.slice(0, slash)(zone),
-			city: Str.replaceAll("/", " / ")(Str.replaceAll("_", " ")(Str.slice(slash + 1)(zone))),
+			city: Str.replaceAll("/", " / ")(Str.replaceAll("_", " ")(Str.slice(Num.increment(slash))(zone))),
 		}),
 	})
 }
@@ -148,7 +148,7 @@ export const zoneRows = (
 			(zone) => rowOf(zone, zone, atMs, false, false),
 		).sort((a, b) =>
 			offsetMinutes(a.offset) !== offsetMinutes(b.offset)
-				? offsetMinutes(a.offset) - offsetMinutes(b.offset)
+				? Num.subtract(offsetMinutes(a.offset), offsetMinutes(b.offset))
 				: Str.localeCompare(b.zone)(a.zone),
 		),
 		(row, index) => (index === 0 ? { ...row, startsGroup: true } : row),

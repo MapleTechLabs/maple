@@ -16,7 +16,7 @@ import { SPARKLINE_TOKEN } from "./panels"
 import { barCell, headLabel, rangeNote, sortColumnHead, tableSkeletonHead, tableTitle } from "./TableCells"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -124,8 +124,8 @@ const operationsTable = (
 	const seconds = model.window === null ? 0 : windowSeconds(model.window)
 	const context = {
 		seconds,
-		maxCalls: Arr.reduce(operations, 0, (acc, op) => Math.max(acc, op.estimatedSpanCount)),
-		maxP95: Arr.reduce(operations, 0, (acc, op) => Math.max(acc, op.p95DurationMs)),
+		maxCalls: Arr.reduce(operations, 0, (acc, op) => Num.ReducerMax.combine(acc, op.estimatedSpanCount)),
+		maxP95: Arr.reduce(operations, 0, (acc, op) => Num.ReducerMax.combine(acc, op.p95DurationMs)),
 		color: resolveColor(theme ?? {}, SPARKLINE_TOKEN),
 	}
 	const sorted = sortRows(operations, sort, (op, key) =>

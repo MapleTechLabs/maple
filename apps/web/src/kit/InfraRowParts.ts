@@ -15,7 +15,7 @@ import { Meter } from "@maple/views/kit/Meter"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass, vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { deriveHostStatus, type HostStatus, severityLevel } from "../pages/infra/kit/format"
 import { type PlatformKind, platformMark } from "./platform-label"
 import { BAR_FILL, BAR_VALUE_TONE, STATUS_DOT, STATUS_RING, statusLabel } from "./severity-tokens"
@@ -126,7 +126,7 @@ export const MetaLine = <M>(
 					.class(
 						cn(
 							"flex items-center gap-x-2",
-							index === present.length - 1 ? "min-w-0" : "shrink-0",
+							index === Num.decrement(present.length) ? "min-w-0" : "shrink-0",
 						),
 					)
 					.children(
@@ -157,7 +157,7 @@ const hasDetail = (row: MeterRow) => row.detail !== undefined && row.detail !== 
  */
 const MeterLine = <M>(h: Html.H<M>, row: MeterRow, hideLabel: boolean, figureSlot: boolean) => {
 	const finite = Number.isFinite(row.fraction)
-	const clamped = finite ? Math.max(0, Math.min(1, row.fraction)) : 0
+	const clamped = finite ? Num.ReducerMax.combine(0, Num.ReducerMin.combine(1, row.fraction)) : 0
 	const level = severityLevel(clamped)
 	const detail = hasDetail(row) ? row.detail : undefined
 	return HStack(h, { gap: "2", align: "center", className: "leading-none" })

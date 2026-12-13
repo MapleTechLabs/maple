@@ -1,6 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/service-map`: the service map. One instance per org; search changes arrive as props. */
+import { parseWarehouseDateTime } from "@maple/query-client"
+import { ReadTopology } from "../../queries/deployments"
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
@@ -90,6 +92,24 @@ export const ServiceMapDef = Html.component({
 								deploymentEnv: deploymentEnvOf(environmentOf(props, queries.facets)),
 							},
 						}
+			},
+		},
+		topology: {
+			query: ReadTopology,
+			dropPrevious: true,
+			args: ({ props, queries }) => {
+				const windows = windowsOf(queries.windows)
+				const environment = deploymentEnvOf(environmentOf(props, queries.facets))
+				return props.context.canReadDeployments &&
+					props.context.pinnedNamespace === null &&
+					windows &&
+					environment
+					? {
+							orgId: props.context.orgId,
+							environments: [environment],
+							asOf: parseWarehouseDateTime(windows.window.endTime),
+						}
+					: undefined
 			},
 		},
 		cloudflare: {
@@ -232,6 +252,7 @@ export const serviceMapProbe = (model: ServiceMapModel) =>
 export const serviceMapLayers = [
 	ResolveServiceMapWindow.layer,
 	GetServiceMapFacets.layer,
+	ReadTopology.layer,
 	GetServiceMapBundle.layer,
 	GetServiceMapCloudflare.layer,
 	GetServiceMapPlanetScale.layer,

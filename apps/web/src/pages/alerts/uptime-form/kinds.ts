@@ -4,7 +4,7 @@
 import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { EveryUnit, type Form, GraceUnit, RecordType, ScheduleMode } from "../../../kit/uptime/form"
 import { DestinationPicker } from "../../../kit/PickList"
 import { type Draft, type H, InputField, NameSection, Section, SelectField } from "./fields"
@@ -55,9 +55,11 @@ export const MultistepSection = (h: H, form: Form) => [
 		[
 			KeyValueList(h, { layout: "stacked", divided: true }).children(
 				Arr.map(form.multistep?.steps ?? [], (step, index) =>
-					KeyValue(h, { label: `Step ${index + 1} · ${step.name}`, mono: true, wrap: true }, [
-						`${step.method ?? "GET"} ${step.url}`,
-					]),
+					KeyValue(
+						h,
+						{ label: `Step ${Num.increment(index)} · ${step.name}`, mono: true, wrap: true },
+						[`${step.method ?? "GET"} ${step.url}`],
+					),
 				),
 			),
 		],

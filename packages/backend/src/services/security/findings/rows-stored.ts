@@ -2,7 +2,7 @@
  * Cloud and device findings on the Security Center's row: both sources sync into Postgres, so
  * each row carries its first sighting and the store's own key.
  */
-import { Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr } from "effect"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
 import { CLOUD_FINDING_SOURCE_SPECS, type CloudFindingSeverity } from "@maple/domain/cloud-security"
 import type {
@@ -85,7 +85,7 @@ const cloudRows = (findings: ReadonlyArray<CloudRow>): ReadonlyArray<SourcedFind
 				": ",
 			),
 			services: Arr.map(services, (service) => ({ service: service.service, environment: "" })),
-			lastSeen: new Date(row.lastSeenAt).toISOString(),
+			lastSeen: DateTime.formatIso(DateTime.makeUnsafe(row.lastSeenAt)),
 			triage: CLOUD_TRIAGE[row.status],
 			firstSeenAt: row.firstSeenAt,
 			lastSeenAt: row.lastSeenAt,
@@ -158,7 +158,8 @@ const policyRow = (policy: DevicePolicyFinding): SourcedFindingRow => {
 			policy.description ??
 			"Fix the failing devices in the device management tool.",
 		services: [],
-		lastSeen: policy.countedAt === null ? null : new Date(policy.countedAt).toISOString(),
+		lastSeen:
+			policy.countedAt === null ? null : DateTime.formatIso(DateTime.makeUnsafe(policy.countedAt)),
 		triage: "open",
 		firstSeenAt: policy.firstSeenAt,
 		lastSeenAt: policy.countedAt,
@@ -208,7 +209,7 @@ export const devicesArea = (read: DevicesRead): AreaResult => {
 	return {
 		area: "devices",
 		state: rows.length === 0 ? "clear" : "findings",
-		summary: `${plural(devices.sources.length, "device source")} connected: ${plural(devices.policies.length, "failing policy")} and ${plural(devices.vulnerabilities.length + devices.moreVulnerabilities, "CVE")} on enrolled devices.`,
+		summary: `${plural(devices.sources.length, "device source")} connected: ${plural(devices.policies.length, "failing policy")} and ${plural(Num.sum(devices.vulnerabilities.length, devices.moreVulnerabilities), "CVE")} on enrolled devices.`,
 		rows,
 		notes: [
 			...(devices.moreVulnerabilities > 0
