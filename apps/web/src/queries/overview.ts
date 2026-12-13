@@ -107,11 +107,14 @@ export class ReadOverviewEntry extends Query.Service<ReadOverviewEntry>()("maple
 	)
 }
 
-/** Reload's clock: the real time, so the window re-resolves unsnapped. One read per Reload. */
+/**
+ * Reload's clock: the real time, so the window re-resolves unsnapped. One read per Reload; `visit`
+ * keeps a return to a parked page from reusing an earlier Reload's time.
+ */
 export class ResolveOverviewClock extends Query.Service<ResolveOverviewClock>()(
 	"maple/ResolveOverviewClock",
 	{
-		args: { refreshVersion: Schema.Number },
+		args: { refreshVersion: Schema.Number, visit: Schema.Number },
 		success: Schema.Number,
 		staleTime: "Infinity",
 	},

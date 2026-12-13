@@ -19,9 +19,39 @@ import {
 	QuickStartTag,
 	writeFacetsHint,
 } from "../../queries/overview"
+import { Layout, SectionId, EditAction, CardSize, Idea, saveLayout } from "../../data/overview-layout"
+import { GithubStatus } from "../../queries/integrations"
+import { ListCostBudgets } from "../../queries/cost"
+import { CostDataTag, CostSourcesTag } from "../../queries/cost-page"
+import { CodeReviewTag, PrReviewSettingsTag } from "../../queries/code-review"
+import { OverviewSourcesTag } from "../../queries/infra-overview"
+import { ANALYTICS_TAGS } from "../../queries/analytics"
+import { DeploymentsTag } from "../../queries/deployments"
+import { AnalystReadTags } from "../../queries/analyst-home"
 import { FacetsHint, SetupServiceRow } from "./data"
 
 export const OverviewMessage = UiSchema.TaggedEnum({
+	// Every layout change saves at once: there is no edit mode to leave.
+	EditedSection: { id: SectionId, action: EditAction },
+	ResizedCard: { id: SectionId, size: CardSize },
+	PickedCardView: { id: SectionId, view: Schema.String },
+	UndidRemove: {},
+	ExpiredUndo: { version: Schema.Number },
+	StartedCardDrag: { id: SectionId },
+	DraggedOverCard: { id: SectionId, after: Schema.Boolean },
+	LeftCard: { id: SectionId },
+	DroppedCard: { target: SectionId },
+	EndedCardDrag: {},
+	RestoredDefaults: {},
+	RestoredSuggestions: {},
+	ToggledSuggestions: {},
+	ToggledExplanation: {},
+	PreviewedIdea: { idea: Schema.NullOr(Idea) },
+	/** What the open preview previews no longer applies, so it must not reopen by itself. */
+	LostPreview: {},
+	DismissedIdea: { idea: Idea },
+	ChangedBudgetPercent: { percent: Schema.Number },
+	StoredLayout: { ok: Schema.Boolean },
 	CompletedLoadChartRuntime: {},
 	FailedLoadChartRuntime: { reason: Schema.String },
 	ResolvedThemeColors: { colors: ThemeColors },
@@ -90,7 +120,19 @@ export const CompleteOverviewReloadSpin = Command.make(
 
 /** Reload: every read the window feeds asks again (the facets probe is not refreshable). */
 export class RefreshOverview extends Command.Service<RefreshOverview>()("overview/Refresh", {
-	invalidates: () => [OverviewTag],
+	invalidates: () => [
+		OverviewTag,
+		GithubStatus,
+		ListCostBudgets,
+		CostDataTag,
+		CostSourcesTag,
+		CodeReviewTag,
+		PrReviewSettingsTag,
+		OverviewSourcesTag,
+		ANALYTICS_TAGS.summary,
+		DeploymentsTag,
+		AnalystReadTags.Errors,
+	],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
@@ -153,5 +195,21 @@ export class SendOverviewTestTrace extends Command.Service<SendOverviewTestTrace
 						Effect.provideContext(context),
 					),
 		),
+	)
+}
+
+/** How long a removed card's Undo stays in its place. */
+export const ExpireUndo = Command.make(
+	"overview/ExpireUndo",
+	{ args: { version: Schema.Number } },
+	({ version }) => Effect.as(Effect.sleep("10 seconds"), OverviewMessage.ExpiredUndo({ version })),
+)
+
+export class SaveLayout extends Command.Service<SaveLayout>()("overview/SaveLayout", {
+	args: { key: Schema.String, layout: Layout },
+	success: OverviewMessage,
+}) {
+	static readonly layer = this.toLayer(({ key, layout }) =>
+		Effect.sync(() => OverviewMessage.StoredLayout({ ok: saveLayout(key, layout) })),
 	)
 }

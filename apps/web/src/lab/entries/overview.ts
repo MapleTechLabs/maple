@@ -4,7 +4,12 @@ import { Array as Arr, Option } from "effect"
 import { defineNativePage } from "../../island"
 import { overviewPageSpec } from "../../pages/overview"
 import { analystIslandFixturePage } from "../../pages/overview/analyst-fixtures"
-import { LOADED, OPERATOR_STATES, overviewIslandFixturePage } from "../../pages/overview/fixtures"
+import {
+	LOADED,
+	OPERATOR_STATES,
+	overviewFixtureProps,
+	overviewIslandFixturePage,
+} from "../../pages/overview/fixtures"
 import { makeOverviewPage } from "../../pages/overview/OverviewPage"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
@@ -13,6 +18,9 @@ import { nativeShellLab } from "../native-shell-lab"
 // at a time over fixture answers; the setup states run in Clerk mode.
 
 const ITEMS = [
+	"personalized",
+	"customized",
+	"not-set-up",
 	"loaded",
 	"all-clear",
 	"many-firing",
@@ -51,10 +59,12 @@ export const lab = nativeShellLab("Overview", {
 				props: (_route, envelope) => ({
 					search,
 					...envelope,
-					context: {
-						...envelope.context,
-						requiresSession: answers.setup !== undefined && answers.setup !== null,
-					},
+					context: answers.home
+						? overviewFixtureProps(envelope.context.orgId, search, answers).context
+						: {
+								...envelope.context,
+								requiresSession: answers.setup !== undefined && answers.setup !== null,
+							},
 				}),
 			},
 		)

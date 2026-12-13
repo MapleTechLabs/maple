@@ -80,6 +80,8 @@ export const ShellState = Schema.Struct({
 	dashboardFavorites: Schema.Array(Schema.String),
 	infraPresence: InfraPresenceData.schema,
 	integrations: Integrations,
+	/** The last surfaces read answered in full. A failed lookup or refresh keeps what stands and clears this. */
+	isInfraConfirmed: Schema.Boolean,
 	/** Each org's last settled surfaces, so the sidebar lays out once. */
 	rememberedSurfaces: Schema.Record(Schema.String, Schema.Array(NavSurface)),
 	dashboards: DashboardsData.schema,
@@ -122,6 +124,7 @@ export const initShell = (flags: ShellFlags): ShellState => ({
 	dashboardFavorites: flags.dashboardFavorites,
 	infraPresence: InfraPresenceData.Idle(),
 	integrations: PENDING_INTEGRATIONS,
+	isInfraConfirmed: false,
 	rememberedSurfaces: flags.rememberedSurfaces ?? {},
 	dashboards: DashboardsData.Idle(),
 	alertsInboxCount: null,
@@ -230,6 +233,12 @@ export const userImageOf = (clerk: ShellClerk | null): string =>
 /** The Connect button hides on the sources list and the connect flow itself. */
 export const hidesTopbarConnect = (currentPath: string): boolean => /^\/sources(\/new)?\/?$/.test(currentPath)
 
+export const canReadDeployments = (clerk: ShellClerk | null) =>
+	!isClerkAuthEnabled ||
+	(clerk !== null &&
+		Option.exists(clerk.maybeOrganization, (organization) => organization.flags.deployments) &&
+		Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "deployments:read")))
+
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
  * `alertFlows` rollout, Deployments the `deployments` rollout and `deployments:read`; self-hosted
@@ -244,13 +253,8 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.alertFlows))
-	const canReadDeployments =
-		!isClerkAuthEnabled ||
-		(clerk !== null &&
-			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.deployments) &&
-			Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "deployments:read")))
 	return APP.nav(
-		{ security: canReadSecurity, alertFlows: hasAlertFlows, deployments: canReadDeployments },
+		{ security: canReadSecurity, alertFlows: hasAlertFlows, deployments: canReadDeployments(clerk) },
 		shellAudience(clerk),
 	)
 }

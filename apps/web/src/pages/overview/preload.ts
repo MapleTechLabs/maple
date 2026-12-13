@@ -6,7 +6,7 @@
  */
 import { Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import type { PageContext } from "../../page-context"
+import type { NativePageContext } from "../../context"
 import { type AppPreload, preloadQuery, preloadThen } from "../../queries/define"
 import {
 	GetHealthSnapshot,
@@ -31,7 +31,7 @@ import {
 	windowOf,
 } from "./derive"
 
-type Context = Pick<PageContext, "orgId" | "timeZone" | "pinnedNamespace">
+type Context = Pick<NativePageContext, "overviewViewer" | "orgId" | "timeZone" | "pinnedNamespace">
 
 /** The reads the page starts once `entry` answered (a fresh mount, before the facets). */
 export const overviewReadsAt = (
@@ -43,6 +43,12 @@ export const overviewReadsAt = (
 	const facetsState: FacetsState = { search, hint: entry.hint, facets: AsyncData.Loading() }
 	const window = windowOf(facetsState, timeZone, entry.nowMs, true)
 	const facetsWindow = facetsWindowAt(entry.nowMs)
+	// Personalized sections depend on local activity and the live integration probes.
+	if (context.overviewViewer)
+		return [
+			preloadQuery(GetOverviewFacets, { orgId, ...facetsWindow }),
+			preloadQuery(ReadOverviewPresence, { orgId }),
+		]
 	const always: ReadonlyArray<AppPreload> = [
 		preloadQuery(GetOverviewFacets, { orgId, ...facetsWindow }),
 		preloadQuery(ListOpenAnomalies, { orgId }),

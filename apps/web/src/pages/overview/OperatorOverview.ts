@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** `/` for an engineer: health, usage, the four charts and the services, under the setup card. */
+/** `/` for an engineer: active alerts and the sections this viewer follows. */
 import { Component, Mount, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
@@ -14,6 +14,7 @@ import {
 } from "@maple/views/data/load-failure"
 import { presenceOf } from "@maple/views/data/signal-presence"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { HStack } from "@maple/views/kit/Stack"
 import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
 import { Number as Num, Array as Arr, Option, Record as Rec, Schema, Stream } from "effect"
@@ -78,7 +79,14 @@ import {
 	usageWindow,
 	windowOf,
 } from "./derive"
-import { HealthList, HealthOverview, type HealthInputs, type SliceSearch } from "./Health"
+import {
+	AlertsUnavailable,
+	healthData,
+	HealthList,
+	LiveAlerts,
+	type HealthInputs,
+	type SliceSearch,
+} from "./Health"
 import {
 	CompleteOverviewReloadSpin,
 	LoadOverviewChartRuntime,
@@ -103,12 +111,50 @@ import {
 	SetupModel,
 	withStoredState,
 } from "./Setup"
+
+import { ReadHome, RecentAgentSessions } from "../../queries/overview-home"
+import { ListCostSources, GetCostTimeseries, GetCostTotals } from "../../queries/cost-page"
+import { ListCostBudgets } from "../../queries/cost"
+import { GithubStatus } from "../../queries/integrations"
+import { GetCodeReviewAnalytics, ListCodeReviewReviews, GetPrReviewSettings } from "../../queries/code-review"
+import { ReadInfraSource } from "../../queries/infra-overview"
+import { ListDeployments } from "../../queries/deployments"
+import { ListTopErrors } from "../../queries/analyst-home"
+import { GetAnalyticsSummary } from "../../queries/analytics"
+import { ExpireUndo, SaveLayout } from "./messages"
+import {
+	activeSections,
+	editSections,
+	moveSection,
+	pinCard,
+	withCard,
+	withOrder,
+	type Layout,
+} from "../../data/overview-layout"
+
+import { ReadInfraSurfaces, RefreshInfraSurfaces } from "../../app-requests"
+import {
+	HomeModel,
+	initHome,
+	idleDrag,
+	viewerKey,
+	homeOf,
+	wants,
+	sourceArgs,
+	windowArgs,
+	workspaceArgs,
+	spendArgs,
+	reviewsArgs,
+} from "./home"
+import { Explanation, MoreCards, NotSetUp, OverviewDescription, PageMenu, sections } from "./Customize"
+import { Sections, errorTrend } from "./Sections"
 import { UsageCards } from "./Usage"
 
 export const OverviewProps = nativePageProps({ search: HomeSearch })
 export type OverviewProps = typeof OverviewProps.Type
 
 const OverviewModel = Schema.Struct({
+	home: HomeModel,
 	/** Grows on each return to a parked page: the entry clock and hint are read again. */
 	visit: Schema.Number,
 	/** Reloads so far (non-zero stops snapping) and the 600 ms spinner. */
@@ -212,6 +258,10 @@ const setupWindowOf = (setup: SetupModel, entry: Entry | null, timeZone: string)
 	setup.pollWindow ??
 	(entry === null ? null : resolveWindow({ preset: "1h", snap: entry.isSnapped, timeZone }, entry.nowMs))
 
+const infraRead = (id: Parameters<typeof sourceArgs>[0]) => ({
+	query: ReadInfraSource,
+	args: (s: Parameters<typeof sourceArgs>[1]) => sourceArgs(id, s),
+})
 const OverviewDef = Html.component({
 	name: "OverviewPage",
 	props: OverviewProps,
@@ -225,7 +275,9 @@ const OverviewDef = Html.component({
 		reloadClock: {
 			query: ResolveOverviewClock,
 			args: ({ model }) =>
-				model.refreshVersion === 0 ? undefined : { refreshVersion: model.refreshVersion },
+				model.refreshVersion === 0
+					? undefined
+					: { refreshVersion: model.refreshVersion, visit: model.visit },
 		},
 		facets: {
 			query: GetOverviewFacets,
@@ -236,26 +288,44 @@ const OverviewDef = Html.component({
 			},
 			onChange: () => OverviewMessage.SettledFacets(),
 		},
-		anomalies: { query: ListOpenAnomalies, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		presence: { query: ReadOverviewPresence, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		home: {
+			query: ReadHome,
+			args: ({ props, model }) => {
+				const key = viewerKey(props.context)
+				return key === null ? undefined : { key, visit: model.visit }
+			},
+		},
+		costSources: { query: ListCostSources, args: (s) => workspaceArgs(s, "cost") },
+		github: { query: GithubStatus, args: (s) => workspaceArgs(s, "reviews") },
+		anomalies: {
+			query: ListOpenAnomalies,
+			args: (s) => (wants(s, "services") ? { orgId: s.props.context.orgId } : undefined),
+		},
 		usage: {
 			query: GetOverviewUsage,
 			args: (state) => {
+				if (!wants(state, "telemetry")) return undefined
 				const resolved = resolve(state)
 				return resolved === null
 					? undefined
 					: { orgId: state.props.context.orgId, ...usageWindow(resolved.window) }
 			},
 		},
-		snapshot: { query: GetHealthSnapshot, args: scopedArgs },
+		snapshot: {
+			query: GetHealthSnapshot,
+			args: (s) => (wants(s, "services") ? scopedArgs(s) : undefined),
+		},
 		series: {
 			query: GetOverviewSeries,
-			args: scopedArgs,
+			args: (s) => (wants(s, "services", "telemetry") ? scopedArgs(s) : undefined),
 			// The hint keeps whether it sampled, so the next visit starts the refinement beside it.
 			onChange: () => OverviewMessage.SettledFacets(),
 		},
 		logs: {
 			query: GetLogVolume,
 			args: (state) => {
+				if (!wants(state, "telemetry")) return undefined
 				const scoped = scopedArgs(state)
 				const pin = state.props.context.pinnedNamespace
 				return scoped === undefined
@@ -267,6 +337,7 @@ const OverviewDef = Html.component({
 		refinement: {
 			query: GetThroughputRefinement,
 			args: (state) => {
+				if (!wants(state, "telemetry")) return undefined
 				const resolved = resolve(state)
 				return resolved === null
 					? undefined
@@ -287,7 +358,55 @@ const OverviewDef = Html.component({
 		},
 		// Synced beside the rules for the alerts pages; the Overview reads neither field of it.
 		ruleStates: { query: AlertRuleStateRows, args: ({ props }) => ({ orgId: props.context.orgId }) },
-		presence: { query: ReadOverviewPresence, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		totals: { query: GetCostTotals, args: spendArgs },
+		spend: {
+			query: GetCostTimeseries,
+			args: (s) => {
+				const args = spendArgs(s)
+				return args && { ...args, groupBy: "provider" as const, limit: 3 }
+			},
+		},
+		budgets: {
+			query: ListCostBudgets,
+			args: (s) =>
+				s.props.context.overviewViewer?.budgets && spendArgs(s) && homeOf(s).state.layout.suggestions
+					? { orgId: s.props.context.orgId }
+					: undefined,
+		},
+		reviewStats: { query: GetCodeReviewAnalytics, args: reviewsArgs },
+		reviews: {
+			query: ListCodeReviewReviews,
+			args: (s) => {
+				const args = reviewsArgs(s)
+				return args && { ...args, query: { ...args.query, limit: 3 } }
+			},
+		},
+		reviewSettings: {
+			query: GetPrReviewSettings,
+			args: (s) =>
+				s.props.context.overviewViewer?.reviews &&
+				reviewsArgs(s) &&
+				homeOf(s).state.layout.suggestions
+					? { orgId: s.props.context.orgId }
+					: undefined,
+		},
+		deployments: {
+			query: ListDeployments,
+			args: (s) => (wants(s, "deployments") ? { orgId: s.props.context.orgId } : undefined),
+		},
+		errors: { query: ListTopErrors, args: (s) => windowArgs(s, "errors", "24h") },
+		web: { query: GetAnalyticsSummary, args: (s) => windowArgs(s, "web", "24h") },
+		agents: { query: RecentAgentSessions, args: (s) => windowArgs(s, "agents", "24h") },
+		hosts: infraRead("hosts"),
+		kubernetes: infraRead("kubernetes"),
+		containers: infraRead("containers"),
+		aws: infraRead("aws"),
+		gcp: infraRead("gcp"),
+		cloudflare: infraRead("cloudflare"),
+		railway: infraRead("railway"),
+		vercel: infraRead("vercel"),
+		supabase: infraRead("supabase"),
+		planetscale: infraRead("planetscale"),
 		quickStart: {
 			query: ReadQuickStart,
 			args: ({ model }) => (model.setup === null ? undefined : { storageKey: model.setup.storageKey }),
@@ -323,7 +442,7 @@ const OverviewDef = Html.component({
 	},
 })
 
-type Queries = Parameters<Parameters<typeof OverviewDef.view>[0]>[0]["queries"]
+export type Queries = Parameters<Parameters<typeof OverviewDef.view>[0]>[0]["queries"]
 
 /** The live incidents as health reads them; `Failure` once the sync failed or stalled. */
 const incidentsData = (
@@ -390,8 +509,8 @@ const navigateTo = (search: Search) =>
 type PageFailure = Readonly<{ failure: LoadFailure; title: string; onRetry: OverviewMessage }>
 
 /** The page-level reads that failed; one strip when both failed the same way. */
-const pageFailures = (queries: Queries, model: Model): ReadonlyArray<PageFailure> => {
-	const facets = Option.getOrUndefined(AsyncData.getError(asData(queries.facets)))
+const pageFailures = (queries: Queries, model: Model, hasFilters: boolean): ReadonlyArray<PageFailure> => {
+	const facets = hasFilters ? Option.getOrUndefined(AsyncData.getError(asData(queries.facets))) : undefined
 	const current = setupOf(model, queries.quickStart)
 	const setup = current === null ? undefined : setupFailure(current, setupDataOf(queries, current))
 	// The strip stands for every quiet card under it, so its Try again retries all failed reads.
@@ -441,6 +560,8 @@ const HeaderActions = (
 	resolved: Resolved | null,
 	isReloading: boolean,
 	facetsState: FacetsState,
+	/** The page menu, kept in the controls' row so it never wraps to a line of its own. */
+	menu: ReturnType<typeof PageMenu> | null,
 ) => {
 	const search = searchOf(props)
 	const preset = defaultPreset(facetsState)
@@ -472,9 +593,20 @@ const HeaderActions = (
 		value: selectedEnvironment(facetsState),
 		entries: environmentItems(facetsState),
 		onPick: (value) => OverviewMessage.PickedEnvironment({ value }),
-		toView: (parts) => HStack(h, { gap: "2" }).children(...parts, controls),
+		toView: (parts) => HStack(h, { gap: "2" }).children(...parts, controls, menu),
 	})
 }
+
+/** A layout change as the model holds it until the stored copy is read again. */
+const stored = (home: HomeModel, key: string, layout: Layout, patch: Partial<HomeModel> = {}): HomeModel => ({
+	...home,
+	...idleDrag,
+	removed: null,
+	arrived: null,
+	returned: null,
+	saved: { key, layout },
+	...patch,
+})
 
 const NO_HINT: FacetsHint = { environment: null, preset: "24h", seen: false }
 
@@ -484,6 +616,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			? initSetup(storageKeyOf(Option.some($.props.context.orgId)))
 			: null
 		const next = $.set({
+			home: initHome,
 			visit: 0,
 			refreshVersion: 0,
 			isReloading: false,
@@ -493,9 +626,179 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			themeColors: null,
 			setup,
 		}).run(LoadOverviewChartRuntime())
-		return next
+		return $.props.context.overviewViewer?.telemetry && $.props.media.isMobile
+			? next.run(ReadInfraSurfaces.make({}))
+			: next
 	},
 	update: {
+		EditedSection: ($, { id, action }) => {
+			const { key, state, order, allowed } = homeOf($)
+			const next = editSections(order, id, action)
+			if (key === null || next === order) return $.model
+			const layout = withOrder(state.layout, allowed, next)
+			const title = sections[id][0]
+			if (action !== "remove")
+				return $.evolve({
+					home: stored($.model.home, key, layout, {
+						arrived: action === "add" ? id : null,
+						announcement:
+							action === "add"
+								? `Added ${title}`
+								: `Moved ${title} to position ${Num.increment(next.indexOf(id))} of ${next.length}`,
+					}),
+				}).run(SaveLayout.make({ key, layout }))
+			const undoVersion = Num.increment($.model.home.undoVersion)
+			return $.evolve({
+				home: stored($.model.home, key, layout, {
+					removed: { id, index: order.indexOf(id), previous: state.layout },
+					undoVersion,
+					announcement: `Removed ${title}`,
+				}),
+			})
+				.run(SaveLayout.make({ key, layout }))
+				.run(ExpireUndo.make({ version: undoVersion }))
+		},
+		ResizedCard: ($, { id, size }) => {
+			const { key, state } = homeOf($)
+			if (key === null) return $.model
+			const layout = withCard(state.layout, id, { size })
+			return $.evolve({ home: stored($.model.home, key, layout) }).run(SaveLayout.make({ key, layout }))
+		},
+		PickedCardView: ($, { id, view }) => {
+			const { key, state } = homeOf($)
+			if (key === null) return $.model
+			const layout = withCard(state.layout, id, { view })
+			return $.evolve({ home: stored($.model.home, key, layout) }).run(SaveLayout.make({ key, layout }))
+		},
+		UndidRemove: ($) => {
+			const { key, state, order, available, allowed } = homeOf($)
+			const removed = $.model.home.removed
+			if (key === null || removed === null) return $.model
+			const previous = removed.previous
+			const id = removed.id
+			// An automatic layout is ranked again; a card that no longer ranks is pinned where it was.
+			const isLost =
+				id !== null &&
+				!activeSections({ ...state, layout: previous }, available, allowed).includes(id)
+			const layout =
+				isLost && id !== null
+					? withOrder(previous, allowed, pinCard(order, id, removed.index))
+					: previous
+			return $.evolve({
+				home: stored($.model.home, key, layout, {
+					arrived: removed.id,
+					announcement:
+						removed.id === null ? "Restored your layout" : `Restored ${sections[removed.id][0]}`,
+				}),
+			}).run(SaveLayout.make({ key, layout }))
+		},
+		ExpiredUndo: ($, { version }) =>
+			version === $.model.home.undoVersion && $.model.home.removed !== null
+				? $.evolve({ home: { ...$.model.home, removed: null } })
+				: $.model,
+		StartedCardDrag: ($, { id }) => $.evolve({ home: { ...$.model.home, dragging: id, drop: null } }),
+		DraggedOverCard: ($, { id, after }) => {
+			const { dragging, drop } = $.model.home
+			// A card from another window carries no drag of this page's.
+			if (dragging === null || dragging === id) return $.model
+			const { order } = homeOf($)
+			const from = order.indexOf(dragging)
+			const to = order.indexOf(id)
+			// On a neighbour only one side moves the card, so all of the neighbour is that side.
+			const side = to === Num.increment(from) ? true : to === Num.decrement(from) ? false : after
+			if (drop?.id === id && drop.after === side) return $.model
+			return $.evolve({ home: { ...$.model.home, drop: { id, after: side } } })
+		},
+		LeftCard: ($, { id }) =>
+			$.model.home.drop?.id === id ? $.evolve({ home: { ...$.model.home, drop: null } }) : $.model,
+		DroppedCard: ($, { target }) => {
+			const { dragging, drop } = $.model.home
+			const { key, state, order, allowed } = homeOf($)
+			const next =
+				dragging === null
+					? order
+					: moveSection(order, dragging, target, drop?.id === target && drop.after)
+			if (key === null || dragging === null || next === order)
+				return $.evolve({ home: { ...$.model.home, ...idleDrag } })
+			const layout = withOrder(state.layout, allowed, next)
+			return $.evolve({
+				home: stored($.model.home, key, layout, {
+					announcement: `Moved ${sections[dragging][0]} to position ${Num.increment(next.indexOf(dragging))} of ${next.length}`,
+				}),
+			}).run(SaveLayout.make({ key, layout }))
+		},
+		EndedCardDrag: ($) =>
+			$.model.home.dragging === null && $.model.home.drop === null
+				? $.model
+				: $.evolve({ home: { ...$.model.home, ...idleDrag } }),
+		RestoredDefaults: ($) => {
+			const { key, state, isArranged } = homeOf($)
+			// Over the suggested cards a reset would only drop an order kept for when access returns.
+			if (key === null || !isArranged) return $.model
+			const { dismissed, suggestions } = state.layout
+			const layout = { order: null, dismissed, suggestions }
+			const undoVersion = Num.increment($.model.home.undoVersion)
+			return $.evolve({
+				home: stored($.model.home, key, layout, {
+					removed: { id: null, index: 0, previous: state.layout },
+					undoVersion,
+					announcement: "Back to the suggested layout",
+				}),
+			})
+				.run(SaveLayout.make({ key, layout }))
+				.run(ExpireUndo.make({ version: undoVersion }))
+		},
+		RestoredSuggestions: ($) => {
+			const { key, state } = homeOf($)
+			if (key === null) return $.model
+			const layout = { ...state.layout, dismissed: [] }
+			return $.evolve({ home: stored($.model.home, key, layout, { snoozed: false }) }).run(
+				SaveLayout.make({ key, layout }),
+			)
+		},
+		ToggledSuggestions: ($) => {
+			const { key, state } = homeOf($)
+			if (key === null) return $.model
+			const layout = { ...state.layout, suggestions: !state.layout.suggestions }
+			return $.evolve({ home: stored($.model.home, key, layout, { preview: null }) }).run(
+				SaveLayout.make({ key, layout }),
+			)
+		},
+		ToggledExplanation: ($) =>
+			$.evolve({ home: { ...$.model.home, explaining: !$.model.home.explaining } }),
+		PreviewedIdea: ($, { idea }) =>
+			$.evolve({
+				home: {
+					...$.model.home,
+					preview: idea,
+					returned: idea === null ? $.model.home.preview : null,
+				},
+			}),
+		LostPreview: ($) => $.evolve({ home: { ...$.model.home, preview: null, returned: null } }),
+		ChangedBudgetPercent: ($, { percent }) =>
+			$.evolve({ home: { ...$.model.home, budgetPercent: percent } }),
+		DismissedIdea: ($, { idea }) => {
+			const { key, state } = homeOf($)
+			if (key === null) return $.model
+			const layout = { ...state.layout, dismissed: Arr.dedupe([...state.layout.dismissed, idea]) }
+			return $.evolve({
+				home: stored($.model.home, key, layout, { snoozed: true, preview: null }),
+			}).run(SaveLayout.make({ key, layout }))
+		},
+		StoredLayout: ($, { ok }) => {
+			const next =
+				$.model.home.isUnsaved === !ok ? $ : $.evolve({ home: { ...$.model.home, isUnsaved: !ok } })
+			return ok
+				? next.model
+				: next.run(
+						ShowToast.make({
+							type: "error",
+							title: "Couldn't save overview on this device",
+							description: "Your changes only apply to this visit.",
+						}),
+					)
+		},
+
 		CompletedLoadChartRuntime: ($) => $.evolve({ chartRuntime: { _tag: "Ready" } }),
 		FailedLoadChartRuntime: ($, { reason }) => $.evolve({ chartRuntime: { _tag: "Failed", reason } }),
 		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: colors }),
@@ -526,13 +829,15 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		CompletedSaveFacetsHint: ($) => $.model,
 		ClickedReload: ($) => {
 			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({
+			const reloaded = $.evolve({
 				refreshVersion,
 				isReloading: true,
 				setup: $.model.setup === null ? null : { ...$.model.setup, state: null, pollWindow: null },
 			})
 				.run(RefreshOverview.make({}))
 				.run(CompleteOverviewReloadSpin.make({ version: refreshVersion }))
+			// The shell owns which infrastructure sources exist; the reads above only cover their detail.
+			return $.props.context.infra === null ? reloaded : reloaded.run(RefreshInfraSurfaces.make({}))
 		},
 		CompletedReloadSpin: ($, { version }) =>
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
@@ -572,6 +877,8 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const isRuntimeFailed = $.model.chartRuntime._tag === "Failed"
 			const revived = $.evolve({
 				visit: Num.increment($.model.visit),
+				// A timer from before the page was parked must not match the next removal's Undo.
+				home: { ...initHome, undoVersion: $.model.home.undoVersion },
 				refreshVersion: 0,
 				isReloading: false,
 				charts: initCharts(),
@@ -705,7 +1012,10 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			timePreset: timePresetOf(facetsState),
 			environments,
 		}
-		const failures = pageFailures(queries, model)
+		const home = homeOf({ props, model, queries })
+		const hasFilters = home.order.includes("services") || home.order.includes("telemetry")
+		const menu = home.ready ? PageMenu(h, home) : null
+		const failures = pageFailures(queries, model, hasFilters)
 		const pageFailureKeys = Arr.join(
 			Arr.map(failures, ({ failure }) => failureKey(failure)),
 			FAILURE_KEY_SEPARATOR,
@@ -742,49 +1052,84 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 					h,
 					{
 						title: "Overview",
-						description:
-							"How your services are doing right now, and what changed in this window.",
-						actions: HeaderActions(h, props, resolved, model.isReloading, facetsState),
+						gap: "md",
+						scrollClassName: "pt-0",
+						description: OverviewDescription(h, model.home, home, hasFilters),
+						actions: hasFilters
+							? HeaderActions(h, props, resolved, model.isReloading, facetsState, menu)
+							: HStack(h, { gap: "2" }).children(
+									RefreshButton(h, {
+										onRefresh: OverviewMessage.ClickedReload(),
+										isPending: model.isReloading,
+										label: "Reload",
+									}),
+									menu,
+								),
 					},
 					[
+						...LiveAlerts(h, health),
+						// The Services card says it itself, but only once it has rows to say it over.
+						home.order.includes("services") && AsyncData.hasData(healthData(health))
+							? null
+							: AlertsUnavailable(h, health),
 						setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup)),
 						...Arr.map(failures, ({ failure, title, onRetry }) =>
-							ErrorState(h, { failure, title, variant: "row", onRetry, className: "mb-4" }),
+							ErrorState(h, { failure, title, variant: "row", onRetry }),
 						),
-						HealthOverview(h, { inputs: health, slice, nowMs }),
-						UsageCards(h, asData(queries.usage), isExplained),
-						MetricsGrid(h, {
-							data: metrics,
-							charts: model.charts,
-							context: {
-								colors: model.themeColors ?? {},
-								isChartReady:
-									model.themeColors !== null && isChartRuntimeReady(model.chartRuntime),
-								timeZone,
-								nowMs,
-								useRefinement: environments === undefined,
-								pageFailureKeys,
-							},
-							handlers: {
-								onRetry: (target) => OverviewMessage.ClickedRetry({ target }),
-								onChart: (chartId, message) =>
-									OverviewMessage.GotChartMessage({ chartId, message }),
-								onLinkedCursor: (message) =>
-									LinkedCursorMessage.match(message, {
-										CompletedMountLinkedCursor: () =>
-											OverviewMessage.CompletedMountLinkedCursor(),
-										SelectedChartRange: (range) =>
-											OverviewMessage.SelectedChartRange(range),
-									}),
-							},
-						}),
-						HealthList(h, {
-							inputs: health,
-							slice,
+						Explanation(h, model.home, home),
+						Sections(
+							h,
+							home,
+							model.home,
+							queries,
+							props.context,
 							nowMs,
-							emptyState,
-							isNeverReceived: presenceOf(presence, "traces").status === "absent",
-						}),
+							slice,
+							spendArgs({ props, model, queries })?.startTime,
+							(sort, rows) =>
+								HealthList(h, {
+									inputs: health,
+									trend: errorTrend(h, queries),
+									slice,
+									nowMs,
+									emptyState,
+									isNeverReceived: presenceOf(presence, "traces").status === "absent",
+									sort,
+									rows,
+								}),
+							() =>
+								h.div.children(
+									UsageCards(h, asData(queries.usage), isExplained),
+									MetricsGrid(h, {
+										data: metrics,
+										charts: model.charts,
+										context: {
+											colors: model.themeColors ?? {},
+											isChartReady:
+												model.themeColors !== null &&
+												isChartRuntimeReady(model.chartRuntime),
+											timeZone,
+											nowMs,
+											useRefinement: environments === undefined,
+											pageFailureKeys,
+										},
+										handlers: {
+											onRetry: (target) => OverviewMessage.ClickedRetry({ target }),
+											onChart: (chartId, message) =>
+												OverviewMessage.GotChartMessage({ chartId, message }),
+											onLinkedCursor: (message) =>
+												LinkedCursorMessage.match(message, {
+													CompletedMountLinkedCursor: () =>
+														OverviewMessage.CompletedMountLinkedCursor(),
+													SelectedChartRange: (range) =>
+														OverviewMessage.SelectedChartRange(range),
+												}),
+										},
+									}),
+								),
+						),
+						home.ready ? MoreCards(h, home, model.home.removed?.id ?? null) : null,
+						home.ready ? NotSetUp(h, home, props.context) : null,
 					],
 				),
 			)
@@ -803,6 +1148,21 @@ const changedSetup = (setup: SetupModel | null, change: (state: QuickStart) => Q
 
 export const OperatorOverview = OperatorOverviewNoDeps.pipe(
 	Component.provide([
+		ReadHome.layer,
+		RecentAgentSessions.layer,
+		ListCostSources.layer,
+		GetCostTimeseries.layer,
+		GetCostTotals.layer,
+		ListCostBudgets.layer,
+		GithubStatus.layer,
+		GetCodeReviewAnalytics.layer,
+		ListCodeReviewReviews.layer,
+		GetPrReviewSettings.layer,
+		ReadInfraSource.layer,
+		ListDeployments.layer,
+		ListTopErrors.layer,
+		GetAnalyticsSummary.layer,
+		SaveLayout.layer,
 		ReadOverviewEntry.layer,
 		ResolveOverviewClock.layer,
 		GetOverviewFacets.layer,

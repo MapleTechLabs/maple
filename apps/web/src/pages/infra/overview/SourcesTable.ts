@@ -40,7 +40,7 @@ const SEGMENT_LABEL = {
 	idle: "idle",
 } satisfies Record<HealthSegment["key"], string>
 
-const HealthBar = <M>(h: Html.H<M>, segments: ReadonlyArray<HealthSegment>) => {
+export const HealthBar = <M>(h: Html.H<M>, segments: ReadonlyArray<HealthSegment>) => {
 	const drawn = Arr.filter(segments, (segment) => segment.count > 0)
 	return VStack(h, { gap: "1.5" }).children(
 		SegmentedBar(h, {
