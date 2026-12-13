@@ -106,6 +106,11 @@ const input = fc.oneof(
 )
 
 describe("coerceTrackProps", () => {
+	it("caps the decimal representation of an oversized bigint", () => {
+		const value = 10n ** 1024n
+		expect(coerceTrackProps({ value }).value).toBe(String(value).slice(0, 1024))
+	})
+
 	it("turns any input into a capped, well-formed string map without touching Object.prototype", () => {
 		const before = prototypeSnapshot()
 		fc.assert(
@@ -141,6 +146,13 @@ describe("coerceTrackProps", () => {
 })
 
 describe("normalizeIdentity", () => {
+	it("caps bigint traits from untyped callers", () => {
+		const value = 10n ** 256n
+		// SAFETY: JavaScript callers can supply bigint traits outside the typed API.
+		const identity = normalizeIdentity({ traits: { value } } as never)
+		expect(identity?.traits.value).toBe(String(value).slice(0, 256))
+	})
+
 	it("resolves any input to undefined or a capped, well-formed identity", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
 		const before = prototypeSnapshot()
