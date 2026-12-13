@@ -43,7 +43,17 @@ import {
 	type VcsRepositoryRow,
 	Sources,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, DateTime, Effect, Layer, Option, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Number as N,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { transitionRow } from "@maple/backend/platform/transition-row"
@@ -64,9 +74,11 @@ import {
 // and bulk inserts so a large installation (every repo/commit at once) stays well
 // under the limit; the row chunk leaves ample headroom for the widest table.
 const INARRAY_CHUNK_SIZE = 1000
-const INSERT_CHUNK_SIZE = 1000
+const DAY_MS = 86_400_000
 
-const utcDayStart = (ms: number) => DateTime.toEpochMillis(DateTime.startOf(DateTime.makeUnsafe(ms), "day"))
+/** The start of the UTC day holding `ms`, for a non-negative epoch time. */
+const startOfUtcDay = (ms: number): number => N.subtract(ms, N.remainder(ms, DAY_MS))
+const INSERT_CHUNK_SIZE = 1000
 
 const decodeInstallation = Schema.decodeUnknownSync(VcsInstallation)
 const decodeRepo = Schema.decodeUnknownSync(VcsRepo)
@@ -572,7 +584,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 								installationId,
 								event,
 								eventAt,
-								attemptsLeft - 1,
+								N.decrement(attemptsLeft),
 							)
 						}
 						return yield* new VcsRepoPersistenceError({
@@ -659,7 +671,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 								source !== undefined &&
 								source.lastPollError === null &&
 								source.lastPollAt !== null &&
-								now - source.lastPollAt < 60_000
+								N.subtract(now, source.lastPollAt) < 60_000
 							) {
 								return
 							}
@@ -1522,7 +1534,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				repositoryId: VcsRepositoryId,
 				atMs: number,
 			) {
-				const day = utcDayStart(atMs)
+				const day = startOfUtcDay(atMs)
 				yield* dbExecute((db) =>
 					db.run(
 						PG.insertInto(VcsRepositoryPrActivity)
@@ -1542,7 +1554,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 						db.run(
 							PG.from(VcsRepositoryPrActivity)
 								.select(($) => ({ repositoryId: $.repositoryId, opened: PG.sum($.opened) }))
-								.where(($) => [$.orgId.eq(orgId), $.day.gte(utcDayStart(sinceMs))])
+								.where(($) => [$.orgId.eq(orgId), $.day.gte(startOfUtcDay(sinceMs))])
 								.groupBy("repositoryId"),
 						),
 					)

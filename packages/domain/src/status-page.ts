@@ -1,4 +1,13 @@
-import { Effect, Option, Schema, SchemaTransformation, Struct, Array as Arr, String as Str } from "effect"
+import {
+	Effect,
+	Option,
+	Schema,
+	SchemaTransformation,
+	Struct,
+	Array as Arr,
+	Number as N,
+	String as Str,
+} from "effect"
 import {
 	StatusPageComponentId,
 	StatusPageComponentStatus,
@@ -621,7 +630,8 @@ const hexChannels = (hex: string): readonly [number, number, number] => [
 ]
 
 /** `weight` of `a` mixed into `b`, as `#rrggbb`. */
-const mixHex = (a: string, b: string, weight: number): string => {
+/** `a` mixed into `b` at `weight` (0 to 1), both `#rrggbb`. */
+export const mixHex = (a: string, b: string, weight: number): string => {
 	const [ar, ag, ab] = hexChannels(a)
 	const [br, bg, bb] = hexChannels(b)
 	const channel = (x: number, y: number) =>
@@ -1169,12 +1179,15 @@ export const classifyDay = (
 	return fromIncident === "maintenance" ? fromIncident : worstDayState([fromIncident, checksDayState(bar)])
 }
 
-/** Share of checks not taken while down, as a percentage; null when nothing was checked. */
+/** Checks that went wrong on a day: failed, or taken while down (a passing check can be one while it recovers). */
+export const badChecks = (day: StatusPageDayBar): number => N.max(day.failures, day.downChecks)
+
+/** Share of checks that neither failed nor were taken while down, as a percentage; null when nothing was checked. */
 export const uptimePercent = (days: ReadonlyArray<StatusPageDayBar>): number | null => {
 	const checks = Arr.reduce(days, 0, (sum, day) => sum + day.checks)
 	if (checks === 0) return null
-	const down = Arr.reduce(days, 0, (sum, day) => sum + day.downChecks)
-	return ((checks - down) / checks) * 100
+	const bad = Arr.reduce(days, 0, (sum, day) => sum + badChecks(day))
+	return ((checks - bad) / checks) * 100
 }
 
 export const utcDay = (ms: number): string => Str.slice(0, 10)(new Date(ms).toISOString())
