@@ -71,7 +71,7 @@ cat >"$config" <<EOF
 EOF
 
 # Stryker's incremental mode tracks the mutated file and the test file, not what the test imports
-# (the law's model, lib/oracle, the package's workspace deps). Drop saved verdicts when any of it changed.
+# (the law's model, lib/oracle, workspace deps, the lockfile). Drop saved verdicts when any of it changed.
 dep_dirs=$(cd "$root" && bun -e '
 	const { readdirSync, readFileSync, existsSync } = require("node:fs")
 	const pkg = JSON.parse(readFileSync(process.argv[1] + "/package.json", "utf8"))
@@ -83,7 +83,7 @@ dep_dirs=$(cd "$root" && bun -e '
 	console.log(hits.join("\n"))
 ' "$pkg")
 # shellcheck disable=SC2086 # one directory per word
-deps=$(cd "$root" && { git ls-files -s -- "$pkg" lib/oracle $dep_dirs; git diff HEAD -- "$pkg" lib/oracle $dep_dirs; } \
+deps=$(cd "$root" && { git ls-files -s -- "$pkg" lib/oracle $dep_dirs bun.lock package.json; git diff HEAD -- "$pkg" lib/oracle $dep_dirs bun.lock package.json; } \
 	| grep -vF "$mutate" | git hash-object --stdin)
 if [[ "$(cat "$incremental.deps" 2>/dev/null || true)" != "$deps" ]]; then
 	rm -f "$incremental"
