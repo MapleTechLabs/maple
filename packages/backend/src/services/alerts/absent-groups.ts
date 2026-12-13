@@ -1,12 +1,12 @@
 import { UNGROUPED_GROUP_KEY } from "@maple/domain/http"
-import { Array as Arr, HashSet, Order } from "effect"
+import { Array as Arr, HashSet, Number as Num, Order } from "effect"
 
 /**
  * A grouped rule that alerts on no data remembers each group it has checked (its state row).
  * A remembered group missing from a check is checked as a window with no data. One left
  * unchecked this long (over the cap, or while the rule did not run) is no longer expected.
  */
-export const ABSENT_GROUP_MEMORY_MS = 24 * 60 * 60_000
+export const ABSENT_GROUP_MEMORY_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 
 /** Most absent groups one rule checks per tick, so a wide outage cannot open an incident per series. */
 export const MAX_ABSENT_GROUPS_PER_CHECK = 50
@@ -55,7 +55,7 @@ export const planAbsentGroups = (input: {
 	const isDropped = (group: RememberedGroup) =>
 		group.retired ||
 		group.lastEvaluatedAt === null ||
-		input.nowMs - group.lastEvaluatedAt > ABSENT_GROUP_MEMORY_MS
+		Num.subtract(input.nowMs, group.lastEvaluatedAt) > ABSENT_GROUP_MEMORY_MS
 	const expected = Arr.sort(
 		Arr.filter(absent, (group) => !isDropped(group)),
 		checkOrder,
