@@ -3,14 +3,13 @@
  * the pull request: the deploy that carried it, the operations its files touch, new errors, and
  * whether the errors the review linked to its files stopped.
  *
- * Polled, like fix verification: the merge stamps a due time on the merged head's review, and a
- * cron tick picks up due rows. No queue delay limit applies, and a deploy that comes a day later
- * is still found.
+ * The merge stamps a due time on the review. The pollers cron handles due rows and starts
+ * durable timers for upcoming reviews. An active timer and cron share the same Postgres claim.
+ * Shadow timers only read deployment facts.
  */
 import {
 	openContractBreaks,
 	type OrgId,
-	type PrReviewId,
 	PrReviewPostMerge,
 	PrReviewPostMergeIssue,
 	type PrReviewPostMergeStatus,
@@ -29,11 +28,12 @@ import {
 	Schema,
 	Array as Arr,
 } from "effect"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { transitionRow } from "@maple/backend/platform/transition-row"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
+import type { PostMergeWake, WakeResult } from "./post-merge-workflow"
 import { PrReviewTelemetryService } from "./telemetry/PrReviewTelemetryService"
 import {
 	compareOperations,
@@ -66,6 +66,11 @@ export interface PostMergeTickResult {
 export interface PrReviewPostMergeServiceApi {
 	/** Never fails: a row that cannot be looked at now is looked at again later. */
 	readonly runTick: Effect.Effect<PostMergeTickResult>
+	/** Only small scheduling keys cross the Durable Object boundary. */
+	readonly upcoming: (
+		orgId?: OrgId,
+	) => Effect.Effect<ReadonlyArray<Omit<PostMergeWake, "mode">>, DatabaseError>
+	readonly wake: (input: PostMergeWake) => Effect.Effect<WakeResult, DatabaseError>
 }
 
 type Outcome = "reported" | "waiting" | "gave_up" | "skipped"
@@ -94,21 +99,21 @@ export class PrReviewPostMergeService extends Context.Service<
 		 * look that outlived it lost the row to a later tick, which may already have reported.
 		 */
 		const settle = (
-			orgId: OrgId,
-			id: PrReviewId,
+			row: DueRow,
 			leaseUntil: DateTime.Utc,
 			status: PrReviewPostMergeStatus,
 			postMergeAfter: number | null,
 			now: DateTime.Utc,
 		) =>
-			transitionRow({ table: "pr_reviews", id, from: ["waiting"], to: status }, (from) =>
+			transitionRow({ table: "pr_reviews", id: row.id, from: ["waiting"], to: status }, (from) =>
 				database.execute((db) =>
 					db.run(
 						PG.update(PrReviews)
 							.set({ postMergeStatus: status, updatedAt: toMs(now), postMergeAfter })
 							.where(($) => [
-								$.orgId.eq(orgId),
-								$.id.eq(id),
+								$.orgId.eq(row.orgId),
+								$.id.eq(row.id),
+								$.commentAttempt.eq(row.commentAttempt),
 								$.postMergeStatus.in_(...from),
 								$.postMergeAfter.eq(toMs(leaseUntil)),
 							])
@@ -117,19 +122,13 @@ export class PrReviewPostMergeService extends Context.Service<
 				),
 			)
 
-		const later = (
-			orgId: OrgId,
-			id: PrReviewId,
-			leaseUntil: DateTime.Utc,
-			at: DateTime.Utc,
-			now: DateTime.Utc,
-		) => settle(orgId, id, leaseUntil, "waiting", toMs(at), now)
+		const later = (row: DueRow, leaseUntil: DateTime.Utc, at: DateTime.Utc, now: DateTime.Utc) =>
+			settle(row, leaseUntil, "waiting", toMs(at), now)
 
-		const examine = Effect.fn("PrReviewPostMergeService.examine")(function* (
+		// Shadow executions stop at the same scheduling decision as the writer.
+		const decide = Effect.fn("PrReviewPostMergeService.decide")(function* (
 			row: DueRow,
 			now: DateTime.Utc,
-			/** The lease this examination holds; it reports only while the row still carries it. */
-			leaseUntil: DateTime.Utc,
 		) {
 			const orgId = row.orgId
 			const mergedAt = row.mergedAt === null ? now : DateTime.makeUnsafe(row.mergedAt)
@@ -141,8 +140,7 @@ export class PrReviewPostMergeService extends Context.Service<
 			const breaksOnly =
 				facts !== undefined && services.length === 0 && openContractBreaks(facts).length > 0
 			if (facts === undefined || (services.length === 0 && !breaksOnly)) {
-				yield* settle(orgId, row.id, leaseUntil, "no_traffic", null, now)
-				return "gave_up" satisfies Outcome
+				return { kind: "no_traffic" } as const
 			}
 			const versions = yield* telemetry.deploymentsSince(orgId, services, mergedAt, now)
 			const commitTimes = yield* telemetry.commitTimes(
@@ -160,11 +158,9 @@ export class PrReviewPostMergeService extends Context.Service<
 			})
 			if (picked === undefined) {
 				if (elapsed(mergedAt, now, POST_MERGE_GIVE_UP)) {
-					yield* settle(orgId, row.id, leaseUntil, "no_deploy", null, now)
-					return "gave_up" satisfies Outcome
+					return { kind: "no_deploy" } as const
 				}
-				yield* later(orgId, row.id, leaseUntil, DateTime.addDuration(now, POST_MERGE_RETRY), now)
-				return "waiting" satisfies Outcome
+				return { kind: "waiting", at: DateTime.addDuration(now, POST_MERGE_RETRY) } as const
 			}
 			const deployAt = picked.deploy.firstSeen
 			const windowStart = DateTime.subtractDuration(deployAt, POST_MERGE_WINDOW)
@@ -172,10 +168,47 @@ export class PrReviewPostMergeService extends Context.Service<
 			// A full window of traffic after the deploy, and its rollups landed.
 			const readable = DateTime.addDuration(windowEnd, ROLLUP_LAG)
 			if (DateTime.isLessThan(now, readable)) {
-				yield* later(orgId, row.id, leaseUntil, readable, now)
-				return "waiting" satisfies Outcome
+				return { kind: "waiting", at: readable } as const
 			}
 
+			return { kind: "ready", facts, services, picked, deployAt, windowStart, windowEnd } as const
+		})
+
+		const observe = (row: DueRow, now: DateTime.Utc, driver: "cron" | PostMergeWake["mode"]) =>
+			decide(row, now).pipe(
+				Effect.tap((decision) =>
+					Effect.logInfo("[PrReviewPostMerge] scheduling decision").pipe(
+						Effect.annotateLogs({
+							orgId: row.orgId,
+							reviewId: row.id,
+							attempt: row.commentAttempt,
+							driver,
+							dueAt: row.postMergeAfter,
+							observedAt: toMs(now),
+							decision: decision.kind,
+							nextAt: decision.kind === "waiting" ? toMs(decision.at) : null,
+						}),
+					),
+				),
+			)
+
+		const examine = Effect.fn("PrReviewPostMergeService.examine")(function* (
+			row: DueRow,
+			now: DateTime.Utc,
+			leaseUntil: DateTime.Utc,
+			driver: "cron" | "active",
+		) {
+			const decision = yield* observe(row, now, driver)
+			if (decision.kind === "waiting") {
+				yield* later(row, leaseUntil, decision.at, now)
+				return "waiting" satisfies Outcome
+			}
+			if (decision.kind !== "ready") {
+				yield* settle(row, leaseUntil, decision.kind, null, now)
+				return "gave_up" satisfies Outcome
+			}
+			const { facts, services, picked, deployAt, windowStart, windowEnd } = decision
+			const orgId = row.orgId
 			const operations = comparedOperations(facts)
 			const spanNames = Arr.map(operations, (operation) => operation.spanName)
 			const linked = Arr.map(facts.linkedIssues, (issue) => issue.fingerprintHash)
@@ -271,6 +304,7 @@ export class PrReviewPostMergeService extends Context.Service<
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.id.eq(row.id),
+							$.commentAttempt.eq(row.commentAttempt),
 							$.postMergeStatus.eq("waiting"),
 							$.postMergeAfter.eq(toMs(leaseUntil)),
 						])
@@ -317,6 +351,128 @@ export class PrReviewPostMergeService extends Context.Service<
 				),
 			)
 
+		// The cron repair path and a workflow wake compete for exactly the same claim.
+		const advance = (row: DueRow, now: DateTime.Utc, driver: "cron" | "active") =>
+			Effect.gen(function* () {
+				const leaseUntil = DateTime.addDuration(now, CLAIM)
+				const claimed = yield* database.execute((db) =>
+					db.run(
+						PG.update(PrReviews)
+							.set({ postMergeAfter: toMs(leaseUntil) })
+							.where(($) => [
+								$.orgId.eq(row.orgId),
+								$.id.eq(row.id),
+								$.commentAttempt.eq(row.commentAttempt),
+								$.postMergeStatus.eq("waiting"),
+								$.postMergeAfter.lte(toMs(now)),
+							])
+							.returning("id"),
+					),
+				)
+				if (claimed.length === 0) return "skipped" as const
+				return yield* examine(row, now, leaseUntil, driver).pipe(
+					Effect.catchTag("@maple/backend/TransitionConflictError", () =>
+						Effect.succeed("skipped" as const),
+					),
+					Effect.catchCause((cause) => {
+						const mergedAt = row.mergedAt === null ? now : DateTime.makeUnsafe(row.mergedAt)
+						const giveUp = elapsed(mergedAt, now, POST_MERGE_GIVE_UP)
+						return Effect.logWarning(
+							"[PrReviewPostMerge] could not examine a merged review",
+						).pipe(
+							Effect.annotateLogs({
+								orgId: row.orgId,
+								reviewId: row.id,
+								cause: summarizeCause(cause),
+							}),
+							Effect.andThen(
+								(giveUp
+									? settle(row, leaseUntil, "failed", null, now)
+									: later(row, leaseUntil, DateTime.addDuration(now, POST_MERGE_RETRY), now)
+								).pipe(Effect.ignore),
+							),
+							Effect.as("failed" as const),
+						)
+					}),
+				)
+			}).pipe(
+				Effect.catchTag("@maple/backend/lib/DatabaseError", (error) =>
+					Effect.logWarning("[PrReviewPostMerge] claim failed").pipe(
+						Effect.annotateLogs({ orgId: row.orgId, reviewId: row.id, cause: error.message }),
+						Effect.as("failed" as const),
+					),
+				),
+			)
+
+		// Look one cron interval ahead. The indexed waiting row is also the outbox for
+		// late reviews and recovery, so a failed start cannot strand the review.
+		const upcoming = Effect.fn("PrReviewPostMergeService.upcoming")(function* (orgId?: OrgId) {
+			const now = yield* DateTime.now
+			const rows = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviews)
+						.select("id", "orgId", "commentAttempt", "postMergeAfter")
+						.where(($) => [
+							...(orgId === undefined ? [] : [$.orgId.eq(orgId)]),
+							$.postMergeStatus.eq("waiting"),
+							$.postMergeAfter.gt(toMs(now)),
+							$.postMergeAfter.lte(toMs(DateTime.addDuration(now, Duration.minutes(5)))),
+						])
+						.orderBy(["postMergeAfter", "asc"])
+						.limit(TICK_LIMIT),
+				),
+			)
+			return Arr.flatMap(rows, (row) =>
+				row.postMergeAfter === null
+					? []
+					: [
+							{
+								orgId: row.orgId,
+								reviewId: row.id,
+								commentAttempt: row.commentAttempt,
+								dueAt: row.postMergeAfter,
+							},
+						],
+			)
+		})
+
+		const wake = Effect.fn("PrReviewPostMergeService.wake")(function* (input: PostMergeWake) {
+			const now = yield* DateTime.now
+			const current = database.execute((db) =>
+				db.run(
+					PG.from(PrReviews)
+						.select(($) => ({ ...$, telemetryJson: PG.undecoded($.telemetryJson) }))
+						.where(($) => [
+							$.orgId.eq(input.orgId),
+							$.id.eq(input.reviewId),
+							$.commentAttempt.eq(input.commentAttempt),
+							$.postMergeStatus.eq("waiting"),
+						])
+						.limit(1),
+				),
+			)
+			const [row] = yield* current
+			if (row === undefined || row.postMergeAfter === null) return null
+			if (row.postMergeAfter > toMs(now)) return row.postMergeAfter
+			if (input.mode === "shadow") {
+				const decision = yield* observe(row, now, "shadow").pipe(
+					Effect.catchTag("@maple/backend/services/pr-review/PrReviewTelemetryReadError", () =>
+						Effect.logWarning("[PrReviewPostMerge] shadow read failed").pipe(
+							Effect.as(undefined),
+						),
+					),
+				)
+				if (decision === undefined) return "retry" as const
+				return decision.kind === "waiting" ? toMs(decision.at) : null
+			}
+			const outcome = yield* advance(row, now, "active")
+			if (outcome === "reported" || outcome === "gave_up") return null
+			// A competing cron may have moved the deadline. Never spin on a failed claim.
+			const [next] = yield* current
+			if (next?.postMergeAfter == null) return null
+			return next.postMergeAfter > toMs(now) ? next.postMergeAfter : ("retry" as const)
+		})
+
 		const runTick: PrReviewPostMergeServiceApi["runTick"] = Effect.gen(function* () {
 			const now = yield* DateTime.now
 			const due = yield* database.execute((db) =>
@@ -328,65 +484,9 @@ export class PrReviewPostMergeService extends Context.Service<
 						.limit(TICK_LIMIT),
 				),
 			)
-			const outcomes = yield* Effect.forEach(
-				due,
-				(row) => {
-					const leaseUntil = DateTime.addDuration(now, CLAIM)
-					return Effect.gen(function* () {
-						// Claimed first: an overlapping tick that read the same row finds it leased and
-						// skips it, so the follow-up is posted once.
-						const claimed = yield* database.execute((db) =>
-							db.run(
-								PG.update(PrReviews)
-									.set({ postMergeAfter: toMs(leaseUntil) })
-									.where(($) => [
-										$.id.eq(row.id),
-										$.postMergeStatus.eq("waiting"),
-										$.postMergeAfter.lte(toMs(now)),
-									])
-									.returning("id"),
-							),
-						)
-						if (claimed.length === 0) return "skipped" as const
-						return yield* examine(row, now, leaseUntil).pipe(
-							// A later tick took the row over; it settles or reports it instead.
-							Effect.catchTag("@maple/backend/TransitionConflictError", () =>
-								Effect.succeed("skipped" as const),
-							),
-						)
-					}).pipe(
-						Effect.map((outcome): Outcome | "failed" | "skipped" => outcome),
-						Effect.catchCause((cause) => {
-							const mergedAt = row.mergedAt === null ? now : DateTime.makeUnsafe(row.mergedAt)
-							// A read that keeps failing is given up with the rest, never read as clean.
-							const giveUp = elapsed(mergedAt, now, POST_MERGE_GIVE_UP)
-							return Effect.logWarning(
-								"[PrReviewPostMerge] could not examine a merged review",
-							).pipe(
-								Effect.annotateLogs({
-									orgId: row.orgId,
-									reviewId: row.id,
-									cause: summarizeCause(cause),
-								}),
-								Effect.andThen(
-									(giveUp
-										? settle(row.orgId, row.id, leaseUntil, "failed", null, now)
-										: later(
-												row.orgId,
-												row.id,
-												leaseUntil,
-												DateTime.addDuration(now, POST_MERGE_RETRY),
-												now,
-											)
-									).pipe(Effect.ignore),
-								),
-								Effect.as("failed" as const),
-							)
-						}),
-					)
-				},
-				{ concurrency: 2 },
-			)
+			const outcomes = yield* Effect.forEach(due, (row) => advance(row, now, "cron"), {
+				concurrency: 2,
+			})
 			const count = (outcome: Outcome | "failed" | "skipped") =>
 				Arr.filter(outcomes, (value) => value === outcome).length
 			return {
@@ -406,7 +506,7 @@ export class PrReviewPostMergeService extends Context.Service<
 			),
 		)
 
-		return { runTick } satisfies PrReviewPostMergeServiceApi
+		return { runTick, upcoming, wake } satisfies PrReviewPostMergeServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

@@ -107,6 +107,7 @@ import { registerListMetricsTool } from "./list-metrics"
 import { registerListServicesTool } from "./list-services"
 import { registerQueryDataTool } from "./query-data"
 import { registerQueryPromqlTool } from "./query-promql"
+import { registerGetMetricDistributionTool } from "./get-metric-distribution"
 import { registerGetMetricExemplarsTool } from "./get-metric-exemplars"
 import { registerRunSqlTool } from "./run-sql"
 import { registerRemoveDashboardWidgetTool } from "./remove-dashboard-widget"
@@ -191,6 +192,7 @@ const MAPLE_TOOL_REGISTERS: ReadonlyArray<McpToolRegister> = [
 	registerListMetricsTool,
 	registerQueryDataTool,
 	registerQueryPromqlTool,
+	registerGetMetricDistributionTool,
 	registerGetMetricExemplarsTool,
 	registerRunSqlTool,
 	registerServiceMapTool,

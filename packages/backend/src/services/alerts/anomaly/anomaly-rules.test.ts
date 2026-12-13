@@ -340,12 +340,14 @@ describe("default anomaly rule", () => {
 				yield* seedDefaultRule
 				const rules = yield* makePersistence
 				const edit = (fields: Partial<ConstructorParameters<typeof AlertRuleUpsertRequest>[0]>) =>
-					rules.upsertRuleRow(
-						ORG,
-						USER,
-						DEFAULT_RULE_ID,
-						anomalyRequest({ name: "Default", ...fields }),
-					)
+					rules
+						.upsertRuleRow(
+							ORG,
+							USER,
+							DEFAULT_RULE_ID,
+							anomalyRequest({ name: "Default", ...fields }),
+						)
+						.pipe(Effect.map((saved) => saved.document))
 
 				const deleted = yield* Effect.flip(rules.deleteRule(ORG, ADMIN_ROLES, DEFAULT_RULE_ID))
 				assert.strictEqual(deleted.message, DEFAULT_ANOMALY_RULE_PROTECTED_MESSAGE)
@@ -389,7 +391,7 @@ describe("default anomaly rule", () => {
 					ADMIN_ROLES,
 					anomalyRequest({ name: "Checkout", serviceNames: ["checkout"], ...routed }),
 				)
-				const paused = yield* rules.upsertRuleRow(
+				const { document: paused } = yield* rules.upsertRuleRow(
 					ORG,
 					USER,
 					scopedRule.id,
