@@ -9,11 +9,11 @@ import type { GridTier } from "../../kit/grid-breakpoints"
 
 type Widget = DashboardDocument["widgets"][number]
 
-export type CanvasGrid = Readonly<{
+export type CanvasGrid<W extends { readonly id: string } = Widget> = Readonly<{
 	/** `containerKeyOf`: which grid this is. */
 	key: string
 	tier: GridTier
-	widgets: ReadonlyArray<Widget>
+	widgets: ReadonlyArray<W>
 	/** `projectLayout`: what is stored, before compaction; a commit diffs against this. */
 	stored: Layout
 	/** `normalizeLayout`: what the grid draws while nobody is interacting. */

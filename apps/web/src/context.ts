@@ -25,6 +25,15 @@ export type NativeInfraSurfaces = typeof NativeInfraSurfaces.Type
 
 /** `PageContext` with its defaults applied: no infra off the shell, an operator, no rollouts, no AI gate. */
 export const NativePageContext = Schema.Struct({
+	overviewViewer: Schema.optionalKey(
+		Schema.Struct({
+			userId: Schema.String,
+			deployments: Schema.Boolean,
+			telemetry: Schema.Boolean,
+			budgets: Schema.Boolean,
+			reviews: Schema.Boolean,
+		}),
+	),
 	orgId: OrgId,
 	pinnedNamespace: Schema.NullOr(Schema.String),
 	timeZone: Schema.String,

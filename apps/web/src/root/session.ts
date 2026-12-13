@@ -30,7 +30,7 @@ import {
 	securityRouteRedirect,
 	urlToAppRoute,
 } from "../route"
-import { presenceOf, type ShellClerk, shellAudience } from "./shell/state"
+import { canReadDeployments, presenceOf, type ShellClerk, shellAudience } from "./shell/state"
 import type { NativePageContext } from "../context"
 import type { RootModel } from "./model"
 import { APP } from "@/app"
@@ -144,9 +144,27 @@ export const mediaOf = (model: RootModel) => ({
 	isBelowLg: model.shell.isFilterCollapsed,
 })
 
+const overviewViewer = (clerk: ShellClerk | null) => {
+	const userId = isClerkAuthEnabled ? Option.getOrNull(clerk?.maybeUserId ?? Option.none()) : "self-hosted"
+	if (!userId) return {}
+	const can = (permission: Policy.Permission) =>
+		!isClerkAuthEnabled ||
+		Option.exists(clerk?.maybeGrants ?? Option.none(), (grants) => Policy.can(grants, permission))
+	return {
+		overviewViewer: {
+			userId,
+			deployments: canReadDeployments(clerk),
+			telemetry: can("telemetry:read"),
+			budgets: can("slos:manage"),
+			reviews: can("code_review:configure"),
+		},
+	}
+}
+
 /** What every page reads from the root: a signed-in org on a shell route, or a bare public page. */
 const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext => ({
 	orgId,
+	...overviewViewer(shellClerkOf(model)),
 	pinnedNamespace: model.shell.pinnedNamespaces[orgId] ?? null,
 	timeZone: model.timeZone,
 	infra: {

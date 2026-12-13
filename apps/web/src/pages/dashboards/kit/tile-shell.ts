@@ -197,7 +197,7 @@ const timeRangeChip = <M>(h: Html.H<M>, label: string) =>
 		.children(Icon(h, "ClockIcon", { size: 10 }), label)
 
 /** The grip a tile is dragged by (edit mode); the press starts the grid gesture. */
-const grip = <M>(h: Html.H<M>, title: string) =>
+export const WidgetGrip = <M>(h: Html.H<M>, title: string) =>
 	Pressable(h, {
 		label: `Move ${title}`,
 		className:
@@ -214,7 +214,7 @@ export const widgetShell = <M>(
 	Card(h, "group/card @container/widget h-full flex flex-col").children(
 		CardHeader(h, "px-3 py-2.5").children(
 			HStack(h, { gap: "2", shrink: true }).children(
-				options.isEdit && options.hasGrip ? [grip(h, options.title)] : [],
+				options.isEdit && options.hasGrip ? [WidgetGrip(h, options.title)] : [],
 				Eyebrow(h, { variant: "label", as: "div", className: "min-w-0 truncate" }, [
 					options.title,
 				]).attr("title", options.title),

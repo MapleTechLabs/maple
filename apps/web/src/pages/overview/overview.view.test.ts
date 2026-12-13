@@ -10,6 +10,7 @@ import * as AsyncData from "@maple/views/data/async-data"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
+import { AUTO } from "../../data/overview-layout"
 import { TEST_TRACE_SERVICE } from "../../kit/own-services"
 import { DEFAULT_QUICK_START_STATE } from "../onboarding/model/quick-start-state"
 import { STATES } from "./analyst-fixture-data"
@@ -72,6 +73,59 @@ const failed = Result.fail(toLoadFailure("boom"))
 
 beforeAll(() => Effect.runPromise(awaitHighlighter))
 
+describe("personalized overview", () => {
+	it("shows data when the optional sections are added in the lab", async () => {
+		const text = textOf(
+			await operator({
+				...LOADED,
+				home: { layout: { ...AUTO, order: ["web", "agents", "deployments", "errors"] }, visits: [] },
+			}),
+		)
+		expect(text).toContain("Visitors")
+		expect(text).toContain("tokens")
+		expect(text).toContain("event")
+		expect(text).toContain("Deployments")
+		expect(text).not.toContain("No deployments recorded")
+	})
+
+	it("respects muted suggestions and keeps open incidents visible when rules fail", async () => {
+		const text = textOf(
+			await operator({
+				...LOADED,
+				rules: "failed",
+				home: { layout: { ...AUTO, suggestions: false }, visits: [] },
+			}),
+		)
+		expect(text).toContain("Checkout errors")
+		expect(text).not.toContain("Preview budget alerts")
+		expect(text).not.toContain("Explore the service map")
+	})
+
+	it("shows connected sources and one contextual suggestion", async () => {
+		const html = await operator({ ...LOADED, home: { layout: AUTO, visits: [] } })
+		const text = textOf(html)
+		expect(text).toContain("Why these sections?")
+		expect(text).toContain("Preview budget alerts")
+		expect(text).toContain("6 hosts")
+		expect(text).toContain("PRs reviewed")
+		expect(text).toContain("Status reflects active alerts")
+		expect(text).not.toContain("Explore the service map")
+		expect(text).not.toContain("Total logs")
+		expect(hrefOfLink(html, "Cloud cost")).toContain("timePreset=2w")
+		expect(hrefOfLink(html, "Code reviews")).toContain("timePreset=30d")
+	})
+	it("honors a reviews-only layout while keeping active alerts", async () => {
+		const text = textOf(
+			await operator({ ...LOADED, home: { layout: { ...AUTO, order: ["reviews"] }, visits: [] } }),
+		)
+		expect(text).toContain("Your layout")
+		expect(text).toContain("Code reviews")
+		expect(text).toContain("Firing now")
+		expect(text).not.toContain("Infrastructure health")
+		expect(text).not.toContain("Status reflects active alerts")
+		expect(text).not.toContain("Cloud cost")
+	})
+})
 describe("overview alert strip and health", () => {
 	it("names the firing rule, counts the enabled rules firing and the services by health", async () => {
 		const html = await operator(LOADED)

@@ -18,8 +18,29 @@ import {
 	ResolveArm,
 	TrackAgentEvent,
 } from "../onboarding/quick-start/agent-messages"
-import { SendOverviewTestTrace } from "./messages"
-import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
+
+import { ReadHome, RecentAgentSessions } from "../../queries/overview-home"
+import { ListCostSources, GetCostTimeseries, GetCostTotals } from "../../queries/cost-page"
+import { ListCostBudgets } from "../../queries/cost"
+import { GithubStatus } from "../../queries/integrations"
+import { GetCodeReviewAnalytics, ListCodeReviewReviews, GetPrReviewSettings } from "../../queries/code-review"
+import { ReadInfraSource } from "../../queries/infra-overview"
+import { ListDeployments } from "../../queries/deployments"
+import { ListTopErrors } from "../../queries/analyst-home"
+import { GetAnalyticsSummary } from "../../queries/analytics"
+import { AUTO, type HomeState } from "../../data/overview-layout"
+import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
+import { buildRows } from "../../lab/agent-sessions-rows"
+import { deploymentsList } from "../../lab/deployments-fixture"
+import { SUMMARY } from "../analytics/fixture-data"
+import { EMPTY_SETTINGS } from "../code-review/settings/states"
+import { TOP_ERRORS } from "./analyst-fixture-data"
+import { LAB_SOURCES, labTimeseries, labTotals } from "../../lab/cost-fixture"
+import { GITHUB, ANALYTICS } from "../code-review/fixture-data"
+import { REVIEWS } from "../code-review/pull-requests/states"
+import { READINGS, PRESENT as INFRA_PRESENT } from "../infra/overview/fixture-data"
+import type { SourceId, SourceReading } from "../infra/overview/sources"
+import { appRequestsLayer, Navigate, ShowToast, ReadInfraSurfaces } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Inbox, Outbox } from "../../outbox"
 import {
@@ -67,7 +88,14 @@ import {
 	SNAPSHOT,
 	USAGE,
 } from "./fixture-data"
-import { OverviewMessage, RefreshOverview, RetryOverviewReads, SaveSetupState } from "./messages"
+import {
+	SaveLayout,
+	SendOverviewTestTrace,
+	OverviewMessage,
+	RefreshOverview,
+	RetryOverviewReads,
+	SaveSetupState,
+} from "./messages"
 import { OperatorOverviewNoDeps } from "./OperatorOverview"
 import type { Search } from "./derive"
 
@@ -84,6 +112,7 @@ export type SetupAnswers = Readonly<{
 
 /** Each read's answer; a read left out never answers. */
 export type OverviewAnswers = Readonly<{
+	home?: HomeState
 	facets?: Answer<OverviewFacets>
 	snapshot?: Answer<ReadonlyArray<HealthSnapshot>>
 	anomalies?: Answer<ReadonlyArray<V2AnomalyServiceCount>>
@@ -145,7 +174,33 @@ const SETUP_KEY_ANSWERS = {
 /** The page's reads answered as given, its writes dropped. */
 const fixtureData = (answers: OverviewAnswers) => {
 	const setup = answers.setup ?? null
+	const readings: Partial<Record<SourceId, SourceReading>> = READINGS
+	const period = { days: 14, filters: undefined }
 	return Layer.mergeAll(
+		ReadHome.toLayer(({ key }) =>
+			Effect.succeed({ key, state: answers.home ?? { layout: AUTO, visits: [] } }),
+		),
+		RecentAgentSessions.toLayer(() => Effect.succeed(Arr.take(buildRows(OVERVIEW_NOW), 4))),
+		ListCostSources.toLayer(() => Effect.succeed(LAB_SOURCES.synced)),
+		GetCostTimeseries.toLayer(() =>
+			Effect.succeed({
+				key: "0:provider",
+				value: labTimeseries({ ...period, limit: 3, groupBy: "provider" }),
+			}),
+		),
+		GetCostTotals.toLayer(() => Effect.succeed({ key: "0:", value: labTotals(period) })),
+		ListCostBudgets.toLayer(() => Effect.succeed({ budgets: [] })),
+		GithubStatus.toLayer(() => Effect.succeed(GITHUB)),
+		GetCodeReviewAnalytics.toLayer(() => Effect.succeed(ANALYTICS)),
+		ListCodeReviewReviews.toLayer(() =>
+			Effect.succeed({ ...REVIEWS, reviews: Arr.take(REVIEWS.reviews, 3) }),
+		),
+		GetPrReviewSettings.toLayer(() => Effect.succeed(EMPTY_SETTINGS)),
+		ReadInfraSource.toLayer(({ source }) => Effect.succeed(readings[source] ?? { summary: null })),
+		ListDeployments.toLayer(() => Effect.succeed(deploymentsList)),
+		ListTopErrors.toLayer(() => Effect.succeed(TOP_ERRORS)),
+		GetAnalyticsSummary.toLayer(() => Effect.succeed(SUMMARY)),
+		SaveLayout.toLayer(() => Effect.succeed(OverviewMessage.StoredLayout({ ok: true }))),
 		ReadOverviewEntry.toLayer(() => Effect.succeed({ nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })),
 		ResolveOverviewClock.toLayer(() => Effect.succeed(OVERVIEW_NOW)),
 		GetOverviewFacets.toLayer(() => Effect.map(answered(answers.facets), facetsResponse)),
@@ -201,6 +256,7 @@ const fixtureData = (answers: OverviewAnswers) => {
 export const overviewFixtureLayer = (answers: OverviewAnswers) =>
 	Layer.mergeAll(
 		fixtureData(answers),
+		ReadInfraSurfaces.toLayer(() => Effect.void),
 		ShowToast.toLayer(() => Effect.void),
 		Navigate.toLayer(() => Effect.void),
 		Outbox.silent,
@@ -210,11 +266,30 @@ export const overviewFixtureLayer = (answers: OverviewAnswers) =>
 /** The page's props in `orgId` at UTC on a desktop viewport; Clerk mode when the setup card has answers. */
 export const overviewFixtureProps = (orgId: string, search: Search, answers: OverviewAnswers) => ({
 	search,
-	context: fixtureNativeContext({
-		orgId,
-		timeZone: OVERVIEW_TIME_ZONE,
-		requiresSession: answers.setup !== undefined && answers.setup !== null,
-	}),
+	context: {
+		...fixtureNativeContext({
+			orgId,
+			timeZone: OVERVIEW_TIME_ZONE,
+			requiresSession: answers.setup !== undefined && answers.setup !== null,
+		}),
+		...(answers.home
+			? {
+					overviewViewer: {
+						userId: "user_fixture",
+						deployments: true,
+						telemetry: true,
+						budgets: true,
+						reviews: true,
+					},
+					infra: {
+						presence: INFRA_PRESENT,
+						integrations: NO_INTEGRATIONS_CONNECTED,
+						remembered: null,
+						isPresenceFailed: false,
+					},
+				}
+			: undefined),
+	},
 	media: DESKTOP_MEDIA,
 })
 
@@ -248,6 +323,7 @@ export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAn
 	["loading", {}, {}],
 	["facets-loaded", {}, { facets: ok(FACETS) }],
 	["loaded", {}, LOADED],
+	["personalized", {}, { ...LOADED, home: { layout: AUTO, visits: [] } }],
 	["staging", { environment: "staging" }, LOADED],
 	["custom-range", { startTime: "2026-09-30 00:00:00", endTime: "2026-09-30 12:00:00" }, LOADED],
 	["preset", { timePreset: "1h" }, LOADED],

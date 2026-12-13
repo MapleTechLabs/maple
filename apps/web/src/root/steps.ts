@@ -9,6 +9,7 @@ import { Array as Arr, Clock, Effect, Option, Schema, String as Str, Struct } fr
 import { addToast, updateToasts, type ToastStep } from "@maple/views/kit/ToastStack"
 import * as Toast from "@maple/views/kit/toast.helpers"
 import { fromString as urlFromString } from "@/route/url"
+import { homeKey, recordVisit, sectionForRoute } from "../data/overview-layout"
 import type { NavigationToast } from "../page-context"
 import { rendersShell } from "../shell/chrome"
 import { CustomerData } from "../pages/onboarding/model/plan-gate"
@@ -320,6 +321,7 @@ const loadPage =
 				entry,
 				islandKey: `${entry.id}|${key}|${pageContext.orgId}`,
 				orgId: pageContext.orgId,
+				viewer: pageContext.audience === "operator" ? pageContext.overviewViewer : undefined,
 			})),
 		)
 		return Option.match(opened, {
@@ -327,13 +329,14 @@ const loadPage =
 				model.page === null
 					? stay(model)
 					: stay({ ...model, page: null, parked: parkedAfter(model, entries, null) }),
-			onSome: ({ entry, islandKey, orgId }) => {
+			onSome: ({ entry, islandKey, orgId, viewer }) => {
 				if (model.page?.islandKey === islandKey)
 					return stay(
 						model.page.route === model.route
 							? model
 							: { ...model, page: { ...model.page, route: model.route } },
 					)
+				const section = sectionForRoute(model.route._tag)
 				const isNewOrg = model.page === null || !Str.endsWith(`|${orgId}`)(model.page.islandKey)
 				const revived = Arr.findFirst(model.parked, (parked) => parked.islandKey === islandKey)
 				const page = Option.getOrElse(
@@ -356,6 +359,17 @@ const loadPage =
 						: stay(next)
 				return andThen(sourced, (after) =>
 					stay(after, [
+						...(section === null || viewer === undefined || isLabMode()
+							? []
+							: [
+									run(
+										"RecordOverviewVisit",
+										Effect.map(Clock.currentTimeMillis, (nowMs) => {
+											recordVisit(homeKey(orgId, viewer.userId), section, nowMs)
+											return RootMessage.Completed()
+										}),
+									),
+								]),
 						...(isNewOrg ? [run("ReleaseReads", scopeReadsTo(orgId))] : []),
 						...(Option.isSome(revived)
 							? [run("PublishRevived", publishToPage(islandKey, { _tag: "Revived" }))]
