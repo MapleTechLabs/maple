@@ -1,3 +1,4 @@
+import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Option } from "effect"
 
@@ -55,6 +56,8 @@ const WEIGHT = {
 export type TypographyBaseOptions = Readonly<{
 	size?: TypographySize | undefined
 	tone?: TypographyTone | undefined
+	/** Domain status ink, shared with badges and severity indicators. */
+	statusTone?: Tone | undefined
 	weight?: TypographyWeight | undefined
 	/** Monospace. */
 	mono?: boolean | undefined
@@ -83,6 +86,9 @@ export const typographyClass = (options: Omit<TypographyBaseOptions, "as">): str
 		Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.size), (size) => SIZE[size])),
 		Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.tone), (tone) => TONE[tone])),
 		Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.weight), (weight) => WEIGHT[weight])),
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(options.statusTone), (tone) => TONE_TEXT[tone]),
+		),
 		(options.mono ?? false) && "font-mono",
 		(options.numeric ?? false) && "tabular-nums",
 		(options.truncate ?? false) && "truncate",

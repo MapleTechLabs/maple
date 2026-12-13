@@ -1,6 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The lens's rail (Effect UI), as `page/infra/kubernetes/lens/rail-view`: the linked services, worst first. */
+import { TextLink } from "@maple/views/kit/TextLink"
+import { VStack } from "@maple/views/kit/Stack"
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
@@ -11,7 +13,6 @@ import { LaneLink } from "@maple/views/kit/LaneLink"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { severityLevel } from "../kit/format"
@@ -99,15 +100,11 @@ const Unlinked = <M>(h: Html.H<M>, count: number, timeSearch: TimeSearch) =>
 		Typography(h, { size: "2xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
 			"Their spans carry no workload identity, so the lens can't reach their pods.",
 			" ",
-			h.a
-				.attrs({
-					href: hrefOf(AppRoute.InfraKubernetesPods({ search: timeSearch })),
-					class: typographyClass({
-						tone: "primary",
-						className: "hover:underline active:underline",
-					}),
-				})
-				.children("Browse pods directly"),
+			TextLink(h, {
+				href: hrefOf(AppRoute.InfraKubernetesPods({ search: timeSearch })),
+				tone: "primary",
+				weight: "normal",
+			}).children("Browse pods directly"),
 			".",
 		),
 	)
@@ -119,11 +116,8 @@ export const LensRail = <M>(
 	activeService: string | undefined,
 	timeSearch: TimeSearch,
 ) =>
-	h.div
-		.attrs({
-			class: cn("flex h-full flex-col gap-0.5", refreshingClass(state.isWaiting)),
-			"aria-busy": state.isWaiting ? "true" : undefined,
-		})
+	VStack(h, { gap: "0.5", className: cn("h-full", refreshingClass(state.isWaiting)) })
+		.attrs({ "aria-busy": state.isWaiting ? "true" : undefined })
 		.children(
 			Eyebrow(h, { as: "div", className: "flex h-8 items-center px-2" }, ["Services on this cluster"]),
 			...(state.isLoading

@@ -227,7 +227,7 @@ const Ruler = (
 			SpanColumn(h).children("Span"),
 			h.span.class(COL_MODEL).children("Model / target"),
 			h.span.class(COL_TOKENS).children("Tokens"),
-			h.span.class(cn(COL_AXIS, "flex items-center")).children(
+			HStack(h, { as: "span", className: COL_AXIS }).children(
 				...Arr.map(axis.ticks, (tick, index) =>
 					h.span
 						.key(String(tick.fraction))

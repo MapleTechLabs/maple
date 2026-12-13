@@ -126,6 +126,7 @@
 				"maple/instant-state": "error",
 				"maple/no-arbitrary-radius": "error",
 				"maple/no-dimmed-icon": "error",
+				"maple/no-dynamic-utility": "error",
 				"maple/no-raw-shadow": "error",
 				"maple/no-transition-all": "error",
 				"maple/single-tooltip-delay": "error",

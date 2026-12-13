@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** An integration's detail header and its Connect button, as `page/integrations/view-header` and `view`. */
+import { TextLink } from "@maple/views/kit/TextLink"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type * as Policy from "@maple/domain/policy"
@@ -10,8 +11,6 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Schema } from "effect"
 import { type CatalogEntry, catalogEntry, type IntegrationId } from "../model/catalog"
 import { ConnectProvider } from "../model/connect"
@@ -108,21 +107,8 @@ export const IntegrationHeader = <M, R = never>(
 			className: "ml-auto min-w-0 basis-full gap-y-2 sm:shrink-0 sm:basis-auto",
 		}).children(
 			entry.docsUrl !== undefined &&
-				h.a
-					.attrs({
-						href: entry.docsUrl,
-						target: "_blank",
-						rel: "noreferrer",
-						class: hstackClass({
-							gap: "1",
-							inline: true,
-							className: typographyClass({
-								size: "xs",
-								tone: "muted",
-								hoverTone: "foreground",
-							}),
-						}),
-					})
+				TextLink(h, { href: entry.docsUrl, tone: "muted", size: "xs" })
+					.attrs({ target: "_blank", rel: "noreferrer" })
 					.children("Docs", Icon(h, "ExternalLinkIcon", { size: 12 })),
 			...(connected !== null ? (slots.actions ?? []) : []),
 			overview?.kind === "available" && slots.connect !== undefined ? slots.connect : null,

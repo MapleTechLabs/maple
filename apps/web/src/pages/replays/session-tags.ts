@@ -31,15 +31,15 @@ export const SESSION_TAG_DESCRIPTIONS = {
 
 /** Pill colours: the ok green for the sessions worth opening, a chart hue per
  *  noise tier, neutral for bots and idle tabs, and two more chart hues for the visitor traits. */
-export const SESSION_TAG_STYLES = {
-	engaged: "bg-severity-info-a2 text-severity-info",
-	glance: "bg-chart-2/12 text-chart-2",
-	idle: "bg-muted text-muted-foreground",
-	bounce: "bg-chart-1/12 text-chart-1",
-	bot: "bg-muted text-muted-foreground",
-	signed_in: "bg-chart-5/12 text-chart-5",
-	new_visitor: "bg-chart-4/12 text-chart-4",
-} satisfies Record<SessionTag, string>
+export const SESSION_TAG_VARIANT = {
+	engaged: "info",
+	glance: "chart-2",
+	idle: "muted",
+	bounce: "chart-1",
+	bot: "muted",
+	signed_in: "chart-5",
+	new_visitor: "chart-4",
+} as const satisfies Record<SessionTag, string>
 
 /** Dot colour per tag, for places too small for a pill. */
 export const SESSION_TAG_DOTS = {

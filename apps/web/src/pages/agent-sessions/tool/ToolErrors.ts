@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
-import { TONE_FILL, TONE_TEXT } from "@maple/ui/lib/tone"
+import { TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import {
 	commonErrorPrefix,
@@ -149,7 +149,8 @@ const errorRow = (
 							Badge(h, {
 								variant: "meta",
 								size: "xs",
-								className: cn("px-1.5", TONE_TEXT.crit),
+								className: "px-1.5",
+								textTone: "crit",
 							}).children(row.errorType),
 						]
 					: [],

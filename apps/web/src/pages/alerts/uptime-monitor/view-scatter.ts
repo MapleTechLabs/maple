@@ -10,10 +10,9 @@ import { cn } from "@maple/ui/lib/utils"
 import type { View } from "effect/ui"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { formatAlertDateTime } from "@maple/web-data/alerts/form-utils"
 import { styleText } from "@maple/views/kit/style-text"
 import { Number as Num, DateTime, Array as Arr, Option } from "effect"
@@ -176,13 +175,13 @@ const formatPhaseMs = (ms: number): string => (ms < 10 ? `${ms.toFixed(1)} ms` :
 const HoverCard = (h: H, sample: CheckSample, domain: Domain, timeZone: string) => {
 	const left = Num.multiply(share(toEpochMs(sample.at), domain), 100)
 	const result = sample.statusCode === null ? (sample.ok ? "Passed" : "Failed") : String(sample.statusCode)
-	return h.div
-		.class(
-			cn(
-				"pointer-events-none absolute top-1 z-30 flex w-48 flex-col gap-1 rounded-md border bg-popover px-2.5 py-2 text-xs shadow-popup",
-				left > 60 ? "-translate-x-full -ml-2" : "ml-2",
-			),
-		)
+	return VStack(h, {
+		gap: "1",
+		className: cn(
+			"pointer-events-none absolute top-1 z-30 w-48 rounded-md border bg-popover px-2.5 py-2 text-xs shadow-popup",
+			left > 60 ? "-translate-x-full -ml-2" : "ml-2",
+		),
+	})
 		.attr("style", styleText({ left: `${left}%` }))
 		.children(
 			Typography(h, { tone: "muted" }).children(formatAlertDateTime(sample.at, timeZone)),
@@ -284,11 +283,8 @@ export const ChecksScatterPanel = (h: H, v: UptimeView) => {
 			),
 		}),
 		UptimePanelBody(h).children(
-			h.div
-				.attrs({
-					"aria-busy": v.isStatsRefreshing ? "true" : undefined,
-					class: cn(vstackClass({ gap: "2" }), refreshingClass(v.isStatsRefreshing)),
-				})
+			VStack(h, { gap: "2", className: refreshingClass(v.isStatsRefreshing) })
+				.attrs({ "aria-busy": v.isStatsRefreshing ? "true" : undefined })
 				.children(
 					HStack(h, { align: "stretch", className: "h-56 pt-2 pr-3" }).children(
 						h.div

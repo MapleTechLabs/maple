@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's repository list (Effect UI): search, review filter, a switch and Configure per row. */
+import { DividedList } from "@maple/views/kit/Rule"
 import type { GithubRepoSummary } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { countLabel, pluralize } from "@maple/ui/lib/format"
@@ -233,16 +234,16 @@ export const RepositoryList = <M>(h: Html.H<M>, options: RepoListOptions<M>) => 
 						options.onShowAll,
 					),
 				)
-			: h.ul
-					.class(
-						cn(
-							"max-h-[min(36rem,65vh)] divide-y overflow-y-auto",
-							// A long list fades at the fold; the padding clears the last row once scrolled to it.
-							visible.length > FOLD_ROWS &&
-								"pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]",
-						),
-					)
-					.children(Arr.map(visible, (repo) => RepositoryRow(h, repo, options))),
+			: DividedList(h, {
+					as: "ul",
+					bordered: false,
+					className: cn(
+						"max-h-[min(36rem,65vh)] overflow-y-auto",
+						// A long list fades at the fold; the padding clears the last row once scrolled to it.
+						visible.length > FOLD_ROWS &&
+							"pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]",
+					),
+				}).children(Arr.map(visible, (repo) => RepositoryRow(h, repo, options))),
 		visible.length > 0 &&
 			visible.length < repositories.length &&
 			h.div

@@ -3,14 +3,14 @@
 /** The session page's quiet states: loading, failed, not found, and a large session's load indicator. */
 import * as Num from "effect/Number"
 import type { Html } from "effect/ui/html"
-import { cn } from "@maple/ui/lib/utils"
+import { typographyClass } from "@maple/views/kit/typography.helpers"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
 import { Skeleton, SkeletonList } from "@maple/views/kit/Skeleton"
 import { Spinner } from "@maple/views/kit/Spinner"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { makeClientErrorBody } from "@maple/web-data/lib/error-messages"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
@@ -81,8 +81,8 @@ export type LoadIndicatorOptions<M> = Readonly<{
 export const LoadIndicator = <M>(h: Html.H<M>, options: LoadIndicatorOptions<M>) => {
 	const { progress, totals } = options
 	if (progress.phase === "failed")
-		return h.div
-			.attrs({ "data-testid": "session-load-indicator", class: cn("flex", options.className) })
+		return HStack(h, { align: "stretch", className: options.className })
+			.attrs({ "data-testid": "session-load-indicator" })
 			.children(
 				ErrorState(h, { failure: REST_LOAD_FAILURE, variant: "quiet", onRetry: options.onRetry }),
 			)
@@ -97,12 +97,12 @@ export const LoadIndicator = <M>(h: Html.H<M>, options: LoadIndicatorOptions<M>)
 		total === undefined || total <= 0
 			? undefined
 			: Num.ReducerMin.combine(1, Num.divideUnsafe(loaded, total))
-	return h.div
-		.attrs({
-			"data-testid": "session-load-indicator",
-			"aria-live": "polite",
-			class: cn("flex min-w-0 flex-col gap-1 text-xs text-muted-foreground", options.className),
-		})
+	return VStack(h, {
+		gap: "1",
+		shrink: true,
+		className: typographyClass({ size: "xs", tone: "muted", className: options.className }),
+	})
+		.attrs({ "data-testid": "session-load-indicator", "aria-live": "polite" })
 		.children(
 			HStack(h, { gap: "2" }).children(
 				Spinner(h, "shrink-0", 12),

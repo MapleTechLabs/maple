@@ -2,7 +2,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Small pieces the session views share: the disclosure chevron, the Failed tag, the filtered-out empty state. */
 import type { Html } from "effect/ui/html"
-import { TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
@@ -26,7 +25,7 @@ export const DisclosureChevron = <M>(
 }
 
 export const FailedBadge = <M>(h: Html.H<M>, label: string = "Failed") =>
-	Badge(h, { variant: "tag", className: TONE_SOFT.crit }).children(label)
+	Badge(h, { variant: "tag", softTone: "crit" }).children(label)
 
 /** The flow or waterfall when the search and span toggle exclude every span. */
 export const SpansFilteredEmpty = (h: Html.H<Msg>) =>

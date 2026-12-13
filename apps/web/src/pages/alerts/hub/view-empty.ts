@@ -4,11 +4,7 @@ import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { cn } from "@maple/ui/lib/utils"
 import { cardButtonClass } from "@maple/views/kit/card-button.helpers"
 import { alertsHref, createHref } from "../../../kit/alert-links"
-import {
-	ALERT_TEMPLATES,
-	type AlertTemplate,
-	type AlertTemplateId,
-} from "../model/shared/templates"
+import { ALERT_TEMPLATES, type AlertTemplate, type AlertTemplateId } from "../model/shared/templates"
 import { Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
@@ -149,9 +145,11 @@ const templateTile = <M>(h: Html.H<M>, template: AlertTemplate, serviceName: str
 		.attr("href", createHref({ template: template.id, serviceName }))
 		.children(
 			HStack(h, { gap: "2" }).children(
-				h.span
-					.class(cn("flex size-6 shrink-0 items-center justify-center rounded-md", tone?.glyph))
-					.children(Icon(h, template.icon, { size: 14 })),
+				HStack(h, {
+					as: "span",
+					justify: "center",
+					className: cn("size-6 shrink-0 rounded-md", tone?.glyph),
+				}).children(Icon(h, template.icon, { size: 14 })),
 				Typography(h, { size: "sm", weight: "medium" }).children(template.title),
 			),
 			InlineCode(h, { size: "2xs", tone: "muted", className: "self-start" }).children(template.summary),

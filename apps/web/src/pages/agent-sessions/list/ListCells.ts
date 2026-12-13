@@ -18,7 +18,6 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Measure, NIL_VALUE } from "@maple/views/kit/Values"
 import { RowLink } from "@maple/views/kit/Table"
 import type { IconName } from "@maple/views/kit/icon.helpers"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import { type DetectedModel, modelTitle } from "../model/kit/detected-models"
@@ -80,13 +79,8 @@ const SessionCell = <M>(h: Html.H<M>, row: DisplayRow, context: RowContext) => {
 	return h.div.class("min-w-0").children(
 		RowLink(h, { href }).attrs({ "aria-hidden": "true", tabindex: "-1" }),
 		HStack(h, { gap: "2", shrink: true }).children(
-			h.span
-				.attrs({
-					"aria-label": vendor,
-					class: hstackClass({ className: "shrink-0" }),
-					...trigger(vendor),
-					role: "img",
-				})
+			HStack(h, { as: "span", className: "shrink-0" })
+				.attrs({ "aria-label": vendor, ...trigger(vendor), role: "img" })
 				.children(
 					Icon(h, vendorIcon(row.vendorId), {
 						size: 16,

@@ -81,7 +81,7 @@ export const workloadRow = <R extends RowBase, S extends string>(
 	const { row } = options
 	return DataTableRowLink(h, workloadHref(row.service, row.keys, options.timeSearch)).children(
 		healthDot(h, options.spec, rowHealth(options.rules, row)),
-		h.div.class(cn(NAME, hstackClass({ gap: "3" }))).children(
+		HStack(h, { gap: "3", className: NAME }).children(
 			GcpServiceIcon(h, { service: row.service, databaseVersion: row.engine }),
 			Spaced(h, { space: "0.5", fill: true }).children(
 				Typography(h, {
@@ -140,7 +140,12 @@ const VOLUME_NUMBER_SLOT = "w-[56px] shrink-0"
 /** The head over a `volumeCell` column: its label ends where the right-aligned counts end. */
 export const volumeHead = (h: H, label: string, hidden?: string) =>
 	DivTableHead(h, { className: cn(hstackClass(VOLUME_CELL), hidden) }).children(
-		h.span.class(cn(VOLUME_NUMBER_SLOT, "flex justify-end whitespace-nowrap")).children(label),
+		HStack(h, {
+			as: "span",
+			justify: "end",
+			align: "stretch",
+			className: cn(VOLUME_NUMBER_SLOT, "whitespace-nowrap"),
+		}).children(label),
 	)
 
 export const volumeCell = (

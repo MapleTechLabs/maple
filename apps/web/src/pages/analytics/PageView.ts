@@ -17,7 +17,7 @@ import { Number as Num, Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { activeFilterChips } from "./model/filters"
 import { PRESET_VALUES, type PresetValue } from "../../kit/time-controls"
-import { underlineTabClass } from "../../kit/underline-tabs"
+import { UnderlineTabLink } from "../../kit/LinkTabStrip"
 import { AppRoute, hrefOf } from "../../route"
 import { DashboardPage, type RailSheets } from "../../kit/DashboardPage"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
@@ -42,14 +42,16 @@ const LiveBadge = (h: H, model: Model) => {
 	const count = isIdentified ? live.visitors : live.sessions
 	const minutes = Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(live.windowSeconds, 60), 0))
 	const noun = pluralize(count, isIdentified ? "visitor" : "session")
-	return h.span
-		.attrs({
-			class: cn(
-				"inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium tabular-nums",
-				count > 0 ? cn(TONE_SOFT.ok, TONE_BORDER.ok) : "border-border-subtle text-muted-foreground",
-			),
-			title: `${count} ${noun} active in the last ${minutes} ${pluralize(minutes, "minute")}`,
-		})
+	return HStack(h, {
+		as: "span",
+		inline: true,
+		gap: "1.5",
+		className: cn(
+			"h-8 rounded-md border px-2.5 text-xs font-medium tabular-nums",
+			count > 0 ? cn(TONE_SOFT.ok, TONE_BORDER.ok) : "border-border-subtle text-muted-foreground",
+		),
+	})
+		.attrs({ title: `${count} ${noun} active in the last ${minutes} ${pluralize(minutes, "minute")}` })
 		.children(
 			count > 0 ? StatusDot(h, { tone: "ok" }) : StatusDot(h),
 			h.span
@@ -105,18 +107,17 @@ const Tabs = (h: H, model: Model) => {
 				const isCurrent = tab === active
 				// TanStack's partial search match: Overview's link (no `tab`) matches every tab.
 				const isLinkActive = tab === "overview" || isCurrent
-				return h.a
+				return UnderlineTabLink(h, {
+					href: hrefOf(
+						AppRoute.Analytics({
+							search: { ...model.search, tab: tab === "overview" ? undefined : tab },
+						}),
+					),
+					isCurrent,
+					isLinkActive,
+				})
 					.key(tab)
-					.attrs({
-						"aria-current": isCurrent ? "page" : undefined,
-						class: cn(underlineTabClass(isCurrent), isLinkActive && "active"),
-						"data-status": isLinkActive ? "active" : undefined,
-						href: hrefOf(
-							AppRoute.Analytics({
-								search: { ...model.search, tab: tab === "overview" ? undefined : tab },
-							}),
-						),
-					})
+					.attrs({ "aria-current": isCurrent ? "page" : undefined })
 					.children(TabLabel(h, TAB_LABELS[tab]))
 			}),
 		)

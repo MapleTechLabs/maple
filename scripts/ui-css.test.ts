@@ -58,3 +58,24 @@ test("colour checks skip comments, relative colours, fragment references and mas
 	`).map(({ line }) => line),
 	).toEqual([7, 8])
 })
+
+test("longhand animation counts apply per animation in either declaration order", () => {
+	expect(
+		checkCss(`
+ .loader { animation-duration: 2s; animation-iteration-count: infinite; }
+ .other { animation-iteration-count: infinite, 1; animation-duration: 2s, 200ms; }
+ .mixed { animation-duration: 1s; animation-iteration-count: infinite, 1; }
+ .finite { animation-duration: 2s; }
+ `).map(({ line }) => line),
+	).toEqual([4, 5])
+})
+
+test("percentage corners are raw but colour names inside text and URLs are not colours", () => {
+	expect(
+		checkCss(`
+ .icon { background: url(/img/blue.svg) url("red.svg#abc") white; }
+ .title { font-family: "Red Hat Text"; content: 'black'; }
+ .dot { border-radius: 50%; }
+ `).map(({ message }) => message),
+	).toEqual(["Use a colour token for white", "Use a radius token for corners"])
+})

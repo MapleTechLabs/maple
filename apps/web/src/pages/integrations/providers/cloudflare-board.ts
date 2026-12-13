@@ -147,7 +147,7 @@ const ResourceRow = (
 					"hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none",
 				),
 			}).children(...body)
-		: h.div.class(rowClass).children(...body)
+		: HStack(h, { align: "start", className: rowClass }).children(...body)
 }
 
 interface Decorated {

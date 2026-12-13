@@ -3,8 +3,6 @@
 /** `/org-required`'s header and form: the name, the region, and the orgs the user could open instead. */
 import type { Html } from "effect/ui/html"
 import { MapleRegion } from "@maple/domain/organization-regions"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Grid } from "@maple/views/kit/Grid"
 import { Icon } from "@maple/views/kit/Icon"
@@ -203,8 +201,8 @@ export const Form = (
 			showRegions && RegionField(h, model),
 			VStack(h, { gap: "3" }).children(
 				model.errorMessage !== null &&
-					h.p
-						.attrs({ role: "alert", class: cn("text-xs", TONE_TEXT.crit) })
+					Typography(h, { as: "p", size: "xs", tone: "error" })
+						.attrs({ role: "alert" })
 						.children(model.errorMessage),
 				Button(
 					h,

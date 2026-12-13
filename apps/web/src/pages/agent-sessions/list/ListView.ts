@@ -1,11 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions`' view: the rail, the tabs, the toolbar and the sessions table, from the page's reads. */
+import { HStack } from "@maple/views/kit/Stack"
 import type { Html } from "effect/ui/html"
 import type { AiEvaluatorSummary, AiSessionDetailsItem } from "@maple/domain/http"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
-import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -152,11 +152,8 @@ const Toolbar = (h: H, model: ListModel, search: ListProps["search"], state: Too
 			onClear: Msg.ChangedSearchInput({ value: "" }),
 		}),
 		trailing: [
-			h.div
-				.attrs({
-					"aria-busy": state.isWaiting ? "true" : undefined,
-					class: cn("flex flex-wrap items-center gap-4", refreshingClass(state.isWaiting)),
-				})
+			HStack(h, { wrap: true, gap: "4", className: refreshingClass(state.isWaiting) })
+				.attrs({ "aria-busy": state.isWaiting ? "true" : undefined })
 				.children(
 					state.sessionCount !== undefined && Count(h, state.sessionCount, state.totalCount),
 					Label(h, { className: "cursor-pointer text-xs sm:text-xs" })

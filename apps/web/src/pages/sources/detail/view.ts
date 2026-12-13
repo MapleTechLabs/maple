@@ -22,10 +22,9 @@ import { focusIdOf, hasToken, integrationPlatformOf, sourceHref } from "../model
 import { ingestionHref } from "../../settings/ingest-rule/hrefs"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailTitle } from "../../../kit/DetailHeader"
-import { UnderlineTabLabel, UnderlineTabStrip } from "../../../kit/LinkTabStrip"
+import { UnderlineTabLabel, UnderlineTabLink, UnderlineTabStrip } from "../../../kit/LinkTabStrip"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { PlatformTile, SourceStatusBadge } from "../../../kit/SourceParts"
-import { underlineTabClass } from "../../../kit/underline-tabs"
 import { SetupPanel } from "../SetupPanel"
 import { canManageOf, foundOf, grantsOf, shownTabsOf, SourceDetailDef, sourceIdOf, tabOf } from "./def"
 import type { SourceDetailModel, SourceDetailProps } from "./def"
@@ -64,15 +63,16 @@ const Tabs = (h: H, shown: ReadonlyArray<SourceTab>, source: V2Source, active: S
 	UnderlineTabStrip(h, "Source sections").children(
 		...Arr.map(shown, (tab) => {
 			const isActive = tab === active
-			return h.a
+			return UnderlineTabLink(h, {
+				href: sourceHref(source, tab),
+				isCurrent: isActive,
+				isLinkActive: isActive,
+			})
 				.key(tab)
 				.attrs({
-					href: sourceHref(source, tab),
 					role: "tab",
 					"aria-selected": isActive ? "true" : "false",
 					"aria-current": isActive ? "page" : undefined,
-					"data-status": isActive ? "active" : undefined,
-					class: `${underlineTabClass(isActive)}${isActive ? " active" : ""}`,
 				})
 				.children(UnderlineTabLabel(h, TAB_LABELS[tab]))
 		}),

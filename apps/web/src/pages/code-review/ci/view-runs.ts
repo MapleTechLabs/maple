@@ -3,8 +3,6 @@
 /** The CI tab's runs list (Effect UI): its pages, each run's meta and failed jobs, and its footer. */
 import type { CodeReviewCiRun } from "@maple/domain/http"
 import { formatDuration } from "@maple/ui/lib/format"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -75,7 +73,9 @@ const FailedJobs = (h: H, run: CodeReviewCiRun) => {
 				.key(job.job)
 				.children(
 					jobUrl === null
-						? h.span.class(cn("shrink-0 font-medium", TONE_TEXT.crit)).children(job.job)
+						? Typography(h, { weight: "medium", tone: "error", className: "shrink-0" }).children(
+								job.job,
+							)
 						: TextLink(h, {
 								href: jobUrl,
 								tone: "error",

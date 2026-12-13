@@ -30,6 +30,8 @@ export const rows = <T>(count: number, row: (index: number) => T): ReadonlyArray
 
 /** A badge-sized bar: a result or state chip that has not loaded (the class, for a skeleton column). */
 export const CHIP_BAR = "h-5 w-16 rounded-md"
+export const AvatarBar = <M>(h: Html.H<M>) => Bar(h, "size-4 shrink-0 rounded-full")
+
 export const ChipBar = <M>(h: Html.H<M>) => Bar(h, CHIP_BAR)
 
 export const Bar = <M>(h: Html.H<M>, className: string) =>
@@ -37,7 +39,7 @@ export const Bar = <M>(h: Html.H<M>, className: string) =>
 
 /** A bar centred in a line box as tall as the text it stands in for. */
 export const Line = <M>(h: Html.H<M>, lineClass: string, barClass: string, className?: string) =>
-	h.span.class(cn("flex items-center", lineClass, className)).children(Bar(h, barClass))
+	HStack(h, { as: "span", className: cn(lineClass, className) }).children(Bar(h, barClass))
 
 /** A bar that sits inline in a text slot (a stat value, a subline). */
 const InlineBar = <M>(h: Html.H<M>, className: string) => Bar(h, cn("inline-block align-middle", className))
@@ -166,7 +168,7 @@ const RepositoryRows = <M>(h: Html.H<M>, title: string) =>
 		VStack(h, { as: "ul" }).children(
 			rows(5, (index) =>
 				HStack(h, { gap: "2.5", align: "center", as: "li", className: "h-8 py-1.5" }).children(
-					Bar(h, "size-4 shrink-0 rounded-full"),
+					AvatarBar(h),
 					h.span
 						.class("min-w-0 flex-1")
 						.children(Bar(h, cn("h-3", pick(TITLE_WIDTHS, Num.increment(index))))),

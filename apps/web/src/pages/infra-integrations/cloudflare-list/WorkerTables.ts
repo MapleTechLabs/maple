@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Cloudflare Worker and queue tables (Effect UI), as the Foldkit `view-tables`. */
+import { HStack } from "@maple/views/kit/Stack"
 import type { Html } from "effect/ui/html"
 import { errorRateClass } from "@maple/ui/lib/error-rate"
 import { EMPTY_VALUE, formatBytes, formatErrorRate, formatLatency, formatNumber } from "@maple/ui/lib/format"
@@ -9,7 +10,6 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import type { QueueRow } from "../model/cloudflare/data"
 import {
@@ -144,8 +144,6 @@ export const WorkerTable = <M>(
 			: Arr.map(options.rows, (row) => WorkerRowView(h, row, options.accounts)),
 	)
 
-const QUEUE_ROW = hstackClass({ gap: "4", className: stripClass("hoverRow") })
-
 const NumCell = <M>(h: Html.H<M>, value: string, hidden?: boolean) =>
 	Typography(h, {
 		as: "div",
@@ -186,9 +184,8 @@ export const QueueTable = <M>(
 		sorted.length === 0
 			? [DataTableEmpty(h, ["No queue activity in this window"])]
 			: Arr.map(sorted, (queue) =>
-					h.div
+					HStack(h, { gap: "4", className: stripClass("hoverRow") })
 						.key(queue.serviceName)
-						.class(QUEUE_ROW)
 						.children(
 							h.div
 								.class(

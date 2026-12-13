@@ -134,13 +134,15 @@ const authorLabel = (h: H, actor: ActorDocument | null): ReadonlyArray<View.Cont
 	if (actor === null) return []
 	const identity = resolveActorIdentity(actor)
 	return [
-		h.span
-			.class(
-				cn(
-					"inline-flex items-center gap-1 text-2xs",
-					identity.kind === "agent" ? AGENT_ACCENT.text : "text-muted-foreground",
-				),
-			)
+		HStack(h, {
+			as: "span",
+			inline: true,
+			gap: "1",
+			className: cn(
+				"text-2xs",
+				identity.kind === "agent" ? AGENT_ACCENT.text : "text-muted-foreground",
+			),
+		})
 			.attr("title", !(identity.detail === null) ? identity.detail : undefined)
 			.children(IdentityAvatar(h, identity), identity.name),
 	]
@@ -188,7 +190,7 @@ const messageRow = (
 											size: "xs",
 											mono: true,
 											weight: "normal",
-											className: AGENT_ACCENT.soft,
+											variant: "agent",
 										})
 											.attr("title", identity?.detail ? identity.detail : undefined)
 											.children(identity?.detail ?? "agent"),

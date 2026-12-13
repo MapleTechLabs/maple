@@ -157,9 +157,8 @@ const bySpend = <T extends Usage>(rows: ReadonlyArray<T>): ReadonlyArray<T> => A
 type ModelUsage = VercelAiGatewayResponse["models"][number]
 
 const ModelRow = <M>(h: H<M>, model: ModelUsage) =>
-	h.div
+	HStack(h, { gap: "4", className: ROW_CLASS })
 		.key(`${model.provider}:${model.model}`)
-		.class(ROW_CLASS)
 		.children(
 			HStack(h, { align: "baseline", gap: "2", grow: true, className: "w-0 min-w-[220px]" }).children(
 				Typography(h, {
@@ -229,9 +228,8 @@ export const AiGatewayProjectsTable = <M>(
 		[ColumnHead<M>(h, { label: "Project", width: "w-0 flex-1 min-w-[220px]" }), ...usageHeads(h)],
 		Arr.map(bySpend(projects), (project) =>
 			project.projectId === ""
-				? h.div
+				? HStack(h, { gap: "4", className: ROW_CLASS })
 						.key("")
-						.class(ROW_CLASS)
 						.children(name(""), ...UsageCells(h, project))
 				: DataTableRowLink(h, projectHref(project.projectId, time))
 						.key(project.projectId)

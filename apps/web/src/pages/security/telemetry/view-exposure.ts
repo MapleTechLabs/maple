@@ -241,14 +241,13 @@ const catchAllPanel = (h: H, services: ReadonlyArray<CatchAllService>) =>
 /** Answered probes alarm only where a success means something leaked; WordPress probes do not. */
 const answeredCell = (h: H, row: CategoryRow) => {
 	const isAlarming = row.category?.critical === true && row.answered > 0
-	return h.span
-		.class(
-			cn(
-				"inline-flex items-center justify-end gap-1.5 tabular-nums",
-				isAlarming ? "text-severity-error" : "text-muted-foreground",
-			),
-		)
-		.children(isAlarming ? [StatusDot(h, { tone: "crit" })] : [], count(row.answered))
+	return HStack(h, {
+		as: "span",
+		inline: true,
+		justify: "end",
+		gap: "1.5",
+		className: cn("tabular-nums", isAlarming ? "text-severity-error" : "text-muted-foreground"),
+	}).children(isAlarming ? [StatusDot(h, { tone: "crit" })] : [], count(row.answered))
 }
 
 const categoriesPanel = (h: H, rows: ReadonlyArray<CategoryRow>) =>

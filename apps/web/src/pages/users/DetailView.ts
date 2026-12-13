@@ -11,7 +11,7 @@ import {
 	formatPercent,
 } from "@maple/ui/lib/format"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
-import { TONE_SOFT, type Tone } from "@maple/ui/lib/tone"
+import { type Tone } from "@maple/ui/lib/tone"
 import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -793,7 +793,8 @@ const activityRow = <M>(h: Html.H<M>, item: ActivityItem, timeZone: string) =>
 			HStack(h, { gap: "2", className: "min-w-0" }).children(
 				Badge(h, {
 					variant: "tag",
-					className: cn("shrink-0", TONE_SOFT[KIND_TONE[item.kind]]),
+					className: "shrink-0",
+					softTone: KIND_TONE[item.kind],
 				}).children(KIND_LABEL[item.kind]),
 				Typography(h, { size: "xs", weight: "medium", truncate: true }).children(item.title),
 			),

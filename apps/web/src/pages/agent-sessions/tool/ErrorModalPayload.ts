@@ -78,18 +78,10 @@ const payloadLineView = (h: H, line: PayloadLine) =>
 						'"',
 						h.span.class("opacity-80").children("missing, required"),
 					)
-				: h.span
-						.class(
-							cn(
-								"whitespace-pre-wrap break-words",
-								line.highlight
-									? "text-foreground"
-									: line.folded !== undefined
-										? "text-muted-foreground"
-										: "text-foreground-soft",
-							),
-						)
-						.children(line.text),
+				: Typography(h, {
+						tone: line.highlight ? "foreground" : line.folded !== undefined ? "muted" : "soft",
+						className: "whitespace-pre-wrap break-words",
+					}).children(line.text),
 			line.folded === undefined
 				? []
 				: [Badge(h, { variant: "muted", size: "xs", className: "ml-2" }).children(line.folded)],

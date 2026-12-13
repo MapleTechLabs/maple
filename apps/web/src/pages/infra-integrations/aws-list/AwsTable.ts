@@ -124,9 +124,7 @@ const tracedCell: Cell = (h, view, context) => {
 	const service = tracedAs(context.traced, view)
 	return service === null
 		? h.span.class(MUTED).children("not traced")
-		: InlineCode(h, { className: typographyClass({ size: "2xs", truncate: true }) }).children(
-				service.serviceName,
-			)
+		: InlineCode(h, { size: "2xs", className: "truncate" }).children(service.serviceName)
 }
 
 const perMinuteText = (view: ResourceView, key: string, context: TableContext) => {
@@ -367,7 +365,7 @@ const row = <M>(h: Html.H<M>, view: ResourceView, context: TableContext, showTra
 	)
 		.key(encodeJson(view.keys))
 		.children(
-			h.div.class(cn("flex items-start gap-2.5", NAME_WIDTH)).children(
+			HStack(h, { align: "start", gap: "2.5", className: NAME_WIDTH }).children(
 				// Idle is a hollow ring, as on GCP: nothing wrong, nothing running.
 				view.health === "idle"
 					? StatusDot(h, { tone: "custom", className: "mt-1.5 border border-foreground-subtle" })
@@ -400,9 +398,10 @@ const row = <M>(h: Html.H<M>, view: ResourceView, context: TableContext, showTra
 				),
 			),
 			...Arr.map(columnsOf(view.kind, showTraced), (column) =>
-				h.div
-					.class(cn("flex", column.width, column.hidden, column.align === "right" && "justify-end"))
-					.children(column.cell(h, view, context)),
+				HStack(h, {
+					align: "stretch",
+					className: cn(column.width, column.hidden, column.align === "right" && "justify-end"),
+				}).children(column.cell(h, view, context)),
 			),
 		)
 

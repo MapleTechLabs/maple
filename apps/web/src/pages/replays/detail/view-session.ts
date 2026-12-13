@@ -14,7 +14,7 @@ import { DetailRailField, DetailRailGroup, DetailRailRow } from "@maple/views/ki
 import { Icon } from "@maple/views/kit/Icon"
 import { SegmentedBar } from "@maple/views/kit/Meter"
 import { ScrollRegion } from "@maple/views/kit/ScrollRegion"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
@@ -62,34 +62,33 @@ const link = (h: H, href: string, text: string, className: string, tooltip: stri
 	h.a.attrs({ href, class: className, ...tooltipTrigger(tooltip) }).children(text)
 
 const stat = (h: H, iconName: IconName, label: string, count: number, isDanger = false) =>
-	h.div
-		.class(
-			cn(
-				"flex flex-col gap-0.5 rounded-md border border-border-subtle bg-surface-sunken px-2 py-1.5",
-				isDanger && "border-severity-error-a3 bg-severity-error-a1",
-			),
-		)
-		.children(
-			HStack(h, {
-				gap: "1",
-				align: "center",
-				as: "span",
-				className: typographyClass({ size: "3xs", tone: "muted" }),
-			}).children(
-				Icon(h, iconName, {
-					className: cn("size-3 shrink-0", isDanger && "text-severity-error"),
-				}).attr("aria-hidden", "true"),
-				Typography(h, { truncate: true }).children(label),
-			),
-			h.span
-				.class(
-					cn(
-						typographyClass({ size: "sm", weight: "semibold", numeric: true }),
-						isDanger ? "text-severity-error" : "text-foreground",
-					),
-				)
-				.children(String(count)),
-		)
+	VStack(h, {
+		gap: "0.5",
+		className: cn(
+			"rounded-md border border-border-subtle bg-surface-sunken px-2 py-1.5",
+			isDanger && "border-severity-error-a3 bg-severity-error-a1",
+		),
+	}).children(
+		HStack(h, {
+			gap: "1",
+			align: "center",
+			as: "span",
+			className: typographyClass({ size: "3xs", tone: "muted" }),
+		}).children(
+			Icon(h, iconName, {
+				className: cn("size-3 shrink-0", isDanger && "text-severity-error"),
+			}).attr("aria-hidden", "true"),
+			Typography(h, { truncate: true }).children(label),
+		),
+		h.span
+			.class(
+				cn(
+					typographyClass({ size: "sm", weight: "semibold", numeric: true }),
+					isDanger ? "text-severity-error" : "text-foreground",
+				),
+			)
+			.children(String(count)),
+	)
 
 const legend = (h: H, swatch: string, label: string, text: string) =>
 	HStack(h, { gap: "1.5", as: "span" }).children(
@@ -380,9 +379,9 @@ const context = (h: H, model: SessionView, session: ReplayDetail) => {
 					row(h, { icon: "EyeIcon", label: "Recording" }, [
 						HStack(h, { gap: "1.5", align: "center", as: "span", className: "text-xs" }).children(
 							StatusDot(h, { tone: recorded ? "ok" : "neutral" }),
-							h.span
-								.class(recorded ? "text-foreground" : "text-muted-foreground")
-								.children(recorded ? "Complete" : "Not recorded"),
+							Typography(h, { tone: recorded ? "foreground" : "muted" }).children(
+								recorded ? "Complete" : "Not recorded",
+							),
 						),
 					]),
 				],

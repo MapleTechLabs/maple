@@ -13,7 +13,6 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Array as Arr, Order, String as Str } from "effect"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -104,30 +103,26 @@ export const FindingRow = <M>(h: Html.H<M>, finding: Finding, time: TimeSearch) 
 	)
 
 const FindingRowLoading = <M>(h: Html.H<M>) =>
-	h.div
-		.class(cn(hstackClass({ gap: "4", className: "px-4 py-3" }), FINDINGS_ROW_CLASS))
-		.children(
-			Skeleton(h, { className: "size-2 shrink-0 rounded-full" }),
-			HStack(h, { align: "center", as: "span", className: "shrink-0 @min-[480px]/page:w-32" }).children(
-				Skeleton(h, { className: "h-3 w-3.5 @min-[480px]/page:w-20" }),
-			),
-			VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
-				Skeleton(h, { className: "my-0.5 h-4 w-64 max-w-full" }),
-				Skeleton(h, { className: "my-0.5 h-3 w-40 max-w-full" }),
-			),
-		)
+	HStack(h, { gap: "4", className: cn("px-4 py-3", FINDINGS_ROW_CLASS) }).children(
+		Skeleton(h, { className: "size-2 shrink-0 rounded-full" }),
+		HStack(h, { align: "center", as: "span", className: "shrink-0 @min-[480px]/page:w-32" }).children(
+			Skeleton(h, { className: "h-3 w-3.5 @min-[480px]/page:w-20" }),
+		),
+		VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
+			Skeleton(h, { className: "my-0.5 h-4 w-64 max-w-full" }),
+			Skeleton(h, { className: "my-0.5 h-3 w-40 max-w-full" }),
+		),
+	)
 
 /** A source we couldn't read is not an all-clear, so it gets a row of its own. */
 const FindingRowError = <M>(h: Html.H<M>, id: SourceId) =>
-	h.div
-		.class(cn(hstackClass({ gap: "4", className: "px-4 py-3" }), FINDINGS_ROW_CLASS))
-		.children(
-			StatusDot(h, { tone: "neutral", size: "lg" }),
-			SourceLabel(h, id),
-			Typography(h, { size: "sm", tone: "muted" }).children(
-				"Couldn't check this source. Its page shows the error.",
-			),
-		)
+	HStack(h, { gap: "4", className: cn("px-4 py-3", FINDINGS_ROW_CLASS) }).children(
+		StatusDot(h, { tone: "neutral", size: "lg" }),
+		SourceLabel(h, id),
+		Typography(h, { size: "sm", tone: "muted" }).children(
+			"Couldn't check this source. Its page shows the error.",
+		),
+	)
 
 type Entry<M> = Readonly<{ rank: number; row: View.Content<M> }>
 

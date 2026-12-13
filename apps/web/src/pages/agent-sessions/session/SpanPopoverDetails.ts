@@ -36,8 +36,6 @@ import { matchRead } from "@maple/views/kit/traces/SpanQueries"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import type { LogEntry, SpanDetail } from "@maple/views/traces/trace-source"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { cn } from "@maple/ui/lib/utils"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { AsyncResult } from "effect/reactivity"
@@ -236,35 +234,26 @@ export const MetaStrip = (h: H, { span, state, timeZone, nowMs }: PanelInputs) =
 						),
 					],
 		),
-		h.span
-			.class(
-				// The meta strip's ids sit right, `ml-auto` leading as the trace panel draws them.
-				cn(
-					"ml-auto",
-					hstackClass({
-						align: "baseline",
-						gap: "1.5",
-						className: "font-mono text-2xs text-foreground-subtle",
-					}),
-				),
-			)
-			.children(
-				CopyableValue(
-					h,
-					state,
-					PANEL_EVENTS,
-					{ id: "meta:span", value: span.spanId, label: "Span ID" },
-					["span ", span.spanId],
-				),
-				h.span.attr("aria-hidden", "true").children("·"),
-				CopyableValue(
-					h,
-					state,
-					PANEL_EVENTS,
-					{ id: "meta:trace", value: span.traceId, label: "Trace ID" },
-					["trace ", shortId(span.traceId, "trace"), "…", Str.slice(-4)(span.traceId)],
-				),
+		HStack(h, {
+			as: "span",
+			align: "baseline",
+			gap: "1.5",
+			// The meta strip's ids sit right, `ml-auto` leading as the trace panel draws them.
+			className: "ml-auto font-mono text-2xs text-foreground-subtle",
+		}).children(
+			CopyableValue(h, state, PANEL_EVENTS, { id: "meta:span", value: span.spanId, label: "Span ID" }, [
+				"span ",
+				span.spanId,
+			]),
+			h.span.attr("aria-hidden", "true").children("·"),
+			CopyableValue(
+				h,
+				state,
+				PANEL_EVENTS,
+				{ id: "meta:trace", value: span.traceId, label: "Trace ID" },
+				["trace ", shortId(span.traceId, "trace"), "…", Str.slice(-4)(span.traceId)],
 			),
+		),
 	)
 }
 

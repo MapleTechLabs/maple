@@ -154,9 +154,8 @@ const BuildRow = <M>(
 	clock: Clock,
 	projectName: ((projectId: string) => string) | null,
 ) =>
-	h.div
+	HStack(h, { gap: "4", className: ROW_CLASS })
 		.key(deployment.id)
-		.class(ROW_CLASS)
 		.children(
 			HStack(h, { as: "span", gap: "1.5", className: "w-[104px] shrink-0 text-xs" }).children(
 				StatusDot(h, { tone: deploymentTone(deployment.state), size: "lg" }),

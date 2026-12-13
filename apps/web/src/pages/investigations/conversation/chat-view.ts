@@ -5,16 +5,14 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { AiCardGate } from "@maple/domain/billing"
 import type { AiTriageResult } from "@maple/domain/http"
-import { cn } from "@maple/ui/lib/utils"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Skeleton } from "@maple/views/kit/Skeleton"
-import { VStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Array as Arr, Option } from "effect"
 import { AiCardNotice } from "../../../kit/AiCardGate"
 import { ChatMessage, type ChatModel, isLoading } from "./chat-model"
@@ -234,7 +232,7 @@ const SuggestionPills = <M>(
 	items: ReadonlyArray<string>,
 	onChat: (message: ChatMessage) => M,
 ) =>
-	h.div.class(cn(hstackClass({ gap: "2", wrap: true }), "mb-3")).children(
+	HStack(h, { gap: "2", wrap: true, className: "mb-3" }).children(
 		Arr.map(items, (suggestion) =>
 			Button(
 				h,

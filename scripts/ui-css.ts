@@ -7,7 +7,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Number as Num, String as Str } from "effect"
 import { list, parse } from "postcss"
 
 const root = join(import.meta.dir, "..")
@@ -21,9 +21,13 @@ const NAMED =
 	"black|white|red|green|blue|gray|grey|yellow|orange|purple|pink|navy|teal|silver|maroon|olive|lime|aqua|fuchsia|cyan|magenta|brown|gold|indigo|violet"
 /** A hex colour, a colour function call, or a named colour as a whole word. */
 const COLOR = new RegExp(
-	`(?<!url\\()#[0-9a-f]{3,8}\\b|\\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\\((?:[^()]|\\([^()]*\\))*\\)|(?<![\\w-])(?:${NAMED})(?![\\w-])`,
+	`#[0-9a-f]{3,8}\\b|\\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\\((?:[^()]|\\([^()]*\\))*\\)|(?<![\\w-])(?:${NAMED})(?![\\w-])`,
 	"gi",
 )
+
+// A URL or quoted string is opaque, even when it contains a colour name or a fragment id.
+const OPAQUE =
+	/(?:url\(\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\\.|[^)\\])*)\s*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/gi
 
 type Violation = { readonly line: number; readonly message: string }
 
@@ -52,7 +56,11 @@ const invalidWeight = (part: string) => WEIGHT.test(part) && !["400", "500", "60
 export const checkCss = (source: string): ReadonlyArray<Violation> => {
 	const sheet = parse(source)
 	const masks = new Set(MASK_PROPERTIES)
+	const iterations = new Map<object, string[]>()
 	sheet.walkDecls((decl) => {
+		if (decl.parent && decl.prop === "animation-iteration-count")
+			iterations.set(decl.parent, list.comma(Str.toLowerCase(decl.value)))
+		if (decl.parent && decl.prop === "animation") iterations.delete(decl.parent)
 		if (!MASK_PROPERTIES.has(decl.prop)) return
 		for (const match of decl.value.matchAll(/var\(\s*(--[\w-]+)/g))
 			if (match[1] !== undefined) masks.add(match[1])
@@ -64,16 +72,33 @@ export const checkCss = (source: string): ReadonlyArray<Violation> => {
 		const report = (message: string) => {
 			violations.push({ line: decl.source?.start?.line ?? 1, message })
 		}
-		for (const [color] of value.matchAll(COLOR)) {
+		for (const [color] of value.replace(OPAQUE, " ").matchAll(COLOR)) {
 			if (masks.has(decl.prop) && MASK_BLACK.test(color)) continue
 			if (/^\w+\(\s*from\s/.test(color)) continue
 			report(`Use a colour token for ${color}`)
 		}
-		if (/^(?:animation|transition)(?:-duration)?$/.test(prop) && Arr.some(list.comma(value), tooSlow))
-			report(`Keep UI motion at or below 300ms (${prop}: ${value})`)
+		if (/^(?:animation|transition)(?:-duration)?$/.test(prop)) {
+			const counts =
+				prop === "animation-duration" && decl.parent ? iterations.get(decl.parent) : undefined
+			const durations = list.comma(value)
+			// CSS repeats the shorter list when one duration or count applies to multiple animations.
+			const slow =
+				counts !== undefined && counts.length > 0
+					? Array.from(
+							{ length: Num.ReducerMax.combine(counts.length, durations.length) },
+							(_, index) =>
+								counts[Num.remainder(index, counts.length)] !== "infinite" &&
+								tooSlow(durations[Num.remainder(index, durations.length)] ?? ""),
+						).some(Boolean)
+					: Arr.some(durations, tooSlow)
+			if (slow) report(`Keep UI motion at or below 300ms (${prop}: ${value})`)
+		}
 		if (prop === "box-shadow" && !/^(?:none|inherit|initial|unset|var\(--[\w-]+\))$/.test(value))
 			report("Use a shadow token for box-shadow")
-		if (/^border(?:-[a-z]+-[a-z]+)?-radius$/.test(prop) && /(?:^|\s|\/)\d*\.?\d+[a-z]+\b/i.test(value))
+		if (
+			/^border(?:-[a-z]+-[a-z]+)?-radius$/.test(prop) &&
+			/(?:^|\s|\/)\d*\.?\d+(?:[a-z]+\b|%)/i.test(value)
+		)
 			report("Use a radius token for corners")
 		if (prop === "letter-spacing" && /^-?(?:\d*\.)?\d+[a-z]+$/i.test(value))
 			report("Use a tracking token for letter-spacing")

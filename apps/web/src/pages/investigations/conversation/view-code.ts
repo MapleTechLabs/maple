@@ -3,7 +3,6 @@
 import { cn } from "@maple/ui/lib/utils"
 import { COPY_PATH, DOWNLOAD_PATH, LINE_CLASS, StreamdownGlyph } from "../../../kit/MessageResponse"
 import { type HighlightedCode, highlightKey } from "./code-highlight"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -26,10 +25,7 @@ const action = <M>(h: Html.H<M>, label: string, d: string, slot: string | null, 
 			label,
 			size: "icon-xs",
 			hasTooltip: false,
-			className: typographyClass({
-				tone: "muted",
-				hoverTone: "foreground",
-			}),
+			tone: "muted",
 		},
 		[StreamdownGlyph(h, d)],
 	)

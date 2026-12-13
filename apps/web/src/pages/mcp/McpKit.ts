@@ -13,14 +13,13 @@ import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Meter } from "@maple/views/kit/Meter"
 import { PanelHeader } from "@maple/views/kit/Panel"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { formatDurationNs } from "@maple/web-data/lib/tool-analytics"
 import { Array as Arr, Option, Record } from "effect"
-import { TOOL_CHIP } from "../../kit/error-chip"
 import { McpClientIcon, McpKindTag } from "../../kit/McpClient"
 import { RelativeTime } from "../../kit/RelativeTime"
 import { SeriesLegend } from "../../kit/SeriesLegend"
@@ -103,34 +102,34 @@ export const McpPlot = <M>(
 						ariaLabel: options.tracesAriaLabel ?? `View traces for ${options.title}`,
 					}),
 				)
-	return h.section
-		.class(cn("flex min-w-0 flex-col gap-3.5 border-b border-border px-6 py-5", options.className))
-		.children(
-			PanelHeader(h, {
-				title: options.title,
-				action: headerAction,
-				divided: false,
-				className: "px-0 pt-0",
-			}),
-			options.rows.length === 0
-				? ChartEmpty(h, { height: options.height }, [
-						options.emptyMessage ?? "No calls in this window",
-					])
-				: ToolPlot(h, {
-						chartId: options.chartId,
-						ariaLabel: options.title,
-						height: options.height,
-						rows: options.rows,
-						series: options.series,
-						format: options.format,
-						tickCount: 3,
-						marginTop: 6,
-						theme: env.theme,
-						timeZone: env.timeZone,
-						model: Option.getOrElse(Record.get(env.charts, options.chartId), () => Chart.init()),
-						onMessage: (message) => env.onChart(options.chartId, message),
-					}),
-		)
+	return VStack(h, {
+		as: "section",
+		shrink: true,
+		className: cn("gap-3.5 border-b border-border px-6 py-5", options.className),
+	}).children(
+		PanelHeader(h, {
+			title: options.title,
+			action: headerAction,
+			divided: false,
+			className: "px-0 pt-0",
+		}),
+		options.rows.length === 0
+			? ChartEmpty(h, { height: options.height }, [options.emptyMessage ?? "No calls in this window"])
+			: ToolPlot(h, {
+					chartId: options.chartId,
+					ariaLabel: options.title,
+					height: options.height,
+					rows: options.rows,
+					series: options.series,
+					format: options.format,
+					tickCount: 3,
+					marginTop: 6,
+					theme: env.theme,
+					timeZone: env.timeZone,
+					model: Option.getOrElse(Record.get(env.charts, options.chartId), () => Chart.init()),
+					onMessage: (message) => env.onChart(options.chartId, message),
+				}),
+	)
 }
 
 /** A table section's heading row: the title, its count, and an optional right side. */
@@ -186,7 +185,7 @@ export const KindTag = <M>(h: Html.H<M>, kind: McpClientKind) => McpKindTag(h, k
 
 /** `error.type` as a pill, in the tone Agent Sessions gives tool failures. */
 export const ErrorTypeChip = <M>(h: Html.H<M>, errorType: string) =>
-	Badge(h, { pill: true, size: "xs", mono: true, className: TOOL_CHIP }).children(errorType)
+	Badge(h, { pill: true, size: "xs", mono: true, variant: "warn-outline" }).children(errorType)
 
 /** A call's duration as a bar against the table's slowest, red when the call failed. */
 export const DurationMeterCell = <M>(

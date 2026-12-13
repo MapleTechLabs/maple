@@ -48,7 +48,6 @@ import {
 	readLogsViewPreferences,
 	saveLogsViewPreferences,
 } from "../../kit/logs/viewer"
-import { vstackClass } from "../../kit/stack.helpers"
 import { type LogAttributeKey, LogPattern, type LogPatterns, type LogsSearchPage } from "../log-source"
 import { ReadLogAttributeKeys, ReadLogPatterns, ReadLogSourceFeatures, SearchLogs } from "../queries"
 import { FETCH_THRESHOLD, MAX_RETAINED_LOGS } from "./derive"
@@ -352,9 +351,7 @@ const StreamArea = (
 	const rows = rowViews(logs, props)
 	const hasMore = hasMoreOf(queries.list)
 	const isNextFailed = AsyncResult.isSuccess(queries.list) && queries.list.value.more._tag === "Failed"
-	const root = h.div.class(
-		cn(vstackClass({ grow: true, className: "min-h-0" }), refreshingClass(isWaiting)),
-	)
+	const root = VStack(h, { grow: true, className: cn("min-h-0", refreshingClass(isWaiting)) })
 	const timestamp = AsyncResult.isSuccess(queries.list) ? queries.list.timestamp : 0
 	return (isWaiting ? root.attr("aria-busy", "true") : root).children(
 		Toolbar(h, model, props, queries),

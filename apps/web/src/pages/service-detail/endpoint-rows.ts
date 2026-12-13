@@ -97,8 +97,10 @@ const numeric = "text-right align-middle tabular-nums"
 
 /** The 2xx/4xx/5xx bar; an unknown mix (rows older than the counters) is an empty track. */
 export const statusMixBar = <M>(h: Html.H<M>, mix: StatusMix | null, className = "w-24") =>
-	h.div
-		.class(cn("flex h-1.5 shrink-0 overflow-hidden rounded-full bg-muted", className))
+	HStack(h, {
+		align: "stretch",
+		className: cn("h-1.5 shrink-0 overflow-hidden rounded-full bg-muted", className),
+	})
 		.attr(
 			"title",
 			mix === null
@@ -199,7 +201,8 @@ const endpointRow = (
 								Badge(h, {
 									variant: "muted",
 									size: "xs",
-									className: cn("hidden px-1.5 md:inline-flex", TONE_TEXT.warn),
+									className: "hidden px-1.5 md:inline-flex",
+									textTone: "warn",
 								}).children("slowest"),
 							]
 						: [],

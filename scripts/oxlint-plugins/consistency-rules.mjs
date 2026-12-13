@@ -10,7 +10,7 @@
  * All are ratcheted by `ui-kit-baseline.json` so they land with their burndown.
  */
 import { classStrings, splitToken } from "./design-rules.mjs"
-import { chainAfter, classArguments, classChunks, elementSites } from "./markup.mjs"
+import { chainAfter, classArguments, classChunks, classLists, elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
 
 /** Where kit components come from: the shared Effect UI kit and each app's kit. */
@@ -78,26 +78,19 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 			CallExpression(node) {
 				const callee = node.callee
 				if (callee.type !== "Identifier" || !kitNames.has(callee.name)) return
-				const chunks = node.arguments.flatMap((argument) => {
-					if (argument?.type === "ObjectExpression")
-						return argument.properties.flatMap((property) =>
-							property.type === "Property" &&
-							property.key.type === "Identifier" &&
-							property.key.name === "className"
-								? classChunks(context, property.value)
-								: [],
-						)
-					return argument?.type === "Literal" || argument?.type === "TemplateLiteral"
-						? classChunks(context, argument)
+				const chunks = node.arguments.flatMap((argument, index) => {
+					if (argument.type === "Literal" || argument.type === "TemplateLiteral")
+						return classChunks(context, argument)
+					return index === 1 || argument.type === "ObjectExpression"
+						? classChunks(context, argument, "className")
 						: []
 				})
 				// `Badge(h, options).class("…")` restyles the builder the kit returned.
 				chunks.push(
 					...classArguments(chainAfter(node).calls).flatMap((value) => classChunks(context, value)),
 				)
-				for (const chunk of chunks)
-					for (const token of chunk.split(/\s+/).filter(Boolean))
-						if (isVisualIdentity(token)) push(node, { token, component: callee.name })
+				for (const token of new Set(chunks.flatMap((chunk) => chunk.split(/\s+/))))
+					if (isVisualIdentity(token)) push(node, { token, component: callee.name })
 			},
 		}
 	},
@@ -114,22 +107,11 @@ const STACKS = new Set(["VStack", "HStack"])
 const stackElement = (context, node) => {
 	if (node.callee.type !== "Identifier" || !STACKS.has(node.callee.name)) return
 	const options = node.arguments[1]
-	if (options?.type !== "ObjectExpression") return
-	const value = (key) =>
-		options.properties.find(
-			(property) =>
-				property.type === "Property" &&
-				property.key.type === "Identifier" &&
-				property.key.name === key,
-		)?.value
-	const as = value("as")
+	const [as] = classChunks(context, options, "as")
+	const classes = [{ optionsObject: options, key: "className" }, ...classArguments(chainAfter(node).calls)]
 	return {
-		element: as?.type === "Literal" && typeof as.value === "string" ? as.value : "div",
-		tokens: [value("className"), ...classArguments(chainAfter(node).calls)]
-			.flatMap((value) => classChunks(context, value))
-			.flatMap((chunk) => chunk.split(/\s+/))
-			.filter(Boolean)
-			.filter(noVariant),
+		element: as ?? "div",
+		lists: classLists(context, classes).map((tokens) => tokens.filter(noVariant)),
 	}
 }
 
@@ -176,20 +158,24 @@ const noHandrolledKitLook = ratcheted("no-handrolled-kit-look", {
 	message:
 		"A `{{element}}` element rebuilds {{kit}} from raw classes, so it drifts from the kit (size, tone, edge). Call the kit; if it lacks a variant, add one there.",
 	collect: (context, push) => {
-		const check = (node, element, tokens) => {
-			if (tokens.length === 0) return
+		const check = (node, element, lists) => {
 			const look = KIT_LOOKS.find(
-				(candidate) => candidate.element.test(element) && candidate.match(tokens),
+				(candidate) =>
+					candidate.element.test(element) && lists.some((tokens) => candidate.match(tokens)),
 			)
 			if (look !== undefined) push(node, { element, kit: look.kit })
 		}
 		return {
 			...elementSites(context, (site) =>
-				check(site.node, site.element, site.chunkTokens().filter(noVariant)),
+				check(
+					site.node,
+					site.element,
+					site.classLists().map((tokens) => tokens.filter(noVariant)),
+				),
 			),
 			CallExpression(node) {
 				const stack = stackElement(context, node)
-				if (stack !== undefined) check(node, stack.element, stack.tokens)
+				if (stack !== undefined) check(node, stack.element, stack.lists)
 			},
 		}
 	},

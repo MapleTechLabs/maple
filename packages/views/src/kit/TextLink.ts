@@ -63,7 +63,7 @@ export const ExternalLink = <M>(h: Html.H<M>, href: string, text: string) =>
 		href,
 		tone: "inherit",
 		isUnderlined: true,
-		className: text !== href ? "whitespace-nowrap" : undefined,
+		className: text === href ? "break-all" : undefined,
 	})
 		.attrs({
 			rel: "noreferrer",

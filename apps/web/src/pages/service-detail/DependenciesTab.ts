@@ -22,7 +22,6 @@ import { ServiceDetailMessage as Message } from "./messages"
 import type { Detail } from "./state"
 import type { DependencyBundle } from "./data"
 import { barCell, headLabel, rangeNote, sortColumnHead, tableSkeletonHead, tableTitle } from "./TableCells"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
@@ -272,8 +271,7 @@ const dependenciesBody = (h: H, model: Detail, bundle: DependencyBundle, isWaiti
 			: 3600
 	const rows = foldHostRows(dependencyRows(bundle, seconds))
 	const summary = dependencySummary(rows)
-	return h.div
-		.class(cn(vstackClass({ gap: "3" }), refreshingClass(isWaiting)))
+	return VStack(h, { gap: "3", className: refreshingClass(isWaiting) })
 		.attr("aria-busy", isWaiting ? "true" : undefined)
 		.children(
 			summary === undefined ? [] : [summaryStrip(h, summary)],

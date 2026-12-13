@@ -71,14 +71,9 @@ const UsageCell = <M>(h: Html.H<M>, label: string, fraction: number | null, tota
 			className: "h-1 w-12 shrink-0",
 			label: fraction === null ? undefined : `${label} ${formatPercent(fraction)}`,
 		}),
-		h.span
-			.class(
-				cn(
-					"text-2xs tabular-nums",
-					fraction === null ? "text-muted-foreground" : "text-foreground-soft",
-				),
-			)
-			.children(fraction === null ? EMPTY_VALUE : formatPercent(fraction)),
+		Typography(h, { size: "2xs", numeric: true, tone: fraction === null ? "muted" : "soft" }).children(
+			fraction === null ? EMPTY_VALUE : formatPercent(fraction),
+		),
 		fraction !== null &&
 			total > 0 &&
 			Typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true }).children(

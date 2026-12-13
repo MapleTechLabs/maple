@@ -21,7 +21,6 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import {
 	GCP_SCOPE_NAMES,
@@ -168,7 +167,8 @@ export const GcpConnection = (h: H, connector: V2GcpConnector, inputs: Connectio
 					Heading(h, {
 						level: 3,
 						variant: "section",
-						className: typographyClass({ mono: true, truncate: true }),
+						mono: true,
+						className: "truncate",
 					})
 						.attr("title", label)
 						.children(connector.scope_id),

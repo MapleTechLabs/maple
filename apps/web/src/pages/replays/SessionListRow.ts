@@ -27,7 +27,7 @@ import {
 	SESSION_TAG_DESCRIPTIONS,
 	SESSION_TAG_LABELS,
 	SESSION_TAG_ORDER,
-	SESSION_TAG_STYLES,
+	SESSION_TAG_VARIANT,
 } from "./session-tags"
 import { browserIconFor, deviceIconFor, LivePill } from "../../kit/SessionMarks"
 import { RelativeTime } from "../../kit/RelativeTime"
@@ -85,16 +85,14 @@ const SessionTags = <M>(
 		Arr.filter(SESSION_TAG_ORDER, (tag) => tags.includes(tag)),
 		(tag) =>
 			onFilter === undefined
-				? Badge(h, { pill: true, size: "xs", className: SESSION_TAG_STYLES[tag] })
+				? Badge(h, { pill: true, size: "xs", variant: SESSION_TAG_VARIANT[tag] })
 						.attr("title", SESSION_TAG_DESCRIPTIONS[tag])
 						.children(SESSION_TAG_LABELS[tag])
 				: BadgeButton(h, {
 						pill: true,
 						size: "xs",
-						className: cn(
-							SESSION_TAG_STYLES[tag],
-							"hover:ring-1 active:ring-1 hover:ring-border active:ring-border",
-						),
+						variant: SESSION_TAG_VARIANT[tag],
+						className: "hover:ring-1 active:ring-1 hover:ring-border active:ring-border",
 					})
 						.attrs(tooltipTrigger(`${SESSION_TAG_DESCRIPTIONS[tag]}. Click to filter.`))
 						.on("click", onFilter(tag))
@@ -146,8 +144,13 @@ const UserColumn = <M>(
 	const secondary = session.userEmail && session.userEmail !== label ? session.userEmail : entry
 	return h.div.class("relative min-w-0 flex-1 overflow-hidden").children(
 		HStack(h, { gap: "2" }).children(
-			h.span
-				.class(cn("min-w-0 truncate text-sm font-medium", muted && "text-muted-foreground"))
+			Typography(h, {
+				size: "sm",
+				weight: "medium",
+				truncate: true,
+				tone: muted ? "muted" : undefined,
+				className: "min-w-0",
+			})
 				.attr("title", label)
 				.children(label),
 			isSessionLive(session, options.nowMs) ? LivePill(h, true) : null,

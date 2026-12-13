@@ -19,7 +19,6 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { textLinkClass } from "@maple/views/kit/text-link.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, String as Str, Option } from "effect"
@@ -374,14 +373,12 @@ const quotaText = (value: number | undefined) => {
 }
 
 const quotaCell = (h: H, value: number | undefined, hidden?: string) =>
-	h.div
-		.class(cn("flex w-20 flex-col items-end gap-1", hidden))
-		.children(
-			h.span
-				.class(cn(typographyClass({ size: "xs", numeric: true }), quotaText(value)))
-				.children(value === undefined ? EMPTY_VALUE : formatPercentColumn(value)),
-			Meter(h, { value: value ?? 0, tone: quotaTone(value ?? 0), className: "w-14" }),
-		)
+	VStack(h, { align: "end", gap: "1", className: cn("w-20", hidden) }).children(
+		h.span
+			.class(cn(typographyClass({ size: "xs", numeric: true }), quotaText(value)))
+			.children(value === undefined ? EMPTY_VALUE : formatPercentColumn(value)),
+		Meter(h, { value: value ?? 0, tone: quotaTone(value ?? 0), className: "w-14" }),
+	)
 
 const replicasItem = (h: H, row: GcpDatabaseRow): MetaItem => {
 	if (row.replicas.length === 0) {
@@ -579,15 +576,10 @@ export const serviceTableLoading = (h: H, service: GcpInfraServiceId) =>
 		genericHead(h, service),
 		SkeletonRows(h, 5, () => [
 			dotLane(h),
-			h.div
-				.class(cn(GENERIC_NAME, hstackClass({ gap: "3" })))
-				.children(
-					Skeleton(h, { className: "size-7 shrink-0 rounded-md" }),
-					h.div(
-						Skeleton(h, { className: "h-4 w-40" }),
-						Skeleton(h, { className: "mt-1.5 h-3 w-28" }),
-					),
-				),
+			HStack(h, { gap: "3", className: GENERIC_NAME }).children(
+				Skeleton(h, { className: "size-7 shrink-0 rounded-md" }),
+				h.div(Skeleton(h, { className: "h-4 w-40" }), Skeleton(h, { className: "mt-1.5 h-3 w-28" })),
+			),
 			...Arr.map(GCP_INFRA_COLUMNS[service], () => Skeleton(h, { className: cn("h-3", VALUE_WIDTH) })),
 		]),
 	)
@@ -622,7 +614,7 @@ export const serviceTable = (
 
 				return DataTableRowLink(h, workloadHref(service, row.keys, ctx.timeSearch)).children(
 					healthDot(h, spec, rowHealth(GCP_WORKLOAD_RULES, row)),
-					h.div.class(cn(GENERIC_NAME, hstackClass({ gap: "3" }))).children(
+					HStack(h, { gap: "3", className: GENERIC_NAME }).children(
 						GcpServiceIcon(h, { service }),
 						h.div.class("min-w-0 flex-1").children(
 							Typography(h, {

@@ -24,6 +24,8 @@ export const badgeClass = (
 			size: options.size,
 			variant: options.variant,
 			textTone: options.textTone,
+			textSize: options.textSize,
+			softTone: options.softTone,
 			weight: options.weight,
 		}),
 	)

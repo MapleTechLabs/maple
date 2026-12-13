@@ -5,7 +5,6 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { SupabaseLogIssue, SupabaseLogIssuesResponse } from "@maple/domain/http"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
@@ -63,7 +62,7 @@ const IssueRow = <M>(
 					.attr("title", issue.message)
 					.children(issue.message),
 				Typography(h, { size: "2xs", tone: "muted", mono: true, truncate: true }).children(
-					h.span.class(TONE_TEXT[severity.tone]).children(severity.label),
+					Typography(h, { statusTone: severity.tone }).children(severity.label),
 					` · ${names.get(issue.projectRef) ?? issue.projectRef} · ${logSourceLabel(issue.source)}`,
 				),
 			),
@@ -117,10 +116,8 @@ const FindingRow = <M>(h: Html.H<M>, finding: AdvisorFinding) =>
 			Eyebrow(
 				h,
 				{
-					className: cn(
-						"w-24 shrink-0",
-						TONE_TEXT[finding.lint.level === "ERROR" ? "crit" : "warn"],
-					),
+					className: "w-24 shrink-0",
+					tone: finding.lint.level === "ERROR" ? "crit" : "warn",
 				},
 				[finding.lint.advisor === "security" ? "Security" : "Performance"],
 			),

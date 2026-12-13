@@ -22,7 +22,6 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { warmAvatarTone } from "@maple/views/kit/avatar-tone"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -131,12 +130,11 @@ export const ReplaysToolbar = (h: H, query: string, search: Search, queries: Rep
 			className: cn("max-w-sm", "w-full sm:max-w-sm"),
 		}),
 		trailing: [
-			h.div
+			HStack(h, { gap: "2", wrap: true, className: refreshingClass(isWaiting) })
 				.attrs({
 					"aria-busy": isWaiting ? "true" : undefined,
 					role: "group",
 					"aria-label": "Quick filters",
-					class: cn(hstackClass({ gap: "2", wrap: true }), refreshingClass(isWaiting)),
 				})
 				.children(
 					TriageChip(h, {

@@ -3,7 +3,6 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { LinkButton } from "@maple/views/kit/Button"
 import { CopyButton } from "@maple/views/kit/CopyButton"
 import { CopyableField } from "@maple/views/kit/CopyableField"
@@ -17,7 +16,6 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
-import { toneBoxClass } from "@maple/views/kit/ToneBox"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Schema } from "effect"
 import { claudeCodeCommand, cursorInstallUrl, vscodeInstallUrl } from "../kit/mcp-client-config"
@@ -76,7 +74,8 @@ const StatusPill = <M>(h: Html.H<M>, body: ConnectBody) => {
 	return Badge(h, {
 		pill: true,
 		size: "dense",
-		className: cn("gap-1.5", toneBoxClass(isConnected ? "info" : "primary")),
+		className: "gap-1.5",
+		variant: isConnected ? "info-outline" : "primary-outline",
 	}).children(
 		...(isConnected
 			? [StatusDot(h, { tone: "ok" }), `Connected · ${countLabel(services.length, "service")}`]

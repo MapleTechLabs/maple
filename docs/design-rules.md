@@ -7,9 +7,18 @@ The rules the dashboard (`apps/web`), Maple Local (`apps/local-ui`) and their ki
 `consistency-rules.mjs`, registered in `maple.mjs`). A rule you need to break gets a new token, not
 an exception at the call site.
 
-Run `bun run lint:ui` to check all four workspaces. The element rules follow local string constants,
-concatenations and static template interpolation. Links and kit component styles also check known
-classes inside `cn` and conditional expressions. Imported values and computed layouts still need review.
+Run `bun run lint:ui` to check all four workspaces. The element rules follow local constants,
+relative imports, `@/`, `@maple/views/` and `@maple/ui/`, including aliases and re-exports. They
+read literal tables indexed by state, simple helpers with one return expression, conditional
+classes, templates, concatenation, `cn` and arrays joined with a space. Each possible layout is
+checked separately. A row that switches to a grid can stay a raw element.
+
+Keep Tailwind utilities whole. For example, choose `active ? "bg-primary" : "bg-muted"` instead
+of interpolating a colour into a utility name. `maple/no-dynamic-utility` flags common utility
+names built from fragments, even when the suffix is unknown. Lint never runs application code.
+Values supplied entirely at runtime, complex functions and expressions beyond the static
+analysis limits still need review.
+
 For stylesheets, `bun run ui:css:check` checks colours, shadows, radii, tracking, weights and explicit
 motion durations. The 300 ms limit applies to UI motion. Delays and looping loaders are separate.
 

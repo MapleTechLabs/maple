@@ -54,7 +54,6 @@ const IncidentRow = (
 	const isOpen = incident.status === "open"
 	const menuId = incidentMenuId(incident.id)
 	const group = incident.groupLabel ?? incident.groupKey ?? "all"
-	const chip = typographyClass({ size: "xs", mono: true })
 	return TableRow(h).children(
 		TableCell(h).children(
 			AlertStatusBadge(h, isOpen ? (incident.holdReason != null ? "held" : "firing") : "resolved"),
@@ -69,13 +68,13 @@ const IncidentRow = (
 		),
 		TableCell(h).children(
 			HStack(h, { gap: "1", align: "stretch", wrap: true }).children(
-				Badge(h, { variant: "secondary", className: chip }).children(
+				Badge(h, { variant: "secondary", textSize: "xs", mono: true }).children(
 					Str.replace("_", " ")(rule.signalType),
 					":",
 					" ",
 					formatSignalValue(rule.signalType, incident.lastObservedValue),
 				),
-				Badge(h, { variant: "secondary", className: chip }).children(
+				Badge(h, { variant: "secondary", textSize: "xs", mono: true }).children(
 					"threshold:",
 					" ",
 					formatSignalValue(rule.signalType, incident.threshold),

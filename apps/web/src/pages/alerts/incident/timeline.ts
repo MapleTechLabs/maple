@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The incident's timeline: when it opened, who was told and paged, acknowledgements and the investigation. */
+import { TextLink } from "@maple/views/kit/TextLink"
 import type { Html } from "effect/ui/html"
 import { formatDateInTimezone, formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { TONE_BORDER } from "@maple/ui/lib/tone"
@@ -13,7 +14,6 @@ import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 
@@ -51,7 +51,9 @@ const EntryRow = <M>(
 					: StatusDot(h, { tone: entry.tone, size: "lg" }),
 			),
 			h.div.class("min-w-0 space-y-0.5").children(
-				h.p.class(cn("text-sm", entry.pending && "text-muted-foreground")).children(entry.title),
+				Typography(h, { as: "p", size: "sm", tone: entry.pending ? "muted" : undefined }).children(
+					entry.title,
+				),
 				entry.detail && Typography(h, { size: "xs", tone: "muted", as: "p" }).children(entry.detail),
 				entry.investigation &&
 					h.div.class("mt-2 space-y-2 rounded-md border bg-surface-sunken p-3").children(
@@ -59,21 +61,17 @@ const EntryRow = <M>(
 							Typography(h, { size: "sm", as: "p", className: "leading-relaxed" }).children(
 								entry.investigation.headline,
 							),
-						h.a
-							.attrs({
-								href: hrefOf(
-									AppRoute.Investigation({
-										id: String(entry.investigation.id),
-										search: {},
-									}),
-								),
-								class: typographyClass({
-									size: "xs",
-									tone: "primary",
-									className: "hover:underline active:underline",
+						TextLink(h, {
+							href: hrefOf(
+								AppRoute.Investigation({
+									id: String(entry.investigation.id),
+									search: {},
 								}),
-							})
-							.children("Open investigation"),
+							),
+							tone: "primary",
+							weight: "normal",
+							size: "xs",
+						}).children("Open investigation"),
 					),
 			),
 		)

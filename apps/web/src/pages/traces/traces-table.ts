@@ -462,11 +462,8 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 	} as const
 	const first = input.virtualRows[0]
 	const last = input.virtualRows[Num.decrement(input.virtualRows.length)]
-	return h.div
-		.attrs({
-			class: cn("flex min-h-0 flex-1 flex-col gap-4", refreshingClass(input.isWaiting)),
-			"aria-busy": input.isWaiting ? "true" : undefined,
-		})
+	return VStack(h, { grow: true, gap: "4", className: cn("min-h-0", refreshingClass(input.isWaiting)) })
+		.attrs({ "aria-busy": input.isWaiting ? "true" : undefined })
 		.onMount(TrackPeekClicks().pipe(Mount.map(messages.onPeekClick)))
 		.children(
 			h.div

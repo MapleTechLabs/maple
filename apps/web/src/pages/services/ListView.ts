@@ -46,7 +46,6 @@ import { Tooltip, type TooltipParts, TooltipPortal } from "@maple/views/kit/Tool
 import { Typography } from "@maple/views/kit/Typography"
 import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
 import { rowFocusAttributes } from "@maple/views/kit/RowFocus"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, Effect, Option, Queue, Stream, String as Str, Struct } from "effect"
 import { HEALTH_TONE } from "../../kit/service-health-rollup"
@@ -938,7 +937,7 @@ const GroupHeaderRow = (h: H, key: string, children: View.Children<Msg>, classNa
 		.children(
 			TableCell(h, "py-2")
 				.attr("colspan", "7")
-				.children(h.div.class(cn(hstackClass({ gap: "2" }), className)).children(...children)),
+				.children(HStack(h, { gap: "2", className }).children(...children)),
 		)
 
 /** Drawn in the desktop table and the phone list; the one on screen (`hasPrompt`) carries the setup prompt. */
@@ -1126,24 +1125,21 @@ const MobileList = (
 								)
 							: null,
 						...Arr.map(envGroups, ([environment, rows]) =>
-							h.div
-								.key(`m-${namespace}-${environment}`)
-								.children(
-									h.div
-										.class(
-											cn(
-												"flex items-center gap-2 border-b bg-surface-sunken px-3 py-2",
-												mode === "namespace" && "pl-6",
-											),
-										)
-										.children(
-											EnvironmentBadge(h, environment),
-											Typography(h, { size: "xs", tone: "muted" }).children(
-												countLabel(rows.length, "service"),
-											),
-										),
-									...Arr.map(rows, row),
+							h.div.key(`m-${namespace}-${environment}`).children(
+								HStack(h, {
+									gap: "2",
+									className: cn(
+										"border-b bg-surface-sunken px-3 py-2",
+										mode === "namespace" && "pl-6",
+									),
+								}).children(
+									EnvironmentBadge(h, environment),
+									Typography(h, { size: "xs", tone: "muted" }).children(
+										countLabel(rows.length, "service"),
+									),
 								),
+								...Arr.map(rows, row),
+							),
 						),
 					),
 				)),

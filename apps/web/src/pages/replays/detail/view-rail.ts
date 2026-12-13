@@ -322,9 +322,9 @@ const eventLine = (h: H, model: RailView, ev: EventRow, index: number, showNetwo
 						as: "span",
 						className: "truncate",
 					}).children(
-						h.span
-							.class(cn("truncate", isError ? "text-severity-error" : "text-foreground"))
-							.children(visual.lead),
+						Typography(h, { truncate: true, tone: isError ? "error" : "foreground" }).children(
+							visual.lead,
+						),
 						visual.trail
 							? [
 									Typography(h, {
@@ -347,16 +347,17 @@ const eventLine = (h: H, model: RailView, ev: EventRow, index: number, showNetwo
 									h.span
 										.class(cn("font-semibold", statusTone(ev.netStatus)))
 										.children(ev.netStatus !== 0 ? String(ev.netStatus) : "ERR"),
-									h.span
-										.class(
-											cn(
-												isError || isSlowRequest(ev.netDurationMs)
-													? cn("font-semibold", TONE_TEXT.warn)
-													: "text-muted-foreground",
-												isError && TONE_TEXT.crit,
-											),
-										)
-										.children(formatNetDuration(ev.netDurationMs)),
+									Typography(h, {
+										weight:
+											isError || isSlowRequest(ev.netDurationMs)
+												? "semibold"
+												: undefined,
+										tone: isError
+											? "error"
+											: isSlowRequest(ev.netDurationMs)
+												? "warning"
+												: "muted",
+									}).children(formatNetDuration(ev.netDurationMs)),
 								]
 							: ev.type === "console" && ev.level
 								? [h.span.class(visual.tone).children(ev.level)]
@@ -420,13 +421,14 @@ const eventsTab = (h: H, model: RailView) =>
 
 const traceListRow = (h: H, model: RailView, summary: TraceSummary) => {
 	const isError = summary.hasError > 0
-	return h.li
-		.class(
-			cn(
-				"relative flex flex-col gap-0.5 px-3 py-2.5 hover:bg-surface-sunken active:bg-surface-sunken",
-				isError && "bg-severity-error-a1",
-			),
-		)
+	return VStack(h, {
+		as: "li",
+		gap: "0.5",
+		className: cn(
+			"relative px-3 py-2.5 hover:bg-surface-sunken active:bg-surface-sunken",
+			isError && "bg-severity-error-a1",
+		),
+	})
 		.key(summary.traceId)
 		.children(
 			isError
@@ -458,14 +460,13 @@ const traceListRow = (h: H, model: RailView, summary: TraceSummary) => {
 						isError ? "text-severity-error" : "text-foreground",
 					),
 				}),
-				h.span
-					.class(
-						cn(
-							"shrink-0 text-2xs tabular-nums",
-							isError ? "font-semibold text-severity-error" : "text-muted-foreground",
-						),
-					)
-					.children(formatNetDuration(Num.round(summary.durationMs, 0))),
+				Typography(h, {
+					size: "2xs",
+					numeric: true,
+					weight: isError ? "semibold" : undefined,
+					tone: isError ? "error" : "muted",
+					className: "shrink-0",
+				}).children(formatNetDuration(Num.round(summary.durationMs, 0))),
 			),
 			HStack(h, { gap: "2", align: "center", className: "pl-12.5" }).children(
 				Typography(h, { size: "2xs", tone: "muted", truncate: true, className: "min-w-0" }).children(
@@ -541,30 +542,29 @@ const tabCount = (h: H, count: number) =>
 export const sessionRail = (h: H, model: Model, session: ReplayDetail) => railView(h, railOf(model), session)
 
 const railView = (h: H, model: RailView, session: ReplayDetail) =>
-	h.section
-		.class(
-			cn(
-				"flex min-h-0 flex-col overflow-hidden border-border bg-card",
-				"shrink-0 border-t max-lg:h-[min(36dvh,24rem)] lg:w-84 lg:border-t-0 lg:border-l",
-			),
-		)
-		.children(
-			HStack(h, { align: "center", className: "shrink-0 border-b border-border px-2 py-1.5" }).children(
-				ControlledToggleGroup(h, {
-					label: "Rail section",
-					size: "sm",
-					itemClassName:
-						"h-7 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground active:text-foreground data-pressed:bg-muted data-pressed:text-foreground sm:h-7 sm:text-xs",
-					items: [
-						railTabItem(model, "events", ["Events"]),
-						railTabItem(model, "traces", ["Traces", tabCount(h, session.traceIds.length)]),
-						railTabItem(model, "session", ["Session"]),
-					],
-				}),
-			),
-			model.railTab === "events"
-				? eventsTab(h, model)
-				: model.railTab === "traces"
-					? tracesTab(h, model, session.traceIds)
-					: sessionTab(h, model, session),
-		)
+	VStack(h, {
+		as: "section",
+		className: cn(
+			"min-h-0 overflow-hidden border-border bg-card",
+			"shrink-0 border-t max-lg:h-[min(36dvh,24rem)] lg:w-84 lg:border-t-0 lg:border-l",
+		),
+	}).children(
+		HStack(h, { align: "center", className: "shrink-0 border-b border-border px-2 py-1.5" }).children(
+			ControlledToggleGroup(h, {
+				label: "Rail section",
+				size: "sm",
+				itemClassName:
+					"h-7 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground active:text-foreground data-pressed:bg-muted data-pressed:text-foreground sm:h-7 sm:text-xs",
+				items: [
+					railTabItem(model, "events", ["Events"]),
+					railTabItem(model, "traces", ["Traces", tabCount(h, session.traceIds.length)]),
+					railTabItem(model, "session", ["Session"]),
+				],
+			}),
+		),
+		model.railTab === "events"
+			? eventsTab(h, model)
+			: model.railTab === "traces"
+				? tracesTab(h, model, session.traceIds)
+				: sessionTab(h, model, session),
+	)

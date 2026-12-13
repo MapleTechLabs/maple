@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { Typography } from "@maple/views/kit/Typography"
 import type * as Markdown from "@/kit/markdown-document"
 import { type ChartSpec, normalizeUnit, parseChartSpec } from "@maple/domain/chat-chart-spec"
 import { classifyCell, columnRole, type CellValue } from "./table-cell-value"
@@ -78,14 +79,13 @@ const cellValue = <M>(h: Html.H<M>, value: Exclude<CellValue, { kind: "plain" }>
 		case "service":
 			return entityRef(h, `/services/${encodeURIComponent(value.name)}`, value.name)
 		case "duration":
-			return h.span
-				.class(cn("font-mono", LATENCY_TEXT_TONE[latencyLevel(value.ms, value.scale)]))
-				.children(
-					value.value,
-					value.note === null
-						? []
-						: [h.span.class("ml-1 text-muted-foreground").children(value.note)],
-				)
+			return Typography(h, {
+				mono: true,
+				className: LATENCY_TEXT_TONE[latencyLevel(value.ms, value.scale)],
+			}).children(
+				value.value,
+				value.note === null ? [] : [h.span.class("ml-1 text-muted-foreground").children(value.note)],
+			)
 		case "severity":
 			return h.span
 				.attr(
@@ -96,9 +96,7 @@ const cellValue = <M>(h: Html.H<M>, value: Exclude<CellValue, { kind: "plain" }>
 				)
 				.children(value.label)
 		case "flag":
-			return h.span
-				.class(value.severe ? "text-severity-error" : "text-muted-foreground")
-				.children(value.text)
+			return Typography(h, { tone: value.severe ? "error" : "muted" }).children(value.text)
 		case "status":
 			return h.span.class(cn("font-mono", TONE_TEXT[httpStatusTone(value.code)])).children(value.text)
 	}

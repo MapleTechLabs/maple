@@ -154,18 +154,18 @@ const StatusMix = <M>(h: Html.H<M>, zone: ZoneRow, rated: boolean) => {
 		zone.errorRate >= ERROR_RATE_WARN
 			? {
 					text: `${formatPercentColumn(zone.errorRate)} 5xx`,
-					className: "text-severity-error",
+					tone: "error" as const,
 					title: "1% or more of requests are 5xx",
 				}
 			: zone.clientErrorRate >= CLIENT_ERROR_NOTABLE
 				? {
 						text: `${formatPercentColumn(zone.clientErrorRate)} 4xx`,
-						className: "text-severity-warn",
+						tone: "warning" as const,
 						title: "Half or more of requests are 4xx",
 					}
 				: {
 						text: `${formatPercentColumn(zone.clientErrorRate)} 4xx`,
-						className: "text-muted-foreground",
+						tone: "muted" as const,
 						title: undefined,
 					}
 	return h.div.class("hidden w-52 items-center gap-2.5 md:flex").children(
@@ -180,14 +180,8 @@ const StatusMix = <M>(h: Html.H<M>, zone: ZoneRow, rated: boolean) => {
 				{ key: "5xx", value: zone.errors5xx, className: "bg-severity-error" },
 			],
 		}),
-		h.span
-			.attrs({
-				class: cn(
-					"truncate text-2xs tabular-nums",
-					rated ? label.className : "text-muted-foreground",
-				),
-				title: rated ? label.title : undefined,
-			})
+		Typography(h, { truncate: true, size: "2xs", numeric: true, tone: rated ? label.tone : "muted" })
+			.attrs({ title: rated ? label.title : undefined })
 			.children(rated ? label.text : EMPTY_VALUE),
 	)
 }

@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Authors and repositories anywhere in Code Review (Effect UI): avatars, labels, and links to their pull requests. */
+import { HStack } from "@maple/views/kit/Stack"
 import type { VcsRepositoryId } from "@maple/domain/http"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -55,7 +56,7 @@ export const AuthorAvatar = <M>(h: Html.H<M>, login: string, className?: string)
  * a long login instead of truncating it, for cards the pointer passes through (no title to hover).
  */
 export const AuthorLabel = <M>(h: Html.H<M>, login: string, className?: string, wrap = false) =>
-	h.span.class(cn("inline-flex min-w-0 items-center gap-1.5", className)).children(
+	HStack(h, { as: "span", inline: true, gap: "1.5", shrink: true, className }).children(
 		AuthorAvatar(h, login),
 		Typography(h, { truncate: !wrap, className: wrap ? "wrap-anywhere" : undefined })
 			.attr("title", login)

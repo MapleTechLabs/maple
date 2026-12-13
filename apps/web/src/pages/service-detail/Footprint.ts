@@ -25,7 +25,6 @@ import { SNAPSHOT_BATCH, type Detail } from "./state"
 import type { UsageTotals } from "./data"
 import { sectionCard, viewAllButton } from "./panels"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -149,11 +148,7 @@ const runsOnRow = (
 				],
 		extra.meters.length === 0
 			? []
-			: [
-					h.div
-						.class(cn(vstackClass({ gap: "1" }), "max-w-[280px] basis-full pl-6"))
-						.children(extra.meters),
-				],
+			: [VStack(h, { gap: "1", className: "max-w-[280px] basis-full pl-6" }).children(extra.meters)],
 	)
 
 const declaredResources = (model: Detail) =>

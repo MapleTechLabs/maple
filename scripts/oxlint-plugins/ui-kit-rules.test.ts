@@ -9,6 +9,7 @@ const ROOT = resolve(import.meta.dir, "../..")
 const OXLINT = join(ROOT, "node_modules/.bin/oxlint")
 
 const RULES = [
+	"no-dynamic-utility",
 	"no-raw-control",
 	"no-raw-heading",
 	"no-raw-link",
@@ -28,7 +29,7 @@ const EFFECT_UI = `import type { Html } from "effect/ui/html"\n`
 
 type Report = { readonly rule: string; readonly message: string }
 
-const lint = (source: string): ReadonlyArray<Report> => {
+const lint = (source: string, fixtures: Readonly<Record<string, string>> = {}): ReadonlyArray<Report> => {
 	const dir = mkdtempSync(join(tmpdir(), "maple-ui-kit-"))
 	const config = join(dir, "oxlintrc.json")
 	writeFileSync(
@@ -38,12 +39,15 @@ const lint = (source: string): ReadonlyArray<Report> => {
 			rules: Object.fromEntries(RULES.map((rule) => [`maple/${rule}`, "error"])),
 		}),
 	)
+	for (const [file, text] of Object.entries(fixtures)) writeFileSync(join(dir, file), text)
 	writeFileSync(join(dir, "view.ts"), source)
 	const run = spawnSync(OXLINT, ["-c", config, "--format", "unix", join(dir, "view.ts")], {
 		encoding: "utf8",
 		env: { ...process.env, MAPLE_UI_BASELINE: "off" },
 	})
 	rmSync(dir, { recursive: true, force: true })
+	if (run.error || (run.status !== 0 && !run.stdout.includes("[Error/maple(")))
+		throw new Error(run.stderr || run.stdout || String(run.error))
 	return run.stdout.split("\n").flatMap((line) => {
 		const match = /^[^:]+:\d+:\d+: (.*) \[Error\/maple\(([a-z-]+)\)\]$/.exec(line)
 		const message = match?.[1]
@@ -270,5 +274,150 @@ describe("class expressions", () => {
 			].join("\n"),
 		)
 		expect(rules(reports).sort()).toEqual(["kit-class-layout-only", "no-raw-link"])
+	})
+})
+
+describe("styles across modules and runtime choices", () => {
+	test("follows aliases, re-exports, namespace and default imports without executing modules", () => {
+		const reports = lint(
+			`${EFFECT_UI}
+			import label, { row as layout } from "./barrel"
+			import * as styles from "./styles.js"
+			h.div.class(layout)
+			h.span.class(label)
+			h.a.attrs({ class: styles.link })
+			function scoped(layout) { return h.div.class(layout) }`,
+			{
+				"styles.ts": `throw new Error("never execute")
+					const base = "flex"
+					export const row = base + " gap-2"
+					export default "text-xs"
+					export const link = "underline"`,
+				"barrel.ts": 'export { default } from "./styles"; export * from "./styles"',
+			},
+		)
+		expect(rules(reports).sort()).toEqual(["no-raw-link", "prefer-stack", "prefer-typography"])
+	})
+
+	test("checks computed keys and simple helpers at the use site, including kit options", () => {
+		const reports = lint(
+			`${EFFECT_UI}
+			import { Button } from "@maple/views/kit/Button"
+			import { row, styles, options, link } from "./theme"
+			h.div.class(row("gap-2"))
+			h.span.class(styles[severity])
+			h.a.class(link(false))
+			h.a.class(link(enabled))
+			Button(h, options, ["Save"])
+			Button(h, { className: styles[severity] }, ["Save"])`,
+			{
+				"theme.ts": `export const styles = { warn: "text-severity-warn", error: "text-severity-error" } as const
+				export const row = (gap: string) => cn("flex", gap)
+				export const options = { className: "bg-muted" }
+				export function link(on: boolean) { return on ? "underline" : "block" }`,
+			},
+		)
+		expect(rules(reports).sort()).toEqual([
+			"kit-class-layout-only",
+			"kit-class-layout-only",
+			"kit-class-layout-only",
+			"no-raw-link",
+			"prefer-stack",
+			"prefer-typography",
+		])
+	})
+
+	test("evaluates conditional strings, lists, and class dictionaries", () => {
+		const reports = effect(
+			[
+				'const labels = ["text-sm", "text-xs"] as const',
+				"h.span.class(labels[index])",
+				'h.div.class(cn(["flex", open && "gap-1"], { "items-center": aligned }))',
+				'h.a.class(["block", hasLink ? "underline" : ""].join(" "))',
+				'h.p.class(`text-xs ${active ? "font-medium" : "font-normal"}`)',
+			].join("\n"),
+		)
+		expect(rules(reports).sort()).toEqual([
+			"no-raw-link",
+			"prefer-stack",
+			"prefer-typography",
+			"prefer-typography",
+		])
+	})
+
+	test("does not invent layouts from separate branches, cycles, or missing modules", () => {
+		expect(
+			lint(
+				`${EFFECT_UI}
+			import { cycle } from "./a"
+			import { missing } from "./absent"
+			h.div.class(cycle)
+			h.div.class(missing)
+			h.div.class(isRow ? "flex" : "grid")
+			h.div.class(isRow ? "flex" : "flex flex-col")
+			h.div.class(flag ? "h-px" : "bg-border")
+			h.span.class(flag ? "rounded-full size-2" : "bg-muted")
+			h.a.class(cn({ underline: false }))
+			h.div.class(stylesFromApi())`,
+				{
+					"a.ts": 'export { cycle } from "./b"',
+					"b.ts": 'export { cycle } from "./a"',
+				},
+			),
+		).toEqual([])
+	})
+
+	test("follows imported attribute objects, spreads, and namespaced helpers", () => {
+		const reports = lint(
+			`${EFFECT_UI}
+ import * as theme from "./theme"
+ import { Button } from "@maple/views/kit/Button"
+ h.a.attrs(theme.attrs)
+ h.a.attrs({...theme.attrs, class: "block"})
+ h.section.class(cn("flex", options.className))
+ h.div.class(theme.layout("gap-1"))
+ Button(h, { ...theme.options }, ["save"])
+ Button(h, { ...theme.options, className: "w-full" }, ["save"])`,
+			{
+				"theme.ts": `export const attrs = {class:"underline"}
+ export const options = {className:"text-primary"}
+ export const layout = (gap: string) => cn("flex", gap)`,
+			},
+		)
+		expect(rules(reports).sort()).toEqual([
+			"kit-class-layout-only",
+			"no-raw-link",
+			"prefer-stack",
+			"prefer-stack",
+		])
+	})
+
+	test("respects shadowed joiners and preserves class chains with unrelated attributes", () => {
+		expect(
+			rules(
+				effect(`
+ import {cn as merge} from "@maple/ui/lib/utils"
+ h.span.class(merge("text-xs", enabled && "font-medium")).attrs({ title })
+ function render(cn) { return h.div.class(cn("flex")) }
+ `),
+			),
+		).toEqual(["prefer-typography"])
+	})
+
+	test("requires complete utility names, including unknown runtime suffixes", () => {
+		expect(
+			rules(
+				effect(
+					[
+						"const fill = `hover:bg-${tone}`",
+						"h.div.class(fill)",
+						'h.div.attr("class", "gap-" + size)',
+						'Button(h, { className: `rounded-${small ? "sm" : "lg"}` })',
+						"h.div.class(`block ${props.className}`)",
+						"h.div.class(`react-flow__node-${node.type}`)",
+					].join("\n"),
+				),
+			),
+		).toEqual(Array(3).fill("no-dynamic-utility"))
 	})
 })

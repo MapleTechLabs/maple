@@ -10,6 +10,7 @@
  * Every rule here is ratcheted by `ui-kit-baseline.json` (see ratchet.mjs).
  */
 import { classStrings, splitToken } from "./design-rules.mjs"
+import { dynamicUtility } from "./class-values.mjs"
 import { elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
 
@@ -54,22 +55,21 @@ const noRawControl = ratcheted("no-raw-control", {
 			const { element } = site
 			if (Object.hasOwn(CONTROLS, element))
 				return push(site.node, { element, replacement: CONTROLS[element] })
-			const tokens = site.literalTokens()
-			if (tokens === undefined) return
-			if (element === "code" && isCodeChip(tokens))
+			const lists = site.classLists()
+			if (element === "code" && lists.some(isCodeChip))
 				push(site.node, {
 					element,
 					replacement: "`InlineCode` (kit/InlineCode), with `variant` and `className`",
 				})
 			else if (
 				(element === "ul" || element === "ol") &&
-				tokens.some((t) => splitToken(t).utility.startsWith("divide-"))
+				lists.some((tokens) => tokens.some((t) => splitToken(t).utility.startsWith("divide-")))
 			)
 				push(site.node, {
 					element,
 					replacement: "`DividedList` (kit/Rule) or `GridListRow` (src/kit/GridListRow)",
 				})
-			else if (isHairline(tokens))
+			else if (lists.some(isHairline))
 				push(site.node, {
 					element,
 					replacement: "`Separator` / `SubtleSeparator` (kit/Display)",
@@ -213,16 +213,24 @@ const preferStack = ratcheted("prefer-stack", {
 		elementSites(context, (site) => {
 			const { element } = site
 			if (!STACK_ELEMENTS.has(element)) return
-			const tokens = site.literalTokens()
-			if (tokens === undefined) return
-			const parsed = tokens.map(splitToken)
+			const lists = site.classLists()
+			// A standalone flex token survives an unknown sibling, unlike "flex" + suffix.
+			// Require the same layout in every branch, including optional cn arguments.
+			if (!lists.every((list) => list.includes("flex") || list.includes("inline-flex"))) return
+			if (new Set(lists.map((list) => list.includes("flex-col"))).size > 1) return
+			const parsed = [...new Set(lists.flat())].map(splitToken)
 			const display = parsed.find(
 				({ variants, utility }) =>
 					variants.length === 0 && (utility === "flex" || utility === "inline-flex"),
 			)
 			if (display === undefined) return
 			// A responsive or toggled display (`hidden md:flex`) is layout the stack can't own.
-			if (parsed.some(({ utility }) => utility === "hidden" || utility === "contents")) return
+			if (
+				parsed.some(({ utility }) =>
+					/^(hidden|contents|block|grid|inline-grid|inline-block)$/.test(utility),
+				)
+			)
+				return
 			if (
 				parsed.some(
 					({ variants, utility }) =>
@@ -351,7 +359,41 @@ const noFadedText = ratcheted("no-faded-text", {
 		}),
 })
 
+const noDynamicUtility = {
+	meta: {
+		type: "problem",
+		docs: { description: "Use complete Tailwind class names." },
+		messages: {
+			bad: "The utility `{{token}}` is assembled from fragments. Use a lookup or conditional with complete class names so Tailwind and lint see each one.",
+		},
+	},
+	create(context) {
+		const check = (node) => {
+			const token = dynamicUtility(context, node)
+			if (token) context.report({ node, messageId: "bad", data: { token } })
+		}
+		return {
+			Property(node) {
+				if (["class", "className", "controlClassName"].includes(node.key.name ?? node.key.value))
+					check(node.value)
+			},
+			CallExpression(node) {
+				const callee = node.callee
+				if (callee.type !== "MemberExpression") return
+				if (callee.property.name === "class") node.arguments.forEach(check)
+				if (
+					callee.property.name === "attr" &&
+					node.arguments[0]?.value === "class" &&
+					node.arguments[1]
+				)
+					check(node.arguments[1])
+			},
+		}
+	},
+}
+
 export const uiKitRules = {
+	"no-dynamic-utility": noDynamicUtility,
 	"no-arbitrary-spacing": noArbitrarySpacing,
 	"no-arbitrary-text-size": noArbitraryTextSize,
 	"no-clickable-div": noClickableDiv,

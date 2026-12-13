@@ -38,7 +38,7 @@
 	pointer-events: none;
 	visibility: hidden;
 	background: transparent;
-	border-radius: 50%;
+	border-radius: var(--radius-full);
 }
 .island-spot:focus-visible {
 	outline: 2px solid var(--maple-air-gold);

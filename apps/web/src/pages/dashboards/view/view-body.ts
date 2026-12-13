@@ -95,11 +95,10 @@ export const BlankDashboard = <M>(
 				.attr("aria-hidden", "true")
 				.children(
 					...Arr.map(GRID_PREVIEW, ({ glyph, className }) =>
-						h.div
-							.class(
-								`${className} flex items-center justify-center rounded-md border border-dashed border-border bg-surface-well`,
-							)
-							.children(Icon(h, glyph, { size: 16, className: "text-foreground-faint" })),
+						HStack(h, {
+							justify: "center",
+							className: `${className} rounded-md border border-dashed border-border bg-surface-well`,
+						}).children(Icon(h, glyph, { size: 16, className: "text-foreground-faint" })),
 					),
 				),
 		),
