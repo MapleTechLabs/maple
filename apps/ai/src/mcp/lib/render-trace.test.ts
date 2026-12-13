@@ -224,6 +224,17 @@ describe("renderTraceOverview errorsOnly", () => {
 			})
 			expect(hinted.overview.spanCap?.kept).toBe("hinted_window")
 			expect(hinted.text).toContain("only the 5000 spans within an hour of `timestamp` were read")
+			// One span in the hinted hour reads as one span.
+			const single = render({
+				...base,
+				spanCount: 1,
+				spans: Arr.take(spans, 1),
+				budget: 100,
+				capped: true,
+				storedSpanCount: 9000,
+				keptHintWindow: true,
+			})
+			expect(single.text).toContain("only the 1 span within an hour of `timestamp` was read")
 			// Fewer spans than the cap without the flag (a dropped row) is still the earliest.
 			const short = render({ ...base, spanCount: 4999, spans, budget: 100, capped: true })
 			expect(short.text).toContain("the earliest 4999 spans were read")

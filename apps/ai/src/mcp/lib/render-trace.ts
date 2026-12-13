@@ -343,10 +343,11 @@ const capNotice = (output: Output, cap: NonNullable<Output["spanCap"]>): string 
 			? `This trace stores more spans than the ${cap.maxSpans} one read carries, and the total could not be counted`
 			: `This trace stores ${cap.storedSpanCount} spans, more than the ${cap.maxSpans} one read carries`
 	const from = output.scanned === undefined ? "" : ` from ${output.scanned.startTime} on`
+	const were = cap.readSpanCount === 1 ? "was" : "were"
 	const read =
 		cap.kept === "hinted_window"
-			? `only the ${cap.readSpanCount} spans within an hour of \`timestamp\` were read`
-			: `the earliest ${cap.readSpanCount} spans${from} were read`
+			? `only the ${plural(cap.readSpanCount, "span")} within an hour of \`timestamp\` ${were} read`
+			: `the earliest ${plural(cap.readSpanCount, "span")}${from} ${were} read`
 	return `${stored}: ${read}. The tree, the rollup and every count below cover only the spans read, not the whole trace.`
 }
 
