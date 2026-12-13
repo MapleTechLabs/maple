@@ -6350,21 +6350,6 @@ export const ICON_TREES = {
 			],
 		],
 	],
-	ParenthesesDotsIcon: strokeIcon(
-		"M8 3L8 3.01",
-		"M6 5L6 5.01",
-		"M4 7V17",
-		"M6 19L6 19.01",
-		"M8 21L8 21.01",
-		"M16 3L16 3.01",
-		"M18 5L18 5.01",
-		"M20 7V17",
-		"M18 19L18 19.01",
-		"M16 21L16 21.01",
-		"M8 12L8 12.01",
-		"M12 12L12 12.01",
-		"M16 12L16 12.01",
-	),
 	SqlServerIcon: [
 		"svg",
 		[

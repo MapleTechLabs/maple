@@ -343,7 +343,6 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/swatch.helpers.ts` `swatchClass`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/table.helpers.ts` `clickableRowClass`, `ROW_LINK_LIFT`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/tabs.helpers.ts` `ActivationDirection`, `IndicatorRect`, `Model`, `TabKey`, `nextTabIndex`, `isSameRect`, `watchIndicator`, `Message`: Framework-free state, ids and helpers the Effect UI kit reads.
-- `packages/views/src/kit/testing/combobox-parts.ts` `standInParts`: Parity tests draw a combobox view at any state without a running `Combobox`: each part sets the attributes the real one sets, without its handlers, ref or mount (none of them is...
 - `packages/views/src/kit/text-link.helpers.ts` `textLinkClass`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/timestamp.helpers.ts` `timestampZoneRows`, `timestampDistance`, `timestampText`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/toast-view.helpers.ts` `POSITION`, `ICONS`, `placements`, `rootStyle`: Framework-free state, ids and helpers the Effect UI kit reads.
