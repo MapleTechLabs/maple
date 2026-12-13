@@ -22,8 +22,13 @@ export type FixtureRule = {
 export const readsTraceSpans = (sql: string): boolean =>
 	/\bFROM traces\b/.test(sql) && Str.includes("FROM trace_index")(sql)
 
+/** The one-span point read (`spanDetailQuery`): it seeks `trace_index` too, with a wider row. */
+export const readsSpanDetail = (sql: string): boolean => Str.includes(" AS linksTraceId")(sql)
+
 /** Default fixtures for the large-trace `inspect_trace` scenario, routed by table and trace id. */
 export const defaultTraceFixtures = (): FixtureRule[] => [
+	// The fixture trace has no detail rows, so a point read of one of its spans finds nothing.
+	{ match: (sql) => readsSpanDetail(sql) && Str.includes(FIXTURES.traceId)(sql), rows: [] },
 	{
 		match: (sql) => readsTraceSpans(sql) && Str.includes(FIXTURES.traceId)(sql),
 		rows: makeLargeTraceSpans(),
