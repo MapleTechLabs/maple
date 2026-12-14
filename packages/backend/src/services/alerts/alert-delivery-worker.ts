@@ -521,7 +521,12 @@ export const makeAlertDeliveryWorker = (options: {
 			Effect.flatMap((held) =>
 				Effect.forEach(
 					held,
-					(id) => dbExecute((db) => db.run(notifiedUpdate(orgId, [id], eventType, claimTime))),
+					(id) =>
+						dbExecute((db) => db.run(notifiedUpdate(orgId, [id], eventType, claimTime))).pipe(
+							isolate("A delivered notification could not be recorded on its incident", {
+								incidentId: id,
+							}),
+						),
 					{ discard: true },
 				),
 			),
@@ -550,8 +555,14 @@ export const makeAlertDeliveryWorker = (options: {
 				const incidentIds = Arr.filterMap(group, (row) =>
 					row.incidentId === null ? Result.failVoid : Result.succeed(row.incidentId),
 				)
+				// Isolated per event type, so one failed write leaves the other groups recorded.
 				return Arr.isReadonlyArrayNonEmpty(incidentIds)
-					? markIncidentsNotified(first.orgId, incidentIds, first.eventType, claimTime)
+					? markIncidentsNotified(first.orgId, incidentIds, first.eventType, claimTime).pipe(
+							isolate("A delivered digest could not be recorded on its incidents", {
+								eventType: first.eventType,
+								incidents: incidentIds.length,
+							}),
+						)
 					: Effect.void
 			},
 			{ discard: true },
