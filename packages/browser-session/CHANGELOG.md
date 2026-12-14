@@ -1,5 +1,11 @@
 # @maple/browser-session
 
+## 0.1.3
+
+### Patch Changes
+
+- 4f5589f: Apply the existing length limits to bigint values sent by JavaScript callers. Identity traits keep up to 256 decimal characters and event properties keep up to 1,024.
+
 ## 0.1.2
 
 ### Patch Changes
