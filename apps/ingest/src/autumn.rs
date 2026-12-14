@@ -586,6 +586,9 @@ impl UsageFlusher {
 /// This deliberately trades exactness for latency. An org that crosses a hard
 /// cap keeps ingesting for up to one TTL, so caps are soft by that much; denials
 /// carry a much shorter TTL so a customer who has just paid is not held at 402.
+/// An expired decision that admits is served for one more allow TTL while a
+/// background check replaces it, so an active org never waits on Autumn; a
+/// denial is never served past its TTL.
 /// The alternative — a `balances.check` lock plus a `balances.finalize` on every
 /// request — put two blocking round trips to a third party in the ingest hot
 /// path, and failed open on any of them anyway.
@@ -600,8 +603,26 @@ pub(crate) struct AutumnEntitlements {
     /// stored in an un-evicted `DashMap` and pruned via RAII once the last
     /// active caller/waiter finishes so active locks cannot be evicted mid-flight.
     refresh_locks: Arc<DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>>,
+    /// Keys with a background refresh in flight, so a stale entry starts one at a time.
+    background_refreshes: Arc<DashMap<DecisionKey, ()>>,
     allow_ttl: Duration,
     deny_ttl: Duration,
+}
+
+/// A key's refresh lock. Dropping the last holder removes it from the map, so
+/// active locks are never evicted mid-flight and idle ones do not accumulate.
+struct RefreshLock {
+    locks: Arc<DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>>,
+    key: DecisionKey,
+    lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Drop for RefreshLock {
+    fn drop(&mut self) {
+        self.locks.remove_if(&self.key, |_, existing| {
+            Arc::ptr_eq(existing, &self.lock) && Arc::strong_count(existing) == 2
+        });
+    }
 }
 
 /// `(billing customer, feature)`: sub-orgs sharing a billing org share its decision.
@@ -633,11 +654,18 @@ impl Decision {
 struct CachedDecision {
     decision: Decision,
     expires_at: Instant,
+    /// Until when an expired decision may still answer while it is refreshed in
+    /// the background; `expires_at` for a denial, which must never outlive its TTL.
+    stale_until: Instant,
 }
 
 impl CachedDecision {
     fn is_fresh(&self) -> bool {
         Instant::now() < self.expires_at
+    }
+
+    fn is_servable_stale(&self) -> bool {
+        Instant::now() < self.stale_until
     }
 }
 
@@ -651,7 +679,7 @@ impl moka::Expiry<DecisionKey, CachedDecision> for DecisionExpiry {
         value: &CachedDecision,
         _created_at: std::time::Instant,
     ) -> Option<Duration> {
-        Some(value.expires_at.saturating_duration_since(Instant::now()))
+        Some(value.stale_until.saturating_duration_since(Instant::now()))
     }
 
     fn expire_after_update(
@@ -697,20 +725,99 @@ impl AutumnEntitlements {
                 .max_capacity(10_000)
                 .build(),
             refresh_locks: Arc::new(DashMap::new()),
+            background_refreshes: Arc::new(DashMap::new()),
             allow_ttl: Duration::from_secs(allow_ttl_secs),
             deny_ttl: Duration::from_secs(deny_ttl_secs),
         }
     }
 
     /// Allows are cached for the long TTL, denials and fail-opens for the short one.
+    /// A decision that admits stays servable for one more allow TTL while it is
+    /// refreshed; a denial is not, so a customer who has just paid is never held
+    /// at 402 by a stale entry.
     fn cached(&self, decision: Decision) -> CachedDecision {
         let ttl = match decision {
             Decision::Allow => self.allow_ttl,
             Decision::Deny | Decision::Unavailable => self.deny_ttl,
         };
+        let expires_at = Instant::now() + ttl;
+        let stale_until = if decision.allowed() {
+            expires_at + self.allow_ttl
+        } else {
+            expires_at
+        };
         CachedDecision {
             decision,
-            expires_at: Instant::now() + ttl,
+            expires_at,
+            stale_until,
+        }
+    }
+
+    /// Asks Autumn and turns the answer into a cache entry.
+    async fn check(&self, org_id: &str, key: &DecisionKey) -> CachedDecision {
+        self.cached(match self.post_check(org_id, &key.0, key.1).await {
+            Some(true) => Decision::Allow,
+            Some(false) => Decision::Deny,
+            None => Decision::Unavailable,
+        })
+    }
+
+    /// Replaces an expired entry from a detached task, one at a time per key; the
+    /// request that noticed it is answered from the stale entry and does not wait.
+    fn refresh_in_background(&self, org_id: &str, key: DecisionKey) {
+        if self.background_refreshes.insert(key.clone(), ()).is_some() {
+            return;
+        }
+        struct InFlight {
+            refreshes: Arc<DashMap<DecisionKey, ()>>,
+            key: DecisionKey,
+        }
+        impl Drop for InFlight {
+            fn drop(&mut self) {
+                self.refreshes.remove(&self.key);
+            }
+        }
+        let in_flight = InFlight {
+            refreshes: Arc::clone(&self.background_refreshes),
+            key,
+        };
+        let this = self.clone();
+        let org_id = org_id.to_owned();
+        let span = tracing::info_span!(
+            parent: None,
+            "ingest.entitlement_refresh",
+            otel.kind = "internal",
+            "maple.billing_org_id" = in_flight.key.0.as_str(),
+            "maple.signal" = in_flight.key.1,
+        );
+        tokio::spawn(
+            async move {
+                // Same per-key lock as a blocking miss, so the two never race to write.
+                let lock = this.refresh_lock(&in_flight.key);
+                let _refresh_guard = lock.lock.lock().await;
+                let key = &in_flight.key;
+                if this.decisions.get(key).await.is_some_and(|c| c.is_fresh()) {
+                    return;
+                }
+                let fresh = this.check(&org_id, key).await;
+                this.decisions.insert(key.clone(), fresh).await;
+            }
+            .instrument(span),
+        );
+    }
+
+    /// The key's refresh lock, pinned in the map until the last holder or waiter drops it.
+    fn refresh_lock(&self, key: &DecisionKey) -> RefreshLock {
+        let lock = Arc::clone(
+            self.refresh_locks
+                .entry(key.clone())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+                .value(),
+        );
+        RefreshLock {
+            locks: Arc::clone(&self.refresh_locks),
+            key: key.clone(),
+            lock,
         }
     }
 
@@ -737,38 +844,27 @@ impl AutumnEntitlements {
         tracing::Span::current().record("maple.billing_org_id", customer_id.as_str());
 
         let key = (customer_id, feature_id);
-        if let Some(cached) = self.decisions.get(&key).await.filter(CachedDecision::is_fresh) {
-            tracing::Span::current().record("maple.ingest.cache_hit", true);
-            metrics::autumn_entitlement_decision("hit");
-            return cached.decision.allowed();
+        match self.decisions.get(&key).await {
+            Some(cached) if cached.is_fresh() => {
+                tracing::Span::current().record("maple.ingest.cache_hit", true);
+                metrics::autumn_entitlement_decision("hit");
+                return cached.decision.allowed();
+            }
+            Some(cached) if cached.is_servable_stale() => {
+                let span = tracing::Span::current();
+                span.record("maple.ingest.cache_hit", true);
+                span.record("maple.billing.stale", true);
+                metrics::autumn_entitlement_decision("stale");
+                let allowed = cached.decision.allowed();
+                self.refresh_in_background(org_id, key);
+                return allowed;
+            }
+            _ => {}
         }
 
-        // Serialize refresh per key so concurrent callers observing an expired
-        // entry never invalidate a sibling's newly written decision, while keeping
-        // the lock pinned in the map until every active caller and waiter exits.
-        struct RefreshLockGuard<'a> {
-            locks: &'a DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>,
-            key: DecisionKey,
-            lock: Arc<tokio::sync::Mutex<()>>,
-        }
-        impl Drop for RefreshLockGuard<'_> {
-            fn drop(&mut self) {
-                self.locks.remove_if(&self.key, |_, existing| {
-                    Arc::ptr_eq(existing, &self.lock) && Arc::strong_count(existing) == 2
-                });
-            }
-        }
-        let lock_guard = RefreshLockGuard {
-            locks: &self.refresh_locks,
-            key: key.clone(),
-            lock: {
-                let entry = self
-                    .refresh_locks
-                    .entry(key.clone())
-                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())));
-                Arc::clone(entry.value())
-            },
-        };
+        // Serialize refresh per key, background refreshes included, so concurrent
+        // callers never overwrite a sibling's newer decision with an older answer.
+        let lock_guard = self.refresh_lock(&key);
         let _refresh_guard = lock_guard.lock.lock().await;
         if let Some(cached) = self.decisions.get(&key).await.filter(CachedDecision::is_fresh) {
             tracing::Span::current().record("maple.ingest.cache_hit", true);
@@ -778,11 +874,7 @@ impl AutumnEntitlements {
 
         tracing::Span::current().record("maple.ingest.cache_hit", false);
         metrics::autumn_entitlement_decision("miss");
-        let fresh = self.cached(match self.post_check(org_id, &key.0, feature_id).await {
-            Some(true) => Decision::Allow,
-            Some(false) => Decision::Deny,
-            None => Decision::Unavailable,
-        });
+        let fresh = self.check(org_id, &key).await;
         self.decisions.insert(key, fresh).await;
         fresh.decision.allowed()
     }
@@ -1317,6 +1409,136 @@ mod tests {
 
         // ...and the allow it just learned rides the hour-long TTL.
         assert!(entitlements.is_allowed("org_lapsed", "logs").await);
+        assert_eq!(stub.calls.load(Ordering::SeqCst), 2);
+    }
+
+    async fn wait_for_calls(stub: &CheckStub, calls: usize) {
+        for _ in 0..200 {
+            if stub.calls.load(Ordering::SeqCst) >= calls {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("Autumn was not called {calls} times");
+    }
+
+    #[tokio::test]
+    async fn an_expired_allow_answers_at_once_and_refreshes_in_the_background() {
+        // Prod 2026-12-14: every active org waited ~20 ms on Autumn once per allow
+        // TTL per signal. Now the request that finds the entry expired is answered
+        // from it, and the check runs behind it.
+        let (api_url, stub) = spawn_check_stub(true, Duration::from_millis(300)).await;
+        let entitlements = AutumnEntitlements::new(
+            Client::new(),
+            "sk_test".to_owned(),
+            &api_url,
+            1,
+            1,
+            BillingOrgResolver::unlinked(),
+        );
+
+        assert!(entitlements.is_allowed("org_active", "logs").await);
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        stub.allow.store(false, Ordering::SeqCst);
+
+        let started = Instant::now();
+        assert!(entitlements.is_allowed("org_active", "logs").await);
+        assert!(
+            started.elapsed() < Duration::from_millis(150),
+            "a stale allow must not wait on Autumn"
+        );
+
+        // The background check lands, and its denial applies to the next request.
+        wait_for_calls(&stub, 2).await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(!entitlements.is_allowed("org_active", "logs").await);
+        assert_eq!(stub.calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn concurrent_stale_hits_start_one_refresh() {
+        let (api_url, stub) = spawn_check_stub(true, Duration::from_millis(200)).await;
+        let entitlements = AutumnEntitlements::new(
+            Client::new(),
+            "sk_test".to_owned(),
+            &api_url,
+            1,
+            1,
+            BillingOrgResolver::unlinked(),
+        );
+
+        assert!(entitlements.is_allowed("org_whale", "traces").await);
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        let started = Instant::now();
+        let mut handles = Vec::new();
+        for _ in 0..32 {
+            let entitlements = entitlements.clone();
+            handles.push(tokio::spawn(async move {
+                entitlements.is_allowed("org_whale", "traces").await
+            }));
+        }
+        for handle in handles {
+            assert!(handle.await.unwrap());
+        }
+        assert!(
+            started.elapsed() < Duration::from_millis(150),
+            "no caller waits on the refresh"
+        );
+
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(stub.calls.load(Ordering::SeqCst), 2);
+        assert!(entitlements.background_refreshes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_miss_past_the_stale_window_joins_an_in_flight_background_refresh() {
+        // A background check still running when the stale window closes must not
+        // race a blocking check: the miss waits on it and reuses its answer.
+        let (api_url, stub) = spawn_check_stub(true, Duration::from_millis(800)).await;
+        let entitlements = AutumnEntitlements::new(
+            Client::new(),
+            "sk_test".to_owned(),
+            &api_url,
+            1,
+            1,
+            BillingOrgResolver::unlinked(),
+        );
+
+        // Fresh until ~1.8s, servable stale until ~2.8s.
+        assert!(entitlements.is_allowed("org_crossing", "logs").await);
+        tokio::time::sleep(Duration::from_millis(1_850)).await;
+        assert!(entitlements.is_allowed("org_crossing", "logs").await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        assert!(entitlements.is_allowed("org_crossing", "logs").await);
+        assert_eq!(
+            stub.calls.load(Ordering::SeqCst),
+            2,
+            "one check per refresh"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(entitlements.refresh_locks.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_allow_past_its_stale_window_waits_for_a_fresh_check() {
+        // The stale window is one more allow TTL: an org idle longer than that is
+        // checked before it is admitted, so a lapsed plan is not waved through.
+        let (api_url, stub) = spawn_check_stub(true, Duration::ZERO).await;
+        let entitlements = AutumnEntitlements::new(
+            Client::new(),
+            "sk_test".to_owned(),
+            &api_url,
+            1,
+            1,
+            BillingOrgResolver::unlinked(),
+        );
+
+        assert!(entitlements.is_allowed("org_idle", "metrics").await);
+        stub.allow.store(false, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(2_200)).await;
+
+        assert!(!entitlements.is_allowed("org_idle", "metrics").await);
         assert_eq!(stub.calls.load(Ordering::SeqCst), 2);
     }
 
@@ -1915,6 +2137,7 @@ mod tests {
                 CachedDecision {
                     decision: Decision::Deny,
                     expires_at: Instant::now(),
+                    stale_until: Instant::now(),
                 },
             )
             .await;
