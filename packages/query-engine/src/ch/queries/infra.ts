@@ -4,16 +4,16 @@
 // in metrics_gauge. Conventions (OTel semantic-conventions for hostmetrics):
 //
 //   - system.cpu.utilization           gauge, 0..1, attributes: cpu, state
-//                                      (semconv senders: system.cpu.logical_number, system.cpu.state)
+//                                      (semconv: cpu.logical_number, cpu.mode; formerly system.cpu.*)
 //   - system.memory.utilization        gauge, 0..1, attributes: state (semconv: system.memory.state)
 //   - system.filesystem.usage          sum,   bytes, attributes: device, mode, mountpoint, type, state
-//                                      (state used/free/reserved; semconv renamed it system.filesystem.state)
+//                                      (state used/free/reserved; semconv: system.filesystem.*, system.device.name)
 //   - system.filesystem.utilization    gauge, 0..1, attributes: device, mode, mountpoint, type
 //                                      (off by default in the hostmetrics receiver, which sets no state;
 //                                      some shippers add state=used)
 //   - system.cpu.load_average.1m|5m|15m  gauge, absolute, no attributes
 //   - system.network.io                cumulative sum, bytes, attributes: device, direction
-//                                      (semconv renamed direction to network.io.direction)
+//                                      (semconv: network.interface.name, network.io.direction)
 //   - system.cpu.logical.count         cores; a sum on some senders, a gauge on others
 //   - system.memory.usage              bytes by state (used/free/cached/buffered/slab_*); no `total`
 //                                      state, and the states do not sum to it (cached includes
@@ -27,6 +27,12 @@ import { defineUntypedFn, inSubquery, param } from "@maple-dev/effect-orm/clickh
 import { from, fromQuery, fromUnion, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import {
+	INFRA_POINT_ATTRIBUTES,
+	NETWORK_POINT_ATTRIBUTES,
+	type InfraPointAttribute,
+	type NetworkPointAttribute,
+} from "@maple/domain/infra-rollup"
 import { orgIdParam } from "../tables"
 import { containerRuntimeExpr, deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { avgIfOrZero, facetAttrExpr, maxIfOrZero, type FacetOutput } from "./query-helpers"
@@ -69,24 +75,31 @@ const PSEUDO_FS_TYPES = [
 	"UDF",
 ] as const
 
-// The hostmetrics receiver sends `state`, `mountpoint`, `type` and `device`; current semconv
-// names them `system.filesystem.state` (…`.mountpoint`, `.type`) and `system.device`. Map get
-// returns '' for a missing key, so a point carrying neither name reads ''.
-const renamedAttr = <K extends string>(attributes: KeyedMap<K>, current: K, legacy: K) =>
-	CH.coalesce(CH.nullIf(attributes.get(current), ""), attributes.get(legacy))
-const filesystemAttr = <K extends "state" | "mountpoint" | "type">(
-	attributes: KeyedMap<K | `system.filesystem.${K}`>,
-	key: K,
-): CH.Expr<string> => renamedAttr<K | `system.filesystem.${K}`>(attributes, `system.filesystem.${key}`, key)
-const filesystemDevice = (attributes: KeyedMap<"system.device" | "device">) =>
-	renamedAttr(attributes, "system.device", "device")
+type Spellings = readonly [string, ...ReadonlyArray<string>]
 
-/** The CPU and memory point keys a host read takes: the receiver's `state` and semconv's spelling. */
-const HOST_STATE_KEYS = ["state", "system.cpu.state", "system.memory.state"] as const
+/**
+ * A point attribute from the first of its spellings the sender wrote. Map get returns '' for a missing
+ * key, so `nullIf` falls through to the next spelling and a point carrying none reads ''.
+ */
+const spelled = <S extends Spellings>(attributes: KeyedMap<S[number]>, spellings: S): CH.Expr<string> =>
+	Arr.reduceRight(
+		Arr.initNonEmpty(spellings),
+		attributes.get(Arr.lastNonEmpty(spellings)),
+		(fallback, key) => CH.coalesce(CH.nullIf(attributes.get(key), ""), fallback),
+	)
+
+type PointKeys<A extends InfraPointAttribute> = (typeof INFRA_POINT_ATTRIBUTES)[A][number]
+
+/** A host point attribute in any of its spellings (`INFRA_POINT_ATTRIBUTES`). */
+const pointAttr = <A extends InfraPointAttribute>(attributes: KeyedMap<PointKeys<A>>, attribute: A) =>
+	spelled(attributes, INFRA_POINT_ATTRIBUTES[attribute])
+
+const networkAttr = (attributes: KeyedMap<string>, attribute: NetworkPointAttribute) =>
+	spelled(attributes, NETWORK_POINT_ATTRIBUTES[attribute])
+
+/** The CPU and memory point keys a host read takes, every spelling. */
+const HOST_STATE_KEYS = [...INFRA_POINT_ATTRIBUTES.cpuState, ...INFRA_POINT_ATTRIBUTES.memoryState] as const
 type HostStateKey = (typeof HOST_STATE_KEYS)[number]
-/** A CPU or memory point's state, from whichever key its sender wrote (OTel JS host-metrics uses semconv's). */
-const hostState = (point: KeyedMap<HostStateKey>, metric: "cpu" | "memory") =>
-	renamedAttr<HostStateKey>(point, `system.${metric}.state`, "state")
 
 // Utilization rows carry no state from the receiver; shippers that split them by state keep `used`.
 const FILESYSTEM_USED_STATES = ["used", ""] as const
@@ -94,14 +107,11 @@ const FILESYSTEM_USED_STATES = ["used", ""] as const
 // used / (used + free), so a disk full for normal users reads 100%.
 const FILESYSTEM_USAGE_STATES = ["used", "free"] as const
 
-/** The filesystem point keys a disk read groups by, in both spellings. */
+/** The filesystem point keys a disk read groups by, every spelling. */
 const MOUNT_POINT_KEYS = [
-	"state",
-	"system.filesystem.state",
-	"mountpoint",
-	"system.filesystem.mountpoint",
-	"device",
-	"system.device",
+	...INFRA_POINT_ATTRIBUTES.filesystemState,
+	...INFRA_POINT_ATTRIBUTES.filesystemMountpoint,
+	...INFRA_POINT_ATTRIBUTES.filesystemDevice,
 ] as const
 
 /** Which hosts to read, given the host.name expression. */
@@ -113,8 +123,8 @@ type GaugeColumns = ColumnAccessor<typeof Datasources.metricsGauge.columns>
 /** The filesystem series the disk reads take: real mounts in `states` (usage bytes, or the utilization share). */
 const mountSeries = (states: ReadonlyArray<string>) => (series: InfraSeries, hosts: HostFilter) => [
 	series.resource.get("host.name").neq(""),
-	CH.inList(filesystemAttr(series.point, "state"), states),
-	CH.notInList(filesystemAttr(series.point, "type"), PSEUDO_FS_TYPES),
+	CH.inList(pointAttr(series.point, "filesystemState"), states),
+	CH.notInList(pointAttr(series.point, "filesystemType"), PSEUDO_FS_TYPES),
 	hosts(series.resource.get("host.name")),
 ]
 const usageSeries = mountSeries(FILESYSTEM_USAGE_STATES)
@@ -139,8 +149,8 @@ const utilizationFilters = ($: GaugeColumns, hosts: HostFilter) => [
 
 const mountKey = (series: InfraSeries<"host.name", (typeof MOUNT_POINT_KEYS)[number]>) => ({
 	hostName: series.resource.get("host.name"),
-	mountpoint: filesystemAttr(series.point, "mountpoint"),
-	device: filesystemDevice(series.point),
+	mountpoint: pointAttr(series.point, "filesystemMountpoint"),
+	device: pointAttr(series.point, "filesystemDevice"),
 })
 
 /**
@@ -156,14 +166,14 @@ function filesystemUsedFractionPoints(hosts: HostFilter) {
 			...mountKey(rawInfraSeries($)),
 			sampleTime: $.TimeUnix,
 			usedFraction: finiteOrZero(
-				CH.sumIf($.Value, filesystemAttr($.Attributes, "state").eq("used")).div(CH.sum($.Value)),
+				CH.sumIf($.Value, pointAttr($.Attributes, "filesystemState").eq("used")).div(CH.sum($.Value)),
 			),
 		}))
 		.where(($) => usageFilters($, hosts))
 		.groupBy("hostName", "mountpoint", "device", "sampleTime")
 		// A scrape with one state alone (used without free) is no fraction: it would read 100%.
 		.having(($) => [
-			CH.uniqExact(filesystemAttr($.Attributes, "state")).eq(FILESYSTEM_USAGE_STATES.length),
+			CH.uniqExact(pointAttr($.Attributes, "filesystemState")).eq(FILESYSTEM_USAGE_STATES.length),
 		])
 
 	const fromUtilization = from(Datasources.metricsGauge)
@@ -204,7 +214,7 @@ function hostDiskPctQuery(hosts: HostFilter, tier: InfraTier) {
 	const latestUsage = usage.query
 		.select(($) => ({
 			...mountKey(usage.series($)),
-			state: filesystemAttr(usage.series($).point, "state"),
+			state: pointAttr(usage.series($).point, "filesystemState"),
 			bytes: CH.argMax($.Latest, $.LastSeen),
 			sampleTime: CH.max_($.LastSeen),
 		}))
@@ -330,7 +340,7 @@ function hostAbsoluteQuery(tier: InfraTier, hosts?: HostFilter) {
 	return absolute.query
 		.select(($) => {
 			const series = absolute.series($)
-			const used = hostState(series.point, "memory").eq("used")
+			const used = pointAttr(series.point, "memoryState").eq("used")
 			const usedBytes = meanIf($, series.metricName.eq("system.memory.usage").and(used))
 			const usedShare = meanIf($, series.metricName.eq("system.memory.utilization").and(used))
 			return {
@@ -363,7 +373,9 @@ const hostHeadline = (
 	series: InfraSeries<(typeof HOST_RESOURCE_KEYS)[number], HostStateKey>,
 ) => {
 	// Per-state CPU values sum to 1 per core, so busy share is 1 - mean(idle); no idle reads as 0% busy.
-	const idle = series.metricName.eq("system.cpu.utilization").and(hostState(series.point, "cpu").eq("idle"))
+	const idle = series.metricName
+		.eq("system.cpu.utilization")
+		.and(pointAttr(series.point, "cpuState").eq("idle"))
 	return {
 		osType: CH.any_(series.resource.get("os.type")),
 		hostArch: CH.any_(series.resource.get("host.arch")),
@@ -377,7 +389,7 @@ const hostHeadline = (
 			$,
 			series.metricName
 				.eq("system.memory.utilization")
-				.and(hostState(series.point, "memory").eq("used")),
+				.and(pointAttr(series.point, "memoryState").eq("used")),
 		),
 		load15: meanIf($, series.metricName.eq("system.cpu.load_average.15m")),
 	}
@@ -540,13 +552,13 @@ export interface HostGaugeTimeseriesOpts {
 	groupByAttributeKey?: string
 }
 
-/** The semconv spelling of a metric's `state`, read first when a chart groups by `state`. */
-const semconvStateKey = (metricName: string) => {
+/** Every spelling of a metric's `state`, read when a chart groups by `state`. */
+const stateSpellings = (metricName: string): Spellings | undefined => {
 	switch (metricName) {
 		case "system.cpu.utilization":
-			return "system.cpu.state"
+			return INFRA_POINT_ATTRIBUTES.cpuState
 		case "system.memory.utilization":
-			return "system.memory.state"
+			return INFRA_POINT_ATTRIBUTES.memoryState
 		default:
 			return undefined
 	}
@@ -554,16 +566,16 @@ const semconvStateKey = (metricName: string) => {
 
 export function hostGaugeTimeseriesQuery(opts: HostGaugeTimeseriesOpts) {
 	const groupKey = opts.groupByAttributeKey
-	const semconvState = groupKey === "state" ? semconvStateKey(opts.metricName) : undefined
+	const stateKeys = groupKey === "state" ? stateSpellings(opts.metricName) : undefined
 	const q = from(Datasources.metricsGauge)
 		.select(($) => ({
 			bucket: CH.toStartOfInterval($.TimeUnix, param.int("bucketSeconds")),
 			attributeValue:
 				groupKey === undefined
 					? CH.lit("")
-					: semconvState === undefined
+					: stateKeys === undefined
 						? $.Attributes.get(groupKey)
-						: renamedAttr<string>($.Attributes, semconvState, groupKey),
+						: spelled($.Attributes, stateKeys),
 			avgValue: CH.avg($.Value),
 		}))
 		.where(($) => [
@@ -606,7 +618,7 @@ export function hostFilesystemTotalsQuery(opts: HostFilesystemTimeseriesOpts) {
 	const states = from(Datasources.metricsSum)
 		.select(($) => ({
 			...mountKey(rawInfraSeries($)),
-			state: filesystemAttr($.Attributes, "state"),
+			state: pointAttr($.Attributes, "filesystemState"),
 			sampleTime: $.TimeUnix,
 			bytes: CH.max_($.Value),
 		}))
@@ -674,7 +686,7 @@ export function hostNetworkTimeseriesQuery(opts: HostNetworkTimeseriesOpts) {
 				CH.toUnixTimestamp64Nano($.TimeUnix).div(1e9).sub(CH.toUnixTimestamp64Nano(from).div(1e9))
 			return {
 				TimeUnix: $.TimeUnix,
-				direction: renamedAttr($.Attributes, "network.io.direction", "direction"),
+				direction: networkAttr($.Attributes, "networkDirection"),
 				series: CH.cityHash64($.ServiceName, attributesHash, resourceHash),
 				delta: metricDeltaExpr({
 					value: $.Value,
@@ -715,7 +727,7 @@ export function hostNetworkTimeseriesQuery(opts: HostNetworkTimeseriesOpts) {
 			$.TimeUnix.lte(param.dateTime("endTime")),
 			$.ResourceAttributes.get("host.name").eq(opts.hostName),
 			$.MetricName.eq("system.network.io"),
-			CH.notInList(renamedAttr($.Attributes, "system.device", "device"), LOOPBACK_DEVICES),
+			CH.notInList(networkAttr($.Attributes, "networkInterface"), LOOPBACK_DEVICES),
 		])
 
 	const seriesRates = fromQuery(deltas, "deltas")

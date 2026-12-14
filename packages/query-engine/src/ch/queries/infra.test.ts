@@ -45,9 +45,9 @@ describe("listHostsQuery", () => {
 
 	it("derives cpuPct from the idle share", () => {
 		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
-		// The receiver's `state` or semconv's `system.cpu.state` (OTel JS host-metrics).
+		// Current semconv `cpu.mode`, the deprecated `system.cpu.state` (OTel JS host-metrics), the receiver's `state`.
 		expect(sql).toContain(
-			"coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle'",
+			"coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle'",
 		)
 		expect(sql).not.toContain("'state') != 'idle'")
 		expect(sql).toMatch(/greatest\(1 - ifNotFinite\(sumIf\(host_partials\.Total, /)
@@ -196,7 +196,7 @@ describe("hostGaugeTimeseriesQuery", () => {
 		expect(sql).not.toContain("Attributes['state'] =")
 	})
 
-	it("groups CPU and memory by semconv's state key, else the receiver's", () => {
+	it("groups CPU and memory by every spelling of the state key", () => {
 		const cpu = compileUnsafe(
 			hostGaugeTimeseriesQuery({
 				hostName: "h",
@@ -206,7 +206,7 @@ describe("hostGaugeTimeseriesQuery", () => {
 			baseParams,
 		).sql
 		expect(cpu).toContain(
-			"coalesce(nullIf(metrics_gauge.Attributes['system.cpu.state'], ''), metrics_gauge.Attributes['state']) AS attributeValue",
+			"coalesce(nullIf(metrics_gauge.Attributes['cpu.mode'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.state'], ''), metrics_gauge.Attributes['state'])) AS attributeValue",
 		)
 		const load = compileUnsafe(
 			hostGaugeTimeseriesQuery({
@@ -230,8 +230,16 @@ describe("hostNetworkTimeseriesQuery", () => {
 		expect(sql).toContain("deltas.TimeUnix >= '2024-01-01 00:00:00'")
 	})
 
-	it("leaves out loopback", () => {
-		expect(sql).toContain("metrics_sum.Attributes['device']) NOT IN ('lo', 'lo0')")
+	it("leaves out loopback, under any spelling of the interface", () => {
+		expect(sql).toContain(
+			"coalesce(nullIf(metrics_sum.Attributes['network.interface.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device'])) NOT IN ('lo', 'lo0')",
+		)
+	})
+
+	it("splits by either spelling of the direction", () => {
+		expect(sql).toContain(
+			"coalesce(nullIf(metrics_sum.Attributes['network.io.direction'], ''), metrics_sum.Attributes['direction']) AS direction",
+		)
 	})
 
 	it("never sums the raw cumulative value", () => {

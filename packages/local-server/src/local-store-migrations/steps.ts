@@ -2532,7 +2532,7 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 		// Forward only, as ClickHouse migration 0080: hours written before v72 keep their stateless CPU and
 		// memory rows, since archive rotation may have retired the raw points a rebuild would need.
 		slug: "infra-rollup-semconv-state",
-		description: "Keep system.cpu.state and system.memory.state in infra_metrics_hourly",
+		description: "Keep the semconv CPU, memory and device keys in infra_metrics_hourly",
 		clonedBefore: "the views are replaced",
 		beforeBootstrap: [dropViews("infra_metrics_hourly_sum_mv", "infra_metrics_hourly_gauge_mv")],
 		counts: {
@@ -2544,7 +2544,7 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 		plan: [
 			[
 				"recreate-infra-metrics-hourly-views",
-				"Recreate the two infra_metrics_hourly views so new rows keep semconv's CPU and memory state keys",
+				"Recreate the two infra_metrics_hourly views so new rows keep every semconv spelling of the CPU, memory and device keys",
 			],
 		],
 		verifies:
