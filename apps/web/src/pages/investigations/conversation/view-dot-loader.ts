@@ -53,19 +53,10 @@ const dot = <M>(h: Html.H<M>, index: number) => {
 			styleText({
 				width: `${DOT_SIZE}px`,
 				height: `${DOT_SIZE}px`,
-				"--dmx-distance": String(Math.hypot(dx, dy)),
-				"--dmx-row": String(row),
-				"--dmx-col": String(col),
-				"--dmx-x": `${Num.multiply(dx, Num.sum(DOT_SIZE, GAP))}px`,
-				"--dmx-y": `${Num.multiply(dy, Num.sum(DOT_SIZE, GAP))}px`,
-				"--dmx-angle": String(Math.atan2(dy, dx)),
-				"--dmx-radius": String(Num.divideUnsafe(Math.hypot(dx, dy), Math.SQRT2)),
-				"--dmx-manhattan": String(manhattan),
 				"--dmx-center-ripple-ring": String(ring),
 				opacity: String(
 					remap(Num.sum(0.06, Num.multiply(Num.subtract(1, Num.divideUnsafe(ring, 2)), 0.82))),
 				),
-				"--dmx-bloom-level": "0",
 			}),
 		)
 }
@@ -92,8 +83,6 @@ export const DotLoader = <M>(h: Html.H<M>, options: DotLoaderOptions = {}) => {
 						width: `${SPAN}px`,
 						height: `${SPAN}px`,
 						"--dmx-speed": String(SPEED_SCALE),
-						"--dmx-dot-size": `${DOT_SIZE}px`,
-						"--dmx-halo-level": "0",
 						"--dmx-dot-fill": color,
 						color,
 						"--dmx-opacity-base": String(OPACITY_BASE),

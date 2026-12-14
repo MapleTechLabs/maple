@@ -19,7 +19,6 @@ export {
 	ChartRenderer,
 	type ChartMountMessage,
 	PLOT_BOX_ATTRIBUTE,
-	registerChartHost,
 } from "../../charts/chart-mounts"
 
 /**
@@ -35,7 +34,7 @@ export const MountChart = Mount.makeStream(
 			renderer: ChartRenderer,
 			/** Report the plot rect and time axis (`RenderedPlot`) for an overlay. */
 			reportPlot: Schema.Boolean,
-			/** A host registered under this name (`registerChartHost`) instead of the full one. */
+			/** A host registered under this name instead of the full one. */
 			host: Schema.optional(ChartHostName),
 		},
 	},

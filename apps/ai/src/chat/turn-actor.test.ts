@@ -53,7 +53,6 @@ const unavailableActors = Layer.succeed(ErrorActorsService, {
 	listAgents: die,
 	lookupActor: die,
 	ensureUserActor: die,
-	actorExists: die,
 	ensureSystemActor: die,
 	ensureAgentActor: () => Effect.fail(new ErrorPersistenceError({ message: "actors table unavailable" })),
 	touchActor: die,

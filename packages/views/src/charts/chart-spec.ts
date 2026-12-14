@@ -99,12 +99,6 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		unit: Nullable(Schema.String),
 		showTooltip: Schema.Boolean,
 	},
-	/** The lab pie figure. `activeName` absent = not wired. */
-	PieSpike: {
-		rows: Schema.Array(PieSliceRow),
-		donut: Schema.Boolean,
-		activeName: Schema.optionalKey(Nullable(Schema.String)),
-	},
 	NumericHistogram: {
 		bins: Schema.Array(NumericBin),
 		color: Schema.String,
@@ -217,12 +211,6 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		selection: Nullable(Schema.Struct({ left: Schema.String, right: Schema.String })),
 		isSelecting: Schema.Boolean,
 		timeZone: Schema.String,
-	},
-	/** The lab histogram (binX over raw observations). */
-	BinnedHistogram: {
-		values: Schema.Array(Schema.Number),
-		color: Schema.String,
-		logScaleY: Schema.Boolean,
 	},
 	/** `InfraMetricChart`: the host and Kubernetes detail charts. */
 	InfraMetric: {
@@ -492,17 +480,6 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		grout: Schema.String,
 		foreground: Schema.String,
 		showTooltip: Schema.Boolean,
-	},
-	/**
-	 * A `/lab/charts` prototype, drawn by the lab's own host (`apps/web/src/lab/charts/spike-host.ts`): the arm
-	 * names its fixture and definition; the legend's emphasis and the resolved tokens ride along.
-	 */
-	LabSpike: {
-		arm: Schema.String,
-		colors: Schema.Record(Schema.String, Schema.String),
-		highlighted: Nullable(Schema.String),
-		active: Nullable(Schema.String),
-		hidden: Schema.Array(Schema.String),
 	},
 })
 export type ChartSpec = typeof ChartSpec.Type
