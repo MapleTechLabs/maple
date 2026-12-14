@@ -57,6 +57,15 @@ const seedDelivery = (testDb: TestDb, orgId: OrgId, deliveryKey: string, status:
 		[orgId, destination, deliveryKey, attempt, status],
 	)
 
+/** An error notice of `deliveryKey` to `destination` in the outbox, in `status`. */
+const seedErrorNotice = (testDb: TestDb, deliveryKey: string, status: string) =>
+	executeSql(
+		testDb,
+		`insert into error_notification_deliveries (id, org_id, destination_id, delivery_key, payload_json, status, scheduled_at, created_at, updated_at)
+		 values (gen_random_uuid()::text, $1, $2, $3, '{}'::jsonb, $4, now(), now(), now())`,
+		[orgA, destination, deliveryKey, status],
+	)
+
 const countRows = (testDb: TestDb) =>
 	Effect.promise(() =>
 		queryFirstRow<{ n: number }>(testDb, "select count(*)::int as n from alert_delivery_sends"),
@@ -175,6 +184,29 @@ describe("send ledger", () => {
 					deliveryKeys: ["processing", "retrying", "settled", "other-org", "gone"],
 				})
 				assert.deepStrictEqual([...left.keys()].sort(), ["processing", "retrying"])
+			}),
+		)
+	})
+
+	it.effect("keeps an expired row while its error notice is still in the outbox", () => {
+		const testDb = createTestDb(trackedDbs)
+		return withLedger(testDb, (ledger) =>
+			Effect.gen(function* () {
+				const old = NOW - SEND_LEDGER_RETENTION_MS - Duration.toMillis(Duration.days(1))
+				yield* Effect.promise(async () => {
+					await seedErrorNotice(testDb, "err:queued", "queued")
+					await seedErrorNotice(testDb, "err:processing", "processing")
+					await seedErrorNotice(testDb, "err:sent", "success")
+				})
+				const target = {
+					orgId: orgA,
+					destinationId: destination,
+					deliveryKeys: ["err:queued", "err:processing", "err:sent"],
+				} as const
+				yield* ledger.recordSent(target, at(old), sent)
+				assert.strictEqual(yield* ledger.prune(NOW), 1)
+				const left = yield* ledger.sentFor(target)
+				assert.deepStrictEqual([...left.keys()].sort(), ["err:processing", "err:queued"])
 			}),
 		)
 	})
