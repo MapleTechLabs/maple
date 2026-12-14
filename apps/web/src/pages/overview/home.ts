@@ -195,6 +195,29 @@ export const homeOf = (s: Inputs) => {
 	return { ready, key, state, allowed, available, order, isArranged, infra, connected, missing, addable }
 }
 export type Home = ReturnType<typeof homeOf>
+
+/** A read that is not asked for counts as answered; so does a failed one. */
+const answered = (result: Result<unknown>, isAsked: boolean) =>
+	!isAsked || (!AsyncResult.isInitial(result) && !result.waiting)
+
+/** The layout and the probes that rank and offer sections have answered: the cards this visit opened on. */
+export const isSettled = (s: Inputs) =>
+	homeOf(s).ready &&
+	answered(s.queries.presence, true) &&
+	answered(s.queries.costSources, workspaceArgs(s, "cost") !== undefined) &&
+	answered(s.queries.github, workspaceArgs(s, "reviews") !== undefined)
+
+/** `overview_viewed`'s props: which cards showed, and what was offered beside them. */
+export const viewedProps = (home: Home, context: NativePageContext) => ({
+	cards: Arr.join(home.order, ","),
+	card_count: home.order.length,
+	arranged: home.isArranged,
+	setup_offered: Arr.join(home.missing, ","),
+	addable: Arr.join(home.addable, ","),
+	suggestions: home.state.layout.suggestions,
+	// Infrastructure presence comes from the shell and may answer after the page settles.
+	infra_checked: context.infra?.isConfirmed === true,
+})
 /** Until the local layout arrives, avoid starting reads for sections the user hid. */
 export const wants = (s: Inputs, ...ids: readonly SectionId[]) => {
 	const home = homeOf(s)

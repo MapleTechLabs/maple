@@ -121,7 +121,7 @@ import { ReadInfraSource } from "../../queries/infra-overview"
 import { ListDeployments } from "../../queries/deployments"
 import { ListTopErrors } from "../../queries/analyst-home"
 import { GetAnalyticsSummary } from "../../queries/analytics"
-import { ExpireUndo, SaveLayout } from "./messages"
+import { ExpireUndo, SaveLayout, TrackOverview, trackLayout, trackSuggestion } from "./messages"
 import {
 	activeSections,
 	editSections,
@@ -143,6 +143,8 @@ import {
 	sourceArgs,
 	windowArgs,
 	workspaceArgs,
+	isSettled,
+	viewedProps,
 	spendArgs,
 	reviewsArgs,
 } from "./home"
@@ -157,6 +159,8 @@ const OverviewModel = Schema.Struct({
 	home: HomeModel,
 	/** Grows on each return to a parked page: the entry clock and hint are read again. */
 	visit: Schema.Number,
+	/** The visit `overview_viewed` was sent for, so it goes once per visit. */
+	viewedVisit: Schema.NullOr(Schema.Number),
 	/** Reloads so far (non-zero stops snapping) and the 600 ms spinner. */
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
@@ -288,16 +292,29 @@ const OverviewDef = Html.component({
 			},
 			onChange: () => OverviewMessage.SettledFacets(),
 		},
-		presence: { query: ReadOverviewPresence, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		presence: {
+			query: ReadOverviewPresence,
+			args: ({ props }) => ({ orgId: props.context.orgId }),
+			onChange: () => OverviewMessage.SettledHome(),
+		},
 		home: {
 			query: ReadHome,
 			args: ({ props, model }) => {
 				const key = viewerKey(props.context)
 				return key === null ? undefined : { key, visit: model.visit }
 			},
+			onChange: () => OverviewMessage.SettledHome(),
 		},
-		costSources: { query: ListCostSources, args: (s) => workspaceArgs(s, "cost") },
-		github: { query: GithubStatus, args: (s) => workspaceArgs(s, "reviews") },
+		costSources: {
+			query: ListCostSources,
+			args: (s) => workspaceArgs(s, "cost"),
+			onChange: () => OverviewMessage.SettledHome(),
+		},
+		github: {
+			query: GithubStatus,
+			args: (s) => workspaceArgs(s, "reviews"),
+			onChange: () => OverviewMessage.SettledHome(),
+		},
 		anomalies: {
 			query: ListOpenAnomalies,
 			args: (s) => (wants(s, "services") ? { orgId: s.props.context.orgId } : undefined),
@@ -621,6 +638,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		const next = $.set({
 			home: initHome,
 			visit: 0,
+			viewedVisit: null,
 			refreshVersion: 0,
 			isReloading: false,
 			savedHint: null,
@@ -649,7 +667,9 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 								? `Added ${title}`
 								: `Moved ${title} to position ${Num.increment(next.indexOf(id))} of ${next.length}`,
 					}),
-				}).run(SaveLayout.make({ key, layout }))
+				})
+					.run(SaveLayout.make({ key, layout }))
+					.run(trackLayout({ action, card: id, position: Num.increment(next.indexOf(id)) }))
 			const undoVersion = Num.increment($.model.home.undoVersion)
 			return $.evolve({
 				home: stored($.model.home, key, layout, {
@@ -659,19 +679,24 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				}),
 			})
 				.run(SaveLayout.make({ key, layout }))
+				.run(trackLayout({ action, card: id, position: Num.increment(order.indexOf(id)) }))
 				.run(ExpireUndo.make({ version: undoVersion }))
 		},
 		ResizedCard: ($, { id, size }) => {
 			const { key, state } = homeOf($)
 			if (key === null) return $.model
 			const layout = withCard(state.layout, id, { size })
-			return $.evolve({ home: stored($.model.home, key, layout) }).run(SaveLayout.make({ key, layout }))
+			return $.evolve({ home: stored($.model.home, key, layout) })
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackLayout({ action: "resize", card: id, size }))
 		},
 		PickedCardView: ($, { id, view }) => {
 			const { key, state } = homeOf($)
 			if (key === null) return $.model
 			const layout = withCard(state.layout, id, { view })
-			return $.evolve({ home: stored($.model.home, key, layout) }).run(SaveLayout.make({ key, layout }))
+			return $.evolve({ home: stored($.model.home, key, layout) })
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackLayout({ action: "view", card: id, view }))
 		},
 		UndidRemove: ($) => {
 			const { key, state, order, available, allowed } = homeOf($)
@@ -693,7 +718,9 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 					announcement:
 						removed.id === null ? "Restored your layout" : `Restored ${sections[removed.id][0]}`,
 				}),
-			}).run(SaveLayout.make({ key, layout }))
+			})
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackLayout({ action: "undo", card: removed.id ?? "layout" }))
 		},
 		ExpiredUndo: ($, { version }) =>
 			version === $.model.home.undoVersion && $.model.home.removed !== null
@@ -728,7 +755,15 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				home: stored($.model.home, key, layout, {
 					announcement: `Moved ${sections[dragging][0]} to position ${Num.increment(next.indexOf(dragging))} of ${next.length}`,
 				}),
-			}).run(SaveLayout.make({ key, layout }))
+			})
+				.run(SaveLayout.make({ key, layout }))
+				.run(
+					trackLayout({
+						action: "drag",
+						card: dragging,
+						position: Num.increment(next.indexOf(dragging)),
+					}),
+				)
 		},
 		EndedCardDrag: ($) =>
 			$.model.home.dragging === null && $.model.home.drop === null
@@ -749,34 +784,37 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				}),
 			})
 				.run(SaveLayout.make({ key, layout }))
+				.run(trackLayout({ action: "reset", card: "layout" }))
 				.run(ExpireUndo.make({ version: undoVersion }))
 		},
 		RestoredSuggestions: ($) => {
 			const { key, state } = homeOf($)
 			if (key === null) return $.model
 			const layout = { ...state.layout, dismissed: [] }
-			return $.evolve({ home: stored($.model.home, key, layout, { snoozed: false }) }).run(
-				SaveLayout.make({ key, layout }),
-			)
+			return $.evolve({ home: stored($.model.home, key, layout, { snoozed: false }) })
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackSuggestion({ action: "restored" }))
 		},
 		ToggledSuggestions: ($) => {
 			const { key, state } = homeOf($)
 			if (key === null) return $.model
 			const layout = { ...state.layout, suggestions: !state.layout.suggestions }
-			return $.evolve({ home: stored($.model.home, key, layout, { preview: null }) }).run(
-				SaveLayout.make({ key, layout }),
-			)
+			return $.evolve({ home: stored($.model.home, key, layout, { preview: null }) })
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackSuggestion({ action: layout.suggestions ? "turned_on" : "turned_off" }))
 		},
 		ToggledExplanation: ($) =>
 			$.evolve({ home: { ...$.model.home, explaining: !$.model.home.explaining } }),
-		PreviewedIdea: ($, { idea }) =>
-			$.evolve({
+		PreviewedIdea: ($, { idea }) => {
+			const next = $.evolve({
 				home: {
 					...$.model.home,
 					preview: idea,
 					returned: idea === null ? $.model.home.preview : null,
 				},
-			}),
+			})
+			return idea === null ? next : next.run(trackSuggestion({ action: "previewed", idea }))
+		},
 		LostPreview: ($) => $.evolve({ home: { ...$.model.home, preview: null, returned: null } }),
 		ChangedBudgetPercent: ($, { percent }) =>
 			$.evolve({ home: { ...$.model.home, budgetPercent: percent } }),
@@ -786,7 +824,9 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const layout = { ...state.layout, dismissed: Arr.dedupe([...state.layout.dismissed, idea]) }
 			return $.evolve({
 				home: stored($.model.home, key, layout, { snoozed: true, preview: null }),
-			}).run(SaveLayout.make({ key, layout }))
+			})
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackSuggestion({ action: "dismissed", idea }))
 		},
 		StoredLayout: ($, { ok }) => {
 			const next =
@@ -830,6 +870,15 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 					)
 		},
 		CompletedSaveFacetsHint: ($) => $.model,
+		SettledHome: ($) =>
+			$.model.viewedVisit === $.model.visit || !isSettled($)
+				? $.model
+				: $.evolve({ viewedVisit: $.model.visit }).run(
+						TrackOverview.make({
+							event: "overview_viewed",
+							props: viewedProps(homeOf($), $.props.context),
+						}),
+					),
 		ClickedReload: ($) => {
 			const refreshVersion = Num.increment($.model.refreshVersion)
 			const reloaded = $.evolve({
@@ -1166,6 +1215,7 @@ export const OperatorOverview = OperatorOverviewNoDeps.pipe(
 		ListTopErrors.layer,
 		GetAnalyticsSummary.layer,
 		SaveLayout.layer,
+		TrackOverview.layer,
 		ReadOverviewEntry.layer,
 		ResolveOverviewClock.layer,
 		GetOverviewFacets.layer,
