@@ -208,16 +208,19 @@ export const makeStatementRecorder = () => {
 			return span
 		},
 	})
-	const verbs = () => {
+	/** Every statement those calls ran, in order, trimmed. */
+	const statements = () => {
 		const pgSpans = Arr.filter(spans, (span) => span.attributes.get("db.system.name") === "postgresql")
 		return Arr.map(
 			Arr.flatMap(pgSpans, (span) =>
 				Str.split(";\n")(decodeQueryText(span.attributes.get("db.query.text"))),
 			),
-			(statement) => Str.toUpperCase(Arr.headNonEmpty(Str.split(/\s+/)(Str.trim(statement)))),
+			Str.trim,
 		)
 	}
-	return { tracer, verbs }
+	const verbs = () =>
+		Arr.map(statements(), (statement) => Str.toUpperCase(Arr.headNonEmpty(Str.split(/\s+/)(statement))))
+	return { tracer, verbs, statements }
 }
 
 export const cleanupTestDbs = async (dbs: TestDb[]): Promise<void> => {

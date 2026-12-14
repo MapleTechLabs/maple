@@ -8,6 +8,7 @@ import {
 	cleanupTestDbs,
 	createTestDb,
 	executeSql,
+	makeStatementRecorder,
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
@@ -511,6 +512,133 @@ describe("AlertsService email digests", () => {
 			const digest = Arr.findFirst(all, (send) => Str.includes("group-2<")(send.html))
 			assert.isTrue(digest._tag === "Some" && digest.value.startedAt < (incidentOne[0]?.endedAt ?? 0))
 			assert.strictEqual(yield* countRows(testDb, "status = 'success'"), 10)
+		})
+	})
+
+	/** An email provider that runs `during` inside each send, as a concurrent writer would. */
+	const emailDuring = (during: Effect.Effect<void>): (typeof EmailService)["Service"] => ({
+		...stubEmailService(),
+		send: () => during,
+	})
+
+	/** One tick over `queued`, recording the statements it ran. */
+	const recordedTick = (
+		testDb: TestDb,
+		incidents: number,
+		queued: ReadonlyArray<QueuedRow>,
+		email: (typeof EmailService)["Service"],
+	) =>
+		Effect.gen(function* () {
+			const recorder = makeStatementRecorder()
+			yield* TestClock.setTime(fixedTime)
+			yield* Effect.gen(function* () {
+				const alerts = yield* seed(testDb, incidents, queued)
+				yield* runTick(alerts).pipe(Effect.withTracer(recorder.tracer))
+			}).pipe(
+				Effect.provide(
+					makeLayer(
+						testDb,
+						makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }),
+						{},
+						email,
+					),
+				),
+			)
+			return (pattern: RegExp) => Arr.filter(recorder.statements(), (sql) => pattern.test(sql)).length
+		})
+
+	const incidentRow = (testDb: TestDb, index: number) =>
+		Effect.promise(() =>
+			queryFirstRow<{ notified: boolean; eventType: string | null }>(
+				testDb,
+				`select last_notified_at is not null as notified, last_delivered_event_type as "eventType"
+				 from alert_incidents where id = $1`,
+				[incidentId(index)],
+			),
+		)
+
+	it.effect("records a digest's outcome on every row and incident in one write each, not per row", () => {
+		const testDb = createTestDb(trackedDbs)
+		// Incident 1 opens and resolves inside the digest, so it ends on its resolve.
+		const queued: ReadonlyArray<QueuedRow> = [
+			...triggers(30),
+			{ incident: 1, eventType: "resolve", scheduledAt: fixedTime - 500 },
+		]
+		return Effect.gen(function* () {
+			const count = yield* recordedTick(testDb, 30, queued, stubEmailService())
+			assert.strictEqual(
+				yield* countRows(
+					testDb,
+					"status = 'success' and claimed_by is null and provider_message like '%in a digest of 31'",
+				),
+				31,
+			)
+			// Every row carries the digest's one claim time.
+			const attempts = yield* Effect.promise(() =>
+				queryFirstRow<{ count: number }>(
+					testDb,
+					"select count(distinct attempted_at)::int as count from alert_delivery_events",
+					[],
+				),
+			)
+			assert.strictEqual(attempts?.count, 1)
+			assert.deepStrictEqual(yield* incidentRow(testDb, 1), { notified: true, eventType: "resolve" })
+			const others = yield* Effect.forEach(Arr.range(2, 30), (index) => incidentRow(testDb, index))
+			assert.isTrue(Arr.every(others, (row) => row?.notified === true && row.eventType === "trigger"))
+			// One claim, one success write, and one incident write per event type.
+			assert.strictEqual(count(/^UPDATE "alert_delivery_events" SET "status" = \$1, "claimed_at"/), 1)
+			assert.strictEqual(count(/^UPDATE "alert_delivery_events" SET "attempted_at"/), 1)
+			assert.strictEqual(count(/^UPDATE "alert_incidents"/), 2)
+		})
+	})
+
+	it.effect("queues the all-clear for digest pages whose incident resolved during the send", () => {
+		const testDb = createTestDb(trackedDbs)
+		const resolveFirstThree = Effect.promise(() =>
+			executeSql(
+				testDb,
+				"update alert_incidents set status = 'resolved', resolved_at = now() where id = any($1::text[])",
+				[[incidentId(1), incidentId(2), incidentId(3)]],
+			),
+		)
+		return Effect.gen(function* () {
+			const count = yield* recordedTick(testDb, 10, triggers(10), emailDuring(resolveFirstThree))
+			assert.strictEqual(yield* countRows(testDb, "status = 'success' and event_type = 'trigger'"), 10)
+			const allClears = yield* Effect.promise(() =>
+				queryFirstRow<{ ids: ReadonlyArray<string> }>(
+					testDb,
+					`select coalesce(array_agg(incident_id order by incident_id), '{}') as ids
+					 from alert_delivery_events where event_type = 'resolve' and status = 'queued'`,
+					[],
+				),
+			)
+			assert.deepStrictEqual(allClears?.ids, [incidentId(1), incidentId(2), incidentId(3)])
+			// One read for the digest's late pages, each resolved incident's own lock, and one for the
+			// incident write: not one per row. None of the digest-wide locks wait.
+			assert.strictEqual(count(/^SELECT.*FROM "alert_incidents".*FOR UPDATE/s), 5)
+			assert.strictEqual(count(/^SELECT.*FROM "alert_incidents".*FOR UPDATE SKIP LOCKED/s), 2)
+		})
+	})
+
+	it.effect("leaves a digest row another worker reclaimed during the send to that worker", () => {
+		const testDb = createTestDb(trackedDbs)
+		const reclaimSecond = Effect.promise(() =>
+			executeSql(testDb, "update alert_delivery_events set claimed_by = 'other-worker' where id = $1", [
+				deliveryId(2),
+			]),
+		)
+		return Effect.gen(function* () {
+			yield* recordedTick(testDb, 8, triggers(8), emailDuring(reclaimSecond))
+			assert.strictEqual(
+				yield* countRows(
+					testDb,
+					`id = '${deliveryId(2)}' and status = 'processing' and claimed_by = 'other-worker'`,
+				),
+				1,
+			)
+			assert.strictEqual(yield* countRows(testDb, "status = 'success'"), 7)
+			assert.deepStrictEqual(yield* incidentRow(testDb, 2), { notified: false, eventType: null })
+			assert.deepStrictEqual(yield* incidentRow(testDb, 3), { notified: true, eventType: "trigger" })
 		})
 	})
 })
