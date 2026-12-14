@@ -72,7 +72,7 @@ export const styleStates = {
 			for (const css of styleValues(context, node, options ? "style" : undefined, visited)) {
 				if (kind === "property") {
 					if (!css.includes("\0")) checkInline({ [target]: css }, report)
-				} else checkInline(css, report, true)
+				} else checkInline(css, report, { partial: true })
 			}
 		}
 		const sites = styleSites(context.sourceCode.ast, page, check)

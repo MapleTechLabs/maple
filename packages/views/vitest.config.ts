@@ -24,6 +24,7 @@ export default defineConfig({
 				// Code that reads layout or dispatches real DOM events runs in Chromium.
 				test: {
 					name: "browser",
+					setupFiles: ["./vitest-setup.ts"],
 					include: ["src/**/*.browser.test.ts"],
 					exclude,
 					browser: {

@@ -29,7 +29,12 @@ const WEIGHT = /^(?:bold|bolder|lighter|\d+(?:\.\d+)?)$/i
 const invalidWeight = (part) => WEIGHT.test(part) && !["400", "500", "600"].includes(part)
 
 export function checkDeclaration(prop, value, mask, counts, report) {
-	for (const [color] of value.replace(OPAQUE, " ").matchAll(COLOR)) {
+	const visible = value.replace(OPAQUE, " ")
+	// A zero-sized container or missing sample can yield invalid geometry. Check
+	// it before CSSOM discards the assignment and leaves a stale value behind.
+	if (/(?:^|[\s,(])-?(?:NaN|Infinity|undefined)(?:%|px|em|rem|vh|vw|deg|ms|s)?(?=$|[\s,)])/i.test(visible))
+		report("invalid-style-number", "Use a finite CSS value for measurements and data")
+	for (const [color] of visible.matchAll(COLOR)) {
 		if (mask && MASK_BLACK.test(color)) continue
 		if (/^\w+\(\s*from\s/.test(color)) continue
 		report("no-raw-color", `Use a colour token for ${color}`)
@@ -62,7 +67,7 @@ export function checkDeclaration(prop, value, mask, counts, report) {
 		report("font-weight-scale", "Use normal, medium or semibold type")
 }
 
-export function checkInline(style, report, partial = false) {
+export function checkInline(style, report, { partial = false, libraryValue } = {}) {
 	if (!style) return
 	const entries = []
 	if (typeof style === "string") {
@@ -78,7 +83,7 @@ export function checkInline(style, report, partial = false) {
 				if (previous >= 0) entries.splice(previous, 1)
 				if (text.includes("\0")) continue
 			}
-			if (value !== "") entries.push([key, value])
+			if (value !== "" && !libraryValue?.(key, value)) entries.push([key, value])
 		}
 	} else if (typeof style === "object") {
 		for (const key of Object.keys(style)) {

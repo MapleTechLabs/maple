@@ -34,9 +34,18 @@ kit overrides and direct DOM writes against the shared token, motion and appeara
 violation fails the test after the view finishes rendering. Development logs the source location and
 rule once without printing runtime data. Production builds omit the plugin.
 
-Add a scene or browser test for styles that depend on live data, measurements or helpers the
-source analysis cannot resolve. Runtime checks see only paths that run. Source rules still
-decide whether every branch can use a stack or typography component.
+In development the app root is also observed for inserted elements and changes to `class` and
+`style`. The Chromium project in `packages/views` observes the test document and drains pending
+changes at teardown. This catches writes from live updates and resize callbacks, including
+intermediate values replaced in one frame. It checks authored attributes, since computed
+styles resolve tokens to literal colours. The chart library's hidden canvas paint probe and
+its tooltip shell defaults have separate handling. The tooltip content is checked normally.
+
+Add a browser test for each new data or layout path. The log stream and donut chart tests
+exercise empty batches, refreshed data and fractional widths. Source instrumentation also
+checks for invalid numbers such as `NaNpx` before the browser drops the declaration.
+Runtime checks see only paths that run and do not inspect canvas pixels, iframe contents or
+shadow trees. Source rules still decide whether every branch can use a stack or typography component.
 Keep colours that represent data in the dedicated chart, picker, model-brand or public-page
 preview properties. Ordinary UI colours, including fixed vendor marks, use the theme tokens.
 `bun run check:tokens` also compares all 48 service identity colours to their canvas fallbacks.

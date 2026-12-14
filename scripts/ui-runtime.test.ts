@@ -155,3 +155,18 @@ test("variant checks cover combinations with boolean, array and omitted default 
 	})
 	expect(() => checkVariants(build, "chip")).toThrow("hover-needs-active")
 })
+
+test("invalid geometry fails before the browser can drop the declaration", () => {
+	for (const value of ["NaNpx", "-Infinity%", "translateX(undefinedpx)", "scale(NaN)"]) {
+		expect(() => checkStyle(value, "property", "transform", page, finish)).toThrow("invalid-style-number")
+	}
+	expect(() =>
+		checkStyle(
+			{ width: "0px", top: "-12.125px", transform: "translate(50%, 0)" },
+			"style",
+			"",
+			page,
+			finish,
+		),
+	).not.toThrow()
+})
