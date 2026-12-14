@@ -103,9 +103,14 @@ export function getIdentityColorBySlot(slot: number): string {
 		Num.sum(Num.remainder(Math.floor(slot), IDENTITY_SLOT_COUNT), IDENTITY_SLOT_COUNT),
 		IDENTITY_SLOT_COUNT,
 	)
+	return `var(--identity-${index})`
+}
+
+// Canvas needs a literal until the theme mount resolves the CSS variables.
+function identityFallback(index: number): string {
 	const tier = cyclic(SERVICE_COLOR_TIERS, Math.floor(Num.divideUnsafe(index, SERVICE_HUES.length)))
 	const hue = cyclic(SERVICE_HUES, index)
-	return `oklch(${tierLightness(tier.l, hue).toFixed(2)} ${tier.c} ${hue})`
+	return `oklch(${Number(tierLightness(tier.l, hue).toFixed(2))} ${tier.c} ${hue})`
 }
 
 /**
@@ -248,12 +253,15 @@ export const TOKEN_FALLBACK: Readonly<Record<string, string>> = {
 } satisfies Record<string, string>
 
 /**
- * The hex fallback for `--token`, `var(--token)` or Tailwind's `--color-token` alias;
+ * The literal colour fallback for `--token`, `var(--token)` or Tailwind's `--color-token` alias;
  * {@link DEFAULT_TOKEN_FALLBACK} when unmapped.
  */
 export function tokenFallback(token: string): string {
 	const inner =
 		Str.startsWith("var(")(token) && Str.endsWith(")")(token) ? Str.trim(Str.slice(4, -1)(token)) : token
 	const name = Str.startsWith("--color-")(inner) ? `--${Str.slice("--color-".length)(inner)}` : inner
+	const identity = /^--identity-(\d+)$/.exec(name)
+	if (identity !== null && Number(identity[1]) < IDENTITY_SLOT_COUNT)
+		return identityFallback(Number(identity[1]))
 	return TOKEN_FALLBACK[name] ?? DEFAULT_TOKEN_FALLBACK
 }

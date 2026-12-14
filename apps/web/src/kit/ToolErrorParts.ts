@@ -225,9 +225,13 @@ export const FailureStatusLine = <M>(
 						]
 					: [
 							["Still happening"],
-							options.activeBuckets === undefined
-								? undefined
-								: `· failed in ${options.activeBuckets.active} of ${options.activeBuckets.total} ${options.activeBuckets.unit === "day" ? "days" : `${options.activeBuckets.unit} buckets`}`,
+							Option.getOrUndefined(
+								Option.map(
+									Option.fromUndefinedOr(options.activeBuckets),
+									(activeBuckets) =>
+										`· failed in ${activeBuckets.active} of ${activeBuckets.total} ${activeBuckets.unit === "day" ? "days" : `${activeBuckets.unit} buckets`}`,
+								),
+							),
 						]
 	return h.span
 		.class(cn("flex items-center gap-2 font-mono text-2xs leading-3.5", options.className))

@@ -288,7 +288,9 @@ const menuButtonAttributes = (options: SidebarMenuButtonOptions, linkActive: boo
 	const size = options.size ?? "default"
 	const className = cn(
 		sidebarMenuButtonVariants({ size, variant: "default" }),
-		options.rail === undefined ? undefined : sidebarMenuButtonRailClass[options.rail],
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(options.rail), (rail) => sidebarMenuButtonRailClass[rail]),
+		),
 		options.className,
 	)
 	return {

@@ -6,15 +6,12 @@
  */
 import type { DashboardDocument, TimeRange } from "@maple/domain/http"
 import { resolveTimeRangeWindow } from "@maple/query-client"
-import {
-	DEFAULT_WIDGET_WIDTH_PX,
-	maxDataPointsForWidth,
-	toPanelType,
-} from "../model/kit/chart-registry"
+import { DEFAULT_WIDGET_WIDTH_PX, maxDataPointsForWidth, toPanelType } from "../model/kit/chart-registry"
 import { type OptionsSlots, planVariablesOf } from "../model/kit/variables"
 import { planWidget, type WidgetGate } from "../model/kit/widget-data"
 import { timeRangeFromSearch, variableValuesFromSearch } from "../../../route/dashboard-controls"
 import type { TilePlan, TileSlot, ViewModel, ViewProps } from "./def"
+import { Option } from "effect"
 
 type Widget = DashboardDocument["widgets"][number]
 
@@ -95,7 +92,10 @@ export const gateOf = (ctx: PlanContext, slot: TileSlot, widget: Widget): Widget
 				orgId: ctx.orgId,
 				dataSource: widget.dataSource,
 				window: ctx.window,
-				...(widget.timeRange === undefined ? undefined : { widgetTimeRange: widget.timeRange }),
+				...Option.match(Option.fromUndefinedOr(widget.timeRange), {
+					onNone: () => undefined,
+					onSome: (timeRange) => ({ widgetTimeRange: timeRange }),
+				}),
 				...(ctx.clock === null ? undefined : { clock: ctx.clock }),
 				maxDataPoints: maxDataPointsForWidth(
 					slot.widthPx ?? DEFAULT_WIDGET_WIDTH_PX,
@@ -119,7 +119,10 @@ export const sparkGateOf = (ctx: PlanContext, slot: TileSlot, widget: Widget): W
 		orgId: ctx.orgId,
 		dataSource: sparkline.dataSource,
 		window: ctx.window,
-		...(widget.timeRange === undefined ? undefined : { widgetTimeRange: widget.timeRange }),
+		...Option.match(Option.fromUndefinedOr(widget.timeRange), {
+			onNone: () => undefined,
+			onSome: (timeRange) => ({ widgetTimeRange: timeRange }),
+		}),
 		...(ctx.clock === null ? undefined : { clock: ctx.clock }),
 		variables: ctx.variables,
 	})

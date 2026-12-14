@@ -86,7 +86,10 @@ export const draftSnapshot = (
 				manualStatus: component.manual_status,
 				showUptime: component.show_uptime,
 				monitored: component.monitor_id !== null,
-				...(days !== undefined && { days }),
+				...Option.match(Option.fromUndefinedOr(days), {
+					onNone: () => undefined,
+					onSome: (days) => ({ days }),
+				}),
 			}
 		}),
 		incidents: Arr.map(

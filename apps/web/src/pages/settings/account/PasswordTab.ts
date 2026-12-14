@@ -6,7 +6,7 @@ import { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { FieldError } from "@maple/views/kit/Field"
 import { HStack } from "@maple/views/kit/Stack"
-import { Schema } from "effect"
+import { Schema, Option } from "effect"
 import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { SwitchRow } from "../../../kit/SwitchRow"
@@ -69,7 +69,10 @@ export class UpdatePassword extends Command.Service<UpdatePassword>()("account/U
 			user.updatePassword({
 				newPassword,
 				// Clerk rejects `currentPassword` on an account that has none yet.
-				...(currentPassword !== undefined && { currentPassword }),
+				...Option.match(Option.fromUndefinedOr(currentPassword), {
+					onNone: () => undefined,
+					onSome: (currentPassword) => ({ currentPassword }),
+				}),
 				signOutOfOtherSessions,
 			}),
 		).pipe(

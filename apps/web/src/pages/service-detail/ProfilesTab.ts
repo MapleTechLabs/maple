@@ -1,9 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { refreshingClass } from "@maple/ui/lib/refreshing"
-import { cn } from "@maple/ui/lib/utils"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import * as AsyncData from "@maple/views/data/async-data"
 import { BILLING_HREF } from "../../kit/billing/ai-card-gate"
 import type { ProfilesAccess } from "../../kit/billing/plan-gating"
@@ -264,8 +262,7 @@ const loaded = (h: H, model: Detail, profile: Profile, isWaiting: boolean) => {
 	// A read for another window or environment opens on the whole flame graph.
 	const profileKey =
 		model.window === null ? "" : profileKeyOf(profileInput(model.serviceName, model.search, model.window))
-	return h.section
-		.class(cn(vstackClass({ gap: "3" }), refreshingClass(isWaiting)))
+	return VStack(h, { as: "section", gap: "3", className: refreshingClass(isWaiting) })
 		.attr("aria-busy", isWaiting ? "true" : undefined)
 		.children(
 			HStack(h, { align: "center", justify: "between", gap: "3", wrap: true }).children(

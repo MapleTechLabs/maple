@@ -10,7 +10,7 @@ import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { Kbd } from "@maple/views/kit/Display"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema, Option } from "effect"
 import { DashboardPage } from "../kit/DashboardPage"
 import { TimeRangePicker, TimeRangePickerEvents, TimeSearchPatch } from "../kit/TimeRangePicker"
 import { PRESET_VALUES } from "../kit/time-controls"
@@ -49,7 +49,11 @@ const rangeOfPatch = (patch: TimeSearchPatch, props: TimeRangeLabProps): Range |
 const rowsOf = (props: TimeRangeLabProps, range: Range | null) => {
 	const zone = props.effectiveTimeZone
 	const inZone = (value: string | undefined) =>
-		value === undefined ? undefined : formatTimestampInTimezone(value, { timeZone: zone })
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(value), (value) =>
+				formatTimestampInTimezone(value, { timeZone: zone }),
+			),
+		)
 	return [
 		{ label: "Preference", value: props.selectedTimeZone ?? "System" },
 		{ label: "Effective zone", value: `${zone} (${formatUtcOffset(zone, props.nowMs)})` },

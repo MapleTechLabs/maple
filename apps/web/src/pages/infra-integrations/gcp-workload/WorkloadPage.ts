@@ -42,6 +42,7 @@ import { WorkloadRail } from "./Rail"
 import { LoadingGrid } from "./view"
 import { Header } from "./view"
 import { isMetricsFailed, NodesSection, type Read, WorkloadBody } from "./WorkloadBody"
+import { Option } from "effect"
 
 const INIT_CHART = Chart.init()
 
@@ -197,8 +198,11 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 								? { name: data.telemetry.serviceName, service: data.tracedService }
 								: undefined,
 						logs: { service: data.telemetry.logsService, attrs: data.telemetry.logAttrs },
-						serviceMap:
-							data.sql === undefined ? undefined : { focusService: data.sql.focusService },
+						serviceMap: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(data.sql), (sql) => ({
+								focusService: sql.focusService,
+							})),
+						),
 						consoleLinks: gcpConsoleLinks(service, keys),
 						timeSearch,
 					}),

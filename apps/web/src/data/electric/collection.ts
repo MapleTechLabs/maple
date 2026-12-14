@@ -4,7 +4,7 @@ import { BTreeIndex } from "@tanstack/db"
 import type { ElectricCollectionUtils } from "@tanstack/electric-db-collection"
 import { electricCollectionOptions } from "@tanstack/electric-db-collection"
 import { createCollection as tanstackCreateCollection } from "@tanstack/db"
-import { Number as Num, Array as Arr, Effect, Random, Schema, String as Str, Struct } from "effect"
+import { Number as Num, Array as Arr, Effect, Random, Schema, String as Str, Struct, Option } from "effect"
 import { convertDeleteHandler, convertUpdateHandler } from "./handlers"
 import type { BackoffConfig, EffectElectricCollectionConfig } from "./types"
 
@@ -308,9 +308,14 @@ export function createEffectCollection<R>(config: EffectElectricCollectionConfig
 		defaultIndexType: BTreeIndex,
 		...Struct.omit(config, ["schema", "runtime", "backoff", "onUpdate", "onDelete"]),
 		shapeOptions: modifiedSyncOptions,
-
-		...(promiseOnUpdate === undefined ? undefined : { onUpdate: promiseOnUpdate }),
-		...(promiseOnDelete === undefined ? undefined : { onDelete: promiseOnDelete }),
+		...Option.match(Option.fromUndefinedOr(promiseOnUpdate), {
+			onNone: () => undefined,
+			onSome: (promiseOnUpdate) => ({ onUpdate: promiseOnUpdate }),
+		}),
+		...Option.match(Option.fromUndefinedOr(promiseOnDelete), {
+			onNone: () => undefined,
+			onSome: (promiseOnDelete) => ({ onDelete: promiseOnDelete }),
+		}),
 	}
 
 	const options = electricCollectionOptions<typeof schema>({ ...electricConfig, schema })

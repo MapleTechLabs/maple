@@ -3,8 +3,7 @@
 /** A Google Cloud failure in the API's own words, laid out to be scanned (Effect UI), as `gcp/gcp-message`. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { cn } from "@maple/ui/lib/utils"
-import { Icon } from "@maple/views/kit/Icon"
+import { ExternalLink, TextLink } from "@maple/views/kit/TextLink"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, String as Str } from "effect"
@@ -12,39 +11,19 @@ import { gcpMessageParts } from "../model/gcp/connector-state"
 import { NOTE_LIST } from "../model/gcp/integration/gcp-classes"
 import { AppRoute, hrefOf } from "../../../route"
 
-const GCP_LINK = "underline underline-offset-2 hover:no-underline active:no-underline"
 const BILLING_PAGE = "Settings, Billing"
 const LINK_PATTERN = new RegExp(`(https://[^\\s)]*[^\\s).,]|${BILLING_PAGE})`)
-
-const ExternalLink = <M>(h: Html.H<M>, href: string, text: string) =>
-	h.a
-		.attrs({
-			class: cn(GCP_LINK, text !== href && "whitespace-nowrap"),
-			href,
-			rel: "noreferrer",
-			target: "_blank",
-		})
-		.children(
-			text,
-			h.span
-				.class("whitespace-nowrap")
-				.children(
-					"⁠",
-					Icon(h, "ExternalLinkIcon", { size: 12, className: "ml-1 inline align-[-1px]" }),
-				),
-		)
 
 const linked = <M>(h: Html.H<M>, text: string): ReadonlyArray<View.Content<M> | string> =>
 	Arr.map(Str.split(LINK_PATTERN)(text), (part, index) =>
 		Num.remainder(index, 2) === 0
 			? part
 			: part === BILLING_PAGE
-				? h.a
-						.attrs({
-							class: GCP_LINK,
-							href: hrefOf(AppRoute.Settings({ search: { tab: "billing" } })),
-						})
-						.children(part)
+				? TextLink(h, {
+						tone: "inherit",
+						isUnderlined: true,
+						href: hrefOf(AppRoute.Settings({ search: { tab: "billing" } })),
+					}).children(part)
 				: ExternalLink(
 						h,
 						part,

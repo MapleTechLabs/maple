@@ -7,7 +7,7 @@ import type {
 } from "@maple/domain/http/v2"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { v2DeliveryToDocument } from "@maple/web-data/alerts/form-utils"
-import { Number as Num, Effect, Array as Arr, Ref } from "effect"
+import { Number as Num, Effect, Array as Arr, Ref, Option } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 
@@ -34,7 +34,10 @@ export const listDeliveriesRaw = (incidentId?: AlertIncidentId) =>
 			const response = yield* client.alertDeliveries.list({
 				query: {
 					limit: DELIVERY_PAGE_SIZE,
-					...(incidentId === undefined ? undefined : { incident_id: incidentId }),
+					...Option.match(Option.fromUndefinedOr(incidentId), {
+						onNone: () => undefined,
+						onSome: (incidentId) => ({ incident_id: incidentId }),
+					}),
 					...(cursor === null ? undefined : { cursor }),
 				},
 			})

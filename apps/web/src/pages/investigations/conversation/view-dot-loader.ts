@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { HStack } from "@maple/views/kit/Stack"
 import "./dotmatrix-loader.css"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr } from "effect"
@@ -70,8 +71,12 @@ export type DotLoaderOptions = Readonly<{
 
 export const DotLoader = <M>(h: Html.H<M>, options: DotLoaderOptions = {}) => {
 	const color = options.color ?? "currentColor"
-	return h.span
-		.class(cn("inline-flex shrink-0 items-center justify-center", options.className))
+	return HStack(h, {
+		as: "span",
+		inline: true,
+		justify: "center",
+		className: cn("shrink-0", options.className),
+	})
 		.attr("aria-hidden", options.label === undefined ? "true" : undefined)
 		.children(
 			h.div

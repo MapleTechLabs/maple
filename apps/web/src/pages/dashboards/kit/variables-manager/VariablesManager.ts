@@ -4,7 +4,6 @@
  * The dashboard's variables dialog: list, reorder, add, edit and delete the board's variables as
  * drafts, saved as one write. The owner holds `open` and remounts it (a new key) per opening.
  */
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { Button } from "@maple/views/kit/Button"
 import { FormDialog } from "@maple/views/kit/FormDialog"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
@@ -86,7 +85,7 @@ const Row = (h: H, id: string, model: Model, draft: Variable, index: number) => 
 					),
 					ItemDescription(h, "block truncate text-2xs").children(
 						error !== null && !isEditing
-							? h.span.class(TONE_TEXT.crit).children(error)
+							? Typography(h, { tone: "error" }).children(error)
 							: sourceSummary(draft),
 					),
 				),

@@ -1,11 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The errors list's rows: the column header, a row and its skeleton. */
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { allowedTransitionsForAll, type ErrorIssueDocument } from "@maple/domain/http"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html } from "effect/ui/html"
 import { Checkbox } from "@maple/views/kit/Checkbox"
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import { ContextMenu } from "@maple/views/kit/ContextMenu"
 import { type ContextMenuEntry, ContextMenuView } from "@maple/views/kit/ContextMenuView"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
@@ -16,7 +18,6 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { formatExactCount } from "@maple/views/lib/locale"
-import { hstackClass, vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { ErrorSignal } from "./model/kit/error-signal"
@@ -84,7 +85,7 @@ const ActivityHeader = (h: H, label = "") =>
 export const SignalHeader = (h: H, selection: HeaderSelection | null) =>
 	h.div.class("h-7 border-b border-border-subtle bg-surface-sunken").children(
 		Eyebrow(h, { as: "div", className: cn(ROW_SHELL, "h-full") }, [
-			h.span.class(cn(LANE.select, "flex items-center justify-center")).children(
+			HStack(h, { as: "span", justify: "center", className: LANE.select }).children(
 				selection === null
 					? []
 					: Checkbox(h, {
@@ -108,9 +109,12 @@ export const SignalHeader = (h: H, selection: HeaderSelection | null) =>
 			h.span.class(LANE.service).children("Service"),
 			h.span.class(LANE.state).children("Status"),
 			// The avatar lane is narrower than its label: the label runs left into Status's spare width.
-			h.span
-				.class(cn(LANE.actor, "flex justify-end whitespace-nowrap"))
-				.children(h.span.class("hidden @3xl/page:inline").children("Assignee")),
+			HStack(h, {
+				as: "span",
+				justify: "end",
+				align: "stretch",
+				className: cn(LANE.actor, "whitespace-nowrap"),
+			}).children(h.span.class("hidden @3xl/page:inline").children("Assignee")),
 			h.span
 				.class(cn(LANE.lastSeen, "text-right"))
 				.children(
@@ -123,33 +127,37 @@ export const SignalHeader = (h: H, selection: HeaderSelection | null) =>
 const SKELETON_WIDTHS = ["72%", "48%", "61%", "39%", "55%", "44%"]
 
 export const SignalRowSkeleton = (h: H, index: number) =>
-	h.div.attrs({ class: cn(ROW_SHELL, "h-14"), "aria-hidden": "true" }).children(
-		h.span.class(LANE.select),
-		h.span
-			.class(cn(LANE.severity, "flex items-center justify-center"))
-			.children(Skeleton(h, { className: "size-3.5 rounded-sm" })),
-		h.span.class(vstackClass({ gap: "1.5", className: LANE.identity })).children(
-			Skeleton(h, {
-				className: "h-3.5",
-				style: { width: SKELETON_WIDTHS[Num.remainder(index, 6)] ?? "72%" },
-			}),
-			Skeleton(h, {
-				className: "h-3",
-				style: { width: SKELETON_WIDTHS[Num.remainder(Num.sum(index, 3), 6)] ?? "48%" },
-			}),
-		),
-		ActivityHeader(h),
-		h.span
-			.class(LANE.volume)
-			.children(
-				h.span.class(LANE.spark).children(Skeleton(h, { className: "h-4 w-full" })),
-				h.span.class(LANE.count).children(Skeleton(h, { className: "ml-auto h-3 w-8" })),
+	HStack(h, { className: cn(ROW_SHELL, "h-14") })
+		.attrs({ "aria-hidden": "true" })
+		.children(
+			h.span.class(LANE.select),
+			HStack(h, { as: "span", justify: "center", className: LANE.severity }).children(
+				Skeleton(h, { className: "size-3.5 rounded-sm" }),
 			),
-		h.span.class(LANE.service).children(Skeleton(h, { className: "h-3 w-16" })),
-		h.span.class(LANE.state).children(Skeleton(h, { className: "h-3 w-20" })),
-		h.span.class(LANE.actor).children(Skeleton(h, { className: "size-5 rounded-full" })),
-		h.span.class(cn(LANE.lastSeen, "flex justify-end")).children(Skeleton(h, { className: "h-3 w-7" })),
-	)
+			VStack(h, { as: "span", gap: "1.5", className: LANE.identity }).children(
+				Skeleton(h, {
+					className: "h-3.5",
+					style: { width: SKELETON_WIDTHS[Num.remainder(index, 6)] ?? "72%" },
+				}),
+				Skeleton(h, {
+					className: "h-3",
+					style: { width: SKELETON_WIDTHS[Num.remainder(Num.sum(index, 3), 6)] ?? "48%" },
+				}),
+			),
+			ActivityHeader(h),
+			h.span
+				.class(LANE.volume)
+				.children(
+					h.span.class(LANE.spark).children(Skeleton(h, { className: "h-4 w-full" })),
+					h.span.class(LANE.count).children(Skeleton(h, { className: "ml-auto h-3 w-8" })),
+				),
+			h.span.class(LANE.service).children(Skeleton(h, { className: "h-3 w-16" })),
+			h.span.class(LANE.state).children(Skeleton(h, { className: "h-3 w-20" })),
+			h.span.class(LANE.actor).children(Skeleton(h, { className: "size-5 rounded-full" })),
+			HStack(h, { as: "span", justify: "end", align: "stretch", className: LANE.lastSeen }).children(
+				Skeleton(h, { className: "h-3 w-7" }),
+			),
+		)
 
 export type RowState = Readonly<{
 	isSelected: boolean
@@ -348,9 +356,10 @@ const VolumeLane = (
 			.children(
 				signal.windowCount === null
 					? Typography(h, { tone: "faint" }).children(EMPTY_VALUE)
-					: h.span
-							.class(isSurging ? "font-medium text-severity-error" : "text-muted-foreground")
-							.children(formatNumber(signal.windowCount)),
+					: Typography(h, {
+							weight: isSurging ? "medium" : undefined,
+							tone: isSurging ? "error" : "muted",
+						}).children(formatNumber(signal.windowCount)),
 			),
 	)
 
@@ -362,36 +371,32 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 	const swap = GENERIC_TYPES.has(signal.title) && messageLine !== ""
 	const rowTitle = swap ? messageLine : signal.title
 	const rowDetail = swap ? signal.title : signal.detail
-	const link = h.a
+	const link = LaneLink(h, {
+		href,
+		isSelected: state.isSelected,
+		className: cn(
+			ROW_SHELL,
+			"group/row h-14 text-sm",
+			"hover:bg-surface-sunken active:bg-surface-sunken data-focused:bg-surface-sunken",
+			"data-selected:bg-primary-a2 data-selected:hover:bg-primary-a3 data-selected:active:bg-primary-a3",
+			"focus-visible:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+		),
+	})
 		.attrs({
-			class: cn(
-				ROW_SHELL,
-				"group/row h-14 text-sm",
-				"hover:bg-surface-sunken active:bg-surface-sunken data-focused:bg-surface-sunken",
-				"data-selected:bg-primary-a2 data-selected:hover:bg-primary-a3 data-selected:active:bg-primary-a3",
-				"focus-visible:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
-			),
 			"data-focused": state.isFocused ? "true" : undefined,
 			"data-issue-id": signal.id,
 			"data-selected": state.isSelected ? "true" : undefined,
-			href,
 		})
 		.children(
-			h.span
-				.attrs({
-					class: cn(LANE.select, "flex items-center justify-center"),
-					// Selection only feeds the bulk bar: an analyst's lane is empty and selects nothing.
-					"data-row-select": state.canTriage ? signal.id : undefined,
-					role: "presentation",
-				})
+			HStack(h, { as: "span", justify: "center", className: LANE.select })
+				// Selection only feeds the bulk bar: an analyst's lane is empty and selects nothing.
+				.attrs({ "data-row-select": state.canTriage ? signal.id : undefined, role: "presentation" })
 				.children(state.canTriage ? RowCheckbox(h, signal, state) : []),
-			h.span
-				.class(cn(LANE.severity, "flex items-center justify-center"))
-				.children(
-					state.canTriage ? SeverityLane(h, signal, state) : SeverityReadout(h, signal.severity),
-				),
+			HStack(h, { as: "span", justify: "center", className: LANE.severity }).children(
+				state.canTriage ? SeverityLane(h, signal, state) : SeverityReadout(h, signal.severity),
+			),
 			// Title over message: every row's text starts on the same two lines, whatever their lengths.
-			h.span.class(vstackClass({ gap: "0.5", className: LANE.identity })).children(
+			VStack(h, { as: "span", gap: "0.5", className: LANE.identity }).children(
 				TruncatedText(
 					h,
 					{
@@ -400,7 +405,7 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 					},
 					[rowTitle],
 				),
-				h.span.class(hstackClass({ gap: "0", align: "center", className: "min-w-0" })).children(
+				HStack(h, { as: "span", gap: "0", align: "center", className: "min-w-0" }).children(
 					rowDetail
 						? // A line clamp, not `truncate`: the ellipsis follows the last glyph, never a space.
 							Typography(h, {

@@ -4,12 +4,12 @@
 import type { Html } from "effect/ui/html"
 import type { V2Source } from "@maple/domain/http/v2"
 import { Button } from "@maple/views/kit/Button"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Field, FieldInput, FieldLabel } from "@maple/views/kit/Field"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import type { FieldIds, FieldState } from "@maple/views/kit/field.helpers"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { AppRoute, hrefOf } from "../../../route"
 import { keepsStoredData } from "../model/kit/integration"
 import { platformMeta } from "../model/kit/platforms"
@@ -82,14 +82,14 @@ export const DefaultRulesSection = (h: H) =>
 			framed: false,
 			description: [
 				"The default source stands for your organization's ingest keys and has no rules. ",
-				h.a.attrs({ href: NEW_SOURCE_HREF, class: LINK_CLASS }).children("Create a source"),
+				TextLink(h, { href: NEW_SOURCE_HREF, tone: "foreground", isUnderlined: true }).children(
+					"Create a source",
+				),
 				" to limit signals, cap the rate or stamp attributes.",
 			],
 		},
 		[],
 	)
-
-const LINK_CLASS = typographyClass({ tone: "foreground", className: "underline underline-offset-2" })
 
 /** A token source's rules, applied by the gateway. */
 export const RulesSection = (h: H, model: SettingsTabModel, props: SettingsTabProps) =>

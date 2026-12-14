@@ -80,8 +80,14 @@ export const drawnScene = (
 		s.given(model, {
 			board,
 			grants,
-			...(autocomplete === undefined ? undefined : { autocomplete }),
-			...(suggestions === undefined ? undefined : { suggestions }),
+			...Option.match(Option.fromUndefinedOr(autocomplete), {
+				onNone: () => undefined,
+				onSome: (autocomplete) => ({ autocomplete }),
+			}),
+			...Option.match(Option.fromUndefinedOr(suggestions), {
+				onNone: () => undefined,
+				onSome: (suggestions) => ({ suggestions }),
+			}),
 		})
 		s.keepPending("themeColors").keepPending("chartRuntime")
 		if (model.state !== null) s.expectMount(MeasurePreview())

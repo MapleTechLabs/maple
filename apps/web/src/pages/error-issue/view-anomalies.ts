@@ -65,7 +65,7 @@ export const OpenAnomalyBadge = <M>(
 	const tone =
 		SEVERITY_TONE[Arr.some(open, (incident) => incident.severity === "critical") ? "critical" : "warning"]
 	return [
-		Badge(h, { variant: "outline", className: tone.badge }).children(
+		Badge(h, { variant: "outline", softTone: tone.tone }).children(
 			HStack(h, { gap: "1.5", as: "span" }).children(StatusDot(h, { tone: tone.tone }), "Anomaly open"),
 		),
 	]

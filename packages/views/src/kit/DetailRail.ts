@@ -34,6 +34,13 @@ export type DetailRailStat = Readonly<{
 	tone?: "error"
 }>
 
+/** A navigation row in a detail rail. */
+export const DetailRailLink = <M>(h: Html.H<M>, href: string) =>
+	h.a.attrs({
+		href,
+		class: "group -mx-2 flex h-8 items-center gap-2 rounded-md px-2 text-xs text-foreground-soft hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground",
+	})
+
 /** An eyebrow-titled section of the right rail; the children go under the eyebrow. */
 export const DetailRailGroup = <M>(h: Html.H<M>, label: string, className?: string) =>
 	h.div.class("flex flex-col gap-1").forward((rows) =>

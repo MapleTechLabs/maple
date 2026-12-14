@@ -151,7 +151,10 @@ export const readArgsOf = (
 		generation,
 		startTime: window.startTime,
 		endTime: window.endTime,
-		...(filters === undefined ? undefined : { filters }),
+		...Option.match(Option.fromUndefinedOr(filters), {
+			onNone: () => undefined,
+			onSome: (filters) => ({ filters }),
+		}),
 	}
 	const groupBy = groupByOf(search)
 	return {

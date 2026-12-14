@@ -4,7 +4,6 @@
 import type { Html } from "effect/ui/html"
 import type { SupabaseLogIssuesResponse, SupabaseProjectInsights } from "@maple/domain/http"
 import { formatClockInTimezone } from "@maple/ui/lib/timezone-format"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
@@ -26,7 +25,7 @@ const ItemRow = <M>(h: Html.H<M>, item: AttentionItem, timeZone: string) =>
 	})
 		.key(item.key)
 		.children(
-			Eyebrow(h, { className: TONE_TEXT[item.tone] }, [item.label]),
+			Eyebrow(h, { tone: item.tone }, [item.label]),
 			h.span
 				.class("line-clamp-2 text-xs text-foreground [overflow-wrap:anywhere]")
 				.children(item.title),

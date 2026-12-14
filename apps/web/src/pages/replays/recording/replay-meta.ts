@@ -1,5 +1,5 @@
 import { videoSegmentPayload } from "../engine/video-engine"
-import { Number as Num, Schema, Array as Arr, Order } from "effect"
+import { Number as Num, Schema, Array as Arr, Order, Option } from "effect"
 
 // A replay's derived meta, why it cannot play, and the marker maps. rrweb's enum values are
 // inlined: @rrweb/types loads in the Mount.
@@ -182,7 +182,7 @@ const step = (state: MetaState, raw: unknown, ev: RawEvent): MetaState => {
 }
 
 const timestampOf = (event: unknown): number | undefined => {
-	const decoded = event === undefined ? undefined : asRawEvent(event)
+	const decoded = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(event), asRawEvent))
 	return decoded !== undefined && decoded._tag === "Some" ? decoded.value.timestamp : undefined
 }
 

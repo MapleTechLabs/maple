@@ -6,7 +6,6 @@
  * its edits with the helpers below.
  */
 import type { Html } from "effect/ui/html"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { CheckboxCard } from "@maple/views/kit/ControlCard"
 import { Field, FieldDescription, FieldLabel } from "@maple/views/kit/Field"
@@ -108,7 +107,7 @@ const SignalCard = <M>(h: Html.H<M>, options: RulesEditorOptions<M>, signal: (ty
 		},
 		[
 			VStack(h, { gap: "0.5", as: "span" }).children(
-				h.span.class(cn("text-sm", !isChecked && "text-muted-foreground")).children(signal.label),
+				Typography(h, { size: "sm", tone: !isChecked ? "muted" : undefined }).children(signal.label),
 				Typography(h, { size: "2xs", tone: "muted", mono: true }).children(signal.hint),
 			),
 		],
@@ -145,11 +144,8 @@ const AttributeRow = <M>(h: Html.H<M>, options: RulesEditorOptions<M>, attribute
 				h,
 				{
 					label: "Remove attribute",
-					className: typographyClass({
-						tone: "muted",
-						hoverTone: "foreground",
-						className: "shrink-0",
-					}),
+					tone: "muted",
+					className: "shrink-0",
 				},
 				[Icon(h, "XmarkIcon")],
 			).on("click", options.onRemoveAttribute(rowId)),

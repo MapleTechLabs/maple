@@ -141,7 +141,7 @@ export const FlowHandle = <M>(
 		"data-id": `${FLOW_ID}-${nodeId}-${options.handleId ?? "null"}-${type}`,
 		"data-nodeid": nodeId,
 		"data-handleid": options.handleId,
-		style: options.style === undefined ? undefined : styleText(options.style),
+		style: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.style), styleText)),
 		"aria-label": options.ariaLabel,
 	})
 

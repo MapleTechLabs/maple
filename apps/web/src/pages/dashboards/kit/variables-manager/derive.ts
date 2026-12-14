@@ -81,9 +81,18 @@ export const newVariable = (): Variable => ({
 export const withType = (variable: Variable, type: Variable["type"]): Variable => {
 	const base = {
 		name: variable.name,
-		...(variable.label === undefined ? undefined : { label: variable.label }),
-		...(variable.includeAll === undefined ? undefined : { includeAll: variable.includeAll }),
-		...(variable.defaultValue === undefined ? undefined : { defaultValue: variable.defaultValue }),
+		...Option.match(Option.fromUndefinedOr(variable.label), {
+			onNone: () => undefined,
+			onSome: (label) => ({ label }),
+		}),
+		...Option.match(Option.fromUndefinedOr(variable.includeAll), {
+			onNone: () => undefined,
+			onSome: (includeAll) => ({ includeAll }),
+		}),
+		...Option.match(Option.fromUndefinedOr(variable.defaultValue), {
+			onNone: () => undefined,
+			onSome: (defaultValue) => ({ defaultValue }),
+		}),
 	}
 	switch (type) {
 		case "query":

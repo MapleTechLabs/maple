@@ -186,9 +186,10 @@ export class ReadDashboardShares extends Query.Service<ReadDashboardShares>()("m
 											widgetId: share.widgetId ?? null,
 											mode: share.mode,
 											token: share.token,
-											...(share.expiresAt === undefined
-												? undefined
-												: { expiresAt: share.expiresAt }),
+											...Option.match(Option.fromUndefinedOr(share.expiresAt), {
+												onNone: () => undefined,
+												onSome: (expiresAt) => ({ expiresAt }),
+											}),
 										},
 									],
 						)

@@ -17,7 +17,7 @@ import {
 } from "@maple/views/kit/Sidebar"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 import { Menu, triggerIdOf } from "./menu"
 import type { RailTip } from "./OnCallPill"
 
@@ -44,7 +44,10 @@ export const UserAvatar = <M>(
 			size: className === undefined ? "sm" : "default",
 			className: className ?? "size-6",
 			fallbackClassName: cn("font-medium", warmAvatarTone(image?.label ?? initials)),
-			...(image !== undefined && { imageUrl: image.url, imageLabel: image.label }),
+			...Option.match(Option.fromUndefinedOr(image), {
+				onNone: () => undefined,
+				onSome: (image) => ({ imageUrl: image.url, imageLabel: image.label }),
+			}),
 		},
 		initials,
 	)

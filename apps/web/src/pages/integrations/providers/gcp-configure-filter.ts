@@ -8,8 +8,8 @@
 import { PRETTY_LINES, SUMMARY_TERM } from "../../infra-integrations/model/gcp/integration/gcp-classes"
 import type { Html } from "effect/ui/html"
 import type { GcpLogRuntime } from "@maple/primitives"
-import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
+import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Button } from "@maple/views/kit/Button"
 import { Checkbox } from "@maple/views/kit/Checkbox"
 import { labelIdOf } from "@maple/views/kit/Choice"
@@ -32,7 +32,7 @@ import {
 	filterShort,
 	runtimeLabels,
 } from "../../infra-integrations/model/gcp/integration/view-gcp-configure-filter"
-import { ExternalLink, GCP_LINK, LINK_BUTTON_CLASS } from "./gcp-parts"
+import { ExternalLink } from "./gcp-parts"
 import { type GcpConfigure, GcpCardMessage as Msg } from "./gcp-model"
 
 type H = Html.H<Msg>
@@ -137,9 +137,9 @@ const RuntimeFields = (h: H, runtimes: ReadonlyArray<GcpLogRuntime>) =>
 			Typography(h, { weight: "medium" })
 				.attr("id", FORWARD_ID)
 				.children("Forward application output from Google Cloud"),
-			Button(h, { variant: "link", size: "xs", className: cn(LINK_BUTTON_CLASS, GCP_LINK) }, [
-				"Use OpenTelemetry instead",
-			]).on("click", Msg.ClickedUseOpenTelemetry()),
+			TextLinkButton(h, { tone: "muted", size: "xs", isUnderlined: true })
+				.children("Use OpenTelemetry instead")
+				.on("click", Msg.ClickedUseOpenTelemetry()),
 		),
 		DividedList(h, { as: "div" }).children(
 			...Arr.map(GCP_LOG_RUNTIMES, ({ value, label, hint }) =>

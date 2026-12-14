@@ -2,7 +2,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Raw SQL and PromQL editors, in place of the query builder. */
 import type { View } from "effect/ui"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { CodeEditor } from "@maple/views/kit/CodeEditor"
 import { Field, FieldDescription, FieldErrorText, FieldLabel } from "@maple/views/kit/Field"
@@ -45,11 +44,6 @@ const runPreview = (h: EditorH, isDisabled: boolean) =>
 
 /** The tooltip trigger id of a chip, by position (variable names are free text). */
 const chipTriggerId = (index: number): string => `widget-sql-chip-${index}`
-
-const CHIP = "h-auto rounded-sm px-2 py-0.5 font-mono text-2xs sm:h-auto sm:text-2xs"
-const MACRO_CHIP =
-	"bg-surface-sunken text-muted-foreground hover:bg-surface-strong active:bg-surface-strong hover:text-foreground active:text-foreground"
-const VARIABLE_CHIP = "bg-primary-a2 text-primary hover:bg-primary-a3 active:bg-primary-a3"
 
 const BUCKET_IDS = {
 	control: "widget-editor-sql-bucket",
@@ -118,12 +112,10 @@ const footer = (h: EditorH, v: EditorView, rawSql: RawSqlState) => {
 									Button(
 										h,
 										{
-											variant: "ghost",
-											size: "xs",
-											className: cn(
-												index < SQL_MACRO_HINTS.length ? MACRO_CHIP : VARIABLE_CHIP,
-												CHIP,
-											),
+											variant: index < SQL_MACRO_HINTS.length ? "chip" : "chip-primary",
+											size: "2xs",
+											mono: true,
+											className: "h-auto px-2 py-0.5",
 										},
 										[token],
 									),

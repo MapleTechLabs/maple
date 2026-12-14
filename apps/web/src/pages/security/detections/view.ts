@@ -83,11 +83,9 @@ const DetectionRow = (h: H, detection: AuditDetection, { isBusy }: RowState) => 
 					TextLink(h, {
 						tone: "inherit",
 						href: detectionFormHref({ detectionId: detection.id }),
-						className: typographyClass({
-							size: "sm",
-							weight: "medium",
-							className: "block break-words min-[1360px]:truncate",
-						}),
+						size: "sm",
+						weight: "medium",
+						className: "block break-words min-[1360px]:truncate",
 					}).children(detection.name),
 					MatchLine(h, detection),
 					// Without the Condition, Severity and Notifies columns they ride under the name.

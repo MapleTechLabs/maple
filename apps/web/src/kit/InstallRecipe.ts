@@ -13,7 +13,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema, Option } from "effect"
 import {
 	type HintPart,
 	type InstallRecipe,
@@ -70,7 +70,9 @@ const RevealButton = <M>(h: Html.H<M>, options: InstallRecipeOptions<M>) => {
 }
 
 const StepView = <M>(h: Html.H<M>, options: InstallRecipeOptions<M>, step: RecipeStep) => {
-	const hint = step.hint === undefined ? undefined : hintOf(h, step.hint)
+	const hint = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(step.hint), (hint) => hintOf(h, hint)),
+	)
 	const copyKey = `${options.idPrefix}-${step.id}`
 	if (step._tag === "File")
 		return SetupStep(h, { title: ["Save this as ", InlineCode(h).children(step.name)], hint }, [

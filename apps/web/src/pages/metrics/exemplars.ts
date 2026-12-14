@@ -29,7 +29,9 @@ type Edges = Pick<MetricDistributionRow, "lowerBound" | "upperBound">
 export const bucketKey = (row: Edges): string => `${row.lowerBound ?? "-inf"}|${row.upperBound ?? "inf"}`
 
 const edgeOf = (text: string | undefined, open: string): number | null | undefined =>
-	text === undefined ? undefined : text === open ? null : Number(text)
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(text), (text) => (text === open ? null : Number(text))),
+	)
 
 /** The edges a row key names, or null when it names none. */
 export const edgesOfKey = (key: string): Edges | null => {

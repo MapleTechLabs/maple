@@ -1,17 +1,18 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { Typography } from "@maple/views/kit/Typography"
 import type * as Markdown from "@/kit/markdown-document"
 import { type ChartSpec, normalizeUnit, parseChartSpec } from "@maple/domain/chat-chart-spec"
 import { classifyCell, columnRole, type CellValue } from "./table-cell-value"
 import { httpStatusTone } from "@maple/ui/lib/http"
 import { LATENCY_TEXT_TONE, latencyLevel } from "@maple/ui/lib/latency-tone"
 import { SEVERITY_COLORS, getSeverityInk } from "@maple/ui/lib/severity"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr } from "effect"
 import * as ChartModel from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { AreaChart } from "@maple/views/kit/charts/AreaChart"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { BarChart } from "@maple/views/kit/charts/BarChart"
 import { HbarChart } from "@maple/views/kit/charts/HbarChart"
 import { type MdViews, viewBlocks } from "../../../kit/markdown-fold"
@@ -58,35 +59,32 @@ const inlineText = (inlines: ReadonlyArray<Markdown.Inline>): Option.Option<stri
 		}),
 	)
 
-const REF_CLASS =
-	"underline decoration-muted-foreground/40 decoration-dotted underline-offset-2 hover:text-primary active:text-primary hover:decoration-primary/50 active:decoration-primary/50"
-
-const entityRef = <M>(h: Html.H<M>, href: string, text: string, className: string) =>
-	h.a
-		.class(cn(className, REF_CLASS))
-		.attrs({ href: href, target: "_blank", rel: "noreferrer" })
+const entityRef = <M>(h: Html.H<M>, href: string, text: string, isMono = false) =>
+	TextLink(h, {
+		href,
+		tone: "foreground",
+		isMono,
+		isUnderlined: true,
+		isPrimaryOnHover: true,
+		className: "decoration-dotted",
+	})
+		.attrs({ target: "_blank", rel: "noreferrer" })
 		.children(text)
 
 const cellValue = <M>(h: Html.H<M>, value: Exclude<CellValue, { kind: "plain" }>) => {
 	switch (value.kind) {
 		case "trace":
-			return entityRef(
-				h,
-				`/traces/${encodeURIComponent(value.traceId)}`,
-				value.traceId,
-				typographyClass({ tone: "foreground", mono: true }),
-			)
+			return entityRef(h, `/traces/${encodeURIComponent(value.traceId)}`, value.traceId, true)
 		case "service":
-			return entityRef(h, `/services/${encodeURIComponent(value.name)}`, value.name, "text-foreground")
+			return entityRef(h, `/services/${encodeURIComponent(value.name)}`, value.name)
 		case "duration":
-			return h.span
-				.class(cn("font-mono", LATENCY_TEXT_TONE[latencyLevel(value.ms, value.scale)]))
-				.children(
-					value.value,
-					value.note === null
-						? []
-						: [h.span.class("ml-1 text-muted-foreground").children(value.note)],
-				)
+			return Typography(h, {
+				mono: true,
+				className: LATENCY_TEXT_TONE[latencyLevel(value.ms, value.scale)],
+			}).children(
+				value.value,
+				value.note === null ? [] : [h.span.class("ml-1 text-muted-foreground").children(value.note)],
+			)
 		case "severity":
 			return h.span
 				.attr(
@@ -97,11 +95,9 @@ const cellValue = <M>(h: Html.H<M>, value: Exclude<CellValue, { kind: "plain" }>
 				)
 				.children(value.label)
 		case "flag":
-			return h.span
-				.class(value.severe ? "text-severity-error" : "text-muted-foreground")
-				.children(value.text)
+			return Typography(h, { tone: value.severe ? "error" : "muted" }).children(value.text)
 		case "status":
-			return h.span.class(cn("font-mono", TONE_TEXT[httpStatusTone(value.code)])).children(value.text)
+			return Typography(h, { mono: true, statusTone: httpStatusTone(value.code) }).children(value.text)
 	}
 }
 

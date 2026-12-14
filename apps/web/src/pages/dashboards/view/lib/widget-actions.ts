@@ -3,6 +3,7 @@ import { Base64Url } from "effect/encoding"
 import type { DashboardDocument } from "@maple/domain/http"
 import { dataSourceRawSql, isQueryDataSource } from "@maple/widgets/dashboard"
 import type { AlertsCreateSearch } from "../../../../route/search"
+import { Option } from "effect"
 
 type Widget = DashboardDocument["widgets"][number]
 
@@ -34,5 +35,12 @@ const encodeAlertChart = (dashboardId: string, widget: Widget): string | undefin
 /** "Create alert": the live widget snapshot rides in `chart`. */
 export const createAlertSearch = (dashboardId: string, widget: Widget): typeof AlertsCreateSearch.Type => {
 	const chart = encodeAlertChart(dashboardId, widget)
-	return { dashboardId, widgetId: widget.id, ...(chart === undefined ? undefined : { chart }) }
+	return {
+		dashboardId,
+		widgetId: widget.id,
+		...Option.match(Option.fromUndefinedOr(chart), {
+			onNone: () => undefined,
+			onSome: (chart) => ({ chart }),
+		}),
+	}
 }

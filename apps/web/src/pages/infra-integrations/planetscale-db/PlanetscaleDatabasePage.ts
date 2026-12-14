@@ -423,7 +423,9 @@ export const PlanetscaleDatabasePageNoDeps = PlanetscaleDatabaseDef.make({
 				navigate($.props.dbName, {
 					...$.props.search,
 					branch: undefined,
-					branches: branch === undefined ? undefined : [branch],
+					branches: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(branch), (branch) => [branch]),
+					),
 				}),
 			),
 		ToggledFilterOption: ($, { key, name }) => {

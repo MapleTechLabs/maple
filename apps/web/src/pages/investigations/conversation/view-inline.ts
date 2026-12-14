@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import { encodeJson } from "@maple/views/data/request-key"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import type {
@@ -15,7 +16,7 @@ import { getSeverityColor, getSeverityInk } from "@maple/ui/lib/severity"
 import { cn } from "@maple/ui/lib/utils"
 import { formatTimeInTimezone, normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
@@ -34,8 +35,7 @@ const SHELL =
 	"@container/inline flex w-full flex-col gap-1 rounded-md border border-border bg-muted px-3 py-2"
 const LINK_SHELL =
 	"hover:border-border-strong active:border-border-strong hover:bg-surface-sunken active:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-const ROW = hstackClass({ gap: "2.5", shrink: true })
-const META = "flex min-w-0 flex-wrap items-center gap-1 ps-6"
+const META = { shrink: true, wrap: true, gap: "1", className: "ps-6" } as const
 
 const cardClass = (interactive: boolean): string => cn(SHELL, interactive && LINK_SHELL)
 
@@ -86,14 +86,13 @@ const serviceChips = <M>(h: Html.H<M>, services: ReadonlyArray<string>): Readonl
 
 /** A card that opens its subject in a new tab. */
 const linkCard = <M>(h: Html.H<M>, href: string, children: ReadonlyArray<View.Content<M>>) =>
-	h.a
-		.class(cn("group/inline", cardClass(true)))
-		.attrs({ href: href, target: "_blank", rel: "noreferrer" })
+	LaneLink(h, { href: href, isSelected: false, className: cn("group/inline", cardClass(true)) })
+		.attrs({ target: "_blank", rel: "noreferrer" })
 		.children(children)
 
 const inlineService = <M>(h: Html.H<M>, data: InlineServiceData) =>
 	linkCard(h, `/services/${encodeURIComponent(data.name)}`, [
-		h.div.class(ROW).children(
+		HStack(h, { gap: "2.5", shrink: true }).children(
 			Icon(h, "ServerIcon", {
 				className: typographyClass({ tone: "muted", className: "size-3.5 shrink-0" }),
 			}),
@@ -146,33 +145,27 @@ const inlineService = <M>(h: Html.H<M>, data: InlineServiceData) =>
 
 const inlineError = <M>(h: Html.H<M>, data: InlineErrorData) => {
 	const services = data.affectedServices ?? []
-	return h.div
-		.class(cardClass(false))
-		.children(
-			h.div
-				.class(ROW)
-				.children(
-					Icon(h, "CircleWarningIcon", { className: "size-3.5 shrink-0 text-severity-error" }),
-					TruncatedText(h, { text: data.errorType, className: "flex-1 text-xs text-foreground" }, [
-						data.errorType,
-					]),
-					data.count == null
-						? []
-						: [
-								metric(
-									h,
-									{ width: "min-w-12", unit: "events", tone: "text-severity-error" },
-									[formatNumber(data.count)],
-								),
-							],
-				),
-			services.length === 0 ? [] : [h.div.class(META).children(serviceChips(h, services))],
-		)
+	return VStack(h, { gap: "1", className: cardClass(false) }).children(
+		HStack(h, { gap: "2.5", shrink: true }).children(
+			Icon(h, "CircleWarningIcon", { className: "size-3.5 shrink-0 text-severity-error" }),
+			TruncatedText(h, { text: data.errorType, className: "flex-1 text-xs text-foreground" }, [
+				data.errorType,
+			]),
+			data.count == null
+				? []
+				: [
+						metric(h, { width: "min-w-12", unit: "events", tone: "text-severity-error" }, [
+							formatNumber(data.count),
+						]),
+					],
+		),
+		services.length === 0 ? [] : [HStack(h, META).children(serviceChips(h, services))],
+	)
 }
 
 const inlineTrace = <M>(h: Html.H<M>, data: InlineTraceData) =>
 	linkCard(h, `/traces/${encodeURIComponent(data.id)}`, [
-		h.div.class(ROW).children(
+		HStack(h, { gap: "2.5", shrink: true }).children(
 			Icon(h, "PulseIcon", {
 				className: cn(
 					"size-3.5 shrink-0",
@@ -200,7 +193,7 @@ const inlineTrace = <M>(h: Html.H<M>, data: InlineTraceData) =>
 			metric(h, { width: "min-w-14" }, [LatencyValue(h, { ms: data.durationMs, scale: "p99" })]),
 			chevron(h),
 		),
-		h.div.class(META).children(
+		HStack(h, META).children(
 			TruncatedId(h, {
 				value: data.id,
 				kind: "trace",
@@ -227,8 +220,8 @@ const severityBadge = <M>(h: Html.H<M>, severity: string) => {
 }
 
 const inlineLog = <M>(h: Html.H<M>, data: InlineLogData, timeZone: string, nowMs: number) =>
-	h.div.class(cardClass(false)).children(
-		h.div.class(ROW).children(
+	VStack(h, { gap: "1", className: cardClass(false) }).children(
+		HStack(h, { gap: "2.5", shrink: true }).children(
 			severityBadge(h, data.severity),
 			data.serviceName
 				? [

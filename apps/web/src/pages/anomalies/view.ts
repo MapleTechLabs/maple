@@ -9,7 +9,6 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { shortIssueId } from "@maple/ui/lib/ids"
-import { TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import {
 	deviation,
@@ -21,12 +20,7 @@ import {
 import type * as Chart from "@maple/views/charts/chart"
 import type { ChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import {
-	META_CHIP_CLASS,
-	SEVERITY_TONE,
-	severityToneFor,
-	TRIAGE_STATUS_CHIP,
-} from "@maple/views/lib/anomaly-display"
+import { SEVERITY_TONE, severityToneFor, TRIAGE_STATUS_CHIP } from "@maple/views/lib/anomaly-display"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { DetailRailGroup, DetailRailRow } from "@maple/views/kit/DetailRail"
 import { Badge } from "@maple/views/kit/Display"
@@ -102,7 +96,7 @@ export const HeaderActions = (
 	return HStack(h, { gap: "2" }).children(
 		Badge(h, {
 			variant: "outline",
-			className: isStale ? SEVERITY_TONE.resolved.badge : tone.badge,
+			softTone: isStale ? SEVERITY_TONE.resolved.tone : tone.tone,
 		}).children(
 			isOpen && !isStale
 				? HStack(h, { gap: "1.5", as: "span" }).children(
@@ -142,17 +136,16 @@ export const HeaderActions = (
 	)
 }
 
-const IN_FLIGHT_SOFT = "bg-severity-debug-a2 text-severity-debug"
 const WORKFLOW_TONE = {
-	triage: TONE_SOFT.warn,
-	regressed: TONE_SOFT.crit,
-	todo: TONE_SOFT.neutral,
-	in_progress: IN_FLIGHT_SOFT,
-	in_review: IN_FLIGHT_SOFT,
-	verifying: IN_FLIGHT_SOFT,
-	done: TONE_SOFT.done,
-	cancelled: TONE_SOFT.neutral,
-	wontfix: TONE_SOFT.neutral,
+	triage: "warn",
+	regressed: "crit",
+	todo: "neutral",
+	in_progress: "done",
+	in_review: "done",
+	verifying: "done",
+	done: "done",
+	cancelled: "neutral",
+	wontfix: "neutral",
 } as const
 
 type IssueId = NonNullable<AnomalyIncidentDocument["errorIssueId"]>
@@ -193,7 +186,7 @@ const LoadedIssue = (h: H, wire: V2ErrorIssue, page: Loaded) => {
 	return HStack(h, { gap: "3", align: "start", justify: "between", wrap: true }).children(
 		h.div.class("min-w-0 space-y-2").children(
 			HStack(h, { gap: "2", wrap: true }).children(
-				Badge(h, { variant: "outline", className: WORKFLOW_TONE[issue.workflowState] }).children(
+				Badge(h, { variant: "outline", softTone: WORKFLOW_TONE[issue.workflowState] }).children(
 					WORKFLOW_LABEL[issue.workflowState],
 				),
 				h.code
@@ -202,9 +195,9 @@ const LoadedIssue = (h: H, wire: V2ErrorIssue, page: Loaded) => {
 				Badge(h, {
 					variant: "meta",
 					pill: true,
-					size: "sm",
+					size: "dense",
 					weight: "normal",
-					className: META_CHIP_CLASS,
+					className: "h-5 gap-1.5 sm:h-5",
 				}).children(
 					ServiceLabel(h, {
 						serviceName: issue.serviceName,
@@ -478,9 +471,9 @@ export const Sidebar = (h: H, page: Loaded): View.Content<AnomalyMessage> => {
 					)
 				: Badge(h, {
 						pill: true,
-						size: "sm",
+						size: "dense",
 						variant: triageChip.variant,
-						className: cn(META_CHIP_CLASS, "w-fit"),
+						className: "h-5 gap-1.5 sm:h-5 w-fit",
 					}).children(triageChip.label),
 		),
 	)

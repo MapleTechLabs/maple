@@ -27,7 +27,6 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, DateTime, Option, Predicate, String as Str } from "effect"
 import { dayKey } from "../../../kit/day-label"
@@ -114,7 +113,7 @@ const ActorMark = (h: H, actorType: AuditActorType, isNamedBeside: boolean) =>
 const ActorCell = (h: H, members: ReadonlyArray<PersonOption>, entry: V2AuditLogEntry) => {
 	const name = actorDisplayName(members, entry)
 	const isNamed = entry.actor_name !== null || memberName(members, entry.actor_id) !== null
-	return h.div.class(cn(COL.actor, hstackClass({ gap: "1.5" }))).children(
+	return HStack(h, { gap: "1.5", className: COL.actor }).children(
 		entry.actor_type === "user"
 			? AvatarFallback(
 					h,
@@ -213,7 +212,10 @@ const AuditRow = (h: H, ctx: AuditCtx, entry: V2AuditLogEntry, isMixedView: bool
 				})
 					.attrs({ "aria-expanded": isExpanded ? "true" : "false", "aria-controls": detailId })
 					.on("click", Msg.ToggledEntry({ id: entry.id })),
-				h.span.class(cn(COL.time, typographyClass({ size: "xs", tone: "muted" }))).children(
+				HStack(h, {
+					as: "span",
+					className: cn(COL.time, typographyClass({ size: "xs", tone: "muted" })),
+				}).children(
 					ExpandChevron(h, isExpanded),
 					RelativeTime(h, {
 						value: entry.occurred_at,
@@ -222,7 +224,7 @@ const AuditRow = (h: H, ctx: AuditCtx, entry: V2AuditLogEntry, isMixedView: bool
 					}),
 				),
 				ActorCell(h, members, entry),
-				h.div.class(cn(COL.action, hstackClass({ gap: "2", align: "start" }))).children(
+				HStack(h, { gap: "2", align: "start", className: COL.action }).children(
 					Icon(h, auditActionIcon(entry.action), {
 						size: 14,
 						className: cn(

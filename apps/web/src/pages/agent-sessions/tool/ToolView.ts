@@ -104,7 +104,9 @@ const toolTitle = (h: H, model: Model, totals: TotalsResult, timeZone: string) =
 		kind: ["Agent tool"],
 		title: [model.toolName],
 		mono: true,
-		description: totals.description === undefined ? undefined : [totals.description],
+		description: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(totals.description), (description) => [description]),
+		),
 		meta: [Typography(h, { size: "ui", tone: "muted", mono: true, as: "p" }).children(subtitle)],
 	})
 }

@@ -14,13 +14,14 @@ import { DetailRailField, DetailRailGroup, DetailRailRow } from "@maple/views/ki
 import { Icon } from "@maple/views/kit/Icon"
 import { SegmentedBar } from "@maple/views/kit/Meter"
 import { ScrollRegion } from "@maple/views/kit/ScrollRegion"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/kit/icon.helpers"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import { countryFlag, countryName } from "../../analytics/model/labels"
@@ -58,38 +59,39 @@ const value = (h: H, text: string, options: Readonly<{ isMono?: boolean; classNa
 export const copy = (h: H, key: string, text: string, label: string, className = "ml-1 size-5 shrink-0") =>
 	CopyButton(h, { key, props: { value: text, label, iconSize: 12, className } })
 
-const link = (h: H, href: string, text: string, className: string, tooltip: string) =>
-	h.a.attrs({ href, class: className, ...tooltipTrigger(tooltip) }).children(text)
+const link = (h: H, href: string, text: string, isMono: boolean, tooltip: string) =>
+	TextLink(h, { href, isMono, size: "xs", weight: "normal", className: "block truncate" })
+		.attrs(tooltipTrigger(tooltip))
+		.children(text)
 
 const stat = (h: H, iconName: IconName, label: string, count: number, isDanger = false) =>
-	h.div
-		.class(
-			cn(
-				"flex flex-col gap-0.5 rounded-md border border-border-subtle bg-surface-sunken px-2 py-1.5",
-				isDanger && "border-severity-error-a3 bg-severity-error-a1",
-			),
-		)
-		.children(
-			HStack(h, {
-				gap: "1",
-				align: "center",
-				as: "span",
-				className: typographyClass({ size: "3xs", tone: "muted" }),
-			}).children(
-				Icon(h, iconName, {
-					className: cn("size-3 shrink-0", isDanger && "text-severity-error"),
-				}).attr("aria-hidden", "true"),
-				Typography(h, { truncate: true }).children(label),
-			),
-			h.span
-				.class(
-					cn(
-						typographyClass({ size: "sm", weight: "semibold", numeric: true }),
-						isDanger ? "text-severity-error" : "text-foreground",
-					),
-				)
-				.children(String(count)),
-		)
+	VStack(h, {
+		gap: "0.5",
+		className: cn(
+			"rounded-md border border-border-subtle bg-surface-sunken px-2 py-1.5",
+			isDanger && "border-severity-error-a3 bg-severity-error-a1",
+		),
+	}).children(
+		HStack(h, {
+			gap: "1",
+			align: "center",
+			as: "span",
+			className: typographyClass({ size: "3xs", tone: "muted" }),
+		}).children(
+			Icon(h, iconName, {
+				className: cn("size-3 shrink-0", isDanger && "text-severity-error"),
+			}).attr("aria-hidden", "true"),
+			Typography(h, { truncate: true }).children(label),
+		),
+		h.span
+			.class(
+				cn(
+					typographyClass({ size: "sm", weight: "semibold", numeric: true }),
+					isDanger ? "text-severity-error" : "text-foreground",
+				),
+			)
+			.children(String(count)),
+	)
 
 const legend = (h: H, swatch: string, label: string, text: string) =>
 	HStack(h, { gap: "1.5", as: "span" }).children(
@@ -203,7 +205,7 @@ const identity = (h: H, session: ReplayDetail) => {
 							h,
 							hrefOf(AppRoute.Replays({ search: { userId } })),
 							userId,
-							"truncate font-mono text-xs text-primary underline-offset-2 hover:underline active:underline",
+							true,
 							"All sessions from this user",
 						),
 						copy(h, "userId", userId, "User ID"),
@@ -213,7 +215,7 @@ const identity = (h: H, session: ReplayDetail) => {
 							h,
 							sessionUserHref(userId, session),
 							"Open user page",
-							"truncate text-xs text-primary underline-offset-2 hover:underline active:underline",
+							false,
 							"Everything Maple holds for this user: sessions, events and MCP sessions",
 						),
 					]),
@@ -235,7 +237,7 @@ const identity = (h: H, session: ReplayDetail) => {
 										h,
 										hrefOf(AppRoute.Replays({ search: { group: groupName } })),
 										groupName,
-										"truncate text-xs text-primary underline-offset-2 hover:underline active:underline",
+										false,
 										"All sessions from this group",
 									)
 								: value(h, groupId, { isMono: true, className: "truncate" }),
@@ -380,9 +382,9 @@ const context = (h: H, model: SessionView, session: ReplayDetail) => {
 					row(h, { icon: "EyeIcon", label: "Recording" }, [
 						HStack(h, { gap: "1.5", align: "center", as: "span", className: "text-xs" }).children(
 							StatusDot(h, { tone: recorded ? "ok" : "neutral" }),
-							h.span
-								.class(recorded ? "text-foreground" : "text-muted-foreground")
-								.children(recorded ? "Complete" : "Not recorded"),
+							Typography(h, { tone: recorded ? "foreground" : "muted" }).children(
+								recorded ? "Complete" : "Not recorded",
+							),
 						),
 					]),
 				],
@@ -413,7 +415,7 @@ export const sessionTab = (h: H, model: SessionView, session: ReplayDetail) =>
 							h,
 							hrefOf(AppRoute.Replays({ search: { visitorId: session.visitorId } })),
 							shortId(session.visitorId, "generic", { ellipsis: true }),
-							"truncate font-mono text-xs text-primary underline-offset-2 hover:underline active:underline",
+							true,
 							"All sessions from this visitor",
 						),
 					]),

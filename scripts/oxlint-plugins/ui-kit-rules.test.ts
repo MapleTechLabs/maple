@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 
 // Lints planted Effect UI views through the real plugin.
 const ROOT = resolve(import.meta.dir, "../..")
 const OXLINT = join(ROOT, "node_modules/.bin/oxlint")
 
 const RULES = [
+	"style-states",
+	"no-dynamic-utility",
 	"no-raw-control",
 	"no-raw-heading",
 	"no-raw-link",
@@ -28,7 +30,11 @@ const EFFECT_UI = `import type { Html } from "effect/ui/html"\n`
 
 type Report = { readonly rule: string; readonly message: string }
 
-const lint = (source: string): ReadonlyArray<Report> => {
+const lint = (
+	source: string,
+	fixtures: Readonly<Record<string, string>> = {},
+	filename = "view.ts",
+): ReadonlyArray<Report> => {
 	const dir = mkdtempSync(join(tmpdir(), "maple-ui-kit-"))
 	const config = join(dir, "oxlintrc.json")
 	writeFileSync(
@@ -38,14 +44,19 @@ const lint = (source: string): ReadonlyArray<Report> => {
 			rules: Object.fromEntries(RULES.map((rule) => [`maple/${rule}`, "error"])),
 		}),
 	)
-	writeFileSync(join(dir, "view.ts"), source)
-	const run = spawnSync(OXLINT, ["-c", config, "--format", "unix", join(dir, "view.ts")], {
+	for (const [file, text] of Object.entries(fixtures)) writeFileSync(join(dir, file), text)
+	const file = join(dir, filename)
+	mkdirSync(dirname(file), { recursive: true })
+	writeFileSync(file, source)
+	const run = spawnSync(OXLINT, ["-c", config, "--format", "unix", file], {
 		encoding: "utf8",
 		env: { ...process.env, MAPLE_UI_BASELINE: "off" },
 	})
 	rmSync(dir, { recursive: true, force: true })
+	if (run.error || (run.status !== 0 && !run.stdout.includes("[Error/maple(")))
+		throw new Error(run.stderr || run.stdout || String(run.error))
 	return run.stdout.split("\n").flatMap((line) => {
-		const match = /^[^:]+:\d+:\d+: (.*) \[Error\/maple\(([a-z-]+)\)\]$/.exec(line)
+		const match = /^(?:[A-Za-z]:)?[^:]+:\d+:\d+: (.*) \[Error\/maple\(([a-z-]+)\)\]$/.exec(line)
 		const message = match?.[1]
 		const rule = match?.[2]
 		return message === undefined || rule === undefined ? [] : [{ rule, message }]
@@ -225,5 +236,280 @@ describe("class value rules on Effect UI class strings", () => {
 		expect(rules(effect(`h.div.class("text-muted-foreground/60").children(a)`))).toEqual([
 			"no-faded-text",
 		])
+	})
+})
+
+describe("class expressions", () => {
+	test("follows local const aliases, concatenation and static template interpolation", () => {
+		const reports = effect(
+			[
+				'const base = "flex" as const',
+				'const row = base + " gap-2"',
+				'const link = "underline"',
+				"h.div.class(row)",
+				"h.a.attrs({ class: `${link} block` })",
+				'h.span.attr("class", label)',
+				'const label = "text-xs"',
+			].join("\n"),
+		)
+		expect(rules(reports).sort()).toEqual(["no-raw-link", "prefer-stack", "prefer-typography"])
+	})
+
+	test("uses the nearest binding and leaves unknown or cyclic layouts alone", () => {
+		expect(
+			effect(
+				[
+					'const row = "flex"',
+					"function render(row) { return h.div.class(row) }",
+					'{ const row = "hidden md:flex"; h.div.class(row) }',
+					'let mutable = "flex"; mutable = layout; h.div.class(mutable)',
+					"const a = b; const b = a; h.div.class(a)",
+					"h.div.class(row + dynamic)",
+				].join("\n"),
+			),
+		).toEqual([])
+	})
+
+	test("checks known styles within conditional kit classes and link classes", () => {
+		const reports = effect(
+			[
+				'import { Button } from "@maple/views/kit/Button"',
+				'const fill = "bg-card"',
+				'const link = "hover:underline active:underline"',
+				'const tint = enabled ? fill : layout; Button(h, { className: cn(tint, layout) }, ["Go"])',
+				"h.a.class(cn(link, layout))",
+			].join("\n"),
+		)
+		expect(rules(reports).sort()).toEqual(["kit-class-layout-only", "no-raw-link"])
+	})
+})
+
+describe("styles across modules and runtime choices", () => {
+	test("follows aliases, re-exports, namespace and default imports without executing modules", () => {
+		const reports = lint(
+			`${EFFECT_UI}
+			import label, { row as layout } from "./barrel"
+			import * as styles from "./styles.js"
+			h.div.class(layout)
+			h.span.class(label)
+			h.a.attrs({ class: styles.link })
+			function scoped(layout) { return h.div.class(layout) }`,
+			{
+				"styles.ts": `throw new Error("never execute")
+					const base = "flex"
+					export const row = base + " gap-2"
+					export default "text-xs"
+					export const link = "underline"`,
+				"barrel.ts": 'export { default } from "./styles"; export * from "./styles"',
+			},
+		)
+		expect(rules(reports).sort()).toEqual(["no-raw-link", "prefer-stack", "prefer-typography"])
+	})
+
+	test("checks computed keys and simple helpers at the use site, including kit options", () => {
+		const reports = lint(
+			`${EFFECT_UI}
+			import { Button } from "@maple/views/kit/Button"
+			import { row, styles, options, link } from "./theme"
+			h.div.class(row("gap-2"))
+			h.span.class(styles[severity])
+			h.a.class(link(false))
+			h.a.class(link(enabled))
+			Button(h, options, ["Save"])
+			Button(h, { className: styles[severity] }, ["Save"])`,
+			{
+				"theme.ts": `export const styles = { warn: "text-severity-warn", error: "text-severity-error" } as const
+				export const row = (gap: string) => cn("flex", gap)
+				export const options = { className: "bg-muted" }
+				export function link(on: boolean) { return on ? "underline" : "block" }`,
+			},
+		)
+		expect(rules(reports).sort()).toEqual([
+			"kit-class-layout-only",
+			"kit-class-layout-only",
+			"kit-class-layout-only",
+			"no-raw-link",
+			"prefer-stack",
+			"prefer-typography",
+		])
+	})
+
+	test("evaluates conditional strings, lists, and class dictionaries", () => {
+		const reports = effect(
+			[
+				'const labels = ["text-sm", "text-xs"] as const',
+				"h.span.class(labels[index])",
+				'h.div.class(cn(["flex", open && "gap-1"], { "items-center": aligned }))',
+				'h.a.class(["block", hasLink ? "underline" : ""].join(" "))',
+				'h.p.class(`text-xs ${active ? "font-medium" : "font-normal"}`)',
+			].join("\n"),
+		)
+		expect(rules(reports).sort()).toEqual([
+			"no-raw-link",
+			"prefer-stack",
+			"prefer-typography",
+			"prefer-typography",
+		])
+	})
+
+	test("does not invent layouts from separate branches, cycles, or missing modules", () => {
+		expect(
+			lint(
+				`${EFFECT_UI}
+			import { cycle } from "./a"
+			import { missing } from "./absent"
+			h.div.class(cycle)
+			h.div.class(missing)
+			h.div.class(isRow ? "flex" : "grid")
+			h.div.class(isRow ? "flex" : "flex flex-col")
+			h.div.class(flag ? "h-px" : "bg-border")
+			h.span.class(flag ? "rounded-full size-2" : "bg-muted")
+			h.a.class(cn({ underline: false }))
+			h.div.class(stylesFromApi())`,
+				{
+					"a.ts": 'export { cycle } from "./b"',
+					"b.ts": 'export { cycle } from "./a"',
+				},
+			),
+		).toEqual([])
+	})
+
+	test("follows imported attribute objects, spreads, and namespaced helpers", () => {
+		const reports = lint(
+			`${EFFECT_UI}
+ import * as theme from "./theme"
+ import { Button } from "@maple/views/kit/Button"
+ h.a.attrs(theme.attrs)
+ h.a.attrs({...theme.attrs, class: "block"})
+ h.section.class(cn("flex", options.className))
+ h.div.class(theme.layout("gap-1"))
+ Button(h, { ...theme.options }, ["save"])
+ Button(h, { ...theme.options, className: "w-full" }, ["save"])`,
+			{
+				"theme.ts": `export const attrs = {class:"underline"}
+ export const options = {className:"text-primary"}
+ export const layout = (gap: string) => cn("flex", gap)`,
+			},
+		)
+		expect(rules(reports).sort()).toEqual([
+			"kit-class-layout-only",
+			"no-raw-link",
+			"prefer-stack",
+			"prefer-stack",
+		])
+	})
+
+	test("respects shadowed joiners and preserves class chains with unrelated attributes", () => {
+		expect(
+			rules(
+				effect(`
+ import {cn as merge} from "@maple/ui/lib/utils"
+ h.span.class(merge("text-xs", enabled && "font-medium")).attrs({ title })
+ function render(cn) { return h.div.class(cn("flex")) }
+ `),
+			),
+		).toEqual(["prefer-typography"])
+	})
+
+	test("requires complete utility names, including unknown runtime suffixes", () => {
+		expect(
+			rules(
+				effect(
+					[
+						"const fill = `hover:bg-${tone}`",
+						"h.div.class(fill)",
+						'h.div.attr("class", "gap-" + size)',
+						'Button(h, { className: `rounded-${small ? "sm" : "lg"}` })',
+						"h.div.class(`block ${props.className}`)",
+						"h.div.class(`react-flow__node-${node.type}`)",
+					].join("\n"),
+				),
+			),
+		).toEqual(Array(3).fill("no-dynamic-utility"))
+	})
+})
+
+describe("style-states", () => {
+	test("Windows paths distinguish kit internals from page overrides and still check DOM styles", () => {
+		const source = `
+ import { Badge } from "@maple/views/kit/Display"
+ Badge(h, {style: {fontWeight: "900"}})
+ node.style.letterSpacing = "5px"`
+		const kit = lint(source, {}, "packages\\views\\src\\kit\\Example.ts")
+		expect(rules(kit)).toEqual(["style-states"])
+		expect(kit[0]?.message).toContain("tracking-tokens")
+		const page = lint(source, {}, "apps\\web\\src\\pages\\Example.ts")
+		expect(rules(page)).toEqual(["style-states", "style-states"])
+	})
+	test("finds unused branches in imported state tables, early returns and switch arms", () => {
+		const reports = lint(
+			`${EFFECT_UI}
+ import {card, look} from "./states"
+ h.div.attrs({style: styleText(card[state])})
+ h.div.class(cn("transition-shadow", look(state)))
+ h.span.attr("style", styleText({width: measured(), fontWeight: failed ? 700 : 500}))`,
+			{
+				"states.ts": `
+ export const card = {normal: {borderRadius: "var(--radius-sm)"}, failed: {borderRadius: "12px"}}
+ export function look(state) {
+   if (state === "loading") return "block"
+   switch (state) {
+     case "failed": return "hover:bg-muted active:bg-muted"
+     default: return "shrink-0"
+   }
+ }`,
+			},
+		)
+		expect(rules(reports)).toEqual(Array(3).fill("style-states"))
+		for (const rule of ["font-weight-scale", "instant-state", "no-arbitrary-radius"]) {
+			expect(reports.some((report) => report.message.includes(`maple/${rule}`))).toBe(true)
+		}
+	})
+	test("finds kit overrides in a Map, including a fallback for a missing key", () => {
+		const reports = effect(`
+ import { Badge } from "@maple/views/kit/Display"
+ const badges = new Map([["db", {tone:"text-chart-3"}], ["http", {tone:"shrink-0"}]])
+ const entry = badges.get(kind) ?? {tone:"w-4"}
+ Badge(h, { className: entry.tone })
+ Badge(h, { className: badges.get("http").tone })`)
+		expect(rules(reports)).toEqual(["kit-class-layout-only"])
+	})
+	test("inspects finite maps and styles serialized behind a callback", () => {
+		const reports = effect(`
+ const table = new Map([["ok", {fontWeight: "400"}], ["error", {fontWeight: "900"}]])
+ const render = (state) => opaque(styleText(table.get(state)))
+ h.span.attr("style", styleText(table.get("ok")))`)
+		expect(rules(reports)).toEqual(["style-states"])
+		expect(reports[0]?.message).toContain("maple/font-weight-scale")
+	})
+	test("checks interaction and motion across arguments, chains and unknown values", () => {
+		const reports = effect(`
+ h.div.class("transition-shadow").class(ready && "hover:bg-muted active:bg-muted")
+ h.div.class("transition-opacity", slow ? "duration-700" : "duration-100", dynamic())
+ h.div.class("hover:bg-muted").class("active:bg-muted")`)
+		expect(rules(reports)).toEqual(["style-states", "style-states"])
+	})
+	test("checks DOM property writes, CSS text, spreads and kit option objects", () => {
+		const reports = effect(`
+ import { Button } from "@maple/views/kit/Button"
+ const attrs = {style: {letterSpacing: wide ? "0.5em" : "normal"}}
+ Button(h, {...attrs})
+ node.style.setProperty("font-weight", strong ? "800" : "500")
+ node.style.cssText = "width:" + width + ";border-radius:8%"
+ Object.assign(node.style, highlighted ? {boxShadow:"0 2px var(--ink)"} : {})`)
+		expect(rules(reports)).toEqual(Array(4).fill("style-states"))
+	})
+	test("keeps mutually exclusive states separate and accepts resets, loaders and chart data", () => {
+		expect(
+			effect(`
+ const idle = {animationDuration:"1s", animationIterationCount:"infinite"}
+ h.div.class(ready ? "transition-shadow" : "hover:bg-muted active:bg-muted")
+ h.div.attr("style", styleText({...idle, width: measure()}))
+ Object.assign(node.style, {boxShadow:""})
+ node.style.setProperty("--series-ink", "#aabbcc")
+ const old = {style: {fontWeight: "700"}}
+ h.a.attrs({...old, style: "font-weight:500"})
+ h.span.attr("style", styleText({...old.style, fontWeight:"500"}))`),
+		).toEqual([])
 	})
 })

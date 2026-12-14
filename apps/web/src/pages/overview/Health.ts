@@ -10,7 +10,6 @@ import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import type { Html } from "effect/ui/html"
 import { formatErrorRate, formatLatency, formatThroughput } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"
@@ -271,9 +270,10 @@ const ServiceRow = <M>(
 				align: "right",
 				className: "shrink-0",
 			}).children(
-				h.div
-					.class(health === "unhealthy" ? TONE_TEXT.crit : "")
-					.children(formatErrorRate(service.errorRate), " errors"),
+				Typography(h, { as: "div", tone: health === "unhealthy" ? "error" : undefined }).children(
+					formatErrorRate(service.errorRate),
+					" errors",
+				),
 				primary === undefined ? null : CauseBadge(h, primary),
 			),
 		),

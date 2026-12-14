@@ -18,7 +18,7 @@ import { Array as Arr, String as Str } from "effect"
 import { rowHealth, type RowRules } from "../model/gcp/list-model"
 import { gcpWorkloadId, gcpWorkloadSearch } from "../model/gcp/tabs"
 import { AppRoute, hrefOf } from "../../../route"
-import { ROW_LINK_CLASS } from "../../../kit/DataTable"
+import { DataTableRowLink } from "../../../kit/DataTable"
 import { MetaLine, type MetaItem as KitMetaItem } from "../../../kit/InfraRowParts"
 import { GcpServiceIcon } from "../gcp-kit/ServiceIcon"
 import { type GcpBandSpec, healthDot } from "./Band"
@@ -79,29 +79,27 @@ export const workloadRow = <R extends RowBase, S extends string>(
 	cells: ReadonlyArray<View.Content<GcpListMessage>>,
 ) => {
 	const { row } = options
-	return h.a
-		.attrs({ class: ROW_LINK_CLASS, href: workloadHref(row.service, row.keys, options.timeSearch) })
-		.children(
-			healthDot(h, options.spec, rowHealth(options.rules, row)),
-			h.div.class(cn(NAME, hstackClass({ gap: "3" }))).children(
-				GcpServiceIcon(h, { service: row.service, databaseVersion: row.engine }),
-				Spaced(h, { space: "0.5", fill: true }).children(
-					Typography(h, {
-						size: "xs",
-						tone: "foreground",
-						weight: "medium",
-						mono: true,
-						truncate: true,
-						as: "div",
-						className: "group-hover:text-primary",
-					})
-						.attr("title", row.name)
-						.children(row.name),
-					MetaLine(h, options.meta),
-				),
+	return DataTableRowLink(h, workloadHref(row.service, row.keys, options.timeSearch)).children(
+		healthDot(h, options.spec, rowHealth(options.rules, row)),
+		HStack(h, { gap: "3", className: NAME }).children(
+			GcpServiceIcon(h, { service: row.service, databaseVersion: row.engine }),
+			Spaced(h, { space: "0.5", fill: true }).children(
+				Typography(h, {
+					size: "xs",
+					tone: "foreground",
+					weight: "medium",
+					mono: true,
+					truncate: true,
+					as: "div",
+					className: "group-hover:text-primary",
+				})
+					.attr("title", row.name)
+					.children(row.name),
+				MetaLine(h, options.meta),
 			),
-			...cells,
-		)
+		),
+		...cells,
+	)
 }
 
 /** A monotone sparkline, or the reserved box under two values. */
@@ -136,13 +134,18 @@ export const spark = (
 /** "880K" over "880.0K": a trailing ".0" carries nothing, so the column drops it. */
 const formatVolume = (value: number): string => Str.replace(/\.0(?=[KMBT]$)/, "")(formatNumber(value))
 
-const VOLUME_CELL = "flex w-44 items-center gap-3"
+const VOLUME_CELL = { gap: "3", className: "w-44" } as const
 const VOLUME_NUMBER_SLOT = "w-[56px] shrink-0"
 
 /** The head over a `volumeCell` column: its label ends where the right-aligned counts end. */
 export const volumeHead = (h: H, label: string, hidden?: string) =>
-	DivTableHead(h, { className: cn(VOLUME_CELL, hidden) }).children(
-		h.span.class(cn(VOLUME_NUMBER_SLOT, "flex justify-end whitespace-nowrap")).children(label),
+	DivTableHead(h, { className: cn(hstackClass(VOLUME_CELL), hidden) }).children(
+		HStack(h, {
+			as: "span",
+			justify: "end",
+			align: "stretch",
+			className: cn(VOLUME_NUMBER_SLOT, "whitespace-nowrap"),
+		}).children(label),
 	)
 
 export const volumeCell = (
@@ -153,14 +156,12 @@ export const volumeCell = (
 	values: ReadonlyArray<number> | undefined,
 	color = "--chart-2",
 ) =>
-	h.div
-		.class(VOLUME_CELL)
-		.children(
-			h.span
-				.class(cn(VOLUME_NUMBER_SLOT, "text-right text-xs tabular-nums text-foreground-soft"))
-				.children(formatVolume(value)),
-			spark(h, ctx, slotId, values, color),
-		)
+	HStack(h, VOLUME_CELL).children(
+		h.span
+			.class(cn(VOLUME_NUMBER_SLOT, "text-right text-xs tabular-nums text-foreground-soft"))
+			.children(formatVolume(value)),
+		spark(h, ctx, slotId, values, color),
+	)
 
 export const rowSlot = (prefix: string, keys: ReadonlyArray<string>) =>
 	`${prefix}-${Str.replaceAll("\u0000", "~")(gcpWorkloadId(keys))}`

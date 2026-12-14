@@ -93,7 +93,10 @@ export const listRequestOf = (search: Search): SecurityFindingsListRequest => {
 		...(isSource(search.source) ? { sources: [search.source] } : undefined),
 		...(isSeverity(search.severity) ? { severity: search.severity } : undefined),
 		...(q !== "" ? { search: q } : undefined),
-		...(owner === undefined ? undefined : { owner }),
+		...Option.match(Option.fromUndefinedOr(owner), {
+			onNone: () => undefined,
+			onSome: (owner) => ({ owner }),
+		}),
 		...(search.overdue === "1" ? { overdue: true } : undefined),
 	}
 }

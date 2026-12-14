@@ -44,7 +44,7 @@ export type GcpChart =
 	| (GcpChartBase & { readonly kind: "classes"; readonly metric: string })
 
 const scaled = (value: number | undefined, scale: number) =>
-	value === undefined ? undefined : Num.multiply(value, scale)
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), (value) => Num.multiply(value, scale)))
 
 /** A gauge's or percentile's mean over the bucket. */
 const mean = (name: string, metric: string, label?: string, scale = 1): GcpSeries => ({
@@ -93,7 +93,7 @@ const classes = (title: string, metric: string, note?: string): GcpChart => ({
 	kind: "classes",
 	title,
 	metric,
-	...(note === undefined ? undefined : { note }),
+	...Option.match(Option.fromUndefinedOr(note), { onNone: () => undefined, onSome: (note) => ({ note }) }),
 })
 
 const OF_LIMIT = { threshold: true } as const
@@ -295,7 +295,7 @@ export function gcpChartMetric(
 	return {
 		name,
 		type: Option.exists(stored, (metric) => metric.kind === "sum") ? "sum" : "gauge",
-		groupBy: label === undefined ? undefined : `attr.${label}`,
+		groupBy: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(label), (label) => `attr.${label}`)),
 	}
 }
 

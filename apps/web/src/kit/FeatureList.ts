@@ -12,7 +12,7 @@ import { Panel, PanelBody, PanelHeader } from "@maple/views/kit/Panel"
 import { DividedList } from "@maple/views/kit/Rule"
 import { SettingRow } from "@maple/views/kit/SettingRow"
 import { SwitchControl } from "@maple/views/kit/Switch"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { FeatureNote } from "./feature-list"
 
 // `SwitchRow`, `FeatureList` and `FeaturePanel` (Effect UI), as `page/kit/switch-row` and
@@ -106,9 +106,11 @@ const NOTE_VARIANT = { Pending: "warn", Failing: "crit", Info: "meta" } as const
 const status = <M>(h: Html.H<M>, row: FeatureRow<M>, isChecked: boolean) => {
 	if (row.note !== undefined && (row.note._tag !== "Failing" || isChecked))
 		return Badge(h, { variant: NOTE_VARIANT[row.note._tag], size: "xs" }).children(row.note.text)
-	return row.tag === undefined
-		? undefined
-		: Badge(h, { variant: "outline", size: "xs", mono: true }).children(row.tag)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(row.tag), (tag) =>
+			Badge(h, { variant: "outline", size: "xs", mono: true }).children(tag),
+		),
+	)
 }
 
 const withChildren = <M>(

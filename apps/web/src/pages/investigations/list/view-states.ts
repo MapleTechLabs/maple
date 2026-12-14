@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The investigations list's first-run hero, its empty states and the triage budget notice. */
+import { TextLink } from "@maple/views/kit/TextLink"
 import type { AiCardGate } from "@maple/domain/billing"
 import * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"
@@ -20,7 +21,6 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { AiCardNotice } from "../../../kit/AiCardGate"
@@ -152,12 +152,9 @@ export const HubHero = (
 					StatusDot(h, { tone: "custom", className: "translate-y-[-2px] bg-primary" }),
 					"When an alert rule fires, Maple opens an investigation on its own. Those land here too.",
 				),
-			h.a
-				.attrs({
-					href: hrefOf(AppRoute.AlertsCreate({ search: {} })),
-					class: typographyClass({ tone: "foreground", hoverUnderline: true }),
-				})
-				.children("Create an alert rule"),
+			TextLink(h, { href: hrefOf(AppRoute.AlertsCreate({ search: {} })), tone: "foreground" }).children(
+				"Create an alert rule",
+			),
 			PageDocsLink(h, "incidents"),
 		),
 	)

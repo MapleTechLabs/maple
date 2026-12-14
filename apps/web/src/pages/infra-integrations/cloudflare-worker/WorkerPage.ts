@@ -9,7 +9,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
-import { Number as Num, Array as Arr, Clock, Duration, Effect, Order, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Order, Schema, Stream, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { ingestPhaseOf } from "../model/cloudflare/ingest"
@@ -88,7 +88,9 @@ const windowed = <A>(
 	more: (w: { startTime: string; endTime: string }) => A,
 ) => {
 	const w = windowFields(window)
-	return w === undefined ? undefined : { orgId: props.context.orgId, ...w, ...more(w) }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(w), (w) => ({ orgId: props.context.orgId, ...w, ...more(w) })),
+	)
 }
 
 const WorkerDef = Html.component({

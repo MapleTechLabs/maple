@@ -60,4 +60,4 @@ export const statusTextClass = (isGood: boolean) =>
 	isGood ? "text-xs text-severity-info" : "text-xs text-muted-foreground"
 
 /** A setup prompt shown as text to copy by hand. */
-export const PROMPT_TEXT_CLASS = "font-mono text-xs"
+export const PROMPT_TEXT_CLASS = "font-mono text-base sm:text-xs"

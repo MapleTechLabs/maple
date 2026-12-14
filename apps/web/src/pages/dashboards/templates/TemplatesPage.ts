@@ -13,7 +13,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { PageTitle } from "@maple/views/kit/PageLayout"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Record as Rec, Stream } from "effect"
+import { Array as Arr, Record as Rec, Stream, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { planWidget } from "../model/kit/widget-data"
 import { appRequestsLayer } from "../../../app-requests"
@@ -103,7 +103,10 @@ export const planPreviewGates = (
 				orgId: options.orgId,
 				dataSource: widget.dataSource,
 				window,
-				...(widget.timeRange === undefined ? undefined : { widgetTimeRange: widget.timeRange }),
+				...Option.match(Option.fromUndefinedOr(widget.timeRange), {
+					onNone: () => undefined,
+					onSome: (timeRange) => ({ widgetTimeRange: timeRange }),
+				}),
 				variables,
 			}),
 		]),

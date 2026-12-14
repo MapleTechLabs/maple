@@ -15,6 +15,7 @@ export type HeadingOptions = Readonly<{
 	id?: string | undefined
 	/** In the prose face, for a heading over a sentence of explanation. */
 	prose?: boolean | undefined
+	mono?: boolean | undefined
 	className?: string | undefined
 	/** Tight line height for a dense header bar; `snug` for a card's lead; `7` for a title that wraps over a card. */
 	leading?: "tight" | "snug" | "7" | undefined
@@ -42,6 +43,7 @@ export const Heading = <M>(h: Html.H<M>, options: HeadingOptions) =>
 		class: cn(
 			HEADING_VARIANT[options.variant],
 			options.prose === true && "font-prose",
+			options.mono === true && "font-mono",
 			options.className,
 			options.inheritsColor === true && "text-current",
 			options.leading === "tight" && "leading-tight",

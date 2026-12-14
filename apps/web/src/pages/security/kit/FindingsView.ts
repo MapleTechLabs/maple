@@ -9,6 +9,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import { Icon } from "@maple/views/kit/Icon"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Pressable } from "@maple/views/kit/Pressable"
@@ -226,7 +227,9 @@ const FindingRow = <M>(h: Html.H<M>, options: FindingRowOptions<M>) => {
 		.class("border-b border-border-subtle")
 		.children(
 			"href" in options.open
-				? h.a.attrs({ href: options.open.href, class: ROW_CLASS }).children(...children)
+				? LaneLink(h, { href: options.open.href, isSelected: false, className: ROW_CLASS }).children(
+						...children,
+					)
 				: Pressable(h, { className: ROW_CLASS })
 						.on("click", options.open.onClick)
 						.children(...children),

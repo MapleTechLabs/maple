@@ -4,7 +4,7 @@
 import type { Html } from "effect/ui/html"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { INITIAL_LOCALE } from "@maple/views/lib/locale"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { detectLookup } from "../model/kit/detected-models"
 import type { SessionMessage as Msg, SessionView } from "./messages"
@@ -38,20 +38,20 @@ const Popover = (h: Html.H<Msg>, ctx: SessionCtx, view: SessionView) => {
 	return SpanPopover(
 		h,
 		bodyHostOf(ctx),
-		found === undefined
-			? undefined
-			: {
-					span: found.span,
-					toolResults: ctx.data.toolResults,
-					turnOrdinal: view === "flow" ? turnOrdinal(found.turn) : undefined,
-					isTraceDoor: view !== "trace",
-					timeZone: ctx.props.context.timeZone,
-					nowMs: AsyncResult.isSuccess(ctx.queries.clock) ? ctx.queries.clock.value.nowMs : 0,
-					spanTab: ctx.model.spanTab,
-					panel: panelOf(ctx.model, found.span.spanId),
-					detail: ctx.queries.spanDetail,
-					logs: ctx.queries.spanLogs,
-				},
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(found), (found) => ({
+				span: found.span,
+				toolResults: ctx.data.toolResults,
+				turnOrdinal: view === "flow" ? turnOrdinal(found.turn) : undefined,
+				isTraceDoor: view !== "trace",
+				timeZone: ctx.props.context.timeZone,
+				nowMs: AsyncResult.isSuccess(ctx.queries.clock) ? ctx.queries.clock.value.nowMs : 0,
+				spanTab: ctx.model.spanTab,
+				panel: panelOf(ctx.model, found.span.spanId),
+				detail: ctx.queries.spanDetail,
+				logs: ctx.queries.spanLogs,
+			})),
+		),
 	)
 }
 

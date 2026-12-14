@@ -2,22 +2,13 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import {
-	textLinkClass,
-	type TextLinkSize,
-	type TextLinkTone,
-	type TextLinkWeight,
-} from "./text-link.helpers"
+import { Icon } from "./Icon"
+import { textLinkClass, type TextLinkSize, type TextLinkTone, type TextLinkWeight } from "./text-link.helpers"
 
 // `TextLink` (Effect UI): an inline action that reads as a link, as `../ui/text-link`. With
 // `href` it is an anchor; `TextLinkButton` is the button form, chain `.on("click", message)`.
 
-export {
-	textLinkClass,
-	type TextLinkSize,
-	type TextLinkTone,
-	type TextLinkWeight,
-} from "./text-link.helpers"
+export { textLinkClass, type TextLinkSize, type TextLinkTone, type TextLinkWeight } from "./text-link.helpers"
 
 export type TextLinkLook = Readonly<{
 	tone?: TextLinkTone | undefined
@@ -65,3 +56,25 @@ export const TextLinkButton = <M>(
 	h: Html.H<M>,
 	options: TextLinkLook & Readonly<{ isDisabled?: boolean | undefined }> = {},
 ) => h.button.attrs({ type: "button", class: classOf(options) }).disabled(options.isDisabled ?? false)
+
+/** Keep the outbound icon on the last word. A bare URL can wrap. */
+export const ExternalLink = <M>(h: Html.H<M>, href: string, text: string) =>
+	TextLink(h, {
+		href,
+		tone: "inherit",
+		isUnderlined: true,
+		className: text === href ? "break-all" : undefined,
+	})
+		.attrs({
+			rel: "noreferrer",
+			target: "_blank",
+		})
+		.children(
+			text,
+			h.span
+				.class("whitespace-nowrap")
+				.children(
+					"⁠",
+					Icon(h, "ExternalLinkIcon", { size: 12, className: "ml-1 inline align-[-1px]" }),
+				),
+		)

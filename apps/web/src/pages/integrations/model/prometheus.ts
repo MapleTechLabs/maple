@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { collectV2Pages } from "@maple/web-data/lib/v2-pagination"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import * as Field from "@maple/views/kit/field.helpers"
@@ -11,7 +11,13 @@ export const SCRAPE_TARGETS_STATUS_READ = {
 		Effect.flatMap(MapleApiV2Client, (client) =>
 			collectV2Pages((cursor) =>
 				client.scrapeTargets.list({
-					query: { limit: 100, ...(cursor !== undefined ? { cursor } : undefined) },
+					query: {
+						limit: 100,
+						...Option.match(Option.fromUndefinedOr(cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({ cursor }),
+						}),
+					},
 				}),
 			),
 		),

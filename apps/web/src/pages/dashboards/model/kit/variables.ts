@@ -52,7 +52,10 @@ export const fetchVariableOptions = (variable: Variable, window: Window) => {
 				data: {
 					...window,
 					label: query.label,
-					...(query.match === undefined ? undefined : { match: query.match }),
+					...Option.match(Option.fromUndefinedOr(query.match), {
+						onNone: () => undefined,
+						onSome: (match) => ({ match }),
+					}),
 				},
 			}),
 			(response) => response.data,

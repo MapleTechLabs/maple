@@ -5,7 +5,6 @@ import type { UptimeMonitorId } from "@maple/domain"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
@@ -17,7 +16,6 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import {
@@ -79,21 +77,19 @@ export const InputField = (
 			})
 			.value(options.value)
 			.on("input", ({ value }) => changed(options.field)(value))
-	return h.div
-		.class(cn(vstackClass({ gap: "1.5" }), options.className))
-		.children(
-			FieldLabel(h, id, options.label, options.isLabelHidden),
-			options.suffix === undefined
-				? bind(Input(h, { id }))
-				: InputGroup(h).children(
-						bind(InputGroupInput(h, { id })),
-						InputGroupAddon(h, { align: "inline-end" }).children(
-							InputGroupText(h).children(options.suffix),
-						),
+	return VStack(h, { gap: "1.5", className: options.className }).children(
+		FieldLabel(h, id, options.label, options.isLabelHidden),
+		options.suffix === undefined
+			? bind(Input(h, { id }))
+			: InputGroup(h).children(
+					bind(InputGroupInput(h, { id })),
+					InputGroupAddon(h, { align: "inline-end" }).children(
+						InputGroupText(h).children(options.suffix),
 					),
-			options.hint !== undefined &&
-				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(options.hint),
-		)
+				),
+		options.hint !== undefined &&
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(options.hint),
+	)
 }
 
 export const SelectField = (
@@ -108,7 +104,7 @@ export const SelectField = (
 		isLabelHidden?: boolean
 	}>,
 ) =>
-	h.div.class(cn(vstackClass({ gap: "1.5" }), options.className)).children(
+	VStack(h, { gap: "1.5", className: options.className }).children(
 		FieldLabel(h, selectControlId(options.id), options.label, options.isLabelHidden),
 		SelectControl(h, {
 			id: options.id,

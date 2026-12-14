@@ -97,7 +97,10 @@ export const ColorPicker = <M>(h: Html.H<M>, options: ColorPickerOptions<M>) => 
 				.children(
 					h.span.attrs({
 						class: "block size-full rounded-xs",
-						style: styleText({ "background-color": options.value }),
+						style: styleText({
+							"--color-picker-color": options.value,
+							"background-color": "var(--color-picker-color)",
+						}),
 					}),
 				),
 			h.div
@@ -164,7 +167,10 @@ export const ColorPicker = <M>(h: Html.H<M>, options: ColorPickerOptions<M>) => 
 											type: "button",
 											"aria-label": preset,
 											class: PRESET,
-											style: styleText({ "background-color": preset }),
+											style: styleText({
+												"--color-picker-color": preset,
+												"background-color": "var(--color-picker-color)",
+											}),
 											"data-color-picker-preset": preset,
 										}),
 									),

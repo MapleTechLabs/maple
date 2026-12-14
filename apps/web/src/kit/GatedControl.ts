@@ -75,6 +75,7 @@ export const GatedLinkButton = <M>(
 		href: string
 		size?: "sm" | undefined
 		variant?: "outline" | "ghost" | undefined
+		split?: "lead" | "tail" | undefined
 		className?: string | undefined
 	}>,
 	children: ReadonlyArray<View.Content<M> | string>,
@@ -86,6 +87,7 @@ export const GatedLinkButton = <M>(
 					{
 						size: options.size,
 						variant: options.variant,
+						split: options.split,
 						className: options.className,
 						isDisabled,
 					},
@@ -97,6 +99,7 @@ export const GatedLinkButton = <M>(
 						href: options.href,
 						size: options.size,
 						variant: options.variant,
+						split: options.split,
 						className: options.className,
 					},
 					children,

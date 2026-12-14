@@ -140,10 +140,19 @@ export const planWidget = (input: PlanInput): WidgetGate => {
 	const planned = planWidgetRequest({
 		request,
 		dashboardWindow: input.window,
-		...(input.widgetTimeRange === undefined ? undefined : { widgetTimeRange: input.widgetTimeRange }),
+		...Option.match(Option.fromUndefinedOr(input.widgetTimeRange), {
+			onNone: () => undefined,
+			onSome: (widgetTimeRange) => ({ widgetTimeRange }),
+		}),
 		...(input.clock === undefined ? undefined : input.clock),
-		...(input.maxDataPoints === undefined ? undefined : { maxDataPoints: input.maxDataPoints }),
-		...(input.variables === undefined ? undefined : { variableValues: input.variables.values }),
+		...Option.match(Option.fromUndefinedOr(input.maxDataPoints), {
+			onNone: () => undefined,
+			onSome: (maxDataPoints) => ({ maxDataPoints }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.variables), {
+			onNone: () => undefined,
+			onSome: (variables) => ({ variableValues: variables.values }),
+		}),
 	})
 	// Narrowing re-plans over the capped window, measured from where the tile's window ends.
 	const plan =
@@ -159,12 +168,14 @@ export const planWidget = (input: PlanInput): WidgetGate => {
 						),
 						endTime: planned.window.endTime,
 					},
-					...(input.maxDataPoints === undefined
-						? undefined
-						: { maxDataPoints: input.maxDataPoints }),
-					...(input.variables === undefined
-						? undefined
-						: { variableValues: input.variables.values }),
+					...Option.match(Option.fromUndefinedOr(input.maxDataPoints), {
+						onNone: () => undefined,
+						onSome: (maxDataPoints) => ({ maxDataPoints }),
+					}),
+					...Option.match(Option.fromUndefinedOr(input.variables), {
+						onNone: () => undefined,
+						onSome: (variables) => ({ variableValues: variables.values }),
+					}),
 				})
 			: planned
 	if (plan.kind === "disabled") {

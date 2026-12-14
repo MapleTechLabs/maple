@@ -22,7 +22,6 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 
 const MAX_TAG_LENGTH = 32
@@ -175,7 +174,8 @@ const Suggestions = (h: H, unused: ReadonlyArray<string>) =>
 					{
 						variant: "outline",
 						size: "xs",
-						className: typographyClass({ size: "2xs", mono: true }),
+						textSize: "2xs",
+						mono: true,
 					},
 					[Icon(h, "PlusIcon").attr("data-icon", "inline-start"), tag],
 				).on("click", Msg.ClickedSuggestedTag({ tag })),

@@ -14,7 +14,7 @@ import {
 } from "@maple/domain/http"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getAiEvaluator, listAiEvaluators } from "@maple/web-data/warehouse/ai-evaluations"
-import { Clock, Effect, Schema } from "effect"
+import { Clock, Effect, Schema, Option } from "effect"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { warehouseRead } from "./warehouse"
 
@@ -97,7 +97,10 @@ const dataOf = ({ orgId: _orgId, ...data }: EvaluatorArgs) => data
 export const evaluatorRead = (args: EvaluatorArgs) =>
 	warehouseRead(
 		Effect.map(getAiEvaluator({ data: dataOf(args) }), (response): EvaluatorDetail => ({
-			...(response.summary !== undefined && { summary: response.summary }),
+			...Option.match(Option.fromUndefinedOr(response.summary), {
+				onNone: () => undefined,
+				onSome: (summary) => ({ summary }),
+			}),
 			series: response.series,
 			breakdown: response.breakdown,
 			scores: response.scores,

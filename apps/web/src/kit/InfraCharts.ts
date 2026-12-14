@@ -10,7 +10,7 @@ import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Panel } from "@maple/views/kit/Panel"
 import { type ChartAbsolute, formatSeriesValue } from "@maple/views/lib/infra-chart-units"
 import { AsyncResult } from "effect/reactivity"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SeriesData } from "./series"
 import { SeriesLegend } from "./SeriesLegend"
@@ -32,10 +32,11 @@ export const K8sSeriesSummary =
 					key: name,
 					label: info.labelFor(name),
 					color: info.colors.get(name),
-					value:
-						value === undefined
-							? undefined
-							: formatSeriesValue(value, info.unit, name, info.absolute),
+					value: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(value), (value) =>
+							formatSeriesValue(value, info.unit, name, info.absolute),
+						),
+					),
 				}
 			}),
 		})
@@ -55,10 +56,11 @@ export const HostSeriesSummary =
 					label: MiddleTruncate(h, { text: label, tail: 10 }),
 					title: label,
 					color: info.colors.get(name),
-					value:
-						value === undefined
-							? undefined
-							: formatSeriesValue(value, info.unit, name, info.absolute),
+					value: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(value), (value) =>
+							formatSeriesValue(value, info.unit, name, info.absolute),
+						),
+					),
 				}
 			}),
 		})

@@ -22,7 +22,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { deploymentStateLabel, deploymentTone, percentOf } from "../model/vercel/integration/vercel-model"
 import { buildDurationMs, isFailedBuild, vercelBuildLogAttrs } from "../model/vercel/list-model"
 import { type Clock, LEAD_COLUMN, ROW_CLASS } from "../model/vercel/view-parts"
@@ -154,9 +154,8 @@ const BuildRow = <M>(
 	clock: Clock,
 	projectName: ((projectId: string) => string) | null,
 ) =>
-	h.div
+	HStack(h, { gap: "4", className: ROW_CLASS })
 		.key(deployment.id)
-		.class(ROW_CLASS)
 		.children(
 			HStack(h, { as: "span", gap: "1.5", className: "w-[104px] shrink-0 text-xs" }).children(
 				StatusDot(h, { tone: deploymentTone(deployment.state), size: "lg" }),
@@ -346,12 +345,12 @@ export const FunctionsSection = <M>(
 							return FunctionRow(
 								h,
 								fn,
-								select === undefined
-									? undefined
-									: {
-											isSelected: select.route === fn.route,
-											onClick: select.onSelect(fn.route),
-										},
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(select), (select) => ({
+										isSelected: select.route === fn.route,
+										onClick: select.onSelect(fn.route),
+									})),
+								),
 							)
 						}),
 			),

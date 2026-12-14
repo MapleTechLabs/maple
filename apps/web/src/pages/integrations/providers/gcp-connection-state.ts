@@ -10,11 +10,10 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import type { Tone } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
-import { Icon } from "@maple/views/kit/Icon"
+import { ExternalLink, TextLink } from "@maple/views/kit/TextLink"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import {
 	GCP_LOG_STATUS,
 	GCP_METRICS_STATUS,
@@ -38,7 +37,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import type { FeatureRow } from "../../../kit/FeatureList"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { Button } from "@maple/views/kit/Button"
-import { GcpCommand, GCP_LINK } from "./gcp-parts"
+import { GcpCommand } from "./gcp-parts"
 import { GcpCardMessage as Msg } from "./gcp-model"
 
 type H = Html.H<Msg>
@@ -75,31 +74,18 @@ const Linked = (h: H, text: string): ReadonlyArray<View.Content<Msg> | string> =
 		Num.remainder(index, 2) === 0
 			? part
 			: part === BILLING_PAGE
-				? h.a
-						.attrs({
-							class: GCP_LINK,
-							href: hrefOf(AppRoute.Settings({ search: { tab: "billing" } })),
-						})
-						.children(part)
-				: h.a
-						.attrs({
-							class: cn(GCP_LINK, "whitespace-nowrap"),
-							href: part,
-							rel: "noreferrer",
-							target: "_blank",
-						})
-						.children(
-							Str.startsWith("https://console.cloud.google.com/")(part)
-								? "Google Cloud console"
-								: part,
-							h.span.class("whitespace-nowrap").children(
-								"⁠",
-								Icon(h, "ExternalLinkIcon", {
-									size: 12,
-									className: "ml-1 inline align-[-1px]",
-								}),
-							),
-						),
+				? TextLink(h, {
+						tone: "inherit",
+						isUnderlined: true,
+						href: hrefOf(AppRoute.Settings({ search: { tab: "billing" } })),
+					}).children(part)
+				: ExternalLink(
+						h,
+						part,
+						Str.startsWith("https://console.cloud.google.com/")(part)
+							? "Google Cloud console"
+							: part,
+					),
 	)
 
 /** A failure in the API's own words, laid out to be scanned (`gcp-message`). */
@@ -273,7 +259,10 @@ export const connectionFeatureRows = (
 			isDisabled:
 				!inputs.canManage || gcpCollectLock(connector, capability, inputs.metricsAvailable) !== null,
 			onToggle: Msg.ToggledFeature({ id: connector.id, capability }),
-			...(note !== undefined && { note }),
+			...Option.match(Option.fromUndefinedOr(note), {
+				onNone: () => undefined,
+				onSome: (note) => ({ note }),
+			}),
 		}
 	})
 
@@ -287,7 +276,15 @@ export const signalText = (
 	metrics: MetricsState,
 ): Readonly<{ tone: Tone; text: View.Content<Msg> | string }> => {
 	const ago = (value: string, prefix?: string) =>
-		RelativeTime(h, { value, nowMs, timeZone, ...(prefix !== undefined && { prefix }) })
+		RelativeTime(h, {
+			value,
+			nowMs,
+			timeZone,
+			...Option.match(Option.fromUndefinedOr(prefix), {
+				onNone: () => undefined,
+				onSome: (prefix) => ({ prefix }),
+			}),
+		})
 	if (capability === "logs") {
 		switch (log.kind) {
 			case "off":

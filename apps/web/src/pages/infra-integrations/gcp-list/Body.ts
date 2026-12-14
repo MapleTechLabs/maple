@@ -3,8 +3,6 @@
 /** One view's band, search and table, and the projects strip (Effect UI), as the Foldkit `gcp/list/view`. */
 import type { View } from "effect/ui"
 import { formatPercentColumn } from "@maple/ui/lib/format"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { HStack } from "@maple/views/kit/Stack"
@@ -98,8 +96,6 @@ export const ListBody = <R extends { readonly keys: ReadonlyArray<string> }, S e
 }
 
 // The dot beside the name carries a warning; only a critical note keeps its colour in the text.
-const healthText = (health: GcpProjectHealth | undefined) =>
-	health?.tone === "crit" ? TONE_TEXT.crit : "text-muted-foreground"
 
 /** What a project's share counts, matching `gcpProjectShares`. */
 export const SHARE_UNIT = {
@@ -166,9 +162,12 @@ export const ProjectsStrip = (
 								}),
 							}),
 						),
-						h.span
-							.class(cn("truncate font-mono text-3xs", healthText(projectHealth)))
-							.children(problem ? projectHealth.message : counts(project)),
+						Typography(h, {
+							truncate: true,
+							mono: true,
+							size: "3xs",
+							tone: projectHealth?.tone === "crit" ? "error" : "muted",
+						}).children(problem ? projectHealth.message : counts(project)),
 					)
 			},
 		),

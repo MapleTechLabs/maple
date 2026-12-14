@@ -186,16 +186,43 @@ export const configFromState = (mode: Mode, state: FormState): PrReviewRepositor
 	return new PrReviewRepositoryConfig({
 		...(instructions === "" ? undefined : { instructions }),
 		...(ignorePaths.length === 0 ? undefined : { ignorePaths }),
-		...(categories === undefined ? undefined : { categories }),
-		...(severity === undefined ? undefined : { minInlineSeverity: severity }),
-		...(drafts === undefined ? undefined : { reviewDrafts: drafts }),
-		...(external === undefined ? undefined : { reviewExternalContributors: external }),
-		...(mapleTools === undefined ? undefined : { mapleToolAccess: mapleTools }),
+		...Option.match(Option.fromUndefinedOr(categories), {
+			onNone: () => undefined,
+			onSome: (categories) => ({ categories }),
+		}),
+		...Option.match(Option.fromUndefinedOr(severity), {
+			onNone: () => undefined,
+			onSome: (severity) => ({ minInlineSeverity: severity }),
+		}),
+		...Option.match(Option.fromUndefinedOr(drafts), {
+			onNone: () => undefined,
+			onSome: (drafts) => ({ reviewDrafts: drafts }),
+		}),
+		...Option.match(Option.fromUndefinedOr(external), {
+			onNone: () => undefined,
+			onSome: (external) => ({ reviewExternalContributors: external }),
+		}),
+		...Option.match(Option.fromUndefinedOr(mapleTools), {
+			onNone: () => undefined,
+			onSome: (mapleTools) => ({ mapleToolAccess: mapleTools }),
+		}),
 		...(limit === "" ? undefined : { dailyLimit: Number(limit) }),
 		...(perPullRequest === "" ? undefined : { automaticReviewLimit: Number(perPullRequest) }),
-		...(feedback === undefined ? undefined : { feedbackScope: feedback }),
-		...(block === undefined ? undefined : { blockOnContractBreaks: block }),
-		...(postMerge === undefined ? undefined : { postMergeCheck: postMerge }),
-		...(autoApprove === undefined ? undefined : { autoApprove }),
+		...Option.match(Option.fromUndefinedOr(feedback), {
+			onNone: () => undefined,
+			onSome: (feedback) => ({ feedbackScope: feedback }),
+		}),
+		...Option.match(Option.fromUndefinedOr(block), {
+			onNone: () => undefined,
+			onSome: (block) => ({ blockOnContractBreaks: block }),
+		}),
+		...Option.match(Option.fromUndefinedOr(postMerge), {
+			onNone: () => undefined,
+			onSome: (postMerge) => ({ postMergeCheck: postMerge }),
+		}),
+		...Option.match(Option.fromUndefinedOr(autoApprove), {
+			onNone: () => undefined,
+			onSome: (autoApprove) => ({ autoApprove }),
+		}),
 	})
 }

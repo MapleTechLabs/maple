@@ -85,7 +85,7 @@ const windowOf = (window: Resolved) => (AsyncResult.isSuccess(window) ? window.v
 
 const withWindow = <A>(window: Resolved, f: (resolved: AgentWindow) => A) => {
 	const resolved = windowOf(window)
-	return resolved === undefined ? undefined : f(resolved)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(resolved), f))
 }
 
 export const sessionsInputOf = (props: ToolProps, window: TimeWindow) => {
@@ -188,13 +188,15 @@ const ToolDef = Html.component({
 			query: GetAiToolErrorDetail,
 			args: ({ props, queries }) => {
 				const fingerprint = openGroupOf(props, queries.errors)
-				return fingerprint === undefined
-					? undefined
-					: withWindow(queries.window, ({ window }) => ({
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(fingerprint), (fingerprint) =>
+						withWindow(queries.window, ({ window }) => ({
 							orgId: props.context.orgId,
 							selection: selectionOf(props, window),
 							fingerprint,
-						}))
+						})),
+					),
+				)
 			},
 		},
 		/** The open group's samples: the first page, then each "Load more" cursor. */
@@ -430,9 +432,11 @@ export const makeToolPage = (initial: Readonly<{ errorsSort?: ToolModel["errorsS
 						({ key, editable, meta, ctrl, alt }) => {
 							if (editable || meta || ctrl || alt) return undefined
 							const modalKey = modalKeyOf(key, index, fingerprints.length)
-							return modalKey === undefined
-								? undefined
-								: ToolMessage.PressedModalKey({ key: modalKey })
+							return Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(modalKey), (modalKey) =>
+									ToolMessage.PressedModalKey({ key: modalKey }),
+								),
+							)
 						},
 						{ preventDefault: true },
 					),

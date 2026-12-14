@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The integrations hub's body: what is connected (filtered), then a shelf per category to add more. */
+import { TextLink } from "@maple/views/kit/TextLink"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -18,8 +19,6 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import { CAPABILITY_LABEL, type CatalogEntry, type HubFilter } from "./model/catalog"
@@ -113,14 +112,11 @@ const ConnectedRowView = (h: H, row: ConnectedRow, nowMs: number) => {
 					: undefined,
 			),
 			// With no stat beside it the status takes the free width, so long labels read in full.
-			h.span
-				.class(
-					cn(
-						hstackClass({ gap: "2" }),
-						connected?.stat ? "w-36 shrink-0" : "min-w-36 flex-1 justify-end",
-					),
-				)
-				.children(rowStatus(h, row)),
+			HStack(h, {
+				as: "span",
+				gap: "2",
+				className: connected?.stat ? "w-36 shrink-0" : "min-w-36 flex-1 justify-end",
+			}).children(rowStatus(h, row)),
 			connected?.stat
 				? h.span
 						.class("hidden min-w-0 flex-1 truncate text-sm text-foreground-soft md:block")
@@ -237,12 +233,11 @@ export const HubTitle = (h: H) =>
 		PageTitle(h, { leading: "row" }).children("Integrations"),
 		PageDescription(h, "text-sm").children(
 			"Systems Maple collects telemetry from, queries in place, and sends alerts to. Volume and caps per source are under ",
-			h.a
-				.attrs({
-					href: hrefOf(AppRoute.Sources({ search: {} })),
-					class: typographyClass({ tone: "foreground", className: "underline underline-offset-2" }),
-				})
-				.children("Sources"),
+			TextLink(h, {
+				href: hrefOf(AppRoute.Sources({ search: {} })),
+				tone: "foreground",
+				isUnderlined: true,
+			}).children("Sources"),
 			".",
 		),
 	)
