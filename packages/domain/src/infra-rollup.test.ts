@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 import {
+	DATAPOINT_ATTRIBUTE_SPELLINGS,
 	INFRA_METRIC_ALIASES,
 	INFRA_METRICS,
 	INFRA_ROLLUP_METRICS,
@@ -22,5 +23,26 @@ describe("INFRA_METRIC_ALIASES", () => {
 			"k8s.container.restart.count",
 			"k8s.container.restart_count",
 		])
+	})
+})
+
+describe("DATAPOINT_ATTRIBUTE_SPELLINGS", () => {
+	const entries = Rec.toEntries(DATAPOINT_ATTRIBUTE_SPELLINGS)
+
+	it("reads the typed key first, each spelling once", () => {
+		expect(Arr.filter(entries, ([key, spellings]) => spellings[0] !== key)).toEqual([])
+		expect(
+			Arr.filter(entries, ([, spellings]) => Arr.dedupe(spellings).length !== spellings.length),
+		).toEqual([])
+	})
+
+	it("is symmetric: a key one spelling reads also reads that spelling back", () => {
+		const oneWay = Arr.flatMap(entries, ([key, spellings]) =>
+			Arr.filter(
+				Arr.map(spellings, (other) => [key, other] as const),
+				([, other]) => !Arr.contains(DATAPOINT_ATTRIBUTE_SPELLINGS[other] ?? [], key),
+			),
+		)
+		expect(oneWay).toEqual([])
 	})
 })

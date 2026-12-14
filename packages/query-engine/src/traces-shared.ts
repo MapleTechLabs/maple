@@ -17,6 +17,7 @@ export {
 } from "@maple/query-client/traces-shared"
 
 import * as CH from "@maple-dev/effect-orm/expr"
+import { DATAPOINT_ATTRIBUTE_SPELLINGS } from "@maple/domain/infra-rollup"
 import { normalizedSpanNameExpr } from "@maple/domain/tinybird/span-display-name"
 import { currentThenDeprecated, deprecatedThenCurrent, semconvSpellings } from "@maple/domain/semconv"
 import * as T from "@maple-dev/effect-orm/clickhouse"
@@ -62,13 +63,30 @@ const RESOURCE_SEMCONV_ALIASES = {
 	"deployment.environment.name": DEPLOYMENT_ENV_KEYS,
 } satisfies Spellings
 
-// Log attributes carry the span keys (`http.*`, `db.*`, `url.*`); datapoint labels and event props do not.
+// Log attributes carry the span keys (`http.*`, `db.*`, `url.*`); datapoint labels the host keys, whose
+// receiver, deprecated and current semconv spellings differ (`state`, `system.cpu.state`, `cpu.mode`).
 const SEMCONV_ALIASES_BY_MAP = {
 	SpanAttributes: SPAN_SEMCONV_ALIASES,
 	LogAttributes: SPAN_SEMCONV_ALIASES,
 	ResourceAttributes: RESOURCE_SEMCONV_ALIASES,
-	Attributes: {},
+	Attributes: DATAPOINT_ATTRIBUTE_SPELLINGS,
 } satisfies Record<AttributeMapName, Spellings>
+
+/** A datapoint label read in every spelling, the typed key first, as a filter on it reads it. */
+export const datapointAttributeExpr = (
+	attributes: { readonly get: (key: string) => CH.Expr<string> },
+	key: string,
+): CH.Expr<string> => {
+	const keys = Option.getOrElse(Rec.get(DATAPOINT_ATTRIBUTE_SPELLINGS, key), () => Arr.of(key))
+	return Arr.reduceRight(
+		Arr.initNonEmpty(keys),
+		attributes.get(Arr.lastNonEmpty(keys)),
+		(expr, spelling) => {
+			const candidate = attributes.get(spelling)
+			return CH.if_(candidate.neq(""), candidate, expr)
+		},
+	)
+}
 
 /** A span field filter with its values in the stored spelling. Substring matches keep the text as typed. */
 const storedSpanFieldFilter = (field: SpanField, af: AttributeFilter): AttributeFilter =>

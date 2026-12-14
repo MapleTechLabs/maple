@@ -158,6 +158,30 @@ export const NETWORK_POINT_ATTRIBUTES = {
 	networkDirection: ["network.io.direction", "direction"],
 } as const
 
+/** `system.disk.io` is read only by custom charts. */
+export const DISK_POINT_ATTRIBUTES = {
+	diskDirection: ["disk.io.direction", "direction"],
+} as const
+
+const POINT_ATTRIBUTE_CONCEPTS: ReadonlyArray<ReadonlyArray<string>> = [
+	...Rec.values(INFRA_POINT_ATTRIBUTES),
+	...Rec.values(NETWORK_POINT_ATTRIBUTES),
+	...Rec.values(DISK_POINT_ATTRIBUTES),
+]
+
+/**
+ * Each host datapoint key with every spelling of what it names, the key itself first: a custom chart's
+ * filter or group-by on `state` also reads `cpu.mode` and `system.memory.state`, and the other way round.
+ */
+export const DATAPOINT_ATTRIBUTE_SPELLINGS = Rec.fromEntries(
+	Arr.map(Arr.dedupe(Arr.flatten(POINT_ATTRIBUTE_CONCEPTS)), (key) => {
+		const related = Arr.flatten(
+			Arr.filter(POINT_ATTRIBUTE_CONCEPTS, (concept) => Arr.contains(concept, key)),
+		)
+		return [key, Arr.prepend(Arr.dedupe(Arr.filter(related, (other) => other !== key)), key)] as const
+	}),
+)
+
 export type InfraPointAttribute = keyof typeof INFRA_POINT_ATTRIBUTES
 export type NetworkPointAttribute = keyof typeof NETWORK_POINT_ATTRIBUTES
 

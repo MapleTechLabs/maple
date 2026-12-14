@@ -693,6 +693,41 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 		expect(workloadChart.length).toBeGreaterThan(0)
 	})
 
+	// The host dashboard template's CPU and memory widgets group by `attr.state`: every host's states,
+	// whichever spelling it sends, and no stateless bucket.
+	test("custom charts group by state in every spelling", () => {
+		const statesOf = (metricName: string, metricType: "gauge" | "sum", hostName: string) =>
+			Arr.sort(
+				Arr.dedupe(
+					Arr.map(
+						run(
+							CH.compileUnsafe(
+								CH.metricsTimeseriesQuery({
+									metricType,
+									metric: "avg",
+									groupBy: ["attribute"],
+									groupByAttributeKey: "state",
+									resourceAttributeFilters: [
+										{ key: "host.name", mode: "equals", value: hostName },
+									],
+								}),
+								{ ...WINDOW, bucketSeconds: 3600, metricName },
+							),
+						),
+						(row) => String(row.groupName),
+					),
+				),
+				Str.Order,
+			)
+		Arr.forEach(["web-1", "db-1", "app-1"], (hostName) => {
+			expect([hostName, statesOf("system.cpu.utilization", "gauge", hostName)]).toEqual([
+				hostName,
+				["idle", "user"],
+			])
+			expect([hostName, statesOf("system.memory.usage", "sum", hostName)]).toEqual([hostName, ["used"]])
+		})
+	})
+
 	test("a long window starting on the hour", () => {
 		expectSameRows(
 			run(CH.compileUnsafe(CH.listHostsQuery({}), LONG_WINDOW)),

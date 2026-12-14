@@ -7,6 +7,7 @@
  */
 import { Array as Arr, Record as Rec, Schema } from "effect"
 import {
+	DISK_POINT_ATTRIBUTES,
 	INFRA_POINT_ATTRIBUTES,
 	INFRA_ROLLUP_METRICS,
 	NETWORK_POINT_ATTRIBUTES,
@@ -31,11 +32,18 @@ const table = Schema.decodeUnknownSync(Renames)(await response.json())
 /** Each name group Maple reads, and the renames that apply to it. */
 const groups = [
 	{ kind: "metric", names: INFRA_ROLLUP_METRICS, renames: table.metricRenames },
-	...Arr.map(Rec.toEntries({ ...INFRA_POINT_ATTRIBUTES, ...NETWORK_POINT_ATTRIBUTES }), ([key, names]) => ({
-		kind: `attribute ${key}`,
-		names,
-		renames: table.renames,
-	})),
+	...Arr.map(
+		Rec.toEntries({
+			...INFRA_POINT_ATTRIBUTES,
+			...NETWORK_POINT_ATTRIBUTES,
+			...DISK_POINT_ATTRIBUTES,
+		}),
+		([key, names]) => ({
+			kind: `attribute ${key}`,
+			names,
+			renames: table.renames,
+		}),
+	),
 ]
 
 // The hostmetrics receiver's bare keys (`state`, `device`) are not semconv names: a semconv rename of a
