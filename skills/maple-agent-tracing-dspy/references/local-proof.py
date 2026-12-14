@@ -22,6 +22,10 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
+
+RUN_ID = f"dspy-maple-proof-{uuid.uuid4()}"
+SESSION_ID = "dspy-maple-proof-session"
 
 os.environ.setdefault("OTEL_SERVICE_NAME", "dspy-maple-proof")
 os.environ.setdefault("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
@@ -68,9 +72,16 @@ def message(role: str, text: str) -> str:
 
 
 class MapleProofCallback(BaseCallback):
+    def __init__(self):
+        self._lm_spans = {}
+
     def on_lm_start(self, call_id, instance, inputs):
+        manager = trace.get_tracer(__name__).start_as_current_span("LM.__call__")
+        span = manager.__enter__()
+        self._lm_spans[call_id] = manager
         request = inputs.get("prompt")
-        span = trace.get_current_span()
+        span.set_attribute("maple.proof.run_id", RUN_ID)
+        span.set_attribute("gen_ai.conversation.id", SESSION_ID)
         span.set_attribute("gen_ai.operation.name", "chat")
         span.set_attribute("gen_ai.request.model", instance.model)
         if isinstance(getattr(request, "system", None), str):
@@ -87,16 +98,24 @@ class MapleProofCallback(BaseCallback):
         span.set_attribute("gen_ai.input.messages", message("user", text))
 
     def on_lm_end(self, call_id, outputs, exception=None):
-        if outputs is None:
-            return
+        manager = self._lm_spans.pop(call_id, None)
         span = trace.get_current_span()
-        span.set_attribute("gen_ai.response.model", outputs.model)
-        span.set_attribute("gen_ai.response.id", outputs.id or "")
-        span.set_attribute("gen_ai.output.messages", message("assistant", outputs.text))
-        if outputs.usage.input_tokens is not None:
-            span.set_attribute("gen_ai.usage.input_tokens", outputs.usage.input_tokens)
-        if outputs.usage.output_tokens is not None:
-            span.set_attribute("gen_ai.usage.output_tokens", outputs.usage.output_tokens)
+        try:
+            if outputs is None:
+                return
+            span.set_attribute("gen_ai.response.model", outputs.model)
+            span.set_attribute("gen_ai.response.id", outputs.id or "")
+            span.set_attribute("gen_ai.output.messages", message("assistant", outputs.text))
+            if outputs.usage.input_tokens is not None:
+                span.set_attribute("gen_ai.usage.input_tokens", outputs.usage.input_tokens)
+            if outputs.usage.output_tokens is not None:
+                span.set_attribute("gen_ai.usage.output_tokens", outputs.usage.output_tokens)
+        finally:
+            if manager is not None:
+                if isinstance(exception, BaseException):
+                    manager.__exit__(type(exception), exception, exception.__traceback__)
+                else:
+                    manager.__exit__(None, None, None)
 
 
 class DeterministicEngine:
@@ -134,15 +153,20 @@ lm = dspy.BaseLM(
 dspy.configure(lm=lm)
 
 math = dspy.ChainOfThought("question -> answer: float")
-with using_session("dspy-maple-proof-session"):
-    print(
-        math(
-            question=(
-                "Two dice are tossed. "
-                "What is the probability that the sum equals two?"
+print(f"maple.proof.run_id={RUN_ID}")
+
+with using_session(SESSION_ID):
+    with trace.get_tracer(__name__).start_as_current_span("dspy-maple-proof.run") as span:
+        span.set_attribute("maple.proof.run_id", RUN_ID)
+        span.set_attribute("gen_ai.conversation.id", SESSION_ID)
+        print(
+            math(
+                question=(
+                    "Two dice are tossed. "
+                    "What is the probability that the sum equals two?"
+                )
             )
         )
-    )
 
 provider.force_flush()
 provider.shutdown()
