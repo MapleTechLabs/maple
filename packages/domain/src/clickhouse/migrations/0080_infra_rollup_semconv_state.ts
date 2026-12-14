@@ -4,8 +4,8 @@
 //
 // Forward only: each view is recreated straight after its drop, and nothing is rebuilt. A rebuild
 // while ingest keeps writing would lose the points that land between a backfill chunk and the views'
-// return. The stateless hours already written match no state filter, so they read as no data until
-// they expire, as on the managed warehouse. Points inserted between a drop and its create miss the
+// return. The stateless hours already written match no state filter: a window holding only those
+// still reads 0% until they expire, as on the managed warehouse. Points inserted between a drop and its create miss the
 // rollup, as in 0077.
 //
 // `failureIsFatal`: a failed statement fails the apply rather than being skipped, so a dropped view is
