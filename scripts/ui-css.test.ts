@@ -6,11 +6,13 @@ test("motion limits apply per animation or transition, including fractional seco
 		.step {
 			animation: spin 4s infinite, enter .52s ease-out;
 			transition: opacity 120ms cubic-bezier(0, 0, .2, 1), transform 301ms;
+		}
+		.other {
 			animation-duration: 0.4s;
 			transition-duration: 300ms, 350ms;
 		}
 	`)
-	expect(violations.map(({ line }) => line)).toEqual([3, 4, 5, 6])
+	expect(violations.map(({ line }) => line)).toEqual([3, 4, 7, 8])
 })
 
 test("delays and repeating loaders are independent of entrance duration", () => {
@@ -78,4 +80,28 @@ test("percentage corners are raw but colour names inside text and URLs are not c
  .dot { border-radius: 50%; }
  `).map(({ message }) => message),
 	).toEqual(["Use a colour token for white", "Use a radius token for corners"])
+})
+
+test("animation shorthand and longhand overrides determine which durations are capped", () => {
+	const violations = checkCss(`
+.loader { animation: spin 2s infinite; animation-duration: 1s; }
+.loop { animation: spin 2s; animation-iteration-count: infinite; }
+.enter { animation: enter 2s infinite; animation-iteration-count: 1; }
+.reset { animation-iteration-count: infinite; animation: enter 500ms; }
+.short { animation: enter 2s; animation-duration: 100ms; }
+.pair { animation: spin 1s infinite, enter 200ms; animation-duration: 500ms; }
+.priority { animation-iteration-count: infinite !important; animation: spin 2s; }
+.single { animation-name: spin; animation-duration: 2s; animation-iteration-count: infinite, 1; }
+`)
+	expect(violations.map(({ line }) => line)).toEqual([4, 5, 7])
+})
+
+test("percentage corners are checked on both axes and individual corners", () => {
+	expect(
+		checkCss(`
+.oval { border-radius: var(--radius-full)/50%; }
+.corner { border-bottom-left-radius: 0 15%; }
+.circle { border-radius: var(--radius-full); }
+`).map(({ line }) => line),
+	).toEqual([2, 3])
 })

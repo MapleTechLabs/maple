@@ -1,8 +1,11 @@
 export const MASK_PROPERTIES: ReadonlySet<string>
+type Declaration = { readonly prop: string; readonly value: string; readonly important?: boolean | undefined }
+export class AnimationTiming {
+	add(decl: Declaration): void
+}
 export function checkDeclaration(
-	prop: string,
-	value: string,
+	decl: Declaration,
 	mask: boolean,
-	counts: string[] | undefined,
+	timing: AnimationTiming | undefined,
 	report: (rule: string, message: string) => void,
 ): void

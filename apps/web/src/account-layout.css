@@ -44,7 +44,7 @@
 	order: 1;
 	font-size: 30px;
 	font-weight: 600;
-	letter-spacing: var(--tracking-tight);
+	letter-spacing: var(--tracking-headline);
 }
 .account-art-copy {
 	position: relative;
@@ -60,7 +60,7 @@
 .account-art-headline {
 	font-size: clamp(36px, 3.8vw, 60px);
 	font-weight: 600;
-	letter-spacing: var(--tracking-tight);
+	letter-spacing: var(--tracking-headline);
 	line-height: 1.02;
 	text-wrap: balance;
 }
@@ -240,7 +240,7 @@
 		gap: 10px;
 		font-size: 22px;
 		font-weight: 600;
-		letter-spacing: var(--tracking-tight);
+		letter-spacing: var(--tracking-headline);
 	}
 	/* Amber mark, foreground word — the same lockup the onboarding shell uses,
 	 * so the entrance and the destination read as one product. */

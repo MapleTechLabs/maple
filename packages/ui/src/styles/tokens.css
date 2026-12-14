@@ -765,6 +765,9 @@
 	--tracking-caption: 0.08em;
 	--tracking-figure: -0.02em;
 	--tracking-chart-label: 0.04em;
+	/* The account wordmark and headline, and the more tightly set italic display face. */
+	--tracking-headline: -0.03em;
+	--tracking-italic-display: -0.05em;
 	/* Motion curves. Tailwind's stock `ease-out` is too weak for UI; `ease-move` is for on-screen
 	   movement (sidebar collapse), `ease-drawer` for sheets sliding in from an edge. */
 	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);

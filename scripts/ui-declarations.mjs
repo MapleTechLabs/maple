@@ -18,17 +18,47 @@ const OPAQUE =
 // In each transition or animation the first time is the duration. The second is the delay.
 // PostCSS keeps timing functions such as cubic-bezier(...) together when splitting the list.
 const tooSlow = (value) => {
-	const parts = list.space(value)
-	if (parts.includes("infinite")) return false
+	const parts = list.space(value.toLowerCase())
 	const time = parts.find((part) => /^(?:\d*\.)?\d+m?s$/.test(part))
 	if (time === undefined) return false
 	return Number.parseFloat(time) > (time.endsWith("ms") ? 300 : 0.3)
 }
 
+// Resolve each animation longhand independently within one declaration block.
+// A shorthand resets all three, including omitted iteration counts (one play).
+export class AnimationTiming {
+	add(decl) {
+		const prop = decl.prop.toLowerCase()
+		const winner = (current) => (current?.important && !decl.important ? current : decl)
+		if (prop === "animation" || prop === "animation-duration") this.duration = winner(this.duration)
+		if (prop === "animation" || prop === "animation-iteration-count")
+			this.iterations = winner(this.iterations)
+		if (prop === "animation" || prop === "animation-name") this.names = winner(this.names)
+	}
+
+	tooSlow(decl) {
+		if (decl !== this.duration) return false
+		const durations = list.comma(decl.value)
+		const counts = list.comma(this.iterations?.value.toLowerCase() ?? "1")
+		// CSS repeats shorter lists and drops extra entries after the last animation.
+		const length = this.names
+			? list.comma(this.names.value).length
+			: Math.max(durations.length, counts.length)
+		for (let i = 0; i < length; i++) {
+			const count = counts[i % counts.length] ?? ""
+			if (!list.space(count).includes("infinite") && tooSlow(durations[i % durations.length] ?? ""))
+				return true
+		}
+		return false
+	}
+}
+
 const WEIGHT = /^(?:bold|bolder|lighter|\d+(?:\.\d+)?)$/i
 const invalidWeight = (part) => WEIGHT.test(part) && !["400", "500", "600"].includes(part)
 
-export function checkDeclaration(prop, value, mask, counts, report) {
+export function checkDeclaration(decl, mask, timing, report) {
+	const prop = decl.prop.toLowerCase()
+	const value = decl.value
 	const visible = value.replace(OPAQUE, " ")
 	// A zero-sized container or missing sample can yield invalid geometry. Check
 	// it before CSSOM discards the assignment and leaves a stale value behind.
@@ -39,20 +69,8 @@ export function checkDeclaration(prop, value, mask, counts, report) {
 		if (/^\w+\(\s*from\s/.test(color)) continue
 		report("no-raw-color", `Use a colour token for ${color}`)
 	}
-	if (/^(?:animation|transition)(?:-duration)?$/.test(prop)) {
-		const durations = list.comma(value)
-		// CSS repeats the shorter list when one duration or count applies to multiple animations.
-		const slow =
-			counts !== undefined && counts.length > 0
-				? Array.from(
-						{ length: Math.max(counts.length, durations.length) },
-						(_, index) =>
-							counts[index % counts.length] !== "infinite" &&
-							tooSlow(durations[index % durations.length] ?? ""),
-					).some(Boolean)
-				: durations.some(tooSlow)
-		if (slow) report("max-animation-duration", `Keep UI motion at or below 300ms (${prop}: ${value})`)
-	}
+	if (timing?.tooSlow(decl) || (/^transition(?:-duration)?$/.test(prop) && list.comma(value).some(tooSlow)))
+		report("max-animation-duration", `Keep UI motion at or below 300ms (${prop}: ${value})`)
 	if (prop === "box-shadow" && !/^(?:none|inherit|initial|unset|var\(--[\w-]+\))$/.test(value))
 		report("no-raw-shadow", "Use a shadow token for box-shadow")
 	if (/^border(?:-[a-z]+-[a-z]+)?-radius$/.test(prop) && /(?:^|\s|\/)\d*\.?\d+(?:[a-z]+\b|%)/i.test(value))
@@ -79,28 +97,32 @@ export function checkInline(style, report, { partial = false, libraryValue } = {
 			if (partial) {
 				// The static evaluator flattens object spreads into declaration lists.
 				// A later field replaces the earlier value, including a reset.
-				const previous = entries.findIndex(([prop]) => prop === key)
+				const previous = entries.findIndex((entry) => entry.prop === key)
 				if (previous >= 0) entries.splice(previous, 1)
 				if (text.includes("\0")) continue
 			}
-			if (value !== "" && !libraryValue?.(key, value)) entries.push([key, value])
+			if (value !== "" && !libraryValue?.(key, value)) entries.push({ prop: key, value })
 		}
 	} else if (typeof style === "object") {
 		for (const key of Object.keys(style)) {
 			const value = Object.getOwnPropertyDescriptor(style, key)?.value
 			if ((typeof value === "string" && value !== "") || typeof value === "number")
-				entries.push([
-					key.startsWith("--") ? key : key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()),
-					String(value),
-				])
+				entries.push({
+					prop: key.startsWith("--") ? key : key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()),
+					value: String(value),
+				})
 		}
 	}
-	let counts
-	for (const [key, value] of entries) {
-		if (key === "animation-iteration-count") counts = list.comma(value.toLowerCase())
-		if (key === "animation") counts = undefined
+	let timing
+	for (const decl of entries) {
+		if (!decl.prop.startsWith("animation")) continue
+		decl.important = /!\s*important\s*$/i.test(decl.value)
+		if (decl.important) decl.value = decl.value.slice(0, decl.value.lastIndexOf("!")).trim()
+		timing ??= new AnimationTiming()
+		timing.add(decl)
 	}
-	for (const [key, value] of entries) {
+	for (const decl of entries) {
+		const { prop: key, value } = decl
 		// Literal colour data displayed by a picker, a chart or a public page preview.
 		if (
 			key === "--model-brand" &&
@@ -114,12 +136,6 @@ export function checkInline(style, report, { partial = false, libraryValue } = {
 			/^(?:#[0-9a-f]{3,8}|(?:oklch|rgb|rgba)\([\d.,% /]+\))$/i.test(value)
 		)
 			continue
-		checkDeclaration(
-			key,
-			value,
-			MASK_PROPERTIES.has(key),
-			key === "animation-duration" ? counts : undefined,
-			report,
-		)
+		checkDeclaration(decl, MASK_PROPERTIES.has(key), timing, report)
 	}
 }

@@ -125,7 +125,8 @@ only shrink (`bun run ui:patterns:check` in CI).
 - A group, column or stat label is the `eyebrow` kit: sentence case, no tracking. Uppercase is for a
   machine tag (a badge `tag`, a log level, the `mono` eyebrow) and takes `tracking-caption` (0.08em)
   or `tracking-overline` (0.12em).
-- Tracking is a token. Display type may take `tracking-tight`; nothing else is spaced.
+- Display type may use `tracking-tight`. The account wordmark and headline use
+  `tracking-headline` (−0.03em). The italic Maple Air heading uses `tracking-italic-display` (−0.05em).
   Tailwind's `tracking-wide`, `-wider`, `-widest` are banned (`maple/tracking-tokens`).
 - Spacing moves in half steps (2px). A quarter step (`gap-0.75`, `pl-3.75`) is an odd pixel; when a
   pixel offset is the point (centring a dot on a text line, meeting a rail), write it from a scale

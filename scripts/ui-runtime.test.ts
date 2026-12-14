@@ -170,3 +170,11 @@ test("invalid geometry fails before the browser can drop the declaration", () =>
 		),
 	).not.toThrow()
 })
+
+test("inline motion checks follow the final animation duration and iteration count", () => {
+	const loader = { animation: "spin 2s infinite", animationDuration: "1s" }
+	expect(checkStyle(loader, "style", "", page, finish)).toBe(loader)
+	expect(() =>
+		checkStyle("animation: enter 1s infinite; animation-iteration-count: 1", "style", "", page, finish),
+	).toThrow("max-animation-duration")
+})

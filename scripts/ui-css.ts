@@ -7,9 +7,9 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
-import { checkDeclaration, MASK_PROPERTIES } from "./ui-declarations.mjs"
+import { AnimationTiming, checkDeclaration, MASK_PROPERTIES } from "./ui-declarations.mjs"
 import { String as Str } from "effect"
-import { list, parse } from "postcss"
+import { parse } from "postcss"
 
 const root = join(import.meta.dir, "..")
 const DIRS = ["apps/web/src", "apps/local-ui/src", "packages/views/src", "packages/ui/src"]
@@ -28,27 +28,26 @@ function* walk(dir: string): Generator<string> {
 export const checkCss = (source: string): ReadonlyArray<Violation> => {
 	const sheet = parse(source)
 	const masks = new Set(MASK_PROPERTIES)
-	const iterations = new Map<object, string[]>()
+	const animations = new Map<object, AnimationTiming>()
 	sheet.walkDecls((decl) => {
-		if (decl.parent && decl.prop === "animation-iteration-count")
-			iterations.set(decl.parent, list.comma(Str.toLowerCase(decl.value)))
-		if (decl.parent && decl.prop === "animation") iterations.delete(decl.parent)
+		if (decl.parent && Str.startsWith("animation")(Str.toLowerCase(decl.prop))) {
+			const timing = animations.get(decl.parent) ?? new AnimationTiming()
+			timing.add(decl)
+			animations.set(decl.parent, timing)
+		}
 		if (!MASK_PROPERTIES.has(decl.prop)) return
 		for (const match of decl.value.matchAll(/var\(\s*(--[\w-]+)/g))
 			if (match[1] !== undefined) masks.add(match[1])
 	})
 	const violations: Violation[] = []
 	sheet.walkDecls((decl) => {
-		const prop = Str.toLowerCase(decl.prop)
-		const value = decl.value
 		const report = (_rule: string, message: string) => {
 			violations.push({ line: decl.source?.start?.line ?? 1, message })
 		}
 		checkDeclaration(
-			prop,
-			value,
+			decl,
 			masks.has(decl.prop),
-			prop === "animation-duration" && decl.parent ? iterations.get(decl.parent) : undefined,
+			decl.parent ? animations.get(decl.parent) : undefined,
 			report,
 		)
 	})
@@ -59,7 +58,7 @@ if (import.meta.main) {
 	let failed = false
 	for (const dir of DIRS) {
 		for (const file of walk(join(root, dir))) {
-			const path = relative(root, file)
+			const path = Str.replaceAll("\\", "/")(relative(root, file))
 			if (TOKEN_FILES.has(path)) continue
 			const raw = readFileSync(file, "utf8")
 			if (Str.startsWith("/* Vendored verbatim")(raw)) continue
