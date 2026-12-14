@@ -217,6 +217,8 @@ const tinybird = async <S extends Schema.Decoder<unknown>>(
 	schema: S,
 	path: string,
 	init?: Omit<RequestInit, "headers">,
+	// What the request is about, for the failure: a POST's statement is in its body, not its path.
+	subject?: string,
 ): Promise<S["Type"]> => {
 	const response = await fetch(Str.startsWith("http")(path) ? path : `${host}${path}`, {
 		...init,
@@ -224,16 +226,20 @@ const tinybird = async <S extends Schema.Decoder<unknown>>(
 	})
 	const body = await response.text()
 	if (!response.ok)
-		fail(`${init?.method ?? "GET"} ${path} → ${response.status}: ${Str.slice(0, 500)(body)}`)
+		fail(
+			`${subject === undefined ? "" : `${subject}: `}${init?.method ?? "GET"} ${path} → ${response.status}: ${Str.slice(0, 500)(body)}`,
+		)
 	return Schema.decodeSync(Schema.fromJsonString(schema))(body)
 }
 
 const countRows = async (target: Target, condition: string): Promise<number> => {
 	const sql = `SELECT count() AS n FROM ${target.name} WHERE ${condition} FORMAT JSON`
-	const result = await tinybird(SqlCount, "/v0/sql", {
-		method: "POST",
-		body: new URLSearchParams({ q: sql }),
-	})
+	const result = await tinybird(
+		SqlCount,
+		"/v0/sql",
+		{ method: "POST", body: new URLSearchParams({ q: sql }) },
+		`count ${target.name}`,
+	)
 	return Number(result.data[0]?.n ?? 0)
 }
 
