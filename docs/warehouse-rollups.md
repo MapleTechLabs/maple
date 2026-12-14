@@ -36,9 +36,9 @@ warehouse each raw table is partitioned `(RetentionDays, toDate(<time column>))`
 partition holds one period and expires whole. The 30d in the table above is the default.
 
 The row-level projections of `traces` (`trace_index`, `trace_list_mv`, `service_map_spans`,
-`service_map_children`, `service_overview_spans`, `ai_trace_index`, `ai_crawler_requests`,
-`scanner_requests`) copy the span's `RetentionDays` and share its TTL rule, so a trace and its
-index are due to expire on the same day. ClickHouse removes expired parts in the background, table
+`service_map_children`, `service_overview_spans`, `span_links`, `ai_trace_index`,
+`ai_crawler_requests`, `scanner_requests`) copy the span's `RetentionDays` and share its TTL rule,
+so a trace and its index are due to expire on the same day. ClickHouse removes expired parts in the background, table
 by table, so one can still be readable for a while after the other is gone. Rollups keep their
 fixed periods, except `trace_facets_hourly`: it keeps one row per `RetentionDays` (in its sorting
 key) and expires each at `least(RetentionDays, 30)` days, the same day as the `trace_list_mv` row it
@@ -125,9 +125,9 @@ local schema v34.
 
 ### Span count and the root marker
 
-Each `trace_index` row also carries `SpanCount` (spans of that trace, service and bucket) and
-`HasRoot` (1 when one of them is the root span). They ride the existing grain, so they cost two
-small columns and no extra view. Summed and maxed per trace they answer two things the roots-only
+Each `trace_index` row also carries `SpanCount` (spans of that trace, service and bucket),
+`HasRoot` (1 when one of them is the root span) and `AllSpansCounted` (1 when every span of the
+row was counted). They ride the existing grain, so they cost three small columns and no extra view. Summed and maxed per trace they answer two things the roots-only
 `trace_list_mv` cannot: how many spans a trace has before its spans are read, and whether its root
 was ever stored.
 
@@ -135,21 +135,34 @@ was ever stored.
 a span count bound, or the `spanCount` sort. The default list still pages root spans in time order.
 
 - **The index-paged list costs more.** The index is sorted by trace id, not time, so the page groups
-  every index row of the padded window, pruned only by day partition. It is opt-in for that reason.
-  If it becomes a default view, give it a time-sorted source first.
+  every index row of the padded window, pruned only by day partition. It is opt-in for that reason,
+  and it and the `root` facet refuse a window longer than 24 hours with a validation error
+  (`MAX_TRACE_INDEX_RANGE_SECONDS`), before anything is sent: a longer one would spend the whole
+  list budget and then fail. If it becomes a default view, give it a time-sorted source first.
 - **A rootless trace has no root span to filter on.** With `root: "missing"` or `"any"` only service
   filters apply, to any span of the trace; `traceListRootOnlyFilters` names the rest and the
   runtime refuses them. With `root: "stored"` every filter applies, through the root spans.
-- **`SpanCount = 0` means unknown.** Rows written before the columns existed read 0. A trace holding
-  one is skipped whenever the page depends on its count or its root, and the `root` facet
-  (`traceRootFacetQuery`) counts it as `unknown`. Managed and BYO stores do not backfill (it would
-  mean truncating the locator every trace-id read seeks through), so the gap closes as old spans
-  age out. Local stores rebuild the index at schema v72.
+- **`AllSpansCounted = 0` on any row of a trace means unknown.** A row written before the columns
+  existed reads 0 in all three. The index is an aggregating table, so such a row and a newer row
+  with the same key (the bucket being written at the deploy) merge into one: its `SpanCount` is an
+  undercount and its `HasRoot` can be 0 for a rooted trace. `AllSpansCounted` is a `min`, so the
+  merged row still reads 0. Readers therefore test `min(AllSpansCounted)` over the trace's rows,
+  never `SpanCount > 0`: such a trace is skipped whenever the page depends on its count or its
+  root, and the `root` facet (`traceRootFacetQuery`) counts it as `unknown`. Managed and BYO stores
+  do not backfill (it would mean truncating the locator every trace-id read seeks through), so the
+  gap closes as old spans age out. Local stores rebuild the index at schema v72.
 - **A namespace-limited role cannot run it.** The index carries no namespace and is read
   unfiltered, so a read that answers from it is refused for such a role (`docs/custom-roles.md`).
   The default list is not affected.
-- A trace is placed by its first stored span, so it is counted once, in one window. A trace whose
-  root starts more than the ±1h pad before its first span in the window reads as rootless there.
+- **A read sees the index rows of its padded window only** (the window, one hour each side), and
+  places a trace by the first span it sees. Two windows that both see all of a trace agree, and
+  count it in one of them. A trace whose spans are further apart than the pad is seen in parts:
+  with a root six hours ago and the next span three hours later (a delayed queue consumer, a
+  sleeping workflow), the early window counts it as `stored`, and the late window sees only the
+  later spans, counts it again as `missing`, and `root: "missing"` lists it there.
+- **A trace still arriving reads `missing` until its root is stored.** A root span is exported when
+  it ends, after its children, so any window that reaches the present shows a nonzero `missing`
+  count that drops as roots land. `missing` means "no root stored yet", not "the root was lost".
 
 ### The linked-from locator
 
