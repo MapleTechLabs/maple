@@ -20,7 +20,6 @@
 		},
 		"apps/landing": {
 			// scripts/figures/*.mjs generate blog figures and covers, run by hand with node.
-			// iso/ is a vendored drawing kit; only part of its API is used.
 			// The fontsource packages are read by path in src/lib/docs-og.ts for OG images;
 			// the site itself serves the subsets from scripts/fonts/subset-fonts.py.
 			// replay-shop/record.ts is run by hand and bundles shop.ts by path for the replay plate.
@@ -31,7 +30,6 @@
 				"scripts/figures/*.mjs",
 				"scripts/screenshots/replay-shop/*.ts"
 			],
-			"ignore": ["src/components/blog/foldkit/iso/**"],
 			// The screenshot scripts encode webp with the system cwebp (Homebrew).
 			"ignoreBinaries": ["cwebp"],
 			"ignoreDependencies": [
