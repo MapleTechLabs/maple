@@ -200,6 +200,26 @@ export const makeAlertDeliveryWorker = (options: {
 			),
 		)
 
+	/** `claimDeliveryEvent` for a digest's rows in one statement; returns the ids it claimed. */
+	const claimDeliveryEvents = (
+		deliveryEventIds: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow["id"]>,
+		currentTime: number,
+	) =>
+		dbExecute((db) =>
+			db.run(
+				PG.update(AlertDeliveryEvents)
+					.set({
+						status: "processing",
+						claimedAt: currentTime,
+						claimExpiresAt: Num.sum(currentTime, DELIVERY_LEASE_TTL_MS),
+						claimedBy: workerId,
+						updatedAt: currentTime,
+					})
+					.where(($) => [$.id.in_(...deliveryEventIds), claimableDeliveryWhere($, currentTime)])
+					.returning("id"),
+			),
+		).pipe(Effect.map((rows) => new Set(Arr.map(rows, (row) => row.id))))
+
 	const finalizeClaimedDelivery = (
 		deliveryEventId: AlertDeliveryEventRow["id"],
 		currentTime: number,
@@ -247,6 +267,55 @@ export const makeAlertDeliveryWorker = (options: {
 				Effect.logError("A delivered notification could not be recorded as sent").pipe(
 					Effect.annotateLogs({ deliveryKey: row.deliveryKey, error: error.message }),
 					Effect.as(false),
+				),
+			),
+		)
+
+	/**
+	 * `recordLandedDelivery` for a digest's rows, which share one outcome, in one statement fenced
+	 * like the single write. Returns the ids this worker still held; a failed write holds none.
+	 */
+	const recordLandedDeliveries = (
+		rows: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow>,
+		landedAt: number,
+		fields: Omit<Partial<AlertDeliveryEventRow>, "status">,
+	) =>
+		dbExecute((db) =>
+			db.run(
+				PG.update(AlertDeliveryEvents)
+					.set({
+						...fields,
+						status: "success",
+						claimedAt: null,
+						claimExpiresAt: null,
+						claimedBy: null,
+						updatedAt: landedAt,
+					})
+					.where(($) => [
+						$.id.in_(...Arr.map(rows, (row) => row.id)),
+						$.status.eq("processing"),
+						$.claimedBy.eq(workerId),
+					])
+					.returning("id"),
+			),
+		).pipe(
+			Effect.retry({ times: 2 }),
+			Effect.map((held) => new Set(Arr.map(held, (row) => row.id))),
+			Effect.tap((held) =>
+				held.size === rows.length
+					? Effect.void
+					: Effect.annotateCurrentSpan("maple.delivery.claim_lost", true),
+			),
+			Effect.catch((error) =>
+				Effect.logError("A delivered digest could not be recorded as sent").pipe(
+					Effect.annotateLogs({
+						deliveryKeys: Arr.join(
+							Arr.map(rows, (row) => row.deliveryKey),
+							",",
+						),
+						error: error.message,
+					}),
+					Effect.as(new Set<AlertDeliveryEventRow["id"]>()),
 				),
 			),
 		)
@@ -382,9 +451,12 @@ export const makeAlertDeliveryWorker = (options: {
 	 * earlier claim never moves `lastNotifiedAt` back or overwrites a later event type; the
 	 * first delivery still records one, which is what marks the incident as having told someone.
 	 */
-	const recordIncidentDelivery = (row: AlertDeliveryEventRow, claimTime: number) => {
-		const incidentId = row.incidentId
-		if (incidentId === null || row.eventType === "acknowledge") return Effect.void
+	const markIncidentsNotified = (
+		orgId: AlertDeliveryEventRow["orgId"],
+		incidentIds: Arr.NonEmptyReadonlyArray<NonNullable<AlertDeliveryEventRow["incidentId"]>>,
+		eventType: AlertDeliveryEventRow["eventType"],
+		claimTime: number,
+	) => {
 		const columns = AlertIncidents.columns
 		return dbExecute((db) =>
 			db.run(
@@ -398,7 +470,7 @@ export const makeAlertDeliveryWorker = (options: {
 										$.lastNotifiedAt.isNull(),
 										$.lastNotifiedAt.lte(claimTime),
 									),
-									PG.typedValue(columns.lastDeliveredEventType, row.eventType),
+									PG.typedValue(columns.lastDeliveredEventType, eventType),
 								],
 							],
 							$.lastDeliveredEventType,
@@ -409,9 +481,46 @@ export const makeAlertDeliveryWorker = (options: {
 						),
 						updatedAt: claimTime,
 					}))
-					.where(($) => [$.orgId.eq(row.orgId), $.id.eq(incidentId)]),
+					.where(($) => [$.orgId.eq(orgId), $.id.in_(...incidentIds)]),
 			),
 		).pipe(Effect.asVoid)
+	}
+
+	const recordIncidentDelivery = (row: AlertDeliveryEventRow, claimTime: number) => {
+		const incidentId = row.incidentId
+		if (incidentId === null || row.eventType === "acknowledge") return Effect.void
+		return markIncidentsNotified(row.orgId, [incidentId], row.eventType, claimTime)
+	}
+
+	/**
+	 * `recordIncidentDelivery` for a digest's rows, which share one claim time: one statement per
+	 * event type. An incident with two rows ends on its last, as the rows one by one would leave it.
+	 */
+	const recordIncidentDeliveries = (rows: ReadonlyArray<AlertDeliveryEventRow>, claimTime: number) => {
+		const lastPerIncident = new Map(
+			Arr.filterMap(rows, (row) =>
+				row.incidentId === null || row.eventType === "acknowledge"
+					? Result.failVoid
+					: Result.succeed([`${row.orgId}\u0000${row.incidentId}`, row] as const),
+			),
+		)
+		const groups = Arr.groupBy(
+			Arr.fromIterable(lastPerIncident.values()),
+			(row) => `${row.orgId}\u0000${row.eventType}`,
+		)
+		return Effect.forEach(
+			Record.values(groups),
+			(group) => {
+				const first = group[0]
+				const incidentIds = Arr.filterMap(group, (row) =>
+					row.incidentId === null ? Result.failVoid : Result.succeed(row.incidentId),
+				)
+				return Arr.isReadonlyArrayNonEmpty(incidentIds)
+					? markIncidentsNotified(first.orgId, incidentIds, first.eventType, claimTime)
+					: Effect.void
+			},
+			{ discard: true },
+		)
 	}
 
 	/** The canonical resolve payload for `incident`, with the rule fields its page was sent with. */
@@ -515,6 +624,45 @@ export const makeAlertDeliveryWorker = (options: {
 		)
 		yield* Effect.annotateCurrentSpan("maple.alert.late_page_resolve_queued", queued)
 		return queued
+	})
+
+	/**
+	 * The pages among a landed digest's rows whose incident is no longer open, read in one locked
+	 * pass: `resolveLatePage` returns false for every other row without a write, so only these need
+	 * it. The lock waits out an uncommitted resolve, as each row's own lock would.
+	 */
+	const lateResolveCandidates = Effect.fn("AlertsService.lateResolveCandidates")(function* (
+		rows: ReadonlyArray<AlertDeliveryEventRow>,
+	) {
+		const pages = Arr.filter(
+			rows,
+			(row) => (row.eventType === "trigger" || row.eventType === "renotify") && row.incidentId !== null,
+		)
+		const incidentIds = Arr.dedupe(
+			Arr.filterMap(pages, (row) =>
+				row.incidentId === null ? Result.failVoid : Result.succeed(row.incidentId),
+			),
+		)
+		const orgIds = Arr.dedupe(Arr.map(pages, (row) => row.orgId))
+		if (!Arr.isReadonlyArrayNonEmpty(incidentIds) || !Arr.isReadonlyArrayNonEmpty(orgIds)) return []
+		// One statement: its locks wait for any resolve holding a row, and end with it.
+		const incidents = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AlertIncidents)
+					.select("id", "orgId", "status")
+					.where(($) => [$.orgId.in_(...orgIds), $.id.in_(...incidentIds)])
+					.orderBy(["id", "asc"])
+					.forUpdate(),
+			),
+		)
+		const notOpen = new Set(
+			Arr.filterMap(incidents, (incident) =>
+				incident.status === "open"
+					? Result.failVoid
+					: Result.succeed(`${incident.orgId}:${incident.id}`),
+			),
+		)
+		return Arr.filter(pages, (row) => notOpen.has(`${row.orgId}:${row.incidentId}`))
 	})
 
 	/**
@@ -1471,9 +1619,19 @@ export const makeAlertDeliveryWorker = (options: {
 			yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, claimed.length)
 			// Before any row is finalized, so a failed write cannot strand a later row's all-clear.
 			// A digest the workspace skipped reached nobody and needs none.
-			if (result.posted)
+			if (result.posted) {
+				// Only a page whose incident left open can need one. A failed read tries every row.
+				const late = yield* lateResolveCandidates(claimed).pipe(
+					Effect.retry({ times: 2 }),
+					Effect.catch((error) =>
+						Effect.logWarning("A digest's late pages could not be read, checking each row").pipe(
+							Effect.annotateLogs({ error: error.message }),
+							Effect.as<ReadonlyArray<AlertDeliveryEventRow>>(claimed),
+						),
+					),
+				)
 				yield* Effect.forEach(
-					claimed,
+					late,
 					(row) =>
 						resolveLatePage(row, landedAt).pipe(
 							Effect.retry({ times: 2 }),
@@ -1483,26 +1641,22 @@ export const makeAlertDeliveryWorker = (options: {
 						),
 					{ discard: true },
 				)
-			yield* Effect.forEach(
-				claimed,
-				(row) =>
-					Effect.gen(function* () {
-						const held = yield* recordLandedDelivery(row, landedAt, {
-							attemptedAt: claimTime,
-							providerMessage: result.providerMessage,
-							providerReference: result.providerReference,
-							responseCode: null,
-							errorMessage: null,
-						})
-						if (held) {
-							yield* recordIncidentDelivery(row, claimTime).pipe(
-								isolate("A delivered notification could not be recorded on its incident", {
-									deliveryKey: row.deliveryKey,
-								}),
-							)
-						}
-					}),
-				{ discard: true },
+			}
+			// The rows share one outcome, so each write covers them all, fenced by this worker's claim.
+			const held = yield* recordLandedDeliveries(claimed, landedAt, {
+				attemptedAt: claimTime,
+				providerMessage: result.providerMessage,
+				providerReference: result.providerReference,
+				responseCode: null,
+				errorMessage: null,
+			})
+			yield* recordIncidentDeliveries(
+				Arr.filter(claimed, (row) => held.has(row.id)),
+				claimTime,
+			).pipe(
+				isolate("A delivered digest could not be recorded on its incidents", {
+					destinationId: destinationRow.id,
+				}),
 			)
 			yield* clearDestinationFailureStreak(destinationRow.id, claimTime)
 		})
@@ -1580,11 +1734,12 @@ export const makeAlertDeliveryWorker = (options: {
 			group: ReadonlyArray<AlertDeliveryEventRow>,
 		) {
 			const claimTime = yield* now
-			const claimed = (yield* Effect.forEach(group, (row) =>
-				claimDeliveryEvent(row.id, claimTime).pipe(
-					Effect.map((ids) => (ids.length > 0 ? [row] : [])),
-				),
-			)).flat()
+			if (!Arr.isReadonlyArrayNonEmpty(group)) return
+			const claimedIds = yield* claimDeliveryEvents(
+				Arr.map(group, (row) => row.id),
+				claimTime,
+			)
+			const claimed = Arr.filter(group, (row) => claimedIds.has(row.id))
 			if (!Arr.isReadonlyArrayNonEmpty(claimed)) return
 			// Rows a stalled earlier digest already sent are recorded from the ledger, not sent again.
 			const recorded = yield* sendLedger.sentFor({
