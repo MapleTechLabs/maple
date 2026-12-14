@@ -23,6 +23,7 @@ import {
 	Chunk,
 	Duration,
 	Effect,
+	Exit,
 	Fiber,
 	HashMap,
 	HashSet,
@@ -94,6 +95,10 @@ const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], deferred: [] 
 const ISSUE_UPSERTS_PER_TICK = 50
 
 const SCHEDULER_LOCK_TTL_MS = 30_000
+
+// Groups of one rule processed at once. The lane's Postgres pool has 5 connections
+// (MAX_CONNECTIONS) and each group holds at most one, so 4 leaves one for the other rules.
+const GROUP_CONCURRENCY = 4
 
 // The tick deadline sits this far below SCHEDULER_LOCK_TTL_MS, leaving room
 // for processEvaluation's Postgres writes after the last warehouse call.
@@ -785,36 +790,49 @@ export const makeAlertScheduler = (options: {
 					})),
 				)
 
-				yield* Effect.forEach(eligible, ({ evaluation: observed, groupKey }) =>
-					Effect.gen(function* () {
-						// A budget's incident belongs to the period it opened in.
-						const evaluation =
-							normalized.costBudget === null
-								? observed
-								: closeLastPeriod(
-										normalized.costBudget,
-										observed,
-										prefetch.openIncidentFor(row.orgId, row.id, groupKey)
-											?.firstTriggeredAt ?? null,
-										timestamp,
-									)
-						yield* recordEvaluationStatus(evaluation)
-						yield* processEvaluation(
-							row,
-							normalized,
-							evaluation,
-							groupKey,
-							timestamp,
-							pendingChecks,
-							issueBudget,
-							pendingTriages,
-							pushBudget,
-							prefetch,
-							stateWrites,
-							tickWindowEndMs,
-						)
-					}),
-				).pipe(flushingStates)
+				// Groups run a few at a time: a 100-group rule opening every incident took 15 s
+				// one by one. Each runs to its end; the first failure is raised after the rest.
+				yield* Effect.forEach(
+					eligible,
+					({ evaluation: observed, groupKey }) =>
+						Effect.gen(function* () {
+							// A budget's incident belongs to the period it opened in.
+							const evaluation =
+								normalized.costBudget === null
+									? observed
+									: closeLastPeriod(
+											normalized.costBudget,
+											observed,
+											prefetch.openIncidentFor(row.orgId, row.id, groupKey)
+												?.firstTriggeredAt ?? null,
+											timestamp,
+										)
+							yield* recordEvaluationStatus(evaluation)
+							yield* processEvaluation(
+								row,
+								normalized,
+								evaluation,
+								groupKey,
+								timestamp,
+								pendingChecks,
+								issueBudget,
+								pendingTriages,
+								pushBudget,
+								prefetch,
+								stateWrites,
+								tickWindowEndMs,
+							)
+						}).pipe(Effect.exit),
+					{ concurrency: GROUP_CONCURRENCY },
+				).pipe(
+					Effect.flatMap((exits) =>
+						Option.match(Arr.findFirst(exits, Exit.isFailure), {
+							onNone: () => Effect.void,
+							onSome: (failed) => failed,
+						}),
+					),
+					flushingStates,
+				)
 
 				if (Arr.isReadonlyArrayNonEmpty(absent.forget)) {
 					yield* writeUnderClaim(

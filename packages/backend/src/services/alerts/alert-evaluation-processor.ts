@@ -45,6 +45,7 @@ import {
 	openForAlertIncident,
 	resolveForAlertIncident,
 } from "@maple/backend/services/status-pages/auto-incidents"
+import { chartWindow } from "./alert-chart-series"
 import { SKIPPED_POST_PREFIX } from "./alert-delivery-rows"
 import {
 	alignDueEscalationStep,
@@ -156,6 +157,13 @@ export const makeAlertEvaluationProcessor = (options: {
 			{ concurrency: TRIAGE_START_CONCURRENCY, discard: true },
 		)
 	})
+
+	// A group's last check lands at most one heartbeat after its state's lastEvaluatedAt, so a
+	// group never seen (no state), or last seen before the chart window, has nothing to draw.
+	const hasChartHistory = (lastEvaluatedAtMs: number | null, windowMinutes: number, nowMs: number) =>
+		lastEvaluatedAtMs !== null &&
+		Num.sum(lastEvaluatedAtMs, STATE_HEARTBEAT_MS) >=
+			chartWindow({ incidentStartedAtMs: nowMs, nowMs, windowMinutes }).fromMs
 
 	const processEvaluation = Effect.fn("AlertsService.processEvaluation")(function* (
 		row: StoredAlertRuleRow,
@@ -690,6 +698,12 @@ export const makeAlertEvaluationProcessor = (options: {
 							timestamp,
 							silence?.id ?? null,
 							escalationChainFor(normalized.thresholds, openedRule.severity) !== null,
+							undefined,
+							hasChartHistory(
+								state?.lastEvaluatedAt ?? null,
+								openedRule.windowMinutes,
+								timestamp,
+							),
 						)
 					: null
 				const deliveries = prepared?.deliveries ?? []
