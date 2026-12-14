@@ -326,4 +326,6 @@ than `ratio` times that work. So a dropped shortcut, which changes no answer, is
 fails the test instead of passing it. The count is process-wide, so judged tests run one at a time.
 On `oncall.ts` the work bound once turned 27 survivors into 4. A run in December 2026 (414 mutants,
 about a minute on a laptop): 221 killed, 6 survived, 6 never reached, 181 not compiling; score 94.85%
-(97.36% of covered).
+(97.36% of covered). After the follow-up on 2026-12-14 (345 mutants): 161 killed, 181 not compiling,
+one survivor that no sampled zone can tell apart (`>` to `>=` in the date-line branch, which needs a
+gap crossing midnight) and one never reached (`absentParticipants`, which this law does not own).

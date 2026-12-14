@@ -12,7 +12,7 @@ import {
 	AttributesPanelModel,
 	isOpen,
 } from "./AttributesPanelMessage"
-import { AttributesPanelView, AttributesTableView } from "./AttributesView"
+import { AttributesPanelView } from "./AttributesView"
 
 // The log attributes panel (Effect UI), as `../../ui/attributes/attributes-panel` keeps it: the
 // panel owns its search, its open collapsibles and the last copy's status. What it shows comes in
@@ -95,52 +95,4 @@ export const AttributesPanel = AttributesPanelDef.make({
 		ClickedFilter: ($, filter) => $.emit(AttributesPanelEvents.ChoseAttributeFilter(filter)),
 	},
 	view: (h, model) => AttributesPanelView(h, model, h.props),
-})
-
-const AttributesTableProps = Schema.Struct({
-	id: Schema.String,
-	attributes: Schema.Record(Schema.String, Schema.String),
-	title: Schema.String,
-})
-export type AttributesTableProps = typeof AttributesTableProps.Type
-
-/** A bare attributes table: ungrouped, unsearched, copy only. */
-export const AttributesTable = Html.component({
-	name: "AttributesTable",
-	props: AttributesTableProps,
-	model: AttributesPanelModel,
-	message: AttributesPanelMessage,
-}).make({
-	init: ({ props }) => init(props.id),
-	// The same handlers as the panel's; a table has no filter actions to report.
-	update: {
-		ChangedSearch: ($, { text }) => $.evolve({ search: text }),
-		ToggledCollapsible: ($, { key, defaultOpen }) =>
-			$.evolve({ open: (open) => Rec.set(open, key, !isOpen($.model, key, defaultOpen)) }),
-		ClickedCopy: ($, { copyId, text }) => {
-			const generation = Num.increment($.model.copy.generation)
-			return $.evolve({ copy: { id: copyId, status: "idle", generation } }).run(
-				WriteAttributeClipboard.make({ text, generation }),
-			)
-		},
-		// A result shows only when it is the latest copy's; its hold starts with it.
-		SucceededWriteAttributeClipboard: ($, { generation }) =>
-			generation === $.model.copy.generation
-				? $.evolve({ copy: { ...$.model.copy, status: "copied" } }).run(
-						WaitAttributeCopyStatus.make({ generation }),
-					)
-				: $.model,
-		FailedWriteAttributeClipboard: ($, { generation }) =>
-			generation === $.model.copy.generation
-				? $.evolve({ copy: { ...$.model.copy, status: "error" } }).run(
-						WaitAttributeCopyStatus.make({ generation }),
-					)
-				: $.model,
-		CompletedWaitAttributeCopyStatus: ($, { generation }) =>
-			generation === $.model.copy.generation
-				? $.evolve({ copy: { ...$.model.copy, status: "idle" } })
-				: $.model,
-		ClickedFilter: ($) => $.model,
-	},
-	view: (h, model) => AttributesTableView(h, model, h.props),
 })

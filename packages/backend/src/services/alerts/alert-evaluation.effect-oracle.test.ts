@@ -16,6 +16,7 @@
  * is inside it and renotifications never fall due; no data never runs long enough for a hold's
  * time limit; one row per check. Reused only as reading: alerting-core's hysteresis model.
  */
+import { afterAll } from "@effect/vitest"
 import { AlertRuleUpsertRequest, type AlertComparator } from "@maple/domain/http"
 import {
 	Arbitrary,
@@ -31,7 +32,7 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { Gen, Oracle } from "@maple/oracle"
-import { createTestDb } from "@maple/backend/testing/test-pglite"
+import { makeReusableTestDb } from "@maple/backend/testing/test-pglite"
 import {
 	adminGrants,
 	alertServices,
@@ -92,7 +93,11 @@ const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.all({
 	// Runs of one observation, so breach and healthy streaks (open, resolve, reopen) are common.
 	series: Arbitrary.map(
 		Gen.array(Arbitrary.all([observation, Gen.int(1, 4)]), { minLength: 1, maxLength: 12 }),
-		(runs) => Arr.take(Arr.flatMap(runs, ([o, n]) => Arr.replicate(o, n)), 12),
+		(runs) =>
+			Arr.take(
+				Arr.flatMap(runs, ([o, n]) => Arr.replicate(o, n)),
+				12,
+			),
 	),
 })
 
@@ -277,22 +282,21 @@ const seriesWarehouse = (warehouse: Warehouse) => {
 	})
 }
 
-/** A fresh database, alert services, warehouse and clock per evaluation. */
+// One database for the file, emptied before each history: restoring the snapshot per history
+// took most of each run and pushed its CI lane past the 240s budget.
+const evaluationDb = makeReusableTestDb()
+afterAll(() => evaluationDb.db.close())
+
+/** An emptied database, alert services, warehouse and clock per evaluation. */
 const evaluationLayer = Layer.unwrap(
-	Effect.map(
-		Effect.acquireRelease(
-			Effect.sync(() => createTestDb()),
-			(db) => Effect.promise(() => db.close()),
-		),
-		(db) => {
-			const warehouse: Warehouse = { series: [], minute: 0 }
-			return Layer.mergeAll(
-				makeLayer(db, seriesWarehouse(warehouse), { fetch: okFetch }),
-				Layer.succeed(OracleWarehouse, warehouse),
-				TestClock.layer(),
-			)
-		},
-	),
+	Effect.map(evaluationDb.fresh, (db) => {
+		const warehouse: Warehouse = { series: [], minute: 0 }
+		return Layer.mergeAll(
+			makeLayer(db, seriesWarehouse(warehouse), { fetch: okFetch }),
+			Layer.succeed(OracleWarehouse, warehouse),
+			TestClock.layer(),
+		)
+	}),
 )
 
 /** Minutes since T0 of a check's timestamp (its tick, a second past the minute, or the minute itself). */

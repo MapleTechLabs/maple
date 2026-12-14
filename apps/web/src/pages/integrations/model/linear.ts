@@ -1,6 +1,5 @@
 import { type LinearIntegrationStatus } from "@maple/domain/http"
 import { Schema } from "effect"
-import { FeatureSwitchesModel } from "./feature-switches"
 
 // The Linear card's own state: the feature switches, each toggle saved at once.
 
@@ -28,7 +27,3 @@ export const savedLinearFeatures = (status: LinearIntegrationStatus | null): Lin
 	reopenIssuesEnabled: status?.features?.reopenIssuesEnabled ?? true,
 	resolveCommentsEnabled: status?.features?.resolveCommentsEnabled ?? true,
 })
-
-export const LinearCardModel = Schema.Struct({ features: FeatureSwitchesModel(LinearFeatureSwitches) })
-
-export type LinearCardModel = typeof LinearCardModel.Type

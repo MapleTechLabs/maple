@@ -1,32 +1,8 @@
 import type { GetExtensions, Row, ShapeStreamOptions as SyncStreamOptions } from "@electric-sql/client"
-import type { StandardSchemaV1 } from "effect/StandardSchema"
-import type {
-	DeleteMutationFnParams,
-	InsertMutationFnParams,
-	UpdateMutationFnParams,
-	UtilsRecord,
-} from "@tanstack/db"
-import type { Txid } from "@tanstack/electric-db-collection"
-import type { Effect, ManagedRuntime } from "effect"
+import type { DeleteMutationFnParams, UpdateMutationFnParams, UtilsRecord } from "@tanstack/db"
+import type { ElectricCollectionUtils, Txid } from "@tanstack/electric-db-collection"
+import type { Effect, ManagedRuntime, Schema } from "effect"
 
-/**
- * Effect-based insert handler.
- * Note: When using with a runtime, handlers can require services (R parameter).
- * Otherwise, use Effect.provideService or Layer.provide to inject dependencies before returning.
- */
-export type EffectInsertHandler<
-	T extends Row<unknown>,
-	TKey extends string | number,
-	TUtils extends UtilsRecord,
-	E = never,
-	R = never,
-> = (params: InsertMutationFnParams<T, TKey, TUtils>) => Effect.Effect<{ txid: Txid | Array<Txid> }, E, R>
-
-/**
- * Effect-based update handler.
- * Note: When using with a runtime, handlers can require services (R parameter).
- * Otherwise, use Effect.provideService or Layer.provide to inject dependencies before returning.
- */
 export type EffectUpdateHandler<
 	T extends Row<unknown>,
 	TKey extends string | number,
@@ -35,11 +11,6 @@ export type EffectUpdateHandler<
 	R = never,
 > = (params: UpdateMutationFnParams<T, TKey, TUtils>) => Effect.Effect<{ txid: Txid | Array<Txid> }, E, R>
 
-/**
- * Effect-based delete handler.
- * Note: When using with a runtime, handlers can require services (R parameter).
- * Otherwise, use Effect.provideService or Layer.provide to inject dependencies before returning.
- */
 export type EffectDeleteHandler<
 	T extends Row<unknown>,
 	TKey extends string | number,
@@ -90,47 +61,14 @@ export interface BackoffConfig {
 	resetTimeoutMs?: number
 }
 
-export interface EffectElectricCollectionConfig<
-	T extends Row<unknown> = Row<unknown>,
-	TKey extends string | number = string | number,
-	TSchema extends StandardSchemaV1 = never,
-	TUtils extends UtilsRecord = Record<string, never>,
-	R = never,
-> {
+export interface EffectElectricCollectionConfig<T extends Row<unknown>, R> {
 	id?: string
-
 	shapeOptions: SyncStreamOptions<GetExtensions<T>>
-
-	getKey: (item: T) => TKey
-
-	schema?: TSchema
-
-	/**
-	 * Optional ManagedRuntime that provides dependencies for handlers.
-	 * When provided, handlers can use services without needing to provide them manually.
-	 */
-	runtime?: ManagedRuntime.ManagedRuntime<R, unknown>
-
-	/**
-	 * Effect-based insert handler.
-	 * When runtime is provided, can require services (R parameter).
-	 * Each handler can have its own error type.
-	 */
-	onInsert?: EffectInsertHandler<T, TKey, TUtils, unknown, R>
-
-	/**
-	 * Effect-based update handler.
-	 * When runtime is provided, can require services (R parameter).
-	 * Each handler can have its own error type.
-	 */
-	onUpdate?: EffectUpdateHandler<T, TKey, TUtils, unknown, R>
-
-	/**
-	 * Effect-based delete handler.
-	 * When runtime is provided, can require services (R parameter).
-	 * Each handler can have its own error type.
-	 */
-	onDelete?: EffectDeleteHandler<T, TKey, TUtils, unknown, R>
+	getKey: (item: T) => string | number
+	schema: Schema.Codec<T, unknown>
+	runtime: ManagedRuntime.ManagedRuntime<R, unknown>
+	onUpdate?: EffectUpdateHandler<T, string | number, ElectricCollectionUtils<T>, unknown, R>
+	onDelete?: EffectDeleteHandler<T, string | number, ElectricCollectionUtils<T>, unknown, R>
 
 	/**
 	 * Time in milliseconds after which the collection will be garbage collected

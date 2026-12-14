@@ -75,6 +75,7 @@ import {
 	isRepeatedWallTime,
 	isSkippedWallTime,
 	localDay,
+	wallTime,
 	type ExpectedRender,
 	type ModelSchedule,
 	type ModelShift,
@@ -98,7 +99,8 @@ const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const
 // Weeks around DST changes: Europe spring and autumn 2026, Apia's skipped day, southern spring.
 const SPRING_2026 = Date.UTC(2026, 2, 26)
 const AUTUMN_2026 = Date.UTC(2026, 9, 22)
-const BASES = [SPRING_2026, AUTUMN_2026, Date.UTC(2011, 11, 26), Date.UTC(2026, 3, 2)] as const
+const APIA_SKIP_WEEK = Date.UTC(2011, 11, 26)
+const BASES = [SPRING_2026, AUTUMN_2026, APIA_SKIP_WEEK, Date.UTC(2026, 3, 2)] as const
 
 // ---- histories ----
 
@@ -590,6 +592,32 @@ const reached = (plan: Plan, _observed: Observed, expected: Expected): ReadonlyA
 		["nobody left", plan.schedule.absent.length === 0],
 		["unknown time zone", !isKnownZone(zone)],
 		["override cut past the lookaround", cutPastLookaround],
+		[
+			"upper window opening at a shared handoff",
+			Arr.some(layers, (upper, i) =>
+				Arr.some(Arr.take(layers, i), (lower) => {
+					const [u, l] = [upper.rotation, lower.rotation]
+					return (
+						u.kind !== "custom" &&
+						l.kind === u.kind &&
+						l.handoffTime === u.handoffTime &&
+						Arr.some(upper.restrictions, (r) => r.startTime === u.handoffTime)
+					)
+				}),
+			),
+		],
+		[
+			// The day before the range opens has no handoff of its own: it resolves after the opening.
+			"daily handoff after a skipped day",
+			hi > plan.fromMs &&
+				Arr.some(
+					layers,
+					(l) =>
+						l.rotation.kind === "daily" &&
+						l.startsAt <= plan.fromMs &&
+						wallTime(zone, localDay(zone, plan.fromMs) - 1, l.rotation.handoffTime) > plan.fromMs,
+				),
+		],
 	]
 	return Arr.flatMap(states, ([name, hit]) => (hit ? [name] : []))
 }
@@ -771,6 +799,42 @@ const constructed: ReadonlyArray<Oracle.Constructed<History>> = [
 		}),
 	},
 	{ name: "unknown time zone", build: (h) => ({ ...h, zone: "Mars/Olympus_Mons" }) },
+	{
+		// Cara's window opens at the 09:00 handoff both layers share, so where it closes at 16:00 the
+		// stretch passes from her piece to Ana's shift that started at the same instant.
+		name: "upper window opening at a shared handoff",
+		build: (h) => ({
+			...h,
+			absent: [],
+			overrides: [],
+			fromHours: 0,
+			spanHours: 72,
+			layers: [
+				{ ...defaultLayer, participants: ["ana"] },
+				{
+					...defaultLayer,
+					participants: ["cara"],
+					restrictions: [{ weekdays: [...WEEKDAYS], start: [9, 0], end: [16, 0] }],
+				},
+			],
+		}),
+	},
+	{
+		// Apia skipped 30 December 2011, so the 30th's handoff resolves to the 31st's. A range opening
+		// on the 31st at 02:00, before its 09:00 handoff, is still inside the 29th's shift.
+		name: "daily handoff after a skipped day",
+		build: (h) => ({
+			...h,
+			zone: "Pacific/Apia",
+			base: APIA_SKIP_WEEK,
+			absent: [],
+			overrides: [],
+			fromHours: 108,
+			spanHours: 48,
+			atHours: [108, 114],
+			layers: [{ ...firstLayer(h), kind: "daily", handoff: [9, 0], startHours: -48, restrictions: [] }],
+		}),
+	},
 ]
 
 const histories = {
@@ -780,8 +844,14 @@ const histories = {
 	bases: 2,
 	runs: 100,
 	states: [...Arr.map(constructed, (c) => c.name), "nobody left"],
-	// 5,000 one-hour shifts need a 220-day range, too slow to generate often; its constructed edge reaches it.
-	constructedOnly: ["shift cap"],
+	// 5,000 one-hour shifts need a 220-day range, too slow to generate often; a range opening in the
+	// hours after Apia's skipped day, or two layers sharing a handoff a window opens at, is too narrow
+	// to sample. Their constructed edges reach them.
+	constructedOnly: [
+		"shift cap",
+		"daily handoff after a skipped day",
+		"upper window opening at a shared handoff",
+	],
 }
 
 const renderPart =

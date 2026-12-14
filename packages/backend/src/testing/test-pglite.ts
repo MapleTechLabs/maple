@@ -113,6 +113,34 @@ export const createTestDb = (track?: TestDb[], startParams: ReadonlyArray<string
 	return db
 }
 
+/**
+ * One restored database for a file whose histories each need an empty one. `fresh` empties every
+ * table but the migration ledger (~130ms) instead of restoring the snapshot again (0.5-1s, most of
+ * a short history). Only for histories that run one at a time; close `db` in `afterAll`.
+ */
+export const makeReusableTestDb = () => {
+	const db = createTestDb()
+	const tables = db.pglite.waitReady.then(() =>
+		db.pglite.query<{ readonly name: string }>(
+			`select quote_ident(schemaname) || '.' || quote_ident(tablename) as name from pg_tables
+			 where schemaname not in ('pg_catalog', 'information_schema') and tablename <> '_effect_orm_migrations'`,
+		),
+	)
+	const fresh = Effect.promise(() =>
+		tables
+			.then((result) =>
+				db.pglite.exec(
+					`truncate ${Arr.join(
+						Arr.map(result.rows, (row) => row.name),
+						", ",
+					)} restart identity cascade`,
+				),
+			)
+			.then(() => db),
+	)
+	return { db, fresh } as const
+}
+
 const edgeCaches = new WeakMap<TestDb, Layer.Layer<EdgeCacheService>>()
 
 /** An in-memory edge cache, a new one for each layer build it is provided to. */
@@ -180,16 +208,19 @@ export const makeStatementRecorder = () => {
 			return span
 		},
 	})
-	const verbs = () => {
+	/** Every statement those calls ran, in order, trimmed. */
+	const statements = () => {
 		const pgSpans = Arr.filter(spans, (span) => span.attributes.get("db.system.name") === "postgresql")
 		return Arr.map(
 			Arr.flatMap(pgSpans, (span) =>
 				Str.split(";\n")(decodeQueryText(span.attributes.get("db.query.text"))),
 			),
-			(statement) => Str.toUpperCase(Arr.headNonEmpty(Str.split(/\s+/)(Str.trim(statement)))),
+			Str.trim,
 		)
 	}
-	return { tracer, verbs }
+	const verbs = () =>
+		Arr.map(statements(), (statement) => Str.toUpperCase(Arr.headNonEmpty(Str.split(/\s+/)(statement))))
+	return { tracer, verbs, statements }
 }
 
 export const cleanupTestDbs = async (dbs: TestDb[]): Promise<void> => {

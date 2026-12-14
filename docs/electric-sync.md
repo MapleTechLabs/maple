@@ -17,8 +17,9 @@ The reusable machinery lives in `apps/web/src/data/`:
 
 - `apps/web/src/data/electric/` (inlined from the single-consumer `lib/effect-db`):
   `createEffectCollection` wraps `@tanstack/electric-db-collection` with Effect Schema
-  rows, Effect write handlers run on a `ManagedRuntime`, exponential backoff, and typed
-  `awaitTxIdEffect`. The backoff `onError` also dispatches `collection:sync-failed` when
+  rows and exponential backoff. Update and delete handlers run on a `ManagedRuntime`
+  and wait for each transaction through Electric’s `awaitTxId`. The backoff handler
+  dispatches `collection:sync-failed` when
   retries are exhausted (or on terminal 401 / schema drift).
 - `apps/web/src/data/live-query.ts`: turns a TanStack DB live query into an
   Effect `Stream` for the dashboards and alerts lists. Mutations use
