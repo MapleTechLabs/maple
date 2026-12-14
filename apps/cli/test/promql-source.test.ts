@@ -381,18 +381,61 @@ const catalogOf = (db: Chdb, org: string): ReadonlyArray<CatalogMetric> => {
 /** `raw` runs a plan's twin that reads no rollup, as a warehouse without `metric_resources` does. */
 type Tier = "spliced" | "raw"
 
-const fetchRows = (db: Chdb, org: string, req: Request, maxSeries = 100, tier: Tier = "spliced") =>
+const fetchRows = (
+	db: Chdb,
+	org: string,
+	req: Request,
+	maxSeries = 100,
+	tier: Tier = "spliced",
+	rewrite: (sql: string) => string = (sql) => sql,
+) =>
 	Arr.map(buildSelectorQueries(req, catalogOf(db, org), { orgId: OrgId.make(org), maxSeries }), (plan) => ({
 		plan,
 		rows: decodeRows(
 			db.query(
 				normalizeSqlForClickHouseClient(
-					Effect.runSync(tier === "raw" ? (plan.withoutRollup ?? plan.compiled) : plan.compiled)
-						.sql,
+					rewrite(
+						Effect.runSync(tier === "raw" ? (plan.withoutRollup ?? plan.compiled) : plan.compiled)
+							.sql,
+					),
 				),
 			),
 		),
 	}))
+
+/** The tables `target_info` reads, each of which a namespace-limited role's token filters. */
+const TARGET_INFO_TABLES = [
+	"metric_resources",
+	"metrics_sum",
+	"metrics_gauge",
+	"metrics_histogram",
+	"metrics_exponential_histogram",
+]
+
+/**
+ * A statement as a role limited to `namespace` runs it: its token puts this row filter on every
+ * table it reads (`rowFilterFor` in the backend's data scope).
+ */
+const limitedTo =
+	(namespace: string) =>
+	(sql: string): string =>
+		Arr.reduce(TARGET_INFO_TABLES, sql, (text, table) =>
+			Str.replaceAll(
+				`FROM ${table}\n`,
+				`FROM (SELECT * FROM ${table} WHERE ResourceAttributes['service.namespace'] IN (${quote(namespace)})) AS ${table}\n`,
+			)(text),
+		)
+
+const decodeEstimate = decodeJsonEachRow(Schema.Struct({ table: Schema.String, rows: Schema.Number }))
+
+/** The rows the engine plans to read per table: what its indexes leave after pruning. */
+const plannedRows = (db: Chdb, sql: string): Readonly<Record<string, number>> =>
+	Rec.fromEntries(
+		Arr.map(decodeEstimate(db.query(`EXPLAIN ESTIMATE ${normalizeSqlForClickHouseClient(sql)}`)), (r) => [
+			r.table,
+			r.rows,
+		]),
+	)
 
 const select = (db: Chdb, org: string, req: Request, maxSeries = 100) =>
 	toSelectorData(req, fetchRows(db, org, req, maxSeries))
@@ -561,6 +604,12 @@ const ORG_DUP = "org_promql_target_info_spellings"
 
 /** Resources read partly from `metric_resources` and partly from raw points. */
 const ORG_TIERS = "org_promql_target_info_tiers"
+
+/** Two namespaces of one service, read by a role limited to one of them. */
+const ORG_SCOPE = "org_promql_target_info_scope"
+
+/** A day whose first and last minutes hold points, read after coverage began. */
+const ORG_PRUNE = "org_promql_target_info_prune"
 
 /** Series whose `le` is a plain attribute: no bucket bound stands behind it. */
 const ORG_LE = "org_promql_attribute_le"
@@ -1358,6 +1407,102 @@ describeWithChdb("PromQL selector source", () => {
 			`ALTER TABLE metric_resources DELETE WHERE OrgId = ${quote(ORG_T)} SETTINGS mutations_sync = 2`,
 		)
 		expect(read("spliced")).toEqual(expected(req, targetInfoSeries))
+	})
+
+	test("a role limited to a namespace reads target_info for that namespace only, from both tiers", () => {
+		const resource = (namespace: string, instance: string) => ({
+			"service.name": "api",
+			"service.namespace": namespace,
+			"service.instance.id": instance,
+			"deployment.zone": "west",
+		})
+		const rollupRow = (attributes: Readonly<Record<string, string>>, bucketMs: number, atMs: number) =>
+			db.exec(
+				`INSERT INTO metric_resources (OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, Samples, FirstSeen, LastSeen, FirstInsertedAt) VALUES (${quote(ORG_SCOPE)}, ${quote(Str.slice(0, 19)(chTime(bucketMs)))}, 'api', '', '', ${mapLiteral(attributes)}, 1, ${quote(chTime(atMs))}, ${quote(chTime(atMs))}, ${quote(Str.slice(0, 19)(chTime(-HOUR_MS)))})`,
+			)
+		for (const [namespace, instance] of [
+			["checkout", "a"],
+			["payments", "b"],
+		] as const) {
+			insertValues(db, {
+				...gauge,
+				org: ORG_SCOPE,
+				metric: "scope.gauge",
+				attributes: {},
+				resource: resource(namespace, instance),
+				samples: ones([MINUTE_MS, 2 * MINUTE_MS]),
+			})
+		}
+		const req = request("target_info", [], { widthMs: 0, needsValues: true })
+		const instances = (role?: (sql: string) => string) =>
+			Arr.sort(
+				Arr.map(
+					toSelectorData(req, fetchRows(db, ORG_SCOPE, req, 100, "spliced", role)).series,
+					(s) => s.labels.instance ?? "",
+				),
+				Order.String,
+			)
+		// The views stamped their rows now, so raw points answer for these hours.
+		expect(instances()).toEqual(["a", "b"])
+		expect(instances(limitedTo("checkout"))).toEqual(["a"])
+		expect(instances(limitedTo("payments"))).toEqual(["b"])
+		expect(instances(limitedTo("billing"))).toEqual([])
+
+		// Coverage from an hour before, in each namespace, moves the read to the rollup. A resource
+		// only the rollup holds shows it answered, and stays inside its namespace.
+		for (const namespace of ["checkout", "payments"]) {
+			rollupRow({ "service.namespace": namespace }, -HOUR_MS, -HOUR_MS)
+			rollupRow(resource(namespace, `rollup-${namespace}`), 0, 3 * MINUTE_MS)
+		}
+		expect(instances()).toEqual(["a", "b", "rollup-checkout", "rollup-payments"])
+		expect(instances(limitedTo("checkout"))).toEqual(["a", "rollup-checkout"])
+		expect(instances(limitedTo("payments"))).toEqual(["b", "rollup-payments"])
+		expect(instances(limitedTo("billing"))).toEqual([])
+	})
+
+	test("target_info opens no raw part once coverage starts before the range", () => {
+		const DAY_MS = 24 * HOUR_MS
+		// Offsets of the UTC day before the fixtures' day: wholly in the past, and one partition.
+		const day = Math.floor(BASE_MS / DAY_MS) * DAY_MS - DAY_MS - BASE_MS
+		// One insert, so one part holds a point from before coverage and one from inside the range.
+		insertValues(db, {
+			...gauge,
+			org: ORG_PRUNE,
+			metric: "prune.gauge",
+			attributes: {},
+			resource: { "service.name": "prune", "service.instance.id": "p1", "deployment.zone": "west" },
+			samples: ones([day + 2 * MINUTE_MS, day + DAY_MS - 10 * MINUTE_MS]),
+		})
+		const req = request("target_info", [], {
+			startMs: BASE_MS + day + DAY_MS - 12 * MINUTE_MS,
+			endMs: BASE_MS + day + DAY_MS - 2 * MINUTE_MS,
+			widthMs: 0,
+			needsValues: true,
+		})
+		const [plan] = buildSelectorQueries(req, [], { orgId: OrgId.make(ORG_PRUNE), maxSeries: 100 })
+		const planned = () => plannedRows(db, Effect.runSync(plan!.compiled).sql)
+		const sampleSeconds = () =>
+			Arr.flatMap(toSelectorData(req, fetchRows(db, ORG_PRUNE, req)).series, (s) =>
+				Arr.map(s.buckets, (b) => (b.end - BASE_MS - day) / SECOND_MS),
+			)
+		const lastReport = (DAY_MS - 10 * MINUTE_MS) / SECOND_MS
+
+		// The views stamped their rows now: coverage starts after the range, so raw points answer.
+		expect(planned().metrics_gauge).toBe(2)
+		expect(sampleSeconds()).toEqual([lastReport])
+
+		// Views that went live at 0:00 of that day: coverage starts at 0:05, long before the range.
+		const liveAt = quote(Str.slice(0, 19)(chTime(day)))
+		db.exec(
+			`INSERT INTO metric_resources (OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, Samples, FirstSeen, LastSeen, FirstInsertedAt) VALUES (${quote(ORG_PRUNE)}, ${liveAt}, '', '', '', map(), 1, ${quote(chTime(day))}, ${quote(chTime(day))}, ${liveAt})`,
+		)
+		// The rollup answers alone, to the same sample, and no row of a raw table is planned: the
+		// part's first point is before coverage and its last is in the range, so neither bound drops it.
+		expect(sampleSeconds()).toEqual([lastReport])
+		const after = planned()
+		const rawTables = Arr.filter(TARGET_INFO_TABLES, (table) => table !== "metric_resources")
+		expect(Arr.map(rawTables, (table) => after[table] ?? 0)).toEqual([0, 0, 0, 0])
+		expect(after.metric_resources).toBeGreaterThan(0)
 	})
 
 	test("an le matcher on a series without bucket bounds filters before the series cap", () => {

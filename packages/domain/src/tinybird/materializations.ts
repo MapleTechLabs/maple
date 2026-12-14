@@ -115,7 +115,7 @@ import {
 	PRODUCT_EVENTS_TRACE_PROJECTION_SQL,
 } from "./product-event-attributes"
 import { DEPLOYMENT_ENV_SQL, MESSAGING_DESTINATION_SQL } from "./semconv-renames"
-import { ATTRIBUTE_SCOPES } from "./attribute-scopes"
+import { ATTRIBUTE_SCOPES, PER_INSTANCE_RESOURCE_KEYS } from "./attribute-scopes"
 import { METRIC_TEMPORALITIES_SQL } from "./metric-temporality"
 import { evaluationColumnsSql } from "./gen-ai-evaluation-sql"
 import { GEN_AI_EVALUATION_EVENT } from "../gen-ai-evaluation"
@@ -2181,7 +2181,7 @@ const metricResourcesSql = (table: MetricAttributeTable) => `
       `
 
 // Tinybird refuses `alter` on a view's first deploy. Once these exist, set `deploymentMethod: "alter"`
-// before changing one: the target is created empty (`BACKFILL skip`), so a rebuild empties it.
+// before changing one: a rebuilt view replays every raw metric table (`metric-resources-views.test.ts`).
 export const metricResourcesSumMv = defineMaterializedView("metric_resources_sum_mv", {
 	description: "Rolls up the resources that report sum metrics per 5 minutes into metric_resources.",
 	datasource: metricResources,
@@ -2525,6 +2525,15 @@ const attributeValueCardinalityBound = `WHERE AttributeValue != ''
           AND AttributeKey NOT LIKE 'http.request.header.%'
           AND AttributeKey NOT LIKE 'http.response.header.%'`
 
+// The bound of the `log_resource` and `metric_resource` scopes: `PER_INSTANCE_RESOURCE_KEYS` are
+// left out too. The trace-fed `resource` scope predates the rule and keeps the shared bound.
+const signalResourceValueBound = `${attributeValueCardinalityBound}
+          AND NOT match(AttributeKey, '[.](${Arr.join(PER_INSTANCE_RESOURCE_KEYS.lastSegments, "|")})$')
+          AND AttributeKey NOT IN (${Arr.join(
+				Arr.map(PER_INSTANCE_RESOURCE_KEYS.names, (name) => `'${name}'`),
+				", ",
+			)})`
+
 export const logAttributeValuesMv = defineMaterializedView("log_attribute_values_mv", {
 	description: "Aggregates log attribute values from logs hourly.",
 	datasource: attributeValuesHourly,
@@ -2568,7 +2577,7 @@ export const logResourceAttributeValuesMv = defineMaterializedView("log_resource
         ARRAY JOIN
           mapKeys(ResourceAttributes) AS AttributeKey,
           mapValues(ResourceAttributes) AS AttributeValue
-        ${attributeValueCardinalityBound}
+        ${signalResourceValueBound}
         GROUP BY OrgId, Hour, AttributeKey, AttributeValue, AttributeScope
       `,
 		}),
@@ -2656,7 +2665,7 @@ export const metricResourceAttributeValuesMv = defineMaterializedView("metric_re
         ARRAY JOIN
           mapKeys(ResourceAttributes) AS AttributeKey,
           mapValues(ResourceAttributes) AS AttributeValue
-        ${attributeValueCardinalityBound}
+        ${signalResourceValueBound}
         GROUP BY OrgId, Hour, AttributeKey, AttributeValue, AttributeScope
       `,
 		}),

@@ -32,6 +32,8 @@ const ORG = "org_catalog_rollups"
 const OTHER_ORG = "org_catalog_rollups_other"
 /** Trace resources only: what every signal read before it had a scope of its own. */
 const TRACES_ONLY_ORG = "org_catalog_rollups_traces_only"
+/** One pod-shaped resource on every signal. */
+const PODS_ORG = "org_catalog_rollups_pods"
 
 /** On the hour, two hours ago: every row lands in one rollup hour. */
 const BASE_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
@@ -325,6 +327,28 @@ describeWithChdb("the metric catalog and key rollups", () => {
 		})
 	})
 
+	test("the raw read takes the hours the catalog cannot name, and no point outside them", async () => {
+		const metric = "jobs.bounded"
+		// The raw points disagree with the catalog on purpose, so each tier's answer shows where it
+		// was read: cumulative an hour ago, delta in the current hour.
+		insertPoint(db, { table: "metrics_sum", metric, temporality: 2, atMs: -30 * MINUTE_MS })
+		insertPoint(db, { table: "metrics_sum", metric, temporality: 1, atMs: 5 * MINUTE_MS })
+		db.exec(
+			`ALTER TABLE metric_catalog DELETE WHERE OrgId = ${quote(ORG)} AND MetricName = ${quote(metric)} SETTINGS mutations_sync = 2`,
+		)
+		const catalogHour = (hourMs: number, mask: number) =>
+			db.exec(
+				`INSERT INTO metric_catalog (OrgId, Hour, MetricType, ServiceName, MetricName, MetricDescription, MetricUnit, IsMonotonic, DataPointCount, FirstSeen, LastSeen, Temporalities) VALUES (${quote(ORG)}, ${quote(seconds(hourMs))}, 'sum', 'api', ${quote(metric)}, '', '', 1, 1, ${quote(seconds(hourMs))}, ${quote(seconds(hourMs))}, ${mask})`,
+			)
+		// The hour before names none; the current hour names cumulative, whatever its points say.
+		catalogHour(-HOUR_MS, 0)
+		catalogHour(0, 2)
+		// The delta point of the named hour is not read: the catalog answered for that hour.
+		expect(
+			await run(ORG, metricTemporality({ metricName: metric, metricType: "sum", timeRange: window })),
+		).toEqual({ temporalities: ["cumulative"], source: "raw" })
+	})
+
 	test("label keys and values come from every metric type, per org", () => {
 		const keys = (org: string) =>
 			Arr.map(
@@ -391,6 +415,74 @@ describeWithChdb("the metric catalog and key rollups", () => {
 		// A log attribute is not a resource attribute, and the reverse.
 		const logKeys = await run(ORG, exploreAttributeKeys({ source: "logs", timeRange: window }))
 		expect(Arr.map(logKeys, (r) => r.key)).toEqual(["log.attr"])
+	})
+
+	test("the per-signal resource scopes list per-instance keys and keep their values out", async () => {
+		const kept = {
+			"service.name": "checkout",
+			"k8s.namespace.name": "shop",
+			"k8s.cluster.name": "eu",
+			"host.name": "node-1",
+			"deployment.environment.name": "prod",
+			// The name in the pod spec: every replica shares it.
+			"k8s.container.name": "app",
+		}
+		// What an infra agent reports once per pod, container and process.
+		const perInstance = {
+			"k8s.pod.name": "checkout-5d4f8b7c9-x2x9k",
+			"k8s.pod.uid": "0b0e6c1e-4d3a-4f0f-9a57-6e2f7a1c9d11",
+			"k8s.pod.ip": "10.0.0.7",
+			"k8s.pod.start_time": "2026-12-01T00:00:00Z",
+			"k8s.pod.hostname": "checkout-5d4f8b7c9-x2x9k",
+			"k8s.replicaset.name": "checkout-5d4f8b7c9",
+			"k8s.job.name": "nightly-28391823",
+			"container.name": "k8s_app_checkout-5d4f8b7c9-x2x9k_shop_0",
+			"host.mac": "aa-bb-cc-dd-ee-ff",
+			// Four digits pass the numeric value rule, so only the key rule holds these back.
+			"process.pid": "4312",
+			"process.parent_pid": "1",
+			"process.creation.time": "2026-12-01T00:00:01Z",
+			"faas.instance": "2026/12/01/[$LATEST]abc",
+		}
+		const pod = { ...kept, ...perInstance }
+		insertSpan(db, PODS_ORG, pod)
+		insertLog(db, PODS_ORG, pod, {})
+		insertPoint(db, { table: "metrics_gauge", metric: "pod.memory", org: PODS_ORG, resource: pod })
+
+		const every = sortedStrings(Rec.keys(pod))
+		for (const source of ["logs", "metrics"] as const) {
+			const keys = await run(
+				PODS_ORG,
+				exploreAttributeKeys({ source, scope: "resource", timeRange: window }),
+			)
+			expect(sortedStrings(Arr.map(keys, (r) => r.key))).toEqual(every)
+		}
+
+		const keysWithValues = (scope: string) =>
+			sortedStrings(
+				Arr.map(
+					decodeJsonEachRow(Schema.Struct({ key: Schema.String }))(
+						db.query(
+							`SELECT DISTINCT AttributeKey AS key FROM attribute_values_hourly WHERE OrgId = ${quote(PODS_ORG)} AND AttributeScope = ${quote(scope)} FORMAT JSONEachRow`,
+						),
+					),
+					(r) => r.key,
+				),
+			)
+		expect(keysWithValues("log_resource")).toEqual(sortedStrings(Rec.keys(kept)))
+		expect(keysWithValues("metric_resource")).toEqual(sortedStrings(Rec.keys(kept)))
+		// The trace-fed scope is not part of this rule: it keeps what it kept.
+		expect(keysWithValues("resource")).toEqual(every)
+
+		// A listed key without values suggests none, and does not borrow the trace scope's.
+		const values = (source: "logs" | "metrics", key: string) =>
+			run(PODS_ORG, exploreAttributeValues({ source, scope: "resource", key, timeRange: window })).then(
+				(rows) => Arr.map(rows, (r) => r.value),
+			)
+		expect(await values("logs", "k8s.pod.name")).toEqual([])
+		expect(await values("metrics", "k8s.pod.uid")).toEqual([])
+		expect(await values("metrics", "k8s.namespace.name")).toEqual(["shop"])
+		expect(await values("logs", "host.name")).toEqual(["node-1"])
 	})
 
 	test("a signal with no resource rows of its own in the window reads the trace-fed scope", async () => {

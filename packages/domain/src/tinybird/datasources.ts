@@ -2185,12 +2185,9 @@ export type MetricCatalogRow = InferRow<typeof metricCatalog>
 export const METRIC_RESOURCES_BUCKET_SECONDS = 300
 
 /**
- * The resources that reported metrics, per 5 minutes: one row per resource, with its first and last
- * report in the bucket. PromQL's `target_info` reads it in place of every raw point of the range,
- * and two views fold its keys and values into the attribute rollups (scope `metric_resource`).
- * Created empty: a read takes raw points before `FirstInsertedAt` (`targetInfoScanQuery`).
- * Bound: resources x 288 buckets a day. The hour leads the bucket in the key so a resource's
- * twelve rows of an hour sit together and its map compresses to about one copy.
+ * The resources that reported metrics per 5 minutes, with their first and last report: PromQL's
+ * `target_info` reads it, and two views fold it into the attribute rollups (`metric_resource`).
+ * Created empty: a read takes raw points before `FirstInsertedAt`. Bound: resources x 288 a day.
  */
 export const metricResources = defineDatasource("metric_resources", {
 	tenantColumn: "OrgId",
@@ -2216,6 +2213,8 @@ export const metricResources = defineDatasource("metric_resources", {
 	},
 	engine: engine.aggregatingMergeTree({
 		...rowRetentionStorage("Bucket"),
+		// The hour leads the bucket so a resource's twelve rows of an hour sit together and its map
+		// compresses to about one copy.
 		sortingKey: [
 			"OrgId",
 			"toStartOfHour(Bucket)",
@@ -2226,6 +2225,8 @@ export const metricResources = defineDatasource("metric_resources", {
 			"Bucket",
 			"RetentionDays",
 		],
+		// Reads seek on the org and the hour: the whole resource map stays out of the index.
+		primaryKey: ["OrgId", "toStartOfHour(Bucket)", "ServiceName"],
 	}),
 })
 
@@ -2322,10 +2323,9 @@ export const infraMetricsHourly = defineDatasource("infra_metrics_hourly", {
 export type InfraMetricsHourlyRow = InferRow<typeof infraMetricsHourly>
 
 /**
- * Pre-aggregated attribute keys with hourly usage counts, one `AttributeScope` per signal and map:
- * `span` and `resource` (traces), `log` and `log_resource` (logs), `metric` (datapoint attributes
- * of every metric type) and `metric_resource` (from `metric_resources`). `ATTRIBUTE_SCOPES` in
- * `attribute-scopes.ts` names them for the reads.
+ * Pre-aggregated attribute keys with hourly usage counts, one `AttributeScope` per signal and map
+ * (`ATTRIBUTE_SCOPES`): `span`, `resource` (traces), `log`, `log_resource`, `metric` (datapoint
+ * attributes of every metric type) and `metric_resource` (from `metric_resources`).
  */
 export const attributeKeysHourly = defineDatasource("attribute_keys_hourly", {
 	tenantColumn: "OrgId",
@@ -2353,7 +2353,8 @@ export type AttributeKeysHourlyRow = InferRow<typeof attributeKeysHourly>
 
 /**
  * Pre-aggregated attribute values with hourly usage counts, in the scopes of `attribute_keys_hourly`.
- * Every view applies `attributeValueCardinalityBound`.
+ * Every view applies `attributeValueCardinalityBound`; the two per-signal resource scopes also leave
+ * out `PER_INSTANCE_RESOURCE_KEYS`.
  */
 export const attributeValuesHourly = defineDatasource("attribute_values_hourly", {
 	tenantColumn: "OrgId",

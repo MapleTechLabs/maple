@@ -217,7 +217,7 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	],
 	attribute_values_hourly: [
 		"Same shape as `attribute_keys_hourly` one level deeper, adding `AttributeValue`. Time column is `Hour`, count column is `UsageCount`, and there is no `ServiceName`.",
-		"`AttributeScope` values are lowercase: 'span', 'resource' (trace resources), 'log', 'log_resource', 'metric', 'metric_resource'.",
+		"`AttributeScope` values are lowercase: 'span', 'resource' (trace resources), 'log', 'log_resource', 'metric', 'metric_resource'. 'log_resource' and 'metric_resource' hold no values for per-instance keys (pod, job and replica set names, `.uid`, `.ip`, `.pid`, `.start_time`): read those from the signal's own table.",
 		"Sorting key: `(OrgId, AttributeScope, AttributeKey, Hour, AttributeValue)` — pin `AttributeKey` to look up one key's values cheaply.",
 	],
 	service_usage: [

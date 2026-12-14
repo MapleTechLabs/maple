@@ -64,6 +64,7 @@ export const SCOPED_DATASOURCES: ReadonlyMap<string, ScopeColumn> = new Map([
 	]),
 	...column("resource", [
 		"logs",
+		"metric_resources",
 		"metrics_exponential_histogram",
 		"metrics_gauge",
 		"metrics_histogram",

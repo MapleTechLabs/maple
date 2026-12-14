@@ -1588,15 +1588,17 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 	),
 	...Arr.map(
 		[
-			["sum", "sum", undefined],
-			["histogram of one service", "histogram", "api"],
+			["sum", "sum", undefined, undefined],
+			["histogram of one service", "histogram", "api", undefined],
+			// 2026-01-01 11:00 to 12:00 UTC: the two hours the catalog could not name.
+			["sum, unknown hours only", "sum", undefined, { fromSec: 1767265200, toSec: 1767268800 }],
 		] as const,
-		([label, metricType, serviceName]): BuilderFixture => ({
+		([label, metricType, serviceName, unknownHours]): BuilderFixture => ({
 			module: "metrics",
 			name: "metricTemporalityRawQuery",
 			label,
 			compile: () =>
-				CH.compileUnsafe(CH.metricTemporalityRawQuery({ metricType, serviceName }), {
+				CH.compileUnsafe(CH.metricTemporalityRawQuery({ metricType, serviceName, unknownHours }), {
 					...window,
 					metricName: "http.server.request.duration",
 				}),

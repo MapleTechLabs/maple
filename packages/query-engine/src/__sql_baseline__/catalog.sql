@@ -6971,7 +6971,7 @@ SELECT
         ORDER BY lastSeen DESC
         FORMAT JSON
 
--- builder:metrics:listMetricsWithTemporalityQuery:one metric  [f299613b]
+-- builder:metrics:listMetricsWithTemporalityQuery:one metric  [8ed8cfa2]
 SELECT
           metric_catalog.MetricName AS metricName,
           metric_catalog.MetricType AS metricType,
@@ -6983,7 +6983,9 @@ SELECT
           max(metric_catalog.LastSeen) AS lastSeen,
           any(metric_catalog.IsMonotonic) AS isMonotonic,
           groupBitOr(Temporalities) AS temporalities,
-          toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown
+          toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown,
+          toUnixTimestamp(minIf(Hour, Temporalities = 0)) AS unknownFromSec,
+          toUnixTimestamp(maxIf(Hour, Temporalities = 0)) AS unknownToSec
         FROM metric_catalog
         WHERE metric_catalog.OrgId = 'org_sql_catalog'
           AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
@@ -6996,7 +6998,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:metrics:listMetricsWithTemporalityQuery:org-wide  [fd0066bc]
+-- builder:metrics:listMetricsWithTemporalityQuery:org-wide  [a773dabd]
 SELECT
           metric_catalog.MetricName AS metricName,
           metric_catalog.MetricType AS metricType,
@@ -7008,7 +7010,9 @@ SELECT
           max(metric_catalog.LastSeen) AS lastSeen,
           any(metric_catalog.IsMonotonic) AS isMonotonic,
           groupBitOr(Temporalities) AS temporalities,
-          toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown
+          toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown,
+          toUnixTimestamp(minIf(Hour, Temporalities = 0)) AS unknownFromSec,
+          toUnixTimestamp(maxIf(Hour, Temporalities = 0)) AS unknownToSec
         FROM metric_catalog
         WHERE metric_catalog.OrgId = 'org_sql_catalog'
           AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
@@ -7213,6 +7217,18 @@ SELECT
           AND metrics_sum.MetricName = 'http.server.request.duration'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+        FORMAT JSON
+
+-- builder:metrics:metricTemporalityRawQuery:sum, unknown hours only  [9f2dfebc]
+SELECT
+          groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0))) AS temporalities
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName = 'http.server.request.duration'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (metrics_sum.TimeUnix >= fromUnixTimestamp(1767265200))
+          AND (metrics_sum.TimeUnix < fromUnixTimestamp(1767272400))
         FORMAT JSON
 
 -- builder:person-properties:personPropertyKeysQuery:user  [2e94188c]
@@ -9685,7 +9701,7 @@ SELECT
         LIMIT 1001
         FORMAT JSON
 
--- builder:promql:promqlSelectorQuery:target_info  [f90ba6b0]
+-- builder:promql:promqlSelectorQuery:target_info  [c3d731e8]
 SELECT
           (toString(buckets.sk)) AS series,
           any(buckets.MetricName) AS metricName,
@@ -9868,6 +9884,12 @@ SELECT
         WHERE metric_resources.OrgId = 'org_sql_catalog'
           AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
           AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
           AND (bitAnd(Flags, 1) = 0)
         GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
 UNION ALL
@@ -9889,6 +9911,12 @@ SELECT
         WHERE metric_resources.OrgId = 'org_sql_catalog'
           AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
           AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
           AND (bitAnd(Flags, 1) = 0)
         GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
 UNION ALL
@@ -9910,6 +9938,12 @@ SELECT
         WHERE metric_resources.OrgId = 'org_sql_catalog'
           AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
           AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
           AND (bitAnd(Flags, 1) = 0)
         GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
 UNION ALL
@@ -9931,6 +9965,12 @@ SELECT
         WHERE metric_resources.OrgId = 'org_sql_catalog'
           AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
           AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
           AND (bitAnd(Flags, 1) = 0)
         GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
 ) AS resources

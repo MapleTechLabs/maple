@@ -530,6 +530,21 @@ describe("migration 0080: catalog temporality, metric_resources and the discover
 		expect(migration_0080_metric_catalog_key_rollups.requiredForIngest).toBe(false)
 	})
 
+	// Each statement is a durable step: a stall between a drop and its create leaves that view
+	// missing, and points ingested meanwhile never reach its target.
+	it("recreates each view in the step right after its drop, and fails the apply when a step fails", () => {
+		const dropped = Arr.flatMap(statements, (stmt, index) =>
+			Str.startsWith("DROP VIEW IF EXISTS ")(stmt)
+				? [{ view: Str.replace("DROP VIEW IF EXISTS ", "")(stmt), next: statements[index + 1] ?? "" }]
+				: [],
+		)
+		expect(dropped).toHaveLength(18)
+		for (const { view, next } of dropped) {
+			expect(next, view).toMatch(new RegExp(`^CREATE MATERIALIZED VIEW IF NOT EXISTS ${view} TO `))
+		}
+		expect(migrationFailureIsSkippable(migration_0080_metric_catalog_key_rollups)).toBe(false)
+	})
+
 	it("drops each view it creates first, and creates metric_resources before the views that read or write it", () => {
 		const drops = Arr.map(
 			Arr.filter(statements, (stmt) => Str.startsWith("DROP VIEW IF EXISTS ")(stmt)),

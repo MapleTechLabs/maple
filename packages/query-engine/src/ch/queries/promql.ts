@@ -328,10 +328,8 @@ const bucketsEndMs = () => sql(T.int64)`${bucketFloorMs("endMs")} + ${RESOURCE_B
 
 /**
  * The bucket from which `metric_resources` holds every report of this org: the one after its views
- * first wrote a row (insert time, so a late point with an old timestamp cannot pull it back over
- * buckets the table only partly holds). No rows means no coverage. Only a day before the range is
- * consulted: an org with rows that day gets the same answer, one without starts coverage later,
- * which moves buckets to raw points but never counts one twice.
+ * first wrote a row, by insert time. No rows means no coverage. Only the day before the range is
+ * read: an org without rows that day starts coverage later, which moves buckets to raw points.
  */
 const resourceCoverageStart = () =>
 	subqueryExpr(
@@ -394,6 +392,11 @@ const rawResources = (tableName: PromqlMetricTable, rollup: boolean) =>
 			sql.cond`${$.TimeUnix} >= fromUnixTimestamp64Milli(${firstBucketMs()})`,
 			sql.cond`${$.TimeUnix} < fromUnixTimestamp64Milli(${bucketsEndMs()})`,
 			rollup ? sql.cond`${$.TimeUnix} < ${resourceCoverageStart()}` : undefined,
+			// Coverage from before the range leaves nothing to read here. The two `TimeUnix` bounds
+			// then contradict, which a part's min and max cannot show; this constant opens no part.
+			rollup
+				? sql.cond`${resourceCoverageStart()} > toDateTime(intDiv(${firstBucketMs()}, 1000))`
+				: undefined,
 			sql.cond`bitAnd(Flags, 1) = 0`,
 		])
 		.groupBy("ServiceName", "Job", "Instance", "ResourceAttributes", "bucket")
@@ -459,9 +462,8 @@ const targetInfoBuckets = (opts: PromqlSelectorOpts) =>
 		.groupBy("service", "labels", "bucket")
 
 /**
- * `target_info` as scan rows: value 1 for each resource at its first and its last report of every
- * 5 minutes, in any metric table. That is Prometheus' lookback, so the series is present at
- * exactly the instants a sample per report would make it. Its labels travel as datapoint
+ * `target_info` as scan rows: value 1 for each resource at its first and last report of every
+ * 5 minutes (Prometheus' lookback), in any metric table. Its labels travel as datapoint
  * attributes, so the stages after read it like a gauge.
  */
 const targetInfoScanQuery = (opts: PromqlSelectorOpts) =>

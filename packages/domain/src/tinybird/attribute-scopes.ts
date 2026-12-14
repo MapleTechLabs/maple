@@ -23,3 +23,23 @@ export const RESOURCE_ATTRIBUTE_SCOPES = {
 	logs: ATTRIBUTE_SCOPES.logResource,
 	metrics: ATTRIBUTE_SCOPES.metricResource,
 } as const satisfies Record<AttributeSignal, AttributeScope>
+
+/**
+ * Resource keys whose value names one instance (a pod, a container, a process). The `log_resource`
+ * and `metric_resource` value rollups leave them out: an agent reports a resource per pod, so each
+ * would add a row per pod and hour. The keys rollup still lists them.
+ */
+export const PER_INSTANCE_RESOURCE_KEYS = {
+	/** The key's last segment: `k8s.pod.uid`, `k8s.pod.ip`, `host.mac`, `process.pid`, `k8s.pod.start_time`. */
+	lastSegments: ["uid", "ip", "mac", "pid", "parent_pid", "start_time"],
+	/** `container.name` is the runtime's name of one container; `k8s.container.name` (the pod spec's) stays. */
+	names: [
+		"k8s.pod.name",
+		"k8s.pod.hostname",
+		"k8s.job.name",
+		"k8s.replicaset.name",
+		"container.name",
+		"process.creation.time",
+		"faas.instance",
+	],
+} as const

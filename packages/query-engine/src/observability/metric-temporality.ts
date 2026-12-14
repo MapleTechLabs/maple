@@ -26,8 +26,8 @@ const unionMasks = (masks: ReadonlyArray<number>): number =>
 
 /**
  * The temporalities one metric reported with. The catalog answers when every hour in range names
- * one; otherwise (hours written before migration 0080, a cluster without it, a metric the catalog
- * does not list) the metric's raw points are read too.
+ * one. Otherwise the metric's raw points are read too: those of the hours it cannot name, or of
+ * the whole window when it lists nothing (a cluster without migration 0080, an unlisted metric).
  */
 export const metricTemporality = Effect.fn("Observability.metricTemporality")(function* (
 	input: MetricTemporalityInput,
@@ -57,15 +57,24 @@ export const metricTemporality = Effect.fn("Observability.metricTemporality")(fu
 		)
 		.pipe(Effect.catchIf(isMissingWarehouseColumn("Temporalities"), () => Effect.succeed([])))
 	const known = unionMasks(Arr.map(catalog, (row) => row.temporalities))
+	const unknown = Arr.filter(catalog, (row) => row.temporalityUnknown !== 0)
 	// Every hour in range names its temporality: the catalog is the whole answer.
-	if (Arr.isReadonlyArrayNonEmpty(catalog) && Arr.every(catalog, (row) => row.temporalityUnknown === 0)) {
+	if (Arr.isReadonlyArrayNonEmpty(catalog) && !Arr.isReadonlyArrayNonEmpty(unknown)) {
 		return {
 			temporalities: metricTemporalities(known),
 			source: "catalog",
 		} satisfies MetricTemporalityResult
 	}
+	// The known hours are answered above, so the raw read takes the unknown ones only: the span
+	// from the first to the last, across the metric's services.
+	const unknownHours = Arr.isReadonlyArrayNonEmpty(unknown)
+		? {
+				fromSec: Num.ReducerMin.combineAll(Arr.map(unknown, (row) => row.unknownFromSec)),
+				toSec: Num.ReducerMax.combineAll(Arr.map(unknown, (row) => row.unknownToSec)),
+			}
+		: undefined
 	const raw = yield* executor.compiledQuery(
-		CH.compile(CH.metricTemporalityRawQuery({ metricType, serviceName: input.service }), {
+		CH.compile(CH.metricTemporalityRawQuery({ metricType, serviceName: input.service, unknownHours }), {
 			...params,
 			metricName: input.metricName,
 		}),

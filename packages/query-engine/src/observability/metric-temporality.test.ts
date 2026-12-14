@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, String as Str } from "effect"
+import { Effect, Number as Num, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
 import { WarehouseSchemaDriftError } from "@maple/domain/http/warehouse-errors"
 import { compiledQueryOf } from "../execution/compiled-input"
@@ -10,7 +10,16 @@ const timeRange = { startTime: "2026-04-01 00:00:00", endTime: "2026-04-02 00:00
 
 type Rows = ReadonlyArray<Record<string, unknown>>
 
-const catalogRow = (temporalities: number, temporalityUnknown: number) => ({
+/** 2026-04-01 01:00:00 UTC, an hour of the window, in epoch seconds. */
+const HOUR_ONE_SEC = 1_775_005_200
+const HOUR_SEC = 3600
+
+/** A catalog row; `unknown` is the first and last hour (epoch seconds) that names no temporality. */
+const catalogRow = (
+	temporalities: number,
+	temporalityUnknown: number,
+	unknown: readonly [fromSec: number, toSec: number] = [0, 0],
+) => ({
 	metricName: "jobs.processed",
 	metricType: "sum",
 	serviceName: "api",
@@ -22,18 +31,22 @@ const catalogRow = (temporalities: number, temporalityUnknown: number) => ({
 	isMonotonic: 1,
 	temporalities,
 	temporalityUnknown,
+	unknownFromSec: unknown[0],
+	unknownToSec: unknown[1],
 })
 
-/** Answers the catalog read and the raw read, recording which ran. */
+/** Answers the catalog read and the raw read, recording which ran and the raw read's statement. */
 const executor = (
 	reads: Array<"catalog" | "raw">,
 	answers: { readonly catalog: Rows | "missing column"; readonly raw?: Rows },
+	rawSql: Array<string> = [],
 ): WarehouseExecutorApi => ({
 	orgId: OrgId.make("org_test"),
 	compiledQuery: (compiled) => {
 		const query = compiledQueryOf(compiled)
 		const catalog = Str.includes("FROM metric_catalog")(query.sql)
 		reads.push(catalog ? "catalog" : "raw")
+		if (!catalog) rawSql.push(query.sql)
 		if (catalog && answers.catalog === "missing column") {
 			return Effect.fail(
 				new WarehouseSchemaDriftError({
@@ -53,9 +66,10 @@ const read = (
 	reads: Array<"catalog" | "raw">,
 	answers: Parameters<typeof executor>[1],
 	metricType: "sum" | "gauge" = "sum",
+	rawSql: Array<string> = [],
 ) =>
 	metricTemporality({ metricName: "jobs.processed", metricType, timeRange }).pipe(
-		Effect.provideService(WarehouseExecutor, executor(reads, answers)),
+		Effect.provideService(WarehouseExecutor, executor(reads, answers, rawSql)),
 	)
 
 describe("metricTemporality", () => {
@@ -73,11 +87,42 @@ describe("metricTemporality", () => {
 		Effect.gen(function* () {
 			const reads: Array<"catalog" | "raw"> = []
 			const result = yield* read(reads, {
-				catalog: [catalogRow(2, 1)],
+				catalog: [catalogRow(2, 1, [HOUR_ONE_SEC, HOUR_ONE_SEC])],
 				raw: [{ temporalities: 1 }],
 			})
 			assert.deepStrictEqual(result, { temporalities: ["delta", "cumulative"], source: "raw" })
 			assert.deepStrictEqual(reads, ["catalog", "raw"])
+		}),
+	)
+
+	it.effect("reads raw points of the unknown hours only, not of the whole window", () =>
+		Effect.gen(function* () {
+			const rawSql: Array<string> = []
+			// Two services: one names every hour, the other misses hours one and three of the day.
+			const lastUnknown = Num.sum(HOUR_ONE_SEC, Num.multiply(2, HOUR_SEC))
+			yield* read(
+				[],
+				{
+					catalog: [catalogRow(2, 0), catalogRow(2, 1, [HOUR_ONE_SEC, lastUnknown])],
+					raw: [{ temporalities: 2 }],
+				},
+				"sum",
+				rawSql,
+			)
+			assert.strictEqual(rawSql.length, 1)
+			const [sql = ""] = rawSql
+			// From the first unknown hour to the end of the last one, across the services.
+			assert.include(sql, `metrics_sum.TimeUnix >= fromUnixTimestamp(${HOUR_ONE_SEC})`)
+			assert.include(sql, `metrics_sum.TimeUnix < fromUnixTimestamp(${Num.sum(lastUnknown, HOUR_SEC)})`)
+		}),
+	)
+
+	it.effect("reads the whole window when the catalog lists nothing to bound it by", () =>
+		Effect.gen(function* () {
+			const rawSql: Array<string> = []
+			yield* read([], { catalog: [], raw: [] }, "sum", rawSql)
+			assert.strictEqual(rawSql.length, 1)
+			assert.notInclude(rawSql[0] ?? "", "fromUnixTimestamp(")
 		}),
 	)
 
