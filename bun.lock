@@ -568,6 +568,7 @@
     },
     "lib/oracle": {
       "name": "@maple/oracle",
+      "version": "0.0.0",
       "dependencies": {
         "@anomaly/tear": "0.3.1",
         "@effect/vitest": "catalog:effect",
