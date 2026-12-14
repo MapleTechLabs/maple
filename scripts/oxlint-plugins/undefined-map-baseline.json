@@ -315,8 +315,6 @@
 	"packages/alchemy-maple/src/UptimeMonitor.ts": 1,
 	"packages/alchemy-maple/test/engine.test.ts": 1,
 	"packages/auth/src/index.ts": 4,
-	"packages/backend/src/dashboard-templates/helpers.ts": 1,
-	"packages/backend/src/dashboard-templates/infrastructure/gcp.ts": 1,
 	"packages/backend/src/http/rendered-failure.ts": 2,
 	"packages/backend/src/platform/Apns.ts": 8,
 	"packages/backend/src/platform/email-sender.ts": 2,

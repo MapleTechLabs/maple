@@ -49,6 +49,7 @@
 		"./anomalies": "./src/anomalies.ts",
 		"./api-keys": "./src/api-keys.ts",
 		"./cancellation-review": "./src/cancellation-review.ts",
+		"./dashboard-templates/*": "./src/dashboard-templates/*.ts",
 		"./dashboard-shares": "./src/dashboard-shares.ts",
 		"./electric-shapes": "./src/electric-shapes.ts",
 		"./error-issue-lifecycle": "./src/error-issue-lifecycle.ts",

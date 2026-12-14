@@ -10,8 +10,8 @@ import {
 	paramKey,
 	paramValue,
 	templateId,
-} from "@maple/backend/dashboard-templates/helpers"
-import type { TemplateDefinition, WidgetDef } from "@maple/backend/dashboard-templates/types"
+} from "./helpers"
+import type { TemplateDefinition, WidgetDef } from "./types"
 import { Number as Num, Array as Arr, Option } from "effect"
 
 // The Cloud Monitoring poller (GcpMetricsService) stores the metrics in `GCP_METRIC_GROUPS` at
@@ -483,7 +483,7 @@ export const gcpTemplate: TemplateDefinition = {
 					label: "Project",
 					attributeKey: "cloud.account.id",
 					groups: GCP_METRIC_GROUPS,
-					...(projectId === undefined ? undefined : { defaultValue: projectId }),
+					...(projectId && { defaultValue: projectId }),
 				}),
 				resourceVariable({
 					name: "region",
