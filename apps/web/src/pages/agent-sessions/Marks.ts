@@ -56,7 +56,10 @@ export const ModelLabel = <M>(
 				size: options.size ?? 13,
 				className: "shrink-0",
 				style: Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(color), (color) => ({ color })),
+					Option.map(Option.fromUndefinedOr(color), (color) => ({
+						"--model-brand": color,
+						color: "var(--model-brand)",
+					})),
 				),
 			}).attr("aria-hidden", "true"),
 			Typography(h, { truncate: true, className: "min-w-0" }).children(options.detected.displayName),

@@ -18,7 +18,6 @@ import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { AwsSetupMethod } from "../../infra-integrations/model/aws/integration/aws"
@@ -235,7 +234,7 @@ const ConnectionCard = (
 		disconnect: null,
 		brand: BRAND,
 		title: connection.account_id,
-		titleClassName: typographyClass({ mono: true }),
+		monoTitle: true,
 		badge: Badge(h, { variant: CONDITION_VARIANT[condition] }).children(AWS_CONDITION_LABEL[condition]),
 		summary: null,
 		body: [

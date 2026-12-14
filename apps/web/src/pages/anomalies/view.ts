@@ -96,7 +96,7 @@ export const HeaderActions = (
 	return HStack(h, { gap: "2" }).children(
 		Badge(h, {
 			variant: "outline",
-			className: isStale ? SEVERITY_TONE.resolved.badge : tone.badge,
+			softTone: isStale ? SEVERITY_TONE.resolved.tone : tone.tone,
 		}).children(
 			isOpen && !isStale
 				? HStack(h, { gap: "1.5", as: "span" }).children(

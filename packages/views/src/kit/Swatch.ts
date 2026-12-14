@@ -24,9 +24,9 @@ export const Swatch = <M>(h: Html.H<M>, options: SwatchOptions = {}) =>
 		style:
 			options.color === undefined
 				? undefined
-				: styleText(
-						options.dashed === true
-							? { "border-color": options.color }
-							: { "background-color": options.color },
-					),
+				: styleText({
+						"--series-color": options.color,
+						[options.dashed === true ? "border-color" : "background-color"]:
+							"var(--series-color)",
+					}),
 	})

@@ -16,8 +16,18 @@ checked separately. A row that switches to a grid can stay a raw element.
 Keep Tailwind utilities whole. For example, choose `active ? "bg-primary" : "bg-muted"` instead
 of interpolating a colour into a utility name. `maple/no-dynamic-utility` flags common utility
 names built from fragments, even when the suffix is unknown. Lint never runs application code.
-Values supplied entirely at runtime, complex functions and expressions beyond the static
-analysis limits still need review.
+
+For values known only when a view runs, the Vite plugin in `scripts/ui-runtime-plugin.mjs`
+checks classes and inline styles in development and Vitest. It checks Effect UI builder arguments,
+kit overrides and direct DOM writes against the shared token, motion and appearance rules. A
+violation fails the test after the view finishes rendering. Development logs the source location and
+rule once without printing runtime data. Production builds omit the plugin.
+
+Exercise each relevant state in a scene or browser test. The runtime checks see only paths that
+run. Source rules still decide whether every branch can use a stack or typography component.
+Keep colours that represent data in the dedicated chart, picker, model-brand or public-page
+preview properties. Ordinary UI colours, including fixed vendor marks, use the theme tokens.
+`bun run check:tokens` also compares all 48 service identity colours to their canvas fallbacks.
 
 For stylesheets, `bun run ui:css:check` checks colours, shadows, radii, tracking, weights and explicit
 motion durations. The 300 ms limit applies to UI motion. Delays and looping loaders are separate.

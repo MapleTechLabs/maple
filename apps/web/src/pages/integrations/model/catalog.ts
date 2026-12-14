@@ -82,7 +82,7 @@ export const chatEntry = (manifest: ChatConnectorManifest): CatalogEntry => ({
 	name: manifest.name,
 	description: manifest.description,
 	icon: { _tag: "Manifest", icon: manifest.icon },
-	accent: manifest.accent,
+	accent: `var(--brand-${manifest.id}, currentColor)`,
 	category: "notifications",
 })
 

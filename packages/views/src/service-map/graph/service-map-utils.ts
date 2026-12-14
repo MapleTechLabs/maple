@@ -119,14 +119,14 @@ export interface ServiceNodeData {
 }
 
 const PLATFORM_COLORS: Record<ServicePlatform | "unknown", string> = {
-	kubernetes: "oklch(0.62 0.16 250)",
+	kubernetes: "var(--map-kubernetes)",
 	cloudflare: CLOUDFLARE_COLOR,
-	gcp: "oklch(0.63 0.2 27)",
+	gcp: "var(--map-gcp)",
 	// Vercel's mark is monochrome; a cool violet keeps it apart from "unknown"'s slate.
-	vercel: "oklch(0.6 0.16 300)",
-	lambda: "oklch(0.7 0.18 60)",
-	web: "oklch(0.65 0.15 145)",
-	unknown: "oklch(0.55 0.02 270)",
+	vercel: "var(--map-vercel)",
+	lambda: "var(--map-lambda)",
+	web: "var(--map-web)",
+	unknown: "var(--map-unknown)",
 } satisfies Record<ServicePlatform | "unknown", string>
 
 export function getPlatformColor(platform: ServicePlatform | undefined): string {
@@ -163,7 +163,7 @@ export function getServiceMapNodeColor(
 		// Match the dotted namespace box's hue so the collapsed node reads as
 		// "that box, folded up" — except in health mode, where health wins.
 		if (mode === "health") return getHealthColor(data.errorRate)
-		return `oklch(0.66 0.12 ${getValueHue(data.label) ?? 0})`
+		return `oklch(from var(--map-namespace) l c ${getValueHue(data.label) ?? 0})`
 	}
 	switch (mode) {
 		case "health":

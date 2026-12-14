@@ -66,6 +66,7 @@ export const AuthorLabel = <M>(h: Html.H<M>, login: string, className?: string, 
 export type LinkOptions = Readonly<{
 	scope?: LinkScope | undefined
 	/** On the link: width and type size. */
+	size?: "xs" | "base" | undefined
 	className?: string | undefined
 }>
 
@@ -73,6 +74,7 @@ export type LinkOptions = Readonly<{
 export const AuthorLink = <M>(h: Html.H<M>, login: string, options: LinkOptions = {}) =>
 	TextLink(h, {
 		href: authorHref(login, options.scope),
+		size: options.size,
 		tone: "inherit",
 		className: cn("min-w-0", options.className),
 	}).children(AuthorLabel(h, login, "max-w-full"))

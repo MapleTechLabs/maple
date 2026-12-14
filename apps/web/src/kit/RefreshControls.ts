@@ -69,7 +69,7 @@ export const RefreshControls = <M>(h: Html.H<M>, options: RefreshControlsOptions
 										{
 											variant: "outline",
 											size: "sm",
-											className: splitButtonClass("tail", "outline"),
+											split: "tail",
 										},
 										[
 											h.span

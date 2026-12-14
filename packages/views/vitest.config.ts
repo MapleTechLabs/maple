@@ -1,9 +1,11 @@
+import { uiRuntimeChecks } from "../../scripts/ui-runtime-plugin.mjs"
 import { playwright } from "@vitest/browser-playwright"
 import { configDefaults, defineConfig } from "vitest/config"
 
 const exclude = [...configDefaults.exclude, "**/.claude/**", "**/.context/**", "**/worktrees/**"]
 
 export default defineConfig({
+	plugins: [uiRuntimeChecks({ test: true })],
 	resolve: { tsconfigPaths: true },
 	test: {
 		projects: [

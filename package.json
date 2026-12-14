@@ -95,6 +95,7 @@
 		"alchemy": "catalog:alchemy",
 		"effect": "catalog:effect",
 		"knip": "^6.53.0",
+		"magic-string": "0.30.21",
 		"oxc-parser": "0.161.0",
 		"oxfmt": "^0.82.0",
 		"oxlint": "1.95.0",

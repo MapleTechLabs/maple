@@ -40,7 +40,10 @@ const SliceTooltipBody = <M>(h: Html.H<M>, slice: PieSlice, unit: string | undef
 		}).children(
 			h.span.attrs({
 				class: "size-1.5 rounded-full",
-				style: styleText({ "background-color": slice.color }),
+				style: styleText({
+					"--series-color": slice.color,
+					"background-color": "var(--series-color)",
+				}),
 			}),
 			h.span.children(slice.name),
 			(slice.collapsedCount ?? 0) > 0 &&

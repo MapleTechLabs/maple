@@ -21,6 +21,7 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/kit/icon.helpers"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import { countryFlag, countryName } from "../../analytics/model/labels"
@@ -58,8 +59,10 @@ const value = (h: H, text: string, options: Readonly<{ isMono?: boolean; classNa
 export const copy = (h: H, key: string, text: string, label: string, className = "ml-1 size-5 shrink-0") =>
 	CopyButton(h, { key, props: { value: text, label, iconSize: 12, className } })
 
-const link = (h: H, href: string, text: string, className: string, tooltip: string) =>
-	h.a.attrs({ href, class: className, ...tooltipTrigger(tooltip) }).children(text)
+const link = (h: H, href: string, text: string, isMono: boolean, tooltip: string) =>
+	TextLink(h, { href, isMono, size: "xs", weight: "normal", className: "block truncate" })
+		.attrs(tooltipTrigger(tooltip))
+		.children(text)
 
 const stat = (h: H, iconName: IconName, label: string, count: number, isDanger = false) =>
 	VStack(h, {
@@ -202,7 +205,7 @@ const identity = (h: H, session: ReplayDetail) => {
 							h,
 							hrefOf(AppRoute.Replays({ search: { userId } })),
 							userId,
-							"truncate font-mono text-xs text-primary underline-offset-2 hover:underline active:underline",
+							true,
 							"All sessions from this user",
 						),
 						copy(h, "userId", userId, "User ID"),
@@ -212,7 +215,7 @@ const identity = (h: H, session: ReplayDetail) => {
 							h,
 							sessionUserHref(userId, session),
 							"Open user page",
-							"truncate text-xs text-primary underline-offset-2 hover:underline active:underline",
+							false,
 							"Everything Maple holds for this user: sessions, events and MCP sessions",
 						),
 					]),
@@ -234,7 +237,7 @@ const identity = (h: H, session: ReplayDetail) => {
 										h,
 										hrefOf(AppRoute.Replays({ search: { group: groupName } })),
 										groupName,
-										"truncate text-xs text-primary underline-offset-2 hover:underline active:underline",
+										false,
 										"All sessions from this group",
 									)
 								: value(h, groupId, { isMono: true, className: "truncate" }),
@@ -412,7 +415,7 @@ export const sessionTab = (h: H, model: SessionView, session: ReplayDetail) =>
 							h,
 							hrefOf(AppRoute.Replays({ search: { visitorId: session.visitorId } })),
 							shortId(session.visitorId, "generic", { ellipsis: true }),
-							"truncate font-mono text-xs text-primary underline-offset-2 hover:underline active:underline",
+							true,
 							"All sessions from this visitor",
 						),
 					]),

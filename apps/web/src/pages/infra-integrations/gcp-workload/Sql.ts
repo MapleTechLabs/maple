@@ -15,7 +15,6 @@ import { cn } from "@maple/ui/lib/utils"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { AppRoute, hrefOf } from "../../../route"
-import { textLinkClass } from "@maple/views/kit/text-link.helpers"
 import { ColumnHead, DataTable, NUMERIC_CELL } from "../../../kit/DataTable"
 import { WorkloadMessage as Message } from "./def"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -31,7 +30,7 @@ import { Meter } from "@maple/views/kit/Meter"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { TextLinkButton } from "@maple/views/kit/TextLink"
+import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 
 type H = Html.H<Message>
@@ -269,21 +268,20 @@ export const AppWaitCallout = (
 			}).children(
 				Figure(h, formatLatency(wait.appP95Ms), "app p95", "text-severity-error"),
 				Figure(h, formatLatency(wait.dbP95Ms), "database"),
-				h.a
-					.class(textLinkClass("primary", true, "ml-auto text-xs @2xl:ml-0"))
-					.attr(
-						"href",
-						hrefOf(
-							AppRoute.Traces({
-								search: {
-									...timeSearch,
-									services: [wait.service],
-									minDurationMs: Num.round(wait.appP95Ms, 0),
-								},
-							}),
-						),
-					)
-					.children("Slow traces"),
+				TextLink(h, {
+					isMono: true,
+					size: "xs",
+					className: "ml-auto @2xl:ml-0",
+					href: hrefOf(
+						AppRoute.Traces({
+							search: {
+								...timeSearch,
+								services: [wait.service],
+								minDurationMs: Num.round(wait.appP95Ms, 0),
+							},
+						}),
+					),
+				}).children("Slow traces"),
 			),
 		),
 	)

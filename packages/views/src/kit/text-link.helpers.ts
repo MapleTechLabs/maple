@@ -9,7 +9,7 @@ import { cn } from "@maple/ui/lib/utils"
 // renders an anchor, an `onClick` a button. A truncating link takes `block truncate` in `className`.
 
 export type TextLinkTone = "primary" | "muted" | "subtle" | "faint" | "foreground" | "error" | "inherit"
-export type TextLinkSize = "inherit" | "ui" | "sm" | "xs" | "2xs" | "3xs" | "caption"
+export type TextLinkSize = "inherit" | "ui" | "base" | "sm" | "xs" | "2xs" | "3xs" | "caption"
 export type TextLinkWeight = "normal" | "medium"
 
 const BASE =
@@ -30,6 +30,7 @@ const TONE = {
 const SIZE = {
 	inherit: "",
 	ui: "text-ui",
+	base: "text-base",
 	sm: "text-sm",
 	xs: "text-xs",
 	"2xs": "text-2xs",

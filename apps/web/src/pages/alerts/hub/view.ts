@@ -4,12 +4,10 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
-import { cn } from "@maple/ui/lib/utils"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Menu } from "@maple/views/kit/Menu"
 import { type MenuEntry, type MenuItemEntry, MenuView } from "@maple/views/kit/MenuView"
-import { splitButtonClass } from "@maple/views/kit/SplitButton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Option } from "effect"
@@ -97,7 +95,7 @@ const NewRuleButton = (h: H, s: HubState) =>
 			{
 				size: "sm",
 				href: createHref({ serviceName: s.props.search.serviceName }),
-				className: splitButtonClass("lead"),
+				split: "lead",
 			},
 			[Icon(h, "PlusIcon"), "New rule"],
 		),
@@ -150,11 +148,9 @@ const NewRuleButton = (h: H, s: HubState) =>
 							.children(
 								...withTrigger(
 									trigger(
-										Button(
-											h,
-											{ size: "sm", className: cn(splitButtonClass("tail"), "px-2") },
-											[Icon(h, "ChevronDownIcon", { className: "size-3.5" })],
-										),
+										Button(h, { size: "sm", split: "tail", className: "px-2" }, [
+											Icon(h, "ChevronDownIcon", { className: "size-3.5" }),
+										]),
 									).attr("aria-label", "More rule types"),
 								),
 							),

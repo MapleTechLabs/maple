@@ -370,7 +370,7 @@ jobs:
 
                   - name: Test dashboard kit lint rules
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun test scripts/oxlint-plugins/ui-kit-rules.test.ts scripts/oxlint-plugins/systomic-rules.test.ts scripts/oxlint-plugins/kit-disable.test.ts scripts/ui-css.test.ts
+                    run: bun test scripts/oxlint-plugins/ui-kit-rules.test.ts scripts/oxlint-plugins/systomic-rules.test.ts scripts/oxlint-plugins/kit-disable.test.ts scripts/ui-css.test.ts scripts/ui-runtime.test.ts
 
                   # Oxlint reads no CSS. Check the dashboard stylesheets separately.
                   - name: Validate dashboard CSS

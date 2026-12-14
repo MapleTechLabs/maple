@@ -89,7 +89,7 @@ export const badgeVariants = variants(
 			textTone: TONE_TEXT,
 			textSize: { xs: "text-xs" },
 			/** A tinted tag or outline keeps the variant's shape and edge. */
-			softTone: TONE_SOFT,
+			softTone: { ...TONE_SOFT, throughput: "bg-chart-throughput/15 text-chart-throughput" },
 		},
 	},
 )

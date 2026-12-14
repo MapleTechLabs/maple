@@ -155,7 +155,12 @@ const OptionIcon = <M>(h: Html.H<M>, config: FilterSectionConfig<M>, name: strin
 		const color = config.getOptionIconColor?.(name)
 		return Icon(h, iconName, {
 			className: cn("size-3.5 shrink-0", isExcluded && "opacity-40"),
-			style: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(color), (color) => ({ color }))),
+			style: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(color), (color) => ({
+					"--model-brand": color,
+					color: "var(--model-brand)",
+				})),
+			),
 		})
 	}
 	return config.renderOptionIcon?.(name) ?? false

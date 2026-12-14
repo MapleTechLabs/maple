@@ -19,7 +19,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { textLinkClass } from "@maple/views/kit/text-link.helpers"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { gcpQueryInsightsConsoleUrl, gcpSqlEngine, gcpSqlSize } from "../model/gcp/cloud-sql-signals"
@@ -498,10 +498,8 @@ const databasesFooter = (h: H, rows: ReadonlyArray<GcpDatabaseRow>): ReadonlyArr
 			),
 			HStack(h, { align: "stretch", wrap: true, as: "span", className: "gap-x-4" }).children(
 				...Arr.map(off, (row) =>
-					h.a
-						.class(textLinkClass())
+					TextLink(h, { href: gcpQueryInsightsConsoleUrl(row.project ?? "", row.name) })
 						.attrs({
-							href: gcpQueryInsightsConsoleUrl(row.project ?? "", row.name),
 							rel: "noreferrer",
 							target: "_blank",
 						})

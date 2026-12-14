@@ -9,54 +9,10 @@
  *
  * All are ratcheted by `ui-kit-baseline.json` so they land with their burndown.
  */
+import { tokenChecks, KIT_SOURCE, isVisualIdentity, lookOwner, KIT_LOOKS } from "./style-checks.mjs"
 import { classStrings, splitToken } from "./design-rules.mjs"
 import { chainAfter, classArguments, classChunks, classLists, elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
-
-/** Where kit components come from: the shared Effect UI kit and each app's kit. */
-const KIT_SOURCE = /(?:@maple\/views\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
-/**
- * Kit components that own their whole look, by name with a lowercase first letter (`Badge` is
- * `badge`). Wrappers that draw none (`Pressable`, `TruncatedText`, `HStack`, `Typography`) are not
- * checked yet; their className is still layout only.
- */
-const LOOK_OWNERS = new Set([
-	"avatarFallback",
-	"badge",
-	"button",
-	"card",
-	"emptyMessage",
-	"emptyTitle",
-	"eyebrow",
-	"heading",
-	"iconButton",
-	"inlineCode",
-	"linkButton",
-	"meter",
-	"pageTitle",
-	"panel",
-	"sectionHeading",
-	"separator",
-	"sortButton",
-	"tableHead",
-	"textLink",
-])
-
-const TYPE_UTILITY =
-	/^(?:text-(?:4xs|3xs|2xs|xs|sm|base|lg|[2-9]?xl)|font-(?:normal|medium|semibold|bold|mono|sans|prose)|tracking-.+|leading-.+|uppercase|lowercase|normal-case|capitalize)$/
-const RADIUS_SHADOW_UTILITY = /^(?:rounded(?:-.+)?|shadow-.+)$/
-/** `bg-x`, `text-x`, `border-x`, `divide-x`, `ring-x` naming a colour, not a size or side. */
-const COLOR_UTILITY =
-	/^(?:bg-(?!none$|clip-|origin-|repeat|no-repeat|cover$|contain$|fixed$|local$|scroll$|center$|top$|bottom$|left$|right$|linear-|radial-|conic-|\[)|text-(?!left$|right$|center$|start$|end$|justify$|wrap$|nowrap$|balance$|pretty$|ellipsis$|clip$|\[)|border-(?!\d|[trblxyse]$|[trblxyse]-\d|dashed$|dotted$|solid$|double$|none$|hidden$|collapse$|separate$|spacing)|divide-(?!x$|y$|[xy]-|dashed$|dotted$|solid$)|ring-(?!\d|inset$|offset))[a-z]/
-
-const isVisualIdentity = (token) => {
-	const { utility } = splitToken(token)
-	const bare = utility.replace(/^!|!$/g, "")
-	return TYPE_UTILITY.test(bare) || RADIUS_SHADOW_UTILITY.test(bare) || COLOR_UTILITY.test(bare)
-}
-
-const lookOwner = (name) =>
-	LOOK_OWNERS.has(name) || LOOK_OWNERS.has(`${name.charAt(0).toLowerCase()}${name.slice(1)}`)
 
 const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 	description: "A kit component's className places it; its look comes from its options.",
@@ -114,44 +70,6 @@ const stackElement = (context, node) => {
 		lists: classLists(context, classes).map((tokens) => tokens.filter(noVariant)),
 	}
 }
-
-/** A raw element whose classes rebuild a kit look → the kit call that draws it. */
-const KIT_LOOKS = [
-	{
-		kit: "`StatusDot` (kit/StatusDot)",
-		element: /^(span|div)$/,
-		match: (t) =>
-			t.some((x) => /^rounded-(full|dot)$/.test(x)) &&
-			t.some((x) => /^size-(1|1\.5|2|2\.5)$/.test(x)) &&
-			t.some((x) => x.startsWith("bg-")) &&
-			!t.some((x) => /^(absolute|animate-)/.test(x)),
-	},
-	{
-		kit: "`Badge` (kit/Display)",
-		element: /^span$/,
-		match: (t) =>
-			t.some((x) => /^rounded(-|$)/.test(x)) &&
-			t.some((x) => x.startsWith("px-")) &&
-			t.some((x) => /^text-(3xs|2xs)$/.test(x)) &&
-			t.some((x) => /^(bg-|border$)/.test(x)) &&
-			// A label floating over a map or chart, or a dashed placeholder, is not a chip.
-			!t.some((x) => x === "bg-surface-float" || x === "border-dashed"),
-	},
-	{
-		kit: "`ActionBar` (kit/ActionBar)",
-		element: /./,
-		match: (t) =>
-			t.includes("sticky") &&
-			t.some((x) => /^-?bottom-/.test(x)) &&
-			t.some((x) => x === "border-t" || x === "shadow-popup"),
-	},
-	{
-		kit: "`DividedList` (kit/Rule)",
-		element: /./,
-		match: (t) =>
-			t.includes("divide-y") && t.includes("border") && t.some((x) => x.startsWith("rounded")),
-	},
-]
 
 const noHandrolledKitLook = ratcheted("no-handrolled-kit-look", {
 	description: "A kit look is drawn by the kit call, not rebuilt from classes.",
@@ -398,14 +316,14 @@ const surfaceTranslucency = tokenRatchet(
 	"surface-translucency",
 	"A translucent surface is a surface token.",
 	"`{{token}}` hand-picks a see-through surface. Use `bg-surface-well` (an inset well on a card), `bg-surface-float` with `backdrop-blur-sm` (a label over a chart, map or media) `bg-scrim` (behind a dialog) or `bg-scrim-panel` (beside a side panel); a new role gets a new token in tokens.css.",
-	({ utility }) => /^bg-(background|card|popover|sidebar)\/\d+$/.test(utility),
+	tokenChecks.surfaceTranslucency,
 )
 
 const noArbitraryZ = tokenRatchet(
 	"no-arbitrary-z",
 	"Layers come from the z scale.",
 	"`{{token}}` is a hand-picked layer. Use the scale: `z-1`..`z-10` inside a surface, `z-50` dialogs and sheets, `z-55` popovers and tooltips, `z-60` toasts and nested lists.",
-	({ utility }) => /^-?z-\[(?!calc\()/.test(utility),
+	tokenChecks.noArbitraryZ,
 )
 
 const popupRadius = ratcheted("popup-radius", {

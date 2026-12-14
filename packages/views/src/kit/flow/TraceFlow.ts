@@ -282,7 +282,7 @@ const TraceFlowView = (h: H, model: TraceFlowModel, props: TraceFlowProps) => {
 					FlowControls(h, model.canvas, toCanvas),
 					FlowMiniMap(h, model.canvas, placed, {
 						className: "!bg-surface-sunken !border-border",
-						maskColor: "oklch(0.15 0 0 / 0.8)",
+						maskColor: "var(--trace-flow-mask)",
 						nodeColor: minimapColor(graph),
 					}),
 					DotBackground(h, model.canvas, 16, 1),

@@ -76,7 +76,8 @@ const Legend = <M>(h: Html.H<M>, traffic: SupabaseApiTrafficResponse, options: T
 						h.span.attrs({
 							class: "size-2 rounded-xs",
 							style: styleText({
-								"background-color": STATUS_COLORS.get(status) ?? "var(--muted-foreground)",
+								"background-color": "var(--series-color)",
+								"--series-color": STATUS_COLORS.get(status) ?? "var(--muted-foreground)",
 							}),
 						}),
 						`${status} ${formatPercent(share)}`,

@@ -31,7 +31,6 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../kit/docs"
@@ -128,9 +127,8 @@ const recommendationActions = (h: H, ctx: IngestionCtx, issue: V2Recommendation)
 			ctx,
 			"recommendations:triage",
 			{
-				variant: "ghost",
+				variant: "ghost-muted",
 				size: "sm",
-				className: typographyClass({ tone: "muted", hoverTone: "foreground" }),
 				isLoading: isPending,
 			},
 			["Dismiss"],
