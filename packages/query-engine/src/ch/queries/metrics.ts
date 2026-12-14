@@ -31,6 +31,7 @@ import { likeContains } from "../like"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { resolveMetricTable, metricsSelectExprs, timeseriesBucket, wholeRangeEnd } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
+import { DATAPOINT_ATTRIBUTE_SPELLINGS } from "@maple/domain/infra-rollup"
 import { buildAttrFilterCondition, datapointAttributeExpr } from "../../traces-shared"
 import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { finalizeTimeseries } from "./series-cap"
@@ -52,7 +53,9 @@ function resourceFilterConditions(
 function datapointFilterConditions(
 	filters: readonly AttributeFilter[] | undefined,
 ): ReadonlyArray<CH.Condition> {
-	return Arr.map(filters ?? [], (af) => buildAttrFilterCondition(af, "Attributes"))
+	return Arr.map(filters ?? [], (af) =>
+		buildAttrFilterCondition(af, "Attributes", "none", DATAPOINT_ATTRIBUTE_SPELLINGS),
+	)
 }
 
 /** Time aggregations the value tables take; `rate`/`increase` go through `metricsTimeseriesRateQuery`. */

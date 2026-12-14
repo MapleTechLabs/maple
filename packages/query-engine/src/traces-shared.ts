@@ -63,13 +63,13 @@ const RESOURCE_SEMCONV_ALIASES = {
 	"deployment.environment.name": DEPLOYMENT_ENV_KEYS,
 } satisfies Spellings
 
-// Log attributes carry the span keys (`http.*`, `db.*`, `url.*`); datapoint labels the host keys, whose
-// receiver, deprecated and current semconv spellings differ (`state`, `system.cpu.state`, `cpu.mode`).
+// Log attributes carry the span keys (`http.*`, `db.*`, `url.*`); `Attributes` is product-event props as
+// well as datapoint labels, so its host-key spellings are opted into by the metrics reader only.
 const SEMCONV_ALIASES_BY_MAP = {
 	SpanAttributes: SPAN_SEMCONV_ALIASES,
 	LogAttributes: SPAN_SEMCONV_ALIASES,
 	ResourceAttributes: RESOURCE_SEMCONV_ALIASES,
-	Attributes: DATAPOINT_ATTRIBUTE_SPELLINGS,
+	Attributes: {},
 } satisfies Record<AttributeMapName, Spellings>
 
 /** A datapoint label read in every spelling, the typed key first, as a filter on it reads it. */
@@ -195,6 +195,8 @@ export function buildAttrFilterCondition(
 	af: AttributeFilter,
 	mapName: AttributeMapName,
 	requestedIndexMode: AttributeIndexMode = "none",
+	/** Overrides the map's own spellings: metrics pass the host datapoint keys' (`DATAPOINT_ATTRIBUTE_SPELLINGS`). */
+	spellings: Spellings = SEMCONV_ALIASES_BY_MAP[mapName],
 ): CH.Condition {
 	// An `(a OR b)` group. Each member keeps its own exact predicate; the index
 	// prefilters are skipped, since an OR of per-member candidates is no narrower
@@ -203,7 +205,9 @@ export function buildAttrFilterCondition(
 		const { or, ...first } = af
 		// One flat OR: a chained `.or()` per member nests past ClickHouse's max_parser_depth.
 		return CH.or(
-			...Arr.map([first, ...or], (member) => buildAttrFilterCondition(member, mapName, "none")),
+			...Arr.map([first, ...or], (member) =>
+				buildAttrFilterCondition(member, mapName, "none", spellings),
+			),
 		)
 	}
 	const spanField = mapName === "SpanAttributes" ? spanFieldOf(af.key) : Option.none()
@@ -219,7 +223,7 @@ export function buildAttrFilterCondition(
 	// Other maps have no span fields, so their keys are read as written.
 	const attributeKey = mapName === "SpanAttributes" ? attributeOfFilterKey(af.key) : af.key
 	const keys: Arr.NonEmptyReadonlyArray<string> = Option.getOrElse(
-		Rec.get<string, Arr.NonEmptyReadonlyArray<string>>(SEMCONV_ALIASES_BY_MAP[mapName], attributeKey),
+		Rec.get<string, Arr.NonEmptyReadonlyArray<string>>(spellings, attributeKey),
 		() => Arr.of(attributeKey),
 	)
 	const colExpr: CH.Expr<string> = coalescedMapGet(mapExpr, keys)

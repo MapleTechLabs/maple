@@ -967,16 +967,24 @@ const steadyDivisor = ($: DivisorColumns, usageMetric: string, shareMetric: stri
 
 const cpuLimitCoresOf = ($: DivisorColumns) =>
 	steadyDivisor($, "k8s.pod.cpu.usage", "k8s.pod.cpu_limit_utilization")
-/** A pod memory share's divisor, each share over its own numerator: a pod sends one of the two. */
+/**
+ * A pod memory share's divisor, each share over its own numerator: a pod sends one of the two. Pods that
+ * send both kinds (a mixed workload) get a figure only when the two agree, as `steadyDivisor` requires.
+ */
 const memoryDivisorOf = (
 	$: DivisorColumns,
 	receiverShare: "k8s.pod.memory_limit_utilization" | "k8s.pod.memory_request_utilization",
 	semconvShare: "k8s.pod.memory.limit.utilization" | "k8s.pod.memory.request.utilization",
-) =>
-	CH.greatest_(
-		steadyDivisor($, POD_MEMORY_USAGE_METRIC, receiverShare),
-		steadyDivisor($, POD_MEMORY_WORKING_SET_METRIC, semconvShare),
-	)
+) => {
+	const receiver = steadyDivisor($, POD_MEMORY_USAGE_METRIC, receiverShare)
+	const semconv = steadyDivisor($, POD_MEMORY_WORKING_SET_METRIC, semconvShare)
+	const highest = CH.greatest_(receiver, semconv)
+	const disagree = receiver
+		.gt(0)
+		.and(semconv.gt(0))
+		.and(highest.gt(CH.least_(receiver, semconv).mul(Num.sum(1, 1e-9))))
+	return CH.if_(disagree, CH.lit(0), highest)
+}
 const memoryLimitBytesOf = ($: DivisorColumns) =>
 	memoryDivisorOf($, "k8s.pod.memory_limit_utilization", "k8s.pod.memory.limit.utilization")
 
