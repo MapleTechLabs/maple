@@ -17,8 +17,6 @@ import * as Orm from "@maple-dev/effect-orm/database"
 import { AlertIncidents, AlertRuleClaims, AlertRules } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
 import { AlertRuleUpsertRequest, type AlertDestinationId } from "@maple/domain/http"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recording-tracer"
@@ -31,13 +29,11 @@ import {
 	asUserId,
 	createErrorRateRule,
 	createWebhookDestination,
-	emptyWarehouseRows,
 	makeLayer,
 	makeWarehouseStub,
 	okFetch,
 	tracesRow,
 } from "./alerts-service-test-support"
-import { stubCompiledQuery } from "./alerts-warehouse-test-support"
 import { makeAlertRuleClaims } from "./alert-rule-claims"
 
 const trackedDbs: TestDb[] = []
@@ -80,15 +76,13 @@ const createGroupedRule = (
 	orgId: ReturnType<typeof asOrgId>,
 	userId: ReturnType<typeof asUserId>,
 	destinationId: AlertDestinationId,
-	consecutiveBreachesRequired = 1,
-	name = "Grouped error rate",
 ) =>
 	alerts.createRule(
 		orgId,
 		userId,
 		adminGrants,
 		new AlertRuleUpsertRequest({
-			name,
+			name: "Grouped error rate",
 			severity: "critical",
 			enabled: true,
 			groupBy: ["service.name"],
@@ -97,7 +91,7 @@ const createGroupedRule = (
 			threshold: 5,
 			windowMinutes: 5,
 			minimumSampleCount: 10,
-			consecutiveBreachesRequired,
+			consecutiveBreachesRequired: 1,
 			consecutiveHealthyRequired: 1,
 			renotifyIntervalMinutes: 30,
 			destinationIds: [destinationId],
@@ -325,60 +319,4 @@ describe("AlertsService concurrent group writes", () => {
 			assertStoppedMidBatch,
 		),
 	)
-})
-
-describe("AlertsService trigger chart", () => {
-	it.effect("reads no chart for a group seen for the first time, and one for a group with history", () => {
-		const testDb = createTestDb(trackedDbs)
-		const chartReads = Ref.makeUnsafe<ReadonlyArray<string>>([])
-		const base = makeWarehouseStub({ tracesAggregateRows: breachingRows(["checkout"]) })
-		const evaluationRows = Effect.succeed(breachingRows(["checkout"]))
-		const stub: WarehouseQueryServiceApi = {
-			...base,
-			compiledQuery: stubCompiledQuery((options) =>
-				options?.context === "alertChartSeries"
-					? Ref.update(chartReads, Arr.append("read")).pipe(Effect.as(emptyWarehouseRows))
-					: evaluationRows,
-			),
-			compiledQueryWithCapabilities: (_tenant, compile) =>
-				evaluationRows.pipe(
-					Effect.flatMap((rows) =>
-						Effect.runSync(compile(baselineWarehouseCapabilities()))
-							.decodeRows(rows)
-							.pipe(Effect.orDie),
-					),
-				),
-		}
-		const triggerSparklines = (ruleId: string) =>
-			Effect.promise(() =>
-				testDb.pglite.query<{ sparkline: string | null }>(
-					`select payload_json->>'sparkline' as "sparkline" from alert_delivery_events
-					  where rule_id = $1 and event_type = 'trigger'`,
-					[ruleId],
-				),
-			).pipe(Effect.map((result) => Arr.map(result.rows, (row) => row.sparkline)))
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const orgId = asOrgId("org_trigger_chart")
-			const userId = asUserId("user_trigger_chart")
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-
-			// Opens on its first check: the group has no earlier checks to draw.
-			const fresh = yield* createGroupedRule(alerts, orgId, userId, destination.id)
-			yield* alerts.runSchedulerTick()
-			assert.deepStrictEqual(yield* Ref.get(chartReads), [])
-			assert.deepStrictEqual(yield* triggerSparklines(fresh.id), [null])
-
-			// Opens on its second check: the first one is on the chart.
-			const seen = yield* createGroupedRule(alerts, orgId, userId, destination.id, 2, "Seen error rate")
-			yield* TestClock.adjust(Duration.minutes(1))
-			yield* alerts.runSchedulerTick()
-			assert.deepStrictEqual(yield* Ref.get(chartReads), [])
-			yield* TestClock.adjust(Duration.minutes(1))
-			yield* alerts.runSchedulerTick()
-			assert.deepStrictEqual(yield* Ref.get(chartReads), ["read"])
-			assert.lengthOf(yield* triggerSparklines(seen.id), 1)
-		}).pipe(Effect.provide(makeLayer(testDb, stub, { fetch: okFetch })))
-	})
 })

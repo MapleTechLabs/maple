@@ -96,8 +96,8 @@ const ISSUE_UPSERTS_PER_TICK = 50
 
 const SCHEDULER_LOCK_TTL_MS = 30_000
 
-// Groups of one rule processed at once. The lane's Postgres pool has 5 connections
-// (MAX_CONNECTIONS) and each group holds at most one, so 4 leaves one for the other rules.
+// Groups of one rule processed at once. Each group holds at most one connection, and
+// the lane's pool (MAX_CONNECTIONS, 5) queues the rest, so rules and groups share it.
 const GROUP_CONCURRENCY = 4
 
 // The tick deadline sits this far below SCHEDULER_LOCK_TTL_MS, leaving room
