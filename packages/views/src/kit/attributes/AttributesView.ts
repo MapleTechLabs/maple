@@ -277,16 +277,6 @@ const SectionOf = (
 		},
 	)
 
-export type TableInputs = Readonly<{ attributes: Readonly<Record<string, string>>; title: string }>
-
-/** A bare attributes table: ungrouped, unsearched, copy only. */
-export const AttributesTableView = (h: H, model: AttributesPanelModel, inputs: TableInputs) =>
-	AttributesTable(
-		h,
-		{ model, source: "log", canFilter: false, idPrefix: "table" },
-		{ attributes: inputs.attributes, title: inputs.title, section: "table", isGrouped: false },
-	)
-
 /** The log attributes panel: the search box, then the log and resource attribute sections. */
 export const AttributesPanelView = (h: H, model: AttributesPanelModel, inputs: PanelInputs) =>
 	h.div.class("space-y-3").children(

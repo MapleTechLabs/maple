@@ -1,25 +1,12 @@
 import type { Row, ShapeStreamOptions as SyncStreamOptions } from "@electric-sql/client"
-import type { StandardSchemaV1 } from "effect/StandardSchema"
-import type { Collection, CollectionConfig } from "@tanstack/db"
+import type { Collection } from "@tanstack/db"
 import { BTreeIndex } from "@tanstack/db"
-import type { ElectricCollectionUtils, Txid } from "@tanstack/electric-db-collection"
+import type { ElectricCollectionUtils } from "@tanstack/electric-db-collection"
 import { electricCollectionOptions } from "@tanstack/electric-db-collection"
 import { createCollection as tanstackCreateCollection } from "@tanstack/db"
-import {
-	Number as Num,
-	Array as Arr,
-	Effect,
-	type ManagedRuntime,
-	Random,
-	Schema,
-	String as Str,
-	Struct,
-} from "effect"
-import { AwaitTxIdError, InvalidTxIdError, TxIdTimeoutError } from "./errors"
-import { convertDeleteHandler, convertInsertHandler, convertUpdateHandler } from "./handlers"
+import { Number as Num, Array as Arr, Effect, Random, Schema, String as Str, Struct } from "effect"
+import { convertDeleteHandler, convertUpdateHandler } from "./handlers"
 import type { BackoffConfig, EffectElectricCollectionConfig } from "./types"
-
-export type { CollectionStatus } from "@tanstack/db"
 
 /** Returns void to stop syncing, or an object to continue with modified params/headers. */
 type OnErrorHandler = NonNullable<SyncStreamOptions<unknown>["onError"]>
@@ -61,24 +48,10 @@ function dispatchSyncFailed(collectionId: string | undefined): void {
 	}
 }
 
-/**
- * Run a fire-and-forget structured log Effect. Prefers the caller's runtime so
- * logs flow through Maple's tracer/log pipeline; when the `runtime`-less
- * `createEffectCollection` overload is used, falls back to Effect's default
- * runtime (`Effect.runFork`) rather than a raw `console.*` so the log stays a
- * structured, exportable Effect log instead of an untraced console write.
- */
-function logVia(
-	runtime: ManagedRuntime.ManagedRuntime<unknown, unknown> | undefined,
-	log: Effect.Effect<void>,
-	annotations: Record<string, unknown>,
-): void {
-	const annotatedLog = log.pipe(Effect.annotateLogs(annotations))
-	if (runtime) {
-		runtime.runFork(annotatedLog)
-		return
-	}
-	Effect.runFork(annotatedLog)
+type LogRuntime = { readonly runFork: (log: Effect.Effect<void>) => void }
+
+function logVia(runtime: LogRuntime, log: Effect.Effect<void>, annotations: Record<string, unknown>): void {
+	runtime.runFork(log.pipe(Effect.annotateLogs(annotations)))
 }
 
 /** Where a stream's retry budget stands. `Stopped` (budget spent) is terminal. */
@@ -104,7 +77,7 @@ export interface SyncBackoff {
 export function createSyncBackoff(
 	collectionId: string | undefined,
 	backoffConfig: Required<BackoffConfig>,
-	runtime: ManagedRuntime.ManagedRuntime<unknown, unknown> | undefined,
+	runtime: LogRuntime,
 	userOnError?: OnErrorHandler,
 ): SyncBackoff {
 	const initial: BackoffState = { _tag: "Retrying", retryCount: 0, delayMs: backoffConfig.initialDelayMs }
@@ -295,100 +268,19 @@ export function fetchReportingProgress(
 	}
 }
 
-type InferSchemaOutput<T> = T extends StandardSchemaV1
-	? StandardSchemaV1.InferOutput<T> extends Row<unknown>
-		? StandardSchemaV1.InferOutput<T>
-		: Record<string, unknown>
-	: Record<string, unknown>
-
-export interface EffectElectricCollectionUtils extends ElectricCollectionUtils {
-	/** Waits for a transaction to reach this collection. */
-	readonly awaitTxIdEffect: (
-		txid: Txid,
-		timeout?: number,
-	) => Effect.Effect<boolean, TxIdTimeoutError | InvalidTxIdError | AwaitTxIdError>
+type EffectCollection<T extends Row<unknown>> = Collection<T> & {
+	utils: ElectricCollectionUtils
 }
 
-/* oxlint-disable typescript/no-explicit-any -- overload implementation bridges generic StandardSchema/TanStack variance */
-type AnyEffectElectricCollectionConfig =
-	| (EffectElectricCollectionConfig<any, any, any, any, any> & {
-			runtime: ManagedRuntime.ManagedRuntime<any, unknown>
-	  })
-	| (EffectElectricCollectionConfig<any, any, any, any> & { runtime?: never })
-/* oxlint-enable typescript/no-explicit-any */
-
-export function effectElectricCollectionOptions<T extends StandardSchemaV1, R>(
-	config: EffectElectricCollectionConfig<
-		InferSchemaOutput<T>,
-		string | number,
-		T,
-		Record<string, never>,
-		R
-	> & {
-		schema: T
-		runtime: ManagedRuntime.ManagedRuntime<R, unknown>
-	},
-): CollectionConfig<InferSchemaOutput<T>, string | number, T> & {
-	id?: string
-	utils: EffectElectricCollectionUtils
-	schema: T
-}
-
-export function effectElectricCollectionOptions<T extends StandardSchemaV1>(
-	config: EffectElectricCollectionConfig<InferSchemaOutput<T>, string | number, T> & {
-		schema: T
-		runtime?: never
-	},
-): CollectionConfig<InferSchemaOutput<T>, string | number, T> & {
-	id?: string
-	utils: EffectElectricCollectionUtils
-	schema: T
-}
-
-export function effectElectricCollectionOptions<T extends Row<unknown>, R>(
-	config: EffectElectricCollectionConfig<T, string | number, never, Record<string, never>, R> & {
-		schema?: never
-		runtime: ManagedRuntime.ManagedRuntime<R, unknown>
-	},
-): CollectionConfig<T> & {
-	id?: string
-	utils: EffectElectricCollectionUtils
-	schema?: never
-}
-
-export function effectElectricCollectionOptions<T extends Row<unknown>>(
-	config: EffectElectricCollectionConfig<T> & {
-		schema?: never
-		runtime?: never
-	},
-): CollectionConfig<T> & {
-	id?: string
-	utils: EffectElectricCollectionUtils
-	schema?: never
-}
-
-/* oxlint-disable typescript/no-explicit-any -- overload implementation signature for the 4 typed overloads above */
-export function effectElectricCollectionOptions(config: AnyEffectElectricCollectionConfig): CollectionConfig<
-	any,
-	string | number,
-	any,
-	any
-> & {
-	id?: string
-	utils: EffectElectricCollectionUtils
-	schema?: any
-} {
-	/* oxlint-enable typescript/no-explicit-any */
-	const promiseOnInsert = config.runtime
-		? convertInsertHandler(config.onInsert, config.runtime)
-		: convertInsertHandler(config.onInsert)
-	const promiseOnUpdate = config.runtime
-		? convertUpdateHandler(config.onUpdate, config.runtime)
-		: convertUpdateHandler(config.onUpdate)
-	const promiseOnDelete = config.runtime
-		? convertDeleteHandler(config.onDelete, config.runtime)
-		: convertDeleteHandler(config.onDelete)
-
+export function createEffectCollection<A extends Row<unknown>, R>(
+	config: EffectElectricCollectionConfig<A, R>,
+): EffectCollection<A>
+// Electric and TanStack infer rows through different conditional types. Keep
+// the row type on the public signature and erase it only at this boundary.
+export function createEffectCollection<R>(config: EffectElectricCollectionConfig<Row<unknown>, R>) {
+	const schema = Schema.toStandardSchemaV1(config.schema)
+	const promiseOnUpdate = convertUpdateHandler(config.onUpdate, config.runtime)
+	const promiseOnDelete = convertDeleteHandler(config.onDelete, config.runtime)
 	const backoffEnabled = config.backoff !== false
 	const backoffConfig: Required<BackoffConfig> = backoffEnabled
 		? { ...DEFAULT_BACKOFF_CONFIG, ...(typeof config.backoff === "object" ? config.backoff : undefined) }
@@ -414,115 +306,13 @@ export function effectElectricCollectionOptions(config: AnyEffectElectricCollect
 	const electricConfig = {
 		autoIndex: "eager" as const,
 		defaultIndexType: BTreeIndex,
-		...Struct.omit(config, ["schema", "onInsert", "onUpdate", "onDelete"]),
+		...Struct.omit(config, ["schema", "runtime", "backoff", "onUpdate", "onDelete"]),
 		shapeOptions: modifiedSyncOptions,
-		...(promiseOnInsert === undefined ? undefined : { onInsert: promiseOnInsert }),
+
 		...(promiseOnUpdate === undefined ? undefined : { onUpdate: promiseOnUpdate }),
 		...(promiseOnDelete === undefined ? undefined : { onDelete: promiseOnDelete }),
 	}
-	const standardConfig =
-		config.schema === undefined
-			? electricCollectionOptions(electricConfig)
-			: electricCollectionOptions({ ...electricConfig, schema: config.schema })
-	const awaitTxIdEffect = (
-		txid: Txid,
-		timeout: number = 30000,
-	): Effect.Effect<boolean, TxIdTimeoutError | InvalidTxIdError | AwaitTxIdError> => {
-		if (typeof txid !== "number") {
-			return Effect.fail(
-				new InvalidTxIdError({
-					message: `Expected txid to be a number, got ${typeof txid}`,
-					receivedType: typeof txid,
-				}),
-			)
-		}
 
-		return Effect.tryPromise({
-			try: () => standardConfig.utils.awaitTxId(txid, timeout),
-			catch: (error) => {
-				if (error instanceof Error && Str.includes("timeout")(Str.toLowerCase(error.message))) {
-					return new TxIdTimeoutError({
-						message: `Timeout waiting for txid ${txid}`,
-						txid,
-						timeout,
-					})
-				}
-				return new AwaitTxIdError({
-					message: `awaitTxId failed for txid ${txid}: ${error instanceof Error ? error.message : String(error)}`,
-					txid,
-					collectionId: config.id,
-					cause: error,
-				})
-			},
-		}).pipe(
-			Effect.withSpan("EffectElectricCollection.awaitTxId", {
-				attributes: {
-					"maple.collection.id": config.id ?? "unknown",
-					"maple.electric.txid": txid,
-					"maple.electric.timeout_ms": timeout,
-				},
-			}),
-		)
-	}
-
-	return {
-		...standardConfig,
-		utils: {
-			...standardConfig.utils,
-			awaitTxIdEffect,
-		},
-	}
-}
-
-export type EffectCollection<
-	T extends Row<unknown>,
-	TKey extends string | number = string | number,
-> = Collection<T, TKey> & {
-	utils: EffectElectricCollectionUtils
-}
-
-/**
- * Accepts an Effect Schema directly and converts it to StandardSchemaV1.
- *
- * @example
- * ```typescript
- * const dashboardsCollection = createEffectCollection({
- *   id: "dashboards",
- *   runtime: mapleRuntime,
- *   shapeOptions: { url: shapeProxyUrl, params: { shape: "dashboards" } },
- *   schema: DashboardRowSchema, // Direct Effect Schema!
- *   getKey: (row) => row.id,
- *   onUpdate: ({ transaction }) => Effect.gen(function* () { ... }),
- * })
- *
- * // dashboardsCollection.utils.awaitTxIdEffect is properly typed!
- * ```
- */
-export function createEffectCollection<A extends Row<unknown>, TRuntime>(
-	config: Omit<
-		EffectElectricCollectionConfig<A, string | number, never, Record<string, never>, TRuntime>,
-		"schema"
-	> & {
-		schema: Schema.Schema<A>
-		runtime: ManagedRuntime.ManagedRuntime<TRuntime, unknown>
-	},
-): EffectCollection<A> {
-	// `Schema.Schema<A>` defaults `DecodingServices` to `unknown`, but the helper
-	// requires `Decoder<unknown, never>`. The Schemas we accept never carry real
-	// decoding services at runtime, so narrow via `Schema.Codec` to make the
-	// services explicit.
-	const standardSchema = Schema.toStandardSchemaV1(config.schema as Schema.Codec<A, A>)
-
-	// Overload resolution can't discriminate the four signatures from this generic
-	// call site, so cast through `Parameters` to pick the "with schema, with runtime"
-	// overload explicitly.
-	const options = effectElectricCollectionOptions({
-		...config,
-		schema: standardSchema,
-	} as Parameters<typeof effectElectricCollectionOptions>[0])
-
-	type Created = [typeof standardSchema, string | number, EffectElectricCollectionUtils]
-	// oxlint-disable-next-line typescript/no-unsafe-argument, typescript/no-explicit-any -- no createCollection overload accepts the generic schema config; the result is typed below
-	const collection = tanstackCreateCollection<Created[0], Created[1], Created[2]>(options as any)
-	return collection as EffectCollection<A>
+	const options = electricCollectionOptions<typeof schema>({ ...electricConfig, schema })
+	return tanstackCreateCollection(options)
 }

@@ -1,12 +1,7 @@
-import { type V2PlanetScaleIntegration, V2PlanetScaleOrganizationList } from "@maple/domain/http/v2"
+import { type V2PlanetScaleIntegration } from "@maple/domain/http/v2"
 import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
-import { KeyedSchema } from "@maple/views/data/keyed"
-import { LoadFailure } from "@maple/views/data/load-failure"
-import * as Dialog from "@maple/views/kit/dialog.helpers"
-import * as Field from "@maple/views/kit/field.helpers"
 import { derivePlanetScaleSetup } from "../setup-steps"
 import { IntegrationStatuses } from "../../../../../data/integration-statuses"
-import { FeatureSwitchesModel } from "../../../../integrations/model/feature-switches"
 
 /** The `INTEGRATION_FEATURES.planetscale` switches, as the card edits them. */
 export const PlanetscaleFeatureSwitches = Schema.Struct({
@@ -37,33 +32,6 @@ export const PLANETSCALE_STATUS_READ = {
 	read: (refresh: boolean) =>
 		Effect.flatMap(IntegrationStatuses, (statuses) => statuses.planetscale({ refresh })),
 }
-
-export const PlanetscaleCardModel = Schema.Struct({
-	/** The org picker: inline on the flow's Choose data step, in a dialog for Edit data. */
-	pickerDialog: Dialog.Model,
-	organizations: KeyedSchema(V2PlanetScaleOrganizationList, LoadFailure),
-	selectedOrg: Schema.NullOr(Schema.String),
-	includeBranches: Field.Model,
-	excludeBranches: Field.Model,
-	isSelecting: Schema.Boolean,
-	/** The metrics health row's "Show details". */
-	isDetailsOpen: Schema.Boolean,
-	/** The Connect step's metrics choice; null follows the connection's current `metrics_auth`. */
-	metricsMethod: Schema.NullOr(PlanetscaleMetricsMethod),
-	tokenId: Field.Model,
-	tokenSecret: Field.Model,
-	isSavingToken: Schema.Boolean,
-	/** PlanetScale rejected the token; nothing was saved. */
-	tokenError: Schema.NullOr(Schema.String),
-	/** A token is attached and the form is open to replace it. */
-	isReplacingToken: Schema.Boolean,
-	/** The first clock read while awaiting first metrics; null while not awaiting. */
-	watchStartedAt: Schema.NullOr(Schema.Number),
-	/** The feature switches: each toggle saves at once. */
-	features: FeatureSwitchesModel(PlanetscaleFeatureSwitches),
-})
-
-export type PlanetscaleCardModel = typeof PlanetscaleCardModel.Type
 
 /** The card stops watching for first metrics after this long and offers "Check again". */
 export const WATCH_LIMIT_MS = Num.multiply(Num.multiply(30, 60), 1000)

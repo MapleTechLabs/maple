@@ -1,12 +1,11 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Effect, Layer, Option, Order, Schema, String as Str } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Layer, Order, Schema, String as Str } from "effect"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain/http"
-import { DATA_RATES, type StorageSignalUsage } from "@maple/domain/storage-pricing"
+import { DATA_RATES } from "@maple/domain/storage-pricing"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
-import { BACKFILL_DAYS, meterStorage, runStorageMetering, SETTLE_MS } from "./storage-metering"
-import { DAY_MS, StorageUsageService } from "./StorageUsageService"
+import { BACKFILL_DAYS, DAY_MS, meterStorage, runStorageMetering, SETTLE_MS } from "./storage-metering"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -34,62 +33,6 @@ const ledger = (
 			[orgId, signal, TODAY - daysAgo * DAY_MS, retentionDays, gb * GB],
 		),
 	)
-
-const usageOf = (signals: ReadonlyArray<StorageSignalUsage>, signal: string) =>
-	Option.getOrUndefined(Arr.findFirst(signals, (usage) => usage.signal === signal))
-
-const summaryAt = (db: TestDb, nowMs: number) =>
-	Effect.gen(function* () {
-		yield* TestClock.setTime(nowMs)
-		const service = yield* StorageUsageService
-		return yield* service.summary(ORG)
-	}).pipe(Effect.provide(StorageUsageService.layer.pipe(Layer.provide(db.layer))))
-
-describe("StorageUsageService.summary", () => {
-	it.effect("counts each day only while its own period keeps it", () =>
-		Effect.gen(function* () {
-			const db = createTestDb(trackedDbs)
-			yield* ledger(db, ORG, "logs", 0, 30, 1)
-			yield* ledger(db, ORG, "logs", 29, 30, 2)
-			// Past its 30 days: deleted by storage, so no longer billed.
-			yield* ledger(db, ORG, "logs", 30, 30, 4)
-			// The same day under a longer period is still kept.
-			yield* ledger(db, ORG, "logs", 30, 90, 8)
-			yield* ledger(db, "org_elsewhere", "logs", 0, 30, 16)
-
-			const summary = yield* summaryAt(db, TODAY + 3_600_000)
-			assert.strictEqual(usageOf(summary.signals, "logs")?.storedGb, 11)
-			assert.deepStrictEqual(summary.rates, { storagePerGbMonth: DATA_RATES.storagePerGbMonth })
-			// Profiles ingest is priced above the other signals.
-			assert.strictEqual(usageOf(summary.signals, "logs")?.ingestPerGb, 0.15)
-			assert.strictEqual(usageOf(summary.signals, "profiles")?.ingestPerGb, 0.6)
-			assert.deepStrictEqual(
-				Arr.map(summary.signals, (usage) => usage.signal),
-				["traces", "logs", "metrics", "profiles"],
-			)
-		}),
-	)
-
-	it.effect("averages the last 7 complete UTC days, leaving out today", () =>
-		Effect.gen(function* () {
-			const db = createTestDb(trackedDbs)
-			yield* ledger(db, ORG, "traces", 0, 30, 100)
-			yield* ledger(db, ORG, "traces", 1, 30, 7)
-			yield* ledger(db, ORG, "traces", 1, 90, 7)
-			yield* ledger(db, ORG, "traces", 7, 30, 14)
-			yield* ledger(db, ORG, "traces", 8, 30, 1000)
-
-			const summary = yield* summaryAt(db, TODAY + 3_600_000)
-			assert.strictEqual(usageOf(summary.signals, "traces")?.avgDailyGb, 4)
-			assert.deepStrictEqual(usageOf(summary.signals, "metrics"), {
-				signal: "metrics",
-				storedGb: 0,
-				avgDailyGb: 0,
-				ingestPerGb: 0.15,
-			})
-		}),
-	)
-})
 
 interface Tracked {
 	readonly idempotencyKey: string | undefined

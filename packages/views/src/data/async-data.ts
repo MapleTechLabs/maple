@@ -36,8 +36,6 @@ export const Success = <A>(payload: Readonly<{ data: A }>): AsyncData<A, never> 
 	_tag: "Success",
 	data: payload.data,
 })
-export const succeed = <A, E = never>(data: A): AsyncData<A, E> => Success({ data })
-export const fail = <E, A = never>(error: E): AsyncData<A, E> => Failure({ error })
 
 export type AsyncDataEncoded<AI, EI> =
 	| Readonly<{ _tag: "Idle" }>
@@ -103,7 +101,6 @@ export const getError = <A, E>(self: AsyncData<A, E>): Option.Option<E> =>
 	isFailure(self) || isStale(self) ? Option.some(self.error) : Option.none()
 
 export const hasData = <A, E>(self: AsyncData<A, E>): boolean => Option.isSome(getData(self))
-export const hasError = <A, E>(self: AsyncData<A, E>): boolean => Option.isSome(getError(self))
 /** A request in flight: `Loading` or `Refreshing` (a `Stale` fetch already failed). */
 export const isPending = <A, E>(self: AsyncData<A, E>): boolean => isLoading(self) || isRefreshing(self)
 
@@ -177,36 +174,6 @@ export const matchData: {
 	},
 )
 
-type MatchDataSplitEmptyHandlers<A, E, B, C, D, F> = {
-	readonly onIdle: Function.LazyArg<B>
-	readonly onLoading: Function.LazyArg<C>
-	readonly onFailure: (error: E) => D
-	readonly onData: (data: A) => F
-}
-
-/** `matchData` with `onEmpty` split into `onIdle` and `onLoading`. */
-export const matchDataSplitEmpty: {
-	<A, E, B, C = B, D = B, F = B>(
-		handlers: MatchDataSplitEmptyHandlers<A, E, B, C, D, F>,
-	): (self: AsyncData<A, E>) => B | C | D | F
-	<A, E, B, C = B, D = B, F = B>(
-		self: AsyncData<A, E>,
-		handlers: MatchDataSplitEmptyHandlers<A, E, B, C, D, F>,
-	): B | C | D | F
-} = Function.dual(
-	2,
-	<A, E, B, C, D, F>(
-		self: AsyncData<A, E>,
-		handlers: MatchDataSplitEmptyHandlers<A, E, B, C, D, F>,
-	): B | C | D | F => {
-		const maybeData = getData(self)
-		if (Option.isSome(maybeData)) return handlers.onData(maybeData.value)
-		if (isFailure(self)) return handlers.onFailure(self.error)
-		if (isLoading(self)) return handlers.onLoading()
-		return handlers.onIdle()
-	},
-)
-
 /** Maps the data of the three data-bearing states, keeping each tag (and a `Stale` error). */
 export const map: {
 	<A, B>(f: (data: A) => B): <E>(self: AsyncData<A, E>) => AsyncData<B, E>
@@ -224,89 +191,12 @@ export const map: {
 	}
 })
 
-/** Maps the error of `Failure` and `Stale` (which keeps its data). */
-export const mapError: {
-	<E, E2>(f: (error: E) => E2): <A>(self: AsyncData<A, E>) => AsyncData<A, E2>
-	<A, E, E2>(self: AsyncData<A, E>, f: (error: E) => E2): AsyncData<A, E2>
-} = Function.dual(2, <A, E, E2>(self: AsyncData<A, E>, f: (error: E) => E2): AsyncData<A, E2> => {
-	switch (self._tag) {
-		case "Failure":
-			return Failure({ error: f(self.error) })
-		case "Stale":
-			return Stale({ error: f(self.error), data: self.data })
-		default:
-			return self
-	}
-})
-
-type MapBothHandlers<A, E, B, E2> = {
-	readonly onData: (data: A) => B
-	readonly onError: (error: E) => E2
-}
-
-/** `map` and `mapError` together; a `Stale` takes both. */
-export const mapBoth: {
-	<A, E, B, E2>(handlers: MapBothHandlers<A, E, B, E2>): (self: AsyncData<A, E>) => AsyncData<B, E2>
-	<A, E, B, E2>(self: AsyncData<A, E>, handlers: MapBothHandlers<A, E, B, E2>): AsyncData<B, E2>
-} = Function.dual(
-	2,
-	<A, E, B, E2>(self: AsyncData<A, E>, handlers: MapBothHandlers<A, E, B, E2>): AsyncData<B, E2> => {
-		switch (self._tag) {
-			case "Idle":
-			case "Loading":
-				return self
-			case "Refreshing":
-				return Refreshing({ data: handlers.onData(self.data) })
-			case "Failure":
-				return Failure({ error: handlers.onError(self.error) })
-			case "Stale":
-				return Stale({ error: handlers.onError(self.error), data: handlers.onData(self.data) })
-			case "Success":
-				return Success({ data: handlers.onData(self.data) })
-		}
-	},
-)
-
-/** Every data-bearing state becomes `f(data)` (dropping the tag and a `Stale` error). */
-export const flatMap: {
-	<A, B, E2>(f: (data: A) => AsyncData<B, E2>): <E>(self: AsyncData<A, E>) => AsyncData<B, E | E2>
-	<A, E, B, E2>(self: AsyncData<A, E>, f: (data: A) => AsyncData<B, E2>): AsyncData<B, E | E2>
-} = Function.dual(
-	2,
-	<A, E, B, E2>(self: AsyncData<A, E>, f: (data: A) => AsyncData<B, E2>): AsyncData<B, E | E2> => {
-		switch (self._tag) {
-			case "Idle":
-			case "Loading":
-			case "Failure":
-				return self
-			case "Refreshing":
-			case "Stale":
-			case "Success":
-				return f(self.data)
-		}
-	},
-)
-
 /** The data of any data-bearing state, or `onEmpty()`. */
 export const getOrElse: {
 	<B>(onEmpty: Function.LazyArg<B>): <A, E>(self: AsyncData<A, E>) => A | B
 	<A, E, B>(self: AsyncData<A, E>, onEmpty: Function.LazyArg<B>): A | B
 } = Function.dual(2, <A, E, B>(self: AsyncData<A, E>, onEmpty: Function.LazyArg<B>): A | B =>
 	Option.getOrElse(getData(self), onEmpty),
-)
-
-/** A keyed-cache read: a missing entry is `Idle`. */
-export const fromOptionOrIdle = <A, E>(maybeEntry: Option.Option<AsyncData<A, E>>): AsyncData<A, E> =>
-	Option.getOrElse(maybeEntry, (): AsyncData<A, E> => Idle())
-
-/** `self` when it holds data, otherwise `that()`. */
-export const orElse: {
-	<A, E>(that: Function.LazyArg<AsyncData<A, E>>): (self: AsyncData<A, E>) => AsyncData<A, E>
-	<A, E>(self: AsyncData<A, E>, that: Function.LazyArg<AsyncData<A, E>>): AsyncData<A, E>
-} = Function.dual(
-	2,
-	<A, E>(self: AsyncData<A, E>, that: Function.LazyArg<AsyncData<A, E>>): AsyncData<A, E> =>
-		hasData(self) ? self : that(),
 )
 
 /**
