@@ -20,6 +20,9 @@ export interface MetricTemporalityResult {
 	readonly source: "catalog" | "raw"
 }
 
+/** Catalog rows read per metric, one per service. An answer this long may be cut off. */
+const CATALOG_ROW_LIMIT = 500
+
 /** Masks are disjoint bits and at most 3, so the union of two is their sum capped at 3. */
 const unionMasks = (masks: ReadonlyArray<number>): number =>
 	Arr.reduce(Arr.dedupe(masks), 0, (union, mask) => Num.ReducerMin.combine(3, Num.sum(union, mask)))
@@ -49,7 +52,7 @@ export const metricTemporality = Effect.fn("Observability.metricTemporality")(fu
 					exactName: input.metricName,
 					metricType,
 					serviceName: input.service,
-					limit: 500,
+					limit: CATALOG_ROW_LIMIT,
 				}),
 				params,
 			),
@@ -58,8 +61,10 @@ export const metricTemporality = Effect.fn("Observability.metricTemporality")(fu
 		.pipe(Effect.catchIf(isMissingWarehouseColumn("Temporalities"), () => Effect.succeed([])))
 	const known = unionMasks(Arr.map(catalog, (row) => row.temporalities))
 	const unknown = Arr.filter(catalog, (row) => row.temporalityUnknown !== 0)
+	// More services than one read holds: the rows left out could name another temporality.
+	const cutOff = catalog.length >= CATALOG_ROW_LIMIT
 	// Every hour in range names its temporality: the catalog is the whole answer.
-	if (Arr.isReadonlyArrayNonEmpty(catalog) && !Arr.isReadonlyArrayNonEmpty(unknown)) {
+	if (!cutOff && Arr.isReadonlyArrayNonEmpty(catalog) && !Arr.isReadonlyArrayNonEmpty(unknown)) {
 		return {
 			temporalities: metricTemporalities(known),
 			source: "catalog",
@@ -67,12 +72,13 @@ export const metricTemporality = Effect.fn("Observability.metricTemporality")(fu
 	}
 	// The known hours are answered above, so the raw read takes the unknown ones only: the span
 	// from the first to the last, across the metric's services.
-	const unknownHours = Arr.isReadonlyArrayNonEmpty(unknown)
-		? {
-				fromSec: Num.ReducerMin.combineAll(Arr.map(unknown, (row) => row.unknownFromSec)),
-				toSec: Num.ReducerMax.combineAll(Arr.map(unknown, (row) => row.unknownToSec)),
-			}
-		: undefined
+	const unknownHours =
+		!cutOff && Arr.isReadonlyArrayNonEmpty(unknown)
+			? {
+					fromSec: Num.ReducerMin.combineAll(Arr.map(unknown, (row) => row.unknownFromSec)),
+					toSec: Num.ReducerMax.combineAll(Arr.map(unknown, (row) => row.unknownToSec)),
+				}
+			: undefined
 	const raw = yield* executor.compiledQuery(
 		CH.compile(CH.metricTemporalityRawQuery({ metricType, serviceName: input.service, unknownHours }), {
 			...params,

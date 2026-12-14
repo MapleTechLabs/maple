@@ -381,6 +381,7 @@ export interface ExploreAttributesInput {
 	/**
 	 * `resource` lists the resource attributes of the source's own rows. Absent or `span`: span
 	 * attributes for traces, log record attributes for logs, datapoint attributes for metrics.
+	 * Metrics narrowed to one metric name list its datapoint attributes whatever the scope.
 	 */
 	readonly scope?: "span" | "resource"
 	readonly key?: string

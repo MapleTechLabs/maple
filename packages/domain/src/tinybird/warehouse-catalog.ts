@@ -178,7 +178,7 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	metric_resources: [
 		"One row per resource that reported metrics and 5-minute `Bucket`: `ServiceName`, the whole `ResourceAttributes` map, and the datapoint attributes `Job` and `Instance` (set on scraped targets). Prefer it over the `metrics_*` tables to list which services, hosts or pods report metrics, or when one last did.",
 		"Aggregate: `sum(Samples)` (points reported), `min(FirstSeen)`, `max(LastSeen)`. No metric names: `metric_catalog` has those. Holds rows only from the day the rollup went live; `min(FirstInsertedAt)` is when.",
-		"Keeps 90 days. Sorting key: `(OrgId, toStartOfHour(Bucket), ServiceName, Job, Instance, ResourceAttributes, Bucket)`: filter on a `Bucket` window, e.g. `$__timeFilter(Bucket)`.",
+		"Keeps 90 days. Sorting key: `(OrgId, toStartOfHour(Bucket), ServiceName, Job, Instance, ResourceAttributes, Bucket)`: filter on a `Bucket` window whose start is snapped, `Bucket >= toStartOfFiveMinutes($__startTime) AND Bucket <= $__endTime`, or a window inside one bucket reads empty. The first and last bucket can hold reports from just outside the window.",
 	],
 	product_events: [
 		"Event properties live in `Attributes` (Map(String, String)), read with `Attributes['plan']`. There is no `Properties` column.",

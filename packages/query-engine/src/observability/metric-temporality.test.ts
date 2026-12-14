@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Number as Num, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
 import { WarehouseSchemaDriftError } from "@maple/domain/http/warehouse-errors"
 import { compiledQueryOf } from "../execution/compiled-input"
@@ -122,6 +122,23 @@ describe("metricTemporality", () => {
 			const rawSql: Array<string> = []
 			yield* read([], { catalog: [], raw: [] }, "sum", rawSql)
 			assert.strictEqual(rawSql.length, 1)
+			assert.notInclude(rawSql[0] ?? "", "fromUnixTimestamp(")
+		}),
+	)
+
+	it.effect("reads the whole window when the catalog answer is cut off at its row limit", () =>
+		Effect.gen(function* () {
+			const reads: Array<"catalog" | "raw"> = []
+			const rawSql: Array<string> = []
+			// 500 services that all name delta: a service past the limit may report cumulative.
+			const result = yield* read(
+				reads,
+				{ catalog: Arr.makeBy(500, () => catalogRow(1, 0)), raw: [{ temporalities: 3 }] },
+				"sum",
+				rawSql,
+			)
+			assert.deepStrictEqual(result, { temporalities: ["delta", "cumulative"], source: "raw" })
+			assert.deepStrictEqual(reads, ["catalog", "raw"])
 			assert.notInclude(rawSql[0] ?? "", "fromUnixTimestamp(")
 		}),
 	)
