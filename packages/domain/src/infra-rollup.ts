@@ -157,7 +157,7 @@ export const INFRA_ROLLUP_RESOURCE_KEYS = [
  * Every spelling of each point attribute the host pages read, read in this order: the current semconv
  * key (checked against semconv v1.45.0), its deprecated semconv names, then the hostmetrics receiver's
  * bare key. SDK host-metrics packages send one of the semconv spellings, the receiver the bare one.
- * The per-core `cpu` / `cpu.logical_number` attribute is not read, so a host's cores fold per hour.
+ * The per-core label (`CPU_CORE_POINT_ATTRIBUTES`) is not kept, so a host's cores fold per hour.
  */
 export const INFRA_POINT_ATTRIBUTES = {
 	cpuState: ["cpu.mode", "system.cpu.state", "state"],
@@ -179,10 +179,16 @@ export const DISK_POINT_ATTRIBUTES = {
 	diskDirection: ["disk.io.direction", "direction"],
 } as const
 
+/** The per-core CPU label, read raw to count a host's cores when it sends no `system.cpu.logical.count`. */
+export const CPU_CORE_POINT_ATTRIBUTES = {
+	cpuCore: ["cpu.logical_number", "system.cpu.logical_number", "cpu"],
+} as const
+
 const POINT_ATTRIBUTE_CONCEPTS: ReadonlyArray<ReadonlyArray<string>> = [
 	...Rec.values(INFRA_POINT_ATTRIBUTES),
 	...Rec.values(NETWORK_POINT_ATTRIBUTES),
 	...Rec.values(DISK_POINT_ATTRIBUTES),
+	...Rec.values(CPU_CORE_POINT_ATTRIBUTES),
 ]
 
 /**

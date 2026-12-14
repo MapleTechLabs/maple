@@ -28,6 +28,7 @@ import { from, fromQuery, fromUnion, type ColumnAccessor } from "@maple-dev/effe
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
+	CPU_CORE_POINT_ATTRIBUTES,
 	INFRA_POINT_ATTRIBUTES,
 	NETWORK_POINT_ATTRIBUTES,
 	type InfraPointAttribute,
@@ -360,6 +361,44 @@ function hostAbsoluteQuery(tier: InfraTier, hosts?: HostFilter) {
 		.groupBy("hostName")
 }
 
+// Cores change rarely, so the newest hour of the window is enough and keeps the raw scan small.
+const CORE_COUNT_SECONDS = 3_600
+
+const coreWindowFilters = ($: SumColumns | GaugeColumns, metric: string, hosts?: HostFilter) => [
+	$.OrgId.eq(orgIdParam),
+	$.TimeUnix.gte(param.dateTime("startTime")),
+	$.TimeUnix.gte(CH.intervalSub(param.dateTime("endTime"), CORE_COUNT_SECONDS)),
+	$.TimeUnix.lte(param.dateTime("endTime")),
+	$.MetricName.eq(metric),
+	$.ResourceAttributes.get("host.name").neq(""),
+	hosts?.($.ResourceAttributes.get("host.name")),
+]
+
+/**
+ * Per host, its distinct per-core CPU labels in the window's newest hour: the core count for a host that
+ * sends no `system.cpu.logical.count` (off by default in the Collector's receiver and the SDK packages).
+ */
+function hostCoresQuery(hosts?: HostFilter) {
+	const core = ($: SumColumns | GaugeColumns) => ({
+		hostName: $.ResourceAttributes.get("host.name"),
+		core: spelled($.Attributes, CPU_CORE_POINT_ATTRIBUTES.cpuCore),
+	})
+	const fromUtilization = from(Datasources.metricsGauge)
+		.select(core)
+		.where(($) => coreWindowFilters($, "system.cpu.utilization", hosts))
+	const fromTime = from(Datasources.metricsSum)
+		.select(core)
+		.where(($) => coreWindowFilters($, "system.cpu.time", hosts))
+	return fromUnion(unionAll(fromUtilization, fromTime), "core_points")
+		.select(($) => ({ hostName: $.hostName, cpuCores: CH.toFloat64(CH.uniqExact($.core)) }))
+		.where(($) => [$.core.neq("")])
+		.groupBy("hostName")
+}
+
+/** The host's `system.cpu.logical.count`, else its counted per-core labels. */
+const cpuCoresOf = (reported: CH.Expr<number | null>, counted: CH.Expr<number | null>) =>
+	CH.if_(finiteOrZero(reported).gt(0), finiteOrZero(reported), finiteOrZero(counted))
+
 export interface ListHostsOpts {
 	search?: string | undefined
 	limit?: number | undefined
@@ -408,7 +447,7 @@ export interface ListHostsOutput {
 	readonly memoryPct: number
 	readonly diskPct: number
 	readonly load15: number
-	/** Logical CPUs, window average; 0 when the host sent no `system.cpu.logical.count`. */
+	/** `system.cpu.logical.count` (window average), else the host's per-core labels in the newest hour; 0 for neither. */
 	readonly cpuCores: number
 	/** `system.memory.usage` state=used, window average; 0 when the host sent none. */
 	readonly memoryUsedBytes: number
@@ -451,10 +490,12 @@ export function listHostsQuery(opts: ListHostsOpts = {}) {
 	const pageHosts = fromQuery(hosts, "page").select(($) => ({ hostName: $.hostName }))
 	const disk = hostDiskPctQuery((hostName) => inSubquery(hostName, pageHosts), tier)
 	const absolute = hostAbsoluteQuery(tier)
+	const cores = hostCoresQuery((hostName) => inSubquery(hostName, pageHosts))
 
 	return fromQuery(hosts, "hosts")
 		.leftJoinQuery(disk, "disk", (host, disk) => host.hostName.eq(disk.hostName))
 		.leftJoinQuery(absolute, "absolute", (host, absolute) => host.hostName.eq(absolute.hostName))
+		.leftJoinQuery(cores, "cores", (host, cores) => host.hostName.eq(cores.hostName))
 		.select(($) => {
 			const memoryUsedBytes = finiteOrZero($.absolute.memoryUsedBytes)
 			return {
@@ -467,7 +508,7 @@ export function listHostsQuery(opts: ListHostsOpts = {}) {
 				memoryPct: $.memoryPct,
 				diskPct: finiteOrZero($.disk.diskPct),
 				load15: $.load15,
-				cpuCores: finiteOrZero($.absolute.cpuCores),
+				cpuCores: cpuCoresOf($.absolute.cpuCores, $.cores.cpuCores),
 				memoryUsedBytes,
 				memoryTotalBytes: finiteOrZero($.absolute.memoryTotalBytes),
 				diskUsedBytes: finiteOrZero($.disk.diskUsedBytes),
@@ -521,6 +562,11 @@ export function hostDetailSummaryQuery(opts: HostDetailSummaryOpts) {
 			"absolute",
 			(h, absolute) => h.hostName.eq(absolute.hostName),
 		)
+		.leftJoinQuery(
+			hostCoresQuery((hostName) => hostName.eq(opts.hostName)),
+			"cores",
+			(h, cores) => h.hostName.eq(cores.hostName),
+		)
 		.select(($) => {
 			const memoryUsedBytes = finiteOrZero($.absolute.memoryUsedBytes)
 			return {
@@ -536,7 +582,7 @@ export function hostDetailSummaryQuery(opts: HostDetailSummaryOpts) {
 				memoryPct: $.memoryPct,
 				diskPct: finiteOrZero($.disk.diskPct),
 				load15: $.load15,
-				cpuCores: finiteOrZero($.absolute.cpuCores),
+				cpuCores: cpuCoresOf($.absolute.cpuCores, $.cores.cpuCores),
 				memoryUsedBytes,
 				memoryTotalBytes: finiteOrZero($.absolute.memoryTotalBytes),
 				diskUsedBytes: finiteOrZero($.disk.diskUsedBytes),

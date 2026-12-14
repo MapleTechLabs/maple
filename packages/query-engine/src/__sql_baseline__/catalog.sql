@@ -2704,7 +2704,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:infra:hostDetailSummaryQuery:default  [07fbff61]
+-- builder:infra:hostDetailSummaryQuery:default  [6971ac80]
 SELECT
           host.hostName AS hostName,
           host.osType AS osType,
@@ -2718,7 +2718,7 @@ SELECT
           host.memoryPct AS memoryPct,
           ifNull(ifNotFinite(disk.diskPct, 0), 0) AS diskPct,
           host.load15 AS load15,
-          ifNull(ifNotFinite(absolute.cpuCores, 0), 0) AS cpuCores,
+          if(ifNull(ifNotFinite(absolute.cpuCores, 0), 0) > 0, ifNull(ifNotFinite(absolute.cpuCores, 0), 0), ifNull(ifNotFinite(cores.cpuCores, 0), 0)) AS cpuCores,
           ifNull(ifNotFinite(absolute.memoryUsedBytes, 0), 0) AS memoryUsedBytes,
           ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes,
           ifNull(ifNotFinite(disk.diskUsedBytes, 0), 0) AS diskUsedBytes,
@@ -3039,9 +3039,39 @@ SELECT
         GROUP BY MetricName, Resource, Point
 ) AS absolute_partials
         GROUP BY hostName) AS absolute ON host.hostName = absolute.hostName
+        LEFT JOIN (SELECT
+          core_points.hostName AS hostName,
+          toFloat64(uniqExact(core_points.core)) AS cpuCores
+        FROM (
+SELECT
+          metrics_gauge.ResourceAttributes['host.name'] AS hostName,
+          coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])) AS core
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.MetricName = 'system.cpu.utilization'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+UNION ALL
+SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])) AS core
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.MetricName = 'system.cpu.time'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+) AS core_points
+        WHERE core_points.core != ''
+        GROUP BY hostName) AS cores ON host.hostName = cores.hostName
         FORMAT JSON
 
--- builder:infra:hostDetailSummaryQuery:rawTier  [43ad7b92]
+-- builder:infra:hostDetailSummaryQuery:rawTier  [8a73cc91]
 SELECT
           host.hostName AS hostName,
           host.osType AS osType,
@@ -3055,7 +3085,7 @@ SELECT
           host.memoryPct AS memoryPct,
           ifNull(ifNotFinite(disk.diskPct, 0), 0) AS diskPct,
           host.load15 AS load15,
-          ifNull(ifNotFinite(absolute.cpuCores, 0), 0) AS cpuCores,
+          if(ifNull(ifNotFinite(absolute.cpuCores, 0), 0) > 0, ifNull(ifNotFinite(absolute.cpuCores, 0), 0), ifNull(ifNotFinite(cores.cpuCores, 0), 0)) AS cpuCores,
           ifNull(ifNotFinite(absolute.memoryUsedBytes, 0), 0) AS memoryUsedBytes,
           ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes,
           ifNull(ifNotFinite(disk.diskUsedBytes, 0), 0) AS diskUsedBytes,
@@ -3264,6 +3294,36 @@ SELECT
         GROUP BY MetricName, Resource, Point
 ) AS absolute_partials
         GROUP BY hostName) AS absolute ON host.hostName = absolute.hostName
+        LEFT JOIN (SELECT
+          core_points.hostName AS hostName,
+          toFloat64(uniqExact(core_points.core)) AS cpuCores
+        FROM (
+SELECT
+          metrics_gauge.ResourceAttributes['host.name'] AS hostName,
+          coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])) AS core
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.MetricName = 'system.cpu.utilization'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+UNION ALL
+SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])) AS core
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.MetricName = 'system.cpu.time'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+) AS core_points
+        WHERE core_points.core != ''
+        GROUP BY hostName) AS cores ON host.hostName = cores.hostName
         FORMAT JSON
 
 -- builder:infra:hostFilesystemsQuery:default  [52c528f2]
@@ -3499,7 +3559,7 @@ SELECT
         LIMIT 1
 FORMAT JSON
 
--- builder:infra:listHostsQuery:rawTier  [b13a9df0]
+-- builder:infra:listHostsQuery:rawTier  [45ad12ec]
 SELECT
           hosts.hostName AS hostName,
           hosts.osType AS osType,
@@ -3510,7 +3570,7 @@ SELECT
           hosts.memoryPct AS memoryPct,
           ifNull(ifNotFinite(disk.diskPct, 0), 0) AS diskPct,
           hosts.load15 AS load15,
-          ifNull(ifNotFinite(absolute.cpuCores, 0), 0) AS cpuCores,
+          if(ifNull(ifNotFinite(absolute.cpuCores, 0), 0) > 0, ifNull(ifNotFinite(absolute.cpuCores, 0), 0), ifNull(ifNotFinite(cores.cpuCores, 0), 0)) AS cpuCores,
           ifNull(ifNotFinite(absolute.memoryUsedBytes, 0), 0) AS memoryUsedBytes,
           ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes,
           ifNull(ifNotFinite(disk.diskUsedBytes, 0), 0) AS diskUsedBytes,
@@ -3798,10 +3858,120 @@ SELECT
         GROUP BY MetricName, Resource, Point
 ) AS absolute_partials
         GROUP BY hostName) AS absolute ON hosts.hostName = absolute.hostName
+        LEFT JOIN (SELECT
+          core_points.hostName AS hostName,
+          toFloat64(uniqExact(core_points.core)) AS cpuCores
+        FROM (
+SELECT
+          metrics_gauge.ResourceAttributes['host.name'] AS hostName,
+          coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])) AS core
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.MetricName = 'system.cpu.utilization'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.ResourceAttributes['host.name'] IN (SELECT
+          page.hostName AS hostName
+        FROM (SELECT
+          arrayElement(host_partials.Resource, 'host.name') AS hostName,
+          any(arrayElement(host_partials.Resource, 'os.type')) AS osType,
+          any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
+          any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
+          max(host_partials.LastSeen) AS lastSeen,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
+        FROM (
+SELECT
+          metrics_gauge.MetricName AS MetricName,
+          CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+) AS host_partials
+        GROUP BY hostName
+        ORDER BY lastSeen DESC, hostName ASC
+        LIMIT 50
+        OFFSET 50) AS page)
+UNION ALL
+SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])) AS core
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.MetricName = 'system.cpu.time'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.ResourceAttributes['host.name'] IN (SELECT
+          page.hostName AS hostName
+        FROM (SELECT
+          arrayElement(host_partials.Resource, 'host.name') AS hostName,
+          any(arrayElement(host_partials.Resource, 'os.type')) AS osType,
+          any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
+          any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
+          max(host_partials.LastSeen) AS lastSeen,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
+        FROM (
+SELECT
+          metrics_gauge.MetricName AS MetricName,
+          CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+) AS host_partials
+        GROUP BY hostName
+        ORDER BY lastSeen DESC, hostName ASC
+        LIMIT 50
+        OFFSET 50) AS page)
+) AS core_points
+        WHERE core_points.core != ''
+        GROUP BY hostName) AS cores ON hosts.hostName = cores.hostName
         ORDER BY lastSeen DESC, hostName ASC
         FORMAT JSON
 
--- builder:infra:listHostsQuery:searchPaged  [14964c81]
+-- builder:infra:listHostsQuery:searchPaged  [d36d2439]
 SELECT
           hosts.hostName AS hostName,
           hosts.osType AS osType,
@@ -3812,7 +3982,7 @@ SELECT
           hosts.memoryPct AS memoryPct,
           ifNull(ifNotFinite(disk.diskPct, 0), 0) AS diskPct,
           hosts.load15 AS load15,
-          ifNull(ifNotFinite(absolute.cpuCores, 0), 0) AS cpuCores,
+          if(ifNull(ifNotFinite(absolute.cpuCores, 0), 0) > 0, ifNull(ifNotFinite(absolute.cpuCores, 0), 0), ifNull(ifNotFinite(cores.cpuCores, 0), 0)) AS cpuCores,
           ifNull(ifNotFinite(absolute.memoryUsedBytes, 0), 0) AS memoryUsedBytes,
           ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes,
           ifNull(ifNotFinite(disk.diskUsedBytes, 0), 0) AS diskUsedBytes,
@@ -4400,6 +4570,170 @@ SELECT
         GROUP BY MetricName, Resource, Point
 ) AS absolute_partials
         GROUP BY hostName) AS absolute ON hosts.hostName = absolute.hostName
+        LEFT JOIN (SELECT
+          core_points.hostName AS hostName,
+          toFloat64(uniqExact(core_points.core)) AS cpuCores
+        FROM (
+SELECT
+          metrics_gauge.ResourceAttributes['host.name'] AS hostName,
+          coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])) AS core
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.MetricName = 'system.cpu.utilization'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.ResourceAttributes['host.name'] IN (SELECT
+          page.hostName AS hostName
+        FROM (SELECT
+          arrayElement(host_partials.Resource, 'host.name') AS hostName,
+          any(arrayElement(host_partials.Resource, 'os.type')) AS osType,
+          any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
+          any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
+          max(host_partials.LastSeen) AS lastSeen,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
+        FROM (
+SELECT
+          infra_metrics_hourly.MetricName AS MetricName,
+          CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(infra_metrics_hourly.Total) AS Total,
+          sum(infra_metrics_hourly.Samples) AS Samples,
+          max(infra_metrics_hourly.Peak) AS Peak,
+          min(infra_metrics_hourly.Floor) AS Floor,
+          sum(infra_metrics_hourly.PositiveTotal) AS PositiveTotal,
+          sum(infra_metrics_hourly.PositiveSamples) AS PositiveSamples,
+          min(infra_metrics_hourly.PositiveFloor) AS PositiveFloor,
+          min(FirstSeen) AS FirstSeen,
+          max(LastSeen) AS LastSeen,
+          argMinMerge(Earliest) AS Earliest,
+          argMaxMerge(Latest) AS Latest,
+          argMaxMerge(PeakAt) AS PeakAt
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType IN ('gauge')
+          AND infra_metrics_hourly.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['host.name'] != ''
+          AND positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          metrics_gauge.MetricName AS MetricName,
+          CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+) AS host_partials
+        GROUP BY hostName
+        ORDER BY lastSeen DESC, hostName ASC
+        LIMIT 50
+        OFFSET 50) AS page)
+UNION ALL
+SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])) AS core
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.MetricName = 'system.cpu.time'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.ResourceAttributes['host.name'] IN (SELECT
+          page.hostName AS hostName
+        FROM (SELECT
+          arrayElement(host_partials.Resource, 'host.name') AS hostName,
+          any(arrayElement(host_partials.Resource, 'os.type')) AS osType,
+          any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
+          any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
+          max(host_partials.LastSeen) AS lastSeen,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
+        FROM (
+SELECT
+          infra_metrics_hourly.MetricName AS MetricName,
+          CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(infra_metrics_hourly.Total) AS Total,
+          sum(infra_metrics_hourly.Samples) AS Samples,
+          max(infra_metrics_hourly.Peak) AS Peak,
+          min(infra_metrics_hourly.Floor) AS Floor,
+          sum(infra_metrics_hourly.PositiveTotal) AS PositiveTotal,
+          sum(infra_metrics_hourly.PositiveSamples) AS PositiveSamples,
+          min(infra_metrics_hourly.PositiveFloor) AS PositiveFloor,
+          min(FirstSeen) AS FirstSeen,
+          max(LastSeen) AS LastSeen,
+          argMinMerge(Earliest) AS Earliest,
+          argMaxMerge(Latest) AS Latest,
+          argMaxMerge(PeakAt) AS PeakAt
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType IN ('gauge')
+          AND infra_metrics_hourly.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['host.name'] != ''
+          AND positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          metrics_gauge.MetricName AS MetricName,
+          CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+) AS host_partials
+        GROUP BY hostName
+        ORDER BY lastSeen DESC, hostName ASC
+        LIMIT 50
+        OFFSET 50) AS page)
+) AS core_points
+        WHERE core_points.core != ''
+        GROUP BY hostName) AS cores ON hosts.hostName = cores.hostName
         ORDER BY lastSeen DESC, hostName ASC
         FORMAT JSON
 

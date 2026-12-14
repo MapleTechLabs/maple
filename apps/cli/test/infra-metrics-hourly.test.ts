@@ -243,7 +243,20 @@ const hostPoints = (): ReadonlyArray<Point> =>
 					ms,
 					value: used,
 				},
-				{ table: "sum", resource, metric: "system.cpu.logical.count", attributes: {}, ms, value: 2 },
+				// Only web-1 reports its cores, and a figure apart from its two labelled ones: a reported
+				// count wins. db-1 and app-1 send none, so theirs are counted from the per-core labels.
+				...(h === 0
+					? [
+							{
+								table: "sum" as const,
+								resource,
+								metric: "system.cpu.logical.count",
+								attributes: {},
+								ms,
+								value: 4,
+							},
+						]
+					: []),
 				...disk("/", "ext4", 1e11, 3),
 				...disk("/run", "tmpfs", 1e8, 4),
 				// A volume detached at noon: it stops reporting, so it leaves the headline disk.
@@ -531,7 +544,7 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 		).toEqual([
 			["app-1", true, true, 2, true, true],
 			["db-1", true, true, 2, true, true],
-			["web-1", true, true, 2, true, true],
+			["web-1", true, true, 4, true, true],
 		])
 		expectSameRows(hourly, run(CH.compileUnsafe(CH.listHostsQuery({ tier: "raw" }), WINDOW)))
 		expectSameRows(
@@ -547,6 +560,14 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 				run(CH.compileUnsafe(CH.hostDetailSummaryQuery({ hostName, tier: "raw" }), WINDOW)),
 			),
 		)
+		expect(
+			Arr.map(["web-1", "db-1", "app-1"], (hostName) =>
+				Arr.map(run(CH.compileUnsafe(CH.hostDetailSummaryQuery({ hostName }), WINDOW)), (row) => [
+					hostName,
+					row.cpuCores,
+				]),
+			),
+		).toEqual([[["web-1", 4]], [["db-1", 2]], [["app-1", 2]]])
 	})
 
 	test("pods list, summary band and detail", () => {
