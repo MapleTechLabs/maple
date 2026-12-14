@@ -40,8 +40,9 @@ export const styleStates = {
 		messages: { bad: "A possible style violates maple/{{rule}}. {{detail}}" },
 	},
 	create(context) {
-		if (context.filename.endsWith(".test.ts")) return {}
-		const page = !/(?:\/packages\/ui\/|\/src\/(?:kit|lab|testing)\/)/.test(context.filename)
+		const filename = context.filename.replaceAll("\\", "/")
+		if (filename.endsWith(".test.ts")) return {}
+		const page = !/(?:^|\/)(?:packages\/ui|src\/(?:kit|lab|testing))\//.test(filename)
 		const checked = new WeakSet()
 		const visited = new WeakSet()
 		const check = (node, kind, target) => {

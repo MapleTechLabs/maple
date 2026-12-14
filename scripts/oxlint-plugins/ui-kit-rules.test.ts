@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 
 // Lints planted Effect UI views through the real plugin.
 const ROOT = resolve(import.meta.dir, "../..")
@@ -30,7 +30,11 @@ const EFFECT_UI = `import type { Html } from "effect/ui/html"\n`
 
 type Report = { readonly rule: string; readonly message: string }
 
-const lint = (source: string, fixtures: Readonly<Record<string, string>> = {}): ReadonlyArray<Report> => {
+const lint = (
+	source: string,
+	fixtures: Readonly<Record<string, string>> = {},
+	filename = "view.ts",
+): ReadonlyArray<Report> => {
 	const dir = mkdtempSync(join(tmpdir(), "maple-ui-kit-"))
 	const config = join(dir, "oxlintrc.json")
 	writeFileSync(
@@ -41,8 +45,10 @@ const lint = (source: string, fixtures: Readonly<Record<string, string>> = {}): 
 		}),
 	)
 	for (const [file, text] of Object.entries(fixtures)) writeFileSync(join(dir, file), text)
-	writeFileSync(join(dir, "view.ts"), source)
-	const run = spawnSync(OXLINT, ["-c", config, "--format", "unix", join(dir, "view.ts")], {
+	const file = join(dir, filename)
+	mkdirSync(dirname(file), { recursive: true })
+	writeFileSync(file, source)
+	const run = spawnSync(OXLINT, ["-c", config, "--format", "unix", file], {
 		encoding: "utf8",
 		env: { ...process.env, MAPLE_UI_BASELINE: "off" },
 	})
@@ -50,7 +56,7 @@ const lint = (source: string, fixtures: Readonly<Record<string, string>> = {}): 
 	if (run.error || (run.status !== 0 && !run.stdout.includes("[Error/maple(")))
 		throw new Error(run.stderr || run.stdout || String(run.error))
 	return run.stdout.split("\n").flatMap((line) => {
-		const match = /^[^:]+:\d+:\d+: (.*) \[Error\/maple\(([a-z-]+)\)\]$/.exec(line)
+		const match = /^(?:[A-Za-z]:)?[^:]+:\d+:\d+: (.*) \[Error\/maple\(([a-z-]+)\)\]$/.exec(line)
 		const message = match?.[1]
 		const rule = match?.[2]
 		return message === undefined || rule === undefined ? [] : [{ rule, message }]
@@ -424,6 +430,17 @@ describe("styles across modules and runtime choices", () => {
 })
 
 describe("style-states", () => {
+	test("Windows paths distinguish kit internals from page overrides and still check DOM styles", () => {
+		const source = `
+ import { Badge } from "@maple/views/kit/Display"
+ Badge(h, {style: {fontWeight: "900"}})
+ node.style.letterSpacing = "5px"`
+		const kit = lint(source, {}, "packages\\views\\src\\kit\\Example.ts")
+		expect(rules(kit)).toEqual(["style-states"])
+		expect(kit[0]?.message).toContain("tracking-tokens")
+		const page = lint(source, {}, "apps\\web\\src\\pages\\Example.ts")
+		expect(rules(page)).toEqual(["style-states", "style-states"])
+	})
 	test("finds unused branches in imported state tables, early returns and switch arms", () => {
 		const reports = lint(
 			`${EFFECT_UI}
