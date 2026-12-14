@@ -19,8 +19,14 @@ import * as Orm from "@maple-dev/effect-orm/database"
 import { AlertIncidents, AlertRuleClaims, AlertRules } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
 import { AlertRuleId, AlertRuleUpsertRequest, type AlertDestinationId } from "@maple/domain/http"
-import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { Database, type DatabaseApi, DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	makeStatementRecorder,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recording-tracer"
 import {
 	type AlertServices,
@@ -323,6 +329,195 @@ describe("AlertsService concurrent group writes", () => {
 			assertStoppedMidBatch,
 		),
 	)
+})
+
+// The fence's claim row lock, one per fenced write.
+const claimFences = (statements: ReadonlyArray<string>) =>
+	Arr.filter(statements, (sql) => /alert_rule_claims/i.test(sql) && /for share/i.test(sql)).length
+
+// The groups' own state rows: a rule's failure also writes its error on the ungrouped key.
+const groupStateCount = (testDb: TestDb, ruleId: string, groupKeys: ReadonlyArray<string>) =>
+	Effect.promise(() =>
+		testDb.pglite.query<{ states: number }>(
+			`select count(*)::int as "states" from alert_rule_states
+			  where rule_id = $1 and group_key = any($2::text[])`,
+			[ruleId, groupKeys],
+		),
+	).pipe(Effect.map((result) => result.rows[0]?.states ?? 0))
+
+// The read a group makes for its flap history, after its evaluation and before its open.
+const isFlapHistoryRead = (sql: string) =>
+	/"alert_incidents"\."id" AS "id",\s+"alert_incidents"\."last_notified_at"/.test(sql)
+
+// A database that does `interfere` once, before the first statement after a group read its
+// flap history. `recorder` must trace the tick, so the wrapper can see which statements ran.
+const interferedBeforeOpen = (
+	testDb: TestDb,
+	recorder: ReturnType<typeof makeStatementRecorder>,
+	interfere: (inner: DatabaseApi) => Effect.Effect<void, DatabaseError>,
+) => {
+	const fired = Ref.makeUnsafe(false)
+	const db: TestDb = {
+		...testDb,
+		layer: Layer.effect(
+			Database,
+			Effect.gen(function* () {
+				const inner = yield* Database
+				const maybeInterfere = Effect.gen(function* () {
+					if (!Arr.some(recorder.statements(), isFlapHistoryRead)) return
+					if (yield* Ref.getAndSet(fired, true)) return
+					yield* interfere(inner)
+				})
+				return Database.of({
+					execute: (fn) => Effect.andThen(maybeInterfere, inner.execute(fn)),
+				})
+			}),
+		).pipe(Layer.provide(testDb.layer)),
+	}
+	return { db, fired }
+}
+
+const reclaim = (inner: DatabaseApi) =>
+	inner
+		.execute((db) =>
+			db.run(
+				PG.update(AlertRuleClaims)
+					.set({ lastScheduledAt: Num.sum(DEFAULT_CLOCK_EPOCH_MS, 30_000) })
+					.where(($) => [$.lastScheduledAt.eq(DEFAULT_CLOCK_EPOCH_MS)]),
+			),
+		)
+		.pipe(Effect.asVoid)
+
+const failNextStatement = () => Effect.fail(new DatabaseError({ message: "connection reset", cause: null }))
+
+describe("AlertsService new group open", () => {
+	it.effect("writes a new group's incident and state under one claim fence", () => {
+		const testDb = createTestDb(trackedDbs)
+		const services = serviceNames(3)
+		const recorder = makeStatementRecorder()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_open_fence")
+			const userId = asUserId("user_open_fence")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createGroupedRule(alerts, orgId, userId, destination.id)
+
+			yield* alerts.runSchedulerTick().pipe(Effect.withTracer(recorder.tracer))
+
+			assert.strictEqual(claimFences(recorder.statements()), services.length, "one fence per group")
+			assert.deepStrictEqual(yield* incidentsWithState(testDb, rule.id), {
+				incidents: services.length,
+				withState: services.length,
+				deliveries: services.length,
+			})
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: breachingRows(services) }), {
+					fetch: okFetch,
+				}),
+			),
+		)
+	})
+
+	it.effect("writes neither the incident nor the state when the claim is lost before the open", () => {
+		const testDb = createTestDb(trackedDbs)
+		const services = serviceNames(1)
+		const recorder = makeStatementRecorder()
+		const { db, fired } = interferedBeforeOpen(testDb, recorder, reclaim)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_open_lost")
+			const userId = asUserId("user_open_lost")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createGroupedRule(alerts, orgId, userId, destination.id)
+
+			const tick = yield* Effect.exit(
+				alerts.runSchedulerTick().pipe(Effect.withTracer(recorder.tracer)),
+			)
+
+			assert.isTrue(Exit.isSuccess(tick), "the lost rule does not fail the tick")
+			assert.isTrue(yield* Ref.get(fired), "the claim moved after the flap history read")
+			assert.deepStrictEqual(yield* incidentsWithState(testDb, rule.id), {
+				incidents: 0,
+				withState: 0,
+				deliveries: 0,
+			})
+			assert.strictEqual(yield* groupStateCount(testDb, rule.id, services), 0)
+		}).pipe(
+			Effect.provide(
+				makeLayer(db, makeWarehouseStub({ tracesAggregateRows: breachingRows(services) }), {
+					fetch: okFetch,
+				}),
+			),
+		)
+	})
+
+	it.effect("keeps a new group's state when the tick is interrupted before its open", () => {
+		const testDb = createTestDb(trackedDbs)
+		const services = serviceNames(1)
+		const recorder = makeStatementRecorder()
+		const { db, fired } = interferedBeforeOpen(testDb, recorder, () => Effect.interrupt)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_open_interrupted")
+			const userId = asUserId("user_open_interrupted")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createGroupedRule(alerts, orgId, userId, destination.id)
+
+			const tick = yield* Effect.exit(
+				alerts.runSchedulerTick().pipe(Effect.withTracer(recorder.tracer)),
+			)
+
+			assert.isTrue(yield* Ref.get(fired), "the tick was interrupted after the flap history read")
+			assert.isTrue(Exit.hasInterrupts(tick))
+			assert.strictEqual((yield* incidentsWithState(testDb, rule.id)).incidents, 0)
+			assert.strictEqual(
+				yield* groupStateCount(testDb, rule.id, services),
+				1,
+				"the evaluation is not lost",
+			)
+		}).pipe(
+			Effect.provide(
+				makeLayer(db, makeWarehouseStub({ tracesAggregateRows: breachingRows(services) }), {
+					fetch: okFetch,
+				}),
+			),
+		)
+	})
+
+	it.effect("keeps a new group's state when a read before its open fails", () => {
+		const testDb = createTestDb(trackedDbs)
+		const services = serviceNames(1)
+		const recorder = makeStatementRecorder()
+		const { db, fired } = interferedBeforeOpen(testDb, recorder, failNextStatement)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_open_failed")
+			const userId = asUserId("user_open_failed")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createGroupedRule(alerts, orgId, userId, destination.id)
+
+			yield* Effect.exit(alerts.runSchedulerTick().pipe(Effect.withTracer(recorder.tracer)))
+
+			assert.isTrue(yield* Ref.get(fired), "a statement after the flap history read failed")
+			assert.strictEqual((yield* incidentsWithState(testDb, rule.id)).incidents, 0)
+			assert.strictEqual(
+				yield* groupStateCount(testDb, rule.id, services),
+				1,
+				"the evaluation is not lost",
+			)
+		}).pipe(
+			Effect.provide(
+				makeLayer(db, makeWarehouseStub({ tracesAggregateRows: breachingRows(services) }), {
+					fetch: okFetch,
+				}),
+			),
+		)
+	})
 })
 
 describe("AlertsService group batch failure", () => {
