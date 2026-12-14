@@ -1323,35 +1323,25 @@ export const makeAlertEvaluationProcessor = (options: {
 				severity: lifecycle.severity,
 			}
 		})
-		// A group that did not reach its open (quiet, a failed read, a failed open) still
-		// keeps its state, as when that row was written first. A lost claim writes nothing.
-		// Interrupted (the lane's deadline) before its open, a group still keeps its state; the
-		// fence keeps that write off a newer owner's row.
-		const transition = yield* Effect.exit(
-			evaluateTransition().pipe(
-				Effect.onInterrupt(() =>
-					Ref.getAndSet(heldOpenState, Option.none()).pipe(
-						Effect.flatMap(
-							Option.match({
-								onNone: () => Effect.void,
-								onSome: (write) => writeUnderClaim(claim, write),
-							}),
-						),
-						Effect.ignore({ log: "Warn", message: "Failed to write alert rule state" }),
-					),
-				),
+		// A group that did not reach its open (quiet, a failed read, a failed open, or the lane's
+		// deadline) still keeps its state. Cleanup is uninterruptible and the write fenced, so it
+		// cannot land on a newer owner's row. A lost claim writes nothing.
+		const outcome = yield* evaluateTransition().pipe(
+			Effect.onExit((exit) =>
+				Effect.gen(function* () {
+					const held = yield* Ref.getAndSet(heldOpenState, Option.none())
+					if (Option.isNone(held)) return
+					if (Option.exists(Exit.findErrorOption(exit), Schema.is(AlertRuleClaimLostError))) return
+					const writeState = writeUnderClaim(claim, held.value)
+					// After a failure or interruption the group keeps that outcome; this one is only logged.
+					yield* Exit.isSuccess(exit)
+						? writeState
+						: writeState.pipe(
+								Effect.ignore({ log: "Warn", message: "Failed to write alert rule state" }),
+							)
+				}),
 			),
 		)
-		const held = yield* Ref.getAndSet(heldOpenState, Option.none())
-		const claimLost = Option.exists(Exit.findErrorOption(transition), Schema.is(AlertRuleClaimLostError))
-		if (Option.isSome(held) && !claimLost) {
-			const writeState = writeUnderClaim(claim, held.value)
-			// After a failure the group already fails with that error; this one is only logged.
-			yield* Exit.isSuccess(transition)
-				? writeState
-				: writeState.pipe(Effect.ignore({ log: "Warn", message: "Failed to write alert rule state" }))
-		}
-		const outcome = yield* transition
 
 		// An anomaly can gain its issue after the alert incident opened; copy it across once.
 		const linkedIssueId = evaluation.anomaly?.errorIssueId ?? null
