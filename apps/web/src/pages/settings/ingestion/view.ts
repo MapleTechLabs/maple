@@ -17,7 +17,7 @@ import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../kit/docs"
 import { NO_KEYS, serverKey, type SetupKeys } from "../../../kit/guided-setup"
-import { isOwnService, TEST_TRACE_SERVICE } from "../../../kit/own-services"
+import { TEST_TRACE_SERVICE } from "../../../kit/own-services"
 import { ingestUrl } from "../../../platform/ingest-url"
 import { CredentialRow } from "../../../kit/CredentialRow"
 import { ConnectInstructions, FrameworkIconStrip, FrameworkPicker } from "../../../kit/GuidedSetup"
@@ -31,6 +31,7 @@ import {
 	frameworkOf,
 	type IngestionCtx,
 	IngestionTabMessage as Msg,
+	ownServiceRows,
 } from "./model"
 import { ingestKeyRows } from "./view-keys"
 import { deleteMappingDialog, mappingsSection, recommendationsSection } from "./view-mappings"
@@ -40,9 +41,7 @@ type H = Html.H<Msg>
 
 /** The org's own (non-`demo-`, non-`maple-test`) services and their span rate. */
 const connectionOf = (ctx: IngestionCtx) => {
-	const overview = ctx.queries.overview
-	const rows = AsyncResult.isSuccess(overview) ? overview.value : []
-	const real = Arr.filter(rows, (row) => isOwnService(row.serviceName))
+	const real = ownServiceRows(ctx.queries.overview)
 	const keys = ctx.queries.keys
 	return {
 		isConnected: real.length > 0,
