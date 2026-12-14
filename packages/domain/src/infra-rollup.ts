@@ -23,6 +23,8 @@ export const INFRA_K8S_METRICS = [
 	"k8s.pod.cpu_request_utilization",
 	"k8s.pod.memory_limit_utilization",
 	"k8s.pod.memory_request_utilization",
+	"k8s.pod.memory.limit.utilization",
+	"k8s.pod.memory.request.utilization",
 	"k8s.pod.memory.usage",
 	"k8s.pod.memory.working_set",
 	"k8s.node.cpu.usage",
@@ -74,8 +76,6 @@ export type InfraMetricAliases = { readonly [M in InfraMetric]?: ReadonlyArray<s
 export const INFRA_METRIC_ALIASES: InfraMetricAliases = {
 	"k8s.pod.cpu_limit_utilization": ["k8s.pod.cpu.limit.utilization"],
 	"k8s.pod.cpu_request_utilization": ["k8s.pod.cpu.request.utilization"],
-	"k8s.pod.memory_limit_utilization": ["k8s.pod.memory.limit.utilization"],
-	"k8s.pod.memory_request_utilization": ["k8s.pod.memory.request.utilization"],
 	"k8s.node.allocatable_cpu": ["k8s.node.cpu.allocatable", "k8s.node.allocatable.cpu"],
 	"k8s.node.allocatable_memory": ["k8s.node.memory.allocatable", "k8s.node.allocatable.memory"],
 	"k8s.container.restarts": ["k8s.container.restart.count", "k8s.container.restart_count"],
@@ -89,6 +89,22 @@ export const INFRA_METRIC_ALIASES: InfraMetricAliases = {
 	"k8s.job.successful_pods": ["k8s.job.pod.successful"],
 	"k8s.job.failed_pods": ["k8s.job.pod.failed"],
 }
+
+/**
+ * Metrics measuring the same share with another numerator: semconv's pod memory ratios divide the working
+ * set, the receiver's the total usage. A share reads both; a limit derived as usage ÷ share pairs each
+ * with its own numerator.
+ */
+export const INFRA_METRIC_VARIANTS: InfraMetricAliases = {
+	"k8s.pod.memory_limit_utilization": ["k8s.pod.memory.limit.utilization"],
+	"k8s.pod.memory_request_utilization": ["k8s.pod.memory.request.utilization"],
+}
+
+/** A metric and the variants of it a share reads. */
+export const infraMetricVariants = (metric: InfraMetric): ReadonlyArray<InfraMetric> => [
+	metric,
+	...Arr.filter(INFRA_METRICS, (other) => Arr.contains(INFRA_METRIC_VARIANTS[metric] ?? [], other)),
+]
 
 /** Every name a metric arrives under, its canonical name first. */
 export const infraMetricSpellings = (metric: InfraMetric): ReadonlyArray<string> => [

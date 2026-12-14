@@ -326,10 +326,14 @@ const podPoints = (): ReadonlyArray<Point> => {
 			})
 			const semconv = "deployment" in pod && pod.deployment === "worker"
 			const sum = (metric: string, value: number): Point => ({ ...gauge(metric, value), table: "sum" })
+			// Semconv's memory ratios divide the working set, which is below the total usage.
+			const workingSet = memory * (0.6 + 0.1 * Math.sin(i))
+			const memoryShared = semconv ? workingSet : memory
 			const restarts = i > 20 && (p === 0 || p === 3) ? 1 : 0
 			return [
 				gauge("k8s.pod.cpu.usage", cpu),
 				semconv ? sum("k8s.pod.memory.usage", memory) : gauge("k8s.pod.memory.usage", memory),
+				...(semconv ? [sum("k8s.pod.memory.working_set", workingSet)] : []),
 				...(pod.cpuLimit > 0
 					? [
 							gauge(
@@ -340,7 +344,7 @@ const podPoints = (): ReadonlyArray<Point> => {
 								semconv
 									? "k8s.pod.memory.limit.utilization"
 									: "k8s.pod.memory_limit_utilization",
-								memory / pod.memLimit,
+								memoryShared / pod.memLimit,
 							),
 							gauge(
 								semconv
@@ -352,7 +356,7 @@ const podPoints = (): ReadonlyArray<Point> => {
 								semconv
 									? "k8s.pod.memory.request.utilization"
 									: "k8s.pod.memory_request_utilization",
-								memory / (pod.memLimit / 2),
+								memoryShared / (pod.memLimit / 2),
 							),
 						]
 					: []),
@@ -568,6 +572,16 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 			run(CH.compileUnsafe(CH.listPodsSummaryQuery({}), WINDOW)),
 			run(CH.compileUnsafe(CH.listPodsSummaryQuery({ tier: "raw" }), WINDOW)),
 		)
+		// Each share's divisor over its own numerator: usage for the receiver's, working set for semconv's.
+		expect(
+			Arr.map(["web-a", "worker-a"], (podName) =>
+				Arr.map(run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName }), WINDOW)), (row) => [
+					podName,
+					Num.round(Number(row.memoryLimitBytes), 0),
+					Num.round(Number(row.memoryRequestBytes), 0),
+				]),
+			),
+		).toEqual([[["web-a", 4e9, 2e9]], [["worker-a", 1e9, 5e8]]])
 		Arr.forEach(["web-a", "worker-a", "db-0"], (podName) =>
 			expectSameRows(
 				run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName }), WINDOW)),

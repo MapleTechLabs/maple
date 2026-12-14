@@ -35,6 +35,7 @@ import { orgIdParam, utcSecondsParam } from "../tables"
 import { CHNumber } from "../schema"
 import { utcHourFloor } from "./query-helpers"
 import { infraPoints } from "./infra-partials"
+import { infraMetricVariants } from "@maple/domain/infra-rollup"
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
 import type { OrgId } from "@maple/domain"
 import {
@@ -179,7 +180,7 @@ export function serviceWorkloadsSQL(
 				avgCpuLimitPct: CH.avgIf(point.Value, point.MetricName.eq("k8s.pod.cpu_limit_utilization")),
 				avgMemoryLimitPct: CH.avgIf(
 					point.Value,
-					point.MetricName.eq("k8s.pod.memory_limit_utilization"),
+					CH.inList(point.MetricName, infraMetricVariants("k8s.pod.memory_limit_utilization")),
 				),
 			}
 		})

@@ -13,6 +13,7 @@ import {
 	type INFRA_ROLLUP_POINT_KEYS,
 	type INFRA_ROLLUP_RESOURCE_KEYS,
 	infraMetricNames,
+	infraMetricVariants,
 } from "@maple/domain/infra-rollup"
 import { orgIdParam } from "../tables"
 import { edgeCondition, hourGrain, utcInteriorConditions } from "./rollup-splice"
@@ -279,7 +280,8 @@ export interface InfraPointsOpts {
 
 const tableRawPoints = (table: InfraTable, opts: InfraPointsOpts) => {
 	const source = rawSource(table)
-	const metricName = metricNameOf(source.name, opts.metrics)
+	// A chart of a share plots its variants too: a pod sends one of them.
+	const metricName = metricNameOf(source.name, Arr.dedupe(Arr.flatMap(opts.metrics, infraMetricVariants)))
 	return from(source)
 		.select(($) => ({
 			TimeUnix: $.TimeUnix,

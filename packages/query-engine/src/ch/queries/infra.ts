@@ -32,6 +32,7 @@ import {
 	NETWORK_POINT_ATTRIBUTES,
 	type InfraPointAttribute,
 	type NetworkPointAttribute,
+	infraMetricVariants,
 } from "@maple/domain/infra-rollup"
 import { orgIdParam } from "../tables"
 import { containerRuntimeExpr, deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
@@ -785,6 +786,7 @@ export function hostFilesystemsQuery(opts: HostFilesystemsOpts) {
 //   k8s.pod.cpu_request_utilization   gauge, 0..1
 //   k8s.pod.memory_limit_utilization  gauge, 0..1
 //   k8s.pod.memory_request_utilization gauge, 0..1
+//   k8s.pod.memory.{limit,request}.utilization  gauge, 0..1, semconv: of the working set, not the usage
 //   k8s.pod.memory.usage              gauge, bytes (the list only: the limit ratio's numerator)
 
 const POD_METRIC_NAMES = [
@@ -793,6 +795,8 @@ const POD_METRIC_NAMES = [
 	"k8s.pod.cpu_request_utilization",
 	"k8s.pod.memory_limit_utilization",
 	"k8s.pod.memory_request_utilization",
+	"k8s.pod.memory.limit.utilization",
+	"k8s.pod.memory.request.utilization",
 ] as const
 
 // Facets only need distinct resource-attribute values + uniq(pod.uid); every pod
@@ -921,8 +925,11 @@ export interface ListPodsOutput {
 /** Pod memory bytes: the numerator of `k8s.pod.memory_limit_utilization`. */
 const POD_MEMORY_USAGE_METRIC = "k8s.pod.memory.usage" as const
 
+/** Pod working-set bytes: the numerator of semconv's `k8s.pod.memory.limit.utilization`. */
+const POD_MEMORY_WORKING_SET_METRIC = "k8s.pod.memory.working_set" as const
+
 /** What the pod list and its summary band read: the band counts the pods the table shows. */
-const POD_LIST_METRIC_NAMES = [...POD_METRIC_NAMES, POD_MEMORY_USAGE_METRIC]
+const POD_LIST_METRIC_NAMES = [...POD_METRIC_NAMES, POD_MEMORY_USAGE_METRIC, POD_MEMORY_WORKING_SET_METRIC]
 
 /**
  * The limit or request a share divides by. The kubelet sends only the share (usage ÷ limit), so under one
@@ -960,12 +967,26 @@ const steadyDivisor = ($: DivisorColumns, usageMetric: string, shareMetric: stri
 
 const cpuLimitCoresOf = ($: DivisorColumns) =>
 	steadyDivisor($, "k8s.pod.cpu.usage", "k8s.pod.cpu_limit_utilization")
+/** A pod memory share's divisor, each share over its own numerator: a pod sends one of the two. */
+const memoryDivisorOf = (
+	$: DivisorColumns,
+	receiverShare: "k8s.pod.memory_limit_utilization" | "k8s.pod.memory_request_utilization",
+	semconvShare: "k8s.pod.memory.limit.utilization" | "k8s.pod.memory.request.utilization",
+) =>
+	CH.greatest_(
+		steadyDivisor($, POD_MEMORY_USAGE_METRIC, receiverShare),
+		steadyDivisor($, POD_MEMORY_WORKING_SET_METRIC, semconvShare),
+	)
 const memoryLimitBytesOf = ($: DivisorColumns) =>
-	steadyDivisor($, POD_MEMORY_USAGE_METRIC, "k8s.pod.memory_limit_utilization")
+	memoryDivisorOf($, "k8s.pod.memory_limit_utilization", "k8s.pod.memory.limit.utilization")
 
-/** A metric's mean and peak over partials. */
-const meanOf = ($: PartialColumns, metric: InfraMetric) => meanIf($, $.MetricName.eq(metric))
-const peakOf = ($: PartialColumns, metric: InfraMetric) => peakIf($, $.MetricName.eq(metric))
+/** A metric's mean and peak over partials, its variants (`INFRA_METRIC_VARIANTS`) included. */
+const isMetric = (metricName: CH.Expr<string>, metric: InfraMetric): CH.Condition => {
+	const variants = infraMetricVariants(metric)
+	return variants.length > 1 ? CH.inList(metricName, variants) : metricName.eq(metric)
+}
+const meanOf = ($: PartialColumns, metric: InfraMetric) => meanIf($, isMetric($.MetricName, metric))
+const peakOf = ($: PartialColumns, metric: InfraMetric) => peakIf($, isMetric($.MetricName, metric))
 
 const WORKLOAD_ATTR_KEY = {
 	deployment: "k8s.deployment.name",
@@ -1238,7 +1259,9 @@ export function listPodsSummaryQuery(opts: ListPodsOpts = {}) {
 			),
 			limitSamples: CH.sumIf(
 				$.Samples,
-				$.MetricName.in_("k8s.pod.cpu_limit_utilization", "k8s.pod.memory_limit_utilization"),
+				isMetric($.MetricName, "k8s.pod.cpu_limit_utilization").or(
+					isMetric($.MetricName, "k8s.pod.memory_limit_utilization"),
+				),
 			),
 		}))
 		.groupBy("podName")
@@ -1311,10 +1334,10 @@ export function podDetailSummaryQuery(opts: PodDetailSummaryOpts) {
 				cpuLimitCores: cpuLimitCoresOf($),
 				memoryLimitBytes: memoryLimitBytesOf($),
 				cpuRequestCores: steadyDivisor($, "k8s.pod.cpu.usage", "k8s.pod.cpu_request_utilization"),
-				memoryRequestBytes: steadyDivisor(
+				memoryRequestBytes: memoryDivisorOf(
 					$,
-					POD_MEMORY_USAGE_METRIC,
 					"k8s.pod.memory_request_utilization",
+					"k8s.pod.memory.request.utilization",
 				),
 			}
 		})
@@ -1818,7 +1841,10 @@ export function listWorkloadsQuery(opts: ListWorkloadsOpts) {
 			const desiredReplicas = maxIfOrZero($.latest, $.metric.eq(replica.desired))
 			const readyReplicas = maxIfOrZero($.latest, $.metric.eq(replica.ready))
 			const peakCpuLimitPct = maxIfOrZero($.peak, $.metric.eq("k8s.pod.cpu_limit_utilization"))
-			const peakMemoryLimitPct = maxIfOrZero($.peak, $.metric.eq("k8s.pod.memory_limit_utilization"))
+			const peakMemoryLimitPct = maxIfOrZero(
+				$.peak,
+				isMetric($.metric, "k8s.pod.memory_limit_utilization"),
+			)
 			return {
 				workloadName: $.workloadName,
 				namespace: $.namespace,
