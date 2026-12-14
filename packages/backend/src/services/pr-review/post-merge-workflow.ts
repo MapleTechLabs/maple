@@ -10,6 +10,7 @@ export const PostMergeWake = Schema.Struct({
 	reviewId: PrReviewId,
 	commentAttempt: Schema.Int,
 	dueAt: Schema.Int,
+	// Keep the journal format and key stable. Old shadow executions can decode and exit safely.
 	mode: Schema.Literals(["shadow", "active"]),
 })
 export type PostMergeWake = typeof PostMergeWake.Type
@@ -30,6 +31,7 @@ export const postMergeWorkflowLayer = (
 ) =>
 	PostMergeWorkflow.toLayer((input) =>
 		Effect.gen(function* () {
+			if (input.mode !== "active") return
 			let dueAt = input.dueAt
 			let done = false
 			yield* Effect.whileLoop({
