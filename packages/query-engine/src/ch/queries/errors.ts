@@ -20,7 +20,7 @@ import {
 import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
-import { Number as Num, Option, Schema, type DateTime, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Option, type DateTime, Array as Arr, Record as Rec } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
 	asDateTime64,
@@ -42,8 +42,6 @@ import type { AttributeFilter } from "@maple/domain/query-engine"
 import { spanFieldOf } from "@maple/domain/where-clause"
 import type { AttributeIndexMode } from "../../capabilities"
 import { buildAttrFilterCondition, httpDisplaySpanName } from "../../traces-shared"
-import { CHNumber } from "../schema"
-import { DateTimeUtcFromWarehouse } from "../../datetime"
 import { optionalSpanId, optionalTraceId } from "./optional-id"
 
 function errorEventsTableForRecentScan(opts: {
@@ -265,12 +263,6 @@ export function errorsTimeseriesQuery(opts: ErrorsTimeseriesOpts) {
 export interface ErrorsSparkOpts extends ErrorsSharedFilters {
 	fingerprintHashes: readonly string[]
 }
-
-export const ErrorsSparkOutputSchema = Schema.Struct({
-	fingerprintHash: Schema.String,
-	bucket: DateTimeUtcFromWarehouse,
-	count: CHNumber,
-})
 
 export function errorsSparkQuery(opts: ErrorsSparkOpts) {
 	return from(Datasources.errorEvents)
@@ -1240,19 +1232,6 @@ export interface ErrorIssuesOpts {
 	limit?: number
 }
 
-export interface ErrorIssuesOutput {
-	readonly fingerprintHash: string
-	readonly serviceName: string
-	readonly exceptionType: string
-	readonly exceptionMessage: string
-	readonly errorLabel: string
-	readonly topFrame: string
-	readonly count: number
-	readonly affectedServicesCount: number
-	readonly firstSeen: DateTime.Utc
-	readonly lastSeen: DateTime.Utc
-}
-
 export function errorIssuesQuery(opts: ErrorIssuesOpts) {
 	// Broad issue scans use the time-ordered sibling so ClickHouse prunes by
 	// (OrgId, Timestamp). When the caller narrows to known fingerprints, switch
@@ -1398,11 +1377,6 @@ export interface ErrorFingerprintsOpts {
 	limit?: number
 }
 
-export interface ErrorFingerprintsOutput {
-	readonly fingerprintHash: string
-	readonly lastSeen: DateTime.Utc
-}
-
 /**
  * The distinct error fingerprints seen for a service/environment scope in a
  * window. Backs the issue list's deployment-environment filter: the Postgres
@@ -1522,11 +1496,6 @@ export function errorIssueLatestStacktraceQuery(opts: IssueFingerprintsOpts) {
 // Reads the per-occurrence table, not the minutely rollup: verification windows
 // start at an arbitrary instant (the merge), and a minute-granular rollup would
 // smear occurrences across the boundary in exactly the direction that matters.
-
-export const ErrorIssueVersionsSinceOutputSchema = Schema.Struct({
-	serviceVersion: Schema.String,
-	count: CHNumber,
-})
 
 export function errorIssueVersionsSinceQuery(opts: IssueFingerprintsOpts & { limit?: number }) {
 	return (

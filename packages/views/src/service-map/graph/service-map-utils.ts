@@ -212,8 +212,6 @@ export const dbNodeId = (system: string, namespace: string) =>
 export const edgeIdFor = (source: string, target: string) =>
 	`${EDGE_ID_PREFIX}${encodeIdComponent(source)}:${encodeIdComponent(target)}`
 
-export const isDbNodeId = (id: string) => Str.startsWith(DB_NODE_PREFIX)(id)
-
 /** Synthetic node id prefix for a collapsed namespace's aggregate node. */
 export const NS_AGGREGATE_PREFIX = "nsagg:"
 export const nsAggregateId = (namespace: string) => `${NS_AGGREGATE_PREFIX}${encodeIdComponent(namespace)}`
