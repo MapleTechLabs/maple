@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 
 /**
  * What `infra_metrics_hourly` keeps: the infra pages' metrics and the attribute keys they read. The query
@@ -94,19 +94,35 @@ export const INFRA_ROLLUP_RESOURCE_KEYS = [
 ] as const
 
 /**
- * Point attributes the rows keep: the CPU and memory `state` and the filesystem keys in both spellings.
- * The per-core `cpu` attribute is dropped, so each host's CPU states roll up into one row per hour.
+ * Every spelling of each point attribute the host pages read, read in this order: the current semconv
+ * key (checked against semconv v1.45.0), its deprecated semconv names, then the hostmetrics receiver's
+ * bare key. SDK host-metrics packages send one of the semconv spellings, the receiver the bare one.
+ * The per-core `cpu` / `cpu.logical_number` attribute is not read, so a host's cores fold per hour.
  */
-export const INFRA_ROLLUP_POINT_KEYS = [
-	"state",
-	"system.filesystem.state",
-	"mountpoint",
-	"system.filesystem.mountpoint",
-	"type",
-	"system.filesystem.type",
-	"device",
-	"system.device",
-] as const
+export const INFRA_POINT_ATTRIBUTES = {
+	cpuState: ["cpu.mode", "system.cpu.state", "state"],
+	memoryState: ["system.memory.state", "state"],
+	filesystemState: ["system.filesystem.state", "state"],
+	filesystemMountpoint: ["system.filesystem.mountpoint", "mountpoint"],
+	filesystemType: ["system.filesystem.type", "type"],
+	filesystemDevice: ["system.device.name", "system.device", "device"],
+} as const
+
+/** `system.network.io` is read raw, never from the rollup. */
+export const NETWORK_POINT_ATTRIBUTES = {
+	networkInterface: ["network.interface.name", "system.device", "device"],
+	networkDirection: ["network.io.direction", "direction"],
+} as const
+
+export type InfraPointAttribute = keyof typeof INFRA_POINT_ATTRIBUTES
+export type NetworkPointAttribute = keyof typeof NETWORK_POINT_ATTRIBUTES
+
+type RollupPointKey = (typeof INFRA_POINT_ATTRIBUTES)[InfraPointAttribute][number]
+
+/** Point attributes the rows keep: every spelling in `INFRA_POINT_ATTRIBUTES`. */
+export const INFRA_ROLLUP_POINT_KEYS: ReadonlyArray<RollupPointKey> = Arr.dedupe(
+	Arr.flatten(Rec.values(INFRA_POINT_ATTRIBUTES)),
+)
 
 const sqlList = (values: ReadonlyArray<string>) =>
 	Arr.join(

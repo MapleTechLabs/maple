@@ -45,7 +45,10 @@ describe("listHostsQuery", () => {
 
 	it("derives cpuPct from the idle share", () => {
 		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
-		expect(sql).toContain("arrayElement(host_partials.Point, 'state') = 'idle'")
+		// Current semconv `cpu.mode`, the deprecated `system.cpu.state` (OTel JS host-metrics), the receiver's `state`.
+		expect(sql).toContain(
+			"coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle'",
+		)
 		expect(sql).not.toContain("'state') != 'idle'")
 		expect(sql).toMatch(/greatest\(1 - ifNotFinite\(sumIf\(host_partials\.Total, /)
 	})
@@ -94,7 +97,7 @@ describe("listHostsQuery", () => {
 		}
 		expect(sql).toContain("infra_metrics_hourly.MetricType IN ('sum', 'gauge')")
 		expect(sql).toContain(
-			"sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used'))",
+			"sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used'))",
 		)
 		expect(sql).toContain("ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes")
 	})
@@ -192,6 +195,29 @@ describe("hostGaugeTimeseriesQuery", () => {
 		)
 		expect(sql).not.toContain("Attributes['state'] =")
 	})
+
+	it("groups CPU and memory by every spelling of the state key", () => {
+		const cpu = compileUnsafe(
+			hostGaugeTimeseriesQuery({
+				hostName: "h",
+				metricName: "system.cpu.utilization",
+				groupByAttributeKey: "state",
+			}),
+			baseParams,
+		).sql
+		expect(cpu).toContain(
+			"coalesce(nullIf(metrics_gauge.Attributes['cpu.mode'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.state'], ''), metrics_gauge.Attributes['state'])) AS attributeValue",
+		)
+		const load = compileUnsafe(
+			hostGaugeTimeseriesQuery({
+				hostName: "h",
+				metricName: "system.cpu.load_average.15m",
+				groupByAttributeKey: "state",
+			}),
+			baseParams,
+		).sql
+		expect(load).not.toContain("system.cpu.state")
+	})
 })
 
 describe("hostNetworkTimeseriesQuery", () => {
@@ -204,8 +230,16 @@ describe("hostNetworkTimeseriesQuery", () => {
 		expect(sql).toContain("deltas.TimeUnix >= '2024-01-01 00:00:00'")
 	})
 
-	it("leaves out loopback", () => {
-		expect(sql).toContain("metrics_sum.Attributes['device']) NOT IN ('lo', 'lo0')")
+	it("leaves out loopback, under any spelling of the interface", () => {
+		expect(sql).toContain(
+			"coalesce(nullIf(metrics_sum.Attributes['network.interface.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device'])) NOT IN ('lo', 'lo0')",
+		)
+	})
+
+	it("splits by either spelling of the direction", () => {
+		expect(sql).toContain(
+			"coalesce(nullIf(metrics_sum.Attributes['network.io.direction'], ''), metrics_sum.Attributes['direction']) AS direction",
+		)
 	})
 
 	it("never sums the raw cumulative value", () => {
