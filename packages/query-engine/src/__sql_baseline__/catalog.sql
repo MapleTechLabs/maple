@@ -15316,7 +15316,7 @@ SELECT
         LIMIT 25
         FORMAT JSON
 
--- builder:traces:traceListQuery:index-missing-root  [cfd38863]
+-- builder:traces:traceListQuery:index-missing-root  [d0c33ead]
 SELECT
           traces.TraceId AS traceId,
           min(traces.Timestamp) AS startTime,
@@ -15356,7 +15356,7 @@ SELECT
         GROUP BY traceId
         HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
           AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
-          AND min(trace_index.SpanCount) > 0
+          AND min(trace_index.AllSpansCounted) = 1
           AND max(trace_index.HasRoot) = 0
           AND countIf(trace_index.ServiceName = 'api') > 0
         ORDER BY ts DESC, traceId DESC
@@ -15368,7 +15368,7 @@ SELECT
         LIMIT 25
         FORMAT JSON
 
--- builder:traces:traceListQuery:index-span-count  [e6d5f208]
+-- builder:traces:traceListQuery:index-span-count  [243c65fa]
 SELECT
           traces.TraceId AS traceId,
           min(traces.Timestamp) AS startTime,
@@ -15417,7 +15417,7 @@ SELECT
         GROUP BY traceId
         HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
           AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
-          AND min(trace_index.SpanCount) > 0
+          AND min(trace_index.AllSpansCounted) = 1
           AND max(trace_index.HasRoot) = 1
           AND sum(trace_index.SpanCount) >= 20
           AND sum(trace_index.SpanCount) <= 5000
@@ -15431,13 +15431,13 @@ SELECT
         LIMIT 25
         FORMAT JSON
 
--- builder:traces:traceRootFacetQuery:default  [82d2b31e]
+-- builder:traces:traceRootFacetQuery:default  [f50d23f3]
 SELECT
           trace_roots.root AS name,
           count() AS count
         FROM (SELECT
           trace_index.TraceId AS traceId,
-          multiIf(min(trace_index.SpanCount) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root
+          multiIf(min(trace_index.AllSpansCounted) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root
         FROM trace_index
         WHERE trace_index.OrgId = 'org_sql_catalog'
           AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
@@ -32424,19 +32424,19 @@ SELECT
         LIMIT 10
         FORMAT JSON
 
--- spec:traces-facets-root:baseline  [82d2b31e]
+-- spec:traces-facets-root:baseline  [f50d23f3]
 SELECT
           trace_roots.root AS name,
           count() AS count
         FROM (SELECT
           trace_index.TraceId AS traceId,
-          multiIf(min(trace_index.SpanCount) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root
+          multiIf(min(trace_index.AllSpansCounted) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root
         FROM trace_index
         WHERE trace_index.OrgId = 'org_sql_catalog'
-          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
           AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
         GROUP BY traceId
-        HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-03 10:30:00'
           AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
           AND countIf(trace_index.ServiceName = 'api') > 0) AS trace_roots
         GROUP BY name
@@ -33193,7 +33193,7 @@ SELECT
           if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-03 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
           AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
           trace_index.ServiceName AS ServiceName,
@@ -33207,15 +33207,15 @@ SELECT
           sum(trace_index.SpanCount) AS spans
         FROM trace_index
         WHERE trace_index.OrgId = 'org_sql_catalog'
-          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
           AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
         GROUP BY traceId
-        HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-03 10:30:00'
           AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
           AND countIf(trace_index.ServiceName = 'api') > 0
         ORDER BY ts DESC, traceId DESC
         LIMIT 50))
-          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
           AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9))
         GROUP BY traceId
         ORDER BY startTime DESC, traceId DESC
@@ -33421,7 +33421,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped-span-count:baseline  [92cf7a6d]
+-- spec:traces-list-grouped-span-count:baseline  [15ed37ff]
 SELECT
           traces.TraceId AS traceId,
           min(traces.Timestamp) AS startTime,
@@ -33442,7 +33442,7 @@ SELECT
           if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-03 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
           AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
           trace_index.ServiceName AS ServiceName,
@@ -33456,7 +33456,7 @@ SELECT
           sum(trace_index.SpanCount) AS spans
         FROM trace_index
         WHERE trace_index.OrgId = 'org_sql_catalog'
-          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
           AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
           AND TraceId IN (SELECT traceId FROM (SELECT
           trace_list_mv.TraceId AS traceId,
@@ -33464,19 +33464,19 @@ SELECT
           trace_list_mv.Duration AS d
         FROM trace_list_mv
         WHERE trace_list_mv.OrgId = 'org_sql_catalog'
-          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
+          AND trace_list_mv.Timestamp >= '2026-01-03 10:30:00'
           AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
           AND trace_list_mv.ServiceName = 'api'
           AND trace_list_mv.DeploymentEnv = 'production'))
         GROUP BY traceId
-        HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-03 10:30:00'
           AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
-          AND min(trace_index.SpanCount) > 0
+          AND min(trace_index.AllSpansCounted) = 1
           AND max(trace_index.HasRoot) = 1
           AND sum(trace_index.SpanCount) >= 20
         ORDER BY spans DESC, ts DESC, traceId DESC
         LIMIT 50))
-          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
           AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9))
         GROUP BY traceId
         ORDER BY spanCount DESC, startTime DESC, traceId DESC

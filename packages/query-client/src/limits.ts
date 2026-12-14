@@ -42,6 +42,12 @@ export const MAX_PROMQL_READ_WINDOW_SECONDS = Num.multiply(Num.multiply(Num.mult
  */
 export const MAX_LIST_RANGE_SECONDS = Num.multiply(Num.multiply(Num.multiply(60, 60), 24), 7)
 
+/**
+ * Reads that group `trace_index` (the trace list paged over it, the `root` facet) visit every
+ * index row of the window, so they take a day at most. The default trace list is not bound by it.
+ */
+export const MAX_TRACE_INDEX_RANGE_SECONDS = Num.multiply(Num.multiply(60, 60), 24)
+
 /** Breakdown queries (pie/bar/heatmap/funnel) aggregate across a whole window. */
 export const MAX_BREAKDOWN_RANGE_SECONDS = ONE_MONTH_PRESET_SECONDS
 

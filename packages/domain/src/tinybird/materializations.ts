@@ -1418,10 +1418,10 @@ export const errorFingerprintLineageMv = defineMaterializedView("error_fingerpri
  */
 export const traceIndexMv = defineMaterializedView("trace_index_mv", {
 	description:
-		"Populates trace_index with the (service, 5-minute bucket) ranges each trace's spans occupy in traces, each range's span count and whether it holds the root span",
+		"Populates trace_index with the (service, 5-minute bucket) ranges each trace's spans occupy in traces, each range's span count, whether it holds the root span, and the marker that its spans were counted",
 	datasource: traceIndex,
 	// A rebuild would replay every retained span to refill the locator each trace read seeks
-	// through; `alter` adds the two columns in place and fills them from the deploy on.
+	// through; `alter` adds the three columns in place and fills them from the deploy on.
 	deploymentMethod: "alter",
 	nodes: [
 		node({
@@ -1436,7 +1436,8 @@ export const traceIndexMv = defineMaterializedView("trace_index_mv", {
           max(Timestamp) AS MaxTimestamp,
           RetentionDays,
           count() AS SpanCount,
-          max(ParentSpanId = '') AS HasRoot
+          max(ParentSpanId = '') AS HasRoot,
+          toUInt8(1) AS AllSpansCounted
         FROM traces
         GROUP BY OrgId, TraceId, ServiceName, Bucket, RetentionDays
       `,

@@ -7,6 +7,7 @@ import * as CH from "../ch"
 import { formatWarehouseDateTime, parseUtc } from "../datetime"
 import type { QueryContext, QueryTenant } from "./ports"
 import { extractTracesOpts } from "./trace-options"
+import { validateTraceIndexRange } from "./validation"
 import { executeCHQuery } from "./warehouse"
 
 /**
@@ -37,7 +38,7 @@ function servicesForTraceRow(
 }
 
 export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTenant>(
-	{ warehouse, tenant, request }: QueryContext<T>,
+	{ warehouse, tenant, request, range }: QueryContext<T>,
 	query: TracesListQuery,
 ) {
 	const opts = extractTracesOpts(query.filters)
@@ -82,6 +83,10 @@ export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTena
 					details,
 				})
 			}
+			yield* validateTraceIndexRange(
+				range,
+				"A trace list with `root`, a span count bound or the `spanCount` sort",
+			)
 		}
 		const rows = yield* executeCHQuery(
 			warehouse,

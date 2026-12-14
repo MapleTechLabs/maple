@@ -1328,13 +1328,13 @@ export type TraceFacetsHourlyRow = InferRow<typeof traceFacetsHourly>
  * TraceId-sorted copy of `traces` (`trace_detail_spans`) at ~9% of its size.
  *
  * Each row also counts its spans and says whether one of them is the trace's root, so a
- * trace's span count and "no stored root" are sums over its rows. A row written before
- * those columns existed reads `SpanCount = 0`: unknown, never "no spans".
+ * trace's span count and "no stored root" are sums over its rows. `AllSpansCounted` is 1 on a
+ * row whose every insert was counted: 0 on any row of a trace means unknown, also after a merge.
  */
 export const traceIndex = defineDatasource("trace_index", {
 	tenantColumn: "OrgId",
 	description:
-		"Where each trace's spans live in traces: one row per (trace, service, 5-minute bucket) with the bucket's first and last span start, its span count and whether it holds the trace's root span. Populated by materialized view.",
+		"Where each trace's spans live in traces: one row per (trace, service, 5-minute bucket) with the bucket's first and last span start, its span count, whether it holds the trace's root span, and whether every span of the row was counted. Populated by materialized view.",
 	jsonPaths: false,
 	schema: {
 		OrgId: t.string().lowCardinality().brand(OrgId),
@@ -1347,6 +1347,8 @@ export const traceIndex = defineDatasource("trace_index", {
 		// Appended after RetentionDays so the managed warehouse adds them in place.
 		SpanCount: t.simpleAggregateFunction("sum", t.uint64()),
 		HasRoot: t.simpleAggregateFunction("max", t.uint8()),
+		// `min`, so a row written before the measures existed (it reads 0) keeps a merged row at 0.
+		AllSpansCounted: t.simpleAggregateFunction("min", t.uint8()),
 	},
 	...RETENTION_COLUMN_FORWARD,
 	engine: engine.aggregatingMergeTree({

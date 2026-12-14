@@ -13,6 +13,7 @@ import * as CH from "../ch"
 import { logsQueryOptions } from "../logs-filters"
 import type { QueryContext, QueryTenant } from "./ports"
 import { extractTracesFacetsOpts, extractTracesDurationStatsOpts, extractTracesOpts } from "./trace-options"
+import { validateTraceIndexRange } from "./validation"
 import { executeCHQuery, executeCHUnionQuery } from "./warehouse"
 
 /**
@@ -44,7 +45,7 @@ const withTraceFacetsFallback = <A, E, R>(
  * trace index, which knows a trace's services and nothing else, so any other filter is refused.
  */
 const executeTraceRootFacet = Effect.fnUntraced(function* <T extends QueryTenant>(
-	{ warehouse, tenant, request }: Pick<QueryContext<T>, "warehouse" | "tenant" | "request">,
+	{ warehouse, tenant, request, range }: QueryContext<T>,
 	filters: TracesFilters | undefined,
 ) {
 	const opts = extractTracesOpts(filters)
@@ -57,6 +58,7 @@ const executeTraceRootFacet = Effect.fnUntraced(function* <T extends QueryTenant
 			],
 		})
 	}
+	yield* validateTraceIndexRange(range, "The root facet")
 	const rows = yield* executeCHQuery(
 		warehouse,
 		tenant,
@@ -75,7 +77,7 @@ const executeTraceRootFacet = Effect.fnUntraced(function* <T extends QueryTenant
 })
 
 export const executeFacets = Effect.fnUntraced(function* <T extends QueryTenant>(
-	{ warehouse, tenant, request }: QueryContext<T>,
+	{ warehouse, tenant, request, range }: QueryContext<T>,
 	query: Extract<QuerySpec, { kind: "facets" }>,
 ) {
 	const baseParams = { orgId: tenant.orgId, startTime: request.startTime, endTime: request.endTime }
@@ -83,7 +85,7 @@ export const executeFacets = Effect.fnUntraced(function* <T extends QueryTenant>
 	if (query.source === "traces") {
 		const facet = query.facet
 		if (facet === "root")
-			return yield* executeTraceRootFacet({ warehouse, tenant, request }, query.filters)
+			return yield* executeTraceRootFacet({ warehouse, tenant, request, range }, query.filters)
 		const opts = extractTracesFacetsOpts(query.filters)
 		const rows = yield* withTraceFacetsFallback(
 			tenant.orgId,

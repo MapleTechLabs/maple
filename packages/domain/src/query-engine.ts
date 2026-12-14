@@ -534,11 +534,9 @@ export const TracesListQuery = Schema.Struct({
 	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs", "spanCount"])),
 	sortDir: Schema.optional(Schema.Literals(["asc", "desc"])),
 	/**
-	 * Grouped list only. Which traces to list by whether their root span is stored: `stored`
-	 * (the default), `missing` for traces with no stored root, `any` for both. `missing`,
-	 * `any`, a span count bound and the `spanCount` sort read the trace index, which costs
-	 * more than the default list, cannot sort by `durationMs`, and with `missing` or `any`
-	 * applies only service filters (to any span of the trace).
+	 * Grouped list only: `stored` (the default), `missing` for traces with no stored root, `any`.
+	 * `missing`, `any`, a span count bound and the `spanCount` sort read the trace index: a window
+	 * of a day at most, no `durationMs` sort, and with `missing` or `any` only service filters.
 	 */
 	root: Schema.optional(TracesListRoot),
 	/** Grouped list only: traces with at least / at most this many spans. */
@@ -593,8 +591,8 @@ export const TracesFacetDimension = Schema.Literals([
 	"httpStatus",
 	"deploymentEnv",
 	"serviceNamespace",
-	// Traces by whether their root span is stored (`stored`, `missing`, `unknown`). Read from
-	// the trace index only when asked for by name, and only under service filters.
+	// Traces by whether their root span is stored (`stored`, `missing`, `unknown`). Read from the
+	// trace index only when asked for by name, under service filters, over a day at most.
 	"root",
 ])
 export type TracesFacetDimension = typeof TracesFacetDimension.Type

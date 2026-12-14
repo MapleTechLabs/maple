@@ -60,7 +60,7 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	trace_index: [
 		"Where each trace's spans live in `traces`: one row per (TraceId, ServiceName, 5-minute `Bucket`), with `MinTimestamp`/`MaxTimestamp` of the spans in that bucket. No span data; use it to locate traces, then read `traces`.",
 		"A trace's time range: `SELECT min(MinTimestamp), max(MaxTimestamp) FROM trace_index WHERE OrgId = … AND TraceId = … GROUP BY TraceId`.",
-		"`SpanCount` is the row's spans and `HasRoot` is 1 when one of them is the trace's root (`ParentSpanId = ''`). Per trace: `sum(SpanCount)` spans, and `max(HasRoot) = 0` means no root span is stored. A row written before these columns existed holds `SpanCount = 0`: unknown, so keep only traces with `min(SpanCount) > 0`.",
+		"`SpanCount` is the row's spans and `HasRoot` is 1 when one of them is the trace's root (`ParentSpanId = ''`). Per trace: `sum(SpanCount)` spans, and `max(HasRoot) = 0` means no root span is stored. `AllSpansCounted` is 1 on a row whose spans were all counted and 0 on one written before these columns existed, also after it merged with a newer row: the trace is then unknown, so keep only traces with `min(AllSpansCounted) = 1`.",
 	],
 	span_links: [
 		"One row per span link, keyed by the span the link points AT: `LinkedTraceId` / `LinkedSpanId` are the link's target, `TraceId` / `SpanId` the span that carries the link, with its `ServiceName`, `SpanName`, `SpanKind` and start `Timestamp`. At most 128 links a span.",

@@ -40,10 +40,10 @@ const TRACE_INDEX_BACKFILL = [
 	"INSERT INTO trace_index (OrgId, TraceId, ServiceName, Bucket, MinTimestamp, MaxTimestamp) SELECT OrgId, TraceId, ServiceName, toStartOfFiveMinutes(Timestamp) AS Bucket, min(Timestamp) AS MinTimestamp, max(Timestamp) AS MaxTimestamp FROM traces GROUP BY OrgId, TraceId, ServiceName, Bucket",
 ] as const
 
-/** v72: re-indexes every retained span with its span count and root marker; the truncate makes a resumed step converge. */
+/** v72: re-indexes every retained span with its measures, all counted; the truncate makes a resumed step converge. */
 const TRACE_INDEX_SPAN_COUNT_BACKFILL = [
 	"TRUNCATE TABLE IF EXISTS trace_index",
-	"INSERT INTO trace_index (OrgId, TraceId, ServiceName, Bucket, MinTimestamp, MaxTimestamp, RetentionDays, SpanCount, HasRoot) SELECT OrgId, TraceId, ServiceName, toStartOfFiveMinutes(Timestamp) AS Bucket, min(Timestamp) AS MinTimestamp, max(Timestamp) AS MaxTimestamp, RetentionDays, count() AS SpanCount, max(ParentSpanId = '') AS HasRoot FROM traces GROUP BY OrgId, TraceId, ServiceName, Bucket, RetentionDays",
+	"INSERT INTO trace_index (OrgId, TraceId, ServiceName, Bucket, MinTimestamp, MaxTimestamp, RetentionDays, SpanCount, HasRoot, AllSpansCounted) SELECT OrgId, TraceId, ServiceName, toStartOfFiveMinutes(Timestamp) AS Bucket, min(Timestamp) AS MinTimestamp, max(Timestamp) AS MaxTimestamp, RetentionDays, count() AS SpanCount, max(ParentSpanId = '') AS HasRoot, toUInt8(1) AS AllSpansCounted FROM traces GROUP BY OrgId, TraceId, ServiceName, Bucket, RetentionDays",
 ] as const
 
 /** v72: one row per link of every retained span; the truncate makes a resumed step converge. */
@@ -2542,7 +2542,7 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 	},
 	{
 		// The index is rebuilt, not altered in place: a local store is small, so every retained
-		// trace gets its span count and root marker and no row reads "unknown" here.
+		// trace gets its measures with AllSpansCounted = 1 and no row reads "unknown" here.
 		slug: "trace-index-rootless-span-count-links",
 		description:
 			"Count spans and mark a stored root per trace_index row, and add span_links, the linked-from locator",
@@ -2551,6 +2551,7 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 			addColumns("trace_index", [
 				["SpanCount", "SimpleAggregateFunction(sum, UInt64)"],
 				["HasRoot", "SimpleAggregateFunction(max, UInt8)"],
+				["AllSpansCounted", "SimpleAggregateFunction(min, UInt8)"],
 			]),
 			dropViews("trace_index_mv"),
 		],
@@ -2558,7 +2559,7 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 		plan: [
 			[
 				"add-trace-index-span-count",
-				"Add SpanCount and HasRoot to trace_index, recreate trace_index_mv and re-index every retained span from traces",
+				"Add SpanCount, HasRoot and AllSpansCounted to trace_index, recreate trace_index_mv and re-index every retained span from traces",
 			],
 			[
 				"create-span-links",
@@ -2571,7 +2572,7 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 				classification: "derived",
 				disposition: "rebuild-within-retention-horizon",
 				guarantee:
-					"Rebuilt from every span traces retains, now with each row's span count and root marker; both keep 30 days.",
+					"Rebuilt from every span traces retains, now with each row's span count, root marker and counted marker; both keep 30 days.",
 				preservationInterval: "source retention horizon",
 				sourceRetentionDays: 30,
 				targetRetentionDays: 30,

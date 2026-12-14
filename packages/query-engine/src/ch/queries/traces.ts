@@ -1798,13 +1798,8 @@ export function traceListReadsIndex(opts: TraceListOpts): boolean {
 
 const hasValues = (values: ReadonlyArray<unknown> | undefined) => values !== undefined && values.length > 0
 
-/**
- * The filters of `opts` an index-paged list of `missing` or `any` traces cannot apply: they
- * describe the root span, and a rootless trace has none. Service filters are not listed, they
- * match any span of the trace there. Empty when every filter applies.
- */
-export function traceListRootOnlyFilters(opts: TraceListOpts): ReadonlyArray<string> {
-	if (!traceListReadsIndex(opts) || opts.root === undefined || opts.root === "stored") return []
+/** The filters of `opts` that describe the root span, by name. Service filters are not among them. */
+const rootSpanFilters = (opts: TraceListOpts): ReadonlyArray<string> => {
 	const named: ReadonlyArray<readonly [string, boolean]> = [
 		["spanName", opts.spanName !== undefined || hasValues(opts.spanNames)],
 		["excludedSpanNames", hasValues(opts.excludedSpanNames)],
@@ -1825,6 +1820,16 @@ export function traceListRootOnlyFilters(opts: TraceListOpts): ReadonlyArray<str
 		Arr.filter(named, ([, set]) => set),
 		([name]) => name,
 	)
+}
+
+/**
+ * The filters of `opts` an index-paged list of `missing` or `any` traces cannot apply: they
+ * describe the root span, and a rootless trace has none. Service filters are not listed, they
+ * match any span of the trace there. Empty when every filter applies.
+ */
+export function traceListRootOnlyFilters(opts: TraceListOpts): ReadonlyArray<string> {
+	if (!traceListReadsIndex(opts) || opts.root === undefined || opts.root === "stored") return []
+	return rootSpanFilters(opts)
 }
 
 // `arraySort` / `arrayPushFront` / `arrayDistinct` come from the builder now:
@@ -2145,21 +2150,7 @@ const hasRootFilters = (opts: TraceListOpts): boolean =>
 	opts.serviceName !== undefined ||
 	hasValues(opts.serviceNames) ||
 	hasValues(opts.excludedServiceNames) ||
-	opts.spanName !== undefined ||
-	hasValues(opts.spanNames) ||
-	hasValues(opts.excludedSpanNames) ||
-	opts.statusCode !== undefined ||
-	opts.errorsOnly === true ||
-	opts.minDurationMs != null ||
-	opts.maxDurationMs != null ||
-	hasValues(opts.environments) ||
-	hasValues(opts.excludedEnvironments) ||
-	hasValues(opts.namespaces) ||
-	hasValues(opts.excludedNamespaces) ||
-	hasValues(opts.commitShas) ||
-	hasValues(opts.excludedCommitShas) ||
-	hasValues(opts.attributeFilters) ||
-	hasValues(opts.resourceAttributeFilters)
+	rootSpanFilters(opts).length > 0
 
 /** A trace of `trace_index` has a span of one of the services `opts` names, and none it excludes. */
 const indexServiceConditions = (
@@ -2175,16 +2166,9 @@ const indexServiceConditions = (
 ]
 
 /**
- * Stage 1 of `traceListQuery` over `trace_index`: one row per trace whose first stored span
- * starts in the window, carrying its span count and whether a root is stored.
- *
- * `trace_index` is sorted by trace id, so this groups every index row of the padded window
- * (bounded by the day partitions the window touches). Rows written before `SpanCount`
- * existed read 0: a trace holding one is of unknown size and rootedness, so it is skipped
- * whenever the page depends on either, and listed only by `root: "any"` in time order.
- *
- * With `root: "stored"`, `roots` keeps the traces whose root span passes the filters. Otherwise only the service
- * filters apply, to any span of the trace (see `traceListRootOnlyFilters`).
+ * Stage 1 of `traceListQuery` over `trace_index`: one row per trace whose first stored span starts
+ * in the window. A trace with a row from before the measures existed (`AllSpansCounted = 0`) is
+ * skipped whenever the page depends on its count or its root. `roots` applies root span filters.
  */
 function traceIndexPage<Q>(opts: TraceListOpts, roots: () => CH.Condition<Q>) {
 	const root = opts.root ?? "stored"
@@ -2210,7 +2194,7 @@ function traceIndexPage<Q>(opts: TraceListOpts, roots: () => CH.Condition<Q>) {
 			return [
 				ts.gte(utcSecondsParam("startTime")),
 				ts.lte(utcSecondsParam("endTime")),
-				dependsOnCounts || sortBy === "spanCount" ? CH.min_($.SpanCount).gt(0) : undefined,
+				dependsOnCounts || sortBy === "spanCount" ? CH.min_($.AllSpansCounted).eq(1) : undefined,
 				root === "stored" ? CH.max_($.HasRoot).eq(1) : undefined,
 				root === "missing" ? CH.max_($.HasRoot).eq(0) : undefined,
 				opts.minSpanCount != null ? spans.gte(opts.minSpanCount) : undefined,
@@ -2310,11 +2294,8 @@ export interface TraceRootFacetOpts extends Pick<
 > {}
 
 /**
- * How many traces of the window have a stored root span, how many have none, and how many
- * cannot be told: `unknown` counts traces holding an index row written before `SpanCount` and
- * `HasRoot` existed. A trace is counted once, in the window its first stored span starts in,
- * so `stored` and `missing` never overlap. Groups `trace_index` like the index-paged list.
- * Rows are `{ name: "stored" | "missing" | "unknown", count }`.
+ * Traces of the window by root state: `stored`, `missing`, or `unknown` when one of the trace's
+ * index rows predates the measures. A trace is counted where its first stored span starts.
  */
 export function traceRootFacetQuery(opts: TraceRootFacetOpts) {
 	const perTrace = from(Datasources.traceIndex)
@@ -2322,7 +2303,7 @@ export function traceRootFacetQuery(opts: TraceRootFacetOpts) {
 			traceId: $.TraceId,
 			root: CH.multiIf(
 				[
-					[CH.min_($.SpanCount).eq(0), CH.lit("unknown")],
+					[CH.min_($.AllSpansCounted).eq(0), CH.lit("unknown")],
 					[CH.max_($.HasRoot).eq(1), CH.lit("stored")],
 				],
 				CH.lit("missing"),

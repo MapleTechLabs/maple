@@ -24,6 +24,10 @@ import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = Schema.decodeSync(OrgId)("org_trace_index_reads")
 const OTHER_ORG = "org_trace_index_reads_other"
+/** Holds one trace indexed across the deploy that added the measures. */
+const CUTOVER_ORG = Schema.decodeSync(OrgId)("org_trace_index_reads_cutover")
+/** A rooted trace: its root was indexed before the measures existed, its child after. */
+const CUTOVER = "c1a00000000000000000000000000010"
 /** A stored root and two children across two services. */
 const ROOTED = "c1a0000000000000000000000000000a"
 /** Two spans whose parent was never stored. */
@@ -120,6 +124,22 @@ const SPANS: ReadonlyArray<SeedSpan> = [
 		linksTraceId: [ROOTED],
 		linksSpanId: [ROOTED_ROOT],
 	},
+	{
+		orgId: CUTOVER_ORG,
+		traceId: CUTOVER,
+		spanId: "c1a0000000010001",
+		parentSpanId: "",
+		service: "api",
+		offsetMs: 300_000,
+	},
+	{
+		orgId: CUTOVER_ORG,
+		traceId: CUTOVER,
+		spanId: "c1a0000000010002",
+		parentSpanId: "c1a0000000010001",
+		service: "api",
+		offsetMs: 300_005,
+	},
 	// Another tenant: a rootless trace, and a link to ROOTED.
 	{
 		orgId: OTHER_ORG,
@@ -153,7 +173,7 @@ describeWithChdb("trace index reads on chDB", () => {
 		root = mkdtempSync(join(tmpdir(), "maple-trace-index-reads-"))
 		db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
 		db.exec(`INSERT INTO traces (${COLUMNS}) VALUES ${Arr.join(Arr.map(SPANS, row), ", ")}`)
-		// OLD's index rows as a store wrote them before the two columns existed: both read 0.
+		// OLD's index rows as a store wrote them before the three columns existed: all read 0.
 		db.exec(`ALTER TABLE trace_index DELETE WHERE TraceId = '${OLD}' SETTINGS mutations_sync = 2`)
 		db.exec(
 			`INSERT INTO trace_index (OrgId, TraceId, ServiceName, Bucket, MinTimestamp, MaxTimestamp) SELECT OrgId, TraceId, ServiceName, toStartOfFiveMinutes(Timestamp), min(Timestamp), max(Timestamp) FROM traces WHERE TraceId = '${OLD}' GROUP BY 1, 2, 3, 4`,
@@ -168,14 +188,14 @@ describeWithChdb("trace index reads on chDB", () => {
 	test("the materialized view counts each trace's spans and marks a stored root", () => {
 		const rows = rowsOf(
 			db.query(
-				`SELECT TraceId AS traceId, toUInt32(sum(SpanCount)) AS spans, max(HasRoot) AS hasRoot FROM trace_index WHERE OrgId = '${ORG}' GROUP BY TraceId ORDER BY TraceId FORMAT JSONEachRow`,
+				`SELECT TraceId AS traceId, toUInt32(sum(SpanCount)) AS spans, max(HasRoot) AS hasRoot, min(AllSpansCounted) AS counted FROM trace_index WHERE OrgId = '${ORG}' GROUP BY TraceId ORDER BY TraceId FORMAT JSONEachRow`,
 			),
 		)
 		expect(rows).toEqual([
-			{ traceId: ROOTED, spans: 3, hasRoot: 1 },
-			{ traceId: ROOTLESS, spans: 2, hasRoot: 0 },
-			{ traceId: BIG, spans: 6, hasRoot: 1 },
-			{ traceId: OLD, spans: 0, hasRoot: 0 },
+			{ traceId: ROOTED, spans: 3, hasRoot: 1, counted: 1 },
+			{ traceId: ROOTLESS, spans: 2, hasRoot: 0, counted: 1 },
+			{ traceId: BIG, spans: 6, hasRoot: 1, counted: 1 },
+			{ traceId: OLD, spans: 0, hasRoot: 0, counted: 0 },
 		])
 	})
 
@@ -256,6 +276,61 @@ describeWithChdb("trace index reads on chDB", () => {
 			{ name: "missing", count: 1 },
 			{ name: "stored", count: 1 },
 		])
+	})
+
+	// The bucket at the deploy: a row from before it (no measures) and one from after share a key.
+	// Merged, the sum is an undercount and the root marker may be lost, so the trace stays unknown.
+	test("a trace indexed across the deploy reads unknown before and after its rows merge", () => {
+		const key = `OrgId = '${CUTOVER_ORG}' AND TraceId = '${CUTOVER}'`
+		const at = (offsetMs: number) => `toDateTime64('${ts(AT_MS + offsetMs)}', 9)`
+		const bucket = `toStartOfFiveMinutes(${at(300_000)})`
+		db.exec(`ALTER TABLE trace_index DELETE WHERE ${key} SETTINGS mutations_sync = 2`)
+		db.exec("SYSTEM STOP MERGES trace_index")
+		db.exec(
+			`INSERT INTO trace_index (OrgId, TraceId, ServiceName, Bucket, MinTimestamp, MaxTimestamp) VALUES ('${CUTOVER_ORG}', '${CUTOVER}', 'api', ${bucket}, ${at(300_000)}, ${at(300_000)})`,
+		)
+		db.exec(
+			`INSERT INTO trace_index (OrgId, TraceId, ServiceName, Bucket, MinTimestamp, MaxTimestamp, SpanCount, HasRoot, AllSpansCounted) VALUES ('${CUTOVER_ORG}', '${CUTOVER}', 'api', ${bucket}, ${at(300_005)}, ${at(300_005)}, 1, 0, 1)`,
+		)
+		const stored = () =>
+			rowsOf(
+				db.query(
+					`SELECT toUInt32(SpanCount) AS spans, HasRoot AS hasRoot, AllSpansCounted AS counted FROM trace_index WHERE ${key} ORDER BY counted FORMAT JSONEachRow`,
+				),
+			)
+		const scope = { orgId: CUTOVER_ORG, ...window }
+		const listed = (opts: CH.TraceListOpts) =>
+			Arr.map(run(CH.compile(CH.traceListQuery(opts), scope)), (trace) => [
+				trace.traceId,
+				trace.rootless,
+			])
+		const reads = () => ({
+			facet: run(CH.compile(CH.traceRootFacetQuery({}), scope)),
+			missing: listed({ root: "missing" }),
+			counted: listed({ minSpanCount: 1 }),
+			bySpanCount: listed({ sortBy: "spanCount", root: "any" }),
+			any: listed({ root: "any" }),
+		})
+		const unknown = {
+			facet: [{ name: "unknown", count: 1 }],
+			missing: [],
+			counted: [],
+			bySpanCount: [],
+			// Listed in time order all the same, and its spans say it has a root.
+			any: [[CUTOVER, 0]],
+		}
+
+		expect(stored()).toEqual([
+			{ spans: 0, hasRoot: 0, counted: 0 },
+			{ spans: 1, hasRoot: 0, counted: 1 },
+		])
+		expect(reads()).toEqual(unknown)
+
+		db.exec("SYSTEM START MERGES trace_index")
+		db.exec("OPTIMIZE TABLE trace_index FINAL")
+		// One row now: the count and the root marker are wrong, and the marker says so.
+		expect(stored()).toEqual([{ spans: 1, hasRoot: 0, counted: 0 }])
+		expect(reads()).toEqual(unknown)
 	})
 
 	test("a window that holds none of the traces lists none", () => {

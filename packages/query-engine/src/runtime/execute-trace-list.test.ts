@@ -3,6 +3,7 @@ import { Effect, Array as Arr, String as Str } from "effect"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { DeploymentEnvironment, ServiceName, SpanName } from "@maple/domain"
 import { WarehouseUpstreamError } from "@maple/domain/http/warehouse-errors"
+import { MAX_TRACE_INDEX_RANGE_SECONDS, formatRangeSeconds } from "@maple/query-client"
 import { makeQueryEngineExecute } from "./query-engine"
 import { tenant, makeWarehouseStub } from "./runtime-test-support"
 
@@ -207,8 +208,8 @@ describe("Grouped trace list over the trace index", () => {
 			assert.strictEqual(response.result.data[0]?.spanCount, 7)
 			const sql = receivedSql[0] ?? ""
 			assert.include(sql, "max(trace_index.HasRoot) = 0")
-			// A trace holding a row with no recorded count is of unknown size and root.
-			assert.include(sql, "min(trace_index.SpanCount) > 0")
+			// A trace holding a row from before the measures existed is of unknown size and root.
+			assert.include(sql, "min(trace_index.AllSpansCounted) = 1")
 			assert.include(sql, "sum(trace_index.SpanCount) >= 2")
 			assert.include(sql, "countIf(trace_index.ServiceName = 'worker') > 0")
 			assert.include(sql, "ORDER BY spans DESC")
@@ -277,6 +278,44 @@ describe("Grouped trace list over the trace index", () => {
 				filters: { environments: [DeploymentEnvironment.make("production")] },
 			})
 			assert.strictEqual(facet._tag, "@maple/http/errors/QueryEngineValidationError")
+		}),
+	)
+
+	// Both reads group every index row of the window, so a long one is refused before it is sent.
+	it.effect("refuses a window longer than a day for the reads that group the index", () =>
+		Effect.gen(function* () {
+			const execute = makeQueryEngineExecute(makeWarehouseStub({ sqlQuery: () => Effect.succeed([]) }))
+			const over = (startTime: string, query: QueryEngineExecuteRequest["query"]) =>
+				execute(
+					tenant,
+					new QueryEngineExecuteRequest({ startTime, endTime: "2026-01-03 00:00:00", query }),
+				)
+			const detailsOf = (startTime: string, query: QueryEngineExecuteRequest["query"]) =>
+				Effect.map(Effect.flip(over(startTime, query)), (error) =>
+					"details" in error ? error.details : [error._tag],
+				)
+			const list = { kind: "list", source: "traces", groupByTrace: true } as const
+			const facet = { kind: "facets", source: "traces", facet: "root" } as const
+			const tooLong = "2026-01-01 23:59:59"
+			const limit = formatRangeSeconds(MAX_TRACE_INDEX_RANGE_SECONDS)
+			assert.strictEqual(limit, "1 day")
+
+			assert.deepStrictEqual(yield* detailsOf(tooLong, { ...list, root: "missing" }), [
+				`A trace list with \`root\`, a span count bound or the \`spanCount\` sort reads the trace index, which supports a maximum range of ${limit}`,
+				"Narrow the time range",
+			])
+			assert.deepStrictEqual(yield* detailsOf(tooLong, { ...list, sortBy: "spanCount" }), [
+				`A trace list with \`root\`, a span count bound or the \`spanCount\` sort reads the trace index, which supports a maximum range of ${limit}`,
+				"Narrow the time range",
+			])
+			assert.deepStrictEqual(yield* detailsOf(tooLong, facet), [
+				`The root facet reads the trace index, which supports a maximum range of ${limit}`,
+				"Narrow the time range",
+			])
+			// Exactly a day is allowed, and the default list keeps its own, longer limit.
+			yield* over("2026-01-02 00:00:00", { ...list, root: "any" })
+			yield* over("2026-01-02 00:00:00", facet)
+			yield* over("2025-12-28 00:00:00", list)
 		}),
 	)
 

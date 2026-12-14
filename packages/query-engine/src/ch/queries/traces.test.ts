@@ -841,7 +841,7 @@ describe("traceListQuery over trace_index", () => {
 		expect(sql).toContain("min(trace_index.MinTimestamp) AS ts")
 		expect(sql).toContain("HAVING min(trace_index.MinTimestamp) >= '2024-01-01 00:00:00'")
 		expect(sql).toContain("max(trace_index.HasRoot) = 0")
-		expect(sql).toContain("min(trace_index.SpanCount) > 0")
+		expect(sql).toContain("min(trace_index.AllSpansCounted) = 1")
 		expect(sql).not.toContain("trace_list_mv")
 		// Stage 2 reports the instant stage 1 ordered by.
 		expect(sql).toContain("min(traces.Timestamp) AS startTime")
@@ -851,11 +851,11 @@ describe("traceListQuery over trace_index", () => {
 
 	it("lists every trace in time order without needing a recorded count", () => {
 		const sql = sqlOf({ root: "any" })
-		expect(sql).not.toContain("min(trace_index.SpanCount) > 0")
+		expect(sql).not.toContain("min(trace_index.AllSpansCounted) = 1")
 		expect(sql).not.toContain("HasRoot")
 		// A span count bound or sort does need one.
-		expect(sqlOf({ root: "any", minSpanCount: 2 })).toContain("min(trace_index.SpanCount) > 0")
-		expect(sqlOf({ root: "any", sortBy: "spanCount" })).toContain("min(trace_index.SpanCount) > 0")
+		expect(sqlOf({ root: "any", minSpanCount: 2 })).toContain("min(trace_index.AllSpansCounted) = 1")
+		expect(sqlOf({ root: "any", sortBy: "spanCount" })).toContain("min(trace_index.AllSpansCounted) = 1")
 	})
 
 	it("sorts and bounds by span count, with the root filters narrowing the index page", () => {
@@ -920,7 +920,7 @@ describe("traceRootFacetQuery", () => {
 	it("classes each trace of the window once, history apart", () => {
 		const { sql } = compileUnsafe(traceRootFacetQuery({ serviceName: "api" }), baseParams)
 		expect(sql).toContain(
-			"multiIf(min(trace_index.SpanCount) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root",
+			"multiIf(min(trace_index.AllSpansCounted) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root",
 		)
 		expect(sql).toContain("GROUP BY traceId")
 		expect(sql).toContain("countIf(trace_index.ServiceName = 'api') > 0")

@@ -479,31 +479,74 @@ describe("migration 0080: trace_index counts spans and marks a root, span_links 
 		Option.getOrUndefined(Arr.findFirst(latestSnapshotStatements, (stmt) => Str.includes(needle)(stmt)))
 
 	it("adds the columns before rebuilding the view that fills them, as the schema ships it", () => {
-		expect(statements.slice(0, 4)).toEqual([
+		expect(statements.slice(0, 5)).toEqual([
 			"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS SpanCount SimpleAggregateFunction(sum, UInt64)",
 			"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS HasRoot SimpleAggregateFunction(max, UInt8)",
+			"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS AllSpansCounted SimpleAggregateFunction(min, UInt8)",
 			"DROP VIEW IF EXISTS trace_index_mv",
 			snapshot("trace_index_mv TO trace_index AS"),
 		])
-		expect(statements[3]).toContain("count() AS SpanCount")
-		expect(statements[3]).toContain("max(ParentSpanId = '') AS HasRoot")
+		expect(statements[4]).toContain("count() AS SpanCount")
+		expect(statements[4]).toContain("max(ParentSpanId = '') AS HasRoot")
+		// Every new row says its spans were counted; a row from before reads the column's 0.
+		expect(statements[4]).toContain("toUInt8(1) AS AllSpansCounted")
 		// The locator every trace-id read seeks through is never emptied to refill it.
 		expect(Arr.some(statements, (stmt) => /TRUNCATE|INSERT INTO/.test(stmt))).toBe(false)
 	})
 
 	it("creates span_links with its whole-part TTL setting, then its view, outside the ingest gate", () => {
-		expect(statements.slice(4)).toEqual([
+		expect(statements.slice(5)).toEqual([
 			"DROP VIEW IF EXISTS span_links_mv",
 			snapshot("CREATE TABLE IF NOT EXISTS span_links "),
 			"ALTER TABLE span_links MODIFY SETTING ttl_only_drop_parts = 1",
 			snapshot("span_links_mv TO span_links AS"),
 		])
-		expect(statements[5]).toContain("ORDER BY (OrgId, LinkedTraceId, LinkedSpanId, Timestamp)")
+		expect(statements[6]).toContain("ORDER BY (OrgId, LinkedTraceId, LinkedSpanId, Timestamp)")
 		// Bounded fan-out, and uneven link arrays cannot fail the insert into traces.
-		expect(statements[7]).toContain(
+		expect(statements[8]).toContain(
 			"arraySlice(arrayZip(LinksTraceId, arrayResize(LinksSpanId, length(LinksTraceId))), 1, 128)",
 		)
 		expect(migration_0080_trace_index_span_count_and_links.requiredForIngest).toBe(false)
+	})
+})
+
+describe("a migration that drops a view feeding an older table", () => {
+	// The rule dates from 0077; the earlier migrations that predate it are applied history.
+	const FIRST_ENFORCED_VERSION = 77
+	const named = (pattern: RegExp) => (stmt: string) => Option.fromNullishOr(pattern.exec(stmt)?.[1])
+	/** The views `migration` drops whose target table it does not create: they fed it before. */
+	const droppedFeeders = (migration: (typeof migrations)[number]): ReadonlyArray<string> => {
+		const sql = Arr.filter(migration.statements, Predicate.isString)
+		const created = Arr.getSomes(Arr.map(sql, named(/^CREATE TABLE (?:IF NOT EXISTS )?(\w+)/)))
+		const targetOf = (view: string) =>
+			Arr.findFirst(
+				sql,
+				named(new RegExp(`^CREATE MATERIALIZED VIEW (?:IF NOT EXISTS )?${view} TO (\\w+)`)),
+			)
+		return Arr.filter(
+			Arr.getSomes(Arr.map(sql, named(/^DROP VIEW (?:IF EXISTS )?(\w+)/))),
+			(view) => !Option.exists(targetOf(view), (table) => created.includes(table)),
+		)
+	}
+
+	it("fails the apply on a failed statement, so the view is never left missing", () => {
+		const enforced = Arr.filter(migrations, (migration) => migration.version >= FIRST_ENFORCED_VERSION)
+		const dropping = Arr.filter(enforced, (migration) => droppedFeeders(migration).length > 0)
+		// 0077 and 0080 both rebuild trace_index_mv; with none found the patterns stopped matching.
+		expect(Arr.map(dropping, (migration) => migration.version)).toEqual(expect.arrayContaining([77, 80]))
+		const skippable = Arr.filter(dropping, migrationFailureIsSkippable)
+		expect(
+			Arr.map(
+				skippable,
+				(migration) =>
+					`migration ${migration.version} drops ${Arr.join(droppedFeeders(migration), ", ")}: set failureIsFatal`,
+			),
+		).toEqual([])
+	})
+
+	it("leaves a migration that only creates a table and its views skippable", () => {
+		expect(droppedFeeders(migration_0080_trace_index_span_count_and_links)).toEqual(["trace_index_mv"])
+		expect(migrationFailureIsSkippable(migration_0068_service_usage_profiles)).toBe(true)
 	})
 })
 

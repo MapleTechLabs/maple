@@ -1084,9 +1084,14 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 			root: "any",
 			filters: { serviceName: service("api") },
 		},
+		// Reads that group the trace index take a day at most.
+		startTime: SHORT_START_TIME,
+		endTime: SHORT_END_TIME,
 	},
 	{
 		label: "traces-list-grouped-span-count",
+		startTime: SHORT_START_TIME,
+		endTime: SHORT_END_TIME,
 		query: {
 			kind: "list",
 			source: "traces",
@@ -1121,6 +1126,8 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 		label: "traces-facets-root",
 		route: "facets:root",
 		query: { kind: "facets", source: "traces", facet: "root", filters: { serviceName: service("api") } },
+		startTime: SHORT_START_TIME,
+		endTime: SHORT_END_TIME,
 	},
 	{
 		label: "logs-facets",
