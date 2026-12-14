@@ -77,6 +77,7 @@ import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import type { AlertRuleEvaluator } from "./alert-rule-evaluator"
 import type { AlertSchedulerPrefetch } from "./alert-scheduler-prefetch"
 import {
+	AlertRuleClaimLostError,
 	applyEvaluationLogic,
 	EMPTY_OBSERVATION,
 	emptyRuleStateBuffer,
@@ -99,6 +100,20 @@ const SCHEDULER_LOCK_TTL_MS = 30_000
 // Groups of one rule processed at once. Each group holds at most one connection, and
 // the lane's pool (MAX_CONNECTIONS, 5) queues the rest, so rules and groups share it.
 const GROUP_CONCURRENCY = 4
+
+/**
+ * The failure a rule's group batch raises, if any. A lost claim wins over any other
+ * failure: the rule's state belongs to the new owner, so no error may be recorded on it.
+ */
+export const batchFailure = <E>(
+	exits: ReadonlyArray<Exit.Exit<void, E>>,
+): Option.Option<Exit.Exit<void, E>> =>
+	Option.orElse(
+		Arr.findFirst(exits, (exit) =>
+			Option.exists(Exit.findErrorOption(exit), Schema.is(AlertRuleClaimLostError)),
+		),
+		() => Arr.findFirst(exits, Exit.isFailure),
+	)
 
 // The tick deadline sits this far below SCHEDULER_LOCK_TTL_MS, leaving room
 // for processEvaluation's Postgres writes after the last warehouse call.
@@ -826,7 +841,7 @@ export const makeAlertScheduler = (options: {
 					{ concurrency: GROUP_CONCURRENCY },
 				).pipe(
 					Effect.flatMap((exits) =>
-						Option.match(Arr.findFirst(exits, Exit.isFailure), {
+						Option.match(batchFailure(exits), {
 							onNone: () => Effect.void,
 							onSome: (failed) => failed,
 						}),

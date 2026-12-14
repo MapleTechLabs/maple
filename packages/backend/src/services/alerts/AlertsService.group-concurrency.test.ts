@@ -6,8 +6,10 @@ import {
 	Exit,
 	Layer,
 	Number as Num,
+	Option,
 	Order,
 	Ref,
+	Schema,
 	String as Str,
 	type Tracer,
 } from "effect"
@@ -16,8 +18,8 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import * as Orm from "@maple-dev/effect-orm/database"
 import { AlertIncidents, AlertRuleClaims, AlertRules } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { AlertRuleUpsertRequest, type AlertDestinationId } from "@maple/domain/http"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { AlertRuleId, AlertRuleUpsertRequest, type AlertDestinationId } from "@maple/domain/http"
+import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recording-tracer"
 import {
@@ -34,6 +36,8 @@ import {
 	okFetch,
 	tracesRow,
 } from "./alerts-service-test-support"
+import { batchFailure } from "./alert-scheduler"
+import { AlertRuleClaimLostError } from "./alert-service-shared"
 import { makeAlertRuleClaims } from "./alert-rule-claims"
 
 const trackedDbs: TestDb[] = []
@@ -319,4 +323,25 @@ describe("AlertsService concurrent group writes", () => {
 			assertStoppedMidBatch,
 		),
 	)
+})
+
+describe("AlertsService group batch failure", () => {
+	const lost = Exit.fail(
+		new AlertRuleClaimLostError({
+			message: "re-claimed",
+			ruleId: Schema.decodeSync(AlertRuleId)("00000000-0000-4000-8000-000000000020"),
+			claimedAt: 1,
+			currentClaimAt: 2,
+		}),
+	)
+	const broken = Exit.fail(new DatabaseError({ message: "write failed", cause: null }))
+
+	it("raises a lost claim over an earlier sibling's failure, so the new owner's state gets no error", () => {
+		assert.deepStrictEqual(batchFailure([Exit.void, broken, lost]), Option.some(lost))
+	})
+
+	it("raises the first failure when the claim held, and nothing when every group succeeded", () => {
+		assert.deepStrictEqual(batchFailure([Exit.void, broken, broken]), Option.some(broken))
+		assert.deepStrictEqual(batchFailure([Exit.void, Exit.void]), Option.none())
+	})
 })
