@@ -381,7 +381,14 @@ const coreWindowFilters = ($: SumColumns | GaugeColumns, metric: string, hosts?:
 function hostCoresQuery(hosts?: HostFilter) {
 	const core = ($: SumColumns | GaugeColumns) => ({
 		hostName: $.ResourceAttributes.get("host.name"),
-		core: spelled($.Attributes, CPU_CORE_POINT_ATTRIBUTES.cpuCore),
+		// The receiver writes `cpu0`, semconv `0`: one core either way.
+		core: CH.compileTypedFnCall(
+			"replaceRegexpOne",
+			CH.schemaOf<string>(CH.lit("")),
+			spelled($.Attributes, CPU_CORE_POINT_ATTRIBUTES.cpuCore),
+			CH.lit("^cpu"),
+			CH.lit(""),
+		),
 	})
 	const fromUtilization = from(Datasources.metricsGauge)
 		.select(core)

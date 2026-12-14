@@ -504,22 +504,22 @@ describe("metricsBreakdownQuery", () => {
 			groupByResourceAttributeKey: "host.name",
 			attributeFilters: [
 				{ key: "state", mode: "equals", value: "idle", negated: true },
-				{ key: "gpu", mode: "in", values: ["gpu0", "gpu1"] },
+				{ key: "cpu", mode: "in", values: ["cpu0", "cpu1"] },
 			],
 		})
 		const { sql } = compileUnsafe(q, baseParams)
 		expect(sql).toContain("NOT ((if(Attributes['state'] != '', Attributes['state'],")
-		expect(sql).toContain("Attributes['gpu'] IN ('gpu0', 'gpu1')")
+		expect(sql).toContain("Attributes['cpu'] IN ('cpu0', 'cpu1')")
 	})
 
 	it("excludes datapoints missing the label from numeric filters", () => {
 		const q = metricsBreakdownQuery({
 			metricType: "gauge",
-			attributeFilters: [{ key: "gpu", mode: "lt", value: "4" }],
+			attributeFilters: [{ key: "cpu", mode: "lt", value: "4" }],
 		})
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("Attributes['gpu'] != ''")
-		expect(sql).toContain("toFloat64OrZero(Attributes['gpu']) < 4")
+		expect(sql).toContain("Attributes['cpu'] != ''")
+		expect(sql).toContain("toFloat64OrZero(Attributes['cpu']) < 4")
 	})
 
 	it("ranks groups by the requested aggregate before the limit", () => {

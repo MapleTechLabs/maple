@@ -243,6 +243,17 @@ const hostPoints = (): ReadonlyArray<Point> =>
 					ms,
 					value: used,
 				},
+				// db-1 also has a second source writing the receiver's `cpu0` labels: still two cores.
+				...(h === 1
+					? Arr.map([0, 1], (c) => ({
+							table: "sum" as const,
+							resource,
+							metric: "system.cpu.time",
+							attributes: { cpu: `cpu${c}`, state: "user" },
+							ms,
+							value: i * (c + 1),
+						}))
+					: []),
 				// Only web-1 reports its cores, and a figure apart from its two labelled ones: a reported
 				// count wins. db-1 and app-1 send none, so theirs are counted from the per-core labels.
 				...(h === 0

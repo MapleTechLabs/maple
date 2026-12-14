@@ -179,7 +179,10 @@ export const DISK_POINT_ATTRIBUTES = {
 	diskDirection: ["disk.io.direction", "direction"],
 } as const
 
-/** The per-core CPU label, read raw to count a host's cores when it sends no `system.cpu.logical.count`. */
+/**
+ * The per-core CPU label, read raw to count a host's cores when it sends no `system.cpu.logical.count`.
+ * Not a custom-chart spelling: the receiver's values are `cpu0`, semconv's `0`, so filters differ.
+ */
 export const CPU_CORE_POINT_ATTRIBUTES = {
 	cpuCore: ["cpu.logical_number", "system.cpu.logical_number", "cpu"],
 } as const
@@ -188,7 +191,6 @@ const POINT_ATTRIBUTE_CONCEPTS: ReadonlyArray<ReadonlyArray<string>> = [
 	...Rec.values(INFRA_POINT_ATTRIBUTES),
 	...Rec.values(NETWORK_POINT_ATTRIBUTES),
 	...Rec.values(DISK_POINT_ATTRIBUTES),
-	...Rec.values(CPU_CORE_POINT_ATTRIBUTES),
 ]
 
 /**

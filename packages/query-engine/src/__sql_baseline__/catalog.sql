@@ -2704,7 +2704,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:infra:hostDetailSummaryQuery:default  [6971ac80]
+-- builder:infra:hostDetailSummaryQuery:default  [e889df60]
 SELECT
           host.hostName AS hostName,
           host.osType AS osType,
@@ -3045,7 +3045,7 @@ SELECT
         FROM (
 SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
-          coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])) AS core
+          replaceRegexpOne(coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])), '^cpu', '') AS core
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
@@ -3057,7 +3057,7 @@ SELECT
 UNION ALL
 SELECT
           metrics_sum.ResourceAttributes['host.name'] AS hostName,
-          coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])) AS core
+          replaceRegexpOne(coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])), '^cpu', '') AS core
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
@@ -3071,7 +3071,7 @@ SELECT
         GROUP BY hostName) AS cores ON host.hostName = cores.hostName
         FORMAT JSON
 
--- builder:infra:hostDetailSummaryQuery:rawTier  [8a73cc91]
+-- builder:infra:hostDetailSummaryQuery:rawTier  [b7168cdd]
 SELECT
           host.hostName AS hostName,
           host.osType AS osType,
@@ -3300,7 +3300,7 @@ SELECT
         FROM (
 SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
-          coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])) AS core
+          replaceRegexpOne(coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])), '^cpu', '') AS core
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
@@ -3312,7 +3312,7 @@ SELECT
 UNION ALL
 SELECT
           metrics_sum.ResourceAttributes['host.name'] AS hostName,
-          coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])) AS core
+          replaceRegexpOne(coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])), '^cpu', '') AS core
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
@@ -3559,7 +3559,7 @@ SELECT
         LIMIT 1
 FORMAT JSON
 
--- builder:infra:listHostsQuery:rawTier  [45ad12ec]
+-- builder:infra:listHostsQuery:rawTier  [73e0eeec]
 SELECT
           hosts.hostName AS hostName,
           hosts.osType AS osType,
@@ -3864,7 +3864,7 @@ SELECT
         FROM (
 SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
-          coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])) AS core
+          replaceRegexpOne(coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])), '^cpu', '') AS core
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
@@ -3916,7 +3916,7 @@ SELECT
 UNION ALL
 SELECT
           metrics_sum.ResourceAttributes['host.name'] AS hostName,
-          coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])) AS core
+          replaceRegexpOne(coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])), '^cpu', '') AS core
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
@@ -3971,7 +3971,7 @@ SELECT
         ORDER BY lastSeen DESC, hostName ASC
         FORMAT JSON
 
--- builder:infra:listHostsQuery:searchPaged  [d36d2439]
+-- builder:infra:listHostsQuery:searchPaged  [ff0bc8cd]
 SELECT
           hosts.hostName AS hostName,
           hosts.osType AS osType,
@@ -4576,7 +4576,7 @@ SELECT
         FROM (
 SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
-          coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])) AS core
+          replaceRegexpOne(coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])), '^cpu', '') AS core
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
@@ -4655,7 +4655,7 @@ SELECT
 UNION ALL
 SELECT
           metrics_sum.ResourceAttributes['host.name'] AS hostName,
-          coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])) AS core
+          replaceRegexpOne(coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])), '^cpu', '') AS core
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
