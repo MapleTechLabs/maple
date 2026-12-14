@@ -96,6 +96,7 @@ import {
 } from "./fixture-data"
 import {
 	SaveLayout,
+	TrackOverview,
 	SendOverviewTestTrace,
 	OverviewMessage,
 	RefreshOverview,
@@ -217,6 +218,7 @@ const fixtureData = (answers: OverviewAnswers) => {
 		ListTopErrors.toLayer(() => Effect.succeed(TOP_ERRORS)),
 		GetAnalyticsSummary.toLayer(() => Effect.succeed(SUMMARY)),
 		SaveLayout.toLayer(() => Effect.succeed(OverviewMessage.StoredLayout({ ok: true }))),
+		TrackOverview.toLayer(() => Effect.void),
 		ReadOverviewEntry.toLayer(() => Effect.succeed({ nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })),
 		ResolveOverviewClock.toLayer(() => Effect.succeed(OVERVIEW_NOW)),
 		GetOverviewFacets.toLayer(() => Effect.map(answered(answers.facets), facetsResponse)),
