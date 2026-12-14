@@ -318,8 +318,8 @@ export const makeAlertEvaluationProcessor = (options: {
 			// before extraction. A failed flap-history or liveness query must not
 			// discard an evaluation that already completed successfully.
 			// A group with no incident or hold work only changes its state row,
-			// so that row joins the rule's batched upsert. A group opening its own
-			// incident writes the row in the incident's fence; any other writes it now.
+			// so that row joins the rule's batched upsert. A group opening its own incident,
+			// with no flow on the rule, writes the row in the incident's fence; any other now.
 			yield* upsertState(
 				{
 					consecutiveBreaches: lifecycle.state.consecutiveBreaches,
@@ -331,7 +331,8 @@ export const makeAlertEvaluationProcessor = (options: {
 				},
 				lifecycle.transition === "none" && lifecycle.hold === null
 					? "batch"
-					: lifecycle.transition === "opened" && routedFlows.length === 0
+					: // A flow marks the episode on this row before the open, so it must exist first.
+						lifecycle.transition === "opened" && flows.length === 0
 						? "withOpen"
 						: "now",
 			)
