@@ -11,7 +11,7 @@ Spans come from `openinference-instrumentation-dspy`. It records no tokens, no t
 
 ## Step 0: Detect versions and existing setup
 
-- Read `pyproject.toml` / `requirements*.txt` / `uv.lock`. Require `dspy>=3.4`. On 3.3 or older, tell the user this skill targets 3.4 and ask before upgrading.
+- Read `pyproject.toml` / `requirements*.txt` / `uv.lock`. Require `dspy>=3.5`. On 3.4 or older, tell the user this skill targets 3.5 and ask before upgrading.
 - Find how LMs are built: `dspy.LM("provider/model", ...)`. Note any `engine=`, `cache=`, `callbacks=`, `disable_history`, `max_history_size`.
 - Search for an existing OpenTelemetry setup: `TracerProvider(`, `set_tracer_provider`, `opentelemetry-instrument`, `logfire.configure`, `mlflow.dspy.autolog`, `phoenix.otel.register`, `LiteLLMInstrumentor`, `OpenAIInstrumentor`.
   - An existing `TracerProvider`: reuse it. Add the OTLP exporter to it and pass it to `instrument()`. Never create a second provider.
@@ -35,7 +35,7 @@ Spans come from `openinference-instrumentation-dspy`. It records no tokens, no t
 ## Step 2: Install and initialize
 
 ```bash
-pip install "dspy>=3.4" "openinference-instrumentation-dspy>=0.1.45" "openinference-instrumentation>=0.1.66" \
+pip install "dspy>=3.5" "openinference-instrumentation-dspy>=0.1.45" "openinference-instrumentation>=0.1.66" \
   "opentelemetry-sdk>=1.45" "opentelemetry-exporter-otlp-proto-http>=1.45" \
   "opentelemetry-instrumentation-threading>=0.66b0"
 ```

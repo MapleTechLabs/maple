@@ -9,7 +9,7 @@ icon: "python"
 
 This guide traces DSPy with OpenInference's DSPy instrumentor, adds tokens and tool names with a small DSPy callback, and groups each conversation into one session with `using_session`.
 
-Tested with DSPy 3.4 and `openinference-instrumentation-dspy` 0.1.45 on Python 3.10 or later.
+Tested with DSPy 3.5 and `openinference-instrumentation-dspy` 0.1.45 on Python 3.10 or later.
 
 ## Quick setup with a coding agent
 
@@ -29,7 +29,7 @@ Use the **Public key** (`maple_pk_…`) from **Settings → Ingestion**. The age
 ## Install and point the exporter at Maple
 
 ```bash
-pip install "dspy>=3.4" "openinference-instrumentation-dspy>=0.1.45" \
+pip install "dspy>=3.5" "openinference-instrumentation-dspy>=0.1.45" \
   "openinference-instrumentation>=0.1.66" \
   "opentelemetry-sdk>=1.45" "opentelemetry-exporter-otlp-proto-http>=1.45" \
   "opentelemetry-instrumentation-threading>=0.66b0"
@@ -70,6 +70,34 @@ ThreadingInstrumentor().instrument()
 `ThreadingInstrumentor` keeps `dspy.Parallel` and thread pool workers in the caller's session.
 
 If the app already has a `TracerProvider` (from `opentelemetry-instrument`, Logfire or another library), add the OTLP exporter to it and pass it to `instrument()` instead of creating a second one.
+
+## Prove the export locally
+
+Before sending production traffic, run one offline DSPy program into Maple Local. This checks the OTLP endpoint, the DSPy instrumentor and the session id without using a model provider key.
+
+Start Maple Local:
+
+```bash
+maple start --offline --port 4318 --data-dir .maple/data
+```
+
+Install the same dependencies as above in a virtual environment, then run the proof script from the Maple repository root. The proof lives with the DSPy tracing skill so the docs and coding-agent setup use the same sample. It requires DSPy 3.5 or later because it uses DSPy's current `BaseLM` engine API.
+
+```bash
+python skills/maple-agent-tracing-dspy/references/local-proof.py
+```
+
+The script uses a deterministic local DSPy LM engine. It sends no traffic to a model provider, so it needs no OpenAI, Anthropic or other model API key.
+
+Query Maple for the spans:
+
+```bash
+maple query --local \
+  "select TraceId, SpanName, SpanAttributes['gen_ai.operation.name'] as op, SpanAttributes['gen_ai.response.model'] as model, SpanAttributes['gen_ai.usage.input_tokens'] as input_tokens, SpanAttributes['gen_ai.conversation.id'] as conversation from traces where ServiceName = 'dspy-maple-proof' order by Timestamp desc limit 20" \
+  --since 10m --format table
+```
+
+You should see one trace with the DSPy module spans, `gen_ai.conversation.id = dspy-maple-proof-session`, and the LM span carrying `gen_ai.operation.name = chat`, model and token attributes. When you change the callback, rerun the script and this query; the latest rows show exactly what Maple received.
 
 ## Add the Maple callback
 
