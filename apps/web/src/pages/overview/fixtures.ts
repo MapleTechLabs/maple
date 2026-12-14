@@ -125,6 +125,8 @@ export type OverviewAnswers = Readonly<{
 	costSources?: typeof LAB_SOURCES.synced
 	/** The infrastructure sources that answer; one left out could not be checked. */
 	infraReadings?: Partial<Record<SourceId, SourceReading>>
+	/** The infrastructure surfaces reporting; left out, hosts, containers and pods. */
+	infraPresence?: typeof INFRA_PRESENT
 	facets?: Answer<OverviewFacets>
 	snapshot?: Answer<ReadonlyArray<HealthSnapshot>>
 	anomalies?: Answer<ReadonlyArray<V2AnomalyServiceCount>>
@@ -301,7 +303,7 @@ export const overviewFixtureProps = (orgId: string, search: Search, answers: Ove
 						reviews: true,
 					},
 					infra: {
-						presence: INFRA_PRESENT,
+						presence: answers.infraPresence ?? INFRA_PRESENT,
 						integrations: NO_INTEGRATIONS_CONNECTED,
 						remembered: null,
 						isPresenceFailed: false,
@@ -337,6 +339,29 @@ export const LOADED: OverviewAnswers = {
 const EMPTY_FACETS: OverviewFacets = { environments: [], services: [] }
 const NO_PRODUCTION: OverviewFacets = { environments: ["staging", "dev"], services: FACETS.services }
 const waiting: QuickStartState = DEFAULT_QUICK_START_STATE
+
+const DAY_MS = 86_400_000
+/** A workspace that sent telemetry nine days ago and nothing since, with nothing else connected. */
+const QUIET: OverviewAnswers = {
+	home: { layout: AUTO, visits: [] },
+	isUnconnected: true,
+	infraPresence: [],
+	facets: ok(EMPTY_FACETS),
+	snapshot: ok([]),
+	anomalies: ok([]),
+	usage: ok({ totals: { logs: 0, traces: 0, metrics: 0 }, previous: { logs: 0, traces: 0, metrics: 0 } }),
+	series: ok([]),
+	logs: ok([]),
+	incidents: [],
+	rules: [],
+	presence: {
+		traces: { status: "present", lastSeenMs: Num.subtract(OVERVIEW_NOW, Num.multiply(9, DAY_MS)) },
+		logs: {
+			status: "present",
+			lastSeenMs: Num.subtract(OVERVIEW_NOW, Num.sum(Num.multiply(9, DAY_MS), 3_600_000)),
+		},
+	},
+}
 
 /** Each state: its name, its search and its answers. */
 export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAnswers]> = [
@@ -417,6 +442,8 @@ export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAn
 			presence: ABSENT,
 		},
 	],
+	["quiet", {}, QUIET],
+	["never-sent", {}, { ...QUIET, presence: ABSENT }],
 	["empty-never-waiting", {}, { facets: ok(EMPTY_FACETS), presence: ABSENT }],
 	[
 		"empty-present",

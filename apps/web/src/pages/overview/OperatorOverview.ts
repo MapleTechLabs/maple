@@ -12,7 +12,7 @@ import {
 	isSameFailure,
 	type LoadFailure,
 } from "@maple/views/data/load-failure"
-import { presenceOf } from "@maple/views/data/signal-presence"
+import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { HStack } from "@maple/views/kit/Stack"
@@ -149,6 +149,8 @@ import {
 import { Explanation, MoreCards, NotSetUp, OverviewDescription, PageMenu, sections } from "./Customize"
 import { Sections, errorTrend } from "./Sections"
 import { UsageCards } from "./Usage"
+import { QuietPanel, quietOf, reachesLastData, type Quiet } from "./Quiet"
+import { toEpochMs } from "@maple/ui/lib/time-format"
 
 export const OverviewProps = nativePageProps({ search: HomeSearch })
 export type OverviewProps = typeof OverviewProps.Type
@@ -505,6 +507,28 @@ const healthInputsOf = (queries: Queries): HealthInputs => ({
 	incidents: incidentsData(queries),
 	rules: rulesData(queries),
 })
+
+/** Only the cards drawn from telemetry: an empty window leaves the whole page empty. */
+const TELEMETRY_CARDS: ReadonlyArray<string> = ["services", "telemetry"]
+
+/**
+ * The window holds no telemetry and nothing else is on the page, so one status card replaces the
+ * empty ones. The setup checklist already speaks for a workspace that never sent anything.
+ */
+const quietPage = (
+	home: ReturnType<typeof homeOf>,
+	presence: AsyncResult.AsyncResult<SignalPresences, unknown>,
+	window: TimeWindow | undefined,
+	hasChecklist: boolean,
+): Quiet | null => {
+	if (!home.ready || window === undefined) return null
+	if (!Arr.every(home.order, (id) => TELEMETRY_CARDS.includes(id))) return null
+	const quiet = quietOf(
+		AsyncResult.isSuccess(presence) ? presence.value : null,
+		toEpochMs(window.startTime),
+	)
+	return quiet?._tag === "Never" && hasChecklist ? null : quiet
+}
 
 const navigateTo = (search: Search) =>
 	Navigate.make({ url: hrefOf(AppRoute.Home({ search })), isReplace: false })
@@ -1034,6 +1058,21 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			refinement: asData(queries.refinement),
 			presence,
 		}
+		const checklist = setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup))
+		const quiet = quietPage(home, queries.presence, resolved?.window, checklist !== null)
+		const widerHref =
+			quiet?._tag === "Stopped" && reachesLastData(quiet.lastSeenMs, nowMs)
+				? hrefOf(
+						AppRoute.Home({
+							search: {
+								...searchOf(props),
+								startTime: undefined,
+								endTime: undefined,
+								timePreset: "1mo",
+							},
+						}),
+					)
+				: null
 		const emptyState = SignalEmptyState(h, {
 			signal: "traces",
 			noun: "services",
@@ -1057,17 +1096,20 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 						title: "Overview",
 						gap: "md",
 						scrollClassName: "pt-0",
-						description: OverviewDescription(h, model.home, home, hasFilters),
-						actions: hasFilters
-							? HeaderActions(h, props, resolved, model.isReloading, facetsState, menu)
-							: HStack(h, { gap: "2" }).children(
-									RefreshButton(h, {
-										onRefresh: OverviewMessage.ClickedReload(),
-										isPending: model.isReloading,
-										label: "Reload",
-									}),
-									menu,
-								),
+						// An empty window has nothing to filter and no sections to explain.
+						description:
+							quiet === null ? OverviewDescription(h, model.home, home, hasFilters) : undefined,
+						actions:
+							hasFilters && quiet === null
+								? HeaderActions(h, props, resolved, model.isReloading, facetsState, menu)
+								: HStack(h, { gap: "2" }).children(
+										RefreshButton(h, {
+											onRefresh: OverviewMessage.ClickedReload(),
+											isPending: model.isReloading,
+											label: "Reload",
+										}),
+										menu,
+									),
 					},
 					[
 						...LiveAlerts(h, health),
@@ -1075,63 +1117,69 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 						home.order.includes("services") && AsyncData.hasData(healthData(health))
 							? null
 							: AlertsUnavailable(h, health),
-						setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup)),
+						checklist,
 						...Arr.map(failures, ({ failure, title, onRetry }) =>
 							ErrorState(h, { failure, title, variant: "row", onRetry }),
 						),
 						Explanation(h, model.home, home),
-						Sections(
-							h,
-							home,
-							model.home,
-							queries,
-							props.context,
-							nowMs,
-							slice,
-							spendArgs({ props, model, queries })?.startTime,
-							(sort, rows) =>
-								HealthList(h, {
-									inputs: health,
-									trend: errorTrend(h, queries),
-									slice,
+						quiet !== null
+							? QuietPanel(h, quiet, { nowMs, timeZone }, widerHref)
+							: Sections(
+									h,
+									home,
+									model.home,
+									queries,
+									props.context,
 									nowMs,
-									emptyState,
-									isNeverReceived: presenceOf(presence, "traces").status === "absent",
-									sort,
-									rows,
-								}),
-							() =>
-								h.div.children(
-									UsageCards(h, asData(queries.usage), isExplained),
-									MetricsGrid(h, {
-										data: metrics,
-										charts: model.charts,
-										context: {
-											colors: model.themeColors ?? {},
-											isChartReady:
-												model.themeColors !== null &&
-												isChartRuntimeReady(model.chartRuntime),
-											timeZone,
+									slice,
+									spendArgs({ props, model, queries })?.startTime,
+									(sort, rows) =>
+										HealthList(h, {
+											inputs: health,
+											trend: errorTrend(h, queries),
+											slice,
 											nowMs,
-											useRefinement: environments === undefined,
-											pageFailureKeys,
-										},
-										handlers: {
-											onRetry: (target) => OverviewMessage.ClickedRetry({ target }),
-											onChart: (chartId, message) =>
-												OverviewMessage.GotChartMessage({ chartId, message }),
-											onLinkedCursor: (message) =>
-												LinkedCursorMessage.match(message, {
-													CompletedMountLinkedCursor: () =>
-														OverviewMessage.CompletedMountLinkedCursor(),
-													SelectedChartRange: (range) =>
-														OverviewMessage.SelectedChartRange(range),
-												}),
-										},
-									}),
+											emptyState,
+											isNeverReceived:
+												presenceOf(presence, "traces").status === "absent",
+											sort,
+											rows,
+										}),
+									() =>
+										h.div.children(
+											UsageCards(h, asData(queries.usage), isExplained),
+											MetricsGrid(h, {
+												data: metrics,
+												charts: model.charts,
+												context: {
+													colors: model.themeColors ?? {},
+													isChartReady:
+														model.themeColors !== null &&
+														isChartRuntimeReady(model.chartRuntime),
+													timeZone,
+													nowMs,
+													useRefinement: environments === undefined,
+													pageFailureKeys,
+												},
+												handlers: {
+													onRetry: (target) =>
+														OverviewMessage.ClickedRetry({ target }),
+													onChart: (chartId, message) =>
+														OverviewMessage.GotChartMessage({ chartId, message }),
+													onLinkedCursor: (message) =>
+														LinkedCursorMessage.match(message, {
+															CompletedMountLinkedCursor: () =>
+																OverviewMessage.CompletedMountLinkedCursor(),
+															SelectedChartRange: (range) =>
+																OverviewMessage.SelectedChartRange(range),
+														}),
+												},
+											}),
+										),
 								),
-						),
-						home.ready ? MoreCards(h, home, model.home.removed?.id ?? null) : null,
+						home.ready && quiet === null
+							? MoreCards(h, home, model.home.removed?.id ?? null)
+							: null,
 						home.ready ? NotSetUp(h, home, props.context) : null,
 					],
 				),
