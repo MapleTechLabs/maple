@@ -2529,10 +2529,9 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 		],
 	},
 	{
-		// Temporalities on metric_catalog: its four views are dropped first so the bootstrap recreates
-		// them writing it. The bootstrap also creates metric_resources with its four views and the ten
-		// new views into the attribute rollups. Nothing is backfilled: each read falls back for the
-		// hours before (a metric's raw points, the trace-fed resource scope, raw target_info points).
+		// metric_catalog's four views are dropped so the bootstrap recreates them writing Temporalities;
+		// it also creates metric_resources, its views and the ten new attribute rollup views.
+		// Nothing is backfilled: each read falls back for the hours before.
 		slug: "metric-catalog-key-rollups",
 		description:
 			"Metric temporality in the catalog, label and resource key rollups for every signal, and metric_resources",
@@ -2583,7 +2582,7 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 				classification: "derived",
 				disposition: "preserve-exact",
 				guarantee:
-					"Existing rows are untouched; the new views add their values from the rows ingested after them, under the same cardinality bound.",
+					"Existing rows are untouched; the new views add their values from the rows ingested after them, under the same cardinality bound; the log and metric resource scopes also leave out per-instance keys.",
 			},
 		],
 	},
