@@ -979,11 +979,18 @@ const memoryDivisorOf = (
 	const receiver = steadyDivisor($, POD_MEMORY_USAGE_METRIC, receiverShare)
 	const semconv = steadyDivisor($, POD_MEMORY_WORKING_SET_METRIC, semconvShare)
 	const highest = CH.greatest_(receiver, semconv)
+	// A family with share samples is present: a 0 from it is a rejected figure, not an absent one.
+	const rejected = (divisor: CH.Expr<number>, share: string) =>
+		CH.sumIf($.PositiveSamples, $.MetricName.eq(share)).gt(0).and(divisor.eq(0))
 	const disagree = receiver
 		.gt(0)
 		.and(semconv.gt(0))
 		.and(highest.gt(CH.least_(receiver, semconv).mul(Num.sum(1, 1e-9))))
-	return CH.if_(disagree, CH.lit(0), highest)
+	return CH.if_(
+		disagree.or(rejected(receiver, receiverShare)).or(rejected(semconv, semconvShare)),
+		CH.lit(0),
+		highest,
+	)
 }
 const memoryLimitBytesOf = ($: DivisorColumns) =>
 	memoryDivisorOf($, "k8s.pod.memory_limit_utilization", "k8s.pod.memory.limit.utilization")

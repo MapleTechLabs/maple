@@ -274,7 +274,8 @@ const POD_CLUSTER = {
  * Pods every ten minutes: `web` runs three pods under one limit (one ends before noon), `worker` two
  * pods under different limits (so no shared figure), `db-0` a statefulset pod with no limit. The kubelet
  * sends usage and its shares; a container restarts once; the deployments send replica gauges. `worker`
- * speaks semconv: its names, and updowncounters (sums) where semconv makes them one.
+ * speaks semconv: its names, and updowncounters (sums) where semconv makes them one. `mixed` has one pod
+ * in each spelling, under different memory limits.
  */
 const podPoints = (): ReadonlyArray<Point> => {
 	const pods = [
@@ -298,6 +299,22 @@ const podPoints = (): ReadonlyArray<Point> => {
 			until: LAST_MS,
 		},
 		{ name: "db-0", uid: "u-db-0", statefulset: "db", cpuLimit: 0, memLimit: 0, until: LAST_MS },
+		{
+			name: "mixed-a",
+			uid: "u-mixed-a",
+			deployment: "mixed",
+			cpuLimit: 1,
+			memLimit: 1e9,
+			until: LAST_MS,
+		},
+		{
+			name: "mixed-b",
+			uid: "u-mixed-b",
+			deployment: "mixed",
+			cpuLimit: 1,
+			memLimit: 2e9,
+			until: LAST_MS,
+		},
 	] as const
 	return Arr.flatMap(pods, (pod, p) =>
 		Arr.flatMap(Arr.range(0, (LAST_MS - FIRST_MS) / STEP_MS), (i) => {
@@ -324,7 +341,7 @@ const podPoints = (): ReadonlyArray<Point> => {
 				ms,
 				value,
 			})
-			const semconv = "deployment" in pod && pod.deployment === "worker"
+			const semconv = ("deployment" in pod && pod.deployment === "worker") || pod.name === "mixed-b"
 			const sum = (metric: string, value: number): Point => ({ ...gauge(metric, value), table: "sum" })
 			// Semconv's memory ratios divide the working set, which is below the total usage.
 			const workingSet = memory * (0.6 + 0.1 * Math.sin(i))
@@ -604,6 +621,16 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 			expect.arrayContaining([
 				["web", 2, 1, "OOMKilled"],
 				["worker", 0, 1, "OOMKilled"],
+			]),
+		)
+		// A family whose figure was rejected is not absent: mixed's two memory limits give no shared one.
+		expect(
+			Arr.map(hourly, (row) => [row.workloadName, Num.round(Number(row.memoryLimitBytes), 0)]),
+		).toEqual(
+			expect.arrayContaining([
+				["web", 4e9],
+				["worker", 0],
+				["mixed", 0],
 			]),
 		)
 		// worker's replica counts arrive as semconv sums.
