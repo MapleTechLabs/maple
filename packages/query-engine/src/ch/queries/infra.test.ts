@@ -104,8 +104,12 @@ describe("listHostsQuery", () => {
 
 	it("reads disk only for the page's hosts, one latest value per mount", () => {
 		const { sql } = compileUnsafe(listHostsQuery({ limit: 10, offset: 20 }), baseParams)
-		expect(Arr.fromIterable(Str.matchAll(/\['host\.name'\] IN \(SELECT/g)(sql))).toHaveLength(4)
-		expect(Arr.fromIterable(Str.matchAll(/LIMIT 10\s+OFFSET 20/g)(sql))).toHaveLength(5)
+		// Disk (four branches) and the counted cores (two tables) read only the page's hosts.
+		expect(Arr.fromIterable(Str.matchAll(/\['host\.name'\] IN \(SELECT/g)(sql))).toHaveLength(6)
+		expect(Arr.fromIterable(Str.matchAll(/LIMIT 10\s+OFFSET 20/g)(sql))).toHaveLength(7)
+		// The counted cores are Float64 like the reported ones: ClickHouse has no supertype for UInt64 and
+		// Float64 in the `if` that picks between them (chDB accepts it, the warehouse does not).
+		expect(sql).toContain("toFloat64(uniqExact(core_points.core)) AS cpuCores")
 		expect(sql).toContain("argMax(usage_partials.Latest, usage_partials.LastSeen) AS bytes")
 		expect(sql).toContain(
 			"argMax(utilization_partials.Latest, utilization_partials.LastSeen) AS usedFraction",
@@ -152,10 +156,11 @@ describe("hostDetailSummaryQuery", () => {
 	// One host's page reads one host: the host row, both disk branches and both absolute-figure branches.
 	it("scopes every branch, the absolute figures included, to the host", () => {
 		const { sql } = compileUnsafe(hostDetailSummaryQuery({ hostName: "h1" }), baseParams)
-		// The host row, both disk metrics and the absolute figures (both tables), raw and rollup each.
+		// The host row, both disk metrics and the absolute figures (both tables), raw and rollup each, and
+		// the counted cores (both tables, raw only).
 		expect(
 			Arr.fromIterable(Str.matchAll(/(ResourceAttributes|Resource)\['host\.name'\] = 'h1'/g)(sql)),
-		).toHaveLength(9)
+		).toHaveLength(11)
 		for (const table of ["metrics_sum", "metrics_gauge"]) {
 			expect(sql).toContain(
 				`${table}.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')`,
