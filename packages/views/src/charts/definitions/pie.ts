@@ -2,7 +2,6 @@ import { formatNumber, formatPercent, formatValueByUnit } from "@maple/ui/lib/fo
 import { muteColor } from "../oklch"
 import { defineChart, type ChartFocusStrategy, type ChartPoint } from "@tanstack/charts"
 import {
-	focusGroupAngle,
 	pie,
 	polar,
 	radialArc,
@@ -11,17 +10,15 @@ import {
 	type PolarLayoutContext,
 } from "@tanstack/charts/polar"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
-import { tooltip } from "@tanstack/charts/tooltip"
 import { Number as Num, Option, Array as Arr } from "effect"
 import { ChartTooltip, type ChartSpec, type PieSliceRow } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
 import { cursorTooltip, MUTED_COLOR_AMOUNT } from "./plot-constants"
 
-// The pie chart definition, plus the lab pie figure.
+// The pie chart definition.
 
 type PieSlice = PieDatum<PieSliceRow>
 type PieSpec = Extract<ChartSpec, { readonly _tag: "Pie" }>
-type PieSpikeSpec = Extract<ChartSpec, { readonly _tag: "PieSpike" }>
 
 const LABEL_MIN_FRACTION = 0.06
 const LABEL_RADIUS_DONUT = 0.5
@@ -183,55 +180,6 @@ export const buildPie = (spec: PieSpec): BuiltChart<PieSlice, number, number> =>
 			focus: wedgeFocus(layoutBox, donut, innerRadius),
 			focusRing: false,
 			tooltip: spec.showTooltip ? cursorTooltip<PieSlice>("pointer") : false,
-		}),
-		focusKeyOf: (point) => point.datum.name,
-		tooltipOf: sliceTooltip,
-	}
-}
-
-/** The lab pie figure's definition. Rows carry their resolved colour. */
-export const buildPieSpike = (spec: PieSpikeSpec): BuiltChart<PieSlice, number, number> => {
-	const { donut, activeName } = spec
-	const slices = pie(spec.rows, { value: (row: PieSliceRow) => row.value, gapAngle: 0.012 })
-	// NOTE: `activeName` is undefined when no legend wires it, so `=== null` is false and
-	// every slice takes REST_OPACITY.
-	const active = activeName === null ? [] : Arr.filter(slices, (slice) => slice.name === activeName)
-	const rest = activeName === null ? slices : Arr.filter(slices, (slice) => slice.name !== activeName)
-
-	const arcOptions = {
-		startAngle: (slice: PieSlice) => slice.startAngle,
-		endAngle: (slice: PieSlice) => slice.endAngle,
-		innerRadius: (context: { radius: number }) =>
-			donut ? Num.ReducerMax.combine(8, Num.multiply(context.radius, 0.58)) : 0,
-		cornerRadius: 2,
-	}
-
-	return {
-		definition: defineChart({
-			marks: [
-				polar({
-					radiusRatio: 1,
-					inset: 8,
-					scales: { angle: null, radius: null },
-					marks: [
-						radialArc(rest, {
-							...arcOptions,
-							outerRadius: (context) => context.radius,
-							fill: (slice) => slice.color,
-							fillOpacity: activeName === null ? 1 : REST_OPACITY,
-						}),
-						radialArc(active, {
-							...arcOptions,
-							outerRadius: (context) => Num.multiply(context.radius, HOVER_GROWTH),
-							fill: (slice) => slice.color,
-						}),
-					],
-				}),
-			],
-			scales: { x: null, y: null },
-			focus: focusGroupAngle,
-			focusRing: false,
-			tooltip: { use: tooltip, className: "maple-plot-tooltip" },
 		}),
 		focusKeyOf: (point) => point.datum.name,
 		tooltipOf: sliceTooltip,
