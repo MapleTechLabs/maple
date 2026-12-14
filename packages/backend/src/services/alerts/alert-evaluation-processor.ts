@@ -1325,7 +1325,23 @@ export const makeAlertEvaluationProcessor = (options: {
 		})
 		// A group that did not reach its open (quiet, a failed read, a failed open) still
 		// keeps its state, as when that row was written first. A lost claim writes nothing.
-		const transition = yield* Effect.exit(evaluateTransition())
+		// Interrupted (the lane's deadline) before its open, a group still keeps its state; the
+		// fence keeps that write off a newer owner's row.
+		const transition = yield* Effect.exit(
+			evaluateTransition().pipe(
+				Effect.onInterrupt(() =>
+					Ref.getAndSet(heldOpenState, Option.none()).pipe(
+						Effect.flatMap(
+							Option.match({
+								onNone: () => Effect.void,
+								onSome: (write) => writeUnderClaim(claim, write),
+							}),
+						),
+						Effect.ignore({ log: "Warn", message: "Failed to write alert rule state" }),
+					),
+				),
+			),
+		)
 		const held = yield* Ref.getAndSet(heldOpenState, Option.none())
 		const claimLost = Option.exists(Exit.findErrorOption(transition), Schema.is(AlertRuleClaimLostError))
 		if (Option.isSome(held) && !claimLost) {

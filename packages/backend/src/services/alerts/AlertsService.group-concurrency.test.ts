@@ -454,6 +454,40 @@ describe("AlertsService new group open", () => {
 		)
 	})
 
+	it.effect("keeps a new group's state when the tick is interrupted before its open", () => {
+		const testDb = createTestDb(trackedDbs)
+		const services = serviceNames(1)
+		const recorder = makeStatementRecorder()
+		const { db, fired } = interferedBeforeOpen(testDb, recorder, () => Effect.interrupt)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_open_interrupted")
+			const userId = asUserId("user_open_interrupted")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createGroupedRule(alerts, orgId, userId, destination.id)
+
+			const tick = yield* Effect.exit(
+				alerts.runSchedulerTick().pipe(Effect.withTracer(recorder.tracer)),
+			)
+
+			assert.isTrue(yield* Ref.get(fired), "the tick was interrupted after the flap history read")
+			assert.isTrue(Exit.hasInterrupts(tick))
+			assert.strictEqual((yield* incidentsWithState(testDb, rule.id)).incidents, 0)
+			assert.strictEqual(
+				yield* groupStateCount(testDb, rule.id, services),
+				1,
+				"the evaluation is not lost",
+			)
+		}).pipe(
+			Effect.provide(
+				makeLayer(db, makeWarehouseStub({ tracesAggregateRows: breachingRows(services) }), {
+					fetch: okFetch,
+				}),
+			),
+		)
+	})
+
 	it.effect("keeps a new group's state when a read before its open fails", () => {
 		const testDb = createTestDb(trackedDbs)
 		const services = serviceNames(1)
