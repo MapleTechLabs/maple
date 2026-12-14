@@ -7,7 +7,6 @@ import { classifyCell, columnRole, type CellValue } from "./table-cell-value"
 import { httpStatusTone } from "@maple/ui/lib/http"
 import { LATENCY_TEXT_TONE, latencyLevel } from "@maple/ui/lib/latency-tone"
 import { SEVERITY_COLORS, getSeverityInk } from "@maple/ui/lib/severity"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr } from "effect"
 import * as ChartModel from "@maple/views/charts/chart"
@@ -98,7 +97,7 @@ const cellValue = <M>(h: Html.H<M>, value: Exclude<CellValue, { kind: "plain" }>
 		case "flag":
 			return Typography(h, { tone: value.severe ? "error" : "muted" }).children(value.text)
 		case "status":
-			return h.span.class(cn("font-mono", TONE_TEXT[httpStatusTone(value.code)])).children(value.text)
+			return Typography(h, { mono: true, statusTone: httpStatusTone(value.code) }).children(value.text)
 	}
 }
 

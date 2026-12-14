@@ -82,16 +82,15 @@ const DonutCenterTotal = <M>(
 							"style",
 							styleText({
 								"font-size": `${Num.ReducerMin.combine(22, Num.multiply(holeRadius, 0.6))}px`,
-								"letter-spacing": "-0.02em",
+								"letter-spacing": "var(--tracking-figure)",
 							}),
 						)
 						.children(text),
 					h.span
 						.attrs({
-							class: "pt-1 text-muted-foreground uppercase",
+							class: "pt-1 text-muted-foreground uppercase tracking-chart-label",
 							style: styleText({
 								"font-size": `${Num.ReducerMin.combine(10, Num.multiply(holeRadius, 0.28))}px`,
-								"letter-spacing": "0.04em",
 							}),
 						})
 						.children("total"),

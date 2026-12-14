@@ -417,6 +417,7 @@
 	--media: oklch(0.205 0 0);
 	--media-backdrop: oklch(0 0 0);
 	--media-scrim: oklch(0 0 0 / 55%);
+	--media-idle-stripe: oklch(0 0 0 / 18%);
 	/* A track recessed into whatever it sits on (toggle groups): darkens the surface behind it. */
 	--surface-recessed: oklch(0 0 0 / 4%);
 	/* The edge of a pill raised out of a recessed track: the subtle hairline, a line of light in dark. */
@@ -763,6 +764,7 @@
 	--tracking-overline: 0.12em;
 	--tracking-caption: 0.08em;
 	--tracking-figure: -0.02em;
+	--tracking-chart-label: 0.04em;
 	/* Motion curves. Tailwind's stock `ease-out` is too weak for UI; `ease-move` is for on-screen
 	   movement (sidebar collapse), `ease-drawer` for sheets sliding in from an edge. */
 	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);

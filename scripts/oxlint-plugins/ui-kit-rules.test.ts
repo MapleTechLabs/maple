@@ -9,6 +9,7 @@ const ROOT = resolve(import.meta.dir, "../..")
 const OXLINT = join(ROOT, "node_modules/.bin/oxlint")
 
 const RULES = [
+	"style-states",
 	"no-dynamic-utility",
 	"no-raw-control",
 	"no-raw-heading",
@@ -419,5 +420,79 @@ describe("styles across modules and runtime choices", () => {
 				),
 			),
 		).toEqual(Array(3).fill("no-dynamic-utility"))
+	})
+})
+
+describe("style-states", () => {
+	test("finds unused branches in imported state tables, early returns and switch arms", () => {
+		const reports = lint(
+			`${EFFECT_UI}
+ import {card, look} from "./states"
+ h.div.attrs({style: styleText(card[state])})
+ h.div.class(cn("transition-shadow", look(state)))
+ h.span.attr("style", styleText({width: measured(), fontWeight: failed ? 700 : 500}))`,
+			{
+				"states.ts": `
+ export const card = {normal: {borderRadius: "var(--radius-sm)"}, failed: {borderRadius: "12px"}}
+ export function look(state) {
+   if (state === "loading") return "block"
+   switch (state) {
+     case "failed": return "hover:bg-muted active:bg-muted"
+     default: return "shrink-0"
+   }
+ }`,
+			},
+		)
+		expect(rules(reports)).toEqual(Array(3).fill("style-states"))
+		for (const rule of ["font-weight-scale", "instant-state", "no-arbitrary-radius"]) {
+			expect(reports.some((report) => report.message.includes(`maple/${rule}`))).toBe(true)
+		}
+	})
+	test("finds kit overrides in a Map, including a fallback for a missing key", () => {
+		const reports = effect(`
+ import { Badge } from "@maple/views/kit/Display"
+ const badges = new Map([["db", {tone:"text-chart-3"}], ["http", {tone:"shrink-0"}]])
+ const entry = badges.get(kind) ?? {tone:"w-4"}
+ Badge(h, { className: entry.tone })
+ Badge(h, { className: badges.get("http").tone })`)
+		expect(rules(reports)).toEqual(["kit-class-layout-only"])
+	})
+	test("inspects finite maps and styles serialized behind a callback", () => {
+		const reports = effect(`
+ const table = new Map([["ok", {fontWeight: "400"}], ["error", {fontWeight: "900"}]])
+ const render = (state) => opaque(styleText(table.get(state)))
+ h.span.attr("style", styleText(table.get("ok")))`)
+		expect(rules(reports)).toEqual(["style-states"])
+		expect(reports[0]?.message).toContain("maple/font-weight-scale")
+	})
+	test("checks interaction and motion across arguments, chains and unknown values", () => {
+		const reports = effect(`
+ h.div.class("transition-shadow").class(ready && "hover:bg-muted active:bg-muted")
+ h.div.class("transition-opacity", slow ? "duration-700" : "duration-100", dynamic())
+ h.div.class("hover:bg-muted").class("active:bg-muted")`)
+		expect(rules(reports)).toEqual(["style-states", "style-states"])
+	})
+	test("checks DOM property writes, CSS text, spreads and kit option objects", () => {
+		const reports = effect(`
+ import { Button } from "@maple/views/kit/Button"
+ const attrs = {style: {letterSpacing: wide ? "0.5em" : "normal"}}
+ Button(h, {...attrs})
+ node.style.setProperty("font-weight", strong ? "800" : "500")
+ node.style.cssText = "width:" + width + ";border-radius:8%"
+ Object.assign(node.style, highlighted ? {boxShadow:"0 2px var(--ink)"} : {})`)
+		expect(rules(reports)).toEqual(Array(4).fill("style-states"))
+	})
+	test("keeps mutually exclusive states separate and accepts resets, loaders and chart data", () => {
+		expect(
+			effect(`
+ const idle = {animationDuration:"1s", animationIterationCount:"infinite"}
+ h.div.class(ready ? "transition-shadow" : "hover:bg-muted active:bg-muted")
+ h.div.attr("style", styleText({...idle, width: measure()}))
+ Object.assign(node.style, {boxShadow:""})
+ node.style.setProperty("--series-ink", "#aabbcc")
+ const old = {style: {fontWeight: "700"}}
+ h.a.attrs({...old, style: "font-weight:500"})
+ h.span.attr("style", styleText({...old.style, fontWeight:"500"}))`),
+		).toEqual([])
 	})
 })

@@ -3,6 +3,7 @@ import { classBindings } from "./class-modules.mjs"
 // Keep alternatives separate. A missing runtime value makes the layout unknown, but
 // independent, complete tokens around it can still violate a link or kit rule.
 const UNKNOWN = "\0"
+const MAP_GET = Symbol("Map.get")
 const LIMIT = 64
 const MAX_LENGTH = 8192
 const unique = (values) => {
@@ -30,9 +31,26 @@ const results = new WeakMap()
 // `bg-${tone}` needs a literal table, or the generated CSS can miss the class.
 const utility =
 	/^(?:[^\s:]+:)*-?(?:bg|text|border|divide|ring|outline|shadow|rounded|font|leading|tracking|p[xytrblse]?|m[xytrblse]?|gap|space|size|[wh]|max-[wh]|min-[wh]|grid-cols|flex|z|opacity|duration|translate|scale|top|left|right|bottom|inset)-/
-const evaluate = (context, expression, property) => {
+
+// Include early returns and switch arms without descending into nested functions.
+function returns(node) {
+	switch (node?.type) {
+		case "ReturnStatement":
+			return [node.argument]
+		case "BlockStatement":
+			return node.body.flatMap(returns)
+		case "IfStatement":
+			return [...returns(node.consequent), ...returns(node.alternate)]
+		case "SwitchStatement":
+			return node.cases.flatMap((arm) => arm.consequent.flatMap(returns))
+		default:
+			return []
+	}
+}
+
+const evaluate = (context, expression, property, serializers) => {
 	if (!expression) return { values: [UNKNOWN] }
-	if (!property && results.has(expression)) return results.get(expression)
+	if (!serializers && !property && results.has(expression)) return results.get(expression)
 	const bindings = classBindings(context)
 	let budget = 512
 	let dynamic
@@ -87,6 +105,23 @@ const evaluate = (context, expression, property) => {
 			case "ObjectExpression":
 			case "ArrayExpression": {
 				const [key, ...rest] = path
+				if (serializers && key === undefined && node.type === "ObjectExpression") {
+					// Keep longhand animation counts and durations in the same declaration block.
+					let styles = [""]
+					for (const field of node.properties) {
+						if (field.type === "SpreadElement") {
+							styles = combine(styles, read(field.argument), ";")
+							continue
+						}
+						const keys = field.computed ? read(field.key) : [name(field.key)]
+						const props = keys.map((k) =>
+							k.startsWith("--") ? k : k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()),
+						)
+						const values = read(field.value)
+						styles = combine(styles, combine(props, values, ":"), ";")
+					}
+					return styles
+				}
 				if (key === undefined) return [UNKNOWN]
 				const fields =
 					node.type === "ArrayExpression"
@@ -109,8 +144,37 @@ const evaluate = (context, expression, property) => {
 						)
 					: [UNKNOWN]
 			}
+			case "NewExpression": {
+				// Literal Map tables have the same finite keys as a record. Leave a
+				// data-backed iterable or a computed entry to the runtime checker.
+				const pairs = node.arguments[0]
+				const [method, key, ...rest] = path
+				if (node.callee.name !== "Map" || pairs?.type !== "ArrayExpression" || method !== MAP_GET)
+					return [UNKNOWN]
+				const entries = pairs.elements.flatMap((pair) => {
+					if (pair?.type !== "ArrayExpression" || pair.elements[0]?.type !== "Literal")
+						return [UNKNOWN]
+					if (key !== UNKNOWN && String(pair.elements[0].value) !== key) return []
+					return read(pair.elements[1], rest)
+				})
+				return entries.length ? unique(entries) : [UNKNOWN]
+			}
 			case "CallExpression": {
 				const callee = node.callee
+				if (
+					callee.type === "MemberExpression" &&
+					callee.property.name === "get" &&
+					node.arguments.length === 1
+				)
+					return unique(
+						read(node.arguments[0], []).flatMap((key) =>
+							read(callee.object, [MAP_GET, key, ...path]),
+						),
+					)
+				if (serializers && callee.name === "styleText") {
+					serializers.add(node)
+					return read(node.arguments[0])
+				}
 				const binding =
 					callee.type === "Identifier" ? bindings.resolveBinding(callee, env.mod) : undefined
 				if (
@@ -165,19 +229,15 @@ const evaluate = (context, expression, property) => {
 					)
 				)
 					return [UNKNOWN]
-				// Only inline simple return expressions. Never execute a style helper.
-				const body = fn.body
-				const result =
-					body.type !== "BlockStatement"
-						? body
-						: body.body.length === 1 && body.body[0].type === "ReturnStatement"
-							? body.body[0].argument
-							: undefined
-				if (!result || fn.params.some((p) => p.type !== "Identifier")) return [UNKNOWN]
+				if (fn.params.some((p) => p.type !== "Identifier")) return [UNKNOWN]
+				const branches = fn.body.type === "BlockStatement" ? returns(fn.body) : [fn.body]
+				if (!branches.length) return [UNKNOWN]
 				const params = new Map(
 					fn.params.map((p, index) => [p.name, { node: node.arguments[index], env }]),
 				)
-				return visit(result, { mod: ref.mod, params }, path, depth + 1)
+				return unique(
+					branches.flatMap((result) => visit(result, { mod: ref.mod, params }, path, depth + 1)),
+				)
 			}
 		}
 		if (path.length > 0) return [UNKNOWN]
@@ -197,7 +257,7 @@ const evaluate = (context, expression, property) => {
 	}
 	const values = visit(expression, {}, property ? [property] : [])
 	const result = { values, dynamic }
-	if (!property) results.set(expression, result)
+	if (!serializers && !property) results.set(expression, result)
 	return result
 }
 
@@ -216,3 +276,5 @@ export const classLists = (context, classes) =>
 		.map((text) => text.trim().split(/\s+/).filter(Boolean))
 
 export const complete = (tokens) => tokens.every((token) => !token.includes(UNKNOWN))
+
+export const styleValues = (context, node, key, visited) => evaluate(context, node, key, visited).values

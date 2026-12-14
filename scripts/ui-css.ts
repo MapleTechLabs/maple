@@ -7,7 +7,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
-import { checkDeclaration, MASK_PROPERTIES } from "./ui-declarations"
+import { checkDeclaration, MASK_PROPERTIES } from "./ui-declarations.mjs"
 import { String as Str } from "effect"
 import { list, parse } from "postcss"
 

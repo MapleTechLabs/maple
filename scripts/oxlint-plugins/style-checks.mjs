@@ -310,3 +310,40 @@ export const hasUiMotion = (parsed) =>
 					v.startsWith("data-[active="),
 			),
 	)
+
+const checks = Object.entries(tokenChecks).map(([name, check]) => [
+	name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()),
+	check,
+])
+export function checkClasses(value, target, report, unknownColor) {
+	if (typeof value !== "string" || !value) return
+	const tokens = value.split(/\s+/).filter(Boolean)
+	const parts = tokens.map((token) => {
+		const { variants, utility } = splitToken(token)
+		return { variants, utility: utility.replace(/^!|!$/g, "") }
+	})
+	const motion = hasUiMotion(parts)
+	if (value.includes("transition")) checkTransitions(parts, () => report("instant-state"))
+	if (value.includes("hover:")) checkPressed(parts, () => report("hover-needs-active"))
+	for (const part of parts) {
+		const { utility } = part
+		if (unknownColor(part)) report("no-unknown-color-token")
+		if (overBlur(utility)) report("max-blur")
+		if (rawColorUtility(utility)) report("no-raw-color")
+		if (isRawShadow(utility)) report("no-raw-shadow")
+		if (FADED_TEXT.test(utility)) report("no-faded-text")
+		if (arbitraryType(utility)) report("no-arbitrary-text-size")
+		if (ARBITRARY_SPACE.test(utility)) report("no-arbitrary-spacing")
+		if (motion && parseDurationMs(utility) > MAX_UI_DURATION_MS) report("max-animation-duration")
+		for (const [rule, check] of checks) if (check(part)) report(rule)
+	}
+	if (!target) return
+	if (target === "kit") {
+		if (tokens.some(isVisualIdentity)) report("kit-class-layout-only")
+		return
+	}
+	if (target === "a" && (isLinkLook(tokens) || isRowLook(tokens))) report("no-raw-link")
+	const plain = tokens.filter((_, i) => parts[i].variants.length === 0)
+	if (KIT_LOOKS.some((look) => look.element.test(target) && look.match(plain)))
+		report("no-handrolled-kit-look")
+}

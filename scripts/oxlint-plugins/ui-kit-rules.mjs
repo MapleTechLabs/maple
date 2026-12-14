@@ -7,7 +7,7 @@
  * The element rules read Effect UI views (markup.mjs) and name the Effect UI kit
  * (`packages/views/src/kit`, `apps/web/src/kit`).
  *
- * Every rule here is ratcheted by `ui-kit-baseline.json` (see ratchet.mjs).
+ * The original per-file allowances in `ui-kit-baseline.json` are empty.
  */
 import {
 	isLinkLook,
@@ -19,6 +19,7 @@ import {
 	ARBITRARY_SPACE,
 } from "./style-checks.mjs"
 import { classStrings, splitToken } from "./design-rules.mjs"
+import { styleStates } from "./style-states.mjs"
 import { dynamicUtility } from "./class-values.mjs"
 import { elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
@@ -368,6 +369,7 @@ const noDynamicUtility = {
 }
 
 export const uiKitRules = {
+	"style-states": styleStates,
 	"no-dynamic-utility": noDynamicUtility,
 	"no-arbitrary-spacing": noArbitrarySpacing,
 	"no-arbitrary-text-size": noArbitraryTextSize,

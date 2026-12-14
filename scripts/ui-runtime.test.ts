@@ -1,3 +1,5 @@
+import { variants } from "../packages/ui/src/lib/variants"
+import { checkVariants } from "./ui-variants"
 import { expect, spyOn, test } from "bun:test"
 import { uiRuntimeChecks } from "./ui-runtime-plugin.mjs"
 import { checkStyle } from "./ui-runtime.mjs"
@@ -139,4 +141,17 @@ test("only development and test builds instrument dashboard sources", () => {
 	])
 		expect(plugin.transform("h.a.class(look)", path)).toBeUndefined()
 	expect(plugin.transform("h.div.attrs({title: value})", page)).toBeUndefined()
+})
+
+test("variant checks cover combinations with boolean, array and omitted default conditions", () => {
+	const build = variants("block", {
+		variants: {
+			size: { sm: "", lg: "" },
+			raised: { true: "", false: "" },
+			focus: { true: "active:bg-muted", false: "" },
+		},
+		defaultVariants: { size: "sm", raised: false, focus: true },
+		compoundVariants: [{ size: ["lg"], raised: true, class: "hover:bg-muted" }],
+	})
+	expect(() => checkVariants(build, "chip")).toThrow("hover-needs-active")
 })

@@ -26,7 +26,7 @@ import { stripClass } from "@maple/views/kit/rule.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { Badge } from "@maple/views/kit/Display"
+import { Badge, type BadgeOptions } from "@maple/views/kit/Display"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
@@ -43,25 +43,22 @@ import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
 
 type H = Html.H<Message>
 
-// `tone` recolours the neutral chip for a kind without a status tone.
-type KindBadge = Readonly<{ label: string; variant?: "info"; tone?: string; icon: IconName }>
+type KindBadge = Readonly<{ label: string; variant: NonNullable<BadgeOptions["variant"]>; icon: IconName }>
 
-const BADGE = new Map<DependencyKind, KindBadge>([
-	["service", { label: "Service", variant: "info", icon: "ServerIcon" }],
-	["database", { label: "Database", tone: "bg-chart-3/10 text-chart-3", icon: "DatabaseIcon" }],
-	["http", { label: "HTTP", tone: "bg-surface-sunken text-muted-foreground", icon: "GlobeIcon" }],
-	["messaging", { label: "Queue", tone: "bg-chart-4/10 text-chart-4", icon: "PaperPlaneIcon" }],
-	["rpc", { label: "RPC", tone: "bg-chart-5/10 text-chart-5", icon: "NetworkNodesIcon" }],
-])
+const BADGE = {
+	service: { label: "Service", variant: "info", icon: "ServerIcon" },
+	database: { label: "Database", variant: "chart-3", icon: "DatabaseIcon" },
+	http: { label: "HTTP", variant: "sunken", icon: "GlobeIcon" },
+	messaging: { label: "Queue", variant: "chart-4", icon: "PaperPlaneIcon" },
+	rpc: { label: "RPC", variant: "chart-5", icon: "NetworkNodesIcon" },
+} as const satisfies Record<DependencyKind, KindBadge>
 
 const typeBadge = (h: H, kind: DependencyKind) => {
-	const entry: KindBadge = BADGE.get(kind) ?? { label: kind, icon: "GlobeIcon" }
-	return Badge(h, {
-		variant: entry.variant ?? "secondary",
-		size: "sm",
-		caps: true,
-		className: entry.tone,
-	}).children(Icon(h, entry.icon, { size: 10 }), entry.label)
+	const entry = BADGE[kind]
+	return Badge(h, { variant: entry.variant, size: "sm", caps: true }).children(
+		Icon(h, entry.icon, { size: 10 }),
+		entry.label,
+	)
 }
 
 /** "~" when estimated; an estimate carries its tooltip trigger. */

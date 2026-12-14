@@ -6,8 +6,6 @@
  */
 import { Typography } from "@maple/views/kit/Typography"
 import type { Html } from "effect/ui/html"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Column, columnClass } from "@maple/views/kit/Column"
 import { LaneLink } from "@maple/views/kit/LaneLink"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
@@ -120,14 +118,13 @@ const RestartMarker = <M>(h: Html.H<M>, summary: PodRestartSummary | undefined) 
 		Arr.filter([formatRestarts(summary.restarts), summary.lastTerminatedReason], Boolean),
 		" · ",
 	)
-	return h.span
-		.attrs({
-			class: cn(
-				"shrink-0 text-2xs font-medium",
-				TONE_TEXT[restartTone(summary.restarts, summary.lastTerminatedReason)],
-			),
-			title: `${label} in this window, ${summary.totalRestarts} in total`,
-		})
+	return Typography(h, {
+		size: "2xs",
+		weight: "medium",
+		statusTone: restartTone(summary.restarts, summary.lastTerminatedReason),
+		className: "shrink-0",
+	})
+		.attr("title", `${label} in this window, ${summary.totalRestarts} in total`)
 		.children(label)
 }
 

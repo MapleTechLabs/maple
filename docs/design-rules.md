@@ -9,13 +9,24 @@ an exception at the call site.
 
 Run `bun run lint:ui` to check all four workspaces. The element rules follow local constants,
 relative imports, `@/`, `@maple/views/` and `@maple/ui/`, including aliases and re-exports. They
-read literal tables indexed by state, simple helpers with one return expression, conditional
-classes, templates, concatenation, `cn` and arrays joined with a space. Each possible layout is
-checked separately. A row that switches to a grid can stay a raw element.
+read literal records and maps indexed by state, simple helpers (including early returns and
+switch arms), conditional classes, templates, concatenation, `cn` and arrays joined with a space.
+Each possible layout is checked separately. A row that switches to a grid can stay a raw element.
 
 Keep Tailwind utilities whole. For example, choose `active ? "bg-primary" : "bg-muted"` instead
 of interpolating a colour into a utility name. `maple/no-dynamic-utility` flags common utility
-names built from fragments, even when the suffix is unknown. Lint never runs application code.
+names built from fragments, even when the suffix is unknown.
+
+`maple/style-states` checks assembled classes and inline declarations at builder calls, kit
+overrides, `styleText` calls and DOM writes. It can catch a slow fade in an error state or a
+hover style combined with a transition even when no scene renders that branch. The source
+analysis never executes the view. It bounds evaluation to 64 alternatives per expression,
+24 levels of nesting and 512 node visits. Unknown values can leave a state unresolved.
+
+`bun run lint:ui` also runs `bun run ui:variants:check`. It loads the kit's `*.styles.ts` modules
+and calls the exported `variants()` builders with defaults, each named choice and explicit
+`null` selections. It combines choices that affect interaction, motion or compound selectors.
+Keep new variant builders exported from a kit styles module so the check can discover them.
 
 For values known only when a view runs, the Vite plugin in `scripts/ui-runtime-plugin.mjs`
 checks classes and inline styles in development and Vitest. It checks Effect UI builder arguments,
@@ -23,8 +34,9 @@ kit overrides and direct DOM writes against the shared token, motion and appeara
 violation fails the test after the view finishes rendering. Development logs the source location and
 rule once without printing runtime data. Production builds omit the plugin.
 
-Exercise each relevant state in a scene or browser test. The runtime checks see only paths that
-run. Source rules still decide whether every branch can use a stack or typography component.
+Add a scene or browser test for styles that depend on live data, measurements or helpers the
+source analysis cannot resolve. Runtime checks see only paths that run. Source rules still
+decide whether every branch can use a stack or typography component.
 Keep colours that represent data in the dedicated chart, picker, model-brand or public-page
 preview properties. Ordinary UI colours, including fixed vendor marks, use the theme tokens.
 `bun run check:tokens` also compares all 48 service identity colours to their canvas fallbacks.

@@ -259,7 +259,7 @@ const noDimmedIcon = {
 
 /** Every `--color-*` the theme defines, read from the token stylesheets. */
 const STYLES = resolve(dirname(fileURLToPath(import.meta.url)), "../../packages/ui/src/styles")
-const unknownColor = unknownColorCheck(
+export const unknownColor = unknownColorCheck(
 	readdirSync(STYLES)
 		.filter((file) => file.endsWith(".css"))
 		.map((file) => readFileSync(resolve(STYLES, file), "utf8"))
