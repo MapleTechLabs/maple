@@ -613,8 +613,10 @@ describe("AlertsService email digests", () => {
 				),
 			)
 			assert.deepStrictEqual(allClears?.ids, [incidentId(1), incidentId(2), incidentId(3)])
-			// One locked read for the digest, then each resolved incident's own: not one per row.
-			assert.strictEqual(count(/^SELECT.*FROM "alert_incidents".*FOR UPDATE/s), 4)
+			// One read for the digest's late pages, each resolved incident's own lock, and one for the
+			// incident write: not one per row. None of the digest-wide locks wait.
+			assert.strictEqual(count(/^SELECT.*FROM "alert_incidents".*FOR UPDATE/s), 5)
+			assert.strictEqual(count(/^SELECT.*FROM "alert_incidents".*FOR UPDATE SKIP LOCKED/s), 2)
 		})
 	})
 

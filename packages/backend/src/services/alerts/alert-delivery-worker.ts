@@ -451,46 +451,81 @@ export const makeAlertDeliveryWorker = (options: {
 	 * earlier claim never moves `lastNotifiedAt` back or overwrites a later event type; the
 	 * first delivery still records one, which is what marks the incident as having told someone.
 	 */
-	const markIncidentsNotified = (
+	const notifiedUpdate = (
 		orgId: AlertDeliveryEventRow["orgId"],
 		incidentIds: Arr.NonEmptyReadonlyArray<NonNullable<AlertDeliveryEventRow["incidentId"]>>,
 		eventType: AlertDeliveryEventRow["eventType"],
 		claimTime: number,
 	) => {
 		const columns = AlertIncidents.columns
-		return dbExecute((db) =>
-			db.run(
-				PG.update(AlertIncidents)
-					.set(($) => ({
-						lastDeliveredEventType: PG.caseWhen(
-							[
-								[
-									PG.or(
-										$.lastDeliveredEventType.isNull(),
-										$.lastNotifiedAt.isNull(),
-										$.lastNotifiedAt.lte(claimTime),
-									),
-									PG.typedValue(columns.lastDeliveredEventType, eventType),
-								],
-							],
-							$.lastDeliveredEventType,
-						),
-						lastNotifiedAt: PG.greatest(
-							$.lastNotifiedAt,
-							PG.typedValue(columns.lastNotifiedAt, claimTime),
-						),
-						updatedAt: claimTime,
-					}))
-					.where(($) => [$.orgId.eq(orgId), $.id.in_(...incidentIds)]),
-			),
-		).pipe(Effect.asVoid)
+		return PG.update(AlertIncidents)
+			.set(($) => ({
+				lastDeliveredEventType: PG.caseWhen(
+					[
+						[
+							PG.or(
+								$.lastDeliveredEventType.isNull(),
+								$.lastNotifiedAt.isNull(),
+								$.lastNotifiedAt.lte(claimTime),
+							),
+							PG.typedValue(columns.lastDeliveredEventType, eventType),
+						],
+					],
+					$.lastDeliveredEventType,
+				),
+				lastNotifiedAt: PG.greatest(
+					$.lastNotifiedAt,
+					PG.typedValue(columns.lastNotifiedAt, claimTime),
+				),
+				updatedAt: claimTime,
+			}))
+			.where(($) => [$.orgId.eq(orgId), $.id.in_(...incidentIds)])
 	}
 
 	const recordIncidentDelivery = (row: AlertDeliveryEventRow, claimTime: number) => {
 		const incidentId = row.incidentId
 		if (incidentId === null || row.eventType === "acknowledge") return Effect.void
-		return markIncidentsNotified(row.orgId, [incidentId], row.eventType, claimTime)
+		return dbExecute((db) =>
+			db.run(notifiedUpdate(row.orgId, [incidentId], row.eventType, claimTime)),
+		).pipe(Effect.asVoid)
 	}
+
+	/**
+	 * `notifiedUpdate` over many incidents without waiting on any: a multi-row write that waits
+	 * holds the rows it has, and can deadlock a bulk resolve. Rows another transaction holds are
+	 * left out and returned, for one write each, which holds nothing while it waits.
+	 */
+	const markIncidentsNotified = (
+		orgId: AlertDeliveryEventRow["orgId"],
+		incidentIds: Arr.NonEmptyReadonlyArray<NonNullable<AlertDeliveryEventRow["incidentId"]>>,
+		eventType: AlertDeliveryEventRow["eventType"],
+		claimTime: number,
+	) =>
+		dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					const free = yield* db.run(
+						PG.from(AlertIncidents)
+							.select("id")
+							.where(($) => [$.orgId.eq(orgId), $.id.in_(...incidentIds)])
+							.forUpdate({ skipLocked: true }),
+					)
+					const freeIds = Arr.map(free, (row) => row.id)
+					if (Arr.isReadonlyArrayNonEmpty(freeIds))
+						yield* db.run(notifiedUpdate(orgId, freeIds, eventType, claimTime))
+					const taken = new Set(freeIds)
+					return Arr.filter(incidentIds, (id) => !taken.has(id))
+				}),
+			),
+		).pipe(
+			Effect.flatMap((held) =>
+				Effect.forEach(
+					held,
+					(id) => dbExecute((db) => db.run(notifiedUpdate(orgId, [id], eventType, claimTime))),
+					{ discard: true },
+				),
+			),
+		)
 
 	/**
 	 * `recordIncidentDelivery` for a digest's rows, which share one claim time: one statement per
@@ -627,9 +662,9 @@ export const makeAlertDeliveryWorker = (options: {
 	})
 
 	/**
-	 * The pages among a landed digest's rows whose incident is no longer open, read in one locked
-	 * pass: `resolveLatePage` returns false for every other row without a write, so only these need
-	 * it. The lock waits out an uncommitted resolve, as each row's own lock would.
+	 * The pages among a landed digest's rows whose incident is not seen open, read in one pass:
+	 * `resolveLatePage` returns false for every other row without a write. An incident another
+	 * transaction holds (a resolve in flight) is skipped, not waited on, and stays a candidate.
 	 */
 	const lateResolveCandidates = Effect.fn("AlertsService.lateResolveCandidates")(function* (
 		rows: ReadonlyArray<AlertDeliveryEventRow>,
@@ -645,24 +680,23 @@ export const makeAlertDeliveryWorker = (options: {
 		)
 		const orgIds = Arr.dedupe(Arr.map(pages, (row) => row.orgId))
 		if (!Arr.isReadonlyArrayNonEmpty(incidentIds) || !Arr.isReadonlyArrayNonEmpty(orgIds)) return []
-		// One statement: its locks wait for any resolve holding a row, and end with it.
+		// SKIP LOCKED: a multi-row lock that waits could deadlock a bulk resolve.
 		const incidents = yield* dbExecute((db) =>
 			db.run(
 				PG.from(AlertIncidents)
 					.select("id", "orgId", "status")
 					.where(($) => [$.orgId.in_(...orgIds), $.id.in_(...incidentIds)])
-					.orderBy(["id", "asc"])
-					.forUpdate(),
+					.forUpdate({ skipLocked: true }),
 			),
 		)
-		const notOpen = new Set(
+		const seenOpen = new Set(
 			Arr.filterMap(incidents, (incident) =>
 				incident.status === "open"
-					? Result.failVoid
-					: Result.succeed(`${incident.orgId}:${incident.id}`),
+					? Result.succeed(`${incident.orgId}:${incident.id}`)
+					: Result.failVoid,
 			),
 		)
-		return Arr.filter(pages, (row) => notOpen.has(`${row.orgId}:${row.incidentId}`))
+		return Arr.filter(pages, (row) => !seenOpen.has(`${row.orgId}:${row.incidentId}`))
 	})
 
 	/**
