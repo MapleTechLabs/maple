@@ -1804,7 +1804,8 @@ const rootSpanFilters = (opts: TraceListOpts): ReadonlyArray<string> => {
 		["spanName", opts.spanName !== undefined || hasValues(opts.spanNames)],
 		["excludedSpanNames", hasValues(opts.excludedSpanNames)],
 		["statusCode", opts.statusCode !== undefined],
-		["errorsOnly", opts.errorsOnly === true],
+		// Tri-state: `false` keeps the roots that did not error (`errorsOnlyCondition`).
+		["errorsOnly", opts.errorsOnly !== undefined],
 		["minDurationMs", opts.minDurationMs != null],
 		["maxDurationMs", opts.maxDurationMs != null],
 		["environments", hasValues(opts.environments)],

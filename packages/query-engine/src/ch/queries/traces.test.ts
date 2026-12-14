@@ -878,6 +878,8 @@ describe("traceListQuery over trace_index", () => {
 		expect(sql).toContain("ORDER BY spanCount ASC, startTime DESC, traceId DESC")
 		// No root filter, no root subquery.
 		expect(sqlOf({ sortBy: "spanCount" })).not.toContain("trace_list_mv")
+		// `errorsOnly: false` is a filter too: it keeps the roots that did not error.
+		expect(sqlOf({ minSpanCount: 1, errorsOnly: false })).toContain("trace_list_mv.StatusCode != 'Error'")
 	})
 
 	it("matches a service on any span when the trace may have no root", () => {
@@ -901,6 +903,7 @@ describe("traceListQuery over trace_index", () => {
 				attributeFilters: [{ key: "user.id", value: "u1", mode: "equals" }],
 			}),
 		).toEqual(["statusCode", "minDurationMs", "attributeFilters"])
+		expect(traceListRootOnlyFilters({ root: "missing", errorsOnly: false })).toEqual(["errorsOnly"])
 		// Stored roots answer every filter.
 		expect(traceListRootOnlyFilters({ minSpanCount: 5, statusCode: "Error" })).toEqual([])
 	})

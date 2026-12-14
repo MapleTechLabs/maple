@@ -13,7 +13,9 @@
  *
  * Tinybird deletes don't cascade to materialized views, so every trace-derived
  * datasource is deleted on its own. The list is checked against the MV lineage at
- * startup: a new MV fed by `traces` fails the run until it is added below.
+ * startup: a new MV fed by `traces` fails the run until it is added below. Every
+ * listed datasource must be live in the workspace: one whose deploy is not promoted
+ * yet fails the dry run count, naming it, and nothing is deleted.
  *
  * Rollup tables can't be split below their bucket, so their range widens to whole
  * minutes/hours: other spans in the edge buckets lose their aggregates too.
