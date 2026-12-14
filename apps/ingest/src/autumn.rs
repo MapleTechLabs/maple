@@ -609,6 +609,22 @@ pub(crate) struct AutumnEntitlements {
     deny_ttl: Duration,
 }
 
+/// A key's refresh lock. Dropping the last holder removes it from the map, so
+/// active locks are never evicted mid-flight and idle ones do not accumulate.
+struct RefreshLock {
+    locks: Arc<DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>>,
+    key: DecisionKey,
+    lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Drop for RefreshLock {
+    fn drop(&mut self) {
+        self.locks.remove_if(&self.key, |_, existing| {
+            Arc::ptr_eq(existing, &self.lock) && Arc::strong_count(existing) == 2
+        });
+    }
+}
+
 /// `(billing customer, feature)`: sub-orgs sharing a billing org share its decision.
 /// `&'static str` because every feature id is a const or `Signal::path()`; it
 /// keeps the cache key allocation-free on the hot side.
@@ -776,12 +792,33 @@ impl AutumnEntitlements {
         );
         tokio::spawn(
             async move {
-                let fresh = this.check(&org_id, &in_flight.key).await;
-                this.decisions.insert(in_flight.key.clone(), fresh).await;
-                drop(in_flight);
+                // Same per-key lock as a blocking miss, so the two never race to write.
+                let lock = this.refresh_lock(&in_flight.key);
+                let _refresh_guard = lock.lock.lock().await;
+                let key = &in_flight.key;
+                if this.decisions.get(key).await.is_some_and(|c| c.is_fresh()) {
+                    return;
+                }
+                let fresh = this.check(&org_id, key).await;
+                this.decisions.insert(key.clone(), fresh).await;
             }
             .instrument(span),
         );
+    }
+
+    /// The key's refresh lock, pinned in the map until the last holder or waiter drops it.
+    fn refresh_lock(&self, key: &DecisionKey) -> RefreshLock {
+        let lock = Arc::clone(
+            self.refresh_locks
+                .entry(key.clone())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+                .value(),
+        );
+        RefreshLock {
+            locks: Arc::clone(&self.refresh_locks),
+            key: key.clone(),
+            lock,
+        }
     }
 
     /// Whether `org_id` may ingest `feature_id`, from cache when it is warm.
@@ -825,32 +862,9 @@ impl AutumnEntitlements {
             _ => {}
         }
 
-        // Serialize refresh per key so concurrent callers observing an expired
-        // entry never invalidate a sibling's newly written decision, while keeping
-        // the lock pinned in the map until every active caller and waiter exits.
-        struct RefreshLockGuard<'a> {
-            locks: &'a DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>,
-            key: DecisionKey,
-            lock: Arc<tokio::sync::Mutex<()>>,
-        }
-        impl Drop for RefreshLockGuard<'_> {
-            fn drop(&mut self) {
-                self.locks.remove_if(&self.key, |_, existing| {
-                    Arc::ptr_eq(existing, &self.lock) && Arc::strong_count(existing) == 2
-                });
-            }
-        }
-        let lock_guard = RefreshLockGuard {
-            locks: &self.refresh_locks,
-            key: key.clone(),
-            lock: {
-                let entry = self
-                    .refresh_locks
-                    .entry(key.clone())
-                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())));
-                Arc::clone(entry.value())
-            },
-        };
+        // Serialize refresh per key, background refreshes included, so concurrent
+        // callers never overwrite a sibling's newer decision with an older answer.
+        let lock_guard = self.refresh_lock(&key);
         let _refresh_guard = lock_guard.lock.lock().await;
         if let Some(cached) = self.decisions.get(&key).await.filter(CachedDecision::is_fresh) {
             tracing::Span::current().record("maple.ingest.cache_hit", true);
@@ -1474,6 +1488,36 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(stub.calls.load(Ordering::SeqCst), 2);
         assert!(entitlements.background_refreshes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_miss_past_the_stale_window_joins_an_in_flight_background_refresh() {
+        // A background check still running when the stale window closes must not
+        // race a blocking check: the miss waits on it and reuses its answer.
+        let (api_url, stub) = spawn_check_stub(true, Duration::from_millis(800)).await;
+        let entitlements = AutumnEntitlements::new(
+            Client::new(),
+            "sk_test".to_owned(),
+            &api_url,
+            1,
+            1,
+            BillingOrgResolver::unlinked(),
+        );
+
+        // Fresh until ~1.8s, servable stale until ~2.8s.
+        assert!(entitlements.is_allowed("org_crossing", "logs").await);
+        tokio::time::sleep(Duration::from_millis(1_850)).await;
+        assert!(entitlements.is_allowed("org_crossing", "logs").await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        assert!(entitlements.is_allowed("org_crossing", "logs").await);
+        assert_eq!(
+            stub.calls.load(Ordering::SeqCst),
+            2,
+            "one check per refresh"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(entitlements.refresh_locks.is_empty());
     }
 
     #[tokio::test]
