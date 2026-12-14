@@ -64,7 +64,9 @@ characters each, made of letters, digits, spaces and `. _ : / @ + -`.
   trace ids and time buckets, is read org-wide, and only by queries Maple compiled, which use it to
   seek into `traces`. A compiled query that answers with its rows instead (the trace list paged
   over the index for rootless traces or span counts, the `root` facet) is refused for a limited
-  role (`locatorAnswers`, checked on every limited read; `data-scope.test.ts` lists the queries).
+  role, and so is one that joins the index or names one of its measure columns anywhere, such as
+  in a `HAVING` (`locatorExposed`, checked on every limited read; `data-scope.test.ts` lists the
+  queries and classifies every column of the index as a key column or a measure).
   `span_links` is not listed, so the linked-from lookup is refused too.
 - **Caches.** A limited request files its `EdgeCacheService` entries under a partition of its own
   (`CachePartition`), so it is never served an answer cached for someone who reads everything.
