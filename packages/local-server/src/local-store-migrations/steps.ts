@@ -2548,7 +2548,7 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 			],
 		],
 		verifies:
-			"Verify the v72 physical schema, retained raw telemetry counts, and the infra rollup row count",
+			"Verify the v72 physical schema, retained raw telemetry counts, and the infra rollup's sample total",
 		dispositions: [
 			{
 				name: "infra_metrics_hourly",
