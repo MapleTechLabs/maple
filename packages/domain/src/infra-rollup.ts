@@ -94,11 +94,14 @@ export const INFRA_ROLLUP_RESOURCE_KEYS = [
 ] as const
 
 /**
- * Point attributes the rows keep: the CPU and memory `state` and the filesystem keys in both spellings.
- * The per-core `cpu` attribute is dropped, so each host's CPU states roll up into one row per hour.
+ * Point attributes the rows keep: the CPU, memory and filesystem state and the filesystem keys, in both
+ * spellings (the hostmetrics receiver's bare keys, semconv's `system.*` ones). The per-core `cpu` /
+ * `system.cpu.logical_number` attribute is dropped, so each host's CPU states roll up into one row per hour.
  */
 export const INFRA_ROLLUP_POINT_KEYS = [
 	"state",
+	"system.cpu.state",
+	"system.memory.state",
 	"system.filesystem.state",
 	"mountpoint",
 	"system.filesystem.mountpoint",

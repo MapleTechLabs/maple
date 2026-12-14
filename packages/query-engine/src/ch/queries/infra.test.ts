@@ -45,7 +45,10 @@ describe("listHostsQuery", () => {
 
 	it("derives cpuPct from the idle share", () => {
 		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
-		expect(sql).toContain("arrayElement(host_partials.Point, 'state') = 'idle'")
+		// The receiver's `state` or semconv's `system.cpu.state` (OTel JS host-metrics).
+		expect(sql).toContain(
+			"coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle'",
+		)
 		expect(sql).not.toContain("'state') != 'idle'")
 		expect(sql).toMatch(/greatest\(1 - ifNotFinite\(sumIf\(host_partials\.Total, /)
 	})
@@ -94,7 +97,7 @@ describe("listHostsQuery", () => {
 		}
 		expect(sql).toContain("infra_metrics_hourly.MetricType IN ('sum', 'gauge')")
 		expect(sql).toContain(
-			"sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used'))",
+			"sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used'))",
 		)
 		expect(sql).toContain("ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes")
 	})
@@ -191,6 +194,29 @@ describe("hostGaugeTimeseriesQuery", () => {
 			baseParams,
 		)
 		expect(sql).not.toContain("Attributes['state'] =")
+	})
+
+	it("groups CPU and memory by semconv's state key, else the receiver's", () => {
+		const cpu = compileUnsafe(
+			hostGaugeTimeseriesQuery({
+				hostName: "h",
+				metricName: "system.cpu.utilization",
+				groupByAttributeKey: "state",
+			}),
+			baseParams,
+		).sql
+		expect(cpu).toContain(
+			"coalesce(nullIf(metrics_gauge.Attributes['system.cpu.state'], ''), metrics_gauge.Attributes['state']) AS attributeValue",
+		)
+		const load = compileUnsafe(
+			hostGaugeTimeseriesQuery({
+				hostName: "h",
+				metricName: "system.cpu.load_average.15m",
+				groupByAttributeKey: "state",
+			}),
+			baseParams,
+		).sql
+		expect(load).not.toContain("system.cpu.state")
 	})
 })
 

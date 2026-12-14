@@ -2704,7 +2704,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:infra:hostDetailSummaryQuery:default  [93a28442]
+-- builder:infra:hostDetailSummaryQuery:default  [48d7ac0a]
 SELECT
           host.hostName AS hostName,
           host.osType AS osType,
@@ -2732,14 +2732,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider'], 'cloud.region', infra_metrics_hourly.Resource['cloud.region'], 'maple_source_id', infra_metrics_hourly.Resource['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -2764,7 +2764,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider'], 'cloud.region', ResourceAttributes['cloud.region'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -2957,13 +2957,13 @@ SELECT
         LEFT JOIN (SELECT
           arrayElement(absolute_partials.Resource, 'host.name') AS hostName,
           ifNull(ifNotFinite(sumIf(absolute_partials.Total, absolute_partials.MetricName = 'system.cpu.logical.count') / sumIf(absolute_partials.Samples, absolute_partials.MetricName = 'system.cpu.logical.count'), 0), 0) AS cpuCores,
-          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) AS memoryUsedBytes,
-          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
+          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) AS memoryUsedBytes,
+          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -2989,7 +2989,7 @@ UNION ALL
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -3015,7 +3015,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3041,7 +3041,7 @@ SELECT
         GROUP BY hostName) AS absolute ON host.hostName = absolute.hostName
         FORMAT JSON
 
--- builder:infra:hostDetailSummaryQuery:rawTier  [e0923cc1]
+-- builder:infra:hostDetailSummaryQuery:rawTier  [a47f1579]
 SELECT
           host.hostName AS hostName,
           host.osType AS osType,
@@ -3069,14 +3069,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider'], 'cloud.region', ResourceAttributes['cloud.region'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3210,13 +3210,13 @@ SELECT
         LEFT JOIN (SELECT
           arrayElement(absolute_partials.Resource, 'host.name') AS hostName,
           ifNull(ifNotFinite(sumIf(absolute_partials.Total, absolute_partials.MetricName = 'system.cpu.logical.count') / sumIf(absolute_partials.Samples, absolute_partials.MetricName = 'system.cpu.logical.count'), 0), 0) AS cpuCores,
-          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) AS memoryUsedBytes,
-          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
+          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) AS memoryUsedBytes,
+          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
         FROM (
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -3241,7 +3241,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3499,7 +3499,7 @@ SELECT
         LIMIT 1
 FORMAT JSON
 
--- builder:infra:listHostsQuery:rawTier  [76664c69]
+-- builder:infra:listHostsQuery:rawTier  [56ec1319]
 SELECT
           hosts.hostName AS hostName,
           hosts.osType AS osType,
@@ -3521,14 +3521,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3625,14 +3625,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3704,14 +3704,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3746,13 +3746,13 @@ SELECT
         LEFT JOIN (SELECT
           arrayElement(absolute_partials.Resource, 'host.name') AS hostName,
           ifNull(ifNotFinite(sumIf(absolute_partials.Total, absolute_partials.MetricName = 'system.cpu.logical.count') / sumIf(absolute_partials.Samples, absolute_partials.MetricName = 'system.cpu.logical.count'), 0), 0) AS cpuCores,
-          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) AS memoryUsedBytes,
-          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
+          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) AS memoryUsedBytes,
+          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
         FROM (
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -3776,7 +3776,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3801,7 +3801,7 @@ SELECT
         ORDER BY lastSeen DESC, hostName ASC
         FORMAT JSON
 
--- builder:infra:listHostsQuery:searchPaged  [6b67bc96]
+-- builder:infra:listHostsQuery:searchPaged  [8590e53e]
 SELECT
           hosts.hostName AS hostName,
           hosts.osType AS osType,
@@ -3823,14 +3823,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -3856,7 +3856,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3955,14 +3955,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -3988,7 +3988,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -4050,14 +4050,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -4083,7 +4083,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -4157,14 +4157,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -4190,7 +4190,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -4252,14 +4252,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state')) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -4285,7 +4285,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -4321,13 +4321,13 @@ SELECT
         LEFT JOIN (SELECT
           arrayElement(absolute_partials.Resource, 'host.name') AS hostName,
           ifNull(ifNotFinite(sumIf(absolute_partials.Total, absolute_partials.MetricName = 'system.cpu.logical.count') / sumIf(absolute_partials.Samples, absolute_partials.MetricName = 'system.cpu.logical.count'), 0), 0) AS cpuCores,
-          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) AS memoryUsedBytes,
-          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
+          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) AS memoryUsedBytes,
+          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -4352,7 +4352,7 @@ UNION ALL
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -4377,7 +4377,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('state', Attributes['state'], 'system.cpu.state', Attributes['system.cpu.state'], 'system.memory.state', Attributes['system.memory.state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,

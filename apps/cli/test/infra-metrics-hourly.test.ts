@@ -136,7 +136,10 @@ const HOSTS = [
 	{ name: "db-1", os: "darwin", cloud: "", source: () => "src_c" },
 ] as const
 
-/** Every host metric the pages read, every ten minutes, with values that move from scrape to scrape. */
+/**
+ * Every host metric the pages read, every ten minutes, with values that move from scrape to scrape. `db-1`
+ * labels CPU and memory as OTel JS host-metrics does (`system.cpu.logical_number`, `system.*.state`).
+ */
 const hostPoints = (): ReadonlyArray<Point> =>
 	Arr.flatMap(HOSTS, (host, h) =>
 		Arr.flatMap(Arr.range(0, (LAST_MS - FIRST_MS) / STEP_MS), (i) => {
@@ -150,6 +153,12 @@ const hostPoints = (): ReadonlyArray<Point> =>
 			}
 			const wave = (seed: number) => 0.5 + 0.4 * Math.sin(i * 0.7 + seed + h)
 			const used = 4e9 * wave(1)
+			const semconv = h === 1
+			const cpuPoint = (c: number, state: string) =>
+				semconv
+					? { "system.cpu.logical_number": String(c), "system.cpu.state": state }
+					: { cpu: `cpu${c}`, state }
+			const memoryPoint = (state: string) => (semconv ? { "system.memory.state": state } : { state })
 			const disk = (mount: string, type: string, total: number, seed: number) => [
 				{
 					table: "sum" as const,
@@ -169,12 +178,12 @@ const hostPoints = (): ReadonlyArray<Point> =>
 				},
 			]
 			return [
-				...Arr.flatMap(["cpu0", "cpu1"], (cpu, c) => [
+				...Arr.flatMap([0, 1], (c) => [
 					{
 						table: "gauge" as const,
 						resource,
 						metric: "system.cpu.utilization",
-						attributes: { cpu, state: "idle" },
+						attributes: cpuPoint(c, "idle"),
 						ms,
 						value: wave(c),
 					},
@@ -182,7 +191,7 @@ const hostPoints = (): ReadonlyArray<Point> =>
 						table: "gauge" as const,
 						resource,
 						metric: "system.cpu.utilization",
-						attributes: { cpu, state: "user" },
+						attributes: cpuPoint(c, "user"),
 						ms,
 						value: 1 - wave(c),
 					},
@@ -191,7 +200,7 @@ const hostPoints = (): ReadonlyArray<Point> =>
 					table: "gauge",
 					resource,
 					metric: "system.memory.utilization",
-					attributes: { state: "used" },
+					attributes: memoryPoint("used"),
 					ms,
 					value: wave(1),
 				},
@@ -199,7 +208,7 @@ const hostPoints = (): ReadonlyArray<Point> =>
 					table: "gauge",
 					resource,
 					metric: "system.memory.utilization",
-					attributes: { state: "free" },
+					attributes: memoryPoint("free"),
 					ms,
 					value: 1 - wave(1),
 				},
@@ -215,7 +224,7 @@ const hostPoints = (): ReadonlyArray<Point> =>
 					table: "sum",
 					resource,
 					metric: "system.memory.usage",
-					attributes: { state: "used" },
+					attributes: memoryPoint("used"),
 					ms,
 					value: used,
 				},
@@ -420,17 +429,20 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 
 	test("hosts list", () => {
 		const hourly = run(CH.compileUnsafe(CH.listHostsQuery({}), WINDOW))
-		// The fixture exercises every figure: cores, the memory total and the headline mount's bytes.
+		// The fixture exercises every figure: busy CPU, used memory, cores, the memory total and the
+		// headline mount's bytes, for the receiver's `state` (web-1) and semconv's keys (db-1) alike.
 		expect(
 			Arr.map(hourly, (row) => [
 				row.hostName,
+				Number(row.cpuPct) > 0 && Number(row.cpuPct) < 1,
+				Number(row.memoryPct) > 0 && Number(row.memoryPct) < 1,
 				row.cpuCores,
 				Number(row.memoryTotalBytes) > 0,
 				Number(row.diskTotalBytes) > 0,
 			]),
 		).toEqual([
-			["db-1", 2, true, true],
-			["web-1", 2, true, true],
+			["db-1", true, true, 2, true, true],
+			["web-1", true, true, 2, true, true],
 		])
 		expectSameRows(hourly, run(CH.compileUnsafe(CH.listHostsQuery({ tier: "raw" }), WINDOW)))
 		expectSameRows(

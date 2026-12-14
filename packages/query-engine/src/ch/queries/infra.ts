@@ -4,7 +4,8 @@
 // in metrics_gauge. Conventions (OTel semantic-conventions for hostmetrics):
 //
 //   - system.cpu.utilization           gauge, 0..1, attributes: cpu, state
-//   - system.memory.utilization        gauge, 0..1, attributes: state
+//                                      (semconv senders: system.cpu.logical_number, system.cpu.state)
+//   - system.memory.utilization        gauge, 0..1, attributes: state (semconv: system.memory.state)
 //   - system.filesystem.usage          sum,   bytes, attributes: device, mode, mountpoint, type, state
 //                                      (state used/free/reserved; semconv renamed it system.filesystem.state)
 //   - system.filesystem.utilization    gauge, 0..1, attributes: device, mode, mountpoint, type
@@ -79,6 +80,13 @@ const filesystemAttr = <K extends "state" | "mountpoint" | "type">(
 ): CH.Expr<string> => renamedAttr<K | `system.filesystem.${K}`>(attributes, `system.filesystem.${key}`, key)
 const filesystemDevice = (attributes: KeyedMap<"system.device" | "device">) =>
 	renamedAttr(attributes, "system.device", "device")
+
+/** The CPU and memory point keys a host read takes: the receiver's `state` and semconv's spelling. */
+const HOST_STATE_KEYS = ["state", "system.cpu.state", "system.memory.state"] as const
+type HostStateKey = (typeof HOST_STATE_KEYS)[number]
+/** A CPU or memory point's state, from whichever key its sender wrote (OTel JS host-metrics uses semconv's). */
+const hostState = (point: KeyedMap<HostStateKey>, metric: "cpu" | "memory") =>
+	renamedAttr<HostStateKey>(point, `system.${metric}.state`, "state")
 
 // Utilization rows carry no state from the receiver; shippers that split them by state keep `used`.
 const FILESYSTEM_USED_STATES = ["used", ""] as const
@@ -311,7 +319,7 @@ function hostAbsoluteQuery(tier: InfraTier, hosts?: HostFilter) {
 			tables: "both",
 			metrics: HOST_ABSOLUTE_METRIC_NAMES,
 			resourceKeys: ["host.name"],
-			pointKeys: ["state"],
+			pointKeys: HOST_STATE_KEYS,
 			where: (series) => [
 				series.resource.get("host.name").neq(""),
 				hosts?.(series.resource.get("host.name")),
@@ -322,7 +330,7 @@ function hostAbsoluteQuery(tier: InfraTier, hosts?: HostFilter) {
 	return absolute.query
 		.select(($) => {
 			const series = absolute.series($)
-			const used = series.point.get("state").eq("used")
+			const used = hostState(series.point, "memory").eq("used")
 			const usedBytes = meanIf($, series.metricName.eq("system.memory.usage").and(used))
 			const usedShare = meanIf($, series.metricName.eq("system.memory.utilization").and(used))
 			return {
@@ -352,10 +360,10 @@ const HOST_RESOURCE_KEYS = ["host.name", "os.type", "host.arch", "cloud.provider
 /** A host's headline from its host-metric partials: CPU busy share, memory used share, 15m load. */
 const hostHeadline = (
 	$: PartialColumns,
-	series: InfraSeries<(typeof HOST_RESOURCE_KEYS)[number], "state">,
+	series: InfraSeries<(typeof HOST_RESOURCE_KEYS)[number], HostStateKey>,
 ) => {
 	// Per-state CPU values sum to 1 per core, so busy share is 1 - mean(idle); no idle reads as 0% busy.
-	const idle = series.metricName.eq("system.cpu.utilization").and(series.point.get("state").eq("idle"))
+	const idle = series.metricName.eq("system.cpu.utilization").and(hostState(series.point, "cpu").eq("idle"))
 	return {
 		osType: CH.any_(series.resource.get("os.type")),
 		hostArch: CH.any_(series.resource.get("host.arch")),
@@ -367,7 +375,9 @@ const hostHeadline = (
 		),
 		memoryPct: meanIf(
 			$,
-			series.metricName.eq("system.memory.utilization").and(series.point.get("state").eq("used")),
+			series.metricName
+				.eq("system.memory.utilization")
+				.and(hostState(series.point, "memory").eq("used")),
 		),
 		load15: meanIf($, series.metricName.eq("system.cpu.load_average.15m")),
 	}
@@ -402,7 +412,7 @@ export function listHostsQuery(opts: ListHostsOpts = {}) {
 			tables: "gauge",
 			metrics: HOSTMETRIC_NAMES,
 			resourceKeys: HOST_RESOURCE_KEYS,
-			pointKeys: ["state"],
+			pointKeys: HOST_STATE_KEYS,
 			where: (series) => [
 				series.resource.get("host.name").neq(""),
 				CH.when(opts.search, (v: string) =>
@@ -467,7 +477,7 @@ export function hostDetailSummaryQuery(opts: HostDetailSummaryOpts) {
 			tables: "gauge",
 			metrics: HOSTMETRIC_NAMES,
 			resourceKeys: [...HOST_RESOURCE_KEYS, "cloud.region", "maple_source_id"],
-			pointKeys: ["state"],
+			pointKeys: HOST_STATE_KEYS,
 			where: (series) => [series.resource.get("host.name").eq(opts.hostName)],
 		},
 		"host_partials",
@@ -530,13 +540,30 @@ export interface HostGaugeTimeseriesOpts {
 	groupByAttributeKey?: string
 }
 
+/** The semconv spelling of a metric's `state`, read first when a chart groups by `state`. */
+const semconvStateKey = (metricName: string) => {
+	switch (metricName) {
+		case "system.cpu.utilization":
+			return "system.cpu.state"
+		case "system.memory.utilization":
+			return "system.memory.state"
+		default:
+			return undefined
+	}
+}
+
 export function hostGaugeTimeseriesQuery(opts: HostGaugeTimeseriesOpts) {
+	const groupKey = opts.groupByAttributeKey
+	const semconvState = groupKey === "state" ? semconvStateKey(opts.metricName) : undefined
 	const q = from(Datasources.metricsGauge)
 		.select(($) => ({
 			bucket: CH.toStartOfInterval($.TimeUnix, param.int("bucketSeconds")),
-			attributeValue: opts.groupByAttributeKey
-				? $.Attributes.get(opts.groupByAttributeKey)
-				: CH.lit(""),
+			attributeValue:
+				groupKey === undefined
+					? CH.lit("")
+					: semconvState === undefined
+						? $.Attributes.get(groupKey)
+						: renamedAttr<string>($.Attributes, semconvState, groupKey),
 			avgValue: CH.avg($.Value),
 		}))
 		.where(($) => [
@@ -547,7 +574,7 @@ export function hostGaugeTimeseriesQuery(opts: HostGaugeTimeseriesOpts) {
 			$.MetricName.eq(opts.metricName),
 		])
 
-	return (opts.groupByAttributeKey ? q.groupBy("bucket", "attributeValue") : q.groupBy("bucket"))
+	return (groupKey ? q.groupBy("bucket", "attributeValue") : q.groupBy("bucket"))
 		.orderBy(["bucket", "asc"])
 		.format("JSON")
 }
