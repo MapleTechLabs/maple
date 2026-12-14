@@ -14,7 +14,10 @@ export interface MetricTemporalityInput {
 }
 
 export interface MetricTemporalityResult {
-	/** Every temporality the metric reported with in range: both when it switched, none for a gauge. */
+	/**
+	 * Every temporality the metric reported with in range: both when it switched, none for a gauge.
+	 * At the catalog's hour grain: the first and last hour of the range count whole.
+	 */
 	readonly temporalities: ReadonlyArray<MetricTemporality>
 	/** `catalog`: the hourly catalog answered alone. `raw`: some hours predate the column, so the points were read. */
 	readonly source: "catalog" | "raw"
