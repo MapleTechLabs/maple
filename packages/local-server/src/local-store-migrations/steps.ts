@@ -2537,8 +2537,9 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 		beforeBootstrap: [dropViews("infra_metrics_hourly_sum_mv", "infra_metrics_hourly_gauge_mv")],
 		counts: {
 			group: "rollupRows",
-			measure: [["infraHourly", "SELECT toString(count()) AS count FROM infra_metrics_hourly"]],
-			checks: [unchangedRowCount("infraHourly")],
+			// The samples the rows hold, not count(): a background merge folds rows but keeps their sum.
+			measure: [["infraSamples", "SELECT toString(sum(Samples)) AS count FROM infra_metrics_hourly"]],
+			checks: [unchangedRowCount("infraSamples")],
 		},
 		plan: [
 			[
@@ -2554,7 +2555,7 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 				classification: "derived",
 				disposition: "preserve-exact",
 				guarantee:
-					"Only the view definitions change; every existing row is kept and the row count is verified unchanged.",
+					"Only the view definitions change; every existing row is kept and the total of their samples is verified unchanged.",
 			},
 		],
 	},
