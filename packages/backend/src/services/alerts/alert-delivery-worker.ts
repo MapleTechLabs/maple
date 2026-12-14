@@ -286,9 +286,9 @@ export const makeAlertDeliveryWorker = (options: {
 
 	// A send step runs only while this worker's last confirmed lease has more than the margin
 	// left, and is interrupted when it no longer has: from the lease's end another worker can
-	// claim the row and send it too. A stopped step is a retryable failure, so it is retried.
+	// claim the row and send it too. A stop sets `stopped`, so the row is left to its lease.
 	const withinDeliveryLease =
-		(leaseUntil: Ref.Ref<number>): WithinLease =>
+		(leaseUntil: Ref.Ref<number>, stopped: Ref.Ref<boolean>): WithinLease =>
 		(effect) => {
 			const remaining = Effect.map(Effect.all([Ref.get(leaseUntil), now]), ([until, time]) =>
 				Num.subtract(Num.subtract(until, DELIVERY_LEASE_STOP_MARGIN_MS), time),
@@ -305,8 +305,31 @@ export const makeAlertDeliveryWorker = (options: {
 			)
 			return Effect.flatMap(remaining, (left) =>
 				left <= 0 ? Effect.fail(leaseLost) : Effect.raceFirst(effect, lapsed),
-			)
+			).pipe(Effect.tapError((error) => (error === leaseLost ? Ref.set(stopped, true) : Effect.void)))
 		}
+
+	/**
+	 * A send the lease guard stopped is not a failed attempt: the provider never answered it. The
+	 * rows stay claimed until the lease ends and the next claim sends them under the same attempt
+	 * number. Failing them spent an attempt, and on the last one marked the alert failed unsent.
+	 */
+	const leaveToLease = (rows: ReadonlyArray<AlertDeliveryEventRow>) =>
+		Effect.gen(function* () {
+			yield* Effect.annotateCurrentSpan("maple.delivery.lease_stopped", true)
+			yield* Effect.logWarning("Alert delivery stopped before its lease ended, left to the lease").pipe(
+				Effect.annotateLogs({
+					workerId,
+					deliveryKeys: Arr.join(
+						Arr.map(rows, (row) => row.deliveryKey),
+						",",
+					),
+					attemptNumbers: Arr.join(
+						Arr.map(rows, (row) => String(row.attemptNumber)),
+						",",
+					),
+				}),
+			)
+		})
 
 	/**
 	 * A page that reached the pager after someone acknowledged the incident (its first attempts
@@ -1101,7 +1124,8 @@ export const makeAlertDeliveryWorker = (options: {
 						}),
 				),
 			)
-			const result = yield* dispatchDelivery(
+			const leaseStopped = yield* Ref.make(false)
+			const dispatched = yield* dispatchDelivery(
 				{
 					deliveryKey: row.deliveryKey,
 					destination: hydrated.row,
@@ -1162,8 +1186,13 @@ export const makeAlertDeliveryWorker = (options: {
 					sentAtMs: deliveryStart,
 				},
 				payloadJson,
-				withinDeliveryLease(leaseUntil),
-			)
+				withinDeliveryLease(leaseUntil, leaseStopped),
+			).pipe(Effect.result)
+			if (Result.isFailure(dispatched)) {
+				if (yield* Ref.get(leaseStopped)) return yield* leaveToLease([row])
+				return yield* dispatched.failure
+			}
+			const result = dispatched.success
 			const deliveryEnd = yield* now
 			// First, in its own write: the success write below can stall past the lease.
 			// A late ticket was already filed as resolved; any other page needs its all-clear.
@@ -1517,6 +1546,7 @@ export const makeAlertDeliveryWorker = (options: {
 			destinationRow: AlertDestinationRow,
 			sendable: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow>,
 			leaseUntil: Ref.Ref<number>,
+			leaseStopped: Ref.Ref<boolean>,
 		) =>
 			Effect.gen(function* () {
 				const hydrated = yield* hydrateDestination(destinationRow)
@@ -1535,7 +1565,7 @@ export const makeAlertDeliveryWorker = (options: {
 					ruleFor(first)?.name ?? items[0].ruleName,
 					ruleFor(first) === undefined,
 					items,
-					withinDeliveryLease(leaseUntil),
+					withinDeliveryLease(leaseUntil, leaseStopped),
 				)
 				return {
 					providerMessage: `${result.providerMessage} in a digest of ${sendable.length}`,
@@ -1618,23 +1648,29 @@ export const makeAlertDeliveryWorker = (options: {
 				"maple.delivery.destination_type": destinationRow.type,
 				"maple.delivery.digest_size": sendable.length,
 			})
+			const leaseStopped = yield* Ref.make(false)
 			const send =
 				destinationRow.type === "email"
-					? sendEmailDigest(destinationRow, sendable, leaseUntil)
+					? sendEmailDigest(destinationRow, sendable, leaseUntil, leaseStopped)
 					: sendChatDigest(destinationRow, sendable, claimTime)
 			yield* send.pipe(
 				Effect.matchEffect({
-					// Nothing reached anyone: every row takes its own failed attempt and retry.
+					// Nothing reached anyone: every row takes its own failed attempt and retry, unless
+					// the lease guard stopped the send.
 					onFailure: (error) =>
-						Effect.forEach(
-							sendable,
-							(row, index) =>
-								recoverDeliveryFailure(row, error, index === 0).pipe(
-									isolate("Alert delivery recovery failed", {
-										deliveryKey: row.deliveryKey,
-									}),
-								),
-							{ discard: true },
+						Effect.flatMap(Ref.get(leaseStopped), (stopped) =>
+							stopped
+								? leaveToLease(sendable)
+								: Effect.forEach(
+										sendable,
+										(row, index) =>
+											recoverDeliveryFailure(row, error, index === 0).pipe(
+												isolate("Alert delivery recovery failed", {
+													deliveryKey: row.deliveryKey,
+												}),
+											),
+										{ discard: true },
+									),
 						),
 					onSuccess: (result) => finalizeDigest(destinationRow, sendable, claimTime, result),
 				}),

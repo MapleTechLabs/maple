@@ -155,6 +155,7 @@ const lease = (b: Bounds): Oracle.Model<State> => ({
 							},
 						),
 					]
+				// A stop spends no attempt: the row stays claimed and the next claim after its lease sends it.
 				if (b.guard && nextTime >= w.confirmed) yield [`StopSend(${id})`, update({ pc: "done" })]
 			}
 			if (w.pc === "marking")
