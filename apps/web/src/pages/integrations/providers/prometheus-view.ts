@@ -186,14 +186,14 @@ const targetRow = (h: H, props: Props, model: PrometheusCardModel, target: V2Scr
 	const isSelected = target.id === model.selectedId
 	const menuId = `scrape-target-menu-${target.id}`
 	const isManaged = target.managed_by !== null
-	return h.div
+	return HStack(h, {
+		gap: "3",
+		className: cn(
+			"pr-3 hover:bg-surface-sunken active:bg-surface-sunken",
+			isSelected && "bg-surface-strong",
+		),
+	})
 		.key(target.id)
-		.class(
-			cn(
-				"flex items-center gap-3 pr-3 hover:bg-surface-sunken active:bg-surface-sunken",
-				isSelected && "bg-surface-strong",
-			),
-		)
 		.children(
 			// The target's name and status select it; the controls beside it stay their own buttons.
 			Pressable(h, {

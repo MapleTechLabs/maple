@@ -7,6 +7,7 @@ import type { VariantProps } from "@maple/ui/lib/variants"
 import { buttonLoadingIndicatorStyles, buttonVariants } from "./button.styles"
 import { LoaderIcon } from "./control-icons"
 import { spinnerStyles } from "./spinner.styles"
+import { splitButtonClass } from "./split-button"
 import { IconTree } from "./IconTree"
 
 // `Button` and `LinkButton` (Effect UI): `../ui/button`'s look. The builder comes back, so the
@@ -32,23 +33,14 @@ export type ButtonOptions = VariantProps<typeof buttonVariants> &
 		isOpenFilled?: boolean | undefined
 		/** An outline button drawn in the primary border, for a call that is ready (a claim). */
 		isAccented?: boolean | undefined
+		/** Adjacent halves of a single action and its menu trigger. */
+		split?: "lead" | "tail" | undefined
 	}>
 
 // Every variant dims to the same 64% when disabled; a loading button stays solid so its spinner shows.
 const STATE_CLASSES = "disabled:opacity-64 data-loading:disabled:opacity-100"
 
-const buttonClasses = (
-	options: VariantProps<typeof buttonVariants> &
-		Readonly<{
-			className?: string | undefined
-			weight?: "normal" | undefined
-			isFloating?: boolean | undefined
-			textSize?: "2xs" | undefined
-			isProminent?: boolean | undefined
-			isOpenFilled?: boolean | undefined
-			isAccented?: boolean | undefined
-		}>,
-) =>
+const buttonClasses = (options: ButtonOptions) =>
 	cn(
 		buttonVariants({
 			size: options.size,
@@ -57,6 +49,8 @@ const buttonClasses = (
 			shape: options.shape,
 		}),
 		STATE_CLASSES,
+		options.split &&
+			splitButtonClass(options.split, options.variant === "outline" ? "outline" : "default"),
 		options.isOpenFilled === true && "data-[popup-open]:bg-surface-strong",
 		options.className,
 		options.isAccented === true && "border-primary",

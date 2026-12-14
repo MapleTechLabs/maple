@@ -9,7 +9,6 @@ import {
 	type District,
 	formatLatency,
 	formatRate,
-	HEALTH_COLOR,
 	health,
 	HEALTH_LABEL,
 } from "./model/three/spatial-layout"
@@ -237,7 +236,7 @@ const nodeLabels = <M>(
 			.children(
 				h.span
 					.class("size-1.5 shrink-0 rounded-full")
-					.attr("style", styleText({ backgroundColor: HEALTH_COLOR[health(node.errorRate)] })),
+					.attr("style", styleText({ backgroundColor: `var(--map-${health(node.errorRate)})` })),
 				MiddleTruncate(h, { text: node.label, tail: 10 }),
 			)
 	})
@@ -438,7 +437,16 @@ export const Scene3dView = <M>(h: Html.H<M>, { model, map, grants, toMessage }: 
 export const ViewportView = <M>(h: Html.H<M>, options: ViewportOptions<M>) => {
 	const { model, topology, selectedId, toMessage } = options
 	const isDark = model.night ?? model.isDark ?? true
-	const palette = mapPalette(isDark)
+	const mode = isDark ? "night" : "day"
+	const palette = {
+		...mapPalette(isDark),
+		sign: `var(--map-${mode}-sign)`,
+		signInk: `var(--map-${mode}-signink)`,
+		paper: `var(--map-${mode}-paper)`,
+		dots: `var(--map-${mode}-dots)`,
+		trunk: `var(--map-${mode}-trunk)`,
+		tape: `var(--map-${mode}-tape)`,
+	}
 	const flowing = model.traffic ?? !options.reducedMotion
 	const entities = Arr.map(optimisticEntities(model.world.value), ({ entity }) => entity)
 	const custom = cachedLayout(topology, model.perspective, entities)
@@ -490,7 +498,7 @@ export const ViewportView = <M>(h: Html.H<M>, options: ViewportOptions<M>) => {
 					Layer(h).attrs({
 						"aria-hidden": "true",
 						style: styleText({
-							"background-image": `radial-gradient(ellipse at center, transparent 63%, ${palette.paper}45 100%)`,
+							"background-image": `radial-gradient(ellipse at center, transparent 63%, color-mix(in srgb, ${palette.paper} 27%, transparent) 100%)`,
 						}),
 					}),
 					Layer(h, { clip: true })
@@ -569,7 +577,7 @@ export const ViewportView = <M>(h: Html.H<M>, options: ViewportOptions<M>) => {
 									StatusDot(h, { tone: "custom" }).attr(
 										"style",
 										styleText({
-											backgroundColor: HEALTH_COLOR[status],
+											backgroundColor: `var(--map-${status})`,
 										}),
 									),
 									HEALTH_LABEL[status],

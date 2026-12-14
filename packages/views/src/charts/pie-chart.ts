@@ -82,12 +82,6 @@ const pieRowsOf = (source: ReadonlyArray<Record<string, unknown>>) => {
 	return { rows, colorTokens, total }
 }
 
-/** Every token the pie reads, for `ResolveThemeColors`. */
-export const pieChartTokens = (data: ReadonlyArray<Record<string, unknown>>): ReadonlyArray<string> => [
-	"--background",
-	...pieRowsOf(data).colorTokens.values(),
-]
-
 const PLOT_INSET = 8
 const CENTER_TOTAL_MIN_INNER_R = 18
 

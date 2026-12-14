@@ -11,6 +11,7 @@ import type * as Policy from "@maple/domain/policy"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import { Button } from "@maple/views/kit/Button"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { FilterChipItem } from "@maple/views/kit/FilterChip"
@@ -138,16 +139,15 @@ const ResourceRow = (
 	]
 	const rowClass = stripClass("row", "group flex items-start gap-3")
 	return zoneLink
-		? h.a
-				.attrs({
-					href: hrefOf(AppRoute.InfraCloudflareZone({ zoneName: entry.name, search: {} })),
-					class: cn(
-						rowClass,
-						"hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none",
-					),
-				})
-				.children(...body)
-		: h.div.class(rowClass).children(...body)
+		? LaneLink(h, {
+				isSelected: false,
+				href: hrefOf(AppRoute.InfraCloudflareZone({ zoneName: entry.name, search: {} })),
+				className: cn(
+					rowClass,
+					"hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none",
+				),
+			}).children(...body)
+		: HStack(h, { align: "start", className: rowClass }).children(...body)
 }
 
 interface Decorated {

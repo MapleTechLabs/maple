@@ -5,7 +5,6 @@
  *
  * The merge stamps a due time on the review. The pollers cron handles due rows and starts
  * durable timers for upcoming reviews. An active timer and cron share the same Postgres claim.
- * Shadow timers only read deployment facts.
  */
 import {
 	openContractBreaks,
@@ -125,7 +124,6 @@ export class PrReviewPostMergeService extends Context.Service<
 		const later = (row: DueRow, leaseUntil: DateTime.Utc, at: DateTime.Utc, now: DateTime.Utc) =>
 			settle(row, leaseUntil, "waiting", toMs(at), now)
 
-		// Shadow executions stop at the same scheduling decision as the writer.
 		const decide = Effect.fn("PrReviewPostMergeService.decide")(function* (
 			row: DueRow,
 			now: DateTime.Utc,
@@ -174,31 +172,25 @@ export class PrReviewPostMergeService extends Context.Service<
 			return { kind: "ready", facts, services, picked, deployAt, windowStart, windowEnd } as const
 		})
 
-		const observe = (row: DueRow, now: DateTime.Utc, driver: "cron" | PostMergeWake["mode"]) =>
-			decide(row, now).pipe(
-				Effect.tap((decision) =>
-					Effect.logInfo("[PrReviewPostMerge] scheduling decision").pipe(
-						Effect.annotateLogs({
-							orgId: row.orgId,
-							reviewId: row.id,
-							attempt: row.commentAttempt,
-							driver,
-							dueAt: row.postMergeAfter,
-							observedAt: toMs(now),
-							decision: decision.kind,
-							nextAt: decision.kind === "waiting" ? toMs(decision.at) : null,
-						}),
-					),
-				),
-			)
-
 		const examine = Effect.fn("PrReviewPostMergeService.examine")(function* (
 			row: DueRow,
 			now: DateTime.Utc,
 			leaseUntil: DateTime.Utc,
 			driver: "cron" | "active",
 		) {
-			const decision = yield* observe(row, now, driver)
+			const decision = yield* decide(row, now)
+			yield* Effect.logInfo("[PrReviewPostMerge] scheduling decision").pipe(
+				Effect.annotateLogs({
+					orgId: row.orgId,
+					reviewId: row.id,
+					attempt: row.commentAttempt,
+					driver,
+					dueAt: row.postMergeAfter,
+					observedAt: toMs(now),
+					decision: decision.kind,
+					nextAt: decision.kind === "waiting" ? toMs(decision.at) : null,
+				}),
+			)
 			if (decision.kind === "waiting") {
 				yield* later(row, leaseUntil, decision.at, now)
 				return "waiting" satisfies Outcome
@@ -437,6 +429,7 @@ export class PrReviewPostMergeService extends Context.Service<
 		})
 
 		const wake = Effect.fn("PrReviewPostMergeService.wake")(function* (input: PostMergeWake) {
+			if (input.mode !== "active") return null
 			const now = yield* DateTime.now
 			const current = database.execute((db) =>
 				db.run(
@@ -454,17 +447,6 @@ export class PrReviewPostMergeService extends Context.Service<
 			const [row] = yield* current
 			if (row === undefined || row.postMergeAfter === null) return null
 			if (row.postMergeAfter > toMs(now)) return row.postMergeAfter
-			if (input.mode === "shadow") {
-				const decision = yield* observe(row, now, "shadow").pipe(
-					Effect.catchTag("@maple/backend/services/pr-review/PrReviewTelemetryReadError", () =>
-						Effect.logWarning("[PrReviewPostMerge] shadow read failed").pipe(
-							Effect.as(undefined),
-						),
-					),
-				)
-				if (decision === undefined) return "retry" as const
-				return decision.kind === "waiting" ? toMs(decision.at) : null
-			}
 			const outcome = yield* advance(row, now, "active")
 			if (outcome === "reported" || outcome === "gave_up") return null
 			// A competing cron may have moved the deadline. Never spin on a failed claim.

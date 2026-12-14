@@ -68,7 +68,7 @@ export const playheadOf = (model: Model): Playhead => ({
 type Marker = Model["meta"]["actionMarkers"][number]
 type Interval = Model["meta"]["inactiveIntervals"][number]
 
-const IDLE_HATCH = "repeating-linear-gradient(45deg, transparent 0 2px, rgba(0,0,0,0.18) 2px 4px)"
+const IDLE_HATCH = "repeating-linear-gradient(45deg, transparent 0 2px, var(--media-idle-stripe) 2px 4px)"
 
 /** `[left, width]` in percent of `totalMs` for the span `[fromMs, untilMs]`, clamped to the track. */
 const spanPct = (fromMs: number, untilMs: number, totalMs: number): readonly [number, number] => {

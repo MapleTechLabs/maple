@@ -8,6 +8,7 @@ import { getHttpInfo, httpStatusTextClass } from "@maple/ui/lib/http"
 import { shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
+import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { DocsLink } from "@maple/views/kit/DocsLink"
@@ -152,14 +153,17 @@ export const AnatomyStrip = <M>(h: Html.H<M>, input: AnatomyInput<M>) => {
 	const resource = root?.resourceAttributes ?? {}
 	const deploymentEnv = resource["deployment.environment.name"] || resource["deployment.environment"]
 	const commitSha = resource["vcs.ref.head.revision"]
-	const httpStatusCode =
-		root === undefined
-			? undefined
-			: getHttpInfo({
+	const httpStatusCode = Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(root),
+			(root) =>
+				getHttpInfo({
 					spanName: root.spanName,
 					spanAttributes: { ...root.spanAttributes },
 					spanKind: root.spanKind,
-				})?.statusCode
+				})?.statusCode,
+		),
+	)
 	return h.div.class("shrink-0 space-y-2").children(
 		HStack(h, {
 			align: "baseline",
@@ -257,7 +261,11 @@ export const ErrorCallout = <M>(
 	const origin = errors.origin
 	if (origin === undefined) return null
 	const httpStatus = spanHttpStatus(origin)
-	const reason = origin.statusMessage || (httpStatus === undefined ? undefined : `HTTP ${httpStatus}`)
+	const reason =
+		origin.statusMessage ||
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(httpStatus), (httpStatus) => `HTTP ${httpStatus}`),
+		)
 	return Alert(h, { variant: "crit", size: "sm", className: "shrink-0" }).children(
 		Icon(h, "CircleXmarkIcon"),
 		AlertTitle(h, "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5").children(
@@ -306,12 +314,12 @@ const ProductEventRow = <M>(h: Html.H<M>, event: ProductEvent, onPick: (spanId: 
 			Badge(h, { variant: "secondary", weight: "normal" }).children(key, ": ", value),
 		),
 	]
-	const rowClassName = "flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-left text-xs"
+	const row = { wrap: true, className: "w-full gap-x-2 gap-y-1 px-3 py-2 text-left text-xs" }
 	return event.spanId === ""
-		? h.li.class(rowClassName).children(content)
+		? HStack(h, { ...row, as: "li" }).children(content)
 		: h.li.children(
 				Pressable(h, {
-					className: `${rowClassName} hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none`,
+					className: `${hstackClass(row)} hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none`,
 				})
 					.on("click", onPick(event.spanId))
 					.children(content),

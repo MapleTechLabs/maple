@@ -44,7 +44,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { LatencyValue } from "@maple/views/kit/Values"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Virtualizer } from "@tanstack/virtual-core"
-import { Number as Num, Array as Arr, Effect, Queue, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Queue, Schema, Stream, String as Str, Option } from "effect"
 import { ListRelativeTime } from "../../kit/RelativeTime"
 import { RowIdLink } from "../../kit/RowIdLink"
 import { TraceRow } from "../../queries/traces"
@@ -106,9 +106,15 @@ export const LoadingTable = <M>(h: Html.H<M>) =>
 				const width = widthOf(column)
 				return {
 					header: column.header,
-					...(responsive !== undefined && { headClassName: responsive, cellClassName: responsive }),
+					...Option.match(Option.fromUndefinedOr(responsive), {
+						onNone: () => undefined,
+						onSome: (responsive) => ({ headClassName: responsive, cellClassName: responsive }),
+					}),
 					skeleton: column.skeleton,
-					...(width !== undefined && { width }),
+					...Option.match(Option.fromUndefinedOr(width), {
+						onNone: () => undefined,
+						onSome: (width) => ({ width }),
+					}),
 				}
 			}),
 		}),
@@ -141,7 +147,9 @@ const Header = <M>(h: Html.H<M>, search: Search, messages: TableMessages<M>) => 
 					cn("px-2", responsiveOf(column)),
 				).attrs({
 					...ariaSort(column.id === sortBy, sortDir),
-					style: width === undefined ? undefined : `width: ${width}px`,
+					style: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(width), (width) => `width: ${width}px`),
+					),
 				})
 			}),
 		),
@@ -454,11 +462,8 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 	} as const
 	const first = input.virtualRows[0]
 	const last = input.virtualRows[Num.decrement(input.virtualRows.length)]
-	return h.div
-		.attrs({
-			class: cn("flex min-h-0 flex-1 flex-col gap-4", refreshingClass(input.isWaiting)),
-			"aria-busy": input.isWaiting ? "true" : undefined,
-		})
+	return VStack(h, { grow: true, gap: "4", className: cn("min-h-0", refreshingClass(input.isWaiting)) })
+		.attrs({ "aria-busy": input.isWaiting ? "true" : undefined })
 		.onMount(TrackPeekClicks().pipe(Mount.map(messages.onPeekClick)))
 		.children(
 			h.div

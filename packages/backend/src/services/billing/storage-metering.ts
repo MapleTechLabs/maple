@@ -17,7 +17,6 @@ import {
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { trackFeatureUsageOrFail } from "@maple/backend/services/billing/autumn-tracker"
-import { bytesToGb, DAY_MS, keptOn, utcDayStart } from "@maple/backend/services/billing/StorageUsageService"
 
 /**
  * Daily storage billing from `ingest_storage_ledger`: for each completed UTC day, each org's GB
@@ -54,6 +53,26 @@ export class StorageMeteringIncompleteError extends Schema.TaggedError<StorageMe
 	"@maple/billing/StorageMeteringIncompleteError",
 	{ message: Schema.String, failed: Schema.Number },
 ) {}
+
+export const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
+/** Decimal, as the gateway meters and Autumn prices. */
+const BYTES_PER_GB = 1_000_000_000
+const utcDayStart = (epochMs: number): number => Num.subtract(epochMs, Num.remainder(epochMs, DAY_MS))
+
+/** Postgres sums int8 as numeric, which the driver may hand back as a string. */
+const bytesToGb = (bytes: number | string | null): number =>
+	Num.divideUnsafe(Number(bytes ?? 0), BYTES_PER_GB)
+
+/**
+ * A ledger row still inside its period on the UTC day starting at `dayMs`: a row of ingest day
+ * `day` counts on days `day` to `day + retentionDays - 1`, never after.
+ */
+const keptOn = (
+	ledger: { readonly day: PG.SqlTemplateValue; readonly retentionDays: PG.SqlTemplateValue },
+	dayMs: number,
+) =>
+	PG.sql
+		.cond`${ledger.day} + ${ledger.retentionDays} * interval '24 hours' > to_timestamp(${Num.divideUnsafe(dayMs, 1000)}::float8)`
 
 const isoDay = (epochMs: number) => DateTime.formatIsoDateUtc(DateTime.makeUnsafe(epochMs))
 

@@ -1,3 +1,4 @@
+import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { variants } from "@maple/ui/lib/variants"
 
 // The small muted label that titles a group of fields, a stat, or a table column, in sentence case.
@@ -16,10 +17,15 @@ export const eyebrowVariants = variants("font-medium text-muted-foreground", {
 
 /** The label's ink when it carries a state: the current step (`primary`), a failure, a warning. */
 export const eyebrowToneStyles = {
+	...TONE_TEXT,
+	"chart-2": "text-chart-2",
+	"chart-4": "text-chart-4",
+	"chart-5": "text-chart-5",
 	foreground: "text-foreground",
 	soft: "text-foreground-soft",
 	muted: "text-muted-foreground",
 	subtle: "text-foreground-subtle",
+	interactive: "text-foreground-subtle group-hover:text-foreground-soft",
 	primary: "text-primary",
 	error: "text-severity-error",
 	warning: "text-severity-warn",

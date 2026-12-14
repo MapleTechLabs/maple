@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { String as Str, Option } from "effect"
 /**
  * A trace id (bare, or lifted out of a W3C `traceparent` header) becomes the page's trace scope: an
  * indexed `TraceId` seek and a removable chip. Anything else is a substring scan over message
@@ -12,7 +12,7 @@ const TRACE_ID = /^[0-9a-f]{32}$/i
 const TRACEPARENT = /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/i
 
 export function parseLogSearch(raw: string | undefined): LogSearchQuery | undefined {
-	const value = raw === undefined ? undefined : Str.trim(raw)
+	const value = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(raw), Str.trim))
 	if (!value) return undefined
 
 	// Quotes are the escape hatch: they force a text search for something that

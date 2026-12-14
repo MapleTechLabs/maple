@@ -6,7 +6,7 @@ import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Column, columnClass } from "@maple/views/kit/Column"
 import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { EmptyValue } from "@maple/views/kit/Values"
@@ -20,7 +20,7 @@ import {
 	DataTable,
 	DataTableEmpty,
 	headSort,
-	ROW_LINK_CLASS,
+	DataTableRowLink,
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { CaptionedMeter, HostStatusBadge, MetaLine } from "../../../kit/InfraRowParts"
@@ -106,14 +106,12 @@ const ReplicaCell = <M>(h: Html.H<M>, workload: WorkloadRow, kind: WorkloadKind)
 				: ready < desired
 					? "warn"
 					: "neutral"
-	return h.span
-		.class(TONE_TEXT[tone])
-		.children(
-			String(ready),
-			" / ",
-			String(desired),
-			kind === "job" && workload.failedPods > 0 ? ` · ${workload.failedPods} failed` : null,
-		)
+	return Typography(h, { statusTone: tone }).children(
+		String(ready),
+		" / ",
+		String(desired),
+		kind === "job" && workload.failedPods > 0 ? ` · ${workload.failedPods} failed` : null,
+	)
 }
 
 export type WorkloadsTableInputs<M> = Readonly<{
@@ -128,18 +126,17 @@ export type WorkloadsTableInputs<M> = Readonly<{
 }>
 
 const WorkloadLink = <M>(h: Html.H<M>, wl: WorkloadRow, inputs: WorkloadsTableInputs<M>) =>
-	h.a
+	DataTableRowLink(
+		h,
+		hrefOf(
+			AppRoute.InfraKubernetesWorkload({
+				kind: inputs.kind,
+				workloadName: wl.workloadName,
+				search: wl.namespace ? { namespace: wl.namespace } : {},
+			}),
+		),
+	)
 		.key(`${wl.clusterName}/${wl.namespace}/${wl.workloadName}`)
-		.attrs({
-			href: hrefOf(
-				AppRoute.InfraKubernetesWorkload({
-					kind: inputs.kind,
-					workloadName: wl.workloadName,
-					search: wl.namespace ? { namespace: wl.namespace } : {},
-				}),
-			),
-			class: ROW_LINK_CLASS,
-		})
 		.children(
 			Column(h, { min: "64" }).children(
 				HStack(h, { gap: "2" }).children(
@@ -165,19 +162,18 @@ const WorkloadLink = <M>(h: Html.H<M>, wl: WorkloadRow, inputs: WorkloadsTableIn
 			h.div
 				.class("w-[60px] text-right text-xs tabular-nums text-foreground-soft")
 				.children(wl.podCount.toLocaleString("en-US")),
-			h.div
-				.class(
-					cn(
-						"flex w-36 flex-col items-end text-xs tabular-nums",
-						TONE_TEXT[restartTone(wl.restarts, wl.lastTerminatedReason)],
-					),
-				)
-				.children(
-					h.span.children(wl.restarts.toLocaleString("en-US")),
-					wl.restarts > 0 && wl.lastTerminatedReason
-						? Typography(h, { size: "2xs", tone: "muted" }).children(wl.lastTerminatedReason)
-						: null,
+			VStack(h, {
+				align: "end",
+				className: cn(
+					"w-36 text-xs tabular-nums",
+					TONE_TEXT[restartTone(wl.restarts, wl.lastTerminatedReason)],
 				),
+			}).children(
+				h.span.children(wl.restarts.toLocaleString("en-US")),
+				wl.restarts > 0 && wl.lastTerminatedReason
+					? Typography(h, { size: "2xs", tone: "muted" }).children(wl.lastTerminatedReason)
+					: null,
+			),
 			// The figure reads under the meter, so the peak columns keep their width.
 			h.div
 				.class("hidden w-36 md:block")

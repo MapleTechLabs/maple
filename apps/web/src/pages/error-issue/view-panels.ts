@@ -3,8 +3,6 @@
 import type { ErrorIssueDocument, ErrorIssuePullRequestDocument } from "@maple/domain/http"
 import { AlertRuleId } from "@maple/primitives"
 import { Option, Schema, Array as Arr, String as Str } from "effect"
-import { TONE_SOFT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { AppRoute, hrefOf } from "../../route"
 import * as Policy from "@maple/domain/policy"
 import { DocsLink } from "@maple/views/kit/DocsLink"
@@ -27,14 +25,12 @@ import { Typography } from "@maple/views/kit/Typography"
 
 type H = Html.H<IssueMessage>
 
-const IN_FLIGHT_SOFT = "bg-severity-debug-a2 text-severity-debug"
-
 /** Open is work under way; merged is done. */
 const PULL_REQUEST_STATE_TONE = {
-	open: IN_FLIGHT_SOFT,
-	merged: TONE_SOFT.done,
-	closed: TONE_SOFT.neutral,
-} satisfies Record<ErrorIssuePullRequestDocument["state"], string>
+	open: "done",
+	merged: "done",
+	closed: "neutral",
+} as const satisfies Record<ErrorIssuePullRequestDocument["state"], string>
 
 const SOURCE_HINT = {
 	user: null,
@@ -92,7 +88,8 @@ const pullRequestRow = (h: H, pr: ErrorIssuePullRequestDocument, state: PanelSta
 					.children(pr.repoFullName, "#", String(pr.number)),
 				Badge(h, {
 					variant: "outline",
-					className: cn("shrink-0", PULL_REQUEST_STATE_TONE[pr.state]),
+					className: "shrink-0",
+					softTone: PULL_REQUEST_STATE_TONE[pr.state],
 				}).children(Str.capitalize(pr.state)),
 			),
 			pr.title ? [ItemDescription(h, "line-clamp-1").children(pr.title)] : [],

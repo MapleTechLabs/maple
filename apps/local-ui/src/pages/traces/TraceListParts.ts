@@ -16,7 +16,6 @@ import { TableCell } from "@maple/views/kit/Table"
 import { ServicePills, TraceStatusBadge } from "@maple/views/kit/TraceBadges"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { DateTime } from "effect"
 import { formatUtcTitle } from "../../lib/time"
 import { formatDateTime, type TimeFormat } from "../../lib/local-time"
@@ -95,7 +94,7 @@ const SpanScopeBanner = (h: H, filters: TraceFilters) =>
 		...(filters.service
 			? [
 					Typography(h, { tone: "muted" }).children("from"),
-					Badge(h, { variant: "outline", className: typographyClass({ size: "xs" }) }).children(
+					Badge(h, { variant: "outline", textSize: "xs" }).children(
 						ServiceLabel(h, { serviceName: filters.service, dot: "sm", truncate: "none" }),
 					),
 				]

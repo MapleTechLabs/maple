@@ -93,7 +93,10 @@ const draftDocument = (model: BuilderModel, monitors: ReadonlyArray<V2UptimeMoni
 				manualStatus: Option.getOrNull(decodeStatus(row.form.manualStatus)),
 				showUptime: row.form.showUptime,
 				monitored: monitorId !== null,
-				...(days !== undefined && { days }),
+				...Option.match(Option.fromUndefinedOr(days), {
+					onNone: () => undefined,
+					onSome: (days) => ({ days }),
+				}),
 			}
 		}),
 		incidents: [],

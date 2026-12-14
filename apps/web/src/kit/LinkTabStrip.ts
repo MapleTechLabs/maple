@@ -36,6 +36,17 @@ const TabLabel = <M>(h: Html.H<M>, label: string) =>
 				.children(label),
 		)
 
+/** An underline tab with custom children and caller-supplied activation semantics. */
+export const UnderlineTabLink = <M>(
+	h: Html.H<M>,
+	options: Readonly<{ href: string; isCurrent: boolean; isLinkActive: boolean }>,
+) =>
+	h.a.attrs({
+		href: options.href,
+		class: cn(underlineTabClass(options.isCurrent), options.isLinkActive && "active"),
+		"data-status": options.isLinkActive ? "active" : undefined,
+	})
+
 const TabLink = <M>(h: Html.H<M>, tab: LinkTab<M>, isDense: boolean) => {
 	const link = h.a
 		.key(tab.key)
@@ -112,14 +123,9 @@ export const UnderlineTabNav = <M>(h: Html.H<M>, label: string, tabs: ReadonlyAr
 		})
 		.children(
 			Arr.map(tabs, (tab) =>
-				h.a
+				UnderlineTabLink(h, tab)
 					.key(tab.key)
-					.attrs({
-						"aria-current": tab.isCurrent ? "page" : undefined,
-						class: cn(underlineTabClass(tab.isCurrent), tab.isLinkActive && "active"),
-						"data-status": tab.isLinkActive ? "active" : undefined,
-						href: tab.href,
-					})
+					.attr("aria-current", tab.isCurrent ? "page" : undefined)
 					.on("click", tab.onClick, { preventDefault: true })
 					.children(TabLabel(h, tab.label)),
 			),

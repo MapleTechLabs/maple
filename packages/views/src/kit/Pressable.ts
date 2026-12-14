@@ -4,6 +4,7 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { rowSelectedClass } from "./list-row.styles"
 import { PRESSABLE_BASE } from "./pressable.helpers"
+import { Option } from "effect"
 
 // `Pressable` (Effect UI): a click target that draws its own look, as `../ui/pressable`. The kit
 // owns the element, type, focus ring, disabled state and `aria-pressed`; `className` owns the
@@ -35,8 +36,11 @@ export const Pressable = <M>(h: Html.H<M>, options: PressableOptions = {}) =>
 				options.className,
 			),
 			"data-slot": "pressable",
-			"aria-pressed":
-				options.isSelected === undefined ? undefined : options.isSelected ? "true" : "false",
+			"aria-pressed": Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(options.isSelected), (isSelected) =>
+					isSelected ? "true" : "false",
+				),
+			),
 			"aria-label": options.label,
 		})
 		.disabled(options.isDisabled ?? false)

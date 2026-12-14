@@ -58,7 +58,7 @@ const MAX_INDENT_DEPTH = 10
 const TOTAL_BLOCKS = 27
 /** One tree column: a toggle's slot, and how far each level steps in. */
 const COLUMN_PX = 20
-const ELBOW_RADIUS_PX = 6
+const ELBOW_RADIUS = "var(--radius-md)"
 /** How far a branch stops short of a chevron's centre, and of a leaf's mark. */
 const CHEVRON_REACH_PX = 8
 const LEAF_REACH_PX = 5
@@ -91,7 +91,7 @@ const TreeLines = <M>(h: Html.H<M>, row: TreeRow, isExpanded: boolean) => {
 						style: styleText({
 							left: railX(Num.decrement(level)),
 							width: `${reach}px`,
-							"border-bottom-left-radius": `${ELBOW_RADIUS_PX}px`,
+							"border-bottom-left-radius": ELBOW_RADIUS,
 						}),
 					}),
 					// The parent's rail goes on to the next sibling, from where the branch curves away.
@@ -101,7 +101,7 @@ const TreeLines = <M>(h: Html.H<M>, row: TreeRow, isExpanded: boolean) => {
 								class: `${LINE} bottom-0 border-l`,
 								style: styleText({
 									left: railX(Num.decrement(level)),
-									top: `calc(50% - ${ELBOW_RADIUS_PX}px)`,
+									top: `calc(50% - ${ELBOW_RADIUS})`,
 								}),
 							}),
 				]

@@ -6,7 +6,7 @@ import * as Policy from "@maple/domain/policy"
 import { HtmlScene } from "effect/ui/html/testing"
 import { Story } from "effect/ui/testing"
 import * as Chart from "@maple/views/charts/chart"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import type { SourceTab } from "../../route/search"
 import type { DetailAnswers } from "./detail-states"
 import { detailFixtureProps } from "./detail-fixtures"
@@ -48,7 +48,10 @@ export const givenDetail = (options: DetailGiven) =>
 	Effect.gen(function* () {
 		const answers: DetailAnswers = {
 			source: options.source,
-			...(options.tab !== undefined && { tab: options.tab }),
+			...Option.match(Option.fromUndefinedOr(options.tab), {
+				onNone: () => undefined,
+				onSome: (tab) => ({ tab }),
+			}),
 			grants: options.grants ?? Policy.allPermissions,
 		}
 		const s = yield* HtmlScene.make(SourceDetailPageNoDeps, detailFixtureProps("org_scene", answers))
@@ -64,7 +67,10 @@ export const storyDetail = (options: DetailGiven) =>
 	Effect.gen(function* () {
 		const answers: DetailAnswers = {
 			source: options.source,
-			...(options.tab !== undefined && { tab: options.tab }),
+			...Option.match(Option.fromUndefinedOr(options.tab), {
+				onNone: () => undefined,
+				onSome: (tab) => ({ tab }),
+			}),
 			grants: options.grants ?? Policy.allPermissions,
 		}
 		const s = yield* Story.make(SourceDetailPageNoDeps, detailFixtureProps("org_scene", answers))

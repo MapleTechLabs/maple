@@ -6,13 +6,13 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { isSameFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { EmptyMessage } from "@maple/views/kit/Empty"
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Array as Arr, Order, String as Str } from "effect"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -39,7 +39,7 @@ const STALE_DOT = "border-[1.5px] border-muted-foreground bg-transparent"
 export const ROW_CLASS =
 	"group flex items-center gap-4 px-4 py-3 hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none"
 
-export const FINDINGS_LIST_CLASS = "flex flex-col overflow-hidden rounded-md border"
+const FINDINGS_LIST_CLASS = "overflow-hidden rounded-md border"
 const FINDINGS_ROW_CLASS = "-mt-px border-t"
 
 /** Errors sit after warnings: a source we couldn't check outranks one that went quiet. */
@@ -86,45 +86,43 @@ const FindingTitle = <M>(h: Html.H<M>, { subject, title }: Finding) =>
 
 /** One finding: its tone, its source, what is wrong, and the page that shows it. */
 export const FindingRow = <M>(h: Html.H<M>, finding: Finding, time: TimeSearch) =>
-	h.a
-		.attrs({ class: cn(ROW_CLASS, FINDINGS_ROW_CLASS), href: findingHref(finding.target, time) })
-		.children(
-			finding.tone === "stale"
-				? StatusDot(h, { tone: "custom", size: "lg", className: STALE_DOT })
-				: StatusDot(h, { tone: finding.tone, size: "lg" }),
-			SourceLabel(h, finding.source),
-			VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
-				FindingTitle(h, finding),
-				Typography(h, { size: "xs", tone: "muted", truncate: true }).children(finding.detail),
-			),
-			Icon(h, "ChevronRightIcon", { size: 14, className: "shrink-0 text-muted-foreground" }),
-		)
+	LaneLink(h, {
+		isSelected: false,
+		className: cn(ROW_CLASS, FINDINGS_ROW_CLASS),
+		href: findingHref(finding.target, time),
+	}).children(
+		finding.tone === "stale"
+			? StatusDot(h, { tone: "custom", size: "lg", className: STALE_DOT })
+			: StatusDot(h, { tone: finding.tone, size: "lg" }),
+		SourceLabel(h, finding.source),
+		VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
+			FindingTitle(h, finding),
+			Typography(h, { size: "xs", tone: "muted", truncate: true }).children(finding.detail),
+		),
+		Icon(h, "ChevronRightIcon", { size: 14, className: "shrink-0 text-muted-foreground" }),
+	)
 
 const FindingRowLoading = <M>(h: Html.H<M>) =>
-	h.div
-		.class(cn(hstackClass({ gap: "4", className: "px-4 py-3" }), FINDINGS_ROW_CLASS))
-		.children(
-			Skeleton(h, { className: "size-2 shrink-0 rounded-full" }),
-			HStack(h, { align: "center", as: "span", className: "shrink-0 @min-[480px]/page:w-32" }).children(
-				Skeleton(h, { className: "h-3 w-3.5 @min-[480px]/page:w-20" }),
-			),
-			VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
-				Skeleton(h, { className: "my-0.5 h-4 w-64 max-w-full" }),
-				Skeleton(h, { className: "my-0.5 h-3 w-40 max-w-full" }),
-			),
-		)
+	HStack(h, { gap: "4", className: cn("px-4 py-3", FINDINGS_ROW_CLASS) }).children(
+		Skeleton(h, { className: "size-2 shrink-0 rounded-full" }),
+		HStack(h, { align: "center", as: "span", className: "shrink-0 @min-[480px]/page:w-32" }).children(
+			Skeleton(h, { className: "h-3 w-3.5 @min-[480px]/page:w-20" }),
+		),
+		VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
+			Skeleton(h, { className: "my-0.5 h-4 w-64 max-w-full" }),
+			Skeleton(h, { className: "my-0.5 h-3 w-40 max-w-full" }),
+		),
+	)
 
 /** A source we couldn't read is not an all-clear, so it gets a row of its own. */
 const FindingRowError = <M>(h: Html.H<M>, id: SourceId) =>
-	h.div
-		.class(cn(hstackClass({ gap: "4", className: "px-4 py-3" }), FINDINGS_ROW_CLASS))
-		.children(
-			StatusDot(h, { tone: "neutral", size: "lg" }),
-			SourceLabel(h, id),
-			Typography(h, { size: "sm", tone: "muted" }).children(
-				"Couldn't check this source. Its page shows the error.",
-			),
-		)
+	HStack(h, { gap: "4", className: cn("px-4 py-3", FINDINGS_ROW_CLASS) }).children(
+		StatusDot(h, { tone: "neutral", size: "lg" }),
+		SourceLabel(h, id),
+		Typography(h, { size: "sm", tone: "muted" }).children(
+			"Couldn't check this source. Its page shows the error.",
+		),
+	)
 
 type Entry<M> = Readonly<{ rank: number; row: View.Content<M> }>
 
@@ -181,9 +179,9 @@ export const NeedsAttention = <M>(
 			badge: SectionCaption(h, "across every source, worst first"),
 		}),
 		settled === null
-			? h.div
-					.class(FINDINGS_LIST_CLASS)
-					.children(...Arr.makeBy(LOADING_ROWS, () => FindingRowLoading(h)))
+			? VStack(h, { className: FINDINGS_LIST_CLASS }).children(
+					...Arr.makeBy(LOADING_ROWS, () => FindingRowLoading(h)),
+				)
 			: shared !== undefined
 				? ErrorState(h, {
 						failure: shared,
@@ -192,7 +190,7 @@ export const NeedsAttention = <M>(
 						onRetry,
 					})
 				: rows.length > 0
-					? h.div.class(FINDINGS_LIST_CLASS).children(...rows)
+					? VStack(h, { className: FINDINGS_LIST_CLASS }).children(...rows)
 					: EmptyMessage(h, { dashed: true }).children(
 							"Nothing is over its thresholds in this window",
 						),

@@ -655,9 +655,8 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 	},
 	{
 		path: "/lab/loaders",
-		title: "Chat loaders",
-		description:
-			"Every dot-matrix loader in the chat's pool, inline at both sizes it is used at, against real text.",
+		title: "Chat loader",
+		description: "The chat’s 3×3 dot animation in tool rows and inline with text.",
 		kind: "lab",
 		session: "none",
 	},

@@ -1,13 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/uptime/new`: creates an uptime monitor, or edits the one `?monitorId=` names. */
+import { VStack } from "@maple/views/kit/Stack"
 import { cn } from "@maple/ui/lib/utils"
 import { Component } from "effect/ui"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { monitorCostNotice } from "../../../kit/billing/uptime-allowance"
@@ -227,9 +227,10 @@ export const uptimeFormImpl: Parameters<typeof UptimeFormDef.make>[0] = {
 										}),
 									),
 								)
-						: h.div
-								.class(cn(vstackClass({ gap: "2" }), widthClass))
-								.children(card, !isEdit && AfterSaveNote(h, form.kind)),
+						: VStack(h, { gap: "2", className: widthClass }).children(
+								card,
+								!isEdit && AfterSaveNote(h, form.kind),
+							),
 				]),
 				// Pinned under the scroller, outside it, so it never floats over the form.
 				FormActionBar(h, {

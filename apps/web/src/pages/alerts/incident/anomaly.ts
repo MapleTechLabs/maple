@@ -8,7 +8,7 @@ import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { deviation, formatSignalValue, SIGNAL_LABEL } from "@maple/web-data/anomalies/format"
 import type * as Chart from "@maple/views/charts/chart"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { META_CHIP_CLASS, TRIAGE_STATUS_CHIP } from "@maple/views/lib/anomaly-display"
+import { TRIAGE_STATUS_CHIP } from "@maple/views/lib/anomaly-display"
 import { LinkButton } from "@maple/views/kit/Button"
 import type { ChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { Badge } from "@maple/views/kit/Display"
@@ -99,9 +99,9 @@ const Loaded = <M>(h: Html.H<M>, inputs: AnomalyEvidenceInputs<M>, wire: V2Anoma
 				? Typography(h, { size: "xs", tone: "muted" }).children("No AI triage yet")
 				: Badge(h, {
 						pill: true,
-						size: "sm",
+						size: "dense",
 						variant: triage.variant,
-						className: META_CHIP_CLASS,
+						className: "h-5 gap-1.5 sm:h-5",
 					}).children(triage.label),
 		),
 	)

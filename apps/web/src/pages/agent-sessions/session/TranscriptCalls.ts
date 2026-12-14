@@ -87,8 +87,12 @@ const AssistantHeader = (h: H, assistant: AssistantRow, state: CallState) => {
 				Typography(h, { size: "2xs", tone: "error", mono: true, className: "shrink-0" }).children(
 					assistant.span.genAi.errorType,
 				),
-			!isContinued && model !== undefined && h.span.class(cn(META, "shrink-0")).children(model),
-			h.span.class(cn(META, !isSelected && ON_HOVER)).children(Arr.join(timing, " · ")),
+			!isContinued &&
+				model !== undefined &&
+				Typography(h, { ...META, className: cn("min-w-0", "shrink-0") }).children(model),
+			Typography(h, { ...META, className: cn("min-w-0", !isSelected && ON_HOVER) }).children(
+				Arr.join(timing, " · "),
+			),
 		)
 }
 
@@ -158,13 +162,11 @@ export const PromptBlock = (
 				HStack(h, { gap: "2", align: "center", className: "h-6" }).children(
 					h.span.class(cn(SPEAKER)).children("Prompt"),
 					Clock(h, prompt.startMs, timeZone, nowMs),
-					h.span
-						.class(cn(META, ON_HOVER))
-						.children(
-							callMetaLine(prompt.span, { usage: false }),
-							" · ",
-							prompt.span.serviceName,
-						),
+					Typography(h, { ...META, className: cn("min-w-0", ON_HOVER) }).children(
+						callMetaLine(prompt.span, { usage: false }),
+						" · ",
+						prompt.span.serviceName,
+					),
 					h.span.class("grow"),
 					RowViewSwitch(h, host, prompt.key, prompt.text),
 				),
@@ -240,10 +242,12 @@ export const StructureRow = (
 						mono: true,
 						className: typographyClass({ size: "xs", tone: "foreground", weight: "medium" }),
 					}),
-					h.span.class(cn(META, "shrink-0")).children(meta.shown),
-					h.span.class(cn(META, !isSelected && ON_HOVER)).children(meta.onHover),
+					Typography(h, { ...META, className: cn("min-w-0", "shrink-0") }).children(meta.shown),
+					Typography(h, { ...META, className: cn("min-w-0", !isSelected && ON_HOVER) }).children(
+						meta.onHover,
+					),
 					h.span.class("grow"),
-					h.span.class(cn(META, "shrink-0")).children(
+					Typography(h, { ...META, className: cn("min-w-0", "shrink-0") }).children(
 						h.span.class(ON_HOVER).children(
 							Timestamp(h, {
 								value: structure.startMs,
@@ -290,7 +294,9 @@ const ToolHeader = (h: H, tool: ToolRow, isOpen: boolean, timeZone: string) => {
 				.attr("title", name)
 				.children(name),
 			!tool.fromMessageOnly &&
-				h.span.class(cn(META, "shrink-0")).children(formatDuration(tool.span.durationMs)),
+				Typography(h, { ...META, className: cn("min-w-0", "shrink-0") }).children(
+					formatDuration(tool.span.durationMs),
+				),
 			tool.failed &&
 				tool.span.genAi.errorType !== undefined &&
 				Typography(h, { size: "2xs", tone: "error", mono: true, className: "shrink-0" }).children(
@@ -300,7 +306,9 @@ const ToolHeader = (h: H, tool: ToolRow, isOpen: boolean, timeZone: string) => {
 			HStack(h, { gap: "2", align: "center", as: "span", className: "ml-auto shrink-0" }).children(
 				!tool.failed &&
 					tool.callId !== undefined &&
-					h.span.class(cn(META, "shrink-0", ON_HOVER)).children(tool.callId),
+					Typography(h, { ...META, className: cn("min-w-0", "shrink-0", ON_HOVER) }).children(
+						tool.callId,
+					),
 				h.span
 					.attrs({
 						"aria-hidden": "true",

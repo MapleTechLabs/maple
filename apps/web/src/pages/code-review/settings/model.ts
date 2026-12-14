@@ -64,14 +64,26 @@ export const baseSettings = (model: SettingsModel, queries: Pick<Reads, "setting
 
 export const withModel = (settings: PrReviewOrgSettings, picked: PrReviewModel | undefined) =>
 	new PrReviewOrgSettings({
-		...(picked === undefined ? undefined : { model: picked }),
-		...(settings.defaults === undefined ? undefined : { defaults: settings.defaults }),
+		...Option.match(Option.fromUndefinedOr(picked), {
+			onNone: () => undefined,
+			onSome: (picked) => ({ model: picked }),
+		}),
+		...Option.match(Option.fromUndefinedOr(settings.defaults), {
+			onNone: () => undefined,
+			onSome: (defaults) => ({ defaults }),
+		}),
 	})
 
 export const withDefaults = (settings: PrReviewOrgSettings, defaults: PrReviewRepositoryConfig | undefined) =>
 	new PrReviewOrgSettings({
-		...(settings.model === undefined ? undefined : { model: settings.model }),
-		...(defaults === undefined ? undefined : { defaults }),
+		...Option.match(Option.fromUndefinedOr(settings.model), {
+			onNone: () => undefined,
+			onSome: (model) => ({ model }),
+		}),
+		...Option.match(Option.fromUndefinedOr(defaults), {
+			onNone: () => undefined,
+			onSome: (defaults) => ({ defaults }),
+		}),
 	})
 
 export const currentModel = (settings: PrReviewOrgSettings) =>

@@ -31,13 +31,7 @@ import {
 	RIGHT_RAIL_DESCRIPTION,
 	RIGHT_RAIL_TITLE,
 } from "@maple/views/kit/page-rails.helpers"
-import {
-	PAGE_GAP,
-	PAGE_WIDTH,
-	type PageGap,
-	type PageWidth,
-	UNPINNED_BODY,
-} from "./dashboard-page"
+import { PAGE_GAP, PAGE_WIDTH, type PageGap, type PageWidth, UNPINNED_BODY } from "./dashboard-page"
 import { FILTER_SHEET_ID, RIGHT_SHEET_ID } from "../root/shell/state"
 import type { NativePageEnvelope } from "../context"
 
@@ -219,10 +213,11 @@ export const DashboardPage = <
 	options: DashboardPageOptions<M, RF, RA, RS, RT>,
 	children: C,
 ) => {
-	const heading =
-		options.title === undefined
-			? undefined
-			: PageTitle(h, { title: options.title, className: "leading-8" }).children(options.title)
+	const heading = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(options.title), (title) =>
+			PageTitle(h, { title, className: "leading-8" }).children(title),
+		),
+	)
 	const titleContent =
 		options.titleContent ??
 		(heading === undefined || options.description === undefined

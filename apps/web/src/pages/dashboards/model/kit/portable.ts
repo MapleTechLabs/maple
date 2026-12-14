@@ -1,7 +1,7 @@
 import { saveFile } from "../../../../kit/save-file"
 import { type DashboardDocument, PortableDashboardDocument } from "@maple/domain/http"
 import { type V2DashboardCreateParams, v2WidgetsFromStored } from "@maple/domain/http/v2"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 
 // Stored widgets always carry a valid layout, so normalisation is a copy.
 
@@ -21,26 +21,48 @@ export type PortableDashboard = Readonly<{
 /** What Export writes and Duplicate re-imports. */
 export const toPortable = (document: DashboardDocument): PortableDashboard => ({
 	name: document.name,
-	...(document.description === undefined ? undefined : { description: document.description }),
-	...(document.tags === undefined ? undefined : { tags: [...document.tags] }),
+	...Option.match(Option.fromUndefinedOr(document.description), {
+		onNone: () => undefined,
+		onSome: (description) => ({ description }),
+	}),
+	...Option.match(Option.fromUndefinedOr(document.tags), {
+		onNone: () => undefined,
+		onSome: (tags) => ({ tags: [...tags] }),
+	}),
 	timeRange: document.timeRange,
 	widgets: document.widgets,
-	...(document.sections === undefined ? undefined : { sections: document.sections }),
-	...(document.variables === undefined ? undefined : { variables: document.variables }),
-	...(document.refreshIntervalSeconds === undefined
-		? undefined
-		: { refreshIntervalSeconds: document.refreshIntervalSeconds }),
+	...Option.match(Option.fromUndefinedOr(document.sections), {
+		onNone: () => undefined,
+		onSome: (sections) => ({ sections }),
+	}),
+	...Option.match(Option.fromUndefinedOr(document.variables), {
+		onNone: () => undefined,
+		onSome: (variables) => ({ variables }),
+	}),
+	...Option.match(Option.fromUndefinedOr(document.refreshIntervalSeconds), {
+		onNone: () => undefined,
+		onSome: (refreshIntervalSeconds) => ({ refreshIntervalSeconds }),
+	}),
 })
 
 /** The import's create body: name, description, tags, range, widgets, variables. */
 export const createPayload = (portable: PortableDashboard) =>
 	Effect.map(v2WidgetsFromStored(portable.widgets), (widgets): V2DashboardCreateParams => ({
 		name: portable.name,
-		...(portable.description === undefined ? undefined : { description: portable.description }),
-		...(portable.tags === undefined ? undefined : { tags: portable.tags }),
+		...Option.match(Option.fromUndefinedOr(portable.description), {
+			onNone: () => undefined,
+			onSome: (description) => ({ description }),
+		}),
+		...Option.match(Option.fromUndefinedOr(portable.tags), {
+			onNone: () => undefined,
+			onSome: (tags) => ({ tags }),
+		}),
 		timeRange: portable.timeRange,
 		widgets,
-		...(portable.variables === undefined ? undefined : { variables: portable.variables }),
+		...Option.match(Option.fromUndefinedOr(portable.variables), {
+			onNone: () => undefined,
+			onSome: (variables) => ({ variables }),
+		}),
 	}))
 
 /** The import file is not a portable dashboard. */
@@ -67,13 +89,26 @@ export const parsePortable = (parsed: unknown) =>
 		onFailure: (error) => new PortableDashboardParseError({ message: error.message }),
 		onSuccess: (decoded): PortableDashboard => ({
 			name: decoded.name,
-			...(decoded.description === undefined ? undefined : { description: decoded.description }),
-			...(decoded.tags === undefined ? undefined : { tags: [...decoded.tags] }),
-			...(decoded.variables === undefined ? undefined : { variables: decoded.variables }),
-			...(decoded.sections === undefined ? undefined : { sections: decoded.sections }),
-			...(decoded.refreshIntervalSeconds === undefined
-				? undefined
-				: { refreshIntervalSeconds: decoded.refreshIntervalSeconds }),
+			...Option.match(Option.fromUndefinedOr(decoded.description), {
+				onNone: () => undefined,
+				onSome: (description) => ({ description }),
+			}),
+			...Option.match(Option.fromUndefinedOr(decoded.tags), {
+				onNone: () => undefined,
+				onSome: (tags) => ({ tags: [...tags] }),
+			}),
+			...Option.match(Option.fromUndefinedOr(decoded.variables), {
+				onNone: () => undefined,
+				onSome: (variables) => ({ variables }),
+			}),
+			...Option.match(Option.fromUndefinedOr(decoded.sections), {
+				onNone: () => undefined,
+				onSome: (sections) => ({ sections }),
+			}),
+			...Option.match(Option.fromUndefinedOr(decoded.refreshIntervalSeconds), {
+				onNone: () => undefined,
+				onSome: (refreshIntervalSeconds) => ({ refreshIntervalSeconds }),
+			}),
 			timeRange: decoded.timeRange,
 			widgets: Arr.map(decoded.widgets, stripWidgetTimeParams),
 		}),

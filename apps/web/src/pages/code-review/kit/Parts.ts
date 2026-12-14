@@ -4,13 +4,11 @@
 import type { CodeReviewCiRun } from "@maple/domain/http"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { cn } from "@maple/ui/lib/utils"
 import { LinkButton } from "@maple/views/kit/Button"
 import { SearchInput } from "@maple/views/kit/SearchInput"
 import { Badge } from "@maple/views/kit/Display"
-import { VStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Number as Num, DateTime, Array as Arr } from "effect"
 import { ciResultLabel, ciResultTone } from "../model/kit/ci-format"
 import { AppRoute, hrefOf } from "../../../route"
@@ -30,14 +28,12 @@ export const BulletList = <M>(h: Html.H<M>, items: ReadonlyArray<string>) =>
 /** A run's result; a rerun says which attempt it was. */
 export const CiResultBadge = <M>(h: Html.H<M>, result: string, attempt = 1, className?: string) => {
 	const tone = ciResultTone(result)
-	return h.span
-		.class(cn(hstackClass({ gap: "1.5", inline: true }), className))
-		.children(
-			Badge(h, { size: "sm", variant: tone === "neutral" ? "muted" : tone }).children(
-				ciResultLabel(result),
-			),
-			attempt > 1 ? Typography(h, { size: "xs", tone: "muted" }).children(`attempt ${attempt}`) : null,
-		)
+	return HStack(h, { as: "span", gap: "1.5", inline: true, className }).children(
+		Badge(h, { size: "sm", variant: tone === "neutral" ? "muted" : tone }).children(
+			ciResultLabel(result),
+		),
+		attempt > 1 ? Typography(h, { size: "xs", tone: "muted" }).children(`attempt ${attempt}`) : null,
+	)
 }
 
 const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)

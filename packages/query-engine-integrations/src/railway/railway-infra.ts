@@ -92,21 +92,6 @@ export function railwayServicesSQL() {
 		.format("JSON")
 }
 
-export interface RailwayServiceTimeseriesOutput {
-	readonly bucket: DateTime.Utc
-	readonly cpuAvg: number
-	readonly cpuMax: number
-	readonly cpuLimit: number
-	readonly memoryAvg: number
-	readonly memoryMax: number
-	readonly memoryLimit: number
-	readonly networkRx: number
-	readonly networkTx: number
-	readonly diskVolume: number
-	readonly diskEphemeral: number
-	readonly replicas: number
-}
-
 /** Bucketed resource timeseries for one Railway service in one environment. */
 export function railwayServiceTimeseriesSQL() {
 	const points = from(Datasources.metricsGauge)

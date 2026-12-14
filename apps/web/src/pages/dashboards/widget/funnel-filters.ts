@@ -5,7 +5,7 @@ import {
 	type FunnelStep,
 } from "@maple/query-model"
 import { quoteWhereValue, splitWhereClause } from "@maple/domain/where-clause"
-import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 
 // The funnel panel's where-clause strings and what they compile to.
 //
@@ -125,7 +125,7 @@ export function compileFunnelStep(draft: FunnelStepDraft): FunnelFilterParse<Fun
 			}
 		}
 		case "page": {
-			const host = draft.host === undefined ? undefined : Str.trim(draft.host)
+			const host = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(draft.host), Str.trim))
 			return {
 				ok: true,
 				value: host

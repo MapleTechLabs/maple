@@ -106,11 +106,8 @@ export const optionalJsonText = <S extends Schema.Codec<unknown, unknown>>(
  * transcript — still sends. The raw decode error for a four-arm union is a wall
  * of per-arm failures that buries the one thing worth saying.
  *
- * Detection is deliberately narrow (a string `endpoint`, no `kind`) and the
- * result is an ERROR, not a coercion. `fromLegacyDataSource` would happily
- * convert this, but it is total by design — an endpoint name the agent invented
- * falls through to a `route` source and persists as a permanently blank widget.
- * Failing loudly with the v3 equivalent is the correction; guessing is not.
+ * Reject legacy sources (a string `endpoint` without `kind`) with the v3 equivalent.
+ * Guessing a route for an invented endpoint would persist a blank widget.
  */
 const LegacyDataSource = Schema.Struct({
 	endpoint: Schema.String,

@@ -63,7 +63,10 @@ const anomaliesViewSearch = (search: typeof AnomaliesSearch.Type): typeof Alerts
 	const serviceName = anomalyServiceOf(search)
 	return {
 		signal: "anomaly",
-		...(serviceName === undefined ? undefined : { serviceName }),
+		...Option.match(Option.fromUndefinedOr(serviceName), {
+			onNone: () => undefined,
+			onSome: (serviceName) => ({ serviceName }),
+		}),
 		...(search.status === "resolved" || search.status === "all"
 			? { anomalyStatus: search.status }
 			: undefined),
@@ -232,7 +235,10 @@ const isCodeSeverity = Schema.is(Schema.Literals(["critical", "high", "medium", 
 const codeFindingsOf = ({ search }: typeof AppRoute.SecurityFindings.Type) =>
 	AppRoute.SecurityCodeFindings({
 		search: {
-			...(search.q === undefined ? undefined : { q: search.q }),
+			...Option.match(Option.fromUndefinedOr(search.q), {
+				onNone: () => undefined,
+				onSome: (q) => ({ q }),
+			}),
 			...(isCodeStatusTab(search.status) ? { status: search.status } : undefined),
 			...(isCodeSeverity(search.severity) ? { severity: search.severity } : undefined),
 		},

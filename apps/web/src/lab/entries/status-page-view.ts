@@ -48,9 +48,18 @@ const labPage = (item: Item) => {
 	return defineNativePage(
 		"StatusPageView",
 		viewerIslandFixturePage(answer, {
-			...(c.state !== undefined && { previewState: c.state }),
-			...(c.width !== undefined && { previewWidth: c.width }),
-			...(c.scheme !== undefined && { previewScheme: c.scheme }),
+			...Option.match(Option.fromUndefinedOr(c.state), {
+				onNone: () => undefined,
+				onSome: (state) => ({ previewState: state }),
+			}),
+			...Option.match(Option.fromUndefinedOr(c.width), {
+				onNone: () => undefined,
+				onSome: (width) => ({ previewWidth: width }),
+			}),
+			...Option.match(Option.fromUndefinedOr(c.scheme), {
+				onNone: () => undefined,
+				onSome: (scheme) => ({ previewScheme: scheme }),
+			}),
 		}),
 		{
 			...statusPageViewSpec,

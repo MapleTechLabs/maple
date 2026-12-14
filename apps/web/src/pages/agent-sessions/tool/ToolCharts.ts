@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { VStack } from "@maple/views/kit/Stack"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
@@ -12,7 +13,6 @@ import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { ToolSeriesPoint } from "../../../kit/tools/model"
 import type { ToolPlotInputs } from "../../../kit/tools/plot"
 import { ToolMessage as Message } from "./messages"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import type { Html } from "effect/ui/html"
 import { ChartEmpty } from "@maple/views/kit/ChartState"
 import { PanelHeader } from "@maple/views/kit/Panel"
@@ -96,46 +96,43 @@ const cell = (
 	timeZone: string,
 ) => {
 	const chartId = `agent-tool-${spec.id}`
-	return h.section
-		.class(
-			cn(
-				vstackClass({ shrink: true }),
-				"gap-3.5 border-b border-border px-6 py-5 @min-[900px]/page:[&:nth-child(odd)]:border-r",
-			),
-		)
-		.children(
-			PanelHeader(h, {
-				title: spec.title,
-				action:
-					spec.series.length > 1
-						? SeriesLegend(h, {
-								items: Arr.map(spec.series, (entry) => ({
-									key: entry.key,
-									label: entry.label,
-									color: `var(${entry.token})`,
-								})),
-							})
-						: undefined,
-				divided: false,
-				className: cn("px-3 pt-2.5", "px-0 pt-0"),
-			}),
-			rows.length === 0
-				? ChartEmpty(h, { height: PLOT_HEIGHT }, [CHART_EMPTY_MESSAGE])
-				: ToolPlot(h, {
-						chartId,
-						ariaLabel: spec.title,
-						height: PLOT_HEIGHT,
-						rows,
-						series: spec.series,
-						format: spec.format,
-						tickCount: 3,
-						marginTop: 6,
-						theme,
-						timeZone,
-						model: Option.getOrElse(Rec.get(charts, chartId), () => Chart.init()),
-						onMessage: (message) => Message.GotChartMessage({ chartId, message }),
-					}),
-		)
+	return VStack(h, {
+		as: "section",
+		shrink: true,
+		className: "gap-3.5 border-b border-border px-6 py-5 @min-[900px]/page:[&:nth-child(odd)]:border-r",
+	}).children(
+		PanelHeader(h, {
+			title: spec.title,
+			action:
+				spec.series.length > 1
+					? SeriesLegend(h, {
+							items: Arr.map(spec.series, (entry) => ({
+								key: entry.key,
+								label: entry.label,
+								color: `var(${entry.token})`,
+							})),
+						})
+					: undefined,
+			divided: false,
+			className: cn("px-3 pt-2.5", "px-0 pt-0"),
+		}),
+		rows.length === 0
+			? ChartEmpty(h, { height: PLOT_HEIGHT }, [CHART_EMPTY_MESSAGE])
+			: ToolPlot(h, {
+					chartId,
+					ariaLabel: spec.title,
+					height: PLOT_HEIGHT,
+					rows,
+					series: spec.series,
+					format: spec.format,
+					tickCount: 3,
+					marginTop: 6,
+					theme,
+					timeZone,
+					model: Option.getOrElse(Rec.get(charts, chartId), () => Chart.init()),
+					onMessage: (message) => Message.GotChartMessage({ chartId, message }),
+				}),
+	)
 }
 
 export const DetailCharts = (

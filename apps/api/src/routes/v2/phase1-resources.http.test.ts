@@ -671,7 +671,6 @@ const makeHarness = (
 						claimedAt: null,
 					})
 				}),
-			assignIssue: die,
 			setSeverity: (_org, actorId, issueId, severity, opts) =>
 				requireStoredIssue(issueId).pipe(
 					Effect.tap(() =>
@@ -690,7 +689,6 @@ const makeHarness = (
 			lookupActor: die,
 			ensureUserActor: (_org, userId) =>
 				Effect.sync(() => ensuredUsers.push(userId)).pipe(Effect.as(actorFixture)),
-			actorExists: die,
 			ensureSystemActor: die,
 			ensureAgentActor: die,
 			touchActor: die,

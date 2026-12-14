@@ -16,12 +16,27 @@ const fetchLogs = (request: LogsRequest, apiBase: string) => {
 	const widest = boundsForRange(WIDEST_RANGE)
 	const query = CH.logsListQuery({
 		limit: request.limit,
-		...(request.services !== undefined && { serviceNames: request.services }),
-		...(request.namespaces !== undefined && { namespaces: request.namespaces }),
-		...(request.traceId !== undefined && { traceId: request.traceId }),
-		...(request.order !== undefined && { order: request.order }),
-		...(request.resourceAttributeFilters !== undefined && {
-			resourceAttributeFilters: request.resourceAttributeFilters,
+		...Option.match(Option.fromUndefinedOr(request.services), {
+			onNone: () => undefined,
+			onSome: (services) => ({ serviceNames: services }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.namespaces), {
+			onNone: () => undefined,
+			onSome: (namespaces) => ({ namespaces }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.traceId), {
+			onNone: () => undefined,
+			onSome: (traceId) => ({ traceId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.order), {
+			onNone: () => undefined,
+			onSome: (order) => ({ order }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.resourceAttributeFilters), {
+			onNone: () => undefined,
+			onSome: (resourceAttributeFilters) => ({
+				resourceAttributeFilters,
+			}),
 		}),
 	})
 	const bounds = {

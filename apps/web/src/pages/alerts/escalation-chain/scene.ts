@@ -7,7 +7,7 @@ import type { AlertDestinationRow, AlertRuleRow } from "@maple/web-data/collecti
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { ORG, ruleRow } from "../../../kit/alert-test-rows"
 import { chainDestinations, populatedChains } from "../model/shared/escalation-test-fixtures"
 import { oncallMembers, populatedSchedules } from "../model/shared/oncall-test-fixtures"
@@ -66,7 +66,11 @@ export const given = (options: Given = {}) =>
 		const existing = options.existing
 		const chainId =
 			options.chainId ??
-			(existing === undefined ? undefined : routeIdOf(isChain(existing) ? existing : EVERYDAY))
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(existing), (existing) =>
+					routeIdOf(isChain(existing) ? existing : EVERYDAY),
+				),
+			)
 		const s = yield* HtmlScene.make(EscalationChainPageNoDeps, chainFixtureProps(ORG, { chainId }))
 		const base = {
 			grants: options.grants ?? ENGINEER,

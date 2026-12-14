@@ -20,17 +20,6 @@ export const IndicatorRect = Schema.Struct({
 })
 export type IndicatorRect = typeof IndicatorRect.Type
 
-export const Model = Schema.Struct({
-	/** The id seed of this Tabs, so element ids follow Base UI's format (`base-ui-_r_<n>_`). */
-	idBase: Schema.Number,
-	values: Schema.Array(Schema.String),
-	selected: Schema.String,
-	highlightedIndex: Schema.Number,
-	activationDirection: ActivationDirection,
-	maybeIndicator: Schema.Option(IndicatorRect),
-})
-export type Model = typeof Model.Type
-
 export const TabKey = Schema.Literals(["ArrowLeft", "ArrowRight", "Home", "End"])
 export type TabKey = typeof TabKey.Type
 

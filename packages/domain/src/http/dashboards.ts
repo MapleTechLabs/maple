@@ -325,19 +325,6 @@ export class DashboardTemplateMetadata extends Schema.Class<DashboardTemplateMet
 	preview: Schema.Array(DashboardTemplatePreviewWidget),
 }) {}
 
-export class DashboardTemplatesListResponse extends Schema.Class<DashboardTemplatesListResponse>(
-	"DashboardTemplatesListResponse",
-)({
-	templates: Schema.Array(DashboardTemplateMetadata),
-}) {}
-
-export class DashboardTemplateInstantiateRequest extends Schema.Class<DashboardTemplateInstantiateRequest>(
-	"DashboardTemplateInstantiateRequest",
-)({
-	parameters: Schema.optionalKey(Schema.Record(DashboardTemplateParameterKey, Schema.String)),
-	name: Schema.optionalKey(Schema.String),
-}) {}
-
 export class DashboardTemplateNotFoundError extends HttpTaggedError<DashboardTemplateNotFoundError>()(
 	"@maple/http/errors/DashboardTemplateNotFoundError",
 	{

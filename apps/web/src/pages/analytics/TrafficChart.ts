@@ -7,7 +7,7 @@ import {
 	type AnalyticsMetricSource,
 	findMetric,
 } from "@maple/views/lib/analytics-metrics"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import type { Html } from "effect/ui/html"
@@ -99,7 +99,7 @@ export const TrafficChart = <M>(
 	const inputs = {
 		...raw,
 		metric: findMetric(raw.metricKey),
-		companion: raw.companionKey === undefined ? undefined : findMetric(raw.companionKey),
+		companion: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(raw.companionKey), findMetric)),
 	}
 	const { points, series } = trafficData(inputs)
 	const painted = [...series].sort((a, b) => Num.subtract(b.total, a.total))

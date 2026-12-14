@@ -87,16 +87,14 @@ export const LaneOpen = (
 			HStack(h, { gap: "2", align: "center", className: "mt-4 h-6" }).children(
 				TruncatedText(h, { text: lane.agentName, className: cn(SPEAKER, "max-w-56 shrink") }),
 				Clock(h, lane.startMs, context.timeZone, context.nowMs),
-				h.span
-					.class(cn(META))
-					.children(
-						kind,
-						" ",
-						"· ",
-						String(lane.spanCount),
-						" spans · ",
-						formatDuration(lane.span.durationMs),
-					),
+				Typography(h, { ...META, className: cn("min-w-0") }).children(
+					kind,
+					" ",
+					"· ",
+					String(lane.spanCount),
+					" spans · ",
+					formatDuration(lane.span.durationMs),
+				),
 			),
 			context.showPayloads &&
 				lane.args !== undefined &&
@@ -158,7 +156,7 @@ const ParallelRule = (h: H, label: string, range: View.Children<Msg, never>) =>
 	HStack(h, { gap: "2", align: "center", className: "py-1.5 text-muted-foreground" }).children(
 		Icon(h, "BranchForkIcon", { size: 12, className: "shrink-0" }),
 		TruncatedText(h, { text: label, className: typographyClass({ size: "xs", weight: "medium" }) }),
-		h.span.class(cn(META, "shrink-0")).children(range),
+		Typography(h, { ...META, className: cn("min-w-0", "shrink-0") }).children(range),
 		SubtleSeparator(h, "horizontal", "min-w-6 flex-1"),
 	)
 

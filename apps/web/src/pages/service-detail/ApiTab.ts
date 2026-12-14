@@ -46,7 +46,6 @@ import { COLUMN, COLUMN_COUNT, groupRows, groupsOf, type RowContext } from "./en
 import { ApiSparkline, type ChartContext, SPARK_TOKENS, STATUS_COLORS, StatusChart } from "./ApiCharts"
 import { headLabel, rangeNote, sortColumnHead, tableSkeletonHead, tableTitle } from "./TableCells"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { commitMarkers } from "../../kit/service-metrics/markers"
 import { MarkerLayer } from "../../kit/ServiceMetricsGrid"
@@ -623,8 +622,7 @@ const loaded = (
 	// A failed refresh keeps its data on screen (Stale); only a read with nothing to show errors.
 	const overviewFailure = AsyncData.isFailure(model.apiOverview) ? model.apiOverview.error : null
 	const breakdownFailure = AsyncData.isFailure(model.statusBreakdown) ? model.statusBreakdown.error : null
-	return h.div
-		.class(cn(vstackClass({ gap: "3" }), refreshingClass(isWaiting)))
+	return VStack(h, { gap: "3", className: refreshingClass(isWaiting) })
 		.attr("aria-busy", isWaiting ? "true" : undefined)
 		.children(
 			notes(h, endpoints.length, seconds),

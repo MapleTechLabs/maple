@@ -145,23 +145,23 @@ const spineNode = <M>(
 	const isCurrent = data.current === true
 	const body = [
 		HStack(h, { gap: "1.5" }).children(
-			h.span
-				.class(
-					cn(
-						"relative flex size-5.5 shrink-0 items-center justify-center rounded-sm",
-						isCurrent ? "bg-primary text-primary-foreground" : "bg-muted",
-						data.lifted === true && !isCurrent ? "bg-background" : null,
-					),
-				)
-				.children(
-					Icon(h, GLYPH[data.glyph], {
-						size: 14,
-						className: cn(
-							"relative",
-							isCurrent ? null : data.glyph === "verdict" ? TONE_TEXT.info : TONE_TEXT.crit,
-						),
-					}),
+			HStack(h, {
+				as: "span",
+				justify: "center",
+				className: cn(
+					"relative size-5.5 shrink-0 rounded-sm",
+					isCurrent ? "bg-primary text-primary-foreground" : "bg-muted",
+					data.lifted === true && !isCurrent ? "bg-background" : null,
 				),
+			}).children(
+				Icon(h, GLYPH[data.glyph], {
+					size: 14,
+					className: cn(
+						"relative",
+						isCurrent ? null : data.glyph === "verdict" ? TONE_TEXT.info : TONE_TEXT.crit,
+					),
+				}),
+			),
 			Eyebrow(
 				h,
 				{
@@ -171,14 +171,14 @@ const spineNode = <M>(
 				[data.eyebrow],
 			),
 		),
-		h.p
-			.class(
-				cn(
-					/\s/.test(data.title) ? "line-clamp-2 break-words" : "truncate",
-					"font-mono text-xs leading-snug text-foreground",
-					isCurrent ? "text-sm" : null,
-				),
-			)
+		Typography(h, {
+			as: "p",
+			mono: true,
+			size: isCurrent ? "sm" : "xs",
+			tone: "foreground",
+			truncate: !/\s/.test(data.title),
+			className: /\s/.test(data.title) ? "line-clamp-2 break-words leading-snug" : "leading-snug",
+		})
 			.attr("title", data.titleHint ?? data.title)
 			.children(data.title),
 		...(data.phase
@@ -252,7 +252,7 @@ const spineNode = <M>(
 					.attrs({ href: data.href, title: data.titleHint ?? data.title })
 					.attr(NODE_LINK_ATTRIBUTE, "")
 					.children(body)
-			: h.div.class(shell).children(body),
+			: VStack(h, { className: shell }).children(body),
 	]
 }
 
@@ -535,8 +535,7 @@ const controls = <M>(h: H<M>) =>
 		align: "stretch",
 		className: "absolute bottom-0 left-0 divide-x rounded-sm border bg-background",
 	}).children(
-		h.span
-			.class(cn(CONTROL, "cursor-default"))
+		HStack(h, { as: "span", className: cn(CONTROL, "cursor-default") })
 			.attr("aria-hidden", "true")
 			.children(Icon(h, "CursorIcon", { size: 12 })),
 		Pressable(h, { label: "Zoom in", className: CONTROL })
@@ -618,7 +617,7 @@ const caption = <M>(h: H<M>, graph: ProvenanceGraph, nowMs: number) => {
 	)
 }
 
-const PANEL = "shrink-0 gap-3.5 bg-surface-faint px-6 pb-5.5 pt-4.5"
+const PANEL = "shrink-0 gap-3.5 px-6 pb-5.5 pt-4.5"
 
 export type ProvenanceCanvasOptions = Readonly<{
 	investigation: V2Investigation
@@ -636,7 +635,7 @@ export const ProvenanceCanvas = <M>(h: H<M>, options: ProvenanceCanvasOptions) =
 	const anchors: Anchors = new Map(Arr.map(graph.nodes, (node) => [node.id, node]))
 	const clock = { nowMs, timeZone }
 	const scale = fitScale(canvas.pane.width, graph)
-	return Panel(h, { className: PANEL }).children(
+	return Panel(h, { tone: "faint", className: PANEL }).children(
 		caption(h, graph, nowMs),
 		h.div
 			.class("relative w-full")
@@ -786,7 +785,11 @@ const bar = <M>(
 		})
 		.attr(
 			"style",
-			options.delay === undefined ? undefined : styleText({ animationDelay: `${options.delay}s` }),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(options.delay), (delay) =>
+					styleText({ animationDelay: `${delay}s` }),
+				),
+			),
 		)
 }
 
@@ -879,7 +882,7 @@ const actionGhost = <M>(h: H<M>, card: Card, delay: number) =>
 
 /** The chain it is about to be replaced by, drawn as a ghost. */
 export const ProvenanceLoading = <M>(h: H<M>) =>
-	Panel(h, { className: PANEL })
+	Panel(h, { tone: "faint", className: PANEL })
 		.attr("aria-busy", "true")
 		.children(
 			HStack(h, { gap: "2.5" }).children(

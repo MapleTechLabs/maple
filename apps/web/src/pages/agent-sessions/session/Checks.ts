@@ -22,7 +22,6 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { CoverageLine } from "./Coverage"
@@ -68,9 +67,9 @@ const Verdict = (h: H, openSpanId: string | undefined, report: SessionChecksRepo
 			h.p.class("flex min-w-0 flex-wrap items-baseline gap-x-2 font-semibold text-base").children(
 				// The outcome only: failing checks carry their own severity under Needs attention.
 				StatusDot(h, { size: "lg", tone: failed ? "crit" : "ok", className: "self-center" }),
-				h.span
-					.class(failed ? TONE_TEXT.crit : "text-foreground")
-					.children(failed ? "Failed" : "Completed"),
+				Typography(h, { tone: failed ? "error" : "foreground" }).children(
+					failed ? "Failed" : "Completed",
+				),
 			),
 		),
 		failingSpanId !== undefined &&
@@ -234,9 +233,9 @@ const Disclosure = (h: H, options: DisclosureOptions) => {
 			.on("click", Msg.ToggledChecks({ which: options.which, isOpen: !isExpanded }))
 			.children(...head),
 		isExpanded &&
-			h.div
-				.class(cn("pt-0.5 pb-3", vstackClass({ gap: "1.5" })))
-				.children(...Arr.map(options.checks, (check) => CheckFact(h, check))),
+			VStack(h, { gap: "1.5", className: "pt-0.5 pb-3" }).children(
+				...Arr.map(options.checks, (check) => CheckFact(h, check)),
+			),
 	)
 }
 

@@ -50,7 +50,7 @@ const worst = (answers: ServiceLensAnswers): ServiceLensAnswers => {
 	})
 	return {
 		...answers,
-		serviceName: answers.serviceName === undefined ? undefined : long(answers.serviceName),
+		serviceName: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(answers.serviceName), long)),
 		names: answers.names === undefined ? undefined : { ok: Arr.map(RAIL_NAMES, long) },
 		workloads: answers.workloads === undefined ? undefined : { ok: Arr.map(RAIL_WORKLOADS, rename) },
 		linked:

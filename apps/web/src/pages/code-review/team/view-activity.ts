@@ -202,7 +202,7 @@ export const ActivityPanel = (
 				"Most active people",
 				byDay,
 				(day) => day.people,
-				(login) => AuthorLink(h, login, { scope: activityScope, className: "text-xs" }),
+				(login) => AuthorLink(h, login, { scope: activityScope, size: "xs" }),
 			),
 			TopList(
 				h,

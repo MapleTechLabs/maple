@@ -77,7 +77,10 @@ export const widgetOf = (
 		display: {
 			title: draft.metricName,
 			chartId: "query-builder-area",
-			...(unit === undefined ? undefined : { unit }),
+			...Option.match(Option.fromUndefinedOr(unit), {
+				onNone: () => undefined,
+				onSome: (unit) => ({ unit }),
+			}),
 		},
 	}
 }

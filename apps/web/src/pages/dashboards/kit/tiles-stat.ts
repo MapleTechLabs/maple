@@ -120,7 +120,11 @@ const valueText = <M>(h: Html.H<M>, formatted: string, color: string | undefined
 			"min-w-0 max-w-full truncate font-display text-xl font-semibold tracking-tight leading-none tabular-nums @min-[150px]/widget:text-2xl @min-[240px]/widget:text-figure @min-[240px]/widget:tracking-figure @min-[320px]/widget:text-3xl",
 		)
 		.attr("title", formatted)
-		.attrs({ style: color === undefined ? undefined : styleText({ color }) })
+		.attrs({
+			style: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(color), (color) => styleText({ color })),
+			),
+		})
 		.children(RollingNumber(h, { text: formatted }))
 
 export const statTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {

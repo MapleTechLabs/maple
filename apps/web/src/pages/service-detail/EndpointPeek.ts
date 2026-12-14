@@ -108,9 +108,13 @@ const Card = (
 	children: ReadonlyArray<View.Content<Message>>,
 	className?: string,
 ) =>
-	h.section
+	VStack(h, {
+		as: "section",
+		gap: "2.5",
+		shrink: true,
+		className: cn("rounded-md border bg-card p-3", className),
+	})
 		.key(label)
-		.class(cn("flex min-w-0 flex-col gap-2.5 rounded-md border bg-card p-3", className))
 		.children(
 			HStack(h, { gap: "2", align: "baseline", justify: "between" }).children(
 				sectionLabel(h, label),
@@ -645,7 +649,11 @@ const inputsOf = (model: Detail, peek: Peek | null): PeekInputs => {
 				AppRoute.Traces({
 					search: {
 						...trace,
-						httpStatusCodes: filter.statusCode === undefined ? undefined : [filter.statusCode],
+						httpStatusCodes: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(filter.statusCode), (statusCode) => [
+								statusCode,
+							]),
+						),
 						sortBy: filter.slowest === true ? "durationMs" : undefined,
 						sortDir: filter.slowest === true ? "desc" : undefined,
 					},

@@ -9,8 +9,6 @@ import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { ALL_VALUE } from "@maple/query-client"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Combobox, ComboboxEvents } from "@maple/views/kit/Combobox"
 import { ComboboxChipsInput, ComboboxHiddenInput, ComboboxListPopup } from "@maple/views/kit/ComboboxView"
@@ -154,20 +152,17 @@ export const VariableChip = VariableChipDef.make({
 												label,
 											),
 											Separator(h, "vertical", "h-3.5 shrink-0"),
-											h.span
-												.class(
-													cn(
-														"truncate",
-														props.value === null
-															? props.options.error === null
-																? "text-muted-foreground"
-																: TONE_TEXT.crit
-															: props.value.isAll
-																? "text-foreground-soft"
-																: "text-foreground",
-													),
-												)
-												.children(displayValue(props)),
+											Typography(h, {
+												truncate: true,
+												tone:
+													props.value === null
+														? props.options.error === null
+															? "muted"
+															: "error"
+														: props.value.isAll
+															? "soft"
+															: "foreground",
+											}).children(displayValue(props)),
 											Icon(h, "ChevronDownIcon", {
 												size: 12,
 												className: "shrink-0 text-muted-foreground",

@@ -15,6 +15,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
@@ -27,7 +28,7 @@ import { Typography } from "@maple/views/kit/Typography"
 type H = Html.H<Message>
 type BreakdownRow = ErrorDetail["breakdown"][number]
 
-const RAIL_TITLE = "font-mono text-xs font-medium text-foreground"
+const RAIL_TITLE = { mono: true, size: "xs", weight: "medium", tone: "foreground" } as const
 
 const variantText = (
 	h: H,
@@ -68,7 +69,7 @@ const variantsSection = (
 	)
 	return VStack(h, { gap: "2", as: "section", className: "border-b border-border p-4" }).children(
 		HStack(h, { gap: "2", align: "baseline", className: "pb-1" }).children(
-			h.span.class(RAIL_TITLE).children("Variants"),
+			Typography(h, RAIL_TITLE).children("Variants"),
 			Typography(h, { size: "2xs", tone: "subtle", numeric: true, className: "leading-3.5" }).children(
 				formatNumber(total),
 				" raw messages",
@@ -122,7 +123,7 @@ const variantsSection = (
 
 const whereItHappens = (h: H, rows: ReadonlyArray<BreakdownRow>, isLoading: boolean) =>
 	VStack(h, { as: "section", className: "gap-3.5 border-b border-border p-4" }).children(
-		h.span.class(RAIL_TITLE).children("Where it happens"),
+		Typography(h, RAIL_TITLE).children("Where it happens"),
 		isLoading && rows.length === 0
 			? [
 					VStack(h, { gap: "2" }).children(
@@ -154,23 +155,18 @@ export const sessionLink = (
 	h: H,
 	options: Readonly<{ tool: string; sessionId: string; spanId?: string; className?: string }>,
 ) =>
-	h.a
-		.class(
-			cn(
-				"group/link relative flex min-w-0 items-center gap-1.5 rounded-sm text-foreground hover:text-primary active:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-				options.className,
-			),
-		)
-		.attrs({
-			href: `${hrefOf(AppRoute.AgentSession({ sessionId: options.sessionId, search: {} }))}${orderedSearch(
-				[
-					["tool", options.tool],
-					["view", "trace"],
-					["span", options.spanId],
-				],
-			)}`,
-			title: options.sessionId,
-		})
+	TextLink(h, {
+		tone: "foreground",
+		size: "xs",
+		isPrimaryOnHover: true,
+		className: cn("group/link relative flex min-w-0 gap-1.5", options.className),
+		href: `${hrefOf(AppRoute.AgentSession({ sessionId: options.sessionId, search: {} }))}${orderedSearch([
+			["tool", options.tool],
+			["view", "trace"],
+			["span", options.spanId],
+		])}`,
+	})
+		.attr("title", options.sessionId)
 		.children(
 			Typography(h, { mono: true, truncate: true }).children(sessionRowId(options.sessionId)),
 			Icon(h, "ExternalLinkIcon", { size: 10, className: "shrink-0 text-muted-foreground" }).attr(
@@ -193,7 +189,7 @@ const sessionsSection = (h: H, model: Model, inputs: ModalInputs, detail: ErrorD
 	const isLoading = !AsyncData.hasData(model.detail.data) && !AsyncData.isFailure(model.detail.data)
 	return VStack(h, { as: "section" }).children(
 		HStack(h, { gap: "2", align: "baseline", className: "px-4 pt-4 pb-2.5" }).children(
-			h.span.class(RAIL_TITLE).children("Sessions"),
+			Typography(h, RAIL_TITLE).children("Sessions"),
 			Typography(h, { size: "2xs", tone: "subtle", numeric: true, className: "leading-3.5" }).children(
 				formatNumber(group.sessions),
 			),
@@ -265,7 +261,7 @@ const sessionsSection = (h: H, model: Model, inputs: ModalInputs, detail: ErrorD
 								sessionLink(h, {
 									tool: inputs.tool,
 									sessionId: row.sessionId,
-									className: "max-w-full font-mono text-xs",
+									className: "max-w-full",
 								}),
 								h.span
 									.class(

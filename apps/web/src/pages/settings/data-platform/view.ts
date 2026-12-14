@@ -365,15 +365,15 @@ const schemaDiffView = (h: H, model: DataPlatformTabModel, diff: OrgClickHouseSc
 	return [
 		h.dl.class("grid grid-cols-2 border-b sm:grid-cols-4").children(
 			Arr.map(STATUS_COUNTS, ({ status, label, tone }, index) =>
-				h.div
+				VStack(h, {
+					gap: "1",
+					className: cn(
+						"px-4 py-3",
+						index > 0 && "sm:border-l",
+						Num.remainder(index, 2) === 1 && "border-l",
+					),
+				})
 					.key(status)
-					.class(
-						cn(
-							"flex flex-col gap-1 px-4 py-3",
-							index > 0 && "sm:border-l",
-							Num.remainder(index, 2) === 1 && "border-l",
-						),
-					)
 					.children(
 						h.dt
 							.class(typographyClass({ size: "2xs", tone: "muted", weight: "medium" }))
@@ -469,14 +469,12 @@ const applyRunStatus = (h: H, status: OrgClickHouseApplySchemaStatus | null) => 
 		!isRunning &&
 			status.skipped.length > 0 &&
 			VStack(h, { gap: "1.5", className: "border-b px-4 py-3 text-xs" }).children(
-				h.p
-					.class(TONE_TEXT.warn)
-					.children(
-						"The last apply skipped",
-						" ",
-						status.skipped.length === 1 ? "one step" : `${status.skipped.length} steps`,
-						". Apply again once the cause is fixed.",
-					),
+				Typography(h, { as: "p", tone: "warning" }).children(
+					"The last apply skipped",
+					" ",
+					status.skipped.length === 1 ? "one step" : `${status.skipped.length} steps`,
+					". Apply again once the cause is fixed.",
+				),
 				VStack(h, { gap: "1", as: "ul" }).children(
 					Arr.map(status.skipped, (item) =>
 						h.li

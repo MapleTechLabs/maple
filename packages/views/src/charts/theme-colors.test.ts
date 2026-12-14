@@ -27,6 +27,10 @@ describe("theme-colors", () => {
 		expect(resolveColor(theme, "var(--color-severity-error)")).toBe("oklch(0.555 0.205 26)")
 	})
 
+	it("keeps different service hues before the theme mount, even with a chart fallback", () => {
+		expect(resolveColor({}, "var(--identity-0)", "#fff")).toBe("oklch(0.57 0.17 250)")
+		expect(resolveColor({}, "var(--identity-1)", "#fff")).toBe("oklch(0.57 0.17 185)")
+	})
 	it("falls back to tokenFallback when the token is unresolved", () => {
 		expect(resolveColor({}, "var(--primary)")).toBe("#ed9235")
 		expect(resolveColor({}, "var(--color-primary)")).toBe("#ed9235")

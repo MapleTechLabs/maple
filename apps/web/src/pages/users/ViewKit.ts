@@ -23,14 +23,16 @@ export const UserAvatar = <M>(
 	size: keyof typeof AVATAR_SIZE = "sm",
 ) => {
 	const named = user.name ?? user.email
-	return h.span
-		.class(
-			cn(
-				"inline-flex shrink-0 items-center justify-center rounded-full font-medium select-none",
-				AVATAR_SIZE[size],
-				warmAvatarTone(user.userId),
-			),
-		)
+	return HStack(h, {
+		as: "span",
+		inline: true,
+		justify: "center",
+		className: cn(
+			"shrink-0 rounded-full font-medium select-none",
+			AVATAR_SIZE[size],
+			warmAvatarTone(user.userId),
+		),
+	})
 		.attr("aria-hidden", "true")
 		.children(named === null ? Icon(h, "UserIcon", { className: "size-[60%]" }) : initialsFrom(named))
 }

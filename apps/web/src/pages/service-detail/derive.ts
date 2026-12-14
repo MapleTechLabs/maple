@@ -46,8 +46,11 @@ export const tabOf = (search: Search, context: Audience = {}): ServiceTab => {
 
 /** `environments=[""]` from old links reads as "all"; `undefined` is every environment. */
 export const environmentsOf = (search: Search): ReadonlyArray<string> | undefined => {
-	const selected =
-		search.environments === undefined ? undefined : Arr.filter(search.environments, (env) => env !== "")
+	const selected = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(search.environments), (environments) =>
+			Arr.filter(environments, (env) => env !== ""),
+		),
+	)
 	return selected !== undefined && selected.length > 0 ? selected : undefined
 }
 

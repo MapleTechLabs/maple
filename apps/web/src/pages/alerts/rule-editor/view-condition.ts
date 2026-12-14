@@ -112,9 +112,12 @@ const TierLabel = (h: H, severity: AlertSeverity) => {
 		Arr.findFirst(SEVERITY_OPTIONS, (candidate) => candidate.value === severity),
 		() => SEVERITY_OPTIONS[0],
 	)
-	return h.span
-		.class(cn(SEVERITY_CHIP, option?.selected))
-		.children(StatusDot(h, { tone: "custom", className: option?.dot ?? "" }), option?.label ?? "")
+	return HStack(h, {
+		as: "span",
+		inline: true,
+		gap: "1.5",
+		className: cn(SEVERITY_CHIP, option?.selected),
+	}).children(StatusDot(h, { tone: "custom", className: option?.dot ?? "" }), option?.label ?? "")
 }
 
 /** The saved value of a field when the draft changed it (`was`). */

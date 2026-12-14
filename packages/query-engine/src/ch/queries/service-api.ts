@@ -162,25 +162,6 @@ export interface ServiceEndpointsWithHttpOpts extends ServiceApiScopeOpts {
 	readonly limit?: number | undefined
 }
 
-export interface ServiceEndpointsWithHttpOutput {
-	readonly spanName: string
-	readonly spanCount: number
-	readonly estimatedSpanCount: number
-	readonly errorCount: number
-	readonly estimatedErrorCount: number
-	readonly errorRate: number
-	readonly avgDurationMs: number
-	readonly p50DurationMs: number
-	readonly p95DurationMs: number
-	readonly p99DurationMs: number
-	readonly httpClassifiedSpanCount: number
-	readonly httpStatusCount: number
-	readonly http4xxCount: number
-	readonly http5xxCount: number
-	readonly requestBodyBytes: number
-	readonly requestBodyCount: number
-}
-
 export const serviceEndpointsWithHttpRowSchema = Schema.Struct({
 	spanName: Schema.String,
 	spanCount: CHNumber,

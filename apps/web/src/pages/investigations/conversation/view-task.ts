@@ -1,7 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogPanel, DialogPortal } from "@maple/views/kit/DialogView"
 import { SheetDetailHeader } from "../../../kit/SheetDetailHeader"
@@ -55,9 +53,9 @@ const taskGlyph = <M>(h: Html.H<M>, status: TaskPart["status"]) => {
 
 const outcomeTag = <M>(h: Html.H<M>, part: TaskPart): ReadonlyArray<View.Content<M>> =>
 	part.status === "error"
-		? [h.span.class(cn("shrink-0 text-2xs", TONE_TEXT.crit)).children("failed")]
+		? [Typography(h, { size: "2xs", tone: "error", className: "shrink-0" }).children("failed")]
 		: part.budgetExhausted === true
-			? [h.span.class(cn("shrink-0 text-2xs", TONE_TEXT.warn)).children("partial")]
+			? [Typography(h, { size: "2xs", tone: "warning", className: "shrink-0" }).children("partial")]
 			: []
 
 /** The line: what it is doing (or who it was), its question, its outcome. */
@@ -175,9 +173,8 @@ const steps = <M>(h: Html.H<M>, host: TaskHost<M>, part: TaskPart): ReadonlyArra
 						className: "mb-0",
 					}),
 					Arr.map(part.messages, (message) =>
-						h.div
+						VStack(h, { gap: "1.5" })
 							.key(message.id)
-							.class(vstackClass({ gap: "1.5" }))
 							.children(
 								Arr.flatMap(message.parts, (leaf) =>
 									leaf._tag === "text"

@@ -431,28 +431,17 @@ export class ServiceDependenciesRequest extends Schema.Class<ServiceDependencies
 	deploymentEnv: Schema.optional(DeploymentEnvironment),
 }) {}
 
-export class ServiceDependenciesResponse extends Schema.Class<ServiceDependenciesResponse>(
-	"ServiceDependenciesResponse",
-)({
-	data: Schema.Array(WireRow),
-}) {}
-
 export class ServiceDbEdgesRequest extends Schema.Class<ServiceDbEdgesRequest>("ServiceDbEdgesRequest")({
 	startTime: TinybirdDateTime,
 	endTime: TinybirdDateTime,
 	deploymentEnv: Schema.optional(DeploymentEnvironment),
 }) {}
 
-export class ServiceDbEdgesResponse extends Schema.Class<ServiceDbEdgesResponse>("ServiceDbEdgesResponse")({
-	data: Schema.Array(WireRow),
-}) {}
-
 // Cloudflare direct-integration Workers analytics, one row per Worker
 // pseudo-service (`cloudflare-worker/{script}`), overlaid onto matching
 // instrumented service-map nodes. No `deploymentEnv` — the analytics poller's
 // metrics carry no deployment.environment dimension. Response merges the
-// counter + percentile rollups server-side; generic record shape mirrors
-// ServiceDbEdgesResponse.
+// counter + percentile rollups server-side.
 export class ServiceCloudflareStatsRequest extends Schema.Class<ServiceCloudflareStatsRequest>(
 	"ServiceCloudflareStatsRequest",
 )({
@@ -1908,12 +1897,6 @@ const ServicePlatformRow = Schema.Struct({
 	/** Absent from an API older than service identities. */
 	identity: Schema.optionalKey(ServiceIdentity),
 })
-
-export class ServicePlatformsResponse extends Schema.Class<ServicePlatformsResponse>(
-	"ServicePlatformsResponse",
-)({
-	data: Schema.Array(ServicePlatformRow),
-}) {}
 
 const ServiceWorkloadKindLiteral = Schema.Literals(["deployment", "statefulset", "daemonset", "unknown"])
 

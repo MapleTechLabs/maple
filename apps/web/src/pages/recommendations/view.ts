@@ -6,7 +6,6 @@ import type * as Policy from "@maple/domain/policy"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { CopyButton } from "@maple/views/kit/CopyButton"
@@ -60,13 +59,15 @@ const MODE = {
 	auto: {
 		label: "Auto-apply",
 		icon: "BoltIcon",
-		className: "border-primary-a3 text-primary",
+		variant: "live-outline",
+		textTone: "live",
 		title: "Maple can apply this for you. Apply creates the ingest mapping.",
 	},
 	manual: {
 		label: "Manual fix",
 		icon: "CodeIcon",
-		className: "text-muted-foreground",
+		variant: "outline",
+		textTone: "neutral",
 		title: "Fix this in your SDK. An ingest mapping can't resolve it.",
 	},
 } as const
@@ -205,7 +206,7 @@ export const Sidebar = (h: H, page: Loaded) => {
 			Row(h, "Status", [Badge(h, { variant: status.variant }).children(status.label)]),
 			Row(h, "Type", [Badge(h, { variant: kindBadge.variant }).children(kindBadge.label)]),
 			Row(h, "Fix", [
-				Badge(h, { variant: "outline", className: cn("gap-1", mode.className) })
+				Badge(h, { variant: mode.variant, textTone: mode.textTone })
 					.attr("title", mode.title)
 					.children(Icon(h, mode.icon, { size: 12 }), mode.label),
 			]),

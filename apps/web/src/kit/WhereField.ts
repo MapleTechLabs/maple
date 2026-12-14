@@ -215,14 +215,18 @@ const WhereFieldDef = Html.component({
 			query: ReadWhereKeyValues,
 			args: ({ props, model }) => {
 				const request = requestOf(props.lookups.attr, model.activeAttributeKey)
-				return request === undefined ? undefined : { request }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(request), (request) => ({ request })),
+				)
 			},
 		},
 		resourceValues: {
 			query: ReadWhereKeyValues,
 			args: ({ props, model }) => {
 				const request = requestOf(props.lookups.resource, model.activeResourceAttributeKey)
-				return request === undefined ? undefined : { request }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(request), (request) => ({ request })),
+				)
 			},
 		},
 	},

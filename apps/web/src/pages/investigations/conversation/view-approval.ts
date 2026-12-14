@@ -5,7 +5,7 @@ import { EMPTY_VALUE, countLabel } from "@maple/ui/lib/format"
 import { asArray, asRecord, asString, safeParseJson } from "./approval-parse"
 import type { IconName } from "@maple/views/kit/Icon"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
@@ -58,8 +58,14 @@ const normalizeWidget = (raw: unknown): ReadonlyArray<Widget> => {
 		{
 			visualization: asString(obj.visualization) ?? "chart",
 			title: asString(display?.title) ?? asString(obj.title) ?? "Untitled widget",
-			...(source === undefined ? undefined : { source }),
-			...(groupBy === undefined ? undefined : { groupBy }),
+			...Option.match(Option.fromUndefinedOr(source), {
+				onNone: () => undefined,
+				onSome: (source) => ({ source }),
+			}),
+			...Option.match(Option.fromUndefinedOr(groupBy), {
+				onNone: () => undefined,
+				onSome: (groupBy) => ({ groupBy }),
+			}),
 		},
 	]
 }
@@ -320,13 +326,25 @@ const updateWidget = <M>(h: Html.H<M>, obj: Input) => {
 		...(visualization === undefined ? [] : [{ label: "Visualization", detail: visualization }]),
 		...(display === undefined
 			? []
-			: [{ label: "Display config", detail: title === undefined ? undefined : `title: ${title}` }]),
+			: [
+					{
+						label: "Display config",
+						detail: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(title), (title) => `title: ${title}`),
+						),
+					},
+				]),
 		...(dataSource === undefined
 			? []
 			: [
 					{
 						label: "Data source",
-						detail: endpoint === undefined ? undefined : `endpoint: ${endpoint}`,
+						detail: Option.getOrUndefined(
+							Option.map(
+								Option.fromUndefinedOr(endpoint),
+								(endpoint) => `endpoint: ${endpoint}`,
+							),
+						),
 					},
 				]),
 		...(layout === undefined ? [] : [{ label: "Layout", detail: undefined }]),

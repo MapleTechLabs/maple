@@ -16,7 +16,7 @@ import {
 	DataTable,
 	DataTableEmpty,
 	headSort,
-	ROW_LINK_CLASS,
+	DataTableRowLink,
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { AvgPeakColumn, FLEET_LANES, LaneSkeletons, RowMetaSkeleton } from "../../../kit/InfraCells"
@@ -105,17 +105,16 @@ const SaturationMeters = <M>(h: Html.H<M>, container: ContainerRow) =>
 	)
 
 const ContainerLink = <M>(h: Html.H<M>, container: ContainerRow, inputs: ContainersTableInputs<M>) =>
-	h.a
+	DataTableRowLink(
+		h,
+		hrefOf(
+			AppRoute.InfraContainer({
+				containerName: container.containerName,
+				search: container.hostName ? { host: container.hostName } : {},
+			}),
+		),
+	)
 		.key(`${container.hostName}/${container.containerName}`)
-		.attrs({
-			href: hrefOf(
-				AppRoute.InfraContainer({
-					containerName: container.containerName,
-					search: container.hostName ? { host: container.hostName } : {},
-				}),
-			),
-			class: ROW_LINK_CLASS,
-		})
 		.children(
 			Column(h, { min: "64" }).children(
 				HStack(h, { gap: "2" }).children(
