@@ -2559,6 +2559,37 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 			},
 		],
 	},
+	{
+		// Forward only, as ClickHouse migration 0081: semconv-named Kubernetes points written before v73 are
+		// not in the rollup; the pages read them raw at the window's edges until they expire.
+		slug: "infra-rollup-k8s-semconv",
+		description: "Keep the semconv Kubernetes metric names in infra_metrics_hourly",
+		clonedBefore: "the views are replaced",
+		beforeBootstrap: [dropViews("infra_metrics_hourly_sum_mv", "infra_metrics_hourly_gauge_mv")],
+		counts: {
+			group: "rollupRows",
+			// The samples the rows hold, not count(): a background merge folds rows but keeps their sum.
+			measure: [["infraSamples", "SELECT toString(sum(Samples)) AS count FROM infra_metrics_hourly"]],
+			checks: [unchangedRowCount("infraSamples")],
+		},
+		plan: [
+			[
+				"recreate-infra-metrics-hourly-views",
+				"Recreate the two infra_metrics_hourly views so new rows keep the semconv names of the Kubernetes metrics",
+			],
+		],
+		verifies:
+			"Verify the v73 physical schema, retained raw telemetry counts, and the infra rollup's sample total",
+		dispositions: [
+			{
+				name: "infra_metrics_hourly",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Only the view definitions change; every existing row is kept and the total of their samples is verified unchanged.",
+			},
+		],
+	},
 	// local-schema:bump appends the next step above this line.
 ]
 

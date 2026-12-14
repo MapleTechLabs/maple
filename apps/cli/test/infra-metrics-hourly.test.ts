@@ -273,7 +273,9 @@ const POD_CLUSTER = {
 /**
  * Pods every ten minutes: `web` runs three pods under one limit (one ends before noon), `worker` two
  * pods under different limits (so no shared figure), `db-0` a statefulset pod with no limit. The kubelet
- * sends usage and its shares; a container restarts once; the deployments send replica gauges.
+ * sends usage and its shares; a container restarts once; the deployments send replica gauges. `worker`
+ * speaks semconv: its names, and updowncounters (sums) where semconv makes them one. `mixed` has one pod
+ * in each spelling, under different memory limits.
  */
 const podPoints = (): ReadonlyArray<Point> => {
 	const pods = [
@@ -297,6 +299,22 @@ const podPoints = (): ReadonlyArray<Point> => {
 			until: LAST_MS,
 		},
 		{ name: "db-0", uid: "u-db-0", statefulset: "db", cpuLimit: 0, memLimit: 0, until: LAST_MS },
+		{
+			name: "mixed-a",
+			uid: "u-mixed-a",
+			deployment: "mixed",
+			cpuLimit: 1,
+			memLimit: 1e9,
+			until: LAST_MS,
+		},
+		{
+			name: "mixed-b",
+			uid: "u-mixed-b",
+			deployment: "mixed",
+			cpuLimit: 1,
+			memLimit: 2e9,
+			until: LAST_MS,
+		},
 	] as const
 	return Arr.flatMap(pods, (pod, p) =>
 		Arr.flatMap(Arr.range(0, (LAST_MS - FIRST_MS) / STEP_MS), (i) => {
@@ -323,26 +341,50 @@ const podPoints = (): ReadonlyArray<Point> => {
 				ms,
 				value,
 			})
-			const restarts = i > 20 && p === 0 ? 1 : 0
+			const semconv = ("deployment" in pod && pod.deployment === "worker") || pod.name === "mixed-b"
+			const sum = (metric: string, value: number): Point => ({ ...gauge(metric, value), table: "sum" })
+			// Semconv's memory ratios divide the working set, which is below the total usage.
+			const workingSet = memory * (0.6 + 0.1 * Math.sin(i))
+			const memoryShared = semconv ? workingSet : memory
+			const restarts = i > 20 && (p === 0 || p === 3) ? 1 : 0
 			return [
 				gauge("k8s.pod.cpu.usage", cpu),
-				gauge("k8s.pod.memory.usage", memory),
+				semconv ? sum("k8s.pod.memory.usage", memory) : gauge("k8s.pod.memory.usage", memory),
+				...(semconv ? [sum("k8s.pod.memory.working_set", workingSet)] : []),
 				...(pod.cpuLimit > 0
 					? [
-							gauge("k8s.pod.cpu_limit_utilization", cpu / pod.cpuLimit),
-							gauge("k8s.pod.memory_limit_utilization", memory / pod.memLimit),
-							gauge("k8s.pod.cpu_request_utilization", cpu / (pod.cpuLimit / 2)),
-							gauge("k8s.pod.memory_request_utilization", memory / (pod.memLimit / 2)),
+							gauge(
+								semconv ? "k8s.pod.cpu.limit.utilization" : "k8s.pod.cpu_limit_utilization",
+								cpu / pod.cpuLimit,
+							),
+							gauge(
+								semconv
+									? "k8s.pod.memory.limit.utilization"
+									: "k8s.pod.memory_limit_utilization",
+								memoryShared / pod.memLimit,
+							),
+							gauge(
+								semconv
+									? "k8s.pod.cpu.request.utilization"
+									: "k8s.pod.cpu_request_utilization",
+								cpu / (pod.cpuLimit / 2),
+							),
+							gauge(
+								semconv
+									? "k8s.pod.memory.request.utilization"
+									: "k8s.pod.memory_request_utilization",
+								memoryShared / (pod.memLimit / 2),
+							),
 						]
 					: []),
 				{
-					table: "gauge" as const,
+					table: semconv ? ("sum" as const) : ("gauge" as const),
 					resource: {
 						...resource,
 						"k8s.container.name": "app",
 						"k8s.container.status.last_terminated_reason": restarts > 0 ? "OOMKilled" : "",
 					},
-					metric: "k8s.container.restarts",
+					metric: semconv ? "k8s.container.restart.count" : "k8s.container.restarts",
 					attributes: {},
 					ms,
 					value: restarts,
@@ -357,24 +399,55 @@ const replicaPoints = (): ReadonlyArray<Point> =>
 		Arr.flatMap(Arr.range(0, (LAST_MS - FIRST_MS) / STEP_MS), (i) => {
 			const ms = FIRST_MS + i * STEP_MS
 			const resource = { ...POD_CLUSTER, "k8s.deployment.name": deployment }
+			const semconv = deployment === "worker"
 			return [
 				{
-					table: "gauge" as const,
+					table: semconv ? ("sum" as const) : ("gauge" as const),
 					resource,
-					metric: "k8s.deployment.desired",
+					metric: semconv ? "k8s.deployment.pod.desired" : "k8s.deployment.desired",
 					attributes: {},
 					ms,
 					value: deployment === "web" ? 3 : 2,
 				},
 				{
-					table: "gauge" as const,
+					table: semconv ? ("sum" as const) : ("gauge" as const),
 					resource,
-					metric: "k8s.deployment.available",
+					metric: semconv ? "k8s.deployment.pod.available" : "k8s.deployment.available",
 					attributes: {},
 					ms,
 					value: deployment === "web" && ms > NOON_MS ? 2 : deployment === "web" ? 3 : 2,
 				},
 			]
+		}),
+	)
+
+/** Two nodes: `node-0` the receivers' gauges, `node-1` semconv's names, its capacity as sums. */
+const nodePoints = (): ReadonlyArray<Point> =>
+	Arr.flatMap([0, 1], (n) =>
+		Arr.flatMap(Arr.range(0, (LAST_MS - FIRST_MS) / STEP_MS), (i) => {
+			const ms = FIRST_MS + i * STEP_MS + n * 5_000
+			const resource = { ...POD_CLUSTER, "k8s.node.name": `node-${n}`, maple_source_id: "src_k8s" }
+			const point = (table: "sum" | "gauge", metric: string, value: number): Point => ({
+				table,
+				resource,
+				metric,
+				attributes: {},
+				ms,
+				value,
+			})
+			return n === 0
+				? [
+						point("gauge", "k8s.node.cpu.usage", 1 + Math.sin(i)),
+						point("gauge", "k8s.node.memory.working_set", 4e9),
+						point("gauge", "k8s.node.allocatable_cpu", 4),
+						point("gauge", "k8s.node.allocatable_memory", 16e9),
+					]
+				: [
+						point("gauge", "k8s.node.cpu.usage", 1 + Math.cos(i)),
+						point("sum", "k8s.node.memory.working_set", 4e9),
+						point("sum", "k8s.node.cpu.allocatable", 4),
+						point("sum", "k8s.node.memory.allocatable", 16e9),
+					]
 		}),
 	)
 
@@ -427,7 +500,7 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 	beforeAll(() => {
 		root = mkdtempSync(join(tmpdir(), "maple-infra-parity-"))
 		db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
-		insertPoints(db, [...hostPoints(), ...podPoints(), ...replicaPoints()])
+		insertPoints(db, [...hostPoints(), ...podPoints(), ...replicaPoints(), ...nodePoints()])
 	})
 
 	afterAll(() => {
@@ -492,6 +565,18 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 				["db-0", 0, 0],
 			]),
 		)
+		// worker's pods send semconv names, memory as a sum: they read the same as the receiver's.
+		const worker = Arr.findFirst(hourly, (row) => row.podName === "worker-a")
+		expect(
+			worker._tag === "Some" && [
+				Number(worker.value.cpuLimitPct) > 0,
+				Number(worker.value.memoryLimitPct) > 0,
+				Number(worker.value.cpuRequestPct) > 0,
+				Number(worker.value.memoryRequestPct) > 0,
+				Number(worker.value.memoryBytesPeak) > 0,
+				Num.round(Number(worker.value.cpuLimitCores), 0),
+			],
+		).toEqual([true, true, true, true, true, 1])
 		expectSameRows(
 			hourly,
 			run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all", tier: "raw" }), WINDOW)),
@@ -504,6 +589,16 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 			run(CH.compileUnsafe(CH.listPodsSummaryQuery({}), WINDOW)),
 			run(CH.compileUnsafe(CH.listPodsSummaryQuery({ tier: "raw" }), WINDOW)),
 		)
+		// Each share's divisor over its own numerator: usage for the receiver's, working set for semconv's.
+		expect(
+			Arr.map(["web-a", "worker-a"], (podName) =>
+				Arr.map(run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName }), WINDOW)), (row) => [
+					podName,
+					Num.round(Number(row.memoryLimitBytes), 0),
+					Num.round(Number(row.memoryRequestBytes), 0),
+				]),
+			),
+		).toEqual([[["web-a", 4e9, 2e9]], [["worker-a", 1e9, 5e8]]])
 		Arr.forEach(["web-a", "worker-a", "db-0"], (podName) =>
 			expectSameRows(
 				run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName }), WINDOW)),
@@ -525,7 +620,30 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 		).toEqual(
 			expect.arrayContaining([
 				["web", 2, 1, "OOMKilled"],
-				["worker", 0, 0, ""],
+				["worker", 0, 1, "OOMKilled"],
+			]),
+		)
+		// A family whose figure was rejected is not absent: mixed's two memory limits give no shared one.
+		expect(
+			Arr.map(hourly, (row) => [row.workloadName, Num.round(Number(row.memoryLimitBytes), 0)]),
+		).toEqual(
+			expect.arrayContaining([
+				["web", 4e9],
+				["worker", 0],
+				["mixed", 0],
+			]),
+		)
+		// worker's replica counts arrive as semconv sums.
+		expect(
+			Arr.map(hourly, (row) => [
+				row.workloadName,
+				Number(row.desiredReplicas),
+				Number(row.readyReplicas),
+			]),
+		).toEqual(
+			expect.arrayContaining([
+				["web", 3, 2],
+				["worker", 2, 2],
 			]),
 		)
 		expectSameRows(
@@ -548,6 +666,107 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 				),
 			),
 		)
+	})
+
+	test("restarts, nodes and charts read semconv names from either table", () => {
+		const restarts = run(CH.compileUnsafe(CH.podRestartsQuery({}), WINDOW))
+		expect(
+			Arr.map(
+				Arr.filter(restarts, (row) => Number(row.restarts) > 0),
+				(row) => [row.podName, Number(row.restarts), row.lastTerminatedReason],
+			),
+		).toEqual(
+			expect.arrayContaining([
+				["web-a", 1, "OOMKilled"],
+				["worker-a", 1, "OOMKilled"],
+			]),
+		)
+		const nodes = run(CH.compileUnsafe(CH.listNodesQuery({}), WINDOW))
+		expect(
+			Arr.map(nodes, (row) => [
+				row.nodeName,
+				Number(row.cpuAllocatable),
+				Number(row.memoryAllocatable),
+				Num.round(Number(row.memoryUtilization), 2),
+			]),
+		).toEqual(
+			expect.arrayContaining([
+				["node-0", 4, 16e9, 0.25],
+				["node-1", 4, 16e9, 0.25],
+			]),
+		)
+		const node1 = run(CH.compileUnsafe(CH.nodeDetailSummaryQuery({ nodeName: "node-1" }), WINDOW))
+		expect(Arr.map(node1, (row) => [Number(row.cpuAllocatable), Number(row.memoryUsage)])).toEqual([
+			[4, 4e9],
+		])
+		const chart = run(
+			CH.compileUnsafe(
+				CH.nodeGaugeTimeseriesQuery({
+					nodeName: "node-1",
+					metricName: "k8s.node.memory.working_set",
+					capacityMetricName: "k8s.node.allocatable_memory",
+				}),
+				{ ...WINDOW, bucketSeconds: 3600 },
+			),
+		)
+		expect(chart.length).toBeGreaterThan(0)
+		expect(Arr.every(chart, (row) => Num.round(Number(row.avgValue), 2) === 0.25)).toBe(true)
+		const podChart = run(
+			CH.compileUnsafe(
+				CH.podGaugeTimeseriesQuery({
+					podName: "worker-a",
+					metricName: "k8s.pod.cpu_limit_utilization",
+				}),
+				{ ...WINDOW, bucketSeconds: 3600 },
+			),
+		)
+		expect(podChart.length).toBeGreaterThan(0)
+		const workloadChart = run(
+			CH.compileUnsafe(
+				CH.workloadGaugeTimeseriesQuery({
+					kind: "deployment",
+					workloadName: "worker",
+					metricName: "k8s.pod.memory.usage",
+				}),
+				{ ...WINDOW, bucketSeconds: 3600 },
+			),
+		)
+		expect(workloadChart.length).toBeGreaterThan(0)
+	})
+
+	// The host dashboard template's CPU and memory widgets group by `attr.state`: every host's states,
+	// whichever spelling it sends, and no stateless bucket.
+	test("custom charts group by state in every spelling", () => {
+		const statesOf = (metricName: string, metricType: "gauge" | "sum", hostName: string) =>
+			Arr.sort(
+				Arr.dedupe(
+					Arr.map(
+						run(
+							CH.compileUnsafe(
+								CH.metricsTimeseriesQuery({
+									metricType,
+									metric: "avg",
+									groupBy: ["attribute"],
+									groupByAttributeKey: "state",
+									resourceAttributeFilters: [
+										{ key: "host.name", mode: "equals", value: hostName },
+									],
+								}),
+								{ ...WINDOW, bucketSeconds: 3600, metricName },
+							),
+						),
+						(row) => String(row.groupName),
+					),
+				),
+				Str.Order,
+			)
+		Arr.forEach(["web-1", "db-1", "app-1"], (hostName) => {
+			expect([hostName, statesOf("system.cpu.utilization", "gauge", hostName)]).toEqual([
+				hostName,
+				["idle", "user"],
+			])
+			expect([hostName, statesOf("system.memory.usage", "sum", hostName)]).toEqual([hostName, ["used"]])
+		})
 	})
 
 	test("a long window starting on the hour", () => {

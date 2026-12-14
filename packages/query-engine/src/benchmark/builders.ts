@@ -3589,7 +3589,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				CH.podGaugeTimeseriesQuery({
 					podName: "api-7d9f8b6c5-x2n4k",
 					namespace: "backend",
-					metricName: "k8s.pod.cpu.utilization",
+					metricName: "k8s.pod.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
@@ -3629,7 +3629,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			CH.compileUnsafe(
 				CH.nodeGaugeTimeseriesQuery({
 					nodeName: "ip-10-0-1-42.ec2.internal",
-					metricName: "k8s.node.cpu.utilization",
+					metricName: "k8s.node.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
@@ -3644,7 +3644,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					kind: "deployment",
 					workloadName: "api",
 					namespace: "backend",
-					metricName: "k8s.pod.cpu.utilization",
+					metricName: "k8s.pod.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
