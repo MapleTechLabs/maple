@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { type Component, Mount, UiSchema, type View } from "effect/ui"
+import { Mount, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema, Stream } from "effect"
 import {
@@ -547,8 +547,5 @@ export interface ComboboxViewParts extends ComboboxPartsState {
 	readonly clearSelection: View.Part<"button", []>
 	readonly clearInput: View.Part<"button", []>
 }
-
-/** The values and parts a `Combobox` hands its consumer's closure. */
-export type ComboboxParts = Component.Headless.Parts<typeof Combobox>
 
 export type { PopupPhase }

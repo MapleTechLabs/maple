@@ -514,11 +514,3 @@ export const Flamegraph = FlamegraphDef.make({
 	},
 	view: (h, model) => FlamegraphView(h, h.props, model),
 })
-
-/** The flamegraph drawn at a given Model (zoomed into a span): tests and lab stills. */
-export const flamegraphProbe = (model: FlamegraphModel) =>
-	FlamegraphDef.make({
-		init: () => model,
-		update: ($) => $.model,
-		view: (h, current) => FlamegraphView(h, h.props, current),
-	})

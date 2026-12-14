@@ -25,7 +25,6 @@ import { Panel, PanelBody, PanelHeader } from "../../kit/Panel"
 import { ScrollArea } from "../../kit/ScrollArea"
 import { VStack } from "../../kit/Stack"
 import { TabsView } from "../../kit/Tabs"
-import { focusToggleGroupItem } from "../../kit/ToggleGroup"
 import { Tooltip, TooltipPortal } from "../../kit/Tooltip"
 import type { IconName } from "../../kit/icon.helpers"
 import { LogRecord } from "../../kit/logs/log-row-view"
@@ -560,7 +559,3 @@ export const LogSheet = LogSheetDef.make({
 	},
 	view: (h, model) => LogSheetBody(h, model, h.props, h.queries, h.slots.infrastructure),
 })
-
-/** Focus for an arrow key on the context scope toggle (`ToggleGroup`'s roving focus). */
-export const focusContextScope = (index: number) =>
-	focusToggleGroupItem("Context scope", index, LogSheetMessage.PressedContextScopeArrow({ index }))

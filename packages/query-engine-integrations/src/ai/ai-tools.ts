@@ -693,26 +693,6 @@ export const aiToolErrorsRowSchema = Schema.Struct({
 	trend: Schema.Record(Schema.String, CHNumber),
 })
 
-/**
- * The Errors table: every group this tool failed with, most failed calls first.
- *
- * The message and the type are the group's most RECENT, not an arbitrary
- * one's — a group's raw texts differ by exactly what the redactions masked (an
- * array index, a number), and the latest is the one a reader is about to go and
- * look at. `variants` is how many raw texts the group folded.
- *
- * `callsSince` is what "stopped" is measured against: the calls of the selection
- * newer than the group's latest failure, failed or not. It is why the scan is
- * every call of the tool rather than its failures alone — each call is numbered
- * from the newest (`row_number`), and a group's count is the number of its own
- * newest failure. The toolbar's failing-only switch is dropped for the same
- * reason: it would leave nothing to count.
- *
- * `trend` is the group's failures per `bucketSeconds`, keyed by the same ISO
- * bucket the chart reads; a bucket with none is absent.
- */
-export type AiToolErrorsOutput = typeof aiToolErrorsRowSchema.Type
-
 export function aiToolErrorsQuery(opts: AiToolErrorsOpts = {}) {
 	// Column names differ from the aliases below (`callErrorType`, `failureMessage`):
 	// an aggregate aliased to its own input's name would read itself.
@@ -761,9 +741,6 @@ export const aiToolErrorSessionsRowSchema = Schema.Struct({
 	lastSeen: Schema.String,
 })
 
-/** The modal's sessions list: which sessions hit this group, and how often. */
-export type AiToolErrorSessionsOutput = typeof aiToolErrorSessionsRowSchema.Type
-
 export function aiToolErrorSessionsQuery(opts: AiToolErrorsOpts = {}) {
 	return failingToolCalls(opts)
 		.select(($) => ({
@@ -787,9 +764,6 @@ export const aiToolErrorVariantsRowSchema = Schema.Struct({
 	lastSeen: Schema.String,
 })
 
-/** The raw messages one group folded — `[0]`, `[1]` and `[2]` of one missing key. */
-export type AiToolErrorVariantsOutput = typeof aiToolErrorVariantsRowSchema.Type
-
 export function aiToolErrorVariantsQuery(opts: AiToolErrorsOpts = {}) {
 	return failingToolCalls(opts)
 		.select(($) => ({
@@ -809,13 +783,6 @@ export const aiToolErrorBreakdownRowSchema = Schema.Struct({
 	service: Schema.String,
 	calls: CHNumber,
 })
-
-/**
- * Where a group happens: its failed calls per model and service, as pairs. The
- * page folds them into one list per dimension — counts add, so the fold is
- * exact — which is one scan where two groupings would be two.
- */
-export type AiToolErrorBreakdownOutput = typeof aiToolErrorBreakdownRowSchema.Type
 
 export function aiToolErrorBreakdownQuery(opts: AiToolErrorsOpts = {}) {
 	return failingToolCalls(opts, true)
@@ -844,16 +811,6 @@ export const aiToolErrorOccurrencesRowSchema = Schema.Struct({
 	message: Schema.String,
 	durationNs: CHNumber,
 })
-
-/**
- * The modal's samples, step one: one page of a group's failed calls, newest
- * first.
- *
- * Everything the row states about the failure and its session is here; what it
- * was called with and what came back is {@link aiToolErrorPayloadsQuery}, which
- * this page's rows bound. A page of zero samples therefore runs no span read.
- */
-export type AiToolErrorOccurrencesOutput = typeof aiToolErrorOccurrencesRowSchema.Type
 
 export function aiToolErrorOccurrencesQuery(opts: AiToolErrorsOpts = {}) {
 	const before = opts.before
@@ -1067,8 +1024,6 @@ export const aiToolDescriptionRowSchema = Schema.Struct({
 	/** `''` where no call of the window stamped one. */
 	description: Schema.String,
 })
-
-export type AiToolDescriptionOutput = typeof aiToolDescriptionRowSchema.Type
 
 /**
  * The latest non-empty description one tool stamped in the window.

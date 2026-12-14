@@ -10,16 +10,9 @@ export {
 	planetscaleGaugesSQL,
 	planetscaleStorageRowSchema,
 	planetscaleStorageSQL,
-	type PlanetScaleBranchConnectionsOutput,
-	type PlanetScaleBranchStatsOutput,
-	type PlanetScaleBranchStorageOutput,
 	type PlanetScaleConnectionsOutput,
 	type PlanetScaleDatabaseStatsOutput,
 	type PlanetScaleStorageOutput,
 } from "./planetscale-map"
 
-export {
-	planetscaleBranchInfraTimeseriesSQL,
-	planetscaleInfraTimeseriesSQL,
-	type PlanetScaleInfraTimeseriesOutput,
-} from "./planetscale-infra"
+export { planetscaleBranchInfraTimeseriesSQL, planetscaleInfraTimeseriesSQL } from "./planetscale-infra"

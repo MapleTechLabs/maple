@@ -107,8 +107,6 @@ export const PACKAGE_MANAGERS = [
 
 export const SETUP_TAB_VALUES = ["install", "instrument", "agent"] as const
 
-export const PACKAGE_TAB_VALUES = Arr.map(PACKAGE_MANAGERS, (pm) => pm.id)
-
 export type InstructionsDocs = Readonly<{ label: string; page: DocsPage }>
 
 /** The agent marks "Build with your agent" shows. */

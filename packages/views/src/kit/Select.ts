@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { type Component, Mount, UiSchema, type View } from "effect/ui"
+import { Mount, UiSchema, type View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr, Option, Schema, Stream } from "effect"
@@ -445,9 +445,6 @@ export interface SelectViewParts extends SelectPartsState {
 	readonly list: View.Part<"div", []>
 	readonly option: View.Part<"div", [index: number, option: SelectOption]>
 }
-
-/** The values and parts a `Select` hands its consumer's closure. */
-export type SelectParts = Component.Headless.Parts<typeof Select>
 
 /** The popup sits over the trigger (`data-side="none"`), unless the caller anchors it below. */
 const sideOf = (select: SelectViewParts, alignsItem: boolean | undefined): string =>

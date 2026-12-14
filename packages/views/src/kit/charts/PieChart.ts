@@ -27,7 +27,7 @@ import { LegendRow, StatsLegend } from "./PlotLegend"
 // The query-builder pie chart (Effect UI), as `../../charts/pie-chart`: the pie or donut, its chip
 // legend below or its stats table beside it once the card is measured wide, and the donut's total.
 
-export { type PieChartInputs, pieChartTokens } from "../../charts/pie-chart"
+export { type PieChartInputs } from "../../charts/pie-chart"
 
 type PieSlice = Extract<ChartTooltip, { readonly _tag: "PieSlice" }>
 

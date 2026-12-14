@@ -248,14 +248,6 @@ export const TraceFlow = TraceFlowDef.make({
 	view: (h, model) => TraceFlowView(h, model, h.props),
 })
 
-/** The flow drawn at a given Model (a measured, panned or hovered canvas): tests and lab stills. */
-export const traceFlowProbe = (model: TraceFlowModel) =>
-	TraceFlowDef.make({
-		init: () => model,
-		update: ($) => $.model,
-		view: (h, current) => TraceFlowView(h, current, h.props),
-	})
-
 /** The flow for a Model and its props: the component's view. */
 const TraceFlowView = (h: H, model: TraceFlowModel, props: TraceFlowProps) => {
 	const graph = flowGraphOf(props)

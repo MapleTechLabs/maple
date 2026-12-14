@@ -230,19 +230,6 @@ export type ContextMenuViewOptions<M> = Readonly<{
 	className?: string | undefined
 }>
 
-/** The trigger area before a menu exists (rows that mount one lazily); chain the events that create it. */
-export const ContextMenuIdleTrigger = <M, const C extends View.Children<M>>(
-	h: Html.H<M>,
-	options: Readonly<{ className?: string | undefined }>,
-	children: C,
-) =>
-	h.div
-		.attrs({
-			class: cn(contextMenuTriggerStyles, options.className),
-			"data-slot": "context-menu-trigger",
-		})
-		.children(children)
-
 /** The trigger area, with the menu's portal as its last child while open (raised to the top layer). */
 export const ContextMenuView = <M>(
 	h: Html.H<M>,

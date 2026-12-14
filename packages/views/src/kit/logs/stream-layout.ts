@@ -1,29 +1,6 @@
 import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
-import type { Density } from "./viewer"
 
-// The logs stream's layout inputs and pinned column labels, shared by the kit stream and its tests.
-
-export interface ViewInputs {
-	readonly wrap: boolean
-	readonly density: Density
-	readonly pinnedColumns: ReadonlyArray<string>
-	/** Body search, marked in every message. */
-	readonly searchText: string | undefined
-	/** The zone the times are in, named on the Time column. */
-	readonly timeZone: string
-	readonly isWaiting: boolean
-	/** The list footer's count line, formatted by the parent (it is locale-dependent). */
-	readonly footerText: string
-	/** Adds "Filter in" / "Filter out" to the attribute card. */
-	readonly canFilter: boolean
-	/**
-	 * The parent renders the stream's box (with its toolbar before the stream, as on
-	 * /logs); the stream's own root is then `display: contents`.
-	 */
-	readonly isBare?: boolean
-	/** The row the detail sheet shows. */
-	readonly selectedIndex?: number | undefined
-}
+// Log stream navigation, virtual rows and pinned column labels.
 
 const GENERIC_SEGMENTS = new Set(["name", "id", "value", "type"])
 

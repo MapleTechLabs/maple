@@ -220,12 +220,6 @@ export interface SloGroupQueryOpts {
 	readonly sli: SloSli
 }
 
-export const sloTotalsByServiceRowSchema = Schema.Struct({
-	serviceName: Schema.String,
-	environment: Schema.String,
-	...sloTotalsRowSchema.fields,
-})
-
 /** `sloTotalsQuery` for many services in one read: the SLOs tab sums the rows each SLO counts. */
 export function sloTotalsByServiceQuery(opts: SloGroupQueryOpts) {
 	return sloBuckets({ serviceNames: opts.serviceNames, environments: [], sli: opts.sli }, "window")
