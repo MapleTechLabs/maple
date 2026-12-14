@@ -232,7 +232,7 @@ describe("hostNetworkTimeseriesQuery", () => {
 
 	it("leaves out loopback, under any spelling of the interface", () => {
 		expect(sql).toContain(
-			"coalesce(nullIf(metrics_sum.Attributes['network.interface.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device'])) NOT IN ('lo', 'lo0')",
+			"coalesce(nullIf(metrics_sum.Attributes['network.interface.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']))) NOT IN ('lo', 'lo0')",
 		)
 	})
 
@@ -280,7 +280,7 @@ describe("listPodsQuery", () => {
 			)
 		}
 		expect(sql).toContain(
-			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')",
+			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')",
 		)
 	})
 
@@ -431,7 +431,7 @@ describe("listPodsSummaryQuery", () => {
 	it("reads the same metric set as the list", () => {
 		const { sql } = compileUnsafe(listPodsSummaryQuery({}), baseParams)
 		expect(sql).toContain(
-			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')",
+			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')",
 		)
 	})
 
@@ -490,8 +490,16 @@ describe("podRestartsQuery", () => {
 		const { sql } = compileUnsafe(podRestartsQuery({}), baseParams)
 		expect(sql).toContain("OrgId = 'org_1'")
 		expect(sql).toContain(
-			"greatest(argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) - argMin(metrics_gauge.Value, metrics_gauge.TimeUnix), 0)",
+			"greatest(argMax(infra_points.Value, infra_points.TimeUnix) - argMin(infra_points.Value, infra_points.TimeUnix), 0)",
 		)
+		for (const table of ["metrics_sum", "metrics_gauge"]) {
+			expect(sql).toContain(
+				`${table}.MetricName IN ('k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count')`,
+			)
+			expect(sql).toContain(
+				`transform(${table}.MetricName, ['k8s.container.restart.count', 'k8s.container.restart_count'], ['k8s.container.restarts', 'k8s.container.restarts'], ${table}.MetricName) AS MetricName`,
+			)
+		}
 		expect(sql).toMatch(/GROUP BY podName, namespace, containerName/)
 		expect(sql).not.toMatch(/__PARAM_\w+__/)
 	})
@@ -534,13 +542,14 @@ describe("listNodesQuery", () => {
 	it("joins kubelet usage with k8s_cluster allocatable capacity", () => {
 		const { sql } = compileUnsafe(listNodesQuery({}), baseParams)
 		expect(sql).toContain(
-			"MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory')",
+			"MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')",
+		)
+		expect(sql).toContain("FROM metrics_sum")
+		expect(sql).toContain(
+			"ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable",
 		)
 		expect(sql).toContain(
-			"ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable",
-		)
-		expect(sql).toContain(
-			"ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable",
+			"ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable",
 		)
 		expect(sql).toMatch(
 			/k8s\.node\.cpu\.usage'\), 0\), 0\) \/ ifNotFinite\(maxIf\([^)]*'k8s\.node\.allocatable_cpu'\), 0\)[^\n]*AS cpuUtilization/,
@@ -553,13 +562,13 @@ describe("listNodesQuery", () => {
 	it("reads string attributes from whichever receiver set them", () => {
 		const { sql } = compileUnsafe(listNodesQuery({}), baseParams)
 		expect(sql).toContain(
-			"anyIf(metrics_gauge.ResourceAttributes['k8s.kubelet.version'], metrics_gauge.ResourceAttributes['k8s.kubelet.version'] != '') AS kubeletVersion",
+			"anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version'), arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version') != '') AS kubeletVersion",
 		)
 	})
 
 	it("drops nodes that only k8s_cluster reports", () => {
 		const { sql } = compileUnsafe(listNodesQuery({}), baseParams)
-		expect(sql).toContain("HAVING countIf(metrics_gauge.MetricName = 'k8s.node.cpu.usage') > 0")
+		expect(sql).toContain("HAVING countIf(infra_points.MetricName = 'k8s.node.cpu.usage') > 0")
 	})
 
 	it("applies cluster/environment array filters", () => {
@@ -594,7 +603,9 @@ describe("nodeGaugeTimeseriesQuery", () => {
 			}),
 			baseParams,
 		)
-		expect(sql).toContain("MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory')")
+		expect(sql).toContain(
+			"MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')",
+		)
 		expect(sql).toMatch(
 			/working_set'\), 0\), 0\) \/ ifNotFinite\(maxIf\([^)]*'k8s\.node\.allocatable_memory'\), 0\), 0\), 0\) AS avgValue/,
 		)
@@ -766,17 +777,24 @@ describe("infra rows decode timestamps to DateTime.Utc", () => {
 		listPodsQuery: () => compile(listPodsQuery(), baseParams),
 		podDetailSummaryQuery: () => compile(podDetailSummaryQuery({ podName: "p" }), baseParams),
 		podGaugeTimeseriesQuery: () =>
-			compile(podGaugeTimeseriesQuery({ podName: "p", metricName: "m" }), baseParams),
+			compile(podGaugeTimeseriesQuery({ podName: "p", metricName: "k8s.pod.cpu.usage" }), baseParams),
 		listNodesQuery: () => compile(listNodesQuery(), baseParams),
 		nodeDetailSummaryQuery: () => compile(nodeDetailSummaryQuery({ nodeName: "n" }), baseParams),
 		nodeGaugeTimeseriesQuery: () =>
-			compile(nodeGaugeTimeseriesQuery({ nodeName: "n", metricName: "m" }), baseParams),
+			compile(
+				nodeGaugeTimeseriesQuery({ nodeName: "n", metricName: "k8s.node.cpu.usage" }),
+				baseParams,
+			),
 		listWorkloadsQuery: () => compile(listWorkloadsQuery({ kind: "deployment" }), baseParams),
 		workloadDetailSummaryQuery: () =>
 			compile(workloadDetailSummaryQuery({ kind: "deployment", workloadName: "w" }), baseParams),
 		workloadGaugeTimeseriesQuery: () =>
 			compile(
-				workloadGaugeTimeseriesQuery({ kind: "deployment", workloadName: "w", metricName: "m" }),
+				workloadGaugeTimeseriesQuery({
+					kind: "deployment",
+					workloadName: "w",
+					metricName: "k8s.pod.cpu.usage",
+				}),
 				baseParams,
 			),
 	}

@@ -3417,7 +3417,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:hostNetworkTimeseriesQuery:default  [abd89a92]
+-- builder:infra:hostNetworkTimeseriesQuery:default  [5e839879]
 SELECT
           series_rates.bucket AS bucket,
           series_rates.direction AS attributeValue,
@@ -3439,7 +3439,7 @@ SELECT
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
           AND metrics_sum.MetricName = 'system.network.io'
-          AND coalesce(nullIf(metrics_sum.Attributes['network.interface.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device'])) NOT IN ('lo', 'lo0')) AS deltas
+          AND coalesce(nullIf(metrics_sum.Attributes['network.interface.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']))) NOT IN ('lo', 'lo0')) AS deltas
         WHERE deltas.TimeUnix >= '2026-01-01 10:30:00'
           AND deltas.elapsedSeconds > 0
         GROUP BY bucket, direction, series) AS series_rates
@@ -4403,36 +4403,56 @@ SELECT
         ORDER BY lastSeen DESC, hostName ASC
         FORMAT JSON
 
--- builder:infra:listNodesQuery:default  [6fe8973a]
+-- builder:infra:listNodesQuery:default  [34e90265]
 SELECT
-          metrics_gauge.ResourceAttributes['k8s.node.name'] AS nodeName,
-          anyIf(metrics_gauge.ResourceAttributes['k8s.node.uid'], metrics_gauge.ResourceAttributes['k8s.node.uid'] != '') AS nodeUid,
-          anyIf(metrics_gauge.ResourceAttributes['k8s.cluster.name'], metrics_gauge.ResourceAttributes['k8s.cluster.name'] != '') AS clusterName,
-          anyIf(coalesce(nullIf(metrics_gauge.ResourceAttributes['deployment.environment.name'], ''), metrics_gauge.ResourceAttributes['deployment.environment']), coalesce(nullIf(metrics_gauge.ResourceAttributes['deployment.environment.name'], ''), metrics_gauge.ResourceAttributes['deployment.environment']) != '') AS environment,
-          anyIf(metrics_gauge.ResourceAttributes['k8s.kubelet.version'], metrics_gauge.ResourceAttributes['k8s.kubelet.version'] != '') AS kubeletVersion,
-          max(metrics_gauge.TimeUnix) AS lastSeen,
-          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.cpu.usage'), 0), 0) AS cpuUsage,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable,
-          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.cpu.usage'), 0), 0) / ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_cpu'), 0), 0), 0) AS cpuUtilization,
-          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.memory.working_set'), 0), 0) AS memoryUsage,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable,
-          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS memoryUtilization,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.uptime'), 0) AS uptime
+          arrayElement(infra_points.ResourceAttributes, 'k8s.node.name') AS nodeName,
+          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid'), arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid') != '') AS nodeUid,
+          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name'), arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name') != '') AS clusterName,
+          anyIf(coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'deployment.environment.name'), ''), arrayElement(infra_points.ResourceAttributes, 'deployment.environment')), coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'deployment.environment.name'), ''), arrayElement(infra_points.ResourceAttributes, 'deployment.environment')) != '') AS environment,
+          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version'), arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version') != '') AS kubeletVersion,
+          max(infra_points.TimeUnix) AS lastSeen,
+          ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.cpu.usage'), 0), 0) AS cpuUsage,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable,
+          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.cpu.usage'), 0), 0) / ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_cpu'), 0), 0), 0) AS cpuUtilization,
+          ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.memory.working_set'), 0), 0) AS memoryUsage,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable,
+          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS memoryUtilization,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.uptime'), 0) AS uptime
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          transform(metrics_sum.MetricName, ['k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_cpu', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_sum.MetricName) AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_cpu', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.node.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
-          AND metrics_gauge.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory')
+) AS infra_points
         GROUP BY nodeName
-        HAVING countIf(metrics_gauge.MetricName = 'k8s.node.cpu.usage') > 0
+        HAVING countIf(infra_points.MetricName = 'k8s.node.cpu.usage') > 0
         ORDER BY lastSeen DESC
         LIMIT 200
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:default  [9616d705]
+-- builder:infra:listPodsQuery:default  [4dc14d73]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -4487,7 +4507,7 @@ SELECT
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', infra_metrics_hourly.Resource['k8s.pod.name'], 'k8s.namespace.name', infra_metrics_hourly.Resource['k8s.namespace.name'], 'k8s.node.name', infra_metrics_hourly.Resource['k8s.node.name'], 'k8s.cluster.name', infra_metrics_hourly.Resource['k8s.cluster.name'], 'deployment.environment', infra_metrics_hourly.Resource['deployment.environment'], 'deployment.environment.name', infra_metrics_hourly.Resource['deployment.environment.name'], 'k8s.deployment.name', infra_metrics_hourly.Resource['k8s.deployment.name'], 'k8s.statefulset.name', infra_metrics_hourly.Resource['k8s.statefulset.name'], 'k8s.daemonset.name', infra_metrics_hourly.Resource['k8s.daemonset.name'], 'k8s.job.name', infra_metrics_hourly.Resource['k8s.job.name'], 'k8s.pod.qos_class', infra_metrics_hourly.Resource['k8s.pod.qos_class'], 'k8s.pod.uid', infra_metrics_hourly.Resource['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -4504,15 +4524,40 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4529,7 +4574,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -4543,7 +4588,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:rawTier  [c6200fe0]
+-- builder:infra:listPodsQuery:rawTier  [ceda56fb]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -4598,7 +4643,31 @@ SELECT
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores
         FROM (
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4615,7 +4684,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
@@ -4628,7 +4697,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:scopedFiltered  [ee0b4230]
+-- builder:infra:listPodsQuery:scopedFiltered  [54d1bcec]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -4683,7 +4752,7 @@ SELECT
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', infra_metrics_hourly.Resource['k8s.pod.name'], 'k8s.namespace.name', infra_metrics_hourly.Resource['k8s.namespace.name'], 'k8s.node.name', infra_metrics_hourly.Resource['k8s.node.name'], 'k8s.cluster.name', infra_metrics_hourly.Resource['k8s.cluster.name'], 'deployment.environment', infra_metrics_hourly.Resource['deployment.environment'], 'deployment.environment.name', infra_metrics_hourly.Resource['deployment.environment.name'], 'k8s.deployment.name', infra_metrics_hourly.Resource['k8s.deployment.name'], 'k8s.statefulset.name', infra_metrics_hourly.Resource['k8s.statefulset.name'], 'k8s.daemonset.name', infra_metrics_hourly.Resource['k8s.daemonset.name'], 'k8s.job.name', infra_metrics_hourly.Resource['k8s.job.name'], 'k8s.pod.qos_class', infra_metrics_hourly.Resource['k8s.pod.qos_class'], 'k8s.pod.uid', infra_metrics_hourly.Resource['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -4700,8 +4769,8 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
@@ -4711,7 +4780,35 @@ SELECT
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND positionCaseInsensitive(metrics_sum.ResourceAttributes['k8s.pod.name'], 'checkout') > 0
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] NOT IN ('node-a')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4728,7 +4825,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -4746,7 +4843,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsSummaryQuery:filtered  [64e48952]
+-- builder:infra:listPodsSummaryQuery:filtered  [844da0f2]
 SELECT
           countIf(pods.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS livePods,
           countIf(pods.lastSeen < '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS endedPods,
@@ -4761,7 +4858,7 @@ SELECT
           sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.cpu_limit_utilization', 'k8s.pod.memory_limit_utilization')) AS limitSamples
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', infra_metrics_hourly.Resource['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -4778,8 +4875,8 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
@@ -4788,7 +4885,34 @@ SELECT
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_sum.ResourceAttributes['k8s.cluster.name'] IN ('eu-1')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4805,7 +4929,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -4817,7 +4941,7 @@ SELECT
         GROUP BY podName) AS pods
         FORMAT JSON
 
--- builder:infra:listPodsSummaryQuery:rawTier  [ad986229]
+-- builder:infra:listPodsSummaryQuery:rawTier  [6b80e31a]
 SELECT
           countIf(pods.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS livePods,
           countIf(pods.lastSeen < '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS endedPods,
@@ -4832,7 +4956,33 @@ SELECT
           sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.cpu_limit_utilization', 'k8s.pod.memory_limit_utilization')) AS limitSamples
         FROM (
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_sum.ResourceAttributes['k8s.cluster.name'] IN ('eu-1')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4849,7 +4999,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
@@ -4860,7 +5010,7 @@ SELECT
         GROUP BY podName) AS pods
         FORMAT JSON
 
--- builder:infra:listWorkloadsQuery:deployments  [a71fdb2e]
+-- builder:infra:listWorkloadsQuery:deployments  [7fe9b2dd]
 SELECT
           workloads.workloadName AS workloadName,
           workloads.namespace AS namespace,
@@ -4920,7 +5070,7 @@ SELECT
           min(workload_partials.PositiveFloor) AS positiveFloor
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.container.restarts', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.deployment.available'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', infra_metrics_hourly.Resource['k8s.deployment.name'], 'k8s.namespace.name', infra_metrics_hourly.Resource['k8s.namespace.name'], 'k8s.cluster.name', infra_metrics_hourly.Resource['k8s.cluster.name'], 'k8s.pod.uid', infra_metrics_hourly.Resource['k8s.pod.uid'], 'k8s.container.name', infra_metrics_hourly.Resource['k8s.container.name'], 'k8s.container.status.last_terminated_reason', infra_metrics_hourly.Resource['k8s.container.status.last_terminated_reason'], 'deployment.environment', infra_metrics_hourly.Resource['deployment.environment'], 'deployment.environment.name', infra_metrics_hourly.Resource['deployment.environment.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -4937,8 +5087,8 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.desired', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.available', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.deployment.name'] != ''
@@ -4946,7 +5096,33 @@ SELECT
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.container.restarts', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.deployment.available'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'k8s.container.name', ResourceAttributes['k8s.container.name'], 'k8s.container.status.last_terminated_reason', ResourceAttributes['k8s.container.status.last_terminated_reason'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.desired', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.available', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.container.restarts', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.deployment.available'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'k8s.container.name', ResourceAttributes['k8s.container.name'], 'k8s.container.status.last_terminated_reason', ResourceAttributes['k8s.container.status.last_terminated_reason'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4963,7 +5139,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.desired', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.available', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -4978,7 +5154,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listWorkloadsQuery:rawTier  [4376c9e9]
+-- builder:infra:listWorkloadsQuery:rawTier  [7bf4cb8b]
 SELECT
           workloads.workloadName AS workloadName,
           workloads.namespace AS namespace,
@@ -5038,7 +5214,32 @@ SELECT
           min(workload_partials.PositiveFloor) AS positiveFloor
         FROM (
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.container.restarts', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.deployment.available'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'k8s.container.name', ResourceAttributes['k8s.container.name'], 'k8s.container.status.last_terminated_reason', ResourceAttributes['k8s.container.status.last_terminated_reason'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.desired', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.available', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.container.restarts', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.deployment.available'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'k8s.container.name', ResourceAttributes['k8s.container.name'], 'k8s.container.status.last_terminated_reason', ResourceAttributes['k8s.container.status.last_terminated_reason'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -5055,7 +5256,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.desired', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.available', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] != ''
@@ -5069,29 +5270,51 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:nodeDetailSummaryQuery:default  [4048ad5b]
+-- builder:infra:nodeDetailSummaryQuery:default  [97dd6c67]
 SELECT
-          metrics_gauge.ResourceAttributes['k8s.node.name'] AS nodeName,
-          anyIf(metrics_gauge.ResourceAttributes['k8s.node.uid'], metrics_gauge.ResourceAttributes['k8s.node.uid'] != '') AS nodeUid,
-          anyIf(metrics_gauge.ResourceAttributes['k8s.kubelet.version'], metrics_gauge.ResourceAttributes['k8s.kubelet.version'] != '') AS kubeletVersion,
-          anyIf(coalesce(nullIf(metrics_gauge.ResourceAttributes['container.runtime.name'], ''), metrics_gauge.ResourceAttributes['container.runtime']), coalesce(nullIf(metrics_gauge.ResourceAttributes['container.runtime.name'], ''), metrics_gauge.ResourceAttributes['container.runtime']) != '') AS containerRuntime,
-          argMax(metrics_gauge.ResourceAttributes['maple_source_id'], metrics_gauge.TimeUnix) AS sourceId,
-          min(metrics_gauge.TimeUnix) AS firstSeen,
-          max(metrics_gauge.TimeUnix) AS lastSeen,
-          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.cpu.usage'), 0), 0) AS cpuUsage,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable,
-          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.cpu.usage'), 0), 0) / ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_cpu'), 0), 0), 0) AS cpuUtilization,
-          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.memory.working_set'), 0), 0) AS memoryUsage,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable,
-          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS memoryUtilization,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.uptime'), 0) AS uptime
+          arrayElement(infra_points.ResourceAttributes, 'k8s.node.name') AS nodeName,
+          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid'), arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid') != '') AS nodeUid,
+          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version'), arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version') != '') AS kubeletVersion,
+          anyIf(coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'container.runtime.name'), ''), arrayElement(infra_points.ResourceAttributes, 'container.runtime')), coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'container.runtime.name'), ''), arrayElement(infra_points.ResourceAttributes, 'container.runtime')) != '') AS containerRuntime,
+          argMax(arrayElement(infra_points.ResourceAttributes, 'maple_source_id'), infra_points.TimeUnix) AS sourceId,
+          min(infra_points.TimeUnix) AS firstSeen,
+          max(infra_points.TimeUnix) AS lastSeen,
+          ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.cpu.usage'), 0), 0) AS cpuUsage,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable,
+          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.cpu.usage'), 0), 0) / ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_cpu'), 0), 0), 0) AS cpuUtilization,
+          ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.memory.working_set'), 0), 0) AS memoryUsage,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable,
+          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS memoryUtilization,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.uptime'), 0) AS uptime
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          transform(metrics_sum.MetricName, ['k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_cpu', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_sum.MetricName) AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_cpu', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
-          AND metrics_gauge.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory')
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+) AS infra_points
         GROUP BY nodeName
         FORMAT JSON
 
@@ -5145,39 +5368,83 @@ SELECT
         LIMIT 50
 FORMAT JSON
 
--- builder:infra:nodeGaugeTimeseriesQuery:default  [17477b3b]
+-- builder:infra:nodeGaugeTimeseriesQuery:default  [0f484091]
 SELECT
-          toStartOfInterval(metrics_gauge.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
           '' AS attributeValue,
-          avg(metrics_gauge.Value) AS avgValue
+          avg(infra_points.Value) AS avgValue
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          metrics_sum.MetricName AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.node.cpu.usage')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          metrics_gauge.MetricName AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.node.cpu.usage')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
-          AND metrics_gauge.MetricName = 'k8s.node.cpu.utilization'
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+) AS infra_points
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:nodeGaugeTimeseriesQuery:utilization  [f4c7789a]
+-- builder:infra:nodeGaugeTimeseriesQuery:utilization  [d08c6811]
 SELECT
-          toStartOfInterval(metrics_gauge.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
           '' AS attributeValue,
-          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS avgValue
+          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS avgValue
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          transform(metrics_sum.MetricName, ['k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_sum.MetricName) AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
-          AND metrics_gauge.MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory')
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+) AS infra_points
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:podDetailSummaryQuery:default  [d3d21c0d]
+-- builder:infra:podDetailSummaryQuery:default  [6824d61e]
 SELECT
           arrayElement(pod_partials.Resource, 'k8s.pod.name') AS podName,
           any(arrayElement(pod_partials.Resource, 'k8s.namespace.name')) AS namespace,
@@ -5204,7 +5471,7 @@ SELECT
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0) AS memoryRequestBytes
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', infra_metrics_hourly.Resource['k8s.pod.name'], 'k8s.namespace.name', infra_metrics_hourly.Resource['k8s.namespace.name'], 'k8s.node.name', infra_metrics_hourly.Resource['k8s.node.name'], 'k8s.cluster.name', infra_metrics_hourly.Resource['k8s.cluster.name'], 'deployment.environment', infra_metrics_hourly.Resource['deployment.environment'], 'deployment.environment.name', infra_metrics_hourly.Resource['deployment.environment.name'], 'k8s.deployment.name', infra_metrics_hourly.Resource['k8s.deployment.name'], 'k8s.statefulset.name', infra_metrics_hourly.Resource['k8s.statefulset.name'], 'k8s.daemonset.name', infra_metrics_hourly.Resource['k8s.daemonset.name'], 'k8s.job.name', infra_metrics_hourly.Resource['k8s.job.name'], 'k8s.pod.qos_class', infra_metrics_hourly.Resource['k8s.pod.qos_class'], 'k8s.pod.uid', infra_metrics_hourly.Resource['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type'], 'k8s.pod.start_time', infra_metrics_hourly.Resource['k8s.pod.start_time'], 'maple_source_id', infra_metrics_hourly.Resource['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -5221,8 +5488,8 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] = 'checkout-7d9f'
@@ -5230,7 +5497,33 @@ SELECT
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type'], 'k8s.pod.start_time', ResourceAttributes['k8s.pod.start_time'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = 'checkout-7d9f'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'prod'
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type'], 'k8s.pod.start_time', ResourceAttributes['k8s.pod.start_time'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -5247,7 +5540,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -5258,7 +5551,7 @@ SELECT
         GROUP BY podName
         FORMAT JSON
 
--- builder:infra:podDetailSummaryQuery:rawTier  [1e7f1613]
+-- builder:infra:podDetailSummaryQuery:rawTier  [abc5c6c3]
 SELECT
           arrayElement(pod_partials.Resource, 'k8s.pod.name') AS podName,
           any(arrayElement(pod_partials.Resource, 'k8s.namespace.name')) AS namespace,
@@ -5285,7 +5578,32 @@ SELECT
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0) AS memoryRequestBytes
         FROM (
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type'], 'k8s.pod.start_time', ResourceAttributes['k8s.pod.start_time'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = 'checkout-7d9f'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'prod'
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type'], 'k8s.pod.start_time', ResourceAttributes['k8s.pod.start_time'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -5302,7 +5620,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = 'checkout-7d9f'
@@ -5464,64 +5782,125 @@ SELECT
         LIMIT 10
 FORMAT JSON
 
--- builder:infra:podGaugeTimeseriesQuery:default  [17477b3b]
+-- builder:infra:podGaugeTimeseriesQuery:default  [e0786e9d]
 SELECT
-          toStartOfInterval(metrics_gauge.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
           '' AS attributeValue,
-          avg(metrics_gauge.Value) AS avgValue
+          avg(infra_points.Value) AS avgValue
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          metrics_sum.MetricName AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = 'api-7d9f8b6c5-x2n4k'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'backend'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          metrics_gauge.MetricName AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = 'api-7d9f8b6c5-x2n4k'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'backend'
-          AND metrics_gauge.MetricName = 'k8s.pod.cpu.utilization'
+) AS infra_points
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:podRestartsQuery:default  [b489a972]
+-- builder:infra:podRestartsQuery:default  [caf0c9e6]
 SELECT
-          metrics_gauge.ResourceAttributes['k8s.pod.name'] AS podName,
-          metrics_gauge.ResourceAttributes['k8s.namespace.name'] AS namespace,
-          metrics_gauge.ResourceAttributes['k8s.container.name'] AS containerName,
-          ifNotFinite(greatest(argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) - argMin(metrics_gauge.Value, metrics_gauge.TimeUnix), 0), 0) AS restarts,
-          ifNotFinite(argMax(metrics_gauge.Value, metrics_gauge.TimeUnix), 0) AS totalRestarts,
-          argMax(metrics_gauge.ResourceAttributes['k8s.container.status.last_terminated_reason'], metrics_gauge.TimeUnix) AS lastTerminatedReason
+          arrayElement(infra_points.ResourceAttributes, 'k8s.pod.name') AS podName,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.namespace.name') AS namespace,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.container.name') AS containerName,
+          ifNotFinite(greatest(argMax(infra_points.Value, infra_points.TimeUnix) - argMin(infra_points.Value, infra_points.TimeUnix), 0), 0) AS restarts,
+          ifNotFinite(argMax(infra_points.Value, infra_points.TimeUnix), 0) AS totalRestarts,
+          argMax(arrayElement(infra_points.ResourceAttributes, 'k8s.container.status.last_terminated_reason'), infra_points.TimeUnix) AS lastTerminatedReason
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          transform(metrics_sum.MetricName, ['k8s.container.restart.count', 'k8s.container.restart_count'], ['k8s.container.restarts', 'k8s.container.restarts'], metrics_sum.MetricName) AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'backend'
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] = 'api'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.container.restart.count', 'k8s.container.restart_count'], ['k8s.container.restarts', 'k8s.container.restarts'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.MetricName = 'k8s.container.restarts'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'backend'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] = 'api'
+) AS infra_points
         GROUP BY podName, namespace, containerName
         ORDER BY restarts DESC, totalRestarts DESC
         LIMIT 50
         FORMAT JSON
 
--- builder:infra:podRestartsQuery:podNames  [4976b882]
+-- builder:infra:podRestartsQuery:podNames  [0c62fbf2]
 SELECT
-          metrics_gauge.ResourceAttributes['k8s.pod.name'] AS podName,
-          metrics_gauge.ResourceAttributes['k8s.namespace.name'] AS namespace,
-          metrics_gauge.ResourceAttributes['k8s.container.name'] AS containerName,
-          ifNotFinite(greatest(argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) - argMin(metrics_gauge.Value, metrics_gauge.TimeUnix), 0), 0) AS restarts,
-          ifNotFinite(argMax(metrics_gauge.Value, metrics_gauge.TimeUnix), 0) AS totalRestarts,
-          argMax(metrics_gauge.ResourceAttributes['k8s.container.status.last_terminated_reason'], metrics_gauge.TimeUnix) AS lastTerminatedReason
+          arrayElement(infra_points.ResourceAttributes, 'k8s.pod.name') AS podName,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.namespace.name') AS namespace,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.container.name') AS containerName,
+          ifNotFinite(greatest(argMax(infra_points.Value, infra_points.TimeUnix) - argMin(infra_points.Value, infra_points.TimeUnix), 0), 0) AS restarts,
+          ifNotFinite(argMax(infra_points.Value, infra_points.TimeUnix), 0) AS totalRestarts,
+          argMax(arrayElement(infra_points.ResourceAttributes, 'k8s.container.status.last_terminated_reason'), infra_points.TimeUnix) AS lastTerminatedReason
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          transform(metrics_sum.MetricName, ['k8s.container.restart.count', 'k8s.container.restart_count'], ['k8s.container.restarts', 'k8s.container.restarts'], metrics_sum.MetricName) AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] IN ('api-7d9f8b6c5-x2n4k', 'worker-5c8d7f9b4-q7m2p')
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.container.restart.count', 'k8s.container.restart_count'], ['k8s.container.restarts', 'k8s.container.restarts'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.MetricName = 'k8s.container.restarts'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] IN ('api-7d9f8b6c5-x2n4k', 'worker-5c8d7f9b4-q7m2p')
+) AS infra_points
         GROUP BY podName, namespace, containerName
         ORDER BY restarts DESC, totalRestarts DESC
         LIMIT 500
         FORMAT JSON
 
--- builder:infra:workloadDetailSummaryQuery:default  [802a50ec]
+-- builder:infra:workloadDetailSummaryQuery:default  [12142f54]
 SELECT
           arrayElement(workload_partials.Resource, 'k8s.deployment.name') AS workloadName,
           any(arrayElement(workload_partials.Resource, 'k8s.namespace.name')) AS namespace,
@@ -5537,7 +5916,7 @@ SELECT
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', infra_metrics_hourly.Resource['k8s.deployment.name'], 'k8s.namespace.name', infra_metrics_hourly.Resource['k8s.namespace.name'], 'k8s.pod.uid', infra_metrics_hourly.Resource['k8s.pod.uid'], 'maple_source_id', infra_metrics_hourly.Resource['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -5554,8 +5933,8 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.deployment.name'] = 'checkout'
@@ -5563,7 +5942,33 @@ SELECT
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] = 'checkout'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'prod'
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -5580,7 +5985,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -5591,7 +5996,7 @@ SELECT
         GROUP BY workloadName
         FORMAT JSON
 
--- builder:infra:workloadDetailSummaryQuery:rawTier  [b7eee288]
+-- builder:infra:workloadDetailSummaryQuery:rawTier  [7af7701f]
 SELECT
           arrayElement(workload_partials.Resource, 'k8s.deployment.name') AS workloadName,
           any(arrayElement(workload_partials.Resource, 'k8s.namespace.name')) AS namespace,
@@ -5607,7 +6012,32 @@ SELECT
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes
         FROM (
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] = 'checkout'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'prod'
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -5624,7 +6054,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] = 'checkout'
@@ -5711,34 +6141,74 @@ SELECT
         LIMIT 10
 FORMAT JSON
 
--- builder:infra:workloadGaugeTimeseriesQuery:default  [17477b3b]
+-- builder:infra:workloadGaugeTimeseriesQuery:default  [e0786e9d]
 SELECT
-          toStartOfInterval(metrics_gauge.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
           '' AS attributeValue,
-          avg(metrics_gauge.Value) AS avgValue
+          avg(infra_points.Value) AS avgValue
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          metrics_sum.MetricName AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] = 'api'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'backend'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          metrics_gauge.MetricName AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] = 'api'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'backend'
-          AND metrics_gauge.MetricName = 'k8s.pod.cpu.utilization'
+) AS infra_points
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:workloadGaugeTimeseriesQuery:groupedByPod  [c5c669fe]
+-- builder:infra:workloadGaugeTimeseriesQuery:groupedByPod  [fc34bf75]
 SELECT
-          toStartOfInterval(metrics_gauge.TimeUnix, INTERVAL 300 SECOND) AS bucket,
-          metrics_gauge.ResourceAttributes['k8s.pod.name'] AS attributeValue,
-          avg(metrics_gauge.Value) AS avgValue
+          toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.pod.name') AS attributeValue,
+          avg(infra_points.Value) AS avgValue
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          metrics_sum.MetricName AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.memory.usage')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.statefulset.name'] = 'clickhouse'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'data'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          metrics_gauge.MetricName AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.memory.usage')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.statefulset.name'] = 'clickhouse'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'data'
-          AND metrics_gauge.MetricName = 'k8s.pod.memory.usage'
+) AS infra_points
         GROUP BY bucket, attributeValue
         ORDER BY bucket ASC
         FORMAT JSON
@@ -11394,7 +11864,7 @@ ORDER BY metricServiceName ASC, metricName ASC
 LIMIT 10000
 FORMAT JSON
 
--- builder:service-infra:serviceWorkloadsSQL:default  [e9f241ba]
+-- builder:service-infra:serviceWorkloadsSQL:default  [0878f936]
 SELECT
           swm.serviceName AS serviceName,
           swm.workloadKind AS workloadKind,
@@ -11416,19 +11886,26 @@ SELECT
           AND service_platforms_hourly.ServiceName IN ('api', 'checkout')
         GROUP BY serviceName) AS swm
         LEFT JOIN (SELECT
-          multiIf(metrics_gauge.ResourceAttributes['k8s.deployment.name'] != '', 'deployment', metrics_gauge.ResourceAttributes['k8s.statefulset.name'] != '', 'statefulset', metrics_gauge.ResourceAttributes['k8s.daemonset.name'] != '', 'daemonset', 'unknown') AS workloadKind,
-          multiIf(metrics_gauge.ResourceAttributes['k8s.deployment.name'] != '', metrics_gauge.ResourceAttributes['k8s.deployment.name'], metrics_gauge.ResourceAttributes['k8s.statefulset.name'] != '', metrics_gauge.ResourceAttributes['k8s.statefulset.name'], metrics_gauge.ResourceAttributes['k8s.daemonset.name'] != '', metrics_gauge.ResourceAttributes['k8s.daemonset.name'], '') AS workloadName,
-          metrics_gauge.ResourceAttributes['k8s.namespace.name'] AS namespace,
-          max(metrics_gauge.ResourceAttributes['k8s.cluster.name']) AS clusterName,
-          uniq(metrics_gauge.ResourceAttributes['k8s.pod.uid']) AS podCount,
-          avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization') AS avgCpuLimitPct,
-          avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization') AS avgMemoryLimitPct
+          multiIf(arrayElement(infra_points.ResourceAttributes, 'k8s.deployment.name') != '', 'deployment', arrayElement(infra_points.ResourceAttributes, 'k8s.statefulset.name') != '', 'statefulset', arrayElement(infra_points.ResourceAttributes, 'k8s.daemonset.name') != '', 'daemonset', 'unknown') AS workloadKind,
+          multiIf(arrayElement(infra_points.ResourceAttributes, 'k8s.deployment.name') != '', arrayElement(infra_points.ResourceAttributes, 'k8s.deployment.name'), arrayElement(infra_points.ResourceAttributes, 'k8s.statefulset.name') != '', arrayElement(infra_points.ResourceAttributes, 'k8s.statefulset.name'), arrayElement(infra_points.ResourceAttributes, 'k8s.daemonset.name') != '', arrayElement(infra_points.ResourceAttributes, 'k8s.daemonset.name'), '') AS workloadName,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.namespace.name') AS namespace,
+          max(arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name')) AS clusterName,
+          uniq(arrayElement(infra_points.ResourceAttributes, 'k8s.pod.uid')) AS podCount,
+          avgIf(infra_points.Value, infra_points.MetricName = 'k8s.pod.cpu_limit_utilization') AS avgCpuLimitPct,
+          avgIf(infra_points.Value, infra_points.MetricName = 'k8s.pod.memory_limit_utilization') AS avgMemoryLimitPct
+        FROM (
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.memory.limit.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.memory_limit_utilization'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.memory_limit_utilization')
           AND metrics_gauge.ResourceAttributes['k8s.pod.uid'] != ''
+) AS infra_points
         GROUP BY workloadKind, workloadName, namespace) AS wm ON ((swm.workloadKind = wm.workloadKind AND swm.workloadName = wm.workloadName) AND swm.namespace = wm.namespace)
         WHERE swm.workloadName != ''
         ORDER BY serviceName ASC, workloadName ASC

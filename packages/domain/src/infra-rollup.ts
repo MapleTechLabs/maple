@@ -24,6 +24,7 @@ export const INFRA_K8S_METRICS = [
 	"k8s.pod.memory_limit_utilization",
 	"k8s.pod.memory_request_utilization",
 	"k8s.pod.memory.usage",
+	"k8s.pod.memory.working_set",
 	"k8s.node.cpu.usage",
 	"k8s.node.uptime",
 	"k8s.node.memory.working_set",
@@ -53,11 +54,54 @@ export const INFRA_CONTAINER_METRICS = [
 	"container.pids.count",
 ] as const
 
-export const INFRA_ROLLUP_METRICS = [
+/** The metrics the infra pages read, under the name each query reads them by. */
+export const INFRA_METRICS = [
 	...INFRA_HOST_METRICS,
 	...INFRA_K8S_METRICS,
 	...INFRA_CONTAINER_METRICS,
 ] as const
+
+export type InfraMetric = (typeof INFRA_METRICS)[number]
+
+/**
+ * Other names of the Kubernetes metrics read above by the receiver's name: the semconv name (checked
+ * against semconv v1.45.0), then deprecated ones. Semconv makes most of these updowncounters, which land
+ * in `metrics_sum`, so reads of them span both tables. Reads give every spelling the canonical name.
+ */
+/** A metric's other spellings, by its canonical name. */
+export type InfraMetricAliases = { readonly [M in InfraMetric]?: ReadonlyArray<string> }
+
+export const INFRA_METRIC_ALIASES: InfraMetricAliases = {
+	"k8s.pod.cpu_limit_utilization": ["k8s.pod.cpu.limit.utilization"],
+	"k8s.pod.cpu_request_utilization": ["k8s.pod.cpu.request.utilization"],
+	"k8s.pod.memory_limit_utilization": ["k8s.pod.memory.limit.utilization"],
+	"k8s.pod.memory_request_utilization": ["k8s.pod.memory.request.utilization"],
+	"k8s.node.allocatable_cpu": ["k8s.node.cpu.allocatable", "k8s.node.allocatable.cpu"],
+	"k8s.node.allocatable_memory": ["k8s.node.memory.allocatable", "k8s.node.allocatable.memory"],
+	"k8s.container.restarts": ["k8s.container.restart.count", "k8s.container.restart_count"],
+	"k8s.deployment.desired": ["k8s.deployment.pod.desired", "k8s.deployment.desired_pods"],
+	"k8s.deployment.available": ["k8s.deployment.pod.available", "k8s.deployment.available_pods"],
+	"k8s.statefulset.desired_pods": ["k8s.statefulset.pod.desired"],
+	"k8s.statefulset.ready_pods": ["k8s.statefulset.pod.ready"],
+	"k8s.daemonset.desired_scheduled_nodes": ["k8s.daemonset.node.desired_scheduled"],
+	"k8s.daemonset.ready_nodes": ["k8s.daemonset.node.ready"],
+	"k8s.job.desired_successful_pods": ["k8s.job.pod.desired_successful"],
+	"k8s.job.successful_pods": ["k8s.job.pod.successful"],
+	"k8s.job.failed_pods": ["k8s.job.pod.failed"],
+}
+
+/** Every name a metric arrives under, its canonical name first. */
+export const infraMetricSpellings = (metric: InfraMetric): ReadonlyArray<string> => [
+	metric,
+	...(INFRA_METRIC_ALIASES[metric] ?? []),
+]
+
+/** Every spelling of `metrics`, to filter raw points or rollup rows by. */
+export const infraMetricNames = (metrics: ReadonlyArray<InfraMetric>): ReadonlyArray<string> =>
+	Arr.dedupe(Arr.flatMap(metrics, infraMetricSpellings))
+
+/** The metrics the rollup keeps, in every spelling. */
+export const INFRA_ROLLUP_METRICS: ReadonlyArray<string> = infraMetricNames(INFRA_METRICS)
 
 /** Resource attributes the rows keep: every key an infra page groups, filters or labels by. */
 export const INFRA_ROLLUP_RESOURCE_KEYS = [
@@ -110,7 +154,7 @@ export const INFRA_POINT_ATTRIBUTES = {
 
 /** `system.network.io` is read raw, never from the rollup. */
 export const NETWORK_POINT_ATTRIBUTES = {
-	networkInterface: ["network.interface.name", "system.device", "device"],
+	networkInterface: ["network.interface.name", "system.device.name", "system.device", "device"],
 	networkDirection: ["network.io.direction", "direction"],
 } as const
 

@@ -55,6 +55,7 @@
 		"clickhouse:schema:lint": "bun run ./scripts/lint-clickhouse-schema.ts",
 		"check:tokens": "bun run ./scripts/check-token-drift.ts",
 		"secrets:drift": "bun run ./scripts/secret-drift.ts",
+		"semconv:drift": "bun run ./scripts/semconv-drift.ts",
 		"lint:ui-baseline": "bun run ./scripts/ui-kit-baseline.ts",
 		"lint:undefined-map-baseline": "bun run ./scripts/undefined-map-baseline.ts",
 		"ui:index": "bun run ./scripts/gen-ui-kit-index.ts",

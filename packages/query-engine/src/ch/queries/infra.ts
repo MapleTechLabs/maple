@@ -40,6 +40,8 @@ import { finiteOrZero } from "./format"
 import { metricDeltaExpr } from "./metrics"
 import {
 	infraPartials,
+	infraPoints,
+	type InfraPoint,
 	meanIf,
 	peakIf,
 	rawInfraSeries,
@@ -1050,7 +1052,7 @@ const podPartials = <RK extends InfraResourceKey>(
 	infraPartials(
 		{
 			tier: opts.tier ?? "hourly",
-			tables: "gauge",
+			tables: "both",
 			metrics: POD_LIST_METRIC_NAMES,
 			resourceKeys,
 			pointKeys: [],
@@ -1272,7 +1274,7 @@ export function podDetailSummaryQuery(opts: PodDetailSummaryOpts) {
 	const pod = infraPartials(
 		{
 			tier: opts.tier ?? "hourly",
-			tables: "gauge",
+			tables: "both",
 			metrics: POD_LIST_METRIC_NAMES,
 			resourceKeys: [...POD_ROW_KEYS, "k8s.pod.start_time", "maple_source_id"],
 			pointKeys: [],
@@ -1333,36 +1335,42 @@ export interface PodRestartsOpts {
 }
 
 export function podRestartsQuery(opts: PodRestartsOpts) {
-	return from(Datasources.metricsGauge)
-		.select(($) => ({
-			podName: $.ResourceAttributes.get("k8s.pod.name"),
-			namespace: $.ResourceAttributes.get("k8s.namespace.name"),
-			containerName: $.ResourceAttributes.get("k8s.container.name"),
-			restarts: CH.ifNotFinite(
-				CH.greatest_(CH.argMax($.Value, $.TimeUnix).sub(CH.argMin($.Value, $.TimeUnix)), CH.lit(0)),
-				0,
-			),
-			totalRestarts: CH.ifNotFinite(CH.argMax($.Value, $.TimeUnix), 0),
-			// The attribute rides on the resource, so the newest sample carries the newest reason.
-			lastTerminatedReason: CH.argMax(
-				$.ResourceAttributes.get("k8s.container.status.last_terminated_reason"),
-				$.TimeUnix,
-			),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.TimeUnix.gte(param.dateTime("startTime")),
-			$.TimeUnix.lte(param.dateTime("endTime")),
-			$.MetricName.eq("k8s.container.restarts"),
-			$.ResourceAttributes.get("k8s.pod.name").neq(""),
+	const points = infraPoints({
+		tables: "both",
+		metrics: [CONTAINER_RESTARTS_METRIC],
+		where: ({ resource }) => [
+			resource.get("k8s.pod.name").neq(""),
 			opts.podNames !== undefined && opts.podNames.length > 0
-				? CH.inList($.ResourceAttributes.get("k8s.pod.name"), opts.podNames)
+				? CH.inList(resource.get("k8s.pod.name"), opts.podNames)
 				: undefined,
-			CH.when(opts.namespace, (v: string) => $.ResourceAttributes.get("k8s.namespace.name").eq(v)),
+			CH.when(opts.namespace, (v: string) => resource.get("k8s.namespace.name").eq(v)),
 			CH.when(opts.workloadName, (v: string) =>
-				$.ResourceAttributes.get(workloadAttrKey(opts.workloadKind ?? "deployment")).eq(v),
+				resource.get(workloadAttrKey(opts.workloadKind ?? "deployment")).eq(v),
 			),
-		])
+		],
+	})
+	return points.query
+		.select(($) => {
+			const point = points.point($)
+			return {
+				podName: point.resource.get("k8s.pod.name"),
+				namespace: point.resource.get("k8s.namespace.name"),
+				containerName: point.resource.get("k8s.container.name"),
+				restarts: CH.ifNotFinite(
+					CH.greatest_(
+						CH.argMax(point.Value, point.TimeUnix).sub(CH.argMin(point.Value, point.TimeUnix)),
+						CH.lit(0),
+					),
+					0,
+				),
+				totalRestarts: CH.ifNotFinite(CH.argMax(point.Value, point.TimeUnix), 0),
+				// The attribute rides on the resource, so the newest sample carries the newest reason.
+				lastTerminatedReason: CH.argMax(
+					point.resource.get("k8s.container.status.last_terminated_reason"),
+					point.TimeUnix,
+				),
+			}
+		})
 		.groupBy("podName", "namespace", "containerName")
 		.orderBy(["restarts", "desc"], ["totalRestarts", "desc"])
 		.limit(opts.limit ?? 50)
@@ -1375,27 +1383,29 @@ export function podRestartsQuery(opts: PodRestartsOpts) {
 export interface PodGaugeTimeseriesOpts {
 	podName: string
 	namespace?: string
-	metricName: string
+	metricName: InfraMetric
 	groupByAttributeKey?: string
 }
 
 export function podGaugeTimeseriesQuery(opts: PodGaugeTimeseriesOpts) {
-	const q = from(Datasources.metricsGauge)
-		.select(($) => ({
-			bucket: CH.toStartOfInterval($.TimeUnix, param.int("bucketSeconds")),
+	const points = infraPoints({
+		tables: "both",
+		metrics: [opts.metricName],
+		where: ({ resource }) => [
+			resource.get("k8s.pod.name").eq(opts.podName),
+			CH.when(opts.namespace, (v: string) => resource.get("k8s.namespace.name").eq(v)),
+		],
+	})
+	const q = points.query.select(($) => {
+		const point = points.point($)
+		return {
+			bucket: CH.toStartOfInterval(point.TimeUnix, param.int("bucketSeconds")),
 			attributeValue: opts.groupByAttributeKey
-				? $.ResourceAttributes.get(opts.groupByAttributeKey)
+				? point.resource.get(opts.groupByAttributeKey)
 				: CH.lit(""),
-			avgValue: CH.avg($.Value),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.TimeUnix.gte(param.dateTime("startTime")),
-			$.TimeUnix.lte(param.dateTime("endTime")),
-			$.ResourceAttributes.get("k8s.pod.name").eq(opts.podName),
-			CH.when(opts.namespace, (v: string) => $.ResourceAttributes.get("k8s.namespace.name").eq(v)),
-			$.MetricName.eq(opts.metricName),
-		])
+			avgValue: CH.avg(point.Value),
+		}
+	})
 
 	return (opts.groupByAttributeKey ? q.groupBy("bucket", "attributeValue") : q.groupBy("bucket"))
 		.orderBy(["bucket", "asc"])
@@ -1459,7 +1469,7 @@ const ratioOrZero = (usage: CH.Expr<number>, allocatable: CH.Expr<number>): CH.E
 
 // The node row merges two receivers: kubeletstats (usage) and k8s_cluster (allocatable,
 // kubelet version). String attributes skip the receiver that leaves them empty.
-const nodeCapacityColumns = ($: ColumnAccessor<typeof Datasources.metricsGauge.columns>) => {
+const nodeCapacityColumns = ($: InfraPoint) => {
 	const cpuUsage = avgIfOrZero($.Value, $.MetricName.eq("k8s.node.cpu.usage"))
 	const cpuAllocatable = maxIfOrZero($.Value, $.MetricName.eq(NODE_ALLOCATABLE_CPU_METRIC))
 	const memoryUsage = avgIfOrZero($.Value, $.MetricName.eq("k8s.node.memory.working_set"))
@@ -1475,13 +1485,12 @@ const nodeCapacityColumns = ($: ColumnAccessor<typeof Datasources.metricsGauge.c
 	}
 }
 
-const nonEmptyAttr = ($: ColumnAccessor<typeof Datasources.metricsGauge.columns>, key: string) =>
-	CH.anyIf($.ResourceAttributes.get(key), $.ResourceAttributes.get(key).neq(""))
+const nonEmptyAttr = ($: InfraPoint, key: string) =>
+	CH.anyIf($.resource.get(key), $.resource.get(key).neq(""))
 
 // Nodes that only k8s_cluster reports (EKS Fargate virtual nodes, nodes the DaemonSet
 // does not run on) carry capacity but no usage; the list and facets both require kubelet data.
-const hasKubeletUsage = ($: ColumnAccessor<typeof Datasources.metricsGauge.columns>) =>
-	CH.countIf($.MetricName.eq(NODE_FACET_PROBE_METRIC)).gt(0)
+const hasKubeletUsage = ($: InfraPoint) => CH.countIf($.MetricName.eq(NODE_FACET_PROBE_METRIC)).gt(0)
 
 const nodeBaseConditions = (
 	$: ColumnAccessor<typeof Datasources.metricsGauge.columns>,
@@ -1496,40 +1505,58 @@ const nodeBaseConditions = (
 ]
 
 const nodeFilterConditions = (
-	$: ColumnAccessor<typeof Datasources.metricsGauge.columns>,
+	resource: KeyedMap<string>,
 	opts: ListNodesOpts,
 ): Array<CH.Condition | undefined> => [
 	CH.when(opts.search, (v: string) =>
-		CH.positionCaseInsensitive($.ResourceAttributes.get("k8s.node.name"), CH.lit(v)).gt(0),
+		CH.positionCaseInsensitive(resource.get("k8s.node.name"), CH.lit(v)).gt(0),
 	),
 	opts.nodeNames !== undefined && opts.nodeNames.length > 0
-		? CH.inList($.ResourceAttributes.get("k8s.node.name"), opts.nodeNames)
+		? CH.inList(resource.get("k8s.node.name"), opts.nodeNames)
 		: undefined,
 	opts.clusters !== undefined && opts.clusters.length > 0
-		? CH.inList($.ResourceAttributes.get("k8s.cluster.name"), opts.clusters)
+		? CH.inList(resource.get("k8s.cluster.name"), opts.clusters)
 		: undefined,
 	opts.environments !== undefined && opts.environments.length > 0
-		? CH.inList(deploymentEnvExpr($.ResourceAttributes), opts.environments)
+		? CH.inList(deploymentEnvExpr(resource), opts.environments)
 		: undefined,
 ]
 
+/** A node's own series (not its pods'), over the window, in every spelling and table. */
+const nodePoints = (
+	metrics: ReadonlyArray<InfraMetric>,
+	where: (resource: KeyedMap<string>) => ReadonlyArray<CH.Condition | undefined>,
+) =>
+	infraPoints({
+		tables: "both",
+		metrics,
+		where: ({ resource }) => [
+			resource.get("k8s.node.name").neq(""),
+			resource.get("k8s.pod.name").eq(""),
+			...where(resource),
+		],
+	})
+
 export function listNodesQuery(opts: ListNodesOpts = {}) {
-	return from(Datasources.metricsGauge)
-		.select(($) => ({
-			nodeName: $.ResourceAttributes.get("k8s.node.name"),
-			nodeUid: nonEmptyAttr($, "k8s.node.uid"),
-			clusterName: nonEmptyAttr($, "k8s.cluster.name"),
-			environment: CH.anyIf(
-				deploymentEnvExpr($.ResourceAttributes),
-				deploymentEnvExpr($.ResourceAttributes).neq(""),
-			),
-			kubeletVersion: nonEmptyAttr($, "k8s.kubelet.version"),
-			lastSeen: CH.max_($.TimeUnix),
-			...nodeCapacityColumns($),
-		}))
-		.where(($) => [...nodeBaseConditions($), ...nodeFilterConditions($, opts)])
+	const points = nodePoints(NODE_METRIC_NAMES, (resource) => nodeFilterConditions(resource, opts))
+	return points.query
+		.select(($) => {
+			const point = points.point($)
+			return {
+				nodeName: point.resource.get("k8s.node.name"),
+				nodeUid: nonEmptyAttr(point, "k8s.node.uid"),
+				clusterName: nonEmptyAttr(point, "k8s.cluster.name"),
+				environment: CH.anyIf(
+					deploymentEnvExpr(point.resource),
+					deploymentEnvExpr(point.resource).neq(""),
+				),
+				kubeletVersion: nonEmptyAttr(point, "k8s.kubelet.version"),
+				lastSeen: CH.max_(point.TimeUnix),
+				...nodeCapacityColumns(point),
+			}
+		})
 		.groupBy("nodeName")
-		.having(($) => [hasKubeletUsage($)])
+		.having(($) => [hasKubeletUsage(points.point($))])
 		.orderBy(["lastSeen", "desc"])
 		.limit(opts.limit ?? 200)
 		.offset(opts.offset ?? 0)
@@ -1541,62 +1568,57 @@ export interface NodeDetailSummaryOpts {
 }
 
 export function nodeDetailSummaryQuery(opts: NodeDetailSummaryOpts) {
-	return from(Datasources.metricsGauge)
-		.select(($) => ({
-			nodeName: $.ResourceAttributes.get("k8s.node.name"),
-			nodeUid: nonEmptyAttr($, "k8s.node.uid"),
-			kubeletVersion: nonEmptyAttr($, "k8s.kubelet.version"),
-			containerRuntime: CH.anyIf(
-				containerRuntimeExpr($.ResourceAttributes),
-				containerRuntimeExpr($.ResourceAttributes).neq(""),
-			),
-			sourceId: CH.argMax($.ResourceAttributes.get("maple_source_id"), $.TimeUnix),
-			firstSeen: CH.min_($.TimeUnix),
-			lastSeen: CH.max_($.TimeUnix),
-			...nodeCapacityColumns($),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.TimeUnix.gte(param.dateTime("startTime")),
-			$.TimeUnix.lte(param.dateTime("endTime")),
-			$.ResourceAttributes.get("k8s.node.name").eq(opts.nodeName),
-			$.ResourceAttributes.get("k8s.pod.name").eq(""),
-			$.MetricName.in_(...NODE_METRIC_NAMES),
-		])
+	const points = nodePoints(NODE_METRIC_NAMES, (resource) => [
+		resource.get("k8s.node.name").eq(opts.nodeName),
+	])
+	return points.query
+		.select(($) => {
+			const point = points.point($)
+			return {
+				nodeName: point.resource.get("k8s.node.name"),
+				nodeUid: nonEmptyAttr(point, "k8s.node.uid"),
+				kubeletVersion: nonEmptyAttr(point, "k8s.kubelet.version"),
+				containerRuntime: CH.anyIf(
+					containerRuntimeExpr(point.resource),
+					containerRuntimeExpr(point.resource).neq(""),
+				),
+				sourceId: CH.argMax(point.resource.get("maple_source_id"), point.TimeUnix),
+				firstSeen: CH.min_(point.TimeUnix),
+				lastSeen: CH.max_(point.TimeUnix),
+				...nodeCapacityColumns(point),
+			}
+		})
 		.groupBy("nodeName")
 		.format("JSON")
 }
 
 export interface NodeGaugeTimeseriesOpts {
 	nodeName: string
-	metricName: string
+	metricName: InfraMetric
 	/** Plot `metricName / capacityMetricName` per bucket (a 0-1 fraction) instead of the raw gauge. */
-	capacityMetricName?: string
+	capacityMetricName?: InfraMetric
 }
 
 export function nodeGaugeTimeseriesQuery(opts: NodeGaugeTimeseriesOpts) {
 	const capacityMetricName = opts.capacityMetricName
-	return from(Datasources.metricsGauge)
-		.select(($) => ({
-			bucket: CH.toStartOfInterval($.TimeUnix, param.int("bucketSeconds")),
-			attributeValue: CH.lit(""),
-			avgValue: capacityMetricName
-				? ratioOrZero(
-						avgIfOrZero($.Value, $.MetricName.eq(opts.metricName)),
-						maxIfOrZero($.Value, $.MetricName.eq(capacityMetricName)),
-					)
-				: CH.avg($.Value),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.TimeUnix.gte(param.dateTime("startTime")),
-			$.TimeUnix.lte(param.dateTime("endTime")),
-			$.ResourceAttributes.get("k8s.node.name").eq(opts.nodeName),
-			$.ResourceAttributes.get("k8s.pod.name").eq(""),
-			capacityMetricName
-				? $.MetricName.in_(opts.metricName, capacityMetricName)
-				: $.MetricName.eq(opts.metricName),
-		])
+	const points = nodePoints(
+		capacityMetricName ? [opts.metricName, capacityMetricName] : [opts.metricName],
+		(resource) => [resource.get("k8s.node.name").eq(opts.nodeName)],
+	)
+	return points.query
+		.select(($) => {
+			const point = points.point($)
+			return {
+				bucket: CH.toStartOfInterval(point.TimeUnix, param.int("bucketSeconds")),
+				attributeValue: CH.lit(""),
+				avgValue: capacityMetricName
+					? ratioOrZero(
+							avgIfOrZero(point.Value, point.MetricName.eq(opts.metricName)),
+							maxIfOrZero(point.Value, point.MetricName.eq(capacityMetricName)),
+						)
+					: CH.avg(point.Value),
+			}
+		})
 		.groupBy("bucket")
 		.orderBy(["bucket", "asc"])
 		.format("JSON")
@@ -1729,7 +1751,7 @@ export function listWorkloadsQuery(opts: ListWorkloadsOpts) {
 	const workloadPartials = infraPartials(
 		{
 			tier: opts.tier ?? "hourly",
-			tables: "gauge",
+			tables: "both",
 			metrics: metricNames,
 			resourceKeys: [
 				attrKey,
@@ -1882,7 +1904,7 @@ export function workloadDetailSummaryQuery(opts: WorkloadDetailSummaryOpts) {
 	const workload = infraPartials(
 		{
 			tier: opts.tier ?? "hourly",
-			tables: "gauge",
+			tables: "both",
 			metrics: POD_LIST_METRIC_NAMES,
 			resourceKeys: [attrKey, "k8s.namespace.name", "k8s.pod.uid", "maple_source_id"],
 			pointKeys: [],
@@ -1919,26 +1941,28 @@ export interface WorkloadGaugeTimeseriesOpts {
 	kind: WorkloadKind
 	workloadName: string
 	namespace?: string
-	metricName: string
+	metricName: InfraMetric
 	groupByPod?: boolean
 }
 
 export function workloadGaugeTimeseriesQuery(opts: WorkloadGaugeTimeseriesOpts) {
 	const attrKey = workloadAttrKey(opts.kind)
-	const q = from(Datasources.metricsGauge)
-		.select(($) => ({
-			bucket: CH.toStartOfInterval($.TimeUnix, param.int("bucketSeconds")),
-			attributeValue: opts.groupByPod ? $.ResourceAttributes.get("k8s.pod.name") : CH.lit(""),
-			avgValue: CH.avg($.Value),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.TimeUnix.gte(param.dateTime("startTime")),
-			$.TimeUnix.lte(param.dateTime("endTime")),
-			$.ResourceAttributes.get(attrKey).eq(opts.workloadName),
-			CH.when(opts.namespace, (v: string) => $.ResourceAttributes.get("k8s.namespace.name").eq(v)),
-			$.MetricName.eq(opts.metricName),
-		])
+	const points = infraPoints({
+		tables: "both",
+		metrics: [opts.metricName],
+		where: ({ resource }) => [
+			resource.get(attrKey).eq(opts.workloadName),
+			CH.when(opts.namespace, (v: string) => resource.get("k8s.namespace.name").eq(v)),
+		],
+	})
+	const q = points.query.select(($) => {
+		const point = points.point($)
+		return {
+			bucket: CH.toStartOfInterval(point.TimeUnix, param.int("bucketSeconds")),
+			attributeValue: opts.groupByPod ? point.resource.get("k8s.pod.name") : CH.lit(""),
+			avgValue: CH.avg(point.Value),
+		}
+	})
 
 	return (opts.groupByPod ? q.groupBy("bucket", "attributeValue") : q.groupBy("bucket"))
 		.orderBy(["bucket", "asc"])
@@ -1995,7 +2019,7 @@ const makeNodeFacet = (opts: ListNodesOpts, attrKey: string, facetType: string, 
 		}))
 		.where(($) => [
 			...nodeBaseConditions($, [NODE_FACET_PROBE_METRIC]),
-			...nodeFilterConditions($, opts),
+			...nodeFilterConditions($.ResourceAttributes, opts),
 			facetAttrExpr($.ResourceAttributes, attrKey).neq(""),
 		])
 		.groupBy("name")
