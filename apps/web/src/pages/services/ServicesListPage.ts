@@ -637,7 +637,14 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 					health: name !== $.props.search.health && isServiceHealth(name) ? name : undefined,
 				}),
 			),
-		ClickedClearAllFilters: ($) => $.run(navigateTo(windowOnly($.props.search))),
+		ClickedClearAllFilters: ($) =>
+			$.run(
+				navigateTo({
+					...windowOnly($.props.search),
+					sortBy: $.props.search.sortBy,
+					sortDir: $.props.search.sortDir,
+				}),
+			),
 		ClickedClearServiceFilters: ($) =>
 			$.run(
 				navigateTo({
