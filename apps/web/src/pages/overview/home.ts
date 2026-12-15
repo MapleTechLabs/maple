@@ -154,6 +154,8 @@ const isMissing = (s: Inputs, id: SectionId): boolean => {
 			return false
 	}
 }
+/** A read that is not asked for counts as answered; a refresh keeps the answer it had. */
+const hasAnswered = (result: Result<unknown>, isAsked: boolean) => !isAsked || !AsyncResult.isInitial(result)
 export const homeOf = (s: Inputs) => {
 	const {
 		props: { context },
@@ -180,10 +182,17 @@ export const homeOf = (s: Inputs) => {
 	// A new installation still needs the service setup state.
 	if (available.length === 1 && available[0] === "telemetry") available.unshift("services")
 	const order = activeSections(state, available, allowed)
+	// An automatic order ranks by the probes, so it holds until each asked one answered once;
+	// cards drawn sooner jump as Cost, Reviews or Web land ahead of them.
+	const isPicked = Arr.some(state.layout.order ?? [], (id) => allowed.includes(id))
+	const isRanked =
+		isPicked ||
+		(hasAnswered(q.presence, true) &&
+			hasAnswered(q.costSources, workspaceArgs(s, "cost") !== undefined) &&
+			hasAnswered(q.github, workspaceArgs(s, "reviews") !== undefined) &&
+			infra !== null)
 	// A saved order with no card this viewer may still see shows the suggested cards, and reads as such.
-	const isArranged =
-		Arr.some(state.layout.order ?? [], (id) => allowed.includes(id)) ||
-		Arr.some(state.layout.cards ?? [], (card) => allowed.includes(card.id))
+	const isArranged = isPicked || Arr.some(state.layout.cards ?? [], (card) => allowed.includes(card.id))
 	const hidden = Arr.filter(allowed, (id) => !order.includes(id))
 	// Without suggestions, a section that needs setup is one more card to add.
 	// So is Code reviews for a viewer who may not set it up: the card says why it is empty.
@@ -192,7 +201,20 @@ export const homeOf = (s: Inputs) => {
 		? Arr.filter(hidden, (id) => isMissing(s, id) && canSetUp(id))
 		: []
 	const addable = Arr.filter(hidden, (id) => !missing.includes(id))
-	return { ready, key, state, allowed, available, order, isArranged, infra, connected, missing, addable }
+	return {
+		ready,
+		isRanked,
+		key,
+		state,
+		allowed,
+		available,
+		order,
+		isArranged,
+		infra,
+		connected,
+		missing,
+		addable,
+	}
 }
 export type Home = ReturnType<typeof homeOf>
 
