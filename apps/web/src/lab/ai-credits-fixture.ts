@@ -34,7 +34,7 @@ export const aiCreditUsageFixture = (fixture: AiCreditsFixture) =>
 					],
 					days: [],
 					byModel: [
-						{ model: "openrouter/deepseek/deepseek-v4.1-flash-1017", credits: 14.11 },
+						{ model: "openrouter/deepseek/deepseek-v4.1-flash-1214", credits: 14.11 },
 						{ model: "openrouter/anthropic/claude-sonnet-5.5", credits: 2 },
 					],
 					codeReview: {

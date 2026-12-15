@@ -504,7 +504,7 @@ describe("resolveSecurityAuditModel", () => {
 	it("ignores a pick the region does not serve, or that is no longer listed", () => {
 		const eu = { ...openRouterEnv, MAPLE_REGION: "eu" }
 		expect([
-			securityAuditModelId(eu, "discovery", "deepseek/deepseek-v4.1-flash-1017:nitro"),
+			securityAuditModelId(eu, "discovery", "deepseek/deepseek-v4.1-flash-1214:nitro"),
 			// Delisted 2026-11-12: its cybersecurity filter refused hunter and verifier prompts.
 			securityAuditModelId(openRouterEnv, "discovery", "openai/gpt-6.1-sol"),
 			securityAuditModelId(openRouterEnv, "discovery", "not/a-listed-model"),
@@ -522,7 +522,7 @@ describe("securityAuditModelIds", () => {
 		// DeepSeek has no EU provider, so the hunter falls back to Haiku, which this org verifies with.
 		expect(
 			securityAuditModelIds(eu, {
-				discovery: "deepseek/deepseek-v4.1-flash-1017:nitro",
+				discovery: "deepseek/deepseek-v4.1-flash-1214:nitro",
 				validation: "anthropic/claude-haiku-5.5",
 			}),
 		).toEqual({ discovery: DEFAULT_AUDIT_MODELS.eu.validation, validation: "anthropic/claude-haiku-5.5" })
@@ -607,7 +607,7 @@ describe("resolveReviewModel", () => {
 			expect(request.body.model).toBe("meta/muse-ember-1.1:free")
 			expect(request.body.models).toEqual([
 				"meta/muse-ember-1.1:free",
-				"deepseek/deepseek-v4.1-flash-1017:nitro",
+				"deepseek/deepseek-v4.1-flash-1214:nitro",
 			])
 		}),
 	)
@@ -637,7 +637,7 @@ describe("resolveReviewModel", () => {
 		// DeepSeek's fallback, GLM, has no EU provider.
 		const deepseek = {
 			...euEnv,
-			MAPLE_REVIEW_MODEL_OPENROUTER: "deepseek/deepseek-v4.1-flash-1017:nitro",
+			MAPLE_REVIEW_MODEL_OPENROUTER: "deepseek/deepseek-v4.1-flash-1214:nitro",
 		}
 		expect(resolveReviewModel(deepseek).fallback).toBeUndefined()
 	})

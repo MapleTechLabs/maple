@@ -1742,7 +1742,7 @@ describe("SecurityAuditStore org spend limit", () => {
 				const before = yield* a.getSettings
 				yield* a.saveSettings({
 					monthlySpendLimitUsd: 50,
-					discoveryModel: "deepseek/deepseek-v4.1-flash-1017:nitro",
+					discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
 					validationModel: "anthropic/claude-sonnet-5.5",
 					updatedBy: user,
 				})

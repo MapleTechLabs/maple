@@ -86,7 +86,7 @@ export const securityAuditSpendWindow = (
  */
 export const SECURITY_AUDIT_MODELS = [
 	{
-		id: "deepseek/deepseek-v4.1-flash-1017:nitro",
+		id: "deepseek/deepseek-v4.1-flash-1214:nitro",
 		label: "DeepSeek V4.1 Flash",
 		provider: "DeepSeek",
 		eu: false,
@@ -192,6 +192,6 @@ export const securityAuditModelOption = (id: string): SecurityAuditModelOption |
  * on Claude Haiku there.
  */
 export const DEFAULT_AUDIT_MODELS = {
-	us: { discovery: "deepseek/deepseek-v4.1-flash-1017:nitro", validation: "anthropic/claude-sonnet-5.5" },
+	us: { discovery: "deepseek/deepseek-v4.1-flash-1214:nitro", validation: "anthropic/claude-sonnet-5.5" },
 	eu: { discovery: "anthropic/claude-haiku-5.5", validation: "anthropic/claude-sonnet-5.5" },
 } as const satisfies Record<"us" | "eu", Record<"discovery" | "validation", string>>
