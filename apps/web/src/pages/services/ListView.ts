@@ -39,7 +39,16 @@ import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
+import {
+	SortButton,
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+	ariaSort,
+} from "@maple/views/kit/Table"
 import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Tooltip, type TooltipParts, TooltipPortal } from "@maple/views/kit/Tooltip"
@@ -51,6 +60,7 @@ import { Number as Num, Array as Arr, Effect, Option, Queue, Stream, String as S
 import { HEALTH_TONE } from "../../kit/service-health-rollup"
 import { isResolvableSha } from "../../kit/commit-card"
 import { AppRoute, hrefOf } from "../../route"
+import type { ServicesSortKey } from "../../route/search"
 import { CommitCardBody, CommitCardBodyEvents } from "../../kit/CommitCard"
 import { RelativeTime } from "../../kit/RelativeTime"
 import { SetupPrompt } from "../../kit/SetupPrompt"
@@ -70,6 +80,7 @@ import {
 	isUnnamedService,
 	NO_NAMESPACE,
 	orderedServices,
+	serviceSortOf,
 	overlayTriggerId,
 	releaseDescription,
 	releaseIcon,
@@ -919,15 +930,35 @@ const ServiceRowView = (
 		)
 }
 
-const COLUMNS: ReadonlyArray<readonly [label: string, className: string | undefined]> = [
-	["Service", undefined],
-	["P50", "hidden lg:table-cell w-[6%]"],
-	["P95", "w-[9%]"],
-	["P99", "hidden lg:table-cell w-[7%]"],
-	["Error rate", "w-[12%]"],
-	["Throughput", "hidden md:table-cell w-[12%]"],
-	["Last deploy", "hidden lg:table-cell w-[18%]"],
+const COLUMNS: ReadonlyArray<
+	readonly [label: string, sortKey: ServicesSortKey, className: string | undefined]
+> = [
+	["Service", "serviceName", undefined],
+	["P50", "p50LatencyMs", "hidden lg:table-cell w-[6%]"],
+	["P95", "p95LatencyMs", "w-[9%]"],
+	["P99", "p99LatencyMs", "hidden lg:table-cell w-[7%]"],
+	["Error rate", "errorRate", "w-[12%]"],
+	["Throughput", "throughput", "hidden md:table-cell w-[12%]"],
+	["Last deploy", "lastDeploy", "hidden lg:table-cell w-[18%]"],
 ]
+
+const SortableHead = (
+	h: H,
+	sort: ReturnType<typeof serviceSortOf>,
+	[label, sortKey, className]: (typeof COLUMNS)[number],
+) => {
+	const isActive = sort.key === sortKey
+	return TableHead(
+		h,
+		[
+			SortButton(h, { isActive, direction: sort.dir }, [label]).on(
+				"click",
+				Msg.ClickedSort({ key: sortKey }),
+			),
+		],
+		className,
+	).attrs(ariaSort(isActive, sort.dir))
+}
 
 const GROUP_TINT = "bg-surface-sunken hover:bg-surface-strong active:bg-surface-strong"
 
@@ -975,7 +1006,9 @@ const DesktopTable = (
 ) => {
 	const baselines = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(ctx.baselines), baselineMapOf))
 	const subtitleFor = (service: ServiceRow) => (mode === "namespace" ? "" : service.serviceNamespace)
-	const focused = ctx.focusedIndex === null ? undefined : orderedServices(services, mode)[ctx.focusedIndex]
+	const sort = serviceSortOf(ctx.search)
+	const focused =
+		ctx.focusedIndex === null ? undefined : orderedServices(services, mode, sort)[ctx.focusedIndex]
 	const body =
 		services.length === 0
 			? [
@@ -985,7 +1018,7 @@ const DesktopTable = (
 							.children(EmptyStateView(h, ctx, !ctx.isMobile)),
 					),
 				]
-			: Arr.flatMap(groupServices(services, mode), ([namespace, envGroups]) => [
+			: Arr.flatMap(groupServices(services, mode, sort), ([namespace, envGroups]) => [
 					...(mode === "namespace"
 						? [
 								GroupHeaderRow(h, `ns-${namespace}`, [
@@ -1030,9 +1063,7 @@ const DesktopTable = (
 		.children(
 			Table(h, { className: "w-full table-fixed", ariaLabel: "Services" }).children(
 				TableHeader(h).children(
-					TableRow(h).children(
-						...Arr.map(COLUMNS, ([label, className]) => TableHead(h, [label], className)),
-					),
+					TableRow(h).children(...Arr.map(COLUMNS, (column) => SortableHead(h, sort, column))),
 				),
 				TableBody(h).children(...body),
 			),
@@ -1047,7 +1078,9 @@ const MobileList = (
 	services: ReadonlyArray<ServiceRow>,
 	mode: "namespace" | "environment",
 ) => {
-	const focused = ctx.focusedIndex === null ? undefined : orderedServices(services, mode)[ctx.focusedIndex]
+	const sort = serviceSortOf(ctx.search)
+	const focused =
+		ctx.focusedIndex === null ? undefined : orderedServices(services, mode, sort)[ctx.focusedIndex]
 	const row = (service: ServiceRow) =>
 		SelectableRow(h, {
 			isSelected: false,
@@ -1110,7 +1143,7 @@ const MobileList = (
 	return h.div.class("overflow-hidden rounded-md border md:hidden").children(
 		...(services.length === 0
 			? [EmptyStateView(h, ctx, ctx.isMobile)]
-			: Arr.map(groupServices(services, mode), ([namespace, envGroups]) =>
+			: Arr.map(groupServices(services, mode, sort), ([namespace, envGroups]) =>
 					h.div.key(`m-${namespace}`).children(
 						mode === "namespace"
 							? HStack(h, {

@@ -855,6 +855,18 @@ export const UserDetailSearch = Schema.Struct({
 	...TimeRangeSearchFields,
 })
 
+/** The services table's sortable columns. */
+export const ServicesSortKey = Schema.Literals([
+	"serviceName",
+	"p50LatencyMs",
+	"p95LatencyMs",
+	"p99LatencyMs",
+	"errorRate",
+	"throughput",
+	"lastDeploy",
+])
+export type ServicesSortKey = typeof ServicesSortKey.Type
+
 export const ServicesSearch = Schema.Struct({
 	environments: OptionalStringArrayParam,
 	namespaces: OptionalStringArrayParam,
@@ -864,6 +876,8 @@ export const ServicesSearch = Schema.Struct({
 	excludedCommitShas: OptionalStringArrayParam,
 	health: Schema.optional(Schema.Literals(["healthy", "degraded", "unhealthy"])),
 	groupBy: Schema.optional(Schema.Literals(["namespace", "environment"])),
+	sortBy: Schema.optional(ServicesSortKey),
+	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })
 

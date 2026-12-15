@@ -407,6 +407,29 @@ describe("services list table", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("a column head writes the sort, and clearing filters keeps it", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const drawnPage = yield* drawn([serviceRow("checkout")])
+					drawnPage.click(HtmlLocator.role("button", { name: "Error rate" }))
+					expect(navigations(drawnPage)).toEqual([
+						{ url: "/services?sortBy=errorRate&sortDir=desc", isReplace: false },
+					])
+					drawnPage.resolve(Navigate, Component.noop)
+					const s = loaded(
+						yield* entered({ sortBy: "errorRate", sortDir: "asc", environments: ["production"] }),
+						[serviceRow("checkout")],
+					)
+					s.send(Msg.ClickedClearAllFilters())
+					expect(navigations(s)).toEqual([
+						{ url: "/services?sortBy=errorRate&sortDir=asc", isReplace: false },
+					])
+					s.resolve(Navigate, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a service link click navigates once, pushing history; a modified click is the browser's", () =>
 		expect(
 			run(

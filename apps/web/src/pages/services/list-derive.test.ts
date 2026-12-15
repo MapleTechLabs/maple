@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest"
 import {
 	commitsKey,
 	healthSummary,
+	nextServiceSort,
+	orderedServices,
 	perSecondRates,
 	releaseDescription,
 	releaseIcon,
@@ -179,5 +181,60 @@ describe("release marks", () => {
 			`${sha("c")} · not found in a connected repository`,
 		)
 		expect(releaseDescription("v1.2.3", summaries, true)).toBe("v1.2.3")
+	})
+})
+
+describe("service sort", () => {
+	const commit = (firstSeen: string) => ({
+		commitSha: `sha-${firstSeen}`,
+		spanCount: 10,
+		percentage: 100,
+		errorCount: 0,
+		firstSeen,
+	})
+	const rows: ReadonlyArray<ServiceRow> = [
+		{ ...service("api"), errorRate: 0.02, commits: [commit("2026-12-10 10:00:00")] },
+		{ ...service("web"), errorRate: 0.1 },
+		{ ...service("auth"), errorRate: 0.001, commits: [commit("2026-12-14 10:00:00")] },
+	]
+	const names = (sorted: ReadonlyArray<ServiceRow>) => Arr.map(sorted, (row) => row.serviceName)
+
+	it("keeps the server's order without a sort", () => {
+		expect(names(orderedServices(rows, "environment"))).toEqual(["api", "web", "auth"])
+	})
+
+	it("sorts a metric both ways inside the group", () => {
+		expect(names(orderedServices(rows, "environment", { key: "errorRate", dir: "desc" }))).toEqual([
+			"web",
+			"api",
+			"auth",
+		])
+		expect(names(orderedServices(rows, "environment", { key: "errorRate", dir: "asc" }))).toEqual([
+			"auth",
+			"api",
+			"web",
+		])
+	})
+
+	it("keeps services without a deploy last in either direction", () => {
+		expect(names(orderedServices(rows, "environment", { key: "lastDeploy", dir: "desc" }))).toEqual([
+			"auth",
+			"api",
+			"web",
+		])
+		expect(names(orderedServices(rows, "environment", { key: "lastDeploy", dir: "asc" }))).toEqual([
+			"api",
+			"auth",
+			"web",
+		])
+	})
+
+	it("cycles natural direction, flipped, then reset", () => {
+		const first = nextServiceSort({ key: null, dir: "desc" }, "p95LatencyMs")
+		expect(first).toEqual({ key: "p95LatencyMs", dir: "desc" })
+		const second = nextServiceSort(first, "p95LatencyMs")
+		expect(second).toEqual({ key: "p95LatencyMs", dir: "asc" })
+		expect(nextServiceSort(second, "p95LatencyMs").key).toBeNull()
+		expect(nextServiceSort(second, "serviceName")).toEqual({ key: "serviceName", dir: "asc" })
 	})
 })
