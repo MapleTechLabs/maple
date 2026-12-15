@@ -1,4 +1,4 @@
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { OrgId } from "@maple/primitives"
 import { HttpTaggedError } from "./error-policy"
 import { PrReviewPostMerge, PrReviewPostMergeStatus, PrReviewTelemetry } from "./pr-review-telemetry"
@@ -236,6 +236,21 @@ export const PR_REVIEW_MODELS = [
 	{ id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", eu: true },
 	{ id: "meta/muse-ember-1.1:free", label: "Muse Ember 1.1 (free)", eu: false },
 ] as const
+
+/** Model ids retired from the pickers, each to the id a saved pick of it now runs on. */
+const RETIRED_MODEL_SUCCESSORS = [
+	["deepseek/deepseek-v4.1-flash-1017:nitro", "deepseek/deepseek-v4.1-flash-1214:nitro"],
+] as const
+
+/** A saved model pick as the current catalogue names it: a retired id reads as its successor. */
+export const currentModelId = (id: string): string =>
+	Option.getOrElse(
+		Option.map(
+			Arr.findFirst(RETIRED_MODEL_SUCCESSORS, ([retired]) => retired === id),
+			([, successor]) => successor,
+		),
+		() => id,
+	)
 
 export const PrReviewModel = Schema.Literals(Arr.map(PR_REVIEW_MODELS, (model) => model.id)).annotate({
 	identifier: "@maple/PrReviewModel",

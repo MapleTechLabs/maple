@@ -527,6 +527,19 @@ describe("securityAuditModelIds", () => {
 			}),
 		).toEqual({ discovery: DEFAULT_AUDIT_MODELS.eu.validation, validation: "anthropic/claude-haiku-5.5" })
 	})
+
+	it("keeps a saved pick of a retired id in its stage, on the id that succeeded it", () => {
+		// Saved before 1017 was retired: hunting on Sonnet, verifying on DeepSeek.
+		expect(
+			securityAuditModelIds(openRouterEnv, {
+				discovery: "anthropic/claude-sonnet-5.5",
+				validation: "deepseek/deepseek-v4.1-flash-1017:nitro",
+			}),
+		).toEqual({
+			discovery: "anthropic/claude-sonnet-5.5",
+			validation: "deepseek/deepseek-v4.1-flash-1214:nitro",
+		})
+	})
 })
 
 describe("resolveSecurityAuditDiscoveryFallback", () => {
