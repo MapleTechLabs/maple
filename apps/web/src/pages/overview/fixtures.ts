@@ -122,6 +122,8 @@ export type OverviewAnswers = Readonly<{
 	home?: HomeState
 	/** No billing source and no GitHub connection: the sections to set up. */
 	isUnconnected?: boolean
+	/** The billing sources and GitHub never answer, so the suggested cards cannot be ranked. */
+	isProbing?: boolean
 	/** The billing sources, when neither the synced set nor none. */
 	costSources?: typeof LAB_SOURCES.synced
 	/** The infrastructure sources that answer; one left out could not be checked. */
@@ -197,9 +199,12 @@ const fixtureData = (answers: OverviewAnswers) => {
 		),
 		RecentAgentSessions.toLayer(() => Effect.succeed(Arr.take(buildRows(OVERVIEW_NOW), 4))),
 		ListCostSources.toLayer(() =>
-			Effect.succeed(
-				answers.costSources ?? (answers.isUnconnected ? LAB_SOURCES.none : LAB_SOURCES.synced),
-			),
+			answers.isProbing
+				? Effect.never
+				: Effect.succeed(
+						answers.costSources ??
+							(answers.isUnconnected ? LAB_SOURCES.none : LAB_SOURCES.synced),
+					),
 		),
 		GetCostTimeseries.toLayer(() =>
 			Effect.succeed({
@@ -209,7 +214,11 @@ const fixtureData = (answers: OverviewAnswers) => {
 		),
 		GetCostTotals.toLayer(() => Effect.succeed({ key: "0:", value: labTotals(period) })),
 		ListCostBudgets.toLayer(() => Effect.succeed({ budgets: [] })),
-		GithubStatus.toLayer(() => Effect.succeed(answers.isUnconnected ? GITHUB_NOT_CONNECTED : GITHUB)),
+		GithubStatus.toLayer(() =>
+			answers.isProbing
+				? Effect.never
+				: Effect.succeed(answers.isUnconnected ? GITHUB_NOT_CONNECTED : GITHUB),
+		),
 		GetCodeReviewAnalytics.toLayer(() => Effect.succeed(ANALYTICS)),
 		ListCodeReviewReviews.toLayer(() =>
 			Effect.succeed({ ...REVIEWS, reviews: Arr.take(REVIEWS.reviews, 3) }),
@@ -371,6 +380,12 @@ export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAn
 	["facets-loaded", {}, { facets: ok(FACETS) }],
 	["loaded", {}, LOADED],
 	["personalized", {}, { ...LOADED, home: { layout: AUTO, visits: [] } }],
+	// The suggested layout while the probes that rank its cards have not answered.
+	[
+		"personalized-ranking",
+		{},
+		{ ...LOADED, home: { layout: AUTO, visits: [] }, presence: null, isProbing: true },
+	],
 	[
 		"customized",
 		{},
