@@ -1226,10 +1226,10 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 											}),
 										),
 								),
-						home.ready && quiet === null
+						home.ready && home.isRanked && quiet === null
 							? MoreCards(h, home, model.home.removed?.id ?? null)
 							: null,
-						home.ready ? NotSetUp(h, home, props.context) : null,
+						home.ready && home.isRanked ? NotSetUp(h, home, props.context) : null,
 					],
 				),
 			)
