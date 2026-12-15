@@ -46,16 +46,17 @@ import * as WorkersAiDecisionModel from "./WorkersAiDecisionModel"
 import { layerWorkersAi, type WorkersAiBinding } from "./WorkersAiHttpClient"
 
 /** Default triage/chat model on OpenRouter — the provider agents run on by default. */
-export const DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash-1017:nitro"
+export const DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash-1214:nitro"
 
 /**
  * Default model for pull request reviews and replies. Kept separate from the triage default so the
- * two can move independently; both run on deepseek-v4.1-flash-1017 since 2026-10-19.
+ * two can move independently; both run on deepseek-v4.1-flash-1214 since 2026-12-15 (eval
+ * parity with 1017 at a fifth of the cost, `src/evals/BASELINE.md` in apps/ai).
  *
  * `:nitro` routes to the fastest provider. Default routing picks the cheapest, which served a
  * 12-call review at ~50 tok/s and took 13 minutes; `:nitro` measured ~190 tok/s at twice the price.
  */
-export const DEFAULT_REVIEW_MODEL = "deepseek/deepseek-v4.1-flash-1017:nitro"
+export const DEFAULT_REVIEW_MODEL = "deepseek/deepseek-v4.1-flash-1214:nitro"
 
 /**
  * Default decision model: Cloudflare's Clef, on Workers AI.
@@ -237,7 +238,7 @@ const MODEL_LIMITS: Record<string, { readonly context: number; readonly output: 
 	"deepseek/deepseek-v4.1-flash": { context: 1_000_000, output: 128_000 },
 	"deepseek/deepseek-v4.1-flash:nitro": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue: context_length 1_048_576, max_completion_tokens 393_216.
-	"deepseek/deepseek-v4.1-flash-1017:nitro": { context: 1_000_000, output: 128_000 },
+	"deepseek/deepseek-v4.1-flash-1214:nitro": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue: context_length 1_048_576, max_completion_tokens 131_072.
 	"xiaomi/mimo-v2.6-pro": { context: 1_000_000, output: 128_000 },
 	// The EU default. OpenRouter's EU catalogue: context_length 1_050_000, max_completion_tokens 128_000.
@@ -432,7 +433,7 @@ export const REVIEW_ATTEMPT_CAP = Duration.seconds(120)
  * Frontier models stop at medium: their high effort is slow and costly for little more recall.
  */
 const REVIEW_REASONING_EFFORTS = {
-	"deepseek/deepseek-v4.1-flash-1017:nitro": "high",
+	"deepseek/deepseek-v4.1-flash-1214:nitro": "high",
 	"z-ai/glm-5.3-flash:nitro": "high",
 	// Its long reasoning ran investigations out of time (#1489).
 	"xiaomi/mimo-v2.6-pro": "medium",
@@ -451,17 +452,17 @@ const REVIEW_REASONING_EFFORTS = {
  * back to another EU-served one: the EU endpoint has no other.
  */
 const REVIEW_MODEL_FALLBACKS = {
-	"deepseek/deepseek-v4.1-flash-1017:nitro": "z-ai/glm-5.3-flash:nitro",
-	"z-ai/glm-5.3-flash:nitro": "deepseek/deepseek-v4.1-flash-1017:nitro",
-	"xiaomi/mimo-v2.6-pro": "deepseek/deepseek-v4.1-flash-1017:nitro",
-	"openai/gpt-5.6-luna": "deepseek/deepseek-v4.1-flash-1017:nitro",
+	"deepseek/deepseek-v4.1-flash-1214:nitro": "z-ai/glm-5.3-flash:nitro",
+	"z-ai/glm-5.3-flash:nitro": "deepseek/deepseek-v4.1-flash-1214:nitro",
+	"xiaomi/mimo-v2.6-pro": "deepseek/deepseek-v4.1-flash-1214:nitro",
+	"openai/gpt-5.6-luna": "deepseek/deepseek-v4.1-flash-1214:nitro",
 	"openai/gpt-6-luna": "anthropic/claude-haiku-5.5",
 	"openai/gpt-6.1-sol": "anthropic/claude-sonnet-5.5",
 	"openai/gpt-6.3-astra": "openai/gpt-6.1-sol",
 	"anthropic/claude-sonnet-5.5": "openai/gpt-6.1-sol",
 	"anthropic/claude-haiku-5.5": "openai/gpt-6-luna",
 	// The free route rate-limits under a few concurrent reviews (benchmark, 2026-12-09).
-	"meta/muse-ember-1.1:free": "deepseek/deepseek-v4.1-flash-1017:nitro",
+	"meta/muse-ember-1.1:free": "deepseek/deepseek-v4.1-flash-1214:nitro",
 } as const satisfies { readonly [M in PrReviewModel]: Exclude<PrReviewModel, M> }
 
 /** The fallback for a pickable review model; none for a deployment override outside the list. */
