@@ -9,7 +9,9 @@ export const shadowEligible = (metadata: unknown) =>
 	organizationHomeRegion(metadata) === "us" &&
 	organizationFeatureFlagsFrom(metadata).smartAlertsShadow === true
 
-export const shadowDirectory = (env: EnvApi) => {
+export const shadowDirectory = (
+	env: Pick<EnvApi, "MAPLE_REGION" | "MAPLE_ENVIRONMENT" | "MAPLE_AUTH_MODE" | "CLERK_SECRET_KEY">,
+) => {
 	if (env.MAPLE_REGION !== "us" || env.MAPLE_ENVIRONMENT !== "production") return undefined
 	const api = clerkModeApi(env)
 	if (!api) return undefined

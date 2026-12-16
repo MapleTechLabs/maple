@@ -2,6 +2,12 @@
 // neither SQL nor filters. Warehouse macros bind the authorized org and time range.
 // Ownership never depends on which parent rows are inside the bounded scan.
 // Parent information only enriches a child already assigned to its completion minute.
+// Both channels support spans up to one hour. Discard completed history before
+// building the parent join so a minute read does not hash an hour of traffic.
+const spanWindow = `Timestamp >= $__startTime - INTERVAL 3600 SECOND
+          AND Timestamp < $__endTime
+          AND Duration <= 3600000000000
+          AND toUnixTimestamp64Nano(Timestamp) + toInt64(Duration) >= toInt64(toUnixTimestamp($__startTime)) * 1000000000`
 export const shadowQueries = {
 	traces: `WITH scoped AS (
         SELECT TraceId AS tid, SpanId AS sid, ParentSpanId AS parent_id,
@@ -9,8 +15,7 @@ export const shadowQueries = {
                toUnixTimestamp64Nano(Timestamp) + toInt64(Duration) AS finished,
                StatusCode AS code
         FROM traces
-        WHERE $__orgFilter AND Timestamp >= $__startTime - INTERVAL 120 SECOND
-          AND Timestamp < $__endTime
+        WHERE $__orgFilter AND ${spanWindow}
           AND coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''),
               ResourceAttributes['deployment.environment']) = 'production'
     ), linked AS (
@@ -51,8 +56,7 @@ export const shadowQueries = {
                    SpanAttributes['http.response.status_code'],SpanAttributes['http.status_code'])) AS http,
                StatusCode AS code
         FROM traces
-        WHERE $__orgFilter AND Timestamp >= $__startTime - INTERVAL 600 SECOND
-          AND Timestamp < $__endTime AND cityHash64(TraceId) % 1 = 0
+        WHERE $__orgFilter AND ${spanWindow}
           AND coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''),
               ResourceAttributes['deployment.environment']) = 'production'
           AND ((SpanKind='Server' AND ParentSpanId='') OR

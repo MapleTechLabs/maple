@@ -1,23 +1,29 @@
 import { describe, expect, it } from "vitest"
-import { Effect, DateTime, Record as Rec } from "effect"
+import { Effect, Option, Redacted, DateTime, Record as Rec } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { prepareRawSql } from "@maple/query-engine/runtime"
-import { shadowEligible } from "@maple/backend/services/org/shadow-directory"
+import { shadowDirectory, shadowEligible } from "@maple/backend/services/org/shadow-directory"
 import { shadowQueries } from "@maple/backend/services/warehouse/shadow-queries"
 import { shadowHandler } from "./shadow-internal.http"
 
 const token = "independent-worker-token"
 const end = Math.floor(DateTime.toEpochMillis(DateTime.nowUnsafe()) / 60000) * 60 - 180
 const request = { kind: "traces", org: "org_a", start: end - 600, end }
-const harness = (serviceToken: string | undefined = token, warehouseUnavailable = false) => {
+const harness = (
+	serviceToken: string | undefined = token,
+	warehouseUnavailable = false,
+	configured = true,
+) => {
 	const seen: string[] = []
 	let enabled = true
 	const handler = shadowHandler(
 		serviceToken,
-		{
-			page: () => Effect.succeed({ orgs: ["org_a"], next: null }),
-			allowed: (id) => Effect.succeed(enabled && id === "org_a"),
-		},
+		configured
+			? {
+					page: () => Effect.succeed({ orgs: ["org_a"], next: null }),
+					allowed: (id) => Effect.succeed(enabled && id === "org_a"),
+				}
+			: undefined,
 		(input) =>
 			Effect.gen(function* () {
 				seen.push(input.tenant.orgId)
@@ -52,6 +58,30 @@ const harness = (serviceToken: string | undefined = token, warehouseUnavailable 
 	}
 }
 describe("internal shadow aggregates", () => {
+	it("only builds a directory in managed US production with Clerk credentials", async () => {
+		const env = {
+			MAPLE_REGION: "us",
+			MAPLE_ENVIRONMENT: "production",
+			MAPLE_AUTH_MODE: "clerk",
+			CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_shadow")),
+		} as const
+		expect(shadowDirectory(env)).toBeDefined()
+		expect(shadowDirectory({ ...env, MAPLE_REGION: "eu" })).toBeUndefined()
+		expect(shadowDirectory({ ...env, MAPLE_ENVIRONMENT: "pr-1" })).toBeUndefined()
+		expect(shadowDirectory({ ...env, MAPLE_AUTH_MODE: "self_hosted" })).toBeUndefined()
+		expect(shadowDirectory({ ...env, CLERK_SECRET_KEY: Option.none() })).toBeUndefined()
+		const h = harness(token, false, false)
+		expect((await h.send(request)).status).toBe(401)
+		expect((await h.send({ kind: "discover", offset: 0 })).status).toBe(401)
+		expect(h.seen).toEqual([])
+	})
+	it("scans the same full hour for long-running requests and their HTTP and database context", () => {
+		for (const query of Rec.values(shadowQueries)) {
+			expect(query).toContain("Timestamp >= $__startTime - INTERVAL 3600 SECOND")
+			expect(query).toContain("Duration <= 3600000000000")
+			expect(query).toContain("toInt64(toUnixTimestamp($__startTime)) * 1000000000")
+		}
+	})
 	it("returns a generic 503 when the warehouse fails", async () => {
 		const response = await harness(token, true).send(request)
 		expect(response.status).toBe(503)
