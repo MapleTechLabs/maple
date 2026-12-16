@@ -175,6 +175,14 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 	sharesProdValueWith: ["dev", "preview"],
 }) {}
 
+// Dedicated read-only credential for the managed US shadow worker.
+export class ShadowApiKey extends Secret<ShadowApiKey>()("MAPLE_SHADOW_API_KEY", {
+	issuer: "maple",
+	consumers: ["smart-alerts"],
+	environments: ["prod"],
+	boundAs: "MAPLE_API_KEY",
+}) {}
+
 // Uploads the dashboard's source maps into Maple's own org at deploy (`source_maps:write` only). Prd
 // alone: dev and preview builds upload nothing.
 export class MapleSourceMapsApiKey extends Secret<MapleSourceMapsApiKey>()("MAPLE_SOURCEMAPS_API_KEY", {

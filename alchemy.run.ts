@@ -457,7 +457,7 @@ export default Alchemy.Stack(
 		}
 
 		if (ingest && stage.kind === "prd" && region === "us") {
-			yield* createShadowWorker(ingest.network)
+			yield* createShadowWorker(ingest.network, stage, region)
 		}
 
 		const electricSync = yield* ElectricSync

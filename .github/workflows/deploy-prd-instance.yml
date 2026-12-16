@@ -78,7 +78,6 @@ jobs:
                   MAPLE_SHADOW_PHASE: ${{ vars.MAPLE_SHADOW_PHASE }}
                   MAPLE_SHADOW_DIGEST: ${{ vars.MAPLE_SHADOW_DIGEST }}
                   MAPLE_SHADOW_ORG_ARN: ${{ vars.MAPLE_SHADOW_ORG_ARN }}
-                  MAPLE_SHADOW_KEY_ARN: ${{ vars.MAPLE_SHADOW_KEY_ARN }}
                   # The one role besides the gateway allowed to read the ingest WAL key.
                   MAPLE_AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
                   # Per environment: "1" moves the ingest gateway onto its table-scoped login.

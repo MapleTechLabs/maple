@@ -3,14 +3,22 @@ import * as RemovalPolicy from "alchemy/RemovalPolicy"
 import { ConfigError } from "effect/Config"
 import { SourceError } from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
-import { optionalPlain, requiredPlain } from "@maple/infra/env"
+import { ecsSecrets } from "@maple/infra/aws"
+import { resolveDeploymentEnvironment, type MapleStackContext } from "@maple/infra/cloudflare"
+import { resolveAs } from "@maple/infra/secret-guard"
+import { ShadowApiKey } from "@maple/infra/secrets"
+import { commitShaEnv, optionalPlain, requiredPlain } from "@maple/infra/env"
 
 const invalid = (message: string) =>
 	Effect.fail(new ConfigError(new SourceError({ message, cause: message })))
 
 // The private build can only upload layers to this one repository. It cannot
 // update the running task, read its secrets or fetch any checkpoint.
-export const createShadowWorker = (network: Pick<AWS.EC2.Network, "vpcId" | "publicSubnetIds">) =>
+export const createShadowWorker = (
+	network: Pick<AWS.EC2.Network, "vpcId" | "publicSubnetIds">,
+	stage: MapleStackContext["stage"],
+	region: MapleStackContext["region"],
+) =>
 	Effect.gen(function* () {
 		const { MAPLE_SHADOW_PHASE: phase } = yield* optionalPlain("MAPLE_SHADOW_PHASE")
 		if (!phase) return
@@ -55,6 +63,7 @@ export const createShadowWorker = (network: Pick<AWS.EC2.Network, "vpcId" | "pub
 							Effect: "Allow",
 							Action: [
 								"ecr:BatchCheckLayerAvailability",
+								"ecr:BatchGetImage",
 								"ecr:InitiateLayerUpload",
 								"ecr:UploadLayerPart",
 								"ecr:CompleteLayerUpload",
@@ -69,14 +78,11 @@ export const createShadowWorker = (network: Pick<AWS.EC2.Network, "vpcId" | "pub
 		})
 		if (phase === "bootstrap") return
 		const digest = yield* requiredPlain("MAPLE_SHADOW_DIGEST")
-		const key = yield* requiredPlain("MAPLE_SHADOW_KEY_ARN")
+		const apiKey = yield* resolveAs("smart-alerts", ShadowApiKey.requiredValue)
+		const key = yield* ecsSecrets("maple-shadow", tags)("shadow-api-key", apiKey)
 		const org = yield* requiredPlain("MAPLE_SHADOW_ORG_ARN")
 		const prefix = `arn:aws:secretsmanager:us-east-1:${account}:secret:maple-shadow/`
-		if (
-			!/^sha256:[a-f0-9]{64}$/.test(digest) ||
-			!new RegExp(`^${prefix}api-key-[a-zA-Z0-9]{6}$`).test(key) ||
-			!new RegExp(`^${prefix}org-[a-zA-Z0-9]{6}$`).test(org)
-		) {
+		if (!/^sha256:[a-f0-9]{64}$/.test(digest) || !new RegExp(`^${prefix}org-[a-zA-Z0-9]{6}$`).test(org)) {
 			return yield* invalid("Invalid shadow image or Secrets Manager references")
 		}
 		const bucketName = `maple-shadow-us-${account}`
@@ -149,8 +155,14 @@ export const createShadowWorker = (network: Pick<AWS.EC2.Network, "vpcId" | "pub
 				deploymentCircuitBreaker: { enable: true, rollback: true },
 			},
 			taskRoleManagedPolicyArns: [access.policyArn],
-			env: { CHECKPOINT_BUCKET: bucket.bucketName, OPENBLAS_NUM_THREADS: "1" },
-			secrets: { MAPLE_API_KEY: key, MAPLE_ORG: org },
+			env: {
+				MAPLE_ENVIRONMENT: resolveDeploymentEnvironment(stage),
+				OTEL_RESOURCE_ATTRIBUTES: `maple.region=${region},cloud.provider=aws`,
+				...(yield* commitShaEnv()),
+				CHECKPOINT_BUCKET: bucket.bucketName,
+				OPENBLAS_NUM_THREADS: "1",
+			},
+			secrets: { MAPLE_API_KEY: key.secretArn, MAPLE_ORG: org },
 			vpcId: network.vpcId,
 			subnets: network.publicSubnetIds,
 			securityGroups: [sg.groupId],
