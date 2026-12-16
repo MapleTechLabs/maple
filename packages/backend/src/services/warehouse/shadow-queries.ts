@@ -5,7 +5,7 @@ import type { WarehouseQueryServiceApi } from "./WarehouseQueryService"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, fromQuery, sql } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
-import { traces } from "@maple/domain/tinybird/datasources"
+import { TRACE_BUCKET_FN, traces } from "@maple/domain/tinybird/datasources"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
 import { CHNumber } from "@maple/query-engine/ch/schema"
@@ -15,7 +15,7 @@ const start = sql(T.dateTime)`toDateTime(${utcSecondsParam("startTime")})`
 const end = sql(T.dateTime)`toDateTime(${utcSecondsParam("endTime")})`
 const finish = ($: Span) => sql(T.int64)`toUnixTimestamp64Nano(${$.Timestamp}) + toInt64(${$.Duration})`
 const minute = ($: Span) => sql(T.int64)`intDiv(${finish($)}, 60000000000) * 60`
-const bucket = ($: Span) => sql(T.dateTime)`toStartOfFiveMinutes(${$.Timestamp})`
+const bucket = ($: Span) => CH.compileTypedFnCall(TRACE_BUCKET_FN, T.dateTime.schema, $.Timestamp)
 const completion = ($: Span) => [
 	$.OrgId.eq(orgIdParam),
 	$.Timestamp.gte(sql(T.dateTime)`${start} - INTERVAL 3600 SECOND`),
@@ -32,10 +32,7 @@ const older = from(traces)
 const scoped = from(traces).where(($) => [
 	...completion($),
 	$.Timestamp.gte(start).or(
-		T.subqueryCond(
-			older,
-			(q) => `(traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp)) IN (${q})`,
-		),
+		T.subqueryCond(older, (q) => `(traces.ServiceName, ${TRACE_BUCKET_FN}(traces.Timestamp)) IN (${q})`),
 	),
 	deploymentEnvExpr($.ResourceAttributes).eq("production"),
 ])
