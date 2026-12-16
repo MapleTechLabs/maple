@@ -27,11 +27,13 @@ import {
 	ContainerMetric,
 	ReadContainerSeries,
 	ReadContainerSummary,
+	ReadInstallIngestKey,
 	RefreshInfra,
 	ResolveInfraWindow,
 	RetryContainerSummary,
 } from "../../../queries/infra"
 import { ClickableHeroChip, effectiveTimeSearch } from "../kit/DetailPivots"
+import { InstallModal } from "../kit/InstallModal"
 import {
 	FrameControls,
 	FrameFields,
@@ -56,6 +58,8 @@ export type ContainerDetailProps = typeof ContainerDetailProps.Type
 export const ContainerDetailMessage = UiSchema.TaggedEnum({
 	ClickedRetrySummary: {},
 	ClickedWidenRange: {},
+	ClickedOpenInstall: {},
+	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: ContainerMetric, message: Chart.Message },
 	ClickedReload: {},
@@ -68,6 +72,7 @@ export type ContainerDetailMessage = typeof ContainerDetailMessage.Type
 
 const ContainerDetailModel = Schema.Struct({
 	charts: Schema.Record(Schema.String, Chart.Model),
+	isInstallOpen: Schema.Boolean,
 	...FrameFields,
 })
 
@@ -161,7 +166,7 @@ const navigate = (containerName: string, search: ContainerDetailProps["search"])
 const INIT_CHART = Chart.init()
 
 export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
-	init: ($) => $.set({ charts: {}, ...initFrame() }),
+	init: ($) => $.set({ charts: {}, isInstallOpen: false, ...initFrame() }),
 	update: {
 		ClickedRetrySummary: ($) => $.run(RetryContainerSummary.make({})),
 		ClickedWidenRange: ($) =>
@@ -173,6 +178,8 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 					timePreset: WIDEN_TIME_PRESET,
 				}),
 			),
+		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
+		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		GotLinkedCursor: ($, { message }) =>
 			LinkedCursorMessage.match(message, {
 				CompletedMountLinkedCursor: () => $.model,
@@ -270,6 +277,9 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 					hero.body,
 					SummaryArea(h, queries.summary, search),
 					MetricsArea(h, {
+						containerName: props.containerName,
+						hostName,
+						timeSearch,
 						summary,
 						series: {
 							cpu: queries.cpu,
@@ -287,6 +297,16 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 						runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
 						timeZone: props.context.timeZone,
 					}),
+					InstallModal(h, {
+						key: "infra-container-install",
+						props: {
+							id: "infra-container-install",
+							orgId: props.context.orgId,
+							defaultTab: "docker",
+							open: model.isInstallOpen,
+						},
+						onEmit: { RequestedClose: () => ContainerDetailMessage.ClosedInstall() },
+					}),
 				],
 			),
 		)
@@ -298,6 +318,7 @@ export const ContainerDetailPage = ContainerDetailPageNoDeps.pipe(
 		ResolveInfraWindow.layer,
 		ReadContainerSummary.layer,
 		ReadContainerSeries.layer,
+		ReadInstallIngestKey.layer,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,
 		RefreshInfra.layer,

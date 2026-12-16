@@ -3,6 +3,7 @@
 /** The host detail's rail and metrics panel (Effect UI), as `page/infra/hosts/detail/view-panels`. */
 import type { Html } from "effect/ui/html"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
+import { normalizeHostSeriesRows } from "@maple/views/charts/infra-metric-series"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type * as Chart from "@maple/views/kit/charts/Chart"
 import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
@@ -29,6 +30,7 @@ import {
 	tracesHrefForResource,
 } from "../kit/DetailPivots"
 import { failureOf, valueOf } from "../kit/results"
+import { InfraNoDataGuide } from "../kit/InfraNoDataGuide"
 import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
 
 export type HostMetadataPanelInputs = Readonly<{
@@ -95,14 +97,40 @@ export const HostMetadataPanel = <M>(h: Html.H<M>, inputs: HostMetadataPanelInpu
 	)
 }
 
-export const METRIC_STRIPS: ReadonlyArray<Readonly<{ metric: HostMetric; label: string; caption: string }>> =
-	[
-		{ metric: "cpu", label: "CPU", caption: "Per-mode utilization · stacked area" },
-		{ metric: "memory", label: "Memory", caption: "Used / cached / free · stacked" },
-		{ metric: "filesystem", label: "Filesystem", caption: "Mountpoint utilization" },
-		{ metric: "network", label: "Network", caption: "Throughput in/out, all devices but loopback" },
-		{ metric: "load15", label: "Load 15m", caption: "Linux load average" },
-	]
+export const METRIC_STRIPS: ReadonlyArray<
+	Readonly<{ metric: HostMetric; label: string; caption: string; emptyHint: string }>
+> = [
+	{
+		metric: "cpu",
+		label: "CPU",
+		caption: "Active utilization by mode · stacked",
+		emptyHint: "Requires hostmetrics cpu scraper with system.cpu.utilization enabled",
+	},
+	{
+		metric: "memory",
+		label: "Memory",
+		caption: "Used / buffered / cached · stacked",
+		emptyHint: "Requires hostmetrics memory scraper with system.memory.utilization enabled",
+	},
+	{
+		metric: "filesystem",
+		label: "Filesystem",
+		caption: "Mountpoint utilization",
+		emptyHint: "Requires hostmetrics filesystem scraper with system.filesystem.utilization enabled",
+	},
+	{
+		metric: "network",
+		label: "Network",
+		caption: "Throughput in/out, all devices but loopback",
+		emptyHint: "Requires hostmetrics network scraper (system.network.io, excluding loopback)",
+	},
+	{
+		metric: "load15",
+		label: "Load 15m",
+		caption: "Linux load average",
+		emptyHint: "Requires hostmetrics load scraper (system.cpu.load_average.15m)",
+	},
+]
 
 const SERIES_LABELS = new Map<HostMetric, string>([
 	["cpu", "CPU"],
@@ -139,6 +167,8 @@ export const stripAbsolute = (
 }
 
 export type MetricsPanelInputs<M> = Readonly<{
+	hostName: string
+	timeSearch: TimeSearch
 	series: Readonly<Record<HostMetric, SeriesRead>>
 	/** The host's summary, for the strips' totals (cores, memory); null until it loads. */
 	summary: HostSummary | null
@@ -147,16 +177,30 @@ export type MetricsPanelInputs<M> = Readonly<{
 	theme: ThemeColors | null
 	runtime: ChartRuntime
 	timeZone: string
+	onOpenInstall: M
 	onChart: (metric: HostMetric, message: Chart.Message) => M
 	onLinkedCursor: (message: LinkedCursorMessage) => M
 }>
+
+const normalizedSeries = (metric: HostMetric, series: SeriesRead): SeriesRead =>
+	(metric === "cpu" || metric === "memory") && AsyncResult.isSuccess(series)
+		? AsyncResult.map(series, (data) => ({
+				...data,
+				rows: normalizeHostSeriesRows(metric, data.rows),
+			}))
+		: series
 
 /** The Metrics panel: one strip per host metric, under one linked hover cursor and drag-to-zoom. */
 export const MetricsPanel = <M>(h: Html.H<M>, inputs: MetricsPanelInputs<M>) =>
 	StackedMetricsPanel(h, {
 		idPrefix: "host",
+		emptyGuide: InfraNoDataGuide(h, {
+			target: { kind: "host", hostName: inputs.hostName },
+			timeSearch: inputs.timeSearch,
+			onOpenInstall: inputs.onOpenInstall,
+		}),
 		strips: Arr.map(METRIC_STRIPS, (strip) => {
-			const seriesResult = inputs.series[strip.metric]
+			const seriesResult = normalizedSeries(strip.metric, inputs.series[strip.metric])
 			const totals = AsyncResult.isSuccess(seriesResult) ? seriesResult.value.totals : undefined
 			return {
 				...strip,

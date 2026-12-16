@@ -5,6 +5,7 @@ import type { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
 import { Option } from "effect"
+import type { Message as ChartMessage } from "../../charts/chart"
 import { asChartUnit } from "../../charts/definitions/infra-metric"
 import {
 	CHART_EMPTY_MESSAGE,
@@ -49,8 +50,9 @@ export type InfraMetricChartOptions<M> = ChartViewOptions<M> &
 
 /** The infra metric chart over a built spec. */
 export const InfraMetricChart = <M>(h: Html.H<M>, options: InfraMetricChartOptions<M>) => {
+	const resolvedHeight = options.height ?? options.plotAreaHeight ?? INFRA_METRIC_CHART_HEIGHT
 	if (!hasPlottableValue(options.spec.rows)) {
-		return ChartEmpty(h, { height: options.height }, [CHART_EMPTY_MESSAGE])
+		return ChartEmpty(h, { height: resolvedHeight }, [CHART_EMPTY_MESSAGE])
 	}
 	const isWaiting = options.isWaiting === true
 	const linked = options.linkedChartId
@@ -62,12 +64,11 @@ export const InfraMetricChart = <M>(h: Html.H<M>, options: InfraMetricChartOptio
 		.children(
 			options.header,
 			h.div.attrs({ class: "relative", "data-linked-cursor-chart": linked }).children(
-				linked !== undefined && LinkedCursorOverlay(h, linked),
 				h.div
 					.attrs({
 						class: "w-full",
 						style: styleText({
-							height: `${options.height ?? options.plotAreaHeight ?? INFRA_METRIC_CHART_HEIGHT}px`,
+							height: `${resolvedHeight}px`,
 						}),
 					})
 					.children(
@@ -88,38 +89,58 @@ export const InfraMetricChart = <M>(h: Html.H<M>, options: InfraMetricChartOptio
 							),
 						}),
 					),
+				// Painted after the plot frame so the linked crosshair and drag-to-zoom band sit above the canvas.
+				linked !== undefined && LinkedCursorOverlay(h, linked),
 			),
 		)
 }
+
+export type MetricChartHeader<M> = (
+	info: InfraSeriesInfo,
+	onMessage: (message: ChartMessage) => M,
+) => View.Content<M>
 
 export type MetricChartOptions<M> = ChartViewOptions<M> &
 	Readonly<
 		Omit<InfraMetricOptions, "unit" | "gradientPrefix"> &
 			Omit<InfraMetricChartOptions<M>, "spec" | "header" | "model" | "onMessage"> & {
 				unit: string
-				header?: ((info: InfraSeriesInfo) => View.Content<M>) | undefined
+				header?: MetricChartHeader<M> | undefined
 			}
 	>
+
+const focusedSeriesOf = <M>(options: MetricChartOptions<M>): string | null => {
+	if (options.focusedKey !== undefined) return options.focusedKey
+	const preview = Option.orElse(options.model.activeGroup, () => options.model.focusedLegend)
+	const active = Option.orElse(preview, () => options.model.highlightedKey)
+	return Option.getOrNull(active)
+}
 
 /** `InfraMetricChart` over raw rows: the spec and the header's series info derived here. */
 export const MetricChart = <M>(h: Html.H<M>, options: MetricChartOptions<M>) => {
 	const { header, ...rest } = options
 	const { spec, info } = infraMetricModel({
 		...rest,
+		hiddenKeys: options.hiddenKeys ?? options.model.hiddenKeys,
+		focusedKey: focusedSeriesOf(options),
 		unit: asChartUnit(options.unit),
 		gradientPrefix: `infra-${options.chartId}`,
 	})
 	return InfraMetricChart(h, {
 		...rest,
 		spec,
-		header: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(header), (header) => header(info))),
+		header: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(header), (renderHeader) =>
+				renderHeader(info, options.onMessage),
+			),
+		),
 	})
 }
 
 /** A chart-card header: the eyebrow title on the left, the series legend on the right. */
 export const TitledHeader =
-	<M>(h: Html.H<M>, title: string, legend: (info: InfraSeriesInfo) => View.Content<M>) =>
-	(info: InfraSeriesInfo) =>
+	<M>(h: Html.H<M>, title: string, legend: MetricChartHeader<M>): MetricChartHeader<M> =>
+	(info, onMessage) =>
 		HStack(h, {
 			gap: "3",
 			align: "center",
@@ -128,5 +149,5 @@ export const TitledHeader =
 			className: "mb-3",
 		}).children(
 			Eyebrow(h, { variant: "label", as: "h3", className: "shrink-0" }, [title]),
-			HStack(h, { align: "stretch", justify: "end", shrink: true }).children(legend(info)),
+			HStack(h, { align: "stretch", justify: "end", shrink: true }).children(legend(info, onMessage)),
 		)
