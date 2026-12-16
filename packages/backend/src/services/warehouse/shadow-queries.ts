@@ -220,7 +220,13 @@ export const makeShadowRead = (warehouse: WarehouseQueryServiceApi) =>
 				})
 				.pipe(
 					Effect.tap((result) => audit({ _tag: "rows", rowCount: result.length })),
-					Effect.tapError((error) => audit({ _tag: "failed", error: error.message })),
+					Effect.tapError((error) =>
+						audit(
+							error._tag === "@maple/query-engine/execution/WarehouseResponseLimitError"
+								? { _tag: "rejected", reason: error.message }
+								: { _tag: "failed", error: error.message },
+						),
+					),
 				)
 		}
 		const queries = compileShadow(input)

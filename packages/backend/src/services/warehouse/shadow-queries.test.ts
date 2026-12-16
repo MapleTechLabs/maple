@@ -3,7 +3,7 @@ import { Effect, String as Str } from "effect"
 import { OrgId, UserId } from "@maple/domain/http"
 import { systemTenant } from "../auth/system-tenant"
 import { WarehouseResponseLimitError } from "@maple/query-engine/execution"
-import { AuditLogService } from "../audit/AuditLogService"
+import { AuditLogService, makeMemoryAuditLog } from "../audit/AuditLogService"
 import { makeWarehouseServiceStub } from "../../testing/warehouse-test-support"
 import { compileShadow, makeShadowRead } from "./shadow-queries"
 
@@ -15,22 +15,37 @@ const input = {
 const queries = compileShadow(input)
 describe("shadow aggregate contract", () => {
 	for (const kind of ["traces", "context"] as const) {
-		it("bounds " + kind + " before decoding and propagates oversized responses", async () => {
-			const limit = new WarehouseResponseLimitError({ kind: "bytes", message: "response too large" })
-			const read = makeShadowRead(
-				makeWarehouseServiceStub({
-					compiledQueryBounded: (_tenant, _query, options) => {
-						expect(options.profile).toBe("rawInteractive")
-						expect(options.responseLimits).toEqual({ maxRows: 1000, maxBytes: 5_000_000 })
-						return Effect.fail(limit)
+		it.each(["bytes", "rows"] as const)(
+			"audits denied " + kind + " reads at the %s limit",
+			async (budget) => {
+				const audit = makeMemoryAuditLog()
+				const limit = new WarehouseResponseLimitError({ kind: budget, message: "response too large" })
+				const read = makeShadowRead(
+					makeWarehouseServiceStub({
+						compiledQueryBounded: (_tenant, _query, options) => {
+							expect(options.profile).toBe("rawInteractive")
+							expect(options.responseLimits).toEqual({ maxRows: 1000, maxBytes: 5_000_000 })
+							return Effect.fail(limit)
+						},
+					}),
+				)
+				const failure = await Effect.runPromise(
+					read({ ...input, kind }).pipe(Effect.flip, Effect.provideService(AuditLogService, audit)),
+				)
+				expect(failure).toBe(limit)
+				const entries = await Effect.runPromise(
+					audit.list(input.tenant.orgId, { limit: 10, offset: 0 }),
+				)
+				expect(entries).toMatchObject([
+					{
+						action: "telemetry.sql_executed",
+						outcome: "denied",
+						denialReason: limit.message,
+						metadata: { context: "smart_alerts.shadow" },
 					},
-				}),
-			)
-			const failure = await Effect.runPromise(
-				read({ ...input, kind }).pipe(Effect.flip, Effect.provide(AuditLogService.layerMemory)),
-			)
-			expect(failure).toBe(limit)
-		})
+				])
+			},
+		)
 		it("scopes every " + kind + " scan and preserves long spans", async () => {
 			const q = await Effect.runPromise(queries[kind])
 			expect(q.tenantScope).toBe("single-tenant")
