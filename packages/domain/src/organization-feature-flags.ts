@@ -4,11 +4,13 @@ import { Effect, Option, Schema, SchemaGetter } from "effect"
  * Clerk public metadata is untrusted JSON. A rollout flag is enabled only by
  * the literal boolean `true`; missing and malformed values remain disabled.
  */
-const DisabledByDefaultFeatureFlag = Schema.Unknown.pipe(
+const StrictFeatureFlag = Schema.Unknown.pipe(
 	Schema.decodeTo(Schema.Boolean, {
 		decode: SchemaGetter.transform((value: unknown) => value === true),
 		encode: SchemaGetter.passthrough<boolean>(),
 	}),
+)
+const DisabledByDefaultFeatureFlag = StrictFeatureFlag.pipe(
 	Schema.withDecodingDefaultKey(Effect.succeed(false)),
 )
 
@@ -19,6 +21,8 @@ const DisabledByDefaultFeatureFlag = Schema.Unknown.pipe(
  * Clerk's public metadata exactly.
  */
 export const OrganizationFeatureFlags = Schema.Struct({
+	// Omitted in self-hosted mode. This pilot requires a managed scorer.
+	smartAlertsShadow: Schema.optionalKey(StrictFeatureFlag),
 	aiAutoTriage: DisabledByDefaultFeatureFlag,
 	/**
 	 * Gates multi-step alert flows: creating them, the Flows pages, and the engine. Withdrawn, the
@@ -50,6 +54,7 @@ export const OrganizationFeatureFlags = Schema.Struct({
 	securityPosture: DisabledByDefaultFeatureFlag,
 }).pipe(
 	Schema.encodeKeys({
+		smartAlertsShadow: "smartalertsshadow",
 		aiAutoTriage: "aiautotriage",
 		alertFlows: "alertflows",
 		dataSources: "datasources",
@@ -76,7 +81,7 @@ export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 }
 
 /**
- * Every rollout on, for the self-hosted build where there is no Clerk to read metadata from, as
+ * All locally available rollouts on, for the self-hosted build where there is no Clerk to read metadata from, as
  * the settings nav (`apps/web/src/page/settings/nav.ts`) does: a flag is a staged-rollout tool for
  * the managed product, and leaving them all off would hide the features from self-hosters forever.
  */

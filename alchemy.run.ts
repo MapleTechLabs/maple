@@ -67,6 +67,7 @@ import ElectricSync from "./apps/electric-sync/src/worker.ts"
 import StatusWorker from "./apps/status/src/worker.ts"
 import AuditArchiveWorker from "./apps/audit-archive/src/worker.ts"
 import { createMapleIngest } from "./apps/ingest/alchemy.run.ts"
+import { createShadowWorker } from "./apps/smart-alerts/alchemy.run.ts"
 import { createMapleScraper } from "./apps/scraper/alchemy.run.ts"
 import Landing from "./apps/landing/src/worker.ts"
 import LocalUi from "./apps/local-ui/src/worker.ts"
@@ -453,6 +454,10 @@ export default Alchemy.Stack(
 				apiUrl: `https://${domains.api}`,
 				ingestUrl: `https://${domains.ingest}`,
 			})
+		}
+
+		if (ingest && stage.kind === "prd" && region === "us") {
+			yield* createShadowWorker(ingest.network)
 		}
 
 		const electricSync = yield* ElectricSync
