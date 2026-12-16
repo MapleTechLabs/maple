@@ -16,7 +16,7 @@ export const HttpV2OrganizationLive = HttpApiBuilder.group(MapleApiV2, "organiza
 					id: org.id,
 					...("smartAlertsShadow" in org && org.smartAlertsShadow === true
 						? { smart_alerts_shadow: true }
-						: {}),
+						: undefined),
 					object: "organization" as const,
 					name: org.name,
 					slug: org.slug,
