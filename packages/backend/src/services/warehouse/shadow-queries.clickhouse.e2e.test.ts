@@ -43,10 +43,13 @@ describe.skipIf(!clickhouseE2eEnabled)("shadow completion window", () => {
 			attrs: string,
 			parent = "",
 			org = "org_shadow",
+			service = parent ? "orders" : "edge",
 		) =>
-			`('${org}', '${at(offset)}', '${parent || id}', '${id}', '${parent}', 'request', 'Server', '${parent ? "orders" : "edge"}', ${seconds * 1000000000}, 'Error', 1, '', ${attrs}, map('deployment.environment.name','production'))`
+			`('${org}', '${at(offset)}', '${parent || id}', '${id}', '${parent}', 'request', 'Server', '${service}', ${seconds * 1000000000}, 'Error', 1, '', ${attrs}, map('deployment.environment.name','production'))`
 		const modern = "map('http.response.status_code','503','http.status_code','200')"
 		const rows = [
+			// No older span for this service can admit it via the bucket lookup.
+			row("current", 5, 2, modern, "", "org_shadow", "checkout"),
 			row("parent", -600, 630, modern),
 			row("child", -30, 40, "map()", "parent"),
 			row("legacy", -10, 10, "map('http.status_code','502')"),
@@ -70,10 +73,11 @@ describe.skipIf(!clickhouseE2eEnabled)("shadow completion window", () => {
 		expect(Arr.filter(rows, (r) => r[3] === "0")).toEqual(
 			expect.arrayContaining([
 				[start, "edge", 1, "0", 2, 2, expect.closeTo(568), 2, 2, -1, ""],
+				[start, "checkout", 1, "0", 1, 1, 2, 1, 1, -1, ""],
 				[start, "orders", 1, "0", 1, 1, 40, 1, 1, 1, ""],
 			]),
 		)
-		expect(rows).toHaveLength(5)
+		expect(rows).toHaveLength(7)
 		expect(Arr.filter(rows, (r) => r[2] === 2)).toEqual([
 			[start, "edge", 2, expect.any(String), 1, 1, 40, 1, 1, 1, "orders"],
 		])
@@ -81,8 +85,13 @@ describe.skipIf(!clickhouseE2eEnabled)("shadow completion window", () => {
 	it("counts both http.response.status_code and legacy fallback failures on root spans", async () => {
 		const q = await Effect.runPromise(queries.context)
 		const rows = Arr.flatMap(await Effect.runPromise(q.decodeRows(await read(q.sql))), (r) => r.series)
-		expect(Arr.filter(rows, (r) => r[2] === "http")).toEqual([
-			[start, "edge", "http", "", "", 2, 2, 2, 0, 2, expect.closeTo(568), 630, 2, 2, 2],
-		])
+		const http = Arr.filter(rows, (r) => r[2] === "http")
+		expect(http).toHaveLength(2)
+		expect(http).toEqual(
+			expect.arrayContaining([
+				[start, "checkout", "http", "", "", 1, 1, 1, 0, 1, 2, 2, 1, 1, 1],
+				[start, "edge", "http", "", "", 2, 2, 2, 0, 2, expect.closeTo(568), 630, 2, 2, 2],
+			]),
+		)
 	})
 })
