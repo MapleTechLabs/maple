@@ -4,11 +4,13 @@
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { chartBucketSeconds, INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import { Number as Num, Array as Arr, Option, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { RailwayServiceRow } from "../model/railway/model"
 import { PROVIDERS } from "../../../kit/providers"
+import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraRailwayServiceSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
@@ -54,6 +56,7 @@ export const RailwayServiceMessage = UiSchema.TaggedEnum({
 	ClickedResetTimeRange: {},
 	PickedTimeRange: { patch: TimeSearchPatch },
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 })
 
@@ -163,6 +166,12 @@ export const RailwayServicePageNoDeps = RailwayServiceDef.make({
 					description: "",
 				}),
 			),
+		GotLinkedCursor: ($, { message }) =>
+			LinkedCursorMessage.match(message, {
+				CompletedMountLinkedCursor: () => $.model,
+				SelectedChartRange: (range) =>
+					$.run(navigate($.props.serviceId, { ...$.props.search, ...zoomSearchPatch(range) })),
+			}),
 		GotChartMessage: ($, { chartId, message }) =>
 			$.evolve({
 				charts: {
@@ -243,6 +252,7 @@ export const RailwayServicePageNoDeps = RailwayServiceDef.make({
 						timeZone: props.context.timeZone,
 						onChart: (chartId, message) =>
 							RailwayServiceMessage.GotChartMessage({ chartId, message }),
+						onLinkedCursor: (message) => RailwayServiceMessage.GotLinkedCursor({ message }),
 						onRetry: RailwayServiceMessage.ClickedRetryTimeseries(),
 					}),
 				],

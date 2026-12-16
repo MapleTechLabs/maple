@@ -22,7 +22,7 @@ import { SeriesLegend, type SeriesLegendItem } from "./SeriesLegend"
 
 const K8S_CHART_HEIGHT = 280
 
-const interactiveItem = <M>(
+export const interactiveSeriesLegendItem = <M>(
 	info: InfraSeriesInfo,
 	name: string,
 	hidden: ReadonlyArray<string>,
@@ -66,7 +66,7 @@ export const K8sSeriesSummary =
 							formatSeriesValue(value, info.unit, name, info.absolute),
 						),
 					),
-					...interactiveItem(info, name, hidden, onMessage),
+					...interactiveSeriesLegendItem(info, name, hidden, onMessage),
 				}
 			}),
 		})
@@ -93,7 +93,7 @@ export const HostSeriesSummary =
 							formatSeriesValue(value, info.unit, name, info.absolute),
 						),
 					),
-					...interactiveItem(info, name, hidden, onMessage),
+					...interactiveSeriesLegendItem(info, name, hidden, onMessage),
 				}
 			}),
 		})

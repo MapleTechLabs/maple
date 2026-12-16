@@ -73,6 +73,33 @@ export const tracesHrefForResource = (
 /** Deep-link to `/alerts/new` to create an alert from an infra resource. */
 export const createAlertHref = (): string => hrefOf(AppRoute.AlertsCreate({ search: {} }))
 
+/** Deep-link to `/metrics/$metricName` filtered by OTel resource attributes in the active window. */
+export const metricExplorerHref = (
+	options: Readonly<{
+		metricName: string
+		type?: "gauge" | "sum" | "histogram" | undefined
+		attributes: ReadonlyArray<readonly [key: string, value: string | undefined]>
+		extraClauses?: ReadonlyArray<string> | undefined
+		groupBy?: string | undefined
+		timeSearch: TimeSearch
+	}>,
+): string => {
+	const resourceWhere = resourceWhereClause(options.attributes)
+	const parts = Arr.filter([resourceWhere, ...(options.extraClauses ?? [])], (part) => part !== "")
+	const where = Arr.join(parts, " AND ")
+	return hrefOf(
+		AppRoute.Metric({
+			metricName: options.metricName,
+			search: {
+				...options.timeSearch,
+				type: options.type,
+				where: where === "" ? undefined : where,
+				groupBy: options.groupBy === "" ? undefined : options.groupBy,
+			},
+		}),
+	)
+}
+
 const RailLinkRow = <M>(h: Html.H<M>, item: RailNavItem) =>
 	DetailRailLink(h, item.href)
 		.key(`${item.label}-${item.href}`)

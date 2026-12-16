@@ -5,10 +5,12 @@ import * as Num from "effect/Number"
 import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import * as Chart from "@maple/views/kit/charts/Chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { AsyncResult } from "effect/reactivity"
 import { gcpConsoleLinks } from "../model/gcp/inventory"
 import { gcpWorkloadLocation, gcpWorkloadName, gcpWorkloadProject } from "../model/gcp/tabs"
 import { AppRoute, hrefOf } from "../../../route"
+import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { platformSource } from "../../../root/shell/source-link"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
@@ -84,7 +86,12 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 					[chartId]: Chart.update($.model.charts[chartId] ?? INIT_CHART, message),
 				},
 			}),
-		GotLinkedCursor: ($) => $.model,
+		GotLinkedCursor: ($, { message }) =>
+			LinkedCursorMessage.match(message, {
+				CompletedMountLinkedCursor: () => $.model,
+				SelectedChartRange: (range) =>
+					$.run(navigate($.props, { ...$.props.search, ...zoomSearchPatch(range) })),
+			}),
 		ClickedRetryTimeseries: ($) => $.run(RefreshGcpInfra.make({})),
 		ClickedShowAllQueries: ($) => $.evolve({ showAllQueries: !$.model.showAllQueries }),
 		ClickedStatement: ($, { queryHash }) =>

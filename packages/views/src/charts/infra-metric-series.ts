@@ -1,6 +1,8 @@
 import { transformRows as transformRowsWith, type TransformedPoint } from "../lib/infra-chart-units"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
+import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Array as Arr, Number as Num, Order, String as Str } from "effect"
+import { hiddenNamesIn } from "./chart"
 
 // What `InfraMetricChart`'s callers read besides `chart-units`: the long-form pivot, colours,
 // semantic infra state ordering/normalization, and the tokens they resolve.
@@ -184,16 +186,33 @@ export interface InfraSeriesSummary {
 	readonly peak: number | null
 }
 
-/** Window summary (latest, avg, peak) for one infra signal strip's left rail. */
-export const summarizeInfraSeries = (rows: ReadonlyArray<LongRow>, stacked: boolean): InfraSeriesSummary => {
+export interface InfraBucketValue {
+	readonly bucket: string
+	readonly ms: number
+	readonly value: number
+}
+
+/**
+ * Per-bucket aggregate series value in chronological order (sum of visible series when stacked,
+ * else peak visible series at that bucket). Shared by left-rail summaries and synced cursor readouts.
+ */
+export const infraSeriesBucketValues = (
+	rows: ReadonlyArray<LongRow>,
+	stacked: boolean,
+	hiddenKeys: ReadonlyArray<string> = [],
+): ReadonlyArray<InfraBucketValue> => {
 	const { data, series } = transformRows(rows)
-	if (data.length === 0 || series.length === 0) return { latest: null, avg: null, peak: null }
-	const bucketValues: Array<number> = []
+	if (data.length === 0 || series.length === 0) return []
+	const effectiveHidden = hiddenNamesIn(hiddenKeys, series)
+	const hidden = effectiveHidden.length === 0 ? null : new Set(effectiveHidden)
+	const visible = hidden === null ? series : Arr.filter(series, (name) => !hidden.has(name))
+	if (visible.length === 0) return []
+	const points: Array<InfraBucketValue> = []
 	for (const point of data) {
 		let sum = 0
 		let max = Number.NEGATIVE_INFINITY
 		let count = 0
-		for (const name of series) {
+		for (const name of visible) {
 			const value = point[name]
 			if (typeof value === "number" && Number.isFinite(value)) {
 				sum = Num.sum(sum, value)
@@ -201,16 +220,32 @@ export const summarizeInfraSeries = (rows: ReadonlyArray<LongRow>, stacked: bool
 				count = Num.increment(count)
 			}
 		}
-		if (count > 0) bucketValues.push(stacked ? sum : max)
+		if (count > 0) {
+			const ms = toEpochMs(point.bucket)
+			if (Number.isFinite(ms)) points.push({ bucket: point.bucket, ms, value: stacked ? sum : max })
+		}
 	}
-	if (bucketValues.length === 0) return { latest: null, avg: null, peak: null }
-	const total = Arr.reduce(bucketValues, 0, Num.sum)
+	return points
+}
+
+/** Window summary (latest, avg, peak) from pre-aggregated bucket values. */
+export const summarizeInfraBuckets = (points: ReadonlyArray<InfraBucketValue>): InfraSeriesSummary => {
+	if (points.length === 0) return { latest: null, avg: null, peak: null }
+	const values = Arr.map(points, (point) => point.value)
+	const total = Arr.reduce(values, 0, Num.sum)
 	return {
-		latest: bucketValues.at(-1) ?? null,
-		avg: Num.divideUnsafe(total, bucketValues.length),
-		peak: Num.ReducerMax.combineAll(bucketValues),
+		latest: values.at(-1) ?? null,
+		avg: Num.divideUnsafe(total, values.length),
+		peak: Num.ReducerMax.combineAll(values),
 	}
 }
+
+/** Window summary (latest, avg, peak) for one infra signal strip's left rail. */
+export const summarizeInfraSeries = (
+	rows: ReadonlyArray<LongRow>,
+	stacked: boolean,
+	hiddenKeys: ReadonlyArray<string> = [],
+): InfraSeriesSummary => summarizeInfraBuckets(infraSeriesBucketValues(rows, stacked, hiddenKeys))
 
 /** Tokens `resolveSeriesColors`, infra state palettes, and the chart chrome can name, resolved once per theme. */
 export const INFRA_CHART_TOKENS: ReadonlyArray<string> = [

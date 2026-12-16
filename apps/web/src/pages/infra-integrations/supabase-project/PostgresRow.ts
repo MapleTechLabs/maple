@@ -1,16 +1,25 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Postgres row: connections against the limit, transactions per second, slowest statements. */
+import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { SupabaseProjectInsights } from "@maple/domain/http"
 import { formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
+import { cn } from "@maple/ui/lib/utils"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ChartLoading } from "@maple/views/kit/ChartState"
 import { InfraMetricChart, infraMetricSpec } from "@maple/views/kit/charts/InfraMetricChart"
+import {
+	LINKED_CURSOR_STYLE,
+	LINKED_ZOOM_CLASS,
+	type LinkedCursorMessage,
+	MountLinkedZoom,
+} from "@maple/views/kit/charts/LinkedCursor"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
 import type { AsyncResult } from "effect/reactivity"
@@ -34,6 +43,7 @@ export type PostgresRowOptions<M> = Readonly<{
 	charts: Readonly<Record<string, Chart.Model>>
 	initChart: Chart.Model
 	onChart: (chartId: string, message: Chart.Message) => M
+	onLinkedCursor: (message: LinkedCursorMessage) => M
 	/** Postgres' `max_connections`, from the strip. */
 	limit: number | null
 	clock: Clock
@@ -52,6 +62,7 @@ const MetricPlot = <M>(
 		model: options.charts[chart.id] ?? options.initChart,
 		onMessage: (message) => options.onChart(chart.id, message),
 		chartId: `supabase-${chart.id}`,
+		linkedChartId: `supabase-${chart.id}`,
 		height: CHART_HEIGHT,
 		spec: infraMetricSpec({
 			rows: metricChartRows(chart, rows),
@@ -169,25 +180,36 @@ const QueriesBody = <M>(h: Html.H<M>, insights: SupabaseProjectInsights, clock: 
 
 export const PostgresRow = <M>(h: Html.H<M>, options: PostgresRowOptions<M>) => {
 	const rollback = rollbackShare(valueOf(options.timeseries) ?? [])
-	return h.div.class("grid grid-cols-1 gap-4 lg:grid-cols-3").children(
-		MetricCard(h, options, {
-			title: "Connections",
-			scope: options.limit === null ? undefined : `limit ${options.limit}`,
-			chart: CONNECTIONS_CHART,
-		}),
-		MetricCard(h, options, {
-			title: "Transactions / s",
-			scope: rollback === null ? undefined : `rollback ${formatPercent(rollback)}`,
-			chart: TRANSACTIONS_CHART,
-		}),
-		Panel(h).children(
-			PanelHeader(h, { title: "Slowest queries", description: "By total time · pg_stat_statements" }),
-			ResultBody(h, options.insights, {
-				rows: 4,
-				failureTitle: "Couldn't load the slowest queries",
-				onRetry: options.onRetryInsights,
-				render: (insights) => QueriesBody(h, insights, options.clock),
+	return h.div
+		.attrs({
+			class: cn("grid grid-cols-1 gap-4 lg:grid-cols-3", LINKED_ZOOM_CLASS),
+			style: styleText(LINKED_CURSOR_STYLE),
+		})
+		.onMount(
+			MountLinkedZoom({ timeZone: options.clock.timeZone }).pipe(Mount.map(options.onLinkedCursor)),
+		)
+		.children(
+			MetricCard(h, options, {
+				title: "Connections",
+				scope: options.limit === null ? undefined : `limit ${options.limit}`,
+				chart: CONNECTIONS_CHART,
 			}),
-		),
-	)
+			MetricCard(h, options, {
+				title: "Transactions / s",
+				scope: rollback === null ? undefined : `rollback ${formatPercent(rollback)}`,
+				chart: TRANSACTIONS_CHART,
+			}),
+			Panel(h).children(
+				PanelHeader(h, {
+					title: "Slowest queries",
+					description: "By total time · pg_stat_statements",
+				}),
+				ResultBody(h, options.insights, {
+					rows: 4,
+					failureTitle: "Couldn't load the slowest queries",
+					onRetry: options.onRetryInsights,
+					render: (insights) => QueriesBody(h, insights, options.clock),
+				}),
+			),
+		)
 }

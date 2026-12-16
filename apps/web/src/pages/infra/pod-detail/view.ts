@@ -40,6 +40,7 @@ import {
 	createAlertHref,
 	LinkedMetaRow,
 	logsHrefForResource,
+	metricExplorerHref,
 	RailLinksGroup,
 	tracesHrefForResource,
 } from "../kit/DetailPivots"
@@ -52,37 +53,42 @@ type SummaryRead = AsyncResult.AsyncResult<PodSummary, LoadFailure>
 type RestartsRead = AsyncResult.AsyncResult<ReadonlyArray<RestartRow>, LoadFailure>
 
 export const POD_METRIC_STRIPS: ReadonlyArray<
-	Readonly<{ metric: PodMetric; label: string; caption: string; emptyHint: string }>
+	Readonly<{ metric: PodMetric; label: string; caption: string; emptyHint: string; metricName: string }>
 > = [
 	{
 		metric: "cpu_limit",
 		label: "CPU / limit",
 		caption: "Share of container CPU limits",
 		emptyHint: "Only reports when containers define resources.limits.cpu in the Pod spec",
+		metricName: "k8s.pod.cpu_limit_utilization",
 	},
 	{
 		metric: "memory_limit",
 		label: "Memory / limit",
 		caption: "Share of container memory limits",
 		emptyHint: "Only reports when containers define resources.limits.memory in the Pod spec",
+		metricName: "k8s.pod.memory_limit_utilization",
 	},
 	{
 		metric: "cpu_usage",
 		label: "CPU cores",
 		caption: "Absolute cores consumed",
 		emptyHint: "Requires kubeletstats receiver emitting k8s.pod.cpu.usage",
+		metricName: "k8s.pod.cpu.usage",
 	},
 	{
 		metric: "cpu_request",
 		label: "CPU / request",
 		caption: "Share of requested CPU",
 		emptyHint: "Only reports when containers define resources.requests.cpu in the Pod spec",
+		metricName: "k8s.pod.cpu_request_utilization",
 	},
 	{
 		metric: "memory_request",
 		label: "Memory / request",
 		caption: "Share of requested memory",
 		emptyHint: "Only reports when containers define resources.requests.memory in the Pod spec",
+		metricName: "k8s.pod.memory_request_utilization",
 	},
 ]
 
@@ -299,6 +305,15 @@ export const MetricsArea = <M>(h: Html.H<M>, inputs: MetricsAreaInputs<M>) =>
 			series: inputs.series[strip.metric],
 			absolute: podAbsolute(strip.metric, inputs.summary),
 			showThreshold: Str.startsWith("cpu_")(strip.metric) || Str.startsWith("memory_")(strip.metric),
+			exploreHref: metricExplorerHref({
+				metricName: strip.metricName,
+				attributes: [
+					["k8s.pod.name", inputs.podName],
+					["k8s.namespace.name", inputs.namespace],
+				],
+				timeSearch: inputs.timeSearch,
+			}),
+			exploreLabel: `Open ${strip.metricName} in Metrics Explorer`,
 		})),
 		charts: inputs.charts,
 		initChart: inputs.initChart,

@@ -4,9 +4,11 @@ import { describe, expect, test } from "vitest"
 import { ANY_SERIES } from "../../lib/infra-chart-units"
 import { infraMetricSpec } from "../infra-metric-chart"
 import {
+	infraSeriesBucketValues,
 	normalizeHostSeriesRows,
 	orderInfraSeries,
 	seriesColorTokens,
+	summarizeInfraBuckets,
 	summarizeInfraSeries,
 } from "../infra-metric-series"
 import { buildInfraMetric } from "./infra-metric"
@@ -220,18 +222,28 @@ describe("host infra series normalization, ordering, colors and summary", () => 
 		expect(new Set(memColors.values()).size).toBe(3)
 	})
 
-	test("computes latest, avg and peak for stacked and unstacked series", () => {
-		const stackedSummary = summarizeInfraSeries(
-			[
-				{ bucket: bucket(0), attributeValue: "user", value: 0.2 },
-				{ bucket: bucket(0), attributeValue: "system", value: 0.1 },
-				{ bucket: bucket(1), attributeValue: "user", value: 0.5 },
-				{ bucket: bucket(1), attributeValue: "system", value: 0.2 },
-			],
-			true,
-		)
+	test("computes latest, avg and peak for stacked and unstacked series, respecting hiddenKeys and UTC bucket timestamps", () => {
+		const rows = [
+			{ bucket: "2026-10-01 12:00:00", attributeValue: "user", value: 0.2 },
+			{ bucket: "2026-10-01 12:00:00", attributeValue: "system", value: 0.1 },
+			{ bucket: bucket(1), attributeValue: "user", value: 0.5 },
+			{ bucket: bucket(1), attributeValue: "system", value: 0.2 },
+		]
+		const stackedSummary = summarizeInfraSeries(rows, true)
 		expect(stackedSummary.latest).toBeCloseTo(0.7, 5)
 		expect(stackedSummary.avg).toBeCloseTo(0.5, 5)
 		expect(stackedSummary.peak).toBeCloseTo(0.7, 5)
+
+		// Hiding `system` drops it from both bucket points and derived summary.
+		const filteredPoints = infraSeriesBucketValues(rows, true, ["system"])
+		expect(filteredPoints).toHaveLength(2)
+		const filteredSummary = summarizeInfraBuckets(filteredPoints)
+		expect(filteredSummary.latest).toBeCloseTo(0.5, 5)
+		expect(filteredSummary.avg).toBeCloseTo(0.35, 5)
+		expect(filteredSummary.peak).toBeCloseTo(0.5, 5)
+
+		// Matching hiddenNamesIn: if hiddenKeys covers every present series, none are hidden so rail matches the plot.
+		expect(infraSeriesBucketValues(rows, true, ["user", "system"])).toHaveLength(2)
+		expect(summarizeInfraSeries(rows, true, ["user", "system"]).latest).toBeCloseTo(0.7, 5)
 	})
 })
