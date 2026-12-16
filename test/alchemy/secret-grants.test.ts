@@ -120,7 +120,7 @@ const DEPLOYABLES = {
 	landing: [landingBuildSecrets],
 	ingest: [ingestSecrets],
 	scraper: [scraperSecrets],
-	"smart-alerts": [Catalog.ShadowApiKey.requiredValue],
+	"smart-alerts": [],
 	electric: [electricSecrets],
 	"workers-observability": [workersObservabilitySecrets],
 	"managed-db": [managedDbSecrets],
@@ -136,7 +136,11 @@ test.each(Rec.toEntries(DEPLOYABLES))(
 
 /** What a deployable derives its own values from, read only through `resolveDerived`. */
 const derivedFrom = (consumer: SecretConsumer): ReadonlyArray<Config.Config<unknown>> =>
-	consumer === "ingest" ? [ingestSlotKeyMasters, ingestWarehouseAdminToken] : []
+	consumer === "smart-alerts"
+		? [Catalog.ScraperInternalToken.requiredValue]
+		: consumer === "ingest"
+			? [ingestSlotKeyMasters, ingestWarehouseAdminToken]
+			: []
 
 // Only the reads are under test: every key answers "1", so the derivation itself stops here.
 const readDerived = (consumer: SecretConsumer, config: Config.Config<unknown>) =>
@@ -178,9 +182,8 @@ test("api binds the preview sign-in key on a PR preview and on no other stage", 
 	expect(Arr.map(STAGES, readsIt)).toEqual([false, true, false])
 })
 
-test("the US shadow read credential is isolated from the scraper", () => {
-	expect(Catalog.ShadowApiKey.meta.environments).toEqual(["prod"])
-	expect(() => secretsRead("scraper", Catalog.ShadowApiKey.requiredValue)).toThrow(
-		"scraper may not read MAPLE_SHADOW_API_KEY",
+test("the shadow worker cannot read the scraper bearer", () => {
+	expect(() => secretsRead("smart-alerts", Catalog.ScraperInternalToken.requiredValue)).toThrow(
+		"smart-alerts may receive only a value derived from SD_INTERNAL_TOKEN",
 	)
 })

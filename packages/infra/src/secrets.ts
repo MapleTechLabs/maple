@@ -144,6 +144,7 @@ export class SandboxInternalServiceToken extends Secret<SandboxInternalServiceTo
 export class ScraperInternalToken extends Secret<ScraperInternalToken>()("SD_INTERNAL_TOKEN", {
 	issuer: "maple",
 	consumers: ["api", "scraper"],
+	derivedFor: ["smart-alerts"],
 }) {}
 
 export class ElectricSecret extends Secret<ElectricSecret>()("ELECTRIC_SECRET", {
@@ -173,14 +174,6 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 	boundAs: "MAPLE_INGEST_KEY",
 	// Write-only, into Maple's own org: every stage reports there, told apart by environment.
 	sharesProdValueWith: ["dev", "preview"],
-}) {}
-
-// Dedicated read-only credential for the managed US shadow worker.
-export class ShadowApiKey extends Secret<ShadowApiKey>()("MAPLE_SHADOW_API_KEY", {
-	issuer: "maple",
-	consumers: ["smart-alerts"],
-	environments: ["prod"],
-	boundAs: "MAPLE_API_KEY",
 }) {}
 
 // Uploads the dashboard's source maps into Maple's own org at deploy (`source_maps:write` only). Prd

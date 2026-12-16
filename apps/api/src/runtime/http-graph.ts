@@ -65,6 +65,7 @@ import { AwsEventsRouter } from "@/routes/webhooks/aws-events.http"
 import { GcpSecurityEventsRouter } from "@/routes/webhooks/gcp-security.http"
 import { HttpQueryEngineLive } from "@/routes/internal/query-engine.http"
 import { HttpSessionReplaysInternalLive } from "@/routes/internal/session-replays.http"
+import { ShadowInternalRouter } from "@/routes/shadow-internal.http"
 import { ScraperInternalRouter } from "@/routes/scraper-internal.http"
 import { UptimeHeartbeatRouter, UptimeInternalRouter } from "@/routes/uptime-internal.http"
 import { ChatCallbackRouter } from "@/routes/chat-integration.http"
@@ -323,6 +324,7 @@ const RawRoutes = rawRoutes<Layer.Success<ApiPortsLayer>>()(
 		AwsEventsRouter,
 		GcpSecurityEventsRouter,
 		ScraperInternalRouter,
+		ShadowInternalRouter,
 		UptimeInternalRouter,
 		UptimeHeartbeatRouter,
 		VcsWebhookRouter,

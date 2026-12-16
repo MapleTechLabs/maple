@@ -5,8 +5,9 @@ import { SourceError } from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import { ecsSecrets } from "@maple/infra/aws"
 import { resolveDeploymentEnvironment, type MapleStackContext } from "@maple/infra/cloudflare"
-import { resolveAs } from "@maple/infra/secret-guard"
-import { ShadowApiKey } from "@maple/infra/secrets"
+import { deriveShadowToken } from "@maple/infra/secret-slot-keys"
+import { resolveDerived } from "@maple/infra/secret-guard"
+import { ScraperInternalToken } from "@maple/infra/secrets"
 import { commitShaEnv, optionalPlain, requiredPlain } from "@maple/infra/env"
 
 const invalid = (message: string) =>
@@ -78,12 +79,12 @@ export const createShadowWorker = (
 		})
 		if (phase === "bootstrap") return
 		const digest = yield* requiredPlain("MAPLE_SHADOW_DIGEST")
-		const apiKey = yield* resolveAs("smart-alerts", ShadowApiKey.requiredValue)
-		const key = yield* ecsSecrets("maple-shadow", tags)("shadow-api-key", apiKey)
-		const org = yield* requiredPlain("MAPLE_SHADOW_ORG_ARN")
-		const prefix = `arn:aws:secretsmanager:us-east-1:${account}:secret:maple-shadow/`
-		if (!/^sha256:[a-f0-9]{64}$/.test(digest) || !new RegExp(`^${prefix}org-[a-zA-Z0-9]{6}$`).test(org)) {
-			return yield* invalid("Invalid shadow image or Secrets Manager references")
+		const token = yield* resolveDerived("smart-alerts", ScraperInternalToken.requiredValue, (master) =>
+			Effect.succeed(deriveShadowToken(master)),
+		)
+		const key = yield* ecsSecrets("maple-shadow", tags)("internal-token", token.value)
+		if (!/^sha256:[a-f0-9]{64}$/.test(digest)) {
+			return yield* invalid("Invalid shadow image digest")
 		}
 		const bucketName = `maple-shadow-us-${account}`
 		const arn = `arn:aws:s3:::${bucketName}`
@@ -162,7 +163,7 @@ export const createShadowWorker = (
 				CHECKPOINT_BUCKET: bucket.bucketName,
 				OPENBLAS_NUM_THREADS: "1",
 			},
-			secrets: { MAPLE_API_KEY: key.secretArn, MAPLE_ORG: org },
+			secrets: { SHADOW_INTERNAL_TOKEN: key.secretArn },
 			vpcId: network.vpcId,
 			subnets: network.publicSubnetIds,
 			securityGroups: [sg.groupId],
