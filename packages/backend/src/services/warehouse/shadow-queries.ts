@@ -4,10 +4,22 @@
 // Parent information only enriches a child already assigned to its completion minute.
 // Both channels support spans up to one hour. Discard completed history before
 // building the parent join so a minute read does not hash an hour of traffic.
-const spanWindow = `Timestamp >= $__startTime - INTERVAL 3600 SECOND
+const completionWindow = `Timestamp >= $__startTime - INTERVAL 3600 SECOND
           AND Timestamp < $__endTime
           AND Duration <= 3600000000000
           AND toUnixTimestamp64Nano(Timestamp) + toInt64(Duration) >= toInt64(toUnixTimestamp($__startTime)) * 1000000000`
+// Read only timestamp, duration and service to find older candidates. The
+// trace sort key starts with OrgId, ServiceName and toStartOfFiveMinutes(Timestamp).
+// Restrict wide attribute reads to those buckets and current traffic. Keep
+// the exact predicate outside IN to reject unrelated spans in the same bucket.
+// Parents finishing after the requested window can still enrich their children.
+const spanWindow = `${completionWindow}
+          AND (Timestamp >= $__startTime OR (ServiceName, toStartOfFiveMinutes(Timestamp)) IN (
+              SELECT DISTINCT ServiceName, toStartOfFiveMinutes(Timestamp)
+              FROM traces
+              WHERE $__orgFilter AND ${completionWindow} AND Timestamp < $__startTime
+          ))`
+
 export const shadowQueries = {
 	traces: `WITH scoped AS (
         SELECT TraceId AS tid, SpanId AS sid, ParentSpanId AS parent_id,

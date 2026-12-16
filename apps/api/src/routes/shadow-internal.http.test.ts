@@ -82,6 +82,17 @@ describe("internal shadow aggregates", () => {
 			expect(query).toContain("toInt64(toUnixTimestamp($__startTime)) * 1000000000")
 		}
 	})
+	it("scopes the carry-in index and keeps current spans independent of older buckets", () => {
+		for (const query of Rec.values(shadowQueries)) {
+			expect(query).toContain(
+				"Timestamp >= $__startTime OR (ServiceName, toStartOfFiveMinutes(Timestamp)) IN (",
+			)
+			expect(query).toContain("SELECT DISTINCT ServiceName, toStartOfFiveMinutes(Timestamp)")
+			expect(query).toContain("AND Timestamp < $__startTime")
+			expect(query.split("$__orgFilter")).toHaveLength(3)
+			expect(query.split("Duration <= 3600000000000")).toHaveLength(3)
+		}
+	})
 	it("returns a generic 503 when the warehouse fails", async () => {
 		const response = await harness(token, true).send(request)
 		expect(response.status).toBe(503)
