@@ -629,6 +629,7 @@ jobs:
                         src/services/warehouse/aws-metrics-hourly-parity.clickhouse.e2e.test.ts
                         src/services/warehouse/security-telemetry.clickhouse.e2e.test.ts
                         src/services/warehouse/span-name-exact-match.clickhouse.e2e.test.ts
+                        src/services/warehouse/shadow-queries.clickhouse.e2e.test.ts
                         src/services/users/users-groups.clickhouse.e2e.test.ts
                         src/services/warehouse/error-fingerprint-v3.clickhouse.e2e.test.ts
                         src/services/warehouse/error-fingerprint-fuzz.clickhouse.e2e.test.ts
