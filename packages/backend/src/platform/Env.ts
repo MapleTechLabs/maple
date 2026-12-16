@@ -33,6 +33,7 @@ export interface EnvConfig {
 	readonly CLICKHOUSE_ACCESS_CLIENT_ID: Option.Option<string>
 	readonly CLICKHOUSE_ACCESS_CLIENT_SECRET: Option.Option<Redacted.Redacted>
 	readonly MAPLE_AUTH_MODE: string
+	readonly SHADOW_INTERNAL_TOKEN: Option.Option<Redacted.Redacted>
 	readonly MAPLE_ROOT_PASSWORD: Option.Option<Redacted.Redacted>
 	readonly MAPLE_SESSION_SIGNING_SECRET: Option.Option<Redacted.Redacted>
 	readonly MAPLE_DEFAULT_ORG_ID: string
@@ -214,6 +215,7 @@ const envConfig = Config.all({
 	CLICKHOUSE_ACCESS_CLIENT_ID: optionalString("CLICKHOUSE_ACCESS_CLIENT_ID"),
 	CLICKHOUSE_ACCESS_CLIENT_SECRET: optionalRedacted("CLICKHOUSE_ACCESS_CLIENT_SECRET"),
 	MAPLE_AUTH_MODE: stringWithDefault("MAPLE_AUTH_MODE", "self_hosted"),
+	SHADOW_INTERNAL_TOKEN: optionalRedacted("SHADOW_INTERNAL_TOKEN"),
 	MAPLE_ROOT_PASSWORD: optionalRedacted("MAPLE_ROOT_PASSWORD"),
 	MAPLE_SESSION_SIGNING_SECRET: optionalRedacted("MAPLE_SESSION_SIGNING_SECRET"),
 	MAPLE_DEFAULT_ORG_ID: stringWithDefault("MAPLE_DEFAULT_ORG_ID", "default"),

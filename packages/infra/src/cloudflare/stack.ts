@@ -50,6 +50,7 @@ export interface MapleUrls {
 }
 
 export interface MapleStackContext {
+	readonly shadowToken?: Output.Output<Redacted.Redacted>
 	readonly stage: MapleStage
 	/** The instance this deploy belongs to; `us` unless the stage string says `-eu`. */
 	readonly region: MapleRegion

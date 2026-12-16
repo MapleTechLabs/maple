@@ -144,7 +144,6 @@ export class SandboxInternalServiceToken extends Secret<SandboxInternalServiceTo
 export class ScraperInternalToken extends Secret<ScraperInternalToken>()("SD_INTERNAL_TOKEN", {
 	issuer: "maple",
 	consumers: ["api", "scraper"],
-	derivedFor: ["smart-alerts"],
 }) {}
 
 export class ElectricSecret extends Secret<ElectricSecret>()("ELECTRIC_SECRET", {

@@ -136,11 +136,7 @@ test.each(Rec.toEntries(DEPLOYABLES))(
 
 /** What a deployable derives its own values from, read only through `resolveDerived`. */
 const derivedFrom = (consumer: SecretConsumer): ReadonlyArray<Config.Config<unknown>> =>
-	consumer === "smart-alerts"
-		? [Catalog.ScraperInternalToken.requiredValue]
-		: consumer === "ingest"
-			? [ingestSlotKeyMasters, ingestWarehouseAdminToken]
-			: []
+	consumer === "ingest" ? [ingestSlotKeyMasters, ingestWarehouseAdminToken] : []
 
 // Only the reads are under test: every key answers "1", so the derivation itself stops here.
 const readDerived = (consumer: SecretConsumer, config: Config.Config<unknown>) =>
@@ -184,6 +180,6 @@ test("api binds the preview sign-in key on a PR preview and on no other stage", 
 
 test("the shadow worker cannot read the scraper bearer", () => {
 	expect(() => secretsRead("smart-alerts", Catalog.ScraperInternalToken.requiredValue)).toThrow(
-		"smart-alerts may receive only a value derived from SD_INTERNAL_TOKEN",
+		"smart-alerts may not read SD_INTERNAL_TOKEN",
 	)
 })

@@ -1,20 +1,19 @@
 import { describe, expect, it } from "vitest"
-import { Effect, Redacted, DateTime, Record as Rec } from "effect"
+import { Effect, DateTime, Record as Rec } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { prepareRawSql } from "@maple/query-engine/runtime"
-import { deriveShadowToken } from "@maple/infra/secret-slot-keys"
 import { shadowEligible } from "@maple/backend/services/org/shadow-directory"
 import { shadowQueries } from "@maple/backend/services/warehouse/shadow-queries"
 import { shadowHandler } from "./shadow-internal.http"
 
-const token = Redacted.value(deriveShadowToken(Redacted.make("scraper")).value)
+const token = "independent-worker-token"
 const end = Math.floor(DateTime.toEpochMillis(DateTime.nowUnsafe()) / 60000) * 60 - 180
 const request = { kind: "traces", org: "org_a", start: end - 600, end }
-const harness = () => {
+const harness = (serviceToken: string | undefined = token) => {
 	const seen: string[] = []
 	let enabled = true
 	const handler = shadowHandler(
-		token,
+		serviceToken,
 		{
 			page: () => Effect.succeed({ orgs: ["org_a"], next: null }),
 			allowed: (id) => Effect.succeed(enabled && id === "org_a"),
@@ -52,6 +51,18 @@ const harness = () => {
 	}
 }
 describe("internal shadow aggregates", () => {
+	it("owns a span by its own finish minute even if the parent ages out on the next read", () => {
+		expect(shadowQueries.traces).toContain("intDiv(c.finished, 60000000000)*60 AS ts")
+		expect(shadowQueries.traces).not.toContain("p.finished")
+		expect(shadowQueries.traces).toContain(
+			"ts >= toUnixTimestamp($__startTime) AND ts < toUnixTimestamp($__endTime)",
+		)
+	})
+	it("refuses requests without a configured worker token", async () => {
+		const h = harness("")
+		expect((await h.send(request)).status).toBe(401)
+		expect(h.seen).toEqual([])
+	})
 	it("requires US opt-in and a distinct service token", async () => {
 		expect(shadowEligible({ smartalertsshadow: true, regions: ["us"] })).toBe(true)
 		expect(shadowEligible({ smartalertsshadow: true, regions: ["eu"] })).toBe(false)

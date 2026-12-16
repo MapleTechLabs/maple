@@ -5,9 +5,6 @@ import { SourceError } from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import { ecsSecrets } from "@maple/infra/aws"
 import { resolveDeploymentEnvironment, type MapleStackContext } from "@maple/infra/cloudflare"
-import { deriveShadowToken } from "@maple/infra/secret-slot-keys"
-import { resolveDerived } from "@maple/infra/secret-guard"
-import { ScraperInternalToken } from "@maple/infra/secrets"
 import { commitShaEnv, optionalPlain, requiredPlain } from "@maple/infra/env"
 
 const invalid = (message: string) =>
@@ -19,6 +16,7 @@ export const createShadowWorker = (
 	network: Pick<AWS.EC2.Network, "vpcId" | "publicSubnetIds">,
 	stage: MapleStackContext["stage"],
 	region: MapleStackContext["region"],
+	token: MapleStackContext["shadowToken"],
 ) =>
 	Effect.gen(function* () {
 		const { MAPLE_SHADOW_PHASE: phase } = yield* optionalPlain("MAPLE_SHADOW_PHASE")
@@ -79,10 +77,8 @@ export const createShadowWorker = (
 		})
 		if (phase === "bootstrap") return
 		const digest = yield* requiredPlain("MAPLE_SHADOW_DIGEST")
-		const token = yield* resolveDerived("smart-alerts", ScraperInternalToken.requiredValue, (master) =>
-			Effect.succeed(deriveShadowToken(master)),
-		)
-		const key = yield* ecsSecrets("maple-shadow", tags)("internal-token", token.value)
+		if (!token) return yield* invalid("Missing shadow service identity")
+		const key = yield* ecsSecrets("maple-shadow", tags)("shadow-internal-token", token)
 		if (!/^sha256:[a-f0-9]{64}$/.test(digest)) {
 			return yield* invalid("Invalid shadow image digest")
 		}

@@ -2,8 +2,6 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { Clock, Effect, Option, Redacted, Schema, Number as Num } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 import { OrgId, UserId } from "@maple/domain/http"
-import { ScraperInternalToken } from "@maple/infra/secrets"
-import { deriveShadowToken } from "@maple/infra/secret-slot-keys"
 import { Env } from "@maple/backend/platform/Env"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
@@ -79,11 +77,9 @@ export const ShadowInternalRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {
 		const env = yield* Env
 		const directory = shadowDirectory(env)
-		const master = yield* ScraperInternalToken
-		const token =
-			Option.isSome(master) && directory
-				? Redacted.value(deriveShadowToken(master.value).value)
-				: undefined
+		const token = Option.isSome(env.SHADOW_INTERNAL_TOKEN)
+			? Redacted.value(env.SHADOW_INTERNAL_TOKEN.value)
+			: undefined
 		const audit = yield* AuditLogService
 		const warehouse = yield* WarehouseQueryService
 		const query = makeRunAuditedRawSql(warehouse)

@@ -56,17 +56,6 @@ class Derived {
 
 export type DerivedSecret = Derived
 
-/** Distinct from the scraper bearer. Only the derived value reaches the shadow task. */
-export const deriveShadowToken = (master: Redacted.Redacted) =>
-	new Derived(
-		Redacted.make(
-			hkdf(
-				Buffer.from(Redacted.value(master)),
-				"maple/internal/smart-alerts/us/production/v1",
-			).toString("base64url"),
-		),
-	)
-
 /** Whether `value` came out of this module's derivations, not out of the secret itself. */
 export const isDerivedSecret = (value: unknown): value is DerivedSecret => Derived.is(value)
 

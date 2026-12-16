@@ -1,5 +1,7 @@
 // US production only. Aggregate trace rows by completion minute. The worker supplies
 // neither SQL nor filters. Warehouse macros bind the authorized org and time range.
+// Ownership never depends on which parent rows are inside the bounded scan.
+// Parent information only enriches a child already assigned to its completion minute.
 export const shadowQueries = {
 	traces: `WITH scoped AS (
         SELECT TraceId AS tid, SpanId AS sid, ParentSpanId AS parent_id,
@@ -12,7 +14,7 @@ export const shadowQueries = {
           AND coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''),
               ResourceAttributes['deployment.environment']) = 'production'
     ), linked AS (
-        SELECT intDiv(greatest(c.finished, ifNull(p.finished, 0)), 60000000000)*60 AS ts,
+        SELECT intDiv(c.finished, 60000000000)*60 AS ts,
                c.svc AS callee, ifNull(p.svc, '') AS caller, c.op_key AS opname, c.ns AS duration_ns,
                c.code AS status, ifNull(p.code, '') AS parent_code,
                c.parent_id = '' OR (ifNull(p.sid, '') != '' AND c.svc != p.svc) AS entry,
