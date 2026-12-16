@@ -37,6 +37,7 @@ import {
 	prdOrigin,
 	refMapleDbHyperdrives,
 	resolveMapleDomains,
+	shouldMintShadowToken,
 	resolvePlanetscaleDatabase,
 	resolveWorkerName,
 } from "@maple/infra/cloudflare"
@@ -281,7 +282,12 @@ const MapleStackLive = Layer.effect(
 			(yield* optionalPlain("MAPLE_DEPLOY_AWS_COLLECTOR")).MAPLE_DEPLOY_AWS_COLLECTOR === "1"
 		const profile = resolveMapleProfile(deployment, { webOnlyPreview, forceCollector })
 		const domains = deployedDomains(resolveMapleDomains(deployment), profile)
+		const { MAPLE_SHADOW_PHASE } = yield* optionalPlain("MAPLE_SHADOW_PHASE")
+		const shadowToken = shouldMintShadowToken(deployment, MAPLE_SHADOW_PHASE)
+			? yield* Alchemy.makeRandom("SmartAlertsServiceToken")
+			: undefined
 		const context: MapleStackContext = {
+			...(shadowToken === undefined ? undefined : { shadowToken }),
 			...deployment,
 			domains,
 			profile,
@@ -363,7 +369,7 @@ export default Alchemy.Stack(
 		state: process.env.ALCHEMY_LOCAL_STATE ? Alchemy.localState() : selfRecordDeploys(Cloudflare.state()),
 	},
 	Effect.gen(function* () {
-		const { stage, region, domains, profile, urls, db } = yield* MapleStack
+		const { stage, region, domains, profile, urls, db, shadowToken } = yield* MapleStack
 
 		// A mismatched AWS_REGION would split the ACM cert from its ALB and cross the
 		// EU residency boundary.
@@ -457,7 +463,7 @@ export default Alchemy.Stack(
 		}
 
 		if (ingest && stage.kind === "prd" && region === "us") {
-			yield* createShadowWorker(ingest.network, stage, region)
+			yield* createShadowWorker(ingest.network, stage, region, shadowToken)
 		}
 
 		const electricSync = yield* ElectricSync

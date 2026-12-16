@@ -120,7 +120,7 @@ const DEPLOYABLES = {
 	landing: [landingBuildSecrets],
 	ingest: [ingestSecrets],
 	scraper: [scraperSecrets],
-	"smart-alerts": [Catalog.ShadowApiKey.requiredValue],
+	"smart-alerts": [],
 	electric: [electricSecrets],
 	"workers-observability": [workersObservabilitySecrets],
 	"managed-db": [managedDbSecrets],
@@ -178,9 +178,8 @@ test("api binds the preview sign-in key on a PR preview and on no other stage", 
 	expect(Arr.map(STAGES, readsIt)).toEqual([false, true, false])
 })
 
-test("the US shadow read credential is isolated from the scraper", () => {
-	expect(Catalog.ShadowApiKey.meta.environments).toEqual(["prod"])
-	expect(() => secretsRead("scraper", Catalog.ShadowApiKey.requiredValue)).toThrow(
-		"scraper may not read MAPLE_SHADOW_API_KEY",
+test("the shadow worker cannot read the scraper bearer", () => {
+	expect(() => secretsRead("smart-alerts", Catalog.ScraperInternalToken.requiredValue)).toThrow(
+		"smart-alerts may not read SD_INTERNAL_TOKEN",
 	)
 })
