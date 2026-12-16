@@ -243,9 +243,19 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		gaps: Schema.Boolean,
 		/** Resolved colour per series name (`resolveSeriesColors`, then the call site's overrides). */
 		colors: Schema.Record(Schema.String, Schema.String),
-		chrome: Schema.Struct({ border: Schema.String, background: Schema.String }),
+		chrome: Schema.Struct({
+			border: Schema.String,
+			background: Schema.String,
+			foreground: Schema.optionalKey(Schema.String),
+		}),
 		/** The 80% rule's colour, `--severity-warn` resolved. */
 		thresholdColor: Schema.String,
+		/** Series names hidden via the interactive legend; left out of the plot. */
+		hidden: Schema.optionalKey(Schema.Array(Schema.String)),
+		/** Series name emphasized via legend hover/pin; other series dim without rescaling y. */
+		focusedKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		/** Short strip layout (e.g. 96px correlation strips): fewer y-axis ticks. */
+		compact: Schema.optionalKey(Schema.Boolean),
 		gradientPrefix: Schema.String,
 		timeZone: Schema.String,
 		/** Deploy markers drawn at the same instant on every strip. */

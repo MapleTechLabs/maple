@@ -841,4 +841,37 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 			),
 		)
 	})
+
+	test("nodeGaugeTimeseriesQuery omits capacity-only and usage-only buckets while keeping measured zero", () => {
+		const edgeOrg = "org_node_util_edges"
+		const nodeRes = `map('k8s.node.name', 'node-edge')`
+		db.exec(
+			`INSERT INTO metrics_gauge (OrgId, ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES
+			('${edgeOrg}', ${nodeRes}, 'k8s_cluster', 'k8s.node.allocatable_cpu', map(), '${at(DAY_MS + 10 * HOUR_MS + 60_000)}', 4),
+			('${edgeOrg}', ${nodeRes}, 'kubeletstats', 'k8s.node.cpu.usage', map(), '${at(DAY_MS + 11 * HOUR_MS + 60_000)}', 1.5),
+			('${edgeOrg}', ${nodeRes}, 'kubeletstats', 'k8s.node.cpu.usage', map(), '${at(DAY_MS + 12 * HOUR_MS + 60_000)}', 0),
+			('${edgeOrg}', ${nodeRes}, 'k8s_cluster', 'k8s.node.allocatable_cpu', map(), '${at(DAY_MS + 12 * HOUR_MS + 60_000)}', 4),
+			('${edgeOrg}', ${nodeRes}, 'kubeletstats', 'k8s.node.cpu.usage', map(), '${at(DAY_MS + 13 * HOUR_MS + 60_000)}', 1),
+			('${edgeOrg}', ${nodeRes}, 'k8s_cluster', 'k8s.node.allocatable_cpu', map(), '${at(DAY_MS + 13 * HOUR_MS + 60_000)}', 4)`,
+		)
+		const rows = run(
+			CH.compileUnsafe(
+				CH.nodeGaugeTimeseriesQuery({
+					nodeName: "node-edge",
+					metricName: "k8s.node.cpu.usage",
+					capacityMetricName: "k8s.node.allocatable_cpu",
+				}),
+				{
+					orgId: OrgId.make(edgeOrg),
+					startTime: atSecond(DAY_MS + 10 * HOUR_MS),
+					endTime: atSecond(DAY_MS + 14 * HOUR_MS),
+					bucketSeconds: 3600,
+				},
+			),
+		)
+		expect(Arr.map(rows, (row) => [String(row.bucket), Number(row.avgValue)])).toEqual([
+			[atSecond(DAY_MS + 12 * HOUR_MS), 0],
+			[atSecond(DAY_MS + 13 * HOUR_MS), 0.25],
+		])
+	})
 })

@@ -44,6 +44,7 @@ import {
 	tracesHrefForResource,
 } from "../kit/DetailPivots"
 import { valueOf, failureOf } from "../kit/results"
+import { InfraNoDataGuide } from "../kit/InfraNoDataGuide"
 import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
 
 type Summary = NonNullable<PodSummary>
@@ -51,13 +52,38 @@ type SummaryRead = AsyncResult.AsyncResult<PodSummary, LoadFailure>
 type RestartsRead = AsyncResult.AsyncResult<ReadonlyArray<RestartRow>, LoadFailure>
 
 export const POD_METRIC_STRIPS: ReadonlyArray<
-	Readonly<{ metric: PodMetric; label: string; caption: string }>
+	Readonly<{ metric: PodMetric; label: string; caption: string; emptyHint: string }>
 > = [
-	{ metric: "cpu_limit", label: "CPU / limit", caption: "Share of container CPU limits" },
-	{ metric: "memory_limit", label: "Memory / limit", caption: "Share of container memory limits" },
-	{ metric: "cpu_usage", label: "CPU cores", caption: "Absolute cores consumed" },
-	{ metric: "cpu_request", label: "CPU / request", caption: "Share of requested CPU" },
-	{ metric: "memory_request", label: "Memory / request", caption: "Share of requested memory" },
+	{
+		metric: "cpu_limit",
+		label: "CPU / limit",
+		caption: "Share of container CPU limits",
+		emptyHint: "Only reports when containers define resources.limits.cpu in the Pod spec",
+	},
+	{
+		metric: "memory_limit",
+		label: "Memory / limit",
+		caption: "Share of container memory limits",
+		emptyHint: "Only reports when containers define resources.limits.memory in the Pod spec",
+	},
+	{
+		metric: "cpu_usage",
+		label: "CPU cores",
+		caption: "Absolute cores consumed",
+		emptyHint: "Requires kubeletstats receiver emitting k8s.pod.cpu.usage",
+	},
+	{
+		metric: "cpu_request",
+		label: "CPU / request",
+		caption: "Share of requested CPU",
+		emptyHint: "Only reports when containers define resources.requests.cpu in the Pod spec",
+	},
+	{
+		metric: "memory_request",
+		label: "Memory / request",
+		caption: "Share of requested memory",
+		emptyHint: "Only reports when containers define resources.requests.memory in the Pod spec",
+	},
 ]
 
 export type PodWorkloadOwner = Readonly<{
@@ -242,6 +268,9 @@ export const SummaryArea = <M>(h: Html.H<M>, summary: SummaryRead, restarts: Res
 }
 
 export type MetricsAreaInputs<M> = Readonly<{
+	podName: string
+	namespace: string | undefined
+	timeSearch: TimeSearch
 	series: Readonly<Record<PodMetric, SeriesRead>>
 	/** The pod's summary, for the limit or request a share chart divides by. */
 	summary: Summary | null
@@ -250,6 +279,7 @@ export type MetricsAreaInputs<M> = Readonly<{
 	theme: ThemeColors | null
 	runtime: ChartRuntime
 	timeZone: string
+	onOpenInstall: M
 	onChart: (metric: PodMetric, message: Chart.Message) => M
 	onLinkedCursor: (message: LinkedCursorMessage) => M
 }>
@@ -258,6 +288,11 @@ export type MetricsAreaInputs<M> = Readonly<{
 export const MetricsArea = <M>(h: Html.H<M>, inputs: MetricsAreaInputs<M>) =>
 	StackedMetricsPanel(h, {
 		idPrefix: "pod",
+		emptyGuide: InfraNoDataGuide(h, {
+			target: { kind: "pod", podName: inputs.podName, namespace: inputs.namespace },
+			timeSearch: inputs.timeSearch,
+			onOpenInstall: inputs.onOpenInstall,
+		}),
 		strips: Arr.map(POD_METRIC_STRIPS, (strip) => ({
 			...strip,
 			seriesLabel: POD_METRIC_LABELS.get(strip.metric) ?? strip.metric,

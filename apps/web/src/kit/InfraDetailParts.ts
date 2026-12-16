@@ -98,7 +98,15 @@ export const AttributeSection = <M, R = never>(h: Html.H<M>, title: string, rows
 		)
 
 /** A detail page's summary when the resource sent nothing in the window. */
-export const NoMetricsMessage = <M>(h: Html.H<M>, noun: string) =>
-	EmptyMessage(h, { dashed: true, className: "py-12" }).children(
-		`No metrics arrived for this ${noun} in this window`,
+export const NoMetricsMessage = <M>(h: Html.H<M>, noun: string, actions?: ReadonlyArray<View.Content<M>>) =>
+	EmptyMessage(h, {
+		dashed: true,
+		className: "flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-left",
+	}).children(
+		Typography(h, { size: "sm", tone: "muted", className: "min-w-0 flex-1" }).children(
+			`No metrics arrived for this ${noun} in this window. Try a wider range or follow the checks below.`,
+		),
+		actions !== undefined &&
+			actions.length > 0 &&
+			HStack(h, { gap: "2", wrap: true, className: "shrink-0" }).children(actions),
 	)

@@ -236,7 +236,12 @@ export const linkedCursorStream = <A>(
 						state.overlays = null
 						return
 					}
-					const overlays = state.overlays ?? alignOverlays(container)
+					const hitOverlay = hit.chart.querySelector<HTMLElement>(OVERLAY_SELECTOR)
+					const overlays =
+						state.overlays !== null &&
+						(hitOverlay === null || state.overlays.includes(hitOverlay))
+							? state.overlays
+							: alignOverlays(container)
 					state.overlays = overlays
 					const ratio = String(ratioOf(event.clientX, hit.bounds.left, hit.bounds.width))
 					setSource(hit.chart)

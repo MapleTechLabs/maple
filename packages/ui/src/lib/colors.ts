@@ -79,6 +79,9 @@ const SERVICE_COLOR_TIERS: Arr.NonEmptyReadonlyArray<{ readonly l: number; reado
 const tierLightness = (l: number, hue: number): number =>
 	hue >= 70 && hue <= 140 ? Num.ReducerMin.combine(Num.sum(l, 0.08), 0.74) : l
 
+/** Number of distinct hue buckets in the identity palette (each hue has multiple lightness tiers). */
+export const IDENTITY_HUE_COUNT = SERVICE_HUES.length
+
 /**
  * The identity palette flattened to a single index space: `tier * 16 + hue`.
  * Chart series resolution needs slot-addressable access so it can detect (and
@@ -241,6 +244,7 @@ export const TOKEN_FALLBACK: Readonly<Record<string, string>> = {
 	"--chart-error": "#ef2e43",
 	"--chart-throughput": "#9281e1",
 	"--chart-apdex": "#49a866",
+	"--chart-tok-cache-read": "#2db5a3",
 	"--severity-trace": "#8a7f72",
 	"--severity-debug": "#4a9eff",
 	"--severity-info": "#49a866",

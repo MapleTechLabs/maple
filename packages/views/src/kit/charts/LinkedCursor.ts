@@ -45,7 +45,7 @@ export const LinkedCursorOverlay = <M>(h: Html.H<M>, chartId: string) =>
 	h.div
 		.attrs({
 			"aria-hidden": "true",
-			class: "pointer-events-none absolute",
+			class: "pointer-events-none absolute z-10",
 			"data-linked-cursor-overlay": chartId,
 			style: styleText({ "container-type": "inline-size" }),
 		})

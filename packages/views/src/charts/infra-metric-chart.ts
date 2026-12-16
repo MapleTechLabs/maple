@@ -1,5 +1,5 @@
 import { validateCssColor } from "@maple/ui/lib/sanitizers"
-import { Number as Num, Array as Arr, Record as Rec, Option } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Option, String as Str } from "effect"
 import type { ChartSpec } from "./chart-spec"
 import { infraPoints, labelFor } from "./definitions/infra-metric"
 import type { ChartEventMarker } from "./event-marker-spec"
@@ -18,12 +18,14 @@ export const CHART_EMPTY_MESSAGE = "No data for this metric in this window"
 export type InfraMetricSpec = Extract<ChartSpec, { readonly _tag: "InfraMetric" }>
 
 /**
- * `canvasSafeThresholdColor` (plot/threshold-rules.ts): a bare `--token` is not a CSS colour, so the
- * 80% rule's `--severity-warn` falls back to `--destructive`.
+ * Resolves a threshold colour token or CSS colour to a canvas-safe colour, falling back to
+ * `--destructive` if invalid or unresolved. Wraps bare `--token` names in `var(...)` so
+ * `validateCssColor` accepts design tokens like `--severity-warn`.
  */
 const canvasSafeThresholdColor = (theme: ThemeColors, color: string): string => {
 	const fallback = resolveColor(theme, "--destructive")
-	const validated = validateCssColor(color)
+	const candidate = Str.startsWith("--")(color) ? `var(${color})` : color
+	const validated = validateCssColor(candidate)
 	if (validated === null) return fallback
 	const resolved = resolveColor(theme, validated, fallback)
 	return /var\(|currentcolor/i.test(resolved) ? fallback : resolved
@@ -41,6 +43,12 @@ export type InfraMetricOptions = Readonly<{
 	gaps?: boolean | undefined
 	/** Fixed colours (tokens or literals) for series the name hash cannot see. */
 	seriesColors?: Readonly<Record<string, string>> | undefined
+	/** Series names hidden via the interactive legend. */
+	hiddenKeys?: ReadonlyArray<string> | undefined
+	/** Series name emphasized via legend hover/pin. */
+	focusedKey?: string | null | undefined
+	/** Short strip layout (e.g. 96px correlation strips): fewer y-axis ticks. */
+	compact?: boolean | undefined
 	theme: ThemeColors
 	timeZone: string
 	gradientPrefix: string
@@ -55,7 +63,25 @@ export type InfraSeriesInfo = Readonly<{
 	labelFor: (name: string) => string
 	unit: ChartUnit
 	absolute: ChartAbsolute | undefined
+	stacked: boolean
+	hiddenKeys: ReadonlyArray<string>
+	focusedKey: string | null
 }>
+
+/** Latest finite value per series, scanning backwards so a silent trailing bucket doesn't blank the legend. */
+const latestValuesOf = (
+	data: ReadonlyArray<Readonly<Record<string, unknown>>>,
+	series: ReadonlyArray<string>,
+): Readonly<Record<string, number>> =>
+	Rec.fromEntries(
+		Arr.flatMap(series, (name) => {
+			for (let index = Num.decrement(data.length); index >= 0; index = Num.decrement(index)) {
+				const value = data[index]?.[name]
+				if (typeof value === "number" && Number.isFinite(value)) return [[name, value] as const]
+			}
+			return []
+		}),
+	)
 
 /** The spec the Mount builds the definition from, and the header's series info. */
 export const infraMetricModel = (options: InfraMetricOptions) => {
@@ -71,13 +97,9 @@ export const infraMetricModel = (options: InfraMetricOptions) => {
 			resolveColor(options.theme, options.seriesColors?.[name] ?? tokens.get(name) ?? "--border"),
 		]),
 	)
-	const latest = points.data[Num.decrement(points.data.length)]
-	const lastValues = Rec.fromEntries(
-		Arr.flatMap(points.series, (name) => {
-			const value = latest?.[name]
-			return typeof value === "number" ? [[name, value]] : []
-		}),
-	)
+	const lastValues = latestValuesOf(points.data, points.series)
+	const hiddenKeys = options.hiddenKeys ?? []
+	const focusedKey = options.focusedKey ?? null
 	const spec: InfraMetricSpec = {
 		_tag: "InfraMetric",
 		rows: options.rows,
@@ -95,8 +117,12 @@ export const infraMetricModel = (options: InfraMetricOptions) => {
 		chrome: {
 			border: resolveColor(options.theme, "--border"),
 			background: resolveColor(options.theme, "--background"),
+			foreground: resolveColor(options.theme, "--foreground"),
 		},
 		thresholdColor: canvasSafeThresholdColor(options.theme, "--severity-warn"),
+		...(hiddenKeys.length > 0 ? { hidden: [...hiddenKeys] } : undefined),
+		...(focusedKey !== null ? { focusedKey } : undefined),
+		...(options.compact === true ? { compact: true } : undefined),
 		gradientPrefix: options.gradientPrefix,
 		timeZone: options.timeZone,
 		markers: options.markers ?? [],
@@ -114,6 +140,9 @@ export const infraMetricModel = (options: InfraMetricOptions) => {
 		labelFor: labelFor(options.seriesLabel ?? null),
 		unit: options.unit,
 		absolute: options.absolute,
+		stacked: options.stacked ?? false,
+		hiddenKeys,
+		focusedKey,
 	}
 	return { spec, info }
 }

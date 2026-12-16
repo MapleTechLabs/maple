@@ -44,27 +44,42 @@ import {
 } from "../kit/DetailPivots"
 import { PodTable, PodTableLoading } from "../kit/PodTable"
 import { failureOf, valueOf } from "../kit/results"
+import { InfraNoDataGuide } from "../kit/InfraNoDataGuide"
 import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
 
 type Summary = NonNullable<WorkloadSummary>
 type SummaryRead = AsyncResult.AsyncResult<WorkloadSummary, LoadFailure>
 
 export const WORKLOAD_METRIC_STRIPS: ReadonlyArray<
-	Readonly<{ metric: WorkloadMetric; label: string; caption: string; seriesLabel: string }>
+	Readonly<{
+		metric: WorkloadMetric
+		label: string
+		caption: string
+		seriesLabel: string
+		emptyHint: string
+	}>
 > = [
 	{
 		metric: "cpu_limit",
 		label: "CPU / limit",
 		caption: "Share of container CPU limits",
 		seriesLabel: "CPU / limit",
+		emptyHint: "Only reports when containers define resources.limits.cpu in the Pod template",
 	},
 	{
 		metric: "memory_limit",
 		label: "Memory / limit",
 		caption: "Share of container memory limits",
 		seriesLabel: "Memory / limit",
+		emptyHint: "Only reports when containers define resources.limits.memory in the Pod template",
 	},
-	{ metric: "cpu_usage", label: "CPU cores", caption: "Absolute cores consumed", seriesLabel: "CPU usage" },
+	{
+		metric: "cpu_usage",
+		label: "CPU cores",
+		caption: "Absolute cores consumed",
+		seriesLabel: "CPU usage",
+		emptyHint: "Requires kubeletstats receiver emitting k8s.pod.cpu.usage",
+	},
 ]
 
 export const KIND_LABEL = new Map<WorkloadKind, string>([
@@ -200,6 +215,10 @@ const workloadAbsolute = (metric: WorkloadMetric, summary: Summary | null): Char
 }
 
 export type ChartAreaInputs<M> = Readonly<{
+	kind: WorkloadKind
+	workloadName: string
+	namespace: string | undefined
+	timeSearch: TimeSearch
 	/** The workload's summary, for the one limit a share chart divides by. */
 	summary: Summary | null
 	groupByPod: boolean
@@ -209,6 +228,7 @@ export type ChartAreaInputs<M> = Readonly<{
 	theme: ThemeColors | null
 	runtime: ChartRuntime
 	timeZone: string
+	onOpenInstall: M
 	onGroupByPod: (isChecked: boolean) => M
 	onChart: (metric: WorkloadMetric, message: Chart.Message) => M
 	onLinkedCursor: (message: LinkedCursorMessage) => M
@@ -218,6 +238,16 @@ export type ChartAreaInputs<M> = Readonly<{
 export const ChartArea = <M>(h: Html.H<M>, inputs: ChartAreaInputs<M>) =>
 	StackedMetricsPanel(h, {
 		idPrefix: "workload",
+		emptyGuide: InfraNoDataGuide(h, {
+			target: {
+				kind: "workload",
+				workloadKind: inputs.kind,
+				workloadName: inputs.workloadName,
+				namespace: inputs.namespace,
+			},
+			timeSearch: inputs.timeSearch,
+			onOpenInstall: inputs.onOpenInstall,
+		}),
 		headerAction: Label(h, {
 			className: "cursor-pointer font-normal text-2xs text-muted-foreground sm:text-2xs",
 		})

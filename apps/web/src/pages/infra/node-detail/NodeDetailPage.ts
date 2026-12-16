@@ -22,9 +22,10 @@ import { DashboardPage } from "../../../kit/DashboardPage"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
+import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
 import { ListInfraPods, NodeMetric, ReadNodeSeries, ReadNodeSummary } from "../../../queries/kubernetes"
 import { effectiveTimeSearch } from "../kit/DetailPivots"
+import { InstallModal } from "../kit/InstallModal"
 import {
 	FrameControls,
 	FrameFields,
@@ -44,6 +45,8 @@ export const NodeDetailProps = nativePageProps({ nodeName: Schema.String, search
 export type NodeDetailProps = typeof NodeDetailProps.Type
 
 export const NodeDetailMessage = UiSchema.TaggedEnum({
+	ClickedOpenInstall: {},
+	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: NodeMetric, message: Chart.Message },
 	ClickedReload: {},
@@ -56,6 +59,7 @@ const Msg = NodeDetailMessage
 
 const NodeDetailModel = Schema.Struct({
 	charts: Schema.Record(Schema.String, Chart.Model),
+	isInstallOpen: Schema.Boolean,
 	...FrameFields,
 })
 
@@ -148,8 +152,10 @@ const navigate = (nodeName: string, search: NodeDetailProps["search"]) =>
 const INIT_CHART = Chart.init()
 
 export const NodeDetailPageNoDeps = NodeDetailDef.make({
-	init: ($) => $.set({ charts: {}, ...initFrame() }),
+	init: ($) => $.set({ charts: {}, isInstallOpen: false, ...initFrame() }),
 	update: {
+		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
+		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		GotLinkedCursor: ($, { message }) =>
 			LinkedCursorMessage.match(message, {
 				CompletedMountLinkedCursor: () => $.model,
@@ -246,6 +252,8 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 						hero.body,
 						SummaryArea(h, queries.summary),
 						MetricsArea(h, {
+							nodeName: props.nodeName,
+							timeSearch,
 							summary,
 							series: {
 								cpu_utilization: queries.cpu_utilization,
@@ -262,6 +270,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 									: null,
 							runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
 							timeZone: props.context.timeZone,
+							onOpenInstall: Msg.ClickedOpenInstall(),
 							onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
 							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
 						}),
@@ -276,6 +285,16 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 							queries.pods,
 						),
 					),
+					InstallModal(h, {
+						key: "infra-node-install",
+						props: {
+							id: "infra-node-install",
+							orgId: props.context.orgId,
+							defaultTab: "kubernetes",
+							open: model.isInstallOpen,
+						},
+						onEmit: { RequestedClose: () => Msg.ClosedInstall() },
+					}),
 				],
 			),
 		)
@@ -288,6 +307,7 @@ export const NodeDetailPage = NodeDetailPageNoDeps.pipe(
 		ReadNodeSummary.layer,
 		ListInfraPods.layer,
 		ReadNodeSeries.layer,
+		ReadInstallIngestKey.layer,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,
 		RefreshInfra.layer,

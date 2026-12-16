@@ -5740,7 +5740,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:nodeGaugeTimeseriesQuery:utilization  [d08c6811]
+-- builder:infra:nodeGaugeTimeseriesQuery:utilization  [3bb29ff0]
 SELECT
           toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
           '' AS attributeValue,
@@ -5775,6 +5775,8 @@ SELECT
           AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
 ) AS infra_points
         GROUP BY bucket
+        HAVING countIf(infra_points.MetricName = 'k8s.node.memory.working_set') > 0
+          AND ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0) > 0
         ORDER BY bucket ASC
         FORMAT JSON
 

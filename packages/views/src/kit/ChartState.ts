@@ -32,7 +32,7 @@ const EmptyAxes = <M>(h: Html.H<M>) =>
 			"aria-hidden": "true",
 			viewBox: "0 0 100 100",
 			preserveAspectRatio: "none",
-			class: "text-current pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_at_center,transparent_25%,black_75%)]",
+			class: "text-current pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_60%_55%_at_center,transparent_45%,black_90%)]",
 		})
 		.children(
 			Arr.map([20, 44, 68], (y) =>
@@ -68,7 +68,12 @@ export const ChartEmpty = <M, const C extends View.Children<M>>(
 ) =>
 	StateBox(h, {
 		height: options.height,
-		className: cn(MESSAGE_BASE, "relative text-muted-foreground", options.className),
+		className: cn(
+			MESSAGE_BASE,
+			"relative text-muted-foreground",
+			options.height === undefined && "min-h-[120px]",
+			options.className,
+		),
 	}).children(
 		EmptyAxes(h),
 		h.div

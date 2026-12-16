@@ -176,6 +176,7 @@ export const CorrelationStrips = <M>(h: Html.H<M>, options: CorrelationStripsOpt
 					showThreshold: strip.showThreshold,
 					xDomain: options.xDomain,
 					seriesColors: strip.colors,
+					compact: true,
 					theme: options.theme,
 					timeZone: options.timeZone,
 					gradientPrefix: chartId,
