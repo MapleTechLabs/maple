@@ -26,6 +26,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import {
 	createAlertHref,
 	logsHrefForResource,
+	metricExplorerHref,
 	RailLinksGroup,
 	tracesHrefForResource,
 } from "../kit/DetailPivots"
@@ -98,37 +99,56 @@ export const HostMetadataPanel = <M>(h: Html.H<M>, inputs: HostMetadataPanelInpu
 }
 
 export const METRIC_STRIPS: ReadonlyArray<
-	Readonly<{ metric: HostMetric; label: string; caption: string; emptyHint: string }>
+	Readonly<{
+		metric: HostMetric
+		label: string
+		caption: string
+		emptyHint: string
+		metricName: string
+		extraClauses?: ReadonlyArray<string> | undefined
+		groupBy?: string | undefined
+	}>
 > = [
 	{
 		metric: "cpu",
 		label: "CPU",
 		caption: "Active utilization by mode · stacked",
 		emptyHint: "Requires hostmetrics cpu scraper with system.cpu.utilization enabled",
+		metricName: "system.cpu.utilization",
+		extraClauses: ['attr.state != "idle"'],
+		groupBy: "attr.state",
 	},
 	{
 		metric: "memory",
 		label: "Memory",
 		caption: "Used / buffered / cached · stacked",
 		emptyHint: "Requires hostmetrics memory scraper with system.memory.utilization enabled",
+		metricName: "system.memory.utilization",
+		groupBy: "attr.state",
 	},
 	{
 		metric: "filesystem",
 		label: "Filesystem",
 		caption: "Mountpoint utilization",
 		emptyHint: "Requires hostmetrics filesystem scraper with system.filesystem.utilization enabled",
+		metricName: "system.filesystem.utilization",
+		groupBy: "attr.mountpoint",
 	},
 	{
 		metric: "network",
 		label: "Network",
 		caption: "Throughput in/out, all devices but loopback",
 		emptyHint: "Requires hostmetrics network scraper (system.network.io, excluding loopback)",
+		metricName: "system.network.io",
+		extraClauses: ['attr.device != "lo"'],
+		groupBy: "attr.direction",
 	},
 	{
 		metric: "load15",
 		label: "Load 15m",
 		caption: "Linux load average",
 		emptyHint: "Requires hostmetrics load scraper (system.cpu.load_average.15m)",
+		metricName: "system.cpu.load_average.15m",
 	},
 ]
 
@@ -209,6 +229,14 @@ export const MetricsPanel = <M>(h: Html.H<M>, inputs: MetricsPanelInputs<M>) =>
 				absolute: stripAbsolute(strip.metric, inputs.summary, totals),
 				stacked: strip.metric === "cpu" || strip.metric === "memory",
 				showThreshold: strip.metric === "cpu" || strip.metric === "memory",
+				exploreHref: metricExplorerHref({
+					metricName: strip.metricName,
+					attributes: [["host.name", inputs.hostName]],
+					extraClauses: strip.extraClauses,
+					groupBy: strip.groupBy,
+					timeSearch: inputs.timeSearch,
+				}),
+				exploreLabel: `Open ${strip.metricName} in Metrics Explorer`,
 			}
 		}),
 		charts: inputs.charts,

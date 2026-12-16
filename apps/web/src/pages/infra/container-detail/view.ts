@@ -27,6 +27,7 @@ import {
 	createAlertHref,
 	LinkedMetaRow,
 	logsHrefForResource,
+	metricExplorerHref,
 	RailLinksGroup,
 	tracesHrefForResource,
 } from "../kit/DetailPivots"
@@ -47,6 +48,7 @@ export const CONTAINER_METRIC_STRIPS: ReadonlyArray<
 		caption: string
 		seriesLabel: string
 		emptyHint: string
+		metricName: string
 	}>
 > = [
 	{
@@ -55,6 +57,7 @@ export const CONTAINER_METRIC_STRIPS: ReadonlyArray<
 		caption: "Container CPU utilization",
 		seriesLabel: "CPU",
 		emptyHint: "Requires docker_stats receiver emitting container.cpu.utilization",
+		metricName: "container.cpu.utilization",
 	},
 	{
 		metric: "memory_percent",
@@ -62,6 +65,7 @@ export const CONTAINER_METRIC_STRIPS: ReadonlyArray<
 		caption: "Share of configured memory limit",
 		seriesLabel: "Memory / limit",
 		emptyHint: "Requires docker_stats container.memory.percent and a container memory limit",
+		metricName: "container.memory.percent",
 	},
 	{
 		metric: "memory_bytes",
@@ -69,6 +73,7 @@ export const CONTAINER_METRIC_STRIPS: ReadonlyArray<
 		caption: "Working memory footprint",
 		seriesLabel: "Memory usage",
 		emptyHint: "Requires docker_stats receiver emitting container.memory.usage.total",
+		metricName: "container.memory.usage.total",
 	},
 	{
 		metric: "network",
@@ -76,6 +81,7 @@ export const CONTAINER_METRIC_STRIPS: ReadonlyArray<
 		caption: "Container RX / TX throughput",
 		seriesLabel: "Network I/O",
 		emptyHint: "Requires docker_stats receiver emitting container.network.io.*",
+		metricName: "container.network.io.usage.rx_bytes",
 	},
 	{
 		metric: "disk_io",
@@ -83,6 +89,7 @@ export const CONTAINER_METRIC_STRIPS: ReadonlyArray<
 		caption: "Disk read / write activity",
 		seriesLabel: "Block I/O",
 		emptyHint: "Requires docker_stats receiver emitting container.blockio.*",
+		metricName: "container.blockio.io_service_bytes_recursive",
 	},
 ]
 
@@ -261,6 +268,15 @@ export const MetricsArea = (h: H, inputs: MetricsAreaInputs) =>
 					? absoluteOf("bytes", inputs.summary?.memoryLimitBytes)
 					: undefined,
 			showThreshold: strip.metric === "cpu" || strip.metric === "memory_percent",
+			exploreHref: metricExplorerHref({
+				metricName: strip.metricName,
+				attributes: [
+					["container.name", inputs.containerName],
+					["host.name", inputs.hostName],
+				],
+				timeSearch: inputs.timeSearch,
+			}),
+			exploreLabel: `Open ${strip.metricName} in Metrics Explorer`,
 		})),
 		charts: inputs.charts,
 		initChart: inputs.initChart,

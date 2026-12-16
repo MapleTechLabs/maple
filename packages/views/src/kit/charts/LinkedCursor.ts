@@ -17,10 +17,17 @@ import { styleText } from "../style-text"
 export {
 	type ChartRange,
 	draggedRange,
+	encodeLinkedReadout,
 	labelLeft,
 	LINKED_CURSOR_STYLE,
+	LINKED_CURSOR_TIME_ATTR,
+	LINKED_READOUT_ATTR,
+	LINKED_READOUT_HOVER_LABEL,
+	LINKED_READOUT_SUBLINE_ATTR,
+	LINKED_READOUT_VALUE_ATTR,
 	LINKED_ZOOM_CLASS,
 	LinkedCursorMessage,
+	type LinkedReadoutPoint,
 	zoomLabel,
 } from "../../charts/linked-cursor"
 

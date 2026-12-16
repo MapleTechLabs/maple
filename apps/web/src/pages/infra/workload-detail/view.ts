@@ -39,6 +39,7 @@ import {
 	createAlertHref,
 	LinkedMetaRow,
 	logsHrefForResource,
+	metricExplorerHref,
 	RailLinksGroup,
 	tracesHrefForResource,
 } from "../kit/DetailPivots"
@@ -57,6 +58,7 @@ export const WORKLOAD_METRIC_STRIPS: ReadonlyArray<
 		caption: string
 		seriesLabel: string
 		emptyHint: string
+		metricName: string
 	}>
 > = [
 	{
@@ -65,6 +67,7 @@ export const WORKLOAD_METRIC_STRIPS: ReadonlyArray<
 		caption: "Share of container CPU limits",
 		seriesLabel: "CPU / limit",
 		emptyHint: "Only reports when containers define resources.limits.cpu in the Pod template",
+		metricName: "k8s.pod.cpu_limit_utilization",
 	},
 	{
 		metric: "memory_limit",
@@ -72,6 +75,7 @@ export const WORKLOAD_METRIC_STRIPS: ReadonlyArray<
 		caption: "Share of container memory limits",
 		seriesLabel: "Memory / limit",
 		emptyHint: "Only reports when containers define resources.limits.memory in the Pod template",
+		metricName: "k8s.pod.memory_limit_utilization",
 	},
 	{
 		metric: "cpu_usage",
@@ -79,6 +83,7 @@ export const WORKLOAD_METRIC_STRIPS: ReadonlyArray<
 		caption: "Absolute cores consumed",
 		seriesLabel: "CPU usage",
 		emptyHint: "Requires kubeletstats receiver emitting k8s.pod.cpu.usage",
+		metricName: "k8s.pod.cpu.usage",
 	},
 ]
 
@@ -267,6 +272,16 @@ export const ChartArea = <M>(h: Html.H<M>, inputs: ChartAreaInputs<M>) =>
 			series: inputs.series[strip.metric],
 			absolute: workloadAbsolute(strip.metric, inputs.summary),
 			showThreshold: strip.metric === "cpu_limit" || strip.metric === "memory_limit",
+			exploreHref: metricExplorerHref({
+				metricName: strip.metricName,
+				attributes: [
+					[`k8s.${inputs.kind}.name`, inputs.workloadName],
+					["k8s.namespace.name", inputs.namespace],
+				],
+				groupBy: inputs.groupByPod ? "resource.k8s.pod.name" : undefined,
+				timeSearch: inputs.timeSearch,
+			}),
+			exploreLabel: `Open ${strip.metricName} in Metrics Explorer`,
 		})),
 		charts: inputs.charts,
 		initChart: inputs.initChart,

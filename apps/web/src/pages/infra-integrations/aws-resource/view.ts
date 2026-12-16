@@ -18,6 +18,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Typography } from "@maple/views/kit/Typography"
 import type * as Chart from "@maple/views/kit/charts/Chart"
+import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { ChartError, ChartLoading } from "@maple/views/kit/ChartState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
@@ -195,6 +196,7 @@ export type BodyInputs<M> = Readonly<{
 	charts: Readonly<Record<string, Chart.Model>>
 	initChart: Chart.Model
 	onChart: (chartId: string, message: Chart.Message) => M
+	onLinkedCursor: (message: LinkedCursorMessage) => M
 	timeZone: string
 	isWaiting: boolean
 }>
@@ -234,6 +236,7 @@ export const ResourceBody = <M>(h: Html.H<M>, inputs: BodyInputs<M>) => {
 					models: inputs.charts,
 					initChart: inputs.initChart,
 					onChart: inputs.onChart,
+					onLinkedCursor: inputs.onLinkedCursor,
 					theme,
 					timeZone: inputs.timeZone,
 					isWaiting: inputs.isWaiting,

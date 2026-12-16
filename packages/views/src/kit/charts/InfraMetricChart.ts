@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
 import { Option } from "effect"
-import type { Message as ChartMessage } from "../../charts/chart"
+import type { Message as ChartMessage, Model as ChartModel } from "../../charts/chart"
 import { asChartUnit } from "../../charts/definitions/infra-metric"
 import {
 	CHART_EMPTY_MESSAGE,
@@ -109,10 +109,11 @@ export type MetricChartOptions<M> = ChartViewOptions<M> &
 			}
 	>
 
-const focusedSeriesOf = <M>(options: MetricChartOptions<M>): string | null => {
-	if (options.focusedKey !== undefined) return options.focusedKey
-	const preview = Option.orElse(options.model.activeGroup, () => options.model.focusedLegend)
-	const active = Option.orElse(preview, () => options.model.highlightedKey)
+/** The series currently previewed or highlighted on an `InfraMetricChart` model, or an explicit override. */
+export const focusedSeriesOf = (model: ChartModel, override?: string | null): string | null => {
+	if (override !== undefined) return override
+	const preview = Option.orElse(model.activeGroup, () => model.focusedLegend)
+	const active = Option.orElse(preview, () => model.highlightedKey)
 	return Option.getOrNull(active)
 }
 
@@ -122,7 +123,7 @@ export const MetricChart = <M>(h: Html.H<M>, options: MetricChartOptions<M>) => 
 	const { spec, info } = infraMetricModel({
 		...rest,
 		hiddenKeys: options.hiddenKeys ?? options.model.hiddenKeys,
-		focusedKey: focusedSeriesOf(options),
+		focusedKey: focusedSeriesOf(options.model, options.focusedKey),
 		unit: asChartUnit(options.unit),
 		gradientPrefix: `infra-${options.chartId}`,
 	})
