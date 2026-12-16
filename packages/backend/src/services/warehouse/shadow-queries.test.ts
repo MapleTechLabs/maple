@@ -23,6 +23,7 @@ describe("shadow aggregate contract", () => {
 				const read = makeShadowRead(
 					makeWarehouseServiceStub({
 						compiledQueryBounded: (_tenant, _query, options) => {
+							expect(options.requireOrgCredentials).toBe(true)
 							expect(options.profile).toBe("rawInteractive")
 							expect(options.responseLimits).toEqual({ maxRows: 1000, maxBytes: 5_000_000 })
 							return Effect.fail(limit)

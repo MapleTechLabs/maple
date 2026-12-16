@@ -214,6 +214,7 @@ export const makeShadowRead = (warehouse: WarehouseQueryServiceApi) =>
 				.compiledQueryBounded(input.tenant, compiled, {
 					// Preserve the benchmarked 10 s, 512 MB and two-thread budget.
 					profile: "rawInteractive",
+					requireOrgCredentials: true,
 					// A single shard can hold thousands of tuples. Bound bytes before decoding.
 					responseLimits: { maxRows: MAX_RAW_SQL_RESULT_ROWS, maxBytes: MAX_RAW_SQL_RESULT_BYTES },
 					context,
