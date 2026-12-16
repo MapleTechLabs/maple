@@ -8,9 +8,8 @@ import { isValidInternalBearer } from "@maple/backend/services/auth/internal-aut
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { shadowDirectory } from "@maple/backend/services/org/shadow-directory"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { makeRunAuditedRawSql } from "@maple/backend/services/warehouse/audited-raw-sql"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { shadowQueries } from "@maple/backend/services/warehouse/shadow-queries"
+import { makeShadowRead, type ShadowInput } from "@maple/backend/services/warehouse/shadow-queries"
 
 const integer = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
 const decode = Schema.decodeUnknownEffect(
@@ -35,9 +34,7 @@ export const shadowHandler =
 	<E, R>(
 		token: string | undefined,
 		directory: ReturnType<typeof shadowDirectory>,
-		run: (
-			input: Parameters<ReturnType<typeof makeRunAuditedRawSql>>[0],
-		) => Effect.Effect<{ readonly rows: unknown }, E, R>,
+		run: (input: ShadowInput) => Effect.Effect<{ readonly rows: unknown }, E, R>,
 	) =>
 	(req: HttpServerRequest.HttpServerRequest) =>
 		Effect.gen(function* () {
@@ -65,10 +62,9 @@ export const shadowHandler =
 				return empty(403)
 			const result = yield* run({
 				tenant: systemTenant(OrgId.make(org), actor),
-				sql: shadowQueries[kind],
+				kind,
 				startTime: formatWarehouseDateTime(Num.multiply(start, 1000)),
 				endTime: formatWarehouseDateTime(Num.multiply(end, 1000)),
-				context: "smart_alerts.shadow",
 			}).pipe(Effect.mapError(() => kind))
 			return yield* HttpServerResponse.json({ rows: result.rows }, { headers })
 		}).pipe(
@@ -90,7 +86,7 @@ export const ShadowInternalRouter = HttpRouter.use((router) =>
 			: undefined
 		const audit = yield* AuditLogService
 		const warehouse = yield* WarehouseQueryService
-		const query = makeRunAuditedRawSql(warehouse)
+		const query = makeShadowRead(warehouse)
 		yield* router.add(
 			"POST",
 			"/api/internal/smart-alerts",

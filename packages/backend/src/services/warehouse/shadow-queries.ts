@@ -1,82 +1,232 @@
-// US production only. Aggregate trace rows by completion minute. The worker supplies
-// neither SQL nor filters. Warehouse macros bind the authorized org and time range.
-// Ownership never depends on which parent rows are inside the bounded scan.
-// Parent information only enriches a child already assigned to its completion minute.
-// Both channels support spans up to one hour. Discard completed history before
-// building the parent join so a minute read does not hash an hour of traffic.
-const completionWindow = `Timestamp >= $__startTime - INTERVAL 3600 SECOND
-          AND Timestamp < $__endTime
-          AND Duration <= 3600000000000
-          AND toUnixTimestamp64Nano(Timestamp) + toInt64(Duration) >= toInt64(toUnixTimestamp($__startTime)) * 1000000000`
-// Read only timestamp, duration and service to find older candidates. The
-// trace sort key starts with OrgId, ServiceName and toStartOfFiveMinutes(Timestamp).
-// Restrict wide attribute reads to those buckets and current traffic. Keep
-// the exact predicate outside IN to reject unrelated spans in the same bucket.
-// Parents finishing after the requested window can still enrich their children.
-const spanWindow = `${completionWindow}
-          AND (Timestamp >= $__startTime OR (ServiceName, toStartOfFiveMinutes(Timestamp)) IN (
-              SELECT DISTINCT ServiceName, toStartOfFiveMinutes(Timestamp)
-              FROM traces
-              WHERE $__orgFilter AND ${completionWindow} AND Timestamp < $__startTime
-          ))`
+import { Effect, Schema, Array as Arr } from "effect"
+import type { TenantContext } from "@maple/domain/http"
+import { recordRawSqlAudit, type RawSqlAuditResult } from "../audit/audit-access"
+import type { WarehouseQueryServiceApi } from "./WarehouseQueryService"
+import * as T from "@maple-dev/effect-orm/clickhouse"
+import { from, fromQuery, sql } from "@maple-dev/effect-orm/clickhouse"
+import * as CH from "@maple-dev/effect-orm/expr"
+import { traces } from "@maple/domain/tinybird/datasources"
+import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
+import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
+import { CHNumber } from "@maple/query-engine/ch/schema"
 
-export const shadowQueries = {
-	traces: `WITH scoped AS (
-        SELECT TraceId AS tid, SpanId AS sid, ParentSpanId AS parent_id,
-               ServiceName AS svc, cityHash64(SpanName) AS op_key, Duration AS ns,
-               toUnixTimestamp64Nano(Timestamp) + toInt64(Duration) AS finished,
-               StatusCode AS code
-        FROM traces
-        WHERE $__orgFilter AND ${spanWindow}
-          AND coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''),
-              ResourceAttributes['deployment.environment']) = 'production'
-    ), linked AS (
-        SELECT intDiv(c.finished, 60000000000)*60 AS ts,
-               c.svc AS callee, ifNull(p.svc, '') AS caller, c.op_key AS opname, c.ns AS duration_ns,
-               c.code AS status, ifNull(p.code, '') AS parent_code,
-               c.parent_id = '' OR (ifNull(p.sid, '') != '' AND c.svc != p.svc) AS entry,
-               c.tid AS trace_key
-        FROM scoped AS c LEFT ANY JOIN scoped AS p
-          ON c.tid = p.tid AND c.parent_id = p.sid
-    ), expanded AS (
-        SELECT ts, trace_key, duration_ns, status, parent_code,
-               arrayJoin(arrayConcat([(callee,toUInt8(entry),toUInt64(0),''),
-                                      (callee,toUInt8(entry),opname,'')]
-        , if(entry AND caller!='' AND caller!=callee,
-             [(caller,toUInt8(2),opname,callee)], []))) AS item
-        FROM linked
-        WHERE ts >= toUnixTimestamp($__startTime) AND ts < toUnixTimestamp($__endTime)
-    ), grouped AS (
-        SELECT ts, item.1 AS service, item.2 AS entry, item.3 AS op, item.4 AS peer,
-               count() AS n, uniqExact(trace_key) AS nt,
-               quantileExactInclusive(0.9)(duration_ns) / 1000000000 AS latency,
-               countIf(status IN ('Ok','Unset','Error')) AS known,
-               countIf(status = 'Error') AS errors,
-               if(countIf(parent_code IN ('Ok','Unset','Error')) = count(),
-                  toInt64(countIf(parent_code = 'Error' AND status = 'Error')), -1) AS joint
-        FROM expanded
-        GROUP BY ts, service, entry, op, peer
-    )
-    SELECT groupArray(tuple(ts, service, entry, toString(op), n, nt, latency,
-                            known, errors, joint, peer)) AS series
-    FROM grouped GROUP BY cityHash64(ts, service, entry, op) % 80`,
-	context: `WITH scoped AS (
-        SELECT intDiv(toUnixTimestamp64Nano(Timestamp)+toInt64(Duration),60000000000)*60 AS ts,
-               ServiceName AS svc, TraceId AS tid,SpanName AS opname,SpanAttributes['http.route'] AS template, Duration AS ns,
-               if(SpanKind='Server','http','database') AS channel,
-               toUInt16OrZero(if(SpanAttributes['http.response.status_code']!='',
-                   SpanAttributes['http.response.status_code'],SpanAttributes['http.status_code'])) AS http,
-               StatusCode AS code
-        FROM traces
-        WHERE $__orgFilter AND ${spanWindow}
-          AND coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''),
-              ResourceAttributes['deployment.environment']) = 'production'
-          AND ((SpanKind='Server' AND ParentSpanId='') OR
-               (SpanKind='Client' AND (SpanAttributes['db.system.name']!='' OR SpanAttributes['db.system']!='')))
-    ),
-g AS (SELECT ts,svc,arrayJoin(arrayConcat([tuple(channel,'','')],if(channel='http' AND template!='' AND http BETWEEN 100 AND 599,[tuple('route','',toString(cityHash64(template)))],[]),if(channel='http' AND http BETWEEN 100 AND 599,[tuple('op',if(opname='','',toString(cityHash64(opname))),if(template='','',toString(cityHash64(template))))],[]))) AS op,
-count() AS n,uniqExact(tid) AS nt,countIf(if(channel='http',http BETWEEN 500 AND 599,code='Error')) AS f,countIf(http BETWEEN 400 AND 499) AS r,countIf(ns>=1000000000) AS tail,quantileExactInclusive(0.9)(ns)/1000000000 AS p90,max(ns)/1000000000 AS peak,countIf(ns>=200000000) AS slow,countIf(if(channel='http',http BETWEEN 100 AND 599,code IN ('Ok','Unset','Error'))) AS known,uniqExactIf(tid,if(channel='http',http BETWEEN 500 AND 599,code='Error')) AS failed
-FROM scoped WHERE ts>=toUnixTimestamp($__startTime) AND ts<toUnixTimestamp($__endTime)
-GROUP BY ts,svc,op)
-SELECT groupArray(tuple(ts,svc,op.1,op.2,op.3,n,nt,f,r,tail,p90,peak,slow,known,failed)) AS series FROM g GROUP BY cityHash64(ts,svc,op.1,op.2,op.3)%80`,
-} as const
+type Span = T.ColumnAccessor<typeof traces.columns>
+const start = sql(T.dateTime)`toDateTime(${utcSecondsParam("startTime")})`
+const end = sql(T.dateTime)`toDateTime(${utcSecondsParam("endTime")})`
+const finish = ($: Span) => sql(T.int64)`toUnixTimestamp64Nano(${$.Timestamp}) + toInt64(${$.Duration})`
+const minute = ($: Span) => sql(T.int64)`intDiv(${finish($)}, 60000000000) * 60`
+const bucket = ($: Span) => sql(T.dateTime)`toStartOfFiveMinutes(${$.Timestamp})`
+const completion = ($: Span) => [
+	$.OrgId.eq(orgIdParam),
+	$.Timestamp.gte(sql(T.dateTime)`${start} - INTERVAL 3600 SECOND`),
+	$.Timestamp.lt(end),
+	$.Duration.lte(3600000000000),
+	finish($).gte(sql(T.int64)`toInt64(toUnixTimestamp(${start})) * 1000000000`),
+]
+// Scan narrow columns to identify old sort-key buckets before reading attributes.
+// The exact finish predicate still applies to every span in each selected bucket.
+const older = from(traces)
+	.where(($) => [...completion($), $.Timestamp.lt(start)])
+	.select(($) => ({ svc: $.ServiceName, bucket: bucket($) }))
+	.distinct()
+const scoped = from(traces).where(($) => [
+	...completion($),
+	$.Timestamp.gte(start).or(
+		T.subqueryCond(
+			older,
+			(q) => `(traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp)) IN (${q})`,
+		),
+	),
+	deploymentEnvExpr($.ResourceAttributes).eq("production"),
+])
+
+// The worker consumes positional tuples. Decode 64-bit counts from either
+// ClickHouse JSON representation, and keep opaque hashes as strings.
+const S = Schema.String
+const N = CHNumber
+const traceRow = T.custom(
+	"Tuple(Int64,String,UInt8,String,UInt64,UInt64,Float64,UInt64,UInt64,Int64,String)",
+	Schema.Tuple([N, S, N, S, N, N, N, N, N, N, S]),
+)
+const contextRow = T.custom(
+	"Tuple(Int64,String,String,String,String,UInt64,UInt64,UInt64,UInt64,UInt64,Float64,Float64,UInt64,UInt64,UInt64)",
+	Schema.Tuple([N, S, S, S, S, N, N, N, N, N, N, N, N, N, N]),
+)
+const item = T.custom("Tuple(String,UInt8,UInt64,String)", Schema.Tuple([S, N, N, S]))
+const op = T.custom("Tuple(String,String,String)", Schema.Tuple([S, S, S]))
+
+// DISTINCT ON preserves one parent per trace/span pair even after duplicate
+// ingestion. Parents can finish later; only the child owns the completion minute.
+const parents = scoped
+	.select(($) => ({ tid: $.TraceId, sid: $.SpanId, svc: $.ServiceName, code: $.StatusCode }))
+	.distinctOn("tid", "sid")
+const children = scoped
+	.where(($) => [finish($).lt(sql(T.int64)`toInt64(toUnixTimestamp(${end})) * 1000000000`)])
+	.select(($) => ({
+		ts: minute($),
+		tid: $.TraceId,
+		parent: $.ParentSpanId,
+		svc: $.ServiceName,
+		ns: $.Duration,
+		code: $.StatusCode,
+		opKey: sql(T.uint64)`cityHash64(${$.SpanName})`,
+	}))
+const linked = fromQuery(children, "c")
+	.leftJoinQuery(parents, "p", (c, p) => c.tid.eq(p.tid).and(c.parent.eq(p.sid)))
+	.select(($) => ({
+		ts: $.ts,
+		tid: $.tid,
+		ns: $.ns,
+		code: $.code,
+		callee: $.svc,
+		opKey: $.opKey,
+		caller: sql(T.string)`ifNull(${$.p.svc}, '')`,
+		parentCode: sql(T.string)`ifNull(${$.p.code}, '')`,
+		entry: sql(
+			T.uint8,
+		)`toUInt8(${$.parent} = '' OR (ifNull(${$.p.sid}, '') != '' AND ${$.svc} != ${$.p.svc}))`,
+	}))
+const expanded = fromQuery(linked, "links").select(($) => ({
+	ts: $.ts,
+	tid: $.tid,
+	ns: $.ns,
+	code: $.code,
+	parentCode: $.parentCode,
+	item: sql(
+		item,
+	)`arrayJoin(arrayConcat([(${$.callee},${$.entry},toUInt64(0),''),(${$.callee},${$.entry},${$.opKey},'')],
+ if(${$.entry} AND ${$.caller} != '' AND ${$.caller} != ${$.callee},[(${$.caller},toUInt8(2),${$.opKey},${$.callee})],[])))`,
+}))
+const traceGroups = fromQuery(expanded, "e")
+	.select(($) => ({
+		ts: $.ts,
+		service: sql(T.string)`${$.item}.1`,
+		entry: sql(T.uint8)`${$.item}.2`,
+		op: sql(T.uint64)`${$.item}.3`,
+		peer: sql(T.string)`${$.item}.4`,
+		n: CH.count(),
+		nt: CH.uniqExact($.tid),
+		latency: sql(T.float64)`quantileExactInclusive(0.9)(${$.ns}) / 1000000000`,
+		known: CH.countIf($.code.in_("Ok", "Unset", "Error")),
+		errors: CH.countIf($.code.eq("Error")),
+		joint: sql(
+			T.int64,
+		)`if(countIf(${$.parentCode} IN ('Ok','Unset','Error')) = count(), toInt64(countIf(${$.parentCode} = 'Error' AND ${$.code} = 'Error')), -1)`,
+	}))
+	.groupBy("ts", "service", "entry", "op", "peer")
+const traceQuery = fromQuery(traceGroups, "g")
+	.select(($) => ({
+		shard: sql(T.uint8)`cityHash64(${$.ts},${$.service},${$.entry},${$.op}) % 80`,
+		series: sql(
+			T.array(traceRow),
+		)`groupArray(tuple(${$.ts},${$.service},${$.entry},toString(${$.op}),${$.n},${$.nt},${$.latency},${$.known},${$.errors},${$.joint},${$.peer}))`,
+	}))
+	.groupBy("shard")
+	.format("JSON")
+const observations = scoped
+	.where(($) => [
+		$.SpanKind.eq("Server")
+			.and($.ParentSpanId.eq(""))
+			.or(
+				$.SpanKind.eq("Client").and(
+					$.SpanAttributes.get("db.system.name")
+						.neq("")
+						.or($.SpanAttributes.get("db.system").neq("")),
+				),
+			),
+		finish($).lt(sql(T.int64)`toInt64(toUnixTimestamp(${end})) * 1000000000`),
+	])
+	.select(($) => ({
+		ts: minute($),
+		svc: $.ServiceName,
+		tid: $.TraceId,
+		opname: $.SpanName,
+		template: $.SpanAttributes.get("http.route"),
+		ns: $.Duration,
+		code: $.StatusCode,
+		channel: sql(T.string)`if(${$.SpanKind} = 'Server','http','database')`,
+		http: sql(
+			T.uint16,
+		)`toUInt16OrZero(coalesce(nullIf(${$.SpanAttributes.get("http.response.status_code")},''),${$.SpanAttributes.get("http.status_code")}))`,
+	}))
+const contextGroups = fromQuery(observations, "obs")
+	.select(($) => {
+		const fail = sql(T.uint8)`if(${$.channel}='http',${$.http} BETWEEN 500 AND 599,${$.code}='Error')`
+		const valid = sql(T.uint8)`${$.channel}='http' AND ${$.http} BETWEEN 100 AND 599`
+		return {
+			ts: $.ts,
+			svc: $.svc,
+			op: sql(op)`arrayJoin(arrayConcat([tuple(${$.channel},'','')],
+ if(${valid} AND ${$.template}!='',[tuple('route','',toString(cityHash64(${$.template})))],[]),
+ if(${valid},[tuple('op',if(${$.opname}='','',toString(cityHash64(${$.opname}))),if(${$.template}='','',toString(cityHash64(${$.template}))))],[])))`,
+			n: CH.count(),
+			nt: CH.uniqExact($.tid),
+			f: sql(T.uint64)`countIf(${fail})`,
+			r: sql(T.uint64)`countIf(${$.http} BETWEEN 400 AND 499)`,
+			tail: CH.countIf($.ns.gte(1000000000)),
+			slow: CH.countIf($.ns.gte(200000000)),
+			p90: sql(T.float64)`quantileExactInclusive(0.9)(${$.ns})/1000000000`,
+			peak: sql(T.float64)`max(${$.ns})/1000000000`,
+			known: sql(
+				T.uint64,
+			)`countIf(if(${$.channel}='http',${$.http} BETWEEN 100 AND 599,${$.code} IN ('Ok','Unset','Error')))`,
+			failed: sql(T.uint64)`uniqExactIf(${$.tid},${fail})`,
+		}
+	})
+	.groupBy("ts", "svc", "op")
+const contextQuery = fromQuery(contextGroups, "g")
+	.select(($) => ({
+		shard: sql(T.uint8)`cityHash64(${$.ts},${$.svc},${$.op}.1,${$.op}.2,${$.op}.3)%80`,
+		series: sql(
+			T.array(contextRow),
+		)`groupArray(tuple(${$.ts},${$.svc},${$.op}.1,${$.op}.2,${$.op}.3,${$.n},${$.nt},${$.f},${$.r},${$.tail},${$.p90},${$.peak},${$.slow},${$.known},${$.failed}))`,
+	}))
+	.groupBy("shard")
+	.format("JSON")
+
+export interface ShadowInput {
+	readonly tenant: TenantContext
+	readonly kind: "traces" | "context"
+	readonly startTime: string
+	readonly endTime: string
+}
+
+export const compileShadow = ({ tenant, startTime, endTime }: Omit<ShadowInput, "kind">) => {
+	const params = { orgId: tenant.orgId, startTime, endTime }
+	// Compilation is lazy. Only the requested channel is evaluated.
+	return { traces: T.compile(traceQuery, params), context: T.compile(contextQuery, params) }
+}
+
+export const makeShadowRead = (warehouse: WarehouseQueryServiceApi) =>
+	Effect.fn("SmartAlerts.read")(function* (input: ShadowInput) {
+		const execute = <Row extends { readonly series: ReadonlyArray<unknown> }>(
+			compiled: T.CompiledQuery<Row>,
+		) => {
+			const context = "smart_alerts.shadow"
+			const audit = (result: RawSqlAuditResult) =>
+				recordRawSqlAudit({
+					tenant: input.tenant,
+					startTime: input.startTime,
+					endTime: input.endTime,
+					sql: compiled.sql,
+					context,
+					result,
+				})
+			return warehouse
+				.compiledQuery(input.tenant, compiled, {
+					// Preserve the benchmarked 10 s, 512 MB and two-thread budget.
+					profile: "rawInteractive",
+					context,
+				})
+				.pipe(
+					Effect.tap((result) => audit({ _tag: "rows", rowCount: result.length })),
+					Effect.tapError((error) => audit({ _tag: "failed", error: error.message })),
+				)
+		}
+		const queries = compileShadow(input)
+		const rows =
+			input.kind === "traces"
+				? yield* Effect.flatMap(queries.traces, execute)
+				: yield* Effect.flatMap(queries.context, execute)
+		return { rows: Arr.map(rows, ({ series }) => ({ series })) }
+	})

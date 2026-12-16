@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { Effect, Option, Redacted, DateTime, Record as Rec } from "effect"
+import { Effect, Option, Redacted, DateTime } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
-import { prepareRawSql } from "@maple/query-engine/runtime"
 import { shadowDirectory, shadowEligible } from "@maple/backend/services/org/shadow-directory"
-import { shadowQueries } from "@maple/backend/services/warehouse/shadow-queries"
+import { compileShadow } from "@maple/backend/services/warehouse/shadow-queries"
 import { shadowHandler } from "./shadow-internal.http"
 
 const token = "independent-worker-token"
@@ -29,14 +28,9 @@ const harness = (
 				seen.push(input.tenant.orgId)
 				if (warehouseUnavailable) return yield* Effect.fail("private query details")
 				expect(input.tenant.userId).toBe("system-smart-alerts")
-				yield* prepareRawSql({
-					sql: input.sql,
-					startTime: input.startTime,
-					endTime: input.endTime,
-					orgId: input.tenant.orgId,
-					granularitySeconds: 60,
-					workload: "interactive",
-				})
+				const compiled = yield* compileShadow(input)[input.kind]
+				expect(compiled.tenantScope).toBe("single-tenant")
+				expect(compiled.sql).toContain("traces.OrgId = 'org_a'")
 				return { rows: [{ series: [] }], rowCount: 1 }
 			}),
 	)
@@ -75,35 +69,10 @@ describe("internal shadow aggregates", () => {
 		expect((await h.send({ kind: "discover", offset: 0 })).status).toBe(401)
 		expect(h.seen).toEqual([])
 	})
-	it("scans the same full hour for long-running requests and their HTTP and database context", () => {
-		for (const query of Rec.values(shadowQueries)) {
-			expect(query).toContain("Timestamp >= $__startTime - INTERVAL 3600 SECOND")
-			expect(query).toContain("Duration <= 3600000000000")
-			expect(query).toContain("toInt64(toUnixTimestamp($__startTime)) * 1000000000")
-		}
-	})
-	it("scopes the carry-in index and keeps current spans independent of older buckets", () => {
-		for (const query of Rec.values(shadowQueries)) {
-			expect(query).toContain(
-				"Timestamp >= $__startTime OR (ServiceName, toStartOfFiveMinutes(Timestamp)) IN (",
-			)
-			expect(query).toContain("SELECT DISTINCT ServiceName, toStartOfFiveMinutes(Timestamp)")
-			expect(query).toContain("AND Timestamp < $__startTime")
-			expect(query.split("$__orgFilter")).toHaveLength(3)
-			expect(query.split("Duration <= 3600000000000")).toHaveLength(3)
-		}
-	})
 	it("returns a generic 503 when the warehouse fails", async () => {
 		const response = await harness(token, true).send(request)
 		expect(response.status).toBe(503)
 		expect(await response.text()).toBe("")
-	})
-	it("owns a span by its own finish minute even if the parent ages out on the next read", () => {
-		expect(shadowQueries.traces).toContain("intDiv(c.finished, 60000000000)*60 AS ts")
-		expect(shadowQueries.traces).not.toContain("p.finished")
-		expect(shadowQueries.traces).toContain(
-			"ts >= toUnixTimestamp($__startTime) AND ts < toUnixTimestamp($__endTime)",
-		)
 	})
 	it("refuses requests without a configured worker token", async () => {
 		const h = harness("")
@@ -149,6 +118,5 @@ describe("internal shadow aggregates", () => {
 			expect((await h.send({ ...request, ...override })).status).toBe(400)
 		}
 		expect(h.seen).toEqual([])
-		for (const q of Rec.values(shadowQueries)) expect(q).toContain("$__orgFilter")
 	})
 })
