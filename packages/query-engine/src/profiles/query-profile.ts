@@ -78,6 +78,8 @@ export type WarehouseQueryOptions = {
  * profiles because it is a pure type with no execution-layer dependency.
  */
 export type SqlQueryOptions = WarehouseQueryOptions & {
+	/** Require a tenant token or BYO credentials before obtaining the SQL client. */
+	requireOrgCredentials?: boolean
 	/**
 	 * Semantic name for the query (e.g. "errorsByType", "spanHierarchy").
 	 * Annotated on the executeSql span as `query.context` so traces can be
