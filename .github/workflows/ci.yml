@@ -565,7 +565,7 @@ jobs:
             CLICKHOUSE_E2E_TEMPLATE_DB: __maple_e2e_schema_template__
         services:
             clickhouse:
-                image: clickhouse/clickhouse-server:26.2
+                image: mirror.gcr.io/clickhouse/clickhouse-server:26.2@sha256:c2f2605585899d5103a0447daadbc0005f362200d5f0fcca7f40db3ca0dd36dd
                 env:
                     CLICKHOUSE_USER: maple
                     CLICKHOUSE_PASSWORD: maple
