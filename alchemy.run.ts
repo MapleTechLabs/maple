@@ -37,6 +37,7 @@ import {
 	prdOrigin,
 	refMapleDbHyperdrives,
 	resolveMapleDomains,
+	shouldMintShadowToken,
 	resolvePlanetscaleDatabase,
 	resolveWorkerName,
 } from "@maple/infra/cloudflare"
@@ -281,12 +282,10 @@ const MapleStackLive = Layer.effect(
 			(yield* optionalPlain("MAPLE_DEPLOY_AWS_COLLECTOR")).MAPLE_DEPLOY_AWS_COLLECTOR === "1"
 		const profile = resolveMapleProfile(deployment, { webOnlyPreview, forceCollector })
 		const domains = deployedDomains(resolveMapleDomains(deployment), profile)
-		const shadowToken =
-			deployment.stage.kind === "prd" &&
-			deployment.region === "us" &&
-			(yield* optionalPlain("MAPLE_SHADOW_PHASE")).MAPLE_SHADOW_PHASE === "run"
-				? yield* Alchemy.makeRandom("SmartAlertsServiceToken")
-				: undefined
+		const { MAPLE_SHADOW_PHASE } = yield* optionalPlain("MAPLE_SHADOW_PHASE")
+		const shadowToken = shouldMintShadowToken(deployment, MAPLE_SHADOW_PHASE)
+			? yield* Alchemy.makeRandom("SmartAlertsServiceToken")
+			: undefined
 		const context: MapleStackContext = {
 			...(shadowToken === undefined ? undefined : { shadowToken }),
 			...deployment,
