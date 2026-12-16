@@ -246,6 +246,7 @@ export const MetricsArea = (h: H, inputs: MetricsAreaInputs) =>
 			target: {
 				kind: "container",
 				containerName: inputs.containerName,
+				containerId: inputs.summary?.containerId,
 				hostName: inputs.hostName,
 			},
 			timeSearch: inputs.timeSearch,

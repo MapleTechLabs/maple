@@ -22,7 +22,12 @@ import type { WorkloadKind } from "../../../queries/kubernetes"
 
 export type InfraResourceTarget =
 	| Readonly<{ kind: "host"; hostName: string }>
-	| Readonly<{ kind: "container"; containerName: string; hostName?: string | undefined }>
+	| Readonly<{
+			kind: "container"
+			containerName: string
+			containerId?: string | undefined
+			hostName?: string | undefined
+	  }>
 	| Readonly<{ kind: "node"; nodeName: string }>
 	| Readonly<{ kind: "pod"; podName: string; namespace?: string | undefined }>
 	| Readonly<{
@@ -54,7 +59,11 @@ type ResourceGuideConfig = Readonly<{
 	metricPrefix: string
 	filterLabel: string
 	filterValue: string
-	resourceAttrs: ReadonlyArray<readonly [key: string, value: string | undefined]>
+	logsLink: Readonly<{
+		title: string
+		description: string
+		attrs: ReadonlyArray<readonly [key: string, value: string | undefined]>
+	}>
 	expectedMetrics: ReadonlyArray<string>
 	steps: ReadonlyArray<DiagnosticStep>
 }>
@@ -68,7 +77,11 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 				metricPrefix: "system.",
 				filterLabel: "host.name",
 				filterValue: target.hostName,
-				resourceAttrs: [["host.name", target.hostName]],
+				logsLink: {
+					title: "Check host logs",
+					description: "See if logs are arriving for this host in this window",
+					attrs: [["host.name", target.hostName]],
+				},
 				expectedMetrics: [
 					"system.cpu.utilization",
 					"system.memory.utilization",
@@ -116,22 +129,38 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 							":",
 						],
 						command:
-							"systemctl status maple-agent --no-pager && journalctl -u maple-agent -n 30 --no-pager",
+							"systemctl status maple-agent --no-pager; journalctl -u maple-agent -n 30 --no-pager",
 						commandLabel: "host agent check command",
 					},
 				],
 			}
-		case "container":
+		case "container": {
+			const hasContainerId = target.containerId !== undefined && target.containerId !== ""
+			const hasHostName = target.hostName !== undefined && target.hostName !== ""
 			return {
 				noun: "container",
 				docs: "docker",
 				metricPrefix: "container.",
 				filterLabel: "container.name",
 				filterValue: target.containerName,
-				resourceAttrs: [
-					["container.name", target.containerName],
-					["host.name", target.hostName],
-				],
+				logsLink: hasContainerId
+					? {
+							title: "Check container logs",
+							description: "See if Docker logs are arriving for this container in this window",
+							attrs: [["container.id", target.containerId]],
+						}
+					: hasHostName
+						? {
+								title: "Check host logs",
+								description: `Docker filelogs tag container.id; check logs on ${target.hostName}`,
+								attrs: [["host.name", target.hostName]],
+							}
+						: {
+								title: "Check app logs",
+								description:
+									"Check OTLP logs tagged with container.name (Docker stdout uses container.id)",
+								attrs: [["container.name", target.containerName]],
+							},
 				expectedMetrics: [
 					"container.cpu.utilization",
 					"container.memory.percent",
@@ -171,6 +200,7 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 					},
 				],
 			}
+		}
 		case "node":
 			return {
 				noun: "node",
@@ -178,7 +208,11 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 				metricPrefix: "k8s.node.",
 				filterLabel: "k8s.node.name",
 				filterValue: target.nodeName,
-				resourceAttrs: [["k8s.node.name", target.nodeName]],
+				logsLink: {
+					title: "Check node logs",
+					description: "See if logs are arriving for this node in this window",
+					attrs: [["k8s.node.name", target.nodeName]],
+				},
 				expectedMetrics: [
 					"k8s.node.cpu.utilization",
 					"k8s.node.cpu.usage",
@@ -225,10 +259,14 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 				metricPrefix: "k8s.pod.",
 				filterLabel: "k8s.pod.name",
 				filterValue: target.podName,
-				resourceAttrs: [
-					["k8s.pod.name", target.podName],
-					["k8s.namespace.name", target.namespace],
-				],
+				logsLink: {
+					title: "Check pod logs",
+					description: "See if logs are arriving for this pod in this window",
+					attrs: [
+						["k8s.pod.name", target.podName],
+						["k8s.namespace.name", target.namespace],
+					],
+				},
 				expectedMetrics: [
 					"k8s.pod.cpu_limit_utilization",
 					"k8s.pod.memory_limit_utilization",
@@ -280,10 +318,14 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 				metricPrefix: "k8s.pod.",
 				filterLabel: `k8s.${target.workloadKind}.name`,
 				filterValue: target.workloadName,
-				resourceAttrs: [
-					[`k8s.${target.workloadKind}.name`, target.workloadName],
-					["k8s.namespace.name", target.namespace],
-				],
+				logsLink: {
+					title: "Check workload logs",
+					description: "See if logs are arriving for this workload in this window",
+					attrs: [
+						[`k8s.${target.workloadKind}.name`, target.workloadName],
+						["k8s.namespace.name", target.namespace],
+					],
+				},
 				expectedMetrics: [
 					"k8s.pod.cpu_limit_utilization",
 					"k8s.pod.memory_limit_utilization",
@@ -427,9 +469,9 @@ export const InfraNoDataGuide = <M>(h: Html.H<M>, inputs: InfraNoDataGuideInputs
 		{
 			id: "resource-logs",
 			icon: "FileIcon",
-			title: `Check ${config.noun} logs`,
-			description: `See if logs are arriving for this ${config.noun} in this window`,
-			href: logsHrefForResource(config.resourceAttrs, inputs.timeSearch),
+			title: config.logsLink.title,
+			description: config.logsLink.description,
+			href: logsHrefForResource(config.logsLink.attrs, inputs.timeSearch),
 		},
 		{
 			id: "setup-health",

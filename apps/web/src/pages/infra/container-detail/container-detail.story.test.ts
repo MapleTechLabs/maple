@@ -128,6 +128,10 @@ describe("container detail", () => {
 					)
 					s.expect(HtmlLocator.role("link", { name: "Container logs" })).toHaveCount(1)
 					s.expect(HtmlLocator.role("link", { name: "Container traces" })).toHaveCount(1)
+					s.expect(HtmlLocator.role("link", { name: /Check host logs/ })).toHaveAttribute(
+						"href",
+						`/logs?whereClause=resource.host.name+%3D+%22api-prod-1%22&timePreset=1h`,
+					)
 					s.click(HtmlLocator.role("button", { name: "Show last 7 days" })).expectExact(Navigate)
 					const args = Option.getOrUndefined(
 						Arr.findFirst(s.pending, (pending) => pending.command.name === Navigate.key),

@@ -601,7 +601,7 @@ describe("nodeFacetsQuery", () => {
 })
 
 describe("nodeGaugeTimeseriesQuery", () => {
-	it("divides usage by allocatable per bucket when given a capacity metric", () => {
+	it("divides usage by allocatable per bucket and requires both usage samples and positive capacity", () => {
 		const { sql } = compileUnsafe(
 			nodeGaugeTimeseriesQuery({
 				nodeName: "node-7",
@@ -616,6 +616,8 @@ describe("nodeGaugeTimeseriesQuery", () => {
 		expect(sql).toMatch(
 			/working_set'\), 0\), 0\) \/ ifNotFinite\(maxIf\([^)]*'k8s\.node\.allocatable_memory'\), 0\), 0\), 0\) AS avgValue/,
 		)
+		expect(sql).toMatch(/HAVING countIf\([^)]*'k8s\.node\.memory\.working_set'\) > 0/)
+		expect(sql).toMatch(/maxIf\([^)]*'k8s\.node\.allocatable_memory'\), 0\) > 0/)
 	})
 })
 

@@ -1696,7 +1696,7 @@ export function nodeGaugeTimeseriesQuery(opts: NodeGaugeTimeseriesOpts) {
 		capacityMetricName ? [opts.metricName, capacityMetricName] : [opts.metricName],
 		(resource) => [resource.get("k8s.node.name").eq(opts.nodeName)],
 	)
-	return points.query
+	const grouped = points.query
 		.select(($) => {
 			const point = points.point($)
 			return {
@@ -1711,6 +1711,21 @@ export function nodeGaugeTimeseriesQuery(opts: NodeGaugeTimeseriesOpts) {
 			}
 		})
 		.groupBy("bucket")
+
+	// Require both an observed usage sample and positive allocatable capacity so capacity-only
+	// nodes (e.g. kubeletstats stopped) or usage-only buckets do not fabricate synthetic 0% rows,
+	// while genuine measured zero usage with positive capacity still plots as 0%.
+	return (
+		capacityMetricName
+			? grouped.having(($) => {
+					const point = points.point($)
+					return [
+						CH.countIf(point.MetricName.eq(opts.metricName)).gt(0),
+						maxIfOrZero(point.Value, point.MetricName.eq(capacityMetricName)).gt(0),
+					]
+				})
+			: grouped
+	)
 		.orderBy(["bucket", "asc"])
 		.format("JSON")
 }
