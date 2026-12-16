@@ -37,7 +37,7 @@ export const shadowHandler =
 		directory: ReturnType<typeof shadowDirectory>,
 		run: (
 			input: Parameters<ReturnType<typeof makeRunAuditedRawSql>>[0],
-		) => Effect.Effect<{ readonly rows: unknown; readonly rowCount: number }, E, R>,
+		) => Effect.Effect<{ readonly rows: unknown }, E, R>,
 	) =>
 	(req: HttpServerRequest.HttpServerRequest) =>
 		Effect.gen(function* () {
@@ -46,7 +46,7 @@ export const shadowHandler =
 			if (Option.isNone(decoded)) return empty(400)
 			const input = decoded.value
 			if (input.kind === "discover") {
-				const page = yield* directory.page(input.offset)
+				const page = yield* directory.page(input.offset).pipe(Effect.mapError(() => "discovery"))
 				return yield* HttpServerResponse.json(page, { headers })
 			}
 			const { org, start, end, kind } = input
@@ -61,17 +61,25 @@ export const shadowHandler =
 				start < Num.subtract(now, 691200)
 			)
 				return empty(400)
-			if (!(yield* directory.allowed(org))) return empty(403)
+			if (!(yield* directory.allowed(org).pipe(Effect.mapError(() => "authorization"))))
+				return empty(403)
 			const result = yield* run({
 				tenant: systemTenant(OrgId.make(org), actor),
 				sql: shadowQueries[kind],
 				startTime: formatWarehouseDateTime(Num.multiply(start, 1000)),
 				endTime: formatWarehouseDateTime(Num.multiply(end, 1000)),
 				context: "smart_alerts.shadow",
-			})
-			if (result.rowCount > 80) return empty(503)
+			}).pipe(Effect.mapError(() => kind))
 			return yield* HttpServerResponse.json({ rows: result.rows }, { headers })
-		}).pipe(Effect.orElseSucceed(() => empty(503)))
+		}).pipe(
+			// The upstream error may contain SQL or a Clerk record. Only log a bounded stage label.
+			Effect.tapError((stage) =>
+				Effect.logWarning("Smart Alerts shadow read failed").pipe(
+					Effect.annotateLogs({ stage: typeof stage === "string" ? stage : "response" }),
+				),
+			),
+			Effect.orElseSucceed(() => empty(503)),
+		)
 
 export const ShadowInternalRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {

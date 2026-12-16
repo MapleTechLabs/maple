@@ -9,7 +9,7 @@ import { shadowHandler } from "./shadow-internal.http"
 const token = "independent-worker-token"
 const end = Math.floor(DateTime.toEpochMillis(DateTime.nowUnsafe()) / 60000) * 60 - 180
 const request = { kind: "traces", org: "org_a", start: end - 600, end }
-const harness = (serviceToken: string | undefined = token) => {
+const harness = (serviceToken: string | undefined = token, warehouseUnavailable = false) => {
 	const seen: string[] = []
 	let enabled = true
 	const handler = shadowHandler(
@@ -21,6 +21,7 @@ const harness = (serviceToken: string | undefined = token) => {
 		(input) =>
 			Effect.gen(function* () {
 				seen.push(input.tenant.orgId)
+				if (warehouseUnavailable) return yield* Effect.fail("private query details")
 				expect(input.tenant.userId).toBe("system-smart-alerts")
 				yield* prepareRawSql({
 					sql: input.sql,
@@ -51,6 +52,11 @@ const harness = (serviceToken: string | undefined = token) => {
 	}
 }
 describe("internal shadow aggregates", () => {
+	it("returns a generic 503 when the warehouse fails", async () => {
+		const response = await harness(token, true).send(request)
+		expect(response.status).toBe(503)
+		expect(await response.text()).toBe("")
+	})
 	it("owns a span by its own finish minute even if the parent ages out on the next read", () => {
 		expect(shadowQueries.traces).toContain("intDiv(c.finished, 60000000000)*60 AS ts")
 		expect(shadowQueries.traces).not.toContain("p.finished")
