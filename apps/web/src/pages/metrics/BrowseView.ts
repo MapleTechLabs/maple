@@ -13,7 +13,12 @@ import { resolveColor, type ThemeColors } from "@maple/views/kit/charts/ChartEnv
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
 import { Badge } from "@maple/views/kit/Display"
 import { ListFooter } from "@maple/views/kit/ListFooter"
-import { METRIC_TYPE_COLORS, MetricTemporalityBadge, MetricTypeBadge } from "@maple/views/kit/MetricType"
+import {
+	METRIC_TYPE_COLORS,
+	MetricTemporalityBadge,
+	metricTemporalityLabel,
+	MetricTypeBadge,
+} from "@maple/views/kit/MetricType"
 import { rowFocusAttributes } from "@maple/views/kit/RowFocus"
 import type { SelectOption } from "@maple/views/kit/Select"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
@@ -139,6 +144,15 @@ const SparklineChart = <M>(
 	)
 }
 
+/** `cumulative: Each data point is…`, or no tooltip when no temporality is known. */
+const temporalityTitle = (temporalities: PreviewEntry["temporalities"]): string | undefined =>
+	Option.getOrUndefined(
+		Option.map(
+			Option.fromNullOr(metricTemporalityLabel(temporalities)),
+			({ label, title }) => `${label}: ${title}`,
+		),
+	)
+
 const PreviewCard = <M>(
 	h: Html.H<M>,
 	options: GridOptions<M>,
@@ -160,10 +174,12 @@ const PreviewCard = <M>(
 					mono: true,
 					className: typographyClass({ size: "xs", weight: "medium" }),
 				}),
-				HStack(h, { gap: "1", className: "shrink-0" }).children(
-					MetricTypeBadge(h, entry.metricType),
-					MetricTemporalityBadge(h, entry.temporalities),
-				),
+				// A card leaves the name about 24 characters: the temporality is the type's tooltip
+				// here, and a badge in the table and on the metric's page.
+				h.span
+					.class("shrink-0")
+					.attr("title", temporalityTitle(entry.temporalities))
+					.children(MetricTypeBadge(h, entry.metricType)),
 			),
 			h.div.class("h-12 w-full").children(
 				values.length >= 2

@@ -6,6 +6,7 @@ import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import type { MetricsSearch } from "../../route/search"
+import { metricTemporalityLabel } from "@maple/views/kit/MetricType"
 import { metricRow } from "./fixture-data"
 import { METRICS_NOW, METRICS_WINDOW, metricsBrowseFixtureProps } from "./fixtures"
 import { MetricsBrowsePageNoDeps } from "./MetricsBrowsePage"
@@ -45,15 +46,21 @@ const browsing = (search: typeof MetricsSearch.Type) =>
 	})
 
 describe("metrics browse view", () => {
-	it("the grid names each metric's temporality once, and none where the catalog names none", () =>
+	it("a grid card names the temporality in its type's tooltip, and draws no badge that would crowd the name", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* browsing({})
+					const titled = (temporalities: ReadonlyArray<"delta" | "cumulative">) => {
+						const label = metricTemporalityLabel(temporalities)
+						return Locator.attr("title", label === null ? "" : `${label.label}: ${label.title}`)
+					}
 					// The two services of jobs.processed are one card that names both.
-					s.expect(text("cumulative + delta")).toHaveCount(1)
-					s.expect(text("delta")).toHaveCount(1)
-					s.expect(text("cumulative")).toHaveCount(1)
+					s.expect(titled(["cumulative", "delta"])).toHaveCount(1)
+					s.expect(titled(["delta"])).toHaveCount(1)
+					s.expect(titled(["cumulative"])).toHaveCount(1)
+					s.expect(text("cumulative")).toBeAbsent()
+					s.expect(text("delta")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined())
