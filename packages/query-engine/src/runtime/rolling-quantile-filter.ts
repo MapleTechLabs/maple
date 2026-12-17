@@ -48,5 +48,13 @@ export const pruneRollingQuantileFilter = (sql: string, windowSeconds: number): 
 	const [aggregates, lookback] = Arr.unappend(bounds)
 	if (windowSeconds <= Num.multiply(lookback, 3600) || Arr.some(aggregates, (hours) => hours > lookback))
 		return sql
-	return Str.replace(/\s+OR\s+\$__timeFilter\(Timestamp\)(?=[^']*$)/, "")(sql)
+	// The schema puts the final HOUR and time macro after both literals.
+	// Slice once so long whitespace runs are never searched from every offset.
+	const macro = "$__timeFilter(Timestamp)"
+	const hourAt = Str.lastIndexOf("HOUR")(sql)
+	const macroAt = Str.lastIndexOf(macro)(sql)
+	if (Option.isNone(hourAt) || Option.isNone(macroAt) || macroAt.value <= hourAt.value) return sql
+	const before = Str.slice(0, Num.sum(hourAt.value, "HOUR".length))(sql)
+	const after = Str.slice(Num.sum(macroAt.value, macro.length))(sql)
+	return `${before}${after}`
 }

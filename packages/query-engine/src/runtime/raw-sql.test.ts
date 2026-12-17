@@ -87,10 +87,19 @@ describe("prepareRawSql", () => {
 			assert.include(optimized.sql, "INTERVAL 2 HOUR) AND (OrgId = 'org_abc')")
 			assert.include(optimized.sql, "quantileIf(0.95)(Duration / 1000000")
 			assert.notInclude(optimized.sql, " OR ")
-			const literal = "'get  /api?id=1 OR $__timeFilter(Timestamp)'"
-			const withLiteral = yield* prepare(Str.replace("'get'", literal)(sql))
+			const padding = Str.repeat(MAX_RAW_SQL_LENGTH - sql.length)(" ")
+			const padded = yield* prepare(Str.replace("SELECT", "SELECT" + padding)(sql))
+			assert.strictEqual(Str.replace(padding, "")(padded.sql), optimized.sql)
+			const literal = "'get  /api?id=1 HOUR OR $__timeFilter(Timestamp)'"
+			const quoted = Str.replace("'get'", literal)(sql)
+			const withLiteral = yield* prepare(quoted)
 			assert.include(withLiteral.sql, literal)
 			assert.include(withLiteral.sql, "INTERVAL 2 HOUR) AND (OrgId = 'org_abc')")
+			const spaced = yield* prepare(
+				Str.replace("OR $__timeFilter(Timestamp))", "OR $__timeFilter( Timestamp ))")(quoted),
+			)
+			assert.include(spaced.sql, literal)
+			assert.include(spaced.sql, "HOUR OR (Timestamp >=")
 			assert.notInclude(
 				(yield* prepare(Str.replace("1 HOUR) AS prev", "3 HOUR) AS prev")(sql))).sql,
 				" OR ",
