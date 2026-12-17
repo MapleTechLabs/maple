@@ -153,8 +153,17 @@ export const make = (config: MapleEffectUiConfig): MapleEffectUi => {
 			void telemetry.flush()
 		},
 	})
+	// A hidden page paints no frame: the open navigation stops waiting on children that wait for one.
+	const onVisibilityChange = navigations?.visibilityChanged
+	if (onVisibilityChange !== undefined && typeof document !== "undefined")
+		document.addEventListener("visibilitychange", onVisibilityChange)
 	return {
 		...telemetry,
+		dispose: () => {
+			if (onVisibilityChange !== undefined && typeof document !== "undefined")
+				document.removeEventListener("visibilitychange", onVisibilityChange)
+			return telemetry.dispose()
+		},
 		layer: observed.pipe(Layer.provideMerge(telemetry.layer)),
 		navigated: (pathname) => {
 			if (navigations === undefined || routeName === undefined) return
