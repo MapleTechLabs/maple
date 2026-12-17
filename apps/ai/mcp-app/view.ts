@@ -23,7 +23,12 @@ import { breakdown, chart, series } from "./chart"
 
 function traces(data: Output<"find_slow_traces"> | Output<"search_traces">, actions: Actions) {
 	const box = div()
-	box.append(heading("Traces", data.timeRange.start + " – " + data.timeRange.end + " UTC"))
+	box.append(
+		heading(
+			"spanLevel" in data && data.spanLevel ? "Matching spans" : "Traces",
+			data.timeRange.start + " – " + data.timeRange.end + " UTC",
+		),
+	)
 	if (data.traces.length === 0) box.append(empty("No matching traces in this window."))
 	const list = div("scroll")
 	for (const t of data.traces) {
@@ -114,7 +119,24 @@ function dashboard(data: Output<"get_dashboard"> | Output<"preview_dashboard">, 
 		),
 	)
 	if ("draft" in data) for (const w of data.warnings) box.append(warning(w))
-	const grid = div("board")
+	// Coordinates start over on the root canvas and on each section tab.
+	const grids = new Map<string, { title: string; grid: HTMLElement }>()
+	function canvas(sectionId?: string, tabId?: string, title?: string) {
+		const key = JSON.stringify([sectionId, tabId])
+		let group = grids.get(key)
+		if (!group) {
+			group = { title: title ?? [sectionId, tabId].filter(Boolean).join(" · "), grid: div("board") }
+			grids.set(key, group)
+		}
+		return group.grid
+	}
+	canvas()
+	for (const section of board.sections ?? []) {
+		for (const tab of section.tabs) {
+			const title = section.tabs.length > 1 ? [section.title, tab.title].join(" · ") : section.title
+			canvas(section.id, tab.id, title)
+		}
+	}
 	for (const w of board.widgets) {
 		const tile = el("details", "tile")
 		const summary = el("summary")
@@ -133,9 +155,13 @@ function dashboard(data: Output<"get_dashboard"> | Output<"preview_dashboard">, 
 				),
 			)
 		tile.append(fields({ size: `${w.layout.w} × ${w.layout.h}`, source: w.dataSource }))
-		grid.append(tile)
+		canvas(w.sectionId, w.tabId).append(tile)
 	}
-	box.append(grid)
+	for (const { title, grid } of grids.values()) {
+		if (grid.childElementCount === 0) continue
+		if (title) box.append(el("h3", "", title))
+		box.append(grid)
+	}
 	return box
 }
 

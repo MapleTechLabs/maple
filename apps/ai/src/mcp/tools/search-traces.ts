@@ -65,11 +65,11 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 		name: "search_traces",
 		title: "Search Traces",
 		description:
-			"Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. Without `span_name` one row per trace comes back and every filter but `any_span_filters` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. `any_span_filters` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With `span_name` every span is searched, each row is a matching span, and those filters apply to that span; `any_span_filters` is not available there. Each row has the full trace id, span id and start time; pass the start as inspect_trace `timestamp`. There is no free-text search: log text is search_logs. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.",
+			"Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. By default one row per trace comes back and every filter but `any_span_filters` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. `any_span_filters` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With `span_name` or `span_level=true`, unless `root_only=true`, every span is searched, each row is a matching span, and those filters apply to that span; `any_span_filters` is not available there. Each row has the full trace id, span id and start time; pass the start as inspect_trace `timestamp`. There is no free-text search: log text is search_logs. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(
-				"Only this service (exact `service.name`), matched on the entry span, or on every span when `span_name` is set",
+				"Only this service (exact `service.name`), matched on the entry span, or on every span in span-level searches",
 			),
 			environment: P.environment(),
 			has_error: P.optionalFlag(
@@ -78,7 +78,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			min_duration_ms: P.optionalNumber("Minimum duration in milliseconds"),
 			max_duration_ms: P.optionalNumber("Maximum duration in milliseconds"),
 			span_kind: spanKindParam(
-				`Only spans of this kind: ${Arr.join(SPAN_KINDS, ", ")}. On the entry span, or the matched span with \`span_name\``,
+				`Only spans of this kind: ${Arr.join(SPAN_KINDS, ", ")}. On the entry span, or the matched span in span-level searches`,
 			),
 			status_code: statusCodeParam(
 				`Only spans with this status code: ${Arr.join(STATUS_CODES, ", ")}. has_error=true is status_code=error`,
@@ -101,15 +101,20 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			attribute_value: P.optionalText("Exact value for `attribute_key`"),
 			attribute_filters: P.optionalJson(
 				Schema.Array(AttributeFilterParam),
-				`More attribute conditions on the same span as the other filters (the entry span, or the matched span with \`span_name\`), AND-ed: a JSON array of up to ${MAX_ATTRIBUTE_FILTERS} ${FILTER_ENTRY}. ` +
+				`More attribute conditions on the same span as the other filters (the entry span, or the matched span in span-level searches), AND-ed: a JSON array of up to ${MAX_ATTRIBUTE_FILTERS} ${FILTER_ENTRY}. ` +
 					'Example: [{"key":"feature.flags","mode":"has","value":"new-checkout"},{"key":"http.response.status_code","mode":"gte","value":"500"}]',
 			),
 			any_span_filters: P.optionalJson(
 				Schema.Array(AttributeFilterParam),
-				`Conditions any span of the trace may satisfy, AND-ed, each on its own span: a JSON array of up to ${MAX_ANY_SPAN_FILTERS} entries shaped like those of attribute_filters. A negated one keeps the traces where no span matches. Keys may also be span.kind, status.code and status.message. Not with \`span_name\` (unless root_only). Kind, status and negated conditions are cheapest next to an exact-value attribute condition, which narrows them. Each condition reads every span in the window, so these searches cover at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours: a wider window is narrowed to the ${MAX_ANY_SPAN_WINDOW_HOURS} hours before end_time. ${ANY_SPAN_REACH} ` +
+				`Conditions any span of the trace may satisfy, AND-ed, each on its own span: a JSON array of up to ${MAX_ANY_SPAN_FILTERS} entries shaped like those of attribute_filters. A negated one keeps the traces where no span matches. Keys may also be span.kind, status.code and status.message. Only for entry-span searches. Kind, status and negated conditions are cheapest next to an exact-value attribute condition, which narrows them. Each condition reads every span in the window, so these searches cover at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours: a wider window is narrowed to the ${MAX_ANY_SPAN_WINDOW_HOURS} hours before end_time. ${ANY_SPAN_REACH} ` +
 					'Example: [{"key":"db.system","value":"postgresql"},{"key":"status.code","value":"error"}]',
 			),
-			root_only: P.optionalFlag("With `span_name`, still match entry spans only instead of every span"),
+			span_level: P.optionalFlag(
+				"Return matching spans, including children, even without a span_name. Incompatible with any_span_filters.",
+			),
+			root_only: P.optionalFlag(
+				"Match entry spans only, overriding span_name’s default scope and span_level",
+			),
 			offset: P.offset({ max: 10_000 }),
 			limit: P.limit({ default: 20, max: 200, noun: "traces" }),
 		}),
@@ -144,7 +149,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			}
 
 			const rootOnly = params.root_only ?? false
-			const spanLevel = params.span_name !== undefined && !rootOnly
+			const spanLevel = (params.span_name !== undefined || params.span_level === true) && !rootOnly
 			const window = { startTime: st, endTime: et }
 			const contradiction =
 				params.has_error === undefined || params.status_code === undefined
@@ -192,7 +197,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			if (spanLevel && anySpanFilters.length > 0) {
 				return yield* new McpInvalidInputError({
 					message:
-						"any_span_filters finds traces, and `span_name` makes each row a matching span. Drop span_name (or set root_only=true), or move the conditions to attribute_filters to match them on the named span.",
+						"any_span_filters requires trace rows. Set root_only=true, or move the conditions to attribute_filters to apply them to the matched span.",
 					parameter: "any_span_filters",
 				})
 			}
@@ -254,6 +259,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 							? { anySpanFilters: Arr.map(anySpanFilters, echoedFilter) }
 							: undefined),
 						rootOnly,
+						spanLevel,
 						limit: params.limit,
 						offset: params.offset,
 					}),
@@ -455,6 +461,8 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 								status_message: filters.statusMessage,
 								attribute_filters: filterListArg(filters.attributeFilters),
 								any_span_filters: filterListArg(filters.anySpanFilters),
+								span_level:
+									output.spanLevel && filters.spanName === undefined ? true : undefined,
 								root_only: filters.rootOnly ? true : undefined,
 								limit: pagination?.limit,
 								offset: nextOffset,

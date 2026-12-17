@@ -40,7 +40,7 @@ function svg(tag: string, attrs: Record<string, string | number>) {
 export function series(
 	points: readonly Point[],
 	format: (v: number) => string,
-	drill?: (time: number, next?: number) => void,
+	drill?: (time: number, next?: number) => (() => void) | undefined,
 ) {
 	const box = div()
 	const data = points.map((p) => ({ ...p, time: epoch(p.bucket) })).sort((a, b) => a.time - b.time)
@@ -142,10 +142,14 @@ export function series(
 		slider.setAttribute("aria-label", "Inspect time bucket")
 		slider.min = "0"
 		slider.max = String(slice.length - 1)
-		let selected = 0
-		let pinned = slice.length - 1
+		// The inclusive timeline can end with a point exactly at the range end.
+		// Keep its value visible, but start on the last bucket we can actually query.
+		const lookups = drill && slice.map((p, i) => drill(p.time, data[left + i + 1]?.time))
+		let pinned = lookups?.findLastIndex(Boolean) ?? -1
+		if (pinned < 0) pinned = slice.length - 1
+		const lookup = button("Traces in bucket →", () => lookups?.[slider.valueAsNumber]?.(), "primary")
 		function inspect(i: number) {
-			selected = i
+			lookup.disabled = !lookups?.[i]
 			const point = required(slice[i])
 			slider.value = String(i)
 			cursor.style.left = x(point.time) / 10 + "%"
@@ -161,7 +165,7 @@ export function series(
 			pinned = slider.valueAsNumber
 			inspect(pinned)
 		}
-		inspect(slice.length - 1)
+		inspect(pinned)
 		let anchor: number | undefined
 		const index = (ev: PointerEvent) => {
 			const rect = panel.getBoundingClientRect()
@@ -215,14 +219,7 @@ export function series(
 					draw()
 				}),
 			)
-		if (drill)
-			controls.append(
-				button(
-					"Traces in bucket →",
-					() => drill(required(slice[selected]).time, data[left + selected + 1]?.time),
-					"primary",
-				),
-			)
+		if (lookups) controls.append(lookup)
 		graph.replaceChildren(
 			panel,
 			line(
@@ -241,7 +238,8 @@ export function series(
 export function chart(q: Query, actions: Actions) {
 	const box = div()
 	const ctx = q.queryContext
-	const format = (n: number) => number(q.unit === "percent" ? n * 100 : n) + suffix[q.unit]
+	const unit = q.unit === "bytes" && q.metric === "rate" ? " B/s" : suffix[q.unit]
+	const format = (n: number) => number(q.unit === "percent" ? n * 100 : n) + unit
 	box.append(
 		heading(
 			[ctx.serviceName, ctx.metricName || q.metric.replaceAll("_", " ")].filter(Boolean).join(" · "),
@@ -251,22 +249,32 @@ export function chart(q: Query, actions: Actions) {
 	for (const w of q.warnings ?? []) box.append(warning(w))
 	if (q.result.kind === "timeseries") {
 		const data = q.result.data
+		const rangeStart = epoch(q.timeRange.start)
+		const rangeEnd = epoch(q.timeRange.end)
 		const drill =
 			ctx.source === "traces" && actions.open
 				? (t: number, next?: number) => {
 						const end =
 							ctx.bucketSeconds !== undefined
 								? t + ctx.bucketSeconds * 1000
-								: (next ?? epoch(q.timeRange.end))
+								: (next ?? rangeEnd)
+						const start_time = stamp(Math.max(t, rangeStart))
+						const end_time = stamp(Math.min(end, rangeEnd))
+						if (start_time >= end_time) return undefined
 						const args = {
 							service: ctx.serviceName,
 							environment: ctx.environments?.length === 1 ? ctx.environments[0] : undefined,
-							start_time: stamp(Math.max(t, epoch(q.timeRange.start))),
-							end_time: stamp(Math.min(end, epoch(q.timeRange.end))),
+							start_time,
+							end_time,
 						}
-						if (ctx.spanName)
-							actions.open?.("search_traces", { ...args, span_name: ctx.spanName })
-						else actions.open?.("find_slow_traces", args)
+						if (ctx.rootSpansOnly && !ctx.spanName)
+							return () => actions.open?.("find_slow_traces", args)
+						return () =>
+							actions.open?.("search_traces", {
+								...args,
+								span_name: ctx.spanName,
+								...(ctx.rootSpansOnly ? { root_only: true } : { span_level: true }),
+							})
 					}
 				: undefined
 		box.append(series(data, format, drill))
@@ -274,7 +282,7 @@ export function chart(q: Query, actions: Actions) {
 			box.append(
 				div(
 					"muted",
-					"Trace lookup uses the time bucket, service, single environment and span name when available. Other filters are omitted.",
+					"Trace lookup uses the time bucket, span scope, service, single environment and span name when available. Other filters are omitted.",
 				),
 			)
 	} else box.append(breakdown(q.result.data, format))

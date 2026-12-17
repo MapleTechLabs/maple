@@ -577,7 +577,12 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 		handler: Effect.fn("McpTool.previewDashboard")(function* (params) {
 			const { portable, imported } = yield* prepare(params)
 			return {
-				draft: { name: portable.name, timeRange: portable.timeRange, widgets: portable.widgets },
+				draft: {
+					name: portable.name,
+					timeRange: portable.timeRange,
+					...(portable.sections ? { sections: portable.sections } : undefined),
+					widgets: portable.widgets,
+				},
 				warnings: [...(imported?.warnings ?? []), ...collectDocumentRenderWarnings(portable.widgets)],
 			}
 		}),

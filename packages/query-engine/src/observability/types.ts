@@ -81,6 +81,8 @@ export interface SearchTracesInput {
 	 * traces no span of which matches. Root-level search only, at most `MAX_ANY_SPAN_FILTERS`.
 	 */
 	readonly anySpanFilters?: ReadonlyArray<AnySpanSearchFilter>
+	/** Search matching spans even without a span name. rootOnly takes precedence. */
+	readonly spanLevel?: boolean
 	readonly rootOnly?: boolean
 	readonly limit?: number
 	readonly offset?: number

@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { chromium } from "playwright"
 import { appHtml } from "../src/mcp/resources/maple-app.generated.ts"
 
-test("Maple MCP App", async (t) => {
+await test("Maple MCP App", async (t) => {
 	const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 	t.after(() => browser.close())
 	const page = await browser.newPage({ viewport: { width: 720, height: 900 } })
@@ -82,6 +82,97 @@ test("Maple MCP App", async (t) => {
 		}),
 	)
 	await frame.getByText("Error: Denied").waitFor()
+	const show = (structuredContent) =>
+		page.evaluate(
+			(result) =>
+				window.tell({
+					method: "ui/notifications/tool-result",
+					params: { structuredContent: result },
+				}),
+			structuredContent,
+		)
+	const lastCall = () => page.evaluate(() => window.sent.findLast((m) => m.method === "tools/call").params)
+	const start = "2026-12-17 10:42:00"
+	const end = "2026-12-17 10:43:00"
+	const query = {
+		timeRange: { start, end },
+		metric: "p95_duration",
+		unit: "duration_ms",
+		queryContext: {
+			source: "traces",
+			bucketSeconds: 60,
+			serviceName: "checkout",
+			environments: ["prod"],
+		},
+		result: {
+			kind: "timeseries",
+			data: [
+				{ bucket: start, series: { value: 87 } },
+				{ bucket: end, series: { value: 0 } },
+			],
+		},
+	}
+	const drill = frame.getByText("Traces in bucket →")
+	const slider = frame.getByLabel("Inspect time bucket")
+	await show(query)
+	await drill.waitFor()
+	assert.equal(await slider.inputValue(), "0")
+	await slider.press("End")
+	assert.equal(await drill.isDisabled(), true)
+	await slider.press("Home")
+	await drill.click()
+	await frame.getByText("Full span details").waitFor()
+	const scope = { service: "checkout", environment: "prod", start_time: start, end_time: end }
+	assert.deepEqual(await lastCall(), {
+		name: "search_traces",
+		arguments: { ...scope, span_level: true, span_name: undefined },
+	})
+	await show({
+		...query,
+		queryContext: { ...query.queryContext, rootSpansOnly: true, spanName: "GET /cart" },
+	})
+	await drill.click()
+	await frame.getByText("Full span details").waitFor()
+	assert.deepEqual(await lastCall(), {
+		name: "search_traces",
+		arguments: { ...scope, root_only: true, span_name: "GET /cart" },
+	})
+	await show({ ...query, queryContext: { source: "metrics" }, metric: "rate", unit: "bytes" })
+	await frame.locator(".readout").waitFor()
+	assert.match(await frame.locator(".readout").innerText(), / B\/s/)
+	assert.match(await frame.locator(".tick").first().innerText(), / B\/s/)
+	const board = {
+		id: "board",
+		name: "Services",
+		sections: [
+			{
+				id: "s",
+				title: "Checkout",
+				tabs: [
+					{ id: "a", title: "API" },
+					{ id: "b", title: "DB" },
+				],
+			},
+		],
+		widgets: ["b", "a", undefined].map((tabId) => ({
+			id: tabId ?? "overview",
+			sectionId: tabId && "s",
+			tabId,
+			display: { title: tabId ?? "overview" },
+			layout: { x: 0, y: 0, w: 12, h: 5 },
+			visualization: "stat",
+			dataSource: {},
+		})),
+	}
+	for (const result of [{ draft: board, warnings: [] }, { dashboard: board }]) {
+		await show(result)
+		await frame.getByText("draft" in result ? /Unsaved layout/ : /Saved dashboard/).waitFor()
+		assert.deepEqual(await frame.locator(".board strong").allTextContents(), ["overview", "a", "b"])
+		assert.equal(await frame.locator(".board").count(), 3)
+		await frame.getByText("Checkout · API").waitFor()
+		for (const tile of await frame.locator(".tile summary").all()) await tile.click()
+		assert.equal(await frame.locator(".tile[open]").count(), 3)
+	}
 	await page.evaluate(() => window.tell({ id: 42, method: "ui/resource-teardown", params: {} }))
 	await page.waitForFunction(() => window.sent.some((m) => m.id === 42 && m.result))
 	await page.evaluate((html) => {

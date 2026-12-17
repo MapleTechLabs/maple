@@ -61,6 +61,36 @@ describe("read-only API key over MCP", () => {
 		}).pipe(Effect.provideService(CurrentMcpTenant, tenant(true))),
 	)
 
+	it.effect("keeps section and tab membership on dashboard previews", () =>
+		Effect.gen(function* () {
+			const sections = [{ id: "s1", title: "Checkout", tabs: [{ id: "t1", title: "API" }] }]
+			const result = yield* call("preview_dashboard", {
+				name: "Services",
+				dashboard_json: JSON.stringify({
+					name: "Services",
+					timeRange: { type: "relative", value: "12h" },
+					sections,
+					widgets: [
+						{
+							id: "w1",
+							sectionId: "s1",
+							tabId: "t1",
+							visualization: "stat",
+							dataSource: { kind: "raw_sql", sql: "SELECT 1" },
+							display: {},
+							layout: { x: 0, y: 0, w: 3, h: 4 },
+						},
+					],
+				}),
+			})
+			expect(Result.isSuccess(result)).toBe(true)
+			if (Result.isSuccess(result))
+				expect(result.success.structuredContent).toMatchObject({
+					draft: { sections, widgets: [{ sectionId: "s1", tabId: "t1" }] },
+				})
+		}).pipe(Effect.provideService(CurrentMcpTenant, tenant(true))),
+	)
+
 	it.effect("runs read tools", () =>
 		Effect.gen(function* () {
 			const result = yield* call("get_error_notification_policy", {})

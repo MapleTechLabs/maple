@@ -65,7 +65,7 @@ export const SearchTracesOutput = Schema.Struct({
 	pagination: Schema.optionalKey(OutputPagination),
 	traces: Schema.Array(TraceSummaryRow),
 	filters: SearchTracesFilters,
-	/** True when rows are matching spans (span_name without root_only), not traces. */
+	/** True when rows are matching spans (span_name or span_level without root_only), not traces. */
 	spanLevel: Schema.Boolean,
 	/** On an empty result: filter values that do not exist in the window, with close matches. */
 	emptyHints: Schema.optionalKey(Schema.Array(Schema.String)),

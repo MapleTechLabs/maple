@@ -148,6 +148,26 @@ const call = (name: string, params: Record<string, unknown>) =>
 // One hour, so span-level search runs as a single statement rather than newest-hour-first.
 const window = { start_time: chTime(TRACE_MS - 1_800_000), end_time: chTime(TRACE_MS + 1_800_000) }
 
+describe("search_traces bucket scope", () => {
+	it("searches child spans without a span name and preserves the scope on the next page", async () => {
+		exactRows = [spanRow("db.query")]
+		const result = await call("search_traces", { ...window, service: "api", span_level: true, limit: 1 })
+		const output = Schema.decodeUnknownSync(SearchTracesOutput)(result.structuredContent)
+		expect(output.spanLevel).toBe(true)
+		expect(output.traces[0]?.rootSpanName).toBe("db.query")
+		expect(Arr.filter(seen, isSpanSearch)[0]).toContain("ServiceName = 'api'")
+		expect(markdown(result)).toContain("span_level=true")
+	})
+
+	it("keeps ordinary service searches on entry spans", async () => {
+		const result = await call("search_traces", { ...window, service: "api" })
+		const output = Schema.decodeUnknownSync(SearchTracesOutput)(result.structuredContent)
+		expect(output.spanLevel).toBe(false)
+		expect(output.traces[0]?.rootSpanName).toBe("GET /orders")
+		expect(Arr.some(seen, Str.includes("AS rootSpanId"))).toBe(true)
+	})
+})
+
 describe("search_traces span_name", () => {
 	it("matches the exact name through the span-name index and never reads substrings on a hit", async () => {
 		exactRows = [spanRow("checkout")]
