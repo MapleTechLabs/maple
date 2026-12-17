@@ -209,6 +209,11 @@ export const LogsFilters = Schema.Struct({
 	traceId: Schema.optional(TraceId),
 	spanId: Schema.optional(Schema.String),
 	search: Schema.optional(Schema.String),
+	/**
+	 * Exact OTel event names (`logs.EventName`): a record matches when its name is one of these.
+	 * The name is the OTLP `EventName`, or the `event.name` attribute where the emitter set one.
+	 */
+	eventNames: Schema.optional(Schema.Array(Schema.String)),
 	environments: Schema.optional(Schema.Array(DeploymentEnvironment)),
 	deploymentEnvMatchMode: Schema.optional(Schema.Literal("contains")),
 	namespaces: Schema.optional(Schema.Array(ServiceNamespace)),

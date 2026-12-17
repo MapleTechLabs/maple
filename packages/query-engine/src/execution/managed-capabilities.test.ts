@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { attributeIndexMode, logBodySearchMode } from "../capabilities"
+import { attributeIndexMode, logBodySearchMode, logEventNameSource } from "../capabilities"
 import { managedWarehouseCapabilities } from "./managed-capabilities"
 import { Array as Arr, String as Str } from "effect"
 
@@ -19,6 +19,10 @@ describe("managed warehouse capabilities", () => {
 		expect(attributeIndexMode(capabilities, "logs")).toBe("bloom")
 		expect(attributeIndexMode(capabilities, "traces")).toBe("bloom")
 		expect(logBodySearchMode(capabilities)).toBe("tokenbf")
+	})
+
+	it("reads a log's event name from the column the managed schema carries", () => {
+		expect(logEventNameSource(managedWarehouseCapabilities())).toBe("column")
 	})
 
 	it("parses the generated snapshot rather than a hand-maintained list", () => {

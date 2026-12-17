@@ -258,6 +258,89 @@ describe("encoder output matches the chDB inputSchema", () => {
 })
 
 describe("value-level spot checks", () => {
+	it("stores a log at its own time, then its observed time, then the receive time", () => {
+		const request = sampleLogsReq()
+		const record = request.resourceLogs[0]?.scopeLogs[0]?.logRecords[0]
+		ok(record !== undefined)
+		const [event, observed, received] = [
+			"1700000000000000000",
+			"1700000100000000000",
+			"1700000200000000000",
+		]
+		const times: ReadonlyArray<readonly [string, string]> = [
+			[event, observed],
+			["0", observed],
+			["0", "0"],
+			[event, "0"],
+			// Past what DateTime64(9) holds: as good as missing.
+			[event, "18446744073709551615"],
+		]
+		const [batch] = encodeLogs(
+			{
+				resourceLogs: [
+					{
+						...request.resourceLogs[0],
+						scopeLogs: [
+							{
+								logRecords: Arr.map(times, ([timeUnixNano, observedTimeUnixNano]) => ({
+									...record,
+									timeUnixNano,
+									observedTimeUnixNano,
+									droppedAttributesCount: 7,
+								})),
+							},
+						],
+					},
+				],
+			},
+			received,
+		)
+		ok(batch !== undefined)
+		const rows = Arr.map(Str.split("\n")(batch.ndjson), (line) => JSON.parse(line))
+		const [atEvent, atObserved, atReceive] = [
+			"2023-11-14 22:13:20.000000000",
+			"2023-11-14 22:15:00.000000000",
+			"2023-11-14 22:16:40.000000000",
+		]
+		expect(Arr.map(rows, (row) => [row.timestamp, row.observed_timestamp])).toEqual([
+			[atEvent, atObserved],
+			[atObserved, atObserved],
+			[atReceive, atReceive],
+			[atEvent, atReceive],
+			[atEvent, atReceive],
+		])
+		expect(Arr.map(rows, (row) => row.dropped_attributes_count)).toEqual([7, 7, 7, 7, 7])
+	})
+
+	it("stores a span's flags and what the SDK dropped, and 0 for a span that dropped nothing", () => {
+		const request = sampleTraceReq()
+		const span = request.resourceSpans[0]?.scopeSpans[0]?.spans[0]
+		ok(span !== undefined)
+		const truncated = {
+			...span,
+			flags: 0x301,
+			droppedAttributesCount: 3,
+			droppedEventsCount: 2,
+			droppedLinksCount: 1,
+		}
+		const [batch] = encodeTraces({
+			resourceSpans: [{ ...request.resourceSpans[0], scopeSpans: [{ spans: [truncated, span] }] }],
+		})
+		ok(batch !== undefined)
+		const rows = Arr.map(Str.split("\n")(batch.ndjson), (line) => JSON.parse(line))
+		expect(
+			Arr.map(rows, (row) => [
+				row.flags,
+				row.dropped_attributes_count,
+				row.dropped_events_count,
+				row.dropped_links_count,
+			]),
+		).toEqual([
+			[0x301, 3, 2, 1],
+			[0, 0, 0, 0],
+		])
+	})
+
 	it("trace_id is lowercase hex; duration + status are correct", () => {
 		const row = JSON.parse(Arr.getUnsafe(encodeTraces(sampleTraceReq()), 0).ndjson)
 		expect(row.trace_id).toBe(hex)

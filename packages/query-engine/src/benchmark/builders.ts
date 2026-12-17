@@ -1334,6 +1334,25 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "bySpan",
 		compile: () =>
 			CH.compileUnsafe(
+				CH.getLogByKeyQuery({
+					serviceName: "api",
+					traceId: TRACE_ID,
+					spanId: SPAN_ID,
+					fidelity: true,
+				}),
+				{
+					...window,
+					timestamp: START_TIME,
+				},
+			),
+	},
+	{
+		// The same route on a warehouse below migration 0085.
+		module: "logs",
+		name: "getLogByKeyQuery",
+		label: "bySpanWithoutFidelity",
+		compile: () =>
+			CH.compileUnsafe(
 				CH.getLogByKeyQuery({ serviceName: "api", traceId: TRACE_ID, spanId: SPAN_ID }),
 				{
 					...window,
@@ -2335,7 +2354,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 
 	// Error fixtures reached through ErrorsService, v2 telemetry, and observability.
 	{
-		// telemetry.http.ts v2GetSpan / query-engine.http.ts spanDetail / observability/span-detail.ts
+		// telemetry.http.ts v2GetSpan, and the read below on a warehouse under migration 0085.
 		module: "errors",
 		name: "spanDetailQuery",
 		label: "default",
@@ -2343,12 +2362,18 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			CH.compileUnsafe(CH.spanDetailQuery({ traceId: TRACE_ID, spanId: SPAN_ID }), { orgId: ORG_ID }),
 	},
 	{
+		// query-engine.http.ts spanDetail / observability/span-detail.ts
 		module: "errors",
 		name: "spanDetailQuery",
 		label: "narrowByTime",
 		compile: () =>
 			CH.compileUnsafe(
-				CH.spanDetailQuery({ traceId: TRACE_ID, spanId: SPAN_ID, narrowByTime: true }),
+				CH.spanDetailQuery({
+					traceId: TRACE_ID,
+					spanId: SPAN_ID,
+					narrowByTime: true,
+					fidelity: true,
+				}),
 				window,
 			),
 	},

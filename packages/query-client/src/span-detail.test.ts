@@ -66,7 +66,18 @@ describe("parseSpanDetailFields", () => {
 			scopeName: "@maple/http",
 			scopeVersion: "1.2.0",
 			scopeAttributes: JSON.stringify({ "scope.kind": "server" }),
+			flags: 0x301,
+			droppedAttributesCount: 3,
+			droppedEventsCount: 0,
+			droppedLinksCount: null,
 		})
+		// A stored 0 is "none dropped"; NULL, a row from before the column, stays unknown.
+		expect([
+			fields.flags,
+			fields.droppedAttributesCount,
+			fields.droppedEventsCount,
+			fields.droppedLinksCount,
+		]).toEqual([0x301, 3, 0, null])
 		expect(fields.events).toEqual([
 			{
 				name: "exception",
@@ -103,5 +114,12 @@ describe("parseSpanDetailFields", () => {
 			scopeAttributes: JSON.stringify({ "scope.label": "", "scope.kind": "server" }),
 		})
 		expect(fields.scope.attributes).toEqual({ "scope.label": "", "scope.kind": "server" })
+		// A row read before the flags and dropped counts were selected: unknown, not 0.
+		expect([
+			fields.flags,
+			fields.droppedAttributesCount,
+			fields.droppedEventsCount,
+			fields.droppedLinksCount,
+		]).toEqual([null, null, null, null])
 	})
 })

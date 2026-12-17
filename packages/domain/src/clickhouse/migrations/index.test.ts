@@ -22,6 +22,8 @@ import { migration_0077_retention_storage } from "./0077_retention_storage"
 import { migration_0082_trace_index_span_count_and_links } from "./0082_trace_index_span_count_and_links"
 import { migration_0083_dependency_edge_targets } from "./0083_dependency_edge_targets"
 import { migration_0084_metric_catalog_key_rollups } from "./0084_metric_catalog_key_rollups"
+import { migration_0085_span_log_fidelity } from "./0085_span_log_fidelity"
+import { gatewaySelfManagedOmittedColumns } from "../../tinybird/ingest-token"
 import { latestSnapshotStatements } from "../../generated/clickhouse-schema"
 import { migrationFailureIsSkippable, migrations } from "./index"
 
@@ -672,6 +674,69 @@ describe("migration 0084: catalog temporality, metric_resources and the discover
 		expect(Arr.filter(statements, isBackfill)).toEqual([])
 		// The sum label views are unchanged, so they are left alone.
 		expect(Arr.map(creates, viewName)).not.toContain("metric_attribute_keys_mv")
+	})
+})
+
+describe("migration 0085: span and log fidelity columns", () => {
+	const statements = migration_0085_span_log_fidelity.statements
+	const ADD_COLUMN = /^ALTER TABLE (traces|logs) ADD COLUMN IF NOT EXISTS (\w+) (.+)$/
+	const added = Arr.map(statements, (stmt) => {
+		const [, table = "", column = "", definition = ""] = ADD_COLUMN.exec(stmt) ?? []
+		return { table, column, definition }
+	})
+	const createTable = (table: string) =>
+		Option.getOrElse(
+			Arr.findFirst(latestSnapshotStatements, Str.startsWith(`CREATE TABLE IF NOT EXISTS ${table} (`)),
+			() => "",
+		)
+
+	it("only adds columns to traces and logs: no rewrite, key, view or TTL change", () => {
+		expect(Arr.map(added, ({ table, column }) => `${table}.${column}`)).toEqual([
+			"traces.Flags",
+			"traces.DroppedAttributesCount",
+			"traces.DroppedEventsCount",
+			"traces.DroppedLinksCount",
+			"logs.ObservedTimestamp",
+			"logs.EventName",
+			"logs.DroppedAttributesCount",
+		])
+		expect(Arr.filter(statements, isBackfill)).toEqual([])
+		expect(Arr.some(statements, (stmt) => /MATERIALIZE|MODIFY|DROP|CREATE|UPDATE/.test(stmt))).toBe(false)
+	})
+
+	it("adds each column as the schema ships it, outside the sorting key", () => {
+		for (const { table, column, definition } of added) {
+			const ddl = createTable(table)
+			expect(ddl, `${table}.${column}`).toContain(`    ${column} ${definition},\n`)
+			const sortingKey = firstGroup(/\nORDER BY \(([^\n]+)\)/)(ddl) ?? ""
+			expect(sortingKey, table).not.toBe("")
+			expect(sortingKey, `${table}.${column}`).not.toMatch(new RegExp(`\\b${column}\\b`))
+		}
+	})
+
+	it("reads a row from before as unknown: NULL, or the name its attribute holds, never 0", () => {
+		for (const { column, definition } of added) {
+			if (column === "EventName") {
+				expect(definition).toBe("LowCardinality(String) DEFAULT LogAttributes['event.name']")
+			} else {
+				expect(definition, column).toMatch(/^Nullable\((UInt32|DateTime64\(9\))\)$/)
+			}
+		}
+	})
+
+	it("stays outside the ingest gate: the gateway's self-managed insert names none of the columns", () => {
+		expect(migration_0085_span_log_fidelity.requiredForIngest).toBe(false)
+		// `EventName` has no JSON path: ClickHouse computes it on every insert.
+		const written = Arr.filter(added, ({ column }) => column !== "EventName")
+		for (const { table, column } of written) {
+			expect(gatewaySelfManagedOmittedColumns(table).has(column), `${table}.${column}`).toBe(true)
+		}
+	})
+
+	it("needs no view change: no materialized view selects every column of its source", () => {
+		const views = Arr.filter(latestSnapshotStatements, Str.startsWith("CREATE MATERIALIZED VIEW"))
+		expect(views.length).toBeGreaterThan(0)
+		for (const view of views) expect(view).not.toMatch(/(SELECT|,)\s*(\w+\.)?\*\s*(,|FROM|EXCEPT)/)
 	})
 })
 

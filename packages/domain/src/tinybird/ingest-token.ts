@@ -1,3 +1,4 @@
+import { Option, Record as Rec } from "effect"
 import * as Datasources from "./datasources"
 
 /** The token the ingest gateway and its OTel collector write with. It can only append. */
@@ -30,6 +31,30 @@ export const SELF_MANAGED_INSERT_OMITTED_COLUMNS: ReadonlySet<string> = new Set(
 	"RetentionDays",
 	"EventsRetentionDays",
 ])
+
+/**
+ * Columns of migration 0085 the gateway writes to Tinybird but leaves out of its self-managed
+ * insert: that insert names its columns, so naming one a cluster below 85 lacks fails the batch.
+ * They read NULL there. Maple Local writes them: its store is migrated before it ingests.
+ */
+export const GATEWAY_SELF_MANAGED_OMITTED_COLUMNS = {
+	[Datasources.traces._name]: new Set([
+		"Flags",
+		"DroppedAttributesCount",
+		"DroppedEventsCount",
+		"DroppedLinksCount",
+	]),
+	[Datasources.logs._name]: new Set(["ObservedTimestamp", "DroppedAttributesCount"]),
+} satisfies Readonly<Record<string, ReadonlySet<string>>>
+
+const NO_COLUMNS: ReadonlySet<string> = new Set()
+
+/** The columns of `datasource` in {@link GATEWAY_SELF_MANAGED_OMITTED_COLUMNS}; none for the rest. */
+export const gatewaySelfManagedOmittedColumns = (datasource: string): ReadonlySet<string> =>
+	Option.getOrElse(
+		Rec.get<string, ReadonlySet<string>>(GATEWAY_SELF_MANAGED_OMITTED_COLUMNS, datasource),
+		() => NO_COLUMNS,
+	)
 
 /**
  * Every datasource the append token covers: the insert list plus the audit trail, which the
