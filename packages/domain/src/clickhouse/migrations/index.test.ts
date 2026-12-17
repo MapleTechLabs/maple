@@ -23,6 +23,7 @@ import { migration_0082_trace_index_span_count_and_links } from "./0082_trace_in
 import { migration_0083_dependency_edge_targets } from "./0083_dependency_edge_targets"
 import { migration_0084_metric_catalog_key_rollups } from "./0084_metric_catalog_key_rollups"
 import { migration_0085_span_log_fidelity } from "./0085_span_log_fidelity"
+import { migration_0086_ai_trace_index_provider_operation } from "./0086_ai_trace_index_provider_operation"
 import { gatewaySelfManagedOmittedColumns } from "../../tinybird/ingest-token"
 import { latestSnapshotStatements } from "../../generated/clickhouse-schema"
 import { migrationFailureIsSkippable, migrations } from "./index"
@@ -409,8 +410,10 @@ describe("migration 0077: span projections and product events carry their retent
 			)
 			expect(between, name).toContain(`SYSTEM START MERGES ${table}`)
 		}
-		// Migration 0082 rebuilt trace_index_mv with two more columns, so the schema ships that one.
-		for (const create of Arr.filter(creates, (stmt) => viewName(stmt) !== "trace_index_mv")) {
+		// Migration 0082 rebuilt trace_index_mv with two more columns and 0086 ai_trace_index_mv, so
+		// the schema ships those.
+		const rebuiltSince = ["trace_index_mv", "ai_trace_index_mv"]
+		for (const create of Arr.filter(creates, (stmt) => !Arr.contains(rebuiltSince, viewName(stmt)))) {
 			expect(latestSnapshotStatements, viewName(create)).toContain(create)
 		}
 	})
@@ -787,5 +790,64 @@ describe("migration 0045: TTL eviction drops whole parts", () => {
 			Str.includes("MODIFY SETTING")(stmt) ? "setting" : "ttl",
 		)
 		expect(kinds.indexOf("ttl")).toBe(kinds.lastIndexOf("setting") + 1)
+	})
+})
+
+describe("migration 0086: provider and operation on ai_trace_index", () => {
+	const statements = migration_0086_ai_trace_index_provider_operation.statements
+
+	it("adds the two columns in place, then recreates the view that fills them", () => {
+		const [addProvider, addOperation, drop, create, ...rest] = statements
+		expect(rest).toEqual([])
+		expect(addProvider).toBe(
+			"ALTER TABLE ai_trace_index ADD COLUMN IF NOT EXISTS Provider LowCardinality(String)",
+		)
+		expect(addOperation).toBe(
+			"ALTER TABLE ai_trace_index ADD COLUMN IF NOT EXISTS Operation LowCardinality(String)",
+		)
+		expect(drop).toBe("DROP VIEW IF EXISTS ai_trace_index_mv")
+		expect(create).toMatch(
+			/^CREATE MATERIALIZED VIEW IF NOT EXISTS ai_trace_index_mv TO ai_trace_index AS/,
+		)
+		// No backfill: rows from before read '' and the raw table is never replayed.
+		expect(Arr.filter(statements, isBackfill)).toEqual([])
+		expect(Arr.some(statements, (stmt) => /\bMATERIALIZE\b|MODIFY|\bUPDATE\b|TRUNCATE/.test(stmt))).toBe(
+			false,
+		)
+	})
+
+	it("recreates the view as the schema ships it, so a fresh cluster and a migrated one agree", () => {
+		const shipped = Option.getOrElse(
+			Arr.findFirst(
+				latestSnapshotStatements,
+				Str.startsWith("CREATE MATERIALIZED VIEW IF NOT EXISTS ai_trace_index_mv "),
+			),
+			() => "",
+		)
+		expect(shipped).not.toBe("")
+		expect(statements[3]).toBe(shipped)
+		expect(shipped).toContain("AS Provider")
+		expect(shipped).toContain("SpanAttributes['gen_ai.operation.name'] AS Operation")
+		// The provider reads the current key first and an old `gen_ai.system` value under its new name.
+		expect(shipped).toContain("SpanAttributes['gen_ai.provider.name'] != ''")
+		expect(shipped).toContain("'vertex_ai'")
+		expect(shipped).toContain("'gcp.vertex_ai'")
+	})
+
+	it("ships the columns outside the sorting key, and fails loudly: a dropped view must come back", () => {
+		const table = Option.getOrElse(
+			Arr.findFirst(
+				latestSnapshotStatements,
+				Str.startsWith("CREATE TABLE IF NOT EXISTS ai_trace_index ("),
+			),
+			() => "",
+		)
+		expect(table).toContain("    Provider LowCardinality(String)")
+		expect(table).toContain("    Operation LowCardinality(String)")
+		const sortingKey = firstGroup(/\nORDER BY \(([^\n]+)\)/)(table) ?? ""
+		expect(sortingKey).not.toBe("")
+		expect(sortingKey).not.toMatch(/\b(Provider|Operation)\b/)
+		expect(migration_0086_ai_trace_index_provider_operation.failureIsFatal).toBe(true)
+		expect(migration_0086_ai_trace_index_provider_operation.requiredForIngest).toBe(false)
 	})
 })

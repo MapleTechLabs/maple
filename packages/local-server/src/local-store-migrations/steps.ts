@@ -2827,6 +2827,36 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 			},
 		],
 	},
+	{
+		// Two columns on the GenAI span index and its view recreated to fill them. Nothing is
+		// backfilled: a row from before reads '' for both, which the facets drop and no filter matches.
+		slug: "ai-trace-index-provider-operation",
+		description: "Add the GenAI provider and operation to ai_trace_index",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [
+			addColumns("ai_trace_index", [
+				["Provider", "LowCardinality(String)"],
+				["Operation", "LowCardinality(String)"],
+			]),
+			dropViews("ai_trace_index_mv"),
+		],
+		plan: [
+			[
+				"add-ai-trace-index-provider-operation",
+				"Add Provider and Operation to ai_trace_index and recreate ai_trace_index_mv so new GenAI spans carry both",
+			],
+		],
+		verifies: "Verify the v78 physical schema and retained raw telemetry counts",
+		dispositions: [
+			{
+				name: "ai_trace_index",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Two columns are added as metadata only and the view is recreated; every existing row is kept and reads '' for the provider and the operation, so it is in no such facet and matches no such filter.",
+			},
+		],
+	},
 	// local-schema:bump appends the next step above this line.
 ]
 

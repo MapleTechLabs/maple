@@ -179,6 +179,19 @@ export const MAPLE_AI_STAMP_ATTRS = {
 	cost: "maple_ai.usage.cost",
 } as const
 
+/**
+ * `gen_ai.system` values that were renamed when the attribute became `gen_ai.provider.name`.
+ * Values not listed (`openai`, `anthropic`, ...) survived the rename unchanged. Read by the span
+ * mapper and by the `ai_trace_index` view, so a provider reads the same in the list and the page.
+ */
+export const GENAI_LEGACY_SYSTEM_VALUES = {
+	vertex_ai: "gcp.vertex_ai",
+	gemini: "gcp.gemini",
+	"az.ai.inference": "azure.ai.inference",
+	"az.ai.openai": "azure.ai.openai",
+	xai: "x_ai",
+} as const satisfies Record<string, string>
+
 export interface AiFieldDef {
 	/** Primary source attribute key (the semconv key where one exists). */
 	readonly key: string
