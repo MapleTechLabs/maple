@@ -77,6 +77,7 @@ import type { AlertEvaluationProcessor } from "./alert-evaluation-processor"
 import type { AlertIncidentResolution, AlertRulePersistenceApi } from "./alert-incident-resolution"
 import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import type { AlertRuleEvaluator } from "./alert-rule-evaluator"
+import type { LogCountRead } from "./alert-log-counts"
 import type { AlertSchedulerPrefetch } from "./alert-scheduler-prefetch"
 import {
 	AlertRuleClaimLostError,
@@ -629,9 +630,19 @@ export const makeAlertScheduler = (options: {
 
 		// A budget has no rolling window to snap. It is judged at its claim's own time, which
 		// is what its incident's `firstTriggeredAt` records: the two name the same period.
-		const evaluateBeforeDeadline = (row: StoredAlertRuleRow, rule: NormalizedRule, claimedAt: number) =>
+		const evaluateBeforeDeadline = (
+			row: StoredAlertRuleRow,
+			rule: NormalizedRule,
+			claimedAt: number,
+			logCount?: LogCountRead,
+		) =>
 			Effect.flatMap(now, (startedAt) =>
-				evaluateRule(row.orgId, rule, rule.costBudget === null ? tickWindowEndMs : claimedAt).pipe(
+				evaluateRule(
+					row.orgId,
+					rule,
+					rule.costBudget === null ? tickWindowEndMs : claimedAt,
+					logCount,
+				).pipe(
 					Effect.timeoutOrElse({
 						duration: Duration.millis(
 							Num.ReducerMax.combine(
@@ -654,7 +665,12 @@ export const makeAlertScheduler = (options: {
 
 		// A rule whose claim this tick won. `timestamp` is its chunk's claim time,
 		// which processEvaluation stamps on state and incident rows.
-		const evaluateClaimedRule = (row: StoredAlertRuleRow, timestamp: number, startedAt: number) =>
+		const evaluateClaimedRule = (
+			row: StoredAlertRuleRow,
+			timestamp: number,
+			startedAt: number,
+			logCount?: LogCountRead,
+		) =>
 			Effect.gen(function* () {
 				// Uptime rules never read the warehouse, so its outage does not skip them.
 				if (row.signalType !== "uptime" && row.signalType !== "anomaly") {
@@ -733,7 +749,7 @@ export const makeAlertScheduler = (options: {
 				// UNGROUPED_GROUP_KEY entry (with a no-data fallback) when the
 				// compiled plan is ungrouped. So both shapes flow through the
 				// same loop with no key translation here.
-				const results = yield* evaluateBeforeDeadline(row, normalized, timestamp)
+				const results = yield* evaluateBeforeDeadline(row, normalized, timestamp, logCount)
 				// An uptime rule has no plan; it is keyed by its monitor's service when linked.
 				// An anomaly rule is always keyed by anomaly incident.
 				const grouped =
@@ -1180,17 +1196,16 @@ export const makeAlertScheduler = (options: {
 						Effect.catchDefect((defect) => skipChunk(Cause.die(defect))),
 					)
 					const claimedIds = new Set(Arr.map(claimed, (row) => row.id))
-					return Arr.map(
-						Arr.filter(chunk, (row) => claimedIds.has(row.id)),
-						(row) => ({ row, timestamp }),
-					)
+					const won = Arr.filter(chunk, (row) => claimedIds.has(row.id))
+					const logCounts = yield* evaluator.prepareLogCounts(won, tickWindowEndMs)
+					return Arr.map(won, (row) => ({ row, timestamp, logCount: logCounts.get(row) }))
 				}),
 			),
 			Stream.flattenIterable,
 			// One at a time, so the next chunk is claimed only when its first rule's slot comes up.
 			Stream.mapEffect((claimed, index) => Effect.as(waitForStartSlot(index), claimed)),
 			Stream.mapEffect(
-				({ row, timestamp }) =>
+				({ row, timestamp, logCount }) =>
 					Effect.flatMap(now, (startedAt) =>
 						Num.sum(startedAt, lane.startRoomMs(row)) >= deadline
 							? deferRules(1).pipe(
@@ -1198,7 +1213,7 @@ export const makeAlertScheduler = (options: {
 										Ref.update(retryClaims, Chunk.append({ id: row.id, timestamp })),
 									),
 								)
-							: evaluateClaimedRule(row, timestamp, startedAt).pipe(
+							: evaluateClaimedRule(row, timestamp, startedAt, logCount).pipe(
 									Effect.andThen(Ref.update(evaluatedRules, (n) => Num.increment(n))),
 								),
 					),

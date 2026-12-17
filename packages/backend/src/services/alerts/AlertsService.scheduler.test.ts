@@ -230,6 +230,74 @@ describe("AlertsService evaluation cadence", () => {
 	})
 })
 
+describe("AlertsService raw log counts", () => {
+	it.effect("one query supplies two claimed rules with independent counts and checks", () => {
+		const testDb = createTestDb(trackedDbs)
+		const queries: string[] = []
+		const warehouse: WarehouseQueryServiceApi = {
+			...makeWarehouseStub({}),
+			rawSqlQuery: (_, sql) =>
+				Effect.sync(() => {
+					queries.push(sql)
+					if (!Str.includes("arrayJoin")(sql)) return [{ value: 0 }]
+					// Return slots in reverse order. Rule claim order can also vary.
+					const firstIsApi = Str.includes("('0', countIf(ServiceName = 'api'")(sql)
+					return [
+						{ group: "1", value: firstIsApi ? 0 : 7 },
+						{ group: "0", value: firstIsApi ? 7 : 0 },
+					]
+				}),
+		}
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_log_counts")
+			const userId = asUserId("user_counts")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rules = yield* Effect.forEach(["api", "jobs"], (service) =>
+				alerts.createRule(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertRuleUpsertRequest({
+						name: service,
+						severity: "warning",
+						enabled: true,
+						signalType: "raw_query",
+						rawQuerySql: `SELECT count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = '${service}' AND LogAttributes['kind'] = 'fail'`,
+						comparator: "gt",
+						threshold: 5,
+						windowMinutes: 5,
+						destinationIds: [destination.id],
+					}),
+				),
+			)
+			queries.length = 0
+			const result = yield* alerts.runSchedulerTick()
+			assert.strictEqual(result.evaluatedCount, 2)
+			assert.lengthOf(queries, 1)
+			assert.include(queries[0] ?? "", "arrayJoin")
+			const states = yield* Effect.forEach(rules, (rule) =>
+				Effect.promise(() =>
+					queryFirstRow<{ group_key: string; last_value: number; last_sample_count: number }>(
+						testDb,
+						"SELECT group_key, last_value, last_sample_count FROM alert_rule_states WHERE rule_id = $1",
+						[rule.id],
+					),
+				),
+			)
+			assert.deepStrictEqual(states, [
+				{ group_key: "all", last_value: 7, last_sample_count: 1 },
+				{ group_key: "all", last_value: 0, last_sample_count: 1 },
+			])
+			yield* TestClock.adjust("1 minute")
+			yield* alerts.runSchedulerTick()
+			assert.lengthOf(queries, 2)
+			assert.notStrictEqual(queries[0], queries[1])
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse, { fetch: okFetch })))
+	})
+})
+
 describe("AlertsService check intervals", () => {
 	const RAW_SQL = "SELECT count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
 
