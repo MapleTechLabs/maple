@@ -105,6 +105,7 @@ const recordScan = (repositoryId: VcsRepositoryId, orgId: OrgId = org) =>
 			orgId,
 			scanId: started.id,
 			secretMode: "full",
+			secretStatus: "complete",
 			secrets: [
 				{
 					ruleId: "aws-access-token",
@@ -174,22 +175,23 @@ describe("RepoScanService", () => {
 
 	it.effect("refuses every endpoint for an org outside the securityPosture rollout", () => {
 		const sent: Array<VcsSyncJob> = []
+		const failureTag = <A, E extends { readonly _tag: string }>(effect: Effect.Effect<A, E>) =>
+			Effect.map(Effect.result(effect), (result) =>
+				Result.isFailure(result) ? result.failure._tag : "ok",
+			)
 		return Effect.gen(function* () {
 			const service = yield* RepoScanService
 			const repository = yield* seed
-			const results = yield* Effect.all([
-				Effect.result(service.listRepositories(org)),
-				Effect.result(service.listFindings(org, { kind: "secret" })),
-				Effect.result(service.requestScan(org, repository.id)),
+			const tags = yield* Effect.all([
+				failureTag(service.listRepositories(org)),
+				failureTag(service.listFindings(org, { kind: "secret" })),
+				failureTag(service.requestScan(org, repository.id)),
 			])
-			assert.deepStrictEqual(
-				Arr.map(results, (result) => (Result.isFailure(result) ? result.failure._tag : "ok")),
-				[
-					"@maple/http/repo-scan/RepoScanForbiddenError",
-					"@maple/http/repo-scan/RepoScanForbiddenError",
-					"@maple/http/repo-scan/RepoScanForbiddenError",
-				],
-			)
+			assert.deepStrictEqual(tags, [
+				"@maple/http/repo-scan/RepoScanForbiddenError",
+				"@maple/http/repo-scan/RepoScanForbiddenError",
+				"@maple/http/repo-scan/RepoScanForbiddenError",
+			])
 			assert.deepStrictEqual(sent, [])
 		}).pipe(Effect.provide(serviceFor(sent, false)))
 	})

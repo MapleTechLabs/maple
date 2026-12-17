@@ -107,8 +107,9 @@ const pushJob = (i: number, messageBytes: number): VcsSyncJob => ({
 	],
 })
 
-const provideQueue = (layer: Layer.Layer<VcsSyncQueueProducer | VcsBackfillQueueProducer>) =>
-	Effect.provide(VcsSyncQueue.layer.pipe(Layer.provide(layer)))
+const provideQueue = (
+	layer: Layer.Layer<VcsSyncQueueProducer | VcsBackfillQueueProducer | RepoScanQueueProducer>,
+) => Effect.provide(VcsSyncQueue.layer.pipe(Layer.provide(layer)))
 
 /** Records every span so the producer span's kind and messaging attributes are assertable. */
 const makeRecordingTracer = () => {
@@ -164,11 +165,18 @@ describe("VcsSyncQueue routing", () => {
 			externalRepoId: "7",
 			trigger: "schedule",
 		}
+		const repoScan: VcsSyncJob = {
+			kind: "repo-scan",
+			provider: "github",
+			externalInstallationId: "42",
+			externalRepoId: "7",
+			trigger: "schedule",
+		}
 		return Effect.gen(function* () {
 			const queue = yield* VcsSyncQueue
 			yield* queue.sendBatch([installSyncJob(1), pushJob(1, 10), scan, connectSync])
 			yield* queue.send(scan)
-			yield* queue.send({ ...scan, kind: "repo-scan" })
+			yield* queue.send(repoScan)
 			yield* queue.send(pushJob(2, 10))
 			const kindsOn = (name: VcsQueueName) => {
 				const sent = Arr.filter(sentTo, (s) => s.queue === name)
