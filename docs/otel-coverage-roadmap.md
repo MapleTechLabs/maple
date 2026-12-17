@@ -381,13 +381,22 @@ written before the deploy carry no count or marker; see "Span count and the root
 `docs/warehouse-rollups.md`.
 
 Migration b (ClickHouse migration 0084) covers M3, M8, R6 and the `target_info` rollup; M12 is the
-gateway's and has its own lane. What it leaves to the consumer lanes: the metric page badge and
-`list_metrics` read `Observability.metricTemporality` and `listMetricsWithTemporalityQuery`;
-`explore_attributes` still answers a log's resource scope with a note instead of the read, and
-its metrics note still says labels come from sum metrics only; the PromQL label endpoints still
-read resource keys from the trace-fed scope. Nothing is backfilled: hours from before the deploy
-hold no temporality, sum labels only and trace resources only, and each read falls back for them
+gateway's and has its own lane. Nothing is backfilled: hours from before the deploy hold no
+temporality, sum labels only and trace resources only, and each read falls back for them
 (`docs/warehouse-rollups.md`).
+
+Its consumer lane, built 2026-12-17: the metric list, the metric page and the metric pickers show a
+temporality badge beside the type, read from the catalog mask (`listMetricsWithTemporalityQuery`,
+with a logged fallback to the plain list on a catalog without the column). On a counter that
+reports only running totals `sum` is marked "not meaningful" and a newly picked metric defaults to
+rate; a saved query keeps its `sum` and shows why it says nothing. `list_metrics` returns
+`temporalities`. `explore_attributes` answers a log's resource scope with the read. Logs filters
+and the query builder suggest log record keys and log resource keys. The PromQL label endpoints
+read resource keys from the `metric_resource` scope, per-instance values (`k8s_pod_name`) from
+`metric_resources`, and fall back to the trace-fed scope with a warning where the scope is empty.
+Still open: the metric page does not ask `Observability.metricTemporality` for a metric whose
+window predates the column, so that metric shows no badge; a metrics read narrowed to a service
+alone still lists org-wide label keys; log record values have no lookup in the query builder.
 
 ### Wave 3: projects, each with its own plan
 
