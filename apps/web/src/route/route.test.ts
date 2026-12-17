@@ -325,6 +325,33 @@ describe("routes", () => {
 		}
 	})
 
+	test("an org outside the Smart Alerts pilot is sent home from /alerts/smart", () => {
+		const flags = { llmEvals: true, securityPosture: true, alertFlows: true, deployments: true }
+		for (const path of ["/alerts/smart", "/alerts/smart?decision=warn"]) {
+			// Self-hosted carries no such flag at all: absent reads as off.
+			expect(flaggedRouteRedirect(parse(path), flags)).toEqual(
+				Option.some({ url: "/", isReplace: true }),
+			)
+			expect(flaggedRouteRedirect(parse(path), { ...flags, smartAlertsShadow: false })).toEqual(
+				Option.some({ url: "/", isReplace: true }),
+			)
+			expect(flaggedRouteRedirect(parse(path), { ...flags, smartAlertsShadow: true })).toEqual(
+				Option.none(),
+			)
+		}
+	})
+
+	test("/alerts/smart is its own route and keeps its decision filter", () => {
+		expect(parse("/alerts/smart")).toMatchObject({ _tag: "SmartAlerts", search: {} })
+		expect(parse("/alerts/smart?decision=database_review")).toMatchObject({
+			_tag: "SmartAlerts",
+			search: { decision: "database_review" },
+		})
+		expect(hrefOf(AppRoute.SmartAlerts({ search: { decision: "held" } }))).toBe(
+			"/alerts/smart?decision=held",
+		)
+	})
+
 	test("an org outside the deployments rollout is sent home from /deployments", () => {
 		const flags = { llmEvals: true, securityPosture: true, alertFlows: true }
 		for (const path of ["/deployments", "/deployments?id=depl_5hJ2kVtQm8nXcR3yLpWz9A"]) {

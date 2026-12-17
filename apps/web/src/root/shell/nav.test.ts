@@ -140,6 +140,35 @@ describe("navGroups", () => {
 		expect(Arr.take(alertsSubs({ ...OFF, alertFlows: true }), 3)).toEqual(["Inbox", "Rules", "Flows"])
 	})
 
+	test("Alerts lists Smart Alerts after Rules, and after Flows, only for an org in its pilot", () => {
+		const alertsSubs = (flags: NavFlags) =>
+			Option.getOrUndefined(
+				Arr.findFirst(
+					Arr.flatMap(navGroups(flags), (group) => group.items),
+					(item) => item.title === "Alerts",
+				),
+			)?.subItems ?? []
+		const titles = (flags: NavFlags) => Arr.map(alertsSubs(flags), (sub) => sub.title)
+		expect(titles(OFF)).not.toContain("Smart Alerts")
+		expect(titles({ ...OFF, alertFlows: true })).not.toContain("Smart Alerts")
+		expect(Arr.take(titles({ ...OFF, smartAlertsShadow: true }), 3)).toEqual([
+			"Inbox",
+			"Rules",
+			"Smart Alerts",
+		])
+		const both = { ...OFF, alertFlows: true, smartAlertsShadow: true }
+		expect(Arr.take(titles(both), 4)).toEqual(["Inbox", "Rules", "Flows", "Smart Alerts"])
+		expect(Arr.findFirst(alertsSubs(both), (sub) => sub.title === "Smart Alerts")).toMatchObject(
+			Option.some({ href: "/alerts/smart", badge: "Shadow" }),
+		)
+		// An analyst's Incidents section has no setup pages, the pilot's included.
+		expect(
+			Arr.flatMap(navGroups(both, "analyst"), (group) =>
+				Arr.flatMap(group.items, (item) => Arr.map(item.subItems ?? [], (sub) => sub.href)),
+			),
+		).not.toContain("/alerts/smart")
+	})
+
 	test("the Deployments row shows only to a reader who may read recorded deploys", () => {
 		expect(titles(OFF)).not.toContain("Deployments")
 		expect(titles({ ...OFF, deployments: true })).toContain("Deployments")
