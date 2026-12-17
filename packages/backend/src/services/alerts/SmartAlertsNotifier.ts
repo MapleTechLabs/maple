@@ -27,8 +27,10 @@ import { SmartAlertsShadowService } from "./SmartAlertsShadowService"
 
 /** How long after its minute a decision is still sent: past this it is history, not news. */
 export const SMART_ALERTS_NOTIFY_WINDOW_MS = Duration.toMillis(Duration.minutes(15))
-/** Decisions one pass takes for pages and updates, and again for warnings. */
+/** Decisions that pick the services of one pass, for pages and updates and again for warnings. */
 const NOTIFY_BATCH = 10
+/** The most a pass reads of the services a full batch picked, oldest first. */
+const NOTIFY_SERVICE_ROWS = 50
 /** Services of one batch sent at once, so one slow destination does not hold the rest in line. */
 const NOTIFY_CONCURRENCY = 3
 /**
@@ -308,7 +310,7 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					// a destination that refused. Oldest first and a page ahead of an update of its minute,
 					// so the cut of a full batch never keeps an update and drops its page.
 					// A decision another pass holds is read too: it keeps its service's later ones back.
-					const pending = yield* dbExecute((db) =>
+					const picked = yield* dbExecute((db) =>
 						db.run(
 							PG.from(SmartAlertsShadowDecisions)
 								.select()
@@ -322,6 +324,27 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 								.limit(NOTIFY_BATCH),
 						),
 					)
+					const services = Arr.dedupe(Arr.map(picked, (row) => row.service))
+					// A full batch can leave out a part-sent page and keep its unsent update, so its
+					// services are read again whole, oldest first: the cut can only drop the newest.
+					const pending =
+						picked.length < NOTIFY_BATCH || !Arr.isReadonlyArrayNonEmpty(services)
+							? picked
+							: yield* dbExecute((db) =>
+									db.run(
+										PG.from(SmartAlertsShadowDecisions)
+											.select()
+											.where(($) => [
+												$.orgId.eq(orgId),
+												$.minute.gte(oldest),
+												$.decision.in_(...kinds),
+												$.service.in_(...services),
+												PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
+											])
+											.orderBy(["minute", "asc"], ["decision", "asc"])
+											.limit(NOTIFY_SERVICE_ROWS),
+									),
+								)
 					// The minute that left the window since the last pass, seen once on its way out.
 					const [gone] = yield* dbExecute((db) =>
 						db.run(
