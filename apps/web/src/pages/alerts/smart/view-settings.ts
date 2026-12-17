@@ -297,7 +297,8 @@ const Ready = (h: H, form: SettingsForm) => {
 						(form.isDirty || form.isSaving || form.saveError !== null) && Footer(h, form),
 					]),
 		),
-		...(isDraftEmpty(form.draft)
+		// The rows say it themselves once there is a destination to choose.
+		...(isOrgEmpty
 			? [
 					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 						"No destination set. Decisions are recorded and nothing is sent.",

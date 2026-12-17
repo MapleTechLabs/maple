@@ -6,6 +6,7 @@ import type {
 	V2SmartAlertsShadow,
 	V2SmartAlertsShadowDecision,
 } from "@maple/domain/http/v2"
+import { SMART_ALERTS_MAX_DESTINATIONS } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
@@ -512,20 +513,23 @@ describe("smart alerts destinations", () => {
 					none.expect(NOTHING_SENT).toExist()
 
 					const unset = yield* configured({ settings: SMART_ALERTS_NO_SETTINGS })
-					unset.expect(NOTHING_SENT).toExist()
+					// Each row says it for itself, so the line under the card is not repeated.
+					unset.expect(NOTHING_SENT).toHaveCount(0)
 					unset.expect(Locator.text("No destination. Pages are recorded and not sent.")).toExist()
 					pick(unset, "pages", PAGERDUTY)
-					unset.expect(NOTHING_SENT).toHaveCount(0)
+					unset
+						.expect(Locator.text("No destination. Pages are recorded and not sent."))
+						.toHaveCount(0)
 				}),
 			),
 		).resolves.toBeUndefined())
 
-	it("a row at the limit of ten offers no more, and a stored id the org no longer lists can be removed", () =>
+	it("a row at the limit offers no more, and a stored id the org no longer lists can be removed", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
 					const many = Schema.decodeSync(Schema.Array(AlertDestinationDocument))(
-						Arr.makeBy(11, (index) => ({
+						Arr.makeBy(SMART_ALERTS_MAX_DESTINATIONS + 1, (index) => ({
 							...Schema.encodeSync(AlertDestinationDocument)(PAGERDUTY),
 							id: `0d1f6b1e-2f4a-4c58-9a51-6c1f0f3a7d${20 + index}`,
 							name: `PagerDuty service ${index + 1}`,
@@ -539,12 +543,17 @@ describe("smart alerts destinations", () => {
 					s.loaded("destinations", many)
 					s.loaded("settings", {
 						...SMART_ALERTS_NO_SETTINGS,
-						page_destination_ids: Arr.map(Arr.take(many, 10), (destination) => destination.id),
+						page_destination_ids: Arr.map(
+							Arr.take(many, SMART_ALERTS_MAX_DESTINATIONS),
+							(destination) => destination.id,
+						),
 						warning_destination_ids: [LEGACY.id],
 					})
 					s.expect(button("Add destination for pages")).toHaveCount(0)
 					s.expect(
-						Locator.text("10 destinations is the limit. Remove one to add another."),
+						Locator.text(
+							`${SMART_ALERTS_MAX_DESTINATIONS} destinations is the limit. Remove one to add another.`,
+						),
 					).toExist()
 					s.expect(Locator.text("Destination unavailable")).toExist()
 					s.click(button("Stop sending warnings to this unavailable destination"))
