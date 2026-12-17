@@ -283,8 +283,16 @@ const windowArgs = (props: TracesListProps, refreshVersion: number) => ({
 	refreshVersion,
 })
 
-/** The search without the peek params: only these re-query the list. */
-const listSearchOf = (search: Search): Search => withoutPeek(search)
+/**
+ * The search without the peek params: only these re-query the list. A duration sort the trace
+ * index cannot answer (a pasted URL can hold one beside a span count bound) is not sent.
+ */
+const listSearchOf = (search: Search): Search => {
+	const sent = withoutPeek(search)
+	return sent.sortBy === "durationMs" && !canSortByDuration(sent)
+		? { ...sent, sortBy: undefined, sortDir: undefined }
+		: sent
+}
 
 type WindowResult = AsyncResult.AsyncResult<
 	Readonly<{ window: Readonly<{ startTime: string; endTime: string }>; nowMs: number }>

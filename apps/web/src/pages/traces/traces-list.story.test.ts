@@ -68,6 +68,11 @@ const argsOf = (s: Steps, name: string) =>
 		Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args,
 	)
 
+const ListArgs = Schema.Struct({ search: Schema.Record(Schema.String, Schema.Unknown) })
+
+/** The search the list query is asked with. */
+const sentSearchOf = (s: Steps) => Schema.decodeUnknownSync(ListArgs)(argsOf(s, "list")).search
+
 /** The pending navigation's URL path, search and whether it replaces; the Navigate is resolved. */
 const navigated = (s: Steps) => {
 	const args = Option.getOrUndefined(Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key))
@@ -338,6 +343,23 @@ describe("traces list: span count and the root state", () => {
 					.keepPending("facets")
 					.keepPending("list")
 				assert.deepInclude(argsOf(pinned, "list"), { pinnedNamespace: "shop" })
+			}),
+		))
+
+	it("a pasted duration sort beside a span count bound is not sent: the list keeps its default order", () =>
+		story(
+			Effect.gen(function* () {
+				const pasted = yield* entered({ sortBy: "durationMs", sortDir: "asc", minSpanCount: 10 })
+				windowed(pasted)
+				const sent = sentSearchOf(pasted)
+				assert.strictEqual(sent.minSpanCount, 10)
+				assert.isUndefined(sent.sortBy)
+				assert.isUndefined(sent.sortDir)
+
+				// Without a bound the same sort goes out.
+				const plain = yield* entered({ sortBy: "durationMs", sortDir: "asc" })
+				windowed(plain)
+				assert.strictEqual(sentSearchOf(plain).sortBy, "durationMs")
 			}),
 		))
 
