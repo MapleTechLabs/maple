@@ -23,6 +23,7 @@ import {
 	Layer,
 	Option,
 	Schema,
+	type Scope,
 	String as Str,
 } from "effect"
 import { TestClock } from "effect/testing"
@@ -530,7 +531,11 @@ const observe = (ctx: Ctx) =>
 		}
 	})
 
-const makeDriver = (destination: Destination) => ({
+type DriverError = Stuck | Effect.Error<ReturnType<typeof setup>>
+
+const makeDriver = (
+	destination: Destination,
+): Conform.Driver<Ctx, Effect.Success<ReturnType<typeof observe>>, DriverError, Scope.Scope> => ({
 	setup: setup(destination),
 	apply: step(destination.attempt ?? 1),
 	abstract: observe,
