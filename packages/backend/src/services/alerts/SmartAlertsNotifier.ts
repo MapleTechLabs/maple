@@ -305,7 +305,8 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					if (!Arr.isReadonlyArrayNonEmpty(destinationIds)) return NO_RESULT
 					const oldest = Num.subtract(now, SMART_ALERTS_NOTIFY_WINDOW_MS)
 					// Unsent before part sent, so what nobody has seen yet goes out ahead of another try at
-					// a destination that refused. Oldest first, so a page is read no later than its update.
+					// a destination that refused. Oldest first and a page ahead of an update of its minute,
+					// so the cut of a full batch never keeps an update and drops its page.
 					// A decision another pass holds is read too: it keeps its service's later ones back.
 					const pending = yield* dbExecute((db) =>
 						db.run(
@@ -317,7 +318,7 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 									$.decision.in_(...kinds),
 									PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
 								])
-								.orderBy(["notifiedAt", "desc"], ["minute", "asc"])
+								.orderBy(["notifiedAt", "desc"], ["minute", "asc"], ["decision", "asc"])
 								.limit(NOTIFY_BATCH),
 						),
 					)

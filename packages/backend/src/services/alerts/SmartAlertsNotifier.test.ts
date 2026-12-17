@@ -710,6 +710,33 @@ describe("SmartAlertsNotifier", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("takes a page ahead of an update of the same minute when a pass is full", () => {
+		const { sent, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
+			yield* reportEvents([
+				...Arr.makeBy(9, (index) => ({
+					minute: NOW - 600,
+					decision: "page" as const,
+					service: `service-${index}`,
+					reason: "severe_errors",
+				})),
+				{ minute: NOW - 300, decision: "update", service: "checkout-api", reason: "request_errors" },
+				{ minute: NOW - 300, decision: "page", service: "checkout-api", reason: "severe_errors" },
+			])
+			const notifier = yield* SmartAlertsNotifier
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 10 })
+			const first = sentNames(sent)
+			assert.isTrue(first.includes("Smart Alerts page for checkout-api"))
+			assert.isFalse(first.includes("Smart Alerts update for checkout-api"))
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 1 })
+			assert.strictEqual(sent.at(-1)?.request.ruleName, "Smart Alerts update for checkout-api")
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("holds an update back while another pass is still sending its page", () => {
 		const { sent, state, layer } = makeHarness()
 		return Effect.gen(function* () {
