@@ -18,6 +18,8 @@ vi.mock("./effect-utils", async () => {
 import { isWarehouseApiError } from "./effect-utils"
 import { earliestStartTime, getTracesFacets, listTraces } from "./traces"
 
+const WINDOW = { startTime: "2026-02-01 00:00:00", endTime: "2026-02-01 01:00:00" }
+
 describe("tinybird traces attribute filter params", () => {
 	beforeEach(() => {
 		executeQueryEngineMock.mockReset()
@@ -216,6 +218,85 @@ describe("tinybird traces attribute filter params", () => {
 				hasError: true,
 				rootSpan: { name: "GET /cart", attributes: { "http.method": "GET" } },
 			})
+		}).pipe(mockedWarehouse),
+	)
+
+	it.effect("sends the span count bounds, the root state and the span count sort to the warehouse", () =>
+		Effect.gen(function* () {
+			yield* listTraces({
+				data: {
+					...WINDOW,
+					minSpanCount: 20,
+					maxSpanCount: 500,
+					root: "any",
+					sortBy: "spanCount",
+					sortDir: "asc",
+				},
+			})
+
+			expect(executeQueryEngineMock).toHaveBeenCalledWith(
+				"queryEngine.listTraces",
+				expect.objectContaining({
+					query: expect.objectContaining({
+						groupByTrace: true,
+						minSpanCount: 20,
+						maxSpanCount: 500,
+						root: "any",
+						sortBy: "spanCount",
+						sortDir: "asc",
+					}),
+				}),
+			)
+		}).pipe(mockedWarehouse),
+	)
+
+	it.effect("leaves the trace index options out of the per-span list, which has no trace to count", () =>
+		Effect.gen(function* () {
+			yield* listTraces({
+				data: { ...WINDOW, rootOnly: false, minSpanCount: 20, root: "missing", sortBy: "spanCount" },
+			})
+
+			const [, request] = executeQueryEngineMock.mock.calls[0] ?? []
+			expect(request.query.groupByTrace).toBe(false)
+			expect(request.query.sortBy).toBeUndefined()
+			expect(request.query).not.toHaveProperty("minSpanCount")
+			expect(request.query).not.toHaveProperty("root")
+		}).pipe(mockedWarehouse),
+	)
+
+	it.effect("marks a trace with no stored root, and keeps its single orphan span out of the noise", () =>
+		Effect.gen(function* () {
+			const orphan = {
+				traceId: "trace-orphan",
+				startTime: "2026-02-01T00:00:00.000Z",
+				endTime: "2026-02-01T00:00:00.050Z",
+				durationMs: 50,
+				spanCount: 1,
+				services: ["worker"],
+				rootSpanName: "poll",
+				rootSpanKind: "Client",
+				rootSpanStatusCode: "Ok",
+				rootSpanAttributes: {},
+				hasError: false,
+				rootless: true,
+			}
+			const rooted = { ...orphan, traceId: "trace-rooted", rootSpanKind: "Server", rootless: false }
+			const page = Effect.succeed({
+				result: { kind: "list", source: "traces", data: [orphan, rooted] },
+			})
+			executeQueryEngineMock.mockReturnValueOnce(page).mockReturnValueOnce(page)
+
+			const missing = yield* listTraces({ data: { ...WINDOW, root: "missing" } })
+			expect(Arr.map(missing.data, (trace) => [trace.traceId, trace.rootless])).toEqual([
+				["trace-orphan", true],
+				["trace-rooted", false],
+			])
+			expect(missing.meta.hiddenCount).toBe(0)
+
+			// The default list still hides a lone client span, and a row with no marker reads as rooted.
+			const stored = yield* listTraces({ data: WINDOW })
+			expect(Arr.map(stored.data, (trace) => trace.traceId)).toEqual(["trace-rooted"])
+			expect(stored.meta.hiddenCount).toBe(1)
 		}).pipe(mockedWarehouse),
 	)
 

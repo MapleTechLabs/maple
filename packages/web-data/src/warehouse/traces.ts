@@ -2,6 +2,7 @@ import { Number as Num, DateTime, Clock, Effect, Option, Schema, Array as Arr, R
 import {
 	CHNumber,
 	formatWarehouseDateTime,
+	parseWarehouseDateTime,
 	type SpanEvent,
 	type SpanLink,
 	type SpanScope,
@@ -9,6 +10,7 @@ import {
 import {
 	MAX_TRACES_LIST_OFFSET,
 	QueryEngineExecuteRequest,
+	TracesListRoot,
 	TracesFacetDimension,
 	type AttributeFilter,
 	type AttributeFilterLeaf,
@@ -20,6 +22,7 @@ import {
 	ServiceNamespace,
 	SpanDetailRequest,
 	SpanHierarchyRequest,
+	SpanLinkedFromRequest,
 	SpanName,
 	TraceSpanEventsRequest,
 } from "@maple/domain/http"
@@ -77,7 +80,8 @@ const ListTracesInputSchema = Schema.Struct({
 			Schema.isLessThanOrEqualTo(MAX_TRACES_LIST_OFFSET),
 		),
 	),
-	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs"])),
+	/** `spanCount` is the grouped list's: it reads the trace index, over a day at most. */
+	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs", "spanCount"])),
 	sortDir: Schema.optional(Schema.Literals(["asc", "desc"])),
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),
@@ -113,8 +117,17 @@ const ListTracesInputSchema = Schema.Struct({
 	 * `rootOnly` is false (the span-level list has no trace structure to judge).
 	 */
 	hideNoise: Schema.optional(Schema.Boolean),
-	/** Keep only traces with at least this many spans (grouped list only). */
+	/**
+	 * Keep only traces with at least / at most this many spans (grouped list only). The warehouse
+	 * applies them from the trace index, over a day at most.
+	 */
 	minSpanCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+	maxSpanCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+	/**
+	 * Grouped list only: `missing` lists the traces whose root span was never stored, `any` lists
+	 * those beside the rest. Both read the trace index and apply only the service filters.
+	 */
+	root: Schema.optional(TracesListRoot),
 	serviceMatchMode: ContainsMatchMode,
 	spanNameMatchMode: ContainsMatchMode,
 	deploymentEnvMatchMode: ContainsMatchMode,
@@ -174,6 +187,8 @@ export interface Trace {
 	rootSpan: TraceRootSpanSummary
 	rootSpanName: string
 	hasError: boolean
+	/** No root span is stored for the trace: `rootSpan` describes its earliest span. */
+	rootless: boolean
 }
 
 /** Fold the singular alias and the array spelling of a facet into one list. */
@@ -296,6 +311,7 @@ const TraceListRow = Schema.Struct({
 	rootSpanStatusCode: Schema.String,
 	rootSpanAttributes: StringRecord,
 	hasError: HasError,
+	rootless: Schema.optionalKey(HasError),
 })
 
 const decodeSpanListRows = Schema.decodeUnknownEffect(Schema.Array(SpanListRow))
@@ -334,6 +350,7 @@ function transformSpanListRow(row: typeof SpanListRow.Type): Trace {
 		},
 		rootSpanName: row.spanName,
 		hasError: row.hasError === true || row.hasError === 1,
+		rootless: false,
 	}
 }
 
@@ -365,6 +382,7 @@ function transformTraceListRow(row: typeof TraceListRow.Type): Trace {
 		},
 		rootSpanName: row.rootSpanName,
 		hasError: row.hasError === true || row.hasError === 1,
+		rootless: row.rootless === true || row.rootless === 1,
 	}
 }
 
@@ -402,7 +420,10 @@ const listTracesEffect = Effect.fn("QueryEngine.listTraces")(function* ({ data }
 	// The trace-grouped list only lists true roots; `rootOnly: false` is the
 	// explicit opt-out into the legacy per-span list (Datadog's "all spans" view).
 	const groupByTrace = rootOnly
-	const hideNoise = groupByTrace && (input.hideNoise ?? true)
+	// A trace listed for its missing root is often one orphaned span: the noise filter would hide
+	// the very rows that were asked for.
+	const listsRootless = groupByTrace && (input.root === "missing" || input.root === "any")
+	const hideNoise = groupByTrace && !listsRootless && (input.hideNoise ?? true)
 
 	if (input.services !== undefined && input.services.length > 0)
 		yield* Effect.annotateCurrentSpan("services", Arr.join(input.services, ","))
@@ -419,8 +440,12 @@ const listTracesEffect = Effect.fn("QueryEngine.listTraces")(function* ({ data }
 			groupByTrace,
 			limit,
 			offset,
-			sortBy: input.sortBy,
+			// The per-span list has no trace to count: it keeps its own order.
+			sortBy: groupByTrace || input.sortBy !== "spanCount" ? input.sortBy : undefined,
 			sortDir: input.sortDir,
+			...(groupByTrace
+				? { root: input.root, minSpanCount: input.minSpanCount, maxSpanCount: input.maxSpanCount }
+				: undefined),
 			// Only project the span attributes the list UI actually renders
 			// (via transformSpanListRow → getHttpInfo). Avoids reading the full
 			// SpanAttributes / ResourceAttributes maps — large win on wide traces.
@@ -484,13 +509,7 @@ const listTracesEffect = Effect.fn("QueryEngine.listTraces")(function* ({ data }
 				}),
 			)
 
-	const minSpanCount = groupByTrace ? input.minSpanCount : undefined
-	const traces = Arr.filter(
-		scanned,
-		(trace) =>
-			(!hideNoise || !isNoiseTrace(trace)) &&
-			(minSpanCount === undefined || trace.spanCount >= minSpanCount),
-	)
+	const traces = hideNoise ? Arr.filter(scanned, (trace) => !isNoiseTrace(trace)) : scanned
 
 	return {
 		data: traces,
@@ -668,6 +687,77 @@ const getSpanDetailEffect = Effect.fn("QueryEngine.getSpanDetail")(function* ({
 		sampleRate: result.data?.sampleRate,
 		resourceSchemaUrl: result.data?.resourceSchemaUrl,
 	} satisfies SpanDetailResult
+})
+
+// Linked from: the spans, in this trace or another, whose links name one span. The reverse of
+// the `links` a span detail read returns, answered from the `span_links` locator.
+
+const GetSpanLinkedFromInputSchema = Schema.Struct({
+	traceId: TraceId,
+	spanId: SpanId,
+	/** The linked span's start: a link is recorded by a span that starts around or after it. */
+	timestamp: Schema.String,
+})
+
+export type GetSpanLinkedFromInput = typeof GetSpanLinkedFromInputSchema.Type
+
+export interface LinkingSpan {
+	traceId: string
+	spanId: string
+	serviceName: string
+	spanName: string
+	spanKind: string
+	/** ISO-8601 UTC: when the linking span started. */
+	startTime: string
+}
+
+export interface SpanLinkedFromResult {
+	spans: ReadonlyArray<LinkingSpan>
+	/** More spans link here than `spans` holds. */
+	truncated: boolean
+}
+
+const LINKED_FROM_PAD_MS = Num.multiply(Num.multiply(60, 60), 1000)
+
+/** From an hour before the linked span (clock skew) to an hour past now (a clock that runs ahead). */
+export const linkedFromWindow = (spanStartMs: number, nowMs: number) => ({
+	startTime: formatWarehouseDateTime(Num.subtract(spanStartMs, LINKED_FROM_PAD_MS)),
+	endTime: formatWarehouseDateTime(Num.sum(nowMs, LINKED_FROM_PAD_MS)),
+})
+
+export function getSpanLinkedFrom({ data }: { data: GetSpanLinkedFromInput }) {
+	return getSpanLinkedFromEffect({ data })
+}
+
+const getSpanLinkedFromEffect = Effect.fn("QueryEngine.getSpanLinkedFrom")(function* ({
+	data,
+}: {
+	data: GetSpanLinkedFromInput
+}) {
+	const input = yield* decodeInput(GetSpanLinkedFromInputSchema, data, "getSpanLinkedFrom")
+	yield* Effect.annotateCurrentSpan("traceId", input.traceId)
+	yield* Effect.annotateCurrentSpan("spanId", input.spanId)
+
+	const none: SpanLinkedFromResult = { spans: [], truncated: false }
+	// The span's start is ISO in the trace tree and warehouse-shaped in a list row.
+	const spanStartMs = parseWarehouseDateTime(input.timestamp)
+	if (Number.isNaN(spanStartMs)) return none
+	const nowMs = yield* Clock.currentTimeMillis
+
+	const result = yield* runWarehouseQuery("spanLinkedFrom", () =>
+		Effect.gen(function* () {
+			const client = yield* MapleInternalHttp
+			return yield* client.queryEngine.spanLinkedFrom({
+				payload: new SpanLinkedFromRequest({
+					traceId: input.traceId,
+					spanId: input.spanId,
+					...linkedFromWindow(spanStartMs, nowMs),
+				}),
+			})
+		}),
+	)
+
+	return { spans: result.data, truncated: result.truncated } satisfies SpanLinkedFromResult
 })
 
 interface FacetItem {
