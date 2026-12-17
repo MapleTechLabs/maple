@@ -757,7 +757,10 @@ test("detects Effect layer composition dependencies without sibling false positi
 			export const OpaqueProvided = makeOpaqueMerged().pipe(Layer.provide(Base.layer))
 			export const Replaced = SiblingA.layer.pipe(() => SiblingC.layer, Layer.provide(Base.layer))
 			export const Identity = Layer.merge(SiblingA.layer, SiblingC.layer).pipe(
-				x => x, function (layer) { return (layer) }, Layer.provide(Base.layer),
+				x => x,
+				function (layer) { return (layer) },
+				layer => { layer = (layer); return layer },
+				Layer.provide(Base.layer),
 			)
 			declare const unknownStage: (input: typeof SiblingA.layer) => typeof SiblingB.layer
 			export const Unknown = SiblingA.layer.pipe(unknownStage, Layer.provide(Base.layer))
@@ -773,7 +776,7 @@ test("detects Effect layer composition dependencies without sibling false positi
 			const incoming = Layer.merge(SiblingA.layer, SiblingC.layer)
 			type Choice = typeof incoming | typeof Deferred.layer
 			export const Reassigned = incoming.pipe(
-				(layer: Choice) => { layer = Deferred.layer; return layer },
+				(layer: Choice) => { layer = Deferred.layer; layer = layer; return layer },
 				Layer.provide(Base.layer),
 			)
 			declare const replace: boolean

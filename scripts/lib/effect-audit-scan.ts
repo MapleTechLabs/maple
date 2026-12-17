@@ -1025,12 +1025,16 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 				return
 			const target = unwrapExpression(node.left)
 			if (!ts.isIdentifier(target) || declaration(target) !== input) return
+			// Self-assignment keeps the current layer, including any earlier replacement.
+			const rhs = unwrapExpression(node.right)
+			const plainAssignment = node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+			if (plainAssignment && ts.isIdentifier(rhs) && declaration(rhs) === input) return
 			result =
-				node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+				plainAssignment &&
 				ts.isExpressionStatement(node.parent) &&
 				node.parent.parent === body &&
 				node.end <= value.getStart()
-					? node.right
+					? rhs
 					: undefined
 		})
 		return result
