@@ -130,7 +130,7 @@ Two things must hold. The caller must propagate trace context (`traceparent`) so
 
 ### 2. Database nodes
 
-Emit `db.system.name` (or the legacy `db.system`) on the `Client` span. The `service_map_db_edges_hourly_mv` materialized view ([materializations.ts](../packages/domain/src/tinybird/materializations.ts)) groups those spans by system and namespace. The namespace resolves `db.namespace` → `db.name` → `server.address` → `net.peer.name`, so two databases of the same system become two nodes. Services calling the same database share one node.
+Emit `db.system.name` (or the legacy `db.system`) on the `Client` span. The `service_map_db_edges_hourly_mv` materialized view ([materializations.ts](../packages/domain/src/tinybird/materializations.ts)) groups those spans by system and namespace. The namespace resolves `db.namespace` → `db.name` → `server.address` → `net.peer.name`, so two databases of the same system become two nodes. Services calling the same database share one node. A legacy system value is stored and read as its current name (`postgres` as `postgresql`, `mssql` as `microsoft.sql_server`; the table is `DB_SYSTEM_ALIASES` in [db-query-shape-sql.ts](../packages/domain/src/tinybird/db-query-shape-sql.ts)), so one database stays one node while SDKs migrate.
 
 ```
 SELECT * FROM users  (span.kind=Client, db.system.name=postgresql, db.namespace=app)
@@ -139,7 +139,21 @@ SELECT * FROM users  (span.kind=Client, db.system.name=postgresql, db.namespace=
 
 ### 3. External targets
 
-`Client` and `Producer` spans without `db.system.name` or `db.system` land in `service_external_edges_hourly` and show on the service's Dependencies tab. The target is the messaging destination (or `messaging.system`), then `rpc.service` (or `rpc.system`), then `server.address` → `http.host` → `url.authority`.
+`Client` and `Producer` spans without `db.system.name` or `db.system` land in `service_external_edges_hourly` and show on the service's Dependencies tab. The first kind that matches wins: messaging, then RPC, then HTTP or other.
+
+| Kind        | Matches when                                            | Target name                                                                                                                   |
+| ----------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Messaging   | `messaging.system` or a destination is set              | Destination, else `messaging.system`                                                                                          |
+| RPC         | `rpc.service`, `rpc.system.name` or `rpc.system` is set | `rpc.service`, else the service part of `rpc.method` (`pkg.Service/Method`), else the system                                  |
+| HTTP, other | anything else                                           | `server.address` → `net.peer.name` → `http.host` → host of `url.full` → host of `http.url` → `url.authority` → `peer.service` |
+
+`peer.service` is the last resort: it names the target only for a span with no messaging, RPC or host attribute, and it is trimmed, so a blank value names nothing. The SQL lives in [external-edge-sql.ts](../packages/domain/src/tinybird/external-edge-sql.ts) and is shared by the view and the raw read.
+
+One host is one target. `http.host`, `url.authority` and a URL host lose their userinfo, port and IPv6 brackets, so `api.example.com:443`, `https://api.example.com/x` and `server.address=api.example.com` are the same target.
+
+A JSON-RPC span (`rpc.system` or `rpc.system.name` is `jsonrpc`) takes no service from `rpc.method`: its methods (`tools/call`) are namespaced with a slash. It is named by `rpc.service`, else the system.
+
+A call another traced service answers is a service edge, so the read leaves its HTTP target out of this list in two ways: the host resolves to a service in `service_address_resolutions_hourly` (filled by the rollup with the same host SQL as the target name), or the target is named like a service this one has a traced edge to. Both lookups cover every hour the window touches, but only hours the rollup has sealed, so calls of the current hour are not hidden yet. RPC and messaging targets are never hidden: an internal gRPC call with a traced callee shows as `rpc shop.Cart` beside its service edge.
 
 Keep `service.name` spelling consistent across deployments of the same service. `users`, `Users` and `users-svc` become three separate nodes.
 

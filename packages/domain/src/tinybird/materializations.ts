@@ -103,7 +103,14 @@ import {
 	DB_QUERY_LABEL_SQL,
 	DB_STATEMENT_SQL,
 	DB_SYSTEM_ATTR_SQL,
+	DB_SYSTEM_RAW_ATTR_SQL,
 } from "./db-query-shape-sql"
+import {
+	EXTERNAL_TARGET_NAME_SQL,
+	EXTERNAL_TARGET_PRESENT_SQL,
+	EXTERNAL_TARGET_SYSTEM_SQL,
+	EXTERNAL_TARGET_TYPE_SQL,
+} from "./external-edge-sql"
 import { MAPLE_AI_SESSION_ID_ATTR, MAPLE_AI_VENDOR_ID_ATTR, MAPLE_AI_VENDOR_VERSION_ATTR } from "../gen-ai"
 import {
 	PERSON_PROPERTY_NEVER_SQL,
@@ -115,7 +122,7 @@ import {
 	PRODUCT_EVENTS_TRACE_FILTER,
 	PRODUCT_EVENTS_TRACE_PROJECTION_SQL,
 } from "./product-event-attributes"
-import { DEPLOYMENT_ENV_SQL, MESSAGING_DESTINATION_SQL } from "./semconv-renames"
+import { DEPLOYMENT_ENV_SQL } from "./semconv-renames"
 import { evaluationColumnsSql } from "./gen-ai-evaluation-sql"
 import { GEN_AI_EVALUATION_EVENT } from "../gen-ai-evaluation"
 import {
@@ -763,7 +770,9 @@ export const serviceMapEdgesHourlyIngestMv = defineMaterializedView("service_map
  *
  * `DbSystem` uses the `db.system.name` → `db.system` coalesce (`DB_SYSTEM_ATTR_SQL`),
  * matching `service_map_db_query_shapes_hourly_mv`, so spans that emit only the
- * legacy `db.system` attribute are captured here too. `DbNamespace`
+ * legacy `db.system` attribute are captured here too. The value is canonical: lowercased,
+ * with an alias (`postgres`, `mssql`) mapped to its current name, so one database stays
+ * one node while an SDK moves between spellings. `DbNamespace`
  * (`DB_NAMESPACE_ATTR_SQL`: `db.namespace` → `db.name` → `server.address` →
  * `net.peer.name`) splits distinct databases of the same system into distinct
  * service-map nodes; '' when the instrumentation identifies none.
@@ -772,6 +781,9 @@ export const serviceMapDbEdgesHourlyMv = defineMaterializedView("service_map_db_
 	description:
 		"Pre-aggregates Client/Producer spans with db.system.name into hourly service-to-database edge buckets for fast service map db-node queries.",
 	datasource: serviceMapDbEdgesHourly,
+	// The target keeps a year and `traces` 30 days: a rebuild would replay `traces` and drop the
+	// rest. `alter` swaps the query in place; rows already stored keep the shape they were written in.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "service_map_db_edges_hourly_mv_node",
@@ -793,7 +805,7 @@ export const serviceMapDbEdgesHourlyMv = defineMaterializedView("service_map_db_
           quantilesTDigestWeightedState(0.5, 0.95)(Duration, toUInt32(greatest(SampleRate, 1.0))) AS DurationQuantiles
         FROM traces
         WHERE SpanKind IN ('Client', 'Producer')
-          AND ${DB_SYSTEM_ATTR_SQL} != ''
+          AND ${DB_SYSTEM_RAW_ATTR_SQL} != ''
           AND ServiceName != ''
         GROUP BY OrgId, Hour, ServiceName, DbSystem, DbNamespace, DeploymentEnv
       `,
@@ -811,6 +823,8 @@ export const serviceMapDbEdgesMinutelyMv = defineMaterializedView("service_map_d
 	description:
 		"Pre-aggregates Client/Producer spans with db.system.name into per-minute service-to-database edge buckets for the edges of a service map window.",
 	datasource: serviceMapDbEdgesMinutely,
+	// A rebuild would restamp `FirstInsertedAt` and replay 30 days of `traces`; `alter` swaps the query.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "service_map_db_edges_minutely_mv_node",
@@ -831,7 +845,7 @@ export const serviceMapDbEdgesMinutelyMv = defineMaterializedView("service_map_d
           now() AS FirstInsertedAt
         FROM traces
         WHERE SpanKind IN ('Client', 'Producer')
-          AND ${DB_SYSTEM_ATTR_SQL} != ''
+          AND ${DB_SYSTEM_RAW_ATTR_SQL} != ''
           AND ServiceName != ''
         GROUP BY OrgId, Minute, ServiceName, DbSystem, DbNamespace, DeploymentEnv
       `,
@@ -847,7 +861,7 @@ export const serviceMapDbEdgesMinutelyMv = defineMaterializedView("service_map_d
  * and rolls up call/error/sample counts plus a sample-weighted t-digest of
  * duration.
  *
- * NOTE: `DbSystem` uses the `db.system.name` → `db.system` coalesce
+ * NOTE: `DbSystem` is the canonical `db.system.name` → `db.system` coalesce
  * (`DB_SYSTEM_ATTR_SQL`), the same as `service_map_db_edges_hourly_mv`.
  */
 export const serviceMapDbQuerySignaturesHourlyMv = defineMaterializedView(
@@ -856,6 +870,8 @@ export const serviceMapDbQuerySignaturesHourlyMv = defineMaterializedView(
 		description:
 			"Pre-aggregates Client/Producer DB spans into hourly query-shape buckets (normalized fingerprint + label + sample-weighted t-digest) for the service map's database detail panel.",
 		datasource: serviceMapDbQuerySignaturesHourly,
+		// Same as service_map_db_edges_hourly_mv: a rebuild would drop the history past `traces`' 30 days.
+		deploymentMethod: "alter",
 		nodes: [
 			node({
 				name: "service_map_db_query_shapes_hourly_mv_node",
@@ -878,7 +894,7 @@ export const serviceMapDbQuerySignaturesHourlyMv = defineMaterializedView(
           quantilesTDigestWeightedState(0.5, 0.95)(Duration, toUInt32(greatest(SampleRate, 1.0))) AS DurationQuantiles
         FROM traces
         WHERE SpanKind IN ('Client', 'Producer')
-          AND ${DB_SYSTEM_ATTR_SQL} != ''
+          AND ${DB_SYSTEM_RAW_ATTR_SQL} != ''
           AND ServiceName != ''
         GROUP BY OrgId, Hour, ServiceName, DbSystem, DbNamespace, DeploymentEnv, QueryKey
       `,
@@ -891,22 +907,20 @@ export const serviceMapDbQuerySignaturesHourlyMv = defineMaterializedView(
  * Materialized view pre-aggregating service-to-external-target edges per hour.
  * Captures Client/Producer spans with no database system (DB calls go to
  * `service_map_db_edges_hourly_mv`): plain HTTP outbound, messaging producers,
- * and RPC clients. The exclusion uses the same `DB_SYSTEM_ATTR_SQL` coalesce as
- * the db MV, so a span carrying only the legacy `db.system` is never both.
+ * and RPC clients. The exclusion uses the same `db.system.name` → `db.system` coalesce
+ * as the db MV, so a span carrying only the legacy `db.system` is never both.
  *
- * `TargetType` precedence: messaging > rpc > http. A span carrying both
- * `messaging.system` and `server.address` (rare, but happens when a queue
- * client also tags the broker address) lands as messaging — its identity is
- * the queue, not the host. RPC is preferred over http for the same reason.
- *
- * For HTTP the fallback chain for `TargetName` is
- * `server.address` → `http.host` → `url.authority` — modern OTel SDKs emit
- * `server.address`; legacy ones still emit `http.host`; some emit `url.authority`.
+ * `TargetType` precedence is messaging > rpc > http, and each kind names its own
+ * target: the destination, the rpc service (also read out of the current
+ * `rpc.method`), or the host, with `peer.service` as the last resort. The fragments
+ * and the full order live in `external-edge-sql.ts`, shared with the read's raw branch.
  */
 export const serviceExternalEdgesHourlyMv = defineMaterializedView("service_external_edges_hourly_mv", {
 	description:
 		"Pre-aggregates Client/Producer spans without a database system into hourly service-to-external-target edges (http / messaging / rpc) for the service-detail Dependencies tab.",
 	datasource: serviceExternalEdgesHourly,
+	// Same as service_map_db_edges_hourly_mv: a rebuild would drop the history past `traces`' 30 days.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "service_external_edges_hourly_mv_node",
@@ -915,27 +929,9 @@ export const serviceExternalEdgesHourlyMv = defineMaterializedView("service_exte
           OrgId,
           toStartOfHour(toDateTime(Timestamp)) AS Hour,
           ServiceName,
-          multiIf(
-            ${MESSAGING_DESTINATION_SQL} != '' OR SpanAttributes['messaging.system'] != '', 'messaging',
-            SpanAttributes['rpc.service'] != '' OR SpanAttributes['rpc.system'] != '', 'rpc',
-            'http'
-          ) AS TargetType,
-          multiIf(
-            ${MESSAGING_DESTINATION_SQL} != '' OR SpanAttributes['messaging.system'] != '', SpanAttributes['messaging.system'],
-            SpanAttributes['rpc.service'] != '' OR SpanAttributes['rpc.system'] != '', SpanAttributes['rpc.system'],
-            ''
-          ) AS TargetSystem,
-          multiIf(
-            ${MESSAGING_DESTINATION_SQL} != '' OR SpanAttributes['messaging.system'] != '',
-              if(${MESSAGING_DESTINATION_SQL} != '', ${MESSAGING_DESTINATION_SQL}, SpanAttributes['messaging.system']),
-            SpanAttributes['rpc.service'] != '' OR SpanAttributes['rpc.system'] != '',
-              if(SpanAttributes['rpc.service'] != '', SpanAttributes['rpc.service'], SpanAttributes['rpc.system']),
-            if(SpanAttributes['server.address'] != '',
-              SpanAttributes['server.address'],
-              if(SpanAttributes['http.host'] != '',
-                SpanAttributes['http.host'],
-                SpanAttributes['url.authority']))
-          ) AS TargetName,
+          ${EXTERNAL_TARGET_TYPE_SQL} AS TargetType,
+          ${EXTERNAL_TARGET_SYSTEM_SQL} AS TargetSystem,
+          ${EXTERNAL_TARGET_NAME_SQL} AS TargetName,
           ${DEPLOYMENT_ENV_SQL} AS DeploymentEnv,
           count() AS CallCount,
           countIf(StatusCode = 'Error') AS ErrorCount,
@@ -945,17 +941,9 @@ export const serviceExternalEdgesHourlyMv = defineMaterializedView("service_exte
           quantilesTDigestWeightedState(0.5, 0.95)(Duration, toUInt32(greatest(SampleRate, 1.0))) AS DurationQuantiles
         FROM traces
         WHERE SpanKind IN ('Client', 'Producer')
-          AND ${DB_SYSTEM_ATTR_SQL} = ''
+          AND ${DB_SYSTEM_RAW_ATTR_SQL} = ''
           AND ServiceName != ''
-          AND (
-               SpanAttributes['server.address'] != ''
-            OR SpanAttributes['http.host'] != ''
-            OR SpanAttributes['url.authority'] != ''
-            OR ${MESSAGING_DESTINATION_SQL} != ''
-            OR SpanAttributes['messaging.system'] != ''
-            OR SpanAttributes['rpc.service'] != ''
-            OR SpanAttributes['rpc.system'] != ''
-          )
+          AND ${EXTERNAL_TARGET_PRESENT_SQL}
         GROUP BY OrgId, Hour, ServiceName, TargetType, TargetSystem, TargetName, DeploymentEnv
         HAVING TargetName != ''
       `,

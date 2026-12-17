@@ -148,7 +148,7 @@ users:  GET /v1/users  (span.kind=Server, parent_span_id=a1)
                             └──> draws an edge api → users
 ```
 
-`peer.service` does not draw edges. If the callee is not instrumented, or the caller drops `traceparent`, no edge is drawn. The call shows up at most as an external dependency on the caller's **Dependencies** tab (see rule 3).
+`peer.service` does not draw map edges. If the callee is not instrumented, or the caller drops `traceparent`, no edge is drawn. The call shows up at most as an external dependency on the caller's **Dependencies** tab (see rule 3).
 
 ### 2. Database nodes
 
@@ -165,17 +165,19 @@ Without `db.system.name`, the call is treated as an external HTTP or other depen
 
 Other outbound `Client` and `Producer` spans become external dependencies. They are listed on the calling service's **Dependencies** tab, not drawn on the map. Maple names each one from these attributes:
 
-| Call type   | Attributes                                       | Dependency name                            |
-| ----------- | ------------------------------------------------ | ------------------------------------------ |
-| Messaging   | `messaging.system`, `messaging.destination.name` | Destination name, or the system if missing |
-| RPC         | `rpc.system`, `rpc.service`                      | `rpc.service`, or the system if missing    |
-| HTTP, other | `server.address`                                 | Host                                       |
+| Call type   | Attributes                                       | Dependency name                                        |
+| ----------- | ------------------------------------------------ | ------------------------------------------------------ |
+| Messaging   | `messaging.system`, `messaging.destination.name` | Destination name, or the system if missing             |
+| RPC         | `rpc.system.name`, `rpc.method`                  | Service part of `rpc.method`, or the system if missing |
+| HTTP, other | `server.address`, `url.full`, `peer.service`     | Host, or `peer.service` when the span has no host      |
 
-HTTP client instrumentation sets `server.address` automatically.
+HTTP client instrumentation sets `server.address` automatically. Without it, Maple reads the host from `net.peer.name`, `http.host`, then `url.full`. A port is dropped, so `api.example.com:443` and `api.example.com` are one dependency. The older `rpc.system` and `rpc.service` are also accepted. A JSON-RPC call is named by `rpc.service` or by its system, because its methods (`tools/call`) hold no service. Set `peer.service` on a client span that has none of these, such as a call made through an SDK that hides the transport, and it becomes the dependency name.
 
 ### 4. Pick canonical names
 
-Keep `db.system.name`, `messaging.system` and `rpc.system` values spelled the same across services. If one service emits `db.system.name=postgresql` and another emits `PostgreSQL`, they become separate database nodes. Use the OpenTelemetry well-known values where one exists.
+Keep `messaging.system`, `rpc.system.name` and `peer.service` values spelled the same across services. If one service emits `messaging.system=kafka` and another emits `Kafka`, they become separate dependencies. Use the OpenTelemetry well-known values where one exists.
+
+Database systems are the exception. Maple lowercases `db.system.name` and folds the older values into the current ones, so `PostgreSQL`, `postgres` and `postgresql`, or `mssql` and `microsoft.sql_server`, are one node.
 
 ## Database queries
 

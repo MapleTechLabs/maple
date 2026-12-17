@@ -41,7 +41,7 @@ import type {
 	SetupAuditReport,
 	SetupAuditSummary,
 } from "@maple/domain/setup-audit"
-import { HYPERDRIVE_DB_NAMESPACE } from "@maple/domain/tinybird/db-query-shape-sql"
+import { canonicalDbSystem, HYPERDRIVE_DB_NAMESPACE } from "@maple/domain/tinybird/db-query-shape-sql"
 import { isMapleService, UPTIME_SERVICE_NAME } from "@maple/domain/uptime"
 import {
 	PLANETSCALE_NO_ORGANIZATION_PROBLEM,
@@ -2290,8 +2290,13 @@ const attributeQualityChecks: ReadonlyArray<AuditCheck> = [
 type DbIdentityCause = "hyperdrive" | "missing" | "split"
 const DB_IDENTITY_CAUSES: ReadonlyArray<DbIdentityCause> = ["hyperdrive", "missing", "split"]
 
-/** Databases reached over an HTTP API, where the host names the deployment (Tinybird's region). */
-const HTTP_API_DB_SYSTEMS: ReadonlySet<string> = new Set(["tinybird", "bigquery", "dynamodb"])
+/**
+ * Databases reached over an HTTP API, where the host names the deployment (Tinybird's region).
+ * Held under the current system name, which is what the audit read returns (`aws.dynamodb`).
+ */
+const HTTP_API_DB_SYSTEMS: ReadonlySet<string> = new Set(
+	Arr.map(["tinybird", "bigquery", "dynamodb"], canonicalDbSystem),
+)
 
 const MAP_02_GENERIC_HINT =
 	"Set `db.namespace` to the logical database name on database client spans. Without it the map falls back to `db.name`, then to `server.address` (a hostname)."

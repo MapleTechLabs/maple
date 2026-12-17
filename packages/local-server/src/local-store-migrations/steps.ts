@@ -2658,6 +2658,72 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 			},
 		],
 	},
+	{
+		// The four dependency edge views name their targets from more of a span. No column
+		// change; nothing is backfilled. The reads map a stored database system again, so
+		// rows written under an alias merge with new ones.
+		slug: "dependency-edges-peer-service-rpc",
+		description:
+			"Recreate the dependency edge views: peer.service, rpc.system.name and URL hosts name external targets, db.system values are aliased to one",
+		clonedBefore: "the views are replaced",
+		beforeBootstrap: [
+			dropViews(
+				"service_map_db_edges_hourly_mv",
+				"service_map_db_edges_minutely_mv",
+				"service_map_db_query_shapes_hourly_mv",
+				"service_external_edges_hourly_mv",
+			),
+		],
+		plan: [
+			[
+				"rebuild-dependency-edge-views",
+				"Drop and recreate the three database edge views and the external edge view so new spans are keyed on the canonical db.system and on peer.service, rpc.system.name and URL hosts",
+			],
+		],
+		dispositions: [
+			TRACES_UNDER_REPLACED_VIEWS,
+			{
+				name: "service_map_db_edges_hourly",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched and keep the db.system spelling their span sent; the read maps it to the canonical value, so they merge with rows the rebuilt view writes.",
+				preservationInterval: "from the migration forward",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 365,
+			},
+			{
+				name: "service_map_db_edges_minutely",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched, FirstInsertedAt included, so the minute tier's coverage start does not move; the read maps a stored db.system to the canonical value.",
+				preservationInterval: "from the migration forward",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 30,
+			},
+			{
+				name: "service_map_db_query_shapes_hourly",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched and keep the db.system spelling their span sent; the database panel filters on the canonical value of a stored row.",
+				preservationInterval: "from the migration forward",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 365,
+			},
+			{
+				name: "service_external_edges_hourly",
+				classification: "derived",
+				disposition: "rebuild-within-retention-horizon",
+				guarantee:
+					"Existing rows are untouched: hours materialized before the migration hold no peer.service, URL-host or net.peer.name targets and type rpc.system.name spans as http. The rebuilt view writes them from the migration forward, and the old rows age out with the table's TTL.",
+				preservationInterval: "from the migration forward",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 365,
+			},
+		],
+	},
 	// local-schema:bump appends the next step above this line.
 ]
 
