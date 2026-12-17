@@ -15702,7 +15702,7 @@
       "name": "Agent Feedback"
     },
     {
-      "description": "Smart Alerts shadow mode: what the model would have paged, warned about or held back, recorded without notifying anyone.",
+      "description": "Smart Alerts: what the model paged, warned about or held back for each service, and the destinations it notifies. With no destination set it only records.",
       "name": "Smart Alerts"
     },
     {

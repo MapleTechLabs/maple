@@ -2,10 +2,12 @@ import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import { SmartAlertsShadowDecisionKind } from "../../smart-alerts-shadow"
 import { SmartAlertsShadowPersistenceError } from "../smart-alerts-shadow"
+import { EndpointAccess, requires } from "../endpoint-access"
 import { AuthorizationV2 } from "./auth"
 import { ListOf, ListQuery, Timestamp, wireExample } from "./envelopes"
 import { V2ParameterInvalid } from "./errors"
 import { publicError } from "./public-error"
+import { AlertDestinationPublicId } from "./resource-ids"
 
 const count = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
 
@@ -63,7 +65,7 @@ export const V2SmartAlertsShadow = Schema.Struct({
 	identifier: "SmartAlertsShadow",
 	title: "Smart Alerts shadow",
 	description:
-		"Where Smart Alerts shadow mode stands for the organization. Shadow mode scores telemetry and records what it would have done; it notifies nobody.",
+		"Where Smart Alerts stands for the organization. It scores telemetry every minute and records what it decided; it notifies only the destinations in the organization's Smart Alerts settings.",
 	examples: [
 		wireExample({
 			object: "smart_alerts_shadow",
@@ -99,10 +101,15 @@ export const V2SmartAlertsShadowDecision = Schema.Struct({
 	service_name: Schema.String.annotate({ description: "The service the decision is about." }),
 	reason: Schema.String.annotate({ description: "Why, as the model reported it. May be empty." }),
 	recorded_at: Timestamp.annotate({ description: "When the decision was stored." }),
+	notified_at: Schema.NullOr(Timestamp).annotate({
+		description:
+			"When a destination in the Smart Alerts settings first took the decision. A destination that refused it is tried again until the decision is fifteen minutes old. Null when none took it: no enabled destination was set for its kind, every one refused it, or its kind never notifies.",
+	}),
 }).annotate({
 	identifier: "SmartAlertsShadowDecision",
 	title: "Smart Alerts shadow decision",
-	description: "One thing Smart Alerts shadow mode would have done. Nothing was sent.",
+	description:
+		"One thing Smart Alerts decided. It was sent only when `notified_at` is set; otherwise it is what would have happened.",
 	examples: [
 		wireExample({
 			object: "smart_alerts_shadow.decision",
@@ -111,6 +118,7 @@ export const V2SmartAlertsShadowDecision = Schema.Struct({
 			service_name: "checkout-api",
 			reason: "database_latency",
 			recorded_at: "2026-12-17T00:14:07.000Z",
+			notified_at: null,
 		}),
 	],
 })
@@ -127,6 +135,57 @@ export const V2SmartAlertsShadowDecisionsListQuery = Schema.Struct({
 	description: "Pagination plus an optional filter by decision kind.",
 })
 export type V2SmartAlertsShadowDecisionsListQuery = typeof V2SmartAlertsShadowDecisionsListQuery.Type
+
+/**
+ * How many destinations one kind of decision may notify. It is how many the dispatcher sends to at
+ * once, so none of them waits behind another that is slow to answer.
+ */
+export const SMART_ALERTS_MAX_DESTINATIONS = 5
+
+const destinationIds = Schema.Array(AlertDestinationPublicId).check(
+	Schema.isMaxLength(SMART_ALERTS_MAX_DESTINATIONS),
+)
+
+export const V2SmartAlertsSettings = Schema.Struct({
+	object: Schema.Literal("smart_alerts_settings").annotate({
+		description: 'The object type, always `"smart_alerts_settings"`.',
+	}),
+	page_destination_ids: destinationIds.annotate({
+		description:
+			"Destinations (`dest_…`) notified when Smart Alerts pages for a service, and for each update on that page. Empty sends nothing.",
+	}),
+	warning_destination_ids: destinationIds.annotate({
+		description:
+			"Destinations (`dest_…`) notified for a warning that does not page. Empty sends nothing.",
+	}),
+	updated_at: Schema.NullOr(Timestamp).annotate({
+		description: "When the settings were last saved. Null when they never were.",
+	}),
+}).annotate({
+	identifier: "SmartAlertsSettings",
+	title: "Smart Alerts settings",
+	description:
+		"Where Smart Alerts sends what it decides. With both lists empty it only records its decisions.",
+	examples: [
+		wireExample({
+			object: "smart_alerts_settings",
+			page_destination_ids: ["dest_oybbpTBhtSFGShMjjLiCrh"],
+			warning_destination_ids: [],
+			updated_at: "2026-12-17T10:30:00.000Z",
+		}),
+	],
+})
+export type V2SmartAlertsSettings = typeof V2SmartAlertsSettings.Type
+
+export const V2SmartAlertsSettingsParams = Schema.Struct({
+	page_destination_ids: V2SmartAlertsSettings.fields.page_destination_ids,
+	warning_destination_ids: V2SmartAlertsSettings.fields.warning_destination_ids,
+}).annotate({
+	identifier: "SmartAlertsSettingsParams",
+	title: "Smart Alerts settings params",
+	description: "Both lists replace what is stored. A destination may be in both.",
+})
+export type V2SmartAlertsSettingsParams = typeof V2SmartAlertsSettingsParams.Type
 
 const persistence = publicError(SmartAlertsShadowPersistenceError)
 
@@ -160,9 +219,38 @@ export class V2SmartAlertsApiGroup extends HttpApiGroup.make("smartAlerts")
 				identifier: "listSmartAlertsShadowDecisions",
 				summary: "List Smart Alerts shadow decisions",
 				description:
-					"Returns what Smart Alerts shadow mode would have done, newest minute first, with an optional filter by kind. Cursor-paginated. Decisions are kept for 30 days. Readable with a session or an unrestricted API key.",
+					"Returns what Smart Alerts decided, newest minute first, with an optional filter by kind. Cursor-paginated. Decisions are kept for 30 days. Readable with a session or an unrestricted API key.",
 			}),
 		),
+	)
+	.add(
+		HttpApiEndpoint.get("getSettings", "/settings", {
+			success: V2SmartAlertsSettings,
+			error: persistence,
+		}).annotateMerge(
+			OpenApi.annotations({
+				identifier: "getSmartAlertsSettings",
+				summary: "Retrieve Smart Alerts settings",
+				description:
+					"Returns where Smart Alerts sends pages and warnings for your organization. A destination that was deleted since the last save is left out. Readable with a session or an unrestricted API key.",
+			}),
+		),
+	)
+	.add(
+		HttpApiEndpoint.put("updateSettings", "/settings", {
+			payload: V2SmartAlertsSettingsParams,
+			success: V2SmartAlertsSettings,
+			error: [V2ParameterInvalid.schema, persistence],
+		})
+			.annotate(EndpointAccess, requires("alerts:manage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "updateSmartAlertsSettings",
+					summary: "Update Smart Alerts settings",
+					description:
+						"Replaces where Smart Alerts sends pages and warnings. Every id must be a destination of your organization. A decision made in the fifteen minutes before a destination is added is sent to it, unless every destination set before had already taken it or was being sent it at that moment. Requires `alerts:manage`.",
+				}),
+			),
 	)
 	.prefix("/v2/smart_alerts")
 	.middleware(AuthorizationV2)
@@ -170,6 +258,6 @@ export class V2SmartAlertsApiGroup extends HttpApiGroup.make("smartAlerts")
 		OpenApi.annotations({
 			title: "Smart Alerts",
 			description:
-				"Smart Alerts shadow mode: what the model would have paged, warned about or held back, recorded without notifying anyone.",
+				"Smart Alerts: what the model paged, warned about or held back for each service, and the destinations it notifies. With no destination set it only records.",
 		}),
 	) {}

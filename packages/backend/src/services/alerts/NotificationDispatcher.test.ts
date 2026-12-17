@@ -13,7 +13,7 @@ import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots
 import { makeErrorDatabaseExecute } from "@maple/backend/services/errors/error-persistence"
 import { makeErrorNotificationOutbox } from "@maple/backend/services/errors/error-notification-outbox"
 import { requestBodyText } from "@maple/backend/services/warehouse/warehouse-driver-test-support"
-import { AlertDestinationId, OrgId } from "@maple/domain/http"
+import { AlertDestinationId, ChatWorkspaceId, OrgId } from "@maple/domain/http"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
@@ -334,6 +334,80 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 			assert.strictEqual(failed.failed, 1)
 			assert.strictEqual(retried.delivered, 1)
 			assert.strictEqual(calls, 2)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("counts a destination that sends nothing as skipped, and keeps no record of a send", () => {
+		const testDb = createTestDb(createdDbs)
+		const workspaceId = Schema.decodeSync(ChatWorkspaceId)("44444444-4444-4444-8444-444444444444")
+		let posts = 0
+		// A chat workspace with alert notifications switched off posts nothing.
+		const poster = Layer.succeed(ChatAlertPoster, {
+			post: () =>
+				Effect.sync(() => {
+					posts += 1
+					return { connectorName: "Test Chat", messageId: null }
+				}),
+			postDirect: () => Effect.die("no person is paged here"),
+			findChannel: () => Effect.die("no channel is looked up here"),
+		})
+		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			Layer.provide(poster),
+			Layer.provide(LinearIssueTracker.layer),
+			Layer.provide(Layer.succeed(EmailService, emailStub)),
+			Layer.provide(FetchHttpClient.layer),
+			Layer.provide(OrgProductService.fixed()),
+			Layer.provideMerge(testDb.layer),
+			Layer.provideMerge(EnvTestLive),
+			Layer.provide(testConfig()),
+		)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const keyring = yield* parseSecretKeyring(
+				{ primary: Buffer.alloc(32, 1).toString("base64"), decryptOnly: Option.none() },
+				sealError,
+			)
+			const sealed = yield* sealSecret(
+				keyring,
+				alertDestinationSecretSlot,
+				{ orgId: ORG, id: DESTINATION_ID },
+				JSON.stringify({ type: "chat", workspaceId, channelId: "C123", channelName: "alerts" }),
+				sealError,
+			)
+			const now = yield* Clock.currentTimeMillis
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AlertDestinations).values({
+						id: DESTINATION_ID,
+						orgId: ORG,
+						name: "Alerts channel",
+						type: "chat",
+						enabled: true,
+						configJson: {
+							summary: "Acme",
+							channelLabel: "#alerts",
+							chatConnector: "testchat",
+							chatWorkspaceId: workspaceId,
+						},
+						secretCiphertext: sealed.ciphertext,
+						secretIv: sealed.iv,
+						secretTag: sealed.tag,
+						createdAt: now,
+						updatedAt: now,
+						createdBy: "test",
+						updatedBy: "test",
+					}),
+				),
+			)
+			const dispatcher = yield* NotificationDispatcher
+			const first = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+			assert.deepInclude(first, { delivered: 1, failed: 0, skipped: 1 })
+			assert.strictEqual(first.destinations[0]?.skipped, true)
+			// Nothing was sent, so a second call asks the destination again instead of reading a ledger row.
+			yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+			assert.strictEqual(posts, 2)
+			const ledger = yield* database.execute((db) => db.run(PG.from(AlertDeliverySends).select()))
+			assert.deepStrictEqual(ledger, [])
 		}).pipe(Effect.provide(layer))
 	})
 })

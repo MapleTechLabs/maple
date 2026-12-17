@@ -1,9 +1,9 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Schema, Array as Arr } from "effect"
+import { Clock, Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { SmartAlertsShadowDecisions } from "@maple/db/tables"
-import { OrgId } from "@maple/domain/http"
+import { AlertDestinations, SmartAlertsShadowDecisions } from "@maple/db/tables"
+import { AlertDestinationId, OrgId, UserId } from "@maple/domain/http"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { queueOrgErasures } from "@maple/backend/services/org/org-erasure"
@@ -18,6 +18,36 @@ afterEach(() => cleanupTestDbs(trackedDbs))
 
 const ORG = Schema.decodeSync(OrgId)("org_shadow")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_other")
+const USER = Schema.decodeSync(UserId)("user_admin")
+const asDestinationId = Schema.decodeSync(AlertDestinationId)
+const PAGER = asDestinationId("00000000-0000-4000-8000-000000000001")
+const CHANNEL = asDestinationId("00000000-0000-4000-8000-000000000002")
+const THEIRS = asDestinationId("00000000-0000-4000-8000-000000000003")
+
+const addDestination = (orgId: OrgId, id: AlertDestinationId) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const now = yield* Clock.currentTimeMillis
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(AlertDestinations).values({
+					id,
+					orgId,
+					name: id,
+					type: "webhook",
+					enabled: true,
+					configJson: { url: "https://example.test/hook" },
+					secretCiphertext: "test",
+					secretIv: "test",
+					secretTag: "test",
+					createdAt: now,
+					updatedAt: now,
+					createdBy: "user_test",
+					updatedBy: "user_test",
+				}),
+			),
+		)
+	})
 
 // 2026-12-17T00:00:00Z, on a minute boundary.
 const NOW_MS = 1797465600000
@@ -308,6 +338,89 @@ describe("SmartAlertsShadowService", () => {
 					),
 					["checkout"],
 				)
+			}),
+		),
+	)
+
+	it.effect("has no destinations until settings are saved, then reads back what was saved", () =>
+		provide(
+			Effect.gen(function* () {
+				yield* TestClock.setTime(NOW_MS)
+				const service = yield* SmartAlertsShadowService
+				assert.deepStrictEqual(yield* service.settings(ORG), {
+					pageDestinationIds: [],
+					warningDestinationIds: [],
+					updatedAtMs: null,
+				})
+				yield* addDestination(ORG, PAGER)
+				yield* addDestination(ORG, CHANNEL)
+				const saved = yield* service.saveSettings(ORG, USER, {
+					pageDestinationIds: [PAGER, CHANNEL, PAGER],
+					warningDestinationIds: [CHANNEL],
+				})
+				assert.deepStrictEqual(saved, {
+					pageDestinationIds: [PAGER, CHANNEL],
+					warningDestinationIds: [CHANNEL],
+					updatedAtMs: NOW_MS,
+				})
+				assert.deepStrictEqual(yield* service.settings(ORG), saved)
+				// Another org reads its own, which is nothing.
+				assert.deepStrictEqual((yield* service.settings(OTHER_ORG)).pageDestinationIds, [])
+				// A second save replaces both lists.
+				yield* service.saveSettings(ORG, USER, { pageDestinationIds: [], warningDestinationIds: [] })
+				assert.deepStrictEqual((yield* service.settings(ORG)).pageDestinationIds, [])
+			}),
+		),
+	)
+
+	it.effect("refuses a destination the org does not have and keeps what was saved", () =>
+		provide(
+			Effect.gen(function* () {
+				const service = yield* SmartAlertsShadowService
+				yield* addDestination(ORG, PAGER)
+				yield* addDestination(OTHER_ORG, THEIRS)
+				yield* service.saveSettings(ORG, USER, {
+					pageDestinationIds: [PAGER],
+					warningDestinationIds: [],
+				})
+				const refused = yield* Effect.flip(
+					service.saveSettings(ORG, USER, {
+						pageDestinationIds: [PAGER],
+						warningDestinationIds: [THEIRS, CHANNEL],
+					}),
+				)
+				assert.strictEqual(
+					refused._tag,
+					"@maple/backend/services/alerts/SmartAlertsUnknownDestinationError",
+				)
+				if (refused._tag === "@maple/backend/services/alerts/SmartAlertsUnknownDestinationError")
+					assert.deepStrictEqual(refused.destinationIds, [THEIRS, CHANNEL])
+				assert.deepStrictEqual(yield* service.settings(ORG), {
+					...(yield* service.settings(ORG)),
+					pageDestinationIds: [PAGER],
+					warningDestinationIds: [],
+				})
+			}),
+		),
+	)
+
+	it.effect("leaves out a saved destination that was deleted since", () =>
+		provide(
+			Effect.gen(function* () {
+				const service = yield* SmartAlertsShadowService
+				yield* addDestination(ORG, PAGER)
+				yield* addDestination(ORG, CHANNEL)
+				yield* service.saveSettings(ORG, USER, {
+					pageDestinationIds: [PAGER, CHANNEL],
+					warningDestinationIds: [PAGER],
+				})
+				const database = yield* Database
+				yield* database.execute((db) =>
+					db.run(PG.deleteFrom(AlertDestinations).where(($) => [$.id.eq(PAGER)])),
+				)
+				const read = yield* service.settings(ORG)
+				assert.deepStrictEqual(read.pageDestinationIds, [CHANNEL])
+				assert.deepStrictEqual(read.warningDestinationIds, [])
 			}),
 		),
 	)

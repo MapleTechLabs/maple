@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Effect, Option, Redacted, DateTime, String as Str } from "effect"
+import { Array as Arr, Deferred, Effect, Fiber, Option, Redacted, DateTime, String as Str } from "effect"
+import { TestClock } from "effect/testing"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { shadowDirectory, shadowEligible } from "@maple/backend/services/org/shadow-directory"
 import { compileShadow } from "@maple/backend/services/warehouse/shadow-queries"
 import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
 import type { SmartAlertsShadowReport } from "@maple/backend/services/alerts/SmartAlertsShadowService"
-import { shadowHandler } from "./shadow-internal.http"
+import { SHADOW_NOTIFY_TIMEOUT, shadowHandler } from "./shadow-internal.http"
 
 const token = "independent-worker-token"
 const end = Math.floor(DateTime.toEpochMillis(DateTime.nowUnsafe()) / 60000) * 60 - 180
@@ -26,7 +27,9 @@ const harness = (
 	warehouseUnavailable = false,
 	configured = true,
 	storageUnavailable = false,
+	sendingUnavailable: boolean | "defect" = false,
 ) => {
+	const notified: string[] = []
 	const seen: string[] = []
 	const reports: Array<{ readonly orgId: string; readonly report: SmartAlertsShadowReport }> = []
 	let enabled = true
@@ -54,9 +57,17 @@ const harness = (
 				reports.push({ orgId, report: sent })
 				return { stored: sent.events.length }
 			}),
+		(orgId) =>
+			Effect.gen(function* () {
+				notified.push(orgId)
+				if (sendingUnavailable === "defect") return yield* Effect.die("private delivery details")
+				if (sendingUnavailable) return yield* Effect.fail("private delivery details")
+				return { sent: 1, failed: 0, expired: 0 }
+			}),
 	)
 	return {
 		seen,
+		notified,
 		reports,
 		disable: () => {
 			enabled = false
@@ -126,6 +137,38 @@ describe("internal shadow aggregates", () => {
 		expect((await h.send(request)).status).toBe(403)
 		expect(h.seen).toEqual(["org_a", "org_a"])
 	})
+	it("answers a stored report when its sends never finish, inside the worker's wait", async () => {
+		const response = await Effect.gen(function* () {
+			yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.nowUnsafe()))
+			const started = yield* Deferred.make<void>()
+			const handler = shadowHandler(
+				token,
+				{
+					page: () => Effect.succeed({ orgs: ["org_a"], next: null }),
+					allowed: () => Effect.succeed(true),
+				},
+				() => Effect.succeed({ rows: [] }),
+				() => Effect.succeed({ stored: 2 }),
+				() => Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
+			)
+			const pending = yield* Effect.forkChild(
+				handler(
+					HttpServerRequest.fromWeb(
+						new Request("https://api.localhost/api/internal/smart-alerts", {
+							method: "POST",
+							headers: { authorization: "Bearer " + token },
+							body: JSON.stringify(report),
+						}),
+					),
+				),
+			)
+			yield* Deferred.await(started)
+			yield* TestClock.adjust(SHADOW_NOTIFY_TIMEOUT)
+			return HttpServerResponse.toWeb(yield* Fiber.join(pending))
+		}).pipe(Effect.provide(TestClock.layer()), Effect.runPromise)
+		expect(response.status).toBe(200)
+		expect(await response.json()).toEqual({ stored: 2 })
+	})
 	it("opens no span for a read, a report or anything below them", async () => {
 		const { spans, tracer } = makeRecordingTracer()
 		const handler = shadowHandler(
@@ -138,6 +181,10 @@ describe("internal shadow aggregates", () => {
 			() => Effect.succeed({ rows: [] }).pipe(Effect.withSpan("SmartAlerts.read")),
 			() =>
 				Effect.succeed({ stored: 2 }).pipe(Effect.withSpan("SmartAlertsShadowService.recordReport")),
+			() =>
+				Effect.succeed({ sent: 1, failed: 0, expired: 0 }).pipe(
+					Effect.withSpan("SmartAlertsNotifier.notifyPending"),
+				),
 		)
 		const send = (body: unknown) =>
 			handler(
@@ -211,6 +258,28 @@ describe("internal shadow aggregates", () => {
 		h.disable()
 		expect((await h.send(report)).status).toBe(403)
 		expect(h.reports).toEqual([])
+	})
+	it("sends what is unsent after each stored report, and a failed send still stores the report", async () => {
+		const h = harness()
+		expect((await h.send(report)).status).toBe(200)
+		expect((await h.send({ ...report, events: [] })).status).toBe(200)
+		// A report with nothing new is the retry for one whose send failed.
+		expect(h.notified).toEqual(["org_a", "org_a"])
+		const failing = harness(token, false, true, false, true)
+		const response = await failing.send(report)
+		expect(response.status).toBe(200)
+		expect(await response.json()).toEqual({ stored: 2 })
+		expect(failing.reports).toHaveLength(1)
+		// A bug in sending is no different: the report is stored and the worker is not told to retry.
+		const broken = await harness(token, false, true, false, "defect").send(report)
+		expect(broken.status).toBe(200)
+		expect(await broken.json()).toEqual({ stored: 2 })
+		// Nothing is stored for a refused report, so nothing is sent for it either.
+		const refused = harness()
+		expect((await refused.send({ ...report, org: "org_b" })).status).toBe(403)
+		const unstored = harness(token, false, true, true)
+		expect((await unstored.send(report)).status).toBe(503)
+		expect([...refused.notified, ...unstored.notified]).toEqual([])
 	})
 	it("returns a generic 503 when a report cannot be stored", async () => {
 		const response = await harness(token, false, true, true).send(report)
