@@ -155,6 +155,52 @@ describe("searchLogs", () => {
 		}),
 	)
 
+	it.effect("names an event by its event name and leaves an ordinary log without one", () =>
+		Effect.gen(function* () {
+			const base = {
+				timestamp: "2026-04-01 10:00:00",
+				exactTimestamp: "2026-04-01 10:00:00.000000000",
+				severityText: "INFO",
+				severityNumber: 9,
+				serviceName: "checkout",
+				traceId: "",
+				spanId: "",
+				resourceAttributes: "{}",
+			}
+			const page: ReadonlyArray<unknown> = [
+				{
+					...base,
+					body: "",
+					recordIdentity: "r1",
+					logAttributes: JSON.stringify({
+						"event.name": "checkout.order.placed",
+						"order.id": "o1",
+					}),
+				},
+				{ ...base, body: "GET /cart 200", recordIdentity: "r2", logAttributes: "{}" },
+				// An empty name is an ordinary log: the gateway writes no attribute for it.
+				{ ...base, body: "tick", recordIdentity: "r3", logAttributes: '{"event.name":""}' },
+			]
+			const withPage: WarehouseExecutorApi = {
+				...makeMockExecutor({ pipeCalls: [] }),
+				query: (pipe: string) =>
+					Effect.succeed({
+						data: (pipe === "logs_count" ? [{ total: 3 }] : page) as ReadonlyArray<never>,
+					}),
+			}
+
+			const result = yield* searchLogs({ timeRange }).pipe(Effect.provide(makeLayer(withPage)))
+
+			assert.deepStrictEqual(
+				Arr.map(result.logs, (log) => log.eventName),
+				["checkout.order.placed", undefined, undefined],
+			)
+			assert.notProperty(result.logs[1], "eventName")
+			// The name is not a cause-bearing attribute: it does not leak into keyAttributes.
+			assert.deepStrictEqual(result.logs[0]?.keyAttributes, {})
+		}),
+	)
+
 	// A filter one query of a read drops makes its count, or one side of a comparison, a lie.
 	describe("every filter reaches every pipe of a log read", () => {
 		const filters = {

@@ -326,6 +326,78 @@ describe("inspect_span", () => {
 		})
 	})
 
+	describe("flags and what the SDK dropped", () => {
+		it("returns the flags decoded and each dropped count, and says the span is incomplete", () => {
+			const { output, text } = inspect(
+				found({
+					flags: 0x301,
+					droppedAttributesCount: 12,
+					droppedEventsCount: 0,
+					droppedLinksCount: 1,
+				}),
+			)
+			expect(output).toMatchObject({
+				flags: 0x301,
+				sampledFlag: true,
+				parentIsRemote: true,
+				droppedAttributesCount: 12,
+				droppedEventsCount: 0,
+				droppedLinksCount: 1,
+			})
+			expect(text).toContain("Flags: 0x301: W3C sampled flag set, parent span ran in another process")
+			expect(text).toContain("Dropped by SDK: 12 attributes, 1 link (the SDK cut them")
+		})
+
+		it("keeps a known zero as 0 and draws no dropped line for it", () => {
+			const { output, text } = inspect(
+				found({
+					flags: 0x100,
+					droppedAttributesCount: 0,
+					droppedEventsCount: 0,
+					droppedLinksCount: 0,
+				}),
+			)
+			expect(output).toMatchObject({
+				flags: 0x100,
+				sampledFlag: false,
+				parentIsRemote: false,
+				droppedAttributesCount: 0,
+				droppedEventsCount: 0,
+				droppedLinksCount: 0,
+			})
+			expect(text).toContain("Flags: 0x100: W3C sampled flag clear")
+			expect(text).not.toContain("another process")
+			expect(text).not.toContain("Dropped by SDK")
+		})
+
+		it("leaves every field out for a span stored before they were recorded", () => {
+			const { output, text } = inspect(
+				found({
+					flags: null,
+					droppedAttributesCount: null,
+					droppedEventsCount: null,
+					droppedLinksCount: null,
+				}),
+			)
+			expect(output).not.toHaveProperty("flags")
+			expect(output).not.toHaveProperty("sampledFlag")
+			expect(output).not.toHaveProperty("parentIsRemote")
+			expect(output).not.toHaveProperty("droppedAttributesCount")
+			expect(output).not.toHaveProperty("droppedEventsCount")
+			expect(output).not.toHaveProperty("droppedLinksCount")
+			expect(text).not.toContain("Flags")
+			expect(text).not.toContain("Dropped by SDK")
+		})
+
+		it("reads flags of 0 as an SDK that reports none: the value stays, no bit is claimed", () => {
+			const { output, text } = inspect(found({ flags: 0 }))
+			expect(output).toMatchObject({ flags: 0 })
+			expect(output).not.toHaveProperty("sampledFlag")
+			expect(output).not.toHaveProperty("parentIsRemote")
+			expect(text).not.toContain("Flags")
+		})
+	})
+
 	describe("where the span ran", () => {
 		it.each([
 			[

@@ -5,7 +5,7 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatNumber, logAttributeLines, toSecondTimestamp, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { searchLogs } from "@maple/query-engine/observability"
 import {
 	LOG_ATTRIBUTE_FIELDS,
@@ -35,7 +35,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 		name: "search_logs",
 		title: "Search Logs",
 		description:
-			"Individual log entries, newest first, filtered by service, environment, severity, body text, trace, span, event name, or any log or resource attribute (attribute_filters: k8s.pod.name, host.name, http.route). Cause-bearing attributes (log.error, error.*, exception.*) are shown under each entry; include_attributes shows the whole record. When the match is too large to read, use mine_log_patterns instead. inspect_trace shows the full trace behind an entry.",
+			"Individual log entries, newest first, filtered by service, environment, severity, body text, trace, span, event name, or any log or resource attribute (attribute_filters: k8s.pod.name, host.name, http.route). An entry that is an OTel event (a named, structured occurrence such as a checkout or a feature flag evaluation, sent with an event name) carries `eventName` and is shown with `event=<name>`; an ordinary log carries none. The name is read from the record itself, so entries of any age have it. Cause-bearing attributes (log.error, error.*, exception.*) are shown under each entry; include_attributes shows the whole record. When the match is too large to read, use mine_log_patterns instead. inspect_trace shows the full trace behind an entry.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),
@@ -133,6 +133,10 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 					body: l.body,
 					...(l.traceId ? { traceId: l.traceId } : undefined),
 					...(l.spanId ? { spanId: l.spanId } : undefined),
+					...Option.match(Option.fromUndefinedOr(l.eventName), {
+						onNone: () => undefined,
+						onSome: (eventName) => ({ eventName }),
+					}),
 					...(Rec.keys(l.keyAttributes).length > 0
 						? { keyAttributes: l.keyAttributes }
 						: undefined),
@@ -188,7 +192,9 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 						? ""
 						: `\n    resource:${logAttributeLines(log.resourceAttributes, "      ")}`
 				const body = untrustedText(log.body, fullRecords ? FULL_BODY_CHARS : 120)
-				return `${marker} ${time} [${Str.padEnd(5)(log.severityText)}] ${log.serviceName}: ${body}${ref}${attrs}${resource}`
+				// An event is named before its body, which is often empty or generic on one.
+				const event = log.eventName === undefined ? "" : `event=${untrustedText(log.eventName, 120)} `
+				return `${marker} ${time} [${Str.padEnd(5)(log.severityText)}] ${log.serviceName}: ${event}${body}${ref}${attrs}${resource}`
 			})
 			const pagination = output.pagination
 			const nextOffset = pagination?.nextOffset
