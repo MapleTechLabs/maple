@@ -96,12 +96,18 @@ describe("OTel table notes", () => {
 		)
 		expect(Arr.filter(columns, (name) => !Str.includes(`\`${name}\``)(notesOf(table)))).toEqual([])
 		expect(notesOf(table)).toContain("NULL is unknown")
+		// A cluster below the migration has no such column: the note must not pass that off as NULL.
+		expect(notesOf(table)).toContain("exist from migration 0085 (Maple Local schema v77)")
 	})
 
 	it("says what a log's two times mean", () => {
 		expect(typeOf("logs", "EventName")).toBe("LowCardinality(String)")
 		expect(notesOf("logs")).toContain("`Timestamp` is when the event happened")
 		expect(notesOf("logs")).toContain("`ObservedTimestamp` (Nullable DateTime64) is when")
+		// Subtracting two DateTime64 values fails before ClickHouse 25.1.
+		expect(notesOf("logs")).toContain("`dateDiff('nanosecond', Timestamp, ObservedTimestamp)`")
+		expect(notesOf("logs")).not.toContain("ObservedTimestamp - Timestamp")
+		expect(notesOf("logs")).toContain("Read the event name as `LogAttributes['event.name']` there")
 	})
 
 	it("explains the exemplar arrays on every table that has them, with that table in the example", () => {
