@@ -146,20 +146,20 @@ type Outcome = Pick<SmartAlertsNotifyResult, "sent" | "failed">
 const NOT_SENT: Outcome = { sent: 0, failed: 0 }
 const REFUSED: Outcome = { sent: 0, failed: 1 }
 
-/** How a send ended, for its span: who took it, if anyone. */
-const sendOutcome = (
+/**
+ * How a send ended, for its span. `no_destination` is a destination deleted or switched off after
+ * the pass read the settings: it neither took the decision nor chose to skip it.
+ */
+export const sendOutcome = (
 	answer: Option.Option<{ readonly delivered: number; readonly failed: number; readonly skipped?: number }>,
-): "timeout" | "delivered" | "partial" | "failed" | "skipped" =>
+): "timeout" | "delivered" | "partial" | "failed" | "skipped" | "no_destination" =>
 	Option.match(answer, {
 		onNone: () => "timeout",
-		onSome: ({ delivered, failed, skipped }) =>
-			Num.subtract(delivered, skipped ?? 0) === 0
-				? failed === 0
-					? "skipped"
-					: "failed"
-				: failed === 0
-					? "delivered"
-					: "partial",
+		onSome: ({ delivered, failed, skipped = 0 }) => {
+			if (Num.subtract(delivered, skipped) > 0) return failed === 0 ? "delivered" : "partial"
+			if (failed > 0) return "failed"
+			return skipped > 0 ? "skipped" : "no_destination"
+		},
 	})
 
 /** A service's decisions in the order they happened, a page ahead of an update of the same minute. */

@@ -34,6 +34,7 @@ import {
 	SMART_ALERTS_NOTIFY_LEASE_MS,
 	SMART_ALERTS_NOTIFY_WINDOW_MS,
 	SmartAlertsNotifier,
+	sendOutcome,
 	smartAlertsNotification,
 } from "./SmartAlertsNotifier"
 import { SmartAlertsShadowService, type SmartAlertsShadowReportEvent } from "./SmartAlertsShadowService"
@@ -411,6 +412,19 @@ describe("SmartAlertsNotifier", () => {
 				["delivered", "delivered"],
 			)
 		}).pipe(Effect.provide(layer))
+	})
+
+	it("names how a send ended, and tells a destination that is gone from one that skipped", () => {
+		const outcomeOf = (delivered: number, failed: number, skipped: number) =>
+			sendOutcome(Option.some({ delivered, failed, skipped }))
+		assert.strictEqual(sendOutcome(Option.none()), "timeout")
+		assert.strictEqual(sendOutcome(Option.some({ delivered: 2, failed: 0 })), "delivered")
+		assert.strictEqual(outcomeOf(1, 1, 0), "partial")
+		assert.strictEqual(outcomeOf(0, 1, 0), "failed")
+		assert.strictEqual(outcomeOf(1, 0, 1), "skipped")
+		assert.strictEqual(outcomeOf(1, 1, 1), "failed")
+		// Deleted or switched off after the settings were read: the page reached nobody.
+		assert.strictEqual(outcomeOf(0, 0, 0), "no_destination")
 	})
 
 	it.effect("sends each decision once when two passes run at the same time", () => {
