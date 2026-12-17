@@ -10,8 +10,8 @@
  *   - write side: `service_map_db_query_shapes_hourly_mv` (this package)
  *   - read side:  `serviceDb*SQL` builders (packages/query-engine, raw branch)
  *
- * This file deliberately has NO imports (plain strings only) so pulling it into
- * the query-engine / web / cli bundles does not drag in the Tinybird SDK.
+ * This file deliberately imports nothing but `effect` (plain strings only) so pulling
+ * it into the query-engine / web / cli bundles does not drag in the Tinybird SDK.
  *
  * OTEL database semantic-convention note: the query shape lives in *attributes*,
  * and a conformant DB-client span name already IS `db.query.summary`
@@ -23,9 +23,69 @@
  * directly, so they're only valid in a scope where those columns are present.
  */
 
-/** `db.system.name` (stable semconv) with `db.system` (legacy) fallback. */
-export const DB_SYSTEM_ATTR_SQL =
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+
+/**
+ * `db.system.name` (stable semconv) with `db.system` (legacy) fallback, as the span spells it.
+ * For presence checks; a node's identity is the canonical `DB_SYSTEM_ATTR_SQL`.
+ */
+export const DB_SYSTEM_RAW_ATTR_SQL =
 	"coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])"
+
+/**
+ * Spellings of one database system, keyed by the alias, valued by the current `db.system.name`
+ * value. The stable database semconv renamed these, and an SDK moves from one to the other release
+ * by release, so without the alias one database is two service-map nodes for as long as a fleet
+ * runs both. `postgres` and `sqlserver` are not registry values; drivers send them anyway.
+ */
+export const DB_SYSTEM_ALIASES = {
+	postgres: "postgresql",
+	mssql: "microsoft.sql_server",
+	sqlserver: "microsoft.sql_server",
+	oracle: "oracle.db",
+	db2: "ibm.db2",
+	informix: "ibm.informix",
+	netezza: "ibm.netezza",
+	hanadb: "sap.hana",
+	maxdb: "sap.maxdb",
+	dynamodb: "aws.dynamodb",
+	redshift: "aws.redshift",
+	cosmosdb: "azure.cosmosdb",
+	spanner: "gcp.spanner",
+	intersystems_cache: "intersystems.cache",
+	adabas: "softwareag.adabas",
+	ingres: "actian.ingres",
+	firebird: "firebirdsql",
+	h2: "h2database",
+} as const
+
+const DB_SYSTEM_ALIAS_ENTRIES = Rec.toEntries(DB_SYSTEM_ALIASES)
+
+const sqlStringList = (values: ReadonlyArray<string>) =>
+	`[${Arr.join(
+		Arr.map(values, (value) => `'${value}'`),
+		", ",
+	)}]`
+
+/**
+ * One value per database system: lowercased, then an alias mapped to its current name. Applied
+ * where the rollups are written and again where they are read, so rows stored under an alias
+ * before the views aliased them land on the same node.
+ */
+export const canonicalDbSystemSql = (system: string): string =>
+	`transform(lower(${system}), ${sqlStringList(Arr.map(DB_SYSTEM_ALIAS_ENTRIES, ([alias]) => alias))}, ${sqlStringList(Arr.map(DB_SYSTEM_ALIAS_ENTRIES, ([, current]) => current))})`
+
+/** `canonicalDbSystemSql` for a value held in TypeScript, such as a filter a caller passes. */
+export const canonicalDbSystem = (system: string): string => {
+	const lowered = Str.toLowerCase(system)
+	return Option.match(
+		Arr.findFirst(DB_SYSTEM_ALIAS_ENTRIES, ([alias]) => alias === lowered),
+		{ onNone: () => lowered, onSome: ([, current]) => current },
+	)
+}
+
+/** The canonical database system of a span: the identity every database rollup is keyed on. */
+export const DB_SYSTEM_ATTR_SQL = canonicalDbSystemSql(DB_SYSTEM_RAW_ATTR_SQL)
 
 /**
  * Sentinel `db.namespace` value for a database reached through Cloudflare

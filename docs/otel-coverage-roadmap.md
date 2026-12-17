@@ -344,7 +344,8 @@ One schema change came out of the wave and waits for the train: #3399 wants a
 Decisions taken on 2026-12-13, for the waves that follow:
 
 - `target_info` ships with the full-scan read (#3374). The rollup that replaces it is a wave 2
-  migration.
+  migration: `metric_resources`, in migration b below. Hours from before it went live still read
+  the raw points.
 - L7, errors from logs: a log with a known severity below ERROR is skipped, and the error-rate
   numerator stays spans only.
 - T18 and L5, typed attributes: the composite text changes in place for new rows behind a gateway
@@ -370,6 +371,23 @@ wire each one into the dashboard and the tools.
 
 About six migration PRs and ten consumer lanes, run four at a time because each waits on its
 migration.
+
+Lane c, built 2026-12-14: `trace_index` gained a span count and a root marker, and `span_links`
+answers the linked-from lookup. The query engine lists rootless traces and marks them (T10), sorts
+and filters the grouped trace list by span count (T15), counts traces by root state as a facet, and
+has `linkedFrom` (T1 reverse lookup). Still open for the consumer lanes: the trace list column,
+filter and rootless marker, the span panel's "linked from" section, and the tool parameters. Rows
+written before the deploy carry no count or marker; see "Span count and the root marker" in
+`docs/warehouse-rollups.md`.
+
+Migration b (ClickHouse migration 0084) covers M3, M8, R6 and the `target_info` rollup; M12 is the
+gateway's and has its own lane. What it leaves to the consumer lanes: the metric page badge and
+`list_metrics` read `Observability.metricTemporality` and `listMetricsWithTemporalityQuery`;
+`explore_attributes` still answers a log's resource scope with a note instead of the read, and
+its metrics note still says labels come from sum metrics only; the PromQL label endpoints still
+read resource keys from the trace-fed scope. Nothing is backfilled: hours from before the deploy
+hold no temporality, sum labels only and trace resources only, and each read falls back for them
+(`docs/warehouse-rollups.md`).
 
 ### Wave 3: projects, each with its own plan
 

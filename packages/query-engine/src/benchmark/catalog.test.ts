@@ -353,7 +353,6 @@ const EXEMPT_BUILDERS: ReadonlySet<string> = new Set([
 	// pipe: swept via pipeFixtures / querySpecFixtures (pipe-dispatch.ts, runtime lowering)
 	"attribute-keys/attributeKeysQuery",
 	"attribute-keys/spanAttributeValuesQuery",
-	"attribute-keys/resourceAttributeValuesQuery",
 	"attribute-keys/logAttributeValuesQuery",
 	"attribute-keys/metricScopedAttributeKeysQuery",
 	"attribute-keys/metricScopedAttributeValuesQuery",

@@ -147,6 +147,9 @@ export const TABLE_DELETE_PLAN = {
 	logs: raw("Timestamp"),
 	logs_aggregates_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE }),
 	metric_catalog: derived("Hour", { env: null }),
+	// Namespace and environment are in its resource map, which a merging engine cannot be filtered
+	// on: those deletes recompute it from the raw points, and the two key rollups it feeds after it.
+	metric_resources: derived("Bucket", { env: null }),
 	metrics_exponential_histogram: raw("TimeUnix"),
 	metrics_gauge: raw("TimeUnix"),
 	metrics_histogram: raw("TimeUnix"),
@@ -188,6 +191,8 @@ export const TABLE_DELETE_PLAN = {
 	source_usage_hourly: unkeyed("Hour"),
 	session_replay_events: { strategy: "excluded", reason: SESSION_DATA },
 	session_replays: { strategy: "excluded", reason: SESSION_DATA },
+	// Keyed by the linking span's service: a link stays until the span that carries it goes.
+	span_links: derived("Timestamp", { env: null }),
 	span_metrics_calls_hourly: derived("Hour", { env: null }),
 	trace_facets_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE }),
 	trace_index: derived("Bucket", { env: null }),

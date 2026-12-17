@@ -16,7 +16,14 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import type { Table } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
-import { inServiceMapSpans, inTraces, paramTraceWindow, orgIdParam, utcSecondsParam } from "../tables"
+import {
+	inServiceMapSpans,
+	inTraces,
+	paramTraceWindow,
+	orgIdParam,
+	traceIndexBucketBounds,
+	utcSecondsParam,
+} from "../tables"
 import {
 	deploymentEnvExpr,
 	httpRequestMethodExpr,
@@ -1747,7 +1754,9 @@ export interface TraceListOpts extends TracesQueryOpts {
 	 * `traceId`). Composite because root timestamps are not unique: a bare
 	 * `Timestamp < cursor` silently drops every trace sharing the boundary
 	 * timestamp. Strictly preferred over `offset` for deep pagination.
-	 * Only valid with the default `timestamp` sort.
+	 * Only valid with the default `timestamp` sort, and ignored by the index-paged
+	 * list (`traceListReadsIndex`), which pages by `offset`: its order key has
+	 * nanoseconds a `DateTime.Utc` cursor cannot carry.
 	 */
 	cursor?: { timestamp: DateTime.Utc; traceId: string } | undefined
 	/**
@@ -1756,8 +1765,72 @@ export interface TraceListOpts extends TracesQueryOpts {
 	 * while pagination must be decided in stage 1 over `traces`. For a root the
 	 * two agree except when a child outlives its parent.
 	 */
-	sortBy?: TracesListSortKey | undefined
+	sortBy?: TraceListSortKey | undefined
 	sortDir?: TracesListSortDir | undefined
+	/**
+	 * Which traces to list by whether their root span is stored. `stored` (the default) is the
+	 * roots-only list; `missing` lists traces with no stored root, `any` lists both. Anything
+	 * but the default pages over `trace_index` (see `traceListReadsIndex`).
+	 */
+	root?: TraceListRoot | undefined
+	/** Only traces with at least / at most this many spans. Pages over `trace_index`. */
+	minSpanCount?: number | undefined
+	maxSpanCount?: number | undefined
+}
+
+export type TraceListRoot = "stored" | "missing" | "any"
+/** `spanCount` sorts by the trace's span count and pages over `trace_index`. */
+export type TraceListSortKey = TracesListSortKey | "spanCount"
+
+/**
+ * Whether `traceListQuery` pages over `trace_index` instead of root spans. The index is sorted
+ * by trace id, not time, so this page groups every index row of the padded window: it costs
+ * more than the default list and grows with the window, which is why it is opt-in.
+ */
+export function traceListReadsIndex(opts: TraceListOpts): boolean {
+	return (
+		(opts.root !== undefined && opts.root !== "stored") ||
+		opts.minSpanCount != null ||
+		opts.maxSpanCount != null ||
+		opts.sortBy === "spanCount"
+	)
+}
+
+const hasValues = (values: ReadonlyArray<unknown> | undefined) => values !== undefined && values.length > 0
+
+/** The filters of `opts` that describe the root span, by name. Service filters are not among them. */
+const rootSpanFilters = (opts: TraceListOpts): ReadonlyArray<string> => {
+	const named: ReadonlyArray<readonly [string, boolean]> = [
+		["spanName", opts.spanName !== undefined || hasValues(opts.spanNames)],
+		["excludedSpanNames", hasValues(opts.excludedSpanNames)],
+		["statusCode", opts.statusCode !== undefined],
+		// Tri-state: `false` keeps the roots that did not error (`errorsOnlyCondition`).
+		["errorsOnly", opts.errorsOnly !== undefined],
+		["minDurationMs", opts.minDurationMs != null],
+		["maxDurationMs", opts.maxDurationMs != null],
+		["environments", hasValues(opts.environments)],
+		["excludedEnvironments", hasValues(opts.excludedEnvironments)],
+		["namespaces", hasValues(opts.namespaces)],
+		["excludedNamespaces", hasValues(opts.excludedNamespaces)],
+		["commitShas", hasValues(opts.commitShas)],
+		["excludedCommitShas", hasValues(opts.excludedCommitShas)],
+		["attributeFilters", hasValues(opts.attributeFilters)],
+		["resourceAttributeFilters", hasValues(opts.resourceAttributeFilters)],
+	]
+	return Arr.map(
+		Arr.filter(named, ([, set]) => set),
+		([name]) => name,
+	)
+}
+
+/**
+ * The filters of `opts` an index-paged list of `missing` or `any` traces cannot apply: they
+ * describe the root span, and a rootless trace has none. Service filters are not listed, they
+ * match any span of the trace there. Empty when every filter applies.
+ */
+export function traceListRootOnlyFilters(opts: TraceListOpts): ReadonlyArray<string> {
+	if (!traceListReadsIndex(opts) || opts.root === undefined || opts.root === "stored") return []
+	return rootSpanFilters(opts)
 }
 
 // `arraySort` / `arrayPushFront` / `arrayDistinct` come from the builder now:
@@ -1931,60 +2004,72 @@ export function traceListQuery(opts: TraceListOpts) {
 	const sortBy = opts.sortBy ?? "timestamp"
 	const sortDir = opts.sortDir ?? "desc"
 
-	// An IIFE per arm rather than a `let` widened to `CHQuery<any, any, any>`:
-	// the two stage-1 pages read different tables but the same three columns, and
-	// inferring their union keeps the splice below typed.
+	// The root spans the filters select, over `trace_list_mv` when it can express them.
+	// One function per table rather than a `let` widened to `CHQuery<any, any, any>`:
+	// both read the same three columns, and inferring their union keeps the splices typed.
 	const pagesOverMv = canUseTraceListMvStage1(opts)
-	const pageQuery = pagesOverMv
-		? (() => {
-				// `trace_list_mv` is sorted `(OrgId, Timestamp, TraceId)`, so this pages
-				// read-in-order instead of scanning the window. Its Timestamp is
-				// second-granularity (`toDateTime`): the column's codec floors the
-				// stage-2 `startTime` cursor to the second, and the `(ts, traceId)` tuple
-				// ordering is what keeps pages disjoint despite the truncation ties.
-				const secCursor = cursor
-				const mvBase = from(Datasources.traceListMv)
-					.select(($) => ({ traceId: $.TraceId, ts: $.Timestamp, d: $.Duration }))
-					.where(($) => [
-						...traceListMvWhereConditions($, opts),
-						secCursor
-							? $.Timestamp.lt(secCursor.timestamp).or(
-									$.Timestamp.eq(secCursor.timestamp).and($.TraceId.lt(secCursor.traceId)),
-								)
-							: undefined,
-					])
-				let page = (
-					sortBy === "durationMs"
-						? mvBase.orderBy(["d", sortDir], ["ts", sortDir], ["traceId", "desc"])
-						: mvBase.orderBy(["ts", sortDir], ["traceId", "desc"])
-				).limit(limit)
-				if (offset > 0) {
-					page = page.offset(offset)
-				}
-				return page
-			})()
-		: (() => {
-				const pageBase = from(Datasources.traces)
-					.select(($) => ({ traceId: $.TraceId, ts: $.Timestamp, d: $.Duration }))
-					.where(($) => [
-						...buildWhereConditions($, opts),
-						$.ParentSpanId.eq(""),
-						cursor
-							? $.Timestamp.lt(cursor.timestamp).or(
-									$.Timestamp.eq(cursor.timestamp).and($.TraceId.lt(cursor.traceId)),
-								)
-							: undefined,
-					])
-				let page = (
-					sortBy === "durationMs"
-						? pageBase.orderBy(["d", sortDir], ["ts", sortDir], ["traceId", "desc"])
-						: pageBase.orderBy(["ts", sortDir], ["traceId", "desc"])
-				).limit(limit)
-				if (offset > 0) {
-					page = page.offset(offset)
-				}
-				return page
-			})()
+	const mvRoots = (at: TraceListOpts["cursor"]) =>
+		// `trace_list_mv` is sorted `(OrgId, Timestamp, TraceId)`, so this pages
+		// read-in-order instead of scanning the window. Its Timestamp is
+		// second-granularity (`toDateTime`): the column's codec floors the
+		// stage-2 `startTime` cursor to the second, and the `(ts, traceId)` tuple
+		// ordering is what keeps pages disjoint despite the truncation ties.
+		from(Datasources.traceListMv)
+			.select(($) => ({ traceId: $.TraceId, ts: $.Timestamp, d: $.Duration }))
+			.where(($) => [
+				...traceListMvWhereConditions($, opts),
+				at
+					? $.Timestamp.lt(at.timestamp).or(
+							$.Timestamp.eq(at.timestamp).and($.TraceId.lt(at.traceId)),
+						)
+					: undefined,
+			])
+	const rawRoots = (at: TraceListOpts["cursor"]) =>
+		from(Datasources.traces)
+			.select(($) => ({ traceId: $.TraceId, ts: $.Timestamp, d: $.Duration }))
+			.where(($) => [
+				...buildWhereConditions($, opts),
+				$.ParentSpanId.eq(""),
+				at
+					? $.Timestamp.lt(at.timestamp).or(
+							$.Timestamp.eq(at.timestamp).and($.TraceId.lt(at.traceId)),
+						)
+					: undefined,
+			])
+
+	const overIndex = traceListReadsIndex(opts)
+	const pageQuery = overIndex
+		? traceIndexPage(opts, () =>
+				subqueryCond(
+					pagesOverMv ? mvRoots(undefined) : rawRoots(undefined),
+					(sql) => `TraceId IN (SELECT traceId FROM (${sql}))`,
+				),
+			)
+		: pagesOverMv
+			? (() => {
+					const mvBase = mvRoots(cursor)
+					let page = (
+						sortBy === "durationMs"
+							? mvBase.orderBy(["d", sortDir], ["ts", sortDir], ["traceId", "desc"])
+							: mvBase.orderBy(["ts", sortDir], ["traceId", "desc"])
+					).limit(limit)
+					if (offset > 0) {
+						page = page.offset(offset)
+					}
+					return page
+				})()
+			: (() => {
+					const pageBase = rawRoots(cursor)
+					let page = (
+						sortBy === "durationMs"
+							? pageBase.orderBy(["d", sortDir], ["ts", sortDir], ["traceId", "desc"])
+							: pageBase.orderBy(["ts", sortDir], ["traceId", "desc"])
+					).limit(limit)
+					if (offset > 0) {
+						page = page.offset(offset)
+					}
+					return page
+				})()
 
 	// Lexicographic tuple ordering: true root first, earliest span as the
 	// tiebreaker for the (malformed) traces that ship no root at all.
@@ -1995,7 +2080,8 @@ export function traceListQuery(opts: TraceListOpts) {
 			const rootServiceName = argMin($.ServiceName, rootOrder)
 			const startNanos = CH.toUnixTimestamp64Nano($.Timestamp)
 			const endNanos = CH.max_(startNanos.add(CH.toInt64($.Duration)))
-			const startTime = argMin($.Timestamp, rootOrder)
+			// The index page orders by the first stored span, so its rows report that instant.
+			const startTime = overIndex ? CH.min_($.Timestamp) : argMin($.Timestamp, rootOrder)
 			return {
 				traceId: $.TraceId,
 				startTime,
@@ -2023,6 +2109,9 @@ export function traceListQuery(opts: TraceListOpts) {
 				// Root-scoped, matching the `errorsOnly` filter stage 1 applies and
 				// the sidebar's trace_list_mv error count — not "any span errored".
 				hasError: CH.if_(argMin($.StatusCode, rootOrder).eq("Error"), CH.lit(1), CH.lit(0)),
+				// 1 when no root span is stored: the `root*` fields then describe the earliest span.
+				// Counted from the spans read here, so it also holds for rows the index cannot mark.
+				rootless: CH.if_(CH.countIf($.ParentSpanId.eq("")).eq(0), CH.lit(1), CH.lit(0)),
 			}
 		})
 		.where(($) => [
@@ -2046,14 +2135,80 @@ export function traceListQuery(opts: TraceListOpts) {
 	// The page must come back in stage 1's order, or its last row is not the
 	// stage-1 cut and the next cursor repeats traces. The MV pages whole seconds
 	// by TraceId, so within a second this orders by TraceId, not nanoseconds.
-	const startKey = pagesOverMv ? "startSecond" : "startTime"
-	return (
-		sortBy === "durationMs"
+	const startKey = pagesOverMv && !overIndex ? "startSecond" : "startTime"
+	const ordered = overIndex
+		? sortBy === "spanCount"
+			? aggregated.orderBy(["spanCount", sortDir], ["startTime", "desc"], ["traceId", "desc"])
+			: aggregated.orderBy(["startTime", sortDir], ["traceId", "desc"])
+		: sortBy === "durationMs"
 			? aggregated.orderBy(["rootDurationMicros", sortDir], [startKey, sortDir], ["traceId", "desc"])
 			: aggregated.orderBy([startKey, sortDir], ["traceId", "desc"])
-	)
-		.limit(limit)
-		.format("JSON")
+	return ordered.limit(limit).format("JSON")
+}
+
+/** Whether `opts` narrows the list by anything a root span answers. */
+const hasRootFilters = (opts: TraceListOpts): boolean =>
+	opts.serviceName !== undefined ||
+	hasValues(opts.serviceNames) ||
+	hasValues(opts.excludedServiceNames) ||
+	rootSpanFilters(opts).length > 0
+
+/** A trace of `trace_index` has a span of one of the services `opts` names, and none it excludes. */
+const indexServiceConditions = (
+	$: ColumnAccessor<typeof Datasources.traceIndex.columns>,
+	opts: TracesBaseWhereOpts,
+): Array<CH.Condition | undefined> => [
+	CH.when(inclusionValues(opts.serviceName, opts.serviceNames), (v: readonly string[]) =>
+		CH.countIf(matchOrIn($.ServiceName, v, opts.matchModes?.serviceName === "contains")).gt(0),
+	),
+	CH.when(Arr.isReadonlyArrayNonEmpty(opts.excludedServiceNames ?? []), () =>
+		CH.countIf(CH.inList($.ServiceName, opts.excludedServiceNames ?? [])).eq(0),
+	),
+]
+
+/**
+ * Stage 1 of `traceListQuery` over `trace_index`: one row per trace whose first stored span starts
+ * in the window. A trace with a row from before the measures existed (`AllSpansCounted = 0`) is
+ * skipped whenever the page depends on its count or its root. `roots` applies root span filters.
+ */
+function traceIndexPage<Q>(opts: TraceListOpts, roots: () => CH.Condition<Q>) {
+	const root = opts.root ?? "stored"
+	const sortBy = opts.sortBy ?? "timestamp"
+	const sortDir = opts.sortDir ?? "desc"
+	const offset = opts.offset ?? 0
+	const dependsOnCounts = root !== "any" || opts.minSpanCount != null || opts.maxSpanCount != null
+	const page = from(Datasources.traceIndex)
+		.select(($) => ({
+			traceId: $.TraceId,
+			ts: CH.min_($.MinTimestamp),
+			spans: CH.sum($.SpanCount),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			...traceIndexBucketBounds($.Bucket, paddedTraceWindow),
+			root === "stored" && hasRootFilters(opts) ? roots() : undefined,
+		])
+		.groupBy("traceId")
+		.having(($) => {
+			const ts = CH.min_($.MinTimestamp)
+			const spans = CH.sum($.SpanCount)
+			return [
+				ts.gte(utcSecondsParam("startTime")),
+				ts.lte(utcSecondsParam("endTime")),
+				dependsOnCounts || sortBy === "spanCount" ? CH.min_($.AllSpansCounted).eq(1) : undefined,
+				root === "stored" ? CH.max_($.HasRoot).eq(1) : undefined,
+				root === "missing" ? CH.max_($.HasRoot).eq(0) : undefined,
+				opts.minSpanCount != null ? spans.gte(opts.minSpanCount) : undefined,
+				opts.maxSpanCount != null ? spans.lte(opts.maxSpanCount) : undefined,
+				...(root === "stored" ? [] : indexServiceConditions($, opts)),
+			]
+		})
+	const ordered = (
+		sortBy === "spanCount"
+			? page.orderBy(["spans", sortDir], ["ts", "desc"], ["traceId", "desc"])
+			: page.orderBy(["ts", sortDir], ["traceId", "desc"])
+	).limit(opts.limit ?? 25)
+	return offset > 0 ? ordered.offset(offset) : ordered
 }
 
 export interface TraceServicesByTraceIdsOpts {
@@ -2131,5 +2286,77 @@ export function traceSpanStatsByTraceIdsQuery(opts: TraceSpanStatsByTraceIdsOpts
 		])
 		.groupBy("traceId")
 		.limit(opts.traceIds.length)
+		.format("JSON")
+}
+
+export interface TraceRootFacetOpts extends Pick<
+	TracesBaseWhereOpts,
+	"serviceName" | "serviceNames" | "excludedServiceNames" | "matchModes"
+> {}
+
+/**
+ * Traces of the window by root state: `stored`, `missing`, or `unknown` when one of the trace's
+ * index rows predates the measures. A trace is counted where its first stored span starts.
+ */
+export function traceRootFacetQuery(opts: TraceRootFacetOpts) {
+	const perTrace = from(Datasources.traceIndex)
+		.select(($) => ({
+			traceId: $.TraceId,
+			root: CH.multiIf(
+				[
+					[CH.min_($.AllSpansCounted).eq(0), CH.lit("unknown")],
+					[CH.max_($.HasRoot).eq(1), CH.lit("stored")],
+				],
+				CH.lit("missing"),
+			),
+		}))
+		.where(($) => [$.OrgId.eq(orgIdParam), ...traceIndexBucketBounds($.Bucket, paddedTraceWindow)])
+		.groupBy("traceId")
+		.having(($) => [
+			CH.min_($.MinTimestamp).gte(utcSecondsParam("startTime")),
+			CH.min_($.MinTimestamp).lte(utcSecondsParam("endTime")),
+			...indexServiceConditions($, opts),
+		])
+	return T.fromQuery(perTrace, "trace_roots")
+		.select(($) => ({ name: $.root, count: CH.count() }))
+		.groupBy("name")
+		.orderBy(["count", "desc"], ["name", "asc"])
+		.format("JSON")
+}
+
+export interface SpanLinkedFromOpts {
+	/** The trace the links point at. */
+	readonly traceId: string
+	/** Only links that point at this span of it. */
+	readonly spanId?: string | undefined
+	readonly limit?: number | undefined
+}
+
+/**
+ * The spans whose links point at a trace (optionally one span of it), newest first. Reads
+ * `span_links`, sorted `(OrgId, LinkedTraceId, LinkedSpanId, Timestamp)`, so it seeks instead
+ * of scanning link arrays. `startTime`/`endTime` bound the linking span's start, not the
+ * linked trace's. `linkedSpanId` is empty when the link names the trace and no span of it.
+ */
+export function spanLinkedFromQuery(opts: SpanLinkedFromOpts) {
+	return from(Datasources.spanLinks)
+		.select(($) => ({
+			traceId: $.TraceId,
+			spanId: $.SpanId,
+			serviceName: $.ServiceName,
+			spanName: $.SpanName,
+			spanKind: $.SpanKind,
+			timestamp: $.Timestamp,
+			linkedSpanId: $.LinkedSpanId,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.LinkedTraceId.eq(opts.traceId),
+			CH.when(opts.spanId, (spanId: string) => $.LinkedSpanId.eq(spanId)),
+			$.Timestamp.gte(T.param.dateTime("startTime")),
+			$.Timestamp.lte(T.param.dateTime("endTime")),
+		])
+		.orderBy(["timestamp", "desc"], ["traceId", "asc"], ["spanId", "asc"])
+		.limit(opts.limit ?? 50)
 		.format("JSON")
 }

@@ -1489,6 +1489,52 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
+		// Rootless traces: stage 1 groups `trace_index`, service filters match any span.
+		module: "traces",
+		name: "traceListQuery",
+		label: "index-missing-root",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.traceListQuery({ root: "missing", serviceName: "api", rootOnly: false, limit: 25 }),
+				window,
+			),
+	},
+	{
+		// Span count sort and bounds over stored roots: the root filters narrow the index page.
+		module: "traces",
+		name: "traceListQuery",
+		label: "index-span-count",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.traceListQuery({
+					serviceName: "api",
+					rootOnly: false,
+					limit: 25,
+					offset: 25,
+					sortBy: "spanCount",
+					minSpanCount: 20,
+					maxSpanCount: 5000,
+				}),
+				window,
+			),
+	},
+	{
+		module: "traces",
+		name: "traceRootFacetQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.traceRootFacetQuery({ serviceName: "api" }), window),
+	},
+	{
+		module: "traces",
+		name: "spanLinkedFromQuery",
+		label: "one-span",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.spanLinkedFromQuery({ traceId: TRACE_ID, spanId: "00f067aa0ba902b7", limit: 51 }),
+				window,
+			),
+	},
+	{
 		// The unbounded fallback.
 		module: "errors",
 		name: "traceTimeProbeQuery",
@@ -1572,6 +1618,38 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 				}),
 			),
 	},
+	// The catalog with each metric's temporalities, and one metric's from its raw points for the
+	// hours written before the catalog column.
+	...Arr.map(
+		[
+			["org-wide", {}],
+			["one metric", { exactName: "http.server.request.duration", metricType: "histogram" }],
+		] as const,
+		([label, opts]): BuilderFixture => ({
+			module: "metrics",
+			name: "listMetricsWithTemporalityQuery",
+			label,
+			compile: () => CH.compileUnsafe(CH.listMetricsWithTemporalityQuery(opts), window),
+		}),
+	),
+	...Arr.map(
+		[
+			["sum", "sum", undefined, undefined],
+			["histogram of one service", "histogram", "api", undefined],
+			// 2026-01-01 11:00 to 12:00 UTC: the two hours the catalog could not name.
+			["sum, unknown hours only", "sum", undefined, { fromSec: 1767265200, toSec: 1767268800 }],
+		] as const,
+		([label, metricType, serviceName, unknownHours]): BuilderFixture => ({
+			module: "metrics",
+			name: "metricTemporalityRawQuery",
+			label,
+			compile: () =>
+				CH.compileUnsafe(CH.metricTemporalityRawQuery({ metricType, serviceName, unknownHours }), {
+					...window,
+					metricName: "http.server.request.duration",
+				}),
+		}),
+	),
 	// query_data's unit line: every unit a metric declared in range, newest first.
 	...Arr.map(
 		[
@@ -3745,6 +3823,21 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				{ ...window, serviceName: "checkout" },
 			),
 	},
+	// A signal's resource attributes: logs and metrics probe their own scope and fall back to the
+	// trace-fed one where it is empty. Trace values are the `resource_attribute_values` pipe.
+	...Arr.map(["traces", "logs", "metrics"] as const, (signal): BuilderFixture => ({
+		module: "attribute-keys",
+		name: "resourceAttributeKeysQuery",
+		label: signal,
+		compile: () => CH.compileUnsafe(CH.resourceAttributeKeysQuery({ signal, limit: 50 }), window),
+	})),
+	...Arr.map(["logs", "metrics"] as const, (signal): BuilderFixture => ({
+		module: "attribute-keys",
+		name: "resourceAttributeValuesQuery",
+		label: signal,
+		compile: () =>
+			CH.compileUnsafe(CH.resourceAttributeValuesQuery({ attributeKey: "host.name", signal }), window),
+	})),
 	{
 		module: "containers",
 		name: "containerDetailSummaryQuery",
@@ -4411,6 +4504,28 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					table: "target_info",
 					component: "value",
 					targets: [],
+					widthMs: 60_000,
+					needsValues: false,
+					accumulateDeltas: false,
+					limit: 1001,
+					conditions: () => [],
+					boundConditions: () => [],
+				}),
+				PROMQL_SELECTOR_PARAMS,
+			),
+	},
+	{
+		// A warehouse without `metric_resources`: the same answer from raw points alone.
+		module: "promql",
+		name: "promqlSelectorQuery",
+		label: "target_info without the rollup",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlSelectorQuery({
+					table: "target_info",
+					component: "value",
+					targets: [],
+					targetInfoRollup: false,
 					widthMs: 60_000,
 					needsValues: false,
 					accumulateDeltas: false,

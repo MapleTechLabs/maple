@@ -751,9 +751,11 @@ jobs:
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
                     local-store-trace-index-retention self-managed-retention-sorting-key
                     infra-metrics-hourly logs-attribute-group-by span-detail-fields
-                    trace-span-signals cookieless-visits
-                    metric-catalog-unit
+                    trace-span-signals cookieless-visits trace-index-reads
+                    metric-catalog-unit metric-catalog-rollups
                     errors-spanless-readers
+                    dependency-edges
+                    local-store-dependency-edges
                   )
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"

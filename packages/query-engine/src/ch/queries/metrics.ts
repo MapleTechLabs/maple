@@ -17,7 +17,7 @@ import {
 } from "@maple/domain/query-engine"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { param } from "@maple-dev/effect-orm/clickhouse"
+import { param, sql } from "@maple-dev/effect-orm/clickhouse"
 import {
 	from,
 	fromQuery,
@@ -27,6 +27,7 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import { table } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { METRIC_TEMPORALITIES_SQL } from "@maple/domain/tinybird/metric-temporality"
 import { likeContains } from "../like"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { resolveMetricTable, metricsSelectExprs, timeseriesBucket, wholeRangeEnd } from "./query-helpers"
@@ -1775,38 +1776,102 @@ export interface ListMetricsOutput {
 	readonly isMonotonic: boolean | number
 }
 
+type CatalogColumns = ColumnAccessor<typeof Datasources.metricCatalog.columns>
+
+const listMetricsColumns = ($: CatalogColumns) => ({
+	metricName: $.MetricName,
+	metricType: $.MetricType,
+	serviceName: $.ServiceName,
+	// The newest hour that declares one: an hour written without it must not blank it.
+	metricDescription: CH.rawExpr("argMaxIf(MetricDescription, Hour, MetricDescription != '')", T.string),
+	metricUnit: CH.rawExpr("argMaxIf(MetricUnit, Hour, MetricUnit != '')", T.string),
+	dataPointCount: CH.sum($.DataPointCount),
+	firstSeen: CH.min_($.FirstSeen),
+	lastSeen: CH.max_($.LastSeen),
+	isMonotonic: CH.any_($.IsMonotonic),
+})
+
+const listMetricsFilters = (opts: ListMetricsOpts) => ($: CatalogColumns) => [
+	$.OrgId.eq(orgIdParam),
+	// Floor the start bound to the hour so the oldest catalog bucket
+	// (Hour is already hour-truncated) isn't dropped for mid-hour ranges.
+	$.Hour.gte(CH.toStartOfInterval(CH.toDateTime(utcSecondsParam("startTime")), 3600)),
+	$.Hour.lte(utcSecondsParam("endTime")),
+	CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
+	CH.when(opts.metricType, (v: string) => $.MetricType.eq(v)),
+	CH.when(opts.search, (v: string) => $.MetricName.ilike(likeContains(v))),
+	CH.when(opts.exactName, (v: string) => $.MetricName.eq(v)),
+]
+
 export function listMetricsQuery(opts: ListMetricsOpts) {
 	return from(Datasources.metricCatalog)
-		.select(($) => ({
-			metricName: $.MetricName,
-			metricType: $.MetricType,
-			serviceName: $.ServiceName,
-			// The newest hour that declares one: an hour written without it must not blank it.
-			metricDescription: CH.rawExpr(
-				"argMaxIf(MetricDescription, Hour, MetricDescription != '')",
-				T.string,
-			),
-			metricUnit: CH.rawExpr("argMaxIf(MetricUnit, Hour, MetricUnit != '')", T.string),
-			dataPointCount: CH.sum($.DataPointCount),
-			firstSeen: CH.min_($.FirstSeen),
-			lastSeen: CH.max_($.LastSeen),
-			isMonotonic: CH.any_($.IsMonotonic),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			// Floor the start bound to the hour so the oldest catalog bucket
-			// (Hour is already hour-truncated) isn't dropped for mid-hour ranges.
-			$.Hour.gte(CH.toStartOfInterval(CH.toDateTime(utcSecondsParam("startTime")), 3600)),
-			$.Hour.lte(utcSecondsParam("endTime")),
-			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
-			CH.when(opts.metricType, (v: string) => $.MetricType.eq(v)),
-			CH.when(opts.search, (v: string) => $.MetricName.ilike(likeContains(v))),
-			CH.when(opts.exactName, (v: string) => $.MetricName.eq(v)),
-		])
+		.select(listMetricsColumns)
+		.where(listMetricsFilters(opts))
 		.groupBy("metricName", "metricType", "serviceName")
 		.orderBy(["lastSeen", "desc"], ["metricName", "asc"], ["metricType", "asc"], ["serviceName", "asc"])
 		.limit(opts.limit ?? 100)
 		.offset(opts.offset ?? 0)
+		.format("JSON")
+}
+
+/**
+ * `listMetricsQuery` plus `temporalities` (the window's mask, decoded by `metricTemporalities`) and
+ * `temporalityUnknown`: 1 when a row names none (a gauge, or an hour from before migration 0084),
+ * with the first and last such hour. A catalog without the column fails naming `Temporalities`.
+ */
+export function listMetricsWithTemporalityQuery(opts: ListMetricsOpts) {
+	return from(Datasources.metricCatalog)
+		.select(($) => ({
+			...listMetricsColumns($),
+			temporalities: CH.rawExpr("groupBitOr(Temporalities)", T.uint8),
+			temporalityUnknown: CH.rawExpr("toUInt8(countIf(Temporalities = 0) > 0)", T.uint8),
+			// Epoch seconds of the first and last hour that names none; 0 when every hour names one.
+			unknownFromSec: CH.rawExpr("toUnixTimestamp(minIf(Hour, Temporalities = 0))", T.uint32),
+			unknownToSec: CH.rawExpr("toUnixTimestamp(maxIf(Hour, Temporalities = 0))", T.uint32),
+		}))
+		.where(listMetricsFilters(opts))
+		.groupBy("metricName", "metricType", "serviceName")
+		.orderBy(["lastSeen", "desc"], ["metricName", "asc"], ["metricType", "asc"], ["serviceName", "asc"])
+		.limit(opts.limit ?? 100)
+		.offset(opts.offset ?? 0)
+		.format("JSON")
+}
+
+export interface MetricTemporalityRawOpts {
+	/** A gauge has no temporality, so no raw read. */
+	metricType: Exclude<MetricType, "gauge">
+	serviceName?: string | undefined
+	/**
+	 * The first and last catalog hour that names no temporality, in epoch seconds: only the points
+	 * from the first through the last are read. Absent reads the whole window.
+	 */
+	unknownHours?: { readonly fromSec: number; readonly toSec: number } | undefined
+}
+
+const HOUR_SECONDS = 3600
+
+/**
+ * One metric's temporalities from its raw points, as the catalog's mask: for the hours of a window
+ * the catalog cannot name. Param: `metricName`.
+ */
+export function metricTemporalityRawQuery(opts: MetricTemporalityRawOpts) {
+	const { tbl } = resolveMetricTable(opts.metricType)
+	const { unknownHours } = opts
+	return from(tbl as typeof Datasources.metricsSum)
+		.select(() => ({
+			temporalities: CH.rawExpr(METRIC_TEMPORALITIES_SQL, T.uint8),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
+			$.MetricName.eq(param.string("metricName")),
+			$.TimeUnix.gte(param.dateTime("startTime")),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+			unknownHours ? sql.cond`${$.TimeUnix} >= fromUnixTimestamp(${unknownHours.fromSec})` : undefined,
+			unknownHours
+				? sql.cond`${$.TimeUnix} < fromUnixTimestamp(${Num.sum(unknownHours.toSec, HOUR_SECONDS)})`
+				: undefined,
+		])
 		.format("JSON")
 }
 

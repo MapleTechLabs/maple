@@ -252,7 +252,7 @@ Apply these to what the diff ADDS or changes, never to code it merely sits next 
 A change is observable when the work it adds shows up in Maple with enough context to debug it. Each expectation carries the id of the audit check it comes from.
 
 - A new inbound entrypoint (HTTP route, RPC handler, queue or cron consumer, CLI command) needs a Server or Consumer span, unless the repository's auto-instrumentation demonstrably covers that framework. SPAN-01, SPAN-03, STAT-04.
-- A new outbound call (fetch or an HTTP client, a DB query, a queue publish, a third-party SDK) needs a Client or Producer span with peer.service, or db.system plus peer.service for a database. Without it the call is invisible on the service map. MAP-01, MAP-02, STAT-03.
+- A new outbound call (fetch or an HTTP client, a DB query, a queue publish, a third-party SDK) needs a Client or Producer span that names its target: server.address (or peer.service when there is no host) for HTTP, db.system.name plus db.namespace for a database, messaging.system plus the destination for a queue. Without it the call is missing from the service map and the Dependencies tab. MAP-01, MAP-02, STAT-03.
 - New background work (a cron, a worker loop, a workflow step) needs a span per unit of work and context propagated from whatever produced it. SPAN-03, SPAN-04.
 - A new error path (a catch, a fallback branch, a new tagged failure) must record the exception and set Error status where the request actually failed, and must not swallow it as Unset. STAT-01, STAT-02.
 - New log statements must be structured and reach the OTLP bridge the repository already uses; a bare console.log or print in server code is a finding. LOG-01, LOG-03.

@@ -5,7 +5,7 @@ import { DEFAULT_LIMITS } from "@maple/promql"
 import { formatWarehouseDateTime, MAX_QUERY_RANGE_SECONDS } from "@maple/query-engine"
 import { METRIC_UNIT_SEPARATOR } from "@maple/query-engine/ch"
 import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/execution"
-import type { TenantContext } from "@maple/domain/http"
+import { WarehouseConfigError, type TenantContext } from "@maple/domain/http"
 import { MAX_PROMQL_QUERY_LENGTH, OrgId, UserId } from "@maple/primitives"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
@@ -763,7 +763,49 @@ describe("PromqlQueryService warnings", () => {
 				expect(read).toContain(`FROM ${table}\n`)
 				expect(read).toContain(`${table}.OrgId = 'org_promql'`)
 			}
+			// The rollup answers from where its coverage starts, one tenant's too.
+			expect(read).toContain("FROM metric_resources\n")
+			expect(read).toContain("metric_resources.OrgId = 'org_promql'")
 		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("reads target_info from raw points alone on a warehouse without metric_resources", () => {
+		const statements: Array<string> = []
+		const warehouse = makeWarehouseServiceStub({
+			compiledQuery: compiledQueryAnswering(() => []),
+			compiledQueryBounded: (_tenant, compiled) => {
+				const query = compiledQueryOf(compiled)
+				statements.push(query.sql)
+				// A cluster that has not applied the migration yet.
+				if (Str.includes("FROM metric_resources")(query.sql)) {
+					return Effect.fail(
+						new WarehouseConfigError({
+							message: "Table default.metric_resources does not exist",
+							pipeName: "promqlSelector",
+							clickhouseType: "UNKNOWN_TABLE",
+						}),
+					)
+				}
+				return query.decodeRows([]).pipe(Effect.orDie)
+			},
+		})
+		return Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			const answer = yield* service.query(tenant, { query: "target_info", ...at })
+			expect(answer.resultType).toBe("vector")
+			// The spliced read, then its raw-only twin: every metric table and no rollup.
+			expect(statements).toHaveLength(2)
+			const [, twin = ""] = statements
+			expect(twin).not.toContain("metric_resources")
+			expect(twin).toContain("FROM metrics_gauge\n")
+			expect(twin).toContain("metrics_gauge.OrgId = 'org_promql'")
+		}).pipe(
+			Effect.provide(
+				Layer.effect(PromqlQueryService, PromqlQueryService.make).pipe(
+					Layer.provide(Layer.succeed(WarehouseQueryService, warehouse)),
+				),
+			),
+		)
 	})
 
 	it.effect("reads the exemplars of the series a query's selectors select, one tenant's", () => {
