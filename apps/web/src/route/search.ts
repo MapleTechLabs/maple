@@ -17,6 +17,7 @@ import {
 	PrReviewSeverity,
 	VcsRepositoryId,
 } from "@maple/domain/http"
+import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import { PushSourcePlatform } from "@maple/primitives"
 import {
 	FunnelBreakdownBy,
@@ -421,6 +422,11 @@ export const AlertsEscalationChainSearch = Schema.Struct({})
 export const AlertFlowNewSearch = Schema.Struct({
 	template: StringParam,
 	fromRule: StringParam,
+})
+
+/** `/alerts/smart`: `decision` keeps the list to one kind of shadow decision. */
+export const SmartAlertsSearch = Schema.Struct({
+	decision: Schema.optional(SmartAlertsShadowDecisionKind),
 })
 
 /** `/settings/ingestion/rules/new`: `template` prefills the editor from an empty-state template. */

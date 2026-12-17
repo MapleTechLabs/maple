@@ -239,10 +239,16 @@ export const canReadDeployments = (clerk: ShellClerk | null) =>
 		Option.exists(clerk.maybeOrganization, (organization) => organization.flags.deployments) &&
 		Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "deployments:read")))
 
+/** Smart Alerts needs the org's `smartAlertsShadow` pilot, which self-hosted lacks, and `telemetry:read`. */
+export const canReadSmartAlerts = (clerk: Pick<ShellClerk, "maybeOrganization" | "maybeGrants"> | null) =>
+	clerk !== null &&
+	Option.exists(clerk.maybeOrganization, (organization) => organization.flags.smartAlertsShadow) &&
+	Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "telemetry:read"))
+
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
  * `alertFlows` rollout, Deployments the `deployments` rollout and `deployments:read`; self-hosted
- * shows all three.
+ * shows all three. Smart Alerts follows `canReadSmartAlerts`.
  */
 export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
@@ -254,7 +260,12 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 		(clerk !== null &&
 			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.alertFlows))
 	return APP.nav(
-		{ security: canReadSecurity, alertFlows: hasAlertFlows, deployments: canReadDeployments(clerk) },
+		{
+			security: canReadSecurity,
+			alertFlows: hasAlertFlows,
+			smartAlertsShadow: canReadSmartAlerts(clerk),
+			deployments: canReadDeployments(clerk),
+		},
 		shellAudience(clerk),
 	)
 }

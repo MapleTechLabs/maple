@@ -12,7 +12,7 @@ import { rowsToAlertDestinationDocuments } from "@maple/web-data/collections/ale
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema, Stream } from "effect"
 import { MapleInternalApiClient } from "../platform/api-clients"
-import { liveRows, orgLiveQuery } from "./live"
+import { LiveArgs, liveRows, liveRowsSchema, orgLiveQuery, watchedRows } from "./live"
 
 export const EscalationPolicyTag = Query.Tag("escalationPolicy")
 export const EscalationAttemptsTag = Query.Tag("escalationAttempts")
@@ -70,6 +70,28 @@ export class ReadEscalationDestinations extends Query.StreamService<ReadEscalati
 				),
 				rowsToAlertDestinationDocuments,
 			),
+		),
+	)
+}
+
+/** The same destinations, reporting `Unavailable` when the sync fails or stalls before any arrive. */
+export class WatchEscalationDestinations extends Query.StreamService<WatchEscalationDestinations>()(
+	"maple/WatchEscalationDestinations",
+	{ args: LiveArgs, success: liveRowsSchema(AlertDestinationDocument) },
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			orgLiveQuery((set) =>
+				Stream.map(
+					liveRows((q) =>
+						q.from({ d: set.alertDestinations }).orderBy(({ d }) => d.updated_at, "desc"),
+					),
+					rowsToAlertDestinationDocuments,
+				),
+			),
+			(live) =>
+				({ orgId, loadTimeoutMs }: { readonly orgId: string; readonly loadTimeoutMs: number }) =>
+					watchedRows(`alert_destinations_v2:${orgId}`, loadTimeoutMs, live({ orgId })),
 		),
 	)
 }

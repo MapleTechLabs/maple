@@ -23,6 +23,7 @@ import * as AlertsEscalationChain from "../pages/alerts/escalation-chain"
 import * as AlertFlowEditor from "../pages/alerts/flows/editor"
 import * as AlertFlows from "../pages/alerts/flows/list"
 import * as AlertFlowRun from "../pages/alerts/flows/run"
+import * as SmartAlerts from "../pages/alerts/smart"
 import * as IngestRuleEditor from "../pages/settings/ingest-rule"
 import * as BillingAiCredits from "../pages/settings/ai-credits"
 import * as RoleEditor from "../pages/settings/role"
@@ -135,6 +136,7 @@ export const nativeEntries: ReadonlyArray<NativePageEntry> = [
 	AlertFlows.page.native,
 	AlertFlowEditor.page.native,
 	AlertFlowRun.page.native,
+	SmartAlerts.page.native,
 	StatusPagesList.page.native,
 	StatusPageBuilder.page.native,
 	StatusPageEditor.page.native,

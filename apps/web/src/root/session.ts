@@ -28,6 +28,7 @@ import {
 	routeRedirect,
 	scopedRoleRedirect,
 	securityRouteRedirect,
+	smartAlertsRouteRedirect,
 	urlToAppRoute,
 } from "../route"
 import { canReadDeployments, presenceOf, type ShellClerk, shellAudience } from "./shell/state"
@@ -343,8 +344,13 @@ const roleRedirectOf = (model: RootModel): Option.Option<Redirect> =>
 		? Option.flatMap(
 				Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (snapshot) => snapshot.maybeGrants),
 				(grants) =>
-					Option.orElse(scopedRoleRedirect(model.route, Policy.isScoped(grants)), () =>
-						securityRouteRedirect(model.route, Policy.can(grants, "security:manage")),
+					scopedRoleRedirect(model.route, Policy.isScoped(grants)).pipe(
+						Option.orElse(() =>
+							securityRouteRedirect(model.route, Policy.can(grants, "security:manage")),
+						),
+						Option.orElse(() =>
+							smartAlertsRouteRedirect(model.route, Policy.can(grants, "telemetry:read")),
+						),
 					),
 			)
 		: Option.none()

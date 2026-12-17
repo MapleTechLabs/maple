@@ -222,11 +222,24 @@ const flowsSubItem: NavSubItem = {
 	badge: "Beta",
 }
 
-/** The Alerts row; `alertFlows` adds Flows after Rules. */
-const alertsItemFor = (flags: Pick<NavFlags, "alertFlows">): NavItem => ({
+const smartAlertsSubItem: NavSubItem = {
+	title: "Smart Alerts",
+	href: "/alerts/smart",
+	icon: "RadarIcon",
+	badge: "Beta",
+}
+
+/** The Alerts row; after Rules, `alertFlows` adds Flows and `smartAlertsShadow` Smart Alerts. */
+const alertsItemFor = (flags: Pick<NavFlags, "alertFlows" | "smartAlertsShadow">): NavItem => ({
 	...alertsItem,
 	subItems: Arr.flatMap(alertsItem.subItems ?? [], (sub) =>
-		sub.href === "/alerts/rules" && flags.alertFlows ? [sub, flowsSubItem] : [sub],
+		sub.href === "/alerts/rules"
+			? [
+					sub,
+					...(flags.alertFlows ? [flowsSubItem] : []),
+					...(flags.smartAlertsShadow === true ? [smartAlertsSubItem] : []),
+				]
+			: [sub],
 	),
 })
 
@@ -264,6 +277,8 @@ export type NavFlags = Readonly<{
 	security: boolean
 	/** Multi-step alert flows: the Flows row under Alerts. */
 	alertFlows: boolean
+	/** The org is in the Smart Alerts shadow pilot: the Smart Alerts row under Alerts. */
+	smartAlertsShadow?: boolean | undefined
 	/** The org is in the `deployments` rollout and the reader holds `deployments:read`. */
 	deployments?: boolean | undefined
 }>

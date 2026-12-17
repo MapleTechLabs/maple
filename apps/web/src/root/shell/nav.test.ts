@@ -1,5 +1,7 @@
+import { OrgId } from "@maple/domain"
 import { describe, expect, test } from "vitest"
 import { isNavItemActive, type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
+import { canReadSmartAlerts } from "./state"
 import { Array as Arr, Option } from "effect"
 
 const OFF: NavFlags = { security: false, alertFlows: false }
@@ -140,6 +142,35 @@ describe("navGroups", () => {
 		expect(Arr.take(alertsSubs({ ...OFF, alertFlows: true }), 3)).toEqual(["Inbox", "Rules", "Flows"])
 	})
 
+	test("Alerts lists Smart Alerts after Rules, and after Flows, only for an org in its pilot", () => {
+		const alertsSubs = (flags: NavFlags) =>
+			Option.getOrUndefined(
+				Arr.findFirst(
+					Arr.flatMap(navGroups(flags), (group) => group.items),
+					(item) => item.title === "Alerts",
+				),
+			)?.subItems ?? []
+		const titles = (flags: NavFlags) => Arr.map(alertsSubs(flags), (sub) => sub.title)
+		expect(titles(OFF)).not.toContain("Smart Alerts")
+		expect(titles({ ...OFF, alertFlows: true })).not.toContain("Smart Alerts")
+		expect(Arr.take(titles({ ...OFF, smartAlertsShadow: true }), 3)).toEqual([
+			"Inbox",
+			"Rules",
+			"Smart Alerts",
+		])
+		const both = { ...OFF, alertFlows: true, smartAlertsShadow: true }
+		expect(Arr.take(titles(both), 4)).toEqual(["Inbox", "Rules", "Flows", "Smart Alerts"])
+		expect(Arr.findFirst(alertsSubs(both), (sub) => sub.title === "Smart Alerts")).toMatchObject(
+			Option.some({ href: "/alerts/smart", badge: "Beta" }),
+		)
+		// An analyst's Incidents section has no setup pages, the pilot's included.
+		expect(
+			Arr.flatMap(navGroups(both, "analyst"), (group) =>
+				Arr.flatMap(group.items, (item) => Arr.map(item.subItems ?? [], (sub) => sub.href)),
+			),
+		).not.toContain("/alerts/smart")
+	})
+
 	test("the Deployments row shows only to a reader who may read recorded deploys", () => {
 		expect(titles(OFF)).not.toContain("Deployments")
 		expect(titles({ ...OFF, deployments: true })).toContain("Deployments")
@@ -171,5 +202,41 @@ describe("navGroups", () => {
 			Arr.findFirst(group.items, (item) => item.title === "Cloud cost"),
 		)
 		expect(Option.getOrUndefined(cost)).toMatchObject({ href: "/cost", badge: "Beta" })
+	})
+})
+
+describe("canReadSmartAlerts", () => {
+	const viewer = (
+		smartAlertsShadow: boolean,
+		grants: ReadonlyArray<"telemetry:read" | "billing:manage">,
+	) => ({
+		maybeOrganization: Option.some({
+			id: OrgId.make("org_1"),
+			name: "Acme",
+			imageUrl: "",
+			homeRegion: "us" as const,
+			isServedHere: true,
+			isRegionOpen: false,
+			flags: {
+				aiAutoTriage: false,
+				alertFlows: false,
+				dataSources: false,
+				deployments: false,
+				llmEvals: false,
+				securityAudit: false,
+				securityPosture: false,
+				smartAlertsShadow,
+			},
+		}),
+		maybeGrants: Option.some(grants),
+	})
+
+	test("needs the pilot and a role that reads telemetry", () => {
+		expect(canReadSmartAlerts(viewer(true, ["telemetry:read"]))).toBe(true)
+		expect(canReadSmartAlerts(viewer(false, ["telemetry:read"]))).toBe(false)
+		// The API refuses the page's reads without it, so the nav never offers the page.
+		expect(canReadSmartAlerts(viewer(true, ["billing:manage"]))).toBe(false)
+		expect(canReadSmartAlerts({ ...viewer(true, []), maybeGrants: Option.none() })).toBe(false)
+		expect(canReadSmartAlerts(null)).toBe(false)
 	})
 })
