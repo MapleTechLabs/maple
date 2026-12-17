@@ -24,6 +24,7 @@ import {
 	getServiceEndpointsTimeseries,
 } from "@maple/web-data/warehouse/service-endpoints"
 import { getServiceRuntimes, getServiceWorkloads } from "@maple/web-data/warehouse/service-infra"
+import { getServiceRuntimePanel } from "@maple/web-data/warehouse/service-runtime-metrics"
 import { getServiceDependenciesBundle } from "@maple/web-data/warehouse/service-map"
 import { getServiceOperations } from "@maple/web-data/warehouse/service-operations"
 import { getServiceUsage } from "@maple/web-data/warehouse/service-usage"
@@ -44,6 +45,7 @@ import {
 	Operation,
 	OverviewData,
 	RefinementPoint,
+	RuntimeMetrics,
 	ServiceDeploys,
 	ServiceProfile,
 	StatusRow,
@@ -309,6 +311,28 @@ export class GetServiceRuntimes extends Query.Service<GetServiceRuntimes>()("map
 }) {
 	static readonly layer = this.toLayer(({ input }) =>
 		warehouseRead(Effect.map(getServiceRuntimes({ data: input }), (response) => response.runtimes)),
+	)
+}
+
+export const RuntimeMetricsInput = Schema.Struct({
+	serviceName: Schema.String,
+	startTime: Schema.String,
+	endTime: Schema.String,
+})
+
+/** The Overview's Runtime card: the language runtime and the few runtime series it reports. */
+export class GetServiceRuntimeMetrics extends Query.Service<GetServiceRuntimeMetrics>()(
+	"maple/GetServiceRuntimeMetrics",
+	{
+		args: withOrg({ input: RuntimeMetricsInput }),
+		success: RuntimeMetrics,
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [ServiceDetailTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ input }) =>
+		warehouseRead(getServiceRuntimePanel({ data: input })),
 	)
 }
 

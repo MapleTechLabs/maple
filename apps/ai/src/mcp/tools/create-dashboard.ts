@@ -11,7 +11,12 @@ import {
 	defaultWidgetLayout,
 	findNextPosition,
 } from "@maple/domain/http"
-import { DASHBOARD_TEMPLATES, getTemplate } from "@maple/backend/dashboard-templates"
+import {
+	DASHBOARD_TEMPLATES,
+	getTemplate,
+	unspellableTemplateParameters,
+	unspellableTemplateParametersMessage,
+} from "@maple/backend/dashboard-templates"
 import {
 	convertGrafanaDashboardToPortable,
 	isGrafanaDashboardJson,
@@ -522,6 +527,15 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 				return yield* invalid(
 					`Template "${template.id}" requires parameters: ${Arr.join(missingRequired, ", ")}. Pass them as tool args (e.g. metric_name, metric_type).`,
 					missingRequired[0],
+				)
+			}
+
+			// Refused, not built: the widgets would lose the filter and read every service.
+			const unspellable = unspellableTemplateParameters(template, templateParams)
+			if (unspellable.length > 0) {
+				return yield* invalid(
+					unspellableTemplateParametersMessage(unspellable),
+					unspellable[0] === "service_name" ? "service" : unspellable[0],
 				)
 			}
 

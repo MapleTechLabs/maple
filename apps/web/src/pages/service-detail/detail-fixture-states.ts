@@ -14,6 +14,7 @@ import type {
 	Issue,
 	OverviewData,
 	Operation,
+	RuntimeMetrics,
 	ServiceDeploys,
 	ServiceProfile,
 	StatusRow,
@@ -41,6 +42,7 @@ export type DetailAnswers = Readonly<{
 	sourceMaps?: Answer<Readonly<{ maps: ReadonlyArray<V2SourceMap>; hasMore: boolean }>>
 	workloads?: Answer<ReadonlyArray<Workload>>
 	runtimes?: Answer<ReadonlyArray<ServiceRuntime>>
+	runtimeMetrics?: Answer<RuntimeMetrics>
 	dependencies?: Answer<DependencyBundle>
 	endpoints?: Answer<ReadonlyArray<Endpoint>>
 	apiOverview?: Answer<ApiOverview>

@@ -1,4 +1,5 @@
 import {
+	hasNoWhereSpelling,
 	normalizeKey,
 	Operator,
 	type ParsedClause,
@@ -179,7 +180,7 @@ export const sameConditions = (a: ReadonlyArray<ConditionRow>, b: ReadonlyArray<
 }
 
 /** A value the grammar cannot spell: it has no escape, so a value may not hold both quotes. */
-export const isUnspellable = (value: string): boolean => Str.includes('"')(value) && Str.includes("'")(value)
+export const isUnspellable = hasNoWhereSpelling
 
 /** Numbers and booleans stay bare (`root_only = true` is what the span select reads); the rest is quoted. */
 const literalOf = (value: string): string =>

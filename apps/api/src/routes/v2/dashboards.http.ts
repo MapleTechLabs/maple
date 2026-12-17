@@ -44,7 +44,12 @@ import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
 import { resolveTimeRangeWindow } from "@maple/query-engine"
 import { addsRawSql, holdsRawSql } from "@maple/widgets/dashboard"
 import * as Policy from "@maple/domain/policy"
-import { getTemplate, listTemplateMetadata } from "@maple/backend/dashboard-templates"
+import {
+	getTemplate,
+	listTemplateMetadata,
+	unspellableTemplateParameters,
+	unspellableTemplateParametersMessage,
+} from "@maple/backend/dashboard-templates"
 import type { TemplateParameterValues } from "@maple/backend/dashboard-templates"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
@@ -835,6 +840,14 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 								message: "No such dashboard template.",
 							})
 
+						const unspellable = unspellableTemplateParameters(template, payload.parameters ?? {})
+						if (unspellable.length > 0) {
+							return yield* V2ParameterInvalid.make(
+								unspellableTemplateParametersMessage(unspellable),
+								{ param: "parameters" },
+							)
+						}
+
 						const built = yield* Effect.try({
 							try: () => template.build(payload.parameters ?? {}),
 							catch: (error) =>
@@ -873,6 +886,15 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 						if (missing.length > 0) {
 							return yield* V2ParameterMissing.make(
 								`Missing required template parameters: ${Arr.join(missing, ", ")}`,
+								{ param: "parameters" },
+							)
+						}
+
+						// Refused, not built: the widgets would lose the filter and read every service.
+						const unspellable = unspellableTemplateParameters(template, provided)
+						if (unspellable.length > 0) {
+							return yield* V2ParameterInvalid.make(
+								unspellableTemplateParametersMessage(unspellable),
 								{ param: "parameters" },
 							)
 						}

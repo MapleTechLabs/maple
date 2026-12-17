@@ -118,6 +118,7 @@ import {
 	WebAnalyticsAiCrawlersResponse,
 	SecurityExposureResponse,
 	SecurityRuntimesResponse,
+	ServiceProcessRuntimesResponse,
 	ProductEventsFunnelResponse,
 	ProductEventsFunnelBreakdownResponse,
 	ProductEventsFunnelTimingResponse,
@@ -1422,6 +1423,13 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						return new ServiceRuntimesResponse({
 							data: toServiceRuntimeRows(rows, payload.services),
 						})
+					}),
+				)
+				.handle("serviceProcessRuntimes", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						const rows = yield* runQuery(Queries.serviceProcessRuntimes, tenant, payload)
+						return new ServiceProcessRuntimesResponse({ data: rows })
 					}),
 				)
 				.handle("profileSampleTypes", serveData(profiles.sampleTypes, ProfileSampleTypesResponse))

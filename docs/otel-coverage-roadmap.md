@@ -463,6 +463,14 @@ ClickHouse migration 0084). The first consumer lane (d: Dependencies tab and too
 | e Infra rollup                   |       | not started | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them |
 | f Runtime and GenAI              |       | not started |                                                                                                                     |
 
+Lane f, runtime half (R16), built 2026-12-17 with no migration: the metric names every runtime
+template and the service page read are one sourced list (`packages/domain/src/runtime-metrics.ts`,
+current semconv names and the older ones still emitted). Go, .NET and Python templates exist, the
+Node and JVM ones read current and older names, and the service page has a Runtime card. Still
+open: an older name in another unit (Node event loop lag in ms or ns, .NET GC time in ns) is read
+on the card but not charted in a template; the card ignores the environment filter and is not shown
+to a namespace-limited role; no real runtime's metrics were ingested end to end. S14 is untouched.
+
 The `last_reported_at` column that wave 1 left for the train merged as #3467: a split rule forgets
 a group after 24 hours without data and resolves its incident.
 

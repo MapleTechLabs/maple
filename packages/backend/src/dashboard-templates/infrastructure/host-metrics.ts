@@ -1,3 +1,4 @@
+import { quoteWhereValue } from "@maple/domain/where-clause"
 import {
 	CHART_DISPLAY_AREA,
 	CHART_DISPLAY_LINE,
@@ -15,7 +16,7 @@ import type { TemplateDefinition, WidgetDef } from "@maple/backend/dashboard-tem
 // receiver's (`attr.state`, `attr.direction`, `attr.mountpoint`); the query engine
 // also reads their semconv spellings (`cpu.mode`, `system.memory.state`, ...).
 function hostWhere(hostName?: string): string {
-	return hostName ? `resource.host.name = "${hostName}"` : ""
+	return hostName ? `resource.host.name = ${quoteWhereValue(hostName)}` : ""
 }
 
 function widgets(hostName?: string): WidgetDef[] {

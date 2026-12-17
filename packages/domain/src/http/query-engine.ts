@@ -1992,6 +1992,31 @@ export class ServiceRuntimesResponse extends Schema.Class<ServiceRuntimesRespons
 	},
 ) {}
 
+export class ServiceProcessRuntimesRequest extends Schema.Class<ServiceProcessRuntimesRequest>(
+	"ServiceProcessRuntimesRequest",
+)({
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+	serviceName: ServiceName,
+}) {}
+
+/** A language runtime the service's spans reported (`process.runtime.*` and the SDK language). */
+export const ServiceProcessRuntimeRow = Schema.Struct({
+	runtimeName: Schema.String,
+	runtimeVersion: Schema.String,
+	executableName: Schema.String,
+	sdkLanguage: Schema.String,
+	spans: Schema.Number,
+})
+export type ServiceProcessRuntimeRow = typeof ServiceProcessRuntimeRow.Type
+
+export class ServiceProcessRuntimesResponse extends Schema.Class<ServiceProcessRuntimesResponse>(
+	"ServiceProcessRuntimesResponse",
+)({
+	/** Busiest first. */
+	data: Schema.Array(ServiceProcessRuntimeRow),
+}) {}
+
 import { PROFILE_SPAN_IDS_MAX } from "../profiles"
 export { PROFILE_SPAN_IDS_MAX }
 
@@ -4958,6 +4983,14 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			success: ServiceRuntimesResponse,
 			error: queryEngineEndpointErrors,
 		}).annotate(ScopedTelemetry, true),
+	)
+	// Not scoped telemetry: `service_runtimes_hourly` carries no namespace to keep a limited role to.
+	.add(
+		HttpApiEndpoint.post("serviceProcessRuntimes", "/service-process-runtimes", {
+			payload: ServiceProcessRuntimesRequest,
+			success: ServiceProcessRuntimesResponse,
+			error: queryEngineEndpointErrors,
+		}),
 	)
 	.add(
 		HttpApiEndpoint.post("profileSampleTypes", "/profile-sample-types", {

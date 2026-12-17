@@ -3,20 +3,20 @@ import {
 	CHART_DISPLAY_LINE,
 	buildPortableDashboard,
 	combineWhere,
-	escapeMetricStringLiteral,
 	metricsTimeseries,
 	paramKey,
 	paramValue,
 	templateId,
 } from "@maple/backend/dashboard-templates/helpers"
 import type { TemplateDefinition, WidgetDef } from "@maple/backend/dashboard-templates/types"
+import { quoteWhereValue } from "@maple/domain/where-clause"
 
 // PlanetScale branch metrics arrive via the scraper (the integration's managed
 // scrape target) with PlanetScale's own Prometheus metric names, all gauges.
 // The http_sd discovery labels ride along as point attributes, so widgets group
 // and filter on PlanetScale's canonical `_name` discovery labels.
 function databaseWhere(database?: string): string {
-	return database ? `attr.planetscale_database_name = "${escapeMetricStringLiteral(database)}"` : ""
+	return database ? `attr.planetscale_database_name = ${quoteWhereValue(database)}` : ""
 }
 
 function gaugeChart(opts: {
