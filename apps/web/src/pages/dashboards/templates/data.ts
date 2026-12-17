@@ -71,6 +71,9 @@ const TEMPLATE_ICONS = new Map<string, IconName>([
 	["metric-overview", "ChartLineIcon"],
 	["jvm-runtime", "OpenjdkIcon"],
 	["nodejs-runtime", "NodejsIcon"],
+	["go-runtime", "FrameworkGoIcon"],
+	["dotnet-runtime", "CsharpIcon"],
+	["python-runtime", "FrameworkPythonIcon"],
 	["grpc-service", "NetworkNodesIcon"],
 	["blank", "GridSquareCirclePlusIcon"],
 	["postgres-overview", "PostgresIcon"],
@@ -134,11 +137,17 @@ export const computeReadiness = (
 		prefix === "" ? metrics : Arr.filter(metrics, (metric) => Str.startsWith(prefix)(metric.metricName))
 	return new Map(
 		Arr.map(templates, (template): [string, TemplateReadiness] => {
-			const prefixes = template.requiredMetricPrefixes
+			const required = template.requiredMetricPrefixes
+			// A renamed metric family: the org needs a metric under one of its names, not each.
+			const anyOf = template.anyOfMetricPrefixes ?? []
+			const prefixes = [...required, ...anyOf]
 			if (prefixes.length === 0) return [template.id, READY]
-			const matched = Arr.map(prefixes, matches)
-			const ready = Arr.every(matched, (rows) => rows.length > 0)
-			const flat = matched.flat()
+			const matchedRequired = Arr.map(required, matches)
+			const matchedAnyOf = Arr.map(anyOf, matches)
+			const ready =
+				Arr.every(matchedRequired, (rows) => rows.length > 0) &&
+				(anyOf.length === 0 || Arr.some(matchedAnyOf, (rows) => rows.length > 0))
+			const flat = [...matchedRequired, ...matchedAnyOf].flat()
 			return [
 				template.id,
 				{

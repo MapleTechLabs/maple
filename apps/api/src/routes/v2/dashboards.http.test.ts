@@ -654,6 +654,13 @@ describe("v2 dashboards over HTTP", () => {
 		expect(postgres.object).toBe("dashboard_template")
 		expect(postgres.id).toMatch(/^dtpl_/)
 		expect(postgres.required_metric_prefixes).toEqual(["postgresql."])
+		expect(postgres.any_of_metric_prefixes).toEqual([])
+		// A runtime's metrics were renamed: the template is gated on any one of the name families.
+		const node = listed.body.data.find((t: { name: string }) => t.name === "Node.js Runtime")
+		expect(node.required_metric_prefixes).toEqual([])
+		expect(node.any_of_metric_prefixes).toEqual(["nodejs.", "v8js.", "process.runtime.nodejs."])
+		const names = listed.body.data.map((t: { name: string }) => t.name)
+		expect(names).toEqual(expect.arrayContaining(["Go Runtime", ".NET Runtime", "Python Runtime"]))
 		expect(postgres.requirement).toMatchObject({
 			kind: "metrics",
 			collector: "the OpenTelemetry postgresreceiver",
