@@ -26,6 +26,15 @@ describe("observedDelay", () => {
 		expect(Option.map(delay, (found) => found.label)).toEqual(Option.some("observed 1.20s later"))
 	})
 
+	it("measures against the row's time where it carries no exact one", () => {
+		const delay = observedDelay({
+			timestamp: "2026-12-17T10:00:00.250Z",
+			exactTimestamp: "",
+			observedTimestamp: "2026-12-17 10:00:01.450000000",
+		})
+		expect(Option.map(delay, (found) => found.delayMs)).toEqual(Option.some(1200))
+	})
+
 	it("keeps a gap below a millisecond", () => {
 		expect(
 			Option.map(

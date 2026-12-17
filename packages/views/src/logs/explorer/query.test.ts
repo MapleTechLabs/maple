@@ -91,8 +91,11 @@ describe("event names and the events view", () => {
 		])
 		// Off, the request carries no attribute filter of its own.
 		expect(listFiltersOf({}, null).attributeFilters).toBeUndefined()
-		// Facet counts stay on the rollup path: the view is a pick, not a scope.
-		expect(facetFiltersOf({ eventsOnly: true }, null).attributeFilters).toBeUndefined()
+		// The facets count the same records the stream lists, as under the equal attribute filter.
+		expect(facetFiltersOf({ eventsOnly: true }, null).attributeFilters).toEqual([
+			{ key: "event.name", mode: "exists" },
+		])
+		expect(facetFiltersOf({}, null).attributeFilters).toBeUndefined()
 	})
 
 	it("each is one removable chip and counts as one filter", () => {

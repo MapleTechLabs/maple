@@ -105,13 +105,22 @@ export const attributeQueryFilters = (query: LogsQuery) => {
 /** The events view as a filter: the record carries an event name. */
 const HAS_EVENT_NAME = { key: EVENT_NAME_ATTRIBUTE, mode: "exists" } as const
 
+/** The attribute filters with the events view among them: it narrows whatever they narrow. */
+const attributeFiltersOf = (
+	query: LogsQuery,
+): Pick<LogsFilterInput, "attributeFilters" | "resourceAttributeFilters"> => {
+	const attributes = attributeQueryFilters(query)
+	return query.eventsOnly === true
+		? { ...attributes, attributeFilters: [...(attributes.attributeFilters ?? []), HAS_EVENT_NAME] }
+		: attributes
+}
+
 /**
  * The stream's filters. An app-wide namespace pin overrides the query's namespace filters (they
  * stay in the URL; unpinning restores them).
  */
 export const listFiltersOf = (query: LogsQuery, pinnedNamespace: string | null): LogsFilterInput => {
 	const isPinned = pinnedNamespace !== null
-	const attributes = attributeQueryFilters(query)
 	return {
 		serviceNames: query.services,
 		severities: query.severities,
@@ -127,10 +136,7 @@ export const listFiltersOf = (query: LogsQuery, pinnedNamespace: string | null):
 		search: query.search,
 		traceId: query.traceId,
 		eventNames: query.eventNames,
-		...attributes,
-		...(query.eventsOnly === true
-			? { attributeFilters: [...(attributes.attributeFilters ?? []), HAS_EVENT_NAME] }
-			: undefined),
+		...attributeFiltersOf(query),
 	}
 }
 
@@ -141,7 +147,7 @@ export const volumeFiltersOf = (query: LogsQuery, pinnedNamespace: string | null
 /** Facet counts within the attribute-filtered set and the pin, so every option stays pickable. */
 export const facetFiltersOf = (query: LogsQuery, pinnedNamespace: string | null): LogsFilterInput => ({
 	namespaces: pinnedNamespace === null ? undefined : [pinnedNamespace],
-	...attributeQueryFilters(query),
+	...attributeFiltersOf(query),
 })
 
 /** How many filters narrow the stream: each non-empty facet or attribute list, the floor, the search, the trace scope, the events view. */
