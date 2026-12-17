@@ -35,7 +35,7 @@ import * as Policy from "@maple/domain/policy"
 import {
 	computeBreakdownStats,
 	computeFlags,
-	computeTimeseriesStats,
+	widgetSeriesStats,
 	percentScaleAdvice,
 	verdictFromFlags,
 	type ChartFlag,
@@ -418,6 +418,7 @@ const checkFunnelWidget = (
 }
 
 export interface InspectWidgetInput {
+	includePoints?: boolean
 	tenant: TenantContext
 	dashboardName: string
 	widget: DashboardWidget
@@ -519,6 +520,7 @@ const inspectRawSqlWidget = Effect.fn("McpInspectWidget.inspectRawSqlWidget")(fu
 export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 	function* (input: InspectWidgetInput) {
 		const { tenant, widget, timeRange } = input
+		const seriesStats = widgetSeriesStats(input.includePoints === true)
 
 		// Resolved only for the widgets that run, so a curated route never lists options.
 		const resolveVariables = Effect.gen(function* () {
@@ -687,7 +689,7 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 					const result = exit.value.result
 					let stats: QueryStats = { rowCount: 0, seriesCount: 0, seriesStats: [] }
 					if (result.kind === "timeseries") {
-						stats = computeTimeseriesStats(result.data)
+						stats = seriesStats(result.data)
 					} else if (result.kind === "breakdown") {
 						stats = computeBreakdownStats(result.data)
 					}
@@ -823,7 +825,7 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 					continue
 				}
 
-				const fstats = computeTimeseriesStats(fr.data)
+				const fstats = seriesStats(fr.data)
 				let fReduced: number | null | undefined
 				if (reduceToValue && typeof reduceToValue.field === "string") {
 					const reduced = applyReduceToValue(

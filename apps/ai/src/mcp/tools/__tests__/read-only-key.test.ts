@@ -45,6 +45,22 @@ const call = (name: string, params: unknown) =>
 const updatePolicy = { min_occurrence_count: 2 }
 
 describe("read-only API key over MCP", () => {
+	it.effect("previews a dashboard with no persistence or warehouse services", () =>
+		Effect.gen(function* () {
+			const result = yield* call("preview_dashboard", {
+				name: "Checkout",
+				widgets: JSON.stringify([{ title: "Requests", source: "traces", metric: "count" }]),
+			})
+			expect(Result.isSuccess(result)).toBe(true)
+			if (Result.isSuccess(result)) {
+				expect(result.success.structuredContent).toMatchObject({
+					draft: { name: "Checkout", widgets: [{ display: { title: "Requests" } }] },
+				})
+				expect(result.success.content[0]?.text).toContain("nothing was saved")
+			}
+		}).pipe(Effect.provideService(CurrentMcpTenant, tenant(true))),
+	)
+
 	it.effect("runs read tools", () =>
 		Effect.gen(function* () {
 			const result = yield* call("get_error_notification_policy", {})

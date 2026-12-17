@@ -105,6 +105,15 @@ export const GetDashboardOutput = Schema.Struct({
 	}),
 })
 
+export const PreviewDashboardOutput = Schema.Struct({
+	draft: Schema.Struct({
+		name: Schema.String,
+		timeRange: TimeRangeSchema,
+		widgets: Schema.Array(DashboardWidgetSchema),
+	}),
+	warnings: Schema.Array(Schema.String),
+})
+
 export const CreateDashboardOutput = Schema.Struct({
 	dashboard: DashboardRow,
 	validation: Schema.optionalKey(WidgetInspectionSummary),
