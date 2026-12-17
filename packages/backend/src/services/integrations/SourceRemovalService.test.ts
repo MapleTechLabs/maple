@@ -49,27 +49,28 @@ const accountId = Schema.decodeSync(AwsAccountId)("123456789012")
 const die = () => Effect.die("not used by SourceRemovalService")
 
 /** Integration services that record each disconnect they are asked for. */
-const makeLayer = (testDb: TestDb, calls: string[]) => {
+const makeLayer = (testDb: TestDb, calls: string[], useRealTargets = false) => {
 	const record = (call: string) => Effect.sync(() => void calls.push(call))
 	const disconnected =
 		<const A extends object>(platform: string, outcome: A) =>
 		() =>
 			Effect.as(record(platform), { disconnected: true, ...outcome })
 	const integrations = Layer.mergeAll(
-		Layer.succeed(ScrapeTargetsService, {
-			list: die,
-			get: die,
-			create: die,
-			update: die,
-			delete: (_orgId, targetId) =>
-				Effect.as(record(`prometheus:${targetId}`), new ScrapeTargetDeleteResponse({ id: targetId })),
-			deleteManaged: die,
-			listAllEnabled: die,
-			authHeaders: die,
-			recordScrapeResults: die,
-			listChecks: die,
-			probe: die,
-		}),
+		useRealTargets
+			? ScrapeTargetsService.layer.pipe(Layer.provide(Env.layer), Layer.provide(config))
+			: Layer.succeed(ScrapeTargetsService, {
+					list: die,
+					get: die,
+					create: die,
+					update: die,
+					delete: (_orgId, targetId) =>
+						Effect.as(
+							record(`prometheus:${targetId}`),
+							new ScrapeTargetDeleteResponse({ id: targetId }),
+						),
+					deleteManaged: die,
+					listChecks: die,
+				}),
 		Layer.succeed(GcpConnectorService, {
 			status: die,
 			resources: die,
@@ -404,4 +405,36 @@ describe("SourceRemovalService", () => {
 			assert.deepStrictEqual(calls, [])
 		}).pipe(Effect.provide(makeLayer(testDb, calls)))
 	})
+
+	it.effect(
+		"deletes a Prometheus source using real ScrapeTargetsService without provider OAuth or an HTTP probe client",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const isolatedLayer = makeLayer(testDb, [], true)
+			return Effect.gen(function* () {
+				yield* Effect.promise(async () => {
+					await insertSource(testDb, SOURCE_A, "prometheus")
+					await executeSql(
+						testDb,
+						`INSERT INTO scrape_targets (id, org_id, source_id, name, url, created_at, updated_at)
+						 VALUES ($1, $2, $3, 'node', 'https://node.example.com:9100/metrics', now(), now())`,
+						[TARGET_1, org, SOURCE_A],
+					)
+				})
+				const removal = yield* SourceRemovalService
+				const removed = yield* removal.remove(org, decodeSourceId(SOURCE_A))
+
+				assert.strictEqual(removed.source.platform, "prometheus")
+				assert.strictEqual(yield* sourceCount(testDb, SOURCE_A), 0)
+				const targetRemaining = yield* Effect.promise(() =>
+					queryFirstRow<{ count: number }>(
+						testDb,
+						"SELECT count(*)::int AS count FROM scrape_targets WHERE id = $1",
+						[TARGET_1],
+					),
+				)
+				assert.strictEqual(targetRemaining?.count, 0)
+			}).pipe(Effect.provide(isolatedLayer))
+		},
+	)
 })

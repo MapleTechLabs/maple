@@ -51,7 +51,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
 import { DiscoveryConfigSchema } from "./planetscale/discovery-config"
-import { PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
+import { PlanetScaleDiscoveryCache } from "./PlanetScaleDiscoveryService"
 import { PLANETSCALE_DEPLOY_REQUESTS_DATASET, PLANETSCALE_METRICS_DATASET } from "./planetscale/poll-state"
 import { scrapesWithToken } from "./PlanetScaleMetricsService"
 import {
@@ -59,6 +59,7 @@ import {
 	planetScaleBearerHeader,
 } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { ScrapeTargetsService, type ScrapeTargetsServiceApi } from "./ScrapeTargetsService"
+import { ScrapeTargetRuntimeService, createAndProbeScrapeTarget } from "./ScrapeTargetRuntimeService"
 import { planetScaleWebhookStatus, PlanetScaleWebhookService } from "./PlanetScaleWebhookService"
 import {
 	removePlanetScaleCostSources,
@@ -211,8 +212,9 @@ export class PlanetScaleConnectionService extends Context.Service<
 		const dbExecute = makeDbExecute(database, "PlanetScaleConnectionService", toPersistenceError)
 		const env = yield* Env
 		const scrapeTargetsService = yield* ScrapeTargetsService
+		const scrapeTargetRuntime = yield* ScrapeTargetRuntimeService
 		const psOAuth = yield* PlanetScaleOAuthService
-		const discovery = yield* PlanetScaleDiscoveryService
+		const discovery = yield* PlanetScaleDiscoveryCache
 		const webhooks = yield* PlanetScaleWebhookService
 		const httpClient = yield* HttpClient.HttpClient
 		const keyring = yield* secretKeyringFromEnv(
@@ -548,7 +550,9 @@ export class PlanetScaleConnectionService extends Context.Service<
 					)
 					scrapeTargetId = adoptable.id
 				} else {
-					const created = yield* scrapeTargetsService.create(
+					const created = yield* createAndProbeScrapeTarget(
+						scrapeTargetsService,
+						scrapeTargetRuntime,
 						orgId,
 						new CreateScrapeTargetRequest({
 							name: `PlanetScale (${organization})`,
@@ -1014,9 +1018,10 @@ export class PlanetScaleConnectionService extends Context.Service<
 		Layer.provide(
 			Layer.mergeAll(
 				PlanetScaleOAuthService.layer,
-				PlanetScaleDiscoveryService.layer,
+				PlanetScaleDiscoveryCache.layer,
 				PlanetScaleWebhookService.layer,
 				ScrapeTargetsService.layer,
+				ScrapeTargetRuntimeService.layer,
 			),
 		),
 	)

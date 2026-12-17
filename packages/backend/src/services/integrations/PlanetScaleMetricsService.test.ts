@@ -26,11 +26,12 @@ import {
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { PlanetScaleConnectionService } from "./PlanetScaleConnectionService"
-import { PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
+import { PlanetScaleDiscoveryCache } from "./PlanetScaleDiscoveryService"
 import { PlanetScaleMetricsService } from "./PlanetScaleMetricsService"
 import { PlanetScaleService } from "./PlanetScaleService"
 import { PlanetScaleWebhookService } from "./PlanetScaleWebhookService"
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
@@ -63,17 +64,18 @@ const makeConfig = () =>
 
 const makeLayer = (testDb: TestDb) => {
 	const oauthLive = PlanetScaleOAuthService.layer
-	const discoveryLive = Layer.effect(PlanetScaleDiscoveryService, PlanetScaleDiscoveryService.make).pipe(
-		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(oauthLive),
-	)
+	const discoveryCacheLive = PlanetScaleDiscoveryCache.layer
 	const webhooksLive = Layer.effect(PlanetScaleWebhookService, PlanetScaleWebhookService.make).pipe(
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(oauthLive),
 	)
-	const scrapeTargetsLive = Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
+	const scrapeTargetsLive = ScrapeTargetsService.layer
+	const scrapeTargetRuntimeLive = Layer.effect(
+		ScrapeTargetRuntimeService,
+		ScrapeTargetRuntimeService.make,
+	).pipe(
 		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(Layer.mergeAll(discoveryLive, oauthLive, SupabaseOAuthService.layer)),
+		Layer.provide(Layer.mergeAll(oauthLive, SupabaseOAuthService.layer)),
 	)
 	return Layer.mergeAll(
 		Layer.effect(PlanetScaleMetricsService, PlanetScaleMetricsService.make).pipe(
@@ -85,7 +87,15 @@ const makeLayer = (testDb: TestDb) => {
 		),
 		Layer.effect(PlanetScaleConnectionService, PlanetScaleConnectionService.make).pipe(
 			Layer.provide(FetchHttpClient.layer),
-			Layer.provide(Layer.mergeAll(scrapeTargetsLive, discoveryLive, webhooksLive, oauthLive)),
+			Layer.provide(
+				Layer.mergeAll(
+					scrapeTargetsLive,
+					scrapeTargetRuntimeLive,
+					discoveryCacheLive,
+					webhooksLive,
+					oauthLive,
+				),
+			),
 		),
 		oauthLive,
 	).pipe(Layer.provide(testDb.layer), Layer.provide(EnvTestLive), Layer.provide(makeConfig()))
@@ -129,13 +139,13 @@ const fakePlanetScale = (
 	}> = []
 	const ingested: Array<OtlpPayload> = []
 	globalThis.fetch = dispatchFetch
-	currentFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+	currentFetch = async (input: string | URL | Request, init?: RequestInit) => {
 		const request = input instanceof Request ? input : new Request(input, init)
 		const url = new URL(request.url)
 		const json = (body: unknown, status = 200) =>
 			new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 		if (url.hostname === "ingest.maple.test") {
-			ingested.push((await request.json()) as OtlpPayload)
+			ingested.push(await request.json<OtlpPayload>())
 			return new Response(null, { status: options.ingestStatus ?? 200 })
 		}
 		if (Str.endsWith("/oauth/token")(url.pathname)) {
@@ -184,7 +194,7 @@ const fakePlanetScale = (
 			return json({ data: [{ id: "db_1", name: "ledger", kind: "postgresql" }] })
 		}
 		return json([])
-	}) as typeof fetch
+	}
 	return { metricRequests, ingested }
 }
 

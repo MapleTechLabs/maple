@@ -27,12 +27,13 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { PlanetScaleConnectionService } from "./PlanetScaleConnectionService"
-import { PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
+import { PlanetScaleDiscoveryCache } from "./PlanetScaleDiscoveryService"
 import { PlanetScaleWebhookService } from "./PlanetScaleWebhookService"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { PlanetScaleService, deployRequestTimelineRows } from "./PlanetScaleService"
 import { insertPlanetScaleEvent } from "./planetscale/webhook-events"
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
@@ -64,17 +65,18 @@ const makeLayer = (
 	pollerWebhooks?: Layer.Layer<PlanetScaleWebhookService>,
 ) => {
 	const oauthLive = PlanetScaleOAuthService.layer
-	const discoveryLive = Layer.effect(PlanetScaleDiscoveryService, PlanetScaleDiscoveryService.make).pipe(
-		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(oauthLive),
-	)
+	const discoveryCacheLive = PlanetScaleDiscoveryCache.layer
 	const webhooksLive = Layer.effect(PlanetScaleWebhookService, PlanetScaleWebhookService.make).pipe(
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(oauthLive),
 	)
-	const scrapeTargetsLive = Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
+	const scrapeTargetsLive = ScrapeTargetsService.layer
+	const scrapeTargetRuntimeLive = Layer.effect(
+		ScrapeTargetRuntimeService,
+		ScrapeTargetRuntimeService.make,
+	).pipe(
 		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(Layer.mergeAll(discoveryLive, oauthLive, SupabaseOAuthService.layer)),
+		Layer.provide(Layer.mergeAll(oauthLive, SupabaseOAuthService.layer)),
 	)
 	return Layer.mergeAll(
 		Layer.effect(PlanetScaleService, PlanetScaleService.make).pipe(
@@ -83,7 +85,15 @@ const makeLayer = (
 		),
 		Layer.effect(PlanetScaleConnectionService, PlanetScaleConnectionService.make).pipe(
 			Layer.provide(FetchHttpClient.layer),
-			Layer.provide(Layer.mergeAll(scrapeTargetsLive, discoveryLive, webhooksLive, oauthLive)),
+			Layer.provide(
+				Layer.mergeAll(
+					scrapeTargetsLive,
+					scrapeTargetRuntimeLive,
+					discoveryCacheLive,
+					webhooksLive,
+					oauthLive,
+				),
+			),
 		),
 		webhooksLive,
 		oauthLive,

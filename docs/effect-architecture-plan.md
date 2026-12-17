@@ -1,8 +1,8 @@
 # Effect service architecture review
 
-After the first three changes the graph covered 6,900 source files, 455 Effect keys and 830 directed dependencies. Fourteen services met the exploratory split thresholds, down from sixteen. The stricter audit had zero findings.
+All five changes are implemented. The graph covers 6,903 source files, 458 Effect keys and 838 directed dependencies. Twelve services meet the exploratory split thresholds, down from sixteen at baseline and fourteen after the first three changes. The stricter audit still has zero findings.
 
-The first three changes only changed dependencies in onboarding. `OnboardingStepReads` now reads `AlertSetupReads`, which reads `Database`. This replaces its two direct dependencies on the full alert services. The other changes separate responsibilities inside existing services and keep their storage ownership intact.
+The two latest changes give warehouse routing and scrape target management narrower dependencies. The total edge count increased as the graph gained explicit services for routing, scrape execution and discovery caching.
 
 ## Reproduce the review
 
@@ -17,6 +17,8 @@ bun run audit:effect --focus EnterpriseSsoService --json
 bun run audit:effect --focus OrgClickHouseSettingsService --json
 bun run audit:effect --focus OrgClickHouseRuntimeConfig --json
 bun run audit:effect --focus ScrapeTargetsService --json
+bun run audit:effect --focus ScrapeTargetRuntimeService --json
+bun run audit:effect --focus PlanetScaleDiscoveryCache --json
 bun run audit:effect --graph issues --json
 bun run audit:effect --graph all --json > /tmp/maple-graph.json
 ```
@@ -59,17 +61,13 @@ Keep the validated reads for now. A raw existence check would allow malformed ro
 
 [Runtime tests](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.test.ts) exercise construction without billing, HTTP or the workflow. They verify that [write readiness](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.ts#L919) changes immediately while a route is still cached, and that [invalidation](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.ts#L501) only signals a retry for an existing override.
 
-## Next change
+### 5. Separate scrape target management from executing scrapes
 
-### Separate scrape target management from executing scrapes
+[ScrapeTargetsService](../packages/backend/src/services/integrations/ScrapeTargetsService.ts#L477) owns configuration, deletion, managed ownership and check history. Its factory went from 943 to 521 lines. It needs the database, environment and [PlanetScale discovery cache](../packages/backend/src/services/integrations/PlanetScaleDiscoveryService.ts#L241). Target management can evict stale endpoints and pending refreshes without constructing OAuth or HTTP clients. A [regression test](../packages/backend/src/services/integrations/PlanetScaleDiscoveryService.test.ts#L623) warms the cache, edits the target, then checks that discovery fetches again.
 
-[ScrapeTargetsService](../packages/backend/src/services/integrations/ScrapeTargetsService.ts#L630) combines target editing and deletion with OAuth token resolution, HTTP probing and health reporting. The [internal scraper](../apps/api/src/routes/scraper-internal.http.ts#L151) needs enabled targets, authentication and result recording. Source removal only needs deletion.
+[ScrapeTargetRuntimeService](../packages/backend/src/services/integrations/ScrapeTargetRuntimeService.ts#L185) owns enabled target enumeration, authentication, probing, source health and check recording. The [internal scraper](../apps/api/src/routes/scraper-internal.http.ts#L151) uses this service. The graph identifies the check insert. The [raw SQL update](../packages/backend/src/services/integrations/ScrapeTargetRuntimeService.ts#L388) also writes health fields on scrape targets and rejects reports older than the current row. The original runtime span names remain available to saved queries.
 
-1. Add a scraper runtime service for `listAllEnabled`, `authHeaders`, `recordScrapeResults` and `probe`. Keep configuration writes, managed ownership, check history reads and discovery invalidation with target management. Share the scoped row lookup and credential handling.
-2. Preserve the [initial probe](../packages/backend/src/services/integrations/ScrapeTargetsService.ts#L905) for every current creation path, including API, MCP and managed targets. Use a shared create-and-probe operation. Keep the probe request-scoped because it uses the request's database connection. Changing the behavior for disabled targets is a separate product decision.
-3. Account for the [raw SQL update](../packages/backend/src/services/integrations/ScrapeTargetsService.ts#L1316) as well as the graph's recorded writes. The runtime owns health timestamps, errors, checks and source reporting. Preserve the timestamp guard so a late probe cannot overwrite a newer report.
-
-**Acceptance** — Verify that deletion works without provider OAuth or a probe client. Test exactly one initial probe, early probe failure, managed ownership, and a late report racing a newer one. Run the [target](../packages/backend/src/services/integrations/ScrapeTargetsService.test.ts), PlanetScale, source removal, Supabase, [internal scraper](../apps/api/src/routes/scraper-internal.test.ts) and API/MCP creation suites. Keep this change independently revertible.
+Direct management `create` calls only persist the target. [API](../apps/api/src/routes/v2/scrape-targets.http.ts#L122), [MCP](../apps/ai/src/mcp/tools/integration-writes.ts#L365) and [managed PlanetScale](../packages/backend/src/services/integrations/PlanetScaleConnectionService.ts#L553) creation use [createAndProbeScrapeTarget](../packages/backend/src/services/integrations/ScrapeTargetRuntimeService.ts#L571). It starts exactly one probe after persistence, including for disabled targets. The probe stays within the request scope because it uses the request's database connection. [Tests](../packages/backend/src/services/integrations/ScrapeTargetsService.test.ts#L1283) cover early failure, interruption, ownership and late reports.
 
 ## Decisions for the other twelve candidates
 
@@ -99,7 +97,12 @@ Use one independently revertible change per section. Compare the same focused gr
 ```bash
 bun run --cwd packages/backend test src/services/org/OnboardingChecklistService.test.ts src/services/alerts/AlertRulesService.test.ts src/services/alerts/AlertDestinationHydration.test.ts src/services/org/enterprise-sso/EnterpriseSsoService.test.ts
 bun run --cwd packages/backend test src/services/alerts/AlertDestinationConfig.test.ts src/services/alerts/AlertsService.{linear,rules,delivery,google-chat,teams-incidentio}.test.ts
-bun run --cwd apps/api test src/routes/v2/alerts.http.test.ts
+bun run --cwd packages/backend test src/services/org/{OrgClickHouseRuntimeConfig,OrgClickHouseSettingsService,SetupAuditService}.test.ts src/services/warehouse/{WarehouseQueryService,WarehouseQueryService.data-scope,route-resolution}.test.ts
+bun run --cwd packages/backend test src/services/integrations/{ScrapeTargetsService,SourceRemovalService,PlanetScaleConnectionService,PlanetScaleDiscoveryService,PlanetScaleMetricsService,PlanetScaleService,PlanetScaleWebhookService,supabase/scrape-targets}.test.ts
+bun run --cwd apps/api test src/routes/scraper-internal{,.router}.test.ts src/routes/v2/{alerts.http,retention.http,config-resources.http,alchemy-provider.integration}.test.ts src/workflows/ClickHouseSchemaApplyWorkflow.run.test.ts
+bun run --cwd apps/ai test src/mcp/tools/__tests__/integration-tools.test.ts
+bun run --cwd apps/alerting test src/scheduled.test.ts
+bun run --cwd apps/pollers test src/scheduled.test.ts
 bun run --cwd packages/domain test src/onboarding-checklist.test.ts
 bun run --cwd packages/backend typecheck
 bun test scripts/effect-audit.test.ts scripts/effect-audit.browser.test.ts

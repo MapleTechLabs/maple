@@ -33,6 +33,7 @@ import { ExternalDataSourceService } from "@maple/backend/services/data-sources/
 import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import { SearchConsoleService } from "@maple/backend/services/integrations/SearchConsoleService"
 import { VcsCommitService } from "@maple/backend/services/integrations/vcs/VcsCommitService"
 import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
@@ -92,6 +93,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(RailwayMetricsService)({}),
 	Layer.mock(VercelIntegrationService)({}),
 	Layer.mock(ScrapeTargetsService)({}),
+	Layer.mock(ScrapeTargetRuntimeService)({}),
 	Layer.mock(SearchConsoleService)({}),
 	Layer.mock(VcsCommitService)({}),
 	Layer.mock(VcsSourceService)({}),

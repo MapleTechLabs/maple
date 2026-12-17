@@ -1,6 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { OrgId, ScrapeTargetProbeResponse, UserId } from "@maple/domain/http"
+import { Env } from "@maple/backend/platform/Env"
+import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
+import { createTestDb } from "@maple/backend/testing/test-pglite"
+import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
+import { CurrentMcpTenant } from "../../tenant"
+import { executeRegisteredMcpToolUnscoped } from "../registry"
+import { unimplementedMcpToolServices } from "../../../../test/mcp/unimplemented-tool-services"
 import {
 	CiRunsOutput,
 	CompareCommitsOutput,
@@ -277,5 +286,81 @@ describe("update_scrape_target", () => {
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("managed by the planetscale integration")
+	})
+})
+
+describe("create_scrape_target", () => {
+	it("creates a scrape target and fires exactly one initial probe", async () => {
+		const testDb = createTestDb()
+		const probedTargets: Array<{ readonly orgId: string; readonly targetId: string }> = []
+		const die = () => Effect.die(new Error("not used in MCP scrape target test"))
+		const orgId = Schema.decodeSync(OrgId)("org_mcp_scrape_create")
+		const layer = Layer.mergeAll(
+			unimplementedMcpToolServices,
+			ScrapeTargetsService.layer,
+			Layer.succeed(ScrapeTargetRuntimeService, {
+				listAllEnabled: die,
+				authHeaders: die,
+				recordScrapeResults: die,
+				probe: (probeOrgId, targetId) =>
+					Effect.sync(() => {
+						probedTargets.push({ orgId: probeOrgId, targetId })
+					}).pipe(
+						Effect.as(
+							new ScrapeTargetProbeResponse({
+								success: true,
+								lastScrapeAt: null,
+								lastScrapeError: null,
+							}),
+						),
+					),
+			}),
+			Layer.succeed(CurrentMcpTenant, {
+				orgId,
+				userId: Schema.decodeSync(UserId)("user_mcp_scrape_create"),
+				roles: [Schema.decodeSync(RoleName)("org:admin")],
+				permissions: Policy.grantsOf([Schema.decodeSync(RoleName)("org:admin")]),
+				authMode: "self_hosted",
+			}),
+		).pipe(
+			Layer.provide(Layer.mergeAll(testDb.layer, EdgeCacheServiceLive)),
+			Layer.provideMerge(Env.layer),
+			Layer.provide(
+				ConfigProvider.layer(
+					ConfigProvider.fromUnknown({
+						TINYBIRD_HOST: "https://api.tinybird.co",
+						TINYBIRD_TOKEN: "test-token",
+						MAPLE_AUTH_MODE: "self_hosted",
+						MAPLE_ROOT_PASSWORD: "test-root-password",
+						MAPLE_DEFAULT_ORG_ID: "default",
+						MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+						MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
+						INTERNAL_SERVICE_TOKEN: "test-internal-token",
+					}),
+				),
+			),
+		)
+
+		try {
+			const result = await Effect.runPromise(
+				executeRegisteredMcpToolUnscoped(
+					"create_scrape_target",
+					{
+						name: "mcp-node-exporter",
+						url: "https://mcp-probe.example.com/metrics",
+						interval_seconds: 30,
+					},
+					"mcp",
+				).pipe(Effect.provide(layer)),
+			)
+			expect(result.isError).toBeFalsy()
+			const output = decode(ScrapeTargetMutationOutput, result)
+			expect(output.action).toBe("created")
+			expect(output.target.name).toBe("mcp-node-exporter")
+			expect(output.target.url).toBe("https://mcp-probe.example.com/metrics")
+			expect(probedTargets).toEqual([{ orgId, targetId: output.target.id }])
+		} finally {
+			await testDb.close()
+		}
 	})
 })

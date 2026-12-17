@@ -15,6 +15,7 @@ import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { ScrapeTargetsService } from "../ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "../ScrapeTargetRuntimeService"
 import { SupabaseConnectionService } from "../SupabaseConnectionService"
 import {
 	FAKE_CLIENT_ID,
@@ -47,6 +48,7 @@ const makeLayer = (testDb: TestDb, fake: Fake) =>
 		SupabaseConnectionService.layer,
 		SupabaseOAuthService.layer,
 		ScrapeTargetsService.layer,
+		ScrapeTargetRuntimeService.layer,
 	).pipe(
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(testDb.layer),
@@ -311,15 +313,15 @@ describe("Supabase managed scrape targets", () => {
 			const testDb = createTestDb(trackedDbs)
 			const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
 			return Effect.gen(function* () {
-				const scrapeTargets = yield* ScrapeTargetsService
+				const scrapeTargetRuntime = yield* ScrapeTargetRuntimeService
 				yield* connect(fake)
 				const [row] = Arr.filter(
-					yield* scrapeTargets.listAllEnabled(),
+					yield* scrapeTargetRuntime.listAllEnabled(),
 					(target) => target.targetType === "supabase",
 				)
 				assert.isDefined(row)
 				if (row === undefined) return
-				assert.deepStrictEqual(yield* scrapeTargets.authHeaders(row), {
+				assert.deepStrictEqual(yield* scrapeTargetRuntime.authHeaders(row), {
 					Authorization: "Bearer sbp_oauth_access_1",
 				})
 
@@ -328,7 +330,7 @@ describe("Supabase managed scrape targets", () => {
 				fake.state.refreshRevoked = true
 				yield* TestClock.adjust("1 hour")
 				yield* (yield* SupabaseConnectionService).discoverOrg(ORG)
-				const error = yield* scrapeTargets.authHeaders(row).pipe(Effect.flip)
+				const error = yield* scrapeTargetRuntime.authHeaders(row).pipe(Effect.flip)
 				assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsRevokedError")
 			}).pipe(Effect.provide(makeLayer(testDb, fake)))
 		},

@@ -35,6 +35,7 @@ import { IngestSetupService } from "@maple/backend/services/onboarding/IngestSet
 import { OnboardingAgentRunService } from "@maple/backend/services/onboarding/OnboardingAgentRunService"
 import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import { SearchConsoleService } from "@maple/backend/services/integrations/SearchConsoleService"
 import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
 import { SlosService } from "@maple/backend/services/slos/SlosService"
@@ -104,6 +105,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	// The same layer `WarehouseQueryService.layer` provides itself, so both share one horizon cache.
 	RetentionService.layer,
 	ScrapeTargetsService.layer,
+	ScrapeTargetRuntimeService.layer,
 	SearchConsoleService.layer,
 	SecurityAuditRunReader.layer,
 	// The ai Worker has no `VcsSyncQueueProducer`: dependencies read through the reader alone.

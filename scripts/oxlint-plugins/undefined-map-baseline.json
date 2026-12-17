@@ -448,7 +448,6 @@
 	"packages/backend/src/services/integrations/PlanetScaleService.ts": 2,
 	"packages/backend/src/services/integrations/railway/api.ts": 1,
 	"packages/backend/src/services/integrations/RailwayMetricsService.ts": 1,
-	"packages/backend/src/services/integrations/ScrapeTargetsService.ts": 3,
 	"packages/backend/src/services/integrations/SearchConsoleService.ts": 1,
 	"packages/backend/src/services/integrations/supabase/api.ts": 2,
 	"packages/backend/src/services/integrations/supabase/logs.test.ts": 1,

@@ -119,6 +119,7 @@ import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRout
 import { EnterpriseSsoService } from "@maple/backend/services/org/enterprise-sso/EnterpriseSsoService"
 import { ServiceMapWorldService } from "@maple/backend/services/service-map/ServiceMapWorldService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
 import { SlosService } from "@maple/backend/services/slos/SlosService"
 import { StatusPagesService } from "@maple/backend/services/status-pages/StatusPagesService"
@@ -254,6 +255,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	PlanetScaleWebhookQueue.layer,
 	CancellationReviewQueue.layer,
 	ScrapeTargetsService.layer,
+	ScrapeTargetRuntimeService.layer,
 	UptimeMonitorsService.layer,
 	SlosService.layer,
 	StatusPagesService.layer,

@@ -20,8 +20,8 @@ import {
 } from "@maple/backend/services/integrations/PlanetScaleDiscoveryService"
 import {
 	type EnabledScrapeTarget,
-	ScrapeTargetsService,
-} from "@maple/backend/services/integrations/ScrapeTargetsService"
+	ScrapeTargetRuntimeService,
+} from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 
 const decodeTargetIdSync = Schema.decodeUnknownSync(ScrapeTargetId)
 const decodeScrapeIntervalSecondsSync = Schema.decodeUnknownSync(ScrapeIntervalSeconds)
@@ -148,7 +148,7 @@ const warnIfNone =
  */
 export const ScraperInternalRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {
-		const service = yield* ScrapeTargetsService
+		const service = yield* ScrapeTargetRuntimeService
 		const ingestKeys = yield* OrgIngestKeysService
 		const discovery = yield* PlanetScaleDiscoveryService
 		const boundToken = yield* ScraperInternalToken
