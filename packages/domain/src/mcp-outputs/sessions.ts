@@ -330,6 +330,8 @@ export const ListAgentSessionsFilters = Schema.Struct({
 	models: Schema.optionalKey(StringList),
 	agents: Schema.optionalKey(StringList),
 	tools: Schema.optionalKey(StringList),
+	providers: Schema.optionalKey(StringList),
+	operations: Schema.optionalKey(StringList),
 	search: Schema.optionalKey(Schema.String),
 	hasErrors: Schema.optionalKey(Schema.Boolean),
 	evaluation: Schema.optionalKey(

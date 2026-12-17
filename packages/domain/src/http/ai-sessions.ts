@@ -68,6 +68,10 @@ const aiSessionCountedFilters = {
 	models: Schema.optional(Schema.Array(Schema.String)),
 	agentNames: Schema.optional(Schema.Array(Schema.String)),
 	toolNames: Schema.optional(Schema.Array(Schema.String)),
+	/** `gen_ai.provider.name`, or the older `gen_ai.system`, of some agent span. */
+	providers: Schema.optional(Schema.Array(Schema.String)),
+	/** `gen_ai.operation.name` of some agent span (`chat`, `execute_tool`, `invoke_agent`, ...). */
+	operations: Schema.optional(Schema.Array(Schema.String)),
 	/** A session id or trace id, or the leading characters of one, matched as a
 	 *  prefix — see {@link AI_SESSION_SEARCH_MAX_CHARS}. */
 	search: Schema.optional(
@@ -294,6 +298,10 @@ export class ListAiSessionsFacetsResponse extends Schema.Class<ListAiSessionsFac
 	agents: Schema.Array(AiSessionFacetItem),
 	/** …per tool name, matching `toolNames`. */
 	tools: Schema.Array(AiSessionFacetItem),
+	/** …per provider, matching `providers`. Empty on a store below migration 0086. */
+	providers: Schema.Array(AiSessionFacetItem),
+	/** …per operation name, matching `operations`. Empty on a store below migration 0086. */
+	operations: Schema.Array(AiSessionFacetItem),
 }) {}
 
 export class ListAiSessionsDistributionsRequest extends Schema.Class<ListAiSessionsDistributionsRequest>(
