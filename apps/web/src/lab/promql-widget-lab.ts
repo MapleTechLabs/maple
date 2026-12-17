@@ -108,8 +108,14 @@ const previewOf = (params: unknown) =>
 			onSome: ({ legendFormat, displayType }) =>
 				Effect.succeed({
 					data: promqlRowsForDisplay(promqlLabResult(NOW), {
-						...(legendFormat === undefined ? undefined : { legendFormat }),
-						...(displayType === undefined ? undefined : { displayType }),
+						...Option.match(Option.fromUndefinedOr(legendFormat), {
+							onNone: () => undefined,
+							onSome: (legendFormat) => ({ legendFormat }),
+						}),
+						...Option.match(Option.fromUndefinedOr(displayType), {
+							onNone: () => undefined,
+							onSome: (displayType) => ({ displayType }),
+						}),
 					}),
 				}),
 		},

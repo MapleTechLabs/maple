@@ -17,6 +17,7 @@ import {
 	type DispatchContext,
 } from "./AlertDeliveryDispatch"
 import { dispatchDelivery as dispatchDeliveryRaw } from "./delivery/dispatch"
+import { SILENT_GROUP_RESOLVE_DETAIL } from "./delivery/resolution-notes"
 import { FetchHttpClient } from "effect/http"
 import type { EffectTransportDeps } from "./delivery/Transport"
 import { formatAlertHeadline, formatObservedSummary, type TemplateRenderContext } from "./alert-formatting"
@@ -224,6 +225,19 @@ describe("buildSummaryLine", () => {
 		})
 		assert.include(line, "*sum(db.query.duration)* is *1,041,923*")
 		assert.include(line, "above the 500,000 threshold")
+	})
+
+	it("says a silent group's incident closed for no data, not that it is back within its threshold", () => {
+		const resolved = {
+			...baseContext,
+			eventType: "resolve" as const,
+			value: null,
+			detail: SILENT_GROUP_RESOLVE_DETAIL,
+		}
+		assert.strictEqual(
+			buildSummaryLine(resolved, (value) => value),
+			SILENT_GROUP_RESOLVE_DETAIL,
+		)
 	})
 })
 

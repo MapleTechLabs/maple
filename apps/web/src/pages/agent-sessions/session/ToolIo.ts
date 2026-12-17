@@ -28,7 +28,6 @@ type H = Html.H<Msg>
 const IN_CLAMP: ClampLines = 8
 const OUT_CLAMP: ClampLines = 14
 const META = typographyClass({ size: "3xs", tone: "muted", mono: true })
-const GUTTER = "flex w-8 shrink-0 flex-col items-center gap-1.5 pt-2.5"
 
 const sizeLine = (payload: TranscriptPayload): string => {
 	const size = formatBytes(payload.byteLength)
@@ -61,14 +60,11 @@ const Marker = (h: H, direction: "in" | "out", isFailed: boolean) =>
 				as: "span",
 				className: "size-4 shrink-0 rounded-full border border-input",
 			}).children(Icon(h, "ArrowDownIcon", { size: 9, className: "text-muted-foreground" }))
-		: h.span
-				.class(
-					cn(
-						"flex size-4 shrink-0 items-center justify-center rounded-full",
-						isFailed ? "bg-severity-error" : "bg-chart-4",
-					),
-				)
-				.children(Icon(h, "ArrowUpIcon", { size: 9, className: "text-background" }))
+		: HStack(h, {
+				as: "span",
+				justify: "center",
+				className: cn("size-4 shrink-0 rounded-full", isFailed ? "bg-severity-error" : "bg-chart-4"),
+			}).children(Icon(h, "ArrowUpIcon", { size: 9, className: "text-background" }))
 
 export const TruncatedNote = (h: H) =>
 	Typography(h, { size: "2xs", tone: "muted", as: "p", className: "italic" }).children(
@@ -138,52 +134,45 @@ type Half = Readonly<{
 }>
 
 const IoHalf = (h: H, host: BodyHost, half: Half) =>
-	h.div
-		.class(
-			cn(
-				"flex items-stretch",
-				half.direction === "in" ? "bg-surface-sunken" : "border-border-subtle border-t",
-				half.direction === "out" && half.isFailed && "bg-severity-error-a1",
-			),
-		)
-		.children(
-			h.div
-				.class(GUTTER)
-				.children(
-					Marker(h, half.direction, half.isFailed),
-					half.direction === "in" &&
-						h.span.attrs({ "aria-hidden": "true", class: "w-px grow bg-input" }),
-				),
-			VStack(h, { gap: "2", shrink: true, className: "grow pt-2.5 pr-3 pb-3" }).children(
-				HStack(h, { gap: "2", wrap: true }).children(
-					Eyebrow(h, { variant: "mono", tone: half.isFailed ? "error" : "foreground" }, [
-						half.label,
-					]),
-					h.span.class(META).children(
-						Arr.join(
-							Arr.filter(
-								[half.name, half.meta, sizeLine(half.payload)],
-								(part): part is string => part !== undefined && part !== "",
-							),
-							" · ",
+	HStack(h, {
+		align: "stretch",
+		className: cn(
+			half.direction === "in" ? "bg-surface-sunken" : "border-border-subtle border-t",
+			half.direction === "out" && half.isFailed && "bg-severity-error-a1",
+		),
+	}).children(
+		VStack(h, { align: "center", gap: "1.5", className: "w-8 shrink-0 pt-2.5" }).children(
+			Marker(h, half.direction, half.isFailed),
+			half.direction === "in" && h.span.attrs({ "aria-hidden": "true", class: "w-px grow bg-input" }),
+		),
+		VStack(h, { gap: "2", shrink: true, className: "grow pt-2.5 pr-3 pb-3" }).children(
+			HStack(h, { gap: "2", wrap: true }).children(
+				Eyebrow(h, { variant: "mono", tone: half.isFailed ? "error" : "foreground" }, [half.label]),
+				h.span.class(META).children(
+					Arr.join(
+						Arr.filter(
+							[half.name, half.meta, sizeLine(half.payload)],
+							(part): part is string => part !== undefined && part !== "",
 						),
+						" · ",
 					),
-					half.payload.truncatedByEmitter && TruncatedBadge(h),
-					...PayloadActions(h, host, {
-						payload: half.payload,
-						textKey: half.textKey,
-						label: half.name,
-					}),
 				),
-				...PayloadBody(h, host, {
+				half.payload.truncatedByEmitter && TruncatedBadge(h),
+				...PayloadActions(h, host, {
 					payload: half.payload,
 					textKey: half.textKey,
-					clampLines: half.clampLines,
-					toneClass: half.isFailed ? "text-severity-error" : undefined,
+					label: half.name,
 				}),
-				half.payload.truncatedByEmitter && TruncatedNote(h),
 			),
-		)
+			...PayloadBody(h, host, {
+				payload: half.payload,
+				textKey: half.textKey,
+				clampLines: half.clampLines,
+				toneClass: half.isFailed ? "text-severity-error" : undefined,
+			}),
+			half.payload.truncatedByEmitter && TruncatedNote(h),
+		),
+	)
 
 const MissingHalf = (h: H, label: string, note: string) =>
 	HStack(h, {

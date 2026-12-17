@@ -1,4 +1,5 @@
 import {
+	currentModelId,
 	mergePrReviewConfig,
 	type OrgId,
 	PrReviewModel,
@@ -164,7 +165,8 @@ export const makePrReviewStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 			),
 		)
 		// Each field decodes on its own: a model dropped from the catalog keeps the defaults.
-		const model = decodePrReviewModel(rows[0]?.model)
+		const saved = rows[0]?.model
+		const model = decodePrReviewModel(typeof saved === "string" ? currentModelId(saved) : saved)
 		const defaults = decodePrReviewConfig(rows[0]?.defaults ?? {})
 		return new PrReviewOrgSettings({
 			...(Option.isSome(model) ? { model: model.value } : undefined),

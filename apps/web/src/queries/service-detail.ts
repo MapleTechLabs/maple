@@ -556,7 +556,11 @@ export class GetServiceEndpointDetail extends Query.Service<GetServiceEndpointDe
 			getServiceEndpointDetail({
 				data: {
 					...input,
-					environments: input.environments === undefined ? undefined : [...input.environments],
+					environments: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(input.environments), (environments) => [
+							...environments,
+						]),
+					),
 				},
 			}),
 		),
@@ -584,7 +588,11 @@ export class GetEndpointPeekSeries extends Query.Service<GetEndpointPeekSeries>(
 						serviceName: input.serviceName,
 						startTime: input.startTime,
 						endTime: input.endTime,
-						environments: input.environments === undefined ? undefined : [...input.environments],
+						environments: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(input.environments), (environments) => [
+								...environments,
+							]),
+						),
 						bucketSeconds: input.bucketSeconds,
 						spanNames: [input.spanName],
 					},

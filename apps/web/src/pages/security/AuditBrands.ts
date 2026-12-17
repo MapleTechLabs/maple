@@ -37,10 +37,14 @@ export const providerBrand = (provider: string): IntegrationBrand =>
 /** The platform's bare mark, tinted like its plate. */
 export const ProviderMark = <M>(h: Html.H<M>, provider: string, size = 14) => {
 	const brand = providerBrand(provider)
-	return h.span
+	return HStack(h, {
+		as: "span",
+		inline: true,
+		align: "stretch",
+		className: cn("shrink-0", brand.iconClassName),
+	})
 		.attrs({
 			"aria-hidden": "true",
-			class: cn("inline-flex shrink-0", brand.iconClassName),
 			style: brand.iconClassName === undefined ? styleText({ color: brand.accent }) : undefined,
 		})
 		.children(Icon(h, brand.icon, { size }))

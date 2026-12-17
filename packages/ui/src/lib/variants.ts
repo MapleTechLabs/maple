@@ -67,9 +67,11 @@ const compoundMatches = (condition: Selection, selection: Selection): boolean =>
 	)
 
 /** Builds a class-name function from a base class, variant tables, defaults and compound variants. */
-export const variants =
-	<S extends VariantSchema = Record<never, never>>(base: ClassValue, config?: VariantConfig<S>) =>
-	(options: VariantOptions<S> = {}): string => {
+export const variants = <S extends VariantSchema = Record<never, never>>(
+	base: ClassValue,
+	config?: VariantConfig<S>,
+) => {
+	const build = (options: VariantOptions<S> = {}): string => {
 		const selection: Selection = options
 		const defaults: Selection = config?.defaultVariants ?? {}
 		const variantClasses = Arr.map(Rec.toEntries(config?.variants ?? {}), ([name, table]) =>
@@ -82,3 +84,6 @@ export const variants =
 		)
 		return cx(base, variantClasses, compoundClasses, options.className)
 	}
+	// Expose the declared choices so the kit checker can exercise them without rendering a page.
+	return Object.assign(build, { variantConfig: config })
+}

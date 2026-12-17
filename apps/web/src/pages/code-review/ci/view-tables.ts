@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The CI tab's workflows and jobs tables (Effect UI). */
+import { TextLink } from "@maple/views/kit/TextLink"
 import type { CodeReviewCiJob, CodeReviewCiPipeline, CodeReviewCiRedStreak } from "@maple/domain/http"
 import { EMPTY_VALUE, formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
@@ -79,9 +80,8 @@ const RedStreakLine = (h: H, red: CodeReviewCiRedStreak, time: TimeContext) => {
 		h.span.children("First failed at"),
 		// The commit alone once the run's trace has expired.
 		traceKept(red.since, time.nowMs)
-			? h.a
-					.class(typographyClass({ tone: "foreground", hoverUnderline: true }))
-					.attrs({ href: traceHref, title: "Open the first failed run's trace" })
+			? TextLink(h, { href: traceHref, tone: "foreground" })
+					.attrs({ title: "Open the first failed run's trace" })
 					// The innermost handler wins, so the row's click stays off; the page follows the link.
 					.on("click", Msg.ClickedTraceLink({ url: traceHref }), { preventDefault: true })
 					.children(revision)

@@ -18,7 +18,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Card } from "@maple/views/kit/Card"
 import { DragGrip } from "@maple/views/kit/DragGrip"
 import { Icon } from "@maple/views/kit/Icon"
-import { SkeletonList } from "@maple/views/kit/Skeleton"
+import { Skeleton, SkeletonBlock, SkeletonList } from "@maple/views/kit/Skeleton"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
 import { styleText } from "@maple/views/kit/style-text"
 import { AppRoute, hrefOf } from "../../route"
@@ -673,6 +673,23 @@ const spanClass = (mid: number, wide: number) =>
 					: "@5xl/page:col-span-12",
 	)
 
+/** Two cards over the telemetry row, the suggested layout's usual shape, while the order is unknown. */
+const placeholder = (h: H) =>
+	h.div
+		.attr("aria-busy", "true")
+		.class("grid min-w-0 grid-cols-12 gap-3")
+		.children(
+			Arr.map(["a", "b"], (key) =>
+				Card(h, "col-span-12 min-w-0 gap-3 p-4 @3xl/page:col-span-6")
+					.key(key)
+					.children(Skeleton(h, { className: "h-5 w-32" }), loading(h)),
+			),
+			h.div
+				.key("telemetry")
+				.class("col-span-12")
+				.children(SkeletonBlock(h, { height: "48" })),
+		)
+
 export const Sections = (
 	h: H,
 	home: Home,
@@ -686,7 +703,7 @@ export const Sections = (
 	telemetry: () => Content,
 ) => {
 	const time = { nowMs, timeZone: context.timeZone }
-	if (home.key !== null && !home.ready) return loading(h)
+	if (home.key !== null && !(home.ready && home.isRanked)) return placeholder(h)
 	const layout = home.state.layout
 	const open = ideasFor(home, q, context)
 	// An open preview stays while it still applies, even when a read that lands would lead with another.

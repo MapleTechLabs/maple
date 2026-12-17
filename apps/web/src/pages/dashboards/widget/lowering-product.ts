@@ -85,7 +85,10 @@ export const funnelInitialState = (widget: Widget): FunnelDraft => {
 		steps: Arr.map(steps, draftFromFunnelStep),
 		keyBy,
 		windowSeconds,
-		...(breakdownBy !== undefined ? { breakdownBy } : undefined),
+		...Option.match(Option.fromUndefinedOr(breakdownBy), {
+			onNone: () => undefined,
+			onSome: (breakdownBy) => ({ breakdownBy }),
+		}),
 		filterClause: formatProductEventsFilterClause(stored?.filters ?? routeParams),
 		showStepPercent: stored?.showStepPercent ?? null,
 		variant: stored?.variant ?? "bars",
@@ -145,8 +148,14 @@ export const funnelDefinitionOf = (funnel: FunnelDraft) => {
 		steps: Arr.map(funnel.steps, compiledOrBare),
 		keyBy: funnel.keyBy,
 		windowSeconds: funnel.windowSeconds,
-		...(funnel.breakdownBy !== undefined ? { breakdownBy: funnel.breakdownBy } : undefined),
-		...(filters !== undefined ? { filters } : undefined),
+		...Option.match(Option.fromUndefinedOr(funnel.breakdownBy), {
+			onNone: () => undefined,
+			onSome: (breakdownBy) => ({ breakdownBy }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters), {
+			onNone: () => undefined,
+			onSome: (filters) => ({ filters }),
+		}),
 		// "bars" is the absence of a choice, so it is not persisted.
 		...(funnel.variant !== "bars" ? { variant: funnel.variant } : undefined),
 	}
@@ -172,7 +181,10 @@ export const pathsDefinitionOf = (paths: PathsDraft) => {
 		windowSeconds: paths.windowSeconds,
 		include: paths.include,
 		...(exclude.length > 0 ? { exclude } : undefined),
-		...(filters !== undefined ? { filters } : undefined),
+		...Option.match(Option.fromUndefinedOr(filters), {
+			onNone: () => undefined,
+			onSome: (filters) => ({ filters }),
+		}),
 	}
 }
 

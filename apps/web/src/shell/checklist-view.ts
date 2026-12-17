@@ -3,7 +3,6 @@
 import type { Html } from "effect/ui/html"
 import type { V2OnboardingChecklist, V2OnboardingChecklistStep } from "@maple/domain/http/v2"
 import { formatCountdown } from "@maple/ui/lib/time-format"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Heading } from "@maple/views/kit/Heading"
@@ -165,11 +164,9 @@ const PanelFooter = <M>(
 	if (checklist.status === "claimable")
 		return inputs.canClaim
 			? [
-					h.span
-						.class(
-							cn("text-muted-foreground", inputs.claimError !== null && "text-severity-error"),
-						)
-						.children(inputs.claimError ?? "Every step is done."),
+					Typography(h, { tone: inputs.claimError !== null ? "error" : "muted" }).children(
+						inputs.claimError ?? "Every step is done.",
+					),
 					Button(h, { size: "sm", isLoading: inputs.isClaimPending }, [
 						"Claim ",
 						credits(checklist),

@@ -529,7 +529,7 @@ const dbSystemRawExpr = ($: { SpanAttributes: CH.ColumnRef<"SpanAttributes", Str
 const dbSystemExpr = () => CH.rawExpr(DB_SYSTEM_ATTR_SQL, T.string)
 
 /**
- * A rollup row's canonical system. The views alias `db.system` since migration 0080, and rows
+ * A rollup row's canonical system. The views alias `db.system` since migration 0083, and rows
  * sealed before it hold whatever the span sent (`postgres`, `mssql`): mapped again here, the two
  * merge into one node instead of sitting side by side until the old rows expire.
  */
@@ -1206,7 +1206,7 @@ export function serviceExternalEdgesSQL(
 		.select(($) => ({
 			sourceService: $.ServiceName,
 			targetType: $.TargetType,
-			// Rows sealed before migration 0080 hold a renamed rpc system under its old value.
+			// Rows sealed before migration 0083 hold a renamed rpc system under its old value.
 			targetSystem: CH.rawExpr(canonicalRpcSystemSql("TargetSystem"), T.string),
 			targetName: $.TargetName,
 			bucketCallCount: CH.sum($.CallCount),

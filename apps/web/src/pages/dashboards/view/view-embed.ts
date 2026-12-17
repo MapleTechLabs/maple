@@ -4,7 +4,6 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { ALL_VALUE, type VariableValues } from "@maple/query-client"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"
@@ -285,7 +284,7 @@ const EmbedContent = (h: H, options: EmbedDialogOptions) => {
 					: options.error !== null
 						? []
 						: [Skeleton(h, { className: "h-8 rounded-lg sm:h-7" })]
-	return [...body, error !== null && h.p.class(cn(TONE_TEXT.crit, "text-xs")).children(error)]
+	return [...body, error !== null && Typography(h, { as: "p", size: "xs", tone: "error" }).children(error)]
 }
 
 export const EmbedDialog = (h: H, options: EmbedDialogOptions) =>

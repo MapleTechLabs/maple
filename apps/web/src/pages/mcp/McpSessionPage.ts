@@ -5,7 +5,7 @@ import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
-import { Number as Num, Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
 import { McpServersSearch } from "../../route/search"
@@ -217,10 +217,12 @@ export const McpSessionPageNoDeps = McpSessionDef.make({
 						? SessionNotFound(h, {
 								service,
 								window: windowPhrase(window),
-								widen:
-									widenText === undefined
-										? undefined
-										: { onWiden: McpSessionMessage.ClickedWiden(), label: widenText },
+								widen: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(widenText), (widenText) => ({
+										onWiden: McpSessionMessage.ClickedWiden(),
+										label: widenText,
+									})),
+								),
 							})
 						: SessionBody(h, response, {
 								onOpenTrace: (traceId) => McpSessionMessage.ClickedOpenTrace({ traceId }),

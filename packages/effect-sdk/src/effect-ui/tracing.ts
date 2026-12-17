@@ -23,7 +23,7 @@ import { Query, type MessageLog, type Renderer } from "effect/ui"
 import { makeRecentMessages, messageTag } from "../foldkit/message.js"
 import type { CaptureExceptionOptions } from "../shared/flushable-tracer.js"
 import { millisToNanos, nowNanos } from "../shared/time.js"
-import { releaseSpan } from "./navigation.js"
+import { markCommandSpan, markSpanWorking, releaseSpan } from "./navigation.js"
 
 /** Command args export as `maple.effect_ui.arg.<key>`. */
 const ARG_PREFIX = "maple.effect_ui.arg."
@@ -251,7 +251,10 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 		}
 
 		childStarted(): void {
+			if (this.hasChildren) return
 			this.hasChildren = true
+			// Traced work keeps holding the navigation even while the page is hidden.
+			markSpanWorking(this.real)
 		}
 
 		/** Stops holding the navigation it runs under open; the span still exports when it ends. */
@@ -370,7 +373,10 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 			return span
 		}
 		if (!commandNames.has(spanOptions.name)) return tracer.span(spanOptions)
-		const span = new EffectUiSpan(tracer.span(spanOptions), "command")
+		const real = tracer.span(spanOptions)
+		// Until it calls something traced, a Command may only be waiting for a frame.
+		markCommandSpan(real)
+		const span = new EffectUiSpan(real, "command")
 		runs.set(span.spanId, span)
 		return span
 	}

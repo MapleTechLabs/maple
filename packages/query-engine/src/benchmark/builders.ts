@@ -1489,6 +1489,52 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
+		// Rootless traces: stage 1 groups `trace_index`, service filters match any span.
+		module: "traces",
+		name: "traceListQuery",
+		label: "index-missing-root",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.traceListQuery({ root: "missing", serviceName: "api", rootOnly: false, limit: 25 }),
+				window,
+			),
+	},
+	{
+		// Span count sort and bounds over stored roots: the root filters narrow the index page.
+		module: "traces",
+		name: "traceListQuery",
+		label: "index-span-count",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.traceListQuery({
+					serviceName: "api",
+					rootOnly: false,
+					limit: 25,
+					offset: 25,
+					sortBy: "spanCount",
+					minSpanCount: 20,
+					maxSpanCount: 5000,
+				}),
+				window,
+			),
+	},
+	{
+		module: "traces",
+		name: "traceRootFacetQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.traceRootFacetQuery({ serviceName: "api" }), window),
+	},
+	{
+		module: "traces",
+		name: "spanLinkedFromQuery",
+		label: "one-span",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.spanLinkedFromQuery({ traceId: TRACE_ID, spanId: "00f067aa0ba902b7", limit: 51 }),
+				window,
+			),
+	},
+	{
 		// The unbounded fallback.
 		module: "errors",
 		name: "traceTimeProbeQuery",
@@ -3589,7 +3635,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				CH.podGaugeTimeseriesQuery({
 					podName: "api-7d9f8b6c5-x2n4k",
 					namespace: "backend",
-					metricName: "k8s.pod.cpu.utilization",
+					metricName: "k8s.pod.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
@@ -3629,7 +3675,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			CH.compileUnsafe(
 				CH.nodeGaugeTimeseriesQuery({
 					nodeName: "ip-10-0-1-42.ec2.internal",
-					metricName: "k8s.node.cpu.utilization",
+					metricName: "k8s.node.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
@@ -3644,7 +3690,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					kind: "deployment",
 					workloadName: "api",
 					namespace: "backend",
-					metricName: "k8s.pod.cpu.utilization",
+					metricName: "k8s.pod.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),

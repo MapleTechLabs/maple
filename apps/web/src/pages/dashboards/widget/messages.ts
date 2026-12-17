@@ -7,7 +7,7 @@ import { discoverPromql } from "@maple/web-data/warehouse/promql-chart"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { DashboardDocument, DashboardWidgetSchema, HEATMAP_SCALE_TYPES } from "@maple/domain/http"
 import { Command, Component, UiSchema } from "effect/ui"
-import { Number as Num, Array as Arr, Clock, Duration, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Schema, String as Str, Option } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { OrgCollections } from "../../../data/collections/org-collections"
 import { errorMessageOf, mutateDashboard } from "../model/kit/store"
@@ -265,8 +265,14 @@ export class FetchPromqlDiscovery extends Command.Service<FetchPromqlDiscovery>(
 						return yield* discoverPromql({
 							startTime: formatWarehouseDateTime(Num.subtract(now, DISCOVERY_WINDOW_MS)),
 							endTime: formatWarehouseDateTime(now),
-							...(label === undefined ? undefined : { label }),
-							...(match === undefined ? undefined : { match }),
+							...Option.match(Option.fromUndefinedOr(label), {
+								onNone: () => undefined,
+								onSome: (label) => ({ label }),
+							}),
+							...Option.match(Option.fromUndefinedOr(match), {
+								onNone: () => undefined,
+								onSome: (match) => ({ match }),
+							}),
 							limit,
 						})
 					}).pipe(

@@ -25,10 +25,10 @@ export const ALL_ACCOUNTS = "__all__"
 export const MANAGE_ACCOUNTS = "manage-accounts"
 const MENU_ID = "cloudflare-account-menu"
 
-const TONE_TEXT = {
-	ok: "text-muted-foreground",
-	warn: "text-severity-warn",
-	crit: "text-severity-error",
+const ACCOUNT_TONE = {
+	ok: "muted",
+	warn: "warning",
+	crit: "error",
 } as const satisfies Record<AccountTone, string>
 
 export type AccountMenuOptions<M> = Readonly<{
@@ -136,13 +136,16 @@ export const AccountsStrip = <M>(
 							}),
 						),
 					),
-					h.span
-						.class(cn("truncate font-mono text-3xs", TONE_TEXT[account.health.tone]))
-						.children(
-							account.health.tone === "ok" && count !== undefined
-								? `${count.zones} zones · ${count.workers} Workers · ${account.health.message}`
-								: account.health.message,
-						),
+					Typography(h, {
+						truncate: true,
+						mono: true,
+						size: "3xs",
+						tone: ACCOUNT_TONE[account.health.tone],
+					}).children(
+						account.health.tone === "ok" && count !== undefined
+							? `${count.zones} zones · ${count.workers} Workers · ${account.health.message}`
+							: account.health.message,
+					),
 				)
 		}),
 	)
@@ -151,16 +154,15 @@ export const AccountsStrip = <M>(
 export const AccountHealthLine = <M>(h: Html.H<M>, account: CloudflareAccount) =>
 	account.health.tone === "ok"
 		? null
-		: h.div
-				.class(
-					cn(
-						"flex items-center gap-2 rounded-md px-3 py-2 text-xs",
-						account.health.tone === "crit" ? "bg-severity-error-a2" : "bg-severity-warn-a2",
-					),
-				)
-				.children(
-					StatusDot(h, { tone: account.health.tone }),
-					Typography(h, { tone: "foreground" }).children(
-						`${account.name}: ${account.health.message}. Its numbers stop at the last sync; the gap is missing data.`,
-					),
-				)
+		: HStack(h, {
+				gap: "2",
+				className: cn(
+					"rounded-md px-3 py-2 text-xs",
+					account.health.tone === "crit" ? "bg-severity-error-a2" : "bg-severity-warn-a2",
+				),
+			}).children(
+				StatusDot(h, { tone: account.health.tone }),
+				Typography(h, { tone: "foreground" }).children(
+					`${account.name}: ${account.health.message}. Its numbers stop at the last sync; the gap is missing data.`,
+				),
+			)

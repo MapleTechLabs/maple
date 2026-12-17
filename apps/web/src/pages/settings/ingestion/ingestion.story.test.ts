@@ -4,7 +4,8 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
-import { Effect, type Scope } from "effect"
+import { Array as Arr, Effect, Ref, type Scope, Stream } from "effect"
+import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { DEFAULT_QUICK_START_STATE } from "../../onboarding/model/quick-start-state"
 import { ruleHref } from "../ingest-rule/hrefs"
@@ -15,6 +16,8 @@ import {
 	DeleteIngestRule,
 	DeleteMapping,
 	IngestionTab,
+	type IngestPollPhase,
+	ingestPollTicks,
 	MoveIngestRules,
 	RefreshIngestion,
 	RollIngestKey,
@@ -235,6 +238,38 @@ describe("Ingestion tab", () => {
 				s.resolve(RefreshIngestion, Component.noop)
 			}),
 		))
+
+	it("the poll waits on the first own service, then follows the live rate", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.loaded("overview", [{ serviceName: "demo-frontend", spanCount: 40 }])
+				expect(s.subscriptions).toEqual(['ingestPoll:"waiting"'])
+				s.loaded("overview", fx.overviewRows())
+				expect(s.subscriptions).toEqual(['ingestPoll:"receiving"'])
+			}),
+		))
+
+	it("an idle tab polls 90 times in its first waiting hour, 60 after, and 12 an hour while receiving", () => {
+		const ticksIn = (phase: IngestPollPhase, hours: number) =>
+			Effect.gen(function* () {
+				const ticks = yield* Ref.make(0)
+				yield* Effect.forkChild(
+					Stream.runForEach(ingestPollTicks(phase), () => Ref.update(ticks, (n) => n + 1)),
+				)
+				yield* Effect.yieldNow
+				return yield* Effect.forEach(Arr.range(1, hours), () =>
+					Effect.gen(function* () {
+						yield* TestClock.adjust("1 hour")
+						return yield* Ref.getAndSet(ticks, 0)
+					}),
+				)
+			}).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise)
+		return Promise.all([ticksIn("waiting", 2), ticksIn("receiving", 2)]).then(([waiting, receiving]) => {
+			expect(waiting).toEqual([90, 60])
+			expect(receiving).toEqual([12, 12])
+		})
+	})
 
 	it("moving past either end of the list changes nothing", () => {
 		expect(moved(RULES, FIRST?.id ?? "", -1)).toEqual([])

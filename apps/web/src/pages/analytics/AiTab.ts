@@ -119,14 +119,19 @@ export const AiTab = (h: H, model: Model, timeZone: string) => {
 	const filters = filtersOf(model.search)
 	const bucketSeconds = sparkBucketSeconds(window.startTime, window.endTime)
 	const referralPoints = dataOf(model.aiReferrals)
-	const referrals =
-		referralPoints === undefined
-			? undefined
-			: summarizeReferrals(referralPoints, { ...window, bucketSeconds })
+	const referrals = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(referralPoints), (referralPoints) =>
+			summarizeReferrals(referralPoints, { ...window, bucketSeconds }),
+		),
+	)
 	const previousPoints = dataOf(model.previousAiReferrals)
-	const previousTotals = previousPoints === undefined ? undefined : totalReferrals(previousPoints)
+	const previousTotals = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(previousPoints), totalReferrals),
+	)
 	const crawlers = dataOf(model.aiCrawlers)
-	const crawls = crawlers === undefined ? undefined : summarizeCrawls(crawlers.crawlers)
+	const crawls = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(crawlers), (crawlers) => summarizeCrawls(crawlers.crawlers)),
+	)
 	const isVisitorFiltered =
 		Arr.some(VISITOR_ONLY_FILTERS, (key) => filters[key] !== undefined) ||
 		(filters.traffic !== undefined && filters.traffic !== DEFAULT_TRAFFIC)
@@ -268,7 +273,7 @@ export const aiDialogTable = (
 		const previous = dataOf(model.previousAiReferrals)
 		const ranks = rankReferrals(
 			summarizeReferrals(points, { ...window, bucketSeconds }),
-			previous === undefined ? undefined : totalReferrals(previous),
+			Option.getOrUndefined(Option.map(Option.fromUndefinedOr(previous), totalReferrals)),
 		)
 		return {
 			title: "Share of AI visits",
@@ -300,10 +305,11 @@ const aiKpis = (
 		[],
 		(total, summary) => Arr.map(summary.spark, (value, i) => Num.sum(value, total[i] ?? 0)),
 	)
-	const previousVisits =
-		previousTotals === undefined
-			? undefined
-			: Arr.reduce([...previousTotals.values()], 0, (a, b) => Num.sum(a, b))
+	const previousVisits = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(previousTotals), (previousTotals) =>
+			Arr.reduce([...previousTotals.values()], 0, (a, b) => Num.sum(a, b)),
+		),
+	)
 	const change =
 		previousVisits !== undefined && previousVisits > 0
 			? Num.divideUnsafe(Num.subtract(visits, previousVisits), previousVisits)
@@ -338,7 +344,12 @@ const aiKpis = (
 				referrals !== undefined && sessions !== undefined && sessions > 0
 					? formatPercent(Num.divideUnsafe(visits, sessions))
 					: EMPTY_VALUE,
-			subline: sessions === undefined ? undefined : `of ${formatNumber(sessions)} sessions`,
+			subline: Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(sessions),
+					(sessions) => `of ${formatNumber(sessions)} sessions`,
+				),
+			),
 		}),
 		StatRailItem(h, {
 			eyebrow: "Pages read by AI",

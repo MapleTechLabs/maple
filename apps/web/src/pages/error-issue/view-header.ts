@@ -5,7 +5,6 @@ import type { AnomalyIncidentDocument, ErrorIssueDocument, ErrorIssueId } from "
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { AlertRuleId } from "@maple/primitives"
 import type { Html } from "effect/ui/html"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
@@ -16,12 +15,11 @@ import { Typography } from "@maple/views/kit/Typography"
 import { ERROR_SEVERITY_FLOOR } from "@maple/views/logs/explorer/severity-floor"
 import { Array as Arr, Option, Schema } from "effect"
 import { liveInvestigationSummary, resolveSignalState } from "../errors/model/kit/error-signal"
-import { underlineTabClass } from "../../kit/underline-tabs"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../route"
 import { DetailTitle } from "../../kit/DetailHeader"
 import { IssueSeverityBadge, SignalStateChip } from "../../kit/IssueMarks"
-import { UnderlineTabLabel, UnderlineTabStrip } from "../../kit/LinkTabStrip"
+import { UnderlineTabLabel, UnderlineTabLink, UnderlineTabStrip } from "../../kit/LinkTabStrip"
 import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
 import { DEFAULT_PRESET, headlineOf, type Search, type Tab } from "./issue-data"
@@ -212,18 +210,19 @@ export const IssueTabs = (
 						: tab.value === "activity"
 							? options.activityCount
 							: undefined
-				return h.a
+				return UnderlineTabLink(h, {
+					href: hrefOf(
+						AppRoute.ErrorIssue({
+							issueId,
+							search: { ...search, tab: tab.value === "overview" ? undefined : tab.value },
+						}),
+					),
+					isCurrent: isActive,
+					isLinkActive: isActive,
+				})
 					.attrs({
 						"aria-current": isActive ? "page" : undefined,
 						"aria-selected": isActive ? "true" : "false",
-						class: cn(underlineTabClass(isActive), isActive && "active"),
-						"data-status": isActive ? "active" : undefined,
-						href: hrefOf(
-							AppRoute.ErrorIssue({
-								issueId,
-								search: { ...search, tab: tab.value === "overview" ? undefined : tab.value },
-							}),
-						),
 						role: "tab",
 					})
 					.children(

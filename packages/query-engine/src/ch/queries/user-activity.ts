@@ -106,7 +106,7 @@ export interface UserActivitySummaryOutput {
 	readonly errorLogCount: number
 	readonly topRoutes: ReadonlyArray<string>
 	readonly topRouteCounts: ReadonlyArray<number>
-	/** Requests per hour, as {@link UserActivityTotalsOutput} has them. */
+	/** Requests per hour, paired with the counts below. */
 	readonly requestHours: ReadonlyArray<number>
 	readonly requestHourCounts: ReadonlyArray<number>
 	readonly firstSeen: DateTime.Utc
@@ -204,22 +204,6 @@ export function userActivityServicesQuery(opts: UserScopeOpts & { readonly limit
 
 export interface UserActivityTotalsOpts extends UserNamespaceScope {
 	readonly userIds: readonly string[]
-}
-
-export interface UserActivityTotalsOutput {
-	readonly userId: string
-	readonly requestCount: number
-	readonly failedRequestCount: number
-	readonly errorSpanCount: number
-	readonly logCount: number
-	readonly errorLogCount: number
-	readonly firstSeen: DateTime.Utc
-	readonly lastSeen: DateTime.Utc
-	/** The busiest route, `''` when the user made no entry-point request. */
-	readonly topRoute: string
-	/** Requests per hour: epoch seconds of each hour with requests, ascending, and its count. */
-	readonly requestHours: ReadonlyArray<number>
-	readonly requestHourCounts: ReadonlyArray<number>
 }
 
 export function userActivityTotalsQuery(opts: UserActivityTotalsOpts) {

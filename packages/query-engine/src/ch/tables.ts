@@ -107,8 +107,8 @@ const utcDateTime64Literal = (value: DateTime.Utc): CH.Expr<DateTime.Utc> =>
 export const traceBucketOf = (value: CH.Expr<DateTime.Utc>) =>
 	CH.compileTypedFnCall(Datasources.TRACE_BUCKET_FN, T.dateTime.schema, asDateTime64(value))
 
-// A span's bucket floors its start, so the lower bound floors too.
-const traceIndexBucketBounds = (bucket: CH.Expr<DateTime.Utc>, window: TraceWindow | undefined) => [
+/** `trace_index.Bucket` bounds for a window. A span's bucket floors its start, so the lower bound floors too. */
+export const traceIndexBucketBounds = (bucket: CH.Expr<DateTime.Utc>, window: TraceWindow | undefined) => [
 	window && bucket.gte(traceBucketOf(window.start)),
 	window && bucket.lte(asDateTime64(window.end)),
 ]

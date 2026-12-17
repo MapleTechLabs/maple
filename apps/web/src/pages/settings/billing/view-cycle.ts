@@ -50,7 +50,7 @@ const dollars = (cents: number, currency: string) => formatCurrency(Num.divideUn
 const CHART_HEIGHT = 150
 const SPEND_CHART_HEIGHT = 190
 
-const BASE_COLOR = "#57534a"
+const BASE_COLOR = "var(--billing-base)"
 const BANDS = ["base", ...SPEND_FEATURES] as const
 /** The base band carries every fixed fee, so it names the add-ons when there are any. */
 const bandLabel = (band: (typeof BANDS)[number], spend: SpendModel) =>

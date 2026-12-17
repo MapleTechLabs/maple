@@ -53,12 +53,30 @@ export const PODS: ReadonlyArray<PodRow> = [
 
 export const PODS_PAGE: PodsPage = { data: PODS, totalCount: PODS.length }
 
-/** Six buckets of one series, rising, in `unit`. */
-export const seriesOf = (name: string, unit = "percent"): SeriesData => ({
-	unit,
-	rows: Arr.makeBy(6, (index) => ({
-		bucket: `2026-10-01 11:${Str.padStart(2, "0")(String(Num.multiply(index, 10)))}:00`,
-		attributeValue: name,
-		value: Num.sum(0.4, Num.divideUnsafe(index, 20)),
-	})),
-})
+const WAVE_BUCKETS = 30
+
+/** Smooth wave series over 30 two-minute buckets in `unit`, realistic enough to inspect curves & hover. */
+export const seriesOf = (
+	name: string,
+	unit = "percent",
+	options: Readonly<{ base?: number; amp?: number; phase?: number; spike?: number }> = {},
+): SeriesData => {
+	const base = options.base ?? 0.48
+	const amp = options.amp ?? 0.14
+	const phase = options.phase ?? 0.3
+	const spike = options.spike ?? 0.22
+	return {
+		unit,
+		rows: Arr.makeBy(WAVE_BUCKETS, (index) => {
+			const t = Num.divideUnsafe(index, Num.decrement(WAVE_BUCKETS))
+			const dist = Num.subtract(t, 0.72)
+			const burst = Num.multiply(spike, Math.exp(Num.multiply(-32, Num.multiply(dist, dist))))
+			const wave = Math.sin(Num.sum(Num.multiply(t, Num.multiply(Math.PI, 4)), phase))
+			return {
+				bucket: `2026-10-01 11:${Str.padStart(2, "0")(String(Num.multiply(index, 2)))}:00`,
+				attributeValue: name,
+				value: Num.ReducerMax.combine(0, Num.sum(Num.sum(base, Num.multiply(amp, wave)), burst)),
+			}
+		}),
+	}
+}

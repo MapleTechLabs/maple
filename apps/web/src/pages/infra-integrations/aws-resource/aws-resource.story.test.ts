@@ -5,8 +5,10 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
+import { Navigate } from "../../../app-requests"
 import type { BucketPoint } from "../model/aws/data"
 import { RefreshAwsInfra, RetryAwsSeries } from "../../../queries/aws-infra"
 import {
@@ -211,6 +213,38 @@ describe("aws resource", () => {
 					s.resolve(CompleteAwsResourceReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
 					assert.isFalse(s.model.isReloading)
 					s.keepPending("window")
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("dragging across AWS charts zooms the URL while preserving scope params", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* entered({
+						kind: "ec2",
+						name: "i-0abc",
+						search: { region: "us-east-1", timePreset: "6h" },
+					})
+					s.keepPending("series")
+					s.send(
+						Msg.GotLinkedCursor({
+							message: LinkedCursorMessage.SelectedChartRange({
+								startMs: Date.UTC(2026, 9, 23, 9),
+								endMs: Date.UTC(2026, 9, 23, 10),
+							}),
+						}),
+					).expectExact(Navigate)
+					const args = Option.getOrUndefined(
+						Arr.findFirst(s.pending, (pending) => pending.command.name === Navigate.key),
+					)?.command.args
+					s.resolve(Navigate, Component.noop)
+					const url =
+						typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
+					assert.include(url, "/infra/aws/ec2/i-0abc?")
+					assert.include(url, "region=us-east-1")
+					assert.include(url, "startTime=")
+					assert.notInclude(url, "timePreset=6h")
 				}),
 			),
 		).resolves.toBeUndefined())

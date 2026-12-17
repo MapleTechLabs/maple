@@ -47,8 +47,8 @@ const DB_TABLES = [
 	"service_map_db_query_shapes_hourly",
 ] as const
 
-describeWithChdb("v71 -> v72 dependency edge views", () => {
-	const STEP_ID = "local-0071-to-0072-dependency-edges-peer-service-rpc"
+describeWithChdb("v74 -> v75 dependency edge views", () => {
+	const STEP_ID = "local-0074-to-0075-dependency-edges-peer-service-rpc"
 	let root = ""
 	const nowMs = DateTime.nowUnsafe().epochMilliseconds
 	const oldMs = Num.subtract(nowMs, Num.multiply(3, HOUR_MS))
@@ -56,7 +56,7 @@ describeWithChdb("v71 -> v72 dependency edge views", () => {
 		databases: Arr.map(DB_TABLES, (table) => edgeKeys(db, table, "DbSystem")),
 		external: edgeKeys(db, "service_external_edges_hourly", "TargetName"),
 	})
-	const v72 = { schemaSql: localSchemaSnapshot(72).sql, bootstrapSchema: false }
+	const v75 = { schemaSql: localSchemaSnapshot(75).sql, bootstrapSchema: false }
 	let kept: ReturnType<typeof edgeState>
 	let fresh: ReturnType<typeof edgeState>
 
@@ -66,7 +66,7 @@ describeWithChdb("v71 -> v72 dependency edge views", () => {
 		root = await mkdtemp(join(tmpdir(), "maple-dependency-edge-views-"))
 		const sourceDataDir = join(root, "source", "data")
 		const targetDataDir = join(root, "target", "data")
-		const db = Chdb.open({ dataDir: sourceDataDir, schemaSql: localSchemaSnapshot(71).sql })
+		const db = Chdb.open({ dataDir: sourceDataDir, schemaSql: localSchemaSnapshot(74).sql })
 		db.exec(`INSERT INTO traces (${SPAN_COLUMNS}) VALUES ${spanRows(oldMs, "old")}`)
 		db.close()
 		const { migration, context } = migrationStep(STEP_ID, sourceDataDir, targetDataDir, nowMs)
@@ -74,14 +74,14 @@ describeWithChdb("v71 -> v72 dependency edge views", () => {
 		await Effect.runPromise(migration.prepareTarget(context, state))
 		const progress = await Effect.runPromise(migration.apply(context, state, undefined))
 		await Effect.runPromise(migration.verify(context, state, progress))
-		kept = await openStore(targetDataDir, edgeState, v72)
+		kept = await openStore(targetDataDir, edgeState, v75)
 		fresh = await openStore(
 			targetDataDir,
 			(store) => {
 				store.exec(`INSERT INTO traces (${SPAN_COLUMNS}) VALUES ${spanRows(nowMs, "new")}`)
 				return edgeState(store)
 			},
-			v72,
+			v75,
 		)
 	})
 

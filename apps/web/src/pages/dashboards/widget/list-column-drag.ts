@@ -5,7 +5,7 @@ import { Number as Num, Array as Arr } from "effect"
 export const ROW_ATTRIBUTE = "list-column-row"
 export const GRIP_ATTRIBUTE = "list-column-grip"
 
-const LIFTED = { transform: "scale(1.02)", boxShadow: "0 4px 14px rgba(0,0,0,0.12)", zIndex: "50" }
+const LIFTED = { transform: "scale(1.02)", boxShadow: "var(--drag-shade)", zIndex: "50" }
 const RESTING = { transform: "", boxShadow: "", zIndex: "", position: "" }
 
 const rowsOf = (container: Element): ReadonlyArray<HTMLElement> =>

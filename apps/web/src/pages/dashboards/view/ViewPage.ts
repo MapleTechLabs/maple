@@ -114,7 +114,10 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument, isExpanded = fa
 			? {
 					isRevealed: true,
 					widthPx: Num.ReducerMax.combine(baseSlot.widthPx ?? 0, 800),
-					...(baseSlot.isNarrowed === undefined ? undefined : { isNarrowed: baseSlot.isNarrowed }),
+					...Option.match(Option.fromUndefinedOr(baseSlot.isNarrowed), {
+						onNone: () => undefined,
+						onSome: (isNarrowed) => ({ isNarrowed }),
+					}),
 				}
 			: baseSlot
 		const plan = tilePlanOf(ctx, model, slot, widget)

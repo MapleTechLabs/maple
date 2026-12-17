@@ -185,7 +185,7 @@ const startEngine = <A>(
 		const offsetMs = offset === undefined || offset === "" ? undefined : Number(offset)
 		const total = readNumber(mount, TOTAL_ATTRIBUTE, Num.sum(engine.totalTimeMs, shift))
 		if (action === "pause") {
-			engine.pause(offsetMs === undefined ? undefined : toEngine(offsetMs))
+			engine.pause(Option.getOrUndefined(Option.map(Option.fromUndefinedOr(offsetMs), toEngine)))
 			setPlaying(false)
 		} else if (action === "play") {
 			engine.play(toEngine(offsetMs ?? 0))

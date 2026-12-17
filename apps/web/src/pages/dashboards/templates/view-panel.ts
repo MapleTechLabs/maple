@@ -246,15 +246,13 @@ const requirementBlock = (
 										)
 										.children(readiness.prefixLabel),
 								],
-						h.span
-							.class(cn("text-sm", isReady ? "text-foreground" : "text-muted-foreground"))
-							.children(
-								isReady
-									? requirement.kind === "telemetry"
-										? "trace data is arriving"
-										: "metrics are arriving"
-									: `no matching metrics in ${READINESS_WINDOW_LABEL}`,
-							),
+						Typography(h, { size: "sm", tone: isReady ? "foreground" : "muted" }).children(
+							isReady
+								? requirement.kind === "telemetry"
+									? "trace data is arriving"
+									: "metrics are arriving"
+								: `no matching metrics in ${READINESS_WINDOW_LABEL}`,
+						),
 						requirement.kind !== "telemetry" && readiness !== undefined
 							? [
 									h.span

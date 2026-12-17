@@ -33,10 +33,17 @@ const FAILURE = { ...toLoadFailure("boom"), message: "node series down" }
 describe("series legend", () => {
 	it("renders swatches, labels, values and the overflow count", async () => {
 		const items = [
-			{ key: "a", label: "user", color: "red", value: "42%" },
-			{ key: "b", label: "system", title: "system", color: "blue", value: 3, swatch: "line" as const },
-			{ key: "c", label: "idle", color: "green", swatch: "dashed" as const },
-			{ key: "d", label: "steal", color: "gray", swatch: "dot" as const },
+			{ key: "a", label: "user", color: "var(--chart-1)", value: "42%" },
+			{
+				key: "b",
+				label: "system",
+				title: "system",
+				color: "var(--chart-2)",
+				value: 3,
+				swatch: "line" as const,
+			},
+			{ key: "c", label: "idle", color: "var(--chart-3)", swatch: "dashed" as const },
+			{ key: "d", label: "steal", color: "var(--chart-4)", swatch: "dot" as const },
 			{ key: "e", value: "1" },
 		]
 		const html = await effectUiHtml((h) => SeriesLegend(h, { items, maxItems: 4, className: "px-3" }))

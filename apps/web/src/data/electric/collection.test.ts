@@ -12,6 +12,8 @@ const config = {
 	resetTimeoutMs: 10,
 }
 
+const runtime = { runFork: Effect.runFork }
+
 const networkError = () => new FetchError(503, "unavailable", undefined, {}, "https://sync.test/v1/shape")
 
 describe("createSyncBackoff", () => {
@@ -34,7 +36,7 @@ describe("createSyncBackoff", () => {
 	}
 
 	it("retries within the budget, then stops for good", async () => {
-		const { onError } = createSyncBackoff("alerts", config, undefined)
+		const { onError } = createSyncBackoff("alerts", config, runtime)
 		expect(await fail(onError)).toEqual({})
 		expect(await fail(onError)).toBeUndefined()
 
@@ -44,7 +46,7 @@ describe("createSyncBackoff", () => {
 	})
 
 	it("restores the budget once a stream has gone quiet for the reset timeout", async () => {
-		const { onError } = createSyncBackoff("alerts", config, undefined)
+		const { onError } = createSyncBackoff("alerts", config, runtime)
 		expect(await fail(onError)).toEqual({})
 		await vi.advanceTimersByTimeAsync(config.resetTimeoutMs)
 		expect(await fail(onError)).toEqual({})
@@ -57,7 +59,7 @@ describe("createSyncBackoff", () => {
 		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, (event) => {
 			if (event instanceof CustomEvent) failed.push(event.detail)
 		})
-		const { onError } = createSyncBackoff("alerts", config, undefined)
+		const { onError } = createSyncBackoff("alerts", config, runtime)
 		const unauthorized = new FetchError(401, "unauthorized", undefined, {}, "https://sync.test/v1/shape")
 		expect(await onError(unauthorized)).toBeUndefined()
 		expect(failed).toEqual([{ collectionId: "alerts" }])
@@ -70,7 +72,7 @@ describe("createSyncBackoff", () => {
 		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => {
 			failures += 1
 		})
-		const { onError } = createSyncBackoff("alerts", { ...config, maxRetries: 5 }, undefined)
+		const { onError } = createSyncBackoff("alerts", { ...config, maxRetries: 5 }, runtime)
 		expect(await fail(onError)).toEqual({})
 		const unauthorized = new FetchError(401, "unauthorized", undefined, {}, "https://sync.test/v1/shape")
 		expect(await onError(unauthorized)).toBeUndefined()
@@ -87,7 +89,7 @@ describe("createSyncBackoff", () => {
 		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => {
 			failures += 1
 		})
-		const { onError } = createSyncBackoff("alerts", { ...config, maxRetries: 5 }, undefined)
+		const { onError } = createSyncBackoff("alerts", { ...config, maxRetries: 5 }, runtime)
 		const sleeping = onError(networkError())
 		const unauthorized = new FetchError(401, "unauthorized", undefined, {}, "https://sync.test/v1/shape")
 		expect(await onError(unauthorized)).toBeUndefined()
@@ -97,7 +99,7 @@ describe("createSyncBackoff", () => {
 	})
 
 	it("stays stopped after a schema validation error", async () => {
-		const { onError } = createSyncBackoff("alerts", { ...config, maxRetries: 5 }, undefined)
+		const { onError } = createSyncBackoff("alerts", { ...config, maxRetries: 5 }, runtime)
 		const schemaError = Object.assign(new Error("bad row"), { name: "SchemaValidationError" })
 		expect(await onError(schemaError)).toBeUndefined()
 		expect(await fail(onError)).toBeUndefined()
@@ -113,7 +115,7 @@ describe("createSyncBackoff", () => {
 		const { onError, onResponseRead, onResponseStarted } = createSyncBackoff(
 			"alerts",
 			{ ...config, resetTimeoutMs: 1_000_000 },
-			undefined,
+			runtime,
 		)
 		// Fail, then sync fine, many times over: more errors than the budget of one.
 		await Effect.runPromise(
@@ -129,7 +131,7 @@ describe("createSyncBackoff", () => {
 	})
 
 	it("stays stopped when a fetch succeeds after the budget is spent", async () => {
-		const { onError, onResponseRead, onResponseStarted } = createSyncBackoff("alerts", config, undefined)
+		const { onError, onResponseRead, onResponseStarted } = createSyncBackoff("alerts", config, runtime)
 		expect(await fail(onError)).toEqual({})
 		expect(await fail(onError)).toBeUndefined()
 		onResponseRead()
@@ -181,13 +183,13 @@ describe("createSyncBackoff", () => {
 		}
 
 		it("keeps counting malformed 200 responses and stops at maxRetries", async () => {
-			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, undefined)
+			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, runtime)
 			expect(await round(backoff, malformed)).toEqual({})
 			expect(await round(backoff, malformed)).toBeUndefined()
 		})
 
 		it("restores the budget once the client reads the next body after a processed response", async () => {
-			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, undefined)
+			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, runtime)
 			expect(await round(backoff, malformed)).toEqual({})
 			expect(await round(backoff, valid)).toBe("processed")
 			expect(await round(backoff, malformed)).toEqual({})
@@ -196,7 +198,7 @@ describe("createSyncBackoff", () => {
 		})
 
 		it("never stops a stream whose transport failures alternate with processed responses", async () => {
-			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, undefined)
+			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, runtime)
 			const unreachable = fetchReportingProgress(
 				() => Promise.reject(new TypeError("offline")),
 				backoff,
@@ -215,7 +217,7 @@ describe("createSyncBackoff", () => {
 		})
 
 		it("credits a bodyless 204 between malformed responses", async () => {
-			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, undefined)
+			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, runtime)
 			expect(await round(backoff, malformed)).toEqual({})
 			await fetchReportingProgress(
 				() => Promise.resolve(new Response(null, { status: 204 })),
@@ -225,7 +227,7 @@ describe("createSyncBackoff", () => {
 		})
 
 		it("never credits a POST subset snapshot to the stream", async () => {
-			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, undefined)
+			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, runtime)
 			const snapshot = fetchReportingProgress(() => Promise.resolve(valid()), backoff)
 			expect(await round(backoff, malformed)).toEqual({})
 			await (await snapshot("https://sync.test/v1/shape", { method: "POST", body: "{}" })).text()
@@ -237,11 +239,7 @@ describe("createSyncBackoff", () => {
 				const fetchClient = fetchReportingProgress(() => Promise.resolve(valid()), backoff)
 				await (await fetchClient(url)).text()
 			}
-			const streamRead = createSyncBackoff(
-				"alerts",
-				{ ...config, resetTimeoutMs: 1_000_000 },
-				undefined,
-			)
+			const streamRead = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, runtime)
 			expect(await round(streamRead, malformed)).toEqual({})
 			await read(streamRead, "https://sync.test/v1/shape?table=subset__events&where=x%3D'subset__'")
 			expect(await round(streamRead, malformed)).toEqual({})
@@ -249,7 +247,7 @@ describe("createSyncBackoff", () => {
 			const snapshotRead = createSyncBackoff(
 				"alerts",
 				{ ...config, resetTimeoutMs: 1_000_000 },
-				undefined,
+				runtime,
 			)
 			expect(await round(snapshotRead, malformed)).toEqual({})
 			await read(snapshotRead, "https://sync.test/v1/shape?table=events&subset__limit=10")
@@ -294,7 +292,7 @@ describe("createSyncBackoff with the real Electric stream", () => {
 		const backoff = createSyncBackoff(
 			"alerts",
 			{ ...config, maxRetries: 1, resetTimeoutMs: 1_000_000 },
-			undefined,
+			runtime,
 		)
 		const abort = new AbortController()
 		// Live requests park until the test aborts the stream.

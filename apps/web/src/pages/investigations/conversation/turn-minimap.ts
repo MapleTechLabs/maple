@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { HStack } from "@maple/views/kit/Stack"
 import { stripChatContext } from "@maple/domain/chat-preamble"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
@@ -141,25 +142,26 @@ export const updateMinimap = (state: MinimapState, event: MinimapEvent): Minimap
 
 const step = <M>(h: Html.H<M>, direction: "previous" | "next", target: Option.Option<string>) => {
 	const previous = direction === "previous"
-	return h.span
-		.class(
-			cn(
-				"pointer-events-auto absolute start-0 z-10 inline-flex opacity-0 transition-opacity duration-150 focus-within:opacity-100 hover:opacity-100 active:opacity-100",
-				previous ? "bottom-[calc(100%+4px)]" : "top-[calc(100%+4px)]",
-			),
-		)
-		.children(
-			IconButton(
-				h,
-				{
-					label: previous ? "Previous turn" : "Next turn",
-					hasTooltip: false,
-					size: "icon-xs",
-					isDisabled: Option.isNone(target),
-				},
-				[Icon(h, previous ? "ChevronUpIcon" : "ChevronDownIcon", { className: "size-3.5" })],
-			).attr("data-turn-target", Option.getOrUndefined(target)),
-		)
+	return HStack(h, {
+		as: "span",
+		inline: true,
+		align: "stretch",
+		className: cn(
+			"pointer-events-auto absolute start-0 z-10 opacity-0 transition-opacity duration-150 focus-within:opacity-100 hover:opacity-100 active:opacity-100",
+			previous ? "bottom-[calc(100%+4px)]" : "top-[calc(100%+4px)]",
+		),
+	}).children(
+		IconButton(
+			h,
+			{
+				label: previous ? "Previous turn" : "Next turn",
+				hasTooltip: false,
+				size: "icon-xs",
+				isDisabled: Option.isNone(target),
+			},
+			[Icon(h, previous ? "ChevronUpIcon" : "ChevronDownIcon", { className: "size-3.5" })],
+		).attr("data-turn-target", Option.getOrUndefined(target)),
+	)
 }
 
 const markerWidth = (distance: number | null): string =>

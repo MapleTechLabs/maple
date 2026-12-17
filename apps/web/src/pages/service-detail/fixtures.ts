@@ -6,7 +6,7 @@ import { fleetDeployment, deploymentsList, deploymentDetail } from "../../lab/de
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Number as Num, Array as Arr, Effect, Layer, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, Stream, Option } from "effect"
 import { resolveWindow } from "../../data/time-range"
 import type { ServiceSearch } from "../../route/search"
 import { appRequestsLayer } from "../../app-requests"
@@ -126,7 +126,10 @@ export const serviceDetailFixtureProps = (
 	search: state.search satisfies typeof ServiceSearch.Type,
 	context: {
 		...fixtureNativeContext({ orgId, timeZone: "UTC" }),
-		...(state.audience !== undefined && { audience: state.audience }),
+		...Option.match(Option.fromUndefinedOr(state.audience), {
+			onNone: () => undefined,
+			onSome: (audience) => ({ audience }),
+		}),
 	},
 	media: DESKTOP_MEDIA,
 })

@@ -21,7 +21,7 @@ import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { DocsPage } from "./docs"
 import type { IntegrationBrand, IntegrationFeature } from "./integration-empty"
 import { AppRoute, hrefOf } from "../route"
@@ -121,7 +121,10 @@ export const IntegrationEmptyMedia = <M>(h: Html.H<M>, brand: IntegrationBrand, 
 			IntegrationIconPlate(h, brand, {
 				size: 28,
 				plateClassName: "relative size-14 rounded-xl shadow-popup",
-				...(glyphs !== undefined && { glyph: glyphs.glyph(28) }),
+				...Option.match(Option.fromUndefinedOr(glyphs), {
+					onNone: () => undefined,
+					onSome: (glyphs) => ({ glyph: glyphs.glyph(28) }),
+				}),
 			}),
 		)
 }

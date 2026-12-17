@@ -231,7 +231,7 @@ const payloadFor = (runId: string, priorRunId: string | null = null): SecurityAu
 	scopePaths: [],
 	budget: 400,
 	models: {
-		discovery: "deepseek/deepseek-v4.1-flash-1017:nitro",
+		discovery: "deepseek/deepseek-v4.1-flash-1214:nitro",
 		validation: "anthropic/claude-sonnet-5.5",
 	},
 	priorRunId,
@@ -453,7 +453,7 @@ describe("auditWithAgents", () => {
 				const { store, target } = yield* setup
 				yield* store.saveSettings({
 					monthlySpendLimitUsd: 1,
-					discoveryModel: "deepseek/deepseek-v4.1-flash-1017:nitro",
+					discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
 					validationModel: "anthropic/claude-sonnet-5.5",
 					updatedBy: Schema.decodeSync(UserId)("user_a"),
 				})

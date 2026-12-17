@@ -381,7 +381,9 @@ function cloudSqlFacts(
 	replicas: ReadonlyArray<GcpReplica>,
 ): ReadonlyArray<GcpRailFact> {
 	const engine = gcpSqlEngine(databaseVersion ?? null)
-	const edition = instance === undefined ? undefined : gcpSqlEdition(instance.edition)
+	const edition = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(instance), (instance) => gcpSqlEdition(instance.edition)),
+	)
 	return [
 		...(engine === undefined
 			? []

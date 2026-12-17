@@ -17,6 +17,26 @@ Pin `EVAL_MODEL`. Unset, it tracks the production triage model, which moves.
 
 ---
 
+## All three suites: 2026-12-15, DeepSeek V4.1 Flash 1214 against 1017
+
+`deepseek/deepseek-v4.1-flash-1214:nitro` (released 2026-12-14) against
+`deepseek/deepseek-v4.1-flash-1017:nitro` (the production default that day), k=3, at `0e6b941e02`.
+Cost is the provider charge each trial recorded, not a list price; over 98% of input tokens were
+cache reads, which 1214 bills at $0.003/M against 1017's $0.01/M.
+
+| Suite (tasks) | 1214 pass@1 | 1017 pass@1 | Paired 1214 − 1017 (95% CI) | $ / trial, 1214 / 1017 | p50 s, 1214 / 1017 |
+| ------------- | ----------- | ----------- | --------------------------- | ---------------------- | ------------------ |
+| tools (56)    | 90.5%       | 91.1%       | −0.6 pts (−4.5 to +3.3)     | 0.0015 / 0.0076        | 8.1 / 5.8          |
+| config (33)   | 96.0%       | 96.0%       | 0.0 pts (−2.8 to +2.8)      | 0.0012 / 0.0053        | 3.4 / 2.7          |
+| product (20)  | 96.7%       | 93.3%       | +3.3 pts (−3.2 to +9.9)     | 0.0013 / 0.0063        | 5.3 / 3.2          |
+
+No suite shows a significant difference; product pass^3 is 95% on 1214 and 80% on 1017. 1214 was
+slower on every suite, a day after release. Both models fail `failed-span-in-trace`,
+`spans-by-name-and-attribute` and `infra-service-resources` 0/3 on tool errors (a compiled query
+row missing `unit`, `search_traces` schema errors), not on the model. 1214 became the default.
+
+---
+
 ## Config suite: 2026-11-21, before and after the configuration writes
 
 33 configuration tasks (`src/evals/config/`), k=5, `deepseek/deepseek-v4.1-flash-1017:nitro` (the

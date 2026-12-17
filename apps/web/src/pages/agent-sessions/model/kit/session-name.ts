@@ -10,7 +10,7 @@ export const sessionIdentity = (summary: {
 	readonly vendorIds: ReadonlyArray<string>
 }): string => {
 	const vendorId = summary.vendorIds[0]
-	const framework = vendorId === undefined ? undefined : vendorLabel(vendorId)
+	const framework = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(vendorId), vendorLabel))
 	const agentName = Arr.findFirst(summary.agentNames, (name) => name !== PLACEHOLDER_AGENT_NAME)
 	if (Option.isSome(agentName)) return agentName.value
 	if (framework !== undefined && framework !== "Unidentified") return `${framework} session`

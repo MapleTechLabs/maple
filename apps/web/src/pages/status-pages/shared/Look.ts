@@ -34,37 +34,57 @@ export const APPEARANCES: ReadonlyArray<{ value: StatusPageThemeAppearance; labe
 
 type Scheme = ResolvedStatusPageTheme["light"]
 
+/** Values from the public page being previewed, including customer branding. */
+export const previewColors = (scheme: Scheme) => ({
+	"--preview-bg": scheme.bg,
+	"--preview-fg": scheme.fg,
+	"--preview-line": scheme.line,
+	"--preview-card": scheme.card,
+	"--preview-primary": scheme.primary,
+	"--preview-muted": scheme.muted,
+	"--preview-ok": scheme.ok,
+	"--preview-degraded": scheme.degraded,
+})
+
 /** One mode of the preset as a tiny page: its brand mark and type, a card, and uptime bars. */
 const miniPage = <M>(h: Html.H<M>, scheme: Scheme, tokens: ResolvedStatusPageTheme) => {
 	const radius = `${Num.round(Num.divideUnsafe(tokens.radiusPx, 3), 0)}px`
 	return VStack(h, { gap: "1.5", justify: "center", grow: true, as: "span", className: "px-2" })
 		.attr(
 			"style",
-			styleText({ backgroundColor: scheme.bg, color: scheme.fg, fontFamily: tokens.fontStack }),
+			styleText({
+				...previewColors(scheme),
+				"--preview-radius": radius,
+				backgroundColor: "var(--preview-bg)",
+				color: "var(--preview-fg)",
+				fontFamily: tokens.fontStack,
+			}),
 		)
 		.children(
 			HStack(h, { gap: "1", as: "span" }).children(
-				h.span
-					.class("size-2.5")
-					.attr("style", styleText({ backgroundColor: scheme.primary, borderRadius: radius })),
+				h.span.class("size-2.5").attr(
+					"style",
+					styleText({
+						backgroundColor: "var(--preview-primary)",
+						borderRadius: "var(--preview-radius)",
+					}),
+				),
 				h.span.class("text-xs/none font-semibold").children("Aa"),
 			),
 			HStack(h, { align: "stretch", as: "span", className: "gap-px p-1" })
 				.attr(
 					"style",
 					styleText({
-						backgroundColor: scheme.card,
-						border: `1px solid ${scheme.line}`,
-						borderRadius: radius,
+						backgroundColor: "var(--preview-card)",
+						border: "1px solid var(--preview-line)",
+						borderRadius: "var(--preview-radius)",
 					}),
 				)
 				.children(
-					Arr.map(
-						[scheme.ok, scheme.ok, scheme.ok, scheme.degraded, scheme.ok, scheme.ok],
-						(color) =>
-							h.span
-								.class("h-2 flex-1 rounded-2xs")
-								.attr("style", styleText({ backgroundColor: color })),
+					Arr.map(["ok", "ok", "ok", "degraded", "ok", "ok"], (color) =>
+						h.span
+							.class("h-2 flex-1 rounded-2xs")
+							.attr("style", styleText({ backgroundColor: `var(--preview-${color})` })),
 					),
 				),
 		)

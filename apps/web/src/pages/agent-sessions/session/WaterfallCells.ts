@@ -14,6 +14,7 @@ import type { AiSessionSpan } from "@maple/domain/http"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge, SubtleSeparator } from "@maple/views/kit/Display"
+import { HStack } from "@maple/views/kit/Stack"
 import { Icon } from "@maple/views/kit/Icon"
 import { SegmentedBar } from "@maple/views/kit/Meter"
 import { styleText } from "@maple/views/kit/style-text"
@@ -30,7 +31,8 @@ const MAX_INDENT_DEPTH = 6
 const INDENT_PX = 14
 const AXIS_EDGE_FRACTION = 0.9
 
-export const COL_SPAN = "w-[398px] max-w-[46%] min-w-0 shrink-0 flex items-center gap-1.5"
+export const SpanColumn = <M>(h: Html.H<M>) =>
+	HStack(h, { as: "span", shrink: true, gap: "1.5", className: "w-[398px] max-w-[46%] shrink-0" })
 export const COL_MODEL = "hidden w-36 shrink-0 truncate px-2 text-muted-foreground @3xl:block"
 export const COL_TOKENS =
 	"hidden w-32 shrink-0 truncate px-2 text-right tabular-nums text-muted-foreground @3xl:block"
@@ -147,9 +149,8 @@ export const SpanCell = <M>(
 ) => {
 	const isErrored = spanFailed(span)
 	const heading = spanHeading(span, category)
-	return h.span
+	return SpanColumn(h)
 		.attrs({
-			class: COL_SPAN,
 			style: styleText({
 				paddingLeft: `${Num.multiply(Num.ReducerMin.combine(depth, MAX_INDENT_DEPTH), INDENT_PX)}px`,
 			}),

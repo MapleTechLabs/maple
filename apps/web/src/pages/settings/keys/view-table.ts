@@ -17,7 +17,6 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass, vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, DateTime, Option, Array as Arr, String as Str } from "effect"
 import { denialReason } from "../../../kit/session-grants"
@@ -53,7 +52,7 @@ const DEVICE_COL = {
 	menu: "w-7 shrink-0",
 }
 
-const ROW_CLASS = "flex items-center gap-4 border-b border-border-subtle px-4 py-3 last:border-0"
+const ROW_CLASS = "border-b border-border-subtle px-4 py-3 last:border-0"
 
 const TypeBadge = (h: H, type: KeyType) =>
 	Badge(h, { variant: TYPE_BADGE[type], size: "sm", mono: true }).children(KEY_TYPE_LABELS[type])
@@ -140,11 +139,13 @@ const ApiRow = (h: H, props: KeysTabProps, row: KeyRow) => {
 					...lockedUnless(can.canRevoke),
 				},
 			]
-	return h.div
+	return HStack(h, {
+		gap: "4",
+		className: cn(ROW_CLASS, isDead ? "opacity-60" : "hover:bg-surface-sunken active:bg-surface-sunken"),
+	})
 		.key(row.id)
-		.class(cn(ROW_CLASS, isDead ? "opacity-60" : "hover:bg-surface-sunken active:bg-surface-sunken"))
 		.children(
-			h.div.class(cn(COL.name, vstackClass({ gap: "1" }))).children(
+			VStack(h, { gap: "1", className: COL.name }).children(
 				HStack(h, { gap: "2", shrink: true }).children(
 					TruncatedText(h, {
 						text: key.name,
@@ -180,17 +181,15 @@ const ApiRow = (h: H, props: KeysTabProps, row: KeyRow) => {
 			h.span
 				.class(cn(COL.lastUsed, typographyClass({ size: "2xs", tone: "muted", truncate: true })))
 				.children(LastUsed(h, props, key)),
-			h.div
-				.class(cn(COL.expires, "flex flex-col items-start gap-0.5 text-2xs"))
-				.children(
-					KeyStatus(h, row, props.nowMs),
-					h.span
-						.class(row.status === "expiring" ? "text-severity-warn" : "text-muted-foreground")
-						.children(key.expires_at ? DateStamp(h, props, key.expires_at) : "Never"),
+			VStack(h, { align: "start", gap: "0.5", className: cn(COL.expires, "text-2xs") }).children(
+				KeyStatus(h, row, props.nowMs),
+				Typography(h, { tone: row.status === "expiring" ? "warning" : "muted" }).children(
+					key.expires_at ? DateStamp(h, props, key.expires_at) : "Never",
 				),
-			h.div
-				.class(cn(COL.menu, "flex items-center justify-end"))
-				.children(entries.length === 0 ? null : RowMenu(h, key, entries)),
+			),
+			HStack(h, { justify: "end", className: COL.menu }).children(
+				entries.length === 0 ? null : RowMenu(h, key, entries),
+			),
 		)
 }
 
@@ -225,11 +224,13 @@ const DeviceRow = (h: H, props: KeysTabProps, row: KeyRow) => {
 				},
 			]
 	const muted = (col: string) => cn(col, typographyClass({ size: "2xs", tone: "muted", truncate: true }))
-	return h.div
+	return HStack(h, {
+		gap: "4",
+		className: cn(ROW_CLASS, "hover:bg-surface-sunken active:bg-surface-sunken"),
+	})
 		.key(row.id)
-		.class(cn(ROW_CLASS, "hover:bg-surface-sunken active:bg-surface-sunken"))
 		.children(
-			h.div.class(cn(DEVICE_COL.name, hstackClass({ gap: "2", shrink: true }))).children(
+			HStack(h, { gap: "2", shrink: true, className: DEVICE_COL.name }).children(
 				TruncatedText(h, {
 					text: key.name,
 					className: typographyClass({ size: "sm", tone: "foreground", weight: "medium" }),
@@ -247,9 +248,9 @@ const DeviceRow = (h: H, props: KeysTabProps, row: KeyRow) => {
 			h.span
 				.class(muted(DEVICE_COL.expires))
 				.children(key.expires_at ? DateStamp(h, props, key.expires_at) : "Never"),
-			h.div
-				.class(cn(DEVICE_COL.menu, "flex items-center justify-end"))
-				.children(entries.length === 0 ? null : RowMenu(h, key, entries)),
+			HStack(h, { justify: "end", className: DEVICE_COL.menu }).children(
+				entries.length === 0 ? null : RowMenu(h, key, entries),
+			),
 		)
 }
 

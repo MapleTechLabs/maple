@@ -10,5 +10,4 @@ export {
 	railwayServicesSQL,
 	railwayServiceTimeseriesSQL,
 	type RailwayServicesOutput,
-	type RailwayServiceTimeseriesOutput,
 } from "./railway-infra"

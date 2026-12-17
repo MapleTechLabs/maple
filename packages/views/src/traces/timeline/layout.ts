@@ -27,7 +27,7 @@ const wash = (color: string, percent: number): string =>
 const barBorderFromHue = (hue: number | null, isError: boolean, statusPreset: boolean): string => {
 	if (isError && !statusPreset) return ERROR_BORDER
 	if (hue === null) return NEUTRAL_BORDER
-	return `oklch(0.55 0.18 ${hue})`
+	return `oklch(from var(--timeline-bar) l c ${hue})`
 }
 
 const barFillFromHue = (hue: number | null, isError: boolean, statusPreset: boolean): string => {
@@ -225,8 +225,8 @@ export interface MinimapSpan {
 	readonly isError: boolean
 }
 
-const NEUTRAL_MINIMAP_BG = "oklch(0.50 0.02 0)"
-const ERROR_MINIMAP_BG = "oklch(0.62 0.22 25)"
+const NEUTRAL_MINIMAP_BG = "var(--minimap-neutral)"
+const ERROR_MINIMAP_BG = "var(--minimap-error)"
 
 export const collectMinimapSpans = (
 	rootSpans: ReadonlyArray<SpanNodeData>,
@@ -249,7 +249,7 @@ export const collectMinimapSpans = (
 				? ERROR_MINIMAP_BG
 				: hue === null
 					? NEUTRAL_MINIMAP_BG
-					: `oklch(0.50 0.14 ${hue})`
+					: `oklch(from var(--minimap-bar) l c ${hue})`
 		const clampedLeft = Num.ReducerMax.combine(0, leftPercent)
 		return {
 			spanId: node.spanId,

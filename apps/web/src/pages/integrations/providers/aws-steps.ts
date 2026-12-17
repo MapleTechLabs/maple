@@ -72,17 +72,15 @@ export const StepList = <M>(h: Html.H<M>, steps: ReadonlyArray<Step<M>>) =>
 				.children(
 					h.span.class("mt-0.5").children(stepGlyph(h, step.state)),
 					VStack(h, { gap: "1", shrink: true, grow: true }).children(
-						h.p
-							.class(
-								cn(
-									"text-sm",
-									step.state === "todo" ? "text-muted-foreground" : "font-medium",
-								),
-							)
-							.children(
-								step.title,
-								h.span.class("sr-only").children(`: ${STEP_LABEL[step.state]}`),
-							),
+						Typography(h, {
+							as: "p",
+							size: "sm",
+							tone: step.state === "todo" ? "muted" : undefined,
+							weight: step.state === "todo" ? undefined : "medium",
+						}).children(
+							step.title,
+							h.span.class("sr-only").children(`: ${STEP_LABEL[step.state]}`),
+						),
 						step.detail.length === 0
 							? null
 							: h.p

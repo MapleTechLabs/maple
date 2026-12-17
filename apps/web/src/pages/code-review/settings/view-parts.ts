@@ -14,7 +14,7 @@ import { SkeletonSlowNoteBelow } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { AppRoute, hrefOf } from "../../../route"
-import { Bar, Line, META_WIDTHS, pick, rows } from "../kit/Skeletons"
+import { AvatarBar, Bar, Line, META_WIDTHS, pick, rows } from "../kit/Skeletons"
 
 /** The repository list before the status answers: its header and five rows of bars. */
 export const RepositoryListSkeleton = <M>(h: Html.H<M>, access: View.Content<M>, isNested = false) => {
@@ -29,7 +29,7 @@ export const RepositoryListSkeleton = <M>(h: Html.H<M>, access: View.Content<M>,
 			.children(
 				rows(5, (index) =>
 					HStack(h, { gap: "3", align: "center", as: "li", className: "px-5 py-2.5" }).children(
-						Bar(h, "size-4 shrink-0 rounded-full"),
+						AvatarBar(h),
 						h.span.class("min-w-0 flex-1").children(Bar(h, cn("h-3", pick(META_WIDTHS, index)))),
 						Bar(h, "h-7 w-20 shrink-0 rounded-md"),
 						Bar(h, "h-5 w-9 shrink-0 rounded-full"),

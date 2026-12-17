@@ -361,6 +361,7 @@ html[lang="ko"] .monumental-home [data-scrollstory] > .shell:first-child h2 {
 			"analytics analytics"
 			"kubernetes kubernetes"
 			"events events"
+			"agents agents"
 			"uptime uptime"
 			"github github";
 	}
@@ -368,13 +369,14 @@ html[lang="ko"] .monumental-home [data-scrollstory] > .shell:first-child h2 {
 @media (min-width: 1280px) {
 	.bento {
 		grid-template-columns: repeat(12, minmax(0, 1fr));
-		grid-template-rows: minmax(460px, auto) minmax(400px, auto) minmax(420px, auto) 540px auto;
+		grid-template-rows: minmax(460px, auto) minmax(400px, auto) minmax(420px, auto) 540px minmax(420px, auto) auto;
 		grid-template-areas:
 			"map map map map map map map map metrics metrics metrics metrics"
 			"errors errors errors errors alerts alerts alerts alerts alerts alerts alerts alerts"
 			"analytics analytics analytics analytics analytics analytics analytics analytics analytics analytics analytics analytics"
 			"kubernetes kubernetes kubernetes kubernetes kubernetes kubernetes events events events events events events"
-			"uptime uptime uptime uptime uptime uptime uptime uptime github github github github";
+			"agents agents agents agents agents agents agents agents uptime uptime uptime uptime"
+			"github github github github github github github github github github github github";
 	}
 	/* Copy beside the window, for the two cells whose copy runs to a paragraph. */
 	.bento-cell--side {

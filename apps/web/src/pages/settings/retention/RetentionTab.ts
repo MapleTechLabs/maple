@@ -53,7 +53,13 @@ export class ListRetentionSources extends Query.Service<ListRetentionSources>()(
 			(client) => () =>
 				collectV2Pages((cursor) =>
 					client.sources.list({
-						query: { limit: 100, ...(cursor !== undefined ? { cursor } : undefined) },
+						query: {
+							limit: 100,
+							...Option.match(Option.fromUndefinedOr(cursor), {
+								onNone: () => undefined,
+								onSome: (cursor) => ({ cursor }),
+							}),
+						},
 					}),
 				).pipe(
 					Effect.mapBoth({

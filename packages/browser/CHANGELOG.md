@@ -1,5 +1,16 @@
 # @maple-dev/browser
 
+## 0.17.3
+
+### Patch Changes
+
+- 4f5589f: Apply the existing length limits to bigint values sent by JavaScript callers. Identity traits keep up to 256 decimal characters and event properties keep up to 1,024.
+- c5f0085: Keep queued spans, logs and retries from crossing a consent withdrawal. The Effect client also honors consent requirements enabled later by another Maple SDK on the page. Its background exporter drops records timestamped in the millisecond of a new grant because their timestamps alone cannot establish consent.
+
+    Browser shutdown now releases only the OpenTelemetry registrations Maple installed and closes the exporter even if the final batch fails.
+
+    The Effect SDK now uses the configured Effect clock for server event timestamps, warning cooldowns and CPU profile start times.
+
 ## 0.17.2
 
 ### Patch Changes

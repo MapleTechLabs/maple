@@ -8,7 +8,6 @@
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
-import { cn } from "@maple/ui/lib/utils"
 import { SEVERITY_COLORS } from "@maple/ui/lib/severity"
 import { Number as Num, Array as Arr, Effect, Option, Order, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -142,9 +141,9 @@ const changed = (query: LogsQuery) => LogsRailEvents.ChangedQuery({ query })
 type H = Html.H<LogsRailMessage>
 
 const LOOKUP_MODES = new Map([
-	["text", { label: "Text", className: "bg-primary-a2 text-primary" }],
-	["trace", { label: "Trace", className: "bg-severity-debug-a2 text-severity-debug" }],
-	["header", { label: "Header", className: "bg-chart-throughput/15 text-chart-throughput" }],
+	["text", { label: "Text", tone: "live" as const }],
+	["trace", { label: "Trace", tone: "done" as const }],
+	["header", { label: "Header", tone: "throughput" as const }],
 ])
 
 /** In recognizer order: the box tries the id shapes first, then falls back to text. */
@@ -172,26 +171,20 @@ const LOOKUPS = [
 const TEXT_EXAMPLE = "redis: Conn reset by peer after 3 retries"
 
 const LookupRow = (h: H, lookup: (typeof LOOKUPS)[number]) => {
-	const mode = LOOKUP_MODES.get(lookup.mode) ?? { label: lookup.mode, className: "" }
-	return h.div
-		.class("grid grid-cols-[3.75rem_1fr] gap-x-2 gap-y-0.5")
-		.children(
-			h.dt
-				.class("mt-px h-fit")
-				.children(
-					Badge(h, { variant: "tag", className: cn(mode.className, "block text-center") }).children(
-						mode.label,
-					),
-				),
-			h.dd.class("min-w-0 truncate font-mono text-2xs text-foreground").children(lookup.example),
-			h.dd
-				.class("col-start-2 text-2xs text-muted-foreground leading-relaxed")
-				.children(
-					lookup.does,
-					" ",
-					Typography(h, { tone: "subtle" }).children("(", lookup.note, ")"),
-				),
-		)
+	const mode = LOOKUP_MODES.get(lookup.mode) ?? { label: lookup.mode, tone: undefined }
+	return h.div.class("grid grid-cols-[3.75rem_1fr] gap-x-2 gap-y-0.5").children(
+		h.dt.class("mt-px h-fit").children(
+			Badge(h, {
+				variant: "tag",
+				softTone: mode.tone,
+				className: "block text-center",
+			}).children(mode.label),
+		),
+		h.dd.class("min-w-0 truncate font-mono text-2xs text-foreground").children(lookup.example),
+		h.dd
+			.class("col-start-2 text-2xs text-muted-foreground leading-relaxed")
+			.children(lookup.does, " ", Typography(h, { tone: "subtle" }).children("(", lookup.note, ")")),
+	)
 }
 
 const SearchHelpContent = (h: H) => [

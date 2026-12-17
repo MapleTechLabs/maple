@@ -37,6 +37,7 @@ import {
 	prdOrigin,
 	refMapleDbHyperdrives,
 	resolveMapleDomains,
+	shouldMintShadowToken,
 	resolvePlanetscaleDatabase,
 	resolveWorkerName,
 } from "@maple/infra/cloudflare"
@@ -67,6 +68,7 @@ import ElectricSync from "./apps/electric-sync/src/worker.ts"
 import StatusWorker from "./apps/status/src/worker.ts"
 import AuditArchiveWorker from "./apps/audit-archive/src/worker.ts"
 import { createMapleIngest } from "./apps/ingest/alchemy.run.ts"
+import { createShadowWorker } from "./apps/smart-alerts/alchemy.run.ts"
 import { createMapleScraper } from "./apps/scraper/alchemy.run.ts"
 import Landing from "./apps/landing/src/worker.ts"
 import LocalUi from "./apps/local-ui/src/worker.ts"
@@ -280,7 +282,12 @@ const MapleStackLive = Layer.effect(
 			(yield* optionalPlain("MAPLE_DEPLOY_AWS_COLLECTOR")).MAPLE_DEPLOY_AWS_COLLECTOR === "1"
 		const profile = resolveMapleProfile(deployment, { webOnlyPreview, forceCollector })
 		const domains = deployedDomains(resolveMapleDomains(deployment), profile)
+		const { MAPLE_SHADOW_PHASE } = yield* optionalPlain("MAPLE_SHADOW_PHASE")
+		const shadowToken = shouldMintShadowToken(deployment, MAPLE_SHADOW_PHASE)
+			? yield* Alchemy.makeRandom("SmartAlertsServiceToken")
+			: undefined
 		const context: MapleStackContext = {
+			...(shadowToken === undefined ? undefined : { shadowToken }),
 			...deployment,
 			domains,
 			profile,
@@ -362,7 +369,7 @@ export default Alchemy.Stack(
 		state: process.env.ALCHEMY_LOCAL_STATE ? Alchemy.localState() : selfRecordDeploys(Cloudflare.state()),
 	},
 	Effect.gen(function* () {
-		const { stage, region, domains, profile, urls, db } = yield* MapleStack
+		const { stage, region, domains, profile, urls, db, shadowToken } = yield* MapleStack
 
 		// A mismatched AWS_REGION would split the ACM cert from its ALB and cross the
 		// EU residency boundary.
@@ -453,6 +460,10 @@ export default Alchemy.Stack(
 				apiUrl: `https://${domains.api}`,
 				ingestUrl: `https://${domains.ingest}`,
 			})
+		}
+
+		if (ingest && stage.kind === "prd" && region === "us") {
+			yield* createShadowWorker(ingest.network, stage, region, shadowToken)
 		}
 
 		const electricSync = yield* ElectricSync

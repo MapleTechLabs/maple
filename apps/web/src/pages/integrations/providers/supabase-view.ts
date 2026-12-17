@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Supabase's card view, as `view-supabase`: connect, then the organization's projects and switches. */
+import { TextLink } from "@maple/views/kit/TextLink"
 import type { Html } from "effect/ui/html"
 import type { SupabaseIntegrationStatus } from "@maple/domain/http"
 import { INTEGRATION_FEATURES, type IntegrationFeatureId } from "@maple/domain/integration-features"
@@ -10,7 +11,6 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr } from "effect"
 import { SUPABASE_BRAND, SUPABASE_NOT_CONFIGURED } from "../../infra-integrations/model/supabase/connect"
 import type { SupabaseSwitchKind } from "../../infra-integrations/model/supabase/integration/supabase"
@@ -91,12 +91,11 @@ const Footer = (h: H) =>
 		className: "gap-x-4 gap-y-1 px-4 text-2xs text-muted-foreground",
 	}).children(
 		h.p.children(SUPABASE_LOGS_NOTE),
-		h.a
-			.attrs({
-				href: hrefOf(AppRoute.InfraSupabase({ search: {} })),
-				class: typographyClass({ hoverTone: "foreground", className: "shrink-0" }),
-			})
-			.children("View in Infrastructure"),
+		TextLink(h, {
+			href: hrefOf(AppRoute.InfraSupabase({ search: {} })),
+			tone: "muted",
+			className: "shrink-0",
+		}).children("View in Infrastructure"),
 	)
 
 const connectedView = (

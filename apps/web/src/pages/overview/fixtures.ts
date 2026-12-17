@@ -96,6 +96,7 @@ import {
 } from "./fixture-data"
 import {
 	SaveLayout,
+	TrackOverview,
 	SendOverviewTestTrace,
 	OverviewMessage,
 	RefreshOverview,
@@ -121,10 +122,14 @@ export type OverviewAnswers = Readonly<{
 	home?: HomeState
 	/** No billing source and no GitHub connection: the sections to set up. */
 	isUnconnected?: boolean
+	/** The billing sources and GitHub never answer, so the suggested cards cannot be ranked. */
+	isProbing?: boolean
 	/** The billing sources, when neither the synced set nor none. */
 	costSources?: typeof LAB_SOURCES.synced
 	/** The infrastructure sources that answer; one left out could not be checked. */
 	infraReadings?: Partial<Record<SourceId, SourceReading>>
+	/** The infrastructure surfaces reporting; left out, hosts, containers and pods. */
+	infraPresence?: typeof INFRA_PRESENT
 	facets?: Answer<OverviewFacets>
 	snapshot?: Answer<ReadonlyArray<HealthSnapshot>>
 	anomalies?: Answer<ReadonlyArray<V2AnomalyServiceCount>>
@@ -194,9 +199,12 @@ const fixtureData = (answers: OverviewAnswers) => {
 		),
 		RecentAgentSessions.toLayer(() => Effect.succeed(Arr.take(buildRows(OVERVIEW_NOW), 4))),
 		ListCostSources.toLayer(() =>
-			Effect.succeed(
-				answers.costSources ?? (answers.isUnconnected ? LAB_SOURCES.none : LAB_SOURCES.synced),
-			),
+			answers.isProbing
+				? Effect.never
+				: Effect.succeed(
+						answers.costSources ??
+							(answers.isUnconnected ? LAB_SOURCES.none : LAB_SOURCES.synced),
+					),
 		),
 		GetCostTimeseries.toLayer(() =>
 			Effect.succeed({
@@ -206,7 +214,11 @@ const fixtureData = (answers: OverviewAnswers) => {
 		),
 		GetCostTotals.toLayer(() => Effect.succeed({ key: "0:", value: labTotals(period) })),
 		ListCostBudgets.toLayer(() => Effect.succeed({ budgets: [] })),
-		GithubStatus.toLayer(() => Effect.succeed(answers.isUnconnected ? GITHUB_NOT_CONNECTED : GITHUB)),
+		GithubStatus.toLayer(() =>
+			answers.isProbing
+				? Effect.never
+				: Effect.succeed(answers.isUnconnected ? GITHUB_NOT_CONNECTED : GITHUB),
+		),
 		GetCodeReviewAnalytics.toLayer(() => Effect.succeed(ANALYTICS)),
 		ListCodeReviewReviews.toLayer(() =>
 			Effect.succeed({ ...REVIEWS, reviews: Arr.take(REVIEWS.reviews, 3) }),
@@ -217,6 +229,7 @@ const fixtureData = (answers: OverviewAnswers) => {
 		ListTopErrors.toLayer(() => Effect.succeed(TOP_ERRORS)),
 		GetAnalyticsSummary.toLayer(() => Effect.succeed(SUMMARY)),
 		SaveLayout.toLayer(() => Effect.succeed(OverviewMessage.StoredLayout({ ok: true }))),
+		TrackOverview.toLayer(() => Effect.void),
 		ReadOverviewEntry.toLayer(() => Effect.succeed({ nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })),
 		ResolveOverviewClock.toLayer(() => Effect.succeed(OVERVIEW_NOW)),
 		GetOverviewFacets.toLayer(() => Effect.map(answered(answers.facets), facetsResponse)),
@@ -301,7 +314,7 @@ export const overviewFixtureProps = (orgId: string, search: Search, answers: Ove
 						reviews: true,
 					},
 					infra: {
-						presence: INFRA_PRESENT,
+						presence: answers.infraPresence ?? INFRA_PRESENT,
 						integrations: NO_INTEGRATIONS_CONNECTED,
 						remembered: null,
 						isPresenceFailed: false,
@@ -338,12 +351,41 @@ const EMPTY_FACETS: OverviewFacets = { environments: [], services: [] }
 const NO_PRODUCTION: OverviewFacets = { environments: ["staging", "dev"], services: FACETS.services }
 const waiting: QuickStartState = DEFAULT_QUICK_START_STATE
 
+const DAY_MS = 86_400_000
+/** A workspace that sent telemetry nine days ago and nothing since, with nothing else connected. */
+const QUIET: OverviewAnswers = {
+	home: { layout: AUTO, visits: [] },
+	isUnconnected: true,
+	infraPresence: [],
+	facets: ok(EMPTY_FACETS),
+	snapshot: ok([]),
+	anomalies: ok([]),
+	usage: ok({ totals: { logs: 0, traces: 0, metrics: 0 }, previous: { logs: 0, traces: 0, metrics: 0 } }),
+	series: ok([]),
+	logs: ok([]),
+	incidents: [],
+	rules: [],
+	presence: {
+		traces: { status: "present", lastSeenMs: Num.subtract(OVERVIEW_NOW, Num.multiply(9, DAY_MS)) },
+		logs: {
+			status: "present",
+			lastSeenMs: Num.subtract(OVERVIEW_NOW, Num.sum(Num.multiply(9, DAY_MS), 3_600_000)),
+		},
+	},
+}
+
 /** Each state: its name, its search and its answers. */
 export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAnswers]> = [
 	["loading", {}, {}],
 	["facets-loaded", {}, { facets: ok(FACETS) }],
 	["loaded", {}, LOADED],
 	["personalized", {}, { ...LOADED, home: { layout: AUTO, visits: [] } }],
+	// The suggested layout while the probes that rank its cards have not answered.
+	[
+		"personalized-ranking",
+		{},
+		{ ...LOADED, home: { layout: AUTO, visits: [] }, presence: null, isProbing: true },
+	],
 	[
 		"customized",
 		{},
@@ -417,6 +459,8 @@ export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAn
 			presence: ABSENT,
 		},
 	],
+	["quiet", {}, QUIET],
+	["never-sent", {}, { ...QUIET, presence: ABSENT }],
 	["empty-never-waiting", {}, { facets: ok(EMPTY_FACETS), presence: ABSENT }],
 	[
 		"empty-present",

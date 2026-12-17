@@ -70,7 +70,9 @@ import {
 	type HealthSummary,
 	healthSummary,
 	isServiceHealth,
+	nextServiceSort,
 	orderedServices,
+	serviceSortOf,
 	releaseLabeler,
 	resolveGroupBy,
 	type Search,
@@ -397,6 +399,7 @@ const focusableServices = (props: ServicesListProps, queries: QueryState): Reado
 	return orderedServices(
 		services,
 		resolveGroupBy(props.search.groupBy, services, props.context.pinnedNamespace !== null),
+		serviceSortOf(props.search),
 	)
 }
 
@@ -634,11 +637,35 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 					health: name !== $.props.search.health && isServiceHealth(name) ? name : undefined,
 				}),
 			),
-		ClickedClearAllFilters: ($) => $.run(navigateTo(windowOnly($.props.search))),
+		ClickedClearAllFilters: ($) =>
+			$.run(
+				navigateTo({
+					...windowOnly($.props.search),
+					sortBy: $.props.search.sortBy,
+					sortDir: $.props.search.sortDir,
+				}),
+			),
 		ClickedClearServiceFilters: ($) =>
-			$.run(navigateTo({ ...windowOnly($.props.search), groupBy: $.props.search.groupBy })),
+			$.run(
+				navigateTo({
+					...windowOnly($.props.search),
+					groupBy: $.props.search.groupBy,
+					sortBy: $.props.search.sortBy,
+					sortDir: $.props.search.sortDir,
+				}),
+			),
 		ClickedGroupBy: ($, { groupBy }) =>
 			groupBy === $.props.search.groupBy ? $.model : $.run(navigateTo({ ...$.props.search, groupBy })),
+		ClickedSort: ($, { key }) => {
+			const next = nextServiceSort(serviceSortOf($.props.search), key)
+			return $.run(
+				navigateTo({
+					...$.props.search,
+					sortBy: next.key ?? undefined,
+					sortDir: next.key === null ? undefined : next.dir,
+				}),
+			)
+		},
 		ClickedResetTimeRange: ($) =>
 			$.run(
 				navigateTo({

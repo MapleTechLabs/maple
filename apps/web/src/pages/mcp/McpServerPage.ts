@@ -357,10 +357,12 @@ export const McpServerPageNoDeps = McpServerDef.make({
 							Arr.filter(response.clients, (client) => client.connects > 0),
 							(client) => client.name,
 						),
-						widen:
-							widenText === undefined
-								? undefined
-								: { onWiden: McpServerMessage.ClickedWiden(), label: widenText },
+						widen: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(widenText), (widenText) => ({
+								onWiden: McpServerMessage.ClickedWiden(),
+								label: widenText,
+							})),
+						),
 					})
 				return ChartsReady(h, queries.chartRuntime, queries.themeColors, (theme) =>
 					ServerBody(h, overviewOf(response, nowMs), {

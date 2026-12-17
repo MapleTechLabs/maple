@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto"
 import {
 	ActorDocument,
 	type ActorId,
-	ActorNotFoundError,
 	ErrorIssueDocument,
 	ErrorIssueEventId as ErrorIssueEventIdSchema,
 	ErrorIssueEventDocument,
@@ -90,15 +89,6 @@ export interface ErrorIssueWorkflowPublicApi {
 		| ErrorIssueNotFoundError
 		| ErrorIssueLeaseConflictError
 		| ErrorIssueTransitionError
-	>
-	readonly assignIssue: (
-		orgId: OrgId,
-		byActorId: ActorId,
-		issueId: ErrorIssueId,
-		toActorId: ActorId | null,
-	) => Effect.Effect<
-		ErrorIssueDocument,
-		ErrorPersistenceError | ErrorIssueNotFoundError | ActorNotFoundError
 	>
 	readonly setSeverity: (
 		orgId: OrgId,
@@ -833,36 +823,6 @@ const make: Effect.Effect<
 		return yield* hydrateIssue(orgId, next)
 	})
 
-	const assignIssue: ErrorIssueWorkflowServiceApi["assignIssue"] = Effect.fn(
-		"ErrorIssueWorkflowService.assignIssue",
-	)(function* (orgId, byActorId, issueId, toActorId) {
-		const timestamp = yield* Clock.currentTimeMillis
-		const current = yield* requireIssue(orgId, issueId)
-		if (toActorId !== null && !(yield* actorsService.actorExists(orgId, toActorId))) {
-			return yield* new ActorNotFoundError({
-				message: `Actor '${toActorId}' not found`,
-				actorId: toActorId,
-			})
-		}
-		const assignedRows = yield* dbExecute((db) =>
-			db.run(
-				PG.update(ErrorIssues)
-					.set({ assignedActorId: toActorId, updatedAt: timestamp })
-					.where(($) => [$.orgId.eq(orgId), $.id.eq(issueId)])
-					.returning(() => ({ txid: currentTxid })),
-			),
-		)
-		yield* recordEvent(orgId, issueId, byActorId, "assignment", {
-			payload: { fromActorId: current.assignedActorId, toActorId },
-			timestamp,
-		})
-		yield* actorsService.touchActor(orgId, byActorId, timestamp)
-		const next = yield* requireIssue(orgId, issueId)
-		const doc = yield* hydrateIssue(orgId, next)
-		const txid = readTxid(assignedRows)
-		return txid === undefined ? doc : new ErrorIssueDocument({ ...doc, txid })
-	})
-
 	const setSeverity: ErrorIssueWorkflowServiceApi["setSeverity"] = Effect.fn(
 		"ErrorIssueWorkflowService.setSeverity",
 	)(function* (orgId, actorId, issueId, severity, opts) {
@@ -997,7 +957,6 @@ const make: Effect.Effect<
 		applyTransition,
 		heartbeatIssue,
 		releaseIssue,
-		assignIssue,
 		setSeverity,
 		commentOnIssue,
 		listIssueEvents,

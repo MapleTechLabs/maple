@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { Typography } from "@maple/views/kit/Typography"
 import * as Num from "effect/Number"
 import type { ActorDocument } from "@maple/domain/http"
 import { formatCountdown, toEpochMs } from "@maple/ui/lib/time-format"
-import { cn } from "@maple/ui/lib/utils"
 import { ActorChip } from "../../kit/IssueActor"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
@@ -88,18 +88,13 @@ export const LeaseHud = <M>(
 					StatusDot(h, { tone: isExpired ? "neutral" : isDanger ? "crit" : "live" }),
 					isExpired ? "Lease expired" : "Active lease",
 				]),
-				h.span
-					.class(
-						cn(
-							"text-base font-semibold tabular-nums leading-none",
-							isExpired
-								? "text-muted-foreground"
-								: isDanger
-									? "text-severity-error"
-									: "text-foreground",
-						),
-					)
-					.children(formatCountdown(remainingMs)),
+				Typography(h, {
+					size: "base",
+					weight: "semibold",
+					numeric: true,
+					tone: isExpired ? "muted" : isDanger ? "error" : "foreground",
+					className: "leading-none",
+				}).children(formatCountdown(remainingMs)),
 			),
 			HStack(h, {
 				gap: "1.5",

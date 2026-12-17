@@ -5,6 +5,7 @@ import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-cl
 import { formatNumber, formatPercentColumn } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
 import type { TypographyTone } from "@maple/views/kit/Typography"
+import { Option } from "effect"
 
 /** How close to now a window must end for its scores read to run to now. */
 const LIVE_WINDOW_SLACK_MS = 3_600_000
@@ -65,7 +66,7 @@ export const verdictTone = (score: Pick<AiEvaluationScore, "verdict" | "errorTyp
 /** What a score says: its value and label, or the evaluation's own failure. */
 export const scoreText = (score: Pick<AiEvaluationScore, "value" | "label" | "errorType">): string => {
 	if (score.errorType !== "") return `Eval error: ${score.errorType}`
-	const value = score.value === undefined ? undefined : formatNumber(score.value)
+	const value = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(score.value), formatNumber))
 	if (value !== undefined && score.label !== "") return `${value} (${score.label})`
 	return value ?? (score.label === "" ? NO_VALUE : score.label)
 }

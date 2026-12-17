@@ -50,7 +50,7 @@ const tintedCard = (color: string, tint: number, border: number, selected: boole
 		"background-image": `linear-gradient(${withAlpha(color, tint)}, ${withAlpha(color, tint)})`,
 		"border-color": selected ? color : withAlpha(color, border),
 	}
-	return selected ? { ...base, "box-shadow": `0 0 0 3px ${withAlpha(color, 0.16)}` } : base
+	return selected ? { ...base, "--map-selection": withAlpha(color, 0.16) } : base
 }
 
 type Throughput = Pick<ServiceNodeData, "kind" | "throughput" | "hasSampling">
@@ -223,7 +223,7 @@ const card = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput | undefin
 			: resolveDbNodeStyle(dbSystem, dbNamespace)
 		const { title, badge, color, branded } = style
 		const tail = p95LatencyMs ?? maxLatencyMs ?? 0
-		return VStack(h, { gap: "2", className: cardClass })
+		return VStack(h, { gap: "2", className: cn(cardClass, selected && "shadow-map-selected") })
 			.attr("style", styleText(tintedCard(color, 0.06, 0.35, selected)))
 			.children(
 				HStack(h, { gap: "1.5" }).children(
@@ -256,7 +256,10 @@ const card = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput | undefin
 	}
 	if (data.kind === "namespaceAggregate") {
 		const color = getServiceMapNodeColor(data, data.colorMode ?? "service")
-		return VStack(h, { gap: "2", className: cn(cardClass, "border-dashed") })
+		return VStack(h, {
+			gap: "2",
+			className: cn(cardClass, "border-dashed", selected && "shadow-map-selected"),
+		})
 			.attr("title", "Collapsed namespace. Click to expand")
 			.attr("style", styleText(tintedCard(color, 0.1, 0.55, selected)))
 			.children(

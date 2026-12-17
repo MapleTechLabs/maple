@@ -15,7 +15,7 @@ import type { SortKey } from "./derive"
 import type { RailwayServiceRow } from "../model/railway/model"
 import type { Sort } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
-import { ColumnHead, DataTable, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, DataTableRowLink, SkeletonRows } from "../../../kit/DataTable"
 import { AvgPeak } from "../../../kit/InfraCells"
 import { MeterRows } from "../../../kit/InfraRowParts"
 import { RelativeTime } from "../../../kit/RelativeTime"
@@ -106,17 +106,16 @@ export const NOTE = "Summed across replicas."
 
 const Row = <M>(h: Html.H<M>, view: RailwayRowView, inputs: RailwayTableInputs<M>) => {
 	const ids = triggerIds(view)
-	return h.a
+	return DataTableRowLink(
+		h,
+		hrefOf(
+			AppRoute.InfraRailwayService({
+				serviceId: view.serviceId,
+				search: { environmentId: view.environmentId },
+			}),
+		),
+	)
 		.key(rowKey(view))
-		.attrs({
-			class: ROW_LINK_CLASS,
-			href: hrefOf(
-				AppRoute.InfraRailwayService({
-					serviceId: view.serviceId,
-					search: { environmentId: view.environmentId },
-				}),
-			),
-		})
 		.children(
 			h.div.class("w-0 min-w-60 flex-1").children(
 				Typography(h, {

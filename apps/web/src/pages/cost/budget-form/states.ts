@@ -7,6 +7,7 @@ import { budgetDestinationsOf, budgetFormOptions } from "../../../lab/cost-budge
 import type { BudgetFormOptions as FormOptions } from "../../../queries/cost"
 import type { CostBudgetNewSearch } from "../../../route/search"
 import { BUDGETS, BUDGETS_NOW, ENGINEER, failure, MEMBER } from "../budgets/states"
+import { Option } from "effect"
 
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }> | undefined
 
@@ -58,7 +59,7 @@ const ready = {
 const edit = (fields: BudgetFormAnswers = {}): BudgetFormAnswers => ({
 	...ready,
 	search: { budgetId: EDITED?.id },
-	existing: EDITED === undefined ? undefined : { ok: EDITED },
+	existing: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(EDITED), (EDITED) => ({ ok: EDITED }))),
 	...fields,
 })
 

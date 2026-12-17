@@ -142,7 +142,9 @@ const SPACER_ROW_CLASS = "border-0 hover:bg-transparent active:bg-transparent"
 const CELL_CLASS = "p-2 whitespace-normal leading-normal"
 
 const widthStyle = (column: Column) =>
-	column.width === undefined ? undefined : styleText({ width: `${column.width}px` })
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(column.width), (width) => styleText({ width: `${width}px` })),
+	)
 
 const SortableHeader = <M>(
 	h: Html.H<M>,

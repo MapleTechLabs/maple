@@ -2,7 +2,7 @@ import { formatBucketLabel } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { bucketTimeScale } from "./plot-scales"
 import { dailyBucketContext, timeseriesXAxis, type TimeseriesAxisContext } from "./timeseries-axis"
-import { DateTime, Number as Num, Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option } from "effect"
 
 /** A warehouse bucket as an instant: tz-less buckets are read as UTC, never as local time. */
 export function bucketDate(iso: string): Date {
@@ -50,7 +50,10 @@ export function makeBucketAxis(bucketIsos: ReadonlyArray<string>, timeZone?: str
 		rangeMs: domainMs ? Num.subtract(domainMs[1], domainMs[0]) : 0,
 		bucketSeconds: stepMs === undefined ? undefined : Num.divideUnsafe(stepMs, 1000),
 		domainMs,
-		...(timeZone === undefined ? undefined : { timeZone }),
+		...Option.match(Option.fromUndefinedOr(timeZone), {
+			onNone: () => undefined,
+			onSome: (timeZone) => ({ timeZone }),
+		}),
 	})
 	const axis = timeseriesXAxis(context)
 

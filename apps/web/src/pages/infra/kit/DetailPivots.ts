@@ -7,8 +7,8 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { quoteWhereValue } from "@maple/domain/where-clause"
-import { cn } from "@maple/ui/lib/utils"
-import { DetailRailGroup, DetailRailMetaRow } from "@maple/views/kit/DetailRail"
+import { DetailRailGroup, DetailRailLink, DetailRailMetaRow } from "@maple/views/kit/DetailRail"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Icon } from "@maple/views/kit/Icon"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { Typography } from "@maple/views/kit/Typography"
@@ -16,9 +16,6 @@ import { Array as Arr } from "effect"
 import { HeroChip } from "../../../kit/InfraDetailParts"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
-
-const RAIL_LINK =
-	"group -mx-2 flex h-8 items-center gap-2 rounded-md px-2 text-xs text-foreground-soft hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground"
 
 export type RailNavItem = Readonly<{
 	label: string
@@ -76,10 +73,36 @@ export const tracesHrefForResource = (
 /** Deep-link to `/alerts/new` to create an alert from an infra resource. */
 export const createAlertHref = (): string => hrefOf(AppRoute.AlertsCreate({ search: {} }))
 
+/** Deep-link to `/metrics/$metricName` filtered by OTel resource attributes in the active window. */
+export const metricExplorerHref = (
+	options: Readonly<{
+		metricName: string
+		type?: "gauge" | "sum" | "histogram" | undefined
+		attributes: ReadonlyArray<readonly [key: string, value: string | undefined]>
+		extraClauses?: ReadonlyArray<string> | undefined
+		groupBy?: string | undefined
+		timeSearch: TimeSearch
+	}>,
+): string => {
+	const resourceWhere = resourceWhereClause(options.attributes)
+	const parts = Arr.filter([resourceWhere, ...(options.extraClauses ?? [])], (part) => part !== "")
+	const where = Arr.join(parts, " AND ")
+	return hrefOf(
+		AppRoute.Metric({
+			metricName: options.metricName,
+			search: {
+				...options.timeSearch,
+				type: options.type,
+				where: where === "" ? undefined : where,
+				groupBy: options.groupBy === "" ? undefined : options.groupBy,
+			},
+		}),
+	)
+}
+
 const RailLinkRow = <M>(h: Html.H<M>, item: RailNavItem) =>
-	h.a
+	DetailRailLink(h, item.href)
 		.key(`${item.label}-${item.href}`)
-		.attrs({ class: RAIL_LINK, href: item.href })
 		.children(
 			Icon(h, item.icon, {
 				size: 14,
@@ -141,13 +164,11 @@ export const LinkedMetaRow = <M>(
 		copyable: true,
 		display:
 			options.value !== null && options.value !== undefined && options.value !== ""
-				? h.a
-						.attrs({
-							href: options.href,
-							class: cn(
-								"text-foreground-soft underline decoration-border-subtle underline-offset-2 hover:text-primary active:text-primary hover:decoration-primary active:decoration-primary",
-							),
-						})
-						.children(options.value)
+				? TextLink(h, {
+						href: options.href,
+						tone: "inherit",
+						isUnderlined: true,
+						isPrimaryOnHover: true,
+					}).children(options.value)
 				: undefined,
 	})

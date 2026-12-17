@@ -9,10 +9,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	GCP_CLOUD_SQL_INVENTORY_QUERY,
-	gcpResourceQuery,
-} from "../model/gcp/inventory"
+import { GCP_CLOUD_SQL_INVENTORY_QUERY, gcpResourceQuery } from "../model/gcp/inventory"
 import { InfraGcpResourceSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
@@ -102,33 +99,40 @@ export const WorkloadDef = Html.component({
 			query: ReadGcpTimeseries,
 			args: (ctx) => {
 				const scope = scopeOf(ctx)
-				return scope === undefined
-					? undefined
-					: {
-							orgId: scope.orgId,
-							...scope.window,
-							bucketSeconds: bucketSecondsOf(scope.window),
-							source: scope.service,
-							keys: scope.keys,
-						}
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(scope), (scope) => ({
+						orgId: scope.orgId,
+						...scope.window,
+						bucketSeconds: bucketSecondsOf(scope.window),
+						source: scope.service,
+						keys: scope.keys,
+					})),
+				)
 			},
 		},
 		resource: {
 			query: ReadGcpResources,
 			args: (ctx) => {
 				const scope = scopeOf(ctx)
-				return scope === undefined
-					? undefined
-					: { orgId: scope.orgId, ...gcpResourceQuery(scope.service, scope.keys) }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(scope), (scope) => ({
+						orgId: scope.orgId,
+						...gcpResourceQuery(scope.service, scope.keys),
+					})),
+				)
 			},
 		},
 		overview: {
 			query: ReadGcpOverview,
 			args: (ctx) => {
 				const scope = scopeOf(ctx)
-				return scope === undefined
-					? undefined
-					: { orgId: scope.orgId, ...scope.window, namespace: ctx.props.context.pinnedNamespace }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(scope), (scope) => ({
+						orgId: scope.orgId,
+						...scope.window,
+						namespace: ctx.props.context.pinnedNamespace,
+					})),
+				)
 			},
 		},
 		/** A GKE container's cluster nodes. */

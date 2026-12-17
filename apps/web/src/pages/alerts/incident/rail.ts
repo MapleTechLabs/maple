@@ -216,16 +216,12 @@ const RuleSection = <M>(
 		"Rule",
 		isManaged
 			? null
-			: h.a
-					.attrs({
-						href: createHref({ ruleId: rule.id }),
-						class: typographyClass({
-							size: "xs",
-							tone: "primary",
-							className: "hover:underline active:underline",
-						}),
-					})
-					.children("Edit rule"),
+			: TextLink(h, {
+					href: createHref({ ruleId: rule.id }),
+					tone: "primary",
+					weight: "normal",
+					size: "xs",
+				}).children("Edit rule"),
 		[
 			h.div.class("space-y-2").children(
 				!isManaged &&

@@ -330,7 +330,8 @@ const series = (sql: string, curve: Curve, attributeValue = "") => {
 	}))
 }
 
-const metricOf = (sql: string): string => /MetricName = '([^']+)'/.exec(sql)?.[1] ?? ""
+// Raw infra reads filter on every spelling of a metric, its canonical name first.
+const metricOf = (sql: string): string => /MetricName (?:= |IN \()'([^']+)'/.exec(sql)?.[1] ?? ""
 const meanCurve =
 	(curves: ReadonlyArray<Curve>): Curve =>
 	(t) =>
@@ -339,15 +340,15 @@ const meanCurve =
 			Num.ReducerMax.combine(1, curves.length),
 		)
 
+const POD_GROUP = "'k8s.pod.name') AS attributeValue"
+
 const podSeries = (sql: string): ReturnType<typeof series> => {
 	const pods = podsFor(sql)
 	if (pods.length === 0) return []
 	// A workload chart grouped by pod: one series per pod, labeled with its name.
-	if (Str.includes("['k8s.pod.name'] AS attributeValue")(sql)) {
+	if (Str.includes(POD_GROUP)(sql)) {
 		return Arr.flatMap(pods, (p) =>
-			podSeries(Str.replace("['k8s.pod.name'] AS attributeValue", "")(sql)).length === 0
-				? []
-				: seriesForPod(sql, p),
+			podSeries(Str.replace(POD_GROUP, "")(sql)).length === 0 ? [] : seriesForPod(sql, p),
 		)
 	}
 	const bounded = Arr.filter(pods, (p) => !p.unbounded)

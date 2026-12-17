@@ -25,6 +25,11 @@ export interface SimulatedEvaluation {
 	 * evaluated it yet, so it stays out of the simulation entirely.
 	 */
 	readonly provisional?: boolean
+	/**
+	 * The rule stopped expecting this group here (silent past its memory): an open incident
+	 * closes at this window and counting starts over.
+	 */
+	readonly forgotten?: boolean
 }
 
 /** A stretch of wall time the rule would have held an incident open at one severity. */
@@ -75,7 +80,7 @@ export const simulateFiringSpans = (
 		const final = yield* Effect.reduce(
 			Arr.filter(evaluations, (tick) => tick.provisional !== true),
 			() => initial,
-			(acc, { bucketMs, evaluation }) =>
+			(acc, { bucketMs, evaluation, forgotten }) =>
 				planAlertLifecycle({
 					policy,
 					evaluation,
@@ -85,6 +90,23 @@ export const simulateFiringSpans = (
 					allowNoDataResolution: evaluation.status !== "skipped",
 				}).pipe(
 					Effect.map((plan): ReplayState => {
+						if (forgotten === true) {
+							return {
+								...initial,
+								lastCompleteBucketMs: bucketMs,
+								spans:
+									acc.open === null
+										? acc.spans
+										: [
+												...acc.spans,
+												{
+													startMs: acc.open.startMs,
+													endMs: bucketMs,
+													severity: acc.open.severity,
+												},
+											],
+							}
+						}
 						const recentBreaches =
 							evaluation.status === "skipped"
 								? acc.recentBreaches

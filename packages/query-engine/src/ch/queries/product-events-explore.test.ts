@@ -161,6 +161,19 @@ describe("productEventsTimeseriesQuery", () => {
 		expect(flat).toContain("Country = 'DE'")
 	})
 
+	// Event props share the `Attributes` map with metric datapoints; the host keys' spellings are metrics' only.
+	it("reads an event prop by its literal key", () => {
+		const { sql } = compileUnsafe(
+			productEventsTimeseriesQuery({
+				metric: "count",
+				attributeFilters: [{ key: "type", value: "ext4", mode: "equals" }],
+			}),
+			params,
+		)
+		expect(oneLine(sql)).toContain("Attributes['type'] = 'ext4'")
+		expect(sql).not.toContain("system.filesystem.type")
+	})
+
 	it("skips the semi-join when only event-side filters are set", () => {
 		const { sql } = compileUnsafe(
 			productEventsTimeseriesQuery({ metric: "count", hosts: ["maple.dev"] }),

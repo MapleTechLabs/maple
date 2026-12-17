@@ -35,6 +35,7 @@ import {
 	SaveFacetsHint,
 	SaveLayout,
 	SaveSetupState,
+	TrackOverview,
 } from "./messages"
 import { OperatorOverviewNoDeps } from "./OperatorOverview"
 
@@ -128,6 +129,9 @@ const navigationParams = (s: S): URLSearchParams => {
 	return new URL(url, "https://app.test").searchParams
 }
 
+/** Settles the product event a layout change or a suggestion sends. */
+const tracked = (s: S): S => s.resolve(TrackOverview, Component.noop)
+
 const failure = toLoadFailure(new Error("The warehouse is down"))
 
 describe("overview reads", () => {
@@ -198,20 +202,50 @@ describe("overview reads", () => {
 					s.send(OverviewMessage.RestoredDefaults()).expectNone()
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "remove" }))
 						.pipe(waiting)
-						.expectExact(SaveLayout, ExpireUndo)
+						.expectExact(SaveLayout, TrackOverview, ExpireUndo)
 					// The card this viewer cannot see stays saved for when access returns.
 					const order = s.model.home.saved?.layout.order ?? []
 					expect(order.at(-1)).toBe("deployments")
 					expect(order).toContain("cost")
 					expect(order).not.toContain("telemetry")
-					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).keepPending(ExpireUndo)
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+						.pipe(tracked)
+						.keepPending(ExpireUndo)
 					// Another layout write ends the Undo, so it cannot bring a dismissed suggestion back.
 					s.send(OverviewMessage.DismissedIdea({ idea: "budget" }))
 						.pipe(waiting)
-						.expectExact(ExpireUndo, SaveLayout)
+						.expectExact(ExpireUndo, SaveLayout, TrackOverview)
 					expect(s.model.home.removed).toBeNull()
-					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).pipe(tracked)
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("reports the cards a visit opened on once, after the layout and its probes answered", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const home = { layout: AUTO, visits: [] }
+					const key = homeKey("org_story", "user_fixture")
+					const s = yield* Story.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					s.loaded("home", { key, state: home }).pipe(waiting)
+					s.loaded("presence", PRESENT).pipe(waiting)
+					// Cost has not answered, so the cards may still change.
+					expect(pendingArgs(s, TrackOverview.key)).toBeUndefined()
+					s.loaded("costSources", LAB_SOURCES.none).pipe(waiting)
+					s.loaded("github", GITHUB).pipe(waiting)
+					expect(pendingArgs(s, TrackOverview.key)).toMatchObject({
+						event: "overview_viewed",
+						props: { arranged: false, suggestions: true, setup_offered: "cost" },
+					})
+					tracked(s)
+					s.send(OverviewMessage.SettledHome()).expectNone()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -253,18 +287,22 @@ describe("overview reads", () => {
 							key,
 							layout: { ...layout, ...next },
 						})
-						s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+						s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).pipe(tracked)
 					}
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "add" }))
 						.pipe(waiting)
-						.expectExact(SaveLayout)
+						.expectExact(SaveLayout, TrackOverview)
+					expect(pendingArgs(s, TrackOverview.key)).toEqual({
+						event: "overview_layout_changed",
+						props: { action: "add", card: "telemetry", position: 2 },
+					})
 					saved({ order: ["reviews", "telemetry"] })
 					assert.isTrue(isReading(s, "logs"))
 					// The tile it came from is gone, so the new card takes the focus.
 					expect(s.model.home.arrived).toBe("telemetry")
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "remove" }))
 						.pipe(waiting)
-						.expectExact(SaveLayout, ExpireUndo)
+						.expectExact(SaveLayout, TrackOverview, ExpireUndo)
 					s.keepPending(ExpireUndo)
 					saved({ order: ["reviews"] })
 					assert.isFalse(isReading(s, "logs"))
@@ -272,7 +310,9 @@ describe("overview reads", () => {
 					// A timer from an earlier removal leaves this Undo alone.
 					s.send(OverviewMessage.ExpiredUndo({ version: 0 })).expectExact(ExpireUndo)
 					expect(s.model.home.removed).not.toBeNull()
-					s.send(OverviewMessage.UndidRemove()).pipe(waiting).expectExact(ExpireUndo, SaveLayout)
+					s.send(OverviewMessage.UndidRemove())
+						.pipe(waiting)
+						.expectExact(ExpireUndo, SaveLayout, TrackOverview)
 					// Undo starts the telemetry reads again, with the args they had before.
 					for (const name of ["usage", "series", "logs"] as const) s.keepPending(name)
 					saved({ order: ["reviews", "telemetry"] })
@@ -282,12 +322,15 @@ describe("overview reads", () => {
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "earlier" })).expectExact(
 						SaveLayout,
+						TrackOverview,
 					)
 					saved({ order: ["telemetry", "reviews"] })
 					expect(s.model.home.arrived).toBeNull()
 					// The first card cannot move earlier, so nothing is written.
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "earlier" })).expectNone()
-					s.send(OverviewMessage.ToggledSuggestions()).pipe(waiting).expectExact(SaveLayout)
+					s.send(OverviewMessage.ToggledSuggestions())
+						.pipe(waiting)
+						.expectExact(SaveLayout, TrackOverview)
 					saved({ order: ["telemetry", "reviews"], suggestions: false })
 					assert.isFalse(isReading(s, "costSources"))
 				}),
@@ -310,8 +353,10 @@ describe("overview reads", () => {
 					s.loaded("home", { key, state: home }).pipe(waiting)
 					s.send(OverviewMessage.EditedSection({ id: "deployments", action: "remove" }))
 						.pipe(waiting)
-						.expectExact(SaveLayout, ExpireUndo)
-					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).keepPending(ExpireUndo)
+						.expectExact(SaveLayout, TrackOverview, ExpireUndo)
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+						.pipe(tracked)
+						.keepPending(ExpireUndo)
 					s.send(OverviewMessage.Revived()).pipe(waiting)
 					expect(s.model.home.removed).toBeNull()
 					expect(s.model.home.undoVersion).toBe(1)
@@ -326,7 +371,9 @@ describe("overview reads", () => {
 					// A second removal after the return: the first removal's timer fires and leaves its Undo.
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "remove" })).pipe(waiting)
 					expect(s.model.home.undoVersion).toBe(2)
-					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).keepPending(ExpireUndo)
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+						.pipe(tracked)
+						.keepPending(ExpireUndo)
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 })).keepPending(ExpireUndo)
 					expect(s.model.home.removed).not.toBeNull()
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 2 }))
@@ -361,6 +408,7 @@ describe("overview reads", () => {
 					// The suggestion hands the focus to its card's menu if it goes while holding it.
 					page.expectMount(HandFocus({ to: "Services options" }))
 					page.click(mapLink)
+					page.resolve(TrackOverview, Component.noop)
 					page.expectMount(HoldFocus({}))
 					page.expect(preview).toExist()
 					// Spend with no budget lands: the budget suggestion would lead, but the open preview stays.
@@ -378,19 +426,23 @@ describe("overview reads", () => {
 					page.expectMount(TakeFocus({}))
 					page.expectMount(HandFocus({ to: "Services options" }))
 					page.click(mapLink)
+					page.resolve(TrackOverview, Component.noop)
 					page.expectMount(HoldFocus({}))
 					// The Services card goes, and its preview with it: the page forgets the preview,
 					// so Undo brings the card back with the suggestion closed.
 					page.childEmit(Menu, "card-menu-services", MenuEvents.SelectedItem({ value: "remove" }))
-					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).keepPending(
-						ExpireUndo,
-					)
+					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+						.resolve(TrackOverview, Component.noop)
+						.keepPending(ExpireUndo)
 					page.mounted(DropPreview({}), OverviewMessage.LostPreview())
 					// With the preview forgotten, the suggestion that leads shows on its own card.
 					page.expectMount(HandFocus({ to: "Cloud cost options" }))
 					page.expectMount(HtmlLocator.role("button", { name: "Undo" }), HoldFocus({}))
 					page.click(HtmlLocator.role("button", { name: "Undo" }))
-					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).resolve(
+						TrackOverview,
+						Component.noop,
+					)
 					page.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
 					page.expect(HtmlLocator.role("button", { name: "Reorder Services" })).toExist()
 					page.expect(preview).toBeAbsent()
@@ -468,7 +520,10 @@ describe("overview reads", () => {
 					page.expect(button("Reorder Deployments")).toExist()
 					page.expect(button("Add Deployments")).toBeAbsent()
 					page.expectMount(TakeFocus({}))
-					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).resolve(
+						TrackOverview,
+						Component.noop,
+					)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -497,9 +552,9 @@ describe("overview reads", () => {
 						"card-menu-deployments",
 						MenuEvents.SelectedItem({ value: "remove" }),
 					)
-					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).keepPending(
-						ExpireUndo,
-					)
+					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+						.resolve(TrackOverview, Component.noop)
+						.keepPending(ExpireUndo)
 					page.expectMount(HoldFocus({}))
 					page.expect(button("Undo")).toExist()
 					page.expect(button("Add Deployments")).toBeAbsent()
@@ -533,7 +588,10 @@ describe("overview reads", () => {
 							key,
 							layout: { ...layout, cards },
 						})
-						page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+						page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).resolve(
+							TrackOverview,
+							Component.noop,
+						)
 					}
 					// The card has no control of its own for the view: the menu holds both groups.
 					page.expect(HtmlLocator.role("button", { name: "Cloud cost options" })).toExist()
@@ -561,7 +619,7 @@ describe("overview reads", () => {
 					s.loaded("home", { key, state: home }).pipe(waiting)
 					const saved = (next: Layout) => {
 						expect(pendingArgs(s, SaveLayout.key)).toEqual({ key, layout: next })
-						s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+						s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).pipe(tracked)
 					}
 					// A drag that never started on this page moves nothing.
 					s.send(OverviewMessage.DraggedOverCard({ id: "web", after: true })).expectNone()
@@ -573,26 +631,35 @@ describe("overview reads", () => {
 					// On the card right after the dragged one, "before" would move nothing: it lands after.
 					s.send(OverviewMessage.DraggedOverCard({ id: "web", after: false })).expectNone()
 					expect(s.model.home.drop).toEqual({ id: "web", after: true })
-					s.send(OverviewMessage.DroppedCard({ target: "web" })).expectExact(SaveLayout)
+					s.send(OverviewMessage.DroppedCard({ target: "web" })).expectExact(
+						SaveLayout,
+						TrackOverview,
+					)
 					const moved: Layout = { ...layout, order: ["web", "reviews"] }
 					saved(moved)
 					expect(s.model.home.dragging).toBeNull()
 					s.send(OverviewMessage.EndedCardDrag()).expectNone()
-					s.send(OverviewMessage.ResizedCard({ id: "web", size: "s" })).expectExact(SaveLayout)
+					s.send(OverviewMessage.ResizedCard({ id: "web", size: "s" })).expectExact(
+						SaveLayout,
+						TrackOverview,
+					)
 					const sized: Layout = { ...moved, cards: [{ id: "web", size: "s", view: null }] }
 					saved(sized)
 					s.send(OverviewMessage.RestoredDefaults())
 						.pipe(waiting)
-						.expectExact(SaveLayout, ExpireUndo)
+						.expectExact(SaveLayout, TrackOverview, ExpireUndo)
 					s.keepPending(ExpireUndo)
 					saved(AUTO)
 					expect(s.model.home.removed).toMatchObject({ id: null, previous: sized })
-					s.send(OverviewMessage.UndidRemove()).pipe(waiting).expectExact(ExpireUndo, SaveLayout)
+					s.send(OverviewMessage.UndidRemove())
+						.pipe(waiting)
+						.expectExact(ExpireUndo, SaveLayout, TrackOverview)
 					s.keepPending("web")
 					saved(sized)
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
 					s.send(OverviewMessage.PickedCardView({ id: "cost", view: "provider" })).expectExact(
 						SaveLayout,
+						TrackOverview,
 					)
 					saved({
 						...moved,
@@ -602,7 +669,12 @@ describe("overview reads", () => {
 						],
 					})
 					// Closing a preview hands the focus back to the suggestion that opened it.
-					s.send(OverviewMessage.PreviewedIdea({ idea: "budget" })).expectNone()
+					s.send(OverviewMessage.PreviewedIdea({ idea: "budget" })).expectExact(TrackOverview)
+					expect(pendingArgs(s, TrackOverview.key)).toEqual({
+						event: "overview_suggestion_used",
+						props: { action: "previewed", idea: "budget" },
+					})
+					tracked(s)
 					expect(s.model.home.returned).toBeNull()
 					s.send(OverviewMessage.PreviewedIdea({ idea: null })).expectNone()
 					expect(s.model.home.returned).toBe("budget")

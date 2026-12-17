@@ -19,7 +19,7 @@ import { Number as Num, Array as Arr, Option, Record as Rec } from "effect"
 import type { Resources } from "../model/gcp/data"
 import { gcpResourceWorkload } from "../model/gcp/inventory"
 import { gcpAssetTypeLabel, gcpResourceName, gcpStateLabel } from "../model/gcp/tabs"
-import { ColumnHead, DataTable, DataTableEmpty, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, DataTableEmpty, DataTableRowLink, SkeletonRows } from "../../../kit/DataTable"
 import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
 import { GcpMessage } from "../gcp-kit/GcpMessage"
 import { type GcpListMessage, GcpListMessage as Msg, type GcpSearch, type H } from "./def"
@@ -123,12 +123,7 @@ const ResourceRow = (h: H, resource: Resources["resources"][number], timeSearch:
 	]
 	return workload === undefined
 		? HStack(h, { gap: "4", className: stripClass("hoverRow") }).children(...cells)
-		: h.a
-				.attrs({
-					class: ROW_LINK_CLASS,
-					href: workloadHref(workload.service, workload.keys, timeSearch),
-				})
-				.children(...cells)
+		: DataTableRowLink(h, workloadHref(workload.service, workload.keys, timeSearch)).children(...cells)
 }
 
 const ResourcesList = (

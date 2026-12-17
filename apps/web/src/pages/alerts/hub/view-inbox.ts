@@ -184,7 +184,7 @@ const openIncidentRow = <M>(
 ) => {
 	const isHeld = incident.holdReason !== null
 	const acked = acknowledgedSummary(incident)
-	const tone = incident.severity === "critical" ? "text-severity-error" : "text-severity-warn"
+	const tone = incident.severity === "critical" ? "error" : "warning"
 	return GridListRow(h, { key: incident.id, grid: INCIDENT_GRID, isFocused }, [
 		h.span
 			.class(
@@ -218,7 +218,7 @@ const openIncidentRow = <M>(
 		}).children(
 			isHeld
 				? Typography(h, { tone: "muted" }).children("no data")
-				: h.span.class(tone).children(incidentValues(incident).now),
+				: Typography(h, { tone }).children(incidentValues(incident).now),
 			incidentValues(incident).threshold === null
 				? []
 				: [Typography(h, { tone: "muted" }).children(" / ", incidentValues(incident).threshold)],

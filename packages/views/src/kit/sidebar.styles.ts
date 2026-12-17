@@ -79,8 +79,6 @@ export const sidebarHeaderStyles = "flex flex-col gap-2 p-2"
 
 export const sidebarFooterStyles = "flex flex-col gap-2 p-2"
 
-export const sidebarSeparatorStyles = "mx-2 w-auto bg-sidebar-border"
-
 export const sidebarContentScrollAreaStyles = "**:data-[slot=scroll-area-scrollbar]:hidden"
 
 export const sidebarContentStyles =
@@ -91,13 +89,6 @@ export const sidebarGroupStyles = "relative flex w-full min-w-0 flex-col p-2"
 export const sidebarGroupLabelStyles = [
 	"flex h-8 shrink-0 items-center rounded-lg px-2 font-medium text-xs text-sidebar-foreground outline-hidden ring-sidebar-ring transition-[margin,opacity] duration-200 ease-move group-data-instant:transition-none focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
 	"group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:opacity-0",
-] as const
-
-export const sidebarGroupActionStyles = [
-	"absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-lg p-0 text-sidebar-foreground outline-hidden ring-sidebar-ring transition-transform hover:bg-sidebar-accent active:bg-sidebar-accent hover:text-sidebar-accent-foreground active:text-sidebar-accent-foreground focus-visible:ring-2 [&>svg:not([class*='size-'])]:size-4 [&>svg]:shrink-0",
-	// Increases the hit area of the button on mobile.
-	"after:absolute after:-inset-2 md:after:hidden",
-	"group-data-[collapsible=icon]:hidden",
 ] as const
 
 export const sidebarGroupContentStyles = "w-full text-ui"

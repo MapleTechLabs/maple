@@ -7,6 +7,7 @@ import type {
 } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { AGENT_ACCENT, TONE_FILL } from "@maple/ui/lib/tone"
+import { StatusDot } from "@maple/views/kit/StatusDot"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 import { paragraphs, ROOT_CLASS } from "../../kit/message-response-parts"
@@ -61,9 +62,7 @@ const rail = (h: H, marker: View.Content<IssueMessage>) =>
 	)
 
 const dot = (h: H, className: string) =>
-	h.span
-		.class(cn("mt-1 size-2.5 rounded-full ring-2 ring-background", className))
-		.attr("aria-hidden", "true")
+	StatusDot(h, { tone: "custom", size: "xl", className: cn("mt-1 ring-2 ring-background", className) })
 
 const stamp = (h: H, value: string, clock: Clock, className = STAMP) =>
 	RelativeTime(h, { value, ...clock, className })
@@ -134,13 +133,15 @@ const authorLabel = (h: H, actor: ActorDocument | null): ReadonlyArray<View.Cont
 	if (actor === null) return []
 	const identity = resolveActorIdentity(actor)
 	return [
-		h.span
-			.class(
-				cn(
-					"inline-flex items-center gap-1 text-2xs",
-					identity.kind === "agent" ? AGENT_ACCENT.text : "text-muted-foreground",
-				),
-			)
+		HStack(h, {
+			as: "span",
+			inline: true,
+			gap: "1",
+			className: cn(
+				"text-2xs",
+				identity.kind === "agent" ? AGENT_ACCENT.text : "text-muted-foreground",
+			),
+		})
 			.attr("title", !(identity.detail === null) ? identity.detail : undefined)
 			.children(IdentityAvatar(h, identity), identity.name),
 	]
@@ -188,7 +189,7 @@ const messageRow = (
 											size: "xs",
 											mono: true,
 											weight: "normal",
-											className: AGENT_ACCENT.soft,
+											variant: "agent",
 										})
 											.attr("title", identity?.detail ? identity.detail : undefined)
 											.children(identity?.detail ?? "agent"),

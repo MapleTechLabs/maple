@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The lens's smaller parts (Effect UI): the workload line, the empty states, the pods and their nodes. */
+import { TextLink } from "@maple/views/kit/TextLink"
 import type { Html } from "effect/ui/html"
 import { countLabel, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
@@ -20,7 +21,6 @@ import { Icon } from "@maple/views/kit/Icon"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../kit/docs"
@@ -50,29 +50,23 @@ export const WorkloadMeta = <M>(
 				wrap: true,
 				className: "gap-x-4 gap-y-1 pt-1 font-mono text-2xs text-muted-foreground",
 			}).children(
-				h.a
-					.attrs({
-						href: hrefOf(
-							AppRoute.InfraKubernetesWorkload({
-								kind: workload.workloadKind,
-								workloadName: workload.workloadName,
-								search: { namespace: workload.namespace || undefined },
-							}),
-						),
-						class: typographyClass({ hoverTone: "foreground" }),
-					})
-					.children(workload.workloadKind, " ", workload.workloadName),
+				TextLink(h, {
+					href: hrefOf(
+						AppRoute.InfraKubernetesWorkload({
+							kind: workload.workloadKind,
+							workloadName: workload.workloadName,
+							search: { namespace: workload.namespace || undefined },
+						}),
+					),
+					tone: "muted",
+				}).children(workload.workloadKind, " ", workload.workloadName),
 				workload.namespace ? h.span.children("ns ", workload.namespace) : null,
 				workload.clusterName ? h.span.children("cluster ", workload.clusterName) : null,
-				h.a
-					.attrs({
-						href: hrefOf(AppRoute.Service({ serviceName, search })),
-						class: typographyClass({
-							tone: "primary",
-							className: "hover:underline active:underline",
-						}),
-					})
-					.children("Open the service"),
+				TextLink(h, {
+					href: hrefOf(AppRoute.Service({ serviceName, search })),
+					tone: "primary",
+					weight: "normal",
+				}).children("Open the service"),
 			)
 
 const LensEmpty = <M>(

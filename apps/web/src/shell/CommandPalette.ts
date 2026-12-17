@@ -109,7 +109,10 @@ export const paletteGroups = <M>(
 			title: entry.title,
 			value: entry.id,
 			leading: GlyphView(h, entry.glyph),
-			...(entry.shortcut !== undefined && { shortcut: entry.shortcut }),
+			...Option.match(Option.fromUndefinedOr(entry.shortcut), {
+				onNone: () => undefined,
+				onSome: (shortcut) => ({ shortcut }),
+			}),
 			...(entry.target._tag === "Href" && { href: entry.target.href }),
 		})),
 	}))
