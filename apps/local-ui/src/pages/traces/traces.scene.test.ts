@@ -58,7 +58,7 @@ describe("local traces", () => {
 				const s = yield* opened()
 				s.loaded("list", [Arr.take(FIXTURE_PAGE, 3)]).loaded("facets", FIXTURE_FACETS)
 				s.expect(Locator.text("process-order")).toExist()
-				s.click(Locator.attr("aria-labelledby", "filter-Has error-label")).expectExact(Navigate)
+				s.click(Locator.attr("aria-labelledby", "filter-Has-error-label")).expectExact(Navigate)
 				assert.deepStrictEqual(s.pending[0]?.command.args, {
 					hash: "#/traces?errors=1",
 					isReplace: true,

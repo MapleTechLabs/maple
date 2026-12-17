@@ -551,6 +551,7 @@ function buildBreakdownQuerySpec(data: CustomChartBreakdownDecoded): QuerySpec |
 				serviceName: data.filters?.serviceName,
 				severity: data.filters?.severity,
 				environments: data.filters?.environments,
+				eventNames: data.filters?.eventNames,
 			},
 			limit: data.limit,
 		}

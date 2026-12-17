@@ -113,7 +113,7 @@ describe("logs rail minimum severity", () => {
 describe("logs rail events", () => {
 	const eventBox = (name: string) => role("checkbox", { name })
 	// The single checkbox is named by its label element, which the role locator does not follow.
-	const eventsOnly = Locator.attr("aria-labelledby", "filter-Events only-label")
+	const eventsOnly = Locator.attr("aria-labelledby", "filter-Events-only-label")
 
 	it("lists the window's event names with their counts; a pick filters on that name", () =>
 		expect(
@@ -154,6 +154,8 @@ describe("logs rail events", () => {
 				Effect.gen(function* () {
 					const off = yield* mounted({})
 					off.expect(eventsOnly).toHaveAttribute("aria-checked", "false")
+					// The id it is labelled by exists and holds no space, so the checkbox has its name.
+					off.expect(Locator.attr("id", "filter-Events-only-label")).toHaveText("Events only")
 					off.click(eventsOnly).emitted(
 						LogsRailEvents.ChangedQuery({ query: { eventsOnly: true } }),
 					)

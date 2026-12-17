@@ -65,13 +65,14 @@ export const logFacets = (request: LogFiltersRequest, apiBase: string): Read<Log
 			apiBase,
 		)
 		// The names the hourly attribute rollup holds; a store from before it offers none.
+		// A failed lookup costs the Event section only, never the facets that did load.
 		const eventNames = yield* queryRowsIfTableExists(
 			CH.compile(
 				CH.logAttributeValuesQuery({ attributeKey: EVENT_NAME_ATTRIBUTE }),
 				localParams(request),
 			),
 			apiBase,
-		)
+		).pipe(Effect.orElseSucceed(() => []))
 		return {
 			...logFacetsOf(rows),
 			eventNames: Arr.map(eventNames, (row) => ({ name: row.attributeValue, count: row.usageCount })),
