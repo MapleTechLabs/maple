@@ -301,6 +301,28 @@ export const listMetrics = defineQuery({
 		),
 })
 
+/**
+ * `listMetrics` with each row's temporality mask. A catalog without the `Temporalities` column
+ * (no migration 0084) fails naming it, and the caller reads `listMetrics` then.
+ */
+export const listMetricsWithTemporality = defineQuery({
+	id: "listMetricsWithTemporality",
+	profile: "discovery",
+	cache: 60,
+	compile: (payload: ListMetricsRequest, orgId: OrgId) =>
+		CH.compile(
+			CH.listMetricsWithTemporalityQuery({
+				serviceName: payload.service,
+				metricType: payload.metricType,
+				search: payload.search,
+				exactName: payload.exactName,
+				limit: payload.limit,
+				offset: payload.offset,
+			}),
+			windowParams(payload, orgId),
+		),
+})
+
 export const metricsSummary = defineQuery({
 	id: "metricsSummary",
 	profile: "discovery",

@@ -1,3 +1,5 @@
+import { Array as Arr, String as Str } from "effect"
+
 /**
  * The `AttributeScope` values of `attribute_keys_hourly` and `attribute_values_hourly`: one per
  * signal and attribute map. The views write them and the reads filter on them, from here.
@@ -43,3 +45,8 @@ export const PER_INSTANCE_RESOURCE_KEYS = {
 		"faas.instance",
 	],
 } as const
+
+/** True for a key whose values the `log_resource` and `metric_resource` rollups leave out, as their views match it. */
+export const isPerInstanceResourceKey = (key: string): boolean =>
+	Arr.some(PER_INSTANCE_RESOURCE_KEYS.names, (name) => name === key) ||
+	Arr.some(PER_INSTANCE_RESOURCE_KEYS.lastSegments, (segment) => Str.endsWith(`.${segment}`)(key))

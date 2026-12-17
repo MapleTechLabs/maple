@@ -19,6 +19,7 @@ export const metricRow = (
 	firstSeen: "2026-09-30 12:05:00",
 	lastSeen: "2026-10-01 11:58:00",
 	isMonotonic: false,
+	temporalities: [],
 	...overrides,
 })
 
@@ -27,12 +28,22 @@ export const CATALOG: ReadonlyArray<MetricRow> = [
 	metricRow("http.server.request.duration", "histogram", {
 		metricUnit: "s",
 		metricDescription: "Duration of HTTP server requests.",
+		temporalities: ["cumulative"],
 	}),
-	metricRow("http.server.request.duration", "histogram", { serviceName: "payment-svc", metricUnit: "s" }),
-	metricRow("process.cpu.time", "sum", { metricUnit: "s", isMonotonic: true }),
+	// The second service exports deltas: the metric's card names both.
+	metricRow("http.server.request.duration", "histogram", {
+		serviceName: "payment-svc",
+		metricUnit: "s",
+		temporalities: ["delta"],
+	}),
+	metricRow("process.cpu.time", "sum", {
+		metricUnit: "s",
+		isMonotonic: true,
+		temporalities: ["cumulative"],
+	}),
 	metricRow("process.memory.usage", "gauge", { metricUnit: "By", serviceName: "" }),
 	metricRow("queue.depth", "gauge"),
-	metricRow("rpc.latency", "exponential_histogram", { metricUnit: "ms" }),
+	metricRow("rpc.latency", "exponential_histogram", { metricUnit: "ms", temporalities: ["delta"] }),
 ]
 
 /** Thirty metrics: more than one grid page. */

@@ -4,7 +4,7 @@
 import { UiSchema } from "effect/ui"
 import { Operator } from "@maple/domain/where-clause"
 import { Predicate, Schema } from "effect"
-import { AddOnKey, QueryChange, QueryTextField } from "../query-builder/change"
+import { AddOnKey, MetricTemporalitiesSchema, QueryChange, QueryTextField } from "../query-builder/change"
 import { FieldDrill } from "../query-builder/condition-fields"
 import { ConditionRow } from "../query-builder/condition-rows"
 import { QueryDraft } from "../query-builder/draft"
@@ -24,6 +24,8 @@ const MetricOption = Schema.Struct({
 	value: Schema.String,
 	label: Schema.String,
 	isMonotonic: Schema.Boolean,
+	/** What the metric reported with, when the host read it: marks `sum` on a cumulative counter. */
+	temporalities: Schema.optional(MetricTemporalitiesSchema),
 })
 
 export const QueryPanelProps = Schema.Struct({

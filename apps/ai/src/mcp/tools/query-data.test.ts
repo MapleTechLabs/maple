@@ -389,9 +389,9 @@ describe("logAttributeKeys", () => {
 	const scopeOf = (
 		key: string,
 		recordKeys: Option.Option<ReadonlyArray<string>>,
-		traceResourceKeys: ReadonlyArray<string>,
+		resourceKeys: ReadonlyArray<string>,
 	) => {
-		const known = Effect.runSync(logAttributeKeys(recordKeys, Effect.succeed(traceResourceKeys)))
+		const known = Effect.runSync(logAttributeKeys(recordKeys, Effect.succeed(resourceKeys)))
 		return pickAttributeScope(key, known.primary, known.resource)
 	}
 
@@ -404,14 +404,14 @@ describe("logAttributeKeys", () => {
 		expect(scopeOf("host.name", Option.some([]), [])).toBe("resource")
 	})
 
-	it("asks the trace resource keys once the record catalogue is cut at its cap", () => {
+	it("asks the log resource keys once the record catalogue is cut at its cap", () => {
 		const many = Option.some(Arr.makeBy(500, (index) => `key.${index}`))
 		expect(scopeOf("host.name", many, ["host.name"])).toBe("resource")
 		// Past the cap an absent key may be a rare record key: it stays on the record map.
 		expect(scopeOf("rare.key", many, ["host.name"])).toBe("span")
 	})
 
-	it("asks the trace resource keys when the record catalogue could not be read", () => {
+	it("asks the log resource keys when the record catalogue could not be read", () => {
 		expect(scopeOf("host.name", Option.none(), ["host.name"])).toBe("resource")
 		expect(scopeOf("http.route", Option.none(), ["host.name"])).toBe("span")
 	})

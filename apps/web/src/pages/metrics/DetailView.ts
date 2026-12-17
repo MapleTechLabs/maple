@@ -26,7 +26,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
 import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
 import { BackdropBar } from "@maple/views/kit/Meter"
-import { MetricTypeBadge } from "@maple/views/kit/MetricType"
+import { MetricTemporalityBadge, MetricTypeBadge } from "@maple/views/kit/MetricType"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
@@ -55,6 +55,11 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
+import {
+	AggregationItem,
+	aggregationEntries,
+	AggregationWarning,
+} from "../../kit/query-builder/aggregation-options"
 import { WhereFieldEvents, WhereFieldNoDeps } from "../../kit/WhereField"
 import type {
 	AttributeKeyRow,
@@ -212,10 +217,8 @@ const WhereClause = (h: H, state: DetailState, summary: CatalogSummary) =>
 
 /** The structured query row: aggregation, where, group-by, step. */
 export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary, aggregation: string) => {
-	const entries = Arr.map(getMetricsAggregations(summary.metricType, summary.isMonotonic), (option) => ({
-		_tag: "Item" as const,
-		item: { value: option.value, label: option.label },
-	}))
+	const options = getMetricsAggregations(summary.metricType, summary.isMonotonic, summary.temporalities)
+	const entries = aggregationEntries(options)
 	const groupByItems = [
 		GROUP_BY_NONE_LABEL,
 		...groupByFields(scopedKeys(state), keysOf(state.resourceKeys)),
@@ -228,7 +231,12 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 			view: (select) =>
 				HStack(h, { gap: "2" }).children(
 					Label(h, "Aggregate"),
-					SelectView(h, select, { entries, size: "sm", className: "w-28 text-xs" }),
+					SelectView(h, select, {
+						entries,
+						size: "sm",
+						className: "w-28 text-xs",
+						renderItem: (option) => AggregationItem(h, options, option.value, option.label),
+					}),
 				),
 		}),
 		HStack(h, { gap: "2", align: "center", grow: true, className: "min-w-64" }).children(
@@ -268,6 +276,7 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 				),
 			Typography(h, { size: "xs", tone: "muted" }).children("sec"),
 		),
+		AggregationWarning(h, options, aggregation),
 	)
 }
 
@@ -835,6 +844,7 @@ export const MetadataPanel = (h: H, state: DetailState, summary: CatalogSummary)
 			.children(
 				HStack(h, { gap: "2", wrap: true }).children(
 					MetricTypeBadge(h, summary.metricType),
+					MetricTemporalityBadge(h, summary.temporalities, "xs"),
 					summary.unit !== "" &&
 						Badge(h, { variant: "outline", size: "xs", mono: true }).children(summary.unit),
 					summary.metricType === "sum" &&

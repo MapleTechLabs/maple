@@ -15,6 +15,7 @@ export {
 	promqlAttributeValuesQuery,
 	promqlIdentityValuesQuery,
 	promqlMetadataQuery,
+	promqlMetricResourceValuesQuery,
 	type PromqlSelectorRow,
 	promqlSelectorRowSchema,
 	type PromqlSeriesLabelsRow,

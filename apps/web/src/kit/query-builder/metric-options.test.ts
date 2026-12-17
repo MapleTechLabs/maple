@@ -1,7 +1,7 @@
 import { createQueryDraft, resetQueryForDataSource } from "@maple/query-client/query-builder"
 import { describe, expect, test } from "vitest"
 import { applyQueryChange } from "./change"
-import { declaredUnits, pickedMetric } from "./metric-options"
+import { declaredUnits, pageTemporalities, pickedMetric, reportedTemporalities } from "./metric-options"
 
 const OPTIONS = [
 	{ value: "shop.orders.created::sum", label: "shop.orders.created (sum)", isMonotonic: true, unit: "" },
@@ -26,6 +26,60 @@ describe("metric picker", () => {
 		const picked = change === null ? query : applyQueryChange({ ...query, aggregation: "avg" }, change)
 		expect(picked.dataSource === "metrics" ? picked.metricName : null).toBe("shop.orders.created")
 		expect(picked.aggregation).not.toBe("avg")
+	})
+
+	test("picking a counter that reports running totals moves an aggregation of sum to rate", () => {
+		const pick = (
+			temporalities: ReadonlyArray<"delta" | "cumulative"> | undefined,
+			aggregation: string,
+		) => {
+			const option = {
+				value: "shop.orders.created::sum",
+				label: "shop.orders.created (sum)",
+				isMonotonic: true,
+				unit: "",
+				temporalities,
+			}
+			const change = pickedMetric(option.value, [option])
+			const query = resetQueryForDataSource(createQueryDraft(0), "metrics")
+			return change === null ? null : applyQueryChange({ ...query, aggregation }, change).aggregation
+		}
+		// Cumulative only: sum adds the same total once per sample, so the draft leaves it.
+		expect(pick(["cumulative"], "sum")).toBe("rate")
+		expect(pick(["cumulative"], "increase")).toBe("increase")
+		// Deltas, a mix, or no known temporality: sum stays the user's choice.
+		expect(pick(["delta"], "sum")).toBe("sum")
+		expect(pick(["delta", "cumulative"], "sum")).toBe("sum")
+		expect(pick([], "sum")).toBe("sum")
+		expect(pick(undefined, "sum")).toBe("sum")
+	})
+
+	test("a metric's temporalities are every one any of its services reports", () => {
+		const row = (metricName: string, temporalities: ReadonlyArray<"delta" | "cumulative">) => ({
+			metricName,
+			metricType: "sum",
+			temporalities,
+		})
+		expect(
+			reportedTemporalities([
+				row("jobs.processed", ["cumulative"]),
+				row("jobs.processed", ["delta", "cumulative"]),
+				row("jobs.queued", []),
+			]),
+		).toEqual({ "jobs.processed::sum": ["cumulative", "delta"], "jobs.queued::sum": [] })
+	})
+
+	test("a full catalog page names no metric's temporalities: a cut row could hold the other one", () => {
+		const row = (serviceName: string) => ({
+			metricName: "jobs.processed",
+			metricType: "sum",
+			serviceName,
+			temporalities: ["cumulative" as const],
+		})
+		const rows = [row("api"), row("worker")]
+		expect(pageTemporalities(rows, 3)).toEqual({ "jobs.processed::sum": ["cumulative"] })
+		// Two rows on a page of two: a third service, reporting deltas, may be past the cut.
+		expect(pageTemporalities(rows, 2)).toEqual({})
 	})
 
 	test("a metric's unit is the first one any of its services declares", () => {

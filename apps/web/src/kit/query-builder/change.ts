@@ -13,6 +13,9 @@ import { Schema, String as Str } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import type { QueryDraft } from "./draft"
 
+/** The temporalities a metric reported with; none when the catalog names none. */
+export const MetricTemporalitiesSchema = Schema.Array(Schema.Literals(["delta", "cumulative"]))
+
 // One edit a `QueryPanel` makes to its draft, as data the host applies.
 
 /** A query's free-text fields under the add-on toggles. */
@@ -45,6 +48,8 @@ export const QueryChange = defineMessageUnion({
 		metricName: Schema.String,
 		metricType: Schema.Literals(QUERY_BUILDER_METRIC_TYPES),
 		isMonotonic: Schema.Boolean,
+		/** What the metric reported with, when known: a cumulative counter does not keep `sum`. */
+		temporalities: Schema.optional(MetricTemporalitiesSchema),
 	},
 	/** The metrics body's "Aggregate across time series" select. */
 	SetSpaceAggregation: { aggregation: Schema.Literals(QUERY_BUILDER_SPACE_AGGREGATIONS) },
@@ -101,7 +106,7 @@ export const applyQueryChange = (query: QueryDraft, change: QueryChange): QueryD
 						addOns: { ...query.addOns, groupBy: groupBy.length > 0 },
 					}
 				: { ...query, groupBy: [...groupBy] },
-		SetMetric: ({ metricName, metricType, isMonotonic }) =>
+		SetMetric: ({ metricName, metricType, isMonotonic, temporalities }) =>
 			query.dataSource !== "metrics"
 				? query
 				: {
@@ -113,6 +118,7 @@ export const applyQueryChange = (query: QueryDraft, change: QueryChange): QueryD
 							query.aggregation,
 							metricType,
 							isMonotonic,
+							temporalities,
 						),
 					},
 		SetSpaceAggregation: ({ aggregation }) =>

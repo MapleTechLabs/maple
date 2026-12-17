@@ -504,6 +504,30 @@ describeWithChdb("the metric catalog and key rollups", () => {
 		expect(Arr.map(direct, (r) => r.attributeValue)).toEqual(["t"])
 	})
 
+	test("a PromQL label read finds a per-instance key's values in metric_resources, inside its window", () => {
+		const valuesOf = (key: string, startMs: number, endMs: number) =>
+			Arr.map(
+				decodeAny(
+					jsonEachRow(
+						CH.compileUnsafe(CH.promqlMetricResourceValuesQuery({ key, limit: 100 }), {
+							orgId: OrgId.make(ORG),
+							startMs,
+							endMs,
+						}).sql,
+					),
+				),
+				(row) => row.attributeValue,
+			)
+		// The value rollup leaves `service.instance.id` out; the resource rollup still holds it.
+		expect(valuesOf("service.instance.id", BASE_MS, BASE_MS + HOUR_MS)).toEqual(["pod-1"])
+		expect(valuesOf("k8s.cluster.name", BASE_MS + 12 * MINUTE_MS, BASE_MS + 13 * MINUTE_MS)).toEqual([
+			"eu",
+		])
+		// A window that ends before the first report, and a key no resource carries.
+		expect(valuesOf("service.instance.id", BASE_MS - HOUR_MS, BASE_MS)).toEqual([])
+		expect(valuesOf("k8s.node.name", BASE_MS, BASE_MS + HOUR_MS)).toEqual([])
+	})
+
 	test("metric_resources holds a resource's first and last report per five minutes, from every table", () => {
 		const rows = decodeResources(
 			db.query(

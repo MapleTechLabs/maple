@@ -3,7 +3,7 @@ import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
 import { WarehouseSchemaDriftError } from "@maple/domain/http/warehouse-errors"
 import { compiledQueryOf } from "../execution/compiled-input"
-import { metricTemporality } from "./metric-temporality"
+import { listMetricsWithTemporality, metricTemporality } from "./metric-temporality"
 import { WarehouseExecutor, type WarehouseExecutorApi } from "./WarehouseExecutor"
 
 const timeRange = { startTime: "2026-04-01 00:00:00", endTime: "2026-04-02 00:00:00" }
@@ -160,6 +160,78 @@ describe("metricTemporality", () => {
 			const result = yield* read(reads, { catalog: [] }, "gauge")
 			assert.deepStrictEqual(result, { temporalities: [], source: "catalog" })
 			assert.deepStrictEqual(reads, [])
+		}),
+	)
+})
+
+/** A catalog row as a cluster without the column returns it. */
+const PLAIN_ROW = {
+	metricName: "jobs.processed",
+	metricType: "sum",
+	serviceName: "api",
+	metricDescription: "",
+	metricUnit: "",
+	dataPointCount: 10,
+	firstSeen: "2026-04-01 01:00:00",
+	lastSeen: "2026-04-01 02:00:00",
+	isMonotonic: 1,
+}
+
+describe("listMetricsWithTemporality", () => {
+	/** A catalog that answers `rows`, or one without the column: only a read naming it fails there. */
+	const list = (rows: Rows | "missing column", sql: Array<string>) =>
+		listMetricsWithTemporality({ timeRange, search: "jobs", limit: 25 }).pipe(
+			Effect.provideService(WarehouseExecutor, {
+				...executor([], { catalog: [] }),
+				compiledQuery: (compiled) => {
+					const query = compiledQueryOf(compiled)
+					sql.push(query.sql)
+					if (rows === "missing column" && Str.includes("Temporalities")(query.sql)) {
+						return Effect.fail(
+							new WarehouseSchemaDriftError({
+								message: "Missing columns: 'Temporalities' while processing query",
+								pipeName: "listMetricsWithTemporality",
+							}),
+						)
+					}
+					return query.decodeRows(rows === "missing column" ? [PLAIN_ROW] : rows).pipe(Effect.orDie)
+				},
+			}),
+		)
+
+	it.effect("names each row's temporalities from the catalog's mask, and none for a mask of 0", () =>
+		Effect.gen(function* () {
+			const sql: Array<string> = []
+			const rows = yield* list(
+				[catalogRow(2, 0), catalogRow(3, 0), catalogRow(1, 1), catalogRow(0, 1)],
+				sql,
+			)
+			assert.deepStrictEqual(
+				Arr.map(rows, (row) => row.temporalities),
+				[["cumulative"], ["delta", "cumulative"], ["delta"], []],
+			)
+			assert.strictEqual(rows[0]?.metricName, "jobs.processed")
+			// One catalog read, with the caller's filters: a list reads no raw points.
+			assert.strictEqual(sql.length, 1)
+			assert.include(sql[0], "groupBitOr(Temporalities)")
+			assert.include(sql[0], "ILIKE '%jobs%'")
+			assert.include(sql[0], "LIMIT 25")
+		}),
+	)
+
+	it.effect("lists the metrics without a temporality on a cluster whose catalog has no such column", () =>
+		Effect.gen(function* () {
+			const sql: Array<string> = []
+			const rows = yield* list("missing column", sql)
+			assert.deepStrictEqual(
+				Arr.map(rows, (row) => [row.metricName, row.temporalities]),
+				[["jobs.processed", []]],
+			)
+			// The read without the column ran second, with the same filters.
+			assert.strictEqual(sql.length, 2)
+			assert.include(sql[0], "Temporalities")
+			assert.notInclude(sql[1], "Temporalities")
+			assert.include(sql[1], "ILIKE '%jobs%'")
 		}),
 	)
 })

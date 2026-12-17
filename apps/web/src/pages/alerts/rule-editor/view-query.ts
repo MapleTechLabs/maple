@@ -368,8 +368,8 @@ export const whereValuesOf = (v: EditorView, query: QueryDraft): WhereClauseAuto
 			return {
 				services: field("logsFacets", "services"),
 				severities: field("logsFacets", "severities"),
-				attributeKeys: field("spanAttributeKeys", "keys"),
-				resourceAttributeKeys: field("resourceAttributeKeys", "keys"),
+				attributeKeys: field("logAttributeKeys", "keys"),
+				resourceAttributeKeys: field("logResourceAttributeKeys", "keys"),
 			}
 		case "metrics": {
 			const keys = AsyncResult.isSuccess(v.queries.metricKeys) ? v.queries.metricKeys.value : null

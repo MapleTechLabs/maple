@@ -154,6 +154,11 @@ export const ListMetricsMetricRow = Schema.Struct({
 	/** What the metric measures, as its instrumentation declared it. Absent when it declared nothing. */
 	metricDescription: Schema.optionalKey(Schema.String),
 	isMonotonic: Schema.Boolean,
+	/**
+	 * How the metric's points report: `cumulative` (running totals), `delta` (changes), or both when
+	 * its sources disagree in the window. Absent when unknown: a gauge, or hours from before it was recorded.
+	 */
+	temporalities: Schema.optionalKey(Schema.Array(Schema.Literals(["delta", "cumulative"]))),
 	dataPointCount: Schema.Number,
 	/** The names query_promql reads it by, one per component (`_bucket`, `_count`, `_sum` for a histogram). */
 	promqlNames: Schema.Array(Schema.String),

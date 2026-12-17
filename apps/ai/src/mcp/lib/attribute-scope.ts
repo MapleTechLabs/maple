@@ -38,13 +38,20 @@ export const pickAttributeScope = (
 	return resourceKeys.includes(key) ? "resource" : "span"
 }
 
-const traceKeys = (scope: AttributeScope, window: { startTime: string; endTime: string }) =>
-	withTenantExecutor(
-		exploreAttributeKeys({ source: "traces", scope, timeRange: window, limit: 1000 }),
-	).pipe(
+/** Up to 1000 keys of one map, read directly: the execute request caps a catalogue read at 500. */
+const exploredKeys = (
+	lookup: string,
+	source: "traces" | "logs",
+	scope: AttributeScope,
+	window: { startTime: string; endTime: string },
+) =>
+	withTenantExecutor(exploreAttributeKeys({ source, scope, timeRange: window, limit: 1000 })).pipe(
 		Effect.map((rows) => Arr.map(rows, (r) => r.key)),
-		orFallback("trace attribute keys", (): ReadonlyArray<string> => []),
+		orFallback(lookup, (): ReadonlyArray<string> => []),
 	)
+
+const traceKeys = (scope: AttributeScope, window: { startTime: string; endTime: string }) =>
+	exploredKeys("trace attribute keys", "traces", scope, window)
 
 /** The keys seen in the window: on the primary map, and on the resource map where it is catalogued. */
 export interface KnownAttributeKeys {
@@ -79,17 +86,17 @@ const cataloguedKeys = (
 const NO_KEYS = (): ReadonlyArray<string> => []
 
 /**
- * A log's two maps, given its record keys. Log resource keys are not catalogued: with every record
- * key known, even none, any other key is the resource's. Past the cap, or when the read failed,
- * the trace resource keys say.
+ * A log's two maps, given its record keys. With every record key known, even none, any other key
+ * is the resource's, which needs no second read. Past the cap, or when the read failed, the log
+ * resource keys say.
  */
 export const logAttributeKeys = <R>(
 	recordKeys: Option.Option<ReadonlyArray<string>>,
-	traceResourceKeys: Effect.Effect<ReadonlyArray<string>, never, R>,
+	resourceKeys: Effect.Effect<ReadonlyArray<string>, never, R>,
 ): Effect.Effect<KnownAttributeKeys, never, R> =>
 	Option.isSome(recordKeys) && recordKeys.value.length < CATALOGUE_LIMIT
 		? Effect.succeed({ primary: recordKeys.value, resource: "others" })
-		: Effect.map(traceResourceKeys, (resource) => ({
+		: Effect.map(resourceKeys, (resource) => ({
 				primary: Option.getOrElse(recordKeys, NO_KEYS),
 				resource,
 			}))
@@ -114,7 +121,12 @@ export const knownAttributeKeys = Effect.fn("McpTool.knownAttributeKeys")(functi
 	}
 	if (params.source === "logs") {
 		const recordKeys = yield* cataloguedKeys("log attribute keys", window, { source: "logs" })
-		return yield* logAttributeKeys(recordKeys, traceKeys("resource", window))
+		// The logs' own resource scope; the read answers with trace resources where it holds none yet.
+		// Read past the record catalogue's cap, as the trace resource keys were before it.
+		return yield* logAttributeKeys(
+			recordKeys,
+			exploredKeys("log resource keys", "logs", "resource", window),
+		)
 	}
 	const primary = yield* traceKeys("span", window)
 	const resource = yield* traceKeys("resource", window)

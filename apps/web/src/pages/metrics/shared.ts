@@ -13,6 +13,8 @@ export const MetricRow = Schema.Struct({
 	firstSeen: Schema.String,
 	lastSeen: Schema.String,
 	isMonotonic: Schema.Boolean,
+	/** The temporalities the catalog names in range; none for a gauge or hours from before the column. */
+	temporalities: Schema.Array(Schema.Literals(["delta", "cumulative"])),
 })
 export type MetricRow = typeof MetricRow.Type
 

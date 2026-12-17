@@ -160,6 +160,7 @@ import {
 	isMissingAwsMetricsHourly,
 	isMissingInfraMetricsHourly,
 	isMissingLogFidelityColumns,
+	isMissingMetricCatalogTemporalities,
 	isMissingProductEvents,
 	isMissingServiceEndpointDetails,
 	isMissingServiceIdentityColumns,
@@ -227,6 +228,11 @@ const withAwsMetricsHourlyFallback = makeRollupFallback(
 const withInfraMetricsHourlyFallback = makeRollupFallback(
 	isMissingInfraMetricsHourly,
 	"infra_metrics_hourly is absent on this cluster; reading raw infra metric points. Apply ClickHouse schema to restore the fast path.",
+)
+
+const withMetricTemporalityFallback = makeRollupFallback(
+	isMissingMetricCatalogTemporalities,
+	"metric_catalog has no Temporalities column on this cluster; listing metrics without their temporality. Apply ClickHouse schema to restore it.",
 )
 
 const withServiceIdentityFallback = makeRollupFallback(
@@ -1598,7 +1604,15 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						GetLogResponse,
 					),
 				)
-				.handle("listMetrics", serve.rows(Queries.listMetrics, ListMetricsResponse))
+				.handle(
+					"listMetrics",
+					serve.fallbackRows(
+						withMetricTemporalityFallback,
+						Queries.listMetricsWithTemporality,
+						Queries.listMetrics,
+						ListMetricsResponse,
+					),
+				)
 				.handle("metricsSummary", serve.rows(Queries.metricsSummary, MetricsSummaryResponse))
 				.handle(
 					"metricDistribution",
