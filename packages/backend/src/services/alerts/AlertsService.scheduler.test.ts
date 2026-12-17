@@ -241,7 +241,9 @@ describe("AlertsService raw log counts", () => {
 					queries.push(sql)
 					if (!Str.includes("arrayJoin")(sql)) return [{ value: 0 }]
 					// Return slots in reverse order. Rule claim order can also vary.
-					const firstIsApi = Str.includes("('0', countIf(ServiceName = 'api'")(sql)
+					const firstIsApi = Str.includes("('0', countIf(ServiceName IN ('api'))")(sql)
+					assert.isTrue(firstIsApi || Str.includes("('0', countIf(ServiceName IN ('jobs'))")(sql))
+					assert.include(sql, "AND LogAttributes['kind'] = 'fail'")
 					return [
 						{ group: "1", value: firstIsApi ? 0 : 7 },
 						{ group: "0", value: firstIsApi ? 7 : 0 },

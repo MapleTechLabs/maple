@@ -1,7 +1,13 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Exit } from "effect"
-import { OrgId, WarehouseInvalidSqlError, WarehouseUpstreamError } from "@maple/domain/http"
+import {
+	OrgId,
+	WarehouseQuotaExceededError,
+	WarehouseInvalidSqlError,
+	WarehouseUpstreamError,
+} from "@maple/domain/http"
 import { prepareRawSql } from "@maple/query-engine/runtime"
+import { makeRecordingTracer, spansNamed } from "../../testing/recording-tracer"
 import { batchLogCounts } from "./alert-log-counts"
 
 const endMs = Date.parse("2026-01-01T00:05:00Z")
@@ -64,10 +70,91 @@ describe("claimed log count batches", () => {
 			const results = yield* Effect.all([...reads.values()], { concurrency: "unbounded" })
 			assert.strictEqual(calls, 1)
 			assert.deepStrictEqual(results, [
-				{ groupKey: "all", value: 9, sampleCount: 1, hasData: true },
-				{ groupKey: "all", value: 0, sampleCount: 1, hasData: true },
+				[{ groupKey: "all", value: 9, sampleCount: 1, hasData: true }],
+				[{ groupKey: "all", value: 0, sampleCount: 1, hasData: true }],
 				undefined, // A missing slot must retry individually, never count as zero.
 			])
+		}),
+	)
+	it.effect("splits overlapping grouped body searches, retaining repeated labels and empty peers", () =>
+		Effect.gen(function* () {
+			const grouped = (key: string, predicate: string) => ({
+				...api,
+				rawQuerySql: `SELECT ${key} AS group, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ${predicate} GROUP BY group`,
+			})
+			const rows = [
+				grouped(
+					"ServiceName",
+					"ServiceName IN ('api', 'jobs') AND SeverityNumber >= 17 AND (endsWith(Body, 'error') OR startsWith(Body, 'failed') OR positionCaseInsensitive(Body, 'crash') > 0)",
+				),
+				{
+					...api,
+					rawQuerySql:
+						"SELECT $__timeGroup(Timestamp) AS bucket, ServiceName AS group, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName IN ('api','jobs') AND ResourceAttributes['env'] = 'prod' AND Body = 'failed' GROUP BY bucket, group ORDER BY bucket",
+				},
+				grouped("ServiceName", "ServiceName = 'absent'"),
+				grouped("concat(LogAttributes['key'], ':', LogAttributes['kind'])", "ServiceName = 'api'"),
+				grouped("ServiceName", "ServiceName = 'api' AND rand() > 0"),
+				grouped("ServiceName", "ServiceName = 'api' AND Body = 'failed' HAVING count() > 2"),
+				{
+					...api,
+					rawQuerySql:
+						"SELECT ServiceName AS group, count() AS value, count() AS samples FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = 'api' GROUP BY group",
+				},
+			]
+			let calls = 0
+			const reads = yield* batchLogCounts(rows, endMs, {
+				evaluate: (tenant, req) =>
+					Effect.gen(function* () {
+						calls++
+						if (req.source.kind !== "raw_sql") return yield* Effect.die("expected raw SQL")
+						const prepared = yield* prepareRawSql({
+							sql: req.source.sql,
+							orgId: tenant.orgId,
+							startTime: req.startTime,
+							endTime: req.endTime,
+							granularitySeconds: 300,
+							workload: "alert",
+							wholeRange: true,
+						}).pipe(Effect.orDie)
+						assert.include(prepared.sql, "arrayFilter")
+						assert.include(prepared.sql, "positionCaseInsensitive")
+						assert.notInclude(prepared.sql, "HAVING")
+						assert.notInclude(prepared.sql, "rand()")
+						return [
+							{ groupKey: "1api", value: 2, sampleCount: 1, hasData: true },
+							{ groupKey: "0api", value: 1, sampleCount: 1, hasData: true },
+							{ groupKey: "0jobs", value: 8, sampleCount: 1, hasData: true },
+						]
+					}),
+			})
+			const results = yield* Effect.all([...reads.values()])
+			assert.strictEqual(calls, 1)
+			assert.deepStrictEqual(results, [
+				[
+					{ groupKey: "api", value: 1, sampleCount: 1, hasData: true },
+					{ groupKey: "jobs", value: 8, sampleCount: 1, hasData: true },
+				],
+				[{ groupKey: "api", value: 2, sampleCount: 1, hasData: true }],
+				[{ groupKey: "all", value: null, sampleCount: 0, hasData: false }],
+			])
+		}),
+	)
+	it.effect("retries ambiguous grouped results and keeps the engine's no-data sentinel", () =>
+		Effect.gen(function* () {
+			const rows = Arr.map(["api", "jobs"], (name) => ({
+				...api,
+				rawQuerySql: `SELECT concat(LogAttributes['key'], ':', LogAttributes['kind']) AS group, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = '${name}' GROUP BY group`,
+			}))
+			for (const groupKey of ["all", "0", "7unknown"]) {
+				const reads = yield* batchLogCounts(rows, endMs, {
+					evaluate: () => Effect.succeed([{ groupKey, value: 1, sampleCount: 1, hasData: true }]),
+				})
+				assert.deepStrictEqual(yield* Effect.all([...reads.values()]), [undefined, undefined])
+			}
+			const empty = [{ groupKey: "all", value: null, sampleCount: 0, hasData: false }]
+			const reads = yield* batchLogCounts(rows, endMs, { evaluate: () => Effect.succeed(empty) })
+			assert.deepStrictEqual(yield* Effect.all([...reads.values()]), [empty, empty])
 		}),
 	)
 	it.effect("never combines organizations, windows, budgets or arbitrary SQL", () =>
@@ -114,6 +201,23 @@ describe("claimed log count batches", () => {
 			assert.strictEqual(calls, 2)
 		}),
 	)
+	for (const setting of ["max_execution_time", "max_memory_usage"] as const) {
+		it.effect(`a combined ${setting} failure requests individual reads`, () =>
+			Effect.gen(function* () {
+				const reads = yield* batchLogCounts([api, jobs], endMs, {
+					evaluate: () =>
+						Effect.fail(
+							new WarehouseQuotaExceededError({
+								setting,
+								message: "limit",
+								pipeName: "rawSqlQuery",
+							}),
+						),
+				})
+				assert.deepStrictEqual(yield* Effect.all([...reads.values()]), [undefined, undefined])
+			}),
+		)
+	}
 	it.effect("falls back on rejected SQL but shares an outage without retrying each rule", () =>
 		Effect.gen(function* () {
 			const rejected = yield* batchLogCounts([api, jobs], endMs, {
@@ -122,7 +226,17 @@ describe("claimed log count batches", () => {
 						new WarehouseInvalidSqlError({ message: "unsupported", pipeName: "rawSqlQuery" }),
 					),
 			})
-			assert.deepStrictEqual(yield* Effect.all([...rejected.values()]), [undefined, undefined])
+			const { tracer, spans } = makeRecordingTracer()
+			assert.deepStrictEqual(
+				yield* Effect.all([...rejected.values()]).pipe(Effect.withTracer(tracer)),
+				[undefined, undefined],
+			)
+			assert.deepStrictEqual(
+				Arr.map(spansNamed(spans, "AlertsService.readLogCounts"), (span) =>
+					span.attributes.get("maple.alert.log_count_fallback"),
+				),
+				["invalid_sql"],
+			)
 			let calls = 0
 			const unavailable = yield* batchLogCounts([api, jobs], endMs, {
 				evaluate: () => {

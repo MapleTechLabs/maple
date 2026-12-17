@@ -236,10 +236,10 @@ export const makeAlertRuleEvaluator = (options: {
 		}
 		const plan = rule.compiledPlan
 		const source = yield* planEvaluateSource(plan, rule)
-		const count = logCount === undefined ? undefined : yield* logCount
+		const counts = logCount === undefined ? undefined : yield* logCount
 		const observations: ReadonlyArray<GroupedAlertObservation> =
-			count !== undefined
-				? [count]
+			counts !== undefined
+				? counts
 				: yield* queryEngine.evaluate(systemTenant(orgId, ALERTING_SYSTEM_USER_ID), {
 						startTime: formatWarehouseDateTime(startMs),
 						endTime: formatWarehouseDateTime(endMs),
