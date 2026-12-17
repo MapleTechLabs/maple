@@ -87,6 +87,14 @@ describe("prepareRawSql", () => {
 			assert.include(optimized.sql, "INTERVAL 2 HOUR) AND (OrgId = 'org_abc')")
 			assert.include(optimized.sql, "quantileIf(0.95)(Duration / 1000000")
 			assert.notInclude(optimized.sql, " OR ")
+			const literal = "'get  /api?id=1 OR $__timeFilter(Timestamp)'"
+			const withLiteral = yield* prepare(Str.replace("'get'", literal)(sql))
+			assert.include(withLiteral.sql, literal)
+			assert.include(withLiteral.sql, "INTERVAL 2 HOUR) AND (OrgId = 'org_abc')")
+			assert.notInclude(
+				(yield* prepare(Str.replace("1 HOUR) AS prev", "3 HOUR) AS prev")(sql))).sql,
+				" OR ",
+			)
 			assert.include((yield* prepare(sql, false)).sql, " OR ")
 			assert.include(
 				(yield* prepareRawSql({ ...baseInput, sql, workload: "alert", wholeRange: true })).sql,
@@ -97,6 +105,10 @@ describe("prepareRawSql", () => {
 					Str.replace("2 HOUR OR", "1 HOUR OR")(sql),
 					Str.replace("1 HOUR) AS samples", "3 HOUR) AS samples")(sql),
 					Str.replace("1 HOUR) AS cur", "7 HOUR) AS cur")(sql),
+					Str.replace("2 HOUR AND", "3 HOUR AND")(sql),
+					Str.replace("2 HOUR AND", "1.5 HOUR AND")(sql),
+					Str.replace("2 HOUR OR", "00002 HOUR OR")(sql),
+					Str.replace("AS cur", "AS cur /* keep */")(sql),
 					Str.replace("AS samples", "AS samples, count() AS total")(sql),
 				],
 				(query) => Effect.map(prepare(query), (prepared) => assert.include(prepared.sql, " OR ")),

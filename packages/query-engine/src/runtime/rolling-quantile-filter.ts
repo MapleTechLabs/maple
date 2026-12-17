@@ -1,37 +1,52 @@
-import { Array as Arr, Number as Num, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, pipe, Schema, String as Str } from "effect"
 
-// Match the full comparison, including every aggregate. A wider dashboard window
-// may admit older spans through the OR, but none can enter these three states.
-// Keep quantileIf, its input arithmetic, sampling and the server's now() intact.
-const number = String.raw`\d+(?:\.\d+)?`
-const since = String.raw`Timestamp\s*>=\s*now\(\)\s*-\s*INTERVAL\s+(\d{1,4})\s+HOUR`
-const quantile = String.raw`quantileIf\(${number}\)\(Duration\s*\/\s*${number}\s*,\s*${since}`
-const comparison = new RegExp(
-	Arr.join(
-		[
-			String.raw`^\s*SELECT\s+if\(prev\s*>=\s*${number}\s*,\s*cur\s*\/\s*prev\s*,\s*${number}\)\s+AS\s+value\s*,\s*samples\s+FROM\s*\(\s*SELECT\s+`,
-			String.raw`${quantile}\)\s+AS\s+cur\s*,\s*${quantile}\s+AND\s+Timestamp\s*<\s*now\(\)\s*-\s*INTERVAL\s+\d{1,4}\s+HOUR\)\s+AS\s+prev\s*,\s*`,
-			String.raw`countIf\(${since}\)\s+AS\s+samples\s+FROM\s+traces\s+WHERE\s+ServiceName\s*=\s*'[^'\\\r\n]*'\s+AND\s+SpanName\s*=\s*'[^'\\\r\n]*'\s+AND\s+`,
-			String.raw`\(\s*${since}(\s+OR\s+\$__timeFilter\(Timestamp\))\s*\)\s+AND\s+\$__orgFilter\s*\)\s*$`,
-		],
-		"",
-	),
-)
+const decimal = Schema.String.check(Schema.isPattern(/^\d+(?:\.\d+)?$/))
+const hourText = Schema.String.check(Schema.isPattern(/^\d{1,4}$/))
+const sinceHours = hourText.pipe(Schema.decodeTo(Schema.NumberFromString))
+
+// Match the entire comparison. An extra aggregate could depend on the older rows.
+// Decode only lower bounds to numbers. The previous window's upper bound
+// cannot admit older rows, so validate its spelling but keep it as text.
+const ratio = Schema.TemplateLiteral(["SELECT if(prev>=", decimal, ",cur/prev,", decimal, ")"])
+const quantile = Schema.TemplateLiteral(["quantileIf(", decimal, ")(Duration/", decimal])
+const since = ",Timestamp>=now()-INTERVAL "
+const comparison = Schema.TemplateLiteralParser([
+	ratio,
+	"AS value,samples FROM(SELECT ",
+	quantile,
+	since,
+	sinceHours,
+	" HOUR)AS cur,",
+	quantile,
+	since,
+	sinceHours,
+	" HOUR AND Timestamp<now()-INTERVAL ",
+	hourText,
+	" HOUR)AS prev,countIf(Timestamp>=now()-INTERVAL ",
+	sinceHours,
+	" HOUR)AS samples FROM traces WHERE ServiceName='' AND SpanName='' AND(Timestamp>=now()-INTERVAL ",
+	sinceHours,
+	" HOUR OR $__timeFilter(Timestamp))AND $__orgFilter)",
+])
+const decodeComparison = Schema.decodeUnknownOption(comparison)
 
 /** Only called after validating the original alert SQL, before macro expansion. */
 export const pruneRollingQuantileFilter = (sql: string, windowSeconds: number): string => {
-	const match = comparison.exec(sql)
-	if (!match) return sql
-	const [, current, previous, samples, lookback, redundant] = match
-	if (
-		redundant === undefined ||
-		windowSeconds <= Num.multiply(Number(lookback), 3600) ||
-		!(Number(lookback) >= Num.ReducerMax.combineAll([Number(current), Number(previous), Number(samples)]))
+	if (!Str.includes("quantileIf(")(sql)) return sql
+	// Normalize only the matching copy. Never rewrite a macro inside a string.
+	const parsed = pipe(
+		sql,
+		Str.trim,
+		Str.replace(/'[^'\\\r\n]*'/g, "''"),
+		Str.replace(/\s+/g, " "),
+		Str.replace(/ *(>=|[=(),/<-]) */g, "$1"),
+		decodeComparison,
 	)
+	if (Option.isNone(parsed)) return sql
+	const bounds = Arr.filter(parsed.value, Num.isNumber)
+	if (!Arr.isArrayNonEmpty(bounds)) return sql
+	const [aggregates, lookback] = Arr.unappend(bounds)
+	if (windowSeconds <= Num.multiply(lookback, 3600) || Arr.some(aggregates, (hours) => hours > lookback))
 		return sql
-	// The matched suffix is after both string literals, which can contain macro text.
-	const at = Str.lastIndexOf(redundant)(sql)
-	return at._tag === "None"
-		? sql
-		: `${Str.slice(0, at.value)(sql)}${Str.slice(Num.sum(at.value, redundant.length))(sql)}`
+	return Str.replace(/\s+OR\s+\$__timeFilter\(Timestamp\)(?=[^']*$)/, "")(sql)
 }
