@@ -203,7 +203,15 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 						destinationIds,
 						smartAlertsNotification(orgId, row, kind, pageMinute, env.MAPLE_APP_BASE_URL),
 					)
-					.pipe(Effect.timeoutOption(NOTIFY_SEND_TIMEOUT))
+					.pipe(
+						Effect.timeoutOption(NOTIFY_SEND_TIMEOUT),
+						Effect.withSpan("SmartAlertsNotifier.send", {
+							attributes: { orgId, "maple.smart_alerts.decision": kind },
+						}),
+						// The report route opens no spans, so its polling is not scored as traffic. A
+						// send is no poll: it is the record that a page or warning went out.
+						Effect.withTracerEnabled(true),
+					)
 				// No answer in time: the claim runs out and a later pass sends it again under the same key.
 				if (Option.isNone(answer)) return REFUSED
 				const { delivered, failed, skipped } = answer.value
