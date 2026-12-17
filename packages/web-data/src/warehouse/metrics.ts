@@ -1,6 +1,7 @@
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { Clock, Effect, Schema, Array as Arr } from "effect"
 import { ListMetricsRequest, MetricName, MetricsSummaryRequest, ServiceName } from "@maple/domain/http"
+import { metricTemporalities, type MetricTemporality } from "@maple/domain/tinybird/metric-temporality"
 import { MapleInternalHttp } from "./warehouse-services"
 import {
 	WarehouseDateTimeString,
@@ -40,6 +41,8 @@ export interface Metric {
 	firstSeen: string
 	lastSeen: string
 	isMonotonic: boolean
+	/** The temporalities the catalog names in range: none for a gauge or hours from before the column. */
+	temporalities: ReadonlyArray<MetricTemporality>
 }
 
 function transformMetric(raw: Record<string, unknown>): Metric {
@@ -53,6 +56,7 @@ function transformMetric(raw: Record<string, unknown>): Metric {
 		firstSeen: wireString(raw.firstSeen),
 		lastSeen: wireString(raw.lastSeen),
 		isMonotonic: Boolean(raw.isMonotonic),
+		temporalities: metricTemporalities(Number(raw.temporalities ?? 0)),
 	}
 }
 

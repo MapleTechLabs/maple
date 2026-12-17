@@ -30,6 +30,9 @@ const CATALOG_ROW_LIMIT = 500
 const CATALOG_FALLBACK_WARNING =
 	"metric_catalog has no Temporalities column on this cluster; reading the metric's raw points. Apply ClickHouse schema to restore the fast path."
 
+const CATALOG_LIST_FALLBACK_WARNING =
+	"metric_catalog has no Temporalities column on this cluster; listing metrics without their temporality. Apply ClickHouse schema to restore it."
+
 const unionMasks = (masks: ReadonlyArray<number>): number =>
 	Arr.reduce(Arr.dedupe(masks), 0, (union, mask) => Num.ReducerMin.combine(3, Num.sum(union, mask)))
 
@@ -106,4 +109,61 @@ export const metricTemporality = Effect.fn("Observability.metricTemporality")(fu
 		temporalities: metricTemporalities(unionMasks([known, ...Arr.map(raw, (row) => row.temporalities)])),
 		source: "raw",
 	} satisfies MetricTemporalityResult
+})
+
+export interface ListMetricsWithTemporalityInput extends CH.ListMetricsOpts {
+	readonly timeRange: TimeRange
+}
+
+/** A catalog row and the temporalities the catalog names for it in range. */
+export interface MetricCatalogEntry extends CH.ListMetricsOutput {
+	/**
+	 * What the catalog names: none for a gauge and for hours written before the column. A metric
+	 * that switched before the column was added lists the later one only.
+	 */
+	readonly temporalities: ReadonlyArray<MetricTemporality>
+}
+
+/**
+ * The metric catalog with each row's temporalities, from the catalog alone: a list reads no raw
+ * points. On a cluster whose catalog has no `Temporalities` column every row names none.
+ */
+export const listMetricsWithTemporality = Effect.fn("Observability.listMetricsWithTemporality")(function* (
+	input: ListMetricsWithTemporalityInput,
+) {
+	const executor = yield* WarehouseExecutor
+	yield* Effect.annotateCurrentSpan({ orgId: executor.orgId })
+	const { timeRange, ...opts } = input
+	const params = { orgId: executor.orgId, startTime: timeRange.startTime, endTime: timeRange.endTime }
+	const options = { profile: "discovery", context: "listMetricsWithTemporality" } as const
+	return yield* executor
+		.compiledQuery(CH.compile(CH.listMetricsWithTemporalityQuery(opts), params), options)
+		.pipe(
+			Effect.map(
+				Arr.map(
+					({
+						temporalityUnknown: _unknown,
+						unknownFromSec: _from,
+						unknownToSec: _to,
+						...row
+					}): MetricCatalogEntry => ({
+						...row,
+						temporalities: metricTemporalities(row.temporalities),
+					}),
+				),
+			),
+			Effect.catchIf(isMissingWarehouseColumn("Temporalities"), () =>
+				Effect.gen(function* () {
+					yield* Effect.logWarning(CATALOG_LIST_FALLBACK_WARNING).pipe(
+						Effect.annotateLogs({ orgId: executor.orgId }),
+					)
+					yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+					const rows = yield* executor.compiledQuery(
+						CH.compile(CH.listMetricsQuery(opts), params),
+						options,
+					)
+					return Arr.map(rows, (row): MetricCatalogEntry => ({ ...row, temporalities: [] }))
+				}),
+			),
+		)
 })
