@@ -1190,7 +1190,19 @@ describe("service detail, Runtime card", () => {
 			}),
 		))
 
-	it("no card while the read is out, and none when it fails", () =>
+	it("a failed reload keeps the last read on screen, as the page's other cards do", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* ON(GO)
+				s.loadFailed("runtimeMetrics", toLoadFailure("boom"))
+				s.expect(Locator.text("Go 1.25.4")).toExist()
+				s.expect(Locator.text("Goroutines")).toExist()
+				s.expect(Locator.text("240")).toExist()
+				s.expect(TEMPLATE_LINK).toExist()
+			}),
+		))
+
+	it("no card while the first read is out, and none when it fails", () =>
 		ok(
 			Effect.gen(function* () {
 				const s = yield* drawn({}, { overview: OVERVIEW }, { serviceName: "checkout-api" })

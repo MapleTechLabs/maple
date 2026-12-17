@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { refreshingClass } from "@maple/ui/lib/refreshing"
 import * as AsyncData from "@maple/views/data/async-data"
 import { Panel, PanelBody, PanelHeader } from "@maple/views/kit/Panel"
 import { TextLink } from "@maple/views/kit/TextLink"
@@ -34,11 +35,13 @@ const columnsFor = (tiles: number): StatRailColumns => (tiles >= 3 ? 3 : 2)
 /**
  * Nothing until the read answers and nothing for a service whose runtime is unknown. A known
  * runtime that sends no runtime metrics gets one line saying what would send them; one that sends
- * them with no point in the window, or sends none the card charts, gets a line saying so.
+ * them with no point in the window, or sends none the card charts, gets a line saying so. A
+ * failed reload keeps the last read on screen, as the page's other cards do.
  */
 export const runtimePanel = (h: H, model: Detail) => {
 	const card = runtimeCardOf(Option.getOrUndefined(AsyncData.getData(model.runtimeMetrics)))
 	if (card === null) return null
+	const panel = Panel(h, { className: refreshingClass(AsyncData.isRefreshing(model.runtimeMetrics)) })
 	const header = PanelHeader(h, {
 		title: "Runtime",
 		scope: Typography(h, { size: "2xs", tone: "subtle" }).children(card.scope),
@@ -48,7 +51,7 @@ export const runtimePanel = (h: H, model: Detail) => {
 		}).children("Runtime dashboard"),
 	})
 	if (card.kind !== "series") {
-		return Panel(h).children(
+		return panel.children(
 			header,
 			PanelBody(h, "px-4 py-3").children(
 				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
@@ -57,7 +60,7 @@ export const runtimePanel = (h: H, model: Detail) => {
 			),
 		)
 	}
-	return Panel(h).children(
+	return panel.children(
 		header,
 		// The panel is the frame: the rail inside it drops its own border and corners.
 		StatRail(h, {

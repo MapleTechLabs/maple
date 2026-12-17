@@ -65,7 +65,7 @@ const tileOf = (series: RuntimeSeries): RuntimeTile => {
 	}
 }
 
-/** Null while the read is out, when it failed, and for a service whose runtime is unknown. */
+/** Null while the first read is out, when it failed, and for a service whose runtime is unknown. */
 export const runtimeCardOf = (read: RuntimeMetrics | undefined): RuntimeCard | null => {
 	if (read === undefined || read === null) return null
 	const info = RUNTIMES[read.runtime]
