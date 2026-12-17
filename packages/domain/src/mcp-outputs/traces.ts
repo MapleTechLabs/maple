@@ -55,6 +55,7 @@ export const SearchTracesFilters = Schema.Struct({
 	/** Predicates any span of the trace may satisfy, each on its own. */
 	anySpanFilters: Schema.optionalKey(Schema.Array(TraceAttributeFilterOutput)),
 	environment: Schema.optionalKey(Schema.String),
+	environments: Schema.optionalKey(Schema.Array(Schema.String)),
 	rootOnly: Schema.Boolean,
 })
 
@@ -65,7 +66,7 @@ export const SearchTracesOutput = Schema.Struct({
 	pagination: Schema.optionalKey(OutputPagination),
 	traces: Schema.Array(TraceSummaryRow),
 	filters: SearchTracesFilters,
-	/** True when rows are matching spans (span_name without root_only), not traces. */
+	/** True when rows are matching spans (span_name or span_level without root_only), not traces. */
 	spanLevel: Schema.Boolean,
 	/** On an empty result: filter values that do not exist in the window, with close matches. */
 	emptyHints: Schema.optionalKey(Schema.Array(Schema.String)),

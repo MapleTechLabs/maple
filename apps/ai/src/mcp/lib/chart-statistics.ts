@@ -74,7 +74,22 @@ export interface QueryStats {
 	seriesStats: SeriesStat[]
 }
 
-export function computeTimeseriesStats(points: ReadonlyArray<TimeseriesPoint>): QueryStats {
+/** One budget per widget across base and formula queries. Include a whole query
+ * or keep the usual head/tail samples, so a chart never implies false continuity. */
+export function widgetSeriesStats(includePoints: boolean) {
+	let remaining = includePoints ? 2000 : 0
+	return (points: ReadonlyArray<TimeseriesPoint>) =>
+		computeTimeseriesStats(points, (size) => {
+			if (size > remaining) return false
+			remaining = Num.subtract(remaining, size)
+			return true
+		})
+}
+
+export function computeTimeseriesStats(
+	points: ReadonlyArray<TimeseriesPoint>,
+	takeAll?: (size: number) => boolean,
+): QueryStats {
 	if (points.length === 0) {
 		return { rowCount: 0, seriesCount: 0, seriesStats: [] }
 	}
@@ -86,6 +101,7 @@ export function computeTimeseriesStats(points: ReadonlyArray<TimeseriesPoint>): 
 		}
 	}
 
+	const full = takeAll?.(Num.multiply(points.length, seriesNames.size)) ?? false
 	const seriesStats: SeriesStat[] = []
 	for (const name of seriesNames) {
 		let min: number | null = null
@@ -98,7 +114,8 @@ export function computeTimeseriesStats(points: ReadonlyArray<TimeseriesPoint>): 
 		const samples: SeriesSample[] = []
 
 		Arr.forEach(points, (point, idx) => {
-			const includeAsSample = idx < SAMPLE_HEAD || idx >= Num.subtract(points.length, SAMPLE_TAIL)
+			const includeAsSample =
+				full || idx < SAMPLE_HEAD || idx >= Num.subtract(points.length, SAMPLE_TAIL)
 			const value = point.series[name]
 			if (value === undefined || value === null || Number.isNaN(value)) {
 				nullCount = Num.increment(nullCount)

@@ -13,6 +13,7 @@ import { layerStatelessMcpHttp, layerStatelessMcpServer } from "./transport/stat
 import { DebugErrorsPrompt } from "./prompts/debug-errors"
 import { LatencyAnalysisPrompt } from "./prompts/latency-analysis"
 import { IncidentTriagePrompt } from "./prompts/incident-triage"
+import { MapleAppResource } from "./resources/maple-app"
 import { InstructionsResource } from "./resources/instructions"
 import { DataSourcesResource } from "./resources/data-sources"
 import type { McpToolExecutorLoader } from "./executor-loader"
@@ -254,6 +255,7 @@ export const mcpLiveWithFeatureFlags = (
 		LatencyAnalysisPrompt,
 		IncidentTriagePrompt,
 		InstructionsResource,
+		MapleAppResource,
 		DataSourcesResource,
 	).pipe(
 		Layer.provide(McpToolRegistration.layer),

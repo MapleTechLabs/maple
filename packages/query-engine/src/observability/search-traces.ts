@@ -26,7 +26,7 @@ const decodeSpanId = Schema.decodeUnknownOption(SpanId)
 /**
  * Search for spans matching the given criteria.
  *
- * When `spanName` is provided (and `rootOnly` is not true), queries the
+ * When `spanName` or `spanLevel` is set (and `rootOnly` is not true), queries the
  * `span_search` pipe to find matching spans. Broad searches scan `traces`; a
  * concrete trace-id search seeks the trace's granules through `trace_index`. This avoids the unreliable EXISTS subquery in the
  * `list_traces` pipe and returns the **matched span** data instead of root
@@ -43,14 +43,11 @@ export const searchTraces = Effect.fn("Observability.searchTraces")(function* (i
 	const limit = safeUInt(input.limit, 20, MAX_LIMIT)
 	const offset = safeUInt(input.offset, 0, MAX_OFFSET)
 
-	yield* Effect.annotateCurrentSpan(
-		"maple.query.search_mode",
-		input.spanName && !input.rootOnly ? "span_level" : "root_level",
-	)
+	const rootMode = !(input.spanName || input.spanLevel) || input.rootOnly === true
+	yield* Effect.annotateCurrentSpan("maple.query.search_mode", rootMode ? "root_level" : "span_level")
 	if (input.service) yield* Effect.annotateCurrentSpan("maple.query.service", input.service)
 	if (input.spanName) yield* Effect.annotateCurrentSpan("maple.query.span_name", input.spanName)
 
-	const rootMode = !(input.spanName && !input.rootOnly)
 	const anySpanFilters = input.anySpanFilters ?? []
 	const refused = anySpanRefusal(
 		anySpanFilters,
@@ -104,7 +101,7 @@ const anySpanRefusal = (
 	}
 	if (!rootMode) {
 		return Option.some(
-			"Any-span filters apply to root-level trace search. Drop spanName, or set rootOnly, to use them.",
+			"Any-span filters apply to root-level trace search. Drop spanName and spanLevel, or set rootOnly, to use them.",
 		)
 	}
 	if (filters.length > MAX_ANY_SPAN_FILTERS) {
@@ -279,7 +276,7 @@ const spanLevelSearchRaw = (
 		...(input.service && { service: input.service }),
 		...(input.spanName && { span_name: input.spanName }),
 		...(input.spanNameMatchMode === "contains" && { span_name_match_mode: "contains" }),
-		...(input.environment && { deployment_env: input.environment }),
+		...((input.environment?.length ?? 0) > 0 && { deployment_env: input.environment }),
 		...(input.hasError !== undefined && { has_error: input.hasError }),
 		...(input.minDurationMs != null && { min_duration_ms: input.minDurationMs }),
 		...(input.maxDurationMs != null && { max_duration_ms: input.maxDurationMs }),
@@ -326,7 +323,7 @@ const rootLevelSearch = (
 		...(input.service && { service: input.service }),
 		...(input.spanName && { span_name: input.spanName }),
 		...(input.spanNameMatchMode === "contains" && { span_name_match_mode: "contains" }),
-		...(input.environment && { deployment_env: input.environment }),
+		...((input.environment?.length ?? 0) > 0 && { deployment_env: input.environment }),
 		...(input.hasError !== undefined && { has_error: input.hasError }),
 		...(input.minDurationMs != null && { min_duration_ms: input.minDurationMs }),
 		...(input.maxDurationMs != null && { max_duration_ms: input.maxDurationMs }),
