@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, posix, resolve, win32 } from "node:path"
 import { Effect, Graph } from "effect"
-import { type jsonReport, review, tree } from "./effect-audit"
+import { graphReport, type jsonReport, review, tree } from "./effect-audit"
 import { type Access, auditPath, type Service } from "./lib/effect-audit-scan"
 
 test("Windows source paths match Git without changing literal POSIX backslashes", () => {
@@ -123,6 +123,27 @@ test("audit the implementation graph, with separate identities for aliases and s
 				],
 				{ cwd, encoding: "utf8", stdio: "pipe" },
 			)
+		const query = (...args: string[]): Effect.Success<ReturnType<typeof graphReport>> =>
+			JSON.parse(run(...args, "--json"))
+		const focused = query("--focus", "OrderRepository")
+		expect(focused.matches).toEqual(["packages/core/src/storage.ts#OrderRepository"])
+		expect(focused.nodes).toHaveLength(3)
+		expect(focused.consumers).toHaveLength(2)
+		expect(focused.writes).toMatchObject([{ table: "Orders", operation: "update" }])
+		expect(focused.edges.find((e) => e.source.endsWith("#BillingService"))?.sites).toMatchObject([
+			{ via: "yield*" },
+			{ via: "serviceOption" },
+		])
+		expect(() => query("--focus", "Reader")).toThrow("qualified")
+		expect(() => query("--graph", "all", "--min-deps", "1")).toThrow("require --graph split")
+		expect(() => query("--graph", "split", "--limit", "0")).toThrow("must be positive")
+		const split = query("--graph", "split", "--min-deps", "2")
+		expect(split.matches).toEqual(focused.matches)
+		expect(split.edges).toHaveLength(2)
+		const issues = query("--graph", "issues", "--limit", "1")
+		expect(issues.totalMatches).toBe(3)
+		expect(issues.matches).toEqual(focused.matches)
+		expect(issues.nodes[0]?.findings.map((f) => f.rule)).toContain("repository-dependency")
 		const result: ReturnType<typeof jsonReport> = JSON.parse(run("--json"))
 		expect(result.files).toBe(7)
 		expect(result.services).toHaveLength(7)
