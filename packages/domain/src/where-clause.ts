@@ -188,6 +188,10 @@ export function splitWhereClause(expression: string): string[] {
  * as-is so the parser rejects the clause visibly instead of a quietly altered
  * value matching something else.
  */
+/** A value holding both quote kinds: no quoted literal reads back as it. */
+export const hasNoWhereSpelling = (value: string): boolean =>
+	Str.includes('"')(value) && Str.includes("'")(value)
+
 export function quoteWhereValue(value: string): string {
 	if (!Str.includes('"')(value)) return `"${value}"`
 	if (!Str.includes("'")(value)) return `'${value}'`

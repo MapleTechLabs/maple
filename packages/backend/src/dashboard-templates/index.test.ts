@@ -1,6 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DashboardTemplatePreviewKind, type PortableDashboardDocument } from "@maple/domain/http"
-import { DASHBOARD_TEMPLATES, buildTemplatePreview, listTemplateMetadata } from "./index"
+import {
+	DASHBOARD_TEMPLATES,
+	buildTemplatePreview,
+	listTemplateMetadata,
+	unspellableTemplateParameters,
+} from "./index"
 import { parseWhereClause } from "@maple/domain/where-clause"
 import { serviceWhereClause } from "./helpers"
 import type { WidgetDef } from "./types"
@@ -244,5 +249,25 @@ describe("serviceWhereClause", () => {
 	it("writes no clause for no service", () => {
 		expect(serviceWhereClause()).toBe("")
 		expect(serviceWhereClause("")).toBe("")
+	})
+})
+
+describe("unspellableTemplateParameters", () => {
+	const BOTH = `it's "x"`
+
+	it("the name it refuses is one whose filter the parser drops", () => {
+		// The reason for the refusal: without it the widget would read every service.
+		const parsed = parseWhereClause(serviceWhereClause(BOTH))
+		expect(
+			Arr.filter(parsed.clauses, (clause) => clause.key === "service.name" && clause.value === BOTH),
+		).toEqual([])
+	})
+
+	it("names a parameter holding both quote kinds, and no other", () => {
+		expect(
+			unspellableTemplateParameters({ service_name: BOTH, metric_name: "http.server.duration" }),
+		).toEqual(["service_name"])
+		expect(unspellableTemplateParameters({ service_name: "o'brien-api", metric_name: 'a"b' })).toEqual([])
+		expect(unspellableTemplateParameters({})).toEqual([])
 	})
 })

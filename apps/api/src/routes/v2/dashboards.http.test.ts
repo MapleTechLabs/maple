@@ -763,6 +763,37 @@ describe("v2 dashboards over HTTP", () => {
 		await harness.dispose()
 	})
 
+	it("refuses a template parameter no filter can spell, in the preview and on create", async () => {
+		const harness = makeHarness()
+		const key = await harness.bootstrapKey(["dashboards:read", "dashboards:write"])
+
+		const listed = await harness.request("GET", "/v2/dashboards/templates?limit=100", key.secret)
+		const go = listed.body.data.find((t: { name: string }) => t.name === "Go Runtime")
+		// Both quote kinds: the widgets' service filter would be dropped and read every service.
+		const parameters = { service_name: `it's "x"` }
+		for (const action of ["preview", "instantiate"]) {
+			const refused = await harness.request(
+				"POST",
+				`/v2/dashboards/templates/${go.id}/${action}`,
+				key.secret,
+				{ parameters },
+			)
+			expect(refused.status).toBe(400)
+			expect(refused.body.error.code).toBe("parameter_invalid")
+			expect(refused.body.error.message).toContain("service_name")
+		}
+		const after = await harness.request("GET", "/v2/dashboards?limit=100", key.secret)
+		expect(after.body.data).toEqual([])
+
+		// One quote kind still builds.
+		const built = await harness.request("POST", `/v2/dashboards/templates/${go.id}/preview`, key.secret, {
+			parameters: { service_name: "o'brien-api" },
+		})
+		expect(built.status).toBe(200)
+
+		await harness.dispose()
+	})
+
 	it("points an invalid widget field at its widget id and full path", async () => {
 		const harness = makeHarness()
 		const key = await harness.bootstrapKey(["dashboards:write"])
