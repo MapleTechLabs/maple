@@ -80,6 +80,23 @@ export const isSizeSearch = (params: TraceSizeParams): boolean =>
 	params.root !== undefined ||
 	params.sort === "span_count"
 
+/**
+ * Whether the search leaves out the traces the index holds no measures for (rows written before
+ * it measured). Every size search does but `root=any` alone, newest first, which lists them.
+ */
+export const skipsUnmeasured = (params: TraceSizeParams): boolean =>
+	params.min_span_count !== undefined ||
+	params.max_span_count !== undefined ||
+	params.root === "missing" ||
+	params.sort === "span_count"
+
+/** Said with an empty result of such a search: nothing found is not the same as nothing there. */
+export const UNMEASURED_EMPTY = {
+	message:
+		"No traces found matching the filters among the traces the trace index holds a span count and root state for in this window.",
+	hint: "Traces indexed before the span count and root measures existed cannot be assessed by min_span_count, max_span_count, root=missing or sort=span_count and are left out. Widening the window does not add measures to them; without those parameters they are listed, with no `spanCount`.",
+} as const
+
 const isCount = (value: number | undefined) => value === undefined || (Number.isInteger(value) && value >= 0)
 
 const SIZE_PAGE_LIMIT = `A span count or root search pages ${MAX_TRACES_LIST_OFFSET} rows deep at most. Narrow start_time/end_time or raise min_span_count instead of paging further.`

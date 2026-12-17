@@ -26,10 +26,12 @@ import {
 	isSizeSearch,
 	SIZE_PAGE_END_NOTICE,
 	sizeSearchRefusal,
+	skipsUnmeasured,
 	TRACE_ROOTS,
 	TRACE_SIZE_MAX_HOURS,
 	TRACE_SIZE_REACH,
 	TRACE_SORTS,
+	UNMEASURED_EMPTY,
 	traceSizes,
 	traceSizeSearch,
 	withTraceSize,
@@ -153,7 +155,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 	server.define({
 		name: "search_traces",
 		title: "Search Traces",
-		description: `Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. Without \`span_name\` one row per trace comes back and every filter but \`any_span_filters\` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. \`any_span_filters\` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With \`span_name\` every span is searched, each row is a matching span, and those filters apply to that span; \`any_span_filters\` is not available there. Each row has the full trace id, span id and start time; pass the start as inspect_trace \`timestamp\`. There is no free-text search: log text is search_logs. Each trace row has \`spanCount\`, and \`rootless: true\` when no root span is among them: what the trace index holds for the trace ${TRACE_SIZE_REACH}, not the whole trace, so a trace that reaches further out can read short or without its root, and a trace the index holds no count for has neither. \`min_span_count\`, \`max_span_count\`, \`root\` and \`sort=span_count\` search by those: they cover at most ${TRACE_SIZE_MAX_HOURS} hours and combine with \`service\` only. A rootless row of such a search describes the earliest span stored in that reach; in any other search it is the matching entry span, which may start after an earlier span of the trace. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.`,
+		description: `Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. Without \`span_name\` one row per trace comes back and every filter but \`any_span_filters\` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. \`any_span_filters\` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With \`span_name\` every span is searched, each row is a matching span, and those filters apply to that span; \`any_span_filters\` is not available there. Each row has the full trace id, span id and start time; pass the start as inspect_trace \`timestamp\`. There is no free-text search: log text is search_logs. Each trace row has \`spanCount\`, and \`rootless: true\` when no root span is among them: what the trace index holds for the trace ${TRACE_SIZE_REACH}, not the whole trace, so a trace that reaches further out can read short or without its root, and a trace the index holds no count for has neither. \`min_span_count\`, \`max_span_count\`, \`root\` and \`sort=span_count\` search by those: they cover at most ${TRACE_SIZE_MAX_HOURS} hours and combine with \`service\` only. A span count bound, \`root=missing\` and \`sort=span_count\` judge only the traces the index holds measures for: a trace indexed before the measures existed cannot be assessed and is left out, and widening the window does not add measures to it, so an empty result means none found among the measured traces. A rootless row of such a search describes the earliest span stored in that reach; in any other search it is the matching entry span, which may start after an earlier span of the trace. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.`,
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(
@@ -693,15 +695,20 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						next: [nextPage],
 					}
 				}
+				// A span count or root search judges only the traces the index holds measures for.
+				const unmeasuredSkipped = skipsUnmeasured(sizeParamsOf(filters))
 				return {
 					title,
 					scope,
 					blocks: [],
 					...partial,
 					empty: {
-						message: `No ${noun} found matching the filters in this window.`,
+						message: unmeasuredSkipped
+							? UNMEASURED_EMPTY.message
+							: `No ${noun} found matching the filters in this window.`,
 						hints: [
 							...(output.emptyHints ?? []),
+							...(unmeasuredSkipped ? [UNMEASURED_EMPTY.hint] : []),
 							"Widen start_time/end_time, or drop filters.",
 							"span_name matches exactly, then as a case-insensitive substring; explore_attributes lists attribute keys and values.",
 						],

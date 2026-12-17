@@ -562,6 +562,30 @@ describe("search_traces by span count and root state", () => {
 		expect(text).not.toContain("entry span that matched")
 	})
 
+	it("an empty result says which traces the search could judge, and that a wider window adds no measures", async () => {
+		const bounded = await search({ service: "size-empty-bound", min_span_count: 5 })
+		expect(bounded.isError).not.toBe(true)
+		expect(tracesOf(bounded)).toEqual([])
+		const text = markdown(bounded)
+		expect(text).toContain(
+			"No traces found matching the filters among the traces the trace index holds a span count and root state for in this window.",
+		)
+		expect(text).toContain(
+			"Traces indexed before the span count and root measures existed cannot be assessed",
+		)
+		expect(text).toContain("Widening the window does not add measures to them")
+		expect(text).not.toContain("No traces found matching the filters in this window.")
+		for (const params of [{ max_span_count: 5 }, { root: "missing" }, { sort: "span_count" }]) {
+			const result = await search({ service: `size-empty-${Object.keys(params)[0]}`, ...params })
+			expect(markdown(result)).toContain("among the traces the trace index holds")
+		}
+
+		// `root=any` alone lists the unmeasured traces too: its empty result is a plain one.
+		const any = await search({ service: "size-empty-any", root: "any" })
+		expect(markdown(any)).toContain("No traces found matching the filters in this window.")
+		expect(markdown(any)).not.toContain("cannot be assessed")
+	})
+
 	it("offers a next page only at an offset the search accepts, and says to narrow at the last one", async () => {
 		wholeTraces = [wholeTrace(40, 0)]
 		const below = await search({ service: "size-page-below", min_span_count: 2, limit: 1, offset: 1_999 })
