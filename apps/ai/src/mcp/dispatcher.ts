@@ -12,10 +12,17 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import { Number as Num, Context, Effect, Layer, Predicate, Array as Arr, Record as Rec } from "effect"
-import { FEEDBACK_TOOL, type McpInvalidInputError, type McpToolResult } from "./tools/types"
+import {
+	FEEDBACK_TOOL,
+	type McpInvalidInputError,
+	type McpQueryBudgetError,
+	type McpToolResult,
+} from "./tools/types"
 import { McpRuntimeServicesLive, type McpToolRuntimeRequirements } from "./tools/runtime-services"
 import { CurrentMcpRequestTenant, CurrentMcpTenant, toRequestTenantSchema } from "./tenant"
 import { recordExpectedMcpFailure, spanFailureMessage } from "./expected-failures"
+import { guardRepeats, isTransientBudgetSetting } from "./repeat-guard"
+import { EdgeCacheService } from "@maple/cache"
 import { mayReadDataSources } from "./lib/data-sources"
 import { formatNextCall } from "./lib/tool-doc"
 import { executeRegisteredTool, type McpToolLookup } from "./tools/registry-core"
@@ -65,17 +72,29 @@ export const invalidInputText = (error: McpInvalidInputError): string =>
 		"\n",
 	)
 
+/** Agents retried a timed-out call unchanged until told plainly that it cannot pass. */
+const budgetRepeatNote = (setting: string): string =>
+	isTransientBudgetSetting(setting)
+		? ""
+		: "\nThe same call would hit the same limit: change it before calling again."
+
+/** Wraps the handler run inside the dispatcher span, before its failures become results. */
+type ToolRunGuard = <E, R>(
+	run: Effect.Effect<McpToolResult, E, R>,
+) => Effect.Effect<McpToolResult, E | McpQueryBudgetError, R>
+
 const dispatchInSpan = Effect.fn("McpToolDispatcher.call")(function* (
 	tools: McpToolLookup,
 	name: string,
 	input: unknown,
 	surface: McpToolSurface,
+	guard: ToolRunGuard,
 ) {
 	// The tool name was a log annotation only, so per-tool attribution worked
 	// solely because each handler happens to carry its own `McpTool.<name>` span
 	// — every usage query had to reconstruct it with `substring(SpanName, 9)`.
 	yield* Effect.annotateCurrentSpan("maple.mcp.tool", name)
-	return yield* executeRegisteredTool(tools, name, input, surface).pipe(
+	return yield* guard(executeRegisteredTool(tools, name, input, surface)).pipe(
 		Effect.catchTag("@maple/mcp/errors/McpDecodeError", (error) =>
 			recordExpectedMcpFailure(error, "Invalid parameters").pipe(
 				Effect.as(failureResult(error.message, "invalid_parameters")),
@@ -110,7 +129,12 @@ const dispatchInSpan = Effect.fn("McpToolDispatcher.call")(function* (
 						"maple.mcp.pipe": error.pipeName,
 						"maple.mcp.setting": error.setting,
 					}),
-					Effect.as(failureResult(`Query too expensive: ${error.message}`, "query_budget")),
+					Effect.as(
+						failureResult(
+							`Query too expensive: ${error.message}${budgetRepeatNote(error.setting)}`,
+							"query_budget",
+						),
+					),
 				),
 			// A credential that is valid but may not do this is a permission answer, not a bug. An
 			// expected 401: span attributes and a Warn log, never an Error status.
@@ -154,8 +178,14 @@ const dispatchInSpan = Effect.fn("McpToolDispatcher.call")(function* (
 })
 
 /** Raw dispatcher. Executable handlers stay private so callers cannot omit the request tenant. */
-const callMcpToolUnscoped = (tools: McpToolLookup, name: string, input: unknown, surface: McpToolSurface) =>
-	dispatchInSpan(tools, name, input, surface).pipe(
+const callMcpToolUnscoped = (
+	tools: McpToolLookup,
+	name: string,
+	input: unknown,
+	surface: McpToolSurface,
+	guard: ToolRunGuard,
+) =>
+	dispatchInSpan(tools, name, input, surface, guard).pipe(
 		Effect.catchTag("@maple/mcp/errors/McpQueryError", (error) =>
 			Effect.logError("MCP tool execution failed").pipe(
 				Effect.annotateLogs({
@@ -240,6 +270,7 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 			const source = yield* VcsSourceService
 			const dataSources = yield* ExternalDataSourceService
 			const featureFlags = yield* OrganizationFeatureFlagsService
+			const cache = yield* EdgeCacheService
 			// Each tool's module loads on the first call that names it, not the whole registry.
 			const tools = yield* makeModuleToolLookup
 
@@ -276,7 +307,9 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 						}),
 					)
 				}
-				const result = yield* callMcpToolUnscoped(tools, name, input, surface).pipe(
+				// Identical warehouse reads reuse a fresh answer, and one that just hit a limit is refused.
+				const guard = guardRepeats(cache, tenant, name, input, surface)
+				const result = yield* callMcpToolUnscoped(tools, name, input, surface, guard).pipe(
 					Effect.provideService(CurrentMcpTenant, tenant),
 					provideRequestTenant(toRequestTenantSchema(tenant)),
 					Effect.provide(runtimeServices),
