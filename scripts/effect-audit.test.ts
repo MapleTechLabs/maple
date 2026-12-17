@@ -2183,4 +2183,56 @@ test("scoring handles shared-write op changes, third-domain private helpers, she
 	if (!badSchemaResult.ok) {
 		expect(badSchemaResult.message).toContain("Invalid baseline schemaVersion")
 	}
+
+	// 9. Moving an existing hotspot, sprawl service, or cross-domain table writer to another file in the same domain compares as unchanged.
+	const makeMovedAdvisorySnapshot = (hotspotFile: string, sprawlFile: string) => {
+		const extDomains = ["alerts", "billing", "auth", "cost"]
+		const otherWriterFile = "packages/backend/src/services/org/OrgWriter.ts"
+		const graph = Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(hotspotFile, "BigService", 940))
+			Graph.addNode(draft, makeServiceNode(otherWriterFile, "OrgWriter", 100))
+			const sprawl = Graph.addNode(draft, makeServiceNode(sprawlFile, "SprawlService", 520))
+			for (let i = 0; i < extDomains.length; i++) {
+				const f = `packages/backend/src/services/${extDomains[i]}/Ext${i}.ts`
+				const n = Graph.addNode(draft, makeServiceNode(f, `Ext${i}`, 40))
+				Graph.addEdge(draft, sprawl, n, {
+					file: sprawlFile,
+					line: 10 + i,
+					via: "yield*",
+					target: `${f}#Ext${i}`,
+				})
+			}
+		})
+		const writes: Write[] = [
+			{
+				file: hotspotFile,
+				line: 40,
+				table: "SharedItems",
+				operation: "update",
+				owner: `${hotspotFile}#BigService`,
+				source: "orm",
+			},
+			{
+				file: otherWriterFile,
+				line: 40,
+				table: "SharedItems",
+				operation: "insertInto",
+				owner: `${otherWriterFile}#OrgWriter`,
+				source: "orm",
+			},
+		]
+		return scoreReport({ files: 8, graph, consumers: [], writes })
+	}
+	const movedAdvisoryBefore = makeMovedAdvisorySnapshot(
+		"packages/backend/src/services/integrations/BigService.ts",
+		"packages/backend/src/services/integrations/SprawlService.ts",
+	)
+	const movedAdvisoryAfter = makeMovedAdvisorySnapshot(
+		"packages/backend/src/services/integrations/moved/BigService.ts",
+		"packages/backend/src/services/integrations/moved/SprawlService.ts",
+	)
+	const movedAdvisoryDiff = compareScoreReports(movedAdvisoryBefore, movedAdvisoryAfter, "before.json")
+	expect(movedAdvisoryDiff.verdict).toBe("unchanged")
+	expect(movedAdvisoryDiff.regressions).toEqual([])
+	expect(movedAdvisoryDiff.improvements).toEqual([])
 })

@@ -1493,6 +1493,44 @@ export function compareScoreReports(
 		}
 	}
 
+	// Resolve unambiguous one-to-one file moves within the same domain once so cross-domain writers,
+	// Layer.provide shifts, hotspots, and sprawl comparisons all follow moved services consistently.
+	const prevServices = new Map(baseline.trackedServices.map((s) => [s.id, s]))
+	const currServices = new Map(current.trackedServices.map((s) => [s.id, s]))
+	const prevByDomainName = new Map<string, TrackedServiceSnapshot[]>()
+	for (const svc of baseline.trackedServices) {
+		const key = `${svc.domain}#${svc.name}`
+		const list = prevByDomainName.get(key) ?? []
+		list.push(svc)
+		prevByDomainName.set(key, list)
+	}
+	const currByDomainName = new Map<string, TrackedServiceSnapshot[]>()
+	for (const svc of current.trackedServices) {
+		const key = `${svc.domain}#${svc.name}`
+		const list = currByDomainName.get(key) ?? []
+		list.push(svc)
+		currByDomainName.set(key, list)
+	}
+	const movedServiceId = new Map<string, string>()
+	const movedFromId = new Map<string, string>()
+	for (const [id, prev] of prevServices) {
+		if (currServices.has(id)) continue
+		const key = `${prev.domain}#${prev.name}`
+		const prevGroup = prevByDomainName.get(key)
+		const currGroup = currByDomainName.get(key)
+		if (
+			prevGroup &&
+			prevGroup.length === 1 &&
+			currGroup &&
+			currGroup.length === 1 &&
+			currGroup[0] &&
+			!prevServices.has(currGroup[0].id)
+		) {
+			movedServiceId.set(id, currGroup[0].id)
+			movedFromId.set(currGroup[0].id, id)
+		}
+	}
+
 	// 2. Unmediated cross-domain table writes (comparing penalty, domain/writer counts, and writer identity sets).
 	const prevTables = new Map(baseline.advisory.signals.directCrossDomainTables.map((t) => [t.table, t]))
 	const currTables = new Map(current.advisory.signals.directCrossDomainTables.map((t) => [t.table, t]))
@@ -1507,10 +1545,14 @@ export function compareScoreReports(
 			})
 			continue
 		}
-		const prevWriterIds = new Set(prev.directWriters.map((w) => w.serviceId))
+		const prevWriterIds = new Set(
+			prev.directWriters.map((w) => movedServiceId.get(w.serviceId) ?? w.serviceId),
+		)
 		const currWriterIds = new Set(curr.directWriters.map((w) => w.serviceId))
 		const addedWriters = curr.directWriters.filter((w) => !prevWriterIds.has(w.serviceId))
-		const removedWriters = prev.directWriters.filter((w) => !currWriterIds.has(w.serviceId))
+		const removedWriters = prev.directWriters.filter(
+			(w) => !currWriterIds.has(movedServiceId.get(w.serviceId) ?? w.serviceId),
+		)
 
 		if (
 			curr.penalty > prev.penalty ||
@@ -1562,41 +1604,7 @@ export function compareScoreReports(
 		}
 	}
 
-	// 3. Anti-gaming Layer.provide target-shift check across EVERY service in the graph
-	// (including unambiguous one-to-one moves across files within the same domain for both callers and targets).
-	const prevServices = new Map(baseline.trackedServices.map((s) => [s.id, s]))
-	const currServices = new Map(current.trackedServices.map((s) => [s.id, s]))
-	const prevByDomainName = new Map<string, TrackedServiceSnapshot[]>()
-	for (const svc of baseline.trackedServices) {
-		const key = `${svc.domain}#${svc.name}`
-		const list = prevByDomainName.get(key) ?? []
-		list.push(svc)
-		prevByDomainName.set(key, list)
-	}
-	const currByDomainName = new Map<string, TrackedServiceSnapshot[]>()
-	for (const svc of current.trackedServices) {
-		const key = `${svc.domain}#${svc.name}`
-		const list = currByDomainName.get(key) ?? []
-		list.push(svc)
-		currByDomainName.set(key, list)
-	}
-	const movedServiceId = new Map<string, string>()
-	for (const [id, prev] of prevServices) {
-		if (currServices.has(id)) continue
-		const key = `${prev.domain}#${prev.name}`
-		const prevGroup = prevByDomainName.get(key)
-		const currGroup = currByDomainName.get(key)
-		if (
-			prevGroup &&
-			prevGroup.length === 1 &&
-			currGroup &&
-			currGroup.length === 1 &&
-			currGroup[0] &&
-			!prevServices.has(currGroup[0].id)
-		) {
-			movedServiceId.set(id, currGroup[0].id)
-		}
-	}
+	// 3. Anti-gaming Layer.provide target-shift check across EVERY service in the graph.
 	const layerShiftedServices = new Set<string>()
 	for (const [id, prev] of prevServices) {
 		const mappedId = movedServiceId.get(id) ?? id
@@ -1624,24 +1632,24 @@ export function compareScoreReports(
 	}
 
 	// Track newly added services per domain (excluding unambiguous file moves) so sibling splits are surfaced.
-	const movedCurrIds = new Set(movedServiceId.values())
 	const addedServicesByDomain = new Map<string, string[]>()
 	for (const [id, curr] of currServices) {
-		if (prevServices.has(id) || movedCurrIds.has(id)) continue
+		if (prevServices.has(id) || movedFromId.has(id)) continue
 		const list = addedServicesByDomain.get(curr.domain) ?? []
 		list.push(curr.name)
 		addedServicesByDomain.set(curr.domain, list)
 	}
 
-	// 4. Service hotspots (respecting de-escalation from hard strict-split findings).
+	// 4. Service hotspots (respecting file moves and de-escalation from hard strict-split findings).
 	const prevStrictSplitIds = new Set(baseline.hard.strictSplitServiceIds)
 	const currStrictSplitIds = new Set(current.hard.strictSplitServiceIds)
 	const prevHotspots = new Map(baseline.advisory.signals.serviceHotspots.map((s) => [s.id, s]))
 	const currHotspots = new Map(current.advisory.signals.serviceHotspots.map((s) => [s.id, s]))
 	for (const [id, curr] of currHotspots) {
-		const prev = prevHotspots.get(id)
+		const prevId = movedFromId.get(id) ?? id
+		const prev = prevHotspots.get(prevId)
 		if (!prev) {
-			if (prevStrictSplitIds.has(id)) {
+			if (prevStrictSplitIds.has(prevId)) {
 				notes.push({
 					axis: "advisory",
 					kind: "service-hotspot-deescalated",
@@ -1687,7 +1695,8 @@ export function compareScoreReports(
 		}
 	}
 	for (const [id, prev] of prevHotspots) {
-		if (!currHotspots.has(id) && !currStrictSplitIds.has(id) && !layerShiftedServices.has(id)) {
+		const currId = movedServiceId.get(id) ?? id
+		if (!currHotspots.has(currId) && !currStrictSplitIds.has(currId) && !layerShiftedServices.has(id)) {
 			improvements.push({
 				axis: "advisory",
 				kind: "service-hotspot-resolved",
@@ -1706,15 +1715,16 @@ export function compareScoreReports(
 		}
 	}
 
-	// 5. Broad cross-domain sprawl services (comparing membership AND severity changes, respecting de-escalation).
+	// 5. Broad cross-domain sprawl services (comparing membership AND severity changes, respecting file moves and de-escalation).
 	const prevSprawl = new Map(baseline.advisory.signals.crossDomainSprawl.map((s) => [s.id, s]))
 	const currSprawl = new Map(current.advisory.signals.crossDomainSprawl.map((s) => [s.id, s]))
 	for (const [id, curr] of currSprawl) {
-		const prev = prevSprawl.get(id)
+		const prevId = movedFromId.get(id) ?? id
+		const prev = prevSprawl.get(prevId)
 		if (!prev) {
-			const prevHotspot = prevHotspots.get(id)
+			const prevHotspot = prevHotspots.get(prevId)
 			if (
-				prevStrictSplitIds.has(id) ||
+				prevStrictSplitIds.has(prevId) ||
 				(prevHotspot !== undefined &&
 					curr.penalty <= prevHotspot.penalty &&
 					curr.crossBusinessDomains.length <= prevHotspot.crossBusinessDomains.length)
@@ -1757,10 +1767,11 @@ export function compareScoreReports(
 		}
 	}
 	for (const [id, prev] of prevSprawl) {
+		const currId = movedServiceId.get(id) ?? id
 		if (
-			!currSprawl.has(id) &&
-			!currHotspots.has(id) &&
-			!currStrictSplitIds.has(id) &&
+			!currSprawl.has(currId) &&
+			!currHotspots.has(currId) &&
+			!currStrictSplitIds.has(currId) &&
 			!layerShiftedServices.has(id)
 		) {
 			improvements.push({
