@@ -36,6 +36,7 @@ import {
 	anomalySummaryLine,
 } from "@maple/backend/services/alerts/alert-formatting"
 import type { SignalDisplay } from "@maple/backend/services/alerts/alert-signal-display"
+import { SILENT_GROUP_RESOLVE_DETAIL } from "@maple/backend/services/alerts/delivery/resolution-notes"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { LiveActivitiesService, type LiveActivity } from "./LiveActivitiesService"
 import { MobileDevicesService, type MobileDevice } from "./MobileDevicesService"
@@ -468,7 +469,8 @@ export const renderIncidentPush = (
 			const note = event.resolutionNote ?? null
 			const body =
 				note !== null
-					? `${note}${after}.`
+					? // The silent-group note states its own duration; a second one would contradict it.
+						`${note}${note === SILENT_GROUP_RESOLVE_DETAIL ? "" : after}.`
 					: held === null
 						? event.signalType === "anomaly"
 							? `The anomaly ended${after}.`
