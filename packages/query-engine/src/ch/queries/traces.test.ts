@@ -947,6 +947,12 @@ describe("spanLinkedFromQuery", () => {
 		expect(bySpan).toContain("span_links.LinkedSpanId = 's1'")
 		expect(bySpan).toContain("LIMIT 5")
 	})
+
+	it("returns one row per linking span, grouped before the limit", () => {
+		const { sql } = compileUnsafe(spanLinkedFromQuery({ traceId: "t1", limit: 5 }), baseParams)
+		expect(sql).toContain("min(span_links.LinkedSpanId) AS linkedSpanId")
+		expect(sql).toMatch(/GROUP BY traceId, spanId\s+ORDER BY timestamp DESC[^]*LIMIT 5/)
+	})
 })
 
 describe("traceIndexMeasuresQuery", () => {

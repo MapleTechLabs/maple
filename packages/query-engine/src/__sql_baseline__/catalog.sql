@@ -16663,21 +16663,22 @@ SELECT
         ORDER BY bytes DESC
         FORMAT JSON
 
--- builder:traces:spanLinkedFromQuery:one-span  [730a7858]
+-- builder:traces:spanLinkedFromQuery:one-span  [da8680f8]
 SELECT
           span_links.TraceId AS traceId,
           span_links.SpanId AS spanId,
-          span_links.ServiceName AS serviceName,
-          span_links.SpanName AS spanName,
-          span_links.SpanKind AS spanKind,
-          span_links.Timestamp AS timestamp,
-          span_links.LinkedSpanId AS linkedSpanId
+          any(span_links.ServiceName) AS serviceName,
+          any(span_links.SpanName) AS spanName,
+          any(span_links.SpanKind) AS spanKind,
+          min(span_links.Timestamp) AS timestamp,
+          min(span_links.LinkedSpanId) AS linkedSpanId
         FROM span_links
         WHERE span_links.OrgId = 'org_sql_catalog'
           AND span_links.LinkedTraceId = '0af7651916cd43dd8448eb211c80319c'
           AND span_links.LinkedSpanId = '00f067aa0ba902b7'
           AND span_links.Timestamp >= '2026-01-01 10:30:00'
           AND span_links.Timestamp <= '2026-01-03 14:15:00'
+        GROUP BY traceId, spanId
         ORDER BY timestamp DESC, traceId ASC, spanId ASC
         LIMIT 51
         FORMAT JSON

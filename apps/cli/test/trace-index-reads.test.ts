@@ -478,4 +478,48 @@ describeWithChdb("trace index reads on chDB", () => {
 		)
 		expect(rows).toEqual([{ links: 128 }])
 	})
+
+	// Two links of one span to the same target are two rows of `span_links` and one linking span.
+	test("a span that links twice to the same target is listed once and leaves the limit alone", async () => {
+		const target = "c1a000000000000000000000000000e0"
+		const targetSpan = "c1a000000000e0aa"
+		const twice = "c1a000000000e001"
+		db.exec(
+			`INSERT INTO traces (${COLUMNS}) VALUES ${row({
+				traceId: "c1a000000000000000000000000000e1",
+				spanId: twice,
+				parentSpanId: "",
+				service: "retry",
+				offsetMs: 250_000,
+				linksTraceId: [target, target, target],
+				linksSpanId: [targetSpan, targetSpan, "c1a000000000e0bb"],
+			})}, ${row({
+				traceId: "c1a000000000000000000000000000e2",
+				spanId: "c1a000000000e002",
+				parentSpanId: "",
+				service: "retry",
+				offsetMs: 251_000,
+				linksTraceId: [target],
+				linksSpanId: [targetSpan],
+			})}`,
+		)
+		const stored = rowsOf(
+			db.query(
+				`SELECT toUInt32(count()) AS links FROM span_links WHERE LinkedTraceId = '${target}' AND SpanId = '${twice}' FORMAT JSONEachRow`,
+			),
+		)
+		expect(stored).toEqual([{ links: 3 }])
+
+		const toSpan = await linked({ traceId: target, spanId: targetSpan, limit: 2 })
+		expect(Arr.map(toSpan.links, (link) => link.spanId)).toEqual(["c1a000000000e002", twice])
+		expect(toSpan.truncated).toBe(false)
+
+		// To the trace: its three links are still one row, naming the lowest span id they point at.
+		const toTrace = await linked({ traceId: target, limit: 2 })
+		expect(Arr.map(toTrace.links, (link) => [link.spanId, link.linkedSpanId])).toEqual([
+			["c1a000000000e002", targetSpan],
+			[twice, targetSpan],
+		])
+		expect(toTrace.truncated).toBe(false)
+	})
 })
