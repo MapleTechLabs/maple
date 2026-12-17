@@ -3,6 +3,7 @@ import { Effect, Option, Redacted, DateTime } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { shadowDirectory, shadowEligible } from "@maple/backend/services/org/shadow-directory"
 import { compileShadow } from "@maple/backend/services/warehouse/shadow-queries"
+import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
 import { shadowHandler } from "./shadow-internal.http"
 
 const token = "independent-worker-token"
@@ -103,6 +104,34 @@ describe("internal shadow aggregates", () => {
 		h.disable()
 		expect((await h.send(request)).status).toBe(403)
 		expect(h.seen).toEqual(["org_a", "org_a"])
+	})
+	it("opens no span for a read or anything below it", async () => {
+		const { spans, tracer } = makeRecordingTracer()
+		const handler = shadowHandler(
+			token,
+			{
+				page: () =>
+					Effect.succeed({ orgs: ["org_a"], next: null }).pipe(Effect.withSpan("Clerk.list")),
+				allowed: () => Effect.succeed(true).pipe(Effect.withSpan("Clerk.get")),
+			},
+			() => Effect.succeed({ rows: [] }).pipe(Effect.withSpan("SmartAlerts.read")),
+		)
+		const send = (body: unknown) =>
+			handler(
+				HttpServerRequest.fromWeb(
+					new Request("https://api.localhost/api/internal/smart-alerts", {
+						method: "POST",
+						headers: { authorization: "Bearer " + token },
+						body: JSON.stringify(body),
+					}),
+				),
+			).pipe(Effect.withTracer(tracer), Effect.runPromise)
+		expect((await send(request)).status).toBe(200)
+		expect((await send({ kind: "discover", offset: 0 })).status).toBe(200)
+		expect(spans).toEqual([])
+		// The same effects do open spans outside the handler, so the tracer above was live.
+		await Effect.succeed(1).pipe(Effect.withSpan("control"), Effect.withTracer(tracer), Effect.runPromise)
+		expect(spans).toHaveLength(1)
 	})
 	it("rejects caller SQL, arbitrary filters, invalid or unsettled windows", async () => {
 		const h = harness()
