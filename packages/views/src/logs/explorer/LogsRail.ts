@@ -2,8 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The logs explorer's filter rail (Effect UI), as `./view-rail`: the search box (text or a trace
- * id, debounced), then severity, environment, namespace and service facets. The URL's query is the
- * parent's: every pick is a `ChangedQuery` it writes back. The facets read while the rail is drawn.
+ * id, debounced), then severity, environment, namespace, service and event facets. The URL's query
+ * is the parent's: every pick is a `ChangedQuery` it writes back. The facets read while the rail is
+ * drawn.
  */
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -15,7 +16,12 @@ import { isSameFailure, LoadFailure } from "../../data/load-failure"
 import { SEARCH_DEBOUNCE } from "../../data/timing.helpers"
 import { Badge, Kbd } from "../../kit/Display"
 import { ErrorState } from "../../kit/ErrorState"
-import { FilterSection, type FilterOption, type FilterThreshold } from "../../kit/filters/FilterSection"
+import {
+	FilterSection,
+	type FilterOption,
+	type FilterThreshold,
+	SingleCheckboxFilter,
+} from "../../kit/filters/FilterSection"
 import {
 	FilterSectionsMessage,
 	FilterSectionsModel,
@@ -44,6 +50,7 @@ import type { LogFacets } from "../log-source"
 import { ReadLogFacets } from "../queries"
 import { ExplorerInput, facetsArgs } from "./input"
 import {
+	attributeQueryFilters,
 	EXCLUDED_OF,
 	Facet,
 	hasActiveFilters,
@@ -87,6 +94,9 @@ export const LogsRailMessage = UiSchema.TaggedEnum({
 	ToggledFacetOption: { facet: Facet, name: Schema.String },
 	ClickedOnlyFacetOption: { facet: Facet, name: Schema.String },
 	ClickedExcludeFacetOption: { facet: Facet, name: Schema.String },
+	ToggledEventName: { name: Schema.String },
+	/** The events view: only records that carry an event name. */
+	ToggledEventsOnly: {},
 	/** A severity row's Min action: the floor it names, or none when it was the one pressed. */
 	ClickedSeverityFloor: { floor: Schema.Number },
 	ClickedClearAllFilters: {},
@@ -343,6 +353,50 @@ const SeveritySection = (
 	})
 }
 
+const EVENTS_HELP =
+	"OTel events: log records that carry an event name. Names come from an hourly rollup, most used first."
+const EVENT_COUNTS_HELP = `${EVENTS_HELP} Counts cover the whole hours the window touches.`
+
+/**
+ * The events view and the event names of the window. Nothing for an org that sends no events
+ * and filters on none.
+ */
+const EventsSection = (
+	h: H,
+	model: LogsRailModel,
+	props: LogsRailProps,
+	eventNames: ReadonlyArray<FilterOption>,
+) => {
+	const { query } = props
+	const selected = query.eventNames ?? []
+	const isEventsOnly = query.eventsOnly === true
+	if (eventNames.length === 0 && selected.length === 0 && !isEventsOnly) return []
+	// The rollup knows no namespace and no other attribute: under either, its counts would mislead.
+	const filters = attributeQueryFilters(query)
+	const isNarrowed =
+		props.pinnedNamespace !== null ||
+		filters.attributeFilters !== undefined ||
+		filters.resourceAttributeFilters !== undefined
+	return [
+		FilterSection(h, {
+			title: "Event",
+			options: eventNames,
+			selected,
+			isSearchable: true,
+			showCounts: !isNarrowed,
+			description: isNarrowed ? EVENTS_HELP : EVENT_COUNTS_HELP,
+			sections: model.sections,
+			toSectionsMessage: (message) => LogsRailMessage.ChangedSection({ message }),
+			onToggle: (name) => LogsRailMessage.ToggledEventName({ name }),
+		}),
+		SingleCheckboxFilter(h, {
+			title: "Events only",
+			isChecked: isEventsOnly,
+			onToggle: LogsRailMessage.ToggledEventsOnly(),
+		}),
+	]
+}
+
 /**
  * The facets failed: the search stays, so the page keeps its shape and a query can still be typed.
  * The main panel explains a shared failure, so the rail only notes it.
@@ -383,7 +437,8 @@ const LoadedRail = (
 		facets.services.length > 0 ||
 		facets.severities.length > 0 ||
 		facets.deploymentEnvs.length > 0 ||
-		facets.namespaces.length > 0
+		facets.namespaces.length > 0 ||
+		facets.eventNames.length > 0
 	if (!hasFacets && !isFiltered) return FilterSidebarEmpty(h)
 	return FilterSidebarFrame(h, { isWaiting }).children(
 		FilterSidebarHeader(h, isFiltered ? { onClear: LogsRailMessage.ClickedClearAllFilters() } : {}),
@@ -404,6 +459,7 @@ const LoadedRail = (
 						? getServiceColor(name)
 						: undefined,
 			}),
+			...EventsSection(h, model, props, facets.eventNames),
 		]),
 	)
 }
@@ -470,6 +526,21 @@ export const LogsRail = Html.component({
 			$.emit(changed(editedFacet($.props.query, facet, () => onlyValue(name), true))),
 		ClickedExcludeFacetOption: ($, { facet, name }) =>
 			$.emit(changed(editedFacet($.props.query, facet, (lists) => excludedValue(lists, name), false))),
+		ToggledEventName: ($, { name }) => {
+			const { query } = $.props
+			const picked = query.eventNames ?? []
+			const next = picked.includes(name)
+				? Arr.filter(picked, (value) => value !== name)
+				: [...picked, name]
+			return $.emit(changed({ ...query, eventNames: next.length > 0 ? next : undefined }))
+		},
+		ToggledEventsOnly: ($) =>
+			$.emit(
+				changed({
+					...$.props.query,
+					eventsOnly: $.props.query.eventsOnly === true ? undefined : true,
+				}),
+			),
 		ClickedSeverityFloor: ($, { floor }) => $.emit(changed(withSeverityFloor($.props.query, floor))),
 		ClickedClearAllFilters: ($) =>
 			$.evolve({ draft: "", draftFor: "" }).emit(changed(withoutFilters($.props.query))),

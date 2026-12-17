@@ -64,7 +64,7 @@ import { Number as Num, DateTime, Match } from "effect"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
 import { MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
-import { attributeIndexMode, logBodySearchMode } from "../capabilities"
+import { attributeIndexMode, logBodySearchMode, logEventNameSource } from "../capabilities"
 import * as CH from "../ch"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import { makeTimeRangeCachePolicy, timeRangeCache } from "../runtime/cache-policy"
@@ -236,6 +236,9 @@ export const listLogs = defineQuery({
 			CH.logsListQuery({
 				attributeIndexMode: attributeIndexMode(capabilities, "logs"),
 				bodySearchMode: logBodySearchMode(capabilities),
+				// The column only where the probe saw it; a cluster below migration 0085 reads the attribute.
+				eventNameSource: logEventNameSource(capabilities),
+				eventNames: payload.eventNames,
 				serviceName: payload.service,
 				severity: payload.severity,
 				serviceNames: payload.services,

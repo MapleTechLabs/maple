@@ -417,6 +417,26 @@ means unknown, and computes its event name from the attribute it already holds. 
 does not write the new columns to a self-managed ClickHouse yet; see "Fidelity columns on `traces`
 and `logs`" in `docs/warehouse-rollups.md`.
 
+Migration a consumers, built 2026-12-17. The span panel marks a span whose SDK dropped anything
+(`truncated` in the summary, and a `Dropped by SDK` row saying which and how many) and shows a
+`Flags` row: `sampled` or `not sampled` from the W3C bit, and `remote parent` when the SDK
+recorded one. Flags of 0 (an SDK that reports none), the random trace id bit and a local parent
+draw nothing, and so does a NULL count. The logs rail has an Event facet that filters with
+`LogsFilters.eventNames` (the list request now takes `eventNames`), and its `Events only` box is
+the events view: it adds the `event.name exists` attribute filter and lives in the URL as
+`eventsOnly`. A row shows the name as an `event` chip, and the log detail shows the name, the
+observed delay where the observed time differs from the event time, and the dropped attribute
+count when above 0. `inspect_span` returns `flags`, `sampledFlag`, `parentIsRemote` and the three
+dropped counts, each absent when unknown, and `search_logs` returns `eventName` on a record that
+has one (its `event_name` filter already existed). Still open: the facet reads its names from the
+hourly attribute value rollup, so its counts cover whole hours, ignore the other filters and are
+hidden once a pin or attribute filter narrows the page, until an hourly log rollup carries the
+event name; an event name cannot be excluded (`LogsFilters` has no excluded names); the sheet
+opened from the stream shows the name only, because the list read returns neither the observed
+time nor the dropped count; Maple Local's span detail read does not ask for the columns, so its
+panel shows neither row; no agent tool reads one log record, so the observed time and the
+dropped attribute count do not reach an agent.
+
 Lane d consumers, built 2026-12-17: the Dependencies tab already existed on the service page (a
 bundle of the three service-scoped edge reads), so the lane extended it instead of adding one. A
 service row links to that service, a service edge shows no p95 (its rollup stores an average and a

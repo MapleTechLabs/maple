@@ -787,6 +787,9 @@ export const LogsSearch = Schema.Struct({
 	excludedNamespaces: OptionalStringArrayParam,
 	/** A severity floor: only logs whose severity number is this or above. */
 	minSeverity: NumberParam,
+	/** Exact OTel event names, and the events view (only records with an event name). */
+	eventNames: OptionalStringArrayParam,
+	eventsOnly: Schema.optional(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
 	attrs: OptionalStringArrayParam,
 	/** The advanced filter's clause; the facet params it sets are synced into their own params. */
 	whereClause: StringParam,

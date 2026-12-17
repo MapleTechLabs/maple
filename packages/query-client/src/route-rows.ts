@@ -333,6 +333,18 @@ export interface LogRow {
 	scopeVersion?: string | undefined
 	logAttributes: Record<string, string>
 	resourceAttributes: Record<string, string>
+	/**
+	 * The record's OTel event name, '' on an ordinary log. Absent on rows of the list read, which
+	 * carry it in `logAttributes["event.name"]`.
+	 */
+	eventName?: string | undefined
+	/**
+	 * When the collection pipeline first saw the record, as a `DateTime64(9)` literal. Absent where
+	 * the read does not ask for it or the row predates the column: unknown.
+	 */
+	observedTimestamp?: string | undefined
+	/** Attributes the SDK left off the record. Absent is unknown, 0 is none. */
+	droppedAttributesCount?: number | undefined
 }
 
 const decodeTraceId = Schema.decodeUnknownOption(TraceId)
@@ -372,6 +384,14 @@ export function coerceLogRow(raw: Record<string, unknown>): LogRow {
 		scopeVersion: typeof raw.scopeVersion === "string" ? raw.scopeVersion : undefined,
 		logAttributes: parseAttributes(raw.logAttributes),
 		resourceAttributes: parseAttributes(raw.resourceAttributes),
+		eventName: typeof raw.eventName === "string" ? raw.eventName : undefined,
+		// NULL (a row from before the column) and a read that did not ask both stay unknown.
+		observedTimestamp:
+			typeof raw.observedTimestamp === "string" && raw.observedTimestamp !== ""
+				? raw.observedTimestamp
+				: undefined,
+		droppedAttributesCount:
+			typeof raw.droppedAttributesCount === "number" ? raw.droppedAttributesCount : undefined,
 	}
 }
 

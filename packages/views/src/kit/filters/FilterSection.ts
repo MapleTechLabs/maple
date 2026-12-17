@@ -446,7 +446,8 @@ export const SingleCheckboxFilter = <M>(
 	h: Html.H<M>,
 	config: Readonly<{ title: string; isChecked: boolean; onToggle: M; count?: number | undefined }>,
 ) => {
-	const inputId = `filter-${config.title}`
+	// No spaces: `aria-labelledby` reads a space as the gap between two ids, and neither exists.
+	const inputId = `filter-${Str.replaceAll(/\s+/g, "-")(config.title)}`
 	return h.div.class("flex items-center gap-2 py-1.5").children(
 		...Checkbox(h, {
 			id: `${inputId}-checkbox`,

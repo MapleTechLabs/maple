@@ -16,6 +16,7 @@ vi.mock("./effect-utils", () => ({
 
 import {
 	fillServiceDetailPoints,
+	getCustomChartBreakdown,
 	getCustomChartTimeSeries,
 	getServiceDetailThroughputRefinement,
 	mergeExactThroughput,
@@ -111,6 +112,33 @@ describe("getCustomChartTimeSeries", () => {
 			const request = Arr.getUnsafe(Arr.getUnsafe(executeQueryEngineMock.mock.calls, 0), 1)
 			assert.strictEqual(request.query.filters.search, "timeout")
 			assert.strictEqual(request.query.filters.minSeverity, 13)
+		}).pipe(mockedWarehouse),
+	)
+})
+
+describe("getCustomChartBreakdown", () => {
+	beforeEach(() => {
+		executeQueryEngineMock.mockReset()
+		executeQueryEngineMock.mockImplementation(() =>
+			Effect.succeed({ result: { kind: "breakdown", source: "logs", data: [] } }),
+		)
+	})
+
+	it.effect("sends a logs breakdown's event names to the engine", () =>
+		Effect.gen(function* () {
+			yield* getCustomChartBreakdown({
+				data: {
+					source: "logs",
+					metric: "count",
+					groupBy: "service",
+					startTime: "2026-02-01 00:00:00",
+					endTime: "2026-02-01 01:00:00",
+					filters: { eventNames: ["cart.add"] },
+				},
+			})
+
+			const request = Arr.getUnsafe(Arr.getUnsafe(executeQueryEngineMock.mock.calls, 0), 1)
+			assert.deepStrictEqual(request.query.filters.eventNames, ["cart.add"])
 		}).pipe(mockedWarehouse),
 	)
 })

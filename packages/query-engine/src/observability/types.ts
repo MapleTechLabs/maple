@@ -218,6 +218,8 @@ export interface LogEntry {
 	readonly body: string
 	readonly traceId: string
 	readonly spanId: string
+	/** The record's OTel event name; only on a log search, and only when the record is an event. */
+	readonly eventName?: string
 	/** Every non-empty log attribute; only when the search asked for them. */
 	readonly attributes?: Readonly<Record<string, string>>
 	/** Every non-empty resource attribute, alongside `attributes`. */

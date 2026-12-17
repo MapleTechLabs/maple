@@ -26,6 +26,8 @@ describe("the logs hash", () => {
 			attributeFilters: [{ key: "http.route", value: "/pay", matchMode: "contains" }],
 			columns: ["http.route"],
 			minSeverity: 13,
+			eventNames: ["checkout.order.placed", "cart.item.added"],
+			eventsOnly: true,
 			search: "timeout",
 			traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
 			mode: "patterns",

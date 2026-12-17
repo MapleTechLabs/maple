@@ -2,7 +2,13 @@ import { LogSource } from "@maple/views/logs/log-source"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { toVolumeBuckets } from "@maple/views/logs/log-volume"
 import { getCustomChartTimeSeries } from "@maple/web-data/warehouse/custom-charts"
-import { getLogAttributeKeys, getLogsFacets, listLogs } from "@maple/web-data/warehouse/logs"
+import { EVENT_NAME_ATTRIBUTE } from "@maple/views/logs/log-fidelity"
+import {
+	getLogAttributeKeys,
+	getLogAttributeValues,
+	getLogsFacets,
+	listLogs,
+} from "@maple/web-data/warehouse/logs"
 import { getSpanHierarchy } from "@maple/web-data/warehouse/traces"
 import {
 	MapleApiV2Http,
@@ -32,7 +38,13 @@ export const LogSourceLive = Layer.effect(
 				run(
 					Effect.map(
 						listLogs({
-							data: { ...listLogsInput(filters), startTime, endTime, limit, cursor: cursor ?? undefined },
+							data: {
+								...listLogsInput(filters),
+								startTime,
+								endTime,
+								limit,
+								cursor: cursor ?? undefined,
+							},
 						}),
 						(response) => ({ logs: response.data, cursor: response.meta.cursor }),
 					),
@@ -40,8 +52,23 @@ export const LogSourceLive = Layer.effect(
 			logFacets: ({ filters, startTime, endTime }) =>
 				run(
 					Effect.map(
-						getLogsFacets({ data: { ...logsFacetsInput(filters), startTime, endTime } }),
-						(response) => response.data,
+						Effect.all(
+							[
+								getLogsFacets({ data: { ...logsFacetsInput(filters), startTime, endTime } }),
+								// The names an hourly rollup already holds; a failure costs the Event section only.
+								getLogAttributeValues({
+									data: { attributeKey: EVENT_NAME_ATTRIBUTE, startTime, endTime },
+								}).pipe(Effect.orElseSucceed(() => ({ data: [] }))),
+							],
+							{ concurrency: 2 },
+						),
+						([facets, eventNames]) => ({
+							...facets.data,
+							eventNames: Arr.map(eventNames.data, (row) => ({
+								name: row.attributeValue,
+								count: row.usageCount,
+							})),
+						}),
 					),
 				),
 			logVolume: ({ filters, startTime, endTime, bucketSeconds }) =>

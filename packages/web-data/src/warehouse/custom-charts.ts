@@ -248,6 +248,8 @@ const SharedFiltersSchema = Schema.Struct({
 	minSeverity: Schema.optional(
 		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(255)),
 	),
+	// Logs-source only: exact OTel event names, as the /logs rail picks them.
+	eventNames: Schema.optional(Schema.Array(Schema.String)),
 	deploymentEnvMatchMode: Schema.optional(Schema.Literal("contains")),
 	namespaceMatchMode: Schema.optional(Schema.Literal("contains")),
 	metricName: Schema.optional(MetricName),
@@ -385,6 +387,7 @@ function buildTimeseriesQuerySpec(data: CustomChartTimeSeriesDecoded): QuerySpec
 				traceId: data.filters?.traceId,
 				search: data.filters?.search,
 				minSeverity: data.filters?.minSeverity,
+				eventNames: data.filters?.eventNames,
 				attributeFilters: data.filters?.attributeFilters,
 				resourceAttributeFilters: data.filters?.resourceAttributeFilters,
 			},
@@ -548,6 +551,7 @@ function buildBreakdownQuerySpec(data: CustomChartBreakdownDecoded): QuerySpec |
 				serviceName: data.filters?.serviceName,
 				severity: data.filters?.severity,
 				environments: data.filters?.environments,
+				eventNames: data.filters?.eventNames,
 			},
 			limit: data.limit,
 		}

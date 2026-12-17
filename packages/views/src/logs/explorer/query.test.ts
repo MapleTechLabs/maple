@@ -70,3 +70,47 @@ describe("the severity floor", () => {
 		expect(withSeverityFloor(other, 13)).toEqual({ ...other, minSeverity: 13 })
 	})
 })
+
+describe("event names and the events view", () => {
+	it("an event name pick filters the stream and the histogram, and never the facets", () => {
+		const query = { eventNames: ["checkout.order.placed"] }
+		expect(listFiltersOf(query, null).eventNames).toEqual(["checkout.order.placed"])
+		expect(volumeFiltersOf(query, null).eventNames).toEqual(["checkout.order.placed"])
+		expect(facetFiltersOf(query, null).eventNames).toBeUndefined()
+	})
+
+	it("the events view asks for records that carry an event name, beside the other attribute filters", () => {
+		expect(listFiltersOf({ eventsOnly: true }, null).attributeFilters).toEqual([
+			{ key: "event.name", mode: "exists" },
+		])
+		expect(
+			listFiltersOf({ eventsOnly: true, attrs: ["log:http.route=/pay"] }, null).attributeFilters,
+		).toEqual([
+			{ key: "http.route", value: "/pay", mode: "equals" },
+			{ key: "event.name", mode: "exists" },
+		])
+		// Off, the request carries no attribute filter of its own.
+		expect(listFiltersOf({}, null).attributeFilters).toBeUndefined()
+		// The facets count the same records the stream lists, as under the equal attribute filter.
+		expect(facetFiltersOf({ eventsOnly: true }, null).attributeFilters).toEqual([
+			{ key: "event.name", mode: "exists" },
+		])
+		expect(facetFiltersOf({}, null).attributeFilters).toBeUndefined()
+	})
+
+	it("each is one removable chip and counts as one filter", () => {
+		const query = { eventNames: ["a.b", "c.d"], eventsOnly: true }
+		expect(activeFilterCount(query)).toBe(2)
+		expect(hasActiveFilters({ eventsOnly: true })).toBe(true)
+		const chips = logFilterChips(query)
+		expect(chips).toEqual([
+			{ param: "eventNames", label: "Event", values: ["a.b", "c.d"], negated: false },
+			{ param: "eventsOnly", label: "Event name", values: [], negated: false, operator: "exists" },
+		])
+		expect(withoutChips(query, [chips[1]!])).toMatchObject({
+			eventNames: ["a.b", "c.d"],
+			eventsOnly: undefined,
+		})
+		expect(withoutChips(query, [chips[0]!])).toMatchObject({ eventNames: undefined, eventsOnly: true })
+	})
+})

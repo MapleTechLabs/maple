@@ -322,6 +322,22 @@ export const InspectSpanOutput = Schema.Struct({
 	scope: Schema.optionalKey(Schema.Struct({ name: Schema.String, version: Schema.String })),
 	/** Spans this stored span stands for, when it was sampled (above 1). */
 	sampleRate: Schema.optionalKey(Schema.Number),
+	/**
+	 * The span's OTLP flags as stored: W3C trace flags in the low byte, the parent's remoteness
+	 * in bits 8 and 9. Absent on a span stored before flags were recorded: unknown, not 0.
+	 */
+	flags: Schema.optionalKey(Schema.Number),
+	/** The W3C sampled flag. Absent when `flags` is absent or 0 (an SDK that reports no flags). */
+	sampledFlag: Schema.optionalKey(Schema.Boolean),
+	/** Whether the parent span ran in another process. Absent unless the SDK recorded it. */
+	parentIsRemote: Schema.optionalKey(Schema.Boolean),
+	/**
+	 * Attributes, events and links the SDK dropped at its limits. 0 is none dropped; each is
+	 * absent on a span stored before the counts were recorded, which is unknown.
+	 */
+	droppedAttributesCount: Schema.optionalKey(Schema.Number),
+	droppedEventsCount: Schema.optionalKey(Schema.Number),
+	droppedLinksCount: Schema.optionalKey(Schema.Number),
 	/** Where the span ran, when its resource names a pod, container, node or host. */
 	infra: Schema.optionalKey(Schema.Array(SpanInfraTarget)),
 	/** Present for AI agent spans. */
@@ -339,6 +355,8 @@ export const LogEntryRow = Schema.Struct({
 	body: Schema.String,
 	traceId: Schema.optionalKey(Schema.String),
 	spanId: Schema.optionalKey(Schema.String),
+	/** The record's OTel event name, when it is an event; absent on an ordinary log. */
+	eventName: Schema.optionalKey(Schema.String),
 	/** Cause-bearing log attributes (`log.error`, `error.*`, `exception.*`), when present. */
 	keyAttributes: Schema.optionalKey(StringMap),
 	/** With `include_attributes`: every non-empty attribute of the log record, and of its resource. */

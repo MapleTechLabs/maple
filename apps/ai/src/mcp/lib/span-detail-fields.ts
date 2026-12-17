@@ -5,7 +5,7 @@
  */
 import type { InspectSpanOutput } from "@maple/domain/mcp-outputs"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
-import type { LinkedFromResult, SpanDetailResult } from "@maple/query-engine/observability"
+import { spanFlagsHex, type LinkedFromResult, type SpanDetailResult } from "@maple/query-engine/observability"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from "effect"
 import { formatDurationFromMs, untrustedText } from "./format"
 import { doc, type DocBlock, type NextCall } from "./tool-doc"
@@ -106,6 +106,33 @@ export const boundSpanLinks = (
 		...boundAttributes(link.attributes, MAX_LINK_ATTRIBUTES, MAX_LINK_ATTRIBUTE_CHARS),
 	})),
 })
+
+/** "0x301: W3C sampled flag set, parent span ran in another process". Nothing for flags that say nothing. */
+export const flagsText = (output: Output): string | undefined => {
+	if (output.flags === undefined || output.sampledFlag === undefined) return undefined
+	const parts = [
+		output.sampledFlag
+			? "W3C sampled flag set"
+			: "W3C sampled flag clear (services that follow the flag may have left their part of the trace out)",
+		...(output.parentIsRemote === true ? ["parent span ran in another process"] : []),
+	]
+	return `${spanFlagsHex(output.flags)}: ${Arr.join(parts, ", ")}`
+}
+
+const dropped = (count: number | undefined, singular: string): ReadonlyArray<string> =>
+	count === undefined || count <= 0 ? [] : [`${count} ${count === 1 ? singular : `${singular}s`}`]
+
+/** "12 attributes, 3 events, 1 link" for a span its SDK truncated; nothing when none or unknown. */
+export const droppedText = (output: Output): string | undefined => {
+	const parts = [
+		...dropped(output.droppedAttributesCount, "attribute"),
+		...dropped(output.droppedEventsCount, "event"),
+		...dropped(output.droppedLinksCount, "link"),
+	]
+	return parts.length === 0
+		? undefined
+		: `${Arr.join(parts, ", ")} (the SDK cut them at its limits, so what is listed here is incomplete)`
+}
 
 const named = (resource: Attributes, key: string): Option.Option<string> =>
 	Option.filter(Rec.get(resource, key), (name) => name !== "" && name.length <= MAX_ENTITY_NAME_CHARS)
