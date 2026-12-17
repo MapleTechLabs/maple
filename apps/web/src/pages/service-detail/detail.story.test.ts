@@ -1193,11 +1193,29 @@ describe("service detail, Runtime card", () => {
 		ok(
 			Effect.gen(function* () {
 				const s = yield* ON(GO)
+				const notice = Locator.text("Couldn't refresh runtime metrics. Showing previous results.")
+				s.expect(notice).toBeAbsent()
 				s.loadFailed("runtimeMetrics", toLoadFailure("boom"))
 				s.expect(Locator.text("Go 1.25.4")).toExist()
 				s.expect(Locator.text("Goroutines")).toExist()
 				s.expect(Locator.text("240")).toExist()
 				s.expect(TEMPLATE_LINK).toExist()
+				// The kept numbers are marked as the earlier read.
+				s.expect(notice).toExist()
+			}),
+		))
+
+	it("under an environment filter the card says it covers all environments", () =>
+		ok(
+			Effect.gen(function* () {
+				const results = { overview: OVERVIEW, runtimeMetrics: GO }
+				const filtered = yield* drawn({ environments: ["production"] }, results, {
+					serviceName: "checkout-api",
+				})
+				filtered.expect(Locator.text("Go 1.25.4 · all environments")).toExist()
+				const plain = yield* ON(GO)
+				plain.expect(Locator.text("Go 1.25.4")).toExist()
+				plain.expect(Locator.text("all environments", { exact: false })).toBeAbsent()
 			}),
 		))
 

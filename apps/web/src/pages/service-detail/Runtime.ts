@@ -36,15 +36,23 @@ const columnsFor = (tiles: number): StatRailColumns => (tiles >= 3 ? 3 : 2)
  * Nothing until the read answers and nothing for a service whose runtime is unknown. A known
  * runtime that sends no runtime metrics gets one line saying what would send them; one that sends
  * them with no point in the window, or sends none the card charts, gets a line saying so. A
- * failed reload keeps the last read on screen, as the page's other cards do.
+ * failed reload keeps the last read on screen under a notice, as the page's other cards do.
  */
-export const runtimePanel = (h: H, model: Detail) => {
+export const runtimePanel = (h: H, model: Detail, envFilterActive: boolean) => {
 	const card = runtimeCardOf(Option.getOrUndefined(AsyncData.getData(model.runtimeMetrics)))
 	if (card === null) return null
 	const panel = Panel(h, { className: refreshingClass(AsyncData.isRefreshing(model.runtimeMetrics)) })
+	// The read has no environment to filter on: under the page's filter the card says what it covers.
+	const scope = envFilterActive ? `${card.scope} · all environments` : card.scope
+	// A failed reload keeps the last read: say the numbers are the earlier ones.
+	const stale = AsyncData.isStale(model.runtimeMetrics)
+		? Typography(h, { size: "xs", tone: "muted", as: "p", className: "px-4 pt-3" }).children(
+				"Couldn't refresh runtime metrics. Showing previous results.",
+			)
+		: null
 	const header = PanelHeader(h, {
 		title: "Runtime",
-		scope: Typography(h, { size: "2xs", tone: "subtle" }).children(card.scope),
+		scope: Typography(h, { size: "2xs", tone: "subtle" }).children(scope),
 		action: TextLink(h, {
 			size: "xs",
 			href: hrefOf(AppRoute.DashboardsTemplates({ search: { template: card.templateId } })),
@@ -53,6 +61,7 @@ export const runtimePanel = (h: H, model: Detail) => {
 	if (card.kind !== "series") {
 		return panel.children(
 			header,
+			stale,
 			PanelBody(h, "px-4 py-3").children(
 				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 					lineOf(card, model.serviceName),
@@ -62,6 +71,7 @@ export const runtimePanel = (h: H, model: Detail) => {
 	}
 	return panel.children(
 		header,
+		stale,
 		// The panel is the frame: the rail inside it drops its own border and corners.
 		StatRail(h, {
 			columns: columnsFor(card.tiles.length),

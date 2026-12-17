@@ -174,7 +174,7 @@ export const overviewTab = (h: H, model: Detail) => {
 		),
 		topOperationsPanel(h, model, model.themeColors),
 		// A row of its own: at half width a tile is too narrow for the rail to draw its trend.
-		runtimePanel(h, model),
+		runtimePanel(h, model, envFilterActive),
 		sideCards.length <= 1 ? (sideCards[0] ?? null) : Grid(h, { lg: 2, gap: "3" }).children(sideCards),
 		DeployPeek(h, model, deploys),
 	)
