@@ -141,6 +141,7 @@ export const chatTransport: EffectTransport<Config> = {
 							: `Delivered to ${posted.connectorName} #${input.config.channelName}`,
 					providerReference: posted.messageId,
 					responseCode: null,
+					...(posted.messageId === null ? { skipped: true as const } : undefined),
 				})),
 			),
 }

@@ -206,8 +206,9 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					.pipe(Effect.timeoutOption(NOTIFY_SEND_TIMEOUT))
 				// No answer in time: the claim runs out and a later pass sends it again under the same key.
 				if (Option.isNone(answer)) return REFUSED
-				const { delivered, failed } = answer.value
-				if (delivered === 0) return failed === 0 ? NOT_SENT : REFUSED
+				const { delivered, failed, skipped } = answer.value
+				// A destination that chose to send nothing did not take it: with no other, it stays unsent.
+				if (Num.subtract(delivered, skipped ?? 0) === 0) return failed === 0 ? NOT_SENT : REFUSED
 				const now = yield* Clock.currentTimeMillis
 				// While a destination still refuses, the claim stays and a later pass tries that one
 				// again: the send ledger answers for the ones that already took it.

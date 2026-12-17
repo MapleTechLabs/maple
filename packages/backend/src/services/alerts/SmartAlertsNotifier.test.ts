@@ -77,6 +77,8 @@ interface HarnessState {
 	/** The time a send finishes at, for a destination that is slow to answer. */
 	sendEndsAtMs: number | null
 	hanging: boolean
+	/** Every destination answers that it sends nothing, as a chat workspace with alerts off does. */
+	skipping: boolean
 }
 
 const NOTHING = { sent: 0, failed: 0, expired: 0 }
@@ -84,7 +86,12 @@ const NOTHING = { sent: 0, failed: 0, expired: 0 }
 /** The notifier over a dispatcher that records each send and answers as `state` says. */
 const makeHarness = () => {
 	const sent: Sent[] = []
-	const state: HarnessState = { refusing: 0, sendEndsAtMs: null, hanging: false }
+	const state: HarnessState = {
+		refusing: 0,
+		sendEndsAtMs: null,
+		hanging: false,
+		skipping: false,
+	}
 	const dispatcher = Layer.succeed(NotificationDispatcher, {
 		dispatch: (_orgId, destinationIds, request) =>
 			Effect.gen(function* () {
@@ -92,7 +99,12 @@ const makeHarness = () => {
 				if (state.hanging) return yield* Effect.never
 				if (state.sendEndsAtMs !== null) yield* TestClock.setTime(state.sendEndsAtMs)
 				const failed = state.refusing === "all" ? destinationIds.length : state.refusing
-				return { delivered: destinationIds.length - failed, failed, destinations: [] }
+				return {
+					delivered: destinationIds.length - failed,
+					failed,
+					...(state.skipping ? { skipped: destinationIds.length - failed } : undefined),
+					destinations: [],
+				}
 			}),
 	})
 	const base = Layer.mergeAll(createTestDb(trackedDbs).layer, Env.layer.pipe(Layer.provide(testConfig())))
@@ -341,6 +353,30 @@ describe("SmartAlertsNotifier", () => {
 				Arr.map(Arr.drop(sent, 12), (call) => call.request.ruleName),
 				"Smart Alerts page for fresh",
 			)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("leaves a decision unsent while its only destination chooses to send nothing", () => {
+		const { sent, state, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(CHANNEL, "Channel")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, {
+				pageDestinationIds: [],
+				warningDestinationIds: [CHANNEL],
+			})
+			yield* reportEvents()
+			const notifier = yield* SmartAlertsNotifier
+			state.skipping = true
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
+			assert.strictEqual(sent.length, 1)
+			assert.deepStrictEqual(yield* notifiedKinds, [])
+			// Its switch is turned on: the warning goes out on a later report.
+			state.skipping = false
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 1 })
+			assert.deepStrictEqual(yield* notifiedKinds, ["warn"])
 		}).pipe(Effect.provide(layer))
 	})
 
