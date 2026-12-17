@@ -6,6 +6,7 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatDurationFromMs, formatNumber, toSecondTimestamp, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
+import { genAiCell, rowsExtent, traceGenAi, withTraceGenAi } from "../lib/trace-genai"
 import { Number as Num, Effect, Option, Schema, Array as Arr } from "effect"
 import {
 	MAX_ANY_SPAN_FILTERS,
@@ -153,7 +154,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 	server.define({
 		name: "search_traces",
 		title: "Search Traces",
-		description: `Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. By default one row per trace comes back and every filter but \`any_span_filters\` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. \`any_span_filters\` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With \`span_name\` or \`span_level=true\`, unless \`root_only=true\`, every span is searched, each row is a matching span, and those filters apply to that span; \`any_span_filters\` is not available there. Each row has the full trace id and start time, and its span id except in a search by a size parameter, whose rows name no span (inspect_trace lists the trace's spans); pass the start as inspect_trace \`timestamp\`. There is no free-text search: log text is search_logs. Each trace row has \`spanCount\`, and \`rootless: true\` when no root span is among them: what the trace index holds for the trace ${TRACE_SIZE_REACH}, not the whole trace, so a trace that reaches further out can read short or without its root, and a trace the index holds no count for has neither, except in a search by a size parameter, whose rows are counted from the spans read in that reach. \`min_span_count\`, \`max_span_count\`, \`root\` and \`sort=span_count\` search by those: they cover at most ${TRACE_SIZE_MAX_HOURS} hours and combine with \`service\` only. A span count bound, \`root=missing\` and \`sort=span_count\` judge only the traces the index holds measures for: a trace indexed before the measures existed cannot be assessed and is left out, and widening the window does not add measures to it, so an empty result means none found among the measured traces. A rootless row of such a search describes the earliest span stored in that reach; in any other search it is the matching entry span, which may start after an earlier span of the trace. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.`,
+		description: `Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. By default one row per trace comes back and every filter but \`any_span_filters\` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. \`any_span_filters\` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With \`span_name\` or \`span_level=true\`, unless \`root_only=true\`, every span is searched, each row is a matching span, and those filters apply to that span; \`any_span_filters\` is not available there. Each row has the full trace id and start time, and its span id except in a search by a size parameter, whose rows name no span (inspect_trace lists the trace's spans); pass the start as inspect_trace \`timestamp\`. There is no free-text search: log text is search_logs. Each trace row has \`spanCount\`, and \`rootless: true\` when no root span is among them: what the trace index holds for the trace ${TRACE_SIZE_REACH}, not the whole trace, so a trace that reaches further out can read short or without its root, and a trace the index holds no count for has neither, except in a search by a size parameter, whose rows are counted from the spans read in that reach. \`min_span_count\`, \`max_span_count\`, \`root\` and \`sort=span_count\` search by those: they cover at most ${TRACE_SIZE_MAX_HOURS} hours and combine with \`service\` only. A span count bound, \`root=missing\` and \`sort=span_count\` judge only the traces the index holds measures for: a trace indexed before the measures existed cannot be assessed and is left out, and widening the window does not add measures to it, so an empty result means none found among the measured traces. A rootless row of such a search describes the earliest span stored in that reach; in any other search it is the matching entry span, which may start after an earlier span of the trace. A trace row whose trace holds GenAI spans also has \`genAi\`: the models it ran on, its model calls, input, output and total tokens, and its cost in USD as the instrumentation priced the calls (0 when none reported one); a trace with no GenAI span has no \`genAi\`. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.`,
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(
@@ -312,6 +313,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						durationMs: row.durationMs,
 						spanCount: row.spanCount,
 						...(row.rootless ? { rootless: true } : undefined),
+						...(row.genAi === undefined ? undefined : { genAi: row.genAi }),
 						services: row.services,
 						hasError: row.hasError,
 						startTime: row.startTime,
@@ -497,6 +499,13 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						Arr.map(spans, (s) => s.traceId),
 						window,
 					)
+			// And one of the GenAI span index: empty for a page with no GenAI trace.
+			const genAi = spanLevel
+				? {}
+				: yield* traceGenAi(
+						Arr.map(spans, (s) => s.traceId),
+						rowsExtent(window, spans),
+					)
 			const hasMore = result.pagination.hasMore
 			const nextOffset = result.pagination.nextOffset ?? Num.sum(params.offset, spans.length)
 			const emptyHints =
@@ -523,18 +532,21 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				},
 				// The row reads one span of its trace; the span count and root state come from the index.
 				traces: Arr.map(spans, (s) =>
-					withTraceSize(
-						{
-							traceId: s.traceId,
-							...(s.spanId ? { spanId: s.spanId } : undefined),
-							rootSpanName: s.spanName,
-							durationMs: s.durationMs,
-							services: [s.serviceName],
-							hasError: s.statusCode === "Error",
-							...(s.timestamp ? { startTime: s.timestamp } : undefined),
-							resourceAttributes: s.resourceAttributes,
-						},
-						sizes,
+					withTraceGenAi(
+						withTraceSize(
+							{
+								traceId: s.traceId,
+								...(s.spanId ? { spanId: s.spanId } : undefined),
+								rootSpanName: s.spanName,
+								durationMs: s.durationMs,
+								services: [s.serviceName],
+								hasError: s.statusCode === "Error",
+								...(s.timestamp ? { startTime: s.timestamp } : undefined),
+								resourceAttributes: s.resourceAttributes,
+							},
+							sizes,
+						),
+						genAi,
 					),
 				),
 				filters: {
@@ -639,6 +651,8 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				],
 			]
 			const title = output.spanLevel ? "Matching Spans" : "Traces"
+			// The GenAI column is drawn only for a page that holds a GenAI trace.
+			const showGenAi = Arr.some(output.traces, (t) => t.genAi !== undefined)
 			const nextOffset = pagination?.nextOffset
 			const notices: string[] = []
 			if (output.coveredFrom !== undefined)
@@ -714,7 +728,16 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 								]),
 							)
 						: doc.table(
-								["Start", "Trace ID", "Root Span", "Duration", "Spans", "Service", "Error"],
+								[
+									"Start",
+									"Trace ID",
+									"Root Span",
+									"Duration",
+									"Spans",
+									"Service",
+									"Error",
+									...(showGenAi ? ["GenAI"] : []),
+								],
 								Arr.map(output.traces, (t) => [
 									startCell(t.startTime),
 									t.traceId,
@@ -723,6 +746,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 									spanCountCell(t.spanCount),
 									Arr.join(t.services, ", "),
 									t.hasError ? "Yes" : "",
+									...(showGenAi ? [genAiCell(t.genAi)] : []),
 								]),
 							),
 				],

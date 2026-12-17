@@ -25,13 +25,15 @@ export { MIN_SAMPLED_RATE, inspectTrace, isRedundantTreeAttribute } from "./insp
 export { locateTrace } from "./locate-trace"
 export { spanDetail, type SpanDetailInput, type SpanDetailResult } from "./span-detail"
 // The agent tools decode a span's flags the way the span panel does.
-export { spanFidelity, spanFlagBits, spanFlagsHex } from "@maple/query-client"
+export { genAiModelLabel, spanFidelity, spanFlagBits, spanFlagsHex } from "@maple/query-client"
 export { linkedFrom, type LinkedFromInput, type LinkedFromResult, type LinkingSpan } from "./linked-from"
 export {
 	traceIndexMeasures,
 	type TraceIndexMeasure,
 	type TraceIndexMeasuresInput,
 } from "./trace-index-measures"
+export { traceGenAiMeasures, type TraceGenAiMeasuresInput } from "./trace-genai-measures"
+export type { TraceGenAiMeasure } from "../ch/queries/trace-genai"
 export {
 	freshnessRow,
 	INGEST_FRESHNESS_MAX_HOURS,

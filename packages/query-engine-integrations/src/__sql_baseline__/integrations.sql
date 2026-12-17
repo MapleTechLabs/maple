@@ -1,3 +1,48 @@
+-- builder:ai-content-events:aiLogContentEventsQuery:default
+SELECT
+          logs.TraceId AS traceId,
+          logs.SpanId AS spanId,
+          logs.LogAttributes['event.name'] AS name,
+          logs.Body AS body,
+          logs.LogAttributes AS attributes,
+          toString(logs.Timestamp) AS timestamp
+        FROM logs
+        WHERE logs.OrgId = 'org_sql_catalog'
+          AND logs.Timestamp >= '2026-01-01 10:30:00'
+          AND logs.Timestamp <= '2026-01-03 14:15:00'
+          AND logs.TraceId IN ('7f3a4b5c6d7e8f901234567890abcdef')
+          AND logs.SpanId IN ('00000000000007d0')
+          AND concat(logs.TraceId, ':', logs.SpanId) IN ('7f3a4b5c6d7e8f901234567890abcdef:00000000000007d0')
+          AND logs.LogAttributes['event.name'] LIKE 'gen_ai.%'
+        ORDER BY timestamp ASC
+        LIMIT 4000
+        FORMAT JSON
+
+-- builder:ai-content-events:aiSpanContentEventsQuery:default
+SELECT
+          traces.TraceId AS traceId,
+          traces.SpanId AS spanId,
+          arrayFilter(n -> startsWith(n, 'gen_ai.'), EventsName) AS eventsName,
+          arrayFilter((a, n) -> startsWith(n, 'gen_ai.'), EventsAttributes, EventsName) AS eventsAttributes
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN ('7f3a4b5c6d7e8f901234567890abcdef')
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64('2026-01-01 10:30:00', 9))
+          AND trace_index.Bucket <= toDateTime64('2026-01-03 14:15:00', 9))
+          AND traces.SpanId IN ('00000000000007d0')
+          AND concat(traces.TraceId, ':', traces.SpanId) IN ('7f3a4b5c6d7e8f901234567890abcdef:00000000000007d0')
+          AND arrayExists(n -> startsWith(n, 'gen_ai.'), EventsName)
+        LIMIT 1
+        FORMAT JSON
+
 -- builder:ai-sessions:aiResponseSpansQuery:byResponses
 SELECT
           ai_trace_index.ResponseId AS responseId,
@@ -409,7 +454,7 @@ SELECT
         FROM (SELECT
           facet_traces.traceId AS traceId,
           facet_traces.rawSessionId AS rawSessionId,
-          arrayJoin(arrayConcat(arrayMap(n -> tuple('vendor', toString(n)), vendors), arrayMap(n -> tuple('service', toString(n)), services), arrayMap(n -> tuple('environment', toString(n)), environments), arrayMap(n -> tuple('model', toString(n)), models), arrayMap(n -> tuple('agent', toString(n)), agents), arrayMap(n -> tuple('tool', toString(n)), tools))) AS facet
+          arrayJoin(arrayConcat(arrayMap(n -> tuple('vendor', toString(n)), vendors), arrayMap(n -> tuple('service', toString(n)), services), arrayMap(n -> tuple('environment', toString(n)), environments), arrayMap(n -> tuple('model', toString(n)), models), arrayMap(n -> tuple('agent', toString(n)), agents), arrayMap(n -> tuple('tool', toString(n)), tools), arrayMap(n -> tuple('provider', toString(n)), providers), arrayMap(n -> tuple('operation', toString(n)), operations))) AS facet
         FROM (SELECT
           ai_trace_index.TraceId AS traceId,
           max(ai_trace_index.SessionId) AS rawSessionId,
@@ -418,7 +463,49 @@ SELECT
           groupUniqArrayIf(20)(ai_trace_index.DeploymentEnv, ai_trace_index.DeploymentEnv != '') AS environments,
           groupUniqArrayIf(20)(ai_trace_index.Model, ai_trace_index.Model != '') AS models,
           groupUniqArrayIf(20)(ai_trace_index.AgentName, ai_trace_index.AgentName != '') AS agents,
-          groupUniqArrayIf(20)(ai_trace_index.ToolName, ai_trace_index.ToolName != '') AS tools
+          groupUniqArrayIf(20)(ai_trace_index.ToolName, ai_trace_index.ToolName != '') AS tools,
+          groupUniqArrayIf(20)(ai_trace_index.Provider, ai_trace_index.Provider != '') AS providers,
+          groupUniqArrayIf(20)(ai_trace_index.Operation, ai_trace_index.Operation != '') AS operations
+        FROM ai_trace_index
+        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
+          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
+          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
+        GROUP BY traceId
+        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0) AS facet_traces) AS facet_entries
+        GROUP BY facetType, name) AS facet_counts) AS facet_ranked
+        WHERE facet_ranked.facetRank <= 50
+        ORDER BY facetType ASC, count DESC, name ASC
+        FORMAT JSON
+
+-- builder:ai-sessions:aiSessionFacetsQuery:without-provider-operation
+SELECT
+          facet_ranked.name AS name,
+          facet_ranked.count AS count,
+          facet_ranked.facetType AS facetType
+        FROM (SELECT
+          facet_counts.name AS name,
+          facet_counts.count AS count,
+          facet_counts.facetType AS facetType,
+          row_number() OVER (PARTITION BY facet_counts.facetType ORDER BY facet_counts.count DESC, facet_counts.name ASC) AS facetRank
+        FROM (SELECT
+          tupleElement(facet, 2) AS name,
+          uniqExact(if(facet_entries.rawSessionId = '', concat('trace:', facet_entries.traceId), facet_entries.rawSessionId)) AS count,
+          tupleElement(facet, 1) AS facetType
+        FROM (SELECT
+          facet_traces.traceId AS traceId,
+          facet_traces.rawSessionId AS rawSessionId,
+          arrayJoin(arrayConcat(arrayMap(n -> tuple('vendor', toString(n)), vendors), arrayMap(n -> tuple('service', toString(n)), services), arrayMap(n -> tuple('environment', toString(n)), environments), arrayMap(n -> tuple('model', toString(n)), models), arrayMap(n -> tuple('agent', toString(n)), agents), arrayMap(n -> tuple('tool', toString(n)), tools), arrayMap(n -> tuple('provider', toString(n)), providers), arrayMap(n -> tuple('operation', toString(n)), operations))) AS facet
+        FROM (SELECT
+          ai_trace_index.TraceId AS traceId,
+          max(ai_trace_index.SessionId) AS rawSessionId,
+          groupUniqArrayIf(20)(ai_trace_index.VendorId, ai_trace_index.VendorId != '') AS vendors,
+          groupUniqArrayIf(20)(ai_trace_index.ServiceName, ai_trace_index.ServiceName != '') AS services,
+          groupUniqArrayIf(20)(ai_trace_index.DeploymentEnv, ai_trace_index.DeploymentEnv != '') AS environments,
+          groupUniqArrayIf(20)(ai_trace_index.Model, ai_trace_index.Model != '') AS models,
+          groupUniqArrayIf(20)(ai_trace_index.AgentName, ai_trace_index.AgentName != '') AS agents,
+          groupUniqArrayIf(20)(ai_trace_index.ToolName, ai_trace_index.ToolName != '') AS tools,
+          emptyArrayString() AS providers,
+          emptyArrayString() AS operations
         FROM ai_trace_index
         WHERE ai_trace_index.OrgId = 'org_sql_catalog'
           AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
@@ -734,6 +821,103 @@ SELECT
         ORDER BY agentStart DESC, sessionId ASC
         LIMIT 25
         OFFSET 25) AS ranked_sessions) AS netted_sessions
+        ORDER BY agentStart DESC, sessionId ASC
+        FORMAT JSON
+
+-- builder:ai-sessions:aiSessionPageQuery:provider-operation
+SELECT
+          netted_sessions.sessionId AS sessionId,
+          netted_sessions.vendorId AS vendorId,
+          netted_sessions.vendorVersion AS vendorVersion,
+          netted_sessions.agentStart AS agentStart,
+          netted_sessions.agentEnd AS agentEnd,
+          netted_sessions.traceCount AS traceCount,
+          netted_sessions.spanCount AS spanCount,
+          netted_sessions.serviceNames AS serviceNames,
+          netted_sessions.models AS models,
+          netted_sessions.agentNames AS agentNames,
+          netted_sessions.firstAgentName AS firstAgentName,
+          netted_sessions.toolCalls AS toolCalls,
+          netted_sessions.errorAgentSpans AS errorAgentSpans,
+          netted_sessions.toolErrors AS toolErrors,
+          netted_sessions.turnErrors AS turnErrors,
+          netted_sessions.agentDurationMs AS agentDurationMs,
+          toFloat64(arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 2)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, toFloat64(n.2)), arrayFilter(n -> n.1 != '', netted)))))) AS llmCalls,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 3)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.3), arrayFilter(n -> n.1 != '', netted))))) AS totalTokens,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 4)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.4), arrayFilter(n -> n.1 != '', netted))))) AS cost,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 5)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.5), arrayFilter(n -> n.1 != '', netted))))) AS inputTokens,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 6)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.6), arrayFilter(n -> n.1 != '', netted))))) AS cacheReadTokens,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 7)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.7), arrayFilter(n -> n.1 != '', netted))))) AS cacheWriteTokens,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 8)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.8), arrayFilter(n -> n.1 != '', netted))))) AS outputTokens,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 9)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.9), arrayFilter(n -> n.1 != '', netted))))) AS reasoningTokens
+        FROM (SELECT
+          ranked_sessions.sessionId AS sessionId,
+          ranked_sessions.vendorId AS vendorId,
+          ranked_sessions.vendorVersion AS vendorVersion,
+          ranked_sessions.agentStart AS agentStart,
+          ranked_sessions.agentEnd AS agentEnd,
+          ranked_sessions.traceCount AS traceCount,
+          ranked_sessions.spanCount AS spanCount,
+          ranked_sessions.serviceNames AS serviceNames,
+          ranked_sessions.models AS models,
+          ranked_sessions.agentNames AS agentNames,
+          ranked_sessions.firstAgentName AS firstAgentName,
+          ranked_sessions.toolCalls AS toolCalls,
+          ranked_sessions.errorAgentSpans AS errorAgentSpans,
+          ranked_sessions.toolErrors AS toolErrors,
+          ranked_sessions.turnErrors AS turnErrors,
+          ranked_sessions.agentDurationMs AS agentDurationMs,
+          arrayMap(charged -> arrayMap((r, own, tokenAncestor, costAncestor, parent) -> tuple(r.5, r.6 = 1 AND if((r.3 > 0 OR r.4 > 0), greatest(0., r.3 - own.1) > 0 OR greatest(0., r.4 - own.2) > 0, tokenAncestor.8 = 0 AND costAncestor.8 = 0 AND parent.8 = 0), greatest(0., r.3 - own.1), greatest(0., r.4 - own.2), greatest(0., r.7 - own.3), greatest(0., r.8 - own.4), greatest(0., r.9 - own.5), greatest(0., r.10 - own.6), greatest(0., r.11 - own.7)), reporters, arraySlice(charged, 0 * length(reporters) + 1, length(reporters)), arraySlice(charged, 1 * length(reporters) + 1, length(reporters)), arraySlice(charged, 2 * length(reporters) + 1, length(reporters)), arraySlice(charged, 3 * length(reporters) + 1, length(reporters))), [arrayMap(entries -> arrayMap(sorted -> tupleElement(arraySort(f -> f.3, arrayFilter(f -> f.2 = 1, arrayZip(arrayFill((v, first) -> first = 1, tupleElement(tupleElement(sorted, 1), 3), arrayEnumerateUniq(tupleElement(tupleElement(sorted, 1), 1))), tupleElement(tupleElement(sorted, 1), 2), tupleElement(sorted, 2)))), 1), [arraySort(e -> (e.1.1, e.1.2), arrayZip(entries, arrayEnumerate(entries)))])[1], [arrayConcat(arrayMap(t -> (t.1, 0, t.2), arrayMap(claims -> arrayZip(claims.1, arrayZip(claims.2, claims.3, claims.4, claims.5, claims.6, claims.7, claims.8, claims.9)), [arrayReduce('sumMap', arrayMap(r -> [r.12, r.13, r.1], reporters), arrayMap(r -> [r.3, 0., 0.], reporters), arrayMap(r -> [0., r.4, 0.], reporters), arrayMap(r -> [r.7, 0., 0.], reporters), arrayMap(r -> [r.8, 0., 0.], reporters), arrayMap(r -> [r.9, 0., 0.], reporters), arrayMap(r -> [r.10, 0., 0.], reporters), arrayMap(r -> [r.11, 0., 0.], reporters), arrayMap(r -> [0., 0., 1.], reporters))])[1]), arrayMap(k -> (k, 1, (0., 0., 0., 0., 0., 0., 0., 0.)), arrayConcat(tupleElement(reporters, 1), tupleElement(reporters, 12), tupleElement(reporters, 13), tupleElement(reporters, 2))))])[1]])[1] AS netted
+        FROM (SELECT
+          if(index_traces.rawSessionId = '', concat('trace:', index_traces.traceId), index_traces.rawSessionId) AS sessionId,
+          toString(min(index_traces.traceAgentStart)) AS agentStart,
+          toString(fromUnixTimestamp64Nano(max(index_traces.traceAgentEndNanos))) AS agentEnd,
+          sum(index_traces.toolCalls) AS toolCalls,
+          sum(index_traces.errorAgentSpans) AS errorAgentSpans,
+          intDiv(max(index_traces.traceAgentEndNanos) - toUnixTimestamp64Nano(min(index_traces.traceAgentStart)), 1000000) AS agentDurationMs,
+          argMin(index_traces.vendorId, index_traces.vendorAt) AS vendorId,
+          argMin(index_traces.vendorVersion, index_traces.vendorAt) AS vendorVersion,
+          count() AS traceCount,
+          sum(index_traces.agentSpanCount) AS spanCount,
+          groupUniqArrayArray(index_traces.serviceNames) AS serviceNames,
+          groupUniqArrayArray(index_traces.models) AS models,
+          groupUniqArrayArray(index_traces.agentNames) AS agentNames,
+          argMin(index_traces.firstAgentName, index_traces.firstAgentAt) AS firstAgentName,
+          sum(arrayCount(f -> f.3 = 1 AND NOT has(tupleElement(failedSpans, 2), f.1), failedSpans)) AS toolErrors,
+          sum(arrayCount(f -> f.3 != 1 AND NOT has(tupleElement(failedSpans, 2), f.1), failedSpans)) AS turnErrors,
+          groupArrayArray(2000)(usageReporters) AS reporters
+        FROM (SELECT
+          ai_trace_index.TraceId AS traceId,
+          max(ai_trace_index.SessionId) AS rawSessionId,
+          min(ai_trace_index.Timestamp) AS traceAgentStart,
+          max(toUnixTimestamp64Nano(ai_trace_index.Timestamp) + toInt64(ai_trace_index.Duration)) AS traceAgentEndNanos,
+          sum(ai_trace_index.IsToolCall) AS toolCalls,
+          sum(ai_trace_index.IsError) AS errorAgentSpans,
+          argMin(ai_trace_index.VendorId, tuple(if(ai_trace_index.SessionId != '', 0, 1), ai_trace_index.Timestamp)) AS vendorId,
+          argMin(ai_trace_index.VendorVersion, tuple(if(ai_trace_index.SessionId != '', 0, 1), ai_trace_index.Timestamp)) AS vendorVersion,
+          min(tuple(if(ai_trace_index.SessionId != '', 0, 1), ai_trace_index.Timestamp)) AS vendorAt,
+          max(ai_trace_index.Timestamp) AS traceAgentEnd,
+          count() AS agentSpanCount,
+          groupUniqArrayIf(20)(ai_trace_index.ServiceName, ai_trace_index.ServiceName != '') AS serviceNames,
+          groupUniqArrayIf(20)(ai_trace_index.Model, ai_trace_index.Model != '') AS models,
+          groupUniqArrayIf(20)(ai_trace_index.AgentName, ai_trace_index.AgentName != '') AS agentNames,
+          argMin(ai_trace_index.AgentName, if(ai_trace_index.AgentName != '', ai_trace_index.Timestamp, toDateTime('2106-01-01 00:00:00'))) AS firstAgentName,
+          min(if(ai_trace_index.AgentName != '', ai_trace_index.Timestamp, toDateTime('2106-01-01 00:00:00'))) AS firstAgentAt,
+          groupArrayIf(2000)(tuple(SpanId, ParentSpanId, IsToolCall), IsError = 1) AS failedSpans,
+          groupArrayIf(2000)(tuple(if(ai_trace_index.SpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.SpanId), 1)), if(ai_trace_index.ParentSpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.ParentSpanId), 1)), ai_trace_index.Tokens, ai_trace_index.Cost, ai_trace_index.ResponseId, ai_trace_index.IsLlmCall, ai_trace_index.InputTokens, ai_trace_index.CacheReadTokens, ai_trace_index.CacheWriteTokens, ai_trace_index.OutputTokens, ai_trace_index.ReasoningTokens), ((ai_trace_index.Tokens > 0 OR ai_trace_index.Cost > 0) OR ai_trace_index.IsLlmCall = 1)) AS usageSpans,
+          groupArrayArray(4000)([tuple(if(ai_trace_index.SpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.SpanId), 1)) * 2 + 0, if(ai_trace_index.Tokens > 0, if(ai_trace_index.SpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.SpanId), 1)), if(ai_trace_index.ParentSpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.ParentSpanId), 1))) * 2 + 0), tuple(if(ai_trace_index.SpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.SpanId), 1)) * 2 + 1, if(ai_trace_index.Cost > 0, if(ai_trace_index.SpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.SpanId), 1)), if(ai_trace_index.ParentSpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.ParentSpanId), 1))) * 2 + 1)]) AS usageLinks,
+          arrayMap(ancestors -> arrayMap((r, t, c) -> tupleConcat(r, (intDiv(t, 2), intDiv(c, 2))), usageSpans, arraySlice(ancestors, 1, length(usageSpans)), arraySlice(ancestors, length(usageSpans) + 1)), [arrayMap(entries -> arrayMap(sorted -> tupleElement(arraySort(f -> f.3, arrayFilter(f -> f.2 = 1, arrayZip(arrayFill((v, first) -> first = 1, tupleElement(tupleElement(sorted, 1), 3), arrayEnumerateUniq(tupleElement(tupleElement(sorted, 1), 1))), tupleElement(tupleElement(sorted, 1), 2), tupleElement(sorted, 2)))), 1), [arraySort(e -> (e.1.1, e.1.2), arrayZip(entries, arrayEnumerate(entries)))])[1], [arrayConcat(arrayMap(t -> (t.1, 0, t.2), usageLinks), arrayMap(k -> (k, 1, toUInt64(0)), arrayMap(entries -> arrayMap(sorted -> tupleElement(arraySort(f -> f.3, arrayFilter(f -> f.2 = 1, arrayZip(arrayFill((v, first) -> first = 1, tupleElement(tupleElement(sorted, 1), 3), arrayEnumerateUniq(tupleElement(tupleElement(sorted, 1), 1))), tupleElement(tupleElement(sorted, 1), 2), tupleElement(sorted, 2)))), 1), [arraySort(e -> (e.1.1, e.1.2), arrayZip(entries, arrayEnumerate(entries)))])[1], [arrayConcat(arrayMap(t -> (t.1, 0, t.2), usageLinks), arrayMap(k -> (k, 1, toUInt64(0)), arrayMap(entries -> arrayMap(sorted -> tupleElement(arraySort(f -> f.3, arrayFilter(f -> f.2 = 1, arrayZip(arrayFill((v, first) -> first = 1, tupleElement(tupleElement(sorted, 1), 3), arrayEnumerateUniq(tupleElement(tupleElement(sorted, 1), 1))), tupleElement(tupleElement(sorted, 1), 2), tupleElement(sorted, 2)))), 1), [arraySort(e -> (e.1.1, e.1.2), arrayZip(entries, arrayEnumerate(entries)))])[1], [arrayConcat(arrayMap(t -> (t.1, 0, t.2), usageLinks), arrayMap(k -> (k, 1, toUInt64(0)), arrayMap(entries -> arrayMap(sorted -> tupleElement(arraySort(f -> f.3, arrayFilter(f -> f.2 = 1, arrayZip(arrayFill((v, first) -> first = 1, tupleElement(tupleElement(sorted, 1), 3), arrayEnumerateUniq(tupleElement(tupleElement(sorted, 1), 1))), tupleElement(tupleElement(sorted, 1), 2), tupleElement(sorted, 2)))), 1), [arraySort(e -> (e.1.1, e.1.2), arrayZip(entries, arrayEnumerate(entries)))])[1], [arrayConcat(arrayMap(t -> (t.1, 0, t.2), usageLinks), arrayMap(k -> (k, 1, toUInt64(0)), arrayConcat(arrayMap(r -> r.2 * 2, usageSpans), arrayMap(r -> r.2 * 2 + 1, usageSpans))))])[1]))])[1]))])[1]))])[1]])[1] AS usageReporters
+        FROM ai_trace_index
+        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
+          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
+          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
+        GROUP BY traceId
+        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0
+          AND countIf(ai_trace_index.Provider IN ('anthropic')) > 0
+          AND countIf(ai_trace_index.Operation IN ('chat')) > 0) AS index_traces
+        GROUP BY sessionId
+        ORDER BY agentStart DESC, sessionId ASC
+        LIMIT 50) AS ranked_sessions) AS netted_sessions
         ORDER BY agentStart DESC, sessionId ASC
         FORMAT JSON
 

@@ -73,6 +73,17 @@ export const TracesFacets = Schema.Struct({
 })
 export type TracesFacets = typeof TracesFacets.Type
 
+/** What a trace's GenAI spans add up to: see `TraceGenAi` in `@maple/web-data`. */
+export const TraceGenAi = Schema.Struct({
+	models: Schema.Array(Schema.String),
+	llmCalls: Schema.Number,
+	inputTokens: Schema.Number,
+	outputTokens: Schema.Number,
+	totalTokens: Schema.Number,
+	cost: Schema.Number,
+})
+export type TraceGenAi = typeof TraceGenAi.Type
+
 /** The `Trace` fields a list row reads. */
 export const TraceRow = Schema.Struct({
 	traceId: Schema.String,
@@ -90,6 +101,8 @@ export const TraceRow = Schema.Struct({
 	hasError: Schema.Boolean,
 	/** No root span is stored: the row's name and kind are its earliest span's. */
 	rootless: Schema.Boolean,
+	/** Models, tokens and cost of the trace's GenAI spans; `null` on a trace that holds none. */
+	genAi: Schema.NullOr(TraceGenAi),
 })
 export type TraceRow = typeof TraceRow.Type
 
@@ -165,6 +178,7 @@ const toRow = (trace: Trace): TraceRow => ({
 	httpStatusCode: trace.rootSpan.http?.statusCode ?? null,
 	hasError: trace.hasError,
 	rootless: trace.rootless,
+	genAi: trace.genAi ?? null,
 })
 
 /**

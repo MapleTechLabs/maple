@@ -18,6 +18,7 @@ import {
 	AI_CORE_FIELDS,
 	AI_GENAI_FIELDS,
 	AI_PROMPT_VARIABLE_PREFIX,
+	GENAI_LEGACY_SYSTEM_VALUES,
 	MAPLE_AI_SESSION_ID_ATTR,
 	MAPLE_AI_STAMP_ATTRS,
 	MAPLE_AI_VENDOR_ID_ATTR,
@@ -175,18 +176,10 @@ for (const [field, aliases] of Rec.toEntries(GENAI_LEGACY_ALIASES)) {
 	genAiSources[field] = [...genAiSources[field], ...aliases]
 }
 
-/**
- * `gen_ai.system` enum values that were renamed when the attribute became
- * `gen_ai.provider.name`. Values not listed here (`openai`, `anthropic`, …)
- * survived the rename unchanged.
- */
-export const LEGACY_SYSTEM_VALUES: ReadonlyMap<string, string> = new Map([
-	["vertex_ai", "gcp.vertex_ai"],
-	["gemini", "gcp.gemini"],
-	["az.ai.inference", "azure.ai.inference"],
-	["az.ai.openai", "azure.ai.openai"],
-	["xai", "x_ai"],
-])
+/** `gen_ai.system` values renamed with the attribute: see `GENAI_LEGACY_SYSTEM_VALUES`. */
+export const LEGACY_SYSTEM_VALUES: ReadonlyMap<string, string> = new Map(
+	Rec.toEntries(GENAI_LEGACY_SYSTEM_VALUES),
+)
 
 const genAiRefine = (values: MutableAiGenAiValues, ctx: AiRefineContext): void => {
 	if (values.toolCallResult !== undefined) values.toolCallResult = unwrapToolMessage(values.toolCallResult)

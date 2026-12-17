@@ -1534,6 +1534,12 @@ export const aiTraceIndex = defineDatasource("ai_trace_index", {
 		FailedToolCallResult: t.string(),
 		ErrorFingerprint: t.uint64(),
 		RetentionDays: spanRetentionDaysColumn(),
+		// Migration 0086: who served the call (`gen_ai.provider.name`, else the older
+		// `gen_ai.system`) and what kind of call it was (`gen_ai.operation.name`), so both
+		// are facets and filters like `Model`. Appended after RetentionDays so the managed
+		// warehouse adds them in place. '' on rows materialized before it.
+		Provider: t.string().lowCardinality(),
+		Operation: t.string().lowCardinality(),
 	},
 	...RETENTION_COLUMN_FORWARD,
 	engine: engine.mergeTree({

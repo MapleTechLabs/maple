@@ -11,6 +11,7 @@ import { EVALS_NOW_MS, SESSION_SCORES } from "../../../lab/agent-evals-fixture"
 import { toWire } from "../../../lab/session-lab"
 import type { AgentSessionSearch } from "../../../route/search"
 import { failure } from "../evals/states"
+import { buildEventContentFixture, buildEventContentUnreadFixture } from "./events-fixture"
 
 export { failure }
 
@@ -27,6 +28,8 @@ const FIXTURES = {
 	findings: buildAgentSessionFixture,
 	clean: buildCleanFixture,
 	captureOff: buildCaptureOffFixture,
+	events: buildEventContentFixture,
+	eventsUnread: buildEventContentUnreadFixture,
 } as const
 
 export type SessionFixture = keyof typeof FIXTURES
@@ -73,4 +76,7 @@ export const SESSION_STATES: ReadonlyArray<readonly [string, SessionAnswers]> = 
 	["flow", { ...findings, search: { view: "flow" } }],
 	["transcript", { ...findings, search: { view: "transcript" } }],
 	["transcript-tool", { ...findings, search: { view: "transcript", tool: "search" } }],
+	// Content captured as events: read from them now, and the same session with them unread.
+	["transcript-events", { spans: "events", search: { view: "transcript" } }],
+	["transcript-events-unread", { spans: "eventsUnread", search: { view: "transcript" } }],
 ]

@@ -190,6 +190,23 @@ export interface Trace {
 	hasError: boolean
 	/** No root span is stored for the trace: `rootSpan` describes its earliest span. */
 	rootless: boolean
+	/** Models, tokens and cost of the trace's GenAI spans; absent on a trace that holds none. */
+	genAi?: TraceGenAi | undefined
+}
+
+/** What the GenAI span index knows about a trace, as the grouped trace list ships it. */
+export interface TraceGenAi {
+	/** Models the trace's GenAI spans ran on, in no order. */
+	models: ReadonlyArray<string>
+	llmCalls: number
+	/** Uncached prompt tokens. */
+	inputTokens: number
+	/** Visible completion tokens. */
+	outputTokens: number
+	/** Every bucket, cache and reasoning included. */
+	totalTokens: number
+	/** USD as the instrumentation priced the calls; 0 where nothing reported one. */
+	cost: number
 }
 
 /** Fold the singular alias and the array spelling of a facet into one list. */
@@ -313,6 +330,17 @@ const TraceListRow = Schema.Struct({
 	rootSpanAttributes: StringRecord,
 	hasError: HasError,
 	rootless: Schema.optionalKey(HasError),
+	// Absent on a trace with no GenAI span, and from an API that predates the read.
+	genAi: Schema.optionalKey(
+		Schema.Struct({
+			models: Schema.Array(Schema.String),
+			llmCalls: CHNumber,
+			inputTokens: CHNumber,
+			outputTokens: CHNumber,
+			totalTokens: CHNumber,
+			cost: CHNumber,
+		}),
+	),
 })
 
 const decodeSpanListRows = Schema.decodeUnknownEffect(Schema.Array(SpanListRow))
@@ -384,6 +412,10 @@ function transformTraceListRow(row: typeof TraceListRow.Type): Trace {
 		rootSpanName: row.rootSpanName,
 		hasError: row.hasError === true || row.hasError === 1,
 		rootless: row.rootless === true || row.rootless === 1,
+		...Option.match(Option.fromUndefinedOr(row.genAi), {
+			onNone: () => undefined,
+			onSome: (genAi) => ({ genAi }),
+		}),
 	}
 }
 

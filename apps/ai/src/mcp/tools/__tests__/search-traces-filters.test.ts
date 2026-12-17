@@ -32,6 +32,12 @@ const isSizeRead = (sql: string) => Str.includes(" AS counted")(sql)
 /** The query engine's list of whole traces, which pages over `trace_index`. */
 const isSizeList = (sql: string) => Str.includes(" AS rootless")(sql)
 
+/** The page's models, tokens and cost, read off the GenAI span index by trace id. */
+const isGenAiRead = (sql: string) => Str.includes("FROM ai_trace_index")(sql)
+let genAiRows: ReadonlyArray<Record<string, unknown>> = []
+/** How long the fake trace's root ran; 12ms unless a case sets it. */
+let rootDurationMicros = 12_000
+
 /** What the index holds for the fake trace; nothing unless a case sets it. */
 let sizeRows: ReadonlyArray<Record<string, unknown>> = []
 let sizeReadFails = false
@@ -92,6 +98,7 @@ beforeAll(() => {
 			},
 			{ match: isSizeRead, rows: () => sizeRows },
 			{ match: isSizeList, rows: () => wholeTraces },
+			{ match: isGenAiRead, rows: () => genAiRows },
 			// The warehouse gives up on the searches of these two services.
 			{
 				match: (sql) => isRootList(sql) && Str.includes("'over-budget")(sql),
@@ -99,12 +106,12 @@ beforeAll(() => {
 			},
 			{
 				match: isRootList,
-				rows: [
+				rows: () => [
 					{
 						traceId: TRACE_ID,
 						startTime,
 						endTime: startTime,
-						durationMicros: 12_000,
+						durationMicros: rootDurationMicros,
 						spanCount: 1,
 						services: ["api"],
 						rootSpanId: SPAN_ID,
@@ -153,6 +160,8 @@ beforeEach(() => {
 	sizeRows = []
 	sizeReadFails = false
 	wholeTraces = []
+	genAiRows = []
+	rootDurationMicros = 12_000
 })
 
 afterAll(async () => {
@@ -713,5 +722,36 @@ describe("find_slow_traces span kind and status", () => {
 		const result = await call("find_slow_traces", { ...window, service: "slow-bad", span_kind: "edge" })
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("producer")
+	})
+})
+
+describe("search_traces GenAI figures", () => {
+	const HOUR_MS = 3_600_000
+	const genAi = {
+		traceId: TRACE_ID,
+		models: ["gpt-4.1-mini"],
+		llmCalls: 2,
+		inputTokens: 1200,
+		outputTokens: 300,
+		totalTokens: 1500,
+		cost: 0.0412,
+	}
+
+	it("a trace that holds GenAI spans carries its model, tokens and cost", async () => {
+		genAiRows = [genAi]
+		const result = await search({ service: "genai-row" })
+		expect(tracesOf(result)).toMatchObject([
+			{ traceId: TRACE_ID, genAi: { models: ["gpt-4.1-mini"], totalTokens: 1500, cost: 0.0412 } },
+		])
+		// A short trace is read an hour either side of the requested window.
+		const read = only(Arr.filter(seen, isGenAiRead))
+		expect(read).toContain(`'${TRACE_ID}'`)
+		expect(read).toContain(`'${chTime(TRACE_MS + HOUR_MS / 2 + HOUR_MS)}'`)
+	})
+
+	it("reads to the end of a trace that outlasts the window, so its late model calls count", async () => {
+		rootDurationMicros = 3 * HOUR_MS * 1000
+		await search({ service: "genai-long-root" })
+		expect(only(Arr.filter(seen, isGenAiRead))).toContain(`'${chTime(TRACE_MS + 3 * HOUR_MS + HOUR_MS)}'`)
 	})
 })

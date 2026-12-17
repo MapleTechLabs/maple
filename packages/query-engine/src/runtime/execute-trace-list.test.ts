@@ -176,6 +176,10 @@ const groupedRow = {
 
 const window = { startTime: "2026-01-01 00:00:00", endTime: "2026-01-01 00:05:00" }
 
+/** The page for the list read, and no GenAI span for the read that follows it. */
+const pageRows = <A>(query: string, rows: ReadonlyArray<A>): ReadonlyArray<A> =>
+	Str.includes("FROM ai_trace_index")(query) ? [] : rows
+
 describe("Grouped trace list over the trace index", () => {
 	it.effect("lists traces with no stored root from the index and marks them", () =>
 		Effect.gen(function* () {
@@ -184,7 +188,7 @@ describe("Grouped trace list over the trace index", () => {
 				makeWarehouseStub({
 					sqlQuery: (_tenant, query) => {
 						receivedSql.push(query)
-						return Effect.succeed([groupedRow])
+						return Effect.succeed(pageRows(query, [groupedRow]))
 					},
 				}),
 			)
@@ -224,7 +228,7 @@ describe("Grouped trace list over the trace index", () => {
 				makeWarehouseStub({
 					sqlQuery: (_tenant, query) => {
 						receivedSql.push(query)
-						return Effect.succeed([{ ...groupedRow, rootless: 0 }])
+						return Effect.succeed(pageRows(query, [{ ...groupedRow, rootless: 0 }]))
 					},
 				}),
 			)
@@ -354,6 +358,112 @@ describe("Grouped trace list over the trace index", () => {
 			])
 			assert.strictEqual(receivedSql.length, 1)
 			assert.include(receivedSql[0] ?? "", "FROM trace_index")
+		}),
+	)
+})
+
+const genAiMeasures = {
+	traceId: "trace-rootless",
+	models: ["gpt-4o", "claude-sonnet-4"],
+	llmCalls: 3,
+	inputTokens: 4120,
+	outputTokens: 386,
+	totalTokens: 21_506,
+	cost: 0.0412,
+}
+
+describe("Trace list GenAI measures", () => {
+	it.effect("reads the page's traces from the GenAI span index, inside the page's own extent", () =>
+		Effect.gen(function* () {
+			const receivedSql: string[] = []
+			const execute = makeQueryEngineExecute(
+				makeWarehouseStub({
+					sqlQuery: (_tenant, query) => {
+						receivedSql.push(query)
+						return Effect.succeed(
+							Str.includes("FROM ai_trace_index")(query)
+								? [genAiMeasures]
+								: [groupedRow, { ...groupedRow, traceId: "trace-plain" }],
+						)
+					},
+				}),
+			)
+			const response = yield* execute(
+				tenant,
+				new QueryEngineExecuteRequest({
+					...window,
+					query: { kind: "list", source: "traces", groupByTrace: true },
+				}),
+			)
+			assert.ok(response.result.kind === "list")
+			assert.deepStrictEqual(response.result.data[0]?.genAi, {
+				models: ["gpt-4o", "claude-sonnet-4"],
+				llmCalls: 3,
+				inputTokens: 4120,
+				outputTokens: 386,
+				totalTokens: 21_506,
+				cost: 0.0412,
+			})
+			// A trace with no GenAI span carries no key at all.
+			assert.notProperty(response.result.data[1], "genAi")
+			assert.strictEqual(receivedSql.length, 2)
+			const sql = receivedSql[1] ?? ""
+			assert.include(sql, "TraceId IN ('trace-rootless', 'trace-plain')")
+			// The page's first start to last end, padded an hour each side: never the request's window.
+			assert.include(sql, "Timestamp >= '2025-12-31 23:01:00'")
+			assert.include(sql, "Timestamp <= '2026-01-01 01:01:02'")
+			assert.notInclude(sql, "2026-01-01 00:05:00")
+		}),
+	)
+
+	it.effect("reads nothing for an empty page", () =>
+		Effect.gen(function* () {
+			const receivedSql: string[] = []
+			const execute = makeQueryEngineExecute(
+				makeWarehouseStub({
+					sqlQuery: (_tenant, query) => {
+						receivedSql.push(query)
+						return Effect.succeed([])
+					},
+				}),
+			)
+			yield* execute(
+				tenant,
+				new QueryEngineExecuteRequest({
+					...window,
+					query: { kind: "list", source: "traces", groupByTrace: true },
+				}),
+			)
+			assert.strictEqual(receivedSql.length, 1)
+		}),
+	)
+
+	it.effect("lists the page as before when the GenAI read fails", () =>
+		Effect.gen(function* () {
+			const execute = makeQueryEngineExecute(
+				makeWarehouseStub({
+					sqlQuery: (_tenant, query) =>
+						Str.includes("FROM ai_trace_index")(query)
+							? Effect.fail(
+									new WarehouseUpstreamError({
+										pipeName: "traceListGenAi",
+										message: "role cannot read ai_trace_index",
+										upstreamStatus: 403,
+									}),
+								)
+							: Effect.succeed([groupedRow]),
+				}),
+			)
+			const response = yield* execute(
+				tenant,
+				new QueryEngineExecuteRequest({
+					...window,
+					query: { kind: "list", source: "traces", groupByTrace: true },
+				}),
+			)
+			assert.ok(response.result.kind === "list")
+			assert.strictEqual(response.result.data[0]?.traceId, "trace-rootless")
+			assert.notProperty(response.result.data[0], "genAi")
 		}),
 	)
 })

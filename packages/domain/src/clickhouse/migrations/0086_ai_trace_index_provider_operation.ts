@@ -1,0 +1,23 @@
+/**
+ * Migration 0086: `ai_trace_index` gains `Provider` and `Operation`, so the Agent Sessions facets
+ * and filters read who served a call and what kind of call it was the way they read `Model`.
+ *  - `Provider` is `gen_ai.provider.name`, else the `gen_ai.system` it was renamed from, with that
+ *    key's renamed values mapped. `Operation` is `gen_ai.operation.name`.
+ *  - Nothing is backfilled: a row from before reads '' in both, which the facets drop and no filter
+ *    matches. The gap closes as those rows age out.
+ * `failureIsFatal` because it drops the view it recreates. `requiredForIngest: false`: the view
+ * fills the table, no insert names the columns. Frozen v86 DDL: never re-derive it from a later
+ * snapshot.
+ */
+export const migration_0086_ai_trace_index_provider_operation = {
+	version: 86,
+	description: "Add the GenAI provider and operation to ai_trace_index",
+	requiredForIngest: false,
+	failureIsFatal: true,
+	statements: [
+		"ALTER TABLE ai_trace_index ADD COLUMN IF NOT EXISTS Provider LowCardinality(String)",
+		"ALTER TABLE ai_trace_index ADD COLUMN IF NOT EXISTS Operation LowCardinality(String)",
+		"DROP VIEW IF EXISTS ai_trace_index_mv",
+		"CREATE MATERIALIZED VIEW IF NOT EXISTS ai_trace_index_mv TO ai_trace_index AS\nSELECT\n          OrgId,\n          Timestamp,\n          TraceId,\n          SpanAttributes['maple_ai.session.id'] AS SessionId,\n          SpanAttributes['maple_ai.vendor.id'] AS VendorId,\n          ServiceName,\n          coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''), ResourceAttributes['deployment.environment']) AS DeploymentEnv,\n          SpanAttributes['maple_ai.model'] AS Model,\n          SpanAttributes['maple_ai.agent.name'] AS AgentName,\n          SpanAttributes['maple_ai.tool.name'] AS ToolName,\n          SpanId,\n          ParentSpanId,\n          Duration,\n          toUInt8(SpanAttributes['maple_ai.error'] = '1') AS IsError,\n          toUInt8(SpanAttributes['maple_ai.llm_call'] = '1') AS IsLlmCall,\n          toUInt8(SpanAttributes['maple_ai.tool_call'] = '1') AS IsToolCall,\n          toFloat64OrZero(SpanAttributes['maple_ai.usage.input_tokens']) + toFloat64OrZero(SpanAttributes['maple_ai.usage.cache_read_tokens']) + toFloat64OrZero(SpanAttributes['maple_ai.usage.cache_write_tokens']) + toFloat64OrZero(SpanAttributes['maple_ai.usage.output_tokens']) + toFloat64OrZero(SpanAttributes['maple_ai.usage.reasoning_tokens']) AS Tokens,\n          toFloat64OrZero(SpanAttributes['maple_ai.usage.cost']) AS Cost,\n          SpanAttributes['maple_ai.response.id'] AS ResponseId,\n          SpanAttributes['maple_ai.vendor.version'] AS VendorVersion,\n          toFloat64OrZero(SpanAttributes['maple_ai.usage.input_tokens']) AS InputTokens,\n          toFloat64OrZero(SpanAttributes['maple_ai.usage.cache_read_tokens']) AS CacheReadTokens,\n          toFloat64OrZero(SpanAttributes['maple_ai.usage.cache_write_tokens']) AS CacheWriteTokens,\n          toFloat64OrZero(SpanAttributes['maple_ai.usage.output_tokens']) AS OutputTokens,\n          toFloat64OrZero(SpanAttributes['maple_ai.usage.reasoning_tokens']) AS ReasoningTokens,\n          SpanAttributes['error.type'] AS ErrorType,\n          leftUTF8(StatusMessage, 400) AS StatusMessage,\n          SpanAttributes['maple_ai.tool.description'] AS ToolDescription,\n          SpanAttributes['maple_ai.tool.error_result'] AS FailedToolCallResult,\n          if(SpanAttributes['maple_ai.error'] = '1', cityHash64(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(leftUTF8(coalesce(nullIf(SpanAttributes['maple_ai.tool.error_result'], ''), leftUTF8(StatusMessage, 400)), 400), '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\\\.[a-zA-Z]{2,}', 'EMAIL'), 'https?://[^/ )\"]+', ''), '/(Users|home)/[^/ ]+', '/~'), '[?][A-Za-z0-9_]+=[^ )\"]*', '?#'), '\\'[^\\' ]*/[^\\' ]*\\'|\\'[^\\' ]{25,}\\'', '\\'#\\''), '\"[^\" ]*/[^\" ]*\"|\"[^\" ]{25,}\"', '\"#\"'), '`[^` ]*/[^` ]*`|`[^` ]{25,}`', '`#`'), '[0-9a-fA-F-]{6,}|[0-9]+', '#')), 0) AS ErrorFingerprint,\n          RetentionDays,\n          if(SpanAttributes['gen_ai.provider.name'] != '', SpanAttributes['gen_ai.provider.name'], transform(SpanAttributes['gen_ai.system'], ['vertex_ai', 'gemini', 'az.ai.inference', 'az.ai.openai', 'xai'], ['gcp.vertex_ai', 'gcp.gemini', 'azure.ai.inference', 'azure.ai.openai', 'x_ai'], SpanAttributes['gen_ai.system'])) AS Provider,\n          SpanAttributes['gen_ai.operation.name'] AS Operation\n        FROM traces\n        WHERE SpanAttributes['maple_ai.vendor.id'] != ''",
+	],
+} as const

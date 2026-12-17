@@ -33,6 +33,7 @@ export {
 	idSearchPattern,
 	type AiSessionDistributionMeasure,
 	type AiSessionFacetType,
+	type AiSessionFacetsOpts,
 	type AiSessionFacetsOutput,
 	type AiSessionFilterOpts,
 	type AiSessionDetailsOpts,
@@ -101,3 +102,25 @@ export {
 	type AiIntegration,
 	type AiRefineContext,
 } from "./ai-integrations"
+
+export {
+	AI_CONTENT_EVENT_MAX_SPANS,
+	AI_CONTENT_LOG_MAX_ROWS,
+	AI_INFERENCE_DETAILS_EVENT,
+	aiLogContentEventsQuery,
+	aiLogContentEventsRowSchema,
+	aiSpanContentEventsQuery,
+	aiSpanContentEventsRowSchema,
+	contentAttributesOf,
+	contentEventKey,
+	holdsConversation,
+	contentEventWindows,
+	lacksCapturedContent,
+	logContentEvent,
+	spanContentEvents,
+	withContentEvents,
+	type AiContentEvent,
+	type AiContentEventsOpts,
+	type AiLogContentEventsOutput,
+	type AiSpanContentEventsOutput,
+} from "./ai-content-events"

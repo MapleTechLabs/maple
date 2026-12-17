@@ -551,6 +551,46 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
+		// The facets a store below migration 0086 falls back to: no provider, no operation.
+		module: "ai-sessions",
+		name: "aiSessionFacetsQuery",
+		label: "without-provider-operation",
+		compile: () => compileUnsafe(CH.aiSessionFacetsQuery({ providerOperation: false }), window),
+	},
+	{
+		module: "ai-sessions",
+		name: "aiSessionPageQuery",
+		label: "provider-operation",
+		compile: () =>
+			compileUnsafe(CH.aiSessionPageQuery({ providers: ["anthropic"], operations: ["chat"] }), window),
+	},
+	{
+		// A transcript whose content was captured as span events on the model calls.
+		module: "ai-content-events",
+		name: "aiSpanContentEventsQuery",
+		label: "default",
+		compile: () =>
+			compileUnsafe(
+				CH.aiSpanContentEventsQuery({
+					spans: [{ traceId: AI_TRACE_ID, spanId: "00000000000007d0" }],
+				}),
+				window,
+				{ rowSchema: CH.aiSpanContentEventsRowSchema },
+			),
+	},
+	{
+		// The same, captured as log records correlated to the calls.
+		module: "ai-content-events",
+		name: "aiLogContentEventsQuery",
+		label: "default",
+		compile: () =>
+			compileUnsafe(
+				CH.aiLogContentEventsQuery({ spans: [{ traceId: AI_TRACE_ID, spanId: "00000000000007d0" }] }),
+				window,
+				{ rowSchema: CH.aiLogContentEventsRowSchema },
+			),
+	},
+	{
 		module: "ai-sessions",
 		name: "aiSessionSummaryQuery",
 		label: "default",

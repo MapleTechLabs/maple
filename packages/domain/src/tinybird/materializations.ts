@@ -170,6 +170,8 @@ import {
 	GENAI_IS_ERROR_SQL,
 	GENAI_IS_LLM_CALL_SQL,
 	GENAI_IS_TOOL_CALL_SQL,
+	GENAI_OPERATION_SQL,
+	GENAI_PROVIDER_SQL,
 	GENAI_MODEL_SQL,
 	GENAI_OUTPUT_TOKENS_SQL,
 	GENAI_REASONING_TOKENS_SQL,
@@ -1502,7 +1504,8 @@ export const spanLinksMv = defineMaterializedView("span_links_mv", {
  * call's result and the failure's fingerprint, which does the same for the tool
  * detail page; rows before it read `''`/0 there, so a failure older than the
  * migration groups under `unknown` and a tool whose only calls predate it shows
- * no description.
+ * no description. Migration 0086 added the provider and the operation, read off the span's own
+ * semconv attributes; rows before it read `''`, which the facets drop and no filter matches.
  */
 export const aiTraceIndexMv = defineMaterializedView("ai_trace_index_mv", {
 	description:
@@ -1550,7 +1553,9 @@ export const aiTraceIndexMv = defineMaterializedView("ai_trace_index_mv", {
           ${GENAI_TOOL_DESCRIPTION_SQL} AS ToolDescription,
           ${GENAI_FAILED_TOOL_CALL_RESULT_SQL} AS FailedToolCallResult,
           ${GENAI_ERROR_FINGERPRINT_SQL} AS ErrorFingerprint,
-          RetentionDays
+          RetentionDays,
+          ${GENAI_PROVIDER_SQL} AS Provider,
+          ${GENAI_OPERATION_SQL} AS Operation
         FROM traces
         WHERE SpanAttributes['${MAPLE_AI_VENDOR_ID_ATTR}'] != ''
       `,

@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import {
 	AI_EVALUATOR_NAME_MAX_UNITS,
 	AI_SESSION_SEARCH_MAX_CHARS,
@@ -38,6 +38,8 @@ const filterArgs = (filters: Filters) => ({
 	models: filters.models,
 	agents: filters.agents,
 	tools: filters.tools,
+	providers: filters.providers,
+	operations: filters.operations,
 	search: filters.search,
 	has_errors: filters.hasErrors,
 	evaluation: filters.evaluation?.name,
@@ -64,6 +66,12 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 			agents: P.optionalList("Agent names to match"),
 			tools: P.optionalList(
 				"Only sessions that called any of these tools (names as `get_agent_tools_overview` lists them)",
+			),
+			providers: P.optionalList(
+				"Only sessions with a call served by any of these providers (`gen_ai.provider.name`, e.g. anthropic, openai, aws.bedrock)",
+			),
+			operations: P.optionalList(
+				"Only sessions with a span of any of these operations (`gen_ai.operation.name`, e.g. chat, embeddings, execute_tool, invoke_agent)",
 			),
 			search: boundedText(
 				"Part of a session id (matched anywhere in it), or a trace id prefix",
@@ -99,6 +107,8 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 				models: listFilter(params.models),
 				agents: listFilter(params.agents),
 				tools: listFilter(params.tools),
+				providers: listFilter(params.providers),
+				operations: listFilter(params.operations),
 			}
 			const evaluatorName = params.evaluation === undefined ? "" : Str.trim(params.evaluation)
 			const evaluation =
@@ -128,6 +138,8 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 						models: lists.models,
 						agentNames: lists.agents,
 						toolNames: lists.tools,
+						providers: lists.providers,
+						operations: lists.operations,
 						search: params.search,
 						hasErrors: params.has_errors,
 						evaluation,
@@ -168,6 +180,14 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 					...(lists.models === undefined ? undefined : { models: lists.models }),
 					...(lists.agents === undefined ? undefined : { agents: lists.agents }),
 					...(lists.tools === undefined ? undefined : { tools: lists.tools }),
+					...Option.match(Option.fromUndefinedOr(lists.providers), {
+						onNone: () => undefined,
+						onSome: (providers) => ({ providers }),
+					}),
+					...Option.match(Option.fromUndefinedOr(lists.operations), {
+						onNone: () => undefined,
+						onSome: (operations) => ({ operations }),
+					}),
 					...(params.search === undefined ? undefined : { search: params.search }),
 					...(params.has_errors === undefined ? undefined : { hasErrors: params.has_errors }),
 					...(evaluation === undefined ? undefined : { evaluation }),

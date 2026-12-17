@@ -5,6 +5,21 @@ import { BoundaryDeploy, OutputPagination, OutputTimeRange } from "./shared"
 const StringMap = Schema.Record(Schema.String, Schema.String)
 const CountMap = Schema.Record(Schema.String, Schema.Number)
 
+/** Models, tokens and cost of one trace's GenAI spans, as the GenAI span index holds them. */
+export const TraceGenAiSummary = Schema.Struct({
+	/** Models the trace ran on, in no order; at most 20. */
+	models: Schema.Array(Schema.String),
+	llmCalls: Schema.Number,
+	/** Uncached prompt tokens. */
+	inputTokens: Schema.Number,
+	/** Visible completion tokens. */
+	outputTokens: Schema.Number,
+	/** Every bucket: input, output, cache read, cache write and reasoning. */
+	totalTokens: Schema.Number,
+	/** USD as the instrumentation priced the calls; 0 when none reported a cost. */
+	cost: Schema.Number,
+}).annotate({ identifier: "TraceGenAiSummary" })
+
 /** One trace (or, for a span-level search, one matching span) in a list. */
 export const TraceSummaryRow = Schema.Struct({
 	traceId: Schema.String,
@@ -23,6 +38,11 @@ export const TraceSummaryRow = Schema.Struct({
 	 * is then the earliest of them (a span count or root search), else the matching entry span.
 	 */
 	rootless: Schema.optionalKey(Schema.Boolean),
+	/**
+	 * What the trace's GenAI spans add up to, a call observed at several levels counted once.
+	 * Absent on a trace with no GenAI span and on span-level rows.
+	 */
+	genAi: Schema.optionalKey(TraceGenAiSummary),
 	services: Schema.Array(Schema.String),
 	hasError: Schema.Boolean,
 	startTime: Schema.optionalKey(Schema.String),

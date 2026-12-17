@@ -11,6 +11,7 @@ import {
 	traceIndexMeasures,
 	type TraceIndexMeasure,
 } from "@maple/query-engine/observability"
+import { TraceGenAiSummary } from "@maple/domain/mcp-outputs"
 import { McpInvalidInputError, McpQueryBudgetError } from "../tools/types"
 import { CurrentMcpTenant } from "../tenant"
 import { warehouseReadToMcpHandlers } from "./map-warehouse-error"
@@ -151,6 +152,8 @@ const SizedTraceRow = Schema.Struct({
 	rootSpanName: Schema.String,
 	hasError: Schema.Boolean,
 	rootless: Schema.Boolean,
+	// The list read adds it for a trace with GenAI spans.
+	genAi: Schema.optionalKey(TraceGenAiSummary),
 })
 const decodeSizedRow = Schema.decodeUnknownOption(SizedTraceRow)
 const decodeQuerySpec = Schema.decodeUnknownEffect(QuerySpec)

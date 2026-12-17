@@ -15,6 +15,7 @@
 		"./promql": "./src/promql/index.ts",
 		"./query-builder": "./src/query-builder/model.ts",
 		"./query-set": "./src/query-set/index.ts",
+		"./trace-genai": "./src/trace-genai.ts",
 		"./traces-shared": "./src/traces-shared.ts"
 	},
 	"scripts": {

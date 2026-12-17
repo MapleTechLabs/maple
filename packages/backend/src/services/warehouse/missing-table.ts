@@ -142,3 +142,7 @@ export const isMissingServiceUsageProfiles = namesDriftedColumn(/\bProfile(?:Row
 /** `metric_catalog` predates `Temporalities` (migration 0084): schema drift naming it. A catalog
  * read that asks for temporalities then reads none, as for an hour written before the column. */
 export const isMissingMetricCatalogTemporalities = isMissingWarehouseColumn("Temporalities")
+
+/** `ai_trace_index` predates `Provider` and `Operation` (migration 0086): schema drift naming one.
+ * The Agent Sessions facets then count without the two, as for a row written before the columns. */
+export const isMissingAiProviderOperationColumns = isMissingWarehouseColumn("Provider", "Operation")

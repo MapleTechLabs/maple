@@ -15,6 +15,13 @@
 
 import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
+/**
+ * Row ceiling for one page of a session's spans. The handler asks the query for
+ * one row past it, so an exactly-full page is distinguishable from one with a
+ * page after it.
+ */
+export const AI_SESSION_SPANS_MAX_SPANS = 2_000
+
 /** Vendor slug the ingest gateway stamped on the span. */
 export const MAPLE_AI_VENDOR_ID_ATTR = "maple_ai.vendor.id"
 /** Version of the vendor detection that produced the stamp, currently `"0"`. */
@@ -178,6 +185,19 @@ export const MAPLE_AI_STAMP_ATTRS = {
 	reasoningTokens: "maple_ai.usage.reasoning_tokens",
 	cost: "maple_ai.usage.cost",
 } as const
+
+/**
+ * `gen_ai.system` values that were renamed when the attribute became `gen_ai.provider.name`.
+ * Values not listed (`openai`, `anthropic`, ...) survived the rename unchanged. Read by the span
+ * mapper and by the `ai_trace_index` view, so a provider reads the same in the list and the page.
+ */
+export const GENAI_LEGACY_SYSTEM_VALUES = {
+	vertex_ai: "gcp.vertex_ai",
+	gemini: "gcp.gemini",
+	"az.ai.inference": "azure.ai.inference",
+	"az.ai.openai": "azure.ai.openai",
+	xai: "x_ai",
+} as const satisfies Record<string, string>
 
 export interface AiFieldDef {
 	/** Primary source attribute key (the semconv key where one exists). */

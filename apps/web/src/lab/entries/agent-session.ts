@@ -6,11 +6,7 @@ import { defineNativePage } from "../../island"
 import { agentSessionPageSpec } from "../../pages/agent-sessions"
 import { sessionIslandLayers } from "../../pages/agent-sessions/session/fixture-answers"
 import { SessionPageNoDeps } from "../../pages/agent-sessions/session/SessionPage"
-import {
-	SESSION_ID,
-	SESSION_STATES,
-	type SessionAnswers,
-} from "../../pages/agent-sessions/session/states"
+import { SESSION_ID, SESSION_STATES, type SessionAnswers } from "../../pages/agent-sessions/session/states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 
@@ -27,6 +23,8 @@ const ITEMS = [
 	"flow",
 	"transcript",
 	"transcript-tool",
+	"transcript-events",
+	"transcript-events-unread",
 	"loading",
 	"failed",
 	"too-large",

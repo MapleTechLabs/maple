@@ -39,7 +39,9 @@ import { traceSessionTraceId } from "@maple/domain/gen-ai"
 import { Number as Num, Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
+import { mapAiSpansWithEventContent } from "./ai-session-content"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { isMissingAiProviderOperationColumns } from "@maple/backend/services/warehouse/missing-table"
 
 /**
  * The AI agent session warehouse reads, one per request shape.
@@ -62,6 +64,8 @@ const countedFilters = (payload: {
 	readonly models?: ReadonlyArray<string> | undefined
 	readonly agentNames?: ReadonlyArray<string> | undefined
 	readonly toolNames?: ReadonlyArray<string> | undefined
+	readonly providers?: ReadonlyArray<string> | undefined
+	readonly operations?: ReadonlyArray<string> | undefined
 	readonly search?: string | undefined
 }) => ({
 	vendorIds: payload.vendorIds,
@@ -70,6 +74,8 @@ const countedFilters = (payload: {
 	models: payload.models,
 	agentNames: payload.agentNames,
 	toolNames: payload.toolNames,
+	providers: payload.providers,
+	operations: payload.operations,
 	search: payload.search,
 })
 
@@ -338,15 +344,28 @@ export const readAiSessionFacets = Effect.fn("AiSessionReads.facets")(function* 
 ) {
 	const warehouse = yield* WarehouseQueryService
 	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
-	const compiled = CH.compile(Integrations.aiSessionFacetsQuery(), {
-		orgId: tenant.orgId,
-		startTime: payload.startTime,
-		endTime: payload.endTime,
-	})
-	const rows = yield* warehouse.compiledQuery(tenant, compiled, {
-		profile: "list",
-		context: "aiSessionsFacets",
-	})
+	const read = (providerOperation: boolean) =>
+		warehouse.compiledQuery(
+			tenant,
+			CH.compile(Integrations.aiSessionFacetsQuery({ providerOperation }), {
+				orgId: tenant.orgId,
+				startTime: payload.startTime,
+				endTime: payload.endTime,
+			}),
+			{ profile: "list", context: "aiSessionsFacets" },
+		)
+	// A store below migration 0086 has no provider or operation: the same facets without them.
+	const rows = yield* read(true).pipe(
+		Effect.catchIf(isMissingAiProviderOperationColumns, () =>
+			Effect.gen(function* () {
+				yield* Effect.logWarning(
+					"ai_trace_index has no Provider or Operation column; facets read without them",
+				).pipe(Effect.annotateLogs({ orgId: tenant.orgId }))
+				yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+				return yield* read(false)
+			}),
+		),
+	)
 	// Single-scan result carrying every dimension, split by facetType.
 	const pick = (facetType: Integrations.AiSessionFacetType) =>
 		Arr.map(
@@ -360,6 +379,8 @@ export const readAiSessionFacets = Effect.fn("AiSessionReads.facets")(function* 
 		models: pick("model"),
 		agents: pick("agent"),
 		tools: pick("tool"),
+		providers: pick("provider"),
+		operations: pick("operation"),
 	})
 })
 
@@ -493,7 +514,7 @@ export const readAiSessionSpans = Effect.fn("AiSessionReads.spans")(function* (
 	// Mapped server-side: the raw attribute map is the dominant weight
 	// of this read and nothing downstream needs it.
 	return new GetAiSessionSpansResponse({
-		data: Integrations.mapAiSpans(page),
+		data: yield* mapAiSpansWithEventContent(tenant, page),
 		...(nextCursor !== undefined && { nextCursor }),
 	})
 })

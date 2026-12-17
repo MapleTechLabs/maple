@@ -365,6 +365,7 @@ export const fixtureRow = (index: number, overrides: Partial<TraceRow> = {}): Tr
 	httpStatusCode: index === 2 ? 500 : 200,
 	hasError: index === 2,
 	rootless: false,
+	genAi: null,
 	...overrides,
 })
 

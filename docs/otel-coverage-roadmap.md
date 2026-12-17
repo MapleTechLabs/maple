@@ -452,18 +452,18 @@ gRPC call with a traced callee is still listed twice, as a service and as an RPC
 
 Four of the six migrations are merged and live in both production regions (local schema v77,
 ClickHouse migration 0085), and each has its consumer lane merged. The runtime half of lane f
-needed no migration and is merged too. Not started: migration e, the rest of migration d (S6, S9,
-R3, T3), the GenAI half of lane f (S14) and M12. The next migration takes local schema v78 and
-ClickHouse migration 0086.
+needed no migration and is merged too. The GenAI half of lane f (S14) is in review on local schema
+v78 and ClickHouse migration 0086. Not started: migration e, the rest of migration d (S6, S9, R3,
+T3) and M12. The next migration takes local schema v79 and ClickHouse migration 0087.
 
-| Migration                        | Migration PR | Consumer PR | State       | Still open                                                                                                                                         |
-| -------------------------------- | ------------ | ----------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a Span and log fidelity          | #3519        | #3524       | merged      | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; event name search in the rail beyond the 50 most used names |
-| b Metric catalog and key rollups | #3478        | #3521       | merged      | M12; `timestamp(target_info)` is exact to the 5-minute bucket; a metric whose window predates the temporality column shows no badge                |
-| c Trace index                    | #3479        | #3520       | merged      | a span count bound on `find_slow_traces`; the linked-from read in Maple Local; rail service counts under the missing-root filter                   |
-| d Edges and endpoints            | #3469        | #3517       | merged      | S6, S9, R3 and T3 (a second migration); callers on the Dependencies tab; a p95 for service edges                                                   |
-| e Infra rollup                   |              |             | not started | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them                                |
-| f Runtime and GenAI              | none for R16 | #3522       | R16 merged  | S14 (GenAI model and cost columns on the trace list) is not started and needs a migration                                                          |
+| Migration                        | Migration PR      | Consumer PR | State                     | Still open                                                                                                                                         |
+| -------------------------------- | ----------------- | ----------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a Span and log fidelity          | #3519             | #3524       | merged                    | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; event name search in the rail beyond the 50 most used names |
+| b Metric catalog and key rollups | #3478             | #3521       | merged                    | M12; `timestamp(target_info)` is exact to the 5-minute bucket; a metric whose window predates the temporality column shows no badge                |
+| c Trace index                    | #3479             | #3520       | merged                    | a span count bound on `find_slow_traces`; the linked-from read in Maple Local; rail service counts under the missing-root filter                   |
+| d Edges and endpoints            | #3469             | #3517       | merged                    | S6, S9, R3 and T3 (a second migration); callers on the Dependencies tab; a p95 for service edges                                                   |
+| e Infra rollup                   |                   |             | not started               | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them                                |
+| f Runtime and GenAI              | #3529 (S14, 0086) | #3522       | R16 merged, S14 in review | S14 is in review on migration 0086 and local schema v78: see the lane f GenAI paragraph below for what it leaves open                              |
 
 What each lane left open in full is in its paragraph above and in its pull request under "Found,
 not fixed".
@@ -478,7 +478,27 @@ under an environment filter) and is not shown to a namespace-limited role; a run
 running totals shows its longest GC pause since the process started, not per window; no real
 runtime's metrics were ingested end to end. A template parameter that no filter can spell (a value
 holding both quote kinds) is refused by the dashboard API and the dashboard tool, for every
-template. S14 is untouched.
+template.
+
+Lane f, GenAI half (S14), built 2026-12-17 on local schema v78 and ClickHouse migration 0086. A
+trace that holds GenAI spans shows its model (or "n models") with its input and output tokens, and
+its cost, in the trace list, and `search_traces` returns the same as `genAi` on the row. No column
+went onto `trace_index`: the list reads `ai_trace_index` for the page's trace ids after the page is
+read, inside the page's own time extent, so a page with no GenAI trace reads no granule, and usage
+is netted as Agent Sessions nets it, so the two lists agree. Cost is what the instrumentation
+reported (`maple_ai.usage.cost`); Maple holds no price table and a call nobody priced shows no
+cost. The migration adds `Provider` (`gen_ai.provider.name`, else `gen_ai.system` under its current
+name) and `Operation` (`gen_ai.operation.name`) to `ai_trace_index` in place, with no backfill:
+both are facets and filters on the Agent Sessions list and parameters of `list_agent_sessions`, and
+a store below 0086 reads its facets without them. A model call whose span attributes hold no
+prompt or reply now gets them from its span events, then from the log records correlated to it
+(GenAI conventions v0.1.0: `gen_ai.client.inference.operation.details`; and the older one event
+per message and `gen_ai.content.*` forms still in use), each read bounded by the page's trace
+ids, span ids and time window. Still open: rows from before the migration have no provider or
+operation; the dialect provider keys (`ai.model.provider`, `llm.provider`) are not read because
+the gateway does not stamp a provider; Model and Cost are not sortable or filterable on the trace
+list; tool call arguments and results captured only as events are not read; and no real SDK that
+captures content as events was ingested end to end.
 
 The `last_reported_at` column that wave 1 left for the train merged as #3467: a split rule forgets
 a group after 24 hours without data and resolves its incident.

@@ -39,6 +39,7 @@ const ITEMS = [
 	"only-rootless",
 	"pin-conflict",
 	"span-count",
+	"genai",
 	"too-wide",
 	"peek",
 	"peek-truncated",
@@ -60,6 +61,33 @@ const rootlessRow = (index: number) =>
 
 // Two of the first rows have no stored root, so the list shows the marker beside ordinary rows.
 const ROWS = Arr.map(Arr.range(1, 60), (i) => (i === 3 || i === 6 ? rootlessRow(i) : fixtureRow(i)))
+/** An agent's trace: model calls under one root, one model or several, with or without a cost. */
+const genAiRow = (index: number) => {
+	const models =
+		Num.remainder(index, 4) === 0
+			? ["claude-sonnet-4-5", "claude-haiku-4-5", "text-embedding-3-small"]
+			: [Num.remainder(index, 2) === 0 ? "gpt-4.1-mini" : "claude-sonnet-4-5"]
+	return fixtureRow(index, {
+		services: ["support-agent"],
+		rootSpanName: "invoke_agent support",
+		rootName: "invoke_agent support",
+		rootKind: "Internal",
+		rootAttributes: {},
+		httpStatusCode: null,
+		genAi: {
+			models,
+			llmCalls: Num.sum(index, 1),
+			inputTokens: Num.multiply(index, 4_120),
+			outputTokens: Num.multiply(index, 386),
+			totalTokens: Num.multiply(index, 21_506),
+			// A trace whose instrumentation reported no cost leaves the cell empty.
+			cost: Num.remainder(index, 5) === 0 ? 0 : Num.multiply(index, 0.0041),
+		},
+	})
+}
+
+// Every third trace ran a model: the list draws Model (with tokens) and Cost and leaves the rest empty.
+const GENAI_ROWS = Arr.map(Arr.range(1, 60), (i) => (Num.remainder(i, 3) === 1 ? genAiRow(i) : fixtureRow(i)))
 const ROOTLESS_ROWS = Arr.map(Arr.range(1, 12), rootlessRow)
 
 /** A root span name as long as a route can get, and a trace through every service. */
@@ -154,6 +182,13 @@ const stateOf = (item: Item, data: LabData): State => {
 			return { search: { root: "missing" }, fixture: loaded, pinnedNamespace: "shop" }
 		case "span-count":
 			return { search: { minSpanCount: 10, sortBy: "spanCount", sortDir: "desc" }, fixture: loaded }
+		case "genai":
+			return {
+				search: {},
+				fixture: {
+					list: { ok: { rows: GENAI_ROWS, scannedCount: GENAI_ROWS.length, hiddenCount: 0 } },
+				},
+			}
 		case "too-wide":
 			return {
 				search: { root: "missing", timePreset: "7d" },

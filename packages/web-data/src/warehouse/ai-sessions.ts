@@ -30,6 +30,8 @@ const ListAiSessionsInput = Schema.Struct({
 	models: Schema.optional(Schema.Array(Schema.String)),
 	agentNames: Schema.optional(Schema.Array(Schema.String)),
 	toolNames: Schema.optional(Schema.Array(Schema.String)),
+	providers: Schema.optional(Schema.Array(Schema.String)),
+	operations: Schema.optional(Schema.Array(Schema.String)),
 	search: Schema.optional(Schema.String),
 	hasErrors: Schema.optional(Schema.Boolean),
 	excludeTraceSessions: Schema.optional(Schema.Boolean),
@@ -98,6 +100,8 @@ const AiSessionDetailsInput = Schema.Struct({
 	models: Schema.optional(Schema.Array(Schema.String)),
 	agentNames: Schema.optional(Schema.Array(Schema.String)),
 	toolNames: Schema.optional(Schema.Array(Schema.String)),
+	providers: Schema.optional(Schema.Array(Schema.String)),
+	operations: Schema.optional(Schema.Array(Schema.String)),
 	search: Schema.optional(Schema.String),
 })
 export type AiSessionDetailsInput = typeof AiSessionDetailsInput.Type
@@ -156,6 +160,8 @@ export const getAiSessionsFacets = Effect.fn("AiSessions.aiSessionsFacets")(func
 		models: result.models,
 		agents: result.agents,
 		tools: result.tools,
+		providers: result.providers,
+		operations: result.operations,
 	}
 })
 

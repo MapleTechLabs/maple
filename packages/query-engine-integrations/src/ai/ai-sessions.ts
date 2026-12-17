@@ -168,7 +168,7 @@ import {
 	sessionReportersExpr,
 	sessionUsageSum,
 	traceUsageColumns,
-} from "./ai-span-columns"
+} from "@maple/query-engine/ch"
 
 const SESSION_ID_ATTR = MAPLE_AI_SESSION_ID_ATTR
 const VENDOR_ID_ATTR = MAPLE_AI_VENDOR_ID_ATTR
@@ -329,6 +329,11 @@ export interface AiSessionFilterOpts {
 	readonly models?: readonly string[] | undefined
 	readonly agentNames?: readonly string[] | undefined
 	readonly toolNames?: readonly string[] | undefined
+	/** `gen_ai.provider.name` (or the older `gen_ai.system`) of some agent span of the trace.
+	 *  Names an index column of migration 0086: a store below it fails the read. */
+	readonly providers?: readonly string[] | undefined
+	/** `gen_ai.operation.name` of some agent span of the trace. Migration 0086, as above. */
+	readonly operations?: readonly string[] | undefined
 	/**
 	 * A session id or trace id, or the leading characters of one — what a
 	 * reader pastes from a ticket, a log line, or the list row itself. Matched
@@ -554,6 +559,9 @@ const indexTracesOf = <Bounds extends IndexBounds, Row extends { readonly traceI
 ) => {
 	const values = (list: readonly string[] | undefined) =>
 		list !== undefined && list.length > 0 ? list : undefined
+	// A blank names no provider or operation, and would match every row from before the columns.
+	const named = (list: readonly string[] | undefined) =>
+		values(Arr.filter(list ?? [], (value) => Str.trim(value) !== ""))
 	const search = opts.search === undefined ? undefined : Str.trim(opts.search) || undefined
 	const carries = (cond: CH.Condition) => CH.countIf(cond).gt(0)
 	return from(Datasources.aiTraceIndex)
@@ -579,6 +587,8 @@ const indexTracesOf = <Bounds extends IndexBounds, Row extends { readonly traceI
 			CH.when(values(opts.models), (v) => carries(CH.inList($.Model, v))),
 			CH.when(values(opts.agentNames), (v) => carries(CH.inList($.AgentName, v))),
 			CH.when(values(opts.toolNames), (v) => carries(CH.inList($.ToolName, v))),
+			CH.when(named(opts.providers), (v) => carries(CH.inList($.Provider, v))),
+			CH.when(named(opts.operations), (v) => carries(CH.inList($.Operation, v))),
 			CH.when(search, (needle) => {
 				// Session ids embed their key mid-string (`agent:pr-<sha>-...`), so they match anywhere.
 				const pattern = idSearchPattern(needle)
@@ -1185,11 +1195,27 @@ export interface AiSessionFacetsOutput {
 	readonly facetType: string
 }
 
-export type AiSessionFacetType = "vendor" | "service" | "environment" | "model" | "agent" | "tool"
+export type AiSessionFacetType =
+	| "vendor"
+	| "service"
+	| "environment"
+	| "model"
+	| "agent"
+	| "tool"
+	| "provider"
+	| "operation"
+
+export interface AiSessionFacetsOpts {
+	/**
+	 * Count the provider and the operation too. They are index columns of migration 0086, so a
+	 * caller reads without them on a store that predates it (`isMissingAiProviderOperationColumns`).
+	 */
+	readonly providerOperation?: boolean | undefined
+}
 
 /**
  * Distinct sessions per value of each index dimension, for the list's filter
- * sidebar: vendor, service, environment, model, agent and tool.
+ * sidebar: vendor, service, environment, model, agent, tool, provider and operation.
  *
  * This is the page's index scan (`indexTraces`) and nothing else — no
  * `traces` fan-out, which is the expensive half. It can be: every
@@ -1216,7 +1242,10 @@ export type AiSessionFacetType = "vendor" | "service" | "environment" | "model" 
  * `uniqExact` rather than `uniq`: session counts are small enough that the exact
  * aggregate costs nothing, and the number has to agree with the list beside it.
  */
-export function aiSessionFacetsQuery(): CHQuery<ColumnDefs, AiSessionFacetsOutput> {
+export function aiSessionFacetsQuery(
+	opts: AiSessionFacetsOpts = {},
+): CHQuery<ColumnDefs, AiSessionFacetsOutput> {
+	const providerOperation = opts.providerOperation ?? true
 	const perTrace = from(Datasources.aiTraceIndex)
 		.select(($) => ({
 			traceId: $.TraceId,
@@ -1234,6 +1263,13 @@ export function aiSessionFacetsQuery(): CHQuery<ColumnDefs, AiSessionFacetsOutpu
 			models: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.Model, $.Model.neq("")),
 			agents: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.AgentName, $.AgentName.neq("")),
 			tools: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.ToolName, $.ToolName.neq("")),
+			// Empty arrays where the store has no such columns: the shape stays one query.
+			providers: providerOperation
+				? CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.Provider, $.Provider.neq(""))
+				: CH.untypedExpr("emptyArrayString()"),
+			operations: providerOperation
+				? CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.Operation, $.Operation.neq(""))
+				: CH.untypedExpr("emptyArrayString()"),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -1254,7 +1290,9 @@ export function aiSessionFacetsQuery(): CHQuery<ColumnDefs, AiSessionFacetsOutpu
 				"arrayMap(n -> tuple('environment', toString(n)), environments), " +
 				"arrayMap(n -> tuple('model', toString(n)), models), " +
 				"arrayMap(n -> tuple('agent', toString(n)), agents), " +
-				"arrayMap(n -> tuple('tool', toString(n)), tools)))",
+				"arrayMap(n -> tuple('tool', toString(n)), tools), " +
+				"arrayMap(n -> tuple('provider', toString(n)), providers), " +
+				"arrayMap(n -> tuple('operation', toString(n)), operations)))",
 		),
 	}))
 

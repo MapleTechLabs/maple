@@ -18,8 +18,8 @@ import * as CH from "@maple-dev/effect-orm/expr"
 import { compile } from "@maple-dev/effect-orm/sql"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { applyRedactions, chRedactChain, MSG_TEXT_REDACTIONS } from "./fingerprint"
-import { MAPLE_AI_STAMP_ATTRS } from "../gen-ai"
-import { Array as Arr } from "effect"
+import { GENAI_LEGACY_SYSTEM_VALUES, MAPLE_AI_STAMP_ATTRS } from "../gen-ai"
+import { Array as Arr, Record as Rec } from "effect"
 
 const sql = (expr: Expr<unknown>): string => compile(expr.toFragment())
 
@@ -104,6 +104,22 @@ export const genAiErrorFingerprintText = (row: {
 		MSG_TEXT_REDACTIONS,
 	)
 
+const providerName = sql(attr("gen_ai.provider.name"))
+const legacySystem = sql(attr("gen_ai.system"))
+const quotedList = (values: ReadonlyArray<string>): string =>
+	`[${Arr.join(
+		Arr.map(values, (value) => `'${value}'`),
+		", ",
+	)}]`
+/**
+ * Who served the call, as the span says it: `gen_ai.provider.name`, else the `gen_ai.system` it
+ * was renamed from, with that key's renamed values mapped ({@link GENAI_LEGACY_SYSTEM_VALUES}).
+ * A semconv rename, not a vendor rule; dialect keys stay the gateway's to teach.
+ */
+const provider = `if(${providerName} != '', ${providerName}, transform(${legacySystem}, ${quotedList(
+	Rec.keys(GENAI_LEGACY_SYSTEM_VALUES),
+)}, ${quotedList(Rec.values(GENAI_LEGACY_SYSTEM_VALUES))}, ${legacySystem}))`
+
 /** SQL text for the materialized view and the migration DDL. */
 export const GENAI_MODEL_SQL = sql(attr(MAPLE_AI_STAMP_ATTRS.model))
 export const GENAI_AGENT_NAME_SQL = sql(attr(MAPLE_AI_STAMP_ATTRS.agentName))
@@ -125,3 +141,6 @@ export const GENAI_CACHE_READ_TOKENS_SQL = sql(cacheRead)
 export const GENAI_CACHE_WRITE_TOKENS_SQL = sql(cacheWrite)
 export const GENAI_OUTPUT_TOKENS_SQL = sql(output)
 export const GENAI_REASONING_TOKENS_SQL = sql(reasoning)
+/** Plain OTel semconv: the provider and the operation, as the span names them. */
+export const GENAI_PROVIDER_SQL = provider
+export const GENAI_OPERATION_SQL = sql(attr("gen_ai.operation.name"))

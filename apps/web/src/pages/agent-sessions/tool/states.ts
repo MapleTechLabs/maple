@@ -53,7 +53,14 @@ export const toolSessionsOf = (
 
 export const toolErrorsOf = (tool: string) => buildToolErrorsFixture(tool, TOOLS_NOW)
 
-export const TOOL_FACETS = { vendors: [], agents: [], tools: [], ...toolFixtureFacets(cells) }
+export const TOOL_FACETS = {
+	vendors: [],
+	agents: [],
+	tools: [],
+	providers: [],
+	operations: [],
+	...toolFixtureFacets(cells),
+}
 
 const errorRowOf = (tool: string, fingerprint: string) =>
 	Arr.findFirst(toolErrorsOf(tool), (row) => row.fingerprint === fingerprint)
