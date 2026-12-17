@@ -43,6 +43,7 @@ const ITEMS = [
 	"save-failed",
 	"read-only",
 	"loading",
+	"sync-unavailable",
 	"waiting",
 	"warming-up",
 	"quiet",
@@ -121,6 +122,8 @@ const answersOf = (item: Item, data: LabData): SmartAlertsAnswers => {
 			return { ...scoring, ...CHOSEN, grants: Policy.grantsOf(["org:analyst"]) }
 		case "loading":
 			return { status: null, page: () => null, settings: null, destinations: null }
+		case "sync-unavailable":
+			return { ...scoring, ...CHOSEN, destinations: "unavailable" }
 		case "waiting":
 			return {
 				...UNSET,

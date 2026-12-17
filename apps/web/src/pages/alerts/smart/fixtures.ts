@@ -16,7 +16,7 @@ import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { ReadEscalationDestinations } from "../../../queries/settings-automation"
+import { WatchEscalationDestinations } from "../../../queries/settings-automation"
 import {
 	GetSmartAlertsShadow,
 	ListSmartAlertsDecisionsPage,
@@ -46,8 +46,8 @@ export type SmartAlertsAnswers = Readonly<{
 		cursor: string | null,
 	) => Answer<SmartAlertsDecisionPage>
 	settings: Answer<V2SmartAlertsSettings>
-	/** The org's destinations; `null` while the live list has not arrived. */
-	destinations: ReadonlyArray<AlertDestinationDocument> | null
+	/** The org's destinations; `null` while the live list has not arrived, `unavailable` once its sync gave up. */
+	destinations: ReadonlyArray<AlertDestinationDocument> | "unavailable" | null
 	/** The session's grants; every permission without. */
 	grants?: ReadonlyArray<Policy.Permission> | undefined
 	/** What a save answers; without one the API stores the lists and answers them back. */
@@ -71,9 +71,14 @@ const fixtureData = (answers: SmartAlertsAnswers) =>
 			orNever(answers.page(decision, cursor)),
 		),
 		ReadSmartAlertsSettings.toLayer(() => orNever(answers.settings)),
-		ReadEscalationDestinations.toLayer(() =>
-			answers.destinations === null ? Stream.never : Stream.make(answers.destinations),
-		),
+		WatchEscalationDestinations.toLayer(() => {
+			if (answers.destinations === null) return Stream.never
+			return Stream.make(
+				answers.destinations === "unavailable"
+					? { _tag: "Unavailable" as const }
+					: { _tag: "Rows" as const, rows: answers.destinations },
+			)
+		}),
 		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? Policy.allPermissions)),
 		RefreshSmartAlerts.toLayer(() => Effect.void),
 		SaveSmartAlertsSettings.toLayer(({ params }) =>

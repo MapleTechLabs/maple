@@ -12,6 +12,8 @@ export const SmartAlertsMessage = UiSchema.TaggedEnum({
 	/** A minute passed with the tab shown: the worker has likely reported again. */
 	TickedLive: { nowMs: Schema.Number },
 	ClickedRetry: {},
+	/** Try again on the destinations after their live sync failed or stalled. */
+	ClickedReconnect: {},
 	ClickedLoadMore: { cursor: Schema.String },
 	/** A filter tab: `all`, or a decision kind. */
 	SelectedDecision: { value: Schema.String },

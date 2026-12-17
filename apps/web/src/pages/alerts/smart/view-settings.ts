@@ -23,6 +23,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
+import { makeClientErrorBody } from "@maple/web-data/lib/error-messages"
 import { Array as Arr, Option } from "effect"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
 import { denialReason } from "../../../kit/session-grants"
@@ -58,6 +59,8 @@ export type SettingsForm = Readonly<{
 export type SettingsState =
 	| Readonly<{ _tag: "Loading" }>
 	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
+	/** The destinations' live sync failed or stalled before it delivered any. */
+	| Readonly<{ _tag: "SyncFailed" }>
 	| Readonly<{ _tag: "Ready"; form: SettingsForm }>
 
 const ROW_COPY = {
@@ -309,6 +312,16 @@ const Ready = (h: H, form: SettingsForm) => {
 	]
 }
 
+/** The `alert_destinations_v2` stream stopped before its first answer. */
+const SYNC_UNAVAILABLE = makeClientErrorBody({
+	_tag: "@maple/web/errors/SyncUnavailable",
+	code: "sync_unavailable",
+	title: "Couldn't load the destinations",
+	message: "Live sync is unavailable.",
+	retryable: false,
+	recovery: "retry",
+})
+
 const body = (h: H, state: SettingsState) => {
 	switch (state._tag) {
 		case "Loading":
@@ -320,6 +333,15 @@ const body = (h: H, state: SettingsState) => {
 					title: "Couldn't load the destinations",
 					variant: "row",
 					onRetry: Msg.ClickedRetry(),
+				}),
+			]
+		case "SyncFailed":
+			return [
+				ErrorState(h, {
+					failure: SYNC_UNAVAILABLE,
+					title: "Couldn't load the destinations",
+					variant: "row",
+					onRetry: Msg.ClickedReconnect(),
 				}),
 			]
 		case "Ready":

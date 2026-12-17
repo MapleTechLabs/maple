@@ -16,7 +16,7 @@ import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { Navigate, ShowToast, toast } from "../../../app-requests"
+import { Navigate, ReconnectOrgCollections, ShowToast, toast } from "../../../app-requests"
 import {
 	decisionPage,
 	SHADOW_WAITING,
@@ -343,7 +343,7 @@ const configured = (
 		)
 		given(s, shadowScoring(ALL), ROWS)
 		s.loaded("settings", options.settings ?? SMART_ALERTS_SETTINGS)
-		s.loaded("destinations", options.destinations ?? SMART_ALERTS_DESTINATIONS)
+		s.loaded("destinations", { _tag: "Rows", rows: options.destinations ?? SMART_ALERTS_DESTINATIONS })
 		if (options.grants !== undefined) s.loaded("grants", options.grants)
 		return s
 	})
@@ -490,7 +490,7 @@ describe("smart alerts destinations", () => {
 					)
 					given(waiting, shadowScoring(ALL), ROWS)
 					waiting.loaded("settings", SMART_ALERTS_SETTINGS)
-					waiting.loaded("destinations", SMART_ALERTS_DESTINATIONS)
+					waiting.loaded("destinations", { _tag: "Rows", rows: SMART_ALERTS_DESTINATIONS })
 					waiting.keepPending("grants")
 					waiting.expect(button(/^Stop sending/)).toHaveCount(0)
 					waiting.expect(Locator.text(Policy.denialFor("alerts:manage").message)).toHaveCount(0)
@@ -542,7 +542,7 @@ describe("smart alerts destinations", () => {
 						smartAlertsFixtureProps(ORG),
 					)
 					given(s, shadowScoring(ALL), ROWS)
-					s.loaded("destinations", many)
+					s.loaded("destinations", { _tag: "Rows", rows: many })
 					s.loaded("settings", {
 						...SMART_ALERTS_NO_SETTINGS,
 						page_destination_ids: Arr.map(
@@ -584,6 +584,30 @@ describe("smart alerts destinations", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("a destinations sync that gave up says so and reconnects on Try again", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(
+						seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW }),
+						smartAlertsFixtureProps(ORG),
+					)
+					given(s, shadowScoring(ALL), ROWS)
+					s.loaded("settings", SMART_ALERTS_SETTINGS)
+					s.loaded("destinations", { _tag: "Unavailable" })
+					s.expect(Locator.text("Couldn't load the destinations")).toExist()
+					s.expect(Locator.text("Live sync is unavailable.")).toExist()
+					s.expect(table).toExist()
+					s.click(button("Try again")).expectExact(ReconnectOrgCollections.make({}))
+					s.resolve(ReconnectOrgCollections, Component.noop)
+					// The sync delivers after the reconnect: the lists take the card back.
+					s.loaded("destinations", { _tag: "Rows", rows: SMART_ALERTS_DESTINATIONS })
+					s.expect(Locator.text("Couldn't load the destinations")).toHaveCount(0)
+					s.expect(button("Stop sending pages to #incidents")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a live tick reads again and keeps the unsaved edits over whatever is stored by then", () =>
 		expect(
 			run(
@@ -595,7 +619,7 @@ describe("smart alerts destinations", () => {
 					)
 					given(s, shadowScoring(ALL), ROWS)
 					s.loaded("settings", SMART_ALERTS_SETTINGS)
-					s.loaded("destinations", SMART_ALERTS_DESTINATIONS)
+					s.loaded("destinations", { _tag: "Rows", rows: SMART_ALERTS_DESTINATIONS })
 					s.expect(button("Stop sending pages to #incidents")).toHaveCount(0)
 
 					const story = yield* Story.make(

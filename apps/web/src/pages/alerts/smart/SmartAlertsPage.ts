@@ -12,7 +12,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { VStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Clock, Duration, Effect, Number as Num, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { appRequestsLayer, Navigate, toast } from "../../../app-requests"
+import { appRequestsLayer, Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
@@ -20,7 +20,7 @@ import { pollTicks } from "../../../data/poll"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { latestValueOf, successValueOf } from "../../../queries/result"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { ReadEscalationDestinations } from "../../../queries/settings-automation"
+import { WatchEscalationDestinations } from "../../../queries/settings-automation"
 import {
 	GetSmartAlertsShadow,
 	ListSmartAlertsDecisionsPage,
@@ -117,8 +117,11 @@ export const SmartAlertsDef = Html.component({
 		settings: { query: ReadSmartAlertsSettings, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		/** The org's alert destinations, the same ones alert rules send to. */
 		destinations: {
-			query: ReadEscalationDestinations,
-			args: ({ props }) => ({ orgId: props.context.orgId }),
+			query: WatchEscalationDestinations,
+			args: ({ props }) => ({
+				orgId: props.context.orgId,
+				loadTimeoutMs: DESTINATIONS_LOAD_TIMEOUT_MS,
+			}),
 		},
 		// Self-hosted mode has no session and holds every permission.
 		grants: {
@@ -130,6 +133,9 @@ export const SmartAlertsDef = Html.component({
 
 type Queries = Parameters<Parameters<typeof SmartAlertsDef.view>[0]>[0]["queries"]
 type PagesRead = Queries["pages"]
+
+/** How long the destinations' live sync may load before the card says it is unavailable. */
+const DESTINATIONS_LOAD_TIMEOUT_MS = 10_000
 
 const READ_FAILURE = toLoadFailure("Smart Alerts couldn't be loaded.")
 
@@ -203,6 +209,12 @@ const storedDraftOf = (queries: Pick<Queries, "settings">): SettingsDraft | null
 	return stored === null ? null : draftOfSettings(stored)
 }
 
+/** The destinations the live sync has delivered; none before its first answer or once it is unavailable. */
+const destinationsOf = (queries: Pick<Queries, "destinations">) => {
+	const destinations = latestValueOf(queries.destinations)
+	return destinations?._tag === "Rows" ? destinations.rows : []
+}
+
 /** The Notifications card: the edits over what is stored, once the settings and the destinations are read. */
 const settingsStateOf = (
 	props: SmartAlertsProps,
@@ -215,12 +227,15 @@ const settingsStateOf = (
 			? { _tag: "Failed", failure: failureOf(queries.settings) }
 			: { _tag: "Loading" }
 	const destinations = latestValueOf(queries.destinations)
+	// A sync that died or stalled answers nothing more: say so, where a skeleton would wait forever.
+	if (destinations?._tag === "Unavailable" || AsyncResult.isFailure(queries.destinations))
+		return { _tag: "SyncFailed" }
 	if (destinations === null) return { _tag: "Loading" }
 	return {
 		_tag: "Ready",
 		form: {
 			draft: model.edits ?? stored,
-			destinations,
+			destinations: destinations.rows,
 			access: accessOf({ props, queries }),
 			isDirty: model.edits !== null && !isSameDraft(model.edits, stored),
 			isSaving: model.isSaving,
@@ -265,6 +280,7 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 		ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 		TickedLive: ($, { nowMs }) => $.evolve({ nowMs }).run(RefreshSmartAlerts.make({})),
 		ClickedRetry: ($) => $.run(RefreshSmartAlerts.make({})),
+		ClickedReconnect: ($) => $.run(ReconnectOrgCollections.make({})),
 		ClickedLoadMore: ($, { cursor }) => {
 			const cursors = cursorsOf($.props, $.model)
 			return cursors.includes(cursor)
@@ -284,7 +300,7 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 				: $.evolve({ brokenLogos: [...$.model.brokenLogos, type] }),
 		PickedDestination: ($, { row, value }) =>
 			Option.match(
-				Arr.findFirst(latestValueOf($.queries.destinations) ?? [], (entry) => entry.id === value),
+				Arr.findFirst(destinationsOf($.queries), (entry) => entry.id === value),
 				{
 					onNone: () => $.model,
 					onSome: (destination) => edit($, (draft) => withDestination(draft, row, destination.id)),
@@ -387,7 +403,7 @@ export const SmartAlertsPage = SmartAlertsPageNoDeps.pipe(
 		GetSmartAlertsShadow.layer,
 		ListSmartAlertsDecisionsPage.layer,
 		ReadSmartAlertsSettings.layer,
-		ReadEscalationDestinations.layer,
+		WatchEscalationDestinations.layer,
 		ReadSessionGrants.layer,
 		RefreshSmartAlerts.layer,
 		SaveSmartAlertsSettings.layer,
